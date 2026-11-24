@@ -4,9 +4,12 @@ import { Panel } from '@/components/Panel'
 import { useMilestoneRanks, usePriorities } from '@/lib/queries'
 import {
   buildGraph,
+  MILESTONE_FILTER_BACKLOG,
+  milestoneKey,
   milestoneRows,
   priorityOrder,
   sortMilestoneRows,
+  statusBoard,
   withoutMilestone,
   type MilestoneRow,
 } from '@/lib/priorities/derive'
@@ -17,6 +20,7 @@ import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
 import { Toolbar, type LegendItem } from './Toolbar'
 import { BacklogView } from './BacklogView'
+import { StatusView } from './StatusView'
 
 export function PrioritiesTab(): JSX.Element {
   const { data, error, isPending } = usePriorities()
@@ -32,6 +36,19 @@ export function PrioritiesTab(): JSX.Element {
     },
     [prefs.repos, slugs],
   )
+  // Every open milestone of every repo (also hidden ones) plus the backlog key: a hidden repo
+  // keeps its choices. null = all on; a stored key that no longer exists is ignored.
+  const msKeys = useMemo(
+    () => [
+      ...repos.flatMap((r) => (r.milestones ?? []).map((m) => milestoneKey(r.slug, m.number))),
+      MILESTONE_FILTER_BACKLOG,
+    ],
+    [repos],
+  )
+  const milestoneSelected = useMemo(() => {
+    const valid = prefs.milestones === null ? [] : msKeys.filter((k) => prefs.milestones?.includes(k))
+    return new Set(valid.length === 0 && prefs.milestones?.length !== 0 ? msKeys : valid)
+  }, [prefs.milestones, msKeys])
   const graph = useMemo(() => buildGraph(repos, data?.runs ?? []), [repos, data])
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
@@ -44,13 +61,13 @@ export function PrioritiesTab(): JSX.Element {
         deps: nodes.some((n) => !n.milestone),
         milestones: false,
         backlog: unassigned.length > 0,
-        status: false, // placeholder, task 5 fills it in
+        status: false,
       } satisfies Record<ViewId, boolean>,
       counts: {
         deps: nodes.length,
         milestones: rows.length,
         backlog: unassigned.length,
-        status: 0, // placeholder, task 5 fills it in
+        status: statusBoard(inView, graph, milestoneSelected).open,
       } satisfies Record<ViewId, number>,
       // Milestones that get a colour, per view: nodes shown in the graph, the rows shown, the
       // closed milestones named on the rows without an open milestone.
@@ -60,10 +77,10 @@ export function PrioritiesTab(): JSX.Element {
         backlog: unassigned.flatMap((r) =>
           r.node.milestone ? [{ repo: r.node.repo, number: r.node.milestone.number, title: r.node.milestone.title }] : [],
         ),
-        status: [], // placeholder, task 5 fills it in
+        status: inView.flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number, title: m.title }))),
       } satisfies Record<ViewId, Array<{ repo: string; number: number; title: string }>>,
     }
-  }, [repos, graph, selected])
+  }, [repos, graph, selected, milestoneSelected])
   const prefix = selected.size > 1
   const shown = derived.inViewMilestones[prefs.view]
   const colors = useMemo(() => assignColors(shown), [shown])
@@ -78,6 +95,21 @@ export function PrioritiesTab(): JSX.Element {
     else set.add(slug)
     update({ ...prefs, repos: slugs.filter((s) => set.has(s)) })
   }
+
+  const toggleMilestone = (key: string) => {
+    const set = new Set(milestoneSelected)
+    if (set.has(key)) set.delete(key)
+    else set.add(key)
+    update({ ...prefs, milestones: msKeys.filter((k) => set.has(k)) })
+  }
+  const milestoneChips = [
+    ...derived.inViewMilestones.status.map((m) => ({
+      key: milestoneKey(m.repo, m.number),
+      label: prefix ? `${m.repo} · ${m.title}` : m.title,
+      color: colors.get(milestoneKey(m.repo, m.number)) ?? NO_MILESTONE_COLOR,
+    })),
+    { key: MILESTONE_FILTER_BACKLOG, label: 'Without milestone', color: NO_MILESTONE_COLOR },
+  ]
 
   const legend: LegendItem[] = [...colors.keys()].map((key) => {
     const m = shown.find((x) => `${x.repo}#m${x.number}` === key) as (typeof shown)[number]
@@ -94,9 +126,9 @@ export function PrioritiesTab(): JSX.Element {
   }
   const pendingRepos = new Set(slugs.filter(ranks.isPending))
 
-  const props = { graph, repos, selected, colors, order: prefs.msOrder, depsOrder: prefs.depsOrder, onMove, pendingRepos }
+  const props = { graph, repos, selected, colors, order: prefs.msOrder, depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected }
   const empty = data !== undefined && repos.length === 0
-  const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : BacklogView
+  const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : prefs.view === 'backlog' ? BacklogView : StatusView
   return (
     <div className="w-full">
       <Panel id="priorities" title="Priorities" icon={ListOrdered} tone="navy" error={error} loading={isPending && !error}>
@@ -111,6 +143,9 @@ export function PrioritiesTab(): JSX.Element {
               selected={selected}
               onToggleRepo={toggleRepo}
               legend={legend}
+              milestoneChips={milestoneChips}
+              milestoneSelected={milestoneSelected}
+              onToggleMilestone={toggleMilestone}
               msOrder={prefs.msOrder}
               onMsOrder={(msOrder) => update({ ...prefs, msOrder })}
               depsOrder={prefs.depsOrder}
