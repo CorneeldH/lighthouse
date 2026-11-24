@@ -44,11 +44,13 @@ export function PrioritiesTab(): JSX.Element {
         deps: nodes.some((n) => !n.milestone),
         milestones: false,
         backlog: unassigned.length > 0,
+        status: false, // placeholder, task 5 fills it in
       } satisfies Record<ViewId, boolean>,
       counts: {
         deps: nodes.length,
         milestones: rows.length,
         backlog: unassigned.length,
+        status: 0, // placeholder, task 5 fills it in
       } satisfies Record<ViewId, number>,
       // Milestones that get a colour, per view: nodes shown in the graph, the rows shown, the
       // closed milestones named on the rows without an open milestone.
@@ -58,6 +60,7 @@ export function PrioritiesTab(): JSX.Element {
         backlog: unassigned.flatMap((r) =>
           r.node.milestone ? [{ repo: r.node.repo, number: r.node.milestone.number, title: r.node.milestone.title }] : [],
         ),
+        status: [], // placeholder, task 5 fills it in
       } satisfies Record<ViewId, Array<{ repo: string; number: number; title: string }>>,
     }
   }, [repos, graph, selected])
