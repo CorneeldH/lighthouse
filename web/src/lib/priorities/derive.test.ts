@@ -9,7 +9,10 @@ import {
   milestoneRows,
   placeInRepo,
   priorityOrder,
+  MILESTONE_FILTER_BACKLOG,
+  milestoneKey,
   sortMilestoneRows,
+  statusBoard,
   withoutMilestone,
 } from './derive'
 
@@ -565,5 +568,81 @@ describe('milestone rank and priority order', () => {
     ]
     const rows = milestoneRows(repos, buildGraph(repos, []))
     expect(rows.map((r) => r.rank)).toEqual([4, null])
+  })
+})
+
+describe('statusBoard', () => {
+  const ms = (number: number, closed: Array<[number, string]> = []) => ({
+    number,
+    title: `M${number}`,
+    description: '',
+    done: closed.length,
+    open: 0,
+    closed: closed.map(([nr, title]) => ({ number: nr, title, url: `u${nr}` })),
+  })
+  const open3 = { number: 3, title: 'M3', state: 'open' }
+  const open4 = { number: 4, title: 'M4', state: 'open' }
+  const setup = () => {
+    const rs = [
+      repo(
+        R,
+        [
+          iss(1, [], { milestone: open3, prio_weight: 5 }),
+          iss(2, [], { milestone: open3, prio_weight: 5 }),
+          iss(3, [], { milestone: open3, prio_weight: 9 }),
+          iss(4, [], { milestone: open4 }),
+          iss(5),
+          iss(6, [], { milestone: { number: 2, title: 'Old', state: 'Closed' } }),
+          iss(7, [[R, 5]], { milestone: open3 }),
+        ],
+        [ms(3, [[20, 'd20'], [30, 'd30']]), ms(4, [[25, 'd25']])],
+      ),
+    ]
+    return { rs, g: buildGraph(rs, []) }
+  }
+  const nums = (b: ReturnType<typeof statusBoard>, state: string) =>
+    b.columns.find((c) => c.state === state)?.cards.map((c) => c.number)
+
+  it('has six columns in fixed order and sorts by prioWeight desc then number asc', () => {
+    const { rs, g } = setup()
+    const b = statusBoard(rs, g, null)
+    expect(b.columns.map((c) => c.state)).toEqual([
+      'blocked',
+      'needs_shaping',
+      'ready',
+      'active',
+      'needs_human',
+      'done',
+    ])
+    expect(nums(b, 'ready')).toEqual([3, 1, 2, 4, 5, 6])
+    expect(nums(b, 'blocked')).toEqual([7])
+    expect(b.open).toBe(7)
+  })
+
+  it('puts no-milestone and closed-milestone issues under backlog with milestone null', () => {
+    const { rs, g } = setup()
+    const b = statusBoard(rs, g, new Set([MILESTONE_FILTER_BACKLOG]))
+    expect(nums(b, 'ready')).toEqual([5, 6])
+    expect(b.columns.flatMap((c) => c.cards).every((c) => c.milestone === null)).toBe(true)
+    expect(nums(b, 'done')).toEqual([])
+  })
+
+  it('filters on a milestone key, ignores unknown keys, and done follows the filter', () => {
+    const { rs, g } = setup()
+    const f = statusBoard(rs, g, new Set([milestoneKey(R, 3)]))
+    expect(nums(f, 'ready')).toEqual([3, 1, 2])
+    expect(nums(f, 'done')).toEqual([30, 20])
+    expect(f.open).toBe(4)
+    const f2 = statusBoard(rs, g, new Set([milestoneKey(R, 3), milestoneKey(R, 99)]))
+    expect(f2.columns).toEqual(f.columns)
+    const d = f.columns[5].cards[0]
+    expect(d).toMatchObject({ state: 'done', runner: null, milestone: { number: 3 } })
+  })
+
+  it('lists done newest first across milestones without counting them in open', () => {
+    const { rs, g } = setup()
+    const b = statusBoard(rs, g, null)
+    expect(nums(b, 'done')).toEqual([30, 25, 20])
+    expect(b.open).toBe(7)
   })
 })

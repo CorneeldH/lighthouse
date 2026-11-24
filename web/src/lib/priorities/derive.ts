@@ -471,11 +471,16 @@ export interface UnassignedRow {
   relatedNumber?: number
 }
 
+// The one rule for "this milestone is still running"; a closed one counts as backlog.
+export function isOpenMilestone(ref: MilestoneRef | null): boolean {
+  return ref !== null && ref.state.toLowerCase() === 'open'
+}
+
 export function withoutMilestone(_repos: Repo[], graph: Graph): UnassignedRow[] {
   const rows: UnassignedRow[] = []
   for (const node of graph.nodes.values()) {
     if (node.external) continue
-    const closed = node.milestone !== null && node.milestone.state.toLowerCase() !== 'open'
+    const closed = node.milestone !== null && !isOpenMilestone(node.milestone)
     if (node.milestone !== null && !closed) continue
     const blocks = graph.edges.filter((e) => e.from === node.key).map((e) => graph.nodes.get(e.to) as GNode)
     const waits = graph.edges.filter((e) => e.to === node.key).map((e) => graph.nodes.get(e.from) as GNode)
@@ -494,4 +499,95 @@ export function withoutMilestone(_repos: Repo[], graph: Graph): UnassignedRow[] 
       b.node.number - a.node.number ||
       (a.node.repo < b.node.repo ? -1 : 1),
   )
+}
+
+export interface StatusCard {
+  key: NodeKey
+  repo: string
+  number: number
+  title: string
+  url: string
+  // Only set for an open milestone; otherwise null (backlog).
+  milestone: MilestoneRef | null
+  runner: 'controller' | 'interactive' | null
+  state: IssueStateName
+}
+
+export interface StatusColumn {
+  state: IssueStateName
+  cards: StatusCard[]
+}
+
+export const MILESTONE_FILTER_BACKLOG = 'backlog'
+export const milestoneKey = (repo: string, number: number): string => `${repo}#m${number}`
+
+const STATUS_ORDER: IssueStateName[] = [
+  'blocked',
+  'needs_shaping',
+  'ready',
+  'active',
+  'needs_human',
+  'done',
+]
+
+// filter: null = everything on; otherwise keys of milestoneKey() and MILESTONE_FILTER_BACKLOG.
+export function statusBoard(
+  repos: Repo[],
+  graph: Graph,
+  filter: ReadonlySet<string> | null,
+): { columns: StatusColumn[]; open: number } {
+  const slugs = new Set(repos.map((r) => r.slug))
+  const weight = new Map<NodeKey, number>()
+  const columns = new Map<IssueStateName, StatusCard[]>(STATUS_ORDER.map((s) => [s, []]))
+  const keep = (key: string) => filter === null || filter.has(key)
+
+  for (const node of graph.nodes.values()) {
+    if (node.external || !slugs.has(node.repo) || node.state === 'done') continue
+    const ms = isOpenMilestone(node.milestone) ? node.milestone : null
+    if (!keep(ms ? milestoneKey(node.repo, ms.number) : MILESTONE_FILTER_BACKLOG)) continue
+    weight.set(node.key, node.prioWeight)
+    columns.get(node.state)?.push({
+      key: node.key,
+      repo: node.repo,
+      number: node.number,
+      title: node.title,
+      url: node.url,
+      milestone: ms,
+      runner: node.runner,
+      state: node.state,
+    })
+  }
+
+  const done = columns.get('done') as StatusCard[]
+  for (const repo of repos) {
+    for (const m of repo.milestones ?? []) {
+      if (!keep(milestoneKey(repo.slug, m.number))) continue
+      for (const c of m.closed ?? []) {
+        done.push({
+          key: keyOf(repo.slug, c.number),
+          repo: repo.slug,
+          number: c.number,
+          title: c.title,
+          url: c.url,
+          milestone: { number: m.number, title: m.title, state: 'open' },
+          runner: null,
+          state: 'done',
+        })
+      }
+    }
+  }
+
+  let open = 0
+  const out: StatusColumn[] = STATUS_ORDER.map((state) => {
+    const cards = columns.get(state) as StatusCard[]
+    if (state === 'done') cards.sort((a, b) => b.number - a.number)
+    else {
+      cards.sort(
+        (a, b) => (weight.get(b.key) ?? 0) - (weight.get(a.key) ?? 0) || a.number - b.number,
+      )
+      open += cards.length
+    }
+    return { state, cards }
+  })
+  return { columns: out, open }
 }
