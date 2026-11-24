@@ -12,6 +12,7 @@ export interface GNode {
   milestone: MilestoneRef | null
   external: boolean
   active: boolean
+  runner: 'controller' | 'interactive' | null
   state: IssueStateName
   uphill: boolean
   depth: number
@@ -141,6 +142,7 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
     milestone: null,
     external: true,
     active: false,
+    runner: null,
     state: 'ready',
     uphill: false,
     depth: 0,
@@ -168,6 +170,12 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
         milestone: issue.milestone ?? null,
         external: false,
         active,
+        runner:
+          run !== undefined || issue.status === 'Controller'
+            ? 'controller'
+            : issue.status === 'In progress'
+              ? 'interactive'
+              : null,
         state,
         uphill: active && isUphill(run),
         factor: issue.factor,

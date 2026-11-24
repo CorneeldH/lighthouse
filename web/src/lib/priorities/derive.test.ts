@@ -190,6 +190,40 @@ describe('buildGraph', () => {
     expect(n(g, `${R}#1`)).toMatchObject({ active: true, uphill: true })
     expect(n(g, `${R}#2`)).toMatchObject({ active: false, uphill: false })
   })
+
+  describe('runner', () => {
+    const run = (state: Run['state']): Run[] => [{ repo: R, issue: 1, state, phase: 'implement' }]
+    it('marks a live run as controller', () => {
+      for (const state of ['open', 'parked'] as const) {
+        const g = buildGraph([repo(R, [iss(1)])], run(state))
+        expect(n(g, `${R}#1`).runner).toBe('controller')
+      }
+    })
+    it('marks status Controller as controller', () => {
+      const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller' })])], [])
+      expect(n(g, `${R}#1`).runner).toBe('controller')
+    })
+    it('marks In progress without a run as interactive', () => {
+      const g = buildGraph([repo(R, [iss(1, [], { status: 'In progress' })])], [])
+      expect(n(g, `${R}#1`).runner).toBe('interactive')
+    })
+    it('lets a live run win over status In progress', () => {
+      const g = buildGraph([repo(R, [iss(1, [], { status: 'In progress' })])], run('open'))
+      expect(n(g, `${R}#1`).runner).toBe('controller')
+    })
+    it('gives a to-do issue and an external node no runner', () => {
+      const g = buildGraph([repo(R, [iss(1, [['z/q', 9]])])], [])
+      expect(n(g, `${R}#1`).runner).toBeNull()
+      expect(n(g, 'z/q#9').runner).toBeNull()
+    })
+    it('keeps the runner on a needs_shaping issue with a live run', () => {
+      const g = buildGraph(
+        [repo(R, [iss(1, [], { label: 'needs_shaping', needs_label: true })])],
+        run('open'),
+      )
+      expect(n(g, `${R}#1`)).toMatchObject({ state: 'needs_shaping', runner: 'controller' })
+    })
+  })
 })
 
 interface StateCase {
