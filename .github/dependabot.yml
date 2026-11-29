@@ -26,6 +26,13 @@ updates:
       - "/web"
     schedule:
       interval: "weekly"
+    ignore:
+      # typescript-eslint pins typescript below 6.1; lift this when its peer range allows 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # The runtime is Node 22 (web/.nvmrc); its types follow that major.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       all:
         patterns:
