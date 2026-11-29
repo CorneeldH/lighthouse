@@ -301,19 +301,22 @@ func TestAskHelpDescribesEveryFlag(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
+	// Column width and the `[=true|false]` pflag v1.1 prints after a bool flag are pflag's
+	// layout, not ask's: compare with the whitespace collapsed and that marker dropped.
+	flat := strings.ReplaceAll(strings.Join(strings.Fields(out), " "), "[=true|false]", "")
 	for _, want := range []string{
-		"--issue int             the issue number <N> from the prompt (issue #<N>, controller-run); required",
-		"--phase string          the phase of the run; required",
-		"--task string           the task of the run; optional",
-		"--where string          where the run stands; required",
-		"--what string           what is going on; required",
-		"--question string       opens a question; 1 to 4 per call",
-		"--option string         an option of the last --question; 2 to 6 per question",
-		"--recommended string    the letter (a-f) of the recommended option of the last --question; exactly once per question",
-		"--command stringArray   a command the user has to run, put unchanged in the question; optional, repeatable",
-		"--dry-run               print the question instead of posting it",
+		"--issue int the issue number <N> from the prompt (issue #<N>, controller-run); required",
+		"--phase string the phase of the run; required",
+		"--task string the task of the run; optional",
+		"--where string where the run stands; required",
+		"--what string what is going on; required",
+		"--question string opens a question; 1 to 4 per call",
+		"--option string an option of the last --question; 2 to 6 per question",
+		"--recommended string the letter (a-f) of the recommended option of the last --question; exactly once per question",
+		"--command stringArray a command the user has to run, put unchanged in the question; optional, repeatable",
+		"--dry-run print the question instead of posting it",
 	} {
-		if !strings.Contains(out, want) {
+		if !strings.Contains(flat, want) {
 			t.Errorf("help lacks %q:\n%s", want, out)
 		}
 	}
@@ -359,23 +362,26 @@ func TestAskFromSubdirectoryReadsRepoRoot(t *testing.T) {
 	}
 }
 
-// A flag cobra cannot parse ends like every other refusal before the post.
+// A flag cobra cannot parse ends like every other refusal before the post. The reason in the
+// middle is pflag's own wording (v1.1 says "must be an integer"), so only ask's frame is pinned.
 func TestAskFlagErrorNothingPosted(t *testing.T) {
+	const suffix = "; nothing posted\n"
 	cases := []struct {
-		name string
-		args []string
-		want string
+		name   string
+		args   []string
+		prefix string
 	}{
 		{"issue not a number", append([]string{"--issue", "abc"}, askBase[2:]...),
-			`lighthouse ask: invalid argument "abc" for "--issue" flag: strconv.ParseInt: parsing "abc": invalid syntax; nothing posted` + "\n"},
-		{"unknown flag", askArgs("--bogus"), "lighthouse ask: unknown flag: --bogus; nothing posted\n"},
+			`lighthouse ask: invalid argument "abc" for "--issue" flag: `},
+		{"unknown flag", askArgs("--bogus"), "lighthouse ask: unknown flag: --bogus" + suffix},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, env, _ := askFixture(t)
 			code, out, errOut := runAsk(env, append(tc.args, oneQuestion...)...)
-			if code != 1 || errOut != tc.want || out != "" {
-				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and %q", code, out, errOut, tc.want)
+			if code != 1 || out != "" || !strings.HasPrefix(errOut, tc.prefix) ||
+				!strings.HasSuffix(errOut, suffix) || strings.Count(errOut, "\n") != 1 {
+				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and one line %q…%q", code, out, errOut, tc.prefix, suffix)
 			}
 			if len(srv.Posts) != 0 {
 				t.Errorf("%d POSTs, want none", len(srv.Posts))
