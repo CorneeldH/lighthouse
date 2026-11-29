@@ -516,7 +516,8 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   prijs per miljoen tokens met een `as_of` (geldig vanaf; de rij met de grootste `as_of` op of
   voor het berichtmoment telt). Alleen de letterlijke model-id uit het transcript past; een
   model zonder prijs, zoals de aliassen `sonnet`, `opus` en `haiku`, geeft `NULL` kosten, nooit
-  een gok. Zijvragen komen niet altijd in het transcript terecht en worden dus
+  een gok. Voor `claude-haiku-5-5` staat alleen de prijs voor een prompt tot 100.000 tokens in
+  de tabel; boven die grens rekent Anthropic meer, dus daar is de raming te laag. Zijvragen komen niet altijd in het transcript terecht en worden dus
   ondergeteld. Er is geen quotum: `quota` blijft leeg.
 - **Inzet van een run uit de reviewrecords** (migratie `0018`). Een run krijgt in
   `setups.controller_settings` de `[controller]` van de repo bij het verzamelen (JSON met
