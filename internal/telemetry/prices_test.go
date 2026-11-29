@@ -68,7 +68,7 @@ func TestEmbeddedPricesParse(t *testing.T) {
 	if len(table) == 0 {
 		t.Fatal("empty price table")
 	}
-	for _, model := range []string{"claude-sonnet-5-5", "claude-opus-5-5"} {
+	for _, model := range []string{"claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"} {
 		if len(table[model]) == 0 {
 			t.Errorf("model %q missing", model)
 		}
