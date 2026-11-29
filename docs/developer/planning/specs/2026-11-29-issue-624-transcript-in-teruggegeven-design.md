@@ -88,14 +88,21 @@ lighthouse forge leest lighthouse.toml niet in. … De binary is dus ouder dan d
 
 ### De laatste assistent-tekst
 
-- `workplace.Transcript` krijgt een veld `LastText string` (json `last_text,omitempty`): de tekst
-  van de laatste assistent-regel van het **hoofdtranscript** met een `text`-blok. Een regel met
-  alleen `tool_use` of `thinking` telt niet. Subagenten tellen niet.
-- `ReadTranscript` vult het veld binnen het venster dat het al leest (`tailWindow`, 64 KiB). Staat
-  er in dat venster geen tekst, dan blijft het veld leeg. Een kapotte laatste regel telt niet mee,
-  zoals nu.
+- `workplace.Transcript` krijgt twee velden: `LastText string` (json `last_text,omitempty`), de
+  tekst van de laatste assistent-regel van het **hoofdtranscript** met een `text`-blok, en
+  `LastTextAt time.Time` (json `last_text_at,omitempty`), de tijdstempel van die regel. Een regel
+  met alleen `tool_use` of `thinking` telt niet. Subagenten tellen niet.
+- `scanWork` vult de velden: die functie leest het hoofdtranscript al helemaal. Een lange
+  `tool_result` aan het eind verdringt de tekst dus niet. Een kapotte laatste regel telt niet mee,
+  zoals nu. *(eigen keus na spec-review, r1-f4)*
+- Een hervatte run gebruikt de sessie en het transcript van een eerdere run opnieuw
+  (`runCtx.silent`, `internal/dispatch/decide.go`). `detail` komt daarom alleen als
+  `LastTextAt` op of na `row.StartedAt` ligt. Anders zou de tekst van de vorige run er staan
+  alsof die de oorzaak is. *(eigen keus na spec-review, r1-f1)*
 - Afkappen bij het vullen van `detail`: witruimte samengevoegd tot enkele spaties, ten hoogste 300
-  tekens (runes), met `…` erachter als er meer was. Zo blijft het één à twee regels.
+  tekens (runes), met `…` erachter als er meer was. Daarna gebroken op een woordgrens bij
+  ongeveer 100 tekens per regel, want GitHub breekt een codeblok niet af. Zo zijn het hooguit drie
+  korte regels. *(eigen keus na spec-review, r1-f5)*
 - De kennforge-adapter (`podman exec`) en de node-spiegel lezen via `ReadTranscript`. Het veld
   komt dus overal mee waar de tick een transcript heeft.
 
@@ -103,8 +110,11 @@ lighthouse forge leest lighthouse.toml niet in. … De binary is dus ouder dan d
 
 - `runCtx.returned` (`internal/dispatch/decide.go`) zet een nieuw Action-veld `Detail` vanuit
   `c.state.Transcript.LastText`, afgekapt, als er een transcript is. Dat geldt voor elke
-  teruggave uit `Decide`, niet alleen `reason_no_handoff` en `reason_closecheck_open`: het kost
-  niets extra, en ook bij andere redenen helpt de laatste tekst.
+  teruggave via `runCtx.returned`, niet alleen `reason_no_handoff` en `reason_closecheck_open`:
+  het kost niets extra, en ook bij andere redenen helpt de laatste tekst.
+- Teruggaven die buiten `runCtx.returned` ontstaan, krijgen geen `detail` en geen link. Het gaat om
+  de KindClose die `settleUnstartedFixPR` omzet, en de teruggaven bij `decide.go:585` en `:1554`.
+  #623 kan ze later meenemen. *(eigen keus na spec-review, r1-f3)*
 - `apply.go` geeft `a.Detail` door aan `RenderReturned` op de plek van `KindReturn` (nu regel
   176). De andere aanroepen (startfout, eigen werk en dergelijke) hebben geen transcript en
   houden `""`.
@@ -123,11 +133,16 @@ lighthouse forge leest lighthouse.toml niet in. … De binary is dus ouder dan d
   bouwer). De sessie-id is `workplace.SafeSession`, dus invullen zonder escapen is veilig.
 - De link komt alleen bij een teruggave waarvan `Decide` het transcript las
   (`c.state.Transcript != nil`). `runCtx.returned` geeft dat door in de Action, als vlag of als
-  kant-en-klare link. Een sessie die nooit draaide (`reason_start_failed`,
-  `reason_start_uncertain`, `reason_park_marker_gone`) heeft geen transcript, en agentsview geen
-  pagina: een link zou dood zijn. De teruggaven die alleen in `apply.go` ontstaan
-  (`returnOwnWork`, `returnStartFailed`) krijgen daarom ook geen link. *Keuze van Claude bij de
-  builder-check.*
+  kant-en-klare link. Een sessie die nooit draaide (`reason_start_failed`) heeft geen transcript,
+  en agentsview dus geen pagina: een link zou dood zijn. `reason_park_marker_gone` en de
+  teruggaven die alleen in `apply.go` ontstaan (`returnOwnWork`, `returnStartFailed`) komen niet
+  uit een run met een gelezen transcript (`issueCtx`, of `apply.go` zonder `c.state`), en krijgen
+  daarom ook geen link. *Keuze van Claude bij de builder-check; reden verbeterd na spec-review,
+  r1-f7.*
+- De link komt alleen bij een run op deze host (`row.Node == ""`). Agentsview op de tickhost
+  indexeert alleen zijn eigen volume. Het transcript van een run op een andere node staat daar
+  niet, ook al leest de tick het via `mirror/<node>/<sessie>/`. De laatste tekst komt wel mee: die
+  komt uit de spiegel. *(eigen keus na spec-review, r1-f2)*
 
 ### Docs
 
@@ -146,8 +161,12 @@ lighthouse forge leest lighthouse.toml niet in. … De binary is dus ouder dan d
 - De repo is publiek. De laatste tekst en de link (met het tailnet-adres) komen in een openbare
   comment. Het tailnet-adres is van buiten niet bereikbaar; de link is opt-in per host. De laatste
   tekst is afgekapt op 300 tekens. Dit risico is geaccepteerd.
-- De golden files in `internal/dispatch/testdata/decide/` leggen de Action en de body vast. Een
-  teruggave met transcript krijgt daar `Detail` bij; dat is een bedoelde wijziging.
+- De golden files in `internal/dispatch/testdata/decide/` leggen de invoer en de gewenste Actions
+  vast, geen gerenderde body. De transcripten in de bestaande fixtures hebben geen `last_text`, dus
+  `Detail` (omitempty) blijft daar leeg en verandert niets. Een nieuwe fixture met `last_text`
+  bewijst `Detail` (ook met `last_text_at` vóór de start: dan geen `Detail`). De body test je in
+  `internal/protocol` en de apply-tests. Een nieuw Action-veld krijgt `omitempty`, zodat de
+  bestaande goldens niet veranderen. *(eigen keus na spec-review, r1-f6)*
 - Raakt de wijziging wat `init` schrijft (`pack/`), dan geldt de dogfood-regel. Naar verwachting
   niet: er komt geen heading bij.
 - No-go van de milestone: geen nieuwe controllerfunctie. Dit vult een bestaand veld van een
@@ -159,7 +178,11 @@ lighthouse forge leest lighthouse.toml niet in. … De binary is dus ouder dan d
   `deploy/beelink/agentsview/config.toml` en de gedeployde kopie, met de waarschuwing over de
   eerste sync (3259 sessies naar de embeddings). Link terug naar #624, en de link naar dat issue
   op #624 (AC 5).
-- Na de merge: `transcript_url` zetten in `host.toml` op de beelink.
+- Na de merge: `transcript_url` zetten in `host.toml` op de beelink, pas nadat de nieuwe binary daar
+  staat. `LoadDispatch` weigert een onbekende sleutel onder `[dispatch]`
+  (`internal/hostconfig/hostconfig.go`), dus een oudere binary stopt elke tick op die sleutel.
+  Haal hem eerst weg voordat je de binary terugzet. Dit komt ook in de docs van de sleutel.
+  *(eigen keus na spec-review, r1-f8)*
 
 ## Aan de bouwer
 
