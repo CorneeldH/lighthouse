@@ -484,94 +484,56 @@ export interface TimelineReport {
 }
 
 export type GetLatestCommentParams = {
-/**
- * Slug of a served repo, owner/name
- */
-repo: string;
-/**
- * @minimum 1
- */
-issue: number;
+  /** Slug of a served repo, owner/name */
+  repo: string;
+  /** @minimum 1 */
+  issue: number;
 };
 
 export type GetTelemetryComponentsParams = {
-/**
- * repository slug owner/name; empty is every repo
- */
-repo?: string;
-/**
- * triage route
- */
-route?: string;
-/**
- * plan size class
- */
-size?: string;
-/**
- * PR size class
- */
-pr_size?: string;
-/**
- * area label
- */
-area?: string;
-/**
- * dominant model
- */
-model?: string;
-/**
- * harness
- */
-harness?: string;
+  /** repository slug owner/name; empty is every repo */
+  repo?: string;
+  /** triage route */
+  route?: string;
+  /** plan size class */
+  size?: string;
+  /** PR size class */
+  pr_size?: string;
+  /** area label */
+  area?: string;
+  /** dominant model */
+  model?: string;
+  /** harness */
+  harness?: string;
 };
 
 export type GetTelemetryCoverageParams = {
-/**
- * repository slug owner/name; empty is every repo
- */
-repo?: string;
+  /** repository slug owner/name; empty is every repo */
+  repo?: string;
 };
 
 export type GetTelemetryTimelineParams = {
-/**
- * repository slug owner/name; empty is every repo
- */
-repo?: string;
+  /** repository slug owner/name; empty is every repo */
+  repo?: string;
 };
 
 export type GetTelemetryTrajectoriesParams = {
-/**
- * repository slug owner/name; empty is every repo
- */
-repo?: string;
-/**
- * triage route
- */
-route?: string;
-/**
- * plan size class
- */
-size?: string;
-/**
- * PR size class
- */
-pr_size?: string;
-/**
- * area label
- */
-area?: string;
-/**
- * dominant model
- */
-model?: string;
-/**
- * harness
- */
-harness?: string;
-/**
- * keep only trajectories in which this component ran
- */
-component?: string;
+  /** repository slug owner/name; empty is every repo */
+  repo?: string;
+  /** triage route */
+  route?: string;
+  /** plan size class */
+  size?: string;
+  /** PR size class */
+  pr_size?: string;
+  /** area label */
+  area?: string;
+  /** dominant model */
+  model?: string;
+  /** harness */
+  harness?: string;
+  /** keep only trajectories in which this component ran */
+  component?: string;
 };
 
 export type HTTPStatusCode1xx = 100 | 101 | 102 | 103;
@@ -580,6 +542,26 @@ export type HTTPStatusCode3xx = 300 | 301 | 302 | 303 | 304 | 305 | 307 | 308;
 export type HTTPStatusCode4xx = 400 | 401 | 402 | 403 | 404 | 405 | 406 | 407 | 408 | 409 | 410 | 411 | 412 | 413 | 414 | 415 | 416 | 417 | 418 | 419 | 420 | 421 | 422 | 423 | 424 | 426 | 428 | 429 | 431 | 451;
 export type HTTPStatusCode5xx = 500 | 501 | 502 | 503 | 504 | 505 | 507 | 511;
 export type HTTPStatusCodes = HTTPStatusCode1xx | HTTPStatusCode2xx | HTTPStatusCode3xx | HTTPStatusCode4xx | HTTPStatusCode5xx;
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 export type getCleanupResponse200 = {
   data: CleanupOutputBody
@@ -850,25 +832,11 @@ export const getPostMilestoneRanksUrl = () => {
 
 export const postMilestoneRanks = async (ranksRequest: RanksRequest, options?: RequestInit): Promise<postMilestoneRanksResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-const res = await fetch(getPostMilestoneRanksUrl(),
+  const res = await fetch(getPostMilestoneRanksUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(ranksRequest)
   }
 )
