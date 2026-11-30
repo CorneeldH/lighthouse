@@ -282,8 +282,10 @@ Eisen aan de node: `host.toml` met `[node] token_file`, `[dispatch.forge]` (met 
 `workplace.ReadTranscript(dir, sessionID)` leest `<sessie>.jsonl` en de subagent-transcripten onder
 `<sessie>/subagents` en geeft een `Transcript`: de laatste gebeurtenis over alle draden (`LastEvent`),
 per draad de laatste (`Threads`; `""` is de hoofdthread), het commando waarop de sessie niet startte
-(`UnknownCommand`) en of er een assistent-beurt was (`AssistantTurn`). Een kapotte of afgebroken laatste
-regel telt niet mee. Ontbreekt het hoofdtranscript, dan wikkelt de fout `fs.ErrNotExist`; heeft geen
+(`UnknownCommand`) en of er een assistent-beurt was (`AssistantTurn`). `LastText` en `LastTextAt` zijn
+de tekst en de tijd van de laatste assistent-regel van het hoofdtranscript met tekst (meer tekstblokken
+in één regel met een regeleinde verbonden); `tool_use`, `thinking`, een lege tekst, zijspoor-regels
+(`isSidechain`) en de subagenten tellen niet (#624). Een kapotte of afgebroken laatste regel telt niet mee. Ontbreekt het hoofdtranscript, dan wikkelt de fout `fs.ErrNotExist`; heeft geen
 draad een regel met tijd, dan is het `ErrNotMeasurable`.
 
 `Background` telt het achtergrondwerk van het hoofdtranscript dat nog loopt (#270). Een start is het

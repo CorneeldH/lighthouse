@@ -48,6 +48,12 @@ type Transcript struct {
 	// task, and the forge stand from that Stop is stale. Without a stop_hook_summary (no Stop
 	// hooks) it stays false.
 	TurnOpen bool `json:"turn_open,omitempty"`
+	// LastText is the text of the newest assistant line of the main transcript that has a
+	// non-blank text block, its text blocks joined by "\n"; tool_use, thinking, sidechain lines
+	// and the subagent transcripts do not count. "" if there is none.
+	LastText string `json:"last_text,omitempty"`
+	// LastTextAt is the timestamp of the line LastText comes from, zero if there is none.
+	LastTextAt time.Time `json:"last_text_at,omitzero"`
 }
 
 // ProjectDir is the directory Claude Code keeps the transcripts of cwd in:
@@ -125,9 +131,11 @@ func ReadTranscript(dir, sessionID string) (Transcript, error) {
 	if t.AssistantTurn, t.UnknownCommand, err = scanStart(main); err != nil {
 		return Transcript{}, err
 	}
-	if t.Background, t.TurnOpen, err = scanWork(main); err != nil {
+	ws, err := scanWork(main)
+	if err != nil {
 		return Transcript{}, err
 	}
+	t.Background, t.TurnOpen, t.LastText, t.LastTextAt = ws.Background, ws.TurnOpen, ws.LastText, ws.LastTextAt
 	return t, nil
 }
 
@@ -143,9 +151,19 @@ var workMarks = [][]byte{
 
 // work is what scanWork gathers from the lines of the main transcript.
 type work struct {
-	running  map[string]bool // per task: started and not ended since, in transcript order
-	summary  bool            // a stop_hook_summary was seen
-	turnOpen bool            // a user or assistant line follows the last stop_hook_summary
+	running    map[string]bool // per task: started and not ended since, in transcript order
+	summary    bool            // a stop_hook_summary was seen
+	turnOpen   bool            // a user or assistant line follows the last stop_hook_summary
+	lastText   string          // the text of the newest assistant line with text
+	lastTextAt time.Time       // the timestamp of that line
+}
+
+// workScan is what scanWork returns.
+type workScan struct {
+	Background int
+	TurnOpen   bool
+	LastText   string
+	LastTextAt time.Time
 }
 
 // scanWork streams the main transcript for the work that still runs after a Stop: the
@@ -155,11 +173,12 @@ type work struct {
 // (resumedAgentId), which runs again after its earlier task-notification (#299). An end is a
 // <task-id> in any line but an assistant line (the task-notification), or the result of a
 // TaskStop. A subagent's own launches stay out: the async agent is already a task of the main
-// transcript.
-func scanWork(path string) (background int, turnOpen bool, err error) {
+// transcript. It also keeps the text of the newest non-sidechain assistant line with a
+// non-blank text block, wherever in the file it is.
+func scanWork(path string) (workScan, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, false, err
+		return workScan{}, err
 	}
 	defer func() { _ = f.Close() }()
 	w := work{running: map[string]bool{}}
@@ -171,17 +190,18 @@ func scanWork(path string) (background int, turnOpen bool, err error) {
 		}
 		if rerr != nil {
 			if !errors.Is(rerr, io.EOF) {
-				return 0, false, rerr
+				return workScan{}, rerr
 			}
 			break
 		}
 	}
+	s := workScan{TurnOpen: w.turnOpen, LastText: w.lastText, LastTextAt: w.lastTextAt}
 	for _, running := range w.running {
 		if running {
-			background++
+			s.Background++
 		}
 	}
-	return background, w.turnOpen, nil
+	return s, nil
 }
 
 // read takes in one line: a turn boundary, the task it starts, or the tasks it ends.
@@ -202,6 +222,7 @@ func (w *work) read(line []byte) {
 		return
 	case "assistant":
 		w.turnOpen = w.summary
+		w.readText(line)
 		return
 	case "user":
 		w.turnOpen = w.summary
@@ -230,6 +251,36 @@ func (w *work) read(line []byte) {
 	case res.TaskID != "" && res.Message != "":
 		w.running[res.TaskID] = false
 	}
+}
+
+// readText keeps the text of an assistant line that is no sidechain and has a non-blank text
+// block.
+func (w *work) readText(line []byte) {
+	var v struct {
+		Timestamp   string `json:"timestamp"`
+		IsSidechain bool   `json:"isSidechain"`
+		Message     struct {
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &v) != nil || v.IsSidechain {
+		return
+	}
+	var texts []string
+	for _, c := range v.Message.Content {
+		if c.Type == "text" {
+			texts = append(texts, c.Text)
+		}
+	}
+	text := strings.Join(texts, "\n")
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	ts, _ := time.Parse(time.RFC3339Nano, v.Timestamp)
+	w.lastText, w.lastTextAt = text, ts
 }
 
 func hasAny(line []byte, marks [][]byte) bool {
