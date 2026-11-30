@@ -32,6 +32,9 @@ type Input struct {
 	// ProfileNodes maps a profile to the node_id its host.toml [dispatch.nodes] entry names;
 	// a profile without an entry runs on this host.
 	ProfileNodes map[string]string `json:"profile_nodes,omitempty"`
+	// TranscriptURL is host.toml [dispatch] transcript_url: a template with {session} for the
+	// transcript link of a return; "" is off.
+	TranscriptURL string `json:"transcript_url,omitempty"`
 }
 
 // RepoInput is what Decide knows about one repo.
@@ -188,6 +191,10 @@ type Action struct {
 	// apply stores them as a trajectory event; empty on every other action.
 	EventRef string    `json:"event_ref,omitzero"`
 	EventAt  time.Time `json:"event_at,omitzero"`
+	// Detail and TranscriptURL are of a return from the run outcomes (runCtx.returned): the last
+	// text of the run, cut and wrapped, and the link to its transcript with the session filled in.
+	Detail        string `json:"detail,omitempty"`
+	TranscriptURL string `json:"transcript_url,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -830,9 +837,21 @@ func (c runCtx) closed(o runs.Outcome) Action {
 
 // returned hands the issue back and closes row; the session footer is row's, so a later tick
 // recognises the Returned as the run's own.
+// returned is the return of row with a read transcript's last text as Detail, and its link as
+// TranscriptURL. The text counts only from row's start on: a resumed run shares its session and
+// transcript with an earlier run, whose last text is not this run's. The link only for a run on
+// this host: an agentsview here indexes only this host's volume.
 func (c runCtx) returned(reason, arg string) Action {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.Reason, a.ReasonArg = KindReturn, c.row.ID, c.row.SessionID, reason, arg
+	if t := c.state.Transcript; t != nil {
+		if t.LastText != "" && !t.LastTextAt.Before(c.row.StartedAt) {
+			a.Detail = lastTextDetail(t.LastText)
+		}
+		if c.in.TranscriptURL != "" && c.row.Node == "" && workplace.SafeSession.MatchString(c.row.SessionID) {
+			a.TranscriptURL = strings.ReplaceAll(c.in.TranscriptURL, "{session}", c.row.SessionID)
+		}
+	}
 	return a
 }
 
