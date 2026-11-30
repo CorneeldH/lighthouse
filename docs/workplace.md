@@ -279,6 +279,14 @@ Eisen aan de node: `host.toml` met `[node] token_file`, `[dispatch.forge]` (met 
   `workplace.ErrUnanswered`: de hele run is die tick niet meetbaar en nooit stil. Alleen geen transcript
   (404 `no_transcript`) of een transcript zonder tijdstempel is een run zonder transcript, zoals op `self`.
 
+Het transcript van een opgeruimde `software`-run staat nog in het volume `claude-state`, op de host
+onder `~/.local/share/containers/storage/volumes/claude-state/_data/<ProjectDir>/<sessie>.jsonl`; het
+volume gooit niets weg. De eigenaar is een subuid, dus met de hand: `podman unshare cat <pad>`. De
+gewone weg is agentsview, via de regel `transcript:` in de 🤖 Teruggegeven (`[dispatch] transcript_url`,
+zie [tick.md](tick.md#dispatch-in-hosttoml)); agentsview vindt de runs met de prefix
+`/home/corneel/.kenn/forge/worktrees` in `sync_include_cwd_prefixes` (personal_ai_agent). Entire heeft
+geen record van een run zonder commit, zoals een nacontrole (#624).
+
 `workplace.ReadTranscript(dir, sessionID)` leest `<sessie>.jsonl` en de subagent-transcripten onder
 `<sessie>/subagents` en geeft een `Transcript`: de laatste gebeurtenis over alle draden (`LastEvent`),
 per draad de laatste (`Threads`; `""` is de hoofdthread), het commando waarop de sessie niet startte

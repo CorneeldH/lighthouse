@@ -499,7 +499,14 @@ Verschillen met de spec-tabel, bewust:
 - Regel 6b: een sessie die klaar is op een gesloten issue laat geen Handoff, Vraag of PR achter.
 
 Apply voert de uitkomst uit. `repost` post de body van de notitie en sluit niets. Een Teruggegeven post eerst en sluit de rij dan als `returned`; een
-`close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Stoppen gaat op
+`close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Een
+teruggave uit de run-uitkomsten (regels 5-19, via `runCtx.returned`) met een gelezen transcript zet
+de laatste assistent-tekst van de run in het codeblok (`detail`; witruimte samengevoegd, ten hoogste
+300 tekens, regels van ten hoogste 100), alleen als die tekst van op of na `started_at` is: een
+hervatte run deelt sessie en transcript met een eerdere run. Met `[dispatch] transcript_url` staat er
+direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
+Teruggaven buiten de run-uitkomsten (startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting)
+houden de comment zonder beide. Stoppen gaat op
 de sessie-id van de run, niet op de forge-sleutel: de werkplek zoekt het proces op die id. Een stop
 of vergeet op een rij zonder sessie of werkplek slaat apply over. Mislukt het stoppen na de post, dan
 ziet de volgende tick regel 4 en post niets opnieuw: ze stopt of vergeet en sluit alleen. Een
