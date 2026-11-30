@@ -1226,8 +1226,9 @@ unit_prefix = "paia-forge-"    # prefix van de systemd-unit per run; verplicht m
 `transcript_url` zet een regel `transcript: <url>` in een 🤖 Teruggegeven, met `{session}` vervangen
 door de sessie van de run (#624). De link staat er alleen bij een teruggave uit een run met een
 gelezen transcript op deze host, niet op een node: een agentsview op deze host indexeert alleen het
-eigen volume. Een andere waarde dan leeg, of een `http://`- of `https://`-sjabloon met `{session}` en
-zonder witruimte, stopt tick met een fout die `dispatch.transcript_url` noemt. Let op: een oudere
+eigen volume. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
+bevat en geen witruimte heeft. Elke andere waarde stopt tick met een fout die
+`dispatch.transcript_url` noemt. Let op: een oudere
 binary kent de sleutel niet en stopt elke tick op `dispatch.transcript_url: unknown key`. Zet hem
 pas nadat de nieuwe binary er staat, en haal hem weg vóórdat je een oudere binary terugzet.
 

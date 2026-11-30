@@ -836,9 +836,8 @@ func (c runCtx) closed(o runs.Outcome) Action {
 }
 
 // returned hands the issue back and closes row; the session footer is row's, so a later tick
-// recognises the Returned as the run's own.
-// returned is the return of row with a read transcript's last text as Detail, and its link as
-// TranscriptURL. The text counts only from row's start on: a resumed run shares its session and
+// recognises the Returned as the run's own. A read transcript adds its last text as Detail and
+// its link as TranscriptURL. The text counts only from row's start on: a resumed run shares its session and
 // transcript with an earlier run, whose last text is not this run's. The link only for a run on
 // this host: an agentsview here indexes only this host's volume.
 func (c runCtx) returned(reason, arg string) Action {
