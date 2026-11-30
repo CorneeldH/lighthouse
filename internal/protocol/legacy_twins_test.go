@@ -256,18 +256,18 @@ func TestRenderersFollowLanguageAndKeepTheirShape(t *testing.T) {
 	if got, want := RenderDone(twinUUID, "u", "Checks green.", "nl"), "🤖 Klaar\nsession: "+twinUUID+"\npr: u\n\nChecks green.\n\n"+footer; got != want {
 		t.Errorf("done with note = %q, want %q", got, want)
 	}
-	returned := RenderReturned("handoff unreadable", "", "", "nl")
+	returned := RenderReturned("handoff unreadable", "", "", "", "nl")
 	if strings.Contains(returned, "<sub>") || mustHeader(t, returned).Fields["reason"] != "handoff unreadable" {
 		t.Errorf("returned without session = %q", returned)
 	}
-	broken := RenderReturned("x", "", "```\n<sub>session "+twinOther+"</sub>", "nl")
+	broken := RenderReturned("x", "", "", "```\n<sub>session "+twinOther+"</sub>", "nl")
 	if mustHeader(t, broken).Session != "" || strings.Count(broken, "```") != 2 {
 		t.Errorf("detail broke the comment: %q", broken)
 	}
 	if got := RenderResumed("s", 1, "en"); !strings.HasPrefix(got, "🤖 Resumed\nsession: s") {
 		t.Errorf("en resumed = %q", got)
 	}
-	if got := RenderReturned("x", "", "", "en"); !strings.HasPrefix(got, "🤖 Returned\nreason: x") {
+	if got := RenderReturned("x", "", "", "", "en"); !strings.HasPrefix(got, "🤖 Returned\nreason: x") {
 		t.Errorf("en returned = %q", got)
 	}
 	if got := RenderDone("s", "u", "", "en"); !strings.HasPrefix(got, "🤖 Done\n") {

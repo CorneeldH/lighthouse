@@ -179,7 +179,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindReturn:
 		// The Returned first, then the label and To do, then the run: a failed give-back leaves
 		// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
-		body := protocol.RenderReturned(reasonText(a), a.SessionID, "", a.Language)
+		body := protocol.RenderReturned(reasonText(a), a.SessionID, "", "", a.Language)
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 			return fmt.Errorf("post: %w", err)
 		}
@@ -824,7 +824,7 @@ func (ap applier) recoverReturn(ctx context.Context, a Action, runID int64, reas
 	ra := a
 	ra.Reason, ra.ReasonArg = reason, arg
 	text := reasonText(ra)
-	body := protocol.RenderReturned(text, "", "", a.Language)
+	body := protocol.RenderReturned(text, "", "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.recoverPostFailed(ctx, runID, "post returned", err)
 	}
@@ -920,7 +920,7 @@ func (ap applier) returnFixPR(ctx context.Context, a Action, cause error) error 
 	}
 	ra := a
 	ra.Reason = cmp.Or(a.Reason, "reason_pr_red")
-	body := protocol.RenderReturned(reasonText(ra), "", "", a.Language)
+	body := protocol.RenderReturned(reasonText(ra), "", "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return errors.Join(cause, fmt.Errorf("post returned: %w", err))
 	}
@@ -936,7 +936,7 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_own_work", own.Error()
 	reason := reasonText(ra)
-	body := protocol.RenderReturned(reason, session, "", a.Language)
+	body := protocol.RenderReturned(reason, session, "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.startFailed(ctx, runID, "post", err)
 	}
@@ -958,7 +958,7 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 func (ap applier) returnStartFailed(ctx context.Context, a Action, runID int64, session, reason string) error {
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_start_failed", reason
-	body := protocol.RenderReturned(reasonText(ra), session, "", a.Language)
+	body := protocol.RenderReturned(reasonText(ra), session, "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		ap.logf("%s#%d: post Returned of run %d: %v", a.Repo, a.Issue, runID, err)
 		return nil
