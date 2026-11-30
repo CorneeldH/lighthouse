@@ -179,7 +179,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindReturn:
 		// The Returned first, then the label and To do, then the run: a failed give-back leaves
 		// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
-		body := protocol.RenderReturned(reasonText(a), a.SessionID, "", "", a.Language)
+		body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, a.Detail, a.Language)
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 			return fmt.Errorf("post: %w", err)
 		}

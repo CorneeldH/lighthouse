@@ -1167,11 +1167,13 @@ func TestTickAdoptFailureIsLoudNotFatal(t *testing.T) {
 // tick and run decide with the limits of host.toml [dispatch] and the brake of the tick.
 func TestDecideInputCarriesLimits(t *testing.T) {
 	env := tickEnv{Now: func() time.Time { return t0 }}
-	cfg := hostconfig.Dispatch{Night: "21:00-08:00", MaxWait: 90 * time.Minute, MaxRuntime: 8 * time.Hour}
+	cfg := hostconfig.Dispatch{Night: "21:00-08:00", MaxWait: 90 * time.Minute, MaxRuntime: 8 * time.Hour,
+		TranscriptURL: "http://av.test/sessions/{session}"}
 	brake := &dispatch.Brake{Paused: true}
 	got := decideInput(env, cfg, nil, brake)
 	want := dispatch.Input{Now: t0, Night: "21:00-08:00", Brake: brake,
-		MaxWait: dispatch.Duration(90 * time.Minute), MaxRuntime: dispatch.Duration(8 * time.Hour)}
+		MaxWait: dispatch.Duration(90 * time.Minute), MaxRuntime: dispatch.Duration(8 * time.Hour),
+		TranscriptURL: "http://av.test/sessions/{session}"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("decideInput = %+v, want %+v", got, want)
 	}
