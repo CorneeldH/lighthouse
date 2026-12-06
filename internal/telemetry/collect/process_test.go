@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/review"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/store"
@@ -847,7 +848,7 @@ func TestDeploymentOfOpusVariantIsNoSwitch(t *testing.T) {
 	writeReviewRecord(t, data, "spec", "issue-7-spec", 7, 6, "fallback")
 	setAssignment := func(kind, chain, assignment string) {
 		t.Helper()
-		matches, _ := filepath.Glob(filepath.Join(data, kind+"-review", chain, "*", "record.json"))
+		matches, _ := dirglob.Glob(data, kind+"-review/"+chain+"/*/record.json")
 		if len(matches) != 1 {
 			t.Fatalf("record of %s: %v", chain, matches)
 		}

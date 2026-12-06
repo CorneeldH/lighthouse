@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
@@ -133,7 +134,7 @@ func TestExportTreeBadRef(t *testing.T) {
 	if remove != nil {
 		t.Error("remove should be nil on error")
 	}
-	left, _ := filepath.Glob(filepath.Join(tmp, "lighthouse-triage-*"))
+	left, _ := dirglob.Glob(tmp, "lighthouse-triage-*")
 	if len(left) != 0 {
 		t.Errorf("temp dirs left behind: %v", left)
 	}

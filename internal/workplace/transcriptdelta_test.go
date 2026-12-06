@@ -129,3 +129,18 @@ func TestSessionFile(t *testing.T) {
 		}
 	}
 }
+
+// A session without a subagents directory, in a directory whose name holds glob
+// metacharacters, gives the main transcript and no error.
+func TestReadDeltaWithoutSubagentsDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a[b] c")
+	writeDeltaFile(t, dir, deltaSession+".jsonl", "main\n")
+
+	got, err := ReadDelta(dir, deltaSession, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != deltaSession+".jsonl" || string(got[0].Data) != "main\n" {
+		t.Fatalf("deltas = %+v, want only the main transcript", got)
+	}
+}

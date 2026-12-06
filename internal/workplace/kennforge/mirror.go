@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
@@ -144,7 +145,7 @@ func mirrorLengths(dir, sessionID string) (map[string]int64, error) {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
-	subs, err := filepath.Glob(filepath.Join(dir, sessionID, "subagents", "*.jsonl"))
+	subs, err := dirglob.Glob(dir, dirglob.QuoteMeta(sessionID)+"/subagents/*.jsonl")
 	if err != nil {
 		return nil, err
 	}
