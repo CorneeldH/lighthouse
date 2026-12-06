@@ -61,19 +61,19 @@ func warnPytestGate(w io.Writer, root, command string) {
 	const head = "warning: lighthouse.toml: [test_gate] command runs `uv run pytest`, but pyproject.toml "
 	groups := p.groups()
 	defaults := p.defaultGroups(groups)
-	if hasPytest(p.Project.Dependencies) {
+	if p.brings(p.Project.Dependencies) {
 		return
 	}
 	for _, g := range defaults {
-		if hasPytest(groups[g]) {
+		if p.brings(groups[g]) {
 			return
 		}
 	}
-	if g := firstWithPytest(groups); g != "" {
+	if g := p.firstBringing(groups); g != "" {
 		_, _ = fmt.Fprintf(w, "%shas pytest only in dependency group %s, which `uv run` does not install by default, so the test gate fails at every commit. Set a command such as `uv run --group %s pytest -q`, or add %s to [tool.uv] default-groups\n", head, g, g, g)
 		return
 	}
-	if e := firstWithPytest(p.Project.OptionalDependencies); e != "" {
+	if e := p.firstBringing(p.Project.OptionalDependencies); e != "" {
 		_, _ = fmt.Fprintf(w, "%shas pytest only in extra %s, which `uv run` does not install by default, so the test gate fails at every commit. Set a command such as `uv run --extra %s pytest -q`\n", head, e, e)
 		return
 	}
@@ -147,16 +147,16 @@ func (p pyprojectDeps) defaultGroups(groups map[string][]string) []string {
 	return nil
 }
 
-// firstWithPytest returns, in name order, the first key whose requirements carry pytest; "" when
+// firstBringing returns, in name order, the first key whose requirements bring pytest; "" when
 // none does.
-func firstWithPytest(m map[string][]string) string {
+func (p pyprojectDeps) firstBringing(m map[string][]string) string {
 	names := make([]string, 0, len(m))
 	for k := range m {
 		names = append(names, k)
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		if hasPytest(m[k]) {
+		if p.brings(m[k]) {
 			return k
 		}
 	}
@@ -164,16 +164,25 @@ func firstWithPytest(m map[string][]string) string {
 }
 
 var (
-	reqName  = regexp.MustCompile(`^\s*([A-Za-z0-9][A-Za-z0-9._-]*)`)
+	reqHead  = regexp.MustCompile(`^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?`)
 	nameSeps = regexp.MustCompile(`[-_.]+`)
 )
 
-// hasPytest says whether one of the requirement strings names the package pytest, by its PEP 503
-// normalised name: `PyTest[toml]>=8 ; marker` counts, `pytest-xdist` does not.
-func hasPytest(reqs []string) bool {
+// normName is the PEP 503 normalised form of a package or extra name.
+func normName(s string) string {
+	return nameSeps.ReplaceAllString(strings.ToLower(strings.TrimSpace(s)), "-")
+}
+
+// brings says whether installing reqs puts pytest in the environment: a requirement on pytest
+// itself (`PyTest[toml]>=8 ; marker`) or on a pytest plugin (`pytest-cov`), which depends on pytest.
+func (p pyprojectDeps) brings(reqs []string) bool {
 	for _, r := range reqs {
-		m := reqName.FindStringSubmatch(r)
-		if m != nil && nameSeps.ReplaceAllString(strings.ToLower(m[1]), "-") == "pytest" {
+		m := reqHead.FindStringSubmatch(r)
+		if m == nil {
+			continue
+		}
+		name := normName(m[1])
+		if name == "pytest" || strings.HasPrefix(name, "pytest-") {
 			return true
 		}
 	}
