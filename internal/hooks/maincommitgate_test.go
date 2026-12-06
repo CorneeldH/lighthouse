@@ -287,7 +287,7 @@ func TestMainCommitGateFromAWorktree(t *testing.T) {
 			gitIn(t, root, "worktree", "add", "-q", "-b", "issue-1-x", worktree)
 
 			// The command is shell text: a backslash path would lose its backslashes to the quoting.
-			res := gate(t, strings.ReplaceAll(c.command, "ROOT", filepath.ToSlash(root)), worktree)
+			res := gate(t, strings.ReplaceAll(c.command, "ROOT", stubbin.Quote(filepath.ToSlash(root))), worktree)
 
 			checkResult(t, res, c.code, strings.ReplaceAll(c.stderr, "ROOT", root))
 		})
