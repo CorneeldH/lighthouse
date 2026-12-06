@@ -143,13 +143,17 @@ func TestInvestigateGiveBackDoesNotAwait(t *testing.T) {
 }
 
 // A tick's own 🤖 Onderzocht as the last protocol comment waits for its label like a Returned:
-// the idle net does not count it. Dropping the check gives an idle mark.
+// the idle net does not count it. Dropping the check gives an idle mark. idle is asked directly:
+// in Decide, finishInvestigated comes before it and gives this issue its label.
 func TestIdleLeavesOwnInvestigatedAlone(t *testing.T) {
 	in := idleInput(t, 0)
 	item7(&in).Comments = []Comment{started, {ID: 62, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z",
 		Body: protocol.RenderInvestigated("needs_hands", "secret ontbreekt", "Zet de secret.", "", "nl")}}
-	if got := Decide(in); len(got) != 0 {
-		t.Errorf("Decide = %+v, want nothing", got)
+	repo := in.Repos[0]
+	it := repo.Snapshot.Items[0]
+	c := issueCtx{repo: repo, it: it, hs: headers(it), base: Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: "nl"}, now: in.Now}
+	if p, ok := c.idle(); ok {
+		t.Errorf("idle = %+v, want nothing", p.Action)
 	}
 }
 

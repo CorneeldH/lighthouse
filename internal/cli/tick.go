@@ -53,6 +53,9 @@ type tickEnv struct {
 	MemInfo string
 	// Run runs git for the workplace and the sweep; nil is workplace.ExecRunner.
 	Run workplace.Runner
+	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir, the measure of an
+	// investigation run (dispatch.MeasureEnv); nil is git ls-remote. Only tests set it.
+	LsRemote func(ctx context.Context, dir, branch string, env []string) (string, error)
 	// DBPath is the database tick opened: the pusher gets it as --db. tick and run set it.
 	DBPath string
 	// Spawn starts the pusher process with the arguments and the environment; nil is spawnDetached.
@@ -781,6 +784,8 @@ func measure(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo rep
 	states := map[int64]dispatch.RunState{}
 	var place workplace.Place
 	var dir string
+	meter := dispatch.MeasureEnv{Run: env.runner(), LsRemote: env.LsRemote, RepoDir: repo.Dir,
+		Env: dispatch.ScrubbedEnv(env.Getenv, tokenEnvName(repo))}
 	for _, r := range open {
 		if r.WorkspaceID == "" {
 			continue
@@ -792,11 +797,18 @@ func measure(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo rep
 			}
 			place = env.place(cfg, repo, dir)
 		}
-		m := runProbe{w: place(r.Node, r.Profile), stateDir: dir}
+		m := runProbe{w: place(r.Node, r.Profile), stateDir: dir, meter: meter}
 		stand, measured, state, err := m.measure(ctx, r)
 		if err != nil {
 			_, _ = fmt.Fprintf(errOut, "lighthouse: measure %s: run %d: %s\n", repo.Slug, r.ID, oneLine(err))
 			continue
+		}
+		if strings.HasPrefix(r.TriggerKey, runs.TriggerInvestigate+":") {
+			// The measure after an investigation run is the gather's, before decide: a Handoff
+			// closes the run and starts the next phase in the same tick (spec §B3).
+			if state.After, err = m.investigation(ctx, r); err != nil {
+				_, _ = fmt.Fprintf(errOut, "lighthouse: measure %s: run %d: investigation: %s\n", repo.Slug, r.ID, oneLine(err))
+			}
 		}
 		if measured {
 			stands[r.ID] = stand
@@ -812,6 +824,24 @@ func measure(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo rep
 type runProbe struct {
 	w        workplace.Workplace
 	stateDir string
+	meter    dispatch.MeasureEnv // the measure of an investigation run (investigation)
+}
+
+// investigation measures the workspace of the open investigation run r now (spec §B3, AC2): on a
+// node through the GitMeter of its workplace, on self with git on the worktree path the workplace
+// looks up. A part that does not answer gives a Measure that is not OK, with the error: settle
+// then counts the outcome of the run as not proven.
+func (m *runProbe) investigation(ctx context.Context, r runs.OpenRun) (*dispatch.Measure, error) {
+	ws := workplace.Workspace{ID: r.WorkspaceID}
+	if r.Node == "" {
+		got, err := m.w.Lookup(ctx, r.WorkspaceID)
+		if err != nil {
+			return &dispatch.Measure{}, fmt.Errorf("lookup: %w", err)
+		}
+		ws.Path = got.Path
+	}
+	after, err := dispatch.MeasureWorkspace(ctx, m.w, r.Node, ws, r.Branch, m.meter)
+	return &after, err
 }
 
 // measure reads the sessions of the run's workspace, its transcript when the workplace has

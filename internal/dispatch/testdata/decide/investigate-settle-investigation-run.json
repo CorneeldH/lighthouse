@@ -105,7 +105,10 @@
             "EndedAt": "0001-01-01T00:00:00Z",
             "Open": true,
             "Outcome": "",
-            "Reason": ""
+            "Reason": "",
+            "MeasureDirty": false,
+            "MeasureUnpushed": false,
+            "MeasureRemoteSHA": "abc123"
           }
         ],
         "stands": {
@@ -120,6 +123,12 @@
                 "": "2026-10-31T11:50:00Z"
               },
               "assistant_turn": true
+            },
+            "after": {
+              "dirty": false,
+              "unpushed": false,
+              "remote_sha": "abc123",
+              "ok": true
             }
           }
         }
@@ -143,7 +152,8 @@
       "run_id": 5,
       "session_id": "11111111-2222-4333-8444-555555555555",
       "reason": "reason_no_handoff",
-      "language": "nl"
+      "language": "nl",
+      "end": true
     }
   ]
 }

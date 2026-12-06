@@ -250,3 +250,93 @@ func (c issueCtx) pendingReturned(a Action) *parsed {
 		Time: c.now,
 	}
 }
+
+// investigateOutcome settles an open investigation run (spec §B3, AC2, AC7). None of the rules of
+// outcome hold for it, whatever the PRs of the issue: it merges nothing, starts no fix-pr run and
+// no draft PR stops it. It closes on its own 🤖 Investigated (the issue goes to a human with that
+// label; an Investigated wins over a Handoff), on a Handoff (the tick starts the next phase from
+// it with the rules every Handoff takes), or otherwise (Done without either, silence, a time
+// rule) with a Returned reason_no_handoff, also with a PR. Whichever it is, the measure of this
+// tick must equal the measure of the start (unchanged): if not, or if one of them is unknown, the
+// run goes back as reason_investigate_wrote and its outcome does not count.
+func (c runCtx) investigateOutcome() (Action, bool) {
+	var a Action
+	switch {
+	case c.investigated != nil:
+		a = c.closed(runs.Returned)
+		a.Kind, a.Label, a.End = KindFinishInvestigated, investigatedLabel(c.investigated.Header.Fields["label"]), !c.state.Gone
+	case c.handoff:
+		a = c.closed(runs.Handoff)
+	default:
+		end, ok := c.investigationEnd()
+		if !ok {
+			return Action{}, false
+		}
+		a = end
+	}
+	if c.unchanged() {
+		return a, true
+	}
+	wrote := c.returned("reason_investigate_wrote", "")
+	wrote.Discard = a.Discard
+	wrote.Stop = !wrote.Discard && !c.done() && !c.state.Gone
+	wrote.End = !wrote.Stop && !wrote.Discard && !c.state.Gone
+	return wrote, true
+}
+
+// investigationEnd is the end of an investigation run without a verdict: Done, or one of the rules
+// that end a run that is not (a gone workspace, an uncertain start, a permission prompt, silence,
+// max_runtime). Each gives the Returned reason_no_handoff, with the stop or discard of its rule. A
+// session that is not stopped is ended: an investigation has nothing to resume.
+func (c runCtx) investigationEnd() (Action, bool) {
+	a := c.returned("reason_no_handoff", "")
+	if !c.done() {
+		var r Action
+		ok := false
+		for _, rule := range []func() (Action, bool){c.gone, c.uncertain, c.permission, c.silent, c.silentForge, c.timeout} {
+			if r, ok = rule(); ok {
+				break
+			}
+		}
+		if !ok {
+			return Action{}, false
+		}
+		a.Stop, a.Discard = r.Stop, r.Discard
+	}
+	a.End = !a.Stop && !a.Discard && !c.state.Gone
+	return a, true
+}
+
+// unchanged reports whether the measure of this tick equals the measure the start recorded: the
+// three start columns are known, this tick measured all of it (After.OK), and dirty, unpushed and
+// the sha of origin/<branch> are the same. An empty sha on both sides is the same: a branch origin
+// did not have and still has not. A run without a measure of this tick (After nil) is not unchanged.
+func (c runCtx) unchanged() bool {
+	r, m := c.row, c.state.After
+	return r.MeasureDirty != nil && r.MeasureUnpushed != nil && m != nil && m.OK &&
+		*r.MeasureDirty == m.Dirty && *r.MeasureUnpushed == m.Unpushed && r.MeasureRemoteSHA == m.RemoteSHA
+}
+
+// investigatedLabel is the label key the label field of a 🤖 Investigated asks for: needs_mind, or
+// needs_hands for needs_hands and anything the protocol does not know (a human has to act).
+func investigatedLabel(field string) string {
+	if field == "needs_mind" {
+		return "needs_mind"
+	}
+	return "needs_hands"
+}
+
+// finishInvestigated finishes the hand-over of an issue whose own 🤖 Investigated stands without
+// its label and board status (a failed label or board write after the run closed): the last
+// protocol comment is the token's Investigated, the issue has no open run and no blocking label.
+// An issue that has its needs_* label already only moves to To do (the todo of decideIssue).
+func (c issueCtx) finishInvestigated() (planned, bool) {
+	last := lastProtocol(c.hs)
+	if last == nil || !c.ownInvestigatedComment(last) || hasOpenRun(c.repo.History, c.it.Issue) ||
+		slices.ContainsFunc(c.repo.Labels.Blocking(), func(name string) bool { return name != "" && slices.Contains(c.it.Labels, name) }) {
+		return planned{}, false
+	}
+	a := c.base
+	a.Kind, a.Label = KindFinishInvestigated, investigatedLabel(last.Header.Fields["label"])
+	return planned{Action: a}, true
+}

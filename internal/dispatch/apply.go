@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -220,6 +221,20 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		return ap.closeRun(ctx, a.RunID, runs.Question, "")
 	case KindFinishReturn:
 		return ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked))
+	case KindFinishInvestigated:
+		// The label and To do first, then the run: a failed give-back leaves the run open and settle
+		// reads its 🤖 Investigated again; once the run is closed, finishInvestigated finishes it.
+		label := cmp.Or(a.Label, "needs_hands")
+		if err := ap.giveBack(ctx, a, label); err != nil {
+			return err
+		}
+		if a.RunID == 0 {
+			return nil
+		}
+		if err := ap.release(ctx, a); err != nil {
+			return err
+		}
+		return ap.closeRun(ctx, a.RunID, runs.Returned, protocol.Heading("kind_investigated", a.Language)+": "+label)
 	case KindDone:
 		note := protocol.Heading("note_done", a.Language)
 		body := protocol.RenderDone(a.SessionID, a.PRURL, note, a.Language)
@@ -692,18 +707,27 @@ func (ap applier) pusherEnv(repo string) []string {
 
 // scrubbedEnv is pusherEnv with the forge token only when token is set.
 func (ap applier) scrubbedEnv(repo string, token bool) []string {
-	if ap.env.Getenv == nil {
+	var tokenEnv string
+	if token && ap.env.TokenEnv != nil {
+		tokenEnv = ap.env.TokenEnv(repo)
+	}
+	return ScrubbedEnv(ap.env.Getenv, tokenEnv)
+}
+
+// ScrubbedEnv is PATH, HOME, XDG_RUNTIME_DIR and the variable tokenEnv ("" is none) as getenv
+// has them, each only when set and each once; nil getenv is none. The pusher runs in it, and so
+// does the ls-remote of the measure of an investigation run.
+func ScrubbedEnv(getenv func(string) string, tokenEnv string) []string {
+	if getenv == nil {
 		return nil
 	}
 	names := []string{"PATH", "HOME", "XDG_RUNTIME_DIR"}
-	if token && ap.env.TokenEnv != nil {
-		if k := ap.env.TokenEnv(repo); !slices.Contains(names, k) {
-			names = append(names, k)
-		}
+	if !slices.Contains(names, tokenEnv) {
+		names = append(names, tokenEnv)
 	}
 	var out []string
 	for _, k := range names {
-		if v := ap.env.Getenv(k); k != "" && v != "" {
+		if v := getenv(k); k != "" && v != "" {
 			out = append(out, k+"="+v)
 		}
 	}
@@ -1171,51 +1195,78 @@ func startBody(a Action, session string, ws workplace.Workspace, now time.Time) 
 }
 
 // measureInvestigation records at the start of an investigation run what its workspace looked
-// like: dirty, with unpushed commits, and the sha of origin/<branch> as the controller sees it
-// (spec §B3, AC2). The settle of the run compares it with the measure after the run. A part that
-// does not answer is no measure at all: the columns stay NULL, which settle reads as unknown.
+// like (MeasureWorkspace, spec §B3, AC2). The settle of the run compares it with the measure the
+// gather takes after the run. A part that does not answer is no measure at all: the columns stay
+// NULL, which settle reads as unknown.
 func (ap applier) measureInvestigation(ctx context.Context, a Action, w workplace.Workplace, ws workplace.Workspace, runID int64) {
-	env := ap.env
+	m := MeasureEnv{Run: ap.env.Run, LsRemote: ap.env.LsRemote, Env: ap.pusherEnv(a.Repo)}
+	if ap.env.RepoDir != nil {
+		m.RepoDir = ap.env.RepoDir(a.Repo)
+	}
+	got, err := MeasureWorkspace(ctx, w, a.Node, ws, a.Branch, m)
+	if err != nil {
+		ap.logf("%s#%d: investigation of run %d is not measured: %v", a.Repo, a.Issue, runID, err)
+		return
+	}
+	if err := runs.SetMeasure(ctx, ap.env.DB, runID, got.Dirty, got.Unpushed, got.RemoteSHA); err != nil {
+		ap.logf("%s#%d: investigation of run %d: record measure: %v", a.Repo, a.Issue, runID, err)
+	}
+}
+
+// MeasureEnv is what the measure of the workspace of an investigation run needs besides its
+// workplace (MeasureWorkspace).
+type MeasureEnv struct {
+	// Run runs git on this host, on the worktree path of a run on self; nil: a run on self is not
+	// measurable.
+	Run workplace.Runner
+	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir; nil runs git
+	// ls-remote.
+	LsRemote func(ctx context.Context, dir, branch string, env []string) (string, error)
+	// RepoDir is the controller's checkout of the repo, where ls-remote asks origin; "" is not
+	// measurable.
+	RepoDir string
+	// Env is the environment of ls-remote: the pusher's (ScrubbedEnv with the forge token).
+	Env []string
+}
+
+// MeasureWorkspace measures the workspace ws of an investigation run on node ("" is self) in w
+// (spec §B3, AC2): whether it is dirty and whether it has commits origin has not, on a node through
+// the GitMeter of w and on self with git on ws.Path, and the sha of origin/<branch> by ls-remote in
+// the controller's checkout ("" when origin has no such branch). The start (apply) and the gather
+// after the run (tick) measure through it alike. A part that does not answer is an error, and the
+// Measure is then not OK.
+func MeasureWorkspace(ctx context.Context, w workplace.Workplace, node string, ws workplace.Workspace, branch string,
+	m MeasureEnv) (Measure, error) {
 	var git workplace.GitMeter
-	if g, ok := w.(workplace.GitMeter); ok && a.Node != "" {
+	if g, ok := w.(workplace.GitMeter); ok && node != "" {
 		git = g
-	} else if a.Node == "" && env.Run != nil {
-		git = pathGit{run: env.Run, path: ws.Path}
+	} else if node == "" && m.Run != nil && filepath.IsAbs(ws.Path) {
+		// git -C "" or a relative path would measure the working directory instead.
+		git = pathGit{run: m.Run, path: ws.Path}
 	}
 	if git == nil {
-		ap.logf("%s#%d: investigation of run %d is not measured: no git meter", a.Repo, a.Issue, runID)
-		return
+		return Measure{}, errors.New("no git meter")
 	}
 	dirty, err := git.Dirty(ctx, ws.ID)
 	if err != nil {
-		ap.logf("%s#%d: investigation of run %d is not measured: dirty: %v", a.Repo, a.Issue, runID, err)
-		return
+		return Measure{}, fmt.Errorf("dirty: %w", err)
 	}
 	unpushed, err := git.Unpushed(ctx, ws.ID, "")
 	if err != nil {
-		ap.logf("%s#%d: investigation of run %d is not measured: unpushed: %v", a.Repo, a.Issue, runID, err)
-		return
+		return Measure{}, fmt.Errorf("unpushed: %w", err)
 	}
-	var dir string
-	if env.RepoDir != nil {
-		dir = env.RepoDir(a.Repo)
+	if m.RepoDir == "" {
+		return Measure{}, errors.New("no checkout of the controller")
 	}
-	if dir == "" {
-		ap.logf("%s#%d: investigation of run %d is not measured: no checkout of the controller", a.Repo, a.Issue, runID)
-		return
-	}
-	lsRemote := env.LsRemote
+	lsRemote := m.LsRemote
 	if lsRemote == nil {
 		lsRemote = gitLsRemote
 	}
-	sha, err := lsRemote(ctx, dir, a.Branch, ap.pusherEnv(a.Repo))
+	sha, err := lsRemote(ctx, m.RepoDir, branch, m.Env)
 	if err != nil {
-		ap.logf("%s#%d: investigation of run %d is not measured: ls-remote: %v", a.Repo, a.Issue, runID, err)
-		return
+		return Measure{}, fmt.Errorf("ls-remote: %w", err)
 	}
-	if err := runs.SetMeasure(ctx, env.DB, runID, dirty, unpushed, sha); err != nil {
-		ap.logf("%s#%d: investigation of run %d: record measure: %v", a.Repo, a.Issue, runID, err)
-	}
+	return Measure{Dirty: dirty, Unpushed: unpushed, RemoteSHA: sha, OK: true}, nil
 }
 
 // pathGit is the GitMeter of a run on self: git on this host, on the worktree path. The GitMeter

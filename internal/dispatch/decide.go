@@ -120,6 +120,11 @@ const (
 	// its label and board status (a failed label or board write): issuestate.Return with the
 	// label ReturnLabelKey gives Reason, which decide read back from the Returned.
 	KindFinishReturn Kind = "finish_return"
+	// KindFinishInvestigated gives the issue to a human after its own 🤖 Investigated: the label
+	// Label (needs_hands or needs_mind) and the board status To do. With RunID it also closes that
+	// investigation run as returned, after the label; without, it finishes an Investigated whose
+	// label or board write failed (finishInvestigated).
+	KindFinishInvestigated Kind = "finish_investigated"
 	// KindToDo moves a Controller issue that carries a needs_* label to To do (the label stays,
 	// no comment, no run or workplace is touched): a human owns it until the label is gone.
 	KindToDo Kind = "todo"
@@ -206,6 +211,8 @@ type Action struct {
 	// apply posts it and closes the run, but sets no label and no board status. The investigation
 	// run the next tick starts (investigate) decides who gets the issue.
 	AwaitInvestigation bool `json:"await_investigation,omitempty"`
+	// Label is the blocking label key a finish_investigated sets: needs_hands or needs_mind.
+	Label string `json:"label,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -406,7 +413,7 @@ func freesSlot(a Action) bool {
 	switch a.Kind {
 	case KindClose:
 		return a.Outcome != runs.Parked
-	case KindReturn, KindHandsQuestion:
+	case KindReturn, KindHandsQuestion, KindFinishInvestigated:
 		return a.RunID != 0
 	case KindDone:
 		return true
@@ -509,9 +516,12 @@ func (c issueCtx) rules(in Input) []planned {
 			p.holdsSlot = p.Kind == KindStart && !isPush(fixRow) && p.node == fixRow.Node &&
 				p.software == (fixRow.Profile == ProfileSoftware)
 			out = append(out, p)
-		} else if slices.ContainsFunc(out, func(p planned) bool { return p.Kind == KindReturn || p.Kind == KindHandsQuestion }) {
-			// A close of this tick gives the issue back already (a closed PR, rule 11): next would
-			// read the same turn again, and one PR must not give two Returneds in one tick.
+		} else if slices.ContainsFunc(out, func(p planned) bool {
+			return p.Kind == KindReturn || p.Kind == KindHandsQuestion || p.Kind == KindFinishInvestigated
+		}) {
+			// A close of this tick gives the issue back already (a closed PR, rule 11, an
+			// investigation's verdict): next would read the same turn again, and one PR must not
+			// give two Returneds in one tick.
 		} else if p, ok := c.next(); ok {
 			out = append(out, p)
 		}
@@ -619,10 +629,11 @@ func orphan(history []runs.Row, hs []parsed, base Action) (Action, bool) {
 // run's own Returned (posted by an earlier tick whose stop failed); after those the measurement rules of runCtx.outcome. Every action it
 // returns closes row, except a KindRepost (rule 14a): decideIssue keeps the row open for that.
 // The third result, only from fixPR, is the fix-pr start the close stands
-// for; settle starts nothing itself.
+// for; settle starts nothing itself. An investigation run (trigger investigate) skips all of that
+// but its own Returned: it closes by investigateOutcome.
 func settle(in Input, repo RepoInput, it Item, row runs.Row, hs []parsed, base Action) (Action, bool, *fixPRStart) {
 	var done, question, returned, pushReturned, repaired bool
-	var handoff, asked *parsed
+	var handoff, asked, investigated *parsed
 	for i, p := range hs {
 		if p.Time.Before(row.StartedAt) {
 			continue
@@ -648,10 +659,24 @@ func settle(in Input, repo RepoInput, it Item, row runs.Row, hs []parsed, base A
 			repaired = repaired || isPush(row) && pusherRepair(p.Header) && p.Comment.Author == repo.Snapshot.TokenLogin
 		case protocol.KindHandoff:
 			handoff = &hs[i]
+		case protocol.KindInvestigated:
+			if ofRun && investigated == nil {
+				investigated = &hs[i]
+			}
 		}
 	}
 	c := newRunCtx(in, repo, it, row, base)
 	c.handoff = handoff != nil
+	if row.Trigger == triggerInvestigate {
+		// An investigation run has its own close (spec §B3): before the Handoff rule below, which
+		// would close it without the measure.
+		if returned {
+			return c.closedReturned(), true, nil
+		}
+		c.investigated = investigated
+		a, ok := c.investigateOutcome()
+		return a, ok, nil
+	}
 	switch {
 	case done:
 		return c.closed(runs.Done), true, nil
@@ -666,16 +691,22 @@ func settle(in Input, repo RepoInput, it Item, row runs.Row, hs []parsed, base A
 	case pushReturned:
 		return c.closed(runs.Returned), true, nil
 	case returned:
-		a := c.closed(runs.Returned)
-		if c.open.WorkplaceSession == "" {
-			a.Discard = true
-		} else {
-			// A gone workspace has no session to stop: Stop would fail every tick.
-			a.Stop = !c.done() && !c.state.Gone
-		}
-		return a, true, nil
+		return c.closedReturned(), true, nil
 	}
 	return c.outcome()
+}
+
+// closedReturned closes a run on its own Returned, which an earlier tick posted when its stop or
+// close failed: a run the workplace never adopted is forgotten, any other stopped.
+func (c runCtx) closedReturned() Action {
+	a := c.closed(runs.Returned)
+	if c.open.WorkplaceSession == "" {
+		a.Discard = true
+	} else {
+		// A gone workspace has no session to stop: Stop would fail every tick.
+		a.Stop = !c.done() && !c.state.Gone
+	}
+	return a
 }
 
 // fixPRStart is the fix-pr start settle hands to decideIssue: the own PR, its trigger key, and
@@ -689,20 +720,23 @@ type fixPRStart struct {
 
 // runCtx is what the measurement rules of one open run read.
 type runCtx struct {
-	in         Input
-	it         Item
-	row        runs.Row
-	base       Action
-	open       runs.OpenRun // the snapshot's open run of row; zero when it has none
-	state      RunState
-	measured   bool // the run is in RepoInput.Runs
-	stand      workplace.Stand
-	hasStand   bool
-	handoff    bool          // a Handoff stands from row's start on
-	markers    []park.Marker // the repo's resume markers
-	unreadable []string      // sessions with a marker file that does not read
-	history    []runs.Row    // the repo's runs, open and closed
-	trunk      string        // the repo's default branch
+	in       Input
+	it       Item
+	row      runs.Row
+	base     Action
+	open     runs.OpenRun // the snapshot's open run of row; zero when it has none
+	state    RunState
+	measured bool // the run is in RepoInput.Runs
+	stand    workplace.Stand
+	hasStand bool
+	handoff  bool // a Handoff stands from row's start on
+	// investigated is the first 🤖 Investigated of row's session from its start on, nil when none:
+	// only settle sets it, for an investigation run.
+	investigated *parsed
+	markers      []park.Marker // the repo's resume markers
+	unreadable   []string      // sessions with a marker file that does not read
+	history      []runs.Row    // the repo's runs, open and closed
+	trunk        string        // the repo's default branch
 	// pushTimeout is RepoInput.PushTimeout: how long a push row may stay open before it pushed.
 	pushTimeout time.Duration
 	// workflowPush is RepoInput.WorkflowPush: the pusher, also the merge pusher, is configured.
@@ -1466,7 +1500,7 @@ type issueCtx struct {
 // comes right after answer: a pusher's Herstel is a turn, like a Question. idle comes last: it
 // marks or gives back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
-	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.usageResume, c.parkMarkerGone, c.pushedByHand,
+	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
 		c.answer, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
