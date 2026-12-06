@@ -145,6 +145,16 @@ fragment does not count), and every fragment must parse. Windows line endings an
 accepted; a missing closing `---`, empty text, an unknown key or two `type:` lines fail with the
 path in the message.
 
+Two kinds of PR need no fragment, and the check says so in one line:
+
+- the release PR of the release train: a branch `release-bot/*` of this repository, titled
+  `chore(release): vX.Y.Z`;
+- a Dependabot PR: a branch `dependabot/*` of this repository, opened by `dependabot[bot]`. A
+  dependency bump is `internal` and would never reach the release notes.
+
+A PR from a fork, or from another author, on a branch with one of these names still needs a
+fragment.
+
 ## The release commit
 
 The release PR is squash-merged, so the tip of the release branch is the commit
