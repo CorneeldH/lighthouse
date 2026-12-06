@@ -219,3 +219,32 @@ func TestRecordWriteReportsSkippedRecord(t *testing.T) {
 		t.Errorf("findings = %d, want 0", n)
 	}
 }
+
+func TestReviewIndexDryRun(t *testing.T) {
+	s := indexScenario(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(s.vars["tmp"], "state"))
+	s.writeRecord()
+	dbPath, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(dbPath)
+
+	code, out, errOut := runReviewIndex(t, "--dry-run")
+	if code != 0 || !strings.Contains(out, "plan/") || !strings.Contains(out, "SDD-ledgers: 0 (niet bewaard)") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if strings.Contains(out, "indexed:") {
+		t.Errorf("dry run must not index: %q", out)
+	}
+	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
+		t.Errorf("dry run created the database (stat err %v)", err)
+	}
+}
+
+func TestReviewIndexDryRunWithLedgerIsUsageError(t *testing.T) {
+	code, _, errOut := runReviewIndex(t, "--dry-run", "--ledger", "x.md")
+	if code != 2 || !strings.Contains(errOut, "--dry-run") {
+		t.Fatalf("exit %d, stderr %q; want 2 naming --dry-run", code, errOut)
+	}
+}

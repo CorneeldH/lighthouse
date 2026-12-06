@@ -50,8 +50,9 @@ func servedRepos(hostToml string) []review.ServedRepo {
 func newReviewIndexCommand() *cobra.Command {
 	var ledgers []string
 	var issue int
+	var dryRun bool
 	cmd := &cobra.Command{
-		Use:   "review-index [--ledger <path>]... [--issue <n>]",
+		Use:   "review-index [--ledger <path>]... [--issue <n>] | --dry-run",
 		Short: "Index review records and SDD ledgers as findings of their trajectory",
 		Long: "Walks every plan and spec review chain in the data directory and indexes the findings of\n" +
 			"the newest attempt of each chain into lighthouse.db; a changed record.json updates its rows.\n" +
@@ -67,12 +68,22 @@ func newReviewIndexCommand() *cobra.Command {
 			if cmd.Flags().Changed("issue") && issue < 1 {
 				return usageErr(errors.New("--issue must be a positive issue number"))
 			}
+			if dryRun && len(ledgers) > 0 {
+				return usageErr(errors.New("--dry-run cannot be combined with --ledger"))
+			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
 			if ctx == nil {
 				ctx = context.Background()
+			}
+			if dryRun {
+				root, err := datadir.Dir(os.Getenv)
+				if err != nil {
+					return err
+				}
+				return review.Inventory(root, servedRepos(hostconfig.Path()), cmd.OutOrStdout())
 			}
 			dbPath, err := store.DefaultPath()
 			if err != nil {
@@ -110,6 +121,7 @@ func newReviewIndexCommand() *cobra.Command {
 	}
 	cmd.Flags().StringArrayVar(&ledgers, "ledger", nil, "an SDD ledger to index, repeatable")
 	cmd.Flags().IntVar(&issue, "issue", 0, "the issue of the ledgers (default: from the plan path in the ledger)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what each record would be linked to, and change nothing")
 	return cmd
 }
 
