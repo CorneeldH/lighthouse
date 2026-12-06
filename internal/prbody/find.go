@@ -193,6 +193,9 @@ func bodySource(cwd *string, bodyW, fileW *option, flags []string) (*string, *st
 		return nil, nil, "a body via stdin cannot be checked"
 	}
 	if !source.literal {
+		if fileW != nil {
+			return nil, nil, "non-literal --body-file path — write the path out literally"
+		}
 		return nil, nil, "non-literal body — use --body-file"
 	}
 	if fileW == nil {
