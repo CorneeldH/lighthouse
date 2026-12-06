@@ -1695,6 +1695,40 @@ func TestInitWritesWorkflowsOnlyOnGitHub(t *testing.T) {
 	}
 }
 
+// GitLab reads its merge request template from .gitlab/merge_request_templates/Default.md,
+// not from .github/: init places the one template of the pack where the forge looks.
+func TestInitPlacesPRTemplatePerForge(t *testing.T) {
+	cases := []struct {
+		name, config, want, other string
+	}{
+		{"github", "[forge]\nkind = \"github\"\nrepo = \"o/r\"\n", ".github/pull_request_template.md", ".gitlab/merge_request_templates/Default.md"},
+		{"gitlab", "[forge]\nkind = \"gitlab\"\nrepo = \"o/r\"\n", ".gitlab/merge_request_templates/Default.md", ".github/pull_request_template.md"},
+		{"unknown", "", ".github/pull_request_template.md", ".gitlab/merge_request_templates/Default.md"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := newRepo(t)
+			if c.config != "" {
+				write(t, root, "lighthouse.toml", c.config)
+			}
+			mods := func(o *Options) {
+				m := testPacks()
+				m["core/templates/pull_request_template.md"] = file("## Related issues\n")
+				o.Packs = m
+			}
+			if r := run(t, root, "", all(yes, mods)); r.code != 0 {
+				t.Fatalf("rc %d\n%s", r.code, r.err)
+			}
+			if !exists(root, c.want) {
+				t.Errorf("%s is not written", c.want)
+			}
+			if exists(root, c.other) {
+				t.Errorf("%s is written, but the forge does not read it", c.other)
+			}
+		})
+	}
+}
+
 func TestInitSetsResponseLanguage(t *testing.T) {
 	cases := []struct {
 		name, toml, settings string
