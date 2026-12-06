@@ -59,7 +59,7 @@ Ingangen die de spec impliceert maar geen taak-test vanzelf raakt; elke regel he
 
 **Interfaces:**
 - Produces: `func Glob(base, pattern string) ([]string, error)`. `base` is een letterlijk pad (nooit patroon); `pattern` is relatief, met `/` als scheidingsteken, en matcht per segment. De resultaten staan onder `base` (`filepath.Join(base, filepath.FromSlash(match))`), gesorteerd.
-- Produces: `func QuoteMeta(name string) string` — backslash-escape van `*`, `?`, `[` en `\` in een bestands- of mapnaam die als segment in `pattern` komt (`id`, `sessionID`, een vaste prefix). Op Windows geldt `/` als scheidingsteken en wordt `\` niet als escape gelezen, omdat het patroon met `path.Match` matcht; de tests hieronder gebruiken daarom alleen `/`.
+- Produces: `func QuoteMeta(name string) string` — backslash-escape van `*`, `?`, `[` en `\` in een bestands- of mapnaam die als segment in `pattern` komt (`id`, `sessionID`, een vaste prefix). `path.Match` leest `\` op elk besturingssysteem als escape, dus `QuoteMeta` werkt overal hetzelfde; op Windows is `/` het scheidingsteken van het patroon, en de tests hieronder gebruiken daarom alleen `/`.
 - Semantiek van `filepath.Glob`: een ontbrekende, onleesbare of niet-map-basis geeft `nil, nil`; alleen een ongeldig patroon geeft `filepath.ErrBadPattern`.
 
 - [ ] **Stap 1: schrijf de falende tests**, in `package dirglob`, met `t.TempDir()` en `os.MkdirAll`/`os.WriteFile`:
@@ -70,7 +70,7 @@ Ingangen die de spec impliceert maar geen taak-test vanzelf raakt; elke regel he
   - `TestQuoteMetaRoundTrips`: voor de namen `a[1]`, `a*b`, `a?b` en `a b` vindt `Glob(base, QuoteMeta(name))` precies de entry met die naam.
   - `TestGlobNoMatchIsEmpty`: patroon zonder treffer geeft een lege uitkomst en `err == nil`.
 - [ ] **Stap 2: draai ze** — `go test ./internal/dirglob/` — Verwacht: FAIL, `undefined: Glob`.
-- [ ] **Stap 3: implementeer `Glob` en `QuoteMeta`** met `fs.Glob(os.DirFS(base), pattern)`; zet de treffers terug onder `base` en sorteer. `fs.Glob` negeert leesfouten van mappen, zoals `filepath.Glob`; controleer dat met de tests van stap 1.
+- [ ] **Stap 3: implementeer `Glob` en `QuoteMeta`** met `fs.Glob(os.DirFS(base), pattern)`; zet de treffers terug onder `base` en sorteer. `fs.Glob` geeft `path.ErrBadPattern`, een andere waarde dan `filepath.ErrBadPattern`: vertaal `errors.Is(err, path.ErrBadPattern)` naar `filepath.ErrBadPattern`, zodat `TestGlobBadPattern` het contract meet. `fs.Glob` negeert leesfouten van mappen, zoals `filepath.Glob`; controleer dat met de tests van stap 1.
 - [ ] **Stap 4: draai ze** — `go test -race ./internal/dirglob/` — Verwacht: PASS.
 - [ ] **Stap 5: commit** — `feat(dirglob): glob met een letterlijke basismap`.
 
@@ -97,7 +97,7 @@ Per plek wordt `filepath.Glob(filepath.Join(<map>, <rest>...))` tot `dirglob.Glo
 
 `id`, `sessionID` en andere namen die als segment in het patroon komen gaan door `dirglob.QuoteMeta`.
 
-- [ ] **Stap 1: schrijf de falende test** `TestReadDeltaWithoutSubagentsDir` (workplace): een sessie met `<id>.jsonl` en zonder `<id>/subagents/`, in een map `a[b] c`; `ReadDelta` geeft de hoofdlijn en geen fout.
+- [ ] **Stap 1: schrijf de bewakingstest** `TestReadDeltaWithoutSubagentsDir` (workplace; hij is al groen op de huidige code en moet groen blijven voor en na stap 3, hij bewaakt de dirglob-versie): een sessie met `<id>.jsonl` en zonder `<id>/subagents/`, in een map `a[b] c`; `ReadDelta` geeft de hoofdlijn en geen fout.
 - [ ] **Stap 2: meet de rode tests van deze packages** onder HOSTILE: `go test -count=1 ./internal/transcripts/ ./internal/hooks/ ./internal/workplace/... ./internal/triage/ ./internal/pins/ ./internal/usageguard/ ./internal/nodeserve/ ./internal/telemetry/...` — Verwacht: de glob-tests uit de Bijlage zijn rood.
 - [ ] **Stap 3: zet de negen plekken over** volgens de tabel.
 - [ ] **Stap 4: draai dezelfde meting** — Verwacht: de glob-tests zijn groen. Draai daarna `go test -race ./...` zonder HOSTILE — Verwacht: PASS.
@@ -106,7 +106,7 @@ Per plek wordt `filepath.Glob(filepath.Join(<map>, <rest>...))` tot `dirglob.Glo
 ### Taak 3: tests die zelf een tempdir-pad globben
 
 **Files:**
-- Modify: `internal/usageguard/helpers_test.go:80` (`doneKeys`), `internal/usageguard/decide_test.go:527,545`, `internal/codelang/llm_state_unix_test.go:19`, `internal/codelang/check_test.go:315`, `internal/bashwrites/scenario_test.go:298`, `internal/cli/triage_test.go:1130`, `internal/cli/triage_export_test.go:136`, `internal/roborev/agent_test.go:124`, `internal/pusher/review_test.go:110`, `internal/workplace/atomic_test.go:26`, `internal/importcheck/fakeenv_test.go:137`
+- Modify: `internal/usageguard/helpers_test.go:80` (`doneKeys`), `internal/usageguard/decide_test.go:527,545`, `internal/codelang/llm_state_unix_test.go:19`, `internal/codelang/check_test.go:315`, `internal/bashwrites/scenario_test.go:298`, `internal/cli/triage_test.go:1130`, `internal/cli/triage_export_test.go:136`, `internal/roborev/agent_test.go:124`, `internal/pusher/review_test.go:110`, `internal/workplace/atomic_test.go:26`, `internal/importcheck/fakeenv_test.go:137`, `internal/telemetry/collect/process_test.go:850` (`setAssignment`: basis `data`, patroon `kind+"-review/"+chain+"/*/record.json"`)
 
 **Interfaces:**
 - Consumes: `dirglob.Glob`, `dirglob.QuoteMeta`.
@@ -119,7 +119,7 @@ Per plek wordt `filepath.Glob(filepath.Join(<map>, <rest>...))` tot `dirglob.Glo
 ### Taak 4: afsluiting PR 1
 
 - [ ] **Stap 1:** meet de volledige suite onder HOSTILE. Verwacht: alle glob-tests uit de Bijlage zijn groen; wat nog rood is hoort bij PR 2 of 3. Noteer in de PR-body per nog rode test de PR die hem oplost.
-- [ ] **Stap 2:** `grep -rn "filepath.Glob" internal --include=*.go | grep -v _test.go` — Verwacht: alleen `internal/turnroots/transcript.go:202` (een commentaar). Een treffer op een samengesteld pad is een gemiste plek.
+- [ ] **Stap 2:** `grep -rn "filepath.Glob" internal --include=*.go | grep -v _test.go` — Verwacht: alleen `internal/turnroots/transcript.go:202` (een commentaar) en eventuele commentaarregels in `internal/dirglob/`. Een treffer op een samengesteld pad is een gemiste plek.
 - [ ] **Stap 3:** fragment `changelog.d/fix-vijandige-tmpdir-glob.md` (`type: fixed`): subagent-transcripts, skills en usage-markers worden ook gevonden als de map een `[`, `*` of `\` bevat.
 - [ ] **Stap 4:** `go test -race -shuffle=on ./...` zonder HOSTILE: PASS. Commit het fragment (`docs(changelog): glob met een letterlijke basismap`). Push niet zelf: `/lighthouse-write-pr` volgt.
 
@@ -169,13 +169,13 @@ Of de fout in de productiecode of in de test zit, beslist de eerste leesbeurt va
 ### Taak 8: `testpath.RealTempDir` en de twee lokale kopieën
 
 **Files:**
-- Modify: `internal/testpath/testpath.go`, `internal/testpath/testpath_test.go`, `internal/agentaudit/sources_test.go:137`, `internal/checkpointscan/ledger_test.go:53`
+- Modify: `internal/testpath/testpath.go`, `internal/testpath/testpath_test.go`, `internal/agentaudit/sources_test.go:137`, `internal/checkpointscan/ledger_test.go:53`, `internal/checkpointscan/bounded_test.go`, `internal/checkpointscan/scanfx_unix_test.go`
 - Test: `internal/testpath/testpath_test.go`
 
 **Interfaces:**
 - Produces: `func RealTempDir(t testing.TB) string` — `t.TempDir()` met `filepath.EvalSymlinks` toegepast; faalt de test bij een fout.
 
-- [ ] **Stap 1: falende test** `TestRealTempDirResolvesSymlinks`: onder `t.Setenv("TMPDIR", link)` met `link` een symlink (via `t.TempDir()` + `os.Symlink`, overslaan als `os.Symlink` faalt) is `RealTempDir(t)` gelijk aan `filepath.EvalSymlinks(link)` plus een submap, en bevat de string `link` niet als pad-prefix.
+- [ ] **Stap 1: falende test** `TestRealTempDirResolvesSymlinks`: in een `t.Run`-subtest (die krijgt een verse tempdir-ouder: `testing` cachet de ouder per test en maakt die onder `GOTMPDIR` vóór `TMPDIR`) met `t.Setenv("TMPDIR", link)` en `t.Setenv("GOTMPDIR", link)`, met `link` een symlink naar een map uit `os.MkdirTemp` in de buitentest (+ `os.Symlink`, overslaan als `os.Symlink` faalt) is `RealTempDir(t)` gelijk aan `filepath.EvalSymlinks(link)` plus een submap, en bevat de string `link` niet als pad-prefix.
 - [ ] **Stap 2:** `go test ./internal/testpath/ -run TestRealTempDir` — Verwacht: FAIL, `undefined: RealTempDir`.
 - [ ] **Stap 3:** implementeer `RealTempDir`; verwijder `resolvedTempDir` en `realTempDir` en vervang hun aanroepen.
 - [ ] **Stap 4:** draai `go test -race ./internal/testpath/ ./internal/agentaudit/ ./internal/checkpointscan/` — Verwacht: PASS.
@@ -183,7 +183,7 @@ Of de fout in de productiecode of in de test zit, beslist de eerste leesbeurt va
 
 ### Taak 9: de symlinkgevallen en de rest
 
-**Files:** de tests van `agentaudit` (6), `bashwrites` (`TestFixtures`: `roots = …/real/…`), `checkinstr.TestMirrorFixtures`, `gitinvocations.TestFixtures`, `history` (en `cli.TestHistory_*`), `cli` (`TestCollect*`, `TestLevelNotes*`, `TestLevelPusherNote*`, `TestServedRepos`), `dispatch` (`TestReadProgress*`, `TestRunViews`), `telemetry/collect.TestDeploymentOfOpusVariantIsNoSwitch`, wat PR 1 en 2 nog rood lieten.
+**Files:** de tests van `agentaudit` (6), `bashwrites` (`TestFixtures`: `roots = …/real/…`), `checkinstr.TestMirrorFixtures`, `gitinvocations.TestFixtures`, `history` (en `cli.TestHistory_*`), `cli` (`TestCollect*`, `TestLevelNotes*`, `TestLevelPusherNote*`, `TestServedRepos`), `dispatch` (`TestReadProgress*`, `TestRunViews`), wat PR 1 en 2 nog rood lieten.
 
 - [ ] **Stap 1:** meet en neem de nog rode tests. Per test, volgens de spec: verwacht de test een niet-opgelost pad, gebruik `testpath.RealTempDir`; vergelijkt de productiecode een pad dat de test of git opgelost teruggeeft met een niet-opgelost pad, repareer de productiecode (`filepath.EvalSymlinks` aan één kant, de vergelijkingsfunctie, niet de aanroepers).
 - [ ] **Stap 2: geen skip, geen uitzondering.** Weigert git of gitleaks zelf een spatie of backslash en is het niet te omzeilen: `lighthouse ask`.
@@ -200,7 +200,7 @@ Of de fout in de productiecode of in de test zit, beslist de eerste leesbeurt va
 - Modify: `.github/workflows/ci.yml` (jobs `go-test` en `secret-scan`)
 - Test: `internal/repopins/workflows_test.go`
 
-- [ ] **Stap 1: falende test** `TestCIGoTestStepsRunUnderAHostileTmpdir` in `workflows_test.go`, in de stijl van `TestCIGoLintGatesStayInGoJobs` (inclusief het commentaar "A production change that fails this test: …"): voor de stap met `go test -race -shuffle=on ./...` in `go-test` en voor de twee stappen in `secret-scan` die `go test` zonder `-tags e2e` draaien, bevat de `env:` van die stap `TMPDIR` en `GOTMPDIR` met de waarde `'${{ runner.temp }}/lh link\x'`; de e2e-stap in `secret-scan` heeft die variabelen niet; de `go test`-regels zelf zijn onveranderd (`TestEveryCIGoTestHasGateFlags` blijft groen).
+- [ ] **Stap 1: falende test** `TestCIGoTestStepsRunUnderAHostileTmpdir` in `workflows_test.go`, in de stijl van `TestCIGoLintGatesStayInGoJobs` (inclusief het commentaar "A production change that fails this test: …"): voor de stap met `go test -race -shuffle=on ./...` in `go-test` en voor de ene `go test`-stap zonder `-tags e2e` in `secret-scan` (`ci.yml:132`), bevat de `env:` van die stap `TMPDIR` en `GOTMPDIR` met de waarde `'${{ runner.temp }}/lh link\x'`; de e2e-stap in `secret-scan` heeft die variabelen niet; de `go test`-regels zelf zijn onveranderd (`TestEveryCIGoTestHasGateFlags` blijft groen).
 - [ ] **Stap 2:** `go test ./internal/repopins/ -run TestCIGoTestStepsRunUnderAHostileTmpdir` — Verwacht: FAIL.
 - [ ] **Stap 3: pas `ci.yml` aan.** Per job een stap vóór `go test`, bv. `name: hostile TMPDIR` met `run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"` (in een YAML-blokscalar is `\\` in bash-dubbele-quotes één backslash). Op de `go test`-stap zelf `env: TMPDIR: '${{ runner.temp }}/lh link\x'` en `GOTMPDIR` idem (enkele YAML-quotes: in dubbele is `\x` een escape; `env:`-waarden expanderen geen shellvariabelen). Een commentaar noemt waarom de naam zo is en verwijst naar de spec.
 - [ ] **Stap 4:** draai de test — Verwacht: PASS. Draai `go test -race -shuffle=on ./internal/repopins/` — Verwacht: PASS.
@@ -232,6 +232,6 @@ Of de fout in de productiecode of in de test zit, beslist de eerste leesbeurt va
 
 | PR | Packages en tests |
 |---|---|
-| 1 glob | `transcripts` (1), `workplace` (`TestReadDeltaFromOffset`), `workplace/kennforge` (5, `TestRawTranscriptHostIsReadDeltaWithoutOffsets`, mirror), `workplace/local` (1), `nodeserve` (1), `pins` (`TestFindSourcePins_*`, 5), `triage.TestCatalog`, `cli.TestTriageJudgesInExport`, `usageguard` (`TestPauseParksOnce`, `TestUnreadablePayload`, `TestStopPrunesOldKeys`, `TestThreeRunsEachOnce`, `TestWithoutSessionIDRunIDIsSession`), `hooks.TestPermissionNewestToolUse`, `codelang` (3), `bashwrites.TestGateOnLogRunsAndStaysQuiet`, `telemetry/collect` (1, te bevestigen) |
+| 1 glob | `transcripts` (1), `workplace` (`TestReadDeltaFromOffset`), `workplace/kennforge` (5, `TestRawTranscriptHostIsReadDeltaWithoutOffsets`, mirror), `workplace/local` (1), `nodeserve` (1), `pins` (`TestFindSourcePins_*`, 5), `triage.TestCatalog`, `cli.TestTriageJudgesInExport`, `usageguard` (`TestPauseParksOnce`, `TestUnreadablePayload`, `TestStopPrunesOldKeys`, `TestThreeRunsEachOnce`, `TestWithoutSessionIDRunIDIsSession`), `hooks.TestPermissionNewestToolUse`, `codelang` (3), `bashwrites.TestGateOnLogRunsAndStaysQuiet`, `telemetry/collect` (1: de glob in `setAssignment`, taak 3) |
 | 2 quoting | `cli` (`TestClassifyAnswer*` 5, `TestExecJudge*` 6), `pusher` (9), `scheduled` (2), `deadline` (2), `commitgate` (6), `checkpointscan` (1), `usageguard.TestSpeechFixtures`, `pins.TestMeasureSource_neverRunsUpstreamHooks`, `pins/lane` (1), `review.TestBudgetSeamAnswer`, `hooks.TestUsageGateRefreshIsDetached` |
 | 3 symlinks en rest | `agentaudit` (6), `bashwrites.TestFixtures`, `checkinstr` (1), `gitinvocations` (1), `history` (1), `cli` (`TestCollect*` 2, `TestHistory_*` 2, `TestLevelNotes*` 3, `TestServedRepos`), `dispatch` (7), `evidence` (1), `hooks.TestMainCommitGateTargetWithoutARepository` |
