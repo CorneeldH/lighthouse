@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/worktreeroot"
 )
 
@@ -58,7 +59,7 @@ func Find(projects string, roots, slugSegs []string, o Options) ([]Session, erro
 			}
 			id := strings.TrimSuffix(f.Name(), ".jsonl")
 			s := Session{ID: id, Path: filepath.Join(dir, f.Name())}
-			subs, _ := filepath.Glob(filepath.Join(dir, id, "subagents", "*.jsonl"))
+			subs, _ := dirglob.Glob(dir, dirglob.QuoteMeta(id)+"/subagents/*.jsonl")
 			sort.Strings(subs)
 			s.Subs = subs
 			out = append(out, s)

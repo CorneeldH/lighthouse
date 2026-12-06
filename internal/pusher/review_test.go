@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
@@ -107,7 +108,7 @@ func solo(timeout time.Duration, r hostconfig.Reviewer) hostconfig.WorkflowPush 
 // bwrapLog is the argv the fake bwrap logged for the reviewer command name.
 func bwrapLog(t *testing.T, e reviewEnv, name string) []string {
 	t.Helper()
-	logs, _ := filepath.Glob(e.log + ".*")
+	logs, _ := dirglob.Glob(filepath.Dir(e.log), dirglob.QuoteMeta(filepath.Base(e.log))+".*")
 	for _, l := range logs {
 		text, err := os.ReadFile(l)
 		if err != nil {

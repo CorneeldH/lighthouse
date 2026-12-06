@@ -91,6 +91,58 @@ func TestTelemetryCollectSidecarInControllerRun(t *testing.T) {
 	}
 }
 
+// readOnlyState makes state read-only except state/runs, the way the devcontainer mounts the
+// dispatch dir: only runs/ is writable inside a controller run.
+func readOnlyState(t *testing.T, state string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(state, "runs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(state, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(state, 0o700) })
+}
+
+const runSession = "0f8e2c1a-1b2c-4d5e-8f90-123456789abc"
+
+// Red when a controller run writes its observation next to the carriers (read-only in the
+// devcontainer) instead of in its own runs/<session> dir.
+func TestTelemetryCollectControllerRunWritesRunSidecar(t *testing.T) {
+	root, state := collectRoot(t, "version = \"1.2.3\"\n")
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", runSession)
+	readOnlyState(t, state)
+	fakeStarter(t, nil)
+	if res := runCollect(root, runSession); res.Code != 0 {
+		t.Fatalf("code %d", res.Code)
+	}
+	if _, err := os.Stat(filepath.Join(state, "runs", runSession, "observations.json")); err != nil {
+		t.Fatalf("no run sidecar: %v", err)
+	}
+	obs, err := collect.ReadSidecar(state, runSession)
+	if err != nil || len(obs) != 1 || obs[0].PackVersion != "1.2.3" || obs[0].LighthouseVersion != version.String() {
+		t.Fatalf("observations %+v, err %v", obs, err)
+	}
+}
+
+// Red when a controller run logs its failure where it cannot write, so the failure stays silent.
+func TestTelemetryCollectControllerRunLogsInRunDir(t *testing.T) {
+	root, state := collectRoot(t, "version = [broken\n")
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", runSession)
+	readOnlyState(t, state)
+	fakeStarter(t, nil)
+	if res := runCollect(root, runSession); res.Code != 0 {
+		t.Fatalf("code %d", res.Code)
+	}
+	b, err := os.ReadFile(filepath.Join(state, "runs", runSession, "telemetry-hook.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "manifest") {
+		t.Errorf("log %q, want a line about the manifest", b)
+	}
+}
+
 // Red when a broken manifest blocks, is shown in the session, or leaves no line in the log.
 func TestTelemetryCollectNeverBlocks(t *testing.T) {
 	root, state := collectRoot(t, "version = [broken\n")

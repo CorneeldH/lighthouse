@@ -95,7 +95,9 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
   const own = row.blocks
   const blockWidth = own.length === 0 ? 0 : (barWidth - BAR_GAP * (own.length - 1)) / own.length
   const showLabel = blockWidth >= MIN_LABEL_WIDTH
-  const todo = own.filter((b) => b.state !== 'done')
+  // The bar shows each number once a block is wide enough; only below that does the row
+  // name its open issues in a line of its own.
+  const todo = showLabel ? [] : own.filter((b) => b.state !== 'done')
   return (
     <div
       data-testid={`ms-${row.repo}#m${row.number}`}

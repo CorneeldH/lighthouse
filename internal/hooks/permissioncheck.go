@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/hook"
 )
 
@@ -107,7 +108,7 @@ func newestToolUse(transcript string) *toolUseAt {
 	if ext := filepath.Ext(base); ext != base {
 		stem = strings.TrimSuffix(transcript, ext)
 	}
-	files, _ := filepath.Glob(filepath.Join(stem, "subagents", "*.jsonl"))
+	files, _ := dirglob.Glob(stem, "subagents/*.jsonl")
 	for _, f := range files {
 		best = newestIn(f, strings.TrimSuffix(filepath.Base(f), ".jsonl"), best)
 	}

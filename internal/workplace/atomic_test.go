@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 func TestWriteFileAtomicModes(t *testing.T) {
@@ -23,7 +25,7 @@ func TestWriteFileAtomicModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmps, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
+	tmps, _ := dirglob.Glob(dir, "*.tmp")
 	if len(tmps) != 0 {
 		t.Errorf("temp files left: %v", tmps)
 	}

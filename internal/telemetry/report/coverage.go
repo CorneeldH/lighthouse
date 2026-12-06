@@ -109,6 +109,15 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 	for _, c := range counts {
 		add(c.key, c.reason, countOf(in, c.match))
 	}
+	for i := range lines {
+		if lines[i].Key == "unpriced_usage" {
+			lines[i].Note = q.unpricedModels(repo)
+		}
+	}
+
+	n = q.count(`SELECT count(*) FROM runs r WHERE r.ended_at IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM setups s WHERE s.run_id = r.id) AND (? = '' OR r.repo = ?)`, repo, repo)
+	add("runs_no_setup", "ended runs without a setup: their transcript was not reachable on this host, or had no line in the run's window", n)
 
 	n = q.count(`SELECT count(*) FROM sessions WHERE (trajectory_id IS NULL OR ended_at IS NULL)
 		AND (? = '' OR repo = ?)`, repo, repo)
@@ -147,6 +156,41 @@ type querier struct {
 	ctx context.Context
 	db  *sql.DB
 	err error
+}
+
+// unpricedModels names the models of the usage rows with a NULL cost in repo ("" is every
+// repo), with their row count, as "models without a price: a (1), b (2)"; "" when there are none.
+func (q *querier) unpricedModels(repo string) string {
+	if q.err != nil {
+		return ""
+	}
+	rows, err := q.db.QueryContext(q.ctx, `SELECT u.model, count(*) FROM usage u
+		LEFT JOIN runs r ON r.id = u.run_id LEFT JOIN sessions s ON s.id = u.session_id
+		WHERE u.cost IS NULL AND (? = '' OR coalesce(r.repo, s.repo) = ?)
+		GROUP BY u.model ORDER BY u.model`, repo, repo)
+	if err != nil {
+		q.err = fmt.Errorf("report: coverage: %w", err)
+		return ""
+	}
+	defer func() { _ = rows.Close() }()
+	var parts []string
+	for rows.Next() {
+		var model string
+		var n int
+		if err := rows.Scan(&model, &n); err != nil {
+			q.err = fmt.Errorf("report: coverage: %w", err)
+			return ""
+		}
+		parts = append(parts, fmt.Sprintf("%s (%d)", model, n))
+	}
+	if err := rows.Err(); err != nil {
+		q.err = fmt.Errorf("report: coverage: %w", err)
+		return ""
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "models without a price: " + strings.Join(parts, ", ")
 }
 
 func (q *querier) count(query string, args ...any) int {

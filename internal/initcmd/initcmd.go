@@ -317,6 +317,9 @@ func execute(o Options) error {
 	}
 	warnSyncFolder(o.Err, root, lookup)
 	warnMissingScripts(o.Err, root)
+	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
+		warnPytestGate(o.Err, root, cmd)
+	}
 	warnIgnored(o.Err, root, desired, plan)
 	reportPins(o, root)
 	noteFoundMemory(o.Err, root)

@@ -273,3 +273,40 @@ func TestCoverageUngroupedModelAndHarness(t *testing.T) {
 	wantCount(t, r, "no_harness", 1)
 	wantCount(t, r, "harness_mixed", 1)
 }
+
+// Red when an ended run without a setups row (its transcript never reached collect) is not
+// counted, when an open run is, or when the repo filter does not narrow the line.
+func TestCoverageRunsWithoutSetup(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/a", 1)
+	withSetup := f.addRun(a, "standard", t0, at(5))
+	f.addSetup(ofRun(withSetup), "sdd", "m", "claude-code")
+	f.addRun(a, "standard", t0, at(5))
+	open := f.addRun(a, "standard", t0, at(5))
+	f.exec(`UPDATE runs SET ended_at = NULL, outcome = NULL WHERE id = ?`, open)
+	f.addRun(f.addTrajectory("o/b", 2), "standard", t0, at(5))
+
+	wantCount(t, coverage(t, db, ""), "runs_no_setup", 2)
+	wantCount(t, coverage(t, db, "o/a"), "runs_no_setup", 1)
+}
+
+// Red when unpriced_usage does not say which models lack a price, or counts another repo's rows.
+func TestCoverageUnpricedUsageNamesModels(t *testing.T) {
+	db, f := newFixture(t)
+	cost := 1.5
+	run := f.addRun(f.addTrajectory("o/a", 1), "standard", t0, at(5))
+	f.addUsage(ofRun(run), "m", 10, &cost, "estimate")
+	f.addUsage(ofRun(run), "zeta", 10, nil, "")
+	f.addUsage(ofRun(run), "alpha", 10, nil, "")
+	run2 := f.addRun(f.addTrajectory("o/a", 2), "standard", t0, at(5))
+	f.addUsage(ofRun(run2), "zeta", 10, nil, "")
+	runB := f.addRun(f.addTrajectory("o/b", 3), "standard", t0, at(5))
+	f.addUsage(ofRun(runB), "beta", 10, nil, "")
+
+	if got := lineOf(t, coverage(t, db, "o/a"), "unpriced_usage").Note; got != "models without a price: alpha (1), zeta (2)" {
+		t.Errorf("note = %q", got)
+	}
+	if got := lineOf(t, coverage(t, db, ""), "unpriced_usage").Note; got != "models without a price: alpha (1), beta (1), zeta (2)" {
+		t.Errorf("note without filter = %q", got)
+	}
+}

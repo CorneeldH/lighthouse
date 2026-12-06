@@ -23,7 +23,12 @@ type histRig struct {
 // CLAUDE_CONFIG_DIR point at the temp HOME, as agentaudit.DefaultEnv reads them.
 func newHistRig(t *testing.T) *histRig {
 	t.Helper()
-	root := t.TempDir()
+	// git reports the toplevel resolved and a session records its cwd resolved (getcwd), so the
+	// rig works below the resolved temp dir: on macOS t.TempDir() lies under the /var symlink.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := &histRig{t: t, home: filepath.Join(root, "home"), repo: filepath.Join(root, "repo"), proc: filepath.Join(root, "version")}
 	for _, d := range []string{r.home, r.repo} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
