@@ -420,6 +420,41 @@ func TestTakeStoresNode(t *testing.T) {
 	}
 }
 
+func TestTakeStoresCause(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	const cause = `reason_merge_failed: Required status check "test" is failing`
+	c := claim("o/r", 7, "start:7")
+	c.Cause = cause
+	if _, err := Take(ctx, db, c); err != nil {
+		t.Fatal(err)
+	}
+	open, err := Open(ctx, db, "o/r")
+	if err != nil || len(open) != 1 || open[0].Cause != cause {
+		t.Errorf("Open = %+v, %v; want one run with cause %q", open, err, cause)
+	}
+	hist, err := History(ctx, db, "o/r")
+	if err != nil || len(hist) != 1 || hist[0].Cause != cause {
+		t.Errorf("History = %+v, %v; want one row with cause %q", hist, err, cause)
+	}
+}
+
+func TestTakeWithoutCauseIsEmpty(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	if _, err := Take(ctx, db, claim("o/r", 7, "start:7")); err != nil {
+		t.Fatal(err)
+	}
+	open, err := Open(ctx, db, "o/r")
+	if err != nil || len(open) != 1 || open[0].Cause != "" {
+		t.Errorf("Open = %+v, %v; want an empty cause", open, err)
+	}
+	hist, err := History(ctx, db, "o/r")
+	if err != nil || len(hist) != 1 || hist[0].Cause != "" {
+		t.Errorf("History = %+v, %v; want an empty cause", hist, err)
+	}
+}
+
 // SetPushed marks an open push row with the SHA the pusher pushed; History and Open read it
 // back, with the row's command, and a closed or unknown row is ErrNotOpen and keeps its mark.
 func TestSetPushedRoundTrip(t *testing.T) {
