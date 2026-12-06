@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 
 	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/flock"
@@ -252,27 +253,37 @@ func RemoveMirror(stateDir, nodeID, sessionID string) error {
 	if err != nil {
 		return fmt.Errorf("remove transcript mirror %s: %w", dir, err)
 	}
-	// Windows cannot delete a file a process holds open, so the lock file itself goes after the
-	// lock is released. Everything else goes under the lock; a writer that waits for the lock
-	// finds the lock file replaced or gone and takes it again (lockMirror).
-	err = removeAllBut(dir, mirrorLock)
-	_ = lock.Close()
-	if err == nil {
-		err = os.Remove(filepath.Join(dir, mirrorLock))
-		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
+	if runtime.GOOS != "windows" {
+		// Unlinking the lock file under its own lock leaves a waiter a lock on a file that is
+		// no longer at the path, which lockMirror notices (SameFile) and retries.
+		err = os.RemoveAll(dir)
+		_ = lock.Close()
+	} else {
+		// Windows cannot delete a file a process holds open: everything but the lock file goes
+		// under the lock, the lock file and the dir after it is released. A writer that took the
+		// lock in between keeps the file open, and the removal then fails: the error says so
+		// and the sweep of the next tick removes what is left.
+		err = removeAllBut(dir, mirrorLock)
+		_ = lock.Close()
+		if err == nil {
+			err = removeIfExists(filepath.Join(dir, mirrorLock))
 		}
-	}
-	if err == nil {
-		err = os.Remove(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
+		if err == nil {
+			err = removeIfExists(dir)
 		}
 	}
 	if err != nil {
 		return fmt.Errorf("remove transcript mirror %s: %w", dir, err)
 	}
 	_ = os.Remove(filepath.Dir(dir)) // only when empty; another session may still be mirrored
+	return nil
+}
+
+// removeIfExists is os.Remove where a missing path is no error.
+func removeIfExists(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	return nil
 }
 
