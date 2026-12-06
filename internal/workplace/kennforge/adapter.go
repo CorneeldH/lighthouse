@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -588,5 +589,17 @@ func CheckClone(ctx context.Context, run workplace.Runner, home, kind, host, slu
 		return "", nil
 	}
 	return fmt.Sprintf("kenn-forge clone %s is not bare (core.bare=%s, core.worktree=%s): kenn-forge refuses every DELETE of its workspaces. Repair: git -C %s config --unset core.worktree && git -C %s config core.bare true",
-		common, bare, worktree, common, common), nil
+		common, bare, worktree, shellWord(common), shellWord(common)), nil
+}
+
+// plainShellWord is what a shell reads as one word, unquoted.
+var plainShellWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+
+// shellWord is s as one word of a shell line a user pastes: unchanged when plain, else in single
+// quotes with a quote inside as '\”.
+func shellWord(s string) string {
+	if plainShellWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

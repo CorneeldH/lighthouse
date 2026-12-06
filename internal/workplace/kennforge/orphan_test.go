@@ -112,12 +112,18 @@ func TestBranchNowhereWithoutSiblingIsNotMeasurable(t *testing.T) {
 // under the symlink /var, and git names the clone under /private/var.
 func cloneFixture(t *testing.T) (home, clone string) {
 	t.Helper()
+	return cloneFixtureNamed(t, "lighthouse.git")
+}
+
+// cloneFixtureNamed is cloneFixture with the clone directory named name.
+func cloneFixtureNamed(t *testing.T, name string) (home, clone string) {
+	t.Helper()
 	home = t.TempDir()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	clone = filepath.Join(dir, "lighthouse.git")
+	clone = filepath.Join(dir, name)
 	gitIn(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", clone)
 	seed := t.TempDir()
 	gitIn(t, seed, "init", "-q", "-b", "main")
@@ -147,10 +153,32 @@ func TestCheckCloneReportsNonBare(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{clone, "core.bare=false", "core.worktree=/some/worktree",
-		"git -C " + clone + " config --unset core.worktree", "git -C " + clone + " config core.bare true"} {
+		"git -C " + shellWord(clone) + " config --unset core.worktree", "git -C " + shellWord(clone) + " config core.bare true"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("report %q lacks %q", got, want)
 		}
+	}
+}
+
+// The repair line is pasted into a shell: a clone path with a space, a backslash and a quote must
+// stay one word, so the line really repairs the clone.
+func TestCheckCloneRepairHintRunsInBash(t *testing.T) {
+	home, clone := cloneFixtureNamed(t, `odd dir\x'q/lighthouse.git`)
+	gitIn(t, clone, "config", "core.bare", "false")
+	gitIn(t, clone, "config", "core.worktree", t.TempDir())
+	got, err := CheckClone(t.Context(), workplace.ExecRunner(), home, "github", "", "CorneeldH/lighthouse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, hint, ok := strings.Cut(got, "Repair: ")
+	if !ok {
+		t.Fatalf("no repair line in %q", got)
+	}
+	if out, err := exec.Command("bash", "-c", hint).CombinedOutput(); err != nil {
+		t.Fatalf("repair line %q: %v\n%s", hint, err, out)
+	}
+	if again, err := CheckClone(t.Context(), workplace.ExecRunner(), home, "github", "", "CorneeldH/lighthouse"); err != nil || again != "" {
+		t.Errorf("after the repair line CheckClone = %q, %v; want no problem", again, err)
 	}
 }
 
