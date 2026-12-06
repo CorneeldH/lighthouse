@@ -140,6 +140,7 @@ var schema = []struct{ key, kind string }{
 	{"agent_audit.description_max_chars", kInt},
 	{"imports.check", kBool},
 	{"pr_gate.issue", kStr},
+	{"security.github", kStrs},
 }
 
 // defaults is the value of an absent key. A key in schema without a default is optional: not
@@ -184,6 +185,7 @@ var defaults = map[string]any{
 	"agent_audit.description_max_chars":      int64(1024),
 	"imports.check":                          true,
 	"pr_gate.issue":                          "optional",
+	"security.github":                        []any{"dependabot", "dependency-review", "codeql"},
 }
 
 // mayBeEmpty are the keys whose empty value is a setting: `[test_gate] command = ""` turns the

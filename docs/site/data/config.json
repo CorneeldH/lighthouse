@@ -1024,6 +1024,25 @@
           ]
         },
         {
+          "table": "security",
+          "title": "Security",
+          "about": "Which GitHub security features `lighthouse init` proposes for a public repository.",
+          "keys": [
+            {
+              "key": "security.github",
+              "level": "advanced",
+              "required": "no",
+              "default": [
+                "dependabot",
+                "dependency-review",
+                "codeql"
+              ],
+              "about": "The GitHub security features `init` proposes: dependabot, dependency-review and codeql.",
+              "readers": []
+            }
+          ]
+        },
+        {
           "table": "worktree_audit",
           "title": "Worktree audit",
           "about": "Worktrees and branches that the worktree audit never proposes to remove.",
