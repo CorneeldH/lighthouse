@@ -351,10 +351,16 @@ type testDirFunc func() (string, error)
 var pytestMarkerExpr = regexp.MustCompile(`^[A-Za-z0-9_ ()]+$`)
 
 func checkPytest(args []string, testDir testDirFunc) (string, error) {
-	if len(args) < 2 || args[0] != "run" || args[1] != "pytest" {
-		return "uv: only `uv run pytest`, without options between `run` and `pytest`", nil
+	rest := 0
+	switch {
+	case len(args) >= 2 && args[0] == "run" && args[1] == "pytest":
+		rest = 2
+	case len(args) >= 4 && args[0] == "run" && args[1] == "--with" && args[2] == "pytest" && args[3] == "pytest":
+		rest = 4
+	default:
+		return "uv: only `uv run pytest` or `uv run --with pytest pytest`, without other options between `run` and `pytest`", nil
 	}
-	p, reason := parse(args[2:], pytestFlags, pytestVal, false)
+	p, reason := parse(args[rest:], pytestFlags, pytestVal, false)
 	if reason != "" {
 		return reason, nil
 	}
