@@ -78,9 +78,16 @@ gekoppeld worden.
 Nieuw: een run-rij is pas actueel als de hash én de koppeling (traject, of reden, en `linked_by`)
 gelijk zijn aan wat de afleiding nu geeft. Anders wordt hij herschreven.
 
+Hetzelfde geldt voor de finding-rijen van het record: een finding is pas actueel als hash, traject
+en `linked_by` gelijk zijn. Anders wordt hij herschreven, en de `UPDATE` in `recordFindingTx`
+(`internal/telemetry/record.go`) zet dan ook `trajectory_id` en `linked_by`. Zo krijgen de 1103
+bestaande findings hun `linked_by`, en verhuist een finding mee als de afleiding van zijn record
+verandert *(eigen keuze na specreview, r1-f1)*.
+
 Zonder bediende repos (geen dispatch-config, of een kapotte) kan de indexer niet afleiden. Hij
 verlaagt dan geen bestaande koppeling: een gekoppelde rij blijft gekoppeld, en een nieuwe rij krijgt
-de reden `no_repos` *(mijn keuze; nu kan een run zonder repos een gekoppelde rij niet overschrijven
+de reden `no_repos`. Een behouden koppeling neemt repo en issue van het opgeslagen traject en schrijft
+de findings gewoon, ook bij een gewijzigde hash *(eigen keuze na specreview, r1-f5)* *(mijn keuze; nu kan een run zonder repos een gekoppelde rij niet overschrijven
 zolang de hash gelijk is, maar wel bij een gewijzigde hash)*.
 
 ### 2. De afleiding
@@ -96,7 +103,8 @@ Het resultaat is een traject plus `linked_by`, of een reden.
 3. Geen of meer dan één → reden `no_repo`.
 
 Alle `plan`/`spec`-paden op de host zijn repo-relatief (`docs/developer/planning/…`); geen
-normalisatie nodig. Een absoluut pad geeft `no_repo`.
+normalisatie nodig. Een absoluut pad doet niet mee in de stappen die het pad gebruiken (repo stap 2,
+issue stap 2, §5); repo stap 1 werkt zonder pad *(eigen keuze na specreview, r1-f7)*.
 
 **Issue**, in deze volgorde. Een bron verderop wordt alleen geraadpleegd als de bronnen ervoor
 niets gaven; alleen geraadpleegde bronnen worden tegen elkaar gehouden *(mijn keuze: de bronnen in
@@ -124,11 +132,18 @@ aanroepers (`internal/review/compare/select.go`, `internal/telemetry/collect/rev
 ongewijzigd *(mijn keuze: collect draait bij elke SessionStart en leest elke attempt; daar horen
 geen extra git-aanroepen)*.
 
-Kosten: de indexer draait ook na elke recordschrijving (`indexAfterWrite`). Een record waarvan de
-run-rij dezelfde hash heeft en een uitkomst van na deze wijziging (`linked_by` gezet, of een reden
-anders dan `no_trajectory` en `no_repos`), slaat de afleiding over en houdt die uitkomst. Zo wordt
-elk oud record één keer afgeleid; de schrijfroute doet daarna geen git-aanroepen meer voor oude
-records *(mijn keuze)*.
+Kosten: de indexer draait ook na elke recordschrijving (`indexAfterWrite`). Alleen een gekoppelde
+uitkomst wordt vastgehouden *(eigen keuze na specreview, r1-f2)*:
+
+- Een record waarvan de run-rij dezelfde hash heeft en `linked_by` gezet, slaat de afleiding over en
+  houdt die koppeling, op elke route.
+- Een ongekoppelde run-rij (elke reden) wordt bij elke `lighthouse review-index` opnieuw afgeleid:
+  of een record te koppelen is, hangt af van clones, `origin/<default>` en de bediende repos, en
+  die veranderen. Zo wordt een spec die vóór zijn merge `no_issue` kreeg, na de squash-merge alsnog
+  gekoppeld.
+- Op de schrijfroute (`indexAfterWrite`) houdt een ongekoppelde run-rij met dezelfde hash zijn
+  opgeslagen reden, behalve `no_trajectory` en `no_repos`. Zo kost de schrijfroute geen
+  git-aanroepen voor oude records.
 
 ### 3. Opslag
 
@@ -141,8 +156,9 @@ Eén migratie:
   indexrun na de migratie herschrijft ze met hun precieze reden (§1). SQLite past een `CHECK` alleen
   aan door de tabel opnieuw op te bouwen.
 
-`telemetry.RecordReviewRun` en `RecordFinding` krijgen `LinkedBy` en een reden in plaats van de
-vaste `no_trajectory`.
+`telemetry.RecordReviewRun` krijgt `LinkedBy` en een reden in plaats van de vaste `no_trajectory`.
+`RecordFinding` krijgt alleen `LinkedBy`: een finding heeft altijd een traject (`trajectory_id NOT
+NULL`) en dus geen reden *(eigen keuze na specreview, r1-f8)*.
 
 De originele bestanden blijven ongewijzigd: de indexer leest alleen.
 
@@ -155,11 +171,18 @@ regel `review_runs_unlinked`, met een leesbare reden, naar het voorbeeld van
 ### 5. Plangrootte van oude trajecten
 
 Een gekoppeld planreview-record waarvan het traject geen `plan_tasks` heeft, vult `plan_tasks` en
-`plan_path` met `CountPlanTasks` (`internal/telemetry/collect/plan.go`) op het planbestand zoals het
+`plan_path` met `CountPlanTasks` op het planbestand zoals het
 is vastgelegd: `git show <final_sha>:<pad>` in de afgeleide repo, en als die commit er niet is, de
 versie op `origin/<default branch>` *(gekozen door de gebruiker; de terugval is mijn keuze)*. Een
 bestaande `plan_tasks` (uit `telemetry collect`) wordt nooit overschreven. Op de host heeft nu 40
 van de 99 gekoppelde trajecten een plangrootte. Specreviews vullen niets.
+
+- `CountPlanTasks` staat nu in `internal/telemetry/collect`, dat `internal/review` al importeert.
+  Hij verhuist naar een pakket dat beide kunnen importeren (bijv. `internal/telemetry`) *(eigen
+  keuze na specreview, r1-f3)*.
+- De vulling loopt alleen mee met een afleiding die echt draait, en alleen voor `linked_by` anders
+  dan `record`: nieuwe records laten de plangrootte aan `telemetry collect`. Een mislukte vulling
+  wordt op de schrijfroute niet opnieuw geprobeerd *(eigen keuze na specreview, r1-f4)*.
 
 ### 6. Het startpunt van de vergelijking
 
@@ -189,7 +212,9 @@ reden dat ze niet bewaard worden.
 ### 8. Eenmalige run en samenvatting
 
 Na de merge, op de host: `lighthouse review-index --dry-run` (inventaris), dan
-`lighthouse review-index` twee keer; de tweede drukt `new=0 updated=0 removed=0`. Daarna een
+`lighthouse review-index` twee keer; de tweede drukt `new=0 updated=0 removed=0 runs=0`.
+`review-index` drukt daarvoor ook `runs=<n>`, het aantal herschreven run-rijen *(eigen keuze na
+specreview, r1-f6)*. Daarna een
 comment op #574 met wat de oude reviews laten zien: per onderdeel hoeveel runs gekoppeld zijn, hoe
 vaak er iets gevonden werd, hoe vaak overgenomen (`decision`), per plangrootteklasse waar
 `plan_tasks` bekend is, gemarkeerd als correlatie. De cijfers komen uit de bestaande aggregaten
