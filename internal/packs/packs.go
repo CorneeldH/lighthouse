@@ -137,7 +137,10 @@ const HookDir = ".claude/hooks/lighthouse/"
 const (
 	HeadingsPath   = ".lighthouse/headings.toml"
 	PRTemplatePath = ".github/pull_request_template.md"
-	WorkflowPrefix = ".github/workflows/lighthouse-"
+	// GitLabMRTemplatePath is where GitLab reads its default merge request template; init
+	// places the PR template there instead of at PRTemplatePath when the forge is GitLab.
+	GitLabMRTemplatePath = ".gitlab/merge_request_templates/Default.md"
+	WorkflowPrefix       = ".github/workflows/lighthouse-"
 )
 
 const (
@@ -216,7 +219,7 @@ func IsInstallPath(kind Kind, p string) bool {
 				return true
 			}
 		}
-		if p == HeadingsPath || p == PRTemplatePath || p == levels.InstalledPath {
+		if p == HeadingsPath || p == PRTemplatePath || p == GitLabMRTemplatePath || p == levels.InstalledPath {
 			return true
 		}
 		if rest := strings.TrimPrefix(p, WorkflowPrefix); rest != p {
