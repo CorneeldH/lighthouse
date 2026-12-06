@@ -47,7 +47,9 @@ generieke terugval per kind en host.
 4. **Een token in de omgeving gaat altijd voor**: de keten draait dan niet. Test in taak 2
    (de terugval mag niet aangeroepen worden).
 5. **Een tick, serve of pusher** krijgt geen terugval en houdt de oude melding zonder
-   "or log in with". Test in taak 2 (`TokenError` zonder `Host`).
+   "or log in with". Test in taak 2 bewijst dat een nil `tokenFallback` de oude melding geeft;
+   dat die openers het veld niet zetten volgt uit de code (alleen de interactieve commando's
+   zetten het).
 
 ---
 
@@ -74,7 +76,9 @@ generieke terugval per kind en host.
 - [ ] **Stap 1: schrijf de falende tests**
 
 In `credential_test.go`, elk met `stubbin.RequirePOSIX` waar een script nodig is,
-`stubbin.Alone(t, dir)` zodat de echte `glab`/`git` niet meedoen, en
+`stubbin.Only(t, dir, "sleep", "cat")` zodat de echte `glab`/`git` niet meedoen maar `sleep` en
+`cat` wel bereikbaar blijven (`stubbin.Alone` zet `PATH` op alleen de stubmap: dan falen de
+stubs met 127 en bewijst geen test iets), en
 `ctx, cancel := context.WithTimeout(context.Background(), CredentialTimeout)`:
 
 - `TestCredentialPassword`: tabel. `"protocol=https\nhost=h\nusername=oauth2\npassword=tok\n"`
@@ -92,8 +96,10 @@ In `credential_test.go`, elk met `stubbin.RequirePOSIX` waar een script nodig is
   `protocol=https\nhost=gitlab.com\n\n`, `GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=[] SSH_ASKPASS=[] GCM_INTERACTIVE=never`.
   Dezelfde vorm voor de `glab`-stub: argumenten `auth git-credential get`, met
   `host = "git.example.org"`.
-- `TestGitLabCredentialTokenSharesOneDeadline`: `glab`-stub `exec sleep 10`, `git`-stub
-  `exec sleep 10`, ctx met 300 ms → `""` binnen 3 s.
+- `TestGitLabCredentialTokenSharesOneDeadline`: `glab`-stub `touch <marker-glab>; exec sleep 10`,
+  `git`-stub `touch <marker-git>; exec sleep 10`, ctx met 300 ms → `""` binnen 3 s. Eis ook dat
+  `marker-glab` bestaat (de stub draaide echt) en dat `marker-git` niet bestaat of, bij een
+  overgebleven resttijd, dat de totale tijd onder 3 s blijft: één context voor de keten.
 
 In `token_test.go`, `TestTokenErrorText` uitbreiden:
 `&TokenError{Kind: "gitlab", Vars: []string{"GITLAB_TOKEN"}, Host: "gitlab.com"}` →
@@ -157,12 +163,16 @@ git commit -m "feat(forge): GitLab-token via glab of git credential fill (#658)"
   `"gitlab no fallback"` (fallback nil) → `wantErr: "no GitLab token: set WORK"`;
   `"gitlab env wins"` (`WORK` gezet, fallback roept `t.Error`) → het token uit `WORK`.
   Eén rij controleert dat de fallback `kind == "gitlab"` en `host == "git.example.org"` krijgt.
-- `ask_test.go`: `TestAskGhTokenOnlyForGitHub` wordt `TestAskTokenFallbackForGitLab`:
-  GitLab-repo, `env.TokenFallback` geeft `"x"` → de vraag wordt gepost (exit 0, één POST naar
-  de nep-GitLab van de fixture; zonder die nep-server: assert dat de fout níét
-  `GITLAB_TOKEN` noemt).
-- `postartefact_test.go:231`, `worktreeaudit_test.go:160`: de terugval wordt nu wél gevraagd
-  voor GitLab; assert dat hij met `kind "gitlab"` komt en dat zijn token gebruikt wordt.
+- `ask_test.go`: `TestAskGhTokenOnlyForGitHub` wordt `TestAskTokenFallbackForGitLab`. De
+  ask-fixture heeft geen GitLab-naad (`askEnv.ForgeURL` is alleen GitHub) en er komt geen
+  productieveld bij: test `askOpener`/`newForgeOpener` direct met `o.gitlabURL = srv.URL()` van
+  `internal/forge/gitlabtest` (patroon `serve_test.go:906`), `tokenFallback` geeft `"x"` voor
+  `kind "gitlab"`, en assert dat de fake dat token ontving. Nooit een echt verzoek naar
+  `gitlab.com`.
+- `postartefact_test.go:231`, `worktreeaudit_test.go:160`: laat deze tests ongewijzigd (de
+  fixture zet `GITLAB_TOKEN`, dus de omgeving wint en de `t.Error` van de terugval blijft
+  terecht), op de signatuur na. Het geval "terugval levert het token" staat in
+  `TestOpenerTokenPerKind` en in de ask-test, met `GITLAB_TOKEN` leeg.
 - `forgecmd_test.go:326`: assert `o.tokenFallback != nil`.
 - Overige `o.ghToken = func() string {…}` en `GhToken:` in tests: mechanisch naar de nieuwe
   signatuur.
@@ -212,8 +222,13 @@ In `TestFetchACCountTokenMissingPassesLoudly` wordt de GitLab-rij:
 `fetched{0, false, "no GitLab token: set GITLAB_TOKEN, or log in with glab auth login or a git credential helper for gitlab.com"}`
 (`gh` blijft verboden voor GitLab). Nieuwe test `TestFetchACCountGitLabTokenFallback`:
 `GitLabToken` geeft `"tok"` voor host `"gitlab.com"` → `forge.Open` krijgt dat token; volg het
-patroon van de `gh auth token`-rij in `TestFetchACCount…` met een nep-GitLab-API, of assert op
-een fout die niet meer `no GitLab token` is.
+patroon van de `gh auth token`-rij in `TestFetchACCount…`, maar zonder netwerk: er is geen
+GitLab-naad in `forgeIssue`, dus de spy `GitLabToken` noteert `host` en geeft `"tok"`, en de
+context is al geannuleerd, zodat het verzoek niet vertrekt. Assert alleen dat de spy één keer
+met `"gitlab.com"` is aangeroepen en dat het resultaat géén `no GitLab token` meldt. Dat het
+token in het verzoek komt, bewijst de ask-test van taak 2 (zelfde `forge.Config`-pad).
+Nieuwe test `TestFetchACCountGitLabChainUsesDeadline`: `GitLabToken` wacht tot `ctx.Done()` en
+geeft `""` → de melding is de `no GitLab token: … or log in with …` en niet `timeout after 5 s`.
 
 - [ ] **Stap 2: draai hem en zie hem falen**
 
@@ -222,6 +237,9 @@ Verwacht: FAIL.
 
 - [ ] **Stap 3: implementeer**
 
+In `fetchACCount` (`form.go`-kant: `gate.go:143`): de keten deelt de 5 s van `issueCtx`, dus een
+hangende `glab` laat `issueCtx.Err() != nil` waar worden vóór de `TokenError`. Zet de
+`errors.As(err, &te)`-case vóór de `issueCtx.Err()`-case, zodat een `TokenError` altijd wint.
 In `forgeIssue`: bij `te.Kind == "gitlab"` roep `gitlabToken` aan onder
 `context.WithTimeout(ctx, forge.CredentialTimeout)` met `repo.Host`; leeg → zet `te.Host`
 zoals in taak 2.
@@ -245,14 +263,17 @@ git commit -m "feat(prbody): terugval voor een GitLab-token in pr-create-gate (#
   `pack/core/skills/forge/gitlab.md:4`, en `docs/tick.md`, `docs/triage.md`,
   `docs/getting-started.md` alleen als de zin daar over een proces met terugval gaat
 - Maak: `changelog.d/issue-658-gitlab-token-terugval.md`
-- Geïnstalleerde kopie na `init --upgrade` (`.claude/skills/lighthouse-forge/gitlab.md`)
+- Geïnstalleerde kopieën na `init --upgrade` (`.claude/skills/lighthouse-forge/gitlab.md` en
+  `.agents/skills/lighthouse-forge/gitlab.md`, beide getrackt)
 
 - [ ] **Stap 1: meet de echte `glab`**
 
 Download een glab-release in de scratchpad (niet in het project), en draai met een lege
 `GLAB_CONFIG_DIR`:
 `printf 'protocol=https\nhost=gitlab.com\n\n' | glab auth git-credential get; echo rc=$?`.
-Noteer uitvoer en exitcode. Verwacht: geen `password=`, exit ≠ 0 of lege uitvoer. Wijkt het
+Zet ook `GITLAB_TOKEN` en andere glab-token-variabelen uit de omgeving. Noteer uitvoer en
+exitcode; kan de release niet worden gedownload (geen netwerk), noteer dan in de PR-rij
+`niet gemeten: <reden>` en ga door. Verwacht: geen `password=`, exit ≠ 0 of lege uitvoer. Wijkt het
 af (bijvoorbeeld een prompt of een hang), stop dan en meld het: dat raakt taak 1.
 
 - [ ] **Stap 2: docs en pack**
@@ -278,7 +299,7 @@ Verwacht: de tweede run zegt `No changes.`
 - [ ] **Stap 5: commit**
 
 ```bash
-git add docs pack changelog.d .claude
+git add docs pack changelog.d .claude .agents
 git commit -m "docs(forge): terugval voor het GitLab-token beschreven (#658)"
 ```
 
