@@ -218,7 +218,7 @@ func TestCheckCloneNamesCleanedClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "git -C " + clone + " config core.bare true"; !strings.Contains(got, want) {
+	if want := "git -C " + shellWord(clone) + " config core.bare true"; !strings.Contains(got, want) {
 		t.Errorf("report %q lacks %q", got, want)
 	}
 }
