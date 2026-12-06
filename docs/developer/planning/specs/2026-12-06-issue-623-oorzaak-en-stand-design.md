@@ -147,8 +147,7 @@ Eerdere fix-pr-runs op #612:
 
 ### De git-stand
 
-- `workplace.GitMeter` krijgt `Stand(ctx, workspaceID) (GitStand, error)`. Daarin staat
-  `GitStand{Status string; LastCommit string}`.
+- `workplace.GitMeter` krijgt `Stand(ctx, workspaceID) (GitStand, error)`.
 - `GitStand` draagt geen tekst maar aantallen: `GitStand{Modified, Added, Deleted, Untracked int;
   LastCommit string; Measured bool}`, uit `git --no-optional-locks status --porcelain`. De
   bestandsnamen staan er niet in. `Measured` staat aan zodra de git-aanroep slaagde: zo is een
