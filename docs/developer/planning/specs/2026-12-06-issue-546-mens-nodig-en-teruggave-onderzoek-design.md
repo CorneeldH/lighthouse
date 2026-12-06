@@ -339,6 +339,13 @@ Na de builder-check en de spec-review zelf beslist; de eigenaar kan ze terugdraa
 - **De run draait de tests niet** (§B3).
 - **Teruggaven van `apply` zelf** worden niet onderzocht (§B1).
 - **Engelse protocol-sleutels** `need`, `reason`, `restart`, `cause` (§A1, §A2, §B3).
+- **Elke Teruggegeven telt bij een actieve blokkade** (§B1): `investigable` sluit elke Teruggegeven uit
+  zolang er een blokkade actief is, niet alleen die van regel 13. De judge houdt een niet-spec-Handoff
+  onder een blokkade vast, dus een hervatting zou blijven staan; de richting is veilig (minder
+  onderzoeken). Zo geeft de regel bij het plaatsen en bij het herlezen hetzelfde antwoord.
+- **Onderzocht wint van een Handoff** als de run beide postte; een onbekend label geeft `needs_hands`;
+  elk einde zonder oordeel is `reason_no_handoff`; de onderzoeksrun eindigt altijd (zijn claude gaat
+  dood); een niet te meten uitkomst is `reason_investigate_wrote` (§B3).
 
 ## Wat de bouwer beslist
 
