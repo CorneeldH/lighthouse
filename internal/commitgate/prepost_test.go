@@ -63,7 +63,7 @@ func TestPreEarlyExits(t *testing.T) {
 		{"unresolved path", `git -C "$NOWHERE_XYZ" commit -m x`, 2,
 			"commit-test-gate: COULD NOT CHECK — the path '$NOWHERE_XYZ' cannot be resolved. Spell the path out.\n\n" + preTail},
 		{"new directory", "cd " + filepath.ToSlash(dir) + "/new && git commit -m x", 2,
-			"commit-test-gate: COULD NOT CHECK — '" + dir + "/new' does not exist yet. Commit in a separate call, once the directory exists.\n\n" + preTail},
+			"commit-test-gate: COULD NOT CHECK — '" + filepath.ToSlash(dir) + "/new' does not exist yet. Commit in a separate call, once the directory exists.\n\n" + preTail},
 		{"not a repository", "cd " + filepath.ToSlash(dir) + " && git commit -m x", 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
