@@ -7,6 +7,7 @@
 .gitattributes	init	
 .github/pull_request_template.md	file	core
 .github/workflows/lighthouse-*.yml	file	core
+.gitignore	init	
 .lighthouse/components.toml	file	core
 .lighthouse/created.toml	init	
 .lighthouse/headings.toml	file	core
