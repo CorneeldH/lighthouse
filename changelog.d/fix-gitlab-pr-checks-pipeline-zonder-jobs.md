@@ -1,4 +1,4 @@
 ---
-type: fix
+type: fixed
 ---
-`lighthouse forge pr checks` toont op GitLab een pipeline die faalt vóór de jobs (bijvoorbeeld een fout in `.gitlab-ci.yml`) nu als één check `pipeline` met bucket `fail` en de link naar de pipeline, in plaats van `[]` (#678).
+`lighthouse forge pr checks` on GitLab now shows a pipeline that fails before its jobs (for example an error in `.gitlab-ci.yml`) as one `pipeline` check with bucket `fail` and the pipeline link, instead of `[]` (#678).
