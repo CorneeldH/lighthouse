@@ -93,7 +93,7 @@ func roborevRounds(comments []protocol.Comment) (rounds []forge.RoborevRound, re
 			readable = false
 			continue
 		}
-		if slices.ContainsFunc(rounds, func(r forge.RoborevRound) bool { return r.SHA == c.Sha }) {
+		if slices.ContainsFunc(rounds, func(r forge.RoborevRound) bool { return r.SHA == c.Sha || sameSHA(r.SHA, c.Sha) }) {
 			continue
 		}
 		round := forge.RoborevRound{SHA: c.Sha}

@@ -140,6 +140,13 @@ func TestRoborevRoundsSameSHAIsOneRound(t *testing.T) {
 	}
 }
 
+func TestRoborevRoundsShortAndLongSHAIsOneRound(t *testing.T) {
+	rounds, readable := roborevRounds(botComments(ciReview("aaa1111", "a.go:3: x"), ciReview("aaa1111222233334444", "a.go:3: x")))
+	if !readable || len(rounds) != 1 {
+		t.Errorf("readable %v, rounds %+v, want one round for a short and a full SHA of one commit", readable, rounds)
+	}
+}
+
 func TestRoborevRoundsUnrecognisedReviewIsUnreadable(t *testing.T) {
 	bad := "<!-- roborev-pr-comment -->\nGeen koptekst hier"
 	rounds, readable := roborevRounds(botComments(ciReview("aaa1111", "a.go:3: x"), bad))
