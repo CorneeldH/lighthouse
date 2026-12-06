@@ -55,7 +55,7 @@ var addCommit = func(dir, defaultBranch, path string) (subject, headNumbers stri
 	}
 	show, err := Git(dir, "show", sha+":"+path)
 	if err != nil {
-		return subject, "", true
+		return "", "", false
 	}
 	lines := strings.SplitN(string(show), "\n", 16)
 	if len(lines) > 15 {

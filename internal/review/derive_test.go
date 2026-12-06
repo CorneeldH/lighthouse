@@ -167,4 +167,10 @@ func TestDeriveWithRealGit(t *testing.T) {
 	if got != want {
 		t.Fatalf("derive = %+v, want %+v", got, want)
 	}
+
+	// A failed `git show` is no accepted guess: the pathspec glob matches the add commit in
+	// `git log`, but `git show <sha>:<glob>` fails.
+	if subj, nums, ok := addCommit(clone, "main", "docs/developer/planning/plans/*.md"); ok {
+		t.Errorf("addCommit with a failing git show = (%q, %q, true), want ok=false", subj, nums)
+	}
 }
