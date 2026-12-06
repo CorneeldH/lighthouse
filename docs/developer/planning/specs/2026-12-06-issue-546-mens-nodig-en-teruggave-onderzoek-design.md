@@ -219,8 +219,12 @@ usage-rem. Mislukt de start na `retry`, dan gaat de teruggave de weg van nu: lab
   `investigate`. *(eigen keuze na spec-review, r1-f4)*
 - **Plek**: de worktree van het issue, op de node die hem heeft. De start neemt een werkplek met
   eigen werk (vuil, of commits die origin niet heeft) aan zoals een resume dat doet, zonder checkout:
-  juist zo'n werkplek moet onderzocht worden. `apply` behandelt de `OwnWorkError` voor trigger
-  `investigate` daarom als voor `KindResume` (`internal/dispatch/apply.go`). *(r1-f1)* Is er geen
+  juist zo'n werkplek moet onderzocht worden. Er zijn twee `Prepare`-aanroepen, en beide
+  behandelen de `OwnWorkError` voor trigger `investigate` als voor een resume: die in `apply`
+  (`internal/dispatch/apply.go`, nu alleen voor `KindResume`) en die in `workplace.Launch`
+  (`internal/workplace/lifecycle.go`, nu alleen voor `Mode == "resume"`). `LaunchSpec` krijgt daarvoor
+  een eigen veld (bijvoorbeeld `AcceptOwnWork`), zodat de onderzoeksrun een verse sessie blijft
+  (`--session-id`, geen `--resume`). *(r1-f1, r2-f1)* Is er geen
   worktree meer (werkplek verdwenen), dan maakt `Prepare` er een vanaf `origin/<branch>`. De
   hoofdcheckout is geen plek: `Prepare` weigert die.
 - **Wat de run leest**:
