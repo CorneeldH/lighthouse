@@ -569,6 +569,7 @@ export function statusBoard(
           number: c.number,
           title: c.title,
           url: c.url,
+          // The API lists only open milestones, hence state 'open'.
           milestone: { number: m.number, title: m.title, state: 'open' },
           runner: null,
           state: 'done',

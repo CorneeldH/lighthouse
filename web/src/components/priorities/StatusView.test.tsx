@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Issue, Repo } from '@/api/lighthouse'
 import { buildGraph } from '@/lib/priorities/derive'
+import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { StatusView } from './StatusView'
 
 afterEach(cleanup)
@@ -72,7 +73,7 @@ describe('StatusView', () => {
     expect(link.getAttribute('href')).toBe('https://forge/1')
     expect(within(cardOf(1)).getByText('title-1')).toBeTruthy()
     expect(within(cardOf(1)).getByTestId('status-stripe').getAttribute('style')).toContain('rgb(1, 2, 3)')
-    expect(within(cardOf(2)).getByTestId('status-stripe').getAttribute('style')).not.toContain('rgb(1, 2, 3)')
+    expect(within(cardOf(2)).getByTestId('status-stripe').getAttribute('style')).toContain(NO_MILESTONE_COLOR)
   })
 
   it('underlines the number only for needs_shaping and needs_human', () => {
@@ -97,6 +98,11 @@ describe('StatusView', () => {
     expect(more.textContent).toBe('+ 2 more')
     fireEvent.click(more)
     expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(7)
+    expect(screen.getByTestId('status-more').getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('status-more').textContent).toBe('show less')
+    fireEvent.click(screen.getByTestId('status-more'))
+    expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(5)
+    expect(screen.getByTestId('status-more').getAttribute('aria-expanded')).toBe('false')
   })
 
   it('has no more-button at 5 done cards', () => {

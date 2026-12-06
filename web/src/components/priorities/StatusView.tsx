@@ -103,6 +103,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
               <button
                 type="button"
                 data-testid="status-more"
+                aria-expanded={expanded}
                 onClick={() => setExpanded((e) => !e)}
                 className="self-start text-xs text-lh-link hover:underline"
               >

@@ -100,7 +100,9 @@ export function PrioritiesTab(): JSX.Element {
     const set = new Set(milestoneSelected)
     if (set.has(key)) set.delete(key)
     else set.add(key)
-    update({ ...prefs, milestones: msKeys.filter((k) => set.has(k)) })
+    const next = msKeys.filter((k) => set.has(k))
+    // All on is stored as null so milestones that appear later start on.
+    update({ ...prefs, milestones: next.length === msKeys.length ? null : next })
   }
   const milestoneChips = [
     ...derived.inViewMilestones.status.map((m) => ({
