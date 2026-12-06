@@ -35,6 +35,47 @@ commit, PR bodies with evidence and, with `codex`, adversarial reviews.
 
 `init` reports a missing tool as `missing dependency: <tool> (needed by: …)` and goes on.
 
+### Install the core tools
+
+`git`, `gh` and `jq` are the tools every repository needs. Debian or Ubuntu, with `gh` from the
+official GitHub CLI apt source (the version of the distribution is often too old):
+
+```bash
+sudo apt update && sudo apt install -y git jq
+(type -p wget >/dev/null || (sudo apt update && sudo apt install wget -y)) \
+	&& sudo mkdir -p -m 755 /etc/apt/keyrings \
+	&& out=$(mktemp) && wget -nv -O$out https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+	&& cat $out | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null \
+	&& sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+	&& sudo mkdir -p -m 755 /etc/apt/sources.list.d \
+	&& echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+	&& sudo apt update \
+	&& sudo apt install gh -y
+```
+
+Fedora:
+
+```bash
+sudo dnf install git gh jq
+```
+
+macOS:
+
+```bash
+brew install git gh jq
+```
+
+Windows (PowerShell):
+
+```powershell
+winget install --id Git.Git
+winget install --id GitHub.cli
+winget install --id jqlang.jq
+```
+
+Only for the `python` package: install [`uv`](https://docs.astral.sh/uv/getting-started/installation/),
+then `uv python install 3.11`. For the other packages, see the table.
+
 ## Install
 
 Rather have your agent do it? Paste this sentence into Claude Code, Codex or OpenCode, in your
@@ -75,22 +116,6 @@ release binary. Make sure that directory is on your `PATH`.
 
 Install a tag, not `main`. A build from `main` or from a clone reports version `dev`, and
 `lighthouse init` writes that version into `.lighthouse/manifest.toml`.
-
-### Windows
-
-Lighthouse runs natively on Windows: Claude Code runs the hooks in Git Bash, and every core hook
-passes there, the test gate included (measured by `windows-measure.yml`). What you need:
-
-- [Git for Windows](https://gitforwindows.org/). Without it, Claude Code runs the hooks in
-  PowerShell, where they do not work.
-- `lighthouse_windows_amd64.exe` from the Windows tab on the site, saved as `lighthouse.exe` in a
-  folder on your `PATH`. Restart Claude Code after you change the `PATH`.
-- Run `lighthouse init` in Git Bash.
-
-`lighthouse serve` and the controller do not run natively on Windows; neither does the `shell`
-package, whose pinned `shellcheck` download has no Windows build. WSL also works: install Claude
-Code and lighthouse inside WSL, with the Linux block, and keep the repository in the WSL file
-system.
 
 ## Run lighthouse init
 
@@ -152,7 +177,67 @@ On a machine with Tailscale, the first `init` also offers to write
 `~/.config/lighthouse/host.toml`; `--yes` writes it without asking. Without Tailscale you see
 `warning: host.toml not proposed: tailscale ip unavailable; lighthouse works without host.toml.
 For the gate_* keys (memory brake, slots) write it by hand: see "A host.toml without Tailscale" in
-the lighthouse getting-started guide`: the section after "Remove lighthouse".
+the lighthouse getting-started guide`: the section under "Your setup".
+
+## Your setup
+
+The path above holds everywhere; below is only what differs per setup.
+
+### Linux server
+
+Claude Code runs on the server: install the binary, the tools and Claude Code there. Work over
+SSH, or in VS Code with Remote - SSH (VS Code Remote). The hooks run on the server too. What the
+server must provide is in [host-assumptions.md](host-assumptions.md).
+
+### Windows
+
+**Native, in Git Bash.** Lighthouse runs natively on Windows: Claude Code runs the hooks in Git Bash, and every core hook
+passes there, the test gate included (measured by `windows-measure.yml`). What you need:
+
+- [Git for Windows](https://gitforwindows.org/). Without it, Claude Code runs the hooks in
+  PowerShell, where they do not work.
+- `lighthouse_windows_amd64.exe` from the Windows tab on the site, saved as `lighthouse.exe` in a
+  folder on your `PATH`. Restart Claude Code after you change the `PATH`.
+- Run `lighthouse init` in Git Bash.
+
+`lighthouse serve` and the controller do not run natively on Windows; neither does the `shell`
+package, whose pinned `shellcheck` download has no Windows build.
+
+**WSL.** Install Claude Code and lighthouse inside WSL, with the Linux block, and keep the
+repository in the WSL file system.
+
+**Claude Code on your Linux server.** Open the server over SSH or VS Code Remote and follow
+[Linux server](#linux-server). Nothing of lighthouse is needed on the laptop then.
+
+### Without Tailscale, kenn-forge or dispatcher
+
+The chain works without Tailscale, kenn-forge, a dispatcher and a `host.toml`: `init` reports
+`host.toml not proposed` and goes on. For the manual chain you need no `lighthouse serve` or
+`tick`.
+
+#### A host.toml without Tailscale
+
+The chain works without a `host.toml`. You only need one for the `gate_*` keys (memory brake,
+slots) or `[usage]`. On a plain Linux server, this is enough:
+
+```toml
+[host]
+name = "server"
+gate_slots = 2
+gate_min_mem_available_gb = 4
+```
+
+`gate_slice` asks for a systemd slice, and the `gate_min_*` keys only measure on Linux. All keys
+are in [test-gate.md](test-gate.md).
+
+Run `lighthouse init --upgrade` in every repository on this host first; a repository on an older
+pack may still reject a `host.toml` without `tailscale_ip`, and then its test gate blocks every
+commit.
+
+On a host without Tailscale that is the controller host, set `controller = true` (a TOML boolean) in
+`[host]`: `host-check` then answers without measuring an address. `controller = false` says it is
+not the controller host. Without the key the old rule holds: a `tailscale_ip` that is bound on this
+machine. An older reader ignores `controller` and falls back to `tailscale_ip`.
 
 ## Remove lighthouse
 
@@ -197,30 +282,6 @@ what an `init --upgrade` with an older binary creates: that binary does not reco
 The report ends with a `note:` line: a running Claude Code session keeps its hooks until it
 restarts. The summary on stdout reads `Changed N file(s).`, which counts the files removed and the
 files edited.
-
-## A host.toml without Tailscale
-
-The chain works without a `host.toml`. You only need one for the `gate_*` keys (memory brake,
-slots) or `[usage]`. On a plain Linux server, this is enough:
-
-```toml
-[host]
-name = "server"
-gate_slots = 2
-gate_min_mem_available_gb = 4
-```
-
-`gate_slice` asks for a systemd slice, and the `gate_min_*` keys only measure on Linux. All keys
-are in [test-gate.md](test-gate.md).
-
-First run `lighthouse init --upgrade` in every repository on this host, on a release with this
-change. Only then write a `host.toml` without `tailscale_ip`: an older copy of `config.py`
-rejects it, and then the test gate blocks every commit in that repository.
-
-On a host without Tailscale that is the controller host, set `controller = true` (a TOML boolean) in
-`[host]`: `host-check` then answers without measuring an address. `controller = false` says it is
-not the controller host. Without the key the old rule holds: a `tailscale_ip` that is bound on this
-machine. An older reader ignores `controller` and falls back to `tailscale_ip`.
 
 ## Configure lighthouse.toml
 

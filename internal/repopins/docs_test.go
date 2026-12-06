@@ -552,3 +552,49 @@ func TestGettingStartedNamesUninstall(t *testing.T) {
 		}
 	}
 }
+
+// A production change that fails this test: removing the `## Your setup` section of
+// getting-started.md, dropping one of its three subsections, or dropping the SSH, VS Code
+// Remote, WSL or Git Bash route, the link to host-assumptions.md, the no-`host.toml` sentence
+// or the gate_slots example.
+func TestGettingStartedHasYourSetup(t *testing.T) {
+	body := section(t, gettingStarted(t), "Your setup")
+	for _, want := range []string{
+		"### Linux server", "### Windows", "### Without Tailscale, kenn-forge or dispatcher",
+		"SSH", "VS Code Remote", "WSL", "Git Bash", "host-assumptions.md", "gate_slots",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("section 'Your setup' does not name %s", want)
+		}
+	}
+	if !strings.Contains(strings.ToLower(body), "works without a `host.toml`") {
+		t.Error("section 'Your setup' does not say the chain works without a `host.toml`")
+	}
+}
+
+// A production change that fails this test: renaming or removing a heading that other pages
+// link to by anchor (getting-started.md#requirements, #install, #windows, ...), or changing
+// the literal text of `A host.toml without Tailscale`, which the init warning quotes.
+func TestGettingStartedKeepsLinkedAnchors(t *testing.T) {
+	doc := gettingStarted(t)
+	for _, title := range []string{
+		"Requirements", "Install", "Windows", "Run lighthouse init",
+		"A host.toml without Tailscale", "Configure lighthouse.toml",
+		"Where the worktrees live", "Your first issue",
+	} {
+		if !regexp.MustCompile(`(?m)^#{2,4} ` + regexp.QuoteMeta(title) + `$`).MatchString(doc) {
+			t.Errorf("getting-started.md has no heading %q", title)
+		}
+	}
+}
+
+// A production change that fails this test: removing the per-OS install commands (apt, brew,
+// winget) or the `uv python install 3.11` line from the Requirements section.
+func TestGettingStartedInstallCommandsPerOS(t *testing.T) {
+	body := section(t, gettingStarted(t), "Requirements")
+	for _, want := range []string{"apt", "brew", "winget", "uv python install 3.11"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("section 'Requirements' does not contain %q", want)
+		}
+	}
+}
