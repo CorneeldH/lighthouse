@@ -30,14 +30,14 @@ func TestRenderPushReply(t *testing.T) {
 	tail := "\n\n" + Heading("reply_push_works", "nl") +
 		"\n\n**Zelf pushen:**\n```bash\ncd /work/issue-7-x && git push -u origin HEAD\n```" +
 		"\n\n[" + Heading("reply_push_link", "nl") + "](https://example.test/c/70)"
-	want := "🤖 Vraag · push-workflows\nsha: " + sha + "\nworktree: /work/issue-7-x\nbranch: issue-7-x\n" +
+	want := "🤖 Vraag · push-workflows\nneed: hands\nsha: " + sha + "\nworktree: /work/issue-7-x\nbranch: issue-7-x\n" +
 		"after: /lighthouse-write-pr 7\nlane: docs\nstep: actionlint\nvraag: https://example.test/c/70\n\n" +
 		"Tick las het antwoord niet als toestemming om te pushen." + tail
 	if got := RenderPushReply(r, "nl"); got != want {
 		t.Errorf("with after and lane =\n%q\nwant\n%q", got, want)
 	}
 	r.After, r.Lane = "", ""
-	want = "🤖 Vraag · push-workflows\nsha: " + sha + "\nworktree: /work/issue-7-x\nbranch: issue-7-x\n" +
+	want = "🤖 Vraag · push-workflows\nneed: hands\nsha: " + sha + "\nworktree: /work/issue-7-x\nbranch: issue-7-x\n" +
 		"step: actionlint\nvraag: https://example.test/c/70\n\n" +
 		"Tick las het antwoord niet als toestemming om te pushen." + tail
 	if got := RenderPushReply(r, "nl"); got != want {

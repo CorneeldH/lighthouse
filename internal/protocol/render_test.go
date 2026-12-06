@@ -107,3 +107,16 @@ func TestRenderReturnedTranscript(t *testing.T) {
 		t.Errorf("ParseHeader = %+v, %v", h, ok)
 	}
 }
+
+func TestRenderInvestigatedParses(t *testing.T) {
+	for _, language := range []string{"nl", "en"} {
+		got := RenderInvestigated("needs_hands", "tests red", "run the build by hand", testSession, language)
+		h, ok := ParseHeader(got)
+		if !ok || h.Kind != KindInvestigated || h.Fields["label"] != "needs_hands" || h.Fields["cause"] != "tests red" || h.Session != testSession {
+			t.Errorf("%s: ParseHeader = %+v (%v)", language, h, ok)
+		}
+		if !strings.Contains(got, "run the build by hand") {
+			t.Errorf("%s: body missing: %q", language, got)
+		}
+	}
+}
