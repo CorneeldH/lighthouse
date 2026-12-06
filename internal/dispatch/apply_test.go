@@ -98,7 +98,7 @@ func (p *fakeForge) Issue(_ context.Context, number int) (forge.Issue, error) {
 	if p.closedIssue {
 		state = "closed"
 	}
-	return forge.Issue{Number: number, State: state, Labels: slices.Clone(p.labels)}, nil
+	return forge.Issue{Number: number, Title: "Bouw de keten", URL: "https://github.com/o/r/issues/7", State: state, Labels: slices.Clone(p.labels)}, nil
 }
 
 func (p *fakeForge) EditIssue(_ context.Context, number int, e forge.IssueEdit) (forge.Issue, error) {
@@ -528,22 +528,128 @@ func TestApplyOwnWorkReturns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	want := append([]string{"Prepare", "Sessions 9c5c2b84ce761720", "CreateComment"}, giveBackCalls...)
+	// A hands question, not a Returned: no give-back, the issue stays in Controller without a label.
+	want := []string{"Prepare", "Sessions 9c5c2b84ce761720", "Issue", "CreateComment"}
 	if got := h.log.all(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("calls = %q, want %q", got, want)
 	}
 	reason := "werkplek heeft eigen werk dat niet op origin staat: workspace 9c5c2b84ce761720: 7 commits not on origin/issue-7-x"
-	body := "🤖 Teruggegeven\nreason: " + reason + "\nsession: " + freshSession + "\n\n<sub>session " + freshSession + "</sub>"
-	if p := h.poster(applyRepo); !reflect.DeepEqual(p.bodies, []string{body}) {
-		t.Errorf("posted %q, want %q", p.bodies, body)
+	bodies := h.poster(applyRepo).bodies
+	if len(bodies) != 1 {
+		t.Fatalf("posted %q, want one question", bodies)
 	}
+	for _, want := range []string{"🤖 Vraag", "\nneed: hands\n", "\nreason: reason_own_work\n", "\nrestart: handoff:55\n", reason,
+		"- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug"} {
+		if !strings.Contains(bodies[0], want) {
+			t.Errorf("body lacks %q:\n%s", want, bodies[0])
+		}
+	}
+	if strings.Contains(bodies[0], "<sub>") {
+		t.Errorf("a question that restarts by key carries no session footer:\n%s", bodies[0])
+	}
+	wantNoLabel(t, h.poster(applyRepo))
 	rows := h.history(t)
-	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Returned || rows[0].Reason != reason ||
+	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Question || rows[0].Reason != "" ||
 		rows[0].TriggerKey != "handoff:55" {
-		t.Errorf("rows = %+v, want one closed returned run of handoff:55 with reason %q", rows, reason)
+		t.Errorf("rows = %+v, want one closed question run of handoff:55", rows)
 	}
 	if res.Started != 0 || len(h.wp.spawned) != 0 {
 		t.Errorf("Started = %d, spawned = %d; want no start", res.Started, len(h.wp.spawned))
+	}
+}
+
+// wantNoLabel checks that nothing gave issue 7 back: no label, no move to To do.
+func wantNoLabel(t *testing.T, p *fakeForge) {
+	t.Helper()
+	if len(p.labels) != 0 || len(p.sets) != 0 {
+		t.Errorf("labels = %q, sets = %q; want the issue left in Controller without a label", p.labels, p.sets)
+	}
+}
+
+func handsRun(id int64) Action {
+	return Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, RunID: id, Reason: "reason_permission",
+		ReasonArg: "`Bash` `/home/u/x`", SessionID: oldSession, Stop: true, Language: "nl"}
+}
+
+// A hands question of an open run posts, then stops the session, then closes the run as a
+// question; the session stands in the footer, no restart field, no label on the issue.
+func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{handsRun(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got, want := h.log.all(), []string{"Issue", "CreateComment", "Stop"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+	if want := []string{"ws-1 " + oldSession}; !reflect.DeepEqual(h.wp.stopped, want) {
+		t.Errorf("stopped = %q, want %q", h.wp.stopped, want)
+	}
+	bodies := h.poster(applyRepo).bodies
+	if len(bodies) != 1 {
+		t.Fatalf("posted %q, want one question", bodies)
+	}
+	for _, want := range []string{"🤖 Vraag · #7 Bouw de keten", "\nneed: hands\n", "\nreason: reason_permission\n",
+		"wacht op permissie: `Bash` `/home/u/x`", "- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug",
+		"<sub>session " + oldSession + "</sub>"} {
+		if !strings.Contains(bodies[0], want) {
+			t.Errorf("body lacks %q:\n%s", want, bodies[0])
+		}
+	}
+	if strings.Contains(bodies[0], "restart:") {
+		t.Errorf("a question with a session has no restart field:\n%s", bodies[0])
+	}
+	if f, ok := protocol.ParseQuestion(bodies[0]); !ok || len(f.Questions) != 1 || len(f.Questions[0].Options) != 2 ||
+		!f.Questions[0].Options[0].Recommended || f.Reason != "reason_permission" || protocol.NeedOf(f) != protocol.NeedHands {
+		t.Errorf("ParseQuestion = %+v ok %v, want one question, two options, a recommended, hands, reason", f, ok)
+	}
+	wantNoLabel(t, h.poster(applyRepo))
+	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Question {
+		t.Errorf("row = %+v, want closed as question", rows[0])
+	}
+}
+
+// A hands question without a run (a skill missing at a handoff) restarts by the trigger key.
+func TestApplyHandsQuestionRestartKey(t *testing.T) {
+	h := newHarness(t)
+	a := Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, Reason: "reason_skill_missing",
+		ReasonArg: "lighthouse-fix-pr", Restart: "handoff:63", Language: "en"}
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got, want := h.log.all(), []string{"Issue", "CreateComment"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+	bodies := h.poster(applyRepo).bodies
+	if len(bodies) != 1 {
+		t.Fatalf("posted %q, want one question", bodies)
+	}
+	for _, want := range []string{"🤖 Question", "\nneed: hands\n", "\nreason: reason_skill_missing\n", "\nrestart: handoff:63\n",
+		"- **a)** done *(recommended)*", "- **b)** give back"} {
+		if !strings.Contains(bodies[0], want) {
+			t.Errorf("body lacks %q:\n%s", want, bodies[0])
+		}
+	}
+	if strings.Contains(bodies[0], "<sub>") {
+		t.Errorf("no session, no footer:\n%s", bodies[0])
+	}
+	wantNoLabel(t, h.poster(applyRepo))
+}
+
+// restart is a trigger key, never a command: a value that is not one posts nothing.
+func TestApplyHandsQuestionRestartIsNeverACommand(t *testing.T) {
+	for _, restart := range []string{"/lighthouse-fix-pr 12", "handoff:63 rm -rf /", "push-workflows", "handoff:63\nneed: mind"} {
+		t.Run(restart, func(t *testing.T) {
+			h := newHarness(t)
+			a := Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, Reason: "reason_skill_missing",
+				Restart: restart, Language: "nl"}
+			if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
+				t.Fatal("Apply: want an error")
+			}
+			if bodies := h.poster(applyRepo).bodies; len(bodies) != 0 {
+				t.Errorf("posted %q, want nothing", bodies)
+			}
+		})
 	}
 }
 
@@ -2640,12 +2746,15 @@ func TestApplyReturnClosedIssueSkipsLabelAndStatus(t *testing.T) {
 	}
 }
 
-func TestApplyReturnOwnWorkSetsToDo(t *testing.T) {
+// Own work of a claim without a usable trigger key has nothing to restart by: it still goes back.
+func TestApplyReturnOwnWorkWithoutKeySetsToDo(t *testing.T) {
 	h := newHarness(t)
 	h.wp.prepareErr = &workplace.OwnWorkError{
 		Workspace: workplace.Workspace{ID: "ws-issue-7-x", Path: "/forge/issue-7-x", Branch: "issue-7-x"}, Commits: 2,
 	}
-	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
+	start := startAction()
+	start.TriggerKey = ""
+	if _, err := Apply(context.Background(), h.env, []Action{start}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	wantGivenBack(t, h.poster(applyRepo), "needs_hands")

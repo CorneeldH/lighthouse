@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -193,6 +194,19 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 			return err
 		}
 		return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
+	case KindHandsQuestion:
+		// The Question first, then the stop of the session, then the run: as for a Returned, a failed
+		// stop leaves the run open, and settle closes it on the Question of its own session.
+		if err := ap.postHandsQuestion(ctx, a); err != nil {
+			return fmt.Errorf("post: %w", err)
+		}
+		if a.RunID == 0 {
+			return nil
+		}
+		if err := ap.release(ctx, a); err != nil {
+			return err
+		}
+		return ap.closeRun(ctx, a.RunID, runs.Question, "")
 	case KindFinishReturn:
 		return ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked))
 	case KindDone:
@@ -341,6 +355,40 @@ func (ap applier) giveBack(ctx context.Context, a Action, key string) error {
 		return fmt.Errorf("give back: %w", err)
 	}
 	return nil
+}
+
+// restartKey is what a hands question may carry as restart: a trigger key (`handoff:63`,
+// `merge:12:abc123`), never a command. What begins again is built from the run or comment the key
+// names, and a command goes through Judge again.
+var restartKey = regexp.MustCompile(`^[a-z]+(?::[0-9A-Za-z_-]+)+$`)
+
+// postHandsQuestion posts the 🤖 Question with need: hands for a: the reason and its argument, one
+// question with the options "done" (recommended) and "give back", the session of a in the footer
+// or else its Restart key in the header. It touches no label and no board status.
+func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
+	if a.Restart != "" && !restartKey.MatchString(a.Restart) {
+		return fmt.Errorf("hands question: restart %q is not a trigger key", a.Restart)
+	}
+	f := ap.env.Forge(a.Repo)
+	is, err := f.Issue(ctx, a.Issue)
+	if err != nil {
+		return fmt.Errorf("hands question: %w", err)
+	}
+	h := func(key string) string { return protocol.Heading(key, a.Language) }
+	meta := protocol.QuestionMeta{
+		Issue: a.Issue, Title: is.Title, IssueURL: is.URL, Session: a.SessionID,
+		Need: protocol.NeedHands, Reason: a.Reason, Restart: a.Restart,
+	}
+	fields := protocol.QuestionFields{
+		Where: fmt.Sprintf("%s#%d", a.Repo, a.Issue),
+		What:  reasonText(a),
+		Questions: []protocol.Question{{
+			Question: h("hands_" + strings.TrimPrefix(a.Reason, "reason_")),
+			Options:  []protocol.Option{{Text: h("choice_done"), Recommended: true}, {Text: h("choice_give_back")}},
+		}},
+	}
+	_, err = f.CreateComment(ctx, a.Issue, protocol.RenderQuestion(meta, fields, a.Language))
+	return err
 }
 
 // reasonText is the heading of a.Reason in a.Language, followed by ": <argument>" when the
@@ -928,14 +976,26 @@ func (ap applier) returnFixPR(ctx context.Context, a Action, cause error) error 
 	return errors.Join(cause, ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)))
 }
 
-// returnOwnWork hands back a claimed run whose workspace holds own work origin lacks (#269):
-// a start there would run silently on an old HEAD. The Returned names the workspace and the
-// number of own commits; the run closes as returned, so its trigger is spent. A failed post
-// closes it as start_failed instead, and retry tries once more.
+// returnOwnWork stops a claimed run whose workspace holds own work origin lacks (#269): a start
+// there would run silently on an old HEAD. A human pushes or cleans up the work, so the issue gets
+// a hands Question that names the workspace and the number of own commits and restarts by the
+// trigger key of the claimed action; the run closes as a question, so its trigger is spent. A
+// failed post closes it as start_failed instead, and retry tries once more. Only a claim without a
+// usable trigger key still hands the issue back with a Returned.
 func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, session string, own *workplace.OwnWorkError) error {
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_own_work", own.Error()
 	reason := reasonText(ra)
+	if restartKey.MatchString(a.TriggerKey) {
+		// One human action (push or clean up the own work) cures it, and then the claimed action
+		// begins again: a Question for hands, no Returned and no label.
+		ra.Restart, ra.SessionID = a.TriggerKey, ""
+		if err := ap.postHandsQuestion(ctx, ra); err != nil {
+			return ap.startFailed(ctx, runID, "post", err)
+		}
+		ap.logf("%s#%d: run %d asks for hands: %s", a.Repo, a.Issue, runID, reason)
+		return ap.closeRun(ctx, runID, runs.Question, "")
+	}
 	body := protocol.RenderReturned(reason, session, "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.startFailed(ctx, runID, "post", err)

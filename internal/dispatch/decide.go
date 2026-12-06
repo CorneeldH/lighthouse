@@ -79,12 +79,18 @@ const (
 	KindStart  Kind = "start"
 	KindResume Kind = "resume"
 	KindReturn Kind = "return"
-	KindDone   Kind = "done"
-	KindClose  Kind = "close"
-	KindRocket Kind = "rocket"
-	KindDefer  Kind = "defer"
-	KindPark   Kind = "park"
-	KindHold   Kind = "hold"
+	// KindHandsQuestion posts a 🤖 Question with need: hands in place of a 🤖 Returned, for a reason
+	// that one human action cures (handsQuestion): the issue stays in Controller without a label. An
+	// action with RunID closes that run as a question; Stop ends its session first. SessionID is
+	// the session to resume after the answer, or "" with Restart, the trigger key of what begins
+	// again. Restart never carries a command: a command goes through Judge again.
+	KindHandsQuestion Kind = "hands_question"
+	KindDone          Kind = "done"
+	KindClose         Kind = "close"
+	KindRocket        Kind = "rocket"
+	KindDefer         Kind = "defer"
+	KindPark          Kind = "park"
+	KindHold          Kind = "hold"
 	// KindMerge squash-merges PR on HeadSHA and ends the run RunID as done.
 	KindMerge  Kind = "merge"
 	KindUnpark Kind = "unpark"
@@ -152,6 +158,7 @@ type Action struct {
 	Skip       string       `json:"skip,omitempty"`       // a headings key
 	CommentID  int64        `json:"comment_id,omitempty"` // 🚀 target; for resume also the answer id of 🤖 Resumed
 	Reason     string       `json:"reason,omitempty"`     // a headings key; for KindDefer literal
+	Restart    string       `json:"restart,omitempty"`    // hands_question: the trigger key that begins again after "done"; "" when SessionID resumes
 	ReasonArg  string       `json:"reason_arg,omitempty"` // the argument of Reason, literal
 	PRURL      string       `json:"pr_url,omitempty"`
 	PR         int          `json:"pr,omitempty"`       // merge: the PR number
@@ -395,7 +402,7 @@ func freesSlot(a Action) bool {
 	switch a.Kind {
 	case KindClose:
 		return a.Outcome != runs.Parked
-	case KindReturn:
+	case KindReturn, KindHandsQuestion:
 		return a.RunID != 0
 	case KindDone:
 		return true
@@ -492,7 +499,7 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 			p.holdsSlot = p.Kind == KindStart && !isPush(fixRow) && p.node == fixRow.Node &&
 				p.software == (fixRow.Profile == ProfileSoftware)
 			out = append(out, p)
-		} else if slices.ContainsFunc(out, func(p planned) bool { return p.Kind == KindReturn }) {
+		} else if slices.ContainsFunc(out, func(p planned) bool { return p.Kind == KindReturn || p.Kind == KindHandsQuestion }) {
 			// A close of this tick gives the issue back already (a closed PR, rule 11): next would
 			// read the same turn again, and one PR must not give two Returneds in one tick.
 		} else if p, ok := c.next(); ok {
@@ -854,6 +861,19 @@ func (c runCtx) returned(reason, arg string) Action {
 	return a
 }
 
+// handsQuestion asks a human for one action instead of handing the issue back: the open run (if
+// any) closes as a question. With restart "" the session of the run is resumable and stands in
+// the Question; else restart is the trigger key that begins again, and the Question carries no
+// session.
+func (c runCtx) handsQuestion(reason, arg, restart string) Action {
+	a := c.base
+	a.Kind, a.RunID, a.Reason, a.ReasonArg, a.Restart = KindHandsQuestion, c.row.ID, reason, arg, restart
+	if restart == "" {
+		a.SessionID = c.row.SessionID
+	}
+	return a
+}
+
 func (c runCtx) parked() (Action, bool) {
 	return c.closed(runs.Parked), parkedRun(c.markers, c.row)
 }
@@ -937,7 +957,7 @@ func (c runCtx) mergeByPusher(pr forge.PR) (Action, bool, *fixPRStart) {
 	key := mergeKey(pr.Number, pr.HeadSHA)
 	switch {
 	case !c.workflowPush:
-		return c.returned("reason_pusher_off", ""), true, nil
+		return c.handsQuestion("reason_pusher_off", "", key), true, nil
 	case spentKey(c.history, key):
 		return c.returned("reason_merge_failed", key), true, nil
 	}
@@ -1011,7 +1031,7 @@ func (c runCtx) prClosed() (Action, bool) {
 }
 
 func (c runCtx) prDraft() (Action, bool) {
-	a := c.returned("reason_pr_draft", "")
+	a := c.handsQuestion("reason_pr_draft", "", "")
 	a.Stop = !c.done()
 	return a, c.anyPR(func(pr forge.PR) bool { return pr.State == "OPEN" && pr.Draft })
 }
@@ -1192,13 +1212,17 @@ func (c runCtx) uncertain() (Action, bool) {
 	return a, true
 }
 
-// permission hands back a run whose prompt has waited max_wait. The session keeps waiting.
+// permission asks a human for an allow rule for the prompt that has waited max_wait; the session
+// stops, so no second process runs on it.
 func (c runCtx) permission() (Action, bool) {
 	p := c.pendingPermission()
 	if c.maxWait() <= 0 || p == nil || c.in.Now.Sub(p.At) < c.maxWait() {
 		return Action{}, false
 	}
-	return c.returned("reason_permission", "`"+p.Tool+"` `"+p.Path+"`"), true
+	// The human sets an allow rule and answers: the session must not wait at its prompt meanwhile.
+	a := c.handsQuestion("reason_permission", "`"+p.Tool+"` `"+p.Path+"`", "")
+	a.Stop = true
+	return a, true
 }
 
 // pendingPermission is the run's permission prompt while it waits for an answer, else nil:
@@ -1661,7 +1685,7 @@ func (c issueCtx) pushAgain(row runs.Row) (planned, bool) {
 		case c.pushReturned(row):
 			return planned{}, false
 		case !c.repo.WorkflowPush:
-			return c.returned("reason_pusher_off", ""), true
+			return c.handsQuestion("reason_pusher_off", "", row.TriggerKey), true
 		}
 		return c.returned("reason_start_failed", row.Reason), true
 	}
@@ -1675,7 +1699,7 @@ func (c issueCtx) pushAgain(row runs.Row) (planned, bool) {
 	case c.pushReturned(row):
 		return planned{}, false
 	case ok:
-		return c.returned("reason_pusher_off", pushCommand(t.worktree)), true
+		return c.handsQuestion("reason_pusher_off", pushCommand(t.worktree), row.TriggerKey), true
 	}
 	return c.returned("reason_start_failed", row.Reason), true
 }
@@ -1706,11 +1730,15 @@ func (c issueCtx) pushStartFailed(row runs.Row) (Action, bool) {
 	return a, true
 }
 
-// pushReturned reports whether a Returned without a session stands from row's start on: a push
-// row has no session to tell its own Returned by.
+// pushReturned reports whether a Returned, or a hands Question of the controller (reason field),
+// without a session stands from row's start on: a push row has no session to tell its own by.
 func (c issueCtx) pushReturned(row runs.Row) bool {
 	return slices.ContainsFunc(c.hs, func(p parsed) bool {
-		return p.Header.Kind == protocol.KindReturned && p.Header.Session == "" && !p.Time.Before(row.StartedAt)
+		if p.Header.Session != "" || p.Time.Before(row.StartedAt) {
+			return false
+		}
+		return p.Header.Kind == protocol.KindReturned ||
+			p.Header.Kind == protocol.KindQuestion && p.Header.Fields["reason"] != ""
 	})
 }
 
@@ -2106,9 +2134,12 @@ func (c issueCtx) handoff() (planned, bool) {
 		}
 		return c.returned("reason_not_allowed", j.Arg), true
 	case VerdictSkillMissing:
-		return c.returned("reason_skill_missing", j.Arg), true
+		return c.handsQuestion("reason_skill_missing", j.Arg, key), true
 	case VerdictPush:
 		if reason := c.pushRefused(p.Header.Session); reason != "" {
+			if reason == "reason_pusher_off" {
+				return c.handsQuestion(reason, pushCommand(ho.Worktree), key), true
+			}
 			return c.returned(reason, pushCommand(ho.Worktree)), true
 		}
 	}
@@ -2237,7 +2268,7 @@ func (c issueCtx) pushAnswer(q *parsed, ans Comment) (planned, bool) {
 		return planned{}, false
 	}
 	if !c.repo.WorkflowPush {
-		return c.returned("reason_pusher_off", pushCommand(worktree)), true
+		return c.handsQuestion("reason_pusher_off", pushCommand(worktree), key), true
 	}
 	a := c.base
 	a.Trigger, a.TriggerKey, a.Attempt = triggerPushAnswer, key, 1
@@ -2360,6 +2391,14 @@ func (c issueCtx) issueBranch() string {
 		branch += "-" + slug
 	}
 	return branch
+}
+
+// handsQuestion is a 🤖 Question with need: hands in place of a Returned, for an issue without an
+// open run: restart is the trigger key that begins again after the human's answer.
+func (c issueCtx) handsQuestion(reason, arg, restart string) planned {
+	a := c.base
+	a.Kind, a.Reason, a.ReasonArg, a.Restart = KindHandsQuestion, reason, arg, restart
+	return planned{Action: a}
 }
 
 func (c issueCtx) returned(reason, arg string) planned {

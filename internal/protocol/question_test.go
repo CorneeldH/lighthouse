@@ -206,3 +206,20 @@ func TestQuestionWithoutNeedIsMind(t *testing.T) {
 		}
 	}
 }
+
+// A question without a session (a hands question that restarts by key) has no session footer:
+// the header, not a footer, makes it the controller's, and decide tells it from a run's question.
+func TestQuestionWithoutSessionHasNoFooter(t *testing.T) {
+	meta := QuestionMeta{Issue: 7, Title: "T", IssueURL: "https://x/7", Need: NeedHands, Reason: "reason_pusher_off", Restart: "push:63"}
+	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
+		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
+	}}
+	body := RenderQuestion(meta, fields, "en")
+	if strings.Contains(body, "<sub>") {
+		t.Errorf("footer rendered without a session:\n%s", body)
+	}
+	h, ok := ParseHeader(body)
+	if !ok || h.Session != "" || h.Fields["restart"] != "push:63" {
+		t.Errorf("header = %+v ok %v, want no session and restart push:63", h, ok)
+	}
+}

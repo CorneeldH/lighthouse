@@ -313,7 +313,7 @@ func TestDecidePushHandoff(t *testing.T) {
 	}{
 		{"configured", func(*Input) {}, "when: now", []string{"push::"}},
 		{"no config", func(in *Input) { in.Repos[0].WorkflowPush = false }, "when: now",
-			[]string{"return:reason_pusher_off:" + pushCommand}},
+			[]string{"hands_question:reason_pusher_off:" + pushCommand}},
 		{"run on another node", func(in *Input) { row5(in).Node = "n1" }, "when: now",
 			[]string{"return:reason_pusher_node:" + pushCommand}},
 		{"run of an unknown session", func(in *Input) { in.Repos[0].History = nil }, "when: now", []string{"push::"}},
@@ -478,7 +478,7 @@ func TestDecidePushAnswer(t *testing.T) {
 		{"other answer, workflow push off", "gepushed", func(in *Input) {
 			withAfter(in)
 			in.Repos[0].WorkflowPush = false
-		}, []string{"return:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
+		}, []string{"hands_question:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
 		{"spent key", "gepushed", func(in *Input) {
 			withAfter(in)
 			item7(in).Comments[2].Rocket = true
@@ -492,7 +492,7 @@ func TestDecidePushAnswer(t *testing.T) {
 			addRows(in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows", Outcome: runs.StartFailed})
 		}, []string{"return:reason_start_failed:"}},
 		{"no config", "push", func(in *Input) { in.Repos[0].WorkflowPush = false },
-			[]string{"return:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
+			[]string{"hands_question:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
 		{"answer spent", "push", func(in *Input) {
 			item7(in).Comments[2].Rocket = true
 			addRows(in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows", Outcome: runs.Handoff})
@@ -1172,7 +1172,7 @@ func TestPushStartFailedGetsOneRetryThenQuestion(t *testing.T) {
 		{"one failure without the pusher goes back", func(in *Input) {
 			addRows(in, failedPush(9, "push:63", t1))
 			in.Repos[0].WorkflowPush = false
-		}, []string{"return:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
+		}, []string{"hands_question:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
 		{"one failure on an unreadable handoff goes back", func(in *Input) {
 			addRows(in, failedPush(9, "push:63", t1))
 			item7(in).Comments[1].Body = "🤖 Handoff\nkapot"

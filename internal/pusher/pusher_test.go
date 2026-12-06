@@ -1778,3 +1778,16 @@ func TestRunPushedNotOnOriginRunsFullRoad(t *testing.T) {
 	}
 	wantClosed(t, r.row(), runs.Question)
 }
+
+// The pusher's Vraag asks a human for one action (push by hand, or permit the push): it is a
+// hands question, so the issue reads needs hands while it is open.
+func TestPusherQuestionNeedsHands(t *testing.T) {
+	body := renderQuestion(questionInput{red: Red{StepReview, "x"}, sha: strings.Repeat("a", 40), worktree: "/w", branch: branch}, "nl")
+	h, ok := protocol.ParseHeader(body)
+	if !ok || h.Kind != protocol.KindQuestion || h.Fields["need"] != protocol.NeedHands {
+		t.Errorf("header = %+v (%v), want a Question with need: hands\n%s", h, ok, body)
+	}
+	if h.Session != "" || h.Fields["sha"] == "" {
+		t.Errorf("header = %+v, want it still sessionless with a sha", h)
+	}
+}

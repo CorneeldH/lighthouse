@@ -117,7 +117,7 @@
   },
   "want": [
     {
-      "kind": "return",
+      "kind": "hands_question",
       "repo": "o/r",
       "issue": 7,
       "run_id": 5,

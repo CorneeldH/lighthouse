@@ -184,11 +184,18 @@ func RenderQuestion(m QuestionMeta, f QuestionFields, language string) string {
 	if bundle {
 		lines = append(lines, h("question_bundle_hint"))
 	}
-	handoff := ""
+	// A question without a session (a hands question that restarts by key) has no footer.
+	if m.Session == "" {
+		return strings.Join(lines, "\n")
+	}
+	handoff, worktree := "", ""
 	if m.HandoffURL != "" {
 		handoff = "handoff " + m.HandoffURL
 	}
-	lines = append(lines, Footer(m.Session, "worktree "+m.Worktree, handoff))
+	if m.Worktree != "" {
+		worktree = "worktree " + m.Worktree
+	}
+	lines = append(lines, Footer(m.Session, worktree, handoff))
 	return strings.Join(lines, "\n")
 }
 

@@ -832,7 +832,7 @@ func TestTickJudgesInstalledSkills(t *testing.T) {
 		want      string // the kind of the comment tick posts
 	}{
 		"installed": {true, "Started"},
-		"missing":   {false, "Returned"},
+		"missing":   {false, "Question"}, // a hands question: the human installs the skill
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := repoDir(t, strings.Replace(completeRepo, "[controller]\n", "[controller]\nplan_review = true\n", 1))
@@ -853,8 +853,11 @@ func TestTickJudgesInstalledSkills(t *testing.T) {
 				t.Fatalf("tick = %v\n%s", err, errOut.String())
 			}
 			posted := bodies(srv, 7)
-			if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.want+"\n") {
+			if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.want+"\n") && !strings.HasPrefix(posted[1], "🤖 "+tc.want+" · ") {
 				t.Errorf("comments on #7 = %q, want the handoff and then a %s", posted, tc.want)
+			}
+			if tc.want == "Question" && (!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")) {
+				t.Errorf("question = %q, want need: hands and restart: handoff:30", posted[1])
 			}
 		})
 	}
@@ -2083,7 +2086,7 @@ func TestTickPushHandoffYieldsKindPush(t *testing.T) {
 		wantPosted string // the kind of the comment tick posts, "" when none
 	}{
 		"configured": {true, "", ""},
-		"off":        {false, "", "Returned"},
+		"off":        {false, "", "Question"}, // a hands question: the human configures the pusher
 	} {
 		t.Run(name, func(t *testing.T) {
 			env, db := tickFixture(t, repoDir(t, completeRepo))
@@ -2107,9 +2110,10 @@ func TestTickPushHandoffYieldsKindPush(t *testing.T) {
 			switch {
 			case tc.wantPosted == "" && len(posted) != 1:
 				t.Errorf("comments on #7 = %q, want the handoff only", posted)
-			case tc.wantPosted != "" && (len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.wantPosted+"\n") ||
-				!strings.Contains(posted[1], "cd /work/issue-7-issue && git push -u origin HEAD")):
-				t.Errorf("comments on #7 = %q, want a %s with the push command", posted, tc.wantPosted)
+			case tc.wantPosted != "" && (len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.wantPosted+" · ") ||
+				!strings.Contains(posted[1], "cd /work/issue-7-issue && git push -u origin HEAD") ||
+				!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")):
+				t.Errorf("comments on #7 = %q, want a hands %s with the push command and restart", posted, tc.wantPosted)
 			}
 			if len(w.spawned()) != 0 {
 				t.Errorf("spawned %v, want no session", w.spawned())

@@ -221,14 +221,14 @@ func cutAtLine(s string, n int) string {
 	return s[:i+1]
 }
 
-// renderQuestion renders the pusher's 🤖 Question. The header holds sha, worktree, branch, after
+// renderQuestion renders the pusher's 🤖 Question, a hands question (need: hands). The header holds sha, worktree, branch, after
 // and lane for decide and the answer push, and has no session footer: that is how decide tells it
 // from a run's question. The question line (what an answer push does) and the close line come
 // first, so protocol.QuestionText shows only the question; the red step, the verdict and the diff
 // come after the close line, where protocol.ParseQuestion does not read.
 func renderQuestion(q questionInput, language string) string {
 	h := func(key string) string { return protocol.Heading(key, language) }
-	lines := []string{protocol.Robot + " " + h("kind_question") + " · " + Command, "sha: " + headerValue(q.sha)}
+	lines := []string{protocol.Robot + " " + h("kind_question") + " · " + Command, "need: " + protocol.NeedHands, "sha: " + headerValue(q.sha)}
 	lines = append(lines, pushFields(q)...)
 	if key, ok := hintHeadings[q.hint]; ok {
 		lines = append(lines, "", "**"+h("question_label")+":** "+h(key), "", h("question_close"))
