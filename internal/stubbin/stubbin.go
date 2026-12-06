@@ -162,3 +162,9 @@ func mkdir(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 }
+
+// Quote returns path as one POSIX sh word, in single quotes with an inner quote as '\”. It is for
+// the scripts of a stub; cmd on Windows quotes differently.
+func Quote(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}

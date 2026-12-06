@@ -109,7 +109,7 @@ func TestMovedReadsAPythonWrittenMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	marker := fixturesetup.Fill(t, string(text), root)
+	marker := fixturesetup.FillJSON(t, string(text), root)
 	if err := os.WriteFile(filepath.Join(state, "t1.json"), []byte(marker), 0o600); err != nil {
 		t.Fatal(err)
 	}

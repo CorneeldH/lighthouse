@@ -18,6 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/deadline"
 	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 // The twins of the run_post, dispatch and pool tests in the former tests/pack/test_bash_writes.py.
@@ -1158,7 +1159,7 @@ func TestGateOnLogRunsAndStaysQuiet(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repo, hookDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(repo, hookDir, "run.sh"), "#!/bin/sh\nexec "+bin+" hook \"$@\"\n")
+	writeFile(t, filepath.Join(repo, hookDir, "run.sh"), "#!/bin/sh\nexec "+stubbin.Quote(bin)+" hook \"$@\"\n")
 	if err := os.Chmod(filepath.Join(repo, hookDir, "run.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}

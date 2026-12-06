@@ -116,7 +116,7 @@ func TestPostRunsTheMovedRoots(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			write(t, marker, `{"heads": {"`+root+`": "`+base+`"}}`)
+			write(t, marker, markerOf(t, root, base))
 			m := message(t, Post(context.Background(), h.g, raw), tc.want)
 			if len(h.calls) != 1 || h.calls[0].opts.Dir != root || envValue(h.calls[0].opts.Env, "LIGHTHOUSE_GATE_BASE") != base ||
 				envValue(h.calls[0].opts.Env, "LIGHTHOUSE_GATE_HEAD") != head {
@@ -210,7 +210,7 @@ func TestPostOnPRRunsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, marker, `{"heads": {"`+root+`": "`+base+`"}}`)
+	write(t, marker, markerOf(t, root, base))
 	res := Post(context.Background(), h.g, raw)
 	if res.Code != 0 || res.Stderr != "" {
 		t.Fatalf("got %d %v\n%s, want a silent pass", res.Code, res.Output, res.Stderr)
@@ -277,4 +277,14 @@ func TestPreBlocksNoVerifyOnAnOlderPack(t *testing.T) {
 			}
 		})
 	}
+}
+
+// markerOf is the marker of a commit base: the heads of one root, with the path as JSON.
+func markerOf(t *testing.T, root, base string) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]map[string]string{"heads": {root: base}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

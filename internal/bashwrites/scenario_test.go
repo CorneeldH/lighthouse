@@ -40,11 +40,11 @@ const (
 // scenarioShellStub reads the payload like the real gate. The first SHELLCHECK_BIN that is not a
 // file is a gate that cannot look; GATE_SLEEP slows the gate down so two posts overlap.
 const scenarioShellStub = `#!/bin/sh
-f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p')
+f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p' | sed 's/\\\\/\\/g')
 [ -f "$f" ] || exit 0
 [ -z "${GATE_SLEEP:-}" ] || sleep "$GATE_SLEEP"
 if grep -q 'echo "hoi"' "$f"; then
-  echo "$f:3: SC2034 (stub): x appears unused." >&2
+  printf '%s\n' "$f:3: SC2034 (stub): x appears unused." >&2
   cat "$f" >&2
   exit 2
 fi
@@ -52,10 +52,10 @@ exit 0
 `
 
 const scenarioRuffStub = `#!/bin/sh
-f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p')
+f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p' | sed 's/\\\\/\\/g')
 [ -f "$f" ] || exit 0
 if grep -q '^except:' "$f"; then
-  echo "$f:3:1: E722 (stub) Do not use bare except" >&2
+  printf '%s\n' "$f:3:1: E722 (stub) Do not use bare except" >&2
   exit 2
 fi
 exit 0
@@ -63,15 +63,17 @@ exit 0
 
 // scenarioRunSh stands in for both run.sh gates; the link check blocks on a dead link target.
 const scenarioRunSh = `#!/bin/sh
-f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p')
+f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p' | sed 's/\\\\/\\/g')
 if [ "$1" = md-link-check ] && grep -q 'nergens.md' "$f"; then
-  echo "Linkcheck: markdown link in $f: nergens.md does not exist" >&2
+  printf '%s\n' "Linkcheck: markdown link in $f: nergens.md does not exist" >&2
   exit 2
 fi
 exit 0
 `
 
-func heredoc(name, text string) string { return "cat > " + name + " <<'EOF'\n" + text + "EOF\n" }
+func heredoc(name, text string) string {
+	return "cat > " + stubbin.Quote(name) + " <<'EOF'\n" + text + "EOF\n"
+}
 
 // shFinding is the bundle part of one finding of the shell stub on brokenSh.
 func shFinding(label, abs string) string {
@@ -377,7 +379,7 @@ func TestScenarioCpPOverDirtyFileOfTheSameSize(t *testing.T) {
 
 func TestScenarioSpaceInPath(t *testing.T) {
 	s := newSess(t, false)
-	blocked(t, s.run(heredoc("'my x.sh'", brokenSh)), shFinding("my x.sh", filepath.Join(s.repo, "my x.sh")))
+	blocked(t, s.run(heredoc("my x.sh", brokenSh)), shFinding("my x.sh", filepath.Join(s.repo, "my x.sh")))
 }
 
 func TestScenarioLatePreDoesNotBaselineTheWrite(t *testing.T) {

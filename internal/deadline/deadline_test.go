@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 func in(d time.Duration) time.Time { return time.Now().Add(d) }
@@ -57,7 +59,7 @@ func TestExpiredDeadlineReturns124AndKillsTheGroup(t *testing.T) {
 	// Wrong outcomes take 61 s (only the kill after the grace) or 120 s (no signal at
 	// all); the bound is half of the nearest, far above a slow runner's few seconds (#338).
 	start := time.Now()
-	code, _, err := RunCapture(in(time.Second), sh("sleep 120 & echo $! > "+pidfile+"; wait"), Options{Grace: 60 * time.Second})
+	code, _, err := RunCapture(in(time.Second), sh("sleep 120 & echo $! > "+stubbin.Quote(pidfile)+"; wait"), Options{Grace: 60 * time.Second})
 	if err != nil || code != TimeoutExit || time.Since(start) > 30*time.Second {
 		t.Fatalf("code, err = %d, %v after %v", code, err, time.Since(start))
 	}
@@ -175,7 +177,7 @@ func TestRunCaptureStopsTheGroupOnASignal(t *testing.T) {
 	stop := make(chan os.Signal, 1)
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := RunCapture(in(60*time.Second), sh("sleep 30 & echo $! > "+pidfile+"; wait"), Options{Grace: 5 * time.Second, Stop: stop})
+		_, _, err := RunCapture(in(60*time.Second), sh("sleep 30 & echo $! > "+stubbin.Quote(pidfile)+"; wait"), Options{Grace: 5 * time.Second, Stop: stop})
 		done <- err
 	}()
 	pid := pidWithin(t, pidfile, 5*time.Second)

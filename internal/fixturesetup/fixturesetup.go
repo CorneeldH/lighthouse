@@ -34,6 +34,24 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // caller's to fill, as fill_fixture does.
 func Fill(t *testing.T, value, root string) string {
 	t.Helper()
+	return fill(t, value, root, func(s string) string { return s })
+}
+
+// FillJSON is Fill for a value that is JSON text: a path it puts in (root, real path, home)
+// is escaped as the inside of a JSON string, so a backslash or quote in a tempdir stays valid.
+func FillJSON(t *testing.T, value, root string) string {
+	t.Helper()
+	return fill(t, value, root, func(s string) string {
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatalf("marshal %q: %v", s, err)
+		}
+		return string(b[1 : len(b)-1])
+	})
+}
+
+func fill(t *testing.T, value, root string, esc func(string) string) string {
+	t.Helper()
 	value = shortPlaceholder.ReplaceAllStringFunc(value, func(m string) string {
 		parts := shortPlaceholder.FindStringSubmatch(m)
 		out, err := exec.Command("git", "-C", filepath.Join(root, parts[1]), "rev-parse", "--short=7", parts[2]).Output()
@@ -57,15 +75,15 @@ func Fill(t *testing.T, value, root string) string {
 		if err != nil {
 			t.Fatalf("realpath %s: %v", path, err)
 		}
-		return real
+		return esc(real)
 	})
-	value = strings.ReplaceAll(value, "{root}", filepath.ToSlash(root))
+	value = strings.ReplaceAll(value, "{root}", esc(filepath.ToSlash(root)))
 	return homePlaceholder.ReplaceAllStringFunc(value, func(m string) string {
 		u, err := user.Lookup(homePlaceholder.FindStringSubmatch(m)[1])
 		if err != nil {
 			t.Fatalf("lookup user: %v", err)
 		}
-		return u.HomeDir
+		return esc(u.HomeDir)
 	})
 }
 

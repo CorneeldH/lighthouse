@@ -3,7 +3,9 @@ package dispatch
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -1894,5 +1896,23 @@ func TestHeldByHuman(t *testing.T) {
 		if got := heldByHuman(tt.labels, testLabels); got != tt.want {
 			t.Errorf("heldByHuman(%v) = %v, want %v", tt.labels, got, tt.want)
 		}
+	}
+}
+
+// Fails when pushCommand pastes the worktree into the shell line unquoted: a path with a space,
+// a backslash or a quote then runs as another command.
+func TestPushCommandQuotesTheWorktree(t *testing.T) {
+	stubbin.RequirePOSIX(t, "a path with a backslash or quote is no Windows file name")
+	dir := filepath.Join(t.TempDir(), "lh link\\x \"q\" it's")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := strings.TrimSuffix(pushCommand(dir), " && git push -u origin HEAD") + " && pwd"
+	out, err := exec.Command("bash", "-c", line).Output()
+	if err != nil {
+		t.Fatalf("%q: %v", line, err)
+	}
+	if got := strings.TrimSpace(string(out)); got != dir {
+		t.Errorf("cd landed in %q, want %q", got, dir)
 	}
 }

@@ -2191,7 +2191,18 @@ func (c issueCtx) closedUnmerged(t time.Time) (forge.PR, bool) {
 // pushCommand is what a user runs to push the worktree by hand: the Teruggegeven of a refused
 // push carries it where the pusher's own 🤖 Vraag would.
 func pushCommand(worktree string) string {
-	return "cd " + worktree + " && git push -u origin HEAD"
+	return "cd " + shellWord(worktree) + " && git push -u origin HEAD"
+}
+
+var plainShellWord = regexp.MustCompile(`^[A-Za-z0-9_./@%+=:,-]+$`)
+
+// shellWord is s as one word for a POSIX shell: a plain path stays as it is, any other is
+// single-quoted.
+func shellWord(s string) string {
+	if plainShellWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // pushRefused is the heading key of the reason the pusher cannot take the push the handoff of
