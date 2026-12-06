@@ -1070,7 +1070,7 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 			key := fixPRKey(pr.Number, pr.HeadSHA)
 			switch {
 			case fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
-				return c.returned(reason+"_ceiling", ""), true, nil
+				return c.withRoborev(c.returned(reason+"_ceiling", ""), reason, pr), true, nil
 			case spentKey(c.history, key):
 				return c.returned(reason, arg), true, nil
 			}
@@ -1089,6 +1089,18 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return c.returned("reason_pr_conflict", ""), true, nil
 	}
 	return Action{}, false, nil
+}
+
+// withRoborev adds the recurring roborev findings of pr to a, for the ceiling of the roborev
+// cause only; a push row (no session, no RunReturn) gets nothing else. A PR whose review comment
+// is not recognised, or rounds that cannot be read, give Detail.RoborevUnreadable.
+func (c runCtx) withRoborev(a Action, reason string, pr forge.PR) Action {
+	if reason != "reason_pr_roborev" {
+		return a
+	}
+	lines, unreadable := repeatedFindings(pr.RoborevRounds, c.base.Language)
+	a.Detail.Roborev, a.Detail.RoborevUnreadable = lines, unreadable || pr.RoborevUnreadable
+	return a
 }
 
 // fixCause is the cause of a fix-pr run on pr as a headings key with its argument; the key plus

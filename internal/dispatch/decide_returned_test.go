@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
@@ -97,5 +98,73 @@ func TestDecidePushRowReturnedHasNoSessionParts(t *testing.T) {
 	}}.returned("reason_pusher_silent", "")
 	if a.RunReturn || a.Detail != (Detail{}) {
 		t.Errorf("RunReturn %v, Detail %+v", a.RunReturn, a.Detail)
+	}
+}
+
+func ceilingRounds() []forge.RoborevRound {
+	f := func(text string) []forge.RoborevFinding {
+		return []forge.RoborevFinding{{Path: "internal/a.go", Severity: "high", Text: text}}
+	}
+	return []forge.RoborevRound{{SHA: "1", Findings: f("een")}, {SHA: "2", Findings: f("twee")}, {SHA: "3", Findings: f("drie")}}
+}
+
+// TestDecideRoborevCeilingDetail: reason_pr_roborev_ceiling carries the recurring findings, a
+// run-outcome return also its session parts; another ceiling reason carries none.
+func TestDecideRoborevCeilingDetail(t *testing.T) {
+	const want = "internal/a.go (3 rondes): high — drie"
+	in := loadInput(t, "settle-green-pr-done")
+	all(roborev, ceiling)(&in)
+	pr12(&in).RoborevRounds = ceilingRounds()
+	got := Decide(in)
+	var ret Action
+	for _, a := range got {
+		if a.Kind == KindReturn {
+			ret = a
+		}
+	}
+	if ret.Reason != "reason_pr_roborev_ceiling" || ret.Detail.Roborev != want || ret.Detail.RoborevUnreadable {
+		t.Errorf("return = %+v, want Detail.Roborev %q", ret, want)
+	}
+	if !ret.RunReturn {
+		t.Error("a run-outcome ceiling is a RunReturn")
+	}
+
+	in = loadInput(t, "settle-green-pr-done")
+	all(roborev, ceiling)(&in)
+	pr12(&in).RoborevUnreadable = true
+	for _, a := range Decide(in) {
+		if a.Kind == KindReturn && (!a.Detail.RoborevUnreadable || a.Detail.Roborev != "") {
+			t.Errorf("unreadable: Detail %+v", a.Detail)
+		}
+	}
+
+	in = loadInput(t, "settle-green-pr-done")
+	all(conflict, ceiling)(&in)
+	pr12(&in).RoborevRounds = ceilingRounds()
+	for _, a := range Decide(in) {
+		if a.Kind == KindReturn && (a.Reason != "reason_pr_conflict_ceiling" || a.Detail.Roborev != "" || a.Detail.RoborevUnreadable) {
+			t.Errorf("other ceiling: %+v", a)
+		}
+	}
+}
+
+// TestDecidePushRowCeilingHasOnlyRoborev: a push row that reaches the ceiling through
+// pushOutcome and fixPR has no session, so its detail is only the roborev part.
+func TestDecidePushRowCeilingHasOnlyRoborev(t *testing.T) {
+	in := pushRow(t, pushSHA, 2*time.Hour)
+	all(roborev, ceiling)(&in)
+	pr12(&in).RoborevRounds = ceilingRounds()
+	var ret *Action
+	for _, a := range Decide(in) {
+		if a.Kind == KindReturn {
+			ret = &a
+		}
+	}
+	if ret == nil || ret.Reason != "reason_pr_roborev_ceiling" {
+		t.Fatalf("return = %+v", ret)
+	}
+	want := Detail{Roborev: "internal/a.go (3 rondes): high — drie"}
+	if ret.RunReturn || ret.Detail != want {
+		t.Errorf("RunReturn %v, Detail %+v, want only %+v", ret.RunReturn, ret.Detail, want)
 	}
 }
