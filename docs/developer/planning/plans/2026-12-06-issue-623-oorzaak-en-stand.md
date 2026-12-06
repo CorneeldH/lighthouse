@@ -37,7 +37,7 @@
 
 **Files:**
 - Modify: `internal/cli/tick_test.go` (pin `user_version`, regel 247)
-- Create: `internal/store/migrations/0019_runs_cause.sql`
+- Create: `internal/store/migrations/0020_runs_cause.sql`
 - Modify: `internal/runs/runs.go` (`Claim`, `OpenRun`, `Take`-insert, `openColumns`, `scanOpen`), `internal/runs/history.go` (`Row`, `rowColumns`, `scanRow`)
 - Test: `internal/runs/runs_test.go`
 
@@ -46,7 +46,7 @@
 
 - [ ] **Step 1: Schrijf de falende test** `TestTakeStoresCause` in `internal/runs/runs_test.go`: claim met `Cause: "reason_merge_failed: Required status check \"test\" is failing"`, lees terug via `History` en `Open`; assert beide gelijk aan de invoer. En `TestTakeWithoutCauseIsEmpty`: lege `Cause` geeft `""`.
 - [ ] **Step 2: Run** `go test ./internal/runs -run 'TestTake.*Cause' -v`. Verwacht FAIL: `Cause` bestaat niet.
-- [ ] **Step 3: Migratie** `0019_runs_cause.sql`: `ALTER TABLE runs ADD COLUMN cause TEXT NOT NULL DEFAULT '';` met een commentaarregel in het Engels. Voeg `Cause` toe aan de drie structs, `cause` aan de insert, `openColumns`, `rowColumns` en de twee scans.
+- [ ] **Step 3: Migratie** `0020_runs_cause.sql`: `ALTER TABLE runs ADD COLUMN cause TEXT NOT NULL DEFAULT '';` met een commentaarregel in het Engels. Voeg `Cause` toe aan de drie structs, `cause` aan de insert, `openColumns`, `rowColumns` en de twee scans.
 - [ ] **Step 4: Run** `go test ./internal/runs ./internal/store -v`. Verwacht PASS (ook de migratietest die het aantal migraties pint; pas die aan als hij het getal 18 noemt) en `internal/cli/tick_test.go:247` (`user_version`, `want 18` wordt 19); draai ook `go test ./internal/cli -run 'UserVersion|Migrat' -v`.
 - [ ] **Step 5: Commit** `feat(runs): kolom cause voor de oorzaak van een fix-pr-run (#623)`
 
