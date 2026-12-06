@@ -86,7 +86,9 @@ stubs met 127 en bewijst geen test iets), en
 - `TestGitLabCredentialTokenFromGlab`: `glab`-stub schrijft `password=from-glab`; `git`-stub
   schrijft `password=from-git` → `"from-glab"`.
 - `TestGitLabCredentialTokenFallsThroughToGit`: `glab`-stub exit 1 zonder uitvoer → `"from-git"`.
-- `TestGitLabCredentialTokenWithoutGlab`: alleen een `git`-stub → `"from-git"`.
+- `TestGitLabCredentialTokenWithoutGlab`: alleen een `git`-stub → `"from-git"`. Zet in elke test
+  zonder `glab`-stub toch een `glab`-stub die `exit 127` doet: `Only` laat de map van `sleep`
+  (op Linux `/usr/bin`) op `PATH`, en daar kan een echte, ingelogde `glab` staan.
 - `TestGitLabCredentialTokenNone`: beide stubs exit 1 → `""`.
 - `TestGitLabCredentialTokenInputAndEnv`: `git`-stub (`MakeScript`) schrijft `$@`, stdin en
   `GIT_TERMINAL_PROMPT=$GIT_TERMINAL_PROMPT GIT_ASKPASS=[$GIT_ASKPASS] SSH_ASKPASS=[$SSH_ASKPASS] GCM_INTERACTIVE=$GCM_INTERACTIVE`
@@ -96,8 +98,8 @@ stubs met 127 en bewijst geen test iets), en
   `protocol=https\nhost=gitlab.com\n\n`, `GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=[] SSH_ASKPASS=[] GCM_INTERACTIVE=never`.
   Dezelfde vorm voor de `glab`-stub: argumenten `auth git-credential get`, met
   `host = "git.example.org"`.
-- `TestGitLabCredentialTokenSharesOneDeadline`: `glab`-stub `touch <marker-glab>; exec sleep 10`,
-  `git`-stub `touch <marker-git>; exec sleep 10`, ctx met 300 ms → `""` binnen 3 s. Eis ook dat
+- `TestGitLabCredentialTokenSharesOneDeadline`: `glab`-stub `: > <marker-glab>; exec sleep 10`,
+  `git`-stub `: > <marker-git>; exec sleep 10`, ctx met 300 ms → `""` binnen 3 s. Eis ook dat
   `marker-glab` bestaat (de stub draaide echt) en dat `marker-git` niet bestaat of, bij een
   overgebleven resttijd, dat de totale tijd onder 3 s blijft: één context voor de keten.
 
@@ -224,9 +226,11 @@ In `TestFetchACCountTokenMissingPassesLoudly` wordt de GitLab-rij:
 `GitLabToken` geeft `"tok"` voor host `"gitlab.com"` → `forge.Open` krijgt dat token; volg het
 patroon van de `gh auth token`-rij in `TestFetchACCount…`, maar zonder netwerk: er is geen
 GitLab-naad in `forgeIssue`, dus de spy `GitLabToken` noteert `host` en geeft `"tok"`, en de
-context is al geannuleerd, zodat het verzoek niet vertrekt. Assert alleen dat de spy één keer
-met `"gitlab.com"` is aangeroepen en dat het resultaat géén `no GitLab token` meldt. Dat het
-token in het verzoek komt, bewijst de ask-test van taak 2 (zelfde `forge.Config`-pad).
+context is al geannuleerd, zodat het verzoek niet vertrekt. Roep `forgeIssue` direct aan met die geannuleerde ctx en assert: de spy is één keer met
+`"gitlab.com"` aangeroepen, `errors.Is(err, context.Canceled)` en niet
+`forge not configured` (een vergeten `Token = t` in de eigen `forge.Config` van `forgeIssue`
+geeft dan rood). Het pad in `forgeIssue` is niet dat van `forgeOpener`, dus de ask-test van
+taak 2 dekt dit niet.
 Nieuwe test `TestFetchACCountGitLabChainUsesDeadline`: `GitLabToken` wacht tot `ctx.Done()` en
 geeft `""` → de melding is de `no GitLab token: … or log in with …` en niet `timeout after 5 s`.
 
