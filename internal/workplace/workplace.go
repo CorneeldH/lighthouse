@@ -130,6 +130,14 @@ type (
 	GitMeter interface {
 		Dirty(ctx context.Context, workspaceID string) (bool, error)
 		Unpushed(ctx context.Context, workspaceID, mergedHead string) (bool, error)
+		Stand(ctx context.Context, workspaceID string) (GitStand, error)
+	}
+	// GitStand is the count of changed files of a worktree by kind and its last commit.
+	// Measured is false when git could not be asked: the zeros then mean nothing.
+	GitStand struct {
+		Modified, Added, Deleted, Untracked int
+		LastCommit                          string
+		Measured                            bool
 	}
 	// Relocator relocates the start command onto the worktree of the workspace.
 	Relocator interface {

@@ -158,6 +158,22 @@ func (a *Adapter) Dirty(ctx context.Context, workspaceID string) (bool, error) {
 	return dirty, nil
 }
 
+// Stand is workplace.ReadGitStand on the worktree on the node, measured there by serve.
+func (a *Adapter) Stand(ctx context.Context, workspaceID string) (workplace.GitStand, error) {
+	n, err := a.nodeOnly("stand of " + workspaceID)
+	if err != nil {
+		return workplace.GitStand{}, err
+	}
+	g, err := n.Stand(ctx, workspaceID)
+	if err != nil {
+		return workplace.GitStand{}, fmt.Errorf("stand of %s on node %s: %w", workspaceID, a.Node, notMeasurable(err))
+	}
+	return workplace.GitStand{
+		Modified: g.Modified, Added: g.Added, Deleted: g.Deleted, Untracked: g.Untracked,
+		LastCommit: g.LastCommit, Measured: g.Measured,
+	}, nil
+}
+
 // Unpushed is workplace.Unpushed on the worktree on the node, with mergedHead empty or the full
 // SHA of a merged PR's head.
 func (a *Adapter) Unpushed(ctx context.Context, workspaceID, mergedHead string) (bool, error) {
