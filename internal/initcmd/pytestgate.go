@@ -1,0 +1,181 @@
+package initcmd
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+// uvRunPytest matches `uv run pytest` as a command of its own inside [test_gate] command. A
+// command that brings pytest itself (`uv run --with pytest pytest`, `uv run --group test pytest`)
+// does not match: its author chose how pytest gets there.
+var uvRunPytest = regexp.MustCompile(`(?:^|[\s;&|(])uv\s+run\s+pytest(?:\s|$)`)
+
+// pyprojectDeps is the part of pyproject.toml that says what `uv run` installs.
+type pyprojectDeps struct {
+	Project struct {
+		Dependencies         []string            `toml:"dependencies"`
+		OptionalDependencies map[string][]string `toml:"optional-dependencies"`
+	} `toml:"project"`
+	DependencyGroups map[string][]any `toml:"dependency-groups"`
+	Tool             struct {
+		UV struct {
+			DevDependencies []string `toml:"dev-dependencies"`
+			DefaultGroups   any      `toml:"default-groups"`
+			Workspace       any      `toml:"workspace"`
+		} `toml:"uv"`
+	} `toml:"tool"`
+}
+
+// warnPytestGate warns, never blocks, when command runs `uv run pytest` but pyproject.toml in root
+// does not give `uv run` a pytest to start: the gate then fails at every commit, whatever the code
+// does. It says nothing without a pyproject.toml, and nothing for a uv workspace root, whose members
+// may carry pytest in ways this check does not follow.
+func warnPytestGate(w io.Writer, root, command string) {
+	if !uvRunPytest.MatchString(command) {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(root, "pyproject.toml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	var p pyprojectDeps
+	if err == nil {
+		_, err = toml.Decode(string(data), &p)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(w, "warning: lighthouse.toml: [test_gate] command runs `uv run pytest`: COULD NOT CHECK whether pyproject.toml declares pytest: %v\n", err)
+		return
+	}
+	if p.Tool.UV.Workspace != nil {
+		return
+	}
+	const head = "warning: lighthouse.toml: [test_gate] command runs `uv run pytest`, but pyproject.toml "
+	groups := p.groups()
+	defaults := p.defaultGroups(groups)
+	if hasPytest(p.Project.Dependencies) {
+		return
+	}
+	for _, g := range defaults {
+		if hasPytest(groups[g]) {
+			return
+		}
+	}
+	if g := firstWithPytest(groups); g != "" {
+		_, _ = fmt.Fprintf(w, "%shas pytest only in dependency group %s, which `uv run` does not install by default, so the test gate fails at every commit. Set a command such as `uv run --group %s pytest -q`, or add %s to [tool.uv] default-groups\n", head, g, g, g)
+		return
+	}
+	if e := firstWithPytest(p.Project.OptionalDependencies); e != "" {
+		_, _ = fmt.Fprintf(w, "%shas pytest only in extra %s, which `uv run` does not install by default, so the test gate fails at every commit. Set a command such as `uv run --extra %s pytest -q`\n", head, e, e)
+		return
+	}
+	runner := ""
+	for _, r := range []struct{ file, tool string }{{"noxfile.py", "nox"}, {"tox.ini", "tox"}} {
+		if _, err := os.Stat(filepath.Join(root, r.file)); err == nil {
+			runner = fmt.Sprintf(" (%s suggests the tests run through %s, which installs pytest itself)", r.file, r.tool)
+			break
+		}
+	}
+	_, _ = fmt.Fprintf(w, "%sdoes not declare pytest%s, so the test gate fails at every commit. Add it with `uv add --dev pytest`, or set a command that brings it, such as `uv run --with pytest pytest -q`\n", head, runner)
+}
+
+// groups returns every dependency group with its requirement strings, includes resolved: an
+// {include-group = "x"} entry adds the requirements of group x. [tool.uv] dev-dependencies belong
+// to the dev group, as uv reads them.
+func (p pyprojectDeps) groups() map[string][]string {
+	out := map[string][]string{}
+	var resolve func(name string, seen map[string]bool) []string
+	resolve = func(name string, seen map[string]bool) []string {
+		if seen[name] {
+			return nil
+		}
+		seen[name] = true
+		var reqs []string
+		for _, e := range p.DependencyGroups[name] {
+			switch v := e.(type) {
+			case string:
+				reqs = append(reqs, v)
+			case map[string]any:
+				if inc, ok := v["include-group"].(string); ok {
+					reqs = append(reqs, resolve(inc, seen)...)
+				}
+			}
+		}
+		return reqs
+	}
+	for name := range p.DependencyGroups {
+		out[name] = resolve(name, map[string]bool{})
+	}
+	if len(p.Tool.UV.DevDependencies) > 0 {
+		out["dev"] = append(out["dev"], p.Tool.UV.DevDependencies...)
+	}
+	return out
+}
+
+// defaultGroups returns the groups `uv run` installs without a flag: [tool.uv] default-groups, a
+// list or "all", and ["dev"] when it is not set.
+func (p pyprojectDeps) defaultGroups(groups map[string][]string) []string {
+	switch v := p.Tool.UV.DefaultGroups.(type) {
+	case nil:
+		return []string{"dev"}
+	case string:
+		if v == "all" {
+			names := make([]string, 0, len(groups))
+			for g := range groups {
+				names = append(names, g)
+			}
+			return names
+		}
+		return nil
+	case []any:
+		var names []string
+		for _, e := range v {
+			if s, ok := e.(string); ok {
+				names = append(names, s)
+			}
+		}
+		return names
+	}
+	return nil
+}
+
+// firstWithPytest returns, in name order, the first key whose requirements carry pytest; "" when
+// none does.
+func firstWithPytest(m map[string][]string) string {
+	names := make([]string, 0, len(m))
+	for k := range m {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		if hasPytest(m[k]) {
+			return k
+		}
+	}
+	return ""
+}
+
+var (
+	reqName  = regexp.MustCompile(`^\s*([A-Za-z0-9][A-Za-z0-9._-]*)`)
+	nameSeps = regexp.MustCompile(`[-_.]+`)
+)
+
+// hasPytest says whether one of the requirement strings names the package pytest, by its PEP 503
+// normalised name: `PyTest[toml]>=8 ; marker` counts, `pytest-xdist` does not.
+func hasPytest(reqs []string) bool {
+	for _, r := range reqs {
+		m := reqName.FindStringSubmatch(r)
+		if m != nil && nameSeps.ReplaceAllString(strings.ToLower(m[1]), "-") == "pytest" {
+			return true
+		}
+	}
+	return false
+}
