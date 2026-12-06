@@ -7,7 +7,8 @@ volgorde in vier PR's).
 
 De vraag was of de Windows- en macOS-ondersteuning naar een eigen repository moet, omdat de tests
 daar vaak rood zijn. Dat kan niet zinvol: er is geen aparte client. Windows en macOS draaien
-dezelfde binary en pack; platformeigen code is klein (7 `_windows.go`-bestanden, 1 `_darwin.go`).
+dezelfde binary en pack; platformeigen code is klein (5 `_windows.go`-bestanden in de
+productiecode, 1 `_darwin.go`). *(r1-f2)*
 De fouten zitten in gedeelde code en tests die van Linux uitgaan.
 
 Het rood komt laat. `macos.yml` draait niet op een PR maar als poort in `release.yml`; de
@@ -43,8 +44,8 @@ Succes: de foutsoort van #398, #420, #503 en de rode releases van november kan n
 
 - Een test laten slagen door hem over te slaan (`t.Skip`) of door de vijandige `TMPDIR` voor die
   test terug te zetten. Dan meet de job niets meer.
-- Een lintregel tegen een kale `t.TempDir()`. Die komt 1384 keer voor in de tests en vergelijkt
-  meestal geen paden; zo'n regel is vooral ruis.
+- Een lintregel tegen een kale `t.TempDir()`. Die komt ruim 1400 keer voor in de tests en
+  vergelijkt meestal geen paden; zo'n regel is vooral ruis.
 
 ## Aanpakken
 
@@ -69,7 +70,9 @@ De jobs `go-test` en `secret-scan` in `.github/workflows/ci.yml` krijgen een sta
 Die stap maakt een echte map en een symlink ernaar, met een spatie en een backslash in de naam
 (bijvoorbeeld `$RUNNER_TEMP/real` en `$RUNNER_TEMP/lh link\x`). De `go test`-stap zelf krijgt
 `TMPDIR` en `GOTMPDIR` op de symlink, als `env:` op die stap: de e2e-stap in `secret-scan` erft
-ze niet. De `go test`-regels blijven letterlijk gelijk, dus de pin in
+ze niet. Een `env:`-waarde expandeert geen shellvariabelen, en in een dubbel-gequote YAML-scalar is
+`\x` een escape: schrijf de waarde als `'${{ runner.temp }}/lh link\x'` (enkele quotes).
+*(eigen keuze na spec-review, r1-f5)* De `go test`-regels blijven letterlijk gelijk, dus de pin in
 `internal/repopins/workflows_test.go` blijft kloppen.
 
 Een commentaar bij de stap noemt waarom de naam zo is, en verwijst naar dit document.
@@ -84,10 +87,23 @@ gitleaks-tests in `internal/checkpointscan` en `internal/cli` alleen daar hard d
 - **`testpath.RealTempDir(t testing.TB) string`** in `internal/testpath`: `t.TempDir()` met de
   symlinks opgelost. Hij vervangt `resolvedTempDir` (`internal/agentaudit/sources_test.go`) en
   `realTempDir` (`internal/checkpointscan/ledger_test.go`).
-- **Een glob die alleen de naam matcht**, voor productiecode die nu `filepath.Glob` op een
-  samengesteld pad doet. `filepath.Glob` leest ook het mapdeel als patroon; een `\`, `[` of `*` in
-  de map breekt de match. Er zijn negen zulke plekken in `internal/` (onder meer vijf kopieën van
-  `subagents/*.jsonl`); alle negen gaan over.
+- **Een glob met een letterlijke basismap**, voor code die nu `filepath.Glob` op een samengesteld
+  pad doet. `filepath.Glob` leest ook het mapdeel als patroon; een `\`, `[` of `*` in de map breekt
+  de match. De helper krijgt een basismap, die letterlijk blijft, en een relatief patroon met `/`
+  als scheidingsteken, dat per segment matcht (bijvoorbeeld `fs.Glob` over `os.DirFS(base)`, met de
+  resultaten terug onder `base`). Zo past ook een wildcard in een tussensegment
+  (`skills/*/SKILL.md`, `*/skills`). Hij behoudt de semantiek van `filepath.Glob`: gesorteerde
+  resultaten; een ontbrekende, onleesbare of niet-map-basis geeft nul matches zonder fout; alleen
+  een ongeldig patroon geeft `ErrBadPattern`. `internal/workplace/transcript.go:104-106` rekent
+  daarop: een sessie zonder `subagents/` is gewoon. *(eigen keuze na spec-review, r1-f1, r1-f3)*
+
+  Er zijn negen zulke plekken in de productiecode van `internal/`: vijf kopieën van
+  `subagents/*.jsonl` (`transcripts`, `hooks/permissioncheck`, `workplace/transcriptdelta`,
+  `workplace/transcript`, `workplace/kennforge/mirror`), twee in `triage/judgment.go`
+  (`skills/*/SKILL.md`), één in `pins/sources.go` (`*/skills`) en één in `usageguard/decide.go`
+  (`*.done`). Alle negen gaan over. Testcode die zelf een samengesteld tempdir-pad globt (zoals
+  `doneKeys` in `internal/usageguard/helpers_test.go:80`), gebruikt dezelfde helper; hij is dus
+  ook vanuit tests te importeren. *(eigen keuze na spec-review, r1-f4)*
 
 ### 3. De fouten die de detector vindt
 
@@ -112,6 +128,7 @@ Per rode test geldt de reparatie die bij de oorzaak hoort:
   gebruikersnaam.
 - **De test zet zelf een pad ongequote in een fixture, stub of commando:** repareer de test.
 - **De productiecode gebruikt een pad als glob-patroon:** de glob uit §2.
+- **De test globt zelf een samengesteld tempdir-pad:** ook de glob uit §2.
 
 *Keuze van de ontwerper:* weigert een extern hulpmiddel (git, gitleaks, een script) zelf een
 spatie of backslash, en is het in onze code niet te omzeilen, dan stopt het werk en komt de vraag
