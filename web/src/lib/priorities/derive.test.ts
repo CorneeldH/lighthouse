@@ -218,12 +218,11 @@ describe('buildGraph', () => {
       expect(n(g, `${R}#1`).runner).toBeNull()
       expect(n(g, 'z/q#9').runner).toBeNull()
     })
-    it('keeps the runner on a needs_shaping issue with a live run', () => {
-      const g = buildGraph(
-        [repo(R, [iss(1, [], { label: 'needs_shaping', needs_label: true })])],
-        run('open'),
-      )
-      expect(n(g, `${R}#1`)).toMatchObject({ state: 'needs_shaping', runner: 'controller' })
+    it('keeps the runner on a needs_mind or needs_hands issue with a live run', () => {
+      for (const label of ['needs_mind', 'needs_hands'] as const) {
+        const g = buildGraph([repo(R, [iss(1, [], { labels: [label] })])], run('open'))
+        expect(n(g, `${R}#1`)).toMatchObject({ state: label, runner: 'controller' })
+      }
     })
   })
 })
@@ -580,10 +579,11 @@ describe('statusBoard', () => {
     description: '',
     done: closed.length,
     open: 0,
+    url: `u-m${number}`,
     closed: closed.map(([nr, title]) => ({ number: nr, title, url: `u${nr}` })),
   })
-  const open3 = { number: 3, title: 'M3', state: 'open' }
-  const open4 = { number: 4, title: 'M4', state: 'open' }
+  const open3 = { number: 3, title: 'M3', state: 'open', url: 'u-m3' }
+  const open4 = { number: 4, title: 'M4', state: 'open', url: 'u-m4' }
   const setup = () => {
     const rs = [
       repo(
@@ -594,7 +594,7 @@ describe('statusBoard', () => {
           iss(3, [], { milestone: open3, prio_weight: 9 }),
           iss(4, [], { milestone: open4 }),
           iss(5),
-          iss(6, [], { milestone: { number: 2, title: 'Old', state: 'Closed' } }),
+          iss(6, [], { milestone: { number: 2, title: 'Old', state: 'Closed', url: 'u-m2' } }),
           iss(7, [[R, 5]], { milestone: open3 }),
         ],
         [ms(3, [[20, 'd20'], [30, 'd30']]), ms(4, [[25, 'd25']])],
@@ -605,20 +605,46 @@ describe('statusBoard', () => {
   const nums = (b: ReturnType<typeof statusBoard>, state: string) =>
     b.columns.find((c) => c.state === state)?.cards.map((c) => c.number)
 
-  it('has six columns in fixed order and sorts by prioWeight desc then number asc', () => {
+  it('has five columns in fixed order and sorts by prioWeight desc then number asc', () => {
     const { rs, g } = setup()
     const b = statusBoard(rs, g, null)
     expect(b.columns.map((c) => c.state)).toEqual([
-      'blocked',
-      'needs_shaping',
+      'needs_mind',
       'ready',
       'active',
-      'needs_human',
+      'needs_hands',
       'done',
     ])
-    expect(nums(b, 'ready')).toEqual([3, 1, 2, 4, 5, 6])
-    expect(nums(b, 'blocked')).toEqual([7])
+    expect(nums(b, 'ready')).toEqual([3, 1, 2, 4, 5, 6, 7])
     expect(b.open).toBe(7)
+  })
+
+  it('puts a blocked issue in its own column with the cross and what it waits on', () => {
+    const { rs, g } = setup()
+    const card = (b: ReturnType<typeof statusBoard>, nr: number) =>
+      b.columns.flatMap((c) => c.cards).find((c) => c.number === nr)
+    const b = statusBoard(rs, g, null)
+    expect(card(b, 7)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 5' })
+    expect(card(b, 5)).toMatchObject({ blocked: false, waits: null })
+
+    const rs2 = [
+      repo(R, [
+        iss(1, [], { labels: ['blocked_external'] }),
+        iss(2, [], { labels: ['blocked_issue'] }),
+        iss(3, [], { labels: ['blocked_issue', 'blocked_external'] }),
+        iss(4, [], { labels: ['needs_mind', 'blocked_external'] }),
+        iss(5, [], { labels: ['needs_hands'] }),
+        iss(6, [[R, 5], [R, 2]], { labels: ['needs_hands'] }),
+      ]),
+    ]
+    const b2 = statusBoard(rs2, buildGraph(rs2, []), null)
+    expect(card(b2, 1)?.waits).toBe('waits: external')
+    expect(card(b2, 2)?.waits).toBe('waits: issue')
+    expect(card(b2, 3)?.waits).toBe('waits: issue')
+    expect(card(b2, 4)).toMatchObject({ state: 'needs_mind', blocked: true, waits: 'waits: external' })
+    expect(card(b2, 5)).toMatchObject({ state: 'needs_hands', blocked: false, waits: null })
+    // A blockade wins over needs_hands; the lowest open blocker is named.
+    expect(card(b2, 6)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
   })
 
   it('puts no-milestone and closed-milestone issues under backlog with milestone null', () => {
@@ -632,13 +658,13 @@ describe('statusBoard', () => {
   it('filters on a milestone key, ignores unknown keys, and done follows the filter', () => {
     const { rs, g } = setup()
     const f = statusBoard(rs, g, new Set([milestoneKey(R, 3)]))
-    expect(nums(f, 'ready')).toEqual([3, 1, 2])
+    expect(nums(f, 'ready')).toEqual([3, 1, 2, 7])
     expect(nums(f, 'done')).toEqual([30, 20])
     expect(f.open).toBe(4)
     const f2 = statusBoard(rs, g, new Set([milestoneKey(R, 3), milestoneKey(R, 99)]))
     expect(f2.columns).toEqual(f.columns)
-    const d = f.columns[5].cards[0]
-    expect(d).toMatchObject({ state: 'done', runner: null, milestone: { number: 3 } })
+    const d = f.columns[4].cards[0]
+    expect(d).toMatchObject({ state: 'done', runner: null, blocked: false, waits: null, milestone: { number: 3 } })
   })
 
   it('lists done newest first across milestones without counting them in open', () => {

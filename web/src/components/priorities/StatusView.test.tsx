@@ -9,16 +9,15 @@ afterEach(cleanup)
 
 const A = 'a/x'
 const B = 'b/y'
-const M1 = { number: 1, state: 'open', title: 'M1' }
-const M2 = { number: 2, state: 'open', title: 'M2' }
+const M1 = { number: 1, state: 'open', title: 'M1', url: 'https://forge/m1' }
+const M2 = { number: 2, state: 'open', title: 'M2', url: 'https://forge/m2' }
 const iss = (number: number, over: Partial<Issue> = {}): Issue => ({
   number,
   title: `title-${number}`,
   url: `https://forge/${number}`,
   status: 'To do',
-  label: '',
+  labels: [],
   open_question: false,
-  needs_label: false,
   prio_weight: 0,
   factor: 0,
   blocked_by: null,
@@ -30,7 +29,7 @@ const repo = (slug: string, issues: Issue[], doneNrs: number[] = [], msNr = 1): 
   slug,
   issues,
   milestones: doneNrs.length
-    ? [{ number: msNr, title: `M${msNr}`, description: '', done: doneNrs.length, open: 0, closed: closed(doneNrs) }]
+    ? [{ number: msNr, title: `M${msNr}`, url: `https://forge/m${msNr}`, description: '', done: doneNrs.length, open: 0, closed: closed(doneNrs) }]
     : [],
 })
 
@@ -54,16 +53,17 @@ const cardOf = (n: number) =>
   screen.getAllByTestId('status-card').find((c) => c.getAttribute('data-number') === String(n))!
 
 describe('StatusView', () => {
-  it('renders six columns in order with block, name and count', () => {
+  it('renders five columns in order with block, name and count, and no blocked column', () => {
     view([repo(A, [iss(1), iss(2)])])
     const cols = Array.from(screen.getByTestId('view-status').querySelectorAll('[data-testid^="status-column-"]'))
     expect(cols.map((c) => c.getAttribute('data-testid'))).toEqual(
-      ['blocked', 'needs_shaping', 'ready', 'active', 'needs_human', 'done'].map((s) => `status-column-${s}`),
+      ['needs_mind', 'ready', 'active', 'needs_hands', 'done'].map((s) => `status-column-${s}`),
     )
+    expect(within(col('needs_mind')).getByText('needs mind')).toBeTruthy()
     expect(within(col('ready')).getByText('to do')).toBeTruthy()
-    expect(within(col('needs_human')).getByText('needs human')).toBeTruthy()
+    expect(within(col('needs_hands')).getByText('needs hands')).toBeTruthy()
     expect(screen.getByTestId('status-count-ready').textContent).toBe('2')
-    expect(screen.getByTestId('status-count-blocked').textContent).toBe('0')
+    expect(screen.getByTestId('status-count-needs_mind').textContent).toBe('0')
     expect(within(col('ready')).getAllByTestId('status-block').length).toBeGreaterThan(0)
   })
 
@@ -76,12 +76,30 @@ describe('StatusView', () => {
     expect(within(cardOf(2)).getByTestId('status-stripe').getAttribute('style')).toContain(NO_MILESTONE_COLOR)
   })
 
-  it('underlines the number only for needs_shaping and needs_human', () => {
-    view([repo(A, [iss(5), iss(6, { label: 'needs_shaping' }), iss(7, { label: 'needs_decision' })])])
+  it('underlines the number only for needs_mind and needs_hands', () => {
+    view([repo(A, [iss(5), iss(6, { labels: ['needs_mind'] }), iss(7, { labels: ['needs_hands'] })])])
     const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })
     expect(num(5).getAttribute('data-underlined')).toBeNull()
     expect(num(6).getAttribute('data-underlined')).toBe('true')
     expect(num(7).getAttribute('data-underlined')).toBe('true')
+  })
+
+  it('shows a blocked card in its own column with a cross and what it waits on', () => {
+    view([
+      repo(A, [
+        iss(1),
+        iss(2, { blocked_by: [{ repo: A, issue: 1 }] }),
+        iss(3, { labels: ['blocked_external'] }),
+        iss(4, { labels: ['blocked_issue'] }),
+      ]),
+    ])
+    expect(within(col('ready')).getAllByTestId('status-card')).toHaveLength(4)
+    expect(within(cardOf(2)).getByTestId('status-waits').textContent).toBe('waits on 1')
+    expect(within(cardOf(3)).getByTestId('status-waits').textContent).toBe('waits: external')
+    expect(within(cardOf(4)).getByTestId('status-waits').textContent).toBe('waits: issue')
+    expect(within(cardOf(1)).queryByTestId('status-waits')).toBeNull()
+    expect(cardOf(2).querySelector('svg')).not.toBeNull()
+    expect(cardOf(1).querySelector('svg')).toBeNull()
   })
 
   it('shows the runner, or none', () => {
@@ -113,8 +131,8 @@ describe('StatusView', () => {
 
   it('shows an empty-state line and no list for an empty column', () => {
     view([repo(A, [iss(1)])])
-    expect(within(col('blocked')).queryByRole('list')).toBeNull()
-    expect(within(col('blocked')).getByTestId('status-empty')).toBeTruthy()
+    expect(within(col('needs_mind')).queryByRole('list')).toBeNull()
+    expect(within(col('needs_mind')).getByTestId('status-empty')).toBeTruthy()
   })
 
   it('hides cards of a milestone that is not in the filter', () => {

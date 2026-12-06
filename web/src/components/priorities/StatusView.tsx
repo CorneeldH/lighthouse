@@ -5,15 +5,15 @@ import { Block } from './Block'
 import type { ViewProps } from './types'
 
 const HEADINGS: Record<IssueStateName, string> = {
-  blocked: 'blocked',
-  needs_shaping: 'needs shaping',
+  needs_mind: 'needs mind',
   ready: 'to do',
   active: 'active',
-  needs_human: 'needs human',
+  needs_hands: 'needs hands',
   done: 'done',
 }
 
-const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_shaping', 'needs_human'])
+// A human is at turn: the number is underlined.
+const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_mind', 'needs_hands'])
 const DONE_LIMIT = 5
 
 function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] }): JSX.Element {
@@ -30,7 +30,13 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
       <span data-testid="status-stripe" className="w-1.5 flex-none" style={{ background: color }} />
       <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2">
         <div className="flex items-center gap-2">
-          <Block className="size-3.5 flex-none" state={card.state} color={color} title={card.title} />
+          <Block
+            className="size-3.5 flex-none"
+            state={card.state}
+            blocked={card.blocked}
+            color={color}
+            title={card.title}
+          />
           <a
             data-underlined={underlined ? 'true' : undefined}
             href={card.url}
@@ -47,6 +53,15 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
           )}
         </div>
         <span className="min-w-0 truncate text-sm">{card.title}</span>
+        {card.waits !== null && (
+          <span
+            data-testid="status-waits"
+            className="self-start rounded-full px-2 py-0.5 text-xs font-semibold"
+            style={{ background: 'var(--lh-blue)', color: '#fff' }}
+          >
+            {card.waits}
+          </span>
+        )}
       </div>
     </li>
   )

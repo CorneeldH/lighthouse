@@ -228,7 +228,8 @@ describe('PrioritiesTab', () => {
         expect(screen.getAllByText('Milestones', { selector: 'span,h3,p,div' }).length).toBeGreaterThan(0)
         expect(screen.getAllByText('Progress').length).toBeGreaterThan(0)
         expect(screen.getAllByText('Labels').length).toBeGreaterThan(0)
-        expect(screen.queryByText('Status')).toBeNull()
+        // The tab button is called Status; the legend has no Status heading.
+        expect(screen.queryByText('Status', { selector: 'span,h3,p,div' })).toBeNull()
         expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull()
       }
     })
@@ -450,14 +451,14 @@ describe('PrioritiesTab', () => {
   })
 
   describe('PrioritiesTab status tab', () => {
-    const B = { number: 2, state: 'open', title: 'Beta' }
+    const B = { number: 2, state: 'open', title: 'Beta', url: 'u-m2' }
     const mk = (n: number, milestone?: typeof M) => ({
-      number: n, title: `t${n}`, url: `u${n}`, status: 'To do', label: '', open_question: false, needs_label: false, blocked_by: null, ...(milestone ? { milestone } : {}),
+      number: n, title: `t${n}`, url: `u${n}`, status: 'To do', labels: [], open_question: false, blocked_by: null, ...(milestone ? { milestone } : {}),
     })
     const DATA = {
       repos: [
-        { slug: 'a/x', issues: [mk(1, M), mk(2, M), mk(3)], milestones: [{ number: 1, title: 'Alpha', description: '', done: 0, open: 2 }] },
-        { slug: 'a/y', issues: [mk(4, B)], milestones: [{ number: 2, title: 'Beta', description: '', done: 0, open: 1 }] },
+        { slug: 'a/x', issues: [mk(1, M), mk(2, M), mk(3)], milestones: [{ number: 1, title: 'Alpha', url: 'u-m1', description: '', done: 0, open: 2 }] },
+        { slug: 'a/y', issues: [mk(4, B)], milestones: [{ number: 2, title: 'Beta', url: 'u-m2', description: '', done: 0, open: 1 }] },
       ],
       runs: [],
     }

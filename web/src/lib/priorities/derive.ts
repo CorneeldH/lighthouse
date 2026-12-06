@@ -515,6 +515,11 @@ export interface StatusCard {
   milestone: MilestoneRef | null
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
+  blocked: boolean
+  // What the blockade waits on: `waits on 375` (lowest open blocker, no #), `waits: external`, or
+  // `waits: issue` for a blocked_issue label without a blocked_by relation (GitLab Free). Null
+  // without a blockade.
+  waits: string | null
 }
 
 export interface StatusColumn {
@@ -525,14 +530,16 @@ export interface StatusColumn {
 export const MILESTONE_FILTER_BACKLOG = 'backlog'
 export const milestoneKey = (repo: string, number: number): string => `${repo}#m${number}`
 
-const STATUS_ORDER: IssueStateName[] = [
-  'blocked',
-  'needs_shaping',
-  'ready',
-  'active',
-  'needs_human',
-  'done',
-]
+// Blocked is no column: it is the cross on the card.
+const STATUS_ORDER: IssueStateName[] = ['needs_mind', 'ready', 'active', 'needs_hands', 'done']
+
+function waitsText(node: GNode, graph: Graph, labels: string[]): string | null {
+  if (!node.blocked) return null
+  const blockers = graph.edges.filter((e) => e.to === node.key).map((e) => graph.nodes.get(e.from) as GNode)
+  if (blockers.length > 0) return `waits on ${Math.min(...blockers.map((b) => b.number))}`
+  if (labels.includes('blocked_external') && !labels.includes('blocked_issue')) return 'waits: external'
+  return 'waits: issue'
+}
 
 // filter: null = everything on; otherwise keys of milestoneKey() and MILESTONE_FILTER_BACKLOG.
 export function statusBoard(
@@ -544,6 +551,9 @@ export function statusBoard(
   const weight = new Map<NodeKey, number>()
   const columns = new Map<IssueStateName, StatusCard[]>(STATUS_ORDER.map((s) => [s, []]))
   const keep = (key: string) => filter === null || filter.has(key)
+  const labels = new Map<NodeKey, string[]>(
+    repos.flatMap((r) => (r.issues ?? []).map((i) => [keyOf(r.slug, i.number), i.labels ?? []] as const)),
+  )
 
   for (const node of graph.nodes.values()) {
     if (node.external || !slugs.has(node.repo) || node.state === 'done') continue
@@ -559,6 +569,8 @@ export function statusBoard(
       milestone: ms,
       runner: node.runner,
       state: node.state,
+      blocked: node.blocked,
+      waits: waitsText(node, graph, labels.get(node.key) ?? []),
     })
   }
 
@@ -574,9 +586,11 @@ export function statusBoard(
           title: c.title,
           url: c.url,
           // The API lists only open milestones, hence state 'open'.
-          milestone: { number: m.number, title: m.title, state: 'open' },
+          milestone: { number: m.number, title: m.title, state: 'open', url: m.url },
           runner: null,
           state: 'done',
+          blocked: false,
+          waits: null,
         })
       }
     }
