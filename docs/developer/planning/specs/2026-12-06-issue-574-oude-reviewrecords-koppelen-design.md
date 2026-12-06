@@ -84,6 +84,13 @@ en `linked_by` gelijk zijn. Anders wordt hij herschreven, en de `UPDATE` in `rec
 bestaande findings hun `linked_by`, en verhuist een finding mee als de afleiding van zijn record
 verandert *(eigen keuze na specreview, r1-f1)*.
 
+Geeft de afleiding een reden in plaats van een traject (`no_repo`, `no_issue`, `issue_conflict`),
+dan worden alle bestaande findings van dat record (`source = plan-review-record`, `source_id` onder
+de attempt) verwijderd: een finding kan niet zonder traject bestaan, en een oude koppeling laten
+staan herhaalt de fout van hierboven. Alleen de run-rij blijft, ongekoppeld, met
+`finding_count` *(eigen keuze na specreview, r2-f1)*. Uitzondering is `no_repos`: dan is er niets
+afgeleid en blijft de koppeling staan (hieronder).
+
 Zonder bediende repos (geen dispatch-config, of een kapotte) kan de indexer niet afleiden. Hij
 verlaagt dan geen bestaande koppeling: een gekoppelde rij blijft gekoppeld, en een nieuwe rij krijgt
 de reden `no_repos`. Een behouden koppeling neemt repo en issue van het opgeslagen traject en schrijft
