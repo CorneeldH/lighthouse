@@ -16,7 +16,14 @@ vier atomaire commits.
 
 ## Global Constraints
 
-- De gidsen zijn Engels; commitberichten, changelog-fragment en PR zijn Nederlands.
+- De gidsen zijn Engels; commitberichten en PR zijn Nederlands. Het changelog-fragment is Engels
+  (`docs/releasing.md`: "in English").
+- `e2e/` heeft overal `//go:build e2e`: elke e2e-run is `go test -tags e2e …`. `go test ./...` slaat
+  het pakket stil over.
+- `TestAgentGuideInitFlagsExist` (`internal/repopins/docs_test.go`) leest elke `--vlag` in de
+  agentgids buiten `## Install the binary` en `## History` als `init`-vlag. Zet in de agentgids
+  daarom geen commando's met `--`-opties (`winget install --id`, `dpkg --print-architecture`);
+  verwijs naar `getting-started.md#install-the-core-tools`.
 - De map voor een gedownloade binary is `~/.local/bin` (in units `%h/.local/bin`).
 - `go install` landt in `$(go env GOPATH)/bin`; `docs/install.md` noemt `GOBIN=~/.local/bin`
   voor wie één map wil.
@@ -60,7 +67,7 @@ vier atomaire commits.
 - Modify: `deploy/launchd/com.lighthouse.serve.plist:21` → `/Users/USERNAME/.local/bin/lighthouse`
 - Modify: `docs/install.md` (:30, :38, :54, :73, :125, :166-167)
 - Modify: `docs/getting-started.md:72-73` (de `go install`-zin)
-- Modify: `docs/site/install.html:117`
+- Modify: `docs/site/install.html:115-117` (niet blind vervangen: `go install` schrijft echt naar `~/go/bin`; geef dezelfde formulering als `install.md` :54: `$(go env GOPATH)/bin`, meestal `~/go/bin`, en `GOBIN=~/.local/bin` voor één map)
 - Modify: `docs/triage.md:205-206, :229`; `docs/secret-scan.md:188-190, :217, :222` (`ExecStart` en de tekst "zoals install.md"; PATH-regels blijven)
 - Test: `internal/repopins/binarydir_test.go` (nieuw)
 
@@ -92,15 +99,17 @@ vier atomaire commits.
   `%h/.local/bin` op de regels hierboven. In `docs/install.md`:
   - :54 "Install with Go": `go install` zet de binary in `$(go env GOPATH)/bin` (meestal
     `~/go/bin`); wie één map wil, zet `GOBIN=~/.local/bin` voor het commando.
+  - Bij "Build from a clone" (:62-67): `GOBIN=~/.local/bin go install ./cmd/lighthouse`.
   - :73: "All routes write `~/.local/bin/lighthouse` (with `GOBIN` set for `go install`)".
-  - Bij "Run it as a user service" (:125) één zin: "Installed into `~/go/bin` before? Move the
-    binary to `~/.local/bin`, or edit `ExecStart` (and `ReadWritePaths` in the upgrade unit)."
+  - Bij "Run it as a user service" (:125) één zin: "Installed into `~/go/bin` before, or fetching
+    a unit from an older release tag (those still say `~/go/bin`)? Move the binary to
+    `~/.local/bin`, or edit `ExecStart` (and `ReadWritePaths` in the upgrade unit)."
   - :166-167: de symlinkregel noemt `~/.local/bin`.
   - `docs/getting-started.md:72-73`: dezelfde `go install`-zin als in `install.md`, kort.
 
 - [ ] **Step 4: Draai de tests**
 
-  Run: `go test ./internal/repopins/ ./ci/domains/ ./e2e/ -v -run 'NoGoBin|UpgradeUnit|GoInstallDir|OldGoBin|Domain|GettingStarted' && node --test "docs/site/test/*.test.mjs"`
+  Run: `go test ./internal/repopins/ ./ci/domains/ -v -run 'NoGoBin|UpgradeUnit|GoInstallDir|OldGoBin|Domain|GettingStarted' && go test -tags e2e -run TestConfigExampleLoads ./e2e/ && node --test "docs/site/test/*.test.mjs"`
   Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -125,7 +134,7 @@ vier atomaire commits.
 - [ ] **Step 1: Schrijf de falende tests** in `docs_test.go`:
   - `TestGettingStartedHasYourSetup`: `section(t, gettingStarted(t), "Your setup")` bevat de
     drie subkoppen hierboven, `SSH`, `VS Code Remote`, `WSL`, `Git Bash`,
-    `host-assumptions.md`, `works without a host.toml` (hoofdletterongevoelig mag), en
+    `host-assumptions.md`, `works without a `host.toml`` (met backticks, zoals de bestaande zin; hoofdletterongevoelig mag), en
     `gate_slots`.
   - `TestGettingStartedKeepsLinkedAnchors`: de kopteksten `Requirements`, `Install`, `Windows`,
     `Run lighthouse init`, `A host.toml without Tailscale`, `Configure lighthouse.toml`,
@@ -175,7 +184,7 @@ vier atomaire commits.
 
 - [ ] **Step 5: Draai de tests**
 
-  Run: `go test ./internal/repopins/ ./e2e/ && node --test "docs/site/test/*.test.mjs"`
+  Run: `go test ./internal/repopins/ && go test -tags e2e -run TestConfigExampleLoads ./e2e/ && node --test "docs/site/test/*.test.mjs"`
   Expected: PASS.
 
 - [ ] **Step 6: Commit**
@@ -223,10 +232,15 @@ vier atomaire commits.
     `host.toml not proposed` en gaat door; schrijf geen `host.toml` zelf, verwijs naar
     `getting-started.md#a-hosttoml-without-tailscale` (volledige GitHub-URL, zoals de andere
     links in deze gids).
-  - Ontbrekende tools: noem per OS het commando uit `getting-started.md#install-the-core-tools`
-    (volledige URL); in "Choices" rij 2 verwijs je daarnaar in plaats van "name the install
+  - Ontbrekende tools: noem per OS alleen de pakketbeheerder (`apt`, `brew`, `winget`) en verwijs
+    voor de commando's naar `getting-started.md#install-the-core-tools` (volledige URL); kopieer
+    geen commando met `--`-opties (zie Global Constraints); in "Choices" rij 2 verwijs je daarnaar in plaats van "name the install
     command". Installeer niets zonder akkoord (bestaande grondregel).
   - Link naar `host-assumptions.md` als volledige GitHub-URL.
+  - Volgorde: de bestaande volgorde-alinea in `## Choices` (:75-79) zegt dat de binary voor de
+    andere keuzes komt. Voeg daar toe dat de agent eerst `Your setup` leest om te bepalen of deze
+    machine de machine is waar lighthouse hoort (de Windows-laptop met Claude Code op de server:
+    niet), en pas dan de binary installeert.
 
   Loop de labelroute (keuze 9/9a, stap 4) na tegen `go run ./cmd/lighthouse init --help`: de
   vlagnamen en de ene `y` moeten kloppen. Wijkt er iets af, pas de gids aan.
@@ -253,7 +267,7 @@ vier atomaire commits.
 - Create: `changelog.d/issue-252-installatiegids.md`
 
 - [ ] **Step 1: Fragment.** Front matter `type: changed` (geldig volgens
-  `ci/changelog/changelog.go:19`). Inhoud,
+  `ci/changelog/changelog.go:19`). Inhoud in het Engels,
   twee zinnen: de gidsen beschrijven drie opzetten en de binary staat overal in `~/.local/bin`;
   wie de systemd-units al gebruikt met `~/go/bin`, verplaatst de binary of past `ExecStart` aan.
   Plus de compatibiliteitszin: eerst `lighthouse init --upgrade` in elke repo op de host, pas
@@ -261,14 +275,15 @@ vier atomaire commits.
 
 - [ ] **Step 2: Volledige gate**
 
-  Run: `lighthouse imports check && go test -race ./... && node --test "docs/site/test/*.test.mjs"`
+  Run: `lighthouse imports check && go test -race ./... && go test -tags e2e ./e2e/ && node --test "docs/site/test/*.test.mjs"`
   Expected: PASS, en `lighthouse imports check` zonder bevinding.
 
 - [ ] **Step 3: Restcontrole map**
 
   Run: `git grep -n 'go/bin' -- docs deploy ':!docs/developer/planning' ':!ci/changelog/testdata'`
-  Expected: alleen PATH-regels die beide mappen noemen, en de `go install`-uitleg met
-  `$(go env GOPATH)/bin`.
+  Expected: alleen PATH-regels die beide mappen noemen, de `go install`-uitleg met
+  `$(go env GOPATH)/bin`, de migratiezin met `~/go/bin` uit Task 1, en `/usr/local/go/bin` in
+  `docs/install.md` (waar de Go-distributie `go` zet). Geen `go/bin/lighthouse`.
 
 - [ ] **Step 4: Commit**
 
