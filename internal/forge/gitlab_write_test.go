@@ -415,12 +415,15 @@ func TestGitLabAPIKeepsToken(t *testing.T) {
 }
 
 func TestGitLabAPIGraphQLPath(t *testing.T) {
-	rec, g := glRawClient(t)
-	if _, err := g.API(context.Background(), APIRequest{Path: "api/graphql", Fields: []APIField{{Name: "query", Value: "{ x }"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if rec.method != "POST" || rec.path != "/api/graphql" || rec.token != "secret-token" {
-		t.Errorf("request = %+v, want POST /api/graphql with the token (not /api/v4/api/graphql)", rec)
+	// "graphql" is the gh form (`gh api graphql`); on GitLab it must reach the same endpoint.
+	for _, path := range []string{"api/graphql", "/api/graphql", "graphql", "/graphql"} {
+		rec, g := glRawClient(t)
+		if _, err := g.API(context.Background(), APIRequest{Path: path, Fields: []APIField{{Name: "query", Value: "{ x }"}}}); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if rec.method != "POST" || rec.path != "/api/graphql" || rec.token != "secret-token" {
+			t.Errorf("%s: request = %+v, want POST /api/graphql with the token (not /api/v4/...graphql)", path, rec)
+		}
 	}
 }
 
