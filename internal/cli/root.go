@@ -12,6 +12,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/review"
 	"github.com/CorneeldH/lighthouse/internal/roborev"
 	"github.com/CorneeldH/lighthouse/internal/usage"
+	"github.com/CorneeldH/lighthouse/internal/version"
 )
 
 // Execute runs the command line on the process streams and returns the exit code.
@@ -62,7 +63,9 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 		Short:         "Install the lighthouse packages and run the lighthouse server",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Version:       version.String(),
 	}
+	root.SetVersionTemplate("lighthouse {{.Version}}\n")
 	root.SetIn(in)
 	root.SetOut(out)
 	root.SetErr(errOut)
