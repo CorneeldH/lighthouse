@@ -912,7 +912,7 @@ func (m *runProbe) transcript(ctx context.Context, r runs.OpenRun) (t *workplace
 func decideInput(env tickEnv, cfg hostconfig.Dispatch, repos []dispatch.RepoInput, brake *dispatch.Brake) dispatch.Input {
 	return dispatch.Input{Now: env.now(), Night: cfg.Night, Repos: repos, Brake: brake,
 		MaxWait: dispatch.Duration(cfg.MaxWait), MaxRuntime: dispatch.Duration(cfg.MaxRuntime),
-		ProfileNodes: profileNodes(cfg)}
+		ProfileNodes: profileNodes(cfg), TranscriptURL: cfg.TranscriptURL}
 }
 
 // profileNodes maps each profile that names a node to that node's node_id; nil when none

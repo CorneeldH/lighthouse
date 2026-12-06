@@ -1,0 +1,4 @@
+{"type":"user","isSidechain":false,"timestamp":"2026-10-24T10:00:00Z","message":{"role":"user","content":"hoi"}}
+{"type":"assistant","isSidechain":false,"timestamp":"2026-10-24T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"assistant","isSidechain":false,"timestamp":"2026-10-24T10:02:00Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"denk"}]}}
+{"type":"assistant","isSidechain":false,"timestamp":"2026-10-24T10:03:00Z","message":{"role":"assistant","content":[{"type":"text","text":"  \n"}]}}

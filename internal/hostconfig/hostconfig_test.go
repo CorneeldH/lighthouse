@@ -128,6 +128,10 @@ func TestLoadDispatchInvalid(t *testing.T) {
 		{`max_wait = "soon"`, "dispatch.max_wait"},
 		{`max_runtime = "0s"`, "dispatch.max_runtime"},
 		{`max_runtime = "-1h"`, "dispatch.max_runtime"},
+		{`transcript_url = "ftp://x/{session}"`, "dispatch.transcript_url"},
+		{`transcript_url = "http://x/sessions"`, "dispatch.transcript_url"},
+		{`transcript_url = "http://x/{session} y"`, "dispatch.transcript_url"},
+		{`transcript_url = "http://x/{session}\nreason: x"`, "dispatch.transcript_url"},
 	}
 	for _, c := range cases {
 		t.Run(c.body, func(t *testing.T) {
@@ -139,6 +143,23 @@ func TestLoadDispatchInvalid(t *testing.T) {
 				t.Errorf("error %q lacks key %q", err, c.key)
 			}
 		})
+	}
+}
+
+func TestLoadDispatchTranscriptURL(t *testing.T) {
+	got, err := LoadDispatch(writeHost(t, "[dispatch]\ntranscript_url = \"http://100.76.126.126:8080/sessions/{session}\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TranscriptURL != "http://100.76.126.126:8080/sessions/{session}" {
+		t.Errorf("TranscriptURL = %q", got.TranscriptURL)
+	}
+	if d, _ := LoadDispatch(writeHost(t, "[dispatch]\n")); d.TranscriptURL != "" {
+		t.Errorf("default TranscriptURL = %q, want empty", d.TranscriptURL)
+	}
+	d, err := LoadDispatch(writeHost(t, "[dispatch]\ntranscript_url = \"\"\n"))
+	if err != nil || d.TranscriptURL != "" {
+		t.Errorf("empty transcript_url: %q, %v; want empty, nil", d.TranscriptURL, err)
 	}
 }
 

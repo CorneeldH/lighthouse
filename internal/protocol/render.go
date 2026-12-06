@@ -92,14 +92,18 @@ func RenderPusherDone(prURL, note, language string) string {
 }
 
 // RenderReturned renders a `🤖 Returned`. An empty session leaves out the session line and
-// the footer; an empty detail leaves out the code block.
-func RenderReturned(reason, session, detail, language string) string {
+// the footer; an empty transcriptURL leaves out the transcript line after it; an empty detail
+// leaves out the code block.
+func RenderReturned(reason, session, transcriptURL, detail, language string) string {
 	lines := []string{
 		Robot + " " + Heading("kind_returned", language),
 		"reason: " + strings.Join(strings.Fields(reason), " "),
 	}
 	if session != "" {
 		lines = append(lines, "session: "+session)
+	}
+	if transcriptURL != "" {
+		lines = append(lines, "transcript: "+transcriptURL)
 	}
 	text := strings.Join(lines, "\n")
 	if strings.TrimSpace(detail) != "" {

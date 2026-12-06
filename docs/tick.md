@@ -499,7 +499,14 @@ Verschillen met de spec-tabel, bewust:
 - Regel 6b: een sessie die klaar is op een gesloten issue laat geen Handoff, Vraag of PR achter.
 
 Apply voert de uitkomst uit. `repost` post de body van de notitie en sluit niets. Een Teruggegeven post eerst en sluit de rij dan als `returned`; een
-`close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Stoppen gaat op
+`close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Een
+teruggave uit de run-uitkomsten (regels 5-19, via `runCtx.returned`) met een gelezen transcript zet
+de laatste assistent-tekst van de run in het codeblok (`detail`; witruimte samengevoegd, ten hoogste
+300 tekens, op woordgrenzen afgebroken rond 100 tekens per regel; een langer woord staat ongebroken op een eigen regel), alleen als die tekst van op of na `started_at` is: een
+hervatte run deelt sessie en transcript met een eerdere run. Met `[dispatch] transcript_url` staat er
+direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
+Teruggaven buiten de run-uitkomsten (startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting)
+houden de comment zonder beide. Stoppen gaat op
 de sessie-id van de run, niet op de forge-sleutel: de werkplek zoekt het proces op die id. Een stop
 of vergeet op een rij zonder sessie of werkplek slaat apply over. Mislukt het stoppen na de post, dan
 ziet de volgende tick regel 4 en post niets opnieuw: ze stopt of vergeet en sluit alleen. Een
@@ -1200,6 +1207,7 @@ night = "21:00-08:00"        # venster voor `when: night`, lokale tijd
 max_runtime = "8h"           # bovengrens per run
 max_wait = "1h"              # grens voor een stille run, een onzekere start of een permissie-prompt zonder antwoord
 answer_permissions = ["admin", "maintain"]
+transcript_url = ""           # sjabloon met {session} voor de link in een 🤖 Teruggegeven, bv. "http://<agentsview>/sessions/{session}"; leeg: geen link
 
 [dispatch.forge]
 url = "http://127.0.0.1:8091"  # waar lighthouse de forge-API aanspreekt
@@ -1214,6 +1222,15 @@ unit_prefix = "paia-forge-"    # prefix van de systemd-unit per run; verplicht m
 `kenn-forge` of `local` stopt tick met een fout die de sleutel noemt. Zie *Lokaal* in
 [workplace.md](workplace.md#lokaal), *Afloop met de lokale werkplek* hierboven en, voor de tick als systemd-unit of cron-taak,
 *De tick onder systemd of cron* hieronder.
+
+`transcript_url` zet een regel `transcript: <url>` in een 🤖 Teruggegeven, met `{session}` vervangen
+door de sessie van de run (#624). De link staat er alleen bij een teruggave uit een run met een
+gelezen transcript op deze host, niet op een node: een agentsview op deze host indexeert alleen het
+eigen volume. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
+bevat en geen witruimte heeft. Elke andere waarde stopt tick met een fout die
+`dispatch.transcript_url` noemt. Let op: een oudere
+binary kent de sleutel niet en stopt elke tick op `dispatch.transcript_url: unknown key`. Zet hem
+pas nadat de nieuwe binary er staat, en haal hem weg vóórdat je een oudere binary terugzet.
 
 ### `[dispatch.workflow_push]`
 

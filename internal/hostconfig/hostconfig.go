@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BurntSushi/toml"
 )
@@ -48,6 +49,7 @@ type Dispatch struct {
 	MaxRuntime        time.Duration
 	MaxWait           time.Duration
 	AnswerPermissions []string // forge permissions allowed to answer a run
+	TranscriptURL     string   // template with {session} for the transcript link of a return; "" is off
 	Workplace         string   // workplace adapter: WorkplaceKennForge or WorkplaceLocal
 	Forge             DispatchForge
 	Profiles          map[string]Profile
@@ -191,6 +193,7 @@ func LoadDispatch(path string) (Dispatch, error) {
 			MaxRuntime        *string  `toml:"max_runtime"`
 			MaxWait           *string  `toml:"max_wait"`
 			AnswerPermissions []string `toml:"answer_permissions"`
+			TranscriptURL     *string  `toml:"transcript_url"`
 			Workplace         *string  `toml:"workplace"`
 			Forge             struct {
 				URL        *string `toml:"url"`
@@ -277,6 +280,12 @@ func LoadDispatch(path string) (Dispatch, error) {
 	}
 	if r.AnswerPermissions != nil {
 		d.AnswerPermissions = r.AnswerPermissions
+	}
+	if r.TranscriptURL != nil {
+		if err := checkTranscriptURL(*r.TranscriptURL); err != nil {
+			return DefaultDispatch(), err
+		}
+		d.TranscriptURL = *r.TranscriptURL
 	}
 	if r.Forge.URL != nil {
 		d.Forge.URL = *r.Forge.URL
@@ -482,6 +491,23 @@ func checkServeURL(key, raw string) error {
 		return fmt.Errorf("%s: %q uses http to a host that is not loopback; use https", key, raw)
 	}
 	return fmt.Errorf("%s: %q must use https (or http to loopback)", key, raw)
+}
+
+// checkTranscriptURL accepts "" (off), or an http(s) template with {session} and no whitespace:
+// the link lands as one line in a public comment.
+func checkTranscriptURL(v string) error {
+	const key = "dispatch.transcript_url"
+	switch {
+	case v == "":
+		return nil
+	case !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://"):
+		return fmt.Errorf("%s: %q does not start with http:// or https://", key, v)
+	case !strings.Contains(v, "{session}"):
+		return fmt.Errorf("%s: %q has no {session}", key, v)
+	case strings.IndexFunc(v, unicode.IsSpace) >= 0:
+		return fmt.Errorf("%s: %q contains whitespace", key, v)
+	}
+	return nil
 }
 
 func setMin1(key string, v *int, dst *int) error {
