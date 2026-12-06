@@ -38,6 +38,7 @@
 **Bestanden:**
 - Wijzig: `internal/fixturesetup/fixturesetup.go` (regel `value = strings.ReplaceAll(value, "{root}", root)`, ~r.61, plus de doc-comment)
 - Test: `internal/fixturesetup/fixturesetup_test.go` (nieuw bestand als het niet bestaat)
+- Wijzig: `internal/cli/worktreeaudit_test.go` (`nativeRootPaths`, r.175-179)
 
 **Interfaces:**
 - Verbruikt: niets.
@@ -47,7 +48,7 @@
 - [ ] **Stap 2: draai** `go test ./internal/fixturesetup/ -run 'TestFillRootIsSlashForm|TestJSONString' -v`; verwacht FAIL (`undefined: JSONString`).
 - [ ] **Stap 3: implementeer** `JSONString` en pas `Fill` aan: `{root}` krijgt `filepath.ToSlash(root)`. Werk de doc-comment van `Fill` bij met de zin dat `{root}` in `/`-vorm staat, omdat de code die getoetst wordt `/` teruggeeft.
 - [ ] **Stap 4: draai** `go test ./internal/fixturesetup/...`; verwacht PASS.
-- [ ] **Stap 5: draai alle 9 aanroepers** `go test ./internal/gitinvocations/ ./internal/bashwrites/ ./internal/cli/ ./internal/commitgate/ ./internal/prbody/ ./internal/canary/ ./internal/repoidentity/`; verwacht PASS op Linux (identiteit).
+- [ ] **Stap 5: draai alle 9 aanroepers** `go test ./internal/gitinvocations/ ./internal/bashwrites/ ./internal/cli/ ./internal/commitgate/ ./internal/prbody/ ./internal/canary/ ./internal/repoidentity/`; verwacht PASS op Linux (identiteit). Loop de aanroepers daarnaast na op verwachtingen die op een native `{root}` rekenen: `internal/cli/worktreeaudit_test.go` (`nativeRootPaths` zoekt `regexp.QuoteMeta(root)` in de gefillde tekst en zet het deel erna naar native). Na de `ToSlash` in `Fill` staat daar `C:/…` en matcht die regex niet meer: laat `nativeRootPaths` op `filepath.ToSlash(root)` matchen en `root` + native rest teruggeven. Neem dit bestand op in de bestandenlijst van deze taak; `go test ./internal/cli/ -run TestWorktreeAuditCases` moet PASS blijven.
 - [ ] **Stap 6: commit** `fix(fixturesetup): {root} in /-vorm en JSONString voor gequote paden (#568)`.
 
 ### Taak 2: verwachtingen in `gitinvocations`
@@ -78,8 +79,8 @@
 
 - [ ] **Stap 1: test eerst** (Linux-bruikbaar): een test in `plugins_test.go` die `userEntry` aanroept met `/tmp/a"b\c` en `json.Unmarshal` op het resultaat eist zonder fout, met `installPath` terug gelijk aan de invoer. Draai en verwacht FAIL (`invalid character 'c' in string escape code` of een afwijkende waarde).
 - [ ] **Stap 2: implementeer** `userEntry` met `JSONString`; draai de test, verwacht PASS.
-- [ ] **Stap 3: usageguard**: bepaal wat `d.Resume` is (pad of tekst). Is het een pad, dan wordt `{resume}` in de verwachte JSON ingevuld met de inhoud van `JSONString` zonder omringende aanhalingstekens (`strings.Trim(…, "\"")`) of de placeholder in `cases.json` wordt een JSON-waarde zonder eigen aanhalingstekens; kies de kleinste wijziging en noem die in de commit-body. Pas `TestSpeechFixtures` aan en draai `go test ./internal/usageguard/... -count=1`.
-- [ ] **Stap 4: `TestScriptPath`**: lees `command_test.go`, zet elk pad dat ongequote in een commando of JSON komt via `JSONString` of `strconv.Quote`; draai `go test ./internal/agentaudit/...`.
+- [ ] **Stap 3: usageguard**: bepaal wat `d.Resume` is (pad of tekst). De verwachte tekst is `{resume}/s1.handoff.md` (`tests/pack/fixtures/usage_guard/speech.json`), terwijl `HandoffPath` (`internal/usageguard/context.go:154`) `filepath.Join(d.Resume, name+".handoff.md")` geeft, met een backslash op Windows: los naast de JSON-escape ook dat scheidingsteken op (bijvoorbeeld door de verwachte waarde voor het deel na `{resume}` met `filepath.FromSlash` te bouwen). Is het een pad, dan wordt `{resume}` in de verwachte JSON ingevuld met de inhoud van `JSONString` zonder omringende aanhalingstekens (`strings.Trim(…, "\"")`) of de placeholder in `cases.json` wordt een JSON-waarde zonder eigen aanhalingstekens; kies de kleinste wijziging en noem die in de commit-body. Pas `TestSpeechFixtures` aan en draai `go test ./internal/usageguard/... -count=1`.
+- [ ] **Stap 4: `TestScriptPath`**: dit is geen quoting-probleem (geen commando in de tabel bevat het root-pad; ze gebruiken `$CLAUDE_PROJECT_DIR`, `~` of relatieve paden). `scriptPath` geeft via `filepath.Join`/`filepath.Clean` (`internal/agentaudit/command.go:291,321,323,327`) een native pad terug, terwijl `command_test.go:22-104` `plain + "/x/y.sh"` verwacht. Bouw de verwachtingen als `filepath.Join(plain, filepath.FromSlash(rel))` (zo ook voor `home` en `spaced`); draai `go test ./internal/agentaudit/...`.
 - [ ] **Stap 5: commit** `test(agentaudit,usageguard): pad in JSON gequote (#568)`.
 
 ### Taak 4: de overige packages van #559
