@@ -64,9 +64,9 @@ de workflows die lighthouse zelf installeert worden overgeslagen, want het blok 
 repo met alleen `lighthouse-*.yml` krijgt dus geen `github-actions`-blok; voeg je later een eigen
 workflow toe, verwijder dan het bestand en laat het opnieuw zaaien, of voeg het blok met de hand toe.
 
-## Bekende beperking: de changelog-job
+## De changelog-job
 
-Dependabot-PR's maken de `changelog`-job van CI rood, zolang die geen uitzondering voor
-`dependabot/*` kent (`ci.yml`, regels 57-87): de job eist een fragment in `changelog.d/` dat een bot
-niet schrijft. Dat is een wijziging in een workflow, voor de workflow-pusher, en valt buiten
-issue 617. Een vervolg-issue legt dat vast.
+In lighthouse zelf eist de `changelog`-job van CI een fragment in `changelog.d/`, dat een bot niet
+schrijft. Een Dependabot-PR is daarvan uitgezonderd: een branch `dependabot/*` van deze repo,
+geopend door `dependabot[bot]`. Zie [releasing.md](releasing.md#changelog-fragments). Een repo met
+een eigen fragmentcheck heeft zo'n uitzondering zelf nodig.
