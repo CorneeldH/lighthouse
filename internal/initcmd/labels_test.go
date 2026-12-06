@@ -208,6 +208,26 @@ func TestLabelsSyncRunsOnceAfterApply(t *testing.T) {
 	}
 }
 
+// Issue #680: --create-labels is the approval for the labels, so a declined upgrade diff (no tty)
+// must not stop the creation of labels whose taxonomy is already on disk.
+func TestDeclinedUpgradeDiffStillCreatesLabels(t *testing.T) {
+	root := newRepo(t)
+	if r := run(t, root, "", all(labels, yes, noSync)); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	var calls []syncCall
+	r := run(t, root, "", all(upgrade, labels, createLabels, recordSync(&calls, nil), func(o *Options) { o.Version = "v2" }))
+	if !strings.Contains(r.out, "Apply these changes?") {
+		t.Fatalf("expected an upgrade diff to decline:\n%s\n%s", r.out, r.err)
+	}
+	if r.code != 1 {
+		t.Fatalf("rc %d, want 1 (nothing written)\n%s", r.code, r.err)
+	}
+	if len(calls) != 1 || !calls[0].create || !calls[0].hadTaxonomy {
+		t.Fatalf("calls %+v, want one create sync", calls)
+	}
+}
+
 func TestDeclinedLabelsDoesNotSync(t *testing.T) {
 	root := newRepo(t)
 	var calls []syncCall
