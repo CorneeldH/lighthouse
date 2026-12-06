@@ -31,6 +31,8 @@
 {"name": "refused-uv run pytest -k x tests/unit/a.py", "kind": "check", "cell": "`uv run pytest -k x tests/unit/a.py`", "expect": "option `-k` (in `-k`) is not in the allowlist"},
 {"name": "refused-uv run pytest integration/test_host_hardening.py::test_ntfy_publish", "kind": "check", "cell": "`uv run pytest integration/test_host_hardening.py::test_ntfy_publish`", "expect": "path `integration/test_host_hardening.py::test_ntfy_publish` is not under `tests/`"},
 {"name": "refused-uv run pytest tests/../integration/x.py", "kind": "check", "cell": "`uv run pytest tests/../integration/x.py`", "expect": "path `tests/../integration/x.py` is not under `tests/`"},
+{"name": "refused-uv run pytest tests/..", "kind": "check", "cell": "`uv run pytest tests/..`", "expect": "path `tests/..` is not under `tests/`"},
+{"name": "refused-uv run --with pytest pytest --with x tests/", "kind": "check", "cell": "`uv run --with pytest pytest --with x tests/`", "expect": "option `--with` is not in the allowlist"},
 {"name": "refused-gh api -X DELETE repos/x/y", "kind": "check", "cell": "`gh api -X DELETE repos/x/y`", "expect": "option `-X` (in `-X`) is not in the allowlist"},
 {"name": "refused-gh api --method=POST repos/x/y", "kind": "check", "cell": "`gh api --method=POST repos/x/y`", "expect": "option `--method=POST` is not in the allowlist"},
 {"name": "refused-gh api repos/x/y -f a=b", "kind": "check", "cell": "`gh api repos/x/y -f a=b`", "expect": "option `-f` (in `-f`) is not in the allowlist"},
