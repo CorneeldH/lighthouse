@@ -193,3 +193,117 @@ func TestRecordReviewRunAssignmentColumns(t *testing.T) {
 		t.Errorf("updated rows = %d; want 1", n)
 	}
 }
+
+func TestRecordReviewRunLinkedByAndReason(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	reason := func(id string) (reason, linkedBy sql.NullString, tid sql.NullInt64) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT unlinked_reason, linked_by, trajectory_id FROM review_runs WHERE source_id = ?`, id).
+			Scan(&reason, &linkedBy, &tid); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	r := reviewRun("plan:a:1", 0, "s1")
+	r.UnlinkedReason = "no_issue"
+	r.LinkedBy = "commit_subject"
+	if _, _, err := InTransactionRun(ctx, db, r); err != nil {
+		t.Fatal(err)
+	}
+	if got, by, tid := reason("plan:a:1"); got.String != "no_issue" || by.String != "commit_subject" || tid.Valid {
+		t.Errorf("got reason %v, linked_by %v, trajectory %v", got, by, tid)
+	}
+	empty := reviewRun("plan:b:1", 0, "s1")
+	if _, _, err := InTransactionRun(ctx, db, empty); err != nil {
+		t.Fatal(err)
+	}
+	if got, by, _ := reason("plan:b:1"); got.String != "no_trajectory" || by.Valid {
+		t.Errorf("empty reason: got %v, linked_by %v; want no_trajectory, NULL", got, by)
+	}
+	r.Issue, r.UnlinkedReason, r.LinkedBy = 7, "", "chain_key+reviewed_sha"
+	if _, isNew, err := InTransactionRun(ctx, db, r); err != nil || isNew {
+		t.Fatalf("second offering: new %v, %v", isNew, err)
+	}
+	if got, by, tid := reason("plan:a:1"); got.Valid || by.String != "chain_key+reviewed_sha" || !tid.Valid {
+		t.Errorf("after linking: reason %v, linked_by %v, trajectory %v", got, by, tid)
+	}
+	r.Issue, r.UnlinkedReason, r.LinkedBy = 0, "issue_conflict", ""
+	if _, _, err := InTransactionRun(ctx, db, r); err != nil {
+		t.Fatal(err)
+	}
+	if got, by, tid := reason("plan:a:1"); got.String != "issue_conflict" || by.Valid || tid.Valid {
+		t.Errorf("after unlinking: reason %v, linked_by %v, trajectory %v", got, by, tid)
+	}
+	r.UnlinkedReason = "bogus"
+	if _, _, err := InTransactionRun(ctx, db, r); err == nil {
+		t.Error("a reason outside the five was accepted")
+	}
+}
+
+func TestReviewRunLinkAndFindingLink(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	if _, ok, err := ReviewRunLink(ctx, db, "review", "nope"); err != nil || ok {
+		t.Errorf("missing run: ok %v, %v", ok, err)
+	}
+	if _, ok, err := FindingLink(ctx, db, "review", "nope"); err != nil || ok {
+		t.Errorf("missing finding: ok %v, %v", ok, err)
+	}
+	linked := reviewRun("plan:a:1", 7, "s1")
+	linked.LinkedBy = "chain_key"
+	unlinked := reviewRun("plan:b:1", 0, "s2")
+	unlinked.UnlinkedReason = "no_repo"
+	for _, r := range []ReviewRunRecord{linked, unlinked} {
+		if _, _, err := InTransactionRun(ctx, db, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, ok, err := ReviewRunLink(ctx, db, "review", "plan:a:1")
+	if err != nil || !ok || got.Sum != "s1" || got.LinkedBy != "chain_key" || got.Reason != "" || got.TrajectoryID == 0 ||
+		got.Repo != "o/r" || got.Issue != 7 {
+		t.Errorf("linked run = %+v, %v, %v", got, ok, err)
+	}
+	got, ok, err = ReviewRunLink(ctx, db, "review", "plan:b:1")
+	if err != nil || !ok || got.Reason != "no_repo" || got.LinkedBy != "" || got.TrajectoryID != 0 || got.Repo != "" || got.Issue != 0 {
+		t.Errorf("unlinked run = %+v, %v, %v", got, ok, err)
+	}
+	f := FindingRecord{Origin: Origin{Source: "review", SourceID: "plan:a:1:f", RecordedAt: t0},
+		Repo: "o/r", Issue: 7, Component: "plan_review", FindingKey: "k", Severity: "high",
+		RecordPath: "p", RecordSum: "fs", LinkedBy: "chain_key"}
+	if _, _, err := RecordFinding(ctx, db, f); err != nil {
+		t.Fatal(err)
+	}
+	fl, ok, err := FindingLink(ctx, db, "review", "plan:a:1:f")
+	if err != nil || !ok || fl.Sum != "fs" || fl.LinkedBy != "chain_key" || fl.TrajectoryID == 0 {
+		t.Errorf("finding link = %+v, %v, %v", fl, ok, err)
+	}
+}
+
+func TestTrajectoryPlan(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	if _, _, err := InTransactionRun(ctx, db, reviewRun("plan:a:1", 7, "s1")); err != nil {
+		t.Fatal(err)
+	}
+	check := func(issue int, wantTasks, wantOK bool) {
+		t.Helper()
+		err := InTransaction(ctx, db, func(tx *Tx) error {
+			has, ok, err := tx.TrajectoryPlan(ctx, "o/r", issue)
+			if has != wantTasks || ok != wantOK {
+				t.Errorf("issue %d: hasTasks %v, ok %v; want %v, %v", issue, has, ok, wantTasks, wantOK)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(8, false, false)
+	check(7, false, true)
+	n := 3
+	if err := SetPlan(ctx, db, "o/r", 7, &n, "plan.md"); err != nil {
+		t.Fatal(err)
+	}
+	check(7, true, true)
+}
