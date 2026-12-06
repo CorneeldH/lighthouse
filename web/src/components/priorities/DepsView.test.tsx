@@ -15,6 +15,7 @@ const iss = (number: number, by: Array<[string, number]> = [], extra: Partial<Is
   status: 'To do',
   labels: [],
   open_question: false,
+  question_need: '',
   prio_weight: 0,
   factor: 0,
   blocked_by: by.length ? by.map(([repo, issue]) => ({ repo, issue })) : null,
