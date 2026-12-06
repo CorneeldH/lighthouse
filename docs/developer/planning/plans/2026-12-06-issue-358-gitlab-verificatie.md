@@ -64,8 +64,10 @@ Claude Code met de hooks van `lighthouse init`.
 - [ ] **Stap 2: Token klaar.** De maintainer maakt een personal access token met scope `api` en
   zet het als `GITLAB_TOKEN` in de shell waarin hij in taak 2 Claude Code start.
 - [ ] **Stap 3: GitHub bereikbaar.** Draai vanuit deze worktree
-  `lighthouse forge issue view 358 --field title`. Verwacht: de titel van #358. Taak 6 schrijft
-  naar GitHub; faalt dit, herstel dan eerst de GitHub-authenticatie.
+  `lighthouse forge issue view 358 --field title` en
+  `lighthouse forge api repos/CorneeldH/lighthouse | jq '.permissions.push'`. Verwacht: de titel
+  van #358 en `true` (schrijfrecht, zonder iets te muteren). Taak 6 schrijft comment, issues en
+  PR naar GitHub; faalt een van beide, herstel dan eerst de GitHub-authenticatie.
 - [ ] **Stap 4: Clone.** De maintainer draait (in een shell, niet in deze sessie)
   `git clone https://git.sdp.surf.nl/<pad>.git /home/corneel/repositories/text-analysis`, of
   de SSH-URL als hij die gebruikt. Verwacht: een checkout op de default branch.
