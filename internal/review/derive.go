@@ -16,6 +16,9 @@ type Derivation struct {
 	Repo       ServedRepo
 	LinkedBy   string
 	Reason     string
+	// ran is set by linkOf when the derivation really ran, not when a link was kept or came
+	// from the record.
+	ran bool
 }
 
 // deriveInput is what derive reads from a record without a trajectory field. DocPath is the plan

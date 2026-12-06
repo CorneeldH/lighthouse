@@ -152,6 +152,34 @@ func NewestRecordPath(chainDir string) (path string, ok bool, err error) {
 	return filepath.Join(chainDir, attempt, "record.json"), true, nil
 }
 
+// gitShow returns the content of path at rev in the clone in dir. A var so that tests can replace
+// the git call; a missing clone, ref or path is ok false, not an error.
+var gitShow = func(dir, rev, path string) (string, bool) {
+	out, err := Git(dir, "show", rev+":"+path)
+	return string(out), err == nil
+}
+
+// planFile reads a plan as recorded: at finalSHA in the clone in dir, else on origin/<default
+// branch> (main when empty). A var so that tests can replace it. No clone, no commit and no path
+// is ok false: the plan size is then simply not filled.
+var planFile = func(dir, finalSHA, defaultBranch, path string) (string, bool) {
+	if dir == "" || path == "" {
+		return "", false
+	}
+	if defaultBranch == "" {
+		defaultBranch = "main"
+	}
+	for _, rev := range []string{finalSHA, "origin/" + defaultBranch} {
+		if rev == "" {
+			continue
+		}
+		if text, ok := gitShow(dir, rev, path); ok {
+			return text, true
+		}
+	}
+	return "", false
+}
+
 func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, repos []ServedRepo, opts IndexOptions, res *IndexResult) error {
 	chainDir := filepath.Join(dataRoot, kind+"-review", chain)
 	// Data and read errors of one chain are skips, so that one bad chain does not
@@ -182,6 +210,7 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 		SchemaVersion int    `json:"schema_version"`
 		ChainKey      string `json:"chain_key"`
 		ReviewedSHA   string `json:"reviewed_sha"`
+		FinalSHA      string `json:"final_sha"`
 		Plan          string `json:"plan"`
 		Spec          string `json:"spec"`
 		IssueSpec     *struct {
@@ -312,6 +341,11 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 				return err
 			}
 		}
+		if linked && d.ran && d.LinkedBy != "record" && kind == "plan" {
+			if err := fillPlan(ctx, tx, d, doc.FinalSHA, doc.Plan); err != nil {
+				return err
+			}
+		}
 		for _, f := range todo {
 			if _, _, err := tx.RecordFinding(ctx, telemetry.FindingRecord{
 				Origin: telemetry.Origin{Source: IndexSource, SourceID: f.sourceID, RecordedAt: at},
@@ -368,5 +402,23 @@ func linkOf(field *Trajectory, in deriveInput, stored telemetry.RunLink, found, 
 		stored.Reason != "no_trajectory" && stored.Reason != "no_repos":
 		return Derivation{Reason: stored.Reason}
 	}
-	return derive(in, repos)
+	d := derive(in, repos)
+	d.ran = true
+	return d
+}
+
+// fillPlan sets plan_tasks and plan_path of the trajectory d links to, from the plan as recorded,
+// when the trajectory has no plan size yet: a size from `telemetry collect` is never overwritten.
+// A plan that cannot be read fills nothing.
+func fillPlan(ctx context.Context, tx *telemetry.Tx, d Derivation, finalSHA, plan string) error {
+	hasTasks, found, err := tx.TrajectoryPlan(ctx, d.Trajectory.Repo, d.Trajectory.Issue)
+	if err != nil || hasTasks || !found {
+		return err
+	}
+	text, ok := planFile(d.Repo.Dir, finalSHA, d.Repo.DefaultBranch, plan)
+	if !ok {
+		return nil
+	}
+	n := telemetry.CountPlanTasks(text)
+	return tx.SetPlan(ctx, d.Trajectory.Repo, d.Trajectory.Issue, &n, plan)
 }

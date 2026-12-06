@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
 func openIndexDB(t *testing.T) *sql.DB {
@@ -979,5 +980,153 @@ func TestIndexPassesDocPathToDerive(t *testing.T) {
 	index(t, db, root, servedA, false)
 	if got["plan p"] != "docs/plan.md abc" || got["spec s"] != "docs/spec.md abc" {
 		t.Errorf("derive inputs = %v", got)
+	}
+}
+
+// fakePlanFile replaces planFile with fn and returns the calls it got, as "<sha>|<branch>|<path>".
+func fakePlanFile(t *testing.T, fn func(dir, finalSHA, defaultBranch, path string) (string, bool)) *[]string {
+	t.Helper()
+	old := planFile
+	t.Cleanup(func() { planFile = old })
+	calls := new([]string)
+	planFile = func(dir, finalSHA, defaultBranch, path string) (string, bool) {
+		*calls = append(*calls, finalSHA+"|"+defaultBranch+"|"+path)
+		return fn(dir, finalSHA, defaultBranch, path)
+	}
+	return calls
+}
+
+const threeTaskPlan = "# Plan\n## Task 1\n## Task 2\n### Task 3\n"
+
+func planRecord(chain string) map[string]any {
+	r := derivedRecord(chain)
+	r["plan"] = "docs/plan.md"
+	r["final_sha"] = "fff"
+	return r
+}
+
+func derivedWithRepo(by string) func(deriveInput, []ServedRepo) Derivation {
+	return func(deriveInput, []ServedRepo) Derivation {
+		return Derivation{Trajectory: Trajectory{Repo: "o/a", Issue: 572}, LinkedBy: by,
+			Repo: ServedRepo{Slug: "o/a", Dir: "/a", DefaultBranch: "trunk"}}
+	}
+}
+
+func planCols(t *testing.T, db *sql.DB) (tasks sql.NullInt64, path sql.NullString) {
+	t.Helper()
+	if err := db.QueryRow(`SELECT plan_tasks, plan_path FROM trajectories WHERE repo = 'o/a' AND issue = 572`).Scan(&tasks, &path); err != nil {
+		t.Fatalf("read plan columns: %v", err)
+	}
+	return
+}
+
+func TestIndexFillsPlanTasks(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", planRecord("issue-572-x"))
+	fakeDerive(t, derivedWithRepo("chain_key+reviewed_sha"))
+	calls := fakePlanFile(t, func(string, string, string, string) (string, bool) { return threeTaskPlan, true })
+	index(t, db, root, servedA, false)
+	tasks, path := planCols(t, db)
+	if !tasks.Valid || tasks.Int64 != 3 || path.String != "docs/plan.md" {
+		t.Errorf("plan = %v %q, want 3 docs/plan.md", tasks, path.String)
+	}
+	if len(*calls) != 1 || (*calls)[0] != "fff|trunk|docs/plan.md" {
+		t.Errorf("planFile calls = %v", *calls)
+	}
+}
+
+func TestIndexNeverOverwritesPlanTasks(t *testing.T) {
+	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", planRecord("issue-572-x"))
+	fakeDerive(t, derivedWithRepo("chain_key+reviewed_sha"))
+	fakePlanFile(t, func(string, string, string, string) (string, bool) { return "## Task 1\n", true })
+	index(t, db, root, servedA, false)
+	seven := 7
+	if err := telemetry.SetPlan(ctx, db, "o/a", 572, &seven, "from/collect.md"); err != nil {
+		t.Fatal(err)
+	}
+	// A changed record is derived again; the plan size from collect stays.
+	r := planRecord("issue-572-x")
+	r["written_at"] = "2026-01-02T00:00:00Z"
+	writeChain(t, root, "plan", "issue-572-x", "A2", r)
+	index(t, db, root, servedA, false)
+	if tasks, path := planCols(t, db); tasks.Int64 != 7 || path.String != "from/collect.md" {
+		t.Errorf("plan = %v %q, want 7 from/collect.md", tasks, path.String)
+	}
+}
+
+func TestIndexSpecFillsNothing(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	r := planRecord("issue-572-x")
+	r["spec"] = "docs/spec.md"
+	writeChain(t, root, "spec", "issue-572-x", "A1", r)
+	fakeDerive(t, derivedWithRepo("chain_key+reviewed_sha"))
+	calls := fakePlanFile(t, func(string, string, string, string) (string, bool) { return threeTaskPlan, true })
+	index(t, db, root, servedA, false)
+	if tasks, _ := planCols(t, db); tasks.Valid || len(*calls) != 0 {
+		t.Errorf("tasks = %v, planFile calls = %v; want nothing", tasks, *calls)
+	}
+}
+
+func TestIndexRecordLinkedFillsNothing(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	r := planRecord("issue-572-x")
+	r["trajectory"] = map[string]any{"repo": "o/a", "issue": 572}
+	writeChain(t, root, "plan", "issue-572-x", "A1", r)
+	calls := fakePlanFile(t, func(string, string, string, string) (string, bool) { return threeTaskPlan, true })
+	index(t, db, root, servedA, false)
+	if tasks, _ := planCols(t, db); tasks.Valid || len(*calls) != 0 {
+		t.Errorf("tasks = %v, planFile calls = %v; want nothing", tasks, *calls)
+	}
+}
+
+// planFile tries the commit the record was reviewed at, then the default branch on origin.
+func TestIndexPlanFallbackToOriginDefault(t *testing.T) {
+	old := gitShow
+	t.Cleanup(func() { gitShow = old })
+	var revs []string
+	gitShow = func(dir, rev, path string) (string, bool) {
+		revs = append(revs, dir+" "+rev+":"+path)
+		return threeTaskPlan, rev == "origin/trunk"
+	}
+	text, ok := planFile("/a", "gone", "trunk", "docs/plan.md")
+	if !ok || text != threeTaskPlan {
+		t.Fatalf("planFile = %q, %v", text, ok)
+	}
+	want := []string{"/a gone:docs/plan.md", "/a origin/trunk:docs/plan.md"}
+	if strings.Join(revs, ",") != strings.Join(want, ",") {
+		t.Errorf("git show calls = %v, want %v", revs, want)
+	}
+	revs = nil
+	if _, ok := planFile("/a", "", "", "docs/plan.md"); ok || len(revs) != 1 || revs[0] != "/a origin/main:docs/plan.md" {
+		t.Errorf("without final_sha or default branch: ok %v, calls %v", ok, revs)
+	}
+	if _, ok := planFile("", "gone", "trunk", "docs/plan.md"); ok {
+		t.Error("without a clone there is no plan")
+	}
+}
+
+func TestIndexFailedFillNotRetriedOnLinkedRow(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", planRecord("issue-572-x"))
+	fakeDerive(t, derivedWithRepo("chain_key+reviewed_sha"))
+	calls := fakePlanFile(t, func(string, string, string, string) (string, bool) { return "", false })
+	index(t, db, root, servedA, false)
+	if len(*calls) != 1 {
+		t.Fatalf("first run: %d attempts, want 1", len(*calls))
+	}
+	for _, writeRoute := range []bool{false, true} {
+		index(t, db, root, servedA, writeRoute)
+		if len(*calls) != 1 {
+			t.Errorf("writeRoute %v: %d attempts in total, want still 1", writeRoute, len(*calls))
+		}
+	}
+	// A changed record is derived again, and the fill is tried again.
+	r := planRecord("issue-572-x")
+	r["written_at"] = "2026-01-02T00:00:00Z"
+	writeChain(t, root, "plan", "issue-572-x", "A2", r)
+	index(t, db, root, servedA, false)
+	if len(*calls) != 2 {
+		t.Errorf("after a changed record: %d attempts, want 2", len(*calls))
 	}
 }
