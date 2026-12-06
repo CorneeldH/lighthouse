@@ -195,6 +195,9 @@ type Action struct {
 	// text of the run, cut and wrapped, and the link to its transcript with the session filled in.
 	Detail        string `json:"detail,omitempty"`
 	TranscriptURL string `json:"transcript_url,omitempty"`
+	// Cause is of a fix-pr start (and its resume): what made the PR red, as a headings key or
+	// "<key>: <argument>"; apply stores it on the run.
+	Cause string `json:"cause,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -485,6 +488,11 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 		} else if fix != nil && !c.active() {
 			a := c.fresh(triggerFixPR, fix.key, cmdFixPR+" "+strconv.Itoa(fix.pr.Number), fix.pr.HeadRef)
 			a.Reason, a.ReasonArg = fix.reason, fix.arg
+			a.Cause = causeOf(fix.reason, fix.arg)
+			// A fix-pr start whose run row is still open in history (fixRow) shows there as the
+			// handoff that closes in this tick; a fixRow of another command drops out of the filter.
+			a.Prompt = fixPRPrompt(a.Command, c.it.Issue, c.repo.Language, a.Cause,
+				earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
 			p := c.planned(a, c.now)
 			// The start replaces fixRow, which closes in this tick and still counts in the
 			// brake: on its node and its profile the start takes no new slot. A push row
@@ -1527,7 +1535,7 @@ func (c issueCtx) secondAttempt(row runs.Row) planned {
 		a.Kind, a.SessionID = KindResume, row.SessionID
 	}
 	a.Trigger, a.TriggerKey, a.Attempt = row.Trigger, row.TriggerKey, 2
-	a.Command, a.Prompt, a.Branch = row.Command, row.Prompt, row.Branch
+	a.Command, a.Prompt, a.Branch, a.Cause = row.Command, row.Prompt, row.Branch, row.Cause
 	handoff := strings.HasPrefix(row.TriggerKey, triggerHandoff+":")
 	if handoff {
 		fields := strings.Fields(row.Command)
@@ -1735,7 +1743,7 @@ func (c issueCtx) usageResume() (planned, bool) {
 		}
 		a := c.base
 		a.Kind, a.Mode, a.Trigger, a.TriggerKey, a.Attempt = KindResume, modeResume, triggerUsage, m.Key(), 1
-		a.SessionID, a.Command, a.Branch = m.SessionID, run.Command, run.Branch
+		a.SessionID, a.Command, a.Branch, a.Cause = m.SessionID, run.Command, run.Branch, run.Cause
 		a.Prompt = protocol.Heading("prompt_usage_resume", c.repo.Language)
 		return c.planned(a, at), true
 	}

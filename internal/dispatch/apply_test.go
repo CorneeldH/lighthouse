@@ -3676,3 +3676,16 @@ func TestPromptCarriesAssignment(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyStartStoresCause(t *testing.T) {
+	h := newHarness(t)
+	a := startAction()
+	a.Cause = "reason_pr_red"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 || rows[0].Cause != "reason_pr_red" {
+		t.Errorf("rows = %+v, want one with cause reason_pr_red", rows)
+	}
+}

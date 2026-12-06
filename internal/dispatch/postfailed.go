@@ -54,7 +54,7 @@ func WritePostFailed(stateDir, sessionID string, n PostFailed) error {
 		At:      n.At.UTC().Format(postFailedTime),
 		Issue:   n.Issue,
 		Command: n.Command,
-		Error:   oneLine(n.Error),
+		Error:   logLine(n.Error),
 		Body:    n.Body,
 	})
 	if err != nil {

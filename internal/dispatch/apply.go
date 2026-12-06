@@ -159,8 +159,8 @@ func (ap applier) logf(format string, args ...any) {
 	_, _ = fmt.Fprintf(ap.log, format+"\n", args...)
 }
 
-// oneLine flattens s for a log line or a comment field.
-func oneLine(s string) string {
+// logLine flattens s for a log line or a comment field.
+func logLine(s string) string {
 	return strings.ReplaceAll(strings.TrimSpace(s), "\n", "; ")
 }
 
@@ -209,7 +209,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		// A stranded handoff or question: post the body again and leave the run open. A failed
 		// post is a deferral, so the next tick gathers and reposts; it is no action error.
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, a.Body); err != nil {
-			res.postpone(a, fmt.Sprintf("repost run %d: %s", a.RunID, oneLine(err.Error())))
+			res.postpone(a, fmt.Sprintf("repost run %d: %s", a.RunID, logLine(err.Error())))
 		}
 		return nil
 	case KindPush:
@@ -271,7 +271,7 @@ func (ap applier) merge(ctx context.Context, a Action, res *Result) error {
 		if err := runs.NoteMergeFailed(ctx, ap.env.DB, a.RunID, a.HeadSHA, refused.Message); err != nil {
 			return err
 		}
-		ap.logf("%s#%d: merge of PR #%d refused: %s", a.Repo, a.Issue, a.PR, oneLine(refused.Message))
+		ap.logf("%s#%d: merge of PR #%d refused: %s", a.Repo, a.Issue, a.PR, logLine(refused.Message))
 		return nil
 	case err != nil:
 		return fmt.Errorf("merge: %w", err)
@@ -506,7 +506,7 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	claim := runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Trigger: trigger,
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: profile,
-		Node: a.Node, Branch: a.Branch, Now: now,
+		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
 	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
 	if a.Kind == KindStart {
@@ -577,14 +577,14 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		res.Started++
 		ap.resumedMarker(a)
 		if err != nil {
-			ap.logf("%s#%d: launch of run %d uncertain: %s", a.Repo, a.Issue, run.ID, oneLine(err.Error()))
+			ap.logf("%s#%d: launch of run %d uncertain: %s", a.Repo, a.Issue, run.ID, logLine(err.Error()))
 		}
 	case workplace.NotAccepted:
 		// An error means the run could not be closed: an open run without an agent.
 		if err != nil {
 			return err
 		}
-		ap.logf("%s#%d: launch of run %d not accepted: %s", a.Repo, a.Issue, run.ID, oneLine(reason))
+		ap.logf("%s#%d: launch of run %d not accepted: %s", a.Repo, a.Issue, run.ID, logLine(reason))
 		// The second attempt of a usage resume posts no header: a Returned now would outlast its agent.
 		res.NotAccepted = append(res.NotAccepted, fmt.Sprintf("%s#%d", a.Repo, a.Issue))
 		if a.Trigger != triggerUsage || a.Attempt > 1 {
