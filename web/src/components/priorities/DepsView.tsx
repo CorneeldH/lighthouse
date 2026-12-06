@@ -1,5 +1,5 @@
 import { type JSX, type MouseEvent, useMemo, useRef, useState } from 'react'
-import type { GNode, NodeKey } from '@/lib/priorities/derive'
+import { type NodeKey, depsInView } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { COL_GAP, NODE_W, edgePath, layoutGraph, orderKey } from './layout'
 import { NodeCard } from './NodeCard'
@@ -30,31 +30,15 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
 
   const model = useMemo(() => {
     const all = [...graph.nodes.values()]
-    const related = new Set<NodeKey>()
-    for (const e of graph.edges) {
-      related.add(e.from)
-      related.add(e.to)
-    }
-    const inView = (n: GNode) => selected.has(n.repo) && !n.external
+    const { related, blockedExternal: waiting } = depsInView(repos, graph, selected)
+    const inView = new Set(related.map((n) => n.key))
     // Dependents come from the filtered repos only; their blockers come along wherever they live.
-    const edges = graph.edges.filter((e) => {
-      const to = graph.nodes.get(e.to)
-      return to !== undefined && inView(to)
-    })
-    const shown = new Set<NodeKey>(all.filter((n) => inView(n) && related.has(n.key)).map((n) => n.key))
+    const edges = graph.edges.filter((e) => inView.has(e.to))
+    const shown = new Set<NodeKey>(inView)
     for (const e of edges) shown.add(e.from)
     const nodes = all.filter((n) => shown.has(n.key))
-    // The blockade marking comes from the labels per axis of /api/priorities, not from the graph.
-    const external = new Set(
-      repos.flatMap((r) =>
-        (r.issues ?? []).filter((i) => i.labels?.includes('blocked_external')).map((i) => `${r.slug}#${i.number}`),
-      ),
-    )
     const key = orderKey(depsOrder ?? 'crossings')
-    // Waits on something outside the graph: blocked_external without an edge in the shown graph.
-    const blockedExternal = all
-      .filter((n) => inView(n) && !shown.has(n.key) && external.has(n.key))
-      .sort((a, b) => key(a, b) || a.number - b.number)
+    const blockedExternal = [...waiting].sort((a, b) => key(a, b) || a.number - b.number)
     const down = new Map<NodeKey, NodeKey[]>()
     const up = new Map<NodeKey, NodeKey[]>()
     for (const e of edges) {
