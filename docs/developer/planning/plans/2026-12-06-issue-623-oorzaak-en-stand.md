@@ -15,9 +15,9 @@
 - Artefacten (docs, commits, changelog) in het Nederlands; namen, comments en docstrings onder `internal/**` in het Engels (`code_language = "en"`). Geen Nederlandse literals in Go: labels en "niet te lezen" komen uit de headings.
 - De prompt eindigt op `(issue #<nr>, controller-run)`; het command blijft letterlijk op de eerste regel (`apply.go` doet `strings.Replace(a.Prompt, a.Command, command, 1)`).
 - `cause`-formaat: `<headings-sleutel>` of `<headings-sleutel>: <argument>`. Alleen een fix-pr-claim zet het; elke andere claim laat het leeg. Een lege of onbekende sleutel geeft `oorzaak niet te lezen`; `protocol.Heading` paniekt bij een onbekende sleutel, dus zoek hem op zonder paniek.
-- Grenzen: `detailMaxRunes` 300 (laatste tekst), `detailFieldRunes` 160 (elk ander veld, ook het `MergeError`-argument), `detailRoborevRunes` 600, `detailTotalRunes` 1500. Het totaal kort eerst roborev in, dan de laatste tekst. Eén-regel-velden hebben witruimte samengevoegd vóór ze worden begrensd. Constanten in `internal/dispatch/detail.go` (hernoemd uit `lasttext.go`).
+- Grenzen: `detailMaxRunes` 300 (laatste tekst), `detailFieldRunes` 160 (elk ander veld, ook het `MergeError`-argument), `detailRoborevRunes` 600, `detailTotalRunes` 1500 (alle vier de constanten komen in Taak 3 in `detail.go`). Het totaal kort eerst roborev in, dan de laatste tekst. Eén-regel-velden hebben witruimte samengevoegd vóór ze worden begrensd. Constanten in `internal/dispatch/detail.go` (hernoemd uit `lasttext.go`).
 - Volgorde en labels van `detail`: laatste tekst, laatste tool, git status, laatste commit, permissie, roborev terug. Een veld dat niet gelezen kon worden: `niet te lezen`; gelezen maar leeg na `started_at`: veld weg.
-- `LastTool`/`LastToolAt` en de nieuwe `GitState`-velden zijn optioneel (`omitempty`/`omitzero`): een oudere node blijft compatibel, goldens van niet-fix-pr-acties veranderen niet.
+- `LastTool`/`LastToolAt` en de nieuwe `GitState`-velden zijn optioneel (`omitempty`/`omitzero`): een oudere node blijft compatibel. Goldens van acties zonder `Return` veranderen niet; de goldens van een run-uitkomst-`Return` veranderen wel (`detail` wordt een object, `run_return`): Taak 5 werkt ze bij.
 - `lastTextDetail`, de `started_at`-wacht van #624 en de permissiewacht (regel 16 in `docs/tick.md`) blijven zoals ze zijn.
 - Teruggegeven buiten de run-uitkomsten (`reason_state_lost`, `reason_start_failed`, `returnOwnWork`, `returnStartFailed`, pusher-paden) houden `detail` leeg.
 - Geen wijziging onder `pack/` behalve `pack/core/headings.toml`; die vraagt `go run ./cmd/lighthouse init --upgrade` en de geïnstalleerde kopie (`.lighthouse/headings.toml`) in dezelfde commit.
@@ -36,6 +36,7 @@
 ### Task 1: Kolom `cause` in `runs`
 
 **Files:**
+- Modify: `internal/cli/tick_test.go` (pin `user_version`, regel 247)
 - Create: `internal/store/migrations/0019_runs_cause.sql`
 - Modify: `internal/runs/runs.go` (`Claim`, `OpenRun`, `Take`-insert, `openColumns`, `scanOpen`), `internal/runs/history.go` (`Row`, `rowColumns`, `scanRow`)
 - Test: `internal/runs/runs_test.go`
@@ -46,7 +47,7 @@
 - [ ] **Step 1: Schrijf de falende test** `TestTakeStoresCause` in `internal/runs/runs_test.go`: claim met `Cause: "reason_merge_failed: Required status check \"test\" is failing"`, lees terug via `History` en `Open`; assert beide gelijk aan de invoer. En `TestTakeWithoutCauseIsEmpty`: lege `Cause` geeft `""`.
 - [ ] **Step 2: Run** `go test ./internal/runs -run 'TestTake.*Cause' -v`. Verwacht FAIL: `Cause` bestaat niet.
 - [ ] **Step 3: Migratie** `0019_runs_cause.sql`: `ALTER TABLE runs ADD COLUMN cause TEXT NOT NULL DEFAULT '';` met een commentaarregel in het Engels. Voeg `Cause` toe aan de drie structs, `cause` aan de insert, `openColumns`, `rowColumns` en de twee scans.
-- [ ] **Step 4: Run** `go test ./internal/runs ./internal/store -v`. Verwacht PASS (ook de migratietest die het aantal migraties pint; pas die aan als hij het getal 18 noemt).
+- [ ] **Step 4: Run** `go test ./internal/runs ./internal/store -v`. Verwacht PASS (ook de migratietest die het aantal migraties pint; pas die aan als hij het getal 18 noemt) en `internal/cli/tick_test.go:247` (`user_version`, `want 18` wordt 19); draai ook `go test ./internal/cli -run 'UserVersion|Migrat' -v`.
 - [ ] **Step 5: Commit** `feat(runs): kolom cause voor de oorzaak van een fix-pr-run (#623)`
 
 ### Task 2: Headings-sleutels
@@ -72,19 +73,21 @@
 
 **Interfaces:**
 - Consumes: `Row.Cause` (Taak 1), headings (Taak 2), `runs.Outcome`.
-- Produces: `func fixPRPrompt(command string, issue int, language, cause string, earlier []earlierRun) string`; `type earlierRun struct{ N int; Cause, Outcome, Reason string }`; `func causeText(cause, language string) string` (leest `<sleutel>[: arg]`; onbekende sleutel of leeg geeft `prompt_cause_unreadable`, nooit een paniek; gebruikt `protocol.Variants(key) != nil` als bestaanstest); `func causeOf(reason, arg string) string` (de opslagvorm). Het fix-pr-pad zet `a.Cause = causeOf(fix.reason, fix.arg)`.
+- Produces: `func fixPRPrompt(command string, issue int, language, cause string, earlier []earlierRun) string`; `type earlierRun struct{ N int; Cause, Outcome, Reason string }`; `func causeText(cause, language string) string` (leest `<sleutel>[: arg]`; onbekende sleutel of leeg geeft `prompt_cause_unreadable`, nooit een paniek; bestaanstest: `len(protocol.Variants(key)) > 0`; `Variants` geeft voor een onbekende sleutel een lege, niet-nil slice, dus nooit `!= nil`); `func causeOf(reason, arg string) string` (de opslagvorm). Het fix-pr-pad zet `a.Cause = causeOf(fix.reason, fix.arg)`.
 
 - [ ] **Step 1: Falende tests** in `prompt_test.go`:
-  - `TestFixPRPromptFirstRun`: `fixPRPrompt("/lighthouse-fix-pr 612", 598, "nl", "reason_merge_failed: Required status check \"test\" is failing", nil)` is exact `"/lighthouse-fix-pr 612\nOorzaak: merge mislukt: Required status check \"test\" is failing\n(issue #598, controller-run)"` (gebruik `protocol.Heading` in de verwachting; de spec toont "merge geweigerd" als voorbeeld, de echte tekst is die van `reason_merge_failed`).
-  - `TestFixPRPromptEarlierRuns`: twee eerdere runs geven de regels `Eerdere fix-pr-runs op #612:`, `- run 1: PR rood → handoff`, `- run 2: <oorzaak> → teruggegeven: <Reason>`; bij `Handoff` komt `fixpr:612:<sha>` er niet in.
+  - `TestFixPRPromptFirstRun`: `fixPRPrompt("/lighthouse-fix-pr 612", 598, "nl", "reason_merge_failed: Required status check \"test\" is failing", nil)` is exact `"/lighthouse-fix-pr 612\nOorzaak: merge mislukt — Required status check \"test\" is failing\n(issue #598, controller-run)"` (het scheidingsteken tussen sleuteltekst en argument is ` — `, zoals in de spec; gebruik `protocol.Heading` in de verwachting; de spec toont "merge geweigerd" als voorbeeld, de echte tekst is die van `reason_merge_failed`).
+  - `TestFixPRPromptEarlierRuns`: twee eerdere runs geven de regels `Eerdere fix-pr-runs op #612:`, `- run 1: PR rood → handoff`, `- run 2: <oorzaak> — … → teruggegeven: <Reason>` (scheidingsteken ` — ` tussen oorzaak en argument); bij `Handoff` komt `fixpr:612:<sha>` er niet in.
   - `TestCauseTextUnknownKey`: `causeText("reason_bestaat_niet", "nl")` is `prompt_cause_unreadable`, geen paniek; `causeText("", "nl")` idem.
-  - `TestFixPRPromptFlattensAndCapsArgument`: een `MergeError` van drie regels en 400 runes geeft één regel, argument ≤ `detailFieldRunes` (voeg die constante hier al toe in `detail.go`, zie Taak 9 voor de rest), prompt < `protocol.PromptLimit`.
+  - `TestFixPRPromptFlattensAndCapsArgument`: een `MergeError` van drie regels en 400 runes geeft één regel, argument ≤ `detailFieldRunes` (alle constanten staan al in `detail.go` sinds Taak 3), prompt < `protocol.PromptLimit`.
+  - `TestDecideFixPRPromptAfterStartIssueRun`: history met alleen de `/lighthouse-start-issue`-run die sluit: de eerste fix-pr-prompt heeft geen `Eerdere fix-pr-runs`-blok.
+  - `TestDecideSecondAttemptKeepsCause`: een `start_failed` fix-pr-rij met `Cause` geeft bij de tweede poging dezelfde `Action.Cause`.
   - `TestDecideFixPRPromptCountsClosingRun`: Decide-test met history van één gesloten fix-pr-run plus de open run die in dezelfde tick sluit: run 2 noemt de eerdere als `run 1` én de sluitende (`Handoff`) als regel; filter is `fixPRRuns`-gelijk (zelfde issue, `Command == "/lighthouse-fix-pr <pr>"`, geen `StartFailed`, volgorde `id`, begrensd op `maxFixPRRuns`).
 - [ ] **Step 2: Run** `go test ./internal/dispatch -run 'FixPRPrompt|CauseText' -v`. Verwacht FAIL: niet gedefinieerd.
-- [ ] **Step 3: Implementeer** `prompt.go` zoals de Interfaces. Het eerdere-runs-blok komt alleen als er minstens één eerdere run is. Hergebruik één helper `oneLine(s string, max int) string` (witruimte samenvoegen, begrenzen op runes met `…`); die staat in `detail.go` en wordt ook door Taak 5 en 9 gebruikt. Maak in `detail.go` `oneLine` en de constanten `detailFieldRunes = 160` hier aan (hernoem `lasttext.go` naar `detail.go` met `git mv`, en `lasttext_test.go` naar `detail_test.go`).
-- [ ] **Step 4:** Het fix-pr-pad in `decide.go`: `a.Prompt = fixPRPrompt(...)` met `earlier` uit `c.history` plus de sluitende run, en `a.Cause`. Het sluitende `fixRow` heeft in `c.history` nog `Open`; gebruik `runs.Handoff` als zijn uitkomst.
+- [ ] **Step 3: Implementeer** `prompt.go` zoals de Interfaces. Het eerdere-runs-blok komt alleen als er minstens één eerdere run is. Hergebruik één helper `oneLine(s string, max int) string` (witruimte samenvoegen, begrenzen op runes met `…`); die staat in `detail.go` en wordt ook door Taak 5 en 9 gebruikt. Maak in `detail.go` `oneLine` en alle vier de constanten (`detailMaxRunes`, `detailFieldRunes = 160`, `detailRoborevRunes = 600`, `detailTotalRunes = 1500`) hier aan (hernoem `lasttext.go` naar `detail.go` met `git mv`, en `lasttext_test.go` naar `detail_test.go`).
+- [ ] **Step 4:** Het fix-pr-pad in `decide.go`: `a.Prompt = fixPRPrompt(...)` met `earlier` uit `c.history` en `a.Cause`. `earlier` is `c.history` gefilterd met het `fixPRRuns`-predicaat (zelfde issue, `Command == "/lighthouse-fix-pr <pr>"`, geen `StartFailed`). `fixRow` staat al in `c.history` met `Open` en is vaak een `/lighthouse-start-issue`-run: dat filter laat hem dan weg. Is `fixRow` zelf een fix-pr-run, vervang dan zijn uitkomst door `runs.Handoff` zonder hem toe te voegen (geen dubbeltelling). Retry en hervatting dragen de oorzaak mee: `secondAttempt` (`a.Command, a.Prompt, a.Branch = row.Command, ...`) kopieert ook `row.Cause`, en `usageResume` zet `a.Cause = run.Cause` voor een hervatte fix-pr-run (`OpenRun.Cause`, Taak 1).
 - [ ] **Step 5:** Pas `apply.go` `runs.Claim{...}` aan: `Cause: a.Cause`. Test: `TestApplyStartStoresCause` in `apply_test.go` (claim via `Action{Kind: KindStart, Cause: "reason_pr_red"}`, daarna `runs.History`).
-- [ ] **Step 6:** Werk de fix-pr-goldens bij (handmatig, uit het `got`-verschil van `TestDecideFixtures`: er is geen update-vlag) en de pins in `internal/cli/tick_test.go`. Run `go test ./internal/dispatch ./internal/cli ./internal/packcontract -v`. Verwacht PASS; de packcontract-tests bewijzen het einde `(issue #<nr>, controller-run)`.
+- [ ] **Step 6:** Werk de fix-pr-goldens bij (handmatig, uit het `got`-verschil van `TestDecideFixtures`: er is geen update-vlag) en de pins in `internal/cli/tick_test.go`. Run `go test ./internal/dispatch ./internal/cli ./internal/packcontract -v`. Verwacht PASS. Het einde `(issue #<nr>, controller-run)` pint `TestFixPRPromptFirstRun` met een exacte string (de packcontract-tests lezen alleen skilltekst).
 - [ ] **Step 7: Commit** `feat(dispatch): fix-pr-prompt noemt oorzaak en eerdere runs (#623)`
 
 ### Task 4: Laatste toolaanroep in het transcript
@@ -107,18 +110,19 @@
 
 **Files:**
 - Modify: `internal/dispatch/decide.go` (`Action.Detail` string → `Action.Detail Detail`; `runCtx.returned`), `internal/dispatch/apply.go` (`KindReturn`), `internal/dispatch/detail.go`
-- Test: `internal/dispatch/detail_test.go`, `internal/dispatch/apply_test.go`, goldens
+- Test: `internal/dispatch/detail_test.go`, `internal/dispatch/apply_test.go`, `internal/dispatch/decide_returned_test.go` en `internal/dispatch/transcript_done_test.go` (zetten `Detail` nu als string), goldens
 
 **Interfaces:**
 - Produces in `detail.go`:
   `type Detail struct { LastText, LastTool, Permission, Roborev string; TextUnreadable, Gone, RoborevUnreadable bool }` (json `omitzero` op het veld in `Action`; alle strings al samengevoegd en begrensd per veld),
   `type GitStand struct { Modified, Added, Deleted, Untracked int; LastCommit string; Measured bool }` (zelfde type als `workplace.GitStand`, Taak 6; gebruik dat),
-  `func RenderDetail(d Detail, git *workplace.GitStand, language string) string`: vaste volgorde, labels uit de headings, `git == nil` of `!Measured` of `d.Gone` geeft `niet te lezen` voor `git status` én `laatste commit`; het totaal wordt begrensd op `detailTotalRunes` (Taak 9).
+  `func RenderDetail(d Detail, git *workplace.GitStand, runReturn bool, language string) string`: vaste volgorde, labels uit de headings. Met `runReturn == false` (push-rij, `reason_state_lost`, `issueCtx.returned`) rendert hij alleen de roborev-regel en is het resultaat leeg zonder `d.Roborev`/`d.RoborevUnreadable`: geen tekst-, tool-, git- of permissieregel. Met `runReturn == true`: `git == nil` of `!Measured` of `d.Gone` geeft `niet te lezen` voor `git status` én `laatste commit`; het totaal wordt begrensd op `detailTotalRunes` (Taak 9).
   `Action.RunReturn bool` (json `run_return,omitempty`): `runCtx.returned` zet het voor een rij met `SessionID != ""`.
 - Consumes: `oneLine` (Taak 3), `LastTool` (Taak 4).
 
 - [ ] **Step 1: Falende tests** in `detail_test.go`:
   - `TestRenderDetailOrder`: alle velden gevuld geeft precies de zes regels in de volgorde van de spec; `laatste tekst` houdt de #624-vorm (tweede regel met twee spaties ingesprongen).
+  - `TestRenderDetailNoRunReturnOnlyRoborev`: `runReturn == false` met een lege `Detail` geeft `""`, met `Roborev` alleen de roborev-regel.
   - `TestRenderDetailUnreadable`: `Gone` of `TextUnreadable` geeft `laatste tekst: niet te lezen`; `git == nil` geeft beide git-regels `niet te lezen`.
   - `TestRenderDetailCleanVersusOldServe`: `GitStand{Measured: true}` geeft `git status: schoon`; `GitStand{}` (oude serve) geeft `niet te lezen`.
   - `TestRenderDetailGitCounts`: `{Modified:3, Added:1, Deleted:1, Measured:true}` geeft `3 gewijzigd, 1 nieuw, 1 verwijderd`; geen bestandsnamen.
@@ -126,7 +130,7 @@
   - `TestDecidePushRowReturnedHasNoSessionParts`: een push-rij heeft `RunReturn == false` en geen transcript-, git- of permissiedelen.
 - [ ] **Step 2: Run** `go test ./internal/dispatch -run 'RenderDetail|ReturnedDetailParts|PushRow' -v`. Verwacht FAIL.
 - [ ] **Step 3: Implementeer** `RenderDetail` en de nieuwe `runCtx.returned`. `lastTextDetail` blijft ongewijzigd en wordt door `RenderDetail` aangeroepen. De permissie komt uit `RunState.Permission` met de wacht `!p.At.Before(c.row.StartedAt)`.
-- [ ] **Step 4:** Apply: `body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, RenderDetail(a.Detail, git, a.Language), a.Language)`; `git` is voorlopig `nil` (Taak 7 vult het). Pas `apply_test.go` aan: het geval `nl with detail and transcript` gebruikt nu `Detail{LastText: "a ``` b <sub>x"}` en de verwachte body bevat de twee git-regels `niet te lezen`.
+- [ ] **Step 4:** Apply: `body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, RenderDetail(a.Detail, git, a.RunReturn, a.Language), a.Language)`; `git` is voorlopig `nil` (Taak 7 vult het). Pas `apply_test.go` aan: het geval `nl with detail and transcript` gebruikt nu `Detail{LastText: "a ``` b <sub>x"}` en de verwachte body bevat de twee git-regels `niet te lezen` (met `RunReturn: true` in de `Action`); een `Action` zonder `RunReturn` en lege `Detail` houdt `detail` leeg.
 - [ ] **Step 5:** Werk de decide-goldens bij waar `detail` verandert (`Detail` is nu een object). Run `go test ./internal/dispatch ./internal/cli -v`. Verwacht PASS.
 - [ ] **Step 6: Commit** `feat(dispatch): Teruggegeven-detail met tool, permissie en vaste volgorde (#623)`
 
@@ -139,28 +143,28 @@
 **Interfaces:**
 - Produces:
   `type GitStand struct { Modified, Added, Deleted, Untracked int; LastCommit string; Measured bool }` in `workplace`;
-  `func Stand(ctx context.Context, run Runner, path string) (GitStand, error)` in `git.go` (`git --no-optional-locks -C <path> status --porcelain` telt `??` als Untracked, `A` in de eerste kolom als Added, `D` in een kolom als Deleted, de rest als Modified; `git -C <path> log -1 --format=%h %s` geeft `LastCommit`; `Measured` is waar zodra de statusaanroep slaagde; een repo zonder commit geeft `LastCommit == ""` zonder fout);
+  `func ReadGitStand(ctx context.Context, run Runner, path string) (GitStand, error)` in `git.go` (niet `Stand`: `workplace.Stand` is al het sessie-type, `workplace.go:30`) (`git --no-optional-locks -C <path> status --porcelain` telt `??` als Untracked, `A` in de eerste kolom als Added, `D` in een kolom als Deleted, de rest als Modified; `git -C <path> log -1 --format=%h %s` geeft `LastCommit`; `Measured` is waar zodra de statusaanroep slaagde; een repo zonder commit geeft `LastCommit == ""` zonder fout: `git log -1` eindigt daar met exit 128, dus controleer eerst met `git rev-parse --verify -q HEAD` en sla `log` over als die faalt);
   `GitMeter.Stand(ctx context.Context, workspaceID string) (GitStand, error)`;
   `nodeapi.GitState` krijgt `Modified, Added, Deleted, Untracked int`, `LastCommit string`, `Measured bool`, allemaal `omitempty`.
   `NodeClient.Git` blijft zijn signatuur houden; voeg `NodeClient.Stand(ctx, id) (nodeapi.GitState, error)` toe.
 
-- [ ] **Step 1: Falende tests**: `TestStandCounts` met een fake `Runner` die porcelain-uitvoer ` M a\nA  b\n D c\n?? d\n` levert en `abc1234 feat: x` voor log (assert tellingen 1/1/1/1); `TestStandCleanIsMeasured` (lege uitvoer geeft `Measured == true`, alles 0); `TestStandGitErrorIsError`; in `gitroutes_test.go` `TestGitRouteReturnsStand` (de route vult de nieuwe velden); in `nodeclient_test.go` `TestNodeClientStandOldServe` (antwoord zonder de velden geeft `Measured == false`); in `adapter_test.go` `TestAdapterStandOnSelfIsNotMeasurable` (`ErrNotMeasurable`, net als `Dirty`).
+- [ ] **Step 1: Falende tests**: `TestStandCounts` met een fake `Runner` die porcelain-uitvoer ` M a\nA  b\n D c\n?? d\n` levert en `abc1234 feat: x` voor log (assert tellingen 1/1/1/1); `TestStandCleanIsMeasured` (lege uitvoer geeft `Measured == true`, alles 0); `TestStandGitErrorIsError`; `TestStandNoCommitHasEmptyLastCommit`; in `gitroutes_test.go` `TestGitRouteReturnsStand` (de route vult de nieuwe velden); in `nodeclient_test.go` `TestNodeClientStandOldServe` (antwoord zonder de velden geeft `Measured == false`); in `adapter_test.go` `TestAdapterStandOnSelfIsNotMeasurable` (`ErrNotMeasurable`, net als `Dirty`).
 - [ ] **Step 2: Run** `go test ./internal/workplace/... ./internal/nodeserve ./internal/nodeapi -run 'Stand|GitRoute' -v`. Verwacht FAIL.
-- [ ] **Step 3: Implementeer** de signaturen hierboven. `localGit.Stand` roept `Stand(ctx, l.run, l.path)` aan. De route roept `workplace.Stand` aan náást `Dirty` en `Unpushed`; een fout van `Stand` is voor de route geen reden om `Dirty` te weigeren: laat `Measured` uit en vul niets bij een fout van alleen `Stand`. Voeg `Stand` toe aan elke `GitMeter`-fake (`meterWP`).
+- [ ] **Step 3: Implementeer** de signaturen hierboven. `localGit.Stand` roept `ReadGitStand(ctx, l.run, l.path)` aan. De route roept `workplace.ReadGitStand` aan náást `Dirty` en `Unpushed`; een fout van `Stand` is voor de route geen reden om `Dirty` te weigeren: laat `Measured` uit en vul niets bij een fout van alleen `Stand`. Voeg `Stand` toe aan elke `GitMeter`-fake (`meterWP`).
 - [ ] **Step 4: Run** `go test ./internal/workplace/... ./internal/nodeserve ./internal/nodeapi -v`. Verwacht PASS.
 - [ ] **Step 5: Commit** `feat(workplace): git-stand van een worktree, ook via serve (#623)`
 
 ### Task 7: Apply leest de git-stand
 
 **Files:**
-- Modify: `internal/dispatch/apply.go` (`KindReturn`), nieuwe helper `ap.gitStand(ctx, a) *workplace.GitStand`
+- Modify: `internal/dispatch/apply.go` (`KindReturn`; nieuw veld `Env.Run workplace.Runner`, nil = `workplace.ExecRunner`), `internal/cli/tick.go` (zet `Env.Run` uit de runner van `tickEnv`), nieuwe helper `ap.gitStand(ctx, a) *workplace.GitStand`
 - Test: `internal/dispatch/apply_test.go`
 
 **Interfaces:**
 - Consumes: `Action.RunReturn` (Taak 5), `GitMeter.Stand` (Taak 6), `Env.Workplace(repo, node, profile)`.
-- Produces: `func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand`. Nil bij: `!a.RunReturn`, `a.Detail.Gone`, een open run zonder workspace, geen `GitMeter` op een node, of een fout (log één regel, nooit een fout die de post tegenhoudt). Voor self gebruikt hij `workplace.Stand` met de runner van de workspace-pad; zoek het pad op zoals `release` de open rij zoekt (`runs.Open`, daarna `Lookup` op het workplace).
+- Produces: `func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand`. Nil bij: `!a.RunReturn`, `a.Detail.Gone`, een open run zonder workspace, geen `GitMeter` op een node, of een fout (log één regel, nooit een fout die de post tegenhoudt). Voor self gebruikt hij `workplace.ReadGitStand` met `ap.env.Run` en het workspace-pad; zoek het pad op zoals `release` de open rij zoekt (`runs.Open`, daarna `Lookup` op het workplace).
 
-- [ ] **Step 1: Falende tests**: `TestApplyReturnedReadsGitStand` (fake workplace-`GitMeter` geeft `{Modified:3, Added:1, Measured:true, LastCommit:"abc1234 feat: x"}`; de gepost comment bevat `3 gewijzigd, 1 nieuw` en `abc1234 feat: x`); `TestApplyReturnedGitErrorPostsAnyway` (fout van `Stand` geeft `niet te lezen`, de comment komt er toch); `TestApplyReturnedNoRunReturnReadsNoGit` (een `reason_state_lost`-actie roept `Stand` niet aan en heeft geen `detail`); `TestApplyReturnedGoneReadsNoGit`.
+- [ ] **Step 1: Falende tests**: `TestApplyReturnedReadsGitStand` (fake workplace-`GitMeter` geeft `{Modified:3, Added:1, Measured:true, LastCommit:"abc1234 feat: x"}`; de gepost comment bevat `3 gewijzigd, 1 nieuw` en `abc1234 feat: x`); `TestApplyReturnedGitErrorPostsAnyway` (fout van `Stand` geeft `niet te lezen`, de comment komt er toch); `TestApplyReturnedNoRunReturnReadsNoGit` (een `reason_state_lost`-actie roept `Stand` niet aan en heeft geen `detail`); `TestApplyReturnedGoneReadsNoGit`; `TestApplyReturnedSelfReadsGitStandViaEnvRun` (self-run met een fake `Env.Run`: de GitMeter van de adapter is op self `ErrNotMeasurable`, dus self gaat altijd via `Env.Run`).
 - [ ] **Step 2: Run** `go test ./internal/dispatch -run 'ApplyReturned' -v`. Verwacht FAIL.
 - [ ] **Step 3: Implementeer** `gitStand` en roep hem vlak vóór `RenderDetail` aan in `KindReturn`.
 - [ ] **Step 4: Run** `go test ./internal/dispatch -v`. Verwacht PASS.
@@ -173,10 +177,10 @@
 - Test: `internal/dispatch/roborev_test.go`, `internal/dispatch/gather_test.go`, decide-golden
 
 **Interfaces:**
-- Produces: `forge.RoborevRound{SHA string; Findings []RoborevFinding}`, `forge.RoborevFinding{Path, Severity, Text string}`, `forge.PR.RoborevRounds []RoborevRound` (json `roborev_rounds,omitempty`); `func roborevRounds(comments []protocol.Comment) (rounds []forge.RoborevRound, readable bool)` in `roborev.go` (elk roborev-bot-comment met `roborev-pr-comment` dat `roborev.Classify` tot `done` parseert is één ronde, dezelfde SHA is één ronde, een comment die Classify niet als review herkent geeft `readable == false`); `func repeatedFindings(rounds []forge.RoborevRound, language string) (lines string, unreadable bool)`: bestanden met een bevinding in meer dan één ronde (een bevinding zonder path telt niet), per bestand één regel `<path> (<n> rondes): <severity> — <tekst>` met de eerste bevinding uit de laatste ronde waarin dat bestand er een had; samengevoegd, begrensd op `detailRoborevRunes`, met `… en <k> meer` als er meer zijn.
+- Produces: `forge.RoborevRound{SHA string; Findings []RoborevFinding}`, `forge.RoborevFinding{Path, Severity, Text string}`, `forge.PR.RoborevRounds []RoborevRound` (json `roborev_rounds,omitempty`) en `forge.PR.RoborevUnreadable bool` (json `roborev_unreadable,omitempty`; gather zet het als `roborevRounds` `readable == false` geeft; decide zet dan `Detail.RoborevUnreadable`); `func roborevRounds(comments []protocol.Comment) (rounds []forge.RoborevRound, readable bool)` in `roborev.go` (elk roborev-bot-comment met `roborev-pr-comment` dat `roborev.Classify` tot `done` parseert is één ronde, dezelfde SHA is één ronde, een comment die Classify niet als review herkent geeft `readable == false`); `func repeatedFindings(rounds []forge.RoborevRound, language string) (lines string, unreadable bool)`: bestanden met een bevinding in meer dan één ronde (een bevinding zonder path telt niet), per bestand één regel `<path> (<n> rondes): <severity> — <tekst>` met de eerste bevinding uit de laatste ronde waarin dat bestand er een had; samengevoegd, begrensd op `detailRoborevRunes`, met `… en <k> meer` als er meer zijn.
 - Consumes: `internal/roborev.Classify`, `Detail.Roborev` en `Detail.RoborevUnreadable` (Taak 5).
 
-- [ ] **Step 1: Falende tests**: `TestRoborevRoundsParsesEachReview`; `TestRoborevRoundsSameSHAIsOneRound`; `TestRoborevRoundsUnrecognisedReviewIsUnreadable` (Review Focus 4); `TestRepeatedFindingsCountsRoundsWithFindingInFile` (a.go in ronde 1, 2 en 4: `3 rondes`, tekst van ronde 4); `TestRepeatedFindingsIgnoresTextAndLine`; `TestRepeatedFindingsIgnoresPathless`; `TestRepeatedFindingsMoreThanFit` (`… en 2 meer`); `TestGatherFillsRoborevRounds` (alleen voor een `mergeCandidate`-PR op GitHub, zoals bij `roborevState`: geen extra `Comments`-aanroep); `TestDecideRoborevCeilingDetail` (golden: `reason_pr_roborev_ceiling` zet `Detail.Roborev`, een andere reden niet); `TestDecidePushRowCeilingHasOnlyRoborev` (een push-rij die via `pushOutcome` → `c.fixPR` het plafond raakt, krijgt alleen `Detail.Roborev`).
+- [ ] **Step 1: Falende tests**: `TestRoborevRoundsParsesEachReview`; `TestRoborevRoundsSameSHAIsOneRound`; `TestRoborevRoundsUnrecognisedReviewIsUnreadable` (Review Focus 4); `TestRepeatedFindingsCountsRoundsWithFindingInFile` (a.go in ronde 1, 2 en 4: `3 rondes`, tekst van ronde 4); `TestRepeatedFindingsIgnoresTextAndLine`; `TestRepeatedFindingsIgnoresPathless`; `TestRepeatedFindingsMoreThanFit` (`… en 2 meer`); `TestGatherFillsRoborevRounds` (ook: een onherkenbare review zet `PR.RoborevUnreadable`; alleen voor een `mergeCandidate`-PR op GitHub, zoals bij `roborevState`: geen extra `Comments`-aanroep); `TestDecideRoborevCeilingDetail` (golden; `PR.RoborevUnreadable` geeft `Detail.RoborevUnreadable`: `reason_pr_roborev_ceiling` zet `Detail.Roborev`, een andere reden niet); `TestDecidePushRowCeilingHasOnlyRoborev` (een push-rij die via `pushOutcome` → `c.fixPR` het plafond raakt, krijgt alleen `Detail.Roborev`).
 - [ ] **Step 2: Run** `go test ./internal/dispatch ./internal/forge -run 'Roborev|Repeated' -v`. Verwacht FAIL.
 - [ ] **Step 3: Implementeer** de signaturen. Gather hergebruikt `prc` uit dezelfde `f.Comments`-aanroep als `roborevState`.
 - [ ] **Step 4:** Werk de golden-fixtures bij waar `PR` een `roborev_rounds` krijgt. Run `go test ./internal/dispatch ./internal/forge ./internal/cli -v`. Verwacht PASS.
@@ -189,9 +193,9 @@
 - Test: `internal/dispatch/detail_test.go`
 
 **Interfaces:**
-- Consumes: `RenderDetail` (Taak 5). Produces: de constanten `detailRoborevRunes = 600` en `detailTotalRunes = 1500`.
+- Consumes: `RenderDetail` (Taak 5). Produces: niets nieuws aan constanten (die staan sinds Taak 3 in `detail.go`); de inkorting zelf.
 
-- [ ] **Step 1: Falende tests**: `TestRenderDetailTotalCapShrinksRoborevFirst` (laatste tekst 300 runes, roborev 600, `LastTool`/permissie 160 elk: het blok is ≤ 1500 runes, de laatste tekst staat er nog volledig, roborev is ingekort met `…`); `TestRenderDetailTotalCapThenLastText` (roborev helemaal weg en het blok nog te lang: de laatste tekst wordt ingekort); `TestRenderDetailMultibyteStaysValidUTF8` (Review Focus 5, meerbytetekens rond de grens, `utf8.ValidString`).
+- [ ] **Step 1: Falende tests**: `TestRenderDetailTotalCapShrinksRoborevFirst` (velden op hun maximum: laatste tekst 300, `LastTool` en permissie 160 elk, laatste commit 160, roborev 600, plus de labels; **bereken in de test eerst dat het ongekorte blok > 1500 runes is** en assert dan dat het resultaat ≤ 1500 is, de laatste tekst volledig staat en roborev met `…` is ingekort; een verkort cap-getal om de test groen te krijgen is niet toegestaan); `TestRenderDetailTotalCapThenLastText` (roborev helemaal weg en het blok nog te lang: de laatste tekst wordt ingekort); `TestRenderDetailMultibyteStaysValidUTF8` (Review Focus 5, meerbytetekens rond de grens, `utf8.ValidString`).
 - [ ] **Step 2: Run** `go test ./internal/dispatch -run 'RenderDetailTotal|Multibyte' -v`. Verwacht FAIL.
 - [ ] **Step 3: Implementeer** de inkorting in `RenderDetail`: eerst het roborev-veld, dan de laatste tekst, op runes, met `…`.
 - [ ] **Step 4: Run** `go test ./internal/dispatch -v`. Verwacht PASS.
@@ -201,7 +205,7 @@
 
 **Files:**
 - Modify: `docs/tick.md` (fix-pr-regel 13 rond regel 435: vorm van de prompt; *Afloop* rond regel 501: velden, volgorde, grenzen en `niet te lezen`; waar de `runs`-kolommen staan, of bij de fix-pr-claim, de kolom `cause`), `docs/workplace.md` (*Transcripten*: `LastTool`, `GitStand`)
-- Create: `changelog.d/issue-623-fix-pr-prompt-detail.md` (kopieer het front-matter-formaat van `changelog.d/fix-milestone-todo-regel.md`, `type: changed`, Nederlandse tekst)
+- Create: `changelog.d/issue-623-fix-pr-prompt-detail.md` (kopieer het front-matter-formaat van `changelog.d/fix-milestone-todo-regel.md`, `type: changed`, tekst in het Engels, zoals `docs/releasing.md` voorschrijft)
 
 - [ ] **Step 1:** Schrijf de docs en het fragment. Links in `.md` zijn relatief naar bestaande doelen.
 - [ ] **Step 2: Run** `go test ./... 2>&1 | tail -20`, `lighthouse imports check` en `go run ./cmd/lighthouse init --upgrade` (moet `No changes.` geven). Verwacht alles groen.
