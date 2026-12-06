@@ -209,12 +209,20 @@ describe('MilestonesView', () => {
     expect(within(row(`${A}#m2`)).getByTestId('outside-col').className).toBe(col.className)
   })
 
-  it('lists the open issues after "to do:" in block order, without outside blockers', () => {
+  it('has no "to do:" line while the blocks carry their numbers', () => {
+    const r = repo(A, [iss(1, 1), iss(2, 1)], [ms(1, 0, 2)])
+    view([r])
+    expect(blocks(`${A}#m1`).map((b) => b.textContent)).toEqual(['1', '2'])
+    expect(within(row(`${A}#m1`)).queryByTestId('todo-list')).toBeNull()
+  })
+
+  it('lists the open issues after "to do:" in block order, without outside blockers, once the blocks are too narrow for a number', () => {
     const r = repo(
       A,
       [iss(1, null), iss(2, 1, [[A, 1]]), iss(3, 1), iss(4, 1, [[A, 3]])],
       [ms(1, 0, 3)],
     )
+    barWidth = 60
     view([r])
     const list = within(row(`${A}#m1`)).getByTestId('todo-list')
     expect(list.textContent).toBe('to do:324')
