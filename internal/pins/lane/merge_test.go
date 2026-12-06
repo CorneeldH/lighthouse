@@ -92,7 +92,7 @@ func (u *upstream) commit(files map[string]string) string {
 func (u *upstream) clone(t *testing.T) pins.Clone {
 	t.Helper()
 	src := pins.NewGitSourceAt(func(repo string) string {
-		return "file:///" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(u.root, filepath.FromSlash(repo))), "/")
+		return fileURL(filepath.Join(u.root, filepath.FromSlash(repo)))
 	})
 	c, err := src.Clone(context.Background(), "o/r")
 	if err != nil {

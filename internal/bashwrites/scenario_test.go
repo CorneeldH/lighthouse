@@ -372,7 +372,7 @@ func TestScenarioCpPOverDirtyFileOfTheSameSize(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 	quiet(t, s.run("true"))
-	blocked(t, s.run("cp -p "+src+" a.sh"), shFinding("a.sh", filepath.Join(s.repo, "a.sh")))
+	blocked(t, s.run("cp -p "+filepath.ToSlash(src)+" a.sh"), shFinding("a.sh", filepath.Join(s.repo, "a.sh")))
 }
 
 func TestScenarioSpaceInPath(t *testing.T) {
@@ -497,7 +497,7 @@ func TestScenarioCallOutsideAnyRepoIsSilent(t *testing.T) {
 			if via == "cwd" {
 				quiet(t, s.call("ls", callOpts{cwd: sub}))
 			} else {
-				quiet(t, s.run("ls "+sub))
+				quiet(t, s.run("ls "+filepath.ToSlash(sub)))
 			}
 		})
 	}
@@ -580,7 +580,7 @@ func TestScenarioCommittedPathMissingOnDiskIsUnchecked(t *testing.T) {
 	s := newSess(t, false)
 	r := s.run(heredoc("x.sh", brokenSh) + "git add x.sh && git commit -qm x" +
 		" && git update-index --skip-worktree x.sh && rm x.sh\n")
-	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+filepath.Join(s.repo, "x.sh (in HEAD, not on disk)"))
+	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+filepath.Join(s.repo, "x.sh")+" (in HEAD, not on disk)")
 	eq(t, "pending", s.record(s.repo).pendingStrings(), []string{"x.sh"})
 }
 
@@ -652,7 +652,7 @@ func TestScenarioCommitThenSwitchBackIsNotSilent(t *testing.T) {
 	r := s.run("git switch -q -c feat && " + heredoc("bad.sh", brokenSh) +
 		"git add bad.sh && git commit -qm x && git switch -q main\n")
 	feat := rev(t, s.repo, "rev-parse", "feat")[:12]
-	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+filepath.Join(s.repo, "bad.sh (committed in ")+feat+", not on disk and not in HEAD)")
+	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+filepath.Join(s.repo, "bad.sh")+" (committed in "+feat+", not on disk and not in HEAD)")
 	note := "bash-write-check: " + s.repo + ": HEAD moved without a commit (checkout: moving from main to feat)"
 	blocked(t, s.run("git switch -q feat"), note+"\n\n"+shFinding("bad.sh", filepath.Join(s.repo, "bad.sh")))
 }

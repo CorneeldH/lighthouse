@@ -85,7 +85,7 @@ func (u *upstreamRepo) remove(subject, rel string) string {
 
 func (u *upstreamRepo) source() GitSource {
 	return &ghSource{base: func(repo string) string {
-		return "file:///" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(u.root, filepath.FromSlash(repo))), "/")
+		return fileURL(filepath.Join(u.root, filepath.FromSlash(repo)))
 	}}
 }
 
@@ -365,4 +365,9 @@ func TestClone_timesOutOnSilentRemote(t *testing.T) {
 	if d := (&ghSource{}).limit(); d != DefaultGitTimeout || d < time.Minute {
 		t.Errorf("default git time-out %s, want DefaultGitTimeout of minutes", d)
 	}
+}
+
+// fileURL is the file:// URL of a local path: three slashes, and `/` also on Windows.
+func fileURL(p string) string {
+	return "file:///" + strings.TrimPrefix(filepath.ToSlash(p), "/")
 }
