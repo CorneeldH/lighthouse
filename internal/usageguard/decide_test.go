@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 func TestUnreadablePayload(t *testing.T) {
@@ -524,7 +526,7 @@ func TestAlarmParksWithControllerReason(t *testing.T) {
 			if stand == "stop" && !strings.HasSuffix(dec.KeyAfter, "stop.s1."+testRun+".done") {
 				t.Errorf("KeyAfter = %q", dec.KeyAfter)
 			}
-			if m, _ := filepath.Glob(filepath.Join(d.Resume, "*.handoff.md")); len(m) != 0 {
+			if m, _ := dirglob.Glob(d.Resume, "*.handoff.md"); len(m) != 0 {
 				t.Errorf("handoff files: %v", m)
 			}
 		}
@@ -542,7 +544,7 @@ func TestWithoutSessionIDRunIDIsSession(t *testing.T) {
 	if m := readMarkerFile(t, d, testRun); m["session_id"] != testRun {
 		t.Errorf("session_id = %v", m["session_id"])
 	}
-	if m, _ := filepath.Glob(filepath.Join(d.Resume, "*.json")); len(m) != 1 || filepath.Base(m[0]) != testRun+".json" {
+	if m, _ := dirglob.Glob(d.Resume, "*.json"); len(m) != 1 || filepath.Base(m[0]) != testRun+".json" {
 		t.Errorf("markers = %v", m)
 	}
 }

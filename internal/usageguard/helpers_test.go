@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 )
 
@@ -77,7 +78,7 @@ func decideWith(c Context, d Dirs, o Options) (Decision, []string) {
 
 func doneKeys(t *testing.T, d Dirs) []string {
 	t.Helper()
-	m, err := filepath.Glob(filepath.Join(d.State, "*.done"))
+	m, err := dirglob.Glob(d.State, "*.done")
 	if err != nil {
 		t.Fatal(err)
 	}

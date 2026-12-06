@@ -11,12 +11,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 // markers lists the marker files in dir.
 func markers(t *testing.T, dir string) []string {
 	t.Helper()
-	found, err := filepath.Glob(filepath.Join(dir, "layer2-failed-*"))
+	found, err := dirglob.Glob(dir, "layer2-failed-*")
 	if err != nil {
 		t.Fatal(err)
 	}
