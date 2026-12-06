@@ -502,7 +502,7 @@ Apply voert de uitkomst uit. `repost` post de body van de notitie en sluit niets
 `close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Een
 teruggave uit de run-uitkomsten (regels 5-19, via `runCtx.returned`) met een gelezen transcript zet
 de laatste assistent-tekst van de run in het codeblok (`detail`; witruimte samengevoegd, ten hoogste
-300 tekens, regels van ten hoogste 100), alleen als die tekst van op of na `started_at` is: een
+300 tekens, op woordgrenzen afgebroken rond 100 tekens per regel; een langer woord staat ongebroken op een eigen regel), alleen als die tekst van op of na `started_at` is: een
 hervatte run deelt sessie en transcript met een eerdere run. Met `[dispatch] transcript_url` staat er
 direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
 Teruggaven buiten de run-uitkomsten (startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting)
