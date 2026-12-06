@@ -38,7 +38,8 @@ var startCollector = func(root string) error {
 // TelemetryCollect is the SessionStart hook that notes the installed versions for the session
 // in its sidecar file and starts the collector in the background. It never blocks (code 0),
 // never opens the database and never shows an error in the session: a failure is one line in
-// <state>/telemetry/hook.log. In a controller run (LIGHTHOUSE_CONTROLLER_RUN) and with
+// <state>/telemetry/hook.log. A controller run (LIGHTHOUSE_CONTROLLER_RUN) writes its sidecar
+// and log line in collect.RunDir instead. In a controller run and with
 // LIGHTHOUSE_TELEMETRY_COLLECT=off it writes the sidecar but starts no collector.
 func TelemetryCollect(_ context.Context, root string, _ string, p hook.Payload) hook.Result {
 	if p.SessionID == "" {
@@ -48,12 +49,20 @@ func TelemetryCollect(_ context.Context, root string, _ string, p hook.Payload) 
 	if err != nil {
 		return hook.Result{}
 	}
+	// A controller run can write only in its own run dir: the devcontainer mounts the rest of
+	// the state dir read-only, and a sidecar or log line there would fail without a trace.
+	controllerRun := os.Getenv("LIGHTHOUSE_CONTROLLER_RUN") != ""
+	logPath := filepath.Join(state, "telemetry", "hook.log")
+	appendSidecar := collect.AppendSidecar
+	if controllerRun {
+		logPath = filepath.Join(collect.RunDir(state, p.SessionID), "telemetry-hook.log")
+		appendSidecar = collect.AppendRunSidecar
+	}
 	logLine := func(msg string) {
-		dir := filepath.Join(state, "telemetry")
-		if os.MkdirAll(dir, 0o700) != nil {
+		if os.MkdirAll(filepath.Dir(logPath), 0o700) != nil {
 			return
 		}
-		f, err := os.OpenFile(filepath.Join(dir, "hook.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			return
 		}
@@ -68,11 +77,11 @@ func TelemetryCollect(_ context.Context, root string, _ string, p hook.Payload) 
 	} else {
 		obs.PackVersion = m.Version
 	}
-	if err := collect.AppendSidecar(state, p.SessionID, obs); err != nil {
+	if err := appendSidecar(state, p.SessionID, obs); err != nil {
 		logLine("sidecar: " + err.Error())
 	}
 
-	if os.Getenv("LIGHTHOUSE_CONTROLLER_RUN") != "" || os.Getenv("LIGHTHOUSE_TELEMETRY_COLLECT") == "off" {
+	if controllerRun || os.Getenv("LIGHTHOUSE_TELEMETRY_COLLECT") == "off" {
 		return hook.Result{}
 	}
 	start := startCollector

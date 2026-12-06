@@ -21,6 +21,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/transcript"
 	"github.com/CorneeldH/lighthouse/internal/transcripts"
@@ -220,6 +221,19 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 			sum.addf("would collect %s as %s", f.Path, out.Kind)
 		default:
 			sum.addf("%s %s", out.Kind, f.Path)
+		}
+	}
+	if !opts.DryRun {
+		// A row from before its model had a price, whose transcript may be gone by now.
+		n, err := telemetry.RepriceUsage(ctx, st.DB)
+		if err != nil {
+			return sum, err
+		}
+		switch {
+		case n == 1:
+			sum.addf("repriced 1 usage row")
+		case n > 1:
+			sum.addf("repriced %d usage rows", n)
 		}
 	}
 	if sum.Failed > 0 {

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 // canaryCase is the canary.json of a fixture: what the turn touched, what the hook must answer
@@ -134,7 +136,7 @@ func fakePython(t *testing.T, dir string, dists []fakeDist) {
 	t.Helper()
 	needTool(t, "uv")
 	mustRun(t, dir, nil, "uv", "venv", "--quiet", ".venv")
-	matches, err := filepath.Glob(filepath.Join(dir, ".venv", "lib", "python*", "site-packages"))
+	matches, err := dirglob.Glob(dir, ".venv/lib/python*/site-packages")
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("site-packages of the venv: %v %v", matches, err)
 	}

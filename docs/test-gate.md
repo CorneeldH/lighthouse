@@ -143,3 +143,15 @@ en dat blijft staan. Geef daarom `--basetemp` mee in `[test_gate] command`:
 [test_gate]
 command = 'uv run pytest -q --basetemp="$LIGHTHOUSE_GATE_TMP"'
 ```
+
+## Pytest dat `uv run` niet vindt
+
+Het Python-pakket zet `[test_gate] command = "uv run pytest -q"`. Dat draait alleen als
+`pyproject.toml` pytest declareert in `[project] dependencies` of in een dependency-groep die
+`uv run` standaard installeert (`dev`, of wat `[tool.uv] default-groups` noemt). Staat pytest
+alleen in een andere groep of een extra, of installeert nox of tox het in een eigen omgeving,
+dan faalt de gate bij elke commit met `Failed to spawn: pytest`.
+
+`lighthouse init` waarschuwt daarvoor op stderr, en noemt een commando dat wel draait: met
+`--group <groep>`, `--extra <extra>` of `--with pytest`. De waarschuwing blokkeert niets en
+zwijgt in een uv-workspace-root, waar de leden pytest op hun eigen manier kunnen meenemen.

@@ -20,6 +20,9 @@ interface ToolbarProps {
   selected: Set<string>
   onToggleRepo: (slug: string) => void
   legend: LegendItem[]
+  milestoneChips: LegendItem[]
+  milestoneSelected: ReadonlySet<string>
+  onToggleMilestone: (key: string) => void
   msOrder: 'computed' | 'priority'
   onMsOrder: (o: 'computed' | 'priority') => void
   depsOrder: DepsOrder
@@ -54,6 +57,7 @@ const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
   { id: 'milestones', label: 'Milestones' },
   { id: 'backlog', label: 'Backlog' },
+  { id: 'status', label: 'Status' },
 ]
 
 // The computed order sorts on % done; its button shows only the sign, its name says it in full.
@@ -76,6 +80,9 @@ export function Toolbar({
   selected,
   onToggleRepo,
   legend,
+  milestoneChips,
+  milestoneSelected,
+  onToggleMilestone,
   msOrder,
   onMsOrder,
   depsOrder,
@@ -157,6 +164,27 @@ export function Toolbar({
           })}
         </div>
       </div>
+      {view === 'status' && (
+        <div role="group" aria-label="Milestone filter" className="flex flex-wrap gap-2">
+          {milestoneChips.map((c) => {
+            const on = milestoneSelected.has(c.key)
+            return (
+              <button
+                key={c.key}
+                type="button"
+                aria-pressed={on}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-medium ${
+                  on ? 'border-lh-navy bg-lh-navy text-white' : 'border-border bg-card text-muted-foreground'
+                }`}
+                onClick={() => onToggleMilestone(c.key)}
+              >
+                <i aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: c.color }} />
+                {c.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className={HEADING}>Milestones</span>

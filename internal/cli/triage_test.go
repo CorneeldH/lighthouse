@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -1127,7 +1128,7 @@ func TestTriageSkipsWithoutRouteSkill(t *testing.T) {
 	if got := fx.judge.called(); len(got) != 0 {
 		t.Errorf("judged %v, want none", got)
 	}
-	if left, _ := filepath.Glob(filepath.Join(tmp, "lighthouse-triage-*")); len(left) != 0 {
+	if left, _ := dirglob.Glob(tmp, "lighthouse-triage-*"); len(left) != 0 {
 		t.Errorf("exports left after the skip: %q", left)
 	}
 }

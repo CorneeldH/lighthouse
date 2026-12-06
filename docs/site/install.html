@@ -94,8 +94,8 @@ mkdir -p ~/.local/bin &amp;&amp; mv lighthouse_darwin_amd64 ~/.local/bin/lightho
   <details class="platform" data-platform="windows-amd64">
     <summary>Windows</summary>
     <p class="platform-intro">Claude Code runs the hooks in Git Bash, so install
-    <a href="https://gitforwindows.org/">Git for Windows</a> first. Put <code>lighthouse.exe</code> in a
-    folder on your <code>PATH</code> and restart Claude Code. Working inside WSL? Use the Linux x86-64
+    <a href="https://gitforwindows.org/">Git for Windows</a> first. Put <code>lighthouse.exe</code> in
+    <code>%USERPROFILE%\.local\bin</code> (create it), add that folder to your user <code>PATH</code> and restart Claude Code. Working inside WSL? Use the Linux x86-64
     block there instead. In PowerShell:</p>
 <pre><code>&amp; {
   $ErrorActionPreference = "Stop"
@@ -114,7 +114,7 @@ mkdir -p ~/.local/bin &amp;&amp; mv lighthouse_darwin_amd64 ~/.local/bin/lightho
 
   <p class="other-routes">Or install with Go,
   <code>go install github.com/CorneeldH/lighthouse/cmd/lighthouse@latest</code>, which puts the
-  binary in <code>~/go/bin</code>, or build it from a clone. Release tags from the next release
+  binary in <code>$(go env GOPATH)/bin</code> (usually <code>~/go/bin</code>; set <code>GOBIN=~/.local/bin</code> for one directory), or build it from a clone. Release tags from the next release
   on carry the web UI; <code>@main</code> and older tags serve a placeholder instead. A build from <code>main</code> or
   from a clone reports version <code>dev</code>, and <code>lighthouse init</code> writes that
   version into <code>.lighthouse/manifest.toml</code>, so install a tag for a repository you

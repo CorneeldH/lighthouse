@@ -14,7 +14,8 @@ import (
 // the resumed agent runs, the tick does not hand the run back on reason_no_handoff; once its
 // second notification ends it, a session without handoff, question or PR is handed back as
 // before. The input is the done-background-pending fixture with its transcript replaced, and
-// the second case must equal done-no-handoff.
+// the second case must equal done-no-handoff, with the transcript's last text as the return's
+// detail (#624).
 func TestDecideResumedSubagent(t *testing.T) {
 	fixtures := decideFixtures(t)
 	cases := []struct {
@@ -22,7 +23,7 @@ func TestDecideResumedSubagent(t *testing.T) {
 		want       []Action
 	}{
 		{"background-resumed", []Action{}},
-		{"background-resumed-ended", fixtures["done-no-handoff"].Want},
+		{"background-resumed-ended", withDetail(fixtures["done-no-handoff"].Want, "Task 3 fixed.")},
 	}
 	for _, c := range cases {
 		t.Run(c.transcript, func(t *testing.T) {
@@ -42,6 +43,17 @@ func TestDecideResumedSubagent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withDetail is want with detail on its return actions.
+func withDetail(want []Action, detail string) []Action {
+	out := append([]Action(nil), want...)
+	for i := range out {
+		if out[i].Kind == KindReturn {
+			out[i].Detail = detail
+		}
+	}
+	return out
 }
 
 // TestDecideUnmeasurableTranscript is run 19 of #514: a run in a kenn-forge container whose

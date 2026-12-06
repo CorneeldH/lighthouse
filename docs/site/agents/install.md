@@ -72,8 +72,10 @@ Report what you found to the user in one block. Then go to the choices.
 
 ## Choices
 
-The order is: choice 1, then [Install the binary](#install-the-binary), then [History](#history),
-then choices 2 to 5, 8 and 9, in order. Skip a choice that does not apply. Choices 6 and 7 depend
+The order is: first read [Your setup](#your-setup) to decide whether this machine is the one where
+lighthouse belongs (a Windows laptop with Claude Code on the server is not), then choice 1, then
+[Install the binary](#install-the-binary), then [History](#history), then choices 2 to 5, 8 and 9,
+in order. Skip a choice that does not apply. Choices 6 and 7 depend
 on what `init` proposes: ask them after the dry run, in step 2 of
 [Run lighthouse init](#run-lighthouse-init). History needs the binary, so ask choice 1 first and
 install the binary before you ask the others.
@@ -81,7 +83,7 @@ install the binary before you ask the others.
 | # | Choice | Options, recommended first | Notes |
 |---|---|---|---|
 | 1 | Download the binary to `~/.local/bin` | yes · no, I install it myself | Ask only if `lighthouse` is not on the `PATH`. On "no", wait until it is. |
-| 2 | Each missing requirement | the user installs it · skip it | Name the install command for this OS. Run it only after a yes, and never with `sudo`. |
+| 2 | Each missing requirement | the user installs it · skip it | Find the command for this OS in [Install the core tools](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#install-the-core-tools), instead of making one up. Run it only after a yes, and never with `sudo`. |
 | 3 | Superpowers | yes · no | Without Superpowers, 10 lighthouse skills cannot hand off. Name the install command from the Superpowers README (<https://github.com/obra/superpowers>); the user runs it, or approves that you do. |
 | 4 | Codex for the adversarial reviews | yes, if the user has a subscription · no | Without `codex`, the two reviews stop with `CODEX_MISSING`. |
 | 5a | Language of issues, PRs and commits (`[project] language`) | `nl` or `en`: recommend the language the user speaks with you now, and `en` for any other language | These are the only two values; any other is an error. |
@@ -180,6 +182,31 @@ A user who works in WSL installs inside WSL with the Linux x86-64 block instead.
 Then run `lighthouse --help` and `lighthouse init --help`, and hold this guide to them (see
 [Ground rules](#ground-rules)). Go on with [History](#history), then ask choices 2 to 5, 8 and 9
 from [Choices](#choices).
+
+## Your setup
+
+Read this before choice 1: lighthouse belongs on the machine where Claude Code runs and the hooks
+run. Recognise the setup from the `uname -sm` of [Look first](#look-first):
+
+- `Linux` with `$SSH_CONNECTION` set: a Linux server that the user works on over SSH. Install here.
+  The hooks run on this server. What the server must provide is in
+  [host-assumptions.md](https://github.com/CorneeldH/lighthouse/blob/main/docs/host-assumptions.md).
+- `MINGW64_NT-…`: native Windows in Git Bash. Install here, with the Windows block of
+  [Install the binary](#install-the-binary).
+- `Linux` with `microsoft` in `/proc/version`: WSL. Install inside WSL, with the Linux block.
+- A Windows laptop that only connects to a server over SSH or VS Code Remote: ask the user where
+  Claude Code runs. If it runs on the server, install on the server and not on the laptop; stop
+  here and let the user start you there. Details per route are in
+  [Your setup](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#your-setup).
+
+Without Tailscale, kenn-forge or a dispatcher there is nothing extra to do: `init` reports
+`host.toml not proposed` and goes on. Write no `host.toml` yourself; if the user wants one, point to
+[A host.toml without Tailscale](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#a-hosttoml-without-tailscale).
+
+For a missing tool, name only the package manager of the OS (`apt` on Debian and Ubuntu, `brew` on
+macOS, `winget` on Windows) and point to
+[Install the core tools](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#install-the-core-tools)
+for the commands. Install nothing without a yes (see [Ground rules](#ground-rules)).
 
 ## History
 

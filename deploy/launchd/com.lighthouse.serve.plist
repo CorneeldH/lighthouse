@@ -18,7 +18,7 @@
   <string>com.lighthouse.serve</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/USERNAME/go/bin/lighthouse</string>
+    <string>/Users/USERNAME/.local/bin/lighthouse</string>
     <string>serve</string>
     <string>--addr</string>
     <string>127.0.0.1:8127</string>

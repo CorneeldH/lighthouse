@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 )
@@ -121,7 +122,7 @@ func TestGatePushFallbackRunsClaude(t *testing.T) {
 	if a := gateField(t, out, "agent"); a != "claude-code" {
 		t.Fatalf("agent %v", a)
 	}
-	if entries, _ := filepath.Glob(filepath.Join(r.stateDir(), "*.json")); len(entries) != 0 {
+	if entries, _ := dirglob.Glob(r.stateDir(), "*.json"); len(entries) != 0 {
 		t.Fatalf("state files written: %v", entries)
 	}
 }

@@ -25,13 +25,13 @@ func TestRenderStartedFields(t *testing.T) {
 }
 
 func TestRenderReturnedDetail(t *testing.T) {
-	got := RenderReturned("two  words\nhere", testSession, "out ``` <sub>x</sub>\n", "en")
+	got := RenderReturned("two  words\nhere", testSession, "", "out ``` <sub>x</sub>\n", "en")
 	want := "🤖 Returned\nreason: two words here\nsession: " + testSession +
 		"\n\n```\nout ''' &lt;sub&gt;x</sub>\n```\n\n<sub>session " + testSession + "</sub>"
 	if got != want {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
-	bare := RenderReturned("why", "", "", "en")
+	bare := RenderReturned("why", "", "", "", "en")
 	if bare != "🤖 Returned\nreason: why" {
 		t.Errorf("without session and detail = %q", bare)
 	}
@@ -59,7 +59,7 @@ func TestParseHeaderOfRendered(t *testing.T) {
 			{KindStarted, RenderStarted(Started{Session: testSession, Worktree: "w", Command: "c", Start: "s"}, language)},
 			{KindResumed, RenderResumed(testSession, 7, language)},
 			{KindDone, RenderDone(testSession, "u", "n", language)},
-			{KindReturned, RenderReturned("r", testSession, "d", language)},
+			{KindReturned, RenderReturned("r", testSession, "", "d", language)},
 			{KindQuestion, RenderQuestion(meta, fields, language)},
 		} {
 			header, ok := ParseHeader(c.body)
@@ -91,5 +91,19 @@ func TestRenderParked(t *testing.T) {
 	}
 	if h, ok := ParseHeader(RenderParked([]string{"o/r#5"}, "en")); !ok || h.Kind != KindParked || h.Session != "" {
 		t.Errorf("en: ParseHeader = %+v, %v", h, ok)
+	}
+}
+
+func TestRenderReturnedTranscript(t *testing.T) {
+	url := "http://av.test/sessions/" + testSession
+	got := RenderReturned("why", testSession, url, "d", "en")
+	want := "🤖 Returned\nreason: why\nsession: " + testSession + "\ntranscript: " + url +
+		"\n\n```\nd\n```\n\n<sub>session " + testSession + "</sub>"
+	if got != want {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	h, ok := ParseHeader(got)
+	if !ok || h.Fields["reason"] != "why" || h.Fields["transcript"] != url || h.Session != testSession {
+		t.Errorf("ParseHeader = %+v, %v", h, ok)
 	}
 }

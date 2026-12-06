@@ -1,7 +1,7 @@
 import { type JSX, type MouseEvent, useMemo, useRef, useState } from 'react'
-import type { GNode, NodeKey } from '@/lib/priorities/derive'
+import { type NodeKey, depsInView } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
-import { COL_GAP, NODE_W, edgePath, layoutGraph } from './layout'
+import { COL_GAP, NODE_W, edgePath, layoutGraph, orderKey } from './layout'
 import { NodeCard } from './NodeCard'
 import type { ViewProps } from './types'
 
@@ -23,36 +23,30 @@ function reach(start: NodeKey, next: Map<NodeKey, NodeKey[]>): Set<NodeKey> {
   return seen
 }
 
-export function DepsView({ graph, selected, colors, depsOrder }: ViewProps): JSX.Element {
+export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProps): JSX.Element {
   const [hover, setHover] = useState<NodeKey | null>(null)
   const [pinned, setPinned] = useState<NodeKey | null>(null)
   const pointer = useRef('mouse')
 
   const model = useMemo(() => {
     const all = [...graph.nodes.values()]
-    const related = new Set<NodeKey>()
-    for (const e of graph.edges) {
-      related.add(e.from)
-      related.add(e.to)
-    }
-    const inView = (n: GNode) => selected.has(n.repo) && !n.external
+    const { related, blockedExternal: waiting } = depsInView(repos, graph, selected)
+    const inView = new Set(related.map((n) => n.key))
     // Dependents come from the filtered repos only; their blockers come along wherever they live.
-    const edges = graph.edges.filter((e) => {
-      const to = graph.nodes.get(e.to)
-      return to !== undefined && inView(to)
-    })
-    const shown = new Set<NodeKey>(all.filter((n) => inView(n) && related.has(n.key)).map((n) => n.key))
+    const edges = graph.edges.filter((e) => inView.has(e.to))
+    const shown = new Set<NodeKey>(inView)
     for (const e of edges) shown.add(e.from)
     const nodes = all.filter((n) => shown.has(n.key))
-    const loose = all.filter((n) => inView(n) && !related.has(n.key))
+    const key = orderKey(depsOrder ?? 'crossings')
+    const blockedExternal = [...waiting].sort((a, b) => key(a, b) || a.number - b.number)
     const down = new Map<NodeKey, NodeKey[]>()
     const up = new Map<NodeKey, NodeKey[]>()
     for (const e of edges) {
       down.set(e.from, [...(down.get(e.from) ?? []), e.to])
       up.set(e.to, [...(up.get(e.to) ?? []), e.from])
     }
-    return { nodes, edges, loose, down, up, laid: layoutGraph(nodes, edges, depsOrder) }
-  }, [graph, selected, depsOrder])
+    return { nodes, edges, blockedExternal, down, up, laid: layoutGraph(nodes, edges, depsOrder) }
+  }, [graph, repos, selected, depsOrder])
 
   const focus = pinned ?? hover
   const chain = useMemo(
@@ -62,7 +56,7 @@ export function DepsView({ graph, selected, colors, depsOrder }: ViewProps): JSX
   const prefix = selected.size > 1
   const pos = new Map(model.laid.nodes.map((n) => [n.key, n]))
   const depths = [...new Set(model.nodes.map((n) => n.depth))].sort((a, b) => a - b)
-  const { loose } = model
+  const { blockedExternal } = model
 
   const onClick = (e: MouseEvent, key: NodeKey) => {
     e.stopPropagation()
@@ -158,27 +152,29 @@ export function DepsView({ graph, selected, colors, depsOrder }: ViewProps): JSX
           </div>
         </div>
       )}
-      <div className="border-t border-border pt-3">
-        <h4 className="mb-2 text-[13px] font-semibold">No open dependencies ({loose.length})</h4>
-        <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fill, ${NODE_W}px)` }}>
-          {loose.map((n) => {
-            const color = n.milestone ? (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
-            return (
-              <NodeCard
-                key={n.key}
-                node={n}
-                color={color}
-                grey={false}
-                label={prefix ? `${n.repo} ${n.number}` : String(n.number)}
-                testId={`loose-${n.key}`}
-                dimmed={false}
-                highlighted={false}
-                depsOrder={depsOrder}
-              />
-            )
-          })}
+      {blockedExternal.length > 0 && (
+        <div className="border-t border-border pt-3">
+          <h4 className="mb-2 text-[13px] font-semibold">Blocked external ({blockedExternal.length})</h4>
+          <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fill, ${NODE_W}px)` }}>
+            {blockedExternal.map((n) => {
+              const color = n.milestone ? (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
+              return (
+                <NodeCard
+                  key={n.key}
+                  node={n}
+                  color={color}
+                  grey={false}
+                  label={prefix ? `${n.repo} ${n.number}` : String(n.number)}
+                  testId={`blocked-external-${n.key}`}
+                  dimmed={false}
+                  highlighted={false}
+                  depsOrder={depsOrder}
+                />
+              )
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

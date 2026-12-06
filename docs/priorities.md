@@ -45,9 +45,9 @@ met de queries waar ze over gingen.
 
 ## Wat het tabblad toont
 
-`lighthouse serve` toont naast de overview een tabblad Priorities (`#priorities`) met drie
+`lighthouse serve` toont naast de overview een tabblad Priorities (`#priorities`) met vier
 weergaven: een afhankelijkhedengraaf van open issues, een milestone-weergave met voortgang
-(`Done` van `Done + Open`, waarbij `Open` het aantal open issues is uit de lijst open issues van `Planning.Issues`, per milestone geteld) en een weergave Backlog met de open issues zonder milestone, of in een gesloten milestone. Elke regel van Backlog heeft een statusblokje (de zes toestanden, in de kleur van de milestone of grijs), het nummer, de titel en, waar het past, de relatie (`blocks <nr>` of `waits on <nr>`) en `<milestonetitel> · closed`. Een bewaarde oude voorkeur voor de tab *Without milestone* opent Backlog. De server bouwt de
+(`Done` van `Done + Open`, waarbij `Open` het aantal open issues is uit de lijst open issues van `Planning.Issues`, per milestone geteld) en een weergave Backlog met de open issues zonder milestone, of in een gesloten milestone. Elke regel van Backlog heeft een statusblokje (de vijf toestanden, met het kruis bij een blokkade, in de kleur van de milestone of grijs), het nummer, de titel en, waar het past, de relatie (`blocks <nr>` of `waits on <nr>`) en `<milestonetitel> · closed`. Een bewaarde oude voorkeur voor de tab *Without milestone* opent Backlog. De vierde weergave, *Status*, is een kanban met een kolom per toestand, van links naar rechts: needs mind, to do, active, needs hands, done. *Blocked* is geen kolom: een geblokkeerd issue staat in de kolom van zijn toestand, met het kruis over het statusblokje en eronder waarop het wacht: `waits on <nr>` (de laagste open blocker, zonder `#`), `waits: external` bij `blocked_external`, of `waits: issue` bij een `blocked_issue` zonder `blocked_by`-relatie (GitLab Free). Elke kaart heeft een kleurstrook in de kleur van de milestone (grijs voor een issue zonder milestone of in een gesloten milestone), het nummer (onderstreept bij needs mind en needs hands), de titel en, alleen bij een lopende run of status Controller, het label `controller`, of bij status In progress het label `interactive`. Binnen een kolom staan de kaarten op prio-gewicht aflopend en dan op nummer oplopend; de kolom *done* bevat alleen gesloten issues van open milestones en staat op nummer aflopend en toont er 5, met een knop `+ N more` voor de rest. Een filter met een chip per milestone, plus *Without milestone*, bepaalt welke issues in beeld zijn; de keuze staat per browser in `localStorage` onder `lighthouse.priorities`, veld `milestones`. Het getal op de tab is het aantal open issues in beeld, zonder de kolom *done*. De server bouwt de
 gegevens in een eigen refresher, los van de overview, elke **300 s** (`PrioritiesInterval`) en
 levert ze op `/api/priorities`. De pagina leest, op één plek na: de rang van een milestone
 (zie het volgende kopje).
@@ -126,8 +126,13 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   legenda heeft drie koppen: *Milestones*, *Progress* (to do, active, done) en *Labels* (needs
   mind, blocked, needs hands). De kleurstrook links is altijd effen in de kleur van de milestone.
   Een externe kaart (andere repo of buiten het filter) heeft geen statusblokje en een doorgetrokken
-  grijze rand. Issues zonder afhankelijkheden staan als dezelfde kaart in een raster onder de graaf.
-  Zie de [spec](developer/planning/specs/2026-11-24-statusmodel-mind-hands-design.md).
+  grijze rand. Zie de [spec](developer/planning/specs/2026-11-24-statusmodel-mind-hands-design.md).
+- **Blocked external.** Onder de graaf staat het blok *Blocked external (n)*: elk open issue in
+  beeld (filter op repo) dat de markering `blocked_external` draagt en geen edge in de getoonde
+  graaf heeft, als dezelfde kaart in een raster, in de volgorde van de gekozen sortering en daarna
+  op nummer. De markering komt uit `labels` per as van `/api/priorities`. Een issue met
+  `blocked_external` én een edge staat alleen in de graaf. Zonder zulke issues is er geen blok. Een
+  los issue zonder die markering staat niet op deze tab: dat zie je op *Status* en *Backlog*.
 - **Bergop / bergaf.** Een actief issue is bergop als de fase van zijn run een van
   `brainstorming`, `start-issue`, `spec-review`, `writing-plans` of `plan-review` is: het
   denkwerk vóór de uitvoering. Elke andere fase, of een issue dat alleen op het bord actief is,

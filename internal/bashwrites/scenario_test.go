@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
@@ -295,7 +296,7 @@ func quiet(t *testing.T, r postResult) {
 
 func (s *sess) dropMarkers() {
 	s.t.Helper()
-	files, _ := filepath.Glob(filepath.Join(s.state(), "*.json"))
+	files, _ := dirglob.Glob(s.state(), "*.json")
 	dropped := 0
 	for _, f := range files {
 		if filepath.Base(f) != "ledger.json" {

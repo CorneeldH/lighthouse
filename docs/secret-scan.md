@@ -187,7 +187,7 @@ WorkingDirectory=%h/repositories/lighthouse
 EnvironmentFile=%h/.config/lighthouse/checkpoint-push.env
 Environment=PATH=%h/.local/bin:%h/go/bin:/usr/local/bin:/usr/bin:/bin
 Environment=GIT_TERMINAL_PROMPT=0
-ExecStart=%h/go/bin/lighthouse checkpoint-scan push --report-rss https://github.com/CorneeldH/lighthouse-checkpoints.git
+ExecStart=%h/.local/bin/lighthouse checkpoint-scan push --report-rss https://github.com/CorneeldH/lighthouse-checkpoints.git
 TimeoutStartSec=30min
 ```
 
@@ -214,12 +214,12 @@ WantedBy=timers.target
   beperkt. Niet de keyring: `gh` leest daar zijn token uit, en die is in een user-service zonder
   ingelogde desktop op slot. `gh auth git-credential` geeft `GH_TOKEN` voorrang.
 - `Environment=PATH`: systemd geeft een user-unit een kaal `PATH`. `gitleaks` staat in
-  `~/.local/bin` en `lighthouse` in `~/go/bin`; de pre-push-hook die `git push` draait, vindt
+  `~/.local/bin` en `lighthouse` ook; de pre-push-hook die `git push` draait, vindt
   `lighthouse` alleen zo; `git`, `systemctl`, `systemd-run` en `choom` in `/usr/bin`. Ontbreekt een van
   die laatste drie, dan draait de scan zonder geheugenplafond (`no memory ceiling`).
 - `GIT_TERMINAL_PROMPT=0`: bij een ontbrekend token faalt `git push` met exitcode 2, in plaats
   van op een prompt te wachten die niemand beantwoordt.
-- `ExecStart`: een absoluut pad naar `lighthouse` (`%h/go/bin`, zoals `install.md`); dat
+- `ExecStart`: een absoluut pad naar `lighthouse` (`%h/.local/bin`, zoals `install.md`); dat
   is ook de enige plek waar de unit de binary zoekt. `--report-rss` zet de piek-RSS per batch in de
   journal.
 - Geen `SuccessExitStatus`: exitcode 1 (er zijn vuile refs vastgehouden) zet de unit op

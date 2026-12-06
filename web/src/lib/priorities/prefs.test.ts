@@ -8,24 +8,24 @@ afterEach(() => {
 
 describe('prefs', () => {
   it('returns the defaults when nothing is stored', () => {
-    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio' })
+    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null })
   })
 
   it('round-trips view and repos', () => {
-    savePrefs({ view: 'milestones', repos: ['a/x'], msOrder: 'priority', depsOrder: 'prio' })
-    expect(loadPrefs()).toEqual({ view: 'milestones', repos: ['a/x'], msOrder: 'priority', depsOrder: 'prio' })
+    savePrefs({ view: 'milestones', repos: ['a/x'], msOrder: 'priority', depsOrder: 'prio', milestones: null })
+    expect(loadPrefs()).toEqual({ view: 'milestones', repos: ['a/x'], msOrder: 'priority', depsOrder: 'prio', milestones: null })
   })
 
   it('falls back to the defaults on garbage or an unknown view', () => {
     localStorage.setItem('lighthouse.priorities', '{nope')
-    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio' })
+    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null })
     localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'zzz', repos: 'x' }))
-    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio' })
+    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null })
   })
 
   it('falls back to computed for an unknown msOrder and keeps a valid view', () => {
     localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'milestones', msOrder: 'zzz' }))
-    expect(loadPrefs()).toEqual({ view: 'milestones', repos: null, msOrder: 'computed', depsOrder: 'prio' })
+    expect(loadPrefs()).toEqual({ view: 'milestones', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null })
   })
 
   it('does not throw when localStorage throws', () => {
@@ -35,8 +35,8 @@ describe('prefs', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('denied')
     })
-    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio' })
-    expect(() => savePrefs({ view: 'backlog', repos: null, msOrder: 'computed', depsOrder: 'prio' })).not.toThrow()
+    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null })
+    expect(() => savePrefs({ view: 'backlog', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null })).not.toThrow()
   })
 
   it('opens Backlog for a stored view "unassigned"', () => {
@@ -55,7 +55,7 @@ describe('prefs', () => {
 
   it('een opgeslagen weight of crossings wordt teruggelezen', () => {
     for (const depsOrder of ['weight', 'crossings'] as const) {
-      savePrefs({ view: 'deps', repos: null, msOrder: 'computed', depsOrder })
+      savePrefs({ view: 'deps', repos: null, msOrder: 'computed', depsOrder, milestones: null })
       expect(loadPrefs().depsOrder).toBe(depsOrder)
     }
   })
@@ -74,5 +74,26 @@ describe('prefs', () => {
       throw new Error('denied')
     })
     expect(loadPrefs().depsOrder).toBe('prio')
+  })
+
+  it('keeps a stored view "status"', () => {
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status' }))
+    expect(loadPrefs().view).toBe('status')
+  })
+
+  it('defaults the milestone filter to null (all on)', () => {
+    expect(loadPrefs().milestones).toBeNull()
+  })
+
+  it('loads a stored milestone filter', () => {
+    savePrefs({ view: 'status', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: ['a/x#1'] })
+    expect(loadPrefs().milestones).toEqual(['a/x#1'])
+  })
+
+  it('ignores a milestone filter that is not a string array', () => {
+    for (const bad of ['x', 3, [1], ['a', 2]]) {
+      localStorage.setItem('lighthouse.priorities', JSON.stringify({ milestones: bad }))
+      expect(loadPrefs().milestones).toBeNull()
+    }
   })
 })
