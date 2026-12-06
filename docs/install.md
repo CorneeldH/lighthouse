@@ -521,7 +521,10 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   model zonder prijs, zoals de aliassen `sonnet`, `opus` en `haiku`, geeft `NULL` kosten, nooit
   een gok. Voor `claude-haiku-5-5` staat alleen de prijs voor een prompt tot 100.000 tokens in
   de tabel; boven die grens rekent Anthropic meer, dus daar is de raming te laag. Zijvragen komen niet altijd in het transcript terecht en worden dus
-  ondergeteld. Er is geen quotum: `quota` blijft leeg.
+  ondergeteld. Er is geen quotum: `quota` blijft leeg. Krijgt een model later een prijs, dan
+  prijst elke niet-droge `telemetry collect` de rijen met `NULL` kosten alsnog uit de opgeslagen
+  tokens (`repriced <n> usage rows`), ook als hun transcript weg is. Zo'n rij bewaart geen
+  splitsing van de cache-writes; die tellen tegen het 1h-tarief, een bovengrens.
 - **Inzet van een run uit de reviewrecords** (migratie `0018`). Een run krijgt in
   `setups.controller_settings` de `[controller]` van de repo bij het verzamelen (JSON met
   `profile`, `spec_review`, `plan_review`, `at_round_limit`) en in `setups.prompt_hashes` de
