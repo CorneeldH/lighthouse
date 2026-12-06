@@ -10,6 +10,8 @@
 
 **Spec:** [`2026-11-23-prioritering-zes-statussen-design.md`](../specs/2026-11-23-prioritering-zes-statussen-design.md), secties 6 en 7. Bouwt op #555 (statussen, vormentaal) en #556 (tab Backlog), beide gemerged.
 
+> **Ingehaald door #594.** Na dit plan verving het statusmodel uit [`2026-11-24-statusmodel-mind-hands-design.md`](../specs/2026-11-24-statusmodel-mind-hands-design.md) de zes statussen door vijf. §7 daarvan geeft de kanban vijf kolommen: needs mind · to do · active · needs hands · done. *Blocked* is daar geen kolom maar een kruis op de kaart, met `waits on <nr>`, `waits: external` of `waits: issue`. De code volgt §7; waar dit plan `blocked`, `needs_shaping` of `needs_human` noemt, geldt de nieuwe spec.
+
 ## Global Constraints
 
 - Code, commentaar, UI-teksten en testnamen in het Engels; plan, spec en commitberichten in het Nederlands. `changelog.d/` is Engels (voorbeeld: `issue-556-tab-backlog.md`).
