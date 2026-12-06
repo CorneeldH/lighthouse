@@ -41,7 +41,7 @@ func servedRepos(hostToml string) []review.ServedRepo {
 		if l.Err != nil || l.Repo.Slug == "" {
 			return nil
 		}
-		out = append(out, review.ServedRepo{Slug: l.Repo.Slug, Dir: l.Path})
+		out = append(out, review.ServedRepo{Slug: l.Repo.Slug, Dir: l.Path, DefaultBranch: l.Repo.DefaultBranch})
 	}
 	return out
 }
