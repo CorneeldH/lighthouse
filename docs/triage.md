@@ -203,7 +203,7 @@ Description=Lighthouse triage
 Type=oneshot
 EnvironmentFile=%h/.config/lighthouse/triage.env
 Environment=PATH=%h/go/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/go/bin/lighthouse triage
+ExecStart=%h/.local/bin/lighthouse triage
 SuccessExitStatus=1
 TimeoutStartSec=80min
 ```
@@ -226,7 +226,7 @@ WantedBy=timers.target
   [tick.md](tick.md)): de ronde schrijft comments en zet de board-status.
 - `Environment=PATH`: systemd geeft een user-unit een kaal `PATH`. De ronde start `claude` en
   `git`, en `claude` staat vaak in `~/.local/bin`.
-- `ExecStart`: `~/go/bin/lighthouse` is waar [install.md](install.md) de binary neerzet. Staat hij
+- `ExecStart`: `~/.local/bin/lighthouse` is waar [install.md](install.md) de binary neerzet. Staat hij
   elders, pas dan het pad aan.
 - `SuccessExitStatus=1`: exitcode 1 is overgeslagen (rem, pauze, vorige ronde nog bezig), geen
   fout. Alleen exitcode 2 zet de unit op `failed`.

@@ -70,7 +70,8 @@ go install github.com/CorneeldH/lighthouse/cmd/lighthouse@latest
 ```
 
 `@latest` resolves to the newest tag; put a tag such as `@v0.1.6` there to pin one. The binary
-lands in `~/go/bin`, so make sure that is on your `PATH`.
+lands in `$(go env GOPATH)/bin` (usually `~/go/bin`); set `GOBIN=~/.local/bin` to keep it with the
+release binary. Make sure that directory is on your `PATH`.
 
 Install a tag, not `main`. A build from `main` or from a clone reports version `dev`, and
 `lighthouse init` writes that version into `.lighthouse/manifest.toml`.

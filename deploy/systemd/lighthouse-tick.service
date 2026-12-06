@@ -28,13 +28,13 @@
 # tick and its runs look up claude, git, setsid and go on it. %h/.local/bin is where the
 # claude installer puts claude.
 #
-# Install (details in docs/install.md): with the binary in ~/go/bin/lighthouse, fetch this
+# Install (details in docs/install.md): with the binary in ~/.local/bin/lighthouse, fetch this
 # unit and lighthouse-tick.timer for the same tag into ~/.config/systemd/user, then:
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now lighthouse-tick.timer
 #   loginctl enable-linger "$USER"
 #
-# %h/go/bin is where the install guide puts the binary; edit ExecStart if yours lives elsewhere.
+# %h/.local/bin is where the install guide puts the binary; edit ExecStart if yours lives elsewhere.
 
 [Unit]
 Description=lighthouse — dispatcher tick
@@ -44,5 +44,5 @@ Type=oneshot
 KillMode=process
 EnvironmentFile=%h/.config/lighthouse/forge.env
 Environment=PATH=%h/.local/bin:%h/go/bin:/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin
-ExecStart=%h/go/bin/lighthouse tick
+ExecStart=%h/.local/bin/lighthouse tick
 SyslogIdentifier=lighthouse-tick
