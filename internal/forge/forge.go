@@ -56,6 +56,11 @@ type Forge interface {
 	MergePR(ctx context.Context, number int, sha string) error
 	// DeleteBranch deletes branch; a branch that is already gone is not an error.
 	DeleteBranch(ctx context.Context, branch string) error
+	// Security reads the visibility, the admin right and the state of the security features.
+	// A forge without them returns ErrNotSupported.
+	Security(ctx context.Context) (SecurityState, error)
+	// EnableSecurity turns one security feature on.
+	EnableSecurity(ctx context.Context, r SecurityRequest) error
 	OpenPRs(ctx context.Context) ([]OpenPR, error)
 	// OpenPRsWithStatus lists the open pull requests with draft, mergeable and checks, by number.
 	OpenPRsWithStatus(ctx context.Context) ([]PRSummary, error)
