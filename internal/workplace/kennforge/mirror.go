@@ -252,12 +252,44 @@ func RemoveMirror(stateDir, nodeID, sessionID string) error {
 	if err != nil {
 		return fmt.Errorf("remove transcript mirror %s: %w", dir, err)
 	}
-	err = os.RemoveAll(dir)
+	// Windows cannot delete a file a process holds open, so the lock file itself goes after the
+	// lock is released. Everything else goes under the lock; a writer that waits for the lock
+	// finds the lock file replaced or gone and takes it again (lockMirror).
+	err = removeAllBut(dir, mirrorLock)
 	_ = lock.Close()
+	if err == nil {
+		err = os.Remove(filepath.Join(dir, mirrorLock))
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}
+	if err == nil {
+		err = os.Remove(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("remove transcript mirror %s: %w", dir, err)
 	}
 	_ = os.Remove(filepath.Dir(dir)) // only when empty; another session may still be mirrored
+	return nil
+}
+
+// removeAllBut removes every entry of dir except the one named keep.
+func removeAllBut(dir, keep string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.Name() == keep {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

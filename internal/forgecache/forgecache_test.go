@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
@@ -203,5 +204,59 @@ func TestLazyOpensOnceAndOnDemand(t *testing.T) {
 	_ = a.(*Store).Close()
 	if NewLazy(func(string) string { return "" }, io.Discard).Store() != nil {
 		t.Error("Lazy without a path: want nil")
+	}
+}
+
+func lazyIn(t *testing.T) *Lazy {
+	t.Helper()
+	state := t.TempDir()
+	return NewLazy(func(k string) string {
+		if k == "XDG_STATE_HOME" {
+			return state
+		}
+		return ""
+	}, io.Discard)
+}
+
+func TestLazyCloseClosesAndReopens(t *testing.T) {
+	ctx := context.Background()
+	l := lazyIn(t)
+	if err := l.Close(); err != nil {
+		t.Fatalf("Close before Store: %v, want nil", err)
+	}
+	first := l.Store()
+	if first == nil {
+		t.Fatal("Store = nil")
+	}
+	if err := l.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, _, err := first.Get(ctx, "k"); err == nil {
+		t.Error("Get on the closed store: want an error, the file is still open")
+	}
+	if err := l.Close(); err != nil {
+		t.Errorf("second Close: %v, want nil", err)
+	}
+	again := l.Store()
+	if again == nil || again == first {
+		t.Fatalf("Store after Close = %v, want a fresh open store", again)
+	}
+	if _, _, err := again.Get(ctx, "k"); err != nil {
+		t.Errorf("Get on the reopened store: %v", err)
+	}
+	_ = l.Close()
+}
+
+func TestCloseAllClosesEveryLazy(t *testing.T) {
+	ctx := context.Background()
+	a, b := lazyIn(t), lazyIn(t)
+	sa, sb := a.Store(), b.Store()
+	CloseAll()
+	for i, s := range []interface {
+		Get(context.Context, string) (forge.CacheEntry, bool, error)
+	}{sa, sb} {
+		if _, _, err := s.Get(ctx, "k"); err == nil {
+			t.Errorf("store %d still open after CloseAll", i)
+		}
 	}
 }
