@@ -82,7 +82,34 @@ type Detail struct {
 // in language. Without runReturn (a push row, or a return outside the run outcomes) only the
 // roborev line can appear. With it, a nil or unmeasured git, or a Gone workspace, shows
 // "not readable" for the git status and the last commit.
+//
+// The whole block, labels included, is at most detailTotalRunes runes: when it is longer the
+// roborev text is shortened first (and dropped when nothing of it fits), then the last text,
+// each cut on runes with "…" after it.
 func RenderDetail(d Detail, git *workplace.GitStand, runReturn bool, language string) string {
+	block := renderDetailUncapped(d, git, runReturn, language)
+	for _, field := range []*string{&d.Roborev, &d.LastText} {
+		for utf8.RuneCountInString(block) > detailTotalRunes && *field != "" {
+			*field = cutRunes(*field, utf8.RuneCountInString(block)-detailTotalRunes)
+			block = renderDetailUncapped(d, git, runReturn, language)
+		}
+	}
+	return block
+}
+
+// cutRunes is s with at least over runes less, "…" included: cut on runes, trailing whitespace
+// dropped, and "" when nothing of s would be left.
+func cutRunes(s string, over int) string {
+	r := []rune(s)
+	n := len(r) - over - 1
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimRight(string(r[:n]), " \n") + "…"
+}
+
+// renderDetailUncapped is the block of RenderDetail before the total cap.
+func renderDetailUncapped(d Detail, git *workplace.GitStand, runReturn bool, language string) string {
 	h := func(key string) string { return protocol.Heading(key, language) }
 	var lines []string
 	add := func(key, value string) {

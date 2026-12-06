@@ -92,3 +92,90 @@ func TestRenderDetailMeasuredWithoutCommit(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// maxFieldsDetail is a Detail with every field at its own maximum, and a git stand with all four
+// counts and a full-width last commit.
+func maxFieldsDetail() (Detail, *workplace.GitStand) {
+	d := Detail{
+		LastText:   lastTextDetail(strings.Repeat("abcd ", 100)),
+		LastTool:   strings.Repeat("t", detailFieldRunes),
+		Permission: strings.Repeat("p", detailFieldRunes),
+		Roborev:    strings.Repeat("r", detailRoborevRunes),
+	}
+	git := &workplace.GitStand{Modified: 10, Added: 10, Deleted: 10, Untracked: 10,
+		LastCommit: strings.Repeat("c", detailFieldRunes), Measured: true}
+	return d, git
+}
+
+func TestRenderDetailTotalCapShrinksRoborevFirst(t *testing.T) {
+	d, git := maxFieldsDetail()
+	uncapped := renderDetailUncapped(d, git, true, "nl")
+	if n := utf8.RuneCountInString(uncapped); n <= detailTotalRunes {
+		t.Fatalf("precondition: uncapped block is %d runes, want more than %d", n, detailTotalRunes)
+	}
+	got := RenderDetail(d, git, true, "nl")
+	if n := utf8.RuneCountInString(got); n > detailTotalRunes {
+		t.Errorf("block is %d runes, want at most %d", n, detailTotalRunes)
+	}
+	if !strings.Contains(got, strings.ReplaceAll(d.LastText, "\n", "\n  ")) {
+		t.Errorf("last text was shortened: %q", got)
+	}
+	if !strings.Contains(got, "\nroborev terug: rrr") || !strings.HasSuffix(got, "…") {
+		t.Errorf("roborev not shortened with an ellipsis: %q", got)
+	}
+	for _, label := range []string{"laatste tekst: ", "laatste tool: ", "git status: ", "laatste commit: ", "permissie: "} {
+		if !strings.Contains(got, label) {
+			t.Errorf("label %q missing", label)
+		}
+	}
+	if !strings.HasPrefix(uncapped, got[:strings.Index(got, "roborev terug")]) {
+		t.Errorf("fields before roborev changed or reordered")
+	}
+}
+
+func TestRenderDetailTotalCapThenLastText(t *testing.T) {
+	d, git := maxFieldsDetail()
+	// The three 160-rune fields, the git line and the labels leave less room than the last text
+	// needs, with roborev gone.
+	d.LastTool = strings.Repeat("t", 500)
+	d.Permission = strings.Repeat("p", 500)
+	git.LastCommit = strings.Repeat("c", 500)
+	uncapped := renderDetailUncapped(d, git, true, "nl")
+	if n := utf8.RuneCountInString(uncapped); n-utf8.RuneCountInString(d.Roborev)-len("roborev terug: ")-1 <= detailTotalRunes {
+		t.Fatalf("precondition: block without roborev is still within the cap (%d runes)", n)
+	}
+	got := RenderDetail(d, git, true, "nl")
+	if n := utf8.RuneCountInString(got); n > detailTotalRunes {
+		t.Errorf("block is %d runes, want at most %d", n, detailTotalRunes)
+	}
+	if strings.Contains(got, "roborev terug") {
+		t.Errorf("roborev should be gone: %q", got)
+	}
+	lastText := got[:strings.Index(got, "laatste tool")]
+	if !strings.Contains(lastText, "…") {
+		t.Errorf("last text not shortened with an ellipsis: %q", lastText)
+	}
+	if !strings.HasPrefix(got, "laatste tekst: ") {
+		t.Errorf("last text label lost: %q", got)
+	}
+}
+
+func TestRenderDetailMultibyteStaysValidUTF8(t *testing.T) {
+	for _, r := range []string{"é", "日", "😀"} {
+		for extra := 0; extra < 4; extra++ {
+			d, git := maxFieldsDetail()
+			d.Roborev = strings.Repeat(r, detailRoborevRunes)
+			d.LastTool = strings.Repeat(r, detailFieldRunes)
+			d.Permission = strings.Repeat(r, detailFieldRunes)
+			d.LastText = lastTextDetail(strings.Repeat(r+"x ", 200))
+			git.LastCommit = strings.Repeat(r, detailFieldRunes+extra)
+			got := RenderDetail(d, git, true, "nl")
+			if !utf8.ValidString(got) {
+				t.Errorf("%q extra %d: invalid UTF-8", r, extra)
+			}
+			if n := utf8.RuneCountInString(got); n > detailTotalRunes {
+				t.Errorf("%q extra %d: %d runes", r, extra, n)
+			}
+		}
+	}
+}
