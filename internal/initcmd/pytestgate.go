@@ -22,6 +22,7 @@ var uvRunPytest = regexp.MustCompile(`(?:^|[\s;&|(])uv\s+run\s+pytest(?:\s|$)`)
 // pyprojectDeps is the part of pyproject.toml that says what `uv run` installs.
 type pyprojectDeps struct {
 	Project struct {
+		Name                 string              `toml:"name"`
 		Dependencies         []string            `toml:"dependencies"`
 		OptionalDependencies map[string][]string `toml:"optional-dependencies"`
 	} `toml:"project"`
@@ -174,8 +175,14 @@ func normName(s string) string {
 }
 
 // brings says whether installing reqs puts pytest in the environment: a requirement on pytest
-// itself (`PyTest[toml]>=8 ; marker`) or on a pytest plugin (`pytest-cov`), which depends on pytest.
+// itself (`PyTest[toml]>=8 ; marker`), on a pytest plugin (`pytest-cov`), which depends on pytest,
+// or on the project itself with an extra that brings it (`myproj[test]`).
 func (p pyprojectDeps) brings(reqs []string) bool {
+	return p.bringsSeen(reqs, map[string]bool{})
+}
+
+func (p pyprojectDeps) bringsSeen(reqs []string, seen map[string]bool) bool {
+	self := normName(p.Project.Name)
 	for _, r := range reqs {
 		m := reqHead.FindStringSubmatch(r)
 		if m == nil {
@@ -184,6 +191,21 @@ func (p pyprojectDeps) brings(reqs []string) bool {
 		name := normName(m[1])
 		if name == "pytest" || strings.HasPrefix(name, "pytest-") {
 			return true
+		}
+		if self == "" || name != self || m[2] == "" {
+			continue
+		}
+		for _, extra := range strings.Split(m[2], ",") {
+			e := normName(extra)
+			if seen[e] {
+				continue
+			}
+			seen[e] = true
+			for k, deps := range p.Project.OptionalDependencies {
+				if normName(k) == e && p.bringsSeen(deps, seen) {
+					return true
+				}
+			}
 		}
 	}
 	return false
