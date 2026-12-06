@@ -296,6 +296,17 @@ in één regel met een regeleinde verbonden); `tool_use`, `thinking`, een lege t
 (`isSidechain`) en de subagenten tellen niet (#624). Een kapotte of afgebroken laatste regel telt niet mee. Ontbreekt het hoofdtranscript, dan wikkelt de fout `fs.ErrNotExist`; heeft geen
 draad een regel met tijd, dan is het `ErrNotMeasurable`.
 
+`LastTool` en `LastToolAt` zijn de nieuwste `tool_use` van het hoofdtranscript als `<tool> — <kern>` en
+de tijd van zijn regel (#623): de kern is `command` bij Bash, `file_path` bij Read, Edit en Write,
+`pattern` bij Grep en Glob, `skill` bij Skill en `description` bij Agent, volledig en zoals geschreven;
+een andere tool, of een blok zonder kernveld, is de kale naam. Zijspoor-regels en subagenten tellen niet.
+
+`workplace.GitStand` (#623) is het aantal gewijzigde, nieuwe, verwijderde en ongevolgde bestanden van
+een werkplek plus het onderwerp van zijn laatste commit; `Measured` is onwaar als git niet te vragen was,
+en de nullen betekenen dan niets. Op `self` leest `workplace.ReadGitStand` de werkplek; voor een run op
+een node is de optionele interface `GitMeter` (`Stand(ctx, workspaceID)`, `GET workspaces/{id}/git`) de
+weg. Tick toont het in het detail van een Teruggegeven, zie [tick.md](tick.md#afloop).
+
 `Background` telt het achtergrondwerk van het hoofdtranscript dat nog loopt (#270). Een start is het
 `toolUseResult` van een Bash-call met `backgroundTaskId`, of van een Agent-call met `status:
 async_launched` en een `agentId`, of van een `SendMessage` die een subagent hervat (`resumedAgentId`):
