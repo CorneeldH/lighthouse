@@ -56,9 +56,11 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
 
 ### Reviewrecords zonder traject en het startpunt
 
-De regels voor reviewrecords zonder traject tellen over alle repos (`review_runs` bewaart geen repo)
-en dragen de notitie dat ongekoppelde reviews de groep *zonder* kunnen vervuilen: een traject met
-een ongekoppelde review telt als *zonder*. Het startpunt van de vergelijking per repo en onderdeel
+Elke regel voor reviewrecords zonder traject draagt de notitie dat ongekoppelde reviews de groep
+*zonder* kunnen vervuilen: een traject met een ongekoppelde review telt als *zonder*. De regels
+tellen over alle repos (`review_runs` bewaart geen repo); onder een repofilter zegt de notitie dat
+ook. `no_trajectory` betekent nu alleen: rijen van vóór de migratie die nog niet opnieuw zijn
+afgeleid (draai `lighthouse review-index`). Het startpunt van de vergelijking per repo en onderdeel
 is de eerste gekoppelde review-run, ongeacht `linked_by`; door het koppelen van oude records
 (zie [`review-index.md`](review-index.md)) verschuift het voor de planreview naar eind september.
 Trajecten van vóór de telemetrie bestaan vrijwel alleen doordat een review ze aanmaakte, dus

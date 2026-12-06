@@ -107,7 +107,7 @@ func TestCoverageUnlinkedReviewRunsPerReason(t *testing.T) {
 		}
 	}
 	// review_runs stores no repo: a repo filter cannot narrow the lines, and
-	// each note says so and warns about the group without.
+	// every note warns about the group without; under a filter it also says so.
 	a := coverage(t, db, "o/a")
 	for _, rs := range reviewRunUnlinkedReasons {
 		key := "review_runs_unlinked_" + rs.value
@@ -118,9 +118,16 @@ func TestCoverageUnlinkedReviewRunsPerReason(t *testing.T) {
 	}
 	wantCount(t, a, "review_runs_unlinked_no_trajectory", 2)
 	for _, l := range r.Lines {
-		if strings.HasPrefix(l.Key, "review_runs_unlinked_") && l.Note != "" {
-			t.Errorf("%s has a note without a repo filter: %q", l.Key, l.Note)
+		if !strings.HasPrefix(l.Key, "review_runs_unlinked_") {
+			continue
 		}
+		if l.Note != noteReviewRunsPollute {
+			t.Errorf("%s note without a repo filter = %q, want %q", l.Key, l.Note, noteReviewRunsPollute)
+		}
+	}
+	wantReason := "review records not re-derived since the migration (run lighthouse review-index)"
+	if got := lineOf(t, r, "review_runs_unlinked_no_trajectory").Reason; !strings.Contains(got, wantReason) {
+		t.Errorf("no_trajectory reason = %q, want it to contain %q", got, wantReason)
 	}
 }
 

@@ -41,7 +41,7 @@ const (
 
 // reviewRunUnlinkedReasons are the values of review_runs.unlinked_reason.
 var reviewRunUnlinkedReasons = []struct{ value, reason string }{
-	{"no_trajectory", "review records without a trajectory: no trajectory for the issue found"},
+	{"no_trajectory", "review records without a trajectory: review records not re-derived since the migration (run lighthouse review-index)"},
 	{"no_repos", "review records without a trajectory: no repo clones to look in"},
 	{"no_repo", "review records without a trajectory: no single repo derivable"},
 	{"no_issue", "review records without a trajectory: no issue found"},
@@ -77,9 +77,11 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 	for _, r := range reviewRunUnlinkedReasons {
 		n := q.count(`SELECT count(*) FROM review_runs WHERE trajectory_id IS NULL AND unlinked_reason = ?`, r.value)
 		add("review_runs_unlinked_"+r.value, r.reason, n)
+		note := noteReviewRunsPollute
 		if repo != "" {
-			lines[len(lines)-1].Note = noteReviewRunsNoRepo + "; " + noteReviewRunsPollute
+			note = noteReviewRunsNoRepo + "; " + noteReviewRunsPollute
 		}
+		lines[len(lines)-1].Note = note
 	}
 
 	var in []*Trajectory
