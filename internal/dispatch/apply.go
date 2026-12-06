@@ -180,12 +180,16 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindReturn:
 		// The Returned first, then the label and To do, then the run: a failed give-back leaves
 		// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
+		// A Returned that awaits its investigation (decide judged it) sets neither label nor
+		// status: the issue stays in Controller until the investigation decides.
 		body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, a.Detail, a.Language)
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 			return fmt.Errorf("post: %w", err)
 		}
-		if err := ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked)); err != nil {
-			return err
+		if !a.AwaitInvestigation {
+			if err := ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked)); err != nil {
+				return err
+			}
 		}
 		if a.RunID == 0 {
 			return nil

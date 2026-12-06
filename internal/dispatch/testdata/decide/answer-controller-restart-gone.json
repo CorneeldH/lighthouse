@@ -104,7 +104,8 @@
       "issue": 7,
       "reason": "reason_answer_no_run",
       "language": "nl",
-      "reason_arg": "handoff:99"
+      "reason_arg": "handoff:99",
+      "await_investigation": true
     }
   ]
 }

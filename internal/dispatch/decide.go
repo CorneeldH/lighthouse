@@ -202,6 +202,10 @@ type Action struct {
 	// text of the run, cut and wrapped, and the link to its transcript with the session filled in.
 	Detail        string `json:"detail,omitempty"`
 	TranscriptURL string `json:"transcript_url,omitempty"`
+	// AwaitInvestigation marks a return whose 🤖 Returned meets spec §B1 (issueCtx.investigable):
+	// apply posts it and closes the run, but sets no label and no board status. The investigation
+	// run the next tick starts (investigate) decides who gets the issue.
+	AwaitInvestigation bool `json:"await_investigation,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -423,6 +427,12 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	hs := headers(it)
 	base := Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: repo.Language}
 	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes}
+	return c.awaitInvestigation(c.rules(in))
+}
+
+// rules gives the actions of one item before awaitInvestigation marks its returns (decideIssue).
+func (c issueCtx) rules(in Input) []planned {
+	repo, it, hs, base := c.repo, c.it, c.hs, c.base
 	if it.Status == statusToDo && !hasOpenRun(repo.History, it.Issue) {
 		if p, ok := c.unparkToDo(); ok {
 			return []planned{p}
@@ -1395,10 +1405,10 @@ func repair(history []runs.Row, it Item, base Action) []Action {
 }
 
 // triggerComment returns the comment id of a handoff:<id>, answer:<id>, repair:<id>, push:<id>,
-// pushanswer:<id> or pushed:<id> trigger key.
+// pushanswer:<id>, pushed:<id> or investigate:<id> trigger key.
 func triggerComment(key string) (int64, bool) {
 	for _, prefix := range []string{"handoff:", "answer:", triggerRepair + ":", triggerPush + ":", triggerPushAnswer + ":",
-		triggerPushed + ":"} {
+		triggerPushed + ":", triggerInvestigate + ":"} {
 		if rest, ok := strings.CutPrefix(key, prefix); ok {
 			id, err := strconv.ParseInt(rest, 10, 64)
 			return id, err == nil
@@ -1443,16 +1453,20 @@ type issueCtx struct {
 	night string
 	// profileNodes is Input.ProfileNodes.
 	profileNodes map[string]string
+	// closes are the runs an action of this tick closes; only awaitInvestigation sets it, to judge
+	// the Returned it is about to post as the next tick will read it.
+	closes map[int64]bool
 }
 
 // next returns the one start, resume, return, finish, defer, park or hold the item gets in this
-// tick: the first rule that gives an action wins. finishReturn comes right after retry: the
-// first refused launch of a trigger posts a Returned but waits for its second attempt.
+// tick: the first rule that gives an action wins. investigate comes right after retry: the first
+// refused launch of a trigger posts a Returned but waits for its second attempt, and an
+// investigation decides a Returned that meets §B1 before finishReturn could give it back.
 // pushedByHand comes right before answer and leaves an answered Vraag to it. repair
 // comes right after answer: a pusher's Herstel is a turn, like a Question. idle comes last: it
 // marks or gives back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
-	for _, rule := range []func() (planned, bool){c.retry, c.finishReturn, c.usageResume, c.parkMarkerGone, c.pushedByHand,
+	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.usageResume, c.parkMarkerGone, c.pushedByHand,
 		c.answer, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
@@ -1511,7 +1525,8 @@ func (c issueCtx) finishReturn() (planned, bool) {
 	if last == nil || last.Header.Kind != protocol.KindReturned || last.Comment.Author != c.repo.Snapshot.TokenLogin {
 		return planned{}, false
 	}
-	if hasOpenRun(c.repo.History, c.it.Issue) {
+	if hasOpenRun(c.repo.History, c.it.Issue) || c.investigable(last) {
+		// A Returned that meets §B1 waits for its investigation (investigate), not for a label.
 		return planned{}, false
 	}
 	// blocked_issue alone is the label of a rule-13 Returned whose board write failed: it

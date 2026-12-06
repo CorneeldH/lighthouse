@@ -2825,11 +2825,20 @@ func (h *harness) tick(t *testing.T) ([]Action, error) {
 
 // A Returned whose label edit failed keeps its run open; the next tick closes the run (settle),
 // the one after finishes the hand-back with the label of its reason, and then nothing is left.
+// The run is an investigation run: the Returned of any other run would meet §B1 and wait for an
+// investigation instead (TestDecideFinishesOnlyOwnReturn).
 func TestApplyReturnHalfWrittenFinishes(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.editErr = errors.New("forge down")
-	a := returnRun(h.seed(t, 7, oldSession, "start:7", ""))
+	run, err := runs.Take(context.Background(), h.db, runs.Claim{
+		Repo: applyRepo, Issue: 7, SessionID: oldSession, Mode: "start", Trigger: triggerInvestigate,
+		TriggerKey: "investigate:61", Branch: "issue-7-x", Now: applyNow.Add(-time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	a := returnRun(run.ID)
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil || !strings.Contains(err.Error(), "forge down") {
 		t.Fatalf("Apply = %v, want the label error", err)
 	}
@@ -2869,21 +2878,27 @@ func TestDecideFinishesReturnWithoutRun(t *testing.T) {
 	wantGivenBack(t, p, "needs_mind")
 }
 
-// Only the tick's own Returned is finished: a 🤖 Teruggegeven another author wrote by hand moves
-// nothing.
+// Only the tick's own Returned is finished or investigated: a 🤖 Teruggegeven another author wrote
+// by hand moves nothing. "PR rood" meets §B1, so its own Returned gets an investigation; "start
+// mislukt" is apply's own give-back, which finishReturn finishes.
 func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
-	h := newHarness(t)
-	p := h.poster(applyRepo)
-	p.bodies = []string{protocol.RenderReturned("PR rood", "", "", "", "nl")}
-	in := h.tickInput(t)
-	if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{KindFinishReturn}) {
-		t.Fatalf("own Returned: Decide = %+v, want one finish_return", got)
-	}
-	// Nothing moves the issue then, so only the idle mark of #545 remains: a Returned the tick
-	// did not write does not count as given back.
-	in.Repos[0].Snapshot.Items[0].Comments[0].Author = "owner"
-	if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{KindIdle}) {
-		t.Errorf("Returned of owner: Decide = %+v, want only the idle mark", got)
+	for _, c := range []struct {
+		reason string
+		own    Kind
+	}{{"PR rood", KindStart}, {"start mislukt", KindFinishReturn}} {
+		h := newHarness(t)
+		p := h.poster(applyRepo)
+		p.bodies = []string{protocol.RenderReturned(c.reason, "", "", "", "nl")}
+		in := h.tickInput(t)
+		if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{c.own}) {
+			t.Fatalf("%s: own Returned: Decide = %+v, want one %s", c.reason, got, c.own)
+		}
+		// Nothing moves the issue then, so only the idle mark of #545 remains: a Returned the tick
+		// did not write does not count as given back.
+		in.Repos[0].Snapshot.Items[0].Comments[0].Author = "owner"
+		if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{KindIdle}) {
+			t.Errorf("%s: Returned of owner: Decide = %+v, want only the idle mark", c.reason, got)
+		}
 	}
 }
 

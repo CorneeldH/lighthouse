@@ -127,7 +127,8 @@
       "repo": "o/r",
       "issue": 7,
       "reason": "reason_repeat_handoff",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }

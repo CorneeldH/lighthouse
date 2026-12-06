@@ -103,7 +103,8 @@
       "repo": "o/r",
       "issue": 7,
       "reason": "reason_answer_no_session",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }
