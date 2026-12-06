@@ -163,7 +163,7 @@ func mkdir(t *testing.T, dir string) {
 	}
 }
 
-// Quote returns path as one POSIX shell word: single quotes, a quote inside as '\”. Use it for a
+// Quote (POSIX sh only; cmd on Windows quotes differently) returns path as one POSIX shell word: single quotes, a quote inside as '\”. Use it for a
 // path that a test puts into a stub script, so a space or backslash in the tempdir stays one word.
 func Quote(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
