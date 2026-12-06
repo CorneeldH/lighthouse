@@ -71,7 +71,7 @@ verdubbeld).
   - **Relink.** Een run-rij en de bevindingen van een record zijn pas actueel als hash én koppeling
     (traject of reden, en `linked_by`) gelijk zijn aan wat de afleiding nu geeft; anders worden ze
     herschreven. Een run die eerst zonder repos werd geïndexeerd wordt zo alsnog gekoppeld.
-  - **Kosten.** De indexer draait ook na elke recordschrijving. Een run-rij met dezelfde hash en
+  - **Kosten.** De indexer draait ook na elke recordschrijving. Een *gekoppelde* run-rij met dezelfde hash en
     een gezette `linked_by` slaat de afleiding over, op elke route. Een ongekoppelde run-rij wordt
     bij elke `lighthouse review-index` opnieuw afgeleid (clones, `origin/<default>` en de bediende
     repos veranderen; een spec die vóór zijn merge `no_issue` kreeg, wordt na de squash-merge
@@ -126,10 +126,11 @@ reden), `older attempts (not read)` (oudere attempts van een keten, die de index
 met `--ledger` worden gecombineerd (exit 2).
 
 Het doet dezelfde afleiding als de indexer, maar past geen kostenregels en geen opgeslagen
-koppelingen toe, en bootst twee dingen van de indexer niet na: het `no_repos`-resultaat bij een
-lege lijst bediende repos, en het overslaan van een record met een foute `written_at` of indeling.
-Bij zulke records kan de inventaris dus méér koppelen dan de indexer doet. Zonder bediende repos
-houdt een ongewijzigde ongekoppelde rij bij de echte indexrun haar bestaande precieze reden.
+koppelingen toe, en bootst twee dingen van de indexer niet na: het behouden van een opgeslagen
+koppeling of precieze reden (zonder bediende repos houdt de indexer een al gekoppelde rij gekoppeld
+en een opgeslagen precieze reden staan; de inventaris toont dan `no_repos`), en het overslaan van
+een record met een foute `written_at` of indeling. Bij zulke records kan de inventaris dus méér
+koppelen dan de indexer doet.
 
 ## SDD-ledger
 
