@@ -2,7 +2,7 @@ import type { Repo } from '@/api/lighthouse'
 import type { DepsOrder } from './layout'
 import type { Graph, MilestoneRow } from '@/lib/priorities/derive'
 
-// Shared by DepsView, MilestonesView and BacklogView.
+// Shared by DepsView, MilestonesView, BacklogView and StatusView.
 export interface ViewProps {
   graph: Graph
   repos: Repo[]
@@ -16,4 +16,6 @@ export interface ViewProps {
   depsOrder?: DepsOrder
   // Repos with a rank write in flight: their buttons are off.
   pendingRepos?: Set<string>
+  // StatusView only: keys of milestoneKey() and 'backlog'; null or absent = everything on.
+  milestoneFilter?: ReadonlySet<string> | null
 }

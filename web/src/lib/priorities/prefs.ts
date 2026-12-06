@@ -1,6 +1,6 @@
 import type { DepsOrder } from '@/components/priorities/layout'
 
-export type ViewId = 'deps' | 'milestones' | 'backlog'
+export type ViewId = 'deps' | 'milestones' | 'backlog' | 'status'
 
 export interface Prefs {
   view: ViewId
@@ -8,24 +8,27 @@ export interface Prefs {
   repos: string[] | null
   msOrder: 'computed' | 'priority'
   depsOrder: DepsOrder
+  // Milestone filter of the Status tab; null = every milestone on.
+  milestones: string[] | null
 }
 
 const KEY = 'lighthouse.priorities'
 const DEPS_ORDERS: readonly DepsOrder[] = ['prio', 'weight', 'crossings']
-const VIEWS: readonly ViewId[] = ['deps', 'milestones', 'backlog']
+const VIEWS: readonly ViewId[] = ['deps', 'milestones', 'backlog', 'status']
 
 export function loadPrefs(): Prefs {
-  const out: Prefs = { view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio' }
+  const out: Prefs = { view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null }
   try {
     const raw = localStorage.getItem(KEY)
     if (raw === null) return out
-    const p = JSON.parse(raw) as { view?: unknown; repos?: unknown; msOrder?: unknown; depsOrder?: unknown }
+    const p = JSON.parse(raw) as { view?: unknown; repos?: unknown; msOrder?: unknown; depsOrder?: unknown; milestones?: unknown }
     // Legacy value from before the tab was renamed.
     const view = p.view === 'unassigned' ? 'backlog' : p.view
     if (VIEWS.includes(view as ViewId)) out.view = view as ViewId
     if (p.msOrder === 'computed' || p.msOrder === 'priority') out.msOrder = p.msOrder
     if (DEPS_ORDERS.includes(p.depsOrder as DepsOrder)) out.depsOrder = p.depsOrder as DepsOrder
     if (Array.isArray(p.repos) && p.repos.every((r) => typeof r === 'string')) out.repos = p.repos as string[]
+    if (Array.isArray(p.milestones) && p.milestones.every((m) => typeof m === 'string')) out.milestones = p.milestones as string[]
   } catch {
     // localStorage blocked or corrupt: the defaults stand.
   }

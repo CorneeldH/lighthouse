@@ -11,6 +11,7 @@ const node = (nr: number, depth: number, extra: Partial<GNode> = {}): GNode => (
   milestone: null,
   external: false,
   active: false,
+  runner: null,
   state: 'ready',
   blocked: false,
   uphill: false,
