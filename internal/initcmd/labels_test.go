@@ -55,10 +55,13 @@ func TestLabelsOneYesApplies(t *testing.T) {
 		t.Fatalf("taxonomy = %q", got)
 	}
 	cfg := read(t, root, "lighthouse.toml")
-	for _, want := range []string{"[paths]", `labels = "` + projectconfig.DefaultLabelsPath + `"`, "[labels]", `area_prefix = "area:"`} {
+	for _, want := range []string{"[paths]", `labels = "` + projectconfig.DefaultLabelsPath + `"`, "[labels]", `needs_mind = "needs-mind"`} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("lighthouse.toml lacks %q:\n%s", want, cfg)
 		}
+	}
+	if strings.Contains(cfg, "area_prefix") {
+		t.Errorf("lighthouse.toml sets area_prefix without area labels:\n%s", cfg)
 	}
 	if _, err := os.Stat(hostTOMLFor(t)); err == nil {
 		t.Fatal("host.toml written on a single y")
