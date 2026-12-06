@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -108,7 +109,7 @@ func CheckRouteSkill(dir string) error {
 // installed plugin, whose project entry matches projectDir. warning is non-empty when the plugin
 // is missing; the result never fails on one unreadable SKILL.md (it is left out).
 func Catalog(skillDir, projectDir, pluginsFile string) (skills []Skill, warning string, err error) {
-	repoPaths, err := filepath.Glob(filepath.Join(skillDir, ".claude", "skills", "*", "SKILL.md"))
+	repoPaths, err := dirglob.Glob(skillDir, ".claude/skills/*/SKILL.md")
 	if err != nil {
 		return nil, "", err
 	}
@@ -124,7 +125,7 @@ func Catalog(skillDir, projectDir, pluginsFile string) (skills []Skill, warning 
 	if install == "" {
 		return skills, warning, nil
 	}
-	pluginPaths, err := filepath.Glob(filepath.Join(install, "skills", "*", "SKILL.md"))
+	pluginPaths, err := dirglob.Glob(install, "skills/*/SKILL.md")
 	if err != nil {
 		return nil, "", err
 	}

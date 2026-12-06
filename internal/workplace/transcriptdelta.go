@@ -7,6 +7,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 // FileDelta is the part of one transcript file of a session past an offset: what a mirror
@@ -49,7 +51,7 @@ func ReadDelta(dir, sessionID string, from map[string]int64) ([]FileDelta, error
 		return nil, err
 	}
 	out := []FileDelta{main}
-	subs, err := filepath.Glob(filepath.Join(dir, sessionID, "subagents", "*.jsonl"))
+	subs, err := dirglob.Glob(dir, dirglob.QuoteMeta(sessionID)+"/subagents/*.jsonl")
 	if err != nil {
 		return nil, err
 	}

@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 // ErrNotMeasurable says the host holds no transcript to measure from.
@@ -107,7 +109,7 @@ func ReadTranscript(dir, sessionID string) (Transcript, error) {
 	if ok {
 		t.Threads[""] = last
 	}
-	subs, err := filepath.Glob(filepath.Join(dir, sessionID, "subagents", "*.jsonl"))
+	subs, err := dirglob.Glob(dir, dirglob.QuoteMeta(sessionID)+"/subagents/*.jsonl")
 	if err != nil {
 		return Transcript{}, err
 	}

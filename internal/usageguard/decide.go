@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 // keyMaxAge is how long a key lives; stop prunes older ones.
@@ -147,7 +148,7 @@ func pauseDue(c Context, d Dirs) bool {
 
 // pruneKeys removes keys older than keyMaxAge, by the clock of this machine.
 func pruneKeys(d Dirs) {
-	paths, _ := filepath.Glob(filepath.Join(d.State, "*.done"))
+	paths, _ := dirglob.Glob(d.State, "*.done")
 	cutoff := time.Now().Add(-keyMaxAge)
 	for _, p := range paths {
 		if fi, err := os.Stat(p); err == nil && fi.ModTime().Before(cutoff) {
