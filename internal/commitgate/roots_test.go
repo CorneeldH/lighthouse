@@ -146,7 +146,7 @@ func TestPreTestsTheRootOfTheCommit(t *testing.T) {
 		command func(repo string) string
 		cwd     func(repo string) string
 	}{
-		{"cd", nil, func(r string) string { return "cd " + r + " && git commit -m x" }, func(string) string { return t.TempDir() }},
+		{"cd", nil, func(r string) string { return "cd " + shellQuote(r) + " && git commit -m x" }, func(string) string { return t.TempDir() }},
 		{"git -C", nil, func(r string) string { return "git -C " + r + " commit -m x" }, func(string) string { return t.TempDir() }},
 		{"two commits in one root", nil, func(string) string { return "git commit -m a && git commit -m b" }, func(r string) string { return r }},
 		{"a path with a space", func(string) string { return spaced },
@@ -176,7 +176,7 @@ func TestPreSkipsAnotherProjectVisibly(t *testing.T) {
 	foreign := newRepo(t, "foreign", "main")
 	hold(t, h.slots, 1)
 	hold(t, h.slots, 2)
-	res := h.pre("cd "+foreign+" && git commit -m x", t.TempDir())
+	res := h.pre("cd "+shellQuote(foreign)+" && git commit -m x", t.TempDir())
 	want := "commit-test-gate: " + foreign + " skipped — other project (git-common-dir " + foreign + "/.git vs " + repo + "/.git; origin none vs none)"
 	if got := message(t, res, "PreToolUse"); got != want {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
@@ -286,7 +286,7 @@ func TestPreReadsGitInTheCLocale(t *testing.T) {
 	stubbin.Prepend(t, stub)
 	h, _ := projectHarness(t, testGate)
 	plain := t.TempDir()
-	res := h.pre("cd "+plain+" && git commit -m x", plain)
+	res := h.pre("cd "+shellQuote(plain)+" && git commit -m x", plain)
 	if res.Code != 0 || res.Output != nil || res.Stderr != "" {
 		t.Fatalf("got %d %v\n%s, want a silent pass", res.Code, res.Output, res.Stderr)
 	}
