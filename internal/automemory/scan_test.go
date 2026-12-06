@@ -41,8 +41,19 @@ func TestScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Dirs) != 2 {
-		t.Fatalf("Dirs = %v, want 2", res.Dirs)
+	// On a case-insensitive file system (macOS, Windows) D--x-repo and d--x-repo are one
+	// directory holding all seven files; the file order below is the same either way.
+	wantDirs := 2
+	upper, errU := os.Stat(filepath.Join(p, "D--x-repo"))
+	lower, errL := os.Stat(filepath.Join(p, "d--x-repo"))
+	if errU != nil || errL != nil {
+		t.Fatal(errU, errL)
+	}
+	if os.SameFile(upper, lower) {
+		wantDirs = 1
+	}
+	if len(res.Dirs) != wantDirs {
+		t.Fatalf("Dirs = %v, want %d", res.Dirs, wantDirs)
 	}
 	type want struct{ name, typ, dest, reason string }
 	wants := []want{
