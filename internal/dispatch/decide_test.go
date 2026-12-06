@@ -3,6 +3,7 @@ package dispatch
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1901,6 +1902,7 @@ func TestHeldByHuman(t *testing.T) {
 // Fails when pushCommand pastes the worktree into the shell line unquoted: a path with a space,
 // a backslash or a quote then runs as another command.
 func TestPushCommandQuotesTheWorktree(t *testing.T) {
+	stubbin.RequirePOSIX(t, "a path with a backslash or quote is no Windows file name")
 	dir := filepath.Join(t.TempDir(), "lh link\\x \"q\" it's")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)

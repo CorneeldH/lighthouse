@@ -364,6 +364,7 @@ func TestSnapshotFollowsSymlinkedDir(t *testing.T) {
 // Fails when the fix hint pastes the directory into the shell line unquoted: a directory with a
 // space, a backslash or a quote then runs as another command.
 func TestNodeMissingModulesHintQuotesTheDir(t *testing.T) {
+	stubbin.RequirePOSIX(t, "a path with a backslash or quote is no Windows file name")
 	root := nodeProject(t)
 	dir := "we b\\x \"q\" it's"
 	if err := os.Rename(filepath.Join(root, "web"), filepath.Join(root, dir)); err != nil {

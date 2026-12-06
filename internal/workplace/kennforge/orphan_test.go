@@ -2,6 +2,7 @@ package kennforge
 
 import (
 	"context"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -163,6 +164,7 @@ func TestCheckCloneReportsNonBare(t *testing.T) {
 // The repair line is pasted into a shell: a clone path with a space, a backslash and a quote must
 // stay one word, so the line really repairs the clone.
 func TestCheckCloneRepairHintRunsInBash(t *testing.T) {
+	stubbin.RequirePOSIX(t, "a path with a backslash or quote is no Windows file name")
 	home, clone := cloneFixtureNamed(t, `odd dir\x'q/lighthouse.git`)
 	gitIn(t, clone, "config", "core.bare", "false")
 	gitIn(t, clone, "config", "core.worktree", t.TempDir())
