@@ -106,7 +106,7 @@ version_args = ["version"]
 [pins.codex]
 kind = "tool"
 repo = "openai/codex"
-version = "0.171.0"
+version = "0.174.0"
 tag_prefix = "rust-v"
 
 # Het procesverslag van lighthouse zelf (docs/report.md, docs/developer/verslag/README.md).
