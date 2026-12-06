@@ -692,6 +692,9 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 	if err != nil {
 		return nil, "", &pre, err
 	}
+	if err := measureInvestigations(ctx, env, cfg, repo, &ri, pre.OpenRuns, errOut); err != nil {
+		return nil, "", &pre, err
+	}
 	if ri.IdleTicks, err = dispatch.LoadIdle(ctx, db, repo.Slug); err != nil {
 		return nil, "", &pre, err
 	}
@@ -784,8 +787,6 @@ func measure(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo rep
 	states := map[int64]dispatch.RunState{}
 	var place workplace.Place
 	var dir string
-	meter := dispatch.MeasureEnv{Run: env.runner(), LsRemote: env.LsRemote, RepoDir: repo.Dir,
-		Env: dispatch.ScrubbedEnv(env.Getenv, tokenEnvName(repo))}
 	for _, r := range open {
 		if r.WorkspaceID == "" {
 			continue
@@ -797,18 +798,11 @@ func measure(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo rep
 			}
 			place = env.place(cfg, repo, dir)
 		}
-		m := runProbe{w: place(r.Node, r.Profile), stateDir: dir, meter: meter}
+		m := runProbe{w: place(r.Node, r.Profile), stateDir: dir}
 		stand, measured, state, err := m.measure(ctx, r)
 		if err != nil {
 			_, _ = fmt.Fprintf(errOut, "lighthouse: measure %s: run %d: %s\n", repo.Slug, r.ID, oneLine(err))
 			continue
-		}
-		if strings.HasPrefix(r.TriggerKey, runs.TriggerInvestigate+":") {
-			// The measure after an investigation run is the gather's, before decide: a Handoff
-			// closes the run and starts the next phase in the same tick (spec §B3).
-			if state.After, err = m.investigation(ctx, r); err != nil {
-				_, _ = fmt.Fprintf(errOut, "lighthouse: measure %s: run %d: investigation: %s\n", repo.Slug, r.ID, oneLine(err))
-			}
 		}
 		if measured {
 			stands[r.ID] = stand
@@ -816,6 +810,40 @@ func measure(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo rep
 		states[r.ID] = state
 	}
 	return stands, states, nil
+}
+
+// measureInvestigations sets RunState.After of each measured open investigation run in in (trigger
+// key investigate:<id>): its workspace measured now (runProbe.investigation). It runs after
+// repoInput read the comments and before decide (spec §B3, AC2): a run that writes and then posts its
+// verdict is then caught, because a verdict decide sees was there before this measure. A measure
+// taken before the comments could miss a write made just before a verdict it reads. A part that does
+// not answer gives After with OK false and a measure line. The error is only for a missing state
+// directory.
+func measureInvestigations(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo repoconfig.Repo,
+	in *dispatch.RepoInput, open []runs.OpenRun, errOut io.Writer) error {
+	var place workplace.Place
+	meter := dispatch.MeasureEnv{Run: env.runner(), LsRemote: env.LsRemote, RepoDir: repo.Dir,
+		Env: dispatch.ScrubbedEnv(env.Getenv, tokenEnvName(repo))}
+	for _, r := range open {
+		state, measured := in.Runs[r.ID]
+		if !measured || r.WorkspaceID == "" || !strings.HasPrefix(r.TriggerKey, runs.TriggerInvestigate+":") {
+			continue
+		}
+		if place == nil {
+			dir, err := env.stateDir()
+			if err != nil {
+				return err
+			}
+			place = env.place(cfg, repo, dir)
+		}
+		m := runProbe{w: place(r.Node, r.Profile), meter: meter}
+		var err error
+		if state.After, err = m.investigation(ctx, r); err != nil {
+			_, _ = fmt.Fprintf(errOut, "lighthouse: measure %s: run %d: investigation: %s\n", repo.Slug, r.ID, oneLine(err))
+		}
+		in.Runs[r.ID] = state
+	}
+	return nil
 }
 
 // runProbe measures one open run in its workplace and against the state directory

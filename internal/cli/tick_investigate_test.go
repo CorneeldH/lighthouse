@@ -7,11 +7,13 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
@@ -29,8 +31,8 @@ func (m nodeMeter) Unpushed(context.Context, string, string) (bool, error) {
 	return m.unpushed, m.err
 }
 
-// The measure after an investigation run belongs to the gather, before decide (spec §B3): measure
-// fills RunState.After for each open run with trigger investigate, on self with git on the worktree
+// The measure after an investigation run belongs to the gather, before decide (spec §B3):
+// measureInvestigations, after the comments are read, fills RunState.After for each open run with trigger investigate, on self with git on the worktree
 // path, on a node through the GitMeter of its workplace, and with ls-remote in the controller's
 // checkout for the sha of origin/<branch>. A node that does not answer gives After with OK false
 // (and a measure line), never a measure that looks clean. Any other run gets no After. Without the
@@ -77,8 +79,16 @@ func TestMeasureInvestigationAfter(t *testing.T) {
 		{ID: 4, Issue: 10, SessionID: sidNoFile, TriggerKey: "handoff:66", Branch: "issue-10-x", WorkspaceID: "ws-4", WorkplaceSession: "k4"},
 	}
 	var errOut bytes.Buffer
-	_, states, err := measure(context.Background(), env, hostconfig.Dispatch{}, repoconfig.Repo{Slug: "o/r", Dir: "/controller/r"}, open, &errOut)
+	repo := repoconfig.Repo{Slug: "o/r", Dir: "/controller/r"}
+	_, states, err := measure(context.Background(), env, hostconfig.Dispatch{}, repo, open, &errOut)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gitPaths) != 0 {
+		t.Errorf("the precheck measure ran git on %q, want none: the measure after comes after the comments", gitPaths)
+	}
+	in := dispatch.RepoInput{Runs: states}
+	if err := measureInvestigations(context.Background(), env, hostconfig.Dispatch{}, repo, &in, open, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	want := map[int64]*dispatch.Measure{
@@ -97,5 +107,71 @@ func TestMeasureInvestigationAfter(t *testing.T) {
 	}
 	if !strings.HasPrefix(errOut.String(), "lighthouse: measure o/r: run 3: ") || strings.Count(errOut.String(), "\n") != 1 {
 		t.Errorf("errOut = %q, want one measure line for run 3", errOut.String())
+	}
+}
+
+// AC2 needs the measure after the verdict is visible: a run that writes and then posts its Handoff
+// between the measure and the read of the comments would otherwise get a clean measure and a verdict
+// that counts. Here the worktree turns dirty at the moment the tick reads the comments of #7, and the
+// Handoff of the run lands then too. Measured after the comments, the tick sees the change and
+// hands the issue back as reason_investigate_wrote; measured before (the precheck), it would close
+// the run on its Handoff.
+func TestTickMeasuresInvestigationAfterComments(t *testing.T) {
+	env, db := tickFixture(t, repoDir(t, completeRepo))
+	srv, w := startable(t, &env)
+	conn := openStore(t, db)
+	const session = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	ctx := context.Background()
+	run, err := runs.Take(ctx, conn, runs.Claim{Repo: "o/r", Issue: 7, SessionID: session, Mode: "start",
+		Trigger: runs.TriggerInvestigate, TriggerKey: "investigate:63", Prompt: "investigate", Branch: "issue-7-issue",
+		Now: t0.Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []error{
+		runs.SetWorkplace(ctx, conn, run.ID, "ws-inv", "issue-7-issue"),
+		runs.SetSession(ctx, conn, run.ID, "k-inv"),
+		runs.SetMeasure(ctx, conn, run.ID, false, false, "abc123"),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	w.sessions["ws-inv"] = []workplace.Session{{Key: "k-inv", WorkspaceID: "ws-inv", State: "done", SessionID: session}}
+	var read sync.Once
+	commentsRead := false
+	srv.BeforeComments = func(n int) {
+		if n != 7 {
+			return
+		}
+		read.Do(func() {
+			commentsRead = true
+			srv.AddComment(7, "lh-bot", "🤖 Handoff\nissue: #7\nworktree: /work/ws-inv\nbranch: issue-7-issue\nanchor: #7\nnext: /lighthouse-start-issue 7\nwhen: now\n\nHervatten is veilig.")
+		})
+	}
+	real := workplace.ExecRunner()
+	env.Run = func(ctx context.Context, timeout time.Duration, name string, args ...string) (string, int, error) {
+		switch {
+		case slices.Contains(args, "status") && slices.Contains(args, "/work/ws-inv"):
+			if commentsRead {
+				return " M f.go\n", 0, nil // the run wrote just before its Handoff
+			}
+			return "", 0, nil
+		case slices.Contains(args, "rev-list") && slices.Contains(args, "/work/ws-inv"):
+			return "0\n", 0, nil
+		}
+		return real(ctx, timeout, name, args...)
+	}
+	env.LsRemote = func(context.Context, string, string, []string) (string, error) { return "abc123", nil }
+	var errOut bytes.Buffer
+	if err := tick(ctx, env, db, &errOut); err != nil {
+		t.Fatalf("tick = %v\n%s", err, errOut.String())
+	}
+	wrote := protocol.Heading("reason_investigate_wrote", "en") // completeRepo is in English
+	if posted := bodies(srv, 7); !slices.ContainsFunc(posted, func(b string) bool { return strings.Contains(b, wrote) }) {
+		t.Errorf("comments on #7 = %q, want a Returned reason_investigate_wrote", posted)
+	}
+	if rows := history(t, conn, "o/r"); len(rows) == 0 || rows[0].Open || rows[0].Outcome != runs.Returned {
+		t.Errorf("runs = %+v, want the investigation closed as returned", rows)
 	}
 }
