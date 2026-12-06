@@ -197,8 +197,9 @@ passes there, the test gate included (measured by `windows-measure.yml`). What y
 
 - [Git for Windows](https://gitforwindows.org/). Without it, Claude Code runs the hooks in
   PowerShell, where they do not work.
-- `lighthouse_windows_amd64.exe` from the Windows tab on the site, saved as `lighthouse.exe` in a
-  folder on your `PATH`. Restart Claude Code after you change the `PATH`.
+- `lighthouse_windows_amd64.exe` from the Windows tab on the site, saved as `lighthouse.exe` in
+  `%USERPROFILE%\.local\bin` (the Windows form of `~/.local/bin`), a folder on your user `PATH`.
+  Restart Claude Code after you change the `PATH`.
 - Run `lighthouse init` in Git Bash.
 
 `lighthouse serve` and the controller do not run natively on Windows; neither does the `shell`

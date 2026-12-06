@@ -94,8 +94,8 @@ mkdir -p ~/.local/bin &amp;&amp; mv lighthouse_darwin_amd64 ~/.local/bin/lightho
   <details class="platform" data-platform="windows-amd64">
     <summary>Windows</summary>
     <p class="platform-intro">Claude Code runs the hooks in Git Bash, so install
-    <a href="https://gitforwindows.org/">Git for Windows</a> first. Put <code>lighthouse.exe</code> in a
-    folder on your <code>PATH</code> and restart Claude Code. Working inside WSL? Use the Linux x86-64
+    <a href="https://gitforwindows.org/">Git for Windows</a> first. Put <code>lighthouse.exe</code> in
+    <code>%USERPROFILE%\.local\bin</code> (create it), add that folder to your user <code>PATH</code> and restart Claude Code. Working inside WSL? Use the Linux x86-64
     block there instead. In PowerShell:</p>
 <pre><code>&amp; {
   $ErrorActionPreference = "Stop"
