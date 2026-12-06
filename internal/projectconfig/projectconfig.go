@@ -225,7 +225,9 @@ func DirectionTables() []Table {
 }
 
 // LabelTables are the tables `init --labels` proposes: [paths] labels and [labels]
-// with the defaults of the config reader (internal/config) plus the area prefix.
+// with the defaults of the config reader (internal/config). No area_prefix: a fresh repo has
+// no area labels, and a prefix without them makes write-issue demand a label that cannot exist;
+// the repo sets it once it has filled in the Areas table.
 func LabelTables(path string) []Table {
 	return []Table{
 		{Name: "paths", Keys: []KV{{Key: "labels", Value: strconv.Quote(path)}}},
@@ -234,7 +236,6 @@ func LabelTables(path string) []Table {
 			{Key: "blocked_external", Value: `"blocked-external"`},
 			{Key: "needs_mind", Value: `"needs-mind"`},
 			{Key: "needs_hands", Value: `"needs-hands"`},
-			{Key: "area_prefix", Value: `"area:"`},
 		}},
 	}
 }

@@ -1546,7 +1546,7 @@ func TestWarnsIgnoredOnUpgradeWithoutChanges(t *testing.T) {
 	if r := run(t, root, "", yes); r.code != 0 {
 		t.Fatalf("init: %q", r.err)
 	}
-	write(t, root, ".gitignore", "scripts/\n")
+	write(t, root, ".gitignore", "scripts/\n/.claude/worktrees/\n")
 	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Upgrade = true })
 	if r.code != 0 || !strings.Contains(r.out, "No changes.") || !strings.Contains(r.err, ".lighthouse/scripts/a.py is ignored by git (.gitignore:1:scripts/)") {
 		t.Fatalf("rc %d out %q err %q", r.code, r.out, r.err)
@@ -1690,6 +1690,40 @@ func TestInitWritesWorkflowsOnlyOnGitHub(t *testing.T) {
 			}
 			if got := exists(root, ".github/workflows/lighthouse-x.yml"); got != c.want {
 				t.Fatalf("workflow written = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// GitLab reads its merge request template from .gitlab/merge_request_templates/Default.md,
+// not from .github/: init places the one template of the pack where the forge looks.
+func TestInitPlacesPRTemplatePerForge(t *testing.T) {
+	cases := []struct {
+		name, config, want, other string
+	}{
+		{"github", "[forge]\nkind = \"github\"\nrepo = \"o/r\"\n", ".github/pull_request_template.md", ".gitlab/merge_request_templates/Default.md"},
+		{"gitlab", "[forge]\nkind = \"gitlab\"\nrepo = \"o/r\"\n", ".gitlab/merge_request_templates/Default.md", ".github/pull_request_template.md"},
+		{"unknown", "", ".github/pull_request_template.md", ".gitlab/merge_request_templates/Default.md"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := newRepo(t)
+			if c.config != "" {
+				write(t, root, "lighthouse.toml", c.config)
+			}
+			mods := func(o *Options) {
+				m := testPacks()
+				m["core/templates/pull_request_template.md"] = file("## Related issues\n")
+				o.Packs = m
+			}
+			if r := run(t, root, "", all(yes, mods)); r.code != 0 {
+				t.Fatalf("rc %d\n%s", r.code, r.err)
+			}
+			if !exists(root, c.want) {
+				t.Errorf("%s is not written", c.want)
+			}
+			if exists(root, c.other) {
+				t.Errorf("%s is written, but the forge does not read it", c.other)
 			}
 		})
 	}

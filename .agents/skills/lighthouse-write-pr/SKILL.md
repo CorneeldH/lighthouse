@@ -312,8 +312,12 @@ reports that.
 In Claude Code the commit gate (`.claude/hooks/lighthouse/run.sh commit-test-gate` runs the test command
 after every `git commit`, on the files of that commit) proves only the files of each commit, not the
 suite. The suite evidence is CI on the PR: write `suite: CI` in `## Verification`, and do not run the
-full suite by hand. A red or `COULD NOT CHECK` outcome of the gate on this branch that no later
-commit fixed means the tests are not green. Only Outside Claude Code (OpenCode, Codex) do you run
+full suite by hand. A red outcome of the gate on this branch that no later commit fixed means the
+tests are not green, and so does a `COULD NOT CHECK` that is a gate that could not run (command not
+found, killed by a signal, memory pressure). One `COULD NOT CHECK` is not that: the project's own
+choice, worded `the test command stopped with exit code <n>, listed in test_gate.unchecked_exit_codes`.
+It does not block the PR: write `tests: not checked (exit code <n>, listed in
+test_gate.unchecked_exit_codes)` in `## Verification`, next to `suite: CI`. Only Outside Claude Code (OpenCode, Codex) do you run
 the suite yourself, with the command from
 `lighthouse config test_gate.command` (rc 1: no test command
 configured; say so in `## Verification`).

@@ -52,3 +52,21 @@ func TestVersionStillPrintsVersion(t *testing.T) {
 		t.Errorf("code=%d out=%q", code, out)
 	}
 }
+
+func TestVersionFlagMatchesSubcommand(t *testing.T) {
+	want, _, code := runVersion("version")
+	if code != 0 || want == "" {
+		t.Fatalf("version: code=%d out=%q", code, want)
+	}
+	out, errOut, code := runVersion("--version")
+	if code != 0 || out != want || errOut != "" {
+		t.Errorf("--version: code=%d out=%q err=%q, want 0 %q", code, out, errOut, want)
+	}
+}
+
+func TestRootHelpMentionsVersionFlag(t *testing.T) {
+	out, _, code := runVersion("--help")
+	if code != 0 || !strings.Contains(out, "--version") {
+		t.Errorf("--help: code=%d, want 0 and a mention of --version in %q", code, out)
+	}
+}

@@ -23,6 +23,7 @@ const header = "# Managed by lighthouse init. Do not edit by hand.\n"
 type Created struct {
 	Files            []string `toml:"files"`
 	Gitattributes    []string `toml:"gitattributes"`
+	Gitignore        []string `toml:"gitignore"`
 	SettingsKeys     []string `toml:"settings_keys"`
 	SettingsLanguage string   `toml:"settings_language"`
 }
@@ -64,6 +65,7 @@ func Encode(c Created) []byte {
 	}
 	list("files", c.Files)
 	list("gitattributes", c.Gitattributes)
+	list("gitignore", c.Gitignore)
 	list("settings_keys", c.SettingsKeys)
 	if c.SettingsLanguage != "" {
 		fmt.Fprintf(&b, "settings_language = %s\n", quote(c.SettingsLanguage))
@@ -86,6 +88,7 @@ func (c Created) Merge(add Created) Created {
 	out := Created{
 		Files:            union(c.Files, add.Files),
 		Gitattributes:    union(c.Gitattributes, add.Gitattributes),
+		Gitignore:        union(c.Gitignore, add.Gitignore),
 		SettingsKeys:     union(c.SettingsKeys, add.SettingsKeys),
 		SettingsLanguage: c.SettingsLanguage,
 	}
@@ -97,7 +100,7 @@ func (c Created) Merge(add Created) Created {
 
 // Empty reports whether no field is filled.
 func (c Created) Empty() bool {
-	return len(c.Files) == 0 && len(c.Gitattributes) == 0 &&
+	return len(c.Files) == 0 && len(c.Gitattributes) == 0 && len(c.Gitignore) == 0 &&
 		len(c.SettingsKeys) == 0 && c.SettingsLanguage == ""
 }
 

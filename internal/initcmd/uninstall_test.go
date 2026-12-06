@@ -266,7 +266,7 @@ func TestUninstallKeepsDeviatingCreated(t *testing.T) {
 	write(t, root, "lighthouse.toml", "[project]\nlanguage = \"nl\"\n")
 	initYes(t, root)
 	c := readCreated(t, root)
-	if c.SettingsLanguage != "dutch" || !sameList(c.Files, []string{"AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".gitattributes"}) {
+	if c.SettingsLanguage != "dutch" || !sameList(c.Files, []string{"AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".gitattributes", ".gitignore"}) {
 		t.Fatalf("fixture: created = %+v", c)
 	}
 	s := read(t, root, ".claude/settings.json")
