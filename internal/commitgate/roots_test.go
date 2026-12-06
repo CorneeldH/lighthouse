@@ -397,7 +397,7 @@ func TestPreTestsTheDefaultBranchAndRecordsTheRest(t *testing.T) {
 	h.reply(runReply{0, "3 passed\n", nil})
 	feature := filepath.Join(filepath.Dir(repo), "feature")
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "issue-1-x", feature)
-	res := h.pre("git commit -m a && git -C "+feature+" commit -m b", repo)
+	res := h.pre("git commit -m a && git -C "+shellQuote(feature)+" commit -m b", repo)
 	if got := message(t, res, "PreToolUse"); got != passLine(repo) {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, passLine(repo))
 	}
