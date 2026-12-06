@@ -40,11 +40,11 @@ const (
 // scenarioShellStub reads the payload like the real gate. The first SHELLCHECK_BIN that is not a
 // file is a gate that cannot look; GATE_SLEEP slows the gate down so two posts overlap.
 const scenarioShellStub = `#!/bin/sh
-f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p')
+f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p' | sed 's/\\\\/\\/g')
 [ -f "$f" ] || exit 0
 [ -z "${GATE_SLEEP:-}" ] || sleep "$GATE_SLEEP"
 if grep -q 'echo "hoi"' "$f"; then
-  echo "$f:3: SC2034 (stub): x appears unused." >&2
+  printf '%s\n' "$f:3: SC2034 (stub): x appears unused." >&2
   cat "$f" >&2
   exit 2
 fi
@@ -52,10 +52,10 @@ exit 0
 `
 
 const scenarioRuffStub = `#!/bin/sh
-f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p')
+f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p' | sed 's/\\\\/\\/g')
 [ -f "$f" ] || exit 0
 if grep -q '^except:' "$f"; then
-  echo "$f:3:1: E722 (stub) Do not use bare except" >&2
+  printf '%s\n' "$f:3:1: E722 (stub) Do not use bare except" >&2
   exit 2
 fi
 exit 0
@@ -63,15 +63,17 @@ exit 0
 
 // scenarioRunSh stands in for both run.sh gates; the link check blocks on a dead link target.
 const scenarioRunSh = `#!/bin/sh
-f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p')
+f=$(sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p' | sed 's/\\\\/\\/g')
 if [ "$1" = md-link-check ] && grep -q 'nergens.md' "$f"; then
-  echo "Linkcheck: markdown link in $f: nergens.md does not exist" >&2
+  printf '%s\n' "Linkcheck: markdown link in $f: nergens.md does not exist" >&2
   exit 2
 fi
 exit 0
 `
 
-func heredoc(name, text string) string { return "cat > " + name + " <<'EOF'\n" + text + "EOF\n" }
+func heredoc(name, text string) string {
+	return "cat > " + stubbin.Quote(name) + " <<'EOF'\n" + text + "EOF\n"
+}
 
 // shFinding is the bundle part of one finding of the shell stub on brokenSh.
 func shFinding(label, abs string) string {
@@ -372,12 +374,12 @@ func TestScenarioCpPOverDirtyFileOfTheSameSize(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 	quiet(t, s.run("true"))
-	blocked(t, s.run("cp -p "+src+" a.sh"), shFinding("a.sh", s.repo+"/a.sh"))
+	blocked(t, s.run("cp -p "+stubbin.Quote(src)+" a.sh"), shFinding("a.sh", s.repo+"/a.sh"))
 }
 
 func TestScenarioSpaceInPath(t *testing.T) {
 	s := newSess(t, false)
-	blocked(t, s.run(heredoc("'my x.sh'", brokenSh)), shFinding("my x.sh", s.repo+"/my x.sh"))
+	blocked(t, s.run(heredoc("my x.sh", brokenSh)), shFinding("my x.sh", s.repo+"/my x.sh"))
 }
 
 func TestScenarioLatePreDoesNotBaselineTheWrite(t *testing.T) {
@@ -698,7 +700,7 @@ func TestScenarioCdIntoASecondWorktree(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
 	// Two roots in one post: the label is the absolute path.
-	blocked(t, s.run("cd "+wt2+" && "+heredoc("x.sh", brokenSh)), shFinding(wt2+"/x.sh", wt2+"/x.sh"))
+	blocked(t, s.run("cd "+stubbin.Quote(wt2)+" && "+heredoc("x.sh", brokenSh)), shFinding(wt2+"/x.sh", wt2+"/x.sh"))
 }
 
 func TestScenarioForeignRepoIsNotARoot(t *testing.T) {
@@ -746,7 +748,7 @@ func TestScenarioOpenQuoteWithAnAbsolutePath(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
 	// Bash would refuse this whole line (open quote): pre and post by hand, the write itself here.
-	cmd := "cat > " + wt2 + "/x.sh; echo 'open"
+	cmd := "cat > " + stubbin.Quote(wt2+"/x.sh") + "; echo 'open"
 	r := s.call(cmd, callOpts{noBash: true, between: func() { writeFile(t, wt2+"/x.sh", brokenSh) }})
 	blocked(t, r, shFinding(wt2+"/x.sh", wt2+"/x.sh"))
 }
@@ -803,7 +805,7 @@ func TestScenarioReplacedLedgerDoesNotLetPreBaselineAnUnwalkedRoot(t *testing.T)
 	// wt2 — otherwise y.sh silently becomes baseline.
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
-	quiet(t, s.run("cd "+wt2+" && true"))
+	quiet(t, s.run("cd "+stubbin.Quote(wt2)+" && true"))
 	if _, ok := s.ledger().Roots[wt2]; !ok {
 		t.Fatal("wt2 is not in the ledger")
 	}
@@ -814,7 +816,7 @@ func TestScenarioReplacedLedgerDoesNotLetPreBaselineAnUnwalkedRoot(t *testing.T)
 	if _, ok := s.ledger().Roots[wt2]; ok {
 		t.Fatal("wt2 is still in the replaced ledger")
 	}
-	r := s.run("cd " + wt2 + " && true")
+	r := s.run("cd " + stubbin.Quote(wt2) + " && true")
 	blocked(t, r, "bash-write-check: fallback without ledger for "+wt2+"\n\n"+shFinding(wt2+"/y.sh", wt2+"/y.sh"))
 }
 
@@ -831,8 +833,8 @@ func TestScenarioNoMarkerAndNoLedgerSkipsSourceTwoWithANote(t *testing.T) {
 func TestScenarioRemovedWorktreeIsNamedNotSilent(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
-	r := s.run("cd " + wt2 + " && " + heredoc("x.sh", brokenSh) + "git add x.sh && git commit -qm x && cd " + s.repo +
-		" && git worktree remove --force " + wt2 + "\n")
+	r := s.run("cd " + stubbin.Quote(wt2) + " && " + heredoc("x.sh", brokenSh) + "git add x.sh && git commit -qm x && cd " + stubbin.Quote(s.repo) +
+		" && git worktree remove --force " + stubbin.Quote(wt2) + "\n")
 	if _, err := os.Stat(wt2); !os.IsNotExist(err) {
 		t.Fatalf("wt2 exists: %v", err)
 	}
