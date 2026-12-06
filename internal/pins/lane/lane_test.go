@@ -99,7 +99,7 @@ func runEnv(root string, up *upstream, f forge.Forge, rels forge.ReleaseReader) 
 	return Env{
 		Root: root,
 		Git: pins.NewGitSourceAt(func(repo string) string {
-			return "file://" + filepath.Join(up.root, filepath.FromSlash(repo))
+			return "file:///" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(up.root, filepath.FromSlash(repo))), "/")
 		}),
 		Releases: rels,
 		Forge:    f,
@@ -571,7 +571,7 @@ func TestRun_shallowCheckoutStillUpdatesOwnPR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gitT(t, shallow, "clone", "-q", "--depth", "1", "file://"+r.origin, ".")
+	gitT(t, shallow, "clone", "-q", "--depth", "1", "file:///"+strings.TrimPrefix(filepath.ToSlash(r.origin), "/"), ".")
 	if got := gitT(t, shallow, "rev-parse", "--is-shallow-repository"); got != "true" {
 		t.Fatalf("checkout is not shallow: %s", got)
 	}

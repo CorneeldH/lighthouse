@@ -85,7 +85,7 @@ func (u *upstreamRepo) remove(subject, rel string) string {
 
 func (u *upstreamRepo) source() GitSource {
 	return &ghSource{base: func(repo string) string {
-		return "file://" + filepath.Join(u.root, filepath.FromSlash(repo))
+		return "file:///" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(u.root, filepath.FromSlash(repo))), "/")
 	}}
 }
 
