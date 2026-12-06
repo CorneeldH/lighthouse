@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -357,5 +358,37 @@ func TestSnapshotFollowsSymlinkedDir(t *testing.T) {
 	got, err := snapshot(link)
 	if err != nil || got["api.ts"] != "v1" || len(got) != 1 {
 		t.Fatalf("snapshot(link) = %v, %v; want {api.ts: v1}", got, err)
+	}
+}
+
+// Fails when the fix hint pastes the directory into the shell line unquoted: a directory with a
+// space, a backslash or a quote then runs as another command.
+func TestNodeMissingModulesHintQuotesTheDir(t *testing.T) {
+	stubbin.RequirePOSIX(t, "a path with a backslash or quote is no Windows file name")
+	root := nodeProject(t)
+	dir := "we b\\x \"q\" it's"
+	if err := os.Rename(filepath.Join(root, "web"), filepath.Join(root, dir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(root, dir, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	rc, _, errOut := runNode(t, root, filesList(t, root, dir+"/a.ts"), "--dir", dir, "--", "lint")
+	if rc != 3 {
+		t.Fatalf("rc=%d stderr=%q", rc, errOut)
+	}
+	i := strings.Index(errOut, "fix: ")
+	if i < 0 {
+		t.Fatalf("no hint in %q", errOut)
+	}
+	line := strings.TrimSuffix(strings.TrimSpace(errOut[i+len("fix: "):]), " && npm ci") + " && pwd"
+	cmd := exec.Command("bash", "-c", line)
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%q: %v", line, err)
+	}
+	if got := strings.TrimSpace(string(out)); got != filepath.Join(root, dir) {
+		t.Errorf("hint cd landed in %q", got)
 	}
 }

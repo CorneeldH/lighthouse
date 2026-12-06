@@ -107,6 +107,10 @@ func withoutExemptions(rel, text string) string {
 		// output text; the tests read a temporary map, never the repository's. loop-roadmap.yml
 		// runs on every PR, so the exemption hides no missed CI run.
 		return strings.ReplaceAll(text, "docs/", "")
+	case rel == "internal/review/derive_test.go" || rel == "internal/review/index_test.go" || rel == "internal/review/inventory_test.go":
+		// docs/... are plan and spec paths of a review record in test data, and paths in a temporary
+		// git repo: never read from this repo's docs.
+		return strings.ReplaceAll(text, "docs/", "")
 	case rel == "internal/review/ledger_test.go" || rel == "internal/cli/reviewindex_test.go":
 		// docs/... are plan paths in a ledger header: text stored in a row, never read from this repo.
 		return strings.ReplaceAll(text, "docs/", "")

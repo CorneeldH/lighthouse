@@ -487,7 +487,7 @@ func setPlans(ctx context.Context, tx *telemetry.Tx, repo string, plans []plan) 
 		var tasks *int
 		path := ""
 		if p.file != nil {
-			n := CountPlanTasks(p.file.Text)
+			n := telemetry.CountPlanTasks(p.file.Text)
 			tasks, path = &n, p.file.Rel
 		}
 		if err := tx.SetPlan(ctx, p.repo, p.issue, tasks, path); err != nil {

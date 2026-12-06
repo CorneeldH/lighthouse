@@ -316,7 +316,7 @@ func indexAfterWrite(cmd *cobra.Command) {
 			return err
 		}
 		defer func() { _ = st.Close() }()
-		res, err = indexDataRoot(ctx, st.DB)
+		res, err = indexDataRoot(ctx, st.DB, true)
 		return err
 	}()
 	if err != nil {

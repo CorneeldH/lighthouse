@@ -123,6 +123,23 @@ func TestLiteralGrepAllowlistedLinePasses(t *testing.T) {
 	}
 }
 
+// A production change that fails this test: a script that hands the allow list, root or cwd
+// path to awk with -v, which reads a backslash in the path as an escape (`\t` becomes a tab), so
+// the allow list is not found and a deliberate exception fails the scan.
+func TestLiteralGrepAllowlistedLineInPathWithBackslashAndSpace(t *testing.T) {
+	base := filepath.Join(t.TempDir(), `lh link\tx\n`)
+	pack := filepath.Join(base, "pack")
+	writeAt(t, filepath.Join(pack, "a.py"), markers)
+	allow := filepath.Join(base, "allow.txt")
+	writeAt(t, allow, pack+"/a.py:"+strings.TrimSuffix(markers, "\n")+"\n")
+
+	code, out := literalGrep(t, []string{"LITERAL_ALLOWLIST=" + allow}, pack)
+
+	if code != 0 {
+		t.Errorf("rc = %d, want 0; stdout: %s", code, out)
+	}
+}
+
 // A production change that fails this test: an allow list that matches the text only, so the
 // same literal in another file passes too.
 func TestLiteralGrepSameTextInOtherFileFails(t *testing.T) {

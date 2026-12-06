@@ -21,9 +21,9 @@ func fakeClaude(t *testing.T, body string) (dir string) {
 	stubbin.RequirePOSIX(t, "for loop over \"$@\", stdin through cat and pwd")
 	dir = t.TempDir()
 	bin := t.TempDir()
-	script := "for a in \"$@\"; do printf '%s\\0' \"$a\"; done > " + filepath.Join(dir, "args") + "\n" +
-		"cat > " + filepath.Join(dir, "stdin") + "\n" +
-		"pwd > " + filepath.Join(dir, "cwd") + "\n" +
+	script := "for a in \"$@\"; do printf '%s\\0' \"$a\"; done > " + stubbin.Quote(filepath.Join(dir, "args")) + "\n" +
+		"cat > " + stubbin.Quote(filepath.Join(dir, "stdin")) + "\n" +
+		"pwd > " + stubbin.Quote(filepath.Join(dir, "cwd")) + "\n" +
 		body + "\n"
 	stubbin.MakeScript(t, bin, "claude", script)
 	stubbin.Prepend(t, bin)
@@ -86,7 +86,7 @@ func TestExecJudgeSpecArgs(t *testing.T) {
 
 func TestExecJudgeSpecEnv(t *testing.T) {
 	envFile := filepath.Join(t.TempDir(), "env")
-	fakeClaude(t, "env > "+envFile+`; printf '{}'`)
+	fakeClaude(t, "env > "+stubbin.Quote(envFile)+`; printf '{}'`)
 	t.Setenv("LH_SECRET", "x")
 	spec := judgeSpec{Model: "m", Schema: "{}", Timeout: time.Minute, Env: func() []string { return []string{"PATH=" + os.Getenv("PATH")} }}
 	if _, err := execJudge(context.Background(), t.TempDir(), "p", judgeConfig{Env: []string{"LH_T=1"}}, spec); err != nil {
@@ -100,7 +100,7 @@ func TestExecJudgeSpecEnv(t *testing.T) {
 
 func TestExecJudgeEnv(t *testing.T) {
 	envFile := filepath.Join(t.TempDir(), "env")
-	fakeClaude(t, "env > "+envFile+`; printf '{}'`)
+	fakeClaude(t, "env > "+stubbin.Quote(envFile)+`; printf '{}'`)
 	t.Setenv("LH_T", "0") // the settings env wins over the process env
 	if _, err := execJudge(context.Background(), t.TempDir(), "p", judgeConfig{Env: []string{"LH_T=1"}}, triageSpec); err != nil {
 		t.Fatal(err)

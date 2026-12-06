@@ -186,6 +186,7 @@ def test_bash_write_leaves_a_managed_file_alone(tmp_path, lighthouse_bin):
     s = _Session(tmp_path, language_gates=False)
     install_pack("python", s.root)
     unformatted = "x=1\n"
+    (s.root / "pyproject.toml").write_text("[tool.ruff]\nline-length = 100\n")
     out = s.call(
         "mkdir -p .lighthouse/scripts && "
         + heredoc(".lighthouse/manifest.toml", managed_script(unformatted))
@@ -226,3 +227,31 @@ def test_force_exclude_leaves_excluded_path_untouched(tmp_path):
     result = _run(payload, tmp_path, {"LIGHTHOUSE_REPO_ROOT": str(tmp_path)})
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "vendored/x.py").read_text() == before
+
+
+UNFORMATTED_PY = "x=1\n"
+
+
+def test_no_ruff_config_leaves_the_file_unformatted(tmp_path):
+    """A repo without ruff config (a project on black, #683) keeps its own formatter:
+    pass 1 does not rewrite the file. The blocking pass still runs."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "pyproject.toml").write_text("[tool.black]\nline-length = 100\n")
+    payload = _file(tmp_path, "black_clean.py", UNFORMATTED_PY)
+    result = _run(payload, tmp_path, {"LIGHTHOUSE_REPO_ROOT": str(tmp_path)})
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "black_clean.py").read_text() == UNFORMATTED_PY
+    bad = _file(tmp_path, "bad.py", BARE_EXCEPT_PY)
+    result = _run(bad, tmp_path, {"LIGHTHOUSE_REPO_ROOT": str(tmp_path)})
+    assert result.returncode == 2, result.stdout
+    assert "E722" in result.stderr
+
+
+def test_ruff_config_formats_the_file(tmp_path):
+    """With `[tool.ruff]` the project chose ruff: pass 1 formats."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "pyproject.toml").write_text("[tool.ruff]\nline-length = 100\n")
+    payload = _file(tmp_path, "f.py", UNFORMATTED_PY)
+    result = _run(payload, tmp_path, {"LIGHTHOUSE_REPO_ROOT": str(tmp_path)})
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "f.py").read_text() == "x = 1\n"

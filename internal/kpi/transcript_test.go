@@ -28,7 +28,7 @@ func TestSessionFilesOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{p + "/b.jsonl", p + "--claude-worktrees-x/a.jsonl"}
+	want := []string{filepath.Join(p, "b.jsonl"), filepath.Join(p+"--claude-worktrees-x", "a.jsonl")}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("with siblings = %v, want %v", got, want)
 	}

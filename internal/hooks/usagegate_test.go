@@ -364,7 +364,7 @@ func fakeLighthouse(t *testing.T) string {
 	stubbin.RequirePOSIX(t, "the fake lighthouse logs an env var and execs sleep")
 	bin := t.TempDir()
 	out := filepath.Join(t.TempDir(), "called")
-	script := "printf '%s|%s\\n' \"$*\" \"$LIGHTHOUSE_USAGE_REFRESH\" > " + out + "\nexec sleep 2\n"
+	script := "printf '%s|%s\\n' \"$*\" \"$LIGHTHOUSE_USAGE_REFRESH\" > " + stubbin.Quote(out) + "\nexec sleep 2\n"
 	stubbin.MakeScript(t, bin, "lighthouse", script)
 	stubbin.Prepend(t, bin)
 	return out

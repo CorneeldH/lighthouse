@@ -119,8 +119,12 @@
   "show"
  ],
  "PYTEST_FLAGS": [
+  "--collect-only",
   "-q",
   "-v"
+ ],
+ "PYTEST_VAL": [
+  "-m"
  ],
  "GH_API_VAL": [
   "--jq",

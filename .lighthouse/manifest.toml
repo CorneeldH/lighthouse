@@ -204,7 +204,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "c5151f8c60dbfe08102f8cb6024a1c5ab76c33084fb68ed660c3b9b5f7802787"
+sha256 = "ee38a5ea73ddfd88af0c77085dff076cea4d5c5a32bb8a238bca8c851d32dd66"
 
 [[unit]]
 kind = "file"
@@ -680,7 +680,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "c5151f8c60dbfe08102f8cb6024a1c5ab76c33084fb68ed660c3b9b5f7802787"
+sha256 = "ee38a5ea73ddfd88af0c77085dff076cea4d5c5a32bb8a238bca8c851d32dd66"
 
 [[unit]]
 kind = "file"

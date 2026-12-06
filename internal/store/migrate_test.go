@@ -892,7 +892,7 @@ func TestTelemetrySchemaHasNoContentColumns(t *testing.T) {
 	want := map[string][]string{
 		"findings": {"id", "source", "source_id", "recorded_at", "trajectory_id", "run_id", "session_id", "component",
 			"finding_key", "severity", "decision", "record_path", "record_sum",
-			"reviewer_source", "severity_codex", "severity_fallback"},
+			"reviewer_source", "severity_codex", "severity_fallback", "linked_by"},
 		"setups": {"id", "source", "source_id", "recorded_at", "run_id", "session_id", "model", "effort",
 			"harness", "harness_version", "superpowers_version", "lighthouse_version", "pack_version", "skills_hash",
 			"lane", "prompt_hashes", "controller_settings"},
@@ -1199,5 +1199,84 @@ func TestMigrate0015AssignsOnlyTrajectoriesWithRuns(t *testing.T) {
 		if got != want {
 			t.Errorf("trajectory %d assignment = %v, want %v", id, got, want)
 		}
+	}
+}
+
+// upTo18 is the embedded migration set before 0019.
+var upTo18 = append(append([]string{}, upTo12...), "0013_deployment.sql", "0014_review_runs.sql",
+	"0015_assignment.sql", "0016_review_runs_assignment.sql", "0017_findings_reviewer.sql", "0018_setups_deployment.sql")
+
+func TestMigration0019ReviewLinks(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, append(upTo18, "0019_review_links.sql")...)); err != nil {
+		t.Fatalf("migrate to 19: %v", err)
+	}
+	wantRuns := []string{"id", "source", "source_id", "recorded_at", "trajectory_id", "unlinked_reason",
+		"component", "record_path", "record_sum", "ran_at", "outcome", "finding_count", "review_mode",
+		"reviewers", "assignment", "assignment_applied", "linked_by"}
+	if got := tableColumns(t, db, "review_runs"); !reflect.DeepEqual(got, wantRuns) {
+		t.Errorf("review_runs columns = %v, want %v", got, wantRuns)
+	}
+	found := false
+	for _, c := range tableColumns(t, db, "findings") {
+		found = found || c == "linked_by"
+	}
+	if !found {
+		t.Error("findings.linked_by is missing")
+	}
+	insert := func(i int, reason any) error {
+		_, err := db.Exec(`INSERT INTO review_runs (source, source_id, recorded_at, unlinked_reason, component,
+			record_path, record_sum, ran_at, finding_count) VALUES ('review', ?, 't', ?, 'plan_review', 'p', 's', 't', 0)`,
+			fmt.Sprintf("r%d", i), reason)
+		return err
+	}
+	for i, reason := range []string{"no_trajectory", "no_repos", "no_repo", "no_issue", "issue_conflict"} {
+		if err := insert(i, reason); err != nil {
+			t.Errorf("reason %q: %v", reason, err)
+		}
+	}
+	if err := insert(10, "bogus"); err == nil {
+		t.Error("reason 'bogus' was accepted")
+	}
+	if err := insert(11, nil); err == nil {
+		t.Error("a row without trajectory and without reason was accepted")
+	}
+}
+
+func TestMigration0019KeepsRows(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, upTo18...)); err != nil {
+		t.Fatalf("migrate to 18: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't')`); err != nil {
+		t.Fatalf("insert trajectory: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO review_runs (id, source, source_id, recorded_at, trajectory_id, unlinked_reason,
+		component, record_path, record_sum, ran_at, finding_count, assignment) VALUES
+		(41, 'review', 'a', 't', 1, NULL, 'plan_review', 'p', 's', 't', 2, 'shadow:x'),
+		(42, 'review', 'b', 't', NULL, 'no_trajectory', 'spec_review', 'p', 's', 't', 0, 'standard')`); err != nil {
+		t.Fatalf("insert review runs: %v", err)
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(upTo18, "0019_review_links.sql")...)); err != nil {
+		t.Fatalf("migrate to 19: %v", err)
+	}
+	var linked, unlinked, assignment string
+	var tid sql.NullInt64
+	if err := db.QueryRow(`SELECT coalesce(trajectory_id, 0), assignment, coalesce(linked_by, 'null') FROM review_runs WHERE id = 41`).
+		Scan(&tid, &assignment, &linked); err != nil || tid.Int64 != 1 || assignment != "shadow:x" || linked != "null" {
+		t.Errorf("row 41 = %v, %q, %q, %v", tid, assignment, linked, err)
+	}
+	if err := db.QueryRow(`SELECT unlinked_reason FROM review_runs WHERE id = 42`).Scan(&unlinked); err != nil || unlinked != "no_trajectory" {
+		t.Errorf("row 42 reason = %q, %v", unlinked, err)
+	}
+	if _, err := db.Exec(`INSERT INTO review_runs (source, source_id, recorded_at, unlinked_reason, component,
+		record_path, record_sum, ran_at, finding_count) VALUES ('review', 'a', 't', 'no_issue', 'plan_review', 'p', 's', 't', 0)`); err == nil {
+		t.Error("UNIQUE (source, source_id) is gone")
+	}
+	var idx int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'review_runs_trajectory'`).Scan(&idx); err != nil || idx != 1 {
+		t.Errorf("index review_runs_trajectory count = %d, %v", idx, err)
 	}
 }
