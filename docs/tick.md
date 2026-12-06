@@ -450,7 +450,7 @@ Regel 13: houdt de rem de fix-pr-start tegen (uitstel of weigering), dan vervalt
 Regel 13, de prompt (#623): de claim van een fix-pr-start slaat de oorzaak op in de kolom `cause` van de
 `runs`-rij: de headings-sleutel van de reden (`reason_pr_red`, `reason_pr_conflict`,
 `reason_pr_roborev` of `reason_merge_failed`), bij een mislukte merge met `: <foutmelding>` erachter. De
-prompt heeft dezelfde vorm als de eerste regel van de comment, in de taal van de repo: het commando op
+prompt staat in de taal van de repo, met als oorzaaktekst dezelfde tekst als de reden van het Teruggegeven: het commando op
 de eerste regel, dan `Oorzaak: <tekst>` (bij een argument met ` — <foutmelding>`, op één regel en op
 160 tekens afgekapt met `…`), dan, als er eerdere fix-pr-runs op dezelfde PR zijn, `Eerdere fix-pr-runs op
 #<pr>:` met één regel per run (`- run <n>: <oorzaak> → <uitkomst>`, de uitkomst als `handoff`,
@@ -524,7 +524,7 @@ comment, met één regel met label per onderdeel, in vaste volgorde en in de taa
    `LastTool`), op 160 tekens afgekapt.
 3. `git status`: het aantal bestanden per soort (`3 gewijzigd, 1 nieuw`, ook `verwijderd` en `ongevolgd`),
    of `schoon`.
-4. `laatste commit`: de onderwerpregel van de laatste commit van de werkplek, op 160 tekens.
+4. `laatste commit`: `<korte sha> <onderwerp>` van de laatste commit van de werkplek, op 160 tekens.
 5. `permissie`: `<tool> — <pad>` van een permissie-prompt van deze run, op 160 tekens.
 6. `roborev terug`: bij een fix-pr-plafond (regel 13) de bestanden waarop roborev in meer dan één ronde
    een bevinding deed: `<pad> (<n> rondes): <ernst> — <tekst>`, één regel per bestand in volgorde van
@@ -539,9 +539,9 @@ zonder inhoud ontbreken, met drie uitzonderingen die `niet te lezen` tonen in pl
 (beide samen, niet maar één); `git status` én `laatste commit` bij een werkplek die weg is, een git
 die niet te vragen was (`Measured` onwaar, ook een node die geen `GitMeter` heeft) of een stand zonder
 commit (dan alleen `laatste commit: niet te lezen`); en `roborev terug` bij een review-comment die
-`lighthouse roborev` niet herkent (*roborev-bevindingen niet te lezen*). Zonder run-uitkomst (een
+`lighthouse roborev` niet herkent, of een ronde zonder SHA (*roborev-bevindingen niet te lezen*). Zonder sessie (`RunReturn` uit: een
 push-rij, startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting) staat alleen de roborev-regel
-er, als ze er is.
+er, als ze er is; een push-rij loopt nog wel door `pushOutcome` en `fixPR` en krijgt die dus.
 
 Het hele blok, labels en vervolgregels meegeteld, is hoogstens 1500 tekens (`detailTotalRunes`). Is het
 langer, dan krimpt eerst `roborev terug` (tot ze niet meer past en wegvalt), daarna `laatste tekst`,

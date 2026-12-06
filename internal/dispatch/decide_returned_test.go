@@ -132,19 +132,17 @@ func TestDecideRoborevCeilingDetail(t *testing.T) {
 	in = loadInput(t, "settle-green-pr-done")
 	all(roborev, ceiling)(&in)
 	pr12(&in).RoborevUnreadable = true
-	for _, a := range Decide(in) {
-		if a.Kind == KindReturn && (!a.Detail.RoborevUnreadable || a.Detail.Roborev != "") {
-			t.Errorf("unreadable: Detail %+v", a.Detail)
-		}
+	if rets := returns(Decide(in)); len(rets) != 1 || rets[0].Reason != "reason_pr_roborev_ceiling" ||
+		!rets[0].Detail.RoborevUnreadable || rets[0].Detail.Roborev != "" {
+		t.Errorf("unreadable: returns %+v, want one ceiling return with RoborevUnreadable and no findings", rets)
 	}
 
 	in = loadInput(t, "settle-green-pr-done")
 	all(conflict, ceiling)(&in)
 	pr12(&in).RoborevRounds = ceilingRounds()
-	for _, a := range Decide(in) {
-		if a.Kind == KindReturn && (a.Reason != "reason_pr_conflict_ceiling" || a.Detail.Roborev != "" || a.Detail.RoborevUnreadable) {
-			t.Errorf("other ceiling: %+v", a)
-		}
+	if rets := returns(Decide(in)); len(rets) != 1 || rets[0].Reason != "reason_pr_conflict_ceiling" ||
+		rets[0].Detail.Roborev != "" || rets[0].Detail.RoborevUnreadable {
+		t.Errorf("other ceiling: returns %+v, want one conflict ceiling return without roborev detail", rets)
 	}
 }
 
@@ -167,4 +165,15 @@ func TestDecidePushRowCeilingHasOnlyRoborev(t *testing.T) {
 	if ret.RunReturn || ret.Detail != want {
 		t.Errorf("RunReturn %v, Detail %+v, want only %+v", ret.RunReturn, ret.Detail, want)
 	}
+}
+
+// returns is the KindReturn actions of got.
+func returns(got []Action) []Action {
+	var out []Action
+	for _, a := range got {
+		if a.Kind == KindReturn {
+			out = append(out, a)
+		}
+	}
+	return out
 }

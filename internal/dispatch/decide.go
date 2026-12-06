@@ -1099,7 +1099,10 @@ func (c runCtx) withRoborev(a Action, reason string, pr forge.PR) Action {
 		return a
 	}
 	lines, unreadable := repeatedFindings(pr.RoborevRounds, c.base.Language)
-	a.Detail.Roborev, a.Detail.RoborevUnreadable = lines, unreadable || pr.RoborevUnreadable
+	a.Detail.RoborevUnreadable = unreadable || pr.RoborevUnreadable
+	if !a.Detail.RoborevUnreadable {
+		a.Detail.Roborev = lines
+	}
 	return a
 }
 

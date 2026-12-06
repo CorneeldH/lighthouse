@@ -302,7 +302,7 @@ de tijd van zijn regel (#623): de kern is `command` bij Bash, `file_path` bij Re
 een andere tool, of een blok zonder kernveld, is de kale naam. Zijspoor-regels en subagenten tellen niet.
 
 `workplace.GitStand` (#623) is het aantal gewijzigde, nieuwe, verwijderde en ongevolgde bestanden van
-een werkplek plus het onderwerp van zijn laatste commit; `Measured` is onwaar als git niet te vragen was,
+een werkplek plus de korte sha en het onderwerp van zijn laatste commit (`<korte sha> <onderwerp>`); `Measured` is onwaar als git niet te vragen was,
 en de nullen betekenen dan niets. Op `self` leest `workplace.ReadGitStand` de werkplek; voor een run op
 een node is de optionele interface `GitMeter` (`Stand(ctx, workspaceID)`, `GET workspaces/{id}/git`) de
 weg. Tick toont het in het detail van een Teruggegeven, zie [tick.md](tick.md#afloop).
