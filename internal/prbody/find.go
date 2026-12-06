@@ -149,6 +149,18 @@ func options(tl *tool, step gitinvocations.Step, start int) (map[string]option, 
 	return values, flags
 }
 
+// asksHelp is whether the options from word start on carry `--help` or `-h` as a flag of their
+// own (not as the value of an option, not after `--`): the command prints its usage and makes no PR.
+func asksHelp(tl *tool, step gitinvocations.Step, start int) bool {
+	for k := start; k < len(step.Words) && step.Words[k] != "--"; {
+		if w := step.Words[k]; w == "--help" || w == "-h" {
+			return true
+		}
+		_, _, _, k = parseOption(tl, step, k)
+	}
+	return false
+}
+
 func firstValue(values map[string]option, names ...string) *option {
 	for _, n := range names {
 		if v, ok := values[n]; ok {
@@ -299,7 +311,7 @@ func FindPrCreates(command, cwd string) ([]PrCreate, error) {
 	}
 	var found []PrCreate
 	for _, step := range steps {
-		if tl, start := recognise(step.Words, step.Idx); tl != nil {
+		if tl, start := recognise(step.Words, step.Idx); tl != nil && !asksHelp(tl, step, start) {
 			found = append(found, prCreate(tl, step, start, cwd == ""))
 		}
 	}
