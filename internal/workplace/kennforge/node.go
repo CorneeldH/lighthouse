@@ -82,6 +82,7 @@ func (a *Adapter) launch(ctx context.Context, n *NodeClient, id string, l workpl
 	_, err = n.Launch(ctx, id, nodeapi.LaunchRequest{
 		Repo: l.Repo, Issue: l.Issue, SessionID: l.SessionID, Mode: l.Mode, Profile: l.Profile,
 		Prompt: l.Prompt, Native: l.Native, MCPConfig: l.MCPConfig, Instructions: string(instr),
+		Tools: l.Tools, Deny: l.Deny,
 	})
 	if err == nil {
 		return nil

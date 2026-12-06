@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -1124,6 +1125,8 @@ func TestSpawnOnNodeWritesCarrierBeforeHandoff(t *testing.T) {
 	_, _, sa, a := twoNodes(t, "node-a")
 	l := nodeSpec(t)
 	l.MCPConfig = testMCPNode
+	// An investigation run on a node must keep its tool list and deny rules (#546).
+	l.Tools, l.Deny = []string{"Bash", "Read"}, []string{"Bash(git commit:*)"}
 	if _, err := a.Spawn(context.Background(), ws1, l); err != nil {
 		t.Fatal(err)
 	}
@@ -1135,8 +1138,9 @@ func TestSpawnOnNodeWritesCarrierBeforeHandoff(t *testing.T) {
 	wantReq := nodeapi.LaunchRequest{
 		Repo: "lighthouse", Issue: 7, SessionID: testSessionID, Mode: "start", Profile: "software",
 		Prompt: "do the thing", MCPConfig: testMCPNode, Instructions: "# instructions of the run\n",
+		Tools: []string{"Bash", "Read"}, Deny: []string{"Bash(git commit:*)"},
 	}
-	if req != wantReq {
+	if !reflect.DeepEqual(req, wantReq) {
 		t.Errorf("launch = %+v, want %+v", req, wantReq)
 	}
 	if strings.Contains(sa.body(launchRoute), l.InstructionsFile) {

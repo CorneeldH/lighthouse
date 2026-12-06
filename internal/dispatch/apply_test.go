@@ -3800,3 +3800,222 @@ func TestPromptCarriesAssignment(t *testing.T) {
 		}
 	})
 }
+
+func investigateAction() Action {
+	return Action{
+		Kind: KindStart, Repo: applyRepo, Issue: 7, Mode: "start", Trigger: triggerInvestigate,
+		TriggerKey: "investigate:55", Attempt: 1, Branch: "issue-7-x", CommentID: 55, Language: "nl",
+		Profile: "writing", Prompt: "investigate the return of issue #7 (controller-run)",
+	}
+}
+
+func ownWork() *workplace.OwnWorkError {
+	return &workplace.OwnWorkError{
+		Workspace: workplace.Workspace{ID: "9c5c2b84ce761720", Path: "/forge/issue-7-x", Branch: "issue-7-x"},
+		Commits:   4, Dirty: true,
+	}
+}
+
+// An investigation takes a workspace with own work: it is the one to look at. Another start
+// of the same workspace still hands it back.
+func TestStartInvestigateAcceptsOwnWork(t *testing.T) {
+	h := newHarness(t)
+	h.wp.prepareErr = ownWork()
+	res, err := Apply(context.Background(), h.env, []Action{investigateAction()})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if res.Started != 1 || len(h.wp.spawned) != 1 || !h.wp.spawned[0].AcceptOwnWork {
+		t.Fatalf("Started = %d, spawned %+v; want one launch with AcceptOwnWork", res.Started, h.wp.spawned)
+	}
+	for _, body := range h.poster(applyRepo).bodies {
+		if strings.Contains(body, "Teruggegeven") || strings.Contains(body, "Vraag") {
+			t.Errorf("posted %q, want no return or question", body)
+		}
+	}
+	rows := h.history(t)
+	if len(rows) != 1 || !rows[0].Open || rows[0].Trigger != triggerInvestigate {
+		t.Errorf("rows = %+v, want one open investigate run", rows)
+	}
+
+	other := newHarness(t)
+	other.wp.prepareErr = ownWork()
+	if _, err := Apply(context.Background(), other.env, []Action{startAction()}); err != nil {
+		t.Fatalf("Apply other: %v", err)
+	}
+	if len(other.wp.spawned) != 0 {
+		t.Errorf("a start with another trigger launched %+v on own work", other.wp.spawned)
+	}
+}
+
+// The run is a fresh session without Edit, Write and NotebookEdit, with the binary's own
+// instructions, and git commit and push on the deny list.
+func TestInvestigateArgs(t *testing.T) {
+	h := newHarness(t)
+	if _, err := Apply(context.Background(), h.env, []Action{investigateAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(h.wp.spawned) != 1 {
+		t.Fatalf("spawned %+v, want one", h.wp.spawned)
+	}
+	spec := h.wp.spawned[0]
+	for _, banned := range []string{"Edit", "Write", "NotebookEdit"} {
+		if slices.Contains(spec.Tools, banned) {
+			t.Errorf("Tools = %v, want no %s", spec.Tools, banned)
+		}
+	}
+	for _, need := range []string{"Bash", "Read"} {
+		if !slices.Contains(spec.Tools, need) {
+			t.Errorf("Tools = %v, want %s", spec.Tools, need)
+		}
+	}
+	for _, rule := range []string{"Bash(git commit:*)", "Bash(git push:*)"} {
+		if !slices.Contains(spec.Deny, rule) {
+			t.Errorf("Deny = %v, want %s", spec.Deny, rule)
+		}
+	}
+	spec.InstructionsFile = filepath.Join(h.env.StateDir, "runs", spec.SessionID, "instructions.md")
+	c, err := workplace.NewCarrier(spec, h.env.StateDir, applyNow)
+	if err != nil {
+		t.Fatalf("NewCarrier: %v", err)
+	}
+	args := strings.Join(c.Args, " ")
+	for _, want := range []string{"--session-id " + freshSession, "--tools=", "--disallowedTools=", "--append-system-prompt-file " + spec.InstructionsFile} {
+		if !strings.Contains(args, want) {
+			t.Errorf("args lack %q: %s", want, args)
+		}
+	}
+	if strings.Contains(args, "--resume") || strings.Contains(args, "Edit") || strings.Contains(args, "NotebookEdit") {
+		t.Errorf("args = %s, want a fresh session without write tools", args)
+	}
+	// The footer a Onderzocht carries is the session of this run, and so is the env var the
+	// instructions name.
+	if c.Env["LIGHTHOUSE_CONTROLLER_RUN"] != freshSession {
+		t.Errorf("LIGHTHOUSE_CONTROLLER_RUN = %q, want the --session-id %s", c.Env["LIGHTHOUSE_CONTROLLER_RUN"], freshSession)
+	}
+	got, err := os.ReadFile(spec.InstructionsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != InvestigateInstructions("nl") {
+		t.Errorf("instructions file is not InvestigateInstructions:\n%s", got)
+	}
+}
+
+// meterRunner answers the git of Dirty and Unpushed.
+func meterRunner(status, count string) workplace.Runner {
+	return func(_ context.Context, _ time.Duration, _ string, args ...string) (string, int, error) {
+		if slices.Contains(args, "status") {
+			return status, 0, nil
+		}
+		return count, 0, nil
+	}
+}
+
+func measureEnv(h *harness) {
+	h.env.RepoDir = func(string) string { return "/controller/checkout" }
+	h.env.LsRemote = func(_ context.Context, dir, branch string, _ []string) (string, error) {
+		if dir != "/controller/checkout" || branch != "issue-7-x" {
+			return "", fmt.Errorf("ls-remote in %s for %s", dir, branch)
+		}
+		return "abc123", nil
+	}
+}
+
+// On self the workplace has no GitMeter: the measurement runs git on the worktree path.
+func TestInvestigateMeasuredAtStart(t *testing.T) {
+	h := newHarness(t)
+	measureEnv(h)
+	h.env.Run = meterRunner(" M x.go\n", "2\n")
+	if _, err := Apply(context.Background(), h.env, []Action{investigateAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 || rows[0].MeasureDirty == nil || rows[0].MeasureUnpushed == nil {
+		t.Fatalf("rows = %+v, want the measure of the start", rows)
+	}
+	if !*rows[0].MeasureDirty || !*rows[0].MeasureUnpushed || rows[0].MeasureRemoteSHA != "abc123" {
+		t.Errorf("measure = dirty %v unpushed %v sha %q, want true true abc123",
+			*rows[0].MeasureDirty, *rows[0].MeasureUnpushed, rows[0].MeasureRemoteSHA)
+	}
+}
+
+type meterWorkplace struct {
+	*fakeWorkplace
+	dirty, unpushed bool
+	err             error
+}
+
+func (m meterWorkplace) Dirty(context.Context, string) (bool, error) { return m.dirty, m.err }
+func (m meterWorkplace) Unpushed(context.Context, string, string) (bool, error) {
+	return m.unpushed, m.err
+}
+
+// On a node the GitMeter answers, and the controller's git is not asked for the worktree; a node
+// that does not answer leaves the columns NULL.
+func TestInvestigateMeasuredOnNode(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		wantNil bool
+	}{{"answers", nil, false}, {"silent", workplace.ErrUnanswered, true}} {
+		h := newHarness(t)
+		measureEnv(h)
+		h.env.Run = func(context.Context, time.Duration, string, ...string) (string, int, error) {
+			t.Errorf("%s: git ran on the controller for a node run", tc.name)
+			return "", 0, nil
+		}
+		mw := meterWorkplace{fakeWorkplace: h.wp, dirty: true, unpushed: false, err: tc.err}
+		h.env.Workplace = func(string, string, string) workplace.Workplace { return mw }
+		a := investigateAction()
+		a.Node = "n1"
+		if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+			t.Fatalf("%s: Apply: %v", tc.name, err)
+		}
+		rows := h.history(t)
+		if len(rows) != 1 {
+			t.Fatalf("%s: rows = %+v", tc.name, rows)
+		}
+		if tc.wantNil {
+			if rows[0].MeasureDirty != nil || rows[0].MeasureUnpushed != nil || rows[0].MeasureRemoteSHA != "" {
+				t.Errorf("%s: measure = %+v, want NULL columns", tc.name, rows[0])
+			}
+			continue
+		}
+		if rows[0].MeasureDirty == nil || !*rows[0].MeasureDirty || *rows[0].MeasureUnpushed || rows[0].MeasureRemoteSHA != "abc123" {
+			t.Errorf("%s: measure = %+v, want dirty, not unpushed, abc123", tc.name, rows[0])
+		}
+	}
+}
+
+// A Prepare that fails for an investigation claims the run and closes it as start_failed, so
+// the retry rule of decide sees it (a second attempt, then the give-back) and the key is spent
+// after two failures. Without the claim nothing would be on record and every tick would plan
+// the same start again.
+func TestInvestigatePrepareFailsSpendsKey(t *testing.T) {
+	h := newHarness(t)
+	h.wp.prepareErr = errors.New("git fetch: no route")
+	for attempt := 1; attempt <= 2; attempt++ {
+		a := investigateAction()
+		a.Attempt = attempt
+		if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
+			t.Fatalf("attempt %d: Apply = nil, want the prepare error", attempt)
+		}
+	}
+	rows := h.history(t)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v, want two start_failed runs", rows)
+	}
+	for _, r := range rows {
+		if r.Open || r.Outcome != runs.StartFailed || !strings.Contains(r.Reason, "prepare: git fetch: no route") ||
+			r.TriggerKey != "investigate:55" {
+			t.Errorf("row = %+v, want start_failed of investigate:55 with a prepare reason", r)
+		}
+	}
+	h.wp.prepareErr = nil
+	a := investigateAction()
+	a.Attempt = 3
+	if res, err := Apply(context.Background(), h.env, []Action{a}); err != nil || res.Started != 0 || len(h.wp.spawned) != 0 {
+		t.Errorf("third Apply = %+v, %v; want the spent key to start nothing", res, err)
+	}
+}

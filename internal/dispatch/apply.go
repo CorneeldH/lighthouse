@@ -70,6 +70,13 @@ type Env struct {
 	// Fetch fetches sha from origin into worktree without touching a ref or FETCH_HEAD; env is the
 	// pusher's environment. nil runs git fetch.
 	Fetch func(ctx context.Context, worktree, sha string, env []string) error
+	// Run runs git on this host: the measurement of an investigation run on self (Dirty and
+	// Unpushed on the worktree path), where the workplace has no GitMeter that answers. nil is
+	// no measurement on self.
+	Run workplace.Runner
+	// RepoDir is the checkout of the controller of repo, where git ls-remote asks origin for the
+	// sha of a branch at the start of an investigation run; nil or "" is no remote measurement.
+	RepoDir func(repo string) string
 	// IsAncestor says whether sha is an ancestor of tip in worktree; env is the pusher's
 	// environment. nil runs git merge-base --is-ancestor.
 	IsAncestor func(ctx context.Context, worktree, sha, tip string, env []string) (bool, error)
@@ -515,25 +522,38 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	// A workspace with own work goes through the busy check and the claim like any other, so
 	// the hand-back spends the trigger key and no later tick starts it again.
 	var own *workplace.OwnWorkError
+	investigate := a.Trigger == triggerInvestigate
 	if errors.As(err, &own) {
 		ws, err = own.Workspace, nil
 		// A resume continues the session that made this work in this workspace: it is never
-		// handed back for it, whatever origin did meanwhile (#356).
-		if a.Kind == KindResume {
+		// handed back for it, whatever origin did meanwhile (#356). An investigation looks at
+		// that work, so it takes the workspace as it is (#546).
+		if a.Kind == KindResume || investigate {
 			own = nil
 		}
+	}
+	// A Prepare that fails for an investigation still claims the run (below) and closes it as
+	// start_failed: its key is then spent and the retry rule sees the failure, where a return
+	// before the claim would plan the same start again every tick.
+	var prepareErr error
+	if err != nil && investigate {
+		prepareErr, err = fmt.Errorf("prepare: %w", err), nil
 	}
 	if err != nil {
 		return ap.returnFixPR(ctx, a, fmt.Errorf("prepare: %w", err))
 	}
-	busy, earlier, err := ap.busy(ctx, w, ws, a, now)
-	if err != nil {
-		return ap.returnFixPR(ctx, a, err)
-	}
-	if busy != "" {
-		err := ap.returnFixPR(ctx, a, nil)
-		res.postpone(a, busy)
-		return err
+	var busy string
+	var earlier []string
+	if prepareErr == nil {
+		busy, earlier, err = ap.busy(ctx, w, ws, a, now)
+		if err != nil {
+			return ap.returnFixPR(ctx, a, err)
+		}
+		if busy != "" {
+			err := ap.returnFixPR(ctx, a, nil)
+			res.postpone(a, busy)
+			return err
+		}
 	}
 
 	session := a.SessionID
@@ -541,7 +561,7 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	if a.Kind == KindStart {
 		session = env.NewSession()
 	}
-	if a.Kind == KindStart {
+	if a.Kind == KindStart && prepareErr == nil {
 		var command string
 		if command, relocErr = ap.relocate(ctx, w, ws, a); relocErr == nil && command != a.Command {
 			a.Prompt = strings.Replace(a.Prompt, a.Command, command, 1)
@@ -578,6 +598,9 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		return err
 	}
 	ap.recordAnswer(ctx, a, run.ID)
+	if prepareErr != nil {
+		return ap.startFailed(ctx, run.ID, "prepare", errors.Unwrap(prepareErr))
+	}
 	// After the claim, so the retry rule sees a start_failed run with the path in its reason.
 	if relocErr != nil {
 		return ap.startFailed(ctx, run.ID, "handoff path", relocErr)
@@ -598,7 +621,16 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		}
 	}
 
-	file, err := WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
+	// An investigation run has the instructions of the binary and no write tools. The generic
+	// rules of run.md that still hold for a run that posts one comment and ends (no
+	// AskUserQuestion, no background work, the Go TLS exception) are in investigate.md; the
+	// rest (handoff to a next phase, lighthouse ask, PR, native lane) does not apply to it.
+	var file string
+	if investigate {
+		file, err = WriteInstructionsContent(env.StateDir, session, []byte(InvestigateInstructions(a.Language)))
+	} else {
+		file, err = WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
+	}
 	if err != nil {
 		return ap.startFailed(ctx, run.ID, "instructions", err)
 	}
@@ -616,6 +648,10 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	spec := workplace.LaunchSpec{
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: profile,
 		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: mcpConfig,
+	}
+	if investigate {
+		spec.Tools, spec.Deny, spec.AcceptOwnWork = investigateTools, investigateDeny, true
+		ap.measureInvestigation(ctx, a, w, ws, run.ID)
 	}
 	outcome, reason, err := workplace.Launch(ctx, env.DB, w, run.ID, a.Branch, spec, now)
 	switch outcome {
@@ -1131,4 +1167,67 @@ func startBody(a Action, session string, ws workplace.Workspace, now time.Time) 
 		Session: session, Worktree: ws.Path, Command: a.Command, Start: now.UTC().Format(time.RFC3339),
 		Branch: a.Branch, Skip: skip, Runner: runnerForge, Workspace: ws.ID,
 	}, a.Language)
+}
+
+// measureInvestigation records at the start of an investigation run what its workspace looked
+// like: dirty, with unpushed commits, and the sha of origin/<branch> as the controller sees it
+// (spec §B3, AC2). The settle of the run compares it with the measure after the run. A part that
+// does not answer is no measure at all: the columns stay NULL, which settle reads as unknown.
+func (ap applier) measureInvestigation(ctx context.Context, a Action, w workplace.Workplace, ws workplace.Workspace, runID int64) {
+	env := ap.env
+	var git workplace.GitMeter
+	if g, ok := w.(workplace.GitMeter); ok && a.Node != "" {
+		git = g
+	} else if a.Node == "" && env.Run != nil {
+		git = pathGit{run: env.Run, path: ws.Path}
+	}
+	if git == nil {
+		ap.logf("%s#%d: investigation of run %d is not measured: no git meter", a.Repo, a.Issue, runID)
+		return
+	}
+	dirty, err := git.Dirty(ctx, ws.ID)
+	if err != nil {
+		ap.logf("%s#%d: investigation of run %d is not measured: dirty: %v", a.Repo, a.Issue, runID, err)
+		return
+	}
+	unpushed, err := git.Unpushed(ctx, ws.ID, "")
+	if err != nil {
+		ap.logf("%s#%d: investigation of run %d is not measured: unpushed: %v", a.Repo, a.Issue, runID, err)
+		return
+	}
+	var dir string
+	if env.RepoDir != nil {
+		dir = env.RepoDir(a.Repo)
+	}
+	if dir == "" {
+		ap.logf("%s#%d: investigation of run %d is not measured: no checkout of the controller", a.Repo, a.Issue, runID)
+		return
+	}
+	lsRemote := env.LsRemote
+	if lsRemote == nil {
+		lsRemote = gitLsRemote
+	}
+	sha, err := lsRemote(ctx, dir, a.Branch, ap.pusherEnv(a.Repo))
+	if err != nil {
+		ap.logf("%s#%d: investigation of run %d is not measured: ls-remote: %v", a.Repo, a.Issue, runID, err)
+		return
+	}
+	if err := runs.SetMeasure(ctx, env.DB, runID, dirty, unpushed, sha); err != nil {
+		ap.logf("%s#%d: investigation of run %d: record measure: %v", a.Repo, a.Issue, runID, err)
+	}
+}
+
+// pathGit is the GitMeter of a run on self: git on this host, on the worktree path. The GitMeter
+// of the workplace answers ErrNotMeasurable there.
+type pathGit struct {
+	run  workplace.Runner
+	path string
+}
+
+func (g pathGit) Dirty(ctx context.Context, _ string) (bool, error) {
+	return workplace.Dirty(ctx, g.run, g.path)
+}
+
+func (g pathGit) Unpushed(ctx context.Context, _, mergedHead string) (bool, error) {
+	return workplace.Unpushed(ctx, g.run, g.path, mergedHead)
 }

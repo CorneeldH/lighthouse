@@ -618,6 +618,8 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		TokenEnv:       func(slug string) string { return tokenEnvName(repos[slug]) },
 		TokenEnvs:      tokenEnvs(cfg),
 		StartPusher:    env.startPusher(dir),
+		Run:            env.runner(),
+		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
 	}, actions)
 	return res, nil

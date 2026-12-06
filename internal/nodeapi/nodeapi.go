@@ -92,6 +92,11 @@ type LaunchRequest struct {
 	Native       bool   `json:"native,omitempty"`
 	MCPConfig    string `json:"mcp_config,omitempty"`
 	Instructions string `json:"instructions"`
+	// Tools and Deny are LaunchSpec.Tools and LaunchSpec.Deny: the built-in tools of the run and
+	// the permission rules it may never use. An old node ignores both, so a tick that sends them
+	// to such a node starts a run without the restriction.
+	Tools []string `json:"tools,omitempty"`
+	Deny  []string `json:"deny,omitempty"`
 }
 
 // Problem is the body of every error answer of the node-API.
