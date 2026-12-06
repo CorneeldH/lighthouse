@@ -1896,3 +1896,34 @@ func TestHeldByHuman(t *testing.T) {
 		}
 	}
 }
+
+// "geef terug" is the letter b or the text of option b, in any case and with any whitespace;
+// everything else is "done".
+func TestIsGiveBack(t *testing.T) {
+	for answer, want := range map[string]bool{
+		"b": true, " B ": true, "geef terug": true, "  GEEF \n Terug ": true,
+		"a": false, "gedaan": false, "": false, "bb": false, "geef terug, maar": false, "ja, b": false,
+	} {
+		if got := isGiveBack(answer, "geef terug"); got != want {
+			t.Errorf("isGiveBack(%q) = %v, want %v", answer, got, want)
+		}
+	}
+}
+
+// The answer "done" to a hands Question whose Handoff skill is still missing judges the Handoff
+// again: the Question comes back with the same restart and nothing starts, so the answer cannot
+// run what Judge refuses. A restart that is no trigger key (a free command) carries nothing out.
+func TestDecideAnswerControllerRestartIsJudgedAgain(t *testing.T) {
+	in := loadInput(t, "answer-controller-restart-handoff")
+	delete(in.Repos[0].Installed, "lighthouse-fix-pr")
+	want := []string{"hands_question:reason_skill_missing:lighthouse-fix-pr"}
+	if got := summary(Decide(in)); !reflect.DeepEqual(got, want) {
+		t.Errorf("skill still missing = %q, want %q", got, want)
+	}
+	in = loadInput(t, "answer-controller-restart-handoff")
+	item7(&in).Comments[2].Body = strings.Replace(item7(&in).Comments[2].Body, "handoff:63", "/lighthouse-close-issue 7", 1)
+	want = []string{"return:reason_answer_no_session:"}
+	if got := summary(Decide(in)); !reflect.DeepEqual(got, want) {
+		t.Errorf("free command as restart = %q, want %q", got, want)
+	}
+}

@@ -1830,6 +1830,16 @@ func (c issueCtx) answer() (planned, bool) {
 	if !ok {
 		return planned{}, false
 	}
+	if reason := q.Header.Fields["reason"]; reason != "" {
+		// A Vraag of the controller (a hands Question). "geef terug" ends it with the original
+		// reason, by a human's own choice: no investigation follows. Any other answer is "done".
+		if isGiveBack(ans.Body, protocol.Heading("choice_give_back", c.repo.Language)) {
+			return c.returned(reason, ""), true
+		}
+		if q.Header.Session == "" {
+			return c.answerToController(q, ans)
+		}
+	}
 	if q.Header.Session == "" {
 		// A Vraag without a session that carries a sha is the pusher's. It reads the last answer,
 		// not the first: a `push` after an answer that settled nothing still counts.
@@ -1859,6 +1869,109 @@ func (c issueCtx) answer() (planned, bool) {
 	}
 	a.Prompt = protocol.AnswerPrompt(q.Comment.Body, ans.Body, ref)
 	return c.planned(a, parseTime(ans.CreatedAt)), true
+}
+
+// isGiveBack reports whether answer chooses option b of a hands Question: the letter b or the
+// text of the option (optionB), whatever the case or the whitespace.
+func isGiveBack(answer, optionB string) bool {
+	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	a := norm(answer)
+	return a == "b" || a != "" && a == norm(optionB)
+}
+
+// answerToController acts on the answer "done" to a hands Question of the controller without a
+// session: the action its restart key names begins again under answer:<answer id>, rebuilt from
+// the comment or the run row of that key. Restart never carries a command: a command goes through
+// Judge again. A restart that no longer reads, or whose comment or row is gone, sends the issue
+// back once with reason_answer_no_run.
+func (c issueCtx) answerToController(q *parsed, ans Comment) (planned, bool) {
+	restart := q.Header.Fields["restart"]
+	key := triggerAnswer + ":" + strconv.FormatInt(ans.ID, 10)
+	if c.spent(key) {
+		return planned{}, false
+	}
+	gone := c.returned("reason_answer_no_run", restart)
+	if !restartKey.MatchString(restart) {
+		return c.returned("reason_answer_no_session", ""), true
+	}
+	at := parseTime(ans.CreatedAt)
+	kind, _, _ := strings.Cut(restart, ":")
+	switch kind {
+	case "handoff":
+		id, ok := triggerComment(restart)
+		i := slices.IndexFunc(c.hs, func(p parsed) bool { return p.Comment.ID == id && p.Header.Kind == protocol.KindHandoff })
+		if !ok || i < 0 {
+			return gone, true
+		}
+		return c.judgeHandoff(&c.hs[i], restart, key, key)
+	case triggerPushAnswer:
+		id, ok := triggerComment(restart)
+		first, found := c.comment(id)
+		if !ok || !found {
+			return gone, true
+		}
+		var pq *parsed
+		for i := range c.hs {
+			if c.hs[i].Comment.ID < id && pusherQuestion(c.hs[i].Header) {
+				pq = &c.hs[i]
+			}
+		}
+		if pq == nil {
+			return gone, true
+		}
+		p, ok := c.pushAnswer(pq, first)
+		if !ok {
+			return gone, true
+		}
+		return p, true
+	case triggerMerge:
+		pr, head, ok := parseMergeKey(restart)
+		row, found := c.rowOf(restart)
+		if !ok || !found {
+			return gone, true
+		}
+		if !c.repo.WorkflowPush {
+			return c.handsQuestion("reason_pusher_off", "", restart), true
+		}
+		return c.mergePush(forge.PR{Number: pr, HeadSHA: head, HeadRef: row.Branch}, 2, at), true
+	case triggerPush, triggerPushed:
+		t, ok := c.pushTargetOf(restart)
+		if !ok {
+			return gone, true
+		}
+		if !c.repo.WorkflowPush {
+			return c.handsQuestion("reason_pusher_off", pushCommand(t.worktree), restart), true
+		}
+		a := c.base
+		a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, t.trigger, restart, 2
+		a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, t.worktree, t.branch, t.comment, t.permit
+		return c.ordered(a, t.at), true
+	}
+	// The claimed action of a run row (own work): the same command, judged again.
+	row, found := c.rowOf(restart)
+	if !found {
+		return gone, true
+	}
+	if j := Judge(row.Command, c.it.Issue, "", "", c.repo.Installed); j.Verdict != VerdictStart {
+		return c.returned("reason_not_allowed", row.Command), true
+	}
+	a := c.base
+	a.Kind, a.Mode, a.Trigger, a.TriggerKey, a.Attempt = KindStart, modeStart, row.Trigger, key, 1
+	a.Command, a.Branch, a.Prompt = row.Command, row.Branch, row.Prompt
+	if row.Mode == modeResume && row.SessionID != "" {
+		a.Kind, a.Mode, a.SessionID = KindResume, modeResume, row.SessionID
+	}
+	return c.planned(a, at), true
+}
+
+// rowOf is the last run row of this issue with trigger key key.
+func (c issueCtx) rowOf(key string) (runs.Row, bool) {
+	for i := len(c.repo.History) - 1; i >= 0; i-- {
+		if r := c.repo.History[i]; r.Issue == c.it.Issue && r.TriggerKey == key {
+			return r, true
+		}
+	}
+	return runs.Row{}, false
 }
 
 // answerTo returns the first comment after the one with id that can answer it: no 🚀, no
@@ -2106,6 +2219,13 @@ func (c issueCtx) handoff() (planned, bool) {
 	if c.spent(key) || c.spent(pushKey) {
 		return planned{}, false
 	}
+	return c.judgeHandoff(p, key, key, pushKey)
+}
+
+// judgeHandoff judges the Handoff p and acts on it. restart is the handoff key a hands Question
+// of it carries; startKey and pushKey are the trigger keys of the start and of the push it plans:
+// the handoff's own keys on the first look, answer:<id> when the human answered a hands Question.
+func (c issueCtx) judgeHandoff(p *parsed, restart, startKey, pushKey string) (planned, bool) {
 	ho, err := protocol.ParseHandoff(p.Header)
 	if err != nil {
 		return c.returned("reason_bad_handoff", strings.TrimPrefix(err.Error(), protocol.ErrHandoff.Error()+": ")), true
@@ -2134,11 +2254,11 @@ func (c issueCtx) handoff() (planned, bool) {
 		}
 		return c.returned("reason_not_allowed", j.Arg), true
 	case VerdictSkillMissing:
-		return c.handsQuestion("reason_skill_missing", j.Arg, key), true
+		return c.handsQuestion("reason_skill_missing", j.Arg, restart), true
 	case VerdictPush:
 		if reason := c.pushRefused(p.Header.Session); reason != "" {
 			if reason == "reason_pusher_off" {
-				return c.handsQuestion(reason, pushCommand(ho.Worktree), key), true
+				return c.handsQuestion(reason, pushCommand(ho.Worktree), restart), true
 			}
 			return c.returned(reason, pushCommand(ho.Worktree)), true
 		}
@@ -2171,7 +2291,7 @@ func (c issueCtx) handoff() (planned, bool) {
 	if branch == c.repo.DefaultBranch {
 		branch = c.issueBranch()
 	}
-	a := c.fresh(triggerHandoff, key, j.Command, branch)
+	a := c.fresh(triggerHandoff, startKey, j.Command, branch)
 	a.CommentID, a.Native, a.Skip = p.Comment.ID, j.Native, skip
 	return c.planned(a, p.Time), true
 }
