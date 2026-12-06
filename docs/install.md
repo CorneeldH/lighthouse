@@ -521,7 +521,10 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   model zonder prijs, zoals de aliassen `sonnet`, `opus` en `haiku`, geeft `NULL` kosten, nooit
   een gok. Voor `claude-haiku-5-5` staat alleen de prijs voor een prompt tot 100.000 tokens in
   de tabel; boven die grens rekent Anthropic meer, dus daar is de raming te laag. Zijvragen komen niet altijd in het transcript terecht en worden dus
-  ondergeteld. Er is geen quotum: `quota` blijft leeg.
+  ondergeteld. Er is geen quotum: `quota` blijft leeg. Krijgt een model later een prijs, dan
+  prijst elke niet-droge `telemetry collect` de rijen met `NULL` kosten alsnog uit de opgeslagen
+  tokens (`repriced <n> usage rows`), ook als hun transcript weg is. Zo'n rij bewaart geen
+  splitsing van de cache-writes; die tellen tegen het 1h-tarief, een bovengrens.
 - **Inzet van een run uit de reviewrecords** (migratie `0018`). Een run krijgt in
   `setups.controller_settings` de `[controller]` van de repo bij het verzamelen (JSON met
   `profile`, `spec_review`, `plan_review`, `at_round_limit`) en in `setups.prompt_hashes` de
@@ -547,8 +550,11 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   `tick` (`XDG_STATE_HOME` of `~/.local/state`, plus `lighthouse/dispatch`). De collector kiest per
   run de eerste waarneming binnen zijn venster. De hook blokkeert nooit en opent geen database;
   een fout is een regel in `<state>/telemetry/hook.log`. In een controller-run
-  (`LIGHTHOUSE_CONTROLLER_RUN`) en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het
-  zijbestand wel maar start hij geen collector.
+  (`LIGHTHOUSE_CONTROLLER_RUN`) schrijft hij beide in de eigen runmap, als
+  `<state>/runs/<sessie-id>/observations.json` en `<state>/runs/<sessie-id>/telemetry-hook.log`:
+  de devcontainer mount de rest van `<state>` alleen-lezen. De collector leest beide zijbestanden.
+  In een controller-run en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het zijbestand wel
+  maar start hij geen collector.
 - **`tick`** verzamelt de runs zelf, uit de ruwe transcriptbytes van de werkplek van de run
   (`workplace.RawTranscripts`): een open run hooguit eens per uur (het moment staat in
   `<state>/telemetry/last-collect`), een gesloten run elke tick tot zijn `setups`-rij na zijn

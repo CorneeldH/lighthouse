@@ -34,7 +34,8 @@ hook cannot check, it blocks with `COULD NOT CHECK`, or says so where it never b
   lighthouse and pack versions of the session in a sidecar file in the state directory and starts
   `lighthouse telemetry collect --since-last` detached, except in a controller run or with
   `LIGHTHOUSE_TELEMETRY_COLLECT=off`. Never blocks and opens no database; an error is one line in
-  `<state>/telemetry/hook.log`.
+  `<state>/telemetry/hook.log`. A controller run writes both in `<state>/runs/<session>/`, the one
+  part of the state directory the devcontainer mounts writable.
 - `memory-gate` (`run.sh memory-gate`) — PreToolUse `Edit|Write` and `Bash`. Blocks a write into a Claude Code
   auto-memory directory by a `permissionDecision` deny with exit 0; reading stays free. Not in `blocking`.
 - `worktree-check` (`run.sh worktree-check`) — PreToolUse `Edit|Write`. Warns (never blocks) at a

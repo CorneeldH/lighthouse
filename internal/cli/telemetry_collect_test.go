@@ -411,3 +411,35 @@ func TestCollectEnvCarriesHostToml(t *testing.T) {
 		t.Errorf("rig HostToml = %q; want none", got)
 	}
 }
+
+// Red when a pass leaves the NULL cost of a now-priced model alone because its transcript is
+// gone (a row from before the price): collect reprices from the stored tokens.
+func TestCollectRepricesNullCost(t *testing.T) {
+	r := newTCRig(t)
+	path := r.project("-repo", "s1", r.repo, tcLine("s1", r.repo, 0, ""), tcLine("s1", r.repo, 1, "m1"))
+	if code, _, errOut := r.run(r.base()...); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	db, err := sql.Open("sqlite", r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE usage SET cost = NULL, cost_kind = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := r.run(r.base()...)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	// sonnet: 10 input x 2.0 + 5 output x 10.0 + 100 cache read x 0.10 + 20 cache write x 4.0 (1h).
+	if got := r.query(`SELECT printf('%.2f %s', cost * 1000000, cost_kind) FROM usage`); len(got) != 1 || got[0] != "160.00 estimate" {
+		t.Errorf("usage = %v, want [160.00 estimate]", got)
+	}
+	if !strings.Contains(out, "repriced 1 usage row\n") {
+		t.Errorf("output lacks the reprice line:\n%s", out)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -18,19 +19,30 @@ type Observation struct {
 	PackVersion       string    `json:"pack_version"`
 }
 
-func sidecarPath(stateDir, sessionID string) (string, error) {
+func checkSessionID(sessionID string) error {
 	if sessionID == "" || strings.ContainsAny(sessionID, `/\`) || sessionID == "." || sessionID == ".." {
-		return "", fmt.Errorf("sidecar: session id %q is not a file name", sessionID)
+		return fmt.Errorf("sidecar: session id %q is not a file name", sessionID)
 	}
-	return filepath.Join(stateDir, sessionID+".observations.json"), nil
+	return nil
 }
 
-// ReadSidecar returns the observations of a session in file order; a missing file is nil, nil.
-func ReadSidecar(stateDir, sessionID string) ([]Observation, error) {
-	path, err := sidecarPath(stateDir, sessionID)
-	if err != nil {
-		return nil, err
+// RunDir is <stateDir>/runs/<sessionID>, the directory of a controller run. It is the one part
+// of the state dir a run can write to: the devcontainer mounts the rest read-only.
+func RunDir(stateDir, sessionID string) string {
+	return filepath.Join(stateDir, "runs", sessionID)
+}
+
+// sidecarPaths are the session sidecar (<stateDir>/<session>.observations.json) and the run
+// sidecar (<RunDir>/observations.json).
+func sidecarPaths(stateDir, sessionID string) (session, run string, err error) {
+	if err := checkSessionID(sessionID); err != nil {
+		return "", "", err
 	}
+	return filepath.Join(stateDir, sessionID+".observations.json"),
+		filepath.Join(RunDir(stateDir, sessionID), "observations.json"), nil
+}
+
+func readObservations(path string) ([]Observation, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -45,15 +57,47 @@ func ReadSidecar(stateDir, sessionID string) ([]Observation, error) {
 	return obs, nil
 }
 
-// AppendSidecar adds o to the end of the session's list. The file is replaced atomically
+// ReadSidecar returns the observations of a session from its session sidecar and its run
+// sidecar together, sorted by time; missing files are nil, nil.
+func ReadSidecar(stateDir, sessionID string) ([]Observation, error) {
+	session, run, err := sidecarPaths(stateDir, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	var obs []Observation
+	for _, p := range []string{session, run} {
+		o, err := readObservations(p)
+		if err != nil {
+			return nil, err
+		}
+		obs = append(obs, o...)
+	}
+	sort.SliceStable(obs, func(i, j int) bool { return obs[i].At.Before(obs[j].At) })
+	return obs, nil
+}
+
+// AppendSidecar adds o to the end of the session sidecar. The file is replaced atomically
 // (temp file in the same directory, then rename). Concurrent writers for one session are not
 // expected: the hook fires once per session start.
 func AppendSidecar(stateDir, sessionID string, o Observation) error {
-	path, err := sidecarPath(stateDir, sessionID)
+	session, _, err := sidecarPaths(stateDir, sessionID)
 	if err != nil {
 		return err
 	}
-	obs, err := ReadSidecar(stateDir, sessionID)
+	return appendObservation(session, o)
+}
+
+// AppendRunSidecar is AppendSidecar for a controller run: it writes the run sidecar in RunDir.
+func AppendRunSidecar(stateDir, sessionID string, o Observation) error {
+	_, run, err := sidecarPaths(stateDir, sessionID)
+	if err != nil {
+		return err
+	}
+	return appendObservation(run, o)
+}
+
+func appendObservation(path string, o Observation) error {
+	obs, err := readObservations(path)
 	if err != nil {
 		return err
 	}
@@ -61,10 +105,11 @@ func AppendSidecar(stateDir, sessionID string, o Observation) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(stateDir, sessionID+".*.tmp")
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
 	}
