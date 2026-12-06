@@ -126,8 +126,13 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   legenda heeft drie koppen: *Milestones*, *Progress* (to do, active, done) en *Labels* (needs
   mind, blocked, needs hands). De kleurstrook links is altijd effen in de kleur van de milestone.
   Een externe kaart (andere repo of buiten het filter) heeft geen statusblokje en een doorgetrokken
-  grijze rand. Issues zonder afhankelijkheden staan als dezelfde kaart in een raster onder de graaf.
-  Zie de [spec](developer/planning/specs/2026-11-24-statusmodel-mind-hands-design.md).
+  grijze rand. Zie de [spec](developer/planning/specs/2026-11-24-statusmodel-mind-hands-design.md).
+- **Blocked external.** Onder de graaf staat het blok *Blocked external (n)*: elk open issue in
+  beeld (filter op repo) dat de markering `blocked_external` draagt en geen edge in de getoonde
+  graaf heeft, als dezelfde kaart in een raster, in de volgorde van de gekozen sortering en daarna
+  op nummer. De markering komt uit `labels` per as van `/api/priorities`. Een issue met
+  `blocked_external` én een edge staat alleen in de graaf. Zonder zulke issues is er geen blok. Een
+  los issue zonder die markering staat niet op deze tab: dat zie je op *Status* en *Backlog*.
 - **Bergop / bergaf.** Een actief issue is bergop als de fase van zijn run een van
   `brainstorming`, `start-issue`, `spec-review`, `writing-plans` of `plan-review` is: het
   denkwerk vóór de uitvoering. Elke andere fase, of een issue dat alleen op het bord actief is,
