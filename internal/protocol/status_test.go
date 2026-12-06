@@ -89,3 +89,10 @@ func TestQuestionText(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyInvestigatedIsOther(t *testing.T) {
+	got := Classify([]Comment{{Body: RenderInvestigated("needs_mind", "why", "body", testSession, "nl")}})
+	if got.State != StateOther || got.Header.Kind != KindInvestigated {
+		t.Errorf("Classify = state %v kind %v, want StateOther / KindInvestigated", got.State, got.Header.Kind)
+	}
+}

@@ -49,6 +49,10 @@ en = "Parked"
 nl = "Herstel"
 en = "Repair"
 
+[kind_investigated]
+nl = "Onderzocht"
+en = "Investigated"
+
 # Texts the dispatcher posts
 [reason_needs_brainstorm]
 nl = "heeft brainstorm nodig"
@@ -149,6 +153,10 @@ en = "after-merge check: criteria open"
 [reason_no_handoff]
 nl = "geen handoff of vraag"
 en = "no handoff or question"
+
+[reason_investigate_wrote]
+nl = "onderzoek liet wijzigingen achter in de werkplek; de uitkomst telt niet"
+en = "the investigation changed the workspace; its outcome does not count"
 
 [reason_park_marker_gone]
 nl = "geparkeerd door usage, marker verdwenen voor de sessie"

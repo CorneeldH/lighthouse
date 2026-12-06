@@ -670,3 +670,56 @@ func TestTakeScheduledNoAssignment(t *testing.T) {
 		t.Errorf("scheduled run assignment = %q, want standard", r.Assignment)
 	}
 }
+
+func TestSetMeasureRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	c := claim("o/r", 7, "investigate:99")
+	c.Trigger = "investigate"
+	r, err := Take(ctx, db, c)
+	if err != nil {
+		t.Fatalf("Take investigate: %v", err)
+	}
+	hist, err := History(ctx, db, "o/r")
+	if err != nil || len(hist) != 1 || hist[0].MeasureDirty != nil || hist[0].MeasureUnpushed != nil || hist[0].MeasureRemoteSHA != "" {
+		t.Fatalf("before SetMeasure = %+v, %v; want nil measures", hist, err)
+	}
+	if err := SetMeasure(ctx, db, r.ID, true, false, "abc"); err != nil {
+		t.Fatalf("SetMeasure: %v", err)
+	}
+	hist, err = History(ctx, db, "o/r")
+	if err != nil || len(hist) != 1 {
+		t.Fatalf("History = %+v, %v", hist, err)
+	}
+	got := hist[0]
+	if got.MeasureDirty == nil || !*got.MeasureDirty || got.MeasureUnpushed == nil || *got.MeasureUnpushed || got.MeasureRemoteSHA != "abc" {
+		t.Errorf("measure = %v/%v/%q, want true/false/abc", got.MeasureDirty, got.MeasureUnpushed, got.MeasureRemoteSHA)
+	}
+	if err := Release(ctx, db, r.ID, Done, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetMeasure(ctx, db, r.ID, false, false, "x"); !errors.Is(err, ErrNotOpen) {
+		t.Errorf("SetMeasure on closed run = %v, want ErrNotOpen", err)
+	}
+}
+
+func TestRowEndedAt(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	r, err := Take(ctx, db, claim("o/r", 7, "start:7"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hist, err := History(ctx, db, "o/r")
+	if err != nil || len(hist) != 1 || !hist[0].EndedAt.IsZero() {
+		t.Fatalf("open row EndedAt = %+v, %v; want zero", hist, err)
+	}
+	end := time.Date(2026, 10, 31, 13, 0, 0, 0, time.UTC)
+	if err := Release(ctx, db, r.ID, Done, "", end); err != nil {
+		t.Fatal(err)
+	}
+	hist, err = History(ctx, db, "o/r")
+	if err != nil || len(hist) != 1 || !hist[0].EndedAt.Equal(end) {
+		t.Fatalf("closed row EndedAt = %+v, %v; want %v", hist, err, end)
+	}
+}

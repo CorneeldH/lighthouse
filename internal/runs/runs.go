@@ -54,7 +54,7 @@ type Claim struct {
 	Schedule   string // "" for an issue run
 	SessionID  string
 	Mode       string
-	Trigger    string // handoff, answer, usage, closecheck, manual, fixpr or scheduled
+	Trigger    string // handoff, answer, usage, closecheck, manual, fixpr, investigate or scheduled
 	TriggerKey string // unique per repo, e.g. "start:<issue>"
 	Command    string
 	Prompt     string
@@ -254,6 +254,17 @@ func SetStartSHA(ctx context.Context, db *sql.DB, id int64, sha string) error {
 // SetVerdict records the opaque verdict JSON of an open scheduled run.
 func SetVerdict(ctx context.Context, db *sql.DB, id int64, verdict string) error {
 	return setOpen(ctx, db, id, `UPDATE runs SET verdict = ? WHERE id = ? AND ended_at IS NULL`, verdict, id)
+}
+
+// TriggerInvestigate is the trigger of an investigation run of a returned issue.
+const TriggerInvestigate = "investigate"
+
+// SetMeasure records the measure an investigation run took of its workspace at the start: whether
+// it was dirty, whether it held unpushed commits, and the sha of origin/<branch>. It returns
+// ErrNotOpen for a closed or unknown run.
+func SetMeasure(ctx context.Context, db *sql.DB, runID int64, dirty, unpushed bool, remoteSHA string) error {
+	return setOpen(ctx, db, runID, `UPDATE runs SET measure_dirty = ?, measure_unpushed = ?, measure_remote_sha = ?
+		WHERE id = ? AND ended_at IS NULL`, dirty, unpushed, remoteSHA, runID)
 }
 
 // SetPRAt records when the PR of an open scheduled run was opened.
