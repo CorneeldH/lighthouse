@@ -47,10 +47,24 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   (bevindingen zonder reviewrun, zoals een SDD-ledger), herstelmetingen, gebeurtenissen en de tijd
   per oorzaak in uren. Van een bevinding staan alleen onderdeel, sleutel, ernst, besluit
   (*undecided* zonder besluit) en recordpad.
-- **Coverage.** Elk gat in de meting als aantal met reden: sessies en reviewrecords zonder traject,
+- **Coverage.** Elk gat in de meting als aantal met reden: sessies en reviewrecords zonder traject
+  (één regel per reden, ook met 0: `no_trajectory`, `no_repos`, `no_repo`, `no_issue` en
+  `issue_conflict`, als `review_runs_unlinked_<reden>`),
   trajecten vóór het cohort van een review, zonder inzet, kosten, route, gebied of PR-grootte,
   buiten de afloop (lopend of zonder herstelmeting) of buiten de lane-, model- of
   harnessvergelijking, en wat helemaal niet gemeten wordt.
+
+### Reviewrecords zonder traject en het startpunt
+
+De regels voor reviewrecords zonder traject tellen over alle repos (`review_runs` bewaart geen repo)
+en dragen de notitie dat ongekoppelde reviews de groep *zonder* kunnen vervuilen: een traject met
+een ongekoppelde review telt als *zonder*. Het startpunt van de vergelijking per repo en onderdeel
+is de eerste gekoppelde review-run, ongeacht `linked_by`; door het koppelen van oude records
+(zie [`review-index.md`](review-index.md)) verschuift het voor de planreview naar eind september.
+Trajecten van vóór de telemetrie bestaan vrijwel alleen doordat een review ze aanmaakte, dus
+*met* reikt verder terug dan *zonder*; het correlatielabel blijft staan. Het koppelen maakt ook
+trajecten voor oude issues aan, waardoor regels als `no_setup` en `no_usage` stijgen: dat zijn echte
+gaten.
 
 ## Wat *not measured* betekent
 
