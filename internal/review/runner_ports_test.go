@@ -150,7 +150,12 @@ func TestRoundPicksPromptAndSchemaByKindVerifyAndSkillDir(t *testing.T) {
 func writeSeam(t *testing.T, body string) string {
 	t.Helper()
 	stubbin.RequirePOSIX(t, "the budget seam is a sh script")
-	return stubbin.MakeScript(t, t.TempDir(), "budget-stub", body+"\n")
+	dir := t.TempDir()
+	stubbin.MakeScript(t, dir, "budget-stub", body+"\n")
+	// The seam is split on spaces and cannot quote a path, so the test runs in the stub's
+	// directory and names it relative: a tempdir with a space or backslash stays one word.
+	t.Chdir(dir)
+	return "./budget-stub"
 }
 
 // pytest: test_missing_context_path_is_a_usage_error
