@@ -78,21 +78,64 @@ func TestCoverageCountsUnlinkedSessionsPerReason(t *testing.T) {
 	wantCount(t, a, "sessions_unlinked_main_only", 2)
 }
 
-func TestCoverageUnlinkedReviewRuns(t *testing.T) {
+// addUnlinkedReviewWhy inserts an unlinked review run with the given reason.
+func (f *fixture) addUnlinkedReviewWhy(component, reason string) {
+	f.t.Helper()
+	f.addUnlinkedReview(component, t0)
+	f.exec(`UPDATE review_runs SET unlinked_reason = ? WHERE id = (SELECT max(id) FROM review_runs)`, reason)
+}
+
+func TestCoverageUnlinkedReviewRunsPerReason(t *testing.T) {
 	db, f := newFixture(t)
-	f.addUnlinkedReview("plan_review", t0)
-	f.addUnlinkedReview("spec_review", t0)
+	f.addUnlinkedReviewWhy("plan_review", "no_trajectory")
+	f.addUnlinkedReviewWhy("spec_review", "no_trajectory")
+	f.addUnlinkedReviewWhy("plan_review", "no_issue")
+	f.addUnlinkedReviewWhy("plan_review", "issue_conflict")
+	f.addUnlinkedReviewWhy("plan_review", "no_repo")
 	tid := f.addTrajectory("o/a", 1, withPlan(3))
 	f.addReview(tid, "plan_review", t0, 0)
 
 	r := coverage(t, db, "")
-	wantCount(t, r, "review_runs_unlinked", 2)
-	// review_runs stores no repo: a repo filter cannot narrow the line, and
-	// the note says so.
+	wantCount(t, r, "review_runs_unlinked_no_trajectory", 2)
+	wantCount(t, r, "review_runs_unlinked_no_issue", 1)
+	wantCount(t, r, "review_runs_unlinked_issue_conflict", 1)
+	wantCount(t, r, "review_runs_unlinked_no_repo", 1)
+	wantCount(t, r, "review_runs_unlinked_no_repos", 0)
+	for _, l := range r.Lines {
+		if l.Key == "review_runs_unlinked" {
+			t.Error("the old key review_runs_unlinked still exists")
+		}
+	}
+	// review_runs stores no repo: a repo filter cannot narrow the lines, and
+	// every note warns about the group without; under a filter it also says so.
 	a := coverage(t, db, "o/a")
-	wantCount(t, a, "review_runs_unlinked", 2)
-	if lineOf(t, a, "review_runs_unlinked").Note == "" {
-		t.Error("review_runs_unlinked under a repo filter has no note")
+	for _, rs := range reviewRunUnlinkedReasons {
+		key := "review_runs_unlinked_" + rs.value
+		l := lineOf(t, a, key)
+		if !strings.Contains(l.Note, noteReviewRunsNoRepo) || !strings.Contains(l.Note, noteReviewRunsPollute) {
+			t.Errorf("%s note under a repo filter = %q", key, l.Note)
+		}
+	}
+	wantCount(t, a, "review_runs_unlinked_no_trajectory", 2)
+	for _, l := range r.Lines {
+		if !strings.HasPrefix(l.Key, "review_runs_unlinked_") {
+			continue
+		}
+		if l.Note != noteReviewRunsPollute {
+			t.Errorf("%s note without a repo filter = %q, want %q", l.Key, l.Note, noteReviewRunsPollute)
+		}
+	}
+	wantReason := "review records not re-derived since the migration (run lighthouse review-index)"
+	if got := lineOf(t, r, "review_runs_unlinked_no_trajectory").Reason; !strings.Contains(got, wantReason) {
+		t.Errorf("no_trajectory reason = %q, want it to contain %q", got, wantReason)
+	}
+}
+
+func TestCoverageListsEveryReviewRunReasonEvenAtZero(t *testing.T) {
+	db, _ := newFixture(t)
+	r := coverage(t, db, "")
+	for _, want := range []string{"no_trajectory", "no_repos", "no_repo", "no_issue", "issue_conflict"} {
+		wantCount(t, r, "review_runs_unlinked_"+want, 0)
 	}
 }
 

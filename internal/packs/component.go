@@ -81,7 +81,7 @@ func hookComponent(u Unit) (string, error) {
 func fileComponent(u Unit, f levels.File) (name string, base bool, err error) {
 	p := u.Path
 	switch {
-	case p == HeadingsPath, p == PRTemplatePath, strings.HasPrefix(p, WorkflowPrefix):
+	case p == HeadingsPath, p == PRTemplatePath, p == GitLabMRTemplatePath, strings.HasPrefix(p, WorkflowPrefix):
 		return "", true, nil
 	case p == HookDir+"run.sh", p == HookDir+"blocking":
 		return "", true, nil

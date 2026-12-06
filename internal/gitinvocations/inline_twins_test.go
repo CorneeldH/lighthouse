@@ -29,7 +29,7 @@ func TestFindContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []Invocation{{Action: "commit", Target: x, ToMain: "no", Raw: x}}; !reflect.DeepEqual(got, want) {
+	if want := []Invocation{{Action: "commit", Target: filepath.ToSlash(x), ToMain: "no", Raw: filepath.ToSlash(x)}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Find = %+v, want %+v", got, want)
 	}
 	if _, err := Find("git commit -m 'x", x, Options{}); !errors.Is(err, ErrUnparseable) {
@@ -44,7 +44,7 @@ func TestFindTakesTheDefaultBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []Invocation{{Action: "push", Target: x, ToMain: "yes", Raw: x}}; !reflect.DeepEqual(got, want) {
+	if want := []Invocation{{Action: "push", Target: filepath.ToSlash(x), ToMain: "yes", Raw: filepath.ToSlash(x)}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Find = %+v, want %+v", got, want)
 	}
 }

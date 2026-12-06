@@ -173,8 +173,9 @@ func TestWorktreeAuditForgeOpensGitLab(t *testing.T) {
 // fixture writes `{root}/.claude/worktrees/x`, the command prints what git reports, with
 // backslashes on Windows. On other systems this changes nothing.
 func nativeRootPaths(text, root string) string {
-	re := regexp.MustCompile(regexp.QuoteMeta(root) + `(/[^\s"]*)`)
+	slash := filepath.ToSlash(root)
+	re := regexp.MustCompile(regexp.QuoteMeta(slash) + `(/[^\s"]*)`)
 	return re.ReplaceAllStringFunc(text, func(m string) string {
-		return root + filepath.FromSlash(strings.TrimPrefix(m, root))
+		return root + filepath.FromSlash(strings.TrimPrefix(m, slash))
 	})
 }

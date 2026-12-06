@@ -156,7 +156,7 @@ func newRunFix(t *testing.T, review string, scripts map[string]string) *runFix {
 		"actionlint": fakeActionlint, "zizmor": fakeZizmor,
 		"bwrap":   strings.ReplaceAll(passBwrap, "LOG", filepath.Join(f.dir, "bwrap.log")),
 		"approve": answer(approveJSON), "reject": answer(rejectJSON),
-		"never": "#!/bin/sh\ntouch " + r.marker + "\n" + strings.TrimPrefix(answer(approveJSON), "#!/bin/sh\n"),
+		"never": "#!/bin/sh\ntouch " + stubbin.Quote(r.marker) + "\n" + strings.TrimPrefix(answer(approveJSON), "#!/bin/sh\n"),
 	}
 	for name, text := range scripts {
 		all[name] = text
@@ -256,7 +256,7 @@ func question(t *testing.T, body, sha, wt string) protocol.Header {
 	if h.Fields["sha"] != sha || h.Fields["worktree"] != wt || h.Fields["branch"] != branch {
 		t.Errorf("header fields %v, want sha %s, worktree %s, branch %s", h.Fields, sha, wt, branch)
 	}
-	if !strings.Contains(body, "cd "+wt+" && git push -u origin HEAD") {
+	if !strings.Contains(body, "cd "+shellWord(wt)+" && git push -u origin HEAD") {
 		t.Errorf("Vraag lacks the push-by-hand command:\n%s", body)
 	}
 	return h
@@ -279,7 +279,7 @@ func returned(t *testing.T, body, step, wt string) protocol.Header {
 	if h.Fields["step"] != step || h.Fields["worktree"] != wt || h.Fields["branch"] != branch || h.Fields["sha"] != "" {
 		t.Errorf("header fields %v, want step %s, worktree %s, branch %s and no sha", h.Fields, step, wt, branch)
 	}
-	for _, want := range []string{protocol.Heading("question_push_manual", "nl"), "cd " + wt + " && git push -u origin HEAD"} {
+	for _, want := range []string{protocol.Heading("question_push_manual", "nl"), "cd " + shellWord(wt) + " && git push -u origin HEAD"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Teruggegeven lacks %q:\n%s", want, body)
 		}
@@ -341,7 +341,7 @@ func TestPushesTheSHAItReadOnce(t *testing.T) {
 	r := newRunFix(t, hostconfig.ReviewEnforce, nil)
 	head := r.commitWorkflow("ci.yml", preMergeWF)
 	mover := "#!/bin/sh\ncat >/dev/null\n" +
-		"git -C " + r.wt + " -c user.name=T -c user.email=t@x -c commit.gpgsign=false commit -q --allow-empty -m moved\n" +
+		"git -C " + stubbin.Quote(r.wt) + " -c user.name=T -c user.email=t@x -c commit.gpgsign=false commit -q --allow-empty -m moved\n" +
 		"printf '%s' '" + approveJSON + "' > \"$1\"\n"
 	stubScript(t, r.bin, "mover", "the mover commits with git mid-review and writes the verdict to $1", mover)
 	r.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "approve"), rv("injection", "mover")}
@@ -818,7 +818,13 @@ func TestQuestionTruncatedUnderLimit(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("the cut Vraag does not name the attachment:\n%s", body[:500])
 	}
-	path := strings.Trim(strings.Fields(body[i+len(note):])[0], "`.")
+	rest := body[i+len(note):]
+	open := strings.Index(rest, "`")
+	shut := strings.Index(rest[open+1:], "`")
+	if open < 0 || shut < 0 {
+		t.Fatalf("the attachment path is not in backticks:\n%s", rest)
+	}
+	path := rest[open+1 : open+1+shut] // the path may hold a space
 	full, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("attachment %s: %v", path, err)
@@ -892,9 +898,9 @@ func TestPushTokenOnlyInPushCommandEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := filepath.Join(r.dir, "git.log")
-	stubScript(t, r.bin, "git", "exec of the real git after logging argv and env", "#!/bin/sh\n{ printf 'ARGV'; printf ' %s' \"$@\"; printf '\\n'; env | sed 's/^/ENV /'; } >> "+log+"\nexec "+real+" \"$@\"\n")
+	stubScript(t, r.bin, "git", "exec of the real git after logging argv and env", "#!/bin/sh\n{ printf 'ARGV'; printf ' %s' \"$@\"; printf '\\n'; env | sed 's/^/ENV /'; } >> "+stubbin.Quote(log)+"\nexec "+stubbin.Quote(real)+" \"$@\"\n")
 	envLog := filepath.Join(r.dir, "reviewer.env")
-	stubScript(t, r.bin, "envdump", "env dump, stdin drain and verdict written to $1", "#!/bin/sh\nenv >> "+envLog+"\ncat >/dev/null\nprintf '%s' '"+approveJSON+"' > \"$1\"\n")
+	stubScript(t, r.bin, "envdump", "env dump, stdin drain and verdict written to $1", "#!/bin/sh\nenv >> "+stubbin.Quote(envLog)+"\ncat >/dev/null\nprintf '%s' '"+approveJSON+"' > \"$1\"\n")
 	r.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "envdump"), rv("injection", "envdump")}
 	// The pusher's own process carries the forge token for its comments, as tick starts it.
 	t.Setenv("GH_TOKEN", forgeTok)
@@ -908,7 +914,7 @@ func TestPushTokenOnlyInPushCommandEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pusherGit := regexp.MustCompile(`^ -C \S+ -c core\.hooksPath=/dev/null -c core\.fsmonitor=false `)
+	pusherGit := regexp.MustCompile(`^ -C .+? -c core\.hooksPath=/dev/null -c core\.fsmonitor=false `)
 	pushes, commands := 0, 0
 	for _, block := range strings.Split(string(text), "ARGV")[1:] {
 		argv, env, _ := strings.Cut(block, "\n")
@@ -1404,7 +1410,7 @@ func (r *runFix) inClassChange() string {
 func (r *runFix) intentReviewer(text string) (ran func() bool, stdin func() string) {
 	r.t.Helper()
 	marker, in := filepath.Join(r.dir, "intent-ran"), filepath.Join(r.dir, "intent-stdin")
-	write(r.t, filepath.Join(r.bin, "intent"), "#!/bin/sh\ntouch "+marker+"\ncat > "+in+"\nprintf '%s' '"+text+"' > \"$1\"\n")
+	write(r.t, filepath.Join(r.bin, "intent"), "#!/bin/sh\ntouch "+stubbin.Quote(marker)+"\ncat > "+stubbin.Quote(in)+"\nprintf '%s' '"+text+"' > \"$1\"\n")
 	if err := os.Chmod(filepath.Join(r.bin, "intent"), 0o755); err != nil {
 		r.t.Fatal(err)
 	}

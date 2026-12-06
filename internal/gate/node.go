@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -226,7 +227,7 @@ func selectAndRunNode(args []string, env Env) (int, error) {
 		}
 	}
 	if info, err := os.Stat(filepath.Join(env.Dir, dir, "node_modules")); err != nil || !info.IsDir() {
-		return 0, unchecked("%s/node_modules missing; fix: cd %s && npm ci", dir, dir)
+		return 0, unchecked("%s/node_modules missing; fix: cd %s && npm ci", dir, shellWord(dir))
 	}
 	names := make([]string, 0, len(drifts)+len(scripts))
 	for _, d := range drifts {
@@ -248,4 +249,15 @@ func selectAndRunNode(args []string, env Env) (int, error) {
 	}
 	_, _ = fmt.Fprintf(env.Stdout, "gate-node: passed — %s\n", strings.Join(names, ", "))
 	return 0, nil
+}
+
+var plainShellWord = regexp.MustCompile(`^[A-Za-z0-9_./@%+=:,-]+$`)
+
+// shellWord is s as one word for a POSIX shell: a plain word stays as it is, any other is
+// single-quoted.
+func shellWord(s string) string {
+	if plainShellWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

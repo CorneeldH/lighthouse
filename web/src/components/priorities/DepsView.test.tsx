@@ -34,6 +34,8 @@ function view(repos: Repo[], selected: string[], runs: Run[] = [], depsOrder?: D
   return { ...result, graph, colors, selected: sel }
 }
 const node = (key: string) => screen.getByTestId(`node-${key}`)
+const ext = (key: string) => screen.getByTestId(`blocked-external-${key}`)
+const BLOCKED_EXT: Partial<Issue> = { labels: ['blocked_external'] }
 
 const A = 'a/x'
 const CHAIN = [repo(A, [iss(1), iss(2, [[A, 1]]), iss(3, [[A, 1]]), iss(4, [[A, 2], [A, 3]]), iss(5)])]
@@ -147,9 +149,9 @@ describe('DepsView', () => {
   const ORDERS: DepsOrder[] = ['prio', 'weight', 'crossings']
 
   it('bij Prio-weight toont de kaart het prio-gewicht, en geen pil bij 0', () => {
-    view([repo(A, [iss(1, [], { prio_weight: 10 }), iss(2)])], [A], [], 'prio')
-    expect(pillText(screen.getByTestId(`loose-${A}#1`))).toBe('10')
-    expect(within(screen.getByTestId(`loose-${A}#2`)).queryByTestId('card-pill')).toBeNull()
+    view([repo(A, [iss(1, [], { prio_weight: 10 }), iss(2, [[A, 1]])])], [A], [], 'prio')
+    expect(pillText(node(`${A}#1`))).toBe('10')
+    expect(within(node(`${A}#2`)).queryByTestId('card-pill')).toBeNull()
   })
 
   it('bij Weight toont de kaart het gewicht, en geen pil bij 0', () => {
@@ -196,9 +198,9 @@ describe('DepsView', () => {
     expect(pillText(node(`${A}#1`))).toBe('3')
   })
 
-  it('een kaart in No open dependencies toont het prio-gewicht bij Prio-weight', () => {
-    view([repo(A, [iss(1, [], { prio_weight: 7 })])], [A], [], 'prio')
-    expect(pillText(screen.getByTestId(`loose-${A}#1`))).toBe('7')
+  it('een kaart in Blocked external toont het prio-gewicht bij Prio-weight', () => {
+    view([repo(A, [iss(1, [], { prio_weight: 7, labels: ['blocked_external'] })])], [A], [], 'prio')
+    expect(pillText(ext(`${A}#1`))).toBe('7')
   })
 
   it('bij Weight blijft de pil bij één directe afhankelijke staan', () => {
@@ -269,53 +271,76 @@ describe('DepsView', () => {
     expect(fireEvent.click(a)).toBe(true)
   })
 
-  it('lists the issues without relations under the graph as full cards', () => {
-    view(CHAIN, [A])
-    expect(screen.getByText('No open dependencies (1)')).toBeTruthy()
-    const card = screen.getByTestId(`loose-${A}#5`)
-    expect(within(card).getByText('title-5').getAttribute('title')).toBe('title-5')
-    expect(card.textContent).toContain('5title-5')
+  it('lists the blocked_external issues without a relation under the graph, with their count', () => {
+    view([repo(A, [...(CHAIN[0].issues ?? []), iss(6, [], BLOCKED_EXT), iss(8, [], BLOCKED_EXT)])], [A])
+    expect(screen.getByText('Blocked external (2)')).toBeTruthy()
+    expect(ext(`${A}#6`).textContent).toContain('6title-6')
+    expect(ext(`${A}#8`).textContent).toContain('8title-8')
   })
 
-  it('shows a loose issue as a full card with number, title and state', () => {
-    view(CHAIN, [A])
-    const card = screen.getByTestId(`loose-${A}#5`)
-    expect(within(card).getByText('5')).toBeTruthy()
-    expect(within(card).getByText('title-5')).toBeTruthy()
-    expect(card.getAttribute('data-state')).toBe('ready')
+  it('shows a loose issue without blocked_external nowhere on the tab', () => {
+    view([repo(A, [...(CHAIN[0].issues ?? []), iss(6, [], BLOCKED_EXT)])], [A])
+    expect(screen.queryByText('title-5')).toBeNull()
+    expect(screen.queryByTestId(`blocked-external-${A}#5`)).toBeNull()
+  })
+
+  it('keeps a blocked_external issue with a relation in the graph only', () => {
+    view([repo(A, [iss(1), iss(2, [[A, 1]], BLOCKED_EXT), iss(3, [], BLOCKED_EXT), iss(4, [[A, 3]])])], [A])
+    expect(node(`${A}#2`)).toBeTruthy()
+    expect(node(`${A}#3`)).toBeTruthy()
+    expect(screen.queryByTestId(`blocked-external-${A}#2`)).toBeNull()
+    expect(screen.queryByTestId(`blocked-external-${A}#3`)).toBeNull()
+    expect(screen.queryByText(/^Blocked external/)).toBeNull()
+  })
+
+  it('lists only the blocked_external issues of the filtered repos', () => {
+    view([repo(A, [iss(1, [], BLOCKED_EXT)]), repo('a/y', [iss(9, [], BLOCKED_EXT)])], [A])
+    expect(screen.getByText('Blocked external (1)')).toBeTruthy()
+    expect(ext(`${A}#1`)).toBeTruthy()
+    expect(screen.queryByTestId('blocked-external-a/y#9')).toBeNull()
+  })
+
+  it('orders the Blocked external cards by the chosen sort, then by number', () => {
+    const repos = [
+      repo(A, [
+        iss(3, [], { ...BLOCKED_EXT, prio_weight: 5 }),
+        iss(1, [], BLOCKED_EXT),
+        iss(4, [], { ...BLOCKED_EXT, prio_weight: 5, factor: 2 }),
+        iss(2, [], { ...BLOCKED_EXT, prio_weight: 9 }),
+      ]),
+    ]
+    const order = () =>
+      screen.getAllByTestId(/^blocked-external-/).map((el) => el.getAttribute('data-testid'))
+    view(repos, [A], [], 'prio')
+    expect(order()).toEqual([`blocked-external-${A}#2`, `blocked-external-${A}#4`, `blocked-external-${A}#3`, `blocked-external-${A}#1`])
+    cleanup()
+    view(repos, [A], [], 'crossings')
+    expect(order()).toEqual([`blocked-external-${A}#1`, `blocked-external-${A}#2`, `blocked-external-${A}#3`, `blocked-external-${A}#4`])
+  })
+
+  it('shows a Blocked external issue as a full card with number, title, strip and size', () => {
+    view([repo(A, [iss(1, [], BLOCKED_EXT)])], [A])
+    const card = ext(`${A}#1`)
+    expect(within(card).getByText('1')).toBeTruthy()
+    expect(within(card).getByText('title-1').getAttribute('title')).toBe('title-1')
     expect(within(card).getByTestId('card-strip').style.background).not.toBe('')
     expect(card.style.width).toBe('210px')
     expect(card.style.height).toBe('38px')
   })
 
-  it('marks a loose In progress issue as active', () => {
-    view([repo(A, [iss(1, [], { status: 'In progress' })])], [A])
-    const card = screen.getByTestId(`loose-${A}#1`)
-    expect(card.getAttribute('data-state')).toBe('active')
-    expect(within(card).getByTestId('card-status').getAttribute('data-state')).toBe('active')
-    expect(within(card).getByTestId('card-strip').className).not.toContain('lh-stripe')
-  })
-
-  it('marks a loose Controller issue without a run as active', () => {
-    view([repo(A, [iss(1, [], { status: 'Controller' })])], [A])
-    const card = screen.getByTestId(`loose-${A}#1`)
-    expect(card.getAttribute('data-state')).toBe('active')
-    expect(within(card).getByTestId('card-strip').className).not.toContain('lh-stripe')
-  })
-
-  it('keeps a loose card with a blocked_external label to do', () => {
-    view([repo(A, [iss(1, [], { labels: ['blocked_external'] })])], [A])
-    const card = screen.getByTestId(`loose-${A}#1`)
+  it('keeps a card with a blocked_external label to do', () => {
+    view([repo(A, [iss(1, [], BLOCKED_EXT)])], [A])
+    const card = ext(`${A}#1`)
     expect(card.getAttribute('data-state')).toBe('ready')
     expect(within(card).getByTestId('card-status').getAttribute('data-state')).toBe('ready')
   })
 
   it('draws the cross in the status block of a blocked card, also for needs_mind', () => {
-    view([repo(A, [iss(1, [], { labels: ['blocked_external'] }), iss(2, [], { labels: ['needs_mind', 'blocked_external'] }), iss(3)])], [A])
-    const cross = (nr: number) => within(screen.getByTestId(`loose-${A}#${nr}`)).getByTestId('card-status').querySelector('svg')
-    expect(cross(1)).not.toBeNull()
-    expect(cross(2)).not.toBeNull()
-    expect(cross(3)).toBeNull()
+    view([repo(A, [iss(1, [], BLOCKED_EXT), iss(2, [], { labels: ['needs_mind', 'blocked_external'] }), iss(3), iss(4, [[A, 3]])])], [A])
+    const cross = (el: HTMLElement) => within(el).getByTestId('card-status').querySelector('svg')
+    expect(cross(ext(`${A}#1`))).not.toBeNull()
+    expect(cross(ext(`${A}#2`))).not.toBeNull()
+    expect(cross(node(`${A}#3`))).toBeNull()
   })
 
   it('positions a graph card absolutely through its inline style', () => {
@@ -326,9 +351,9 @@ describe('DepsView', () => {
     expect(card.style.top).not.toBe('')
   })
 
-  it('leaves a loose card in the grid flow, not absolute', () => {
-    view(CHAIN, [A])
-    const card = screen.getByTestId(`loose-${A}#5`)
+  it('leaves a Blocked external card in the grid flow, not absolute', () => {
+    view([repo(A, [iss(1, [], BLOCKED_EXT)])], [A])
+    const card = ext(`${A}#1`)
     expect(card.style.position).not.toBe('absolute')
     expect(card.className.split(/\s+/)).not.toContain('absolute')
   })
@@ -337,7 +362,11 @@ describe('DepsView', () => {
     const { container } = view([repo(A, [iss(1), iss(2)])], [A])
     expect(screen.getByText('No open dependencies between these issues.')).toBeTruthy()
     expect(container.querySelector('svg')).toBeNull()
-    expect(screen.getByText('No open dependencies (2)')).toBeTruthy()
+  })
+
+  it('draws no Blocked external heading without such issues', () => {
+    view(CHAIN, [A])
+    expect(screen.queryByText(/^Blocked external/)).toBeNull()
   })
 
   it('scrolls the graph horizontally in its own container', () => {
@@ -376,6 +405,5 @@ describe('DepsView', () => {
     // #1 has a relation (so it is not "loose") but the dependent is hidden: node, no arrow.
     expect(screen.getByTestId(`node-${A}#1`)).toBeTruthy()
     expect(container.querySelectorAll('path[data-from]')).toHaveLength(0)
-    expect(screen.getByText('No open dependencies (0)')).toBeTruthy()
   })
 })

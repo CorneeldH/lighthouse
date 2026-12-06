@@ -354,7 +354,7 @@ func TestManagedFilesErrors(t *testing.T) {
 			writeManifest(t, root, text)
 			_, err := ManagedFiles(root)
 			var me *ManifestError
-			if !errors.As(err, &me) || !strings.HasPrefix(me.Error(), "cannot read "+root+"/.lighthouse/manifest.toml: ") {
+			if !errors.As(err, &me) || !strings.HasPrefix(me.Error(), "cannot read "+filepath.Join(root, ".lighthouse", "manifest.toml")+": ") {
 				t.Fatalf("err = %v", err)
 			}
 		})

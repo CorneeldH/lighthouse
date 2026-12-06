@@ -794,3 +794,51 @@ func TestRecordSetupSwitches(t *testing.T) {
 		t.Error("switch field harness accepted")
 	}
 }
+
+func TestRecordFindingUpdateMovesTrajectory(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	f := FindingRecord{Origin: Origin{Source: "review", SourceID: "plan:a:1:f", RecordedAt: t0},
+		Repo: "o/r", Issue: 7, Component: "plan_review", FindingKey: "k", Severity: "high",
+		RecordPath: "p", RecordSum: "s"}
+	if _, _, err := RecordFinding(ctx, db, f); err != nil {
+		t.Fatal(err)
+	}
+	f.Issue, f.LinkedBy = 8, "chain_key+reviewed_sha"
+	if _, isNew, err := RecordFinding(ctx, db, f); err != nil || isNew {
+		t.Fatalf("second offering: new %v, %v", isNew, err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
+		WHERE t.issue = 8 AND f.linked_by = 'chain_key+reviewed_sha'`); n != 1 {
+		t.Errorf("findings on issue 8 with linked_by = %d; want 1", n)
+	}
+}
+
+func TestDeleteFindingsOfPrefix(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	err := InTransaction(ctx, db, func(tx *Tx) error {
+		for _, o := range []Origin{
+			{Source: "review", SourceID: "a_b:1"}, {Source: "review", SourceID: "a_b:2"},
+			{Source: "review", SourceID: "axb:1"}, {Source: "other", SourceID: "a_b:1"},
+		} {
+			o.RecordedAt = t0
+			f := FindingRecord{Origin: o, Repo: "o/r", Issue: 7, Component: "plan_review", FindingKey: "k",
+				Severity: "high", RecordPath: "p", RecordSum: "s"}
+			if _, _, err := tx.RecordFinding(ctx, f); err != nil {
+				return err
+			}
+		}
+		n, err := tx.DeleteFindingsOf(ctx, "review", "a_b:")
+		if n != 2 {
+			t.Errorf("deleted %d; want 2 (_ is no wildcard)", n)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM findings`); n != 2 {
+		t.Errorf("findings left = %d; want 2 (axb and other source)", n)
+	}
+}

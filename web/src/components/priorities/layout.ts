@@ -35,6 +35,17 @@ export interface LaidGraph {
 // are then packed per column, so two nodes never overlap whatever rank dagre gave them.
 export type DepsOrder = 'prio' | 'weight' | 'crossings'
 
+// The comparison of a sort order, highest first; 0 when the order leaves two nodes equal
+// ('crossings' always does: there the caller decides).
+export function orderKey(order: DepsOrder): (a: GNode, b: GNode) => number {
+  return (a, b) =>
+    order === 'prio'
+      ? (b.prioWeight ?? 0) - (a.prioWeight ?? 0) || (b.factor ?? 0) - (a.factor ?? 0)
+      : order === 'weight'
+        ? (b.weight ?? 0) - (a.weight ?? 0)
+        : 0
+}
+
 export function layoutGraph(
   nodes: GNode[],
   edges: Array<{ from: NodeKey; to: NodeKey }>,
@@ -57,12 +68,7 @@ export function layoutGraph(
   for (const [depth, col] of byDepth) {
     const byDagre = (a: GNode, b: GNode) =>
       (g.node(a.key)?.y ?? 0) - (g.node(b.key)?.y ?? 0) || a.number - b.number
-    const key = (a: GNode, b: GNode) =>
-      order === 'prio'
-        ? (b.prioWeight ?? 0) - (a.prioWeight ?? 0) || (b.factor ?? 0) - (a.factor ?? 0)
-        : order === 'weight'
-          ? (b.weight ?? 0) - (a.weight ?? 0)
-          : 0
+    const key = orderKey(order)
     col.sort((a, b) => key(a, b) || byDagre(a, b))
     col.forEach((n, i) => {
       const y = TOP + i * (NODE_H + ROW_GAP)

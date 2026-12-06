@@ -384,6 +384,28 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 		}
 	}
 
+	if len(c.Gitignore) > 0 || inFiles(gitignorePath) {
+		p, err := load(gitignorePath)
+		if err != nil {
+			return nil, err
+		}
+		if p.existed {
+			out := p.new
+			for _, rule := range c.Gitignore {
+				out = removeLastLine(out, rule)
+			}
+			switch {
+			case inFiles(gitignorePath) && len(bytes.TrimSpace(out)) == 0:
+				p.delete = true
+			default:
+				p.new = out
+				if inFiles(gitignorePath) {
+					keptOther(gitignorePath)
+				}
+			}
+		}
+	}
+
 	settingsNotes, err := revertSettings(c, inFiles(settingsPath), load)
 	if err != nil {
 		return nil, err

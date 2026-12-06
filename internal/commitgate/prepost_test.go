@@ -62,9 +62,9 @@ func TestPreEarlyExits(t *testing.T) {
 			"commit-test-gate: COULD NOT CHECK — the command cannot be parsed (open quote). Split the command.\n\n" + preTail},
 		{"unresolved path", `git -C "$NOWHERE_XYZ" commit -m x`, 2,
 			"commit-test-gate: COULD NOT CHECK — the path '$NOWHERE_XYZ' cannot be resolved. Spell the path out.\n\n" + preTail},
-		{"new directory", "cd " + dir + "/new && git commit -m x", 2,
-			"commit-test-gate: COULD NOT CHECK — '" + dir + "/new' does not exist yet. Commit in a separate call, once the directory exists.\n\n" + preTail},
-		{"not a repository", "cd " + dir + " && git commit -m x", 0, ""},
+		{"new directory", "cd " + filepath.ToSlash(dir) + "/new && git commit -m x", 2,
+			"commit-test-gate: COULD NOT CHECK — '" + filepath.ToSlash(dir) + "/new' does not exist yet. Commit in a separate call, once the directory exists.\n\n" + preTail},
+		{"not a repository", "cd " + filepath.ToSlash(dir) + " && git commit -m x", 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := Pre(context.Background(), &Gate{Mode: "pre"}, payload(tc.command), dir)
@@ -116,7 +116,7 @@ func TestPostRunsTheMovedRoots(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			write(t, marker, `{"heads": {"`+root+`": "`+base+`"}}`)
+			write(t, marker, markerOf(t, root, base))
 			m := message(t, Post(context.Background(), h.g, raw), tc.want)
 			if len(h.calls) != 1 || h.calls[0].opts.Dir != root || envValue(h.calls[0].opts.Env, "LIGHTHOUSE_GATE_BASE") != base ||
 				envValue(h.calls[0].opts.Env, "LIGHTHOUSE_GATE_HEAD") != head {
@@ -210,7 +210,7 @@ func TestPostOnPRRunsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, marker, `{"heads": {"`+root+`": "`+base+`"}}`)
+	write(t, marker, markerOf(t, root, base))
 	res := Post(context.Background(), h.g, raw)
 	if res.Code != 0 || res.Stderr != "" {
 		t.Fatalf("got %d %v\n%s, want a silent pass", res.Code, res.Output, res.Stderr)
@@ -247,7 +247,7 @@ func writeBlocking(t *testing.T, root string, lines string) {
 func TestPreLeavesNoVerifyToNoVerifyCheck(t *testing.T) {
 	dir := t.TempDir()
 	writeBlocking(t, dir, "main-commit-gate\ncommit-test-gate\nno-verify-check\n")
-	res := Pre(context.Background(), &Gate{Mode: "pre", Root: dir}, payload("cd "+dir+" && git commit --no-verify -m x"), dir)
+	res := Pre(context.Background(), &Gate{Mode: "pre", Root: dir}, payload("cd "+filepath.ToSlash(dir)+" && git commit --no-verify -m x"), dir)
 	if res.Code != 0 || res.Stderr != "" {
 		t.Fatalf("got %d %q, want a pass", res.Code, res.Stderr)
 	}
@@ -271,10 +271,20 @@ func TestPreBlocksNoVerifyOnAnOlderPack(t *testing.T) {
 			if name != "no blocking" {
 				writeBlocking(t, dir, lines)
 			}
-			res := Pre(context.Background(), &Gate{Mode: "pre", Root: dir}, payload("cd "+dir+" && git commit --no-verify -m x"), dir)
+			res := Pre(context.Background(), &Gate{Mode: "pre", Root: dir}, payload("cd "+filepath.ToSlash(dir)+" && git commit --no-verify -m x"), dir)
 			if res.Code != 2 || res.Stderr != want {
 				t.Fatalf("got %d %q, want a block", res.Code, res.Stderr)
 			}
 		})
 	}
+}
+
+// markerOf is the marker of a commit base: the heads of one root, with the path as JSON.
+func markerOf(t *testing.T, root, base string) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]map[string]string{"heads": {root: base}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

@@ -29,7 +29,7 @@ const fakeGitleaksScript = `#!/bin/sh
 if [ "$1" = version ]; then echo "${FAKE_GITLEAKS_VERSION:-fake 1}"; exit 0; fi
 n=$(cat "$FAKE_GITLEAKS_LOG.calls" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_GITLEAKS_LOG.calls"
 [ "$FAKE_GITLEAKS_KILL_AT" = "$n" ] && kill -9 $$
-echo "$@" > "$FAKE_GITLEAKS_LOG.args"
+printf '%s\0' "$@" > "$FAKE_GITLEAKS_LOG.args"
 [ -n "$FAKE_GITLEAKS_HOOK" ] && sh -c "$FAKE_GITLEAKS_HOOK"
 report=; cfg=; prev=
 for a; do

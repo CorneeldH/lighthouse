@@ -225,7 +225,7 @@ func execute(o Options) error {
 	if lookup == nil {
 		lookup = (&goLookup{root: root, tables: tables}).lookup
 	}
-	desired = fillWorkflows(o.Err, dropWorkflows(desired, kind), lookup, func(rel string) ([]byte, bool) {
+	desired = fillWorkflows(o.Err, placePRTemplate(dropWorkflows(desired, kind), kind), lookup, func(rel string) ([]byte, bool) {
 		if _, listed := m.Lookup(packs.Key{Kind: packs.KindFile, Path: rel}); !listed {
 			return nil, false
 		}
@@ -285,7 +285,7 @@ func execute(o Options) error {
 		}
 	}
 
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate")}
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup)}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -305,6 +305,11 @@ func execute(o Options) error {
 		showDiffs(o, plan, paths)
 		reportBudget(o, plan, lookup)
 		if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
+			// --create-labels is the approval for the labels, not for this diff: a declined diff
+			// still creates the labels of a taxonomy that is already on disk.
+			if _, onDisk, err := readFile(root, labelsPath); o.CreateLabels && onDisk && err == nil {
+				syncLabels(o, root)
+			}
 			return errDeclined
 		}
 		if err := applyAll(root, plan, paths, apply); err != nil {
@@ -334,21 +339,26 @@ func execute(o Options) error {
 		o.Audit(root, o.Out, o.Err)
 	}
 	if o.Labels {
-		sync := o.SyncLabels
-		if sync == nil {
-			var f forge.Forge
-			if o.LabelForge != nil {
-				f = o.LabelForge(root)
-			}
-			sync = func(root string, create bool, out, errw io.Writer) error {
-				return labelsync.Sync(root, create, f, out, errw)
-			}
-		}
-		if err := sync(root, o.CreateLabels, o.Out, o.Err); err != nil {
-			_, _ = fmt.Fprintln(o.Err, "warning: labels: not synchronised")
-		}
+		syncLabels(o, root)
 	}
 	return offerHost(o, in)
+}
+
+// syncLabels synchronises the taxonomy with the forge; a failure is a warning, never an error.
+func syncLabels(o Options, root string) {
+	sync := o.SyncLabels
+	if sync == nil {
+		var f forge.Forge
+		if o.LabelForge != nil {
+			f = o.LabelForge(root)
+		}
+		sync = func(root string, create bool, out, errw io.Writer) error {
+			return labelsync.Sync(root, create, f, out, errw)
+		}
+	}
+	if err := sync(root, o.CreateLabels, o.Out, o.Err); err != nil {
+		_, _ = fmt.Fprintln(o.Err, "warning: labels: not synchronised")
+	}
 }
 
 // noteFoundMemory tells on w how many auto-memory files Claude Code keeps for this repository,
@@ -466,6 +476,14 @@ func warnSyncFolder(w io.Writer, root string, lookup func(string) (string, bool,
 	}
 }
 
+// worktreeValue is `[worktree] root` as configured, "" when it is not set or cannot be read.
+func worktreeValue(lookup func(string) (string, bool, error)) string {
+	if v, ok, err := lookup("worktree.root"); err == nil && ok {
+		return v
+	}
+	return ""
+}
+
 func repoRoot(dir string) (string, error) {
 	out, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
 	if err != nil {
@@ -487,6 +505,7 @@ type seeding struct {
 	directionTemplates map[string][]byte
 	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
 	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
+	worktreeValue      string       // `[worktree] root` as configured, "" for the default
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -638,6 +657,18 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	ga.new = ensureGitattributes(ga.old)
 	add.Gitattributes = missingGitattributes(ga.old)
 
+	if rule := worktreeIgnoreRule(seeds.worktreeValue); rule != "" {
+		gi, err := load(gitignorePath)
+		if err != nil {
+			return nil, err
+		}
+		// git decides, not the text of .gitignore: `.claude/` or a global ignore file counts too.
+		if !gitIgnores(root, rule) {
+			gi.new = ensureGitignore(gi.old, rule)
+			add.Gitignore = []string{rule}
+		}
+	}
+
 	if seeds.labelsPath != "" && seeds.labelsTemplate != nil {
 		// Seed once: the file is the project's after this, so it is not in the manifest.
 		p, err := load(seeds.labelsPath)
@@ -662,7 +693,7 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		}
 	}
 
-	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath} {
+	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath} {
 		if p := plan[rel]; p != nil && !p.existed && p.new != nil {
 			add.Files = append(add.Files, rel)
 		}

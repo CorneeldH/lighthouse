@@ -103,6 +103,8 @@ type FindingRecord struct {
 	// ReviewerSource is codex, fallback or both; SeverityCodex and SeverityFallback
 	// are the severity each reviewer gave. Empty is NULL.
 	ReviewerSource, SeverityCodex, SeverityFallback string
+	// LinkedBy names the derivation step that found the trajectory; empty is NULL.
+	LinkedBy string
 }
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
@@ -528,7 +530,7 @@ func recordUsageTx(ctx context.Context, tx *sql.Tx, u UsageRecord) (int64, bool,
 // session given with it must point at that trajectory, else
 // ErrTrajectoryMismatch; nothing is written then, not even the trajectory. A
 // second offering of the same origin updates severity, decision, record path,
-// record sum, recorded_at and the reviewer columns, and reports not new.
+// record sum, recorded_at, the reviewer columns, trajectory and linked_by, and reports not new.
 func RecordFinding(ctx context.Context, db *sql.DB, f FindingRecord) (int64, bool, error) {
 	return inTx(ctx, db, func(tx *sql.Tx) (int64, bool, error) { return recordFindingTx(ctx, tx, f) })
 }
@@ -557,19 +559,20 @@ func recordFindingTx(ctx context.Context, tx *sql.Tx, f FindingRecord) (int64, b
 	}
 	id, isNew, err := insertOrFind(ctx, tx, "findings", `INSERT INTO findings (source, source_id, recorded_at,
 		trajectory_id, run_id, session_id, component, finding_key, severity, decision, record_path, record_sum,
-		reviewer_source, severity_codex, severity_fallback)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		reviewer_source, severity_codex, severity_fallback, linked_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		[]any{f.Source, f.SourceID, stamp(f.RecordedAt), tid, nullID(f.RunID), nullID(f.SessionID),
 			f.Component, f.FindingKey, f.Severity, nullString(f.Decision), f.RecordPath, f.RecordSum,
-			nullString(f.ReviewerSource), nullString(f.SeverityCodex), nullString(f.SeverityFallback)},
+			nullString(f.ReviewerSource), nullString(f.SeverityCodex), nullString(f.SeverityFallback), nullString(f.LinkedBy)},
 		bySource(f.Origin))
 	if err != nil || isNew {
 		return id, isNew, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE findings SET severity = ?, decision = ?, record_path = ?,
-		record_sum = ?, recorded_at = ?, reviewer_source = ?, severity_codex = ?, severity_fallback = ? WHERE id = ?`,
+		record_sum = ?, recorded_at = ?, reviewer_source = ?, severity_codex = ?, severity_fallback = ?,
+		trajectory_id = ?, linked_by = ? WHERE id = ?`,
 		f.Severity, nullString(f.Decision), f.RecordPath, f.RecordSum, stamp(f.RecordedAt),
-		nullString(f.ReviewerSource), nullString(f.SeverityCodex), nullString(f.SeverityFallback), id); err != nil {
+		nullString(f.ReviewerSource), nullString(f.SeverityCodex), nullString(f.SeverityFallback), tid, nullString(f.LinkedBy), id); err != nil {
 		return 0, false, fmt.Errorf("telemetry: update finding: %w", err)
 	}
 	return id, false, nil
@@ -615,6 +618,29 @@ func FindingSum(ctx context.Context, db *sql.DB, source, sourceID string) (strin
 		return "", false, fmt.Errorf("telemetry: read finding sum: %w", err)
 	}
 	return sum, true, nil
+}
+
+// FindingLinkRow is how a stored finding is linked: Sum is its record sum, LinkedBy the derivation
+// step (empty for NULL).
+type FindingLinkRow struct {
+	Sum, LinkedBy string
+	TrajectoryID  int64
+}
+
+// FindingLink returns the link state of the finding with this origin.
+func FindingLink(ctx context.Context, db *sql.DB, source, sourceID string) (FindingLinkRow, bool, error) {
+	var l FindingLinkRow
+	var by sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT record_sum, linked_by, trajectory_id FROM findings
+		WHERE source = ? AND source_id = ?`, source, sourceID).Scan(&l.Sum, &by, &l.TrajectoryID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return FindingLinkRow{}, false, nil
+	}
+	if err != nil {
+		return FindingLinkRow{}, false, fmt.Errorf("telemetry: read finding link: %w", err)
+	}
+	l.LinkedBy = by.String
+	return l, true, nil
 }
 
 // DeleteFindingsUnder deletes the findings of source whose source_id starts

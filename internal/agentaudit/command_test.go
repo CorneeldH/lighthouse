@@ -105,8 +105,8 @@ func TestScriptPath(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := scriptPath(tc.command, tc.root, home); got != tc.want {
-				t.Errorf("scriptPath(%q) = %q, want %q", tc.command, got, tc.want)
+			if got := scriptPath(tc.command, tc.root, home); got != filepath.FromSlash(tc.want) {
+				t.Errorf("scriptPath(%q) = %q, want %q", tc.command, got, filepath.FromSlash(tc.want))
 			}
 		})
 	}
