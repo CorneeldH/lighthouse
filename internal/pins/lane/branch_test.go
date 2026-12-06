@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -266,7 +267,7 @@ func TestPrepareBranch_commitIdentityIsGithubActionsBot(t *testing.T) {
 	}
 	global := filepath.Join(t.TempDir(), "gitconfig")
 	writeT(t, filepath.Dir(global), "gitconfig",
-		"[user]\n\tname = Mallory\n\temail = mallory@example.com\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = "+hooks+"\n")
+		"[user]\n\tname = Mallory\n\temail = mallory@example.com\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = "+strconv.Quote(hooks)+"\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	t.Setenv("GIT_AUTHOR_NAME", "Mallory")
 	t.Setenv("GIT_COMMITTER_EMAIL", "mallory@example.com")
