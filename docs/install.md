@@ -27,7 +27,7 @@ curl -fsSLO https://github.com/CorneeldH/lighthouse/releases/latest/download/lig
 curl -fsSLO https://github.com/CorneeldH/lighthouse/releases/latest/download/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 chmod +x lighthouse_linux_amd64
-mkdir -p ~/go/bin && mv lighthouse_linux_amd64 ~/go/bin/lighthouse
+mkdir -p ~/.local/bin && mv lighthouse_linux_amd64 ~/.local/bin/lighthouse
 ```
 
 On macOS, download `lighthouse_darwin_arm64` (Apple silicon) or `lighthouse_darwin_amd64`, verify
@@ -35,7 +35,7 @@ with `shasum -a 256 -c --ignore-missing SHA256SUMS`, then `chmod +x` the file. O
 download `lighthouse_windows_amd64.exe`, run `Get-FileHash -Algorithm SHA256
 lighthouse_windows_amd64.exe` in PowerShell and compare the hash with its line in `SHA256SUMS`.
 
-`~/go/bin/lighthouse` is where the systemd unit below looks for the binary; any directory on
+`~/.local/bin/lighthouse` is where the systemd unit below looks for the binary; any directory on
 your `PATH` works for the CLI. The release binary reports its tag (`lighthouse version`) and
 carries the built web UI: `lighthouse serve` serves it at once, with no Node and no clone. To
 upgrade, download the new binary the same way and follow the steps in
@@ -51,7 +51,8 @@ placeholder page:
 go install github.com/CorneeldH/lighthouse/cmd/lighthouse@latest
 ```
 
-`go install` puts the binary in `~/go/bin`. `@main` is not a tag and carries no UI: it serves
+`go install` puts the binary in `$(go env GOPATH)/bin` (usually `~/go/bin`); to keep one
+directory for the binary, set `GOBIN=~/.local/bin` before the command. `@main` is not a tag and carries no UI: it serves
 a placeholder page. Install a tag, or use the release binary above, for the UI without a clone.
 
 ## Build from a clone
@@ -63,14 +64,14 @@ The build writes the UI into `internal/web/dist`, and `go install` embeds it.
 git clone https://github.com/CorneeldH/lighthouse.git
 cd lighthouse
 cd web && npm ci && npm run build && cd ..
-go install ./cmd/lighthouse
+GOBIN=~/.local/bin go install ./cmd/lighthouse
 ```
 
 A build from a clone reports version `dev`, and `lighthouse init` writes that version into
 `.lighthouse/manifest.toml`. For a repository you run `init` in, use a release binary or a
 tag instead.
 
-All routes write `~/go/bin/lighthouse` (or your chosen path), so the last one wins: a release
+All routes write `~/.local/bin/lighthouse` (with `GOBIN` set for `go install`), so the last one wins: a release
 binary or a `go install` of a tag (from the next release on) replaces a build from a clone and
 still serves the UI. Only a `go install …@main`, an older tag, or a build from a clone without
 `npm run build`, replaces it with the placeholder page, and the systemd unit then serves that.
@@ -122,7 +123,10 @@ and leaves the deleting to you.
 
 Fetch the unit, [lighthouse.service](../deploy/systemd/lighthouse.service), into your user
 unit directory. Use the tag of the binary you downloaded (`lighthouse version`) for `<tag>`. If
-the binary is not at `~/go/bin/lighthouse`, edit the `ExecStart` path.
+the binary is not at `~/.local/bin/lighthouse`, edit the `ExecStart` path.
+Installed into `~/go/bin` before, or fetching a unit from an older release tag (those still say
+`~/go/bin`)? Move the binary to `~/.local/bin`, or edit `ExecStart` (and `ReadWritePaths` in the
+upgrade unit).
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -163,8 +167,8 @@ reuses the forge token in `~/.config/lighthouse/forge.env` (`GH_TOKEN`) when pre
 it to `api.github.com` for the release lookup only; keep that file mode 0600.
 
 The installed binary must already be a release that has `self-update`: upgrade once by hand
-first. Under the unit's hardening `~/go/bin/lighthouse` must not be a symlink to a path outside
-`~/go/bin`, because that directory is the only one the unit may write.
+first. Under the unit's hardening `~/.local/bin/lighthouse` must not be a symlink to a path outside
+`~/.local/bin`, because that directory is the only one the unit may write.
 
 Every release on the channel goes live without a review. On `release` that is the newest
 release; on `dev` it is the newest `dev` or `rc` prerelease of the next version too, never a
@@ -230,9 +234,8 @@ registered hook once in a smoketest. Every line is `ok` or `FAIL` with its remed
 | `disableAllHooks is true` | No hook runs | Remove that line from the settings file it names |
 | a hook line with a verdict | The hook failed its smoketest | Fix what the line says; `lighthouse init --upgrade` reinstalls the hooks |
 
-Git Bash matters only on Windows. The Windows route is not proven yet: the WSL advice in
-[the agent guide](site/agents/install.md) stays until `ci/windows-measure.sh` row 12 is green on
-native Windows.
+Git Bash matters only on Windows; see [getting-started.md](getting-started.md#windows) for
+the three Windows routes.
 
 ## Connect the forge
 
