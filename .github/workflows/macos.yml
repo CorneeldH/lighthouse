@@ -41,7 +41,11 @@ jobs:
 
   go-test:
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Measured (#571): 177-285 s in mid-November 2026, 315 to over 620 s on 2026-11-24, and 779 s
+    # on 2026-12-06 with -v (run 47665356971). The suite grows, and the speed of the runner varies about
+    # 1.8x between runs; internal/pusher, internal/cli and internal/codelang are the long poles.
+    # 25 minutes is about 1.9x the slowest run measured.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +55,7 @@ jobs:
         with:
           go-version-file: go.mod
       # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
-      - run: go test -race -shuffle=on -v ./...
+      - run: go test -race -shuffle=on ./...
 
   go-e2e:
     runs-on: macos-latest
