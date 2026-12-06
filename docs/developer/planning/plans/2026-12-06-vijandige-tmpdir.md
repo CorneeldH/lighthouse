@@ -1,0 +1,237 @@
+# Vijandige TMPDIR — implementatieplan (#648)
+
+> **Voor agents:** VERPLICHTE SUB-SKILL: gebruik superpowers:subagent-driven-development (aanbevolen) of superpowers:executing-plans om dit plan taak voor taak uit te voeren. Stappen gebruiken checkboxen (`- [ ]`).
+
+**Doel:** de Go-tests op Linux draaien met `TMPDIR` en `GOTMPDIR` op een symlink met een spatie en een backslash in de naam, zodat macOS- en Windows-padfouten rood worden op de PR die ze veroorzaakt.
+
+**Architectuur:** vier PR's, een per foutsoort, de CI-stap als laatste. Twee kleine hulpmiddelen: `dirglob.Glob` (nieuw package, een glob met een letterlijke basismap) voor code en tests die nu `filepath.Glob` op een samengesteld pad doen, en `testpath.RealTempDir` voor tests die een opgelost pad verwachten. Quoting wordt gerepareerd waar de code of de test een pad ongequote doorgeeft.
+
+**Tech stack:** Go (stdlib: `io/fs`, `os.DirFS`), GitHub Actions, de pack-skill `go-standard`.
+
+**Spec:** [2026-12-06-vijandige-tmpdir-design.md](../specs/2026-12-06-vijandige-tmpdir-design.md)
+
+## Algemene randvoorwaarden
+
+- Dit plan beslaat vier PR's. Elke PR is een eigen branch vanaf de dan actuele `main`: PR 1 is branch `fix-vijandige-tmpdir` (het plan zelf reist daarin mee), PR 2 tot 4 starten pas na de merge van de vorige (`fix-vijandige-tmpdir-quoting`, `-symlinks`, `-ci`). Een run voert één deel uit en stopt met de overdracht naar het volgende. *(keuze: de spec, §Volgorde, wil elke PR op zich te mergen en PR 3 en 4 meten op de dan actuele `main`.)*
+- Geen `t.Skip` en geen gewone `TMPDIR` voor één test om groen te worden. Weigert een extern hulpmiddel (git, gitleaks, een script) zelf een spatie of backslash en is het niet te omzeilen: stop en vraag het de gebruiker (`lighthouse ask`).
+- De `go test`-regels in `ci.yml` blijven letterlijk gelijk (`go test -race -shuffle=on ./...` en `go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/`); `internal/repopins/workflows_test.go` pint ze.
+- Buiten bereik: de e2e-tests (`-tags e2e`), pytest en de lokale test-gate; Windows-scheidingstekens (#568), de macOS-timeout (#571), #569, #578.
+- Vóór elke commit met Go: `lighthouse imports check` naast `[test_gate] command`. Commits als Conventional Commits, in het Nederlands, met de trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Nooit `--no-verify`.
+- Elke PR krijgt een fragment in `changelog.d/` (Engels, `docs/releasing.md`).
+- Een wijziging onder `pack/`: daarna `go run ./cmd/lighthouse init --upgrade --yes` en de geïnstalleerde kopieën plus `.lighthouse/manifest.toml` meecommitten.
+
+**HOSTILE** heet hieronder de omgeving voor lokale verificatie. `$H` ligt buiten een git-checkout:
+
+```bash
+H=$(mktemp -d); mkdir "$H/real"; ln -s real "$H/lh link\\x"
+export TMPDIR="$H/lh link\\x" GOTMPDIR="$H/lh link\\x"
+```
+
+Beide variabelen op de symlink: met `GOTMPDIR` op een gewone map meet je niets.
+
+**Meting** (herhaal aan het begin van elke PR, op de dan actuele `main`):
+
+```bash
+go test -count=1 -json ./... > "$H/out.json" 2>/dev/null
+```
+
+Filter daaruit de mislukte tests zonder `/` in de naam (top-level tests). Op `main` van 2026-12-06 geeft dat **89 rode tests in 26 packages** (zie [Bijlage](#bijlage-meting-van-2026-12-06)).
+
+## Review focus
+
+Ingangen die de spec impliceert maar geen taak-test vanzelf raakt; elke regel heeft zijn test in de genoemde taak.
+
+1. Een basismap met `[`, `*`, `?`, `\` of een spatie in de naam: `dirglob.Glob` vindt de bestanden toch (taak 1, `TestGlobBaseWithMetaCharacters`).
+2. Een ontbrekende, onleesbare of niet-map-basis: nul matches, geen fout; `workplace/transcript.go` rekent daarop (taak 1, `TestGlobMissingOrNotADirBase`).
+3. Een sessie zonder `subagents/`-map geeft een lege lijst, geen fout, in `workplace.ReadDelta` en de mirror (taak 2, `TestReadDeltaWithoutSubagentsDir`).
+4. Een skill die als symlink naar een map is geïnstalleerd (`skills/*/SKILL.md`) wordt gevonden (taak 1, `TestGlobWildcardInMiddleSegmentFollowsDirSymlink`).
+5. Een pad in gitconfig of JSON met een `\` of `"` erin round-tript door de schrijver heen (taak 5, `TestGitconfigPathRoundTrips`).
+
+---
+
+# Deel 1 — PR 1: glob
+
+### Taak 1: package `dirglob`
+
+**Files:**
+- Create: `internal/dirglob/dirglob.go`
+- Test: `internal/dirglob/dirglob_test.go`
+
+**Interfaces:**
+- Produces: `func Glob(base, pattern string) ([]string, error)`. `base` is een letterlijk pad (nooit patroon); `pattern` is relatief, met `/` als scheidingsteken, en matcht per segment. De resultaten staan onder `base` (`filepath.Join(base, filepath.FromSlash(match))`), gesorteerd.
+- Produces: `func QuoteMeta(name string) string` — backslash-escape van `*`, `?`, `[` en `\` in een bestands- of mapnaam die als segment in `pattern` komt (`id`, `sessionID`, een vaste prefix). Op Windows geldt `/` als scheidingsteken en wordt `\` niet als escape gelezen, omdat het patroon met `path.Match` matcht; de tests hieronder gebruiken daarom alleen `/`.
+- Semantiek van `filepath.Glob`: een ontbrekende, onleesbare of niet-map-basis geeft `nil, nil`; alleen een ongeldig patroon geeft `filepath.ErrBadPattern`.
+
+- [ ] **Stap 1: schrijf de falende tests**, in `package dirglob`, met `t.TempDir()` en `os.MkdirAll`/`os.WriteFile`:
+  - `TestGlobBaseWithMetaCharacters`: basis `filepath.Join(t.TempDir(), "a[b]*c ?")` (op Windows zonder `*` en `?`: `testpath.SkipOnWindowsPOSIXAbs` is hier niet nodig, sla alleen de tekens over die Windows niet toestaat), daarin `x/s1.jsonl` en `x/s2.jsonl`; `Glob(base, "x/*.jsonl")` geeft beide, onder `base`, gesorteerd. Dezelfde aanroep met `filepath.Glob(filepath.Join(base, "x", "*.jsonl"))` geeft niet beide (bewijst dat de test iets meet).
+  - `TestGlobMissingOrNotADirBase`: basis die niet bestaat, en basis die een gewoon bestand is: beide `nil, nil`.
+  - `TestGlobBadPattern`: `Glob(t.TempDir(), "[")` geeft `errors.Is(err, filepath.ErrBadPattern)`.
+  - `TestGlobWildcardInMiddleSegmentFollowsDirSymlink`: `skills/a/SKILL.md` echt en `skills/b` als symlink naar een map met `SKILL.md`; `Glob(base, "skills/*/SKILL.md")` geeft beide. Sla de symlink-helft over waar `os.Symlink` faalt (Windows) met `t.Skip` op die ene `os.Symlink`-fout.
+  - `TestQuoteMetaRoundTrips`: voor de namen `a[1]`, `a*b`, `a?b` en `a b` vindt `Glob(base, QuoteMeta(name))` precies de entry met die naam.
+  - `TestGlobNoMatchIsEmpty`: patroon zonder treffer geeft een lege uitkomst en `err == nil`.
+- [ ] **Stap 2: draai ze** — `go test ./internal/dirglob/` — Verwacht: FAIL, `undefined: Glob`.
+- [ ] **Stap 3: implementeer `Glob` en `QuoteMeta`** met `fs.Glob(os.DirFS(base), pattern)`; zet de treffers terug onder `base` en sorteer. `fs.Glob` negeert leesfouten van mappen, zoals `filepath.Glob`; controleer dat met de tests van stap 1.
+- [ ] **Stap 4: draai ze** — `go test -race ./internal/dirglob/` — Verwacht: PASS.
+- [ ] **Stap 5: commit** — `feat(dirglob): glob met een letterlijke basismap`.
+
+### Taak 2: de negen productieplekken
+
+**Files:**
+- Modify: `internal/transcripts/transcripts.go:61`, `internal/hooks/permissioncheck.go:110`, `internal/workplace/transcriptdelta.go:52`, `internal/workplace/transcript.go:110`, `internal/workplace/kennforge/mirror.go:147`, `internal/triage/judgment.go:111` en `:127`, `internal/pins/sources.go:63`, `internal/usageguard/decide.go:150`
+- Test: de bestaande tests van die packages, plus `internal/workplace/transcriptdelta_test.go`
+
+**Interfaces:**
+- Consumes: `dirglob.Glob(base, pattern string) ([]string, error)` uit taak 1.
+
+Per plek wordt `filepath.Glob(filepath.Join(<map>, <rest>...))` tot `dirglob.Glob(<map>, "<rest met />")`:
+
+| Plek | Basis | Patroon |
+|---|---|---|
+| `transcripts.Find` | `dir` | `id + "/subagents/*.jsonl"` |
+| `permissioncheck` | `stem` | `"subagents/*.jsonl"` |
+| `transcriptdelta`, `transcript`, `kennforge/mirror` | `dir` | `sessionID + "/subagents/*.jsonl"` |
+| `triage/judgment.go:111` | `skillDir` | `".claude/skills/*/SKILL.md"` |
+| `triage/judgment.go:127` | `install` | `"skills/*/SKILL.md"` |
+| `pins/sources.go` | `packDir` | `"*/skills"` |
+| `usageguard/decide.go` | `d.State` | `"*.done"` |
+
+`id`, `sessionID` en andere namen die als segment in het patroon komen gaan door `dirglob.QuoteMeta`.
+
+- [ ] **Stap 1: schrijf de falende test** `TestReadDeltaWithoutSubagentsDir` (workplace): een sessie met `<id>.jsonl` en zonder `<id>/subagents/`, in een map `a[b] c`; `ReadDelta` geeft de hoofdlijn en geen fout.
+- [ ] **Stap 2: meet de rode tests van deze packages** onder HOSTILE: `go test -count=1 ./internal/transcripts/ ./internal/hooks/ ./internal/workplace/... ./internal/triage/ ./internal/pins/ ./internal/usageguard/ ./internal/nodeserve/ ./internal/telemetry/...` — Verwacht: de glob-tests uit de Bijlage zijn rood.
+- [ ] **Stap 3: zet de negen plekken over** volgens de tabel.
+- [ ] **Stap 4: draai dezelfde meting** — Verwacht: de glob-tests zijn groen. Draai daarna `go test -race ./...` zonder HOSTILE — Verwacht: PASS.
+- [ ] **Stap 5: commit** — `fix(glob): letterlijke basismap bij de negen globs in de productiecode`.
+
+### Taak 3: tests die zelf een tempdir-pad globben
+
+**Files:**
+- Modify: `internal/usageguard/helpers_test.go:80` (`doneKeys`), `internal/usageguard/decide_test.go:527,545`, `internal/codelang/llm_state_unix_test.go:19`, `internal/codelang/check_test.go:315`, `internal/bashwrites/scenario_test.go:298`, `internal/cli/triage_test.go:1130`, `internal/cli/triage_export_test.go:136`, `internal/roborev/agent_test.go:124`, `internal/pusher/review_test.go:110`, `internal/workplace/atomic_test.go:26`, `internal/importcheck/fakeenv_test.go:137`
+
+**Interfaces:**
+- Consumes: `dirglob.Glob`, `dirglob.QuoteMeta`.
+
+- [ ] **Stap 1: meet** onder HOSTILE de tests van deze packages — Verwacht: o.a. `codelang.TestMarkerOldIsNotQuiet`, `TestMarkerRemovedAfterSuccess`, `TestStateDirNewIsPrivate`, `bashwrites.TestGateOnLogRunsAndStaysQuiet` en de `usageguard`-tests rood op `markers []` of `keys = []`.
+- [ ] **Stap 2: zet de regels over** naar `dirglob.Glob(<tempdir>, "<patroon>")`. Een patroon met een vaste prefix in de bestandsnaam (`lighthouse-triage-*`, `layer2-failed-*`, `e.log + ".*"`) wordt `dirglob.Glob(filepath.Dir(p), QuoteMeta(filepath.Base(p)) + ".*")`. Globs op `testdata/…` en `repoRoot` blijven staan: die mappen zijn vast en bevatten geen vijandige tekens.
+- [ ] **Stap 3: draai de meting opnieuw** — Verwacht: die tests groen onder HOSTILE.
+- [ ] **Stap 4: commit** — `fix(tests): tempdir-globs met een letterlijke basismap`.
+
+### Taak 4: afsluiting PR 1
+
+- [ ] **Stap 1:** meet de volledige suite onder HOSTILE. Verwacht: alle glob-tests uit de Bijlage zijn groen; wat nog rood is hoort bij PR 2 of 3. Noteer in de PR-body per nog rode test de PR die hem oplost.
+- [ ] **Stap 2:** `grep -rn "filepath.Glob" internal --include=*.go | grep -v _test.go` — Verwacht: alleen `internal/turnroots/transcript.go:202` (een commentaar). Een treffer op een samengesteld pad is een gemiste plek.
+- [ ] **Stap 3:** fragment `changelog.d/fix-vijandige-tmpdir-glob.md` (`type: fixed`): subagent-transcripts, skills en usage-markers worden ook gevonden als de map een `[`, `*` of `\` bevat.
+- [ ] **Stap 4:** `go test -race -shuffle=on ./...` zonder HOSTILE: PASS. Commit het fragment (`docs(changelog): glob met een letterlijke basismap`). Push niet zelf: `/lighthouse-write-pr` volgt.
+
+---
+
+# Deel 2 — PR 2: quoting
+
+Start vanaf de gemerge `main`; meet opnieuw. De indeling hieronder is een eerste lezing van de eerste foutregel; de bouwer stelt per test de oorzaak vast.
+
+### Taak 5: productiecode die een pad ongequote doorgeeft
+
+**Files:** de bron van de volgende fouten (zoek de schrijver van het pad):
+- `commitgate.TestMovedReadsAPythonWrittenMarker` en `usageguard.TestSpeechFixtures`: `invalid character 'x' in string escape code` — een pad in JSON zonder escaping. Schrijf via `json.Marshal`.
+- `pins.TestMeasureSource_neverRunsUpstreamHooks` en `pins/lane.TestPrepareBranch_commitIdentityIsGithubActionsBot`: `bad config line` — een pad in een gitconfig-waarde zonder quoting. Quote volgens het gitconfig-formaat (dubbele quotes, `\` en `"` met een backslash).
+- `commitgate.TestPre*`/`TestPost*`: `'…/lh' does not exist yet` — een pad dat in een shell-regel of `strings.Fields` splitst op de spatie.
+- `checkpointscan.TestScanBlobsCallsGitleaksDirWithTheOriginalFlags`: `strings.Fields` op de args.
+
+Of de fout in de productiecode of in de test zit, beslist de eerste leesbeurt van de code die het pad schrijft: schrijft de productiecode een pad ongequote in een shell-regel, JSON of config, dan is dat de fout (ook op macOS of Windows met een spatie in de gebruikersnaam).
+
+- [ ] **Stap 1: schrijf per productiefout een test die faalt zonder HOSTILE**, met een pad dat een spatie, een `\` en een `"` bevat, bv. `TestGitconfigPathRoundTrips`: schrijf het pad via de productiefunctie, lees het met `git config --get` terug en vergelijk (review focus 5). Idem een JSON-variant voor `commitgate` en `usageguard`.
+- [ ] **Stap 2: draai ze** — Verwacht: FAIL (`bad config line` of `invalid character`).
+- [ ] **Stap 3: repareer de schrijver** met `json.Marshal`, of een kleine `quoteGitconfigValue(s string) string` naast de schrijver; hergebruik `commitgate.shellQuote` (`internal/commitgate/message.go:21`) voor shell-regels waar die al in het package zit.
+- [ ] **Stap 4: draai ze en de package-tests onder HOSTILE** — Verwacht: PASS.
+- [ ] **Stap 5: commit** per package — `fix(<package>): quote het pad in <json|gitconfig|shell>`.
+
+### Taak 6: tests die een pad ongequote in een stub of fixture zetten
+
+**Files:** de tests van `cli` (`TestClassifyAnswer*`, `TestExecJudge*`), `pusher` (negen tests, stubs die naar `$DIR/stdin`, `args`, `env.txt`, `where`, `child.pid` schrijven), `scheduled` (2), `deadline` (2, `no pid written`), `review.TestBudgetSeamAnswer` (`exit 127`), `hooks.TestUsageGateRefreshIsDetached`, `hooks.TestMainCommitGateTargetWithoutARepository`, `evidence.TestRunCouldNotCheck`.
+
+**Interfaces:**
+- Produces (alleen als er nog geen is): `func Quote(path string) string` in `internal/stubbin`, het POSIX-shell-quoting van één pad (enkele quotes, `'` als `'\''`), voor stubs die een pad in hun script zetten. Test `TestQuoteHandlesSpaceBackslashAndQuote` met een pad `a b\c'd` dat een stub teruggeeft via `printf %s`.
+
+- [ ] **Stap 1: schrijf `stubbin.Quote` met zijn test**; draai — Verwacht eerst FAIL, dan PASS.
+- [ ] **Stap 2:** per falende test: zet elke `$DIR`-, `%s`- of `+ dir +`-interpolatie in een stubscript om naar `stubbin.Quote(dir)`. De assertie zelf verandert niet. Bij `hooks.TestMainCommitGateTargetWithoutARepository` en `evidence.TestRunCouldNotCheck` (geen stub): lees eerst de eerste foutregel; is het pad niet gequote in de test, repareer de test; vergelijkt de productiecode een niet-opgelost pad, dan hoort de test bij PR 3.
+- [ ] **Stap 3: meet** — Verwacht: de tests van deze taak groen onder HOSTILE; `go test -race ./...` zonder HOSTILE: PASS.
+- [ ] **Stap 4: commit** per package — `fix(<package>): quote het tempdir-pad in de teststub`.
+
+### Taak 7: afsluiting PR 2
+
+- [ ] **Stap 1:** meet de suite onder HOSTILE; noteer wat nog rood is (PR 3).
+- [ ] **Stap 2:** fragment `changelog.d/fix-vijandige-tmpdir-quoting.md` (`type: fixed`): paden met een spatie of backslash worden gequote in JSON, gitconfig en shell. Commit; geen eigen push (`/lighthouse-write-pr`).
+
+---
+
+# Deel 3 — PR 3: symlinks en de rest
+
+### Taak 8: `testpath.RealTempDir` en de twee lokale kopieën
+
+**Files:**
+- Modify: `internal/testpath/testpath.go`, `internal/testpath/testpath_test.go`, `internal/agentaudit/sources_test.go:137`, `internal/checkpointscan/ledger_test.go:53`
+- Test: `internal/testpath/testpath_test.go`
+
+**Interfaces:**
+- Produces: `func RealTempDir(t testing.TB) string` — `t.TempDir()` met `filepath.EvalSymlinks` toegepast; faalt de test bij een fout.
+
+- [ ] **Stap 1: falende test** `TestRealTempDirResolvesSymlinks`: onder `t.Setenv("TMPDIR", link)` met `link` een symlink (via `t.TempDir()` + `os.Symlink`, overslaan als `os.Symlink` faalt) is `RealTempDir(t)` gelijk aan `filepath.EvalSymlinks(link)` plus een submap, en bevat de string `link` niet als pad-prefix.
+- [ ] **Stap 2:** `go test ./internal/testpath/ -run TestRealTempDir` — Verwacht: FAIL, `undefined: RealTempDir`.
+- [ ] **Stap 3:** implementeer `RealTempDir`; verwijder `resolvedTempDir` en `realTempDir` en vervang hun aanroepen.
+- [ ] **Stap 4:** draai `go test -race ./internal/testpath/ ./internal/agentaudit/ ./internal/checkpointscan/` — Verwacht: PASS.
+- [ ] **Stap 5: commit** — `refactor(testpath): RealTempDir vervangt twee lokale kopieën`.
+
+### Taak 9: de symlinkgevallen en de rest
+
+**Files:** de tests van `agentaudit` (6), `bashwrites` (`TestFixtures`: `roots = …/real/…`), `checkinstr.TestMirrorFixtures`, `gitinvocations.TestFixtures`, `history` (en `cli.TestHistory_*`), `cli` (`TestCollect*`, `TestLevelNotes*`, `TestLevelPusherNote*`, `TestServedRepos`), `dispatch` (`TestReadProgress*`, `TestRunViews`), `telemetry/collect.TestDeploymentOfOpusVariantIsNoSwitch`, wat PR 1 en 2 nog rood lieten.
+
+- [ ] **Stap 1:** meet en neem de nog rode tests. Per test, volgens de spec: verwacht de test een niet-opgelost pad, gebruik `testpath.RealTempDir`; vergelijkt de productiecode een pad dat de test of git opgelost teruggeeft met een niet-opgelost pad, repareer de productiecode (`filepath.EvalSymlinks` aan één kant, de vergelijkingsfunctie, niet de aanroepers).
+- [ ] **Stap 2: geen skip, geen uitzondering.** Weigert git of gitleaks zelf een spatie of backslash en is het niet te omzeilen: `lighthouse ask`.
+- [ ] **Stap 3:** meet — Verwacht: `go test -count=1 ./...` volledig groen onder HOSTILE. Draai dan de gitleaks-tests: `LIGHTHOUSE_REQUIRE_GITLEAKS=1 go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/` onder HOSTILE — Verwacht: PASS (gitleaks moet geïnstalleerd zijn; ontbreekt het, installeer het zoals de job `secret-scan` in `ci.yml`).
+- [ ] **Stap 4:** fragment `changelog.d/fix-vijandige-tmpdir-symlinks.md` (`type: internal`). Commit per package (`fix(<package>): …`); geen eigen push.
+
+---
+
+# Deel 4 — PR 4: het net dicht
+
+### Taak 10: CI-stappen
+
+**Files:**
+- Modify: `.github/workflows/ci.yml` (jobs `go-test` en `secret-scan`)
+- Test: `internal/repopins/workflows_test.go`
+
+- [ ] **Stap 1: falende test** `TestCIGoTestStepsRunUnderAHostileTmpdir` in `workflows_test.go`, in de stijl van `TestCIGoLintGatesStayInGoJobs` (inclusief het commentaar "A production change that fails this test: …"): voor de stap met `go test -race -shuffle=on ./...` in `go-test` en voor de twee stappen in `secret-scan` die `go test` zonder `-tags e2e` draaien, bevat de `env:` van die stap `TMPDIR` en `GOTMPDIR` met de waarde `'${{ runner.temp }}/lh link\x'`; de e2e-stap in `secret-scan` heeft die variabelen niet; de `go test`-regels zelf zijn onveranderd (`TestEveryCIGoTestHasGateFlags` blijft groen).
+- [ ] **Stap 2:** `go test ./internal/repopins/ -run TestCIGoTestStepsRunUnderAHostileTmpdir` — Verwacht: FAIL.
+- [ ] **Stap 3: pas `ci.yml` aan.** Per job een stap vóór `go test`, bv. `name: hostile TMPDIR` met `run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"` (in een YAML-blokscalar is `\\` in bash-dubbele-quotes één backslash). Op de `go test`-stap zelf `env: TMPDIR: '${{ runner.temp }}/lh link\x'` en `GOTMPDIR` idem (enkele YAML-quotes: in dubbele is `\x` een escape; `env:`-waarden expanderen geen shellvariabelen). Een commentaar noemt waarom de naam zo is en verwijst naar de spec.
+- [ ] **Stap 4:** draai de test — Verwacht: PASS. Draai `go test -race -shuffle=on ./internal/repopins/` — Verwacht: PASS.
+- [ ] **Stap 5: commit** — `ci(go-test): vijandige TMPDIR en GOTMPDIR in go-test en secret-scan`.
+
+### Taak 11: de drie valkuilen in go-standard
+
+**Files:**
+- Modify: `pack/go/skills/go-standard/claude/SKILL.md`, `pack/go/skills/go-standard/agents/SKILL.md` (sectie *Known pitfalls*, na regel 169)
+- Modify (door `init --upgrade`): `.claude/skills/lighthouse-go-standard/SKILL.md`, `.agents/skills/lighthouse-go-standard/SKILL.md`, `.lighthouse/manifest.toml`
+
+- [ ] **Stap 1:** voeg in beide varianten drie bullets toe, in het Engels, in de stijl van de bestaande (vetgedrukte kop, één of twee zinnen), met de inhoud van spec §4: macOS-`/var`-symlink en `filepath.EvalSymlinks`; pad in shell of JSON quoten (spatie, Windows-backslashes); `filepath.Glob` leest ook het mapdeel als patroon, houd het mapdeel letterlijk. Geen naam van een lighthouse-helper of -job.
+- [ ] **Stap 2:** `go run ./cmd/lighthouse init --upgrade --yes`; daarna `go run ./cmd/lighthouse init --upgrade` — Verwacht: `No changes.`
+- [ ] **Stap 3:** `go test -race ./internal/packcontract/ ./internal/repopins/` — Verwacht: PASS.
+- [ ] **Stap 4: commit** — `docs(pack): drie padvalkuilen in go-standard` (pack, beide installatiekopieën en manifest samen).
+
+### Taak 12: bewijs en afsluiting PR 4
+
+- [ ] **Stap 1:** meet de volledige suite onder HOSTILE op de dan actuele `main` plus deze PR — Verwacht: groen. Een nieuwe rode test van tussen PR 1 en 3 hoort bij deze PR (repareer volgens de regels van Deel 2 en 3).
+- [ ] **Stap 2: bewijs voor de PR-body**, met een wegwerptest buiten de repo-commit (`internal/testpath/zz_proof_test.go`, daarna `git checkout`/`rm`): `TestProofTempDirVsGit` doet `git init` in `t.TempDir()` en vergelijkt `t.TempDir()` met `git rev-parse --show-toplevel`. Draai hem zonder HOSTILE (PASS) en met HOSTILE (FAIL, met `lh link\x` in het pad); plak beide uitvoeringen in de PR-body. Verwijder het bestand; `git status` is schoon.
+- [ ] **Stap 3:** fragment `changelog.d/fix-vijandige-tmpdir-ci.md` (`type: internal`). Commit; geen eigen push (`/lighthouse-write-pr`).
+- [ ] **Stap 4:** controleer "Klaar wanneer" uit de spec: `grep -rn "resolvedTempDir\|realTempDir" internal` leeg; `ci.yml` toont beide jobs met de `env:`; go-standard bevat de drie valkuilen.
+
+---
+
+## Bijlage: meting van 2026-12-06
+
+`go test -count=1 -json ./...` onder HOSTILE gaf **89 rode top-level tests in 26 packages**. Eerste indeling op de eerste foutregel; de bouwer bevestigt per test.
+
+| PR | Packages en tests |
+|---|---|
+| 1 glob | `transcripts` (1), `workplace` (`TestReadDeltaFromOffset`), `workplace/kennforge` (5, `TestRawTranscriptHostIsReadDeltaWithoutOffsets`, mirror), `workplace/local` (1), `nodeserve` (1), `pins` (`TestFindSourcePins_*`, 5), `triage.TestCatalog`, `cli.TestTriageJudgesInExport`, `usageguard` (`TestPauseParksOnce`, `TestUnreadablePayload`, `TestStopPrunesOldKeys`, `TestThreeRunsEachOnce`, `TestWithoutSessionIDRunIDIsSession`), `hooks.TestPermissionNewestToolUse`, `codelang` (3), `bashwrites.TestGateOnLogRunsAndStaysQuiet`, `telemetry/collect` (1, te bevestigen) |
+| 2 quoting | `cli` (`TestClassifyAnswer*` 5, `TestExecJudge*` 6), `pusher` (9), `scheduled` (2), `deadline` (2), `commitgate` (6), `checkpointscan` (1), `usageguard.TestSpeechFixtures`, `pins.TestMeasureSource_neverRunsUpstreamHooks`, `pins/lane` (1), `review.TestBudgetSeamAnswer`, `hooks.TestUsageGateRefreshIsDetached` |
+| 3 symlinks en rest | `agentaudit` (6), `bashwrites.TestFixtures`, `checkinstr` (1), `gitinvocations` (1), `history` (1), `cli` (`TestCollect*` 2, `TestHistory_*` 2, `TestLevelNotes*` 3, `TestServedRepos`), `dispatch` (7), `evidence` (1), `hooks.TestMainCommitGateTargetWithoutARepository` |
