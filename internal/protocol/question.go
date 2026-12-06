@@ -14,6 +14,20 @@ const (
 	Letters      = "abcdef"
 )
 
+// The values of the `need` header field of a `🤖 Question`: what the human has to bring.
+const (
+	NeedMind  = "mind"
+	NeedHands = "hands"
+)
+
+// NeedOf is the need of a question: hands, else mind (also for an empty or unknown value).
+func NeedOf(f QuestionFields) string {
+	if f.Need == NeedHands {
+		return NeedHands
+	}
+	return NeedMind
+}
+
 // Option is one answer a question offers.
 type Option struct {
 	Text        string `json:"text"`
@@ -34,6 +48,10 @@ type QuestionFields struct {
 	What      string     `json:"what"`
 	Commands  []string   `json:"commands"`
 	Questions []Question `json:"questions"`
+	// Need, Reason and Restart are header fields, read back by ParseQuestion; empty when absent.
+	Need    string `json:"need,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Restart string `json:"restart,omitempty"`
 }
 
 // QuestionMeta is what the controller adds around the fields.
@@ -44,6 +62,11 @@ type QuestionMeta struct {
 	Session    string `json:"session"`
 	Worktree   string `json:"worktree"`
 	HandoffURL string `json:"handoff_url"`
+	// Need is NeedMind or NeedHands; mind and empty render nothing. Reason and Restart are
+	// rendered only when set.
+	Need    string `json:"need,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Restart string `json:"restart,omitempty"`
 }
 
 // CleanFields is f as RenderQuestion writes it and ParseQuestion reads it back: every text
@@ -108,6 +131,15 @@ func RenderQuestion(m QuestionMeta, f QuestionFields, language string) string {
 		Robot, h("kind_question"), m.Issue, m.Title, m.IssueURL, h("question_phase"), clean(phase))
 	if f.Task != "" {
 		top += " · " + h("question_task") + " " + clean(f.Task)
+	}
+	if m.Need == NeedHands {
+		top += "\nneed: " + NeedHands
+	}
+	if m.Reason != "" {
+		top += "\nreason: " + strings.Join(strings.Fields(m.Reason), " ")
+	}
+	if m.Restart != "" {
+		top += "\nrestart: " + strings.Join(strings.Fields(m.Restart), " ")
 	}
 	questions := f.Questions[:min(len(f.Questions), MaxQuestions)]
 	if len(questions) == 0 {
@@ -273,6 +305,7 @@ func ParseQuestion(body string) (QuestionFields, bool) {
 	if top := questionTop().FindStringSubmatch(lines[0]); top != nil {
 		fields.Phase, fields.Task = strings.TrimSpace(top[1]), strings.TrimSpace(top[2])
 	}
+	fields.Need, fields.Reason, fields.Restart = header.Fields["need"], header.Fields["reason"], header.Fields["restart"]
 	closeLines := Variants("question_close")
 	end := len(lines)
 	for i, line := range lines {
