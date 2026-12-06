@@ -34,7 +34,19 @@ const (
 	NoteUntilExplore     = "not measured until Explore/exploit"
 	ReasonNotMigrated    = "database not migrated"
 	noteReviewRunsNoRepo = "review_runs stores no repo: counted over every repo"
+	// An unlinked review leaves its trajectory in the group without: Cohorts()
+	// starts the comparison at the first linked review run.
+	noteReviewRunsPollute = "unlinked reviews can pollute the group without"
 )
+
+// reviewRunUnlinkedReasons are the values of review_runs.unlinked_reason.
+var reviewRunUnlinkedReasons = []struct{ value, reason string }{
+	{"no_trajectory", "review records without a trajectory: no trajectory for the issue found"},
+	{"no_repos", "review records without a trajectory: no repo clones to look in"},
+	{"no_repo", "review records without a trajectory: no single repo derivable"},
+	{"no_issue", "review records without a trajectory: no issue found"},
+	{"issue_conflict", "review records without a trajectory: issue numbers conflict"},
+}
 
 // sessionUnlinkedReasons are the values of sessions.unlinked_reason.
 var sessionUnlinkedReasons = []struct{ value, reason string }{
@@ -62,10 +74,12 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 			AND (? = '' OR repo = ?)`, r.value, repo, repo)
 		add("sessions_unlinked_"+r.value, r.reason, n)
 	}
-	n := q.count(`SELECT count(*) FROM review_runs WHERE trajectory_id IS NULL AND unlinked_reason = 'no_trajectory'`)
-	add("review_runs_unlinked", "review records without a trajectory (no_trajectory)", n)
-	if repo != "" {
-		lines[len(lines)-1].Note = noteReviewRunsNoRepo
+	for _, r := range reviewRunUnlinkedReasons {
+		n := q.count(`SELECT count(*) FROM review_runs WHERE trajectory_id IS NULL AND unlinked_reason = ?`, r.value)
+		add("review_runs_unlinked_"+r.value, r.reason, n)
+		if repo != "" {
+			lines[len(lines)-1].Note = noteReviewRunsNoRepo + "; " + noteReviewRunsPollute
+		}
 	}
 
 	var in []*Trajectory
@@ -115,7 +129,7 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 		}
 	}
 
-	n = q.count(`SELECT count(*) FROM runs r WHERE r.ended_at IS NOT NULL
+	n := q.count(`SELECT count(*) FROM runs r WHERE r.ended_at IS NOT NULL
 		AND NOT EXISTS (SELECT 1 FROM setups s WHERE s.run_id = r.id) AND (? = '' OR r.repo = ?)`, repo, repo)
 	add("runs_no_setup", "ended runs without a setup: their transcript was not reachable on this host, or had no line in the run's window", n)
 
