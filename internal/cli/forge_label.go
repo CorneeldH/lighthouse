@@ -14,7 +14,7 @@ import (
 // `gh auth token` for a GitHub repo, and a GitHub API URL only when it is loopback.
 func defaultLabelForge() func(root string) forge.Forge {
 	o := newForgeOpener(os.Getenv, prbody.LoopbackAPIURL(os.Getenv(prbody.GitHubAPIURLEnv)))
-	o.ghToken = ghAuthToken
+	o.tokenFallback = forgeTokenFallback
 	return labelForgeWith(o)
 }
 

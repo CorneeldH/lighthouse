@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -131,7 +132,7 @@ func TestWorktreeAuditForgeFallsBackToGhAuthToken(t *testing.T) {
 	none := func(string) string { return "" }
 
 	o := newForgeOpener(none, "")
-	o.ghToken = func() string { return "from-gh" }
+	o.tokenFallback = func(context.Context, string, string) string { return "from-gh" }
 	f, err := worktreeAuditEnvWith(o).Forge()
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +158,10 @@ func TestWorktreeAuditForgeOpensGitLab(t *testing.T) {
 		return ""
 	}
 	o := newForgeOpener(getenv, "")
-	o.ghToken = func() string { t.Error("gh auth token asked for a GitLab repo"); return "x" }
+	o.tokenFallback = func(context.Context, string, string) string {
+		t.Error("gh auth token asked for a GitLab repo")
+		return "x"
+	}
 
 	f, err := worktreeAuditEnvWith(o).Forge()
 

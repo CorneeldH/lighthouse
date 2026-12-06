@@ -69,7 +69,7 @@ func (e *forgeEnv) stderr(cmd *cobra.Command) io.Writer {
 // `gh auth token`.
 func newDefaultForgeOpener() *forgeOpener {
 	o := newForgeOpener(os.Getenv, "")
-	o.ghToken = ghAuthToken
+	o.tokenFallback = forgeTokenFallback
 	return o
 }
 

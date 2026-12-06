@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -22,16 +23,30 @@ import (
 
 // askEnv is what `lighthouse ask` takes from its surroundings, so a test can replace it.
 type askEnv struct {
-	Getenv   func(string) string
-	Cwd      string           // where ask runs; its git top is the worktree and holds lighthouse.toml
-	ForgeURL string           // the API root of a GitHub repo; "" is forge.DefaultBaseURL
-	GhToken  func() string    // the token of `gh auth token`; "" when there is none
-	Now      func() time.Time // the time of the post-failed note; nil is time.Now
+	Getenv        func(string) string
+	Cwd           string                                              // where ask runs; its git top is the worktree and holds lighthouse.toml
+	ForgeURL      string                                              // the API root of a GitHub repo; "" is forge.DefaultBaseURL
+	TokenFallback func(ctx context.Context, kind, host string) string // the last-resort token of a kind; "" when there is none
+	Now           func() time.Time                                    // the time of the post-failed note; nil is time.Now
 }
 
 func defaultAskEnv() askEnv {
 	cwd, _ := os.Getwd()
-	return askEnv{Getenv: os.Getenv, Cwd: cwd, GhToken: ghAuthToken}
+	return askEnv{Getenv: os.Getenv, Cwd: cwd, TokenFallback: forgeTokenFallback}
+}
+
+// forgeTokenFallback is the last-resort token of a forge kind for an interactive command:
+// `gh auth token` for GitHub, glab or a git credential helper for host for GitLab, "" otherwise.
+func forgeTokenFallback(ctx context.Context, kind, host string) string {
+	switch kind {
+	case "github":
+		return ghAuthToken()
+	case "gitlab":
+		ctx, cancel := context.WithTimeout(ctx, forge.CredentialTimeout)
+		defer cancel()
+		return forge.GitLabCredentialToken(ctx, host)
+	}
+	return ""
 }
 
 // ghAuthToken is the output of `gh auth token`, "" when gh is missing or not logged in.
@@ -52,11 +67,12 @@ func ghAuthTokenWithin(timeout time.Duration) string {
 	return strings.TrimSpace(string(out))
 }
 
-// askOpener opens the forge of the repo with the token of its kind; a GitHub repo falls back
-// to `gh auth token`, and only a GitHub repo is sent to ForgeURL.
+// askOpener opens the forge of the repo with the token of its kind; without a variable a GitHub
+// repo falls back to `gh auth token` and a GitLab repo to glab or a git credential helper, and
+// only a GitHub repo is sent to ForgeURL.
 func askOpener(e askEnv) *forgeOpener {
 	o := newForgeOpener(e.Getenv, e.ForgeURL)
-	o.ghToken = e.GhToken
+	o.tokenFallback = e.TokenFallback
 	return o
 }
 

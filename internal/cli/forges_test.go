@@ -51,21 +51,41 @@ func TestOpenerOverrideOnlyForGitHub(t *testing.T) {
 
 func TestOpenerTokenPerKind(t *testing.T) {
 	for name, tc := range map[string]struct {
-		repo    repoconfig.Repo
-		ghToken func() string
-		want    string // the token open gets; "" is a *forge.TokenError
-		wantErr string
+		repo     repoconfig.Repo
+		fallback func(ctx context.Context, kind, host string) string
+		env      map[string]string // replaces the default environment when set
+		want     string            // the token open gets; "" is a *forge.TokenError
+		wantErr  string
 	}{
 		"github":                      {repo: repoconfig.Repo{Slug: "o/r", Kind: "github"}, want: "gh-secret"},
 		"gitlab":                      {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab"}, want: "gl-secret"},
 		"gitlab token_env unset":      {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, wantErr: "no GitLab token: set WORK"},
-		"github token_env unset, ask": {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, ghToken: func() string { return "asked" }, want: "asked"},
-		"gitlab token_env unset, ask": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, ghToken: func() string { return "asked" }, wantErr: "no GitLab token: set WORK"},
-		"github none, ask empty":      {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, ghToken: func() string { return "" }, wantErr: "no GitHub token: set WORK"},
+		"github token_env unset, ask": {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, fallback: func(context.Context, string, string) string { return "asked" }, want: "asked"},
+		"gitlab token_env unset, ask": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, fallback: func(context.Context, string, string) string { return "asked" }, want: "asked"},
+		"github none, ask empty":      {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, fallback: func(context.Context, string, string) string { return "" }, wantErr: "no GitHub token: set WORK"},
+		"gitlab none, ask empty": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK", Host: "git.example.org"}, fallback: func(context.Context, string, string) string { return "" },
+			wantErr: "no GitLab token: set WORK, or log in with glab auth login or a git credential helper for git.example.org"},
+		"gitlab no fallback": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, wantErr: "no GitLab token: set WORK"},
+		"gitlab env wins": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, env: map[string]string{"WORK": "from-work"},
+			fallback: func(context.Context, string, string) string {
+				t.Error("fallback asked while the environment holds a token")
+				return "x"
+			}, want: "from-work"},
+		"gitlab fallback gets kind and host": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK", Host: "git.example.org"},
+			fallback: func(_ context.Context, kind, host string) string {
+				if kind != "gitlab" || host != "git.example.org" {
+					t.Errorf("fallback got kind %q host %q, want gitlab git.example.org", kind, host)
+				}
+				return "asked"
+			}, want: "asked"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			o, got := spyOpener(map[string]string{"GH_TOKEN": "gh-secret", "GITLAB_TOKEN": "gl-secret"}, "")
-			o.ghToken = tc.ghToken
+			vars := map[string]string{"GH_TOKEN": "gh-secret", "GITLAB_TOKEN": "gl-secret"}
+			if tc.env != nil {
+				vars = tc.env
+			}
+			o, got := spyOpener(vars, "")
+			o.tokenFallback = tc.fallback
 			_, err := o.forRepo(context.Background(), tc.repo)
 			if tc.wantErr != "" {
 				var te *forge.TokenError

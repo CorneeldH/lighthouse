@@ -19,7 +19,7 @@ import (
 
 func defaultWorktreeAuditEnv() worktreeaudit.Env {
 	o := newForgeOpener(os.Getenv, prbody.LoopbackAPIURL(os.Getenv(prbody.GitHubAPIURLEnv)))
-	o.ghToken = ghAuthToken
+	o.tokenFallback = forgeTokenFallback
 	return worktreeAuditEnvWith(o)
 }
 

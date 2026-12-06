@@ -17,15 +17,15 @@ import (
 // measureRecoveryEnv is what `lighthouse measure-recovery` takes from its surroundings, so a
 // test can replace it.
 type measureRecoveryEnv struct {
-	Getenv  func(string) string
-	Now     func() time.Time
-	GhToken func() string
+	Getenv        func(string) string
+	Now           func() time.Time
+	TokenFallback func(ctx context.Context, kind, host string) string // the last-resort token of a kind; "" when there is none
 	// Open opens the forge of repo; nil: the forge of the repo through forgeOpener.
 	Open func(ctx context.Context, repo repoconfig.Repo) (recovery.Forge, error)
 }
 
 func defaultMeasureRecoveryEnv() measureRecoveryEnv {
-	return measureRecoveryEnv{Getenv: os.Getenv, Now: time.Now, GhToken: ghAuthToken}
+	return measureRecoveryEnv{Getenv: os.Getenv, Now: time.Now, TokenFallback: forgeTokenFallback}
 }
 
 func (e measureRecoveryEnv) open(ctx context.Context, repo repoconfig.Repo) (recovery.Forge, error) {
@@ -33,7 +33,7 @@ func (e measureRecoveryEnv) open(ctx context.Context, repo repoconfig.Repo) (rec
 		return e.Open(ctx, repo)
 	}
 	o := newForgeOpener(e.Getenv, "")
-	o.ghToken = e.GhToken
+	o.tokenFallback = e.TokenFallback
 	rf, err := o.forRepo(ctx, repo)
 	if err != nil {
 		return nil, err
