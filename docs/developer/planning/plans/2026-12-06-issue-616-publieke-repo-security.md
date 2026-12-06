@@ -46,14 +46,14 @@
 - [ ] **Step 1: Test** `TestSecurityGithubDefaultsToAllThree` (`config.Lookup(cfg, "security.github")` zonder `[security]` geeft de drie waarden in volgorde) en `TestSecurityGithubRejectsNonStringList` (`github = [1]` is een schemafout).
 - [ ] **Step 2: Run** `go test ./internal/config -run SecurityGithub` — FAIL (onbekende sleutel).
 - [ ] **Step 3:** Voeg `{"security.github", kStrs}` toe aan `schema` en de default aan de defaults-map.
-- [ ] **Step 4: Run** dezelfde test — PASS. Run `go test ./internal/config ./internal/projectconfig` voor andere tests die alle sleutels tellen (een lijst of doc met alle sleutels kan falen: werk die bij).
+- [ ] **Step 4: Run** dezelfde test — PASS. Run `go test ./internal/config ./internal/projectconfig` voor andere tests die alle sleutels tellen (een lijst of doc met alle sleutels kan falen: werk die bij). Werk ook expliciet bij: `tests/pack/fixtures/config-schema.json`, een geval onder `tests/pack/fixtures/config/` (`internal/config/parity_test.go`) en `docs/site/data/config.json` (sleutel `security.github` met een lezer die de sleutel noemt). Run `node --test docs/site/test/config.test.mjs` — PASS.
 - [ ] **Step 5: Commit** `feat(config): sleutel security.github voor de GitHub-beveiliging (#616)`
 
 ### Task 2: Forge: `Security` en `EnableSecurity`
 
 **Files:**
 - Create: `internal/forge/security.go` (typen, `ErrNotSupported`), `internal/forge/github_security.go` (GitHub), `internal/forge/gitlab_security.go` (GitLab)
-- Modify: `internal/forge/forge.go` (interface na `DeleteBranch`), `internal/dispatch/apply_test.go` en elke andere fake die de compiler noemt
+- Modify: `internal/forge/forge.go` (interface na `DeleteBranch`) en elke fake die de compiler noemt (`internal/dispatch/apply_test.go` embedt `forge.Forge` al en hoeft niet te veranderen)
 - Test: `internal/forge/github_security_test.go`, `internal/forge/gitlab_security_test.go`
 
 **Interfaces:**
@@ -105,7 +105,7 @@ type SecurityRequest struct {
 
 **Files:**
 - Create: `pack/core/workflows/dependency-review.yml`
-- Modify: `pack/SOURCES.toml` (nieuwe `[[file]]` met `new = true`, zoals `unblock-dependents.yml`), `internal/packs/core_test.go:91` en `internal/initcmd/places_test.go:54` (de lijsten van workflow-units)
+- Modify: `pack/SOURCES.toml` (nieuwe `[[file]]` met `new = true`, zoals `unblock-dependents.yml`), `internal/packs/core_test.go:91` (de lijst van workflow-units) en `docs/site/data/packs.json` (voeg `dependency-review` toe aan de `workflows` van `core`, in de volgorde van de bestandsnamen; `docs/site/test/packs.test.mjs:102-108` eist dat)
 - Test: `internal/packcontract/workflowdependencyreview_test.go` (naar het voorbeeld van `workflowunblock_test.go`)
 
 **Interfaces:**
@@ -114,8 +114,8 @@ type SecurityRequest struct {
 - [ ] **Step 1: Test** `TestDependencyReviewWorkflow`: de unit parseert als YAML; `on` is `pull_request`; `permissions` is exact `contents: read`; de job draait op `ubuntu-latest`; stappen `actions/checkout` en `actions/dependency-review-action`, beide met `@<40 hex> # vN`; geen `@@`.
 - [ ] **Step 2: Run** `go test ./internal/packcontract -run DependencyReview` — FAIL (bestand ontbreekt).
 - [ ] **Step 3: Schrijf de workflow.** Zoek de SHA's op met `gh api repos/actions/dependency-review-action/releases/latest --jq .tag_name` en `gh api repos/actions/dependency-review-action/git/ref/tags/<tag> --jq .object.sha` (bij een annotated tag: ontdek de commit via `git/tags/<sha>`); voor `actions/checkout` gebruik dezelfde SHA en versie als `unblock-dependents.yml:48` (`3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`). Zet `persist-credentials: false`. Voeg `SOURCES.toml` en de twee lijsten toe.
-- [ ] **Step 4: Run** `go test ./internal/packcontract ./internal/packs ./internal/initcmd -run 'DependencyReview|Core|Places'` — PASS.
-- [ ] **Step 5: Dogfood.** Run `go run ./cmd/lighthouse init --upgrade` (antwoord `y`); controleer dat `.github/workflows/lighthouse-dependency-review.yml` en `.lighthouse/manifest.toml` veranderen; run `go test ./internal/repopins -run TestEveryWorkflowPinsActionsBySHA` — PASS; run opnieuw `init --upgrade` — stdout `No changes.`
+- [ ] **Step 4: Run** `go test ./internal/packcontract ./internal/packs ./internal/initcmd -run 'DependencyReview|Core|Places'` en `node --test docs/site/test/packs.test.mjs` — PASS.
+- [ ] **Step 5: Dogfood.** Task 3 komt vóór de forge-bedrading (Task 6): `init` leest hier nog geen forge. Run `go run ./cmd/lighthouse init --upgrade` (antwoord `y`); controleer dat `.github/workflows/lighthouse-dependency-review.yml` en `.lighthouse/manifest.toml` veranderen; run `go test ./internal/repopins -run TestEveryWorkflowPinsActionsBySHA` — PASS; run opnieuw `init --upgrade` — stdout `No changes.`
 - [ ] **Step 6: Commit** `feat(pack): workflow lighthouse-dependency-review.yml als unit (#616)`
 
 ### Task 4: Beslissing: `decideSecurity`, CodeQL-talen, eigen workflows
@@ -156,7 +156,7 @@ func decideSecurity(kind string, choices, names []string, repo string, st *forge
 func applySecurityUnit(desired []packs.Unit, p unitPolicy, old func(rel string) ([]byte, bool)) []packs.Unit
 ```
 
-`kind` is `github`, `gitlab` of `""`; `st == nil` met `readErr` = geen forge of mislukte read (`readErr == nil` en `st == nil` = geen forge, reden `no forge or token`). Regels exact als de spec-tabel: gitlab → `security: GitHub only; nothing proposed on GitLab`; onleesbaar → `security: visibility not readable (<reason>); nothing proposed` + `unitKeep`; privé/internal → de private-regel uit de spec + `unitRemove`; publiek → `unitAdd` (alleen als `dependency-review` in `choices`, anders `unitRemove`), instellingen alleen voor `choices` en alleen bij stand `off`; stand `unknown` → geen instelling, regel `security: <feature> state not readable (<reason>); run: gh api repos/<repo>/<endpoint>`.
+`kind` is `github`, `gitlab` of `""`; een lege `choices` geeft geen noten, geen instellingen en `unitRemove` (dependency-review is dan niet gekozen), zonder naar `kind`, `st` of `readErr` te kijken; `kind == ""` gaat door de rij "geen forge" (`unitKeep`, `visibility not readable (no forge or token)`), alleen `gitlab` geeft de GitLab-regel; `st == nil` met `readErr` = geen forge of mislukte read (`readErr == nil` en `st == nil` = geen forge, reden `no forge or token`). Regels exact als de spec-tabel: gitlab → `security: GitHub only; nothing proposed on GitLab`; onleesbaar → `security: visibility not readable (<reason>); nothing proposed` + `unitKeep`; privé/internal → de private-regel uit de spec + `unitRemove`; publiek → `unitAdd` (alleen als `dependency-review` in `choices`, anders `unitRemove`), instellingen alleen voor `choices` en alleen bij stand `off`; stand `unknown` → geen instelling, regel `security: <feature> state not readable (<reason>); run: gh api repos/<repo>/<endpoint>`.
 
 - [ ] **Step 1: Tests (tabelgedreven, `decideSecurity`):**
   - publiek, alles `off`, packs `core,go,node` → drie instellingen met `Line`s `Dependabot alerts: on`, `Dependabot security updates: on`, `CodeQL default setup: on (actions, go, javascript-typescript)`; `unitAdd`.
@@ -186,7 +186,7 @@ func applySecurityUnit(desired []packs.Unit, p unitPolicy, old func(rel string) 
 - Consumes: `decideSecurity`, `applySecurityUnit`, `securityChoices`, `readWorkflows` (Task 4); `forge.Forge` (Task 2).
 - Produces: `Options.SecurityForge func(root, repo string) forge.Forge` — opent de forge van `repo` (`owner/name`); nil of nil-resultaat = geen forge. `configTables` geeft als extra vierde waarde `repo string` (bestaande `forge.repo`, anders die van de remote, anders `""`; voeg `Repo` toe aan `existingForge`).
 
-Volgorde in `execute`: na `configTables` en `lookup` → `securityChoices(lookup)` → bij `kind == "github"` en niet-lege keuze `o.SecurityForge(root, repo)` en `Security(ctx)` → `decideSecurity` → noten naar `o.Err` → `applySecurityUnit` op `desired` (na `fillWorkflows`) → `buildPlan` → `paths`. Geen forge-read bij `kind != "github"` (dan alleen de GitLab-regel) of een lege `choices`.
+Volgorde in `execute`: na `configTables` en `lookup` → `securityChoices(lookup)` → bij `kind == "github"` en niet-lege keuze `o.SecurityForge(root, repo)` en `Security(ctx)` → `decideSecurity` → noten naar `o.Err` → `applySecurityUnit` op `desired` (na `fillWorkflows`) → `buildPlan` → `paths`. Geen forge-read bij `kind != "github"` (alleen `kind == "gitlab"` geeft de GitLab-regel; `""` gaat door `decideSecurity` met `st == nil`) of een lege `choices`; `decideSecurity` wordt altijd aangeroepen. `Wrote <n> file(s).` alleen bij `len(paths) > 0` (assert in `TestSecurityOnlySettingsStillAsksOnce`).
 
 - [ ] **Step 1: Tests** met een `fakeSecurityForge` die `forge.Forge` embedt en `Security`/`EnableSecurity` overschrijft en de aanroepen telt; init in een tijdelijke git-repo zoals `labels_test.go`:
   - `TestSecurityProposalOnStdoutAndSetAfterYes`: publiek, alles `off`, antwoord `y` → stdout bevat het blok `GitHub security settings (set after approval):` met de drie `+`-regels vóór `Apply these changes? [y/N]`, en `Wrote <n> file(s).` en `Set 3 setting(s).`; `EnableSecurity` precies in de volgorde alerts, security-updates, codeql.
@@ -197,7 +197,7 @@ Volgorde in `execute`: na `configTables` en `lookup` → `securityChoices(lookup
   - `TestSecurityAlertsFailureSkipsSecurityUpdates`: alerts-write faalt → security-updates niet aangeroepen, CodeQL wel; stderr bevat `gh api -X PUT repos/o/r/vulnerability-alerts`; exit 0.
   - `TestSecurityNoAdminProposesNothing`: stand allemaal `unknown` → stdout `No changes.`, stderr heeft per onderdeel de `state not readable`-regel.
   - `TestSecurityPrivateRemovesInstalledUnit` en `TestSecurityReadFailureKeepsInstalledUnit` (init, dan `--upgrade` met de fake in de andere stand).
-  - `TestSecurityOptOutNeverReadsForge`: `security.github = []` in `lighthouse.toml` → `Security` niet aangeroepen, geen regel; `["codeql"]` → alleen CodeQL voorgesteld.
+  - `TestSecurityOptOutNeverReadsForge`: `security.github = []` in `lighthouse.toml` → `Security` niet aangeroepen, geen regel, en `.github/workflows/lighthouse-dependency-review.yml` is niet geschreven; `["codeql"]` → alleen CodeQL voorgesteld.
   - `TestSecurityGitLabNoRead`: `forge.kind = gitlab` → `Security` niet aangeroepen, één regel.
 - [ ] **Step 2: Run** `go test ./internal/initcmd -run 'SecurityInit|Security.*Init'` (kies één naamprefix `TestSecurityInit…` voor deze tests en run op dat prefix) — FAIL.
 - [ ] **Step 3: Implementeer** in `execute`: het blok (`printSecurityBlock(w, settings)`) wordt geprint na `showDiffs`/`reportBudget` en vóór de vraag; `No changes.` alleen bij `len(paths)==0 && len(settings)==0`; na `applyAll` `applySecurity(o, f, settings) (set int)` die onder `o.Yes` niets schrijft en anders per instelling `EnableSecurity` aanroept, bij een fout `warning: security: <feature> not set (<err>); run: <Command>` naar `o.Err`, en na een falende alerts-write security-updates overslaat; daarna `Set %d setting(s).` op `o.Out` als `set > 0`. Het blok blijft staan bij `o.Yes`.
@@ -214,13 +214,14 @@ Volgorde in `execute`: na `configTables` en `lookup` → `securityChoices(lookup
 
 **Interfaces:**
 - Consumes: `forgeOpener.forRepo` (`internal/cli/forges.go:58`), `initcmd.Options.SecurityForge` (Task 5).
-- Produces: `func defaultSecurityForge() func(root, repo string) forge.Forge` — zelfde opener, tokens en loopback-regel als `defaultLabelForge`, maar met `repoconfig.Repo{Slug: repo, Kind: "github"}` in plaats van `config.Path()`; `nil` bij lege `repo` of een tokenfout.
+- Produces: `func defaultSecurityForge() func(root, repo string) forge.Forge` — zelfde opener, tokens en loopback-regel als `defaultLabelForge`, maar met `repoconfig.Repo{Slug: repo, Kind: "github", TokenEnv: <forge.token_env uit lighthouse.toml, "" als niet gezet>}` (zoals `internal/cli/forges.go:58-60`, zodat het token gelijk is aan dat van labels) in plaats van `config.Path()`; `nil` bij lege `repo` of een tokenfout.
 
 - [ ] **Step 1: Tests** `TestSecurityForgeNeedsRepoAndToken`: lege `repo` → nil; zonder token (env leeg, `ghToken` geeft `""`) → nil; met `GITHUB_TOKEN` → niet-nil met `Kind() == "github"`. Naar het voorbeeld van `TestLabelForgeFallsBackToGhAuthTokenThenNil`.
 - [ ] **Step 2: Run** `go test ./internal/cli -run SecurityForge` — FAIL.
 - [ ] **Step 3: Implementeer** `defaultSecurityForge` en zet `o.SecurityForge = defaultSecurityForge()` naast `o.LabelForge`.
 - [ ] **Step 4: Schrijf `docs/security.md`** (Nederlands, relatieve links): wat `init` in een publieke repo voorstelt; de rechten (admin-leesrecht voor de reads; `PUT /vulnerability-alerts`, `PUT /automated-security-fixes`; `PATCH /code-scanning/default-setup` vraagt scope `repo` of `public_repo`); `security.github` met de drie waarden en een voorbeeld; dat `--yes` nooit instellingen zet; wat een privérepo krijgt (niets; de scanner per taalpack); GitLab (niets). Changelog-fragment met `type: added` en de regel in het Engels in de stijl van de andere fragmenten.
-- [ ] **Step 5: Run** `go test ./internal/cli ./internal/mdlinks/...` (of wat `md-link-check` draait) en de volledige `[test_gate] command`; run `go run ./cmd/lighthouse init --upgrade` — stdout `No changes.`
+- [ ] **Step 5: Run** `go test ./internal/cli ./internal/mdlinks/...` (of wat `md-link-check` draait) en de volledige `[test_gate] command`; run de dogfood met het token verborgen, zodat `init` nooit instellingen op de echte repo voorstelt of zet: `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null` — stdout `No changes.` (alle `init`-runs na Task 5, ook in Task 5, zo draaien; nooit `y` antwoorden op een blok `GitHub security settings`, dat is aan de gebruiker).
+- [ ] **Step 5b: Pas het bewijs van de upgrade-skill aan** in `pack/core/skills/upgrade/SKILL.md` (stap 4, nu "`lighthouse init --upgrade </dev/null` once more must print exactly `No changes.`"): het bewijs draait met het token verborgen (zelfde `env -u … GH_CONFIG_DIR=$(mktemp -d)`-vorm), of negeert het blok `GitHub security settings`; run `go run ./cmd/lighthouse init --upgrade` (token verborgen) en commit de geïnstalleerde kopie `.claude/skills/lighthouse-upgrade/SKILL.md` mee.
 - [ ] **Step 6: Commit** `docs(security): pagina over GitHub-beveiliging via init, changelog (#616)`
 
 ## Zelfreview
