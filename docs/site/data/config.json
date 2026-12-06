@@ -393,6 +393,8 @@
                 "internal/commitgate/gate.go",
                 "internal/commitgate/message.go",
                 "internal/initcmd/gatecommand.go",
+                "internal/initcmd/initcmd.go",
+                "internal/initcmd/pytestgate.go",
                 "pack/core/instructions/AGENTS.md",
                 "pack/core/skills/fix-pr",
                 "pack/core/skills/upgrade",
