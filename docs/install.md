@@ -302,7 +302,7 @@ Set `kind = "gitlab"` under `[forge]` in the repository's `lighthouse.toml`, wit
 (host name only; without `host` it is `gitlab.com`). The client speaks the REST API v4 and
 GraphQL. It is written for GitLab 19.4 and tested against a fake server only; the first run
 against a real GitLab is part of the definition of done of the GitLab milestone (#260). The token (`GITLAB_TOKEN`, or the `token_env` variable) needs the
-`api` scope to write, `read_api` to only read.
+`api` scope to write, `read_api` to only read. Without `GITLAB_TOKEN`, the interactive commands and hooks try `glab auth git-credential get` and then `git credential fill` for `[forge] host`; `tick`, `serve` and the agent of a scheduled run do not.
 
 GitLab keeps the status of an issue in its built-in issue status (a work item widget), not in a
 label. Add the status *Controller* to the top group of the lifecycle, under
