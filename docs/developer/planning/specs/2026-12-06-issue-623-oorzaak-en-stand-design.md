@@ -94,6 +94,10 @@ gebeurt waar die al gebeurt.
   `.arg`. Elke andere claim laat het leeg.
 - Een eerdere run met een lege `cause` toont "oorzaak niet te lezen". Dat zijn de rijen van vóór
   de migratie.
+- Een opgeslagen sleutel die de draaiende binary niet kent (een sleutel die later is hernoemd of
+  weggehaald, of een terugdraaiing na een nieuwere release) geeft ook "oorzaak niet te lezen". Decide
+  zoekt de sleutel op zonder paniek, want `protocol.Heading` paniekt bij een onbekende sleutel
+  (`internal/protocol/heading.go:13-16`). Een test pint dit. *(eigen keuze na spec-review, r1-f3)*
 
 ### De fix-pr-prompt
 
@@ -145,21 +149,37 @@ Eerdere fix-pr-runs op #612:
 
 - `workplace.GitMeter` krijgt `Stand(ctx, workspaceID) (GitStand, error)`. Daarin staat
   `GitStand{Status string; LastCommit string}`.
-- `Status` is een samenvatting van `git --no-optional-locks status --porcelain`: `schoon`, of de
-  aantallen per soort (`3 gewijzigd, 1 nieuw, 1 verwijderd`). De bestandsnamen staan er niet in.
+- `GitStand` draagt geen tekst maar aantallen: `GitStand{Modified, Added, Deleted, Untracked int;
+  LastCommit string; Measured bool}`, uit `git --no-optional-locks status --porcelain`. De
+  bestandsnamen staan er niet in. `Measured` staat aan zodra de git-aanroep slaagde: zo is een
+  schone werkboom (alle aantallen 0) te onderscheiden van een oude serve die de velden niet stuurt.
+  De tekst (`schoon`, of `3 gewijzigd, 1 nieuw, 1 verwijderd`) wordt pas in apply gerenderd, met de
+  headings in de taal van de repo. De node-route krijgt geen taal, dus `workplace` en `serve`
+  bevatten geen tekst. *(eigen keuze na spec-review, r1-f2)*
 - `LastCommit` is `git log -1 --format='%h %s'`.
-- Lokaal (een run op self) bestaat er nog niets in apply om op te bouwen. Op self is `GitMeter`
-  bewust `ErrNotMeasurable` (`workplace/workplace.go`), en `dispatch.Env` heeft geen runner en geen
-  workspace-pad. `Env` krijgt daarom twee dingen: `Workplace.Lookup` voor het pad van de worktree,
-  en een `workplace.Runner` voor git. De git-aanroepen staan in `internal/workplace/git.go`, naast
-  `Dirty`.
-- Op een node gaat het via `PathGit`: `nodeapi.GitState` krijgt `Status` en `LastCommit` erbij
-  (`omitempty`). Stuurt een oudere serve die velden niet, dan staat er "niet te lezen". Een
-  git-fout geeft ook "niet te lezen" in `detail`, en nooit een fout die de post tegenhoudt.
+- Het zelf-of-node-onderscheid bestaat al: `workplace.gitOf` en `localGit`
+  (`internal/workplace/lifecycle.go:322-345`) kiezen daar tussen self en node voor `GitMeter`, en
+  `Env.Workplace(repo, node, profile)` (`apply.go:32`) geeft apply al toegang tot `Lookup`. Dat patroon
+  hergebruikt de bouwer, en dupliceert het niet in apply. Een nieuwe methode op `GitMeter` dwingt
+  `localGit` en de test-fakes (`lifecycle_test.go`, `meterWP`) hem ook te implementeren.
+- Lokaal (een run op self) is `GitMeter` bewust `ErrNotMeasurable` (`workplace/workplace.go`), en
+  `dispatch.Env` heeft geen runner. Voor de stand krijgt `localGit` een `workplace.Runner` voor git.
+  De git-aanroepen staan in `internal/workplace/git.go`, naast `Dirty`.
+- Op een node gaat het via `PathGit`: `nodeapi.GitState` krijgt de aantallen, `LastCommit` en
+  `Measured` erbij (`omitempty`). Stuurt een oudere serve die velden niet, dan is `Measured` uit en
+  staat er "niet te lezen". Een git-fout geeft ook "niet te lezen" in `detail`, en nooit een fout die
+  de post tegenhoudt.
 - Apply leest de stand alleen voor een Teruggegeven van een issue-run uit de run-uitkomsten. Een
   niet-lege `Detail` is daarvoor geen merkteken. `Action` krijgt daarom een veld `RunReturn bool`,
   dat `runCtx.returned` zet voor een rij met een sessie. Apply leest de stand vlak voor
   `RenderReturned`. Is de workspace weg (`RunState.Gone`), dan staat er "niet te lezen".
+- Omdat de git-regels pas in apply bekend zijn, bouwt decide het blok niet als één string. Decide
+  vult op `Action` gestructureerde delen: laatste tekst, laatste tool, permissie, de roborev-regels
+  en een `Gone`-vlag, elk al samengevoegd en begrensd per veld. Apply leest git en rendert het hele
+  blok in één functie in `detail.go` (vaste volgorde, labels uit de headings, `detailTotalRunes`).
+  Zo staan de git-regels op hun plaats in de volgorde en past de totaalgrens op het echte blok.
+  De decide-goldens pinnen de gestructureerde delen, de apply-tests het gerenderde blok.
+  *(eigen keuze na spec-review, r1-f1)*
 
 ### De permissie
 
@@ -187,8 +207,12 @@ het is. Het veld kent daarom geen "niet te lezen".
   bevinding hadden. Daarvan toont hij de bevindingen uit de laatste ronde. Per bestand komt er één
   regel: `<path> (<n> rondes): <severity> — <tekst>`. Zijn het meer bevindingen dan er passen, dan
   volgt `… en <k> meer`.
-- Een bevinding zonder path telt niet mee voor herhaling. Is de log-regel niet te parsen, dan staat
-  er "roborev-bevindingen niet te lezen".
+- Een bevinding zonder path telt niet mee voor herhaling. Een review-comment die `Classify` niet als
+  review herkent, maakt het hele veld "roborev-bevindingen niet te lezen".
+- Per bestand toont de regel de eerste bevinding uit de laatste ronde waarin dat bestand een
+  bevinding had, ook als dat niet de allerlaatste ronde is. Het rondeaantal telt ronden met een
+  bevinding in dat bestand. Twee reviews met dezelfde SHA zijn één ronde. *(eigen keuze na
+  spec-review, r1-f5)*
 
 ### `detail`
 
@@ -213,8 +237,9 @@ Wanneer een veld er staat:
 | roborev | alleen bij `reason_pr_roborev_ceiling` | veld weg | `niet te lezen`: een review die `Classify` niet als review herkent |
 
 - Elke Teruggegeven van een issue-run uit de run-uitkomsten krijgt dus ten minste de twee
-  git-regels. Daardoor verandert elke golden met een `runCtx.returned`-regel. Dat geldt ook voor de
-  vroege teruggaven, zoals `reason_start_uncertain`.
+  git-regels. Die komen uit apply, dus de apply-tests wijzigen. De decide-goldens wijzigen alleen
+  door de nieuwe gestructureerde delen, ook voor de vroege teruggaven zoals
+  `reason_start_uncertain`.
 - Dit wijzigt de uitvoer van #624. Zonder transcript bleef `detail` tot nu toe leeg, en wordt het nu
   `laatste tekst: niet te lezen`. `lastTextDetail` en de `started_at`-wacht blijven zoals ze zijn.
 - Een push-rij heeft geen sessie. Zijn Teruggegeven krijgt alleen het roborev-veld, en dat alleen bij
@@ -226,6 +251,10 @@ Wanneer een veld er staat:
 
 ### Grenzen
 
+- Elk veld met één regel (ook `Oorzaak:`, het `MergeError`-argument, de eerdere-run-regels, de
+  Bash-`command` en het permissiepad) heeft de witruimte samengevoegd vóór het wordt begrensd. Een
+  heredoc-commit of een meerregelige merge-melding breekt dus geen regel. *(eigen keuze na
+  spec-review, r1-f4)*
 - Elk veld krijgt een vaste grens. `detailMaxRunes` (300) blijft gelden voor de laatste tekst. Elk
   ander veld krijgt `detailFieldRunes` (160). Roborev krijgt `detailRoborevRunes` (600).
 - Het hele blok krijgt `detailTotalRunes` (1500), ruim onder de commentgrens van GitHub. Komt het
@@ -237,9 +266,11 @@ Wanneer een veld er staat:
 ### Docs
 
 `docs/tick.md` krijgt deze wijzigingen:
-- Bij *Apply* staat wat er in `detail` staat: velden, volgorde, grenzen en "niet te lezen".
-- Bij de fix-pr-regel staat de vorm van de prompt.
-- Het schema van `runs` krijgt de kolom `cause`.
+- Waar `docs/tick.md` de Teruggegeven-detail beschrijft (onder *Afloop*, rond regel 501) staat wat er
+  in `detail` staat: velden, volgorde, grenzen en "niet te lezen".
+- Bij de fix-pr-regel (regel 13) staat de vorm van de prompt.
+- De kolom `cause` komt waar `docs/tick.md` de `runs`-kolommen noemt; staat er geen schema, dan bij de
+  tekst over de fix-pr-claim. *(eigen keuze na spec-review, r1-f7)*
 
 Daarnaast komt er een `changelog.d/`-fragment.
 
@@ -248,10 +279,19 @@ Daarnaast komt er een `changelog.d/`-fragment.
 - Decide is puur. Alles wat hij gebruikt, komt via `Input`, `RunState` of `c.history`.
 - Goldens onder `internal/dispatch/testdata/decide/` pinnen de prompts. Elke fix-pr-golden
   verandert mee. Dat hoort bij deze wijziging.
-- Tests die de prompt letterlijk pinnen, gaan mee: `internal/dispatch/apply_test.go:1877`,
-  `internal/cli/tick_test.go`.
+- Tests die de fix-pr-prompt letterlijk pinnen, gaan mee: de fix-pr-goldens onder
+  `internal/dispatch/testdata/decide/` en wat `internal/cli/tick_test.go` daarvan pint. Een test die
+  de Teruggegeven-detail pint (`apply_test.go`) gaat mee door de git-regels.
 - Artefacten zijn Nederlands. Code, comments en namen zijn Engels. Labels komen uit de headings.
 - Voor een commit: `lighthouse imports check` naast `[test_gate] command`.
+
+## Open voor het plan
+
+- De fix-pr-skill (`pack/core/skills/fix-pr/claude/SKILL.md:81`) zegt dat een controller-run alleen het
+  PR-nummer krijgt. Dat klopt na deze wijziging niet meer. De skill valt buiten deze spec; een
+  eenregelige tekstfix (met `init --upgrade`) is een voorstel voor een eigen issue. *(r1-f8)*
+- De Bash-`command` en het permissiepad komen in een issue-comment, die publiek kan zijn. Dat is een
+  bekende blootstelling, geen redactie in deze spec. *(r1-f9)*
 
 ## Aan de bouwer
 
