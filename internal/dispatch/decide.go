@@ -1552,13 +1552,13 @@ func (c issueCtx) secondAttempt(row runs.Row) planned {
 	}
 	a.Trigger, a.TriggerKey, a.Attempt = row.Trigger, row.TriggerKey, 2
 	a.Command, a.Prompt, a.Branch = row.Command, row.Prompt, row.Branch
-	handoff := strings.HasPrefix(row.TriggerKey, triggerHandoff+":")
+	handoff := row.Trigger == triggerHandoff
 	if handoff {
 		fields := strings.Fields(row.Command)
 		a.Native = len(fields) > 0 && fields[0] == cmdInteractive
 	}
 	at := c.it.ItemUpdatedAt
-	if id, ok := triggerComment(row.TriggerKey); ok {
+	if id, ok := c.triggerHandoffComment(row); ok {
 		a.CommentID = id
 		if com, found := c.comment(id); found {
 			at = parseTime(com.CreatedAt)
@@ -1568,6 +1568,25 @@ func (c issueCtx) secondAttempt(row runs.Row) planned {
 		}
 	}
 	return c.planned(a, at)
+}
+
+// triggerHandoffComment is the comment a row's trigger names. A start of the answer to a hands
+// Question has the answer's key: the Handoff is then the restart of the Question before it.
+func (c issueCtx) triggerHandoffComment(row runs.Row) (int64, bool) {
+	id, ok := triggerComment(row.TriggerKey)
+	if !ok || row.Trigger != triggerHandoff || !strings.HasPrefix(row.TriggerKey, triggerAnswer+":") {
+		return id, ok
+	}
+	var restart string
+	for _, p := range c.hs {
+		if p.Comment.ID < id && p.Header.Kind == protocol.KindQuestion && p.Header.Fields["restart"] != "" {
+			restart = p.Header.Fields["restart"]
+		}
+	}
+	if !strings.HasPrefix(restart, "handoff:") {
+		return id, ok
+	}
+	return triggerComment(restart)
 }
 
 // handoffSkip judges the handoff in com again for its skip key, "" when it does not read.
@@ -1880,10 +1899,12 @@ func isGiveBack(answer, optionB string) bool {
 }
 
 // answerToController acts on the answer "done" to a hands Question of the controller without a
-// session: the action its restart key names begins again under answer:<answer id>, rebuilt from
-// the comment or the run row of that key. Restart never carries a command: a command goes through
-// Judge again. A restart that no longer reads, or whose comment or row is gone, sends the issue
-// back once with reason_answer_no_run.
+// session: the action its restart key names begins again, rebuilt from the comment, the PR or the
+// run row of that key. A start runs under answer:<answer id>; a push keeps the key of its target
+// (the pusher reads the target from it), as attempt 1 when no row claimed it yet and as the next
+// attempt after a row that failed. Restart never carries a command: a command goes through Judge
+// again. A restart that is no trigger key gives reason_answer_no_session; one whose comment, PR or
+// row is gone gives reason_answer_no_run, both once.
 func (c issueCtx) answerToController(q *parsed, ans Comment) (planned, bool) {
 	restart := q.Header.Fields["restart"]
 	key := triggerAnswer + ":" + strconv.FormatInt(ans.ID, 10)
@@ -1903,12 +1924,21 @@ func (c issueCtx) answerToController(q *parsed, ans Comment) (planned, bool) {
 		if !ok || i < 0 {
 			return gone, true
 		}
-		return c.judgeHandoff(&c.hs[i], restart, key, key)
+		// A push of the Handoff keeps its own key: the pusher reads its target from push:<id>.
+		pushKey := triggerPush + ":" + strconv.FormatInt(id, 10)
+		if c.spent(pushKey) {
+			return planned{}, false
+		}
+		return c.judgeHandoff(&c.hs[i], restart, key, pushKey)
 	case triggerPushAnswer:
 		id, ok := triggerComment(restart)
 		first, found := c.comment(id)
 		if !ok || !found {
 			return gone, true
+		}
+		if c.spent(restart) {
+			// A pushanswer row failed to start: the push of that key again.
+			return c.pushRestart(restart, ans, gone)
 		}
 		var pq *parsed
 		for i := range c.hs {
@@ -1926,26 +1956,20 @@ func (c issueCtx) answerToController(q *parsed, ans Comment) (planned, bool) {
 		return p, true
 	case triggerMerge:
 		pr, head, ok := parseMergeKey(restart)
-		row, found := c.rowOf(restart)
-		if !ok || !found {
+		i := slices.IndexFunc(c.it.PRs, func(p forge.PR) bool { return ok && p.Number == pr && p.HeadSHA == head })
+		if i < 0 || !validBranch(c.it.PRs[i].HeadRef) {
 			return gone, true
 		}
 		if !c.repo.WorkflowPush {
 			return c.handsQuestion("reason_pusher_off", "", restart), true
 		}
-		return c.mergePush(forge.PR{Number: pr, HeadSHA: head, HeadRef: row.Branch}, 2, at), true
+		n := c.attemptsOf(restart)
+		if n >= 2 || c.startedSince(restart, at) {
+			return planned{}, false
+		}
+		return c.mergePush(c.it.PRs[i], n+1, at), true
 	case triggerPush, triggerPushed:
-		t, ok := c.pushTargetOf(restart)
-		if !ok {
-			return gone, true
-		}
-		if !c.repo.WorkflowPush {
-			return c.handsQuestion("reason_pusher_off", pushCommand(t.worktree), restart), true
-		}
-		a := c.base
-		a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, t.trigger, restart, 2
-		a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, t.worktree, t.branch, t.comment, t.permit
-		return c.ordered(a, t.at), true
+		return c.pushRestart(restart, ans, gone)
 	}
 	// The claimed action of a run row (own work): the same command, judged again.
 	row, found := c.rowOf(restart)
@@ -1962,6 +1986,45 @@ func (c issueCtx) answerToController(q *parsed, ans Comment) (planned, bool) {
 		a.Kind, a.Mode, a.SessionID = KindResume, modeResume, row.SessionID
 	}
 	return c.planned(a, at), true
+}
+
+// pushRestart plans the push of the trigger key restart again after the answer ans: attempt 1
+// when no row claimed the key, the next attempt after a row that failed to start, and nothing
+// once a row of the key started from the answer on (or both attempts are used).
+func (c issueCtx) pushRestart(restart string, ans Comment, gone planned) (planned, bool) {
+	t, ok := c.pushTargetOf(restart)
+	if !ok {
+		return gone, true
+	}
+	if !c.repo.WorkflowPush {
+		return c.handsQuestion("reason_pusher_off", pushCommand(t.worktree), restart), true
+	}
+	n := c.attemptsOf(restart)
+	if n >= 2 || c.startedSince(restart, parseTime(ans.CreatedAt)) {
+		return planned{}, false
+	}
+	a := c.base
+	a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, t.trigger, restart, n+1
+	a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, t.worktree, t.branch, t.comment, t.permit
+	return c.ordered(a, t.at), true
+}
+
+// attemptsOf is the number of run rows of this issue with trigger key key.
+func (c issueCtx) attemptsOf(key string) int {
+	n := 0
+	for _, r := range c.repo.History {
+		if r.Issue == c.it.Issue && r.TriggerKey == key {
+			n++
+		}
+	}
+	return n
+}
+
+// startedSince reports whether a run row of key started at or after t: the answer already acted.
+func (c issueCtx) startedSince(key string, t time.Time) bool {
+	return slices.ContainsFunc(c.repo.History, func(r runs.Row) bool {
+		return r.Issue == c.it.Issue && r.TriggerKey == key && !r.StartedAt.Before(t)
+	})
 }
 
 // rowOf is the last run row of this issue with trigger key key.
