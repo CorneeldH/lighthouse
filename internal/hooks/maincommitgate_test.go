@@ -365,7 +365,7 @@ exit 128
 				stubGit(t, c.stub)
 			}
 
-			res := gate(t, "git -C "+filepath.ToSlash(target)+" commit -m x", dir)
+			res := gate(t, "git -C "+stubbin.Quote(filepath.ToSlash(target))+" commit -m x", dir)
 
 			checkResult(t, res, c.code, strings.ReplaceAll(c.stderr, "DIR", target))
 		})
