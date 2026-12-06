@@ -46,7 +46,9 @@ var Allowlist = map[string][]string{
 	"GIT_LOG_EQUALS_ONLY": {"--format", "--pretty"},
 	"GIT_SUBS":            {"log", "show", "ls-files", "grep"},
 	// Paths: the normpath starts with `[test_gate] evidence_test_dir`.
-	"PYTEST_FLAGS": {"-q", "-v"},
+	"PYTEST_FLAGS": {"-q", "-v", "--collect-only"},
+	// -m: a marker expression, only letters, digits, `_`, spaces and parentheses.
+	"PYTEST_VAL": {"-m"},
 	// graphql: plus exactly one -f query=….
 	"GH_API_VAL":    {"--jq", "-q"},
 	"GH_VIEW_FLAGS": {"--comments", "-c"},
@@ -76,6 +78,7 @@ var (
 	gitLogEqualsOnly = setOf("GIT_LOG_EQUALS_ONLY")
 	gitSubs          = setOf("GIT_SUBS")
 	pytestFlags      = setOf("PYTEST_FLAGS")
+	pytestVal        = setOf("PYTEST_VAL")
 	ghAPIVal         = setOf("GH_API_VAL")
 	ghViewFlags      = setOf("GH_VIEW_FLAGS")
 	ghViewVal        = setOf("GH_VIEW_VAL")
@@ -344,16 +347,24 @@ func pyNormpath(p string) string {
 // testDirFunc is `[test_gate] evidence_test_dir`, read only when a pytest row needs it.
 type testDirFunc func() (string, error)
 
+// pytestMarkerExpr is what a `-m` expression may contain.
+var pytestMarkerExpr = regexp.MustCompile(`^[A-Za-z0-9_ ()]+$`)
+
 func checkPytest(args []string, testDir testDirFunc) (string, error) {
 	if len(args) < 2 || args[0] != "run" || args[1] != "pytest" {
 		return "uv: only `uv run pytest`, without options between `run` and `pytest`", nil
 	}
-	p, reason := parse(args[2:], pytestFlags, set{}, false)
+	p, reason := parse(args[2:], pytestFlags, pytestVal, false)
 	if reason != "" {
 		return reason, nil
 	}
 	if len(p.pos) == 0 {
 		return "uv run pytest without a path would run the whole suite", nil
+	}
+	for _, nv := range p.vals {
+		if nv[0] == "-m" && !pytestMarkerExpr.MatchString(nv[1]) {
+			return "`-m` expression `" + nv[1] + "` may only contain letters, digits, `_`, spaces and parentheses", nil
+		}
 	}
 	raw, err := testDir()
 	if err != nil {
@@ -362,7 +373,8 @@ func checkPytest(args []string, testDir testDirFunc) (string, error) {
 	dir := pyNormpath(raw) + "/"
 	for _, tok := range p.pos {
 		file, _, _ := strings.Cut(tok, "::")
-		if !strings.HasPrefix(pyNormpath(file), dir) {
+		n := pyNormpath(file)
+		if n != pyNormpath(raw) && !strings.HasPrefix(n, dir) {
 			return "path `" + tok + "` is not under `" + dir + "`", nil
 		}
 	}
