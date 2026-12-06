@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,7 +92,7 @@ func TestIndexRecordsLinksFindings(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	path := writeChain(t, root, "plan", "c1", "A1", rec(376, [3]string{"r1-f1", "BLOCKER", "accept"}, [3]string{"r1-f2", "MINOR", "minor_no"}))
 	data, _ := os.ReadFile(path)
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,11 +113,11 @@ func TestIndexRecordsLinksFindings(t *testing.T) {
 func TestIndexRecordsDetectsChangedFile(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	writeChain(t, root, "plan", "c1", "A1", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}, [3]string{"r1-f2", "MINOR", "accept"}))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	writeChain(t, root, "plan", "c1", "A1", rec(376, [3]string{"r1-f1", "MAJOR", "reject"}, [3]string{"r1-f2", "MINOR", "reject"}))
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil || res.Updated != 2 || res.New != 0 || res.Unchanged != 0 {
 		t.Fatalf("second = %+v, %v; want Updated 2", res, err)
 	}
@@ -126,7 +127,7 @@ func TestIndexRecordsDetectsChangedFile(t *testing.T) {
 	if n := rows(t, db, `1 = 1`); n != 2 {
 		t.Errorf("rows = %d, want 2", n)
 	}
-	res, err = IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err = IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil || res.Unchanged != 2 || res.Updated != 0 {
 		t.Errorf("third = %+v, %v; want Unchanged 2", res, err)
 	}
@@ -137,11 +138,11 @@ func TestIndexRecordsNewestAttemptWins(t *testing.T) {
 	t.Run("newest attempt only staged", func(t *testing.T) {
 		ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 		writeChain(t, root, "plan", "c1", "A1", two)
-		if res, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil || res.New != 2 {
+		if res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil || res.New != 2 {
 			t.Fatalf("first = %+v, %v", res, err)
 		}
 		writeChain(t, root, "plan", "c1", "A2", nil)
-		res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+		res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 		if err != nil || res.Removed != 2 {
 			t.Fatalf("second = %+v, %v; want Removed 2", res, err)
 		}
@@ -152,11 +153,11 @@ func TestIndexRecordsNewestAttemptWins(t *testing.T) {
 	t.Run("newest attempt has record", func(t *testing.T) {
 		ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 		writeChain(t, root, "plan", "c1", "A1", two)
-		if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+		if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		writeChain(t, root, "plan", "c1", "A2", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}))
-		res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+		res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 		if err != nil || res.Removed != 2 || res.New != 1 {
 			t.Fatalf("second = %+v, %v; want Removed 2, New 1", res, err)
 		}
@@ -178,7 +179,7 @@ func TestIndexRecordsSkipsWithoutTrajectory(t *testing.T) {
 	old["schema_version"] = 5
 	delete(old, "trajectory")
 	writeChain(t, root, "spec", "old", "A1", old)
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +201,7 @@ func TestIndexRecordsSpecIsIssue(t *testing.T) {
 	r := rec(42, [3]string{"r1-f1", "MAJOR", "accept"})
 	r["issue_spec"] = map[string]any{"issue": 42, "file": "issue-42.md"}
 	writeChain(t, root, "plan", "c1", "A1", r)
-	if res, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil || res.New != 1 {
+	if res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil || res.New != 1 {
 		t.Fatalf("result = %+v, %v", res, err)
 	}
 	var n int
@@ -219,7 +220,7 @@ func TestIndexRecordsBadChainDoesNotStopTheRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeChain(t, root, "plan", "c-good", "A1", rec(3, [3]string{"r1-f1", "MAJOR", "accept"}))
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil {
 		t.Fatalf("IndexRecords: %v", err)
 	}
@@ -250,7 +251,7 @@ func TestIndexRecordsWritesRunWithoutFindings(t *testing.T) {
 	r["outcome"] = "converged"
 	path := writeChain(t, root, "plan", "c1", "A1", r)
 	data, _ := os.ReadFile(path)
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil || res.Runs != 1 || res.New != 0 || len(res.Skipped) != 0 {
 		t.Fatalf("res = %+v, %v; want Runs 1", res, err)
 	}
@@ -266,11 +267,11 @@ func TestIndexRecordsUnlinkedRecordGetsRunAndSkip(t *testing.T) {
 	null := rec(1, [3]string{"r1-f1", "MAJOR", "accept"})
 	null["trajectory"] = nil
 	writeChain(t, root, "spec", "u", "A1", null)
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil || res.Runs != 1 || len(res.Skipped) != 1 {
 		t.Fatalf("res = %+v, %v; want Runs 1 and one Skip", res, err)
 	}
-	if n := runRows(t, db, `trajectory_id IS NULL AND unlinked_reason = 'no_trajectory' AND component = 'spec_review'`); n != 1 {
+	if n := runRows(t, db, `trajectory_id IS NULL AND unlinked_reason = 'no_repos' AND component = 'spec_review'`); n != 1 {
 		t.Errorf("unlinked run rows = %d, want 1", n)
 	}
 	if n := rows(t, db, `1 = 1`); n != 0 {
@@ -287,7 +288,7 @@ func TestIndexRecordsUnreadableRecordWritesNoRun(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil || len(res.Skipped) != 2 || res.Runs != 0 {
 		t.Fatalf("res = %+v, %v; want 2 skips, no runs", res, err)
 	}
@@ -300,10 +301,10 @@ func TestIndexRecordsSameSumChangesNothing(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	writeChain(t, root, "plan", "c1", "A1", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}))
 	writeChain(t, root, "plan", "c2", "A1", rec(377))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil || res.Runs != 0 || res.New != 0 || res.Updated != 0 || res.Removed != 0 || res.Unchanged != 1 {
 		t.Fatalf("res = %+v, %v; want only Unchanged 1", res, err)
 	}
@@ -315,11 +316,11 @@ func TestIndexRecordsSameSumChangesNothing(t *testing.T) {
 func TestIndexRecordsNewerAttemptReplacesRun(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	writeChain(t, root, "plan", "c1", "A1", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	writeChain(t, root, "plan", "c1", "A2", rec(376))
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil || res.Runs != 1 || res.Removed != 1 {
 		t.Fatalf("res = %+v, %v; want Runs 1, Removed 1 (findings only)", res, err)
 	}
@@ -336,7 +337,7 @@ func TestIndexRecordsAbortedOutcome(t *testing.T) {
 	r := rec(376, [3]string{"r1-f1", "MAJOR", ""}, [3]string{"r1-f2", "MINOR", ""})
 	r["outcome"] = "aborted"
 	writeChain(t, root, "plan", "c1", "A1", r)
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if n := runRows(t, db, `outcome = 'aborted' AND finding_count = 2`); n != 1 {
@@ -347,7 +348,7 @@ func TestIndexRecordsAbortedOutcome(t *testing.T) {
 func TestIndexRecordsFailureKeepsOldRows(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	writeChain(t, root, "plan", "c1", "A1", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`CREATE TRIGGER fail_finding BEFORE INSERT ON findings WHEN NEW.finding_key = 'boom'
@@ -355,7 +356,7 @@ func TestIndexRecordsFailureKeepsOldRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeChain(t, root, "plan", "c1", "A2", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}, [3]string{"boom", "MAJOR", "accept"}))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err == nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err == nil {
 		t.Fatal("IndexRecords succeeded, want the trigger failure")
 	}
 	if n := rows(t, db, `source_id = 'plan/c1/A1/r1-f1'`); n != 1 {
@@ -428,7 +429,7 @@ func TestIndexRecordsReviewRunColumns(t *testing.T) {
 	r["assignment"] = "variant:plan_review=codex"
 	r["assignment_applied"] = true
 	writeChain(t, root, "plan", "c1", "A1", r)
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	mode, reviewers, assignment, applied := runCols(t, db)
@@ -444,7 +445,7 @@ func TestIndexRecordsReviewRunColumns(t *testing.T) {
 	r["assignment_applied"] = false
 	r["paired"] = true
 	writeChain(t, root, "plan", "c1", "A1", r)
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	mode, reviewers, _, applied = runCols(t, db)
@@ -455,7 +456,7 @@ func TestIndexRecordsReviewRunColumns(t *testing.T) {
 	// A codex round 1 without a pair (the agents skill writes the same review_mode) is Codex alone.
 	r["paired"] = false
 	writeChain(t, root, "plan", "c1", "A1", r)
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, reviewers, _, _ = runCols(t, db); reviewers.String != `["codex"]` {
@@ -466,7 +467,7 @@ func TestIndexRecordsReviewRunColumns(t *testing.T) {
 func TestIndexRecordsWithoutAssignmentIsStandard(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	writeChain(t, root, "plan", "c1", "A1", rec(572))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	mode, reviewers, assignment, applied := runCols(t, db)
@@ -504,7 +505,7 @@ func recWithSources(issue int) map[string]any {
 func TestIndexFindingReviewerSource(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	writeChain(t, root, "plan", "c1", "A1", recWithSources(572))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ key, src, codex, fallback, severity string }{
@@ -527,7 +528,7 @@ func TestIndexFindingReviewerSource(t *testing.T) {
 	r["findings"].([]any)[0].(map[string]any)["severity_by_source"] = map[string]any{"codex": "major", "fallback": "minor"}
 	r["written_at"] = "2026-11-20T11:00:00+00:00"
 	writeChain(t, root, "plan", "c1", "A1", r)
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	src, codex, fallback, _, _ := findingReviewerCols(t, db, "F1")
@@ -539,7 +540,7 @@ func TestIndexFindingReviewerSource(t *testing.T) {
 func TestIndexFindingWithoutSource(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	writeChain(t, root, "plan", "c1", "A1", rec(572, [3]string{"V1", "major", ""}))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	src, codex, fallback, _, _ := findingReviewerCols(t, db, "V1")
@@ -564,7 +565,7 @@ func TestIndexDerivedTrajectory(t *testing.T) {
 	oldHas := hasCommit
 	hasCommit = func(dir, sha string) bool { return dir == "/b" && sha == "abc" }
 	t.Cleanup(func() { hasCommit = oldHas })
-	res, err := IndexRecords(ctx, db, root, fixedNow, repos)
+	res, err := IndexRecords(ctx, db, root, fixedNow, repos, IndexOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,14 +588,14 @@ func TestIndexAmbiguousDerivationStaysUnlinked(t *testing.T) {
 	oldHas := hasCommit
 	hasCommit = func(string, string) bool { return true }
 	t.Cleanup(func() { hasCommit = oldHas })
-	res, err := IndexRecords(ctx, db, root, fixedNow, repos)
+	res, err := IndexRecords(ctx, db, root, fixedNow, repos, IndexOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Skipped) != 1 || !strings.Contains(res.Skipped[0].Reason, "no trajectory") {
-		t.Errorf("Skipped = %+v, want the no-trajectory skip", res.Skipped)
+	if len(res.Skipped) != 1 || !strings.Contains(res.Skipped[0].Reason, "no trajectory") || !strings.Contains(res.Skipped[0].Reason, "no_repo") {
+		t.Errorf("Skipped = %+v, want the no-trajectory skip naming no_repo", res.Skipped)
 	}
-	if n := runRows(t, db, `trajectory_id IS NULL AND unlinked_reason = 'no_trajectory'`); n != 1 {
+	if n := runRows(t, db, `trajectory_id IS NULL AND unlinked_reason = 'no_repo'`); n != 1 {
 		t.Errorf("unlinked run rows = %d, want 1", n)
 	}
 	if n := rows(t, db, `1 = 1`); n != 0 {
@@ -611,7 +612,7 @@ func TestIndexRecordsSkipsBadAssignment(t *testing.T) {
 	bad["assignment_applied"] = true
 	writeChain(t, root, "plan", "bad", "A1", bad)
 	writeChain(t, root, "plan", "good", "A1", rec(573))
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil {
 		t.Fatalf("IndexRecords: %v, want the bad record skipped", err)
 	}
@@ -626,18 +627,357 @@ func TestIndexRecordsSkipsBadAssignment(t *testing.T) {
 func TestIndexRecordsChainDirWithoutAttemptsRemovesStaleRows(t *testing.T) {
 	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
 	path := writeChain(t, root, "plan", "c1", "A1", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}))
-	if _, err := IndexRecords(ctx, db, root, fixedNow, nil); err != nil {
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	// the chain directory stays, its only attempt goes
 	if err := os.RemoveAll(filepath.Dir(filepath.Dir(path)) + "/A1"); err != nil {
 		t.Fatal(err)
 	}
-	res, err := IndexRecords(ctx, db, root, fixedNow, nil)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
 	if err != nil || res.Removed != 1 {
 		t.Fatalf("res = %+v, %v; want Removed 1", res, err)
 	}
 	if n := rows(t, db, `1 = 1`); n != 0 {
 		t.Errorf("rows = %d, want 0", n)
+	}
+}
+
+// fakeDerive replaces derive with fn and returns the number of calls made to it.
+func fakeDerive(t *testing.T, fn func(deriveInput, []ServedRepo) Derivation) *int {
+	t.Helper()
+	old := derive
+	t.Cleanup(func() { derive = old })
+	calls := new(int)
+	derive = func(in deriveInput, repos []ServedRepo) Derivation {
+		*calls++
+		return fn(in, repos)
+	}
+	return calls
+}
+
+func linkedTo(repo string, issue int, by string) func(deriveInput, []ServedRepo) Derivation {
+	return func(deriveInput, []ServedRepo) Derivation {
+		return Derivation{Trajectory: Trajectory{Repo: repo, Issue: issue}, LinkedBy: by}
+	}
+}
+
+func reasonOf(reason string) func(deriveInput, []ServedRepo) Derivation {
+	return func(deriveInput, []ServedRepo) Derivation { return Derivation{Reason: reason} }
+}
+
+var servedA = []ServedRepo{{Slug: "o/a", Dir: "/a"}}
+
+// runState is the link of the only review run: "o/a#572 by=<linked_by>" or "reason=<r>", plus
+// its record sum and finding count.
+func runState(t *testing.T, db *sql.DB) (link, sum string, count int) {
+	t.Helper()
+	var repo, reason, by sql.NullString
+	var issue sql.NullInt64
+	err := db.QueryRow(`SELECT t.repo, t.issue, r.unlinked_reason, r.linked_by, r.record_sum, r.finding_count
+		FROM review_runs r LEFT JOIN trajectories t ON t.id = r.trajectory_id`).
+		Scan(&repo, &issue, &reason, &by, &sum, &count)
+	if err != nil {
+		t.Fatalf("read review run: %v", err)
+	}
+	if reason.Valid {
+		return "reason=" + reason.String + " by=" + by.String, sum, count
+	}
+	return fmt.Sprintf("%s#%d by=%s", repo.String, issue.Int64, by.String), sum, count
+}
+
+// findingStates lists every finding as "<key> o/a#572 by=<linked_by> sum=<sum>", ordered by key.
+func findingStates(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	r, err := db.Query(`SELECT f.finding_key, t.repo, t.issue, coalesce(f.linked_by, ''), f.record_sum
+		FROM findings f JOIN trajectories t ON t.id = f.trajectory_id ORDER BY f.finding_key, f.id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	var out []string
+	for r.Next() {
+		var key, repo, by, sum string
+		var issue int
+		if err := r.Scan(&key, &repo, &issue, &by, &sum); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, fmt.Sprintf("%s %s#%d by=%s sum=%s", key, repo, issue, by, sum))
+	}
+	if err := r.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func index(t *testing.T, db *sql.DB, root string, repos []ServedRepo, writeRoute bool) IndexResult {
+	t.Helper()
+	res, err := IndexRecords(context.Background(), db, root, fixedNow, repos, IndexOptions{WriteRoute: writeRoute})
+	if err != nil {
+		t.Fatalf("IndexRecords: %v", err)
+	}
+	return res
+}
+
+func twoFindings(chain string) map[string]any {
+	r := derivedRecord(chain)
+	r["findings"] = append(r["findings"].([]any), map[string]any{"finding_id": "r1-f2", "severity": "MINOR", "decision": "reject"})
+	return r
+}
+
+// The relink bug itself: a run indexed without served repos is linked by a later run that can
+// derive it, although the record file did not change.
+func TestIndexRelinksRunWithSameHash(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	path := writeChain(t, root, "plan", "issue-572-x", "A1", derivedRecord("issue-572-x"))
+	data, _ := os.ReadFile(path)
+	calls := fakeDerive(t, linkedTo("o/a", 572, "chain_key+reviewed_sha"))
+	index(t, db, root, nil, false)
+	if link, _, _ := runState(t, db); link != "reason=no_repos by=" {
+		t.Fatalf("after run without repos: %s, want reason=no_repos", link)
+	}
+	if n := rows(t, db, `1 = 1`); n != 0 || *calls != 0 {
+		t.Fatalf("findings = %d, derive calls = %d; want 0 and 0", n, *calls)
+	}
+	res := index(t, db, root, servedA, false)
+	if res.Runs != 1 || res.New != 1 {
+		t.Errorf("res = %+v, want Runs 1 and New 1", res)
+	}
+	if link, sum, _ := runState(t, db); link != "o/a#572 by=chain_key+reviewed_sha" || sum != Sum(data) {
+		t.Errorf("run = %s (sum %s), want o/a#572 by chain_key+reviewed_sha", link, sum)
+	}
+	want := []string{"r1-f1 o/a#572 by=chain_key+reviewed_sha sum=" + Sum(data)}
+	if got := findingStates(t, db); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("findings = %v, want %v", got, want)
+	}
+}
+
+// Without served repos nothing is derived: a linked row stays linked, also when the record
+// changed, and its findings are written on the stored trajectory.
+func TestIndexLinkedRowsStayWithoutRepos(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", derivedRecord("issue-572-x"))
+	calls := fakeDerive(t, linkedTo("o/a", 572, "chain_key+reviewed_sha"))
+	index(t, db, root, servedA, false)
+
+	path := writeChain(t, root, "plan", "issue-572-x", "A1", twoFindings("issue-572-x"))
+	data, _ := os.ReadFile(path)
+	res := index(t, db, root, nil, false)
+	if res.Runs != 1 || res.New != 1 || res.Updated != 1 || res.Removed != 0 {
+		t.Errorf("res = %+v, want Runs 1, New 1, Updated 1", res)
+	}
+	if link, sum, count := runState(t, db); link != "o/a#572 by=chain_key+reviewed_sha" || sum != Sum(data) || count != 2 {
+		t.Errorf("run = %s sum %s count %d, want the stored link with the new sum and 2 findings", link, sum, count)
+	}
+	want := []string{
+		"r1-f1 o/a#572 by=chain_key+reviewed_sha sum=" + Sum(data),
+		"r1-f2 o/a#572 by=chain_key+reviewed_sha sum=" + Sum(data),
+	}
+	if got := findingStates(t, db); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("findings = %v, want %v", got, want)
+	}
+	res = index(t, db, root, nil, false)
+	if res.Runs != 0 || res.New != 0 || res.Updated != 0 || res.Removed != 0 || res.Unchanged != 2 {
+		t.Errorf("same hash: res = %+v, want only Unchanged 2", res)
+	}
+	if *calls != 1 {
+		t.Errorf("derive calls = %d, want 1", *calls)
+	}
+}
+
+// A derivation that turns from a trajectory into a reason takes the findings of the record away;
+// the run row stays, unlinked, with its finding count.
+func TestIndexDerivationChangeRemovesFindings(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", twoFindings("issue-572-x"))
+	fakeDerive(t, linkedTo("o/a", 572, "chain_key+reviewed_sha"))
+	index(t, db, root, servedA, false)
+	if n := rows(t, db, `1 = 1`); n != 2 {
+		t.Fatalf("findings = %d, want 2", n)
+	}
+	r := twoFindings("issue-572-x")
+	r["issue_spec"] = map[string]any{"issue": 9}
+	writeChain(t, root, "plan", "issue-572-x", "A1", r)
+	fakeDerive(t, reasonOf("issue_conflict"))
+	res := index(t, db, root, servedA, false)
+	if res.Removed != 2 || res.Runs != 1 || res.New != 0 || res.Updated != 0 {
+		t.Errorf("res = %+v, want Removed 2 and Runs 1", res)
+	}
+	if n := rows(t, db, `1 = 1`); n != 0 {
+		t.Errorf("findings = %d, want 0", n)
+	}
+	if link, _, count := runState(t, db); link != "reason=issue_conflict by=" || count != 2 {
+		t.Errorf("run = %s count %d, want reason=issue_conflict and finding_count 2", link, count)
+	}
+}
+
+// A derivation that gives another issue moves the findings of the record along, without duplicates.
+func TestIndexFindingMovesWithRecord(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", twoFindings("issue-572-x"))
+	fakeDerive(t, linkedTo("o/a", 572, "chain_key+reviewed_sha"))
+	index(t, db, root, servedA, false)
+	r := twoFindings("issue-572-x")
+	r["written_at"] = "2026-11-20T11:00:00+00:00"
+	path := writeChain(t, root, "plan", "issue-572-x", "A1", r)
+	data, _ := os.ReadFile(path)
+	fakeDerive(t, linkedTo("o/a", 573, "commit_subject+plan_path"))
+	res := index(t, db, root, servedA, false)
+	if res.Updated != 2 || res.New != 0 || res.Removed != 0 || res.Runs != 1 {
+		t.Errorf("res = %+v, want Updated 2 and Runs 1", res)
+	}
+	want := []string{
+		"r1-f1 o/a#573 by=commit_subject+plan_path sum=" + Sum(data),
+		"r1-f2 o/a#573 by=commit_subject+plan_path sum=" + Sum(data),
+	}
+	if got := findingStates(t, db); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("findings = %v, want %v", got, want)
+	}
+	if link, _, _ := runState(t, db); link != "o/a#573 by=commit_subject+plan_path" {
+		t.Errorf("run = %s, want o/a#573", link)
+	}
+}
+
+// A second run over the same records, linked and unlinked, writes nothing.
+func TestIndexSecondRunChangesNothing(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "c-record", "A1", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}))
+	writeChain(t, root, "plan", "issue-572-x", "A1", derivedRecord("issue-572-x"))
+	writeChain(t, root, "spec", "loose", "A1", derivedRecord("loose"))
+	fakeDerive(t, func(in deriveInput, _ []ServedRepo) Derivation {
+		if in.ChainKey == "loose" {
+			return Derivation{Reason: "no_issue"}
+		}
+		return Derivation{Trajectory: Trajectory{Repo: "o/a", Issue: 572}, LinkedBy: "chain_key+reviewed_sha"}
+	})
+	first := index(t, db, root, servedA, false)
+	if first.Runs != 3 || first.New != 2 {
+		t.Fatalf("first = %+v, want Runs 3 and New 2", first)
+	}
+	res := index(t, db, root, servedA, false)
+	if res.New != 0 || res.Updated != 0 || res.Removed != 0 || res.Runs != 0 || res.Unchanged != 2 {
+		t.Errorf("second = %+v, want only Unchanged 2", res)
+	}
+}
+
+// An unlinked row is derived again by review-index; the write route keeps its stored reason,
+// except no_trajectory and no_repos.
+func TestIndexUnlinkedRederivedOnReviewIndex(t *testing.T) {
+	t.Run("no_issue", func(t *testing.T) {
+		db, root := openIndexDB(t), t.TempDir()
+		writeChain(t, root, "plan", "issue-572-x", "A1", derivedRecord("issue-572-x"))
+		fakeDerive(t, reasonOf("no_issue"))
+		index(t, db, root, servedA, false)
+		calls := fakeDerive(t, linkedTo("o/a", 572, "chain_key+reviewed_sha"))
+		index(t, db, root, servedA, true)
+		if link, _, _ := runState(t, db); link != "reason=no_issue by=" || *calls != 0 {
+			t.Errorf("write route: run = %s, derive calls = %d; want no_issue kept, 0 calls", link, *calls)
+		}
+		index(t, db, root, servedA, false)
+		if link, _, _ := runState(t, db); link != "o/a#572 by=chain_key+reviewed_sha" || *calls != 1 {
+			t.Errorf("review-index: run = %s, derive calls = %d; want linked, 1 call", link, *calls)
+		}
+	})
+	for _, reason := range []string{"no_trajectory", "no_repos"} {
+		t.Run(reason, func(t *testing.T) {
+			db, root := openIndexDB(t), t.TempDir()
+			writeChain(t, root, "plan", "issue-572-x", "A1", derivedRecord("issue-572-x"))
+			fakeDerive(t, reasonOf("no_issue"))
+			index(t, db, root, servedA, false)
+			if _, err := db.Exec(`UPDATE review_runs SET unlinked_reason = ?`, reason); err != nil {
+				t.Fatal(err)
+			}
+			calls := fakeDerive(t, linkedTo("o/a", 572, "chain_key+reviewed_sha"))
+			res := index(t, db, root, servedA, true)
+			if link, _, _ := runState(t, db); link != "o/a#572 by=chain_key+reviewed_sha" || *calls != 1 || res.Runs != 1 {
+				t.Errorf("write route: run = %s, calls = %d, res = %+v; want linked after 1 call", link, *calls, res)
+			}
+		})
+	}
+}
+
+// A linked row with linked_by and the same hash keeps its link without deriving, on both routes.
+func TestIndexLinkedSameHashSkipsDerivation(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", derivedRecord("issue-572-x"))
+	fakeDerive(t, linkedTo("o/a", 572, "chain_key+reviewed_sha"))
+	index(t, db, root, servedA, false)
+	calls := fakeDerive(t, reasonOf("no_repo"))
+	for _, writeRoute := range []bool{false, true} {
+		res := index(t, db, root, servedA, writeRoute)
+		if *calls != 0 || res.Runs != 0 || res.Unchanged != 1 {
+			t.Errorf("writeRoute %v: calls = %d, res = %+v; want 0 calls and nothing written", writeRoute, *calls, res)
+		}
+	}
+	if link, _, _ := runState(t, db); link != "o/a#572 by=chain_key+reviewed_sha" {
+		t.Errorf("run = %s, want the link kept", link)
+	}
+}
+
+// A record with a trajectory field is linked_by record and never derived.
+func TestIndexRecordWithTrajectoryFieldIsRecordLinkedBy(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "c1", "A1", rec(376, [3]string{"r1-f1", "MAJOR", "accept"}))
+	calls := fakeDerive(t, reasonOf("no_repo"))
+	index(t, db, root, servedA, false)
+	if *calls != 0 {
+		t.Errorf("derive calls = %d, want 0", *calls)
+	}
+	if link, _, _ := runState(t, db); link != "CorneeldH/lighthouse#376 by=record" {
+		t.Errorf("run = %s, want linked by record", link)
+	}
+	if got := findingStates(t, db); len(got) != 1 || !strings.Contains(got[0], "CorneeldH/lighthouse#376 by=record ") {
+		t.Errorf("findings = %v, want one linked by record", got)
+	}
+
+	// Rows from before linked_by existed get it on the next run, although the record is unchanged.
+	if _, err := db.Exec(`UPDATE findings SET linked_by = NULL; UPDATE review_runs SET linked_by = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	res := index(t, db, root, servedA, true)
+	if res.Runs != 1 || res.Updated != 1 || *calls != 0 {
+		t.Errorf("res = %+v, calls = %d; want Runs 1, Updated 1, no derivation", res, *calls)
+	}
+	if got := findingStates(t, db); len(got) != 1 || !strings.Contains(got[0], " by=record ") {
+		t.Errorf("findings = %v, want linked_by record back", got)
+	}
+}
+
+// The skip line only appears for a record that stays unlinked, and it names the reason.
+func TestIndexNoSkipLineForDerivedRecord(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", derivedRecord("issue-572-x"))
+	loose := writeChain(t, root, "plan", "loose", "A1", derivedRecord("loose"))
+	fakeDerive(t, func(in deriveInput, _ []ServedRepo) Derivation {
+		if in.ChainKey == "loose" {
+			return Derivation{Reason: "no_issue"}
+		}
+		return Derivation{Trajectory: Trajectory{Repo: "o/a", Issue: 572}, LinkedBy: "chain_key+reviewed_sha"}
+	})
+	res := index(t, db, root, servedA, false)
+	if len(res.Skipped) != 1 || res.Skipped[0].Path != loose ||
+		!strings.Contains(res.Skipped[0].Reason, "no trajectory in the record") || !strings.Contains(res.Skipped[0].Reason, "no_issue") {
+		t.Errorf("Skipped = %+v, want one skip for the loose record naming no_issue", res.Skipped)
+	}
+}
+
+// derive gets the plan or spec path of the record as DocPath, by its kind.
+func TestIndexPassesDocPathToDerive(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	p := derivedRecord("p")
+	p["plan"] = "docs/plan.md"
+	p["spec"] = "docs/wrong.md"
+	writeChain(t, root, "plan", "p", "A1", p)
+	s := derivedRecord("s")
+	s["spec"] = "docs/spec.md"
+	writeChain(t, root, "spec", "s", "A1", s)
+	got := map[string]string{}
+	fakeDerive(t, func(in deriveInput, _ []ServedRepo) Derivation {
+		got[in.Kind+" "+in.ChainKey] = in.DocPath + " " + in.ReviewedSHA
+		return Derivation{Reason: "no_issue"}
+	})
+	index(t, db, root, servedA, false)
+	if got["plan p"] != "docs/plan.md abc" || got["spec s"] != "docs/spec.md abc" {
+		t.Errorf("derive inputs = %v", got)
 	}
 }

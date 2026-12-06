@@ -103,12 +103,30 @@ func TestReviewIndexIndexesDataRoot(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(s.vars["tmp"], "state"))
 
 	code, out, errOut := runReviewIndex(t)
-	if code != 0 || out != "indexed: new=1 updated=0 unchanged=0 removed=0\n" {
+	if code != 0 || out != "indexed: new=1 updated=0 unchanged=0 removed=0 runs=1\n" {
 		t.Fatalf("first run: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	code, out, errOut = runReviewIndex(t)
-	if code != 0 || out != "indexed: new=0 updated=0 unchanged=1 removed=0\n" {
+	if code != 0 || out != "indexed: new=0 updated=0 unchanged=1 removed=0 runs=0\n" {
 		t.Fatalf("second run: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// review-index prints how many review_runs rows it wrote: the first run over a record the write
+// route could not index writes one, the second none.
+func TestReviewIndexPrintsRuns(t *testing.T) {
+	s := indexScenario(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(s.vars["tmp"], "blocked", "x"))
+	mustWrite(t, filepath.Join(s.vars["tmp"], "blocked"), "a file, not a directory")
+	s.writeRecord()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(s.vars["tmp"], "state"))
+
+	if code, out, errOut := runReviewIndex(t); code != 0 || !strings.HasPrefix(out, "indexed: ") || !strings.HasSuffix(out, " runs=1\n") {
+		t.Fatalf("first run: exit %d, stdout %q, stderr %q; want runs=1", code, out, errOut)
+	}
+	if code, out, errOut := runReviewIndex(t); code != 0 || !strings.HasPrefix(out, "indexed: new=0 updated=0 unchanged=") ||
+		!strings.HasSuffix(out, " removed=0 runs=0\n") {
+		t.Fatalf("second run: exit %d, stdout %q, stderr %q; want new=0 updated=0 removed=0 runs=0", code, out, errOut)
 	}
 }
 
@@ -118,7 +136,7 @@ func TestReviewIndexEmptyDataRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, errOut := runReviewIndex(t)
-	if code != 0 || out != "indexed: new=0 updated=0 unchanged=0 removed=0\n" {
+	if code != 0 || out != "indexed: new=0 updated=0 unchanged=0 removed=0 runs=0\n" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }

@@ -47,12 +47,17 @@ type IndexResult struct {
 	Skipped []Skip
 }
 
+// IndexOptions says which route runs the index. WriteRoute is true right after a record is
+// written (indexAfterWrite): an unlinked run row whose record did not change then keeps its
+// stored reason, so the write route costs no git calls for old records.
+type IndexOptions struct{ WriteRoute bool }
+
 // IndexRecords walks <dataRoot>/{plan,spec}-review/<chain>/ and indexes the
 // findings of the newest attempt of each chain. An attempt that is only
 // staged (no record.json) counts as not succeeded: the findings of older
-// attempts of that chain are removed and none are added. A record without trajectory is traced
-// through repos (see Trace); nil repos trace nothing.
-func IndexRecords(ctx context.Context, db *sql.DB, dataRoot string, _ func() time.Time, repos []ServedRepo) (IndexResult, error) {
+// attempts of that chain are removed and none are added. A record without trajectory is
+// derived through repos (see derive); with nil repos nothing is derived and a stored link stays.
+func IndexRecords(ctx context.Context, db *sql.DB, dataRoot string, _ func() time.Time, repos []ServedRepo, opts IndexOptions) (IndexResult, error) {
 	var res IndexResult
 	for _, kind := range []string{"plan", "spec"} {
 		chains, err := os.ReadDir(filepath.Join(dataRoot, kind+"-review"))
@@ -67,7 +72,7 @@ func IndexRecords(ctx context.Context, db *sql.DB, dataRoot string, _ func() tim
 			if !c.IsDir() {
 				continue
 			}
-			if err := indexChain(ctx, db, dataRoot, kind, c.Name(), repos, &res); err != nil {
+			if err := indexChain(ctx, db, dataRoot, kind, c.Name(), repos, opts, &res); err != nil {
 				return res, err
 			}
 		}
@@ -147,7 +152,7 @@ func NewestRecordPath(chainDir string) (path string, ok bool, err error) {
 	return filepath.Join(chainDir, attempt, "record.json"), true, nil
 }
 
-func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, repos []ServedRepo, res *IndexResult) error {
+func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, repos []ServedRepo, opts IndexOptions, res *IndexResult) error {
 	chainDir := filepath.Join(dataRoot, kind+"-review", chain)
 	// Data and read errors of one chain are skips, so that one bad chain does not
 	// stop the others; only database errors are returned.
@@ -177,14 +182,13 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 		SchemaVersion int    `json:"schema_version"`
 		ChainKey      string `json:"chain_key"`
 		ReviewedSHA   string `json:"reviewed_sha"`
+		Plan          string `json:"plan"`
+		Spec          string `json:"spec"`
 		IssueSpec     *struct {
 			Issue int `json:"issue"`
 		} `json:"issue_spec"`
-		Trajectory *struct {
-			Repo  string `json:"repo"`
-			Issue int    `json:"issue"`
-		} `json:"trajectory"`
-		Findings []struct {
+		Trajectory *Trajectory `json:"trajectory"`
+		Findings   []struct {
 			ID       string  `json:"finding_id"`
 			Severity string  `json:"severity"`
 			Decision *string `json:"decision"`
@@ -219,29 +223,37 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 			return deleteChain(ctx, db, chainPrefix, keep, res)
 		}
 	}
-	linked := doc.Trajectory != nil && doc.Trajectory.Repo != "" && doc.Trajectory.Issue >= 1
-	repo, issue := unlinkedRepo, 0
-	if linked {
-		repo, issue = doc.Trajectory.Repo, doc.Trajectory.Issue
-	} else if len(repos) > 0 {
-		var spec *int
-		if doc.IssueSpec != nil {
-			spec = &doc.IssueSpec.Issue
-		}
-		if tr, ok := Trace(doc.ChainKey, spec, doc.ReviewedSHA, repos, hasCommit); ok {
-			linked, repo, issue = true, tr.Repo, tr.Issue
-		}
-	}
-	if !linked {
-		skip(fmt.Sprintf("no trajectory in the record (schema %d): not linked to a repo and issue", doc.SchemaVersion))
-	}
 	sum := Sum(data)
 	runID := keep + "record.json"
-	runSum, runFound, err := telemetry.ReviewRunSum(ctx, db, IndexSource, runID)
+	stored, runFound, err := telemetry.ReviewRunLink(ctx, db, IndexSource, runID)
 	if err != nil {
 		return err
 	}
-	runCurrent := runFound && runSum == sum
+	in := deriveInput{Kind: kind, ChainKey: doc.ChainKey, ReviewedSHA: doc.ReviewedSHA, DocPath: doc.Plan}
+	if kind == "spec" {
+		in.DocPath = doc.Spec
+	}
+	if doc.IssueSpec != nil {
+		in.IssueSpec = &doc.IssueSpec.Issue
+	}
+	d := linkOf(doc.Trajectory, in, stored, runFound, runFound && stored.Sum == sum, repos, opts)
+	linked := d.Reason == ""
+	repo, issue := unlinkedRepo, 0
+	var tid int64
+	if linked {
+		repo, issue = d.Trajectory.Repo, d.Trajectory.Issue
+		if tid, _, err = telemetry.FindTrajectoryID(ctx, db, repo, issue); err != nil {
+			return err
+		}
+	} else {
+		skip(fmt.Sprintf("no trajectory in the record (schema %d): not linked to a repo and issue (%s)", doc.SchemaVersion, d.Reason))
+	}
+	runCurrent := runFound && stored.Sum == sum && stored.LinkedBy == d.LinkedBy
+	if linked {
+		runCurrent = runCurrent && tid != 0 && stored.TrajectoryID == tid
+	} else {
+		runCurrent = runCurrent && stored.TrajectoryID == 0 && stored.Reason == d.Reason
+	}
 	// Findings of an unlinked record are not written; the run row counts them anyway.
 	type pending struct {
 		sourceID, id, severity, decision string
@@ -253,11 +265,11 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 	if linked {
 		for _, f := range doc.Findings {
 			sourceID := keep + f.ID
-			old, found, err := telemetry.FindingSum(ctx, db, IndexSource, sourceID)
+			old, found, err := telemetry.FindingLink(ctx, db, IndexSource, sourceID)
 			if err != nil {
 				return err
 			}
-			if found && old == sum {
+			if found && old.Sum == sum && tid != 0 && old.TrajectoryID == tid && old.LinkedBy == d.LinkedBy {
 				unchanged++
 				continue
 			}
@@ -278,6 +290,15 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 		if removed, _, err = tx.DeleteChain(ctx, IndexSource, chainPrefix, keep); err != nil {
 			return err
 		}
+		// A finding cannot exist without a trajectory, and an old link left standing repeats the
+		// relink bug; only no_repos derived nothing and leaves them.
+		if !linked && d.Reason != "no_repos" {
+			n, err := tx.DeleteFindingsOf(ctx, IndexSource, keep)
+			if err != nil {
+				return err
+			}
+			removed += n
+		}
 		if !runCurrent {
 			if _, _, err := tx.RecordReviewRun(ctx, telemetry.ReviewRunRecord{
 				Origin: telemetry.Origin{Source: IndexSource, SourceID: runID, RecordedAt: at},
@@ -286,6 +307,7 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 				Outcome: doc.Outcome, FindingCount: len(doc.Findings),
 				ReviewMode: doc.ReviewMode, Reviewers: reviewersOf(doc.ReviewMode, doc.Paired),
 				Assignment: doc.Assignment, AssignmentApplied: doc.AssignmentApplied,
+				LinkedBy: d.LinkedBy, UnlinkedReason: d.Reason,
 			}); err != nil {
 				return err
 			}
@@ -297,6 +319,7 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 				Component: kind + "_review", FindingKey: f.id, Severity: f.severity, Decision: f.decision,
 				RecordPath: recordPath, RecordSum: sum,
 				ReviewerSource: f.reviewer, SeverityCodex: f.sevCodex, SeverityFallback: f.sevFallback,
+				LinkedBy: d.LinkedBy,
 			}); err != nil {
 				return err
 			}
@@ -319,4 +342,31 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 		}
 	}
 	return nil
+}
+
+// linkOf decides the trajectory of a record, or the reason it has none, following the cost rules
+// of the spec of #574 (section 2): a trajectory field is "record"; a linked row with linked_by and
+// the same hash keeps its link; without served repos nothing is derived and no stored link is
+// lowered; the write route keeps the stored reason of an unchanged unlinked row (except
+// no_trajectory and no_repos); everything else is derived from in. found says there is a stored
+// row; sameHash that it has the record's current sum.
+func linkOf(field *Trajectory, in deriveInput, stored telemetry.RunLink, found, sameHash bool, repos []ServedRepo, opts IndexOptions) Derivation {
+	storedLinked := found && stored.TrajectoryID != 0
+	keepStored := Derivation{Trajectory: Trajectory{Repo: stored.Repo, Issue: stored.Issue}, LinkedBy: stored.LinkedBy}
+	switch {
+	case field != nil && field.Repo != "" && field.Issue >= 1:
+		return Derivation{Trajectory: Trajectory{Repo: field.Repo, Issue: field.Issue}, LinkedBy: "record"}
+	case storedLinked && sameHash && stored.LinkedBy != "":
+		return keepStored
+	case len(repos) == 0 && storedLinked:
+		return keepStored
+	case len(repos) == 0 && sameHash && stored.Reason != "" && stored.Reason != "no_trajectory":
+		return Derivation{Reason: stored.Reason}
+	case len(repos) == 0:
+		return Derivation{Reason: "no_repos"}
+	case opts.WriteRoute && sameHash && !storedLinked && stored.Reason != "" &&
+		stored.Reason != "no_trajectory" && stored.Reason != "no_repos":
+		return Derivation{Reason: stored.Reason}
+	}
+	return derive(in, repos)
 }

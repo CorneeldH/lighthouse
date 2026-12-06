@@ -19,12 +19,13 @@ import (
 )
 
 // indexDataRoot indexes every review record in the data directory into the shared database.
-func indexDataRoot(ctx context.Context, db *sql.DB) (review.IndexResult, error) {
+// writeRoute is true right after a record is written (see review.IndexOptions).
+func indexDataRoot(ctx context.Context, db *sql.DB, writeRoute bool) (review.IndexResult, error) {
 	root, err := datadir.Dir(os.Getenv)
 	if err != nil {
 		return review.IndexResult{}, err
 	}
-	return review.IndexRecords(ctx, db, root, time.Now, servedRepos(hostconfig.Path()))
+	return review.IndexRecords(ctx, db, root, time.Now, servedRepos(hostconfig.Path()), review.IndexOptions{WriteRoute: writeRoute})
 }
 
 // servedRepos lists the repos of the host's dispatch config with their forge.repo slug, for
@@ -57,7 +58,7 @@ func newReviewIndexCommand() *cobra.Command {
 			"A ledger given with --ledger adds the Ruling: lines of its tasks as task_review findings.\n" +
 			"The issue of a ledger is --issue, else the issue-<n> in the plan path on its first line.\n" +
 			"Run it before the SDD run removes the ledger.\n\n" +
-			"Prints `indexed: new=<n> updated=<n> unchanged=<n> removed=<n>` and one `skipped: <path>: <reason>`\n" +
+			"Prints `indexed: new=<n> updated=<n> unchanged=<n> removed=<n> runs=<n>` and one `skipped: <path>: <reason>`\n" +
 			"per item it did not index. Exit 0 ok, also with skipped items | 1 database or read error | 2 wrong usage.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 0 {
@@ -83,7 +84,7 @@ func newReviewIndexCommand() *cobra.Command {
 			}
 			defer func() { _ = st.Close() }()
 
-			total, err := indexDataRoot(ctx, st.DB)
+			total, err := indexDataRoot(ctx, st.DB, false)
 			if err != nil {
 				return err
 			}
@@ -99,8 +100,8 @@ func newReviewIndexCommand() *cobra.Command {
 				total.Skipped = append(total.Skipped, res.Skipped...)
 			}
 			out := cmd.OutOrStdout()
-			_, _ = fmt.Fprintf(out, "indexed: new=%d updated=%d unchanged=%d removed=%d\n",
-				total.New, total.Updated, total.Unchanged, total.Removed)
+			_, _ = fmt.Fprintf(out, "indexed: new=%d updated=%d unchanged=%d removed=%d runs=%d\n",
+				total.New, total.Updated, total.Unchanged, total.Removed, total.Runs)
 			for _, s := range total.Skipped {
 				_, _ = fmt.Fprintf(out, "skipped: %s: %s\n", s.Path, s.Reason)
 			}
