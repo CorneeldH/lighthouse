@@ -547,8 +547,11 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   `tick` (`XDG_STATE_HOME` of `~/.local/state`, plus `lighthouse/dispatch`). De collector kiest per
   run de eerste waarneming binnen zijn venster. De hook blokkeert nooit en opent geen database;
   een fout is een regel in `<state>/telemetry/hook.log`. In een controller-run
-  (`LIGHTHOUSE_CONTROLLER_RUN`) en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het
-  zijbestand wel maar start hij geen collector.
+  (`LIGHTHOUSE_CONTROLLER_RUN`) schrijft hij beide in de eigen runmap, als
+  `<state>/runs/<sessie-id>/observations.json` en `<state>/runs/<sessie-id>/telemetry-hook.log`:
+  de devcontainer mount de rest van `<state>` alleen-lezen. De collector leest beide zijbestanden.
+  In een controller-run en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het zijbestand wel
+  maar start hij geen collector.
 - **`tick`** verzamelt de runs zelf, uit de ruwe transcriptbytes van de werkplek van de run
   (`workplace.RawTranscripts`): een open run hooguit eens per uur (het moment staat in
   `<state>/telemetry/last-collect`), een gesloten run elke tick tot zijn `setups`-rij na zijn
