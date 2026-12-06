@@ -56,7 +56,7 @@ Succes: de foutsoort van #398, #420, #503 en de rode releases van november kan n
    gebruik verbiedt. Veel ruis, en vangt alleen het patroon.
 3. **1 als detector, gedeelde hulpmiddelen als middel.** Gekozen. De vijandige map vindt de
    fouten. Voor de reparatie zijn er gedeelde hulpmiddelen (een resolvende tempdir-helper, een
-   glob die alleen de naam matcht) en quoting waar de code die verzuimt. Geen lintregel.
+   glob met een letterlijke basismap) en quoting waar de code die verzuimt. Geen lintregel.
 
 ## Ontwerp
 
@@ -145,7 +145,7 @@ deze regels erbij, in het Engels:
 - Een pad in een shell-commando of in JSON moet gequote worden: het kan een spatie of, op
   Windows, backslashes bevatten.
 - `filepath.Glob` leest de hele string als patroon, ook het mapdeel. Een `\`, `[` of `*` in de map
-  verandert de match. Glob alleen de naam.
+  verandert de match. Houd het mapdeel letterlijk en glob alleen het deel eronder.
 
 De regels zijn algemeen, voor elke Go-repo met de pack: geen naam van een lighthouse-helper of
 -job. Omdat dit onder `pack/` valt: `go run ./cmd/lighthouse init --upgrade --yes`, en de
