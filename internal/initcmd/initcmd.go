@@ -285,7 +285,7 @@ func execute(o Options) error {
 		}
 	}
 
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate")}
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup)}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -466,6 +466,14 @@ func warnSyncFolder(w io.Writer, root string, lookup func(string) (string, bool,
 	}
 }
 
+// worktreeValue is `[worktree] root` as configured, "" when it is not set or cannot be read.
+func worktreeValue(lookup func(string) (string, bool, error)) string {
+	if v, ok, err := lookup("worktree.root"); err == nil && ok {
+		return v
+	}
+	return ""
+}
+
 func repoRoot(dir string) (string, error) {
 	out, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
 	if err != nil {
@@ -487,6 +495,7 @@ type seeding struct {
 	directionTemplates map[string][]byte
 	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
 	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
+	worktreeValue      string       // `[worktree] root` as configured, "" for the default
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -638,6 +647,18 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	ga.new = ensureGitattributes(ga.old)
 	add.Gitattributes = missingGitattributes(ga.old)
 
+	if rule := worktreeIgnoreRule(seeds.worktreeValue); rule != "" {
+		gi, err := load(gitignorePath)
+		if err != nil {
+			return nil, err
+		}
+		// git decides, not the text of .gitignore: `.claude/` or a global ignore file counts too.
+		if !gitIgnores(root, rule) {
+			gi.new = ensureGitignore(gi.old, rule)
+			add.Gitignore = []string{rule}
+		}
+	}
+
 	if seeds.labelsPath != "" && seeds.labelsTemplate != nil {
 		// Seed once: the file is the project's after this, so it is not in the manifest.
 		p, err := load(seeds.labelsPath)
@@ -662,7 +683,7 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		}
 	}
 
-	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath} {
+	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath} {
 		if p := plan[rel]; p != nil && !p.existed && p.new != nil {
 			add.Files = append(add.Files, rel)
 		}
