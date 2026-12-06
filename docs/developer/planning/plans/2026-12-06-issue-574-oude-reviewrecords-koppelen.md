@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Code, namen, commentaar, testnamen in `internal/**`, `cmd/**`: Engels. Docs, changelog-fragment, commitberichten: Nederlands.
+- Code, namen, commentaar, testnamen in `internal/**`, `cmd/**`: Engels. Docs, commitberichten: Nederlands; changelog-fragment: Engels (`docs/releasing.md`).
 - Atomaire commits, Conventional Commits (`feat(review): …`); geen `--no-verify`.
 - Voor elke commit: `[test_gate] command` uit `lighthouse.toml` én `lighthouse imports check`.
 - Originele `record.json`-bestanden worden nooit geschreven; de indexer leest alleen.
@@ -55,7 +55,7 @@
 
 - [ ] **Step 1: Failende migratietest** in `internal/store/migrate_test.go`: `TestMigration0019ReviewLinks`. Open store; assert kolommen `review_runs.linked_by` en `findings.linked_by` bestaan (`pragma_table_info`); insert met `unlinked_reason` in elk van de vijf toegestane waarden slaagt, `'bogus'` faalt; een insert zonder traject en zonder reden faalt nog (CHECK `(trajectory_id IS NULL) = (unlinked_reason IS NOT NULL)`). Tweede test `TestMigration0019KeepsRows`: migreer tot 0018 (`embeddedUpTo`), insert een gekoppelde en een `no_trajectory`-rij, migreer naar 0019, assert beide rijen en hun `id`s bewaard, UNIQUE (source, source_id) en index `review_runs_trajectory` bestaan.
 - [ ] **Step 2:** `go test ./internal/store -run 'TestMigration0019' -v` → FAIL (geen kolom).
-- [ ] **Step 3: `0019_review_links.sql`**: `ALTER TABLE findings ADD COLUMN linked_by TEXT;` en `review_runs` opnieuw opbouwen (`review_runs_new` met alle kolommen van 0014 + 0016 incl. `assignment`-CHECKs, nieuwe `linked_by TEXT`, nieuwe `CHECK` op `unlinked_reason`; kopieer rijen met `INSERT … SELECT` met behoud van `id`; `DROP TABLE review_runs; ALTER TABLE review_runs_new RENAME TO review_runs;` en `CREATE INDEX review_runs_trajectory` opnieuw). Patroon: `0013_deployment.sql`. Controleer de volledige kolomlijst met `sqlite3 … .schema review_runs` op een gemigreerde test-db.
+- [ ] **Step 3: `0019_review_links.sql`**: `ALTER TABLE findings ADD COLUMN linked_by TEXT;` en `review_runs` opnieuw opbouwen (`review_runs_new` met alle kolommen van 0014 + 0016 incl. `assignment`-CHECKs, nieuwe `linked_by TEXT`, nieuwe `CHECK` op `unlinked_reason`; kopieer rijen met `INSERT … SELECT` met behoud van `id`; `DROP TABLE review_runs; ALTER TABLE review_runs_new RENAME TO review_runs;` en `CREATE INDEX review_runs_trajectory` opnieuw). Patroon: `0013_deployment.sql`. Controleer de volledige kolomlijst met een Go-test die op een gemigreerde test-db `pragma_table_info('review_runs')` vergelijkt met de verwachte kolommen (de `sqlite3`-CLI is er niet).
 - [ ] **Step 4:** testen uit step 1 → PASS; draai ook `go test ./internal/store`.
 - [ ] **Step 5: Failende telemetrytests**: in `record_review_run_test.go` `TestRecordReviewRunLinkedByAndReason` (Issue 0 + `UnlinkedReason: "no_issue"` → rij heeft die reden en `linked_by`; lege reden → `no_trajectory`; tweede aanbod met Issue>0 en `LinkedBy: "chain_key+reviewed_sha"` zet `trajectory_id`, wist de reden, zet `linked_by`; en andersom wist `trajectory_id`). In `record_test.go` `TestRecordFindingUpdateMovesTrajectory` (zelfde origin, ander issue → `trajectory_id` en `linked_by` volgen) en `TestDeleteFindingsOfPrefix` (`_`/`%` in prefix zijn geen wildcards; andere source blijft). `TestReviewRunLinkAndFindingLink` voor de twee lezers.
 - [ ] **Step 6:** `go test ./internal/telemetry -run 'LinkedBy|MovesTrajectory|DeleteFindingsOf|Link' -v` → FAIL.
@@ -73,9 +73,9 @@
 - Consumes: `ServedRepo`, `hasCommit` (package-var), `Git` (`record.go`), `chainIssueRe` (`trace.go`).
 - Produces:
   - `type ServedRepo` krijgt een extra veld `DefaultBranch string` (leeg → `main`); `servedRepos` in `internal/cli/reviewindex.go` vult het uit `l.Repo.DefaultBranch`.
-  - `type Derivation struct { Trajectory Trajectory; LinkedBy string; Reason string }`; `Reason != ""` ⇒ ongekoppeld (en `Trajectory` leeg), anders gekoppeld.
-  - `func derive(in deriveInput, repos []ServedRepo) Derivation` met `type deriveInput struct { Kind, ChainKey, ReviewedSHA, DocPath string; IssueSpec *int }` (`DocPath` is `plan` of `spec` uit het record, leeg bij geen).
-  - Package-vars voor tests: `var pathInHistory = func(dir, path string) bool` (`git log --all --format=%H -n1 -- <path>` niet leeg) en `var addCommit = func(dir, defaultBranch, path string) (subject, headNumbers string, ok bool)` (zoekt de oudste add-commit via `git log --first-parent --diff-filter=A --reverse --format=%s origin/<default> -- <path>`, eerste regel; `headNumbers` = de `#<n>`-nummers uit de eerste 15 regels van `git show <commit>:<path>`).
+  - `type Derivation struct { Trajectory Trajectory; Repo ServedRepo; LinkedBy string; Reason string }` (`Repo` geeft `Dir` en `DefaultBranch` aan de vulling van Task 4); `Reason != ""` ⇒ ongekoppeld (en `Trajectory` leeg), anders gekoppeld.
+  - `var derive = func(in deriveInput, repos []ServedRepo) Derivation` met `type deriveInput struct { Kind, ChainKey, ReviewedSHA, DocPath string; IssueSpec *int }` (`DocPath` is `plan` of `spec` uit het record, leeg bij geen).
+  - Package-vars voor tests: `var pathInHistory = func(dir, path string) bool` (`git log --all --format=%H -n1 -- <path>` niet leeg) en `var addCommit = func(dir, defaultBranch, path string) (subject, headNumbers string, ok bool)` (zoekt de oudste add-commit via `git log --first-parent --diff-filter=A --reverse --format='%H %s' origin/<default> -- <path>`, eerste regel; `headNumbers` = de `#<n>`-nummers uit de eerste 15 regels van `git show <commit>:<path>`).
   - Hulp: `var subjectIssueRe = regexp.MustCompile(`\(#(\d+)\) \(#\d+\)$`)`.
 
 - [ ] **Step 1: Failende tabeltest** `TestDerive` (nep `hasCommit`, `pathInHistory`, `addCommit`), met deze gevallen en verwachte `Derivation`:
@@ -119,6 +119,7 @@
   - `TestIndexRecordWithTrajectoryFieldIsRecordLinkedBy`: `linked_by = record`, geen afleiding.
   - `TestIndexNoSkipLineForDerivedRecord`: de `skipped`-regel "no trajectory in the record" verschijnt alleen als het record ongekoppeld blijft; de tekst noemt de reden.
 - [ ] **Step 2:** `go test ./internal/review -run 'TestIndex' -v` → FAIL.
+  Pas ook de bestaande tests aan die het oude gedrag vastleggen: `index_test.go:273` en `:597` (`no_trajectory` → `no_repos` bij `repos == nil`, `no_repo` bij een dubbelzinnige sha), `:594` (skip-tekst), en alle `IndexRecords(ctx, db, root, fixedNow, nil)`-aanroepen voor de nieuwe parameter.
 - [ ] **Step 3: Pas `indexChain` aan** volgens spec §1 en §2 (kostenregels): bepaal `Derivation` (record-trajectory → `record`; anders uit de opgeslagen `RunLink` volgens de drie kostenregels; anders `derive`; `no_repos` bij lege `repos` én geen opgeslagen koppeling; bij lege `repos` en wél opgeslagen koppeling: neem repo en issue van het opgeslagen traject, `linked_by` ongewijzigd). `runCurrent` = hash én (trajectory_id, reden, `linked_by`) gelijk aan de afleiding. Een finding is actueel bij gelijke hash, traject en `linked_by` (`FindingLink`). Bij een reden: `DeleteFindingsOf(source, keep)` in dezelfde transactie, behalve bij `no_repos`. `res.Runs++` alleen bij herschreven rij. Voor het opgeslagen traject: laat `RunLink` ook `Repo` en `Issue` teruggeven (join op `trajectories`) en pas Task 1's `RunLink` daarvoor aan.
 - [ ] **Step 4:** `go test ./internal/review` → PASS.
 - [ ] **Step 5: CLI**: voeg `IndexOptions` toe aan `indexDataRoot`; `indexAfterWrite` geeft `true`; `review-index` print `runs=`. Zet `ServedRepo.DefaultBranch` in `servedRepos`. Test in `reviewindex_test.go`: `TestReviewIndexPrintsRuns` (eerste run `runs=1`, tweede `new=0 updated=0 unchanged=… removed=0 runs=0`); pas bestaande verwachte uitvoer aan.
@@ -137,7 +138,7 @@
 - Produces: `telemetry.CountPlanTasks(markdown string) int` (zelfde gedrag); `var planFile = func(dir, finalSHA, defaultBranch, path string) (text string, ok bool)` in `internal/review` (probeert `git show <final_sha>:<path>`, dan `git show origin/<default>:<path>`); `final_sha` uit het record (`final_sha`-veld; voeg toe aan `doc`).
 
 - [ ] **Step 1:** verplaats `CountPlanTasks` en zijn test; `go build ./... && go test ./internal/telemetry/...` → PASS (gedrag ongewijzigd).
-- [ ] **Step 2: Failende tests** in `index_test.go` (nep `planFile`): `TestIndexFillsPlanTasks` (plan-record, `linked_by` ≠ `record`, traject zonder `plan_tasks` → `plan_tasks` en `plan_path` gezet); `TestIndexNeverOverwritesPlanTasks` (bestaande waarde uit collect blijft); `TestIndexSpecFillsNothing`; `TestIndexRecordLinkedFillsNothing` (`linked_by = record`); `TestIndexPlanFallbackToOriginDefault` (`final_sha` onbekend → tweede bron); `TestIndexFailedFillNotRetriedOnWriteRoute` (`planFile` ok=false met `WriteRoute=true`: tweede aanroep 0 pogingen; bij `WriteRoute=false` wel opnieuw). Een afwezige repo-clone of ontbrekend pad is geen fout: vulling slaat over.
+- [ ] **Step 2: Failende tests** in `index_test.go` (nep `planFile`): `TestIndexFillsPlanTasks` (plan-record, `linked_by` ≠ `record`, traject zonder `plan_tasks` → `plan_tasks` en `plan_path` gezet); `TestIndexNeverOverwritesPlanTasks` (bestaande waarde uit collect blijft); `TestIndexSpecFillsNothing`; `TestIndexRecordLinkedFillsNothing` (`linked_by = record`); `TestIndexPlanFallbackToOriginDefault` (`final_sha` onbekend → tweede bron); `TestIndexFailedFillNotRetriedOnLinkedRow` (`planFile` ok=false: de rij is gekoppeld met dezelfde hash, dus de afleiding en daarmee de vulling slaan over: tweede aanroep 0 pogingen op `WriteRoute=true` én `false`; een nieuwe poging komt pas bij een herafleiding, bv. gewijzigde hash). Een afwezige repo-clone of ontbrekend pad is geen fout: vulling slaat over.
 - [ ] **Step 3:** `go test ./internal/review -run PlanTasks -v` → FAIL.
 - [ ] **Step 4: Implementeer** de vulling in `indexChain` na een echt gedraaide afleiding (niet bij een behouden koppeling of `record`), in dezelfde transactie via `tx.TrajectoryPlan` en `tx.SetPlan`.
 - [ ] **Step 5:** `go test ./internal/review ./internal/telemetry/...` → PASS.
@@ -181,7 +182,7 @@
 - Create: `changelog.d/review-oude-records-koppelen.md`
 
 - [ ] **Step 1:** Werk `docs/review-index.md` bij: sectie *Traject herleiden* (repo stap 1–3, issue stap 1–3, kopcontrole, `linked_by`-waarden, de vijf redenen), kostenregels, `--dry-run` en `runs=<n>` in de uitvoerregel, plangrootte (§5), dat `no_trajectory` alleen nog bestaande rijen is tot de eerste indexrun. Werk `docs/telemetry-ui.md` bij: dekkingsregels per reden en de §6-notitie (startpunt verschuift; *met* reikt verder terug dan *zonder*).
-- [ ] **Step 2:** Fragment `changelog.d/review-oude-records-koppelen.md` met frontmatter `type: added`, Nederlandse tekst, naar het formaat van `changelog.d/fix-milestone-todo-regel.md`.
+- [ ] **Step 2:** Fragment `changelog.d/review-oude-records-koppelen.md` met frontmatter `type: added`, Engelse tekst (zo eist `docs/releasing.md` het; dit wijkt af van de Nederlandse docs), naar het formaat van `changelog.d/fix-milestone-todo-regel.md`.
 - [ ] **Step 3: Dogfood**: `go run ./cmd/lighthouse init --upgrade`; verwacht `No changes.` (of commit de installatiekopie als het `pack/` raakt; hier niet).
 - [ ] **Step 4:** volledige verificatie: `[test_gate] command` uit `lighthouse.toml`, `lighthouse imports check`, `go vet ./...`, `go test -race ./internal/review/... ./internal/telemetry/... ./internal/store/... ./internal/cli/...` → alles groen.
 - [ ] **Step 5: Commit** `docs(review): oude reviewrecords koppelen, dry-run en dekking per reden (#574)`.
@@ -190,7 +191,7 @@
 
 Geen codewijziging; uitvoerder is de gebruiker of een volgende run na de merge.
 
-- [ ] `lighthouse review-index --dry-run` → inventaris telt 240 records.
+- [ ] Eerst `git fetch origin` in elke bediende clone en controleer dat `origin/<default branch>` het nieuwste squash-commit bevat; stop anders. Daarna `lighthouse review-index --dry-run` → inventaris telt 240 records.
 - [ ] `lighthouse review-index` twee keer; de tweede drukt `new=0 updated=0 unchanged=<n> removed=0 runs=0`.
 - [ ] Controle: `review_runs` met gekoppelde findings maar zonder traject = 0; meer dan 40 gekoppelde trajecten met `plan_tasks`.
 - [ ] Comment op #574 met per onderdeel: gekoppelde runs, hoe vaak iets gevonden, hoe vaak overgenomen (`decision`), per plangrootteklasse waar `plan_tasks` bekend is, gemarkeerd als correlatie; cijfers uit de aggregaten van `internal/telemetry/report`, niet uit losse SQL.
