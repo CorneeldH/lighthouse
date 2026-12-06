@@ -569,12 +569,14 @@ werkplek leest en beslist of het werk veilig hervat kan worden.
 
 **Welke Teruggegeven (regel `investigate`, vóór `finishReturn`).** Alles hieronder moet gelden:
 
-- de laatste protocol-comment is een eigen Teruggegeven (token-login) die de tick postte; die van
-  `apply` zelf (`returnFixPR`, `recoverReturn`, `returnStartFailed`, de eerste Teruggegeven van de
-  pusher met `step`) houden de weg van nu;
+- de laatste protocol-comment is een eigen Teruggegeven (token-login) die de tick postte, zonder
+  `step`-veld: elke Teruggegeven met `step` (de pusher) is uitgesloten, niet alleen de eerste. Die
+  van `apply` zelf (`returnFixPR`, `recoverReturn`, `returnStartFailed`, `returnOwnWork`) houden de
+  weg van nu;
 - het issue is open, staat op `Controller`, heeft geen blokkadelabel, geen open run (behalve een die in
   dezelfde tick sluit) en een bruikbare branch (niet de default branch);
-- de reden is niet `reason_needs_brainstorm` of `reason_interactive`, en er is **geen actieve
+- de reden is niet `reason_needs_brainstorm`, `reason_interactive`, `reason_own_work` (de
+  terugvaller van `apply`), `reason_start_failed` of `reason_pusher_no_after`, en er is **geen actieve
   blokkade**. Dat laatste geldt voor elke Teruggegeven, niet alleen die van regel 13 (zie
   *Keuzes van de ontwerper* in de [spec](developer/planning/specs/2026-12-06-issue-546-mens-nodig-en-teruggave-onderzoek-design.md));
 - `investigate:<comment-id van de Teruggegeven>` is nog niet gebruikt.
@@ -595,13 +597,18 @@ issue (zonder worktree maakt `Prepare` er een vanaf `origin/<branch>`). De start
 met eigen werk aan, zoals een hervatting, zonder checkout. De instructies zitten in de binary
 (`internal/dispatch/instructions/investigate.md`, via het instructiebestand van de launch); er is geen
 skill en geen slash-commando, dus een Handoff kan het onderzoek niet starten. De prompt wordt in
-`decide` gebouwd (geen `InvestigatePrompt`-functie) en noemt de Teruggegeven, de reden, de sessie en
+`decide` gebouwd en noemt de Teruggegeven, de reden, de sessie en
 het transcript. De run krijgt alleen Bash, Read, Grep en Glob, en de weigerlijst
 `--disallowedTools=Bash(git commit *),Bash(git push *),Bash(git -C * commit *),Bash(git -C * push *)`
 als permissieregel in de carrier. Of claude die regels echt toepast is nog **niet met een echte run
 geverifieerd** (de vorm parseert zonder waarschuwing); de meting hieronder is het vangnet. Een oude
 node die de velden niet kent antwoordt 422, en de start sluit als `start_failed` (fail-closed). De
 🤖 Gestart met leeg commando van zo'n start negeert settle.
+
+**Eigen werk (naad).** Het onderzoek neemt een werkplek met eigen werk aan, maar zijn Handoff start
+een verse `KindStart` die door `returnOwnWork` gaat. Staat er dan niet-gepushed of vuil werk, dan is
+het resultaat een hands-Vraag met `reason_own_work`: geen lus, maar de vooronderstelling dat een
+Handoff het werk hervat geldt voor dat geval niet.
 
 **Uitkomsten, in volgorde.**
 
@@ -1063,8 +1070,9 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 
 ## Teruggegeven en het statusmodel
 
-Elke 🤖 Teruggegeven zet het issue op `To do` met één label en laat de Priority staan; ook een
-issue dat een mens op In progress zette terwijl er een run open was. De volgorde is: comment,
+Elke 🤖 Teruggegeven die niet op een onderzoek wacht (zie *Het onderzoek van een Teruggegeven*) zet
+het issue op `To do` met één label en laat de Priority staan; ook een issue dat een mens op In
+progress zette terwijl er een run open was. De volgorde is: comment,
 label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
 
 | Reden op de Teruggegeven | Label |
@@ -1079,12 +1087,16 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
 
 - Een eigen Teruggegeven als laatste protocol-comment van een Controller-issue zonder open run en zonder
   blokkadelabel wordt opnieuw teruggegeven (label en To do), tenzij het een Teruggegeven is die op het
-  onderzoek wacht (zie hieronder); post een Handoff om te hervatten. Na een 🤖 Onderzocht staat het
-  issue met zijn label op To do: een mens hervat met een Handoff of een antwoord, een nieuw
+  onderzoek wacht (zie *Het onderzoek van een Teruggegeven*); post een Handoff om te hervatten. Na een
+  🤖 Onderzocht staat het issue met zijn label op To do: een mens hervat met een Handoff (een antwoord
+  hervat niet: `answer()` vraagt een Vraag), een nieuw
   onderzoek komt er niet vanzelf.
 - **Uitrol.** Na de upgrade gaan bestaande Controller-issues waarvan de laatste protocol-comment een
   eigen Teruggegeven is (geen blokkadelabel, geen open run) één keer naar To do met een label
-  (`needs_hands`, tenzij de redentekst anders afbeeldt).
+  (`needs_hands`, tenzij de redentekst anders afbeeldt). Is die Teruggegeven van de tick en zonder
+  `step`, met een reden die een onderzoek toelaat, dan gaat eerst het onderzoek: `investigate` loopt
+  vóór `finishReturn` en kent geen tijdgrens, dus ook een oudere eigen Teruggegeven op Controller
+  zonder label wordt onderzocht.
 - Een eerste mislukte start blijft op Controller zonder label (er komt een tweede poging); pas de
   tweede poging geeft het issue terug.
 
