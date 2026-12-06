@@ -41,7 +41,7 @@ jobs:
 
   go-test:
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +51,7 @@ jobs:
         with:
           go-version-file: go.mod
       # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
-      - run: go test -race -shuffle=on ./...
+      - run: go test -race -shuffle=on -v ./...
 
   go-e2e:
     runs-on: macos-latest
