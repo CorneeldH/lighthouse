@@ -1,6 +1,7 @@
 package prbody
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -54,13 +55,16 @@ type Env struct {
 	// *forge.TokenError. nil is the forge of repo (forge.Open), its token from the environment
 	// (forge.Token), for GitHub with `gh auth token` through GH as the last resort.
 	Issue func(ctx context.Context, repo Repo, nr int) (body string, err error)
+	// GitLabToken is the last resort for a GitLab token the environment does not hold: glab or a
+	// git credential helper for host, "" when none gives one. nil is forge.GitLabCredentialToken.
+	GitLabToken func(ctx context.Context, host string) string
 	// ProcessGHRepo is GH_REPO of the hook's own environment ("" when not set).
 	ProcessGHRepo string
 }
 
 // DefaultEnv is the production Env: the forge API, the real gh, and GH_REPO of this process.
 func DefaultEnv() Env {
-	return Env{GH: RunGH, Issue: forgeIssue(RunGH, os.Getenv), ProcessGHRepo: os.Getenv("GH_REPO")}
+	return Env{GH: RunGH, Issue: forgeIssue(RunGH, forge.GitLabCredentialToken, os.Getenv), ProcessGHRepo: os.Getenv("GH_REPO")}
 }
 
 // issue is e.Issue, or the forge read with e.GH as its gh.
@@ -72,12 +76,17 @@ func (e Env) issue() func(ctx context.Context, repo Repo, nr int) (string, error
 	if gh == nil {
 		gh = RunGH
 	}
-	return forgeIssue(gh, os.Getenv)
+	gitlabToken := e.GitLabToken
+	if gitlabToken == nil {
+		gitlabToken = forge.GitLabCredentialToken
+	}
+	return forgeIssue(gh, gitlabToken, os.Getenv)
 }
 
 // forgeIssue reads an issue body through the forge of the repo, with the token that forge.Token
-// finds through getenv; for GitHub `gh auth token` (through gh) is the last resort.
-func forgeIssue(gh func(context.Context, ...string) (string, int, error), getenv func(string) string) func(context.Context, Repo, int) (string, error) {
+// finds through getenv; for GitHub `gh auth token` (through gh) is the last resort, for GitLab
+// gitlabToken.
+func forgeIssue(gh func(context.Context, ...string) (string, int, error), gitlabToken func(context.Context, string) string, getenv func(string) string) func(context.Context, Repo, int) (string, error) {
 	cache := forgecache.NewLazy(getenv, os.Stderr)
 	return func(ctx context.Context, repo Repo, nr int) (string, error) {
 		token, err := forge.Token(repo.Kind, repo.TokenEnv, getenv)
@@ -87,6 +96,17 @@ func forgeIssue(gh func(context.Context, ...string) (string, int, error), getenv
 				if t := strings.TrimSpace(stdout); t != "" {
 					token, err = t, nil
 				}
+			}
+		}
+		if errors.As(err, &te) && te.Kind == "gitlab" {
+			credCtx, cancel := context.WithTimeout(ctx, forge.CredentialTimeout)
+			host := cmp.Or(repo.Host, forge.DefaultGitLabHost)
+			t := gitlabToken(credCtx, host)
+			cancel()
+			if t != "" {
+				token, err = t, nil
+			} else {
+				te.Host = host
 			}
 		}
 		if err != nil {
@@ -146,13 +166,15 @@ func fetchACCount(ctx context.Context, env Env, repo Repo, nr int) (int, bool, s
 	var te *forge.TokenError
 	switch {
 	case err == nil:
+	case errors.As(err, &te):
+		// Before the deadline case: a hanging token chain spends the shared deadline, and the
+		// missing token is still the cause.
+		return 0, false, te.Error(), nil
 	case issueCtx.Err() != nil:
 		if timeout < acTimeout {
 			return 0, false, "deadline reached", nil
 		}
 		return 0, false, "timeout after " + strconv.FormatFloat(acTimeout.Seconds(), 'g', -1, 64) + " s", nil
-	case errors.As(err, &te):
-		return 0, false, te.Error(), nil
 	default:
 		return 0, false, "forge error: " + oneLine(err.Error()), nil
 	}
