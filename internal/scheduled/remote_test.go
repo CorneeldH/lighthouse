@@ -106,7 +106,7 @@ func gitSpy(t *testing.T) string {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "args.log")
 	stubbin.RequirePOSIX(t, "$* logging and exec of the real git")
-	stubbin.MakeScript(t, dir, "git", "printf '%s\\n' \"$*\" >> "+log+"\nexec "+real+" \"$@\"\n")
+	stubbin.MakeScript(t, dir, "git", "printf '%s\\n' \"$*\" >> "+stubbin.Quote(log)+"\nexec "+stubbin.Quote(real)+" \"$@\"\n")
 	stubbin.Prepend(t, dir)
 	return log
 }
