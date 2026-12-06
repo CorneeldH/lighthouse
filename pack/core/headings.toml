@@ -662,7 +662,7 @@ nl = "laatste tool"
 en = "last tool"
 
 [detail_git_status]
-nl = "git-status"
+nl = "git status"
 en = "git status"
 
 [detail_last_commit]
