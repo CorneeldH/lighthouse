@@ -34,6 +34,10 @@ path = "pack/core/guards.toml"
 new = true
 
 [[file]]
+path = "pack/core/workflows/dependency-review.yml"
+new = true
+
+[[file]]
 path = "pack/core/workflows/unblock-dependents.yml"
 new = true
 
