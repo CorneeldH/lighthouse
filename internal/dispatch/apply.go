@@ -30,6 +30,8 @@ type Env struct {
 	Forge func(repo string) forge.Forge
 	// Workplace is the workplace of a repo on a node ("" is self) for a profile.
 	Workplace func(repo, node, profile string) workplace.Workplace
+	// Run runs git on this host for the git stand of a run on self; nil is workplace.ExecRunner.
+	Run       workplace.Runner
 	MCPConfig func(profile string) string // the mcp_config of a profile; "" is none
 	// ScheduledJob is the job of schedule in repo with the scheduled.Env it runs in (Dir
 	// empty); a scheduled start needs it. Its Run runs git in the workplace.
@@ -180,7 +182,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		// The Returned first, then the label and To do, then the run: a failed give-back leaves
 		// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
 		body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
-			RenderDetail(a.Detail, nil, a.RunReturn, a.Language), a.Language)
+			RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language)
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 			return fmt.Errorf("post: %w", err)
 		}
@@ -412,6 +414,51 @@ func (ap applier) release(ctx context.Context, a Action) error {
 		return nil
 	}
 	return nil
+}
+
+// gitStand is the git stand of the open run of a, for the detail of a Returned. nil when the
+// return is no run outcome, the workspace is gone, the run has no workspace, or git could not be
+// asked (one log line; a failed read never stops the post). A run on a node asks the GitMeter of
+// its workplace; a run on self reads the workspace path with Env.Run.
+func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand {
+	if !a.RunReturn || a.Detail.Gone || a.RunID == 0 {
+		return nil
+	}
+	fail := func(err error) *workplace.GitStand {
+		ap.logf("%s#%d: git stand of run %d: %s", a.Repo, a.Issue, a.RunID, logLine(err.Error()))
+		return nil
+	}
+	open, err := runs.Open(ctx, ap.env.DB, a.Repo)
+	if err != nil {
+		return fail(err)
+	}
+	i := slices.IndexFunc(open, func(r runs.OpenRun) bool { return r.ID == a.RunID })
+	if i < 0 || open[i].WorkspaceID == "" {
+		return nil
+	}
+	r := open[i]
+	w := ap.env.Workplace(a.Repo, r.Node, r.Profile)
+	var st workplace.GitStand
+	if r.Node != "" {
+		g, ok := w.(workplace.GitMeter)
+		if !ok {
+			return nil
+		}
+		st, err = g.Stand(ctx, r.WorkspaceID)
+	} else {
+		var ws workplace.Workspace
+		if ws, err = w.Lookup(ctx, r.WorkspaceID); err == nil {
+			run := ap.env.Run
+			if run == nil {
+				run = workplace.ExecRunner()
+			}
+			st, err = workplace.ReadGitStand(ctx, run, ws.Path)
+		}
+	}
+	if err != nil {
+		return fail(err)
+	}
+	return &st
 }
 
 // propose is the assignment proposed for the trajectory of a start: the merged experiment of all
