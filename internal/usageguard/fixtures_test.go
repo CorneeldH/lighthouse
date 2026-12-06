@@ -151,7 +151,11 @@ func TestSpeechFixtures(t *testing.T) {
 				t.Fatalf("speaker failed: %v", err)
 			}
 			var want map[string]any
-			expect := strings.ReplaceAll(string(fc.Expect), "{resume}", d.Resume)
+			resume, err := json.Marshal(d.Resume) // the path as the inside of a JSON string
+			if err != nil {
+				t.Fatal(err)
+			}
+			expect := strings.ReplaceAll(string(fc.Expect), "{resume}", string(resume[1:len(resume)-1]))
 			if err := json.Unmarshal([]byte(expect), &want); err != nil {
 				t.Fatal(err)
 			}
