@@ -102,8 +102,9 @@ pin en de begrenzing op één plek staan.
 ### 1. Subcommando
 
 `lighthouse secret-scan pre-push <remote> <url>`, met de ref-regels van git op stdin, precies de
-interface van een `pre-push`-hook. Exitcodes: 0 doorgaan, 1 geblokkeerd (vondst, entire-regel of
-`COULD NOT CHECK`). Het neemt alles over wat `pre-push-secret-scan.sh` nu doet, in dezelfde
+interface van een `pre-push`-hook. Exitcodes: 0 doorgaan, 10 geblokkeerd (vondst, entire-regel of
+`COULD NOT CHECK`). Elke andere waarde (ook de 1 van cobra bij `unknown command`) leest het blok
+als een binary die het subcommando niet kent (zie 3). *(eigen keuze na spec-review, r1-f3)* Het neemt alles over wat `pre-push-secret-scan.sh` nu doet, in dezelfde
 volgorde en met dezelfde meldingen:
 
 1. Toplevel bepalen; zonder werkboom `COULD NOT CHECK`.
@@ -115,7 +116,9 @@ volgorde en met dezelfde meldingen:
    bereikscan, met `^<remote sha>` als die lokaal bestaat.
 4. Niets te sturen: exit 0, zonder gitleaks-check.
 5. Gitleaks-check: niet op `PATH` of een andere versie dan de pin: `COULD NOT CHECK`, met de
-   gepinde versie en de installatie-URL. **Geen uitzondering meer voor een lokaal pad** (AC).
+   gepinde versie en de installatie-URL. De uitvoer van `gitleaks version` wordt vergeleken na
+   het weghalen van witruimte en een voorloop-`v`; elke installatiewijze die de gepinde versie
+   print is goed. *(eigen keuze na spec-review, r1-f6)* **Geen uitzondering meer voor een lokaal pad** (AC).
 6. Checkpoints: de blobscan van `internal/checkpointscan`, begrensd, met de ledger.
 7. Bereik: één begrensde `gitleaks git <toplevel> --log-opts=<tips> <excludes> [--not
    <remote-exclusion>]`, zoals nu.
@@ -125,10 +128,14 @@ volgorde en met dezelfde meldingen:
 De bestaande `checkpoint-scan`-subcommando's blijven bestaan: `checkpoint-scan push` en het
 handwerk in [secret-scan.md](../../../secret-scan.md) gebruiken ze.
 
-**Config.** Altijd `.gitleaks.toml` uit de toplevel van de pushende checkout, voor de bereikscan
-en de blobscan. `init` zaait er een als hij ontbreekt (zie 3a), zodat `internal/checkpointscan`
-(ledger en blobscan eisen een config) ongewijzigd blijft. Ontbreekt hij toch, dan is het
-`COULD NOT CHECK`, zoals nu. *(mijn keuze)*
+**Config.** `.gitleaks.toml` uit de toplevel van de pushende checkout, voor de bereikscan en de
+blobscan. `init` zaait er een als hij ontbreekt (zie 3a). Het blok staat echter in de gedeelde
+common git-dir en geldt dus direct voor elke worktree, terwijl het gezaaide bestand pas op de
+default branch komt na de merge van de upgrade-PR. Ontbreekt de config in de toplevel, dan schrijft
+het subcommando dezelfde inhoud als wat `init` zaait (`[extend] useDefault = true`) naar een
+tijdelijk bestand en geeft dat pad aan `internal/checkpointscan` en gitleaks, zodat dat pakket
+ongewijzigd blijft (ledger en blobscan eisen een configpad). Een push is dus nooit geblokkeerd
+alleen omdat het bestand nog niet in de checkout staat. *(mijn keuze; aangepast na spec-review, r1-f4)*
 
 ### 2. De pin
 
@@ -146,14 +153,32 @@ en doet alleen dit:
 - de ref-regels van stdin bewaren (de rest van de hook, de regel van entire, heeft ze ook nodig);
 - `lighthouse secret-scan pre-push "$@"` draaien met die regels, met de binary gezocht zoals
   `pack/core/hooks/run.sh` dat doet: eerst `.lighthouse/bin/lighthouse` van de checkout (de
-  dev-checkout van lighthouse bouwt die zelf), dan `PATH`. Zo blokkeert de dogfood-upgrade de
-  pushes van lighthouse niet tot de volgende release. *(mijn keuze)*
-- bij exit ongelijk aan 0 stoppen; zonder binary: `COULD NOT CHECK` en stoppen;
+  dev-checkout van lighthouse bouwt die zelf), dan `PATH`. *(mijn keuze)*
+- bij exit 10 stoppen met exit 1 (het subcommando heeft zijn melding al gegeven); bij een andere
+  exit ongelijk aan 0 (een binary zonder `secret-scan`, bv. `unknown command`) en zonder binary:
+  `COULD NOT CHECK` met de remedie (`git merge origin/<default>` en opnieuw bouwen, of
+  `lighthouse self-update`) en stoppen *(eigen keuze na spec-review, r1-f3)*;
 - daarna stdin terugzetten voor de rest van de hook.
 
 Idempotent: een tweede run verandert niets; een oud blok (ook het blok van `tools/hooks/install.sh`,
 met zijn eigen markers) wordt vervangen. De code voor het weghalen en invoegen komt uit
 `install.sh` (de awk-strip), nu in Go, in de stijl van `internal/initcmd/gitattributes.go`.
+
+**Uitrol over worktrees.** Het blok staat in de common git-dir, de binary is per worktree. Zodra de
+dogfood-upgrade in één worktree van lighthouse draait, roept de gedeelde hook in elke andere
+worktree `lighthouse secret-scan pre-push` aan. Een branch van vóór deze wijziging heeft die
+binary nog niet (`.lighthouse/bin` en de release op `PATH` kennen het commando niet): die push
+eindigt in `COULD NOT CHECK` met de remedie hierboven, tot die branch main heeft gemerged en
+opnieuw gebouwd is. Dat is bedoeld en blijft zo; het is geen stille doorgang.
+*(eigen keuze na spec-review, r1-f3)*
+
+**Verhouding tot het plan van `init`.** Het blok is geen bestand in het `init`-plan (niet getrackt,
+dus geen diff en geen `No changes.`-regel). `init` stemt het blok af nadat het plan is afgehandeld:
+na een bevestigde apply, en ook als het plan leeg is (`No changes.`). Weigert de gebruiker, of
+draait hij niet-interactief zonder bevestiging, dan schrijft `init` het blok niet. Zijn melding
+(`secret-scan block installed|removed|unchanged`) gaat naar stderr, nooit naar stdout, zodat de
+dogfood-stap van CI (`test "$out" = "No changes."`, stdin leeg) groen blijft.
+*(eigen keuze na spec-review, r1-f2)*
 
 `init` raakt `.git/hooks` alleen aan in een git-repo met een common git-dir; elders meldt het één
 regel en gaat door. `uninstall` haalt het blok weg en laat de rest van `pre-push` staan.
@@ -177,6 +202,14 @@ en `strict`**. Hij komt **niet** in `pack/core/hooks/blocking`: dat is de lijst 
 van `run.sh`, en de lijsttests in `internal/canary` eisen daar Claude-payloads. De canaries zijn
 e2e-tests (zie 6). *(mijn keuze)*
 
+Het component heeft een unit nodig: `TestLevelsNameOnlyRealComponents`
+(`internal/packs/component_test.go`) is rood voor een naam in `levels.toml` waar geen unit bij
+hoort, en componenten komen alleen uit units (`packs.Component`). Het blok zelf staat niet in een
+packbestand. De bouwer geeft het component een unit: bij voorkeur een packbestand dat het blok als
+sjabloon draagt en via `[owners]` aan `secret-scan` hangt; of een bewuste, in de test genoemde
+uitzondering voor een component zonder unit. Beide houden de test groen. *(eigen keuze na
+spec-review, r1-f1)*
+
 - Stand `on`: `init` zet het blok.
 - Stand `off`: `init` haalt een blok van een eerdere run weg.
 - Een stand `log` heeft geen betekenis voor een git-hook; die bestaat voor dit component niet.
@@ -185,7 +218,10 @@ e2e-tests (zie 6). *(mijn keuze)*
 ### 5. Waarschuwing als het blok ontbreekt
 
 `level-check` (SessionStart, blokkeert nooit) meldt één regel als de stand van `secret-scan` `on`
-is en `.git/hooks/pre-push` het blok niet bevat, met de remedie `lighthouse init --upgrade`. Kan
+is en `.git/hooks/pre-push` het blok niet bevat, met de remedie `lighthouse init --upgrade`.
+Een lijst `components.toml` van vóór dit component telt `secret-scan` als `on` (een niet genoemd
+component is aan, `internal/levels/installed.go`): tussen de binary-upgrade en `init --upgrade`
+geeft de waarschuwing dus ruis, met de juiste remedie. *(eigen keuze na spec-review, r1-f5)* Kan
 het de hook niet lezen, dan zegt het `COULD NOT CHECK`. Dit vangt `entire enable --force`, een
 verse clone en een tweede machine.
 
@@ -206,7 +242,9 @@ Elke blokkerende regel heeft een canary die bewijst dat hij vangt:
 
 De canaries zijn e2e-tests die het door `init` geïnstalleerde blok echt laten pushen, naar een
 lokale bare remote. Ze draaien in CI met `LIGHTHOUSE_REQUIRE_GITLEAKS=1`, en een weggehaalde regel
-maakt er een rood.
+maakt er een rood. Zonder die variabele slaan ze over als gitleaks ontbreekt of een andere versie
+dan de pin heeft (zoals nu bij een ontbrekende gitleaks); met de variabele is dat rood.
+*(eigen keuze na spec-review, r1-f7)*
 
 ### 7. Lighthouse zelf
 
@@ -214,7 +252,11 @@ maakt er een rood.
 - `e2e/prepushscan_test.go` test het geïnstalleerde blok plus het subcommando, met dezelfde
   gevallen als nu (inclusief de allowlist-tests van `.gitleaks.toml`). Het geval "zonder
   `tools/hooks/`" wordt "zonder `lighthouse` op `PATH`".
-- `ci.yml`: de selectors en het commentaar die `tools/hooks` noemen, volgen; het aantal
+- `ci.yml`: de selectors (`./internal/checkpointscan/... ./internal/cli/` en
+  `-run 'TestPrePushScan|TestSecretScan'`) en het commentaar die `tools/hooks` noemen, volgen; een
+  subcommando in een nieuw pakket en de canaries krijgen namen en pakketten die die selectors
+  vangen, anders slaan ze in de enige job met gitleaks stil over. `docs/levels.md` krijgt de rij
+  van `secret-scan` in de standtabel. *(eigen keuze na spec-review, r1-f7)*; het aantal
   gate-stappen in `internal/repopins/workflows_test.go` volgt als dat verandert.
 - Dogfood: `go run ./cmd/lighthouse init --upgrade` en het geïnstalleerde resultaat committen; CI
   eist `No changes.`. Het blok in `.git/hooks` is niet getrackt en valt daarbuiten.
@@ -236,8 +278,8 @@ Van de gebruiker:
 Mijn keuzes, ter controle:
 
 - Geen uitzondering meer voor een remote die een lokaal pad is (volgt uit de AC).
-- `init` zaait `.gitleaks.toml` met `[extend] useDefault = true` als hij ontbreekt; zonder config
-  blijft het `COULD NOT CHECK`.
+- `init` zaait `.gitleaks.toml` met `[extend] useDefault = true` als hij ontbreekt; ontbreekt hij
+  toch in de toplevel, dan gebruikt de scan diezelfde inhoud via een tijdelijk bestand.
 - `core.hooksPath` gezet: geen blok, `COULD NOT CHECK` in `init` en `level-check`.
 - Het blok zoekt de binary zoals `run.sh`: eerst `.lighthouse/bin/lighthouse`, dan `PATH`.
 - Geen vermelding in `pack/core/hooks/blocking`; de canaries zijn e2e-tests.
