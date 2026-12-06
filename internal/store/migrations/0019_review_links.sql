@@ -1,5 +1,5 @@
 -- How a review run or finding got its trajectory, and why a review run has none. linked_by names the
--- derivation step (e.g. chain_key+reviewed_sha); NULL for a record that carried the trajectory itself.
+-- derivation step (e.g. chain_key+reviewed_sha); `record` for a record that carried the trajectory itself; NULL for rows of other sources.
 -- review_runs is rebuilt to widen the CHECK on unlinked_reason; ids and rows are kept.
 ALTER TABLE findings ADD COLUMN linked_by TEXT;
 
