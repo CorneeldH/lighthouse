@@ -6,6 +6,7 @@
 package fixturesetup
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"os/user"
@@ -29,7 +30,7 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // Fill replaces {root}, {real:<path>} (the realpath of {root}/<path>), {home:<name>} (the home
 // directory of user <name>), {rev:<path>:<rev>} (`git rev-parse <rev>` in {root}/<path>),
 // {short:<path>:<rev>} (`git rev-parse --short=7 <rev>` there) and
-// {empty_tree} in value. Call it after the last step of the case. The keys of a map are the
+// {empty_tree} in value. {root} is in `/` form, because the code under test returns `/`. Call it after the last step of the case. The keys of a map are the
 // caller's to fill, as fill_fixture does.
 func Fill(t *testing.T, value, root string) string {
 	t.Helper()
@@ -58,7 +59,7 @@ func Fill(t *testing.T, value, root string) string {
 		}
 		return real
 	})
-	value = strings.ReplaceAll(value, "{root}", root)
+	value = strings.ReplaceAll(value, "{root}", filepath.ToSlash(root))
 	return homePlaceholder.ReplaceAllStringFunc(value, func(m string) string {
 		u, err := user.Lookup(homePlaceholder.FindStringSubmatch(m)[1])
 		if err != nil {
@@ -66,6 +67,15 @@ func Fill(t *testing.T, value, root string) string {
 		}
 		return u.HomeDir
 	})
+}
+
+// JSONString returns s quoted as a JSON string literal, quotes included.
+func JSONString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }
 
 // Git runs git in dir with a fixed identity and fails t on an error.
