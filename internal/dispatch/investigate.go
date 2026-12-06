@@ -19,9 +19,12 @@ const investigateInstructionsFile = "instructions/investigate.md"
 var investigateTools = []string{"Bash", "Read", "Grep", "Glob"}
 
 // investigateDeny are the permission rules an investigation run may never use: it commits and
-// pushes nothing. `git -C <dir> commit` is named too, as the prefix rule would not catch it.
+// pushes nothing. `git -C <dir> commit` is named too, as the plain rule would not catch it. The form is the
+// documented wildcard one (`*` in the middle, a space before it): claude warns about `:*` in the
+// middle of a rule and then matches it as a literal. Checked against claude 2.1.318 only so far
+// as the flag parses without that warning; a real run needs a login that was not there.
 var investigateDeny = []string{
-	"Bash(git commit:*)", "Bash(git push:*)", "Bash(git -C:* commit:*)", "Bash(git -C:* push:*)",
+	"Bash(git commit *)", "Bash(git push *)", "Bash(git -C * commit *)", "Bash(git -C * push *)",
 }
 
 // InvestigateInstructions is the run instructions of an investigation run, from the binary and

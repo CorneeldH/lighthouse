@@ -3850,6 +3850,26 @@ func TestStartInvestigateAcceptsOwnWork(t *testing.T) {
 
 // The run is a fresh session without Edit, Write and NotebookEdit, with the binary's own
 // instructions, and git commit and push on the deny list.
+// An investigation takes no experiment arm, also where a declared experiment would give one.
+func TestInvestigateStartTakesNoAssignment(t *testing.T) {
+	h := newHarness(t)
+	h.env.Experiments = []experiment.Declared{testExperiment("e1", "plan_review")}
+	h.env.Hash = func(string, int) float64 { return 0 }
+	if _, err := Apply(context.Background(), h.env, []Action{investigateAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	var runAssign string
+	if err := h.db.QueryRow(`SELECT assignment FROM runs`).Scan(&runAssign); err != nil || strings.HasPrefix(runAssign, "variant:") {
+		t.Errorf("run assignment = %q (%v), want no variant", runAssign, err)
+	}
+	if len(h.wp.spawned) != 1 || strings.Contains(h.wp.spawned[0].Prompt, "assignment:") {
+		t.Errorf("spawned %+v, want a prompt without an assignment line", h.wp.spawned)
+	}
+	if _, id := trajectoryAssignment(t, h.db, 7); id != "" {
+		t.Errorf("experiment id = %q, want none", id)
+	}
+}
+
 func TestInvestigateArgs(t *testing.T) {
 	h := newHarness(t)
 	if _, err := Apply(context.Background(), h.env, []Action{investigateAction()}); err != nil {
@@ -3869,7 +3889,7 @@ func TestInvestigateArgs(t *testing.T) {
 			t.Errorf("Tools = %v, want %s", spec.Tools, need)
 		}
 	}
-	for _, rule := range []string{"Bash(git commit:*)", "Bash(git push:*)"} {
+	for _, rule := range []string{"Bash(git commit *)", "Bash(git push *)", "Bash(git -C * commit *)", "Bash(git -C * push *)"} {
 		if !slices.Contains(spec.Deny, rule) {
 			t.Errorf("Deny = %v, want %s", spec.Deny, rule)
 		}
@@ -3884,6 +3904,9 @@ func TestInvestigateArgs(t *testing.T) {
 		if !strings.Contains(args, want) {
 			t.Errorf("args lack %q: %s", want, args)
 		}
+	}
+	if !slices.Contains(c.Args, "--disallowedTools=Bash(git commit *),Bash(git push *),Bash(git -C * commit *),Bash(git -C * push *)") {
+		t.Errorf("args lack the exact deny flag: %q", c.Args)
 	}
 	if strings.Contains(args, "--resume") || strings.Contains(args, "Edit") || strings.Contains(args, "NotebookEdit") {
 		t.Errorf("args = %s, want a fresh session without write tools", args)

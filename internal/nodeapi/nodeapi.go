@@ -93,8 +93,9 @@ type LaunchRequest struct {
 	MCPConfig    string `json:"mcp_config,omitempty"`
 	Instructions string `json:"instructions"`
 	// Tools and Deny are LaunchSpec.Tools and LaunchSpec.Deny: the built-in tools of the run and
-	// the permission rules it may never use. An old node ignores both, so a tick that sends them
-	// to such a node starts a run without the restriction.
+	// the permission rules it may never use. An old node does not know them: its API refuses
+	// additional properties with a 422, so the launch is not accepted and the run is closed as
+	// start_failed (fail-closed), never started without the restriction.
 	Tools []string `json:"tools,omitempty"`
 	Deny  []string `json:"deny,omitempty"`
 }

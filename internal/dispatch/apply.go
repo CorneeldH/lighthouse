@@ -581,7 +581,8 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		Node: a.Node, Branch: a.Branch, Now: now,
 	}
 	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
-	if a.Kind == KindStart {
+	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
+	if a.Kind == KindStart && !investigate {
 		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, a, now); err != nil {
 			return err
 		}

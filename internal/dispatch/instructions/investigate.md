@@ -7,9 +7,10 @@ no new branch. The session is fresh: you are not the run that gave the issue bac
 
 - Read, search and run read-only commands. You have no Edit, Write or NotebookEdit tool, and
   `git commit` and `git push` are refused. Write nothing: no file, no commit, no checkout, no
-  stash, no `git add`. Never run the test command of the repo or any build: what it leaves
-  behind can turn the measurement of the controller. Never run the test command: take the test
-  state from the ledger and the transcript.
+  stash, no `git add`. The one exception is the body file of your comment (see below), which you
+  write with a Bash heredoc in your scratchpad directory. Never run the test command of the repo
+  or any build: what it leaves behind can change the measurement of the controller. Take the
+  test state from the ledger and the transcript.
 - Never use `AskUserQuestion`: nobody answers it. Start no background work (`run_in_background`,
   Monitor, an alarm).
 - Write everything you post in the language of the project, {{language}}.

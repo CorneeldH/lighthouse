@@ -395,7 +395,7 @@ func TestNewCarrierUnset(t *testing.T) {
 
 func TestNewCarrierDenyIsAPermissionRule(t *testing.T) {
 	l := baseSpec()
-	l.Deny = []string{"Bash(git commit:*)", "Bash(git push:*)"}
+	l.Deny = []string{"Bash(git commit *)", "Bash(git -C * push *)"}
 	c, err := NewCarrier(l, testState, testNow)
 	if err != nil {
 		t.Fatal(err)
@@ -406,7 +406,7 @@ func TestNewCarrierDenyIsAPermissionRule(t *testing.T) {
 			deny = append(deny, a)
 		}
 	}
-	if !reflect.DeepEqual(deny, []string{"--disallowedTools=Bash(git commit:*),Bash(git push:*)"}) {
+	if !reflect.DeepEqual(deny, []string{"--disallowedTools=Bash(git commit *),Bash(git -C * push *)"}) {
 		t.Errorf("deny flags: got %q", deny)
 	}
 	if c.Args[len(c.Args)-1] != "do the thing" {
