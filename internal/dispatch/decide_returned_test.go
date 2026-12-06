@@ -66,7 +66,10 @@ func TestDecideReturnedDetailParts(t *testing.T) {
 		Transcript: &workplace.Transcript{LastTool: "Bash — old", LastToolAt: start.Add(-time.Minute)},
 		Permission: &Permission{At: start.Add(-time.Minute), Tool: "Edit", Path: "x"},
 	})
-	if a.Detail.LastTool != "" || a.Detail.Permission != "" || a.Detail.TextUnreadable {
+	if a.Detail.LastTool != "" {
+		t.Errorf("LastTool before start: %q", a.Detail.LastTool)
+	}
+	if a.Detail.Permission != "" || a.Detail.TextUnreadable {
 		t.Errorf("before start: %+v", a.Detail)
 	}
 
@@ -81,7 +84,7 @@ func TestDecideReturnedDetailParts(t *testing.T) {
 
 	a = ret(RunState{Transcript: &workplace.Transcript{LastTool: "Bash — cat <<EOF\nline2\n\tline3\n" + strings.Repeat("x", 300),
 		LastToolAt: start.Add(time.Minute)}})
-	if strings.Contains(a.Detail.LastTool, "\n") || utf8.RuneCountInString(a.Detail.LastTool) > detailFieldRunes+1 {
+	if !strings.Contains(a.Detail.LastTool, "line2 line3") || strings.Contains(a.Detail.LastTool, "\n") || utf8.RuneCountInString(a.Detail.LastTool) > detailFieldRunes+1 {
 		t.Errorf("not one capped line: %q", a.Detail.LastTool)
 	}
 }

@@ -847,10 +847,11 @@ func (c runCtx) closed(o runs.Outcome) Action {
 }
 
 // returned hands the issue back and closes row; the session footer is row's, so a later tick
-// recognises the Returned as the run's own. A read transcript adds its last text as Detail and
-// its link as TranscriptURL. The text counts only from row's start on: a resumed run shares its session and
-// transcript with an earlier run, whose last text is not this run's. The link only for a run on
-// this host: an agentsview here indexes only this host's volume.
+// recognises the Returned as the run's own. A row with a session is a RunReturn and gets its
+// Detail parts from detailParts (last text, last tool and permission count only from row's start
+// on: a resumed run shares its session and transcript with an earlier run). A read transcript adds
+// its link as TranscriptURL, only for a run on this host: an agentsview here indexes only this
+// host's volume.
 func (c runCtx) returned(reason, arg string) Action {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.Reason, a.ReasonArg = KindReturn, c.row.ID, c.row.SessionID, reason, arg

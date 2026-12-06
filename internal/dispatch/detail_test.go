@@ -35,7 +35,7 @@ func TestRenderDetailOrder(t *testing.T) {
 	d := Detail{LastText: "eerste\ntweede", LastTool: "Bash — go test", Permission: "Edit — a.go", Roborev: "a.go (3 rondes): high — x"}
 	git := &workplace.GitStand{Modified: 1, LastCommit: "abc1234 feat: x", Measured: true}
 	want := "laatste tekst: eerste\n  tweede\nlaatste tool: Bash — go test\ngit status: 1 gewijzigd\n" +
-		"laatste commit: abc1234 feat: x\npermissie: Edit — a.go\nroborev: a.go (3 rondes): high — x"
+		"laatste commit: abc1234 feat: x\npermissie: Edit — a.go\nroborev terug: a.go (3 rondes): high — x"
 	if got := RenderDetail(d, git, true, "nl"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -47,7 +47,7 @@ func TestRenderDetailNoRunReturnOnlyRoborev(t *testing.T) {
 		t.Errorf("empty detail: got %q", got)
 	}
 	d := Detail{LastText: "x", LastTool: "y", Permission: "z", Roborev: "r"}
-	if got := RenderDetail(d, git, false, "nl"); got != "roborev: r" {
+	if got := RenderDetail(d, git, false, "nl"); got != "roborev terug: r" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -55,7 +55,7 @@ func TestRenderDetailNoRunReturnOnlyRoborev(t *testing.T) {
 func TestRenderDetailUnreadable(t *testing.T) {
 	for _, d := range []Detail{{Gone: true}, {TextUnreadable: true}} {
 		got := RenderDetail(d, &workplace.GitStand{Measured: true}, true, "nl")
-		if !strings.HasPrefix(got, "laatste tekst: niet te lezen\n") {
+		if !strings.HasPrefix(got, "laatste tekst: niet te lezen\nlaatste tool: niet te lezen\n") {
 			t.Errorf("%+v: got %q", d, got)
 		}
 	}
@@ -82,6 +82,13 @@ func TestRenderDetailGitCounts(t *testing.T) {
 	git := &workplace.GitStand{Modified: 3, Added: 1, Deleted: 1, Measured: true}
 	got := RenderDetail(Detail{}, git, true, "nl")
 	if !strings.Contains(got, "git status: 3 gewijzigd, 1 nieuw, 1 verwijderd") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestRenderDetailMeasuredWithoutCommit(t *testing.T) {
+	got := RenderDetail(Detail{}, &workplace.GitStand{Measured: true}, true, "nl")
+	if want := "git status: schoon\nlaatste commit: niet te lezen"; !strings.HasSuffix(got, want) {
 		t.Errorf("got %q", got)
 	}
 }

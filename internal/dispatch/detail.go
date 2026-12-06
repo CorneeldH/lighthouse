@@ -99,19 +99,24 @@ func RenderDetail(d Detail, git *workplace.GitStand, runReturn bool, language st
 		switch {
 		case d.Gone || d.TextUnreadable:
 			add("detail_last_text", h("detail_unreadable"))
-		case d.LastText != "":
-			add("detail_last_text", d.LastText)
-		}
-		if d.LastTool != "" && !d.Gone {
-			add("detail_last_tool", d.LastTool)
+			add("detail_last_tool", h("detail_unreadable"))
+		default:
+			if d.LastText != "" {
+				add("detail_last_text", d.LastText)
+			}
+			if d.LastTool != "" {
+				add("detail_last_tool", d.LastTool)
+			}
 		}
 		if git == nil || !git.Measured || d.Gone {
 			add("detail_git_status", h("detail_unreadable"))
 			add("detail_last_commit", h("detail_unreadable"))
 		} else {
 			add("detail_git_status", gitStandText(*git, h))
-			if git.LastCommit != "" {
-				add("detail_last_commit", oneLine(git.LastCommit, detailFieldRunes))
+			if commit := oneLine(git.LastCommit, detailFieldRunes); commit != "" {
+				add("detail_last_commit", commit)
+			} else {
+				add("detail_last_commit", h("detail_unreadable"))
 			}
 		}
 		if d.Permission != "" {

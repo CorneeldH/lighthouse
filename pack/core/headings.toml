@@ -674,8 +674,8 @@ nl = "permissie"
 en = "permission"
 
 [detail_roborev]
-nl = "roborev"
-en = "roborev"
+nl = "roborev terug"
+en = "roborev recurring"
 
 [detail_unreadable]
 nl = "niet te lezen"
