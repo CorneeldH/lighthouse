@@ -75,13 +75,21 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
           TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           # A release PR only removes fragments: the one made by the release train (a branch of this
           # repo, `release-bot/*`, titled `chore(release): vX.Y.Z`) needs no new one.
+          # A dependency bump is `internal` and never reaches the release notes: Dependabot's own PR
+          # (a branch of this repo, `dependabot/*`, opened by `dependabot[bot]`) needs none either.
           case "$HEAD_REF" in
             release-bot/*)
               if [ "$HEAD_REPO" = "$REPO" ] && printf '%s\n' "$TITLE" | grep -Eq '^chore\(release\): v[0-9]+\.[0-9]+\.[0-9]+$'; then
                 echo "changelog: release PR, no new fragment needed"; exit 0
+              fi
+              ;;
+            dependabot/*)
+              if [ "$HEAD_REPO" = "$REPO" ] && [ "$AUTHOR" = 'dependabot[bot]' ]; then
+                echo "changelog: Dependabot PR, no new fragment needed"; exit 0
               fi
               ;;
           esac
