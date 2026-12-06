@@ -34,7 +34,12 @@ type tcRig struct {
 
 func newTCRig(t *testing.T) *tcRig {
 	t.Helper()
-	root := t.TempDir()
+	// git reports worktree paths resolved and a session records its cwd resolved (getcwd), so the
+	// rig works below the resolved temp dir: on macOS t.TempDir() lies under the /var symlink.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := &tcRig{t: t, home: filepath.Join(root, "home"), repo: filepath.Join(root, "repo"),
 		db: filepath.Join(root, "l.db"), state: filepath.Join(root, "state"), now: tcBase.Add(5 * time.Hour)}
 	if err := os.MkdirAll(r.repo, 0o700); err != nil {

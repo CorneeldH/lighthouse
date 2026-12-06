@@ -1,0 +1,133 @@
+import { useState, type JSX } from 'react'
+import { milestoneKey, statusBoard, type IssueStateName, type StatusCard } from '@/lib/priorities/derive'
+import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { Block } from './Block'
+import type { ViewProps } from './types'
+
+const HEADINGS: Record<IssueStateName, string> = {
+  needs_mind: 'needs mind',
+  ready: 'to do',
+  active: 'active',
+  needs_hands: 'needs hands',
+  done: 'done',
+}
+
+// A human is at turn: the number is underlined.
+const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_mind', 'needs_hands'])
+const DONE_LIMIT = 5
+
+function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] }): JSX.Element {
+  const underlined = UNDERLINED.has(card.state)
+  const color = card.milestone
+    ? (colors.get(milestoneKey(card.repo, card.milestone.number)) ?? NO_MILESTONE_COLOR)
+    : NO_MILESTONE_COLOR
+  return (
+    <li
+      data-testid="status-card"
+      data-number={card.number}
+      className="flex items-stretch overflow-hidden rounded-lg border"
+    >
+      <span data-testid="status-stripe" className="w-1.5 flex-none" style={{ background: color }} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <Block
+            className="size-3.5 flex-none"
+            state={card.state}
+            blocked={card.blocked}
+            color={color}
+            title={card.title}
+          />
+          <a
+            data-underlined={underlined ? 'true' : undefined}
+            href={card.url}
+            target="_blank"
+            rel="noreferrer"
+            className={`shrink-0 font-semibold text-lh-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
+          >
+            {card.number}
+          </a>
+          {card.runner !== null && (
+            <span data-testid="status-runner" className="ml-auto shrink-0 text-xs text-muted-foreground">
+              {card.runner}
+            </span>
+          )}
+        </div>
+        <span className="min-w-0 truncate text-sm">{card.title}</span>
+        {card.waits !== null && (
+          <span
+            data-testid="status-waits"
+            className="self-start rounded-full px-2 py-0.5 text-xs font-semibold"
+            style={{ background: 'var(--lh-blue)', color: '#fff' }}
+          >
+            {card.waits}
+          </span>
+        )}
+      </div>
+    </li>
+  )
+}
+
+export function StatusView({ graph, repos, selected, colors, milestoneFilter }: ViewProps): JSX.Element {
+  const [expanded, setExpanded] = useState(false)
+  const { columns } = statusBoard(
+    repos.filter((r) => selected.has(r.slug)),
+    graph,
+    milestoneFilter ?? null,
+  )
+  return (
+    <div data-testid="view-status" className="flex w-full items-start gap-3 overflow-x-auto pb-2">
+      {columns.map(({ state, cards }) => {
+        const collapsible = state === 'done' && cards.length > DONE_LIMIT
+        const shown = collapsible && !expanded ? cards.slice(0, DONE_LIMIT) : cards
+        return (
+          <section
+            key={state}
+            data-testid={`status-column-${state}`}
+            className="flex w-64 flex-none flex-col gap-2"
+          >
+            <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Block
+                testId="status-block"
+                className="size-3.5 flex-none"
+                state={state}
+                color={NO_MILESTONE_COLOR}
+                title={HEADINGS[state]}
+              />
+              <span
+                data-underlined={UNDERLINED.has(state) ? 'true' : undefined}
+                className={UNDERLINED.has(state) ? 'underline underline-offset-2 decoration-2' : undefined}
+              >
+                {HEADINGS[state]}
+              </span>
+              <span data-testid={`status-count-${state}`} className="ml-auto">
+                {cards.length}
+              </span>
+            </h3>
+            {cards.length === 0 ? (
+              <p data-testid="status-empty" className="text-sm text-muted-foreground">
+                No issues.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {shown.map((card) => (
+                  <Card key={card.key} card={card} colors={colors} />
+                ))}
+              </ul>
+            )}
+            {collapsible && (
+              <button
+                type="button"
+                data-testid="status-more"
+                aria-expanded={expanded}
+                onClick={() => setExpanded((e) => !e)}
+                className="self-start text-xs text-lh-link hover:underline"
+              >
+                {expanded ? 'show less' : `+ ${cards.length - DONE_LIMIT} more`}
+              </button>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}

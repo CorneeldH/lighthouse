@@ -146,8 +146,8 @@ func TestPreTestsTheRootOfTheCommit(t *testing.T) {
 		command func(repo string) string
 		cwd     func(repo string) string
 	}{
-		{"cd", nil, func(r string) string { return "cd " + shellQuote(r) + " && git commit -m x" }, func(string) string { return t.TempDir() }},
-		{"git -C", nil, func(r string) string { return "git -C " + shellQuote(r) + " commit -m x" }, func(string) string { return t.TempDir() }},
+		{"cd", nil, func(r string) string { return "cd " + filepath.ToSlash(r) + " && git commit -m x" }, func(string) string { return t.TempDir() }},
+		{"git -C", nil, func(r string) string { return "git -C " + filepath.ToSlash(r) + " commit -m x" }, func(string) string { return t.TempDir() }},
 		{"two commits in one root", nil, func(string) string { return "git commit -m a && git commit -m b" }, func(r string) string { return r }},
 		{"a path with a space", func(string) string { return spaced },
 			func(r string) string { return `cd "` + r + `" && git commit -m x` }, func(string) string { return t.TempDir() }},
@@ -176,8 +176,8 @@ func TestPreSkipsAnotherProjectVisibly(t *testing.T) {
 	foreign := newRepo(t, "foreign", "main")
 	hold(t, h.slots, 1)
 	hold(t, h.slots, 2)
-	res := h.pre("cd "+shellQuote(foreign)+" && git commit -m x", t.TempDir())
-	want := "commit-test-gate: " + foreign + " skipped — other project (git-common-dir " + foreign + "/.git vs " + repo + "/.git; origin none vs none)"
+	res := h.pre("cd "+filepath.ToSlash(foreign)+" && git commit -m x", t.TempDir())
+	want := "commit-test-gate: " + foreign + " skipped — other project (git-common-dir " + filepath.Join(foreign, ".git") + " vs " + filepath.Join(repo, ".git") + "; origin none vs none)"
 	if got := message(t, res, "PreToolUse"); got != want {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
 	}
@@ -205,7 +205,7 @@ func TestPreTestsAWorktreeOfTheSameOrigin(t *testing.T) {
 	h.reply(runReply{0, "3 passed\n", nil})
 	gitIn(t, repo, "remote", "add", "origin", widgetsOrigin)
 	work, _ := forgeWorktree(t, repo, widgetsOrigin)
-	res := h.pre("git -C "+shellQuote(work)+" commit -m x", t.TempDir())
+	res := h.pre("git -C "+filepath.ToSlash(work)+" commit -m x", t.TempDir())
 	if got := message(t, res, "PreToolUse"); got != passLine(work) {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, passLine(work))
 	}
@@ -218,8 +218,8 @@ func TestPreNamesTheCommonDirsAndOriginsWhenSkipping(t *testing.T) {
 	h, repo := projectHarness(t, testGate)
 	gitIn(t, repo, "remote", "add", "origin", widgetsOrigin)
 	work, clone := forgeWorktree(t, repo, gadgetsOrigin)
-	res := h.pre("git -C "+shellQuote(work)+" commit -m x", t.TempDir())
-	want := "commit-test-gate: " + work + " skipped — other project (git-common-dir " + clone + " vs " + repo + "/.git; origin " +
+	res := h.pre("git -C "+filepath.ToSlash(work)+" commit -m x", t.TempDir())
+	want := "commit-test-gate: " + work + " skipped — other project (git-common-dir " + clone + " vs " + filepath.Join(repo, ".git") + "; origin " +
 		gadgetsOrigin + " vs " + widgetsOrigin + ")"
 	if got := message(t, res, "PreToolUse"); got != want {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
@@ -286,7 +286,7 @@ func TestPreReadsGitInTheCLocale(t *testing.T) {
 	stubbin.Prepend(t, stub)
 	h, _ := projectHarness(t, testGate)
 	plain := t.TempDir()
-	res := h.pre("cd "+shellQuote(plain)+" && git commit -m x", plain)
+	res := h.pre("cd "+filepath.ToSlash(plain)+" && git commit -m x", plain)
 	if res.Code != 0 || res.Output != nil || res.Stderr != "" {
 		t.Fatalf("got %d %v\n%s, want a silent pass", res.Code, res.Output, res.Stderr)
 	}
@@ -397,7 +397,7 @@ func TestPreTestsTheDefaultBranchAndRecordsTheRest(t *testing.T) {
 	h.reply(runReply{0, "3 passed\n", nil})
 	feature := filepath.Join(filepath.Dir(repo), "feature")
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "issue-1-x", feature)
-	res := h.pre("git commit -m a && git -C "+shellQuote(feature)+" commit -m b", repo)
+	res := h.pre("git commit -m a && git -C "+filepath.ToSlash(feature)+" commit -m b", repo)
 	if got := message(t, res, "PreToolUse"); got != passLine(repo) {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, passLine(repo))
 	}
