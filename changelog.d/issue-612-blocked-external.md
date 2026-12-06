@@ -1,4 +1,4 @@
 ---
 type: changed
 ---
-De tab *Dependencies* toont onder de graaf het blok *Blocked external (n)* met de issues in beeld die `blocked_external` dragen en geen relatie in de graaf hebben, in de volgorde van de gekozen sortering. Het blok *No open dependencies* is weg: losse issues staan op *Status* en *Backlog* (#612).
+The *Dependencies* tab shows a *Blocked external (n)* block under the graph: the issues in view that carry `blocked_external` and have no relation in the graph, in the order of the chosen sort. The *No open dependencies* block is gone; loose issues are on *Status* and *Backlog* (#612).
