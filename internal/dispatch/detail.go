@@ -1,8 +1,12 @@
 package dispatch
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/CorneeldH/lighthouse/internal/protocol"
+	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
 const (
@@ -56,4 +60,87 @@ func lastTextDetail(text string) string {
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Detail is the structured detail of a Returned: the parts decide measured, each already
+// flattened and capped per field. RenderDetail makes the block of it.
+type Detail struct {
+	LastText   string `json:"last_text,omitempty"`
+	LastTool   string `json:"last_tool,omitempty"`
+	Permission string `json:"permission,omitempty"`
+	Roborev    string `json:"roborev,omitempty"`
+	// TextUnreadable: the transcript could not be read, so there is no last text.
+	TextUnreadable bool `json:"text_unreadable,omitempty"`
+	// Gone: the workspace of the run is gone, so neither transcript nor git can be read.
+	Gone bool `json:"gone,omitempty"`
+	// RoborevUnreadable: a review comment that Classify does not recognise.
+	RoborevUnreadable bool `json:"roborev_unreadable,omitempty"`
+}
+
+// RenderDetail renders d as the block of a Returned: one labelled line per part in a fixed order
+// (last text, last tool, git status, last commit, permission, roborev), labels from the headings
+// in language. Without runReturn (a push row, or a return outside the run outcomes) only the
+// roborev line can appear. With it, a nil or unmeasured git, or a Gone workspace, shows
+// "not readable" for the git status and the last commit.
+func RenderDetail(d Detail, git *workplace.GitStand, runReturn bool, language string) string {
+	h := func(key string) string { return protocol.Heading(key, language) }
+	var lines []string
+	add := func(key, value string) {
+		for i, l := range strings.Split(value, "\n") {
+			if i == 0 {
+				l = h(key) + ": " + l
+			} else {
+				l = "  " + l
+			}
+			lines = append(lines, l)
+		}
+	}
+	if runReturn {
+		switch {
+		case d.Gone || d.TextUnreadable:
+			add("detail_last_text", h("detail_unreadable"))
+		case d.LastText != "":
+			add("detail_last_text", d.LastText)
+		}
+		if d.LastTool != "" && !d.Gone {
+			add("detail_last_tool", d.LastTool)
+		}
+		if git == nil || !git.Measured || d.Gone {
+			add("detail_git_status", h("detail_unreadable"))
+			add("detail_last_commit", h("detail_unreadable"))
+		} else {
+			add("detail_git_status", gitStandText(*git, h))
+			if git.LastCommit != "" {
+				add("detail_last_commit", oneLine(git.LastCommit, detailFieldRunes))
+			}
+		}
+		if d.Permission != "" {
+			add("detail_permission", d.Permission)
+		}
+	}
+	switch {
+	case d.RoborevUnreadable:
+		add("detail_roborev", h("detail_roborev_unreadable"))
+	case d.Roborev != "":
+		add("detail_roborev", d.Roborev)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// gitStandText is the counts of s as "3 modified, 1 new", or the clean word with nothing changed.
+func gitStandText(s workplace.GitStand, h func(string) string) string {
+	var parts []string
+	for _, c := range []struct {
+		n   int
+		key string
+	}{{s.Modified, "detail_git_modified"}, {s.Added, "detail_git_added"},
+		{s.Deleted, "detail_git_deleted"}, {s.Untracked, "detail_git_untracked"}} {
+		if c.n > 0 {
+			parts = append(parts, strconv.Itoa(c.n)+" "+h(c.key))
+		}
+	}
+	if len(parts) == 0 {
+		return h("detail_git_clean")
+	}
+	return strings.Join(parts, ", ")
 }

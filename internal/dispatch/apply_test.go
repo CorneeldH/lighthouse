@@ -881,10 +881,10 @@ func TestApplyReturnTranslates(t *testing.T) {
 		{
 			"nl with detail and transcript",
 			Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_no_handoff", SessionID: oldSession,
-				Detail: "a ``` b <sub>x", TranscriptURL: "http://av.test/sessions/" + oldSession, Language: "nl"},
+				Detail: Detail{LastText: "a ``` b <sub>x"}, RunReturn: true, TranscriptURL: "http://av.test/sessions/" + oldSession, Language: "nl"},
 			"🤖 Teruggegeven\nreason: " + protocol.Heading("reason_no_handoff", "nl") + "\nsession: " + oldSession +
 				"\ntranscript: http://av.test/sessions/" + oldSession +
-				"\n\n```\na ''' b &lt;sub&gt;x\n```\n\n<sub>session " + oldSession + "</sub>",
+				"\n\n```\nlaatste tekst: a ''' b &lt;sub&gt;x\ngit status: niet te lezen\nlaatste commit: niet te lezen\n```\n\n<sub>session " + oldSession + "</sub>",
 		},
 	}
 	for _, tc := range cases {

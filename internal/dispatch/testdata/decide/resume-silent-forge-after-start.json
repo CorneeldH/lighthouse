@@ -136,7 +136,11 @@
       "session_id": "62b1fdd2-7894-4e1e-a0a1-fc81a5d6ef39",
       "reason": "reason_silent_forge",
       "stop": true,
-      "language": "nl"
+      "language": "nl",
+      "detail": {
+        "text_unreadable": true
+      },
+      "run_return": true
     }
   ]
 }

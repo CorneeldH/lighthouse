@@ -191,9 +191,12 @@ type Action struct {
 	// apply stores them as a trajectory event; empty on every other action.
 	EventRef string    `json:"event_ref,omitzero"`
 	EventAt  time.Time `json:"event_at,omitzero"`
-	// Detail and TranscriptURL are of a return from the run outcomes (runCtx.returned): the last
-	// text of the run, cut and wrapped, and the link to its transcript with the session filled in.
-	Detail        string `json:"detail,omitempty"`
+	// Detail, RunReturn and TranscriptURL are of a return from the run outcomes
+	// (runCtx.returned): the parts of the detail block (apply renders them with the git stand),
+	// whether it is the return of a run with a session, and the link to its transcript with the
+	// session filled in.
+	Detail        Detail `json:"detail,omitzero"`
+	RunReturn     bool   `json:"run_return,omitempty"`
 	TranscriptURL string `json:"transcript_url,omitempty"`
 	// Cause is of a fix-pr start (and its resume): what made the PR red, as a headings key or
 	// "<key>: <argument>"; apply stores it on the run.
@@ -851,15 +854,38 @@ func (c runCtx) closed(o runs.Outcome) Action {
 func (c runCtx) returned(reason, arg string) Action {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.Reason, a.ReasonArg = KindReturn, c.row.ID, c.row.SessionID, reason, arg
+	a.RunReturn = c.row.SessionID != ""
+	if a.RunReturn {
+		a.Detail = c.detailParts()
+	}
 	if t := c.state.Transcript; t != nil {
-		if t.LastText != "" && !t.LastTextAt.Before(c.row.StartedAt) {
-			a.Detail = lastTextDetail(t.LastText)
-		}
 		if c.in.TranscriptURL != "" && c.row.Node == "" && workplace.SafeSession.MatchString(c.row.SessionID) {
 			a.TranscriptURL = strings.ReplaceAll(c.in.TranscriptURL, "{session}", c.row.SessionID)
 		}
 	}
 	return a
+}
+
+// detailParts is the structured detail of a return of a run with a session: the last text and
+// last tool of this run (not of an earlier run that shares the transcript), the permission prompt
+// it waits on, and what could not be read. Every part is flattened and capped per field.
+func (c runCtx) detailParts() Detail {
+	d := Detail{Gone: c.state.Gone}
+	t := c.state.Transcript
+	if t == nil || c.state.TranscriptUnmeasurable {
+		d.TextUnreadable = true
+	} else {
+		if t.LastText != "" && !t.LastTextAt.Before(c.row.StartedAt) {
+			d.LastText = lastTextDetail(t.LastText)
+		}
+		if t.LastTool != "" && !t.LastToolAt.Before(c.row.StartedAt) {
+			d.LastTool = oneLine(t.LastTool, detailFieldRunes)
+		}
+	}
+	if p := c.state.Permission; p != nil && !p.At.Before(c.row.StartedAt) {
+		d.Permission = oneLine(p.Tool+" — "+p.Path, detailFieldRunes)
+	}
+	return d
 }
 
 func (c runCtx) parked() (Action, bool) {
