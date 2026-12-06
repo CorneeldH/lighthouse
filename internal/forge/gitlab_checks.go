@@ -29,22 +29,29 @@ func glJobBucket(status string, allowFailure bool) string {
 }
 
 // Checks reads the jobs of the newest pipeline of merge request number. A merge request without
-// a pipeline has no checks.
+// a pipeline has no checks; a newest pipeline without jobs that did not succeed is one check
+// named "pipeline".
 func (g *GitLab) Checks(ctx context.Context, number int) ([]Check, error) {
 	if err := g.configured(); err != nil {
 		return nil, err
 	}
-	pipelines, err := getAll[struct {
-		ID int `json:"id"`
-	}](ctx, g, g.projectPath("/merge_requests/"+strconv.Itoa(number)+"/pipelines"), nil)
+	type pipeline struct {
+		ID     int    `json:"id"`
+		Status string `json:"status"`
+		WebURL string `json:"web_url"`
+	}
+	pipelines, err := getAll[pipeline](ctx, g, g.projectPath("/merge_requests/"+strconv.Itoa(number)+"/pipelines"), nil)
 	if err != nil {
 		return nil, err
 	}
 	out := []Check{}
-	newest := 0
+	var latest pipeline
 	for _, p := range pipelines {
-		newest = max(newest, p.ID)
+		if p.ID > latest.ID {
+			latest = p
+		}
 	}
+	newest := latest.ID
 	if newest == 0 {
 		return out, nil
 	}
@@ -60,6 +67,11 @@ func (g *GitLab) Checks(ctx context.Context, number int) ([]Check, error) {
 	}
 	for _, j := range jobs {
 		out = append(out, Check{Name: j.Name, Bucket: glJobBucket(j.Status, j.AllowFailure), Link: j.WebURL, Job: j.ID})
+	}
+	// A pipeline that fails before its jobs (an error in .gitlab-ci.yml) has no jobs; its own
+	// status is then the only signal. The reason lives only in GraphQL, so the link is the pointer.
+	if len(out) == 0 && latest.Status != "success" {
+		out = append(out, Check{Name: "pipeline", Bucket: glJobBucket(latest.Status, false), Link: latest.WebURL})
 	}
 	return out, nil
 }
