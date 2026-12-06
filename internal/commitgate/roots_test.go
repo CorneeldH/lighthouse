@@ -147,7 +147,7 @@ func TestPreTestsTheRootOfTheCommit(t *testing.T) {
 		cwd     func(repo string) string
 	}{
 		{"cd", nil, func(r string) string { return "cd " + shellQuote(r) + " && git commit -m x" }, func(string) string { return t.TempDir() }},
-		{"git -C", nil, func(r string) string { return "git -C " + r + " commit -m x" }, func(string) string { return t.TempDir() }},
+		{"git -C", nil, func(r string) string { return "git -C " + shellQuote(r) + " commit -m x" }, func(string) string { return t.TempDir() }},
 		{"two commits in one root", nil, func(string) string { return "git commit -m a && git commit -m b" }, func(r string) string { return r }},
 		{"a path with a space", func(string) string { return spaced },
 			func(r string) string { return `cd "` + r + `" && git commit -m x` }, func(string) string { return t.TempDir() }},
@@ -205,7 +205,7 @@ func TestPreTestsAWorktreeOfTheSameOrigin(t *testing.T) {
 	h.reply(runReply{0, "3 passed\n", nil})
 	gitIn(t, repo, "remote", "add", "origin", widgetsOrigin)
 	work, _ := forgeWorktree(t, repo, widgetsOrigin)
-	res := h.pre("git -C "+work+" commit -m x", t.TempDir())
+	res := h.pre("git -C "+shellQuote(work)+" commit -m x", t.TempDir())
 	if got := message(t, res, "PreToolUse"); got != passLine(work) {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, passLine(work))
 	}
@@ -218,7 +218,7 @@ func TestPreNamesTheCommonDirsAndOriginsWhenSkipping(t *testing.T) {
 	h, repo := projectHarness(t, testGate)
 	gitIn(t, repo, "remote", "add", "origin", widgetsOrigin)
 	work, clone := forgeWorktree(t, repo, gadgetsOrigin)
-	res := h.pre("git -C "+work+" commit -m x", t.TempDir())
+	res := h.pre("git -C "+shellQuote(work)+" commit -m x", t.TempDir())
 	want := "commit-test-gate: " + work + " skipped — other project (git-common-dir " + clone + " vs " + repo + "/.git; origin " +
 		gadgetsOrigin + " vs " + widgetsOrigin + ")"
 	if got := message(t, res, "PreToolUse"); got != want {
