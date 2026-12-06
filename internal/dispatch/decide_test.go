@@ -406,6 +406,53 @@ func TestDecidePushAnswerAfterReturned(t *testing.T) {
 	}
 }
 
+// A pushanswer row the classifier permitted carries {"answer":"permit"}: its failed start is
+// tried again as a push of the Vraag's SHA. Without that note, or with another one, a row of an
+// answer other than `push` never becomes a push.
+func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
+	tests := []struct {
+		name, verdict string
+		want          []string
+	}{
+		{"permit note", `{"answer":"permit"}`, []string{"push::"}},
+		{"no note", "", []string{"return:reason_start_failed:"}},
+		{"other note", `{"answer":"other"}`, []string{"return:reason_start_failed:"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := pushQuestion(t, "ja, push maar")
+			item7(&in).Comments[2].Rocket = true
+			addRows(&in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows",
+				Outcome: runs.StartFailed, Verdict: tt.verdict})
+			got := Decide(in)
+			if s := summary(got); !reflect.DeepEqual(s, tt.want) {
+				t.Fatalf("summary = %q, want %q", s, tt.want)
+			}
+			if tt.want[0] != "push::" {
+				return
+			}
+			if a := got[0]; a.PermitSHA != pushSHA || a.Attempt != 2 || a.TriggerKey != "pushanswer:71" ||
+				a.Worktree != pushWorktree || a.Branch != "issue-7-bouw-de-keten" {
+				t.Errorf("action = %+v, want attempt 2 of pushanswer:71 with the Vraag's SHA", a)
+			}
+		})
+	}
+}
+
+// The note counts only on a row of the same trigger key: a permit on another answer's row
+// permits nothing here.
+func TestPushTargetOfPermitNoteOfAnotherKey(t *testing.T) {
+	in := pushQuestion(t, "ja, push maar")
+	item7(&in).Comments[2].Rocket = true
+	addRows(&in,
+		runs.Row{ID: 8, Issue: 7, TriggerKey: "pushanswer:69", Command: "push-workflows", Outcome: runs.Handoff,
+			Verdict: `{"answer":"permit"}`},
+		runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows", Outcome: runs.StartFailed})
+	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{"return:reason_start_failed:"}) {
+		t.Fatalf("summary = %q, want the issue back", s)
+	}
+}
+
 // withAfter adds the after: field to the pusher Vraag, which is Comments[1] in pushQuestion.
 func withAfter(in *Input) {
 	c := &item7(in).Comments[1]
@@ -422,8 +469,7 @@ func TestDecidePushAnswer(t *testing.T) {
 		{"push", "push", func(*Input) {}, []string{"push::"}},
 		{"push with case and a full stop", " Push. ", func(*Input) {}, []string{"push::"}},
 		{"other answer", "gepushed", func(in *Input) { withAfter(in) }, []string{"push_recover::"}},
-		{"other answer without after", "gepushed", func(*Input) {},
-			[]string{"return:reason_pusher_no_after:cd " + pushWorktree + " && git push -u origin HEAD"}},
+		{"other answer without after", "gepushed", func(*Input) {}, []string{"push_recover::"}},
 		{"push after other answer", "push", func(in *Input) {
 			withAfter(in)
 			c := item7(in).Comments
@@ -465,7 +511,7 @@ func TestDecidePushAnswer(t *testing.T) {
 			if s := summary(got); !reflect.DeepEqual(s, tt.want) {
 				t.Fatalf("summary = %q, want %q", s, tt.want)
 			}
-			if len(tt.want) > 0 && tt.want[0] == "push_recover::" {
+			if tt.name == "other answer" {
 				a := got[0]
 				if a.PermitSHA != pushSHA || a.AnswerText != "gepushed" || a.After != "/lighthouse-write-pr 7" || a.Lane != "docs" ||
 					a.Worktree != pushWorktree || a.Branch != "issue-7-bouw-de-keten" || a.CommentID != 71 ||
@@ -511,6 +557,59 @@ func TestAJobCommentDoesNotAnswerAProtocolQuestion(t *testing.T) {
 				t.Errorf("resume planned = %v, want %v", resumed, tt.wantResume)
 			}
 		})
+	}
+}
+
+func TestPushAnswerWithoutAfterIsRecover(t *testing.T) {
+	got := Decide(pushQuestion(t, "gepusht"))
+	if len(got) != 1 || got[0].Kind != KindPushRecover || got[0].After != "" {
+		t.Fatalf("got %+v, want one push_recover with an empty After", got)
+	}
+}
+
+func TestPushAnswerExactPushStaysKindPush(t *testing.T) {
+	for _, ans := range []string{"push", "Push!", " PUSH. "} {
+		got := Decide(pushQuestion(t, ans))
+		if len(got) != 1 || got[0].Kind != KindPush || got[0].PermitSHA != pushSHA {
+			t.Errorf("answer %q: got %+v, want one push with the permit sha", ans, got)
+		}
+	}
+}
+
+// pushReply is a tick reaction (a pusher Vraag header, no session, sha) after the first answer,
+// followed by a second answer.
+func pushReply(t *testing.T) Input {
+	t.Helper()
+	in := pushQuestion(t, "gepusht")
+	item7(&in).Comments[2].Rocket = true
+	item7(&in).Comments = append(item7(&in).Comments,
+		Comment{ID: 72, Author: "lh-bot", URL: "https://example.test/c/72", CreatedAt: "2026-10-31T11:35:00Z",
+			Body: "🤖 Vraag\nsha: " + pushSHA + "\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\nvraag: https://example.test/c/70\n\nNog niet gepusht."},
+		Comment{ID: 73, Author: "owner", CreatedAt: "2026-10-31T11:40:00Z", Body: "nu wel"})
+	return in
+}
+
+func TestPushReplyIsOpenQuestion(t *testing.T) {
+	got := Decide(pushReply(t))
+	if len(got) != 1 || got[0].Kind != KindPushRecover || got[0].TriggerKey != "pushanswer:73" {
+		t.Fatalf("got %+v, want one push_recover with trigger key pushanswer:73", got)
+	}
+}
+
+func TestPushRecoverCarriesStepAndQuestionURL(t *testing.T) {
+	in := pushQuestion(t, "gepusht")
+	c := &item7(&in).Comments[1]
+	c.URL = "https://example.test/c/70"
+	c.Body = strings.Replace(c.Body, "\nbranch:", "\nstep: actionlint\nbranch:", 1)
+	got := Decide(in)
+	if len(got) != 1 || got[0].Step != "actionlint" || got[0].QuestionURL != "https://example.test/c/70" {
+		t.Fatalf("got %+v, want Step actionlint and the Vraag URL", got)
+	}
+	in = pushReply(t)
+	item7(&in).Comments[3].Body = strings.Replace(item7(&in).Comments[3].Body, "\nbranch:", "\nstep: actionlint\nbranch:", 1)
+	got = Decide(in)
+	if len(got) != 1 || got[0].Step != "actionlint" || got[0].QuestionURL != "https://example.test/c/70" {
+		t.Fatalf("reply: got %+v, want the original Vraag URL from the vraag field", got)
 	}
 }
 
@@ -746,6 +845,24 @@ func TestRepairResumesHandoffSession(t *testing.T) {
 	}
 	if strings.Contains(a.Prompt, repairDiff) {
 		t.Errorf("prompt %q carries the diff", a.Prompt)
+	}
+	if strings.Contains(a.Prompt, protocol.Heading("prompt_pusher_repair_roborev", "nl")) {
+		t.Errorf("prompt %q of a policy Herstel tells the run to run roborev", a.Prompt)
+	}
+}
+
+// A Herstel on a red roborev step (a skip, or no record) tells the resumed run to review the
+// range with roborev before its new handoff: committing alone mends nothing there (#551).
+func TestRepairOnRoborevTellsTheRunToReview(t *testing.T) {
+	in := repairInput(t)
+	post := &item7(&in).Comments[len(item7(&in).Comments)-1]
+	post.Body = strings.Replace(post.Body, "step: policy", "step: roborev", 1)
+	got := startsOrReturns(Decide(in))
+	if len(got) != 1 || got[0].Kind != KindResume {
+		t.Fatalf("actions %+v, want one resume", got)
+	}
+	if want := protocol.Heading("prompt_pusher_repair_roborev", "nl"); !strings.Contains(got[0].Prompt, want) {
+		t.Errorf("prompt %q lacks %q", got[0].Prompt, want)
 	}
 }
 
@@ -1130,7 +1247,7 @@ func TestPushAnswerRowRetryKeepsWorktreeAndPermit(t *testing.T) {
 // cause+"_ceiling" that no heading names falls to needs_hands.
 func TestReturnLabelKeyTable(t *testing.T) {
 	want := map[string]string{
-		"reason_needs_brainstorm": "needs_shaping", "reason_interactive": "needs_decision",
+		"reason_needs_brainstorm": "needs_mind", "reason_interactive": "needs_mind",
 		"reason_skill_missing": "needs_hands", "reason_not_allowed": "needs_hands", "reason_bad_handoff": "needs_hands",
 		"reason_state_lost": "needs_hands", "reason_start_failed": "needs_hands", "reason_own_work": "needs_hands",
 		"reason_workplace_gone": "needs_hands", "reason_pr_closed": "needs_hands", "reason_pr_draft": "needs_hands",
@@ -1196,7 +1313,7 @@ func needsHands(in *Input) {
 // even the start of a new issue or the fix-pr start of a red PR. Dropping the needs_* check in
 // decideIssue gives the start back; dropping KindToDo gives no action.
 func TestDecideNeedsLabelNoRunMovesToToDo(t *testing.T) {
-	for _, label := range []string{"needs_shaping", "needs_decision", "needs_hands", "needs_testing"} {
+	for _, label := range []string{"needs_mind", "needs_hands"} {
 		t.Run(label, func(t *testing.T) {
 			in := loadInput(t, "new-issue-start")
 			item7(&in).Labels, in.Repos[0].Labels = []string{label}, testLabels
@@ -1243,9 +1360,9 @@ func TestDecideNeedsLabelNoNewStart(t *testing.T) {
 	if got := kinds(Decide(in)); !reflect.DeepEqual(got, []Kind{KindStart}) {
 		t.Fatalf("unlabelled: %v, want a start (fixture premise)", got)
 	}
-	item7(&in).Labels, in.Repos[0].Labels = []string{"needs_shaping"}, testLabels
+	item7(&in).Labels, in.Repos[0].Labels = []string{"needs_mind"}, testLabels
 	if got := kinds(Decide(in)); !reflect.DeepEqual(got, []Kind{KindToDo}) {
-		t.Errorf("needs_shaping: %v, want one todo and no start", got)
+		t.Errorf("needs_mind: %v, want one todo and no start", got)
 	}
 }
 
@@ -1300,7 +1417,7 @@ func TestDecideUnparkWithoutLabel(t *testing.T) {
 // A To do item a human holds with a needs_* or blocked_external label is never unparked: the
 // todo of Task 4 would move it back, every tick. Dropping heldByHuman in unparkToDo turns this red.
 func TestDecideUnparkSkipsNeedsLabel(t *testing.T) {
-	for _, label := range []string{"needs_shaping", "needs_decision", "needs_hands", "needs_testing", "blocked_external"} {
+	for _, label := range []string{"needs_mind", "needs_hands", "blocked_external"} {
 		in := unparkInput(t)
 		item7(&in).Labels = []string{"blocked_issue", label}
 		if got := Decide(in); len(got) != 0 {
@@ -1506,6 +1623,86 @@ func TestDecideUsageParkMarkerGone(t *testing.T) {
 	}
 }
 
+// pushedInput is the base of the tests of a manual push (spec §4): the pusher's Vraag 70 is the
+// last turn, nobody answered it, push row 9 of the handoff in comment 63 closed on it as a
+// question, and Prepare found origin holding the Vraag's sha (PushedQuestion 70).
+func pushedInput(t *testing.T) Input {
+	t.Helper()
+	in := pushQuestion(t, "")
+	item7(&in).Comments = item7(&in).Comments[:2]
+	in.Repos[0].History = append(in.Repos[0].History, closedPushRow(9, 63, onDay(11, 5), runs.Question, ""))
+	item7(&in).PushedQuestion = 70
+	return in
+}
+
+// hasPushedKey reports whether an action of got carries a pushed:<id> trigger key.
+func hasPushedKey(got []Action) bool {
+	return slices.ContainsFunc(got, func(a Action) bool { return strings.HasPrefix(a.TriggerKey, "pushed:") })
+}
+
+// A Vraag whose sha origin holds starts the pusher once under pushed:<id>, with the worktree and
+// branch of the Vraag and without a permit: the tick never gives the permission a human answer
+// gives. Without PushedQuestion the same issue starts nothing.
+func TestPushedQuestionStartsPusherWithoutPermit(t *testing.T) {
+	got := Decide(pushedInput(t))
+	want := []Action{{Kind: KindPush, Repo: "o/r", Issue: 7, Trigger: "pushed", TriggerKey: "pushed:70", Attempt: 1,
+		Command: "push-workflows", Worktree: pushWorktree, Branch: "issue-7-bouw-de-keten", CommentID: 70, Language: "nl"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	in := pushedInput(t)
+	item7(&in).PushedQuestion = 0
+	if got := Decide(in); hasPushedKey(got) || slices.ContainsFunc(got, func(a Action) bool { return a.Kind == KindPush }) {
+		t.Errorf("without PushedQuestion: %+v, want no push", got)
+	}
+}
+
+// The start holds only for the open Vraag origin holds: a spent key (no loop), an answer of a
+// human after the Vraag, an open run, the pusher off, a later turn or another Vraag start nothing.
+func TestPushedNothingWhen(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*Input)
+	}{
+		{"key spent", func(in *Input) {
+			in.Repos[0].History = append(in.Repos[0].History, runs.Row{ID: 10, Issue: 7, Trigger: "answer",
+				TriggerKey: "pushed:70", Attempt: 1, Command: cmdPush, StartedAt: onDay(11, 20), Outcome: runs.Handoff})
+		}},
+		{"answer of a human after the Vraag", func(in *Input) {
+			item7(in).Comments = append(item7(in).Comments,
+				Comment{ID: 71, Author: "owner", CreatedAt: "2026-10-31T11:30:00Z", Body: "even wachten"})
+		}},
+		{"open run", func(in *Input) {
+			in.Repos[0].History = append(in.Repos[0].History, runs.Row{ID: 10, Issue: 7, SessionID: "s2", Mode: modeStart,
+				Trigger: triggerHandoff, TriggerKey: "handoff:99", Attempt: 1, Command: "/lighthouse-start-issue 7",
+				StartedAt: onDay(11, 40), Open: true})
+		}},
+		// settle closes this push row in the same tick (its PR merged), so next still runs and sees
+		// it open in the history.
+		{"run that settle closes in this tick", func(in *Input) {
+			row := closedPushRow(10, 63, onDay(11, 40), "", pushSHA)
+			row.Open = true
+			in.Repos[0].History = append(in.Repos[0].History, row)
+			addPR(in, forge.PR{Number: 12, State: "MERGED", HeadRef: "issue-7-bouw-de-keten", MergedAt: onDay(11, 50)})
+		}},
+		{"workflow push off", func(in *Input) { in.Repos[0].WorkflowPush = false }},
+		{"Vraag not the last turn", func(in *Input) {
+			item7(in).Comments = append(item7(in).Comments,
+				Comment{ID: 72, Author: "lh-bot", CreatedAt: "2026-10-31T11:40:00Z", Body: "🤖 Teruggegeven\nreason: x"})
+		}},
+		{"another Vraag", func(in *Input) { item7(in).PushedQuestion = 69 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := pushedInput(t)
+			tt.mutate(&in)
+			if got := Decide(in); hasPushedKey(got) {
+				t.Errorf("got %+v, want no pushed: start", got)
+			}
+		})
+	}
+}
+
 // eventTime is an RFC 3339 time of the fixtures, for the EventAt of an action.
 func eventTime(t *testing.T, s string) time.Time {
 	t.Helper()
@@ -1627,6 +1824,49 @@ func TestDecideNoteDoneForOpenDoneRun(t *testing.T) {
 	}
 }
 
+// A pushed:<id> row is a push row like push:<id>: a failed start gets its second attempt from the
+// Vraag (pushAgain), not a reason_start_failed, and still without a permit; a Herstel round after
+// it counts toward maxRepairRuns (repairRounds), and the Herstel finds the run that wrote the
+// handoff through it (handoffRunBefore).
+func TestPushedKeysKnownEverywhere(t *testing.T) {
+	t.Run("second attempt", func(t *testing.T) {
+		in := pushedInput(t)
+		item7(&in).PushedQuestion = 0 // the last row is the failed start, so Prepare reads nothing
+		item7(&in).Comments[1].Rocket = true
+		row := failedPush(10, "pushed:70", onDay(11, 31))
+		row.Trigger = "answer"
+		in.Repos[0].History = append(in.Repos[0].History, row)
+		got := Decide(in)
+		want := []Action{{Kind: KindPush, Repo: "o/r", Issue: 7, Trigger: "pushed", TriggerKey: "pushed:70", Attempt: 2,
+			Command: "push-workflows", Worktree: pushWorktree, Branch: "issue-7-bouw-de-keten", CommentID: 70, Language: "nl"}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("got  %+v\nwant %+v", got, want)
+		}
+	})
+	t.Run("repair rounds", func(t *testing.T) {
+		in := repairInput(t)
+		pushed := closedPushRow(3, 70, onDay(10, 50), runs.Handoff, "")
+		pushed.TriggerKey = "pushed:70"
+		addRows(&in, closedPushRow(1, 50, onDay(10, 10), runs.Handoff, ""), pushed)
+		want := []string{"return:reason_pusher_red_ceiling:" + pushCommand(pushWorktree)}
+		if s := summary(startsOrReturns(Decide(in))); !reflect.DeepEqual(s, want) {
+			t.Errorf("summary = %q, want %q", s, want)
+		}
+	})
+	t.Run("handoff run", func(t *testing.T) {
+		in := repairInput(t)
+		cs := item7(&in).Comments
+		question := Comment{ID: 70, Author: "lh-bot", CreatedAt: "2026-10-31T11:02:00Z",
+			Body: "🤖 Vraag\nsha: " + pushSHA + "\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\n\nRode stap: zizmor"}
+		item7(&in).Comments = append(cs[:len(cs)-1:len(cs)-1], question, cs[len(cs)-1])
+		h := in.Repos[0].History
+		h[len(h)-1].TriggerKey = "pushed:70"
+		if s := summary(startsOrReturns(Decide(in))); !reflect.DeepEqual(s, []string{"resume::"}) {
+			t.Errorf("summary = %q, want the resume of the handoff run", s)
+		}
+	})
+}
+
 // A push row runs no session: an open push-workflows or merge: row never gets a note_done.
 func TestDecideNoNoteDoneForPushRow(t *testing.T) {
 	for _, key := range []string{"push:63", "merge:12:abc123"} {
@@ -1634,6 +1874,25 @@ func TestDecideNoNoteDoneForPushRow(t *testing.T) {
 		row5(&in).TriggerKey = key
 		if got := noteDones(Decide(in)); len(got) != 0 {
 			t.Errorf("%s: note_done = %+v, want none for a push row", key, got)
+		}
+	}
+}
+
+// heldByHuman looks at needs_mind, needs_hands and blocked_external; blocked_issue alone is the
+// tick's own label and no human holds it.
+func TestHeldByHuman(t *testing.T) {
+	for _, tt := range []struct {
+		labels []string
+		want   bool
+	}{
+		{[]string{"needs_mind"}, true},
+		{[]string{"needs_hands"}, true},
+		{[]string{"blocked_external"}, true},
+		{[]string{"blocked_issue"}, false},
+		{nil, false},
+	} {
+		if got := heldByHuman(tt.labels, testLabels); got != tt.want {
+			t.Errorf("heldByHuman(%v) = %v, want %v", tt.labels, got, tt.want)
 		}
 	}
 }

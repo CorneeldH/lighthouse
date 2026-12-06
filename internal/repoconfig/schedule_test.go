@@ -121,3 +121,26 @@ func TestLoadScheduleAcceptsMapPlanned(t *testing.T) {
 		t.Errorf("job = %q", r.Schedules[0].Job)
 	}
 }
+
+func TestScheduleAcceptsArchitectureScan(t *testing.T) {
+	// Fails if architecture-scan is missing from scheduleJobs: its schedule would not load.
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"architecture-scan\"\njob = \"architecture-scan\"\ncron = \"0 5 1 * *\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Schedules[0].Job != "architecture-scan" {
+		t.Errorf("job = %q", r.Schedules[0].Job)
+	}
+}
+
+func TestScheduleJobMeasureRecovery(t *testing.T) {
+	// Fails if measure-recovery is missing from scheduleJobs: its schedule would not load. The
+	// params stay untyped here; the job validates days (internal/scheduled/measurerecovery).
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"recovery\"\njob = \"measure-recovery\"\ncron = \"0 3 * * *\"\n\n[schedule.params]\ndays = 45\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := r.Schedules[0]; s.Job != "measure-recovery" || s.Params["days"] != int64(45) {
+		t.Errorf("schedule = %+v", s)
+	}
+}

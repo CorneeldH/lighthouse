@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 // minimalTOML is MINIMAL_TOML of tests/pack/python/_testkit.py.
@@ -312,7 +314,7 @@ func TestUnitsFixture(t *testing.T) {
 	}
 	var files []string
 	for _, dir := range dirs {
-		found, err := filepath.Glob(filepath.Join(dir, "*.json"))
+		found, err := dirglob.Glob(dir, "*.json")
 		if err != nil {
 			t.Fatal(err)
 		}

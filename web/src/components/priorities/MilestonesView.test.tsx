@@ -44,13 +44,12 @@ const iss = (
   title: `title-${number}`,
   url: `https://forge/${number}`,
   status: 'To do',
-  label: '',
+  labels: [],
   open_question: false,
-  needs_label: false,
   prio_weight: 0,
   factor: 0,
   blocked_by: by.length ? by.map(([r, i]) => ({ repo: r, issue: i })) : null,
-  ...(ms === null ? {} : { milestone: { number: ms, state: 'open', title: `M${ms}` } }),
+  ...(ms === null ? {} : { milestone: { number: ms, state: 'open', title: `M${ms}`, url: `u-m${ms}` } }),
   ...extra,
 })
 const ms = (number: number, done: number, open: number, description = ''): Milestone => ({
@@ -59,6 +58,7 @@ const ms = (number: number, done: number, open: number, description = ''): Miles
   done,
   open,
   description,
+  url: `u-m${number}`,
   closed: [],
 })
 const repo = (slug: string, issues: Issue[], milestones: Milestone[]): Repo => ({ slug, issues, milestones })
@@ -93,14 +93,14 @@ describe('MilestonesView', () => {
     expect(within(row(`${A}#m1`)).getByText(/· 2 outside blockers$/)).toBeTruthy()
   })
 
-  it('draws one block per issue grouped by state: done, needs human, active, ready, needs shaping, blocked', () => {
+  it('draws one block per issue grouped by state: done, needs hands, active, ready, needs mind', () => {
     const r = repo(
       A,
       [
         iss(1, 1, [[A, 2]]),
-        iss(2, 1, [], { label: 'needs_shaping' }),
+        iss(2, 1, [], { labels: ['needs_mind'] }),
         iss(3, 1),
-        iss(4, 1, [], { status: 'In progress', open_question: true }),
+        iss(4, 1, [], { status: 'In progress', labels: ['needs_hands'] }),
         iss(5, 1, [], { status: 'In progress' }),
       ],
       [{ ...ms(1, 1, 5), closed: [{ number: 9, title: 'c9', url: 'u9' }] }],
@@ -110,24 +110,33 @@ describe('MilestonesView', () => {
       blocks(`${A}#m1`).map((b) => [b.getAttribute('data-state'), b.title]),
     ).toEqual([
       ['done', '9 c9'],
-      ['needs_human', '4 title-4'],
+      ['needs_hands', '4 title-4'],
       ['active', '5 title-5'],
       ['ready', '3 title-3'],
-      ['needs_shaping', '2 title-2'],
-      ['blocked', '1 title-1'],
+      ['ready', '1 title-1'],
+      ['needs_mind', '2 title-2'],
     ])
   })
 
-  it('draws a needs_shaping block as a dashed shape and a needs_human block as stripes', () => {
+  it('draws a needs_mind block as a dashed shape and a needs_hands block as stripes', () => {
     view([
-      repo(A, [iss(1, 1, [], { label: 'needs_shaping' }), iss(2, 1, [], { status: 'In progress', open_question: true })], [ms(1, 0, 2)]),
+      repo(A, [iss(1, 1, [], { labels: ['needs_mind'] }), iss(2, 1, [], { status: 'In progress', labels: ['needs_hands'] })], [ms(1, 0, 2)]),
     ])
-    const [human, shaping] = blocks(`${A}#m1`)
-    expect(human.getAttribute('data-state')).toBe('needs_human')
-    expect(human.className).toContain('lh-stripe')
-    expect(shaping.getAttribute('data-state')).toBe('needs_shaping')
-    expect(shaping.style.outline).toBe('1.5px dashed var(--foreground)')
+    const [hands, mind] = blocks(`${A}#m1`)
+    expect(hands.getAttribute('data-state')).toBe('needs_hands')
+    expect(hands.className).toContain('lh-stripe')
+    expect(mind.getAttribute('data-state')).toBe('needs_mind')
+    expect(mind.style.outline).toBe('1.5px dashed var(--foreground)')
     expect(blocks(`${A}#m1`).every((x) => !x.hasAttribute('data-needs-human'))).toBe(true)
+  })
+
+  it('links the row title to the milestone url, and shows plain text when the url is empty', () => {
+    view([repo(A, [], [ms(1, 0, 0), { ...ms(2, 0, 0), url: '' }])])
+    const link = within(row(`${A}#m1`)).getByRole('link', { name: 'M1' })
+    expect(link.getAttribute('href')).toBe('u-m1')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(within(row(`${A}#m2`)).queryByRole('link', { name: 'M2' })).toBeNull()
+    expect(within(row(`${A}#m2`)).getByText('M2')).toBeTruthy()
   })
 
   it('opens the issue url in a new tab on click', () => {
@@ -200,12 +209,20 @@ describe('MilestonesView', () => {
     expect(within(row(`${A}#m2`)).getByTestId('outside-col').className).toBe(col.className)
   })
 
-  it('lists the open issues after "to do:" in block order, without outside blockers', () => {
+  it('has no "to do:" line while the blocks carry their numbers', () => {
+    const r = repo(A, [iss(1, 1), iss(2, 1)], [ms(1, 0, 2)])
+    view([r])
+    expect(blocks(`${A}#m1`).map((b) => b.textContent)).toEqual(['1', '2'])
+    expect(within(row(`${A}#m1`)).queryByTestId('todo-list')).toBeNull()
+  })
+
+  it('lists the open issues after "to do:" in block order, without outside blockers, once the blocks are too narrow for a number', () => {
     const r = repo(
       A,
       [iss(1, null), iss(2, 1, [[A, 1]]), iss(3, 1), iss(4, 1, [[A, 3]])],
       [ms(1, 0, 3)],
     )
+    barWidth = 60
     view([r])
     const list = within(row(`${A}#m1`)).getByTestId('todo-list')
     expect(list.textContent).toBe('to do:324')

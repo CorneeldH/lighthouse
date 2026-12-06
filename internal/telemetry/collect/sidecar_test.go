@@ -78,3 +78,24 @@ func TestStateDirFallback(t *testing.T) {
 		}
 	}
 }
+
+// Red when ReadSidecar skips the run sidecar, or returns the two files unsorted: PickObservation
+// takes the first observation in a window, so file order would pick the wrong one.
+func TestReadSidecarMergesRunSidecarByTime(t *testing.T) {
+	dir := t.TempDir()
+	top := Observation{At: at(2), LighthouseVersion: "1.1", PackVersion: "p2"}
+	run := Observation{At: at(1), LighthouseVersion: "1.0", PackVersion: "p1"}
+	if err := AppendSidecar(dir, "s1", top); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendRunSidecar(dir, "s1", run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "runs", "s1", "observations.json")); err != nil {
+		t.Fatalf("run sidecar not at runs/s1/observations.json: %v", err)
+	}
+	got, err := ReadSidecar(dir, "s1")
+	if err != nil || len(got) != 2 || got[0] != run || got[1] != top {
+		t.Fatalf("got %+v, err %v", got, err)
+	}
+}

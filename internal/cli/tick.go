@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
+	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
@@ -162,6 +164,22 @@ func newTickCommand() *cobra.Command {
 	return cmd
 }
 
+// tickLockPath is $XDG_RUNTIME_DIR/lighthouse/tick.lock, with its directory made.
+func tickLockPath(getenv func(string) string) (string, error) {
+	runtime := getenv("XDG_RUNTIME_DIR")
+	if runtime == "" {
+		return "", errors.New("tick: XDG_RUNTIME_DIR is not set: cannot take tick.lock")
+	}
+	if !filepath.IsAbs(runtime) {
+		return "", errors.New("tick: XDG_RUNTIME_DIR is not an absolute path: cannot take tick.lock")
+	}
+	dir := filepath.Join(runtime, "lighthouse")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("tick: %w", err)
+	}
+	return filepath.Join(dir, "tick.lock"), nil
+}
+
 // tick takes tick.lock, loads the repos of host.toml, opens the forge of each with its own token
 // (openForges) and skips, loudly, each one that does not load, shares its slug, is not
 // dispatchable, has no forge or whose gather fails; the others get gatherRepo, the gathered ones
@@ -171,18 +189,11 @@ func newTickCommand() *cobra.Command {
 // not an error. At least one skip, failed action, unsaved run view or failed cleanup returns
 // errSilent: the reasons are already on errOut.
 func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) error {
-	runtime := env.Getenv("XDG_RUNTIME_DIR")
-	if runtime == "" {
-		return errors.New("tick: XDG_RUNTIME_DIR is not set: cannot take tick.lock")
+	lockPath, err := tickLockPath(env.Getenv)
+	if err != nil {
+		return err
 	}
-	if !filepath.IsAbs(runtime) {
-		return errors.New("tick: XDG_RUNTIME_DIR is not an absolute path: cannot take tick.lock")
-	}
-	dir := filepath.Join(runtime, "lighthouse")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("tick: %w", err)
-	}
-	lock, err := flock.TryLock(filepath.Join(dir, "tick.lock"))
+	lock, err := flock.TryLock(lockPath)
 	if errors.Is(err, flock.ErrHeld) {
 		_, _ = fmt.Fprintln(errOut, "lighthouse: previous tick still running")
 		return nil
@@ -254,7 +265,8 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 		}
 		checked = append(checked, checkedRepo{repo: repo, pre: *pre})
 		if in != nil {
-			gathered = append(gathered, gatheredRepo{repo: repo, in: *in, fp: fp})
+			// A push by hand that could not be checked must be checked again: no saved fingerprint.
+			gathered = append(gathered, gatheredRepo{repo: repo, in: *in, fp: fp, hold: pre.PushedIncomplete})
 		}
 	}
 	planFailed := planSchedules(ctx, env, st.DB, cfg, ticked, gathered, errOut)
@@ -269,6 +281,14 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	// The transcripts of runs go first: the sweeps remove the workspaces and mirrors they come from.
 	// A failed collection does not hold the sweeps back (see collectRuns).
 	if collectRuns(ctx, env, st.DB, cfg, loadedRepos(loaded), errOut) {
+		failed = true
+	}
+	// A failed step never holds the sweeps back either: it only turns the tick red.
+	tel, err := hostconfig.LoadTelemetry(env.HostToml)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: version change: %s\n", oneLine(err))
+		failed = true
+	} else if proposeVersionChanges(ctx, env, st.DB, tel, loadedRepos(loaded), ticked, errOut) {
 		failed = true
 	}
 	if sweepRepos(ctx, env, st.DB, cfg, ticked, checked, errOut) {
@@ -334,8 +354,8 @@ func oneLine(err error) string {
 }
 
 // gatheredRepo is a repo whose full gather ran in this tick, with its precheck fingerprint.
-// hold keeps its tick state from being saved: its planner failed, so the next tick must gather
-// again.
+// hold keeps its tick state from being saved: its planner failed, or a push by hand could not be
+// checked (dispatch.Pre.PushedIncomplete), so the next tick must gather again.
 type gatheredRepo struct {
 	repo repoconfig.Repo
 	in   dispatch.RepoInput
@@ -584,21 +604,34 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		Remote:       scheduledRemote(env, dir, repos),
 		RoundLimit:   func(slug string) string { return repos[slug].Controller.AtRoundLimit },
 		Labels:       func(slug string) repoconfig.Labels { return repos[slug].Labels },
+		Experiments:  declaredExperiments(repos),
 		StateDir:     dir,
 		MarkerDir:    markerDirs[0],
 		RemoveMarker: func(session, key string) error {
 			return env.removeMarker(ctx, cfg, markerDirs, markerNode[session], session, key)
 		},
-		MaxWait:     cfg.MaxWait,
-		Now:         env.now,
-		NewSession:  runs.NewSessionID,
-		Log:         prefixed{errOut},
-		Getenv:      env.Getenv,
-		TokenEnv:    func(slug string) string { return tokenEnvName(repos[slug]) },
-		TokenEnvs:   tokenEnvs(cfg),
-		StartPusher: env.startPusher(dir),
+		MaxWait:        cfg.MaxWait,
+		Now:            env.now,
+		NewSession:     runs.NewSessionID,
+		Log:            prefixed{errOut},
+		Getenv:         env.Getenv,
+		TokenEnv:       func(slug string) string { return tokenEnvName(repos[slug]) },
+		TokenEnvs:      tokenEnvs(cfg),
+		StartPusher:    env.startPusher(dir),
+		ClassifyAnswer: env.lazyClassifier(),
 	}, actions)
 	return res, nil
+}
+
+// declaredExperiments are the [[experiment]] declarations of every served repo, in slug order.
+func declaredExperiments(repos map[string]repoconfig.Repo) []experiment.Declared {
+	var out []experiment.Declared
+	for _, slug := range slices.Sorted(maps.Keys(repos)) {
+		for _, e := range repos[slug].Experiments {
+			out = append(out, experiment.Declared{Repo: slug, Experiment: e})
+		}
+	}
+	return out
 }
 
 // removeMarker removes the resume marker of session while its key is key: on node (DELETE
@@ -664,9 +697,11 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 // prepare is the board half of a gather: the open runs, the branch of each issue's last run,
 // and the board with the PRs of those branches. The To do marks of the last precheck spare the
 // comment reads of unchanged To do items (dispatch.ToDoProbe); with save, prepare saves the
-// marks when they changed, so the next precheck reads none on an unchanged board.
+// marks when they changed, so the next precheck reads none on an unchanged board. The issues
+// whose last run is a push row closed on a question (dispatch.PushQuestionRows) get their
+// PushedQuestion; a forge error there is a line on errOut and Pre.PushedIncomplete.
 func prepare(ctx context.Context, db *sql.DB, cfg hostconfig.Dispatch, rf repoForge, repo repoconfig.Repo,
-	save bool, now time.Time) (dispatch.Pre, error) {
+	save bool, now time.Time, errOut io.Writer) (dispatch.Pre, error) {
 	open, err := runs.Open(ctx, db, repo.Slug)
 	if err != nil {
 		return dispatch.Pre{}, err
@@ -679,8 +714,10 @@ func prepare(ctx context.Context, db *sql.DB, cfg hostconfig.Dispatch, rf repoFo
 	if err != nil {
 		return dispatch.Pre{}, err
 	}
-	probe := dispatch.ToDoProbe{Known: state.ToDo, TokenLogin: rf.who, Trust: dispatch.NewTrust(rf.Forge, cfg.AnswerPermissions)}
-	pre, err := dispatch.Prepare(ctx, rf.Forge, repo, open, dispatch.IssueBranches(history), probe)
+	probe := dispatch.ToDoProbe{Known: state.ToDo, TokenLogin: rf.who, Trust: dispatch.NewTrust(rf.Forge, cfg.AnswerPermissions),
+		Log: errOut}
+	pre, err := dispatch.Prepare(ctx, rf.Forge, repo, open, dispatch.IssueBranches(history),
+		dispatch.PushQuestionRows(history), probe)
 	if err != nil {
 		return dispatch.Pre{}, err
 	}
@@ -701,7 +738,7 @@ func measuredPre(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 	if err := adopt(ctx, env, db, cfg, repo, errOut); err != nil {
 		return dispatch.Pre{}, err
 	}
-	pre, err := prepare(ctx, db, cfg, rf, repo, true, env.now())
+	pre, err := prepare(ctx, db, cfg, rf, repo, true, env.now(), errOut)
 	if err != nil {
 		return dispatch.Pre{}, err
 	}
@@ -875,7 +912,7 @@ func (m *runProbe) transcript(ctx context.Context, r runs.OpenRun) (t *workplace
 func decideInput(env tickEnv, cfg hostconfig.Dispatch, repos []dispatch.RepoInput, brake *dispatch.Brake) dispatch.Input {
 	return dispatch.Input{Now: env.now(), Night: cfg.Night, Repos: repos, Brake: brake,
 		MaxWait: dispatch.Duration(cfg.MaxWait), MaxRuntime: dispatch.Duration(cfg.MaxRuntime),
-		ProfileNodes: profileNodes(cfg)}
+		ProfileNodes: profileNodes(cfg), TranscriptURL: cfg.TranscriptURL}
 }
 
 // profileNodes maps each profile that names a node to that node's node_id; nil when none

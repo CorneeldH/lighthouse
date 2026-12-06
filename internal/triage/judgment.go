@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
@@ -107,7 +109,7 @@ func CheckRouteSkill(dir string) error {
 // installed plugin, whose project entry matches projectDir. warning is non-empty when the plugin
 // is missing; the result never fails on one unreadable SKILL.md (it is left out).
 func Catalog(skillDir, projectDir, pluginsFile string) (skills []Skill, warning string, err error) {
-	repoPaths, err := filepath.Glob(filepath.Join(skillDir, ".claude", "skills", "*", "SKILL.md"))
+	repoPaths, err := dirglob.Glob(skillDir, ".claude/skills/*/SKILL.md")
 	if err != nil {
 		return nil, "", err
 	}
@@ -123,7 +125,7 @@ func Catalog(skillDir, projectDir, pluginsFile string) (skills []Skill, warning 
 	if install == "" {
 		return skills, warning, nil
 	}
-	pluginPaths, err := filepath.Glob(filepath.Join(install, "skills", "*", "SKILL.md"))
+	pluginPaths, err := dirglob.Glob(install, "skills/*/SKILL.md")
 	if err != nil {
 		return nil, "", err
 	}
@@ -333,9 +335,19 @@ func checkRoute(j *Judgment, raw rawJudgment, f Facts, c Context) error {
 	case raw.Sub != sub:
 		return invalid("field sub %q does not match route_line sub %q", raw.Sub, sub)
 	}
-	for _, l := range []string{c.Labels.NeedsShaping, c.Labels.NeedsDecision} {
+	for _, l := range []string{c.Labels.NeedsMind} {
 		if l != "" && slices.Contains(f.Labels, l) && sub != "c" {
 			return invalid("the issue carries %s, so the route must be 4c, not %d%s", l, gate, sub)
+		}
+	}
+	// A needs_mind issue with an open blocker routes to 4c and says so: Go adds what the model left out.
+	if open := issuestate.OpenBlockers(f.Blockers); sub == "c" && len(open) > 0 && c.Labels.NeedsMind != "" && slices.Contains(f.Labels, c.Labels.NeedsMind) {
+		var refs []string
+		for _, n := range open {
+			refs = append(refs, "#"+strconv.Itoa(n))
+		}
+		if want := "blocker " + strings.Join(refs, ", ") + " open"; !strings.Contains(m[5], want) {
+			raw.RouteLine += " — " + want
 		}
 	}
 	qs, err := checkQuestions(raw.DesignQuestions, sub == "c")

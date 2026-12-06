@@ -155,7 +155,12 @@ head-SHA, zonder commit-titel en zonder branch-opruiming. Gaat de merge door, da
 
 **De workflow-push.** Raakt een branch `.github/workflows/`, dan pusht een run niet: GitHub weigert dat
 met het token van tick, en een run krijgt nooit een token met `workflow`-scope
-(`workflow-push-gate` blokkeert zo'n `git push` in een controller-run). De run draait roborev over de
+(`workflow-push-gate` blokkeert zo'n `git push` in een controller-run). Alleen de eigen wijziging van de
+branch telt: commits die al op `origin/<default>` staan niet, en een pad uit de netto diff alleen als
+`HEAD` er ook verschilt van de merge-base met `origin/<default>` (de main die de branch het laatst
+binnenhaalde). Een merge van main die alleen de workflows van main
+binnenbrengt (de update-merge van fix-pr) pusht de run dus zelf; een eigen workflow-wijziging naast die
+merge, of een conflict dat anders dan main is opgelost, telt wel. De run draait roborev over de
 ongepushte range en post een 🤖 Handoff met `next: push-workflows` (en, zolang er nog geen PR is,
 `after: /lighthouse-write-pr <nr>` en de `roborev:`-regel van `lighthouse roborev-gate body-line
 --push`). `Judge` kent `push-workflows` als eigen verdict; het staat niet in de lijst van
@@ -186,6 +191,12 @@ slash-commando's.
   De pusher werkt in een eigen bare kloon (`<state>/push/<owner>/<name>.git`) onder een `flock`
   en leest de worktree van de run alleen met `rev-parse` en `status`, met een eigen git-dir. Ontbreekt
   `bwrap`, `actionlint` of `zizmor` op `PATH`, dan is de stap rood met `COULD NOT CHECK`, nooit groen.
+  **Al gepusht.** Bevat `origin/<branch>` de SHA al, ook onder een merge die iemand met de hand
+  pushte, dan is de fast-forward groen en vervalt de roborev-eis: er valt niets te pushen. Na de
+  rem stopt de vloer daar. Policy, lint, review en `git push` vallen weg, en de pusher sluit zoals na
+  een eigen push (de handoff of de push-notitie van *De uitkomst*). De rij noteert de SHA, zodat
+  de merge door de pusher hem kent. Voor elke SHA die de pusher zelf pusht, draaien vloer, policy,
+  `actionlint` en `zizmor` altijd.
 - **De review.** Workflows die alleen `schedule` hebben, of `push` op precies de default branch, zijn
   post-merge en gaan na de vloer zonder review. Al het andere is pre-merge (ook `workflow_dispatch` en
   `workflow_call`) en gaat eerst langs de reviewers van `[dispatch.workflow_push]`. Met `review =
@@ -193,6 +204,46 @@ slash-commando's.
   unaniem `approve` komt de Vraag. Met `"enforce"` pusht de pusher alleen als elke reviewer `approve` geeft;
   een `reject`, ongeldige JSON, een time-out of een exit ≠ 0 telt als `reject`. Minder dan twee
   reviewers met een eigen onderwerp keurt nooit goed.
+- **De intent-toets (#551).** Vóór de security-review kijkt de pusher of een pre-merge wijziging
+  zonder toestemming in de klasse *intent* valt. Dat geldt als elke toegevoegde of gewijzigde
+  workflow (een verwijderde telt niet) aan vijf eisen voldoet, met de geparste workflow op de
+  merge-base en op de SHA, beide in de eigen kloon:
+  1. het bestand bestond al op de merge-base: een nieuwe workflow valt erbuiten;
+  2. geen nieuw event onder `on:` (een filter als `paths`, `branches`, `tags` of `types` mag
+     veranderen), en een workflow die alleen post-merge draaide, wordt niet pre-merge;
+  3. geen nieuwe action: elke `uses:` (stap en job, met ref) stond er al; een andere pin is ook nieuw;
+  4. geen ruimere permission: per scope, top-level en per job, is het effectieve niveau niet hoger
+     (`none` < `read` < `write`; `write-all` is `write`, `read-all` is `read`; een job zonder
+     `permissions` erft de top-level, en een ontbrekende top-level telt als de ruimste);
+  5. geen nieuw secret (`secrets.<naam>`, `secrets: inherit`, `github.token`/`GITHUB_TOKEN`), geen
+     nieuwe `runs-on`, geen nieuwe `environment:` en geen nieuwe of gewijzigde `container:` of
+     service: die tellen als geheel (image, `options`, `volumes`, `ports`, `credentials`). Komt een
+     runner, environment of container uit een expressie, dan telt een wijziging van de matrix of de
+     inputs als een nieuwe waarde.
+
+  Een workflow die niet parset, valt erbuiten. Nieuwe `run:`-stappen, `env:`, `with:` en jobs uit
+  bestaande bouwstenen vallen erbinnen. Daar zijn de intent-reviewer en `zizmor` de wacht.
+
+  Met `[dispatch.workflow_push.intent]` in `host.toml` draait in die klasse één intent-reviewer, in
+  dezelfde `bwrap`, met dezelfde scrub, guard en hetzelfde budget als de andere reviewers. Hij
+  krijgt de workflow-diff, de titel en de body van het issue, en elk bestand onder `paths.specs` en
+  `paths.plans` van `lighthouse.toml` dat de branch toevoegt of wijzigt, gelezen op de SHA. Elk stuk
+  is afgekapt op 30 000 tekens en staat tussen eigen markeringen als onbetrouwbare data. Hij keurt
+  alleen goed als elke regel van de diff aantoonbaar volgt uit issue, spec of plan; bij twijfel
+  wijst hij af. Ongeldige JSON, een time-out of een exit ≠ 0 telt als `reject`. Het besluit:
+
+  | Klasse | Intent | Wat volgt |
+  |---|---|---|
+  | intent | `approve` | geen security-review; de pusher pusht, in `shadow` en in `enforce` |
+  | intent | `reject` | een Vraag met het oordeel van de intent-reviewer (onderwerp `intent`) |
+  | intent | geen `[dispatch.workflow_push.intent]`, of issue, spec- of planmap niet leesbaar | de gewone weg van de security-review, alsof de klasse er niet was |
+  | geen intent | — | de gewone weg; de intent-reviewer draait niet |
+
+  Vloer, policy, `actionlint` en `zizmor` draaien ook in de klasse *intent*; de toets vervangt alleen
+  de security-review. Een wijziging die nieuwe rechten geeft, gaat nooit zonder security-review naar
+  origin. Spec en plan op de branch zijn door dezelfde run geschreven; de issue-body is het enige
+  anker van buiten de run. Dat is hygiëne tegen ongelukken, geen vertrouwensgrens: de grens blijft
+  dat GitHub een push van `.github/workflows/` zonder `workflow`-scope weigert.
 - **De uitkomst.** Op de bouwroute (nog geen PR) post de pusher een 🤖 Handoff zonder sessie met
   `next: <after>`, de `lane` van de push-handoff (als die er een had), `range: <oud>..<nieuw>` en
   `workflows: <bestanden>`, en de rij sluit als `handoff`:
@@ -205,38 +256,88 @@ slash-commando's.
   velden `sha` (de SHA waarvoor een antwoord toestemming geeft), `worktree`, `branch`, `after`, `lane`
   (als de push-handoff er een had) en `step`, en geen sessie-voet. Daaronder eerst de vraag (wat een
   antwoord `push` doet) en de sluitregel, zodat de lijst open vragen van de controller alleen die vraag
-  toont. Na de sluitregel staan de rode stap met zijn reden, het oordeel per reviewer, de workflow-diff
+  toont. Na de sluitregel staan de rode stap met zijn reden, bij een Vraag van de review wat er in
+  `[dispatch.workflow_push]` ontbreekt, het oordeel per reviewer, de workflow-diff
   in een codeblok (een hek langer dan elke reeks backticks in de diff) en onder *Zelf pushen*
   `cd <worktree> && git push -u origin HEAD`. Is de diff te lang voor een comment (65535 tekens), dan
   staat de volledige diff als bijlage in `<state>/push/<owner>/<name>/<sha>-<run>.diff` (mode `0600`),
   niet in de worktree: die is van de run. Een Vraag adviseert nooit een token-scope te verruimen;
   weigert GitHub het token, dan zegt de Vraag alleen dat de forge het token voor deze wijziging weigerde.
+  Wat ontbreekt, staat vóór de diff, zodat een afgekapte diff het niet wegneemt. Zonder reviewers
+  zegt een regel (`question_push_no_reviewers`) dat er geen zijn en hoe je ze instelt:
+  `[[dispatch.workflow_push.reviewers]]` en `review = "enforce"` in `host.toml`. Zonder
+  `[dispatch.workflow_push.intent]` noemt een tweede regel (`question_push_no_intent`) die tabel.
+  `lighthouse level` meldt hetzelfde op één regel, als de standaard-`host.toml` de huidige repo in
+  `[dispatch] repos` heeft (vergeleken op `[forge] repo`, dus ook vanuit een worktree) en
+  `[dispatch.workflow_push]` reviewers of intent mist. Dat is een melding, geen fout.
 - **De Teruggegeven.** Een rode stap vóór de vloer een SHA las (trigger, config, route, de vloer, policy,
   lint) is geen vraag: een antwoord `push` kan er niets mee. De pusher post dan een 🤖 Teruggegeven
   zonder sessie, met `reason: workflow-pusher rood: <stap>` en de velden `worktree`, `branch`, `after`,
   `lane` en `step`. De tekst heeft de rode stap met zijn reden, de workflow-diff ingeklapt
   (`<details>`), wat je kunt doen en onder *Zelf pushen* het push-commando. De volgende tick geeft het
   issue terug zoals elke Teruggegeven: label `needs_hands` en To do (`finishReturn`).
-- **De Herstel.** Een rode `policy` of `lint` (niet `COULD NOT CHECK:`; een `RuleParse`-overtreding telt mee)
-  is te repareren door de run zelf. De pusher post dan een 🤖 Herstel zonder sessie, met `step` en de
+- **De Herstel.** Een rode `policy`, `lint` of `roborev` (niet `COULD NOT CHECK:`; een
+  `RuleParse`-overtreding telt mee) is te repareren door de run zelf. Bij `roborev` zegt de
+  hervattingsprompt de review V2b opnieuw te draaien met `lighthouse roborev-gate gate --push`: dat
+  herstelt geen commit maar het record. De pusher post dan een 🤖 Herstel zonder sessie, met `step` en de
   velden van de Teruggegeven, en de rij sluit als `handoff`: het werk gaat door, het issue wordt niet
   teruggegeven. Alleen een Herstel van de token-login telt. De regel `repair` in `next` hervat de run
   die de handoff schreef (trigger `repair`, sleutel `repair:<comment-id>`, bij de claim `answer`) met
   een prompt die de stap, de reden en de URL van de Herstel noemt. De volgorde van `next` is
-  `retry, finishReturn, usageResume, answer, repair, closeCheck, newIssue, handoff`. Het plafond is
+  `retry, finishReturn, usageResume, parkMarkerGone, pushedByHand, answer, repair, closeCheck,
+  newIssue, handoff, idle`. Het plafond is
   twee rondes: de derde aaneengesloten Herstel geeft het issue terug met een Teruggegeven
   (`reason_pusher_red_ceiling`). De telling begint opnieuw bij een groene doorgang (een push of een
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
   gepost. Vindt tick geen run of geen sessie voor de handoff, dan geeft hij het issue meteen terug.
-- **Het antwoord `push` is toestemming.** Voor precies de `sha` uit de laatste Vraag van de pusher. Tick
-  start de pusher opnieuw met `--permit <sha>`; hij draait de vloer opnieuw, en alleen als de SHA
-  niet verschoof gaat hij zonder review door, zoals bij een geslaagde push. Toestemming heft alleen de
-  review op (een `reject` of shadow mode), nooit een rode vloer, policy of lint. Een Vraag waarna de
-  worktree verschoof, geeft geen toestemming: een antwoord `push` geeft dan dezelfde Vraag opnieuw. Elk ander antwoord hervat niets, want er is geen sessie. Bekende
-  grens: een run post met hetzelfde account als de gebruiker en kan dus `push` antwoorden; dan valt de
-  review weg en blijft de vloer staan. De roborev-records zijn door de run beheerd: check 5 is hygiëne
-  tegen een vergeten of verouderde review, geen vertrouwensgrens. GitHub's eigen scope-controle blijft
-  de grens.
+- **Het antwoord op een pusher-Vraag is toestemming, in gewone taal.** Voor precies de `sha` uit de laatste
+  Vraag van de pusher. Per antwoord loopt de stroom zo: (1) exact `push` start de pusher meteen, zonder
+  classifier. (2) Elk ander antwoord gaat eerst langs git (zie *Afloop van een push-rij*): bevat origin
+  de SHA, dan gaat de keten verder, ongeacht de tekst. (3) Staat de SHA niet op origin, dan leest een
+  classifier het antwoord: `permit`, `pushed` of `other`. Bij `permit` start tick de pusher opnieuw met
+  `--permit <sha>`, ook voor een Vraag zonder `after:`; hij draait de vloer opnieuw, en alleen als de SHA
+  niet verschoof gaat hij zonder review door, zoals bij een geslaagde push. Bij `pushed`, `other`, een
+  falende classifier of een time-out post tick één 🤖-reactie die zegt wat wel werkt en start niets: de
+  reactie is de nieuwe open Vraag voor een volgend antwoord, en het issue gaat niet terug. Een Vraag
+  waarna de worktree verschoof, geeft geen toestemming: de pusher geeft dan dezelfde Vraag opnieuw.
+  De classifier is één `claude -p` zonder tools (`--tools ""`), met een JSON-schema voor de uitkomst, in
+  een lege tijdelijke map en zonder forge-token in de omgeving, met een time-out van 60 seconden. Hij
+  leest alleen de rode stap, de SHA, de branch en de tekst van het antwoord; de antwoordtekst staat in een
+  data-blok en is nooit een instructie. In twijfel (een vraag, een voorwaarde, *niet pushen*) is de
+  uitkomst `other`. Toestemming heft alleen de review op (een `reject` of shadow mode), nooit een rode
+  vloer, policy of lint. Bekende grens: de toestemming blijft SHA-gebonden (de classifier beslist nooit
+  over een andere SHA dan die van de Vraag) en de pusher draait de vloer altijd, wat de classifier ook
+  zegt; een run post met hetzelfde account als de gebruiker en kan dus een toestemming geven, en dan
+  valt de review weg en blijft de vloer staan. De roborev-records zijn door de run beheerd: check 5 is
+  hygiëne tegen een vergeten of verouderde review, geen vertrouwensgrens. GitHub's eigen scope-controle
+  blijft de grens.
+- **De start na een handmatige push (#551).** Pusht iemand de branch met de hand onder een open
+  pusher-Vraag, dan zet tick de keten zelf voort. `Prepare` leest de comments alleen van een item
+  met status Controller waarvan de laatste runs-rij een push-rij is die sloot als `question`. Is de
+  laatste beurt daar een pusher-Vraag zonder antwoord (met de definitie van een antwoord en het
+  vertrouwensfilter van `Complete`), en zijn `sha`, `worktree` en `branch` geldig, dan vraagt hij de
+  forge of `<branch>` de `sha` bevat (`BranchContains`: op GitHub de compare-API, `identical` of
+  `ahead`; op GitLab de merge-base die gelijk is aan `sha`; een branch die niet bestaat is
+  `false`). Het id van die Vraag komt op het item (`PushedQuestion`) en in de vingerafdruk, zodat
+  een tick zonder board-wijziging de push toch ziet. Een fout van de forge geeft een log-regel,
+  geen start en geen bewaarde vingerafdruk: de volgende tick probeert het opnieuw. De regel
+  `pushedByHand` in `next`, direct vóór `answer`, geeft dan een `push`-actie met trigger `pushed`
+  en sleutel `pushed:<vraag-id>`, alleen als de sleutel nog niet gebruikt is, er geen open run is,
+  `[dispatch.workflow_push]` bestaat en de Vraag geen antwoord heeft. Apply claimt de rij met
+  trigger `answer` (de runs-tabel kent geen `pushed`; de sleutel draagt het onderscheid) en zet 🚀
+  op de Vraag. De actie geeft **geen toestemming** (`--permit`): die komt alleen van het antwoord
+  `push` van een mens. De pusher neemt `worktree`, `branch`, `after` en `lane` uit die Vraag, ziet
+  op de vloer dat origin de SHA al heeft (*Al gepusht*) en sluit met de handoff of de push-notitie.
+  Heeft origin de SHA toch niet (een race), dan loopt de hele weg met review en eindigt die in een
+  nieuwe Vraag met een nieuw id; tick start daarvoor pas weer als `BranchContains` waar is. Eén
+  start per Vraag, dus geen lus. Een 🤖 Teruggegeven van de pusher geeft bewust **geen** start: hij
+  draagt geen `sha` (hij komt van een rode stap vóór de vloer een SHA las) en het issue is al terug
+  bij een mens (`needs_hands`). Een rode roborev-stap is sinds #551 een Herstel, geen Teruggegeven.
+- **Geen handoff naar de pusher boven een skip.** Is het push-record na V2b van
+  `/lighthouse-write-pr` geen `done` (`gate --push` gaf `skip`, of `record --skip`), dan post de run
+  geen handoff met `next: push-workflows` maar draait V2b opnieuw. Lukt dat niet (een
+  Codex-alarm, geen `claude` op `PATH`), dan gaat de handoff met de reden naar de mens, nooit naar
+  de pusher. Zo staat het in de skills `write-pr` en `write-handoff`.
 - **Wat de hook niet dekt.** `workflow-push-gate` leest het commando; een alias, `eval git push`,
   `G=git; $G push`, een script dat pusht of een herschreven remote-tracking-ref ontsnapt eraan. Het is
   een vangnet tegen ongelukken, geen grens: de grens blijft dat GitHub een push met `.github/workflows/`
@@ -398,7 +499,14 @@ Verschillen met de spec-tabel, bewust:
 - Regel 6b: een sessie die klaar is op een gesloten issue laat geen Handoff, Vraag of PR achter.
 
 Apply voert de uitkomst uit. `repost` post de body van de notitie en sluit niets. Een Teruggegeven post eerst en sluit de rij dan als `returned`; een
-`close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Stoppen gaat op
+`close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Een
+teruggave uit de run-uitkomsten (regels 5-19, via `runCtx.returned`) met een gelezen transcript zet
+de laatste assistent-tekst van de run in het codeblok (`detail`; witruimte samengevoegd, ten hoogste
+300 tekens, op woordgrenzen afgebroken rond 100 tekens per regel; een langer woord staat ongebroken op een eigen regel), alleen als die tekst van op of na `started_at` is: een
+hervatte run deelt sessie en transcript met een eerdere run. Met `[dispatch] transcript_url` staat er
+direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
+Teruggaven buiten de run-uitkomsten (startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting)
+houden de comment zonder beide. Stoppen gaat op
 de sessie-id van de run, niet op de forge-sleutel: de werkplek zoekt het proces op die id. Een stop
 of vergeet op een rij zonder sessie of werkplek slaat apply over. Mislukt het stoppen na de post, dan
 ziet de volgende tick regel 4 en post niets opnieuw: ze stopt of vergeet en sluit alleen. Een
@@ -441,15 +549,25 @@ geen sessie, ook niet terwijl de rij op CI wacht.
   sessie-retry: de eerstvolgende tick start de pusher opnieuw, en na de tweede mislukking komt de Vraag
   of Teruggegeven.
 
-- **Pusher-Vraag met een ander antwoord.** Staat op de Vraag van de pusher een antwoord dat niet `push`
-  is, dan herstelt tick op de `sha` van die Vraag: staat die sha op de remote (`git ls-remote`, zonder
-  forge-token in de omgeving), dan gaat de rij met een Handoff verder en draagt de lane van de Vraag
-  mee. Staat ze er niet, of kan git het niet zeggen, dan komt een 🤖 Teruggegeven met het antwoord
-  of de git-fout als reden (`reason_pusher_answer_moved`, `reason_pusher_git_failed`). Noemt de Vraag
-  geen `after:`, dan gaat het issue terug met `reason_pusher_no_after`. Mislukt de post van die Handoff
-  of Teruggegeven, dan sluit de rij als `returned` en niet als `start_failed`: alleen het antwoord
-  `push` start de pusher, ook bij een tweede poging. De sleutel is dan op en het vangnet (`idle`)
-  pakt het issue op.
+- **Pusher-Vraag met een ander antwoord dan `push`.** Eerst de git-check op de `sha` van de Vraag:
+  `git ls-remote` van de branch (zonder forge-token in de omgeving). Is het resultaat gelijk aan de SHA,
+  dan bevat origin hem. Is het resultaat leeg, dan staat de branch niet op origin en is het antwoord
+  nee, zonder fetch. Anders haalt tick alleen die commit op (`git fetch --no-write-fetch-head`, dus
+  `origin/<branch>` en `FETCH_HEAD` in de worktree blijven ongemoeid) en toetst
+  `git merge-base --is-ancestor`: ook een merge bovenop de SHA telt als ja. Bij ja gaat de rij met een
+  Handoff verder en draagt de lane van de Vraag mee; noemt de Vraag geen `after:`, dan gaat het issue
+  terug met `reason_pusher_no_after`. Bij nee, of als git het niet kan zeggen, beslist de classifier
+  (zie *Het antwoord op een pusher-Vraag is toestemming, in gewone taal*): `permit` start de pusher,
+  elke andere uitkomst geeft één reactie en sluit de rij als `question`. Kon git het niet zeggen, dan
+  noemt de reactie `COULD NOT CHECK` (`reply_push_could_not_check`). Een git-fout is dus geen reden
+  om het issue terug te geven. De rem: staat de SHA niet op origin en is de pauze of de usage-rem
+  dicht, dan claimt tick niets en post niets; het antwoord blijft liggen en een tick met een open rem
+  leest het opnieuw. Je hoeft dus niet opnieuw te antwoorden. De git-check zelf mag langs de rem.
+  Mislukt een post van de reactie, Handoff of Teruggegeven, dan sluit de rij als `returned` en niet
+  als `start_failed`: de sleutel is dan op en het vangnet (`idle`) pakt het issue op. Mislukt de start
+  na een classifier-`permit` (`start_failed`), dan telt hetzelfde antwoord opnieuw als toestemming:
+  de rij draagt de notitie `{"answer":"permit"}`, en de eerstvolgende tick start de pusher opnieuw
+  (`pushAgain`) zonder nieuw antwoord; na de tweede mislukking komt de Vraag of Teruggegeven.
 
 ### Afloop met de lokale werkplek
 
@@ -473,7 +591,7 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
 ontwerp staat in [de spec](developer/planning/specs/2026-11-16-issue-121-geplande-runs-design.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -655,6 +773,14 @@ Hij heeft geen `params`: een sleutel in `[schedule.params]` is een configfout. E
 oudere `lighthouse`-binary kent de job niet en weigert een `lighthouse.toml` met `job = "map-planned"`
 (de repo wordt overgeslagen); bouw de host opnieuw na de merge, vóór de schedule meedraait.
 
+**De veldentabel.** Welke velden de plek op de kaart draagt, staat per soort item in een tweede tabel in
+het labelsdocument, met de koppen `Label`, `Item`, `Place` en `From issue` (zie
+[labels.md](developer/labels.md)). `Label` is het label van de rij; `Item` de soort item, met
+tussen haakjes de plek in het document waar zo'n item staat; `Place` de velden die de plek onder
+`### Op de kaart` noemt; `From issue` de velden die `map-planned` uit titel en body van het issue
+overneemt, zonder iets te verzinnen. `write-issue` baseert stap 3f op die tabel en vraagt de velden
+van `Place`. Zonder tabel, of zonder rij voor het label, blijft stap 3f zoals hij was, en zet `map-planned` het item zoals de uitleg het geeft, zonder andere velden.
+
 **De poort.** Na een fetch leest de poort de rijen van het labelsdocument op `origin/<standaardbranch>`.
 Zonder `paths.labels`, zonder bestand of zonder rij met `Document` en `Planned` geeft hij `skip`
 (`no planned documents`). Een issue is aan de beurt als het open is, het label van de rij draagt (bij
@@ -674,7 +800,7 @@ krijgt geen item). Toolset: `Read Write Edit Glob Grep`; `max_runtime` is `30m`.
 run en de forge en plaatst de vragen en beslissingen als comment met de kop `🗺 Kaart · map-planned`
 (`nl`; anders `🗺 Map · map-planned`) en de machineregel
 `<!-- lighthouse:map-planned kind=<question|decision> topic=<place|wish> off=<letter> -->`. Een vraag over
-een wens zet ook het label `needs_decision`. Een issue met al een open of afgehandelde vraag krijgt geen
+een wens zet ook het label `needs_mind`. Een issue met al een open of afgehandelde vraag krijgt geen
 tweede comment, dus een herhaalde `Cleanup` post niets dubbel. Een antwoord telt alleen van een login met
 een rol uit `answer_permissions`; een andere heropent niets en sluit niets af. Daarna worden corpus en
 resultbestand verwijderd, zodat ze nooit op de branch komen.
@@ -686,6 +812,106 @@ corpus): elk gewijzigd pad, ook een nieuw bestand, is een kaartdocument van een 
 gewijzigd document is te lezen als gewoon bestand, en elk issuenummer dat erbij kwam draagt het label van
 een rij van dat document. `Finish` schrijft, waar de repo `changelog.d/` heeft, het fragment
 `changelog.d/scheduled-map-planned-<run>.md` met `type: internal` en een vaste zin.
+
+## Job `architecture-scan`
+
+De job scant elk kwartaal de architectuur van de repo op ondiepe modules en laat één beslisissue achter met
+gerangschikte verdiepingskandidaten (#386); skill `/lighthouse-architecture-scan`. Hij wijzigt geen code en
+maakt alleen dat ene issue. Een oudere `lighthouse`-binary kent de job niet en weigert een `lighthouse.toml`
+met `job = "architecture-scan"` (de repo wordt overgeslagen); bouw de host opnieuw na de merge, vóór de
+schedule meedraait (zie [install.md](install.md)).
+
+| Param | Standaard | Betekenis |
+|---|---|---|
+| `command` | `/lighthouse-architecture-scan` | Het slash-commando; de job voegt `--corpus` en `--out` toe |
+| `window` | `3 months` | Het venster waarover de hotspots worden geteld (`git log --since`) |
+| `labels` | geen | Extra labels op het scanissue, naast `needs_mind` |
+| `tools` | `Read Glob Grep Write` | De toolset van de agent; elke tool buiten die lijst (nooit `Bash` of `Agent`) is een configfout |
+| `max_runtime` | `60m` | De maximale looptijd van de sessie |
+
+Een onbekende sleutel in `[schedule.params]` is een configfout.
+
+**De poort.** Na een fetch vergelijkt de poort `origin/<standaardbranch>` met de `base` in de marker van
+het open scanissue. Zijn ze gelijk, dan `skip` (er is niets nieuws om te scannen); anders start de run met
+een run-id `scan-<tijdstempel>`. Elke fout van de poort (fetch, forge, geen `labels.needs_mind`) is een
+fout, nooit een skip: er komt geen run-rij, de tick eindigt met exitcode 1 en de volgende tick probeert het
+opnieuw, zoals bij `map-planned`.
+
+**Het corpus.** `.lighthouse/run/architecture-scan-corpus.json` (JSON): `language`, `search_dirs` (de
+zoekpaden, uit `[paths] search_dirs`), `paths` (de kaartdocumenten van `[paths]` die in de werkplek
+bestaan), `hotspots` (per bestand `path` en `changes` binnen het venster, de 200 drukste bestanden), `base` (de sha van de standaardbranch), `issues` (open issues met nummer, titel, labels en body, de
+body op 2000 tekens afgekapt), `open_scan` en `last_closed_scan` (het scanissue met nummer, body met de
+vinkjes en comments, oudste eerst). Het corpus is invoer, nooit gezag: de agent kan het bewerken, dus
+`Check` en `Finish` lezen de forge opnieuw. Het corpus is hoogstens 400 000 bytes groot.
+
+**Het resultaat.** De agent schrijft alleen `architecture-scan-result.md` in de root van de werkplek: elk
+ander pad of een symlink laat de run mislukken. De vaste koppen komen uit
+[`.lighthouse/headings.toml`](../.lighthouse/headings.toml) (`scan_candidates`, `scan_still_open`,
+`scan_method`, `scan_top`) in de taal van de repo. Een kandidaat is een `###`-blok
+`### <naam> (`<sleutel>`)` met velden en claims; een claim is een bullet die op precies één markering eindigt:
+``[nagemeten: `<commando>` → <uitkomst>]``, `[niet nagemeten]` of `[niet meetbaar vanaf hier]`. Een kandidaat
+die een open issue al dekt, staat onder *nog open* als `- #<nr> — <kandidaat>`. Een kandidaat uit het
+referentie-issue zonder vinkje komt bijgewerkt terug onder dezelfde sleutel; een afgewezen kandidaat
+(`- [x] Afgewezen`) blijft altijd, met zijn vinkje, zodat de beslissing nooit verder terug hoeft te worden
+gezocht dan dat issue. Een afgewezen kandidaat die met nieuw bewijs terugkomt, krijgt een gewone regel (geen
+bullet) `eerder afgewezen, opnieuw omdat …`.
+
+**Het scanissue en de marker.** Een scanissue is een issue met het label `needs_mind`, de marker op
+regel 1 van de body en als auteur de login van het token; zijn er meerdere open, dan telt het oudste. De
+marker is `<!-- lighthouse: {"kind":"architecture-scan","version":1,"run":"<run-id>","base":"<sha>","first":"<datum>","scans":<n>} -->`;
+regel 2 is een waarschuwing dat de kandidaten al `first` onbeslist zijn (kop `scan_unresolved`). Is er geen
+open scanissue, dan maakt `Finish` er een met de titel `architecture-scan: <Kandidaten>`; is er wel een, dan
+werkt het de body bij en plaatst het de vorige body als comment met de kop `<Scan van> <datum>`. De vinkjes
+van afgewezen kandidaten in de levende body blijven behouden. Een resultaat zonder niet-afgewezen kandidaat
+en zonder open scanissue maakt niets. De body is hoogstens 60 000 tekens, marker en waarschuwing inbegrepen.
+Heeft het open scanissue het run-id van deze run al, dan doet een herhaalde `Finish` niets.
+
+**Cleanup en Check.** `Cleanup` verwijdert het corpus en laat de run mislukken als `git status` geen
+niet-leeg resultaatbestand toont; het ontbreken van het bestand is alleen goed als het open scanissue het
+run-id van de run al draagt (een eerdere postcheck publiceerde en verwijderde het). `Allowed` laat alleen het
+resultaatpad toe. `Check` heeft als gezag de werkplek en de forge, nooit het corpus: het resultaat is het
+enige gewijzigde pad, parseert tegen de koppen van de repo, bevat geen geheim (secretscan), noemt onder
+*nog open* alleen open issues buiten het scanissue zelf, houdt elk vinkje van het levende referentie-issue
+en past binnen de bodylimiet.
+
+**Mislukken.** Drie soorten. Een fout van de poort geeft geen run-rij en tick-exitcode 1 (de slot blijft
+staan). Een fout van `Stage` (corpus bouwen of wegschrijven) sluit de run als `retry`, zodat de slot
+openblijft, en bij de tweede poging als `failed`; die apply-actie mislukt, dus de tick eindigt met
+exitcode 1. Een fout van `Cleanup`, `Check` of `Finish` na de sessie sluit de run als `failed` (reden
+`postcheck: cleanup:`, `check:` of `finish:`), zonder retry, en de tick eindigt met
+exitcode 0. Faalt `Cleanup` of `Check`, dan is er geen issue of comment; een fout van `Finish` zelf kan een
+al gepubliceerd issue of een al geplaatste comment laten staan. Elke `Finish`-route verwijdert het resultaatbestand, ook vroege uitgangen, zodat het
+nooit op een branch komt. Telemetrie van de run volgt in #375.
+
+## Job `measure-recovery`
+
+De job draait per bediende repo de meting van `lighthouse measure-recovery` (zie
+[install.md](install.md#herstel-na-merge)): herstel na merge in `recoveries` en `recovery_items`, en
+route, gebied en omvang per traject. Het `[[schedule]]`-blok noemt `job = "measure-recovery"`; de enige
+`params`-sleutel is `days` (een geheel getal van 1 tot en met 3650, standaard 30): de PR's die in de
+laatste `days` dagen mergeden, naast elke open meting daarbuiten. `days = 0`, een andere waarde of een
+onbekende sleutel is een configfout, zoals bij `map-refresh`.
+
+```toml
+[[schedule]]
+name = "recovery"
+job  = "measure-recovery"
+cron = "0 3 * * *"
+
+[schedule.params]
+days = 45
+```
+
+**Zonder agent.** De job heeft geen poort die overslaat (elke beurt krijgt een run; de meting slaat
+zelf over wat al afgesloten is) en geen agent. De controller claimt de run en draait de meting in zijn
+eigen proces, synchroon binnen de tick (de tick gaat pas verder als de meting klaar is), met zijn
+eigen `lighthouse.db`: geen werkplek, geen instructiebestand, geen branch, geen
+PR. De meting haalt eerst `origin/<standaardbranch>` op in de checkout van de repo (de map van zijn
+`lighthouse.toml`) en leest de forge van de tick. Lukt ze, dan sluit de run als `done`; faalt ze (git,
+forge, database, of een GitLab-repo, waar `MergedPRs` nog niet bestaat), dan als `failed` met
+`run: <oorzaak>` als reden, en de tick meldt de fout. `failed` sluit de beurt af: de volgende poging
+is de volgende beurt van de cron. De regels per PR en de `traits`-regels van de opdracht gaan in een
+tick nergens heen.
 
 ## Exitcodes
 
@@ -737,8 +963,8 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
 
 | Reden op de Teruggegeven | Label |
 |---|---|
-| `reason_needs_brainstorm` | `needs_shaping` |
-| `reason_interactive` | `needs_decision` |
+| `reason_needs_brainstorm` | `needs_mind` |
+| `reason_interactive` | `needs_mind` |
 | regel 13 met actieve blokkade | `blocked_issue` |
 | alle andere redenen | `needs_hands` |
 
@@ -981,6 +1207,7 @@ night = "21:00-08:00"        # venster voor `when: night`, lokale tijd
 max_runtime = "8h"           # bovengrens per run
 max_wait = "1h"              # grens voor een stille run, een onzekere start of een permissie-prompt zonder antwoord
 answer_permissions = ["admin", "maintain"]
+transcript_url = ""           # sjabloon met {session} voor de link in een 🤖 Teruggegeven, bv. "http://<agentsview>/sessions/{session}"; leeg: geen link
 
 [dispatch.forge]
 url = "http://127.0.0.1:8091"  # waar lighthouse de forge-API aanspreekt
@@ -995,6 +1222,15 @@ unit_prefix = "paia-forge-"    # prefix van de systemd-unit per run; verplicht m
 `kenn-forge` of `local` stopt tick met een fout die de sleutel noemt. Zie *Lokaal* in
 [workplace.md](workplace.md#lokaal), *Afloop met de lokale werkplek* hierboven en, voor de tick als systemd-unit of cron-taak,
 *De tick onder systemd of cron* hieronder.
+
+`transcript_url` zet een regel `transcript: <url>` in een 🤖 Teruggegeven, met `{session}` vervangen
+door de sessie van de run (#624). De link staat er alleen bij een teruggave uit een run met een
+gelezen transcript op deze host, niet op een node: een agentsview op deze host indexeert alleen het
+eigen volume. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
+bevat en geen witruimte heeft. Elke andere waarde stopt tick met een fout die
+`dispatch.transcript_url` noemt. Let op: een oudere
+binary kent de sleutel niet en stopt elke tick op `dispatch.transcript_url: unknown key`. Zet hem
+pas nadat de nieuwe binary er staat, en haal hem weg vóórdat je een oudere binary terugzet.
 
 ### `[dispatch.workflow_push]`
 
@@ -1015,6 +1251,11 @@ env     = []                        # namen van variabelen die doorgaan, nooit G
 [[dispatch.workflow_push.reviewers]]
 topic   = "injection"
 command = ["claude", "-p", "--tools", ""]
+
+[dispatch.workflow_push.intent]     # optioneel; zonder tabel geen intent-toets
+command = ["claude", "-p", "--tools", ""]
+binds   = []
+env     = []
 ```
 
 - `token_file` krijgt `~` uitgebreid. Het bestand moet een gewoon bestand zijn (geen symlink) met mode
@@ -1022,7 +1263,12 @@ command = ["claude", "-p", "--tools", ""]
   review.
 - `reviewers`: nul, of twee of drie met elk een eigen `topic`. Eén reviewer is een fout bij het laden van
   `host.toml`. Zonder reviewers gaat een post-merge-wijziging door en vraagt een pre-merge-wijziging
-  altijd. De prompts zitten in de lighthouse-binary (`embed`), nooit in de branch.
+  altijd, behalve als de intent-toets haar goedkeurt. De prompts zitten in de lighthouse-binary
+  (`embed`), nooit in de branch.
+- `intent`: één reviewer zonder `topic`, met `command`, `binds` en `env` en dezelfde validatie als
+  een reviewer (hetzelfde `{out}`-commando, dezelfde binds-regels). Hij beslist alleen in de klasse
+  *intent* (zie *De intent-toets* hierboven), in `shadow` en in `enforce`. Zonder de tabel gaat een
+  wijziging in die klasse de gewone weg.
 - `command` krijgt de prompt en de diff op stdin. `{out}` wordt het pad van een uitvoerbestand; staat het er
   niet in, dan is stdout de uitvoer. Het oordeel is één JSON-object `{"verdict":
   "approve"|"reject", "findings": [{"file","line","issue","evidence"}]}` uit dat bestand of dat laatste
@@ -1109,7 +1355,8 @@ de spec beschrijft de sleutels.
 
 Het `lighthouse.toml` van elke repo in `repos` heeft:
 
-- een `[controller]`-tabel;
+- een `[controller]`-tabel (de standaard van `spec_review` en `plan_review` komt uit het niveau, zie
+  [Controller knobs per level](levels.md#controller-knobs-per-level));
 - `[usage_guard]` met `controller = true`;
 - `[forge.board]` met `project_number` (positief), `project_id`, `status_field_id` en
   `priority_field_id`, en onder `status_options` minstens `To do`, `In progress`, `Done` en `Controller`.
@@ -1127,6 +1374,31 @@ Een lege profielnaam is een fout; de tabel vereist `[controller]`. Een repo zond
 gedraagt zich als voorheen, en een repo met `location_prefix` maar zonder `[controller.locations]` ook:
 hij negeert locatielabels, ook twee tegelijk. Een upgrade is daarom veilig. Pas de tabel maakt het
 label bindend: een onbekende waarde of twee labels stellen de start dan uit.
+
+## Versiewissel
+
+Elk uur kijkt de tick in `lighthouse.db` naar wisselingen van versie: superpowers, model (per lane) en harness
+(per harnessnaam), afgeleid uit de setups van de runs. Het moment van de laatste kijk staat in de
+state-map (`telemetry/`) en wordt ook na een mislukte kijk geschreven, zodat een logregel hooguit eens per uur
+verschijnt. Per reeks telt alleen de laatste wissel. De tick installeert niets en leest alleen de database.
+
+```toml
+[telemetry]
+proposals_repo = "eigenaar/repo"   # waar de voorstellen komen; moet een repo van [dispatch] zijn
+```
+
+Zonder `proposals_repo`, of met een repo die niet in `[dispatch] repos` staat, geeft de tick één logregel en
+gaat verder; een forge die deze tick niet opende telt wel als mislukking. Per wissel opent de tick één issue
+met de machineregel `<!-- lighthouse-version-change: <dimensie> [<reeks>] →<nieuw> -->`. Staat die regel al
+in een issue, open of gesloten, dan komt er geen tweede. De taal volgt `[project] language` van de repo. Een
+mislukte wissel geeft een logregel en de andere gaan door.
+
+**De markering.** `telemetry.VersionMarkers` geeft elke wissel, ook de overgeslagen (`Skip`), als punt met een
+week (`VersionMarker.Week`, een `time.Time` op de maandag van de ISO-week); de issues gebruiken alleen de
+deelverzameling van `LatestProposals`. #379 leest dit als `markers` op de tijdlijn. Is #379 nog niet
+gemerged, dan is de koppeling er nog niet: wie als laatste merget, legt haar. Controleer met
+`git fetch && git grep -n 'Markers' origin/main -- internal/telemetry`; zet dan `Week` om naar de string
+`2006-01-02` van `Marker.Week` van #379 en voeg de test toe dat een wissel in de juiste week verschijnt.
 
 ## Zicht
 

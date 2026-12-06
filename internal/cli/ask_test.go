@@ -17,6 +17,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 const askSession = "3f2b8c1e-5d4a-4e7b-9c10-0a1b2c3d4e5f"
@@ -300,19 +301,22 @@ func TestAskHelpDescribesEveryFlag(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
+	// Column width and the `[=true|false]` pflag v1.1 prints after a bool flag are pflag's
+	// layout, not ask's: compare with the whitespace collapsed and that marker dropped.
+	flat := strings.ReplaceAll(strings.Join(strings.Fields(out), " "), "[=true|false]", "")
 	for _, want := range []string{
-		"--issue int             the issue number <N> from the prompt (issue #<N>, controller-run); required",
-		"--phase string          the phase of the run; required",
-		"--task string           the task of the run; optional",
-		"--where string          where the run stands; required",
-		"--what string           what is going on; required",
-		"--question string       opens a question; 1 to 4 per call",
-		"--option string         an option of the last --question; 2 to 6 per question",
-		"--recommended string    the letter (a-f) of the recommended option of the last --question; exactly once per question",
-		"--command stringArray   a command the user has to run, put unchanged in the question; optional, repeatable",
-		"--dry-run               print the question instead of posting it",
+		"--issue int the issue number <N> from the prompt (issue #<N>, controller-run); required",
+		"--phase string the phase of the run; required",
+		"--task string the task of the run; optional",
+		"--where string where the run stands; required",
+		"--what string what is going on; required",
+		"--question string opens a question; 1 to 4 per call",
+		"--option string an option of the last --question; 2 to 6 per question",
+		"--recommended string the letter (a-f) of the recommended option of the last --question; exactly once per question",
+		"--command stringArray a command the user has to run, put unchanged in the question; optional, repeatable",
+		"--dry-run print the question instead of posting it",
 	} {
-		if !strings.Contains(out, want) {
+		if !strings.Contains(flat, want) {
 			t.Errorf("help lacks %q:\n%s", want, out)
 		}
 	}
@@ -358,23 +362,26 @@ func TestAskFromSubdirectoryReadsRepoRoot(t *testing.T) {
 	}
 }
 
-// A flag cobra cannot parse ends like every other refusal before the post.
+// A flag cobra cannot parse ends like every other refusal before the post. The reason in the
+// middle is pflag's own wording (v1.1 says "must be an integer"), so only ask's frame is pinned.
 func TestAskFlagErrorNothingPosted(t *testing.T) {
+	const suffix = "; nothing posted\n"
 	cases := []struct {
-		name string
-		args []string
-		want string
+		name   string
+		args   []string
+		prefix string
 	}{
 		{"issue not a number", append([]string{"--issue", "abc"}, askBase[2:]...),
-			`lighthouse ask: invalid argument "abc" for "--issue" flag: strconv.ParseInt: parsing "abc": invalid syntax; nothing posted` + "\n"},
-		{"unknown flag", askArgs("--bogus"), "lighthouse ask: unknown flag: --bogus; nothing posted\n"},
+			`lighthouse ask: invalid argument "abc" for "--issue" flag: `},
+		{"unknown flag", askArgs("--bogus"), "lighthouse ask: unknown flag: --bogus" + suffix},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, env, _ := askFixture(t)
 			code, out, errOut := runAsk(env, append(tc.args, oneQuestion...)...)
-			if code != 1 || errOut != tc.want || out != "" {
-				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and %q", code, out, errOut, tc.want)
+			if code != 1 || out != "" || !strings.HasPrefix(errOut, tc.prefix) ||
+				!strings.HasSuffix(errOut, suffix) || strings.Count(errOut, "\n") != 1 {
+				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and one line %q…%q", code, out, errOut, tc.prefix, suffix)
 			}
 			if len(srv.Posts) != 0 {
 				t.Errorf("%d POSTs, want none", len(srv.Posts))
@@ -400,12 +407,10 @@ func TestAskGhTokenOnlyForGitHub(t *testing.T) {
 }
 
 func TestGhAuthTokenWithinGivesUpOnAHangingGh(t *testing.T) {
+	stubbin.RequirePOSIX(t, "exec of a long sleep")
 	dir := t.TempDir()
-	stub := "#!/bin/sh\nexec sleep 10\n"
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(stub), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	stubbin.MakeScript(t, dir, "gh", "exec sleep 10\n")
+	stubbin.Prepend(t, dir)
 	start := time.Now()
 	got := ghAuthTokenWithin(200 * time.Millisecond)
 	if got != "" {
@@ -418,10 +423,8 @@ func TestGhAuthTokenWithinGivesUpOnAHangingGh(t *testing.T) {
 
 func TestGhAuthTokenWithinReadsTheToken(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho tok123\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	stubbin.Make(t, dir, "gh", stubbin.Spec{Stdout: "tok123\n"})
+	stubbin.Prepend(t, dir)
 	if got := ghAuthTokenWithin(5 * time.Second); got != "tok123" {
 		t.Errorf("token = %q, want tok123", got)
 	}

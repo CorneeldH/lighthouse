@@ -1,7 +1,7 @@
 # Prices in USD per million tokens. `as_of` reads as "valid from": the lookup takes
 # the row with the greatest as_of <= the message time (the first row for older messages).
 # Only the literal model id from message.model matches.
-# Source: official Anthropic pricing page, read 2026-11-24.
+# Source: official Anthropic pricing page, read 2026-11-24 (Sonnet, Opus) and 2026-11-29 (Fable, Haiku).
 
 [[price]]
 model = "claude-sonnet-5-5"
@@ -22,3 +22,27 @@ output = 20.0
 cache_read = 0.20
 cache_write_5m = 5.0
 cache_write_1h = 8.0
+
+[[price]]
+model = "claude-fable-5-2"
+as_of = 2026-11-29
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+input = 8.0
+output = 40.0
+cache_read = 0.20
+cache_write_5m = 10.0
+cache_write_1h = 16.0
+
+# Haiku 5.5 is priced by prompt length: a request whose prompt (input plus cache reads
+# and writes) is over 100,000 tokens pays 0.50 / 2.50 / 0.05 / 0.625 / 1.0. This table
+# has one rate per model, so it holds the rate for prompts up to 100,000 tokens: for a
+# message over that threshold the estimate is too low.
+[[price]]
+model = "claude-haiku-5-5"
+as_of = 2026-11-29
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+input = 0.10
+output = 0.50
+cache_read = 0.01
+cache_write_5m = 0.125
+cache_write_1h = 0.20

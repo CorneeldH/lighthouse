@@ -11,16 +11,15 @@ const B = 'b/y'
 const iss = (
   number: number,
   by: Array<[string, number]> = [],
-  milestone?: { number: number; state: string; title: string },
+  milestone?: { number: number; state: string; title: string; url: string },
   over: Partial<Issue> = {},
 ): Issue => ({
   number,
   title: `title-${number}`,
   url: `https://forge/${number}`,
   status: 'To do',
-  label: '',
+  labels: [],
   open_question: false,
-  needs_label: false,
   prio_weight: 0,
   factor: 0,
   blocked_by: by.length ? by.map(([r, i]) => ({ repo: r, issue: i })) : null,
@@ -39,23 +38,41 @@ const rows = () => screen.queryAllByTestId('backlog-row')
 
 describe('BacklogView', () => {
   it('shows number as forge link and title per open issue without milestone', () => {
-    view([repo(A, [iss(5, []), iss(6, [], { number: 1, state: 'open', title: 'M1' })])])
+    view([repo(A, [iss(5, []), iss(6, [], { number: 1, state: 'open', title: 'M1', url: 'u-m1' })])])
     expect(rows()).toHaveLength(1)
     const link = screen.getByRole('link', { name: '5' })
     expect(link.getAttribute('href')).toBe('https://forge/5')
     expect(screen.getByText('title-5')).toBeTruthy()
   })
 
+  it('links the title of a closed milestone and names it closed; no milestone link without one', () => {
+    view([
+      repo(A, [
+        iss(5, [], { number: 2, state: 'closed', title: 'Old', url: 'https://forge/m2' }),
+        iss(6),
+        iss(7, [], { number: 3, state: 'closed', title: 'NoUrl', url: '' }),
+      ]),
+    ])
+    const byNr = (n: number) => rows().find((r) => within(r).queryByText(`title-${n}`))!
+    const link = within(byNr(5)).getByRole('link', { name: 'Old' })
+    expect(link.getAttribute('href')).toBe('https://forge/m2')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(byNr(5).textContent).toContain('Old · closed')
+    expect(within(byNr(6)).getAllByRole('link')).toHaveLength(1)
+    expect(within(byNr(7)).queryByRole('link', { name: 'NoUrl' })).toBeNull()
+    expect(byNr(7).textContent).toContain('NoUrl · closed')
+  })
+
   it('shows a status block per row, with the state of the node', () => {
-    view([repo(A, [iss(5), iss(6, [], undefined, { label: 'needs_shaping' })])])
+    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_mind'] })])])
     const state = (n: number) =>
       within(rows().find((r) => within(r).queryByText(`title-${n}`))!).getByTestId('backlog-status').getAttribute('data-state')
     expect(state(5)).toBe('ready')
-    expect(state(6)).toBe('needs_shaping')
+    expect(state(6)).toBe('needs_mind')
   })
 
-  it('underlines the number only for needs_shaping and needs_human', () => {
-    view([repo(A, [iss(5), iss(6, [], undefined, { label: 'needs_shaping' }), iss(7, [], undefined, { label: 'needs_decision' })])])
+  it('underlines the number only for needs_mind and needs_hands', () => {
+    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_mind'] }), iss(7, [], undefined, { labels: ['needs_hands'] })])])
     const num = (n: number) => screen.getByRole('link', { name: String(n) })
     expect(num(5).getAttribute('data-underlined')).toBeNull()
     expect(num(6).getAttribute('data-underlined')).toBe('true')
@@ -85,9 +102,9 @@ describe('BacklogView', () => {
   })
 
   it('marks an open issue in a closed milestone with the title and the word closed', () => {
-    view([repo(A, [iss(7, [], { number: 3, state: 'closed', title: 'Old one' })])])
+    view([repo(A, [iss(7, [], { number: 3, state: 'closed', title: 'Old one', url: 'u-old' })])])
     const r = rows()[0]
-    expect(within(r).getByText('Old one · closed')).toBeTruthy()
+    expect(r.textContent).toContain('Old one · closed')
     expect(within(r).getByTestId('backlog-status')).toBeTruthy()
   })
 
@@ -104,7 +121,7 @@ describe('BacklogView', () => {
   })
 
   it('says one sentence and no list when there are none', () => {
-    view([repo(A, [iss(1, [], { number: 1, state: 'open', title: 'M1' })])])
+    view([repo(A, [iss(1, [], { number: 1, state: 'open', title: 'M1', url: 'u-m1' })])])
     expect(screen.getByText('No open issues in the backlog.')).toBeTruthy()
     expect(screen.queryByRole('list')).toBeNull()
     expect(rows()).toHaveLength(0)

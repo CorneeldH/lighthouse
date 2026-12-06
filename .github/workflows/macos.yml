@@ -1,11 +1,20 @@
 # The macOS gate for lighthouse (#337): the pack-python pytest job, the Go race tests and the
-# e2e tests on macos-latest. A pull request never runs it: release.yml calls it before every
-# release, so a release needs a green macOS run of its commit. Start it by hand
-# (workflow_dispatch) on a branch whose change touches portability.
+# e2e tests on macos-latest. A pull request to main never runs it. A pull request to a
+# release/* branch does, so the maintainer sees the result before the merge of a release PR; and
+# release.yml calls it with the commit it will tag, so a release needs a green macOS run of that
+# commit. Start it by hand (workflow_dispatch) on a branch whose change touches portability.
 name: macos
 
 on:
+  pull_request:
+    branches: ["release/**"]
   workflow_call:
+    inputs:
+      ref:
+        description: Commit to test; empty tests the commit of the caller
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
 
 permissions:
@@ -19,12 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       # The `lighthouse_bin` fixture builds cmd/lighthouse: skills and pack/python call it (#274).
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: uv sync --locked
       # The same run as the pack-python job in ci.yml.
       - run: uv run pytest -n auto tests/pack/python/
@@ -35,8 +45,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
@@ -48,10 +59,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       # The e2e tests of pack/python run the default test command, `uv run pytest -q`.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: go test -race -shuffle=on -tags e2e ./e2e/ -v

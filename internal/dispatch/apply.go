@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/park"
@@ -38,7 +39,12 @@ type Env struct {
 	Remote     func(repo string) (scheduled.Remote, error)
 	RoundLimit func(repo string) string // what a run does at an adversarial round limit
 	// Labels are the [labels] names of a repo: a 🤖 Returned sets one of them (giveBack).
-	Labels    func(repo string) repoconfig.Labels
+	Labels func(repo string) repoconfig.Labels
+	// Experiments are the [[experiment]] declarations of every served repo; a start proposes an
+	// assignment from them. nil is none.
+	Experiments []experiment.Declared
+	// Hash is the draw of a trajectory in [0,1); nil is experiment.Hash. A test fixes it.
+	Hash      func(repo string, issue int) float64
 	StateDir  string
 	MarkerDir string // the resume markers; "" removes none
 	// RemoveMarker removes the resume marker of session while its key is key, where the marker
@@ -60,7 +66,28 @@ type Env struct {
 	// LsRemote is the SHA of refs/heads/<branch> on origin as git sees it in worktree, "" when
 	// origin has no such branch; env is the pusher's environment. nil runs git ls-remote.
 	LsRemote func(ctx context.Context, worktree, branch string, env []string) (sha string, err error)
+	// Fetch fetches sha from origin into worktree without touching a ref or FETCH_HEAD; env is the
+	// pusher's environment. nil runs git fetch.
+	Fetch func(ctx context.Context, worktree, sha string, env []string) error
+	// IsAncestor says whether sha is an ancestor of tip in worktree; env is the pusher's
+	// environment. nil runs git merge-base --is-ancestor.
+	IsAncestor func(ctx context.Context, worktree, sha, tip string, env []string) (bool, error)
+	// ClassifyAnswer reads a user's answer to a pusher question in plain language; nil is no classifier.
+	ClassifyAnswer func(ctx context.Context, in AnswerInput) (AnswerVerdict, error)
 }
+
+// AnswerInput is what the classifier reads: the pusher's step, the SHA and branch the question
+// is about, and the user's answer.
+type AnswerInput struct{ Step, SHA, Branch, Answer string }
+
+// AnswerVerdict is what an answer means: "permit", "pushed" or "other".
+type AnswerVerdict string
+
+const (
+	VerdictPermit AnswerVerdict = "permit" // the user allows the push of the SHA
+	VerdictPushed AnswerVerdict = "pushed" // the user says they pushed it themselves
+	VerdictOther  AnswerVerdict = "other"  // anything else, in doubt too
+)
 
 // PusherSpec is what StartPusher starts: the push row RunID of issue Issue in Repo, for the
 // run's Worktree. Permit is the SHA a user's answer allowed, "" for a handoff. Env is the whole
@@ -152,7 +179,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindReturn:
 		// The Returned first, then the label and To do, then the run: a failed give-back leaves
 		// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
-		body := protocol.RenderReturned(reasonText(a), a.SessionID, "", a.Language)
+		body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, a.Detail, a.Language)
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 			return fmt.Errorf("post: %w", err)
 		}
@@ -188,7 +215,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindPush:
 		return ap.push(ctx, a, res)
 	case KindPushRecover:
-		return ap.pushRecover(ctx, a)
+		return ap.pushRecover(ctx, a, res)
 	case KindMerge:
 		return ap.merge(ctx, a, res)
 	case KindClose:
@@ -386,6 +413,33 @@ func (ap applier) release(ctx context.Context, a Action) error {
 	return nil
 }
 
+// propose is the assignment proposed for the trajectory of a start: the merged experiment of all
+// served repos (standard for a repo that does not declare it), the variants it has used so far, and the draw of the trajectory. A note (a
+// conflict between declarations) is logged. Take decides: a trajectory that has an assignment
+// keeps it.
+func (ap applier) propose(ctx context.Context, a Action, now time.Time) (assignment, experimentID string, err error) {
+	env := ap.env
+	exp, repos, note := experiment.Merge(env.Experiments)
+	if !repos[a.Repo] {
+		exp = nil // a repo that does not declare the experiment does not take part
+	}
+	count := 0
+	if exp != nil {
+		if count, err = experiment.VariantCount(ctx, env.DB, exp.ID, exp.Component, exp.Start); err != nil {
+			return "", "", err
+		}
+	}
+	hash := env.Hash
+	if hash == nil {
+		hash = experiment.Hash
+	}
+	d := experiment.DecideWith(hash, exp, note, a.Repo, a.Issue, count, now)
+	if d.Note != "" {
+		ap.logf("%s#%d: %s", a.Repo, a.Issue, d.Note)
+	}
+	return d.Assignment, d.ExperimentID, nil
+}
+
 // closeRun closes the run; a run another process already closed is no error.
 func (ap applier) closeRun(ctx context.Context, runID int64, o runs.Outcome, reason string) error {
 	err := runs.Release(ctx, ap.env.DB, runID, o, reason, ap.env.Now())
@@ -449,11 +503,18 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	if trigger == triggerRepair {
 		trigger = triggerAnswer
 	}
-	run, err := runs.Take(ctx, env.DB, runs.Claim{
+	claim := runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Trigger: trigger,
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: profile,
 		Node: a.Node, Branch: a.Branch, Now: now,
-	})
+	}
+	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
+	if a.Kind == KindStart {
+		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, a, now); err != nil {
+			return err
+		}
+	}
+	run, err := runs.Take(ctx, env.DB, claim)
 	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
 		if errors.Is(err, runs.ErrClaimed) {
@@ -495,9 +556,14 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		}
 	}
 
+	// The line comes from the run, which holds what Take settled, never from the claim.
+	prompt := a.Prompt
+	if run.Assignment != "" && run.Assignment != "standard" {
+		prompt += "\nassignment: " + run.Assignment
+	}
 	spec := workplace.LaunchSpec{
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: profile,
-		Prompt: a.Prompt, Native: a.Native, InstructionsFile: file, MCPConfig: mcpConfig,
+		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: mcpConfig,
 	}
 	outcome, reason, err := workplace.Launch(ctx, env.DB, w, run.ID, a.Branch, spec, now)
 	switch outcome {
@@ -560,10 +626,12 @@ func (ap applier) scrubbedEnv(repo string, token bool) []string {
 // fails closes the row start_failed; a trigger key another run spent starts nothing. The merge
 // pusher (trigger merge) is started the same way, with the PR and head instead of a worktree;
 // runs knows no trigger merge, so its row takes handoff, and its key merge:<pr>:<head> tells it.
+// A push by hand (trigger pushed) claims its row as answer, with the 🚀 on the Vraag.
 func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	env := ap.env
 	trigger := "handoff"
-	if a.Trigger == triggerPushAnswer {
+	if a.Trigger == triggerPushAnswer || a.Trigger == triggerPushed {
+		// runs knows no trigger pushed: the key pushed:<id> tells it from an answer.
 		trigger = "answer"
 	}
 	run, err := runs.Take(ctx, env.DB, runs.Claim{
@@ -583,6 +651,13 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 			ap.logf("%s#%d: rocket on comment %d: %v", a.Repo, a.Issue, a.CommentID, err)
 		}
 	}
+	return ap.startPusher(ctx, a, run, res)
+}
+
+// startPusher starts the pusher on the claimed push row run, with a.PermitSHA as its permit. A
+// start that fails closes the row start_failed.
+func (ap applier) startPusher(ctx context.Context, a Action, run runs.Run, res *Result) error {
+	env := ap.env
 	if env.StartPusher == nil {
 		return ap.startFailed(ctx, run.ID, "start pusher", errors.New("no way to start the pusher"))
 	}
@@ -593,23 +668,28 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	if a.Trigger == triggerMerge {
 		spec.Merge, spec.PR, spec.HeadSHA = true, a.PR, a.HeadSHA
 	}
-	err = env.StartPusher(ctx, spec)
-	if err != nil {
+	if err := env.StartPusher(ctx, spec); err != nil {
 		return ap.startFailed(ctx, run.ID, "start pusher", err)
 	}
 	res.Started++
 	return nil
 }
 
-// pushRecover handles a user's answer other than `push` to a pusher 🤖 Vraag. It takes the
-// trigger key first, like push. When origin has Branch on the Vraag's SHA the push has happened
-// already (by hand), so it posts the 🤖 Handoff the pusher posts after a push, with the Vraag's
-// after: command, and closes the row as handoff at once: no pusher starts, and an open row would
-// block handoff() and read as a silent pusher. Any other state of the branch, or a git that
-// cannot tell, posts a 🤖 Returned with the reason and gives the issue back. A failed post closes
-// the row as returned (recoverPostFailed).
-func (ap applier) pushRecover(ctx context.Context, a Action) error {
+// pushRecover handles a user's answer other than `push` to a pusher 🤖 Vraag. It asks origin
+// first (originContains); under a closed brake an answer origin does not satisfy is postponed
+// without a claim. Then it takes the trigger key, like push. When origin has the Vraag's SHA the
+// push has happened already, so it posts the 🤖 Handoff with the Vraag's after: command and closes
+// the row as handoff at once: no pusher starts, and an open row would block handoff() and read as
+// a silent pusher. Without an after: command it returns the issue. Any other state goes to
+// classifyFlow. A failed post closes the row as returned (recoverPostFailed).
+func (ap applier) pushRecover(ctx context.Context, a Action, res *Result) error {
 	env := ap.env
+	state, gitErr := ap.originContains(ctx, a)
+	if a.Braked != "" && state != onOrigin {
+		// A closed brake keeps the answer for a later tick: no claim, no post, no classifier.
+		res.postpone(a, fmt.Sprintf("push answer waits on the brake: %s", a.Braked))
+		return nil
+	}
 	run, err := runs.Take(ctx, env.DB, runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, Mode: "start", Trigger: "answer", TriggerKey: a.TriggerKey,
 		Command: cmdPush, Branch: a.Branch, Now: env.Now(),
@@ -627,18 +707,11 @@ func (ap applier) pushRecover(ctx context.Context, a Action) error {
 			ap.logf("%s#%d: rocket on comment %d: %v", a.Repo, a.Issue, a.CommentID, err)
 		}
 	}
-	lsRemote := env.LsRemote
-	if lsRemote == nil {
-		lsRemote = gitLsRemote
+	if state != onOrigin {
+		return ap.classifyFlow(ctx, a, run, gitErr, res)
 	}
-	// No prompt: git asks for credentials on the terminal, and the tick has none to answer.
-	gitEnv := append(ap.scrubbedEnv(a.Repo, false), "GIT_TERMINAL_PROMPT=0")
-	sha, err := lsRemote(ctx, a.Worktree, a.Branch, gitEnv)
-	switch {
-	case err != nil:
-		return ap.recoverReturn(ctx, a, run.ID, "reason_pusher_git_failed", oneLine(err.Error()))
-	case sha != a.PermitSHA:
-		return ap.recoverReturn(ctx, a, run.ID, "reason_pusher_answer_moved", clip(oneLine(a.AnswerText), 200))
+	if a.After == "" {
+		return ap.recoverReturn(ctx, a, run.ID, "reason_pusher_no_after", pushCommand(a.Worktree))
 	}
 	body := protocol.RenderPushed(a.Issue, a.Worktree, a.Branch, "", "", a.After, a.Lane, a.Language)
 	if _, err := env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
@@ -647,13 +720,111 @@ func (ap applier) pushRecover(ctx context.Context, a Action) error {
 	return ap.closeRun(ctx, run.ID, runs.Handoff, "")
 }
 
+// originState says whether origin has the SHA of a pusher question.
+type originState int
+
+const (
+	notOnOrigin originState = iota // origin lacks the SHA, or git could not tell
+	onOrigin                       // origin has Branch on the SHA, or a branch that contains it
+)
+
+// originContains asks whether origin has a.PermitSHA on a.Branch: ls-remote equal to it, or a
+// tip that contains it (fetched without touching a ref or FETCH_HEAD, then merge-base). An error
+// is returned with notOnOrigin.
+func (ap applier) originContains(ctx context.Context, a Action) (originState, error) {
+	env := ap.env
+	lsRemote := env.LsRemote
+	if lsRemote == nil {
+		lsRemote = gitLsRemote
+	}
+	fetch := env.Fetch
+	if fetch == nil {
+		fetch = gitFetch
+	}
+	isAncestor := env.IsAncestor
+	if isAncestor == nil {
+		isAncestor = gitIsAncestor
+	}
+	// No prompt: git asks for credentials on the terminal, and the tick has none to answer.
+	gitEnv := append(ap.scrubbedEnv(a.Repo, false), "GIT_TERMINAL_PROMPT=0")
+	tip, err := lsRemote(ctx, a.Worktree, a.Branch, gitEnv)
+	switch {
+	case err != nil:
+		return notOnOrigin, err
+	case tip == "":
+		return notOnOrigin, nil
+	case tip == a.PermitSHA:
+		return onOrigin, nil
+	}
+	if err := fetch(ctx, a.Worktree, tip, gitEnv); err != nil {
+		return notOnOrigin, err
+	}
+	ok, err := isAncestor(ctx, a.Worktree, a.PermitSHA, tip, gitEnv)
+	if err != nil || !ok {
+		return notOnOrigin, err
+	}
+	return onOrigin, nil
+}
+
+// classifyFlow reads the answer to a pusher question that origin does not satisfy in plain
+// language; gitErr is the git failure of originContains, nil when origin simply lacks the SHA.
+// A permit notes itself on the claimed row (pushTargetOf reads it on a retry) and starts the
+// pusher for exactly the Vraag's SHA; a note that does not write starts nothing. Any other
+// verdict, a failing or missing classifier included, posts one reply that says what works and
+// closes the row as question: the reply is the open Vraag for the next answer.
+func (ap applier) classifyFlow(ctx context.Context, a Action, run runs.Run, gitErr error, res *Result) error {
+	if gitErr != nil {
+		ap.logf("%s#%d: %s: git could not tell whether origin has %s: %v", a.Repo, a.Issue, a.TriggerKey, a.PermitSHA, gitErr)
+	}
+	verdict := VerdictOther
+	readable := false
+	if classify := ap.env.ClassifyAnswer; classify != nil {
+		v, err := classify(ctx, AnswerInput{Step: a.Step, SHA: a.PermitSHA, Branch: a.Branch, Answer: a.AnswerText})
+		switch {
+		case err != nil:
+			ap.logf("%s#%d: %s: classifier: %v", a.Repo, a.Issue, a.TriggerKey, err)
+		case v == VerdictPermit || v == VerdictPushed || v == VerdictOther:
+			verdict, readable = v, true
+		default:
+			ap.logf("%s#%d: %s: classifier: unknown verdict %q", a.Repo, a.Issue, a.TriggerKey, v)
+		}
+	}
+	if verdict == VerdictPermit {
+		if err := runs.SetVerdict(ctx, ap.env.DB, run.ID, permitVerdict); err != nil {
+			return ap.startFailed(ctx, run.ID, "note permit", err)
+		}
+		return ap.startPusher(ctx, a, run, res)
+	}
+	h := func(key string) string { return protocol.Heading(key, a.Language) }
+	var line []string
+	switch {
+	case !readable:
+		line = append(line, h("reply_push_unreadable"))
+	case verdict == VerdictOther:
+		line = append(line, h("reply_push_not_permit"))
+	case gitErr == nil: // pushed, and origin lacks the SHA
+		line = append(line, strings.NewReplacer("{sha}", a.PermitSHA, "{branch}", a.Branch).Replace(h("reply_push_not_on_origin")))
+	}
+	if gitErr != nil {
+		line = append(line, h("reply_push_could_not_check"))
+	}
+	body := protocol.RenderPushReply(protocol.PushReply{
+		SHA: a.PermitSHA, Worktree: a.Worktree, Branch: a.Branch, After: a.After, Lane: a.Lane, Step: a.Step,
+		Question: a.QuestionURL, Line: strings.Join(line, " "), Command: pushCommand(a.Worktree),
+	}, a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "post reply", err)
+	}
+	return ap.closeRun(ctx, run.ID, runs.Question, "")
+}
+
 // recoverReturn posts the 🤖 Returned of a push recovery that could not hand on, gives the issue
 // back and closes the claimed row as returned.
 func (ap applier) recoverReturn(ctx context.Context, a Action, runID int64, reason, arg string) error {
 	ra := a
 	ra.Reason, ra.ReasonArg = reason, arg
 	text := reasonText(ra)
-	body := protocol.RenderReturned(text, "", "", a.Language)
+	body := protocol.RenderReturned(text, "", "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.recoverPostFailed(ctx, runID, "post returned", err)
 	}
@@ -668,14 +839,6 @@ func (ap applier) recoverReturn(ctx context.Context, a Action, runID int64, reas
 // permitted no push. The trigger key stays spent; the idle net picks the silent issue up.
 func (ap applier) recoverPostFailed(ctx context.Context, runID int64, step string, cause error) error {
 	return ap.failedAs(ctx, runID, runs.Returned, step, cause)
-}
-
-// clip cuts s to at most n runes.
-func clip(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
 }
 
 // lsRemoteTimeout bounds one git ls-remote: a remote that hangs must not hold the tick.
@@ -698,6 +861,37 @@ func gitLsRemote(ctx context.Context, worktree, branch string, env []string) (st
 	}
 	sha, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\t")
 	return sha, nil
+}
+
+// gitFetch is Env.Fetch in production: git fetch --no-write-fetch-head origin <sha>, within
+// lsRemoteTimeout.
+func gitFetch(ctx context.Context, worktree, sha string, env []string) error {
+	ctx, cancel := context.WithTimeout(ctx, lsRemoteTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", worktree, "fetch", "--no-write-fetch-head", "origin", sha)
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git fetch: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// gitIsAncestor is Env.IsAncestor in production: git merge-base --is-ancestor <sha> <tip>, where
+// exit code 1 is a plain no and any other failure an error.
+func gitIsAncestor(ctx context.Context, worktree, sha, tip string, env []string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, lsRemoteTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", worktree, "merge-base", "--is-ancestor", sha, tip)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, fmt.Errorf("git merge-base: %w: %s", err, strings.TrimSpace(string(out)))
 }
 
 // relocate finds the path of the start command in the worktree of ws. On self it looks on this
@@ -726,7 +920,7 @@ func (ap applier) returnFixPR(ctx context.Context, a Action, cause error) error 
 	}
 	ra := a
 	ra.Reason = cmp.Or(a.Reason, "reason_pr_red")
-	body := protocol.RenderReturned(reasonText(ra), "", "", a.Language)
+	body := protocol.RenderReturned(reasonText(ra), "", "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return errors.Join(cause, fmt.Errorf("post returned: %w", err))
 	}
@@ -742,7 +936,7 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_own_work", own.Error()
 	reason := reasonText(ra)
-	body := protocol.RenderReturned(reason, session, "", a.Language)
+	body := protocol.RenderReturned(reason, session, "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.startFailed(ctx, runID, "post", err)
 	}
@@ -764,7 +958,7 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 func (ap applier) returnStartFailed(ctx context.Context, a Action, runID int64, session, reason string) error {
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_start_failed", reason
-	body := protocol.RenderReturned(reasonText(ra), session, "", a.Language)
+	body := protocol.RenderReturned(reasonText(ra), session, "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		ap.logf("%s#%d: post Returned of run %d: %v", a.Repo, a.Issue, runID, err)
 		return nil

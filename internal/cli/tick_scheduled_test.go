@@ -642,3 +642,23 @@ func TestScheduledJobGivesForgeAndTrust(t *testing.T) {
 		t.Errorf("env forge %v, trusted nil %v; want the repo forge and a Trusted", jenv.Forge, jenv.Trusted == nil)
 	}
 }
+
+// Classification: wiring. Fails if the blank import of archscan is missing from the CLI: the
+// tick then logs `no job architecture-scan`.
+func TestScheduledRegistryHasArchitectureScan(t *testing.T) {
+	if j, ok := scheduled.Lookup("architecture-scan"); !ok || j.Name() != "architecture-scan" {
+		t.Fatal("job architecture-scan is not registered")
+	}
+}
+
+// Classification: wiring. Fails if the blank import of measurerecovery is missing from the CLI:
+// the tick then logs `no job measure-recovery`, or would start an agent for it.
+func TestScheduledRegistryHasMeasureRecovery(t *testing.T) {
+	j, ok := scheduled.Lookup("measure-recovery")
+	if !ok || j.Name() != "measure-recovery" {
+		t.Fatal("job measure-recovery is not registered")
+	}
+	if _, direct := j.(scheduled.Direct); !direct {
+		t.Errorf("job measure-recovery %T is no scheduled.Direct", j)
+	}
+}

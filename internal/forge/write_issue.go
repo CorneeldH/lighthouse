@@ -146,6 +146,7 @@ type ghMilestone struct {
 	Title        string `json:"title"`
 	State        string `json:"state"`
 	Description  string `json:"description"`
+	URL          string `json:"html_url"`
 	OpenIssues   int    `json:"open_issues"`
 	ClosedIssues int    `json:"closed_issues"`
 }
@@ -603,6 +604,20 @@ func (c *GitHub) CreateLabel(ctx context.Context, name, color string) error {
 	return err
 }
 
+// DeleteLabel deletes the label name; GitHub removes it from every issue too. A 404 means the
+// label does not exist and is no error.
+func (c *GitHub) DeleteLabel(ctx context.Context, name string) error {
+	if err := c.configured(); err != nil {
+		return err
+	}
+	_, err := c.do(ctx, http.MethodDelete, c.repoURL("/labels/"+neturl.PathEscape(name)), nil, nil)
+	var se *httpStatusError
+	if errors.As(err, &se) && se.Code == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
 // CommitKnown reports whether GitHub knows the commit sha. A 404 or 422 (an unknown or
 // malformed sha) is false, nil.
 func (c *GitHub) CommitKnown(ctx context.Context, sha string) (bool, error) {
@@ -611,6 +626,23 @@ func (c *GitHub) CommitKnown(ctx context.Context, sha string) (bool, error) {
 	}
 	_, err := c.do(ctx, http.MethodGet, c.repoURL("/commits/"+neturl.PathEscape(sha)), nil, nil)
 	return commitKnown(err)
+}
+
+// BranchContains reports whether branch holds sha, by comparing sha...branch: status identical
+// or ahead means the branch has the commit. A branch or sha GitHub does not know (404, or 422 for
+// a malformed sha) is false, nil.
+func (c *GitHub) BranchContains(ctx context.Context, branch, sha string) (bool, error) {
+	if err := c.configured(); err != nil {
+		return false, err
+	}
+	var cmp struct {
+		Status string `json:"status"`
+	}
+	_, err := c.do(ctx, http.MethodGet, c.repoURL("/compare/"+neturl.PathEscape(sha)+"..."+neturl.PathEscape(branch)), nil, &cmp)
+	if known, err := commitKnown(err); err != nil || !known {
+		return false, err
+	}
+	return cmp.Status == "identical" || cmp.Status == "ahead", nil
 }
 
 // commitKnown maps the error of a commit lookup: none is true, a 404 or 422 is false, nil.

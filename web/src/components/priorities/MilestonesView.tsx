@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { MilestoneTitle } from './MilestoneTitle'
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import {
   milestoneRows,
@@ -94,7 +95,9 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
   const own = row.blocks
   const blockWidth = own.length === 0 ? 0 : (barWidth - BAR_GAP * (own.length - 1)) / own.length
   const showLabel = blockWidth >= MIN_LABEL_WIDTH
-  const todo = own.filter((b) => b.state !== 'done')
+  // The bar shows each number once a block is wide enough; only below that does the row
+  // name its open issues in a line of its own.
+  const todo = showLabel ? [] : own.filter((b) => b.state !== 'done')
   return (
     <div
       data-testid={`ms-${row.repo}#m${row.number}`}
@@ -108,7 +111,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
           style={{ background: color }}
         />
         <div>
-          {row.title}
+          <MilestoneTitle title={row.title} url={row.url} />
           {moves && moves.place !== null && (
             <>
               <small
@@ -133,6 +136,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                 key={n.key}
                 testId="outside"
                 state={n.state}
+                blocked={n.blocked}
                 color={colorOf(colors, n)}
                 borderColor={colorOf(colors, n)}
                 title={`${n.number} ${n.title}`}
@@ -171,6 +175,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                 <Block
                   key={`${b.repo}#${b.nr}`}
                   state={b.state}
+                  blocked={b.blocked}
                   color={color}
                   title={`${b.nr} ${b.title}`}
                   href={b.url || undefined}

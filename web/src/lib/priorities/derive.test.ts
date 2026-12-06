@@ -26,9 +26,8 @@ const iss = (
   title: `t${number}`,
   url: `u${number}`,
   status: 'To do',
-  label: '',
+  labels: [],
   open_question: false,
-  needs_label: false,
   prio_weight: 0,
   factor: 0,
   blocked_by: by.length ? by.map(([repo, issue]) => ({ repo, issue })) : null,
@@ -237,47 +236,32 @@ interface StateCase {
   run?: string
   blockers?: Array<{ issue: number; state: string }>
   open_question?: boolean
-  want: { state: string }
+  want: { state: string; blocked: boolean }
 }
-
-// Rank of the label keys, lowest first, as the API reports the one winning key.
-const LABEL_RANK = [
-  'needs_shaping',
-  'needs_decision',
-  'blocked_issue',
-  'blocked_external',
-  'needs_hands',
-  'needs_testing',
-]
-
-// Any needs_* label on the issue, built from the fixture labels like the server does.
-const NEEDS_LABELS = ['needs_shaping', 'needs_decision', 'needs_hands', 'needs_testing']
 
 describe('issueState follows the shared state fixture', () => {
   const openCases = (cases as StateCase[]).filter((c) => !c.closed)
   it.each(openCases)('$name', (c) => {
-    const label = LABEL_RANK.find((k) => c.labels?.includes(k)) ?? ''
     const open = (c.blockers ?? []).filter((b) => b.state === 'OPEN')
     const issue = iss(1, [], {
       status: c.status ?? '',
-      label,
-      needs_label: NEEDS_LABELS.some((k) => c.labels?.includes(k)),
+      labels: c.labels ?? [],
       open_question: c.open_question ?? false,
       blocked_by: open.length > 0 ? open.map((b) => ({ repo: R, issue: b.issue })) : null,
     })
     const runs: Run[] = c.run ? [{ repo: R, issue: 1, state: c.run, phase: 'sdd' }] : []
-    expect(issueState(issue, runs, R)).toBe(c.want.state)
+    expect(issueState(issue, runs, R)).toEqual(c.want)
   })
 })
 
 describe('issueState / isUphill', () => {
   const run = (state: string, phase: string): Run => ({ repo: R, issue: 1, state, phase })
   it('a done run does not make an issue active', () => {
-    expect(issueState(iss(1), [run('done', 'sdd')], R)).toBe('ready')
+    expect(issueState(iss(1), [run('done', 'sdd')], R).state).toBe('ready')
   })
   it('a run of another issue does not make an issue active', () => {
     const other: Run = { repo: R, issue: 2, state: 'open', phase: 'sdd' }
-    expect(issueState(iss(1), [other], R)).toBe('ready')
+    expect(issueState(iss(1), [other], R).state).toBe('ready')
   })
   it('unknown phase is downhill, spec-review is uphill', () => {
     expect(isUphill(undefined)).toBe(false)
@@ -307,14 +291,21 @@ describe('milestoneRows', () => {
     done,
     open,
     description,
+    url: `u-m${number}`,
     closed: [],
   })
-  const ref = (number: number) => ({ number, title: `M${number}`, state: 'open' })
+  const ref = (number: number) => ({ number, title: `M${number}`, state: 'open', url: `u-m${number}` })
 
   it('percent is done/(done+delivered open); search Open is ignored', () => {
     const rs = [repo(R, [iss(1, [], { milestone: ref(1) }), iss(2, [], { milestone: ref(1) })], [m(1, 2)])]
     const [row] = milestoneRows(rs, buildGraph(rs, []))
     expect(row).toMatchObject({ open: 2, done: 2, total: 4, percent: 0.5, empty: false })
+  })
+
+  it('takes the url from the Milestone of repo.milestones, also without issues', () => {
+    const rs = [repo(R, [], [m(1, 0)])]
+    const [row] = milestoneRows(rs, buildGraph(rs, []))
+    expect(row.url).toBe('u-m1')
   })
 
   it('outside holds transitive external blockers, two layers deep, not own issues', () => {
@@ -389,7 +380,7 @@ describe('milestoneRows', () => {
 })
 
 describe('milestoneRows blocks', () => {
-  const ref = { number: 1, title: 'M1', state: 'open' }
+  const ref = { number: 1, title: 'M1', state: 'open', url: 'u-m1' }
   const closed = [
     { number: 30, title: 'c30', url: 'u30' },
     { number: 20, title: 'c20', url: 'u20' },
@@ -400,6 +391,7 @@ describe('milestoneRows blocks', () => {
     done: 2,
     open: 99,
     description: '',
+    url: 'u-m1',
     closed,
     ...extra,
   })
@@ -408,12 +400,13 @@ describe('milestoneRows blocks', () => {
     return milestoneRows(rs, buildGraph(rs, []))[0]
   }
 
-  it('groups done, needs_human, active, ready, needs_shaping, blocked in that order, by work order inside a group', () => {
+  it('groups done, needs_hands, active, ready (without a cross first), needs_mind in that order, by work order inside a group', () => {
     const row = mk([
       iss(1, [[R, 9]], { milestone: ref }),
-      iss(2, [], { milestone: ref, label: 'needs_shaping' }),
+      iss(7, [], { milestone: ref, labels: ['blocked_external'] }),
+      iss(2, [], { milestone: ref, labels: ['needs_mind'] }),
       iss(3, [], { milestone: ref }),
-      iss(4, [], { milestone: ref, status: 'In progress', open_question: true }),
+      iss(4, [], { milestone: ref, status: 'In progress', labels: ['needs_hands'] }),
       iss(5, [[R, 3]], { milestone: ref }),
       iss(6, [], { milestone: ref, status: 'Controller' }),
       iss(9, [], { milestone: ref }),
@@ -421,13 +414,21 @@ describe('milestoneRows blocks', () => {
     expect(row.blocks.map((b) => [b.nr, b.state])).toEqual([
       [20, 'done'],
       [30, 'done'],
-      [4, 'needs_human'],
+      [4, 'needs_hands'],
       [6, 'active'],
       [3, 'ready'],
       [9, 'ready'],
-      [2, 'needs_shaping'],
-      [1, 'blocked'],
-      [5, 'blocked'],
+      [7, 'ready'],
+      [1, 'ready'],
+      [5, 'ready'],
+      [2, 'needs_mind'],
+    ])
+    expect(row.blocks.filter((b) => b.state === 'ready').map((b) => b.blocked)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
     ])
     expect(row.blocks[0]).toEqual({
       nr: 20,
@@ -435,15 +436,16 @@ describe('milestoneRows blocks', () => {
       title: 'c20',
       url: 'u20',
       state: 'done',
+      blocked: false,
     })
   })
 
   it('orders a group by dependency depth before number', () => {
     const row = mk([
-      iss(1, [[R, 5]], { milestone: ref, label: 'needs_shaping' }),
-      iss(5, [], { milestone: ref, label: 'needs_shaping' }),
+      iss(1, [[R, 5]], { milestone: ref, labels: ['needs_mind'] }),
+      iss(5, [], { milestone: ref, labels: ['needs_mind'] }),
     ])
-    expect(row.blocks.filter((b) => b.state === 'needs_shaping').map((b) => b.nr)).toEqual([5, 1])
+    expect(row.blocks.filter((b) => b.state === 'needs_mind').map((b) => b.nr)).toEqual([5, 1])
   })
 
   it('an outside blocker without issue data is in outside, not in blocks', () => {
@@ -509,15 +511,15 @@ describe('withoutMilestone', () => {
         iss(20),
         iss(5, [[R, 7]]),
         iss(7),
-        iss(30, [], { milestone: { number: 2, title: 'Old', state: 'closed' } }),
-        iss(40, [], { milestone: { number: 3, title: 'Live', state: 'open' } }),
+        iss(30, [], { milestone: { number: 2, title: 'Old', state: 'closed', url: 'u-old' } }),
+        iss(40, [], { milestone: { number: 3, title: 'Live', state: 'open', url: 'u-live' } }),
       ]),
     ]
     const rows = withoutMilestone(rs, buildGraph(rs, []))
     expect(rows.map((r) => r.node.number)).toEqual([7, 5, 30, 20, 10])
     expect(rows[0]).toMatchObject({ relation: 'blocks', relatedNumber: 5 })
     expect(rows[1]).toMatchObject({ relation: 'waits', relatedNumber: 7 })
-    expect(rows[2].closedMilestone).toBe('Old')
+    expect(rows[2].closedMilestone).toEqual({ title: 'Old', url: 'u-old' })
     expect(rows[3].closedMilestone).toBeNull()
   })
 })
@@ -562,8 +564,8 @@ describe('milestone rank and priority order', () => {
   it('milestoneRows reads the rank from the description', () => {
     const repos = [
       repo(R, [], [
-        { number: 1, title: 'one', open: 0, done: 0, closed: null, description: 'x\nPriority: 4' },
-        { number: 2, title: 'two', open: 0, done: 0, closed: null, description: 'none' },
+        { number: 1, title: 'one', open: 0, done: 0, closed: null, description: 'x\nPriority: 4', url: 'u1' },
+        { number: 2, title: 'two', open: 0, done: 0, closed: null, description: 'none', url: 'u2' },
       ]),
     ]
     const rows = milestoneRows(repos, buildGraph(repos, []))

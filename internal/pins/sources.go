@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 )
 
 // SourcePin is one thing taken over from another repository: a skill directory (key: the
@@ -60,7 +62,7 @@ func (f skillFields) sameUpstream(o skillFields) bool {
 
 func findSkillPins(root string) ([]SourcePin, error) {
 	packDir := filepath.Join(root, "pack")
-	skillRoots, err := filepath.Glob(filepath.Join(packDir, "*", "skills"))
+	skillRoots, err := dirglob.Glob(packDir, "*/skills")
 	if err != nil {
 		return nil, err
 	}

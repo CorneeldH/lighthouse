@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
 const full = `[forge]
@@ -66,7 +70,7 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := r.Controller
-	if c == nil || c.Profile != "software" || !c.SpecReview || !c.PlanReview {
+	if c == nil || c.Profile != "software" || !c.SpecReview || !c.PlanReview || c.AtRoundLimit != "doorgaan" {
 		t.Errorf("controller defaults: %+v", c)
 	}
 	if r.Board != nil || r.UsageGuardController {
@@ -181,8 +185,7 @@ func TestLoadLabelsDefaults(t *testing.T) {
 	}
 	want := Labels{
 		BlockedIssue: "blocked-issue", BlockedExternal: "blocked-external",
-		NeedsShaping: "needs-shaping", NeedsDecision: "needs-decision",
-		NeedsHands: "needs-hands", NeedsTesting: "needs-testing",
+		NeedsMind: "needs-mind", NeedsHands: "needs-hands",
 	}
 	if r.Labels != want {
 		t.Errorf("labels = %+v, want %+v", r.Labels, want)
@@ -196,10 +199,8 @@ repo = "o/r"
 [labels]
 blocked_issue = "3-blocked-issue"
 blocked_external = "3-blocked-external"
-needs_shaping = "3-needs-shaping"
-needs_decision = "3-needs-decision"
+needs_mind = "3-needs-mind"
 needs_hands = "3-needs-hands"
-needs_testing = "3-needs-testing"
 location_prefix = "1-loc:"
 area_prefix = "2-area:"
 `
@@ -212,8 +213,7 @@ area_prefix = "2-area:"
 		t.Errorf("prefixes: %+v", l)
 	}
 	want := []string{
-		"3-blocked-issue", "3-blocked-external", "3-needs-shaping",
-		"3-needs-decision", "3-needs-hands", "3-needs-testing",
+		"3-blocked-issue", "3-blocked-external", "3-needs-mind", "3-needs-hands",
 	}
 	got := l.Blocking()
 	if len(got) != len(want) {
@@ -364,10 +364,8 @@ func TestLoadDefaultsFromConfig(t *testing.T) {
 		{"forge.default_branch", r.DefaultBranch, "main"},
 		{"labels.blocked_issue", r.Labels.BlockedIssue, "blocked-issue"},
 		{"labels.blocked_external", r.Labels.BlockedExternal, "blocked-external"},
-		{"labels.needs_shaping", r.Labels.NeedsShaping, "needs-shaping"},
-		{"labels.needs_decision", r.Labels.NeedsDecision, "needs-decision"},
+		{"labels.needs_mind", r.Labels.NeedsMind, "needs-mind"},
 		{"labels.needs_hands", r.Labels.NeedsHands, "needs-hands"},
-		{"labels.needs_testing", r.Labels.NeedsTesting, "needs-testing"},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s: Load %q, want %q", tt.key, tt.got, tt.want)
@@ -480,24 +478,29 @@ func TestControllerLocations(t *testing.T) {
 
 func TestLoadReport(t *testing.T) {
 	tests := []struct {
-		name    string
-		table   string
-		want    Report
-		wantErr string // "" means ReportErr must be nil
+		name     string
+		table    string
+		want     Report
+		wantErr  string // "" means ReportErr must be nil
+		posixAbs bool   // the table holds a POSIX absolute path, no path on Windows
 	}{
 		{"geldig", "[report]\nenabled = true\nsink = \"file\"\ndir = \"verslagen\"\n",
-			Report{Enabled: true, Sink: "file", Dir: "verslagen"}, ""},
-		{"zonder tabel", "", Report{Sink: "stdout"}, ""},
-		{"enabled als string", "[report]\nenabled = \"true\"\n", Report{Sink: "stdout"}, "report.enabled"},
-		{"onbekende sink", "[report]\nsink = \"wiki\"\n", Report{Sink: "stdout"}, "report.sink"},
-		{"file zonder dir", "[report]\nsink = \"file\"\n", Report{Sink: "file"}, "report.dir"},
-		{"absolute dir", "[report]\nsink = \"file\"\ndir = \"/abs\"\n", Report{Sink: "file"}, "report.dir"},
-		{"dir buiten repo", "[report]\nsink = \"file\"\ndir = \"../buiten\"\n", Report{Sink: "file"}, "report.dir"},
-		{"dir ontsnapt via ..", "[report]\nsink = \"file\"\ndir = \"a/../../b\"\n", Report{Sink: "file"}, "report.dir"},
-		{"dir geen string", "[report]\nsink = \"file\"\ndir = 5\n", Report{Sink: "file"}, "report.dir"},
+			Report{Enabled: true, Sink: "file", Dir: "verslagen"}, "", false},
+		{"zonder tabel", "", Report{Sink: "stdout"}, "", false},
+		{"enabled als string", "[report]\nenabled = \"true\"\n", Report{Sink: "stdout"}, "report.enabled", false},
+		{"onbekende sink", "[report]\nsink = \"wiki\"\n", Report{Sink: "stdout"}, "report.sink", false},
+		{"file zonder dir", "[report]\nsink = \"file\"\n", Report{Sink: "file"}, "report.dir", false},
+		{"absolute dir", "[report]\nsink = \"file\"\ndir = \"/abs\"\n", Report{Sink: "file"}, "report.dir", true},
+		{"dir buiten repo", "[report]\nsink = \"file\"\ndir = \"../buiten\"\n", Report{Sink: "file"}, "report.dir", false},
+		{"dir ontsnapt via ..", "[report]\nsink = \"file\"\ndir = \"a/../../b\"\n", Report{Sink: "file"}, "report.dir", false},
+		{"dir geen string", "[report]\nsink = \"file\"\ndir = 5\n", Report{Sink: "file"}, "report.dir", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.posixAbs {
+				// "/abs" is a POSIX absolute path; filepath.IsAbs rejects it on Windows (no drive).
+				testpath.SkipOnWindowsPOSIXAbs(t)
+			}
 			r, err := Load(write(t, full+tt.table))
 			if err != nil {
 				t.Fatalf("Load failed: %v", err)
@@ -623,15 +626,15 @@ func TestLoadProjectOwner(t *testing.T) {
 	}
 }
 
-// Production change that turns it red: NeedsName without one of the four keys, or with
+// Production change that turns it red: NeedsName without one of the two keys, or with
 // blocked_*, returns the wrong name.
 func TestLabelsNeedsName(t *testing.T) {
-	l := Labels{BlockedIssue: "b-i", BlockedExternal: "b-e", NeedsShaping: "n-s", NeedsDecision: "n-d", NeedsHands: "n-h", NeedsTesting: "n-t"}
+	l := Labels{BlockedIssue: "b-i", BlockedExternal: "b-e", NeedsMind: "n-m", NeedsHands: "n-h"}
 	for _, tc := range []struct {
 		labels []string
 		want   string
 	}{
-		{[]string{"n-s"}, "n-s"}, {[]string{"x", "n-d"}, "n-d"}, {[]string{"n-h"}, "n-h"}, {[]string{"n-t"}, "n-t"},
+		{[]string{"n-m"}, "n-m"}, {[]string{"x", "n-h"}, "n-h"},
 		{[]string{"b-i", "b-e", "x"}, ""}, {nil, ""},
 	} {
 		if got := l.NeedsName(tc.labels); got != tc.want {
@@ -662,5 +665,176 @@ func TestLoadReadsPaths(t *testing.T) {
 	}
 	if d.Paths != (Paths{}) {
 		t.Errorf("Paths without [paths] = %+v, want zero", d.Paths)
+	}
+}
+
+// Fails when Load does not read [paths] specs and plans, or leaves them empty without a default:
+// the pusher then gives the intent reviewer no spec and no plan.
+func TestRepoPaths(t *testing.T) {
+	d, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.SpecsDir != "docs/developer/planning/specs" || d.PlansDir != "docs/developer/planning/plans" {
+		t.Errorf("defaults SpecsDir %q, PlansDir %q", d.SpecsDir, d.PlansDir)
+	}
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[paths]\nspecs = \"s/specs\"\nplans = \"s/plans\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SpecsDir != "s/specs" || r.PlansDir != "s/plans" {
+		t.Errorf("SpecsDir %q, PlansDir %q, want s/specs and s/plans", r.SpecsDir, r.PlansDir)
+	}
+}
+
+func writeInstalled(t *testing.T, dir string, components map[string]levels.Stand) {
+	t.Helper()
+	data := levels.Installed{Level: "x", Since: "2026-01-01T00:00:00Z", Components: components}.Marshal()
+	writeRawInstalled(t, dir, string(data))
+}
+
+func writeRawInstalled(t *testing.T, dir, body string) {
+	t.Helper()
+	path := filepath.Join(dir, levels.InstalledPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const bareController = "[forge]\nrepo = \"o/r\"\n[controller]\n"
+
+func TestLoadReviewKnobsFollowInstalled(t *testing.T) {
+	const spec, plan = "skill:review-spec", "skill:review-plan"
+	rows := []struct {
+		name       string
+		components map[string]levels.Stand // nil: no components.toml
+		wantSpec   bool
+		wantPlan   bool
+	}{
+		{"both off", map[string]levels.Stand{spec: levels.StandOff, plan: levels.StandOff}, false, false},
+		{"plan off", map[string]levels.Stand{plan: levels.StandOff}, true, false},
+		{"both on", map[string]levels.Stand{spec: levels.StandOn, plan: levels.StandOn}, true, true},
+		{"no components.toml", nil, true, true},
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := write(t, bareController)
+			if tc.components != nil {
+				writeInstalled(t, dir, tc.components)
+			}
+			r, err := Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := r.Controller
+			if c.SpecReview != tc.wantSpec || c.PlanReview != tc.wantPlan || c.AtRoundLimit != "doorgaan" {
+				t.Errorf("spec=%v plan=%v limit=%q, want %v %v doorgaan", c.SpecReview, c.PlanReview, c.AtRoundLimit, tc.wantSpec, tc.wantPlan)
+			}
+			if r.ControllerErr != nil {
+				t.Errorf("ControllerErr: %v", r.ControllerErr)
+			}
+		})
+	}
+}
+
+func TestLoadReviewKeyBeatsLevel(t *testing.T) {
+	off := map[string]levels.Stand{"skill:review-spec": levels.StandOff, "skill:review-plan": levels.StandOff}
+	rows := []struct {
+		name       string
+		body       string
+		components map[string]levels.Stand
+	}{
+		{"light with spec_review true", bareController + "spec_review = true\n", off},
+		{"strict with plan_review false", bareController + "plan_review = false\n", map[string]levels.Stand{}},
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := write(t, tc.body)
+			writeInstalled(t, dir, tc.components)
+			r, err := Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c := r.Controller; !c.SpecReview || c.PlanReview {
+				t.Errorf("spec=%v plan=%v, want true false", c.SpecReview, c.PlanReview)
+			}
+		})
+	}
+}
+
+func TestLoadReviewOverrideOn(t *testing.T) {
+	dir := write(t, bareController)
+	writeInstalled(t, dir, map[string]levels.Stand{"skill:other": levels.StandOff})
+	r, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := r.Controller; !c.SpecReview || !c.PlanReview {
+		t.Errorf("spec=%v plan=%v, want true true", c.SpecReview, c.PlanReview)
+	}
+}
+
+func TestLoadBrokenComponentsSetsControllerErr(t *testing.T) {
+	dir := write(t, full[:strings.Index(full, "[controller]")]+"[controller]\nprofile = \"writing\"\n\n[usage_guard]\ncontroller = true\n")
+	writeRawInstalled(t, dir, "level = [\n")
+	r, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load must not fail: %v", err)
+	}
+	want := filepath.Join(dir, ".lighthouse/components.toml")
+	if r.ControllerErr == nil || !strings.Contains(r.ControllerErr.Error(), want) {
+		t.Fatalf("ControllerErr = %v, want it to name %s", r.ControllerErr, want)
+	}
+	if c := r.Controller; !c.SpecReview || !c.PlanReview {
+		t.Errorf("knobs must stay true: %+v", c)
+	}
+	derr := Dispatchable(r)
+	if derr == nil || !strings.Contains(derr.Error(), want) {
+		t.Errorf("Dispatchable = %v, want it to name %s", derr, want)
+	}
+}
+
+func TestLoadComponentsNotReadWhenNotNeeded(t *testing.T) {
+	rows := []struct{ name, body string }{
+		{"no controller", strings.Replace(full, "[controller]", "[unrelated]", 1)},
+		{"both keys set", strings.Replace(full, "spec_review = false", "spec_review = false\nplan_review = true", 1)},
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := write(t, tc.body)
+			writeRawInstalled(t, dir, "level = [\n")
+			r, err := Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.ControllerErr != nil {
+				t.Errorf("ControllerErr: %v", r.ControllerErr)
+			}
+			if derr := Dispatchable(r); derr != nil && strings.Contains(derr.Error(), "components.toml") {
+				t.Errorf("Dispatchable names components.toml: %v", derr)
+			}
+		})
+	}
+}
+
+func TestLoadFileRejectsOldLabelKeys(t *testing.T) {
+	for _, key := range config.OldLabelKeys {
+		t.Run(key, func(t *testing.T) {
+			dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[labels]\n"+key+" = \"x\"\n")
+			_, err := LoadFile(filepath.Join(dir, "lighthouse.toml"))
+			if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "lighthouse labels migrate") {
+				t.Errorf("LoadFile error = %v, want it to name %s and lighthouse labels migrate", err, key)
+			}
+		})
+	}
+}
+
+func TestDefaultLabelsNeedsMind(t *testing.T) {
+	l := DefaultLabels()
+	if l.NeedsMind != "needs-mind" || l.NeedsHands != "needs-hands" {
+		t.Errorf("DefaultLabels = %+v, want needs-mind and needs-hands", l)
 	}
 }

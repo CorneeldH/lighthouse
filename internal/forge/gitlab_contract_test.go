@@ -80,6 +80,9 @@ func (g *gitlabFixture) AddNamedMilestone(_ *testing.T, title string, group bool
 
 func (g *gitlabFixture) AddCommit(_ *testing.T, sha string)  { g.srv.AddCommit(sha) }
 func (g *gitlabFixture) FailCommit(_ *testing.T, sha string) { g.srv.FailCommit(sha) }
+func (g *gitlabFixture) SetBranchRelation(_ *testing.T, branch, sha, relation string) {
+	g.srv.SetMergeBase(sha, branch, relation)
+}
 func (g *gitlabFixture) LabelColor(_ *testing.T, name string) string {
 	return g.srv.LabelColor(name)
 }
@@ -99,7 +102,11 @@ func (g *gitlabFixture) AddIssue(_ *testing.T, is forge.Issue) {
 			state = "active"
 		}
 		// The milestone ID is the number the client must return; the iid differs on purpose.
-		it["milestone"] = map[string]any{"id": m.Number, "iid": m.Number + 10, "title": m.Title, "state": state}
+		ms := map[string]any{"id": m.Number, "iid": m.Number + 10, "title": m.Title, "state": state}
+		if m.URL != "" {
+			ms["web_url"] = m.URL
+		}
+		it["milestone"] = ms
 	}
 	if !is.ClosedAt.IsZero() {
 		it["closed_at"] = is.ClosedAt.UTC().Format(time.RFC3339)
@@ -206,7 +213,11 @@ func (g *gitlabFixture) AddMilestone(_ *testing.T, m forge.Milestone) {
 	if state == "open" {
 		state = "active"
 	}
-	g.srv.AddMilestone(map[string]any{"id": m.Number, "iid": m.Number + 10, "title": m.Title, "state": state, "description": m.Description})
+	ms := map[string]any{"id": m.Number, "iid": m.Number + 10, "title": m.Title, "state": state, "description": m.Description}
+	if m.URL != "" {
+		ms["web_url"] = m.URL
+	}
+	g.srv.AddMilestone(ms)
 }
 
 // PRCommentBodies reads the notes of the merge request: the issue with that iid is another item.

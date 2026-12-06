@@ -1,0 +1,48 @@
+# Seeded by `lighthouse init`; this file belongs to the repo and is never overwritten again.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    exclude-paths:
+      - ".github/workflows/lighthouse-*.yml"
+    schedule:
+      interval: "weekly"
+    groups:
+      all:
+        patterns:
+          - "*"
+  - package-ecosystem: "gomod"
+    directories:
+      - "/"
+      - "/web"
+    schedule:
+      interval: "weekly"
+    groups:
+      all:
+        patterns:
+          - "*"
+  - package-ecosystem: "npm"
+    directories:
+      - "/web"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # typescript-eslint pins typescript below 6.1; lift this when its peer range allows 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # The runtime is Node 22 (web/.nvmrc); its types follow that major.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    groups:
+      all:
+        patterns:
+          - "*"
+  - package-ecosystem: "uv"
+    directories:
+      - "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      all:
+        patterns:
+          - "*"

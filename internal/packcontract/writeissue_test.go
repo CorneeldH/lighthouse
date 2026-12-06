@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 // write-issue: what lives only in skill text. The relation comes before the blocked-issue label,
@@ -25,13 +27,14 @@ func TestWriteIssueSetsRelationBeforeLabel(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			s := section(t, body, "#### 3e. Set a block", "#### 3f.")
 			wantOrder(t, s, "lighthouse forge issue block <nr> --by <blocker-nr>", `--add-label "$BLOCKED"`)
+			wantAll(t, s, `--remove-label "$EXTERNAL"`)
 			f := flat(s)
 			wantAll(t, f,
 				"The relation comes **before** the label, so that a half failure never leaves a label without a relation.",
 				"**Verify with the list, not from the summary**",
 				"`created_at` after the noted start time",
 				"**unknown** + the search call, stop before every mutation. Never create again blindly",
-				"Only when relation and winning blocking label stand there together, report success.")
+				"Only when relation and `labels.blocked_issue` stand there together, with `labels.blocked_external` gone, report success.")
 			for _, verdict := range []string{"holds", "lapsed", "unlinked", "label missing"} {
 				wantAll(t, s, "**"+verdict+"**")
 			}
@@ -42,16 +45,17 @@ func TestWriteIssueSetsRelationBeforeLabel(t *testing.T) {
 // Classification: fails when 3e names the blocked-issue label literally instead of through its
 // config key, a blocking key disappears, or the rank table of 3c changes its order.
 func TestWriteIssueBlockingLabelsComeFromConfigInRankOrder(t *testing.T) {
-	keys := []string{"labels.needs_shaping", "labels.needs_decision", "labels.blocked_issue",
-		"labels.blocked_external", "labels.needs_hands", "labels.needs_testing"}
+	keys := []string{"labels.needs_mind", "labels.blocked_issue",
+		"labels.blocked_external", "labels.needs_hands"}
+	axes := []string{"think", "wait", "wait", "do"}
 	for variant, body := range variants(t, writeIssue) {
 		t.Run(variant, func(t *testing.T) {
 			wantAll(t, flat(section(t, body, "#### 3e. Set a block", "### 4.")),
-				`BLOCKED=$(lighthouse config labels.blocked_issue) || exit 2 lighthouse forge issue edit <nr> --add-label "$BLOCKED"`)
+				`BLOCKED=$(lighthouse config labels.blocked_issue) || exit 2 EXTERNAL=$(lighthouse config labels.blocked_external) || exit 2 lighthouse forge issue edit <nr> --add-label "$BLOCKED" --remove-label "$EXTERNAL"`)
 			rank := section(t, body, "#### 3c.", "#### 3d.")
 			var rows []string
 			for i, key := range keys {
-				rows = append(rows, "| "+string(rune('1'+i))+" | `"+key+"` |")
+				rows = append(rows, "| "+axes[i]+" | `"+key+"` |")
 			}
 			wantOrder(t, rank, rows...)
 		})
@@ -246,12 +250,11 @@ func TestWriteIssueInvariantCheckRunsAgainstTheForge(t *testing.T) {
 	// The forge is the boundary: `lighthouse forge issue list` answers from a page in the JSON
 	// shape of the wrapper and refuses any other argv the way the real command refuses an unknown
 	// flag. Every other call runs this test binary as lighthouse (TestMain).
-	stub := "#!/bin/sh\nif [ \"$1\" = forge ]; then\n" +
+	stubbin.RequirePOSIX(t, "test on $1 and $*, exec of cat and of the real lighthouse")
+	stub := "if [ \"$1\" = forge ]; then\n" +
 		"  [ \"$*\" = \"forge issue list --state open\" ] || { echo \"unknown flag: $*\" >&2; exit 2; }\n" +
 		"  exec cat \"$FORGE_PAGE\"\nfi\nexec \"$REAL_LIGHTHOUSE\" \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "lighthouse"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	stubbin.MakeScript(t, bin, "lighthouse", stub)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +266,7 @@ func TestWriteIssueInvariantCheckRunsAgainstTheForge(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := filepath.Join(repo, "page.json")
-	pageJSON := `[{"number": 1, "labels": ["loc-a", "area-b", "needs-shaping", "needs-decision"]},` +
+	pageJSON := `[{"number": 1, "labels": ["loc-a", "area-b", "needs-mind", "needs-hands"]},` +
 		` {"number": 2, "labels": ["loc-a", "area-b"]}]`
 	if err := os.WriteFile(page, []byte(pageJSON), 0o644); err != nil {
 		t.Fatal(err)
@@ -348,12 +351,12 @@ func TestWriteIssueFreeLabelsWithADocument(t *testing.T) {
 }
 
 // Classification: fails when write-issue loses the gate-4 judgement (design depth at 4c means
-// `labels.needs_shaping`), or names `On hold` as a status again. Nothing writes `On hold` any more:
+// `labels.needs_mind`), or names `On hold` as a status again. Nothing writes `On hold` any more:
 // parking is `To do` plus `labels.blocked_issue`.
-func TestWriteIssueSkillSetsNeedsShapingAtGate4c(t *testing.T) {
+func TestWriteIssueSkillSetsNeedsMindAtGate4c(t *testing.T) {
 	for variant, body := range variants(t, writeIssue) {
 		t.Run(variant, func(t *testing.T) {
-			wantAll(t, body, "gate 4", "4c", "`labels.needs_shaping`")
+			wantAll(t, body, "gate 4", "4c", "`labels.needs_mind`")
 			wantNone(t, body, "\"On hold\"", "Status `On hold`")
 			wantAll(t, body, "`To do`", "`labels.blocked_issue`")
 		})
@@ -421,6 +424,45 @@ func TestSkillsStaySilentWithoutDirectionKeys(t *testing.T) {
 					t.Errorf("%s: missing skips silently", name)
 				}
 			}
+		})
+	}
+}
+
+// Classification: fails when write-issue 3c goes back to one rank table (a `needs_mind` or
+// `needs_hands` label is then dropped by a blocking one), or when 3e lets `needs_mind` hold an
+// open `blocked_by` back from `labels.blocked_issue` instead of calling it *label missing*.
+func TestWriteIssueLabelAxesAndNeedsMindWithBlocker(t *testing.T) {
+	for variant, body := range variants(t, writeIssue) {
+		t.Run(variant, func(t *testing.T) {
+			c := flat(section(t, body, "#### 3c.", "#### 3d."))
+			wantAll(t, c, "Three axes", "`labels.needs_mind` and `labels.needs_hands` stand apart",
+				"`labels.blocked_issue` wins only over `labels.blocked_external`")
+			wantNone(t, c, "lowest rank", "| Rank |")
+			e := flat(section(t, body, "#### 3e.", "#### 3f."))
+			wantAll(t, e, "| `labels.needs_mind` | ≥ 1 | **label missing**",
+				"`labels.needs_mind` stays on")
+			wantNone(t, e, "the lower label wins", "that label wins and the blocked-issue label does not go on")
+			wantAll(t, flat(section(t, body, "## An existing issue", "## A defect in an external tool")),
+				"only within its axis")
+		})
+	}
+}
+
+// Classification: fails when step 3f stops asking, per item, for every field the `Place` column of
+// the field table names, stops writing one complete line per place, loses `no item` as a
+// candidate, writes an incomplete line headless, or loses the skip path without a table or row.
+func TestWriteIssuePlaceCarriesTheFieldsOfTheTable(t *testing.T) {
+	for variant, body := range variants(t, writeIssue) {
+		t.Run(variant, func(t *testing.T) {
+			step := flat(section(t, body, "#### 3f. Free labels with a document", "### 4. Create the issue"))
+			wantAll(t, step,
+				"When the taxonomy file has a table with the columns `Label`, `Item` and `Place` with rows for this label, those rows are the kinds of item.",
+				"Ask for each item which kind it is, then keep asking until the place names every field of the `Place` column of that row, each with a value that is valid according to the explanation.",
+				"Write each place as a line of its own, in the form the explanation gives.",
+				"`no item` stays a candidate.",
+				"Headless: write a line only when it names every field of the `Place` column with a valid value; otherwise write no line and leave the question to the scheduled job.",
+				"Without such a table, or without a row for this label: the step as it is without this paragraph.")
+			wantOrder(t, step, "Write each place as a line of its own", "This step never writes the document.")
 		})
 	}
 }

@@ -4,12 +4,14 @@
     "proposed_when": "always",
     "detect": [],
     "skills": [
+      "architecture-scan",
       "audit-agent-config",
       "audit-worktrees",
       "close-issue",
       "fix-pr",
       "forge",
       "map-planned",
+      "migrate-memory",
       "place-instruction",
       "review-plan",
       "review-spec",
@@ -82,6 +84,14 @@
           "PreToolUse"
         ],
         "when": "before every shell command"
+      },
+      {
+        "name": "memory-gate",
+        "source": "internal/hooks/memorygate.go",
+        "events": [
+          "PreToolUse"
+        ],
+        "when": "before every edit and shell command"
       },
       {
         "name": "worktree-check",
@@ -266,6 +276,28 @@
     "hooks": [
       {
         "name": "shell-lint-check",
+        "events": [
+          "PostToolUse"
+        ],
+        "when": "after every edit"
+      }
+    ],
+    "extra": []
+  },
+  {
+    "name": "powershell",
+    "proposed_when": "git tracks a .ps1 or .psm1 file",
+    "detect": [
+      "**/*.ps1",
+      "**/*.psm1"
+    ],
+    "skills": [],
+    "standard_skills": [],
+    "agents": [],
+    "workflows": [],
+    "hooks": [
+      {
+        "name": "powershell-lint-check",
         "events": [
           "PostToolUse"
         ],

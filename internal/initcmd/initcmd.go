@@ -29,8 +29,11 @@ import (
 	"github.com/pmezard/go-difflib/difflib"
 
 	"github.com/CorneeldH/lighthouse/internal/agentsmd"
+	"github.com/CorneeldH/lighthouse/internal/automemory"
+	"github.com/CorneeldH/lighthouse/internal/created"
 	"github.com/CorneeldH/lighthouse/internal/deps"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	labelsync "github.com/CorneeldH/lighthouse/internal/labels"
 	"github.com/CorneeldH/lighthouse/internal/levels"
@@ -132,6 +135,28 @@ func Run(o Options) int {
 }
 
 var errDeclined = errors.New("nothing written")
+
+// showDiffs prints the diff of every changed path.
+func showDiffs(o Options, plan map[string]*planned, paths []string) {
+	for _, p := range paths {
+		printDiff(o.Out, p, plan[p])
+	}
+}
+
+// confirm reports whether to go on: --yes, otherwise the answer of ask.
+func confirm(o Options, ask func() bool) bool {
+	return o.Yes || ask()
+}
+
+// applyAll applies every changed path with apply, stopping at the first error.
+func applyAll(root string, plan map[string]*planned, paths []string, apply func(root, rel string, p *planned) error) error {
+	for _, p := range paths {
+		if err := apply(root, p, plan[p]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func execute(o Options) error {
 	if o.CreateLabels && !o.Labels {
@@ -260,7 +285,7 @@ func execute(o Options) error {
 		}
 	}
 
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel}
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate")}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -277,17 +302,13 @@ func execute(o Options) error {
 		_, _ = fmt.Fprintln(o.Out, "No changes.")
 		reportBudget(o, plan, lookup)
 	} else {
-		for _, p := range paths {
-			printDiff(o.Out, p, plan[p])
-		}
+		showDiffs(o, plan, paths)
 		reportBudget(o, plan, lookup)
-		if !o.Yes && !ask(o.Out, in, "Apply these changes? [y/N] ") {
+		if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
 			return errDeclined
 		}
-		for _, p := range paths {
-			if err := apply(root, p, plan[p]); err != nil {
-				return err
-			}
+		if err := applyAll(root, plan, paths, apply); err != nil {
+			return err
 		}
 		_, _ = fmt.Fprintf(o.Out, "Wrote %d file(s).\n", len(paths))
 		if haveLevels {
@@ -298,6 +319,7 @@ func execute(o Options) error {
 	warnMissingScripts(o.Err, root)
 	warnIgnored(o.Err, root, desired, plan)
 	reportPins(o, root)
+	noteFoundMemory(o.Err, root)
 	if o.CheckHooks != nil {
 		o.CheckHooks(root, o.Err)
 	}
@@ -324,6 +346,25 @@ func execute(o Options) error {
 		}
 	}
 	return offerHost(o, in)
+}
+
+// noteFoundMemory tells on w how many auto-memory files Claude Code keeps for this repository,
+// found through the main checkout so a worktree counts too. It is a hint, not a check: a failure
+// is silent.
+func noteFoundMemory(w io.Writer, root string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = ""
+	}
+	main, err := automemory.MainCheckout(root)
+	if err != nil {
+		return
+	}
+	res, err := automemory.Scan(automemory.ConfigDir(os.Getenv, home), main)
+	if err != nil || len(res.Files) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "note: %d auto-memory files found for this repo; move them with /lighthouse-migrate-memory\n", len(res.Files))
 }
 
 // reportPins measures the plugin and tool pins of lighthouse.toml against what is installed here
@@ -427,7 +468,7 @@ func repoRoot(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s is not a git repository (or git failed)", dir)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return gitpath.Native(string(out)), nil
 }
 
 func writes(a reconcile.Action, force bool) bool {
@@ -439,8 +480,10 @@ type seeding struct {
 	labelsPath         string // "" without --labels
 	labelsTemplate     []byte
 	direction          bool // wantsDirection
+	dependabot         bool // the forge is github
 	directionTemplates map[string][]byte
-	writeLevel         string // the level to write into lighthouse.toml, "" when it stays
+	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
+	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -508,43 +551,59 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		}
 	}
 
+	var add created.Created
 	replyLanguage := settings.ResponseLanguage(projectLanguage(root))
-	if hooksTouched || len(allowWant) > 0 || len(allowDrop) > 0 || replyLanguage != "" {
-		p, err := load(settingsPath)
-		if err != nil {
-			return nil, err
-		}
-		doc, _, err := readSettings(root)
-		if err != nil {
-			return nil, err
-		}
-		if doc == nil {
-			doc = orderedjson.NewObject()
-		}
-		if hooksTouched {
-			var want []packs.Registration
-			for _, u := range desired {
-				if u.Kind == packs.KindHook {
-					want = append(want, *u.Hook)
-				}
-			}
-			if err := settings.Apply(doc, want); err != nil {
-				return nil, err
+	p, err := load(settingsPath)
+	if err != nil {
+		return nil, err
+	}
+	doc, _, err := readSettings(root)
+	if err != nil {
+		return nil, err
+	}
+	if doc == nil {
+		doc = orderedjson.NewObject()
+	}
+	before := settingsKeysPresent(doc)
+	if hooksTouched {
+		var want []packs.Registration
+		for _, u := range desired {
+			if u.Kind == packs.KindHook {
+				want = append(want, *u.Hook)
 			}
 		}
-		if err := settings.ApplyAllow(doc, allowWant, allowDrop); err != nil {
+		if err := settings.Apply(doc, want); err != nil {
 			return nil, err
 		}
-		if kept := settings.ApplyLanguage(doc, replyLanguage); kept != "" {
-			_, _ = fmt.Fprintf(o.Err, "warning: %s has language %q; [project] language asks for %q, so it stays as it is\n", settingsPath, kept, replyLanguage)
+	}
+	if err := settings.ApplyAllow(doc, allowWant, allowDrop); err != nil {
+		return nil, err
+	}
+	if kept := settings.ApplyLanguage(doc, replyLanguage); kept != "" {
+		_, _ = fmt.Fprintf(o.Err, "warning: %s has language %q; [project] language asks for %q, so it stays as it is\n", settingsPath, kept, replyLanguage)
+	}
+	changed, kept := settings.ApplyAutoMemory(doc, string(seeds.memoryStand))
+	switch {
+	case changed && kept != nil:
+		_, _ = fmt.Fprintf(o.Err, "note: %s had autoMemoryEnabled %v; memory-gate is on, so it is now false\n", settingsPath, kept)
+	case kept != nil:
+		_, _ = fmt.Fprintf(o.Err, "warning: %s has autoMemoryEnabled %v; memory-gate is at log, so it stays and auto-memory stays on\n", settingsPath, kept)
+	}
+	after := settingsKeysPresent(doc)
+	for _, k := range createdSettingsKeys {
+		if after[k] && !before[k] {
+			add.SettingsKeys = append(add.SettingsKeys, k)
 		}
-		out, err := orderedjson.Marshal(doc)
-		if err != nil {
-			return nil, err
-		}
-		if !p.existed || !jsonEqual(p.old, out) {
-			p.new = out
-		}
+	}
+	if after["language"] && !before["language"] {
+		add.SettingsLanguage = replyLanguage
+	}
+	out, err := orderedjson.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	if !p.existed || !jsonEqual(p.old, out) {
+		p.new = out
 	}
 
 	// CLAUDE.md only when init creates AGENTS.md as well.
@@ -574,6 +633,7 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		return nil, err
 	}
 	ga.new = ensureGitattributes(ga.old)
+	add.Gitattributes = missingGitattributes(ga.old)
 
 	if seeds.labelsPath != "" && seeds.labelsTemplate != nil {
 		// Seed once: the file is the project's after this, so it is not in the manifest.
@@ -593,6 +653,21 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		}
 	}
 
+	if seeds.dependabot {
+		if err := dependabotPlan(root, o, load); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath} {
+		if p := plan[rel]; p != nil && !p.existed && p.new != nil {
+			add.Files = append(add.Files, rel)
+		}
+	}
+	if err := planCreated(root, load, add); err != nil {
+		return nil, err
+	}
+
 	mp, err := load(manifest.Path)
 	if err != nil {
 		return nil, err
@@ -608,6 +683,45 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	}
 	mp.new = manifest.Encode(nm)
 	return plan, nil
+}
+
+// createdSettingsKeys are the settings.json keys init can add, in the order they are recorded.
+var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled"}
+
+// settingsKeysPresent reports which of createdSettingsKeys doc has.
+func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
+	has := map[string]bool{}
+	for _, k := range []string{"language", "hooks", "permissions", "autoMemoryEnabled"} {
+		_, has[k] = doc.Get(k)
+	}
+	if v, ok := doc.Get("permissions"); ok {
+		if perms, isObj := v.(*orderedjson.Object); isObj {
+			_, has["permissions.allow"] = perms.Get("allow")
+		}
+	}
+	return has
+}
+
+// planCreated grows .lighthouse/created.toml with add. It only grows: nothing is
+// removed, and nothing is written when add brings nothing new.
+func planCreated(root string, load func(string) (*planned, error), add created.Created) error {
+	have, found, err := created.Read(root)
+	if err != nil {
+		return err
+	}
+	merged := have.Merge(add)
+	if found && bytes.Equal(created.Encode(merged), created.Encode(have)) {
+		return nil
+	}
+	if !found && merged.Empty() {
+		return nil
+	}
+	p, err := load(created.Path)
+	if err != nil {
+		return err
+	}
+	p.new = created.Encode(merged)
+	return nil
 }
 
 // jsonEqual reports whether a and b hold the same JSON with the same key order,

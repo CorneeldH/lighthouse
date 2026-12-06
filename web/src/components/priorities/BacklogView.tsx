@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { MilestoneTitle } from './MilestoneTitle'
 import { withoutMilestone, type UnassignedRow } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { Block } from './Block'
@@ -12,7 +13,7 @@ function relationText(row: UnassignedRow): string | null {
 function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] }): JSX.Element {
   const { node } = row
   const relation = relationText(row)
-  const underlined = node.state === 'needs_shaping' || node.state === 'needs_human'
+  const underlined = node.state === 'needs_mind' || node.state === 'needs_hands'
   // A closed milestone keeps its colour; the rest is grey.
   const color = node.milestone ? (colors.get(`${node.repo}#m${node.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
   return (
@@ -25,6 +26,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
         testId="backlog-status"
         className="size-3.5 flex-none"
         state={node.state}
+        blocked={node.blocked}
         color={color}
         title={node.title}
       />
@@ -39,7 +41,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
       </a>
       <span className="min-w-0 flex-1 truncate">{node.title}</span>
       {row.closedMilestone !== null && (
-        <span className="shrink-0 text-xs text-muted-foreground">{row.closedMilestone} · closed</span>
+        <span className="shrink-0 text-xs text-muted-foreground"><MilestoneTitle title={row.closedMilestone.title} url={row.closedMilestone.url} /> · closed</span>
       )}
       {relation !== null && (
         <span

@@ -23,6 +23,7 @@ type glMilestone struct {
 	State       string `json:"state"`
 	Description string `json:"description"`
 	GroupID     *int   `json:"group_id"`
+	WebURL      string `json:"web_url"`
 }
 
 // milestone translates to a Milestone; Number is the global id.
@@ -31,7 +32,7 @@ func (m glMilestone) milestone() Milestone {
 	if state == "active" {
 		state = "open"
 	}
-	return Milestone{Number: m.ID, Title: m.Title, State: state, Description: m.Description}
+	return Milestone{Number: m.ID, Title: m.Title, State: state, Description: m.Description, URL: m.WebURL}
 }
 
 // change translates a merge request to a Change.
@@ -445,6 +446,20 @@ func (g *GitLab) CreateLabel(ctx context.Context, name, color string) error {
 	return err
 }
 
+// DeleteLabel deletes the label name; GitLab removes it from every issue too. A 404 means the
+// label does not exist and is no error.
+func (g *GitLab) DeleteLabel(ctx context.Context, name string) error {
+	if err := g.configured(); err != nil {
+		return err
+	}
+	_, err := g.do(ctx, http.MethodDelete, g.projectPath("/labels/"+neturl.PathEscape(name)), nil, nil, nil)
+	var se *httpStatusError
+	if errors.As(err, &se) && se.Code == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
 // CommitKnown reports whether GitLab knows the commit sha. A 404 or 422 is false, nil.
 func (g *GitLab) CommitKnown(ctx context.Context, sha string) (bool, error) {
 	if err := g.configured(); err != nil {
@@ -452,6 +467,27 @@ func (g *GitLab) CommitKnown(ctx context.Context, sha string) (bool, error) {
 	}
 	_, err := g.do(ctx, http.MethodGet, g.projectPath("/repository/commits/"+neturl.PathEscape(sha)), nil, nil, nil)
 	return commitKnown(err)
+}
+
+// BranchContains reports whether branch holds sha: the merge base of the two is sha itself.
+// A branch or sha GitLab does not know (404, or a 400 for a ref it cannot resolve) is false, nil.
+func (g *GitLab) BranchContains(ctx context.Context, branch, sha string) (bool, error) {
+	if err := g.configured(); err != nil {
+		return false, err
+	}
+	q := neturl.Values{"refs[]": {sha, branch}}
+	var base struct {
+		ID string `json:"id"`
+	}
+	_, err := g.do(ctx, http.MethodGet, g.projectPath("/repository/merge_base"), q, nil, &base)
+	var se *httpStatusError
+	if errors.As(err, &se) && (se.Code == http.StatusNotFound || se.Code == http.StatusBadRequest) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return base.ID != "" && (base.ID == sha || (len(sha) >= 7 && strings.HasPrefix(base.ID, sha))), nil
 }
 
 // AddBlocker makes issue blocker block issue number: a link on number of type is_blocked_by.

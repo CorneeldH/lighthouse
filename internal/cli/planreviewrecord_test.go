@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/review"
+	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
 // The cases that carry data live as JSON in
@@ -86,7 +87,7 @@ func newScenario(t *testing.T, c map[string]any) *scenario {
 	mustWrite(t, filepath.Join(tmp, "lighthouse.toml"), "[project]\nlanguage = \""+w.Language+"\"\n")
 	t.Setenv("LIGHTHOUSE_TOML", filepath.Join(tmp, "lighthouse.toml"))
 	t.Setenv("LIGHTHOUSE_HEADINGS", "../../pack/core/headings.toml")
-	t.Setenv("HOME", s.vars["home"])
+	testpath.SetHome(t, s.vars["home"])
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
 	t.Setenv("TMPDIR", s.vars["tmpdir"])
 	t.Setenv("LIGHTHOUSE_DATA", s.vars["data"])
@@ -555,4 +556,33 @@ func TestRecordWriteTrajectoryFromIssueFlag(t *testing.T) {
 	if !reflect.DeepEqual(record["trajectory"], want) {
 		t.Errorf("trajectory = %#v, want %#v", record["trajectory"], want)
 	}
+}
+
+func TestRecordWriteAssignmentFlags(t *testing.T) {
+	record := func(t *testing.T, extra ...string) map[string]any {
+		t.Helper()
+		s := newScenario(t, map[string]any{})
+		s.runStep(step{"op": "run", "args": []any{"start", "${PLAN}"}, "bind": "a"})
+		s.roundStep(step{"attempt": "a", "n": float64(1), "severities": []any{}})
+		args := append([]any{"write", "${a}", "--outcome", "converged", "--review-mode", "codex", "--spec", "${SPEC}"}, toAny(extra)...)
+		s.runStep(step{"op": "run", "args": args})
+		var rec map[string]any
+		readJSON(t, filepath.Join(strings.TrimSpace(s.vars["stdout"]), "record.json"), &rec)
+		return rec
+	}
+	rec := record(t, "--assignment", "variant:plan_review=codex", "--assignment-applied=true")
+	if rec["assignment"] != "variant:plan_review=codex" || rec["assignment_applied"] != true {
+		t.Errorf("assignment = %v, applied = %v, want the variant and true", rec["assignment"], rec["assignment_applied"])
+	}
+	rec = record(t)
+	if v, ok := rec["assignment_applied"]; rec["assignment"] != "standard" || !ok || v != nil {
+		t.Errorf("assignment = %v, applied = %v (present %v), want standard and null", rec["assignment"], v, ok)
+	}
+	// A variant without --assignment-applied is a usage error (exit 2): the skill must note it.
+	s := newScenario(t, map[string]any{})
+	s.runStep(step{"op": "run", "args": []any{"start", "${PLAN}"}, "bind": "a"})
+	s.roundStep(step{"attempt": "a", "n": float64(1), "severities": []any{}})
+	s.runStep(step{"op": "run", "args": []any{"write", "${a}", "--outcome", "converged",
+		"--review-mode", "codex", "--spec", "${SPEC}", "--assignment", "variant:plan_review=codex"},
+		"expect": map[string]any{"code": float64(2)}})
 }

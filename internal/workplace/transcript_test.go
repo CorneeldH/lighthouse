@@ -227,3 +227,31 @@ func TestUnknownCommandQuotedByUserOrAttachmentDoesNotCount(t *testing.T) {
 		t.Errorf("UnknownCommand = %q, want empty", tr.UnknownCommand)
 	}
 }
+
+// TestReadTranscriptLastText takes the text of the newest assistant line of the main transcript
+// that has a text block: tool_use, thinking, a blank text, a torn last line, a sidechain line and
+// the subagent transcripts do not count, and a long tool_result after it does not push it out.
+func TestReadTranscriptLastText(t *testing.T) {
+	cases := []struct {
+		dir, text, at string
+	}{
+		{"last-text", "Laatste  tekst.\nTweede regel.", "2026-10-24T10:04:00Z"},
+		{"last-text-torn", "heel", "2026-10-24T10:01:00Z"},
+		{"last-text-none", "", ""},
+		{"last-text-subagent", "hoofd", "2026-10-24T10:01:00Z"},
+		{"main-ended-subagent-working", "", ""}, // an existing fixture: an assistant line without message
+	}
+	for _, c := range cases {
+		tr := read(t, c.dir, "s")
+		if tr.LastText != c.text {
+			t.Errorf("%s: LastText = %q, want %q", c.dir, tr.LastText, c.text)
+		}
+		var want time.Time
+		if c.at != "" {
+			want = at(t, c.at)
+		}
+		if !tr.LastTextAt.Equal(want) {
+			t.Errorf("%s: LastTextAt = %v, want %v", c.dir, tr.LastTextAt, want)
+		}
+	}
+}

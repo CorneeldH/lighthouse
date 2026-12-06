@@ -4,8 +4,10 @@
 package forgesuite
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -99,6 +101,11 @@ type Fixture interface {
 	AddCommit(t *testing.T, sha string)
 	// FailCommit makes the lookup of the commit with sha answer a 500.
 	FailCommit(t *testing.T, sha string)
+	// SetBranchRelation arranges how branch relates to commit sha for BranchContains: "identical"
+	// (the branch is at sha), "ahead" (it holds sha and more), "behind" (sha is ahead of the
+	// branch), "diverged" (neither holds the other) or "invalid" (the forge refuses the pair
+	// with a 4xx other than 404, as GitLab does with a 400). A pair never set is unknown: 404.
+	SetBranchRelation(t *testing.T, branch, sha, relation string)
 	// LabelColor is the colour the forge stored for the label, in the shape the forge uses
 	// (GitHub: six hex digits; GitLab: with a leading "#"); "" when the label is unknown.
 	LabelColor(t *testing.T, name string) string
@@ -168,12 +175,15 @@ var Cases = []Case{
 	{"ReopenIssueCommentFails", reopenIssueCommentFails},
 	{"MilestonesAndLookup", milestonesAndLookup},
 	{"MilestoneCountsAndState", milestoneCountsAndState},
+	{"MilestoneURL", milestoneURL},
 	{"MilestoneAmbiguousTitle", milestoneAmbiguousTitle},
 	{"LabelsList", labelsList},
 	{"PullHeads", pullHeads},
 	{"IssueClosingHeads", issueClosingHeads},
 	{"CommitKnown", commitKnown},
+	{"BranchContains", branchContains},
 	{"CreateLabel", createLabel},
+	{"DeleteLabel", deleteLabel},
 	{"AddBlockerThenBlockedBy", addBlockerThenBlockedBy},
 	{"IssueLifecycleByMarker", issueLifecycleByMarker},
 	{"PRLifecycleByMarker", prLifecycleByMarker},
@@ -430,6 +440,78 @@ func planning(t *testing.T, f Fixture) {
 	}
 	if c := got.Milestones[1]; c.Title != "M9" || c.Open != 0 || c.Done != 0 {
 		t.Errorf("M9 = %+v, want 0 open and 0 done", c)
+	}
+}
+
+// milestoneURL: the web URL of a milestone the forge gives reaches Milestones, the milestone of an
+// issue, Planning and PrioInputs; a milestone without one reads as "" and is no error.
+func milestoneURL(t *testing.T, f Fixture) {
+	withURL := forge.Milestone{Number: 3, Title: "M3", State: "open", URL: "https://forge.example/m/3"}
+	bare := forge.Milestone{Number: 9, Title: "M9", State: "open"}
+	f.AddMilestone(t, withURL)
+	f.AddMilestone(t, bare)
+	f.AddIssue(t, forge.Issue{Number: 1, Title: "One", Author: "ann", State: "open", Milestone: &withURL})
+	f.AddIssue(t, forge.Issue{Number: 2, Title: "Two", Author: "ann", State: "open", Milestone: &bare})
+	urls := func(ms []forge.Milestone) map[string]string {
+		out := map[string]string{}
+		for _, m := range ms {
+			out[m.Title] = m.URL
+		}
+		return out
+	}
+	want := map[string]string{"M3": withURL.URL, "M9": ""}
+
+	ms, err := f.Forge().Milestones(t.Context(), "open")
+	if err != nil {
+		t.Fatalf("Milestones(open): %v", err)
+	}
+	if got := urls(ms); !maps.Equal(got, want) {
+		t.Errorf("Milestones URLs = %v, want %v", got, want)
+	}
+	issues, err := f.Forge().OpenIssues(t.Context())
+	if err != nil {
+		t.Fatalf("OpenIssues: %v", err)
+	}
+	for _, is := range issues {
+		if is.Milestone == nil || is.Milestone.URL != want[is.Milestone.Title] {
+			t.Errorf("issue #%d Milestone = %+v, want the URL of its milestone in %v", is.Number, is.Milestone, want)
+		}
+	}
+	if len(issues) != 2 {
+		t.Errorf("OpenIssues = %d issues, want 2", len(issues))
+	}
+	if !f.SupportsPlanning() {
+		return
+	}
+	pl, err := f.Forge().Planning(t.Context())
+	if err != nil {
+		t.Fatalf("Planning: %v", err)
+	}
+	counted := map[string]string{}
+	for _, c := range pl.Milestones {
+		counted[c.Title] = c.URL
+	}
+	if !maps.Equal(counted, want) {
+		t.Errorf("Planning.Milestones URLs = %v, want %v", counted, want)
+	}
+	if len(pl.Issues) != 2 {
+		t.Fatalf("Planning.Issues = %+v, want 2", pl.Issues)
+	}
+	for _, pi := range pl.Issues {
+		if pi.Milestone == nil || pi.Milestone.URL != want[pi.Milestone.Title] {
+			t.Errorf("PlanIssue #%d Milestone = %+v, want URL %q", pi.Number, pi.Milestone, want[pi.Milestone.Title])
+		}
+	}
+	if pr, ok := f.Forge().(interface {
+		PrioInputs(context.Context) (forge.PrioInputs, error)
+	}); ok {
+		in, err := pr.PrioInputs(t.Context())
+		if err != nil {
+			t.Fatalf("PrioInputs: %v", err)
+		}
+		if got := urls(in.Milestones); !maps.Equal(got, want) {
+			t.Errorf("PrioInputs.Milestones URLs = %v, want %v", got, want)
+		}
 	}
 }
 
@@ -1421,6 +1503,32 @@ func commitKnown(t *testing.T, f Fixture) {
 	}
 }
 
+func branchContains(t *testing.T, f Fixture) {
+	const sha = "abc123"
+	for _, c := range []struct {
+		relation string
+		want     bool
+	}{{"identical", true}, {"ahead", true}, {"behind", false}, {"diverged", false}, {"invalid", false}} {
+		f.SetBranchRelation(t, "issue-1-"+c.relation, sha, c.relation)
+		got, err := f.Forge().BranchContains(t.Context(), "issue-1-"+c.relation, sha)
+		if err != nil || got != c.want {
+			t.Errorf("BranchContains(%s) = %v, %v; want %v, nil", c.relation, got, err, c.want)
+		}
+	}
+	// A branch with a slash goes through URL-escaped.
+	f.SetBranchRelation(t, "feature/x y", sha, "ahead")
+	if got, err := f.Forge().BranchContains(t.Context(), "feature/x y", sha); err != nil || !got {
+		t.Errorf("BranchContains(slash branch) = %v, %v; want true, nil", got, err)
+	}
+	// A branch or a sha the forge does not know is false, nil, never an error.
+	if got, err := f.Forge().BranchContains(t.Context(), "gone", sha); err != nil || got {
+		t.Errorf("BranchContains(unknown branch) = %v, %v; want false, nil", got, err)
+	}
+	if got, err := f.Forge().BranchContains(t.Context(), "issue-1-ahead", "ffffff"); err != nil || got {
+		t.Errorf("BranchContains(unknown sha) = %v, %v; want false, nil", got, err)
+	}
+}
+
 func createLabel(t *testing.T, f Fixture) {
 	f.SetLabels(t, "bug")
 	if err := f.Forge().CreateLabel(t.Context(), "area:new", "0e8a16"); err != nil {
@@ -1436,6 +1544,30 @@ func createLabel(t *testing.T, f Fixture) {
 	want := f.LabelColor(t, "area:new")
 	if want != "0e8a16" && want != "#0e8a16" {
 		t.Errorf("stored colour = %q, want 0e8a16 (GitHub) or #0e8a16 (GitLab)", want)
+	}
+}
+
+func deleteLabel(t *testing.T, f Fixture) {
+	const odd = "3-needs mind:x"
+	f.SetLabels(t, "bug")
+	if err := f.Forge().CreateLabel(t.Context(), odd, "fbca04"); err != nil {
+		t.Fatalf("CreateLabel(%q): %v", odd, err)
+	}
+	carrier := openIssue(5)
+	carrier.Labels = []string{odd, "bug"}
+	f.AddIssue(t, carrier)
+	if err := f.Forge().DeleteLabel(t.Context(), odd); err != nil {
+		t.Fatalf("DeleteLabel(%q): %v", odd, err)
+	}
+	if is, err := f.Forge().Issue(t.Context(), 5); err != nil || !slices.Equal(is.Labels, []string{"bug"}) {
+		t.Errorf("issue labels after DeleteLabel = %v, %v; want [bug]", is.Labels, err)
+	}
+	got, err := f.Forge().Labels(t.Context())
+	if err != nil || !slices.Equal(sorted(got), []string{"bug"}) {
+		t.Errorf("Labels after DeleteLabel = %v, %v; want [bug]", got, err)
+	}
+	if err := f.Forge().DeleteLabel(t.Context(), odd); err != nil {
+		t.Errorf("DeleteLabel of a missing label = %v, want nil", err)
 	}
 }
 

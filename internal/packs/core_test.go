@@ -28,6 +28,7 @@ func TestCorePack(t *testing.T) {
 	}
 	sort.Strings(files)
 	want := []string{
+		".agents/skills/lighthouse-architecture-scan/SKILL.md",
 		".agents/skills/lighthouse-audit-agent-config/SKILL.md",
 		".agents/skills/lighthouse-audit-worktrees/SKILL.md",
 		".agents/skills/lighthouse-close-issue/SKILL.md",
@@ -36,6 +37,7 @@ func TestCorePack(t *testing.T) {
 		".agents/skills/lighthouse-forge/github.md",
 		".agents/skills/lighthouse-forge/gitlab.md",
 		".agents/skills/lighthouse-map-planned/SKILL.md",
+		".agents/skills/lighthouse-migrate-memory/SKILL.md",
 		".agents/skills/lighthouse-place-instruction/SKILL.md",
 		".agents/skills/lighthouse-review-plan/SKILL.md",
 		".agents/skills/lighthouse-review-plan/findings.schema.json",
@@ -57,6 +59,7 @@ func TestCorePack(t *testing.T) {
 		".claude/agents/lighthouse-issue-impact-scout.md",
 		".claude/hooks/lighthouse/blocking",
 		".claude/hooks/lighthouse/run.sh",
+		".claude/skills/lighthouse-architecture-scan/SKILL.md",
 		".claude/skills/lighthouse-audit-agent-config/SKILL.md",
 		".claude/skills/lighthouse-audit-worktrees/SKILL.md",
 		".claude/skills/lighthouse-close-issue/SKILL.md",
@@ -65,6 +68,7 @@ func TestCorePack(t *testing.T) {
 		".claude/skills/lighthouse-forge/github.md",
 		".claude/skills/lighthouse-forge/gitlab.md",
 		".claude/skills/lighthouse-map-planned/SKILL.md",
+		".claude/skills/lighthouse-migrate-memory/SKILL.md",
 		".claude/skills/lighthouse-place-instruction/SKILL.md",
 		".claude/skills/lighthouse-review-plan/SKILL.md",
 		".claude/skills/lighthouse-review-plan/findings.schema.json",
@@ -90,7 +94,7 @@ func TestCorePack(t *testing.T) {
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("files:\n%s", strings.Join(files, "\n"))
 	}
-	if kinds[KindBlock] != 1 || kinds[KindHook] != 20 {
+	if kinds[KindBlock] != 1 || kinds[KindHook] != 22 {
 		t.Fatalf("kinds = %v", kinds)
 	}
 	var tools []string
@@ -181,6 +185,17 @@ func TestLanguagePacks(t *testing.T) {
 			},
 			detect: true,
 			tools:  "curl,git,jq,tar,xz",
+			blocks: 0,
+			hooks:  1,
+		},
+		{
+			name: "powershell",
+			files: []string{
+				".claude/hooks/lighthouse/powershell-lint-check.sh",
+				".lighthouse/scripts/psscriptanalyzer-repo.ps1",
+			},
+			detect: true,
+			tools:  "PSScriptAnalyzer,git,jq,pwsh",
 			blocks: 0,
 			hooks:  1,
 		},

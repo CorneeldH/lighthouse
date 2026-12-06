@@ -47,6 +47,47 @@ met een milestone) of `always` (altijd); leeg betekent dat het label geen aanmaa
 dagelijkse job `map-planned` zet zo'n issue als `planned` item op de kaart, of stelt een vraag
 als de plek onduidelijk is; `write-issue` legt plek en wens vast bij het aanmaken.
 
+Welke velden de plek op de kaart draagt, staat per soort item in een tabel:
+
+| Label | Item | Place | From issue |
+|---|---|---|---|
+| `loop` | stap (`chips`) | `phase`, `after`, `kind`, `trigger`, `label` | `what` |
+| `loop` | handoff (`handoffs`) | `from`, `to` | |
+
+- *Item*: de soort item, met tussen haakjes en backticks de plek in het document waar zo'n item
+  staat. Voor `loop.json` is dat de array.
+- *Place*: wat de plek onder `### Op de kaart` noemt. `write-issue` vraagt het aan wie het issue
+  schrijft.
+- *From issue*: de velden die `map-planned` uit titel en body van het issue overneemt, in de taal
+  van het document. Vertalen telt als overnemen, niet als verzinnen. Leeg: het item heeft er geen.
+- `status` en `issue` staan niet in de tabel: die zet `map-planned` altijd (`planned` en het
+  nummer van het issue).
+
+Per soort item geldt:
+
+- **Stap.**
+  - `phase` is een `id` uit `phases`; `kind` en `trigger` zijn waarden die andere chips al dragen.
+  - `after` is geen veld van de chip maar een verwijzing: het `id` van de stap waarna de nieuwe
+    komt. De job neemt de nieuwe stap op in elke route waarvan `chips` dat `id` bevat, direct na
+    het eerste voorkomen. Een `after` die op geen enkele route staat, of waarvan de `phase` na de
+    eigen `phase` van de nieuwe stap ligt, is geen geldige plek.
+  - `row` is de eerstvolgende vrije rij in die fase; andere chips schuiven niet.
+  - `label` is een korte Engelse naam in kleine letters met streepjes, zoals de bestaande `id`'s;
+    `write-issue` vraagt hem. `id` is gelijk aan `label`; een `label` dat al een `id` is, is geen
+    geldige plek.
+  - `what` is één Engelse zin die de job uit titel en body van het issue overneemt.
+  - `how`, `when` en `without` blijven weg tot de PR die de stap levert.
+- **Handoff.** `from` en `to` zijn `id`'s van stappen die samen op één route liggen, `from` eerst.
+  Een stap die hetzelfde issue nieuw toevoegt, telt mee met zijn `label`, dat zijn `id` wordt.
+- **Route.** Krijgt nog geen gepland item.
+- **Vorm.** Eén regel per item onder `### Op de kaart`: `<item>: <veld> <waarde>, <veld> <waarde>`,
+  bijvoorbeeld `stap: phase close, after close-issue, kind lighthouse, trigger skill, label close-followup`
+  of `handoff: from close-issue, to close-followup`. Een issue met een nieuwe stap en een
+  handoff ernaartoe heeft twee regels; elke regel is compleet.
+
+De test `docs/site/test/loop.test.mjs` houdt de tabel tegen `loop.json`: een array die er niet is,
+of een veld dat op geen enkel item voorkomt (behalve `after`), laat hem falen.
+
 `go run ./ci/loop_roadmap` en de workflow `loop-roadmap` (`.github/workflows/loop-roadmap.yml`)
 controleren dit in twee standen:
 
@@ -109,23 +150,28 @@ bereikt en gaat er weer af.
 De toets: **kan ik dit gewoon tegen de agent zeggen?** Zo ja → geen label, ongeacht hoeveel
 werk het is. Geen label betekent oppakbaar.
 
-Hoogstens één. Gelden er twee, dan wint de **laagste rang**.
+Drie assen. `needs_mind` en `needs_hands` staan los van alles: elk kan naast elk ander label
+staan. Op de wachtas staat hoogstens één label, en `blocked_issue` wint alleen van
+`blocked_external`.
 
-| Rang | Label | Kleur | Bindt wanneer |
+| As | Label | Kleur | Bindt wanneer |
 |---|---|---|---|
-| 1 | `3-needs-shaping` | `FBCA04` | Wat/waarom nog niet scherp. Alles erna is prematuur |
-| 2 | `3-needs-decision` | `FBCA04` | Eén keuze van Corneel blokkeert, de rest is helder |
-| 3 | `3-blocked-issue` | `D93F0B` | Wacht op een ander issue in deze repo |
-| 4 | `3-blocked-external` | `D93F0B` | Wacht op derde partij, API, vendor, levering |
-| 5 | `3-needs-hands` | `FBCA04` | Hij moet instellen, invoeren, aansluiten, aanschaffen |
-| 6 | `3-needs-testing` | `FBCA04` | Bouw staat; hij moet oordelen of het doet wat bedoeld is |
+| denken | `3-needs-mind` | `FBCA04` | Corneel moet denken: wat/waarom nog niet scherp, of één keuze van hem blokkeert |
+| wachten | `3-blocked-issue` | `D93F0B` | Wacht op een ander issue in deze repo |
+| wachten | `3-blocked-external` | `D93F0B` | Wacht op derde partij, API, vendor, levering |
+| doen | `3-needs-hands` | `FBCA04` | Hij moet instellen, invoeren, aansluiten, aanschaffen, draaien of testen, of oordelen of het doet wat bedoeld is |
 
 Amber = de bal ligt bij Corneel, rood = buiten.
 
-`lighthouse state label <nr> <key>` past de rangregel toe: het label met de laagste rang blijft of
-komt erop, de andere blokkadelabels gaan eraf. `<key>` is de sleutel uit `[labels]`, zoals
-`needs_hands`. `lighthouse state return <nr> <key>` doet hetzelfde en zet het issue daarna op
-`To do`.
+`lighthouse state label <nr> <key>` past de regel per as toe: `needs_mind` zetten laat een
+blokkadelabel staan; `blocked_issue` zetten laat `needs_mind` en `needs_hands` staan en haalt alleen
+`blocked_external` weg. `<key>` is de sleutel uit `[labels]`, zoals `needs_hands`. De uitvoerregel
+`label: #<nr> …` noemt alle blokkade- en mens-labels die na de wijziging op het issue staan.
+`lighthouse state return <nr> <key>` doet hetzelfde en zet het issue daarna op `To do`.
+
+Een blokkade haalt `needs_hands` niet weg: het label blijft staan, zodat de handeling niet
+vergeten wordt als de voorganger dicht gaat. De status laat de blokkade winnen, zie
+[priorities.md](../priorities.md#afgeleide-begrippen), *Toestand van een issue*.
 
 Een `needs_*`-label betekent: interactief oppakken. De tick start er geen run voor en triage stuurt
 het issue niet naar `Controller`; staat zo'n issue op `Controller`, dan zet de tick het op `To do` en

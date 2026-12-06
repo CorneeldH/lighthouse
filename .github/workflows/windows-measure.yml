@@ -14,6 +14,7 @@ on:
       - cmd/**
       - internal/**
       - pack/core/**
+      - pack/powershell/**
       - go.mod
       - go.sum
       - ci/windows-measure.sh
@@ -51,10 +52,15 @@ jobs:
         with:
           persist-credentials: false
       - run: git config --global --unset core.autocrlf
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: go build -o "$RUNNER_TEMP/lighthouse.exe" ./cmd/lighthouse
+      # Rows 17 and 18 run powershell-lint-check (#581): pwsh is on windows-latest, the module is
+      # not. Pinned at the version the Linux canary job pins.
+      - name: install PSScriptAnalyzer
+        shell: pwsh
+        run: Install-Module PSScriptAnalyzer -RequiredVersion 1.23.0 -Scope AllUsers -Force
       # Claude Code on Windows hands the hooks a Windows path (cwd, CLAUDE_PROJECT_DIR), so the
       # work dir goes in in that form too. The script exits 1 when a row fails; `shell: bash`
       # runs with pipefail, so that ends the step red after the table is in the summary.
@@ -86,11 +92,11 @@ jobs:
         with:
           persist-credentials: false
       - run: git config --global --unset core.autocrlf
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       # The e2e tests of pack/python run the default test command, `uv run pytest -q`.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: mkdir -p "$RUNNER_TEMP/measure"
       # internal/cli alone takes over ten minutes on Windows; the default -timeout 10m ends it in a
       # panic that hides its real failures (#559).

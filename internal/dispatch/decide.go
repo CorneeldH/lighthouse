@@ -32,6 +32,9 @@ type Input struct {
 	// ProfileNodes maps a profile to the node_id its host.toml [dispatch.nodes] entry names;
 	// a profile without an entry runs on this host.
 	ProfileNodes map[string]string `json:"profile_nodes,omitempty"`
+	// TranscriptURL is host.toml [dispatch] transcript_url: a template with {session} for the
+	// transcript link of a return; "" is off.
+	TranscriptURL string `json:"transcript_url,omitempty"`
 }
 
 // RepoInput is what Decide knows about one repo.
@@ -166,6 +169,11 @@ type Action struct {
 	AnswerText string `json:"answer_text,omitempty"`
 	After      string `json:"after,omitempty"`
 	Lane       string `json:"lane,omitempty"` // push_recover: the lane field of the Vraag
+	// Step is the red step of the pusher's Vraag, QuestionURL the Vraag the answer belongs to,
+	// Braked the defer word of the brake that is closed ("pause" or the usage text), "" when open.
+	Step        string `json:"step,omitempty"`
+	QuestionURL string `json:"question_url,omitempty"`
+	Braked      string `json:"braked,omitempty"`
 	// Blocked marks the return of rule 13 while a blocker is active (settleUnstartedFixPR): its
 	// label is blocked_issue, whatever Reason says (ReturnLabelKey).
 	Blocked bool `json:"blocked,omitempty"`
@@ -183,6 +191,10 @@ type Action struct {
 	// apply stores them as a trajectory event; empty on every other action.
 	EventRef string    `json:"event_ref,omitzero"`
 	EventAt  time.Time `json:"event_at,omitzero"`
+	// Detail and TranscriptURL are of a return from the run outcomes (runCtx.returned): the last
+	// text of the run, cut and wrapped, and the link to its transcript with the session filled in.
+	Detail        string `json:"detail,omitempty"`
+	TranscriptURL string `json:"transcript_url,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -287,16 +299,13 @@ func settleUnstartedFixPR(ps []planned, wanted map[issueKey]bool) []planned {
 
 // ReturnLabelKey is the blocking label key a 🤖 Returned with reason (a headings key) sets on
 // the issue it gives back: blocked_issue for the return of rule 13 while a blocker is active
-// (blocked), needs_shaping for a handoff that wants a brainstorm, needs_decision for one that
-// wants an interactive skill, and needs_hands for every other reason, a passing one included.
+// (blocked), needs_mind for a handoff that wants a brainstorm or an interactive skill, and needs_hands for every other reason, a passing one included.
 func ReturnLabelKey(reason string, blocked bool) string {
 	switch {
 	case blocked:
 		return "blocked_issue"
-	case reason == "reason_needs_brainstorm":
-		return "needs_shaping"
-	case reason == "reason_interactive":
-		return "needs_decision"
+	case reason == "reason_needs_brainstorm", reason == "reason_interactive":
+		return "needs_mind"
 	}
 	return "needs_hands"
 }
@@ -518,7 +527,7 @@ func hasOpenRun(history []runs.Row, issue int) bool {
 // heldByHuman reports whether labels hold a needs_* or the blocked_external label of l: a human
 // owns such an issue, so the tick neither unparks it nor reads it as parked.
 func heldByHuman(labels []string, l repoconfig.Labels) bool {
-	for _, name := range []string{l.NeedsShaping, l.NeedsDecision, l.NeedsHands, l.NeedsTesting, l.BlockedExternal} {
+	for _, name := range []string{l.NeedsMind, l.NeedsHands, l.BlockedExternal} {
 		if name != "" && slices.Contains(labels, name) {
 			return true
 		}
@@ -827,10 +836,21 @@ func (c runCtx) closed(o runs.Outcome) Action {
 }
 
 // returned hands the issue back and closes row; the session footer is row's, so a later tick
-// recognises the Returned as the run's own.
+// recognises the Returned as the run's own. A read transcript adds its last text as Detail and
+// its link as TranscriptURL. The text counts only from row's start on: a resumed run shares its session and
+// transcript with an earlier run, whose last text is not this run's. The link only for a run on
+// this host: an agentsview here indexes only this host's volume.
 func (c runCtx) returned(reason, arg string) Action {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.Reason, a.ReasonArg = KindReturn, c.row.ID, c.row.SessionID, reason, arg
+	if t := c.state.Transcript; t != nil {
+		if t.LastText != "" && !t.LastTextAt.Before(c.row.StartedAt) {
+			a.Detail = lastTextDetail(t.LastText)
+		}
+		if c.in.TranscriptURL != "" && c.row.Node == "" && workplace.SafeSession.MatchString(c.row.SessionID) {
+			a.TranscriptURL = strings.ReplaceAll(c.in.TranscriptURL, "{session}", c.row.SessionID)
+		}
+	}
 	return a
 }
 
@@ -1324,8 +1344,8 @@ func greenPR(prs []forge.PR) (forge.PR, bool) {
 	return forge.PR{}, false
 }
 
-// repair puts back the 🚀 on the comment of a spent handoff, answer, push, pushanswer or repair
-// trigger: one rocket
+// repair puts back the 🚀 on the comment of a spent handoff, answer, push, pushanswer, pushed or
+// repair trigger: one rocket
 // per comment that is in the snapshot without one.
 func repair(history []runs.Row, it Item, base Action) []Action {
 	rocket := make(map[int64]bool, len(it.Comments))
@@ -1350,10 +1370,11 @@ func repair(history []runs.Row, it Item, base Action) []Action {
 	return out
 }
 
-// triggerComment returns the comment id of a handoff:<id>, answer:<id>, repair:<id>, push:<id> or
-// pushanswer:<id> trigger key.
+// triggerComment returns the comment id of a handoff:<id>, answer:<id>, repair:<id>, push:<id>,
+// pushanswer:<id> or pushed:<id> trigger key.
 func triggerComment(key string) (int64, bool) {
-	for _, prefix := range []string{"handoff:", "answer:", triggerRepair + ":", triggerPush + ":", triggerPushAnswer + ":"} {
+	for _, prefix := range []string{"handoff:", "answer:", triggerRepair + ":", triggerPush + ":", triggerPushAnswer + ":",
+		triggerPushed + ":"} {
 		if rest, ok := strings.CutPrefix(key, prefix); ok {
 			id, err := strconv.ParseInt(rest, 10, 64)
 			return id, err == nil
@@ -1375,6 +1396,9 @@ const (
 	triggerRepair     = "repair"
 	triggerPush       = "push"
 	triggerPushAnswer = "pushanswer"
+	// triggerPushed starts the pusher on an open pusher Vraag whose SHA origin already holds (a
+	// push by hand, Item.PushedQuestion); its key is pushed:<vraag-id> and it never permits.
+	triggerPushed = "pushed"
 	// triggerMerge is the merge pusher of a PR with a pushed SHA; its row's key is merge:<pr>:<head>.
 	triggerMerge = "merge"
 	triggerClose = "closecheck"
@@ -1399,11 +1423,13 @@ type issueCtx struct {
 
 // next returns the one start, resume, return, finish, defer, park or hold the item gets in this
 // tick: the first rule that gives an action wins. finishReturn comes right after retry: the
-// first refused launch of a trigger posts a Returned but waits for its second attempt. repair
+// first refused launch of a trigger posts a Returned but waits for its second attempt.
+// pushedByHand comes right before answer and leaves an answered Vraag to it. repair
 // comes right after answer: a pusher's Herstel is a turn, like a Question. idle comes last: it
 // marks or gives back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
-	for _, rule := range []func() (planned, bool){c.retry, c.finishReturn, c.usageResume, c.parkMarkerGone, c.answer, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
+	for _, rule := range []func() (planned, bool){c.retry, c.finishReturn, c.usageResume, c.parkMarkerGone, c.pushedByHand,
+		c.answer, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
 		}
@@ -1452,10 +1478,10 @@ func (c issueCtx) retry() (planned, bool) {
 // write failed, or the Returned came from a path that wrote neither. It holds when the last
 // protocol comment (Rebased does not count) is a Returned of the token login, the issue has no
 // open run (settle closes the run of its own Returned first) and no blocking label but
-// blocked_issue (a rule-13 Returned stuck on Controller; the rank rule keeps that label), and retry
+// blocked_issue (a rule-13 Returned stuck on Controller; the label stays and the reason adds none), and retry
 // planned nothing before it in next: the first refused launch of a trigger keeps its Returned
 // without a label until retry starts the second attempt. The label comes from the reason the
-// Returned names (protocol.ReasonKey); an unreadable one gives needs_hands.
+// Returned names (protocol.ReasonKey); an unreadable one gives needs_hands, and blocked_issue on the issue gives no human label.
 func (c issueCtx) finishReturn() (planned, bool) {
 	last := lastProtocol(c.hs)
 	if last == nil || last.Header.Kind != protocol.KindReturned || last.Comment.Author != c.repo.Snapshot.TokenLogin {
@@ -1465,7 +1491,7 @@ func (c issueCtx) finishReturn() (planned, bool) {
 		return planned{}, false
 	}
 	// blocked_issue alone is the label of a rule-13 Returned whose board write failed: it
-	// stays, the rank rule keeps it over the label of the reason. Any other blocking label is a
+	// stays and the reason adds no label to it. Any other blocking label is a
 	// finished give-back or a human's.
 	for _, name := range c.repo.Labels.Blocking() {
 		if name != "" && name != c.repo.Labels.BlockedIssue && slices.Contains(c.it.Labels, name) {
@@ -1475,6 +1501,9 @@ func (c issueCtx) finishReturn() (planned, bool) {
 	a := c.base
 	a.Kind = KindFinishReturn
 	a.Reason, _ = protocol.ReasonKey(last.Header.Fields["reason"])
+	// blocked_issue on the issue makes this the finish of a blocked Returned: the label stays and
+	// no human label comes next to it.
+	a.Blocked = c.repo.Labels.BlockedIssue != "" && slices.Contains(c.it.Labels, c.repo.Labels.BlockedIssue)
 	return planned{Action: a}, true
 }
 
@@ -1554,8 +1583,8 @@ type pushTarget struct {
 
 // pushTargetOf reads the target of a push trigger key from its comment: for push:<id> the
 // handoff, for pushanswer:<id> the last pusher Vraag before the answer, as the answer itself
-// carries none of it. false when the comment is gone or does not read, and for a pushanswer
-// key whose answer is not `push`.
+// carries none of it, for pushed:<id> the pusher Vraag itself, without a permit. false when the
+// comment is gone or does not read, and for a pushanswer key whose answer is not `push`.
 func (c issueCtx) pushTargetOf(key string) (pushTarget, bool) {
 	id, ok := triggerComment(key)
 	if !ok {
@@ -1575,9 +1604,19 @@ func (c issueCtx) pushTargetOf(key string) (pushTarget, bool) {
 		t.trigger, t.worktree, t.branch = triggerPush, ho.Worktree, ho.Branch
 		return t, true
 	}
-	// Only the answer `push` permits a SHA: a pushanswer row of any other answer is a recovery
-	// (KindPushRecover), whose row must never turn into a push.
-	if !permitAnswer(com.Body) {
+	if strings.HasPrefix(key, triggerPushed+":") {
+		// A push by hand: nobody answered, so nothing permits the Vraag's SHA.
+		h, ok := protocol.ParseHeader(com.Body)
+		if !ok || !pusherQuestion(h) || !validQuestionTarget(h) {
+			return pushTarget{}, false
+		}
+		t.trigger, t.worktree, t.branch = triggerPushed, h.Fields["worktree"], h.Fields["branch"]
+		return t, true
+	}
+	// Only the answer `push`, or a row of this key the classifier noted as a permit, permits a
+	// SHA: a pushanswer row of any other answer is a recovery (KindPushRecover), whose row must
+	// never turn into a push.
+	if !permitAnswer(com.Body) && !c.permitNoted(key) {
 		return pushTarget{}, false
 	}
 	// The answer has no protocol header, so it is not in c.hs: the walk goes over the thread and
@@ -1592,11 +1631,23 @@ func (c issueCtx) pushTargetOf(key string) (pushTarget, bool) {
 			q = &h
 		}
 	}
-	if q == nil || !shaField.MatchString(q.Fields["sha"]) || q.Fields["worktree"] == "" || !validBranch(q.Fields["branch"]) {
+	if q == nil || !validQuestionTarget(*q) {
 		return pushTarget{}, false
 	}
 	t.trigger, t.worktree, t.branch, t.permit = triggerPushAnswer, q.Fields["worktree"], q.Fields["branch"], q.Fields["sha"]
 	return t, true
+}
+
+// permitVerdict is the note apply writes on a pushanswer row whose answer the classifier read as
+// a permit (runs.Row.Verdict).
+const permitVerdict = `{"answer":"permit"}`
+
+// permitNoted reports whether a row of trigger key carries the classifier's permit: the first
+// row does, a second attempt claims a row of its own.
+func (c issueCtx) permitNoted(key string) bool {
+	return slices.ContainsFunc(c.repo.History, func(r runs.Row) bool {
+		return r.Issue == c.it.Issue && r.TriggerKey == key && r.Verdict == permitVerdict
+	})
 }
 
 // pushAgain is the second attempt of a push row that failed to start: a KindPush on the target
@@ -1709,6 +1760,35 @@ func (c issueCtx) parkMarkerGone() (planned, bool) {
 	return c.returned("reason_park_marker_gone", last.SessionID), true
 }
 
+// pushedByHand starts the pusher once on the last turn when that is a pusher Vraag whose SHA
+// origin already holds (Item.PushedQuestion, read by Prepare): someone pushed by hand. It holds
+// only without an answer to the Vraag (that is answer's), without an open run, with the pusher
+// configured and while pushed:<vraag-id> is unspent: one start per Vraag, so no loop. The action
+// has no PermitSHA: a tick without an answer never gives the permission of the answer `push`.
+func (c issueCtx) pushedByHand() (planned, bool) {
+	q := lastTurn(c.hs)
+	if q == nil || !pusherQuestion(q.Header) || c.it.PushedQuestion == 0 || c.it.PushedQuestion != q.Comment.ID {
+		return planned{}, false
+	}
+	key := triggerPushed + ":" + strconv.FormatInt(q.Comment.ID, 10)
+	if c.spent(key) || hasOpenRun(c.repo.History, c.it.Issue) || !c.repo.WorkflowPush || !validQuestionTarget(q.Header) {
+		return planned{}, false
+	}
+	if _, answered := c.answerTo(q.Comment.ID); answered {
+		return planned{}, false
+	}
+	a := c.base
+	a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, triggerPushed, key, 1
+	a.Command, a.Worktree, a.Branch, a.CommentID = cmdPush, q.Header.Fields["worktree"], q.Header.Fields["branch"], q.Comment.ID
+	return c.ordered(a, q.Time), true
+}
+
+// validQuestionTarget reports whether the pusher Vraag h names a target git may see: a SHA, a
+// worktree and a safe branch.
+func validQuestionTarget(h protocol.Header) bool {
+	return shaField.MatchString(h.Fields["sha"]) && h.Fields["worktree"] != "" && validBranch(h.Fields["branch"])
+}
+
 // answer resumes the session of the last turn when that is a Question with a session and an
 // answer follows it. A session no run of this issue has resumes nothing: a Question carrying
 // another issue's session never resumes that run, and neither does a Question without a session
@@ -1812,8 +1892,12 @@ func (c issueCtx) repairResume() (planned, bool) {
 // repairPrompt is the order of a repair resume: the prompt_pusher_repair heading, the red step,
 // the fenced reason of the Herstel and its URL. The diff stays in the comment and the worktree.
 func repairPrompt(h *parsed, language string) string {
-	parts := []string{protocol.Heading("prompt_pusher_repair", language),
-		"**" + protocol.Heading("question_push_step", language) + ":** " + h.Header.Fields["step"]}
+	parts := []string{protocol.Heading("prompt_pusher_repair", language)}
+	// A red roborev step is mended by a review, not by a commit (pusher.StepRoborev).
+	if h.Header.Fields["step"] == "roborev" {
+		parts = append(parts, protocol.Heading("prompt_pusher_repair_roborev", language))
+	}
+	parts = append(parts, "**"+protocol.Heading("question_push_step", language)+":** "+h.Header.Fields["step"])
 	if why := fencedReason(h.Comment.Body); why != "" {
 		parts = append(parts, why)
 	}
@@ -1840,7 +1924,7 @@ func fencedReason(body string) string {
 }
 
 // repairRounds counts the Herstel rounds of the issue without green in between: the push rows
-// (key push:<id>, no merge pusher) from new to old, skipping a failed start and the open row,
+// (key push:<id> or pushed:<id>, no merge pusher) from new to old, skipping a failed start and the open row,
 // counting each that closed as handoff without a pushed SHA (it ended in a Herstel). It stops at
 // the first row that ended otherwise (pushed, question, returned), and at a row that started
 // before the last Returned of the token login: after a hand-back the count starts again.
@@ -1854,7 +1938,7 @@ func (c issueCtx) repairRounds() int {
 	n := 0
 	for i := len(c.repo.History) - 1; i >= 0; i-- {
 		row := c.repo.History[i]
-		if row.Issue != c.it.Issue || !isPush(row) || !strings.HasPrefix(row.TriggerKey, triggerPush+":") ||
+		if row.Issue != c.it.Issue || !isPush(row) || !pushTriggered(row.TriggerKey) ||
 			row.Open || row.Outcome == runs.StartFailed {
 			continue
 		}
@@ -1867,7 +1951,8 @@ func (c issueCtx) repairRounds() int {
 }
 
 // handoffRunBefore returns the run that wrote the push handoff a Herstel at t answers: the last
-// push row of the issue that started before t names its Handoff comment (push:<id>), and the run
+// push row of the issue that started before t names its Handoff comment (push:<id>), or the
+// pusher Vraag after it (pushed:<id>), and the run
 // is the last of this issue on this host (Node "") that closed as handoff, is no push row and
 // started before that comment, the rule by which the pusher finds the worktree
 // (runs.LastHandoffWorkspace). A Handoff carries no session footer, so the history is the only
@@ -1877,7 +1962,7 @@ func (c issueCtx) handoffRunBefore(t time.Time) (runs.Row, bool) {
 	found := false
 	for i := len(c.repo.History) - 1; i >= 0 && !found; i-- {
 		row := c.repo.History[i]
-		if row.Issue != c.it.Issue || !isPush(row) || !strings.HasPrefix(row.TriggerKey, triggerPush+":") || !row.StartedAt.Before(t) {
+		if row.Issue != c.it.Issue || !isPush(row) || !pushTriggered(row.TriggerKey) || !row.StartedAt.Before(t) {
 			continue
 		}
 		id, ok := triggerComment(row.TriggerKey)
@@ -1899,6 +1984,12 @@ func (c issueCtx) handoffRunBefore(t time.Time) (runs.Row, bool) {
 		}
 	}
 	return runs.Row{}, false
+}
+
+// pushTriggered reports whether key is the key of a push row of a handoff (push:<id>) or of a push
+// by hand (pushed:<id>): the rows a Herstel can follow.
+func pushTriggered(key string) bool {
+	return strings.HasPrefix(key, triggerPush+":") || strings.HasPrefix(key, triggerPushed+":")
 }
 
 // lastRunOf returns the last row of the history on issue with session.
@@ -2137,9 +2228,8 @@ func (c issueCtx) mergePush(pr forge.PR, attempt int, at time.Time) planned {
 
 // pushAnswer is the KindPush for the answer `push` to a pusher 🤖 Vraag: a Vraag without a
 // session whose fields name the SHA, the worktree and the branch of the red push. Any other
-// answer resumes nothing, as there is no session: it is a KindPushRecover when the Vraag names an
-// after: command (apply checks whether the branch already stands on the SHA), else the issue
-// goes back. A SHA that is none, or a branch git must not see, gives no action.
+// answer resumes nothing, as there is no session: it is always a KindPushRecover (apply checks
+// whether the branch already stands on the SHA and answers in plain language). A SHA that is none, or a branch git must not see, gives no action.
 func (c issueCtx) pushAnswer(q *parsed, ans Comment) (planned, bool) {
 	sha, worktree, branch := q.Header.Fields["sha"], q.Header.Fields["worktree"], q.Header.Fields["branch"]
 	key := triggerPushAnswer + ":" + strconv.FormatInt(ans.ID, 10)
@@ -2157,10 +2247,9 @@ func (c issueCtx) pushAnswer(q *parsed, ans Comment) (planned, bool) {
 		a.Kind = KindPush
 		return c.ordered(a, parseTime(ans.CreatedAt)), true
 	}
-	if a.After = q.Header.Fields["after"]; a.After == "" {
-		return c.returned("reason_pusher_no_after", pushCommand(worktree)), true
-	}
+	a.After = q.Header.Fields["after"]
 	a.Kind, a.AnswerText, a.Lane = KindPushRecover, strings.TrimSpace(ans.Body), q.Header.Fields["lane"]
+	a.Step, a.QuestionURL = q.Header.Fields["step"], cmp.Or(q.Header.Fields["vraag"], q.Comment.URL)
 	return c.ordered(a, parseTime(ans.CreatedAt)), true
 }
 

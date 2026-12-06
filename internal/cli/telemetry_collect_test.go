@@ -14,6 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
@@ -356,5 +358,88 @@ func TestCollectSkipsVanishedAndUnreadable(t *testing.T) {
 	}
 	if got := r.query(`SELECT session_key FROM sessions`); !strings.Contains(strings.Join(got, ","), "s-ok") {
 		t.Errorf("the readable transcript was not processed: %v", got)
+	}
+}
+
+// writeTCRecord writes a finished plan review record of o/r#7 with review_mode fallback into the
+// data directory root.
+func writeTCRecord(t *testing.T, root string) {
+	t.Helper()
+	dir := filepath.Join(root, "plan-review", "issue-7-plan", "20261124T1000")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"chain_key": "issue-7-plan", "review_mode": "fallback", "trajectory": {"repo": "o/r", "issue": 7},
+		"prompt_sha256": "p1", "written_at": "2026-11-24T10:05:00+00:00"}`
+	if err := os.WriteFile(filepath.Join(dir, "record.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The records come from the data directory of the injected environment, never from the HOME of
+// the process: an injected HOME decides the XDG fallback, and no HOME means no records.
+func TestCollectDeploymentReadsInjectedDataDir(t *testing.T) {
+	home := t.TempDir()
+	writeTCRecord(t, filepath.Join(home, ".local", "share", "lighthouse", "review-records"))
+	env := map[string]string{"HOME": home}
+	reviews, settings := collectDeployment(func(k string) string { return env[k] }, "", repoconfig.Repo{})
+	if len(reviews) != 1 || reviews[0].Issue != 7 || reviews[0].Mode != "fallback" {
+		t.Errorf("reviews under the injected HOME = %+v; want the one record of o/r#7", reviews)
+	}
+	if settings != nil {
+		t.Errorf("settings without [controller] = %v; want nil", settings)
+	}
+
+	data := t.TempDir()
+	writeTCRecord(t, data)
+	env = map[string]string{"LIGHTHOUSE_DATA": data, "HOME": t.TempDir()}
+	if reviews, _ := collectDeployment(func(k string) string { return env[k] }, "", repoconfig.Repo{}); len(reviews) != 1 {
+		t.Errorf("reviews in LIGHTHOUSE_DATA = %+v; want 1", reviews)
+	}
+
+	if reviews, _ := collectDeployment(func(string) string { return "" }, "", repoconfig.Repo{}); reviews != nil {
+		t.Errorf("reviews without HOME, LIGHTHOUSE_DATA or XDG_DATA_HOME = %+v; want none", reviews)
+	}
+}
+
+// runCollect takes the host config from collectEnv.HostToml, not from the host of the process.
+func TestCollectEnvCarriesHostToml(t *testing.T) {
+	if got := defaultCollectEnv().HostToml; got != hostconfig.Path() {
+		t.Errorf("default HostToml = %q; want %q", got, hostconfig.Path())
+	}
+	if got := newTCRig(t).env().HostToml; got != "" {
+		t.Errorf("rig HostToml = %q; want none", got)
+	}
+}
+
+// Red when a pass leaves the NULL cost of a now-priced model alone because its transcript is
+// gone (a row from before the price): collect reprices from the stored tokens.
+func TestCollectRepricesNullCost(t *testing.T) {
+	r := newTCRig(t)
+	path := r.project("-repo", "s1", r.repo, tcLine("s1", r.repo, 0, ""), tcLine("s1", r.repo, 1, "m1"))
+	if code, _, errOut := r.run(r.base()...); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	db, err := sql.Open("sqlite", r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE usage SET cost = NULL, cost_kind = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := r.run(r.base()...)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	// sonnet: 10 input x 2.0 + 5 output x 10.0 + 100 cache read x 0.10 + 20 cache write x 4.0 (1h).
+	if got := r.query(`SELECT printf('%.2f %s', cost * 1000000, cost_kind) FROM usage`); len(got) != 1 || got[0] != "160.00 estimate" {
+		t.Errorf("usage = %v, want [160.00 estimate]", got)
+	}
+	if !strings.Contains(out, "repriced 1 usage row\n") {
+		t.Errorf("output lacks the reprice line:\n%s", out)
 	}
 }

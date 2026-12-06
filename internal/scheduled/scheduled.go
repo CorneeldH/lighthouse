@@ -5,6 +5,7 @@ package scheduled
 
 import (
 	"context"
+	"database/sql"
 	"sync"
 	"time"
 
@@ -16,11 +17,13 @@ import (
 
 // Verdict is the outcome of a job's Go gate. Skip is non-empty when the slot is not worth a run;
 // it is the reason. Mode and Args select the job's slash-command variant, Score is the gate's
-// measure (for logs and the run row).
+// measure (for logs and the run row). RunID is the id of the run, set by the gate of a job that
+// needs one in its output (the architecture scan puts it in its decision issue).
 type Verdict struct {
 	Skip       string
 	Mode, Args string
 	Score      int
+	RunID      string
 }
 
 // LaunchPlan says how the agent of a scheduled run starts.
@@ -69,6 +72,13 @@ type Job interface {
 	Check(ctx context.Context, env Env, dir string) error
 	// Finish completes the result: mirroring, index.md.
 	Finish(ctx context.Context, env Env, dir string, v Verdict) error
+}
+
+// Direct is implemented by a job that needs no agent: the controller runs it in process
+// and closes the run as done or failed.
+type Direct interface {
+	Job
+	Run(ctx context.Context, db *sql.DB, env Env) error
 }
 
 // Configurable is implemented by a job whose behaviour depends on the params of its schedule.

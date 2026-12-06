@@ -27,7 +27,7 @@ curl -fsSLO https://github.com/CorneeldH/lighthouse/releases/latest/download/lig
 curl -fsSLO https://github.com/CorneeldH/lighthouse/releases/latest/download/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 chmod +x lighthouse_linux_amd64
-mkdir -p ~/go/bin && mv lighthouse_linux_amd64 ~/go/bin/lighthouse
+mkdir -p ~/.local/bin && mv lighthouse_linux_amd64 ~/.local/bin/lighthouse
 ```
 
 On macOS, download `lighthouse_darwin_arm64` (Apple silicon) or `lighthouse_darwin_amd64`, verify
@@ -35,7 +35,7 @@ with `shasum -a 256 -c --ignore-missing SHA256SUMS`, then `chmod +x` the file. O
 download `lighthouse_windows_amd64.exe`, run `Get-FileHash -Algorithm SHA256
 lighthouse_windows_amd64.exe` in PowerShell and compare the hash with its line in `SHA256SUMS`.
 
-`~/go/bin/lighthouse` is where the systemd unit below looks for the binary; any directory on
+`~/.local/bin/lighthouse` is where the systemd unit below looks for the binary; any directory on
 your `PATH` works for the CLI. The release binary reports its tag (`lighthouse version`) and
 carries the built web UI: `lighthouse serve` serves it at once, with no Node and no clone. To
 upgrade, download the new binary the same way and follow the steps in
@@ -51,7 +51,8 @@ placeholder page:
 go install github.com/CorneeldH/lighthouse/cmd/lighthouse@latest
 ```
 
-`go install` puts the binary in `~/go/bin`. `@main` is not a tag and carries no UI: it serves
+`go install` puts the binary in `$(go env GOPATH)/bin` (usually `~/go/bin`); to keep one
+directory for the binary, set `GOBIN=~/.local/bin` before the command. `@main` is not a tag and carries no UI: it serves
 a placeholder page. Install a tag, or use the release binary above, for the UI without a clone.
 
 ## Build from a clone
@@ -63,14 +64,14 @@ The build writes the UI into `internal/web/dist`, and `go install` embeds it.
 git clone https://github.com/CorneeldH/lighthouse.git
 cd lighthouse
 cd web && npm ci && npm run build && cd ..
-go install ./cmd/lighthouse
+GOBIN=~/.local/bin go install ./cmd/lighthouse
 ```
 
 A build from a clone reports version `dev`, and `lighthouse init` writes that version into
 `.lighthouse/manifest.toml`. For a repository you run `init` in, use a release binary or a
 tag instead.
 
-All routes write `~/go/bin/lighthouse` (or your chosen path), so the last one wins: a release
+All routes write `~/.local/bin/lighthouse` (with `GOBIN` set for `go install`), so the last one wins: a release
 binary or a `go install` of a tag (from the next release on) replaces a build from a clone and
 still serves the UI. Only a `go install …@main`, an older tag, or a build from a clone without
 `npm run build`, replaces it with the placeholder page, and the systemd unit then serves that.
@@ -92,6 +93,17 @@ lighthouse init --upgrade --level standard
 behaves as `strict`. See [Setup levels](levels.md#what-each-level-skips-and-why) for what each
 level skips and why.
 
+- **Which level fits.** `lighthouse history` reads the Claude Code transcripts of the repository
+  on this machine and prints one JSON report with a recommended level and a few proposals: where
+  pushes go, whether work runs through issues and PRs, where worktrees live. It reads only,
+  writes nothing, uses no network and prints no prompt, tool output or file content. Run it in
+  the root of the repository before `init`; `--sources` adds the files and line numbers behind
+  each finding. An agent that installs lighthouse for you does this as the History step of
+  [the agent guide](site/agents/install.md).
+
+Existing auto-memory? After `init`, run `/lighthouse-migrate-memory`: it sorts the Claude Code
+memory files of this repo into instructions, issues, docs and `host.toml`, one group at a time,
+and leaves the deleting to you.
 - **When to scale up.** Move to `standard` once your first PRs hurt without tracking issues or
   reviews, or once you want `commit-test-gate` to run after each commit; first check that
   `lighthouse level` shows few reports for `md-link-check` and `code-language-check`, which
@@ -111,7 +123,10 @@ level skips and why.
 
 Fetch the unit, [lighthouse.service](../deploy/systemd/lighthouse.service), into your user
 unit directory. Use the tag of the binary you downloaded (`lighthouse version`) for `<tag>`. If
-the binary is not at `~/go/bin/lighthouse`, edit the `ExecStart` path.
+the binary is not at `~/.local/bin/lighthouse`, edit the `ExecStart` path.
+Installed into `~/go/bin` before, or fetching a unit from an older release tag (those still say
+`~/go/bin`)? Move the binary to `~/.local/bin`, or edit `ExecStart` (and `ReadWritePaths` in the
+upgrade unit).
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -134,8 +149,13 @@ The server listens on `127.0.0.1:8127` and stores its database in
 A timer can keep the binary current. [lighthouse-upgrade.service](../deploy/systemd/lighthouse-upgrade.service)
 runs `lighthouse self-update --restart lighthouse.service`, and
 [lighthouse-upgrade.timer](../deploy/systemd/lighthouse-upgrade.timer) starts it daily. The
-binary is replaced only when the newest release is newer and its checksum matches, and the
-server restarts only after a replacement. A `dev` build is skipped.
+binary is replaced only when the newest release on the channel is newer and its checksum matches, and the
+server restarts only after a replacement. A local build without a tag (`dev`) is skipped.
+
+The timer follows the channel stored in `~/.config/lighthouse/channel`; without that file it is
+`release`. Choose once, by hand: `lighthouse self-update --channel dev` stores `dev` and
+updates at once, `--channel release` goes back, and `lighthouse channel` prints the current
+one.
 
 ```bash
 cp deploy/systemd/lighthouse-upgrade.{service,timer} ~/.config/systemd/user/
@@ -147,10 +167,12 @@ reuses the forge token in `~/.config/lighthouse/forge.env` (`GH_TOKEN`) when pre
 it to `api.github.com` for the release lookup only; keep that file mode 0600.
 
 The installed binary must already be a release that has `self-update`: upgrade once by hand
-first. Under the unit's hardening `~/go/bin/lighthouse` must not be a symlink to a path outside
-`~/go/bin`, because that directory is the only one the unit may write.
+first. Under the unit's hardening `~/.local/bin/lighthouse` must not be a symlink to a path outside
+`~/.local/bin`, because that directory is the only one the unit may write.
 
-Every release goes live without a review. To stop:
+Every release on the channel goes live without a review. On `release` that is the newest
+release; on `dev` it is the newest `dev` or `rc` prerelease of the next version too, never a
+`-test` tag. To stop:
 `systemctl --user disable --now lighthouse-upgrade.timer`.
 
 Which version runs, and what the last run did:
@@ -186,6 +208,11 @@ The API is read-only. Its routes:
 | `GET /api/returned` | the returned issues, from the same overview |
 | `GET /api/cleanup` | the workspaces to clean up, from the database |
 | `GET /api/latest-comment?repo=owner/name&issue=N` | the comments of one issue, from the forge; redirects (302) to the newest comment, or to the issue page when it has none or the read fails. A repo `serve` does not serve gets 404 |
+| `GET /api/telemetry/components` | the comparison block per component, filtered by `repo`, `route`, `size`, `pr_size`, `area`, `model`, `harness`; from the database (see [`telemetry-ui.md`](telemetry-ui.md)) |
+| `GET /api/telemetry/timeline?repo=owner/name` | cost, questions, closed and recovered trajectories per week, from the database |
+| `GET /api/telemetry/trajectories` | the trajectories, with the filters of `components` plus `component`, from the database |
+| `GET /api/telemetry/trajectories/{id}` | the detail of one trajectory, from the database; 404 when it does not exist |
+| `GET /api/telemetry/coverage?repo=owner/name` | every gap in the measurement with its count or reason, from the database |
 
 ## Check the hooks
 
@@ -207,9 +234,8 @@ registered hook once in a smoketest. Every line is `ok` or `FAIL` with its remed
 | `disableAllHooks is true` | No hook runs | Remove that line from the settings file it names |
 | a hook line with a verdict | The hook failed its smoketest | Fix what the line says; `lighthouse init --upgrade` reinstalls the hooks |
 
-Git Bash matters only on Windows. The Windows route is not proven yet: the WSL advice in
-[the agent guide](site/agents/install.md) stays until `ci/windows-measure.sh` row 12 is green on
-native Windows.
+Git Bash matters only on Windows; see [getting-started.md](getting-started.md#windows) for
+the three Windows routes.
 
 ## Connect the forge
 
@@ -419,7 +445,8 @@ empty for them.
 werk na de merge hersteld moest worden, en schrijft dat in `recoveries` (een rij per PR, uniek op
 traject en PR: `merged_at`, `window_end`, `status`, `fixpr_rounds`) en `recovery_items` (een rij per
 herstel: `kind` `fix`, `revert` of `bug_issue`, met `ref` en `at`). De opdracht draait niet vanzelf;
-start haar met de hand of vanuit een eigen cron. `--days` is standaard 14, `--db` standaard de
+start haar met de hand, vanuit een eigen cron, of als geplande job `measure-recovery` (zie
+[tick.md](tick.md#job-measure-recovery)). `--days` is standaard 14, `--db` standaard de
 `lighthouse.db` van de statusmap. Repo en default branch komen uit de `lighthouse.toml` in
 `--repo-dir`; de opdracht haalt eerst `origin/<default branch>` op (mislukt dat, dan is het exit 1 en
 wordt niets geschreven) en meet op die ref.
@@ -447,6 +474,16 @@ wordt niets geschreven) en meet op die ref.
   limiet van de zoek-API; een forgefout, ook een limiet, geeft exit 1 voordat er iets wordt
   geschreven. Alleen GitHub: GitLab kan gemergde PR's nog niet opsommen, dus daar is de opdracht een
   fout (exit 1).
+- **Kenmerken.** Na het herstel legt een tweede ronde per traject de kenmerken vast die het
+  tabblad Telemetry gebruikt ([`telemetry-ui.md`](telemetry-ui.md)): de route uit het laatste
+  triagecomment vóór de eerste review, het gebied uit het enige label met `[labels] area_prefix`
+  en de PR-grootte in coderegels. Die ronde raakt elk traject met een `recoveries`-rij dat nog
+  een route, gebied of PR-grootte mist, of een PR binnen `--days` heeft; zonder `area_prefix`
+  telt een leeg gebied niet als gat. Wat niet lukt (een forgefout, geen triagemarker, geen of
+  meer dan één gebiedslabel) laat de oude waarde staan en geeft één regel
+  `traits #<issue>: <reden>`; de exitcode blijft 0. Een traject zonder triagemarker blijft een
+  doel: elke run leest zijn issue en comments opnieuw (twee forge-lezingen) en print de regel
+  opnieuw.
 
 ### Inzet, kosten en tokens
 
@@ -482,8 +519,24 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   prijs per miljoen tokens met een `as_of` (geldig vanaf; de rij met de grootste `as_of` op of
   voor het berichtmoment telt). Alleen de letterlijke model-id uit het transcript past; een
   model zonder prijs, zoals de aliassen `sonnet`, `opus` en `haiku`, geeft `NULL` kosten, nooit
-  een gok. Zijvragen komen niet altijd in het transcript terecht en worden dus
-  ondergeteld. Er is geen quotum: `quota` blijft leeg.
+  een gok. Voor `claude-haiku-5-5` staat alleen de prijs voor een prompt tot 100.000 tokens in
+  de tabel; boven die grens rekent Anthropic meer, dus daar is de raming te laag. Zijvragen komen niet altijd in het transcript terecht en worden dus
+  ondergeteld. Er is geen quotum: `quota` blijft leeg. Krijgt een model later een prijs, dan
+  prijst elke niet-droge `telemetry collect` de rijen met `NULL` kosten alsnog uit de opgeslagen
+  tokens (`repriced <n> usage rows`), ook als hun transcript weg is. Zo'n rij bewaart geen
+  splitsing van de cache-writes; die tellen tegen het 1h-tarief, een bovengrens.
+- **Inzet van een run uit de reviewrecords** (migratie `0018`). Een run krijgt in
+  `setups.controller_settings` de `[controller]` van de repo bij het verzamelen (JSON met
+  `profile`, `spec_review`, `plan_review`, `at_round_limit`) en in `setups.prompt_hashes` de
+  hashes van de plan- en specreviews die tijdens de run liepen (JSON, sleutel `review-plan` of
+  `review-spec` voor `prompt_sha256`, met `:verifier_prompt`, `:schema` of
+  `:verification_schema` voor de andere hashes). Een record hoort bij de run van zijn traject
+  waarvan `[started_at, ended_at]` zijn `written_at` bevat; het traject komt uit `trajectory` of
+  wordt herleid zoals `review-index` dat doet. Een record met `review_mode: fallback` geeft een
+  rij in `setup_switches` (`reviewer`, `codex` naar `opus`, op `written_at`), uniek op
+  `(setup_id, at, field)`, behalve onder `assignment: variant:<kind>_review=opus`: daar is de
+  Opus-only ronde de indeling en geen uitval van Codex, dus geen wissel. Een record zonder run schrijft niets; een pas zonder records of zonder
+  `[controller]` laat de bestaande waarden staan.
 - **Vragen en antwoorden.** Van een afgesloten sessie (`ended_at` gezet) die aan een traject hangt,
   schrijft de collector per `AskUserQuestion` een `question`-gebeurtenis en, zodra het antwoord er
   is, een `answer`-gebeurtenis in `trajectory_events`, met alleen soort, `ref`
@@ -497,8 +550,11 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   `tick` (`XDG_STATE_HOME` of `~/.local/state`, plus `lighthouse/dispatch`). De collector kiest per
   run de eerste waarneming binnen zijn venster. De hook blokkeert nooit en opent geen database;
   een fout is een regel in `<state>/telemetry/hook.log`. In een controller-run
-  (`LIGHTHOUSE_CONTROLLER_RUN`) en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het
-  zijbestand wel maar start hij geen collector.
+  (`LIGHTHOUSE_CONTROLLER_RUN`) schrijft hij beide in de eigen runmap, als
+  `<state>/runs/<sessie-id>/observations.json` en `<state>/runs/<sessie-id>/telemetry-hook.log`:
+  de devcontainer mount de rest van `<state>` alleen-lezen. De collector leest beide zijbestanden.
+  In een controller-run en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het zijbestand wel
+  maar start hij geen collector.
 - **`tick`** verzamelt de runs zelf, uit de ruwe transcriptbytes van de werkplek van de run
   (`workplace.RawTranscripts`): een open run hooguit eens per uur (het moment staat in
   `<state>/telemetry/last-collect`), een gesloten run elke tick tot zijn `setups`-rij na zijn
@@ -529,6 +585,79 @@ reviewtijd kan bevatten eindigt op `incl. ci_review`.
 
 Exit: 0 uitvoer geprint | 1 een config-, forge- of databasefout, of `no trajectory for issue <N>`
 | 2 verkeerd gebruik (geen of geen geldig issuenummer, onbekende vlag).
+
+### Indeling in een experiment (`[[experiment]]`)
+
+Een experiment deelt een aandeel van de trajecten in een variant in: voor één onderdeel krijgen die
+trajecten een andere keuze dan de standaard (#572, spec
+[explore/exploit](developer/planning/specs/2026-11-24-issue-388-explore-exploit-design.md)). Een mens
+zet het aan en uit met een PR op de `lighthouse.toml` van elke meedoende repo:
+
+```toml
+[[experiment]]
+id        = "plan-review-codex-2026-12"   # verplicht; uniek binnen de repo
+component = "plan_review"                 # verplicht; plan_review of spec_review
+choice    = "codex"                       # verplicht; codex of opus
+share     = 0.10                          # verplicht; boven 0 en hooguit 0.20
+sample    = 20                            # verplicht; geheel getal vanaf 1: variant-trajecten
+start     = "2026-12-01"                  # verplicht; YYYY-MM-DD, middernacht lokale tijd
+```
+
+Een fout veld, een onbekende sleutel of een dubbel `id` maakt de config van de repo ongeldig, zoals
+elke andere configfout. Er is geen `end`: een experiment stopt door zijn blok te verwijderen of door
+de steekproef.
+
+- **Wanneer een traject een variant krijgt.** De dispatcher deelt een traject in bij de eerste
+  claim van zijn issue. Het wordt een variant (`variant:<component>=<choice>`) als de start is
+  bereikt, het aantal variant-trajecten van het experiment onder de `sample` ligt en de hash van
+  `repo` en `issue` onder `share` valt (een vaste waarde: dezelfde keuze bij elke herhaling).
+  Anders blijft het `standard`. Alleen trajecten met een reviewrun van het onderdeel tellen mee voor
+  de steekproef, ook bij nul bevindingen; een traject dat zijn variant nog niet gebruikte telt niet.
+  Telling en analyse nemen alleen runs vanaf `start`.
+- **Het traject houdt zijn indeling.** Elke latere run van het traject krijgt dezelfde indeling,
+  ook als het experiment ondertussen stopt of verandert. Trajecten van vóór deze functie die al een
+  run hebben, worden bij de migratie `standard` en blijven dat; een traject zonder run (de collector
+  maakt trajecten ook vóór de eerste claim) blijft leeg tot zijn eerste claim. Een run krijgt zijn
+  indeling als regel `assignment: <indeling>` in de prompt; bij `standard` ontbreekt de regel.
+  Interactieve sessies delen niet in.
+- **Reikwijdte over repo's.** De dispatcher bedient meerdere repo's. Hetzelfde `id` in meer repo's is
+  één experiment en moet in elke repo in alle velden gelijk zijn, anders deelt hij niets in. Aandeel
+  en steekproef tellen over die repo's samen. Alleen een repo die het experiment declareert doet mee:
+  de trajecten van een bediende repo zonder het blok blijven `standard`. Hooguit één experiment tegelijk geldt over alle
+  bediende repo's: declareren ze experimenten met verschillende `id`'s (op verschillende of op
+  hetzelfde onderdeel), dan deelt hij niets in en logt hij
+  `<repo>#<issue>: <reden>`. Alles blijft dan `standard`.
+- **Toepassen en vastleggen.** De skills `lighthouse-review-plan` en `lighthouse-review-spec`
+  lezen de indeling en passen de keuze toe: onder `variant:plan_review=codex` draait ronde 1 zonder de
+  Opus-kant. Het reviewrecord legt de indeling vast en of die is toegepast (`assignment_applied`).
+  Een variant van een ander onderdeel geldt voor die review als `standard`; `write` weigert hem.
+  Een interactieve review zonder `assignment:`-regel schrijft `standard` met een lege
+  `assignment_applied`; dat de indeling niet is toegepast blijkt pas uit de join van
+  `review_runs.assignment` met `trajectories.assignment`, voor een reviewrun waarvan
+  `review_runs.component` het onderdeel van de variant van het traject is.
+  Valt een `codex`-variant door de budgetcheck terug op Opus, dan blijft het traject in zijn groep
+  (intention to treat); de fallback staat in `review_mode` en in `setup_switches`.
+
+**Nieuwe kolommen in `lighthouse.db`** (migraties `0015` tot en met `0018`):
+
+| Tabel | Kolom | Inhoud |
+| --- | --- | --- |
+| `trajectories` | `assignment` | `standard`, `shadow:<x>` of `variant:<onderdeel>=<keuze>`; gezet bij de eerste claim, daarna vast |
+| `trajectories` | `experiment_id` | het `id` van het experiment bij een variant, anders leeg |
+| `review_runs` | `review_mode` | hoe de review draaide, bijvoorbeeld `fallback` |
+| `review_runs` | `reviewers` | JSON-array van de reviewers, bijvoorbeeld `["codex","opus"]` |
+| `review_runs` | `assignment` | de indeling uit het record, standaard `standard` |
+| `review_runs` | `assignment_applied` | 1 toegepast, 0 niet toegepast, leeg zonder veld in het record |
+| `findings` | `reviewer_source` | `codex`, `fallback` of `both` |
+| `findings` | `severity_codex`, `severity_fallback` | de ernst per reviewer |
+| `setups` | `prompt_hashes` | JSON met de hashes van de reviewprompts van de run |
+| `setups` | `controller_settings` | JSON met de `[controller]` van de repo bij het verzamelen |
+| `setup_switches` | (nieuwe tabel) | een wissel binnen een run: `setup_id`, `at`, `field` (`model` of `reviewer`), `from_value`, `to_value` |
+
+Hoe de collector `setups.prompt_hashes`, `setups.controller_settings` en `setup_switches` vult staat
+bij *Inzet, kosten en tokens*, de herleiding van het traject van een reviewrecord in
+[`review-index.md`](review-index.md). De indeling van trajecten die nog geen experiment kennen blijft
+`standard`; `runs.assignment` volgt het traject.
 
 ## Run the tick
 
@@ -601,6 +730,21 @@ tools on the tick host. Without `[dispatch.workflow_push]` in `host.toml` the ro
 - **The reviewers.** Optional, two or three, set in `[[dispatch.workflow_push.reviewers]]`; see
   [tick.md](tick.md#dispatchworkflow_push). The review starts in `shadow` mode: it runs, but only you
   decide, by answering `push`.
+- **The intent check.** Optional, one reviewer without a topic, set in
+  `[dispatch.workflow_push.intent]` (`command`, `binds`, `env`, validated like a reviewer). For a
+  pre-merge change that adds no event, action, pin, permission, secret, runner, environment or image
+  to an existing workflow, it weighs the diff against the issue, spec and plan; its `approve` pushes
+  without the security review, in `shadow` and in `enforce`, and its `reject` asks you. A question of the
+  review says whether the reviewers or this table are missing, and `lighthouse level` names it too.
+
+  ```toml
+  [dispatch.workflow_push.intent]
+  command = ["claude", "-p", "--tools", ""]
+  ```
+
+- **A push by hand.** When you push the branch yourself under an open pusher question, the next tick
+  sees that the branch holds its `sha` and starts the pusher once, without a permit: it finds the SHA
+  on origin and carries the chain on, as after its own push.
 - **The merge.** Whether GitHub refuses an API merge of a workflow-touching PR for a token without
   `workflow` scope has not been verified. The merge by the pusher is therefore built, and the tick uses
   it only for a PR whose branch has a pusher comment; any other PR is merged by the tick as before.
@@ -613,12 +757,17 @@ A repository can have runs on a fixed schedule, without an issue (#121, see
 ```toml
 [[schedule]]
 name = "codebase-map"   # required; [a-z0-9-]+, unique per repository: it goes into a branch name
-job  = "map-refresh"    # required; map-refresh, reflect or map-planned
+job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan or measure-recovery
 cron = "0 4 1 * *"      # required; five fields, in the local time of the host
 # profile = "software"  # the profile of the run; default [controller] profile
 
 [schedule.params]       # per job; every parameter has a default
 publish_dir = "docs/developer/codebase"
+
+[[schedule]]
+name = "architecture-scan"
+job  = "architecture-scan"
+cron = "0 6 1 1,4,7,10 *"   # quarterly, 06:00 on the 1st
 
 [[schedule]]
 name   = "reflect"
@@ -629,7 +778,7 @@ anchor = "2026-10-12"   # weeks-th week after it count (a week runs Monday to Su
 ```
 
 An invalid block makes the repository's config invalid, like any other config error. Jobs `map-refresh`,
-`reflect` and `map-planned` are available (their params are in [tick.md](tick.md#job-map-refresh) and [tick.md](tick.md#job-reflect); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
+`reflect`, `map-planned`, `architecture-scan` and `measure-recovery` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
 that names a job the binary does not know makes the tick report, at each gather of the repo,
 `lighthouse: <repo> scheduled:<name>:<slot>: no job <job>` (a line, not an error: the tick still exits 0 and
 saves its state) and start nothing.

@@ -15,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/levels"
 )
 
 // Repo is the dispatch-relevant view of one lighthouse.toml.
@@ -34,14 +35,23 @@ type Repo struct {
 	// TriageErr is an unknown key, a value below 1 or an invalid regex in [controller.triage]. Load
 	// does not fail on it: it is shared with the tick, which must keep serving the repo.
 	TriageErr error
+	// ControllerErr is an unreadable .lighthouse/components.toml, needed for the review defaults of
+	// [controller]. Load does not fail on it: the knobs stay true and Dispatchable reports it.
+	ControllerErr error
 	// Report is [report]; Sink is "stdout" when unset. ReportErr is a wrong type, an unknown sink
 	// or an unusable dir. Load does not fail on it: Slug, Triageable and Dispatchable keep working.
 	Report    Report
 	ReportErr error
 	// Schedules is [[schedule]], validated by Load; empty when the repo has none.
 	Schedules []Schedule
+	// Experiments is [[experiment]], validated by Load; empty when the repo has none.
+	Experiments []Experiment
 	// Paths is [paths]: repo-relative paths, "" when a key is not set.
 	Paths Paths
+	// SpecsDir and PlansDir are paths.specs and paths.plans, relative to the repo, with the
+	// defaults of internal/config: the workflow pusher gives the files under them to its intent
+	// reviewer.
+	SpecsDir, PlansDir string
 }
 
 // Paths is the part of [paths] that lighthouse reads here: the labels document, the tenets
@@ -60,18 +70,18 @@ type Report struct {
 // Labels is [labels]: the label names, defaults filled by Load. The two prefixes have no
 // default and are "" when the repo has none.
 type Labels struct {
-	BlockedIssue, BlockedExternal, NeedsShaping, NeedsDecision, NeedsHands, NeedsTesting string
-	LocationPrefix, AreaPrefix                                                           string
+	BlockedIssue, BlockedExternal, NeedsMind, NeedsHands string
+	LocationPrefix, AreaPrefix                           string
 }
 
-// Blocking returns the six blocked_* and needs_* label names, in that order.
+// Blocking returns the four blocked_* and needs_* label names, in that order.
 func (l Labels) Blocking() []string {
-	return []string{l.BlockedIssue, l.BlockedExternal, l.NeedsShaping, l.NeedsDecision, l.NeedsHands, l.NeedsTesting}
+	return []string{l.BlockedIssue, l.BlockedExternal, l.NeedsMind, l.NeedsHands}
 }
 
-// NeedsName returns the first of the four needs_* label names that labels carries, "" when none.
+// NeedsName returns the first of the two needs_* label names that labels carries, "" when none.
 func (l Labels) NeedsName(labels []string) string {
-	for _, name := range []string{l.NeedsShaping, l.NeedsDecision, l.NeedsHands, l.NeedsTesting} {
+	for _, name := range []string{l.NeedsMind, l.NeedsHands} {
 		if name != "" && slices.Contains(labels, name) {
 			return name
 		}
@@ -100,8 +110,10 @@ type Board struct {
 	PriorityOptions map[string]string `toml:"priority_options"`
 }
 
-// Controller is [controller]. Load fills the defaults: Profile "software", SpecReview and
-// PlanReview true. AtRoundLimit is read from the TOML key named in rawController.
+// Controller is [controller]. Load fills the defaults: Profile "software"; SpecReview and
+// PlanReview follow the installed level (false when skill:review-spec / skill:review-plan is off
+// in .lighthouse/components.toml, else true), and an explicit key always wins; AtRoundLimit
+// defaults to the continue value. AtRoundLimit is read from the TOML key named in rawController.
 type Controller struct {
 	Profile      string
 	SpecReview   bool
@@ -145,10 +157,8 @@ type rawFile struct {
 	Labels struct {
 		BlockedIssue    string `toml:"blocked_issue"`
 		BlockedExternal string `toml:"blocked_external"`
-		NeedsShaping    string `toml:"needs_shaping"`
-		NeedsDecision   string `toml:"needs_decision"`
+		NeedsMind       string `toml:"needs_mind"`
 		NeedsHands      string `toml:"needs_hands"`
-		NeedsTesting    string `toml:"needs_testing"`
 		LocationPrefix  string `toml:"location_prefix"`
 		AreaPrefix      string `toml:"area_prefix"`
 	} `toml:"labels"`
@@ -161,9 +171,12 @@ type rawFile struct {
 		Tenets   string `toml:"tenets"`
 		Areas    string `toml:"areas"`
 		Strategy string `toml:"strategy"`
+		Specs    string `toml:"specs"`
+		Plans    string `toml:"plans"`
 	} `toml:"paths"`
-	Report   toml.Primitive `toml:"report"`
-	Schedule []rawSchedule  `toml:"schedule"`
+	Report     toml.Primitive  `toml:"report"`
+	Schedule   []rawSchedule   `toml:"schedule"`
+	Experiment []rawExperiment `toml:"experiment"`
 }
 
 // DefaultLabels are the blocking label names of a repo without a repo config: the defaults of
@@ -172,10 +185,8 @@ func DefaultLabels() Labels {
 	return Labels{
 		BlockedIssue:    defaultString("labels.blocked_issue"),
 		BlockedExternal: defaultString("labels.blocked_external"),
-		NeedsShaping:    defaultString("labels.needs_shaping"),
-		NeedsDecision:   defaultString("labels.needs_decision"),
+		NeedsMind:       defaultString("labels.needs_mind"),
 		NeedsHands:      defaultString("labels.needs_hands"),
-		NeedsTesting:    defaultString("labels.needs_testing"),
 	}
 }
 
@@ -220,6 +231,11 @@ func LoadFile(path string) (Repo, error) {
 	if err != nil {
 		return Repo{}, fmt.Errorf("read %s: %w", path, err)
 	}
+	for _, key := range config.OldLabelKeys {
+		if md.IsDefined("labels", key) {
+			return Repo{}, config.OldLabelKeyError(path, key)
+		}
+	}
 	if raw.Forge.Repo == "" {
 		return Repo{}, fmt.Errorf("%s: missing [forge] repo", path)
 	}
@@ -236,14 +252,14 @@ func LoadFile(path string) (Repo, error) {
 		Language:             cmp.Or(raw.Project.Language, "en"),
 		Board:                raw.Forge.Board,
 		UsageGuardController: raw.UsageGuard.Controller,
-		Paths:                Paths(raw.Paths),
+		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy},
+		SpecsDir:             cmp.Or(raw.Paths.Specs, defaultString("paths.specs")),
+		PlansDir:             cmp.Or(raw.Paths.Plans, defaultString("paths.plans")),
 		Labels: Labels{
 			BlockedIssue:    cmp.Or(raw.Labels.BlockedIssue, defaultString("labels.blocked_issue")),
 			BlockedExternal: cmp.Or(raw.Labels.BlockedExternal, defaultString("labels.blocked_external")),
-			NeedsShaping:    cmp.Or(raw.Labels.NeedsShaping, defaultString("labels.needs_shaping")),
-			NeedsDecision:   cmp.Or(raw.Labels.NeedsDecision, defaultString("labels.needs_decision")),
+			NeedsMind:       cmp.Or(raw.Labels.NeedsMind, defaultString("labels.needs_mind")),
 			NeedsHands:      cmp.Or(raw.Labels.NeedsHands, defaultString("labels.needs_hands")),
-			NeedsTesting:    cmp.Or(raw.Labels.NeedsTesting, defaultString("labels.needs_testing")),
 			LocationPrefix:  raw.Labels.LocationPrefix,
 			AreaPrefix:      raw.Labels.AreaPrefix,
 		},
@@ -253,11 +269,27 @@ func LoadFile(path string) (Repo, error) {
 		return Repo{}, errors.New("controller.locations: [controller] table required")
 	}
 	if c := raw.Controller; c != nil && md.Type("controller") == "Hash" {
+		specReview, planReview := true, true
+		if c.SpecReview == nil || c.PlanReview == nil {
+			installed, _, err := levels.ReadInstalled(dir)
+			if err != nil {
+				r.ControllerErr = fmt.Errorf("%s: %w", filepath.Join(dir, levels.InstalledPath), err)
+			} else {
+				specReview = installed.Stand("skill:review-spec") != levels.StandOff
+				planReview = installed.Stand("skill:review-plan") != levels.StandOff
+			}
+		}
+		if c.SpecReview != nil {
+			specReview = *c.SpecReview
+		}
+		if c.PlanReview != nil {
+			planReview = *c.PlanReview
+		}
 		r.Controller = &Controller{
 			Profile:      c.Profile,
-			SpecReview:   c.SpecReview == nil || *c.SpecReview,
-			PlanReview:   c.PlanReview == nil || *c.PlanReview,
-			AtRoundLimit: c.AtRoundLimit,
+			SpecReview:   specReview,
+			PlanReview:   planReview,
+			AtRoundLimit: cmp.Or(c.AtRoundLimit, "doorgaan"),
 			Locations:    c.Locations,
 		}
 		for _, value := range slices.Sorted(maps.Keys(c.Locations)) {
@@ -281,6 +313,11 @@ func LoadFile(path string) (Repo, error) {
 		return Repo{}, fmt.Errorf("%s: %w", path, err)
 	}
 	r.Schedules = schedules
+	experiments, err := experimentsFrom(raw.Experiment, md)
+	if err != nil {
+		return Repo{}, fmt.Errorf("%s: %w", path, err)
+	}
+	r.Experiments = experiments
 	return r, nil
 }
 
@@ -386,6 +423,9 @@ func Dispatchable(r Repo) error {
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	if r.Controller == nil {
 		add("missing [controller]")
+	}
+	if r.ControllerErr != nil {
+		errs = append(errs, r.ControllerErr)
 	}
 	if !r.UsageGuardController {
 		add("usage_guard.controller is not true")

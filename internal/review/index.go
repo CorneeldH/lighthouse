@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
@@ -41,14 +42,17 @@ type Skip struct{ Path, Reason string }
 // IndexResult counts what one IndexRecords run did.
 type IndexResult struct {
 	New, Updated, Unchanged, Removed int
-	Skipped                          []Skip
+	// Runs counts the review_runs rows written new or updated.
+	Runs    int
+	Skipped []Skip
 }
 
 // IndexRecords walks <dataRoot>/{plan,spec}-review/<chain>/ and indexes the
 // findings of the newest attempt of each chain. An attempt that is only
 // staged (no record.json) counts as not succeeded: the findings of older
-// attempts of that chain are removed and none are added.
-func IndexRecords(ctx context.Context, db *sql.DB, dataRoot string, _ func() time.Time) (IndexResult, error) {
+// attempts of that chain are removed and none are added. A record without trajectory is traced
+// through repos (see Trace); nil repos trace nothing.
+func IndexRecords(ctx context.Context, db *sql.DB, dataRoot string, _ func() time.Time, repos []ServedRepo) (IndexResult, error) {
 	var res IndexResult
 	for _, kind := range []string{"plan", "spec"} {
 		chains, err := os.ReadDir(filepath.Join(dataRoot, kind+"-review"))
@@ -63,7 +67,7 @@ func IndexRecords(ctx context.Context, db *sql.DB, dataRoot string, _ func() tim
 			if !c.IsDir() {
 				continue
 			}
-			if err := indexChain(ctx, db, dataRoot, kind, c.Name(), &res); err != nil {
+			if err := indexChain(ctx, db, dataRoot, kind, c.Name(), repos, &res); err != nil {
 				return res, err
 			}
 		}
@@ -96,44 +100,87 @@ func newestAttempt(chainDir string) (attempt string, finished bool, err error) {
 	return attempt, finished, nil
 }
 
-func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, res *IndexResult) error {
+// reviewersOf derives who reviewed round 1 from the record's real composition: a fallback ran Opus
+// alone (a Codex failure, or variant:…=opus recorded as fallback); a paired round 1 ran Codex and
+// Opus; any other Codex round ran Codex alone (the agents skill, an Opus side that failed, or
+// variant:…=codex that skipped it). A record without review_mode has no reviewers.
+func reviewersOf(mode string, paired bool) []string {
+	switch {
+	case mode == "":
+		return nil
+	case mode == "fallback":
+		return []string{"opus"}
+	case paired:
+		return []string{"codex", "opus"}
+	}
+	return []string{"codex"}
+}
+
+// unlinkedRepo is the repo of a review run that belongs to no trajectory:
+// the row stores no repo, but RecordReviewRun wants a non-empty one.
+const unlinkedRepo = "-"
+
+// deleteChain removes, in one transaction, the rows of the chain outside keep
+// ("" removes them all). Only findings count in Removed.
+func deleteChain(ctx context.Context, db *sql.DB, chainPrefix, keep string, res *IndexResult) error {
+	var removed int64
+	err := telemetry.InTransaction(ctx, db, func(tx *telemetry.Tx) error {
+		var err error
+		removed, _, err = tx.DeleteChain(ctx, IndexSource, chainPrefix, keep)
+		return err
+	})
+	if err == nil {
+		res.Removed += int(removed)
+	}
+	return err
+}
+
+// NewestRecordPath returns the path of the record.json of the newest attempt of the chain in
+// chainDir. ok is false when the chain has no attempt or its newest attempt is only staged (a
+// `.<name>.tmp` directory): older attempts never stand in for it. The file itself is not read, so
+// it may still be missing; the caller sees that on reading.
+func NewestRecordPath(chainDir string) (path string, ok bool, err error) {
+	attempt, finished, err := newestAttempt(chainDir)
+	if err != nil || attempt == "" || !finished {
+		return "", false, err
+	}
+	return filepath.Join(chainDir, attempt, "record.json"), true, nil
+}
+
+func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, repos []ServedRepo, res *IndexResult) error {
 	chainDir := filepath.Join(dataRoot, kind+"-review", chain)
 	// Data and read errors of one chain are skips, so that one bad chain does not
 	// stop the others; only database errors are returned.
-	attempt, finished, err := newestAttempt(chainDir)
+	recordPath, ok, err := NewestRecordPath(chainDir)
 	if err != nil {
 		res.Skipped = append(res.Skipped, Skip{Path: chainDir, Reason: "unreadable chain: " + err.Error()})
 		return nil
 	}
-	if attempt == "" {
-		return nil
-	}
 	chainPrefix := kind + "/" + chain + "/"
 	keep := ""
-	recordPath := filepath.Join(chainDir, attempt, "record.json")
 	var data []byte
-	if finished {
+	if ok {
 		if data, err = os.ReadFile(recordPath); err == nil {
-			keep = chainPrefix + attempt + "/"
+			keep = chainPrefix + filepath.Base(filepath.Dir(recordPath)) + "/"
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: "unreadable record: " + err.Error()})
 			return nil
 		}
 	}
-	removed, err := telemetry.DeleteFindingsUnder(ctx, db, IndexSource, chainPrefix, keep)
-	if err != nil {
-		return err
-	}
-	res.Removed += int(removed)
 	if keep == "" {
-		return nil
+		return deleteChain(ctx, db, chainPrefix, "", res)
 	}
 	skip := func(reason string) {
 		res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: reason})
 	}
 	var doc struct {
-		SchemaVersion int `json:"schema_version"`
-		Trajectory    *struct {
+		SchemaVersion int    `json:"schema_version"`
+		ChainKey      string `json:"chain_key"`
+		ReviewedSHA   string `json:"reviewed_sha"`
+		IssueSpec     *struct {
+			Issue int `json:"issue"`
+		} `json:"issue_spec"`
+		Trajectory *struct {
 			Repo  string `json:"repo"`
 			Issue int    `json:"issue"`
 		} `json:"trajectory"`
@@ -141,50 +188,131 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 			ID       string  `json:"finding_id"`
 			Severity string  `json:"severity"`
 			Decision *string `json:"decision"`
+			Source   string  `json:"source"`
+			SevBySrc struct {
+				Codex    string `json:"codex"`
+				Fallback string `json:"fallback"`
+			} `json:"severity_by_source"`
 		} `json:"findings"`
-		WrittenAt string `json:"written_at"`
+		Outcome           string `json:"outcome"`
+		WrittenAt         string `json:"written_at"`
+		ReviewMode        string `json:"review_mode"`
+		Paired            bool   `json:"paired"`
+		Assignment        string `json:"assignment"`
+		AssignmentApplied *bool  `json:"assignment_applied"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		skip("unreadable record: " + err.Error())
-		return nil
-	}
-	if doc.Trajectory == nil || doc.Trajectory.Repo == "" || doc.Trajectory.Issue < 1 {
-		skip(fmt.Sprintf("no trajectory in the record (schema %d): not linked to a repo and issue", doc.SchemaVersion))
-		return nil
+		return deleteChain(ctx, db, chainPrefix, keep, res)
 	}
 	at, err := time.Parse(time.RFC3339, doc.WrittenAt)
+	if err == nil && at.IsZero() {
+		err = errors.New("the zero time " + doc.WrittenAt)
+	}
 	if err != nil {
 		skip("bad written_at: " + err.Error())
-		return nil
+		return deleteChain(ctx, db, chainPrefix, keep, res)
 	}
-	if at.IsZero() {
-		skip("bad written_at: the zero time " + doc.WrittenAt)
-		return nil
+	if doc.Assignment != "" && doc.Assignment != "standard" {
+		if _, _, ok := repoconfig.ParseAssignment(doc.Assignment); !ok {
+			skip(fmt.Sprintf("bad assignment %q: want standard or variant:<component>=<choice>", doc.Assignment))
+			return deleteChain(ctx, db, chainPrefix, keep, res)
+		}
+	}
+	linked := doc.Trajectory != nil && doc.Trajectory.Repo != "" && doc.Trajectory.Issue >= 1
+	repo, issue := unlinkedRepo, 0
+	if linked {
+		repo, issue = doc.Trajectory.Repo, doc.Trajectory.Issue
+	} else if len(repos) > 0 {
+		var spec *int
+		if doc.IssueSpec != nil {
+			spec = &doc.IssueSpec.Issue
+		}
+		if tr, ok := Trace(doc.ChainKey, spec, doc.ReviewedSHA, repos, hasCommit); ok {
+			linked, repo, issue = true, tr.Repo, tr.Issue
+		}
+	}
+	if !linked {
+		skip(fmt.Sprintf("no trajectory in the record (schema %d): not linked to a repo and issue", doc.SchemaVersion))
 	}
 	sum := Sum(data)
-	for _, f := range doc.Findings {
-		sourceID := keep + f.ID
-		old, found, err := telemetry.FindingSum(ctx, db, IndexSource, sourceID)
-		if err != nil {
+	runID := keep + "record.json"
+	runSum, runFound, err := telemetry.ReviewRunSum(ctx, db, IndexSource, runID)
+	if err != nil {
+		return err
+	}
+	runCurrent := runFound && runSum == sum
+	// Findings of an unlinked record are not written; the run row counts them anyway.
+	type pending struct {
+		sourceID, id, severity, decision string
+		reviewer, sevCodex, sevFallback  string
+		found                            bool
+	}
+	var todo []pending
+	unchanged := 0
+	if linked {
+		for _, f := range doc.Findings {
+			sourceID := keep + f.ID
+			old, found, err := telemetry.FindingSum(ctx, db, IndexSource, sourceID)
+			if err != nil {
+				return err
+			}
+			if found && old == sum {
+				unchanged++
+				continue
+			}
+			decision := ""
+			if f.Decision != nil {
+				decision = FindingDecision(*f.Decision)
+			}
+			reviewer := ""
+			if f.Source == "codex" || f.Source == "fallback" || f.Source == "both" {
+				reviewer = f.Source
+			}
+			todo = append(todo, pending{sourceID, f.ID, f.Severity, decision, reviewer, f.SevBySrc.Codex, f.SevBySrc.Fallback, found})
+		}
+	}
+	var removed int64
+	err = telemetry.InTransaction(ctx, db, func(tx *telemetry.Tx) error {
+		var err error
+		if removed, _, err = tx.DeleteChain(ctx, IndexSource, chainPrefix, keep); err != nil {
 			return err
 		}
-		if found && old == sum {
-			res.Unchanged++
-			continue
+		if !runCurrent {
+			if _, _, err := tx.RecordReviewRun(ctx, telemetry.ReviewRunRecord{
+				Origin: telemetry.Origin{Source: IndexSource, SourceID: runID, RecordedAt: at},
+				Repo:   repo, Issue: issue, Component: kind + "_review",
+				RecordPath: recordPath, RecordSum: sum, RanAt: at,
+				Outcome: doc.Outcome, FindingCount: len(doc.Findings),
+				ReviewMode: doc.ReviewMode, Reviewers: reviewersOf(doc.ReviewMode, doc.Paired),
+				Assignment: doc.Assignment, AssignmentApplied: doc.AssignmentApplied,
+			}); err != nil {
+				return err
+			}
 		}
-		decision := ""
-		if f.Decision != nil {
-			decision = FindingDecision(*f.Decision)
+		for _, f := range todo {
+			if _, _, err := tx.RecordFinding(ctx, telemetry.FindingRecord{
+				Origin: telemetry.Origin{Source: IndexSource, SourceID: f.sourceID, RecordedAt: at},
+				Repo:   repo, Issue: issue,
+				Component: kind + "_review", FindingKey: f.id, Severity: f.severity, Decision: f.decision,
+				RecordPath: recordPath, RecordSum: sum,
+				ReviewerSource: f.reviewer, SeverityCodex: f.sevCodex, SeverityFallback: f.sevFallback,
+			}); err != nil {
+				return err
+			}
 		}
-		if _, _, err := telemetry.RecordFinding(ctx, db, telemetry.FindingRecord{
-			Origin: telemetry.Origin{Source: IndexSource, SourceID: sourceID, RecordedAt: at},
-			Repo:   doc.Trajectory.Repo, Issue: doc.Trajectory.Issue,
-			Component: kind + "_review", FindingKey: f.ID, Severity: f.Severity, Decision: decision,
-			RecordPath: recordPath, RecordSum: sum,
-		}); err != nil {
-			return err
-		}
-		if found {
+		return nil
+	})
+	if err != nil {
+		return err // rolled back: nothing counts
+	}
+	res.Removed += int(removed)
+	if !runCurrent {
+		res.Runs++
+	}
+	res.Unchanged += unchanged
+	for _, f := range todo {
+		if f.found {
 			res.Updated++
 		} else {
 			res.New++
