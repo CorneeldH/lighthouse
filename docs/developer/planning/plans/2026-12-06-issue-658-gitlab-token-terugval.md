@@ -284,7 +284,7 @@ af (bijvoorbeeld een prompt of een hang), stop dan en meld het: dat raakt taak 1
 
 Eén zin per plek, in de taal van het bestand: zonder `GITLAB_TOKEN` probeert lighthouse
 `glab auth git-credential get` en daarna `git credential fill` voor `[forge] host`, alleen in
-de interactieve commando's en hooks, niet in tick, serve of de agent van een geplande run.
+de interactieve commando's en hooks, niet in tick, serve of de workflow-pusher. De agent van een geplande run krijgt geen tokenvariabele, maar vindt op een lokale werkplek via zijn eigen `lighthouse`-aanroepen alsnog een token, zoals met `gh auth token`.
 
 - [ ] **Stap 3: changelog-fragment**
 

@@ -53,7 +53,8 @@ type Env struct {
 	GH func(ctx context.Context, argv ...string) (stdout string, code int, err error)
 	// Issue reads the body of issue nr of repo until ctx ends. A missing token is a
 	// *forge.TokenError. nil is the forge of repo (forge.Open), its token from the environment
-	// (forge.Token), for GitHub with `gh auth token` through GH as the last resort.
+	// (forge.Token), as the last resort `gh auth token` for GitHub, or `glab auth git-credential
+	// get` and then `git credential fill` for GitLab, through GH.
 	Issue func(ctx context.Context, repo Repo, nr int) (body string, err error)
 	// GitLabToken is the last resort for a GitLab token the environment does not hold: glab or a
 	// git credential helper for host, "" when none gives one. nil is forge.GitLabCredentialToken.

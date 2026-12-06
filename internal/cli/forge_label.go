@@ -11,7 +11,8 @@ import (
 )
 
 // defaultLabelForge opens the forge for `init --labels`: tokens from the environment, then
-// `gh auth token` for a GitHub repo, and a GitHub API URL only when it is loopback.
+// `gh auth token` for a GitHub repo (`glab auth git-credential get`, then `git credential
+// fill` for a GitLab repo), and a GitHub API URL only when it is loopback.
 func defaultLabelForge() func(root string) forge.Forge {
 	o := newForgeOpener(os.Getenv, prbody.LoopbackAPIURL(os.Getenv(prbody.GitHubAPIURLEnv)))
 	o.tokenFallback = forgeTokenFallback

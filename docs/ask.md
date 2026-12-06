@@ -21,7 +21,7 @@ document: een bediende repo heeft de docs van lighthouse niet. De help beschrijf
 5. Post de vraag als comment, met de sessie in de voet, en schrijft de comment-URL op stdout.
 
 `ask` opent nooit de database. Het token komt per repo uit `GH_TOKEN`/`GITHUB_TOKEN` (github), `GITLAB_TOKEN` (gitlab) of de
-variabele van `[forge] token_env`; voor een GitHub-repo is `gh auth token` de laatste bron; voor een GitLab-repo zonder `GITLAB_TOKEN` probeert `ask` daarna `glab auth git-credential get` en `git credential fill` voor `[forge] host`.
+variabele van `[forge] token_env`; voor een GitHub-repo is `gh auth token` de laatste bron; voor een GitLab-repo zonder `GITLAB_TOKEN` (of de `token_env`-variabele) probeert `ask` daarna `glab auth git-credential get` en `git credential fill` voor `[forge] host` (gitlab.com als die leeg is).
 
 ## Vlaggen
 
