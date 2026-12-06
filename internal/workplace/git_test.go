@@ -209,3 +209,93 @@ func TestGitRunnerErrorPropagates(t *testing.T) {
 		t.Error("Unpushed: want error")
 	}
 }
+
+// standRunner answers git for ReadGitStand: porcelain for status, headOK for rev-parse and
+// log for the last commit. It records the arguments of every call.
+type standRunner struct {
+	porcelain string
+	statusErr bool
+	headOK    bool
+	log       string
+	calls     [][]string
+}
+
+func (s *standRunner) run(_ context.Context, _ time.Duration, _ string, args ...string) (string, int, error) {
+	s.calls = append(s.calls, args)
+	joined := strings.Join(args, " ")
+	switch {
+	case strings.Contains(joined, "status"):
+		if s.statusErr {
+			return "", 128, nil
+		}
+		return s.porcelain, 0, nil
+	case strings.Contains(joined, "rev-parse"):
+		if s.headOK {
+			return "abc1234\n", 0, nil
+		}
+		return "", 1, nil
+	case strings.Contains(joined, "log"):
+		return s.log + "\n", 0, nil
+	}
+	return "", 0, nil
+}
+
+func TestStandCounts(t *testing.T) {
+	t.Parallel()
+	s := &standRunner{porcelain: " M a\nA  b\n D c\n?? d\n", headOK: true, log: "abc1234 feat: x"}
+	got, err := ReadGitStand(context.Background(), s.run, "/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := GitStand{Modified: 1, Added: 1, Deleted: 1, Untracked: 1, LastCommit: "abc1234 feat: x", Measured: true}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if !strings.Contains(strings.Join(s.calls[0], " "), "--no-optional-locks -C /w status --porcelain") {
+		t.Errorf("status call = %v", s.calls[0])
+	}
+}
+
+func TestStandCleanIsMeasured(t *testing.T) {
+	t.Parallel()
+	s := &standRunner{headOK: true, log: "abc1234 x"}
+	got, err := ReadGitStand(context.Background(), s.run, "/w")
+	if err != nil || !got.Measured || got.Modified+got.Added+got.Deleted+got.Untracked != 0 {
+		t.Errorf("got %+v, %v; want measured and all zero", got, err)
+	}
+}
+
+func TestStandGitErrorIsError(t *testing.T) {
+	t.Parallel()
+	s := &standRunner{statusErr: true}
+	got, err := ReadGitStand(context.Background(), s.run, "/w")
+	if err == nil || got.Measured {
+		t.Errorf("got %+v, %v; want an error and not measured", got, err)
+	}
+}
+
+func TestStandNoCommitHasEmptyLastCommit(t *testing.T) {
+	t.Parallel()
+	s := &standRunner{porcelain: "?? a\n", headOK: false}
+	got, err := ReadGitStand(context.Background(), s.run, "/w")
+	if err != nil || !got.Measured || got.LastCommit != "" || got.Untracked != 1 {
+		t.Errorf("got %+v, %v; want measured, no last commit", got, err)
+	}
+	for _, c := range s.calls {
+		if strings.Contains(strings.Join(c, " "), " log ") {
+			t.Errorf("git log called without a commit: %v", c)
+		}
+	}
+}
+
+func TestStandRealRepo(t *testing.T) {
+	t.Parallel()
+	repo, _ := newRepo(t)
+	if err := os.WriteFile(filepath.Join(repo, "n.txt"), []byte("n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadGitStand(context.Background(), ExecRunner(), repo)
+	if err != nil || !got.Measured || got.Untracked != 1 || !strings.HasSuffix(got.LastCommit, " init") {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
