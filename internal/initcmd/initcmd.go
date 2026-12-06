@@ -305,6 +305,11 @@ func execute(o Options) error {
 		showDiffs(o, plan, paths)
 		reportBudget(o, plan, lookup)
 		if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
+			// --create-labels is the approval for the labels, not for this diff: a declined diff
+			// still creates the labels of a taxonomy that is already on disk.
+			if _, onDisk, err := readFile(root, labelsPath); o.CreateLabels && onDisk && err == nil {
+				syncLabels(o, root)
+			}
 			return errDeclined
 		}
 		if err := applyAll(root, plan, paths, apply); err != nil {
@@ -334,21 +339,26 @@ func execute(o Options) error {
 		o.Audit(root, o.Out, o.Err)
 	}
 	if o.Labels {
-		sync := o.SyncLabels
-		if sync == nil {
-			var f forge.Forge
-			if o.LabelForge != nil {
-				f = o.LabelForge(root)
-			}
-			sync = func(root string, create bool, out, errw io.Writer) error {
-				return labelsync.Sync(root, create, f, out, errw)
-			}
-		}
-		if err := sync(root, o.CreateLabels, o.Out, o.Err); err != nil {
-			_, _ = fmt.Fprintln(o.Err, "warning: labels: not synchronised")
-		}
+		syncLabels(o, root)
 	}
 	return offerHost(o, in)
+}
+
+// syncLabels synchronises the taxonomy with the forge; a failure is a warning, never an error.
+func syncLabels(o Options, root string) {
+	sync := o.SyncLabels
+	if sync == nil {
+		var f forge.Forge
+		if o.LabelForge != nil {
+			f = o.LabelForge(root)
+		}
+		sync = func(root string, create bool, out, errw io.Writer) error {
+			return labelsync.Sync(root, create, f, out, errw)
+		}
+	}
+	if err := sync(root, o.CreateLabels, o.Out, o.Err); err != nil {
+		_, _ = fmt.Fprintln(o.Err, "warning: labels: not synchronised")
+	}
 }
 
 // noteFoundMemory tells on w how many auto-memory files Claude Code keeps for this repository,
