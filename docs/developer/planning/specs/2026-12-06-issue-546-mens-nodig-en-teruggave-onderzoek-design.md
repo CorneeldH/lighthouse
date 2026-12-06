@@ -73,7 +73,7 @@ meld dat het gedaan is). Teruggegeven blijft voor doodlopers, en voor werk dat e
 - `carrier.go` start elke run met `--permission-mode auto`; `--tools` beperkt de ingebouwde tools,
   maar dat Bash daarmee echt weg is, is niet bewezen. Bash is voor het onderzoek ook nodig (git,
   tests, de Handoff posten). Read-only is dus niet af te dwingen met tools alleen.
-- Dogfood: een nieuwe skill onder `pack/` gaat ook door `go run ./cmd/lighthouse init --upgrade`.
+- Dogfood: een wijziging onder `pack/` (koppen, skills die `--need hands` geven) gaat ook door `go run ./cmd/lighthouse init --upgrade`.
 - Artefacten (comments, docs, deze spec) in het Nederlands; code, namen en commentaar in het Engels.
 
 ## Aanpakken
@@ -87,7 +87,7 @@ Voor deel B:
 
 | | B1 — skill, schrijven geblokkeerd, controle achteraf | B2 — plan-modus, de controller post |
 |---|---|---|
-| Hoe | Nieuwe skill `/lighthouse-investigate-return` als gewone run, zonder Edit/Write/NotebookEdit; post zelf een Handoff of een 🤖 Onderzocht | Run in `--permission-mode plan`, schrijft alleen een oordeel naar een notitie in de state-dir; de controller post |
+| Hoe | Onderzoeksrun als gewone run (instructies uit de binary, §B3), zonder Edit/Write/NotebookEdit; post zelf een Handoff of een 🤖 Onderzocht | Run in `--permission-mode plan`, schrijft alleen een oordeel naar een notitie in de state-dir; de controller post |
 | Read-only | De controller vergelijkt worktree en remote branch voor en na | Sterkst: de run kan niets posten |
 | Kosten | Volgt het bestaande patroon van runs (write-handoff, settle) | De Handoff-opbouw opnieuw in Go; headless plan-modus kan hangen op het verlaten ervan |
 
@@ -98,32 +98,36 @@ maakt read-only toetsbaar in plaats van beloofd.
 
 ### A1. De soort op de Vraag
 
-- De Vraag-header krijgt het veld `soort` met waarde `mind` of `hands`. Een Vraag zonder het veld is
-  `mind`: zo lezen alle bestaande vragen.
-- `lighthouse ask` krijgt `--kind mind|hands`, standaard `mind`. De render zet het veld; de terugleescheck
-  van `ask` neemt het mee.
+- De Vraag-header krijgt het veld `need` met waarde `mind` of `hands`. Een Vraag zonder het veld is
+  `mind`: zo lezen alle bestaande vragen. Protocol-sleutels zijn Engels, zoals de bestaande
+  (`internal/protocol/header.go`). *(eigen keuze na spec-review, r1-f13)*
+- `lighthouse ask` krijgt `--need mind|hands`, standaard `mind`. De render zet het veld; de
+  terugleescheck van `ask` neemt het mee.
 - Skills die met `lighthouse ask` om een handeling vragen (zelf pushen, met de hand testen, een
-  secret zetten), geven `--kind hands`. Welke dat zijn, zoekt de bouwer op in `pack/core/skills/`.
+  secret zetten), geven `--need hands`. Welke dat zijn, zoekt de bouwer op in `pack/core/skills/`.
 - De Vraag van de workflow-pusher (`pusherQuestion`, "push zelf") is een *hands*-Vraag.
 
 ### A2. De controller post een hands-Vraag in plaats van een Teruggegeven
 
-Voor de redenen hieronder post de controller een 🤖 Vraag met `soort: hands` in plaats van een
+Voor de redenen hieronder post de controller een 🤖 Vraag met `need: hands` in plaats van een
 Teruggegeven. Het issue blijft op `Controller`, zonder label. De redenen ontstaan op drie plekken,
 en daarmee verschilt wat er na het antwoord opnieuw begint:
 
-| Reden nu | Waar hij ontstaat | Wat de mens doet | Na het antwoord |
+| Reden nu | Waar hij ontstaat | Wat de mens doet | Na "gedaan" |
 |---|---|---|---|
 | `reason_permission` | settle, regel 16 (open run, sessie wacht bij haar prompt) | de permissie als allow-regel in de settings zetten | de sessie hervatten met `--resume` |
-| `reason_pr_draft` | settle, regel 12 (open run) | de PR uit draft halen, of zeggen dat hij draft blijft | de sessie van de run hervatten |
+| `reason_pr_draft` | settle, regel 12 (open run) | de PR uit draft halen | de sessie van de run hervatten |
 | `reason_own_work` | `apply`, bij het claimen van de werkplek (`OwnWorkError`) | het eigen werk van de werkplek pushen of opruimen | de geclaimde actie opnieuw |
-| `reason_skill_missing` | `handoff()`, bij het beoordelen van een Handoff (geen run) | de skill in de worktree installeren | de Handoff opnieuw beoordelen en zijn `next` starten |
+| `reason_skill_missing` | `handoff()`, bij het beoordelen van een Handoff (geen run) | de skill installeren in de repo-checkout van de controller (`lighthouse init --upgrade` daar): `Installed` leest `Repo.Dir`, niet de worktree (`internal/cli/tick.go:954`) | de Handoff opnieuw beoordelen en zijn `next` starten |
 | `reason_pusher_off` | `handoff()`/`pushAnswer`, en een push-rij in settle | `[dispatch.workflow_push]` in `host.toml` zetten | de Handoff opnieuw beoordelen, resp. de pusher-stap opnieuw |
 
 - Is er een open run (`permission`, `pr_draft`), dan gaat die dicht zoals bij een Teruggegeven.
 - Bij `reason_permission` stopt de controller de sessie wanneer hij de Vraag post (besluit eigenaar).
   Zo draait er nooit een tweede proces op dezelfde sessie: de mens klikt de prompt niet weg, maar
   zet een allow-regel en antwoordt "gedaan".
+- Bij `reason_pr_draft` is er geen optie "blijft draft": regel 12 vuurt op elke open draft-PR, dus
+  hervatten met een draft-PR geeft meteen een nieuwe Vraag. Wie de PR draft wil houden, kiest
+  "geef terug". *(r1-f6)*
 
 De tabel is een voorstel van de ontwerper (zie *Wat de bouwer beslist*): het criterium is "een mens
 doet één handeling, en daarna kan hetzelfde werk door". Een reden die niet aan dat criterium voldoet,
@@ -131,28 +135,42 @@ blijft een Teruggegeven en valt onder deel B.
 
 De Vraag van de controller draagt:
 
+- het veld `reason` met de redensleutel (`reason_permission`, …). Daaraan herkent `answer()` een
+  Vraag van de controller; een Vraag van een agent heeft het veld niet. *(r1-f7)*
 - de reden als tekst, met het argument (tool en pad, de PR, de werkplek);
-- één vraag met de opties "gedaan" en "geef terug", aanbevolen `a`;
-- de sessie van de run in de voetregel als die te hervatten is; anders het veld `herstart` met wat
-  opnieuw begint: `handoff:<comment-id>` (de Handoff opnieuw beoordelen) of het commando van de
-  geclaimde actie.
+- één vraag met twee opties: a "gedaan" en b "geef terug", aanbevolen `a`;
+- de sessie van de run in de voetregel als die te hervatten is; anders het veld `restart` met de
+  triggersleutel van wat opnieuw begint: `handoff:<comment-id>` voor een Handoff, of de sleutel van
+  de geclaimde actie of de pusher-stap (`merge:<pr>:<head>`, …). De controller bouwt de actie
+  opnieuw uit de runrij of de comment die de sleutel noemt, met branch, Native, Skip en reden zoals
+  de eerste keer; een commando gaat altijd opnieuw door `Judge`. Het veld draagt nooit een vrij
+  commando. *(r1-f8)*
 
 ### A3. Na het antwoord
 
-- **"gedaan"** (of elk antwoord dat niet "geef terug" is): met een sessie hervat `answer()` die zoals
-  nu, met de vraag en het antwoord als prompt. Zonder sessie begint de controller opnieuw met wat
-  `herstart` noemt, met sleutel `answer:<antwoord-id>`.
-- **"geef terug"**: Teruggegeven met de oorspronkelijke reden, naar `To do` met `needs_hands`, zonder
-  onderzoek (een mens koos dit).
-- Een Vraag van een agent (`lighthouse ask`) houdt het gedrag van nu, ook met `soort: hands`.
+Alleen voor een Vraag met het veld `reason` (een Vraag van de controller):
+
+- **"geef terug"**: het antwoord is `b`, of de letterlijke tekst van optie b in de taal van de repo
+  (hoofdletters en witruimte tellen niet). Dan volgt een Teruggegeven met de oorspronkelijke reden,
+  naar `To do` met `needs_hands`, zonder onderzoek: een mens koos dit. *(r1-f7)*
+- **elk ander antwoord** telt als "gedaan": met een sessie hervat `answer()` die zoals nu, met de
+  vraag en het antwoord als prompt. Zonder sessie bouwt de controller de actie van `restart` opnieuw,
+  met sleutel `answer:<antwoord-id>`.
+
+Een Vraag van een agent (`lighthouse ask`, zonder `reason`) houdt het gedrag van nu, ook met
+`need: hands`.
 
 ### A4. Status, web en idle
 
 - `issuestate.Of`: rij 2 wordt "het `needs_mind`-label of een open *mind*-Vraag"; rij 3 wordt "het
   `needs_hands`-label zonder blokkade, of een open *hands*-Vraag". Een open *hands*-Vraag is
   *needs hands* ook met een blokkade: de mens kan zijn handeling doen, wat er verder ook wacht.
+  `Input` krijgt naast `OpenQuestion` de soort van die vraag.
 - Dezelfde regel in `web/src/lib/priorities/derive.ts`, met nieuwe gevallen in
   `tests/pack/fixtures/issue-state/cases.json`.
+- De soort moet de web bereiken: `priorities.Build` geeft nu alleen de bool `open_question` door
+  (`internal/priorities/priorities.go`). Er komt een veld voor de soort in de overview en de
+  gegenereerde API, anders toont productie elke *hands*-Vraag als *needs mind*. *(r1-f12)*
 - De web toont de soort bij elke vraag onder *Questions*.
 - Het vangnet (`idle`) laat een issue met een open Vraag al met rust; dat geldt voor beide soorten.
 
@@ -162,13 +180,18 @@ De Vraag van de controller draagt:
 
 De tick start een onderzoek als alles hieronder geldt:
 
-- de laatste protocol-comment is een eigen 🤖 Teruggegeven (token-login);
+- de laatste protocol-comment is een eigen 🤖 Teruggegeven (token-login), gepost door de tick
+  (`decide`/settle);
 - de reden is niet `reason_needs_brainstorm` of `reason_interactive`, en het is geen teruggave van
   regel 13 met een actieve blokkade;
 - het issue heeft geen open run;
 - de sleutel `investigate:<comment-id van de Teruggegeven>` is nog niet gebruikt;
-- de Teruggegeven komt niet van een onderzoeksrun zelf, en niet na een onderzoek zonder voortgang
-  (§B4).
+- de Teruggegeven komt niet van een onderzoeksrun zelf, niet na een onderzoek zonder voortgang, en
+  niet na een 🤖 Onderzocht (§B4).
+
+Teruggaven die `apply` zelf post en meteen afmaakt (`returnFixPR`, `recoverReturn`,
+`returnStartFailed` bij de tweede poging, `reason_own_work` als die niet onder §A2 valt), houden de
+weg van nu: label en `To do`, zonder onderzoek. *(eigen keuze na spec-review, r1-f11)*
 
 ### B2. De Teruggegeven wacht op het onderzoek
 
@@ -182,65 +205,90 @@ uitkomst van het onderzoek beslist. Dat betekent:
 Houdt de rem de start tegen (pauze, of een `KindDefer` voor slots of usage), dan wacht het
 onderzoek: het issue blijft op `Controller` zonder label tot de rem opengaat. Juist de teruggaven na
 een usage-parkering (#481, #19) moeten onderzocht worden, en die vallen samen met een dichte
-usage-rem. Ontwerpkeuze, zie *Wat de bouwer beslist*. Mislukt de start na `retry`, dan gaat de
-teruggave de weg van nu: label en `To do`.
+usage-rem. Mislukt de start na `retry`, dan gaat de teruggave de weg van nu: label en `To do`.
 
 ### B3. De onderzoeksrun
 
-- **Commando**: `/lighthouse-investigate-return <nr>`, een nieuwe skill in `pack/core/skills/`,
-  trigger `investigate`. Alleen de regel `investigate` start hem: een Handoff met dit commando in
-  `next:` wijst `judgeHandoff` af. Zo loopt het onderzoek nooit zonder de meting van hieronder en de
-  lusbewaking van §B4.
-- **Plek**: de worktree van het issue, via `Prepare` zoals elke run, op de node die de worktree
-  heeft. Is er geen worktree meer (werkplek verdwenen), dan maakt `Prepare` er een vanaf
-  `origin/<branch>`; de meting begint na `Prepare`. De hoofdcheckout is geen plek: `Prepare` weigert
-  die.
+- **Instructies uit de binary, niet uit de branch.** Een skill wordt uit de worktree van het issue
+  gelezen, en een branch van vóór de uitrol heeft hem niet: elke start zou op `Unknown command`
+  stuklopen, zoals de close-check vóór #416. De instructies van het onderzoek zitten daarom in de
+  lighthouse-binary en gaan mee via het instructiebestand van de launch
+  (`--append-system-prompt-file`); de prompt van de run noemt het issue, de teruggave en het
+  transcript. Er komt geen slash-commando en dus geen plek op de allowlist van `judge.go`: een
+  Handoff kan het onderzoek niet starten, alleen de regel `investigate`. De runrij krijgt trigger
+  `investigate`. *(eigen keuze na spec-review, r1-f4)*
+- **Plek**: de worktree van het issue, op de node die hem heeft. De start neemt een werkplek met
+  eigen werk (vuil, of commits die origin niet heeft) aan zoals een resume dat doet, zonder checkout:
+  juist zo'n werkplek moet onderzocht worden. `apply` behandelt de `OwnWorkError` voor trigger
+  `investigate` daarom als voor `KindResume` (`internal/dispatch/apply.go`). *(r1-f1)* Is er geen
+  worktree meer (werkplek verdwenen), dan maakt `Prepare` er een vanaf `origin/<branch>`. De
+  hoofdcheckout is geen plek: `Prepare` weigert die.
 - **Wat de run leest**:
   - het transcript van de run die teruggaf (sessie-id en pad staan in de prompt; #624 las het al);
   - het SDD-grootboek in `.superpowers/sdd/`, als dat er is;
-  - `git log origin/<branch>..HEAD`, `git status`, en de testopdracht uit `[test_gate]`;
+  - `git log origin/<branch>..HEAD` en `git status`;
+  - de teststand uit het grootboek en het transcript. De run draait de testopdracht niet: wat die
+    achterlaat, kan de meting omzetten. *(eigen keuze na spec-review, r1-f10)*
   - de comments van het issue (`lighthouse forge issue view`).
 - **Wat de run niet mag**: Edit, Write en NotebookEdit staan uit (`--tools` zonder die drie);
   `git commit` en `git push` staan op de weigerlijst.
-- **Meting achteraf (AC2)**: bij de start legt de controller vast in de runrij: `Dirty` en
-  `Unpushed` van de worktree (de meter van `workplace`, die ook op een andere node antwoordt) en de
-  sha van `origin/<branch>` (`git ls-remote`, door de controller zelf). Bij het afsluiten meet hij
-  opnieuw. Is één van de drie anders, dan gaat het issue naar `To do` met `needs_hands` en reden
-  `reason_investigate_wrote`, en telt de uitkomst van de run niet. Grens: was de worktree al vuil
-  of al ongepusht, dan ziet de ja/nee-meter een extra wijziging niet; dan is de weigering van
-  schrijf-tools het vangnet. Ontwerpkeuze, zie *Wat de bouwer beslist*.
+- **Eigen afsluiting in settle.** Een run met trigger `investigate` gaat niet door de gewone
+  settle-regels: geen `mergeReady`, geen `prDraft`, geen fix-pr-start, geen groen-regel, ongeacht de
+  PR's van het issue. Settle sluit hem op drie manieren: op een Handoff, op een 🤖 Onderzocht, of
+  anders (klaar zonder beide, stilte, time-out) met een Teruggegeven `reason_no_handoff`, ook als het
+  issue een PR heeft. *(r1-f2)*
+- **Meting (AC2).** Bij de start legt de controller vast in de runrij: `Dirty` en `Unpushed` van de
+  worktree (de meter van `workplace`, die ook op een andere node antwoordt) en de sha van
+  `origin/<branch>` (`git ls-remote`, door de controller zelf). De meting na afloop hoort bij het
+  verzamelen (gather, in de `RunState` van de open onderzoeksrij), vóór `decide`: een Handoff sluit
+  de run en start de volgende fase in dezelfde tick, dus een meting in `apply` komt te laat.
+  *(r1-f3)* Is één van de drie anders, dan sluit settle de run niet op zijn Handoff of Onderzocht,
+  maar met een Teruggegeven `reason_investigate_wrote` naar `To do` met `needs_hands`; de uitkomst
+  telt niet. Antwoordt de node niet op de meting, dan telt dat als anders: zonder meting geen
+  uitkomst. *(eigen keuze na spec-review, r1-f14)* Grens: was de worktree al vuil of al ongepusht,
+  dan ziet de ja/nee-meter een extra wijziging niet; dan is de weigering van schrijf-tools het
+  vangnet.
 - **Uitkomst "hervatten veilig"**: de run post een 🤖 Handoff met dezelfde kop als de vorige Handoff
   van het issue (`issue`, `worktree`, `branch`, `anchor`, `next`) en de stand uit het onderzoek in de
   body. Heeft het issue nog geen Handoff (gestart met 🚀 via `newIssue`), dan komt de kop uit de
   runrij die teruggaf: issue, worktree, branch, `anchor: #<nr>` en als `next` het commando van die
   run. Settle sluit de run met `handoff` en de tick start de volgende fase zoals bij elke Handoff.
   `repeatsHandoff` vangt hier vrijwel niets (de body draagt het onderzoek); AC5 rust op §B4.
-- **Uitkomst "mens nodig"**: de run post een 🤖 Onderzocht, een nieuw protocol-soort, met de velden
-  `label` (`needs_hands` of `needs_mind`) en `oorzaak`, en in de body precies wat de mens moet doen.
+- **Uitkomst "mens nodig"**: de run post een 🤖 Onderzocht, een nieuwe protocol-soort, met de velden
+  `label` (`needs_hands` of `needs_mind`) en `cause`, en in de body precies wat de mens moet doen.
   De controller zet het issue op `To do` met dat ene label.
-- **Geen van beide**: settle-regel 14 geeft terug met `reason_no_handoff`. Die teruggave komt van de
-  onderzoeksrun en gaat dus direct naar de mens (§B4).
+- **Afmaken van een Onderzocht.** Mislukt het label of de board-write, dan maakt een regel
+  `finishInvestigated` (naast `finishReturn`) het af: is de laatste protocol-comment een eigen
+  Onderzocht en is er geen open run en geen blokkadelabel, dan opnieuw label en `To do`. Het vangnet
+  (`idle`) telt een issue met een eigen Onderzocht als laatste protocol-comment niet, zoals bij een
+  eigen Teruggegeven. *(r1-f9)*
 
 ### B4. Geen lus (AC1, AC5)
 
 - `investigate:<id>` is per Teruggegeven één keer bruikbaar (`spent`), zoals `repair:<id>`.
 - Een Teruggegeven die de onderzoeksrun zelf veroorzaakt (de runrij heeft trigger `investigate`),
   wordt niet onderzocht.
+- Een Teruggegeven waarvan de protocol-comment ervoor een eigen 🤖 Onderzocht is, wordt niet
+  onderzocht. *(r1-f9)*
 - Een Teruggegeven na een Handoff van een onderzoeksrun wordt niet onderzocht, tenzij er tussen die
   Handoff en deze Teruggegeven een andere Handoff staat. Die tussenliggende Handoff is voortgang: het
-  werk kwam een fase verder, en een nieuwe doodloper verdient dan weer een onderzoek.
+  werk kwam een fase verder, en een nieuwe doodloper verdient dan weer een onderzoek. Een Handoff
+  "is van een onderzoeksrun" als hij gepost is tussen de start en de afsluiting van een runrij met
+  trigger `investigate` van dit issue: Handoffs dragen geen sessie-voetregel. *(r1-f15)*
 
-In de drie gevallen gaat de teruggave de weg van nu: label volgens `ReturnLabelKey` en `To do`.
+In deze gevallen gaat de teruggave de weg van nu: label volgens `ReturnLabelKey` en `To do`.
 
 ### B5. Docs en pack
 
-- `docs/tick.md`: de nieuwe regel `investigate` in de regelvolgorde, §B1–B4 onder *Teruggegeven en
-  het statusmodel*, de nieuwe redenen in de redentabel, en de regel "post een Handoff om te
-  hervatten" aangepast. De *hands*-Vraag van de controller in de tabel van de settle-regels (regel 16
-  en de andere uit §A2).
-- Protocol-docs: het veld `soort` op de Vraag, het veld `herstart` op een Vraag van de controller, en
-  de nieuwe soort 🤖 Onderzocht.
-- `pack/core/headings.toml`: koppen voor Onderzocht en de nieuwe redenen, in elke taal van het pack.
+- `docs/tick.md`: de nieuwe regels `investigate` en `finishInvestigated` in de regelvolgorde, de
+  eigen afsluiting van een onderzoeksrun bij de settle-regels, §B1–B4 onder *Teruggegeven en het
+  statusmodel*, de nieuwe redenen in de redentabel, en de regel "post een Handoff om te hervatten"
+  aangepast. De *hands*-Vraag van de controller in de tabel van de settle-regels (regel 12 en 16) en
+  bij de andere redenen uit §A2.
+- Protocol-docs: de velden `need`, `reason` en `restart` op de Vraag, en de nieuwe soort
+  🤖 Onderzocht met `label` en `cause`.
+- `pack/core/headings.toml`: koppen voor Onderzocht, de opties "gedaan" en "geef terug", en de
+  nieuwe redenen, in elke taal van het pack.
 - De DoD van de milestone *Statusmodel* ("🤖 Teruggegeven en parkeren zetten een issue op `To do` met
   een label") blijft waar voor de teruggaven die overblijven; rij 2 van het statusmodel verandert
   (§A4).
@@ -252,8 +300,8 @@ Uit het issue, met de keuzes hierboven erin:
 
 1. De tick start bij een Teruggegeven die aan §B1 voldoet één onderzoeksrun, en niet opnieuw voor
    dezelfde teruggave.
-2. De onderzoeksrun schrijft niets in de worktree en pusht niets; doet hij dat toch, dan gaat het
-   issue naar de mens en telt zijn uitkomst niet.
+2. De onderzoeksrun schrijft niets in de worktree en pusht niets; doet hij dat toch, of is het niet
+   te meten, dan gaat het issue naar de mens en telt zijn uitkomst niet.
 3. Bij "hervatten veilig" staat er een 🤖 Handoff met dezelfde kop als de vorige Handoff, en de tick
    start de volgende fase.
 4. Bij "mens nodig" staat het issue op `To do` met één blokkadelabel en een 🤖 Onderzocht die zegt
@@ -261,27 +309,32 @@ Uit het issue, met de keuzes hierboven erin:
 5. Een tweede teruggave na een hervatting, zonder voortgang ertussen, gaat naar de mens, niet in een
    lus terug naar het onderzoek.
 6. `docs/tick.md` beschrijft de nieuwe stap.
+7. Een onderzoeksrun merget geen PR, start geen fix-pr-run en wordt niet gestopt door een draft-PR.
 
 En voor deel A:
 
-7. `lighthouse ask --kind hands` post een Vraag met `soort: hands`; zonder `--kind` is het `mind`.
-8. Voor de redenen van §A2 post de controller een *hands*-Vraag; het issue blijft op `Controller`
-   zonder label, en "gedaan" hervat de sessie of begint opnieuw met wat `herstart` noemt.
-9. Een open *hands*-Vraag is status *needs hands*, een open *mind*-Vraag *needs mind*, in Go en web
-   gelijk (`cases.json`).
-10. `reason_needs_brainstorm` en `reason_interactive` gaan zoals nu naar `To do` met `needs_mind`,
+8. `lighthouse ask --need hands` post een Vraag met `need: hands`; zonder `--need` is het `mind`.
+9. Voor de redenen van §A2 post de controller een *hands*-Vraag met `reason`; het issue blijft op
+   `Controller` zonder label. "gedaan" hervat de sessie of bouwt de actie van `restart` opnieuw;
+   "geef terug" (b) zet het issue op `To do` met `needs_hands`.
+10. Een open *hands*-Vraag is status *needs hands*, een open *mind*-Vraag *needs mind*, in Go en web
+    gelijk (`cases.json`), en de web toont dat ook in productie.
+11. `reason_needs_brainstorm` en `reason_interactive` gaan zoals nu naar `To do` met `needs_mind`,
     zonder onderzoek.
 
 ## Keuzes van de ontwerper
 
-Na de builder-check zelf beslist; de eigenaar kan ze terugdraaien:
+Na de builder-check en de spec-review zelf beslist; de eigenaar kan ze terugdraaien:
 
 - **Rem dicht = wachten** (§B2), niet terugvallen op `To do`.
 - **Meting met de ja/nee-meter plus `ls-remote`** (§B3), geen nieuwe meetcall op de node voor HEAD
-  of een porcelain-hash.
+  of een porcelain-hash; geen antwoord telt als anders.
 - **Geen worktree → `Prepare` maakt er een** (§B3), in plaats van het onderzoek over te slaan.
 - **Kop uit de runrij** als er geen eerdere Handoff is (§B3).
-- **`judgeHandoff` wijst het onderzoekscommando af** (§B3).
+- **Instructies uit de binary**, geen skill en geen slash-commando (§B3).
+- **De run draait de tests niet** (§B3).
+- **Teruggaven van `apply` zelf** worden niet onderzocht (§B1).
+- **Engelse protocol-sleutels** `need`, `reason`, `restart`, `cause` (§A1, §A2, §B3).
 
 ## Wat de bouwer beslist
 
@@ -289,9 +342,10 @@ Na de builder-check zelf beslist; de eigenaar kan ze terugdraaien:
   Teruggegeven. Ontwerpkeuze, de lijst hierboven is een voorstel.
 - Hoe de onderzoeksrun als Kind door `runKinds` gaat (een `KindStart` met trigger `investigate`, of
   een eigen Kind), en waar de meting van §B3 in de runrij komt.
-- De vorm van de prompt van de onderzoeksrun (welke velden van de teruggave en het transcript erin
-  komen), binnen wat §B3 noemt.
+- De vorm van de prompt en de instructies van de onderzoeksrun (welke velden van de teruggave en het
+  transcript erin komen), binnen wat §B3 noemt.
 - Of de weigering van `git commit`/`git push` via een PreToolUse-regel of een permissieregel in de
   launch gaat; de meting achteraf is het bewijs, de weigering een vangnet.
 - Het fixture-ontwerp in `internal/dispatch/testdata/decide/`; de bestaande fixtures die het huidige
   gedrag pinnen (`*return*.json`, `apply_test.go`) gaan mee.
+- Of de plan deel A en deel B als twee plannen of als twee delen van één plan opzet.
