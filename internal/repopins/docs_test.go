@@ -512,6 +512,47 @@ func TestAgentGuideBinaryBlocks(t *testing.T) {
 	}
 }
 
+// A production change that fails this test: deleting the `## Your setup` section of the agent
+// guide, or dropping from it one of the setups (Linux server, Windows over SSH, VS Code Remote
+// or WSL), the Tailscale-less host.toml advice, a package manager per OS, or one of the three
+// links (getting-started anchors, host-assumptions.md) that carry the details.
+func TestAgentGuideHasYourSetup(t *testing.T) {
+	text := agentSection(t, "Your setup")
+	for _, needle := range []string{
+		"Linux server", "Windows", "SSH", "VS Code Remote", "WSL", "Tailscale", "host.toml",
+		"host-assumptions.md", "apt", "brew", "winget",
+		"getting-started.md#install-the-core-tools",
+		"getting-started.md#a-hosttoml-without-tailscale",
+	} {
+		if !strings.Contains(text, needle) {
+			t.Errorf("Your setup lacks %q", needle)
+		}
+	}
+}
+
+// A production change that fails this test: putting back the sentence that calls the Windows
+// route "not proven yet" in docs/install.md.
+func TestInstallNoLongerCallsWindowsUnproven(t *testing.T) {
+	if strings.Contains(read(t, "docs", "install.md"), "not proven yet") {
+		t.Error("docs/install.md still says the Windows route is not proven yet")
+	}
+}
+
+// A production change that fails this test: removing the label route from the agent guide, that
+// is `--labels` or `--create-labels` from the Choices table, or the single-`y` approval command
+// from the Run lighthouse init section (TestAgentGuideInitFlagsExist checks that the flags exist).
+func TestAgentGuideLabelsRoute(t *testing.T) {
+	choices := agentSection(t, "Choices")
+	for _, needle := range []string{"--labels", "--create-labels"} {
+		if !strings.Contains(choices, needle) {
+			t.Errorf("Choices lacks %q", needle)
+		}
+	}
+	if run := agentSection(t, "Run lighthouse init"); !strings.Contains(run, "printf 'y\\n'") {
+		t.Errorf("Run lighthouse init lacks the single-y approval command")
+	}
+}
+
 // A production change that fails this test: removing the agent guide link from the install
 // page or the home page, the paste line from the install page's agent block, or the
 // `.agent-prompt` selector from the addCopyButtons call in download.js.

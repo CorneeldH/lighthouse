@@ -234,9 +234,8 @@ registered hook once in a smoketest. Every line is `ok` or `FAIL` with its remed
 | `disableAllHooks is true` | No hook runs | Remove that line from the settings file it names |
 | a hook line with a verdict | The hook failed its smoketest | Fix what the line says; `lighthouse init --upgrade` reinstalls the hooks |
 
-Git Bash matters only on Windows. The Windows route is not proven yet: the WSL advice in
-[the agent guide](site/agents/install.md) stays until `ci/windows-measure.sh` row 12 is green on
-native Windows.
+Git Bash matters only on Windows; see [getting-started.md](getting-started.md#windows) for
+the three Windows routes.
 
 ## Connect the forge
 
