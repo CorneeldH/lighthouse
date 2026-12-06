@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -86,7 +87,7 @@ func (g *gitServer) branch(t *testing.T, branch string) string {
 func remoteEnv(t *testing.T, marker string) func(string) string {
 	t.Helper()
 	home := t.TempDir()
-	cfg := "[credential]\n\thelper = \"!touch " + marker + "-global; echo password=wrong #\"\n" +
+	cfg := "[credential]\n\thelper = " + strconv.Quote("!touch "+stubbin.Quote(marker)+"-global; echo password=wrong #") + "\n" +
 		"[url \"" + filepath.Join(home, "nowhere.git") + "/\"]\n\tinsteadOf = http://\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
@@ -121,7 +122,7 @@ func TestHTTPSRemotePushesWithTheToken(t *testing.T) {
 	args := gitSpy(t)
 	srv := newGitServer(t, "x-access-token", remoteToken)
 	marker := filepath.Join(t.TempDir(), "helper-ran")
-	f.git("config", "credential.helper", "!touch "+marker+"-local; echo password=wrong #")
+	f.git("config", "credential.helper", "!touch "+stubbin.Quote(marker)+"-local; echo password=wrong #")
 	// The workplace's own origin points nowhere: the push must not use it.
 	f.git("remote", "set-url", "origin", filepath.Join(t.TempDir(), "elsewhere.git"))
 	scripts := t.TempDir()
@@ -183,12 +184,12 @@ func TestHTTPSRemoteIgnoresTheWorkplaceConfig(t *testing.T) {
 	if err := os.MkdirAll(hooks, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(hooks, "pre-push"), []byte("#!/bin/sh\ntouch "+marker+"-hook\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(hooks, "pre-push"), []byte("#!/bin/sh\ntouch "+stubbin.Quote(marker)+"-hook\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	f.git("config", "url."+evil+"/.insteadOf", "http://")
 	f.git("config", "core.hooksPath", hooks)
-	f.git("config", "credential.helper", "!touch "+marker+"-helper; echo password=wrong #")
+	f.git("config", "credential.helper", "!touch "+stubbin.Quote(marker)+"-helper; echo password=wrong #")
 	f.git("config", "protocol.allow", "always")
 	r := scheduled.HTTPSRemote{URL: srv.url(), User: "x-access-token", TokenVar: "GH_TOKEN", TempDir: t.TempDir(),
 		Getenv: remoteEnv(t, marker)}
