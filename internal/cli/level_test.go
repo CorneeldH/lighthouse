@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
@@ -261,7 +262,7 @@ func pusherRepo(t *testing.T, hostBody string) (root, host string) {
 const pusherBare = "[dispatch.workflow_push]\ntoken_file = \"/run/t\"\n"
 
 func hostWith(repo, body string) string {
-	return "[dispatch]\nrepos = [\"" + repo + "\"]\n" + body
+	return "[dispatch]\nrepos = [" + fixturesetup.JSONString(repo) + "]\n" + body
 }
 
 // Classification: a cli-output change; the surface is the stdout of `lighthouse level`. It fails

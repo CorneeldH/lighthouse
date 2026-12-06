@@ -339,19 +339,19 @@ func TestScenarioFileDirtyBeforeTheFirstCallIsBaseline(t *testing.T) {
 func TestScenarioFailingCommandStillChecks(t *testing.T) {
 	s := newSess(t, false)
 	r := s.call(heredoc("x.sh", brokenSh)+"false\n", callOpts{event: "PostToolUseFailure"})
-	blocked(t, r, shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, r, shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 	eq(t, "event", eventOf(r), "PostToolUseFailure")
 }
 
 func TestScenarioCallWithoutPostIsCaughtNextTime(t *testing.T) {
 	s := newSess(t, false)
 	s.call(heredoc("x.sh", brokenSh), callOpts{noPost: true})
-	blocked(t, s.run("true"), shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, s.run("true"), shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioSameBadFileIsReportedOnce(t *testing.T) {
 	s := newSess(t, false)
-	blocked(t, s.run(heredoc("x.sh", brokenSh)), shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, s.run(heredoc("x.sh", brokenSh)), shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 	quiet(t, s.run("true"))
 	quiet(t, s.run("true"))
 }
@@ -372,12 +372,12 @@ func TestScenarioCpPOverDirtyFileOfTheSameSize(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 	quiet(t, s.run("true"))
-	blocked(t, s.run("cp -p "+src+" a.sh"), shFinding("a.sh", s.repo+"/a.sh"))
+	blocked(t, s.run("cp -p "+filepath.ToSlash(src)+" a.sh"), shFinding("a.sh", filepath.Join(s.repo, "a.sh")))
 }
 
 func TestScenarioSpaceInPath(t *testing.T) {
 	s := newSess(t, false)
-	blocked(t, s.run(heredoc("'my x.sh'", brokenSh)), shFinding("my x.sh", s.repo+"/my x.sh"))
+	blocked(t, s.run(heredoc("'my x.sh'", brokenSh)), shFinding("my x.sh", filepath.Join(s.repo, "my x.sh")))
 }
 
 func TestScenarioLatePreDoesNotBaselineTheWrite(t *testing.T) {
@@ -388,7 +388,7 @@ func TestScenarioLatePreDoesNotBaselineTheWrite(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	s.write("x.sh", brokenSh)
 	r := s.call("true", callOpts{env: map[string]string{"LIGHTHOUSE_BASH_GATES_START_NS": strconv.FormatInt(start, 10)}})
-	blocked(t, r, shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, r, shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioBrokenIndexIsLoud(t *testing.T) {
@@ -424,7 +424,7 @@ func TestScenarioChangedManagedFileStillGoesToItsGate(t *testing.T) {
 		"version = \"dev\"\nsha256 = \"" + hex.EncodeToString(sum[:]) + "\"\n"
 	r := s.run("mkdir -p .lighthouse/scripts && " + heredoc(".lighthouse/manifest.toml", manifest) +
 		heredoc(".lighthouse/scripts/managed.py", bareExceptPy))
-	blocked(t, r, pyFinding(".lighthouse/scripts/managed.py", s.repo+"/.lighthouse/scripts/managed.py"))
+	blocked(t, r, pyFinding(".lighthouse/scripts/managed.py", filepath.Join(s.repo, ".lighthouse/scripts/managed.py")))
 }
 
 func TestScenarioTwoPostsOfOneCallReportOnce(t *testing.T) {
@@ -457,7 +457,7 @@ func TestScenarioTwoPostsOfOneCallReportOnce(t *testing.T) {
 	sort.Ints(codes)
 	sort.Strings(stderrs)
 	eq(t, "codes", codes, []int{0, 2})
-	eq(t, "stderrs", stderrs, []string{"", shFinding("x.sh", s.repo+"/x.sh") + "\n"})
+	eq(t, "stderrs", stderrs, []string{"", shFinding("x.sh", filepath.Join(s.repo, "x.sh")) + "\n"})
 }
 
 func TestScenarioSymlinkedCwdIsOneRoot(t *testing.T) {
@@ -467,7 +467,7 @@ func TestScenarioSymlinkedCwdIsOneRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.call(heredoc("x.sh", brokenSh), callOpts{cwd: link})
-	blocked(t, r, shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, r, shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioRelativeWriteFromASubdir(t *testing.T) {
@@ -476,7 +476,7 @@ func TestScenarioRelativeWriteFromASubdir(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.call(heredoc("y.sh", brokenSh), callOpts{cwd: filepath.Join(s.repo, "sub")})
-	blocked(t, r, shFinding("sub/y.sh", s.repo+"/sub/y.sh"))
+	blocked(t, r, shFinding("sub/y.sh", filepath.Join(s.repo, "sub/y.sh")))
 }
 
 func TestScenarioCallOutsideAnyRepoIsSilent(t *testing.T) {
@@ -497,7 +497,7 @@ func TestScenarioCallOutsideAnyRepoIsSilent(t *testing.T) {
 			if via == "cwd" {
 				quiet(t, s.call("ls", callOpts{cwd: sub}))
 			} else {
-				quiet(t, s.run("ls "+sub))
+				quiet(t, s.run("ls "+filepath.ToSlash(sub)))
 			}
 		})
 	}
@@ -507,13 +507,13 @@ func TestScenarioCallOutsideAnyRepoIsSilent(t *testing.T) {
 
 func TestScenarioWriteAndCommitInOneCall(t *testing.T) {
 	s := newSess(t, false)
-	blocked(t, s.run(heredoc("x.sh", brokenSh)+"git add x.sh && git commit -qm x\n"), shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, s.run(heredoc("x.sh", brokenSh)+"git add x.sh && git commit -qm x\n"), shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioCommitWithoutPostIsCaughtNextTime(t *testing.T) {
 	s := newSess(t, false)
 	s.call(heredoc("x.sh", brokenSh)+"git add x.sh && git commit -qm x\n", callOpts{noPost: true})
-	blocked(t, s.run("true"), shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, s.run("true"), shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioGitRmAndGitMvAreNotUnchecked(t *testing.T) {
@@ -580,7 +580,7 @@ func TestScenarioCommittedPathMissingOnDiskIsUnchecked(t *testing.T) {
 	s := newSess(t, false)
 	r := s.run(heredoc("x.sh", brokenSh) + "git add x.sh && git commit -qm x" +
 		" && git update-index --skip-worktree x.sh && rm x.sh\n")
-	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+s.repo+"/x.sh (in HEAD, not on disk)")
+	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+filepath.Join(s.repo, "x.sh")+" (in HEAD, not on disk)")
 	eq(t, "pending", s.record(s.repo).pendingStrings(), []string{"x.sh"})
 }
 
@@ -617,13 +617,13 @@ func TestScenarioResetSoftMakesItDirty(t *testing.T) {
 	s.write("x.sh", brokenSh)
 	s.commitAll("x")
 	note := "bash-write-check: " + s.repo + ": HEAD moved without a commit (reset: moving to HEAD~1)"
-	blocked(t, s.run("git reset -q --soft HEAD~1"), note+"\n\n"+shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, s.run("git reset -q --soft HEAD~1"), note+"\n\n"+shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioFirstCommitInAnUnbornRepo(t *testing.T) {
 	s := newSess(t, true)
 	quiet(t, s.run("true"))
-	blocked(t, s.run(heredoc("x.sh", brokenSh)+"git add x.sh && git commit -qm x\n"), shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, s.run(heredoc("x.sh", brokenSh)+"git add x.sh && git commit -qm x\n"), shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioOrphanCheckoutIsNotUnchecked(t *testing.T) {
@@ -652,9 +652,9 @@ func TestScenarioCommitThenSwitchBackIsNotSilent(t *testing.T) {
 	r := s.run("git switch -q -c feat && " + heredoc("bad.sh", brokenSh) +
 		"git add bad.sh && git commit -qm x && git switch -q main\n")
 	feat := rev(t, s.repo, "rev-parse", "feat")[:12]
-	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+s.repo+"/bad.sh (committed in "+feat+", not on disk and not in HEAD)")
+	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+filepath.Join(s.repo, "bad.sh")+" (committed in "+feat+", not on disk and not in HEAD)")
 	note := "bash-write-check: " + s.repo + ": HEAD moved without a commit (checkout: moving from main to feat)"
-	blocked(t, s.run("git switch -q feat"), note+"\n\n"+shFinding("bad.sh", s.repo+"/bad.sh"))
+	blocked(t, s.run("git switch -q feat"), note+"\n\n"+shFinding("bad.sh", filepath.Join(s.repo, "bad.sh")))
 }
 
 func TestScenarioCommitThenDiscardIsNotUnchecked(t *testing.T) {
@@ -689,7 +689,7 @@ func TestScenarioCommitThenFastForwardMergeBackIsStillChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := "bash-write-check: " + s.repo + ": HEAD moved without a commit (merge tmp: Fast-forward)"
-	blocked(t, r, note+"\n\n"+shFinding("bad.sh", s.repo+"/bad.sh"))
+	blocked(t, r, note+"\n\n"+shFinding("bad.sh", filepath.Join(s.repo, "bad.sh")))
 }
 
 // --- several roots and the fallback ------------------------------------------------------------
@@ -698,14 +698,14 @@ func TestScenarioCdIntoASecondWorktree(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
 	// Two roots in one post: the label is the absolute path.
-	blocked(t, s.run("cd "+wt2+" && "+heredoc("x.sh", brokenSh)), shFinding(wt2+"/x.sh", wt2+"/x.sh"))
+	blocked(t, s.run("cd "+filepath.ToSlash(wt2)+" && "+heredoc("x.sh", brokenSh)), shFinding(filepath.Join(wt2, "x.sh"), filepath.Join(wt2, "x.sh")))
 }
 
 func TestScenarioForeignRepoIsNotARoot(t *testing.T) {
 	s := newSess(t, false)
 	fixturesetup.Build(t, s.tmp, []map[string]any{{"repo": "los", "branch": "main"}})
 	los := filepath.Join(s.tmp, "los")
-	quiet(t, s.run("cd "+los+" && "+heredoc("x.sh", brokenSh)))
+	quiet(t, s.run("cd "+filepath.ToSlash(los)+" && "+heredoc("x.sh", brokenSh)))
 	if _, ok := s.ledger().Roots[los]; ok {
 		t.Fatal("the foreign repo is in the ledger")
 	}
@@ -714,8 +714,8 @@ func TestScenarioForeignRepoIsNotARoot(t *testing.T) {
 func TestScenarioWorktreeAddThenCommitInside(t *testing.T) {
 	s := newSess(t, false)
 	r := s.run("git worktree add -q wt -b b && cd wt && " + heredoc("y.sh", brokenSh) + "git add y.sh && git commit -qm y\n")
-	wt := s.repo + "/wt"
-	blocked(t, r, shFinding(wt+"/y.sh", wt+"/y.sh"))
+	wt := filepath.Join(s.repo, "wt")
+	blocked(t, r, shFinding(filepath.Join(wt, "y.sh"), filepath.Join(wt, "y.sh")))
 	eq(t, "head", headText(t, s.record(wt)), rev(t, wt, "rev-parse", "HEAD"))
 }
 
@@ -725,13 +725,13 @@ func TestScenarioRecreatedWorktreeReflogGapStillWalksSinceTheCall(t *testing.T) 
 	// commit anyway.
 	s := newSess(t, false)
 	quiet(t, s.run("git worktree add -q wt -b b1 && cd wt && echo a > a.txt && git add a.txt && git commit -qm a"))
-	wt := s.repo + "/wt"
+	wt := filepath.Join(s.repo, "wt")
 	eq(t, "in the worktree", s.call("true", callOpts{cwd: wt}).code, 0)
 	old := headText(t, s.record(wt))
 	eq(t, "remove", s.run("git worktree remove --force wt").code, 0)
 	eq(t, "commit", s.run("echo m > m.txt && git add m.txt && git commit -qm m").code, 0)
 	r := s.run("git worktree add -q wt -b b2 && cd wt && " + heredoc("y.sh", brokenSh) + "git add y.sh && git commit -qm y\n")
-	blocked(t, r, "bash-write-check: "+wt+": reflog gap: ledger HEAD "+old+" not found\n\n"+shFinding(wt+"/y.sh", wt+"/y.sh"))
+	blocked(t, r, "bash-write-check: "+wt+": reflog gap: ledger HEAD "+old+" not found\n\n"+shFinding(filepath.Join(wt, "y.sh"), filepath.Join(wt, "y.sh")))
 }
 
 func TestScenarioRelativePathIntoAGitignoredNestedWorktree(t *testing.T) {
@@ -739,28 +739,28 @@ func TestScenarioRelativePathIntoAGitignoredNestedWorktree(t *testing.T) {
 	s.write(".gitignore", "wt/\n")
 	s.commitAll("ignore wt")
 	wt := s.worktree("repo/wt")
-	blocked(t, s.run(heredoc("wt/x.sh", brokenSh)), shFinding(wt+"/x.sh", wt+"/x.sh"))
+	blocked(t, s.run(heredoc("wt/x.sh", brokenSh)), shFinding(filepath.Join(wt, "x.sh"), filepath.Join(wt, "x.sh")))
 }
 
 func TestScenarioOpenQuoteWithAnAbsolutePath(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
 	// Bash would refuse this whole line (open quote): pre and post by hand, the write itself here.
-	cmd := "cat > " + wt2 + "/x.sh; echo 'open"
-	r := s.call(cmd, callOpts{noBash: true, between: func() { writeFile(t, wt2+"/x.sh", brokenSh) }})
-	blocked(t, r, shFinding(wt2+"/x.sh", wt2+"/x.sh"))
+	cmd := "cat > " + filepath.ToSlash(filepath.Join(wt2, "x.sh")) + "; echo 'open"
+	r := s.call(cmd, callOpts{noBash: true, between: func() { writeFile(t, filepath.Join(wt2, "x.sh"), brokenSh) }})
+	blocked(t, r, shFinding(filepath.Join(wt2, "x.sh"), filepath.Join(wt2, "x.sh")))
 }
 
 func TestScenarioMarkerGoneBeforePost(t *testing.T) {
 	s := newSess(t, false)
 	r := s.call(heredoc("x.sh", brokenSh), callOpts{between: s.dropMarkers})
-	blocked(t, r, shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, r, shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioLedgerGoneBeforePost(t *testing.T) {
 	s := newSess(t, false)
 	r := s.call(heredoc("x.sh", brokenSh), callOpts{between: s.dropLedger})
-	blocked(t, r, "bash-write-check: fallback without ledger for "+s.repo+"\n\n"+shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, r, "bash-write-check: fallback without ledger for "+s.repo+"\n\n"+shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 }
 
 func TestScenarioLedgerGoneCommitInTheCallIsFound(t *testing.T) {
@@ -768,7 +768,7 @@ func TestScenarioLedgerGoneCommitInTheCallIsFound(t *testing.T) {
 	// `since` rounds down, otherwise it dropped out.
 	s := newSess(t, false)
 	r := s.call(heredoc("x.sh", brokenSh)+"git add x.sh && git commit -qm x\n", callOpts{between: s.dropLedger})
-	blocked(t, r, "bash-write-check: fallback without ledger for "+s.repo+"\n\n"+shFinding("x.sh", s.repo+"/x.sh"))
+	blocked(t, r, "bash-write-check: fallback without ledger for "+s.repo+"\n\n"+shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 	// The root is in the ledger again: the next call does not fall back.
 	quiet(t, s.run("true"))
 }
@@ -789,7 +789,7 @@ func TestScenarioUnreadableLedgerFallsBackAndIsReplaced(t *testing.T) {
 	blocked(t, r, "bash-write-check: ledger unreadable; fallback for every root\n\n"+
 		"bash-write-check: fallback without ledger for "+s.repo+"\n\n"+
 		"bash-write-check: unreadable ledger replaced; a root this call did not touch falls back at its next call\n\n"+
-		shFinding("x.sh", s.repo+"/x.sh"))
+		shFinding("x.sh", filepath.Join(s.repo, "x.sh")))
 	eq(t, "head", headText(t, s.record(s.repo)), rev(t, s.repo, "rev-parse", "HEAD"))
 	if _, err := os.Stat(filepath.Join(s.state(), "ledger.reset")); err != nil {
 		t.Fatal(err)
@@ -803,19 +803,19 @@ func TestScenarioReplacedLedgerDoesNotLetPreBaselineAnUnwalkedRoot(t *testing.T)
 	// wt2 — otherwise y.sh silently becomes baseline.
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
-	quiet(t, s.run("cd "+wt2+" && true"))
+	quiet(t, s.run("cd "+filepath.ToSlash(wt2)+" && true"))
 	if _, ok := s.ledger().Roots[wt2]; !ok {
 		t.Fatal("wt2 is not in the ledger")
 	}
-	writeFile(t, wt2+"/y.sh", brokenSh)
+	writeFile(t, filepath.Join(wt2, "y.sh"), brokenSh)
 	writeFile(t, filepath.Join(s.state(), "ledger.json"), "{kapot")
 	main := s.run("true")
 	eq(t, "main only", main.code, 0)
 	if _, ok := s.ledger().Roots[wt2]; ok {
 		t.Fatal("wt2 is still in the replaced ledger")
 	}
-	r := s.run("cd " + wt2 + " && true")
-	blocked(t, r, "bash-write-check: fallback without ledger for "+wt2+"\n\n"+shFinding(wt2+"/y.sh", wt2+"/y.sh"))
+	r := s.run("cd " + filepath.ToSlash(wt2) + " && true")
+	blocked(t, r, "bash-write-check: fallback without ledger for "+wt2+"\n\n"+shFinding(filepath.Join(wt2, "y.sh"), filepath.Join(wt2, "y.sh")))
 }
 
 func TestScenarioNoMarkerAndNoLedgerSkipsSourceTwoWithANote(t *testing.T) {
@@ -831,8 +831,8 @@ func TestScenarioNoMarkerAndNoLedgerSkipsSourceTwoWithANote(t *testing.T) {
 func TestScenarioRemovedWorktreeIsNamedNotSilent(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
-	r := s.run("cd " + wt2 + " && " + heredoc("x.sh", brokenSh) + "git add x.sh && git commit -qm x && cd " + s.repo +
-		" && git worktree remove --force " + wt2 + "\n")
+	r := s.run("cd " + filepath.ToSlash(wt2) + " && " + heredoc("x.sh", brokenSh) + "git add x.sh && git commit -qm x && cd " + filepath.ToSlash(s.repo) +
+		" && git worktree remove --force " + filepath.ToSlash(wt2) + "\n")
 	if _, err := os.Stat(wt2); !os.IsNotExist(err) {
 		t.Fatalf("wt2 exists: %v", err)
 	}
@@ -844,8 +844,8 @@ func TestScenarioRemovedWorktreeIsNamedNotSilent(t *testing.T) {
 func TestScenarioTwoRootsWithTheSameRelPathGetDistinctHeaders(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
-	r := s.run(heredoc("x.sh", brokenSh) + heredoc(wt2+"/x.sh", brokenSh))
-	blocked(t, r, shFinding(s.repo+"/x.sh", s.repo+"/x.sh")+"\n\n"+shFinding(wt2+"/x.sh", wt2+"/x.sh"))
+	r := s.run(heredoc("x.sh", brokenSh) + heredoc(filepath.ToSlash(filepath.Join(wt2, "x.sh")), brokenSh))
+	blocked(t, r, shFinding(filepath.Join(s.repo, "x.sh"), filepath.Join(s.repo, "x.sh"))+"\n\n"+shFinding(filepath.Join(wt2, "x.sh"), filepath.Join(wt2, "x.sh")))
 }
 
 func TestScenarioOutsideAnyRepoIsSilentAndGitDoesNotFail(t *testing.T) {
