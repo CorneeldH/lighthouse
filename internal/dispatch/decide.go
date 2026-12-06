@@ -1075,9 +1075,17 @@ func (c runCtx) prClosed() (Action, bool) {
 }
 
 func (c runCtx) prDraft() (Action, bool) {
-	a := c.handsQuestion("reason_pr_draft", "", "")
+	var draft int
+	found := c.anyPR(func(pr forge.PR) bool {
+		if pr.State == "OPEN" && pr.Draft {
+			draft = pr.Number
+			return true
+		}
+		return false
+	})
+	a := c.handsQuestion("reason_pr_draft", "#"+strconv.Itoa(draft), "")
 	a.Stop = !c.done()
-	return a, c.anyPR(func(pr forge.PR) bool { return pr.State == "OPEN" && pr.Draft })
+	return a, found
 }
 
 // fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run; the

@@ -606,6 +606,8 @@ func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
 	wantNoLabel(t, h.poster(applyRepo))
 	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Question {
 		t.Errorf("row = %+v, want closed as question", rows[0])
+	} else if want := reasonText(handsRun(id)); rows[0].Reason != want || !strings.Contains(want, "/home/u/x") {
+		t.Errorf("row reason = %q, want the reason text %q", rows[0].Reason, want)
 	}
 }
 

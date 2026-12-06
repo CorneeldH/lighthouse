@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"strconv"
 	"testing"
 	"time"
 )
@@ -98,5 +99,15 @@ func TestDecideHandsQuestionStandsForPushRow(t *testing.T) {
 		if a.Kind == KindHandsQuestion || a.Kind == KindReturn {
 			t.Fatalf("a standing hands question must stop the retry, got %+v", a)
 		}
+	}
+}
+
+// The Question of a draft PR names the PR (spec §A2), so a human sees which one to open.
+func TestDecideDraftQuestionNamesThePR(t *testing.T) {
+	in := loadInput(t, "settle-green-pr-done")
+	pr12(&in).Draft = true
+	got := handsOf(t, Decide(in))
+	if want := "#" + strconv.Itoa(pr12(&in).Number); got.Reason != "reason_pr_draft" || got.ReasonArg != want {
+		t.Errorf("hands question = reason %q arg %q, want reason_pr_draft with %q", got.Reason, got.ReasonArg, want)
 	}
 }

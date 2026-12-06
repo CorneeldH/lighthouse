@@ -208,7 +208,9 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
 	case KindHandsQuestion:
 		// The Question first, then the stop of the session, then the run: as for a Returned, a failed
-		// stop leaves the run open, and settle closes it on the Question of its own session.
+		// stop leaves the run open. Settle closes it on the Question of its own session; a Question with
+		// only a restart key and a RunID (mergeByPusher) has no session, so a failed stop there leaves
+		// the run open until the push row or the answer settles it.
 		if err := ap.postHandsQuestion(ctx, a); err != nil {
 			return fmt.Errorf("post: %w", err)
 		}
@@ -218,7 +220,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		if err := ap.release(ctx, a); err != nil {
 			return err
 		}
-		return ap.closeRun(ctx, a.RunID, runs.Question, "")
+		return ap.closeRun(ctx, a.RunID, runs.Question, reasonText(a))
 	case KindFinishReturn:
 		return ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked))
 	case KindFinishInvestigated:

@@ -159,7 +159,7 @@ func TestMergeReady(t *testing.T) {
 	}{
 		{"merges", func(*Input) {}, merge},
 		{"not done", func(in *Input) { in.Repos[0].Stands[5] = workplace.Working }, []string{}},
-		{"draft", func(in *Input) { pr12(in).Draft = true }, []string{"hands_question:reason_pr_draft:"}},
+		{"draft", func(in *Input) { pr12(in).Draft = true }, []string{"hands_question:reason_pr_draft:#12"}},
 		{"conflict", conflict, []string{fixClose12, "start:reason_pr_conflict:"}},
 		{"unknown", func(in *Input) { pr12(in).Mergeable = "UNKNOWN" }, []string{}},
 		{"checks pending", func(in *Input) { pr12(in).Checks = "PENDING" }, []string{}},
