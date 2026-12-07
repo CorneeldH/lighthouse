@@ -285,7 +285,8 @@ func execute(o Options) error {
 		}
 	}
 
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate")}
+	scanStand, scanBlock := secretScanSetup(o.Packs, resolved)
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), secretScanStand: scanStand}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -315,6 +316,8 @@ func execute(o Options) error {
 			_, _ = fmt.Fprintln(o.Out, levelSummary(lvFiles, resolved.Level))
 		}
 	}
+	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
+	reconcilePrePush(root, scanStand, scanBlock, o)
 	warnSyncFolder(o.Err, root, lookup)
 	warnMissingScripts(o.Err, root)
 	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
@@ -487,6 +490,7 @@ type seeding struct {
 	directionTemplates map[string][]byte
 	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
 	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
+	secretScanStand    levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -658,6 +662,12 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 
 	if seeds.dependabot {
 		if err := dependabotPlan(root, o, load); err != nil {
+			return nil, err
+		}
+	}
+
+	if seeds.secretScanStand == levels.StandOn {
+		if err := gitleaksPlan(load); err != nil {
 			return nil, err
 		}
 	}

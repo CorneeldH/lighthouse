@@ -154,6 +154,16 @@
       "force": false
     },
     {
+      "id": "gitleaks",
+      "place": ".gitleaks.toml",
+      "label": ".gitleaks.toml",
+      "dir": "root",
+      "kind": "config",
+      "act": "adds",
+      "upgrade": "left alone once it exists; only when secret-scan is on",
+      "force": false
+    },
+    {
       "id": "manifest",
       "place": ".lighthouse/manifest.toml",
       "label": "manifest.toml",
