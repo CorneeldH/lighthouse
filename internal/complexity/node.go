@@ -51,7 +51,8 @@ func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error) {
 		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
 			"eslint failed in %s (exit %d): %s", dir, code, firstLine(stderr))}}, nil
 	}
-	scores, err := ParseESLint(env.Root, dir, stdout)
+	scores, fatal, err := parseESLint(env.Root, stdout)
+	unchecked = append(unchecked, fatal...)
 	if err != nil {
 		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
 			"cannot read the eslint output in %s: %v; %s", dir, err, firstLine(stderr))}}, nil
@@ -87,6 +88,7 @@ type eslintFile struct {
 	FilePath string `json:"filePath"`
 	Messages []struct {
 		RuleID  string `json:"ruleId"`
+		Fatal   bool   `json:"fatal"`
 		Message string `json:"message"`
 		Line    int    `json:"line"`
 	} `json:"messages"`
@@ -97,17 +99,31 @@ type eslintFile struct {
 // function name: it takes the name of the cyclomatic message on the same line of the same file,
 // else <anonymous>@<line>.
 func ParseESLint(root, dir string, data []byte) ([]Score, error) {
+	scores, _, err := parseESLint(root, data)
+	return scores, err
+}
+
+// parseESLint also returns an UncheckedError for each message eslint reports as fatal or without
+// a rule (a file it cannot parse): that file is not measured, and must not read as green.
+func parseESLint(root string, data []byte) ([]Score, []UncheckedError, error) {
 	var files []eslintFile
 	if err := json.Unmarshal(data, &files); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var scores []Score
+	var unchecked []UncheckedError
 	for _, f := range files {
 		rel, err := filepath.Rel(root, f.FilePath)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		rel = filepath.ToSlash(rel)
+		for _, m := range f.Messages {
+			if m.Fatal || m.RuleID == "" {
+				unchecked = append(unchecked, UncheckedError{Lang: LangNode, Reason: fmt.Sprintf(
+					"%s:%d: eslint could not check this file: %s", rel, m.Line, m.Message)})
+			}
+		}
 		names := map[int]string{}
 		for _, m := range f.Messages {
 			if m.RuleID != "complexity" {
@@ -139,7 +155,7 @@ func ParseESLint(root, dir string, data []byte) ([]Score, error) {
 			scores = append(scores, Score{Lang: LangNode, File: rel, Line: m.Line, Func: name, Axis: Cognitive, Score: n})
 		}
 	}
-	return scores, nil
+	return scores, unchecked, nil
 }
 
 func number(re *regexp.Regexp, s string) (int, bool) {

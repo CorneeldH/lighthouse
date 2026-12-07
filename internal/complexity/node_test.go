@@ -171,3 +171,21 @@ func TestMeasureNodeEslintFailure(t *testing.T) {
 		t.Errorf("unchecked = %+v", unchecked)
 	}
 }
+
+func TestMeasureNodeFatalMessageIsUnchecked(t *testing.T) {
+	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
+	out := []byte(`[{"filePath":"` + filepath.Join(root, "src", "bad.tsx") + `","messages":[{"ruleId":null,"fatal":true,"severity":2,"message":"Parsing error: Unexpected token","line":7}]}]`)
+	var calls []execCall
+	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, out, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scores) != 0 {
+		t.Errorf("scores = %+v", scores)
+	}
+	if len(unchecked) != 1 || unchecked[0].Axis != "" ||
+		!strings.Contains(unchecked[0].Reason, "src/bad.tsx:7") ||
+		!strings.Contains(unchecked[0].Reason, "Parsing error: Unexpected token") {
+		t.Errorf("unchecked = %+v", unchecked)
+	}
+}
