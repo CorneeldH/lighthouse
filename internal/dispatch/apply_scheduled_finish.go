@@ -62,7 +62,7 @@ func (ap applier) finishScheduled(ctx context.Context, a Action) error {
 	}
 	state, err := scheduled.GitState(ctx, jenv.Run, ws.Path)
 	if err != nil {
-		return fmt.Errorf("git state: %s", oneLine(withoutPath(err)))
+		return fmt.Errorf("git state: %s", logLine(withoutPath(err)))
 	}
 	if state != rec.GitState {
 		return ap.endScheduled(ctx, a, r, runs.Failed, "git state of the workplace changed since the start", a.PR)
@@ -75,7 +75,7 @@ func (ap applier) finishScheduled(ctx context.Context, a Action) error {
 	res, err := scheduled.Postcheck(ctx, jenv.Run, job, jenv, rec.Verdict, r.StartSHA, r.Branch, remote)
 	if err != nil {
 		// The text only: Postcheck's error is redacted, but it still wraps its raw cause.
-		return errors.New("postcheck: " + oneLine(err.Error()))
+		return errors.New("postcheck: " + logLine(err.Error()))
 	}
 	switch {
 	case res.Failure != "":
@@ -130,7 +130,7 @@ func (ap applier) mergeScheduled(ctx context.Context, a Action, res *Result) err
 		res.postpone(a, fmt.Sprintf("merge of PR #%d skipped: head moved", a.PR))
 		return nil
 	case errors.As(err, &refused):
-		return ap.endScheduled(ctx, a, r, runs.Failed, "merge refused: "+oneLine(refused.Message), a.PR)
+		return ap.endScheduled(ctx, a, r, runs.Failed, "merge refused: "+logLine(refused.Message), a.PR)
 	case err != nil:
 		return fmt.Errorf("merge: %w", err)
 	}
@@ -182,7 +182,7 @@ func (ap applier) endScheduled(ctx context.Context, a Action, r runs.OpenRun, o 
 	}
 	line := fmt.Sprintf("%s: run %d %s", subject(a), r.ID, o)
 	if reason != "" {
-		line += ": " + oneLine(reason)
+		line += ": " + logLine(reason)
 	}
 	ap.logf("%s", line)
 	return nil

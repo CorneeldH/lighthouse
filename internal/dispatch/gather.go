@@ -438,6 +438,8 @@ func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLo
 				if it.PRs[i].Roborev, err = roborevState(ctx, prc, trust); err != nil {
 					return Snapshot{}, err
 				}
+				rounds, readable := roborevRounds(prc)
+				it.PRs[i].RoborevRounds, it.PRs[i].RoborevUnreadable = rounds, !readable
 			}
 		}
 		all, err := f.Comments(ctx, it.Issue)

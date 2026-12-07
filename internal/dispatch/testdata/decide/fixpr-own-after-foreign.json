@@ -128,10 +128,11 @@
       "attempt": 1,
       "mode": "start",
       "command": "/lighthouse-fix-pr 12",
-      "prompt": "/lighthouse-fix-pr 12 (issue #7, controller-run)",
+      "prompt": "/lighthouse-fix-pr 12\nOorzaak: PR rood\n(issue #7, controller-run)",
       "branch": "issue-7-bouw-de-keten",
       "reason": "reason_pr_red",
-      "language": "nl"
+      "language": "nl",
+      "cause": "reason_pr_red"
     }
   ]
 }

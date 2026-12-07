@@ -119,9 +119,13 @@
       "run_id": 5,
       "session_id": "11111111-2222-4333-8444-555555555555",
       "reason": "reason_closecheck_open",
-      "detail": "lighthouse forge leest lighthouse.toml niet in. De binary is dus ouder dan de repo.",
+      "detail": {
+        "last_text": "lighthouse forge leest lighthouse.toml niet in. De binary is dus ouder dan de repo."
+      },
+      "run_return": true,
       "transcript_url": "http://agentsview.test/sessions/11111111-2222-4333-8444-555555555555",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }

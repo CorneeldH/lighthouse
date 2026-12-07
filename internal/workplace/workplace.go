@@ -78,6 +78,13 @@ type LaunchSpec struct {
 	// Tools, when not empty, is the list of built-in tools the agent has available
 	// (--tools). Empty means the default tool set.
 	Tools []string
+	// Deny are permission rules the agent may never use (--disallowedTools), such as
+	// Bash(git commit:*). They are a refusal in the permission layer, not a removed tool: Bash
+	// stays available for what the rules do not name.
+	Deny []string
+	// AcceptOwnWork lets Launch take a workspace that holds own work, as a resume does, while the
+	// run stays a fresh session (--session-id): an investigation run looks at exactly that work.
+	AcceptOwnWork bool
 	// Unset names environment variables the agent must not inherit, such as the forge token of
 	// a scheduled run. Empty leaves the environment as it was.
 	Unset []string
@@ -130,6 +137,14 @@ type (
 	GitMeter interface {
 		Dirty(ctx context.Context, workspaceID string) (bool, error)
 		Unpushed(ctx context.Context, workspaceID, mergedHead string) (bool, error)
+		Stand(ctx context.Context, workspaceID string) (GitStand, error)
+	}
+	// GitStand is the count of changed files of a worktree by kind and its last commit.
+	// Measured is false when git could not be asked: the zeros then mean nothing.
+	GitStand struct {
+		Modified, Added, Deleted, Untracked int
+		LastCommit                          string
+		Measured                            bool
 	}
 	// Relocator relocates the start command onto the worktree of the workspace.
 	Relocator interface {
