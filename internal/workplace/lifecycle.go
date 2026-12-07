@@ -188,58 +188,138 @@ func Cleanup(ctx context.Context, db *sql.DB, w Workplace, run Runner, c Candida
 	if running, err := hasOpenRun(ctx, db, c); err != nil || running {
 		return false, err
 	}
-	keep := func(reason string) (bool, error) {
-		l := Leftover{Repo: c.Repo, Issue: c.Issue, Schedule: c.Schedule, Node: c.Node, WorkspaceID: c.Workspace.ID, Path: c.Workspace.Path, Reason: reason}
-		return false, RecordLeftover(ctx, db, l, now)
-	}
+	k := &cleaner{ctx: ctx, db: db, w: w, run: run, c: c, now: now}
 	// On a node git runs there, through the GitMeter of the workplace; on self on this host.
 	if _, ok := w.(GitMeter); !ok && c.Node != "" {
-		return keep("not measurable: node " + c.Node + ": no git measurement")
+		return k.keep("not measurable: node " + c.Node + ": no git measurement")
 	}
-	// Forge no longer knows the workspace: removed, as after a 404 on Remove.
-	gone := func() (bool, error) {
-		if err := w.Discard(ctx, c.Workspace.ID); err != nil {
-			return keep("not measurable: discard: " + err.Error())
-		}
-		if err := ClearLeftover(ctx, db, c.Repo, c.Node, c.Workspace.ID); err != nil {
-			return true, err
-		}
-		return true, nil
+	if st := k.resolvePath(); st.stop {
+		return st.removed, st.err
 	}
-	if c.Workspace.Path == "" {
-		ws, err := w.Lookup(ctx, c.Workspace.ID)
-		if errors.Is(err, ErrGone) {
-			return gone()
-		}
-		if err != nil {
-			return keep("not measurable: lookup: " + err.Error())
-		}
-		c.Workspace.Path = ws.Path
+	sessions, own, st := k.inspectSessions()
+	if st.stop {
+		return st.removed, st.err
 	}
-	// git -C "" or a relative path would measure the working directory instead.
-	if !filepath.IsAbs(c.Workspace.Path) {
-		return keep("not measurable: no workspace path")
+	ids, st := k.ownSessionIDs(sessions, own)
+	if st.stop {
+		return st.removed, st.err
+	}
+	// lighthouse run takes no tick.lock: a run claimed since the first check would count its
+	// agent as own here, and Stop would end it.
+	if st := k.recheckOpenRun(); st.stop {
+		return st.removed, st.err
+	}
+	if len(ids) > 0 {
+		if err := w.Stop(ctx, k.c.Workspace.ID, ids); err != nil {
+			return k.keep("not measurable: stop: " + err.Error())
+		}
 	}
 
-	sessions, err := w.Sessions(ctx, c.Workspace.ID)
+	force := k.c.Schedule != ""
+	orphan, st := k.measureGit(force)
+	if st.stop {
+		return st.removed, st.err
+	}
+	// Again for a run claimed during the git checks. A run that Prepare already found but has
+	// not claimed yet is not seen here.
+	if st := k.recheckOpenRun(); st.stop {
+		return st.removed, st.err
+	}
+	return k.remove(force, orphan)
+}
+
+// cleaner is the state of one Cleanup: the candidate, whose workspace path may be looked up on
+// the way, and what its steps need.
+type cleaner struct {
+	ctx context.Context
+	db  *sql.DB
+	w   Workplace
+	run Runner
+	c   Candidate
+	now time.Time
+}
+
+// cleanStep is the outcome of a step of Cleanup: when stop is set, Cleanup returns removed and err.
+type cleanStep struct {
+	stop    bool
+	removed bool
+	err     error
+}
+
+// end is the step that ends Cleanup with removed and err.
+func end(removed bool, err error) cleanStep {
+	return cleanStep{stop: true, removed: removed, err: err}
+}
+
+// keep records the workspace as a leftover with reason; Cleanup removed nothing.
+func (k *cleaner) keep(reason string) (bool, error) {
+	c := k.c
+	l := Leftover{Repo: c.Repo, Issue: c.Issue, Schedule: c.Schedule, Node: c.Node, WorkspaceID: c.Workspace.ID, Path: c.Workspace.Path, Reason: reason}
+	return false, RecordLeftover(k.ctx, k.db, l, k.now)
+}
+
+// keepStep is keep as a step that ends Cleanup.
+func (k *cleaner) keepStep(reason string) cleanStep {
+	return end(k.keep(reason))
+}
+
+// gone handles a workspace forge no longer knows: removed, as after a 404 on Remove.
+func (k *cleaner) gone() (bool, error) {
+	if err := k.w.Discard(k.ctx, k.c.Workspace.ID); err != nil {
+		return k.keep("not measurable: discard: " + err.Error())
+	}
+	if err := ClearLeftover(k.ctx, k.db, k.c.Repo, k.c.Node, k.c.Workspace.ID); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
+// resolvePath looks the workspace path up when the candidate has none, and refuses a path that is
+// not absolute.
+func (k *cleaner) resolvePath() cleanStep {
+	if k.c.Workspace.Path == "" {
+		ws, err := k.w.Lookup(k.ctx, k.c.Workspace.ID)
+		if errors.Is(err, ErrGone) {
+			return end(k.gone())
+		}
+		if err != nil {
+			return k.keepStep("not measurable: lookup: " + err.Error())
+		}
+		k.c.Workspace.Path = ws.Path
+	}
+	// git -C "" or a relative path would measure the working directory instead.
+	if !filepath.IsAbs(k.c.Workspace.Path) {
+		return k.keepStep("not measurable: no workspace path")
+	}
+	return cleanStep{}
+}
+
+// inspectSessions reads the sessions of the workspace and the own session keys, and keeps the
+// workspace when a foreign session is live.
+func (k *cleaner) inspectSessions() ([]Session, Own, cleanStep) {
+	c := k.c
+	sessions, err := k.w.Sessions(k.ctx, c.Workspace.ID)
 	if errors.Is(err, ErrGone) {
-		return gone()
+		return nil, nil, end(k.gone())
 	}
 	if err != nil {
-		return keep("not measurable: sessions: " + err.Error())
+		return nil, nil, k.keepStep("not measurable: sessions: " + err.Error())
 	}
-	keys, err := ownKeys(ctx, db, c.Repo, c.Issue, c.Schedule)
+	keys, err := ownKeys(k.ctx, k.db, c.Repo, c.Issue, c.Schedule)
 	if err != nil {
-		return keep("not measurable: session keys: " + err.Error())
+		return nil, nil, k.keepStep("not measurable: session keys: " + err.Error())
 	}
 	own := Own(keys)
 	if s, ok := ForeignLive(sessions, own); ok {
-		return keep("foreign session " + s.Key)
+		return nil, nil, k.keepStep("foreign session " + s.Key)
 	}
+	return sessions, own, cleanStep{}
+}
 
-	// Stop ends the whole systemd unit of the worktree, so it runs only after
-	// ForeignLive found no foreign session there. It runs before the git
-	// checks: an own agent that still works cannot commit after them.
+// ownSessionIDs collects the session ids Stop must end. Stop ends the whole systemd unit of the
+// worktree, so it runs only after ForeignLive found no foreign session there. It runs before the
+// git checks: an own agent that still works cannot commit after them.
+func (k *cleaner) ownSessionIDs(sessions []Session, own Own) ([]string, cleanStep) {
 	var ids []string
 	for _, s := range sessions {
 		if !own.Has(s) {
@@ -250,70 +330,72 @@ func Cleanup(ctx context.Context, db *sql.DB, w Workplace, run Runner, c Candida
 				continue
 			}
 			// Stop finds the agent by session id; without one it cannot be stopped.
-			return keep("not measurable: own session " + s.Key + " has no session id")
+			return nil, k.keepStep("not measurable: own session " + s.Key + " has no session id")
 		}
 		ids = append(ids, s.SessionID)
 	}
-	// lighthouse run takes no tick.lock: a run claimed since the first check would count its
-	// agent as own here, and Stop would end it.
-	if running, err := hasOpenRun(ctx, db, c); err != nil {
-		return keep("not measurable: open runs: " + err.Error())
-	} else if running {
-		return false, nil
-	}
-	if len(ids) > 0 {
-		if err := w.Stop(ctx, c.Workspace.ID, ids); err != nil {
-			return keep("not measurable: stop: " + err.Error())
-		}
-	}
+	return ids, cleanStep{}
+}
 
-	force := c.Schedule != ""
-	orphan := false
+// recheckOpenRun ends Cleanup, with nothing removed, when an open run holds the workspace now.
+func (k *cleaner) recheckOpenRun() cleanStep {
+	if running, err := hasOpenRun(k.ctx, k.db, k.c); err != nil {
+		return k.keepStep("not measurable: open runs: " + err.Error())
+	} else if running {
+		return end(false, nil)
+	}
+	return cleanStep{}
+}
+
+// measureGit runs the git checks of a workspace that is not forced, and reports whether the
+// workspace is an orphan: a missing worktree directory, which has nothing to measure.
+func (k *cleaner) measureGit(force bool) (orphan bool, st cleanStep) {
+	c := k.c
 	if !force && c.Node == "" {
 		if WorktreeMissing(c.Workspace.Path) {
 			orphan = true
-			if reason := orphanKeepReason(ctx, w, c); reason != "" {
-				return keep(reason)
+			if reason := orphanKeepReason(k.ctx, k.w, c); reason != "" {
+				return orphan, k.keepStep(reason)
 			}
 		}
 	}
-	if !force && !orphan {
-		git := gitOf(w, run, c)
-		dirty, err := git.Dirty(ctx, c.Workspace.ID)
-		if err != nil {
-			return keep("not measurable: " + err.Error())
-		}
-		if dirty {
-			return keep("uncommitted changes")
-		}
-		unpushed, err := git.Unpushed(ctx, c.Workspace.ID, c.MergedHead)
-		if err != nil {
-			return keep("not measurable: " + err.Error())
-		}
-		if unpushed {
-			return keep("unpushed commits")
-		}
+	if force || orphan {
+		return orphan, cleanStep{}
 	}
-	// Again for a run claimed during the git checks. A run that Prepare already found but has
-	// not claimed yet is not seen here.
-	if running, err := hasOpenRun(ctx, db, c); err != nil {
-		return keep("not measurable: open runs: " + err.Error())
-	} else if running {
-		return false, nil
+	git := gitOf(k.w, k.run, c)
+	dirty, err := git.Dirty(k.ctx, c.Workspace.ID)
+	if err != nil {
+		return orphan, k.keepStep("not measurable: " + err.Error())
 	}
-	if err := w.Remove(ctx, c.Workspace.ID, RemoveOptions{Force: force, Orphan: orphan}); err != nil {
+	if dirty {
+		return orphan, k.keepStep("uncommitted changes")
+	}
+	unpushed, err := git.Unpushed(k.ctx, c.Workspace.ID, c.MergedHead)
+	if err != nil {
+		return orphan, k.keepStep("not measurable: " + err.Error())
+	}
+	if unpushed {
+		return orphan, k.keepStep("unpushed commits")
+	}
+	return orphan, cleanStep{}
+}
+
+// remove removes the workspace and clears its leftover.
+func (k *cleaner) remove(force, orphan bool) (bool, error) {
+	c := k.c
+	if err := k.w.Remove(k.ctx, c.Workspace.ID, RemoveOptions{Force: force, Orphan: orphan}); err != nil {
 		if errors.Is(err, ErrDirty) && force {
-			return keep("forced remove refused: " + err.Error())
+			return k.keep("forced remove refused: " + err.Error())
 		}
 		if errors.Is(err, ErrDirty) {
-			return keep("forge refused: dirty worktree (409)")
+			return k.keep("forge refused: dirty worktree (409)")
 		}
-		if _, kerr := keep("not measurable: remove: " + err.Error()); kerr != nil {
+		if _, kerr := k.keep("not measurable: remove: " + err.Error()); kerr != nil {
 			return false, kerr
 		}
 		return false, fmt.Errorf("remove workspace %s: %w", c.Workspace.ID, err)
 	}
-	if err := ClearLeftover(ctx, db, c.Repo, c.Node, c.Workspace.ID); err != nil {
+	if err := ClearLeftover(k.ctx, k.db, c.Repo, c.Node, c.Workspace.ID); err != nil {
 		return true, err
 	}
 	return true, nil
