@@ -745,6 +745,7 @@ func TestPrePushScanOldBinaryWithoutSubcommandRefuses(t *testing.T) {
 // HEAD. With a lighthouse on PATH that knows the subcommand the push passes; without one the
 // block refuses and names the rebuild command.
 func TestPrePushScanStaleCheckoutBinaryFallsBackToPath(t *testing.T) {
+	needGitleaks(t)
 	fx := newScanFx(t)
 	bin := filepath.Join(fx.repo, ".lighthouse", "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
