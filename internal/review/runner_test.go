@@ -280,3 +280,164 @@ func TestRunCodexHomeIsCleanHome(t *testing.T) {
 		t.Errorf("auth.json = %q, want run-token (unchanged)", got)
 	}
 }
+
+// mkdir makes dir and its parents for a test.
+func mkdirFor(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Every step of a round that stops it, with its exit code and its whole stderr, in the order the
+// round checks them.
+func TestRoundStepFailures(t *testing.T) {
+	budgetOK := func(context.Context) (usage.BudgetOutcome, int, string) {
+		return usage.BudgetOutcome{Decision: "codex", Reason: "ok"}, 0, ""
+	}
+	cases := []struct {
+		name string
+		// setup changes the round and returns the stderr it then wants; with a trailing * its
+		// prefix.
+		setup func(t *testing.T, r *round) string
+		code  int
+	}{
+		{"no repo root", func(t *testing.T, _ *round) string {
+			t.Setenv("LIGHTHOUSE_REPO_ROOT", "")
+			t.Setenv("GIT_DIR", "")
+			if err := os.Unsetenv("GIT_DIR"); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GIT_CEILING_DIRECTORIES", os.TempDir())
+			t.Chdir(t.TempDir())
+			// The rest of the line is git's own wording.
+			return "repository root not found: fatal: not a git repository*"
+		}, ExitUsage},
+		{"usage before prompt", func(_ *testing.T, r *round) string {
+			r.opts.Out, r.opts.Prompt = "", "/nonexistent/prompt.md"
+			return "usage: lighthouse review-run [--kind spec|plan] [--verify] [--skill-dir DIR] " +
+				"[--prompt F] [--schema F] [--context PATH]... <DOC> <ROUND> <OUT> [PRIOR] [LEVEL]\n"
+		}, ExitUsage},
+		{"prompt not found, before the schema", func(_ *testing.T, r *round) string {
+			r.opts.Prompt, r.opts.Schema = "/nonexistent/prompt.md", "/nonexistent/schema.json"
+			return "prompt template not found: /nonexistent/prompt.md\n"
+		}, ExitUsage},
+		{"schema not found, before codex", func(t *testing.T, r *round) string {
+			r.opts.Schema = "/nonexistent/schema.json"
+			t.Setenv("PATH", t.TempDir())
+			return "schema not found: /nonexistent/schema.json\n"
+		}, ExitUsage},
+		{"absolute context not found", func(_ *testing.T, r *round) string {
+			r.opts.Contexts = []string{"", "/nonexistent/context.md"}
+			return "context path not found: /nonexistent/context.md\n"
+		}, ExitUsage},
+		{"clean home not creatable", func(t *testing.T, _ *round) string {
+			file := filepath.Join(t.TempDir(), "file")
+			writeFile(t, file, "x")
+			t.Setenv("CODEX_SPECREVIEW_HOME", filepath.Join(file, "ch"))
+			return "mkdir " + file + ": not a directory\n"
+		}, ExitFailed},
+		{"no HOME and no CODEX_HOME", func(t *testing.T, _ *round) string {
+			t.Setenv("HOME", "")
+			return "CODEX_UNAUTHENTICATED: ~/.codex/auth.json missing\n"
+		}, ExitNoLogin},
+		{"auth not copyable", func(t *testing.T, _ *round) string {
+			dst := filepath.Join(os.Getenv("CODEX_SPECREVIEW_HOME"), "auth.json")
+			mkdirFor(t, dst)
+			return "open " + dst + ": is a directory\n"
+		}, ExitFailed},
+		{"config not writable", func(t *testing.T, _ *round) string {
+			ch := os.Getenv("CODEX_SPECREVIEW_HOME")
+			mkdirFor(t, ch)
+			cfg := filepath.Join(ch, "config.toml")
+			if err := os.Symlink(filepath.Join(t.TempDir(), "gone", "config.toml"), cfg); err != nil {
+				t.Fatal(err)
+			}
+			return "open " + cfg + ": no such file or directory\n"
+		}, ExitFailed},
+		{"out dir not creatable", func(t *testing.T, r *round) string {
+			file := filepath.Join(t.TempDir(), "file")
+			writeFile(t, file, "x")
+			r.opts.Out = filepath.Join(file, "round-1.json")
+			return "mkdir " + file + ": not a directory\n"
+		}, ExitFailed},
+		{"budget file not writable", func(t *testing.T, r *round) string {
+			mkdirFor(t, r.opts.Out+".budget.json")
+			return "open " + r.opts.Out + ".budget.json: is a directory\n"
+		}, ExitFailed},
+		{"prompt without marker", func(t *testing.T, r *round) string {
+			prompt := filepath.Join(t.TempDir(), "prompt.md")
+			writeFile(t, prompt, "no marker\n")
+			r.opts.Prompt = prompt
+			return "the prompt template has no ---BEGIN PROMPT--- marker\n"
+		}, ExitFailed},
+		{"events file not creatable", func(t *testing.T, r *round) string {
+			mkdirFor(t, r.opts.Out+".events")
+			return "open " + r.opts.Out + ".events: is a directory\n"
+		}, ExitFailed},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRound(t)
+			r.opts.ReadBudget = budgetOK
+			want := c.setup(t, r)
+			if code := r.run(); code != c.code {
+				t.Fatalf("exit %d, want %d; stderr: %s", code, c.code, r.stderr.String())
+			}
+			got := r.stderr.String()
+			if prefix, ok := strings.CutSuffix(want, "*"); ok {
+				if !strings.HasPrefix(got, prefix) {
+					t.Errorf("stderr = %q, want prefix %q", got, prefix)
+				}
+			} else if got != want {
+				t.Errorf("stderr = %q, want %q", got, want)
+			}
+			if _, err := os.Stat(r.capture); err == nil {
+				t.Error("codex exec was called")
+			}
+		})
+	}
+}
+
+// An unreadable prompt template fails the round after the budget check.
+func TestRoundUnreadablePrompt(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file of mode 0")
+	}
+	r := newRound(t)
+	r.opts.ReadBudget = func(context.Context) (usage.BudgetOutcome, int, string) {
+		return usage.BudgetOutcome{Decision: "codex", Reason: "ok"}, 0, ""
+	}
+	prompt := filepath.Join(t.TempDir(), "prompt.md")
+	writeFile(t, prompt, "x")
+	if err := os.Chmod(prompt, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.opts.Prompt = prompt
+	if code := r.run(); code != ExitFailed {
+		t.Fatalf("exit %d, want %d; stderr: %s", code, ExitFailed, r.stderr.String())
+	}
+	if got, want := r.stderr.String(), "open "+prompt+": permission denied\n"; got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(r.opts.Out + ".budget.json"); err != nil {
+		t.Errorf("no budget.json: the budget check did not run first: %v", err)
+	}
+}
+
+// An empty context path is skipped; without CODEX_SPECREVIEW_HOME the clean home is
+// ~/.codex-specreview.
+func TestRoundEmptyContextAndDefaultCleanHome(t *testing.T) {
+	r := newRound(t)
+	r.opts.ReadBudget = func(context.Context) (usage.BudgetOutcome, int, string) {
+		return usage.BudgetOutcome{Decision: "codex", Reason: "ok"}, 0, ""
+	}
+	r.opts.Contexts = []string{""}
+	t.Setenv("CODEX_SPECREVIEW_HOME", "")
+	if code := r.run(); code != ExitOK {
+		t.Fatalf("exit %d, stderr: %s", code, r.stderr.String())
+	}
+	if got := string(readFile(t, os.Getenv("HOME"), ".codex-specreview", "config.toml")); got != defaultConfigToml {
+		t.Errorf("config.toml in ~/.codex-specreview = %q, want the default", got)
+	}
+}

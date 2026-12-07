@@ -105,32 +105,47 @@ func detect(root string, d *packs.Detect) (string, bool, error) {
 		}
 	}
 	for _, c := range d.Contains {
-		files, err := lsFiles(root, c.Files)
-		if err != nil {
-			return "", false, err
-		}
-		for _, f := range files {
-			path := filepath.Join(root, filepath.FromSlash(f))
-			info, err := os.Stat(path)
-			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-				continue // tracked, but gone from the working tree
-			}
-			if err != nil {
-				return "", false, err
-			}
-			if !info.Mode().IsRegular() || info.Size() > maxContainsSize {
-				continue
-			}
-			b, err := os.ReadFile(path)
-			if err != nil {
-				return "", false, err
-			}
-			if bytes.Contains(b, []byte(c.Text)) {
-				return f, true, nil
-			}
+		f, ok, err := detectContains(root, c)
+		if err != nil || ok {
+			return f, ok, err
 		}
 	}
 	return "", false, nil
+}
+
+// detectContains reports the first tracked file of rule c that holds its text.
+func detectContains(root string, c packs.Contains) (string, bool, error) {
+	files, err := lsFiles(root, c.Files)
+	if err != nil {
+		return "", false, err
+	}
+	for _, f := range files {
+		ok, err := fileContains(filepath.Join(root, filepath.FromSlash(f)), c.Text)
+		if err != nil || ok {
+			return f, ok, err
+		}
+	}
+	return "", false, nil
+}
+
+// fileContains reports whether the file at path is a regular file of at most
+// maxContainsSize that holds text. A file gone from the working tree holds nothing.
+func fileContains(path, text string) (bool, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return false, nil // tracked, but gone from the working tree
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxContainsSize {
+		return false, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Contains(b, []byte(text)), nil
 }
 
 func first(s []string) string {

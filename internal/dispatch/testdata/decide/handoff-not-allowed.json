@@ -88,7 +88,8 @@
       "issue": 7,
       "reason": "reason_not_allowed",
       "reason_arg": "/lighthouse-fix-pr 12; rm -rf ~",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }

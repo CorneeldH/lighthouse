@@ -34,6 +34,43 @@ func Dirty(ctx context.Context, run Runner, path string) (bool, error) {
 	return strings.TrimSpace(out) != "", nil
 }
 
+// ReadGitStand counts the changed files of the worktree by kind (untracked, added in the
+// index, deleted in either column, the rest modified) and reads its last commit as
+// "<short sha> <subject>". Measured is true once status succeeded; a repo without a commit has
+// an empty LastCommit and no error. A git failure is an error, never a clean stand.
+func ReadGitStand(ctx context.Context, run Runner, path string) (GitStand, error) {
+	out, err := runGit(ctx, run, "--no-optional-locks", "-C", path, "status", "--porcelain")
+	if err != nil {
+		return GitStand{}, err
+	}
+	var s GitStand
+	for _, line := range strings.Split(out, "\n") {
+		if len(line) < 2 {
+			continue
+		}
+		switch {
+		case line[:2] == "??":
+			s.Untracked++
+		case line[0] == 'A':
+			s.Added++
+		case line[0] == 'D' || line[1] == 'D':
+			s.Deleted++
+		default:
+			s.Modified++
+		}
+	}
+	s.Measured = true
+	if _, code, err := run(ctx, gitTimeout, "git", "-C", path, "rev-parse", "--verify", "-q", "HEAD"); err != nil || code != 0 {
+		return s, nil
+	}
+	log, err := runGit(ctx, run, "-C", path, "log", "-1", "--format=%h %s")
+	if err != nil {
+		return s, nil
+	}
+	s.LastCommit = strings.TrimSpace(log)
+	return s, nil
+}
+
 // Unpushed reports commits that exist on no origin ref. A branch that was never
 // pushed counts. mergedHead is the head SHA of the issue's merged PR, or ""
 // when unknown: every PR is squash-merged and GitHub deletes the head branch,

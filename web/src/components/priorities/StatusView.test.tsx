@@ -18,6 +18,7 @@ const iss = (number: number, over: Partial<Issue> = {}): Issue => ({
   status: 'To do',
   labels: [],
   open_question: false,
+  question_need: '',
   prio_weight: 0,
   factor: 0,
   blocked_by: null,

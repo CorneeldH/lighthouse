@@ -76,7 +76,7 @@ func (h *handler) launch(_ context.Context, in *launchInput) (*launchOutput, err
 	}
 	spec := workplace.LaunchSpec{
 		Repo: r.Repo, Issue: r.Issue, SessionID: r.SessionID, Mode: r.Mode,
-		Profile: r.Profile, Prompt: r.Prompt, Native: r.Native, MCPConfig: r.MCPConfig,
+		Profile: r.Profile, Prompt: r.Prompt, Native: r.Native, MCPConfig: r.MCPConfig, Tools: r.Tools, Deny: r.Deny,
 		InstructionsFile: dispatch.InstructionsPath(state, r.SessionID),
 	}
 	// NewCarrier checks the session (a UUID, so a safe path element), mode, paths and prompt.

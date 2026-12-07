@@ -9,11 +9,18 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/forgecache"
 	"github.com/CorneeldH/lighthouse/internal/review"
 	"github.com/CorneeldH/lighthouse/internal/roborev"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 	"github.com/CorneeldH/lighthouse/internal/version"
 )
+
+func init() {
+	// Every command, in the process or in a test, closes the forge cache it opened: Windows
+	// cannot delete forge-cache.db (a TempDir) while it is open.
+	cobra.OnFinalize(forgecache.CloseAll)
+}
 
 // Execute runs the command line on the process streams and returns the exit code.
 func Execute() int {

@@ -103,137 +103,124 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 
 func configErr(err error) error { return &exitError{code: forgeExitUsage, err: err} }
 
+// labelMigration is what runLabelsMigrate reads before it writes anything: the config, the old
+// names and the rewritten files.
+type labelMigration struct {
+	cmd      *cobra.Command
+	env      labelsEnv
+	out      io.Writer
+	olds     []string
+	yes      bool
+	tomlPath string
+	old      labelmigrate.OldNames
+	keys     labelmigrate.LabelsKeys
+	repo     repoconfig.Repo
+	src      []byte // lighthouse.toml as it is
+	taxPath  string
+	taxSrc   []byte
+	taxNew   []byte
+	tomlNew  []byte
+}
+
 func runLabelsMigrate(cmd *cobra.Command, env labelsEnv, stage string, olds []string, yes bool) error {
 	if !slices.Contains([]string{"all", "files", "forge"}, stage) {
 		return configErr(fmt.Errorf("--stage %q is not all, files or forge", stage))
 	}
+	m, err := readLabelMigration(cmd, env, olds, yes)
+	if err != nil {
+		return err
+	}
+	if stage != "forge" {
+		if err := m.rewriteFiles(); err != nil {
+			return err
+		}
+	}
+	if stage == "files" {
+		return m.writeFiles()
+	}
+	return m.migrateForge(stage == "all")
+}
+
+// readLabelMigration reads the config and the old names; every failure is a config error, exit 2.
+func readLabelMigration(cmd *cobra.Command, env labelsEnv, olds []string, yes bool) (*labelMigration, error) {
 	tomlPath, err := env.TomlPath()
 	if err != nil {
-		return configErr(err)
+		return nil, configErr(err)
 	}
 	old, err := labelmigrate.ReadOldNames(tomlPath)
 	if err != nil {
-		return configErr(err)
+		return nil, configErr(err)
 	}
 	keys, err := labelmigrate.ReadLabelsKeys(tomlPath)
 	if err != nil {
-		return configErr(err)
+		return nil, configErr(err)
 	}
 	if err := applyOld(&old, olds); err != nil {
-		return configErr(err)
+		return nil, configErr(err)
 	}
 	repo, src, err := loadRepoForMigration(tomlPath, old, keys)
 	if err != nil {
-		return configErr(err)
+		return nil, configErr(err)
 	}
-	l := repo.Labels
-	out := cmd.OutOrStdout()
+	return &labelMigration{cmd: cmd, env: env, out: cmd.OutOrStdout(), olds: olds, yes: yes,
+		tomlPath: tomlPath, old: old, keys: keys, repo: repo, src: src}, nil
+}
 
-	var taxPath string
-	var taxSrc, taxNew []byte
-	var tomlNew []byte
-	if stage != "forge" {
-		// Step 4 is read first: a taxonomy file that cannot be read stops everything.
-		if repo.Paths.Labels != "" {
-			taxPath = filepath.Join(repo.Dir, repo.Paths.Labels)
-			if taxSrc, err = os.ReadFile(taxPath); err != nil {
-				return fmt.Errorf("cannot read the taxonomy file: %w", err)
-			}
-			if taxNew, err = labelmigrate.RewriteTaxonomy(taxSrc, old, l.NeedsMind, l.NeedsHands); err != nil {
-				return err
-			}
+// rewriteFiles computes the new taxonomy file and lighthouse.toml, writing nothing.
+func (m *labelMigration) rewriteFiles() error {
+	l := m.repo.Labels
+	var err error
+	// Step 4 is read first: a taxonomy file that cannot be read stops everything.
+	if m.repo.Paths.Labels != "" {
+		m.taxPath = filepath.Join(m.repo.Dir, m.repo.Paths.Labels)
+		if m.taxSrc, err = os.ReadFile(m.taxPath); err != nil {
+			return fmt.Errorf("cannot read the taxonomy file: %w", err)
 		}
-		if tomlNew, err = labelmigrate.RewriteLabelsTableHands(src, l.NeedsMind, derivedHands(keys, l)); err != nil {
+		if m.taxNew, err = labelmigrate.RewriteTaxonomy(m.taxSrc, m.old, l.NeedsMind, l.NeedsHands); err != nil {
 			return err
 		}
 	}
-	writeFiles := func() error {
-		if taxPath != "" && string(taxNew) != string(taxSrc) {
-			if err := writeKeepMode(taxPath, taxNew); err != nil {
-				return err
-			}
-			_, _ = fmt.Fprintf(out, "wrote %s\n", taxPath)
-		}
-		if string(tomlNew) != string(src) {
-			if err := writeKeepMode(tomlPath, tomlNew); err != nil {
-				return err
-			}
-			_, _ = fmt.Fprintf(out, "wrote %s\n", tomlPath)
-		}
-		return nil
-	}
-	if stage == "files" {
-		return writeFiles()
-	}
+	m.tomlNew, err = labelmigrate.RewriteLabelsTableHands(m.src, l.NeedsMind, derivedHands(m.keys, l))
+	return err
+}
 
-	// Forge write phase, from the lock to the end.
-	lockPath, err := tickLockPath(env.Getenv)
+// writeFiles writes the files that changed: the taxonomy file first, then lighthouse.toml.
+func (m *labelMigration) writeFiles() error {
+	if m.taxPath != "" && string(m.taxNew) != string(m.taxSrc) {
+		if err := writeKeepMode(m.taxPath, m.taxNew); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(m.out, "wrote %s\n", m.taxPath)
+	}
+	if string(m.tomlNew) != string(m.src) {
+		if err := writeKeepMode(m.tomlPath, m.tomlNew); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(m.out, "wrote %s\n", m.tomlPath)
+	}
+	return nil
+}
+
+// migrateForge is the forge write phase, from the lock to the end. withFiles writes the files
+// between the first steps and the deletion of the old labels.
+func (m *labelMigration) migrateForge(withFiles bool) error {
+	ctx := m.cmd.Context()
+	lock, err := m.lockPaused()
 	if err != nil {
 		return err
-	}
-	lock, err := flock.TryLock(lockPath)
-	if errors.Is(err, flock.ErrHeld) {
-		return errors.New("tick is running; pause and retry")
-	}
-	if err != nil {
-		return fmt.Errorf("take tick.lock: %w", err)
 	}
 	defer func() { _ = lock.Close() }()
-	pausePath, err := park.PauseFile(env.Getenv)
+	f, err := m.env.Open(ctx, m.repo)
 	if err != nil {
 		return err
 	}
-	if _, paused := park.ReadPause(pausePath, time.Now()); !paused {
-		return errors.New("the tick is not paused: run lighthouse pause first")
-	}
-	f, err := env.Open(cmd.Context(), repo)
+	lookup, err := m.runLookup()
 	if err != nil {
 		return err
 	}
-	runs, haveDB, err := env.Runs(cmd.Context(), repo.Slug)
-	if err != nil {
-		return fmt.Errorf("read runs: %w", err)
-	}
-	for _, r := range runs {
-		if r.State == "open" {
-			return fmt.Errorf("run of #%d is open: wait until it ends or parks", r.Issue)
-		}
-	}
-	var lookup labelmigrate.RunLookup
-	if haveDB {
-		lookup = func(n int) (string, error) {
-			for _, r := range runs {
-				if r.Issue == n {
-					return r.State, nil
-				}
-			}
-			return "", nil
-		}
-	}
-	plan, err := labelmigrate.BuildPlan(cmd.Context(), f, old, l, lookup, repo.Board != nil)
+	plan, err := m.confirmedPlan(f, lookup)
 	if err != nil {
 		return err
-	}
-	if len(plan) == 0 {
-		_, _ = fmt.Fprintln(out, "forge: nothing to do")
-		if !keys.Old && len(olds) == 0 {
-			// Once the files are written the old keys are gone, so the old names are the built-in
-			// defaults; a repo with other names would see nothing to do although the old labels remain.
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: [labels] has no old keys and no --old was given, so the old names are the built-in %s, %s and %s; none of them is on the forge. If the forge still has the old labels under other names, run again with --old needs_shaping=<name> (and needs_decision, needs_testing).\n",
-				old.Shaping, old.Decision, old.Testing)
-		}
-	} else {
-		_, _ = fmt.Fprintf(out, "forge plan, %d steps:\n", len(plan))
-		for _, s := range plan {
-			_, _ = fmt.Fprintf(out, "  %s\n", s)
-		}
-		if !yes && !confirm(cmd.InOrStdin(), out) {
-			return errors.New("aborted: nothing was written")
-		}
-		// Read the forge again: it may have changed since the preview, and the lock holds from here.
-		if plan, err = labelmigrate.BuildPlan(cmd.Context(), f, old, l, lookup, repo.Board != nil); err != nil {
-			return err
-		}
 	}
 	var deletes, rest []labelmigrate.Step
 	for _, s := range plan {
@@ -244,15 +231,100 @@ func runLabelsMigrate(cmd *cobra.Command, env labelsEnv, stage string, olds []st
 		}
 	}
 	// Spec order: steps 1-3, then the files (4, 5), then the old labels go (6).
-	if err := labelmigrate.Execute(cmd.Context(), f, rest, out); err != nil {
+	if err := labelmigrate.Execute(ctx, f, rest, m.out); err != nil {
 		return err
 	}
-	if stage == "all" {
-		if err := writeFiles(); err != nil {
+	if withFiles {
+		if err := m.writeFiles(); err != nil {
 			return err
 		}
 	}
-	return labelmigrate.Execute(cmd.Context(), f, deletes, out)
+	return labelmigrate.Execute(ctx, f, deletes, m.out)
+}
+
+// lockPaused takes tick.lock and checks that the tick is paused; the caller closes the lock.
+func (m *labelMigration) lockPaused() (*os.File, error) {
+	lockPath, err := tickLockPath(m.env.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	lock, err := flock.TryLock(lockPath)
+	if errors.Is(err, flock.ErrHeld) {
+		return nil, errors.New("tick is running; pause and retry")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("take tick.lock: %w", err)
+	}
+	pausePath, err := park.PauseFile(m.env.Getenv)
+	if err == nil {
+		if _, paused := park.ReadPause(pausePath, time.Now()); !paused {
+			err = errors.New("the tick is not paused: run lighthouse pause first")
+		}
+	}
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return lock, nil
+}
+
+// runLookup reads the runs of the repo; an open run stops the migration. Without a database
+// there is no lookup (nil).
+func (m *labelMigration) runLookup() (labelmigrate.RunLookup, error) {
+	runs, haveDB, err := m.env.Runs(m.cmd.Context(), m.repo.Slug)
+	if err != nil {
+		return nil, fmt.Errorf("read runs: %w", err)
+	}
+	for _, r := range runs {
+		if r.State == "open" {
+			return nil, fmt.Errorf("run of #%d is open: wait until it ends or parks", r.Issue)
+		}
+	}
+	if !haveDB {
+		return nil, nil
+	}
+	return func(n int) (string, error) {
+		for _, r := range runs {
+			if r.Issue == n {
+				return r.State, nil
+			}
+		}
+		return "", nil
+	}, nil
+}
+
+// confirmedPlan builds the forge plan, shows it and asks to confirm, then reads the forge again.
+func (m *labelMigration) confirmedPlan(f forge.Forge, lookup labelmigrate.RunLookup) ([]labelmigrate.Step, error) {
+	ctx := m.cmd.Context()
+	plan, err := labelmigrate.BuildPlan(ctx, f, m.old, m.repo.Labels, lookup, m.repo.Board != nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(plan) == 0 {
+		_, _ = fmt.Fprintln(m.out, "forge: nothing to do")
+		m.warnBuiltInOldNames()
+		return plan, nil
+	}
+	_, _ = fmt.Fprintf(m.out, "forge plan, %d steps:\n", len(plan))
+	for _, s := range plan {
+		_, _ = fmt.Fprintf(m.out, "  %s\n", s)
+	}
+	if !m.yes && !confirm(m.cmd.InOrStdin(), m.out) {
+		return nil, errors.New("aborted: nothing was written")
+	}
+	// Read the forge again: it may have changed since the preview, and the lock holds from here.
+	return labelmigrate.BuildPlan(ctx, f, m.old, m.repo.Labels, lookup, m.repo.Board != nil)
+}
+
+// warnBuiltInOldNames says on stderr that a run which found nothing used the built-in old names.
+func (m *labelMigration) warnBuiltInOldNames() {
+	if m.keys.Old || len(m.olds) != 0 {
+		return
+	}
+	// Once the files are written the old keys are gone, so the old names are the built-in
+	// defaults; a repo with other names would see nothing to do although the old labels remain.
+	_, _ = fmt.Fprintf(m.cmd.ErrOrStderr(), "warning: [labels] has no old keys and no --old was given, so the old names are the built-in %s, %s and %s; none of them is on the forge. If the forge still has the old labels under other names, run again with --old needs_shaping=<name> (and needs_decision, needs_testing).\n",
+		m.old.Shaping, m.old.Decision, m.old.Testing)
 }
 
 func confirm(in io.Reader, out io.Writer) bool {

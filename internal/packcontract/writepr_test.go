@@ -187,6 +187,7 @@ var allowlistRows = []struct{ name, row, command string }{
 	{"GIT_LOG_FLAGS", "| `git log`", ""},
 	{"GIT_LOG_VAL", "| `git log`", ""},
 	{"PYTEST_FLAGS", "| `uv run pytest`", ""},
+	{"PYTEST_VAL", "| `uv run pytest`", ""},
 	{"GH_API_VAL", "| `gh api <path>`", ""},
 	{"GH_VIEW_FLAGS", "| `gh issue view`", ""},
 	{"GH_VIEW_VAL", "| `gh issue view`", ""},

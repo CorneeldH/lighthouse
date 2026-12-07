@@ -92,18 +92,9 @@ func (g *repoGather) boardItem(ctx context.Context, n int) (forge.BoardItem, boo
 func (g *repoGather) gatherFacts(ctx context.Context, is forge.Issue, item itemFunc, work func() (workLists, error), full bool) (tri.Facts, error) {
 	f := tri.Facts{Number: is.Number, Title: is.Title, Body: is.Body, Author: is.Author, State: is.State,
 		Labels: is.Labels, UpdatedAt: is.UpdatedAt, Milestone: is.Milestone}
-	comments, err := g.c.Comments(ctx, is.Number)
-	if err != nil {
+	var err error
+	if f.Comments, err = g.readComments(ctx, is.Number); err != nil {
 		return tri.Facts{}, err
-	}
-	for _, c := range comments {
-		ok := c.Author != "" && c.Author == g.login
-		if !ok {
-			if ok, err = g.trust.Trusted(ctx, c.Author); err != nil {
-				return tri.Facts{}, err
-			}
-		}
-		f.Comments = append(f.Comments, tri.Comment{ID: c.ID, Author: c.Author, Body: c.Body, CreatedAt: c.CreatedAt, Trusted: ok})
 	}
 	if f.AuthorTrusted, err = g.trust.Trusted(ctx, is.Author); err != nil {
 		return tri.Facts{}, err
@@ -117,11 +108,7 @@ func (g *repoGather) gatherFacts(ctx context.Context, is forge.Issue, item itemF
 		f.Status, f.Priority = g.boardFields(it)
 	}
 	if full {
-		// Decision 10: the board's blockers for an item of the board, else always the REST
-		// read. An item read on its own (IssueItem) carries no blockers.
-		if _, listed := g.board[is.Number]; listed {
-			f.Blockers = it.BlockedBy
-		} else if f.Blockers, err = g.c.BlockedBy(ctx, is.Number); err != nil {
+		if f.Blockers, err = g.readBlockers(ctx, is.Number, it); err != nil {
 			return tri.Facts{}, err
 		}
 	}
@@ -133,26 +120,64 @@ func (g *repoGather) gatherFacts(ctx context.Context, is forge.Issue, item itemF
 	if !full {
 		return f, nil
 	}
-	logArgs := []string{"origin/" + g.repo.DefaultBranch, "-E", "--grep", "#" + strconv.Itoa(is.Number) + "([^0-9]|$)"}
-	if f.GitLog, err = gitOut(ctx, g.repo.Dir, append([]string{"log", "--oneline"}, logArgs...)...); err != nil {
+	if err := g.readHistory(ctx, is, &f); err != nil {
 		return tri.Facts{}, err
+	}
+	return f, nil
+}
+
+// readComments reads the comments of issue n, each with whether its author is trusted: the
+// login of the gather itself always is.
+func (g *repoGather) readComments(ctx context.Context, n int) ([]tri.Comment, error) {
+	comments, err := g.c.Comments(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+	var out []tri.Comment
+	for _, c := range comments {
+		ok := c.Author != "" && c.Author == g.login
+		if !ok {
+			if ok, err = g.trust.Trusted(ctx, c.Author); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, tri.Comment{ID: c.ID, Author: c.Author, Body: c.Body, CreatedAt: c.CreatedAt, Trusted: ok})
+	}
+	return out, nil
+}
+
+// readBlockers is decision 10: the board's blockers for an item of the board, else always the
+// REST read. An item read on its own (IssueItem) carries no blockers.
+func (g *repoGather) readBlockers(ctx context.Context, n int, it forge.BoardItem) ([]forge.Blocker, error) {
+	if _, listed := g.board[n]; listed {
+		return it.BlockedBy, nil
+	}
+	return g.c.BlockedBy(ctx, n)
+}
+
+// readHistory fills the git log and shas of the issue on the default branch, then its milestone.
+func (g *repoGather) readHistory(ctx context.Context, is forge.Issue, f *tri.Facts) error {
+	logArgs := []string{"origin/" + g.repo.DefaultBranch, "-E", "--grep", "#" + strconv.Itoa(is.Number) + "([^0-9]|$)"}
+	var err error
+	if f.GitLog, err = gitOut(ctx, g.repo.Dir, append([]string{"log", "--oneline"}, logArgs...)...); err != nil {
+		return err
 	}
 	shas, err := gitOut(ctx, g.repo.Dir, append([]string{"log", "--format=%H"}, logArgs...)...)
 	if err != nil {
-		return tri.Facts{}, err
+		return err
 	}
 	f.GitShas = lines(shas)
-	if m := is.Milestone; m != nil {
-		for _, o := range g.open {
-			if o.Number != is.Number && o.Milestone != nil && o.Milestone.Number == m.Number {
-				f.MilestoneOpen = append(f.MilestoneOpen, tri.Ref{Number: o.Number, Title: o.Title})
-			}
-		}
-		if f.MilestoneClosed, err = g.closedIn(ctx, *m); err != nil {
-			return tri.Facts{}, err
+	m := is.Milestone
+	if m == nil {
+		return nil
+	}
+	for _, o := range g.open {
+		if o.Number != is.Number && o.Milestone != nil && o.Milestone.Number == m.Number {
+			f.MilestoneOpen = append(f.MilestoneOpen, tri.Ref{Number: o.Number, Title: o.Title})
 		}
 	}
-	return f, nil
+	f.MilestoneClosed, err = g.closedIn(ctx, *m)
+	return err
 }
 
 // closedIn lists the issues closed in milestone m within tri.ClosedWindow, read once per

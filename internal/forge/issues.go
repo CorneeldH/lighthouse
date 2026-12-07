@@ -231,6 +231,21 @@ func (n ghIssueChange) change() IssueChange {
 		Repo: n.Repository.NameWithOwner, Body: n.Body}
 }
 
+// ghIssueChangesIssue is the issue of an issueChangesQuery answer: each connection is there only
+// while its page is asked for.
+type ghIssueChangesIssue struct {
+	ClosedBy *struct {
+		PageInfo pageInfo        `json:"pageInfo"`
+		Nodes    []ghIssueChange `json:"nodes"`
+	} `json:"closedByPullRequestsReferences"`
+	Timeline *struct {
+		PageInfo pageInfo `json:"pageInfo"`
+		Nodes    []struct {
+			Source ghIssueChange `json:"source"`
+		} `json:"nodes"`
+	} `json:"timelineItems"`
+}
+
 // IssueChanges lists the pull requests that close issue number (closedByPullRequestsReferences)
 // and those that mention it (CROSS_REFERENCED_EVENT), each once. Both connections are followed
 // to their last page; a failing page is an error.
@@ -244,55 +259,68 @@ func (c *GitHub) IssueChanges(ctx context.Context, number int) ([]IssueChange, e
 		"closing": true, "closingAfter": nil, "refs": true, "refsAfter": nil}
 	what := fmt.Sprintf("pull requests of %s#%d", c.Repo, number)
 	for vars["closing"] == true || vars["refs"] == true {
-		var data struct {
-			Repository *struct {
-				Issue *struct {
-					ClosedBy *struct {
-						PageInfo pageInfo        `json:"pageInfo"`
-						Nodes    []ghIssueChange `json:"nodes"`
-					} `json:"closedByPullRequestsReferences"`
-					Timeline *struct {
-						PageInfo pageInfo `json:"pageInfo"`
-						Nodes    []struct {
-							Source ghIssueChange `json:"source"`
-						} `json:"nodes"`
-					} `json:"timelineItems"`
-				} `json:"issue"`
-			} `json:"repository"`
-		}
-		if err := c.graphql(ctx, issueChangesQuery, vars, &data); err != nil {
+		is, err := c.issueChangesPage(ctx, vars, number)
+		if err != nil {
 			return nil, err
 		}
-		if data.Repository == nil || data.Repository.Issue == nil {
-			return nil, fmt.Errorf("forge: issue %s#%d not found", c.Repo, number)
-		}
-		is := data.Repository.Issue
 		if vars["closing"] == true {
-			if is.ClosedBy == nil {
-				return nil, fmt.Errorf("forge: %s: closedByPullRequestsReferences missing from the answer", what)
-			}
-			for _, n := range is.ClosedBy.Nodes {
-				closing = append(closing, n.change())
-			}
-			if err := advance(vars, "closing", what, is.ClosedBy.PageInfo); err != nil {
+			if closing, err = appendClosingChanges(closing, vars, what, is); err != nil {
 				return nil, err
 			}
 		}
 		if vars["refs"] == true {
-			if is.Timeline == nil {
-				return nil, fmt.Errorf("forge: %s: timelineItems missing from the answer", what)
-			}
-			for _, n := range is.Timeline.Nodes {
-				if n.Source.Number != 0 { // the source of a cross-reference can be an issue
-					mentioning = append(mentioning, n.Source.change())
-				}
-			}
-			if err := advance(vars, "refs", what, is.Timeline.PageInfo); err != nil {
+			if mentioning, err = appendMentioningChanges(mentioning, vars, what, is); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return issueChanges(closing, mentioning), nil
+}
+
+// issueChangesPage reads the page of issue number that vars asks for.
+func (c *GitHub) issueChangesPage(ctx context.Context, vars map[string]any, number int) (*ghIssueChangesIssue, error) {
+	var data struct {
+		Repository *struct {
+			Issue *ghIssueChangesIssue `json:"issue"`
+		} `json:"repository"`
+	}
+	if err := c.graphql(ctx, issueChangesQuery, vars, &data); err != nil {
+		return nil, err
+	}
+	if data.Repository == nil || data.Repository.Issue == nil {
+		return nil, fmt.Errorf("forge: issue %s#%d not found", c.Repo, number)
+	}
+	return data.Repository.Issue, nil
+}
+
+// appendClosingChanges adds the closing pull requests of is to closing and moves vars to the next page.
+func appendClosingChanges(closing []IssueChange, vars map[string]any, what string, is *ghIssueChangesIssue) ([]IssueChange, error) {
+	if is.ClosedBy == nil {
+		return nil, fmt.Errorf("forge: %s: closedByPullRequestsReferences missing from the answer", what)
+	}
+	for _, n := range is.ClosedBy.Nodes {
+		closing = append(closing, n.change())
+	}
+	if err := advance(vars, "closing", what, is.ClosedBy.PageInfo); err != nil {
+		return nil, err
+	}
+	return closing, nil
+}
+
+// appendMentioningChanges adds the cross-referencing pull requests of is to mentioning and moves vars to the next page.
+func appendMentioningChanges(mentioning []IssueChange, vars map[string]any, what string, is *ghIssueChangesIssue) ([]IssueChange, error) {
+	if is.Timeline == nil {
+		return nil, fmt.Errorf("forge: %s: timelineItems missing from the answer", what)
+	}
+	for _, n := range is.Timeline.Nodes {
+		if n.Source.Number != 0 { // the source of a cross-reference can be an issue
+			mentioning = append(mentioning, n.Source.change())
+		}
+	}
+	if err := advance(vars, "refs", what, is.Timeline.PageInfo); err != nil {
+		return nil, err
+	}
+	return mentioning, nil
 }
 
 // advance moves the connection that vars[key] includes to its next page, at vars[key+"After"],

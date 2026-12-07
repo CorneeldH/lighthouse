@@ -255,3 +255,39 @@ func TestReadTranscriptLastText(t *testing.T) {
 		}
 	}
 }
+
+// TestReadTranscriptLastTool takes the newest tool_use of the main transcript as "<tool> — <core>":
+// the last block of a line wins, a command is kept whole, a tool without a core field or a block
+// without it is the bare name, and a sidechain line does not count.
+func TestReadTranscriptLastTool(t *testing.T) {
+	cases := []struct {
+		dir, tool, at string
+	}{
+		{"last-tool", "Bash — go test ./...\nsecond line", "2026-10-24T10:02:00Z"},
+		{"last-tool-bash", "Bash — go test ./...", "2026-10-24T10:02:00Z"},
+		{"last-tool-read", "Read — /a/b.go", "2026-10-24T10:02:00Z"},
+		{"last-tool-edit", "Edit — /a/c.go", "2026-10-24T10:02:00Z"},
+		{"last-tool-write", "Write — /a/d.go", "2026-10-24T10:02:00Z"},
+		{"last-tool-grep", "Grep — foo.*bar", "2026-10-24T10:02:00Z"},
+		{"last-tool-glob", "Glob — **/*.go", "2026-10-24T10:02:00Z"},
+		{"last-tool-skill", "Skill — lighthouse-write-pr", "2026-10-24T10:02:00Z"},
+		{"last-tool-agent", "Agent — zoek de bug", "2026-10-24T10:02:00Z"},
+		{"last-tool-other", "TodoWrite", "2026-10-24T10:02:00Z"},
+		{"last-tool-nocore", "Bash", "2026-10-24T10:02:00Z"},
+		{"last-tool-sidechain", "Read — /hoofd.go", "2026-10-24T10:01:00Z"},
+		{"last-tool-none", "", ""},
+	}
+	for _, c := range cases {
+		tr := read(t, c.dir, "s")
+		if tr.LastTool != c.tool {
+			t.Errorf("%s: LastTool = %q, want %q", c.dir, tr.LastTool, c.tool)
+		}
+		var want time.Time
+		if c.at != "" {
+			want = at(t, c.at)
+		}
+		if !tr.LastToolAt.Equal(want) {
+			t.Errorf("%s: LastToolAt = %v, want %v", c.dir, tr.LastToolAt, want)
+		}
+	}
+}

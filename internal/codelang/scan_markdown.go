@@ -77,83 +77,118 @@ func frontmatterUnits(lines []string) ([][]numbered, int) {
 	return units, len(lines) // never closed: all of it was frontmatter
 }
 
+// markdownScanner is the state of scanMarkdown between lines.
+type markdownScanner struct {
+	units         [][]numbered
+	paragraph     []numbered
+	fence         string
+	inList        bool
+	inCode        bool
+	previousBlank bool
+}
+
 // scanMarkdown returns the units of the prose of Markdown source. It is a line scanner, not
 // a parser. Code (fenced or indented blocks, inline code), link targets, URLs and HTML are not
 // language. Frontmatter values, headings, list items, table cells and paragraphs are the units.
 func scanMarkdown(source string) []Unit {
 	lines := splitLines(source)
 	units, start := frontmatterUnits(lines)
-	var paragraph []numbered
-	fence := ""
-	inList, inCode, previousBlank := false, false, true
-	flush := func() {
-		if len(paragraph) > 0 {
-			units = append(units, paragraph)
-		}
-		paragraph = nil
-	}
+	s := &markdownScanner{units: units, previousBlank: true}
 	for index := start; index < len(lines); index++ {
-		line, number := lines[index], index+1
-		blank := trimSpace(line) == ""
-		if fence != "" {
-			if strings.HasPrefix(trimSpace(line), fence) {
-				fence = ""
-			}
-			continue
-		}
-		if inCode {
-			if blank || line[0] == ' ' || line[0] == '\t' {
-				continue
-			}
-			inCode = false
-		}
-		if opening := fenceRE.FindStringSubmatch(line); opening != nil {
-			flush()
-			fence = opening[1]
-			continue
-		}
-		if blank {
-			flush()
-			previousBlank = true
-			continue
-		}
-		if previousBlank && !inList && (strings.HasPrefix(line, "    ") || line[0] == '\t') {
-			inCode = true
-			continue
-		}
-		previousBlank = false
-		item := listItemRE.FindStringSubmatch(line)
-		switch {
-		case headingRE.MatchString(line):
-			flush()
-			units = append(units, []numbered{{number, strings.TrimLeft(line, "#")}})
-			inList = false
-		case item != nil:
-			flush()
-			paragraph = []numbered{{number, item[1]}}
-			inList = true
-		case strings.HasPrefix(strings.TrimLeftFunc(line, isPySpace), "|"):
-			flush()
-			if !tableSeparatorRE.MatchString(line) {
-				for _, cell := range strings.Split(strings.Trim(trimSpace(line), "|"), "|") {
-					if trimSpace(cell) != "" {
-						units = append(units, []numbered{{number, cell}})
-					}
-				}
-			}
-		default:
-			if (line[0] != ' ' && line[0] != '\t') || !inList {
-				inList = false
-			}
-			paragraph = append(paragraph, numbered{number, line})
-		}
+		s.line(lines[index], index+1)
 	}
-	flush()
+	s.flush()
 	var found []Unit
-	for _, u := range units {
+	for _, u := range s.units {
 		if unit, ok := proseUnit(u); ok {
 			found = append(found, unit)
 		}
 	}
 	return found
+}
+
+// flush ends the paragraph.
+func (s *markdownScanner) flush() {
+	if len(s.paragraph) > 0 {
+		s.units = append(s.units, s.paragraph)
+	}
+	s.paragraph = nil
+}
+
+// line reads one line of the body.
+func (s *markdownScanner) line(line string, number int) {
+	blank := trimSpace(line) == ""
+	if s.inCodeBlock(line, blank) {
+		return
+	}
+	if opening := fenceRE.FindStringSubmatch(line); opening != nil {
+		s.flush()
+		s.fence = opening[1]
+		return
+	}
+	if blank {
+		s.flush()
+		s.previousBlank = true
+		return
+	}
+	if s.previousBlank && !s.inList && (strings.HasPrefix(line, "    ") || line[0] == '\t') {
+		s.inCode = true
+		return
+	}
+	s.previousBlank = false
+	s.prose(line, number)
+}
+
+// inCodeBlock reports whether line belongs to a fenced or an indented code block, and ends
+// the block it closes.
+func (s *markdownScanner) inCodeBlock(line string, blank bool) bool {
+	if s.fence != "" {
+		if strings.HasPrefix(trimSpace(line), s.fence) {
+			s.fence = ""
+		}
+		return true
+	}
+	if s.inCode {
+		if blank || line[0] == ' ' || line[0] == '\t' {
+			return true
+		}
+		s.inCode = false
+	}
+	return false
+}
+
+// prose reads a line that is no code and not blank: a heading, a list item, a table row or
+// a paragraph line.
+func (s *markdownScanner) prose(line string, number int) {
+	item := listItemRE.FindStringSubmatch(line)
+	switch {
+	case headingRE.MatchString(line):
+		s.flush()
+		s.units = append(s.units, []numbered{{number, strings.TrimLeft(line, "#")}})
+		s.inList = false
+	case item != nil:
+		s.flush()
+		s.paragraph = []numbered{{number, item[1]}}
+		s.inList = true
+	case strings.HasPrefix(strings.TrimLeftFunc(line, isPySpace), "|"):
+		s.flush()
+		s.tableRow(line, number)
+	default:
+		if (line[0] != ' ' && line[0] != '\t') || !s.inList {
+			s.inList = false
+		}
+		s.paragraph = append(s.paragraph, numbered{number, line})
+	}
+}
+
+// tableRow makes a unit of every cell of a table row that is not the separator.
+func (s *markdownScanner) tableRow(line string, number int) {
+	if tableSeparatorRE.MatchString(line) {
+		return
+	}
+	for _, cell := range strings.Split(strings.Trim(trimSpace(line), "|"), "|") {
+		if trimSpace(cell) != "" {
+			s.units = append(s.units, []numbered{{number, cell}})
+		}
+	}
 }

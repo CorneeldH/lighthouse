@@ -1063,6 +1063,13 @@ func (m *meterWP) Unpushed(_ context.Context, id, mergedHead string) (bool, erro
 	return m.unpushed, m.unpushedErr
 }
 
+func (m *meterWP) Stand(_ context.Context, id string) (GitStand, error) {
+	if id != "w1" {
+		return GitStand{}, fmt.Errorf("unexpected workspace %q", id)
+	}
+	return GitStand{}, nil
+}
+
 // On a node Cleanup takes the steps of self: it stops the own session, then measures git through
 // the GitMeter, never with the local runner.
 func TestCleanupOnNodeRunsSameStepsAsSelf(t *testing.T) {
@@ -1230,5 +1237,27 @@ func TestAdoptSessionsUsesNodeOfRun(t *testing.T) {
 	}
 	if got := rowOf(t, db, r.ID); got.session != "k1" {
 		t.Errorf("session = %q, want k1", got.session)
+	}
+}
+
+// A launch of an investigation run (AcceptOwnWork) takes a workspace with own work like a
+// resume does, but stays a fresh session; without the field the same Prepare fails the run.
+func TestLaunchAcceptOwnWork(t *testing.T) {
+	own := &OwnWorkError{Workspace: Workspace{ID: "w9", Path: testpath.Abs("p", "w9"), Branch: "issue-7"}, Commits: 3}
+	for _, accept := range []bool{true, false} {
+		db := openLeftoverDB(t)
+		run, _ := takeRun(t, db, 7, lcNow)
+		w := &fakeWP{prepareErr: own, spawned: Session{Key: "k1"}}
+		out, _, err := Launch(context.Background(), db, w, run.ID, "issue-7", LaunchSpec{Mode: "start", AcceptOwnWork: accept}, lcNow)
+		if err != nil {
+			t.Fatalf("accept=%v: Launch: %v", accept, err)
+		}
+		got := rowOf(t, db, run.ID)
+		if accept && (out != Accepted || w.spawns != 1 || got.workspace != "w9") {
+			t.Errorf("accept: out = %v, spawns = %d, row = %+v; want Accepted in w9", out, w.spawns, got)
+		}
+		if !accept && (out != NotAccepted || w.spawns != 0 || got.outcome != "start_failed") {
+			t.Errorf("no accept: out = %v, spawns = %d, row = %+v; want NotAccepted, start_failed", out, w.spawns, got)
+		}
 	}
 }

@@ -430,26 +430,7 @@ func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 	var createTitle string
 	create := &cobra.Command{
 		Use: "create --title T [--description-file F]", Short: "Create a milestone; prints its number", Args: forgeArgs(0),
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := requireTitle(cmd, createTitle); err != nil {
-				return err
-			}
-			desc := ""
-			if cmd.Flags().Changed("description-file") {
-				var err error
-				if desc, err = readBodyFile(cmd, "description-file"); err != nil {
-					return err
-				}
-			}
-			return env.write(cmd, func(f forge.Forge) error {
-				m, err := f.CreateMilestone(cmd.Context(), createTitle, desc)
-				if err != nil {
-					return err
-				}
-				_, err = fmt.Fprintf(env.stdout(cmd), "%d\n", m.Number)
-				return err
-			})
-		},
+		RunE: func(cmd *cobra.Command, _ []string) error { return runMilestoneCreate(env, cmd, createTitle) },
 	}
 	create.Flags().StringVar(&createTitle, "title", "", "the title (required)")
 	create.Flags().String("description-file", "", "file with the description")
@@ -458,43 +439,82 @@ func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 	edit := &cobra.Command{
 		Use: "edit <title> [--title T] [--description-file F] [--state open|closed]", Short: "Edit the milestone with this title", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var title, desc, state *string
-			if cmd.Flags().Changed("state") {
-				if newState != "open" && newState != "closed" {
-					return forgeUsage(cmd, fmt.Sprintf("--state %q is not open or closed", newState))
-				}
-				state = &newState
-			}
-			if cmd.Flags().Changed("title") {
-				if err := requireTitle(cmd, newTitle); err != nil {
-					return err
-				}
-				title = &newTitle
-			}
-			if cmd.Flags().Changed("description-file") {
-				d, err := readBodyFile(cmd, "description-file")
-				if err != nil {
-					return err
-				}
-				desc = &d
-			}
-			if title == nil && desc == nil && state == nil {
-				return forgeUsage(cmd, "nothing to change: give --title, --description-file or --state")
-			}
-			return env.write(cmd, func(f forge.Forge) error {
-				m, err := milestoneByTitle(cmd, f, args[0])
-				if err != nil {
-					return err
-				}
-				_, err = f.EditMilestone(cmd.Context(), m.Number, title, desc, state)
-				return err
-			})
+			return runMilestoneEdit(env, cmd, args[0], newTitle, newState)
 		},
 	}
 	edit.Flags().StringVar(&newTitle, "title", "", "the new title")
 	edit.Flags().String("description-file", "", "file with the new description")
 	edit.Flags().StringVar(&newState, "state", "", "open or closed")
 	return []*cobra.Command{create, edit}
+}
+
+// runMilestoneCreate is `milestone create`: the title is required, the description comes from the file.
+func runMilestoneCreate(env *forgeEnv, cmd *cobra.Command, title string) error {
+	if err := requireTitle(cmd, title); err != nil {
+		return err
+	}
+	desc := ""
+	if cmd.Flags().Changed("description-file") {
+		var err error
+		if desc, err = readBodyFile(cmd, "description-file"); err != nil {
+			return err
+		}
+	}
+	return env.write(cmd, func(f forge.Forge) error {
+		m, err := f.CreateMilestone(cmd.Context(), title, desc)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(env.stdout(cmd), "%d\n", m.Number)
+		return err
+	})
+}
+
+// milestoneEdits are the fields `milestone edit` changes; nil is a field that stays as it is.
+type milestoneEdits struct{ title, desc, state *string }
+
+// readMilestoneEdits validates the flags that were given, in the order state, title, description.
+func readMilestoneEdits(cmd *cobra.Command, newTitle, newState string) (milestoneEdits, error) {
+	var e milestoneEdits
+	if cmd.Flags().Changed("state") {
+		if newState != "open" && newState != "closed" {
+			return e, forgeUsage(cmd, fmt.Sprintf("--state %q is not open or closed", newState))
+		}
+		e.state = &newState
+	}
+	if cmd.Flags().Changed("title") {
+		if err := requireTitle(cmd, newTitle); err != nil {
+			return e, err
+		}
+		e.title = &newTitle
+	}
+	if cmd.Flags().Changed("description-file") {
+		d, err := readBodyFile(cmd, "description-file")
+		if err != nil {
+			return e, err
+		}
+		e.desc = &d
+	}
+	if e.title == nil && e.desc == nil && e.state == nil {
+		return e, forgeUsage(cmd, "nothing to change: give --title, --description-file or --state")
+	}
+	return e, nil
+}
+
+// runMilestoneEdit is `milestone edit <title>`: the flags are checked before the forge is touched.
+func runMilestoneEdit(env *forgeEnv, cmd *cobra.Command, name, newTitle, newState string) error {
+	e, err := readMilestoneEdits(cmd, newTitle, newState)
+	if err != nil {
+		return err
+	}
+	return env.write(cmd, func(f forge.Forge) error {
+		m, err := milestoneByTitle(cmd, f, name)
+		if err != nil {
+			return err
+		}
+		_, err = f.EditMilestone(cmd.Context(), m.Number, e.title, e.desc, e.state)
+		return err
+	})
 }
 
 var labelColorRE = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
