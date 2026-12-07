@@ -60,25 +60,7 @@ func TestFreshDatabaseTwoProcesses(t *testing.T) {
 			path := filepath.Join(dir, "l.db")
 			goFile := filepath.Join(dir, "go")
 
-			var cmds []*exec.Cmd
-			var stderrs []*bytes.Buffer
-			for range 2 {
-				cmd := exec.Command(os.Args[0], "-test.run=^TestHelperOpenShared$")
-				// atexit_sleep_ms=0: a -race child otherwise sleeps 1s at exit.
-				cmd.Env = append(os.Environ(),
-					"GORACE=atexit_sleep_ms=0",
-					helperEnv+"=open",
-					helperDB+"="+path,
-					helperGo+"="+goFile,
-				)
-				var stderr bytes.Buffer
-				cmd.Stderr = &stderr
-				if err := cmd.Start(); err != nil {
-					t.Fatalf("start helper: %v", err)
-				}
-				cmds = append(cmds, cmd)
-				stderrs = append(stderrs, &stderr)
-			}
+			cmds, stderrs := startOpenSharedHelpers(t, path, goFile)
 			if err := os.WriteFile(goFile, nil, 0o600); err != nil {
 				t.Fatalf("write go file: %v", err)
 			}
@@ -91,21 +73,51 @@ func TestFreshDatabaseTwoProcesses(t *testing.T) {
 				return
 			}
 
-			db, err := sql.Open("sqlite", dsn(path))
-			if err != nil {
-				t.Fatalf("sql.Open: %v", err)
-			}
-			defer func() { _ = db.Close() }()
-			if v := userVersion(t, db); v != len(list) {
-				t.Errorf("user_version = %d, want %d", v, len(list))
-			}
-			var created int
-			if err := db.QueryRow(`SELECT count(*) FROM meta WHERE key = 'created_at'`).Scan(&created); err != nil {
-				t.Fatalf("count created_at: %v", err)
-			}
-			if created != 1 {
-				t.Errorf("created_at rows = %d, want 1", created)
-			}
+			assertFreshDatabase(t, path, len(list))
 		})
+	}
+}
+
+// startOpenSharedHelpers starts two helper processes that wait for goFile before they open path.
+func startOpenSharedHelpers(t *testing.T, path, goFile string) ([]*exec.Cmd, []*bytes.Buffer) {
+	t.Helper()
+	var cmds []*exec.Cmd
+	var stderrs []*bytes.Buffer
+	for range 2 {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestHelperOpenShared$")
+		// atexit_sleep_ms=0: a -race child otherwise sleeps 1s at exit.
+		cmd.Env = append(os.Environ(),
+			"GORACE=atexit_sleep_ms=0",
+			helperEnv+"=open",
+			helperDB+"="+path,
+			helperGo+"="+goFile,
+		)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("start helper: %v", err)
+		}
+		cmds = append(cmds, cmd)
+		stderrs = append(stderrs, &stderr)
+	}
+	return cmds, stderrs
+}
+
+func assertFreshDatabase(t *testing.T, path string, wantVersion int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", dsn(path))
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if v := userVersion(t, db); v != wantVersion {
+		t.Errorf("user_version = %d, want %d", v, wantVersion)
+	}
+	var created int
+	if err := db.QueryRow(`SELECT count(*) FROM meta WHERE key = 'created_at'`).Scan(&created); err != nil {
+		t.Fatalf("count created_at: %v", err)
+	}
+	if created != 1 {
+		t.Errorf("created_at rows = %d, want 1", created)
 	}
 }
