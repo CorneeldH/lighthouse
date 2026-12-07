@@ -1,0 +1,179 @@
+# Complexiteitsgrens: een harde grens en een teller
+
+`lighthouse complexity` meet de complexiteit van elke functie en houdt twee regels af. Een functie
+boven de **harde grens** is rood. Het **aantal** functies boven de lage drempel mag niet stijgen. Dat
+aantal heet de teller.
+
+```
+lighthouse complexity check|show|tighten [--lang go|node]...
+```
+
+Zonder `--lang` meet het commando de taalpacks uit `.lighthouse/manifest.toml`: `go` als `go`,
+`node` en `expo` als `node`. Met `--lang` alleen die taal. Het commando raakt de config van de
+adopter niet aan: er komt geen `.golangci.yml` of `eslint.config.*` bij.
+
+## De norm
+
+| | Cyclomatisch | Cognitief |
+|---|---|---|
+| Harde grens: een functie erboven is rood | 20 | 25 |
+| Teller: het aantal functies erboven mag niet stijgen | 10 | 15 |
+
+Gelijk aan de grens is groen. Alleen een score strikt erboven telt.
+
+De harde grens werkt per functie en geldt altijd. De teller werkt per taal en vergelijkt het aantal
+met de [baseline](#de-baseline). Zo mag bestaande schuld blijven staan, maar groeit hij niet.
+
+## De drie subcommando's
+
+### `check`
+
+`check` controleert de harde grens en de teller. Elke bevinding is één regel op stdout:
+
+```
+<bestand>:<regel>: <ID> <functie> — <as> <score> > <grens>
+```
+
+`<ID>` is `hard-cyclomatic`, `hard-cognitive` of `counter-rise`. `check` toont hoogstens 20 harde
+bevindingen, en daarna `… and N more`.
+
+Bij `counter-rise` wijst `<bestand>:<regel>` naar de sleutel in `complexity-baseline.toml`. De
+functienaam is dan `<taal>.<sleutel>`, bijvoorbeeld `go.cognitive_over_15`. Is het aantal lager
+dan de baseline, dan volgt een hint: `go.cognitive_over_15 dropped from 5 to 3: run lighthouse
+complexity tighten`.
+
+Ontbreekt de baseline of de sectie van een taal, dan controleert `check` toch de harde grens. Alleen
+de teller slaat over, met `no baseline for <taal>: run lighthouse complexity tighten --init`.
+
+### `show`
+
+`show` oordeelt niet. Het print per taal en as het aantal, met de baseline erbij, en daarna de
+functies boven de harde grens:
+
+```
+go cyclomatic_over_10 = 4 (baseline 6)
+go cognitive_over_15 = 2 (baseline 2)
+```
+
+Een as die niet te meten is, heet `<taal> <sleutel> not measurable`.
+
+### `tighten`
+
+`tighten` verlaagt de baseline naar de gemeten aantallen. Het verhoogt nooit. Per verlaagde waarde
+print het `go.cognitive_over_15 lowered from 5 to 3`. Staat een teller boven de baseline, dan is het
+resultaat rood en schrijft `tighten` niets. Is een actieve taal niet volledig meetbaar, dan blijft
+het bestand zoals het is.
+
+`tighten --init` schrijft de baseline voor het eerst, uit de gemeten aantallen, en print
+`wrote complexity-baseline.toml`. De secties van talen die niet actief zijn, blijven staan.
+
+## Exitcodes
+
+| Uitkomst | Exitcode |
+|---|---|
+| groen | `0` |
+| rood: een functie boven de harde grens, of een teller boven de baseline | `1` |
+| `COULD NOT CHECK`, met de reden op stderr | `3` |
+
+`3` geldt ook voor een gebruiks- of configfout: een onbekend subcommando, een onbekende `--lang`,
+een extra argument of een kapotte baseline. Rood wint: is één as rood en een andere niet meetbaar,
+dan is het resultaat exit `1`. De niet meetbare as staat dan toch op stderr.
+
+## De baseline
+
+De baseline is `complexity-baseline.toml` in de root van de repo. Per actieve taal staat er één
+sectie, met precies twee sleutels:
+
+```toml
+# Maintained by "lighthouse complexity tighten": values may only go down.
+# Per language: the number of functions above the counter threshold.
+
+[go]
+cyclomatic_over_10 = 0
+cognitive_over_15 = 0
+
+[node]
+cyclomatic_over_10 = 0
+cognitive_over_15 = 0
+```
+
+De lader is strikt en faalt dicht. Een onbekende sectie (`[golang]`), een onbekende sleutel, een
+ontbrekende sleutel, een waarde die geen geheel getal is en een negatief getal geven alle exit `3`,
+met de naam van de sleutel. Een typo als `cognitive_over15` wordt dus nooit stil genegeerd.
+
+Je verlaagt de baseline met `lighthouse complexity tighten`. Een waarde met de hand verhogen is
+mogelijk, maar het staat in de diff van de PR en dus in de review.
+
+## Waarom `//nolint` en ignore-directives niet werken
+
+De grens is geen uitweg per functie. Een kale `//nolint`, ooit voor een andere linter geschreven,
+zou de grens ongemerkt verbergen. Daarom meet `lighthouse complexity` buiten golangci-lint om.
+
+- **Go.** `lighthouse complexity` parst met `go/parser` zonder `parser.ParseComments`. `//nolint`,
+  `//gocyclo:ignore` en `//gocognit:ignore` zijn dan niet eens zichtbaar. Een functie met zo'n
+  regel erboven telt gewoon mee.
+- **Node.** De meting draait eslint met `--no-inline-config`. Een `eslint-disable` heeft geen effect.
+  Een ignore in de eslint-config, zoals `globalIgnores(['src/api/**'])` voor gegenereerde code, blijft
+  wel gelden. Die staat zichtbaar in de repo en in de review.
+
+Wat wel telt:
+
+- Alle `.go`-bestanden die git volgt, ook testcode en bestanden achter een build-tag.
+- Niet: een pad met een segment `testdata`, `node_modules` of `vendor`.
+
+## Node: eslint en de plugin
+
+De cyclomatische as meet de eslint-regel `complexity`. De cognitieve as meet
+`sonarjs/cognitive-complexity` uit `eslint-plugin-sonarjs`. De meting draait per Node-root:
+
+```
+npx --no-install eslint --no-inline-config --plugin sonarjs --rule 'complexity: [error, 10]' --rule 'sonarjs/cognitive-complexity: [error, 15]' --format json .
+```
+
+De config van de adopter blijft gelden, dus zijn parser (TypeScript, JSX) en zijn ignores ook. Het
+commando leest alleen de twee genoemde regels uit de JSON.
+
+Een Node-root die niet te meten is, geeft nooit een stil groen:
+
+- Geen `node_modules/eslint`: `COULD NOT CHECK`, met de hint `npm ci`.
+- `eslint-plugin-sonarjs` niet exact gepind in `package.json`: de cyclomatische as meet door, de
+  cognitieve as is `COULD NOT CHECK`.
+
+Pin de plugin exact, zonder `^` of `~`, als devDependency van de adopter.
+
+## De licentie van sonarjs
+
+`eslint-plugin-sonarjs` heeft de licentie LGPL-3.0-only. De toets voor de licentie:
+
+- De plugin is een devDependency van de adopter. Lighthouse levert er niets van uit.
+- Lighthouse linkt er niet tegen. Het roept `eslint` aan als los proces.
+- De LGPL legt daarom lighthouse en de adopter geen plicht op. De adopter gebruikt de plugin, net als
+  elke andere devDependency, zonder haar te wijzigen of mee te leveren.
+
+De Go-libraries `github.com/fzipp/gocyclo` (BSD-3-Clause) en `github.com/uudashr/gocognit` (MIT)
+zitten in het lighthouse-binary. Ze zijn gepind in `go.mod`.
+
+## De CI-stap voor een adopter
+
+Draai het commando in CI, zodat een rode meting de PR blokkeert:
+
+```yaml
+- run: lighthouse complexity check
+```
+
+Het binary moet in de job geïnstalleerd zijn. Heeft de repo een Node-pack, dan draait `npm ci`
+eerst, anders is de uitkomst `COULD NOT CHECK` en dus exit `3`.
+
+## Beginnen met schuld
+
+Een repo met bestaande complexe functies begint zo:
+
+1. Draai `lighthouse complexity show`. Dat toont de aantallen en de functies boven de harde grens.
+2. Draai `lighthouse complexity tighten --init`. Dat schrijft `complexity-baseline.toml` uit de
+   gemeten aantallen. Commit het bestand.
+3. Los de functies boven de harde grens op. Zolang er één staat, is `check` rood (`hard-cyclomatic`
+   of `hard-cognitive`). Het baselinebestand verbergt die functies niet.
+4. Verlaag de baseline na elke opruiming met `lighthouse complexity tighten`.
+
+Los een te complexe functie op door een beslissing achter een eigen type of functie te verbergen,
+met een eigen test. Knip haar niet in stukken die alleen samen te begrijpen zijn.

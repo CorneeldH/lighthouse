@@ -39,6 +39,7 @@ Every row is a command that runs in this repository.
 | Lints at zero | `golangci-lint run ./...` | rc 0 |
 | Tests green, shuffled and race-free | `go test -race -shuffle=on ./...` | rc 0, naming `-race` |
 | The test gate is green | `bash -c "$(lighthouse config test_gate.command)"` | rc 0 |
+| Complexity at the limit | `lighthouse complexity check` | rc 0 |
 
 Row 1 runs over `git ls-files` and not over `.`: from the main checkout, `gofmt -l .` also walks
 into the worktree root (`lighthouse config worktree.root`) when that is inside the repo. The `-r` keeps `xargs` from starting `gofmt` without files, where it
@@ -120,8 +121,8 @@ The norm is in `lighthouse-test-standard`; these are the Go tools for it.
 
 When a function grows too complex to follow, solve it by hiding a decision behind a type or a
 function of its own, with its own test, not by chopping it into pieces that can only be
-understood together. This section gives the norm, not a number: whether `gocyclo` or `gocognit`
-measure it depends on the project's `.golangci.yml`.
+understood together. The limit is 20 cyclomatic and 25 cognitive, measured by
+`lighthouse complexity check`, and `//nolint` does not help: it parses without comments.
 
 - ✅ replacing a `switch` over message types with a map of handlers, or lifting the parsing into
   a pure function with its own table-driven test, so the caller reads one line · ❌
