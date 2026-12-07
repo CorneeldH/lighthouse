@@ -48,8 +48,10 @@ Een helper die zelf boven de grens uitkomt telt als open bevinding: splits verde
 
 **Bestanden:** geen in de repo (alleen `/tmp/complexity.yml`).
 
+- [ ] **Stap 0:** `origin/main` is verder dan deze branch (o.a. #711 herschrijft `decide.go` en `apply.go` in `internal/dispatch`). Draai `git fetch origin && git merge origin/main` (branch staat nog niet op origin of is gepusht: merge, geen rebase) en los conflicten op vóór enige meting. Alle regelnummers en functienamen hieronder zijn indicatief; vanaf hier is de actuele meting de werklijst.
 - [ ] **Stap 1:** schrijf `/tmp/complexity.yml` met de inhoud uit het issue (versie 2, `run.build-tags: [e2e, canary]`, alleen `gocyclo` min-complexity 20 en `gocognit` min-complexity 25, `max-issues-per-linter: 0`, `max-same-issues: 0`).
-- [ ] **Stap 2:** draai het meetcommando uit het issue over de 10 packages. Verwacht: 40 bevindingen, overeenkomend met de tabel in het issue. Wijkt het aantal af (regelnummers kunnen verschoven zijn), gebruik dan de actuele uitvoer als werklijst.
+- [ ] **Stap 2:** draai het meetcommando uit het issue over de 10 packages. Verwacht: ongeveer 40 bevindingen; het issue noemt er 40, maar op HEAD vóór de merge waren het er 45 (o.a. `(applier).apply`, `(applier).finishScheduled`, `TestApplyScheduledStart`, `(*Job).Check` in archscan, `TestReviewRunLinkAndFindingLink`) en na de merge wijzigen namen (bijv. `decideIssue` is `(issueCtx).rules`, `handoff` is `(issueCtx).judgeHandoff`). Elke bevinding van de actuele uitvoer die in de 10 packages valt hoort bij de taak van zijn package, ook als hij niet in de takenlijst staat; zet hem in de voor-meting van die taak. Na een cognitieve fix kan een cyclomatische bevinding op dezelfde regel zichtbaar worden (golangci-lint ontdubbelt per regel): meet na elke fix opnieuw.
+- [ ] **Stap 3:** `lighthouse imports check` kan exit 3 geven (`COULD NOT CHECK`, bijv. `node_modules` in `web` ontbreekt); dat is niet groen. Draai dan `npm ci --prefix web` en herhaal.
 
 ### Taak 1: `internal/scheduled/{archscan,maprefresh,reflect}` — `parse`
 
@@ -59,7 +61,7 @@ Een helper die zelf boven de grens uitkomt telt als open bevinding: splits verde
 
 **Aanpak:** de drie functies delen een skelet (`defaults()`, `errs`, `bad`, `known`-sleutels, `str`/`num`-closures, `errors.Join`). Til de closures per package naar package-level helpers; behoud de per-package verschillen. Precedent: `config.validate()` in maprefresh (`params.go:176`) en `strList` in archscan (`params.go:30-53`); gebruik `strList`-achtige lijsthelpers ook in maprefresh en reflect.
 
-- [ ] **Stap 1:** schrijf `internal/scheduled/maprefresh/params_test.go` met karakteriseringstests voor defaults, onbekende sleutel, lege string (`allowEmpty`), `num` buiten bereik (bovengrens 1_000_000 in de foutmelding), `tools`, `max_runtime`. Draai op ongewijzigde code: `go test ./internal/scheduled/maprefresh/ -run Params -v` → PASS.
+- [ ] **Stap 1:** schrijf `internal/scheduled/maprefresh/params_test.go` met karakteriseringstests voor defaults, onbekende sleutel, lege string (`allowEmpty`), `num` buiten bereik (bovengrens 1_000_000 in de foutmelding), `tools`, `max_runtime_fast` en `max_runtime_full` (`max_runtime` bestaat niet; zie `params.go:56-57`, `168-169`). Draai op ongewijzigde code: `go test ./internal/scheduled/maprefresh/ -run Params -v` → PASS.
 - [ ] **Stap 2:** commit `test(maprefresh): params-gedrag vastleggen`.
 - [ ] **Stap 3:** refactor `parse` per package (drie commits, `refactor(<package>): parse in helpers splitsen`).
 - [ ] **Stap 4:** `go test -race ./internal/scheduled/archscan/ ./internal/scheduled/maprefresh/ ./internal/scheduled/reflect/` → PASS; meting voor `parse` nul.
@@ -123,5 +125,5 @@ Een helper die zelf boven de grens uitkomt telt als open bevinding: splits verde
 **Bestanden:** `changelog.d/refactor-complexiteitsschuld-2-6.md` (nieuw); documentatie alleen als een bestaand doc naar een gewijzigd gedrag of bestandsstructuur verwijst (`grep -rn` op de gewijzigde functienamen in `docs/`).
 
 - [ ] **Stap 1:** fragment met front matter `type: internal` en één Nederlandse zin: functies in dispatch, telemetry, scheduled en pusher onder de complexiteitsgrens gebracht, gedrag ongewijzigd (zelfde vorm als `changelog.d/fix-evidence-pytest-selectie.md`).
-- [ ] **Stap 2:** acceptatiecontrole: meetcommando over de 10 packages → nul bevindingen; `golangci-lint run ./...` met de bestaande config → nul; `lighthouse gate go` (of `[test_gate] command`) groen; `lighthouse imports check` groen; `git diff --stat origin/main` raakt alleen de 10 packages, `changelog.d/` en dit plan; `git diff origin/main | grep -n "nolint"` leeg.
+- [ ] **Stap 2:** acceptatiecontrole: meetcommando over de 10 packages → nul bevindingen; `golangci-lint run ./...` met de bestaande config → nul; `lighthouse gate go -- go test -race` (of de volledige `[test_gate] command`) groen; `lighthouse gate go` zonder `-- CMD` is geen geldige vorm (exit 3, `COULD NOT CHECK`); `lighthouse imports check` groen; `git diff --stat origin/main...HEAD` (drie punten, na de merge van Taak 0) raakt alleen de 10 packages, `changelog.d/` en dit plan; `git diff origin/main...HEAD | grep -nE "nolint|^\+(//go:build|// \+build)"` leeg (geen nieuwe `nolint` en geen nieuwe build-tag).
 - [ ] **Stap 3:** commit `docs(changelog): fragment complexiteitsschuld 2/6`; daarna `/lighthouse-write-pr`.
