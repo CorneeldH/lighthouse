@@ -141,7 +141,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-review-spec/reviewer-prompt.md"
 package = "core"
 version = "dev"
-sha256 = "97ce9c7e0f4b435fdc14c0aa7b98d4b9f63503d302513c5ad870a5025ab2fa66"
+sha256 = "e3cc35db1b49bd5062a572873ccccb75cb7c7e6bf4d3848b2c0f27047b88bc52"
 
 [[unit]]
 kind = "file"
@@ -617,7 +617,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-review-spec/reviewer-prompt.md"
 package = "core"
 version = "dev"
-sha256 = "97ce9c7e0f4b435fdc14c0aa7b98d4b9f63503d302513c5ad870a5025ab2fa66"
+sha256 = "e3cc35db1b49bd5062a572873ccccb75cb7c7e6bf4d3848b2c0f27047b88bc52"
 
 [[unit]]
 kind = "file"
