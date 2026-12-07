@@ -96,25 +96,7 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 	if err != nil {
 		return &exitError{code: 2, err: fmt.Errorf("triage: %w", err)}
 	}
-	failed := false
-	var repos []triageRepo
-	for _, l := range loaded {
-		if l.err != nil {
-			failed = true
-			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", l.path, oneLine(l.err))
-			continue
-		}
-		if l.enabled {
-			repos = append(repos, l)
-		}
-	}
-	for _, ref := range opts.Issues {
-		// An enabled repo whose forge failed to open is there: it got its skip line above.
-		if !slices.ContainsFunc(loaded, func(e triageRepo) bool { return e.enabled && e.repo.Slug == ref.Repo }) {
-			failed = true
-			_, _ = fmt.Fprintf(errOut, "lighthouse: triage %s#%d: no repo %s with [controller.triage] in [dispatch] repos\n", ref.Repo, ref.Number, ref.Repo)
-		}
-	}
+	repos, failed := selectTriageRepos(loaded, opts, errOut)
 	if len(repos) == 0 {
 		if failed {
 			return &exitError{code: 2}
@@ -138,12 +120,7 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 	}
 	defer func() { _ = st.Close() }()
 
-	r := &round{env: env, opts: opts, cfg: cfg, db: st, out: out, errOut: errOut}
-	if r.env.Judge == nil {
-		r.env.Judge = func(ctx context.Context, dir, prompt string, cfg judgeConfig) ([]byte, error) {
-			return execJudge(ctx, dir, prompt, cfg, triageSpec)
-		}
-	}
+	r := newRound(env, opts, cfg, st, out, errOut)
 	for _, e := range repos {
 		if r.repo(ctx, e.path, e.repo, e.rf) {
 			failed = true
@@ -156,6 +133,40 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 		return &exitError{code: 2}
 	}
 	return nil
+}
+
+// newRound makes the round; without a Judge in env it runs the judge command of triageSpec.
+func newRound(env triageEnv, opts triageOpts, cfg hostconfig.Dispatch, st *store.Store, out, errOut io.Writer) *round {
+	r := &round{env: env, opts: opts, cfg: cfg, db: st, out: out, errOut: errOut}
+	if r.env.Judge == nil {
+		r.env.Judge = func(ctx context.Context, dir, prompt string, cfg judgeConfig) ([]byte, error) {
+			return execJudge(ctx, dir, prompt, cfg, triageSpec)
+		}
+	}
+	return r
+}
+
+// selectTriageRepos keeps the enabled repos of loaded. A repo that did not load, or whose forge
+// did not open, is a skip line; so is an --issue that names no enabled repo. Both set failed.
+func selectTriageRepos(loaded []triageRepo, opts triageOpts, errOut io.Writer) (repos []triageRepo, failed bool) {
+	for _, l := range loaded {
+		if l.err != nil {
+			failed = true
+			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", l.path, oneLine(l.err))
+			continue
+		}
+		if l.enabled {
+			repos = append(repos, l)
+		}
+	}
+	for _, ref := range opts.Issues {
+		// An enabled repo whose forge failed to open is there: it got its skip line above.
+		if !slices.ContainsFunc(loaded, func(e triageRepo) bool { return e.enabled && e.repo.Slug == ref.Repo }) {
+			failed = true
+			_, _ = fmt.Fprintf(errOut, "lighthouse: triage %s#%d: no repo %s with [controller.triage] in [dispatch] repos\n", ref.Repo, ref.Number, ref.Repo)
+		}
+	}
+	return repos, failed
 }
 
 // triageRepo is a repo of [dispatch] repos in a round: enabled when it has [controller.triage]
@@ -377,6 +388,29 @@ func boardReady(repo repoconfig.Repo) error {
 // reject is not read further. Running work and gather failures get their line.
 func (r *round) candidates(ctx context.Context, g *repoGather, n *counts) []tri.Facts {
 	slug := g.repo.Slug
+	issues := r.candidateIssues(ctx, g, n)
+	var out []tri.Facts
+	item := func(n int) (forge.BoardItem, bool, error) { return g.boardItem(ctx, n) }
+	work := func() (workLists, error) { return g.work, nil }
+	for _, is := range issues {
+		f, err := g.gatherFacts(ctx, is, item, work, true)
+		if err != nil {
+			r.issueError(slug, is.Number, "gather", err, n)
+			continue
+		}
+		if len(r.opts.Issues) == 0 && !r.passesFilter(g, f, n) {
+			continue
+		}
+		n.candidates++
+		out = append(out, f)
+	}
+	return out
+}
+
+// candidateIssues are the issues to gather: the --issue issues of the repo, or the open issues
+// that the cheap rules (milestone, status) do not reject.
+func (r *round) candidateIssues(ctx context.Context, g *repoGather, n *counts) []forge.Issue {
+	slug := g.repo.Slug
 	var issues []forge.Issue
 	if len(r.opts.Issues) > 0 {
 		for _, ref := range r.opts.Issues {
@@ -390,46 +424,36 @@ func (r *round) candidates(ctx context.Context, g *repoGather, n *counts) []tri.
 			}
 			issues = append(issues, is)
 		}
-	} else {
-		for _, is := range g.open {
-			pre := tri.Facts{State: is.State, Milestone: is.Milestone}
-			if it, ok := g.board[is.Number]; ok {
-				pre.Status, _ = g.boardFields(it)
-			}
-			if s := tri.Candidate(pre, *g.repo.Triage, g.repo.Labels); s == tri.SkipMilestone || s == tri.SkipStatus {
-				continue
-			}
-			issues = append(issues, is)
-		}
+		return issues
 	}
-	var out []tri.Facts
-	item := func(n int) (forge.BoardItem, bool, error) { return g.boardItem(ctx, n) }
-	work := func() (workLists, error) { return g.work, nil }
-	for _, is := range issues {
-		f, err := g.gatherFacts(ctx, is, item, work, true)
-		if err != nil {
-			r.issueError(slug, is.Number, "gather", err, n)
+	for _, is := range g.open {
+		pre := tri.Facts{State: is.State, Milestone: is.Milestone}
+		if it, ok := g.board[is.Number]; ok {
+			pre.Status, _ = g.boardFields(it)
+		}
+		if s := tri.Candidate(pre, *g.repo.Triage, g.repo.Labels); s == tri.SkipMilestone || s == tri.SkipStatus {
 			continue
 		}
-		if len(r.opts.Issues) == 0 {
-			switch tri.Candidate(f, *g.repo.Triage, g.repo.Labels) {
-			case tri.SkipNone:
-			case tri.SkipWork:
-				n.work++
-				_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: running work: %s\n", slug, f.Number, strings.Join(f.Work, ", "))
-				continue
-			case tri.SkipArchived:
-				n.skipped++
-				_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: archived board item, skipped\n", slug, f.Number)
-				continue
-			default:
-				continue
-			}
-		}
-		n.candidates++
-		out = append(out, f)
+		issues = append(issues, is)
 	}
-	return out
+	return issues
+}
+
+// passesFilter applies the candidate rules to the gathered facts of f; running work and an
+// archived board item get their line and count.
+func (r *round) passesFilter(g *repoGather, f tri.Facts, n *counts) bool {
+	slug := g.repo.Slug
+	switch tri.Candidate(f, *g.repo.Triage, g.repo.Labels) {
+	case tri.SkipNone:
+		return true
+	case tri.SkipWork:
+		n.work++
+		_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: running work: %s\n", slug, f.Number, strings.Join(f.Work, ", "))
+	case tri.SkipArchived:
+		n.skipped++
+		_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: archived board item, skipped\n", slug, f.Number)
+	}
+	return false
 }
 
 func (r *round) issueError(slug string, number int, step string, err error, n *counts) {

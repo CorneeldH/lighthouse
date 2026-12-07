@@ -215,13 +215,7 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	if err != nil {
 		return fmt.Errorf("tick: %w", err)
 	}
-	if len(cfg.Repos) == 0 {
-		if env.HostToml == "" {
-			_, _ = fmt.Fprintln(errOut, "lighthouse: no host.toml: no repos to check")
-		} else {
-			_, _ = fmt.Fprintf(errOut, "lighthouse: no repos in [dispatch] of %s\n", env.HostToml)
-		}
-	}
+	warnNoRepos(env, cfg, errOut)
 	if dbPath == "" {
 		if dbPath, err = store.DefaultPath(); err != nil {
 			return err
@@ -241,12 +235,53 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	}
 	pushUsage(ctx, env, errOut)
 
-	// One GET /user per tick for each kind, host, base URL and token (forgeOpener), and none
-	// when no repo is due.
-	var gathered []gatheredRepo
-	var checked, viewed []checkedRepo
-	ticked := map[string]forge.Forge{}
-	skipped := false
+	g := gatherRepos(ctx, env, st.DB, cfg, facts, loaded, forges, errOut)
+	planFailed := planSchedules(ctx, env, st.DB, cfg, g.ticked, g.gathered, errOut)
+	failed, err := decideAndApply(ctx, env, st.DB, cfg, facts, g.ticked, g.gathered, errOut)
+	if err != nil {
+		return err
+	}
+	failed = failed || planFailed
+	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
+		failed = true
+	}
+	if runTickTail(ctx, env, st.DB, cfg, loaded, g, errOut) {
+		failed = true
+	}
+	if g.skipped || failed {
+		return errSilent
+	}
+	return nil
+}
+
+// warnNoRepos says on errOut why there is no repo to check, when cfg has none.
+func warnNoRepos(env tickEnv, cfg hostconfig.Dispatch, errOut io.Writer) {
+	if len(cfg.Repos) != 0 {
+		return
+	}
+	if env.HostToml == "" {
+		_, _ = fmt.Fprintln(errOut, "lighthouse: no host.toml: no repos to check")
+		return
+	}
+	_, _ = fmt.Fprintf(errOut, "lighthouse: no repos in [dispatch] of %s\n", env.HostToml)
+}
+
+// tickGather is what the gather loop of a tick leaves: the gathered repos, the repos whose
+// precheck passed (checked) or ran (viewed), the forge of each repo that has one and whether a
+// repo was skipped.
+type tickGather struct {
+	gathered []gatheredRepo
+	checked  []checkedRepo
+	viewed   []checkedRepo
+	ticked   map[string]forge.Forge
+	skipped  bool
+}
+
+// gatherRepos runs gatherRepo over each loaded repo that has a forge and skips, loudly, each one
+// that has none or whose gather fails. One GET /user per tick for each kind, host, base URL and
+// token (forgeOpener), and none when no repo is due.
+func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, facts hostFacts, loaded []repoconfig.Loaded, forges []openedForge, errOut io.Writer) tickGather {
+	g := tickGather{ticked: map[string]forge.Forge{}}
 	for i, l := range loaded {
 		path, repo := l.Path, l.Repo
 		of := forges[i]
@@ -255,55 +290,49 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 		var pre *dispatch.Pre
 		err := of.err
 		if err == nil {
-			ticked[repo.Slug] = of.rf.Forge
-			in, fp, pre, err = gatherRepo(ctx, env, st.DB, cfg, facts, repo, of.rf, errOut)
+			g.ticked[repo.Slug] = of.rf.Forge
+			in, fp, pre, err = gatherRepo(ctx, env, db, cfg, facts, repo, of.rf, errOut)
 		}
 		if pre != nil {
-			viewed = append(viewed, checkedRepo{repo: repo, pre: *pre})
+			g.viewed = append(g.viewed, checkedRepo{repo: repo, pre: *pre})
 		}
 		if err != nil {
-			skipped = true
+			g.skipped = true
 			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", path, oneLine(err))
 			continue
 		}
-		checked = append(checked, checkedRepo{repo: repo, pre: *pre})
+		g.checked = append(g.checked, checkedRepo{repo: repo, pre: *pre})
 		if in != nil {
 			// A push by hand that could not be checked must be checked again: no saved fingerprint.
-			gathered = append(gathered, gatheredRepo{repo: repo, in: *in, fp: fp, hold: pre.PushedIncomplete})
+			g.gathered = append(g.gathered, gatheredRepo{repo: repo, in: *in, fp: fp, hold: pre.PushedIncomplete})
 		}
 	}
-	planFailed := planSchedules(ctx, env, st.DB, cfg, ticked, gathered, errOut)
-	failed, err := decideAndApply(ctx, env, st.DB, cfg, facts, ticked, gathered, errOut)
-	if err != nil {
-		return err
-	}
-	failed = failed || planFailed
-	if saveRunViews(ctx, env, st.DB, viewed, errOut) {
-		failed = true
-	}
+	return g
+}
+
+// runTickTail runs what follows the run views: the collection of transcripts, the version
+// changes, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
+// turns the tick red, which failed reports.
+func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, loaded []repoconfig.Loaded, g tickGather, errOut io.Writer) (failed bool) {
 	// The transcripts of runs go first: the sweeps remove the workspaces and mirrors they come from.
 	// A failed collection does not hold the sweeps back (see collectRuns).
-	if collectRuns(ctx, env, st.DB, cfg, loadedRepos(loaded), errOut) {
+	if collectRuns(ctx, env, db, cfg, loadedRepos(loaded), errOut) {
 		failed = true
 	}
-	// A failed step never holds the sweeps back either: it only turns the tick red.
 	tel, err := hostconfig.LoadTelemetry(env.HostToml)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: version change: %s\n", oneLine(err))
 		failed = true
-	} else if proposeVersionChanges(ctx, env, st.DB, tel, loadedRepos(loaded), ticked, errOut) {
+	} else if proposeVersionChanges(ctx, env, db, tel, loadedRepos(loaded), g.ticked, errOut) {
 		failed = true
 	}
-	if sweepRepos(ctx, env, st.DB, cfg, ticked, checked, errOut) {
+	if sweepRepos(ctx, env, db, cfg, g.ticked, g.checked, errOut) {
 		failed = true
 	}
-	if sweepNodes(ctx, env, st.DB, errOut) {
+	if sweepNodes(ctx, env, db, errOut) {
 		failed = true
 	}
-	if skipped || failed {
-		return errSilent
-	}
-	return nil
+	return failed
 }
 
 // loadedRepos are the repos of loaded that loaded without an error.

@@ -35,18 +35,7 @@ func runProtocol(t *testing.T, stdin string, args ...string) (code int, out, err
 // Classification: cli-output change; the regression surface is the JSON that parse-header prints
 // for a body. The fixture comes from protocol.py, so legacy keys and the session footer agree.
 func TestProtocolParseHeaderFixtures(t *testing.T) {
-	raw, err := os.ReadFile("../../tests/pack/fixtures/protocol/headers.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cases []headerFixture
-	if err := json.Unmarshal(raw, &cases); err != nil {
-		t.Fatal(err)
-	}
-	if len(cases) == 0 {
-		t.Fatal("fixture has no cases")
-	}
-	for _, c := range cases {
+	for _, c := range loadHeaderFixtures(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			code, out, errOut := runProtocol(t, c.Body, "parse-header")
 			if code != 0 || errOut != "" {
@@ -58,28 +47,52 @@ func TestProtocolParseHeaderFixtures(t *testing.T) {
 				}
 				return
 			}
-			var got headerOutput
-			if err := json.Unmarshal([]byte(out), &got); err != nil {
-				t.Fatalf("stdout %q is not JSON: %v", out, err)
-			}
-			if got.Kind != *c.Kind {
-				t.Errorf("kind = %q, want %q", got.Kind, *c.Kind)
-			}
-			if got.Fields == nil {
-				t.Errorf("fields is null, want an object")
-			}
-			if c.Fields != nil && !maps.Equal(got.Fields, c.Fields) {
-				t.Errorf("fields = %v, want %v", got.Fields, c.Fields)
-			}
-			switch {
-			case c.Session == nil || *c.Session == "":
-				if got.Session != nil {
-					t.Errorf("session = %q, want null", *got.Session)
-				}
-			case got.Session == nil || *got.Session != *c.Session:
-				t.Errorf("session = %v, want %q", got.Session, *c.Session)
-			}
+			checkParsedHeader(t, c, out)
 		})
+	}
+}
+
+// loadHeaderFixtures reads the cases of headers.json and fails when there are none.
+func loadHeaderFixtures(t *testing.T) []headerFixture {
+	t.Helper()
+	raw, err := os.ReadFile("../../tests/pack/fixtures/protocol/headers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []headerFixture
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("fixture has no cases")
+	}
+	return cases
+}
+
+// checkParsedHeader compares the JSON that parse-header printed with the kind, fields and session
+// the fixture expects.
+func checkParsedHeader(t *testing.T, c headerFixture, out string) {
+	t.Helper()
+	var got headerOutput
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("stdout %q is not JSON: %v", out, err)
+	}
+	if got.Kind != *c.Kind {
+		t.Errorf("kind = %q, want %q", got.Kind, *c.Kind)
+	}
+	if got.Fields == nil {
+		t.Errorf("fields is null, want an object")
+	}
+	if c.Fields != nil && !maps.Equal(got.Fields, c.Fields) {
+		t.Errorf("fields = %v, want %v", got.Fields, c.Fields)
+	}
+	switch {
+	case c.Session == nil || *c.Session == "":
+		if got.Session != nil {
+			t.Errorf("session = %q, want null", *got.Session)
+		}
+	case got.Session == nil || *got.Session != *c.Session:
+		t.Errorf("session = %v, want %q", got.Session, *c.Session)
 	}
 }
 

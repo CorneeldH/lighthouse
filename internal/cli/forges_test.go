@@ -68,18 +68,7 @@ func TestOpenerTokenPerKind(t *testing.T) {
 			o.ghToken = tc.ghToken
 			_, err := o.forRepo(context.Background(), tc.repo)
 			if tc.wantErr != "" {
-				var te *forge.TokenError
-				if !errors.As(err, &te) || err.Error() != tc.wantErr {
-					t.Fatalf("err = %v, want *forge.TokenError %q", err, tc.wantErr)
-				}
-				for _, secret := range []string{"gh-secret", "gl-secret", "asked"} {
-					if strings.Contains(err.Error(), secret) {
-						t.Errorf("err %q contains a token", err)
-					}
-				}
-				if len(*got) != 0 {
-					t.Errorf("open called %d times after a token error", len(*got))
-				}
+				requireTokenError(t, err, tc.wantErr, got)
 				return
 			}
 			if err != nil {
@@ -89,6 +78,24 @@ func TestOpenerTokenPerKind(t *testing.T) {
 				t.Errorf("open got %+v, want one Config with token %q", *got, tc.want)
 			}
 		})
+	}
+}
+
+// requireTokenError checks that err is a *forge.TokenError with message want, that no token leaks
+// into it and that open was never called.
+func requireTokenError(t *testing.T, err error, want string, got *[]forge.Config) {
+	t.Helper()
+	var te *forge.TokenError
+	if !errors.As(err, &te) || err.Error() != want {
+		t.Fatalf("err = %v, want *forge.TokenError %q", err, want)
+	}
+	for _, secret := range []string{"gh-secret", "gl-secret", "asked"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("err %q contains a token", err)
+		}
+	}
+	if len(*got) != 0 {
+		t.Errorf("open called %d times after a token error", len(*got))
 	}
 }
 
