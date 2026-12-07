@@ -9,6 +9,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 	"github.com/CorneeldH/lighthouse/internal/workplace/kennforge"
 )
@@ -49,7 +50,7 @@ func TestSweepReposReportsNonBareClone(t *testing.T) {
 	mustGit(t, clone, "config", "core.bare", "false")
 	out, failed := run()
 	if !failed || !strings.Contains(out, "lighthouse: cleanup o/r: kenn-forge clone "+clone) ||
-		!strings.Contains(out, "git -C "+clone+" config core.bare true") {
+		!strings.Contains(out, "git -C "+stubbin.Quote(clone)+" config core.bare true") {
 		t.Errorf("non-bare clone: failed=%v out=%q, want a cleanup line with the repair", failed, out)
 	}
 }
