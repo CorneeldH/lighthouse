@@ -3,7 +3,7 @@
 
 [go]
 cyclomatic_over_10 = 969
-cognitive_over_15 = 556
+cognitive_over_15 = 555
 
 [node]
 cyclomatic_over_10 = 18
