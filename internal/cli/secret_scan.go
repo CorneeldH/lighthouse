@@ -117,8 +117,8 @@ func ssGit(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// prePush is the port of tools/hooks/pre-push-secret-scan.sh, in its order and with its messages; a block of
-// that script (exit 1) is exit 10 here.
+// prePush is the Go port of the former pre-push shell script of this repository, in its order and with its
+// messages; a block of that script (exit 1) is exit 10 here.
 func prePush(deps prePushDeps, remote, url string, in io.Reader, errOut io.Writer) (int, error) {
 	say := func(format string, a ...any) { _, _ = fmt.Fprintf(errOut, format, a...) }
 	couldNotCheck := func(msg string) (int, error) {

@@ -19,7 +19,7 @@ const (
 	hooksPathNotice   = "COULD NOT CHECK — core.hooksPath is set; the secret scan is not installed"
 	legacyHookContent = "#!/bin/sh\n" +
 		"# >>> lighthouse secret scan (tools/hooks/install.sh) >>>\n" +
-		"\"$(git rev-parse --show-toplevel)/tools/hooks/pre-push-secret-scan.sh\" \"$@\" || exit 1\n" +
+		"\"$_lh_scan\" \"$@\" || exit 1\n" +
 		"# <<< lighthouse secret scan <<<\n" +
 		"entire hooks git pre-push \"$1\"\n"
 )
@@ -103,7 +103,7 @@ func TestInitRemovesBlockWhenStandOff(t *testing.T) {
 	}
 }
 
-// Red when stand off leaves the block of tools/hooks/install.sh, which points to a removed script.
+// Red when stand off leaves the legacy block of the former install script, which points to a removed script.
 func TestInitRemovesLegacyBlockWhenStandOff(t *testing.T) {
 	root := newRepo(t)
 	writeHook(t, root, legacyHookContent)

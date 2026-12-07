@@ -47,8 +47,8 @@ func gitleaksPlan(load func(string) (*planned, error)) error {
 }
 
 // reconcilePrePush brings the secret-scan block in pre-push of the common git dir of root in line with stand: on
-// writes it, off removes it and the block of tools/hooks/install.sh. It never fails init: what it cannot do is one
-// line on o.Err, like its result.
+// writes it, off removes it and the legacy block of the former install script. It never fails init: what it cannot
+// do is one line on o.Err, like its result.
 func reconcilePrePush(root string, stand levels.Stand, block string, o Options) {
 	on := stand == levels.StandOn
 	gitDir, err := commonGitDir(root)
