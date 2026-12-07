@@ -1038,7 +1038,9 @@
                 "codeql"
               ],
               "about": "The GitHub security features `init` proposes: dependabot, dependency-review and codeql.",
-              "readers": []
+              "readers": [
+                "internal/initcmd/security.go"
+              ]
             }
           ]
         },
