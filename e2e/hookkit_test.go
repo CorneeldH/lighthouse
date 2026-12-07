@@ -105,15 +105,17 @@ func toolDir(t *testing.T, bin string, tools []string, drop string, stubs map[st
 		if err != nil {
 			t.Fatal(err)
 		}
-		linkTool(t, real, filepath.Join(dir, tool+filepath.Ext(real)))
+		linkTool(t, real, dir, tool)
 	}
 	if drop != "lighthouse" {
-		linkTool(t, bin, filepath.Join(dir, "lighthouse"+filepath.Ext(bin)))
+		linkTool(t, bin, dir, "lighthouse")
 	}
 	for name, script := range stubs {
 		p := filepath.Join(dir, name)
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
+		for _, old := range []string{p, p + ".cmd"} {
+			if err := os.Remove(old); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
 		}
 		if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
@@ -122,15 +124,26 @@ func toolDir(t *testing.T, bin string, tools []string, drop string, stubs map[st
 	return dir
 }
 
-// linkTool symlinks link to target. Windows needs the symlink privilege for it: without it the
-// test skips there with that reason, as it did before toolDir ran on Windows (#578).
-func linkTool(t *testing.T, target, link string) {
+// linkTool puts target in dir as name. Outside Windows that is a symlink. On Windows a symlink
+// breaks an exe that finds its files next to itself: a chocolatey shim such as jq ("Cannot find
+// file at '..\\lib\jq\tools\jq.exe'", #578, run 47863793618), and an msys tool such as cat,
+// whose msys-2.0.dll lies beside it (with toolDir alone on the PATH the hook read no payload).
+// There it writes two wrappers that start target where it lies: name, a bash script for the
+// hook, and name.cmd for Go's LookPath (`lighthouse config` starts git).
+func linkTool(t *testing.T, target, dir, name string) {
 	t.Helper()
-	if err := os.Symlink(target, link); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skipf("no symlinks on this Windows host: %v", err)
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(target, filepath.Join(dir, name+filepath.Ext(target))); err != nil {
+			t.Fatal(err)
 		}
-		t.Fatal(err)
+		return
+	}
+	sh := "#!/bin/bash\nexec '" + strings.ReplaceAll(filepath.ToSlash(target), "'", `'\''`) + "' \"$@\"\n"
+	cmd := "@\"" + target + "\" %*\r\n"
+	for file, body := range map[string]string{name: sh, name + ".cmd": cmd} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
