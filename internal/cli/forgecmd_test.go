@@ -314,7 +314,7 @@ func TestOpenerFallsBackToGhAuthToken(t *testing.T) {
 		t.Fatalf("without a token: code %d err %q, want 2 naming GH_TOKEN", code, errOut)
 	}
 
-	o.ghToken = func() string { return "gh-token" }
+	o.tokenFallback = func(context.Context, string, string) string { return "gh-token" }
 	code, out, errOut := runForgeEnv(&forgeEnv{open: forgeOpenFrom(o, project)}, "issue", "view", "7", "--field", "title")
 	if code != 0 || out != "From gh\n" {
 		t.Errorf("with gh token: code %d out %q err %q", code, out, errOut)
@@ -323,7 +323,7 @@ func TestOpenerFallsBackToGhAuthToken(t *testing.T) {
 
 func TestDefaultForgeOpenerUsesGhAuthToken(t *testing.T) {
 	o := newDefaultForgeOpener()
-	if o.ghToken == nil {
+	if o.tokenFallback == nil {
 		t.Fatal("the opener of lighthouse forge has no gh auth token fallback")
 	}
 }
