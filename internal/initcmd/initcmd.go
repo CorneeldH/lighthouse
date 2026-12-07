@@ -285,7 +285,7 @@ func execute(o Options) error {
 		}
 	}
 
-	scanStand, scanBlock := secretScanSetup(o.Packs, resolved)
+	scanStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
 	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), secretScanStand: scanStand}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
@@ -317,7 +317,9 @@ func execute(o Options) error {
 		}
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
-	reconcilePrePush(root, scanStand, scanBlock, o)
+	if scanShipped {
+		reconcilePrePush(root, scanStand, scanBlock, o)
+	}
 	warnSyncFolder(o.Err, root, lookup)
 	warnMissingScripts(o.Err, root)
 	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
@@ -490,7 +492,7 @@ type seeding struct {
 	directionTemplates map[string][]byte
 	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
 	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
-	secretScanStand    levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml
+	secretScanStand    levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {

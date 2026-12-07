@@ -225,3 +225,29 @@ func TestInitRemovesPrePushItCreatedWhenStandOff(t *testing.T) {
 		t.Errorf("pre-push left behind: %q", readHook(t, root))
 	}
 }
+
+// Red when packs without the block template (an older pack/ of another branch) touch the shared pre-push hook or
+// seed .gitleaks.toml: the scan is not applicable there, not off.
+func TestInitWithoutTemplateLeavesPrePushAlone(t *testing.T) {
+	block, err := secretscan.Template()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, hook := range map[string]string{
+		"block":  secretscan.Upsert(entireHook, block),
+		"legacy": legacyHookContent,
+	} {
+		root := newRepo(t)
+		writeHook(t, root, hook)
+		r := mustRun(t, root, yes) // testPacks: no core/scripts/secret-scan-block.sh
+		if got := readHook(t, root); got != hook {
+			t.Errorf("%s: pre-push changed:\n%q\nwant\n%q", name, got, hook)
+		}
+		if exists(root, ".gitleaks.toml") {
+			t.Errorf("%s: .gitleaks.toml seeded without the template", name)
+		}
+		if strings.Contains(r.err, "secret-scan block") {
+			t.Errorf("%s: stderr = %q", name, r.err)
+		}
+	}
+}

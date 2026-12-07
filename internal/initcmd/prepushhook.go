@@ -22,14 +22,15 @@ const gitleaksPath = ".gitleaks.toml"
 const gitleaksSeed = "# Seeded by `lighthouse init`; this file belongs to the repo and is never overwritten again. See docs/secret-scan.md of lighthouse.\n" +
 	secretscan.DefaultConfig
 
-// secretScanSetup returns the stand of secret-scan and its block from packsFS. Packs without the template have no
-// secret scan, so the stand is off: an earlier block still goes.
-func secretScanSetup(packsFS fs.FS, resolved levels.Resolved) (levels.Stand, string) {
+// secretScanSetup returns the stand of secret-scan and its block from packsFS, and whether packsFS ships the scan at
+// all. Packs without the template (an older pack/ of another branch) leave the secret scan alone: not applicable is
+// not off, so neither the shared pre-push hook nor .gitleaks.toml is touched.
+func secretScanSetup(packsFS fs.FS, resolved levels.Resolved) (levels.Stand, string, bool) {
 	b, err := fs.ReadFile(packsFS, secretScanTemplate)
 	if err != nil {
-		return levels.StandOff, ""
+		return "", "", false
 	}
-	return resolved.Stand("secret-scan"), string(b)
+	return resolved.Stand("secret-scan"), string(b), true
 }
 
 // gitleaksPlan seeds .gitleaks.toml into the plan, once: an existing file is the project's and is never written, also
@@ -64,6 +65,8 @@ func reconcilePrePush(root string, stand levels.Stand, block string, o Options) 
 	case err != nil:
 		if on {
 			_, _ = fmt.Fprintf(o.Err, "secret-scan block: COULD NOT CHECK — git config core.hooksPath: %v; the secret scan is not installed\n", err)
+		} else {
+			_, _ = fmt.Fprintf(o.Err, "secret-scan block: not checked — git config core.hooksPath: %v\n", err)
 		}
 		return
 	case set:
@@ -183,11 +186,11 @@ func writeHookFile(p, content string) error {
 	return os.Chmod(p, 0o755)
 }
 
-// executable reports whether the hook at p has the mode init gives it; without exec bits every file counts.
+// executable reports whether git can run the hook at p; without exec bits every file counts.
 func executable(p string) bool {
 	if !execBits {
 		return true
 	}
 	info, err := os.Stat(p)
-	return err == nil && info.Mode().Perm() == 0o755
+	return err == nil && info.Mode().Perm()&0o111 != 0
 }
