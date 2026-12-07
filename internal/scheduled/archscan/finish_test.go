@@ -151,48 +151,54 @@ func TestFinishUpdatesWithComment(t *testing.T) {
 func TestFinishRepeatedPostsOnce(t *testing.T) {
 	// Fails if a repeated Finish of the same run posts again: a second issue, or a second
 	// comment and body update.
-	t.Run("update", func(t *testing.T) {
-		r := scanRig(t)
-		r.seedScan(7, "open", "2026-08-01T05:00:00Z", "", scheduled.Marker{Run: "scan-20261001T0600", Base: "abc", First: "2026-08-01", Scans: 1}, "x")
-		for range 2 {
-			r.writeResult(resultDoc(candidate("B", "b", false), ""))
-			if err := finish(t, r); err != nil {
-				t.Fatalf("Finish: %v", err)
-			}
-			if resultExists(t, r) {
-				t.Fatal("result file still there")
-			}
-		}
-		if len(r.srv.Issues) != 1 || len(commentsOn(t, r, 7)) != 1 || len(r.srv.Posts) != 2 {
-			t.Fatalf("%d issues, %d comments, writes %v; want 1, 1 and two writes", len(r.srv.Issues), len(commentsOn(t, r, 7)), postPaths(r))
-		}
-	})
-	t.Run("result already removed", func(t *testing.T) {
-		// A repeated Postcheck after Finish published: the result file is gone, and that is fine.
-		r := scanRig(t)
-		r.seedScan(7, "open", "2026-08-01T05:00:00Z", "", scheduled.Marker{Run: "scan-20261001T0600", Base: "abc", First: "2026-08-01", Scans: 1}, "x")
+	t.Run("update", finishRepeatedUpdate)
+	t.Run("result already removed", finishRepeatedResultRemoved)
+	t.Run("create", finishRepeatedCreate)
+}
+
+func finishRepeatedUpdate(t *testing.T) {
+	r := scanRig(t)
+	r.seedScan(7, "open", "2026-08-01T05:00:00Z", "", scheduled.Marker{Run: "scan-20261001T0600", Base: "abc", First: "2026-08-01", Scans: 1}, "x")
+	for range 2 {
 		r.writeResult(resultDoc(candidate("B", "b", false), ""))
-		for range 2 {
-			if err := finish(t, r); err != nil {
-				t.Fatalf("Finish: %v", err)
-			}
+		if err := finish(t, r); err != nil {
+			t.Fatalf("Finish: %v", err)
 		}
-		if len(commentsOn(t, r, 7)) != 1 || len(r.srv.Posts) != 2 {
-			t.Fatalf("writes %v, want one comment and one body update", postPaths(r))
+		if resultExists(t, r) {
+			t.Fatal("result file still there")
 		}
-	})
-	t.Run("create", func(t *testing.T) {
-		r := scanRig(t)
-		for range 2 {
-			r.writeResult(resultDoc(candidate("B", "b", false), ""))
-			if err := finish(t, r); err != nil {
-				t.Fatalf("Finish: %v", err)
-			}
+	}
+	if len(r.srv.Issues) != 1 || len(commentsOn(t, r, 7)) != 1 || len(r.srv.Posts) != 2 {
+		t.Fatalf("%d issues, %d comments, writes %v; want 1, 1 and two writes", len(r.srv.Issues), len(commentsOn(t, r, 7)), postPaths(r))
+	}
+}
+
+func finishRepeatedResultRemoved(t *testing.T) {
+	// A repeated Postcheck after Finish published: the result file is gone, and that is fine.
+	r := scanRig(t)
+	r.seedScan(7, "open", "2026-08-01T05:00:00Z", "", scheduled.Marker{Run: "scan-20261001T0600", Base: "abc", First: "2026-08-01", Scans: 1}, "x")
+	r.writeResult(resultDoc(candidate("B", "b", false), ""))
+	for range 2 {
+		if err := finish(t, r); err != nil {
+			t.Fatalf("Finish: %v", err)
 		}
-		if len(r.srv.Issues) != 1 || len(r.srv.Posts) != 1 {
-			t.Fatalf("%d issues, writes %v; want one create", len(r.srv.Issues), postPaths(r))
+	}
+	if len(commentsOn(t, r, 7)) != 1 || len(r.srv.Posts) != 2 {
+		t.Fatalf("writes %v, want one comment and one body update", postPaths(r))
+	}
+}
+
+func finishRepeatedCreate(t *testing.T) {
+	r := scanRig(t)
+	for range 2 {
+		r.writeResult(resultDoc(candidate("B", "b", false), ""))
+		if err := finish(t, r); err != nil {
+			t.Fatalf("Finish: %v", err)
 		}
-	})
+	}
+	if len(r.srv.Issues) != 1 || len(r.srv.Posts) != 1 {
+		t.Fatalf("%d issues, writes %v; want one create", len(r.srv.Issues), postPaths(r))
+	}
 }
 
 func TestFinishKeepsCheckboxSetAfterCheck(t *testing.T) {
