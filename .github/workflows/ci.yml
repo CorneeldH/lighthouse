@@ -199,6 +199,9 @@ jobs:
       # The release also ships windows and darwin: a platform-only break shows up here.
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
       - run: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
+      # The complexity limit (#384) on lighthouse's own Go: the hard limit per function and the counter
+      # against complexity-baseline.toml. The Node side runs in the job web, which has npm.
+      - run: go run ./cmd/lighthouse complexity check --lang go
       # lighthouse runs its own pack/core: the installed copy must match pack/ exactly.
       # The diff goes to the log; stdin is empty, so init declines (exit 1) and writes
       # nothing. `|| true` keeps bash -e from ending the step before the diff is printed.
@@ -249,6 +252,8 @@ jobs:
   # deptry, knip and `go mod tidy` against a fake repository per rule ID. Needs uv and npx, and
   # the network for the pinned tools; it also runs for a change under tests/pack/python/ (through
   # pack-python) or tests/pack/fixtures/ (through go); with CI set a missing tool fails the test, it never skips.
+  # The canaries of the complexity gates (#384): each Stop hook and the built binary against a fake
+  # repository per rule ID; the Node ones run `npm ci` for the pinned eslint and sonarjs.
   canary:
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.pack-python == 'true'
@@ -288,6 +293,7 @@ jobs:
           LIGHTHOUSE_PSSA_VERSION: 1.23.0
       - run: uv run pytest -q tests/pack/python/test_canary.py
       - run: go test -race -tags canary ./internal/importcheck/
+      - run: go test -race -tags canary ./internal/complexity/
       - run: uv run pytest -q tests/pack/python/test_imports_gate_canary.py
 
   # A fresh init with every pack, and each hook it registers, on a PATH without python* (#285).
@@ -346,7 +352,14 @@ jobs:
           node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - run: npm ci
+      # The complexity limit (#384) on every Node root, from the repository root; it needs the
+      # node_modules of npm ci for eslint and eslint-plugin-sonarjs.
+      - run: go run ./cmd/lighthouse complexity check --lang node
+        working-directory: .
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
