@@ -151,43 +151,10 @@ func TestExecJudgeTimeout(t *testing.T) {
 }
 
 func TestLoadJudgeConfig(t *testing.T) {
-	write := func(t *testing.T, content string) string {
-		t.Helper()
-		p := filepath.Join(t.TempDir(), "settings.json")
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	t.Run("env and modelSettings only", func(t *testing.T) {
-		p := write(t, `{"env":{"B":"2","A":"1"},"modelSettings":{ "effort": "high" },"permissions":{"allow":["Read(/**)"]}}`)
-		cfg, err := loadJudgeConfig(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := []string{"A=1", "B=2"}; !slices.Equal(cfg.Env, want) {
-			t.Errorf("Env = %q, want %q", cfg.Env, want)
-		}
-		if want := `{"disableAllHooks":true,"modelSettings":{"effort":"high"}}`; cfg.Settings != want {
-			t.Errorf("Settings = %s, want %s", cfg.Settings, want)
-		}
-		if strings.Contains(cfg.Settings, "permissions") || strings.Contains(strings.Join(cfg.Env, " "), "Read") {
-			t.Errorf("permissions leaked: %+v", cfg)
-		}
-	})
-	t.Run("missing file", func(t *testing.T) {
-		for _, p := range []string{filepath.Join(t.TempDir(), "none.json"), ""} {
-			cfg, err := loadJudgeConfig(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if cfg.Settings != `{"disableAllHooks":true}` || len(cfg.Env) != 0 {
-				t.Errorf("cfg = %+v", cfg)
-			}
-		}
-	})
+	t.Run("env and modelSettings only", checkJudgeConfigEnvAndModelSettings)
+	t.Run("missing file", checkJudgeConfigMissingFile)
 	t.Run("null modelSettings is absent", func(t *testing.T) {
-		cfg, err := loadJudgeConfig(write(t, `{"modelSettings":null}`))
+		cfg, err := loadJudgeConfig(writeJudgeSettings(t, `{"modelSettings":null}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,12 +170,51 @@ func TestLoadJudgeConfig(t *testing.T) {
 	})
 	for name, content := range map[string]string{"invalid json": "{", "env not strings": `{"env":{"A":1}}`, "env not object": `{"env":["A"]}`} {
 		t.Run(name, func(t *testing.T) {
-			p := write(t, content)
+			p := writeJudgeSettings(t, content)
 			if _, err := loadJudgeConfig(p); err == nil || !strings.Contains(err.Error(), p) {
 				t.Errorf("err = %v, want an error with the path", err)
 			}
 		})
 	}
+}
+
+func checkJudgeConfigEnvAndModelSettings(t *testing.T) {
+	p := writeJudgeSettings(t, `{"env":{"B":"2","A":"1"},"modelSettings":{ "effort": "high" },"permissions":{"allow":["Read(/**)"]}}`)
+	cfg, err := loadJudgeConfig(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"A=1", "B=2"}; !slices.Equal(cfg.Env, want) {
+		t.Errorf("Env = %q, want %q", cfg.Env, want)
+	}
+	if want := `{"disableAllHooks":true,"modelSettings":{"effort":"high"}}`; cfg.Settings != want {
+		t.Errorf("Settings = %s, want %s", cfg.Settings, want)
+	}
+	if strings.Contains(cfg.Settings, "permissions") || strings.Contains(strings.Join(cfg.Env, " "), "Read") {
+		t.Errorf("permissions leaked: %+v", cfg)
+	}
+}
+
+func checkJudgeConfigMissingFile(t *testing.T) {
+	for _, p := range []string{filepath.Join(t.TempDir(), "none.json"), ""} {
+		cfg, err := loadJudgeConfig(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Settings != `{"disableAllHooks":true}` || len(cfg.Env) != 0 {
+			t.Errorf("cfg = %+v", cfg)
+		}
+	}
+}
+
+// writeJudgeSettings writes content to a settings.json in a new temp directory and returns its path.
+func writeJudgeSettings(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func TestJudgeSettingsPath(t *testing.T) {
