@@ -191,3 +191,21 @@ func TestReadDocs(t *testing.T) {
 		t.Fatalf("%+v %v %v", sys, areas, err)
 	}
 }
+
+func TestProseFenceCharAndLength(t *testing.T) {
+	for name, src := range map[string]string{
+		"long fence holds short":  "# T\n````\n```\n## Hidden\n```\n````\n## Seen\n",
+		"tilde fence holds ticks": "# T\n~~~\n```\n## Hidden\n```\n~~~\n## Seen\n",
+		"closing has no info":     "# T\n```\n```go\n## Hidden\n```\n## Seen\n",
+		"longer closing is valid": "# T\n```\n## Hidden\n`````\n## Seen\n",
+	} {
+		d, err := ParseDoc("x.md", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hs := d.Headings()
+		if len(hs) != 1 || hs[0].Text != "Seen" {
+			t.Errorf("%s: %+v", name, hs)
+		}
+	}
+}

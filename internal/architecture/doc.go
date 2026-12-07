@@ -229,22 +229,59 @@ func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, err error) {
 // prose calls fn for each 1-based line outside the front matter, the block and fenced code;
 // fence is true for the fence lines themselves, which are not prose either.
 func (d *Doc) prose(fn func(line int, text string)) {
-	fenced := false
+	var open fence
 	for i := d.BodyStart; i < len(d.Lines); i++ {
 		n := i + 1
 		if d.BlockBegin != 0 && n >= d.BlockBegin && n <= d.BlockEnd {
 			continue
 		}
 		t := strings.TrimSpace(d.Lines[i])
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fenced = !fenced
-			continue
-		}
-		if fenced {
+		if open.n == 0 {
+			if f := openingFence(t); f.n > 0 {
+				open = f
+				continue
+			}
+		} else {
+			if open.closes(t) {
+				open = fence{}
+			}
 			continue
 		}
 		fn(n, d.Lines[i])
 	}
+}
+
+// fence is an open code fence: its character and the length of its opening run.
+type fence struct {
+	char byte
+	n    int
+}
+
+// fenceRun is the length of the leading run of c in t.
+func fenceRun(t string, c byte) int {
+	n := 0
+	for n < len(t) && t[n] == c {
+		n++
+	}
+	return n
+}
+
+// openingFence is the fence t opens (n is 0 when it opens none): three or more backticks or
+// tildes; an info string is allowed.
+func openingFence(t string) fence {
+	if t == "" || (t[0] != '`' && t[0] != '~') {
+		return fence{}
+	}
+	if n := fenceRun(t, t[0]); n >= 3 {
+		return fence{t[0], n}
+	}
+	return fence{}
+}
+
+// closes is whether t closes f: the same character, at least as long, and nothing after it.
+func (f fence) closes(t string) bool {
+	n := fenceRun(t, f.char)
+	return n >= f.n && n == len(t)
 }
 
 // ProseLines reports each line outside the front matter, the block and fenced code, 1-based.
