@@ -159,7 +159,7 @@ func TestMergeReady(t *testing.T) {
 	}{
 		{"merges", func(*Input) {}, merge},
 		{"not done", func(in *Input) { in.Repos[0].Stands[5] = workplace.Working }, []string{}},
-		{"draft", func(in *Input) { pr12(in).Draft = true }, []string{"return:reason_pr_draft:"}},
+		{"draft", func(in *Input) { pr12(in).Draft = true }, []string{"hands_question:reason_pr_draft:#12"}},
 		{"conflict", conflict, []string{fixClose12, "start:reason_pr_conflict:"}},
 		{"unknown", func(in *Input) { pr12(in).Mergeable = "UNKNOWN" }, []string{}},
 		{"checks pending", func(in *Input) { pr12(in).Checks = "PENDING" }, []string{}},
@@ -550,7 +550,7 @@ func TestDecideMergeByPusherGates(t *testing.T) {
 				Branch: "issue-7-bouw-de-keten", StartedAt: in.Now.Add(-3 * time.Hour)})
 		}, []string{"return:reason_merge_failed:" + mergeKey12}},
 		{"pusher off goes back", func(in *Input) { in.Repos[0].WorkflowPush = false },
-			[]string{"return:reason_pusher_off:"}},
+			[]string{"hands_question:reason_pusher_off:"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

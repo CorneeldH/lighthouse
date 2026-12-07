@@ -105,7 +105,8 @@
         "text_unreadable": true,
         "gone": true
       },
-      "run_return": true
+      "run_return": true,
+      "await_investigation": true
     }
   ]
 }

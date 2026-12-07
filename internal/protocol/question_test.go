@@ -162,3 +162,64 @@ func TestAnswerPromptTooLargeAnswerPointsToComment(t *testing.T) {
 		t.Error("answer not cut")
 	}
 }
+
+func TestQuestionNeedRoundTrip(t *testing.T) {
+	meta := QuestionMeta{
+		Issue: 7, Title: "T", IssueURL: "https://x/7", Session: "3f2b8c1e-5d4a-4e7b-9c10-0a1b2c3d4e5f",
+		Worktree: "/w", Need: NeedHands, Reason: "reason_permission", Restart: "handoff:42",
+	}
+	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
+		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
+	}}
+	got, ok := ParseQuestion(RenderQuestion(meta, fields, "en"))
+	if !ok {
+		t.Fatal("not a question")
+	}
+	if got.Need != "hands" || got.Reason != "reason_permission" || got.Restart != "handoff:42" {
+		t.Errorf("need/reason/restart = %q/%q/%q", got.Need, got.Reason, got.Restart)
+	}
+	if NeedOf(got) != NeedHands {
+		t.Errorf("NeedOf = %q, want hands", NeedOf(got))
+	}
+}
+
+func TestQuestionWithoutNeedIsMind(t *testing.T) {
+	meta := QuestionMeta{Issue: 7, Title: "T", IssueURL: "https://x/7", Session: "3f2b8c1e-5d4a-4e7b-9c10-0a1b2c3d4e5f", Worktree: "/w"}
+	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
+		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
+	}}
+	body := RenderQuestion(meta, fields, "en")
+	if strings.Contains(body, "need:") || strings.Contains(body, "reason:") || strings.Contains(body, "restart:") {
+		t.Errorf("unset fields rendered:\n%s", body)
+	}
+	got, _ := ParseQuestion(body)
+	if NeedOf(got) != NeedMind {
+		t.Errorf("NeedOf = %q, want mind", NeedOf(got))
+	}
+	meta.Need = NeedMind
+	if RenderQuestion(meta, fields, "en") != body {
+		t.Error("an explicit mind must render like none")
+	}
+	for _, v := range []string{"", "foo"} {
+		if NeedOf(QuestionFields{Need: v}) != NeedMind {
+			t.Errorf("NeedOf(%q) is not mind", v)
+		}
+	}
+}
+
+// A question without a session (a hands question that restarts by key) has no session footer:
+// the header, not a footer, makes it the controller's, and decide tells it from a run's question.
+func TestQuestionWithoutSessionHasNoFooter(t *testing.T) {
+	meta := QuestionMeta{Issue: 7, Title: "T", IssueURL: "https://x/7", Need: NeedHands, Reason: "reason_pusher_off", Restart: "push:63"}
+	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
+		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
+	}}
+	body := RenderQuestion(meta, fields, "en")
+	if strings.Contains(body, "<sub>") {
+		t.Errorf("footer rendered without a session:\n%s", body)
+	}
+	h, ok := ParseHeader(body)
+	if !ok || h.Session != "" || h.Fields["restart"] != "push:63" {
+		t.Errorf("header = %+v ok %v, want no session and restart push:63", h, ok)
+	}
+}

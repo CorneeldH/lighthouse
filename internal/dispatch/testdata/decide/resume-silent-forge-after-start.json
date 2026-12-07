@@ -140,7 +140,8 @@
       "detail": {
         "text_unreadable": true
       },
-      "run_return": true
+      "run_return": true,
+      "await_investigation": true
     }
   ]
 }

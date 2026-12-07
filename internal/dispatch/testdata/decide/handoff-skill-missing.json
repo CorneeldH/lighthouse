@@ -82,11 +82,12 @@
   },
   "want": [
     {
-      "kind": "return",
+      "kind": "hands_question",
       "repo": "o/r",
       "issue": 7,
       "reason": "reason_skill_missing",
       "reason_arg": "lighthouse-fix-pr",
+      "restart": "handoff:63",
       "language": "nl"
     }
   ]

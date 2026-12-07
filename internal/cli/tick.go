@@ -53,6 +53,9 @@ type tickEnv struct {
 	MemInfo string
 	// Run runs git for the workplace and the sweep; nil is workplace.ExecRunner.
 	Run workplace.Runner
+	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir, the measure of an
+	// investigation run (dispatch.MeasureEnv); nil is git ls-remote. Only tests set it.
+	LsRemote func(ctx context.Context, dir, branch string, env []string) (string, error)
 	// DBPath is the database tick opened: the pusher gets it as --db. tick and run set it.
 	DBPath string
 	// Spawn starts the pusher process with the arguments and the environment; nil is spawnDetached.
@@ -619,6 +622,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		TokenEnv:       func(slug string) string { return tokenEnvName(repos[slug]) },
 		TokenEnvs:      tokenEnvs(cfg),
 		StartPusher:    env.startPusher(dir),
+		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
 	}, actions)
 	return res, nil
@@ -686,6 +690,9 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 	}
 	ri, err := repoInput(ctx, db, cfg, rf.Forge, pre, rf.who, errOut, now)
 	if err != nil {
+		return nil, "", &pre, err
+	}
+	if err := measureInvestigations(ctx, env, cfg, repo, &ri, pre.OpenRuns, errOut); err != nil {
 		return nil, "", &pre, err
 	}
 	if ri.IdleTicks, err = dispatch.LoadIdle(ctx, db, repo.Slug); err != nil {
@@ -805,12 +812,64 @@ func measure(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo rep
 	return stands, states, nil
 }
 
+// measureInvestigations sets RunState.After of each measured open investigation run in in (trigger
+// key investigate:<id>): its workspace measured now (runProbe.investigation). It runs after
+// repoInput read the comments and before decide (spec §B3, AC2): a run that writes and then posts its
+// verdict is then caught, because a verdict decide sees was there before this measure. A measure
+// taken before the comments could miss a write made just before a verdict it reads. A part that does
+// not answer gives After with OK false and a measure line. The error is only for a missing state
+// directory.
+func measureInvestigations(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repo repoconfig.Repo,
+	in *dispatch.RepoInput, open []runs.OpenRun, errOut io.Writer) error {
+	var place workplace.Place
+	meter := dispatch.MeasureEnv{Run: env.runner(), LsRemote: env.LsRemote, RepoDir: repo.Dir,
+		Env: dispatch.ScrubbedEnv(env.Getenv, tokenEnvName(repo))}
+	for _, r := range open {
+		state, measured := in.Runs[r.ID]
+		if !measured || r.WorkspaceID == "" || !strings.HasPrefix(r.TriggerKey, runs.TriggerInvestigate+":") {
+			continue
+		}
+		if place == nil {
+			dir, err := env.stateDir()
+			if err != nil {
+				return err
+			}
+			place = env.place(cfg, repo, dir)
+		}
+		m := runProbe{w: place(r.Node, r.Profile), meter: meter}
+		var err error
+		if state.After, err = m.investigation(ctx, r); err != nil {
+			_, _ = fmt.Fprintf(errOut, "lighthouse: measure %s: run %d: investigation: %s\n", repo.Slug, r.ID, oneLine(err))
+		}
+		in.Runs[r.ID] = state
+	}
+	return nil
+}
+
 // runProbe measures one open run in its workplace and against the state directory
 // (permission notes). The resume markers of the usage guard are not its: tick reads them once
 // per tick (readHostFacts) and Decide gets them in RepoInput.Markers.
 type runProbe struct {
 	w        workplace.Workplace
 	stateDir string
+	meter    dispatch.MeasureEnv // the measure of an investigation run (investigation)
+}
+
+// investigation measures the workspace of the open investigation run r now (spec §B3, AC2): on a
+// node through the GitMeter of its workplace, on self with git on the worktree path the workplace
+// looks up. A part that does not answer gives a Measure that is not OK, with the error: settle
+// then counts the outcome of the run as not proven.
+func (m *runProbe) investigation(ctx context.Context, r runs.OpenRun) (*dispatch.Measure, error) {
+	ws := workplace.Workspace{ID: r.WorkspaceID}
+	if r.Node == "" {
+		got, err := m.w.Lookup(ctx, r.WorkspaceID)
+		if err != nil {
+			return &dispatch.Measure{}, fmt.Errorf("lookup: %w", err)
+		}
+		ws.Path = got.Path
+	}
+	after, err := dispatch.MeasureWorkspace(ctx, m.w, r.Node, ws, r.Branch, m.meter)
+	return &after, err
 }
 
 // measure reads the sessions of the run's workspace, its transcript when the workplace has

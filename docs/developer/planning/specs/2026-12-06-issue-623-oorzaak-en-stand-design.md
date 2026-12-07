@@ -86,7 +86,7 @@ gebeurt waar die al gebeurt.
 
 ### Kolom `cause` in `runs`
 
-- Migratie `internal/store/migrations/0020_runs_cause.sql`: `ALTER TABLE runs ADD COLUMN cause
+- Migratie `internal/store/migrations/0021_runs_cause.sql`: `ALTER TABLE runs ADD COLUMN cause
   TEXT NOT NULL DEFAULT ''`.
 - `runs.Claim`, `runs.Row` en `runs.OpenRun` krijgen een veld `Cause`. Het formaat is
   `<headings-sleutel>` of `<headings-sleutel>: <argument>`, bijvoorbeeld `reason_merge_failed:

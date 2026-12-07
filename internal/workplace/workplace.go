@@ -78,6 +78,13 @@ type LaunchSpec struct {
 	// Tools, when not empty, is the list of built-in tools the agent has available
 	// (--tools). Empty means the default tool set.
 	Tools []string
+	// Deny are permission rules the agent may never use (--disallowedTools), such as
+	// Bash(git commit:*). They are a refusal in the permission layer, not a removed tool: Bash
+	// stays available for what the rules do not name.
+	Deny []string
+	// AcceptOwnWork lets Launch take a workspace that holds own work, as a resume does, while the
+	// run stays a fresh session (--session-id): an investigation run looks at exactly that work.
+	AcceptOwnWork bool
 	// Unset names environment variables the agent must not inherit, such as the forge token of
 	// a scheduled run. Empty leaves the environment as it was.
 	Unset []string

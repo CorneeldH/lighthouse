@@ -315,7 +315,7 @@ func TestDecidePushHandoff(t *testing.T) {
 	}{
 		{"configured", func(*Input) {}, "when: now", []string{"push::"}},
 		{"no config", func(in *Input) { in.Repos[0].WorkflowPush = false }, "when: now",
-			[]string{"return:reason_pusher_off:" + pushCommand}},
+			[]string{"hands_question:reason_pusher_off:" + pushCommand}},
 		{"run on another node", func(in *Input) { row5(in).Node = "n1" }, "when: now",
 			[]string{"return:reason_pusher_node:" + pushCommand}},
 		{"run of an unknown session", func(in *Input) { in.Repos[0].History = nil }, "when: now", []string{"push::"}},
@@ -480,7 +480,7 @@ func TestDecidePushAnswer(t *testing.T) {
 		{"other answer, workflow push off", "gepushed", func(in *Input) {
 			withAfter(in)
 			in.Repos[0].WorkflowPush = false
-		}, []string{"return:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
+		}, []string{"hands_question:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
 		{"spent key", "gepushed", func(in *Input) {
 			withAfter(in)
 			item7(in).Comments[2].Rocket = true
@@ -494,7 +494,7 @@ func TestDecidePushAnswer(t *testing.T) {
 			addRows(in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows", Outcome: runs.StartFailed})
 		}, []string{"return:reason_start_failed:"}},
 		{"no config", "push", func(in *Input) { in.Repos[0].WorkflowPush = false },
-			[]string{"return:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
+			[]string{"hands_question:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
 		{"answer spent", "push", func(in *Input) {
 			item7(in).Comments[2].Rocket = true
 			addRows(in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows", Outcome: runs.Handoff})
@@ -1174,7 +1174,7 @@ func TestPushStartFailedGetsOneRetryThenQuestion(t *testing.T) {
 		{"one failure without the pusher goes back", func(in *Input) {
 			addRows(in, failedPush(9, "push:63", t1))
 			in.Repos[0].WorkflowPush = false
-		}, []string{"return:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
+		}, []string{"hands_question:reason_pusher_off:cd " + pushWorktree + " && git push -u origin HEAD"}},
 		{"one failure on an unreadable handoff goes back", func(in *Input) {
 			addRows(in, failedPush(9, "push:63", t1))
 			item7(in).Comments[1].Body = "🤖 Handoff\nkapot"
@@ -1263,7 +1263,7 @@ func TestReturnLabelKeyTable(t *testing.T) {
 		"reason_pusher_answer_unknown": "needs_hands", "reason_pusher_answer_moved": "needs_hands", "reason_pusher_no_after": "needs_hands", "reason_pusher_git_failed": "needs_hands",
 		"reason_pusher_node": "needs_hands", "reason_pusher_silent": "needs_hands",
 		"reason_pusher_no_handoff": "needs_hands", "reason_pusher_red": "needs_hands", "reason_pusher_red_ceiling": "needs_hands", "reason_repeat_handoff": "needs_hands",
-		"reason_answer_no_session": "needs_hands", "reason_answer_no_run": "needs_hands", "reason_pr_closed_unmerged": "needs_hands", "reason_park_marker_gone": "needs_hands", "reason_no_rule": "needs_hands",
+		"reason_answer_no_session": "needs_hands", "reason_answer_no_run": "needs_hands", "reason_pr_closed_unmerged": "needs_hands", "reason_park_marker_gone": "needs_hands", "reason_no_rule": "needs_hands", "reason_investigate_wrote": "needs_hands",
 	}
 	var headings map[string]map[string]string
 	if _, err := toml.DecodeFile(filepath.Join("..", "..", "pack", "core", "headings.toml"), &headings); err != nil {
@@ -1912,6 +1912,146 @@ func TestHeldByHuman(t *testing.T) {
 		if got := heldByHuman(tt.labels, testLabels); got != tt.want {
 			t.Errorf("heldByHuman(%v) = %v, want %v", tt.labels, got, tt.want)
 		}
+	}
+}
+
+// "geef terug" is the letter b or the text of option b, in any case and with any whitespace;
+// everything else is "done".
+func TestIsGiveBack(t *testing.T) {
+	for answer, want := range map[string]bool{
+		"b": true, " B ": true, "geef terug": true, "  GEEF \n Terug ": true,
+		"a": false, "gedaan": false, "": false, "bb": false, "geef terug, maar": false, "ja, b": false,
+	} {
+		if got := isGiveBack(answer, "geef terug"); got != want {
+			t.Errorf("isGiveBack(%q) = %v, want %v", answer, got, want)
+		}
+	}
+}
+
+// The answer "done" to a hands Question whose Handoff skill is still missing judges the Handoff
+// again: the Question comes back with the same restart and nothing starts, so the answer cannot
+// run what Judge refuses. A restart that is no trigger key (a free command) carries nothing out.
+func TestDecideAnswerControllerRestartIsJudgedAgain(t *testing.T) {
+	in := loadInput(t, "answer-controller-restart-handoff")
+	delete(in.Repos[0].Installed, "lighthouse-fix-pr")
+	want := []string{"hands_question:reason_skill_missing:lighthouse-fix-pr"}
+	if got := summary(Decide(in)); !reflect.DeepEqual(got, want) {
+		t.Errorf("skill still missing = %q, want %q", got, want)
+	}
+	in = loadInput(t, "answer-controller-restart-handoff")
+	item7(&in).Comments[2].Body = strings.Replace(item7(&in).Comments[2].Body, "handoff:63", "/lighthouse-close-issue 7", 1)
+	want = []string{"return:reason_answer_no_session:"}
+	if got := summary(Decide(in)); !reflect.DeepEqual(got, want) {
+		t.Errorf("free command as restart = %q, want %q", got, want)
+	}
+}
+
+// handsAnswered appends a hands Question of the controller (no session, the given reason and
+// restart) as comment 80 and the answer as comment 81 to in.
+func handsAnswered(in *Input, reason, restart, answer string) {
+	body := "🤖 Vraag\nneed: hands\nreason: " + reason + "\nrestart: " + restart +
+		"\n\n**Vraag 1.** Gedaan?\n\n- a: gedaan\n- b: geef terug"
+	item7(in).Comments = append(item7(in).Comments,
+		Comment{ID: 80, Author: "lh-bot", CreatedAt: "2026-10-31T12:10:00Z", Body: body},
+		Comment{ID: 81, Author: "owner", CreatedAt: "2026-10-31T12:20:00Z", Body: answer})
+	in.Now = time.Date(2026, 10, 31, 12, 30, 0, 0, time.UTC)
+}
+
+func withoutRocket(got []Action) []Action {
+	return slices.DeleteFunc(got, func(a Action) bool { return a.Kind == KindRocket })
+}
+
+func onePush(t *testing.T, in Input) Action {
+	t.Helper()
+	got := withoutRocket(Decide(in))
+	if len(got) != 1 || got[0].Kind != KindPush {
+		t.Fatalf("actions %+v, want one push", got)
+	}
+	return got[0]
+}
+
+// "done" to a hands Question of a push Handoff plans the push under the Handoff's own push key,
+// never answer:<id>, which the pusher cannot read a target from. The pusher is on by now.
+func TestDecideAnswerControllerHandoffPush(t *testing.T) {
+	in := pushHandoff(t, "when: now")
+	handsAnswered(&in, "reason_pusher_off", "handoff:63", "gedaan")
+	a := onePush(t, in)
+	if a.TriggerKey != "push:63" || a.Trigger != triggerPush || a.Attempt != 1 || a.Worktree != pushWorktree || a.CommentID != 63 {
+		t.Errorf("action %+v, want attempt 1 of push:63 on the Handoff's worktree", a)
+	}
+	// The pusher still off: the Question comes back with the same restart.
+	in.Repos[0].WorkflowPush = false
+	if got := Decide(in); len(got) != 1 || got[0].Kind != KindHandsQuestion || got[0].Restart != "handoff:63" {
+		t.Errorf("pusher off: %+v, want the hands Question again", got)
+	}
+}
+
+// "done" to a hands Question of the merge pusher plans the merge push from the PR on the issue:
+// no run row claimed the key before the Question.
+func TestDecideAnswerControllerMerge(t *testing.T) {
+	in := pushHandoff(t, "when: now")
+	addPR(&in, forge.PR{Number: 12, HeadSHA: "abc123", HeadRef: "issue-7-bouw-de-keten", State: "OPEN"})
+	handsAnswered(&in, "reason_pusher_off", "merge:12:abc123", "gedaan")
+	a := onePush(t, in)
+	if a.TriggerKey != "merge:12:abc123" || a.PR != 12 || a.HeadSHA != "abc123" || a.Branch != "issue-7-bouw-de-keten" || a.Attempt != 1 {
+		t.Errorf("action %+v, want attempt 1 of the merge push of PR 12", a)
+	}
+	// The head moved on: nothing of that key exists any more.
+	pr12 := &item7(&in).PRs[0]
+	pr12.HeadSHA = "def456"
+	if got := summary(Decide(in)); !reflect.DeepEqual(got, []string{"return:reason_answer_no_run:merge:12:abc123"}) {
+		t.Errorf("moved head = %q, want reason_answer_no_run", got)
+	}
+}
+
+// "done" after a push row that failed to start is the next attempt of the same key, for a push
+// of a Handoff and for a pushanswer row; a row that started from the answer on is not planned
+// again.
+func TestDecideAnswerControllerPushRow(t *testing.T) {
+	failed := func(key string) runs.Row {
+		return runs.Row{ID: 9, Issue: 7, Mode: modeStart, Trigger: strings.SplitN(key, ":", 2)[0], TriggerKey: key,
+			Attempt: 1, Command: cmdPush, StartedAt: time.Date(2026, 10, 31, 12, 5, 0, 0, time.UTC), Outcome: runs.StartFailed}
+	}
+	in := pushHandoff(t, "when: now")
+	in.Repos[0].History = append(in.Repos[0].History, failed("push:63"))
+	handsAnswered(&in, "reason_pusher_off", "push:63", "gedaan")
+	if a := onePush(t, in); a.TriggerKey != "push:63" || a.Attempt != 2 {
+		t.Errorf("push row: %+v, want attempt 2 of push:63", a)
+	}
+	later := failed("push:63")
+	later.StartedAt, later.Outcome = time.Date(2026, 10, 31, 12, 25, 0, 0, time.UTC), runs.Handoff
+	in.Repos[0].History[len(in.Repos[0].History)-1] = later
+	if got := Decide(in); slices.ContainsFunc(got, func(a Action) bool { return a.Kind == KindPush }) {
+		t.Errorf("row started from the answer on: %+v, want no push", got)
+	}
+
+	in = pushQuestion(t, "push")
+	in.Repos[0].History = append(in.Repos[0].History, failed("pushanswer:71"))
+	handsAnswered(&in, "reason_pusher_off", "pushanswer:71", "gedaan")
+	a := onePush(t, in)
+	if a.TriggerKey != "pushanswer:71" || a.Attempt != 2 || a.PermitSHA != pushSHA {
+		t.Errorf("pushanswer row: %+v, want attempt 2 of pushanswer:71 with the permit", a)
+	}
+}
+
+// "done" to a hands Question of a claimed action without a Handoff (own work) starts the row's
+// command again, judged again, under answer:<id>; a second attempt of that start keeps the
+// Handoff's comment and skip key.
+func TestDecideAnswerControllerOwnWorkAndSecondAttempt(t *testing.T) {
+	in := loadInput(t, "answer-controller-restart-handoff")
+	item7(&in).Comments = item7(&in).Comments[:2]
+	handsAnswered(&in, "reason_own_work", "start:7", "gedaan")
+	got := Decide(in)
+	if len(got) != 1 || got[0].Kind != KindStart || got[0].TriggerKey != "answer:81" || got[0].Command != "/lighthouse-start-issue 7" {
+		t.Fatalf("own work: %+v, want a start of the row's command under answer:81", got)
+	}
+	in = loadInput(t, "answer-controller-restart-handoff")
+	in.Repos[0].History = append(in.Repos[0].History, runs.Row{ID: 9, Issue: 7, Mode: modeStart, Trigger: triggerHandoff,
+		TriggerKey: "answer:65", Attempt: 1, Command: "/lighthouse-fix-pr 12", Branch: "issue-7-bouw-de-keten",
+		StartedAt: time.Date(2026, 10, 31, 11, 40, 0, 0, time.UTC), Outcome: runs.StartFailed})
+	got = withoutRocket(Decide(in))
+	if len(got) != 1 || got[0].Attempt != 2 || got[0].CommentID != 63 || got[0].TriggerKey != "answer:65" {
+		t.Errorf("second attempt: %+v, want attempt 2 with comment 63", got)
 	}
 }
 

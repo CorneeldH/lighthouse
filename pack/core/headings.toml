@@ -49,6 +49,10 @@ en = "Parked"
 nl = "Herstel"
 en = "Repair"
 
+[kind_investigated]
+nl = "Onderzocht"
+en = "Investigated"
+
 # Texts the dispatcher posts
 [reason_needs_brainstorm]
 nl = "heeft brainstorm nodig"
@@ -149,6 +153,10 @@ en = "after-merge check: criteria open"
 [reason_no_handoff]
 nl = "geen handoff of vraag"
 en = "no handoff or question"
+
+[reason_investigate_wrote]
+nl = "onderzoek liet wijzigingen achter in de werkplek; de uitkomst telt niet"
+en = "the investigation changed the workspace; its outcome does not count"
 
 [reason_park_marker_gone]
 nl = "geparkeerd door usage, marker verdwenen voor de sessie"
@@ -389,6 +397,36 @@ en = "phase"
 [question_task]
 nl = "taak"
 en = "task"
+
+# The question of the controller when a human has to do one thing (need: hands): the two options
+# and, per reason, what to do. "Give back" hands the issue back as a Returned.
+[choice_done]
+nl = "gedaan"
+en = "done"
+
+[choice_give_back]
+nl = "geef terug"
+en = "give back"
+
+[hands_permission]
+nl = "Zet de permissie hierboven als allow-regel in de settings van de repo. Is dat gedaan?"
+en = "Put the permission above as an allow rule in the settings of the repo. Is that done?"
+
+[hands_pr_draft]
+nl = "Haal de PR uit draft. Is dat gedaan? Wil je hem draft houden, kies dan om terug te geven."
+en = "Take the PR out of draft. Is that done? If you want to keep it draft, choose to give it back."
+
+[hands_own_work]
+nl = "Push het eigen werk van de werkplek of ruim het op. Is dat gedaan?"
+en = "Push the own work of the workplace or clean it up. Is that done?"
+
+[hands_skill_missing]
+nl = "Installeer de skill in de repo-checkout van de controller (`lighthouse init --upgrade` daar). Is dat gedaan?"
+en = "Install the skill in the repo checkout of the controller (`lighthouse init --upgrade` there). Is that done?"
+
+[hands_pusher_off]
+nl = "Zet `[dispatch.workflow_push]` in `host.toml` van de controller. Is dat gedaan?"
+en = "Add `[dispatch.workflow_push]` to the `host.toml` of the controller. Is that done?"
 
 # The visible line of an artefact comment
 [artefact_version]

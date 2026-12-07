@@ -110,7 +110,7 @@
   },
   "want": [
     {
-      "kind": "return",
+      "kind": "hands_question",
       "repo": "o/r",
       "issue": 7,
       "run_id": 5,
@@ -118,10 +118,7 @@
       "reason": "reason_permission",
       "reason_arg": "`Write` `/tmp/x`",
       "language": "nl",
-      "detail": {
-        "permission": "Write — /tmp/x"
-      },
-      "run_return": true
+      "stop": true
     }
   ]
 }

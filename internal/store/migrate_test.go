@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 20 {
-		t.Errorf("user_version = %d, want 20", v2)
+	if v2 != 21 {
+		t.Errorf("user_version = %d, want 21", v2)
 	}
 	rows, err := s.DB.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 	if err != nil {
@@ -824,7 +824,7 @@ func TestRebuildRunsWithChildrenCommits(t *testing.T) {
 	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'`).Scan(&create); err != nil {
 		t.Fatal(err)
 	}
-	widened := strings.Replace(create, "'scheduled')", "'scheduled', 'extra')", 1)
+	widened := strings.Replace(create, "'investigate')", "'investigate', 'extra')", 1)
 	if widened == create {
 		t.Fatal("CHECK to widen not found in the runs definition")
 	}
@@ -1241,6 +1241,68 @@ func TestMigration0019ReviewLinks(t *testing.T) {
 	}
 	if err := insert(11, nil); err == nil {
 		t.Error("a row without trajectory and without reason was accepted")
+	}
+}
+
+// 0020 widens the trigger CHECK of runs with 'investigate' and adds the three measure columns,
+// by the rebuild recipe: runs has child tables, so the foreign keys must survive the rebuild.
+func TestMigrate0020(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, upTo18...)); err != nil {
+		t.Fatalf("migrate to 18: %v", err)
+	}
+	for _, q := range []string{
+		`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't0')`,
+		`INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, command, started_at, pushed_sha, trajectory_id, assignment)
+			VALUES (41, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 'c', 't0', 'abc123', 1, 'shadow:plan_review')`,
+		`INSERT INTO setups (source, source_id, recorded_at, run_id) VALUES ('w', 'a', 'r', 41)`,
+		`INSERT INTO usage (source, source_id, recorded_at, run_id, model) VALUES ('w', 'a', 'r', 41, 'm')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("insert at v18: %v", err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'investigate'`); err == nil {
+		t.Fatal("version 18 accepted trigger investigate")
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(append([]string{}, upTo18...), "0019_review_links.sql", "0020_runs_investigate.sql")...)); err != nil {
+		t.Fatalf("migrate to 20: %v", err)
+	}
+	var pushed, assignment string
+	var trajectory int
+	if err := db.QueryRow(`SELECT pushed_sha, trajectory_id, assignment FROM runs WHERE id = 41`).Scan(&pushed, &trajectory, &assignment); err != nil {
+		t.Fatalf("read run: %v", err)
+	}
+	if pushed != "abc123" || trajectory != 1 || assignment != "shadow:plan_review" {
+		t.Errorf("run = %q/%d/%q, want abc123/1/shadow:plan_review", pushed, trajectory, assignment)
+	}
+	var setups, usage int
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM setups WHERE run_id = 41), (SELECT count(*) FROM usage WHERE run_id = 41)`).Scan(&setups, &usage); err != nil || setups != 1 || usage != 1 {
+		t.Errorf("setups/usage of run 41 = %d/%d, %v; want 1/1", setups, usage, err)
+	}
+	rows, err := db.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows.Next() {
+		t.Error("foreign_key_check reports a violation after 0020")
+	}
+	_ = rows.Close()
+	for _, name := range []string{"runs_open_issue", "runs_open_schedule", "runs_trigger", "runs_trajectory"} {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&n); err != nil || n != 1 {
+			t.Errorf("index %s missing after 0020 (%d, %v)", name, n, err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'investigate', measure_dirty = 1, measure_unpushed = 0, measure_remote_sha = 'x' WHERE id = 41`); err != nil {
+		t.Errorf("investigate row with measure columns: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'bogus'`); err == nil {
+		t.Error("CHECK on trigger no longer rejects an unknown trigger")
+	}
+	if _, err := db.Exec(`DELETE FROM runs WHERE id = 41`); err == nil {
+		t.Error("run with child rows deleted: foreign keys not enforced after 0020")
 	}
 }
 
