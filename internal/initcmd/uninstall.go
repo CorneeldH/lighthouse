@@ -171,60 +171,13 @@ func uninstallPlan(root string, changes []reconcile.Change) (map[string]*planned
 		return p, nil
 	}
 
-	var hooksTouched bool
-	var allowDrop []string
-	for _, c := range changes {
-		switch c.Key.Kind {
-		case packs.KindFile:
-			p, err := load(c.Key.Path)
-			if err != nil {
-				return nil, nil, err
-			}
-			p.delete = true
-		case packs.KindBlock:
-			p, err := load(agentsMDPath)
-			if err != nil {
-				return nil, nil, err
-			}
-			if p.new, err = agentsmd.Remove(p.new, c.Key.ID); err != nil {
-				return nil, nil, err
-			}
-		case packs.KindHook:
-			hooksTouched = true
-		case packs.KindPermission:
-			// A rule outside the pattern is the project's, even when the manifest names it.
-			if packs.IsLighthouseRule(c.Key.ID) {
-				allowDrop = append(allowDrop, c.Key.ID)
-			}
-		}
+	hooksTouched, allowDrop, err := planUnits(changes, load)
+	if err != nil {
+		return nil, nil, err
 	}
-
 	if hooksTouched || len(allowDrop) > 0 {
-		doc, _, err := readSettings(root)
-		if err != nil {
+		if err := planSettingsRemoval(root, hooksTouched, allowDrop, load); err != nil {
 			return nil, nil, err
-		}
-		// Without settings.json there is nothing to remove from; it is not created.
-		if doc != nil {
-			p, err := load(settingsPath)
-			if err != nil {
-				return nil, nil, err
-			}
-			if hooksTouched {
-				if err := settings.Apply(doc, nil); err != nil {
-					return nil, nil, err
-				}
-			}
-			if err := settings.ApplyAllow(doc, nil, allowDrop); err != nil {
-				return nil, nil, err
-			}
-			out, err := orderedjson.Marshal(doc)
-			if err != nil {
-				return nil, nil, err
-			}
-			if !jsonEqual(p.old, out) {
-				p.new = out
-			}
 		}
 	}
 
@@ -250,6 +203,66 @@ func uninstallPlan(root string, changes []reconcile.Change) (map[string]*planned
 		p.delete = true
 	}
 	return plan, notes, nil
+}
+
+// planUnits plans the removal of the files and blocks in changes, and reports whether a
+// hook is among them and which lighthouse permission rules to drop.
+func planUnits(changes []reconcile.Change, load func(string) (*planned, error)) (hooksTouched bool, allowDrop []string, err error) {
+	for _, c := range changes {
+		switch c.Key.Kind {
+		case packs.KindFile:
+			p, err := load(c.Key.Path)
+			if err != nil {
+				return false, nil, err
+			}
+			p.delete = true
+		case packs.KindBlock:
+			p, err := load(agentsMDPath)
+			if err != nil {
+				return false, nil, err
+			}
+			if p.new, err = agentsmd.Remove(p.new, c.Key.ID); err != nil {
+				return false, nil, err
+			}
+		case packs.KindHook:
+			hooksTouched = true
+		case packs.KindPermission:
+			// A rule outside the pattern is the project's, even when the manifest names it.
+			if packs.IsLighthouseRule(c.Key.ID) {
+				allowDrop = append(allowDrop, c.Key.ID)
+			}
+		}
+	}
+	return hooksTouched, allowDrop, nil
+}
+
+// planSettingsRemoval removes the hooks and the permission rules allowDrop from
+// settings.json. Without settings.json there is nothing to remove from; it is not created.
+func planSettingsRemoval(root string, hooksTouched bool, allowDrop []string, load func(string) (*planned, error)) error {
+	doc, _, err := readSettings(root)
+	if err != nil || doc == nil {
+		return err
+	}
+	p, err := load(settingsPath)
+	if err != nil {
+		return err
+	}
+	if hooksTouched {
+		if err := settings.Apply(doc, nil); err != nil {
+			return err
+		}
+	}
+	if err := settings.ApplyAllow(doc, nil, allowDrop); err != nil {
+		return err
+	}
+	out, err := orderedjson.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	if !jsonEqual(p.old, out) {
+		p.new = out
+	}
+	return nil
 }
 
 // uninstallOrder is every changed path of plan, sorted, with manifest.Path and then
