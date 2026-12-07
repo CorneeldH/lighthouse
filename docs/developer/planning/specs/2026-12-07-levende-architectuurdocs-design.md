@@ -254,7 +254,9 @@ De bevindingen:
   een);
 - een gegenereerd blok dat afwijkt van een verse generatie (de melding noemt
   `lighthouse architecture generate`);
-- een area in `[paths] areas` zonder architectuurdoc, of omgekeerd;
+- een architectuurdoc zonder richtingsdoc in `[paths] areas`. Een area zonder architectuurdoc is
+  geen bevinding: zonder eenheden krijgt hij er geen (§5.1), en met eenheden valt hij op als een
+  package of skill zonder area. *(Verduidelijkt na de planreview, r1-f4.)*
 - een ontbrekend of extra kopje uit §5.4;
 - een repopad tussen backticks in de proza dat niet bestaat. Een
   repopad is tekst tussen backticks met minstens één `/` die begint met een naam op het hoogste

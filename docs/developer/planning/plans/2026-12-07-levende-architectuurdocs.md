@@ -23,10 +23,11 @@ de job `go`.
 - Map uit `[paths] architecture`; lighthouse zet `docs/architecture`. Niet gezet: `generate` schrijft
   niets, `check` print één regel op stderr en eindigt met exit 0.
 - Areas: precies de `*.md` in `[paths] areas` (`docs/developer/areas/`); geen tweede lijst.
-- Een area zonder architectuurdoc is géén bevinding: §5.1 geeft een area zonder eenheden geen doc,
-  en een area die eenheden zou bezitten zonder doc, valt op als "package/skill zonder area". De
-  bevinding uit §5.5 "area zonder architectuurdoc, of omgekeerd" geldt hier dus alleen omgekeerd:
-  een architectuurdoc zonder richtingsdoc.
+- Een area zonder architectuurdoc is géén bevinding (spec §5.1 en §5.5, verduidelijkt na de
+  planreview, r1-f4): een area zonder eenheden krijgt geen doc, en een area die eenheden zou
+  bezitten zonder doc, valt op als "package/skill zonder area". Bevinding is alleen een
+  architectuurdoc zonder richtingsdoc. Een `paths`-entry valt buiten de dekkingseis (§5.2), dus een
+  verwijderde doc met alleen `paths` is niet te zien; dat is de keuze van de spec.
 - Docs Engels; `docs/architecture/**` in `[project] code_language_paths`. Kopjes in de docs: de
   `en`-variant; lezen accepteert elke variant.
 - Markers: `<!-- lighthouse:begin architecture -->` … `<!-- lighthouse:end architecture -->`
@@ -47,8 +48,8 @@ de job `go`.
 ## Review Focus
 
 1. **Test-only package** (`e2e`, `internal/canary`, `internal/repopins`): `go list` geeft geen
-   `.Doc`; de comment komt uit de testbestanden. `e2e` heeft er een en is dus geen bevinding; de
-   andere twee wel tot taak 8. Test in taak 2 (`TestListPackagesTestOnlyDoc`).
+   `.Doc`; de comment komt uit de testbestanden. `e2e` en `internal/repopins` hebben er een en zijn
+   dus geen bevinding; `internal/canary` wel tot taak 8. Test in taak 2 (`TestListPackagesTestOnlyDoc`).
 2. **Overlappende patronen in twee areas** (`internal/runs/...` in A, `internal/runs/x` in B): een
    dubbele eigenaar is een bevinding bij beide entries, niet stil "de specifiekste wint". Test in
    taak 5 (`TestCheckUnitOwnedTwice`).
@@ -175,7 +176,8 @@ func (r *Repo) HasPath(p string) bool
     `pack/core/skills/two/claude/SKILL.md` + `agents/SKILL.md` met een folded `description: >`,
     `pack/core/skills/three/notes.md` → `one.Doc == "Does one."`, `two.Source` eindigt op
     `claude/SKILL.md`, `three.Source == ""`.
-  - `TestLoadGoListFails`: `a/a.go` met `package a\nfunc (` → `Load` geeft een fout.
+  - `TestLoadGoListFails`: `a/a.go` met `packag a` (fout in de packageclausule) → `Load` geeft een
+    fout. Een fout in een functiebody is niet genoeg: `go list` leest alleen clausule en imports.
   - `TestHasPath`: getrackt `docs/x.md` → `HasPath("docs")`, `HasPath("docs/")`,
     `HasPath("docs/x.md")` waar; `HasPath("doc")` onwaar.
 - [ ] **Step 2:** `go test ./internal/architecture/` → FAIL (package bestaat niet).
@@ -253,7 +255,7 @@ func (d *Doc) ProseLines(fn func(line int, text string))
 
 - [ ] **Step 1: Schrijf de falende tests** in `doc_test.go`:
   - `TestParseDocFrontMatter`: het YAML-voorbeeld uit spec §5.2 → `Area == "dispatcher"`,
-    `Packages[1] == Entry{"internal/runs/...", 6}`, `Paths[0].Line == 9`, `SummaryLine == 3`,
+    `Packages[1] == Entry{"internal/runs/...", 6}`, `Paths[0].Line == 10`, `SummaryLine == 3`,
     `SummaryMultiline == false`.
   - `TestParseDocSummaryMultiline`: `summary: >` met twee regels, en een plain scalar die op de
     volgende regel doorloopt → beide `SummaryMultiline == true`.
@@ -417,7 +419,8 @@ Regels:
 - **Invarianten** (sectie `arch_invariants`): elke bullet heeft een testverwijzing of de letterlijke
   tekst `(no test yet)`. Een testverwijzing is een inline-codespan `<pad>` of `<pad>:<Naam>`, met
   `Naam` volgens `[A-Za-z_][A-Za-z0-9_]*` en een basisnaam van `<pad>` die eindigt op `_test.go`,
-  `_test.py`, `.test.mjs` of `.test.ts`, of begint met `test_` en eindigt op `.py`. Bevindingen:
+  `_test.py`, `.test.js`, `.test.mjs`, `.test.ts` of `.test.tsx` (zoals `web/src/App.test.tsx`), of
+  begint met `test_` en eindigt op `.py`. Bevindingen:
   `<pad>` niet getrackt; `Naam` ontbreekt als `func <Naam>(` (Go) of `def <Naam>(` (Python);
   `:<Naam>` bij een ander bestandstype (`test names are checked in Go and Python only`). Note per doc
   met minstens één `(no test yet)`: `<doc>: <n> invariant(s) marked (no test yet)`.
@@ -433,7 +436,8 @@ Regels:
   `TestCheckHeadingsOrder` (verwisseld, ontbrekend, extra; `nl`-varianten zijn schoon),
   `TestCheckInvariantNoTest`, `TestCheckInvariantNoTestYetIsNote` (geen bevinding, één note),
   `TestCheckTestRefMissingFile`, `TestCheckTestRefRenamed` (`a/a_test.go:TestGone` terwijl het bestand
-  `func TestA(` heeft), `TestCheckTestRefPython`, `TestCheckRepoPathForms` (`` `a/` `` en `` `a/a.go` ``
+  `func TestA(` heeft), `TestCheckTestRefPython`, `TestCheckTestRefTSX` (`` `web/x/App.test.tsx` `` schoon,
+  `` `web/x/App.test.tsx:Foo` `` één bevinding `test names are checked in Go and Python only`), `TestCheckRepoPathForms` (`` `a/` `` en `` `a/a.go` ``
   schoon; `` `a/gone.go` `` rood; `` `a/a.go:12` ``, `` `internal/<name>/` ``, `` `x/...` `` en
   `` `go test ./...` `` schoon; een span in een fence schoon), `TestCheckDeadLink`.
 - [ ] **Step 2:** `go test ./internal/architecture/ -run 'TestCheckHeadings|TestCheckInvariant|TestCheckTestRef|TestCheckRepoPath|TestCheckDeadLink'` → FAIL.
@@ -478,7 +482,8 @@ Vaste tekst:
 **Files:**
 - Modify: `lighthouse.toml` (`[paths] architecture = "docs/architecture"`;
   `"docs/architecture/**"` in `code_language_paths`)
-- Modify: één testbestand in `internal/canary/` en in `internal/repopins/`: een `// Package …`-comment
+- Modify: één testbestand in `internal/canary/`: een `// Package …`-comment (`internal/repopins`
+  heeft er al een, in `repo_test.go`)
 - Create: `docs/architecture/README.md`, `docs/architecture/<area>.md` per area die eenheden bezit
 
 **Interfaces:**
@@ -487,8 +492,8 @@ Vaste tekst:
 - [ ] **Step 1:** Zet de sleutels in `lighthouse.toml`. `go run ./cmd/lighthouse architecture check`
   → exit 1 met o.a. "system doc missing" en een bevinding per package zonder area: het rode
   vertrekpunt.
-- [ ] **Step 2:** Packagecomments voor `internal/canary` en `internal/repopins` (Engels, één zin die
-  zegt wat de tests bewaken; lees de testbestanden).
+- [ ] **Step 2:** Packagecomment voor `internal/canary` (Engels, één zin die zegt wat de tests
+  bewaken; lees de testbestanden).
 - [ ] **Step 3:** Deel de 126 packages en 22 skills in over de areas, met de omschrijvingen in
   `docs/developer/labels.md` (§ `2-area:`) en de richtingsdocs als leidraad; gebruik `/...` waar een
   subboom bij één area hoort. `product` en `meta` krijgen alleen een doc als ze iets bezitten (bijv.
@@ -504,7 +509,7 @@ Vaste tekst:
 - [ ] **Step 6:** Schrijf de docs met Edit/Write, zodat de hook `code-language-check`
   (`internal/codelang`) ze na stap 1 als Engels toetst; geen melding van die hook.
   `[test_gate] command` en `lighthouse imports check` groen.
-- [ ] **Step 7: Commit** in twee commits: `docs(architecture): packagecomments voor canary en repopins (#726)`
+- [ ] **Step 7: Commit** in twee commits: `docs(canary): packagecomment (#726)`
   en `docs(architecture): eerste vulling van systeem- en area-docs (#726)`.
 
 ### Task 9: CI, domein, ingang en changelog
