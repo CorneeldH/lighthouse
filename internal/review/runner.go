@@ -62,88 +62,13 @@ func RunRound(ctx context.Context, o Options) int {
 	if err != nil {
 		return fail(ExitUsage, "%v", err)
 	}
-	skillDir := o.SkillDir
-	if skillDir == "" {
-		skillDir = ".claude/skills/lighthouse-review-" + o.Kind
+	promptFile, schemaFile := roundFiles(o, repo)
+	if e := checkRoundInputs(o, repo, promptFile, schemaFile); e != nil {
+		return fail(e.code, "%s", e.msg)
 	}
-	if !filepath.IsAbs(skillDir) {
-		skillDir = filepath.Join(repo, skillDir)
-	}
-	promptFile, schemaFile := o.Prompt, o.Schema
-	if o.Verify {
-		promptFile = orDefault(promptFile, filepath.Join(skillDir, "verifier-prompt.md"))
-		schemaFile = orDefault(schemaFile, filepath.Join(skillDir, "verification.schema.json"))
-	} else {
-		promptFile = orDefault(promptFile, filepath.Join(skillDir, "reviewer-prompt.md"))
-		schemaFile = orDefault(schemaFile, filepath.Join(skillDir, "findings.schema.json"))
-	}
-
-	if o.Doc == "" || o.Round == "" || o.Out == "" {
-		return fail(ExitUsage, "usage: lighthouse review-run [--kind spec|plan] [--verify] [--skill-dir DIR] "+
-			"[--prompt F] [--schema F] [--context PATH]... <DOC> <ROUND> <OUT> [PRIOR] [LEVEL]")
-	}
-	if !isFile(promptFile) {
-		return fail(ExitUsage, "prompt template not found: %s", promptFile)
-	}
-	if !isFile(schemaFile) {
-		return fail(ExitUsage, "schema not found: %s", schemaFile)
-	}
-
-	if _, err := exec.LookPath("codex"); err != nil {
-		return fail(ExitNoCodex, "CODEX_MISSING: no codex in PATH")
-	}
-
-	if !isFile(filepath.Join(repo, o.Doc)) {
-		return fail(ExitUsage, "document not found under the repo root: %s/%s", repo, o.Doc)
-	}
-	for _, c := range o.Contexts {
-		if c == "" {
-			continue
-		}
-		if filepath.IsAbs(c) {
-			if !isFile(c) {
-				return fail(ExitUsage, "context path not found: %s", c)
-			}
-		} else if !isFile(filepath.Join(repo, c)) {
-			return fail(ExitUsage, "context path not found under the repo root: %s/%s", repo, c)
-		}
-	}
-
-	// A clean CODEX_HOME: the reviewer inherits no marketplaces, plugins, MCP servers, hooks
-	// or agents. They cost ~8k tokens and undermine the clean context this review rests on.
-	home, _ := os.UserHomeDir()
-	ch := os.Getenv("CODEX_SPECREVIEW_HOME")
-	if ch == "" {
-		ch = filepath.Join(home, ".codex-specreview")
-	}
-	if err := os.MkdirAll(ch, 0o755); err != nil {
-		return fail(ExitFailed, "%v", err)
-	}
-	// The login lives in $CODEX_HOME when that is set, else in ~/.codex.
-	missing := "CODEX_UNAUTHENTICATED: ~/.codex/auth.json missing"
-	codexHome, err := usage.CodexHome()
-	if err != nil {
-		return fail(ExitNoLogin, "%s", missing)
-	}
-	auth := filepath.Join(codexHome, "auth.json")
-	if !isFile(auth) {
-		if os.Getenv("CODEX_HOME") != "" {
-			missing = "CODEX_UNAUTHENTICATED: " + auth + " missing"
-		}
-		return fail(ExitNoLogin, "%s", missing)
-	}
-	// Source and target can be the same file (CODEX_HOME is the clean home): then there is
-	// nothing to copy.
-	if dst := filepath.Join(ch, "auth.json"); filepath.Clean(auth) != filepath.Clean(dst) {
-		if err := copyFile(auth, dst); err != nil { // takes a refreshed token along
-			return fail(ExitFailed, "%v", err)
-		}
-	}
-	cfgPath := filepath.Join(ch, "config.toml")
-	if info, err := os.Stat(cfgPath); err != nil || info.Size() == 0 {
-		if err := os.WriteFile(cfgPath, []byte(defaultConfigToml), 0o644); err != nil {
-			return fail(ExitFailed, "%v", err)
-		}
+	ch, cfgPath, e := cleanCodexHome()
+	if e != nil {
+		return fail(e.code, "%s", e.msg)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(o.Out), 0o755); err != nil {
@@ -169,11 +94,7 @@ func RunRound(ctx context.Context, o Options) int {
 	if err != nil {
 		return fail(ExitFailed, "%v", err)
 	}
-	if info, statErr := os.Stat(o.Out); code != 0 || statErr != nil || info.Size() == 0 {
-		_, _ = fmt.Fprintf(o.Stderr, "CODEX_FAILED (exit %d). Last lines of %s.err:\n", code, o.Out)
-		if data, err := os.ReadFile(o.Out + ".err"); err == nil {
-			_, _ = o.Stderr.Write(tail(data, 15))
-		}
+	if codexFailed(o, code) {
 		return ExitRunFailed
 	}
 
@@ -183,6 +104,128 @@ func RunRound(ctx context.Context, o Options) int {
 	}
 	_, _ = fmt.Fprintln(o.Stdout, line)
 	return ExitOK
+}
+
+// codexFailed reports a Codex run that exited non-zero or left no result in o.Out, with the
+// last lines of its stderr.
+func codexFailed(o Options, code int) bool {
+	if info, statErr := os.Stat(o.Out); code != 0 || statErr != nil || info.Size() == 0 {
+		_, _ = fmt.Fprintf(o.Stderr, "CODEX_FAILED (exit %d). Last lines of %s.err:\n", code, o.Out)
+		if data, err := os.ReadFile(o.Out + ".err"); err == nil {
+			_, _ = o.Stderr.Write(tail(data, 15))
+		}
+		return true
+	}
+	return false
+}
+
+// exitError is a step of a round that stops it: the exit code and the line for stderr.
+type exitError struct {
+	code int
+	msg  string
+}
+
+func exitf(code int, format string, args ...any) *exitError {
+	return &exitError{code: code, msg: fmt.Sprintf(format, args...)}
+}
+
+// roundFiles is the prompt template and the schema of the round: the given ones, else those of
+// the reviewer or the verifier in the skill directory.
+func roundFiles(o Options, repo string) (promptFile, schemaFile string) {
+	skillDir := o.SkillDir
+	if skillDir == "" {
+		skillDir = ".claude/skills/lighthouse-review-" + o.Kind
+	}
+	if !filepath.IsAbs(skillDir) {
+		skillDir = filepath.Join(repo, skillDir)
+	}
+	promptFile, schemaFile = o.Prompt, o.Schema
+	if o.Verify {
+		promptFile = orDefault(promptFile, filepath.Join(skillDir, "verifier-prompt.md"))
+		schemaFile = orDefault(schemaFile, filepath.Join(skillDir, "verification.schema.json"))
+	} else {
+		promptFile = orDefault(promptFile, filepath.Join(skillDir, "reviewer-prompt.md"))
+		schemaFile = orDefault(schemaFile, filepath.Join(skillDir, "findings.schema.json"))
+	}
+	return promptFile, schemaFile
+}
+
+// checkRoundInputs checks, in this order, the arguments, the prompt template and the schema,
+// codex on the PATH, the document and the context paths.
+func checkRoundInputs(o Options, repo, promptFile, schemaFile string) *exitError {
+	if o.Doc == "" || o.Round == "" || o.Out == "" {
+		return exitf(ExitUsage, "usage: lighthouse review-run [--kind spec|plan] [--verify] [--skill-dir DIR] "+
+			"[--prompt F] [--schema F] [--context PATH]... <DOC> <ROUND> <OUT> [PRIOR] [LEVEL]")
+	}
+	if !isFile(promptFile) {
+		return exitf(ExitUsage, "prompt template not found: %s", promptFile)
+	}
+	if !isFile(schemaFile) {
+		return exitf(ExitUsage, "schema not found: %s", schemaFile)
+	}
+
+	if _, err := exec.LookPath("codex"); err != nil {
+		return exitf(ExitNoCodex, "CODEX_MISSING: no codex in PATH")
+	}
+
+	if !isFile(filepath.Join(repo, o.Doc)) {
+		return exitf(ExitUsage, "document not found under the repo root: %s/%s", repo, o.Doc)
+	}
+	for _, c := range o.Contexts {
+		if c == "" {
+			continue
+		}
+		if filepath.IsAbs(c) {
+			if !isFile(c) {
+				return exitf(ExitUsage, "context path not found: %s", c)
+			}
+		} else if !isFile(filepath.Join(repo, c)) {
+			return exitf(ExitUsage, "context path not found under the repo root: %s/%s", repo, c)
+		}
+	}
+	return nil
+}
+
+// cleanCodexHome prepares the clean CODEX_HOME of the reviewer: the login copied in and a
+// config.toml (the default when missing or empty). It returns the home and its config.toml.
+func cleanCodexHome() (ch, cfgPath string, e *exitError) {
+	// A clean CODEX_HOME: the reviewer inherits no marketplaces, plugins, MCP servers, hooks
+	// or agents. They cost ~8k tokens and undermine the clean context this review rests on.
+	home, _ := os.UserHomeDir()
+	ch = os.Getenv("CODEX_SPECREVIEW_HOME")
+	if ch == "" {
+		ch = filepath.Join(home, ".codex-specreview")
+	}
+	if err := os.MkdirAll(ch, 0o755); err != nil {
+		return "", "", exitf(ExitFailed, "%v", err)
+	}
+	// The login lives in $CODEX_HOME when that is set, else in ~/.codex.
+	missing := "CODEX_UNAUTHENTICATED: ~/.codex/auth.json missing"
+	codexHome, err := usage.CodexHome()
+	if err != nil {
+		return "", "", exitf(ExitNoLogin, "%s", missing)
+	}
+	auth := filepath.Join(codexHome, "auth.json")
+	if !isFile(auth) {
+		if os.Getenv("CODEX_HOME") != "" {
+			missing = "CODEX_UNAUTHENTICATED: " + auth + " missing"
+		}
+		return "", "", exitf(ExitNoLogin, "%s", missing)
+	}
+	// Source and target can be the same file (CODEX_HOME is the clean home): then there is
+	// nothing to copy.
+	if dst := filepath.Join(ch, "auth.json"); filepath.Clean(auth) != filepath.Clean(dst) {
+		if err := copyFile(auth, dst); err != nil { // takes a refreshed token along
+			return "", "", exitf(ExitFailed, "%v", err)
+		}
+	}
+	cfgPath = filepath.Join(ch, "config.toml")
+	if info, err := os.Stat(cfgPath); err != nil || info.Size() == 0 {
+		if err := os.WriteFile(cfgPath, []byte(defaultConfigToml), 0o644); err != nil {
+			return "", "", exitf(ExitFailed, "%v", err)
+		}
+	}
+	return ch, cfgPath, nil
 }
 
 func orDefault(v, def string) string {

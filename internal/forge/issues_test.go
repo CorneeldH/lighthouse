@@ -2,7 +2,11 @@ package forge
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -140,4 +144,60 @@ func TestIssueChangesSkipsIssueCrossReference(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("IssueChanges = %+v, want %+v", got, want)
 	}
+}
+
+// issueChangesAnswering is a GitHub whose GraphQL endpoint answers each IssueChanges request
+// with the next data object of answers.
+func issueChangesAnswering(t *testing.T, answers ...string) *GitHub {
+	t.Helper()
+	next := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if next >= len(answers) {
+			t.Errorf("request %d: no answer left", next+1)
+			http.Error(w, "no answer", http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":`+answers[next]+`}`)
+		next++
+	}))
+	t.Cleanup(srv.Close)
+	c := New("o/r", "secret-token")
+	c.BaseURL = srv.URL
+	return c
+}
+
+func TestIssueChangesFailures(t *testing.T) {
+	const closedBy = `"closedByPullRequestsReferences":{"pageInfo":{"hasNextPage":false},"nodes":[]}`
+	const timeline = `"timelineItems":{"pageInfo":{"hasNextPage":false},"nodes":[]}`
+	tests := []struct {
+		name    string
+		answers []string
+		want    string
+	}{
+		{"no repository", []string{`{"repository":null}`}, "forge: issue o/r#5 not found"},
+		{"no issue", []string{`{"repository":{"issue":null}}`}, "forge: issue o/r#5 not found"},
+		{"closing connection missing", []string{`{"repository":{"issue":{` + timeline + `}}}`},
+			"pull requests of o/r#5: closedByPullRequestsReferences missing from the answer"},
+		{"timeline connection missing", []string{`{"repository":{"issue":{` + closedBy + `}}}`},
+			"pull requests of o/r#5: timelineItems missing from the answer"},
+		{"closing cursor stuck", []string{`{"repository":{"issue":{"closedByPullRequestsReferences":{"pageInfo":{"hasNextPage":true,"endCursor":""},"nodes":[]},` + timeline + `}}}`},
+			`pull requests of o/r#5 (closing): pagination stuck at endCursor ""`},
+		{"timeline cursor stuck", []string{`{"repository":{"issue":{` + closedBy + `,"timelineItems":{"pageInfo":{"hasNextPage":true,"endCursor":""},"nodes":[]}}}}`},
+			`pull requests of o/r#5 (refs): pagination stuck at endCursor ""`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := issueChangesAnswering(t, tc.answers...)
+			got, err := c.IssueChanges(context.Background(), 5)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || got != nil {
+				t.Errorf("IssueChanges = %+v, %v; want nil and an error containing %q", got, err, tc.want)
+			}
+		})
+	}
+	t.Run("repo not owner/name", func(t *testing.T) {
+		c := New("nonsense", "secret-token")
+		if got, err := c.IssueChanges(context.Background(), 5); err == nil || got != nil {
+			t.Errorf("IssueChanges = %+v, %v; want nil and an error", got, err)
+		}
+	})
 }

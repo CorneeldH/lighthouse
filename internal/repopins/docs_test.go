@@ -403,15 +403,22 @@ func TestAgentGuideFailureMessagesArePrinted(t *testing.T) {
 			if cobra[message] {
 				return
 			}
-			for _, piece := range placeholder.Split(message, -1) {
-				if strings.Trim(piece, " ()") == "" {
-					continue
-				}
-				if !strings.Contains(src, piece) {
-					t.Errorf("lighthouse prints no %q", piece)
-				}
-			}
+			checkMessagePiecesPrinted(t, src, message, placeholder)
 		})
+	}
+}
+
+// checkMessagePiecesPrinted reports each fixed piece of message (the text between placeholders)
+// that src does not contain.
+func checkMessagePiecesPrinted(t *testing.T, src, message string, placeholder *regexp.Regexp) {
+	t.Helper()
+	for _, piece := range placeholder.Split(message, -1) {
+		if strings.Trim(piece, " ()") == "" {
+			continue
+		}
+		if !strings.Contains(src, piece) {
+			t.Errorf("lighthouse prints no %q", piece)
+		}
 	}
 }
 

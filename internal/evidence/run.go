@@ -287,9 +287,25 @@ func runCapped(argv []string, cwd string, timeout time.Duration) capped {
 	}()
 	timedOut := capped{reason: "timeout after " + seconds(timeout) + " s"}
 
-	chunks := make(chan []byte)
 	stop := make(chan struct{})
 	defer close(stop)
+	chunks := pumpChunks(r, stop)
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	out, early := readCapped(chunks, end, timer, timedOut)
+	if early != nil {
+		return *early
+	}
+	if waitOrKill(cmd, timer, &waited) {
+		return timedOut
+	}
+	return capped{code: exitCode(cmd.ProcessState), output: decodeReplace(out)}
+}
+
+// pumpChunks reads r in chunks of readChunk bytes on a goroutine of its own and sends them on the
+// returned channel, which it closes at EOF or an error; a closed stop ends the goroutine.
+func pumpChunks(r *os.File, stop <-chan struct{}) <-chan []byte {
+	chunks := make(chan []byte)
 	go func() {
 		defer close(chunks)
 		for {
@@ -307,39 +323,47 @@ func runCapped(argv []string, cwd string, timeout time.Duration) capped {
 			}
 		}
 	}()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+	return chunks
+}
+
+// readCapped collects the chunks until EOF. A non-nil result stops runCapped: the deadline passed
+// or the output went over the cap.
+func readCapped(chunks <-chan []byte, end time.Time, timer *time.Timer, timedOut capped) ([]byte, *capped) {
 	var out []byte
-read:
 	for {
 		if !time.Now().Before(end) {
-			return timedOut
+			return nil, &timedOut
 		}
 		select {
 		case chunk, ok := <-chunks:
 			if !ok {
-				break read
+				return out, nil
 			}
 			out = append(out, chunk...)
 			if len(out) > maxOutput {
-				return capped{reason: fmt.Sprintf("output larger than %d bytes", maxOutput)}
+				return nil, &capped{reason: fmt.Sprintf("output larger than %d bytes", maxOutput)}
 			}
 		case <-timer.C:
-			return timedOut
+			return nil, &timedOut
 		}
 	}
+}
+
+// waitOrKill waits for cmd; at the deadline it kills the group and waits again. It sets *waited
+// once cmd is reaped and says whether the deadline struck.
+func waitOrKill(cmd *exec.Cmd, timer *time.Timer, waited *bool) bool {
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
 	select {
 	case <-done:
-		waited = true
+		*waited = true
+		return false
 	case <-timer.C:
 		deadline.KillGroup(cmd)
 		<-done
-		waited = true
-		return timedOut
+		*waited = true
+		return true
 	}
-	return capped{code: exitCode(cmd.ProcessState), output: decodeReplace(out)}
 }
 
 // configTestDir reads `[test_gate] evidence_test_dir` from the repo's lighthouse.toml.
@@ -499,6 +523,83 @@ type result struct {
 	outcome, detail string
 }
 
+// anyGHReachable says whether the rows need `gh` and it answers: ghReachable is only asked once
+// a row runs it.
+func anyGHReachable(rows []prbody.Row, beforePR bool) (bool, error) {
+	for _, row := range rows {
+		ok, err := runsGH(row, beforePR)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			return ghReachable(), nil
+		}
+	}
+	return false, nil
+}
+
+// runRows measures every row, in order.
+func runRows(rows []prbody.Row, cwd string, beforePR, ghOK bool) ([]result, error) {
+	var results []result
+	for _, row := range rows {
+		afterPR := false
+		if beforePR {
+			var err error
+			if _, afterPR, err = expected(row.Result); err != nil {
+				return nil, err
+			}
+		}
+		if afterPR {
+			res, err := afterPRResult(row)
+			if err != nil {
+				return nil, err
+			}
+			results = append(results, res)
+			continue
+		}
+		outcome, detail, err := runRow(row, cwd, ghOK, rowTimeout)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, result{row, outcome, detail})
+	}
+	return results, nil
+}
+
+// afterPRResult is the result of a row that runs only after the PR: unmeasured, or invalid when
+// its command is outside the allowlist.
+func afterPRResult(row prbody.Row) (result, error) {
+	_, reason, err := rowArgv(row)
+	switch {
+	case err != nil:
+		return result{}, err
+	case reason != "":
+		return result{row, Invalid, "Evidence outside the allowlist: " + reason}, nil
+	default:
+		return result{row, AfterPRUnmeasured, "runs only after the PR"}, nil
+	}
+}
+
+// writeTable writes the Markdown table of results to stdout and returns the outcomes it holds.
+func writeTable(results []result, heading func(string) (string, error), stdout io.Writer) (map[string]bool, error) {
+	head, err := heading("evidence_table_head")
+	if err != nil {
+		return nil, err
+	}
+	lines := []string{head, "|---|---|---|"}
+	seen := map[string]bool{}
+	for _, r := range results {
+		text, err := heading(r.outcome)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, "| "+cell(r.row.AC)+" | "+text+" | "+cell(r.detail)+" |")
+		seen[r.outcome] = true
+	}
+	_, _ = io.WriteString(stdout, strings.Join(lines, "\n")+"\n")
+	return seen, nil
+}
+
 // run is Run with the configuration error that Python's main turns into exit 3.
 func run(issue int, bodyFile, cwd string, beforePR bool, stdout io.Writer) (int, error) {
 	text, problem := readBody(bodyFile)
@@ -528,58 +629,18 @@ func run(issue int, bodyFile, cwd string, beforePR bool, stdout io.Writer) (int,
 		_, _ = fmt.Fprintln(stdout, head+" "+reason)
 		return 2, nil
 	}
-	ghOK := false
-	for _, row := range rows {
-		ok, err := runsGH(row, beforePR)
-		if err != nil {
-			return 0, err
-		}
-		if ok {
-			ghOK = ghReachable()
-			break
-		}
-	}
-	var results []result
-	for _, row := range rows {
-		afterPR := false
-		if beforePR {
-			if _, afterPR, err = expected(row.Result); err != nil {
-				return 0, err
-			}
-		}
-		if afterPR {
-			_, reason, err := rowArgv(row)
-			switch {
-			case err != nil:
-				return 0, err
-			case reason != "":
-				results = append(results, result{row, Invalid, "Evidence outside the allowlist: " + reason})
-			default:
-				results = append(results, result{row, AfterPRUnmeasured, "runs only after the PR"})
-			}
-			continue
-		}
-		outcome, detail, err := runRow(row, cwd, ghOK, rowTimeout)
-		if err != nil {
-			return 0, err
-		}
-		results = append(results, result{row, outcome, detail})
-	}
-	head, err := heading("evidence_table_head")
+	ghOK, err := anyGHReachable(rows, beforePR)
 	if err != nil {
 		return 0, err
 	}
-	lines := []string{head, "|---|---|---|"}
-	seen := map[string]bool{}
-	for _, r := range results {
-		text, err := heading(r.outcome)
-		if err != nil {
-			return 0, err
-		}
-		lines = append(lines, "| "+cell(r.row.AC)+" | "+text+" | "+cell(r.detail)+" |")
-		seen[r.outcome] = true
+	results, err := runRows(rows, cwd, beforePR, ghOK)
+	if err != nil {
+		return 0, err
 	}
-	_, _ = io.WriteString(stdout, strings.Join(lines, "\n")+"\n")
+	seen, err := writeTable(results, heading, stdout)
+	if err != nil {
+		return 0, err
+	}
 	switch {
 	case seen[Fails] || seen[Invalid]:
 		return 1, nil

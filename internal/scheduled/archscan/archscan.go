@@ -366,33 +366,12 @@ func (j *Job) Check(ctx context.Context, env scheduled.Env, dir string) error {
 	if err != nil {
 		return err
 	}
-	var errs []error
-	for _, nr := range res.StillOpen {
-		if slices.Contains(ref.openNumbers, nr) {
-			errs = append(errs, fmt.Errorf("still open: #%d is the scan issue", nr))
-			continue
-		}
-		is, err := env.Forge.Issue(ctx, nr)
-		switch {
-		case err != nil:
-			errs = append(errs, fmt.Errorf("still open: #%d: %w", nr, err))
-		case is.State != "open":
-			errs = append(errs, fmt.Errorf("still open: #%d is not open", nr))
-		}
-	}
+	errs := stillOpenErrors(ctx, env, res.StillOpen, ref)
 	live := map[string]bool{}
 	if ref.found {
 		live = RejectedKeys(ref.issue.Body)
 	}
-	rejected := map[string]bool{}
-	for _, c := range res.Candidates {
-		rejected[c.Key] = c.Rejected
-	}
-	for _, key := range slices.Sorted(maps.Keys(live)) {
-		if !rejected[key] {
-			errs = append(errs, fmt.Errorf("candidate `%s` is rejected in #%d, but not in the result", key, ref.issue.Number))
-		}
-	}
+	errs = append(errs, lostRejections(res.Candidates, live, ref.issue.Number)...)
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
@@ -539,4 +518,38 @@ func (j *Job) Finish(ctx context.Context, env scheduled.Env, dir string, v sched
 		CommentTitle: scanOf + " " + scanDate(prev.Run, prev.First),
 	})
 	return err
+}
+
+// stillOpenErrors reports each number under still open that is the scan issue, unreadable or not open.
+func stillOpenErrors(ctx context.Context, env scheduled.Env, numbers []int, ref reference) []error {
+	var errs []error
+	for _, nr := range numbers {
+		if slices.Contains(ref.openNumbers, nr) {
+			errs = append(errs, fmt.Errorf("still open: #%d is the scan issue", nr))
+			continue
+		}
+		is, err := env.Forge.Issue(ctx, nr)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("still open: #%d: %w", nr, err))
+		case is.State != "open":
+			errs = append(errs, fmt.Errorf("still open: #%d is not open", nr))
+		}
+	}
+	return errs
+}
+
+// lostRejections reports each key ticked in the live scan issue that the result does not tick.
+func lostRejections(candidates []Candidate, live map[string]bool, issue int) []error {
+	rejected := map[string]bool{}
+	for _, c := range candidates {
+		rejected[c.Key] = c.Rejected
+	}
+	var errs []error
+	for _, key := range slices.Sorted(maps.Keys(live)) {
+		if !rejected[key] {
+			errs = append(errs, fmt.Errorf("candidate `%s` is rejected in #%d, but not in the result", key, issue))
+		}
+	}
+	return errs
 }

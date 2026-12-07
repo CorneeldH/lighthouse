@@ -200,13 +200,8 @@ func InstalledGlobs() []string {
 // PR, so every path read from it passes this check before anything is written or
 // removed.
 func IsInstallPath(kind Kind, p string) bool {
-	if p == "" || path.IsAbs(p) || path.Clean(p) != p || strings.Contains(p, "\\") {
+	if !cleanRelative(p) {
 		return false
-	}
-	for _, part := range strings.Split(p, "/") {
-		if part == ".." {
-			return false
-		}
 	}
 	switch kind {
 	case KindBlock:
@@ -214,28 +209,47 @@ func IsInstallPath(kind Kind, p string) bool {
 	case KindHook, KindPermission:
 		return p == settingsPath
 	case KindFile:
-		for _, dir := range installDirs {
-			if strings.HasPrefix(p, dir) && len(p) > len(dir) {
-				return true
-			}
-		}
-		if p == HeadingsPath || p == PRTemplatePath || p == GitLabMRTemplatePath || p == levels.InstalledPath {
-			return true
-		}
-		if rest := strings.TrimPrefix(p, WorkflowPrefix); rest != p {
-			ext := path.Ext(rest)
-			return !strings.Contains(rest, "/") && len(rest) > len(ext) && (ext == ".yml" || ext == ".yaml")
-		}
-		for _, dir := range skillDirs {
-			if rest := strings.TrimPrefix(p, dir); rest != p {
-				name, file, ok := strings.Cut(rest, "/")
-				return ok && name != "" && file != ""
-			}
-		}
-		const agents = ".claude/agents/lighthouse-"
-		return strings.HasPrefix(p, agents) && !strings.Contains(p[len(agents):], "/") && path.Ext(p) == ".md"
+		return isFileInstallPath(p)
 	}
 	return false
+}
+
+// cleanRelative reports whether p is a non-empty, clean, relative, slash-separated path
+// without a ".." part.
+func cleanRelative(p string) bool {
+	if p == "" || path.IsAbs(p) || path.Clean(p) != p || strings.Contains(p, "\\") {
+		return false
+	}
+	return !slices.Contains(strings.Split(p, "/"), "..")
+}
+
+// isFileInstallPath reports whether p is a path a file unit may live at.
+func isFileInstallPath(p string) bool {
+	for _, dir := range installDirs {
+		if strings.HasPrefix(p, dir) && len(p) > len(dir) {
+			return true
+		}
+	}
+	if p == HeadingsPath || p == PRTemplatePath || p == GitLabMRTemplatePath || p == levels.InstalledPath {
+		return true
+	}
+	if rest := strings.TrimPrefix(p, WorkflowPrefix); rest != p {
+		return isWorkflowFile(rest)
+	}
+	for _, dir := range skillDirs {
+		if rest := strings.TrimPrefix(p, dir); rest != p {
+			name, file, ok := strings.Cut(rest, "/")
+			return ok && name != "" && file != ""
+		}
+	}
+	const agents = ".claude/agents/lighthouse-"
+	return strings.HasPrefix(p, agents) && !strings.Contains(p[len(agents):], "/") && path.Ext(p) == ".md"
+}
+
+// isWorkflowFile reports whether rest, the part after WorkflowPrefix, is <name>.yml or <name>.yaml.
+func isWorkflowFile(rest string) bool {
+	ext := path.Ext(rest)
+	return !strings.Contains(rest, "/") && len(rest) > len(ext) && (ext == ".yml" || ext == ".yaml")
 }
 
 // junk is never installed: caches the test lanes leave in the package tree.
@@ -250,165 +264,208 @@ func junk(p string) bool {
 
 // Load reads the package rooted at fsys.
 func Load(fsys fs.FS, name, version string) (Pack, error) {
-	p := Pack{Name: name}
-	scripts := map[string]bool{}
-	skills := map[string]*skill{}
-	var hooksJSON []byte
-	err := fs.WalkDir(fsys, ".", func(rel string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if rel == "." || junk(rel) {
-			if d.IsDir() && rel != "." {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		top, rest, nested := strings.Cut(rel, "/")
-		if d.IsDir() {
-			switch top {
-			case "hooks", "scripts", "agents", "instructions", "skills", "templates", "workflows":
-				return nil
-			default:
-				return fmt.Errorf("package %s: unknown directory %s/", name, rel)
-			}
-		}
-		data, err := fs.ReadFile(fsys, rel)
-		if err != nil {
-			return err
-		}
-		if !nested {
-			if rel == "requires.toml" {
-				reqs, err := parseRequires(data)
-				if err != nil {
-					return fmt.Errorf("package %s: requires.toml: %w", name, err)
-				}
-				p.Requires = reqs
-				return nil
-			}
-			if rel == "permissions.json" {
-				units, err := parsePermissions(name, data)
-				if err != nil {
-					return err
-				}
-				p.Units = append(p.Units, units...)
-				return nil
-			}
-			if rel == "detect.toml" {
-				d, err := parseDetect(data)
-				if err != nil {
-					return fmt.Errorf("package %s: detect.toml: %w", name, err)
-				}
-				p.Detect = d
-				return nil
-			}
-			if rel == "guards.toml" {
-				guards, err := parseGuards(name, data)
-				if err != nil {
-					return err
-				}
-				p.Guards = guards
-				return nil
-			}
-			if rel == "levels.toml" {
-				lv, err := levels.Parse(data)
-				if err != nil {
-					return fmt.Errorf("package %s: %w", name, err)
-				}
-				p.Levels = lv
-				return nil
-			}
-			if rel == "lighthouse.toml.fragment" {
-				tables, err := projectconfig.ParseFragment(data)
-				if err != nil {
-					return fmt.Errorf("package %s: lighthouse.toml.fragment: %w", name, err)
-				}
-				p.Config = tables
-				return nil
-			}
-			if rel == "headings.toml" {
-				u, err := fileUnit(name, version, HeadingsPath, data)
-				if err != nil {
-					return err
-				}
-				p.Units = append(p.Units, u)
-				return nil
-			}
-			return fmt.Errorf("package %s: unknown file %s", name, rel)
-		}
-		var target string
-		switch top {
-		case "skills":
-			return collectSkill(skills, name, rel, rest, data)
-		case "hooks":
-			if rel == hooksJSONPath {
-				hooksJSON = data
-				return nil
-			}
-			scripts[rest] = true
-			target = HookDir + rest
-		case "templates":
-			if rest == "labels.md" {
-				p.LabelsTemplate = data
-				return nil
-			}
-			if slices.Contains(DirectionTemplateNames, rest) {
-				if p.DirectionTemplates == nil {
-					p.DirectionTemplates = map[string][]byte{}
-				}
-				p.DirectionTemplates[rest] = data
-				return nil
-			}
-			if rest != "pull_request_template.md" {
-				return fmt.Errorf("package %s: templates/ holds only pull_request_template.md, labels.md, %s, not %s", name, strings.Join(DirectionTemplateNames, ", "), rel)
-			}
-			target = PRTemplatePath
-		case "workflows":
-			target = WorkflowPrefix + rest
-			if !IsInstallPath(KindFile, target) {
-				return fmt.Errorf("package %s: a workflow is workflows/<name>.yml, not %s", name, rel)
-			}
-		case "scripts":
-			target = ".lighthouse/scripts/" + rest
-		case "agents":
-			if strings.Contains(rest, "/") || path.Ext(rest) != ".md" {
-				return fmt.Errorf("package %s: an agent is agents/<name>.md, not %s", name, rel)
-			}
-			target = ".claude/agents/lighthouse-" + rest
-		case "instructions":
-			if rest != "AGENTS.md" {
-				return fmt.Errorf("package %s: instructions/ holds only AGENTS.md, not %s", name, rel)
-			}
-			body := data
-			if !bytes.HasSuffix(body, []byte("\n")) {
-				body = append(append([]byte{}, body...), '\n')
-			}
-			p.Units = append(p.Units, Unit{Kind: KindBlock, Package: name, Path: agentsMDPath, ID: name, Content: body})
-			return nil
-		}
-		u, err := fileUnit(name, version, target, data)
-		if err != nil {
-			return err
-		}
-		p.Units = append(p.Units, u)
-		return nil
-	})
+	l := &loader{
+		fsys:    fsys,
+		name:    name,
+		version: version,
+		p:       Pack{Name: name},
+		scripts: map[string]bool{},
+		skills:  map[string]*skill{},
+	}
+	if err := fs.WalkDir(fsys, ".", l.visit); err != nil {
+		return Pack{}, err
+	}
+	units, err := skillUnits(l.skills, name, version)
 	if err != nil {
 		return Pack{}, err
 	}
-	units, err := skillUnits(skills, name, version)
-	if err != nil {
-		return Pack{}, err
-	}
-	p.Units = append(p.Units, units...)
-	if hooksJSON != nil {
-		hooks, err := parseHooks(name, hooksJSON, scripts)
+	l.p.Units = append(l.p.Units, units...)
+	if l.hooksJSON != nil {
+		hooks, err := parseHooks(name, l.hooksJSON, l.scripts)
 		if err != nil {
 			return Pack{}, err
 		}
-		p.Units = append(p.Units, hooks...)
+		l.p.Units = append(l.p.Units, hooks...)
 	}
-	return p, nil
+	return l.p, nil
+}
+
+// loader holds what Load collects while it walks the package.
+type loader struct {
+	fsys      fs.FS
+	name      string
+	version   string
+	p         Pack
+	scripts   map[string]bool
+	skills    map[string]*skill
+	hooksJSON []byte
+}
+
+// visit is the WalkDir callback of Load.
+func (l *loader) visit(rel string, d fs.DirEntry, err error) error {
+	if err != nil {
+		return err
+	}
+	if rel == "." || junk(rel) {
+		if d.IsDir() && rel != "." {
+			return fs.SkipDir
+		}
+		return nil
+	}
+	top, rest, nested := strings.Cut(rel, "/")
+	if d.IsDir() {
+		return checkDir(l.name, top, rel)
+	}
+	data, err := fs.ReadFile(l.fsys, rel)
+	if err != nil {
+		return err
+	}
+	if !nested {
+		return l.topFile(rel, data)
+	}
+	return l.nestedFile(top, rest, rel, data)
+}
+
+// checkDir accepts a directory whose first part is one a package may hold.
+func checkDir(name, top, rel string) error {
+	switch top {
+	case "hooks", "scripts", "agents", "instructions", "skills", "templates", "workflows":
+		return nil
+	}
+	return fmt.Errorf("package %s: unknown directory %s/", name, rel)
+}
+
+// topFile reads a file at the package root.
+func (l *loader) topFile(rel string, data []byte) error {
+	switch rel {
+	case "requires.toml":
+		reqs, err := parseRequires(data)
+		if err != nil {
+			return fmt.Errorf("package %s: requires.toml: %w", l.name, err)
+		}
+		l.p.Requires = reqs
+	case "permissions.json":
+		units, err := parsePermissions(l.name, data)
+		if err != nil {
+			return err
+		}
+		l.p.Units = append(l.p.Units, units...)
+	case "detect.toml":
+		d, err := parseDetect(data)
+		if err != nil {
+			return fmt.Errorf("package %s: detect.toml: %w", l.name, err)
+		}
+		l.p.Detect = d
+	case "guards.toml":
+		guards, err := parseGuards(l.name, data)
+		if err != nil {
+			return err
+		}
+		l.p.Guards = guards
+	case "levels.toml":
+		lv, err := levels.Parse(data)
+		if err != nil {
+			return fmt.Errorf("package %s: %w", l.name, err)
+		}
+		l.p.Levels = lv
+	case "lighthouse.toml.fragment":
+		tables, err := projectconfig.ParseFragment(data)
+		if err != nil {
+			return fmt.Errorf("package %s: lighthouse.toml.fragment: %w", l.name, err)
+		}
+		l.p.Config = tables
+	case "headings.toml":
+		u, err := fileUnit(l.name, l.version, HeadingsPath, data)
+		if err != nil {
+			return err
+		}
+		l.p.Units = append(l.p.Units, u)
+	default:
+		return fmt.Errorf("package %s: unknown file %s", l.name, rel)
+	}
+	return nil
+}
+
+// nestedFile reads a file below one of the package directories: it is either collected
+// whole (a skill file, hooks.json, a template, the instructions) or installed as a file unit.
+func (l *loader) nestedFile(top, rest, rel string, data []byte) error {
+	target, err := l.target(top, rest, rel, data)
+	if err != nil || target == "" {
+		return err
+	}
+	u, err := fileUnit(l.name, l.version, target, data)
+	if err != nil {
+		return err
+	}
+	l.p.Units = append(l.p.Units, u)
+	return nil
+}
+
+// target gives the install path of a file in directory top, or "" when the file was
+// collected instead.
+func (l *loader) target(top, rest, rel string, data []byte) (string, error) {
+	switch top {
+	case "skills":
+		return "", collectSkill(l.skills, l.name, rel, rest, data)
+	case "hooks":
+		if rel == hooksJSONPath {
+			l.hooksJSON = data
+			return "", nil
+		}
+		l.scripts[rest] = true
+		return HookDir + rest, nil
+	case "templates":
+		return l.templateTarget(rest, rel, data)
+	case "workflows":
+		target := WorkflowPrefix + rest
+		if !IsInstallPath(KindFile, target) {
+			return "", fmt.Errorf("package %s: a workflow is workflows/<name>.yml, not %s", l.name, rel)
+		}
+		return target, nil
+	case "scripts":
+		return ".lighthouse/scripts/" + rest, nil
+	case "agents":
+		if strings.Contains(rest, "/") || path.Ext(rest) != ".md" {
+			return "", fmt.Errorf("package %s: an agent is agents/<name>.md, not %s", l.name, rel)
+		}
+		return ".claude/agents/lighthouse-" + rest, nil
+	case "instructions":
+		return "", l.addInstructions(rest, rel, data)
+	}
+	return "", fmt.Errorf("package %s: unknown file %s", l.name, rel)
+}
+
+// templateTarget collects labels.md and a direction template, and gives the install path
+// of the pull request template.
+func (l *loader) templateTarget(rest, rel string, data []byte) (string, error) {
+	if rest == "labels.md" {
+		l.p.LabelsTemplate = data
+		return "", nil
+	}
+	if slices.Contains(DirectionTemplateNames, rest) {
+		if l.p.DirectionTemplates == nil {
+			l.p.DirectionTemplates = map[string][]byte{}
+		}
+		l.p.DirectionTemplates[rest] = data
+		return "", nil
+	}
+	if rest != "pull_request_template.md" {
+		return "", fmt.Errorf("package %s: templates/ holds only pull_request_template.md, labels.md, %s, not %s", l.name, strings.Join(DirectionTemplateNames, ", "), rel)
+	}
+	return PRTemplatePath, nil
+}
+
+// addInstructions adds instructions/AGENTS.md as the block of the package.
+func (l *loader) addInstructions(rest, rel string, data []byte) error {
+	if rest != "AGENTS.md" {
+		return fmt.Errorf("package %s: instructions/ holds only AGENTS.md, not %s", l.name, rel)
+	}
+	body := data
+	if !bytes.HasSuffix(body, []byte("\n")) {
+		body = append(append([]byte{}, body...), '\n')
+	}
+	l.p.Units = append(l.p.Units, Unit{Kind: KindBlock, Package: l.name, Path: agentsMDPath, ID: l.name, Content: body})
+	return nil
 }
 
 // fileUnit marks data for target and gives it its mode.
@@ -472,59 +529,79 @@ func frontmatterName(data []byte) string {
 	return ""
 }
 
+// sortedKeys returns the keys of m in order.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 // skillUnits checks each collected skill and maps it into both harness directories.
 func skillUnits(skills map[string]*skill, pkg, version string) ([]Unit, error) {
-	names := make([]string, 0, len(skills))
-	for n := range skills {
-		names = append(names, n)
-	}
-	sort.Strings(names)
 	var units []Unit
-	for _, n := range names {
+	for _, n := range sortedKeys(skills) {
 		s := skills[n]
-		where := "skills/" + n + "/"
-		shared, hasShared := s.shared["SKILL.md"]
-		switch {
-		case hasShared && (s.claude != nil || s.agents != nil):
-			return nil, fmt.Errorf("package %s: %s: SKILL.md next to claude/ or agents/SKILL.md", pkg, where)
-		case !hasShared && (s.claude == nil || s.agents == nil):
-			return nil, fmt.Errorf("package %s: %s: needs SKILL.md, or both claude/SKILL.md and agents/SKILL.md", pkg, where)
+		variants, err := skillVariants(pkg, n, s)
+		if err != nil {
+			return nil, err
 		}
-		variants := [][]byte{s.claude, s.agents}
-		if hasShared {
-			variants = [][]byte{shared, shared}
-		}
-		for _, v := range variants {
-			if got := frontmatterName(v); got != "lighthouse-"+n {
-				return nil, fmt.Errorf("package %s: %s: frontmatter name is %q, want %q", pkg, where, got, "lighthouse-"+n)
-			}
-		}
-		rels := make([]string, 0, len(s.shared))
-		for rel := range s.shared {
-			rels = append(rels, rel)
-		}
-		sort.Strings(rels)
 		for i, dir := range skillDirs {
-			base := dir + n + "/"
-			for _, rel := range rels {
-				data := s.shared[rel]
-				if rel == "SKILL.md" {
-					data = variants[i]
-				}
-				u, err := fileUnit(pkg, version, base+rel, data)
-				if err != nil {
-					return nil, err
-				}
-				units = append(units, u)
+			us, err := skillDirUnits(pkg, version, dir+n+"/", s, variants[i])
+			if err != nil {
+				return nil, err
 			}
-			if !hasShared {
-				u, err := fileUnit(pkg, version, base+"SKILL.md", variants[i])
-				if err != nil {
-					return nil, err
-				}
-				units = append(units, u)
-			}
+			units = append(units, us...)
 		}
+	}
+	return units, nil
+}
+
+// skillVariants checks one skill and returns its SKILL.md for each harness, in skillDirs order.
+func skillVariants(pkg, n string, s *skill) ([][]byte, error) {
+	where := "skills/" + n + "/"
+	shared, hasShared := s.shared["SKILL.md"]
+	switch {
+	case hasShared && (s.claude != nil || s.agents != nil):
+		return nil, fmt.Errorf("package %s: %s: SKILL.md next to claude/ or agents/SKILL.md", pkg, where)
+	case !hasShared && (s.claude == nil || s.agents == nil):
+		return nil, fmt.Errorf("package %s: %s: needs SKILL.md, or both claude/SKILL.md and agents/SKILL.md", pkg, where)
+	}
+	variants := [][]byte{s.claude, s.agents}
+	if hasShared {
+		variants = [][]byte{shared, shared}
+	}
+	for _, v := range variants {
+		if got := frontmatterName(v); got != "lighthouse-"+n {
+			return nil, fmt.Errorf("package %s: %s: frontmatter name is %q, want %q", pkg, where, got, "lighthouse-"+n)
+		}
+	}
+	return variants, nil
+}
+
+// skillDirUnits maps one skill into one harness directory base: its shared files in order,
+// with skillMD for SKILL.md, and skillMD last when the skill has no shared SKILL.md.
+func skillDirUnits(pkg, version, base string, s *skill, skillMD []byte) ([]Unit, error) {
+	var units []Unit
+	for _, rel := range sortedKeys(s.shared) {
+		data := s.shared[rel]
+		if rel == "SKILL.md" {
+			data = skillMD
+		}
+		u, err := fileUnit(pkg, version, base+rel, data)
+		if err != nil {
+			return nil, err
+		}
+		units = append(units, u)
+	}
+	if _, hasShared := s.shared["SKILL.md"]; !hasShared {
+		u, err := fileUnit(pkg, version, base+"SKILL.md", skillMD)
+		if err != nil {
+			return nil, err
+		}
+		units = append(units, u)
 	}
 	return units, nil
 }
@@ -623,26 +700,11 @@ func parseRequires(data []byte) ([]Requirement, error) {
 			reqs = append(reqs, Requirement{Tool: key, NeededBy: by})
 			continue
 		}
-		kinds, ok := v.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("requires.toml: forge must be a table")
+		forged, err := forgeRequirements(v)
+		if err != nil {
+			return nil, err
 		}
-		for kind, tv := range kinds {
-			if kind != "github" && kind != "gitlab" {
-				return nil, fmt.Errorf("requires.toml: unknown forge %q", kind)
-			}
-			tools, ok := tv.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("requires.toml: forge.%s must be a table", kind)
-			}
-			for tool, tbv := range tools {
-				by, err := toStrings(tbv)
-				if err != nil {
-					return nil, fmt.Errorf("requires.toml: forge.%s.%s: %w", kind, tool, err)
-				}
-				reqs = append(reqs, Requirement{Tool: tool, NeededBy: by, Forge: kind})
-			}
-		}
+		reqs = append(reqs, forged...)
 	}
 	sort.Slice(reqs, func(i, j int) bool {
 		if reqs[i].Tool != reqs[j].Tool {
@@ -650,6 +712,32 @@ func parseRequires(data []byte) ([]Requirement, error) {
 		}
 		return reqs[i].Forge < reqs[j].Forge
 	})
+	return reqs, nil
+}
+
+// forgeRequirements reads the [forge] table of requires.toml: one table per forge kind.
+func forgeRequirements(v any) ([]Requirement, error) {
+	kinds, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("requires.toml: forge must be a table")
+	}
+	var reqs []Requirement
+	for kind, tv := range kinds {
+		if kind != "github" && kind != "gitlab" {
+			return nil, fmt.Errorf("requires.toml: unknown forge %q", kind)
+		}
+		tools, ok := tv.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("requires.toml: forge.%s must be a table", kind)
+		}
+		for tool, tbv := range tools {
+			by, err := toStrings(tbv)
+			if err != nil {
+				return nil, fmt.Errorf("requires.toml: forge.%s.%s: %w", kind, tool, err)
+			}
+			reqs = append(reqs, Requirement{Tool: tool, NeededBy: by, Forge: kind})
+		}
+	}
 	return reqs, nil
 }
 
@@ -696,51 +784,71 @@ func parseHooks(name string, data []byte, scripts map[string]bool) ([]Unit, erro
 			return nil, fail("hooks.%s is not an array", event)
 		}
 		for gi, gv := range groups {
-			group, ok := gv.(*orderedjson.Object)
-			if !ok {
-				return nil, fail("hooks.%s[%d] is not an object", event, gi)
+			us, err := hookGroupUnits(name, event, gi, gv, scripts, fail)
+			if err != nil {
+				return nil, err
 			}
-			matcher := ""
-			if mv, ok := group.Get("matcher"); ok {
-				if matcher, ok = mv.(string); !ok {
-					return nil, fail("hooks.%s[%d].matcher is not a string", event, gi)
-				}
-			}
-			entriesV, _ := group.Get("hooks")
-			entries, ok := entriesV.([]any)
-			if !ok {
-				return nil, fail("hooks.%s[%d].hooks is not an array", event, gi)
-			}
-			for hi, ev := range entries {
-				entry, ok := ev.(*orderedjson.Object)
-				if !ok {
-					return nil, fail("hooks.%s[%d].hooks[%d] is not an object", event, gi, hi)
-				}
-				cv, _ := entry.Get("command")
-				command, ok := cv.(string)
-				if !ok || !strings.HasPrefix(command, pluginHooks) {
-					return nil, fail("hooks.%s[%d].hooks[%d].command must start with %s", event, gi, hi, pluginHooks)
-				}
-				script := strings.TrimPrefix(command, pluginHooks)
-				if word, _, _ := strings.Cut(script, " "); !scripts[word] {
-					return nil, fail("hooks.%s[%d].hooks[%d] runs hooks/%s, which is not in the package", event, gi, hi, word)
-				}
-				installed := projectHooks + script
-				entry.Set("command", installed)
-				canonical, err := orderedjson.Canonical(entry)
-				if err != nil {
-					return nil, fail("%v", err)
-				}
-				units = append(units, Unit{
-					Kind:    KindHook,
-					Package: name,
-					Path:    settingsPath,
-					ID:      HookID(event, matcher, installed),
-					Content: canonical,
-					Hook:    &Registration{Event: event, Matcher: matcher, Entry: entry},
-				})
-			}
+			units = append(units, us...)
 		}
 	}
 	return units, nil
+}
+
+// hookGroupUnits reads one group of an event in hooks.json: an optional matcher and its entries.
+func hookGroupUnits(name, event string, gi int, gv any, scripts map[string]bool, fail func(string, ...any) error) ([]Unit, error) {
+	group, ok := gv.(*orderedjson.Object)
+	if !ok {
+		return nil, fail("hooks.%s[%d] is not an object", event, gi)
+	}
+	matcher := ""
+	if mv, ok := group.Get("matcher"); ok {
+		if matcher, ok = mv.(string); !ok {
+			return nil, fail("hooks.%s[%d].matcher is not a string", event, gi)
+		}
+	}
+	entriesV, _ := group.Get("hooks")
+	entries, ok := entriesV.([]any)
+	if !ok {
+		return nil, fail("hooks.%s[%d].hooks is not an array", event, gi)
+	}
+	var units []Unit
+	for hi, ev := range entries {
+		u, err := hookEntryUnit(name, event, matcher, fmt.Sprintf("hooks.%s[%d].hooks[%d]", event, gi, hi), ev, scripts, fail)
+		if err != nil {
+			return nil, err
+		}
+		units = append(units, u)
+	}
+	return units, nil
+}
+
+// hookEntryUnit reads one entry of a group and rewrites its command; at names it in errors.
+func hookEntryUnit(name, event, matcher, at string, ev any, scripts map[string]bool, fail func(string, ...any) error) (Unit, error) {
+	entry, ok := ev.(*orderedjson.Object)
+	if !ok {
+		return Unit{}, fail("%s is not an object", at)
+	}
+	cv, _ := entry.Get("command")
+	command, ok := cv.(string)
+	if !ok || !strings.HasPrefix(command, pluginHooks) {
+		return Unit{}, fail("%s.command must start with %s", at, pluginHooks)
+	}
+	script := strings.TrimPrefix(command, pluginHooks)
+	if word, _, _ := strings.Cut(script, " "); !scripts[word] {
+		return Unit{}, fail("%s runs hooks/%s, which is not in the package", at, word)
+	}
+	installed := projectHooks + script
+	entry.Set("command", installed)
+	canonical, err := orderedjson.Canonical(entry)
+	if err != nil {
+		return Unit{}, fail("%v", err)
+	}
+	return Unit{
+		Kind:    KindHook,
+		Package: name,
+		Path:    settingsPath,
+		ID:      HookID(event, matcher, installed),
+		Content: canonical,
+		Hook:    &Registration{Event: event, Matcher: matcher, Entry: entry},
+	}, nil
 }

@@ -182,82 +182,121 @@ var planFile = func(dir, finalSHA, defaultBranch, path string) (string, bool) {
 
 func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, repos []ServedRepo, opts IndexOptions, res *IndexResult) error {
 	chainDir := filepath.Join(dataRoot, kind+"-review", chain)
+	chainPrefix := kind + "/" + chain + "/"
 	// Data and read errors of one chain are skips, so that one bad chain does not
 	// stop the others; only database errors are returned.
-	recordPath, ok, err := NewestRecordPath(chainDir)
-	if err != nil {
-		res.Skipped = append(res.Skipped, Skip{Path: chainDir, Reason: "unreadable chain: " + err.Error()})
+	recordPath, keep, data, ok := chainRecord(chainDir, chainPrefix, res)
+	if !ok {
 		return nil
-	}
-	chainPrefix := kind + "/" + chain + "/"
-	keep := ""
-	var data []byte
-	if ok {
-		if data, err = os.ReadFile(recordPath); err == nil {
-			keep = chainPrefix + filepath.Base(filepath.Dir(recordPath)) + "/"
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: "unreadable record: " + err.Error()})
-			return nil
-		}
 	}
 	if keep == "" {
 		return deleteChain(ctx, db, chainPrefix, "", res)
 	}
-	skip := func(reason string) {
+	doc, at, reason := parseChainRecord(data)
+	if reason != "" {
 		res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: reason})
-	}
-	var doc struct {
-		SchemaVersion int    `json:"schema_version"`
-		ChainKey      string `json:"chain_key"`
-		ReviewedSHA   string `json:"reviewed_sha"`
-		FinalSHA      string `json:"final_sha"`
-		Plan          string `json:"plan"`
-		Spec          string `json:"spec"`
-		IssueSpec     *struct {
-			Issue int `json:"issue"`
-		} `json:"issue_spec"`
-		Trajectory *Trajectory `json:"trajectory"`
-		Findings   []struct {
-			ID       string  `json:"finding_id"`
-			Severity string  `json:"severity"`
-			Decision *string `json:"decision"`
-			Source   string  `json:"source"`
-			SevBySrc struct {
-				Codex    string `json:"codex"`
-				Fallback string `json:"fallback"`
-			} `json:"severity_by_source"`
-		} `json:"findings"`
-		Outcome           string `json:"outcome"`
-		WrittenAt         string `json:"written_at"`
-		ReviewMode        string `json:"review_mode"`
-		Paired            bool   `json:"paired"`
-		Assignment        string `json:"assignment"`
-		AssignmentApplied *bool  `json:"assignment_applied"`
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		skip("unreadable record: " + err.Error())
 		return deleteChain(ctx, db, chainPrefix, keep, res)
+	}
+	w := chainWrite{
+		kind: kind, chainPrefix: chainPrefix, keep: keep, recordPath: recordPath,
+		runID: keep + "record.json", sum: Sum(data), at: at, doc: doc,
+	}
+	if err := w.link(ctx, db, repos, opts, res); err != nil {
+		return err
+	}
+	if err := w.pendingFindings(ctx, db); err != nil {
+		return err
+	}
+	var removed int64
+	err := telemetry.InTransaction(ctx, db, func(tx *telemetry.Tx) error {
+		var err error
+		removed, err = w.write(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return err // rolled back: nothing counts
+	}
+	w.count(res, removed)
+	return nil
+}
+
+// chainRecord finds the record of the newest attempt of the chain in chainDir and reads it. keep
+// is the source-id prefix of that attempt, empty when the chain has no record to keep (no
+// attempt, only a staged one, or no record.json). ok is false when the chain or the record is
+// unreadable: that is a skip in res and the chain is left as it is.
+func chainRecord(chainDir, chainPrefix string, res *IndexResult) (recordPath, keep string, data []byte, ok bool) {
+	recordPath, found, err := NewestRecordPath(chainDir)
+	if err != nil {
+		res.Skipped = append(res.Skipped, Skip{Path: chainDir, Reason: "unreadable chain: " + err.Error()})
+		return "", "", nil, false
+	}
+	if !found {
+		return recordPath, "", nil, true
+	}
+	data, err = os.ReadFile(recordPath)
+	if err == nil {
+		return recordPath, chainPrefix + filepath.Base(filepath.Dir(recordPath)) + "/", data, true
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: "unreadable record: " + err.Error()})
+		return "", "", nil, false
+	}
+	return recordPath, "", data, true
+}
+
+// indexDoc is what the indexer reads from a record.json.
+type indexDoc struct {
+	SchemaVersion int    `json:"schema_version"`
+	ChainKey      string `json:"chain_key"`
+	ReviewedSHA   string `json:"reviewed_sha"`
+	FinalSHA      string `json:"final_sha"`
+	Plan          string `json:"plan"`
+	Spec          string `json:"spec"`
+	IssueSpec     *struct {
+		Issue int `json:"issue"`
+	} `json:"issue_spec"`
+	Trajectory *Trajectory `json:"trajectory"`
+	Findings   []struct {
+		ID       string  `json:"finding_id"`
+		Severity string  `json:"severity"`
+		Decision *string `json:"decision"`
+		Source   string  `json:"source"`
+		SevBySrc struct {
+			Codex    string `json:"codex"`
+			Fallback string `json:"fallback"`
+		} `json:"severity_by_source"`
+	} `json:"findings"`
+	Outcome           string `json:"outcome"`
+	WrittenAt         string `json:"written_at"`
+	ReviewMode        string `json:"review_mode"`
+	Paired            bool   `json:"paired"`
+	Assignment        string `json:"assignment"`
+	AssignmentApplied *bool  `json:"assignment_applied"`
+}
+
+// parseChainRecord parses a record and its written_at; reason is why the record cannot be
+// indexed (unparsable, a bad or zero written_at, a bad assignment), empty when it can.
+func parseChainRecord(data []byte) (doc indexDoc, at time.Time, reason string) {
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return doc, at, "unreadable record: " + err.Error()
 	}
 	at, err := time.Parse(time.RFC3339, doc.WrittenAt)
 	if err == nil && at.IsZero() {
 		err = errors.New("the zero time " + doc.WrittenAt)
 	}
 	if err != nil {
-		skip("bad written_at: " + err.Error())
-		return deleteChain(ctx, db, chainPrefix, keep, res)
+		return doc, at, "bad written_at: " + err.Error()
 	}
 	if doc.Assignment != "" && doc.Assignment != "standard" {
 		if _, _, ok := repoconfig.ParseAssignment(doc.Assignment); !ok {
-			skip(fmt.Sprintf("bad assignment %q: want standard or variant:<component>=<choice>", doc.Assignment))
-			return deleteChain(ctx, db, chainPrefix, keep, res)
+			return doc, at, fmt.Sprintf("bad assignment %q: want standard or variant:<component>=<choice>", doc.Assignment)
 		}
 	}
-	sum := Sum(data)
-	runID := keep + "record.json"
-	stored, runFound, err := telemetry.ReviewRunLink(ctx, db, IndexSource, runID)
-	if err != nil {
-		return err
-	}
+	return doc, at, ""
+}
+
+// deriveInput is what derive reads from the record of the review of kind.
+func (doc *indexDoc) deriveInput(kind string) deriveInput {
 	in := deriveInput{Kind: kind, ChainKey: doc.ChainKey, ReviewedSHA: doc.ReviewedSHA, DocPath: doc.Plan}
 	if kind == "spec" {
 		in.DocPath = doc.Spec
@@ -265,117 +304,160 @@ func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, r
 	if doc.IssueSpec != nil {
 		in.IssueSpec = &doc.IssueSpec.Issue
 	}
-	d := linkOf(doc.Trajectory, in, stored, runFound, runFound && stored.Sum == sum, repos, opts)
-	linked := d.Reason == ""
-	repo, issue := unlinkedRepo, 0
-	var tid int64
-	if linked {
-		repo, issue = d.Trajectory.Repo, d.Trajectory.Issue
-		if tid, _, err = telemetry.FindTrajectoryID(ctx, db, repo, issue); err != nil {
-			return err
-		}
-	} else {
-		skip(fmt.Sprintf("no trajectory in the record (schema %d): not linked to a repo and issue (%s)", doc.SchemaVersion, d.Reason))
-	}
-	runCurrent := runFound && stored.Sum == sum && stored.LinkedBy == d.LinkedBy
-	if linked {
-		runCurrent = runCurrent && tid != 0 && stored.TrajectoryID == tid
-	} else {
-		runCurrent = runCurrent && stored.TrajectoryID == 0 && stored.Reason == d.Reason
-	}
+	return in
+}
+
+// pendingFinding is a finding of the record that is new or changed.
+type pendingFinding struct {
+	sourceID, id, severity, decision string
+	reviewer, sevCodex, sevFallback  string
+	found                            bool
+}
+
+// chainWrite is the indexing of the record of one chain: what is read before the transaction,
+// written in it, and counted after it.
+type chainWrite struct {
+	kind, chainPrefix, keep, recordPath, runID, sum string
+	at                                              time.Time
+	doc                                             indexDoc
+
+	d          Derivation
+	linked     bool
+	repo       string
+	issue      int
+	tid        int64
+	runCurrent bool
 	// Findings of an unlinked record are not written; the run row counts them anyway.
-	type pending struct {
-		sourceID, id, severity, decision string
-		reviewer, sevCodex, sevFallback  string
-		found                            bool
+	todo      []pendingFinding
+	unchanged int
+}
+
+// link decides the trajectory of the record (a skip in res when it has none) and whether the
+// stored review run is still current.
+func (w *chainWrite) link(ctx context.Context, db *sql.DB, repos []ServedRepo, opts IndexOptions, res *IndexResult) error {
+	stored, runFound, err := telemetry.ReviewRunLink(ctx, db, IndexSource, w.runID)
+	if err != nil {
+		return err
 	}
-	var todo []pending
-	unchanged := 0
-	if linked {
-		for _, f := range doc.Findings {
-			sourceID := keep + f.ID
-			old, found, err := telemetry.FindingLink(ctx, db, IndexSource, sourceID)
-			if err != nil {
-				return err
-			}
-			if found && old.Sum == sum && tid != 0 && old.TrajectoryID == tid && old.LinkedBy == d.LinkedBy {
-				unchanged++
-				continue
-			}
-			decision := ""
-			if f.Decision != nil {
-				decision = FindingDecision(*f.Decision)
-			}
-			reviewer := ""
-			if f.Source == "codex" || f.Source == "fallback" || f.Source == "both" {
-				reviewer = f.Source
-			}
-			todo = append(todo, pending{sourceID, f.ID, f.Severity, decision, reviewer, f.SevBySrc.Codex, f.SevBySrc.Fallback, found})
-		}
-	}
-	var removed int64
-	err = telemetry.InTransaction(ctx, db, func(tx *telemetry.Tx) error {
-		var err error
-		if removed, _, err = tx.DeleteChain(ctx, IndexSource, chainPrefix, keep); err != nil {
+	w.d = linkOf(w.doc.Trajectory, w.doc.deriveInput(w.kind), stored, runFound, runFound && stored.Sum == w.sum, repos, opts)
+	w.linked = w.d.Reason == ""
+	w.repo, w.issue = unlinkedRepo, 0
+	if w.linked {
+		w.repo, w.issue = w.d.Trajectory.Repo, w.d.Trajectory.Issue
+		if w.tid, _, err = telemetry.FindTrajectoryID(ctx, db, w.repo, w.issue); err != nil {
 			return err
 		}
-		// A finding cannot exist without a trajectory, and an old link left standing repeats the
-		// relink bug; only no_repos derived nothing and leaves them.
-		if !linked && d.Reason != "no_repos" {
-			n, err := tx.DeleteFindingsOf(ctx, IndexSource, keep)
-			if err != nil {
-				return err
-			}
-			removed += n
-		}
-		if !runCurrent {
-			if _, _, err := tx.RecordReviewRun(ctx, telemetry.ReviewRunRecord{
-				Origin: telemetry.Origin{Source: IndexSource, SourceID: runID, RecordedAt: at},
-				Repo:   repo, Issue: issue, Component: kind + "_review",
-				RecordPath: recordPath, RecordSum: sum, RanAt: at,
-				Outcome: doc.Outcome, FindingCount: len(doc.Findings),
-				ReviewMode: doc.ReviewMode, Reviewers: reviewersOf(doc.ReviewMode, doc.Paired),
-				Assignment: doc.Assignment, AssignmentApplied: doc.AssignmentApplied,
-				LinkedBy: d.LinkedBy, UnlinkedReason: d.Reason,
-			}); err != nil {
-				return err
-			}
-		}
-		if linked && d.ran && d.LinkedBy != "record" && kind == "plan" {
-			if err := fillPlan(ctx, tx, d, doc.FinalSHA, doc.Plan); err != nil {
-				return err
-			}
-		}
-		for _, f := range todo {
-			if _, _, err := tx.RecordFinding(ctx, telemetry.FindingRecord{
-				Origin: telemetry.Origin{Source: IndexSource, SourceID: f.sourceID, RecordedAt: at},
-				Repo:   repo, Issue: issue,
-				Component: kind + "_review", FindingKey: f.id, Severity: f.severity, Decision: f.decision,
-				RecordPath: recordPath, RecordSum: sum,
-				ReviewerSource: f.reviewer, SeverityCodex: f.sevCodex, SeverityFallback: f.sevFallback,
-				LinkedBy: d.LinkedBy,
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return err // rolled back: nothing counts
+	} else {
+		res.Skipped = append(res.Skipped, Skip{Path: w.recordPath, Reason: fmt.Sprintf("no trajectory in the record (schema %d): not linked to a repo and issue (%s)", w.doc.SchemaVersion, w.d.Reason)})
 	}
+	w.runCurrent = runFound && stored.Sum == w.sum && stored.LinkedBy == w.d.LinkedBy
+	if w.linked {
+		w.runCurrent = w.runCurrent && w.tid != 0 && stored.TrajectoryID == w.tid
+	} else {
+		w.runCurrent = w.runCurrent && stored.TrajectoryID == 0 && stored.Reason == w.d.Reason
+	}
+	return nil
+}
+
+// pendingFindings collects the findings of a linked record that are new or changed, and counts
+// those that are unchanged.
+func (w *chainWrite) pendingFindings(ctx context.Context, db *sql.DB) error {
+	if !w.linked {
+		return nil
+	}
+	for _, f := range w.doc.Findings {
+		sourceID := w.keep + f.ID
+		old, found, err := telemetry.FindingLink(ctx, db, IndexSource, sourceID)
+		if err != nil {
+			return err
+		}
+		if found && old.Sum == w.sum && w.tid != 0 && old.TrajectoryID == w.tid && old.LinkedBy == w.d.LinkedBy {
+			w.unchanged++
+			continue
+		}
+		decision := ""
+		if f.Decision != nil {
+			decision = FindingDecision(*f.Decision)
+		}
+		reviewer := ""
+		if f.Source == "codex" || f.Source == "fallback" || f.Source == "both" {
+			reviewer = f.Source
+		}
+		w.todo = append(w.todo, pendingFinding{sourceID, f.ID, f.Severity, decision, reviewer, f.SevBySrc.Codex, f.SevBySrc.Fallback, found})
+	}
+	return nil
+}
+
+// write writes the chain in tx: it removes the rows of older attempts (and the findings of an
+// unlinked record), records the run unless current, fills the plan size and records the
+// pending findings. removed is the number of findings removed.
+func (w *chainWrite) write(ctx context.Context, tx *telemetry.Tx) (removed int64, err error) {
+	if removed, _, err = tx.DeleteChain(ctx, IndexSource, w.chainPrefix, w.keep); err != nil {
+		return removed, err
+	}
+	// A finding cannot exist without a trajectory, and an old link left standing repeats the
+	// relink bug; only no_repos derived nothing and leaves them.
+	if !w.linked && w.d.Reason != "no_repos" {
+		n, err := tx.DeleteFindingsOf(ctx, IndexSource, w.keep)
+		if err != nil {
+			return removed, err
+		}
+		removed += n
+	}
+	if !w.runCurrent {
+		if err := w.recordRun(ctx, tx); err != nil {
+			return removed, err
+		}
+	}
+	if w.linked && w.d.ran && w.d.LinkedBy != "record" && w.kind == "plan" {
+		if err := fillPlan(ctx, tx, w.d, w.doc.FinalSHA, w.doc.Plan); err != nil {
+			return removed, err
+		}
+	}
+	for _, f := range w.todo {
+		if _, _, err := tx.RecordFinding(ctx, telemetry.FindingRecord{
+			Origin: telemetry.Origin{Source: IndexSource, SourceID: f.sourceID, RecordedAt: w.at},
+			Repo:   w.repo, Issue: w.issue,
+			Component: w.kind + "_review", FindingKey: f.id, Severity: f.severity, Decision: f.decision,
+			RecordPath: w.recordPath, RecordSum: w.sum,
+			ReviewerSource: f.reviewer, SeverityCodex: f.sevCodex, SeverityFallback: f.sevFallback,
+			LinkedBy: w.d.LinkedBy,
+		}); err != nil {
+			return removed, err
+		}
+	}
+	return removed, nil
+}
+
+// recordRun records the review run of the record in tx.
+func (w *chainWrite) recordRun(ctx context.Context, tx *telemetry.Tx) error {
+	doc := &w.doc
+	_, _, err := tx.RecordReviewRun(ctx, telemetry.ReviewRunRecord{
+		Origin: telemetry.Origin{Source: IndexSource, SourceID: w.runID, RecordedAt: w.at},
+		Repo:   w.repo, Issue: w.issue, Component: w.kind + "_review",
+		RecordPath: w.recordPath, RecordSum: w.sum, RanAt: w.at,
+		Outcome: doc.Outcome, FindingCount: len(doc.Findings),
+		ReviewMode: doc.ReviewMode, Reviewers: reviewersOf(doc.ReviewMode, doc.Paired),
+		Assignment: doc.Assignment, AssignmentApplied: doc.AssignmentApplied,
+		LinkedBy: w.d.LinkedBy, UnlinkedReason: w.d.Reason,
+	})
+	return err
+}
+
+// count adds the written chain to res, after the transaction committed.
+func (w *chainWrite) count(res *IndexResult, removed int64) {
 	res.Removed += int(removed)
-	if !runCurrent {
+	if !w.runCurrent {
 		res.Runs++
 	}
-	res.Unchanged += unchanged
-	for _, f := range todo {
+	res.Unchanged += w.unchanged
+	for _, f := range w.todo {
 		if f.found {
 			res.Updated++
 		} else {
 			res.New++
 		}
 	}
-	return nil
 }
 
 // linkOf decides the trajectory of a record, or the reason it has none, following the cost rules
@@ -392,12 +474,8 @@ func linkOf(field *Trajectory, in deriveInput, stored telemetry.RunLink, found, 
 		return Derivation{Trajectory: Trajectory{Repo: field.Repo, Issue: field.Issue}, LinkedBy: "record"}
 	case storedLinked && sameHash && stored.LinkedBy != "":
 		return keepStored
-	case len(repos) == 0 && storedLinked:
-		return keepStored
-	case len(repos) == 0 && sameHash && stored.Reason != "" && stored.Reason != "no_trajectory":
-		return Derivation{Reason: stored.Reason}
 	case len(repos) == 0:
-		return Derivation{Reason: "no_repos"}
+		return linkWithoutRepos(stored, storedLinked, sameHash, keepStored)
 	case opts.WriteRoute && sameHash && !storedLinked && stored.Reason != "" &&
 		stored.Reason != "no_trajectory" && stored.Reason != "no_repos":
 		return Derivation{Reason: stored.Reason}
@@ -405,6 +483,18 @@ func linkOf(field *Trajectory, in deriveInput, stored telemetry.RunLink, found, 
 	d := derive(in, repos)
 	d.ran = true
 	return d
+}
+
+// linkWithoutRepos is linkOf without served repos, where nothing is derived: a stored link stays
+// (keepStored), a stored reason of the same hash stays (except no_trajectory), else no_repos.
+func linkWithoutRepos(stored telemetry.RunLink, storedLinked, sameHash bool, keepStored Derivation) Derivation {
+	switch {
+	case storedLinked:
+		return keepStored
+	case sameHash && stored.Reason != "" && stored.Reason != "no_trajectory":
+		return Derivation{Reason: stored.Reason}
+	}
+	return Derivation{Reason: "no_repos"}
 }
 
 // fillPlan sets plan_tasks and plan_path of the trajectory d links to, from the plan as recorded,

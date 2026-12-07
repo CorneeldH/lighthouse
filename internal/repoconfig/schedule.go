@@ -62,14 +62,7 @@ func schedulesFrom(raws []rawSchedule, md toml.MetaData, c *Controller) ([]Sched
 			at = fmt.Sprintf("schedule[%d] %q", i, r.Name)
 		}
 		fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(at+": "+format, a...)) }
-		switch {
-		case r.Name == "":
-			fail("name is required")
-		case !scheduleName.MatchString(r.Name):
-			fail("name %q must match [a-z0-9-]+", r.Name)
-		case seen[r.Name]:
-			fail("duplicate name %q", r.Name)
-		}
+		checkScheduleName(r, seen, fail)
 		seen[r.Name] = true
 		if !slices.Contains(scheduleJobs, r.Job) {
 			fail("job %q is not one of %s", r.Job, strings.Join(scheduleJobs, ", "))
@@ -81,22 +74,39 @@ func schedulesFrom(raws []rawSchedule, md toml.MetaData, c *Controller) ([]Sched
 		if s.Profile == "" {
 			s.Profile = defaultProfile
 		}
-		switch {
-		case r.Weeks != nil && r.Anchor == "":
-			fail("weeks needs anchor")
-		case r.Weeks == nil && r.Anchor != "":
-			fail("anchor needs weeks")
-		case r.Weeks != nil && *r.Weeks < 1:
-			fail("weeks must be at least 1")
-		case r.Weeks != nil:
-			a, err := time.ParseInLocation(time.DateOnly, r.Anchor, time.Local)
-			if err != nil {
-				fail("anchor %q is not a date YYYY-MM-DD", r.Anchor)
-				break
-			}
-			s.Weeks, s.Anchor = *r.Weeks, a
-		}
+		setScheduleWeeks(r, &s, fail)
 		out = append(out, s)
 	}
 	return out, errors.Join(errs...)
+}
+
+// checkScheduleName reports an empty, malformed or duplicate name through fail.
+func checkScheduleName(r rawSchedule, seen map[string]bool, fail func(string, ...any)) {
+	switch {
+	case r.Name == "":
+		fail("name is required")
+	case !scheduleName.MatchString(r.Name):
+		fail("name %q must match [a-z0-9-]+", r.Name)
+	case seen[r.Name]:
+		fail("duplicate name %q", r.Name)
+	}
+}
+
+// setScheduleWeeks validates weeks and anchor of r and fills them in s.
+func setScheduleWeeks(r rawSchedule, s *Schedule, fail func(string, ...any)) {
+	switch {
+	case r.Weeks != nil && r.Anchor == "":
+		fail("weeks needs anchor")
+	case r.Weeks == nil && r.Anchor != "":
+		fail("anchor needs weeks")
+	case r.Weeks != nil && *r.Weeks < 1:
+		fail("weeks must be at least 1")
+	case r.Weeks != nil:
+		a, err := time.ParseInLocation(time.DateOnly, r.Anchor, time.Local)
+		if err != nil {
+			fail("anchor %q is not a date YYYY-MM-DD", r.Anchor)
+			return
+		}
+		s.Weeks, s.Anchor = *r.Weeks, a
+	}
 }

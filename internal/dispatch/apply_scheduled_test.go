@@ -82,6 +82,46 @@ func scheduledStart() Action {
 	}
 }
 
+// assertScheduledStartRow checks the row of the started scheduled run and the session key it recorded.
+func assertScheduledStartRow(t *testing.T, h *harness, r runs.Row) {
+	t.Helper()
+	if !r.Open || r.Issue != 0 || r.Schedule != "codebase-map" || r.Trigger != runs.TriggerScheduled ||
+		r.TriggerKey != schedKey || r.Attempt != 1 || r.Branch != schedBranch || r.Profile != "software" ||
+		r.Node != "" || r.SessionID != freshSession || r.StartSHA != headSHA || r.Command != "/gsd-map-codebase" {
+		t.Errorf("row = %+v", r)
+	}
+	rec, err := scheduled.DecodeRecord(r.Verdict)
+	if err != nil || rec.Verdict.Mode != "full" || rec.MaxRuntime != time.Hour || len(rec.GitState) != 64 {
+		t.Errorf("verdict record = %+v, %v; want mode full, max runtime 1h and a git state", rec, err)
+	}
+	open, err := runs.Open(context.Background(), h.db, applyRepo)
+	if err != nil || len(open) != 1 || open[0].WorkplaceSession != "key-"+freshSession {
+		t.Errorf("open = %+v, %v; want the session key recorded", open, err)
+	}
+}
+
+// assertScheduledStartSpawn checks the launch spec, the instructions file and the absent comment.
+func assertScheduledStartSpawn(t *testing.T, h *harness) {
+	t.Helper()
+	instructions := filepath.Join(h.env.StateDir, "runs", freshSession, "instructions.md")
+	wantSpec := workplace.LaunchSpec{
+		Repo: applyRepo, SessionID: freshSession, Mode: "start", Profile: "software",
+		Prompt: "/gsd-map-codebase", InstructionsFile: instructions, MCPConfig: "",
+		Tools: []string{"Read", "Glob", "Write"},
+		// Finding B: no forge token reaches the agent, whatever variable holds it.
+		Unset: []string{"GH_ENTERPRISE_TOKEN", "GH_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "WORK_TOKEN"},
+	}
+	if !reflect.DeepEqual(h.wp.spawned, []workplace.LaunchSpec{wantSpec}) {
+		t.Errorf("spawned %+v\nwant    %+v", h.wp.spawned, wantSpec)
+	}
+	if text, err := os.ReadFile(instructions); err != nil || string(text) != "Ask nothing. Write only under out/.\n" {
+		t.Errorf("instructions = %q, %v; want the job's text", text, err)
+	}
+	if p := h.posters[applyRepo]; p != nil && len(p.bodies) > 0 {
+		t.Errorf("posted %q, want nothing: a scheduled run has no issue", p.bodies)
+	}
+}
+
 func TestApplyScheduledStart(t *testing.T) {
 	h, job, _ := scheduledHarness(t)
 	var staged scheduled.Env
@@ -125,37 +165,8 @@ func TestApplyScheduledStart(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("rows = %+v, want one", rows)
 	}
-	r := rows[0]
-	if !r.Open || r.Issue != 0 || r.Schedule != "codebase-map" || r.Trigger != runs.TriggerScheduled ||
-		r.TriggerKey != schedKey || r.Attempt != 1 || r.Branch != schedBranch || r.Profile != "software" ||
-		r.Node != "" || r.SessionID != freshSession || r.StartSHA != headSHA || r.Command != "/gsd-map-codebase" {
-		t.Errorf("row = %+v", r)
-	}
-	rec, err := scheduled.DecodeRecord(r.Verdict)
-	if err != nil || rec.Verdict.Mode != "full" || rec.MaxRuntime != time.Hour || len(rec.GitState) != 64 {
-		t.Errorf("verdict record = %+v, %v; want mode full, max runtime 1h and a git state", rec, err)
-	}
-	open, err := runs.Open(context.Background(), h.db, applyRepo)
-	if err != nil || len(open) != 1 || open[0].WorkplaceSession != "key-"+freshSession {
-		t.Errorf("open = %+v, %v; want the session key recorded", open, err)
-	}
-	instructions := filepath.Join(h.env.StateDir, "runs", freshSession, "instructions.md")
-	wantSpec := workplace.LaunchSpec{
-		Repo: applyRepo, SessionID: freshSession, Mode: "start", Profile: "software",
-		Prompt: "/gsd-map-codebase", InstructionsFile: instructions, MCPConfig: "",
-		Tools: []string{"Read", "Glob", "Write"},
-		// Finding B: no forge token reaches the agent, whatever variable holds it.
-		Unset: []string{"GH_ENTERPRISE_TOKEN", "GH_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "WORK_TOKEN"},
-	}
-	if !reflect.DeepEqual(h.wp.spawned, []workplace.LaunchSpec{wantSpec}) {
-		t.Errorf("spawned %+v\nwant    %+v", h.wp.spawned, wantSpec)
-	}
-	if text, err := os.ReadFile(instructions); err != nil || string(text) != "Ask nothing. Write only under out/.\n" {
-		t.Errorf("instructions = %q, %v; want the job's text", text, err)
-	}
-	if p := h.posters[applyRepo]; p != nil && len(p.bodies) > 0 {
-		t.Errorf("posted %q, want nothing: a scheduled run has no issue", p.bodies)
-	}
+	assertScheduledStartRow(t, h, rows[0])
+	assertScheduledStartSpawn(t, h)
 }
 
 // A profile with an MCP config still starts a scheduled run without one.

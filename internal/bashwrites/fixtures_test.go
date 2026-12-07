@@ -66,117 +66,148 @@ func TestFixtures(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			switch c.Kind {
-			case "porcelain", "diff_tree":
-				var want struct{ Changed, Deleted []string }
-				mustJSON(t, c.Expect, &want)
-				parse := ParsePorcelain
-				if c.Kind == "diff_tree" {
-					parse = ParseDiffTree
-				}
-				changed, deleted := parse([]byte(c.Input))
-				eq(t, "changed", sortedKeys(changed), sortedCopy(want.Changed))
-				eq(t, "deleted", sortedKeys(deleted), sortedCopy(want.Deleted))
-			case "reflog":
-				var want [][]any
-				mustJSON(t, c.Expect, &want)
-				got, err := ParseReflog(c.Input)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var gotRows [][]any
-				for _, e := range got {
-					gotRows = append(gotRows, []any{e.SHA, float64(e.Epoch), e.Subject})
-				}
-				eq(t, "entries", gotRows, want)
-			case "commits":
-				var want struct {
-					Commits [][]any
-					Notes   []string
-				}
-				mustJSON(t, c.Expect, &want)
-				var entries []ReflogEntry
-				for _, e := range c.Entries {
-					entries = append(entries, ReflogEntry{e[0].(string), int64(e[1].(float64)), e[2].(string)})
-				}
-				commits, notes := CommitsToCheck(entries, c.Stop, c.Since)
-				gotRows := [][]any{}
-				for _, cm := range commits {
-					gotRows = append(gotRows, []any{cm.SHA, cm.Merge})
-				}
-				eq(t, "commits", gotRows, want.Commits)
-				eq(t, "notes", append([]string{}, notes...), append([]string{}, want.Notes...))
-			case "classify":
-				var want string
-				mustJSON(t, c.Expect, &want)
-				eq(t, "classify", Classify(c.RC, []byte(c.Output)), want)
-			case "marker_key":
-				var want string
-				mustJSON(t, c.Expect, &want)
-				payload := map[string]json.RawMessage{}
-				for k, v := range c.Payload {
-					b, _ := json.Marshal(v)
-					payload[k] = b
-				}
-				got, err := MarkerKey(payload)
-				if err != nil {
-					t.Fatal(err)
-				}
-				eq(t, "marker key", got, want)
-			case "derive_roots":
-				root := t.TempDir()
-				fixturesetup.Build(t, root, c.Setup)
-				for k, v := range c.Env {
-					t.Setenv(k, fixturesetup.Fill(t, v, root))
-				}
-				var want []string
-				mustJSON(t, c.Expect, &want)
-				for i := range want {
-					want[i] = fixturesetup.Fill(t, want[i], root)
-				}
-				got := DeriveRoots(fixturesetup.Fill(t, c.Command, root), fixturesetup.Fill(t, c.CWD, root))
-				eq(t, "roots", sortedKeys(got), sortedCopy(want))
-			case "project_filter":
-				root := t.TempDir()
-				fixturesetup.Build(t, root, c.Setup)
-				roots := map[string]bool{}
-				for _, r := range c.Roots {
-					roots[fixturesetup.Fill(t, r, root)] = true
-				}
-				kept, errs, err := ProjectFilter(roots, fixturesetup.Fill(t, c.Project, root), time.Now().Add(5*time.Second))
-				var word string
-				if json.Unmarshal(c.Expect, &word) == nil && word == "raises" {
-					var ge *GitError
-					if !errors.As(err, &ge) {
-						t.Fatalf("err = %v, want *GitError", err)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				var want struct {
-					Kept          []string
-					ErrorPrefixes []string `json:"error_prefixes"`
-				}
-				mustJSON(t, c.Expect, &want)
-				for i := range want.Kept {
-					want.Kept[i] = fixturesetup.Fill(t, want.Kept[i], root)
-				}
-				eq(t, "kept", sortedKeys(kept), sortedCopy(want.Kept))
-				if len(errs) != len(want.ErrorPrefixes) {
-					t.Fatalf("errors = %v, want %d", errs, len(want.ErrorPrefixes))
-				}
-				sort.Strings(errs)
-				for i, p := range sortedCopy(want.ErrorPrefixes) {
-					if !strings.HasPrefix(errs[i], fixturesetup.Fill(t, p, root)) {
-						t.Fatalf("error %q lacks prefix %q", errs[i], p)
-					}
-				}
-			default:
+			run, ok := fixtureRunners[c.Kind]
+			if !ok {
 				t.Fatalf("unknown kind %q", c.Kind)
 			}
+			run(t, c)
 		})
+	}
+}
+
+var fixtureRunners = map[string]func(*testing.T, fixtureCase){
+	"porcelain":      runParseCase(ParsePorcelain),
+	"diff_tree":      runParseCase(ParseDiffTree),
+	"reflog":         runReflogCase,
+	"commits":        runCommitsCase,
+	"classify":       runClassifyCase,
+	"marker_key":     runMarkerKeyCase,
+	"derive_roots":   runDeriveRootsCase,
+	"project_filter": runProjectFilterCase,
+}
+
+func runParseCase(parse func([]byte) (map[string]bool, map[string]bool)) func(*testing.T, fixtureCase) {
+	return func(t *testing.T, c fixtureCase) {
+		t.Helper()
+		var want struct{ Changed, Deleted []string }
+		mustJSON(t, c.Expect, &want)
+		changed, deleted := parse([]byte(c.Input))
+		eq(t, "changed", sortedKeys(changed), sortedCopy(want.Changed))
+		eq(t, "deleted", sortedKeys(deleted), sortedCopy(want.Deleted))
+	}
+}
+
+func runReflogCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	var want [][]any
+	mustJSON(t, c.Expect, &want)
+	got, err := ParseReflog(c.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotRows [][]any
+	for _, e := range got {
+		gotRows = append(gotRows, []any{e.SHA, float64(e.Epoch), e.Subject})
+	}
+	eq(t, "entries", gotRows, want)
+}
+
+func runCommitsCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	var want struct {
+		Commits [][]any
+		Notes   []string
+	}
+	mustJSON(t, c.Expect, &want)
+	var entries []ReflogEntry
+	for _, e := range c.Entries {
+		entries = append(entries, ReflogEntry{e[0].(string), int64(e[1].(float64)), e[2].(string)})
+	}
+	commits, notes := CommitsToCheck(entries, c.Stop, c.Since)
+	gotRows := [][]any{}
+	for _, cm := range commits {
+		gotRows = append(gotRows, []any{cm.SHA, cm.Merge})
+	}
+	eq(t, "commits", gotRows, want.Commits)
+	eq(t, "notes", append([]string{}, notes...), append([]string{}, want.Notes...))
+}
+
+func runClassifyCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	var want string
+	mustJSON(t, c.Expect, &want)
+	eq(t, "classify", Classify(c.RC, []byte(c.Output)), want)
+}
+
+func runMarkerKeyCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	var want string
+	mustJSON(t, c.Expect, &want)
+	payload := map[string]json.RawMessage{}
+	for k, v := range c.Payload {
+		b, _ := json.Marshal(v)
+		payload[k] = b
+	}
+	got, err := MarkerKey(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "marker key", got, want)
+}
+
+func runDeriveRootsCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	root := t.TempDir()
+	fixturesetup.Build(t, root, c.Setup)
+	for k, v := range c.Env {
+		t.Setenv(k, fixturesetup.Fill(t, v, root))
+	}
+	var want []string
+	mustJSON(t, c.Expect, &want)
+	for i := range want {
+		want[i] = fixturesetup.Fill(t, want[i], root)
+	}
+	got := DeriveRoots(fixturesetup.Fill(t, c.Command, root), fixturesetup.Fill(t, c.CWD, root))
+	eq(t, "roots", sortedKeys(got), sortedCopy(want))
+}
+
+func runProjectFilterCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	root := t.TempDir()
+	fixturesetup.Build(t, root, c.Setup)
+	roots := map[string]bool{}
+	for _, r := range c.Roots {
+		roots[fixturesetup.Fill(t, r, root)] = true
+	}
+	kept, errs, err := ProjectFilter(roots, fixturesetup.Fill(t, c.Project, root), time.Now().Add(5*time.Second))
+	var word string
+	if json.Unmarshal(c.Expect, &word) == nil && word == "raises" {
+		var ge *GitError
+		if !errors.As(err, &ge) {
+			t.Fatalf("err = %v, want *GitError", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want struct {
+		Kept          []string
+		ErrorPrefixes []string `json:"error_prefixes"`
+	}
+	mustJSON(t, c.Expect, &want)
+	for i := range want.Kept {
+		want.Kept[i] = fixturesetup.Fill(t, want.Kept[i], root)
+	}
+	eq(t, "kept", sortedKeys(kept), sortedCopy(want.Kept))
+	if len(errs) != len(want.ErrorPrefixes) {
+		t.Fatalf("errors = %v, want %d", errs, len(want.ErrorPrefixes))
+	}
+	sort.Strings(errs)
+	for i, p := range sortedCopy(want.ErrorPrefixes) {
+		if !strings.HasPrefix(errs[i], fixturesetup.Fill(t, p, root)) {
+			t.Fatalf("error %q lacks prefix %q", errs[i], p)
+		}
 	}
 }
 

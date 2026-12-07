@@ -158,7 +158,23 @@ func TestRun_endToEndFixtures(t *testing.T) {
 	var log bytes.Buffer
 	env.Log = &log
 
-	err := Run(context.Background(), env)
+	wantVanishedPinError(t, Run(context.Background(), env))
+	pr := wantDemoPR(t, srv, f, origin, head)
+	clash, tool := wantClashAndToolIssues(t, f, origin, head)
+	wantTitlesWithoutTarget(t, srv, head, pr, clash, tool)
+	if !strings.Contains(log.String(), "core/skills/demo") {
+		t.Errorf("log names no pin: %q", log.String())
+	}
+
+	// Without the branch, a second run that pushed anyway would bring it back: an open PR for
+	// the same target asks for nothing, so nothing is pushed.
+	gitT(t, origin, "update-ref", "-d", "refs/heads/pins/core-skills-demo")
+	wantQuietSecondRun(t, env, srv, f, root, origin, clash, tool)
+}
+
+// wantVanishedPinError fails unless err is the error of the vanished pin and of no other pin.
+func wantVanishedPinError(t *testing.T, err error) {
+	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), goneFile) {
 		t.Fatalf("Run: %v, want the error of the vanished pin", err)
 	}
@@ -167,7 +183,11 @@ func TestRun_endToEndFixtures(t *testing.T) {
 			t.Errorf("error names %s, which did not fail: %v", key, err)
 		}
 	}
+}
 
+// wantDemoPR fails unless the demo skill has one draft PR on its pushed branch, and returns it.
+func wantDemoPR(t *testing.T, srv *forgetest.Server, f *countingForge, origin, head string) forge.Item {
+	t.Helper()
 	pr, kind, target := only(t, f, "core/skills/demo")
 	if !pr.IsPR || kind != KindPR || target != head {
 		t.Fatalf("demo: %+v kind %s target %s, want a PR for %s", pr, kind, target, head)
@@ -185,7 +205,13 @@ func TestRun_endToEndFixtures(t *testing.T) {
 	if got := gitT(t, origin, "show", "refs/heads/pins/core-skills-demo:"+demoSkill); !strings.Contains(got, "upstream-commit: "+head) {
 		t.Fatalf("pushed branch does not raise the pin:\n%s", got)
 	}
+	return pr
+}
 
+// wantClashAndToolIssues fails unless the clash, the vanished path and the tool each have the
+// issue they should, and only the demo branch is pushed. It returns the clash and tool issues.
+func wantClashAndToolIssues(t *testing.T, f *countingForge, origin, head string) (clash, tool forge.Item) {
+	t.Helper()
 	clash, kind, target := only(t, f, clashFile)
 	if clash.IsPR || kind != KindConflict || target != head || !strings.Contains(clash.Body, clashFile) {
 		t.Fatalf("clash: %+v kind %s target %s, want a conflict issue naming the file", clash, kind, target)
@@ -194,27 +220,32 @@ func TestRun_endToEndFixtures(t *testing.T) {
 	if gone.IsPR || kind != KindError || !strings.Contains(gone.Body, "no longer exists upstream") {
 		t.Fatalf("gone: %+v kind %s, want an error issue with the reason", gone, kind)
 	}
-	tool, kind, target := only(t, f, "mytool")
+	tool, kind, target = only(t, f, "mytool")
 	if tool.IsPR || kind != KindBehind || target != "1.1.0" || !strings.Contains(tool.Body, "v1.1.0") {
 		t.Fatalf("mytool: %+v kind %s target %s, want a behind issue for 1.1.0", tool, kind, target)
 	}
 	if branches := gitT(t, origin, "for-each-ref", "--format=%(refname)", "refs/heads/pins/"); branches != "refs/heads/pins/core-skills-demo" {
 		t.Fatalf("pins branches on origin: %q, want only the demo branch", branches)
 	}
-	// An Update replaces only the body, so a title must hold nothing that a newer target changes.
-	for _, it := range []forge.Item{pr, clash, tool} {
+	return clash, tool
+}
+
+// wantTitlesWithoutTarget fails when the title of an item names its target: an Update replaces
+// only the body, so a title must hold nothing that a newer target changes.
+func wantTitlesWithoutTarget(t *testing.T, srv *forgetest.Server, head string, its ...forge.Item) {
+	t.Helper()
+	for _, it := range its {
 		title := issueTitle(t, srv, it.Number)
 		if strings.Contains(title, head[:7]) || strings.Contains(title, "1.1.0") {
 			t.Errorf("title %q of #%d names the target", title, it.Number)
 		}
 	}
-	if !strings.Contains(log.String(), "core/skills/demo") {
-		t.Errorf("log names no pin: %q", log.String())
-	}
+}
 
-	// Without the branch, a second run that pushed anyway would bring it back: an open PR for
-	// the same target asks for nothing, so nothing is pushed.
-	gitT(t, origin, "update-ref", "-d", "refs/heads/pins/core-skills-demo")
+// wantQuietSecondRun runs again and fails unless nothing is duplicated, posted, merged, pushed
+// or changed in the checkout.
+func wantQuietSecondRun(t *testing.T, env Env, srv *forgetest.Server, f *countingForge, root, origin string, clash, tool forge.Item) {
+	t.Helper()
 	posts := len(onlyPosts(srv))
 	if err := Run(context.Background(), env); err == nil {
 		t.Fatalf("second run: no error for the vanished pin")
@@ -391,6 +422,13 @@ func TestRun_ignoresMarkersOfOtherAuthors(t *testing.T) {
 	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleases)); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
+	wantForgedItemsUntouched(t, srv, open, closed, before)
+	wantOwnItemsOnly(t, f)
+}
+
+// wantForgedItemsUntouched fails when the lane changed, rewrote or posted to a forged item.
+func wantForgedItemsUntouched(t *testing.T, srv *forgetest.Server, open, closed int, before map[int]string) {
+	t.Helper()
 	if srv.Issues[open]["state"] != "open" || srv.Issues[closed]["state"] != "closed" {
 		t.Errorf("forged items changed state: #%d %v, #%d %v", open, srv.Issues[open]["state"], closed, srv.Issues[closed]["state"])
 	}
@@ -404,6 +442,11 @@ func TestRun_ignoresMarkersOfOtherAuthors(t *testing.T) {
 			t.Errorf("the lane posted to a forged item: %s", p.Path)
 		}
 	}
+}
+
+// wantOwnItemsOnly fails unless the lane wrote its own demo PR and tool issue next to the forged items.
+func wantOwnItemsOnly(t *testing.T, f *countingForge) {
+	t.Helper()
 	var demoPR, toolIssue bool
 	for _, it := range items(t, f, "core/skills/demo") {
 		demoPR = demoPR || (it.IsPR && it.Author == laneBot && it.State == "open")

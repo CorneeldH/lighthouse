@@ -47,46 +47,56 @@ func Sweep(ctx context.Context, db *sql.DB, place Place, run Runner, in SweepInp
 	}
 	var errs []error
 	for _, ref := range refs {
-		fail := func(err error) {
-			errs = append(errs, fmt.Errorf("workspace %s of %s: %w", ref.WorkspaceID, owner(ref.Issue, ref.Schedule), err))
+		l, gone, refErrs := sweepRef(ctx, db, place, run, in, running, ref, now)
+		errs = append(errs, refErrs...)
+		if gone {
+			removed = append(removed, l)
 		}
-		if ref.Schedule == "" && (in.InController(ref.Issue) || running[ref.Issue]) {
-			if err := ClearLeftover(ctx, db, in.Repo, ref.Node, ref.WorkspaceID); err != nil {
-				fail(err)
-			}
-			continue
-		}
-		// A scheduled workspace goes forcibly: no merged head is needed.
-		var head string
-		if ref.Branch != "" && ref.Schedule == "" {
-			h, err := in.MergedHead(ctx, ref.Branch)
-			if err != nil {
-				l := Leftover{Repo: in.Repo, Issue: ref.Issue, Node: ref.Node, WorkspaceID: ref.WorkspaceID, Reason: "not measurable: merged PR: " + err.Error()}
-				if err := RecordLeftover(ctx, db, l, now); err != nil {
-					fail(err)
-				}
-				continue
-			}
-			head = h
-		}
-		c := Candidate{
-			Repo: in.Repo, Issue: ref.Issue, Schedule: ref.Schedule, Node: ref.Node, MergedHead: head,
-			Workspace: Workspace{ID: ref.WorkspaceID, Branch: ref.Branch},
-		}
-		gone, err := Cleanup(ctx, db, place(ref.Node, ref.Profile), run, c, now)
-		if err != nil {
-			fail(err)
-		}
-		if !gone {
-			continue
-		}
-		// Also after an error: clearing the record can fail once the workspace is gone.
-		if err := runs.MarkWorkspaceRemoved(ctx, db, in.Repo, ref.Node, ref.WorkspaceID, now); err != nil {
-			fail(err)
-		}
-		removed = append(removed, Leftover{Repo: in.Repo, Issue: ref.Issue, Schedule: ref.Schedule, Node: ref.Node, WorkspaceID: ref.WorkspaceID})
 	}
 	return removed, errors.Join(errs...)
+}
+
+// sweepRef is the part of Sweep for one workspace: its errors, in order, and, when the workspace
+// is gone, the Leftover that names it.
+func sweepRef(ctx context.Context, db *sql.DB, place Place, run Runner, in SweepInput, running map[int]bool, ref runs.WorkspaceRef, now time.Time) (l Leftover, gone bool, errs []error) {
+	fail := func(err error) {
+		errs = append(errs, fmt.Errorf("workspace %s of %s: %w", ref.WorkspaceID, owner(ref.Issue, ref.Schedule), err))
+	}
+	if ref.Schedule == "" && (in.InController(ref.Issue) || running[ref.Issue]) {
+		if err := ClearLeftover(ctx, db, in.Repo, ref.Node, ref.WorkspaceID); err != nil {
+			fail(err)
+		}
+		return Leftover{}, false, errs
+	}
+	// A scheduled workspace goes forcibly: no merged head is needed.
+	var head string
+	if ref.Branch != "" && ref.Schedule == "" {
+		h, err := in.MergedHead(ctx, ref.Branch)
+		if err != nil {
+			l := Leftover{Repo: in.Repo, Issue: ref.Issue, Node: ref.Node, WorkspaceID: ref.WorkspaceID, Reason: "not measurable: merged PR: " + err.Error()}
+			if err := RecordLeftover(ctx, db, l, now); err != nil {
+				fail(err)
+			}
+			return Leftover{}, false, errs
+		}
+		head = h
+	}
+	c := Candidate{
+		Repo: in.Repo, Issue: ref.Issue, Schedule: ref.Schedule, Node: ref.Node, MergedHead: head,
+		Workspace: Workspace{ID: ref.WorkspaceID, Branch: ref.Branch},
+	}
+	gone, err := Cleanup(ctx, db, place(ref.Node, ref.Profile), run, c, now)
+	if err != nil {
+		fail(err)
+	}
+	if !gone {
+		return Leftover{}, false, errs
+	}
+	// Also after an error: clearing the record can fail once the workspace is gone.
+	if err := runs.MarkWorkspaceRemoved(ctx, db, in.Repo, ref.Node, ref.WorkspaceID, now); err != nil {
+		fail(err)
+	}
+	return Leftover{Repo: in.Repo, Issue: ref.Issue, Schedule: ref.Schedule, Node: ref.Node, WorkspaceID: ref.WorkspaceID}, true, errs
 }
 
 // owner names the issue or the schedule of a workspace in an error: "#7" or "scheduled:nightly".

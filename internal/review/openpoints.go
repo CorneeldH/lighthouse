@@ -416,35 +416,14 @@ func PROpenPoints(docs []string, repo string) (string, error) {
 			continue
 		}
 		seen[key] = true
-		data, err := os.ReadFile(doc)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+		section, specs, isPlan, err := docOpenPoints(doc, repo, plansDir)
 		if err != nil {
 			return "", err
 		}
-		if !utf8.Valid(data) {
-			return "", fmt.Errorf("%s: not a UTF-8 text file", doc)
+		if section != "" {
+			sections = append(sections, section)
 		}
-		text := universalNewlines(string(data))
-		start, _, ok, err := OpenSection(text)
-		if err != nil {
-			return "", err
-		}
-		if ok {
-			lines := []string{"From " + rel(doc, repo) + ":"}
-			for _, l := range splitLines(text[start:]) {
-				if l = strings.TrimRight(l, "\r\n"); strings.HasPrefix(l, "- ") {
-					lines = append(lines, l)
-				}
-			}
-			sections = append(sections, strings.Join(lines, "\n"))
-		}
-		if strings.HasPrefix(rel(doc, repo), plansDir) {
-			specs, err := specDocs(doc, text, repo)
-			if err != nil {
-				return "", err
-			}
+		if isPlan {
 			queue = append(specs, queue...)
 		}
 	}
@@ -452,4 +431,42 @@ func PROpenPoints(docs []string, repo string) (string, error) {
 		return "", nil
 	}
 	return "## Open review points\n\n" + strings.Join(sections, "\n\n") + "\n", nil
+}
+
+// docOpenPoints reads one document of PROpenPoints: section is its "From <doc>:" block of open
+// points, "" without a block; for a plan (isPlan) specs are the specs it names. A missing
+// document gives nothing.
+func docOpenPoints(doc, repo, plansDir string) (section string, specs []string, isPlan bool, err error) {
+	data, err := os.ReadFile(doc)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, false, nil
+	}
+	if err != nil {
+		return "", nil, false, err
+	}
+	if !utf8.Valid(data) {
+		return "", nil, false, fmt.Errorf("%s: not a UTF-8 text file", doc)
+	}
+	text := universalNewlines(string(data))
+	start, _, ok, err := OpenSection(text)
+	if err != nil {
+		return "", nil, false, err
+	}
+	if ok {
+		lines := []string{"From " + rel(doc, repo) + ":"}
+		for _, l := range splitLines(text[start:]) {
+			if l = strings.TrimRight(l, "\r\n"); strings.HasPrefix(l, "- ") {
+				lines = append(lines, l)
+			}
+		}
+		section = strings.Join(lines, "\n")
+	}
+	if strings.HasPrefix(rel(doc, repo), plansDir) {
+		specs, err := specDocs(doc, text, repo)
+		if err != nil {
+			return "", nil, false, err
+		}
+		return section, specs, true, nil
+	}
+	return section, nil, false, nil
 }

@@ -62,15 +62,29 @@ func TestSelect_KeepsOnlyPairedCodexWithVersion(t *testing.T) {
 	if len(kept) != 1 {
 		t.Fatalf("kept = %d, want 1: %+v", len(kept), kept)
 	}
-	want := Dropped{Fallback: 1, NoCodexVersion: 1, NotPaired: 1, NotFinished: 1}
-	if dropped != want {
-		t.Errorf("dropped = %+v, want %+v", dropped, want)
-	}
+	t.Run("dropped", func(t *testing.T) {
+		want := Dropped{Fallback: 1, NoCodexVersion: 1, NotPaired: 1, NotFinished: 1}
+		if dropped != want {
+			t.Errorf("dropped = %+v, want %+v", dropped, want)
+		}
+	})
 	r := kept[0]
+	t.Run("record", func(t *testing.T) { checkKeptRecord(t, r) })
+	t.Run("findings", func(t *testing.T) { checkKeptFindings(t, r) })
+}
+
+// checkKeptRecord checks the fields of the one record that Select keeps.
+func checkKeptRecord(t *testing.T, r Record) {
+	t.Helper()
 	if r.Kind != "plan" || r.Chain != "good" || !r.Paired || r.Assignment != "standard" ||
 		r.AssignmentApplied == nil || !*r.AssignmentApplied || !r.Linked || r.Repo != "o/r" || r.Issue != 7 {
 		t.Errorf("record = %+v", r)
 	}
+}
+
+// checkKeptFindings checks the two findings of the record that Select keeps.
+func checkKeptFindings(t *testing.T, r Record) {
+	t.Helper()
 	if len(r.Findings) != 2 {
 		t.Fatalf("findings = %+v", r.Findings)
 	}

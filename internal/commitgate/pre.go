@@ -81,23 +81,13 @@ func Pre(ctx context.Context, g *Gate, raw []byte, cwd string) Result {
 	if err != nil {
 		return couldNotCheckText(HookName + ": COULD NOT CHECK — the command parser failed.\n\n" + err.Error() + "\n")
 	}
-	var commits []gitinvocations.Invocation
-	for _, inv := range found {
-		if inv.Action == "commit" {
-			commits = append(commits, inv)
-		}
-	}
+	commits := commitInvocations(found)
 	if len(commits) == 0 {
 		return Pr(ctx, g, command, cwd)
 	}
 	// no_verify.py walked the command from its own working directory, not from cwd.
-	if !g.noVerifyChecked() {
-		here, _ := os.Getwd()
-		if CommandHasNoVerify(command, here) {
-			var b strings.Builder
-			b.WriteString(noVerifyBlock)
-			return block(reasonNoVerify, &b)
-		}
+	if res, blocked := g.noVerifyResult(command); blocked {
+		return res
 	}
 
 	// The `on` setting (read by readOn) decides whether the commit moment runs: with "pr" a
@@ -134,6 +124,32 @@ func Pre(ctx context.Context, g *Gate, raw []byte, cwd string) Result {
 		return g.Emit("PreToolUse")
 	}
 	return g.preProject(ctx, raw, project)
+}
+
+// commitInvocations are the invocations of found that commit, in order.
+func commitInvocations(found []gitinvocations.Invocation) []gitinvocations.Invocation {
+	var commits []gitinvocations.Invocation
+	for _, inv := range found {
+		if inv.Action == "commit" {
+			commits = append(commits, inv)
+		}
+	}
+	return commits
+}
+
+// noVerifyResult is the block for a command with --no-verify, in a repo whose pack has no
+// no-verify-check yet; blocked is false when there is nothing to block.
+func (g *Gate) noVerifyResult(command string) (res Result, blocked bool) {
+	if g.noVerifyChecked() {
+		return Result{}, false
+	}
+	here, _ := os.Getwd()
+	if !CommandHasNoVerify(command, here) {
+		return Result{}, false
+	}
+	var b strings.Builder
+	b.WriteString(noVerifyBlock)
+	return block(reasonNoVerify, &b), true
 }
 
 // commitRoots are the repo roots of the commits, unique and in order. A target that is no

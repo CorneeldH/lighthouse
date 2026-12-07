@@ -18,22 +18,27 @@ func decodeExperiments(t *testing.T, src string) ([]Experiment, error) {
 	return experimentsFrom(raw.Experiment, md)
 }
 
-func TestExperimentsFrom(t *testing.T) {
-	const valid = "[[experiment]]\nid = \"e1\"\ncomponent = \"plan_review\"\nchoice = \"opus\"\nshare = 0.1\nsample = 20\nstart = \"2026-12-01\"\n"
-	block := func(id, component, choice, share, sample, start string) string {
-		s := "[[experiment]]\n"
-		for _, kv := range [][2]string{{"id", id}, {"component", component}, {"choice", choice}, {"share", share}, {"sample", sample}, {"start", start}} {
-			if kv[1] != "" {
-				s += kv[0] + " = " + kv[1] + "\n"
-			}
+const experimentValid = "[[experiment]]\nid = \"e1\"\ncomponent = \"plan_review\"\nchoice = \"opus\"\nshare = 0.1\nsample = 20\nstart = \"2026-12-01\"\n"
+
+func experimentBlock(id, component, choice, share, sample, start string) string {
+	s := "[[experiment]]\n"
+	for _, kv := range [][2]string{{"id", id}, {"component", component}, {"choice", choice}, {"share", share}, {"sample", sample}, {"start", start}} {
+		if kv[1] != "" {
+			s += kv[0] + " = " + kv[1] + "\n"
 		}
-		return s
 	}
-	tests := []struct {
-		name string
-		src  string
-		want []string // every substring must be in the error; none = valid
-	}{
+	return s
+}
+
+type experimentCase struct {
+	name string
+	src  string
+	want []string // every substring must be in the error; none = valid
+}
+
+func experimentCases() []experimentCase {
+	valid, block := experimentValid, experimentBlock
+	return []experimentCase{
 		{"valid", valid, nil},
 		{"share above cap", block(`"e"`, `"plan_review"`, `"opus"`, "0.21", "5", `"2026-12-01"`), []string{"share"}},
 		{"share zero", block(`"e"`, `"plan_review"`, `"opus"`, "0", "5", `"2026-12-01"`), []string{"share"}},
@@ -53,32 +58,43 @@ func TestExperimentsFrom(t *testing.T) {
 		{"unknown key", valid + "bogus = 1\n", []string{"unknown key experiment.bogus"}},
 		{"collects all errors", block(`"e"`, `"harness"`, `"x"`, "0.5", "", ""), []string{"cannot be assigned yet", "share", "sample", "start"}},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := decodeExperiments(t, tt.src)
-			if len(tt.want) == 0 {
-				if err != nil {
-					t.Fatal(err)
-				}
-				e := got[0]
-				if e.ID != "e1" || e.Component != "plan_review" || e.Choice != "opus" || e.Share != 0.1 || e.Sample != 20 ||
-					!e.Start.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local)) {
-					t.Errorf("got %+v", e)
-				}
-				if a := e.Assignment(); a != "variant:plan_review=opus" {
-					t.Errorf("Assignment = %q", a)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatal("want an error")
-			}
-			for _, w := range tt.want {
-				if !strings.Contains(err.Error(), w) {
-					t.Errorf("error %q lacks %q", err, w)
-				}
-			}
-		})
+}
+
+func checkExperimentValid(t *testing.T, got []Experiment) {
+	t.Helper()
+	e := got[0]
+	if e.ID != "e1" || e.Component != "plan_review" || e.Choice != "opus" || e.Share != 0.1 || e.Sample != 20 ||
+		!e.Start.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local)) {
+		t.Errorf("got %+v", e)
+	}
+	if a := e.Assignment(); a != "variant:plan_review=opus" {
+		t.Errorf("Assignment = %q", a)
+	}
+}
+
+func checkExperimentCase(t *testing.T, tt experimentCase) {
+	t.Helper()
+	got, err := decodeExperiments(t, tt.src)
+	if len(tt.want) == 0 {
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkExperimentValid(t, got)
+		return
+	}
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, w := range tt.want {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("error %q lacks %q", err, w)
+		}
+	}
+}
+
+func TestExperimentsFrom(t *testing.T) {
+	for _, tt := range experimentCases() {
+		t.Run(tt.name, func(t *testing.T) { checkExperimentCase(t, tt) })
 	}
 }
 

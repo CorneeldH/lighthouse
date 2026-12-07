@@ -52,78 +52,111 @@ func strList(v any) ([]string, bool) {
 	return nil, false
 }
 
+// paramReader reads the params map and collects every problem it finds.
+type paramReader struct {
+	params map[string]any
+	errs   []error
+}
+
+var knownKeys = []string{"command", "window", "labels", "tools", "max_runtime"}
+
+func (r *paramReader) bad(key, format string, a ...any) {
+	r.errs = append(r.errs, fmt.Errorf("params %s: %s", key, fmt.Sprintf(format, a...)))
+}
+
+func (r *paramReader) unknownKeys() {
+	for k := range r.params {
+		if !slices.Contains(knownKeys, k) {
+			r.errs = append(r.errs, fmt.Errorf("params: unknown key %s", scheduled.ShowPath(k)))
+		}
+	}
+}
+
+func (r *paramReader) str(key string, dst *string) {
+	v, ok := r.params[key]
+	if !ok {
+		return
+	}
+	s, isStr := v.(string)
+	switch {
+	case !isStr:
+		r.bad(key, "must be a string")
+	case strings.ContainsAny(s, "\r\n"):
+		r.bad(key, "must be one line")
+	case strings.TrimSpace(s) == "":
+		r.bad(key, "must not be empty")
+	default:
+		*dst = strings.TrimSpace(s)
+	}
+}
+
+func (r *paramReader) maxRuntime(dst *time.Duration) {
+	v, ok := r.params["max_runtime"]
+	if !ok {
+		return
+	}
+	s, isStr := v.(string)
+	d, err := time.ParseDuration(s)
+	if !isStr || err != nil || d <= 0 {
+		r.bad("max_runtime", "must be a positive duration such as \"60m\"")
+		return
+	}
+	*dst = d
+}
+
+// blankLabel reports whether one label is empty or spans lines.
+func blankLabel(l string) bool {
+	return strings.TrimSpace(l) == "" || strings.ContainsAny(l, "\r\n")
+}
+
+func (r *paramReader) labels(dst *[]string) {
+	v, ok := r.params["labels"]
+	if !ok {
+		return
+	}
+	labels, isList := strList(v)
+	if !isList {
+		r.bad("labels", "must be a list of strings")
+	}
+	if slices.ContainsFunc(labels, blankLabel) {
+		r.bad("labels", "must hold non-empty one-line labels")
+	}
+	if isList {
+		*dst = labels
+	}
+}
+
+func (r *paramReader) tools(dst *[]string) {
+	v, ok := r.params["tools"]
+	if !ok {
+		return
+	}
+	tools, isList := strList(v)
+	switch {
+	case !isList:
+		r.bad("tools", "must be a list of strings or one string")
+	case len(tools) == 0:
+		r.bad("tools", "must not be empty")
+	default:
+		for _, t := range tools {
+			if !slices.Contains(allowedTools, t) {
+				r.bad("tools", "%s is not allowed; only %s", scheduled.ShowPath(t), strings.Join(allowedTools, ", "))
+			}
+		}
+		*dst = tools
+	}
+}
+
 // parse validates params over the defaults. It reports every problem; an unknown key is a
 // problem (a typo would else run with the default silently).
 func parse(params map[string]any) (config, error) {
 	c := defaults()
-	var errs []error
-	bad := func(key, format string, a ...any) {
-		errs = append(errs, fmt.Errorf("params %s: %s", key, fmt.Sprintf(format, a...)))
-	}
-	known := []string{"command", "window", "labels", "tools", "max_runtime"}
-	for k := range params {
-		if !slices.Contains(known, k) {
-			errs = append(errs, fmt.Errorf("params: unknown key %s", scheduled.ShowPath(k)))
-		}
-	}
-	str := func(key string, dst *string) {
-		v, ok := params[key]
-		if !ok {
-			return
-		}
-		s, isStr := v.(string)
-		switch {
-		case !isStr:
-			bad(key, "must be a string")
-		case strings.ContainsAny(s, "\r\n"):
-			bad(key, "must be one line")
-		case strings.TrimSpace(s) == "":
-			bad(key, "must not be empty")
-		default:
-			*dst = strings.TrimSpace(s)
-		}
-	}
-	str("command", &c.command)
-	str("window", &c.window)
-	if v, ok := params["max_runtime"]; ok {
-		s, isStr := v.(string)
-		d, err := time.ParseDuration(s)
-		if !isStr || err != nil || d <= 0 {
-			bad("max_runtime", "must be a positive duration such as \"60m\"")
-		} else {
-			c.maxRuntime = d
-		}
-	}
-	if v, ok := params["labels"]; ok {
-		labels, isList := strList(v)
-		if !isList {
-			bad("labels", "must be a list of strings")
-		}
-		for _, l := range labels {
-			if strings.TrimSpace(l) == "" || strings.ContainsAny(l, "\r\n") {
-				bad("labels", "must hold non-empty one-line labels")
-				break
-			}
-		}
-		if isList {
-			c.labels = labels
-		}
-	}
-	if v, ok := params["tools"]; ok {
-		tools, isList := strList(v)
-		switch {
-		case !isList:
-			bad("tools", "must be a list of strings or one string")
-		case len(tools) == 0:
-			bad("tools", "must not be empty")
-		default:
-			for _, t := range tools {
-				if !slices.Contains(allowedTools, t) {
-					bad("tools", "%s is not allowed; only %s", scheduled.ShowPath(t), strings.Join(allowedTools, ", "))
-				}
-			}
-			c.tools = tools
-		}
-	}
-	return c, errors.Join(errs...)
+	r := &paramReader{params: params}
+	r.unknownKeys()
+	r.str("command", &c.command)
+	r.str("window", &c.window)
+	r.maxRuntime(&c.maxRuntime)
+	r.labels(&c.labels)
+	r.tools(&c.tools)
+	return c, errors.Join(r.errs...)
 }

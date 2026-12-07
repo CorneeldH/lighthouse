@@ -86,42 +86,20 @@ func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 // earlier run of the trigger key is an attempt: the key is spent after a done
 // or failed, or after two attempts.
 func Take(ctx context.Context, db *sql.DB, c Claim) (Run, error) {
+	if err := validateClaim(c); err != nil {
+		return Run{}, err
+	}
 	scheduled := c.Trigger == TriggerScheduled
-	if scheduled != (c.Schedule != "") || scheduled == (c.Issue != 0) {
-		return Run{}, fmt.Errorf("runs: claim needs a schedule with trigger %s and an issue otherwise; got issue %d, schedule %q, trigger %q",
-			TriggerScheduled, c.Issue, c.Schedule, c.Trigger)
-	}
-	if scheduled {
-		prefix := TriggerScheduled + ":" + c.Schedule + ":"
-		if !strings.HasPrefix(c.TriggerKey, prefix) || len(c.TriggerKey) == len(prefix) {
-			return Run{}, fmt.Errorf("runs: scheduled claim of %q needs trigger key %s<slot>; got %q", c.Schedule, prefix, c.TriggerKey)
-		}
-	}
 	tx, err := db.BeginTx(ctx, nil) // _txlock=immediate: BEGIN IMMEDIATE
 	if err != nil {
 		return Run{}, fmt.Errorf("runs: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var total, failed, settled int
-	err = tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(outcome = 'start_failed'), 0),
-		coalesce(sum(outcome IN ('done', 'failed')), 0)
-		FROM runs WHERE repo = ? AND trigger_key = ?`, c.Repo, c.TriggerKey).Scan(&total, &failed, &settled)
+	attempt, err := nextAttempt(ctx, tx, c, scheduled)
 	if err != nil {
-		return Run{}, fmt.Errorf("runs: count trigger: %w", err)
+		return Run{}, err
 	}
-	if scheduled {
-		// Every earlier run is an attempt; an open one is left to the
-		// runs_open_schedule index, which reports ErrClaimed.
-		failed = total
-		if settled > 0 {
-			return Run{}, ErrTriggerSpent
-		}
-	}
-	if total != failed || failed >= 2 {
-		return Run{}, ErrTriggerSpent
-	}
-	attempt := failed + 1
 
 	var issue, schedule, trajectory any
 	assignment := "standard"
@@ -129,33 +107,96 @@ func Take(ctx context.Context, db *sql.DB, c Claim) (Run, error) {
 		schedule = c.Schedule
 	} else {
 		issue = c.Issue
-		// Inside the transaction: a refused claim (ErrClaimed) rolls the trajectory back too.
-		var tid int64
-		if _, err := tx.ExecContext(ctx, `INSERT INTO trajectories (repo, issue, created_at) VALUES (?, ?, ?)
-			ON CONFLICT (repo, issue) DO NOTHING`, c.Repo, c.Issue, stamp(c.Now)); err != nil {
-			return Run{}, fmt.Errorf("runs: insert trajectory: %w", err)
+		tid, assigned, err := assignTrajectory(ctx, tx, c)
+		if err != nil {
+			return Run{}, err
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM trajectories WHERE repo = ? AND issue = ?`,
-			c.Repo, c.Issue).Scan(&tid); err != nil {
-			return Run{}, fmt.Errorf("runs: select trajectory: %w", err)
-		}
-		trajectory = tid
-		// A trajectory without assignment and without runs is not assigned yet (telemetry creates
-		// trajectories before the first claim); one with runs and NULL predates assignment.
-		want := c.Assignment
-		if want == "" {
-			want = "standard"
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE trajectories SET assignment = ?, experiment_id = nullif(?, '')
-			WHERE id = ? AND assignment IS NULL AND NOT EXISTS (SELECT 1 FROM runs WHERE trajectory_id = ?)`,
-			want, c.ExperimentID, tid, tid); err != nil {
-			return Run{}, fmt.Errorf("runs: assign trajectory: %w", err)
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(assignment, 'standard') FROM trajectories WHERE id = ?`,
-			tid).Scan(&assignment); err != nil {
-			return Run{}, fmt.Errorf("runs: select assignment: %w", err)
+		trajectory, assignment = tid, assigned
+	}
+	id, err := insertRun(ctx, tx, c, issue, schedule, trajectory, attempt, assignment)
+	if err != nil {
+		return Run{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Run{}, fmt.Errorf("runs: commit: %w", err)
+	}
+	return Run{ID: id, Attempt: attempt, Assignment: assignment}, nil
+}
+
+// validateClaim checks that the claim names a schedule or an issue, matching its trigger.
+func validateClaim(c Claim) error {
+	scheduled := c.Trigger == TriggerScheduled
+	if scheduled != (c.Schedule != "") || scheduled == (c.Issue != 0) {
+		return fmt.Errorf("runs: claim needs a schedule with trigger %s and an issue otherwise; got issue %d, schedule %q, trigger %q",
+			TriggerScheduled, c.Issue, c.Schedule, c.Trigger)
+	}
+	if scheduled {
+		prefix := TriggerScheduled + ":" + c.Schedule + ":"
+		if !strings.HasPrefix(c.TriggerKey, prefix) || len(c.TriggerKey) == len(prefix) {
+			return fmt.Errorf("runs: scheduled claim of %q needs trigger key %s<slot>; got %q", c.Schedule, prefix, c.TriggerKey)
 		}
 	}
+	return nil
+}
+
+// nextAttempt counts the earlier runs of the trigger key and returns the attempt number, or
+// ErrTriggerSpent when the key is spent.
+func nextAttempt(ctx context.Context, tx *sql.Tx, c Claim, scheduled bool) (int, error) {
+	var total, failed, settled int
+	err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(outcome = 'start_failed'), 0),
+		coalesce(sum(outcome IN ('done', 'failed')), 0)
+		FROM runs WHERE repo = ? AND trigger_key = ?`, c.Repo, c.TriggerKey).Scan(&total, &failed, &settled)
+	if err != nil {
+		return 0, fmt.Errorf("runs: count trigger: %w", err)
+	}
+	if scheduled {
+		// Every earlier run is an attempt; an open one is left to the
+		// runs_open_schedule index, which reports ErrClaimed.
+		failed = total
+		if settled > 0 {
+			return 0, ErrTriggerSpent
+		}
+	}
+	if total != failed || failed >= 2 {
+		return 0, ErrTriggerSpent
+	}
+	return failed + 1, nil
+}
+
+// assignTrajectory makes sure the trajectory of an issue run exists and has an assignment, and
+// returns its id and assignment. It runs inside the claim transaction: a refused claim
+// (ErrClaimed) rolls the trajectory back too.
+func assignTrajectory(ctx context.Context, tx *sql.Tx, c Claim) (int64, string, error) {
+	var tid int64
+	if _, err := tx.ExecContext(ctx, `INSERT INTO trajectories (repo, issue, created_at) VALUES (?, ?, ?)
+		ON CONFLICT (repo, issue) DO NOTHING`, c.Repo, c.Issue, stamp(c.Now)); err != nil {
+		return 0, "", fmt.Errorf("runs: insert trajectory: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM trajectories WHERE repo = ? AND issue = ?`,
+		c.Repo, c.Issue).Scan(&tid); err != nil {
+		return 0, "", fmt.Errorf("runs: select trajectory: %w", err)
+	}
+	// A trajectory without assignment and without runs is not assigned yet (telemetry creates
+	// trajectories before the first claim); one with runs and NULL predates assignment.
+	want := c.Assignment
+	if want == "" {
+		want = "standard"
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE trajectories SET assignment = ?, experiment_id = nullif(?, '')
+		WHERE id = ? AND assignment IS NULL AND NOT EXISTS (SELECT 1 FROM runs WHERE trajectory_id = ?)`,
+		want, c.ExperimentID, tid, tid); err != nil {
+		return 0, "", fmt.Errorf("runs: assign trajectory: %w", err)
+	}
+	var assignment string
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(assignment, 'standard') FROM trajectories WHERE id = ?`,
+		tid).Scan(&assignment); err != nil {
+		return 0, "", fmt.Errorf("runs: select assignment: %w", err)
+	}
+	return tid, assignment, nil
+}
+
+// insertRun inserts the run row and returns its id; a unique violation is ErrClaimed.
+func insertRun(ctx context.Context, tx *sql.Tx, c Claim, issue, schedule, trajectory any, attempt int, assignment string) (int64, error) {
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs
 		(repo, issue, schedule, session_id, mode, trigger, trigger_key, attempt, command, prompt, profile, node, branch,
 		start_sha, verdict, started_at, trajectory_id, assignment, cause)
@@ -165,18 +206,15 @@ func Take(ctx context.Context, db *sql.DB, c Claim) (Run, error) {
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
-			return Run{}, ErrClaimed
+			return 0, ErrClaimed
 		}
-		return Run{}, fmt.Errorf("runs: insert: %w", err)
+		return 0, fmt.Errorf("runs: insert: %w", err)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return Run{}, fmt.Errorf("runs: row id: %w", err)
+		return 0, fmt.Errorf("runs: row id: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return Run{}, fmt.Errorf("runs: commit: %w", err)
-	}
-	return Run{ID: id, Attempt: attempt, Assignment: assignment}, nil
+	return id, nil
 }
 
 // Release closes an open run with an outcome. A scheduled run ends only as done, failed or
