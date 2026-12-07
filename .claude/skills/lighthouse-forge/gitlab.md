@@ -1,7 +1,7 @@
 # Forge reference: GitLab
 
 `forge.kind = "gitlab"`, on gitlab.com unless `lighthouse config forge.host` names another
-server. The token is `GITLAB_TOKEN` (or the variable in `lighthouse config forge.token_env`); without it (or the `token_env` variable), the interactive commands and hooks try `glab auth git-credential get` and then `git credential fill` for `[forge] host` (gitlab.com when empty). Tick, serve and the workflow pusher do not try this. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find a token this way, as with `gh auth token` on GitHub (see `docs/workplace.md`).
+server. The token is `GITLAB_TOKEN` (or the variable in `lighthouse config forge.token_env`); without it (or the `token_env` variable), the interactive commands and hooks try the credential helper of glab (its `auth git-credential get` subcommand) and then `git credential fill` for `[forge] host` (gitlab.com when empty). Tick, serve and the workflow pusher do not try this. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find a token this way, as with `gh auth token` on GitHub (see `docs/workplace.md`).
 The wrapper talks to the GitLab API itself and does not depend on the glab CLI; nothing in the
 chain needs it. A `lighthouse forge api` path is relative to `/api/v4`; a project in it is its
 numeric id or its URL-encoded path (`group%2Fproject`). An Evidence row refuses a `%`, so pin
