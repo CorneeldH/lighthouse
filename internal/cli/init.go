@@ -73,6 +73,7 @@ func newInitCommand() *cobra.Command {
 			o.CheckHooks = checkHooksAfterInit
 			o.LintCheck = lintAfterInit
 			o.LabelForge = defaultLabelForge()
+			o.SecurityForge = defaultSecurityForge()
 			if initcmd.Run(o) != 0 {
 				return errSilent
 			}

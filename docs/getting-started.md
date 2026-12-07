@@ -170,6 +170,9 @@ What `init` writes, all of it on the diff first:
 - `.github/pull_request_template.md` and `.github/workflows/lighthouse-<name>.yml`.
 - `.github/dependabot.yml`, one block per ecosystem found, only when the file does not exist; see
   [Dependabot](dependabot.md).
+- In a public GitHub repo, `.github/workflows/lighthouse-dependency-review.yml` and the free
+  security settings (Dependabot, CodeQL default setup) that are off, set only after your `y`; see
+  [GitHub security](security.md).
 - `lighthouse.toml`: the keys that are missing, see below. Existing keys stay as they are.
 
 Each of these places except `.github/dependabot.yml` (the map lists only what `init` keeps in its manifest), and whether `init` adds it or edits a file of yours, is on [the repo map](site/repo.html) (also online: [Your repo after init](https://corneeldh.github.io/lighthouse/repo.html)).

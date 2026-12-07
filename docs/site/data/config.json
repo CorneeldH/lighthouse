@@ -208,6 +208,7 @@
               "about": "The name of the environment variable that holds the forge token, instead of GH_TOKEN and GITHUB_TOKEN (github) or GITLAB_TOKEN (gitlab). The token itself never goes in lighthouse.toml.",
               "example": "WORK_GITLAB_TOKEN",
               "readers": [
+                "internal/cli/forge_label.go",
                 "internal/cli/pushworkflows.go",
                 "internal/prbody/form.go",
                 "internal/prbody/gate.go",
