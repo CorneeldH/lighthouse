@@ -52,11 +52,7 @@ func (c issueCtx) investigable(last *parsed) bool {
 	if last == nil || last.Header.Kind != protocol.KindReturned || !c.tickReturned(last) {
 		return false
 	}
-	if c.it.State != "OPEN" || c.it.Status != statusController || c.active() ||
-		slices.ContainsFunc(c.repo.Labels.Blocking(), func(name string) bool { return name != "" && slices.Contains(c.it.Labels, name) }) {
-		return false
-	}
-	if slices.ContainsFunc(c.repo.History, func(r runs.Row) bool { return r.Open && r.Issue == c.it.Issue && !c.closes[r.ID] }) {
+	if !c.investigableItem() {
 		return false
 	}
 	if last.Comment.ID != 0 && c.spent(investigateKey(last.Comment.ID)) {
@@ -73,6 +69,16 @@ func (c issueCtx) investigable(last *parsed) bool {
 	}
 	_, ok := c.investigationOf(last)
 	return ok
+}
+
+// investigableItem reports whether the item itself allows an investigation: open in Controller,
+// no active blocker or blocking label, no open run but those closing in this tick.
+func (c issueCtx) investigableItem() bool {
+	if c.it.State != "OPEN" || c.it.Status != statusController || c.active() ||
+		slices.ContainsFunc(c.repo.Labels.Blocking(), func(name string) bool { return name != "" && slices.Contains(c.it.Labels, name) }) {
+		return false
+	}
+	return !slices.ContainsFunc(c.repo.History, func(r runs.Row) bool { return r.Open && r.Issue == c.it.Issue && !c.closes[r.ID] })
 }
 
 // tickReturned reports whether last is a Returned the tick posted (decide or settle) with a reason
