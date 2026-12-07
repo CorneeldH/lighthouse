@@ -51,71 +51,83 @@ func newSelfUpdateCommand() *cobra.Command {
 		Short: "Replace this binary with the latest release, after verifying its checksum",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			chPath := selfupdate.ChannelPath()
-			var ch selfupdate.Channel
-			if cmd.Flags().Changed("channel") {
-				c, err := selfupdate.ParseChannel(channel)
-				if err != nil {
-					return err
-				}
-				ch = c
-				if chPath == "" {
-					return errors.New("--channel: no home directory to store it in")
-				}
-				if err := selfupdate.WriteChannel(chPath, ch); err != nil {
-					return err
-				}
-			} else {
-				if chPath == "" {
-					return errors.New("self-update: no home directory to read the channel from")
-				}
-				c, err := selfupdate.ReadChannel(chPath)
-				if err != nil {
-					return err
-				}
-				ch = c
-			}
-			exe, err := os.Executable()
-			if err != nil {
-				return err
-			}
-			exe, err = filepath.EvalSymlinks(exe)
-			if err != nil {
-				return err
-			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), selfUpdateTimeout)
-			defer cancel()
-			opts := selfupdate.Options{
-				Current:      version.String(),
-				Target:       exe,
-				GOOS:         runtime.GOOS,
-				GOARCH:       runtime.GOARCH,
-				Repo:         "CorneeldH/lighthouse",
-				APIBase:      "https://api.github.com",
-				DownloadBase: "https://github.com",
-				Token:        os.Getenv("GH_TOKEN"),
-				Channel:      ch,
-			}
-			if unit != "" {
-				opts.Restart = func() error {
-					out, err := exec.CommandContext(ctx, "systemctl", "--user", "try-restart", unit).CombinedOutput()
-					if err != nil {
-						return fmt.Errorf("systemctl --user try-restart %s: %w: %s", unit, err, strings.TrimSpace(string(out)))
-					}
-					return nil
-				}
-			}
-			res, err := selfupdateRun(ctx, opts)
-			if err != nil {
-				return err
-			}
-			reportSelfUpdate(cmd.OutOrStdout(), res, unit)
-			return nil
+			return replaceBinary(cmd, channel, unit)
 		},
 	}
 	cmd.Flags().StringVar(&channel, "channel", "", "channel to follow and store: release or dev (not given: the stored one)")
 	cmd.Flags().StringVar(&unit, "restart", "", "systemd user unit to try-restart after a replace (empty: no restart)")
 	return cmd
+}
+
+// resolveSelfUpdateChannel is the channel to follow: --channel is parsed and stored, else the stored one is read.
+func resolveSelfUpdateChannel(cmd *cobra.Command, channel string) (selfupdate.Channel, error) {
+	chPath := selfupdate.ChannelPath()
+	if !cmd.Flags().Changed("channel") {
+		if chPath == "" {
+			return "", errors.New("self-update: no home directory to read the channel from")
+		}
+		return selfupdate.ReadChannel(chPath)
+	}
+	ch, err := selfupdate.ParseChannel(channel)
+	if err != nil {
+		return "", err
+	}
+	if chPath == "" {
+		return "", errors.New("--channel: no home directory to store it in")
+	}
+	if err := selfupdate.WriteChannel(chPath, ch); err != nil {
+		return "", err
+	}
+	return ch, nil
+}
+
+// selfUpdateTarget is the path of the running binary with its symlinks resolved.
+func selfUpdateTarget() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}
+
+// replaceBinary is `self-update`: channel, target, update, report.
+func replaceBinary(cmd *cobra.Command, channel, unit string) error {
+	ch, err := resolveSelfUpdateChannel(cmd, channel)
+	if err != nil {
+		return err
+	}
+	exe, err := selfUpdateTarget()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), selfUpdateTimeout)
+	defer cancel()
+	opts := selfupdate.Options{
+		Current:      version.String(),
+		Target:       exe,
+		GOOS:         runtime.GOOS,
+		GOARCH:       runtime.GOARCH,
+		Repo:         "CorneeldH/lighthouse",
+		APIBase:      "https://api.github.com",
+		DownloadBase: "https://github.com",
+		Token:        os.Getenv("GH_TOKEN"),
+		Channel:      ch,
+	}
+	if unit != "" {
+		opts.Restart = func() error {
+			out, err := exec.CommandContext(ctx, "systemctl", "--user", "try-restart", unit).CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("systemctl --user try-restart %s: %w: %s", unit, err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		}
+	}
+	res, err := selfupdateRun(ctx, opts)
+	if err != nil {
+		return err
+	}
+	reportSelfUpdate(cmd.OutOrStdout(), res, unit)
+	return nil
 }
 
 // reportSelfUpdate writes the outcome of selfupdate.Run; the restart line only follows a replace.
