@@ -75,7 +75,10 @@ weg. Een override in `[components]` van `lighthouse.toml` werkt zoals voor elk c
 `level-check` (SessionStart, blokkeert nooit) meldt één regel als `secret-scan` op `on` staat en
 `.git/hooks/pre-push` het blok niet heeft: `lighthouse: secret-scan is on but .git/hooks/pre-push
 has no secret-scan block — run lighthouse init --upgrade`. Zo valt een verse clone, een tweede
-machine of een `entire enable --force` (die `pre-push` herschrijft) meteen op. Met `core.hooksPath`
+machine of een `entire enable --force` (die `pre-push` herschrijft) meteen op. Heeft de hook het
+blok maar geen uitvoerbits (buiten Windows), dan slaat git hem over en meldt `level-check`
+`… .git/hooks/pre-push is not executable, so git skips it — run lighthouse init --upgrade`;
+`init --upgrade` zet de bits terug. Met `core.hooksPath`
 gezet meldt het `COULD NOT CHECK`. Een `components.toml` van vóór #618 noemt `secret-scan` niet en
 telt hem dus als `on`: tussen de upgrade van de binary en `init --upgrade` waarschuwt `level-check`
 al, met de juiste remedie.

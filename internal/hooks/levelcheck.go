@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
@@ -71,14 +72,29 @@ func secretScanLine(ctx context.Context, root string) string {
 	} else if path != "" {
 		return "COULD NOT CHECK — core.hooksPath is set; the secret scan is not installed"
 	}
-	data, err := os.ReadFile(filepath.Join(gitpath.Native(common), "hooks", "pre-push"))
+	hookPath := filepath.Join(gitpath.Native(common), "hooks", "pre-push")
+	data, err := os.ReadFile(hookPath)
 	switch {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return "COULD NOT CHECK — " + strings.ReplaceAll(err.Error(), "\n", " ")
 	case err == nil && secretscan.Has(string(data)):
+		if !hookExecutable(hookPath) {
+			return "lighthouse: secret-scan is on but .git/hooks/pre-push is not executable, so git skips it — run lighthouse init --upgrade"
+		}
 		return ""
 	}
 	return "lighthouse: secret-scan is on but .git/hooks/pre-push has no secret-scan block — run lighthouse init --upgrade"
+}
+
+// hookExecutable reports whether git would run the hook at path: on Windows always, elsewhere only
+// with an execute bit. A stat error after a successful read counts as executable: the read
+// already decided.
+func hookExecutable(path string) bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	info, err := os.Stat(path)
+	return err != nil || info.Mode().Perm()&0o111 != 0
 }
 
 // isExit reports whether err is a process exit with the given code.

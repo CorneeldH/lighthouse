@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -168,6 +169,9 @@ func writePrePush(t *testing.T, root, content string) string {
 		t.Fatal(err)
 	}
 	writeFile(t, p, content)
+	if err := os.Chmod(p, 0o755); err != nil { // git runs only an executable hook
+		t.Fatal(err)
+	}
 	return p
 }
 
@@ -191,6 +195,25 @@ func TestLevelCheckSecretScanBlockPresentIsSilent(t *testing.T) {
 	writePrePush(t, root, scanBlock(t))
 	if res := runLevelCheck(root); res.Code != 0 || len(res.Output) != 0 {
 		t.Errorf("want empty result, got %+v", res)
+	}
+}
+
+const scanNotExecutableLine = "lighthouse: secret-scan is on but .git/hooks/pre-push is not executable, so git skips it — run lighthouse init --upgrade"
+
+// Red when a hook that holds the block but lost its execute bits reads as installed: git then
+// skips the hook and the push leaves unscanned.
+func TestLevelCheckSecretScanHookNotExecutableWarns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no execute bits on Windows")
+	}
+	root := gitRepoRoot(t, "")
+	p := writePrePush(t, root, scanBlock(t))
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := runLevelCheck(root)
+	if res.Code != 0 || message(res) != scanNotExecutableLine {
+		t.Errorf("got %+v, want line %q", res, scanNotExecutableLine)
 	}
 }
 
