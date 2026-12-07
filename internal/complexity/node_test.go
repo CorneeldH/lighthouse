@@ -1,0 +1,173 @@
+package complexity
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func fixture(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "node", "eslint.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestParseESLintRootDotAndSubdir(t *testing.T) {
+	data := []byte(`[{"filePath":"/repo/src/a.ts","messages":[{"ruleId":"complexity","message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":3}]}]`)
+	for _, dir := range []string{".", "web"} {
+		got, err := ParseESLint("/repo", dir, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].File != "src/a.ts" || got[0].Line != 3 || got[0].Lang != LangNode {
+			t.Errorf("dir %q: got %+v", dir, got)
+		}
+	}
+}
+
+func TestParseESLintReadsBothRules(t *testing.T) {
+	got, err := ParseESLint("/repo", "web", fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := "web/src/lib/priorities/derive.ts"
+	want := []Score{
+		{Lang: LangNode, File: file, Line: 133, Func: "buildGraph", Axis: Cyclomatic, Score: 38},
+		{Lang: LangNode, File: file, Line: 133, Func: "buildGraph", Axis: Cognitive, Score: 60},
+	}
+	var derive []Score
+	for _, s := range got {
+		if s.File == file {
+			derive = append(derive, s)
+		}
+	}
+	if !reflect.DeepEqual(derive, want) {
+		t.Errorf("got %+v, want %+v", derive, want)
+	}
+	if len(got) != 3 {
+		t.Errorf("message of another rule not ignored: %+v", got)
+	}
+	anon := Score{Lang: LangNode, File: "web/src/components/priorities/DepsView.tsx", Line: 108, Func: "<anonymous>@108", Axis: Cyclomatic, Score: 11}
+	found := false
+	for _, s := range got {
+		found = found || s == anon
+	}
+	if !found {
+		t.Errorf("anonymous score %+v missing in %+v", anon, got)
+	}
+}
+
+func nodeRoot(t *testing.T, pkg string, withModules bool) string {
+	t.Helper()
+	root := t.TempDir()
+	if pkg != "" {
+		if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(pkg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if withModules {
+		if err := os.MkdirAll(filepath.Join(root, "node_modules", "eslint"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+type execCall struct {
+	dir  string
+	argv []string
+}
+
+func fakeEnv(root string, calls *[]execCall, out []byte, code int) Env {
+	return Env{Root: root, Exec: func(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
+		*calls = append(*calls, execCall{dir, argv})
+		return out, nil, code, nil
+	}}
+}
+
+func TestMeasureNodeWithoutNodeModules(t *testing.T) {
+	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, false)
+	var calls []execCall
+	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, nil, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scores) != 0 || len(calls) != 0 {
+		t.Errorf("scores %v, calls %v", scores, calls)
+	}
+	if len(unchecked) != 1 || unchecked[0].Axis != "" || !strings.Contains(unchecked[0].Reason, "npm ci") {
+		t.Errorf("unchecked = %+v", unchecked)
+	}
+}
+
+func TestMeasureNodeWithoutPinnedPlugin(t *testing.T) {
+	for name, pkg := range map[string]string{
+		"absent": `{"devDependencies":{"eslint":"10.0.0"}}`,
+		"range":  `{"devDependencies":{"eslint-plugin-sonarjs":"^4.2.3"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := nodeRoot(t, pkg, true)
+			var calls []execCall
+			out := []byte(`[{"filePath":"` + filepath.Join(root, "a.ts") + `","messages":[{"ruleId":"complexity","message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":2}]}]`)
+			scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, out, 1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(unchecked) != 1 || unchecked[0].Axis != Cognitive {
+				t.Fatalf("unchecked = %+v", unchecked)
+			}
+			if len(calls) != 1 {
+				t.Fatalf("calls = %v", calls)
+			}
+			joined := strings.Join(calls[0].argv, " ")
+			if strings.Contains(joined, "--plugin") || strings.Contains(joined, "sonarjs") {
+				t.Errorf("argv has sonarjs: %v", calls[0].argv)
+			}
+			if len(scores) != 1 || scores[0].Axis != Cyclomatic || scores[0].File != "a.ts" {
+				t.Errorf("scores = %+v", scores)
+			}
+			for _, s := range scores {
+				if s.Axis != Cyclomatic {
+					t.Errorf("cognitive score without plugin: %+v", s)
+				}
+			}
+		})
+	}
+}
+
+func TestMeasureNodeArgv(t *testing.T) {
+	root := nodeRoot(t, `{"dependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
+	var calls []execCall
+	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, fixture(t), 1))
+	if err != nil || len(unchecked) != 0 {
+		t.Fatalf("err %v, unchecked %+v", err, unchecked)
+	}
+	want := []string{"npx", "--no-install", "eslint", "--no-inline-config", "--plugin", "sonarjs",
+		"--rule", "complexity: [error, 10]", "--rule", "sonarjs/cognitive-complexity: [error, 15]",
+		"--format", "json", "."}
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0].argv, want) || calls[0].dir != filepath.Join(root, ".") {
+		t.Errorf("calls = %+v", calls)
+	}
+	if len(scores) == 0 {
+		t.Error("no scores")
+	}
+}
+
+func TestMeasureNodeEslintFailure(t *testing.T) {
+	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
+	env := Env{Root: root, Exec: func(string, []string, []string) ([]byte, []byte, int, error) {
+		return nil, []byte("Oops config\nmore"), 2, nil
+	}}
+	_, unchecked, err := MeasureNode(".", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unchecked) != 1 || unchecked[0].Axis != "" || !strings.Contains(unchecked[0].Reason, "Oops config") || strings.Contains(unchecked[0].Reason, "more") {
+		t.Errorf("unchecked = %+v", unchecked)
+	}
+}
