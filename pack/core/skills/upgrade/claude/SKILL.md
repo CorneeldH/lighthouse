@@ -123,7 +123,10 @@ In this order; at the first red, stop, report what it says and do not commit.
 2. `lighthouse check-instructions`.
 3. If `[paths] mirror_exceptions` is set (the file: `lighthouse config paths.mirror_exceptions`): run `lighthouse check-instructions --print-mirror-exceptions` and
    write its output to that file.
-4. `lighthouse init --upgrade </dev/null` once more must print exactly `No changes.`.
+4. `env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR=$(mktemp -d) lighthouse init --upgrade </dev/null` once more must print exactly `No changes.`.
+   With the token hidden init reads no GitHub security settings: those are the user's to set with an
+   interactive `lighthouse init`, never part of this evidence. When `lighthouse config forge.token_env`
+   prints a variable, also unset it with `-u`.
 
 ### 7. Commit and PR
 
