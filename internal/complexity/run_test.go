@@ -244,28 +244,42 @@ func TestRunLangsFromManifest(t *testing.T) {
 	}
 }
 
-func TestRunDefaultGoMeasure(t *testing.T) {
-	root := t.TempDir()
+// wideGoFile is a Go file whose one function F has cyclomatic 22, above the hard limit of 20.
+func wideGoFile() string {
 	src := "package a\n\nfunc F(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u bool) {\n"
 	for _, v := range strings.Fields("a b c d e f g h i j k l m n o p q r s t u") {
 		src += "\tif " + v + " {\n\t}\n"
 	}
-	src += "}\n"
-	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for name, content := range map[string]string{"untracked.go": src, "ignored.go": src, ".gitignore": "ignored.go\n"} {
+	return src + "}\n"
+}
+
+// writeFiles writes each name (relative to root) with its content.
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "a.go"}} {
+}
+
+// gitIn runs each git command in dir and fails the test on the first error.
+func gitIn(t *testing.T, dir string, commands ...[]string) {
+	t.Helper()
+	for _, args := range commands {
 		cmd := exec.Command("git", args...)
-		cmd.Dir = root
+		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
+}
+
+func TestRunDefaultGoMeasure(t *testing.T) {
+	root := t.TempDir()
+	src := wideGoFile()
+	writeFiles(t, root, map[string]string{"a.go": src, "untracked.go": src, "ignored.go": src, ".gitignore": "ignored.go\n"})
+	gitIn(t, root, []string{"init", "-q"}, []string{"add", "a.go"})
 	code, out, errb := judge(t, root, Options{Langs: []Lang{LangGo}}, Run)
 	if code != 1 || !hasLine(out, "a.go:3: hard-cyclomatic F — cyclomatic 22 > 20") ||
 		!hasLine(out, "untracked.go:3: hard-cyclomatic F — cyclomatic 22 > 20") || strings.Contains(out, "ignored.go") {
@@ -275,26 +289,9 @@ func TestRunDefaultGoMeasure(t *testing.T) {
 
 func TestRunSkipsDeletedTrackedGoFile(t *testing.T) {
 	root := t.TempDir()
-	src := "package a\n\nfunc F(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u bool) {\n"
-	for _, v := range strings.Fields("a b c d e f g h i j k l m n o p q r s t u") {
-		src += "\tif " + v + " {\n\t}\n"
-	}
-	src += "}\n"
-	for _, name := range []string{"a.go", "gone.go"} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, args := range [][]string{
-		{"init", "-q"}, {"add", "a.go", "gone.go"},
-		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"},
-	} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = root
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
+	writeFiles(t, root, map[string]string{"a.go": wideGoFile(), "gone.go": wideGoFile()})
+	gitIn(t, root, []string{"init", "-q"}, []string{"add", "a.go", "gone.go"},
+		[]string{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"})
 	if err := os.Remove(filepath.Join(root, "gone.go")); err != nil {
 		t.Fatal(err)
 	}
