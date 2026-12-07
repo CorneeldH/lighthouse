@@ -1130,3 +1130,136 @@ func TestIndexFailedFillNotRetriedOnLinkedRow(t *testing.T) {
 		t.Errorf("after a changed record: %d attempts, want 2", len(*calls))
 	}
 }
+
+// An unreadable chain directory is a skip with its reason, and stops nothing.
+func TestIndexUnreadableChainIsSkip(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a directory of mode 0")
+	}
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "a-locked", "A1", rec(1, [3]string{"r1-f1", "MAJOR", "accept"}))
+	writeChain(t, root, "plan", "b-good", "A1", rec(2, [3]string{"r1-f1", "MAJOR", "accept"}))
+	locked := filepath.Join(root, "plan-review", "a-locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	res := index(t, db, root, nil, false)
+	want := []Skip{{Path: locked, Reason: "unreadable chain: open " + locked + ": permission denied"}}
+	if fmt.Sprint(res.Skipped) != fmt.Sprint(want) {
+		t.Errorf("Skipped = %+v, want %+v", res.Skipped, want)
+	}
+	if res.Runs != 1 || res.New != 1 {
+		t.Errorf("res = %+v, want Runs 1 and New 1 of the good chain", res)
+	}
+}
+
+// mustExec runs SQL on db that the test needs to succeed.
+func mustExec(t *testing.T, db *sql.DB, query string) {
+	t.Helper()
+	if _, err := db.Exec(query); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+// Every database error of indexChain stops IndexRecords with that error; one inside the
+// transaction rolls back, so the rows of the earlier run stay and nothing counts.
+func TestIndexChainDatabaseErrors(t *testing.T) {
+	linked := linkedTo("o/a", 572, "chain_key+reviewed_sha")
+	tests := []struct {
+		name string
+		// before runs once before the failing run: an index, a change of the record.
+		before func(t *testing.T, db *sql.DB, root string)
+		derive func(deriveInput, []ServedRepo) Derivation
+		break_ string
+		record map[string]any
+		want   string
+	}{
+		{"read review run", nil, linked, `ALTER TABLE review_runs RENAME TO gone`, derivedRecord("issue-572-x"),
+			"telemetry: read review run link: SQL logic error: no such table: review_runs (1)"},
+		// A second trajectory row with a NULL id sorts first in the lookup and fails it, but never
+		// matches the join of the run link.
+		{"find trajectory", func(t *testing.T, db *sql.DB, root string) {
+			index(t, db, root, servedA, false)
+		}, linked, `ALTER TABLE trajectories RENAME TO gone;
+			CREATE VIEW trajectories AS SELECT id, repo, issue FROM gone UNION ALL SELECT NULL, repo, issue FROM gone`,
+			derivedRecord("issue-572-x"), `telemetry: find trajectory: sql: Scan error on column index 0, name "id": converting NULL to int64 is unsupported`},
+		{"read finding link", nil, linked, `ALTER TABLE findings RENAME TO gone`, derivedRecord("issue-572-x"),
+			"telemetry: read finding link: SQL logic error: no such table: findings (1)"},
+		{"delete the chain", func(t *testing.T, db *sql.DB, root string) {
+			index(t, db, root, servedA, false)
+			writeChain(t, root, "plan", "issue-572-x", "A2", derivedRecord("issue-572-x"))
+		}, linked, `CREATE TRIGGER boom BEFORE DELETE ON findings BEGIN SELECT RAISE(ABORT, 'no delete'); END`,
+			derivedRecord("issue-572-x"), "no delete"},
+		{"delete the findings of an unlinked record", func(t *testing.T, db *sql.DB, root string) {
+			index(t, db, root, servedA, false)
+			changed := derivedRecord("issue-572-x")
+			changed["outcome"] = "converged"
+			writeChain(t, root, "plan", "issue-572-x", "A1", changed)
+			fakeDerive(t, reasonOf("no_issue"))
+		}, linked, `CREATE TRIGGER boom BEFORE DELETE ON findings BEGIN SELECT RAISE(ABORT, 'no delete'); END`,
+			derivedRecord("issue-572-x"), "no delete"},
+		{"record the run", nil, linked, `CREATE TRIGGER boom BEFORE INSERT ON review_runs BEGIN SELECT RAISE(ABORT, 'no run'); END`,
+			derivedRecord("issue-572-x"), "no run"},
+		{"fill the plan", func(t *testing.T, _ *sql.DB, _ string) {
+			fakePlanFile(t, func(string, string, string, string) (string, bool) { return threeTaskPlan, true })
+		}, derivedWithRepo("chain_key+reviewed_sha"),
+			`CREATE TRIGGER boom BEFORE UPDATE ON trajectories WHEN NEW.plan_tasks IS NOT NULL BEGIN SELECT RAISE(ABORT, 'no plan'); END`,
+			planRecord("issue-572-x"), "no plan"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, root := openIndexDB(t), t.TempDir()
+			writeChain(t, root, "plan", "issue-572-x", "A1", tt.record)
+			fakeDerive(t, tt.derive)
+			if tt.before != nil {
+				tt.before(t, db, root)
+			}
+			var runsBefore, findingsBefore int
+			if tt.before != nil {
+				runsBefore, findingsBefore = runRows(t, db, `1 = 1`), rows(t, db, `1 = 1`)
+			}
+			mustExec(t, db, tt.break_)
+			res, err := IndexRecords(context.Background(), db, root, fixedNow, servedA, IndexOptions{})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("IndexRecords error = %v, want one with %q", err, tt.want)
+			}
+			if res.Runs != 0 || res.New != 0 || res.Updated != 0 || res.Unchanged != 0 || res.Removed != 0 {
+				t.Errorf("res = %+v, want nothing counted", res)
+			}
+			if tt.before != nil {
+				if r, f := runRows(t, db, `1 = 1`), rows(t, db, `1 = 1`); r != runsBefore || f != findingsBefore {
+					t.Errorf("rows after the failure: %d runs, %d findings; want %d and %d", r, f, runsBefore, findingsBefore)
+				}
+			}
+		})
+	}
+}
+
+// linkOf without served repos derives nothing: a stored link stays, a stored reason of the same
+// hash stays (except no_trajectory), anything else is no_repos.
+func TestLinkOfWithoutRepos(t *testing.T) {
+	linked := telemetry.RunLink{Repo: "o/a", Issue: 572, LinkedBy: "chain_key+reviewed_sha", TrajectoryID: 7}
+	tests := []struct {
+		name            string
+		stored          telemetry.RunLink
+		found, sameHash bool
+		want            Derivation
+	}{
+		{"stored link, other hash", linked, true, false,
+			Derivation{Trajectory: Trajectory{Repo: "o/a", Issue: 572}, LinkedBy: "chain_key+reviewed_sha"}},
+		{"stored reason, same hash", telemetry.RunLink{Reason: "no_issue"}, true, true, Derivation{Reason: "no_issue"}},
+		{"stored reason, other hash", telemetry.RunLink{Reason: "no_issue"}, true, false, Derivation{Reason: "no_repos"}},
+		{"stored no_trajectory, same hash", telemetry.RunLink{Reason: "no_trajectory"}, true, true, Derivation{Reason: "no_repos"}},
+		{"no stored row", telemetry.RunLink{}, false, false, Derivation{Reason: "no_repos"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := fakeDerive(t, reasonOf("derived"))
+			got := linkOf(nil, deriveInput{}, tt.stored, tt.found, tt.sameHash, nil, IndexOptions{WriteRoute: true})
+			if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", tt.want) || *calls != 0 {
+				t.Errorf("linkOf = %+v (derive calls %d), want %+v and none", got, *calls, tt.want)
+			}
+		})
+	}
+}

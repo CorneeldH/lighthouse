@@ -367,28 +367,45 @@ func TestBoardItemsOtherRepoNotVisible(t *testing.T) {
 			c.Board = restBoard()
 			got, err := c.BoardItems(context.Background())
 			if !tc.ok {
-				if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("status %d", tc.status)) || got != nil {
-					t.Fatalf("BoardItems = %+v, %v; want the %d as an error and nil", got, err, tc.status)
-				}
+				checkOtherRepoStatusError(t, got, err, tc.status)
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			it := got[0]
 			if strings.Contains(tc.path, "blocked_by") {
-				if it.BlockedBy != nil || it.ClosingPRs[0].Mergeable != "MERGEABLE" || it.ClosingPRs[0].Checks != "SUCCESS" {
-					t.Fatalf("item = %+v; want no blockers and the PR enriched", it)
-				}
+				checkOtherRepoBlockersSkipped(t, got[0])
 				return
 			}
-			if pr := it.ClosingPRs[0]; pr.Mergeable != "UNKNOWN" || pr.Checks != "" || pr.Number != 21 || pr.State != "OPEN" {
-				t.Fatalf("PR = %+v; want #21 OPEN with Mergeable UNKNOWN and Checks \"\"", pr)
-			}
-			if !reflect.DeepEqual(it.BlockedBy, []Blocker{{Repo: "x/y", Issue: 2, State: "OPEN"}}) {
-				t.Fatalf("BlockedBy = %+v; want x/y#2", it.BlockedBy)
-			}
+			checkOtherRepoPullSkipped(t, got[0])
 		})
+	}
+}
+
+// checkOtherRepoStatusError fails unless BoardItems returned the status as an error and nil.
+func checkOtherRepoStatusError(t *testing.T, got []BoardItem, err error, status int) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("status %d", status)) || got != nil {
+		t.Fatalf("BoardItems = %+v, %v; want the %d as an error and nil", got, err, status)
+	}
+}
+
+// checkOtherRepoBlockersSkipped fails unless the item has no blockers and its PR is enriched.
+func checkOtherRepoBlockersSkipped(t *testing.T, it BoardItem) {
+	t.Helper()
+	if it.BlockedBy != nil || it.ClosingPRs[0].Mergeable != "MERGEABLE" || it.ClosingPRs[0].Checks != "SUCCESS" {
+		t.Fatalf("item = %+v; want no blockers and the PR enriched", it)
+	}
+}
+
+// checkOtherRepoPullSkipped fails unless the PR stays unenriched and the blocker is kept.
+func checkOtherRepoPullSkipped(t *testing.T, it BoardItem) {
+	t.Helper()
+	if pr := it.ClosingPRs[0]; pr.Mergeable != "UNKNOWN" || pr.Checks != "" || pr.Number != 21 || pr.State != "OPEN" {
+		t.Fatalf("PR = %+v; want #21 OPEN with Mergeable UNKNOWN and Checks \"\"", pr)
+	}
+	if !reflect.DeepEqual(it.BlockedBy, []Blocker{{Repo: "x/y", Issue: 2, State: "OPEN"}}) {
+		t.Fatalf("BlockedBy = %+v; want x/y#2", it.BlockedBy)
 	}
 }
 

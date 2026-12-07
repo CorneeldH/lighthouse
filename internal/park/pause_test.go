@@ -171,6 +171,13 @@ func TestUntilDayDefaultEmptyNightFails(t *testing.T) {
 	}
 }
 
+func TestUntilDayDefaultUnreadableNightFails(t *testing.T) {
+	_, err := Until(at(ams(t), 2026, 11, 1, 14, 0), "", "xx:yy-08:00")
+	if err == nil || !strings.Contains(err.Error(), "is not HH:MM-HH:MM") {
+		t.Errorf("err = %v, want one saying the night is not HH:MM-HH:MM", err)
+	}
+}
+
 func TestUntilNightRequiresClock(t *testing.T) {
 	loc := ams(t)
 	_, err := Until(at(loc, 2026, 11, 1, 23, 10), "", night)

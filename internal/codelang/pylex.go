@@ -119,14 +119,8 @@ func (l *pyLexer) inField() bool {
 // next reads one token, or the indentation at the start of a line, in code.
 func (l *pyLexer) next() error {
 	if l.atLineStart {
-		l.atLineStart = false
-		if len(l.brackets) == 0 {
-			if err := l.indentation(); err != nil {
-				return err
-			}
-			if l.pos >= len(l.src) {
-				return nil
-			}
+		if done, err := l.lineStart(); err != nil || done {
+			return err
 		}
 	}
 	c := l.src[l.pos]
@@ -136,12 +130,7 @@ func (l *pyLexer) next() error {
 	case c == '\n':
 		l.newline()
 	case c == '#':
-		end := strings.IndexByte(l.src[l.pos:], '\n')
-		if end < 0 {
-			end = len(l.src) - l.pos
-		}
-		l.emit(pyComment, strings.TrimSuffix(l.src[l.pos:l.pos+end], "\r"), l.line)
-		l.pos += end
+		l.comment()
 	case c == '\\':
 		return l.continuation()
 	case c == '\'' || c == '"':
@@ -149,34 +138,65 @@ func (l *pyLexer) next() error {
 	case c >= '0' && c <= '9' || c == '.' && l.pos+1 < len(l.src) && l.src[l.pos+1] >= '0' && l.src[l.pos+1] <= '9':
 		l.number()
 	default:
-		r, width := utf8.DecodeRuneInString(l.src[l.pos:])
-		if isPyIdentStart(r) {
-			return l.name()
+		return l.symbol()
+	}
+	return nil
+}
+
+// lineStart reads the indentation at the start of a line outside brackets; it reports
+// whether that reached the end of the source.
+func (l *pyLexer) lineStart() (bool, error) {
+	l.atLineStart = false
+	if len(l.brackets) == 0 {
+		if err := l.indentation(); err != nil {
+			return false, err
 		}
-		if l.inField() {
-			if done := l.fieldEnd(); done {
-				return nil
-			}
+		if l.pos >= len(l.src) {
+			return true, nil
 		}
-		if strings.ContainsRune("([{", r) {
-			l.emit(pyOp, string(r), l.line)
-			l.brackets = append(l.brackets, byte(r))
-			l.pos++
+	}
+	return false, nil
+}
+
+// comment reads a comment up to the end of the line.
+func (l *pyLexer) comment() {
+	end := strings.IndexByte(l.src[l.pos:], '\n')
+	if end < 0 {
+		end = len(l.src) - l.pos
+	}
+	l.emit(pyComment, strings.TrimSuffix(l.src[l.pos:l.pos+end], "\r"), l.line)
+	l.pos += end
+}
+
+// symbol reads a name, the end of a replacement field, a bracket or an operator.
+func (l *pyLexer) symbol() error {
+	r, width := utf8.DecodeRuneInString(l.src[l.pos:])
+	if isPyIdentStart(r) {
+		return l.name()
+	}
+	if l.inField() {
+		if done := l.fieldEnd(); done {
 			return nil
 		}
-		if strings.ContainsRune(")]}", r) {
-			return l.closer(byte(r))
-		}
-		for _, op := range pyOps {
-			if strings.HasPrefix(l.src[l.pos:], op) {
-				l.emit(pyOp, op, l.line)
-				l.pos += len(op)
-				return nil
-			}
-		}
-		l.emit(pyOp, string(r), l.line)
-		l.pos += width
 	}
+	if strings.ContainsRune("([{", r) {
+		l.emit(pyOp, string(r), l.line)
+		l.brackets = append(l.brackets, byte(r))
+		l.pos++
+		return nil
+	}
+	if strings.ContainsRune(")]}", r) {
+		return l.closer(byte(r))
+	}
+	for _, op := range pyOps {
+		if strings.HasPrefix(l.src[l.pos:], op) {
+			l.emit(pyOp, op, l.line)
+			l.pos += len(op)
+			return nil
+		}
+	}
+	l.emit(pyOp, string(r), l.line)
+	l.pos += width
 	return nil
 }
 
@@ -452,52 +472,79 @@ func (l *pyLexer) fstringText() error {
 		if l.pos >= len(l.src) {
 			return unterminated(literal.quote, "f-string", l.line)
 		}
-		rest := l.src[l.pos:]
-		switch c := rest[0]; {
-		case strings.HasPrefix(rest, literal.quote):
-			if l.frames[top].kind == fSpec {
-				return unterminated(literal.quote, "f-string", l.line)
-			}
-			l.pos += len(literal.quote)
-			l.frames = l.frames[:top]
-			return nil
-		case c == '\\':
-			switch {
-			case !literal.raw && strings.HasPrefix(rest, `\N{`):
-				end := strings.IndexByte(rest, '}')
-				if end < 0 {
-					end = len(rest) - 1
-				}
-				l.pos += end + 1
-			case strings.HasPrefix(rest, `\{`) || strings.HasPrefix(rest, `\}`):
-				l.pos++
-			default:
-				l.skipEscape()
-			}
-		case c == '\n':
-			if len(literal.quote) == 1 {
-				return unterminated(literal.quote, "f-string", l.line)
-			}
-			l.line++
-			l.pos++
-		case c == '{' && strings.HasPrefix(rest, "{{") && l.frames[top].kind == fLiteral:
-			l.pos += 2
-		case c == '{':
-			l.emit(pyOp, "{", l.line)
-			l.brackets = append(l.brackets, 'f')
-			l.frames = append(l.frames, fFrame{kind: fField, level: len(l.brackets)})
-			l.pos++
-			return nil
-		case c == '}' && l.frames[top].kind == fSpec:
-			l.frames = l.frames[:top-1]
-			l.brackets = l.brackets[:len(l.brackets)-1]
-			l.emit(pyOp, "}", l.line)
-			l.pos++
-			return nil
-		case c == '}' && strings.HasPrefix(rest, "}}"):
-			l.pos += 2
-		default:
-			l.pos++
+		if done, err := l.fstringRune(literal, top); err != nil || done {
+			return err
 		}
 	}
+}
+
+// fstringRune reads what starts at l.pos in the text of an f-string or a spec; it reports
+// whether that ended the text.
+func (l *pyLexer) fstringRune(literal fFrame, top int) (bool, error) {
+	rest := l.src[l.pos:]
+	switch c := rest[0]; {
+	case strings.HasPrefix(rest, literal.quote):
+		if l.frames[top].kind == fSpec {
+			return true, unterminated(literal.quote, "f-string", l.line)
+		}
+		l.pos += len(literal.quote)
+		l.frames = l.frames[:top]
+		return true, nil
+	case c == '\\':
+		l.fstringEscape(rest, literal.raw)
+	case c == '\n':
+		if len(literal.quote) == 1 {
+			return true, unterminated(literal.quote, "f-string", l.line)
+		}
+		l.line++
+		l.pos++
+	case c == '{' || c == '}':
+		return l.fstringBrace(rest, top), nil
+	default:
+		l.pos++
+	}
+	return false, nil
+}
+
+// fstringEscape steps over a backslash escape in the text of an f-string; \N{...} is one
+// escape unless the f-string is raw.
+func (l *pyLexer) fstringEscape(rest string, raw bool) {
+	switch {
+	case !raw && strings.HasPrefix(rest, `\N{`):
+		end := strings.IndexByte(rest, '}')
+		if end < 0 {
+			end = len(rest) - 1
+		}
+		l.pos += end + 1
+	case strings.HasPrefix(rest, `\{`) || strings.HasPrefix(rest, `\}`):
+		l.pos++
+	default:
+		l.skipEscape()
+	}
+}
+
+// fstringBrace reads a brace in the text of an f-string or a spec: a doubled brace is text,
+// "{" opens a replacement field and "}" ends a spec. It reports whether that ended the text.
+func (l *pyLexer) fstringBrace(rest string, top int) bool {
+	switch c := rest[0]; {
+	case c == '{' && strings.HasPrefix(rest, "{{") && l.frames[top].kind == fLiteral:
+		l.pos += 2
+	case c == '{':
+		l.emit(pyOp, "{", l.line)
+		l.brackets = append(l.brackets, 'f')
+		l.frames = append(l.frames, fFrame{kind: fField, level: len(l.brackets)})
+		l.pos++
+		return true
+	case c == '}' && l.frames[top].kind == fSpec:
+		l.frames = l.frames[:top-1]
+		l.brackets = l.brackets[:len(l.brackets)-1]
+		l.emit(pyOp, "}", l.line)
+		l.pos++
+		return true
+	case c == '}' && strings.HasPrefix(rest, "}}"):
+		l.pos += 2
+	default:
+		l.pos++
+	}
+	return false
 }

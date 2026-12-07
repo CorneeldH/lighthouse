@@ -172,60 +172,13 @@ func uninstallPlan(root string, changes []reconcile.Change) (map[string]*planned
 		return p, nil
 	}
 
-	var hooksTouched bool
-	var allowDrop []string
-	for _, c := range changes {
-		switch c.Key.Kind {
-		case packs.KindFile:
-			p, err := load(c.Key.Path)
-			if err != nil {
-				return nil, nil, err
-			}
-			p.delete = true
-		case packs.KindBlock:
-			p, err := load(agentsMDPath)
-			if err != nil {
-				return nil, nil, err
-			}
-			if p.new, err = agentsmd.Remove(p.new, c.Key.ID); err != nil {
-				return nil, nil, err
-			}
-		case packs.KindHook:
-			hooksTouched = true
-		case packs.KindPermission:
-			// A rule outside the pattern is the project's, even when the manifest names it.
-			if packs.IsLighthouseRule(c.Key.ID) {
-				allowDrop = append(allowDrop, c.Key.ID)
-			}
-		}
+	hooksTouched, allowDrop, err := planUnits(changes, load)
+	if err != nil {
+		return nil, nil, err
 	}
-
 	if hooksTouched || len(allowDrop) > 0 {
-		doc, _, err := readSettings(root)
-		if err != nil {
+		if err := planSettingsRemoval(root, hooksTouched, allowDrop, load); err != nil {
 			return nil, nil, err
-		}
-		// Without settings.json there is nothing to remove from; it is not created.
-		if doc != nil {
-			p, err := load(settingsPath)
-			if err != nil {
-				return nil, nil, err
-			}
-			if hooksTouched {
-				if err := settings.Apply(doc, nil); err != nil {
-					return nil, nil, err
-				}
-			}
-			if err := settings.ApplyAllow(doc, nil, allowDrop); err != nil {
-				return nil, nil, err
-			}
-			out, err := orderedjson.Marshal(doc)
-			if err != nil {
-				return nil, nil, err
-			}
-			if !jsonEqual(p.old, out) {
-				p.new = out
-			}
 		}
 	}
 
@@ -251,6 +204,66 @@ func uninstallPlan(root string, changes []reconcile.Change) (map[string]*planned
 		p.delete = true
 	}
 	return plan, notes, nil
+}
+
+// planUnits plans the removal of the files and blocks in changes, and reports whether a
+// hook is among them and which lighthouse permission rules to drop.
+func planUnits(changes []reconcile.Change, load func(string) (*planned, error)) (hooksTouched bool, allowDrop []string, err error) {
+	for _, c := range changes {
+		switch c.Key.Kind {
+		case packs.KindFile:
+			p, err := load(c.Key.Path)
+			if err != nil {
+				return false, nil, err
+			}
+			p.delete = true
+		case packs.KindBlock:
+			p, err := load(agentsMDPath)
+			if err != nil {
+				return false, nil, err
+			}
+			if p.new, err = agentsmd.Remove(p.new, c.Key.ID); err != nil {
+				return false, nil, err
+			}
+		case packs.KindHook:
+			hooksTouched = true
+		case packs.KindPermission:
+			// A rule outside the pattern is the project's, even when the manifest names it.
+			if packs.IsLighthouseRule(c.Key.ID) {
+				allowDrop = append(allowDrop, c.Key.ID)
+			}
+		}
+	}
+	return hooksTouched, allowDrop, nil
+}
+
+// planSettingsRemoval removes the hooks and the permission rules allowDrop from
+// settings.json. Without settings.json there is nothing to remove from; it is not created.
+func planSettingsRemoval(root string, hooksTouched bool, allowDrop []string, load func(string) (*planned, error)) error {
+	doc, _, err := readSettings(root)
+	if err != nil || doc == nil {
+		return err
+	}
+	p, err := load(settingsPath)
+	if err != nil {
+		return err
+	}
+	if hooksTouched {
+		if err := settings.Apply(doc, nil); err != nil {
+			return err
+		}
+	}
+	if err := settings.ApplyAllow(doc, nil, allowDrop); err != nil {
+		return err
+	}
+	out, err := orderedjson.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	if !jsonEqual(p.old, out) {
+		p.new = out
+	}
+	return nil
 }
 
 // uninstallOrder is every changed path of plan, sorted, with manifest.Path and then
@@ -319,20 +332,10 @@ func removeEmptyDirs(root, rel string) error {
 // lighthouse it has no reader.
 func revertCreated(root string, c created.Created, plan map[string]*planned, load func(string) (*planned, error)) (notes []string, err error) {
 	inFiles := func(rel string) bool { return slices.Contains(c.Files, rel) }
-	keptOther := func(rel string) {
-		notes = append(notes, fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel))
-	}
 
-	if inFiles(configPath) {
-		p, err := load(configPath)
-		if err != nil {
-			return nil, err
-		}
-		p.delete = p.existed
-	} else if p, err := load(configPath); err != nil {
+	notes, err = revertConfig(inFiles(configPath), load)
+	if err != nil {
 		return nil, err
-	} else if p.existed {
-		notes = append(notes, fmt.Sprintf("left: %s — init may have added keys to it; remove them yourself if so", configPath))
 	}
 
 	agents, err := load(agentsMDPath)
@@ -343,68 +346,32 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 		if len(bytes.TrimSpace(agents.new)) == 0 {
 			agents.delete = true
 		} else {
-			keptOther(agentsMDPath)
+			notes = append(notes, keptOther(agentsMDPath))
 		}
 	}
 
 	if inFiles(claudeMDPath) {
-		p, err := load(claudeMDPath)
+		note, err := revertClaudeMD(agents, load)
 		if err != nil {
 			return nil, err
 		}
-		switch {
-		case !p.existed:
-		case string(p.new) != "@AGENTS.md\n":
-			notes = append(notes, fmt.Sprintf("kept: %s (changed since init)", claudeMDPath))
-		case agents.existed && !agents.delete:
-			notes = append(notes, fmt.Sprintf("kept: %s (%s stays)", claudeMDPath, agentsMDPath))
-		default:
-			p.delete = true
-		}
+		notes = append(notes, note...)
 	}
 
 	if len(c.Gitattributes) > 0 || inFiles(gitattributesPath) {
-		p, err := load(gitattributesPath)
+		note, err := revertRules(gitattributesPath, c.Gitattributes, inFiles(gitattributesPath), load)
 		if err != nil {
 			return nil, err
 		}
-		if p.existed {
-			out := p.new
-			for _, rule := range c.Gitattributes {
-				out = removeLastLine(out, rule)
-			}
-			switch {
-			case inFiles(gitattributesPath) && len(bytes.TrimSpace(out)) == 0:
-				p.delete = true
-			default:
-				p.new = out
-				if inFiles(gitattributesPath) {
-					keptOther(gitattributesPath)
-				}
-			}
-		}
+		notes = append(notes, note...)
 	}
 
 	if len(c.Gitignore) > 0 || inFiles(gitignorePath) {
-		p, err := load(gitignorePath)
+		note, err := revertRules(gitignorePath, c.Gitignore, inFiles(gitignorePath), load)
 		if err != nil {
 			return nil, err
 		}
-		if p.existed {
-			out := p.new
-			for _, rule := range c.Gitignore {
-				out = removeLastLine(out, rule)
-			}
-			switch {
-			case inFiles(gitignorePath) && len(bytes.TrimSpace(out)) == 0:
-				p.delete = true
-			default:
-				p.new = out
-				if inFiles(gitignorePath) {
-					keptOther(gitignorePath)
-				}
-			}
-		}
+		notes = append(notes, note...)
 	}
 
 	settingsNotes, err := revertSettings(c, inFiles(settingsPath), load)
@@ -414,17 +381,77 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 	return append(notes, settingsNotes...), nil
 }
 
+// keptOther is the note for a file init created that holds other content now.
+func keptOther(rel string) string {
+	return fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel)
+}
+
+// revertConfig plans lighthouse.toml: it goes when init created it, otherwise a note says
+// init may have added keys.
+func revertConfig(created bool, load func(string) (*planned, error)) ([]string, error) {
+	p, err := load(configPath)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		p.delete = p.existed
+		return nil, nil
+	}
+	if p.existed {
+		return []string{fmt.Sprintf("left: %s — init may have added keys to it; remove them yourself if so", configPath)}, nil
+	}
+	return nil, nil
+}
+
+// revertClaudeMD plans CLAUDE.md, which init created: it goes only while it is still the
+// one import line and AGENTS.md goes too.
+func revertClaudeMD(agents *planned, load func(string) (*planned, error)) ([]string, error) {
+	p, err := load(claudeMDPath)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !p.existed:
+	case string(p.new) != "@AGENTS.md\n":
+		return []string{fmt.Sprintf("kept: %s (changed since init)", claudeMDPath)}, nil
+	case agents.existed && !agents.delete:
+		return []string{fmt.Sprintf("kept: %s (%s stays)", claudeMDPath, agentsMDPath)}, nil
+	default:
+		p.delete = true
+	}
+	return nil, nil
+}
+
+// revertRules plans a file of line rules (.gitattributes, .gitignore): the recorded rules
+// are removed, and the file goes when init created it and nothing is left.
+func revertRules(rel string, rules []string, created bool, load func(string) (*planned, error)) ([]string, error) {
+	p, err := load(rel)
+	if err != nil {
+		return nil, err
+	}
+	if !p.existed {
+		return nil, nil
+	}
+	out := p.new
+	for _, rule := range rules {
+		out = removeLastLine(out, rule)
+	}
+	if created && len(bytes.TrimSpace(out)) == 0 {
+		p.delete = true
+		return nil, nil
+	}
+	p.new = out
+	if created {
+		return []string{keptOther(rel)}, nil
+	}
+	return nil, nil
+}
+
 // revertSettings removes the "language" and the emptied containers that created.toml
 // records from .claude/settings.json, and the file itself when init created it and
 // nothing is left. A settings.json that does not exist is not touched.
 func revertSettings(c created.Created, inFiles bool, load func(string) (*planned, error)) (notes []string, err error) {
-	containers := map[string]bool{}
-	for _, k := range c.SettingsKeys {
-		containers[k] = true
-	}
-	if inFiles {
-		containers["hooks"], containers["permissions"], containers["permissions.allow"], containers["autoMemoryEnabled"] = true, true, true, true
-	}
+	containers := settingsContainers(c, inFiles)
 	if c.SettingsLanguage == "" && !containers["hooks"] && !containers["permissions"] && !containers["permissions.allow"] && !containers["autoMemoryEnabled"] {
 		return nil, nil
 	}
@@ -437,38 +464,10 @@ func revertSettings(c created.Created, inFiles bool, load func(string) (*planned
 		return nil, err
 	}
 
-	if c.SettingsLanguage != "" {
-		if v, ok := doc.Get("language"); ok {
-			if s, isStr := v.(string); isStr && s == c.SettingsLanguage {
-				doc.Delete("language")
-			} else {
-				got, _ := orderedjson.Canonical(v)
-				notes = append(notes, fmt.Sprintf("kept: %s \"language\" is %s; init set %q", settingsPath, got, c.SettingsLanguage))
-			}
-		}
-	}
-	if v, ok := doc.Get("autoMemoryEnabled"); ok && containers["autoMemoryEnabled"] {
-		if b, isBool := v.(bool); isBool && !b {
-			doc.Delete("autoMemoryEnabled")
-		}
-	}
-	if pv, ok := doc.Get("permissions"); ok {
-		if perms, isObj := pv.(*orderedjson.Object); isObj {
-			if av, ok := perms.Get("allow"); ok && containers["permissions.allow"] {
-				if allow, isArr := av.([]any); isArr && len(allow) == 0 {
-					perms.Delete("allow")
-				}
-			}
-			if containers["permissions"] && len(perms.Keys()) == 0 {
-				doc.Delete("permissions")
-			}
-		}
-	}
-	if hv, ok := doc.Get("hooks"); ok && containers["hooks"] {
-		if hooks, isObj := hv.(*orderedjson.Object); isObj && len(hooks.Keys()) == 0 {
-			doc.Delete("hooks")
-		}
-	}
+	notes = revertLanguage(doc, c.SettingsLanguage)
+	dropAutoMemory(doc, containers)
+	dropEmptyPermissions(doc, containers)
+	dropEmptyHooks(doc, containers)
 
 	if inFiles && len(doc.Keys()) == 0 {
 		p.delete = true
@@ -487,6 +486,80 @@ func revertSettings(c created.Created, inFiles bool, load func(string) (*planned
 		p.new = out
 	}
 	return notes, nil
+}
+
+// settingsContainers is the set of settings keys created.toml records as init's; with
+// inFiles, init created settings.json itself, so every container it writes counts.
+func settingsContainers(c created.Created, inFiles bool) map[string]bool {
+	containers := map[string]bool{}
+	for _, k := range c.SettingsKeys {
+		containers[k] = true
+	}
+	if inFiles {
+		containers["hooks"], containers["permissions"], containers["permissions.allow"], containers["autoMemoryEnabled"] = true, true, true, true
+	}
+	return containers
+}
+
+// revertLanguage removes "language" from doc when it is still the value init set, and
+// returns a note when the project changed it.
+func revertLanguage(doc *orderedjson.Object, language string) []string {
+	if language == "" {
+		return nil
+	}
+	v, ok := doc.Get("language")
+	if !ok {
+		return nil
+	}
+	if s, isStr := v.(string); isStr && s == language {
+		doc.Delete("language")
+		return nil
+	}
+	got, _ := orderedjson.Canonical(v)
+	return []string{fmt.Sprintf("kept: %s \"language\" is %s; init set %q", settingsPath, got, language)}
+}
+
+// dropAutoMemory removes "autoMemoryEnabled": false when init recorded it.
+func dropAutoMemory(doc *orderedjson.Object, containers map[string]bool) {
+	v, ok := doc.Get("autoMemoryEnabled")
+	if !ok || !containers["autoMemoryEnabled"] {
+		return
+	}
+	if b, isBool := v.(bool); isBool && !b {
+		doc.Delete("autoMemoryEnabled")
+	}
+}
+
+// dropEmptyPermissions removes an empty "permissions.allow" and then an empty
+// "permissions" when init recorded them.
+func dropEmptyPermissions(doc *orderedjson.Object, containers map[string]bool) {
+	pv, ok := doc.Get("permissions")
+	if !ok {
+		return
+	}
+	perms, isObj := pv.(*orderedjson.Object)
+	if !isObj {
+		return
+	}
+	if av, ok := perms.Get("allow"); ok && containers["permissions.allow"] {
+		if allow, isArr := av.([]any); isArr && len(allow) == 0 {
+			perms.Delete("allow")
+		}
+	}
+	if containers["permissions"] && len(perms.Keys()) == 0 {
+		doc.Delete("permissions")
+	}
+}
+
+// dropEmptyHooks removes an empty "hooks" when init recorded it.
+func dropEmptyHooks(doc *orderedjson.Object, containers map[string]bool) {
+	hv, ok := doc.Get("hooks")
+	if !ok || !containers["hooks"] {
+		return
+	}
+	if hooks, isObj := hv.(*orderedjson.Object); isObj && len(hooks.Keys()) == 0 {
+		doc.Delete("hooks")
+	}
 }
 
 // leftBehind names what init may have written outside the units, for a repo without

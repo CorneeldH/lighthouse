@@ -121,35 +121,10 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 	if err != nil {
 		return sum, err
 	}
-	cfg, err := config.Load(filepath.Join(repoDir, "lighthouse.toml"))
+	plansDir, roots, err := collectRoots(ctx, repoDir)
 	if err != nil {
 		return sum, err
 	}
-	plansDir, err := configValue(cfg, "paths.plans")
-	if err != nil {
-		return sum, err
-	}
-	wtValue, err := configValue(cfg, "worktree.root")
-	if err != nil {
-		return sum, err
-	}
-	main := repoDir
-	if m, err := worktreeroot.MainCheckout(repoDir); err == nil {
-		main = m
-	}
-	roots := []string{repoDir}
-	// worktree.root is a discovery root only when it lies inside the main checkout (the
-	// repo-local default). An absolute root outside it may be shared by several repos, so
-	// everything below it would pull their sessions in; the git worktrees and the slug rule find
-	// this repo's worktrees there.
-	if wr := worktreeroot.Resolve(main, wtValue); wr == main || worktreeroot.Contains(main, wr) {
-		roots = append(roots, wr)
-	}
-	wts, err := gitWorktrees(ctx, repoDir)
-	if err != nil {
-		return sum, err
-	}
-	roots = append(roots, wts...)
 
 	home := env.Getenv("HOME")
 	if !filepath.IsAbs(home) {
@@ -165,42 +140,14 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 	if err != nil {
 		return sum, err
 	}
-	dbPath := opts.DB
-	if dbPath == "" {
-		if dbPath, err = store.DefaultPath(); err != nil {
-			return sum, err
-		}
-	}
-	var st *store.Store
-	if opts.DryRun {
-		st, err = store.OpenReadOnly(ctx, dbPath)
-		if errors.Is(err, fs.ErrNotExist) {
-			sum.addf("database %s does not exist: nothing would be compared", dbPath)
-			for _, f := range found {
-				sum.addf("found %s", f.Path)
-			}
-			return sum, nil
-		}
-	} else {
-		st, err = store.OpenShared(ctx, dbPath)
-	}
+	st, done, err := openCollectStore(ctx, opts, found, &sum)
 	if err != nil {
 		return sum, err
 	}
-	defer func() { _ = st.Close() }()
-	if opts.DryRun {
-		have, want, err := store.SchemaVersions(ctx, st.DB)
-		if err != nil {
-			return sum, err
-		}
-		if have < want {
-			sum.addf("database %s is at schema %d, this lighthouse writes %d: --dry-run does not migrate", dbPath, have, want)
-			for _, f := range found {
-				sum.addf("found %s", f.Path)
-			}
-			return sum, nil
-		}
+	if done {
+		return sum, nil
 	}
+	defer func() { _ = st.Close() }()
 
 	procOpt := collect.Options{
 		Repo: repo.Slug, DefaultBranch: repo.DefaultBranch, PlansDir: plansDir, RepoDir: repoDir,
@@ -209,37 +156,127 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 	procOpt.Reviews, procOpt.Controller = collectDeployment(env.Getenv, env.HostToml, repo)
 	for _, f := range found {
 		out, err := collectOne(ctx, env, st, f, procOpt)
-		switch {
-		case errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission):
-			sum.addf("skip %s: %v", f.Path, err)
-		case err != nil:
-			sum.Failed++
-			sum.addf("fail %s: %v", f.Path, err)
-		case out.Kind == "skipped":
-			sum.addf("skip %s: %s", f.Path, out.Reason)
-		case opts.DryRun:
-			sum.addf("would collect %s as %s", f.Path, out.Kind)
-		default:
-			sum.addf("%s %s", out.Kind, f.Path)
-		}
+		sum.record(f, out, err, opts.DryRun)
 	}
 	if !opts.DryRun {
-		// A row from before its model had a price, whose transcript may be gone by now.
-		n, err := telemetry.RepriceUsage(ctx, st.DB)
-		if err != nil {
+		if err := repriceUsage(ctx, st, &sum); err != nil {
 			return sum, err
-		}
-		switch {
-		case n == 1:
-			sum.addf("repriced 1 usage row")
-		case n > 1:
-			sum.addf("repriced %d usage rows", n)
 		}
 	}
 	if sum.Failed > 0 {
 		return sum, fmt.Errorf("%d of %d transcripts failed", sum.Failed, sum.Found)
 	}
 	return sum, nil
+}
+
+// collectRoots reads lighthouse.toml of repoDir and gives the plans directory and the directories
+// whose transcripts belong to the repo: the checkout, its worktree root and its git worktrees.
+func collectRoots(ctx context.Context, repoDir string) (plansDir string, roots []string, err error) {
+	cfg, err := config.Load(filepath.Join(repoDir, "lighthouse.toml"))
+	if err != nil {
+		return "", nil, err
+	}
+	plansDir, err = configValue(cfg, "paths.plans")
+	if err != nil {
+		return "", nil, err
+	}
+	wtValue, err := configValue(cfg, "worktree.root")
+	if err != nil {
+		return "", nil, err
+	}
+	main := repoDir
+	if m, err := worktreeroot.MainCheckout(repoDir); err == nil {
+		main = m
+	}
+	roots = []string{repoDir}
+	// worktree.root is a discovery root only when it lies inside the main checkout (the
+	// repo-local default). An absolute root outside it may be shared by several repos, so
+	// everything below it would pull their sessions in; the git worktrees and the slug rule find
+	// this repo's worktrees there.
+	if wr := worktreeroot.Resolve(main, wtValue); wr == main || worktreeroot.Contains(main, wr) {
+		roots = append(roots, wr)
+	}
+	wts, err := gitWorktrees(ctx, repoDir)
+	if err != nil {
+		return "", nil, err
+	}
+	return plansDir, append(roots, wts...), nil
+}
+
+// openCollectStore opens the database of the pass. A dry run opens it read-only and, when the
+// database is missing or older than this lighthouse, reports what it found and says done: there is
+// nothing to compare.
+func openCollectStore(ctx context.Context, opts collectOpts, found []transcripts.Session, sum *collectSummary) (st *store.Store, done bool, err error) {
+	dbPath := opts.DB
+	if dbPath == "" {
+		if dbPath, err = store.DefaultPath(); err != nil {
+			return nil, false, err
+		}
+	}
+	if !opts.DryRun {
+		st, err = store.OpenShared(ctx, dbPath)
+		return st, false, err
+	}
+	st, err = store.OpenReadOnly(ctx, dbPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		sum.addf("database %s does not exist: nothing would be compared", dbPath)
+		sum.addFound(found)
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	have, want, err := store.SchemaVersions(ctx, st.DB)
+	if err != nil {
+		_ = st.Close()
+		return nil, false, err
+	}
+	if have < want {
+		_ = st.Close()
+		sum.addf("database %s is at schema %d, this lighthouse writes %d: --dry-run does not migrate", dbPath, have, want)
+		sum.addFound(found)
+		return nil, true, nil
+	}
+	return st, false, nil
+}
+
+// addFound lists the transcripts of a dry run that stops before it compares them.
+func (s *collectSummary) addFound(found []transcripts.Session) {
+	for _, f := range found {
+		s.addf("found %s", f.Path)
+	}
+}
+
+// record adds the line of one transcript: what collectOne did with it, or why it failed.
+func (s *collectSummary) record(f transcripts.Session, out collect.Outcome, err error, dryRun bool) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission):
+		s.addf("skip %s: %v", f.Path, err)
+	case err != nil:
+		s.Failed++
+		s.addf("fail %s: %v", f.Path, err)
+	case out.Kind == "skipped":
+		s.addf("skip %s: %s", f.Path, out.Reason)
+	case dryRun:
+		s.addf("would collect %s as %s", f.Path, out.Kind)
+	default:
+		s.addf("%s %s", out.Kind, f.Path)
+	}
+}
+
+// repriceUsage prices a row from before its model had a price, whose transcript may be gone by now.
+func repriceUsage(ctx context.Context, st *store.Store, sum *collectSummary) error {
+	n, err := telemetry.RepriceUsage(ctx, st.DB)
+	if err != nil {
+		return err
+	}
+	switch {
+	case n == 1:
+		sum.addf("repriced 1 usage row")
+	case n > 1:
+		sum.addf("repriced %d usage rows", n)
+	}
+	return nil
 }
 
 func (s *collectSummary) addf(format string, args ...any) {

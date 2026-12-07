@@ -216,8 +216,13 @@ func TestTickStartsPusherThatResolvesTicksPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertPusherResolvesTicksPaths(t, env, db, gotArgs, gotEnv, wantPause, rows[0].ID)
+}
 
-	// The pusher's cleaned environment: only what Spawn was given, none of tick's paths.
+// assertPusherResolvesTicksPaths runs the pusher's flags in its cleaned environment (only what
+// Spawn was given, none of tick's paths) and checks what it resolves.
+func assertPusherResolvesTicksPaths(t *testing.T, env tickEnv, db string, gotArgs, gotEnv []string, wantPause string, runID int64) {
+	t.Helper()
 	vars := map[string]string{}
 	for _, kv := range gotEnv {
 		k, v, _ := strings.Cut(kv, "=")
@@ -230,8 +235,8 @@ func TestTickStartsPusherThatResolvesTicksPaths(t *testing.T) {
 		t.Fatalf("push-workflows %v: %v", gotArgs, err)
 	}
 	if got.db != db || got.pauseFile != wantPause || got.hostToml != env.HostToml || got.stateDir != env.StateDir ||
-		got.runID != rows[0].ID || got.repo != "o/r" || got.issue != 7 {
-		t.Errorf("pusher resolves %+v, want db %s pause %s host %s state %s run %d", got, db, wantPause, env.HostToml, env.StateDir, rows[0].ID)
+		got.runID != runID || got.repo != "o/r" || got.issue != 7 {
+		t.Errorf("pusher resolves %+v, want db %s pause %s host %s state %s run %d", got, db, wantPause, env.HostToml, env.StateDir, runID)
 	}
 	if want := filepath.Join(env.Getenv("XDG_STATE_HOME"), "lighthouse", "push", "o", "r.git"); got.cloneDir != want {
 		t.Errorf("clone %s, want %s", got.cloneDir, want)

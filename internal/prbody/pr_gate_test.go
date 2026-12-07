@@ -55,6 +55,8 @@ func TestCheckBodyPRGate(t *testing.T) {
 			[]string{"pr_gate.issue = evidence", "`Refs #N — <reason>` with its `### Evidence #N` table"}, []string{"No issue"}},
 		{"evidence allows Closes with Evidence", "evidence", "Closes #5" + gateTable, 0, nil, nil},
 		{"evidence blocks Closes without Evidence", "evidence", gateClosesBad, 1, []string{"Closes #5"}, nil},
+		{"evidence: a Refs on a Closes target is not checked twice", "evidence", gateClosesBad + "\n\n" + gateRefs, 1,
+			[]string{"Closes #5"}, []string{"Refs #5"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

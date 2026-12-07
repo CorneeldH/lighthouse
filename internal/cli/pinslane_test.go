@@ -112,11 +112,13 @@ type workflow struct {
 		Group            string `yaml:"group"`
 		CancelInProgress *bool  `yaml:"cancel-in-progress"`
 	} `yaml:"concurrency"`
-	Jobs map[string]struct {
-		Permissions    any            `yaml:"permissions"`
-		TimeoutMinutes int            `yaml:"timeout-minutes"`
-		Steps          []workflowStep `yaml:"steps"`
-	} `yaml:"jobs"`
+	Jobs map[string]workflowJob `yaml:"jobs"`
+}
+
+type workflowJob struct {
+	Permissions    any            `yaml:"permissions"`
+	TimeoutMinutes int            `yaml:"timeout-minutes"`
+	Steps          []workflowStep `yaml:"steps"`
 }
 
 // readOnly reports whether a permissions value grants no write: absent, {}, read-all or a map
@@ -151,6 +153,21 @@ func TestPinsWorkflow_shape(t *testing.T) {
 	if err := yaml.Unmarshal(data, &wf); err != nil {
 		t.Fatal(err)
 	}
+	checkPinsWorkflowTrigger(t, wf)
+	if wf.Permissions == nil || !readOnly(wf.Permissions) {
+		t.Errorf("workflow permissions %v, want {} or read only", wf.Permissions)
+	}
+	if len(wf.Jobs) != 1 {
+		t.Fatalf("%d jobs, want 1", len(wf.Jobs))
+	}
+	for name, job := range wf.Jobs {
+		checkPinsJob(t, name, job)
+	}
+}
+
+// checkPinsWorkflowTrigger checks the manual start, the weekly schedule and the concurrency group.
+func checkPinsWorkflowTrigger(t *testing.T, wf workflow) {
+	t.Helper()
 	if _, ok := wf.On["workflow_dispatch"]; !ok {
 		t.Errorf("no workflow_dispatch")
 	}
@@ -165,55 +182,60 @@ func TestPinsWorkflow_shape(t *testing.T) {
 	if wf.Concurrency.Group == "" || wf.Concurrency.CancelInProgress == nil || *wf.Concurrency.CancelInProgress {
 		t.Errorf("concurrency %+v, want one group with cancel-in-progress false", wf.Concurrency)
 	}
-	if wf.Permissions == nil || !readOnly(wf.Permissions) {
-		t.Errorf("workflow permissions %v, want {} or read only", wf.Permissions)
+}
+
+// checkPinsJob checks the permissions and time-out of the job and the order and wiring of its steps.
+func checkPinsJob(t *testing.T, name string, job workflowJob) {
+	t.Helper()
+	if !readOnly(job.Permissions) {
+		t.Errorf("job %s permissions %v grant a write", name, job.Permissions)
 	}
-	if len(wf.Jobs) != 1 {
-		t.Fatalf("%d jobs, want 1", len(wf.Jobs))
+	if job.TimeoutMinutes <= 0 || job.TimeoutMinutes > 60 {
+		t.Errorf("job %s timeout-minutes %d, want a bound of at most an hour", name, job.TimeoutMinutes)
 	}
-	for name, job := range wf.Jobs {
-		if !readOnly(job.Permissions) {
-			t.Errorf("job %s permissions %v grant a write", name, job.Permissions)
-		}
-		if job.TimeoutMinutes <= 0 || job.TimeoutMinutes > 60 {
-			t.Errorf("job %s timeout-minutes %d, want a bound of at most an hour", name, job.TimeoutMinutes)
-		}
-		var app, checkout, lane = -1, -1, -1
-		for i, s := range job.Steps {
-			switch {
-			case strings.HasPrefix(s.Uses, "actions/create-github-app-token@"):
-				app = i
-			case strings.HasPrefix(s.Uses, "actions/checkout@"):
-				checkout = i
-			case strings.Contains(s.Run, "go run ./cmd/lighthouse pins lane"):
-				lane = i
-			}
-			if s.Uses != "" && !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(s.Uses) {
-				t.Errorf("step %d: %s is not pinned to a commit", i, s.Uses)
-			}
-		}
-		if app < 0 || checkout < app || lane < checkout {
-			t.Fatalf("steps app %d, checkout %d, lane %d: want App token, then checkout, then the lane", app, checkout, lane)
-		}
-		a := job.Steps[app]
-		for _, perm := range []string{"permission-contents", "permission-pull-requests", "permission-issues"} {
-			if a.With[perm] != "write" {
-				t.Errorf("App token %s = %v, want write", perm, a.With[perm])
-			}
-		}
-		token := "${{ steps." + a.ID + ".outputs.token }}"
-		if a.ID == "" {
-			t.Fatalf("App token step has no id")
-		}
-		c := job.Steps[checkout]
-		if c.With["token"] != token || c.With["persist-credentials"] != true {
-			t.Errorf("checkout with %v, want token %s and persist-credentials true", c.With, token)
-		}
-		if c.With["fetch-depth"] != 0 {
-			t.Errorf("checkout fetch-depth %v, want 0 (full history)", c.With["fetch-depth"])
-		}
-		if got := job.Steps[lane].Env["GH_TOKEN"]; got != token {
-			t.Errorf("lane GH_TOKEN %q, want %s", got, token)
+	app, checkout, lane := indexPinsSteps(t, job.Steps)
+	if app < 0 || checkout < app || lane < checkout {
+		t.Fatalf("steps app %d, checkout %d, lane %d: want App token, then checkout, then the lane", app, checkout, lane)
+	}
+	a := job.Steps[app]
+	for _, perm := range []string{"permission-contents", "permission-pull-requests", "permission-issues"} {
+		if a.With[perm] != "write" {
+			t.Errorf("App token %s = %v, want write", perm, a.With[perm])
 		}
 	}
+	token := "${{ steps." + a.ID + ".outputs.token }}"
+	if a.ID == "" {
+		t.Fatalf("App token step has no id")
+	}
+	c := job.Steps[checkout]
+	if c.With["token"] != token || c.With["persist-credentials"] != true {
+		t.Errorf("checkout with %v, want token %s and persist-credentials true", c.With, token)
+	}
+	if c.With["fetch-depth"] != 0 {
+		t.Errorf("checkout fetch-depth %v, want 0 (full history)", c.With["fetch-depth"])
+	}
+	if got := job.Steps[lane].Env["GH_TOKEN"]; got != token {
+		t.Errorf("lane GH_TOKEN %q, want %s", got, token)
+	}
+}
+
+// indexPinsSteps returns the index of the App token, checkout and lane steps (-1 when absent) and
+// fails each step that uses an action not pinned to a commit.
+func indexPinsSteps(t *testing.T, steps []workflowStep) (app, checkout, lane int) {
+	t.Helper()
+	app, checkout, lane = -1, -1, -1
+	for i, s := range steps {
+		switch {
+		case strings.HasPrefix(s.Uses, "actions/create-github-app-token@"):
+			app = i
+		case strings.HasPrefix(s.Uses, "actions/checkout@"):
+			checkout = i
+		case strings.Contains(s.Run, "go run ./cmd/lighthouse pins lane"):
+			lane = i
+		}
+		if s.Uses != "" && !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(s.Uses) {
+			t.Errorf("step %d: %s is not pinned to a commit", i, s.Uses)
+		}
+	}
+	return app, checkout, lane
 }
