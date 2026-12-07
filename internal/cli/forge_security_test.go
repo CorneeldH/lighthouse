@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,7 +28,7 @@ func TestSecurityForgeNeedsRepoAndToken(t *testing.T) {
 	}
 
 	o := newForgeOpener(none, "")
-	o.ghToken = func() string { return "" }
+	o.tokenFallback = func(context.Context, string, string) string { return "" }
 	if f := securityForgeWith(o)(root, "o/r"); f != nil {
 		t.Errorf("forge = %#v without any token, want nil", f)
 	}

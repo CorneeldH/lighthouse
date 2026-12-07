@@ -44,7 +44,7 @@ func labelForgeWith(o *forgeOpener) func(root string) forge.Forge {
 // and loopback rule as defaultLabelForge.
 func defaultSecurityForge() func(root, repo string) forge.Forge {
 	o := newForgeOpener(os.Getenv, prbody.LoopbackAPIURL(os.Getenv(prbody.GitHubAPIURLEnv)))
-	o.ghToken = ghAuthToken
+	o.tokenFallback = forgeTokenFallback
 	return securityForgeWith(o)
 }
 
