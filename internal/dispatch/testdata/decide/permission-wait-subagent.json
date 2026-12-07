@@ -117,8 +117,8 @@
       "session_id": "11111111-2222-4333-8444-555555555555",
       "reason": "reason_permission",
       "reason_arg": "`Write` `/tmp/x`",
-      "stop": true,
-      "language": "nl"
+      "language": "nl",
+      "stop": true
     }
   ]
 }

@@ -1474,6 +1474,26 @@ func TestGitMeterOnNodeAsksServe(t *testing.T) {
 	}
 }
 
+func TestAdapterStandOnSelfIsNotMeasurable(t *testing.T) {
+	f, a := newFakeForge(t)
+	if _, err := a.Stand(context.Background(), "ws1"); !errors.Is(err, workplace.ErrNotMeasurable) {
+		t.Errorf("Stand on self: err = %v, want not measurable", err)
+	}
+	if n := f.total(); n != 0 {
+		t.Errorf("requests = %d, want 0", n)
+	}
+}
+
+func TestStandOnNodeAsksServe(t *testing.T) {
+	_, _, sa, a := twoNodes(t, "node-a")
+	sa.on(gitRoute, http.StatusOK, nodeapi.GitState{Modified: 2, Untracked: 1, LastCommit: "abc1234 x", Measured: true})
+	got, err := a.Stand(context.Background(), "ws1")
+	want := workplace.GitStand{Modified: 2, Untracked: 1, LastCommit: "abc1234 x", Measured: true}
+	if err != nil || got != want {
+		t.Errorf("Stand = %+v, %v; want %+v", got, err, want)
+	}
+}
+
 func TestRelocateOnNodeAsksServe(t *testing.T) {
 	_, _, sa, a := twoNodes(t, "node-a")
 	var r workplace.Relocator = a

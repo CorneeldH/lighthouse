@@ -113,6 +113,7 @@
       "reason": "reason_silent",
       "stop": true,
       "language": "nl",
+      "run_return": true,
       "await_investigation": true
     }
   ]

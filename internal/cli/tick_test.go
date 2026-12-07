@@ -243,8 +243,8 @@ func TestTickNoRepos(t *testing.T) {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v != 20 {
-		t.Errorf("user_version = %d, want 20", v)
+	if v != 21 {
+		t.Errorf("user_version = %d, want 21", v)
 	}
 }
 
@@ -980,6 +980,8 @@ func TestTickFailedRepoKeepsNoFingerprint(t *testing.T) {
 func TestTickSessionStandRegathers(t *testing.T) {
 	env, db := tickFixture(t, repoDir(t, completeRepo))
 	_, w := startable(t, &env)
+	// The Returned of the last step reads the git stand of the fake workspace: a clean one.
+	env.Run = func(context.Context, time.Duration, string, ...string) (string, int, error) { return "", 0, nil }
 	for _, step := range []struct {
 		after time.Duration
 		state string // "" leaves the sessions as they are

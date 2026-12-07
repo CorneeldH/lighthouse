@@ -101,6 +101,11 @@
       "session_id": "11111111-2222-4333-8444-555555555555",
       "reason": "reason_workplace_gone",
       "language": "nl",
+      "detail": {
+        "text_unreadable": true,
+        "gone": true
+      },
+      "run_return": true,
       "await_investigation": true
     }
   ]

@@ -203,10 +203,16 @@ type Action struct {
 	// apply stores them as a trajectory event; empty on every other action.
 	EventRef string    `json:"event_ref,omitzero"`
 	EventAt  time.Time `json:"event_at,omitzero"`
-	// Detail and TranscriptURL are of a return from the run outcomes (runCtx.returned): the last
-	// text of the run, cut and wrapped, and the link to its transcript with the session filled in.
-	Detail        string `json:"detail,omitempty"`
+	// Detail, RunReturn and TranscriptURL are of a return from the run outcomes
+	// (runCtx.returned): the parts of the detail block (apply renders them with the git stand),
+	// whether it is the return of a run with a session, and the link to its transcript with the
+	// session filled in.
+	Detail        Detail `json:"detail,omitzero"`
+	RunReturn     bool   `json:"run_return,omitempty"`
 	TranscriptURL string `json:"transcript_url,omitempty"`
+	// Cause is of a fix-pr start (and its resume): what made the PR red, as a headings key or
+	// "<key>: <argument>"; apply stores it on the run.
+	Cause string `json:"cause,omitempty"`
 	// AwaitInvestigation marks a return whose 🤖 Returned meets spec §B1 (issueCtx.investigable):
 	// apply posts it and closes the run, but sets no label and no board status. The investigation
 	// run the next tick starts (investigate) decides who gets the issue.
@@ -509,6 +515,11 @@ func (c issueCtx) rules(in Input) []planned {
 		} else if fix != nil && !c.active() {
 			a := c.fresh(triggerFixPR, fix.key, cmdFixPR+" "+strconv.Itoa(fix.pr.Number), fix.pr.HeadRef)
 			a.Reason, a.ReasonArg = fix.reason, fix.arg
+			a.Cause = causeOf(fix.reason, fix.arg)
+			// A fix-pr start whose run row is still open in history (fixRow) shows there as the
+			// handoff that closes in this tick; a fixRow of another command drops out of the filter.
+			a.Prompt = fixPRPrompt(a.Command, c.it.Issue, c.repo.Language, a.Cause,
+				earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
 			p := c.planned(a, c.now)
 			// The start replaces fixRow, which closes in this tick and still counts in the
 			// brake: on its node and its profile the start takes no new slot. A push row
@@ -887,22 +898,46 @@ func (c runCtx) closed(o runs.Outcome) Action {
 }
 
 // returned hands the issue back and closes row; the session footer is row's, so a later tick
-// recognises the Returned as the run's own. A read transcript adds its last text as Detail and
-// its link as TranscriptURL. The text counts only from row's start on: a resumed run shares its session and
-// transcript with an earlier run, whose last text is not this run's. The link only for a run on
-// this host: an agentsview here indexes only this host's volume.
+// recognises the Returned as the run's own. A row with a session is a RunReturn and gets its
+// Detail parts from detailParts (last text, last tool and permission count only from row's start
+// on: a resumed run shares its session and transcript with an earlier run). A read transcript adds
+// its link as TranscriptURL, only for a run on this host: an agentsview here indexes only this
+// host's volume.
 func (c runCtx) returned(reason, arg string) Action {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.Reason, a.ReasonArg = KindReturn, c.row.ID, c.row.SessionID, reason, arg
+	a.RunReturn = c.row.SessionID != ""
+	if a.RunReturn {
+		a.Detail = c.detailParts()
+	}
 	if t := c.state.Transcript; t != nil {
-		if t.LastText != "" && !t.LastTextAt.Before(c.row.StartedAt) {
-			a.Detail = lastTextDetail(t.LastText)
-		}
 		if c.in.TranscriptURL != "" && c.row.Node == "" && workplace.SafeSession.MatchString(c.row.SessionID) {
 			a.TranscriptURL = strings.ReplaceAll(c.in.TranscriptURL, "{session}", c.row.SessionID)
 		}
 	}
 	return a
+}
+
+// detailParts is the structured detail of a return of a run with a session: the last text and
+// last tool of this run (not of an earlier run that shares the transcript), the permission prompt
+// it waits on, and what could not be read. Every part is flattened and capped per field.
+func (c runCtx) detailParts() Detail {
+	d := Detail{Gone: c.state.Gone}
+	t := c.state.Transcript
+	if t == nil || c.state.TranscriptUnmeasurable {
+		d.TextUnreadable = true
+	} else {
+		if t.LastText != "" && !t.LastTextAt.Before(c.row.StartedAt) {
+			d.LastText = lastTextDetail(t.LastText)
+		}
+		if t.LastTool != "" && !t.LastToolAt.Before(c.row.StartedAt) {
+			d.LastTool = oneLine(t.LastTool, detailFieldRunes)
+		}
+	}
+	if p := c.state.Permission; p != nil && !p.At.Before(c.row.StartedAt) {
+		d.Permission = oneLine(p.Tool+" — "+p.Path, detailFieldRunes)
+	}
+	return d
 }
 
 // handsQuestion asks a human for one action instead of handing the issue back: the open run (if
@@ -1107,7 +1142,7 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 			key := fixPRKey(pr.Number, pr.HeadSHA)
 			switch {
 			case fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
-				return c.returned(reason+"_ceiling", ""), true, nil
+				return c.withRoborev(c.returned(reason+"_ceiling", ""), reason, pr), true, nil
 			case spentKey(c.history, key):
 				return c.returned(reason, arg), true, nil
 			}
@@ -1126,6 +1161,21 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return c.returned("reason_pr_conflict", ""), true, nil
 	}
 	return Action{}, false, nil
+}
+
+// withRoborev adds the recurring roborev findings of pr to a, for the ceiling of the roborev
+// cause only; a push row (no session, no RunReturn) gets nothing else. A PR whose review comment
+// is not recognised, or rounds that cannot be read, give Detail.RoborevUnreadable.
+func (c runCtx) withRoborev(a Action, reason string, pr forge.PR) Action {
+	if reason != "reason_pr_roborev" {
+		return a
+	}
+	lines, unreadable := repeatedFindings(pr.RoborevRounds, c.base.Language)
+	a.Detail.RoborevUnreadable = unreadable || pr.RoborevUnreadable
+	if !a.Detail.RoborevUnreadable {
+		a.Detail.Roborev = lines
+	}
+	return a
 }
 
 // fixCause is the cause of a fix-pr run on pr as a headings key with its argument; the key plus
@@ -1608,7 +1658,7 @@ func (c issueCtx) secondAttempt(row runs.Row) planned {
 		a.Kind, a.SessionID = KindResume, row.SessionID
 	}
 	a.Trigger, a.TriggerKey, a.Attempt = row.Trigger, row.TriggerKey, 2
-	a.Command, a.Prompt, a.Branch = row.Command, row.Prompt, row.Branch
+	a.Command, a.Prompt, a.Branch, a.Cause = row.Command, row.Prompt, row.Branch, row.Cause
 	handoff := row.Trigger == triggerHandoff
 	if handoff {
 		fields := strings.Fields(row.Command)
@@ -1839,7 +1889,7 @@ func (c issueCtx) usageResume() (planned, bool) {
 		}
 		a := c.base
 		a.Kind, a.Mode, a.Trigger, a.TriggerKey, a.Attempt = KindResume, modeResume, triggerUsage, m.Key(), 1
-		a.SessionID, a.Command, a.Branch = m.SessionID, run.Command, run.Branch
+		a.SessionID, a.Command, a.Branch, a.Cause = m.SessionID, run.Command, run.Branch, run.Cause
 		a.Prompt = protocol.Heading("prompt_usage_resume", c.repo.Language)
 		return c.planned(a, at), true
 	}

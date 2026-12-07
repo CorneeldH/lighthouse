@@ -156,6 +156,14 @@ type Relocation struct {
 type GitState struct {
 	Dirty    bool `json:"dirty"`
 	Unpushed bool `json:"unpushed"`
+	// The stand of the worktree (workplace.GitStand). A serve that predates it sends none of
+	// these, so Measured is false there.
+	Modified   int    `json:"modified,omitempty"`
+	Added      int    `json:"added,omitempty"`
+	Deleted    int    `json:"deleted,omitempty"`
+	Untracked  int    `json:"untracked,omitempty"`
+	LastCommit string `json:"last_commit,omitempty"`
+	Measured   bool   `json:"measured,omitempty"`
 }
 
 // Session is one entry of GET sessions: a workplace.Session without its workspace id, with

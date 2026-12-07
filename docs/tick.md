@@ -449,6 +449,19 @@ Regel 14: een nacontrole die op een ander issue wacht, eindigt in een Handoff na
 
 Regel 13: houdt de rem de fix-pr-start tegen (uitstel of weigering), dan vervalt de afsluiting van de run: ze blijft open en de volgende tick vindt dezelfde oorzaak opnieuw. Alleen een actieve blokkade (de issue-blokkade van de start), een al gebruikte sleutel of het plafond geeft Teruggegeven.
 
+Regel 13, de prompt (#623): de claim van een fix-pr-start slaat de oorzaak op in de kolom `cause` van de
+`runs`-rij: de headings-sleutel van de reden (`reason_pr_red`, `reason_pr_conflict`,
+`reason_pr_roborev` of `reason_merge_failed`), bij een mislukte merge met `: <foutmelding>` erachter. De
+prompt staat in de taal van de repo, met als oorzaaktekst dezelfde tekst als de reden van het Teruggegeven: het commando op
+de eerste regel, dan `Oorzaak: <tekst>` (bij een argument met ` — <foutmelding>`, op één regel en op
+160 tekens afgekapt met `…`), dan, als er eerdere fix-pr-runs op dezelfde PR zijn, `Eerdere fix-pr-runs op
+#<pr>:` met één regel per run (`- run <n>: <oorzaak> → <uitkomst>`, de uitkomst als `handoff`,
+`returned`, `done` enzovoort, bij een `returned` met `: <reden>` erachter, ook op 160 tekens), en als
+laatste `(issue #<nr>, controller-run)`. De runs staan in id-volgorde, met dezelfde filter als het
+plafond (hoogstens 3, geen `start_failed`); de open run telt als `handoff`, want die sluit in dezelfde
+tick en start de volgende. Een lege, onbekende of onleesbare `cause` (een rij van vóór de kolom) geeft
+*oorzaak niet te lezen*, nooit een fout.
+
 Regel 14a (#395): een run die zijn Handoff of Vraag niet gepost kreeg, liet vroeger niets achter en kreeg
 *geen handoff of vraag*; de keten stond stil. Nu schrijft `lighthouse forge issue comment` (niet `pr comment`)
 en `lighthouse ask` bij elke fout nadat de bedoeling vaststaat een notitie `post-failed.json`, alleen in een
@@ -502,13 +515,46 @@ Verschillen met de spec-tabel, bewust:
 
 Apply voert de uitkomst uit. `repost` post de body van de notitie en sluit niets. Een Teruggegeven post eerst en sluit de rij dan als `returned`; een
 `close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Een
-teruggave uit de run-uitkomsten (regels 5-19, via `runCtx.returned`) met een gelezen transcript zet
-de laatste assistent-tekst van de run in het codeblok (`detail`; witruimte samengevoegd, ten hoogste
-300 tekens, op woordgrenzen afgebroken rond 100 tekens per regel; een langer woord staat ongebroken op een eigen regel), alleen als die tekst van op of na `started_at` is: een
-hervatte run deelt sessie en transcript met een eerdere run. Met `[dispatch] transcript_url` staat er
+teruggave uit de run-uitkomsten (regels 5-19, via `runCtx.returned`) zet een codeblok `detail` in de
+comment, met één regel met label per onderdeel, in vaste volgorde en in de taal van de repo (labels uit
+`headings.toml`, #623):
+
+1. `laatste tekst`: de laatste assistent-tekst van de run (witruimte samengevoegd, ten hoogste 300
+   tekens met `…`, op woordgrenzen afgebroken rond 100 tekens per regel; een langer woord staat
+   ongebroken op een eigen regel; vervolgregels springen twee spaties in).
+2. `laatste tool`: de laatste `tool_use` als `<tool> — <kern>` (zie [workplace.md](workplace.md#transcripten),
+   `LastTool`), op 160 tekens afgekapt.
+3. `git status`: het aantal bestanden per soort (`3 gewijzigd, 1 nieuw`, ook `verwijderd` en `ongevolgd`),
+   of `schoon`.
+4. `laatste commit`: `<korte sha> <onderwerp>` van de laatste commit van de werkplek, op 160 tekens.
+5. `permissie`: `<tool> — <pad>` van een permissie-prompt van deze run, op 160 tekens.
+6. `roborev terug`: bij een fix-pr-plafond (regel 13) de bestanden waarop roborev in meer dan één ronde
+   een bevinding deed: `<pad> (<n> rondes): <ernst> — <tekst>`, één regel per bestand in volgorde van
+   eerste verschijning, elke regel op 160 tekens (`detailFieldRunes`) en het hele onderdeel op 600
+   tekens; wat niet past eindigt in `… en <k> meer`. Een bevinding zonder pad telt niet, een ronde is
+   een review per SHA.
+
+Alleen de tekst en de tool van op of na `started_at` tellen: een hervatte run deelt sessie en
+transcript met een eerdere run, ook de permissie-prompt van vóór `started_at` telt niet. Regels
+zonder inhoud ontbreken, met drie uitzonderingen die `niet te lezen` tonen in plaats van te zwijgen:
+`laatste tekst` én `laatste tool` bij een transcript dat niet te lezen is of een werkplek die weg is
+(beide samen, niet maar één); `git status` én `laatste commit` bij een werkplek die weg is, een git
+die niet te vragen was (`Measured` onwaar, ook een node die geen `GitMeter` heeft) of een stand zonder
+commit (dan alleen `laatste commit: niet te lezen`); en `roborev terug` bij een review-comment die
+`lighthouse roborev` niet herkent, of een ronde zonder SHA (*roborev-bevindingen niet te lezen*). Zonder sessie (`RunReturn` uit: een
+push-rij, startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting) staat alleen de roborev-regel
+er, als ze er is; een push-rij loopt nog wel door `pushOutcome` en `fixPR` en krijgt die dus.
+
+Het hele blok, labels en vervolgregels meegeteld, is hoogstens 1500 tekens (`detailTotalRunes`). Is het
+langer, dan krimpt eerst `roborev terug` (tot ze niet meer past en wegvalt), daarna `laatste tekst`,
+elk op tekens met `…`. De andere regels blijven staan. De git-stand leest apply zelf: op `self` met
+`git` in de werkplek, voor een run op een node via de `GitMeter` van zijn workplace (`GET
+workspaces/{id}/git`); een mislukte lezing geeft één logregel en `niet te lezen`, nooit een gestopte
+post. Met `[dispatch] transcript_url` staat er
 direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
-Teruggaven buiten de run-uitkomsten (startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting)
-houden de comment zonder beide. Stoppen gaat op
+Het commando van de laatste tool (Bash) en het pad van de permissie komen zo in een issue-comment, die
+publiek kan zijn: dat is een bekende blootstelling, en deze details redigeren niets.
+Stoppen gaat op
 de sessie-id van de run, niet op de forge-sleutel: de werkplek zoekt het proces op die id. Een stop
 of vergeet op een rij zonder sessie of werkplek slaat apply over. Mislukt het stoppen na de post, dan
 ziet de volgende tick regel 4 en post niets opnieuw: ze stopt of vergeet en sluit alleen. Een

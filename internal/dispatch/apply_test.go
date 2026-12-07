@@ -989,10 +989,10 @@ func TestApplyReturnTranslates(t *testing.T) {
 		{
 			"nl with detail and transcript",
 			Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_no_handoff", SessionID: oldSession,
-				Detail: "a ``` b <sub>x", TranscriptURL: "http://av.test/sessions/" + oldSession, Language: "nl"},
+				Detail: Detail{LastText: "a ``` b <sub>x"}, RunReturn: true, TranscriptURL: "http://av.test/sessions/" + oldSession, Language: "nl"},
 			"🤖 Teruggegeven\nreason: " + protocol.Heading("reason_no_handoff", "nl") + "\nsession: " + oldSession +
 				"\ntranscript: http://av.test/sessions/" + oldSession +
-				"\n\n```\na ''' b &lt;sub&gt;x\n```\n\n<sub>session " + oldSession + "</sub>",
+				"\n\n```\nlaatste tekst: a ''' b &lt;sub&gt;x\ngit status: niet te lezen\nlaatste commit: niet te lezen\n```\n\n<sub>session " + oldSession + "</sub>",
 		},
 	}
 	for _, tc := range cases {
@@ -3803,6 +3803,145 @@ func TestPromptCarriesAssignment(t *testing.T) {
 	})
 }
 
+func TestApplyStartStoresCause(t *testing.T) {
+	h := newHarness(t)
+	a := startAction()
+	a.Cause = "reason_pr_red"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 || rows[0].Cause != "reason_pr_red" {
+		t.Errorf("rows = %+v, want one with cause reason_pr_red", rows)
+	}
+}
+
+// meterWorkplace is a fakeWorkplace that is also a GitMeter, as the kenn-forge adapter is.
+type meterWorkplace struct {
+	*fakeWorkplace
+	stand workplace.GitStand
+	err   error
+	calls int
+}
+
+func (m *meterWorkplace) Dirty(context.Context, string) (bool, error) { return false, nil }
+func (m *meterWorkplace) Unpushed(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+func (m *meterWorkplace) Stand(context.Context, string) (workplace.GitStand, error) {
+	m.calls++
+	return m.stand, m.err
+}
+
+func useMeter(h *harness, m *meterWorkplace) {
+	m.fakeWorkplace = h.wp
+	h.env.Workplace = func(repo, node, profile string) workplace.Workplace { return m }
+}
+
+func lastBody(t *testing.T, h *harness) string {
+	t.Helper()
+	b := h.poster(applyRepo).bodies
+	if len(b) != 1 {
+		t.Fatalf("posted %d comments, want 1", len(b))
+	}
+	return b[0]
+}
+
+func detailReturn(id int64) Action {
+	a := returnRun(id)
+	a.RunReturn = true
+	return a
+}
+
+func TestApplyReturnedReadsGitStand(t *testing.T) {
+	h := newHarness(t)
+	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Added: 1, Measured: true, LastCommit: "abc1234 feat: x"}}
+	useMeter(h, m)
+	id := h.seedOn(t, "node-a", "mac", "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{detailReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	body := lastBody(t, h)
+	if !strings.Contains(body, "3 gewijzigd, 1 nieuw") || !strings.Contains(body, "abc1234 feat: x") {
+		t.Errorf("body = %q", body)
+	}
+}
+
+func TestApplyReturnedGitErrorPostsAnyway(t *testing.T) {
+	h := newHarness(t)
+	m := &meterWorkplace{err: errors.New("serve down")}
+	useMeter(h, m)
+	id := h.seedOn(t, "node-a", "mac", "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{detailReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if body := lastBody(t, h); !strings.Contains(body, "git status: niet te lezen") {
+		t.Errorf("body = %q", body)
+	}
+	if !strings.Contains(h.out.String(), "serve down") {
+		t.Errorf("log = %q, want the error", h.out.String())
+	}
+}
+
+func TestApplyReturnedNoRunReturnReadsNoGit(t *testing.T) {
+	h := newHarness(t)
+	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Measured: true}}
+	useMeter(h, m)
+	id := h.seedOn(t, "node-a", "mac", "ws-1", "key-1")
+	a := returnRun(id)
+	a.Reason = "reason_state_lost"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if m.calls != 0 || strings.Contains(lastBody(t, h), "git status") {
+		t.Errorf("Stand called %d times, body %q", m.calls, lastBody(t, h))
+	}
+}
+
+func TestApplyReturnedGoneReadsNoGit(t *testing.T) {
+	h := newHarness(t)
+	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Measured: true}}
+	useMeter(h, m)
+	a := detailReturn(h.seedOn(t, "node-a", "mac", "ws-1", "key-1"))
+	a.Detail.Gone = true
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if m.calls != 0 || !strings.Contains(lastBody(t, h), "git status: niet te lezen") {
+		t.Errorf("Stand called %d times, body %q", m.calls, lastBody(t, h))
+	}
+}
+
+func TestApplyReturnedSelfReadsGitStandViaEnvRun(t *testing.T) {
+	h := newHarness(t)
+	// A meter that is ErrNotMeasurable on self, as the adapter is: self must not ask it.
+	m := &meterWorkplace{err: workplace.ErrNotMeasurable}
+	useMeter(h, m)
+	var cmds []string
+	h.env.Run = func(_ context.Context, _ time.Duration, name string, args ...string) (string, int, error) {
+		cmds = append(cmds, name+" "+strings.Join(args, " "))
+		switch {
+		case slices.Contains(args, "status"):
+			return " M a\n M b\n M c\nA  d\n", 0, nil
+		case slices.Contains(args, "log"):
+			return "def5678 fix: y\n", 0, nil
+		}
+		return "", 0, nil
+	}
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{detailReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	body := lastBody(t, h)
+	if !strings.Contains(body, "3 gewijzigd, 1 nieuw") || !strings.Contains(body, "def5678 fix: y") {
+		t.Errorf("body = %q", body)
+	}
+	if m.calls != 0 || len(cmds) == 0 || !strings.Contains(cmds[0], "-C /work/ws-1") {
+		t.Errorf("Stand calls %d, cmds %q", m.calls, cmds)
+	}
+}
+
 func investigateAction() Action {
 	return Action{
 		Kind: KindStart, Repo: applyRepo, Issue: 7, Mode: "start", Trigger: triggerInvestigate,
@@ -3965,14 +4104,14 @@ func TestInvestigateMeasuredAtStart(t *testing.T) {
 	}
 }
 
-type meterWorkplace struct {
+type measureWorkplace struct {
 	*fakeWorkplace
 	dirty, unpushed bool
 	err             error
 }
 
-func (m meterWorkplace) Dirty(context.Context, string) (bool, error) { return m.dirty, m.err }
-func (m meterWorkplace) Unpushed(context.Context, string, string) (bool, error) {
+func (m measureWorkplace) Dirty(context.Context, string) (bool, error) { return m.dirty, m.err }
+func (m measureWorkplace) Unpushed(context.Context, string, string) (bool, error) {
 	return m.unpushed, m.err
 }
 
@@ -3990,7 +4129,7 @@ func TestInvestigateMeasuredOnNode(t *testing.T) {
 			t.Errorf("%s: git ran on the controller for a node run", tc.name)
 			return "", 0, nil
 		}
-		mw := meterWorkplace{fakeWorkplace: h.wp, dirty: true, unpushed: false, err: tc.err}
+		mw := measureWorkplace{fakeWorkplace: h.wp, dirty: true, unpushed: false, err: tc.err}
 		h.env.Workplace = func(string, string, string) workplace.Workplace { return mw }
 		a := investigateAction()
 		a.Node = "n1"
@@ -4043,4 +4182,8 @@ func TestInvestigatePrepareFailsSpendsKey(t *testing.T) {
 	if res, err := Apply(context.Background(), h.env, []Action{a}); err != nil || res.Started != 0 || len(h.wp.spawned) != 0 {
 		t.Errorf("third Apply = %+v, %v; want the spent key to start nothing", res, err)
 	}
+}
+
+func (m measureWorkplace) Stand(context.Context, string) (workplace.GitStand, error) {
+	return workplace.GitStand{}, workplace.ErrNotMeasurable
 }

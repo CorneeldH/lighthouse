@@ -72,8 +72,9 @@ type Env struct {
 	// pusher's environment. nil runs git fetch.
 	Fetch func(ctx context.Context, worktree, sha string, env []string) error
 	// Run runs git on this host: the measurement of an investigation run on self (Dirty and
-	// Unpushed on the worktree path), where the workplace has no GitMeter that answers. nil is
-	// no measurement on self.
+	// Unpushed on the worktree path), where the workplace has no GitMeter that answers, and the git
+	// stand of a Returned on self. nil is no measurement on self (the stand then uses
+	// workplace.ExecRunner).
 	Run workplace.Runner
 	// RepoDir is the checkout of the controller of repo, where git ls-remote asks origin for the
 	// sha of a branch at the start of an investigation run; nil or "" is no remote measurement.
@@ -168,8 +169,8 @@ func (ap applier) logf(format string, args ...any) {
 	_, _ = fmt.Fprintf(ap.log, format+"\n", args...)
 }
 
-// oneLine flattens s for a log line or a comment field.
-func oneLine(s string) string {
+// logLine flattens s for a log line or a comment field.
+func logLine(s string) string {
 	return strings.ReplaceAll(strings.TrimSpace(s), "\n", "; ")
 }
 
@@ -190,7 +191,8 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
 		// A Returned that awaits its investigation (decide judged it) sets neither label nor
 		// status: the issue stays in Controller until the investigation decides.
-		body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, a.Detail, a.Language)
+		body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
+			RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language)
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 			return fmt.Errorf("post: %w", err)
 		}
@@ -251,7 +253,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		// A stranded handoff or question: post the body again and leave the run open. A failed
 		// post is a deferral, so the next tick gathers and reposts; it is no action error.
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, a.Body); err != nil {
-			res.postpone(a, fmt.Sprintf("repost run %d: %s", a.RunID, oneLine(err.Error())))
+			res.postpone(a, fmt.Sprintf("repost run %d: %s", a.RunID, logLine(err.Error())))
 		}
 		return nil
 	case KindPush:
@@ -313,7 +315,7 @@ func (ap applier) merge(ctx context.Context, a Action, res *Result) error {
 		if err := runs.NoteMergeFailed(ctx, ap.env.DB, a.RunID, a.HeadSHA, refused.Message); err != nil {
 			return err
 		}
-		ap.logf("%s#%d: merge of PR #%d refused: %s", a.Repo, a.Issue, a.PR, oneLine(refused.Message))
+		ap.logf("%s#%d: merge of PR #%d refused: %s", a.Repo, a.Issue, a.PR, logLine(refused.Message))
 		return nil
 	case err != nil:
 		return fmt.Errorf("merge: %w", err)
@@ -489,6 +491,51 @@ func (ap applier) release(ctx context.Context, a Action) error {
 	return nil
 }
 
+// gitStand is the git stand of the open run of a, for the detail of a Returned. nil when the
+// return is no run outcome, the workspace is gone, the run has no workspace, or git could not be
+// asked (one log line; a failed read never stops the post). A run on a node asks the GitMeter of
+// its workplace; a run on self reads the workspace path with Env.Run.
+func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand {
+	if !a.RunReturn || a.Detail.Gone || a.RunID == 0 {
+		return nil
+	}
+	fail := func(err error) *workplace.GitStand {
+		ap.logf("%s#%d: git stand of run %d: %s", a.Repo, a.Issue, a.RunID, logLine(err.Error()))
+		return nil
+	}
+	open, err := runs.Open(ctx, ap.env.DB, a.Repo)
+	if err != nil {
+		return fail(err)
+	}
+	i := slices.IndexFunc(open, func(r runs.OpenRun) bool { return r.ID == a.RunID })
+	if i < 0 || open[i].WorkspaceID == "" {
+		return nil
+	}
+	r := open[i]
+	w := ap.env.Workplace(a.Repo, r.Node, r.Profile)
+	var st workplace.GitStand
+	if r.Node != "" {
+		g, ok := w.(workplace.GitMeter)
+		if !ok {
+			return nil
+		}
+		st, err = g.Stand(ctx, r.WorkspaceID)
+	} else {
+		var ws workplace.Workspace
+		if ws, err = w.Lookup(ctx, r.WorkspaceID); err == nil {
+			run := ap.env.Run
+			if run == nil {
+				run = workplace.ExecRunner()
+			}
+			st, err = workplace.ReadGitStand(ctx, run, ws.Path)
+		}
+	}
+	if err != nil {
+		return fail(err)
+	}
+	return &st
+}
+
 // propose is the assignment proposed for the trajectory of a start: the merged experiment of all
 // served repos (standard for a repo that does not declare it), the variants it has used so far, and the draw of the trajectory. A note (a
 // conflict between declarations) is logged. Take decides: a trajectory that has an assignment
@@ -595,7 +642,7 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	claim := runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Trigger: trigger,
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: profile,
-		Node: a.Node, Branch: a.Branch, Now: now,
+		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
 	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
 	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
@@ -683,14 +730,14 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		res.Started++
 		ap.resumedMarker(a)
 		if err != nil {
-			ap.logf("%s#%d: launch of run %d uncertain: %s", a.Repo, a.Issue, run.ID, oneLine(err.Error()))
+			ap.logf("%s#%d: launch of run %d uncertain: %s", a.Repo, a.Issue, run.ID, logLine(err.Error()))
 		}
 	case workplace.NotAccepted:
 		// An error means the run could not be closed: an open run without an agent.
 		if err != nil {
 			return err
 		}
-		ap.logf("%s#%d: launch of run %d not accepted: %s", a.Repo, a.Issue, run.ID, oneLine(reason))
+		ap.logf("%s#%d: launch of run %d not accepted: %s", a.Repo, a.Issue, run.ID, logLine(reason))
 		// The second attempt of a usage resume posts no header: a Returned now would outlast its agent.
 		res.NotAccepted = append(res.NotAccepted, fmt.Sprintf("%s#%d", a.Repo, a.Issue))
 		if a.Trigger != triggerUsage || a.Attempt > 1 {
@@ -1284,4 +1331,8 @@ func (g pathGit) Dirty(ctx context.Context, _ string) (bool, error) {
 
 func (g pathGit) Unpushed(ctx context.Context, _, mergedHead string) (bool, error) {
 	return workplace.Unpushed(ctx, g.run, g.path, mergedHead)
+}
+
+func (g pathGit) Stand(ctx context.Context, _ string) (workplace.GitStand, error) {
+	return workplace.ReadGitStand(ctx, g.run, g.path)
 }

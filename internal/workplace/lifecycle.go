@@ -345,6 +345,10 @@ func (l localGit) Unpushed(ctx context.Context, _, mergedHead string) (bool, err
 	return Unpushed(ctx, l.run, l.path, mergedHead)
 }
 
+func (l localGit) Stand(ctx context.Context, _ string) (GitStand, error) {
+	return ReadGitStand(ctx, l.run, l.path)
+}
+
 // orphanKeepReason is why a workspace whose worktree directory is gone must stay, or "" when
 // nothing is lost by removing it: its PR merged, or its branch is nowhere (not in the clone, not
 // on origin). A missing directory has nothing uncommitted, and git cannot measure it anyway.

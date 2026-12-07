@@ -187,10 +187,23 @@ func TestGitReportsDirtyAndUnpushed(t *testing.T) {
 			ws := clone(t, bare)
 			c.setup(t, ws)
 			f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
-			if got := gitState(t, f, "ws-1", ""); got != c.want {
+			got := gitState(t, f, "ws-1", "")
+			got.Modified, got.Added, got.Deleted, got.Untracked, got.LastCommit, got.Measured = 0, 0, 0, 0, "", false
+			if got != c.want {
 				t.Errorf("git = %+v, want %+v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestGitRouteReturnsStand(t *testing.T) {
+	bare, _ := origin(t)
+	ws := clone(t, bare)
+	writeFile(t, ws, "new.txt", "x\n")
+	f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
+	got := gitState(t, f, "ws-1", "")
+	if !got.Measured || got.Untracked != 1 || got.Modified != 0 || got.LastCommit == "" {
+		t.Errorf("git = %+v, want measured with one untracked file and a last commit", got)
 	}
 }
 

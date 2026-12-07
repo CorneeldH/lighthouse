@@ -602,6 +602,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		DB:           db,
 		Forge:        func(slug string) forge.Forge { return forges[slug] },
 		Workplace:    func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
+		Run:          env.runner(),
 		MCPConfig:    func(profile string) string { return cfg.Profiles[profile].MCPConfig },
 		ScheduledJob: scheduledJob(env, db, cfg, forges, repos),
 		Remote:       scheduledRemote(env, dir, repos),
@@ -621,7 +622,6 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		TokenEnv:       func(slug string) string { return tokenEnvName(repos[slug]) },
 		TokenEnvs:      tokenEnvs(cfg),
 		StartPusher:    env.startPusher(dir),
-		Run:            env.runner(),
 		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
 	}, actions)

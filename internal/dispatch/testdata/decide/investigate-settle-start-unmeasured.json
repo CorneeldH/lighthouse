@@ -174,7 +174,8 @@
       "session_id": "22222222-2222-4333-8444-555555555555",
       "reason": "reason_investigate_wrote",
       "language": "nl",
-      "end": true
+      "end": true,
+      "run_return": true
     }
   ]
 }

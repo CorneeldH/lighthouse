@@ -137,6 +137,10 @@
       "reason": "reason_silent_forge",
       "stop": true,
       "language": "nl",
+      "detail": {
+        "text_unreadable": true
+      },
+      "run_return": true,
       "await_investigation": true
     }
   ]

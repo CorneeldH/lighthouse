@@ -1625,6 +1625,22 @@ func TestDecideUsageParkMarkerGone(t *testing.T) {
 	}
 }
 
+// A resumed run keeps the cause of the run it continues: the resume of a fix-pr run parked on the
+// usage limit must still say why the run was started.
+func TestDecideUsageResumeKeepsCause(t *testing.T) {
+	in := loadInput(t, "usage-resume")
+	in.Repos[0].History[0].Cause = "reason_pr_conflict"
+	var resume []Action
+	for _, a := range Decide(in) {
+		if a.Kind == KindResume {
+			resume = append(resume, a)
+		}
+	}
+	if len(resume) != 1 || resume[0].Cause != "reason_pr_conflict" {
+		t.Errorf("resume = %+v, want one resume with Cause reason_pr_conflict", resume)
+	}
+}
+
 // pushedInput is the base of the tests of a manual push (spec §4): the pusher's Vraag 70 is the
 // last turn, nobody answered it, push row 9 of the handoff in comment 63 closed on it as a
 // question, and Prepare found origin holding the Vraag's sha (PushedQuestion 70).

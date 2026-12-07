@@ -175,3 +175,7 @@ func TestTickMeasuresInvestigationAfterComments(t *testing.T) {
 		t.Errorf("runs = %+v, want the investigation closed as returned", rows)
 	}
 }
+
+func (m nodeMeter) Stand(context.Context, string) (workplace.GitStand, error) {
+	return workplace.GitStand{}, workplace.ErrNotMeasurable
+}

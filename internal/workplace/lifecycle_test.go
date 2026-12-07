@@ -1063,6 +1063,13 @@ func (m *meterWP) Unpushed(_ context.Context, id, mergedHead string) (bool, erro
 	return m.unpushed, m.unpushedErr
 }
 
+func (m *meterWP) Stand(_ context.Context, id string) (GitStand, error) {
+	if id != "w1" {
+		return GitStand{}, fmt.Errorf("unexpected workspace %q", id)
+	}
+	return GitStand{}, nil
+}
+
 // On a node Cleanup takes the steps of self: it stops the own session, then measures git through
 // the GitMeter, never with the local runner.
 func TestCleanupOnNodeRunsSameStepsAsSelf(t *testing.T) {
