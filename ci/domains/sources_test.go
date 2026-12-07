@@ -127,6 +127,9 @@ var exemptions = []exemption{
 	{exact: []string{"internal/repoconfig/repoconfig_test.go"}, strip: []string{"docs/"}},
 	// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
 	{exact: []string{"internal/cli/tick_versions.go"}, strip: []string{"docs/"}},
+	// docs/architecture and docs/developer/areas are fixture paths and doc paths inside test strings,
+	// never read from this repo.
+	{prefix: "internal/architecture/", strip: []string{"docs/"}},
 	// docs/... are map documents and changelog.d is the fragment directory of the target repo of
 	// the job (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapplanned/", strip: []string{"docs/", "changelog.d"}},
