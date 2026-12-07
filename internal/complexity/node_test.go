@@ -155,13 +155,9 @@ func TestMeasureNodeWithoutPinnedPlugin(t *testing.T) {
 			if strings.Contains(joined, "--plugin") || strings.Contains(joined, "sonarjs") {
 				t.Errorf("argv has sonarjs: %v", calls[0].argv)
 			}
-			if len(scores) != 1 || scores[0].Axis != Cyclomatic || scores[0].File != "a.ts" {
-				t.Errorf("scores = %+v", scores)
-			}
-			for _, s := range scores {
-				if s.Axis != Cyclomatic {
-					t.Errorf("cognitive score without plugin: %+v", s)
-				}
+			want := []Score{{Lang: LangNode, File: "a.ts", Line: 2, Func: "f", Axis: Cyclomatic, Score: 12}}
+			if !reflect.DeepEqual(scores, want) {
+				t.Errorf("scores = %+v, want only the cyclomatic %+v", scores, want)
 			}
 		})
 	}
