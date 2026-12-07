@@ -70,7 +70,9 @@ gepind in `go.mod`. Er draait geen golangci-lint-pass (keuze Corneel). De redene
   geen `//nolint`. Wel lezen ze zelf `//gocyclo:ignore` en `//gocognit:ignore` uit de doc-comment
   van een functie. Daarom parst `lighthouse complexity` de bestanden zonder comments
   (`go/parser` zonder `parser.ParseComments`), zodat ook die directives geen effect hebben.
-- De libraries parsen elk `.go`-bestand dat git volgt, ongeacht build-tags. Bestanden achter `e2e`
+- De libraries parsen elk `.go`-bestand dat git volgt, plus elk nieuw `.go`-bestand dat git niet
+  negeert (`git ls-files --cached --others --exclude-standard`), ongeacht build-tags. Een bestand
+  dat een agent schreef zonder `git add` telt dus ook mee. Bestanden achter `e2e`
   of `canary` tellen dus mee, en er is geen sleutel voor tags nodig. Een pad met een segment
   `testdata`, `vendor` of `node_modules` telt niet mee, net als bij de Go-toolchain en
   `importcheck`. Vendored code is niet van de adopter, en testdata wordt nooit gebouwd; daar staan

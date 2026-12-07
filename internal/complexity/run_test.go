@@ -254,8 +254,10 @@ func TestRunDefaultGoMeasure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "untracked.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
+	for name, content := range map[string]string{"untracked.go": src, "ignored.go": src, ".gitignore": "ignored.go\n"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, args := range [][]string{{"init", "-q"}, {"add", "a.go"}} {
 		cmd := exec.Command("git", args...)
@@ -265,8 +267,9 @@ func TestRunDefaultGoMeasure(t *testing.T) {
 		}
 	}
 	code, out, errb := judge(t, root, Options{Langs: []Lang{LangGo}}, Run)
-	if code != 1 || !hasLine(out, "a.go:3: hard-cyclomatic F — cyclomatic 22 > 20") || strings.Contains(out, "untracked.go") {
-		t.Errorf("exit %d, stdout %q, stderr %q; want 1 with only the tracked a.go", code, out, errb)
+	if code != 1 || !hasLine(out, "a.go:3: hard-cyclomatic F — cyclomatic 22 > 20") ||
+		!hasLine(out, "untracked.go:3: hard-cyclomatic F — cyclomatic 22 > 20") || strings.Contains(out, "ignored.go") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 1 with the tracked a.go and the new untracked.go, not the ignored ignored.go", code, out, errb)
 	}
 }
 

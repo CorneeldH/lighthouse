@@ -164,9 +164,10 @@ var defaultMeasure = map[Lang]func(root string, env Env) ([]Score, []UncheckedEr
 	LangNode: measureNodeRepo,
 }
 
-// measureGoRepo measures the Go files git tracks in root.
+// measureGoRepo measures the Go files git tracks in root, and the new files git does not
+// ignore: an agent that wrote a file without `git add` is measured too.
 func measureGoRepo(root string, env Env) ([]Score, []UncheckedError, error) {
-	stdout, stderr, code, err := env.Exec(root, []string{"git", "ls-files", "-z"}, nil)
+	stdout, stderr, code, err := env.Exec(root, []string{"git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"}, nil)
 	if err == nil && code != 0 {
 		err = fmt.Errorf("exit %d: %s", code, firstLine(stderr))
 	}

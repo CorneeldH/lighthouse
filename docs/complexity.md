@@ -123,7 +123,8 @@ zou de grens ongemerkt verbergen. Daarom meet `lighthouse complexity` buiten gol
 
 Wat wel telt:
 
-- Go: alle `.go`-bestanden die git volgt, ook testcode en bestanden achter een build-tag.
+- Go: alle `.go`-bestanden die git volgt, plus nieuwe `.go`-bestanden die git niet negeert (ook
+  zonder `git add`), ook testcode en bestanden achter een build-tag.
 - Go: niet een pad met een segment `testdata`, `node_modules` of `vendor`.
 
 ## Node: eslint en de plugin
