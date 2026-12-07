@@ -1,0 +1,167 @@
+package architecture
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func loadFixture(t *testing.T, files map[string]string) *Repo {
+	t.Helper()
+	root := fixtureRepo(t, files)
+	r, err := Load(root, Config{Dir: "docs/architecture", AreasDir: "docs/areas"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func pkgByDir(t *testing.T, r *Repo, dir string) Package {
+	t.Helper()
+	for _, p := range r.Packages {
+		if p.Dir == dir {
+			return p
+		}
+	}
+	t.Fatalf("package %q not in %v", dir, r.Packages)
+	return Package{}
+}
+
+func TestReadConfigOff(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"lighthouse.toml": "[project]\nlanguage = \"en\"\n"})
+	cfg, err := ReadConfig(root)
+	if err != nil || cfg != (Config{}) {
+		t.Fatalf("got %+v, %v", cfg, err)
+	}
+	cfg, err = ReadConfig(t.TempDir())
+	if err != nil || cfg != (Config{}) {
+		t.Fatalf("missing file: got %+v, %v", cfg, err)
+	}
+}
+
+func TestReadConfigSet(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"lighthouse.toml": "[paths]\narchitecture = \"docs/architecture\"\nareas = \"docs/areas\"\n"})
+	cfg, err := ReadConfig(root)
+	if err != nil || cfg != (Config{Dir: "docs/architecture", AreasDir: "docs/areas"}) {
+		t.Fatalf("got %+v, %v", cfg, err)
+	}
+}
+
+func TestReadConfigUnparsable(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"lighthouse.toml": "[paths\n"})
+	if _, err := ReadConfig(root); err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+func TestLoadPackages(t *testing.T) {
+	r := loadFixture(t, map[string]string{
+		"go.mod":          fixtureGoMod,
+		"a/a.go":          "// Package a does A.\npackage a\n",
+		"b/b.go":          "package b\n\nimport (\n\t_ \"fmt\"\n\t_ \"example.com/fx/a\"\n)\n",
+		"b/b_test.go":     "package b\n\nimport _ \"example.com/fx/c\"\n",
+		"c/c.go":          "package c\n",
+		"docs/areas/x.md": "# x\n",
+	})
+	var dirs []string
+	for _, p := range r.Packages {
+		dirs = append(dirs, p.Dir)
+	}
+	if !reflect.DeepEqual(dirs, []string{"a", "b", "c"}) {
+		t.Fatalf("dirs = %v", dirs)
+	}
+	if got := pkgByDir(t, r, "b").Imports; !reflect.DeepEqual(got, []string{"a"}) {
+		t.Fatalf("imports = %v", got)
+	}
+	if got := pkgByDir(t, r, "a"); got.Doc != "Package a does A." || got.FirstFile != "a/a.go" {
+		t.Fatalf("a = %+v", got)
+	}
+	if !reflect.DeepEqual(r.Areas, []string{"x"}) {
+		t.Fatalf("areas = %v", r.Areas)
+	}
+	if !r.HasPath("a/a.go") {
+		t.Fatal("tracked missing a/a.go")
+	}
+}
+
+func TestLoadPackagesE2ETag(t *testing.T) {
+	r := loadFixture(t, map[string]string{
+		"go.mod":          fixtureGoMod,
+		"t/t_test.go":     "//go:build e2e\n\n// Package t is the e2e suite.\npackage t\n",
+		"docs/areas/x.md": "# x\n",
+	})
+	if got := pkgByDir(t, r, "t").Doc; got != "Package t is the e2e suite." {
+		t.Fatalf("doc = %q", got)
+	}
+}
+
+func TestListPackagesTestOnlyDoc(t *testing.T) {
+	r := loadFixture(t, map[string]string{
+		"go.mod":          fixtureGoMod,
+		"x/x_test.go":     "// Package x tests X.\npackage x\n",
+		"y/y_test.go":     "package y\n",
+		"docs/areas/x.md": "# x\n",
+	})
+	if got := pkgByDir(t, r, "x").Doc; got != "Package x tests X." {
+		t.Fatalf("x doc = %q", got)
+	}
+	y := pkgByDir(t, r, "y")
+	if y.Doc != "" || y.FirstFile != "y/y_test.go" {
+		t.Fatalf("y = %+v", y)
+	}
+}
+
+func TestLoadSkills(t *testing.T) {
+	r := loadFixture(t, map[string]string{
+		"go.mod":                               fixtureGoMod,
+		"pack/core/skills/one/SKILL.md":        "---\nname: one\ndescription: 'Does one. More.'\n---\nbody\n",
+		"pack/core/skills/two/claude/SKILL.md": "---\nname: two\ndescription: >\n  Does two\n  across lines. More.\n---\n",
+		"pack/core/skills/two/agents/SKILL.md": "---\nname: two\ndescription: other\n---\n",
+		"pack/core/skills/three/notes.md":      "notes\n",
+		"docs/areas/x.md":                      "# x\n",
+	})
+	by := map[string]Skill{}
+	for _, s := range r.Skills {
+		by[s.Dir] = s
+	}
+	if len(r.Skills) != 3 {
+		t.Fatalf("skills = %+v", r.Skills)
+	}
+	if one := by["pack/core/skills/one"]; one.Doc != "Does one." || one.Source != "pack/core/skills/one/SKILL.md" {
+		t.Fatalf("one = %+v", one)
+	}
+	two := by["pack/core/skills/two"]
+	if !strings.HasSuffix(two.Source, "claude/SKILL.md") || two.Doc != "Does two across lines." {
+		t.Fatalf("two = %+v", two)
+	}
+	if three := by["pack/core/skills/three"]; three.Source != "" || three.Doc != "" {
+		t.Fatalf("three = %+v", three)
+	}
+}
+
+func TestLoadGoListFails(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{
+		"go.mod":          fixtureGoMod,
+		"a/a.go":          "packag a\n",
+		"docs/areas/x.md": "# x\n",
+	})
+	if _, err := Load(root, Config{Dir: "docs/architecture", AreasDir: "docs/areas"}); err == nil {
+		t.Fatal("want an error from go list")
+	}
+}
+
+func TestLoadAreasDirEmpty(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"go.mod": fixtureGoMod, "a/a.go": "package a\n"})
+	if _, err := Load(root, Config{Dir: "docs/architecture"}); err == nil {
+		t.Fatal("want an error without AreasDir")
+	}
+}
+
+func TestHasPath(t *testing.T) {
+	r := &Repo{Tracked: []string{"docs/x.md"}}
+	for p, want := range map[string]bool{"docs": true, "docs/": true, "docs/x.md": true, "doc": false, "docs/x": false} {
+		if got := r.HasPath(p); got != want {
+			t.Errorf("HasPath(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
