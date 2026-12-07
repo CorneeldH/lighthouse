@@ -679,8 +679,47 @@ func orphan(history []runs.Row, hs []parsed, base Action) (Action, bool) {
 // for; settle starts nothing itself. An investigation run (trigger investigate) skips all of that
 // but its own Returned: it closes by investigateOutcome.
 func settle(in Input, repo RepoInput, it Item, row runs.Row, hs []parsed, base Action) (Action, bool, *fixPRStart) {
-	var done, question, returned, pushReturned, repaired bool
-	var handoff, asked, investigated *parsed
+	sc := scanRun(repo, row, hs)
+	c := newRunCtx(in, repo, it, row, base)
+	c.handoff = sc.handoff != nil
+	if row.Trigger == triggerInvestigate {
+		// An investigation run has its own close (spec §B3): before the Handoff rule below, which
+		// would close it without the measure.
+		if sc.returned {
+			return c.closedReturned(), true, nil
+		}
+		c.investigated = sc.investigated
+		a, ok := c.investigateOutcome()
+		return a, ok, nil
+	}
+	switch {
+	case sc.done:
+		return c.closed(runs.Done), true, nil
+	case sc.handoff != nil && !endsChain(repo, it.Issue, sc.handoff.Header):
+		return c.closed(runs.Handoff), true, nil
+	case sc.question:
+		a := c.closed(runs.Question)
+		a.EventRef, a.EventAt = strconv.FormatInt(sc.asked.Comment.ID, 10), sc.asked.Time
+		return a, true, nil
+	case sc.repaired:
+		return c.closed(runs.Handoff), true, nil
+	case sc.pushReturned:
+		return c.closed(runs.Returned), true, nil
+	case sc.returned:
+		return c.closedReturned(), true, nil
+	}
+	return c.outcome()
+}
+
+// runScan is what the protocol comments from the start of one run row say (settle).
+type runScan struct {
+	done, question, returned, pushReturned, repaired bool
+	handoff, asked, investigated                     *parsed
+}
+
+// scanRun reads the protocol comments hs from the start of row on.
+func scanRun(repo RepoInput, row runs.Row, hs []parsed) runScan {
+	var sc runScan
 	for i, p := range hs {
 		if p.Time.Before(row.StartedAt) {
 			continue
@@ -688,59 +727,36 @@ func settle(in Input, repo RepoInput, it Item, row runs.Row, hs []parsed, base A
 		ofRun := p.Header.Session != "" && p.Header.Session == row.SessionID
 		switch p.Header.Kind {
 		case protocol.KindDone:
-			done = done || ofRun
+			sc.done = sc.done || ofRun
 		case protocol.KindQuestion:
-			// A push row has no session; the pusher's own Vraag carries none and a sha.
-			if ofRun || isPush(row) && pusherQuestion(p.Header) {
-				question = true
-				if asked == nil {
-					asked = &hs[i]
-				}
-			}
+			sc.noteQuestion(row, p, ofRun, &hs[i])
 		case protocol.KindReturned:
-			returned = returned || ofRun
+			sc.returned = sc.returned || ofRun
 			// A push row has no session; the pusher's own Returned carries none either.
-			pushReturned = pushReturned || isPush(row) && p.Header.Session == ""
+			sc.pushReturned = sc.pushReturned || isPush(row) && p.Header.Session == ""
 		case protocol.KindRepair:
 			// The pusher's own Herstel: no session, and only the token's own login counts.
-			repaired = repaired || isPush(row) && pusherRepair(p.Header) && p.Comment.Author == repo.Snapshot.TokenLogin
+			sc.repaired = sc.repaired || isPush(row) && pusherRepair(p.Header) && p.Comment.Author == repo.Snapshot.TokenLogin
 		case protocol.KindHandoff:
-			handoff = &hs[i]
+			sc.handoff = &hs[i]
 		case protocol.KindInvestigated:
-			if ofRun && investigated == nil {
-				investigated = &hs[i]
+			if ofRun && sc.investigated == nil {
+				sc.investigated = &hs[i]
 			}
 		}
 	}
-	c := newRunCtx(in, repo, it, row, base)
-	c.handoff = handoff != nil
-	if row.Trigger == triggerInvestigate {
-		// An investigation run has its own close (spec §B3): before the Handoff rule below, which
-		// would close it without the measure.
-		if returned {
-			return c.closedReturned(), true, nil
+	return sc
+}
+
+// noteQuestion records a Question comment p (at) of row.
+func (sc *runScan) noteQuestion(row runs.Row, p parsed, ofRun bool, at *parsed) {
+	// A push row has no session; the pusher's own Vraag carries none and a sha.
+	if ofRun || isPush(row) && pusherQuestion(p.Header) {
+		sc.question = true
+		if sc.asked == nil {
+			sc.asked = at
 		}
-		c.investigated = investigated
-		a, ok := c.investigateOutcome()
-		return a, ok, nil
 	}
-	switch {
-	case done:
-		return c.closed(runs.Done), true, nil
-	case handoff != nil && !endsChain(repo, it.Issue, handoff.Header):
-		return c.closed(runs.Handoff), true, nil
-	case question:
-		a := c.closed(runs.Question)
-		a.EventRef, a.EventAt = strconv.FormatInt(asked.Comment.ID, 10), asked.Time
-		return a, true, nil
-	case repaired:
-		return c.closed(runs.Handoff), true, nil
-	case pushReturned:
-		return c.closed(runs.Returned), true, nil
-	case returned:
-		return c.closedReturned(), true, nil
-	}
-	return c.outcome()
 }
 
 // closedReturned closes a run on its own Returned, which an earlier tick posted when its stop or
@@ -2062,59 +2078,78 @@ func (c issueCtx) answerToController(q *parsed, ans Comment) (planned, bool) {
 	kind, _, _ := strings.Cut(restart, ":")
 	switch kind {
 	case "handoff":
-		id, ok := triggerComment(restart)
-		i := slices.IndexFunc(c.hs, func(p parsed) bool { return p.Comment.ID == id && p.Header.Kind == protocol.KindHandoff })
-		if !ok || i < 0 {
-			return gone, true
-		}
-		// A push of the Handoff keeps its own key: the pusher reads its target from push:<id>.
-		pushKey := triggerPush + ":" + strconv.FormatInt(id, 10)
-		if c.spent(pushKey) {
-			return planned{}, false
-		}
-		return c.judgeHandoff(&c.hs[i], restart, key, pushKey)
+		return c.answerHandoff(restart, key, gone)
 	case triggerPushAnswer:
-		id, ok := triggerComment(restart)
-		first, found := c.comment(id)
-		if !ok || !found {
-			return gone, true
-		}
-		if c.spent(restart) {
-			// A pushanswer row failed to start: the push of that key again.
-			return c.pushRestart(restart, ans, gone)
-		}
-		var pq *parsed
-		for i := range c.hs {
-			if c.hs[i].Comment.ID < id && pusherQuestion(c.hs[i].Header) {
-				pq = &c.hs[i]
-			}
-		}
-		if pq == nil {
-			return gone, true
-		}
-		p, ok := c.pushAnswer(pq, first)
-		if !ok {
-			return gone, true
-		}
-		return p, true
+		return c.answerPushAnswer(restart, ans, gone)
 	case triggerMerge:
-		pr, head, ok := parseMergeKey(restart)
-		i := slices.IndexFunc(c.it.PRs, func(p forge.PR) bool { return ok && p.Number == pr && p.HeadSHA == head })
-		if i < 0 || !validBranch(c.it.PRs[i].HeadRef) {
-			return gone, true
-		}
-		if !c.repo.WorkflowPush {
-			return c.handsQuestion("reason_pusher_off", "", restart), true
-		}
-		n := c.attemptsOf(restart)
-		if n >= 2 || c.startedSince(restart, at) {
-			return planned{}, false
-		}
-		return c.mergePush(c.it.PRs[i], n+1, at), true
+		return c.answerMerge(restart, at, gone)
 	case triggerPush, triggerPushed:
 		return c.pushRestart(restart, ans, gone)
 	}
-	// The claimed action of a run row (own work): the same command, judged again.
+	return c.answerRow(restart, key, at, gone)
+}
+
+// answerHandoff restarts the Handoff of the restart key: judged again, under start key key.
+func (c issueCtx) answerHandoff(restart, key string, gone planned) (planned, bool) {
+	id, ok := triggerComment(restart)
+	i := slices.IndexFunc(c.hs, func(p parsed) bool { return p.Comment.ID == id && p.Header.Kind == protocol.KindHandoff })
+	if !ok || i < 0 {
+		return gone, true
+	}
+	// A push of the Handoff keeps its own key: the pusher reads its target from push:<id>.
+	pushKey := triggerPush + ":" + strconv.FormatInt(id, 10)
+	if c.spent(pushKey) {
+		return planned{}, false
+	}
+	return c.judgeHandoff(&c.hs[i], restart, key, pushKey)
+}
+
+// answerPushAnswer restarts a pushanswer key: the push again, or the pusher's Vraag answered again.
+func (c issueCtx) answerPushAnswer(restart string, ans Comment, gone planned) (planned, bool) {
+	id, ok := triggerComment(restart)
+	first, found := c.comment(id)
+	if !ok || !found {
+		return gone, true
+	}
+	if c.spent(restart) {
+		// A pushanswer row failed to start: the push of that key again.
+		return c.pushRestart(restart, ans, gone)
+	}
+	var pq *parsed
+	for i := range c.hs {
+		if c.hs[i].Comment.ID < id && pusherQuestion(c.hs[i].Header) {
+			pq = &c.hs[i]
+		}
+	}
+	if pq == nil {
+		return gone, true
+	}
+	p, ok := c.pushAnswer(pq, first)
+	if !ok {
+		return gone, true
+	}
+	return p, true
+}
+
+// answerMerge restarts the merge pusher of a merge key, at most twice.
+func (c issueCtx) answerMerge(restart string, at time.Time, gone planned) (planned, bool) {
+	pr, head, ok := parseMergeKey(restart)
+	i := slices.IndexFunc(c.it.PRs, func(p forge.PR) bool { return ok && p.Number == pr && p.HeadSHA == head })
+	if i < 0 || !validBranch(c.it.PRs[i].HeadRef) {
+		return gone, true
+	}
+	if !c.repo.WorkflowPush {
+		return c.handsQuestion("reason_pusher_off", "", restart), true
+	}
+	n := c.attemptsOf(restart)
+	if n >= 2 || c.startedSince(restart, at) {
+		return planned{}, false
+	}
+	return c.mergePush(c.it.PRs[i], n+1, at), true
+}
+
+// answerRow restarts the claimed action of a run row (own work): the same command, judged again.
+func (c issueCtx) answerRow(restart, key string, at time.Time, gone planned) (planned, bool) {
 	row, found := c.rowOf(restart)
 	if !found {
 		return gone, true
@@ -2440,55 +2475,11 @@ func (c issueCtx) judgeHandoff(p *parsed, restart, startKey, pushKey string) (pl
 		return c.returned("reason_not_allowed", ho.Next), true
 	}
 	j, skip := judgeHandoff(c.repo, c.it.Issue, ho)
-	switch j.Verdict {
-	case VerdictEnd:
-		if c.awaitsPR(p.Time) {
-			return planned{}, false
-		}
-		if pr, ok := c.closedUnmerged(p.Time); ok {
-			return c.returned("reason_pr_closed_unmerged", strconv.Itoa(pr.Number)), true
-		}
-		// The end command closes this issue; its argument never comes from the comment.
-		j.Command = cmdClose + " " + strconv.Itoa(c.it.Issue)
-	case VerdictBrainstorm:
-		return c.returned("reason_needs_brainstorm", ""), true
-	case VerdictInteractive:
-		return c.returned("reason_interactive", ""), true
-	case VerdictRejected:
-		if fields := strings.Fields(ho.Next); len(fields) > 0 && fields[0] == cmdPush {
-			return c.returned("reason_bad_handoff", j.Arg), true
-		}
-		return c.returned("reason_not_allowed", j.Arg), true
-	case VerdictSkillMissing:
-		return c.handsQuestion("reason_skill_missing", j.Arg, restart), true
-	case VerdictPush:
-		if reason := c.pushRefused(p.Header.Session); reason != "" {
-			if reason == "reason_pusher_off" {
-				return c.handsQuestion(reason, pushCommand(ho.Worktree), restart), true
-			}
-			return c.returned(reason, pushCommand(ho.Worktree)), true
-		}
+	if pl, ok, done := c.handoffVerdict(p, ho, &j, restart); done {
+		return pl, ok
 	}
-	if !validBranch(ho.Branch) {
-		return c.returned("reason_bad_handoff", "branch "+ho.Branch), true
-	}
-	if j.Verdict == VerdictPush && ho.Branch == c.repo.DefaultBranch {
-		// The pusher pushes the branch of the work, never the default branch.
-		return c.returned("reason_bad_handoff", "branch "+ho.Branch), true
-	}
-	if ho.When == "night" && !InNight(c.night, c.now) {
-		return c.deferred("night"), true
-	}
-	if !SpecPhase(j.Command) && c.active() {
-		if c.ownParked() {
-			return planned{Action: c.board(KindHold)}, true
-		}
-		a := c.board(KindPark)
-		a.Blockers = c.activeBlockers()
-		return planned{Action: a}, true
-	}
-	if Executing(j.Command) && c.repeatsHandoff(p) {
-		return c.returned("reason_repeat_handoff", ""), true
+	if pl, ok, done := c.handoffGuards(p, ho, j); done {
+		return pl, ok
 	}
 	if j.Verdict == VerdictPush {
 		return c.push(p, ho, pushKey), true
@@ -2500,6 +2491,68 @@ func (c issueCtx) judgeHandoff(p *parsed, restart, startKey, pushKey string) (pl
 	a := c.fresh(triggerHandoff, startKey, j.Command, branch)
 	a.CommentID, a.Native, a.Skip = p.Comment.ID, j.Native, skip
 	return c.planned(a, p.Time), true
+}
+
+// handoffVerdict acts on the verdict of the judged Handoff p; done is false when the handoff
+// goes on to the guards (j.Command may then be set).
+func (c issueCtx) handoffVerdict(p *parsed, ho protocol.Handoff, j *Judgement, restart string) (_ planned, ok, done bool) {
+	switch j.Verdict {
+	case VerdictEnd:
+		if c.awaitsPR(p.Time) {
+			return planned{}, false, true
+		}
+		if pr, ok := c.closedUnmerged(p.Time); ok {
+			return c.returned("reason_pr_closed_unmerged", strconv.Itoa(pr.Number)), true, true
+		}
+		// The end command closes this issue; its argument never comes from the comment.
+		j.Command = cmdClose + " " + strconv.Itoa(c.it.Issue)
+	case VerdictBrainstorm:
+		return c.returned("reason_needs_brainstorm", ""), true, true
+	case VerdictInteractive:
+		return c.returned("reason_interactive", ""), true, true
+	case VerdictRejected:
+		if fields := strings.Fields(ho.Next); len(fields) > 0 && fields[0] == cmdPush {
+			return c.returned("reason_bad_handoff", j.Arg), true, true
+		}
+		return c.returned("reason_not_allowed", j.Arg), true, true
+	case VerdictSkillMissing:
+		return c.handsQuestion("reason_skill_missing", j.Arg, restart), true, true
+	case VerdictPush:
+		if reason := c.pushRefused(p.Header.Session); reason != "" {
+			if reason == "reason_pusher_off" {
+				return c.handsQuestion(reason, pushCommand(ho.Worktree), restart), true, true
+			}
+			return c.returned(reason, pushCommand(ho.Worktree)), true, true
+		}
+	}
+	return planned{}, false, false
+}
+
+// handoffGuards holds back or sends back a Handoff whose verdict let it start: a bad branch, the
+// night, an active blocker, a repeated handoff. done is false when none applies.
+func (c issueCtx) handoffGuards(p *parsed, ho protocol.Handoff, j Judgement) (_ planned, ok, done bool) {
+	if !validBranch(ho.Branch) {
+		return c.returned("reason_bad_handoff", "branch "+ho.Branch), true, true
+	}
+	if j.Verdict == VerdictPush && ho.Branch == c.repo.DefaultBranch {
+		// The pusher pushes the branch of the work, never the default branch.
+		return c.returned("reason_bad_handoff", "branch "+ho.Branch), true, true
+	}
+	if ho.When == "night" && !InNight(c.night, c.now) {
+		return c.deferred("night"), true, true
+	}
+	if !SpecPhase(j.Command) && c.active() {
+		if c.ownParked() {
+			return planned{Action: c.board(KindHold)}, true, true
+		}
+		a := c.board(KindPark)
+		a.Blockers = c.activeBlockers()
+		return planned{Action: a}, true, true
+	}
+	if Executing(j.Command) && c.repeatsHandoff(p) {
+		return c.returned("reason_repeat_handoff", ""), true, true
+	}
+	return planned{}, false, false
 }
 
 // repeatsHandoff reports whether the handoff p is the previous Handoff again, word for word,
