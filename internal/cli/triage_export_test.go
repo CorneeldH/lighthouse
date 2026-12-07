@@ -192,35 +192,49 @@ func TestUnpackTarContainment(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var buf bytes.Buffer
-			tw := tar.NewWriter(&buf)
-			for _, h := range c.entries(outside) {
-				if err := tw.WriteHeader(&h); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := tw.Close(); err != nil {
-				t.Fatal(err)
-			}
+			buf := writeTar(t, c.entries(outside))
 			root, err := os.OpenRoot(rootDir)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = root.Close() }()
-			if err := unpackTar(root, &buf); err == nil {
+			if err := unpackTar(root, buf); err == nil {
 				t.Error("unpackTar: want error")
 			}
-			for _, d := range []string{parent, outside} {
-				ents, _ := os.ReadDir(d)
-				for _, e := range ents {
-					if e.Name() != "root" && e.Name() != "outside" {
-						t.Errorf("created outside root: %s/%s", d, e.Name())
-					}
-				}
-			}
-			if ents, _ := os.ReadDir(outside); len(ents) != 0 {
-				t.Errorf("outside not empty: %v", ents)
-			}
+			requireNothingCreatedOutside(t, parent, outside)
 		})
+	}
+}
+
+// writeTar returns a tar archive that holds the headers, without content.
+func writeTar(t *testing.T, headers []tar.Header) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, h := range headers {
+		if err := tw.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return &buf
+}
+
+// requireNothingCreatedOutside fails when parent holds anything but root and outside, or outside
+// holds anything.
+func requireNothingCreatedOutside(t *testing.T, parent, outside string) {
+	t.Helper()
+	for _, d := range []string{parent, outside} {
+		ents, _ := os.ReadDir(d)
+		for _, e := range ents {
+			if e.Name() != "root" && e.Name() != "outside" {
+				t.Errorf("created outside root: %s/%s", d, e.Name())
+			}
+		}
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Errorf("outside not empty: %v", ents)
 	}
 }
