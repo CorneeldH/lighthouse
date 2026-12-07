@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 // skipOnWindows skips t on native Windows, where the behaviour under test does not exist.
@@ -97,7 +95,6 @@ func registeredHook(t *testing.T, repo, event, matcher, script string) (string, 
 // on exactly one missing tool.
 func toolDir(t *testing.T, bin string, tools []string, drop string, stubs map[string]string) string {
 	t.Helper()
-	stubbin.RequirePOSIX(t, "symlinks to the real tools and bash stub scripts")
 	dir := t.TempDir()
 	for _, tool := range tools {
 		if tool == drop || tool == "lighthouse" {
@@ -108,14 +105,10 @@ func toolDir(t *testing.T, bin string, tools []string, drop string, stubs map[st
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(real, filepath.Join(dir, tool)); err != nil {
-			t.Fatal(err)
-		}
+		linkTool(t, real, filepath.Join(dir, tool+filepath.Ext(real)))
 	}
 	if drop != "lighthouse" {
-		if err := os.Symlink(bin, filepath.Join(dir, "lighthouse")); err != nil {
-			t.Fatal(err)
-		}
+		linkTool(t, bin, filepath.Join(dir, "lighthouse"+filepath.Ext(bin)))
 	}
 	for name, script := range stubs {
 		p := filepath.Join(dir, name)
@@ -127,6 +120,18 @@ func toolDir(t *testing.T, bin string, tools []string, drop string, stubs map[st
 		}
 	}
 	return dir
+}
+
+// linkTool symlinks link to target. Windows needs the symlink privilege for it: without it the
+// test skips there with that reason, as it did before toolDir ran on Windows (#578).
+func linkTool(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("no symlinks on this Windows host: %v", err)
+		}
+		t.Fatal(err)
+	}
 }
 
 // runPackHook runs command the way Claude Code does: `bash -c`, in repo, with CLAUDE_PROJECT_DIR
@@ -157,7 +162,7 @@ func runPackHook(t *testing.T, bin, repo, command string, payload any, env []str
 	full = append(full, "CLAUDE_PROJECT_DIR="+repo)
 	full = append(full, env...)
 
-	cmd := exec.Command("bash", "-c", command)
+	cmd := bashC(command)
 	cmd.Dir = repo
 	cmd.Env = full
 	cmd.Stdin = bytes.NewReader(in)
