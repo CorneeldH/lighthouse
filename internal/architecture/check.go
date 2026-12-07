@@ -1,0 +1,193 @@
+package architecture
+
+import (
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	maxSystemLines = 100
+	maxAreaLines   = 300
+	maxSummary     = 120
+)
+
+// Result is what Check found.
+type Result struct {
+	Findings []string // "path:line: message", sorted by path, then line
+	Notes    []string // lines for stderr: the (no test yet) counts
+}
+
+type finding struct {
+	path string
+	line int
+	msg  string
+}
+
+// Check never writes. The error means COULD NOT CHECK.
+func Check(root string, cfg Config) (Result, error) {
+	r, err := Load(root, cfg)
+	if err != nil {
+		return Result{}, err
+	}
+	system, areas, err := ReadDocs(root, cfg)
+	if err != nil {
+		return Result{}, err
+	}
+	var fs []finding
+	add := func(p string, line int, format string, args ...any) {
+		fs = append(fs, finding{p, line, fmt.Sprintf(format, args...)})
+	}
+	readme := path.Join(cfg.Dir, "README.md")
+
+	owners := Owners(r, areas)
+	for _, p := range r.Packages {
+		if len(owners[p.Dir]) == 0 {
+			add(readme, 1, "package %s has no area: claim it in the packages of an area doc", p.Dir)
+		}
+		if p.Doc == "" {
+			add(firstOr(p.FirstFile, p.Dir), 1, "package %s has no package comment", p.Dir)
+		}
+	}
+	for _, s := range r.Skills {
+		if len(owners[s.Dir]) == 0 {
+			add(readme, 1, "skill %s has no area: claim it in the skills of an area doc", s.Dir)
+		}
+		switch {
+		case s.Source == "":
+			add(s.Dir+"/SKILL.md", 1, "skill %s has neither SKILL.md nor both variants claude/SKILL.md and agents/SKILL.md", s.Dir)
+		case s.Doc == "":
+			add(s.Source, 1, "skill %s has no description", s.Dir)
+		}
+	}
+	for dir, names := range owners {
+		if len(names) < 2 {
+			continue
+		}
+		for _, d := range areas {
+			for _, e := range append(append([]Entry{}, d.Front.Packages...), d.Front.Skills...) {
+				if claims(e.Value, dir) {
+					add(d.Path, e.Line, "%s is claimed by more than one area (%s)", dir, strings.Join(names, ", "))
+				}
+			}
+		}
+	}
+
+	if system == nil {
+		add(readme, 1, "system doc is missing")
+	} else {
+		fs = append(fs, checkBlock(system, SystemBlock(r, areas), maxSystemLines)...)
+	}
+	for _, d := range areas {
+		name := areaName(d)
+		if !contains(r.Areas, name) {
+			add(d.Path, 1, "area %s has no direction doc %s/%s.md", name, cfg.AreasDir, name)
+		}
+		if d.Front.Area != name {
+			add(d.Path, 1, "front matter area %q differs from the file name %q", d.Front.Area, name)
+		}
+		if len(d.Front.Packages)+len(d.Front.Skills)+len(d.Front.Paths) == 0 {
+			add(d.Path, 1, "area doc has no unit: list a package, a skill or a path")
+		}
+		for _, e := range d.Front.Packages {
+			if !anyPackage(r, e.Value) {
+				add(d.Path, e.Line, "package entry %s matches no Go package", e.Value)
+			}
+		}
+		for _, e := range d.Front.Skills {
+			if !anySkill(r, e.Value) {
+				add(d.Path, e.Line, "skill entry %s matches no skill directory", e.Value)
+			}
+		}
+		for _, p := range d.Front.Paths {
+			if !r.HasPath(p.Path) {
+				add(d.Path, p.Line, "path %s does not exist", p.Path)
+			}
+		}
+		line := d.Front.SummaryLine
+		if line == 0 {
+			line = 1
+		}
+		switch {
+		case d.Front.SummaryLine == 0 || strings.TrimSpace(d.Front.Summary) == "":
+			add(d.Path, line, "summary is missing or empty")
+		case d.Front.SummaryMultiline:
+			add(d.Path, line, "summary must be one line")
+		case utf8.RuneCountInString(d.Front.Summary) > maxSummary:
+			add(d.Path, line, "summary has %d characters, the limit is %d", utf8.RuneCountInString(d.Front.Summary), maxSummary)
+		}
+		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), maxAreaLines)...)
+	}
+
+	sort.SliceStable(fs, func(i, j int) bool {
+		if fs[i].path != fs[j].path {
+			return fs[i].path < fs[j].path
+		}
+		if fs[i].line != fs[j].line {
+			return fs[i].line < fs[j].line
+		}
+		return fs[i].msg < fs[j].msg
+	})
+	var res Result
+	for _, f := range fs {
+		res.Findings = append(res.Findings, fmt.Sprintf("%s:%d: %s", f.path, f.line, f.msg))
+	}
+	return res, nil
+}
+
+// checkBlock is the findings about the block and the length of one doc.
+func checkBlock(d *Doc, want string, limit int) []finding {
+	var out []finding
+	switch {
+	case d.BlockBegin == 0:
+		out = append(out, finding{d.Path, 1, "no generated block: run lighthouse architecture generate"})
+	default:
+		got := ""
+		if d.BlockEnd > d.BlockBegin+1 {
+			got = strings.Join(d.Lines[d.BlockBegin:d.BlockEnd-1], "\n") + "\n"
+		}
+		if got != want {
+			out = append(out, finding{d.Path, d.BlockBegin, "generated block is out of date: run lighthouse architecture generate"})
+		}
+	}
+	if len(d.Lines) > limit {
+		out = append(out, finding{d.Path, 1, fmt.Sprintf("doc has %d lines, the limit is %d", len(d.Lines), limit)})
+	}
+	return out
+}
+
+func firstOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func anyPackage(r *Repo, pattern string) bool {
+	for _, p := range r.Packages {
+		if claims(pattern, p.Dir) {
+			return true
+		}
+	}
+	return false
+}
+
+func anySkill(r *Repo, pattern string) bool {
+	for _, s := range r.Skills {
+		if claims(pattern, s.Dir) {
+			return true
+		}
+	}
+	return false
+}
