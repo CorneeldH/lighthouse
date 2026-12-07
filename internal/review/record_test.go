@@ -289,3 +289,147 @@ func TestRecordAssignmentFields(t *testing.T) {
 		})
 	}
 }
+
+// recordFixture is a committed repo with a plan and the required skill files, and an attempt
+// with an empty round 1: BuildRecord on it with in succeeds.
+func recordFixture(t *testing.T) (attempt string, in RecordInput, deps Deps) {
+	t.Helper()
+	repo := t.TempDir()
+	run := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	writeFile(t, filepath.Join(repo, "docs", "plan.md"), "# plan\n")
+	skill := filepath.Join(repo, ".claude", "skills", "lighthouse-review-plan")
+	writeFile(t, filepath.Join(skill, "reviewer-prompt.md"), "prompt\n")
+	writeFile(t, filepath.Join(skill, "findings.schema.json"), "{}\n")
+	run("init", "-q")
+	run("add", "-A")
+	run("commit", "-qm", "init")
+	deps = Deps{
+		CodexVersion: func() *string { v := "codex 1"; return &v },
+		Now:          func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) },
+	}
+	attempt, err := Start(docsDir+"plan.md", repo, t.TempDir(), "plan", deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"review_markdown":"x","status":"s","findings":[]}`)
+	in = RecordInput{
+		Repo: repo, Outcome: "converged", ReviewMode: "codex", FinalSHA: run("rev-parse", "HEAD"),
+		SkillDir: DefaultSkillDirs["plan"], CodexHome: t.TempDir(),
+	}
+	return attempt, in, deps
+}
+
+// The error branches of BuildRecord, each with its exact message, and the order in which they
+// are checked when more than one applies.
+func TestBuildRecordErrors(t *testing.T) {
+	const badSHA = "0000000000000000000000000000000000000000"
+	yes := true
+	tests := []struct {
+		name    string
+		change  func(t *testing.T, attempt string, in *RecordInput)
+		want    string // the whole message, or with a trailing * its prefix
+		wantErr error
+	}{
+		{"no attempt.json", func(t *testing.T, attempt string, _ *RecordInput) {
+			if err := os.Remove(filepath.Join(attempt, "attempt.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, "open {attempt}/attempt.json: no such file or directory", os.ErrNotExist},
+		{"unknown kind", func(t *testing.T, attempt string, _ *RecordInput) {
+			writeFile(t, filepath.Join(attempt, "attempt.json"), `{"kind":"code"}`)
+		}, "unknown kind 'code'", nil},
+		{"no document key", func(t *testing.T, attempt string, _ *RecordInput) {
+			writeFile(t, filepath.Join(attempt, "attempt.json"), `{"kind":"plan"}`)
+		}, "attempt.json: missing key 'plan'", nil},
+		{"no reviewed_sha", func(t *testing.T, attempt string, _ *RecordInput) {
+			writeFile(t, filepath.Join(attempt, "attempt.json"), `{"kind":"plan","plan":"p"}`)
+		}, "attempt.json: missing key 'reviewed_sha'", nil},
+		{"no chain_key", func(t *testing.T, attempt string, _ *RecordInput) {
+			writeFile(t, filepath.Join(attempt, "attempt.json"), `{"kind":"plan","plan":"p","reviewed_sha":"s"}`)
+		}, "attempt.json: missing key 'chain_key'", nil},
+		{"no attempt", func(t *testing.T, attempt string, _ *RecordInput) {
+			writeFile(t, filepath.Join(attempt, "attempt.json"), `{"kind":"plan","plan":"p","reviewed_sha":"s","chain_key":"c"}`)
+		}, "attempt.json: missing key 'attempt'", nil},
+		{"no rounds", func(t *testing.T, attempt string, _ *RecordInput) {
+			if err := os.Remove(filepath.Join(attempt, "round-1.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, "no round-<n>.json in {attempt}", nil},
+		{"fallback without reviewer model", func(_ *testing.T, _ string, in *RecordInput) {
+			in.ReviewMode = "fallback"
+		}, "--reviewer-model is required with --review-mode fallback", nil},
+		{"reviewer model before the document sums", func(_ *testing.T, _ string, in *RecordInput) {
+			in.ReviewMode, in.FinalSHA = "fallback", badSHA
+		}, "--reviewer-model is required with --review-mode fallback", nil},
+		{"final sha unknown", func(_ *testing.T, _ string, in *RecordInput) {
+			in.FinalSHA = badSHA
+		}, "git show " + badSHA + ":" + docsDir + "plan.md: exit status 128: fatal: *", nil},
+		{"spec not in the final commit", func(_ *testing.T, _ string, in *RecordInput) {
+			in.Specs = []string{"notes/missing.md"}
+		}, "git show {final}:notes/missing.md: exit status 128: fatal: *", nil},
+		{"spec before the skill files", func(t *testing.T, _ string, in *RecordInput) {
+			in.Specs = []string{"notes/missing.md"}
+			in.SkillDir = t.TempDir()
+		}, "git show {final}:notes/missing.md: exit status 128: fatal: *", nil},
+		{"required skill file missing", func(t *testing.T, _ string, in *RecordInput) {
+			in.SkillDir = filepath.Join(t.TempDir(), "skill")
+		}, "open {skill}/reviewer-prompt.md: no such file or directory", os.ErrNotExist},
+		{"skill files before the assignment", func(t *testing.T, _ string, in *RecordInput) {
+			in.SkillDir = filepath.Join(t.TempDir(), "skill")
+			in.Assignment, in.AssignmentApplied = "codex", &yes
+		}, "open {skill}/reviewer-prompt.md: no such file or directory", os.ErrNotExist},
+		{"assignment before the budget checks", func(t *testing.T, attempt string, in *RecordInput) {
+			writeFile(t, filepath.Join(attempt, "round-99999999999999999999.x.budget.json"), `{}`)
+			in.Assignment, in.AssignmentApplied = "variant:spec_review=codex", &yes
+		}, `assignment "variant:spec_review=codex" belongs to another component than plan_review: record --assignment standard`, nil},
+		{"budget file number out of range", func(t *testing.T, attempt string, _ *RecordInput) {
+			writeFile(t, filepath.Join(attempt, "round-99999999999999999999.x.budget.json"), `{}`)
+		}, `strconv.Atoi: parsing "99999999999999999999": value out of range`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			attempt, in, deps := recordFixture(t)
+			tt.change(t, attempt, &in)
+			want := strings.NewReplacer("{attempt}", attempt, "{final}", in.FinalSHA,
+				"{skill}", in.SkillDir).Replace(tt.want)
+			rec, err := BuildRecord(attempt, in, deps)
+			if err == nil {
+				t.Fatalf("BuildRecord = %v, nil error; want %q", rec, want)
+			}
+			if prefix, ok := strings.CutSuffix(want, "*"); ok {
+				if !strings.HasPrefix(err.Error(), prefix) {
+					t.Errorf("BuildRecord error = %q, want prefix %q", err, prefix)
+				}
+			} else if err.Error() != want {
+				t.Errorf("BuildRecord error = %q, want %q", err, want)
+			}
+			if tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
+				t.Errorf("BuildRecord error = %v, want it to wrap %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// A level given on the command line wins over the review mode and the Codex config.
+func TestBuildRecordLevelGiven(t *testing.T) {
+	for _, mode := range []string{"codex", "fallback"} {
+		t.Run(mode, func(t *testing.T) {
+			attempt, in, deps := recordFixture(t)
+			writeFile(t, filepath.Join(in.CodexHome, "config.toml"), `model_reasoning_effort = "low"`+"\n")
+			in.ReviewMode, in.ReviewerModel, in.Level = mode, "opus", "high"
+			rec, err := BuildRecord(attempt, in, deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v, ok := rec.Get("level"); !ok || v != "high" {
+				t.Errorf("level = %v (present %v), want high", v, ok)
+			}
+		})
+	}
+}

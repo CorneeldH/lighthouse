@@ -48,6 +48,31 @@ func TestGitLabChecksEmptyWithoutPipelines(t *testing.T) {
 	}
 }
 
+// A pipeline that fails before its jobs (an error in .gitlab-ci.yml) has no jobs: the merge
+// request must still show one failing check, not an empty list.
+func TestGitLabChecksPipelineWithoutJobs(t *testing.T) {
+	rows := []struct {
+		status string
+		want   []Check
+	}{
+		{"failed", []Check{{Name: "pipeline", Bucket: "fail", Link: "https://gl/p/41"}}},
+		{"canceled", []Check{{Name: "pipeline", Bucket: "cancel", Link: "https://gl/p/41"}}},
+		{"pending", []Check{{Name: "pipeline", Bucket: "pending", Link: "https://gl/p/41"}}},
+		{"success", []Check{}},
+	}
+	for _, r := range rows {
+		t.Run(r.status, func(t *testing.T) {
+			srv, g := glClient(t)
+			srv.AddMR(map[string]any{"iid": 3, "state": "opened"})
+			srv.AddMRPipelineWith(3, 41, r.status, "https://gl/p/41")
+			got, err := g.Checks(context.Background(), 3)
+			if err != nil || !slices.Equal(got, r.want) {
+				t.Errorf("Checks = %#v, %v; want %#v", got, err, r.want)
+			}
+		})
+	}
+}
+
 func TestGitLabJobLog(t *testing.T) {
 	srv, g := glClient(t)
 	srv.SetTrace(7, "boom\n")

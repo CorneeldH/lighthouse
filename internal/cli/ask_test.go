@@ -452,3 +452,31 @@ func TestGhAuthTokenWithinReadsTheToken(t *testing.T) {
 		t.Errorf("token = %q, want tok123", got)
 	}
 }
+
+func TestAskNeedFlag(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{{[]string{"--need", "hands"}, "hands"}, {nil, "mind"}} {
+		srv, env, _ := askFixture(t)
+		code, _, errOut := runAsk(env, askArgs(append(tc.args, oneQuestion...)...)...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", tc.args, code, errOut)
+		}
+		got, _ := protocol.ParseQuestion(bodies(srv, 42)[0])
+		if protocol.NeedOf(got) != tc.want {
+			t.Errorf("%v: need %q, want %q", tc.args, protocol.NeedOf(got), tc.want)
+		}
+		if has := strings.Contains(bodies(srv, 42)[0], "need: hands"); has != (tc.want == "hands") {
+			t.Errorf("%v: need: hands line present = %v", tc.args, has)
+		}
+	}
+	srv, env, _ := askFixture(t)
+	code, _, errOut := runAsk(env, askArgs(append([]string{"--need", "foo"}, oneQuestion...)...)...)
+	if code != 1 || !strings.Contains(errOut, "--need") || !strings.HasSuffix(strings.TrimSpace(errOut), "nothing posted") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if len(srv.Posts) != 0 {
+		t.Errorf("%d POSTs, want none", len(srv.Posts))
+	}
+}

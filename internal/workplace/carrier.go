@@ -100,6 +100,12 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 		// is not in Tools, and --tools stays the one thing that decides what exists.
 		args = append(args, "--tools="+strings.Join(l.Tools, ","))
 	}
+	if len(l.Deny) > 0 {
+		// A permission rule (--disallowedTools), not a PreToolUse hook: it travels in the carrier to
+		// any node and needs no file in the worktree, and a deny rule holds in auto mode. Joined with
+		// "=" like --tools, because the flag is variadic and would take the next argument.
+		args = append(args, "--disallowedTools="+strings.Join(l.Deny, ","))
+	}
 	if l.MCPConfig != "" {
 		args = append(args, "--mcp-config", l.MCPConfig)
 	}

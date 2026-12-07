@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -118,7 +119,7 @@ func TestPreReadsTheConfigOfItsRoot(t *testing.T) {
 	t.Setenv("LIGHTHOUSE_GATE_SLOT_DIR", filepath.Join(root, "slots"))
 	t.Setenv("CLAUDE_PROJECT_DIR", repo)
 
-	raw := `{"session_id":"s1","cwd":"` + repo + `","tool_input":{"command":"git commit -m x"}}`
+	raw := `{"session_id":"s1","cwd":` + jsonString(t, repo) + `,"tool_input":{"command":"git commit -m x"}}`
 	res := CommitTestGate(t.Context(), root, "pre", hook.Payload{Raw: []byte(raw)})
 	spec, _ := res.Output["hookSpecificOutput"].(map[string]any)
 	got, _ := spec["additionalContext"].(string)
@@ -164,11 +165,21 @@ func TestCommitTestGatePreRunsAtPRCreate(t *testing.T) {
 	t.Setenv("LIGHTHOUSE_GATE_SLOT_DIR", filepath.Join(root, "slots"))
 	t.Setenv("CLAUDE_PROJECT_DIR", repo)
 
-	raw := `{"session_id":"s1","cwd":"` + repo + `","tool_input":{"command":"gh pr create --title x"}}`
+	raw := `{"session_id":"s1","cwd":` + jsonString(t, repo) + `,"tool_input":{"command":"gh pr create --title x"}}`
 	res := CommitTestGate(t.Context(), root, "pre", hook.Payload{Raw: []byte(raw)})
 	spec, _ := res.Output["hookSpecificOutput"].(map[string]any)
 	got, _ := spec["additionalContext"].(string)
 	if res.Code != 0 || !strings.Contains(got, "ran-at-pr files=feature.txt") {
 		t.Fatalf("got %d %q\n%s", res.Code, res.Stderr, got)
 	}
+}
+
+// jsonString is s as a JSON string literal, so a path with a backslash or quote stays valid.
+func jsonString(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

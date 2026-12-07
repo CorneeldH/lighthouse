@@ -6,6 +6,7 @@
 package fixturesetup
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"os/user"
@@ -29,9 +30,27 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // Fill replaces {root}, {real:<path>} (the realpath of {root}/<path>), {home:<name>} (the home
 // directory of user <name>), {rev:<path>:<rev>} (`git rev-parse <rev>` in {root}/<path>),
 // {short:<path>:<rev>} (`git rev-parse --short=7 <rev>` there) and
-// {empty_tree} in value. Call it after the last step of the case. The keys of a map are the
+// {empty_tree} in value. {root} is in `/` form, because the code under test returns `/`. Call it after the last step of the case. The keys of a map are the
 // caller's to fill, as fill_fixture does.
 func Fill(t *testing.T, value, root string) string {
+	t.Helper()
+	return fill(t, value, root, func(s string) string { return s })
+}
+
+// FillJSON is Fill for a value that is JSON text: a path it puts in (root, real path, home)
+// is escaped as the inside of a JSON string, so a backslash or quote in a tempdir stays valid.
+func FillJSON(t *testing.T, value, root string) string {
+	t.Helper()
+	return fill(t, value, root, func(s string) string {
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatalf("marshal %q: %v", s, err)
+		}
+		return string(b[1 : len(b)-1])
+	})
+}
+
+func fill(t *testing.T, value, root string, esc func(string) string) string {
 	t.Helper()
 	value = shortPlaceholder.ReplaceAllStringFunc(value, func(m string) string {
 		parts := shortPlaceholder.FindStringSubmatch(m)
@@ -56,16 +75,25 @@ func Fill(t *testing.T, value, root string) string {
 		if err != nil {
 			t.Fatalf("realpath %s: %v", path, err)
 		}
-		return real
+		return esc(real)
 	})
-	value = strings.ReplaceAll(value, "{root}", root)
+	value = strings.ReplaceAll(value, "{root}", esc(filepath.ToSlash(root)))
 	return homePlaceholder.ReplaceAllStringFunc(value, func(m string) string {
 		u, err := user.Lookup(homePlaceholder.FindStringSubmatch(m)[1])
 		if err != nil {
 			t.Fatalf("lookup user: %v", err)
 		}
-		return u.HomeDir
+		return esc(u.HomeDir)
 	})
+}
+
+// JSONString returns s quoted as a JSON string literal, quotes included.
+func JSONString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }
 
 // Git runs git in dir with a fixed identity and fails t on an error.

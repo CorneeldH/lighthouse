@@ -189,198 +189,232 @@ func TestShellHooksRegistered(t *testing.T) {
 	}
 }
 
+// shellLintFixture is the repository and the registered hook command every TestShellLintCheck
+// subtest shares.
+type shellLintFixture struct {
+	bin, repo, command string
+}
+
+// edit writes text at rel in dir and returns its path.
+func (f shellLintFixture) edit(t *testing.T, dir, rel, text string) string {
+	t.Helper()
+	writeFile(t, dir, rel, text)
+	return filepath.Join(dir, rel)
+}
+
+// hook runs the registered command for an edit of path; SHELLCHECK_BIN is empty unless env sets it.
+func (f shellLintFixture) hook(t *testing.T, path string, env ...string) (int, string, string) {
+	t.Helper()
+	payload := map[string]any{"tool_input": map[string]string{"file_path": path}}
+	return runPackHook(t, f.bin, f.repo, f.command, payload, append([]string{"SHELLCHECK_BIN="}, env...))
+}
+
+func shellLintWantUnchecked(t *testing.T, code int, stdout, stderr string) {
+	t.Helper()
+	if code != 2 {
+		t.Fatalf("rc %d, want 2\n%s%s", code, stdout, stderr)
+	}
+	if !strings.HasPrefix(firstLine(stderr), shellUnchecked) {
+		t.Fatalf("first line %q does not start with %q", firstLine(stderr), shellUnchecked)
+	}
+}
+
+func shellLintPassesCleanScript(t *testing.T, f shellLintFixture) {
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "clean.sh", cleanSh), "SHELLCHECK_BIN="+pinnedShellcheck(t))
+	if code != 0 {
+		t.Fatalf("rc %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+func shellLintIgnoresNonShell(t *testing.T, f shellLintFixture) {
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "notes.md", "# hoi\n"))
+	if code != 0 {
+		t.Fatalf("rc %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+func shellLintStrictDirsFromConfig(t *testing.T, f shellLintFixture) {
+	env := []string{"SHELLCHECK_BIN=" + pinnedShellcheck(t), "LIGHTHOUSE_TOML=" + tomlFile(t, "[shell]\nstrict_dirs = [\"ops\"]\n")}
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "ops/styleonly.sh", styleOnlySh), env...)
+	if code != 2 || !strings.Contains(stderr, "SC2001") {
+		t.Fatalf("inside: rc %d, want 2 with SC2001\n%s%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = f.hook(t, f.edit(t, f.repo, ".claude/hooks/styleonly.sh", styleOnlySh), env...)
+	if code != 0 {
+		t.Fatalf("outside: rc %d, want 0\n%s%s", code, stdout, stderr)
+	}
+}
+
+func shellLintStrictDirsDoesNotMatchAPrefix(t *testing.T, f shellLintFixture) {
+	env := []string{"SHELLCHECK_BIN=" + pinnedShellcheck(t), "LIGHTHOUSE_TOML=" + tomlFile(t, "[shell]\nstrict_dirs = [\"ops\"]\n")}
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "opsx/styleonly.sh", styleOnlySh), env...)
+	if code != 0 {
+		t.Fatalf("rc %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+func shellLintBrokenConfigIsUnchecked(t *testing.T, f shellLintFixture) {
+	toml := tomlFile(t, "[shell]\nstrict_dirs = \"ops\"\n")
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "clean.sh", cleanSh), "LIGHTHOUSE_TOML="+toml)
+	shellLintWantUnchecked(t, code, stdout, stderr)
+}
+
+func shellLintFailsLoudWhenTheToolIsMissing(t *testing.T, f shellLintFixture) {
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "clean.sh", cleanSh), "SHELLCHECK_BIN=/nowhere/shellcheck")
+	shellLintWantUnchecked(t, code, stdout, stderr)
+	if got := bashwrites.Classify(code, []byte(stderr)); got != "unchecked" {
+		t.Fatalf("classify: %q, want unchecked", got)
+	}
+}
+
+func shellLintUncheckedFirstLine(t *testing.T, f shellLintFixture) {
+	// A lighthouse root with core only: no shellcheck-repo.sh under it.
+	coreOnly := packRepo(t, f.bin, nil, "Packages: core\n")
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "clean.sh", cleanSh), "LIGHTHOUSE_REPO_ROOT="+coreOnly)
+	shellLintWantUnchecked(t, code, stdout, stderr)
+	if !strings.Contains(stderr, ".lighthouse/scripts/shellcheck-repo.sh") {
+		t.Fatalf("no script name in:\n%s", stderr)
+	}
+	if got := bashwrites.Classify(code, []byte(stderr)); got != "unchecked" {
+		t.Fatalf("classify: %q, want unchecked", got)
+	}
+}
+
+func shellLintScriptFoundInTheFileRootWithoutEnv(t *testing.T, f shellLintFixture) {
+	// The script of the project directory fails, the one in the repository of the edited file works: without
+	// LIGHTHOUSE_REPO_ROOT the root is that of the edited file, as for an edit in a worktree.
+	other := shellRepo(t, f.bin)
+	bare := shellRepo(t, f.bin)
+	writeExe(t, filepath.Join(bare, ".lighthouse", "scripts"), "shellcheck-repo.sh", "#!/bin/bash\nexit 4\n")
+	bareCommand, _ := registeredHook(t, bare, "PostToolUse", "Edit|Write", "shell-lint-check.sh")
+	payload := map[string]any{"tool_input": map[string]string{"file_path": f.edit(t, other, "broken.sh", brokenSh)}}
+	code, stdout, stderr := runPackHook(t, f.bin, bare, bareCommand, payload, []string{"SHELLCHECK_BIN=" + pinnedShellcheck(t)})
+	if code != 2 || !strings.Contains(stderr, "SC2034") {
+		t.Fatalf("rc %d, want 2 with SC2034\n%s%s", code, stdout, stderr)
+	}
+}
+
+func shellLintDivergentVersionNoticeReachesTheSession(t *testing.T, f shellLintFixture) {
+	// The stub says 0.9.0 but lints with the pin: a shellcheck that reports nothing would fail
+	// the floor check of the hook.
+	dir := toolDir(t, f.bin, nil, "", map[string]string{"shellcheck": fakeShellcheck("0.9.0", pinnedShellcheck(t)), "curl": failingCurl})
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "clean.sh", cleanSh), pathWith(t, dir))
+	if code != 0 {
+		t.Fatalf("rc %d\n%s%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, `"systemMessage":"shell-lint-check: `) || !strings.Contains(stdout, "differs from the pin") {
+		t.Fatalf("no systemMessage about the pin in stdout:\n%s", stdout)
+	}
+}
+
+func shellLintFloorBlockCarriesTheDivergentVersionNotice(t *testing.T, f shellLintFixture) {
+	dir := toolDir(t, f.bin, nil, "", map[string]string{"shellcheck": fakeShellcheck("0.9.0", pinnedShellcheck(t)), "curl": failingCurl})
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "clean.sh", cleanSh), pathWith(t, dir), "SHELLCHECK_OPTS=--exclude=SC2164")
+	if code != 2 {
+		t.Fatalf("rc %d, want 2\n%s%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "[shell-lint-check/SC2164]") || !strings.Contains(stderr, "differs from the pin") {
+		t.Fatalf("stderr lacks the floor reason or the notice:\n%s", stderr)
+	}
+}
+
+func shellLintWithoutJqCouldNotCheck(t *testing.T, f shellLintFixture) {
+	dir := toolDir(t, f.bin, shellHookTools, "jq", nil)
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "broken.sh", brokenSh), "PATH="+dir, "SHELLCHECK_BIN="+pinnedShellcheck(t))
+	shellLintWantUnchecked(t, code, stdout, stderr)
+	if !strings.Contains(stderr, "jq is not present") {
+		t.Fatalf("no jq reason in:\n%s", stderr)
+	}
+}
+
+func shellLintWithoutJqANonShellEditPasses(t *testing.T, f shellLintFixture) {
+	dir := toolDir(t, f.bin, shellHookTools, "jq", nil)
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "notes.md", "# notes\n"), "PATH="+dir)
+	if code != 0 || stderr != "" {
+		t.Fatalf("rc %d, stderr %q\n%s", code, stderr, stdout)
+	}
+}
+
+func shellLintWithoutLighthouseCouldNotCheck(t *testing.T, f shellLintFixture) {
+	dir := toolDir(t, f.bin, shellHookTools, "lighthouse", nil)
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "broken.sh", brokenSh), "PATH="+dir, "SHELLCHECK_BIN="+pinnedShellcheck(t))
+	shellLintWantUnchecked(t, code, stdout, stderr)
+	if !strings.Contains(stderr, "lighthouse not on PATH") {
+		t.Fatalf("no lighthouse reason in:\n%s", stderr)
+	}
+}
+
+func shellLintShellcheckFailureIsUnchecked(t *testing.T, f shellLintFixture) {
+	code, stdout, stderr := f.hook(t, f.edit(t, f.repo, "clean.sh", cleanSh), "SHELLCHECK_BIN="+crashingShellcheck(t, 3))
+	shellLintWantUnchecked(t, code, stdout, stderr)
+	if got := bashwrites.Classify(code, []byte(stderr)); got != "unchecked" {
+		t.Fatalf("classify: %q, want unchecked", got)
+	}
+}
+
+func shellLintBashWriteThroughGate(t *testing.T, f shellLintFixture) {
+	// A Bash write of a broken .sh is a finding via `bash-write-check post`, not
+	// `no shell gate installed`.
+	repo, bin := f.repo, f.bin
+	preCmd := eventHookCommand(t, repo, "PreToolUse", "bash-write-check pre")
+	postCmd := eventHookCommand(t, repo, "PostToolUse", "bash-write-check post")
+	xdg := t.TempDir()
+	env := []string{"XDG_RUNTIME_DIR=" + xdg, "SHELLCHECK_BIN=" + pinnedShellcheck(t)}
+	bashCmd := "cat > x.sh <<'EOF'\n" + brokenSh + "EOF\n"
+	payload := func(event string) map[string]any {
+		return map[string]any{
+			"session_id": "sess-shell", "tool_use_id": "toolu_shell", "hook_event_name": event,
+			"tool_name": "Bash", "cwd": repo, "tool_input": map[string]string{"command": bashCmd},
+		}
+	}
+	if code, stdout, stderr := runPackHook(t, bin, repo, preCmd, payload("PreToolUse"), env); code != 0 {
+		t.Fatalf("pre: rc %d\n%s%s", code, stdout, stderr)
+	}
+	if code, _, stderr := runIn(t, repo, hookEnv(bin), "bash", "-c", bashCmd); code != 0 {
+		t.Fatalf("the Bash call: rc %d\n%s", code, stderr)
+	}
+	code, stdout, stderr := runPackHook(t, bin, repo, postCmd, payload("PostToolUse"), env)
+	if code != 2 {
+		t.Fatalf("post: rc %d, want 2\n%s%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "SC2034") {
+		t.Fatalf("no SC2034 in:\n%s", stderr)
+	}
+	if strings.Contains(stderr+stdout, "no shell gate installed") {
+		t.Fatalf("the shell gate was not found:\n%s%s", stdout, stderr)
+	}
+}
+
 func TestShellLintCheck(t *testing.T) {
 	skipOnWindows(t, "shellcheck has no MINGW release, so the pinned shellcheck cannot be fetched; the other cases run through runPackHook, which breaks bash -c quoting on Windows (#559)")
 	needTool(t, "jq")
 	bin := buildLighthouse(t)
 	repo := shellRepo(t, bin)
 	command, _ := registeredHook(t, repo, "PostToolUse", "Edit|Write", "shell-lint-check.sh")
+	f := shellLintFixture{bin: bin, repo: repo, command: command}
 
-	// edit writes text at rel in dir and returns its path.
-	edit := func(dir, rel, text string) string {
-		writeFile(t, dir, rel, text)
-		return filepath.Join(dir, rel)
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T, shellLintFixture)
+	}{
+		{"passes_clean_script", shellLintPassesCleanScript},
+		{"ignores_non_shell", shellLintIgnoresNonShell},
+		{"strict_dirs_from_config", shellLintStrictDirsFromConfig},
+		{"strict_dirs_does_not_match_a_prefix", shellLintStrictDirsDoesNotMatchAPrefix},
+		{"broken_config_is_unchecked", shellLintBrokenConfigIsUnchecked},
+		{"fails_loud_when_the_tool_is_missing", shellLintFailsLoudWhenTheToolIsMissing},
+		{"unchecked_first_line", shellLintUncheckedFirstLine},
+		{"script_found_in_the_file_root_without_env", shellLintScriptFoundInTheFileRootWithoutEnv},
+		{"divergent_version_notice_reaches_the_session", shellLintDivergentVersionNoticeReachesTheSession},
+		{"floor_block_carries_the_divergent_version_notice", shellLintFloorBlockCarriesTheDivergentVersionNotice},
+		{"without_jq_could_not_check", shellLintWithoutJqCouldNotCheck},
+		{"without_jq_a_non_shell_edit_passes", shellLintWithoutJqANonShellEditPasses},
+		{"without_lighthouse_could_not_check", shellLintWithoutLighthouseCouldNotCheck},
+		{"shellcheck_failure_is_unchecked", shellLintShellcheckFailureIsUnchecked},
+		{"bash_write_through_gate", shellLintBashWriteThroughGate},
+	} {
+		t.Run(tc.name, func(t *testing.T) { tc.run(t, f) })
 	}
-	// hook runs the registered command for an edit of path; SHELLCHECK_BIN is empty unless env sets it.
-	hook := func(path string, env ...string) (int, string, string) {
-		t.Helper()
-		payload := map[string]any{"tool_input": map[string]string{"file_path": path}}
-		return runPackHook(t, bin, repo, command, payload, append([]string{"SHELLCHECK_BIN="}, env...))
-	}
-	wantUnchecked := func(t *testing.T, code int, stdout, stderr string) {
-		t.Helper()
-		if code != 2 {
-			t.Fatalf("rc %d, want 2\n%s%s", code, stdout, stderr)
-		}
-		if !strings.HasPrefix(firstLine(stderr), shellUnchecked) {
-			t.Fatalf("first line %q does not start with %q", firstLine(stderr), shellUnchecked)
-		}
-	}
-
-	t.Run("passes_clean_script", func(t *testing.T) {
-		code, stdout, stderr := hook(edit(repo, "clean.sh", cleanSh), "SHELLCHECK_BIN="+pinnedShellcheck(t))
-		if code != 0 {
-			t.Fatalf("rc %d\n%s%s", code, stdout, stderr)
-		}
-	})
-
-	t.Run("ignores_non_shell", func(t *testing.T) {
-		code, stdout, stderr := hook(edit(repo, "notes.md", "# hoi\n"))
-		if code != 0 {
-			t.Fatalf("rc %d\n%s%s", code, stdout, stderr)
-		}
-	})
-
-	t.Run("strict_dirs_from_config", func(t *testing.T) {
-		env := []string{"SHELLCHECK_BIN=" + pinnedShellcheck(t), "LIGHTHOUSE_TOML=" + tomlFile(t, "[shell]\nstrict_dirs = [\"ops\"]\n")}
-		code, stdout, stderr := hook(edit(repo, "ops/styleonly.sh", styleOnlySh), env...)
-		if code != 2 || !strings.Contains(stderr, "SC2001") {
-			t.Fatalf("inside: rc %d, want 2 with SC2001\n%s%s", code, stdout, stderr)
-		}
-		code, stdout, stderr = hook(edit(repo, ".claude/hooks/styleonly.sh", styleOnlySh), env...)
-		if code != 0 {
-			t.Fatalf("outside: rc %d, want 0\n%s%s", code, stdout, stderr)
-		}
-	})
-
-	t.Run("strict_dirs_does_not_match_a_prefix", func(t *testing.T) {
-		env := []string{"SHELLCHECK_BIN=" + pinnedShellcheck(t), "LIGHTHOUSE_TOML=" + tomlFile(t, "[shell]\nstrict_dirs = [\"ops\"]\n")}
-		code, stdout, stderr := hook(edit(repo, "opsx/styleonly.sh", styleOnlySh), env...)
-		if code != 0 {
-			t.Fatalf("rc %d\n%s%s", code, stdout, stderr)
-		}
-	})
-
-	t.Run("broken_config_is_unchecked", func(t *testing.T) {
-		toml := tomlFile(t, "[shell]\nstrict_dirs = \"ops\"\n")
-		code, stdout, stderr := hook(edit(repo, "clean.sh", cleanSh), "LIGHTHOUSE_TOML="+toml)
-		wantUnchecked(t, code, stdout, stderr)
-	})
-
-	t.Run("fails_loud_when_the_tool_is_missing", func(t *testing.T) {
-		code, stdout, stderr := hook(edit(repo, "clean.sh", cleanSh), "SHELLCHECK_BIN=/nowhere/shellcheck")
-		wantUnchecked(t, code, stdout, stderr)
-		if got := bashwrites.Classify(code, []byte(stderr)); got != "unchecked" {
-			t.Fatalf("classify: %q, want unchecked", got)
-		}
-	})
-
-	t.Run("unchecked_first_line", func(t *testing.T) {
-		// A lighthouse root with core only: no shellcheck-repo.sh under it.
-		coreOnly := packRepo(t, bin, nil, "Packages: core\n")
-		code, stdout, stderr := hook(edit(repo, "clean.sh", cleanSh), "LIGHTHOUSE_REPO_ROOT="+coreOnly)
-		wantUnchecked(t, code, stdout, stderr)
-		if !strings.Contains(stderr, ".lighthouse/scripts/shellcheck-repo.sh") {
-			t.Fatalf("no script name in:\n%s", stderr)
-		}
-		if got := bashwrites.Classify(code, []byte(stderr)); got != "unchecked" {
-			t.Fatalf("classify: %q, want unchecked", got)
-		}
-	})
-
-	t.Run("script_found_in_the_file_root_without_env", func(t *testing.T) {
-		// The script of the project directory fails, the one in the repository of the edited file works: without
-		// LIGHTHOUSE_REPO_ROOT the root is that of the edited file, as for an edit in a worktree.
-		other := shellRepo(t, bin)
-		bare := shellRepo(t, bin)
-		writeExe(t, filepath.Join(bare, ".lighthouse", "scripts"), "shellcheck-repo.sh", "#!/bin/bash\nexit 4\n")
-		bareCommand, _ := registeredHook(t, bare, "PostToolUse", "Edit|Write", "shell-lint-check.sh")
-		payload := map[string]any{"tool_input": map[string]string{"file_path": edit(other, "broken.sh", brokenSh)}}
-		code, stdout, stderr := runPackHook(t, bin, bare, bareCommand, payload, []string{"SHELLCHECK_BIN=" + pinnedShellcheck(t)})
-		if code != 2 || !strings.Contains(stderr, "SC2034") {
-			t.Fatalf("rc %d, want 2 with SC2034\n%s%s", code, stdout, stderr)
-		}
-	})
-
-	t.Run("divergent_version_notice_reaches_the_session", func(t *testing.T) {
-		// The stub says 0.9.0 but lints with the pin: a shellcheck that reports nothing would fail
-		// the floor check of the hook.
-		dir := toolDir(t, bin, nil, "", map[string]string{"shellcheck": fakeShellcheck("0.9.0", pinnedShellcheck(t)), "curl": failingCurl})
-		code, stdout, stderr := hook(edit(repo, "clean.sh", cleanSh), pathWith(t, dir))
-		if code != 0 {
-			t.Fatalf("rc %d\n%s%s", code, stdout, stderr)
-		}
-		if !strings.Contains(stdout, `"systemMessage":"shell-lint-check: `) || !strings.Contains(stdout, "differs from the pin") {
-			t.Fatalf("no systemMessage about the pin in stdout:\n%s", stdout)
-		}
-	})
-
-	t.Run("floor_block_carries_the_divergent_version_notice", func(t *testing.T) {
-		dir := toolDir(t, bin, nil, "", map[string]string{"shellcheck": fakeShellcheck("0.9.0", pinnedShellcheck(t)), "curl": failingCurl})
-		code, stdout, stderr := hook(edit(repo, "clean.sh", cleanSh), pathWith(t, dir), "SHELLCHECK_OPTS=--exclude=SC2164")
-		if code != 2 {
-			t.Fatalf("rc %d, want 2\n%s%s", code, stdout, stderr)
-		}
-		if !strings.Contains(stderr, "[shell-lint-check/SC2164]") || !strings.Contains(stderr, "differs from the pin") {
-			t.Fatalf("stderr lacks the floor reason or the notice:\n%s", stderr)
-		}
-	})
-
-	t.Run("without_jq_could_not_check", func(t *testing.T) {
-		dir := toolDir(t, bin, shellHookTools, "jq", nil)
-		code, stdout, stderr := hook(edit(repo, "broken.sh", brokenSh), "PATH="+dir, "SHELLCHECK_BIN="+pinnedShellcheck(t))
-		wantUnchecked(t, code, stdout, stderr)
-		if !strings.Contains(stderr, "jq is not present") {
-			t.Fatalf("no jq reason in:\n%s", stderr)
-		}
-	})
-
-	t.Run("without_jq_a_non_shell_edit_passes", func(t *testing.T) {
-		dir := toolDir(t, bin, shellHookTools, "jq", nil)
-		code, stdout, stderr := hook(edit(repo, "notes.md", "# notes\n"), "PATH="+dir)
-		if code != 0 || stderr != "" {
-			t.Fatalf("rc %d, stderr %q\n%s", code, stderr, stdout)
-		}
-	})
-
-	t.Run("without_lighthouse_could_not_check", func(t *testing.T) {
-		dir := toolDir(t, bin, shellHookTools, "lighthouse", nil)
-		code, stdout, stderr := hook(edit(repo, "broken.sh", brokenSh), "PATH="+dir, "SHELLCHECK_BIN="+pinnedShellcheck(t))
-		wantUnchecked(t, code, stdout, stderr)
-		if !strings.Contains(stderr, "lighthouse not on PATH") {
-			t.Fatalf("no lighthouse reason in:\n%s", stderr)
-		}
-	})
-
-	t.Run("shellcheck_failure_is_unchecked", func(t *testing.T) {
-		code, stdout, stderr := hook(edit(repo, "clean.sh", cleanSh), "SHELLCHECK_BIN="+crashingShellcheck(t, 3))
-		wantUnchecked(t, code, stdout, stderr)
-		if got := bashwrites.Classify(code, []byte(stderr)); got != "unchecked" {
-			t.Fatalf("classify: %q, want unchecked", got)
-		}
-	})
-
-	t.Run("bash_write_through_gate", func(t *testing.T) {
-		// A Bash write of a broken .sh is a finding via `bash-write-check post`, not
-		// `no shell gate installed`.
-		preCmd := eventHookCommand(t, repo, "PreToolUse", "bash-write-check pre")
-		postCmd := eventHookCommand(t, repo, "PostToolUse", "bash-write-check post")
-		xdg := t.TempDir()
-		env := []string{"XDG_RUNTIME_DIR=" + xdg, "SHELLCHECK_BIN=" + pinnedShellcheck(t)}
-		bashCmd := "cat > x.sh <<'EOF'\n" + brokenSh + "EOF\n"
-		payload := func(event string) map[string]any {
-			return map[string]any{
-				"session_id": "sess-shell", "tool_use_id": "toolu_shell", "hook_event_name": event,
-				"tool_name": "Bash", "cwd": repo, "tool_input": map[string]string{"command": bashCmd},
-			}
-		}
-		if code, stdout, stderr := runPackHook(t, bin, repo, preCmd, payload("PreToolUse"), env); code != 0 {
-			t.Fatalf("pre: rc %d\n%s%s", code, stdout, stderr)
-		}
-		if code, _, stderr := runIn(t, repo, hookEnv(bin), "bash", "-c", bashCmd); code != 0 {
-			t.Fatalf("the Bash call: rc %d\n%s", code, stderr)
-		}
-		code, stdout, stderr := runPackHook(t, bin, repo, postCmd, payload("PostToolUse"), env)
-		if code != 2 {
-			t.Fatalf("post: rc %d, want 2\n%s%s", code, stdout, stderr)
-		}
-		if !strings.Contains(stderr, "SC2034") {
-			t.Fatalf("no SC2034 in:\n%s", stderr)
-		}
-		if strings.Contains(stderr+stdout, "no shell gate installed") {
-			t.Fatalf("the shell gate was not found:\n%s%s", stdout, stderr)
-		}
-	})
 }
 
 func TestShellcheckRepo(t *testing.T) {
@@ -443,156 +477,178 @@ func TestShellcheckRepo(t *testing.T) {
 	}
 }
 
+// shellcheckBinFixture is the installed shell pack every TestShellcheckBin subtest shares.
+type shellcheckBinFixture struct {
+	bin, lib, pin string
+}
+
+// resolve runs fn from the lib in dir, with stubs first on the PATH and no SHELLCHECK_BIN.
+func (f shellcheckBinFixture) resolve(t *testing.T, dir, stubs, fn string) (int, string, string) {
+	t.Helper()
+	env := overrideEnv(append(cleanEnv(), gitEnv...), pathWith(t, stubs), "SHELLCHECK_BIN=")
+	return runIn(t, dir, env, "bash", "-c", fmt.Sprintf(". %q\n%s\n", f.lib, fn))
+}
+
+// shellcheckBinDownloadWithShasum fails when the pinned download needs GNU sha256sum, which
+// macOS lacks, or has no Mac release (#90).
+func shellcheckBinDownloadWithShasum(t *testing.T, f shellcheckBinFixture, machine, sha string) {
+	pin, lib := f.pin, f.lib
+	work := t.TempDir()
+	payload := filepath.Join(work, "payload", "shellcheck-v"+pin)
+	if err := os.MkdirAll(payload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeExe(t, payload, "shellcheck", fakeShellcheck(pin))
+	archive := filepath.Join(work, "release.tar.xz")
+	needTool(t, "tar")
+	needTool(t, "xz")
+	if out, err := exec.Command("tar", "-cJf", archive, "-C", filepath.Dir(payload), "shellcheck-v"+pin).CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v\n%s", err, out)
+	}
+	shasumLog := filepath.Join(work, "shasum.log")
+	stubs := map[string]string{
+		"uname": "#!/bin/bash\ncase \"$1\" in -s) echo Darwin ;; -m) echo " + machine + " ;; esac\n",
+		"curl": "#!/bin/bash\nout=\"\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\n" +
+			fmt.Sprintf("cp %q \"$out\"\n", archive),
+		// BSD shasum: refuses to run without `-a 256`. The stub returns the pin hash.
+		"shasum": fmt.Sprintf("#!/bin/bash\nprintf \"%%s\\n\" \"$*\" >> %q\n", shasumLog) +
+			"[ \"$1\" = -a ] && [ \"$2\" = 256 ] || { echo \"shasum: needs -a 256\" >&2; exit 1; }\n" +
+			"echo \"" + sha + "  $3\"\n",
+	}
+	// The real tooling the download needs, but no sha256sum.
+	dir := toolDir(t, f.bin, []string{"bash", "git", "tar", "xz", "mktemp", "cut", "rm", "mkdir", "chmod", "dirname", "cp"}, "", stubs)
+	toolsDir := filepath.Join(work, "tools")
+	code, _, stderr := runIn(t, work, []string{"PATH=" + dir}, filepath.Join(dir, "bash"), "-c",
+		fmt.Sprintf(". %q\n_sc_download %q\n", lib, toolsDir))
+	if strings.Contains(stderr, "sha256 mismatch") || strings.Contains(stderr, "sha256sum: command not found") {
+		t.Fatalf("verification failed:\n%s", stderr)
+	}
+	if code != 0 {
+		t.Fatalf("rc %d\n%s", code, stderr)
+	}
+	if info, err := os.Stat(filepath.Join(toolsDir, "shellcheck")); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("no shellcheck in %s: %v", toolsDir, err)
+	}
+	logged, err := os.ReadFile(shasumLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fields := strings.Fields(string(logged)); len(fields) < 2 || fields[0] != "-a" || fields[1] != "256" {
+		t.Fatalf("shasum called with %q, want -a 256", logged)
+	}
+}
+
+// shellcheckBinCacheDirIsLighthouseTools: one cache per clone, shared by its worktrees:
+// `<git-common-dir>/lighthouse-tools`.
+func shellcheckBinCacheDirIsLighthouseTools(t *testing.T, f shellcheckBinFixture) {
+	repo := freshRepo(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	git(t, repo, "worktree", "add", "-q", wt)
+	for _, d := range []string{filepath.Join(repo, "sub", "deep"), filepath.Join(wt, "sub")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(repo, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = filepath.Join(want, "lighthouse-tools")
+	// From a subdirectory too: there git prints the common dir relative to the cwd.
+	for _, where := range []string{repo, filepath.Join(repo, "sub", "deep"), wt, filepath.Join(wt, "sub")} {
+		code, stdout, stderr := f.resolve(t, where, t.TempDir(), "_sc_tool_dir")
+		if code != 0 {
+			t.Fatalf("%s: rc %d\n%s", where, code, stderr)
+		}
+		// The directory need not exist yet: resolve its parent, which does.
+		parent, err := filepath.EvalSymlinks(filepath.Dir(filepath.Clean(strings.TrimSpace(stdout))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := filepath.Join(parent, filepath.Base(strings.TrimSpace(stdout)))
+		if got != want {
+			t.Fatalf("%s: cache dir %q, want %q", where, got, want)
+		}
+	}
+}
+
+func shellcheckBinResolvePrefersThePinnedCache(t *testing.T, f shellcheckBinFixture) {
+	// The strict set is clean UNDER THE PIN. A divergent PATH version must never push the
+	// pin aside: the same tree would be red on one runner and green on the other.
+	repo := freshRepo(t)
+	cache := filepath.Join(repo, ".git", "lighthouse-tools")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeExe(t, cache, "shellcheck", fakeShellcheck(f.pin))
+	stubs := t.TempDir()
+	writeExe(t, stubs, "shellcheck", fakeShellcheck("0.9.0"))
+	// No network: without the cache the divergent PATH version would be the answer.
+	writeExe(t, stubs, "curl", failingCurl)
+	code, stdout, stderr := f.resolve(t, repo, stubs, "resolve_shellcheck")
+	if code != 0 {
+		t.Fatalf("rc %d\n%s", code, stderr)
+	}
+	if got := strings.TrimSpace(stdout); got != filepath.Join(cache, "shellcheck") {
+		t.Fatalf("resolved %q, want the cache", got)
+	}
+}
+
+func shellcheckBinResolveUsesAPinnedPathVersion(t *testing.T, f shellcheckBinFixture) {
+	repo := freshRepo(t)
+	stubs := t.TempDir()
+	writeExe(t, stubs, "shellcheck", fakeShellcheck(f.pin))
+	code, stdout, stderr := f.resolve(t, repo, stubs, "resolve_shellcheck")
+	if code != 0 || stderr != "" {
+		t.Fatalf("rc %d, stderr %q", code, stderr)
+	}
+	if got := strings.TrimSpace(stdout); got != filepath.Join(stubs, "shellcheck") {
+		t.Fatalf("resolved %q, want the PATH version", got)
+	}
+}
+
+func shellcheckBinResolveFallsBackToADivergentPathVersion(t *testing.T, f shellcheckBinFixture) {
+	// Offline with only an old shellcheck: looking with the wrong version beats not looking,
+	// but with a notice. `curl` is a stub that fails: unit tests do not go on the network.
+	repo := freshRepo(t)
+	stubs := t.TempDir()
+	writeExe(t, stubs, "shellcheck", fakeShellcheck("0.9.0"))
+	writeExe(t, stubs, "curl", failingCurl)
+	code, stdout, stderr := f.resolve(t, repo, stubs, "resolve_shellcheck")
+	if code != 0 {
+		t.Fatalf("rc %d\n%s", code, stderr)
+	}
+	if got := strings.TrimSpace(stdout); got != filepath.Join(stubs, "shellcheck") {
+		t.Fatalf("resolved %q, want the PATH version", got)
+	}
+	if !strings.Contains(stderr, "differs from the pin") {
+		t.Fatalf("no notice in:\n%s", stderr)
+	}
+}
+
 func TestShellcheckBin(t *testing.T) {
 	skipOnWindows(t, "shellcheck has no release for native Windows, so shellcheck-bin.sh downloads nothing there (#559)")
 	bin := buildLighthouse(t)
 	installed := shellRepo(t, bin)
-	lib := shellLib(installed)
-	pin := pinVersion(t, installed)
-	// resolve runs fn from the lib in dir, with stubs first on the PATH and no SHELLCHECK_BIN.
-	resolve := func(dir, stubs, fn string) (int, string, string) {
-		t.Helper()
-		env := overrideEnv(append(cleanEnv(), gitEnv...), pathWith(t, stubs), "SHELLCHECK_BIN=")
-		return runIn(t, dir, env, "bash", "-c", fmt.Sprintf(". %q\n%s\n", lib, fn))
-	}
+	f := shellcheckBinFixture{bin: bin, lib: shellLib(installed), pin: pinVersion(t, installed)}
 
-	// Fails when the pinned download needs GNU sha256sum, which macOS lacks, or has no Mac
-	// release (#90).
 	for machine, sha := range map[string]string{
 		"arm64":  "56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79",
 		"x86_64": "3c89db4edcab7cf1c27bff178882e0f6f27f7afdf54e859fa041fca10febe4c6",
 	} {
 		t.Run("download_verifies_with_shasum_when_sha256sum_is_missing_"+machine, func(t *testing.T) {
-			work := t.TempDir()
-			payload := filepath.Join(work, "payload", "shellcheck-v"+pin)
-			if err := os.MkdirAll(payload, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			writeExe(t, payload, "shellcheck", fakeShellcheck(pin))
-			archive := filepath.Join(work, "release.tar.xz")
-			needTool(t, "tar")
-			needTool(t, "xz")
-			if out, err := exec.Command("tar", "-cJf", archive, "-C", filepath.Dir(payload), "shellcheck-v"+pin).CombinedOutput(); err != nil {
-				t.Fatalf("tar: %v\n%s", err, out)
-			}
-			shasumLog := filepath.Join(work, "shasum.log")
-			stubs := map[string]string{
-				"uname": "#!/bin/bash\ncase \"$1\" in -s) echo Darwin ;; -m) echo " + machine + " ;; esac\n",
-				"curl": "#!/bin/bash\nout=\"\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\n" +
-					fmt.Sprintf("cp %q \"$out\"\n", archive),
-				// BSD shasum: refuses to run without `-a 256`. The stub returns the pin hash.
-				"shasum": fmt.Sprintf("#!/bin/bash\nprintf \"%%s\\n\" \"$*\" >> %q\n", shasumLog) +
-					"[ \"$1\" = -a ] && [ \"$2\" = 256 ] || { echo \"shasum: needs -a 256\" >&2; exit 1; }\n" +
-					"echo \"" + sha + "  $3\"\n",
-			}
-			// The real tooling the download needs, but no sha256sum.
-			dir := toolDir(t, bin, []string{"bash", "git", "tar", "xz", "mktemp", "cut", "rm", "mkdir", "chmod", "dirname", "cp"}, "", stubs)
-			toolsDir := filepath.Join(work, "tools")
-			code, _, stderr := runIn(t, work, []string{"PATH=" + dir}, filepath.Join(dir, "bash"), "-c",
-				fmt.Sprintf(". %q\n_sc_download %q\n", lib, toolsDir))
-			if strings.Contains(stderr, "sha256 mismatch") || strings.Contains(stderr, "sha256sum: command not found") {
-				t.Fatalf("verification failed:\n%s", stderr)
-			}
-			if code != 0 {
-				t.Fatalf("rc %d\n%s", code, stderr)
-			}
-			if info, err := os.Stat(filepath.Join(toolsDir, "shellcheck")); err != nil || !info.Mode().IsRegular() {
-				t.Fatalf("no shellcheck in %s: %v", toolsDir, err)
-			}
-			logged, err := os.ReadFile(shasumLog)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if f := strings.Fields(string(logged)); len(f) < 2 || f[0] != "-a" || f[1] != "256" {
-				t.Fatalf("shasum called with %q, want -a 256", logged)
-			}
+			shellcheckBinDownloadWithShasum(t, f, machine, sha)
 		})
 	}
 
-	t.Run("cache_dir_is_lighthouse_tools", func(t *testing.T) {
-		// One cache per clone, shared by its worktrees: `<git-common-dir>/lighthouse-tools`.
-		repo := freshRepo(t)
-		wt := filepath.Join(t.TempDir(), "wt")
-		git(t, repo, "worktree", "add", "-q", wt)
-		for _, d := range []string{filepath.Join(repo, "sub", "deep"), filepath.Join(wt, "sub")} {
-			if err := os.MkdirAll(d, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
-		want, err := filepath.EvalSymlinks(filepath.Join(repo, ".git"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want = filepath.Join(want, "lighthouse-tools")
-		// From a subdirectory too: there git prints the common dir relative to the cwd.
-		for _, where := range []string{repo, filepath.Join(repo, "sub", "deep"), wt, filepath.Join(wt, "sub")} {
-			code, stdout, stderr := resolve(where, t.TempDir(), "_sc_tool_dir")
-			if code != 0 {
-				t.Fatalf("%s: rc %d\n%s", where, code, stderr)
-			}
-			// The directory need not exist yet: resolve its parent, which does.
-			parent, err := filepath.EvalSymlinks(filepath.Dir(filepath.Clean(strings.TrimSpace(stdout))))
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := filepath.Join(parent, filepath.Base(strings.TrimSpace(stdout)))
-			if got != want {
-				t.Fatalf("%s: cache dir %q, want %q", where, got, want)
-			}
-		}
-	})
-
+	t.Run("cache_dir_is_lighthouse_tools", func(t *testing.T) { shellcheckBinCacheDirIsLighthouseTools(t, f) })
 	t.Run("resolve_prefers_the_pinned_cache_over_a_divergent_path_version", func(t *testing.T) {
-		// The strict set is clean UNDER THE PIN. A divergent PATH version must never push the
-		// pin aside: the same tree would be red on one runner and green on the other.
-		repo := freshRepo(t)
-		cache := filepath.Join(repo, ".git", "lighthouse-tools")
-		if err := os.MkdirAll(cache, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		writeExe(t, cache, "shellcheck", fakeShellcheck(pin))
-		stubs := t.TempDir()
-		writeExe(t, stubs, "shellcheck", fakeShellcheck("0.9.0"))
-		// No network: without the cache the divergent PATH version would be the answer.
-		writeExe(t, stubs, "curl", failingCurl)
-		code, stdout, stderr := resolve(repo, stubs, "resolve_shellcheck")
-		if code != 0 {
-			t.Fatalf("rc %d\n%s", code, stderr)
-		}
-		if got := strings.TrimSpace(stdout); got != filepath.Join(cache, "shellcheck") {
-			t.Fatalf("resolved %q, want the cache", got)
-		}
+		shellcheckBinResolvePrefersThePinnedCache(t, f)
 	})
-
 	t.Run("resolve_uses_a_pinned_path_version_without_downloading", func(t *testing.T) {
-		repo := freshRepo(t)
-		stubs := t.TempDir()
-		writeExe(t, stubs, "shellcheck", fakeShellcheck(pin))
-		code, stdout, stderr := resolve(repo, stubs, "resolve_shellcheck")
-		if code != 0 || stderr != "" {
-			t.Fatalf("rc %d, stderr %q", code, stderr)
-		}
-		if got := strings.TrimSpace(stdout); got != filepath.Join(stubs, "shellcheck") {
-			t.Fatalf("resolved %q, want the PATH version", got)
-		}
+		shellcheckBinResolveUsesAPinnedPathVersion(t, f)
 	})
-
 	t.Run("resolve_falls_back_to_a_divergent_path_version_when_the_pin_is_unreachable", func(t *testing.T) {
-		// Offline with only an old shellcheck: looking with the wrong version beats not looking,
-		// but with a notice. `curl` is a stub that fails: unit tests do not go on the network.
-		repo := freshRepo(t)
-		stubs := t.TempDir()
-		writeExe(t, stubs, "shellcheck", fakeShellcheck("0.9.0"))
-		writeExe(t, stubs, "curl", failingCurl)
-		code, stdout, stderr := resolve(repo, stubs, "resolve_shellcheck")
-		if code != 0 {
-			t.Fatalf("rc %d\n%s", code, stderr)
-		}
-		if got := strings.TrimSpace(stdout); got != filepath.Join(stubs, "shellcheck") {
-			t.Fatalf("resolved %q, want the PATH version", got)
-		}
-		if !strings.Contains(stderr, "differs from the pin") {
-			t.Fatalf("no notice in:\n%s", stderr)
-		}
+		shellcheckBinResolveFallsBackToADivergentPathVersion(t, f)
 	})
 }

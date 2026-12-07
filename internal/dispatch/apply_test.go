@@ -98,7 +98,7 @@ func (p *fakeForge) Issue(_ context.Context, number int) (forge.Issue, error) {
 	if p.closedIssue {
 		state = "closed"
 	}
-	return forge.Issue{Number: number, State: state, Labels: slices.Clone(p.labels)}, nil
+	return forge.Issue{Number: number, Title: "Bouw de keten", URL: "https://github.com/o/r/issues/7", State: state, Labels: slices.Clone(p.labels)}, nil
 }
 
 func (p *fakeForge) EditIssue(_ context.Context, number int, e forge.IssueEdit) (forge.Issue, error) {
@@ -528,22 +528,130 @@ func TestApplyOwnWorkReturns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	want := append([]string{"Prepare", "Sessions 9c5c2b84ce761720", "CreateComment"}, giveBackCalls...)
+	// A hands question, not a Returned: no give-back, the issue stays in Controller without a label.
+	want := []string{"Prepare", "Sessions 9c5c2b84ce761720", "Issue", "CreateComment"}
 	if got := h.log.all(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("calls = %q, want %q", got, want)
 	}
 	reason := "werkplek heeft eigen werk dat niet op origin staat: workspace 9c5c2b84ce761720: 7 commits not on origin/issue-7-x"
-	body := "🤖 Teruggegeven\nreason: " + reason + "\nsession: " + freshSession + "\n\n<sub>session " + freshSession + "</sub>"
-	if p := h.poster(applyRepo); !reflect.DeepEqual(p.bodies, []string{body}) {
-		t.Errorf("posted %q, want %q", p.bodies, body)
+	bodies := h.poster(applyRepo).bodies
+	if len(bodies) != 1 {
+		t.Fatalf("posted %q, want one question", bodies)
 	}
+	for _, want := range []string{"🤖 Vraag", "\nneed: hands\n", "\nreason: reason_own_work\n", "\nrestart: handoff:55\n", reason,
+		"- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug"} {
+		if !strings.Contains(bodies[0], want) {
+			t.Errorf("body lacks %q:\n%s", want, bodies[0])
+		}
+	}
+	if strings.Contains(bodies[0], "<sub>") {
+		t.Errorf("a question that restarts by key carries no session footer:\n%s", bodies[0])
+	}
+	wantNoLabel(t, h.poster(applyRepo))
 	rows := h.history(t)
-	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Returned || rows[0].Reason != reason ||
+	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Question || rows[0].Reason != "" ||
 		rows[0].TriggerKey != "handoff:55" {
-		t.Errorf("rows = %+v, want one closed returned run of handoff:55 with reason %q", rows, reason)
+		t.Errorf("rows = %+v, want one closed question run of handoff:55", rows)
 	}
 	if res.Started != 0 || len(h.wp.spawned) != 0 {
 		t.Errorf("Started = %d, spawned = %d; want no start", res.Started, len(h.wp.spawned))
+	}
+}
+
+// wantNoLabel checks that nothing gave issue 7 back: no label, no move to To do.
+func wantNoLabel(t *testing.T, p *fakeForge) {
+	t.Helper()
+	if len(p.labels) != 0 || len(p.sets) != 0 {
+		t.Errorf("labels = %q, sets = %q; want the issue left in Controller without a label", p.labels, p.sets)
+	}
+}
+
+func handsRun(id int64) Action {
+	return Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, RunID: id, Reason: "reason_permission",
+		ReasonArg: "`Bash` `/home/u/x`", SessionID: oldSession, Stop: true, Language: "nl"}
+}
+
+// A hands question of an open run posts, then stops the session, then closes the run as a
+// question; the session stands in the footer, no restart field, no label on the issue.
+func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{handsRun(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got, want := h.log.all(), []string{"Issue", "CreateComment", "Stop"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+	if want := []string{"ws-1 " + oldSession}; !reflect.DeepEqual(h.wp.stopped, want) {
+		t.Errorf("stopped = %q, want %q", h.wp.stopped, want)
+	}
+	bodies := h.poster(applyRepo).bodies
+	if len(bodies) != 1 {
+		t.Fatalf("posted %q, want one question", bodies)
+	}
+	for _, want := range []string{"🤖 Vraag · #7 Bouw de keten", "\nneed: hands\n", "\nreason: reason_permission\n",
+		"wacht op permissie: `Bash` `/home/u/x`", "- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug",
+		"<sub>session " + oldSession + "</sub>"} {
+		if !strings.Contains(bodies[0], want) {
+			t.Errorf("body lacks %q:\n%s", want, bodies[0])
+		}
+	}
+	if strings.Contains(bodies[0], "restart:") {
+		t.Errorf("a question with a session has no restart field:\n%s", bodies[0])
+	}
+	if f, ok := protocol.ParseQuestion(bodies[0]); !ok || len(f.Questions) != 1 || len(f.Questions[0].Options) != 2 ||
+		!f.Questions[0].Options[0].Recommended || f.Reason != "reason_permission" || protocol.NeedOf(f) != protocol.NeedHands {
+		t.Errorf("ParseQuestion = %+v ok %v, want one question, two options, a recommended, hands, reason", f, ok)
+	}
+	wantNoLabel(t, h.poster(applyRepo))
+	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Question {
+		t.Errorf("row = %+v, want closed as question", rows[0])
+	} else if want := reasonText(handsRun(id)); rows[0].Reason != want || !strings.Contains(want, "/home/u/x") {
+		t.Errorf("row reason = %q, want the reason text %q", rows[0].Reason, want)
+	}
+}
+
+// A hands question without a run (a skill missing at a handoff) restarts by the trigger key.
+func TestApplyHandsQuestionRestartKey(t *testing.T) {
+	h := newHarness(t)
+	a := Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, Reason: "reason_skill_missing",
+		ReasonArg: "lighthouse-fix-pr", Restart: "handoff:63", Language: "en"}
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got, want := h.log.all(), []string{"Issue", "CreateComment"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+	bodies := h.poster(applyRepo).bodies
+	if len(bodies) != 1 {
+		t.Fatalf("posted %q, want one question", bodies)
+	}
+	for _, want := range []string{"🤖 Question", "\nneed: hands\n", "\nreason: reason_skill_missing\n", "\nrestart: handoff:63\n",
+		"- **a)** done *(recommended)*", "- **b)** give back"} {
+		if !strings.Contains(bodies[0], want) {
+			t.Errorf("body lacks %q:\n%s", want, bodies[0])
+		}
+	}
+	if strings.Contains(bodies[0], "<sub>") {
+		t.Errorf("no session, no footer:\n%s", bodies[0])
+	}
+	wantNoLabel(t, h.poster(applyRepo))
+}
+
+// restart is a trigger key, never a command: a value that is not one posts nothing.
+func TestApplyHandsQuestionRestartIsNeverACommand(t *testing.T) {
+	for _, restart := range []string{"/lighthouse-fix-pr 12", "handoff:63 rm -rf /", "push-workflows", "handoff:63\nneed: mind"} {
+		t.Run(restart, func(t *testing.T) {
+			h := newHarness(t)
+			a := Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, Reason: "reason_skill_missing",
+				Restart: restart, Language: "nl"}
+			if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
+				t.Fatal("Apply: want an error")
+			}
+			if bodies := h.poster(applyRepo).bodies; len(bodies) != 0 {
+				t.Errorf("posted %q, want nothing", bodies)
+			}
+		})
 	}
 }
 
@@ -881,10 +989,10 @@ func TestApplyReturnTranslates(t *testing.T) {
 		{
 			"nl with detail and transcript",
 			Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_no_handoff", SessionID: oldSession,
-				Detail: "a ``` b <sub>x", TranscriptURL: "http://av.test/sessions/" + oldSession, Language: "nl"},
+				Detail: Detail{LastText: "a ``` b <sub>x"}, RunReturn: true, TranscriptURL: "http://av.test/sessions/" + oldSession, Language: "nl"},
 			"🤖 Teruggegeven\nreason: " + protocol.Heading("reason_no_handoff", "nl") + "\nsession: " + oldSession +
 				"\ntranscript: http://av.test/sessions/" + oldSession +
-				"\n\n```\na ''' b &lt;sub&gt;x\n```\n\n<sub>session " + oldSession + "</sub>",
+				"\n\n```\nlaatste tekst: a ''' b &lt;sub&gt;x\ngit status: niet te lezen\nlaatste commit: niet te lezen\n```\n\n<sub>session " + oldSession + "</sub>",
 		},
 	}
 	for _, tc := range cases {
@@ -2361,6 +2469,15 @@ func pushHarness(t *testing.T) (*harness, *[]PusherSpec) {
 	return h, &specs
 }
 
+// assertPushClaimRow checks the row a push claims: open, sessionless, handoff trigger keyed push:55.
+func assertPushClaimRow(t *testing.T, r runs.Row) {
+	t.Helper()
+	if r.Command != cmdPush || r.SessionID != "" || r.Mode != "start" || r.Trigger != "handoff" ||
+		r.TriggerKey != "push:55" || r.Branch != "issue-7-x" || !r.Open {
+		t.Errorf("row = %+v, want an open sessionless push-workflows row on issue-7-x, trigger handoff, key push:55", r)
+	}
+}
+
 func TestApplyPushClaimsRowAndStartsPusher(t *testing.T) {
 	h, specs := pushHarness(t)
 	res, err := Apply(context.Background(), h.env, []Action{pushAction()})
@@ -2372,10 +2489,7 @@ func TestApplyPushClaimsRowAndStartsPusher(t *testing.T) {
 		t.Fatalf("rows = %+v, want one push row", rows)
 	}
 	r := rows[0]
-	if r.Command != cmdPush || r.SessionID != "" || r.Mode != "start" || r.Trigger != "handoff" ||
-		r.TriggerKey != "push:55" || r.Branch != "issue-7-x" || !r.Open {
-		t.Errorf("row = %+v, want an open sessionless push-workflows row on issue-7-x, trigger handoff, key push:55", r)
-	}
+	assertPushClaimRow(t, r)
 	if len(*specs) != 1 {
 		t.Fatalf("specs = %+v, want one pusher start", *specs)
 	}
@@ -2640,12 +2754,15 @@ func TestApplyReturnClosedIssueSkipsLabelAndStatus(t *testing.T) {
 	}
 }
 
-func TestApplyReturnOwnWorkSetsToDo(t *testing.T) {
+// Own work of a claim without a usable trigger key has nothing to restart by: it still goes back.
+func TestApplyReturnOwnWorkWithoutKeySetsToDo(t *testing.T) {
 	h := newHarness(t)
 	h.wp.prepareErr = &workplace.OwnWorkError{
 		Workspace: workplace.Workspace{ID: "ws-issue-7-x", Path: "/forge/issue-7-x", Branch: "issue-7-x"}, Commits: 2,
 	}
-	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
+	start := startAction()
+	start.TriggerKey = ""
+	if _, err := Apply(context.Background(), h.env, []Action{start}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
@@ -2716,11 +2833,20 @@ func (h *harness) tick(t *testing.T) ([]Action, error) {
 
 // A Returned whose label edit failed keeps its run open; the next tick closes the run (settle),
 // the one after finishes the hand-back with the label of its reason, and then nothing is left.
+// The run is an investigation run: the Returned of any other run would meet §B1 and wait for an
+// investigation instead (TestDecideFinishesOnlyOwnReturn).
 func TestApplyReturnHalfWrittenFinishes(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.editErr = errors.New("forge down")
-	a := returnRun(h.seed(t, 7, oldSession, "start:7", ""))
+	run, err := runs.Take(context.Background(), h.db, runs.Claim{
+		Repo: applyRepo, Issue: 7, SessionID: oldSession, Mode: "start", Trigger: triggerInvestigate,
+		TriggerKey: "investigate:61", Branch: "issue-7-x", Now: applyNow.Add(-time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	a := returnRun(run.ID)
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil || !strings.Contains(err.Error(), "forge down") {
 		t.Fatalf("Apply = %v, want the label error", err)
 	}
@@ -2760,21 +2886,27 @@ func TestDecideFinishesReturnWithoutRun(t *testing.T) {
 	wantGivenBack(t, p, "needs_mind")
 }
 
-// Only the tick's own Returned is finished: a 🤖 Teruggegeven another author wrote by hand moves
-// nothing.
+// Only the tick's own Returned is finished or investigated: a 🤖 Teruggegeven another author wrote
+// by hand moves nothing. "PR rood" meets §B1, so its own Returned gets an investigation; "start
+// mislukt" is apply's own give-back, which finishReturn finishes.
 func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
-	h := newHarness(t)
-	p := h.poster(applyRepo)
-	p.bodies = []string{protocol.RenderReturned("PR rood", "", "", "", "nl")}
-	in := h.tickInput(t)
-	if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{KindFinishReturn}) {
-		t.Fatalf("own Returned: Decide = %+v, want one finish_return", got)
-	}
-	// Nothing moves the issue then, so only the idle mark of #545 remains: a Returned the tick
-	// did not write does not count as given back.
-	in.Repos[0].Snapshot.Items[0].Comments[0].Author = "owner"
-	if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{KindIdle}) {
-		t.Errorf("Returned of owner: Decide = %+v, want only the idle mark", got)
+	for _, c := range []struct {
+		reason string
+		own    Kind
+	}{{"PR rood", KindStart}, {"start mislukt", KindFinishReturn}} {
+		h := newHarness(t)
+		p := h.poster(applyRepo)
+		p.bodies = []string{protocol.RenderReturned(c.reason, "", "", "", "nl")}
+		in := h.tickInput(t)
+		if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{c.own}) {
+			t.Fatalf("%s: own Returned: Decide = %+v, want one %s", c.reason, got, c.own)
+		}
+		// Nothing moves the issue then, so only the idle mark of #545 remains: a Returned the tick
+		// did not write does not count as given back.
+		in.Repos[0].Snapshot.Items[0].Comments[0].Author = "owner"
+		if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{KindIdle}) {
+			t.Errorf("%s: Returned of owner: Decide = %+v, want only the idle mark", c.reason, got)
+		}
 	}
 }
 
@@ -3375,6 +3507,28 @@ func TestApplyPushRecoverPermitNoteFails(t *testing.T) {
 	})
 }
 
+// assertPushReplyText checks the header and the lines of one pusher reply.
+func assertPushReplyText(t *testing.T, body string, a Action, line string) {
+	t.Helper()
+	hd, ok := protocol.ParseHeader(body)
+	if !ok || !pusherQuestion(hd) || hd.Fields["vraag"] != "https://example.test/c/70" || hd.Fields["step"] != "actionlint" ||
+		hd.Fields["after"] != a.After || hd.Fields["lane"] != a.Lane || hd.Fields["sha"] != a.PermitSHA {
+		t.Errorf("header = %+v, want a pusher Vraag with the Vraag's fields", hd)
+	}
+	for _, key := range []string{line, "reply_push_works"} {
+		want := protocol.Heading(key, "nl")
+		if key == "reply_push_not_on_origin" {
+			want = "De SHA `" + a.PermitSHA + "` staat niet op `origin/issue-7-x`."
+		}
+		if !strings.Contains(body, want) {
+			t.Errorf("reply lacks %s (%q):\n%s", key, want, body)
+		}
+	}
+	if !strings.Contains(body, "cd /work/issue-7-x && git push -u origin HEAD") || strings.Contains(body, "COULD NOT CHECK") {
+		t.Errorf("reply wants the push command and no COULD NOT CHECK:\n%s", body)
+	}
+}
+
 // Every outcome but permit posts one sessionless pusher Vraag that says what works, starts
 // nothing, gives nothing back and closes the row as question.
 func TestApplyPushRecoverReply(t *testing.T) {
@@ -3412,24 +3566,7 @@ func TestApplyPushRecoverReply(t *testing.T) {
 			if len(p.bodies) != 1 {
 				t.Fatalf("posted %q, want one reply", p.bodies)
 			}
-			body := p.bodies[0]
-			hd, ok := protocol.ParseHeader(body)
-			if !ok || !pusherQuestion(hd) || hd.Fields["vraag"] != "https://example.test/c/70" || hd.Fields["step"] != "actionlint" ||
-				hd.Fields["after"] != a.After || hd.Fields["lane"] != a.Lane || hd.Fields["sha"] != a.PermitSHA {
-				t.Errorf("header = %+v, want a pusher Vraag with the Vraag's fields", hd)
-			}
-			for _, key := range []string{tt.line, "reply_push_works"} {
-				want := protocol.Heading(key, "nl")
-				if key == "reply_push_not_on_origin" {
-					want = "De SHA `" + a.PermitSHA + "` staat niet op `origin/issue-7-x`."
-				}
-				if !strings.Contains(body, want) {
-					t.Errorf("reply lacks %s (%q):\n%s", key, want, body)
-				}
-			}
-			if !strings.Contains(body, "cd /work/issue-7-x && git push -u origin HEAD") || strings.Contains(body, "COULD NOT CHECK") {
-				t.Errorf("reply wants the push command and no COULD NOT CHECK:\n%s", body)
-			}
+			assertPushReplyText(t, p.bodies[0], a, tt.line)
 			if len(*specs) != 0 || res.Started != 0 {
 				t.Errorf("specs = %+v, want no pusher", *specs)
 			}
@@ -3675,4 +3812,389 @@ func TestPromptCarriesAssignment(t *testing.T) {
 			t.Errorf("spawned %+v, want the resume prompt %q", h.wp.spawned, "the answer"+line)
 		}
 	})
+}
+
+func TestApplyStartStoresCause(t *testing.T) {
+	h := newHarness(t)
+	a := startAction()
+	a.Cause = "reason_pr_red"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 || rows[0].Cause != "reason_pr_red" {
+		t.Errorf("rows = %+v, want one with cause reason_pr_red", rows)
+	}
+}
+
+// meterWorkplace is a fakeWorkplace that is also a GitMeter, as the kenn-forge adapter is.
+type meterWorkplace struct {
+	*fakeWorkplace
+	stand workplace.GitStand
+	err   error
+	calls int
+}
+
+func (m *meterWorkplace) Dirty(context.Context, string) (bool, error) { return false, nil }
+func (m *meterWorkplace) Unpushed(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+func (m *meterWorkplace) Stand(context.Context, string) (workplace.GitStand, error) {
+	m.calls++
+	return m.stand, m.err
+}
+
+func useMeter(h *harness, m *meterWorkplace) {
+	m.fakeWorkplace = h.wp
+	h.env.Workplace = func(repo, node, profile string) workplace.Workplace { return m }
+}
+
+func lastBody(t *testing.T, h *harness) string {
+	t.Helper()
+	b := h.poster(applyRepo).bodies
+	if len(b) != 1 {
+		t.Fatalf("posted %d comments, want 1", len(b))
+	}
+	return b[0]
+}
+
+func detailReturn(id int64) Action {
+	a := returnRun(id)
+	a.RunReturn = true
+	return a
+}
+
+func TestApplyReturnedReadsGitStand(t *testing.T) {
+	h := newHarness(t)
+	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Added: 1, Measured: true, LastCommit: "abc1234 feat: x"}}
+	useMeter(h, m)
+	id := h.seedOn(t, "node-a", "mac", "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{detailReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	body := lastBody(t, h)
+	if !strings.Contains(body, "3 gewijzigd, 1 nieuw") || !strings.Contains(body, "abc1234 feat: x") {
+		t.Errorf("body = %q", body)
+	}
+}
+
+func TestApplyReturnedGitErrorPostsAnyway(t *testing.T) {
+	h := newHarness(t)
+	m := &meterWorkplace{err: errors.New("serve down")}
+	useMeter(h, m)
+	id := h.seedOn(t, "node-a", "mac", "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{detailReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if body := lastBody(t, h); !strings.Contains(body, "git status: niet te lezen") {
+		t.Errorf("body = %q", body)
+	}
+	if !strings.Contains(h.out.String(), "serve down") {
+		t.Errorf("log = %q, want the error", h.out.String())
+	}
+}
+
+func TestApplyReturnedNoRunReturnReadsNoGit(t *testing.T) {
+	h := newHarness(t)
+	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Measured: true}}
+	useMeter(h, m)
+	id := h.seedOn(t, "node-a", "mac", "ws-1", "key-1")
+	a := returnRun(id)
+	a.Reason = "reason_state_lost"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if m.calls != 0 || strings.Contains(lastBody(t, h), "git status") {
+		t.Errorf("Stand called %d times, body %q", m.calls, lastBody(t, h))
+	}
+}
+
+func TestApplyReturnedGoneReadsNoGit(t *testing.T) {
+	h := newHarness(t)
+	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Measured: true}}
+	useMeter(h, m)
+	a := detailReturn(h.seedOn(t, "node-a", "mac", "ws-1", "key-1"))
+	a.Detail.Gone = true
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if m.calls != 0 || !strings.Contains(lastBody(t, h), "git status: niet te lezen") {
+		t.Errorf("Stand called %d times, body %q", m.calls, lastBody(t, h))
+	}
+}
+
+func TestApplyReturnedSelfReadsGitStandViaEnvRun(t *testing.T) {
+	h := newHarness(t)
+	// A meter that is ErrNotMeasurable on self, as the adapter is: self must not ask it.
+	m := &meterWorkplace{err: workplace.ErrNotMeasurable}
+	useMeter(h, m)
+	var cmds []string
+	h.env.Run = func(_ context.Context, _ time.Duration, name string, args ...string) (string, int, error) {
+		cmds = append(cmds, name+" "+strings.Join(args, " "))
+		switch {
+		case slices.Contains(args, "status"):
+			return " M a\n M b\n M c\nA  d\n", 0, nil
+		case slices.Contains(args, "log"):
+			return "def5678 fix: y\n", 0, nil
+		}
+		return "", 0, nil
+	}
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{detailReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	body := lastBody(t, h)
+	if !strings.Contains(body, "3 gewijzigd, 1 nieuw") || !strings.Contains(body, "def5678 fix: y") {
+		t.Errorf("body = %q", body)
+	}
+	if m.calls != 0 || len(cmds) == 0 || !strings.Contains(cmds[0], "-C /work/ws-1") {
+		t.Errorf("Stand calls %d, cmds %q", m.calls, cmds)
+	}
+}
+
+func investigateAction() Action {
+	return Action{
+		Kind: KindStart, Repo: applyRepo, Issue: 7, Mode: "start", Trigger: triggerInvestigate,
+		TriggerKey: "investigate:55", Attempt: 1, Branch: "issue-7-x", CommentID: 55, Language: "nl",
+		Profile: "writing", Prompt: "investigate the return of issue #7 (controller-run)",
+	}
+}
+
+func ownWork() *workplace.OwnWorkError {
+	return &workplace.OwnWorkError{
+		Workspace: workplace.Workspace{ID: "9c5c2b84ce761720", Path: "/forge/issue-7-x", Branch: "issue-7-x"},
+		Commits:   4, Dirty: true,
+	}
+}
+
+// An investigation takes a workspace with own work: it is the one to look at. Another start
+// of the same workspace still hands it back.
+func TestStartInvestigateAcceptsOwnWork(t *testing.T) {
+	h := newHarness(t)
+	h.wp.prepareErr = ownWork()
+	res, err := Apply(context.Background(), h.env, []Action{investigateAction()})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if res.Started != 1 || len(h.wp.spawned) != 1 || !h.wp.spawned[0].AcceptOwnWork {
+		t.Fatalf("Started = %d, spawned %+v; want one launch with AcceptOwnWork", res.Started, h.wp.spawned)
+	}
+	for _, body := range h.poster(applyRepo).bodies {
+		if strings.Contains(body, "Teruggegeven") || strings.Contains(body, "Vraag") {
+			t.Errorf("posted %q, want no return or question", body)
+		}
+	}
+	rows := h.history(t)
+	if len(rows) != 1 || !rows[0].Open || rows[0].Trigger != triggerInvestigate {
+		t.Errorf("rows = %+v, want one open investigate run", rows)
+	}
+
+	other := newHarness(t)
+	other.wp.prepareErr = ownWork()
+	if _, err := Apply(context.Background(), other.env, []Action{startAction()}); err != nil {
+		t.Fatalf("Apply other: %v", err)
+	}
+	if len(other.wp.spawned) != 0 {
+		t.Errorf("a start with another trigger launched %+v on own work", other.wp.spawned)
+	}
+}
+
+// The run is a fresh session without Edit, Write and NotebookEdit, with the binary's own
+// instructions, and git commit and push on the deny list.
+// An investigation takes no experiment arm, also where a declared experiment would give one.
+func TestInvestigateStartTakesNoAssignment(t *testing.T) {
+	h := newHarness(t)
+	h.env.Experiments = []experiment.Declared{testExperiment("e1", "plan_review")}
+	h.env.Hash = func(string, int) float64 { return 0 }
+	if _, err := Apply(context.Background(), h.env, []Action{investigateAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	var runAssign string
+	if err := h.db.QueryRow(`SELECT assignment FROM runs`).Scan(&runAssign); err != nil || strings.HasPrefix(runAssign, "variant:") {
+		t.Errorf("run assignment = %q (%v), want no variant", runAssign, err)
+	}
+	if len(h.wp.spawned) != 1 || strings.Contains(h.wp.spawned[0].Prompt, "assignment:") {
+		t.Errorf("spawned %+v, want a prompt without an assignment line", h.wp.spawned)
+	}
+	if _, id := trajectoryAssignment(t, h.db, 7); id != "" {
+		t.Errorf("experiment id = %q, want none", id)
+	}
+}
+
+func TestInvestigateArgs(t *testing.T) {
+	h := newHarness(t)
+	if _, err := Apply(context.Background(), h.env, []Action{investigateAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(h.wp.spawned) != 1 {
+		t.Fatalf("spawned %+v, want one", h.wp.spawned)
+	}
+	spec := h.wp.spawned[0]
+	for _, banned := range []string{"Edit", "Write", "NotebookEdit"} {
+		if slices.Contains(spec.Tools, banned) {
+			t.Errorf("Tools = %v, want no %s", spec.Tools, banned)
+		}
+	}
+	for _, need := range []string{"Bash", "Read"} {
+		if !slices.Contains(spec.Tools, need) {
+			t.Errorf("Tools = %v, want %s", spec.Tools, need)
+		}
+	}
+	for _, rule := range []string{"Bash(git commit *)", "Bash(git push *)", "Bash(git -C * commit *)", "Bash(git -C * push *)"} {
+		if !slices.Contains(spec.Deny, rule) {
+			t.Errorf("Deny = %v, want %s", spec.Deny, rule)
+		}
+	}
+	spec.InstructionsFile = filepath.Join(h.env.StateDir, "runs", spec.SessionID, "instructions.md")
+	c, err := workplace.NewCarrier(spec, h.env.StateDir, applyNow)
+	if err != nil {
+		t.Fatalf("NewCarrier: %v", err)
+	}
+	args := strings.Join(c.Args, " ")
+	for _, want := range []string{"--session-id " + freshSession, "--tools=", "--disallowedTools=", "--append-system-prompt-file " + spec.InstructionsFile} {
+		if !strings.Contains(args, want) {
+			t.Errorf("args lack %q: %s", want, args)
+		}
+	}
+	if !slices.Contains(c.Args, "--disallowedTools=Bash(git commit *),Bash(git push *),Bash(git -C * commit *),Bash(git -C * push *)") {
+		t.Errorf("args lack the exact deny flag: %q", c.Args)
+	}
+	if strings.Contains(args, "--resume") || strings.Contains(args, "Edit") || strings.Contains(args, "NotebookEdit") {
+		t.Errorf("args = %s, want a fresh session without write tools", args)
+	}
+	// The footer a Onderzocht carries is the session of this run, and so is the env var the
+	// instructions name.
+	if c.Env["LIGHTHOUSE_CONTROLLER_RUN"] != freshSession {
+		t.Errorf("LIGHTHOUSE_CONTROLLER_RUN = %q, want the --session-id %s", c.Env["LIGHTHOUSE_CONTROLLER_RUN"], freshSession)
+	}
+	got, err := os.ReadFile(spec.InstructionsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != InvestigateInstructions("nl") {
+		t.Errorf("instructions file is not InvestigateInstructions:\n%s", got)
+	}
+}
+
+// meterRunner answers the git of Dirty and Unpushed.
+func meterRunner(status, count string) workplace.Runner {
+	return func(_ context.Context, _ time.Duration, _ string, args ...string) (string, int, error) {
+		if slices.Contains(args, "status") {
+			return status, 0, nil
+		}
+		return count, 0, nil
+	}
+}
+
+func measureEnv(h *harness) {
+	h.env.RepoDir = func(string) string { return "/controller/checkout" }
+	h.env.LsRemote = func(_ context.Context, dir, branch string, _ []string) (string, error) {
+		if dir != "/controller/checkout" || branch != "issue-7-x" {
+			return "", fmt.Errorf("ls-remote in %s for %s", dir, branch)
+		}
+		return "abc123", nil
+	}
+}
+
+// On self the workplace has no GitMeter: the measurement runs git on the worktree path.
+func TestInvestigateMeasuredAtStart(t *testing.T) {
+	h := newHarness(t)
+	measureEnv(h)
+	h.env.Run = meterRunner(" M x.go\n", "2\n")
+	if _, err := Apply(context.Background(), h.env, []Action{investigateAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 || rows[0].MeasureDirty == nil || rows[0].MeasureUnpushed == nil {
+		t.Fatalf("rows = %+v, want the measure of the start", rows)
+	}
+	if !*rows[0].MeasureDirty || !*rows[0].MeasureUnpushed || rows[0].MeasureRemoteSHA != "abc123" {
+		t.Errorf("measure = dirty %v unpushed %v sha %q, want true true abc123",
+			*rows[0].MeasureDirty, *rows[0].MeasureUnpushed, rows[0].MeasureRemoteSHA)
+	}
+}
+
+type measureWorkplace struct {
+	*fakeWorkplace
+	dirty, unpushed bool
+	err             error
+}
+
+func (m measureWorkplace) Dirty(context.Context, string) (bool, error) { return m.dirty, m.err }
+func (m measureWorkplace) Unpushed(context.Context, string, string) (bool, error) {
+	return m.unpushed, m.err
+}
+
+// On a node the GitMeter answers, and the controller's git is not asked for the worktree; a node
+// that does not answer leaves the columns NULL.
+func TestInvestigateMeasuredOnNode(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		wantNil bool
+	}{{"answers", nil, false}, {"silent", workplace.ErrUnanswered, true}} {
+		h := newHarness(t)
+		measureEnv(h)
+		h.env.Run = func(context.Context, time.Duration, string, ...string) (string, int, error) {
+			t.Errorf("%s: git ran on the controller for a node run", tc.name)
+			return "", 0, nil
+		}
+		mw := measureWorkplace{fakeWorkplace: h.wp, dirty: true, unpushed: false, err: tc.err}
+		h.env.Workplace = func(string, string, string) workplace.Workplace { return mw }
+		a := investigateAction()
+		a.Node = "n1"
+		if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+			t.Fatalf("%s: Apply: %v", tc.name, err)
+		}
+		rows := h.history(t)
+		if len(rows) != 1 {
+			t.Fatalf("%s: rows = %+v", tc.name, rows)
+		}
+		if tc.wantNil {
+			if rows[0].MeasureDirty != nil || rows[0].MeasureUnpushed != nil || rows[0].MeasureRemoteSHA != "" {
+				t.Errorf("%s: measure = %+v, want NULL columns", tc.name, rows[0])
+			}
+			continue
+		}
+		if rows[0].MeasureDirty == nil || !*rows[0].MeasureDirty || *rows[0].MeasureUnpushed || rows[0].MeasureRemoteSHA != "abc123" {
+			t.Errorf("%s: measure = %+v, want dirty, not unpushed, abc123", tc.name, rows[0])
+		}
+	}
+}
+
+// A Prepare that fails for an investigation claims the run and closes it as start_failed, so
+// the retry rule of decide sees it (a second attempt, then the give-back) and the key is spent
+// after two failures. Without the claim nothing would be on record and every tick would plan
+// the same start again.
+func TestInvestigatePrepareFailsSpendsKey(t *testing.T) {
+	h := newHarness(t)
+	h.wp.prepareErr = errors.New("git fetch: no route")
+	for attempt := 1; attempt <= 2; attempt++ {
+		a := investigateAction()
+		a.Attempt = attempt
+		if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
+			t.Fatalf("attempt %d: Apply = nil, want the prepare error", attempt)
+		}
+	}
+	rows := h.history(t)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v, want two start_failed runs", rows)
+	}
+	for _, r := range rows {
+		if r.Open || r.Outcome != runs.StartFailed || !strings.Contains(r.Reason, "prepare: git fetch: no route") ||
+			r.TriggerKey != "investigate:55" {
+			t.Errorf("row = %+v, want start_failed of investigate:55 with a prepare reason", r)
+		}
+	}
+	h.wp.prepareErr = nil
+	a := investigateAction()
+	a.Attempt = 3
+	if res, err := Apply(context.Background(), h.env, []Action{a}); err != nil || res.Started != 0 || len(h.wp.spawned) != 0 {
+		t.Errorf("third Apply = %+v, %v; want the spent key to start nothing", res, err)
+	}
+}
+
+func (m measureWorkplace) Stand(context.Context, string) (workplace.GitStand, error) {
+	return workplace.GitStand{}, workplace.ErrNotMeasurable
 }

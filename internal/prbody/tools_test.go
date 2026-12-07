@@ -468,3 +468,31 @@ func TestTestSeamURLAcceptsOnlyLoopback(t *testing.T) {
 		}
 	}
 }
+
+// A `--help` or `-h` makes no PR: the create is not one to check (#686).
+func TestFindPrCreatesHelpIsNoCreate(t *testing.T) {
+	for _, command := range []string{
+		"lighthouse forge pr create --help",
+		"lighthouse forge pr create -h",
+		"go run ./cmd/lighthouse forge pr create --help",
+		"gh pr create --help",
+		"gh pr create -h",
+		"gh pr new --title t --help",
+		"glab mr create --help",
+		"glab mr create -h",
+	} {
+		if got := findAll(t, command, "/w"); len(got) != 0 {
+			t.Errorf("%q: found %+v, want no create", command, got)
+		}
+	}
+	// A help word as the value of an option, or after `--`, is no help flag.
+	for _, command := range []string{
+		"gh pr create --title --help",
+		"gh pr create --title -h",
+		"gh pr create -- --help",
+	} {
+		if got := findAll(t, command, "/w"); len(got) != 1 {
+			t.Errorf("%q: found %+v, want one create", command, got)
+		}
+	}
+}

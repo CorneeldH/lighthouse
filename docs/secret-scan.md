@@ -1,11 +1,112 @@
-# Secret-scan van checkpoints
+# Secret-scan bij push
+
+Elke repo met lighthouse op stand `standard` of `strict` scant elke push met gitleaks voordat die
+de machine verlaat: het commitbereik dat de remote nog niet heeft, en de Entire-checkpoints onder
+`refs/entire/*` per blob (#194, #198, #618). De scan zit in `pack/core` en in de binary; er staat
+geen script in de repo dat de hook moet vinden.
+
+## Het blok in `pre-push`
+
+`lighthouse init` (en `init --upgrade`) zet bovenaan `.git/hooks/pre-push` van de common git-dir
+een blok tussen `# >>> lighthouse secret-scan >>>` en `# <<< lighthouse secret-scan <<<`, met
+`#!/bin/sh` als het bestand nieuw is. De rest van de hook, zoals de regel van entire, blijft staan
+en komt na het blok. Het sjabloon is `pack/core/scripts/secret-scan-block.sh`; `init` installeert
+het ook als `.lighthouse/scripts/secret-scan-block.sh`. Pas het blok nooit met de hand aan: een
+volgende `init` zet het terug.
+
+Het blok:
+
+1. bewaart de ref-regels van stdin, want de rest van de hook heeft ze ook nodig;
+2. zoekt de binary zoals `run.sh`: eerst `.lighthouse/bin/lighthouse` van de pushende checkout,
+   dan `lighthouse` op `PATH`;
+3. draait `lighthouse secret-scan pre-push <remote> <url>` met die regels;
+4. stopt de push bij exit 10 (het subcommando gaf zijn melding al), en bij elke andere exit
+   ongelijk aan 0 of zonder binary met `pre-push: COULD NOT CHECK` en de remedie: `git merge
+   origin/<default branch>` en opnieuw bouwen, of `lighthouse self-update`;
+5. zet stdin terug voor de rest van de hook.
+
+Het blok is idempotent: een tweede `init` verandert niets. Het blok van het oude
+`tools/hooks/install.sh` vervangt `init` door het nieuwe. Het blok is niet getrackt en geen deel
+van het plan van `init`: `init` zet het na een bevestigde apply, ook bij `No changes.`, en meldt
+`secret-scan block installed|removed|unchanged` op stderr. `uninstall` haalt het blok weg en laat
+de rest van `pre-push` staan.
+
+Met `core.hooksPath` gezet (husky, lefthook, pre-commit) leest git `.git/hooks/pre-push` niet.
+`init` schrijft dan geen blok en meldt `COULD NOT CHECK — core.hooksPath is set; the secret scan
+is not installed`.
+
+**Uitrol over worktrees.** Het blok staat in de gedeelde common git-dir en geldt dus direct voor
+elke worktree, maar de binary is per worktree. Een branch van vóór #618 bouwt een
+`.lighthouse/bin/lighthouse` zonder `secret-scan`: een push daarvandaan eindigt in `COULD NOT
+CHECK` met de remedie hierboven, tot die branch `main` heeft gemerged en opnieuw gebouwd is.
+
+## Het subcommando
+
+`lighthouse secret-scan pre-push <remote> <url>` (verborgen) leest de ref-regels zoals git ze aan
+een `pre-push`-hook geeft. Exit 0: doorgaan; exit 10: geblokkeerd (een vondst, een regel van
+entire, of `COULD NOT CHECK`). In deze volgorde:
+
+1. Zonder werkboom: `COULD NOT CHECK`.
+2. Mag entire zelf pushen (`strategy_options.push_sessions` niet `false`): geblokkeerd, want entire
+   pusht met `git push --no-verify`, langs deze scan.
+3. Verwijderingen tellen niet. Een entire-ref (`refs/entire/*`, `refs/heads/entire/*`) naar een
+   remote die niet de checkpoint-remote is: geblokkeerd. `refs/entire/*` gaat naar de blobscan,
+   de rest naar het commitbereik, met `^<remote sha>` als die commit lokaal bestaat.
+4. Niets te sturen: exit 0, zonder gitleaks.
+5. gitleaks niet op `PATH`, of een andere versie dan de pin: `COULD NOT CHECK`, ook voor een
+   remote die een lokaal pad is.
+6. De checkpoints: de blobscan hieronder, begrensd, met de ledger.
+7. Het commitbereik: één begrensde `gitleaks git <toplevel> --log-opts=<tips> [--not
+   <remote-exclusion>]`.
+
+`.gitleaks.toml` komt uit de toplevel van de pushende checkout. Ontbreekt hij, dan gebruikt de scan
+`[extend] useDefault = true` uit een tijdelijk bestand; een push blokkeert dus niet alleen omdat
+het bestand nog niet in de checkout staat. `init` zaait een `.gitleaks.toml` met die inhoud als de
+repo er geen heeft en raakt een bestaande nooit aan. Een vals-positief hoort in `.gitleaks.toml`,
+zodat CI en de hook het eens zijn.
+
+## De stand
+
+Het component `secret-scan` staat uit op `light` en aan op `standard` en `strict` (zie
+[levels.md](levels.md)); een `light`-repo hoeft dus geen gitleaks te installeren. Er is geen stand
+`log`: voor een git-hook betekent die niets. Op `off` haalt `init` een blok van een eerdere run
+weg. Een override in `[components]` van `lighthouse.toml` werkt zoals voor elk component.
+
+`level-check` (SessionStart, blokkeert nooit) meldt één regel als `secret-scan` op `on` staat en
+`.git/hooks/pre-push` het blok niet heeft: `lighthouse: secret-scan is on but .git/hooks/pre-push
+has no secret-scan block — run lighthouse init --upgrade`. Zo valt een verse clone, een tweede
+machine of een `entire enable --force` (die `pre-push` herschrijft) meteen op. Heeft de hook het
+blok maar geen uitvoerbits (buiten Windows), dan slaat git hem over en meldt `level-check`
+`… .git/hooks/pre-push is not executable, so git skips it — run lighthouse init --upgrade`;
+`init --upgrade` zet de bits terug. Met `core.hooksPath`
+gezet meldt het `COULD NOT CHECK`. Een `components.toml` van vóór #618 noemt `secret-scan` niet en
+telt hem dus als `on`: tussen de upgrade van de binary en `init --upgrade` waarschuwt `level-check`
+al, met de juiste remedie.
+
+## De gitleaks-pin
+
+Lighthouse accepteert één gitleaks-versie: `GitleaksVersion` in `internal/secretscan` (nu
+`8.30.1`). De scan vergelijkt de uitvoer van `gitleaks version` na het weghalen van witruimte en
+één voorloop-`v`; elke installatiewijze die die versie print is goed. Een andere versie is `COULD
+NOT CHECK` met de gepinde versie en de installatie-URL
+(<https://github.com/gitleaks/gitleaks#installing>).
+
+De job `secret-scan` in `.github/workflows/ci.yml` installeert dezelfde versie (`VERSION`) en
+controleert het archief met zijn `SHA256`. `TestGitleaksPinMatchesCI` faalt als de twee versies
+uiteenlopen. Ophogen is één PR die drie dingen wijzigt: de constante, `VERSION` en `SHA256` in
+`ci.yml`. Daarna begint de ledger opnieuw, want zijn sleutel bevat de uitvoer van `gitleaks
+version` (zie hieronder).
+
+Een omgeving zonder de gepinde gitleaks (een devcontainer, een host met een timer) blokkeert elke
+push met `COULD NOT CHECK`. Dat is bedoeld; de voorziening daarvoor is #668.
+
+## De scan van checkpoints
 
 Entire legt agentsessies vast als checkpoints onder `refs/entire/*`. Een checkpoint is een
-letterlijke kopie van het transcript, dus alles wat een agent las staat erin. De pre-push-hook
-(`tools/hooks/pre-push-secret-scan.sh`, geïnstalleerd door `tools/hooks/install.sh`) scant elke
-push met gitleaks voordat die de machine verlaat; de checkpoints mogen alleen naar de private
-checkpoint-remote. Deze pagina beschrijft de scan van de checkpoints (#198). De gewone branches
-gaan nog steeds door `gitleaks git` over het commitbereik, met dezelfde `.gitleaks.toml` als CI.
+letterlijke kopie van het transcript, dus alles wat een agent las staat erin; de checkpoints mogen
+alleen naar de private checkpoint-remote. De rest van deze pagina beschrijft de scan van de
+checkpoints (#198). De gewone branches gaan door `gitleaks git` over het commitbereik, met dezelfde
+`.gitleaks.toml` als CI.
 
 Wat de remote al heeft, scant de hook niet opnieuw: in het commitbereik de shas die git per ref aan
 de hook geeft, in beide modi de remote-tracking refs (`--not --remotes=<naam>`). Die laatste volgen
@@ -14,9 +115,9 @@ Daarom tellen ze alleen voor een geconfigureerde remote met precies één URL, w
 gaat (`git remote get-url --push --all <naam>` geeft hetzelfde als `git remote get-url --all
 <naam>`). Met een aparte `pushurl`, een tweede URL, of een push naar een kale URL sluit `--remotes`
 niets uit: de push-repo kan missen wat de fetch-repo heeft. De regel staat één keer in `internal/checkpointscan`
-(voor de hook via `lighthouse checkpoint-scan remote-exclusion <naam>`).
+(de hook roept hem rechtstreeks aan; met de hand via `lighthouse checkpoint-scan remote-exclusion <naam>`).
 
-## Waarom per blob, en begrensd
+### Waarom per blob, en begrensd
 
 Op 2026-11-01 legde één `gitleaks git` over alle checkpoints de host plat: 7–10 GB RSS, swap vol.
 Elke checkpoint is een root-commit, dus voor `gitleaks git` is de diff de hele boom, en bestanden
@@ -24,9 +125,9 @@ als `full.jsonl` staan in elke boom opnieuw. Over 2671 tips waren dat 16.026 blo
 (9,18 GB) tegen 8593 unieke blobs (0,61 GB). Daarom scant het verborgen subcommando `lighthouse checkpoint-scan` elke
 unieke blob één keer, in batches, elke gitleaks-run in een systemd-scope met een plafond.
 
-## Blobmodus en ledger
+### Blobmodus en ledger
 
-`lighthouse checkpoint-scan scan --remote <naam> <ref>=<sha>…` (de hook roept dit aan voor `refs/entire/*`):
+`lighthouse checkpoint-scan scan --remote <naam> <ref>=<sha>…` (de hook doet hetzelfde, in zijn eigen proces, voor `refs/entire/*`):
 
 1. Bepaalt de blobs die de remote mist (`git rev-list --objects`, met `--not --remotes=<naam>` alleen
    als de push naar de enige fetch-URL gaat; zie boven).
@@ -148,10 +249,9 @@ Met `--report-rss` meldt `push` per batch `secret-scan: batch <i>/<n> peak RSS <
 refs gaan naar `held.txt`, de melding staat bovenaan het overzicht, en de schone refs gaan uit de
 deur.
 
-Let op: `.git/hooks/pre-push` draait eerst het scanscript van het pushende checkout (`install.sh`).
-Een worktree op een branch van vóór #198 draait dus nog de oude hook, die `refs/entire/*`
-onbegrensd met `gitleaks git` scant. Push checkpoints alleen vanuit een checkout met deze hook
-(`main` na de merge).
+Let op: het blok in `.git/hooks/pre-push` draait de `lighthouse` van de pushende checkout
+(`.lighthouse/bin/lighthouse`) of die op `PATH`. Push checkpoints alleen vanuit een checkout op
+`main`, met een binary die `secret-scan` kent; een oudere binary geeft `COULD NOT CHECK`.
 
 ## `held.txt`
 
@@ -213,8 +313,8 @@ WantedBy=timers.target
   alleen *Contents: write* op `lighthouse-checkpoints`; lekt het, dan is de schade daartoe
   beperkt. Niet de keyring: `gh` leest daar zijn token uit, en die is in een user-service zonder
   ingelogde desktop op slot. `gh auth git-credential` geeft `GH_TOKEN` voorrang.
-- `Environment=PATH`: systemd geeft een user-unit een kaal `PATH`. `gitleaks` staat in
-  `~/.local/bin` en `lighthouse` ook; de pre-push-hook die `git push` draait, vindt
+- `Environment=PATH`: systemd geeft een user-unit een kaal `PATH`. `gitleaks` (de gepinde versie,
+  zie [De gitleaks-pin](#de-gitleaks-pin)) staat in `~/.local/bin` en `lighthouse` ook; de pre-push-hook die `git push` draait, vindt
   `lighthouse` alleen zo; `git`, `systemctl`, `systemd-run` en `choom` in `/usr/bin`. Ontbreekt een van
   die laatste drie, dan draait de scan zonder geheugenplafond (`no memory ceiling`).
 - `GIT_TERMINAL_PROMPT=0`: bij een ontbrekend token faalt `git push` met exitcode 2, in plaats

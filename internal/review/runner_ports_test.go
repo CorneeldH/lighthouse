@@ -100,30 +100,10 @@ func TestRoundPicksPromptAndSchemaByKindVerifyAndSkillDir(t *testing.T) {
 			stubbin.Prepend(t, bin)
 			put(t, filepath.Join(repo, docsDir+"spec.md"), "# spec\n")
 			put(t, filepath.Join(tmp, "round-2.fixes.diff"), "--- a\n+++ b\n")
-			for _, kind := range []string{"spec", "plan"} {
-				dir := filepath.Join(repo, ".claude/skills/lighthouse-review-"+kind)
-				up := strings.ToUpper(kind)
-				body := func(what string) string {
-					return "---BEGIN PROMPT---\nCLAUDE-" + up + "-" + what + " {{DOC_PATH}}\n{{CONTEXT_PATHS}}\n---END PROMPT---\n"
-				}
-				put(t, filepath.Join(dir, "reviewer-prompt.md"), body("REVIEW"))
-				put(t, filepath.Join(dir, "verifier-prompt.md"), body("VERIFY"))
-				put(t, filepath.Join(dir, "findings.schema.json"), "{}")
-				put(t, filepath.Join(dir, "verification.schema.json"), "{}")
-			}
+			putRoundSkills(t, repo)
 			skillDir := strings.ReplaceAll(c.skillDir, "@TMP@", tmp)
 			if c.skillDir != "" {
-				dir := skillDir
-				if !filepath.IsAbs(dir) {
-					dir = filepath.Join(repo, dir)
-				}
-				marker := "AGENTS"
-				if filepath.IsAbs(skillDir) {
-					marker = "ABS"
-				}
-				put(t, filepath.Join(dir, "reviewer-prompt.md"),
-					"---BEGIN PROMPT---\n"+marker+"-PLAN-REVIEW {{DOC_PATH}}\n{{CONTEXT_PATHS}}\n---END PROMPT---\n")
-				put(t, filepath.Join(dir, "findings.schema.json"), "{}")
+				putSkillDir(t, repo, skillDir)
 			}
 			r.opts.Kind, r.opts.Verify, r.opts.SkillDir = c.kind, c.verify, skillDir
 			r.opts.Contexts = c.contexts(repo, tmp)
@@ -146,11 +126,50 @@ func TestRoundPicksPromptAndSchemaByKindVerifyAndSkillDir(t *testing.T) {
 	}
 }
 
+// putRoundSkills writes the reviewer and verifier templates and schemas of both kinds under the
+// default skill directories of repo; each prompt names its skill, kind and role.
+func putRoundSkills(t *testing.T, repo string) {
+	t.Helper()
+	for _, kind := range []string{"spec", "plan"} {
+		dir := filepath.Join(repo, ".claude/skills/lighthouse-review-"+kind)
+		up := strings.ToUpper(kind)
+		body := func(what string) string {
+			return "---BEGIN PROMPT---\nCLAUDE-" + up + "-" + what + " {{DOC_PATH}}\n{{CONTEXT_PATHS}}\n---END PROMPT---\n"
+		}
+		put(t, filepath.Join(dir, "reviewer-prompt.md"), body("REVIEW"))
+		put(t, filepath.Join(dir, "verifier-prompt.md"), body("VERIFY"))
+		put(t, filepath.Join(dir, "findings.schema.json"), "{}")
+		put(t, filepath.Join(dir, "verification.schema.json"), "{}")
+	}
+}
+
+// putSkillDir writes a plan reviewer template and schema in skillDir (relative to repo unless
+// absolute), with the marker AGENTS for a relative and ABS for an absolute directory.
+func putSkillDir(t *testing.T, repo, skillDir string) {
+	t.Helper()
+	dir := skillDir
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(repo, dir)
+	}
+	marker := "AGENTS"
+	if filepath.IsAbs(skillDir) {
+		marker = "ABS"
+	}
+	put(t, filepath.Join(dir, "reviewer-prompt.md"),
+		"---BEGIN PROMPT---\n"+marker+"-PLAN-REVIEW {{DOC_PATH}}\n{{CONTEXT_PATHS}}\n---END PROMPT---\n")
+	put(t, filepath.Join(dir, "findings.schema.json"), "{}")
+}
+
 // writeSeam writes an executable `sh` stub and returns its path, for LIGHTHOUSE_CODEX_BUDGET_CMD.
 func writeSeam(t *testing.T, body string) string {
 	t.Helper()
 	stubbin.RequirePOSIX(t, "the budget seam is a sh script")
-	return stubbin.MakeScript(t, t.TempDir(), "budget-stub", body+"\n")
+	dir := t.TempDir()
+	stubbin.MakeScript(t, dir, "budget-stub", body+"\n")
+	// The seam is split on spaces and cannot quote a path, so the test runs in the stub's
+	// directory and names it relative: a tempdir with a space or backslash stays one word.
+	t.Chdir(dir)
+	return "./budget-stub"
 }
 
 // pytest: test_missing_context_path_is_a_usage_error

@@ -238,38 +238,57 @@ func dispatch(files []claimed, state, key, repoRoot string, until time.Time, o *
 			}
 			continue
 		}
-		sig := &before
-		combined := "ok"
 		label := c.rel
 		if absolute {
 			label = path
 		}
-		for _, gate := range Gates[splitExt(c.rel)] {
-			verdict, output, err := runGateFunc(repoRoot, c.view.root, c.rel, gate, until)
-			if err != nil {
+		combined, sig, stopped, err := gatesOfFile(c, repoRoot, label, &before, until, o)
+		if err != nil {
+			return err
+		}
+		if stopped {
+			if err := recordVerdict(state, key, c.view, c.rel, "unchecked", nil); err != nil {
 				return err
 			}
-			if verdict == verdictStopped {
-				if err := recordVerdict(state, key, c.view, c.rel, "unchecked", nil); err != nil {
-					return err
-				}
-				cannotLeft(o, "signal received", files[index:])
-				return nil
-			}
-			if signAfterGate[gate] && verdict != verdictMissing {
-				sig = nil
-				if after, ok := signatureOf(path); ok {
-					sig = &after
-				}
-			}
-			if combined != "unchecked" {
-				combined = verdict
-			}
-			reportVerdict(o, label, gate, verdict, output)
+			cannotLeft(o, "signal received", files[index:])
+			return nil
 		}
 		if err := recordVerdict(state, key, c.view, c.rel, combined, sig); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// gatesOfFile runs every gate of c in order and reports each verdict in o. It returns the combined
+// verdict, the signature the verdict holds for (nil when the file vanished after a rewriting gate)
+// and stopped when a signal stopped a gate: then the rest of the dispatch stops too.
+func gatesOfFile(c claimed, repoRoot, label string, sig *Signature, until time.Time, o *Outcome) (combined string, signed *Signature, stopped bool, err error) {
+	path := filepath.Join(c.view.root, c.rel)
+	combined = "ok"
+	for _, gate := range Gates[splitExt(c.rel)] {
+		verdict, output, err := runGateFunc(repoRoot, c.view.root, c.rel, gate, until)
+		if err != nil {
+			return "", nil, false, err
+		}
+		if verdict == verdictStopped {
+			return combined, sig, true, nil
+		}
+		if signAfterGate[gate] && verdict != verdictMissing {
+			sig = signatureAfter(path)
+		}
+		if combined != "unchecked" {
+			combined = verdict
+		}
+		reportVerdict(o, label, gate, verdict, output)
+	}
+	return combined, sig, false, nil
+}
+
+// signatureAfter is the signature of path as it is now, nil when the file is gone.
+func signatureAfter(path string) *Signature {
+	if after, ok := signatureOf(path); ok {
+		return &after
 	}
 	return nil
 }

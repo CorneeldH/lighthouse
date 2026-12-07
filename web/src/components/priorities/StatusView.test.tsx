@@ -1,0 +1,150 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Issue, Repo } from '@/api/lighthouse'
+import { buildGraph } from '@/lib/priorities/derive'
+import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { StatusView } from './StatusView'
+
+afterEach(cleanup)
+
+const A = 'a/x'
+const B = 'b/y'
+const M1 = { number: 1, state: 'open', title: 'M1', url: 'https://forge/m1' }
+const M2 = { number: 2, state: 'open', title: 'M2', url: 'https://forge/m2' }
+const iss = (number: number, over: Partial<Issue> = {}): Issue => ({
+  number,
+  title: `title-${number}`,
+  url: `https://forge/${number}`,
+  status: 'To do',
+  labels: [],
+  open_question: false,
+  question_need: '',
+  prio_weight: 0,
+  factor: 0,
+  blocked_by: null,
+  ...over,
+})
+const closed = (nrs: number[]) =>
+  nrs.map((n) => ({ number: n, title: `done-${n}`, url: `https://forge/${n}` }))
+const repo = (slug: string, issues: Issue[], doneNrs: number[] = [], msNr = 1): Repo => ({
+  slug,
+  issues,
+  milestones: doneNrs.length
+    ? [{ number: msNr, title: `M${msNr}`, url: `https://forge/m${msNr}`, description: '', done: doneNrs.length, open: 0, closed: closed(doneNrs) }]
+    : [],
+})
+
+function view(
+  repos: Repo[],
+  opts: { selected?: string[]; colors?: Map<string, string>; milestoneFilter?: ReadonlySet<string> | null } = {},
+) {
+  const graph = buildGraph(repos, [])
+  return render(
+    <StatusView
+      graph={graph}
+      repos={repos}
+      selected={new Set(opts.selected ?? [A])}
+      colors={opts.colors ?? new Map()}
+      milestoneFilter={opts.milestoneFilter}
+    />,
+  )
+}
+const col = (s: string) => screen.getByTestId(`status-column-${s}`)
+const cardOf = (n: number) =>
+  screen.getAllByTestId('status-card').find((c) => c.getAttribute('data-number') === String(n))!
+
+describe('StatusView', () => {
+  it('renders five columns in order with block, name and count, and no blocked column', () => {
+    view([repo(A, [iss(1), iss(2)])])
+    const cols = Array.from(screen.getByTestId('view-status').querySelectorAll('[data-testid^="status-column-"]'))
+    expect(cols.map((c) => c.getAttribute('data-testid'))).toEqual(
+      ['needs_mind', 'ready', 'active', 'needs_hands', 'done'].map((s) => `status-column-${s}`),
+    )
+    expect(within(col('needs_mind')).getByText('needs mind')).toBeTruthy()
+    expect(within(col('ready')).getByText('to do')).toBeTruthy()
+    expect(within(col('needs_hands')).getByText('needs hands')).toBeTruthy()
+    expect(screen.getByTestId('status-count-ready').textContent).toBe('2')
+    expect(screen.getByTestId('status-count-needs_mind').textContent).toBe('0')
+    expect(within(col('ready')).getAllByTestId('status-block').length).toBeGreaterThan(0)
+  })
+
+  it('links a card to its issue with a stripe in the milestone colour, grey without milestone', () => {
+    view([repo(A, [iss(1, { milestone: M1 }), iss(2)])], { colors: new Map([['a/x#m1', 'rgb(1, 2, 3)']]) })
+    const link = within(cardOf(1)).getByRole('link', { name: '1' })
+    expect(link.getAttribute('href')).toBe('https://forge/1')
+    expect(within(cardOf(1)).getByText('title-1')).toBeTruthy()
+    expect(within(cardOf(1)).getByTestId('status-stripe').getAttribute('style')).toContain('rgb(1, 2, 3)')
+    expect(within(cardOf(2)).getByTestId('status-stripe').getAttribute('style')).toContain(NO_MILESTONE_COLOR)
+  })
+
+  it('underlines the number only for needs_mind and needs_hands', () => {
+    view([repo(A, [iss(5), iss(6, { labels: ['needs_mind'] }), iss(7, { labels: ['needs_hands'] })])])
+    const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })
+    expect(num(5).getAttribute('data-underlined')).toBeNull()
+    expect(num(6).getAttribute('data-underlined')).toBe('true')
+    expect(num(7).getAttribute('data-underlined')).toBe('true')
+  })
+
+  it('shows a blocked card in its own column with a cross and what it waits on', () => {
+    view([
+      repo(A, [
+        iss(1),
+        iss(2, { blocked_by: [{ repo: A, issue: 1 }] }),
+        iss(3, { labels: ['blocked_external'] }),
+        iss(4, { labels: ['blocked_issue'] }),
+      ]),
+    ])
+    expect(within(col('ready')).getAllByTestId('status-card')).toHaveLength(4)
+    expect(within(cardOf(2)).getByTestId('status-waits').textContent).toBe('waits on 1')
+    expect(within(cardOf(3)).getByTestId('status-waits').textContent).toBe('waits: external')
+    expect(within(cardOf(4)).getByTestId('status-waits').textContent).toBe('waits: issue')
+    expect(within(cardOf(1)).queryByTestId('status-waits')).toBeNull()
+    expect(cardOf(2).querySelector('svg')).not.toBeNull()
+    expect(cardOf(1).querySelector('svg')).toBeNull()
+  })
+
+  it('shows the runner, or none', () => {
+    view([repo(A, [iss(1, { status: 'Controller' }), iss(2, { status: 'In progress' }), iss(3)])])
+    expect(within(cardOf(1)).getByTestId('status-runner').textContent).toBe('controller')
+    expect(within(cardOf(2)).getByTestId('status-runner').textContent).toBe('interactive')
+    expect(within(cardOf(3)).queryByTestId('status-runner')).toBeNull()
+  })
+
+  it('shows 5 done cards and expands the rest on click', () => {
+    view([repo(A, [], [1, 2, 3, 4, 5, 6, 7])])
+    expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(5)
+    const more = screen.getByTestId('status-more')
+    expect(more.textContent).toBe('+ 2 more')
+    fireEvent.click(more)
+    expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(7)
+    expect(screen.getByTestId('status-more').getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('status-more').textContent).toBe('show less')
+    fireEvent.click(screen.getByTestId('status-more'))
+    expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(5)
+    expect(screen.getByTestId('status-more').getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('has no more-button at 5 done cards', () => {
+    view([repo(A, [], [1, 2, 3, 4, 5])])
+    expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(5)
+    expect(screen.queryByTestId('status-more')).toBeNull()
+  })
+
+  it('shows an empty-state line and no list for an empty column', () => {
+    view([repo(A, [iss(1)])])
+    expect(within(col('needs_mind')).queryByRole('list')).toBeNull()
+    expect(within(col('needs_mind')).getByTestId('status-empty')).toBeTruthy()
+  })
+
+  it('hides cards of a milestone that is not in the filter', () => {
+    view([repo(A, [iss(1, { milestone: M1 }), iss(2, { milestone: M2 })], [9], 2)], {
+      milestoneFilter: new Set(['a/x#m1']),
+    })
+    expect(screen.queryAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['1'])
+  })
+
+  it('shows no cards, open or done, for a repo that is not selected', () => {
+    view([repo(A, [iss(1)]), repo(B, [iss(2)], [9])], { selected: [A] })
+    expect(screen.queryAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['1'])
+  })
+})

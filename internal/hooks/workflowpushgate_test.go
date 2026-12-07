@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -415,4 +416,28 @@ func TestWorkflowPushGateRefspecBesideARedirectIsMeasured(t *testing.T) {
 	wantPushBlocked(t, pushGate(t, testRun, "git push origin issue-1-x 2>&1", r.dir), "ci.yml")
 	wantPushPass(t, pushGate(t, testRun, "git push origin other 2>&1 | tail -1", r.dir))
 	wantPushBlocked(t, pushGate(t, testRun, "git push origin nonexistent-ref 2>&1", r.dir), "COULD NOT CHECK", "'nonexistent-ref'")
+}
+
+func TestRefSpecs(t *testing.T) {
+	cases := []struct {
+		name string
+		refs []string
+		want []pushSpec
+	}{
+		{"plain branch", []string{"main"}, []pushSpec{{"main", "main"}}},
+		{"force plus", []string{"+topic"}, []pushSpec{{"topic", "topic"}}},
+		{"src and dest", []string{"a:b"}, []pushSpec{{"a", "b"}}},
+		{"at is HEAD source", []string{"@"}, []pushSpec{{"HEAD", "@"}}},
+		{"heads prefix", []string{"HEAD:refs/heads/x"}, []pushSpec{{"HEAD", "x"}}},
+		{"other namespace", []string{"v1:refs/tags/v1"}, []pushSpec{{"v1", ""}}},
+		{"deletion", []string{":gone"}, []pushSpec{{"", "gone"}}},
+		{"several in order", []string{"a", "b:c"}, []pushSpec{{"a", "a"}, {"b", "c"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := refSpecs(c.refs); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("refSpecs(%v) = %v, want %v", c.refs, got, c.want)
+			}
+		})
+	}
 }

@@ -220,30 +220,36 @@ func compoundKeyword(line []lineToken) string {
 			return line[1].text
 		}
 	case "match", "case":
-		// soft keywords: a statement when a header colon ends a header that assigns nothing
-		if len(line) < 2 || isOp(line[1], "=", ":", ".", ",", ")", "]", "}") || pyAugOps[line[1].text] {
-			return ""
-		}
-		colon := headerColon(line)
-		if colon < 0 {
-			return ""
-		}
-		// a match body never shares its line, so "match(x).y: int = 3" is an annotation
-		if first.text == "match" && colon != len(line)-1 {
-			return ""
-		}
-		for i, t := range line[:colon] {
-			if t.depth == 0 && (isOp(t, "=") || t.kind == pyOp && pyAugOps[t.text]) {
-				return ""
-			}
-			// no pattern has an attribute after a call or subscript: "case(x).y" is a target
-			if first.text == "case" && t.depth == 0 && isOp(t, ".") && isOp(line[i-1], ")", "]") {
-				return ""
-			}
-		}
-		return first.text
+		return softKeyword(line)
 	}
 	return ""
+}
+
+// softKeyword names the match or case statement line starts, or "" when the soft keyword is
+// a name: a statement when a header colon ends a header that assigns nothing.
+func softKeyword(line []lineToken) string {
+	first := line[0]
+	if len(line) < 2 || isOp(line[1], "=", ":", ".", ",", ")", "]", "}") || pyAugOps[line[1].text] {
+		return ""
+	}
+	colon := headerColon(line)
+	if colon < 0 {
+		return ""
+	}
+	// a match body never shares its line, so "match(x).y: int = 3" is an annotation
+	if first.text == "match" && colon != len(line)-1 {
+		return ""
+	}
+	for i, t := range line[:colon] {
+		if t.depth == 0 && (isOp(t, "=") || t.kind == pyOp && pyAugOps[t.text]) {
+			return ""
+		}
+		// no pattern has an attribute after a call or subscript: "case(x).y" is a target
+		if first.text == "case" && t.depth == 0 && isOp(t, ".") && isOp(line[i-1], ")", "]") {
+			return ""
+		}
+	}
+	return first.text
 }
 
 // headerColon is the index of the colon that ends a compound header: the first ":" at depth
@@ -295,21 +301,7 @@ func (r *pyReader) header(head string, header []lineToken) {
 	first := header[0].line
 	switch head {
 	case "def":
-		at := 1
-		if isWord(header[0], "async") {
-			at = 2
-		}
-		if at >= len(header) || header[at].kind != pyName {
-			return
-		}
-		r.line = append(r.line, placed(header[at], first, 0))
-		at++
-		if at < len(header) && isOp(header[at], "[") {
-			at = closer(header, at) + 1 // type parameters are no names in ast
-		}
-		if at < len(header) && isOp(header[at], "(") {
-			r.line = append(r.line, parameters(header[at+1:closer(header, at)], ")", 2)...)
-		}
+		r.defHeader(header, first)
 	case "class":
 		if len(header) > 1 && header[1].kind == pyName {
 			r.line = append(r.line, placed(header[1], first, 0))
@@ -321,21 +313,50 @@ func (r *pyReader) header(head string, header []lineToken) {
 		}
 		r.line = append(r.line, forTarget(header, at, 1)...)
 	case "with":
-		for i, t := range header {
-			if isWord(t, "as") {
-				end := i + 1
-				for end < len(header) && header[end].depth >= t.depth &&
-					(header[end].depth != t.depth || !isOp(header[end], ",", ":")) {
-					end++
-				}
-				r.line = append(r.line, targets(header[i+1:end], 2)...)
-			}
-		}
+		r.withHeader(header)
 	case "except":
-		for i, t := range header {
-			if isWord(t, "as") && i+1 < len(header) && header[i+1].kind == pyName {
-				r.line = append(r.line, placed(header[i+1], first, 0))
+		r.exceptHeader(header, first)
+	}
+}
+
+// defHeader reads the name and the parameters of a def header.
+func (r *pyReader) defHeader(header []lineToken, first int) {
+	at := 1
+	if isWord(header[0], "async") {
+		at = 2
+	}
+	if at >= len(header) || header[at].kind != pyName {
+		return
+	}
+	r.line = append(r.line, placed(header[at], first, 0))
+	at++
+	if at < len(header) && isOp(header[at], "[") {
+		at = closer(header, at) + 1 // type parameters are no names in ast
+	}
+	if at < len(header) && isOp(header[at], "(") {
+		r.line = append(r.line, parameters(header[at+1:closer(header, at)], ")", 2)...)
+	}
+}
+
+// withHeader reads the targets after every "as" of a with header.
+func (r *pyReader) withHeader(header []lineToken) {
+	for i, t := range header {
+		if isWord(t, "as") {
+			end := i + 1
+			for end < len(header) && header[end].depth >= t.depth &&
+				(header[end].depth != t.depth || !isOp(header[end], ",", ":")) {
+				end++
 			}
+			r.line = append(r.line, targets(header[i+1:end], 2)...)
+		}
+	}
+}
+
+// exceptHeader reads the name after the "as" of an except header.
+func (r *pyReader) exceptHeader(header []lineToken, first int) {
+	for i, t := range header {
+		if isWord(t, "as") && i+1 < len(header) && header[i+1].kind == pyName {
+			r.line = append(r.line, placed(header[i+1], first, 0))
 		}
 	}
 }
@@ -430,24 +451,8 @@ func targets(span []lineToken, level int) []placedName {
 // statement reads the names one simple statement stores itself; base is 1 for a statement
 // in the inline body of a compound statement.
 func (r *pyReader) statement(stmt []lineToken, base int) {
-	first := stmt[0]
-	if first.kind == pyName {
-		switch first.text {
-		case "import", "from":
-			r.line = append(r.line, aliases(stmt, base+1)...)
-			return
-		case "global", "nonlocal", "del", "pass", "return", "raise", "assert", "break", "continue":
-			return
-		case "type":
-			if len(stmt) > 2 && stmt[1].kind == pyName {
-				for _, t := range stmt {
-					if t.depth == 0 && isOp(t, "=") {
-						r.line = append(r.line, placed(stmt[1], stmt[1].line, base+1))
-						return
-					}
-				}
-			}
-		}
+	if r.keywordStatement(stmt, base) {
+		return
 	}
 	start := 0
 	for i, t := range stmt {
@@ -466,6 +471,38 @@ func (r *pyReader) statement(stmt []lineToken, base int) {
 			start = i + 1
 		}
 	}
+}
+
+// keywordStatement reads a statement that a keyword starts and reports whether it did; a
+// "type" that is no type alias is left to statement.
+func (r *pyReader) keywordStatement(stmt []lineToken, base int) bool {
+	first := stmt[0]
+	if first.kind != pyName {
+		return false
+	}
+	switch first.text {
+	case "import", "from":
+		r.line = append(r.line, aliases(stmt, base+1)...)
+		return true
+	case "global", "nonlocal", "del", "pass", "return", "raise", "assert", "break", "continue":
+		return true
+	case "type":
+		return r.typeAlias(stmt, base)
+	}
+	return false
+}
+
+// typeAlias reads the name of a type alias statement and reports whether stmt is one.
+func (r *pyReader) typeAlias(stmt []lineToken, base int) bool {
+	if len(stmt) > 2 && stmt[1].kind == pyName {
+		for _, t := range stmt {
+			if t.depth == 0 && isOp(t, "=") {
+				r.line = append(r.line, placed(stmt[1], stmt[1].line, base+1))
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // aliases are the "as" names of an import statement, on the line where the alias starts.
@@ -594,52 +631,72 @@ func decodeEscapes(s string) string {
 			continue
 		}
 		c := s[i+1]
+		if value, ok := simpleEscape(c); ok {
+			b.WriteByte(value)
+			i += 2
+			continue
+		}
 		switch c {
 		case '\n':
 			i += 2
-			continue
-		case '\\', '\'', '"':
-			b.WriteByte(c)
-		case 'a':
-			b.WriteByte('\a')
-		case 'b':
-			b.WriteByte('\b')
-		case 'f':
-			b.WriteByte('\f')
-		case 'n':
-			b.WriteByte('\n')
-		case 'r':
-			b.WriteByte('\r')
-		case 't':
-			b.WriteByte('\t')
-		case 'v':
-			b.WriteByte('\v')
 		case '0', '1', '2', '3', '4', '5', '6', '7':
-			j := i + 1
-			for j < len(s) && j < i+4 && s[j] >= '0' && s[j] <= '7' {
-				j++
-			}
-			v, _ := strconv.ParseUint(s[i+1:j], 8, 32)
-			b.WriteRune(rune(v))
-			i = j
-			continue
+			i = decodeOctal(&b, s, i)
 		case 'x', 'u', 'U':
-			size := map[byte]int{'x': 2, 'u': 4, 'U': 8}[c]
-			if v, err := strconv.ParseUint(s[i+2:min(i+2+size, len(s))], 16, 32); err == nil && i+2+size <= len(s) {
-				b.WriteRune(rune(v))
-				i += 2 + size
-				continue
-			}
-			b.WriteString(s[i : i+2])
+			i = decodeHex(&b, s, i, c)
 		default:
 			_, width := utf8.DecodeRuneInString(s[i+1:])
 			b.WriteString(s[i : i+1+width])
 			i += 1 + width
-			continue
 		}
-		i += 2
 	}
 	return b.String()
+}
+
+// simpleEscape is the byte the escape of one character c stands for.
+func simpleEscape(c byte) (byte, bool) {
+	switch c {
+	case '\\', '\'', '"':
+		return c, true
+	case 'a':
+		return '\a', true
+	case 'b':
+		return '\b', true
+	case 'f':
+		return '\f', true
+	case 'n':
+		return '\n', true
+	case 'r':
+		return '\r', true
+	case 't':
+		return '\t', true
+	case 'v':
+		return '\v', true
+	}
+	return 0, false
+}
+
+// decodeOctal writes the octal escape at index i of s, up to three digits, and returns the
+// index after it.
+func decodeOctal(b *strings.Builder, s string, i int) int {
+	j := i + 1
+	for j < len(s) && j < i+4 && s[j] >= '0' && s[j] <= '7' {
+		j++
+	}
+	v, _ := strconv.ParseUint(s[i+1:j], 8, 32)
+	b.WriteRune(rune(v))
+	return j
+}
+
+// decodeHex writes the \x, \u or \U escape c at index i of s and returns the index after
+// it; an escape without its full number of hex digits stays as it is.
+func decodeHex(b *strings.Builder, s string, i int, c byte) int {
+	size := map[byte]int{'x': 2, 'u': 4, 'U': 8}[c]
+	if v, err := strconv.ParseUint(s[i+2:min(i+2+size, len(s))], 16, 32); err == nil && i+2+size <= len(s) {
+		b.WriteRune(rune(v))
+		return i + 2 + size
+	}
+	b.WriteString(s[i : i+2])
+	return i + 2
 }
 
 // cleandoc is inspect.cleandoc of Python 3.12.

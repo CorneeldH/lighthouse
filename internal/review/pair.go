@@ -630,30 +630,37 @@ func validateFindings(obj any, node map[string]any) []string {
 	for _, key := range o.Keys() {
 		value, _ := o.Get(key)
 		spec, _ := props[key].(map[string]any)
-		typeName, _ := spec["type"].(string)
-		known, ok := jsonTypeOK(typeName, value)
-		enum, hasEnum := spec["enum"].([]any)
-		switch {
-		case known && !ok:
-			problems = append(problems, fmt.Sprintf("%s is no %s", pyRepr(key), typeName))
-		case hasEnum && !slices.ContainsFunc(enum, func(e any) bool { return pyRepr(e) == pyRepr(value) }):
-			problems = append(problems, fmt.Sprintf("%s = %s is not in %s", pyRepr(key), pyRepr(value), pyRepr(enum)))
-		default:
-			list, isList := value.([]any)
-			items, _ := spec["items"].(map[string]any)
-			itemType, _ := items["type"].(string)
-			if !isList {
-				continue
-			}
-			for _, item := range list {
-				if k, itemOK := jsonTypeOK(itemType, item); k && !itemOK {
-					problems = append(problems, fmt.Sprintf("%s holds an item that is no %s", pyRepr(key), itemType))
-					break
-				}
-			}
+		if problem, bad := fieldProblem(key, value, spec); bad {
+			problems = append(problems, problem)
 		}
 	}
 	return problems
+}
+
+// fieldProblem is the first thing wrong with the value of one field against its spec: its type,
+// then its enum, then the type of its items (one problem for the list, however many items).
+func fieldProblem(key string, value any, spec map[string]any) (problem string, bad bool) {
+	typeName, _ := spec["type"].(string)
+	known, ok := jsonTypeOK(typeName, value)
+	enum, hasEnum := spec["enum"].([]any)
+	switch {
+	case known && !ok:
+		return fmt.Sprintf("%s is no %s", pyRepr(key), typeName), true
+	case hasEnum && !slices.ContainsFunc(enum, func(e any) bool { return pyRepr(e) == pyRepr(value) }):
+		return fmt.Sprintf("%s = %s is not in %s", pyRepr(key), pyRepr(value), pyRepr(enum)), true
+	}
+	list, isList := value.([]any)
+	items, _ := spec["items"].(map[string]any)
+	itemType, _ := items["type"].(string)
+	if !isList {
+		return "", false
+	}
+	for _, item := range list {
+		if k, itemOK := jsonTypeOK(itemType, item); k && !itemOK {
+			return fmt.Sprintf("%s holds an item that is no %s", pyRepr(key), itemType), true
+		}
+	}
+	return "", false
 }
 
 // rawViolations checks a raw file against the schema, then each finding against its items node.

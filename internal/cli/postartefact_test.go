@@ -32,61 +32,83 @@ func TestPostArtefactCases(t *testing.T) {
 			if c.Name == "test_file_name_with_quote_and_non_ascii" && runtime.GOOS == "windows" {
 				t.Skip("NTFS refuses \" in a file name; see host-assumptions.md")
 			}
-			root := t.TempDir()
-			fixturesetup.Build(t, root, c.Setup)
-			toml := filepath.Join(t.TempDir(), "lighthouse.toml")
-			if err := os.WriteFile(toml, []byte(fixturesetup.Fill(t, c.Config, root)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("LIGHTHOUSE_TOML", toml)
-			// The cases predate workflow-push-gate: a controller run that runs this test adds its git calls.
-			t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")
-			for k, v := range c.Env {
-				t.Setenv(k, fixturesetup.Fill(t, v, root))
-			}
-			// The Python runner starts the script in the root of the case.
-			t.Chdir(root)
-			// The forge is the replay server: the binary reaches it as it does in tests/pack, by the
-			// loopback override and a dummy token.
-			t.Setenv("GH_TOKEN", "dummy")
-			t.Setenv("GITHUB_TOKEN", "")
-			t.Setenv(prbody.GitHubAPIURLEnv, scriptcase.ReplayForge(t, fillForgeCalls(t, c.ForgeCalls, root)))
-			env := defaultPostArtefactEnv()
-			// gh is never scripted any more: a call of it fails the case.
-			env.Run = scriptcase.Replay(t, fillCalls(t, c.Calls, root))
-			var out, errOut bytes.Buffer
-			top := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
-			top.AddCommand(newPostArtefactCommand(env))
-			top.SetOut(&out)
-			top.SetErr(&errOut)
-			args := []string{"post-artefact"}
-			for _, a := range c.Argv {
-				args = append(args, fixturesetup.Fill(t, a, root))
-			}
-			top.SetArgs(args)
-			code := execute(top, &errOut)
+			root := preparePostArtefactCase(t, c)
+			code, out, errOut := runPostArtefactCase(t, c, root)
 			if code != c.Expect.Code {
-				t.Errorf("exit code = %d, want %d; stdout %q stderr %q", code, c.Expect.Code, out.String(), errOut.String())
+				t.Errorf("exit code = %d, want %d; stdout %q stderr %q", code, c.Expect.Code, out, errOut)
 			}
-			if len(c.Expect.StdoutContains) == 0 || c.Expect.Stdout != "" {
-				if want := fixturesetup.Fill(t, c.Expect.Stdout, root); out.String() != want {
-					t.Errorf("stdout = %q, want %q", out.String(), want)
-				}
-			}
-			if want := fixturesetup.Fill(t, c.Expect.Stderr, root); (want != "" || len(c.Expect.StderrContains) == 0) && errOut.String() != want {
-				t.Errorf("stderr = %q, want %q", errOut.String(), want)
-			}
-			for _, want := range c.Expect.StdoutContains {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("stdout %q lacks %q", out.String(), want)
-				}
-			}
-			for _, want := range c.Expect.StderrContains {
-				if !strings.Contains(errOut.String(), want) {
-					t.Errorf("stderr %q lacks %q", errOut.String(), want)
-				}
-			}
+			checkPostArtefactOutput(t, c.Expect, root, out, errOut)
 		})
+	}
+}
+
+// preparePostArtefactCase builds the repository of the case, points the config, the environment
+// and the forge at it, enters its root and returns the root.
+func preparePostArtefactCase(t *testing.T, c scriptcase.Case) string {
+	t.Helper()
+	root := t.TempDir()
+	fixturesetup.Build(t, root, c.Setup)
+	toml := filepath.Join(t.TempDir(), "lighthouse.toml")
+	if err := os.WriteFile(toml, []byte(fixturesetup.Fill(t, c.Config, root)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_TOML", toml)
+	// The cases predate workflow-push-gate: a controller run that runs this test adds its git calls.
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")
+	for k, v := range c.Env {
+		t.Setenv(k, fixturesetup.Fill(t, v, root))
+	}
+	// The Python runner starts the script in the root of the case.
+	t.Chdir(root)
+	// The forge is the replay server: the binary reaches it as it does in tests/pack, by the
+	// loopback override and a dummy token.
+	t.Setenv("GH_TOKEN", "dummy")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv(prbody.GitHubAPIURLEnv, scriptcase.ReplayForge(t, fillForgeCalls(t, c.ForgeCalls, root)))
+	return root
+}
+
+// runPostArtefactCase runs post-artefact with the arguments of the case and returns the exit code,
+// stdout and stderr.
+func runPostArtefactCase(t *testing.T, c scriptcase.Case, root string) (code int, stdout, stderr string) {
+	t.Helper()
+	env := defaultPostArtefactEnv()
+	// gh is never scripted any more: a call of it fails the case.
+	env.Run = scriptcase.Replay(t, fillCalls(t, c.Calls, root))
+	var out, errOut bytes.Buffer
+	top := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+	top.AddCommand(newPostArtefactCommand(env))
+	top.SetOut(&out)
+	top.SetErr(&errOut)
+	args := []string{"post-artefact"}
+	for _, a := range c.Argv {
+		args = append(args, fixturesetup.Fill(t, a, root))
+	}
+	top.SetArgs(args)
+	code = execute(top, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+// checkPostArtefactOutput compares stdout and stderr with the expectation of the case.
+func checkPostArtefactOutput(t *testing.T, exp scriptcase.Expect, root, stdout, stderr string) {
+	t.Helper()
+	if len(exp.StdoutContains) == 0 || exp.Stdout != "" {
+		if want := fixturesetup.Fill(t, exp.Stdout, root); stdout != want {
+			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
+	}
+	if want := fixturesetup.Fill(t, exp.Stderr, root); (want != "" || len(exp.StderrContains) == 0) && stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+	for _, want := range exp.StdoutContains {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout %q lacks %q", stdout, want)
+		}
+	}
+	for _, want := range exp.StderrContains {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q lacks %q", stderr, want)
+		}
 	}
 }
 

@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 func TestReviewTimeoutIsReject(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	slow := "#!/bin/sh\nsleep 60 &\necho $! > " + pidFile + "\nwait\n"
+	slow := "#!/bin/sh\nsleep 60 &\necho $! > " + stubbin.Quote(pidFile) + "\nwait\n"
 	setupReview(t, true, map[string]string{"r1": slow, "r2": answer(approveJSON)})
 	start := time.Now()
 	v := Review(context.Background(), cfgOf(2*time.Second, rv("secrets", "r1"), rv("injection", "r2")), sampleDiff, nil, nil)
@@ -62,7 +63,7 @@ var sampleIntent = IntentInput{
 // stdinReviewer copies its stdin to a file and writes answer.
 func stdinReviewer(t *testing.T, answer string) (script, stdin string) {
 	stdin = filepath.Join(t.TempDir(), "stdin")
-	return "#!/bin/sh\ncat > " + stdin + "\nprintf '%s' '" + answer + "' > \"$1\"\n", stdin
+	return "#!/bin/sh\ncat > " + stubbin.Quote(stdin) + "\nprintf '%s' '" + answer + "' > \"$1\"\n", stdin
 }
 
 func TestReviewIntentSeesIssueSpecPlan(t *testing.T) {

@@ -170,13 +170,37 @@ func TestRealRunKillReachesGrandchild(t *testing.T) {
 		t.Fatalf("Spawn = %v, want accepted", err)
 	}
 
+	checkLaunchOutcome(t, launch)
+
+	grandchild := waitGrandchildPid(t, grandchildFile)
+
+	checkAgentArgvCwdUmask(t, argvFile, cwdFile, umaskFile, prompt, ws.Path)
+	checkSessionFiles(t, a, ws.ID, sess.Key)
+	waitSessionDone(t, a, ws.ID, sess.Key)
+
+	if st, ok := procState(t, grandchild); !ok || st == "Z" {
+		t.Fatalf("grandchild %d before Kill: state %q, alive %v; want a live process", grandchild, st, ok)
+	}
+	if err := a.Kill(t.Context(), ws.ID, []string{sid}); err != nil {
+		t.Fatalf("Kill = %v, want nil", err)
+	}
+	waitGrandchildGone(t, grandchild)
+}
+
+// checkLaunchOutcome checks that the launch ran and ended with exit 0 and without error.
+func checkLaunchOutcome(t *testing.T, launch *launchOutcome) {
+	t.Helper()
 	launch.mu.Lock()
 	seen, code, launchErr := launch.seen, launch.code, launch.err
 	launch.mu.Unlock()
 	if !seen || code != 0 || launchErr != nil {
 		t.Fatalf("launch outcome: seen %v, code %d, err %v; want exit 0 without error", seen, code, launchErr)
 	}
+}
 
+// waitGrandchildPid waits for the pid of the grandchild that the fake claude leaves behind.
+func waitGrandchildPid(t *testing.T, grandchildFile string) int {
+	t.Helper()
 	var grandchild int
 	if !waitFor(10*time.Second, func() bool {
 		var ok bool
@@ -185,7 +209,13 @@ func TestRealRunKillReachesGrandchild(t *testing.T) {
 	}) {
 		t.Fatalf("no grandchild pid in %s after 10 s", grandchildFile)
 	}
+	return grandchild
+}
 
+// checkAgentArgvCwdUmask checks what the fake claude dumped: the prompt as last argument, the
+// worktree as cwd and the umask of the tick.
+func checkAgentArgvCwdUmask(t *testing.T, argvFile, cwdFile, umaskFile, prompt, wsPath string) {
+	t.Helper()
 	raw, err := os.ReadFile(argvFile)
 	if err != nil {
 		t.Fatal(err)
@@ -201,8 +231,8 @@ func TestRealRunKillReachesGrandchild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSuffix(string(cwd), "\n"); got != ws.Path {
-		t.Errorf("claude cwd = %q, want the worktree %q", got, ws.Path)
+	if got := strings.TrimSuffix(string(cwd), "\n"); got != wsPath {
+		t.Errorf("claude cwd = %q, want the worktree %q", got, wsPath)
 	}
 	mask, err := os.ReadFile(umaskFile)
 	if err != nil {
@@ -211,34 +241,41 @@ func TestRealRunKillReachesGrandchild(t *testing.T) {
 	if got := strings.TrimSpace(string(mask)); got != "0027" {
 		t.Errorf("claude umask = %q, want the tick's 0027", got)
 	}
+}
+
+// checkSessionFiles checks the mode of the log and the pid file of a session.
+func checkSessionFiles(t *testing.T, a *Adapter, wsID, key string) {
+	t.Helper()
 	s, err := a.store()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{s.logPath(sess.Key), s.pidPath(ws.ID, sess.Key)} {
+	for _, p := range []string{s.logPath(key), s.pidPath(wsID, key)} {
 		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v, %v; want mode 0600", p, fi, err)
 		}
 	}
+}
 
+// waitSessionDone waits until the only session of the workspace is key, and done.
+func waitSessionDone(t *testing.T, a *Adapter, wsID, key string) {
+	t.Helper()
 	var sessions []workplace.Session
 	if !waitFor(10*time.Second, func() bool {
 		var err error
-		sessions, err = a.Sessions(t.Context(), ws.ID)
+		sessions, err = a.Sessions(t.Context(), wsID)
 		if err != nil {
 			t.Fatalf("Sessions = %v", err)
 		}
-		return len(sessions) == 1 && sessions[0].Key == sess.Key && sessions[0].State == "done"
+		return len(sessions) == 1 && sessions[0].Key == key && sessions[0].State == "done"
 	}) {
-		t.Fatalf("Sessions after 10 s = %+v, want [%s done]", sessions, sess.Key)
+		t.Fatalf("Sessions after 10 s = %+v, want [%s done]", sessions, key)
 	}
+}
 
-	if st, ok := procState(t, grandchild); !ok || st == "Z" {
-		t.Fatalf("grandchild %d before Kill: state %q, alive %v; want a live process", grandchild, st, ok)
-	}
-	if err := a.Kill(t.Context(), ws.ID, []string{sid}); err != nil {
-		t.Fatalf("Kill = %v, want nil", err)
-	}
+// waitGrandchildGone waits until the grandchild is gone or a zombie.
+func waitGrandchildGone(t *testing.T, grandchild int) {
+	t.Helper()
 	var st string
 	if !waitFor(5*time.Second, func() bool {
 		var ok bool

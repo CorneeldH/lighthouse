@@ -232,6 +232,7 @@ func TestScriptOwnersTable(t *testing.T) {
 		"scripts/shellcheck-repo.sh":        "shell-lint-check",
 		"scripts/lib/shellcheck-bin.sh":     "shell-lint-check",
 		"scripts/psscriptanalyzer-repo.ps1": "powershell-lint-check",
+		"scripts/secret-scan-block.sh":      "secret-scan",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("script owners = %v, want %v", got, want)

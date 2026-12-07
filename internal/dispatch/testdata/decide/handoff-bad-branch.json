@@ -88,7 +88,8 @@
       "issue": 7,
       "reason": "reason_bad_handoff",
       "reason_arg": "branch --upload-pack=touch /tmp/x",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }

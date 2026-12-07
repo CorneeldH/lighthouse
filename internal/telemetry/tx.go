@@ -129,3 +129,32 @@ func (t *Tx) DeleteChain(ctx context.Context, source, prefix, keep string) (find
 	}
 	return findings, runs, nil
 }
+
+// DeleteFindingsOf deletes the findings of source whose source_id starts with prefix and returns
+// how many. It compares with substr, never LIKE: "_" and "%" in a prefix are no wildcards.
+func (t *Tx) DeleteFindingsOf(ctx context.Context, source, prefix string) (int64, error) {
+	res, err := t.tx.ExecContext(ctx, `DELETE FROM findings WHERE source = ? AND substr(source_id, 1, length(?)) = ?`,
+		source, prefix, prefix)
+	if err != nil {
+		return 0, fmt.Errorf("telemetry: delete findings: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// TrajectoryPlan reports whether the trajectory (repo, issue) exists (ok) and has plan_tasks set.
+func (t *Tx) TrajectoryPlan(ctx context.Context, repo string, issue int) (hasTasks bool, ok bool, err error) {
+	repo, err = resolveRepo(ctx, t.tx, repo)
+	if err != nil {
+		return false, false, err
+	}
+	var n sql.NullInt64
+	err = t.tx.QueryRowContext(ctx, `SELECT plan_tasks FROM trajectories WHERE repo = ? AND issue = ?`,
+		repo, issue).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("telemetry: read trajectory plan: %w", err)
+	}
+	return n.Valid, true, nil
+}

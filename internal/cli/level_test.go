@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
@@ -221,13 +222,13 @@ func TestLevelCountsOnlyInstalledPackages(t *testing.T) {
 		{"light", func() *levels.Installed {
 			in := lightInstalled()
 			in.Components = map[string]levels.Stand{"commit-test-gate": levels.StandOff, "md-link-check": levels.StandLog,
-				"code-language-check": levels.StandLog, "memory-gate": levels.StandLog}
+				"code-language-check": levels.StandLog, "memory-gate": levels.StandLog, "secret-scan": levels.StandOff}
 			for _, s := range []string{"write-issue", "fix-pr", "audit-worktrees", "audit-agent-config", "test-standard", "review-spec", "review-plan", "map-planned", "architecture-scan"} {
 				in.Components["skill:"+s] = levels.StandOff
 			}
 			return in
 		}(), "13"},
-		{"strict", &levels.Installed{Level: "strict", Since: "2026-03-01T10:00:00Z", Components: map[string]levels.Stand{}}, "26"},
+		{"strict", &levels.Installed{Level: "strict", Since: "2026-03-01T10:00:00Z", Components: map[string]levels.Stand{}}, "27"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := levelRepo(t, tc.in, "")
@@ -261,7 +262,7 @@ func pusherRepo(t *testing.T, hostBody string) (root, host string) {
 const pusherBare = "[dispatch.workflow_push]\ntoken_file = \"/run/t\"\n"
 
 func hostWith(repo, body string) string {
-	return "[dispatch]\nrepos = [\"" + repo + "\"]\n" + body
+	return "[dispatch]\nrepos = [" + fixturesetup.JSONString(repo) + "]\n" + body
 }
 
 // Classification: a cli-output change; the surface is the stdout of `lighthouse level`. It fails

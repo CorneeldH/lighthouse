@@ -161,41 +161,46 @@ func readHeads(data []byte) (rows [][2]string, err error) {
 			}
 			continue
 		}
-		if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-			return nil, errors.New("heads is not a JSON object")
+		return readHeadsObject(dec)
+	}
+	return nil, errors.New("marker has no heads")
+}
+
+// readHeadsObject reads the `heads` object after its key, then drains what is left of the marker.
+func readHeadsObject(dec *json.Decoder) (rows [][2]string, err error) {
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, errors.New("heads is not a JSON object")
+	}
+	index := map[string]int{}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil, err
 		}
-		index := map[string]int{}
-		for dec.More() {
-			key, err := dec.Token()
-			if err != nil {
-				return nil, err
-			}
-			var sha string
-			if err := dec.Decode(&sha); err != nil {
-				return nil, fmt.Errorf("head of %v: %w", key, err)
-			}
-			if i, dup := index[key.(string)]; dup {
-				rows[i][1] = sha
-				continue
-			}
-			index[key.(string)] = len(rows)
-			rows = append(rows, [2]string{key.(string), sha})
+		var sha string
+		if err := dec.Decode(&sha); err != nil {
+			return nil, fmt.Errorf("head of %v: %w", key, err)
 		}
+		if i, dup := index[key.(string)]; dup {
+			rows[i][1] = sha
+			continue
+		}
+		index[key.(string)] = len(rows)
+		rows = append(rows, [2]string{key.(string), sha})
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	for dec.More() { // the rest of the object
 		if _, err := dec.Token(); err != nil {
 			return nil, err
 		}
-		for dec.More() { // the rest of the object
-			if _, err := dec.Token(); err != nil {
-				return nil, err
-			}
-			var skip json.RawMessage
-			if err := dec.Decode(&skip); err != nil && !errors.Is(err, io.EOF) {
-				return nil, err
-			}
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
 		}
-		return rows, nil
 	}
-	return nil, errors.New("marker has no heads")
+	return rows, nil
 }
 
 // MovedRoots reads and deletes the marker of this Bash call (raw is its hook payload) and returns

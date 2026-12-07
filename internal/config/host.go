@@ -75,60 +75,77 @@ func LoadHost(path string) (*Host, error) {
 		return nil, errf("%s: key host must be a table", p)
 	}
 	h := &Host{}
+	if err := h.readIdentity(host, p); err != nil {
+		return nil, err
+	}
+	if err := h.readScanLimits(host, p); err != nil {
+		return nil, err
+	}
+	if err := h.readGate(host, p); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
 
+// readIdentity reads host.name, tailscale_ip, controller and gate_slice.
+func (h *Host) readIdentity(host map[string]any, p string) error {
 	rawName, ok := host["name"]
 	if !ok {
-		return nil, errf("%s: missing key host.name", p)
+		return errf("%s: missing key host.name", p)
 	}
-	if name, isStr := rawName.(string); !isStr || name == "" {
-		return nil, errf("%s: key host.name must be a non-empty string", p)
-	} else {
-		h.Name = name
+	name, isStr := rawName.(string)
+	if !isStr || name == "" {
+		return errf("%s: key host.name must be a non-empty string", p)
 	}
+	h.Name = name
 
 	if rawIP, ok := host["tailscale_ip"]; ok {
 		ip, isStr := rawIP.(string)
 		if !isStr || !hostAddress(ip) {
-			return nil, errf("%s: key host.tailscale_ip must be an IPv4 address: %s", p, pyRepr(rawIP))
+			return errf("%s: key host.tailscale_ip must be an IPv4 address: %s", p, pyRepr(rawIP))
 		}
 		h.TailscaleIP = &ip
 	}
-
 	if v, ok := host["controller"]; ok {
 		b, isBool := v.(bool)
 		if !isBool {
-			return nil, errf("%s: key host.controller must be true or false: %s", p, pyRepr(v))
+			return errf("%s: key host.controller must be true or false: %s", p, pyRepr(v))
 		}
 		h.Controller = &b
 	}
-
 	if v, ok := host["gate_slice"]; ok {
 		s, isStr := v.(string)
 		if !isStr || s == "" {
-			return nil, errf("%s: key host.gate_slice must be a non-empty string", p)
+			return errf("%s: key host.gate_slice must be a non-empty string", p)
 		}
 		h.GateSlice = &s
 	}
+	return nil
+}
+
+// readScanLimits reads host.scan_memory_max and scan_cpu_quota.
+func (h *Host) readScanLimits(host map[string]any, p string) (err error) {
 	if h.ScanMemoryMax, err = scanLimit(p, host, "scan_memory_max", scanMemoryRE, "like 2G"); err != nil {
-		return nil, err
+		return err
 	}
-	if h.ScanCPUQuota, err = scanLimit(p, host, "scan_cpu_quota", scanCPURE, "like 200%"); err != nil {
-		return nil, err
-	}
+	h.ScanCPUQuota, err = scanLimit(p, host, "scan_cpu_quota", scanCPURE, "like 200%")
+	return err
+}
+
+// readGate reads host.gate_slots, gate_min_mem_available_gb and gate_min_swap_free_gb.
+func (h *Host) readGate(host map[string]any, p string) (err error) {
 	if v, ok := host["gate_slots"]; ok {
 		n, isInt := v.(int64)
 		if !isInt || n < 1 {
-			return nil, errf("%s: key host.gate_slots must be a whole number of at least 1: %s", p, pyRepr(v))
+			return errf("%s: key host.gate_slots must be a whole number of at least 1: %s", p, pyRepr(v))
 		}
 		h.GateSlots = &n
 	}
 	if h.GateMinMemAvailableGB, err = positiveNumber(p, host, "gate_min_mem_available_gb"); err != nil {
-		return nil, err
+		return err
 	}
-	if h.GateMinSwapFreeGB, err = positiveNumber(p, host, "gate_min_swap_free_gb"); err != nil {
-		return nil, err
-	}
-	return h, nil
+	h.GateMinSwapFreeGB, err = positiveNumber(p, host, "gate_min_swap_free_gb")
+	return err
 }
 
 // hostAddress reports whether s is a dotted IPv4 address a host can have: not unspecified,

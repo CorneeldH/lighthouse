@@ -30,68 +30,90 @@ func TestWorktreeAuditCases(t *testing.T) {
 			if c.Only != "" && c.Only != "go" {
 				t.Skip("not a Go case")
 			}
-			// The Python runner's root is <tmp>/root: the main checkout's row shows that name.
-			// git reports the resolved path, so resolve the temp dir too: on macOS t.TempDir()
-			// lies under /var, a symlink to /private/var.
-			tmp, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
-			root := filepath.Join(tmp, "root")
-			if err := os.Mkdir(root, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			fixturesetup.Build(t, root, c.Setup)
-			toml := filepath.Join(t.TempDir(), "lighthouse.toml")
-			if err := os.WriteFile(toml, []byte(fixturesetup.Fill(t, c.Config, root)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("LIGHTHOUSE_TOML", toml)
-			testpath.SetHome(t, t.TempDir())
-			for k, v := range c.Env {
-				t.Setenv(k, fixturesetup.Fill(t, v, root))
-			}
-			t.Chdir(root)
-			t.Setenv("GH_TOKEN", "dummy")
-			t.Setenv("GITHUB_TOKEN", "")
-			t.Setenv(prbody.GitHubAPIURLEnv, scriptcase.ReplayForge(t, fillForgeCalls(t, c.ForgeCalls, root)))
-			env := defaultWorktreeAuditEnv()
+			root := prepareWorktreeAuditCase(t, c)
 			// gh is never scripted any more: a call of it fails the case.
 			if len(c.Calls) != 0 {
 				t.Fatal("a worktree-audit case scripts gh calls")
 			}
-			var out, errOut bytes.Buffer
-			top := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
-			top.AddCommand(newWorktreeAuditCommand(env))
-			top.SetOut(&out)
-			top.SetErr(&errOut)
-			args := []string{"worktree-audit"}
-			for _, a := range c.Argv {
-				args = append(args, fixturesetup.Fill(t, a, root))
-			}
-			top.SetArgs(args)
-			code := execute(top, &errOut)
+			code, out, errOut := runWorktreeAuditCase(t, c, root)
 			if code != c.Expect.Code {
-				t.Errorf("exit code = %d, want %d; stdout %q stderr %q", code, c.Expect.Code, out.String(), errOut.String())
+				t.Errorf("exit code = %d, want %d; stdout %q stderr %q", code, c.Expect.Code, out, errOut)
 			}
-			contains := len(c.Expect.StdoutContains)+len(c.Expect.StderrContains) > 0
-			if want := nativeRootPaths(fixturesetup.Fill(t, c.Expect.Stdout, root), root); !contains && out.String() != want {
-				t.Errorf("stdout\n got %q\nwant %q", out.String(), want)
-			}
-			if want := fixturesetup.Fill(t, c.Expect.Stderr, root); !contains && errOut.String() != want {
-				t.Errorf("stderr\n got %q\nwant %q", errOut.String(), want)
-			}
-			for _, want := range c.Expect.StdoutContains {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("stdout %q lacks %q", out.String(), want)
-				}
-			}
-			for _, want := range c.Expect.StderrContains {
-				if !strings.Contains(errOut.String(), want) {
-					t.Errorf("stderr %q lacks %q", errOut.String(), want)
-				}
-			}
+			checkWorktreeAuditOutput(t, c.Expect, root, out, errOut)
 		})
+	}
+}
+
+// prepareWorktreeAuditCase builds the repository of the case under <tmp>/root, points the config,
+// the environment and the forge at it, enters the root and returns it.
+func prepareWorktreeAuditCase(t *testing.T, c scriptcase.Case) string {
+	t.Helper()
+	// The Python runner's root is <tmp>/root: the main checkout's row shows that name.
+	// git reports the resolved path, so resolve the temp dir too: on macOS t.TempDir()
+	// lies under /var, a symlink to /private/var.
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(tmp, "root")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixturesetup.Build(t, root, c.Setup)
+	toml := filepath.Join(t.TempDir(), "lighthouse.toml")
+	if err := os.WriteFile(toml, []byte(fixturesetup.Fill(t, c.Config, root)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_TOML", toml)
+	testpath.SetHome(t, t.TempDir())
+	for k, v := range c.Env {
+		t.Setenv(k, fixturesetup.Fill(t, v, root))
+	}
+	t.Chdir(root)
+	t.Setenv("GH_TOKEN", "dummy")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv(prbody.GitHubAPIURLEnv, scriptcase.ReplayForge(t, fillForgeCalls(t, c.ForgeCalls, root)))
+	return root
+}
+
+// runWorktreeAuditCase runs worktree-audit with the arguments of the case and returns the exit
+// code, stdout and stderr.
+func runWorktreeAuditCase(t *testing.T, c scriptcase.Case, root string) (code int, stdout, stderr string) {
+	t.Helper()
+	env := defaultWorktreeAuditEnv()
+	var out, errOut bytes.Buffer
+	top := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+	top.AddCommand(newWorktreeAuditCommand(env))
+	top.SetOut(&out)
+	top.SetErr(&errOut)
+	args := []string{"worktree-audit"}
+	for _, a := range c.Argv {
+		args = append(args, fixturesetup.Fill(t, a, root))
+	}
+	top.SetArgs(args)
+	code = execute(top, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+// checkWorktreeAuditOutput compares stdout and stderr with the expectation of the case.
+func checkWorktreeAuditOutput(t *testing.T, exp scriptcase.Expect, root, stdout, stderr string) {
+	t.Helper()
+	contains := len(exp.StdoutContains)+len(exp.StderrContains) > 0
+	if want := nativeRootPaths(fixturesetup.Fill(t, exp.Stdout, root), root); !contains && stdout != want {
+		t.Errorf("stdout\n got %q\nwant %q", stdout, want)
+	}
+	if want := fixturesetup.Fill(t, exp.Stderr, root); !contains && stderr != want {
+		t.Errorf("stderr\n got %q\nwant %q", stderr, want)
+	}
+	for _, want := range exp.StdoutContains {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout %q lacks %q", stdout, want)
+		}
+	}
+	for _, want := range exp.StderrContains {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q lacks %q", stderr, want)
+		}
 	}
 }
 
@@ -177,8 +199,9 @@ func TestWorktreeAuditForgeOpensGitLab(t *testing.T) {
 // fixture writes `{root}/.claude/worktrees/x`, the command prints what git reports, with
 // backslashes on Windows. On other systems this changes nothing.
 func nativeRootPaths(text, root string) string {
-	re := regexp.MustCompile(regexp.QuoteMeta(root) + `(/[^\s"]*)`)
+	slash := filepath.ToSlash(root)
+	re := regexp.MustCompile(regexp.QuoteMeta(slash) + `(/[^\s"]*)`)
 	return re.ReplaceAllStringFunc(text, func(m string) string {
-		return root + filepath.FromSlash(strings.TrimPrefix(m, root))
+		return root + filepath.FromSlash(strings.TrimPrefix(m, slash))
 	})
 }

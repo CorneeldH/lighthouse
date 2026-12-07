@@ -82,6 +82,15 @@ func TestItemTableKeepsVanishedItems(t *testing.T) {
 
 	// 7 gone for 31 days and 9 for 29: only 9 stays.
 	srv.BoardNodes = []map[string]any{statusIssue("PVTI_8", 8, "opt-ctrl")}
+	recent := seedItemTableGone(t, ctx, store, key)
+	list()
+	checkItemTableAfterExpiry(t, tableOf(t, c), recent)
+}
+
+// seedItemTableGone saves a table in which 7 has been gone for 31 days and 9 for 29, and returns
+// the gone_since of 9.
+func seedItemTableGone(t *testing.T, ctx context.Context, store CacheStore, key string) time.Time {
+	t.Helper()
 	old, recent := time.Now().Add(-31*24*time.Hour).UTC(), time.Now().Add(-29*24*time.Hour).UTC()
 	body, err := json.Marshal([]itemTableEntry{
 		{Node: "PVTI_7", ID: 4999, Repo: "o/r", Issue: 7, GoneSince: &old},
@@ -93,8 +102,12 @@ func TestItemTableKeepsVanishedItems(t *testing.T) {
 	if err := store.Put(ctx, key, CacheEntry{Body: body}); err != nil {
 		t.Fatal(err)
 	}
-	list()
-	tb = tableOf(t, c)
+	return recent
+}
+
+// checkItemTableAfterExpiry fails unless 7 is dropped, 9 kept and 8 listed.
+func checkItemTableAfterExpiry(t *testing.T, tb map[int]itemTableEntry, recent time.Time) {
+	t.Helper()
 	if _, ok := tb[7]; ok {
 		t.Errorf("table = %+v; want 7 dropped after 30 days gone", tb)
 	}

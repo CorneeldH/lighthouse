@@ -159,7 +159,7 @@ func TestMergeReady(t *testing.T) {
 	}{
 		{"merges", func(*Input) {}, merge},
 		{"not done", func(in *Input) { in.Repos[0].Stands[5] = workplace.Working }, []string{}},
-		{"draft", func(in *Input) { pr12(in).Draft = true }, []string{"return:reason_pr_draft:"}},
+		{"draft", func(in *Input) { pr12(in).Draft = true }, []string{"hands_question:reason_pr_draft:#12"}},
 		{"conflict", conflict, []string{fixClose12, "start:reason_pr_conflict:"}},
 		{"unknown", func(in *Input) { pr12(in).Mergeable = "UNKNOWN" }, []string{}},
 		{"checks pending", func(in *Input) { pr12(in).Checks = "PENDING" }, []string{}},
@@ -341,6 +341,39 @@ func TestFixPRStartCountsSoftwareWhenRunWasNot(t *testing.T) {
 	}
 }
 
+// assertFixPRAfterBrake runs the two ticks of TestFixPRStartsInTickAfterBrakeOpens for one brake and one cause.
+func assertFixPRAfterBrake(t *testing.T, closed func(*Brake), tick1 []string, mutate func(*Input), start string) {
+	t.Helper()
+	in := loadInput(t, "settle-green-pr-done")
+	mutate(&in)
+	in.Brake = openBrake()
+	closed(in.Brake)
+	got := withoutNoteDone(Decide(in))
+	if s := summary(got); !reflect.DeepEqual(s, tick1) {
+		t.Fatalf("tick 1 summary = %q, want %q", s, tick1)
+	}
+	for _, a := range got {
+		if a.RunID == 5 {
+			t.Fatalf("tick 1 touches run 5: %+v", a)
+		}
+	}
+
+	in.Now = in.Now.Add(5 * time.Minute)
+	in.Brake = openBrake()
+	got = withoutNoteDone(Decide(in))
+	if s, want := summary(got), []string{fixClose12, start}; !reflect.DeepEqual(s, want) {
+		t.Fatalf("tick 2 summary = %q, want %q", s, want)
+	}
+	startAct := got[1]
+	if startAct.TriggerKey != "fixpr:12:abc123" || startAct.Command != "/lighthouse-fix-pr 12" ||
+		startAct.Trigger != "fixpr" {
+		t.Errorf("tick 2 start = %+v, want the fix-pr start of PR 12 on abc123", startAct)
+	}
+	if got[0].RunID != 5 {
+		t.Errorf("tick 2 close = %+v, want run 5", got[0])
+	}
+}
+
 // A fix-pr start the brake holds back in one tick starts in the tick the brake opens. Tick 1
 // leaves run 5 untouched (only the defer, or nothing under a pause), so tick 2 reads the same
 // open run and the same PR, and plans the close and the fix-pr start on the same key.
@@ -369,34 +402,7 @@ func TestFixPRStartsInTickAfterBrakeOpens(t *testing.T) {
 	for _, br := range brakes {
 		for _, c := range causes {
 			t.Run(br.name+"/"+c.name, func(t *testing.T) {
-				in := loadInput(t, "settle-green-pr-done")
-				c.mutate(&in)
-				in.Brake = openBrake()
-				br.closed(in.Brake)
-				got := withoutNoteDone(Decide(in))
-				if s := summary(got); !reflect.DeepEqual(s, br.tick1) {
-					t.Fatalf("tick 1 summary = %q, want %q", s, br.tick1)
-				}
-				for _, a := range got {
-					if a.RunID == 5 {
-						t.Fatalf("tick 1 touches run 5: %+v", a)
-					}
-				}
-
-				in.Now = in.Now.Add(5 * time.Minute)
-				in.Brake = openBrake()
-				got = withoutNoteDone(Decide(in))
-				if s, want := summary(got), []string{fixClose12, c.start}; !reflect.DeepEqual(s, want) {
-					t.Fatalf("tick 2 summary = %q, want %q", s, want)
-				}
-				start := got[1]
-				if start.TriggerKey != "fixpr:12:abc123" || start.Command != "/lighthouse-fix-pr 12" ||
-					start.Trigger != "fixpr" {
-					t.Errorf("tick 2 start = %+v, want the fix-pr start of PR 12 on abc123", start)
-				}
-				if got[0].RunID != 5 {
-					t.Errorf("tick 2 close = %+v, want run 5", got[0])
-				}
+				assertFixPRAfterBrake(t, br.closed, br.tick1, c.mutate, c.start)
 			})
 		}
 	}
@@ -550,7 +556,7 @@ func TestDecideMergeByPusherGates(t *testing.T) {
 				Branch: "issue-7-bouw-de-keten", StartedAt: in.Now.Add(-3 * time.Hour)})
 		}, []string{"return:reason_merge_failed:" + mergeKey12}},
 		{"pusher off goes back", func(in *Input) { in.Repos[0].WorkflowPush = false },
-			[]string{"return:reason_pusher_off:"}},
+			[]string{"hands_question:reason_pusher_off:"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

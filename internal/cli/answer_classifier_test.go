@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 func classify(t *testing.T, answer string) (dispatch.AnswerVerdict, error) {
@@ -43,7 +44,7 @@ func TestClassifyAnswer(t *testing.T) {
 
 func TestClassifyAnswerRunsInEmptyTempDir(t *testing.T) {
 	lsOut := filepath.Join(t.TempDir(), "ls")
-	rec := fakeClaude(t, `ls -A > `+lsOut+`; printf '{"structured_output":{"verdict":"other"}}'`)
+	rec := fakeClaude(t, `ls -A > `+stubbin.Quote(lsOut)+`; printf '{"structured_output":{"verdict":"other"}}'`)
 	if _, err := classify(t, "ja"); err != nil {
 		t.Fatal(err)
 	}

@@ -440,7 +440,7 @@ func TestScanBlobsCallsGitleaksDirWithTheOriginalFlags(t *testing.T) {
 
 	raw, err := os.ReadFile(f.log + ".args")
 	noErr(t, err)
-	got := strings.Fields(string(raw))
+	got := strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00") // NUL-separated: a path may hold a space
 	// The report path is a temp path; the rest is literal.
 	eq(t, []string{"dir", ".", "--config", f.config, "--no-banner", "--redact", "-f", "json", "-r"}, got[:9])
 	eq(t, []string{"--exit-code", "1", "--no-color", "--log-level", "debug"}, got[10:])

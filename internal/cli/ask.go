@@ -106,6 +106,7 @@ type askInput struct {
 	commands    []string
 	steps       []askStep
 	dryRun      bool
+	need        string
 }
 
 func newAskCommand(env askEnv) *cobra.Command {
@@ -140,6 +141,7 @@ func newAskCommand(env askEnv) *cobra.Command {
 	fl.StringVar(&in.where, "where", "", "where the run stands; required")
 	fl.StringVar(&in.what, "what", "", "what is going on; required")
 	fl.StringArrayVar(&in.commands, "command", nil, "a command the user has to run, put unchanged in the question; optional, repeatable")
+	fl.StringVar(&in.need, "need", protocol.NeedMind, "what the human brings: mind (an answer, the default) or hands (an action only they can do)")
 	fl.BoolVar(&in.dryRun, "dry-run", false, "print the question instead of posting it")
 	for _, f := range []struct{ name, usage string }{
 		{"question", "opens a question; 1 to 4 per call"},
@@ -159,6 +161,9 @@ func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) er
 	fields, err := askFields(in)
 	if err != nil {
 		return fmt.Errorf("%w; nothing posted", err)
+	}
+	if in.need != protocol.NeedMind && in.need != protocol.NeedHands {
+		return fmt.Errorf("--need %q is neither %s nor %s; nothing posted", in.need, protocol.NeedMind, protocol.NeedHands)
 	}
 	session := env.Getenv(askSessionEnv)
 	if !askSessionUUID.MatchString(session) {
@@ -195,9 +200,13 @@ func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) er
 		return fmt.Errorf("post failed: %w", err)
 	}
 	body := protocol.RenderQuestion(protocol.QuestionMeta{
-		Issue: in.issue, Title: issue.Title, IssueURL: issue.URL, Session: session, Worktree: root,
+		Issue: in.issue, Title: issue.Title, IssueURL: issue.URL, Session: session, Worktree: root, Need: in.need,
 	}, fields, repo.Language)
-	if got, ok := protocol.ParseQuestion(body); !ok || !reflect.DeepEqual(got, protocol.CleanFields(fields)) {
+	want := protocol.CleanFields(fields)
+	if in.need == protocol.NeedHands {
+		want.Need = protocol.NeedHands
+	}
+	if got, ok := protocol.ParseQuestion(body); !ok || !reflect.DeepEqual(got, want) {
 		return errors.New("the question reads back differently than it went in (a field heading in the text?); nothing posted")
 	}
 	if in.dryRun {

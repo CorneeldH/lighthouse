@@ -8,6 +8,42 @@ import (
 	"testing"
 )
 
+// assertWrittenInstructions writes the instructions for one round-limit setting and checks path,
+// content and modes.
+func assertWrittenInstructions(t *testing.T, atRoundLimit, wantContent string) {
+	t.Helper()
+	state := t.TempDir()
+	path, err := WriteInstructions(state, freshSession, atRoundLimit)
+	if err != nil {
+		t.Fatalf("WriteInstructions: %v", err)
+	}
+	if want := filepath.Join(state, "runs", freshSession, "instructions.md"); path != want {
+		t.Errorf("path = %q, want %q", path, want)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != wantContent {
+		t.Errorf("content differs from instructions/*.md:\n%s", got)
+	}
+	skipOnWindows(t, "NTFS has no POSIX mode bits")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("file mode = %v, want 0600", info.Mode().Perm())
+	}
+	dir, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir.Mode().Perm() != 0o700 {
+		t.Errorf("dir mode = %v, want 0700", dir.Mode().Perm())
+	}
+}
+
 func TestWriteInstructions(t *testing.T) {
 	run, err := os.ReadFile(filepath.Join("instructions", "run.md"))
 	if err != nil {
@@ -27,36 +63,7 @@ func TestWriteInstructions(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run("at round limit "+tc.atRoundLimit, func(t *testing.T) {
-			state := t.TempDir()
-			path, err := WriteInstructions(state, freshSession, tc.atRoundLimit)
-			if err != nil {
-				t.Fatalf("WriteInstructions: %v", err)
-			}
-			if want := filepath.Join(state, "runs", freshSession, "instructions.md"); path != want {
-				t.Errorf("path = %q, want %q", path, want)
-			}
-			got, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(got) != tc.want {
-				t.Errorf("content differs from instructions/*.md:\n%s", got)
-			}
-			skipOnWindows(t, "NTFS has no POSIX mode bits")
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if info.Mode().Perm() != 0o600 {
-				t.Errorf("file mode = %v, want 0600", info.Mode().Perm())
-			}
-			dir, err := os.Stat(filepath.Dir(path))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if dir.Mode().Perm() != 0o700 {
-				t.Errorf("dir mode = %v, want 0700", dir.Mode().Perm())
-			}
+			assertWrittenInstructions(t, tc.atRoundLimit, tc.want)
 		})
 	}
 }

@@ -88,7 +88,8 @@
       "issue": 7,
       "reason": "reason_bad_handoff",
       "reason_arg": "fields missing: when",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }

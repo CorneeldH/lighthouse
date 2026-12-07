@@ -9,10 +9,18 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/forgecache"
 	"github.com/CorneeldH/lighthouse/internal/review"
 	"github.com/CorneeldH/lighthouse/internal/roborev"
 	"github.com/CorneeldH/lighthouse/internal/usage"
+	"github.com/CorneeldH/lighthouse/internal/version"
 )
+
+func init() {
+	// Every command, in the process or in a test, closes the forge cache it opened: Windows
+	// cannot delete forge-cache.db (a TempDir) while it is open.
+	cobra.OnFinalize(forgecache.CloseAll)
+}
 
 // Execute runs the command line on the process streams and returns the exit code.
 func Execute() int {
@@ -62,7 +70,9 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 		Short:         "Install the lighthouse packages and run the lighthouse server",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Version:       version.String(),
 	}
+	root.SetVersionTemplate("lighthouse {{.Version}}\n")
 	root.SetIn(in)
 	root.SetOut(out)
 	root.SetErr(errOut)
@@ -118,6 +128,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newCheckHooksCommand())
 	root.AddCommand(newAgentAuditCommand())
 	root.AddCommand(newCheckpointScanCommand())
+	root.AddCommand(newSecretScanCommand())
 	root.AddCommand(newMemoryCommand())
 	root.AddCommand(newHistoryCommand(defaultHistoryEnv()))
 	root.AddCommand(newVersionCommand())

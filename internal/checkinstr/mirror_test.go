@@ -44,7 +44,7 @@ func readFixture(t *testing.T, path, root string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.ReplaceAll(string(data), "{root}", strings.TrimPrefix(root, "/"))
+	return strings.ReplaceAll(string(data), "{root}", strings.TrimPrefix(filepath.ToSlash(root), "/"))
 }
 
 // Red when the Go output of check 11 differs by one byte from what the bash script recorded:

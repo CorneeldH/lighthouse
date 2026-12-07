@@ -199,6 +199,13 @@ func TestScheduledRunColumns(t *testing.T) {
 	if len(open) != 2 {
 		t.Fatalf("Open = %+v, want 2 runs", open)
 	}
+	checkScheduledOpen(t, open, issue, prAt)
+	checkScheduledAllAndBriefs(t, ctx, db, prAt)
+	checkScheduledAfterRelease(t, ctx, db, r, c, prAt)
+}
+
+func checkScheduledOpen(t *testing.T, open []OpenRun, issue Run, prAt time.Time) {
+	t.Helper()
 	o := open[0]
 	if o.Issue != 0 || o.Schedule != "reflect" || o.StartSHA != "def" || o.Verdict != `{"mode":"full"}` || !o.PRAt.Equal(prAt) {
 		t.Errorf("open scheduled run = %+v", o)
@@ -207,6 +214,10 @@ func TestScheduledRunColumns(t *testing.T) {
 		t.Errorf("open issue run = %+v", i)
 	}
 
+}
+
+func checkScheduledAllAndBriefs(t *testing.T, ctx context.Context, db *sql.DB, prAt time.Time) {
+	t.Helper()
 	all, err := OpenAll(ctx, db)
 	if err != nil {
 		t.Fatalf("OpenAll: %v", err)
@@ -224,6 +235,10 @@ func TestScheduledRunColumns(t *testing.T) {
 		t.Errorf("OpenBriefs = %+v", briefs)
 	}
 
+}
+
+func checkScheduledAfterRelease(t *testing.T, ctx context.Context, db *sql.DB, r Run, c Claim, prAt time.Time) {
+	t.Helper()
 	if err := Release(ctx, db, r.ID, Done, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -234,18 +249,7 @@ func TestScheduledRunColumns(t *testing.T) {
 		t.Errorf("SetStartSHA on closed run: error = %v, want ErrNotOpen", err)
 	}
 
-	hist, err := History(ctx, db, "o/a")
-	if err != nil {
-		t.Fatalf("History: %v", err)
-	}
-	h := hist[0]
-	if h.Issue != 0 || h.Schedule != "reflect" || h.StartSHA != "def" || h.Verdict != `{"mode":"full"}` ||
-		!h.PRAt.Equal(prAt) || h.Outcome != Done || h.Trigger != "scheduled" {
-		t.Errorf("history scheduled row = %+v", h)
-	}
-	if !hist[1].PRAt.IsZero() || hist[1].Schedule != "" || hist[1].Issue != 7 {
-		t.Errorf("history issue row = %+v", hist[1])
-	}
+	checkScheduledHistory(t, ctx, db, prAt)
 
 	_, last, ok, err := LastOfSession(ctx, db, c.SessionID)
 	if err != nil || !ok || last.Schedule != "reflect" {
@@ -258,6 +262,22 @@ func TestScheduledRunColumns(t *testing.T) {
 	}
 	if len(refs) != 1 || refs[0].Issue != 0 || refs[0].Schedule != "reflect" || refs[0].WorkspaceID != "ws-1" {
 		t.Errorf("Workspaces = %+v", refs)
+	}
+}
+
+func checkScheduledHistory(t *testing.T, ctx context.Context, db *sql.DB, prAt time.Time) {
+	t.Helper()
+	hist, err := History(ctx, db, "o/a")
+	if err != nil {
+		t.Fatalf("History: %v", err)
+	}
+	h := hist[0]
+	if h.Issue != 0 || h.Schedule != "reflect" || h.StartSHA != "def" || h.Verdict != `{"mode":"full"}` ||
+		!h.PRAt.Equal(prAt) || h.Outcome != Done || h.Trigger != "scheduled" {
+		t.Errorf("history scheduled row = %+v", h)
+	}
+	if !hist[1].PRAt.IsZero() || hist[1].Schedule != "" || hist[1].Issue != 7 {
+		t.Errorf("history issue row = %+v", hist[1])
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -123,6 +124,18 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 	}
 }
 
+// checkGo runs GoChecker on the project dir of root with a go that prints stdout and exits 1; it
+// fails the test on an error.
+func checkGo(t *testing.T, root, dir, stdout string) []Finding {
+	t.Helper()
+	g := &goExec{code: 1, stdout: stdout}
+	got, err := GoChecker{}.Check(Project{Lang: "go", Dir: dir}, goEnv(root, "go1.24.0", g))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 const tidyHdr = "diff current/go.mod tidied/go.mod\n--- current/go.mod\n+++ tidied/go.mod\n@@ -1 +1 @@\n"
 
 func TestGoCheckerLocatesImports(t *testing.T) {
@@ -141,11 +154,7 @@ func TestGoCheckerLocatesImports(t *testing.T) {
 	t.Run("shifted lists every importing file", func(t *testing.T) {
 		root := t.TempDir()
 		writeTree(t, root, files)
-		g := &goExec{code: 1, stdout: tidyHdr + "-\tgithub.com/x/y v1.0.0 // indirect\n+\tgithub.com/x/y v1.0.0\n"}
-		got, err := GoChecker{}.Check(Project{Lang: "go", Dir: "svc"}, goEnv(root, "go1.24.0", g))
-		if err != nil {
-			t.Fatal(err)
-		}
+		got := checkGo(t, root, "svc", tidyHdr+"-\tgithub.com/x/y v1.0.0 // indirect\n+\tgithub.com/x/y v1.0.0\n")
 		want := []Finding{
 			{File: "svc/a.go", Line: 5, ID: "indirect-import", Import: "github.com/x/y/sub"},
 			{File: "svc/pkg/b_test.go", Line: 3, ID: "indirect-import", Import: "github.com/x/y"},
@@ -163,11 +172,7 @@ func TestGoCheckerLocatesImports(t *testing.T) {
 	t.Run("shifted without import points at go.mod", func(t *testing.T) {
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"svc/go.mod": gomod, "svc/a.go": "package a\n"})
-		g := &goExec{code: 1, stdout: tidyHdr + "-\tgithub.com/x/y v1.0.0 // indirect\n+\tgithub.com/x/y v1.0.0\n"}
-		got, err := GoChecker{}.Check(Project{Lang: "go", Dir: "svc"}, goEnv(root, "go1.24.0", g))
-		if err != nil {
-			t.Fatal(err)
-		}
+		got := checkGo(t, root, "svc", tidyHdr+"-\tgithub.com/x/y v1.0.0 // indirect\n+\tgithub.com/x/y v1.0.0\n")
 		if len(got) != 1 || got[0].File != "svc/go.mod" || got[0].Line != 6 || got[0].ID != "indirect-import" {
 			t.Fatalf("got %+v, want one indirect-import at svc/go.mod:6", got)
 		}
@@ -175,11 +180,7 @@ func TestGoCheckerLocatesImports(t *testing.T) {
 	t.Run("missing require with import", func(t *testing.T) {
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"go.mod": "module example.com/app\n", "a.go": "package a\n\nimport \"github.com/q/r\"\n"})
-		g := &goExec{code: 1, stdout: tidyHdr + "+\tgithub.com/q/r v1.0.0\n"}
-		got, err := GoChecker{}.Check(Project{Lang: "go", Dir: "."}, goEnv(root, "go1.24.0", g))
-		if err != nil {
-			t.Fatal(err)
-		}
+		got := checkGo(t, root, ".", tidyHdr+"+\tgithub.com/q/r v1.0.0\n")
 		if len(got) != 1 || got[0].File != "a.go" || got[0].Line != 3 || got[0].ID != "missing-require" {
 			t.Fatalf("got %+v, want one missing-require at a.go:3", got)
 		}
@@ -187,17 +188,35 @@ func TestGoCheckerLocatesImports(t *testing.T) {
 	t.Run("missing require without import is drift", func(t *testing.T) {
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"go.mod": "module example.com/app\n", "a.go": "package a\n"})
-		g := &goExec{code: 1, stdout: tidyHdr + "+\tgithub.com/q/r v1.0.0\n"}
-		got, err := GoChecker{}.Check(Project{Lang: "go", Dir: "."}, goEnv(root, "go1.24.0", g))
-		if err != nil || len(got) != 0 {
-			t.Fatalf("got %v err %v, want no findings", got, err)
+		if got := checkGo(t, root, ".", tidyHdr+"+\tgithub.com/q/r v1.0.0\n"); len(got) != 0 {
+			t.Fatalf("got %v, want no findings", got)
 		}
 	})
 	t.Run("only non-blocking drift", func(t *testing.T) {
-		g := &goExec{code: 1, stdout: tidyHdr + "-\tgithub.com/q/r v1.0.0\n"}
-		got, err := GoChecker{}.Check(Project{Lang: "go", Dir: "."}, goEnv(t.TempDir(), "go1.24.0", g))
-		if err != nil || len(got) != 0 {
-			t.Fatalf("got %v err %v, want no findings", got, err)
+		if got := checkGo(t, t.TempDir(), ".", tidyHdr+"-\tgithub.com/q/r v1.0.0\n"); len(got) != 0 {
+			t.Fatalf("got %v, want no findings", got)
 		}
 	})
+}
+
+func TestPairTidy(t *testing.T) {
+	tests := []struct {
+		name                  string
+		removed, added        map[string]tidyEntry
+		wantShifted, wantMiss []string
+	}{
+		{"indirect to direct is shifted", map[string]tidyEntry{"a": {indirect: true}}, map[string]tidyEntry{"a": {}}, []string{"a"}, nil},
+		{"direct without removed side is missing", nil, map[string]tidyEntry{"b": {}}, nil, []string{"b"}},
+		{"added indirect is drift", nil, map[string]tidyEntry{"c": {indirect: true}}, nil, nil},
+		{"direct to direct is drift", map[string]tidyEntry{"d": {}}, map[string]tidyEntry{"d": {}}, nil, nil},
+		{"both sorted", map[string]tidyEntry{"z": {indirect: true}, "y": {indirect: true}}, map[string]tidyEntry{"z": {}, "y": {}, "n": {}, "m": {}}, []string{"y", "z"}, []string{"m", "n"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			shifted, missing := pairTidy(tt.removed, tt.added)
+			if !slices.Equal(shifted, tt.wantShifted) || !slices.Equal(missing, tt.wantMiss) {
+				t.Errorf("pairTidy = %v, %v; want %v, %v", shifted, missing, tt.wantShifted, tt.wantMiss)
+			}
+		})
+	}
 }

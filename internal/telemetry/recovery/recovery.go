@@ -128,58 +128,81 @@ func traitPass(ctx context.Context, f Forge, src telemetry.GitSource, db *sql.DB
 		if !tg.NeedsFill && !tg.InWindow {
 			continue
 		}
-		t := telemetry.Traits{Repo: repo.Slug, Issue: tg.Issue}
-		var reasons []string
-		before := tg.LastMergedAt
-		if tg.FirstReviewAt != nil {
-			before = *tg.FirstReviewAt
-		}
-		issue, err := f.Issue(ctx, tg.Issue)
-		var comments []protocol.Comment
-		if err != nil {
-			reasons = append(reasons, "read issue: "+err.Error())
-		} else if comments, err = f.Comments(ctx, tg.Issue); err != nil {
-			reasons = append(reasons, "read comments: "+err.Error())
-		}
-		if err == nil {
-			if repo.Labels.AreaPrefix != "" {
-				if area, ok := telemetry.AreaFromLabels(issue.Labels, repo.Labels.AreaPrefix); ok {
-					t.Area = &area
-				} else {
-					reasons = append(reasons, "no single area label")
-				}
-			}
-			if route, ok := telemetry.RouteFromComments(comments, before); ok {
-				t.Route = &route
-			} else {
-				reasons = append(reasons, "no triage marker")
-			}
-		}
-		missing, err := prsWithoutCodeLines(ctx, db, repo.Slug, tg.Issue)
-		if err != nil {
+		if err := recordTargetTraits(ctx, f, src, db, repo, tg, out); err != nil {
 			return err
-		}
-		for _, pr := range missing {
-			n, err := src.CodeLines(ctx, pr)
-			if err != nil {
-				reasons = append(reasons, fmt.Sprintf("code lines of #%d: %v", pr, err))
-				continue
-			}
-			if t.CodeLines == nil {
-				t.CodeLines = map[int]int{}
-			}
-			t.CodeLines[pr] = n
-		}
-		if err := telemetry.RecordTraits(ctx, db, t); err != nil {
-			return err
-		}
-		for _, r := range reasons {
-			if _, err := fmt.Fprintf(out, "traits #%d: %s\n", tg.Issue, r); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
+}
+
+// recordTargetTraits reads and stores the traits of one trajectory and
+// writes a line per reason a trait stayed unset.
+func recordTargetTraits(ctx context.Context, f Forge, src telemetry.GitSource, db *sql.DB, repo repoconfig.Repo, tg telemetry.TraitTarget, out io.Writer) error {
+	t := telemetry.Traits{Repo: repo.Slug, Issue: tg.Issue}
+	reasons := forgeTraits(ctx, f, repo, tg, &t)
+	missing, err := prsWithoutCodeLines(ctx, db, repo.Slug, tg.Issue)
+	if err != nil {
+		return err
+	}
+	reasons = append(reasons, codeLineTraits(ctx, src, missing, &t)...)
+	if err := telemetry.RecordTraits(ctx, db, t); err != nil {
+		return err
+	}
+	for _, r := range reasons {
+		if _, err := fmt.Fprintf(out, "traits #%d: %s\n", tg.Issue, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forgeTraits sets area and route on t from the issue and its comments and
+// returns the reasons a trait stayed unset.
+func forgeTraits(ctx context.Context, f Forge, repo repoconfig.Repo, tg telemetry.TraitTarget, t *telemetry.Traits) []string {
+	var reasons []string
+	before := tg.LastMergedAt
+	if tg.FirstReviewAt != nil {
+		before = *tg.FirstReviewAt
+	}
+	issue, err := f.Issue(ctx, tg.Issue)
+	var comments []protocol.Comment
+	if err != nil {
+		return append(reasons, "read issue: "+err.Error())
+	}
+	if comments, err = f.Comments(ctx, tg.Issue); err != nil {
+		return append(reasons, "read comments: "+err.Error())
+	}
+	if repo.Labels.AreaPrefix != "" {
+		if area, ok := telemetry.AreaFromLabels(issue.Labels, repo.Labels.AreaPrefix); ok {
+			t.Area = &area
+		} else {
+			reasons = append(reasons, "no single area label")
+		}
+	}
+	if route, ok := telemetry.RouteFromComments(comments, before); ok {
+		t.Route = &route
+	} else {
+		reasons = append(reasons, "no triage marker")
+	}
+	return reasons
+}
+
+// codeLineTraits sets the code lines of every PR in missing on t and returns
+// a reason per PR whose size could not be read.
+func codeLineTraits(ctx context.Context, src telemetry.GitSource, missing []int, t *telemetry.Traits) []string {
+	var reasons []string
+	for _, pr := range missing {
+		n, err := src.CodeLines(ctx, pr)
+		if err != nil {
+			reasons = append(reasons, fmt.Sprintf("code lines of #%d: %v", pr, err))
+			continue
+		}
+		if t.CodeLines == nil {
+			t.CodeLines = map[int]int{}
+		}
+		t.CodeLines[pr] = n
+	}
+	return reasons
 }
 
 // prsWithoutCodeLines lists the PRs of a trajectory whose recovery row has no size yet.
@@ -227,22 +250,13 @@ func jobsToMeasure(ctx context.Context, f Forge, known map[int]telemetry.Recover
 			continue
 		}
 		if heads == nil {
-			hs, err := f.PullHeads(ctx)
-			if err != nil {
-				return nil, nil, fmt.Errorf("measure-recovery: list pull heads: %w", err)
-			}
-			heads = make(map[int]string, len(hs))
-			for _, h := range hs {
-				heads[h.Number] = h.HeadRef
+			var err error
+			if heads, err = pullHeadRefs(ctx, f); err != nil {
+				return nil, nil, err
 			}
 		}
-		m := issueHeadRe.FindStringSubmatch(heads[pr.Number])
-		if m == nil {
-			skipped = append(skipped, skip{pr.Number, "no_issue_branch"})
-			continue
-		}
-		issue, err := strconv.Atoi(m[1])
-		if err != nil || issue < 1 {
+		issue, ok := issueOfHead(heads[pr.Number])
+		if !ok {
 			skipped = append(skipped, skip{pr.Number, "no_issue_branch"})
 			continue
 		}
@@ -255,6 +269,32 @@ func jobsToMeasure(ctx context.Context, f Forge, known map[int]telemetry.Recover
 	}
 	slices.SortFunc(jobs, func(a, b job) int { return a.pr - b.pr })
 	return jobs, skipped, nil
+}
+
+// pullHeadRefs maps every pull number to its head branch.
+func pullHeadRefs(ctx context.Context, f Forge) (map[int]string, error) {
+	hs, err := f.PullHeads(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("measure-recovery: list pull heads: %w", err)
+	}
+	heads := make(map[int]string, len(hs))
+	for _, h := range hs {
+		heads[h.Number] = h.HeadRef
+	}
+	return heads, nil
+}
+
+// issueOfHead reads the issue number from an issue branch name.
+func issueOfHead(head string) (int, bool) {
+	m := issueHeadRe.FindStringSubmatch(head)
+	if m == nil {
+		return 0, false
+	}
+	issue, err := strconv.Atoi(m[1])
+	if err != nil || issue < 1 {
+		return 0, false
+	}
+	return issue, true
 }
 
 func printRecoveries(out io.Writer, recs []telemetry.RecoveryRecord, skipped []skip) error {

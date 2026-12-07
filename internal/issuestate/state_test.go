@@ -27,7 +27,8 @@ type stateCase struct {
 		Issue int    `json:"issue"`
 		State string `json:"state"`
 	} `json:"blockers"`
-	OpenQuestion bool `json:"open_question"`
+	OpenQuestion bool   `json:"open_question"`
+	QuestionNeed string `json:"question_need"`
 	Want         struct {
 		State   string `json:"state"`
 		Blocked bool   `json:"blocked"`
@@ -48,7 +49,7 @@ func TestOfCases(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			in := Input{Closed: c.Closed, Labels: c.Labels, Status: c.Status, Run: c.Run, OpenQuestion: c.OpenQuestion}
+			in := Input{Closed: c.Closed, Labels: c.Labels, Status: c.Status, Run: c.Run, OpenQuestion: c.OpenQuestion, QuestionNeed: c.QuestionNeed}
 			for _, b := range c.Blockers {
 				in.Blockers = append(in.Blockers, forge.Blocker{Issue: b.Issue, State: b.State})
 			}

@@ -112,11 +112,24 @@ func TestGitLabBoardItemsClosingPRs(t *testing.T) {
 		t.Fatalf("BoardItems = %+v; want one item", items)
 	}
 	it := items[0]
+	checkClosingPRsItem(t, it)
+	checkClosingPRsList(t, it, updated)
+	checkClosingPRsBlockers(t, it)
+}
+
+// checkClosingPRsItem fails unless the item carries the fields of issue 7.
+func checkClosingPRsItem(t *testing.T, it forge.BoardItem) {
+	t.Helper()
 	if it.ItemID != "7" || it.Issue != 7 || it.Repo != "g/p" || it.IssueState != "OPEN" ||
 		it.Status != "unknown:In progress" || it.StatusName != "In progress" || it.Priority != "P2" ||
 		!slices.Equal(it.Labels, []string{"bug", "priority::P2"}) {
 		t.Errorf("item = %+v; want ItemID 7, Repo g/p, OPEN, Status unknown:In progress, StatusName In progress, Priority P2, both labels", it)
 	}
+}
+
+// checkClosingPRsList fails unless the item holds the open and the merged closing PR.
+func checkClosingPRsList(t *testing.T, it forge.BoardItem, updated time.Time) {
+	t.Helper()
 	wantPRs := []forge.PR{
 		{Number: 12, State: "OPEN", HeadSHA: "abc123", HeadRef: "issue-7-x", Checks: "FAILURE", Mergeable: "MERGEABLE",
 			CrossRepo: true, Closes: true, Draft: true, URL: "https://gitlab.example/g/p/-/merge_requests/12"},
@@ -134,6 +147,11 @@ func TestGitLabBoardItemsClosingPRs(t *testing.T) {
 			t.Errorf("ClosingPRs[%d] = %+v; want %+v", i, g, w)
 		}
 	}
+}
+
+// checkClosingPRsBlockers fails unless the item is blocked by the closed and the open issue.
+func checkClosingPRsBlockers(t *testing.T, it forge.BoardItem) {
+	t.Helper()
 	wantBlockers := []forge.Blocker{
 		{Repo: "o/other", Issue: 5, State: "CLOSED", MergedPR: true},
 		{Repo: "g/p", Issue: 6, State: "OPEN"},

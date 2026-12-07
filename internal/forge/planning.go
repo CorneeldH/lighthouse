@@ -149,30 +149,40 @@ func (c *GitHub) planIssues(ctx context.Context) ([]PlanIssue, map[int]int, erro
 			if it.PullRequest != nil {
 				continue
 			}
-			is := it.issue()
-			pi := PlanIssue{Number: is.Number, Title: is.Title, URL: is.URL, Milestone: is.Milestone, Labels: is.Labels}
-			if pi.Labels == nil {
-				pi.Labels = []string{}
-			}
-			if is.Milestone != nil {
-				open[is.Milestone.Number]++
-			}
-			if it.DependenciesSummary == nil || it.DependenciesSummary.TotalBlockedBy > 0 {
-				blockers, err := c.blockedBy(ctx, c.Repo, it.Number)
-				if err != nil {
-					return nil, nil, err
-				}
-				for _, b := range blockers {
-					if b.State == "OPEN" {
-						pi.BlockedBy = append(pi.BlockedBy, b)
-					}
-				}
+			pi, err := c.planOpenIssue(ctx, it, open)
+			if err != nil {
+				return nil, nil, err
 			}
 			out = append(out, pi)
 		}
 		url = next
 	}
 	return out, open, nil
+}
+
+// planOpenIssue is open issue it as a PlanIssue, counted in open under its milestone, with its
+// open blockers.
+func (c *GitHub) planOpenIssue(ctx context.Context, it issueItem, open map[int]int) (PlanIssue, error) {
+	is := it.issue()
+	pi := PlanIssue{Number: is.Number, Title: is.Title, URL: is.URL, Milestone: is.Milestone, Labels: is.Labels}
+	if pi.Labels == nil {
+		pi.Labels = []string{}
+	}
+	if is.Milestone != nil {
+		open[is.Milestone.Number]++
+	}
+	if it.DependenciesSummary == nil || it.DependenciesSummary.TotalBlockedBy > 0 {
+		blockers, err := c.blockedBy(ctx, c.Repo, it.Number)
+		if err != nil {
+			return PlanIssue{}, err
+		}
+		for _, b := range blockers {
+			if b.State == "OPEN" {
+				pi.BlockedBy = append(pi.BlockedBy, b)
+			}
+		}
+	}
+	return pi, nil
 }
 
 // nextCursor is the cursor to ask next, or done after the last page. An empty or repeated
