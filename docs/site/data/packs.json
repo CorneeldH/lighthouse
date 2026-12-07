@@ -194,6 +194,13 @@
           "Stop"
         ],
         "when": "when the session stops"
+      },
+      {
+        "name": "go-complexity-gate",
+        "events": [
+          "Stop"
+        ],
+        "when": "when the session stops"
       }
     ],
     "extra": []

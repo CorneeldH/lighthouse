@@ -364,6 +364,10 @@ path = "pack/go/hooks/go-imports-gate.sh"
 new = true
 
 [[file]]
+path = "pack/go/hooks/go-complexity-gate.sh"
+new = true
+
+[[file]]
 path = "pack/go/hooks/gofmt-check.sh"
 new = true
 

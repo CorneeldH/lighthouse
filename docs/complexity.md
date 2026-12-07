@@ -159,6 +159,19 @@ Pin de plugin exact, zonder `^` of `~`, als devDependency van de adopter.
 De Go-libraries `github.com/fzipp/gocyclo` (BSD-3-Clause) en `github.com/uudashr/gocognit` (MIT)
 zitten in het lighthouse-binary. Ze zijn gepind in `go.mod`.
 
+## De Stop-hooks
+
+Het pack `go` heeft de Stop-hook `go-complexity-gate`. Hij draait `lighthouse complexity check --lang
+go` aan het einde van een beurt, zodat de sessie een te complexe functie nog met de context oplost.
+
+- Hij meet alleen een checkout waarin de beurt een `.go`-bestand of `go.mod` raakte. Die checkout
+  meet hij helemaal: de teller telt over de hele repo.
+- Een bevinding (`hard-cyclomatic`, `hard-cognitive` of `counter-rise`) blokkeert met exit 2 en gaat
+  terug naar het model.
+- Kan hij niet meten, dan meldt hij `COULD NOT CHECK` als `systemMessage` en eindigt hij met exit 0.
+  Zolang het usage-alarm staat, meldt hij `not checked`.
+- Er is geen sleutel om hem uit te zetten. Op het level `light` staat hij uit, net als `go-lint-gate`.
+
 ## De CI-stap voor een adopter
 
 Draai het commando in CI, zodat een rode meting de PR blokkeert:

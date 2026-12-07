@@ -1,0 +1,6 @@
+{
+  "hook": "go",
+  "touch": "app.go",
+  "exit": 2,
+  "id": "counter-rise"
+}

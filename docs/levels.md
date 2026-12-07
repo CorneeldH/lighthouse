@@ -30,6 +30,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks. It has no `log` stand; see [secret-scan.md](secret-scan.md). |
 | Lint and format hooks of the language packs (`gofmt-check`, `go-lint-gate`, `ruff-format-check`, `ty-gate`, `shell-lint-check`, `powershell-lint-check`) | off | on | on | Lint and format come after the way of working. |
 | Imports gates of the language packs (`go-imports-gate`, `python-imports-gate`, `node-imports-gate`) | on | on | on | They guard the declared imports at every level. |
+| Complexity gates of the language packs (`go-complexity-gate`) | off | on | on | The complexity limit comes after the way of working, like lint. |
 | Standard skills of the language packs (`go-standard`, `python-standard`, `shell-standard`) | off | on | on | They follow their hooks: their text describes lint and format hooks that are off on `light`. |
 | Skills `start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `upgrade`, `migrate-memory` | on | on | on | The chain from issue to PR to a closed issue, plus the way up. |
 | Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. |

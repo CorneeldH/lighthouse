@@ -1,0 +1,3 @@
+[go]
+cyclomatic_over_10 = 0
+cognitive_over_15 = 0
