@@ -451,8 +451,8 @@ func TestSyncInvalidTomlIsError(t *testing.T) {
 
 // Paths.labels moves the taxonomy.
 func TestSyncPathsLabelsMovesTaxonomy(t *testing.T) {
-	root := setup(t, tomlForge+"\n[paths]\nlabels = \"docs/eigen-labels.md\"\n", false)
-	p := filepath.Join(root, "docs/eigen-labels.md")
+	root := setup(t, tomlForge+"\n[paths]\nlabels = \"notes/eigen-labels.md\"\n", false)
+	p := filepath.Join(root, "notes/eigen-labels.md")
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
