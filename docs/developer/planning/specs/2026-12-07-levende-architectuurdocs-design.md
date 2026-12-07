@@ -152,9 +152,10 @@ paths:
 ---
 ```
 
-`summary` is één zin op één regel en komt in het systeemdoc. Een ontbrekende of lege `summary`, of
-een waarde over meer dan één regel, is een bevinding (§5.5). *(Eigen keuze na de spec-review,
-r1-f7.)*
+`summary` is één regel van hoogstens 120 tekens en komt in het systeemdoc. Het contract is een regel,
+geen zin: één zin is niet deterministisch te herkennen. Een ontbrekende of lege `summary`, een waarde
+over meer dan één regel of een waarde boven 120 tekens is een bevinding (§5.5). *(Eigen keuze na de spec-review,
+r1-f7 en r2-f2.)*
 
 ### 5.3 Wat gegenereerd wordt
 
@@ -170,7 +171,8 @@ markers raakt de generator niets aan.
 
 **In het systeemdoc:**
 
-- een tabel met per area de link naar zijn doc en zijn `summary`;
+- een tabel met per area die eenheden bezit de link naar zijn doc en zijn `summary`; een area zonder
+  eenheden krijgt de rij uit §5.1 (link naar het richtingsdoc, "no code of its own");
 - een Mermaid-diagram van de afhankelijkheden tussen areas (alleen tussen areas, niet tussen
   packages: dat blijft één scherm).
 
@@ -237,7 +239,7 @@ De bevindingen:
 - een Go-package of skill dat bij geen area hoort, of bij meer dan één;
 - een pad in `packages`, `skills` of `paths` dat naar niets wijst;
 - een skill zonder `description` in de frontmatter van zijn bron-`SKILL.md` (§5.2);
-- een `summary` die ontbreekt, leeg is of over meer dan één regel loopt;
+- een `summary` die ontbreekt, leeg is, over meer dan één regel loopt of langer is dan 120 tekens;
 - een relatieve Markdown-link in een architectuurdoc die naar niets wijst. `md-link-check` vangt dat
   alleen bij het schrijven van het doc zelf, en alleen in Claude Code. Een doel dat later verdwijnt,
   vangt alleen deze check. Hij gebruikt daarvoor `internal/mdlinks`. *(Eigen keuze na de
