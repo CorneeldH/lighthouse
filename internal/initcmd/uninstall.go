@@ -97,6 +97,7 @@ func uninstall(o Options) error {
 			}
 		}
 	}
+	removePrePushBlock(root, o)
 	_, _ = fmt.Fprintf(o.Out, "Changed %d file(s).\n", len(paths))
 	report(o, root, seeded, notes)
 	return nil

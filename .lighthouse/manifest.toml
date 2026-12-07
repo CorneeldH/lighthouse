@@ -711,6 +711,13 @@ version = "dev"
 sha256 = "aee5f1a5af866719647307de1d1db620a257fdd08376a78aef34b31ea2038252"
 
 [[unit]]
+kind = "file"
+path = ".lighthouse/scripts/secret-scan-block.sh"
+package = "core"
+version = "dev"
+sha256 = "dde6dd5322bd52e50c20242392d3f7012a9580fbaf98ea237eccfd3cc6082fec"
+
+[[unit]]
 kind = "block"
 path = "AGENTS.md"
 id = "core"

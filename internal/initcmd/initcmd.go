@@ -212,7 +212,8 @@ func execute(o Options) error {
 		return err
 	}
 
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup)}
+	scanStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -225,6 +226,10 @@ func execute(o Options) error {
 	}
 	if err := writePlan(o, root, in, plan, paths, lookup, labelsPath, levelLine); err != nil {
 		return err
+	}
+	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
+	if scanShipped {
+		reconcilePrePush(root, scanStand, scanBlock, o)
 	}
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))
@@ -595,6 +600,7 @@ type seeding struct {
 	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
 	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
 	worktreeValue      string       // `[worktree] root` as configured, "" for the default
+	secretScanStand    levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -856,7 +862,12 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 		}
 	}
 	if seeds.dependabot {
-		return dependabotPlan(root, o, load)
+		if err := dependabotPlan(root, o, load); err != nil {
+			return err
+		}
+	}
+	if seeds.secretScanStand == levels.StandOn {
+		return gitleaksPlan(load)
 	}
 	return nil
 }
