@@ -242,7 +242,6 @@
                 "pack/core/skills/upgrade",
                 "pack/core/skills/write-handoff",
                 "pack/core/skills/write-issue",
-                "pack/core/workflows/secret-scan.yml",
                 "pack/core/workflows/unblock-dependents.yml",
                 "pack/python/scripts/quality/prcov_issues.py",
                 "pack/python/scripts/quality/ratchet.py",
