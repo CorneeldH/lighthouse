@@ -59,9 +59,9 @@ func TestOverlapMainCommitGuard(t *testing.T) {
 		Key:  "overlap:main-commit-gate|project/.claude/hooks/check-branch.sh",
 		Kind: "overlap",
 		Text: []string{
-			"project .claude/hooks/check-branch.sh (PreToolUse Bash) lijkt op lighthouse main-commit-gate",
+			"project .claude/hooks/check-branch.sh (PreToolUse Bash) resembles lighthouse main-commit-gate",
 			"lighthouse: Blocks a git commit or push on the default branch.",
-			`treffers: "git commit", "main"`,
+			`hits: "git commit", "main"`,
 		},
 		Sources: []string{"lighthouse", "project"},
 	})
@@ -165,9 +165,9 @@ func TestOverlapOnePerGuardAndScript(t *testing.T) {
 	got := Overlap(inv, []packs.Guard{guardOnBash})
 	requireKeys(t, got, []string{"overlap:g|project/.claude/hooks/twice.sh"})
 	assertRows(t, "text", got[0].Text, []string{
-		"project .claude/hooks/twice.sh (PreToolUse Bash, PostToolUse Bash) lijkt op lighthouse g",
+		"project .claude/hooks/twice.sh (PreToolUse Bash, PostToolUse Bash) resembles lighthouse g",
 		"lighthouse: Guards.",
-		`treffers: "Beta", "gamma"`,
+		`hits: "Beta", "gamma"`,
 	})
 	// Registered twice, the script is registered: no unregistered-script either.
 	if c := Conflicts(inv, env); len(c) != 0 {

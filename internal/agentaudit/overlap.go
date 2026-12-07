@@ -51,9 +51,9 @@ func Overlap(inv *Inventory, guards []packs.Guard) []Finding {
 			Key:  key,
 			Kind: KindOverlap,
 			Text: []string{
-				fmt.Sprintf("%s (%s) lijkt op lighthouse %s", hookLabel(c.h), strings.Join(c.events, ", "), c.g.Name),
+				fmt.Sprintf("%s (%s) resembles lighthouse %s", hookLabel(c.h), strings.Join(c.events, ", "), c.g.Name),
 				"lighthouse: " + c.g.Does,
-				"treffers: " + strings.Join(quoted, ", "),
+				"hits: " + strings.Join(quoted, ", "),
 			},
 			Sources: sortedPair(SourceLighthouse, c.h.Source),
 		})

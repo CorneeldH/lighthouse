@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/deps"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/packs"
+	"github.com/CorneeldH/lighthouse/internal/version"
 )
 
 const hooksJSON = `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/g.sh", "timeout": 15}]}]}}`
@@ -269,6 +270,23 @@ func TestUpgradeRightAfterInitIsEmpty(t *testing.T) {
 	}
 	if !sameSnapshot(before, snapshot(t, root)) {
 		t.Fatal("files changed")
+	}
+}
+
+// A fresh init stamps the version of the binary that runs it, and says so: when the stamp
+// and a later `lighthouse version` differ (#679), the output names which binary stamped.
+func TestInitStampsBinaryVersionAndReportsIt(t *testing.T) {
+	root := newRepo(t)
+	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Version = "" })
+	if r.code != 0 {
+		t.Fatalf("rc %d err %q", r.code, r.err)
+	}
+	want := version.String()
+	if got := read(t, root, ".lighthouse/manifest.toml"); !strings.Contains(got, fmt.Sprintf("version = %q", want)) {
+		t.Fatalf("manifest does not carry %q:\n%s", want, got)
+	}
+	if line := "Stamped " + want + " "; !strings.Contains(r.out, line) {
+		t.Fatalf("output lacks %q:\n%s", line, r.out)
 	}
 }
 

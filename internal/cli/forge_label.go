@@ -39,3 +39,29 @@ func labelForgeWith(o *forgeOpener) func(root string) forge.Forge {
 		return rf.Forge
 	}
 }
+
+// defaultSecurityForge opens the forge for the security settings of init, with the same tokens
+// and loopback rule as defaultLabelForge.
+func defaultSecurityForge() func(root, repo string) forge.Forge {
+	o := newForgeOpener(os.Getenv, prbody.LoopbackAPIURL(os.Getenv(prbody.GitHubAPIURLEnv)))
+	o.tokenFallback = forgeTokenFallback
+	return securityForgeWith(o)
+}
+
+// securityForgeWith opens the GitHub forge of repo (owner/name), the repo init already knows for
+// its plan: on a first init the lighthouse.toml that labelForgeWith reads does not exist yet. The
+// token is the one labels use, forge.token_env of the lighthouse.toml in root when it names one.
+// It returns nil without a repo or a token: init then says the visibility is not readable.
+func securityForgeWith(o *forgeOpener) func(root, repo string) forge.Forge {
+	return func(root, repo string) forge.Forge {
+		if repo == "" {
+			return nil
+		}
+		r := repoconfig.Repo{Slug: repo, Kind: "github", TokenEnv: repoconfig.LenientTokenEnv(root)}
+		rf, err := o.forRepo(context.Background(), r)
+		if err != nil {
+			return nil
+		}
+		return rf.Forge
+	}
+}

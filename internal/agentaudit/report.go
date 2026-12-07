@@ -48,7 +48,7 @@ func stateText(s Status) string {
 
 // sources is the status line per source, then one per hook that could not be read.
 func (w *report) sources(statuses []Status) {
-	w.section("Bronnen")
+	w.section("Sources")
 	rows := make([][]string, 0, len(statuses))
 	for _, s := range statuses {
 		label := s.Source
@@ -64,7 +64,7 @@ func (w *report) sources(statuses []Status) {
 func (w *report) findings(heading string, fs []Finding) {
 	w.section(fmt.Sprintf("%s (%d)", heading, len(fs)))
 	if len(fs) == 0 {
-		w.line("  geen")
+		w.line("  none")
 	}
 	for _, f := range fs {
 		w.line("  [%s]", f.Key)
@@ -81,25 +81,25 @@ func (w *report) stale(keys []string) {
 	}
 	w.section("")
 	for _, k := range keys {
-		w.line("ignore: %s komt niet meer voor", k)
+		w.line("ignore: %s no longer occurs", k)
 	}
 }
 
 func (w *report) surface(s Surface, maxDesc int) {
-	w.section("Oppervlak (skills en agents, altijd geladen)")
+	w.section("Surface (skills and agents, always loaded)")
 	if len(s.PerSource) == 0 {
-		w.line("  geen skills, commands of agents")
+		w.line("  no skills, commands or agents")
 		return
 	}
-	rows := [][]string{{"bron", "aantal", "tekens", "~tokens"}}
+	rows := [][]string{{"source", "count", "chars", "~tokens"}}
 	for _, ss := range s.PerSource {
 		rows = append(rows, []string{ss.Source, fmt.Sprint(ss.Count), fmt.Sprint(ss.Chars), fmt.Sprint(ss.Tokens)})
 	}
 	w.table("  ", rows)
-	w.line("  Grootste posten")
+	w.line("  Largest items")
 	w.table("  ", postRows(s.Top, size))
 	if len(s.TooLong) > 0 {
-		w.line("  Description langer dan %d tekens", maxDesc)
+		w.line("  Description longer than %d chars", maxDesc)
 		w.table("  ", postRows(s.TooLong, func(sk Skill) int { return sk.DescChars }))
 	}
 }
@@ -107,14 +107,14 @@ func (w *report) surface(s Surface, maxDesc int) {
 func postRows(skills []Skill, chars func(Skill) int) [][]string {
 	rows := make([][]string, 0, len(skills))
 	for _, sk := range skills {
-		rows = append(rows, []string{sk.Source, sk.Name, fmt.Sprintf("%d tekens", chars(sk))})
+		rows = append(rows, []string{sk.Source, sk.Name, fmt.Sprintf("%d chars", chars(sk))})
 	}
 	return rows
 }
 
 // inventory lists everything Collect found, each item with its source.
 func (w *report) inventory(inv *Inventory) {
-	w.section("Inventaris")
+	w.section("Inventory")
 
 	w.line("  hooks (%d)", len(inv.Hooks))
 	rows := make([][]string, 0, len(inv.Hooks))
@@ -131,7 +131,7 @@ func (w *report) inventory(inv *Inventory) {
 	}
 	w.table("    ", rows)
 
-	w.line("  skills, commands en agents (%d)", len(inv.Skills))
+	w.line("  skills, commands and agents (%d)", len(inv.Skills))
 	rows = rows[:0]
 	for _, s := range inv.Skills {
 		kind := s.Kind
@@ -145,7 +145,7 @@ func (w *report) inventory(inv *Inventory) {
 	w.line("  rules (%d)", len(inv.Rules))
 	rows = rows[:0]
 	for _, r := range inv.Rules {
-		scope := "altijd"
+		scope := "always"
 		if r.HasPaths {
 			scope = "paths"
 		}
@@ -153,7 +153,7 @@ func (w *report) inventory(inv *Inventory) {
 	}
 	w.table("    ", rows)
 
-	w.line("  permissies (%d)", len(inv.Permissions))
+	w.line("  permissions (%d)", len(inv.Permissions))
 	rows = rows[:0]
 	for _, p := range inv.Permissions {
 		rows = append(rows, []string{p.Source, p.Kind, p.Rule})
@@ -191,8 +191,8 @@ func blockingText(h Hook) string {
 	case h.Unreadable != "":
 		return StateCouldNotCh
 	case h.Blocking:
-		return "blokkerend"
+		return "blocking"
 	default:
-		return "niet blokkerend"
+		return "non-blocking"
 	}
 }

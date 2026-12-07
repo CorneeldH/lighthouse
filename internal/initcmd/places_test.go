@@ -78,7 +78,12 @@ func TestPlacesGolden(t *testing.T) {
 	r := run(t, root, "", all(yes, strict, func(o *Options) {
 		o.Packs = nil
 		o.AddPacks = names
-		o.Lookup = func(string) (string, bool, error) { return "x", true, nil }
+		o.Lookup = func(key string) (string, bool, error) {
+			if key == "security.github" {
+				return "dependabot\ndependency-review\ncodeql", true, nil
+			}
+			return "x", true, nil
+		}
 	}))
 	if r.code != 0 {
 		t.Fatalf("init exited %d: %s", r.code, r.err)
