@@ -148,7 +148,8 @@
       "issue": 7,
       "reason": "reason_pusher_red_ceiling",
       "reason_arg": "cd /home/u/r/.claude/worktrees/issue-7-bouw-de-keten && git push -u origin HEAD",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }

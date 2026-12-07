@@ -17,12 +17,12 @@ const idleTickLimit = 3
 // idle is the safety net of next: an issue in Controller for which no other rule gave an action
 // and that waits for nothing the tick knows of. It waits for something when it has an open run,
 // a needs_* label or an active blocker, a pause (pausedRun), an open PR, a Question without an answer (the pusher's too), or when the last protocol
-// comment is the tick's own Returned: that issue was given back already, and giving it back
+// comment is the tick's own Returned or Onderzocht: that issue was given back already, and giving it back
 // again would loop. Otherwise it is a KindIdle mark, the tick counts it in RepoInput.IdleTicks,
 // and the evaluation that reaches idleTickLimit gives it back naming the last protocol comment.
 func (c issueCtx) idle() (planned, bool) {
 	if hasOpenRun(c.repo.History, c.it.Issue) || c.needsHuman() || c.active() || c.pausedRun() ||
-		c.waitsForPR() || c.ownReturned() || c.openQuestion() {
+		c.waitsForPR() || c.ownReturned() || c.ownInvestigated() || c.openQuestion() {
 		return planned{}, false
 	}
 	if c.repo.IdleTicks[c.it.Issue]+1 >= idleTickLimit {
@@ -63,6 +63,13 @@ func (c issueCtx) waitsForPR() bool {
 func (c issueCtx) ownReturned() bool {
 	p := lastProtocol(c.hs)
 	return p != nil && p.Header.Kind == protocol.KindReturned && p.Comment.Author == c.repo.Snapshot.TokenLogin
+}
+
+// ownInvestigated reports whether the last protocol comment is a 🤖 Onderzocht of the token login:
+// the investigation gave the issue to a human already, like an own Returned.
+func (c issueCtx) ownInvestigated() bool {
+	p := lastProtocol(c.hs)
+	return p != nil && c.ownInvestigatedComment(p)
 }
 
 // openQuestion reports whether the last turn is a Question nobody answered yet. An answer whose

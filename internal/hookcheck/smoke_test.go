@@ -194,35 +194,26 @@ func TestSmokeEnvAndCwd(t *testing.T) {
 	}
 }
 
-func TestPayloadPerEvent(t *testing.T) {
-	tmp := t.TempDir()
-	// 10:00:00.3 in UTC+1: 09:00:00.3 UTC, rounded up to 09:00:01.
-	now := time.Date(2026, 11, 22, 10, 0, 0, 300_000_000, time.FixedZone("CET", 3600))
-	decode := func(t *testing.T, event, matcher string) map[string]any {
-		t.Helper()
-		data, err := Payload(event, matcher, now, tmp)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var m map[string]any
-		if err := json.Unmarshal(data, &m); err != nil {
-			t.Fatalf("payload %s: %v", data, err)
-		}
-		if m["hook_event_name"] != event {
-			t.Fatalf("hook_event_name = %v, want %s", m["hook_event_name"], event)
-		}
-		return m
+// decodePayload builds the payload of event and matcher and decodes it.
+func decodePayload(t *testing.T, tmp string, now time.Time, event, matcher string) map[string]any {
+	t.Helper()
+	data, err := Payload(event, matcher, now, tmp)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	for _, event := range []string{"PreToolUse", "PostToolUse", "PostToolUseFailure"} {
-		m := decode(t, event, "Bash")
-		input, _ := m["tool_input"].(map[string]any)
-		if m["tool_name"] != "Bash" || input["command"] != "true" {
-			t.Fatalf("%s Bash: tool_name %v, tool_input %v; want Bash and command \"true\"", event, m["tool_name"], input)
-		}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("payload %s: %v", data, err)
 	}
+	if m["hook_event_name"] != event {
+		t.Fatalf("hook_event_name = %v, want %s", m["hook_event_name"], event)
+	}
+	return m
+}
 
-	m := decode(t, "PostToolUse", "Edit|Write")
+// checkEditWritePayload checks the file_path of an Edit|Write payload.
+func checkEditWritePayload(t *testing.T, m map[string]any) {
+	t.Helper()
 	input, _ := m["tool_input"].(map[string]any)
 	path, _ := input["file_path"].(string)
 	if path == "" || strings.HasSuffix(path, ".md") || !filepath.IsAbs(path) {
@@ -231,34 +222,55 @@ func TestPayloadPerEvent(t *testing.T) {
 	if _, err := os.Stat(path); err == nil {
 		t.Fatalf("Edit|Write: file_path %q exists", path)
 	}
+}
+
+// checkTranscriptPayload checks the one-prompt transcript an event payload points at.
+func checkTranscriptPayload(t *testing.T, event string, m map[string]any) {
+	t.Helper()
+	transcript, _ := m["transcript_path"].(string)
+	data, err := os.ReadFile(transcript)
+	if err != nil {
+		t.Fatalf("%s: transcript_path %q: %v", event, transcript, err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("%s: transcript has %d lines, want 1:\n%s", event, len(lines), data)
+	}
+	var entry map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
+		t.Fatal(err)
+	}
+	msg, _ := entry["message"].(map[string]any)
+	if entry["type"] != "user" || msg["content"] == nil || strings.Contains(lines[0], "tool_use") {
+		t.Fatalf("%s: entry %s, want one prompt without tool use", event, lines[0])
+	}
+	if entry["timestamp"] != "2026-11-22T09:00:01Z" {
+		t.Fatalf("%s: timestamp %v, want 2026-11-22T09:00:01Z", event, entry["timestamp"])
+	}
+}
+
+func TestPayloadPerEvent(t *testing.T) {
+	tmp := t.TempDir()
+	// 10:00:00.3 in UTC+1: 09:00:00.3 UTC, rounded up to 09:00:01.
+	now := time.Date(2026, 11, 22, 10, 0, 0, 300_000_000, time.FixedZone("CET", 3600))
+
+	for _, event := range []string{"PreToolUse", "PostToolUse", "PostToolUseFailure"} {
+		m := decodePayload(t, tmp, now, event, "Bash")
+		input, _ := m["tool_input"].(map[string]any)
+		if m["tool_name"] != "Bash" || input["command"] != "true" {
+			t.Fatalf("%s Bash: tool_name %v, tool_input %v; want Bash and command \"true\"", event, m["tool_name"], input)
+		}
+	}
+
+	checkEditWritePayload(t, decodePayload(t, tmp, now, "PostToolUse", "Edit|Write"))
 
 	for _, c := range []struct{ event, matcher string }{
 		{"Stop", ""}, {"SubagentStop", ""}, {"UserPromptSubmit", ""}, {"PostToolUse", ""},
 	} {
-		m := decode(t, c.event, c.matcher)
-		transcript, _ := m["transcript_path"].(string)
-		data, err := os.ReadFile(transcript)
-		if err != nil {
-			t.Fatalf("%s: transcript_path %q: %v", c.event, transcript, err)
-		}
-		lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		if len(lines) != 1 {
-			t.Fatalf("%s: transcript has %d lines, want 1:\n%s", c.event, len(lines), data)
-		}
-		var entry map[string]any
-		if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
-			t.Fatal(err)
-		}
-		msg, _ := entry["message"].(map[string]any)
-		if entry["type"] != "user" || msg["content"] == nil || strings.Contains(lines[0], "tool_use") {
-			t.Fatalf("%s: entry %s, want one prompt without tool use", c.event, lines[0])
-		}
-		if entry["timestamp"] != "2026-11-22T09:00:01Z" {
-			t.Fatalf("%s: timestamp %v, want 2026-11-22T09:00:01Z", c.event, entry["timestamp"])
-		}
+		checkTranscriptPayload(t, c.event, decodePayload(t, tmp, now, c.event, c.matcher))
 	}
 
-	m = decode(t, "Notification", "permission_prompt|worker_permission_prompt")
+	m := decodePayload(t, tmp, now, "Notification", "permission_prompt|worker_permission_prompt")
 	if m["notification_type"] != "permission_prompt" {
 		t.Fatalf("Notification: notification_type %v, want permission_prompt", m["notification_type"])
 	}
@@ -420,22 +432,28 @@ func TestSmokeRealPackAllOKOnLinux(t *testing.T) {
 	}
 	for _, l := range lines {
 		verdict, name, where := l[1], l[2], l[3]
-		t.Run(name+" "+where, func(t *testing.T) {
-			if tools, ok := toolOf[name]; ok && verdict == "FAIL" {
-				found := false
-				for _, tool := range tools {
-					if _, err := exec.LookPath(tool); err == nil {
-						found = true
-					}
-				}
-				if !found {
-					t.Skipf("%v is not on this host", tools)
-				}
-			}
-			if verdict != "ok" {
-				t.Fatalf("%s", l[0])
-			}
-		})
+		t.Run(name+" "+where, func(t *testing.T) { checkSmokeLine(t, verdict, name, l[0]) })
+	}
+}
+
+// anyToolOnPath reports whether one of tools is on the PATH.
+func anyToolOnPath(tools []string) bool {
+	for _, tool := range tools {
+		if _, err := exec.LookPath(tool); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// checkSmokeLine fails for a FAIL line, but skips a hook whose tool is not on this host.
+func checkSmokeLine(t *testing.T, verdict, name, line string) {
+	t.Helper()
+	if tools, ok := toolOf[name]; ok && verdict == "FAIL" && !anyToolOnPath(tools) {
+		t.Skipf("%v is not on this host", tools)
+	}
+	if verdict != "ok" {
+		t.Fatalf("%s", line)
 	}
 }
 

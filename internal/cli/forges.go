@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -17,12 +18,15 @@ import (
 // and the token login of forges with the same kind, host, base URL and token.
 type forgeOpener struct {
 	getenv    func(string) string
-	githubURL string                                  // override for GitHub repos only; "" is the default
-	gitlabURL string                                  // API base URL for GitLab repos; only tests set it, "" is host or gitlab.com
-	ghToken   func() string                           // last resort for a GitHub token (ask); nil is none
-	open      func(forge.Config) (forge.Forge, error) // forge.Open; tests replace it
-	http      *http.Client
-	cache     *forgecache.Lazy // the GitHub ETag cache, opened on the first GitHub forRepo
+	githubURL string // override for GitHub repos only; "" is the default
+	gitlabURL string // API base URL for GitLab repos; only tests set it, "" is host or gitlab.com
+	// tokenFallback is the last resort for a token the environment does not hold: for GitHub
+	// `gh auth token`, for GitLab glab or a git credential helper. Only interactive commands set
+	// it; nil is none, so a tick, serve or the pusher never run a helper.
+	tokenFallback func(ctx context.Context, kind, host string) string
+	open          func(forge.Config) (forge.Forge, error) // forge.Open; tests replace it
+	http          *http.Client
+	cache         *forgecache.Lazy // the GitHub ETag cache, opened on the first GitHub forRepo
 	// enrichMemo sets forge.GitHub.EnrichMemo on each GitHub client it opens. Only openForges
 	// sets it: its clients live one tick; serve, the pusher and postartefact read fresh.
 	enrichMemo bool
@@ -53,14 +57,19 @@ func newForgeOpener(getenv func(string) string, githubURL string) *forgeOpener {
 }
 
 // forRepo opens the forge of repo. A token that is not set is a *forge.TokenError, also after
-// ghToken for a GitHub repo gave nothing. The login of the forge is asked once per loginKey,
+// tokenFallback gave nothing. The login of the forge is asked once per loginKey,
 // on the first call of who, with ctx; see tokenLoginOnce for a cancelled ctx.
 func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoForge, error) {
 	token, err := forge.Token(repo.Kind, repo.TokenEnv, o.getenv)
 	var te *forge.TokenError
-	if errors.As(err, &te) && te.Kind == "github" && o.ghToken != nil {
-		if t := o.ghToken(); t != "" {
-			token, err = t, nil
+	if errors.As(err, &te) {
+		if o.tokenFallback != nil {
+			if t := o.tokenFallback(ctx, te.Kind, repo.Host); t != "" {
+				token, err = t, nil
+			}
+		}
+		if err != nil && te.Kind == "gitlab" && o.tokenFallback != nil {
+			te.Host = cmp.Or(repo.Host, forge.DefaultGitLabHost)
 		}
 	}
 	if err != nil {

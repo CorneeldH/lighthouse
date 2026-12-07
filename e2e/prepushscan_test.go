@@ -2,16 +2,16 @@
 
 package e2e
 
-// The pre-push secret scan in tools/hooks/ (#194), as a black box (#364).
+// The pre-push secret scan of pack/core (#194, #618), as a black box (#364).
 //
-// The pushes are real: a fixture repo with bare remotes, the scan installed as its
-// .git/hooks/pre-push, and the test reads what reached the remote. Only the cases git
-// cannot reach without a network (a non-local remote URL) call the script directly with
+// The pushes are real: a fixture repo with bare remotes, the block `lighthouse init` writes
+// into its .git/hooks/pre-push, and the test reads what reached the remote. Only the cases git
+// cannot reach without a network (a non-local remote URL) run the installed hook directly with
 // the ref lines git would hand it.
 //
-// gitleaks is needed for every real scan. Without it those tests skip, unless
-// LIGHTHOUSE_REQUIRE_GITLEAKS is set: the secret-scan job in CI sets it, so a runner
-// without gitleaks fails there instead of skipping.
+// The pinned gitleaks is needed for every real scan. Without it, or with another version, those
+// tests skip, unless LIGHTHOUSE_REQUIRE_GITLEAKS is set: the secret-scan job in CI sets it, so a
+// runner without the pin fails there instead of skipping.
 //
 // The scan bounds every gitleaks run through `lighthouse checkpoint-scan` (#198). No test
 // depends on the host for that: each one gets its own host.toml and pass-through stubs for
@@ -32,7 +32,9 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+	"gopkg.in/yaml.v3"
 
+	"github.com/CorneeldH/lighthouse/internal/secretscan"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
@@ -59,11 +61,11 @@ var boundedStubs = map[string]string{
 const systemdRunKilledExit = 137
 
 // fakeGitleaks logs its subcommand and arguments, one call per line, to $FAKE_GITLEAKS_LOG,
-// prints a version, writes an empty report for `dir` and says, like gitleaks, how many bytes
+// prints the pinned version, writes an empty report for `dir` and says, like gitleaks, how many bytes
 // it scanned (the files in its cwd), and finds nothing.
-const fakeGitleaks = `echo "$*" >> "$FAKE_GITLEAKS_LOG"
+var fakeGitleaks = `echo "$*" >> "$FAKE_GITLEAKS_LOG"
 case "$1" in
-  version) echo "fake 1" ;;
+  version) echo "` + secretscan.GitleaksVersion + `" ;;
   dir)
     echo "INF scanned ~$(( $(cat -- * | wc -c) )) bytes" >&2
     while [ "$#" -gt 0 ]; do
@@ -81,8 +83,8 @@ var (
 	scanLHErr  string
 )
 
-// scanLighthouse is the lighthouse of this checkout, built once for all scan tests: the scan
-// reads its settings and limits through `lighthouse checkpoint-scan`.
+// scanLighthouse is the lighthouse of this checkout, built once for all scan tests: init writes
+// the block with it, and the block runs its `secret-scan pre-push`.
 func scanLighthouse(t *testing.T) string {
 	t.Helper()
 	scanLHOnce.Do(func() {
@@ -105,17 +107,26 @@ func scanLighthouse(t *testing.T) string {
 	return scanLH
 }
 
-// needGitleaks skips a test without gitleaks, or fails it where LIGHTHOUSE_REQUIRE_GITLEAKS is
-// set (the secret-scan job), so a missing gitleaks there is never a silent skip.
+// needGitleaks skips a test without the pinned gitleaks on PATH, or fails it where
+// LIGHTHOUSE_REQUIRE_GITLEAKS is set (the secret-scan job), so a missing or other gitleaks there
+// is never a silent skip.
 func needGitleaks(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("gitleaks"); err == nil {
+	why := ""
+	if _, err := exec.LookPath("gitleaks"); err != nil {
+		why = "gitleaks is not installed"
+	} else if out, err := exec.Command("gitleaks", "version").Output(); err != nil {
+		why = "gitleaks version: " + err.Error()
+	} else if err := secretscan.CheckVersion(string(out)); err != nil {
+		why = err.Error()
+	}
+	if why == "" {
 		return
 	}
 	if os.Getenv("LIGHTHOUSE_REQUIRE_GITLEAKS") != "" {
-		t.Fatal("gitleaks not on PATH while LIGHTHOUSE_REQUIRE_GITLEAKS is set")
+		t.Fatalf("%s, while LIGHTHOUSE_REQUIRE_GITLEAKS is set", why)
 	}
-	t.Skip("gitleaks is not installed")
+	t.Skip(why)
 }
 
 func repoFile(t *testing.T, rel string) string {
@@ -134,12 +145,12 @@ type result struct {
 
 // scanFx is a repo on branch `work`, a bare `origin` holding it and an empty bare `ckpt`,
 // entire configured the way lighthouse is (no automatic push, `ckpt` as the checkpoint
-// remote), and the scan as the repo's pre-push hook.
+// remote), and the block of `lighthouse init` in the repo's pre-push hook.
 type scanFx struct {
-	t                         *testing.T
-	dir, repo, origin, ckpt   string
-	stubs, lighthouse, script string
-	env                       []string
+	t                       *testing.T
+	dir, repo, origin, ckpt string
+	stubs, lighthouse       string
+	env                     []string
 }
 
 // newScanEnv is the environment of every scan test: its own host.toml and the bounding
@@ -157,7 +168,7 @@ func newScanEnv(t *testing.T) *scanFx {
 	if err := os.Mkdir(stubs, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	stubbin.RequirePOSIX(t, "the scan is a bash script that runs these stubs through sh")
+	stubbin.RequirePOSIX(t, "the block and the stubs are sh scripts")
 	stubbin.Make(t, stubs, "systemctl", stubbin.Spec{})
 	for name, body := range boundedStubs {
 		stubbin.MakeScript(t, stubs, name, body)
@@ -165,20 +176,25 @@ func newScanEnv(t *testing.T) *scanFx {
 	env := overrideEnv(append(cleanEnv(), gitEnv...),
 		"LIGHTHOUSE_HOST_TOML="+host,
 		"PATH="+stubs+string(os.PathListSeparator)+filepath.Dir(lh)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return &scanFx{t: t, dir: dir, stubs: stubs, lighthouse: lh, env: env,
-		script: repoFile(t, "tools/hooks/pre-push-secret-scan.sh")}
+	return &scanFx{t: t, dir: dir, stubs: stubs, lighthouse: lh, env: env}
 }
 
 func newScanFx(t *testing.T) *scanFx {
 	t.Helper()
+	return newScanFxAt(t, "repo")
+}
+
+// newScanFxAt is newScanFx with the repo at name under the test's directory.
+func newScanFxAt(t *testing.T, name string) *scanFx {
+	t.Helper()
 	fx := newScanEnv(t)
-	fx.repo = fx.initRepo("repo")
+	fx.repo = fx.initRepo(name)
 	fx.origin, fx.ckpt = fx.bare("origin.git"), fx.bare("ckpt.git")
 	fx.git(fx.repo, "remote", "add", "origin", fx.origin)
 	fx.git(fx.repo, "remote", "add", "ckpt", fx.ckpt)
 	fx.git(fx.repo, "push", "-q", "origin", "work")
 	fx.settings(map[string]any{"push_sessions": false}, map[string]any{"checkpoint_push_remote": "ckpt"})
-	writeExe(t, filepath.Join(fx.repo, ".git", "hooks"), "pre-push", "#!/bin/sh\nexec bash \""+fx.script+"\" \"$@\"\n")
+	fx.install(fx.repo)
 	return fx
 }
 
@@ -215,7 +231,7 @@ func (fx *scanFx) gitIn(dir, stdin string, args ...string) string {
 func (fx *scanFx) initRepo(name string) string {
 	fx.t.Helper()
 	repo := filepath.Join(fx.dir, name)
-	if err := os.Mkdir(repo, 0o755); err != nil {
+	if err := os.MkdirAll(repo, 0o755); err != nil {
 		fx.t.Fatal(err)
 	}
 	fx.git(repo, "init", "-q", "-b", "work")
@@ -292,11 +308,16 @@ func (fx *scanFx) checkpointRef(name, text string) string {
 	return ref
 }
 
-// runScan calls the script directly, with path as the whole PATH.
+// runScan runs the installed pre-push hook directly, with path as the whole PATH.
 func (fx *scanFx) runScan(remote, url, lines, path string) result {
 	fx.t.Helper()
-	rc, _, errOut := fx.run(fx.repo, lines, []string{"PATH=" + path}, "bash", fx.script, remote, url)
+	rc, _, errOut := fx.run(fx.repo, lines, []string{"PATH=" + path}, fx.hook(fx.repo), remote, url)
 	return result{rc, errOut}
+}
+
+// hook is the pre-push hook of repo, where init writes the block.
+func (fx *scanFx) hook(repo string) string {
+	return filepath.Join(repo, ".git", "hooks", "pre-push")
 }
 
 // useFakeGitleaks puts the fake gitleaks first on PATH and returns its log.
@@ -329,10 +350,13 @@ func firstWords(lines []string) []string {
 	return out
 }
 
-// noGitleaksPath is a PATH with git, bash, cat, dirname and the built lighthouse, and no gitleaks.
+// blockTools are what the block itself runs besides lighthouse; git runs the hook with /bin/sh.
+var blockTools = []string{"git", "cat", "mktemp", "rm"}
+
+// noGitleaksPath is a PATH with the tools of the block and the built lighthouse, and no gitleaks.
 func (fx *scanFx) noGitleaksPath() string {
 	fx.t.Helper()
-	return toolDir(fx.t, fx.lighthouse, []string{"git", "bash", "cat", "dirname"}, "", nil)
+	return toolDir(fx.t, fx.lighthouse, blockTools, "", nil)
 }
 
 func wantBlocked(t *testing.T, r result, msg string) {
@@ -365,6 +389,7 @@ func TestPrePushScanCleanPushPasses(t *testing.T) {
 // lighthouse's own settings name a checkpoint repo but no checkpoint push remote: the empty
 // last setting must not end the hook.
 func TestPrePushScanPassesWithoutACheckpointPushRemote(t *testing.T) {
+	needGitleaks(t)
 	fx := newScanFx(t)
 	if err := os.Remove(filepath.Join(fx.repo, ".entire", "settings.local.json")); err != nil {
 		t.Fatal(err)
@@ -543,39 +568,52 @@ func TestPrePushScanShadowBranchUsesCommitRange(t *testing.T) {
 	}
 }
 
+// prePushCeilingBranch pushes a clean commit on branch work with the scan killed at the ceiling.
+func prePushCeilingBranch(t *testing.T, fx *scanFx) result {
+	t.Helper()
+	fx.commit("a.txt", "nothing to see\n")
+	before := fx.git(fx.origin, "rev-parse", "refs/heads/work")
+	r := fx.push("origin", "work")
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != before {
+		t.Fatalf("origin work moved to %s", got)
+	}
+	return r
+}
+
+// prePushCeilingCheckpoint pushes a clean checkpoint ref with the scan killed at the ceiling.
+func prePushCeilingCheckpoint(t *testing.T, fx *scanFx) result {
+	t.Helper()
+	ref := fx.checkpointRef("01KKKKKKKKKKKKKKKKKKKKKKKK", "{\"text\": \"clean\"}\n")
+	r := fx.push("ckpt", ref+":"+ref)
+	if slices.Contains(fx.remoteRefs(fx.ckpt), ref) {
+		t.Fatalf("%s reached ckpt", ref)
+	}
+	// The batch at the ceiling is not clean: nothing of it in the ledger.
+	ledgers, _ := filepath.Glob(filepath.Join(fx.repo, ".git", "lighthouse", "secret-scan", "clean-*.txt"))
+	for _, p := range ledgers {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(string(data)) != "" {
+			t.Fatalf("ledger %s holds %q", p, data)
+		}
+	}
+	return r
+}
+
 func TestPrePushScanCeilingBlocksPush(t *testing.T) {
 	for _, kind := range []string{"branch", "checkpoint"} {
 		t.Run(kind, func(t *testing.T) {
-			// Without a fake gitleaks a host without one lets a push to a local path through
-			// unscanned, and the ceiling would never be reached.
+			// The fake gitleaks: the ceiling is the subject here, not gitleaks itself.
 			fx := newScanFx(t)
 			fx.useFakeGitleaks()
 			stubbin.Make(t, fx.stubs, "systemd-run", stubbin.Spec{Exit: systemdRunKilledExit})
 			var r result
 			if kind == "branch" {
-				fx.commit("a.txt", "nothing to see\n")
-				before := fx.git(fx.origin, "rev-parse", "refs/heads/work")
-				r = fx.push("origin", "work")
-				if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != before {
-					t.Fatalf("origin work moved to %s", got)
-				}
+				r = prePushCeilingBranch(t, fx)
 			} else {
-				ref := fx.checkpointRef("01KKKKKKKKKKKKKKKKKKKKKKKK", "{\"text\": \"clean\"}\n")
-				r = fx.push("ckpt", ref+":"+ref)
-				if slices.Contains(fx.remoteRefs(fx.ckpt), ref) {
-					t.Fatalf("%s reached ckpt", ref)
-				}
-				// The batch at the ceiling is not clean: nothing of it in the ledger.
-				ledgers, _ := filepath.Glob(filepath.Join(fx.repo, ".git", "lighthouse", "secret-scan", "clean-*.txt"))
-				for _, p := range ledgers {
-					data, err := os.ReadFile(p)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if strings.TrimSpace(string(data)) != "" {
-						t.Fatalf("ledger %s holds %q", p, data)
-					}
-				}
+				r = prePushCeilingCheckpoint(t, fx)
 			}
 			wantBlocked(t, r, "ABORTED at memory ceiling")
 			if strings.Contains(r.stderr, "found a secret") {
@@ -631,19 +669,95 @@ func TestPrePushScanMatchesTheCheckpointRemoteByItsURL(t *testing.T) {
 	wantBlocked(t, fx.runScan("c", "https://github.com/Acme/ckpt.git", line, path), "gitleaks is not installed")
 }
 
-func TestPrePushScanWithoutGitleaksRefusesARealRemoteAndAllowsALocalPath(t *testing.T) {
+// No exception for a remote that is a local path: without gitleaks every push is refused.
+func TestPrePushScanWithoutGitleaksRefusesEveryRemote(t *testing.T) {
 	fx := newScanFx(t)
 	line := "refs/heads/work " + fx.git(fx.repo, "rev-parse", "HEAD") + " refs/heads/work " + zeroSHA + "\n"
 	path := fx.noGitleaksPath()
-	wantBlocked(t, fx.runScan("origin", "https://github.com/Acme/widgets.git", line, path), "gitleaks is not installed")
-	wantPassed(t, fx.runScan("origin", fx.origin, line, path))
+	r := fx.runScan("origin", "https://github.com/Acme/widgets.git", line, path)
+	wantBlocked(t, r, "gitleaks is not installed")
+	wantBlocked(t, r, "COULD NOT CHECK")
+	sha := fx.commit("a.txt", "nothing to see\n")
+	r = fx.pushEnv([]string{"PATH=" + path}, "origin", "work")
+	wantBlocked(t, r, "gitleaks is not installed")
+	wantBlocked(t, r, "COULD NOT CHECK")
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got == sha {
+		t.Fatal("work reached origin unscanned")
+	}
 }
 
+func TestPrePushScanOtherGitleaksVersionRefuses(t *testing.T) {
+	fx := newScanFx(t)
+	stubbin.MakeScript(t, fx.stubs, "gitleaks", "if [ \"$1\" = version ]; then echo v8.18.0; fi\nexit 0\n")
+	sha := fx.commit("a.txt", "nothing to see\n")
+	r := fx.push("origin", "work")
+	wantBlocked(t, r, "COULD NOT CHECK")
+	wantBlocked(t, r, secretscan.GitleaksVersion+" is pinned")
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got == sha {
+		t.Fatal("work reached origin unscanned")
+	}
+}
+
+// Neither .lighthouse/bin/lighthouse nor lighthouse on PATH: the block refuses the push.
 func TestPrePushScanWithoutLighthouseRefuses(t *testing.T) {
 	fx := newScanFx(t)
-	line := "refs/heads/work " + fx.git(fx.repo, "rev-parse", "HEAD") + " refs/heads/work " + zeroSHA + "\n"
-	path := toolDir(t, fx.lighthouse, []string{"git", "bash", "cat", "dirname"}, "lighthouse", nil)
-	wantBlocked(t, fx.runScan("origin", fx.origin, line, path), "COULD NOT CHECK — lighthouse is not on PATH")
+	sha := fx.commit("a.txt", "nothing to see\n")
+	path := toolDir(t, fx.lighthouse, blockTools, "lighthouse", nil)
+	wantBlocked(t, fx.pushEnv([]string{"PATH=" + path}, "origin", "work"), "COULD NOT CHECK — no lighthouse binary")
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got == sha {
+		t.Fatal("work reached origin unscanned")
+	}
+}
+
+// A branch from before the subcommand builds a lighthouse that answers `unknown command`: the
+// block refuses with the remedy instead of letting the push through.
+func TestPrePushScanOldBinaryWithoutSubcommandRefuses(t *testing.T) {
+	fx := newScanFx(t)
+	bin := filepath.Join(fx.repo, ".lighthouse", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubbin.MakeScript(t, bin, "lighthouse", "echo 'Error: unknown command \"secret-scan\" for \"lighthouse\"' >&2\nexit 1\n")
+	sha := fx.commit("a.txt", "nothing to see\n")
+	r := fx.push("origin", "work")
+	wantBlocked(t, r, "COULD NOT CHECK")
+	wantBlocked(t, r, "lighthouse self-update")
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got == sha {
+		t.Fatal("work reached origin unscanned")
+	}
+}
+
+// The checkout and the lighthouse the block picks (.lighthouse/bin of the checkout) both sit
+// under a path with spaces. A lighthouse on PATH that always fails proves the block took the
+// one in the checkout.
+func TestPrePushScanWorksFromPathsWithSpaces(t *testing.T) {
+	needGitleaks(t)
+	fx := newScanFxAt(t, filepath.Join("a dir", "the repo"))
+	bin := filepath.Join(fx.repo, ".lighthouse", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(fx.lighthouse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "lighthouse"), data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wrong := filepath.Join(fx.dir, "wrong bin")
+	stubbin.MakeScript(t, wrong, "lighthouse", "echo 'the lighthouse on PATH ran' >&2\nexit 3\n")
+	path := []string{"PATH=" + wrong + string(os.PathListSeparator) + fx.stubs + string(os.PathListSeparator) + os.Getenv("PATH")}
+
+	sha := fx.commit("a.txt", "nothing to see\n")
+	wantPassed(t, fx.pushEnv(path, "origin", "work"))
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != sha {
+		t.Fatalf("origin work = %s, want %s", got, sha)
+	}
+	fx.commit("env.txt", "GITHUB_PAT="+fakePAT+"\n")
+	wantBlocked(t, fx.pushEnv(path, "origin", "work"), "found a secret")
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != sha {
+		t.Fatalf("origin work moved to %s", got)
+	}
 }
 
 func TestPrePushScanRefDeletionNeedsNoScan(t *testing.T) {
@@ -652,21 +766,41 @@ func TestPrePushScanRefDeletionNeedsNoScan(t *testing.T) {
 	wantPassed(t, fx.runScan("origin", "https://github.com/Acme/widgets.git", line, fx.noGitleaksPath()))
 }
 
-// ciScanCommand is the one `gitleaks git` command of CI's secret-scan step.
+// ciScanCommand is the `gitleaks git` command of the step `scan the commits of this PR` in the
+// secret-scan workflow of pack/core, as lighthouse installs it. The step is picked by name, so
+// the push step cannot be read for it.
 func ciScanCommand(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(repoFile(t, ".github/workflows/ci.yml"))
+	data, err := os.ReadFile(repoFile(t, ".github/workflows/lighthouse-secret-scan.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs := regexp.MustCompile(`(?m)^\s*run: (gitleaks git .*?)\s*$`).FindAllStringSubmatch(string(data), -1)
-	if len(runs) != 1 {
-		t.Fatalf("want one `run: gitleaks git` step in ci.yml, got %d", len(runs))
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
 	}
-	return runs[0][1]
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	var runs []string
+	for _, job := range wf.Jobs {
+		for _, step := range job.Steps {
+			if step.Name == "scan the commits of this PR" {
+				runs = append(runs, strings.TrimSpace(step.Run))
+			}
+		}
+	}
+	if len(runs) != 1 || !strings.HasPrefix(runs[0], "gitleaks git ") || strings.Contains(runs[0], "\n") {
+		t.Fatalf("want one step `scan the commits of this PR` with a one-line `gitleaks git` run in lighthouse-secret-scan.yml, got %q", runs)
+	}
+	return runs[0]
 }
 
-// The command of CI's secret-scan step, run as CI runs it: BASE..HEAD of a PR whose middle
+// The command of the PR scan step of the secret-scan workflow, run as CI runs it: BASE..HEAD of a PR whose middle
 // commit adds a secret that its last commit removes.
 func TestSecretScanCIStepIsRedOnASecretInsideThePRRange(t *testing.T) {
 	needGitleaks(t)
@@ -696,10 +830,17 @@ const entirePrePush = `#!/bin/sh
 if command -v entire >/dev/null 2>&1; then entire hooks git pre-push "$1"; else :; fi
 `
 
-func (fx *scanFx) install(repo string) {
+// install runs `lighthouse init` in repo at standard, the first level with the secret-scan
+// component on (a first init picks light), and checks that the block landed in pre-push. extra
+// goes after the arguments, such as --upgrade for a second run.
+func (fx *scanFx) install(repo string, extra ...string) {
 	fx.t.Helper()
-	if rc, _, errOut := fx.run(repo, "", nil, "bash", repoFile(fx.t, "tools/hooks/install.sh")); rc != 0 {
-		fx.t.Fatalf("install.sh: rc %d\n%s", rc, errOut)
+	args := append([]string{"init", "--yes", "--level", "standard"}, extra...)
+	if rc, out, errOut := fx.run(repo, "", nil, fx.lighthouse, args...); rc != 0 {
+		fx.t.Fatalf("lighthouse %v: rc %d\n%s\n%s", args, rc, out, errOut)
+	}
+	if hook := readHook(fx.t, fx.hook(repo)); !strings.Contains(hook, secretscan.BlockBegin) {
+		fx.t.Fatalf("init wrote no secret-scan block into pre-push:\n%s", hook)
 	}
 }
 
@@ -722,15 +863,15 @@ func readHook(t *testing.T, hook string) string {
 func TestSecretScanInstallPutsTheScanBeforeEntireAndIsIdempotent(t *testing.T) {
 	fx := newScanEnv(t)
 	repo := fx.initRepo("repo")
-	hook := filepath.Join(repo, ".git", "hooks", "pre-push")
+	hook := fx.hook(repo)
 	writeExe(t, filepath.Dir(hook), "pre-push", entirePrePush)
 	fx.install(repo)
 	first := readHook(t, hook)
-	scan, entire := strings.Index(first, "pre-push-secret-scan.sh"), strings.Index(first, "entire hooks git pre-push")
+	scan, entire := strings.Index(first, "secret-scan pre-push"), strings.Index(first, "entire hooks git pre-push")
 	if !strings.HasPrefix(first, "#!/bin/sh\n") || scan < 0 || entire < 0 || scan > entire {
 		t.Fatalf("want the scan above entire's line under #!/bin/sh, got:\n%s", first)
 	}
-	fx.install(repo)
+	fx.install(repo, "--upgrade")
 	if again := readHook(t, hook); again != first {
 		t.Fatalf("a second install changed the hook:\n%s", again)
 	}
@@ -739,22 +880,12 @@ func TestSecretScanInstallPutsTheScanBeforeEntireAndIsIdempotent(t *testing.T) {
 func TestSecretScanInstallWithoutAHookWritesOne(t *testing.T) {
 	fx := newScanEnv(t)
 	repo := fx.initRepo("repo")
-	fx.install(repo)
-	if hook := readHook(t, filepath.Join(repo, ".git", "hooks", "pre-push")); !strings.Contains(hook, "pre-push-secret-scan.sh") {
-		t.Fatalf("hook lacks the scan:\n%s", hook)
+	if _, err := os.Stat(fx.hook(repo)); err == nil {
+		t.Fatal("setup: the fresh repo already has a pre-push hook")
 	}
-}
-
-// A checkout without tools/hooks/ (and a main checkout without it) must not push unscanned.
-func TestSecretScanInstalledHookRefusesWithoutAScanScript(t *testing.T) {
-	fx := newScanEnv(t)
-	fx.repo = fx.initRepo("repo")
-	origin := fx.bare("origin.git")
-	fx.git(fx.repo, "remote", "add", "origin", origin)
-	fx.install(fx.repo)
-	wantBlocked(t, fx.push("origin", "work"), "refusing to push unscanned")
-	if refs := fx.remoteRefs(origin); len(refs) != 0 {
-		t.Fatalf("refs reached origin: %v", refs)
+	fx.install(repo)
+	if hook := readHook(t, fx.hook(repo)); !strings.HasPrefix(hook, "#!/bin/sh\n") || !strings.Contains(hook, "secret-scan pre-push") {
+		t.Fatalf("hook lacks the scan:\n%s", hook)
 	}
 }
 

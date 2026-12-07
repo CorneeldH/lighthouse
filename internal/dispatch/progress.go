@@ -54,11 +54,14 @@ type Progress struct {
 // false for any other command and for anything it cannot read: a run's work directory may be
 // gone or half written, and that must never stop the tick.
 func ReadProgress(command string) (Progress, bool) {
-	fields := strings.Fields(command)
-	if len(fields) != 2 || rewrite(fields[0]) != cmdSDD || !pathArg.MatchString(fields[1]) {
+	// The rest of the line is the plan path, spaces and all: this only reads files for the view,
+	// so it need not hold to the strict pathArg of a command the controller starts.
+	name, arg, _ := strings.Cut(strings.TrimSpace(command), " ")
+	arg = strings.TrimSpace(arg)
+	if rewrite(name) != cmdSDD || !strings.HasPrefix(arg, "/") || !strings.HasSuffix(arg, ".md") || strings.ContainsAny(arg, "\n\t") {
 		return Progress{}, false
 	}
-	plan := filepath.Clean(fields[1])
+	plan := filepath.Clean(arg)
 	root, ok := gitRoot(filepath.Dir(plan))
 	if !ok {
 		return Progress{}, false

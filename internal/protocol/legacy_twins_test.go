@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -48,7 +49,7 @@ func TestPublicNames(t *testing.T) {
 	if !reflect.DeepEqual(artefactMarkers, []string{"<!-- lighthouse:", "<!-- paia:"}) {
 		t.Errorf("artefactMarkers = %q", artefactMarkers)
 	}
-	want := []Kind{"handoff", "started", "question", "resumed", "done", "returned", "rebased", "parked", "repair"}
+	want := []Kind{"handoff", "started", "question", "resumed", "done", "returned", "rebased", "parked", "repair", "investigated"}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Errorf("kinds = %v, want %v", kinds, want)
 	}
@@ -453,53 +454,73 @@ var shapeFence = regexp.MustCompile(`^( *)(` + "`{3,}|~{3,}" + `)(.*)$`)
 // shapeErrors is markdown_shape_errors of the Python test: no enclosing code block, no indented
 // code block outside a fence, every fence closed, every command literally as a fenced block.
 func shapeErrors(text string, commands ...string) []string {
-	var errs []string
 	lines := strings.Split(text, "\n")
-	first := ""
-	for _, l := range lines {
-		if strings.TrimSpace(l) != "" {
-			first = l
-			break
-		}
-	}
-	if shapeFence.MatchString(first) {
+	var errs []string
+	if shapeFence.MatchString(firstTextLine(lines)) {
 		errs = append(errs, "the text starts with a code block")
 	}
-	var blocks, content []string
-	open, indent, char := false, 0, ""
+	var scan fenceScan
 	for _, line := range lines {
-		if open {
-			bare := strings.TrimSpace(line)
-			if bare != "" && strings.Trim(bare, char[:1]) == "" && len(bare) >= len(char) {
-				blocks = append(blocks, strings.Join(content, "\n"))
-				open, content = false, nil
-			} else {
-				if len(line) >= indent && strings.TrimSpace(line[:indent]) == "" {
-					line = line[indent:]
-				}
-				content = append(content, line)
-			}
-			continue
-		}
-		if m := shapeFence.FindStringSubmatch(line); m != nil {
-			open, indent, char = true, len(m[1]), m[2]
-		} else if strings.HasPrefix(line, "    ") && strings.TrimSpace(line) != "" {
-			errs = append(errs, "indented code block: "+line)
-		}
+		scan.feed(line)
 	}
-	if open {
+	errs = append(errs, scan.errs...)
+	if scan.open {
 		errs = append(errs, "a code block does not close")
 	}
 	for _, c := range commands {
-		found := false
-		for _, b := range blocks {
-			found = found || b == c
-		}
-		if !found {
+		if !slices.Contains(scan.blocks, c) {
 			errs = append(errs, "command not as code block: "+c)
 		}
 	}
 	return errs
+}
+
+// firstTextLine returns the first line that is not blank, "" without one.
+func firstTextLine(lines []string) string {
+	for _, l := range lines {
+		if strings.TrimSpace(l) != "" {
+			return l
+		}
+	}
+	return ""
+}
+
+// fenceScan walks the lines of a text and collects its fenced blocks and its indented code.
+type fenceScan struct {
+	open    bool
+	indent  int
+	char    string
+	content []string
+	blocks  []string
+	errs    []string
+}
+
+func (f *fenceScan) feed(line string) {
+	if f.open {
+		f.feedInside(line)
+		return
+	}
+	if m := shapeFence.FindStringSubmatch(line); m != nil {
+		f.open, f.indent, f.char = true, len(m[1]), m[2]
+		return
+	}
+	if strings.HasPrefix(line, "    ") && strings.TrimSpace(line) != "" {
+		f.errs = append(f.errs, "indented code block: "+line)
+	}
+}
+
+// feedInside takes a line of an open block: a closing fence ends it, any other line is content.
+func (f *fenceScan) feedInside(line string) {
+	bare := strings.TrimSpace(line)
+	if bare != "" && strings.Trim(bare, f.char[:1]) == "" && len(bare) >= len(f.char) {
+		f.blocks = append(f.blocks, strings.Join(f.content, "\n"))
+		f.open, f.content = false, nil
+		return
+	}
+	if len(line) >= f.indent && strings.TrimSpace(line[:f.indent]) == "" {
+		line = line[f.indent:]
+	}
+	f.content = append(f.content, line)
 }
 
 // twin of test_without_commands_no_code_block_and_valid_shape,

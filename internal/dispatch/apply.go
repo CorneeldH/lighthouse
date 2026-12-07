@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -69,6 +71,14 @@ type Env struct {
 	// Fetch fetches sha from origin into worktree without touching a ref or FETCH_HEAD; env is the
 	// pusher's environment. nil runs git fetch.
 	Fetch func(ctx context.Context, worktree, sha string, env []string) error
+	// Run runs git on this host: the measurement of an investigation run on self (Dirty and
+	// Unpushed on the worktree path), where the workplace has no GitMeter that answers, and the git
+	// stand of a Returned on self. nil is no measurement on self (the stand then uses
+	// workplace.ExecRunner).
+	Run workplace.Runner
+	// RepoDir is the checkout of the controller of repo, where git ls-remote asks origin for the
+	// sha of a branch at the start of an investigation run; nil or "" is no remote measurement.
+	RepoDir func(repo string) string
 	// IsAncestor says whether sha is an ancestor of tip in worktree; env is the pusher's
 	// environment. nil runs git merge-base --is-ancestor.
 	IsAncestor func(ctx context.Context, worktree, sha, tip string, env []string) (bool, error)
@@ -159,8 +169,8 @@ func (ap applier) logf(format string, args ...any) {
 	_, _ = fmt.Fprintf(ap.log, format+"\n", args...)
 }
 
-// oneLine flattens s for a log line or a comment field.
-func oneLine(s string) string {
+// logLine flattens s for a log line or a comment field.
+func logLine(s string) string {
 	return strings.ReplaceAll(strings.TrimSpace(s), "\n", "; ")
 }
 
@@ -177,39 +187,27 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindScheduledClose:
 		return ap.closeScheduled(ctx, a)
 	case KindReturn:
-		// The Returned first, then the label and To do, then the run: a failed give-back leaves
-		// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
-		body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, a.Detail, a.Language)
-		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
-			return fmt.Errorf("post: %w", err)
-		}
-		if err := ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked)); err != nil {
-			return err
-		}
-		if a.RunID == 0 {
-			return nil
-		}
-		if err := ap.release(ctx, a); err != nil {
-			return err
-		}
-		return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
+		return ap.applyReturn(ctx, a)
+	case KindHandsQuestion:
+		return ap.applyHandsQuestion(ctx, a)
 	case KindFinishReturn:
 		return ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked))
+	case KindFinishInvestigated:
+		return ap.applyFinishInvestigated(ctx, a)
+	}
+	return ap.applyOther(ctx, a, res)
+}
+
+// applyOther is the second half of apply's dispatch on a.Kind.
+func (ap applier) applyOther(ctx context.Context, a Action, res *Result) error {
+	switch a.Kind {
 	case KindDone:
-		note := protocol.Heading("note_done", a.Language)
-		body := protocol.RenderDone(a.SessionID, a.PRURL, note, a.Language)
-		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
-			return fmt.Errorf("post: %w", err)
-		}
-		if err := ap.release(ctx, a); err != nil {
-			return err
-		}
-		return ap.closeRun(ctx, a.RunID, runs.Done, "")
+		return ap.applyDone(ctx, a)
 	case KindRepost:
 		// A stranded handoff or question: post the body again and leave the run open. A failed
 		// post is a deferral, so the next tick gathers and reposts; it is no action error.
 		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, a.Body); err != nil {
-			res.postpone(a, fmt.Sprintf("repost run %d: %s", a.RunID, oneLine(err.Error())))
+			res.postpone(a, fmt.Sprintf("repost run %d: %s", a.RunID, logLine(err.Error())))
 		}
 		return nil
 	case KindPush:
@@ -219,14 +217,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindMerge:
 		return ap.merge(ctx, a, res)
 	case KindClose:
-		if err := ap.release(ctx, a); err != nil {
-			return err
-		}
-		if err := ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a)); err != nil {
-			return err
-		}
-		ap.recordQuestion(ctx, a)
-		return nil
+		return ap.applyClose(ctx, a)
 	case KindNoteDone:
 		ap.noteDone(ctx, a)
 		return nil
@@ -236,13 +227,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		res.postpone(a, a.Reason)
 		return nil
 	case KindPark:
-		// The comment first: a failed label or board change leaves a Parked that the next tick
-		// sees, and holds without posting a second one.
-		body := protocol.RenderParked(a.Blockers, a.Language)
-		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
-			return fmt.Errorf("post: %w", err)
-		}
-		return ap.hold(ctx, a)
+		return ap.applyPark(ctx, a)
 	case KindHold:
 		return ap.hold(ctx, a)
 	case KindUnpark:
@@ -254,6 +239,96 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		return nil
 	}
 	return fmt.Errorf("unknown action kind %q", a.Kind)
+}
+
+func (ap applier) applyReturn(ctx context.Context, a Action) error {
+	// The Returned first, then the label and To do, then the run: a failed give-back leaves
+	// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
+	// A Returned that awaits its investigation (decide judged it) sets neither label nor
+	// status: the issue stays in Controller until the investigation decides.
+	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
+		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return fmt.Errorf("post: %w", err)
+	}
+	if !a.AwaitInvestigation {
+		if err := ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked)); err != nil {
+			return err
+		}
+	}
+	if a.RunID == 0 {
+		return nil
+	}
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
+}
+
+func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
+	// The Question first, then the stop of the session, then the run: as for a Returned, a failed
+	// stop leaves the run open. Settle closes it on the Question of its own session; a Question with
+	// only a restart key and a RunID (mergeByPusher) has no session, so a failed stop there leaves
+	// the run open until the push row or the answer settles it.
+	if err := ap.postHandsQuestion(ctx, a); err != nil {
+		return fmt.Errorf("post: %w", err)
+	}
+	if a.RunID == 0 {
+		return nil
+	}
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	return ap.closeRun(ctx, a.RunID, runs.Question, reasonText(a))
+}
+
+func (ap applier) applyFinishInvestigated(ctx context.Context, a Action) error {
+	// The label and To do first, then the run: a failed give-back leaves the run open and settle
+	// reads its 🤖 Investigated again; once the run is closed, finishInvestigated finishes it.
+	label := cmp.Or(a.Label, "needs_hands")
+	if err := ap.giveBack(ctx, a, label); err != nil {
+		return err
+	}
+	if a.RunID == 0 {
+		return nil
+	}
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	return ap.closeRun(ctx, a.RunID, runs.Returned, protocol.Heading("kind_investigated", a.Language)+": "+label)
+}
+
+func (ap applier) applyDone(ctx context.Context, a Action) error {
+	note := protocol.Heading("note_done", a.Language)
+	body := protocol.RenderDone(a.SessionID, a.PRURL, note, a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return fmt.Errorf("post: %w", err)
+	}
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	return ap.closeRun(ctx, a.RunID, runs.Done, "")
+}
+
+func (ap applier) applyClose(ctx context.Context, a Action) error {
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	if err := ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a)); err != nil {
+		return err
+	}
+	ap.recordQuestion(ctx, a)
+	return nil
+}
+
+func (ap applier) applyPark(ctx context.Context, a Action) error {
+	// The comment first: a failed label or board change leaves a Parked that the next tick
+	// sees, and holds without posting a second one.
+	body := protocol.RenderParked(a.Blockers, a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return fmt.Errorf("post: %w", err)
+	}
+	return ap.hold(ctx, a)
 }
 
 // merge squash-merges PR a.PR on head a.HeadSHA, posts the 🤖 Done and ends the run as done.
@@ -271,7 +346,7 @@ func (ap applier) merge(ctx context.Context, a Action, res *Result) error {
 		if err := runs.NoteMergeFailed(ctx, ap.env.DB, a.RunID, a.HeadSHA, refused.Message); err != nil {
 			return err
 		}
-		ap.logf("%s#%d: merge of PR #%d refused: %s", a.Repo, a.Issue, a.PR, oneLine(refused.Message))
+		ap.logf("%s#%d: merge of PR #%d refused: %s", a.Repo, a.Issue, a.PR, logLine(refused.Message))
 		return nil
 	case err != nil:
 		return fmt.Errorf("merge: %w", err)
@@ -341,6 +416,40 @@ func (ap applier) giveBack(ctx context.Context, a Action, key string) error {
 		return fmt.Errorf("give back: %w", err)
 	}
 	return nil
+}
+
+// restartKey is what a hands question may carry as restart: a trigger key (`handoff:63`,
+// `merge:12:abc123`), never a command. What begins again is built from the run or comment the key
+// names, and a command goes through Judge again.
+var restartKey = regexp.MustCompile(`^[a-z]+(?::[0-9A-Za-z_-]+)+$`)
+
+// postHandsQuestion posts the 🤖 Question with need: hands for a: the reason and its argument, one
+// question with the options "done" (recommended) and "give back", the session of a in the footer
+// or else its Restart key in the header. It touches no label and no board status.
+func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
+	if a.Restart != "" && !restartKey.MatchString(a.Restart) {
+		return fmt.Errorf("hands question: restart %q is not a trigger key", a.Restart)
+	}
+	f := ap.env.Forge(a.Repo)
+	is, err := f.Issue(ctx, a.Issue)
+	if err != nil {
+		return fmt.Errorf("hands question: %w", err)
+	}
+	h := func(key string) string { return protocol.Heading(key, a.Language) }
+	meta := protocol.QuestionMeta{
+		Issue: a.Issue, Title: is.Title, IssueURL: is.URL, Session: a.SessionID,
+		Need: protocol.NeedHands, Reason: a.Reason, Restart: a.Restart,
+	}
+	fields := protocol.QuestionFields{
+		Where: fmt.Sprintf("%s#%d", a.Repo, a.Issue),
+		What:  reasonText(a),
+		Questions: []protocol.Question{{
+			Question: h("hands_" + strings.TrimPrefix(a.Reason, "reason_")),
+			Options:  []protocol.Option{{Text: h("choice_done"), Recommended: true}, {Text: h("choice_give_back")}},
+		}},
+	}
+	_, err = f.CreateComment(ctx, a.Issue, protocol.RenderQuestion(meta, fields, a.Language))
+	return err
 }
 
 // reasonText is the heading of a.Reason in a.Language, followed by ": <argument>" when the
@@ -413,6 +522,51 @@ func (ap applier) release(ctx context.Context, a Action) error {
 	return nil
 }
 
+// gitStand is the git stand of the open run of a, for the detail of a Returned. nil when the
+// return is no run outcome, the workspace is gone, the run has no workspace, or git could not be
+// asked (one log line; a failed read never stops the post). A run on a node asks the GitMeter of
+// its workplace; a run on self reads the workspace path with Env.Run.
+func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand {
+	if !a.RunReturn || a.Detail.Gone || a.RunID == 0 {
+		return nil
+	}
+	fail := func(err error) *workplace.GitStand {
+		ap.logf("%s#%d: git stand of run %d: %s", a.Repo, a.Issue, a.RunID, logLine(err.Error()))
+		return nil
+	}
+	open, err := runs.Open(ctx, ap.env.DB, a.Repo)
+	if err != nil {
+		return fail(err)
+	}
+	i := slices.IndexFunc(open, func(r runs.OpenRun) bool { return r.ID == a.RunID })
+	if i < 0 || open[i].WorkspaceID == "" {
+		return nil
+	}
+	r := open[i]
+	w := ap.env.Workplace(a.Repo, r.Node, r.Profile)
+	var st workplace.GitStand
+	if r.Node != "" {
+		g, ok := w.(workplace.GitMeter)
+		if !ok {
+			return nil
+		}
+		st, err = g.Stand(ctx, r.WorkspaceID)
+	} else {
+		var ws workplace.Workspace
+		if ws, err = w.Lookup(ctx, r.WorkspaceID); err == nil {
+			run := ap.env.Run
+			if run == nil {
+				run = workplace.ExecRunner()
+			}
+			st, err = workplace.ReadGitStand(ctx, run, ws.Path)
+		}
+	}
+	if err != nil {
+		return fail(err)
+	}
+	return &st
+}
+
 // propose is the assignment proposed for the trajectory of a start: the merged experiment of all
 // served repos (standard for a repo that does not declare it), the variants it has used so far, and the draw of the trajectory. A note (a
 // conflict between declarations) is logged. Take decides: a trajectory that has an assignment
@@ -456,47 +610,95 @@ func (ap applier) closeRun(ctx context.Context, runID int64, o runs.Outcome, rea
 // workplace. A first fix-pr start that stops before the claim hands the issue back
 // (returnFixPR).
 func (ap applier) start(ctx context.Context, a Action, res *Result) error {
-	env := ap.env
-	w := env.Workplace(a.Repo, a.Node, a.Profile)
-	now := env.Now()
-	ws, err := w.Prepare(ctx, a.Branch)
+	now := ap.env.Now()
+	p, done, err := ap.prepareStart(ctx, a, res, now)
+	if done {
+		return err
+	}
+	c, done, err := ap.claimStart(ctx, &a, p, now)
+	if done {
+		return err
+	}
+	if done, err := ap.afterClaim(ctx, a, p, c); done {
+		return err
+	}
+	return ap.launchStart(ctx, a, res, p, c, now)
+}
+
+// startPrep is what start settles before the claim: the workplace and workspace, the own work
+// found in it, a Prepare failure kept for an investigation, and the claudes to end.
+type startPrep struct {
+	w           workplace.Workplace
+	ws          workplace.Workspace
+	own         *workplace.OwnWorkError
+	prepareErr  error
+	earlier     []string
+	investigate bool
+}
+
+// startClaim is what start settles at the claim: the run and its session, and a failed
+// relocation of the handoff path that the claim then closes as start_failed.
+type startClaim struct {
+	run      runs.Run
+	session  string
+	relocErr error
+}
+
+// prepareStart prepares the workspace and runs the busy check. done means start ends with err.
+func (ap applier) prepareStart(ctx context.Context, a Action, res *Result, now time.Time) (p startPrep, done bool, err error) {
+	p.w = ap.env.Workplace(a.Repo, a.Node, a.Profile)
+	p.ws, err = p.w.Prepare(ctx, a.Branch)
 	// A workspace with own work goes through the busy check and the claim like any other, so
 	// the hand-back spends the trigger key and no later tick starts it again.
-	var own *workplace.OwnWorkError
-	if errors.As(err, &own) {
-		ws, err = own.Workspace, nil
+	p.investigate = a.Trigger == triggerInvestigate
+	if errors.As(err, &p.own) {
+		p.ws, err = p.own.Workspace, nil
 		// A resume continues the session that made this work in this workspace: it is never
-		// handed back for it, whatever origin did meanwhile (#356).
-		if a.Kind == KindResume {
-			own = nil
+		// handed back for it, whatever origin did meanwhile (#356). An investigation looks at
+		// that work, so it takes the workspace as it is (#546).
+		if a.Kind == KindResume || p.investigate {
+			p.own = nil
 		}
 	}
-	if err != nil {
-		return ap.returnFixPR(ctx, a, fmt.Errorf("prepare: %w", err))
+	// A Prepare that fails for an investigation still claims the run (in claimStart) and closes it as
+	// start_failed (afterClaim): its key is then spent and the retry rule sees the failure, where a return
+	// before the claim would plan the same start again every tick.
+	if err != nil && p.investigate {
+		p.prepareErr, err = fmt.Errorf("prepare: %w", err), nil
 	}
-	busy, earlier, err := ap.busy(ctx, w, ws, a, now)
 	if err != nil {
-		return ap.returnFixPR(ctx, a, err)
+		return p, true, ap.returnFixPR(ctx, a, fmt.Errorf("prepare: %w", err))
+	}
+	if p.prepareErr != nil {
+		return p, false, nil
+	}
+	var busy string
+	busy, p.earlier, err = ap.busy(ctx, p.w, p.ws, a, now)
+	if err != nil {
+		return p, true, ap.returnFixPR(ctx, a, err)
 	}
 	if busy != "" {
 		err := ap.returnFixPR(ctx, a, nil)
 		res.postpone(a, busy)
-		return err
+		return p, true, err
 	}
+	return p, false, nil
+}
 
-	session := a.SessionID
-	var relocErr error
+// claimStart picks the session, relocates the handoff path and claims the run. done means start
+// ends with err. It may change a.Command and a.Prompt.
+func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now time.Time) (c startClaim, done bool, err error) {
+	c.session = a.SessionID
 	if a.Kind == KindStart {
-		session = env.NewSession()
+		c.session = ap.env.NewSession()
 	}
-	if a.Kind == KindStart {
+	if a.Kind == KindStart && p.prepareErr == nil {
 		var command string
-		if command, relocErr = ap.relocate(ctx, w, ws, a); relocErr == nil && command != a.Command {
+		if command, c.relocErr = ap.relocate(ctx, p.w, p.ws, *a); c.relocErr == nil && command != a.Command {
 			a.Prompt = strings.Replace(a.Prompt, a.Command, command, 1)
 			a.Command = command
 		}
 	}
-	profile, mcpConfig := a.Profile, env.MCPConfig(a.Profile)
 	// runs knows no trigger repair (0008_runs_schedule.sql): its row takes answer, and its key
 	// repair:<id> tells it.
 	trigger := a.Trigger
@@ -504,54 +706,77 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		trigger = triggerAnswer
 	}
 	claim := runs.Claim{
-		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Trigger: trigger,
-		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: profile,
-		Node: a.Node, Branch: a.Branch, Now: now,
+		Repo: a.Repo, Issue: a.Issue, SessionID: c.session, Mode: a.Mode, Trigger: trigger,
+		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
+		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
 	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
-	if a.Kind == KindStart {
-		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, a, now); err != nil {
-			return err
+	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
+	if a.Kind == KindStart && !p.investigate {
+		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, *a, now); err != nil {
+			return c, true, err
 		}
 	}
-	run, err := runs.Take(ctx, env.DB, claim)
+	c.run, err = runs.Take(ctx, ap.env.DB, claim)
 	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
 		if errors.Is(err, runs.ErrClaimed) {
-			return ap.returnFixPR(ctx, a, nil)
+			return c, true, ap.returnFixPR(ctx, *a, nil)
 		}
-		return nil
+		return c, true, nil
 	}
-	if err != nil {
-		return err
+	return c, err != nil, err
+}
+
+// afterClaim closes the claimed run as start_failed or hands back own work, and ends the claudes
+// of earlier runs. done means start ends with err.
+func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c startClaim) (done bool, err error) {
+	ap.recordAnswer(ctx, a, c.run.ID)
+	if p.prepareErr != nil {
+		return true, ap.startFailed(ctx, c.run.ID, "prepare", errors.Unwrap(p.prepareErr))
 	}
-	ap.recordAnswer(ctx, a, run.ID)
 	// After the claim, so the retry rule sees a start_failed run with the path in its reason.
-	if relocErr != nil {
-		return ap.startFailed(ctx, run.ID, "handoff path", relocErr)
+	if c.relocErr != nil {
+		return true, ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
 	}
-	if own != nil {
-		return ap.returnOwnWork(ctx, a, run.ID, session, own)
+	if p.own != nil {
+		return true, ap.returnOwnWork(ctx, a, c.run.ID, c.session, p.own)
 	}
 	// While a claude of an earlier run of the issue still lives in the workspace, forge refuses
 	// the handoff: a resume reuses its session (#206), and a run handed back while waiting on a
 	// permission keeps its session alive, which the new handoff replaces (#263). Only after the
 	// claim, so a process that lost it kills nothing.
-	if a.Kind == KindResume && !slices.Contains(earlier, session) {
-		earlier = append(earlier, session)
+	earlier := p.earlier
+	if a.Kind == KindResume && !slices.Contains(earlier, c.session) {
+		earlier = append(earlier, c.session)
 	}
 	if len(earlier) > 0 {
-		if err := w.Kill(ctx, ws.ID, earlier); err != nil {
-			return ap.startFailed(ctx, run.ID, "end earlier claude", err)
+		if err := p.w.Kill(ctx, p.ws.ID, earlier); err != nil {
+			return true, ap.startFailed(ctx, c.run.ID, "end earlier claude", err)
 		}
 	}
+	return false, nil
+}
 
-	file, err := WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
+// launchStart writes the instructions, announces the run and launches the agent.
+func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p startPrep, c startClaim, now time.Time) error {
+	env, run, session := ap.env, c.run, c.session
+	// An investigation run has the instructions of the binary and no write tools. The generic
+	// rules of run.md that still hold for a run that posts one comment and ends (no
+	// AskUserQuestion, no background work, the Go TLS exception) are in investigate.md; the
+	// rest (handoff to a next phase, lighthouse ask, PR, native lane) does not apply to it.
+	var file string
+	var err error
+	if p.investigate {
+		file, err = WriteInstructionsContent(env.StateDir, session, []byte(InvestigateInstructions(a.Language)))
+	} else {
+		file, err = WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
+	}
 	if err != nil {
 		return ap.startFailed(ctx, run.ID, "instructions", err)
 	}
 	if a.Trigger != triggerUsage {
-		if err := ap.announce(ctx, a, run.ID, session, ws, now); err != nil {
+		if err := ap.announce(ctx, a, run.ID, session, p.ws, now); err != nil {
 			return err
 		}
 	}
@@ -562,10 +787,14 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		prompt += "\nassignment: " + run.Assignment
 	}
 	spec := workplace.LaunchSpec{
-		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: profile,
-		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: mcpConfig,
+		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: a.Profile,
+		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: env.MCPConfig(a.Profile),
 	}
-	outcome, reason, err := workplace.Launch(ctx, env.DB, w, run.ID, a.Branch, spec, now)
+	if p.investigate {
+		spec.Tools, spec.Deny, spec.AcceptOwnWork = investigateTools, investigateDeny, true
+		ap.measureInvestigation(ctx, a, p.w, p.ws, run.ID)
+	}
+	outcome, reason, err := workplace.Launch(ctx, env.DB, p.w, run.ID, a.Branch, spec, now)
 	switch outcome {
 	case workplace.Accepted:
 		// An error is a session key the run could not record: SessionKeys then misses the agent.
@@ -577,14 +806,14 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		res.Started++
 		ap.resumedMarker(a)
 		if err != nil {
-			ap.logf("%s#%d: launch of run %d uncertain: %s", a.Repo, a.Issue, run.ID, oneLine(err.Error()))
+			ap.logf("%s#%d: launch of run %d uncertain: %s", a.Repo, a.Issue, run.ID, logLine(err.Error()))
 		}
 	case workplace.NotAccepted:
 		// An error means the run could not be closed: an open run without an agent.
 		if err != nil {
 			return err
 		}
-		ap.logf("%s#%d: launch of run %d not accepted: %s", a.Repo, a.Issue, run.ID, oneLine(reason))
+		ap.logf("%s#%d: launch of run %d not accepted: %s", a.Repo, a.Issue, run.ID, logLine(reason))
 		// The second attempt of a usage resume posts no header: a Returned now would outlast its agent.
 		res.NotAccepted = append(res.NotAccepted, fmt.Sprintf("%s#%d", a.Repo, a.Issue))
 		if a.Trigger != triggerUsage || a.Attempt > 1 {
@@ -603,18 +832,27 @@ func (ap applier) pusherEnv(repo string) []string {
 
 // scrubbedEnv is pusherEnv with the forge token only when token is set.
 func (ap applier) scrubbedEnv(repo string, token bool) []string {
-	if ap.env.Getenv == nil {
+	var tokenEnv string
+	if token && ap.env.TokenEnv != nil {
+		tokenEnv = ap.env.TokenEnv(repo)
+	}
+	return ScrubbedEnv(ap.env.Getenv, tokenEnv)
+}
+
+// ScrubbedEnv is PATH, HOME, XDG_RUNTIME_DIR and the variable tokenEnv ("" is none) as getenv
+// has them, each only when set and each once; nil getenv is none. The pusher runs in it, and so
+// does the ls-remote of the measure of an investigation run.
+func ScrubbedEnv(getenv func(string) string, tokenEnv string) []string {
+	if getenv == nil {
 		return nil
 	}
 	names := []string{"PATH", "HOME", "XDG_RUNTIME_DIR"}
-	if token && ap.env.TokenEnv != nil {
-		if k := ap.env.TokenEnv(repo); !slices.Contains(names, k) {
-			names = append(names, k)
-		}
+	if !slices.Contains(names, tokenEnv) {
+		names = append(names, tokenEnv)
 	}
 	var out []string
 	for _, k := range names {
-		if v := ap.env.Getenv(k); k != "" && v != "" {
+		if v := getenv(k); k != "" && v != "" {
 			out = append(out, k+"="+v)
 		}
 	}
@@ -928,14 +1166,26 @@ func (ap applier) returnFixPR(ctx context.Context, a Action, cause error) error 
 	return errors.Join(cause, ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)))
 }
 
-// returnOwnWork hands back a claimed run whose workspace holds own work origin lacks (#269):
-// a start there would run silently on an old HEAD. The Returned names the workspace and the
-// number of own commits; the run closes as returned, so its trigger is spent. A failed post
-// closes it as start_failed instead, and retry tries once more.
+// returnOwnWork stops a claimed run whose workspace holds own work origin lacks (#269): a start
+// there would run silently on an old HEAD. A human pushes or cleans up the work, so the issue gets
+// a hands Question that names the workspace and the number of own commits and restarts by the
+// trigger key of the claimed action; the run closes as a question, so its trigger is spent. A
+// failed post closes it as start_failed instead, and retry tries once more. Only a claim without a
+// usable trigger key still hands the issue back with a Returned.
 func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, session string, own *workplace.OwnWorkError) error {
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_own_work", own.Error()
 	reason := reasonText(ra)
+	if restartKey.MatchString(a.TriggerKey) {
+		// One human action (push or clean up the own work) cures it, and then the claimed action
+		// begins again: a Question for hands, no Returned and no label.
+		ra.Restart, ra.SessionID = a.TriggerKey, ""
+		if err := ap.postHandsQuestion(ctx, ra); err != nil {
+			return ap.startFailed(ctx, runID, "post", err)
+		}
+		ap.logf("%s#%d: run %d asks for hands: %s", a.Repo, a.Issue, runID, reason)
+		return ap.closeRun(ctx, runID, runs.Question, "")
+	}
 	body := protocol.RenderReturned(reason, session, "", "", a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.startFailed(ctx, runID, "post", err)
@@ -1067,4 +1317,98 @@ func startBody(a Action, session string, ws workplace.Workspace, now time.Time) 
 		Session: session, Worktree: ws.Path, Command: a.Command, Start: now.UTC().Format(time.RFC3339),
 		Branch: a.Branch, Skip: skip, Runner: runnerForge, Workspace: ws.ID,
 	}, a.Language)
+}
+
+// measureInvestigation records at the start of an investigation run what its workspace looked
+// like (MeasureWorkspace, spec §B3, AC2). The settle of the run compares it with the measure the
+// gather takes after the run. A part that does not answer is no measure at all: the columns stay
+// NULL, which settle reads as unknown.
+func (ap applier) measureInvestigation(ctx context.Context, a Action, w workplace.Workplace, ws workplace.Workspace, runID int64) {
+	m := MeasureEnv{Run: ap.env.Run, LsRemote: ap.env.LsRemote, Env: ap.pusherEnv(a.Repo)}
+	if ap.env.RepoDir != nil {
+		m.RepoDir = ap.env.RepoDir(a.Repo)
+	}
+	got, err := MeasureWorkspace(ctx, w, a.Node, ws, a.Branch, m)
+	if err != nil {
+		ap.logf("%s#%d: investigation of run %d is not measured: %v", a.Repo, a.Issue, runID, err)
+		return
+	}
+	if err := runs.SetMeasure(ctx, ap.env.DB, runID, got.Dirty, got.Unpushed, got.RemoteSHA); err != nil {
+		ap.logf("%s#%d: investigation of run %d: record measure: %v", a.Repo, a.Issue, runID, err)
+	}
+}
+
+// MeasureEnv is what the measure of the workspace of an investigation run needs besides its
+// workplace (MeasureWorkspace).
+type MeasureEnv struct {
+	// Run runs git on this host, on the worktree path of a run on self; nil: a run on self is not
+	// measurable.
+	Run workplace.Runner
+	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir; nil runs git
+	// ls-remote.
+	LsRemote func(ctx context.Context, dir, branch string, env []string) (string, error)
+	// RepoDir is the controller's checkout of the repo, where ls-remote asks origin; "" is not
+	// measurable.
+	RepoDir string
+	// Env is the environment of ls-remote: the pusher's (ScrubbedEnv with the forge token).
+	Env []string
+}
+
+// MeasureWorkspace measures the workspace ws of an investigation run on node ("" is self) in w
+// (spec §B3, AC2): whether it is dirty and whether it has commits origin has not, on a node through
+// the GitMeter of w and on self with git on ws.Path, and the sha of origin/<branch> by ls-remote in
+// the controller's checkout ("" when origin has no such branch). The start (apply) and the gather
+// after the run (tick) measure through it alike. A part that does not answer is an error, and the
+// Measure is then not OK.
+func MeasureWorkspace(ctx context.Context, w workplace.Workplace, node string, ws workplace.Workspace, branch string,
+	m MeasureEnv) (Measure, error) {
+	var git workplace.GitMeter
+	if g, ok := w.(workplace.GitMeter); ok && node != "" {
+		git = g
+	} else if node == "" && m.Run != nil && filepath.IsAbs(ws.Path) {
+		// git -C "" or a relative path would measure the working directory instead.
+		git = pathGit{run: m.Run, path: ws.Path}
+	}
+	if git == nil {
+		return Measure{}, errors.New("no git meter")
+	}
+	dirty, err := git.Dirty(ctx, ws.ID)
+	if err != nil {
+		return Measure{}, fmt.Errorf("dirty: %w", err)
+	}
+	unpushed, err := git.Unpushed(ctx, ws.ID, "")
+	if err != nil {
+		return Measure{}, fmt.Errorf("unpushed: %w", err)
+	}
+	if m.RepoDir == "" {
+		return Measure{}, errors.New("no checkout of the controller")
+	}
+	lsRemote := m.LsRemote
+	if lsRemote == nil {
+		lsRemote = gitLsRemote
+	}
+	sha, err := lsRemote(ctx, m.RepoDir, branch, m.Env)
+	if err != nil {
+		return Measure{}, fmt.Errorf("ls-remote: %w", err)
+	}
+	return Measure{Dirty: dirty, Unpushed: unpushed, RemoteSHA: sha, OK: true}, nil
+}
+
+// pathGit is the GitMeter of a run on self: git on this host, on the worktree path. The GitMeter
+// of the workplace answers ErrNotMeasurable there.
+type pathGit struct {
+	run  workplace.Runner
+	path string
+}
+
+func (g pathGit) Dirty(ctx context.Context, _ string) (bool, error) {
+	return workplace.Dirty(ctx, g.run, g.path)
+}
+
+func (g pathGit) Unpushed(ctx context.Context, _, mergedHead string) (bool, error) {
+	return workplace.Unpushed(ctx, g.run, g.path, mergedHead)
+}
+
+func (g pathGit) Stand(ctx context.Context, _ string) (workplace.GitStand, error) {
+	return workplace.ReadGitStand(ctx, g.run, g.path)
 }

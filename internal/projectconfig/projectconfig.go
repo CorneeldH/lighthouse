@@ -44,44 +44,23 @@ func AppendMissing(existing []byte, want []Table) (out []byte, added []string, m
 	text := string(existing)
 	var tail strings.Builder
 	for _, t := range want {
-		path := strings.Split(t.Name, ".")
-		var missing []KV
-		for _, kv := range t.Keys {
-			if !md.IsDefined(append(append([]string{}, path...), kv.Key)...) {
-				missing = append(missing, kv)
-			}
-		}
+		missing := missingKeys(md, t)
 		if len(missing) == 0 {
 			continue
 		}
-		if !md.IsDefined(path...) {
-			tail.WriteString("[" + t.Name + "]\n")
-			for _, kv := range missing {
-				tail.WriteString(kv.Key + " = " + kv.Value + "\n")
-				added = append(added, t.Name+"."+kv.Key)
-			}
-			tail.WriteString("\n")
+		if !md.IsDefined(strings.Split(t.Name, ".")...) {
+			added = append(added, writeNewTable(&tail, t.Name, missing)...)
 			continue
 		}
 		var ok bool
 		text, ok = insertInSection(text, t.Name, missing)
-		for _, kv := range missing {
-			if ok {
-				added = append(added, t.Name+"."+kv.Key)
-			} else {
-				manual = append(manual, t.Name+"."+kv.Key)
-			}
+		if ok {
+			added = append(added, qualified(t.Name, missing)...)
+		} else {
+			manual = append(manual, qualified(t.Name, missing)...)
 		}
 	}
-	if tail.Len() > 0 {
-		if text != "" {
-			if !strings.HasSuffix(text, "\n") {
-				text += "\n"
-			}
-			text += "\n"
-		}
-		text += strings.TrimSuffix(tail.String(), "\n")
-	}
+	text = withTail(text, tail.String())
 	var check map[string]any
 	if _, err := toml.Decode(text, &check); err != nil {
 		return nil, nil, nil, fmt.Errorf("lighthouse.toml: adding %s would break the file: %w", strings.Join(added, ", "), err)
@@ -90,6 +69,52 @@ func AppendMissing(existing []byte, want []Table) (out []byte, added []string, m
 		return existing, added, manual, nil
 	}
 	return []byte(text), added, manual, nil
+}
+
+// missingKeys is the keys of t that md does not define, in order.
+func missingKeys(md toml.MetaData, t Table) []KV {
+	path := strings.Split(t.Name, ".")
+	var missing []KV
+	for _, kv := range t.Keys {
+		if !md.IsDefined(append(append([]string{}, path...), kv.Key)...) {
+			missing = append(missing, kv)
+		}
+	}
+	return missing
+}
+
+// writeNewTable writes the table name with keys to tail and returns the keys it wrote as
+// table.key names.
+func writeNewTable(tail *strings.Builder, name string, keys []KV) []string {
+	tail.WriteString("[" + name + "]\n")
+	for _, kv := range keys {
+		tail.WriteString(kv.Key + " = " + kv.Value + "\n")
+	}
+	tail.WriteString("\n")
+	return qualified(name, keys)
+}
+
+// qualified is the keys as table.key names.
+func qualified(name string, keys []KV) []string {
+	names := make([]string, len(keys))
+	for i, kv := range keys {
+		names[i] = name + "." + kv.Key
+	}
+	return names
+}
+
+// withTail puts the new tables after text, a blank line between; without new tables it is text.
+func withTail(text, tail string) string {
+	if tail == "" {
+		return text
+	}
+	if text != "" {
+		if !strings.HasSuffix(text, "\n") {
+			text += "\n"
+		}
+		text += "\n"
+	}
+	return text + strings.TrimSuffix(tail, "\n")
 }
 
 // insertInSection puts keys after the last key line of the `[name]` section. It reports
@@ -225,7 +250,9 @@ func DirectionTables() []Table {
 }
 
 // LabelTables are the tables `init --labels` proposes: [paths] labels and [labels]
-// with the defaults of the config reader (internal/config) plus the area prefix.
+// with the defaults of the config reader (internal/config). No area_prefix: a fresh repo has
+// no area labels, and a prefix without them makes write-issue demand a label that cannot exist;
+// the repo sets it once it has filled in the Areas table.
 func LabelTables(path string) []Table {
 	return []Table{
 		{Name: "paths", Keys: []KV{{Key: "labels", Value: strconv.Quote(path)}}},
@@ -234,7 +261,6 @@ func LabelTables(path string) []Table {
 			{Key: "blocked_external", Value: `"blocked-external"`},
 			{Key: "needs_mind", Value: `"needs-mind"`},
 			{Key: "needs_hands", Value: `"needs-hands"`},
-			{Key: "area_prefix", Value: `"area:"`},
 		}},
 	}
 }

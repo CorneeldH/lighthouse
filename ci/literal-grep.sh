@@ -56,9 +56,11 @@ case $? in
   *) echo "literal-grep: grep failed" >&2; exit 2 ;;
 esac
 
-# The skip list goes through the environment: BSD awk rejects a newline in a -v value.
-REMAINING=$(printf '%s\n' "$HITS" | LITERAL_SKIPS="$SKIPS" awk -v allow="$ALLOWLIST" -v root="$ROOT/" -v cwd="$(pwd)" '
+# Every value goes through the environment: awk -v reads a backslash in a path as an escape
+# (`\t` becomes a tab) and BSD awk rejects a newline in a -v value.
+REMAINING=$(printf '%s\n' "$HITS" | LITERAL_SKIPS="$SKIPS" LG_ALLOW="$ALLOWLIST" LG_ROOT="$ROOT/" LG_CWD="$(pwd)" awk '
   BEGIN {
+    allow = ENVIRON["LG_ALLOW"]; root = ENVIRON["LG_ROOT"]; cwd = ENVIRON["LG_CWD"]
     n = split(ENVIRON["LITERAL_SKIPS"], parts, "\n")
     for (k = 1; k <= n; k++) if (parts[k] != "") skip[parts[k]] = 1
     while ((getline line < allow) > 0) {

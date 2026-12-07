@@ -36,7 +36,7 @@ download `lighthouse_windows_amd64.exe`, run `Get-FileHash -Algorithm SHA256
 lighthouse_windows_amd64.exe` in PowerShell and compare the hash with its line in `SHA256SUMS`.
 
 `~/.local/bin/lighthouse` is where the systemd unit below looks for the binary; any directory on
-your `PATH` works for the CLI. The release binary reports its tag (`lighthouse version`) and
+your `PATH` works for the CLI. The release binary reports its tag (`lighthouse version` or `lighthouse --version`) and
 carries the built web UI: `lighthouse serve` serves it at once, with no Node and no clone. To
 upgrade, download the new binary the same way and follow the steps in
 [Releasing](releasing.md#upgrading). Restart the service afterwards.
@@ -302,7 +302,7 @@ Set `kind = "gitlab"` under `[forge]` in the repository's `lighthouse.toml`, wit
 (host name only; without `host` it is `gitlab.com`). The client speaks the REST API v4 and
 GraphQL. It is written for GitLab 19.4 and tested against a fake server only; the first run
 against a real GitLab is part of the definition of done of the GitLab milestone (#260). The token (`GITLAB_TOKEN`, or the `token_env` variable) needs the
-`api` scope to write, `read_api` to only read.
+`api` scope to write, `read_api` to only read. Without `GITLAB_TOKEN` (or the `token_env` variable), the interactive commands and hooks try `glab auth git-credential get` and then `git credential fill` for `[forge] host` (gitlab.com when empty). `tick`, `serve` and the workflow pusher do not. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find one this way, as with `gh auth token` ([workplace.md](workplace.md#lokaal)).
 
 GitLab keeps the status of an issue in its built-in issue status (a work item widget), not in a
 label. Add the status *Controller* to the top group of the lifecycle, under

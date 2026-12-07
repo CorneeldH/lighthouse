@@ -181,39 +181,17 @@ func applyChange(wt string, p pins.SourcePin, mr MergeResult, headSHA string) er
 			return fmt.Errorf("path %q leaves the repository", rel)
 		}
 	}
-	var added []string
-	for rel, data := range mr.Files {
-		abs := filepath.Join(wt, filepath.FromSlash(rel))
-		if _, err := os.Stat(abs); errors.Is(err, os.ErrNotExist) {
-			added = append(added, rel)
-		}
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(abs, data, 0o644); err != nil {
-			return err
-		}
-	}
-	for _, rel := range mr.Removed {
-		if err := os.Remove(filepath.Join(wt, filepath.FromSlash(rel))); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	added, err := writeMerged(wt, mr)
+	if err != nil {
+		return err
 	}
 	sources, err := os.ReadFile(filepath.Join(wt, sourcesPath))
 	if err != nil {
 		return err
 	}
-	text := string(sources)
-	if isFilePin(p) {
-		if text, err = raiseSourceSHA(text, p.Key, p.Commit, headSHA); err != nil {
-			return err
-		}
-	} else {
-		for _, f := range p.Files {
-			if err := raiseSkillCommit(filepath.Join(wt, filepath.FromSlash(f)), p.Commit, headSHA); err != nil {
-				return err
-			}
-		}
+	text, err := raisePin(wt, p, string(sources), headSHA)
+	if err != nil {
+		return err
 	}
 	text = editSources(text, p.Key, added, mr.Removed)
 	if _, err := toml.Decode(text, &struct{}{}); err != nil {
@@ -222,6 +200,48 @@ func applyChange(wt string, p pins.SourcePin, mr MergeResult, headSHA string) er
 	if err := os.WriteFile(filepath.Join(wt, sourcesPath), []byte(text), 0o644); err != nil {
 		return err
 	}
+	return writeFragment(wt, p, headSHA)
+}
+
+// writeMerged writes the merged files into wt and removes the vanished ones; added lists the
+// files that did not exist yet.
+func writeMerged(wt string, mr MergeResult) (added []string, err error) {
+	for rel, data := range mr.Files {
+		abs := filepath.Join(wt, filepath.FromSlash(rel))
+		if _, err := os.Stat(abs); errors.Is(err, os.ErrNotExist) {
+			added = append(added, rel)
+		}
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(abs, data, 0o644); err != nil {
+			return nil, err
+		}
+	}
+	for _, rel := range mr.Removed {
+		if err := os.Remove(filepath.Join(wt, filepath.FromSlash(rel))); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return added, nil
+}
+
+// raisePin raises the pin of p to headSHA: in the SOURCES.toml text for a file pin (returned),
+// in the frontmatter of every variant SKILL.md for a skill (text comes back unchanged).
+func raisePin(wt string, p pins.SourcePin, text, headSHA string) (string, error) {
+	if isFilePin(p) {
+		return raiseSourceSHA(text, p.Key, p.Commit, headSHA)
+	}
+	for _, f := range p.Files {
+		if err := raiseSkillCommit(filepath.Join(wt, filepath.FromSlash(f)), p.Commit, headSHA); err != nil {
+			return "", err
+		}
+	}
+	return text, nil
+}
+
+// writeFragment writes the changelog fragment of the pin change into wt.
+func writeFragment(wt string, p pins.SourcePin, headSHA string) error {
 	fragment := fmt.Sprintf("---\ntype: changed\n---\n`%s` follows upstream `%s` up to commit `%s`.\n", p.Key, p.Repo, headSHA[:7])
 	name := strings.TrimPrefix(BranchName(p.Key), "pins/")
 	if err := os.MkdirAll(filepath.Join(wt, "changelog.d"), 0o755); err != nil {

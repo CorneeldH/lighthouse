@@ -51,69 +51,95 @@ func ByClass(rs []Record, ts []*report.Trajectory) []Class {
 		byT[tkey{t.Repo, t.Issue}] = t
 	}
 	accs := map[[2]string]*acc{}
-	get := func(k, v string) *acc {
-		a := accs[[2]string{k, v}]
-		if a == nil {
-			a = &acc{trajs: map[tkey]bool{}, codex: map[tkey]bool{}, opus: map[tkey]bool{}}
-			accs[[2]string{k, v}] = a
-		}
-		return a
-	}
 	for _, r := range rs {
 		var t *report.Trajectory
 		if r.Linked {
 			t = byT[tkey{r.Repo, r.Issue}]
 		}
-		feats := map[string]string{"route": Unknown, "plangrootte": Unknown, "gebied": Unknown, "repo": Unknown}
-		if r.Repo != "" {
-			feats["repo"] = r.Repo
-		}
-		if t != nil {
-			feats["repo"] = t.Repo
-			if t.Route != nil && *t.Route != "" {
-				feats["route"] = *t.Route
-			}
-			if s, ok := report.SizeClass(t.PlanTasks); ok {
-				feats["plangrootte"] = s
-			}
-			if t.Area != nil && *t.Area != "" {
-				feats["gebied"] = *t.Area
-			}
-		}
-		for k, v := range feats {
-			a := get(k, v)
-			a.records = append(a.records, r)
-			if t == nil {
-				continue
-			}
-			key := tkey{t.Repo, t.Issue}
-			if !a.trajs[key] {
-				a.trajs[key] = true
-				if len(t.Recoveries) > 0 {
-					a.measured++
-				}
-				switch recoveryOf(t) {
-				case "recovered":
-					a.recov++
-				case "open":
-					a.opened++
-				}
-			}
-			for _, f := range r.Findings {
-				if f.Round != 1 {
-					continue
-				}
-				switch f.Source {
-				case "codex":
-					a.codex[key] = true
-				case "fallback":
-					a.opus[key] = true
-				case "both":
-					a.codex[key], a.opus[key] = true, true
-				}
-			}
+		for k, v := range classFeatures(r, t) {
+			getAcc(accs, k, v).addRecord(r, t)
 		}
 	}
+	return classesOf(accs)
+}
+
+// getAcc returns the accumulator of class k=v, made on first use.
+func getAcc(accs map[[2]string]*acc, k, v string) *acc {
+	a := accs[[2]string{k, v}]
+	if a == nil {
+		a = &acc{trajs: map[tkey]bool{}, codex: map[tkey]bool{}, opus: map[tkey]bool{}}
+		accs[[2]string{k, v}] = a
+	}
+	return a
+}
+
+// classFeatures is the value of each feature for a record and its trajectory t (nil when it has none).
+func classFeatures(r Record, t *report.Trajectory) map[string]string {
+	feats := map[string]string{"route": Unknown, "plangrootte": Unknown, "gebied": Unknown, "repo": Unknown}
+	if r.Repo != "" {
+		feats["repo"] = r.Repo
+	}
+	if t != nil {
+		feats["repo"] = t.Repo
+		if t.Route != nil && *t.Route != "" {
+			feats["route"] = *t.Route
+		}
+		if s, ok := report.SizeClass(t.PlanTasks); ok {
+			feats["plangrootte"] = s
+		}
+		if t.Area != nil && *t.Area != "" {
+			feats["gebied"] = *t.Area
+		}
+	}
+	return feats
+}
+
+// addRecord adds record r, with trajectory t (nil when it has none), to the class.
+func (a *acc) addRecord(r Record, t *report.Trajectory) {
+	a.records = append(a.records, r)
+	if t == nil {
+		return
+	}
+	key := tkey{t.Repo, t.Issue}
+	if !a.trajs[key] {
+		a.trajs[key] = true
+		a.addRecovery(t)
+	}
+	a.addGroups(key, r)
+}
+
+// addRecovery counts the recovery of a trajectory that is new to the class.
+func (a *acc) addRecovery(t *report.Trajectory) {
+	if len(t.Recoveries) > 0 {
+		a.measured++
+	}
+	switch recoveryOf(t) {
+	case "recovered":
+		a.recov++
+	case "open":
+		a.opened++
+	}
+}
+
+// addGroups puts trajectory key in the Codex and Opus group by the round-1 findings of r.
+func (a *acc) addGroups(key tkey, r Record) {
+	for _, f := range r.Findings {
+		if f.Round != 1 {
+			continue
+		}
+		switch f.Source {
+		case "codex":
+			a.codex[key] = true
+		case "fallback":
+			a.opus[key] = true
+		case "both":
+			a.codex[key], a.opus[key] = true, true
+		}
+	}
+}
+
+// classesOf turns the accumulators into the sorted classes.
+func classesOf(accs map[[2]string]*acc) []Class {
 	var out []Class
 	for k, a := range accs {
 		out = append(out, Class{Key: k[0], Value: k[1], Trajectories: len(a.trajs), Result: Tally(a.records),

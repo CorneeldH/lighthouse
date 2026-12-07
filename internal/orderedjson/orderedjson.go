@@ -81,51 +81,71 @@ func parseValue(dec *json.Decoder) (any, error) {
 		}
 		return nil, err
 	}
-	switch t := tok.(type) {
-	case json.Delim:
-		switch t {
-		case '{':
-			obj := NewObject()
-			for dec.More() {
-				keyTok, err := dec.Token()
-				if err != nil {
-					return nil, err
-				}
-				key, ok := keyTok.(string)
-				if !ok {
-					return nil, fmt.Errorf("object key is not a string at offset %d", dec.InputOffset())
-				}
-				if _, dup := obj.vals[key]; dup {
-					return nil, fmt.Errorf("duplicate key %q at offset %d", key, dec.InputOffset())
-				}
-				v, err := parseValue(dec)
-				if err != nil {
-					return nil, err
-				}
-				obj.Set(key, v)
-			}
-			if _, err := dec.Token(); err != nil {
-				return nil, err
-			}
-			return obj, nil
-		case '[':
-			arr := []any{}
-			for dec.More() {
-				v, err := parseValue(dec)
-				if err != nil {
-					return nil, err
-				}
-				arr = append(arr, v)
-			}
-			if _, err := dec.Token(); err != nil {
-				return nil, err
-			}
-			return arr, nil
-		}
-		return nil, fmt.Errorf("unexpected %q at offset %d", t, dec.InputOffset())
-	default:
-		return tok, nil
+	if t, ok := tok.(json.Delim); ok {
+		return parseContainer(dec, t)
 	}
+	return tok, nil
+}
+
+// parseContainer reads the rest of the object or array that the delimiter t opens.
+func parseContainer(dec *json.Decoder, t json.Delim) (any, error) {
+	switch t {
+	case '{':
+		return parseObject(dec)
+	case '[':
+		return parseArray(dec)
+	}
+	return nil, fmt.Errorf("unexpected %q at offset %d", t, dec.InputOffset())
+}
+
+func parseObject(dec *json.Decoder) (any, error) {
+	obj := NewObject()
+	for dec.More() {
+		key, err := parseKey(dec, obj)
+		if err != nil {
+			return nil, err
+		}
+		v, err := parseValue(dec)
+		if err != nil {
+			return nil, err
+		}
+		obj.Set(key, v)
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	return obj, nil
+}
+
+// parseKey reads the next object key; a key that obj already has is an error.
+func parseKey(dec *json.Decoder, obj *Object) (string, error) {
+	keyTok, err := dec.Token()
+	if err != nil {
+		return "", err
+	}
+	key, ok := keyTok.(string)
+	if !ok {
+		return "", fmt.Errorf("object key is not a string at offset %d", dec.InputOffset())
+	}
+	if _, dup := obj.vals[key]; dup {
+		return "", fmt.Errorf("duplicate key %q at offset %d", key, dec.InputOffset())
+	}
+	return key, nil
+}
+
+func parseArray(dec *json.Decoder) (any, error) {
+	arr := []any{}
+	for dec.More() {
+		v, err := parseValue(dec)
+		if err != nil {
+			return nil, err
+		}
+		arr = append(arr, v)
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	return arr, nil
 }
 
 // Marshal encodes v with two-space indentation, without HTML escaping, and a final newline.

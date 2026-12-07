@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/agentaudit"
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/packs"
 	"github.com/CorneeldH/lighthouse/pack"
 )
@@ -163,16 +164,16 @@ func TestOverlapFromAudit_NoLeak(t *testing.T) {
 	reg := func(cmds ...string) string {
 		var hs []string
 		for _, c := range cmds {
-			hs = append(hs, `{"type": "command", "command": "`+c+`"}`)
+			hs = append(hs, `{"type": "command", "command": `+fixturesetup.JSONString(c)+`}`)
 		}
 		return `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [` + strings.Join(hs, ",") + `]}]}}`
 	}
 	writeTree(t, home, map[string]string{
-		".claude/settings.json": reg(filepath.Join(home, "bin", "alice-guard.sh")),
+		".claude/settings.json": reg(`"` + filepath.Join(home, "bin", "alice-guard.sh") + `"`),
 		"bin/alice-guard.sh":    ownGuard,
 	})
 	writeTree(t, root, map[string]string{
-		".claude/settings.local.json": reg(filepath.Join(outside, "bobsecret", "abs-guard.sh"), "bash -c 'git commit main' --token=hunter2"),
+		".claude/settings.local.json": reg(`"`+filepath.Join(outside, "bobsecret", "abs-guard.sh")+`"`, "bash -c 'git commit main' --token=hunter2"),
 	})
 	writeTree(t, outside, map[string]string{"bobsecret/abs-guard.sh": ownGuard})
 	env := agentaudit.Env{Root: root, MainRoot: root, Home: home, ConfigDir: configDir, ClaudeJSON: filepath.Join(home, ".claude.json")}

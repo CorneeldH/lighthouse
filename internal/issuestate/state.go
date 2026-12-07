@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -40,6 +41,9 @@ type Input struct {
 	Run          string   // "open", "parked" or "" (dispatch.RunView.State)
 	Blockers     []forge.Blocker
 	OpenQuestion bool // protocol.Classify(...).State == protocol.StateQuestion
+	// QuestionNeed is the kind of the open question, protocol.NeedMind or protocol.NeedHands;
+	// "" without an open question.
+	QuestionNeed string
 }
 
 // Result is the state of an issue and whether a blockade lies on it.
@@ -51,14 +55,16 @@ type Result struct {
 // Of is the state of an issue: the first row that fits.
 //
 //  1. closed: done.
-//  2. the needs_mind label or an open question: needs_mind.
-//  3. the needs_hands label without a blockade: needs_hands.
+//  2. the needs_mind label or an open question that is not a hands question: needs_mind.
+//  3. the needs_hands label without a blockade, or an open hands question (also with a
+//     blockade): needs_hands.
 //  4. an open or parked run, board Status Controller, or Status In progress without a blockade: active.
 //  5. else ready.
 //
 // A blockade is a blocked_issue or blocked_external label or an open blocker. Blocked is true
 // for a blockade, except on a closed issue. A blockade does not change the state of needs_mind,
-// of a run or of Controller; it only keeps needs_hands and In progress without a run from showing.
+// of an open hands question, of a run or of Controller; it only keeps the needs_hands label and
+// In progress without a run from showing.
 func Of(in Input, l repoconfig.Labels) Result {
 	has := func(names ...string) bool {
 		for _, n := range names {
@@ -73,9 +79,12 @@ func Of(in Input, l repoconfig.Labels) Result {
 	}
 	blocked := has(l.BlockedIssue, l.BlockedExternal) || len(OpenBlockers(in.Blockers)) > 0
 	live := in.Run == "open" || in.Run == "parked" || in.Status == statusController
+	handsQuestion := in.OpenQuestion && in.QuestionNeed == protocol.NeedHands
 	switch {
-	case has(l.NeedsMind) || in.OpenQuestion:
+	case has(l.NeedsMind) || (in.OpenQuestion && !handsQuestion):
 		return Result{State: NeedsMind, Blocked: blocked}
+	case handsQuestion:
+		return Result{State: NeedsHands, Blocked: blocked}
 	case has(l.NeedsHands) && !blocked:
 		return Result{State: NeedsHands}
 	case live || (in.Status == statusInProgress && !blocked):

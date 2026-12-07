@@ -28,6 +28,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  question_need: '',
   prio_weight: 0,
   factor: 0,
   blocked_by: by.length ? by.map(([repo, issue]) => ({ repo, issue })) : null,
@@ -235,6 +236,7 @@ interface StateCase {
   run?: string
   blockers?: Array<{ issue: number; state: string }>
   open_question?: boolean
+  question_need?: string
   want: { state: string; blocked: boolean }
 }
 
@@ -246,6 +248,7 @@ describe('issueState follows the shared state fixture', () => {
       status: c.status ?? '',
       labels: c.labels ?? [],
       open_question: c.open_question ?? false,
+      question_need: c.question_need ?? '',
       blocked_by: open.length > 0 ? open.map((b) => ({ repo: R, issue: b.issue })) : null,
     })
     const runs: Run[] = c.run ? [{ repo: R, issue: 1, state: c.run, phase: 'sdd' }] : []
@@ -672,5 +675,49 @@ describe('statusBoard', () => {
     const b = statusBoard(rs, g, null)
     expect(nums(b, 'done')).toEqual([30, 25, 20])
     expect(b.open).toBe(7)
+  })
+})
+
+describe('buildGraph characterization', () => {
+  it('buildGraph: diamant geeft vaste depth, waiting en weight', () => {
+    // A -> B, A -> C, B -> D, C -> D (an edge runs from blocker to blocked issue).
+    const rs = [
+      repo(R, [iss(1), iss(2, [[R, 1]]), iss(3, [[R, 1]]), iss(4, [[R, 2], [R, 3]])]),
+    ]
+    const g = buildGraph(rs, [])
+    const pick = (nr: number) => {
+      const { depth, waiting, weight } = n(g, `${R}#${nr}`)
+      return { depth, waiting, weight }
+    }
+    expect(pick(1)).toEqual({ depth: 0, waiting: 3, weight: 4 })
+    expect(pick(2)).toEqual({ depth: 1, waiting: 1, weight: 1 })
+    expect(pick(3)).toEqual({ depth: 1, waiting: 1, weight: 1 })
+    expect(pick(4)).toEqual({ depth: 2, waiting: 0, weight: 0 })
+  })
+})
+
+describe('milestoneRows characterization', () => {
+  it('milestoneRows: ongeblokkeerde rijen staan vóór geblokkeerde', () => {
+    const ref = { number: 1, title: 'M1', state: 'open', url: 'u-m1' }
+    const m = { number: 1, title: 'M1', done: 0, open: 99, description: '', url: 'u-m1', closed: [] }
+    // #1 is blocked and sorts first by number at equal depth; #2 and #3 are unblocked.
+    const rs = [
+      repo(
+        R,
+        [
+          iss(1, [], { milestone: ref, labels: ['blocked_external'] }),
+          iss(2, [], { milestone: ref }),
+          iss(3, [], { milestone: ref }),
+        ],
+        [m],
+      ),
+    ]
+    const [row] = milestoneRows(rs, buildGraph(rs, []))
+    const ready = row.blocks.filter((b) => b.state === 'ready')
+    expect(ready.map((b) => [b.nr, b.blocked])).toEqual([
+      [2, false],
+      [3, false],
+      [1, true],
+    ])
   })
 })

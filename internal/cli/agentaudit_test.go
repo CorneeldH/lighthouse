@@ -91,16 +91,16 @@ func TestAgentAuditFlags(t *testing.T) {
 		has, not []string
 	}{
 		{name: "default exit 0 with a finding", args: nil, want: 0,
-			has: []string{"[" + auditOldKey + "]", "Inventaris", "  gebruiker   afwezig"}},
+			has: []string{"[" + auditOldKey + "]", "Inventory", "  gebruiker   absent"}},
 		{name: "strict with a finding", args: []string{"--repo-only", "--strict"}, want: 1,
-			has: []string{"  gebruiker   overgeslagen (--repo-only)"}},
+			has: []string{"  gebruiker   skipped (--repo-only)"}},
 		{name: "ignore from lighthouse.toml", toml: "[agent_audit]\nignore = [\"" + auditOldKey + "\"]\n",
 			args: []string{"--repo-only", "--strict"}, want: 0, not: []string{auditOldKey}},
 		{name: "top and description_max_chars from lighthouse.toml", toml: "[agent_audit]\ntop = 1\ndescription_max_chars = 3\n",
 			args: []string{"--repo-only", "--only", "surface"}, want: 0,
-			has: []string{"  Grootste posten\n  project  a  5 tekens\n  Description langer dan 3 tekens\n  project  a  4 tekens\n"}},
+			has: []string{"  Largest items\n  project  a  5 chars\n  Description longer than 3 chars\n  project  a  4 chars\n"}},
 		{name: "only repeated", args: []string{"--repo-only", "--only", "surface", "--only", "conflicts"}, want: 0,
-			has: []string{"Conflicten (1)", "Oppervlak"}, not: []string{"Overlap", "Inventaris"}},
+			has: []string{"Conflicts (1)", "Surface"}, not: []string{"Overlap", "Inventory"}},
 		{name: "only unknown part", args: []string{"--only", "hooks"}, want: 2},
 	}
 	for _, tt := range tests {
@@ -141,7 +141,7 @@ func TestAgentAuditKnowsHookNames(t *testing.T) {
 		".claude/hooks/lighthouse/run.sh": "#!/bin/sh\nexec lighthouse hook \"$1\"\n",
 	})
 	_, out, _ := runAgentAudit(t, "--repo-only", "--only", "conflicts")
-	want := `Conflicten (1)
+	want := `Conflicts (1)
   [missing-script:lighthouse/"$CLAUDE_PROJECT_DIR"/.claude/hooks/lighthouse/run.sh onbekend]
 `
 	if !strings.Contains(out, want) {

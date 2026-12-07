@@ -232,6 +232,15 @@ func (a *acc) finish() {
 	t := &a.t
 	t.Lane = LaneOf(a.lanes)
 	t.Assignment = AssignmentOf(a.assignments)
+	a.finishHarness()
+	a.finishModel()
+	a.finishCost()
+	t.PRSize = prSize(t.Recoveries)
+	closeFromRecoveries(t)
+}
+
+func (a *acc) finishHarness() {
+	t := &a.t
 	switch len(a.harnesses) {
 	case 0:
 	case 1:
@@ -241,6 +250,10 @@ func (a *acc) finish() {
 	default:
 		t.Harness = "mixed"
 	}
+}
+
+func (a *acc) finishModel() {
+	t := &a.t
 	if len(a.byModel) > 0 {
 		t.Model = DominantModel(a.byModel)
 	} else if len(a.setupModels) == 1 {
@@ -248,32 +261,42 @@ func (a *acc) finish() {
 			t.Model = m
 		}
 	}
-	if t.HasUsage && !a.unpriced {
-		sum := a.costSum
-		t.Cost = &sum
-		if len(a.costKinds) == 1 {
-			for k := range a.costKinds {
-				t.CostKind = k
-			}
-		} else {
-			t.CostKind = "mixed"
+}
+
+func (a *acc) finishCost() {
+	t := &a.t
+	if !t.HasUsage || a.unpriced {
+		return
+	}
+	sum := a.costSum
+	t.Cost = &sum
+	if len(a.costKinds) == 1 {
+		for k := range a.costKinds {
+			t.CostKind = k
+		}
+	} else {
+		t.CostKind = "mixed"
+	}
+}
+
+// closeFromRecoveries marks t closed when it has recoveries and none is open,
+// at the latest merge.
+func closeFromRecoveries(t *Trajectory) {
+	if len(t.Recoveries) == 0 {
+		return
+	}
+	t.Closed = true
+	var last time.Time
+	for _, r := range t.Recoveries {
+		if r.Status == string(telemetry.RecoveryOpen) {
+			t.Closed = false
+		}
+		if r.MergedAt.After(last) {
+			last = r.MergedAt
 		}
 	}
-	t.PRSize = prSize(t.Recoveries)
-	if len(t.Recoveries) > 0 {
-		t.Closed = true
-		var last time.Time
-		for _, r := range t.Recoveries {
-			if r.Status == string(telemetry.RecoveryOpen) {
-				t.Closed = false
-			}
-			if r.MergedAt.After(last) {
-				last = r.MergedAt
-			}
-		}
-		if t.Closed {
-			t.ClosedAt = &last
-		}
+	if t.Closed {
+		t.ClosedAt = &last
 	}
 }
 

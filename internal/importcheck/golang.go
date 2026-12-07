@@ -130,34 +130,46 @@ func goImports(dir string) []goImport {
 			return nil
 		}
 		if d.IsDir() {
-			name := d.Name()
-			if full != dir && (name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			if skipGoDir(dir, full, d.Name()) {
 				return filepath.SkipDir
 			}
-			if full != dir {
-				if _, statErr := os.Stat(filepath.Join(full, "go.mod")); statErr == nil {
-					return filepath.SkipDir
-				}
-			}
 			return nil
 		}
-		if !strings.HasSuffix(d.Name(), ".go") {
-			return nil
-		}
-		f, parseErr := parser.ParseFile(fset, full, nil, parser.ImportsOnly)
-		if parseErr != nil || f == nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(dir, full)
-		for _, spec := range f.Imports {
-			p, unquoteErr := strconv.Unquote(spec.Path.Value)
-			if unquoteErr != nil {
-				continue
-			}
-			out = append(out, goImport{file: filepath.ToSlash(rel), line: fset.Position(spec.Path.Pos()).Line, path: p})
+		if strings.HasSuffix(d.Name(), ".go") {
+			out = append(out, fileImports(fset, dir, full)...)
 		}
 		return nil
 	})
+	return out
+}
+
+// skipGoDir reports whether the walk leaves the directory full (below the module root dir) out.
+func skipGoDir(dir, full, name string) bool {
+	if full == dir {
+		return false
+	}
+	if name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return true
+	}
+	_, statErr := os.Stat(filepath.Join(full, "go.mod"))
+	return statErr == nil
+}
+
+// fileImports lists the imports of one .go file; a file that does not parse has none.
+func fileImports(fset *token.FileSet, dir, full string) []goImport {
+	f, parseErr := parser.ParseFile(fset, full, nil, parser.ImportsOnly)
+	if parseErr != nil || f == nil {
+		return nil
+	}
+	rel, _ := filepath.Rel(dir, full)
+	var out []goImport
+	for _, spec := range f.Imports {
+		p, unquoteErr := strconv.Unquote(spec.Path.Value)
+		if unquoteErr != nil {
+			continue
+		}
+		out = append(out, goImport{file: filepath.ToSlash(rel), line: fset.Position(spec.Path.Pos()).Line, path: p})
+	}
 	return out
 }
 
@@ -186,50 +198,12 @@ type tidyEntry struct{ indirect bool }
 // removed side. Both are paired on module path over the whole diff, not on adjacent lines.
 func parseTidyDiff(diff string) (shifted, missing []string) {
 	removed, added := map[string]tidyEntry{}, map[string]tidyEntry{}
-	inGoMod := true
-	block := ""
+	st := tidyState{inGoMod: true}
 	for _, line := range strings.Split(diff, "\n") {
-		switch {
-		case strings.HasPrefix(line, "diff "):
-			inGoMod = strings.HasSuffix(strings.TrimSpace(line), "go.mod")
-			block = ""
-			continue
-		case strings.HasPrefix(line, "--- "), strings.HasPrefix(line, "+++ "):
-			continue
-		case strings.HasPrefix(line, "@@"):
-			block = ""
+		if st.header(line) {
 			continue
 		}
-		if !inGoMod || line == "" {
-			continue
-		}
-		prefix, body := line[0], strings.TrimSpace(line[1:])
-		if prefix != '+' && prefix != '-' && prefix != ' ' {
-			continue
-		}
-		fields := strings.Fields(body)
-		if len(fields) == 0 {
-			continue
-		}
-		if fields[0] == ")" {
-			block = ""
-			continue
-		}
-		if len(fields) == 2 && fields[1] == "(" {
-			block = fields[0]
-			continue
-		}
-		if prefix == ' ' {
-			continue
-		}
-		if fields[0] == "require" {
-			fields = fields[1:]
-		} else if block != "" && block != "require" {
-			continue
-		} else if block == "" && isGoModKeyword(fields[0]) {
-			continue
-		}
-		e, mod, ok := tidyRequire(fields)
+		prefix, e, mod, ok := st.require(line)
 		if !ok {
 			continue
 		}
@@ -239,6 +213,11 @@ func parseTidyDiff(diff string) (shifted, missing []string) {
 			added[mod] = e
 		}
 	}
+	return pairTidy(removed, added)
+}
+
+// pairTidy pairs the added requires with the removed ones on module path, sorted.
+func pairTidy(removed, added map[string]tidyEntry) (shifted, missing []string) {
 	for mod, e := range added {
 		if e.indirect {
 			continue
@@ -252,6 +231,64 @@ func parseTidyDiff(diff string) (shifted, missing []string) {
 	sort.Strings(shifted)
 	sort.Strings(missing)
 	return shifted, missing
+}
+
+// tidyState is where the parser is in the diff: in go.mod or not, and in which block.
+type tidyState struct {
+	inGoMod bool
+	block   string
+}
+
+// header consumes the diff header lines and hunk markers; it reports whether line was one.
+func (s *tidyState) header(line string) bool {
+	switch {
+	case strings.HasPrefix(line, "diff "):
+		s.inGoMod = strings.HasSuffix(strings.TrimSpace(line), "go.mod")
+		s.block = ""
+		return true
+	case strings.HasPrefix(line, "--- "), strings.HasPrefix(line, "+++ "):
+		return true
+	case strings.HasPrefix(line, "@@"):
+		s.block = ""
+		return true
+	}
+	return false
+}
+
+// require reads a changed line of go.mod as a require; ok is false for any other line. Block
+// openers and closers update the state.
+func (s *tidyState) require(line string) (prefix byte, e tidyEntry, mod string, ok bool) {
+	if !s.inGoMod || line == "" {
+		return 0, tidyEntry{}, "", false
+	}
+	prefix, body := line[0], strings.TrimSpace(line[1:])
+	if prefix != '+' && prefix != '-' && prefix != ' ' {
+		return 0, tidyEntry{}, "", false
+	}
+	fields := strings.Fields(body)
+	if len(fields) == 0 {
+		return 0, tidyEntry{}, "", false
+	}
+	if fields[0] == ")" {
+		s.block = ""
+		return 0, tidyEntry{}, "", false
+	}
+	if len(fields) == 2 && fields[1] == "(" {
+		s.block = fields[0]
+		return 0, tidyEntry{}, "", false
+	}
+	if prefix == ' ' {
+		return 0, tidyEntry{}, "", false
+	}
+	if fields[0] == "require" {
+		fields = fields[1:]
+	} else if s.block != "" && s.block != "require" {
+		return 0, tidyEntry{}, "", false
+	} else if s.block == "" && isGoModKeyword(fields[0]) {
+		return 0, tidyEntry{}, "", false
+	}
+	e, mod, ok = tidyRequire(fields)
+	return prefix, e, mod, ok
 }
 
 func isGoModKeyword(s string) bool {

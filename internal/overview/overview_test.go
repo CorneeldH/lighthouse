@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -535,5 +536,102 @@ func TestBuildAllNoRepos(t *testing.T) {
 	_, err := BuildAll(context.Background(), nil)
 	if !errors.Is(err, forge.ErrNotConfigured) {
 		t.Fatalf("err = %v, want ErrNotConfigured", err)
+	}
+}
+
+// Classification: unit; guards each outcome of the keep and trust decisions of Build together:
+// an issue in `in` counts for both lists, one only in `back` with a needs_* label counts for
+// the returned list alone and is never asked about trust, one in neither is dropped.
+// A change that moves one of these decisions to the wrong side fails it.
+func TestBuildKeepAndTrustDecisions(t *testing.T) {
+	l := repoconfig.DefaultLabels()
+	labeled := func(n int) forge.Issue {
+		is := issue(n)
+		is.Labels = []string{l.NeedsMind}
+		return is
+	}
+	q := func(n int) protocol.Comment {
+		return question(fmt.Sprintf("c%d", n), "2026-01-01T10:00:00Z", "q")
+	}
+	src := &fakeSource{
+		issues: []forge.Issue{issue(1), labeled(2), labeled(3), labeled(4), issue(5)},
+		comments: map[int][]protocol.Comment{
+			1: {q(1), answerBy("stranger", "2026-01-02T10:00:00Z")},
+			2: returnedComment("2026-01-02T10:00:00Z"),
+			3: {q(3)},
+			4: {q(4), answerBy("stranger", "2026-01-02T10:00:00Z")},
+			5: returnedComment("2026-01-02T10:00:00Z"),
+		},
+	}
+	var calls []string
+	got, err := Build(context.Background(), src, map[int]bool{1: true}, map[int]bool{2: true, 3: true, 4: true}, l, trustOnly(&calls, "owner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Questions) != 1 || got.Questions[0].Number != 1 {
+		t.Errorf("questions = %+v, want only issue 1", got.Questions)
+	}
+	if len(got.Returned) != 1 || got.Returned[0].Number != 2 {
+		t.Errorf("returned = %+v, want only issue 2", got.Returned)
+	}
+	if !slices.Equal(calls, []string{"stranger"}) {
+		t.Errorf("trust asked about %q, want one check, for issue 1", calls)
+	}
+	if slices.Contains(src.called, 5) {
+		t.Error("Comments called for 5, which is in neither map")
+	}
+}
+
+// Classification: unit; guards the order of BuildAll over repos: lists in the order of the
+// repos, statuses in the order of the board items of each repo, only that repo's own items.
+// A change that reorders repos or lets another repo's items through fails it.
+func TestBuildAllOrderOverReposWithBoard(t *testing.T) {
+	board := &fakeBoard{items: []forge.BoardItem{
+		{Repo: "o/b", Issue: 2, Status: "Controller"},
+		{Repo: "o/a", Issue: 1, Status: "Controller"},
+		{Repo: "o/a", Issue: 7, Status: "To do"},
+		{Repo: "o/b", Issue: 9, Status: ""},
+	}}
+	got, err := BuildAll(context.Background(), []RepoSource{
+		{Slug: "o/a", Src: boardSource{questionSource(1), board}, Board: true, Controller: true},
+		{Slug: "o/b", Src: boardSource{questionSource(2), board}, Board: true, Controller: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatuses := []IssueStatus{
+		{Repo: "o/a", Issue: 1, Status: "Controller"},
+		{Repo: "o/a", Issue: 7, Status: "To do"},
+		{Repo: "o/b", Issue: 2, Status: "Controller"},
+		{Repo: "o/b", Issue: 9, Status: ""},
+	}
+	if !slices.Equal(got.Statuses, wantStatuses) {
+		t.Errorf("statuses = %+v, want %+v", got.Statuses, wantStatuses)
+	}
+	if len(got.Questions) != 2 || got.Questions[0].Repo != "o/a" || got.Questions[1].Repo != "o/b" {
+		t.Errorf("questions = %+v, want o/a then o/b", got.Questions)
+	}
+}
+
+func TestBuildQuestionNeed(t *testing.T) {
+	src := &fakeSource{
+		issues: []forge.Issue{issue(1), issue(2), issue(3)},
+		comments: map[int][]protocol.Comment{
+			1: {{Body: "🤖 Question\nneed: hands\n\nRun the migration", CreatedAt: "2026-01-01T10:00:00Z", URL: "https://x/c1"}},
+			2: {question("https://x/c2", "2026-01-01T10:00:00Z", "Which port?")},
+			3: {{Body: "🤖 Question\nneed: bogus\n\nWhat?", CreatedAt: "2026-01-01T10:00:00Z", URL: "https://x/c3"}},
+		},
+	}
+	got, err := Build(context.Background(), src, nil, nil, repoconfig.Labels{}, nil)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	need := map[int]string{}
+	for _, q := range got.Questions {
+		need[q.Number] = q.Need
+	}
+	want := map[int]string{1: "hands", 2: "mind", 3: "mind"}
+	if !maps.Equal(need, want) {
+		t.Errorf("need per question = %v, want %v (no or unknown need: is mind)", need, want)
 	}
 }

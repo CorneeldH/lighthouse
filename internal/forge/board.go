@@ -30,6 +30,11 @@ type PR struct {
 	URL       string `json:"url"`
 	// Roborev is "" without a roborev review, RoborevProcessed or RoborevOpen.
 	Roborev string `json:"roborev,omitempty"`
+	// RoborevRounds are the review rounds of the roborev bot on this PR, oldest first; dispatch
+	// sets them for a merge-ready PR, on GitHub only.
+	RoborevRounds []RoborevRound `json:"roborev_rounds,omitempty"`
+	// RoborevUnreadable: a roborev review comment that the classifier does not recognise.
+	RoborevUnreadable bool `json:"roborev_unreadable,omitempty"`
 	// PushedSHA is the SHA of the newest pusher comment on the issue whose branch is HeadRef:
 	// the workflow pusher pushed it, so the merge of this PR goes to the pusher (dispatch sets it).
 	PushedSHA string `json:"pushed_sha,omitempty"`
@@ -44,6 +49,19 @@ const (
 	RoborevProcessed = "processed"
 	RoborevOpen      = "open"
 )
+
+// RoborevRound is one review of the roborev bot, the review of one head SHA.
+type RoborevRound struct {
+	SHA      string           `json:"sha"`
+	Findings []RoborevFinding `json:"findings,omitempty"`
+}
+
+// RoborevFinding is one finding of a review; Path is "" for a finding without a location.
+type RoborevFinding struct {
+	Path     string `json:"path,omitempty"`
+	Severity string `json:"severity,omitempty"`
+	Text     string `json:"text,omitempty"`
+}
 
 // Blocker is an issue that blocks a board item.
 type Blocker struct {

@@ -471,6 +471,14 @@ func (c *NodeClient) Git(ctx context.Context, id, mergedHead string) (dirty, unp
 	return out.Dirty, out.Unpushed, nil
 }
 
+// Stand is GET git: the whole GitState, stand fields included. An older serve sends none of
+// them, which leaves Measured false.
+func (c *NodeClient) Stand(ctx context.Context, id string) (nodeapi.GitState, error) {
+	var out nodeapi.GitState
+	err := c.call(ctx, request{method: http.MethodGet, path: nodePath(nodeapi.PathGit, "id", id), timeout: nodeGitTimeout}, &out)
+	return out, err
+}
+
 // Stop is POST stop with the profile of the run.
 func (c *NodeClient) Stop(ctx context.Context, id, profile string, sessionIDs []string) error {
 	return c.call(ctx, request{

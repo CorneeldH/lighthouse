@@ -1,0 +1,190 @@
+package roborev
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/orderedjson"
+)
+
+func decisionObj(t *testing.T, text string) any {
+	t.Helper()
+	v, err := orderedjson.Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+const decRefuted = `{"path": "a.go", "line": 1, "severity": "low", "uitkomst": "refuted", "commit": null, "reden": "no"}`
+
+func TestValidateRefusesBadDecisions(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"not an object", `"x"`, "decision is not a JSON object: 'x'"},
+		{"unknown outcome", `{"path": "a.go", "line": 1, "uitkomst": "maybe"}`, "a.go:1: uitkomst must be one of fixed, refuted, left, not 'maybe'"},
+		{"outcome missing", `{"path": "a.go", "line": 1}`, "a.go:1: uitkomst must be one of fixed, refuted, left, not None"},
+		{"fixed without commit", `{"path": "a.go", "line": 1, "uitkomst": "fixed", "commit": "", "reden": null}`, "a.go:1: fixed needs a commit and reden null"},
+		{"fixed with reden", `{"path": "a.go", "line": 1, "uitkomst": "fixed", "commit": "c", "reden": "x"}`, "a.go:1: fixed needs a commit and reden null"},
+		{"left without reden", `{"path": "a.go", "line": 1, "uitkomst": "left", "commit": null, "reden": ""}`, "a.go:1: left needs a reden and commit null"},
+		{"refuted with commit", `{"path": "a.go", "line": 1, "uitkomst": "refuted", "commit": "c", "reden": "x"}`, "a.go:1: refuted needs a reden and commit null"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := validate([]any{decisionObj(t, c.in)}, nil, false)
+			var ve *ValueError
+			if err == nil || !errorsAs(err, &ve) || ve.Msg != c.want {
+				t.Fatalf("err = %v, want value error %q", err, c.want)
+			}
+		})
+	}
+}
+
+func errorsAs(err error, target **ValueError) bool {
+	v, ok := err.(*ValueError)
+	if ok {
+		*target = v
+	}
+	return ok
+}
+
+func TestValidateKeepsOrderAndRowKeys(t *testing.T) {
+	in := `{"extra": 1, "reden": "no", "commit": null, "uitkomst": "refuted", "severity": "low", "line": 1, "path": "a.go"}`
+	clean, err := validate([]any{decisionObj(t, in)}, nil, false)
+	if err != nil || len(clean) != 1 {
+		t.Fatalf("clean %v, err %v", clean, err)
+	}
+	keys := clean[0].(*orderedjson.Object).Keys()
+	if strings.Join(keys, ",") != "path,line,severity,uitkomst,commit,reden" {
+		t.Errorf("keys %v", keys)
+	}
+}
+
+func TestValidateChecksOneToOne(t *testing.T) {
+	p, n := strPtr("a.go"), intPtr(1)
+	good := []Finding{{Severity: "low"}, {Path: p, Line: n, Severity: "low"}}
+	decs := []any{
+		decisionObj(t, decRefuted),
+		decisionObj(t, `{"path": null, "line": null, "severity": "low", "uitkomst": "left", "commit": null, "reden": "x"}`),
+	}
+	if _, err := validate(decs, good, true); err != nil {
+		t.Fatalf("matching findings: %v", err)
+	}
+	_, err := validate(decs[:1], good, true)
+	want := "decisions do not match the findings one to one: want [('', 0, 'low'), ('a.go', 1, 'low')], got [('a.go', 1, 'low')]"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if _, err := validate(decs[:1], good, false); err != nil {
+		t.Fatalf("check off must not compare: %v", err)
+	}
+}
+
+func recordTarget(t *testing.T, r *pushGateRepo) string {
+	t.Helper()
+	return filepath.Join(r.stateDir(), "rec.json")
+}
+
+func recordErr(t *testing.T, root string, o RecordOptions, want string) {
+	t.Helper()
+	_, err := Record(root, o)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+}
+
+func TestRecordRefusesBadArguments(t *testing.T) {
+	r := newPushGateRepo(t)
+	skip, sha, bad := "why", "abc", "nope"
+	recordErr(t, r.root, RecordOptions{}, "give either skip or sha")
+	recordErr(t, r.root, RecordOptions{Skip: &skip, Sha: &sha}, "give either skip or sha")
+	recordErr(t, r.root, RecordOptions{Skip: &skip, Range: &bad}, "--range must be <base>..<head> as gate printed it, not 'nope'")
+	recordErr(t, r.root, RecordOptions{Skip: &skip, Raw: filepath.Join(r.root, "missing.md")}, "no such raw review")
+	recordErr(t, filepath.Join(r.root, "nowhere"), RecordOptions{Skip: &skip}, "git ")
+}
+
+func TestRecordWritesSkipWithRangeOfNow(t *testing.T) {
+	r := newPushGateRepo(t)
+	skip := "te klein"
+	out := recordTarget(t, r)
+	got, err := Record(r.root, RecordOptions{Skip: &skip, Out: out})
+	if err != nil || got != out {
+		t.Fatalf("Record = %q, %v", got, err)
+	}
+	text, _ := os.ReadFile(out)
+	want := r.git(r.root, "merge-base", "origin/main", "HEAD") + ".." + r.git(r.root, "rev-parse", "HEAD")
+	for _, s := range []string{`"range": "` + want + `"`, `"uitkomst": "skip"`, `"reden": "te klein"`} {
+		if !strings.Contains(string(text), s) {
+			t.Errorf("record lacks %s: %s", s, text)
+		}
+	}
+}
+
+func TestRecordDefaultTargetIsBranchState(t *testing.T) {
+	r := newPushGateRepo(t)
+	skip, rng := "x", "aaaaaaa..bbbbbbb"
+	got, err := Record(r.root, RecordOptions{Skip: &skip, Range: &rng})
+	if want := filepath.Join(r.stateDir(), "feat.json"); err != nil || got != want {
+		t.Fatalf("Record = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestRecordDoneWithoutRawTakesDecisionsUnchecked(t *testing.T) {
+	r := newPushGateRepo(t)
+	sha, rng := "abc", "aaaaaaa..bbbbbbb"
+	out := recordTarget(t, r)
+	_, err := Record(r.root, RecordOptions{Sha: &sha, Out: out, Range: &rng, Decisions: []any{decisionObj(t, decRefuted)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := os.ReadFile(out)
+	for _, s := range []string{`"uitkomst": "done"`, `"sha": "abc"`, `"path": "a.go"`} {
+		if !strings.Contains(string(text), s) {
+			t.Errorf("record lacks %s: %s", s, text)
+		}
+	}
+	if strings.Contains(string(text), `"agent"`) {
+		t.Errorf("agent without raw: %s", text)
+	}
+}
+
+func TestRecordDoneChecksAgainstRaw(t *testing.T) {
+	r := newPushGateRepo(t)
+	rng := "aaaaaaa..bbbbbbb"
+	raw := filepath.Join(r.stateDir(), "raw.md")
+	r.writeAbs(raw, "## roborev: Review Complete (`abc1234`)\n\n### Low\n\n- a.go:1: x\n")
+	out := recordTarget(t, r)
+	sha, other := "abc1234", "def5678"
+	opts := func(s *string, decs ...any) RecordOptions {
+		return RecordOptions{Sha: s, Out: out, Raw: raw, Range: &rng, Decisions: decs}
+	}
+	recordErr(t, r.root, opts(&other), "--done def5678 is not the reviewed sha abc1234")
+	recordErr(t, r.root, opts(&sha), "decisions do not match the findings one to one")
+	if _, err := Record(r.root, opts(&sha, decisionObj(t, decRefuted))); err != nil {
+		t.Fatal(err)
+	}
+	r.writeAbs(raw, "geen review hier\n")
+	recordErr(t, r.root, opts(&sha), "no review to record as done (review faalde: geen review hier)")
+}
+
+func TestRecordDoneDefaultsToLocalRaw(t *testing.T) {
+	r := newPushGateRepo(t)
+	rng, sha := "aaaaaaa..bbbbbbb", "abc1234"
+	r.writeAbs(filepath.Join(r.stateDir(), "feat.md"), "## roborev: Review Complete (`abc1234`)\n\n### Low\n\n- a.go:1: x\n")
+	recordErr(t, r.root, RecordOptions{Sha: &sha, Range: &rng}, "decisions do not match the findings one to one")
+	// With Out the local review is not about this record: no check.
+	if _, err := Record(r.root, RecordOptions{Sha: &sha, Range: &rng, Out: recordTarget(t, r)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecordReportsUnwritableState(t *testing.T) {
+	r := newPushGateRepo(t)
+	skip, rng := "x", "aaaaaaa..bbbbbbb"
+	out := filepath.Join(r.stateDir(), "dir.json")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	recordErr(t, r.root, RecordOptions{Skip: &skip, Range: &rng, Out: out}, "dir.json")
+}

@@ -156,7 +156,7 @@ func newRunFix(t *testing.T, review string, scripts map[string]string) *runFix {
 		"actionlint": fakeActionlint, "zizmor": fakeZizmor,
 		"bwrap":   strings.ReplaceAll(passBwrap, "LOG", filepath.Join(f.dir, "bwrap.log")),
 		"approve": answer(approveJSON), "reject": answer(rejectJSON),
-		"never": "#!/bin/sh\ntouch " + r.marker + "\n" + strings.TrimPrefix(answer(approveJSON), "#!/bin/sh\n"),
+		"never": "#!/bin/sh\ntouch " + stubbin.Quote(r.marker) + "\n" + strings.TrimPrefix(answer(approveJSON), "#!/bin/sh\n"),
 	}
 	for name, text := range scripts {
 		all[name] = text
@@ -256,7 +256,7 @@ func question(t *testing.T, body, sha, wt string) protocol.Header {
 	if h.Fields["sha"] != sha || h.Fields["worktree"] != wt || h.Fields["branch"] != branch {
 		t.Errorf("header fields %v, want sha %s, worktree %s, branch %s", h.Fields, sha, wt, branch)
 	}
-	if !strings.Contains(body, "cd "+wt+" && git push -u origin HEAD") {
+	if !strings.Contains(body, "cd "+shellWord(wt)+" && git push -u origin HEAD") {
 		t.Errorf("Vraag lacks the push-by-hand command:\n%s", body)
 	}
 	return h
@@ -279,7 +279,7 @@ func returned(t *testing.T, body, step, wt string) protocol.Header {
 	if h.Fields["step"] != step || h.Fields["worktree"] != wt || h.Fields["branch"] != branch || h.Fields["sha"] != "" {
 		t.Errorf("header fields %v, want step %s, worktree %s, branch %s and no sha", h.Fields, step, wt, branch)
 	}
-	for _, want := range []string{protocol.Heading("question_push_manual", "nl"), "cd " + wt + " && git push -u origin HEAD"} {
+	for _, want := range []string{protocol.Heading("question_push_manual", "nl"), "cd " + shellWord(wt) + " && git push -u origin HEAD"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Teruggegeven lacks %q:\n%s", want, body)
 		}
@@ -341,7 +341,7 @@ func TestPushesTheSHAItReadOnce(t *testing.T) {
 	r := newRunFix(t, hostconfig.ReviewEnforce, nil)
 	head := r.commitWorkflow("ci.yml", preMergeWF)
 	mover := "#!/bin/sh\ncat >/dev/null\n" +
-		"git -C " + r.wt + " -c user.name=T -c user.email=t@x -c commit.gpgsign=false commit -q --allow-empty -m moved\n" +
+		"git -C " + stubbin.Quote(r.wt) + " -c user.name=T -c user.email=t@x -c commit.gpgsign=false commit -q --allow-empty -m moved\n" +
 		"printf '%s' '" + approveJSON + "' > \"$1\"\n"
 	stubScript(t, r.bin, "mover", "the mover commits with git mid-review and writes the verdict to $1", mover)
 	r.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "approve"), rv("injection", "mover")}
@@ -818,7 +818,13 @@ func TestQuestionTruncatedUnderLimit(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("the cut Vraag does not name the attachment:\n%s", body[:500])
 	}
-	path := strings.Trim(strings.Fields(body[i+len(note):])[0], "`.")
+	rest := body[i+len(note):]
+	open := strings.Index(rest, "`")
+	shut := strings.Index(rest[open+1:], "`")
+	if open < 0 || shut < 0 {
+		t.Fatalf("the attachment path is not in backticks:\n%s", rest)
+	}
+	path := rest[open+1 : open+1+shut] // the path may hold a space
 	full, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("attachment %s: %v", path, err)
@@ -892,9 +898,9 @@ func TestPushTokenOnlyInPushCommandEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := filepath.Join(r.dir, "git.log")
-	stubScript(t, r.bin, "git", "exec of the real git after logging argv and env", "#!/bin/sh\n{ printf 'ARGV'; printf ' %s' \"$@\"; printf '\\n'; env | sed 's/^/ENV /'; } >> "+log+"\nexec "+real+" \"$@\"\n")
+	stubScript(t, r.bin, "git", "exec of the real git after logging argv and env", "#!/bin/sh\n{ printf 'ARGV'; printf ' %s' \"$@\"; printf '\\n'; env | sed 's/^/ENV /'; } >> "+stubbin.Quote(log)+"\nexec "+stubbin.Quote(real)+" \"$@\"\n")
 	envLog := filepath.Join(r.dir, "reviewer.env")
-	stubScript(t, r.bin, "envdump", "env dump, stdin drain and verdict written to $1", "#!/bin/sh\nenv >> "+envLog+"\ncat >/dev/null\nprintf '%s' '"+approveJSON+"' > \"$1\"\n")
+	stubScript(t, r.bin, "envdump", "env dump, stdin drain and verdict written to $1", "#!/bin/sh\nenv >> "+stubbin.Quote(envLog)+"\ncat >/dev/null\nprintf '%s' '"+approveJSON+"' > \"$1\"\n")
 	r.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "envdump"), rv("injection", "envdump")}
 	// The pusher's own process carries the forge token for its comments, as tick starts it.
 	t.Setenv("GH_TOKEN", forgeTok)
@@ -903,12 +909,11 @@ func TestPushTokenOnlyInPushCommandEnv(t *testing.T) {
 	if got := r.remoteHead(); got != head {
 		t.Fatalf("origin/%s = %q, want %s", branch, got, head)
 	}
-	b64 := func(tok string) string { return base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok)) }
 	text, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pusherGit := regexp.MustCompile(`^ -C \S+ -c core\.hooksPath=/dev/null -c core\.fsmonitor=false `)
+	pusherGit := regexp.MustCompile(`^ -C .+? -c core\.hooksPath=/dev/null -c core\.fsmonitor=false `)
 	pushes, commands := 0, 0
 	for _, block := range strings.Split(string(text), "ARGV")[1:] {
 		argv, env, _ := strings.Cut(block, "\n")
@@ -917,34 +922,9 @@ func TestPushTokenOnlyInPushCommandEnv(t *testing.T) {
 		if !pusherGit.MatchString(argv) {
 			continue
 		}
-		for _, secret := range []string{workflowTok, forgeTok, b64(workflowTok), b64(forgeTok)} {
-			if strings.Contains(argv, secret) {
-				t.Errorf("a token in argv: %s", argv)
-			}
-		}
-		if strings.Contains(env, workflowTok) || strings.Contains(env, "ENV GH_TOKEN") {
-			t.Errorf("git%s sees a raw token in its env", argv)
-		}
 		commands++
-		hasWorkflow := strings.Contains(env, b64(workflowTok))
-		isPush := regexp.MustCompile(` push( |$)`).MatchString(argv)
-		if hasWorkflow != isPush {
-			t.Errorf("git%s: workflow token in env %v, push %v", argv, hasWorkflow, isPush)
-		}
-		if isPush {
+		if checkPusherGitTokens(t, r, argv, env, head) {
 			pushes++
-			want := " " + r.remote + " " + head + ":refs/heads/" + branch
-			if !strings.HasSuffix(argv, want) {
-				t.Errorf("push argv %q, want it to end in %q", argv, want)
-			}
-			if strings.Contains(env, b64(forgeTok)) {
-				t.Errorf("the push carries the forge token")
-			}
-			for _, kv := range []string{"ENV GIT_CONFIG_GLOBAL=/dev/null", "ENV GIT_CONFIG_NOSYSTEM=1", "ENV GIT_CONFIG_COUNT=1", "ENV GIT_CONFIG_KEY_0=http.extraHeader"} {
-				if !strings.Contains(env, kv) {
-					t.Errorf("push env lacks %s", kv)
-				}
-			}
 		}
 	}
 	if pushes != 1 || commands < 10 {
@@ -954,7 +934,7 @@ func TestPushTokenOnlyInPushCommandEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the reviewers did not run: %v", err)
 	}
-	for _, secret := range []string{workflowTok, forgeTok, b64(workflowTok), b64(forgeTok)} {
+	for _, secret := range []string{workflowTok, forgeTok, b64Basic(workflowTok), b64Basic(forgeTok)} {
 		if strings.Contains(string(renv), secret) {
 			t.Errorf("a reviewer sees a token in its env")
 		}
@@ -962,6 +942,45 @@ func TestPushTokenOnlyInPushCommandEnv(t *testing.T) {
 	if strings.Contains(strings.Join(os.Environ(), "\n"), workflowTok) {
 		t.Error("the workflow token is in the pusher's own environment")
 	}
+}
+
+func b64Basic(tok string) string {
+	return base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
+}
+
+// checkPusherGitTokens checks the tokens in one logged git command of the pusher and reports
+// whether it was the push.
+func checkPusherGitTokens(t *testing.T, r *runFix, argv, env, head string) bool {
+	t.Helper()
+	for _, secret := range []string{workflowTok, forgeTok, b64Basic(workflowTok), b64Basic(forgeTok)} {
+		if strings.Contains(argv, secret) {
+			t.Errorf("a token in argv: %s", argv)
+		}
+	}
+	if strings.Contains(env, workflowTok) || strings.Contains(env, "ENV GH_TOKEN") {
+		t.Errorf("git%s sees a raw token in its env", argv)
+	}
+	hasWorkflow := strings.Contains(env, b64Basic(workflowTok))
+	isPush := regexp.MustCompile(` push( |$)`).MatchString(argv)
+	if hasWorkflow != isPush {
+		t.Errorf("git%s: workflow token in env %v, push %v", argv, hasWorkflow, isPush)
+	}
+	if !isPush {
+		return false
+	}
+	want := " " + r.remote + " " + head + ":refs/heads/" + branch
+	if !strings.HasSuffix(argv, want) {
+		t.Errorf("push argv %q, want it to end in %q", argv, want)
+	}
+	if strings.Contains(env, b64Basic(forgeTok)) {
+		t.Errorf("the push carries the forge token")
+	}
+	for _, kv := range []string{"ENV GIT_CONFIG_GLOBAL=/dev/null", "ENV GIT_CONFIG_NOSYSTEM=1", "ENV GIT_CONFIG_COUNT=1", "ENV GIT_CONFIG_KEY_0=http.extraHeader"} {
+		if !strings.Contains(env, kv) {
+			t.Errorf("push env lacks %s", kv)
+		}
+	}
+	return true
 }
 
 func TestBuildRouteClosesHandoffWithAfter(t *testing.T) {
@@ -1404,7 +1423,7 @@ func (r *runFix) inClassChange() string {
 func (r *runFix) intentReviewer(text string) (ran func() bool, stdin func() string) {
 	r.t.Helper()
 	marker, in := filepath.Join(r.dir, "intent-ran"), filepath.Join(r.dir, "intent-stdin")
-	write(r.t, filepath.Join(r.bin, "intent"), "#!/bin/sh\ntouch "+marker+"\ncat > "+in+"\nprintf '%s' '"+text+"' > \"$1\"\n")
+	write(r.t, filepath.Join(r.bin, "intent"), "#!/bin/sh\ntouch "+stubbin.Quote(marker)+"\ncat > "+stubbin.Quote(in)+"\nprintf '%s' '"+text+"' > \"$1\"\n")
 	if err := os.Chmod(filepath.Join(r.bin, "intent"), 0o755); err != nil {
 		r.t.Fatal(err)
 	}
@@ -1536,11 +1555,9 @@ func TestOutsideClassNeverRunsIntentReviewer(t *testing.T) {
 	}
 }
 
-// The Vraag of the review says what is missing: no reviewers, no intent table. Each line stands
-// only when it holds, and a cut diff keeps them.
-func TestQuestionNamesMissingReviewers(t *testing.T) {
-	noReviewers := protocol.Heading("question_push_no_reviewers", "nl")
-	noIntent := protocol.Heading("question_push_no_intent", "nl")
+// checkMissingLines checks that both lines name the docs and the config they ask for.
+func checkMissingLines(t *testing.T, noReviewers, noIntent string) {
+	t.Helper()
 	for _, line := range []string{noReviewers, noIntent} {
 		for _, want := range []string{"docs/tick.md", "De review"} {
 			if !strings.Contains(line, want) {
@@ -1556,6 +1573,14 @@ func TestQuestionNamesMissingReviewers(t *testing.T) {
 	if !strings.Contains(noIntent, "[dispatch.workflow_push.intent]") {
 		t.Errorf("%q does not name the intent table", noIntent)
 	}
+}
+
+// The Vraag of the review says what is missing: no reviewers, no intent table. Each line stands
+// only when it holds, and a cut diff keeps them.
+func TestQuestionNamesMissingReviewers(t *testing.T) {
+	noReviewers := protocol.Heading("question_push_no_reviewers", "nl")
+	noIntent := protocol.Heading("question_push_no_intent", "nl")
+	checkMissingLines(t, noReviewers, noIntent)
 	cases := []struct {
 		name                  string
 		reviewers             []hostconfig.Reviewer
@@ -1777,4 +1802,17 @@ func TestRunPushedNotOnOriginRunsFullRoad(t *testing.T) {
 		t.Errorf("the new Vraag has the id %d of the old one", again)
 	}
 	wantClosed(t, r.row(), runs.Question)
+}
+
+// The pusher's Vraag asks a human for one action (push by hand, or permit the push): it is a
+// hands question, so the issue reads needs hands while it is open.
+func TestPusherQuestionNeedsHands(t *testing.T) {
+	body := renderQuestion(questionInput{red: Red{StepReview, "x"}, sha: strings.Repeat("a", 40), worktree: "/w", branch: branch}, "nl")
+	h, ok := protocol.ParseHeader(body)
+	if !ok || h.Kind != protocol.KindQuestion || h.Fields["need"] != protocol.NeedHands {
+		t.Errorf("header = %+v (%v), want a Question with need: hands\n%s", h, ok, body)
+	}
+	if h.Session != "" || h.Fields["sha"] == "" {
+		t.Errorf("header = %+v, want it still sessionless with a sha", h)
+	}
 }

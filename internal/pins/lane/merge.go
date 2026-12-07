@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -64,53 +66,75 @@ func MergeSource(ctx context.Context, root string, p pins.SourcePin, c pins.Clon
 	if err != nil {
 		return MergeResult{}, err
 	}
-	baseEntries, headEntries := byPath(baseList), byPath(headList)
 	m := merger{ctx: ctx, root: root, res: MergeResult{Files: map[string][]byte{}}}
-	ups := make([]string, 0, len(targets))
-	for up := range targets {
-		ups = append(ups, up)
+	src := upstreamSource{
+		c: c, baseSHA: p.Commit, headSHA: head,
+		base: byPath(baseList), head: byPath(headList),
 	}
-	sort.Strings(ups)
-	for _, up := range ups {
-		b, inBase := baseEntries[up]
-		h, inHead := headEntries[up]
-		if inBase && inHead && b == h {
-			continue
-		}
-		if (inBase && !b.Regular()) || (inHead && !h.Regular()) {
-			// A symlink's target or a submodule commit is no file content to merge.
-			for _, local := range targets[up] {
-				m.conflict(local)
-			}
-			continue
-		}
-		var base, theirs []byte
-		if inBase {
-			if base, err = c.ReadFile(p.Commit, up); err != nil {
-				return MergeResult{}, err
-			}
-		}
-		if inHead {
-			if theirs, err = c.ReadFile(head, up); err != nil {
-				return MergeResult{}, err
-			}
-		}
-		for _, local := range targets[up] {
-			if err := m.mergeOne(local, base, theirs); err != nil {
-				return MergeResult{}, err
-			}
+	for _, up := range slices.Sorted(maps.Keys(targets)) {
+		if err := m.mergeUpstream(src, up, targets[up]); err != nil {
+			return MergeResult{}, err
 		}
 	}
+	return m.finish(), nil
+}
+
+// upstreamSource is the upstream clone with the tree listings at the pin and at its HEAD.
+type upstreamSource struct {
+	c                pins.Clone
+	baseSHA, headSHA string
+	base, head       map[string]pins.TreeEntry
+}
+
+// read returns the file at sha, or nil when present is false (the file is absent there).
+func (s upstreamSource) read(present bool, sha, path string) ([]byte, error) {
+	if !present {
+		return nil, nil
+	}
+	return s.c.ReadFile(sha, path)
+}
+
+// mergeUpstream merges the upstream file up into its local targets.
+func (m *merger) mergeUpstream(src upstreamSource, up string, locals []string) error {
+	b, inBase := src.base[up]
+	h, inHead := src.head[up]
+	if inBase && inHead && b == h {
+		return nil
+	}
+	if (inBase && !b.Regular()) || (inHead && !h.Regular()) {
+		// A symlink's target or a submodule commit is no file content to merge.
+		for _, local := range locals {
+			m.conflict(local)
+		}
+		return nil
+	}
+	base, err := src.read(inBase, src.baseSHA, up)
+	if err != nil {
+		return err
+	}
+	theirs, err := src.read(inHead, src.headSHA, up)
+	if err != nil {
+		return err
+	}
+	for _, local := range locals {
+		if err := m.mergeOne(local, base, theirs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// finish sorts the conflicts and removals and sets Clean and TouchesWorkflows.
+func (m *merger) finish() MergeResult {
 	sort.Strings(m.res.Conflicts)
 	sort.Strings(m.res.Removed)
 	m.res.Clean = len(m.res.Conflicts) == 0
-	for f := range m.res.Files {
-		m.res.TouchesWorkflows = m.res.TouchesWorkflows || strings.HasPrefix(f, workflowsDir)
-	}
-	for _, f := range m.res.Removed {
-		m.res.TouchesWorkflows = m.res.TouchesWorkflows || strings.HasPrefix(f, workflowsDir)
-	}
-	return m.res, nil
+	m.res.TouchesWorkflows = anyInWorkflows(slices.Collect(maps.Keys(m.res.Files))) || anyInWorkflows(m.res.Removed)
+	return m.res
+}
+
+func anyInWorkflows(paths []string) bool {
+	return slices.ContainsFunc(paths, func(f string) bool { return strings.HasPrefix(f, workflowsDir) })
 }
 
 func byPath(entries []pins.TreeEntry) map[string]pins.TreeEntry {

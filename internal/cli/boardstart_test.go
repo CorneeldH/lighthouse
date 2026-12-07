@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,7 +70,7 @@ func TestBoardStartOpensTheForgeOfLighthouseToml(t *testing.T) {
 				"fieldValues": map[string]any{"nodes": []any{map[string]any{"optionId": "opt-todo", "name": "To do",
 					"field": map[string]any{"id": "FIELD_test"}}}}}}
 			o := newForgeOpener(func(string) string { return "" }, srv.URL())
-			o.ghToken = func() string { return tc.ghToken }
+			o.tokenFallback = func(context.Context, string, string) string { return tc.ghToken }
 			cmd := newBoardStartCommandWith(o)
 			cmd.SilenceUsage, cmd.SilenceErrors = true, true // as under the root command
 			var out, errOut bytes.Buffer

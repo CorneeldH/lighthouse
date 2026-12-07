@@ -1,9 +1,12 @@
 package agentaudit
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 )
 
 // installed is an installed_plugins.json (version 2) with one entry per plugin key.
@@ -16,7 +19,20 @@ func installed(entries map[string]string) string {
 }
 
 func userEntry(installPath string) string {
-	return `{"scope": "user", "installPath": "` + installPath + `", "version": "1.0.0"}`
+	return `{"scope": "user", "installPath": ` + fixturesetup.JSONString(installPath) + `, "version": "1.0.0"}`
+}
+
+func TestUserEntryQuotesThePath(t *testing.T) {
+	const path = `/tmp/a"b\c`
+	var entry struct {
+		InstallPath string `json:"installPath"`
+	}
+	if err := json.Unmarshal([]byte(userEntry(path)), &entry); err != nil {
+		t.Fatalf("userEntry is not valid JSON: %v", err)
+	}
+	if entry.InstallPath != path {
+		t.Errorf("installPath = %q, want %q", entry.InstallPath, path)
+	}
 }
 
 // pluginStatuses are the status rows of every plugin:* source.
@@ -94,14 +110,14 @@ func TestPluginProjectScopeFromWorktree(t *testing.T) {
 	writeFiles(t, home, map[string]string{
 		".claude/plugins/installed_plugins.json": installed(map[string]string{"p@m": `
   {"scope": "project", "projectPath": "/somewhere/else", "installPath": "/gone"},
-  {"scope": "project", "projectPath": "` + mainRoot + `", "installPath": "` + install + `"}`}),
+  {"scope": "project", "projectPath": ` + fixturesetup.JSONString(mainRoot) + `, "installPath": ` + fixturesetup.JSONString(install) + `}`}),
 		"plug/p/skills/ps/SKILL.md": "---\nname: ps\ndescription: abc\n---\n",
 		"plug/p/commands/go.md":     "---\ndescription: run it\n---\n",
 		"plug/p/agents/rev.md":      "---\nname: reviewer\ndescription: ab\n---\n",
 		"plug/p/hooks/guard.sh":     "#!/bin/sh\nexit 2\n",
 		"plug/p/hooks/hooks.json": `{"description": "x", "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
   {"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/hooks/guard.sh"},
-  {"type": "command", "command": "$CLAUDE_PLUGIN_ROOT/hooks/gone.sh"}
+  {"type": "command", "command": "\"$CLAUDE_PLUGIN_ROOT\"/hooks/gone.sh"}
 ]}]}}`,
 		"plug/p/.mcp.json": `{"mcpServers": {"pm": {"command": "x"}}}`,
 	})
@@ -124,7 +140,7 @@ func TestPluginProjectScopeFromWorktree(t *testing.T) {
 	})
 	assertRows(t, "hooks", hookRows(inv), []string{
 		`plugin:p PreToolUse "Bash" bash "${CLAUDE_PLUGIN_ROOT}"/hooks/guard.sh`,
-		`plugin:p PreToolUse "Bash" $CLAUDE_PLUGIN_ROOT/hooks/gone.sh`,
+		`plugin:p PreToolUse "Bash" "$CLAUDE_PLUGIN_ROOT"/hooks/gone.sh`,
 	})
 	if len(inv.Hooks) != 2 {
 		t.Fatalf("want 2 hooks, got %d", len(inv.Hooks))
@@ -145,7 +161,7 @@ func TestPluginScopeMismatch(t *testing.T) {
 	home, configDir := hostless(t)
 	root := tree(t, map[string]string{".claude/settings.json": `{"enabledPlugins": {"p@m": true}}`})
 	writeFiles(t, home, map[string]string{
-		".claude/plugins/installed_plugins.json": installed(map[string]string{"p@m": `{"scope": "local", "projectPath": "/other", "installPath": "` + home + `"}`}),
+		".claude/plugins/installed_plugins.json": installed(map[string]string{"p@m": `{"scope": "local", "projectPath": "/other", "installPath": ` + fixturesetup.JSONString(home) + `}`}),
 	})
 	inv, err := Collect(Env{Root: root, MainRoot: root, ConfigDir: configDir, ClaudeJSON: filepath.Join(home, ".claude.json"), Home: home})
 	if err != nil {
@@ -250,8 +266,8 @@ func TestPluginsRepoOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRows(t, "statuses", statusRows(inv), []string{
-		"lighthouse afwezig", "project ok", "lokaal afwezig", "gebruiker overgeslagen (--repo-only)",
-		"plugin:* overgeslagen (--repo-only)", "managed overgeslagen (--repo-only)",
+		"lighthouse absent", "project ok", "lokaal absent", "gebruiker skipped (--repo-only)",
+		"plugin:* skipped (--repo-only)", "managed skipped (--repo-only)",
 	})
 	assertRows(t, "skills", skillRows(inv), nil)
 }

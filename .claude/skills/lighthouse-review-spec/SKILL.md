@@ -141,7 +141,7 @@ Do not touch `config.toml` for that; the flag overrules the profile per call.
 `findings.schema.json` (next to this file) enforces the final answer through
 `codex exec --output-schema`. The schema starts with a free `review_markdown` field and only
 then the validated fields — that order is functional, not cosmetic: structured generation
-follows the schema order, so the reviewer first reasons freely and structures afterwards.
+follows the schema order, so the reviewer first writes its report freely and structures it afterwards.
 Format restrictions otherwise lower reasoning ability (arXiv:2408.02442), and for an
 adversarial reviewer that is exactly the wrong thing to economise on.
 
@@ -312,8 +312,8 @@ Miss one of these three rules and the pair is lost:
 
 - `git status --porcelain` is empty before the dispatch. Otherwise `blind` refuses. Between the
   dispatch and `blind` you write nothing in the worktree: no edit, no commit.
-- The prompt asks the Opus subagent to return only `DONE <path> model=<exact model ID from your
-  own system prompt>`: no findings, no count. Run no jq table and put no banner before `blind`.
+- The prompt asks the Opus subagent to return only `DONE <path> model=<your exact model ID>`: no
+  findings, no count. Run no jq table and put no banner before `blind`.
   The reported ID goes unchanged as `--shadow-model` into the record (step 5).
 - Do not read `pair.json`, the raw files or `round-1.codex.log` before `merge`. Of the Codex
   call read only the exit code.

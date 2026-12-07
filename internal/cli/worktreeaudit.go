@@ -19,7 +19,7 @@ import (
 
 func defaultWorktreeAuditEnv() worktreeaudit.Env {
 	o := newForgeOpener(os.Getenv, prbody.LoopbackAPIURL(os.Getenv(prbody.GitHubAPIURLEnv)))
-	o.ghToken = ghAuthToken
+	o.tokenFallback = forgeTokenFallback
 	return worktreeAuditEnvWith(o)
 }
 
@@ -70,6 +70,113 @@ func ownCwd() (string, error) {
 	return wd, nil
 }
 
+// auditFlags are the values of the worktree-audit flags that the run reads.
+type auditFlags struct {
+	sessions, origin, kpi bool
+	only, issue, repo     string
+}
+
+// parseAuditFlags checks that at most one view is chosen and reads --issue as the int Python would.
+func parseAuditFlags(cmd *cobra.Command, f auditFlags) (int, error) {
+	var chosen []string
+	for _, name := range auditViews {
+		if cmd.Flags().Changed(name) {
+			chosen = append(chosen, name)
+		}
+	}
+	if len(chosen) > 1 {
+		return 0, usageErr(fmt.Errorf("argument --%s: not allowed with argument --%s", chosen[1], chosen[0]))
+	}
+	nr := 0
+	if cmd.Flags().Changed("issue") {
+		var ok bool
+		if nr, ok = pyInt(f.issue); !ok {
+			return 0, usageErr(fmt.Errorf("argument --issue: invalid int value: '%s'", f.issue))
+		}
+	}
+	return nr, nil
+}
+
+// collectAudit gathers the rows; a Failure of the collection is printed and exits with its code.
+func collectAudit(cmd *cobra.Command, e worktreeaudit.Env, repo string) (*worktreeaudit.Audit, error) {
+	audit, err := worktreeaudit.Collect(cmd.Context(), e, repo)
+	if err == nil {
+		return audit, nil
+	}
+	var failure *worktreeaudit.Failure
+	if errors.As(err, &failure) {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), failure.Message)
+		return nil, &exitError{code: failure.Code, err: errSilent}
+	}
+	return nil, err
+}
+
+// printOnlyView is `--only <branch>`: exit 1 when the branch is not cleanable.
+func printOnlyView(cmd *cobra.Command, view worktreeaudit.View, rows []worktreeaudit.Row, only string) error {
+	cwd, err := ownCwd()
+	if err != nil {
+		return err
+	}
+	text, ok := view.Only(rows, only, cwd)
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), text); err != nil {
+		return err
+	}
+	if !ok {
+		return &exitError{code: 1, err: errSilent}
+	}
+	return nil
+}
+
+// printIssueView is `--issue <nr>`: exit 2 when the PR lookup failed.
+func printIssueView(cmd *cobra.Command, e worktreeaudit.Env, view worktreeaudit.View, audit *worktreeaudit.Audit, nr int) error {
+	cwd, err := ownCwd()
+	if err != nil {
+		return err
+	}
+	heads, ok := worktreeaudit.IssuePRHeads(cmd.Context(), e, audit.Repo, nr)
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), view.Issue(audit.Rows, nr, heads, ok, cwd)); err != nil {
+		return err
+	}
+	if !ok {
+		return &exitError{code: 2, err: errSilent}
+	}
+	return nil
+}
+
+// runWorktreeAudit is `worktree-audit`: flags, collection, then the one view that was chosen.
+func runWorktreeAudit(cmd *cobra.Command, env worktreeaudit.Env, f auditFlags) error {
+	nr, err := parseAuditFlags(cmd, f)
+	if err != nil {
+		return err
+	}
+	e := env
+	e.Stderr = cmd.ErrOrStderr()
+	if e.Home == "" {
+		e.Home, _ = os.UserHomeDir()
+	}
+	audit, err := collectAudit(cmd, e, f.repo)
+	if err != nil {
+		return err
+	}
+	view := worktreeaudit.View{Policy: audit.Policy, Alive: e.Alive, Root: audit.Root}
+	out := cmd.OutOrStdout()
+	switch {
+	case cmd.Flags().Changed("only"):
+		return printOnlyView(cmd, view, audit.Rows, f.only)
+	case cmd.Flags().Changed("issue"):
+		return printIssueView(cmd, e, view, audit, nr)
+	case f.sessions:
+		_, err = fmt.Fprint(out, view.Sessions(audit.Rows))
+	case f.origin:
+		_, err = fmt.Fprint(out, view.Origin(audit.Rows))
+	case f.kpi:
+		_, err = fmt.Fprint(out, view.KPI(audit.Rows))
+	default:
+		_, err = fmt.Fprint(out, view.Cleanup(audit.Rows))
+	}
+	return err
+}
+
 // newWorktreeAuditCommand is `lighthouse worktree-audit`, the port of worktree_audit.py. env starts
 // git, opens the forge, reads the config and measures pids; a test hands in a replay.
 func newWorktreeAuditCommand(env worktreeaudit.Env) *cobra.Command {
@@ -86,73 +193,7 @@ func newWorktreeAuditCommand(env worktreeaudit.Env) *cobra.Command {
 			"Exit: 0 ok (--only: cleanable) | 1 --only: not cleanable, or git cannot read the repo |\n" +
 			"2 wrong usage, a broken config, or --issue: the PR lookup failed.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var chosen []string
-			for _, name := range auditViews {
-				if cmd.Flags().Changed(name) {
-					chosen = append(chosen, name)
-				}
-			}
-			if len(chosen) > 1 {
-				return usageErr(fmt.Errorf("argument --%s: not allowed with argument --%s", chosen[1], chosen[0]))
-			}
-			nr := 0
-			if cmd.Flags().Changed("issue") {
-				var ok bool
-				if nr, ok = pyInt(issue); !ok {
-					return usageErr(fmt.Errorf("argument --issue: invalid int value: '%s'", issue))
-				}
-			}
-			e := env
-			e.Stderr = cmd.ErrOrStderr()
-			if e.Home == "" {
-				e.Home, _ = os.UserHomeDir()
-			}
-			audit, err := worktreeaudit.Collect(cmd.Context(), e, repo)
-			if err != nil {
-				var failure *worktreeaudit.Failure
-				if errors.As(err, &failure) {
-					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), failure.Message)
-					return &exitError{code: failure.Code, err: errSilent}
-				}
-				return err
-			}
-			view := worktreeaudit.View{Policy: audit.Policy, Alive: e.Alive, Root: audit.Root}
-			out := cmd.OutOrStdout()
-			switch {
-			case cmd.Flags().Changed("only"):
-				cwd, err := ownCwd()
-				if err != nil {
-					return err
-				}
-				text, ok := view.Only(audit.Rows, only, cwd)
-				if _, err := fmt.Fprint(out, text); err != nil {
-					return err
-				}
-				if !ok {
-					return &exitError{code: 1, err: errSilent}
-				}
-			case cmd.Flags().Changed("issue"):
-				cwd, err := ownCwd()
-				if err != nil {
-					return err
-				}
-				heads, ok := worktreeaudit.IssuePRHeads(cmd.Context(), e, audit.Repo, nr)
-				if _, err := fmt.Fprint(out, view.Issue(audit.Rows, nr, heads, ok, cwd)); err != nil {
-					return err
-				}
-				if !ok {
-					return &exitError{code: 2, err: errSilent}
-				}
-			case sessions:
-				_, err = fmt.Fprint(out, view.Sessions(audit.Rows))
-			case origin:
-				_, err = fmt.Fprint(out, view.Origin(audit.Rows))
-			case kpi:
-				_, err = fmt.Fprint(out, view.KPI(audit.Rows))
-			default:
-				_, err = fmt.Fprint(out, view.Cleanup(audit.Rows))
-			}
-			return err
+			return runWorktreeAudit(cmd, env, auditFlags{sessions: sessions, origin: origin, kpi: kpi, only: only, issue: issue, repo: repo})
 		},
 	})
 	cmd.Flags().BoolVar(&cleanup, "cleanup", false, "full table + command blocks (default)")

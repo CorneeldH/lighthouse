@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/packs"
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
@@ -176,7 +177,7 @@ func TestCollectAttributesSources(t *testing.T) {
 		".claude/settings.json":     `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/u.sh"}, {"type": "command", "command": ".claude/hooks/lighthouse/run.sh main-commit-gate"}]}]}}`,
 		".claude/hooks/u.sh":        "#!/bin/sh\n",
 		".claude/skills/c/SKILL.md": "---\ndescription: c-désc\n---\n",
-		".claude.json":              `{"mcpServers": {"u": {}}, "projects": {"` + mainRoot + `": {"mcpServers": {"l": {}}}}}`,
+		".claude.json":              `{"mcpServers": {"u": {}}, "projects": {` + fixturesetup.JSONString(mainRoot) + `: {"mcpServers": {"l": {}}}}}`,
 	})
 	env := Env{Root: root, MainRoot: mainRoot, ConfigDir: configDir, ClaudeJSON: filepath.Join(home, ".claude.json"), Home: home}
 	before := treeHash(t, root, home)
@@ -268,7 +269,7 @@ func TestCollectAbsentSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertRows(t, "statuses", statusRows(inv), []string{"lighthouse afwezig", "project afwezig", "lokaal afwezig", "gebruiker afwezig", "managed COULD NOT CHECK — managed settings are not read"})
+	assertRows(t, "statuses", statusRows(inv), []string{"lighthouse absent", "project absent", "lokaal absent", "gebruiker absent", "managed COULD NOT CHECK — managed settings are not read"})
 }
 
 func TestCollectMissingRoot(t *testing.T) {
@@ -379,15 +380,15 @@ func TestCollectRepoOnly(t *testing.T) {
 		".claude/settings.json":     `{"permissions": {"deny": ["Bash(x:*)"]}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo u"}]}]}}`,
 		".claude/skills/c/SKILL.md": "---\nname: c\ndescription: d\n---\n",
 		".claude/hooks/u.sh":        "#!/bin/sh\n",
-		".claude.json":              `{"mcpServers": {"u": {}}, "projects": {"` + root + `": {"mcpServers": {"l": {}}}}}`,
+		".claude.json":              `{"mcpServers": {"u": {}}, "projects": {` + fixturesetup.JSONString(root) + `: {"mcpServers": {"l": {}}}}}`,
 	})
 	inv, err := Collect(Env{Root: root, MainRoot: root, ConfigDir: configDir, ClaudeJSON: filepath.Join(home, ".claude.json"), Home: home, RepoOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertRows(t, "statuses", statusRows(inv), []string{
-		"lighthouse afwezig", "project afwezig", "lokaal ok", "gebruiker overgeslagen (--repo-only)",
-		"plugin:* overgeslagen (--repo-only)", "managed overgeslagen (--repo-only)",
+		"lighthouse absent", "project absent", "lokaal ok", "gebruiker skipped (--repo-only)",
+		"plugin:* skipped (--repo-only)", "managed skipped (--repo-only)",
 	})
 	assertRows(t, "permissions", permRows(inv), []string{"lokaal allow Bash(ls:*)"})
 	assertRows(t, "hooks", hookRows(inv), nil)

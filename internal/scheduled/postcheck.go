@@ -102,22 +102,15 @@ func postcheck(ctx context.Context, run workplace.Runner, job Job, env Env, v Ve
 		return resume(ctx, g, job, env, startSHA, branch, pushed)
 	}
 
-	// HEAD-guard: back on the run's branch, at the start, with the agent's work as changes.
-	if _, err := g.ok(ctx, "symbolic-ref", "HEAD", "refs/heads/"+branch); err != nil {
-		return PostcheckResult{}, err
-	}
-	if code, err := g.code(ctx, "reset", "--quiet", "--mixed", startSHA); err != nil {
-		return PostcheckResult{}, err
-	} else if code != 0 {
-		return failed("HEAD-guard: cannot reset to start %s (exit code %d)", startSHA, code), nil
+	if res, stop, err := g.headGuard(ctx, branch, startSHA); stop {
+		return res, err
 	}
 
 	if err := job.Cleanup(ctx, env, env.Dir); err != nil {
 		return failed("cleanup: %v", err), nil
 	}
-	paths, reason, err := g.contained(ctx, job, env.Dir)
-	if err != nil || reason != "" || len(paths) == 0 {
-		return PostcheckResult{Failure: reason}, err
+	if _, res, stop, err := g.containedPaths(ctx, job, env.Dir); stop {
+		return res, err
 	}
 	if err := job.Check(ctx, env, env.Dir); err != nil {
 		return failed("check: %v", err), nil
@@ -126,26 +119,13 @@ func postcheck(ctx context.Context, run workplace.Runner, job Job, env Env, v Ve
 		return failed("finish: %v", err), nil
 	}
 	// Finish writes files of its own; only the set validated after it is committed.
-	paths, reason, err = g.contained(ctx, job, env.Dir)
-	if err != nil || reason != "" || len(paths) == 0 {
-		return PostcheckResult{Failure: reason}, err
+	paths, res, stop, err := g.containedPaths(ctx, job, env.Dir)
+	if stop {
+		return res, err
 	}
-	if _, err := g.ok(ctx, append([]string{"add", "--"}, paths...)...); err != nil {
-		return PostcheckResult{}, err
-	}
-	tree, err := g.ok(ctx, "write-tree")
-	if err != nil {
-		return PostcheckResult{}, err
-	}
-	changes, err := g.diffTree(ctx, startSHA, tree)
-	if err != nil {
-		return PostcheckResult{}, err
-	}
-	if extra := difference(changePaths(changes), paths); len(extra) > 0 {
-		return failed("staged paths differ from the checked set: %s", showPaths(extra)), nil
-	}
-	if reason, err := g.verifyObjects(ctx, job, changes); err != nil || reason != "" {
-		return PostcheckResult{Failure: reason}, err
+	tree, res, stop, err := g.stageAndVerify(ctx, job, startSHA, paths)
+	if stop {
+		return res, err
 	}
 	commit, err := g.commit(ctx, branch, tree, startSHA, commitMessage(job, env))
 	if err != nil {
@@ -155,6 +135,54 @@ func postcheck(ctx context.Context, run workplace.Runner, job Job, env Env, v Ve
 		return PostcheckResult{}, fmt.Errorf("push %s: %w", branch, err)
 	}
 	return PostcheckResult{Changed: true, Commit: commit}, nil
+}
+
+// headGuard puts HEAD back on the run's branch, at the start, with the agent's work as changes.
+// stop reports that postcheck must return res and err as they are; a clean pass has stop false.
+func (g gitIn) headGuard(ctx context.Context, branch, startSHA string) (res PostcheckResult, stop bool, err error) {
+	if _, err := g.ok(ctx, "symbolic-ref", "HEAD", "refs/heads/"+branch); err != nil {
+		return PostcheckResult{}, true, err
+	}
+	if code, err := g.code(ctx, "reset", "--quiet", "--mixed", startSHA); err != nil {
+		return PostcheckResult{}, true, err
+	} else if code != 0 {
+		return failed("HEAD-guard: cannot reset to start %s (exit code %d)", startSHA, code), true, nil
+	}
+	return PostcheckResult{}, false, nil
+}
+
+// containedPaths runs the containment of the job on dir. stop reports that postcheck must return
+// res and err as they are: an error, a failure, or nothing to commit (err nil, Failure empty).
+func (g gitIn) containedPaths(ctx context.Context, job Job, dir string) (paths []string, res PostcheckResult, stop bool, err error) {
+	paths, reason, err := g.contained(ctx, job, dir)
+	if err != nil || reason != "" || len(paths) == 0 {
+		return nil, PostcheckResult{Failure: reason}, true, err
+	}
+	return paths, PostcheckResult{}, false, nil
+}
+
+// stageAndVerify stages paths and checks the resulting tree against start: only the checked set
+// may differ, and the objects must pass the object check and the secret scan. It returns the tree
+// to commit; stop reports that postcheck must return res and err as they are.
+func (g gitIn) stageAndVerify(ctx context.Context, job Job, startSHA string, paths []string) (tree string, res PostcheckResult, stop bool, err error) {
+	if _, err := g.ok(ctx, append([]string{"add", "--"}, paths...)...); err != nil {
+		return "", PostcheckResult{}, true, err
+	}
+	tree, err = g.ok(ctx, "write-tree")
+	if err != nil {
+		return "", PostcheckResult{}, true, err
+	}
+	changes, err := g.diffTree(ctx, startSHA, tree)
+	if err != nil {
+		return "", PostcheckResult{}, true, err
+	}
+	if extra := difference(changePaths(changes), paths); len(extra) > 0 {
+		return "", failed("staged paths differ from the checked set: %s", showPaths(extra)), true, nil
+	}
+	if reason, err := g.verifyObjects(ctx, job, changes); err != nil || reason != "" {
+		return "", PostcheckResult{Failure: reason}, true, err
+	}
+	return tree, PostcheckResult{}, false, nil
 }
 
 // resume handles a branch that is already on origin, at pushed. Only the commit Postcheck makes

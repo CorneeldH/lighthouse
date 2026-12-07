@@ -10,7 +10,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/packs"
 )
 
-// The parts --only selects; Bronnen is always shown, so a COULD NOT CHECK is never silent.
+// The parts --only selects; Sources is always shown, so a COULD NOT CHECK is never silent.
 const (
 	PartInventory = "inventory"
 	PartConflicts = "conflicts"
@@ -25,7 +25,7 @@ var Parts = []string{PartInventory, PartConflicts, PartOverlap, PartSurface}
 const SummaryTop = 5
 
 // Hint is the last line of Summary.
-const Hint = "Draai /lighthouse-audit-agent-config voor een oordeel over de kandidaten."
+const Hint = "Run /lighthouse-audit-agent-config for a judgment on the candidates."
 
 // Options steer one run: which parts, how strict, which finding keys to ignore, and the
 // largest posts and the description maximum of the surface (see internal/cli/agentaudit.go).
@@ -81,10 +81,10 @@ func (r *result) render(o Options, out io.Writer) {
 	w := &report{out: out}
 	w.sources(r.statuses)
 	if o.shows(PartConflicts) {
-		w.findings("Conflicten", r.conflicts)
+		w.findings("Conflicts", r.conflicts)
 	}
 	if o.shows(PartOverlap) {
-		w.findings("Overlap, kandidaten", r.overlap)
+		w.findings("Overlap candidates", r.overlap)
 	}
 	w.stale(slices.DeleteFunc(slices.Clone(r.stale), func(key string) bool { return !o.shows(keyPart(key)) }))
 	if o.shows(PartSurface) {

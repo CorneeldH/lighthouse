@@ -24,6 +24,17 @@ const PRIORITIES = {
   ],
   runs: [],
 }
+// Issue 3 carries blocked_external: without a relation it shows in the Blocked external block.
+const WITH_EXT = {
+  ...PRIORITIES,
+  repos: [
+    {
+      ...PRIORITIES.repos[0],
+      issues: PRIORITIES.repos[0].issues.map((i) => (i.number === 3 ? { ...i, labels: ['blocked_external'] } : i)),
+    },
+    PRIORITIES.repos[1],
+  ],
+}
 
 function stub(priorities: () => Promise<Response>) {
   vi.stubGlobal(
@@ -77,9 +88,16 @@ describe('PrioritiesTab', () => {
     stub(() => json(PRIORITIES))
     renderTab()
     await screen.findByRole('button', { name: 'a/x' })
-    expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('3')
+    expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('2')
     expect(screen.getByRole('button', { name: /^Milestones/ }).textContent).toContain('1')
     expect(screen.getByRole('button', { name: /Backlog/ }).textContent).toContain('1')
+  })
+
+  it('counts a blocked_external issue without a relation in Dependencies', async () => {
+    stub(() => json(WITH_EXT))
+    renderTab()
+    await screen.findByRole('button', { name: 'a/x' })
+    expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('3')
   })
 
   it('a chip toggle filters the counts and survives a remount through the prefs', async () => {
@@ -151,8 +169,9 @@ describe('PrioritiesTab', () => {
   })
 
   describe('legend and colours', () => {
+    // blocked_external keeps an issue without a relation on the Dependencies tab, in its block.
     const iss = (n: number, ms: { number: number; title: string } | null) => ({
-      number: n, title: `t${n}`, url: `u${n}`, status: 'To do', labels: [], open_question: false, blocked_by: null,
+      number: n, title: `t${n}`, url: `u${n}`, status: 'To do', labels: ['blocked_external'], open_question: false, blocked_by: null,
       ...(ms ? { milestone: { ...ms, state: 'open', url: `https://forge/m${ms.number}` } } : {}),
     })
     const ms = (number: number, title: string) => ({ number, title, description: '', done: 0, open: 1, url: `https://forge/m${number}`, closed: [] })
@@ -262,12 +281,19 @@ describe('PrioritiesTab', () => {
     })
 
     it('adds a grey Without milestone item once issues without a milestone are in view', async () => {
-      stub(() => json(PRIORITIES))
+      stub(() => json(WITH_EXT))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
       expect(swatches().at(-1)).toEqual(['Without milestone', 'var(--lh-grey)'])
       fireEvent.click(screen.getByRole('button', { name: /^Milestones/ }))
       expect(milestones().queryByText('Without milestone')).toBeNull()
+    })
+
+    it('leaves Without milestone out of the Dependencies legend when only a hidden loose issue lacks one', async () => {
+      stub(() => json(PRIORITIES))
+      renderTab()
+      await screen.findByRole('button', { name: 'a/x' })
+      expect(swatches().map(([label]) => label)).not.toContain('Without milestone')
     })
 
     it('a shaping milestone keeps its dotted bar border and gets no legend item', async () => {

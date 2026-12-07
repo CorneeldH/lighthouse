@@ -27,6 +27,8 @@ func TestPyLexErrors(t *testing.T) {
 		{"backslash at EOF", "x = 1 \\", "unexpected EOF while parsing"},
 		{"backslash-newline at EOF", "x = 1\n\\\n", "unexpected EOF while parsing"},
 		{"character after a continuation", "x = 1 \\ y\n", "unexpected character after line continuation character"},
+		{"an unclosed \\N{ in an f-string runs to its end", "x = f\"\\N{abc\n", "unterminated f-string literal"},
+		{"a format spec that meets the closing quote", "x = f\"{x:abc\"\n", "unterminated f-string literal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -189,6 +191,26 @@ func TestScanPythonUnits(t *testing.T) {
 			[]string{"1 name x", "3 name y"},
 		},
 		{
+			"a def without a name stores nothing",
+			"async def (x): pass\n",
+			[]string{},
+		},
+		{
+			"a match whose colon does not end the line is no statement",
+			"match x: y = 1\n",
+			[]string{},
+		},
+		{
+			"a case header that assigns is a statement",
+			"case a, b = c: d = 1\n",
+			[]string{"1 name b"},
+		},
+		{
+			"every single-character escape in a docstring",
+			"\"\"\"\\a\\b\\f\\n\\r\\t\\v\\x4g\\'\\\"\\\\z\"\"\"\n",
+			[]string{"1 docstring \"\\a\\b\" body \"\\a\\b\\f\\n\\\\x4g'\\\"\\\\z\""},
+		},
+		{
 			"comment blocks; a hash in a string is no comment",
 			"s = '# no'  # een\n# twee\n\n# drie\n",
 			[]string{"1 comment \"een\" body \"een\\ntwee\"", "1 name s", "4 comment \"drie\" body \"drie\""},
@@ -211,6 +233,52 @@ func TestScanPythonUnits(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The token stream at the edges of next and fstringText: a comment at the end of the
+// source, a blank last line, and \N{...} in an f-string, which a raw f-string does not know.
+func TestPyLexTokenEdges(t *testing.T) {
+	tok := func(kind pyKind, text string, line, depth int) pyToken {
+		return pyToken{kind: kind, text: text, line: line, endLine: line, depth: depth}
+	}
+	field := []pyToken{tok(pyOp, "{", 1, 0), tok(pyName, "y", 1, 1), tok(pyOp, "}", 1, 0)}
+	tests := []struct {
+		name string
+		src  string
+		want []pyToken
+	}{
+		{
+			"a comment without a final line break",
+			"x = 1  # c",
+			[]pyToken{tok(pyName, "x", 1, 0), tok(pyOp, "=", 1, 0), tok(pyNumber, "1", 1, 0), tok(pyComment, "# c", 1, 0), tok(pyNewline, "", 1, 0), tok(pyEOF, "", 1, 0)},
+		},
+		{
+			"a last line of only blanks",
+			"x = 1\n   ",
+			[]pyToken{tok(pyName, "x", 1, 0), tok(pyOp, "=", 1, 0), tok(pyNumber, "1", 1, 0), tok(pyNewline, "\n", 1, 0), tok(pyEOF, "", 2, 0)},
+		},
+		{
+			"a named escape is text in an f-string",
+			"x = f\"\\N{DASH} {y}\"\n",
+			append(append([]pyToken{tok(pyName, "x", 1, 0), tok(pyOp, "=", 1, 0), tok(pyFstr, "f\"", 1, 0)}, field...), tok(pyNewline, "\n", 1, 0), tok(pyEOF, "", 2, 0)),
+		},
+		{
+			"a raw f-string has no named escape",
+			"x = rf\"\\N{y}\"\n",
+			append(append([]pyToken{tok(pyName, "x", 1, 0), tok(pyOp, "=", 1, 0), tok(pyFstr, "rf\"", 1, 0)}, field...), tok(pyNewline, "\n", 1, 0), tok(pyEOF, "", 2, 0)),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := pyLex(tt.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
 	}
