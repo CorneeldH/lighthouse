@@ -169,10 +169,6 @@ func runPackHook(t *testing.T, bin, repo, command string, payload any, env []str
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
-	if strings.Contains(stderr.String(), "unexpected EOF") {
-		// #578 diagnostic, remove with the fix: what the shell was handed.
-		t.Logf("DIAG #578 command=%q dir=%q path=%q args=%q", command, cmd.Dir, cmd.Path, cmd.Args)
-	}
 	if exit, ok := err.(*exec.ExitError); ok {
 		return exit.ExitCode(), stdout.String(), stderr.String()
 	}
