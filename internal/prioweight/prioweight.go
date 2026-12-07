@@ -42,11 +42,29 @@ func Factors(ranks map[int]int) map[int]int {
 // a cycle is condensed to one group whose members wait on each other at
 // distance 1.
 func Compute(issues []Issue, factors map[int]int) map[int]int {
+	waiters := waitersOf(issues)
+	comp, ncomp := scc(waiters)
+	members := make([][]int, ncomp)
+	for i, c := range comp {
+		members[c] = append(members[c], i)
+	}
+	longest := longestDistances(componentEdges(waiters, comp, ncomp))
+
+	factor := func(i int) int { return factors[issues[i].Milestone] }
+	out := make(map[int]int, len(issues))
+	for i, is := range issues {
+		out[is.Number] = weightOf(i, comp, members, longest, factor)
+	}
+	return out
+}
+
+// waitersOf returns, per issue index, the indexes of the issues that wait on it (the
+// reverse graph), without duplicates, self references or blockers outside issues.
+func waitersOf(issues []Issue) [][]int {
 	index := make(map[int]int, len(issues))
 	for i, is := range issues {
 		index[is.Number] = i
 	}
-	// waiters[b] = issues that wait on b (reverse graph), without duplicates.
 	waiters := make([][]int, len(issues))
 	seen := make(map[[2]int]bool)
 	for i, is := range issues {
@@ -59,13 +77,11 @@ func Compute(issues []Issue, factors map[int]int) map[int]int {
 			waiters[j] = append(waiters[j], i)
 		}
 	}
+	return waiters
+}
 
-	comp, ncomp := scc(waiters)
-	members := make([][]int, ncomp)
-	for i, c := range comp {
-		members[c] = append(members[c], i)
-	}
-	// Edges between components.
+// componentEdges returns, per component, the components that wait on it.
+func componentEdges(waiters [][]int, comp []int, ncomp int) []map[int]bool {
 	next := make([]map[int]bool, ncomp)
 	for c := range next {
 		next[c] = map[int]bool{}
@@ -77,8 +93,13 @@ func Compute(issues []Issue, factors map[int]int) map[int]int {
 			}
 		}
 	}
-	// dist[c][d] = longest distance in steps from component c to d over the DAG.
-	dist := make([]map[int]int, ncomp)
+	return next
+}
+
+// longestDistances returns a function that gives, per component c, the longest distance in
+// steps from c to every component reachable over the DAG next.
+func longestDistances(next []map[int]bool) func(c int) map[int]int {
+	dist := make([]map[int]int, len(next))
 	var longest func(c int) map[int]int
 	longest = func(c int) map[int]int {
 		if dist[c] != nil {
@@ -86,36 +107,32 @@ func Compute(issues []Issue, factors map[int]int) map[int]int {
 		}
 		m := map[int]int{}
 		for e := range next[c] {
-			if m[e] < 1 {
-				m[e] = 1
-			}
+			m[e] = max(m[e], 1)
 			for d, k := range longest(e) {
-				if m[d] < k+1 {
-					m[d] = k + 1
-				}
+				m[d] = max(m[d], k+1)
 			}
 		}
 		dist[c] = m
 		return m
 	}
+	return longest
+}
 
-	factor := func(i int) int { return factors[issues[i].Milestone] }
-	out := make(map[int]int, len(issues))
-	for i, is := range issues {
-		w := factor(i)
-		for _, m := range members[comp[i]] {
-			if m != i {
-				w += factor(m)
-			}
+// weightOf is the weight of issue i: its own factor, the factors of the other members of its
+// cycle, and for every waiting component the factor of each member times 2^(k-1).
+func weightOf(i int, comp []int, members [][]int, longest func(int) map[int]int, factor func(int) int) int {
+	w := factor(i)
+	for _, m := range members[comp[i]] {
+		if m != i {
+			w += factor(m)
 		}
-		for d, k := range longest(comp[i]) {
-			for _, m := range members[d] {
-				w += factor(m) << (k - 1)
-			}
-		}
-		out[is.Number] = w
 	}
-	return out
+	for d, k := range longest(comp[i]) {
+		for _, m := range members[d] {
+			w += factor(m) << (k - 1)
+		}
+	}
+	return w
 }
 
 // scc labels the strongly connected components of the graph (Tarjan) and

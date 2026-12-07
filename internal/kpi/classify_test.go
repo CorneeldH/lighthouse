@@ -21,29 +21,6 @@ var knownDivergence = map[string]any{
 	"fix_pr\x00fix ١٢٣": false,
 }
 
-// classifiers maps a fixture "fn" to the Go function it checks.
-var classifiers = map[string]func(hr headingRes, input string) any{
-	"pickup":           func(_ headingRes, in string) any { return isPickup(in) },
-	"fix_pr":           func(_ headingRes, in string) any { return isFixRequest(in) },
-	"names_skill":      func(_ headingRes, in string) any { return namesASkill(in) },
-	"has_issue_number": func(_ headingRes, in string) any { return hasIssueNumber(in) },
-	"mutating":         func(_ headingRes, in string) any { return isMutating("Bash", map[string]any{"command": in}) },
-	"diagnostic":       func(_ headingRes, in string) any { return isDiagnostic("Bash", map[string]any{"command": in}) },
-	"gate": func(hr headingRes, in string) any {
-		if g, ok := hr.gate(in); ok {
-			return float64(g)
-		}
-		return nil
-	},
-	"subgate": func(hr headingRes, in string) any {
-		if sg, ok := hr.subgate(in); ok {
-			return sg
-		}
-		return nil
-	},
-	"skip_reason": func(hr headingRes, in string) any { return hr.skipReasonOK(in) },
-}
-
 func TestClassifyParity(t *testing.T) {
 	fixtures, err := filepath.Abs("../../tests/pack/fixtures/kpi")
 	if err != nil {
@@ -68,12 +45,11 @@ func TestClassifyParity(t *testing.T) {
 	}
 	exempt := 0
 	for _, r := range rows {
-		fn, ok := classifiers[r.Fn]
+		got, ok := classifyGot(hr, r)
 		if !ok {
 			t.Errorf("unknown fn %q (from %s)", r.Fn, r.From)
 			continue
 		}
-		got := fn(hr, r.Input)
 		want := r.Want
 		if v, ok := knownDivergence[r.Fn+"\x00"+r.Input]; ok {
 			if r.Want != true {
@@ -88,6 +64,77 @@ func TestClassifyParity(t *testing.T) {
 	}
 	if exempt != len(knownDivergence) {
 		t.Errorf("%d of %d known divergences found in classify.json", exempt, len(knownDivergence))
+	}
+}
+
+// classifyGot is what Go answers for one fixture row; ok is false for an unknown fn.
+func classifyGot(hr headingRes, r classifyRow) (got any, ok bool) {
+	bash := func(cmd string) map[string]any { return map[string]any{"command": cmd} }
+	switch r.Fn {
+	case "pickup":
+		return isPickup(r.Input), true
+	case "fix_pr":
+		return isFixRequest(r.Input), true
+	case "names_skill":
+		return namesASkill(r.Input), true
+	case "has_issue_number":
+		return hasIssueNumber(r.Input), true
+	case "mutating":
+		return isMutating("Bash", bash(r.Input)), true
+	case "diagnostic":
+		return isDiagnostic("Bash", bash(r.Input)), true
+	case "gate":
+		if g, found := hr.gate(r.Input); found {
+			return float64(g), true
+		}
+		return nil, true
+	case "subgate":
+		if sg, found := hr.subgate(r.Input); found {
+			return sg, true
+		}
+		return nil, true
+	case "skip_reason":
+		return hr.skipReasonOK(r.Input), true
+	}
+	return nil, false
+}
+
+func TestNamesASkillEdges(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{"", false},
+		{"/", false},
+		{"/foo", true},
+		{"/foo bar", true},
+		{"x /foo", true},
+		{"a/foo", false},
+		{"1/foo", false},
+		{"_/foo", false},
+		{"//foo", false},
+		{"/Foo", false},
+		{"/{foo", false},
+		{"/1a", false},
+		{"/-a", false},
+		{"/foo/", false},
+		{"/foo/bar", false},
+		{"/foo_", false},
+		{"/fooé", false},
+		{"/a-b/", true},
+		{"/ab/", false},
+		{"/foo:bar", true},
+		{"/foo:bar/", true},
+		{"/foo:", true},
+		{"/foo:/", true},
+		{"/foo.", true},
+		{"/foo-bar baz", true},
+		{"/a/b /c", true},
+	}
+	for _, c := range cases {
+		if got := namesASkill(c.text); got != c.want {
+			t.Errorf("namesASkill(%q) = %v, want %v", c.text, got, c.want)
+		}
 	}
 }
 

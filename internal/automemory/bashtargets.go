@@ -21,85 +21,124 @@ type token struct {
 
 var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
+// tokenizer is the state of one tokenize call: a method per character class
+// advances i over the rune that class consumes.
+type tokenizer struct {
+	rs     []rune
+	i      int
+	toks   []token
+	buf    strings.Builder
+	have   bool // buf holds a word, possibly empty because of quotes
+	quoted bool // part of the current word was quoted
+}
+
 // tokenize splits a shell command into words, separators and redirect
 // operators. Quotes are removed; their content stays one word.
 func tokenize(s string) []token {
-	var (
-		toks   []token
-		buf    strings.Builder
-		have   bool // buf holds a word, possibly empty because of quotes
-		quoted bool // part of the current word was quoted
-	)
-	flush := func() {
-		if have {
-			toks = append(toks, token{tokWord, buf.String()})
-		}
-		buf.Reset()
-		have, quoted = false, false
+	t := &tokenizer{rs: []rune(s)}
+	for ; t.i < len(t.rs); t.i++ {
+		t.step(t.rs[t.i])
 	}
-	rs := []rune(s)
-	for i := 0; i < len(rs); i++ {
-		c := rs[i]
-		switch c {
-		case '\'', '"':
-			have, quoted = true, true
-			j := i + 1
-			for j < len(rs) && rs[j] != c {
-				buf.WriteRune(rs[j])
-				j++
-			}
-			i = j
-		case ' ', '\t', '\r':
-			flush()
-		case '\n', ';', '|':
-			flush()
-			if c == '|' && i+1 < len(rs) && rs[i+1] == '|' {
-				i++
-			}
-			toks = append(toks, token{tokSep, string(c)})
-		case '&':
-			if !have && i+1 < len(rs) && rs[i+1] == '>' {
-				op := "&>"
-				i++
-				if i+1 < len(rs) && rs[i+1] == '>' {
-					op = "&>>"
-					i++
-				}
-				toks = append(toks, token{tokRedirect, op})
-				continue
-			}
-			flush()
-			if i+1 < len(rs) && rs[i+1] == '&' {
-				i++
-			}
-			toks = append(toks, token{tokSep, "&"})
-		case '>':
-			op := ">"
-			if have && !quoted && buf.String() == "2" {
-				op = "2>"
-				buf.Reset()
-				have = false
-			} else {
-				flush()
-			}
-			if i+1 < len(rs) && rs[i+1] == '>' {
-				op += ">"
-				i++
-			}
-			toks = append(toks, token{tokRedirect, op})
-			// "&1" after an operator is a descriptor, not a background marker.
-			if i+1 < len(rs) && rs[i+1] == '&' {
-				i++
-				buf.WriteRune('&')
-				have = true
-			}
-		default:
-			have = true
-			buf.WriteRune(c)
-		}
+	t.flush()
+	return t.toks
+}
+
+// step handles the rune c at t.i according to its class.
+func (t *tokenizer) step(c rune) {
+	switch c {
+	case '\'', '"':
+		t.quote(c)
+	case ' ', '\t', '\r':
+		t.flush()
+	case '\n', ';', '|':
+		t.separator(c)
+	case '&':
+		t.ampersand()
+	case '>':
+		t.redirect()
+	default:
+		t.have = true
+		t.buf.WriteRune(c)
 	}
-	flush()
-	return toks
+}
+
+// next reports whether the rune after t.i is r.
+func (t *tokenizer) next(r rune) bool {
+	return t.i+1 < len(t.rs) && t.rs[t.i+1] == r
+}
+
+func (t *tokenizer) flush() {
+	if t.have {
+		t.toks = append(t.toks, token{tokWord, t.buf.String()})
+	}
+	t.buf.Reset()
+	t.have, t.quoted = false, false
+}
+
+// quote copies a quoted run into the current word; t.i ends on the closing
+// quote, or past the end when it is missing.
+func (t *tokenizer) quote(q rune) {
+	t.have, t.quoted = true, true
+	j := t.i + 1
+	for j < len(t.rs) && t.rs[j] != q {
+		t.buf.WriteRune(t.rs[j])
+		j++
+	}
+	t.i = j
+}
+
+// separator ends the word with a newline, semicolon or pipe; "||" is one
+// separator.
+func (t *tokenizer) separator(c rune) {
+	t.flush()
+	if c == '|' && t.next('|') {
+		t.i++
+	}
+	t.toks = append(t.toks, token{tokSep, string(c)})
+}
+
+// ampersand reads "&>" and "&>>" at the start of a word as redirects, and
+// any other "&" or "&&" as a separator.
+func (t *tokenizer) ampersand() {
+	if !t.have && t.next('>') {
+		op := "&>"
+		t.i++
+		if t.next('>') {
+			op = "&>>"
+			t.i++
+		}
+		t.toks = append(t.toks, token{tokRedirect, op})
+		return
+	}
+	t.flush()
+	if t.next('&') {
+		t.i++
+	}
+	t.toks = append(t.toks, token{tokSep, "&"})
+}
+
+// redirect reads ">", ">>", "2>" and "2>>"; a "&" right after the operator
+// starts the next word as a descriptor.
+func (t *tokenizer) redirect() {
+	op := ">"
+	if t.have && !t.quoted && t.buf.String() == "2" {
+		op = "2>"
+		t.buf.Reset()
+		t.have = false
+	} else {
+		t.flush()
+	}
+	if t.next('>') {
+		op += ">"
+		t.i++
+	}
+	t.toks = append(t.toks, token{tokRedirect, op})
+	// "&1" after an operator is a descriptor, not a background marker.
+	if t.next('&') {
+		t.i++
+		t.buf.WriteRune('&')
+		t.have = true
+	}
 }
 
 // WriteTargets returns the words of command that it writes to: redirect

@@ -173,6 +173,59 @@ func DefaultDispatch() Dispatch {
 	return d
 }
 
+// rawDispatch is the [dispatch] table of host.toml as decoded: a pointer marks a key that may be
+// absent, so absence keeps the default.
+type rawDispatch struct {
+	Repos             []string `toml:"repos"`
+	Slots             *int     `toml:"slots"`
+	MaxSoftware       *int     `toml:"max_software"`
+	MinMemAvailableGB *int     `toml:"min_mem_available_gb"`
+	ReservePerRunGB   *int     `toml:"reserve_per_run_gb"`
+	Night             *string  `toml:"night"`
+	MaxRuntime        *string  `toml:"max_runtime"`
+	MaxWait           *string  `toml:"max_wait"`
+	AnswerPermissions []string `toml:"answer_permissions"`
+	TranscriptURL     *string  `toml:"transcript_url"`
+	Workplace         *string  `toml:"workplace"`
+	Forge             struct {
+		URL        *string `toml:"url"`
+		WebURL     *string `toml:"web_url"`
+		TokenFile  *string `toml:"token_file"`
+		UnitPrefix *string `toml:"unit_prefix"`
+	} `toml:"forge"`
+	Profiles map[string]Profile `toml:"profiles"`
+	Nodes    map[string]rawNode `toml:"nodes"`
+
+	WorkflowPush *rawWorkflowPush `toml:"workflow_push"`
+}
+
+// rawNode is one [dispatch.nodes.<name>] table as decoded.
+type rawNode struct {
+	NodeID *string `toml:"node_id"`
+	Slots  *int    `toml:"slots"`
+
+	ServeURL       *string `toml:"serve_url"`
+	ServeTokenFile *string `toml:"serve_token_file"`
+}
+
+// rawWorkflowPush is the [dispatch.workflow_push] table as decoded.
+type rawWorkflowPush struct {
+	TokenFile *string `toml:"token_file"`
+	Review    *string `toml:"review"`
+	Timeout   *string `toml:"timeout"`
+	Reviewers []struct {
+		Topic   string   `toml:"topic"`
+		Command []string `toml:"command"`
+		Binds   []string `toml:"binds"`
+		Env     []string `toml:"env"`
+	} `toml:"reviewers"`
+	Intent *struct {
+		Command []string `toml:"command"`
+		Binds   []string `toml:"binds"`
+		Env     []string `toml:"env"`
+	} `toml:"intent"`
+}
+
 // LoadDispatch reads [dispatch], [dispatch.forge] and [dispatch.profiles.<name>] of the
 // host.toml at path. A missing file, an empty path or a missing key gives the default.
 // Unlike usage.LoadConfig an invalid value or an unknown key under dispatch is an error naming
@@ -183,49 +236,7 @@ func LoadDispatch(path string) (Dispatch, error) {
 		return d, nil
 	}
 	var raw struct {
-		Dispatch struct {
-			Repos             []string `toml:"repos"`
-			Slots             *int     `toml:"slots"`
-			MaxSoftware       *int     `toml:"max_software"`
-			MinMemAvailableGB *int     `toml:"min_mem_available_gb"`
-			ReservePerRunGB   *int     `toml:"reserve_per_run_gb"`
-			Night             *string  `toml:"night"`
-			MaxRuntime        *string  `toml:"max_runtime"`
-			MaxWait           *string  `toml:"max_wait"`
-			AnswerPermissions []string `toml:"answer_permissions"`
-			TranscriptURL     *string  `toml:"transcript_url"`
-			Workplace         *string  `toml:"workplace"`
-			Forge             struct {
-				URL        *string `toml:"url"`
-				WebURL     *string `toml:"web_url"`
-				TokenFile  *string `toml:"token_file"`
-				UnitPrefix *string `toml:"unit_prefix"`
-			} `toml:"forge"`
-			Profiles map[string]Profile `toml:"profiles"`
-			Nodes    map[string]struct {
-				NodeID *string `toml:"node_id"`
-				Slots  *int    `toml:"slots"`
-
-				ServeURL       *string `toml:"serve_url"`
-				ServeTokenFile *string `toml:"serve_token_file"`
-			} `toml:"nodes"`
-			WorkflowPush *struct {
-				TokenFile *string `toml:"token_file"`
-				Review    *string `toml:"review"`
-				Timeout   *string `toml:"timeout"`
-				Reviewers []struct {
-					Topic   string   `toml:"topic"`
-					Command []string `toml:"command"`
-					Binds   []string `toml:"binds"`
-					Env     []string `toml:"env"`
-				} `toml:"reviewers"`
-				Intent *struct {
-					Command []string `toml:"command"`
-					Binds   []string `toml:"binds"`
-					Env     []string `toml:"env"`
-				} `toml:"intent"`
-			} `toml:"workflow_push"`
-		} `toml:"dispatch"`
+		Dispatch rawDispatch `toml:"dispatch"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
 	if err != nil {
@@ -239,139 +250,209 @@ func LoadDispatch(path string) (Dispatch, error) {
 			return DefaultDispatch(), fmt.Errorf("%s: unknown key in %s", key, path)
 		}
 	}
-	r := raw.Dispatch
+	if err := applyDispatch(&d, raw.Dispatch); err != nil {
+		return DefaultDispatch(), err
+	}
+	return d, nil
+}
+
+// applyDispatch lays r over d section by section, in the order the sections are checked: the
+// first error is the one LoadDispatch reports.
+func applyDispatch(d *Dispatch, r rawDispatch) error {
+	steps := []func(*Dispatch, rawDispatch) error{
+		loadRepos, loadWorkplace, loadLimits, loadNight, loadDurations, loadAnswerPermissions,
+		loadTranscriptURL, loadForge, loadNodes, loadProfiles, loadWorkflowPush,
+	}
+	for _, step := range steps {
+		if err := step(d, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func loadRepos(d *Dispatch, r rawDispatch) error {
 	for _, repo := range r.Repos {
 		if !filepath.IsAbs(repo) {
-			return DefaultDispatch(), fmt.Errorf("dispatch.repos: %q is not an absolute path", repo)
+			return fmt.Errorf("dispatch.repos: %q is not an absolute path", repo)
 		}
 	}
 	d.Repos = r.Repos
-	if r.Workplace != nil {
-		switch *r.Workplace {
-		case WorkplaceKennForge, WorkplaceLocal:
-			d.Workplace = *r.Workplace
-		default:
-			return DefaultDispatch(), fmt.Errorf("dispatch.workplace: %q is neither %q nor %q", *r.Workplace, WorkplaceKennForge, WorkplaceLocal)
-		}
+	return nil
+}
+
+func loadWorkplace(d *Dispatch, r rawDispatch) error {
+	if r.Workplace == nil {
+		return nil
 	}
+	switch *r.Workplace {
+	case WorkplaceKennForge, WorkplaceLocal:
+		d.Workplace = *r.Workplace
+		return nil
+	}
+	return fmt.Errorf("dispatch.workplace: %q is neither %q nor %q", *r.Workplace, WorkplaceKennForge, WorkplaceLocal)
+}
+
+func loadLimits(d *Dispatch, r rawDispatch) error {
 	if err := setMin1("dispatch.slots", r.Slots, &d.Slots); err != nil {
-		return DefaultDispatch(), err
+		return err
 	}
 	if err := setMin1("dispatch.max_software", r.MaxSoftware, &d.MaxSoftware); err != nil {
-		return DefaultDispatch(), err
+		return err
 	}
 	if err := setNonNegative("dispatch.min_mem_available_gb", r.MinMemAvailableGB, &d.MinMemAvailableGB); err != nil {
-		return DefaultDispatch(), err
+		return err
 	}
-	if err := setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB); err != nil {
-		return DefaultDispatch(), err
+	return setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB)
+}
+
+func loadNight(d *Dispatch, r rawDispatch) error {
+	if r.Night == nil {
+		return nil
 	}
-	if r.Night != nil {
-		if !validNight(*r.Night) {
-			return DefaultDispatch(), fmt.Errorf("dispatch.night: %q is not HH:MM-HH:MM", *r.Night)
-		}
-		d.Night = *r.Night
+	if !validNight(*r.Night) {
+		return fmt.Errorf("dispatch.night: %q is not HH:MM-HH:MM", *r.Night)
 	}
+	d.Night = *r.Night
+	return nil
+}
+
+func loadDurations(d *Dispatch, r rawDispatch) error {
 	if err := setDuration("dispatch.max_runtime", r.MaxRuntime, &d.MaxRuntime); err != nil {
-		return DefaultDispatch(), err
+		return err
 	}
-	if err := setDuration("dispatch.max_wait", r.MaxWait, &d.MaxWait); err != nil {
-		return DefaultDispatch(), err
-	}
+	return setDuration("dispatch.max_wait", r.MaxWait, &d.MaxWait)
+}
+
+func loadAnswerPermissions(d *Dispatch, r rawDispatch) error {
 	if r.AnswerPermissions != nil {
 		d.AnswerPermissions = r.AnswerPermissions
 	}
-	if r.TranscriptURL != nil {
-		if err := checkTranscriptURL(*r.TranscriptURL); err != nil {
-			return DefaultDispatch(), err
-		}
-		d.TranscriptURL = *r.TranscriptURL
+	return nil
+}
+
+func loadTranscriptURL(d *Dispatch, r rawDispatch) error {
+	if r.TranscriptURL == nil {
+		return nil
 	}
-	if r.Forge.URL != nil {
-		d.Forge.URL = *r.Forge.URL
+	if err := checkTranscriptURL(*r.TranscriptURL); err != nil {
+		return err
 	}
-	if r.Forge.WebURL != nil {
-		d.Forge.WebURL = *r.Forge.WebURL
+	d.TranscriptURL = *r.TranscriptURL
+	return nil
+}
+
+func loadForge(d *Dispatch, r rawDispatch) error {
+	setString(&d.Forge.URL, r.Forge.URL)
+	setString(&d.Forge.WebURL, r.Forge.WebURL)
+	setString(&d.Forge.TokenFile, r.Forge.TokenFile)
+	setString(&d.Forge.UnitPrefix, r.Forge.UnitPrefix)
+	return nil
+}
+
+// setString copies *v into dst when the key was set.
+func setString(dst, v *string) {
+	if v != nil {
+		*dst = *v
 	}
-	if r.Forge.TokenFile != nil {
-		d.Forge.TokenFile = *r.Forge.TokenFile
+}
+
+// sortedKeys returns the keys of m in order, so the first error does not depend on map order.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	if r.Forge.UnitPrefix != nil {
-		d.Forge.UnitPrefix = *r.Forge.UnitPrefix
-	}
-	d.Profiles = r.Profiles
-	names := make([]string, 0, len(r.Nodes))
-	for name := range r.Nodes {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	sort.Strings(keys)
+	return keys
+}
+
+func loadNodes(d *Dispatch, r rawDispatch) error {
 	ids := map[string]string{}
-	for _, name := range names {
-		n := r.Nodes[name]
-		key := "dispatch.nodes." + name
-		if name == SelfNode {
-			return DefaultDispatch(), fmt.Errorf("%s: the name %q is reserved", key, SelfNode)
-		}
-		if n.NodeID == nil || *n.NodeID == "" {
-			return DefaultDispatch(), fmt.Errorf("%s.node_id: missing", key)
-		}
-		if *n.NodeID == SelfNode {
-			return DefaultDispatch(), fmt.Errorf("%s.node_id: %q is reserved", key, SelfNode)
-		}
-		if other, dup := ids[*n.NodeID]; dup {
-			return DefaultDispatch(), fmt.Errorf("%s.node_id: %q is also the node_id of dispatch.nodes.%s", key, *n.NodeID, other)
-		}
-		ids[*n.NodeID] = name
-		if n.Slots == nil {
-			return DefaultDispatch(), fmt.Errorf("%s.slots: missing", key)
-		}
-		if err := setMin1(key+".slots", n.Slots, new(int)); err != nil {
-			return DefaultDispatch(), err
-		}
-		if n.ServeURL == nil || *n.ServeURL == "" {
-			return DefaultDispatch(), fmt.Errorf("%s.serve_url: missing; add serve_url = \"https://<node>:<port>\" to [%s]", key, key)
-		}
-		if err := checkServeURL(key+".serve_url", *n.ServeURL); err != nil {
-			return DefaultDispatch(), err
-		}
-		if n.ServeTokenFile == nil || *n.ServeTokenFile == "" {
-			return DefaultDispatch(), fmt.Errorf("%s.serve_token_file: missing; add serve_token_file = \"/absolute/path\" to [%s]", key, key)
-		}
-		if !filepath.IsAbs(*n.ServeTokenFile) {
-			return DefaultDispatch(), fmt.Errorf("%s.serve_token_file: %q is not an absolute path", key, *n.ServeTokenFile)
+	for _, name := range sortedKeys(r.Nodes) {
+		node, err := checkNode(name, r.Nodes[name], ids)
+		if err != nil {
+			return err
 		}
 		if d.Nodes == nil {
 			d.Nodes = map[string]Node{}
 		}
-		d.Nodes[name] = Node{NodeID: *n.NodeID, Slots: *n.Slots, ServeURL: *n.ServeURL, ServeTokenFile: *n.ServeTokenFile}
+		d.Nodes[name] = node
 	}
-	profiles := make([]string, 0, len(d.Profiles))
-	for name := range d.Profiles {
-		profiles = append(profiles, name)
+	return nil
+}
+
+// checkNode validates the node name and records its node_id in ids, which maps the node_ids
+// seen so far to their node name.
+func checkNode(name string, n rawNode, ids map[string]string) (Node, error) {
+	key := "dispatch.nodes." + name
+	if name == SelfNode {
+		return Node{}, fmt.Errorf("%s: the name %q is reserved", key, SelfNode)
 	}
-	sort.Strings(profiles)
-	for _, name := range profiles {
-		if node := d.Profiles[name].Node; node != "" {
-			if _, ok := d.Nodes[node]; !ok {
-				return DefaultDispatch(), fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, node)
-			}
+	if n.NodeID == nil || *n.NodeID == "" {
+		return Node{}, fmt.Errorf("%s.node_id: missing", key)
+	}
+	if *n.NodeID == SelfNode {
+		return Node{}, fmt.Errorf("%s.node_id: %q is reserved", key, SelfNode)
+	}
+	if other, dup := ids[*n.NodeID]; dup {
+		return Node{}, fmt.Errorf("%s.node_id: %q is also the node_id of dispatch.nodes.%s", key, *n.NodeID, other)
+	}
+	ids[*n.NodeID] = name
+	if n.Slots == nil {
+		return Node{}, fmt.Errorf("%s.slots: missing", key)
+	}
+	if err := setMin1(key+".slots", n.Slots, new(int)); err != nil {
+		return Node{}, err
+	}
+	if n.ServeURL == nil || *n.ServeURL == "" {
+		return Node{}, fmt.Errorf("%s.serve_url: missing; add serve_url = \"https://<node>:<port>\" to [%s]", key, key)
+	}
+	if err := checkServeURL(key+".serve_url", *n.ServeURL); err != nil {
+		return Node{}, err
+	}
+	if n.ServeTokenFile == nil || *n.ServeTokenFile == "" {
+		return Node{}, fmt.Errorf("%s.serve_token_file: missing; add serve_token_file = \"/absolute/path\" to [%s]", key, key)
+	}
+	if !filepath.IsAbs(*n.ServeTokenFile) {
+		return Node{}, fmt.Errorf("%s.serve_token_file: %q is not an absolute path", key, *n.ServeTokenFile)
+	}
+	return Node{NodeID: *n.NodeID, Slots: *n.Slots, ServeURL: *n.ServeURL, ServeTokenFile: *n.ServeTokenFile}, nil
+}
+
+// loadProfiles keeps the profiles and checks that each node a profile names exists.
+func loadProfiles(d *Dispatch, r rawDispatch) error {
+	d.Profiles = r.Profiles
+	for _, name := range sortedKeys(d.Profiles) {
+		node := d.Profiles[name].Node
+		if node == "" {
+			continue
+		}
+		if _, ok := d.Nodes[node]; !ok {
+			return fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, node)
 		}
 	}
-	if r.WorkflowPush != nil {
-		var intent *Reviewer
-		if in := r.WorkflowPush.Intent; in != nil {
-			intent = &Reviewer{Command: in.Command, Binds: in.Binds, Env: in.Env}
-		}
-		wp, err := buildWorkflowPush(r.WorkflowPush.TokenFile, r.WorkflowPush.Review, r.WorkflowPush.Timeout, len(r.WorkflowPush.Reviewers), func(i int) Reviewer {
-			rv := r.WorkflowPush.Reviewers[i]
-			return Reviewer{Topic: rv.Topic, Command: rv.Command, Binds: rv.Binds, Env: rv.Env}
-		}, intent)
-		if err != nil {
-			return DefaultDispatch(), err
-		}
-		d.WorkflowPush = wp
+	return nil
+}
+
+func loadWorkflowPush(d *Dispatch, r rawDispatch) error {
+	w := r.WorkflowPush
+	if w == nil {
+		return nil
 	}
-	return d, nil
+	var intent *Reviewer
+	if in := w.Intent; in != nil {
+		intent = &Reviewer{Command: in.Command, Binds: in.Binds, Env: in.Env}
+	}
+	wp, err := buildWorkflowPush(w.TokenFile, w.Review, w.Timeout, len(w.Reviewers), func(i int) Reviewer {
+		rv := w.Reviewers[i]
+		return Reviewer{Topic: rv.Topic, Command: rv.Command, Binds: rv.Binds, Env: rv.Env}
+	}, intent)
+	if err != nil {
+		return err
+	}
+	d.WorkflowPush = wp
+	return nil
 }
 
 // buildWorkflowPush validates the raw [dispatch.workflow_push] values and expands the paths.

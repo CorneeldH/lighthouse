@@ -205,7 +205,7 @@ func pushRange(t *testing.T, originBranch, refName, before string) (string, erro
 	}
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "calls")
-	writeFile(t, filepath.Join(bin, "gitleaks"), "#!"+bash+"\nfor a in \"$@\"; do case \"$a\" in --log-opts=*) echo \"${a#--log-opts=}\" > "+calls+" ;; esac; done\n")
+	writeFile(t, filepath.Join(bin, "gitleaks"), "#!"+bash+"\nfor a in \"$@\"; do case \"$a\" in --log-opts=*) echo \"${a#--log-opts=}\" > '"+strings.ReplaceAll(calls, "'", `'\''`)+"' ;; esac; done\n")
 	if err := os.Chmod(filepath.Join(bin, "gitleaks"), 0o755); err != nil {
 		t.Fatal(err)
 	}

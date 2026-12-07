@@ -501,34 +501,51 @@ func runCtx(t *testing.T, stand string, cwd string, extra map[string]any) Contex
 	return c
 }
 
+// checkControllerMarker checks the resume marker a controller park writes.
+func checkControllerMarker(t *testing.T, stand, tmp string, m map[string]any) {
+	t.Helper()
+	if got, want := keysOf(m), sortedStrings(append([]string{"controller"}, baseFields...)); !reflect.DeepEqual(got, want) {
+		t.Errorf("fields = %v, want %v", got, want)
+	}
+	if m["controller"] != true || m["window"] != "venster" || m["source"] != stand ||
+		m["reset_at"] != testAlarm.ResetAt || m["cwd"] != tmp {
+		t.Errorf("marker = %v", m)
+	}
+}
+
+// checkControllerKeys checks the done key a controller park leaves for its stand.
+func checkControllerKeys(t *testing.T, stand string, d Dirs, dec Decision) {
+	t.Helper()
+	if stand == "tool" && !exists(filepath.Join(d.State, "venster-2026-09-06T12-30-00Z.tool.s1."+testRun+".done")) {
+		t.Errorf("keys = %v", doneKeys(t, d))
+	}
+	if stand == "stop" && !strings.HasSuffix(dec.KeyAfter, "stop.s1."+testRun+".done") {
+		t.Errorf("KeyAfter = %q", dec.KeyAfter)
+	}
+}
+
+// checkAlarmParks runs one stand and option set and checks the whole park.
+func checkAlarmParks(t *testing.T, stand string, o Options) {
+	t.Helper()
+	d, tmp := testDirs(t)
+	dec, warns := decideWith(runCtx(t, stand, tmp, nil), d, o)
+	if r := reasonOf(t, dec.Output); !isControllerReason(r) {
+		t.Errorf("%s %+v: reason = %s", stand, o, r)
+	}
+	if len(warns) != 0 {
+		t.Errorf("warnings: %q", warns)
+	}
+	checkControllerMarker(t, stand, tmp, readMarkerFile(t, d, "s1"))
+	checkControllerKeys(t, stand, d, dec)
+	if m, _ := dirglob.Glob(d.Resume, "*.handoff.md"); len(m) != 0 {
+		t.Errorf("handoff files: %v", m)
+	}
+}
+
 func TestAlarmParksWithControllerReason(t *testing.T) {
 	for _, stand := range []string{"tool", "stop"} {
 		for _, o := range []Options{optsController, optsBoth} {
-			d, tmp := testDirs(t)
-			dec, warns := decideWith(runCtx(t, stand, tmp, nil), d, o)
-			if r := reasonOf(t, dec.Output); !isControllerReason(r) {
-				t.Errorf("%s %+v: reason = %s", stand, o, r)
-			}
-			if len(warns) != 0 {
-				t.Errorf("warnings: %q", warns)
-			}
-			m := readMarkerFile(t, d, "s1")
-			if got, want := keysOf(m), sortedStrings(append([]string{"controller"}, baseFields...)); !reflect.DeepEqual(got, want) {
-				t.Errorf("fields = %v, want %v", got, want)
-			}
-			if m["controller"] != true || m["window"] != "venster" || m["source"] != stand ||
-				m["reset_at"] != testAlarm.ResetAt || m["cwd"] != tmp {
-				t.Errorf("marker = %v", m)
-			}
-			if stand == "tool" && !exists(filepath.Join(d.State, "venster-2026-09-06T12-30-00Z.tool.s1."+testRun+".done")) {
-				t.Errorf("keys = %v", doneKeys(t, d))
-			}
-			if stand == "stop" && !strings.HasSuffix(dec.KeyAfter, "stop.s1."+testRun+".done") {
-				t.Errorf("KeyAfter = %q", dec.KeyAfter)
-			}
-			if m, _ := dirglob.Glob(d.Resume, "*.handoff.md"); len(m) != 0 {
-				t.Errorf("handoff files: %v", m)
-			}
+			checkAlarmParks(t, stand, o)
 		}
 	}
 }

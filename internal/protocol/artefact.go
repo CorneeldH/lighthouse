@@ -130,23 +130,23 @@ func ParseArtefactMeta(body string) (ArtefactMeta, bool) {
 	if !ok {
 		return ArtefactMeta{}, false
 	}
-	data := currentFieldNames(raw)
+	data := currentFields(raw)
 	for _, name := range artefactFields {
 		if _, present := data.Get(name); !present {
 			return ArtefactMeta{}, false
 		}
 	}
-	m, ok := typedArtefactFields(data)
+	m, ok := metaFromFields(data)
 	if !ok {
 		return ArtefactMeta{}, false
 	}
-	m.Extra = unknownFields(data)
+	m.Extra = extraFields(data)
 	return m, true
 }
 
-// currentFieldNames returns raw with every legacy key renamed to its current name, in the order of
-// raw. A legacy key and its current name collapse into one: the last value wins, at the first place.
-func currentFieldNames(raw *orderedjson.Object) *orderedjson.Object {
+// currentFields renames the legacy keys of raw to the current ones; a key that comes later
+// replaces an earlier one of the same name.
+func currentFields(raw *orderedjson.Object) *orderedjson.Object {
 	data := orderedjson.NewObject()
 	for _, key := range raw.Keys() {
 		value, _ := raw.Get(key)
@@ -159,40 +159,64 @@ func currentFieldNames(raw *orderedjson.Object) *orderedjson.Object {
 	return data
 }
 
-// typedArtefactFields reads the eight fixed fields of data, which holds all of them, into an
-// ArtefactMeta without Extra. False when one has the wrong type or an invalid value.
-func typedArtefactFields(data *orderedjson.Object) (ArtefactMeta, bool) {
-	str := func(name string) (string, bool) {
-		v, _ := data.Get(name)
-		s, ok := v.(string)
-		return s, ok
-	}
-	num := func(name string) (int, bool) {
-		v, _ := data.Get(name)
-		return positive(v)
-	}
+// metaFromFields reads and checks the artefactFields of data; false when one is of the wrong
+// type or holds an invalid value.
+func metaFromFields(data *orderedjson.Object) (ArtefactMeta, bool) {
 	var m ArtefactMeta
-	var kindOK, fileOK, commitOK, hashOK, versionOK, partOK, partsOK bool
-	m.Kind, kindOK = str("kind")
-	m.File, fileOK = str("file")
-	m.Commit, commitOK = str("commit")
-	m.Hash, hashOK = str("hash")
-	m.Version, versionOK = num("version")
-	m.Part, partOK = num("part")
-	m.Parts, partsOK = num("parts")
-	replaces, _ := data.Get("replaces")
-	replacesOK := replaces == nil
-	if s, isString := replaces.(string); isString {
-		m.Replaces, replacesOK = &s, true
+	var ok bool
+	if m.Kind, ok = stringField(data, "kind"); !ok || !contains(ArtefactKinds, m.Kind) {
+		return ArtefactMeta{}, false
 	}
-	valid := kindOK && contains(ArtefactKinds, m.Kind) && versionOK && partOK && partsOK &&
-		m.Part <= m.Parts && fileOK && commitOK && artefactSHA.MatchString(m.Commit) &&
-		hashOK && artefactHash.MatchString(m.Hash) && replacesOK
-	return m, valid
+	if m.Version, m.Part, m.Parts, ok = positionFields(data); !ok {
+		return ArtefactMeta{}, false
+	}
+	if m.File, ok = stringField(data, "file"); !ok {
+		return ArtefactMeta{}, false
+	}
+	if m.Commit, ok = stringField(data, "commit"); !ok || !artefactSHA.MatchString(m.Commit) {
+		return ArtefactMeta{}, false
+	}
+	if m.Hash, ok = stringField(data, "hash"); !ok || !artefactHash.MatchString(m.Hash) {
+		return ArtefactMeta{}, false
+	}
+	m.Replaces, ok = replacesField(data)
+	return m, ok
 }
 
-// unknownFields returns the fields of data that are not fixed ones, in their order; nil for none.
-func unknownFields(data *orderedjson.Object) *orderedjson.Object {
+// stringField returns the value of name when it is a JSON string.
+func stringField(data *orderedjson.Object, name string) (string, bool) {
+	v, _ := data.Get(name)
+	s, ok := v.(string)
+	return s, ok
+}
+
+// positionFields reads version, part and parts: each a positive integer, and part at most parts.
+func positionFields(data *orderedjson.Object) (version, part, parts int, ok bool) {
+	var versionOK, partOK, partsOK bool
+	v, _ := data.Get("version")
+	p, _ := data.Get("part")
+	n, _ := data.Get("parts")
+	version, versionOK = positive(v)
+	part, partOK = positive(p)
+	parts, partsOK = positive(n)
+	return version, part, parts, versionOK && partOK && partsOK && part <= parts
+}
+
+// replacesField reads replaces: null (nil) or a string.
+func replacesField(data *orderedjson.Object) (*string, bool) {
+	v, _ := data.Get("replaces")
+	if v == nil {
+		return nil, true
+	}
+	s, isString := v.(string)
+	if !isString {
+		return nil, false
+	}
+	return &s, true
+}
+
+// extraFields collects the keys of data that are not an artefactField, in order; nil without any.
+func extraFields(data *orderedjson.Object) *orderedjson.Object {
 	var extra *orderedjson.Object
 	for _, key := range data.Keys() {
 		if contains(artefactFields, key) {

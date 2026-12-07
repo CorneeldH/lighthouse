@@ -101,34 +101,48 @@ func isNameRune(r rune) bool { return r == '-' || (r >= 'a' && r <= 'z') || (r >
 // RE2 has no lookaround, so every end the backtracking could reach is tried.
 func namesASkill(text string) bool {
 	rs := []rune(text)
-	notEdge := func(i int) bool { return i >= len(rs) || (!isWord(rs[i]) && rs[i] != '/') }
 	for i, r := range rs {
-		if r != '/' || (i > 0 && (isWord(rs[i-1]) || rs[i-1] == '/')) {
-			continue
+		if r == '/' && skillStartsAt(rs, i) {
+			return true
 		}
-		start := i + 1
-		if start >= len(rs) || rs[start] < 'a' || rs[start] > 'z' {
-			continue
-		}
-		coreEnd := start + 1
-		for coreEnd < len(rs) && isNameRune(rs[coreEnd]) {
-			coreEnd++
-		}
-		for end := start + 1; end <= coreEnd; end++ {
-			if notEdge(end) {
-				return true
-			}
-		}
-		if coreEnd < len(rs) && rs[coreEnd] == ':' {
-			subEnd := coreEnd + 1
-			for subEnd < len(rs) && isNameRune(rs[subEnd]) {
-				subEnd++
-			}
-			for end := coreEnd + 2; end <= subEnd; end++ {
-				if notEdge(end) {
-					return true
-				}
-			}
+	}
+	return false
+}
+
+// skillStartsAt reports whether the slash at rs[slash] opens a skill name: not after a word
+// character or a slash, a lowercase letter first, and an end the lookahead accepts.
+func skillStartsAt(rs []rune, slash int) bool {
+	if slash > 0 && (isWord(rs[slash-1]) || rs[slash-1] == '/') {
+		return false
+	}
+	start := slash + 1
+	if start >= len(rs) || rs[start] < 'a' || rs[start] > 'z' {
+		return false
+	}
+	coreEnd := nameEnd(rs, start+1)
+	if anyNotEdge(rs, start+1, coreEnd) {
+		return true
+	}
+	if coreEnd >= len(rs) || rs[coreEnd] != ':' {
+		return false
+	}
+	return anyNotEdge(rs, coreEnd+2, nameEnd(rs, coreEnd+1))
+}
+
+// nameEnd is the index after the run of name runes that starts at from.
+func nameEnd(rs []rune, from int) int {
+	end := from
+	for end < len(rs) && isNameRune(rs[end]) {
+		end++
+	}
+	return end
+}
+
+// anyNotEdge reports whether some end in [from, to] is not followed by a word character or a slash.
+func anyNotEdge(rs []rune, from, to int) bool {
+	for end := from; end <= to; end++ {
+		if end >= len(rs) || (!isWord(rs[end]) && rs[end] != '/') {
+			return true
 		}
 	}
 	return false

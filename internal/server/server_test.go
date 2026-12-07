@@ -55,14 +55,52 @@ func get(h http.Handler, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
+// routeCase is one request of TestRoutes and what its response must look like.
+type routeCase struct {
+	path    string
+	status  []int
+	contain string
+	absent  string
+}
+
+// statusAllowed reports whether code is one of the wanted statuses.
+func statusAllowed(code int, want []int) bool {
+	for _, s := range want {
+		if code == s {
+			return true
+		}
+	}
+	return false
+}
+
+// checkRoute requests tc.path and checks status, body, redirect and the escape path.
+func checkRoute(t *testing.T, h http.Handler, tc routeCase) {
+	t.Helper()
+	rec := get(h, tc.path)
+	if !statusAllowed(rec.Code, tc.status) {
+		t.Fatalf("status = %d, want one of %v", rec.Code, tc.status)
+	}
+	body := rec.Body.String()
+	if tc.contain != "" && !strings.Contains(body, tc.contain) {
+		t.Errorf("body %q lacks %q", body, tc.contain)
+	}
+	if tc.absent != "" && strings.Contains(body, tc.absent) {
+		t.Errorf("body %q contains %q", body, tc.absent)
+	}
+	if rec.Code == 301 || rec.Code == 307 {
+		loc := rec.Header().Get("Location")
+		if !strings.HasPrefix(loc, "/") || strings.Contains(loc, "..") {
+			t.Errorf("Location = %q", loc)
+		}
+	}
+	if rec.Code == 200 && tc.path == "/../../etc/passwd" && !strings.Contains(rec.Body.String(), "placeholder") {
+		t.Errorf("200 without placeholder: %q", rec.Body.String())
+	}
+}
+
 func TestRoutes(t *testing.T) {
 	h := New(testSite(), testDeps(stubSource{}, nil))
-	tests := []struct {
-		path    string
-		status  []int
-		contain string
-		absent  string
-	}{
+	tests := []routeCase{
 		{"/api/onbekend", []int{404}, "", "placeholder"},
 		{"/", []int{200}, "placeholder", ""},
 		{"/runs/42", []int{200}, "placeholder", ""},
@@ -74,32 +112,7 @@ func TestRoutes(t *testing.T) {
 		{"/../../etc/passwd", []int{200, 301, 307, 404}, "", ""},
 	}
 	for _, tc := range tests {
-		t.Run(tc.path, func(t *testing.T) {
-			rec := get(h, tc.path)
-			ok := false
-			for _, s := range tc.status {
-				ok = ok || rec.Code == s
-			}
-			if !ok {
-				t.Fatalf("status = %d, want one of %v", rec.Code, tc.status)
-			}
-			body := rec.Body.String()
-			if tc.contain != "" && !strings.Contains(body, tc.contain) {
-				t.Errorf("body %q lacks %q", body, tc.contain)
-			}
-			if tc.absent != "" && strings.Contains(body, tc.absent) {
-				t.Errorf("body %q contains %q", body, tc.absent)
-			}
-			if rec.Code == 301 || rec.Code == 307 {
-				loc := rec.Header().Get("Location")
-				if !strings.HasPrefix(loc, "/") || strings.Contains(loc, "..") {
-					t.Errorf("Location = %q", loc)
-				}
-			}
-			if rec.Code == 200 && tc.path == "/../../etc/passwd" && !strings.Contains(rec.Body.String(), "placeholder") {
-				t.Errorf("200 without placeholder: %q", rec.Body.String())
-			}
-		})
+		t.Run(tc.path, func(t *testing.T) { checkRoute(t, h, tc) })
 	}
 }
 

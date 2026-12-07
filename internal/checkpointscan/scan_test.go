@@ -446,3 +446,46 @@ func TestScanBlobsCallsGitleaksDirWithTheOriginalFlags(t *testing.T) {
 	eq(t, []string{"--exit-code", "1", "--no-color", "--log-level", "debug"}, got[10:])
 	isTrue(t, strings.HasSuffix(got[9], "/report.json"), got[9])
 }
+
+func TestScanFailureLineNamesAScanErrorAndAPlainError(t *testing.T) {
+	var buf strings.Builder
+
+	line := scanFailureLine(&scanError{msg: "gitleaks exited 2 in batch 1", output: "boom\n"}, &buf)
+
+	eq(t, "secret-scan: COULD NOT CHECK — gitleaks exited 2 in batch 1", line)
+	eq(t, "boom\n", buf.String(), "what gitleaks printed goes on stderr")
+
+	buf.Reset()
+	line = scanFailureLine(fmt.Errorf("plain failure"), &buf)
+
+	eq(t, "secret-scan: COULD NOT CHECK — plain failure", line)
+	eq(t, "", buf.String(), "a plain error has no output")
+}
+
+func TestLedgerFailureLineSplitsCouldNotCheckFromARawError(t *testing.T) {
+	eq(t, "secret-scan: COULD NOT CHECK — ledger is corrupt",
+		ledgerFailureLine("/l.txt", CouldNotCheck{Msg: "ledger is corrupt"}))
+	eq(t, "secret-scan: COULD NOT CHECK — cannot write the ledger /l.txt: disk full",
+		ledgerFailureLine("/l.txt", fmt.Errorf("disk full")))
+}
+
+func TestCleanOfLeavesOutTheBlobsWithAFinding(t *testing.T) {
+	eq(t, []string{"a", "c"}, cleanOf([]string{"a", "b", "c"}, []Finding{{Blob: "b"}}))
+	eq(t, []string{"a", "b"}, cleanOf([]string{"a", "b"}, nil))
+}
+
+func TestReportBatchSaysRSSOnlyOnRequest(t *testing.T) {
+	kb := 2048
+	var buf strings.Builder
+
+	reportBatch(&buf, "batch 1/2", 3<<20, []Finding{{}}, Run{PeakRSSKB: &kb}, true)
+	eq(t, "secret-scan: batch 1/2, 3 MB, 1 findings\nsecret-scan: batch 1/2 peak RSS 2 MB\n", buf.String())
+
+	buf.Reset()
+	reportBatch(&buf, "batch 1/2", 0, nil, Run{}, true)
+	eq(t, "secret-scan: batch 1/2, 0 MB, 0 findings\nsecret-scan: batch 1/2 peak RSS unknown MB\n", buf.String())
+
+	buf.Reset()
+	reportBatch(&buf, "batch 1/2", 0, nil, Run{PeakRSSKB: &kb}, false)
+	eq(t, "secret-scan: batch 1/2, 0 MB, 0 findings\n", buf.String())
+}

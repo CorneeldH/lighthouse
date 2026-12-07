@@ -417,3 +417,39 @@ func TestCheckConfig(t *testing.T) {
 		t.Errorf("missing toml: %v", err)
 	}
 }
+
+// Classification: unit; guards the order of findings that share a path and line: Check sorts
+// them stably, so the order in which it runs its checks (strategy, tenets, areas) shows.
+// A change that runs the checks in another order fails it.
+func TestCheckKeepsOrderOfFindingsOnOneLine(t *testing.T) {
+	cases := map[string]struct {
+		toml string
+		want []string
+	}{
+		"strategy, tenets and labels unset": {
+			toml: "[paths]\nareas = \"docs/areas\"\n",
+			want: []string{
+				"docs/areas/core.md:13: → init is geen area",
+				"docs/areas/init.md:13: → core is geen area",
+				"lighthouse.toml:1: paths.strategy is niet gezet",
+				"lighthouse.toml:1: paths.tenets is niet gezet",
+				"lighthouse.toml:1: paths.labels is niet gezet",
+			},
+		},
+		"strategy and areas unset": {
+			toml: "[paths]\ntenets = \"docs/tenets.md\"\n",
+			want: []string{
+				"lighthouse.toml:1: paths.strategy is niet gezet",
+				"lighthouse.toml:1: paths.areas is niet gezet",
+			},
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := Check(fixture(t, map[string]string{"lighthouse.toml": c.toml}))
+			if strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
