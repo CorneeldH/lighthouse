@@ -236,6 +236,12 @@ func TestScanShellTextStates(t *testing.T) {
 			[]string{"", "", "", "x=1;"},
 			[][]numbered{{{2, "h"}, {3, "!i"}, {4, "j"}}},
 		},
+		{
+			"a code line between comments starts a new block",
+			"# a\nx=1\n# b\n",
+			[]string{"", "x=1", ""},
+			[][]numbered{{{1, "a"}}, {{3, "b"}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
