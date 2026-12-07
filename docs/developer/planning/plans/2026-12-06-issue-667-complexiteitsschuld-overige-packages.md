@@ -62,11 +62,11 @@ Nulmeting van dit plan (38 bevindingen, 36 gocognit en 2 gocyclo): de tabel in h
 
 Elke taak volgt dezelfde zes stappen. De taakkaarten hieronder geven alleen wat per package verschilt (functies, scores, richting).
 
-- [ ] **Stap 1: Basislijn.** `go test -race ./internal/<pkg>/...` is groen; noteer het aantal cases (`go test -v ./internal/<pkg>/... 2>&1 | grep -c '^=== RUN'`). Meet met het meetcommando en bevestig dat precies de functies van de taakkaart gemeld worden.
-- [ ] **Stap 2: Karakteriseer wat niet gepind is.** Voor elke functie van de kaart: bepaal welke takken de bestaande tests raken (`go test -coverprofile`, `go tool cover -func`). Een tak die geen test raakt en die de refactor kan verplaatsen krijgt eerst een test, die op de ongewijzigde code groen is. Commit deze tests niet apart, maar in dezelfde commit als de refactor.
-- [ ] **Stap 3: Refactor.** Haal per functie de beslissingen en fases naar benoemde, niet-geëxporteerde helpers in hetzelfde package (richting op de kaart). Vroege `return`s boven geneste `if`s; een `switch` of tabel waar een `if/else`-keten waarden afbeeldt. Testfuncties: het fixture-lichaam wordt een helper met `t *testing.T`, of een `t.Run(naam, …)` per case.
+- [ ] **Stap 1: Basislijn.** `go test -race ./internal/<pkg>/...` is groen; noteer het aantal cases (`go test -v ./internal/<pkg>/... 2>&1 | grep -c '^=== RUN'`) en bewaar de geordende lijst testnamen (`go test -json ./internal/<pkg>/... | jq -r 'select(.Action=="run") | .Test // empty'`). Meet met het meetcommando en bevestig dat precies de functies van de taakkaart gemeld worden.
+- [ ] **Stap 2: Karakteriseer wat niet gepind is.** Voor elke functie van de kaart: bepaal welke takken de bestaande tests raken (`go test -coverprofile`, `go tool cover -func`). `coverprofile` meet alleen uitgevoerde statements, niet beide uitkomsten van een beslissing: inventariseer daarom per beslissing die de refactor verplaatst beide uitkomsten (waar/onwaar) en pin elke uitkomst die geen test raakt eerst met een test, die op de ongewijzigde code groen is. Bewijs de nieuwe test met een mutatiecheck (breek de verplaatste beslissing tijdelijk, test moet rood worden, herstel). Commit deze tests niet apart, maar in dezelfde commit als de refactor.
+- [ ] **Stap 3: Refactor.** Haal per functie de beslissingen en fases naar benoemde, niet-geëxporteerde helpers in hetzelfde package (richting op de kaart). Vroege `return`s boven geneste `if`s; een `switch` of tabel waar een `if/else`-keten waarden afbeeldt. Testfuncties: het fixture-lichaam wordt een helper met `t *testing.T`, of een `t.Run(naam, …)` per case. Let op: gocognit telt een inline `func`-literal in de ouder mee; de score daalt pas als het lichaam van de closure naar een benoemde helper op package-niveau gaat die `t.Run` aanroept (`gitinvocations.TestFixtures` heeft al `t.Run` per fixture en scoort toch 122).
 - [ ] **Stap 4: Meet.** `golangci-lint run -c $S/complexity.yml ./internal/<pkg>` geeft nul bevindingen, en de nieuwe helpers zelf blijven ook onder de grens.
-- [ ] **Stap 5: Verifieer gedrag.** `go test -race ./internal/<pkg>/...` groen met hetzelfde aantal cases als stap 1 (of meer, door stap 2); `go test -race -tags e2e,canary ./internal/<pkg>/...` waar het package build-tag-bestanden heeft; `golangci-lint run ./internal/<pkg>/...` met de bestaande `.golangci.yml` blijft op nul; `lighthouse imports check`.
+- [ ] **Stap 5: Verifieer gedrag.** `go test -race ./internal/<pkg>/...` groen met hetzelfde aantal cases als stap 1 (of meer, door stap 2), en de geordende lijst fixture-subtestnamen uit stap 1 is na de refactor een deelreeks-gelijke: elke naam van vóór komt er na nog in voor, zodat een nieuwe karakteriseringstest geen verloren fixture-case maskeert; `go test -race ./internal/gitpath/...` bij een taak die een git-aanroep verplaatst (taken 4, 7, 26: de allowlist van `internal/gitpath/guard_test.go` is per bestand, houd de aanroep dus in het bestand waar hij nu staat); `GOOS=windows go vet ./internal/<pkg>/...` waar het package OS-gebonden bestanden heeft; `go test -race -tags e2e,canary ./internal/<pkg>/...` waar het package build-tag-bestanden heeft; `golangci-lint run ./internal/<pkg>/...` met de bestaande `.golangci.yml` blijft op nul; `lighthouse imports check`.
 - [ ] **Stap 6: Commit.** `git add internal/<pkg>` en `git commit -m "refactor(<pkg>): <functies> onder de complexiteitsgrens (#667)"`.
 
 ---
@@ -94,7 +94,7 @@ Elke taak volgt dezelfde zes stappen. De taakkaarten hieronder geven alleen wat 
 
 **Bestanden:** `internal/checkpointscan/push.go`, `internal/checkpointscan/scan.go`.
 **Functies:** `push` (`push.go:129`, 43), `ScanBlobs` (`scan.go:385`, 40).
-**Richting:** `push`: splits per fase (selectie, aanroep, verwerking van de uitkomst) naar helpers die een resultaat teruggeven, geen gedeelde lokale state. `ScanBlobs`: de per-blob-afhandeling naar een helper; de lus wordt kort. Elke helper met een git-aanroep moet door `gitpath` (zie Review Focus).
+**Richting:** (taakstap 5 draait hier met `LIGHTHOUSE_REQUIRE_GITLEAKS=1`, anders slaan de gitleaks-tests zonder gitleaks over: `internal/checkpointscan/scan_gitleaks_test.go:17-21`.) `push`: splits per fase (selectie, aanroep, verwerking van de uitkomst) naar helpers die een resultaat teruggeven, geen gedeelde lokale state. `ScanBlobs`: de per-blob-afhandeling naar een helper; de lus wordt kort. Elke helper met een git-aanroep moet door `gitpath` (zie Review Focus).
 
 ## Taak 5: `cron`
 
@@ -142,7 +142,7 @@ Elke taak volgt dezelfde zes stappen. De taakkaarten hieronder geven alleen wat 
 
 **Bestanden:** `internal/labelmigrate/plan.go`.
 **Functies:** `BuildPlan` (`plan.go:48`, 40).
-**Richting:** helper per soort planstap (hernoemen, toevoegen, verwijderen), die zijn stappen teruggeeft; `BuildPlan` voegt samen in de bestaande volgorde.
+**Richting:** helper per issue die de stappen (create/relabel/block/status/delete, `plan.go:61-104`) en de bijgewerkte labels van dat ene issue teruggeeft: de gemuteerde labels lopen van relabel door naar de block- en status-beslissingen, dus per-soort-helpers die elk over alle issues lopen verliezen die staat. `BuildPlan` voegt samen in de bestaande volgorde.
 
 ## Taak 13: `labels`
 
@@ -232,7 +232,7 @@ Elke taak volgt dezelfde zes stappen. De taakkaarten hieronder geven alleen wat 
 
 ## Taak 27: Changelog en eindverificatie
 
-**Bestanden:** Nieuw `changelog.d/refactor-complexiteit-overige-packages.md`.
+**Bestanden:** Nieuw `changelog.d/issue-667-complexiteitsschuld-6-6-de-overige.md` (naam = branch, tekst in het Engels, zie `docs/releasing.md`).
 
 - [ ] **Stap 1: Fragment schrijven.** Naar het patroon van `changelog.d/fix-evidence-pytest-selectie.md`, met `type: internal` (het gedrag verandert niet):
 
@@ -240,13 +240,13 @@ Elke taak volgt dezelfde zes stappen. De taakkaarten hieronder geven alleen wat 
 ---
 type: internal
 ---
-De overige internal-packages (agentaudit tot en met worktreeaudit) blijven onder de complexiteitsgrens gocyclo ≤ 20 en gocognit ≤ 25 (#667).
+Internal refactor: the remaining internal packages (agentaudit through worktreeaudit) stay under the complexity limit gocyclo ≤ 20 and gocognit ≤ 25 (#667).
 ```
 
 - [ ] **Stap 2: Eindmeting.** Het volledige meetcommando uit het issue over de 26 packages geeft nul bevindingen (`0 issues.`).
-- [ ] **Stap 3: Volledige verificatie.** `go test -race ./...` groen; `golangci-lint run ./...` met de bestaande `.golangci.yml` op nul; `lighthouse imports check`. `git diff --stat origin/main` raakt alleen `internal/<26 packages>`, dit plan en het fragment, en `git diff origin/main -- .golangci.yml` is leeg. `git grep -n 'nolint' -- $(git diff --name-only origin/main)` heeft geen nieuwe treffers.
+- [ ] **Stap 3: Volledige verificatie.** `go test -race ./...` groen; `golangci-lint run ./...` met de bestaande `.golangci.yml` op nul; `lighthouse imports check`. `git diff --stat origin/main` raakt alleen `internal/<26 packages>`, dit plan en het fragment, en `git diff origin/main -- .golangci.yml` is leeg. `git diff -U0 origin/main -- 'internal/*.go' | grep '^+' | grep -c 'nolint'` geeft `0` (alleen toegevoegde regels; bestaande, gemotiveerde `//nolint` in aangeraakte bestanden blijven staan).
 - [ ] **Stap 4: Documentatie.** Zoek in `docs/` naar verwijzingen naar de verplaatste functies (`git grep -n '<functienaam>' docs`) en werk bij wat naar een regel of functie wijst die verschoven is; geen treffer betekent: niets te doen.
-- [ ] **Stap 5: Commit.** `git commit -m "docs(changelog): complexiteitsschuld overige packages (#667)"`.
+- [ ] **Stap 5: Commit.** `git add changelog.d/issue-667-complexiteitsschuld-6-6-de-overige.md` (plus eventuele documentatiewijzigingen uit stap 4) en `git commit -m "docs(changelog): complexiteitsschuld overige packages (#667)"`.
 
 ## Zelfreview
 
