@@ -1,7 +1,7 @@
 # Complexiteitsgrens per functie in pack/go, pack/node en pack/expo
 
-Issue: #384. Milestone: *Kwaliteitspoorten per taalpack*. Schuld vooraf: #662–#667 (Go) en #675
-(`web/`).
+Issue: #384. Milestone: *Kwaliteitspoorten per taalpack*. Schuld vooraf: #662–#667 en #738 (Go),
+en #675 (`web/`).
 
 ## Waarom
 
@@ -194,11 +194,14 @@ is een dunne schil om `lighthouse complexity check --lang <taal>`, naar het patr
 ### 5. Lighthouse als eerste toepassing
 
 - `web/` krijgt `eslint-plugin-sonarjs` exact gepind in `devDependencies`.
-- Zijn #662–#667 en #675 gemerged, dan staat geen functie meer boven de harde grens. Deze branch
-  draait dan `lighthouse complexity tighten --init` en commit `complexity-baseline.toml` met de stand
-  van dat moment.
-- Vóór de schuldissues mergen kan niet: de poort zou dan meteen rood zijn. Spec en plan mogen
-  eerder; de uitvoering wacht.
+- Zolang de poort er niet is, kan er nieuwe schuld bijkomen. Op 2026-12-07 stonden vier functies
+  boven de grens die niet in de nulmeting zaten; die werkt #738 weg.
+- Vlak voor `tighten --init` meet deze branch `origin/main` daarom opnieuw, voor Go en voor `web/`
+  (keuze Corneel). Elke functie die dan nog boven de harde grens staat, lost deze branch zelf op.
+  Pas daarna draait hij `lighthouse complexity tighten --init`, met `check` op exit 0, en commit
+  hij `complexity-baseline.toml`.
+- Die laatste stap wacht op de merge van #667 en #738. Anders raakt deze branch dezelfde functies
+  als zij. De stappen ervoor (`internal/complexity`, hooks, canary's) raken die packages niet.
 
 Nulmeting op 2026-12-06:
 
