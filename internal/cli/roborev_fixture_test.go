@@ -180,85 +180,97 @@ func nativePaths(x string, vars map[string]string) string {
 func gateStr(m map[string]any, key string) string { s, _ := m[key].(string); return s }
 
 func (r *gateRun) setup(actions []map[string]any) {
+	r.t.Helper()
+	for _, raw := range actions {
+		r.setupAction(r.sub(raw).(map[string]any))
+	}
+}
+
+// setupAction runs one setup action of a fixture.
+func (r *gateRun) setupAction(act map[string]any) {
 	t := r.t
 	t.Helper()
-	for _, raw := range actions {
-		act := r.sub(raw).(map[string]any)
-		switch do := gateStr(act, "do"); do {
-		case "toml":
-			gateWrite(t, filepath.Join(r.repo, "lighthouse.toml"), gateStr(act, "text"))
-		case "remove":
-			if err := os.Remove(filepath.Join(r.repo, gateStr(act, "path"))); err != nil {
-				t.Fatal(err)
-			}
-		case "path":
-			onlyGit := filepath.Join(r.tmp, "only-git")
-			if err := os.Mkdir(onlyGit, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if runtime.GOOS == "windows" {
-				// git.exe needs its sibling DLLs, so a symlink or copy of it does not run.
-				stubbin.Only(t, onlyGit, "git")
-				break
-			}
-			git, err := exec.LookPath("git")
+	switch do := gateStr(act, "do"); do {
+	case "toml":
+		gateWrite(t, filepath.Join(r.repo, "lighthouse.toml"), gateStr(act, "text"))
+	case "remove":
+		if err := os.Remove(filepath.Join(r.repo, gateStr(act, "path"))); err != nil {
+			t.Fatal(err)
+		}
+	case "path":
+		r.setupOnlyGitPath()
+	case "git":
+		var args []string
+		for _, a := range act["args"].([]any) {
+			args = append(args, a.(string))
+		}
+		gateGit(t, r.repo, args...)
+	case "commit_lines":
+		gateCommitLines(t, r.repo, int(act["count"].(float64)), gateStr(act, "name"))
+	case "commit_files":
+		for name, spec := range act["files"].(map[string]any) {
+			gateWrite(t, filepath.Join(r.repo, name), strings.Repeat("x\n", int(spec.(map[string]any)["lines"].(float64))))
+		}
+		gateGit(t, r.repo, "add", ".")
+		gateGit(t, r.repo, "commit", "-m", gateStr(act, "message"))
+	case "fix_commit":
+		gateCommitLines(t, r.repo, 1, gateStr(act, "name"))
+		gateGit(t, r.repo, "commit", "--amend", "-m", gateStr(act, "subject"))
+		r.vars[gateStr(act, "as")] = gateGit(t, r.repo, "rev-parse", "HEAD")
+	case "raw":
+		text, ok := act["text"].(string)
+		if !ok {
+			data, err := os.ReadFile(filepath.Join(gateFixtureDir, gateStr(act, "fixture")))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Symlink(git, filepath.Join(onlyGit, "git")); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", onlyGit)
-		case "git":
-			var args []string
-			for _, a := range act["args"].([]any) {
-				args = append(args, a.(string))
-			}
-			gateGit(t, r.repo, args...)
-		case "commit_lines":
-			gateCommitLines(t, r.repo, int(act["count"].(float64)), gateStr(act, "name"))
-		case "commit_files":
-			for name, spec := range act["files"].(map[string]any) {
-				gateWrite(t, filepath.Join(r.repo, name), strings.Repeat("x\n", int(spec.(map[string]any)["lines"].(float64))))
-			}
-			gateGit(t, r.repo, "add", ".")
-			gateGit(t, r.repo, "commit", "-m", gateStr(act, "message"))
-		case "fix_commit":
-			gateCommitLines(t, r.repo, 1, gateStr(act, "name"))
-			gateGit(t, r.repo, "commit", "--amend", "-m", gateStr(act, "subject"))
-			r.vars[gateStr(act, "as")] = gateGit(t, r.repo, "rev-parse", "HEAD")
-		case "raw":
-			text, ok := act["text"].(string)
-			if !ok {
-				data, err := os.ReadFile(filepath.Join(gateFixtureDir, gateStr(act, "fixture")))
-				if err != nil {
-					t.Fatal(err)
-				}
-				text = string(data)
-			}
-			gateWrite(t, filepath.Join(r.stateDir(), gateStr(act, "name")+".md"), text)
-		case "state":
-			data, _ := json.Marshal(act["json"])
-			gateWrite(t, filepath.Join(r.stateDir(), gateStr(act, "name")+".json"), string(data))
-		case "remove_state":
-			if err := os.Remove(filepath.Join(r.stateDir(), gateStr(act, "name")+".json")); err != nil {
-				t.Fatal(err)
-			}
-		case "file":
-			text, ok := act["text"].(string)
-			if !ok {
-				data, _ := json.Marshal(act["json"])
-				text = string(data)
-			}
-			gateWrite(t, gateStr(act, "path"), text)
-		case "worktree":
-			wt := filepath.Join(r.tmp, gateStr(act, "name"))
-			gateGit(t, r.repo, "worktree", "add", wt, "-b", gateStr(act, "branch"))
-			r.vars["wt"] = wt
-		default:
-			t.Fatalf("unknown setup action %q", do)
+			text = string(data)
 		}
+		gateWrite(t, filepath.Join(r.stateDir(), gateStr(act, "name")+".md"), text)
+	case "state":
+		data, _ := json.Marshal(act["json"])
+		gateWrite(t, filepath.Join(r.stateDir(), gateStr(act, "name")+".json"), string(data))
+	case "remove_state":
+		if err := os.Remove(filepath.Join(r.stateDir(), gateStr(act, "name")+".json")); err != nil {
+			t.Fatal(err)
+		}
+	case "file":
+		text, ok := act["text"].(string)
+		if !ok {
+			data, _ := json.Marshal(act["json"])
+			text = string(data)
+		}
+		gateWrite(t, gateStr(act, "path"), text)
+	case "worktree":
+		wt := filepath.Join(r.tmp, gateStr(act, "name"))
+		gateGit(t, r.repo, "worktree", "add", wt, "-b", gateStr(act, "branch"))
+		r.vars["wt"] = wt
+	default:
+		t.Fatalf("unknown setup action %q", do)
 	}
+}
+
+// setupOnlyGitPath makes git the only program on PATH.
+func (r *gateRun) setupOnlyGitPath() {
+	t := r.t
+	t.Helper()
+	onlyGit := filepath.Join(r.tmp, "only-git")
+	if err := os.Mkdir(onlyGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		// git.exe needs its sibling DLLs, so a symlink or copy of it does not run.
+		stubbin.Only(t, onlyGit, "git")
+		return
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(git, filepath.Join(onlyGit, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", onlyGit)
 }
 
 // gatePlain turns ordered JSON values into the shapes encoding/json decodes to.
@@ -378,64 +390,9 @@ func (r *gateRun) step(step map[string]any) {
 			t.Errorf("CountCodeLines = %d, want %v", got, step["expect"])
 		}
 	case "gate":
-		out, err := roborev.Gate(root, gateBudget(t, step["budget"]), noClaudeAlarm)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := gatePlain(out).(map[string]any)
-		if want, ok := step["expect_exact"]; ok && !reflect.DeepEqual(got, want) {
-			t.Errorf("gate = %#v, want %#v", got, want)
-		}
-		r.subset(got, gateOrEmpty(step["expect"]))
-		for _, k := range gateStrings(step["absolute"]) {
-			if !filepath.IsAbs(got[k].(string)) {
-				t.Errorf("%s = %q is not absolute", k, got[k])
-			}
-		}
-		if step["raw_writable"] == true {
-			gateWrite(t, got["raw"].(string), "review")
-		}
-		if save, ok := step["save"].(map[string]any); ok {
-			for key, name := range save {
-				r.vars[name.(string)] = got[key].(string)
-			}
-		}
-		if spec, ok := step["state_file"].(map[string]any); ok {
-			r.checkStateFile(spec)
-		}
+		r.stepGate(root, step)
 	case "classify":
-		text, ok := step["text"].(string)
-		if !ok {
-			data, err := os.ReadFile(filepath.Join(gateFixtureDir, gateStr(step, "fixture")))
-			if err != nil {
-				t.Fatal(err)
-			}
-			text = string(data)
-		}
-		if rep, ok := step["replace"].([]any); ok {
-			text = strings.ReplaceAll(text, rep[0].(string), rep[1].(string))
-		}
-		got := gatePlain(roborev.Classify(text).JSON()).(map[string]any)
-		if want, ok := step["expect_exact"]; ok && !reflect.DeepEqual(got, want) {
-			t.Errorf("classify = %#v, want %#v", got, want)
-		}
-		r.subset(got, gateOrEmpty(step["expect"]))
-		findings, _ := got["findings"].([]any)
-		if want, ok := step["triples"].([]any); ok {
-			var triples []any
-			for _, f := range findings {
-				m := f.(map[string]any)
-				triples = append(triples, []any{m["path"], m["line"], m["severity"]})
-			}
-			if !reflect.DeepEqual(triples, want) {
-				t.Errorf("findings = %#v, want %#v", triples, want)
-			}
-		}
-		if p, ok := step["text_prefix"].([]any); ok {
-			if text := findings[int(p[0].(float64))].(map[string]any)["text"].(string); !strings.HasPrefix(text, p[1].(string)) {
-				t.Errorf("finding text %q lacks prefix %q", text, p[1])
-			}
-		}
+		r.stepClassify(step)
 	case "fixed":
 		got, err := roborev.FixedFindings(root)
 		if err != nil {
@@ -459,6 +416,75 @@ func (r *gateRun) step(step map[string]any) {
 		r.cli(step)
 	default:
 		t.Fatalf("unknown op %q", op)
+	}
+}
+
+// stepGate runs the gate op: it runs roborev.Gate on root and checks what it returned.
+func (r *gateRun) stepGate(root string, step map[string]any) {
+	t := r.t
+	t.Helper()
+	out, err := roborev.Gate(root, gateBudget(t, step["budget"]), noClaudeAlarm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := gatePlain(out).(map[string]any)
+	if want, ok := step["expect_exact"]; ok && !reflect.DeepEqual(got, want) {
+		t.Errorf("gate = %#v, want %#v", got, want)
+	}
+	r.subset(got, gateOrEmpty(step["expect"]))
+	for _, k := range gateStrings(step["absolute"]) {
+		if !filepath.IsAbs(got[k].(string)) {
+			t.Errorf("%s = %q is not absolute", k, got[k])
+		}
+	}
+	if step["raw_writable"] == true {
+		gateWrite(t, got["raw"].(string), "review")
+	}
+	if save, ok := step["save"].(map[string]any); ok {
+		for key, name := range save {
+			r.vars[name.(string)] = got[key].(string)
+		}
+	}
+	if spec, ok := step["state_file"].(map[string]any); ok {
+		r.checkStateFile(spec)
+	}
+}
+
+// stepClassify runs the classify op: it classifies a review text and checks the findings.
+func (r *gateRun) stepClassify(step map[string]any) {
+	t := r.t
+	t.Helper()
+	text, ok := step["text"].(string)
+	if !ok {
+		data, err := os.ReadFile(filepath.Join(gateFixtureDir, gateStr(step, "fixture")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text = string(data)
+	}
+	if rep, ok := step["replace"].([]any); ok {
+		text = strings.ReplaceAll(text, rep[0].(string), rep[1].(string))
+	}
+	got := gatePlain(roborev.Classify(text).JSON()).(map[string]any)
+	if want, ok := step["expect_exact"]; ok && !reflect.DeepEqual(got, want) {
+		t.Errorf("classify = %#v, want %#v", got, want)
+	}
+	r.subset(got, gateOrEmpty(step["expect"]))
+	findings, _ := got["findings"].([]any)
+	if want, ok := step["triples"].([]any); ok {
+		var triples []any
+		for _, f := range findings {
+			m := f.(map[string]any)
+			triples = append(triples, []any{m["path"], m["line"], m["severity"]})
+		}
+		if !reflect.DeepEqual(triples, want) {
+			t.Errorf("findings = %#v, want %#v", triples, want)
+		}
+	}
+	if p, ok := step["text_prefix"].([]any); ok {
+		if text := findings[int(p[0].(float64))].(map[string]any)["text"].(string); !strings.HasPrefix(text, p[1].(string)) {
+			t.Errorf("finding text %q lacks prefix %q", text, p[1])
+		}
 	}
 }
 
