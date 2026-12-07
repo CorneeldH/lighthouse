@@ -2469,6 +2469,15 @@ func pushHarness(t *testing.T) (*harness, *[]PusherSpec) {
 	return h, &specs
 }
 
+// assertPushClaimRow checks the row a push claims: open, sessionless, handoff trigger keyed push:55.
+func assertPushClaimRow(t *testing.T, r runs.Row) {
+	t.Helper()
+	if r.Command != cmdPush || r.SessionID != "" || r.Mode != "start" || r.Trigger != "handoff" ||
+		r.TriggerKey != "push:55" || r.Branch != "issue-7-x" || !r.Open {
+		t.Errorf("row = %+v, want an open sessionless push-workflows row on issue-7-x, trigger handoff, key push:55", r)
+	}
+}
+
 func TestApplyPushClaimsRowAndStartsPusher(t *testing.T) {
 	h, specs := pushHarness(t)
 	res, err := Apply(context.Background(), h.env, []Action{pushAction()})
@@ -2480,10 +2489,7 @@ func TestApplyPushClaimsRowAndStartsPusher(t *testing.T) {
 		t.Fatalf("rows = %+v, want one push row", rows)
 	}
 	r := rows[0]
-	if r.Command != cmdPush || r.SessionID != "" || r.Mode != "start" || r.Trigger != "handoff" ||
-		r.TriggerKey != "push:55" || r.Branch != "issue-7-x" || !r.Open {
-		t.Errorf("row = %+v, want an open sessionless push-workflows row on issue-7-x, trigger handoff, key push:55", r)
-	}
+	assertPushClaimRow(t, r)
 	if len(*specs) != 1 {
 		t.Fatalf("specs = %+v, want one pusher start", *specs)
 	}
@@ -3501,6 +3507,28 @@ func TestApplyPushRecoverPermitNoteFails(t *testing.T) {
 	})
 }
 
+// assertPushReplyText checks the header and the lines of one pusher reply.
+func assertPushReplyText(t *testing.T, body string, a Action, line string) {
+	t.Helper()
+	hd, ok := protocol.ParseHeader(body)
+	if !ok || !pusherQuestion(hd) || hd.Fields["vraag"] != "https://example.test/c/70" || hd.Fields["step"] != "actionlint" ||
+		hd.Fields["after"] != a.After || hd.Fields["lane"] != a.Lane || hd.Fields["sha"] != a.PermitSHA {
+		t.Errorf("header = %+v, want a pusher Vraag with the Vraag's fields", hd)
+	}
+	for _, key := range []string{line, "reply_push_works"} {
+		want := protocol.Heading(key, "nl")
+		if key == "reply_push_not_on_origin" {
+			want = "De SHA `" + a.PermitSHA + "` staat niet op `origin/issue-7-x`."
+		}
+		if !strings.Contains(body, want) {
+			t.Errorf("reply lacks %s (%q):\n%s", key, want, body)
+		}
+	}
+	if !strings.Contains(body, "cd /work/issue-7-x && git push -u origin HEAD") || strings.Contains(body, "COULD NOT CHECK") {
+		t.Errorf("reply wants the push command and no COULD NOT CHECK:\n%s", body)
+	}
+}
+
 // Every outcome but permit posts one sessionless pusher Vraag that says what works, starts
 // nothing, gives nothing back and closes the row as question.
 func TestApplyPushRecoverReply(t *testing.T) {
@@ -3538,24 +3566,7 @@ func TestApplyPushRecoverReply(t *testing.T) {
 			if len(p.bodies) != 1 {
 				t.Fatalf("posted %q, want one reply", p.bodies)
 			}
-			body := p.bodies[0]
-			hd, ok := protocol.ParseHeader(body)
-			if !ok || !pusherQuestion(hd) || hd.Fields["vraag"] != "https://example.test/c/70" || hd.Fields["step"] != "actionlint" ||
-				hd.Fields["after"] != a.After || hd.Fields["lane"] != a.Lane || hd.Fields["sha"] != a.PermitSHA {
-				t.Errorf("header = %+v, want a pusher Vraag with the Vraag's fields", hd)
-			}
-			for _, key := range []string{tt.line, "reply_push_works"} {
-				want := protocol.Heading(key, "nl")
-				if key == "reply_push_not_on_origin" {
-					want = "De SHA `" + a.PermitSHA + "` staat niet op `origin/issue-7-x`."
-				}
-				if !strings.Contains(body, want) {
-					t.Errorf("reply lacks %s (%q):\n%s", key, want, body)
-				}
-			}
-			if !strings.Contains(body, "cd /work/issue-7-x && git push -u origin HEAD") || strings.Contains(body, "COULD NOT CHECK") {
-				t.Errorf("reply wants the push command and no COULD NOT CHECK:\n%s", body)
-			}
+			assertPushReplyText(t, p.bodies[0], a, tt.line)
 			if len(*specs) != 0 || res.Started != 0 {
 				t.Errorf("specs = %+v, want no pusher", *specs)
 			}
