@@ -670,3 +670,46 @@ func TestGitleaksPinMatchesCI(t *testing.T) {
 		}
 	}
 }
+
+// A production change that fails this test: windows-measure.yml loses its split (shard matrix drifting from
+// ci/go-shard.sh, pwsh or e2e back inside `tests`, a job running on a PR), or its summary stops running after a
+// failed or cancelled shard, so a shard that never finished is no longer reported.
+func TestWindowsMeasureTestsSplit(t *testing.T) {
+	want := shardNames(t)
+	if got := matrixShards(t, "windows-measure.yml", "tests"); !slices.Equal(got, want) {
+		t.Errorf("windows-measure.yml tests matrix = %q, ci/go-shard.sh --list = %q", got, want)
+	}
+	all := jobs(stripComments(read(t, ".github", "workflows", "windows-measure.yml")))
+	for _, name := range []string{"tests", "tests-pwsh", "tests-e2e", "summary"} {
+		if _, ok := all[name]; !ok {
+			t.Fatalf("windows-measure.yml has no job %q", name)
+		}
+	}
+	for _, name := range []string{"tests", "tests-pwsh", "tests-e2e"} {
+		assertContains(t, "job "+name, all[name], "if: github.event_name != 'pull_request'")
+	}
+	tests, pwsh, e2e, summary := all["tests"], all["tests-pwsh"], all["tests-e2e"], all["summary"]
+	assertNotContains(t, "job tests", tests, "-tags e2e", "TestPowerShell")
+	assertContains(t, "job tests-pwsh", pwsh, "TestPowerShell")
+	assertNotContains(t, "job tests-pwsh", pwsh, "-tags e2e")
+	assertContains(t, "job tests-e2e", e2e, "-tags e2e")
+	assertNotContains(t, "job tests-e2e", e2e, "TestPowerShell")
+	assertContains(t, "job summary", summary, "needs: [tests, tests-pwsh, tests-e2e]", "pattern: windows-measure-tests-*")
+	assertMatches(t, "job summary if", summary, `(?m)^    if: .*always\(\)`)
+	checkout := strings.Index(summary, "actions/checkout@")
+	download := strings.Index(summary, "actions/download-artifact@")
+	if checkout < 0 || download < 0 || checkout > download {
+		t.Errorf("job summary must check out (%d) before it downloads (%d), so ci/measure-outcome.sh exists", checkout, download)
+	}
+	// The shard step reads its packages from the script; `shell: bash` (-e) stops the step on its status.
+	assertContains(t, "job tests", tests, "shell: bash", `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD"`, "SHARD: ${{ matrix.shard }}")
+}
+
+func assertNotContains(t *testing.T, what, text string, needles ...string) {
+	t.Helper()
+	for _, n := range needles {
+		if strings.Contains(text, n) {
+			t.Errorf("%s contains %q", what, n)
+		}
+	}
+}

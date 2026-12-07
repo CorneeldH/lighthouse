@@ -2,6 +2,7 @@ package repopins
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -134,4 +135,35 @@ func TestGoShardFailsOnUnknownShard(t *testing.T) {
 // the workflows that call it directly fail with "permission denied".
 func TestGoShardScriptIsTrackedExecutable(t *testing.T) {
 	assertTrackedExecutable(t, "ci/go-shard.sh")
+}
+
+// A production change that fails this test: ci/measure-outcome.sh prints an empty line (or fails) for a
+// shard whose .outcome file is missing, so a shard that timed out or was cancelled shows as an empty
+// or green row in the summary instead of `missing`.
+func TestMeasureOutcomeReportsMissing(t *testing.T) {
+	needTools(t)
+	root := repoRoot(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go-test-cli.outcome"), []byte("success"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go-test-rest.outcome"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"go-test-cli": "success", "go-test-pusher": "missing", "go-test-rest": "missing"} {
+		cmd := exec.Command("bash", filepath.Join(root, "ci", "measure-outcome.sh"), dir, name)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A production change that fails this test: committing the script without the executable bit, so
+// the summary job fails with "permission denied".
+func TestMeasureOutcomeScriptIsTrackedExecutable(t *testing.T) {
+	assertTrackedExecutable(t, "ci/measure-outcome.sh")
 }
