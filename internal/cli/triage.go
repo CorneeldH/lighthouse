@@ -388,6 +388,29 @@ func boardReady(repo repoconfig.Repo) error {
 // reject is not read further. Running work and gather failures get their line.
 func (r *round) candidates(ctx context.Context, g *repoGather, n *counts) []tri.Facts {
 	slug := g.repo.Slug
+	issues := r.candidateIssues(ctx, g, n)
+	var out []tri.Facts
+	item := func(n int) (forge.BoardItem, bool, error) { return g.boardItem(ctx, n) }
+	work := func() (workLists, error) { return g.work, nil }
+	for _, is := range issues {
+		f, err := g.gatherFacts(ctx, is, item, work, true)
+		if err != nil {
+			r.issueError(slug, is.Number, "gather", err, n)
+			continue
+		}
+		if len(r.opts.Issues) == 0 && !r.passesFilter(g, f, n) {
+			continue
+		}
+		n.candidates++
+		out = append(out, f)
+	}
+	return out
+}
+
+// candidateIssues are the issues to gather: the --issue issues of the repo, or the open issues
+// that the cheap rules (milestone, status) do not reject.
+func (r *round) candidateIssues(ctx context.Context, g *repoGather, n *counts) []forge.Issue {
+	slug := g.repo.Slug
 	var issues []forge.Issue
 	if len(r.opts.Issues) > 0 {
 		for _, ref := range r.opts.Issues {
@@ -401,46 +424,36 @@ func (r *round) candidates(ctx context.Context, g *repoGather, n *counts) []tri.
 			}
 			issues = append(issues, is)
 		}
-	} else {
-		for _, is := range g.open {
-			pre := tri.Facts{State: is.State, Milestone: is.Milestone}
-			if it, ok := g.board[is.Number]; ok {
-				pre.Status, _ = g.boardFields(it)
-			}
-			if s := tri.Candidate(pre, *g.repo.Triage, g.repo.Labels); s == tri.SkipMilestone || s == tri.SkipStatus {
-				continue
-			}
-			issues = append(issues, is)
-		}
+		return issues
 	}
-	var out []tri.Facts
-	item := func(n int) (forge.BoardItem, bool, error) { return g.boardItem(ctx, n) }
-	work := func() (workLists, error) { return g.work, nil }
-	for _, is := range issues {
-		f, err := g.gatherFacts(ctx, is, item, work, true)
-		if err != nil {
-			r.issueError(slug, is.Number, "gather", err, n)
+	for _, is := range g.open {
+		pre := tri.Facts{State: is.State, Milestone: is.Milestone}
+		if it, ok := g.board[is.Number]; ok {
+			pre.Status, _ = g.boardFields(it)
+		}
+		if s := tri.Candidate(pre, *g.repo.Triage, g.repo.Labels); s == tri.SkipMilestone || s == tri.SkipStatus {
 			continue
 		}
-		if len(r.opts.Issues) == 0 {
-			switch tri.Candidate(f, *g.repo.Triage, g.repo.Labels) {
-			case tri.SkipNone:
-			case tri.SkipWork:
-				n.work++
-				_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: running work: %s\n", slug, f.Number, strings.Join(f.Work, ", "))
-				continue
-			case tri.SkipArchived:
-				n.skipped++
-				_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: archived board item, skipped\n", slug, f.Number)
-				continue
-			default:
-				continue
-			}
-		}
-		n.candidates++
-		out = append(out, f)
+		issues = append(issues, is)
 	}
-	return out
+	return issues
+}
+
+// passesFilter applies the candidate rules to the gathered facts of f; running work and an
+// archived board item get their line and count.
+func (r *round) passesFilter(g *repoGather, f tri.Facts, n *counts) bool {
+	slug := g.repo.Slug
+	switch tri.Candidate(f, *g.repo.Triage, g.repo.Labels) {
+	case tri.SkipNone:
+		return true
+	case tri.SkipWork:
+		n.work++
+		_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: running work: %s\n", slug, f.Number, strings.Join(f.Work, ", "))
+	case tri.SkipArchived:
+		n.skipped++
+		_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: archived board item, skipped\n", slug, f.Number)
+	}
+	return false
 }
 
 func (r *round) issueError(slug string, number int, step string, err error, n *counts) {
