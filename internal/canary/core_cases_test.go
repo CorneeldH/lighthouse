@@ -20,7 +20,8 @@ type commandCase struct {
 	setup        func(t *testing.T, root string) (env []string)
 }
 
-// addOrigin gives root a bare remote next to it as origin, with main pushed to it.
+// addOrigin gives root a bare remote next to it as origin, with main pushed to it. The push skips the hooks: the
+// secret-scan block init wrote is not what these canaries test, and their CI job has no gitleaks.
 func addOrigin(t *testing.T, root string) {
 	t.Helper()
 	parent := filepath.Dir(root)
@@ -28,7 +29,7 @@ func addOrigin(t *testing.T, root string) {
 		{"bare": "origin.git"},
 		{"origin": "repo", "url": filepath.Join(parent, "origin.git")},
 	})
-	fixturesetup.Git(t, root, "push", "-q", "origin", "main")
+	fixturesetup.Git(t, root, "-c", "core.hooksPath=/dev/null", "push", "-q", "origin", "main")
 }
 
 // writeConfig replaces lighthouse.toml of root with text: the canary needs only the keys it names.
