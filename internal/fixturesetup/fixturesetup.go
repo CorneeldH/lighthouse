@@ -37,6 +37,25 @@ func Fill(t *testing.T, value, root string) string {
 	return fill(t, value, root, func(s string) string { return s })
 }
 
+// FillShell is Fill for a command line that holds {root} as an unquoted shell word: a path it
+// puts in (root, real path, home) gets a backslash before each character a shell would split or
+// expand, so a space or backslash in a tempdir stays one word.
+func FillShell(t *testing.T, value, root string) string {
+	t.Helper()
+	return fill(t, value, root, shellEscape)
+}
+
+func shellEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-:@%+=,~", r)) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 // FillJSON is Fill for a value that is JSON text: a path it puts in (root, real path, home)
 // is escaped as the inside of a JSON string, so a backslash or quote in a tempdir stays valid.
 func FillJSON(t *testing.T, value, root string) string {
