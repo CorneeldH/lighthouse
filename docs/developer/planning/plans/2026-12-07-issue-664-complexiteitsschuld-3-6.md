@@ -62,9 +62,9 @@ Elke task pint dit met de bestaande tests plus, per functie zonder dekking, een 
 
 Per functie `F` in de task:
 
-- [ ] **A. Dekking:** `go test -race -coverprofile=/tmp/c.out ./internal/<pkg>/... && go tool cover -func=/tmp/c.out | grep '<F>'` (scratchpad). Dekt de test een tak van `F` niet, schrijf eerst een karakteriseringstest in het bestaande testbestand die het huidige gedrag van die tak vastlegt en nu al groen is. Classificatie vooraf: "deze test faalt als de splitsing de tak verandert".
+- [ ] **A. Dekking:** `go test -race -coverprofile=/tmp/c.out ./internal/<pkg>/... && go tool cover -func=/tmp/c.out | grep '<F>'` (scratchpad). Voor een functie in een `_test.go`-bestand: noteer vooraf het aantal `=== RUN`-regels (`go test -v -run '^<F>$' ./internal/<pkg>/... | grep -c '=== RUN'`) en het aantal assert-aanroepen; na de splitsing mogen beide niet dalen. Dekt de test een tak van `F` niet, schrijf eerst een karakteriseringstest in het bestaande testbestand die het huidige gedrag van die tak vastlegt en nu al groen is. Classificatie vooraf: "deze test faalt als de splitsing de tak verandert".
 - [ ] **B. Splits:** haal de zwaarste geneste blokken uit `F` naar benoemde helpers (`<F><Onderdeel>`), zonder signatuurwijziging van `F`. Herhaal tot `F` onder de grens zit.
-- [ ] **C. Verifieer:** `go test -race ./internal/<pkg>/...` groen; `go vet -tags e2e,canary ./internal/<pkg>/...`; het meetcommando voor het package meldt `F` niet meer en geen nieuwe bevinding.
+- [ ] **C. Verifieer:** `go test -race ./internal/<pkg>/...` groen; `go vet -tags e2e,canary ./internal/<pkg>/...` (voor `internal/codelang` ook `GOOS=windows go vet ./internal/codelang/...`, vanwege `hook_windows_test.go`); het meetcommando voor het package meldt `F` niet meer en geen nieuwe bevinding.
 - [ ] **D. Mutatiecheck** (alleen bij een nieuwe karakteriseringstest): breek tijdelijk de gesplitste tak, zie de test falen, herstel.
 
 Na alle functies van de task: `lighthouse imports check`, `golangci-lint run ./...` (bestaande `.golangci.yml`) op nul, commit `refactor(<pkg>): <functies> onder de complexiteitsgrens (#664)`.
@@ -174,15 +174,15 @@ Volgorde: klein naar groot, zodat het patroon in de eerste tasks vaststaat. De p
 
 ### Task 12: Afronding
 
-**Files:** Create `changelog.d/refactor-complexiteitsschuld-3-6.md`.
+**Files:** Create `changelog.d/issue-664-complexiteitsschuld-3-6-internal.md` (naam = branch, zie `docs/releasing.md`).
 
-- [ ] Fragment, in het Nederlands, in de stijl van de bestaande fragmenten:
+- [ ] Fragment, in het Engels (zo eist `docs/releasing.md` het voor een gebruiker) en `type: internal` (een pure refactor is voor een gebruiker onzichtbaar en start geen dev-build):
 
 ```markdown
 ---
-type: changed
+type: internal
 ---
-Complexiteitsschuld 3/6: 51 functies in codelang, evidence, forge, park, postartefact, prbody, review, roborev en triage vallen onder de grens (gocyclo ≤ 20, gocognit ≤ 25), zonder gedragswijziging (#664).
+Complexity debt 3/6: 51 functions in codelang, evidence, forge, park, postartefact, prbody, review, roborev and triage are split below the limit (gocyclo ≤ 20, gocognit ≤ 25), with no change in behaviour (#664).
 ```
 
 - [ ] Eindmeting: meetcommando op de elf packages geeft nul bevindingen; `golangci-lint run ./...` nul; `go test -race ./...`; `lighthouse imports check`; `go run ./cmd/lighthouse init --upgrade` geeft `No changes.`; `git diff --stat origin/main` raakt alleen de elf packages, het plan en het fragment.
