@@ -20,8 +20,11 @@ echo "go $*" >> "$STUB_LOG"
 exit 0
 `
 	// With STUB_FAIL_IN set, `run` finds STUB_RUN_OUT only in that directory.
+	// The stub names its directory the way Go does: msys bash on Windows says /c/… for $PWD,
+	// `pwd -W` gives C:/… there, turned into C:\… (#578); elsewhere `pwd -W` fails and $PWD stays.
 	lintStub = `#!/bin/bash
-echo "$* @ $PWD" >> "$STUB_LOG"
+HERE=$(pwd -W 2>/dev/null) && HERE=${HERE//\//\\} || HERE=$PWD
+echo "$* @ $HERE" >> "$STUB_LOG"
 case "$1" in
   version) echo "${STUB_VERSION:-2.15.0}" ;;
   linters)
@@ -31,7 +34,7 @@ case "$1" in
   config) exit ${STUB_VERIFY_RC:-0} ;;
   run)
     if [ -n "$STUB_FAIL_IN" ]; then
-      [ "$PWD" = "$STUB_FAIL_IN" ] || exit 0
+      [ "$HERE" = "$STUB_FAIL_IN" ] || exit 0
       echo "$STUB_RUN_OUT"; exit 1
     fi
     echo "$STUB_RUN_OUT"; exit ${STUB_RUN_RC:-0} ;;
