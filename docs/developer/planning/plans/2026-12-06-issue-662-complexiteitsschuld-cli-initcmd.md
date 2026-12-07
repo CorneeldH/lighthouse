@@ -13,7 +13,7 @@
 ## Globale randvoorwaarden
 
 - Geen `//nolint`, geen build-tag en geen wijziging in `.golangci.yml` of `lighthouse.toml` om een functie buiten de meting te houden.
-- Geen test afzwakken, overslaan of verwijderen: asserties en subtest-namen voor en na een splitsing zijn gelijk (vergelijk `go test -v -run <Test> | grep -c '^    --- PASS'`).
+- Geen test afzwakken, overslaan of verwijderen: asserties en subtest-namen voor en na een splitsing zijn gelijk (vergelijk de volledige set subtest-namen uit `go test -json -run '^<Test>$' ./internal/<pkg>` voor en na; een toegevoegde `t.Run`-tabel in een test zonder subtests is toegestaan zolang geen assertie verdwijnt).
 - Alleen `internal/cli` en `internal/initcmd` aanraken; een nieuwe helper staat in hetzelfde package.
 - Telling: de meting op `main` van vandaag geeft 41 functies, niet 38. Erbij komen `newReviewIndexCommand` (`reviewindex.go:50`, cog 28), `(*hubNode).serveNode` (`tick_nodes_test.go:217`, cyclo 34) en `testTickRestartStopsOnNode` (`tick_nodes_test.go:494`, cyclo 24). Ze horen bij dezelfde packages en vallen onder dit deel.
 - `buildPlan` staat op `initcmd.go:511` en `revertSettings` op `uninstall.go:419`; de regelnummers uit het issue zijn verschoven.
@@ -37,7 +37,7 @@
 - [ ] **Stap 3: Splits.** Extraheer benoemde helpers (één verantwoordelijkheid, naam als werkwoord), gebruik early return in plaats van diepe nesting, en een tabel met `t.Run` in plaats van een lus met geneste `if`. Pas geen gedrag aan.
 - [ ] **Stap 4: Meet.** `golangci-lint run -c <complexity.yml> ./internal/<pkg>` toont de functie niet meer en geen nieuwe helper boven de grens.
 - [ ] **Stap 5: Tests groen en subtest-telling gelijk.** `go test -race ./internal/<pkg>`
-- [ ] **Stap 6: Commit.** Eerst `lighthouse imports check` en de `[test_gate] command`; commit met `git add` op de aangeraakte bestanden.
+- [ ] **Stap 6: Commit.** Eerst `lighthouse imports check` en `go test -race ./internal/<pkg>`; de volledige `[test_gate] command` draait `commit-test-gate` na de commit (met `LIGHTHOUSE_GATE_FILES`/`LIGHTHOUSE_GATE_TMP`), run hem niet los met de hand; rood herstel je in een nieuwe commit. Commit met `git add` op de aangeraakte bestanden.
 
 `complexity.yml` is de config uit het issue; zet hem buiten de repo (scratchpad), nooit in de repo.
 
@@ -84,7 +84,7 @@
 
 **Files:** Modify `internal/cli/forgecmd_write.go`, `selfupdate.go`, `worktreeaudit.go`, `reviewindex.go`. Aanroepers: `root.go:108`, `root.go:121`, `forgecmd_read.go:307`, `worktreeaudit_test.go:64`.
 
-- [ ] Werkwijze per taak. Verplaats de `RunE`-closure naar een benoemde functie of een methode met een opties-struct; de commandonaam, flags en helptekst blijven byte-gelijk (er is een help-test of golden: draai die).
+- [ ] Werkwijze per taak. Verplaats de `RunE`-closure naar een benoemde functie of een methode met een opties-struct; de commandonaam, flags en helptekst blijven byte-gelijk (er is geen help-test of golden voor deze commando's: leg voor en na `go run ./cmd/lighthouse <commando> --help` vast en vergelijk byte voor byte).
 - [ ] Commit per bestand.
 
 ## Taak 6: cli — telemetrie, labels en triage (`runLabelsMigrate` 68, `runCollect` 41, `triage` 31, `(*round).candidates` 27, `(*repoGather).gatherFacts` 28)
@@ -118,10 +118,10 @@
 
 ## Taak 10: Eindcontrole en fragment
 
-**Files:** Create `changelog.d/refactor-complexiteitsschuld-cli-initcmd.md`.
+**Files:** Create `changelog.d/issue-662-complexiteitsschuld-1-6-internal-cli-en.md`.
 
 - [ ] **Stap 1:** `golangci-lint run -c <complexity.yml> ./internal/cli ./internal/initcmd` geeft 0 bevindingen (dekt AC 1).
 - [ ] **Stap 2:** `golangci-lint run ./...` met de bestaande `.golangci.yml` geeft 0 (AC 5); `git diff origin/main --stat` raakt alleen de twee packages, het plan en het fragment (AC 4); `git diff origin/main | grep -E 'nolint|go:build'` vindt niets nieuws (AC 3).
 - [ ] **Stap 3:** `go test -race ./internal/cli ./internal/initcmd` en `go vet -tags e2e,canary ./internal/cli ./internal/initcmd` groen (AC 2); `go run ./cmd/lighthouse init --upgrade` geeft `No changes.`; `lighthouse imports check` groen.
-- [ ] **Stap 4:** Schrijf het fragment (type `changed`, een zin in het Engels in de stijl van de bestaande fragmenten, met `(#662)`) en commit.
+- [ ] **Stap 4:** Schrijf het fragment (type `internal`: een pure refactor start geen dev-build en komt niet in de release notes; een zin in het Engels in de stijl van de bestaande fragmenten, met `(#662)`) en commit.
 - [ ] **Stap 5:** Documentatie: zoek met `grep -rn 'gocognit\|complexiteit' docs/` of een document de grens beschrijft; werk alleen bij wat daarover klopt niet meer. Geen nieuw document.
