@@ -117,6 +117,17 @@ func matrixShards(t *testing.T, workflow, job string) []string {
 	if !found {
 		t.Fatalf("%s job %s has no matrix", workflow, job)
 	}
+	// Scope to the matrix block: stop at the first line indented no deeper than the `matrix:` line.
+	head := body[:len(body)-len(matrix)-len("matrix:")]
+	indent := len(head) - len(strings.TrimRight(head, " "))
+	var block []string
+	for _, l := range strings.Split(matrix, "\n")[1:] {
+		if strings.TrimSpace(l) != "" && len(l)-len(strings.TrimLeft(l, " ")) <= indent {
+			break
+		}
+		block = append(block, l)
+	}
+	matrix = strings.Join(block, "\n")
 	m := shardLine.FindStringSubmatch(matrix)
 	if m == nil {
 		t.Fatalf("%s job %s has no `shard: [...]` under matrix", workflow, job)
@@ -130,8 +141,8 @@ func matrixShards(t *testing.T, workflow, job string) []string {
 
 // A production change that fails this test: the shard matrix of go-test in macos.yml drifts from ci/go-shard.sh (a
 // shard forgotten, so its packages run nowhere on macOS), or the step stops taking its packages from the script in
-// `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")` (under `bash -e` its exit status stops the step), or
-// loses -race or -shuffle=on.
+// `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")` (`shell: bash` is `bash -eo pipefail`, so a failing go list or script stops the step), or
+// loses `shell: bash`, -race or -shuffle=on.
 func TestGoTestShardsMatchScript(t *testing.T) {
 	want := shardNames(t)
 	if got := matrixShards(t, "macos.yml", "go-test"); !slices.Equal(got, want) {
@@ -152,7 +163,7 @@ func TestGoTestShardsMatchScript(t *testing.T) {
 		t.Errorf("go-test run lacks the pkgs= line:\n%s", runs[0])
 	}
 	assertMatches(t, "go-test run", runs[0], `(?m)^go test -race -shuffle=on \$pkgs\s*$`)
-	assertContains(t, "go-test", job, "SHARD: ${{ matrix.shard }}")
+	assertContains(t, "go-test", job, "SHARD: ${{ matrix.shard }}", "shell: bash")
 }
 
 // A production change that fails this test: macos.yml gets a matrix or a shard variable again, or its pack-python job
@@ -695,14 +706,15 @@ func TestWindowsMeasureTestsSplit(t *testing.T) {
 	assertContains(t, "job tests-e2e", e2e, "-tags e2e")
 	assertNotContains(t, "job tests-e2e", e2e, "TestPowerShell")
 	assertContains(t, "job summary", summary, "needs: [tests, tests-pwsh, tests-e2e]", "pattern: windows-measure-tests-*")
-	assertMatches(t, "job summary if", summary, `(?m)^    if: .*always\(\)`)
+	assertContains(t, "job summary", summary, "if: always() && github.event_name != 'pull_request'")
+	assertMatches(t, "summary download step", summary, `(?s)actions/download-artifact@[^\n]*\n\s+continue-on-error: true\n`)
 	checkout := strings.Index(summary, "actions/checkout@")
 	download := strings.Index(summary, "actions/download-artifact@")
 	if checkout < 0 || download < 0 || checkout > download {
 		t.Errorf("job summary must check out (%d) before it downloads (%d), so ci/measure-outcome.sh exists", checkout, download)
 	}
 	// The shard step reads its packages from the script; `shell: bash` (-e) stops the step on its status.
-	assertContains(t, "job tests", tests, "shell: bash", `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD"`, "SHARD: ${{ matrix.shard }}")
+	assertContains(t, "job tests", tests, "shell: bash", `if ! pkgs=$(go list ./... 2>>"$out" | ci/go-shard.sh "$SHARD" 2>>"$out"); then`, "SHARD: ${{ matrix.shard }}")
 }
 
 func assertNotContains(t *testing.T, what, text string, needles ...string) {
