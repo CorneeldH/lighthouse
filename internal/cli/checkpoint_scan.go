@@ -73,8 +73,8 @@ func ckCommand(cmd *cobra.Command) *cobra.Command {
 	return cmd
 }
 
-// newCheckpointScanCommand is the hidden `lighthouse checkpoint-scan`, the port of
-// the former Python tools/hooks/checkpoint_scan.py. Exit 0 clean, 1 findings (or held refs), 2 COULD NOT CHECK.
+// newCheckpointScanCommand is the hidden `lighthouse checkpoint-scan`, the Go port of the
+// former Python checkpoint scan of the pre-push hook. Exit 0 clean, 1 findings (or held refs), 2 COULD NOT CHECK.
 func newCheckpointScanCommand() *cobra.Command {
 	cmd := ckCommand(&cobra.Command{
 		Use:    "checkpoint-scan",
