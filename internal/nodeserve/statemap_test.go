@@ -68,14 +68,9 @@ func argAfter(args []string, flag string) (string, bool) {
 	return args[i+1], true
 }
 
-func TestLaunchWritesCarrierAtNodeStateDir(t *testing.T) {
-	f := newFixture(t, map[string]string{}, nodeToken)
-	req := launchRequest("start")
-	req.MCPConfig = "/srv/node/mcp/default.json"
-	got := decodeCarrier(t, send(f.h, http.MethodPut, launchPath(launchID), req))
-
-	state := f.h.d.StateDir
-	path := filepath.Join(state, "carriers", launchID+".json")
+// readCarrierFile reads the carrier at path and, off Windows, requires mode 0600.
+func readCarrierFile(t *testing.T, path string) []byte {
+	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("carrier not at %s: %v", path, err)
@@ -85,6 +80,12 @@ func TestLaunchWritesCarrierAtNodeStateDir(t *testing.T) {
 			t.Errorf("carrier = %v, %v; want mode 0600", info, err)
 		}
 	}
+	return raw
+}
+
+// checkOnDiskCarrier decodes raw and compares it with the carrier the node answered.
+func checkOnDiskCarrier(t *testing.T, raw []byte, got workplace.Carrier) workplace.Carrier {
+	t.Helper()
 	var onDisk workplace.Carrier
 	if err := json.Unmarshal(raw, &onDisk); err != nil {
 		t.Fatal(err)
@@ -95,6 +96,12 @@ func TestLaunchWritesCarrierAtNodeStateDir(t *testing.T) {
 	if onDisk.Repo != "owner/repo" || onDisk.Issue != 42 || onDisk.Mode != "start" || onDisk.Profile != "default" {
 		t.Errorf("carrier fields = %+v", onDisk)
 	}
+	return onDisk
+}
+
+// checkLaunchArgs checks the session, MCP config and instructions-file arguments of the carrier.
+func checkLaunchArgs(t *testing.T, onDisk workplace.Carrier, state string) {
+	t.Helper()
 	if s, ok := argAfter(onDisk.Args, "--session-id"); !ok || s != launchSession {
 		t.Errorf("--session-id = %q, %v; want %s", s, ok, launchSession)
 	}
@@ -108,10 +115,11 @@ func TestLaunchWritesCarrierAtNodeStateDir(t *testing.T) {
 	if text, err := os.ReadFile(instr); err != nil || string(text) != "runinstructies van de tick\n" {
 		t.Errorf("instructions = %q, %v", text, err)
 	}
-	if onDisk.Env["LIGHTHOUSE_STATE_DIR"] != state {
-		t.Errorf("LIGHTHOUSE_STATE_DIR = %q, want %q", onDisk.Env["LIGHTHOUSE_STATE_DIR"], state)
-	}
-	// Never under a node subdirectory: on the node itself, this is self.
+}
+
+// checkNoCarrierDirs fails when carriers/ holds a directory.
+func checkNoCarrierDirs(t *testing.T, state string) {
+	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(state, "carriers"))
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +129,23 @@ func TestLaunchWritesCarrierAtNodeStateDir(t *testing.T) {
 			t.Errorf("carriers/ holds directory %s", e.Name())
 		}
 	}
+}
+
+func TestLaunchWritesCarrierAtNodeStateDir(t *testing.T) {
+	f := newFixture(t, map[string]string{}, nodeToken)
+	req := launchRequest("start")
+	req.MCPConfig = "/srv/node/mcp/default.json"
+	got := decodeCarrier(t, send(f.h, http.MethodPut, launchPath(launchID), req))
+
+	state := f.h.d.StateDir
+	raw := readCarrierFile(t, filepath.Join(state, "carriers", launchID+".json"))
+	onDisk := checkOnDiskCarrier(t, raw, got)
+	checkLaunchArgs(t, onDisk, state)
+	if onDisk.Env["LIGHTHOUSE_STATE_DIR"] != state {
+		t.Errorf("LIGHTHOUSE_STATE_DIR = %q, want %q", onDisk.Env["LIGHTHOUSE_STATE_DIR"], state)
+	}
+	// Never under a node subdirectory: on the node itself, this is self.
+	checkNoCarrierDirs(t, state)
 }
 
 func TestLaunchResumeUsesResumeFlag(t *testing.T) {
