@@ -21,6 +21,29 @@ var knownDivergence = map[string]any{
 	"fix_pr\x00fix ١٢٣": false,
 }
 
+// classifiers maps a fixture "fn" to the Go function it checks.
+var classifiers = map[string]func(hr headingRes, input string) any{
+	"pickup":           func(_ headingRes, in string) any { return isPickup(in) },
+	"fix_pr":           func(_ headingRes, in string) any { return isFixRequest(in) },
+	"names_skill":      func(_ headingRes, in string) any { return namesASkill(in) },
+	"has_issue_number": func(_ headingRes, in string) any { return hasIssueNumber(in) },
+	"mutating":         func(_ headingRes, in string) any { return isMutating("Bash", map[string]any{"command": in}) },
+	"diagnostic":       func(_ headingRes, in string) any { return isDiagnostic("Bash", map[string]any{"command": in}) },
+	"gate": func(hr headingRes, in string) any {
+		if g, ok := hr.gate(in); ok {
+			return float64(g)
+		}
+		return nil
+	},
+	"subgate": func(hr headingRes, in string) any {
+		if sg, ok := hr.subgate(in); ok {
+			return sg
+		}
+		return nil
+	},
+	"skip_reason": func(hr headingRes, in string) any { return hr.skipReasonOK(in) },
+}
+
 func TestClassifyParity(t *testing.T) {
 	fixtures, err := filepath.Abs("../../tests/pack/fixtures/kpi")
 	if err != nil {
@@ -43,39 +66,14 @@ func TestClassifyParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bash := func(cmd string) map[string]any { return map[string]any{"command": cmd} }
 	exempt := 0
 	for _, r := range rows {
-		var got any
-		switch r.Fn {
-		case "pickup":
-			got = isPickup(r.Input)
-		case "fix_pr":
-			got = isFixRequest(r.Input)
-		case "names_skill":
-			got = namesASkill(r.Input)
-		case "has_issue_number":
-			got = hasIssueNumber(r.Input)
-		case "mutating":
-			got = isMutating("Bash", bash(r.Input))
-		case "diagnostic":
-			got = isDiagnostic("Bash", bash(r.Input))
-		case "gate":
-			got = nil
-			if g, ok := hr.gate(r.Input); ok {
-				got = float64(g)
-			}
-		case "subgate":
-			got = nil
-			if s, ok := hr.subgate(r.Input); ok {
-				got = s
-			}
-		case "skip_reason":
-			got = hr.skipReasonOK(r.Input)
-		default:
+		fn, ok := classifiers[r.Fn]
+		if !ok {
 			t.Errorf("unknown fn %q (from %s)", r.Fn, r.From)
 			continue
 		}
+		got := fn(hr, r.Input)
 		want := r.Want
 		if v, ok := knownDivergence[r.Fn+"\x00"+r.Input]; ok {
 			if r.Want != true {
