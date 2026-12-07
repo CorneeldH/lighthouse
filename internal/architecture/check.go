@@ -140,10 +140,9 @@ func Check(root string, cfg Config) (Result, error) {
 // checkBlock is the findings about the block and the length of one doc.
 func checkBlock(d *Doc, want string, limit int) []finding {
 	var out []finding
-	switch {
-	case d.BlockBegin == 0:
+	if d.BlockBegin == 0 {
 		out = append(out, finding{d.Path, 1, "no generated block: run lighthouse architecture generate"})
-	default:
+	} else {
 		got := ""
 		if d.BlockEnd > d.BlockBegin+1 {
 			got = strings.Join(d.Lines[d.BlockBegin:d.BlockEnd-1], "\n") + "\n"
