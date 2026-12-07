@@ -520,6 +520,43 @@ func TestRunShTerminatedRunRemovesItsTempFile(t *testing.T) {
 	}
 }
 
+// runShCallsConcurrently makes 8 concurrent calls while the build is blocked on a gate,
+// then opens the gate. The build stays blocked until every call has returned: a call that
+// waited for it hits the timeout instead of a wall-clock bound.
+func runShCallsConcurrently(t *testing.T, r *runShRepo) []runShResult {
+	t.Helper()
+	gate := filepath.Join(r.tmp, "go-gate")
+	var wg sync.WaitGroup
+	results := make([]runShResult, 8)
+	for i := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = r.call(callOpts{env: map[string]string{"FAKE_GO_GATE": gate}}, nonBlockingHook)
+		}()
+	}
+	wg.Wait()
+	writeFile(t, r.tmp, "go-gate", "")
+	return results
+}
+
+// runShCheckBuiltOnce checks the state the single background build leaves behind.
+func runShCheckBuiltOnce(t *testing.T, r *runShRepo) {
+	t.Helper()
+	if n := len(r.goCalls()); n != 1 {
+		t.Errorf("go calls = %d, want 1: %q", n, r.goCalls())
+	}
+	if st, err := os.Stat(filepath.Join(r.bin, "lighthouse")); err != nil || st.Mode()&0o100 == 0 {
+		t.Errorf("no executable binary after the build: %v", err)
+	}
+	if got := strings.TrimSpace(r.read("stamp")); got != r.head() {
+		t.Errorf("stamp = %q, want HEAD %q", got, r.head())
+	}
+	if left := r.leftoverTmpBinaries(); len(left) != 0 {
+		t.Errorf("temporary binaries left: %q", left)
+	}
+}
+
 func TestRunShBuildsOnceAndNeverWaits(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -536,38 +573,14 @@ func TestRunShBuildsOnceAndNeverWaits(t *testing.T) {
 			if _, err := os.Lstat(filepath.Join(r.pathDir, "setsid")); tc.opts.noSetsid && err == nil {
 				t.Fatal("setsid is on the PATH")
 			}
-			// The build stays blocked until every call has returned: a call that waited for it
-			// hits the timeout instead of a wall-clock bound.
-			gate := filepath.Join(r.tmp, "go-gate")
-			var wg sync.WaitGroup
-			results := make([]runShResult, 8)
-			for i := range results {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					results[i] = r.call(callOpts{env: map[string]string{"FAKE_GO_GATE": gate}}, nonBlockingHook)
-				}()
-			}
-			wg.Wait()
-			writeFile(t, r.tmp, "go-gate", "")
+			results := runShCallsConcurrently(t, r)
 			for i, got := range results {
 				if got.code != 0 || got.stdout != "path-binary hook worktree-check\n" {
 					t.Errorf("call %d = rc %d, stdout %q", i, got.code, got.stdout)
 				}
 			}
 			r.waitBuilt(1)
-			if n := len(r.goCalls()); n != 1 {
-				t.Errorf("go calls = %d, want 1: %q", n, r.goCalls())
-			}
-			if st, err := os.Stat(filepath.Join(r.bin, "lighthouse")); err != nil || st.Mode()&0o100 == 0 {
-				t.Errorf("no executable binary after the build: %v", err)
-			}
-			if got := strings.TrimSpace(r.read("stamp")); got != r.head() {
-				t.Errorf("stamp = %q, want HEAD %q", got, r.head())
-			}
-			if left := r.leftoverTmpBinaries(); len(left) != 0 {
-				t.Errorf("temporary binaries left: %q", left)
-			}
+			runShCheckBuiltOnce(t, r)
 			checkRunSh(t, r.call(callOpts{}, nonBlockingHook), 0, "built-binary hook worktree-check\n", "")
 			if n := len(r.goCalls()); n != 1 {
 				t.Errorf("go calls after the second run = %d, want 1: %q", n, r.goCalls())

@@ -567,6 +567,40 @@ func TestPrePushScanShadowBranchUsesCommitRange(t *testing.T) {
 	}
 }
 
+// prePushCeilingBranch pushes a clean commit on branch work with the scan killed at the ceiling.
+func prePushCeilingBranch(t *testing.T, fx *scanFx) result {
+	t.Helper()
+	fx.commit("a.txt", "nothing to see\n")
+	before := fx.git(fx.origin, "rev-parse", "refs/heads/work")
+	r := fx.push("origin", "work")
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != before {
+		t.Fatalf("origin work moved to %s", got)
+	}
+	return r
+}
+
+// prePushCeilingCheckpoint pushes a clean checkpoint ref with the scan killed at the ceiling.
+func prePushCeilingCheckpoint(t *testing.T, fx *scanFx) result {
+	t.Helper()
+	ref := fx.checkpointRef("01KKKKKKKKKKKKKKKKKKKKKKKK", "{\"text\": \"clean\"}\n")
+	r := fx.push("ckpt", ref+":"+ref)
+	if slices.Contains(fx.remoteRefs(fx.ckpt), ref) {
+		t.Fatalf("%s reached ckpt", ref)
+	}
+	// The batch at the ceiling is not clean: nothing of it in the ledger.
+	ledgers, _ := filepath.Glob(filepath.Join(fx.repo, ".git", "lighthouse", "secret-scan", "clean-*.txt"))
+	for _, p := range ledgers {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(string(data)) != "" {
+			t.Fatalf("ledger %s holds %q", p, data)
+		}
+	}
+	return r
+}
+
 func TestPrePushScanCeilingBlocksPush(t *testing.T) {
 	for _, kind := range []string{"branch", "checkpoint"} {
 		t.Run(kind, func(t *testing.T) {
@@ -576,29 +610,9 @@ func TestPrePushScanCeilingBlocksPush(t *testing.T) {
 			stubbin.Make(t, fx.stubs, "systemd-run", stubbin.Spec{Exit: systemdRunKilledExit})
 			var r result
 			if kind == "branch" {
-				fx.commit("a.txt", "nothing to see\n")
-				before := fx.git(fx.origin, "rev-parse", "refs/heads/work")
-				r = fx.push("origin", "work")
-				if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != before {
-					t.Fatalf("origin work moved to %s", got)
-				}
+				r = prePushCeilingBranch(t, fx)
 			} else {
-				ref := fx.checkpointRef("01KKKKKKKKKKKKKKKKKKKKKKKK", "{\"text\": \"clean\"}\n")
-				r = fx.push("ckpt", ref+":"+ref)
-				if slices.Contains(fx.remoteRefs(fx.ckpt), ref) {
-					t.Fatalf("%s reached ckpt", ref)
-				}
-				// The batch at the ceiling is not clean: nothing of it in the ledger.
-				ledgers, _ := filepath.Glob(filepath.Join(fx.repo, ".git", "lighthouse", "secret-scan", "clean-*.txt"))
-				for _, p := range ledgers {
-					data, err := os.ReadFile(p)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if strings.TrimSpace(string(data)) != "" {
-						t.Fatalf("ledger %s holds %q", p, data)
-					}
-				}
+				r = prePushCeilingCheckpoint(t, fx)
 			}
 			wantBlocked(t, r, "ABORTED at memory ceiling")
 			if strings.Contains(r.stderr, "found a secret") {
