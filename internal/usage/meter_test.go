@@ -235,6 +235,22 @@ func TestRefreshCorruptCacheRefreshes(t *testing.T) {
 	}
 }
 
+// seedKeptCache returns Paths in a fresh directory holding the old cache and, unless alarmIsDir,
+// the old alarm; with alarmIsDir the alarm path is a non-empty directory, so writing it fails.
+func seedKeptCache(t *testing.T, oldCache, oldAlarm string, alarmIsDir bool) Paths {
+	t.Helper()
+	p := Paths{Dir: t.TempDir()}
+	writeFile(t, p.Cache(), oldCache)
+	if alarmIsDir {
+		if err := os.MkdirAll(filepath.Join(p.Alarm(), "child"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		writeFile(t, p.Alarm(), oldAlarm)
+	}
+	return p
+}
+
 func TestRefreshKeepsOldCache(t *testing.T) {
 	oldCache := cacheAged(time.Hour)
 	oldAlarm := "week 96 do_16:59 2026-09-10T14:59:00Z\n"
@@ -253,15 +269,7 @@ func TestRefreshKeepsOldCache(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p := Paths{Dir: t.TempDir()}
-			writeFile(t, p.Cache(), oldCache)
-			if c.alarmIsDir {
-				if err := os.MkdirAll(filepath.Join(p.Alarm(), "child"), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				writeFile(t, p.Alarm(), oldAlarm)
-			}
+			p := seedKeptCache(t, oldCache, oldAlarm, c.alarmIsDir)
 			m, f := newTestMeter(t, p, c.out, true)
 			f.err = c.runErr
 			if c.panics {
