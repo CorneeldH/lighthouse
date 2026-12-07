@@ -18,7 +18,7 @@
 - Geen bestaande test afzwakken, overslaan of verwijderen. Karakteriseringstests toevoegen mag.
 - Exports en signaturen van `buildGraph`, `milestoneRows`, `layoutGraph` blijven gelijk.
 - Volgorde van `Map`-iteratie, `queue`/`indeg`-mutatie en de stabiele sort in `layout.ts` blijft identiek.
-- Code-commentaar in `derive.ts` en `layout.ts` blijft Engels; commits en changelog in het Nederlands.
+- Code-commentaar in `derive.ts` en `layout.ts` blijft Engels; commits in het Nederlands, het changelogfragment in het Engels (conform de bestaande fragmenten).
 - Per commit: `[test_gate] command` en `lighthouse imports check`.
 
 ## Review Focus
@@ -34,7 +34,7 @@
 - Wijzig: `web/src/lib/priorities/derive.ts` (`scc` :85, `buildGraph` :133, `milestoneRows` :316).
 - Wijzig: `web/src/components/priorities/layout.ts` (`layoutGraph` :38).
 - Test (toevoegen, niets wijzigen): `web/src/lib/priorities/derive.test.ts`, `web/src/components/priorities/layout.test.ts`.
-- Nieuw: `changelog.d/fix-web-complexiteit.md`.
+- Nieuw: `changelog.d/issue-675-complexiteitsschuld-7-7-web-onder-de.md`.
 
 ## Taak 1: Basislijn en karakteriseringstests
 
@@ -62,7 +62,7 @@
 - Verbruikt: de tests uit Taak 1 en de bestaande `derive.test.ts`.
 - Produceert: `scc` en `buildGraph` met ongewijzigde signaturen; nieuwe niet-geëxporteerde helpers (namen vrij te kiezen, bijvoorbeeld `makeNodes`, `linkEdges`, `condense`, `computeDepth`, `computeWaiting`, `computeWeight`) die de fasen van `buildGraph` dragen: nodes (:158-187), edges (:188-197), index/adj (:199-203), scc + selfLoop (:205-209), gecondenseerde DAG + depth (:211-231), waiting (:233-250), weight (:252-267), terugschrijven (:269-277).
 
-- [ ] **Stap 1: `scc` opsplitsen** zodat cognitief ≤ 25: haal de geneste `while`/`do-while`-tak (afwikkelen van de component) naar een helper op moduleniveau. Run: `npx vitest run src/lib/priorities`. Verwacht: PASS.
+- [ ] **Stap 1: `scc` opsplitsen** zodat cognitief ≤ 25: haal de geneste `while`/`do-while`-tak (afwikkelen van de component) naar een helper op moduleniveau. Run: `cd web && npx vitest run src/lib/priorities`. Verwacht: PASS.
 - [ ] **Stap 2: `buildGraph` fase voor fase extraheren**, telkens één fase per stap, na elke fase de tests draaien. Lokale staat (`comp`, `count`, `cadj`, `queue`, `members`, `adj`, `idx`) gaat als parameter mee; `queue`/`indeg` worden alleen gemuteerd waar ze nu gemuteerd worden. De geneste ternary op :174-179 wordt een helper met vroege returns. Doel: cyclomatisch ≤ 20 en cognitief ≤ 25 voor `buildGraph` én elke nieuwe helper.
 - [ ] **Stap 3: Meten.** Draai het meetcommando; verwacht: geen bevinding meer voor `scc` en `buildGraph`, en geen nieuwe bevinding op een helper.
 - [ ] **Stap 4: Verifiëren.** `cd web && npm test && npm run typecheck && npm run build`. Verwacht: groen.
@@ -76,7 +76,7 @@
 **Interfaces:**
 - Produceert: `milestoneRows` met ongewijzigde signatuur; helpers op moduleniveau voor de transitieve blockers + outside-berekening (:356-369) en voor de `toBlock`/`doneBlocks`/`workBlocks`-ordening (:381-410).
 
-- [ ] **Stap 1: Helpers extraheren** (stap per helper, telkens `npx vitest run src/lib/priorities src/components/priorities`, verwacht PASS). De `ready`-ordening (ongeblokkeerd vóór geblokkeerd) blijft identiek.
+- [ ] **Stap 1: Helpers extraheren** (stap per helper, telkens `cd web && npx vitest run src/lib/priorities src/components/priorities`, verwacht PASS). De `ready`-ordening (ongeblokkeerd vóór geblokkeerd) blijft identiek.
 - [ ] **Stap 2: Meten** met het meetcommando; verwacht: geen bevinding meer voor `milestoneRows`.
 - [ ] **Stap 3: Commit** `refactor(web): milestoneRows onder de complexiteitsgrens (#675)`.
 
@@ -88,15 +88,15 @@
 **Interfaces:**
 - Produceert: `layoutGraph` met ongewijzigde signatuur; helpers op moduleniveau voor kolommen packen met sort (:64-78) en voor edge-punten plus lane-routing (:87-118), naar het patroon van `orderKey`, `edgeSegments` en `edgePath`.
 
-- [ ] **Stap 1: Helpers extraheren**; de stabiele sort en de `Map`-volgorde van `byDepth` blijven identiek. Run: `npx vitest run src/components/priorities`. Verwacht: PASS.
+- [ ] **Stap 1: Helpers extraheren**; de stabiele sort en de `Map`-volgorde van `byDepth` blijven identiek. Run: `cd web && npx vitest run src/components/priorities`. Verwacht: PASS.
 - [ ] **Stap 2: Meten**; verwacht: geen bevinding meer voor `layoutGraph` (cyclomatisch én cognitief).
 - [ ] **Stap 3: Commit** `refactor(web): layoutGraph onder de complexiteitsgrens (#675)`.
 
 ## Taak 5: Afronding
 
 **Bestanden:**
-- Nieuw: `changelog.d/fix-web-complexiteit.md`
+- Nieuw: `changelog.d/issue-675-complexiteitsschuld-7-7-web-onder-de.md`
 
-- [ ] **Stap 1: Changelogfragment** in het formaat van de andere fragmenten (`type: changed`, één Nederlandse regel met `(#675)`).
-- [ ] **Stap 2: Eindcontrole.** Vanuit `web/`: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` en het meetcommando; verwacht: alles groen en het meetcommando zwijgt. Vanuit de root: `git status --short` en `git diff origin/main --stat` tonen alleen `web/`, het plan en het changelogfragment; `package.json`/`package-lock.json`/`eslint.config.js` ongewijzigd; `git diff origin/main | grep -c eslint-disable` is 0.
+- [ ] **Stap 1: Changelogfragment** in het formaat van de andere fragmenten (`type: internal`: gedragsneutrale refactor, volgens `docs/releasing.md` geen release-item en geen dev-build; één Engelse regel met `(#675)`).
+- [ ] **Stap 2: Eindcontrole.** Vanuit `web/`: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` en het meetcommando; verwacht: alles groen en het meetcommando zwijgt. Vanuit de root: `git status --short` en `git diff origin/main...HEAD --stat` (drie punten: alleen wat de branch zelf wijzigt) tonen alleen `web/`, het plan en het changelogfragment; `package.json`/`package-lock.json`/`eslint.config.js` ongewijzigd; `git diff origin/main...HEAD -- web | grep -c eslint-disable` is 0 (het plan zelf valt buiten `web/`).
 - [ ] **Stap 3: Commit** `docs(changelog): fragment voor complexiteitsschuld web (#675)`.
