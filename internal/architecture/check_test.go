@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,7 +21,7 @@ func checkFiles() map[string]string {
 		"docs/areas/y.md":             "y\n",
 		"docs/architecture/README.md": "# System\n",
 		"docs/architecture/x.md": "---\narea: x\nsummary: X does things.\npackages:\n  - a\nskills:\n  - pack/core/skills/s\npaths:\n" +
-			"  - path: web/index.html\n    summary: The page.\n---\n# X\n",
+			"  - path: web/index.html\n    summary: The page.\n---\n# X\n" + sixHeadings(),
 	}
 }
 
@@ -120,8 +119,8 @@ func TestCheckUnitOwnedTwice(t *testing.T) {
 	files := checkFiles()
 	files["internal/runs/r.go"] = "// Package runs does R.\npackage runs\n"
 	files["internal/runs/sub/s.go"] = "// Package sub does S.\npackage sub\n"
-	files["docs/architecture/x.md"] = "---\narea: x\nsummary: X.\npackages:\n  - a\n  - internal/runs/...\nskills:\n  - pack/core/skills/s\n---\n# X\n"
-	files["docs/architecture/y.md"] = "---\narea: y\nsummary: Y.\npackages:\n  - internal/runs/sub\n---\n# Y\n"
+	files["docs/architecture/x.md"] = "---\narea: x\nsummary: X.\npackages:\n  - a\n  - internal/runs/...\nskills:\n  - pack/core/skills/s\n---\n# X\n" + sixHeadings()
+	files["docs/architecture/y.md"] = "---\narea: y\nsummary: Y.\npackages:\n  - internal/runs/sub\n---\n# Y\n" + sixHeadings()
 	root := cleanRoot(t, files)
 	got := checkFindings(t, root)
 	wantFindings(t, got,
@@ -138,7 +137,7 @@ func TestCheckDeadEntry(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := checkFiles()
-			files["docs/architecture/x.md"] = head + tc.front + "---\n# X\n"
+			files["docs/architecture/x.md"] = head + tc.front + "---\n# X\n" + sixHeadings()
 			root := cleanRoot(t, files)
 			wantFindings(t, checkFindings(t, root), [2]string{tc.place, tc.word})
 		})
@@ -170,7 +169,7 @@ func TestCheckSkillForms(t *testing.T) {
 
 func TestCheckSummary(t *testing.T) {
 	doc := func(summary string) string {
-		return "---\narea: x\n" + summary + "packages:\n  - a\nskills:\n  - pack/core/skills/s\n---\n# X\n"
+		return "---\narea: x\n" + summary + "packages:\n  - a\nskills:\n  - pack/core/skills/s\n---\n# X\n" + sixHeadings()
 	}
 	for name, tc := range map[string]struct {
 		front string
@@ -215,7 +214,7 @@ func TestCheckSystemDocMissing(t *testing.T) {
 
 func TestCheckAreaWithoutDirectionDoc(t *testing.T) {
 	files := checkFiles()
-	files["docs/architecture/w.md"] = "---\narea: w\nsummary: W.\npaths:\n  - path: web/index.html\n    summary: P.\n---\n# W\n"
+	files["docs/architecture/w.md"] = "---\narea: w\nsummary: W.\npaths:\n  - path: web/index.html\n    summary: P.\n---\n# W\n" + sixHeadings()
 	root := cleanRoot(t, files)
 	wantFindings(t, checkFindings(t, root), [2]string{"docs/architecture/w.md:1", "direction doc"})
 }
@@ -229,7 +228,7 @@ func TestCheckAreaMismatch(t *testing.T) {
 
 func TestCheckNoUnits(t *testing.T) {
 	files := checkFiles()
-	files["docs/architecture/y.md"] = "---\narea: y\nsummary: Y.\n---\n# Y\n"
+	files["docs/architecture/y.md"] = "---\narea: y\nsummary: Y.\n---\n# Y\n" + sixHeadings()
 	root := cleanRoot(t, files)
 	wantFindings(t, checkFindings(t, root), [2]string{"docs/architecture/y.md:1", "unit"})
 }
@@ -284,11 +283,8 @@ func TestCheckSorted(t *testing.T) {
 	root := cleanRoot(t, files)
 	edit(t, root, "z/z.go", "// Package z.\npackage z\n")
 	got := checkFindings(t, root)
-	sorted := append([]string(nil), got...)
-	if !reflect.DeepEqual(got, sorted) || len(got) != 2 {
-		t.Fatalf("got %v", got)
-	}
-	if !strings.HasPrefix(got[0], "a/a.go:1") {
-		t.Errorf("not sorted by path: %v", got)
-	}
+	// a/a.go (no package comment) sorts before docs/architecture/README.md (z has no area).
+	wantFindings(t, got,
+		[2]string{"a/a.go:1", "no package comment"},
+		[2]string{"docs/architecture/README.md:1", "z"})
 }

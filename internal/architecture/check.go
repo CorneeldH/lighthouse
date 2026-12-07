@@ -121,6 +121,13 @@ func Check(root string, cfg Config) (Result, error) {
 		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), maxAreaLines)...)
 	}
 
+	notes, err := checkProse(r, system, areas, func(p string, line int, msg string) {
+		fs = append(fs, finding{p, line, msg})
+	})
+	if err != nil {
+		return Result{}, err
+	}
+
 	sort.SliceStable(fs, func(i, j int) bool {
 		if fs[i].path != fs[j].path {
 			return fs[i].path < fs[j].path
@@ -130,7 +137,7 @@ func Check(root string, cfg Config) (Result, error) {
 		}
 		return fs[i].msg < fs[j].msg
 	})
-	var res Result
+	res := Result{Notes: notes}
 	for _, f := range fs {
 		res.Findings = append(res.Findings, fmt.Sprintf("%s:%d: %s", f.path, f.line, f.msg))
 	}
