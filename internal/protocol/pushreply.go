@@ -20,7 +20,7 @@ type PushReply struct {
 func RenderPushReply(r PushReply, language string) string {
 	h := func(key string) string { return Heading(key, language) }
 	lines := []string{Robot + " " + h("kind_question") + " · " + pusherCommand,
-		"sha: " + headerLine(r.SHA), "worktree: " + headerLine(r.Worktree), "branch: " + headerLine(r.Branch)}
+		"need: " + NeedHands, "sha: " + headerLine(r.SHA), "worktree: " + headerLine(r.Worktree), "branch: " + headerLine(r.Branch)}
 	if r.After != "" {
 		lines = append(lines, "after: "+headerLine(r.After))
 	}

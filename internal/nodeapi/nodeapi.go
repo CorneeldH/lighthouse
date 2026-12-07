@@ -92,6 +92,12 @@ type LaunchRequest struct {
 	Native       bool   `json:"native,omitempty"`
 	MCPConfig    string `json:"mcp_config,omitempty"`
 	Instructions string `json:"instructions"`
+	// Tools and Deny are LaunchSpec.Tools and LaunchSpec.Deny: the built-in tools of the run and
+	// the permission rules it may never use. An old node does not know them: its API refuses
+	// additional properties with a 422, so the launch is not accepted and the run is closed as
+	// start_failed (fail-closed), never started without the restriction.
+	Tools []string `json:"tools,omitempty"`
+	Deny  []string `json:"deny,omitempty"`
 }
 
 // Problem is the body of every error answer of the node-API.
@@ -150,6 +156,14 @@ type Relocation struct {
 type GitState struct {
 	Dirty    bool `json:"dirty"`
 	Unpushed bool `json:"unpushed"`
+	// The stand of the worktree (workplace.GitStand). A serve that predates it sends none of
+	// these, so Measured is false there.
+	Modified   int    `json:"modified,omitempty"`
+	Added      int    `json:"added,omitempty"`
+	Deleted    int    `json:"deleted,omitempty"`
+	Untracked  int    `json:"untracked,omitempty"`
+	LastCommit string `json:"last_commit,omitempty"`
+	Measured   bool   `json:"measured,omitempty"`
 }
 
 // Session is one entry of GET sessions: a workplace.Session without its workspace id, with

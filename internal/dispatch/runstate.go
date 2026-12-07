@@ -24,6 +24,20 @@ type RunState struct {
 	TranscriptUnmeasurable bool        `json:"transcript_unmeasurable,omitempty"`
 	Permission             *Permission `json:"permission,omitempty"`
 	PostFailed             *PostFailed `json:"post_failed,omitempty"` // the note of a failed post
+	// After is the measure of the workspace of an investigation run (trigger investigate) in this
+	// tick, which settle compares with the measure of its start (spec §B3, AC2); nil for any
+	// other run, and for an investigation run nothing could be measured of.
+	After *Measure `json:"after,omitempty"`
+}
+
+// Measure is what the controller measured of the workspace of an investigation run: whether it is
+// dirty, whether it has commits origin has not, and the sha of origin/<branch> ("" when origin
+// has no such branch). OK is false when a part did not answer: then the other fields say nothing.
+type Measure struct {
+	Dirty     bool   `json:"dirty"`
+	Unpushed  bool   `json:"unpushed"`
+	RemoteSHA string `json:"remote_sha"`
+	OK        bool   `json:"ok"`
 }
 
 // Permission is the permission prompt the session of a run last showed, as the

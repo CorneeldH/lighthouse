@@ -124,7 +124,13 @@ func (h *handler) git(ctx context.Context, in *gitInput) (*gitOutput, error) {
 	if err != nil {
 		return nil, internal("unpushed of %s: %v", in.ID, err)
 	}
-	return &gitOutput{Body: nodeapi.GitState{Dirty: dirty, Unpushed: unpushed}}, nil
+	body := nodeapi.GitState{Dirty: dirty, Unpushed: unpushed}
+	// A failing stand never refuses dirty and unpushed: Measured stays false.
+	if st, err := workplace.ReadGitStand(ctx, h.d.Run, ws.Path); err == nil {
+		body.Modified, body.Added, body.Deleted, body.Untracked = st.Modified, st.Added, st.Deleted, st.Untracked
+		body.LastCommit, body.Measured = st.LastCommit, st.Measured
+	}
+	return &gitOutput{Body: body}, nil
 }
 
 // sessions answers the agent sessions of the workspace as the node's forge reports them,

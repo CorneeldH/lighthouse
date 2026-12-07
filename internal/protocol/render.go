@@ -115,6 +115,28 @@ func RenderReturned(reason, session, transcriptURL, detail, language string) str
 	return text
 }
 
+// RenderInvestigated renders a `🤖 Investigated`: the verdict of an investigation run that a human
+// has to act. label is needs_hands or needs_mind, cause the one-line why; body says exactly
+// what the human must do. An empty session leaves out the session line and the footer.
+func RenderInvestigated(label, cause, body, session, language string) string {
+	lines := []string{
+		Robot + " " + Heading("kind_investigated", language),
+		"label: " + label,
+		"cause: " + strings.Join(strings.Fields(cause), " "),
+	}
+	if session != "" {
+		lines = append(lines, "session: "+session)
+	}
+	text := strings.Join(lines, "\n")
+	if strings.TrimSpace(body) != "" {
+		text += "\n\n" + strings.TrimSpace(body)
+	}
+	if session != "" {
+		text += "\n\n" + Footer(session)
+	}
+	return text
+}
+
 // RenderParked renders a `🤖 Parked`: the header and one `blocked_by:` line with the open
 // predecessors. It has no session and no footer. Only the tick posts one.
 func RenderParked(blockers []string, language string) string {

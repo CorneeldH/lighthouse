@@ -65,10 +65,16 @@
   },
   "want": [
     {
-      "kind": "finish_return",
+      "kind": "start",
       "repo": "o/r",
       "issue": 7,
-      "reason": "reason_state_lost",
+      "trigger": "investigate",
+      "trigger_key": "investigate:63",
+      "attempt": 1,
+      "mode": "start",
+      "prompt": "investigate the return of issue #7 (controller-run)\nreturned: https://github.com/o/r/issues/7#issuecomment-63\nreason: runstaat kwijt\nsession: 11111111-2222-4333-8444-555555555555",
+      "branch": "issue-7-bouw-de-keten",
+      "comment_id": 63,
       "language": "nl"
     }
   ]

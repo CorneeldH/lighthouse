@@ -28,7 +28,7 @@ variabele van `[forge] token_env`; voor een GitHub-repo is `gh auth token` de la
 ```text
 lighthouse ask --issue N --phase T [--task T] --where T --what T
   (--question T (--option T){2,6} --recommended <a-f>){1,4}
-  [--command T]... [--dry-run]
+  [--command T]... [--need mind|hands] [--dry-run]
 ```
 
 - `--issue`: het issuenummer `<N>` uit de prompt `(issue #<N>, controller-run)`. Verplicht.
@@ -40,6 +40,11 @@ lighthouse ask --issue N --phase T [--task T] --where T --what T
   optie moet er zijn.
 - `--command`: een commando dat de gebruiker zelf moet draaien. Mag vaker. Het komt ongewijzigd in
   de vraag.
+- `--need`: de soort van de vraag, `mind` (standaard) of `hands`. `hands` alleen voor een vraag die een
+  mens vraagt iets te *doen* (zelf pushen, met de hand testen, een secret zetten); een keuze is
+  `mind`. De render zet `need: hands` in de header, de terugleescheck neemt het mee, en het issue
+  krijgt `needs_hands` zolang de vraag open staat (zie [tick.md](tick.md#mens-nodig-als-vraag)).
+  Een ongeldige waarde geeft een fout en er staat niets op het issue.
 - `--dry-run`: print de vraag en post niets.
 
 ## Voorbeeld

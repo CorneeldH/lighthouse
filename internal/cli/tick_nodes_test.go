@@ -335,6 +335,9 @@ func (n *hubNode) serveWorkspace(t *testing.T, w http.ResponseWriter, r *http.Re
 			out = append(out, nodeapi.Session{Key: k, State: state, SessionID: n.sids[k], UpdatedAt: n.sessionUpdated})
 		}
 		_ = json.NewEncoder(w).Encode(out)
+	case "GET git":
+		// The git stand a Returned reads (#623): a clean, measured worktree.
+		_ = json.NewEncoder(w).Encode(nodeapi.GitState{Measured: true, LastCommit: "abc1234 feat: x"})
 	case "POST stop", "POST kill":
 		var req nodeapi.StopRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Profile == "" {

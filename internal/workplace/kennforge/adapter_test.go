@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -1124,6 +1125,8 @@ func TestSpawnOnNodeWritesCarrierBeforeHandoff(t *testing.T) {
 	_, _, sa, a := twoNodes(t, "node-a")
 	l := nodeSpec(t)
 	l.MCPConfig = testMCPNode
+	// An investigation run on a node must keep its tool list and deny rules (#546).
+	l.Tools, l.Deny = []string{"Bash", "Read"}, []string{"Bash(git commit *)"}
 	if _, err := a.Spawn(context.Background(), ws1, l); err != nil {
 		t.Fatal(err)
 	}
@@ -1135,8 +1138,9 @@ func TestSpawnOnNodeWritesCarrierBeforeHandoff(t *testing.T) {
 	wantReq := nodeapi.LaunchRequest{
 		Repo: "lighthouse", Issue: 7, SessionID: testSessionID, Mode: "start", Profile: "software",
 		Prompt: "do the thing", MCPConfig: testMCPNode, Instructions: "# instructions of the run\n",
+		Tools: []string{"Bash", "Read"}, Deny: []string{"Bash(git commit *)"},
 	}
-	if req != wantReq {
+	if !reflect.DeepEqual(req, wantReq) {
 		t.Errorf("launch = %+v, want %+v", req, wantReq)
 	}
 	if strings.Contains(sa.body(launchRoute), l.InstructionsFile) {
@@ -1467,6 +1471,26 @@ func TestGitMeterOnNodeAsksServe(t *testing.T) {
 	sa.on(gitRoute, http.StatusInternalServerError, nodeapi.Problem{Status: 500, Detail: "git status failed"})
 	if _, err := m.Dirty(context.Background(), "ws1"); !errors.Is(err, workplace.ErrNotMeasurable) {
 		t.Errorf("Dirty with a failing git: err = %v, want not measurable", err)
+	}
+}
+
+func TestAdapterStandOnSelfIsNotMeasurable(t *testing.T) {
+	f, a := newFakeForge(t)
+	if _, err := a.Stand(context.Background(), "ws1"); !errors.Is(err, workplace.ErrNotMeasurable) {
+		t.Errorf("Stand on self: err = %v, want not measurable", err)
+	}
+	if n := f.total(); n != 0 {
+		t.Errorf("requests = %d, want 0", n)
+	}
+}
+
+func TestStandOnNodeAsksServe(t *testing.T) {
+	_, _, sa, a := twoNodes(t, "node-a")
+	sa.on(gitRoute, http.StatusOK, nodeapi.GitState{Modified: 2, Untracked: 1, LastCommit: "abc1234 x", Measured: true})
+	got, err := a.Stand(context.Background(), "ws1")
+	want := workplace.GitStand{Modified: 2, Untracked: 1, LastCommit: "abc1234 x", Measured: true}
+	if err != nil || got != want {
+		t.Errorf("Stand = %+v, %v; want %+v", got, err, want)
 	}
 }
 
