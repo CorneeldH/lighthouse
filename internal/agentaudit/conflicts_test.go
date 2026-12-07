@@ -129,7 +129,7 @@ func TestBlockingPairProjectOnly(t *testing.T) {
 	assertFinding(t, findingOf(t, got, "blocking-pair:PreToolUse:Bash:gebruiker/~/.claude/hooks/guard.sh|project/.claude/hooks/check-branch.sh"), Finding{
 		Key:     "blocking-pair:PreToolUse:Bash:gebruiker/~/.claude/hooks/guard.sh|project/.claude/hooks/check-branch.sh",
 		Kind:    "blocking-pair",
-		Text:    []string{"PreToolUse Bash: gebruiker ~/.claude/hooks/guard.sh en project .claude/hooks/check-branch.sh blokkeren allebei"},
+		Text:    []string{"PreToolUse Bash: gebruiker ~/.claude/hooks/guard.sh and project .claude/hooks/check-branch.sh both block"},
 		Sources: []string{"gebruiker", "project"},
 	})
 }
@@ -153,7 +153,7 @@ func TestBlockingPairNormalizesMatcher(t *testing.T) {
 		"blocking-pair:Stop::project/.claude/hooks/c.sh|project/.claude/hooks/d.sh",
 	})
 	assertRows(t, "stop text", findingOf(t, got, "blocking-pair:Stop::project/.claude/hooks/c.sh|project/.claude/hooks/d.sh").Text,
-		[]string{"Stop: project .claude/hooks/c.sh en project .claude/hooks/d.sh blokkeren allebei"})
+		[]string{"Stop: project .claude/hooks/c.sh and project .claude/hooks/d.sh both block"})
 }
 
 func TestNoBlockingPairWithLighthouse(t *testing.T) {
@@ -189,7 +189,7 @@ func TestPermissionLighthouseAllowVsUserDeny(t *testing.T) {
 	assertFinding(t, got[0], Finding{
 		Key:     "permission:Bash(lighthouse review-run:*)",
 		Kind:    "permission",
-		Text:    []string{"lighthouse allow Bash(lighthouse review-run:*) tegenover gebruiker deny Bash(lighthouse review-run:*)"},
+		Text:    []string{"lighthouse allow Bash(lighthouse review-run:*) against gebruiker deny Bash(lighthouse review-run:*)"},
 		Sources: []string{"gebruiker", "lighthouse"},
 	})
 }
@@ -200,7 +200,7 @@ func TestPermissionProjectDenyOnLighthouseAllow(t *testing.T) {
 	}, nil)
 	got := Conflicts(inv, env)
 	requireKeys(t, got, []string{"permission:Bash(lighthouse review-run:*)"})
-	assertRows(t, "text", got[0].Text, []string{"lighthouse allow Bash(lighthouse review-run:*) tegenover project ask Bash(lighthouse review-run:*)"})
+	assertRows(t, "text", got[0].Text, []string{"lighthouse allow Bash(lighthouse review-run:*) against project ask Bash(lighthouse review-run:*)"})
 }
 
 func TestPermissionPrefixCovers(t *testing.T) {
@@ -219,8 +219,8 @@ func TestPermissionPrefixCovers(t *testing.T) {
 		Key:  "permission:Bash(git push origin main)",
 		Kind: "permission",
 		Text: []string{
-			"project allow Bash(git push:*) tegenover gebruiker ask Bash(git push origin main)",
-			"project allow Bash(git:*) tegenover gebruiker ask Bash(git push origin main)",
+			"project allow Bash(git push:*) against gebruiker ask Bash(git push origin main)",
+			"project allow Bash(git:*) against gebruiker ask Bash(git push origin main)",
 		},
 		Sources: []string{"gebruiker", "project"},
 	})
@@ -260,8 +260,8 @@ func TestMissingScript(t *testing.T) {
 		Key:  `missing-script:project/"$CLAUDE_PROJECT_DIR"/.claude/hooks/gone.sh`,
 		Kind: "missing-script",
 		Text: []string{
-			`PreToolUse Bash: project "$CLAUDE_PROJECT_DIR"/.claude/hooks/gone.sh (in .claude/settings.json): .claude/hooks/gone.sh bestaat niet`,
-			`PostToolUse Bash: project "$CLAUDE_PROJECT_DIR"/.claude/hooks/gone.sh (in .claude/settings.json): .claude/hooks/gone.sh bestaat niet`,
+			`PreToolUse Bash: project "$CLAUDE_PROJECT_DIR"/.claude/hooks/gone.sh (in .claude/settings.json): .claude/hooks/gone.sh does not exist`,
+			`PostToolUse Bash: project "$CLAUDE_PROJECT_DIR"/.claude/hooks/gone.sh (in .claude/settings.json): .claude/hooks/gone.sh does not exist`,
 		},
 		Sources: []string{"project"},
 	})
@@ -285,7 +285,7 @@ func TestMissingRunShName(t *testing.T) {
 		assertFinding(t, got[0], Finding{
 			Key:     "missing-script:lighthouse/" + cmd("onbekend"),
 			Kind:    "missing-script",
-			Text:    []string{`PreToolUse Bash: lighthouse "$CLAUDE_PROJECT_DIR"/.claude/hooks/lighthouse/run.sh onbekend (in .claude/settings.json): de binary kent geen hook onbekend`},
+			Text:    []string{`PreToolUse Bash: lighthouse "$CLAUDE_PROJECT_DIR"/.claude/hooks/lighthouse/run.sh onbekend (in .claude/settings.json): the binary has no hook onbekend`},
 			Sources: []string{"lighthouse"},
 		})
 	})
@@ -318,7 +318,7 @@ func TestUnregisteredScript(t *testing.T) {
 	assertFinding(t, findingOf(t, got, "unregistered-script:project/.claude/hooks/oud.sh"), Finding{
 		Key:     "unregistered-script:project/.claude/hooks/oud.sh",
 		Kind:    "unregistered-script",
-		Text:    []string{"project .claude/hooks/oud.sh: geen hook noemt dit script"},
+		Text:    []string{"project .claude/hooks/oud.sh: no hook names this script"},
 		Sources: []string{"project"},
 	})
 }
