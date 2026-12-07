@@ -853,6 +853,35 @@ func TestRepairResumesHandoffSession(t *testing.T) {
 	}
 }
 
+// A Herstel that carries after and lane makes the prompt ask for both, literally, in the new
+// handoff: without them the pusher goes red at route when no PR exists yet (#740).
+func TestRepairPromptCarriesAfterAndLane(t *testing.T) {
+	in := repairInput(t)
+	post := &item7(&in).Comments[len(item7(&in).Comments)-1]
+	post.Body = strings.Replace(post.Body, "step: policy", "after: /lighthouse-write-pr 7\nlane: native\nstep: policy", 1)
+	got := startsOrReturns(Decide(in))
+	if len(got) != 1 || got[0].Kind != KindResume {
+		t.Fatalf("actions %+v, want one resume", got)
+	}
+	for _, want := range []string{protocol.Heading("prompt_pusher_repair_carry", "nl"),
+		"`after: /lighthouse-write-pr 7`", "`lane: native`"} {
+		if !strings.Contains(got[0].Prompt, want) {
+			t.Errorf("prompt %q lacks %q", got[0].Prompt, want)
+		}
+	}
+}
+
+// A Herstel without after and lane adds no carry line to the prompt.
+func TestRepairPromptWithoutAfterHasNoCarry(t *testing.T) {
+	got := startsOrReturns(Decide(repairInput(t)))
+	if len(got) != 1 {
+		t.Fatalf("actions %+v, want one resume", got)
+	}
+	if strings.Contains(got[0].Prompt, protocol.Heading("prompt_pusher_repair_carry", "nl")) {
+		t.Errorf("prompt %q carries a line for fields the Herstel lacks", got[0].Prompt)
+	}
+}
+
 // A Herstel on a red roborev step (a skip, or no record) tells the resumed run to review the
 // range with roborev before its new handoff: committing alone mends nothing there (#551).
 func TestRepairOnRoborevTellsTheRunToReview(t *testing.T) {
