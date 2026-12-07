@@ -47,6 +47,11 @@ type lexer struct {
 	runes []rune
 	pos   int
 	state rune
+
+	// The token being read; token resets them.
+	tok     []rune
+	quoted  bool
+	escaped rune
 }
 
 // next is the next character, or false at the end of the input.
@@ -67,95 +72,127 @@ func isShlexSpace(r rune) bool { return strings.ContainsRune(shlexWhitespace, r)
 // token is shlex's read_token: (token, false) at the end of the input. A quoted empty word
 // (`”`) is a token; an empty unquoted one is not.
 func (l *lexer) token() (string, bool, error) {
-	quoted := false
-	escaped := rune(stateSpace)
-	var tok []rune
-	emit := func() bool { return len(tok) > 0 || quoted }
-loop:
+	l.quoted = false
+	l.escaped = stateSpace
+	l.tok = nil
 	for {
 		c, ok := l.next()
+		stop := false
+		var err error
 		switch l.state {
 		case stateNone:
-			tok = tok[:0]
-			break loop
+			l.tok = l.tok[:0]
+			stop = true
 		case stateSpace:
-			switch {
-			case !ok:
-				l.state = stateNone
-				break loop
-			case isShlexSpace(c):
-				if emit() {
-					break loop
-				}
-			case c == '\\':
-				escaped, l.state = stateWord, stateEscape
-			case isPunct(c):
-				tok, l.state = []rune{c}, statePunct
-			case isQuote(c):
-				l.state = c
-			default:
-				tok, l.state = []rune{c}, stateWord
-			}
+			stop = l.stepSpace(c, ok)
 		case '\'', '"':
-			quoted = true
-			switch {
-			case !ok:
-				return "", false, errNoClosingQuote
-			case c == l.state:
-				l.state = stateWord
-			case c == '\\' && l.state == '"':
-				escaped, l.state = l.state, stateEscape
-			default:
-				tok = append(tok, c)
-			}
+			err = l.stepQuote(c, ok)
 		case stateEscape:
-			if !ok {
-				return "", false, errNoEscapedChar
-			}
-			// In posix shells, only the quote itself or the escape character may be escaped
-			// within quotes.
-			if isQuote(escaped) && c != '\\' && c != escaped {
-				tok = append(tok, '\\')
-			}
-			tok = append(tok, c)
-			l.state = escaped
+			err = l.stepEscape(c, ok)
 		default: // stateWord, statePunct
-			switch {
-			case !ok:
-				l.state = stateNone
-				break loop
-			case isShlexSpace(c):
-				l.state = stateSpace
-				if emit() {
-					break loop
-				}
-			case l.state == statePunct:
-				if isPunct(c) {
-					tok = append(tok, c)
-					continue
-				}
-				l.pos-- // read again in the space state
-				l.state = stateSpace
-				break loop
-			case isQuote(c):
-				l.state = c
-			case c == '\\':
-				escaped, l.state = stateWord, stateEscape
-			case !isPunct(c):
-				tok = append(tok, c)
-			default:
-				l.pos--
-				l.state = stateSpace
-				if emit() {
-					break loop
-				}
-			}
+			stop = l.stepWord(c, ok)
+		}
+		if err != nil {
+			return "", false, err
+		}
+		if stop {
+			break
 		}
 	}
-	if !quoted && len(tok) == 0 {
+	if !l.quoted && len(l.tok) == 0 {
 		return "", false, nil
 	}
-	return string(tok), true, nil
+	return string(l.tok), true, nil
+}
+
+// emit says whether the token read so far is one: not empty, or quoted.
+func (l *lexer) emit() bool { return len(l.tok) > 0 || l.quoted }
+
+// stepSpace handles one character in the space state; true ends the token.
+func (l *lexer) stepSpace(c rune, ok bool) bool {
+	switch {
+	case !ok:
+		l.state = stateNone
+		return true
+	case isShlexSpace(c):
+		return l.emit()
+	case c == '\\':
+		l.escaped, l.state = stateWord, stateEscape
+	case isPunct(c):
+		l.tok, l.state = []rune{c}, statePunct
+	case isQuote(c):
+		l.state = c
+	default:
+		l.tok, l.state = []rune{c}, stateWord
+	}
+	return false
+}
+
+// stepQuote handles one character inside a quote.
+func (l *lexer) stepQuote(c rune, ok bool) error {
+	l.quoted = true
+	switch {
+	case !ok:
+		return errNoClosingQuote
+	case c == l.state:
+		l.state = stateWord
+	case c == '\\' && l.state == '"':
+		l.escaped, l.state = l.state, stateEscape
+	default:
+		l.tok = append(l.tok, c)
+	}
+	return nil
+}
+
+// stepEscape handles the character after an escape character.
+func (l *lexer) stepEscape(c rune, ok bool) error {
+	if !ok {
+		return errNoEscapedChar
+	}
+	// In posix shells, only the quote itself or the escape character may be escaped
+	// within quotes.
+	if isQuote(l.escaped) && c != '\\' && c != l.escaped {
+		l.tok = append(l.tok, '\\')
+	}
+	l.tok = append(l.tok, c)
+	l.state = l.escaped
+	return nil
+}
+
+// stepWord handles one character in the word or punctuation state; true ends the token.
+func (l *lexer) stepWord(c rune, ok bool) bool {
+	switch {
+	case !ok:
+		l.state = stateNone
+		return true
+	case isShlexSpace(c):
+		l.state = stateSpace
+		return l.emit()
+	case l.state == statePunct:
+		return l.stepPunct(c)
+	case isQuote(c):
+		l.state = c
+	case c == '\\':
+		l.escaped, l.state = stateWord, stateEscape
+	case !isPunct(c):
+		l.tok = append(l.tok, c)
+	default:
+		l.pos--
+		l.state = stateSpace
+		return l.emit()
+	}
+	return false
+}
+
+// stepPunct handles one character in the punctuation state; true ends the token.
+func (l *lexer) stepPunct(c rune) bool {
+	if isPunct(c) {
+		l.tok = append(l.tok, c)
+		return false
+	}
+	l.pos-- // read again in the space state
+	l.state = stateSpace
+	return true
 }
 
 // splitPosix is list(shlex) over s, with the settings of lexer.
