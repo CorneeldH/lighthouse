@@ -2,7 +2,7 @@
 
 > **Voor agentic workers:** VERPLICHTE SUB-SKILL: gebruik superpowers:subagent-driven-development (aanbevolen) of superpowers:executing-plans om dit plan taak voor taak uit te voeren. Stappen gebruiken checkbox-syntaxis (`- [ ]`).
 
-**Doel:** 36 Go-functies in 11 packages brengen onder gocyclo ≤ 20 en gocognit ≤ 25, zonder gedragswijziging.
+**Doel:** 37 Go-functies in 11 packages brengen onder gocyclo ≤ 20 en gocognit ≤ 25, zonder gedragswijziging.
 
 **Architectuur:** Pure refactor per package. Productiefuncties splitsen in benoemde hulpfuncties in hetzelfde package, met ongewijzigde signatuur. Grote tests splitsen door closures naar package-level `t.Helper()`-functies te tillen en `t.Run`-bodies naar benoemde functies; subtestnamen blijven identiek. Een taak per package, elk een eigen commit-reeks.
 
@@ -34,6 +34,8 @@
 
 ## Werkwijze per taak (geldt voor Taak 1 t/m 11)
 
+- [ ] **Stap 0: scratchpad.** Kies één absolute map `$SCRATCH` (de scratchpad van de sessie) en schrijf er `complexity.yml` in, letterlijk het blok uit het issue (`lighthouse forge issue view 666 --field body`, versie `version: "2"` met `build-tags: [e2e, canary]`, gocyclo 20, gocognit 25, `max-issues-per-linter: 0`, `max-same-issues: 0`). Shell-variabelen overleven geen volgende Bash-aanroep: schrijf het absolute pad in elk commando uit. De gemeten lijst van Stap B is leidend, niet de tabel van het issue (de repo is sinds de nulmeting veranderd).
+
 Elke taak volgt dezelfde lus. De uitvoerder maakt per functie een eigen keuze voor de naad; het plan legt vast welke functies, welk meetcommando en welk bewijs.
 
 - [ ] **Stap A: baseline.** Draai de package-tests en sla de subtestlijst op: `go test -race -v -count=1 <pkgs> 2>&1 | grep -E '^\s*--- (PASS|FAIL|SKIP)' | sed -E 's/ \([0-9.]+s\)//' | sort > $SCRATCH/<taak>.before` (voor `e2e`: `-tags e2e`).
@@ -41,11 +43,11 @@ Elke taak volgt dezelfde lus. De uitvoerder maakt per functie een eigen keuze vo
 - [ ] **Stap C: refactor één functie.** Extraheer benoemde hulpfuncties (productie: per stap/sectie/validatie; test: closures en `t.Run`-bodies naar package-level functies met `t.Helper()`, of een tabel waar de cases identiek van vorm zijn). Signatuur, volgorde van effecten en foutmeldingen blijven gelijk.
 - [ ] **Stap D: tests.** `go test -race -count=1 <pkgs>` groen; meetcommando toont de functie niet meer, en geen nieuwe bevinding in een hulpfunctie.
 - [ ] **Stap E: commit** per functie of per samenhangend bestand: `git add <bestanden> && git commit -m "refactor(<scope>): <functie> onder complexiteitsgrens (#666)"`.
-- [ ] **Stap F: bewijs per taak.** Subtestlijst opnieuw naar `.after`; `diff <taak>.before <taak>.after` leeg (voor de namen van de aangeraakte tests).
+- [ ] **Stap F: bewijs per taak.** Subtestlijst opnieuw naar `.after`; `diff <taak>.before <taak>.after` leeg (voor de namen van de aangeraakte tests). Bij een verschil: draai opnieuw voordat je een regressie aanneemt (flaky tests), en vergelijk PASS/SKIP afzonderlijk.
 
 ## Taak 1: ci/changelog en ci/domains (5 functies)
 
-**Bestanden:** `ci/changelog/main.go` (`run`, cog 92), `ci/changelog/reconcile.go` (`loadState`, cog 52), `ci/changelog/changelog_test.go` (`TestCheck`, 31), `ci/changelog/release_fixture_test.go` (`TestReleaseFixture`, 30), `ci/domains/sources_test.go` (`withoutExemptions`, cyclo 31).
+**Bestanden:** `ci/changelog/main.go` (`run`, cog 92), `ci/changelog/reconcile.go` (`loadState`, cog 52), `ci/changelog/changelog_test.go` (`TestCheck`, 31), `ci/changelog/release_fixture_test.go` (`TestReleaseFixture`, 30), `ci/domains/sources_test.go` (`withoutExemptions`, cyclo 34).
 
 **Interfaces:** Consumeert niets. Produceert niets buiten het package; `run` in beide `package main` blijft `run` met dezelfde signatuur.
 
@@ -69,9 +71,9 @@ Elke taak volgt dezelfde lus. De uitvoerder maakt per functie een eigen keuze vo
 
 - [ ] Voer de werkwijze uit. Pakketten: `./internal/history/ ./internal/runs/`.
 
-## Taak 4: internal/repoconfig (3 functies)
+## Taak 4: internal/repoconfig (4 functies)
 
-**Bestanden:** `repoconfig.go` (`LoadFile` 34, `Dispatchable` 32), `experiment_test.go` (`TestExperimentsFrom` 32).
+**Bestanden:** `repoconfig.go` (`LoadFile` 34, `Dispatchable` 32), `schedule.go` (`schedulesFrom`, cyclo 21; na de nulmeting van het issue toegevoegd door #692), `experiment_test.go` (`TestExperimentsFrom` 32).
 
 - [ ] Voer de werkwijze uit. Pakketten: `./internal/repoconfig/`.
 
@@ -105,7 +107,7 @@ Elke taak volgt dezelfde lus. De uitvoerder maakt per functie een eigen keuze vo
 
 - [ ] Meetcommando over alle 11 packages (met scratchpad-config) geeft nul bevindingen.
 - [ ] `golangci-lint run ./...` met de bestaande `.golangci.yml` geeft nul.
-- [ ] `git diff origin/main --stat` raakt alleen bestanden in de 11 packages (plus plan en changelog-fragment); `git diff origin/main -- .golangci.yml lighthouse.toml` leeg; `git grep -n 'nolint' -- $(git diff --name-only origin/main)` toont niets nieuws.
+- [ ] `git diff origin/main...HEAD --stat` raakt alleen bestanden in de 11 packages (plus plan en changelog-fragment); `git diff origin/main...HEAD -- .golangci.yml lighthouse.toml` leeg; `git grep -n 'nolint' -- $(git diff --name-only origin/main...HEAD)` toont niets nieuws.
 - [ ] `go test -race ./...` en `go test -tags e2e ./e2e/` groen; `go run ./cmd/lighthouse init --upgrade` meldt `No changes.`
 - [ ] Voeg `changelog.d/<naam>.md` toe met front matter `type: internal` en één Nederlandse zin; commit `docs(changelog): fragment voor #666`.
 - [ ] Documentatie: controleer of `docs/` een van deze functies of testnamen noemt (`git grep`); werk bij waar nodig, anders vermeld dat er niets te wijzigen was.
