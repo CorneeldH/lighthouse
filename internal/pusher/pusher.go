@@ -236,6 +236,20 @@ func (p *push) pushUnderLock(ctx context.Context, fixPR bool) error {
 	if err != nil {
 		return p.ask(ctx, questionInput{red: Red{StepPolicy, "COULD NOT CHECK: the workflow diff: " + err.Error()}})
 	}
+	class, red := p.checkChange(ctx, c)
+	if red != nil {
+		return p.ask(ctx, questionInput{red: *red, diff: diff})
+	}
+	if class == PreMerge && p.req.Permit == "" {
+		if q, asked := p.reviewPreMerge(ctx, c, diff); asked {
+			return p.ask(ctx, q)
+		}
+	}
+	return p.pushReviewed(ctx, fixPR, c, diff)
+}
+
+// checkChange runs the policy and then the lint on the change; the first red wins.
+func (p *push) checkChange(ctx context.Context, c Checked) (Class, *Red) {
 	class, violations, red := Policy(ctx, p.req, c)
 	if red == nil && len(violations) > 0 {
 		red = &Red{StepPolicy, violationText(violations)}
@@ -243,33 +257,39 @@ func (p *push) pushUnderLock(ctx context.Context, fixPR bool) error {
 	if red == nil {
 		red = Lint(ctx, p.req, c, c.Files)
 	}
-	if red != nil {
-		return p.ask(ctx, questionInput{red: *red, diff: diff})
-	}
-	if class == PreMerge && p.req.Permit == "" {
-		missing := questionInput{sha: c.SHA, diff: diff, hint: hintPermit,
-			noReviewers: len(p.req.Config.Reviewers) == 0, noIntent: p.req.Config.Intent == nil}
-		if r, ok := p.intent(ctx, c, diff); ok {
-			// The intent reviewer decides in the class intent, in shadow and in enforce alike.
-			if !r.Approve {
-				q := missing
-				q.red, q.verdict = Red{StepReview, "the intent reviewer does not approve"}, &Verdict{Results: []ReviewerResult{r}}
-				return p.ask(ctx, q)
-			}
-		} else {
-			v := Review(ctx, *p.req.Config, diff, p.scrub(), p.req.Guard)
-			q := missing
-			q.verdict = &v
-			switch {
-			case p.req.Config.Review != hostconfig.ReviewEnforce:
-				q.red = Red{StepReview, protocol.Heading("question_push_shadow", p.req.Language)}
-				return p.ask(ctx, q)
-			case !v.Approve:
-				q.red = Red{StepReview, "not every reviewer approves"}
-				return p.ask(ctx, q)
-			}
+	return class, red
+}
+
+// reviewPreMerge reviews a pre-merge change without a permit. asked is true when the review
+// does not let the push through; q is then the Question to ask.
+func (p *push) reviewPreMerge(ctx context.Context, c Checked, diff string) (q questionInput, asked bool) {
+	missing := questionInput{sha: c.SHA, diff: diff, hint: hintPermit,
+		noReviewers: len(p.req.Config.Reviewers) == 0, noIntent: p.req.Config.Intent == nil}
+	if r, ok := p.intent(ctx, c, diff); ok {
+		// The intent reviewer decides in the class intent, in shadow and in enforce alike.
+		if !r.Approve {
+			q = missing
+			q.red, q.verdict = Red{StepReview, "the intent reviewer does not approve"}, &Verdict{Results: []ReviewerResult{r}}
+			return q, true
 		}
+		return questionInput{}, false
 	}
+	v := Review(ctx, *p.req.Config, diff, p.scrub(), p.req.Guard)
+	q = missing
+	q.verdict = &v
+	switch {
+	case p.req.Config.Review != hostconfig.ReviewEnforce:
+		q.red = Red{StepReview, protocol.Heading("question_push_shadow", p.req.Language)}
+		return q, true
+	case !v.Approve:
+		q.red = Red{StepReview, "not every reviewer approves"}
+		return q, true
+	}
+	return questionInput{}, false
+}
+
+// pushReviewed pushes a change that is post-merge, permitted or approved.
+func (p *push) pushReviewed(ctx context.Context, fixPR bool, c Checked, diff string) error {
 	// Post-merge, permitted or approved: from here an answer push may permit exactly this SHA.
 	p.sha = c.SHA
 	token, err := p.deps.ReadToken(p.req.Config.TokenFile)
