@@ -106,7 +106,7 @@ paths:
 | [internal/gitpath](../../internal/gitpath) | Package gitpath normalises path output of git commands to the native form of the operating system. |
 | [internal/history](../../internal/history) | Package history reads Claude Code transcripts and measures how a repo is worked in. |
 | [internal/hook](../../internal/hook) | Package hook is the runtime behind `lighthouse hook <name> [stand]`: a registry of hooks, the exit codes and output they produce, and the notices that tell a session that the installed binary and the repository disagree (spec, hook runtime). |
-| [internal/hookcheck](../../internal/hookcheck) | Package hookcheck is `lighthouse check-hooks`: does every hook lighthouse installed run on this machine? It checks in four steps, each with one line per finding: |
+| [internal/hookcheck](../../internal/hookcheck) | Package hookcheck is `lighthouse check-hooks`, which checks whether every hook lighthouse installed runs on this machine. |
 | [internal/hooks](../../internal/hooks) | Package hooks holds the hooks that run as `lighthouse hook <name>`. |
 | [internal/issuestate](../../internal/issuestate) | Package issuestate holds the deterministic rules of the issue status model: the state of an issue, the rank rule for its blocking label and giving an issue back to `To do`. |
 | [internal/levellog](../../internal/levellog) | Package levellog is the logbook of the stand `log`: one JSON line per report a component would have made, in a file per shared repository, outside the tracked files. |
