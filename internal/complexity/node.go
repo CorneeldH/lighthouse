@@ -86,13 +86,15 @@ func sonarjsPinned(projectDir string) bool {
 }
 
 type eslintFile struct {
-	FilePath string `json:"filePath"`
-	Messages []struct {
-		RuleID  string `json:"ruleId"`
-		Fatal   bool   `json:"fatal"`
-		Message string `json:"message"`
-		Line    int    `json:"line"`
-	} `json:"messages"`
+	FilePath string          `json:"filePath"`
+	Messages []eslintMessage `json:"messages"`
+}
+
+type eslintMessage struct {
+	RuleID  string `json:"ruleId"`
+	Fatal   bool   `json:"fatal"`
+	Message string `json:"message"`
+	Line    int    `json:"line"`
 }
 
 // ParseESLint reads eslint's JSON output for the project in dir. root is absolute; the absolute
@@ -118,45 +120,68 @@ func parseESLint(root string, data []byte) ([]Score, []UncheckedError, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		rel = filepath.ToSlash(rel)
-		for _, m := range f.Messages {
-			if m.Fatal {
-				unchecked = append(unchecked, UncheckedError{Lang: LangNode, Reason: fmt.Sprintf(
-					"%s:%d: eslint could not check this file: %s", rel, m.Line, m.Message)})
-			}
-		}
-		names := map[int]string{}
-		for _, m := range f.Messages {
-			if m.RuleID != "complexity" {
-				continue
-			}
-			n, ok := number(cyclomaticMessage, m.Message)
-			if !ok {
-				continue
-			}
-			name := fmt.Sprintf("<anonymous>@%d", m.Line)
-			if g := functionName.FindStringSubmatch(m.Message); g != nil {
-				name = g[1]
-				names[m.Line] = name
-			}
-			scores = append(scores, Score{Lang: LangNode, File: rel, Line: m.Line, Func: name, Axis: Cyclomatic, Score: n})
-		}
-		for _, m := range f.Messages {
-			if m.RuleID != "sonarjs/cognitive-complexity" {
-				continue
-			}
-			n, ok := number(cognitiveMessage, m.Message)
-			if !ok {
-				continue
-			}
-			name, named := names[m.Line]
-			if !named {
-				name = fmt.Sprintf("<anonymous>@%d", m.Line)
-			}
-			scores = append(scores, Score{Lang: LangNode, File: rel, Line: m.Line, Func: name, Axis: Cognitive, Score: n})
-		}
+		s, u := f.scores(filepath.ToSlash(rel))
+		scores = append(scores, s...)
+		unchecked = append(unchecked, u...)
 	}
 	return scores, unchecked, nil
+}
+
+// scores reads the scores of one file of eslint's output, rel its slash-separated path relative to
+// the root, and an UncheckedError for each fatal message. The cyclomatic scores come first; a
+// cognitive score takes the function name of the cyclomatic message on its line, else
+// <anonymous>@<line>, as does a cyclomatic message without a name.
+func (f eslintFile) scores(rel string) ([]Score, []UncheckedError) {
+	var cyclomatic, cognitive []Score
+	var unchecked []UncheckedError
+	names := map[int]string{}
+	for _, m := range f.Messages {
+		if m.Fatal {
+			unchecked = append(unchecked, UncheckedError{Lang: LangNode, Reason: fmt.Sprintf(
+				"%s:%d: eslint could not check this file: %s", rel, m.Line, m.Message)})
+		}
+		axis, n, name, ok := m.measure()
+		if !ok {
+			continue
+		}
+		sc := Score{Lang: LangNode, File: rel, Line: m.Line, Func: anonymous(m.Line), Axis: axis, Score: n}
+		if axis == Cognitive {
+			cognitive = append(cognitive, sc)
+			continue
+		}
+		if name != "" {
+			sc.Func = name
+			names[m.Line] = name
+		}
+		cyclomatic = append(cyclomatic, sc)
+	}
+	for i, sc := range cognitive {
+		if name, named := names[sc.Line]; named {
+			cognitive[i].Func = name
+		}
+	}
+	return append(cyclomatic, cognitive...), unchecked
+}
+
+// measure reads the axis and score of a complexity message, and the function name that only a
+// cyclomatic message carries; ok is false for a message of another rule or without a score.
+func (m eslintMessage) measure() (axis Axis, score int, name string, ok bool) {
+	switch m.RuleID {
+	case "complexity":
+		if g := functionName.FindStringSubmatch(m.Message); g != nil {
+			name = g[1]
+		}
+		score, ok = number(cyclomaticMessage, m.Message)
+		return Cyclomatic, score, name, ok
+	case "sonarjs/cognitive-complexity":
+		score, ok = number(cognitiveMessage, m.Message)
+		return Cognitive, score, "", ok
+	}
+	return "", 0, "", false
+}
+
+func anonymous(line int) string {
+	return fmt.Sprintf("<anonymous>@%d", line)
 }
 
 func number(re *regexp.Regexp, s string) (int, bool) {

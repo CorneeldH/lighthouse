@@ -62,6 +62,33 @@ func TestParseESLintReadsBothRules(t *testing.T) {
 	}
 }
 
+func TestESLintMessageMeasure(t *testing.T) {
+	type result struct {
+		axis  Axis
+		score int
+		name  string
+		ok    bool
+	}
+	for _, tc := range []struct {
+		name string
+		m    eslintMessage
+		want result
+	}{
+		{"named cyclomatic", eslintMessage{RuleID: "complexity", Message: "Function 'f' has a complexity of 12. Maximum allowed is 10."}, result{Cyclomatic, 12, "f", true}},
+		{"anonymous cyclomatic", eslintMessage{RuleID: "complexity", Message: "Arrow function has a complexity of 11. Maximum allowed is 10."}, result{Cyclomatic, 11, "", true}},
+		{"cognitive carries no name", eslintMessage{RuleID: "sonarjs/cognitive-complexity", Message: "Refactor this function to reduce its Cognitive Complexity from 31 to the 15 allowed."}, result{Cognitive, 31, "", true}},
+		{"other rule", eslintMessage{RuleID: "no-unused-vars", Message: "Function 'f' has a complexity of 12."}, result{"", 0, "", false}},
+		{"cyclomatic without a score", eslintMessage{RuleID: "complexity", Message: "Function 'f' is odd."}, result{Cyclomatic, 0, "f", false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			axis, score, name, ok := tc.m.measure()
+			if got := (result{axis, score, name, ok}); got != tc.want {
+				t.Errorf("measure() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func nodeRoot(t *testing.T, pkg string, withModules bool) string {
 	t.Helper()
 	root := t.TempDir()
