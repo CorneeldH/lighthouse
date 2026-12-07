@@ -153,11 +153,7 @@ func (*Job) dueOf(ctx context.Context, env scheduled.Env, dir, ref string, rows 
 	if err != nil {
 		return nil, fmt.Errorf("%s: login of the forge token: %w", Name, err)
 	}
-	type status struct {
-		s Status
-		a Answer
-	}
-	statuses := map[int]status{} // per issue number, read once across rows
+	statuses := map[int]issueStatus{} // per issue number, read once across rows
 	var due []dueIssue
 	for _, row := range rows {
 		mapped, err := documentIssues(ctx, env, dir, ref, row.Document)
@@ -172,18 +168,9 @@ func (*Job) dueOf(ctx context.Context, env scheduled.Env, dir, ref string, rows 
 			if mapped[is.Number] || (row.Planned == PlannedMilestone && is.Milestone == nil) {
 				continue
 			}
-			st, seen := statuses[is.Number]
-			if !seen {
-				cs, err := env.Forge.Comments(ctx, is.Number)
-				if err != nil {
-					return nil, fmt.Errorf("%s: comments of #%d: %w", Name, is.Number, err)
-				}
-				s, a, err := StatusOf(ctx, cs, login, env.Trusted)
-				if err != nil {
-					return nil, fmt.Errorf("%s: #%d: %w", Name, is.Number, err)
-				}
-				st = status{s, a}
-				statuses[is.Number] = st
+			st, err := statusCached(ctx, env, login, is.Number, statuses)
+			if err != nil {
+				return nil, err
 			}
 			switch st.s {
 			case StatusNone:
@@ -196,6 +183,30 @@ func (*Job) dueOf(ctx context.Context, env scheduled.Env, dir, ref string, rows 
 		}
 	}
 	return due, nil
+}
+
+// issueStatus is the status of the job comments of one issue, with the answer when there is one.
+type issueStatus struct {
+	s Status
+	a Answer
+}
+
+// statusCached reads the job comment status of issue nr once; statuses keeps what was read.
+func statusCached(ctx context.Context, env scheduled.Env, login string, nr int, statuses map[int]issueStatus) (issueStatus, error) {
+	if st, seen := statuses[nr]; seen {
+		return st, nil
+	}
+	cs, err := env.Forge.Comments(ctx, nr)
+	if err != nil {
+		return issueStatus{}, fmt.Errorf("%s: comments of #%d: %w", Name, nr, err)
+	}
+	s, a, err := StatusOf(ctx, cs, login, env.Trusted)
+	if err != nil {
+		return issueStatus{}, fmt.Errorf("%s: #%d: %w", Name, nr, err)
+	}
+	st := issueStatus{s, a}
+	statuses[nr] = st
+	return st, nil
 }
 
 // plannedRows are the rows with a Label, a Document and a Planned value of the labels document
