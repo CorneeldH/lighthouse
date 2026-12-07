@@ -127,6 +127,22 @@ func TestComplexityCanaryPerRule(t *testing.T) {
 	}
 }
 
+// TestComplexityCanaryNoBaselineHint: a Go repository without complexity-baseline.toml, every
+// function within the hard limit. The real hook and binary pass, and the hint to write a baseline
+// reaches the user as a systemMessage.
+func TestComplexityCanaryNoBaselineHint(t *testing.T) {
+	fixture := t.TempDir()
+	writeFile(t, filepath.Join(fixture, "go.mod"), "module example.test/app\n\ngo 1.22\n")
+	writeFile(t, filepath.Join(fixture, "app.go"), "package app\n\nfunc F() int { return 1 }\n")
+	c := canaryCase{Hook: "go", Touch: "app.go", Exit: 0}
+	repo := fixtureRepo(t, fixture, c.Hook)
+	stdout, stderr, code := runHook(t, repo, c)
+	want := `{"systemMessage":"go-complexity-gate: no baseline for go: run lighthouse complexity tighten --init"}` + "\n"
+	if code != 0 || stdout != want {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
+	}
+}
+
 // runCanary copies the fixture to a temp repository and runs the hook for a turn that wrote
 // c.Touch. In the repository itself `git ls-files` and Discover would not measure the fixture:
 // testdata is skipped.
