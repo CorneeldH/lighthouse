@@ -151,3 +151,12 @@ describe('layoutGraph sorteermodus', () => {
     expect(order(nodes, 'prio')).toEqual([b, c, d, a])
   })
 })
+
+describe('layoutGraph characterization', () => {
+  it('layoutGraph: lege nodes geeft width 0 en geen edges', () => {
+    const res = layoutGraph([], [])
+    expect(res.width).toBe(0)
+    expect(res.nodes).toEqual([])
+    expect(res.edges).toEqual([])
+  })
+})

@@ -106,7 +106,7 @@ Do not touch `config.toml` for that; the flag overrules the profile per call.
 `findings.schema.json` (next to this file) enforces the final answer through
 `codex exec --output-schema`. The schema starts with a free `review_markdown` field and only
 then the validated fields — that order is functional, not cosmetic: structured generation
-follows the schema order, so the reviewer first reasons freely and structures afterwards.
+follows the schema order, so the reviewer first writes its report freely and structures it afterwards.
 Format restrictions otherwise lower reasoning ability (arXiv:2408.02442), and for an
 adversarial reviewer that is exactly the wrong thing to economise on.
 

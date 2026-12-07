@@ -32,6 +32,7 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+	"gopkg.in/yaml.v3"
 
 	"github.com/CorneeldH/lighthouse/internal/secretscan"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
@@ -765,21 +766,41 @@ func TestPrePushScanRefDeletionNeedsNoScan(t *testing.T) {
 	wantPassed(t, fx.runScan("origin", "https://github.com/Acme/widgets.git", line, fx.noGitleaksPath()))
 }
 
-// ciScanCommand is the one `gitleaks git` command of CI's secret-scan step.
+// ciScanCommand is the `gitleaks git` command of the step `scan the commits of this PR` in the
+// secret-scan workflow of pack/core, as lighthouse installs it. The step is picked by name, so
+// the push step cannot be read for it.
 func ciScanCommand(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(repoFile(t, ".github/workflows/ci.yml"))
+	data, err := os.ReadFile(repoFile(t, ".github/workflows/lighthouse-secret-scan.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs := regexp.MustCompile(`(?m)^\s*run: (gitleaks git .*?)\s*$`).FindAllStringSubmatch(string(data), -1)
-	if len(runs) != 1 {
-		t.Fatalf("want one `run: gitleaks git` step in ci.yml, got %d", len(runs))
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
 	}
-	return runs[0][1]
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	var runs []string
+	for _, job := range wf.Jobs {
+		for _, step := range job.Steps {
+			if step.Name == "scan the commits of this PR" {
+				runs = append(runs, strings.TrimSpace(step.Run))
+			}
+		}
+	}
+	if len(runs) != 1 || !strings.HasPrefix(runs[0], "gitleaks git ") || strings.Contains(runs[0], "\n") {
+		t.Fatalf("want one step `scan the commits of this PR` with a one-line `gitleaks git` run in lighthouse-secret-scan.yml, got %q", runs)
+	}
+	return runs[0]
 }
 
-// The command of CI's secret-scan step, run as CI runs it: BASE..HEAD of a PR whose middle
+// The command of the PR scan step of the secret-scan workflow, run as CI runs it: BASE..HEAD of a PR whose middle
 // commit adds a secret that its last commit removes.
 func TestSecretScanCIStepIsRedOnASecretInsideThePRRange(t *testing.T) {
 	needGitleaks(t)

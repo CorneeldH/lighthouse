@@ -266,8 +266,8 @@ func TestPluginsRepoOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRows(t, "statuses", statusRows(inv), []string{
-		"lighthouse afwezig", "project ok", "lokaal afwezig", "gebruiker overgeslagen (--repo-only)",
-		"plugin:* overgeslagen (--repo-only)", "managed overgeslagen (--repo-only)",
+		"lighthouse absent", "project ok", "lokaal absent", "gebruiker skipped (--repo-only)",
+		"plugin:* skipped (--repo-only)", "managed skipped (--repo-only)",
 	})
 	assertRows(t, "skills", skillRows(inv), nil)
 }

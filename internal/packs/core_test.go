@@ -89,6 +89,7 @@ func TestCorePack(t *testing.T) {
 		".claude/skills/lighthouse-write-pr/SKILL.md",
 		".github/pull_request_template.md",
 		".github/workflows/lighthouse-dependency-review.yml",
+		".github/workflows/lighthouse-secret-scan.yml",
 		".github/workflows/lighthouse-unblock-dependents.yml",
 		".lighthouse/headings.toml",
 		".lighthouse/scripts/secret-scan-block.sh",
