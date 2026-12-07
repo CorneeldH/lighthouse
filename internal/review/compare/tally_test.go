@@ -99,3 +99,11 @@ func TestWilson_KnownValues(t *testing.T) {
 		t.Errorf("Wilson(10,10) = %v..%v", lo, hi)
 	}
 }
+
+// Characterization: a finding without source is ignored in every count.
+func TestTally_IgnoresFindingWithoutSource(t *testing.T) {
+	res := Tally([]Record{{Findings: []Finding{f("a", "", "MAJOR", "MAJOR", "adopted", 1)}}})
+	if len(res.Sources) != 0 || res.CodexOnlyBM.Defined || res.OpusOnlyBM.Defined {
+		t.Errorf("source-less finding must count nowhere: %+v", res)
+	}
+}

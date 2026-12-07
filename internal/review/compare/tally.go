@@ -41,46 +41,60 @@ func ownSeverity(f Finding) string {
 // reviewer in question.
 func Tally(rs []Record) Result {
 	res := Result{Sources: map[string]Counts{}}
-	var codexCaught, opusCaught, denom int
+	var cf counterfactual
 	for _, r := range rs {
 		for _, f := range r.Findings {
 			if f.Round != 1 || f.Source == "" {
 				continue
 			}
-			c := res.Sources[f.Source]
-			if c.BySource == nil {
-				c.BySource = map[string]int{}
-			}
-			c.N++
-			c.BySource[ownSeverity(f)]++
-			switch f.Decision {
-			case "adopted":
-				c.Adopted++
-			case "rejected":
-				c.Rejected++
-			case "left_open":
-				c.LeftOpen++
-			}
-			res.Sources[f.Source] = c
-			if f.Decision != "adopted" {
-				continue
-			}
-			byCodex, byOpus := blockerOrMajor(f.SevCodex), blockerOrMajor(f.SevFallback)
-			if !byCodex && !byOpus {
-				continue
-			}
-			denom++
-			if byCodex {
-				codexCaught++
-			}
-			if byOpus {
-				opusCaught++
-			}
+			res.Sources[f.Source] = countFinding(res.Sources[f.Source], f)
+			cf.add(f)
 		}
 	}
-	res.CodexOnlyBM = capture(codexCaught, denom)
-	res.OpusOnlyBM = capture(opusCaught, denom)
+	res.CodexOnlyBM = capture(cf.codexCaught, cf.denom)
+	res.OpusOnlyBM = capture(cf.opusCaught, cf.denom)
 	return res
+}
+
+// countFinding adds finding f to the counts c of its source and returns them.
+func countFinding(c Counts, f Finding) Counts {
+	if c.BySource == nil {
+		c.BySource = map[string]int{}
+	}
+	c.N++
+	c.BySource[ownSeverity(f)]++
+	switch f.Decision {
+	case "adopted":
+		c.Adopted++
+	case "rejected":
+		c.Rejected++
+	case "left_open":
+		c.LeftOpen++
+	}
+	return c
+}
+
+// counterfactual holds the counts behind the two captures.
+type counterfactual struct {
+	codexCaught, opusCaught, denom int
+}
+
+// add counts finding f when it is adopted and BLOCKER or MAJOR for at least one source.
+func (cf *counterfactual) add(f Finding) {
+	if f.Decision != "adopted" {
+		return
+	}
+	byCodex, byOpus := blockerOrMajor(f.SevCodex), blockerOrMajor(f.SevFallback)
+	if !byCodex && !byOpus {
+		return
+	}
+	cf.denom++
+	if byCodex {
+		cf.codexCaught++
+	}
+	if byOpus {
+		cf.opusCaught++
+	}
 }
 
 func capture(caught, denom int) Capture {
