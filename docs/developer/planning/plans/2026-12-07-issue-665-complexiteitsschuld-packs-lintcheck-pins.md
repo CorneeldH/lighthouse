@@ -2,7 +2,7 @@
 
 > **Voor agentic workers:** gebruik `superpowers:subagent-driven-development` (aanbevolen) of `superpowers:executing-plans`. Stappen gebruiken checkboxes (`- [ ]`).
 
-**Doel:** 44 Go-functies in tien packages onder gocyclo ≤ 20 en gocognit ≤ 25 brengen, zonder gedragswijziging.
+**Doel:** 44 gocognit-functies uit het issue plus 5 gocyclo-functies die het issue-meetcommando óók meldt (49 bevindingen in totaal) in tien packages onder gocyclo ≤ 20 en gocognit ≤ 25 brengen, zonder gedragswijziging.
 
 **Architectuur:** pure refactor per functie: een beslissing verhuist achter een kleine helper in hetzelfde package (zie `lighthouse-go-standard`, *deepen, don't split*: geen ketens `step1(a,b,c)`/`step2(...)` die lokale state doorgeven). Tests blijven ongewijzigd; bij testfuncties verhuist alleen de lus-inhoud naar helpers of `t.Run`-tabellen, met behoud van subtest-namen en asserts.
 
@@ -17,7 +17,7 @@
 - Foutmeldingen letterlijk gelijk (tests en docs pinnen ze, o.a. `repopins.TestAgentGuideFailureMessagesArePrinted`).
 - Volgorde van `p.Units` in `packs.Load` en de voorrang van takken in `(*lexer).run` blijven gelijk.
 - Nieuwe pure helper met eigen beslislogica krijgt een table-driven test; een puur verplaatste testlus niet.
-- Artefacten (commits, changelog) in het Nederlands, Conventional Commits, één commit per taak.
+- Artefacten (commits) in het Nederlands; het changelog-fragment is Engels (`docs/releasing.md`), Conventional Commits, één commit per taak.
 
 ## Review Focus
 
@@ -39,13 +39,13 @@ Elke taak: meten (rood voor haar functies), refactoren, `go test -race ./interna
 
 ## Taak 0: nulmeting
 
-- [ ] Schrijf `/tmp/complexity.yml`, draai het meetcommando; verwacht 44 bevindingen (de lijst uit het issue). Draai `go test -race` op de tien packages als groene uitgangssituatie.
+- [ ] Schrijf `/tmp/complexity.yml`, draai het meetcommando; verwacht 49 bevindingen: 44 gocognit (de lijst uit het issue) plus 5 gocyclo die het issue niet noemt: `commitgate/pre.go:63 Pre` (21), `lintcheck/ciflags.go:364 scriptRun` (28), `lintcheck/ciflags.go:463 unwrap` (51), `lintcheck/ciflags.go:904 lockfileInstall` (23), `pins/lane/lane_test.go:376 TestRun_ignoresMarkersOfOtherAuthors` (21). Taken 3, 6 en 9 dekken die vijf mee. Draai `go test -race` op de tien packages als groene uitgangssituatie.
 
 ## Taak 1: `internal/packs/packs.go` (5 functies)
 
 **Bestanden:** wijzig `packs.go` (`Load` 105, `skillUnits` 37, `parseHooks` 41, `parseRequires` 27, `IsInstallPath` 26).
 
-- [ ] **Stap 1:** `Load`: haal de top-level-bestandentak (`switch rel`, requires/permissions/detect/guards/levels/fragment/headings) en de `switch top`-tak (templates/workflows/agents/instructions) uit de `WalkDir`-closure naar kleine methodes of functies per tak, in stijl van bestaande `collectSkill` en `fileUnit`. Directory-validatie krijgt een eigen helper. Visiteervolgorde en foutteksten ongewijzigd.
+- [ ] **Stap 1:** `Load`: haal de top-level-bestandentak (if-keten op `rel` binnen `if !nested`: requires/permissions/detect/guards/levels/fragment/headings) en de `switch top`-tak (templates/workflows/agents/instructions) uit de `WalkDir`-closure naar kleine methodes of functies per tak, in stijl van bestaande `collectSkill` en `fileUnit`. Directory-validatie krijgt een eigen helper. Visiteervolgorde en foutteksten ongewijzigd.
 - [ ] **Stap 2:** `skillUnits`, `parseHooks`, `parseRequires`, `IsInstallPath`: per functie de herhaalde of geneste beslissing achter een helper (lees eerst de body; kies de splitsing per beslissing, geen stappenketens).
 - [ ] **Stap 3:** meten + `go test -race ./internal/packs/... ./internal/initcmd/... ./internal/manifest/...`; `go run ./cmd/lighthouse init --upgrade` moet `No changes.` geven (`Load` voedt `init`).
 - [ ] **Stap 4:** commit `refactor(packs): Load en parsers onder de complexiteitsgrens (#665)`.
@@ -56,9 +56,9 @@ Elke taak: meten (rood voor haar functies), refactoren, `go test -race ./interna
 
 - [ ] Verplaats lusinhoud naar helpers (of `t.Run` per geval met dezelfde asserts); meten, `go test -race ./internal/packs/...`, commit `refactor(packs): testfuncties onder de complexiteitsgrens (#665)`.
 
-## Taak 3: `internal/lintcheck` (7 functies)
+## Taak 3: `internal/lintcheck` (7 + 3 gocyclo-functies)
 
-**Bestanden:** `ciexit.go` (`(*lexer).run` 45), `ciflags.go` (`actionCalls` 26, `judgeRuff` 33, `judgeGolangci` 27, `judgeShellcheck` 34), `lintcheck.go` (`Run` 34), `shell.go` (`rcDisabled` 30).
+**Bestanden:** `ciexit.go` (`(*lexer).run` 45), `ciflags.go` (`actionCalls` 26, `judgeRuff` 33, `judgeGolangci` 27, `judgeShellcheck` 34), `lintcheck.go` (`Run` 34), `shell.go` (`rcDisabled` 30); extra gocyclo in `ciflags.go`: `scriptRun` (28), `unwrap` (51, groot: per wrapper-soort een helper, tabel of `switch` met één functie per tak), `lockfileInstall` (23). Meet gocyclo én gocognit.
 
 - [ ] **Stap 1:** `(*lexer).run`: per tekenklasse een methode (quote, backslash, `$`, backtick, `&`, `|`, `;`, redirect) naast bestaande `doubleQuoted`/`substitution`; `run` blijft een dunne `switch`. Voorrang `&&`/`&>`/`&`, `||`/`|`, `;;`/`;` blijft.
 - [ ] **Stap 2:** `judge*` delen signatuur `(args []string, dir string) (Verdict, string)`; extraheer wat ze delen naar één helper in `ciflags.go`, met table-driven test als die beslislogica bevat. `actionCalls`, `Run`, `rcDisabled`: per beslissing een helper.
@@ -75,9 +75,9 @@ Elke taak: meten (rood voor haar functies), refactoren, `go test -race ./interna
 - [ ] `TestFixtures` (78): per `c.Kind` (porcelain/diff_tree, reflog, commits, classify, marker_key, derive_roots, project_filter) een `run<Kind>Case(t, c)`-helper of een `map[string]func`; de `default`-tak met `t.Fatalf("unknown kind")`, de vroege `return` bij `"raises"` en de subtest-namen blijven. Testnamen niet botsen met `sortedKeys`, `sortedCopy`, `mustJSON`, `soon`, `eq`, `writeManifest`, `mergeConflict`.
 - [ ] Meten, test (`!windows`-bestand, alleen Linux lokaal), commit `refactor(bashwrites): TestFixtures per kind opgesplitst (#665)`.
 
-## Taak 6: `internal/commitgate` (5 functies)
+## Taak 6: `internal/commitgate` (5 + 1 gocyclo-functie)
 
-**Bestanden:** `base.go` (`readHeads` 35), `imports.go` (`(*Gate).runImports` 29), `fixtures_test.go` (`runBaseCase` 40, `TestFixtures` 58). Bestaand: `readCases`, `fillAll`, `sameStrings`.
+**Bestanden:** `base.go` (`readHeads` 35), `imports.go` (`(*Gate).runImports` 29), `fixtures_test.go` (`runBaseCase` 40, `TestFixtures` 58); extra gocyclo: `pre.go` `Pre` (21). Bestaand: `readCases`, `fillAll`, `sameStrings`.
 
 - [ ] Extraheer helpers; meten; `go test -race ./internal/commitgate/...`; commit `refactor(commitgate): functies onder de complexiteitsgrens (#665)`.
 
@@ -93,9 +93,9 @@ Elke taak: meten (rood voor haar functies), refactoren, `go test -race ./interna
 
 - [ ] Extraheer helpers; meten; `go test -race ./internal/importcheck/...`; commit `refactor(importcheck): functies onder de complexiteitsgrens (#665)`.
 
-## Taak 9: `internal/pins` en `internal/pins/lane` (6 functies)
+## Taak 9: `internal/pins` en `internal/pins/lane` (6 + 1 gocyclo-functie)
 
-**Bestanden:** `pins/localplugin.go` (`MeasurePlugin` 26), `pins/sources_test.go` (`TestFindSourcePins_missingOrInvalidFieldIsError` 26), `lane/branch.go` (`applyChange` 27), `lane/lane.go` (`(*runner).source` 26), `lane/merge.go` (`MergeSource` 36), `lane/lane_test.go` (`TestRun_endToEndFixtures` 36). Bestaande testhelpers: `writeFile`, `skillDoc`, `upstreamMeta`, `fixtureSources`, `e2eRepo`, `runEnv`, `items`, `only`, `pull`, `issueTitle`, `forgeItem`, `onlyPosts`, `fileURL`.
+**Bestanden:** `pins/localplugin.go` (`MeasurePlugin` 26), `pins/sources_test.go` (`TestFindSourcePins_missingOrInvalidFieldIsError` 26), `lane/branch.go` (`applyChange` 27), `lane/lane.go` (`(*runner).source` 26), `lane/merge.go` (`MergeSource` 36), `lane/lane_test.go` (`TestRun_endToEndFixtures` 36); extra gocyclo: `lane_test.go` `TestRun_ignoresMarkersOfOtherAuthors` (21). Bestaande testhelpers: `writeFile`, `skillDoc`, `upstreamMeta`, `fixtureSources`, `e2eRepo`, `runEnv`, `items`, `only`, `pull`, `issueTitle`, `forgeItem`, `onlyPosts`, `fileURL`.
 
 - [ ] Extraheer helpers; meten; `go test -race ./internal/pins/...`; commit `refactor(pins): functies onder de complexiteitsgrens (#665)`.
 
@@ -112,4 +112,4 @@ Elke taak: meten (rood voor haar functies), refactoren, `go test -race ./interna
 ## Taak 12: afronding
 
 - [ ] Meetcommando uit het issue: nul bevindingen. `golangci-lint run ./...` met bestaande `.golangci.yml`: nul. `go test -race ./...` groen. `go run ./cmd/lighthouse init --upgrade`: `No changes.` `git diff --stat origin/main` raakt alleen de tien packages, dit plan en `changelog.d/`.
-- [ ] Voeg `changelog.d/issue-665-complexiteitsschuld-packs.md` toe (front matter `type: internal`, één Nederlandse zin); commit `docs(changelog): fragment voor #665`.
+- [ ] Voeg `changelog.d/issue-665-complexiteitsschuld-4-6-internal-packs.md` toe (naam = branch, `docs/releasing.md`; front matter `type: internal`, één Engelse zin); commit `docs(changelog): fragment voor #665`.
