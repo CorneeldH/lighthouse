@@ -87,6 +87,11 @@ func TestSecretScanWorkflowChecksSha256(t *testing.T) {
 		t.Errorf("SHA256 %q is no 64 hex characters", step.Env["SHA256"])
 	}
 	wantAll(t, step.Run, "sha256sum -c")
+	ci, err := os.ReadFile(filepath.Join(packRoot, "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, string(ci), "SHA256: "+step.Env["SHA256"])
 }
 
 // Classification: fails when a trigger or a range of the scan changes, or a placeholder stays.
@@ -110,9 +115,6 @@ func TestSecretScanWorkflowScansPRAndPushRange(t *testing.T) {
 // runStand runs the `stand` step with bash -e in dir and returns the GITHUB_OUTPUT text.
 func runStand(t *testing.T, dir string) string {
 	t.Helper()
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("the step is a bash script")
-	}
 	bash := needTool(t, "bash")
 	out := filepath.Join(t.TempDir(), "output")
 	writeFile(t, out, "")
@@ -203,7 +205,8 @@ func pushRange(t *testing.T, originBranch, refName, before string) (string, erro
 }
 
 // Classification: fails when a new branch or an unknown before is scanned against the wrong base,
-// the default branch scans the whole history, or an invalid range lets the step go green (gitleaks
+// the default branch gets no single-revision range (what gitleaks scans from it is its own
+// matter, the test only checks the range handed over), or an invalid range lets the step go green (gitleaks
 // itself exits 0 on `fatal: Invalid revision range`).
 func TestSecretScanWorkflowPushRangeFallsBack(t *testing.T) {
 	d := secretScanDefaultBranch

@@ -116,7 +116,7 @@ gitleaks. De workflow, job `gitleaks`:
 4. Scant bij een PR het commitbereik `base..head`, en bij een push `before..after`. Heeft een push
    geen bruikbare `before` (een nieuwe branch heeft een `before` van alleen nullen, en bij een
    force-push is hij weg), dan scant hij op de standaardbranch (de waarde van `forge.default_branch`
-   uit `lighthouse.toml`, door `init` ingevuld) alleen de gepushte commit, en op een andere branch
+   uit `lighthouse.toml`, door `init` ingevuld) de hele historie die vanaf de gepushte commit bereikbaar is, en op een andere branch
    wat de push toevoegt aan `origin/<standaardbranch>`. Is een eindpunt van het bereik onbekend, dan
    faalt de stap, want gitleaks zelf geeft dan exit 0.
 
