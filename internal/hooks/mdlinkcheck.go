@@ -52,49 +52,13 @@ func mdLinkCheck(_ context.Context, _ string, _ string, p hook.Payload) hook.Res
 		return hook.Result{}
 	}
 
-	abs := filePath
-	if !filepath.IsAbs(abs) {
-		base := cwd
-		if base == "" {
-			if base, err = os.Getwd(); err != nil {
-				return cannotCheck("", "cannot resolve '"+filePath+"'.", err.Error())
-			}
-		}
-		abs = base + string(filepath.Separator) + filePath
+	abs, res, stop := resolveMarkdown(filePath, cwd)
+	if stop {
+		return res
 	}
-	if fi, err := os.Stat(abs); err != nil || !fi.Mode().IsRegular() {
-		return hook.Result{}
-	}
-	canon, err := filepath.EvalSymlinks(abs)
-	if err == nil {
-		canon, err = filepath.Abs(canon)
-	}
-	if err != nil {
-		return cannotCheck("", "cannot resolve '"+abs+"'.", err.Error())
-	}
-	abs = canon
-
-	// "Not a git repository" is a real outcome and stays silent; any other git failure is not.
-	// LC_ALL=C: git translates the text matched here.
-	dir := filepath.Dir(abs)
-	cmd := exec.Command(git, "-C", dir, "rev-parse", "--show-toplevel")
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	runErr := cmd.Run()
-	root := strings.TrimRight(out.String(), "\n")
-	if runErr != nil {
-		if strings.Contains(root, "not a git repository") {
-			return hook.Result{}
-		}
-		if root == "" {
-			root = runErr.Error()
-		}
-		return cannotCheck("", "git could not read '"+dir+"'.", root)
-	}
-	root = gitpath.Native(root)
-	if root == "" {
-		return cannotCheck("", "git gave no repository root for '"+dir+"'.", "")
+	root, res, stop := markdownRoot(git, abs)
+	if stop {
+		return res
 	}
 
 	// Proof that this path was reached: without it a green test does not show whether the hook
@@ -110,6 +74,66 @@ func mdLinkCheck(_ context.Context, _ string, _ string, p hook.Payload) hook.Res
 	if len(problems) == 0 {
 		return hook.Result{Stderr: trace}
 	}
+	return blockProblems(trace, abs, problems)
+}
+
+// resolveMarkdown makes filePath absolute against cwd (the working directory when cwd is empty)
+// and canonical. stop is true when the check ends here with res: a file that is no regular file
+// falls outside the check, a path that cannot be resolved is COULD NOT CHECK.
+func resolveMarkdown(filePath, cwd string) (abs string, res hook.Result, stop bool) {
+	abs = filePath
+	if !filepath.IsAbs(abs) {
+		base := cwd
+		if base == "" {
+			var err error
+			if base, err = os.Getwd(); err != nil {
+				return "", cannotCheck("", "cannot resolve '"+filePath+"'.", err.Error()), true
+			}
+		}
+		abs = base + string(filepath.Separator) + filePath
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.Mode().IsRegular() {
+		return "", hook.Result{}, true
+	}
+	canon, err := filepath.EvalSymlinks(abs)
+	if err == nil {
+		canon, err = filepath.Abs(canon)
+	}
+	if err != nil {
+		return "", cannotCheck("", "cannot resolve '"+abs+"'.", err.Error()), true
+	}
+	return canon, hook.Result{}, false
+}
+
+// markdownRoot is the root of the git repository that holds abs. stop is true when the check ends
+// here with res: "not a git repository" is a real outcome and stays silent; any other git
+// failure is not. LC_ALL=C: git translates the text matched here.
+func markdownRoot(git, abs string) (root string, res hook.Result, stop bool) {
+	dir := filepath.Dir(abs)
+	cmd := exec.Command(git, "-C", dir, "rev-parse", "--show-toplevel")
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	runErr := cmd.Run()
+	root = strings.TrimRight(out.String(), "\n")
+	if runErr != nil {
+		if strings.Contains(root, "not a git repository") {
+			return "", hook.Result{}, true
+		}
+		if root == "" {
+			root = runErr.Error()
+		}
+		return "", cannotCheck("", "git could not read '"+dir+"'.", root), true
+	}
+	root = gitpath.Native(root)
+	if root == "" {
+		return "", cannotCheck("", "git gave no repository root for '"+dir+"'.", ""), true
+	}
+	return root, hook.Result{}, false
+}
+
+// blockProblems is the block for the problems found in abs, each with its reason and tag.
+func blockProblems(trace, abs string, problems []mdlinks.Problem) hook.Result {
 	var b strings.Builder
 	b.WriteString(trace + "Linkcheck: markdown link(s) that are not relative-and-existing.\n\n")
 	var used []hook.Reason

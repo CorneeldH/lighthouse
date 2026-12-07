@@ -141,37 +141,16 @@ func actionName(uses string) string {
 
 func (r resolver) actionCalls(s Step) []found {
 	name := actionName(s.Uses)
-	var args []string
-	if a := strings.TrimSpace(s.With["args"]); a != "" {
-		sc, err := parseScript(a)
-		if err != nil || len(sc.lists) != 1 || len(sc.lists[0].pipes) != 1 || len(sc.lists[0].pipes[0].cmds) != 1 {
-			if (name == ruffAction && r.linter == "ruff") || (name == golangciAction && r.linter == "golangci-lint") {
-				return []found{{Call: Call{Step: s, Linter: r.linter, Verdict: Unrecognised, Reason: "step not recognised: action args not placeable"}}}
-			}
-			return nil
+	args, placeable := actionArgs(s)
+	if !placeable {
+		if r.isLintAction(name) {
+			return []found{{Call: Call{Step: s, Linter: r.linter, Verdict: Unrecognised, Reason: "step not recognised: action args not placeable"}}}
 		}
-		args = texts(sc.lists[0].pipes[0].cmds[0].words)
-	}
-	switch {
-	case name == ruffAction && r.linter == "ruff":
-		// the action runs `ruff <args>`, `check` by default
-		if len(args) > 0 {
-			if args[0] != "check" {
-				return nil // ruff format or another subcommand: no lint call
-			}
-			args = args[1:]
-		}
-	case name == golangciAction && r.linter == "golangci-lint":
-		if strings.TrimSpace(s.With["install-only"]) == "true" {
-			return nil
-		}
-		if v := strings.TrimSpace(s.With["only-new-issues"]); v != "" && v != "false" {
-			// a ratchet: findings outside the diff never fail the step
-			return []found{{Call: Call{Step: s, Linter: r.linter, Verdict: Unrecognised,
-				Reason: "step not recognised: only-new-issues hides findings from the exit status"}, dir: workDir(s)}}
-		}
-	default:
 		return nil
+	}
+	args, early := r.actionPrelude(name, s, args)
+	if early != nil {
+		return early
 	}
 	if infoOnly(r.linter, args) {
 		return nil
@@ -183,6 +162,52 @@ func (r resolver) actionCalls(s Step) []found {
 		c.Verdict, c.Reason = r.judgeArgs(args, workDir(s), s.Env)
 	}
 	return []found{{Call: c, dir: workDir(s)}}
+}
+
+// isLintAction reports whether the action name is the one that runs this resolver's linter.
+func (r resolver) isLintAction(name string) bool {
+	return (name == ruffAction && r.linter == "ruff") || (name == golangciAction && r.linter == "golangci-lint")
+}
+
+// actionArgs reads `with: args` of an action step as one command. placeable is false when the
+// args are not one plain command.
+func actionArgs(s Step) (args []string, placeable bool) {
+	a := strings.TrimSpace(s.With["args"])
+	if a == "" {
+		return nil, true
+	}
+	sc, err := parseScript(a)
+	if err != nil || len(sc.lists) != 1 || len(sc.lists[0].pipes) != 1 || len(sc.lists[0].pipes[0].cmds) != 1 {
+		return nil, false
+	}
+	return texts(sc.lists[0].pipes[0].cmds[0].words), true
+}
+
+// actionPrelude applies what the action does before the linter runs. A non-nil early result is
+// the answer of actionCalls: no call (an empty slice) or a call that is Unrecognised.
+func (r resolver) actionPrelude(name string, s Step, args []string) (rest []string, early []found) {
+	switch {
+	case name == ruffAction && r.linter == "ruff":
+		// the action runs `ruff <args>`, `check` by default
+		if len(args) > 0 {
+			if args[0] != "check" {
+				return nil, []found{} // ruff format or another subcommand: no lint call
+			}
+			args = args[1:]
+		}
+	case name == golangciAction && r.linter == "golangci-lint":
+		if strings.TrimSpace(s.With["install-only"]) == "true" {
+			return nil, []found{}
+		}
+		if v := strings.TrimSpace(s.With["only-new-issues"]); v != "" && v != "false" {
+			// a ratchet: findings outside the diff never fail the step
+			return nil, []found{{Call: Call{Step: s, Linter: r.linter, Verdict: Unrecognised,
+				Reason: "step not recognised: only-new-issues hides findings from the exit status"}, dir: workDir(s)}}
+		}
+	default:
+		return nil, []found{}
+	}
+	return args, nil
 }
 
 func workDir(s Step) string { return joinDir(".", s.WorkDir) }
@@ -366,8 +391,21 @@ func scriptRun(argv []string, dir string) (name string, extra []string, sdir str
 	if tool != "npm" && tool != "pnpm" && tool != "yarn" && tool != "bun" {
 		return "", nil, "", false
 	}
+	rest, sdir := scriptDirFlags(argv[1:], dir)
+	if len(rest) == 0 {
+		return "", nil, "", false
+	}
+	name, rest, ok = scriptName(tool, rest)
+	if !ok {
+		return "", nil, "", false
+	}
+	return name, scriptExtra(tool, rest), sdir, true
+}
+
+// scriptDirFlags drops the leading flags of a script runner; --prefix, -C, --dir and --cwd move
+// the directory.
+func scriptDirFlags(rest []string, dir string) (after []string, sdir string) {
 	sdir = dir
-	rest := argv[1:]
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
 		f := rest[0]
 		rest = rest[1:]
@@ -379,34 +417,40 @@ func scriptRun(argv []string, dir string) (name string, extra []string, sdir str
 			sdir = joinDir(dir, f[strings.IndexByte(f, '=')+1:])
 		}
 	}
-	if len(rest) == 0 {
-		return "", nil, "", false
-	}
+	return rest, sdir
+}
+
+// scriptName reads the script name after the flags and returns what follows it.
+func scriptName(tool string, rest []string) (name string, after []string, ok bool) {
 	switch {
 	case rest[0] == "run" || rest[0] == "run-script":
 		if len(rest) < 2 {
-			return "", nil, "", false
+			return "", nil, false
 		}
-		name, rest = rest[1], rest[2:]
+		return rest[1], rest[2:], true
 	case tool == "npm" && (rest[0] == "test" || rest[0] == "t"):
-		name, rest = "test", rest[1:]
+		return "test", rest[1:], true
 	case (tool == "pnpm" || tool == "yarn") && !npmBuiltins[rest[0]]:
-		name, rest = rest[0], rest[1:]
-	default:
-		return "", nil, "", false
+		return rest[0], rest[1:], true
 	}
+	return "", nil, false
+}
+
+// scriptExtra is what is passed on to the script: for npm what follows `--`, for the others the
+// rest without a leading `--`.
+func scriptExtra(tool string, rest []string) []string {
 	if tool == "npm" {
 		for i, a := range rest {
 			if a == "--" {
-				return name, rest[i+1:], sdir, true
+				return rest[i+1:]
 			}
 		}
-		return name, nil, sdir, true
+		return nil
 	}
 	if len(rest) > 0 && rest[0] == "--" {
 		rest = rest[1:]
 	}
-	return name, rest, sdir, true
+	return rest
 }
 
 // mentions reports whether text names the linter, for text the check could not place.
@@ -460,52 +504,120 @@ func skipFlags(w []string) []string {
 	return w
 }
 
+// unwrapper recognises one kind of wrapper at the start of w. hit is false when w is not that
+// kind; otherwise rest is the command it runs and ok is false when that command is not placeable.
+type unwrapper func(name, sub string, w []string) (rest []string, ok, hit bool)
+
+// unwrappers are tried in order: `command -v` before the plain `command` wrapper.
+var unwrappers = []unwrapper{
+	unwrapEnv, unwrapLookup, unwrapPlain, unwrapTimeout, unwrapRunner,
+	unwrapPython, unwrapGoRun, unwrapYarnEslint, unwrapShellScript,
+}
+
 func unwrap(w []string) ([]string, bool) {
 	name := binName(w[0])
 	sub := ""
 	if len(w) > 1 {
 		sub = w[1]
 	}
-	switch {
-	case name == "env":
-		rest := skipFlags(w[1:])
-		for len(rest) > 0 && assignment.MatchString(rest[0]) {
-			rest = rest[1:]
+	for _, f := range unwrappers {
+		if rest, ok, hit := f(name, sub, w); hit {
+			return rest, ok
 		}
-		return rest, true
-	case name == "command" && (sub == "-v" || sub == "-V"):
-		return nil, true // looks the command up, runs nothing
-	case name == "sudo" || name == "time" || name == "command" || name == "exec" || name == "nice" || name == "nohup":
-		return skipFlags(w[1:]), true
-	case name == "timeout":
-		rest := skipFlags(w[1:])
-		if len(rest) > 0 {
-			rest = rest[1:] // the duration
-		}
-		return rest, true
-	case name == "uvx" || name == "bunx" || name == "pnpx" || name == "npx":
-		return skipFlags(w[1:]), true
-	case name == "uv" && sub == "run":
-		return skipFlags(w[2:]), true
-	case name == "uv" && sub == "tool" && len(w) > 2 && w[2] == "run":
-		return skipFlags(w[3:]), true
-	case (name == "pnpm" || name == "yarn") && (sub == "exec" || sub == "dlx"):
-		return skipFlags(w[2:]), true
-	case name == "bun" && sub == "x":
-		return skipFlags(w[2:]), true
-	case (name == "poetry" || name == "pipx" || name == "pdm" || name == "hatch" || name == "rye") && sub == "run":
-		return skipFlags(w[2:]), true
-	case strings.HasPrefix(name, "python") && sub == "-m" && len(w) > 2:
-		return w[2:], true
-	case name == "go" && sub == "run" && len(w) > 2:
-		rest := skipFlags(w[2:])
-		return rest, len(rest) > 0
-	case name == "yarn" && len(w) > 1 && (sub == "eslint"):
-		return w[1:], true
-	case (name == "bash" || name == "sh") && len(w) > 1 && !strings.HasPrefix(sub, "-"):
-		return w[1:], true // a script file: its name decides
 	}
 	return nil, false
+}
+
+func unwrapEnv(name, _ string, w []string) ([]string, bool, bool) {
+	if name != "env" {
+		return nil, false, false
+	}
+	rest := skipFlags(w[1:])
+	for len(rest) > 0 && assignment.MatchString(rest[0]) {
+		rest = rest[1:]
+	}
+	return rest, true, true
+}
+
+// unwrapLookup is `command -v`: it looks the command up and runs nothing.
+func unwrapLookup(name, sub string, _ []string) ([]string, bool, bool) {
+	if name == "command" && (sub == "-v" || sub == "-V") {
+		return nil, true, true
+	}
+	return nil, false, false
+}
+
+// unwrapPlain is a wrapper that takes only flags before the command it runs.
+func unwrapPlain(name, _ string, w []string) ([]string, bool, bool) {
+	switch name {
+	case "sudo", "time", "command", "exec", "nice", "nohup":
+		return skipFlags(w[1:]), true, true
+	}
+	return nil, false, false
+}
+
+func unwrapTimeout(name, _ string, w []string) ([]string, bool, bool) {
+	if name != "timeout" {
+		return nil, false, false
+	}
+	rest := skipFlags(w[1:])
+	if len(rest) > 0 {
+		rest = rest[1:] // the duration
+	}
+	return rest, true, true
+}
+
+// runnersByName are the package runners whose command follows the name, after flags.
+var runnersByName = map[string]bool{"uvx": true, "bunx": true, "pnpx": true, "npx": true}
+
+// runnersWithRun are the tools whose `run` subcommand runs the command that follows it.
+var runnersWithRun = map[string]bool{"uv": true, "poetry": true, "pipx": true, "pdm": true, "hatch": true, "rye": true}
+
+// unwrapRunner is a package runner: the command follows `name`, or `name sub`, after flags.
+func unwrapRunner(name, sub string, w []string) ([]string, bool, bool) {
+	switch {
+	case runnersByName[name]:
+		return skipFlags(w[1:]), true, true
+	case runnersWithRun[name] && sub == "run":
+		return skipFlags(w[2:]), true, true
+	case name == "uv" && sub == "tool" && len(w) > 2 && w[2] == "run":
+		return skipFlags(w[3:]), true, true
+	case (name == "pnpm" || name == "yarn") && (sub == "exec" || sub == "dlx"):
+		return skipFlags(w[2:]), true, true
+	case name == "bun" && sub == "x":
+		return skipFlags(w[2:]), true, true
+	}
+	return nil, false, false
+}
+
+func unwrapPython(name, sub string, w []string) ([]string, bool, bool) {
+	if strings.HasPrefix(name, "python") && sub == "-m" && len(w) > 2 {
+		return w[2:], true, true
+	}
+	return nil, false, false
+}
+
+func unwrapGoRun(name, sub string, w []string) ([]string, bool, bool) {
+	if name == "go" && sub == "run" && len(w) > 2 {
+		rest := skipFlags(w[2:])
+		return rest, len(rest) > 0, true
+	}
+	return nil, false, false
+}
+
+func unwrapYarnEslint(name, sub string, w []string) ([]string, bool, bool) {
+	if name == "yarn" && sub == "eslint" {
+		return w[1:], true, true
+	}
+	return nil, false, false
+}
+
+// unwrapShellScript is a shell running a script file: its name decides.
+func unwrapShellScript(name, sub string, w []string) ([]string, bool, bool) {
+	if (name == "bash" || name == "sh") && len(w) > 1 && !strings.HasPrefix(sub, "-") {
+		return w[1:], true, true
+	}
+	return nil, false, false
 }
 
 // binName is the command name of a word: the base of a path, without a version suffix
@@ -605,42 +717,67 @@ func ruffCovers(selector, code string) bool {
 	return selector == "ALL" || strings.HasPrefix(code, selector)
 }
 
+// judgeFlags parses args into options and returns the first verdict other than Valid that judge
+// gives for one of them; takesValue names the options whose value is the next word.
+func judgeFlags(args []string, takesValue map[string]bool, dir string, judge func(f flag, dir string) (Verdict, string)) (Verdict, string) {
+	for _, f := range parseFlags(args, takesValue) {
+		if v, why := judge(f, dir); v != Valid {
+			return v, why
+		}
+	}
+	return Valid, ""
+}
+
 func (r resolver) judgeRuff(args []string, dir string) (Verdict, string) {
 	takes := map[string]bool{"--select": true, "--ignore": true, "--extend-ignore": true, "--per-file-ignores": true,
 		"--extend-per-file-ignores": true, "--config": true, "--exclude": true, "--extend-exclude": true,
 		"--extend-select": true, "--output-format": true, "--target-version": true, "--line-length": true}
-	for _, f := range parseFlags(args, takes) {
-		switch f.name {
-		case "--exit-zero", "-e", "--fix", "--fix-only", "--diff", "--add-noqa", "--watch", "-w":
-			return Unrecognised, "step not recognised: " + f.name + " hides findings from the exit status"
-		case "--isolated":
-			return Narrowed, "CI flag --isolated drops the config"
-		case "--select":
-			sel := splitList(f.value)
-			for _, code := range r.floor {
-				covered := false
-				for _, s := range sel {
-					covered = covered || ruffCovers(s, code)
-				}
-				if !covered {
-					return Narrowed, "CI flag --select drops floor rule " + code
-				}
-			}
-		case "--ignore", "--extend-ignore":
-			// --per-file-ignores is path scope, which does not count; it only takes a value
-			for _, s := range splitList(f.value) {
-				for _, code := range r.floor {
-					if ruffCovers(s, code) {
-						return Narrowed, "CI flag " + f.name + " turns off floor rule " + code
-					}
-				}
-			}
-		case "--config":
-			if strings.Contains(f.value, "=") {
-				return Narrowed, "CI flag --config overrides the selection inline"
-			}
-			if r.cfgNarrows(dir, f.value) {
-				return Narrowed, "CI config " + f.value + " misses the floor"
+	return judgeFlags(args, takes, dir, r.ruffFlag)
+}
+
+func (r resolver) ruffFlag(f flag, dir string) (Verdict, string) {
+	switch f.name {
+	case "--exit-zero", "-e", "--fix", "--fix-only", "--diff", "--add-noqa", "--watch", "-w":
+		return Unrecognised, "step not recognised: " + f.name + " hides findings from the exit status"
+	case "--isolated":
+		return Narrowed, "CI flag --isolated drops the config"
+	case "--select":
+		return r.ruffSelect(f)
+	case "--ignore", "--extend-ignore":
+		return r.ruffIgnore(f)
+	case "--config":
+		if strings.Contains(f.value, "=") {
+			return Narrowed, "CI flag --config overrides the selection inline"
+		}
+		if r.cfgNarrows(dir, f.value) {
+			return Narrowed, "CI config " + f.value + " misses the floor"
+		}
+	}
+	return Valid, ""
+}
+
+// ruffSelect is Narrowed when --select leaves a floor rule uncovered.
+func (r resolver) ruffSelect(f flag) (Verdict, string) {
+	sel := splitList(f.value)
+	for _, code := range r.floor {
+		covered := false
+		for _, s := range sel {
+			covered = covered || ruffCovers(s, code)
+		}
+		if !covered {
+			return Narrowed, "CI flag --select drops floor rule " + code
+		}
+	}
+	return Valid, ""
+}
+
+// ruffIgnore is Narrowed when --ignore turns off a floor rule. --per-file-ignores is path scope,
+// which does not count; it only takes a value.
+func (r resolver) ruffIgnore(f flag) (Verdict, string) {
+	for _, s := range splitList(f.value) {
+		for _, code := range r.floor {
+			if ruffCovers(s, code) {
+				return Narrowed, "CI flag " + f.name + " turns off floor rule " + code
 			}
 		}
 	}
@@ -651,40 +788,52 @@ func (r resolver) judgeGolangci(args []string, dir string) (Verdict, string) {
 	takes := map[string]bool{"--disable": true, "-D": true, "--enable-only": true, "--default": true,
 		"--config": true, "-c": true, "--issues-exit-code": true, "--enable": true, "-E": true, "--timeout": true,
 		"--new-from-rev": true, "--new-from-merge-base": true, "--new-from-patch": true}
-	for _, f := range parseFlags(args, takes) {
-		switch f.name {
-		case "--new", "-n", "--new-from-rev", "--new-from-merge-base", "--new-from-patch":
-			// a ratchet: only findings in new code fail the step
-			return Unrecognised, "step not recognised: " + f.name + " hides findings from the exit status"
-		case "--issues-exit-code":
-			if strings.TrimSpace(f.value) == "0" {
-				return Unrecognised, "step not recognised: --issues-exit-code=0 hides findings from the exit status"
-			}
-		case "--disable", "-D":
-			for _, l := range splitList(f.value) {
-				if contains(r.floor, l) {
-					return Narrowed, "CI flag " + f.name + " turns off floor linter " + l
-				}
-			}
-		case "--enable-only":
-			on := splitList(f.value)
-			for _, l := range r.floor {
-				if !contains(on, l) {
-					return Narrowed, "CI flag --enable-only drops floor linter " + l
-				}
-			}
-		case "--default":
-			if v := strings.TrimSpace(f.value); v != "standard" && v != "all" {
-				return Narrowed, "CI flag --default " + v + " narrows the floor"
-			}
-		case "--disable-all", "--fast", "--fast-only":
-			return Narrowed, "CI flag " + f.name + " narrows the floor"
-		case "--no-config":
-			return Narrowed, "CI flag --no-config drops the config"
-		case "--config", "-c":
-			if r.cfgNarrows(dir, f.value) {
-				return Narrowed, "CI config " + f.value + " misses the floor"
-			}
+	return judgeFlags(args, takes, dir, r.golangciFlag)
+}
+
+func (r resolver) golangciFlag(f flag, dir string) (Verdict, string) {
+	switch f.name {
+	case "--new", "-n", "--new-from-rev", "--new-from-merge-base", "--new-from-patch":
+		// a ratchet: only findings in new code fail the step
+		return Unrecognised, "step not recognised: " + f.name + " hides findings from the exit status"
+	case "--issues-exit-code":
+		if strings.TrimSpace(f.value) == "0" {
+			return Unrecognised, "step not recognised: --issues-exit-code=0 hides findings from the exit status"
+		}
+	case "--disable", "-D":
+		return r.golangciDisable(f)
+	case "--enable-only":
+		return r.golangciEnableOnly(f)
+	case "--default":
+		if v := strings.TrimSpace(f.value); v != "standard" && v != "all" {
+			return Narrowed, "CI flag --default " + v + " narrows the floor"
+		}
+	case "--disable-all", "--fast", "--fast-only":
+		return Narrowed, "CI flag " + f.name + " narrows the floor"
+	case "--no-config":
+		return Narrowed, "CI flag --no-config drops the config"
+	case "--config", "-c":
+		if r.cfgNarrows(dir, f.value) {
+			return Narrowed, "CI config " + f.value + " misses the floor"
+		}
+	}
+	return Valid, ""
+}
+
+func (r resolver) golangciDisable(f flag) (Verdict, string) {
+	for _, l := range splitList(f.value) {
+		if contains(r.floor, l) {
+			return Narrowed, "CI flag " + f.name + " turns off floor linter " + l
+		}
+	}
+	return Valid, ""
+}
+
+func (r resolver) golangciEnableOnly(f flag) (Verdict, string) {
+	on := splitList(f.value)
+	for _, l := range r.floor {
+		if !contains(on, l) {
+			return Narrowed, "CI flag --enable-only drops floor linter " + l
 		}
 	}
 	return Valid, ""
@@ -729,38 +878,55 @@ func (r resolver) judgeShellcheck(args []string, dir string) (Verdict, string) {
 	takes := map[string]bool{"-e": true, "--exclude": true, "-i": true, "--include": true, "-S": true,
 		"--severity": true, "--rcfile": true, "-f": true, "--format": true, "-s": true, "--shell": true,
 		"-o": true, "--enable": true, "-P": true, "--source-path": true, "-W": true, "--wiki-link-count": true}
-	for _, f := range parseFlags(args, takes) {
-		switch f.name {
-		case "-e", "--exclude":
-			for _, c := range splitList(f.value) {
-				if strings.EqualFold(c, "all") {
-					return Narrowed, "CI flag " + f.name + " all turns off the floor"
-				}
-				if contains(r.floor, normSC(c)) {
-					return Narrowed, "CI flag " + f.name + " turns off floor rule " + normSC(c)
-				}
-			}
-		case "-i", "--include":
-			on := splitList(f.value)
-			for i := range on {
-				on[i] = normSC(on[i])
-			}
-			for _, c := range r.floor {
-				if !contains(on, c) {
-					return Narrowed, "CI flag " + f.name + " drops floor rule " + c
-				}
-			}
-		case "-S", "--severity":
-			min := severityRank(strings.ToLower(strings.TrimSpace(f.value)))
-			for _, c := range r.floor {
-				if severityRank(shellcheckCodeSeverity(c)) < min {
-					return Narrowed, "CI flag " + f.name + " " + f.value + " drops floor rule " + c
-				}
-			}
-		case "--rcfile":
-			if r.cfgNarrows(dir, f.value) {
-				return Narrowed, "CI rc file " + f.value + " turns off the floor"
-			}
+	return judgeFlags(args, takes, dir, r.shellcheckFlag)
+}
+
+func (r resolver) shellcheckFlag(f flag, dir string) (Verdict, string) {
+	switch f.name {
+	case "-e", "--exclude":
+		return r.shellcheckExclude(f)
+	case "-i", "--include":
+		return r.shellcheckInclude(f)
+	case "-S", "--severity":
+		return r.shellcheckSeverity(f)
+	case "--rcfile":
+		if r.cfgNarrows(dir, f.value) {
+			return Narrowed, "CI rc file " + f.value + " turns off the floor"
+		}
+	}
+	return Valid, ""
+}
+
+func (r resolver) shellcheckExclude(f flag) (Verdict, string) {
+	for _, c := range splitList(f.value) {
+		if strings.EqualFold(c, "all") {
+			return Narrowed, "CI flag " + f.name + " all turns off the floor"
+		}
+		if contains(r.floor, normSC(c)) {
+			return Narrowed, "CI flag " + f.name + " turns off floor rule " + normSC(c)
+		}
+	}
+	return Valid, ""
+}
+
+func (r resolver) shellcheckInclude(f flag) (Verdict, string) {
+	on := splitList(f.value)
+	for i := range on {
+		on[i] = normSC(on[i])
+	}
+	for _, c := range r.floor {
+		if !contains(on, c) {
+			return Narrowed, "CI flag " + f.name + " drops floor rule " + c
+		}
+	}
+	return Valid, ""
+}
+
+func (r resolver) shellcheckSeverity(f flag) (Verdict, string) {
+	min := severityRank(strings.ToLower(strings.TrimSpace(f.value)))
+	for _, c := range r.floor {
+		if severityRank(shellcheckCodeSeverity(c)) < min {
+			return Narrowed, "CI flag " + f.name + " " + f.value + " drops floor rule " + c
 		}
 	}
 	return Valid, ""
@@ -906,11 +1072,17 @@ func lockfileInstall(words []string, dir string) string {
 	if len(argv) == 0 {
 		return ""
 	}
-	tool := binName(argv[0])
-	rest := argv[1:]
-	d := dir
-	var sub string
-	var flags []string
+	d, sub, flags := installArgs(argv[1:], dir)
+	if !lockfileOK(binName(argv[0]), sub, flags) {
+		return ""
+	}
+	return d
+}
+
+// installArgs splits the arguments of an install command into its directory (--prefix, -C,
+// --dir or --cwd), its first non-flag word and its flags.
+func installArgs(rest []string, dir string) (d, sub string, flags []string) {
+	d = dir
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
 		switch {
@@ -923,20 +1095,19 @@ func lockfileInstall(words []string, dir string) string {
 			sub = a
 		}
 	}
+	return d, sub, flags
+}
+
+// lockfileOK reports whether tool with this subcommand and these flags installs from the lockfile.
+func lockfileOK(tool, sub string, flags []string) bool {
 	frozen := hasAny(flags, "--frozen-lockfile")
-	ok := false
 	switch tool {
 	case "npm":
-		ok = sub == "ci" || sub == "clean-install"
-	case "pnpm":
-		ok = (sub == "install" || sub == "i") && frozen
+		return sub == "ci" || sub == "clean-install"
+	case "pnpm", "bun":
+		return (sub == "install" || sub == "i") && frozen
 	case "yarn":
-		ok = (sub == "install" || sub == "") && (frozen || hasAny(flags, "--immutable"))
-	case "bun":
-		ok = (sub == "install" || sub == "i") && frozen
+		return (sub == "install" || sub == "") && (frozen || hasAny(flags, "--immutable"))
 	}
-	if !ok {
-		return ""
-	}
-	return d
+	return false
 }
