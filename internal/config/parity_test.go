@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -24,7 +25,18 @@ type expectation struct {
 // TestParityWithConfigPy runs the shared fixtures under tests/pack/fixtures/config
 // against the reader. It fails when the Go port prints, exits or words an error differently.
 func TestParityWithConfigPy(t *testing.T) {
-	entries, err := os.ReadDir(fixtureDir)
+	cases := runFixtureDirs(t, fixtureDir, "LIGHTHOUSE_HOST_TOML", "host.toml", Run)
+	if cases < 100 {
+		t.Fatalf("only %d fixture cases under %s", cases, fixtureDir)
+	}
+}
+
+// runFixtureDirs runs every fixture directory under root as a subtest and returns how many
+// there were. The fixture sets differ in the environment variable that names the second file
+// and in the function they run.
+func runFixtureDirs(t *testing.T, root, envKey, envFile string, run func([]string, io.Writer, io.Writer) int) int {
+	t.Helper()
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +46,7 @@ func TestParityWithConfigPy(t *testing.T) {
 			continue
 		}
 		cases++
-		dir, err := filepath.Abs(filepath.Join(fixtureDir, entry.Name()))
+		dir, err := filepath.Abs(filepath.Join(root, entry.Name()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,40 +62,72 @@ func TestParityWithConfigPy(t *testing.T) {
 			t.Chdir(dir)
 			t.Setenv("LIGHTHOUSE_REPO_ROOT", "")
 			t.Setenv("LIGHTHOUSE_TOML", "lighthouse.toml")
-			t.Setenv("LIGHTHOUSE_HOST_TOML", "host.toml")
+			t.Setenv(envKey, envFile)
 			for _, want := range expects {
-				var out, errOut bytes.Buffer
-				rc := Run(want.Args, &out, &errOut)
-				name := strings.Join(want.Args, " ")
-				if rc != want.RC {
-					t.Errorf("%s: rc = %d, want %d (stderr %q)", name, rc, want.RC, errOut.String())
-				}
-				if out.String() != want.Stdout {
-					t.Errorf("%s: stdout = %q, want %q", name, out.String(), want.Stdout)
-				}
-				switch {
-				case want.StderrPrefix != nil:
-					if !strings.HasPrefix(errOut.String(), *want.StderrPrefix) {
-						t.Errorf("%s: stderr = %q, want prefix %q", name, errOut.String(), *want.StderrPrefix)
-					}
-				case want.Stderr != nil:
-					if errOut.String() != *want.Stderr {
-						t.Errorf("%s: stderr = %q, want %q", name, errOut.String(), *want.Stderr)
-					}
-				default:
-					t.Fatalf("%s: expect.json has neither stderr nor stderr_prefix", name)
-				}
+				checkExpectation(t, want, run)
 			}
 		})
 	}
-	if cases < 100 {
-		t.Fatalf("only %d fixture cases under %s", cases, fixtureDir)
+	return cases
+}
+
+// checkExpectation runs one expectation and compares rc, stdout and stderr.
+func checkExpectation(t *testing.T, want expectation, run func([]string, io.Writer, io.Writer) int) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	rc := run(want.Args, &out, &errOut)
+	name := strings.Join(want.Args, " ")
+	if rc != want.RC {
+		t.Errorf("%s: rc = %d, want %d (stderr %q)", name, rc, want.RC, errOut.String())
+	}
+	if out.String() != want.Stdout {
+		t.Errorf("%s: stdout = %q, want %q", name, out.String(), want.Stdout)
+	}
+	switch {
+	case want.StderrPrefix != nil:
+		if !strings.HasPrefix(errOut.String(), *want.StderrPrefix) {
+			t.Errorf("%s: stderr = %q, want prefix %q", name, errOut.String(), *want.StderrPrefix)
+		}
+	case want.Stderr != nil:
+		if errOut.String() != *want.Stderr {
+			t.Errorf("%s: stderr = %q, want %q", name, errOut.String(), *want.Stderr)
+		}
+	default:
+		t.Fatalf("%s: expect.json has neither stderr nor stderr_prefix", name)
 	}
 }
 
 // TestFixturesCoverEveryKey fails when a key the reader knows (schema, defaults, base and host
 // keys) is asked for by no fixture, or no fixture asks for a key under an option prefix.
 func TestFixturesCoverEveryKey(t *testing.T) {
+	covered := coveredKeys(t)
+	known := knownKeys()
+	var missing []string
+	for key := range known {
+		if !covered[key] {
+			missing = append(missing, key)
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		t.Errorf("no fixture under %s asks for %q", fixtureDir, missing)
+	}
+	for _, prefix := range optionPrefixes {
+		found := false
+		for key := range covered {
+			if strings.HasPrefix(key, prefix) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no fixture asks for a key under %q", prefix)
+		}
+	}
+}
+
+// coveredKeys lists the keys (first arguments) the config fixtures ask for.
+func coveredKeys(t *testing.T) map[string]bool {
+	t.Helper()
 	entries, err := os.ReadDir(fixtureDir)
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +151,11 @@ func TestFixturesCoverEveryKey(t *testing.T) {
 			}
 		}
 	}
+	return covered
+}
+
+// knownKeys lists the keys the reader knows: schema, defaults, base and host keys.
+func knownKeys() map[string]bool {
 	known := map[string]bool{}
 	for _, s := range schema {
 		known[s.key] = true
@@ -117,27 +166,7 @@ func TestFixturesCoverEveryKey(t *testing.T) {
 	for _, key := range append(append([]string{}, baseKeys...), hostKeys...) {
 		known[key] = true
 	}
-	var missing []string
-	for key := range known {
-		if !covered[key] {
-			missing = append(missing, key)
-		}
-	}
-	sort.Strings(missing)
-	if len(missing) > 0 {
-		t.Errorf("no fixture under %s asks for %q", fixtureDir, missing)
-	}
-	for _, prefix := range optionPrefixes {
-		found := false
-		for key := range covered {
-			if strings.HasPrefix(key, prefix) {
-				found = true
-			}
-		}
-		if !found {
-			t.Errorf("no fixture asks for a key under %q", prefix)
-		}
-	}
+	return known
 }
 
 func TestFormatFloat(t *testing.T) {

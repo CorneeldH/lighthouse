@@ -81,70 +81,15 @@ var derive = func(in deriveInput, repos []ServedRepo) Derivation {
 	}
 
 	// Repo: the only clone with the reviewed sha, else the only one whose history has the path.
-	var repo *ServedRepo
-	repoSource := ""
-	if in.ReviewedSHA != "" {
-		for i := range repos {
-			if !hasCommit(repos[i].Dir, in.ReviewedSHA) {
-				continue
-			}
-			if repo != nil {
-				return Derivation{Reason: "no_repo"}
-			}
-			repo = &repos[i]
-		}
-		repoSource = "reviewed_sha"
-	}
-	if repo == nil && docPath != "" {
-		for i := range repos {
-			if !pathInHistory(repos[i].Dir, docPath) {
-				continue
-			}
-			if repo != nil {
-				return Derivation{Reason: "no_repo"}
-			}
-			repo = &repos[i]
-		}
-		repoSource = "plan_path"
-	}
-	if repo == nil {
+	repo, repoSource, ok := deriveRepo(in, docPath, repos)
+	if !ok {
 		return Derivation{Reason: "no_repo"}
 	}
 
 	// Issue: the record itself first, then the commit that added the document.
-	issue, source := 0, ""
-	chain, conflict := chainIssue(in.ChainKey)
-	if conflict {
-		return Derivation{Reason: "issue_conflict"}
-	}
-	spec := 0
-	if in.IssueSpec != nil && *in.IssueSpec >= 1 {
-		spec = *in.IssueSpec
-	}
-	switch {
-	case chain != 0 && spec != 0 && chain != spec:
-		return Derivation{Reason: "issue_conflict"}
-	case chain != 0:
-		issue, source = chain, "chain_key"
-	case spec != 0:
-		issue, source = spec, "issue_spec"
-	case docPath != "":
-		def := repo.DefaultBranch
-		if def == "" {
-			def = "main"
-		}
-		subject, head, ok := addCommit(repo.Dir, def, docPath)
-		if ok {
-			if m := subjectIssueRe.FindStringSubmatch(subject); m != nil {
-				n, err := strconv.Atoi(m[1])
-				if err == nil && n >= 1 {
-					if head != "" && !headNames(head, n) {
-						return Derivation{Reason: "issue_conflict"}
-					}
-					issue, source = n, "commit_subject"
-				}
-			}
-		}
+	issue, source, reason := deriveIssue(in, docPath, repo)
+	if reason != "" {
+		return Derivation{Reason: reason}
 	}
 	if issue == 0 {
 		return Derivation{Reason: "no_issue"}
@@ -154,6 +99,93 @@ var derive = func(in deriveInput, repos []ServedRepo) Derivation {
 		Repo:       *repo,
 		LinkedBy:   source + "+" + repoSource,
 	}
+}
+
+// deriveRepo is the repo of the record with how it was found: the only clone with the reviewed
+// sha, else the only one whose history has docPath. ok is false when there is none, or when more
+// than one clone qualifies.
+func deriveRepo(in deriveInput, docPath string, repos []ServedRepo) (repo *ServedRepo, repoSource string, ok bool) {
+	if in.ReviewedSHA != "" {
+		r, ambiguous := uniqueRepo(repos, func(dir string) bool { return hasCommit(dir, in.ReviewedSHA) })
+		if ambiguous {
+			return nil, "", false
+		}
+		repo, repoSource = r, "reviewed_sha"
+	}
+	if repo == nil && docPath != "" {
+		r, ambiguous := uniqueRepo(repos, func(dir string) bool { return pathInHistory(dir, docPath) })
+		if ambiguous {
+			return nil, "", false
+		}
+		repo, repoSource = r, "plan_path"
+	}
+	return repo, repoSource, repo != nil
+}
+
+// uniqueRepo is the only repo of repos whose clone has, nil when none has; ambiguous is true as
+// soon as a second one has, without asking the rest.
+func uniqueRepo(repos []ServedRepo, has func(dir string) bool) (repo *ServedRepo, ambiguous bool) {
+	for i := range repos {
+		if !has(repos[i].Dir) {
+			continue
+		}
+		if repo != nil {
+			return nil, true
+		}
+		repo = &repos[i]
+	}
+	return repo, false
+}
+
+// deriveIssue is the issue of the record with its source: the chain key, the issue spec, else the
+// commit that added docPath to repo. reason is issue_conflict when sources disagree; issue 0
+// without a reason means none was found.
+func deriveIssue(in deriveInput, docPath string, repo *ServedRepo) (issue int, source, reason string) {
+	chain, conflict := chainIssue(in.ChainKey)
+	if conflict {
+		return 0, "", "issue_conflict"
+	}
+	spec := 0
+	if in.IssueSpec != nil && *in.IssueSpec >= 1 {
+		spec = *in.IssueSpec
+	}
+	switch {
+	case chain != 0 && spec != 0 && chain != spec:
+		return 0, "", "issue_conflict"
+	case chain != 0:
+		return chain, "chain_key", ""
+	case spec != 0:
+		return spec, "issue_spec", ""
+	case docPath != "":
+		return commitSubjectIssue(repo, docPath)
+	}
+	return 0, "", ""
+}
+
+// commitSubjectIssue is the (#<n>) (#<pr>) issue in the subject of the commit that added docPath
+// to repo's default branch; reason is issue_conflict when the head of the file names other
+// numbers but not that one.
+func commitSubjectIssue(repo *ServedRepo, docPath string) (issue int, source, reason string) {
+	def := repo.DefaultBranch
+	if def == "" {
+		def = "main"
+	}
+	subject, head, ok := addCommit(repo.Dir, def, docPath)
+	if !ok {
+		return 0, "", ""
+	}
+	m := subjectIssueRe.FindStringSubmatch(subject)
+	if m == nil {
+		return 0, "", ""
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n < 1 {
+		return 0, "", ""
+	}
+	if head != "" && !headNames(head, n) {
+		return 0, "", "issue_conflict"
+	}
+	return n, "commit_subject", ""
 }
 
 // headNames reports whether the space-separated numbers include n.

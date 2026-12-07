@@ -65,11 +65,12 @@ func (e *forgeEnv) stderr(cmd *cobra.Command) io.Writer {
 }
 
 // newDefaultForgeOpener is the opener of the commands that talk to the forge of this
-// repository: tokens from the environment, and for a GitHub repo without one the token of
-// `gh auth token`.
+// repository: tokens from the environment, and without one the token of `gh auth token` for
+// a GitHub repo, or of `glab auth git-credential get` and then `git credential fill` for a
+// GitLab repo.
 func newDefaultForgeOpener() *forgeOpener {
 	o := newForgeOpener(os.Getenv, "")
-	o.ghToken = ghAuthToken
+	o.tokenFallback = forgeTokenFallback
 	return o
 }
 

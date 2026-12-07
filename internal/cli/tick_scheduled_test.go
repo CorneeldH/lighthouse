@@ -271,53 +271,63 @@ func TestTickScheduledRunWaitsForTheBrake(t *testing.T) {
 		}},
 	}
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newScheduledTick(t, "slots = 1\n")
-			s.srv.BoardNodes = nil // only the scheduled run: no issue defer holds the tick state back
-			conn := openStore(t, s.db)
-			tc.close(t, s, conn)
-			out := s.tick(t)
-			if rows := scheduledRows(t, conn); len(rows) != 0 {
-				t.Fatalf("scheduled runs = %+v, want none under a closed brake", rows)
-			}
-			if slotSkipped(t, conn) {
-				t.Error("slot marked skipped under a closed brake")
-			}
-			if tc.name != "pause" && !strings.Contains(out, "lighthouse: deferred o/r "+tickKey+": "+tc.name) {
-				t.Errorf("errOut = %q, want the scheduled run deferred on %s", out, tc.name)
-			}
-			if st := tickState(t, conn, "o/r"); tc.name != "pause" && st.Fingerprint != "" {
-				t.Errorf("tick state = %+v after a deferral, want none: the next tick must try again", st)
-			}
-			if strings.Contains(out, "o/r#0") {
-				t.Errorf("errOut = %q names issue 0", out)
-			}
-			var deferred int
-			if err := conn.QueryRow(`SELECT count(*) FROM tick_state WHERE repo = 'o/r' AND kind = 'deferred' AND key = '0'`).Scan(&deferred); err != nil || deferred != 0 {
-				t.Errorf("deferred rows keyed 0 = %d, %v; want none", deferred, err)
-			}
-			// The queue in /api/runs shows the deferral under the schedule; a pause drops it.
-			_, views, err := dispatch.LoadView(context.Background(), conn, []string{"o/r"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantViews := 1
-			if tc.name == "pause" {
-				wantViews = 0
-			}
-			if len(views) != wantViews || (wantViews == 1 && (views[0].Schedule != "codebase-map" || views[0].Issue != 0 ||
-				!strings.HasPrefix(views[0].Reason, tc.name))) {
-				t.Errorf("deferred views = %+v, want %d of schedule codebase-map deferred on %s", views, wantViews, tc.name)
-			}
+		t.Run(tc.name, func(t *testing.T) { testScheduledRunWaitsForTheBrake(t, tc.name, tc.close, tc.open) })
+	}
+}
 
-			tc.open(t, s)
-			s.at(t0.Add(5 * time.Minute))
-			s.tick(t)
-			rows := scheduledRows(t, conn)
-			if len(rows) != 1 || !rows[0].Open || rows[0].TriggerKey != tickKey {
-				t.Errorf("scheduled runs after the brake opened = %+v, want the open run of %s", rows, tickKey)
-			}
-		})
+func testScheduledRunWaitsForTheBrake(t *testing.T, name string, closeBrake func(t *testing.T, s *scheduledTick, db *sql.DB), openBrake func(t *testing.T, s *scheduledTick)) {
+	s := newScheduledTick(t, "slots = 1\n")
+	s.srv.BoardNodes = nil // only the scheduled run: no issue defer holds the tick state back
+	conn := openStore(t, s.db)
+	closeBrake(t, s, conn)
+	out := s.tick(t)
+	if rows := scheduledRows(t, conn); len(rows) != 0 {
+		t.Fatalf("scheduled runs = %+v, want none under a closed brake", rows)
+	}
+	if slotSkipped(t, conn) {
+		t.Error("slot marked skipped under a closed brake")
+	}
+	assertScheduledDeferral(t, conn, name, out)
+
+	openBrake(t, s)
+	s.at(t0.Add(5 * time.Minute))
+	s.tick(t)
+	rows := scheduledRows(t, conn)
+	if len(rows) != 1 || !rows[0].Open || rows[0].TriggerKey != tickKey {
+		t.Errorf("scheduled runs after the brake opened = %+v, want the open run of %s", rows, tickKey)
+	}
+}
+
+// assertScheduledDeferral checks what a closed brake leaves behind: the deferral line in out,
+// no saved fingerprint, no deferred row keyed 0 and the deferral in the queue view under the
+// schedule. A pause defers nothing and shows nothing.
+func assertScheduledDeferral(t *testing.T, conn *sql.DB, name, out string) {
+	t.Helper()
+	if name != "pause" && !strings.Contains(out, "lighthouse: deferred o/r "+tickKey+": "+name) {
+		t.Errorf("errOut = %q, want the scheduled run deferred on %s", out, name)
+	}
+	if st := tickState(t, conn, "o/r"); name != "pause" && st.Fingerprint != "" {
+		t.Errorf("tick state = %+v after a deferral, want none: the next tick must try again", st)
+	}
+	if strings.Contains(out, "o/r#0") {
+		t.Errorf("errOut = %q names issue 0", out)
+	}
+	var deferred int
+	if err := conn.QueryRow(`SELECT count(*) FROM tick_state WHERE repo = 'o/r' AND kind = 'deferred' AND key = '0'`).Scan(&deferred); err != nil || deferred != 0 {
+		t.Errorf("deferred rows keyed 0 = %d, %v; want none", deferred, err)
+	}
+	// The queue in /api/runs shows the deferral under the schedule; a pause drops it.
+	_, views, err := dispatch.LoadView(context.Background(), conn, []string{"o/r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantViews := 1
+	if name == "pause" {
+		wantViews = 0
+	}
+	if len(views) != wantViews || (wantViews == 1 && (views[0].Schedule != "codebase-map" || views[0].Issue != 0 ||
+		!strings.HasPrefix(views[0].Reason, name))) {
+		t.Errorf("deferred views = %+v, want %d of schedule codebase-map deferred on %s", views, wantViews, name)
 	}
 }
 

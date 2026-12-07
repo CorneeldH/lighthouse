@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 )
 
 func TestServedRepos(t *testing.T) {
@@ -28,7 +30,7 @@ func TestServedRepos(t *testing.T) {
 	host := func(dirs ...string) string {
 		q := make([]string, len(dirs))
 		for i, d := range dirs {
-			q[i] = `"` + d + `"`
+			q[i] = fixturesetup.JSONString(d)
 		}
 		p := filepath.Join(root, "host.toml")
 		if err := os.WriteFile(p, []byte("[dispatch]\nrepos = ["+strings.Join(q, ",")+"]\n"), 0o600); err != nil {

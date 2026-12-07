@@ -409,31 +409,44 @@ func TestUninstallRefusesLocalEdit(t *testing.T) {
 			root := newRepo(t)
 			initYes(t, root)
 			c.edit(t, root)
-			edited := treeSnapshot(t, root)
-			r := runUninstall(t, root)
-			if r.code != 1 || !strings.Contains(r.err, "refused: 1 locally modified unit(s)") {
-				t.Fatalf("rc %d\n%s%s", r.code, r.out, r.err)
-			}
-			if !strings.Contains(r.out, "conflict: ") || !strings.Contains(r.out, c.show) {
-				t.Fatalf("no conflict diff showing %q:\n%s", c.show, r.out)
-			}
-			if d := diffSnapshots(edited, treeSnapshot(t, root)); len(d) > 0 {
-				t.Fatalf("refused run changed %v", d)
-			}
-			r = runUninstall(t, root, force)
-			if r.code != 0 {
-				t.Fatalf("--force: rc %d\n%s%s", r.code, r.out, r.err)
-			}
-			if exists(root, ".claude/hooks/lighthouse") || exists(root, manifest.Path) {
-				t.Error("--force left the hook dir or the manifest")
-			}
-			// init created both files here, so the round trip removes them.
-			for _, rel := range []string{"AGENTS.md", ".claude/settings.json"} {
-				if exists(root, rel) {
-					t.Errorf("--force left %s:\n%s", rel, read(t, root, rel))
-				}
-			}
+			assertRefusedKeepsTree(t, root, c.show)
+			assertForceRemovesEdited(t, root)
 		})
+	}
+}
+
+// assertRefusedKeepsTree runs uninstall without --force on the edited tree: it refuses, shows
+// the conflict diff with show, and changes nothing.
+func assertRefusedKeepsTree(t *testing.T, root, show string) {
+	t.Helper()
+	edited := treeSnapshot(t, root)
+	r := runUninstall(t, root)
+	if r.code != 1 || !strings.Contains(r.err, "refused: 1 locally modified unit(s)") {
+		t.Fatalf("rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if !strings.Contains(r.out, "conflict: ") || !strings.Contains(r.out, show) {
+		t.Fatalf("no conflict diff showing %q:\n%s", show, r.out)
+	}
+	if d := diffSnapshots(edited, treeSnapshot(t, root)); len(d) > 0 {
+		t.Fatalf("refused run changed %v", d)
+	}
+}
+
+// assertForceRemovesEdited runs uninstall --force and checks the edited units are gone.
+func assertForceRemovesEdited(t *testing.T, root string) {
+	t.Helper()
+	r := runUninstall(t, root, force)
+	if r.code != 0 {
+		t.Fatalf("--force: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if exists(root, ".claude/hooks/lighthouse") || exists(root, manifest.Path) {
+		t.Error("--force left the hook dir or the manifest")
+	}
+	// init created both files here, so the round trip removes them.
+	for _, rel := range []string{"AGENTS.md", ".claude/settings.json"} {
+		if exists(root, rel) {
+			t.Errorf("--force left %s:\n%s", rel, read(t, root, rel))
+		}
 	}
 }
 
@@ -581,13 +594,44 @@ func TestUninstallPycacheAndOwnFileInHookDir(t *testing.T) {
 	})
 }
 
+type removeEmptyDirsCase struct {
+	files []string // present before, relative to root
+	rel   string   // the removed file
+	gone  []string
+	stay  []string
+}
+
+// checkRemoveEmptyDirs lays out c.files, removes the empty chain above c.rel and checks what
+// is gone, what stays and that root itself survives.
+func checkRemoveEmptyDirs(t *testing.T, c removeEmptyDirsCase) {
+	t.Helper()
+	root := t.TempDir()
+	for _, f := range c.files {
+		write(t, root, f, "x")
+	}
+	if err := os.MkdirAll(filepath.Join(root, filepath.Dir(c.rel)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeEmptyDirs(root, c.rel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("root removed: %v", err)
+	}
+	for _, g := range c.gone {
+		if exists(root, g) {
+			t.Errorf("%s still there", g)
+		}
+	}
+	for _, s := range c.stay {
+		if !exists(root, s) {
+			t.Errorf("%s removed", s)
+		}
+	}
+}
+
 func TestRemoveEmptyDirs(t *testing.T) {
-	cases := map[string]struct {
-		files []string // present before, relative to root
-		rel   string   // the removed file
-		gone  []string
-		stay  []string
-	}{
+	cases := map[string]removeEmptyDirsCase{
 		"empty chain up to root": {
 			rel:  "a/b/c/x",
 			gone: []string{"a"},
@@ -613,31 +657,7 @@ func TestRemoveEmptyDirs(t *testing.T) {
 		},
 	}
 	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			root := t.TempDir()
-			for _, f := range c.files {
-				write(t, root, f, "x")
-			}
-			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(c.rel)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := removeEmptyDirs(root, c.rel); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := os.Stat(root); err != nil {
-				t.Fatalf("root removed: %v", err)
-			}
-			for _, g := range c.gone {
-				if exists(root, g) {
-					t.Errorf("%s still there", g)
-				}
-			}
-			for _, s := range c.stay {
-				if !exists(root, s) {
-					t.Errorf("%s removed", s)
-				}
-			}
-		})
+		t.Run(name, func(t *testing.T) { checkRemoveEmptyDirs(t, c) })
 	}
 	t.Run("missing directory", func(t *testing.T) {
 		root := t.TempDir()

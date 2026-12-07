@@ -153,11 +153,7 @@ func (*Job) dueOf(ctx context.Context, env scheduled.Env, dir, ref string, rows 
 	if err != nil {
 		return nil, fmt.Errorf("%s: login of the forge token: %w", Name, err)
 	}
-	type status struct {
-		s Status
-		a Answer
-	}
-	statuses := map[int]status{} // per issue number, read once across rows
+	statuses := map[int]issueStatus{} // per issue number, read once across rows
 	var due []dueIssue
 	for _, row := range rows {
 		mapped, err := documentIssues(ctx, env, dir, ref, row.Document)
@@ -172,18 +168,9 @@ func (*Job) dueOf(ctx context.Context, env scheduled.Env, dir, ref string, rows 
 			if mapped[is.Number] || (row.Planned == PlannedMilestone && is.Milestone == nil) {
 				continue
 			}
-			st, seen := statuses[is.Number]
-			if !seen {
-				cs, err := env.Forge.Comments(ctx, is.Number)
-				if err != nil {
-					return nil, fmt.Errorf("%s: comments of #%d: %w", Name, is.Number, err)
-				}
-				s, a, err := StatusOf(ctx, cs, login, env.Trusted)
-				if err != nil {
-					return nil, fmt.Errorf("%s: #%d: %w", Name, is.Number, err)
-				}
-				st = status{s, a}
-				statuses[is.Number] = st
+			st, err := statusCached(ctx, env, login, is.Number, statuses)
+			if err != nil {
+				return nil, err
 			}
 			switch st.s {
 			case StatusNone:
@@ -196,6 +183,30 @@ func (*Job) dueOf(ctx context.Context, env scheduled.Env, dir, ref string, rows 
 		}
 	}
 	return due, nil
+}
+
+// issueStatus is the status of the job comments of one issue, with the answer when there is one.
+type issueStatus struct {
+	s Status
+	a Answer
+}
+
+// statusCached reads the job comment status of issue nr once; statuses keeps what was read.
+func statusCached(ctx context.Context, env scheduled.Env, login string, nr int, statuses map[int]issueStatus) (issueStatus, error) {
+	if st, seen := statuses[nr]; seen {
+		return st, nil
+	}
+	cs, err := env.Forge.Comments(ctx, nr)
+	if err != nil {
+		return issueStatus{}, fmt.Errorf("%s: comments of #%d: %w", Name, nr, err)
+	}
+	s, a, err := StatusOf(ctx, cs, login, env.Trusted)
+	if err != nil {
+		return issueStatus{}, fmt.Errorf("%s: #%d: %w", Name, nr, err)
+	}
+	st := issueStatus{s, a}
+	statuses[nr] = st
+	return st, nil
 }
 
 // plannedRows are the rows with a Label, a Document and a Planned value of the labels document
@@ -512,38 +523,46 @@ func checkDocument(ctx context.Context, env scheduled.Env, dir, base, p string, 
 			return fmt.Errorf("%s: #%d is no longer in the document", scheduled.ShowPath(p), n)
 		}
 	}
-	added := slices.Sorted(maps.Keys(now))
-	for _, n := range added {
+	for _, n := range slices.Sorted(maps.Keys(now)) {
 		if before[n] {
 			continue
 		}
-		is, ok := issues[n]
-		if !ok {
-			if env.Forge == nil {
-				return fmt.Errorf("%s: the repo has no forge", Name)
-			}
-			var err error
-			if is, err = env.Forge.Issue(ctx, n); err != nil {
-				return fmt.Errorf("%s: #%d: %w", scheduled.ShowPath(p), n, err)
-			}
-			issues[n] = is
+		if err := checkAddedIssue(ctx, env, p, n, rows, issues); err != nil {
+			return err
 		}
-		if is.State != "open" {
-			return fmt.Errorf("%s: #%d is not open", scheduled.ShowPath(p), n)
+	}
+	return nil
+}
+
+// checkAddedIssue checks issue n, new in document p: it is an open issue on the forge that one
+// of rows lets through. issues caches the issues read.
+func checkAddedIssue(ctx context.Context, env scheduled.Env, p string, n int, rows []Row, issues map[int]forge.Issue) error {
+	is, ok := issues[n]
+	if !ok {
+		if env.Forge == nil {
+			return fmt.Errorf("%s: the repo has no forge", Name)
 		}
-		if !slices.ContainsFunc(rows, func(r Row) bool {
-			return slices.Contains(is.Labels, r.Label) && (r.Planned != PlannedMilestone || is.Milestone != nil)
-		}) {
-			var want []string
-			for _, r := range rows {
-				w := "label " + r.Label
-				if r.Planned == PlannedMilestone {
-					w += " with a milestone"
-				}
-				want = append(want, w)
+		var err error
+		if is, err = env.Forge.Issue(ctx, n); err != nil {
+			return fmt.Errorf("%s: #%d: %w", scheduled.ShowPath(p), n, err)
+		}
+		issues[n] = is
+	}
+	if is.State != "open" {
+		return fmt.Errorf("%s: #%d is not open", scheduled.ShowPath(p), n)
+	}
+	if !slices.ContainsFunc(rows, func(r Row) bool {
+		return slices.Contains(is.Labels, r.Label) && (r.Planned != PlannedMilestone || is.Milestone != nil)
+	}) {
+		var want []string
+		for _, r := range rows {
+			w := "label " + r.Label
+			if r.Planned == PlannedMilestone {
+				w += " with a milestone"
 			}
-			return fmt.Errorf("%s: #%d does not carry %s", scheduled.ShowPath(p), n, strings.Join(want, " or "))
+			want = append(want, w)
 		}
+		return fmt.Errorf("%s: #%d does not carry %s", scheduled.ShowPath(p), n, strings.Join(want, " or "))
 	}
 	return nil
 }

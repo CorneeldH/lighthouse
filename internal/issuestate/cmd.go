@@ -131,7 +131,11 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
 	if err != nil {
 		return Input{}, err
 	}
-	in.OpenQuestion = protocol.Classify(comments).State == protocol.StateQuestion
+	if st := protocol.Classify(comments); st.State == protocol.StateQuestion {
+		in.OpenQuestion = true
+		fields, _ := protocol.ParseQuestion(st.Comment.Body)
+		in.QuestionNeed = protocol.NeedOf(fields)
+	}
 	if in.Run, err = env.Run(ctx, t.cfg.Repo, nr); err != nil {
 		return Input{}, err
 	}

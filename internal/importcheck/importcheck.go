@@ -94,29 +94,9 @@ func Run(o Options, env Env) int {
 			continue
 		}
 		for _, p := range projects {
-			all, touched := InScope(p, ownFiles(p, projects, o.Files))
-			if len(o.Files) > 0 && !all && !touched {
-				continue
-			}
-			findings, err := checkOne(o.Checkers[l], l, p, env)
-			if err != nil {
-				_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
-				unchecked = true
-				continue
-			}
-			if len(o.Files) > 0 && !all {
-				findings = onlyFiles(findings, o.Files)
-			}
-			sort.SliceStable(findings, func(i, j int) bool {
-				if findings[i].File != findings[j].File {
-					return findings[i].File < findings[j].File
-				}
-				return findings[i].Line < findings[j].Line
-			})
-			for _, f := range findings {
-				_, _ = fmt.Fprintln(env.Stdout, FormatFinding(f))
-				found = true
-			}
+			projectFound, projectUnchecked := runProject(o, l, p, projects, env)
+			found = found || projectFound
+			unchecked = unchecked || projectUnchecked
 		}
 	}
 	switch {
@@ -126,6 +106,34 @@ func Run(o Options, env Env) int {
 		return gate.Unchecked
 	}
 	return 0
+}
+
+// runProject checks one project in scope and prints its findings; it reports whether it found
+// anything and whether the project could not be checked.
+func runProject(o Options, l Lang, p Project, projects []Project, env Env) (found, unchecked bool) {
+	all, touched := InScope(p, ownFiles(p, projects, o.Files))
+	if len(o.Files) > 0 && !all && !touched {
+		return false, false
+	}
+	findings, err := checkOne(o.Checkers[l], l, p, env)
+	if err != nil {
+		_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
+		return false, true
+	}
+	if len(o.Files) > 0 && !all {
+		findings = onlyFiles(findings, o.Files)
+	}
+	sort.SliceStable(findings, func(i, j int) bool {
+		if findings[i].File != findings[j].File {
+			return findings[i].File < findings[j].File
+		}
+		return findings[i].Line < findings[j].Line
+	})
+	for _, f := range findings {
+		_, _ = fmt.Fprintln(env.Stdout, FormatFinding(f))
+		found = true
+	}
+	return found, false
 }
 
 func checkOne(c Checker, l Lang, p Project, env Env) ([]Finding, error) {

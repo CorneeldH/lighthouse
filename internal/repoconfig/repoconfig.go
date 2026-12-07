@@ -269,36 +269,8 @@ func LoadFile(path string) (Repo, error) {
 		return Repo{}, errors.New("controller.locations: [controller] table required")
 	}
 	if c := raw.Controller; c != nil && md.Type("controller") == "Hash" {
-		specReview, planReview := true, true
-		if c.SpecReview == nil || c.PlanReview == nil {
-			installed, _, err := levels.ReadInstalled(dir)
-			if err != nil {
-				r.ControllerErr = fmt.Errorf("%s: %w", filepath.Join(dir, levels.InstalledPath), err)
-			} else {
-				specReview = installed.Stand("skill:review-spec") != levels.StandOff
-				planReview = installed.Stand("skill:review-plan") != levels.StandOff
-			}
-		}
-		if c.SpecReview != nil {
-			specReview = *c.SpecReview
-		}
-		if c.PlanReview != nil {
-			planReview = *c.PlanReview
-		}
-		r.Controller = &Controller{
-			Profile:      c.Profile,
-			SpecReview:   specReview,
-			PlanReview:   planReview,
-			AtRoundLimit: cmp.Or(c.AtRoundLimit, "doorgaan"),
-			Locations:    c.Locations,
-		}
-		for _, value := range slices.Sorted(maps.Keys(c.Locations)) {
-			if c.Locations[value] == "" {
-				return Repo{}, fmt.Errorf("controller.locations.%s: empty profile name", value)
-			}
-		}
-		if r.Controller.Profile == "" {
-			r.Controller.Profile = "software"
+		if err := fillController(&r, c); err != nil {
+			return Repo{}, err
 		}
 	}
 	if t := raw.Controller; t != nil && t.Triage != nil {
@@ -319,6 +291,44 @@ func LoadFile(path string) (Repo, error) {
 	}
 	r.Experiments = experiments
 	return r, nil
+}
+
+// fillController sets r.Controller from [controller], with its defaults. An unreadable
+// installed.toml lands in r.ControllerErr; an empty profile name in locations is the error returned.
+func fillController(r *Repo, c *rawController) error {
+	dir := r.Dir
+	specReview, planReview := true, true
+	if c.SpecReview == nil || c.PlanReview == nil {
+		installed, _, err := levels.ReadInstalled(dir)
+		if err != nil {
+			r.ControllerErr = fmt.Errorf("%s: %w", filepath.Join(dir, levels.InstalledPath), err)
+		} else {
+			specReview = installed.Stand("skill:review-spec") != levels.StandOff
+			planReview = installed.Stand("skill:review-plan") != levels.StandOff
+		}
+	}
+	if c.SpecReview != nil {
+		specReview = *c.SpecReview
+	}
+	if c.PlanReview != nil {
+		planReview = *c.PlanReview
+	}
+	r.Controller = &Controller{
+		Profile:      c.Profile,
+		SpecReview:   specReview,
+		PlanReview:   planReview,
+		AtRoundLimit: cmp.Or(c.AtRoundLimit, "doorgaan"),
+		Locations:    c.Locations,
+	}
+	for _, value := range slices.Sorted(maps.Keys(c.Locations)) {
+		if c.Locations[value] == "" {
+			return fmt.Errorf("controller.locations.%s: empty profile name", value)
+		}
+	}
+	if r.Controller.Profile == "" {
+		r.Controller.Profile = "software"
+	}
+	return nil
 }
 
 // Loaded is the result of loading one path in LoadAll.
@@ -434,37 +444,45 @@ func Dispatchable(r Repo) error {
 	if b == nil {
 		add("missing [forge.board]")
 	} else {
-		// A GitLab board has no project or field IDs: its status is the built-in one.
-		if r.Kind != "gitlab" {
-			if b.ProjectNumber <= 0 {
-				add("forge.board.project_number must be positive")
-			}
-			if b.ProjectID == "" {
-				add("forge.board.project_id is empty")
-			}
-			if b.StatusFieldID == "" {
-				add("forge.board.status_field_id is empty")
-			}
-		}
-		for _, name := range []string{"Controller"} {
-			if b.StatusOptions[name] == "" {
-				add("missing forge.board.status_options.%s", name)
-			}
-		}
-		if r.Kind != "gitlab" && b.PriorityFieldID == "" {
-			add("forge.board.priority_field_id is empty")
-		}
-		// GitLab reads a status or label back to its name: two names on one would flip at random.
-		if r.Kind == "gitlab" {
-			if a, c, dup := config.SharedOption(b.StatusOptions, true); dup {
-				add("forge.board.status_options.%s and forge.board.status_options.%s map to the same GitLab status", a, c)
-			}
-			if a, c, dup := config.SharedOption(b.PriorityOptions, false); dup {
-				add("forge.board.priority_options.%s and forge.board.priority_options.%s map to the same label", a, c)
-			}
-		}
+		errs = append(errs, dispatchableBoard(r, b)...)
 	}
 	return errors.Join(errs...)
+}
+
+// dispatchableBoard lists what is wrong with the board b of r, each reason naming its key.
+func dispatchableBoard(r Repo, b *Board) []error {
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	// A GitLab board has no project or field IDs: its status is the built-in one.
+	if r.Kind != "gitlab" {
+		if b.ProjectNumber <= 0 {
+			add("forge.board.project_number must be positive")
+		}
+		if b.ProjectID == "" {
+			add("forge.board.project_id is empty")
+		}
+		if b.StatusFieldID == "" {
+			add("forge.board.status_field_id is empty")
+		}
+	}
+	for _, name := range []string{"Controller"} {
+		if b.StatusOptions[name] == "" {
+			add("missing forge.board.status_options.%s", name)
+		}
+	}
+	if r.Kind != "gitlab" && b.PriorityFieldID == "" {
+		add("forge.board.priority_field_id is empty")
+	}
+	// GitLab reads a status or label back to its name: two names on one would flip at random.
+	if r.Kind == "gitlab" {
+		if a, c, dup := config.SharedOption(b.StatusOptions, true); dup {
+			add("forge.board.status_options.%s and forge.board.status_options.%s map to the same GitLab status", a, c)
+		}
+		if a, c, dup := config.SharedOption(b.PriorityOptions, false); dup {
+			add("forge.board.priority_options.%s and forge.board.priority_options.%s map to the same label", a, c)
+		}
+	}
+	return errs
 }
 
 // reportFrom decodes [report]. Every key decodes as any so a wrong type becomes an error naming

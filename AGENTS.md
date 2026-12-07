@@ -23,7 +23,9 @@ managed block at the end, which `lighthouse init` writes; never repeat one of th
   `docs/developer/planning/plans/`.
 - **Dogfood.** Lighthouse runs its own `pack/core`. A change under `pack/`, or under
   `internal/` that changes what `init` writes, also runs `go run ./cmd/lighthouse init --upgrade`
-  and commits the installed copy; CI requires `No changes.`
+  and commits the installed copy; CI requires `No changes.` Run that init with the token hidden,
+  `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null`:
+  with an admin token it proposes GitHub security settings for this public repo.
 - **Releases.** The release workflow tags and publishes, never a hand-set tag: see
   [`docs/releasing.md`](docs/releasing.md). Every PR adds a fragment to `changelog.d/`.
 - **No harness memory.** Claude Code auto-memory and Codex memories live on one machine and are

@@ -152,13 +152,15 @@ func checkRepo(t *testing.T) (root, c1 string) {
 	return root, commit(t, root, "one")
 }
 
+type checkCase struct {
+	name   string
+	change func(t *testing.T, root string)
+	code   int
+	stderr string
+}
+
 func TestCheck(t *testing.T) {
-	tests := []struct {
-		name   string
-		change func(t *testing.T, root string)
-		code   int
-		stderr string
-	}{
+	tests := []checkCase{
 		{"noFragmentAdded", func(t *testing.T, root string) {
 			write(t, filepath.Join(root, "code.go"), "package b\n")
 		}, 1, "no new fragment in changelog.d/: add one (see docs/releasing.md), type `internal` if the change needs no changelog entry\n"},
@@ -177,68 +179,87 @@ func TestCheck(t *testing.T) {
 		}, 0, ""},
 	}
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			root, c1 := checkRepo(t)
-			tc.change(t, root)
-			c2 := commit(t, root, "two")
-			var stdout, stderr bytes.Buffer
-			code := run([]string{"check", "--base", c1, "--head", c2, "--root", root}, &stdout, &stderr)
-			if code != tc.code {
-				t.Fatalf("exit = %d, want %d (stderr %q)", code, tc.code, stderr.String())
-			}
-			if tc.stderr == "" {
-				if stderr.Len() != 0 {
-					t.Fatalf("stderr = %q, want empty", stderr.String())
-				}
-			} else if want := strings.ReplaceAll(tc.stderr, "{root}", root); !strings.HasPrefix(stderr.String(), want) {
-				t.Fatalf("stderr = %q, want prefix %q", stderr.String(), want)
-			}
-			if stdout.Len() != 0 {
-				t.Fatalf("stdout = %q, want empty", stdout.String())
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { runCheckCase(t, tc) })
 	}
-	t.Run("markerAloneIsNotAFragment", func(t *testing.T) {
-		root := t.TempDir()
-		write(t, filepath.Join(root, "code.go"), "package a\n")
-		git(t, root, "init", "-q", "-b", "main")
-		c1 := commit(t, root, "one")
-		write(t, filepath.Join(root, "changelog.d", ".lighthouse"), "marker\n")
-		c2 := commit(t, root, "two")
-		var stderr bytes.Buffer
-		code := run([]string{"check", "--base", c1, "--head", c2, "--root", root}, new(bytes.Buffer), &stderr)
-		if code != 1 || !strings.HasPrefix(stderr.String(), "no new fragment in changelog.d/") {
-			t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
+	t.Run("markerAloneIsNotAFragment", checkMarkerAlone)
+	t.Run("badBaseCannotCheck", checkBadBase)
+	t.Run("nonUTF8Name", checkNonUTF8Name)
+}
+
+// runCheckCase applies tc.change on top of checkRepo, commits it and runs `check` over it.
+func runCheckCase(t *testing.T, tc checkCase) {
+	t.Helper()
+	root, c1 := checkRepo(t)
+	tc.change(t, root)
+	c2 := commit(t, root, "two")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"check", "--base", c1, "--head", c2, "--root", root}, &stdout, &stderr)
+	if code != tc.code {
+		t.Fatalf("exit = %d, want %d (stderr %q)", code, tc.code, stderr.String())
+	}
+	assertCheckStderr(t, tc.stderr, root, stderr.String())
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+}
+
+// assertCheckStderr wants empty stderr when want is empty, else stderr that starts with want
+// with {root} replaced.
+func assertCheckStderr(t *testing.T, want, root, got string) {
+	t.Helper()
+	if want == "" {
+		if got != "" {
+			t.Fatalf("stderr = %q, want empty", got)
 		}
-	})
-	t.Run("badBaseCannotCheck", func(t *testing.T) {
-		root, c1 := checkRepo(t)
-		var stderr bytes.Buffer
-		code := run([]string{"check", "--base", "deadbeef", "--head", c1, "--root", root}, new(bytes.Buffer), &stderr)
-		if code != 2 || !strings.HasPrefix(stderr.String(), "COULD NOT CHECK: git diff deadbeef..."+c1+" failed: ") {
-			t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
+		return
+	}
+	if prefix := strings.ReplaceAll(want, "{root}", root); !strings.HasPrefix(got, prefix) {
+		t.Fatalf("stderr = %q, want prefix %q", got, prefix)
+	}
+}
+
+func checkMarkerAlone(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "code.go"), "package a\n")
+	git(t, root, "init", "-q", "-b", "main")
+	c1 := commit(t, root, "one")
+	write(t, filepath.Join(root, "changelog.d", ".lighthouse"), "marker\n")
+	c2 := commit(t, root, "two")
+	var stderr bytes.Buffer
+	code := run([]string{"check", "--base", c1, "--head", c2, "--root", root}, new(bytes.Buffer), &stderr)
+	if code != 1 || !strings.HasPrefix(stderr.String(), "no new fragment in changelog.d/") {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
+	}
+}
+
+func checkBadBase(t *testing.T) {
+	root, c1 := checkRepo(t)
+	var stderr bytes.Buffer
+	code := run([]string{"check", "--base", "deadbeef", "--head", c1, "--root", root}, new(bytes.Buffer), &stderr)
+	if code != 2 || !strings.HasPrefix(stderr.String(), "COULD NOT CHECK: git diff deadbeef..."+c1+" failed: ") {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
+	}
+}
+
+func checkNonUTF8Name(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("NTFS names are UTF-16, so Go writes no non-UTF-8 name there; see host-assumptions.md")
+	}
+	root, c1 := checkRepo(t)
+	bad := filepath.Join(root, "changelog.d") + "/\xff.md"
+	if err := os.WriteFile(bad, []byte(goodFragment), 0o600); err != nil {
+		// APFS refuses a name that is not valid UTF-8 with EILSEQ: there the case cannot occur.
+		if errors.Is(err, syscall.EILSEQ) {
+			t.Skipf("the filesystem refuses a non-UTF-8 name: %v", err)
 		}
-	})
-	t.Run("nonUTF8Name", func(t *testing.T) {
-		if runtime.GOOS == "windows" {
-			t.Skip("NTFS names are UTF-16, so Go writes no non-UTF-8 name there; see host-assumptions.md")
-		}
-		root, c1 := checkRepo(t)
-		bad := filepath.Join(root, "changelog.d") + "/\xff.md"
-		if err := os.WriteFile(bad, []byte(goodFragment), 0o600); err != nil {
-			// APFS refuses a name that is not valid UTF-8 with EILSEQ: there the case cannot occur.
-			if errors.Is(err, syscall.EILSEQ) {
-				t.Skipf("the filesystem refuses a non-UTF-8 name: %v", err)
-			}
-			t.Fatal(err)
-		}
-		c2 := commit(t, root, "two")
-		var stderr bytes.Buffer
-		code := run([]string{"check", "--base", c1, "--head", c2, "--root", root}, new(bytes.Buffer), &stderr)
-		if code != 2 || !strings.HasPrefix(stderr.String(), "COULD NOT CHECK: ") {
-			t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
-		}
-	})
+		t.Fatal(err)
+	}
+	c2 := commit(t, root, "two")
+	var stderr bytes.Buffer
+	code := run([]string{"check", "--base", c1, "--head", c2, "--root", root}, new(bytes.Buffer), &stderr)
+	if code != 2 || !strings.HasPrefix(stderr.String(), "COULD NOT CHECK: ") {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
+	}
 }
 
 func TestRenderSection(t *testing.T) {

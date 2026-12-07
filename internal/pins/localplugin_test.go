@@ -185,3 +185,28 @@ func TestMeasurePlugin_unparsableVersionsAreErrors(t *testing.T) {
 		t.Fatalf("pin: status = %s (%s), want error", got.Status, got.Detail)
 	}
 }
+
+func TestInstalledStatus(t *testing.T) {
+	for _, c := range []struct {
+		name, installed, pinned string
+		want                    Status
+	}{
+		{"lower is behind", "1.2.2", "1.2.3", StatusBehind},
+		{"equal is current", "1.2.3", "1.2.3", StatusCurrent},
+		{"higher is ahead", "1.3.0", "1.2.3", StatusAhead},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			installed, err := ParseVersion(c.installed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pinned, err := ParseVersion(c.pinned)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := installedStatus(installed, pinned); got != c.want {
+				t.Fatalf("installedStatus(%s, %s) = %v, want %v", c.installed, c.pinned, got, c.want)
+			}
+		})
+	}
+}

@@ -64,65 +64,84 @@ func current(root string, desired []packs.Unit, m manifest.Manifest) (map[packs.
 	if err != nil {
 		return nil, err
 	}
-	hooks := map[string][]byte{}
-	allowed := map[string]bool{}
-	if doc != nil {
-		rules, err := settings.Allow(doc)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range rules {
-			// Only a rule in the lighthouse pattern is lighthouse's (decision 22).
-			if packs.IsLighthouseRule(r) {
-				allowed[r] = true
-			}
-		}
-		regs, err := settings.Registrations(doc)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range regs {
-			cv, _ := r.Entry.Get("command")
-			cmd, _ := cv.(string)
-			if !packs.IsLighthouseCommand(cmd) {
-				continue
-			}
-			id := packs.HookID(r.Event, r.Matcher, cmd)
-			if _, seen := hooks[id]; seen {
-				continue
-			}
-			c, err := orderedjson.Canonical(r.Entry)
-			if err != nil {
-				return nil, err
-			}
-			hooks[id] = c
-		}
+	allowed, hooks, err := readSettingsState(doc)
+	if err != nil {
+		return nil, err
 	}
 	out := map[packs.Key]reconcile.Current{}
 	for k := range keys {
-		switch k.Kind {
-		case packs.KindFile:
-			b, ok, err := readFile(root, k.Path)
-			if err != nil {
-				return nil, err
-			}
-			out[k] = reconcile.Current{Content: b, Present: ok}
-		case packs.KindBlock:
-			body, found, err := agentsmd.Find(agents, k.ID)
-			if err != nil {
-				return nil, err
-			}
-			out[k] = reconcile.Current{Content: body, Present: found}
-		case packs.KindHook:
-			c, ok := hooks[k.ID]
-			out[k] = reconcile.Current{Content: c, Present: ok}
-		case packs.KindPermission:
-			if allowed[k.ID] {
-				out[k] = reconcile.Current{Content: []byte(k.ID), Present: true}
-			} else {
-				out[k] = reconcile.Current{}
-			}
+		c, err := currentUnit(root, k, agents, allowed, hooks)
+		if err != nil {
+			return nil, err
 		}
+		out[k] = c
 	}
 	return out, nil
+}
+
+// readSettingsState reads the lighthouse permission rules and the hook registrations of
+// doc (nil: no settings.json), the hooks by id with their canonical entry.
+func readSettingsState(doc *orderedjson.Object) (allowed map[string]bool, hooks map[string][]byte, err error) {
+	hooks = map[string][]byte{}
+	allowed = map[string]bool{}
+	if doc == nil {
+		return allowed, hooks, nil
+	}
+	rules, err := settings.Allow(doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range rules {
+		// Only a rule in the lighthouse pattern is lighthouse's (decision 22).
+		if packs.IsLighthouseRule(r) {
+			allowed[r] = true
+		}
+	}
+	regs, err := settings.Registrations(doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range regs {
+		cv, _ := r.Entry.Get("command")
+		cmd, _ := cv.(string)
+		if !packs.IsLighthouseCommand(cmd) {
+			continue
+		}
+		id := packs.HookID(r.Event, r.Matcher, cmd)
+		if _, seen := hooks[id]; seen {
+			continue
+		}
+		c, err := orderedjson.Canonical(r.Entry)
+		if err != nil {
+			return nil, nil, err
+		}
+		hooks[id] = c
+	}
+	return allowed, hooks, nil
+}
+
+// currentUnit reads the current content of the unit k.
+func currentUnit(root string, k packs.Key, agents []byte, allowed map[string]bool, hooks map[string][]byte) (reconcile.Current, error) {
+	switch k.Kind {
+	case packs.KindFile:
+		b, ok, err := readFile(root, k.Path)
+		if err != nil {
+			return reconcile.Current{}, err
+		}
+		return reconcile.Current{Content: b, Present: ok}, nil
+	case packs.KindBlock:
+		body, found, err := agentsmd.Find(agents, k.ID)
+		if err != nil {
+			return reconcile.Current{}, err
+		}
+		return reconcile.Current{Content: body, Present: found}, nil
+	case packs.KindHook:
+		c, ok := hooks[k.ID]
+		return reconcile.Current{Content: c, Present: ok}, nil
+	case packs.KindPermission:
+		if allowed[k.ID] {
+			return reconcile.Current{Content: []byte(k.ID), Present: true}, nil
+		}
+	}
+	return reconcile.Current{}, nil
 }

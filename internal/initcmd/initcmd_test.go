@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/deps"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/packs"
+	"github.com/CorneeldH/lighthouse/internal/version"
 )
 
 const hooksJSON = `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/g.sh", "timeout": 15}]}]}}`
@@ -272,6 +273,23 @@ func TestUpgradeRightAfterInitIsEmpty(t *testing.T) {
 	}
 }
 
+// A fresh init stamps the version of the binary that runs it, and says so: when the stamp
+// and a later `lighthouse version` differ (#679), the output names which binary stamped.
+func TestInitStampsBinaryVersionAndReportsIt(t *testing.T) {
+	root := newRepo(t)
+	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Version = "" })
+	if r.code != 0 {
+		t.Fatalf("rc %d err %q", r.code, r.err)
+	}
+	want := version.String()
+	if got := read(t, root, ".lighthouse/manifest.toml"); !strings.Contains(got, fmt.Sprintf("version = %q", want)) {
+		t.Fatalf("manifest does not carry %q:\n%s", want, got)
+	}
+	if line := "Stamped " + want + " "; !strings.Contains(r.out, line) {
+		t.Fatalf("output lacks %q:\n%s", line, r.out)
+	}
+}
+
 func TestUpgradeRefusesLocalEdit(t *testing.T) {
 	edits := map[string]func(t *testing.T, root string){
 		"script line": func(t *testing.T, root string) {
@@ -350,17 +368,38 @@ func TestUpgradeRemovesDroppedUnit(t *testing.T) {
 	}
 }
 
-func TestUpgradeRemovesEmptiedDirs(t *testing.T) {
-	withOld := func(o *Options) {
-		m := testPacks()
-		m["core/skills/old/SKILL.md"] = file("---\nname: lighthouse-old\n---\nbody\n")
-		m["core/hooks/old/helper.py"] = file("x = 1\n")
-		o.Packs = m
+type emptiedDirsCase struct {
+	before     func(t *testing.T, root string)
+	check      func(t *testing.T, root string)
+	dropScript bool
+}
+
+// withOldUnits adds a unit the next pack no longer has: a skill and a hook helper in a subdir.
+func withOldUnits(o *Options) {
+	m := testPacks()
+	m["core/skills/old/SKILL.md"] = file("---\nname: lighthouse-old\n---\nbody\n")
+	m["core/hooks/old/helper.py"] = file("x = 1\n")
+	o.Packs = m
+}
+
+// wantExists fails with msg when rel is missing under root.
+func wantExists(t *testing.T, root, rel, msg string) {
+	t.Helper()
+	if !exists(root, rel) {
+		t.Error(msg)
 	}
-	cases := map[string]struct {
-		before func(t *testing.T, root string)
-		check  func(t *testing.T, root string)
-	}{
+}
+
+// wantGone fails with msg when rel is still under root.
+func wantGone(t *testing.T, root, rel, msg string) {
+	t.Helper()
+	if exists(root, rel) {
+		t.Error(msg)
+	}
+}
+
+func emptiedDirsCases() map[string]emptiedDirsCase {
+	return map[string]emptiedDirsCase{
 		"skill_dir": {
 			check: func(t *testing.T, root string) {
 				for _, rel := range []string{".claude/skills/lighthouse-old", ".agents/skills/lighthouse-old"} {
@@ -368,19 +407,13 @@ func TestUpgradeRemovesEmptiedDirs(t *testing.T) {
 						t.Errorf("%s still there", rel)
 					}
 				}
-				if !exists(root, ".claude/skills") {
-					t.Error(".claude/skills was removed")
-				}
+				wantExists(t, root, ".claude/skills", ".claude/skills was removed")
 			},
 		},
 		"hook_subdir": {
 			check: func(t *testing.T, root string) {
-				if exists(root, ".claude/hooks/lighthouse/old") {
-					t.Error("hooks/lighthouse/old still there")
-				}
-				if !exists(root, ".claude/hooks/lighthouse/g.sh") {
-					t.Error("g.sh gone")
-				}
+				wantGone(t, root, ".claude/hooks/lighthouse/old", "hooks/lighthouse/old still there")
+				wantExists(t, root, ".claude/hooks/lighthouse/g.sh", "g.sh gone")
 			},
 		},
 		"hook_subdir_with_pycache": {
@@ -388,12 +421,8 @@ func TestUpgradeRemovesEmptiedDirs(t *testing.T) {
 				write(t, root, ".claude/hooks/lighthouse/old/__pycache__/helper.cpython-312.pyc", "x")
 			},
 			check: func(t *testing.T, root string) {
-				if exists(root, ".claude/hooks/lighthouse/old") {
-					t.Error("hooks/lighthouse/old survives on its __pycache__")
-				}
-				if !exists(root, ".claude/hooks/lighthouse/g.sh") {
-					t.Error("g.sh gone")
-				}
+				wantGone(t, root, ".claude/hooks/lighthouse/old", "hooks/lighthouse/old survives on its __pycache__")
+				wantExists(t, root, ".claude/hooks/lighthouse/g.sh", "g.sh gone")
 			},
 		},
 		"keeps_pycache_with_sibling": {
@@ -402,12 +431,8 @@ func TestUpgradeRemovesEmptiedDirs(t *testing.T) {
 				write(t, root, ".claude/hooks/lighthouse/old/notes.txt", "mine\n")
 			},
 			check: func(t *testing.T, root string) {
-				if !exists(root, ".claude/hooks/lighthouse/old/notes.txt") {
-					t.Error("sibling file removed")
-				}
-				if !exists(root, ".claude/hooks/lighthouse/old/__pycache__") {
-					t.Error("__pycache__ removed next to a sibling")
-				}
+				wantExists(t, root, ".claude/hooks/lighthouse/old/notes.txt", "sibling file removed")
+				wantExists(t, root, ".claude/hooks/lighthouse/old/__pycache__", "__pycache__ removed next to a sibling")
 			},
 		},
 		"keeps_sibling": {
@@ -415,12 +440,8 @@ func TestUpgradeRemovesEmptiedDirs(t *testing.T) {
 				write(t, root, ".claude/skills/lighthouse-old/notes.txt", "mine\n")
 			},
 			check: func(t *testing.T, root string) {
-				if !exists(root, ".claude/skills/lighthouse-old/notes.txt") {
-					t.Error("sibling file removed")
-				}
-				if exists(root, ".claude/skills/lighthouse-old/SKILL.md") {
-					t.Error("SKILL.md still there")
-				}
+				wantExists(t, root, ".claude/skills/lighthouse-old/notes.txt", "sibling file removed")
+				wantGone(t, root, ".claude/skills/lighthouse-old/SKILL.md", "SKILL.md still there")
 			},
 		},
 		"keeps_preexisting_empty": {
@@ -430,42 +451,47 @@ func TestUpgradeRemovesEmptiedDirs(t *testing.T) {
 				}
 			},
 			check: func(t *testing.T, root string) {
-				if !exists(root, ".claude/skills/empty-own") {
-					t.Error("preexisting empty dir removed")
-				}
+				wantExists(t, root, ".claude/skills/empty-own", "preexisting empty dir removed")
 			},
 		},
 		"outside_roots": {
+			dropScript: true,
 			check: func(t *testing.T, root string) {
-				if !exists(root, ".lighthouse/scripts") {
-					t.Error(".lighthouse/scripts removed")
-				}
+				wantExists(t, root, ".lighthouse/scripts", ".lighthouse/scripts removed")
 			},
 		},
 	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			root := newRepo(t)
-			if r := run(t, root, "", func(o *Options) { yes(o); withOld(o) }); r.code != 0 {
-				t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
-			}
-			if tc.before != nil {
-				tc.before(t, root)
-			}
-			r := run(t, root, "", func(o *Options) {
-				upgrade(o)
-				yes(o)
-				p := testPacks()
-				if name == "outside_roots" {
-					delete(p, "core/scripts/a.py")
-				}
-				o.Packs = p
-			})
-			if r.code != 0 {
-				t.Fatalf("upgrade: rc %d\n%s%s", r.code, r.out, r.err)
-			}
-			tc.check(t, root)
-		})
+}
+
+// runEmptiedDirsCase installs the old units, applies tc.before, upgrades to packs without them
+// and hands the result to tc.check.
+func runEmptiedDirsCase(t *testing.T, tc emptiedDirsCase) {
+	t.Helper()
+	root := newRepo(t)
+	if r := run(t, root, "", func(o *Options) { yes(o); withOldUnits(o) }); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if tc.before != nil {
+		tc.before(t, root)
+	}
+	r := run(t, root, "", func(o *Options) {
+		upgrade(o)
+		yes(o)
+		p := testPacks()
+		if tc.dropScript {
+			delete(p, "core/scripts/a.py")
+		}
+		o.Packs = p
+	})
+	if r.code != 0 {
+		t.Fatalf("upgrade: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	tc.check(t, root)
+}
+
+func TestUpgradeRemovesEmptiedDirs(t *testing.T) {
+	for name, tc := range emptiedDirsCases() {
+		t.Run(name, func(t *testing.T) { runEmptiedDirsCase(t, tc) })
 	}
 }
 
@@ -614,6 +640,30 @@ func TestApplyDeleteOfMissingFileKeepsDir(t *testing.T) {
 	}
 }
 
+// assertNoOldLeftovers fails for every path under .claude and .agents that still names "old".
+func assertNoOldLeftovers(t *testing.T, root string) {
+	t.Helper()
+	for _, top := range []string{".claude", ".agents"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(p string, _ fs.DirEntry, err error) error {
+			if rel, _ := filepath.Rel(root, p); err == nil && strings.Contains(rel, "old") {
+				t.Errorf("leftover %s", rel)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// assertSettingsRenamed checks settings.json names the new hook and no longer the old one.
+func assertSettingsRenamed(t *testing.T, root string) {
+	t.Helper()
+	if s := read(t, root, ".claude/settings.json"); strings.Contains(s, "old-guard.sh") || !strings.Contains(s, "new-gate.sh") {
+		t.Errorf("settings:\n%s", s)
+	}
+}
+
 func TestUpgradeRenamesUnits(t *testing.T) {
 	packsWith := func(skill, hook string) func(*Options) {
 		return func(o *Options) {
@@ -642,24 +692,11 @@ func TestUpgradeRenamesUnits(t *testing.T) {
 		if r := upgradeNew(t, root, false); r.code != 0 {
 			t.Fatalf("rc %d\n%s%s", r.code, r.out, r.err)
 		}
-		for _, top := range []string{".claude", ".agents"} {
-			err := filepath.WalkDir(filepath.Join(root, top), func(p string, _ fs.DirEntry, err error) error {
-				if rel, _ := filepath.Rel(root, p); err == nil && strings.Contains(rel, "old") {
-					t.Errorf("leftover %s", rel)
-				}
-				return err
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
+		assertNoOldLeftovers(t, root)
 		if strings.Contains(read(t, root, ".lighthouse/manifest.toml"), "old") {
 			t.Error("manifest still names old")
 		}
-		s := read(t, root, ".claude/settings.json")
-		if strings.Contains(s, "old-guard.sh") || !strings.Contains(s, "new-gate.sh") {
-			t.Errorf("settings:\n%s", s)
-		}
+		assertSettingsRenamed(t, root)
 	})
 
 	t.Run("edited_refused", func(t *testing.T) {
@@ -689,9 +726,7 @@ func TestUpgradeRenamesUnits(t *testing.T) {
 		if exists(root, hook) || !exists(root, ".claude/hooks/lighthouse/new-gate.sh") {
 			t.Error("old hook not replaced by new")
 		}
-		if s := read(t, root, ".claude/settings.json"); strings.Contains(s, "old-guard.sh") || !strings.Contains(s, "new-gate.sh") {
-			t.Errorf("settings:\n%s", s)
-		}
+		assertSettingsRenamed(t, root)
 	})
 }
 

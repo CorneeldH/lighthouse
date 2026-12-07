@@ -648,7 +648,7 @@
    }
   ],
   "env": {},
-  "command": "echo 'open; cat > {root}/b/x.sh",
+  "command": "echo 'open; cat > \"{root}/b/x.sh\"",
   "cwd": "{root}/a",
   "expect": [
    "{real:a}",

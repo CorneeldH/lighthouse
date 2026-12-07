@@ -112,12 +112,12 @@ Emit exactly this, nothing before or after:
 **Could not verify:** <list, or "nothing">
 ```
 
-That markdown block goes verbatim into the `review_markdown` field of the JSON
-output schema (`findings.schema.json`, next to this file). Write it first and in
-full — reason there without any structural constraint. Then fill `status`,
-`findings[]` (each with `severity`, `spec_section`, `problem`, `evidence`,
-`failure_scenario`, `proposed_fix`), `top3`, `verdict` and `could_not_verify` as a
-faithful restructuring of exactly what you wrote there: no finding that is absent
-from the markdown, none dropped from it.
+That markdown block is your review report. It goes verbatim into the
+`review_markdown` field of the JSON output schema (`findings.schema.json`, next to
+this file). Write the report there first and in full, without any structural
+constraint. Then fill `status`, `findings[]` (each with `severity`, `spec_section`,
+`problem`, `evidence`, `failure_scenario`, `proposed_fix`), `top3`, `verdict` and
+`could_not_verify` as a faithful restructuring of exactly what you wrote there: no
+finding that is absent from the markdown, none dropped from it.
 
 ---END PROMPT---

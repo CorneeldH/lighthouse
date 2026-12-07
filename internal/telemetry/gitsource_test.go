@@ -60,15 +60,7 @@ func TestGitSource(t *testing.T) {
 	src := GitSource{Dir: r.dir, Branch: "main"}
 	ctx := context.Background()
 
-	t.Run("MergeCommit finds the squash commit with its files", func(t *testing.T) {
-		got, err := src.MergeCommit(ctx, 10)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.SHA != r.a || !reflect.DeepEqual(got.Files, []string{"a.txt"}) || !got.At.Equal(r.aAt) {
-			t.Fatalf("got %+v", got)
-		}
-	})
+	t.Run("MergeCommit finds the squash commit with its files", func(t *testing.T) { checkMergeCommitFindsSquash(ctx, t, src, r) })
 	t.Run("MergeCommit of an unknown PR", func(t *testing.T) {
 		if _, err := src.MergeCommit(ctx, 99); !errors.Is(err, ErrNoMergeCommit) {
 			t.Fatalf("err = %v", err)
@@ -79,40 +71,57 @@ func TestGitSource(t *testing.T) {
 			t.Fatalf("(#1) must not match (#10): %v", err)
 		}
 	})
-	t.Run("CommitsAfter is a half-open window, oldest first", func(t *testing.T) {
-		got, err := src.CommitsAfter(ctx, r.aAt, r.aAt.Add(RecoveryWindow))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 1 || got[0].SHA != r.b || !reflect.DeepEqual(got[0].Files, []string{"a.txt"}) {
-			t.Fatalf("got %+v", got)
-		}
-		all, err := src.CommitsAfter(ctx, r.aAt.Add(-time.Hour), r.cAt)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(all) != 3 || all[0].SHA != r.a || all[1].SHA != r.b || all[2].SHA != r.c {
-			t.Fatalf("order: %+v", all)
-		}
-	})
-	t.Run("IssuesMentioning delegates, and is empty without a hook", func(t *testing.T) {
-		if got, err := src.IssuesMentioning(ctx, 10); err != nil || got != nil {
-			t.Fatalf("got %v, %v", got, err)
-		}
-		withHook := src
-		withHook.Issues = func(_ context.Context, pr int) ([]BugIssue, error) {
-			return []BugIssue{{Number: pr}}, nil
-		}
-		if got, _ := withHook.IssuesMentioning(ctx, 7); len(got) != 1 || got[0].Number != 7 {
-			t.Fatalf("got %v", got)
-		}
-	})
+	t.Run("CommitsAfter is a half-open window, oldest first", func(t *testing.T) { checkCommitsAfterWindow(ctx, t, src, r) })
+	t.Run("IssuesMentioning delegates, and is empty without a hook", func(t *testing.T) { checkIssuesMentioning(ctx, t, src) })
 	t.Run("a failing git is an error", func(t *testing.T) {
 		bad := GitSource{Dir: r.dir, Branch: "no-such-branch"}
 		if _, err := bad.CommitsAfter(ctx, r.aAt, r.cAt); err == nil {
 			t.Fatal("want error")
 		}
 	})
+}
+
+func checkMergeCommitFindsSquash(ctx context.Context, t *testing.T, src GitSource, r fakeRepo) {
+	t.Helper()
+	got, err := src.MergeCommit(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SHA != r.a || !reflect.DeepEqual(got.Files, []string{"a.txt"}) || !got.At.Equal(r.aAt) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func checkCommitsAfterWindow(ctx context.Context, t *testing.T, src GitSource, r fakeRepo) {
+	t.Helper()
+	got, err := src.CommitsAfter(ctx, r.aAt, r.aAt.Add(RecoveryWindow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].SHA != r.b || !reflect.DeepEqual(got[0].Files, []string{"a.txt"}) {
+		t.Fatalf("got %+v", got)
+	}
+	all, err := src.CommitsAfter(ctx, r.aAt.Add(-time.Hour), r.cAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all[0].SHA != r.a || all[1].SHA != r.b || all[2].SHA != r.c {
+		t.Fatalf("order: %+v", all)
+	}
+}
+
+func checkIssuesMentioning(ctx context.Context, t *testing.T, src GitSource) {
+	t.Helper()
+	if got, err := src.IssuesMentioning(ctx, 10); err != nil || got != nil {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	withHook := src
+	withHook.Issues = func(_ context.Context, pr int) ([]BugIssue, error) {
+		return []BugIssue{{Number: pr}}, nil
+	}
+	if got, _ := withHook.IssuesMentioning(ctx, 7); len(got) != 1 || got[0].Number != 7 {
+		t.Fatalf("got %v", got)
+	}
 }
 
 func TestGitSourceMidLineNumberDoesNotMatch(t *testing.T) {

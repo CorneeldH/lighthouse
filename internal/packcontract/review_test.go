@@ -222,7 +222,7 @@ func TestReviewClaudeRunsThePairInRoundOne(t *testing.T) {
 			f := flat(reviewVariant(t, name, "claude"))
 			wantAll(t, f, pins...)
 			wantAll(t, f,
-				"to return only `DONE <path> model=<exact model ID from your own system prompt>`: no findings, no count.",
+				"to return only `DONE <path> model=<your exact model ID>`: no findings, no count.",
 				"`lighthouse review-pair blind <ATTEMPT>`",
 				"- Write `<ATTEMPT>/round-1.blind-decisions.json` instead of `round-1.decisions.json`, with the blind IDs (`A-f<i>`, `B-f<i>`).",
 				"- Then run `lighthouse review-pair merge <ATTEMPT>` (`dangerouslyDisableSandbox: true`).",

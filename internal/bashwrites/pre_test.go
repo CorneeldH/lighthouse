@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 )
 
 // preEnv points the hook at repo and a fresh XDG dir, and clears the seams.
@@ -223,7 +225,7 @@ func TestPreStopsSeedingAtItsDeadline(t *testing.T) {
 func TestPreFallsBackOnAMarkerKeyFromTheCommand(t *testing.T) {
 	repo := newRepo(t)
 	preEnv(t, repo)
-	raw := []byte(`{"session_id": "sess-k", "cwd": "` + repo + `", "tool_input": {"command": "true"}}`)
+	raw := []byte(`{"session_id": "sess-k", "cwd": ` + fixturesetup.JSONString(repo) + `, "tool_input": {"command": "true"}}`)
 	eq(t, "code", Pre(raw, time.Now), 0)
 	state := stateOf(t, "sess-k")
 	entries, _ := os.ReadDir(state)

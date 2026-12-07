@@ -142,56 +142,70 @@ func SaveRunView(ctx context.Context, db *sql.DB, repo string, views []RunView, 
 	return nil
 }
 
+// loadRepoView reads and sorts the run and deferred rows of one repo.
+func loadRepoView(ctx context.Context, db *sql.DB, repo string) ([]RunView, []DeferredView, error) {
+	rows, err := db.QueryContext(ctx, `SELECT kind, key, value FROM tick_state WHERE repo = ? AND kind IN ('run', 'deferred')`, repo)
+	if err != nil {
+		return nil, nil, fmt.Errorf("dispatch: load view %s: %w", repo, err)
+	}
+	var rv []RunView
+	var dv []DeferredView
+	for rows.Next() {
+		var kind, key, value string
+		if err := rows.Scan(&kind, &key, &value); err != nil {
+			_ = rows.Close()
+			return nil, nil, fmt.Errorf("dispatch: load view %s: %w", repo, err)
+		}
+		var derr error
+		if rv, dv, derr = decodeViewRow(repo, kind, value, rv, dv); derr != nil {
+			_ = rows.Close()
+			return nil, nil, fmt.Errorf("dispatch: load view %s: %s row %q: %w", repo, kind, key, derr)
+		}
+	}
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil {
+		return nil, nil, fmt.Errorf("dispatch: load view %s: %w", repo, err)
+	}
+	slices.SortFunc(rv, compareRunViews)
+	slices.SortFunc(dv, func(a, b DeferredView) int {
+		if a.Issue != b.Issue {
+			return a.Issue - b.Issue
+		}
+		return strings.Compare(a.Schedule, b.Schedule)
+	})
+	return rv, dv, nil
+}
+
+// decodeViewRow decodes one tick_state row of kind into rv (a run) or dv (anything else).
+func decodeViewRow(repo, kind, value string, rv []RunView, dv []DeferredView) ([]RunView, []DeferredView, error) {
+	dec := json.NewDecoder(strings.NewReader(value))
+	if kind == "run" {
+		var v RunView
+		if err := dec.Decode(&v); err != nil {
+			return rv, dv, err
+		}
+		v.Repo = repo
+		return append(rv, v), dv, nil
+	}
+	var v DeferredView
+	if err := dec.Decode(&v); err != nil {
+		return rv, dv, err
+	}
+	v.Repo = repo
+	return rv, append(dv, v), nil
+}
+
 // LoadView reads the run and deferred rows of repos, in the order of repos and then by issue
 // number, a scheduled run (issue 0) first and by schedule. Both slices are non-nil. A value that does not parse gives an error naming repo and key.
 func LoadView(ctx context.Context, db *sql.DB, repos []string) ([]RunView, []DeferredView, error) {
 	runViews := []RunView{}
 	deferred := []DeferredView{}
 	for _, repo := range repos {
-		rows, err := db.QueryContext(ctx, `SELECT kind, key, value FROM tick_state WHERE repo = ? AND kind IN ('run', 'deferred')`, repo)
+		rv, dv, err := loadRepoView(ctx, db, repo)
 		if err != nil {
-			return nil, nil, fmt.Errorf("dispatch: load view %s: %w", repo, err)
+			return nil, nil, err
 		}
-		var rv []RunView
-		var dv []DeferredView
-		for rows.Next() {
-			var kind, key, value string
-			if err := rows.Scan(&kind, &key, &value); err != nil {
-				_ = rows.Close()
-				return nil, nil, fmt.Errorf("dispatch: load view %s: %w", repo, err)
-			}
-			dec := json.NewDecoder(strings.NewReader(value))
-			var derr error
-			if kind == "run" {
-				var v RunView
-				if derr = dec.Decode(&v); derr == nil {
-					v.Repo = repo
-					rv = append(rv, v)
-				}
-			} else {
-				var v DeferredView
-				if derr = dec.Decode(&v); derr == nil {
-					v.Repo = repo
-					dv = append(dv, v)
-				}
-			}
-			if derr != nil {
-				_ = rows.Close()
-				return nil, nil, fmt.Errorf("dispatch: load view %s: %s row %q: %w", repo, kind, key, derr)
-			}
-		}
-		err = rows.Err()
-		_ = rows.Close()
-		if err != nil {
-			return nil, nil, fmt.Errorf("dispatch: load view %s: %w", repo, err)
-		}
-		slices.SortFunc(rv, compareRunViews)
-		slices.SortFunc(dv, func(a, b DeferredView) int {
-			if a.Issue != b.Issue {
-				return a.Issue - b.Issue
-			}
-			return strings.Compare(a.Schedule, b.Schedule)
-		})
 		runViews = append(runViews, rv...)
 		deferred = append(deferred, dv...)
 	}

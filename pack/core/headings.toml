@@ -49,6 +49,10 @@ en = "Parked"
 nl = "Herstel"
 en = "Repair"
 
+[kind_investigated]
+nl = "Onderzocht"
+en = "Investigated"
+
 # Texts the dispatcher posts
 [reason_needs_brainstorm]
 nl = "heeft brainstorm nodig"
@@ -149,6 +153,10 @@ en = "after-merge check: criteria open"
 [reason_no_handoff]
 nl = "geen handoff of vraag"
 en = "no handoff or question"
+
+[reason_investigate_wrote]
+nl = "onderzoek liet wijzigingen achter in de werkplek; de uitkomst telt niet"
+en = "the investigation changed the workspace; its outcome does not count"
 
 [reason_park_marker_gone]
 nl = "geparkeerd door usage, marker verdwenen voor de sessie"
@@ -390,6 +398,36 @@ en = "phase"
 nl = "taak"
 en = "task"
 
+# The question of the controller when a human has to do one thing (need: hands): the two options
+# and, per reason, what to do. "Give back" hands the issue back as a Returned.
+[choice_done]
+nl = "gedaan"
+en = "done"
+
+[choice_give_back]
+nl = "geef terug"
+en = "give back"
+
+[hands_permission]
+nl = "Zet de permissie hierboven als allow-regel in de settings van de repo. Is dat gedaan?"
+en = "Put the permission above as an allow rule in the settings of the repo. Is that done?"
+
+[hands_pr_draft]
+nl = "Haal de PR uit draft. Is dat gedaan? Wil je hem draft houden, kies dan om terug te geven."
+en = "Take the PR out of draft. Is that done? If you want to keep it draft, choose to give it back."
+
+[hands_own_work]
+nl = "Push het eigen werk van de werkplek of ruim het op. Is dat gedaan?"
+en = "Push the own work of the workplace or clean it up. Is that done?"
+
+[hands_skill_missing]
+nl = "Installeer de skill in de repo-checkout van de controller (`lighthouse init --upgrade` daar). Is dat gedaan?"
+en = "Install the skill in the repo checkout of the controller (`lighthouse init --upgrade` there). Is that done?"
+
+[hands_pusher_off]
+nl = "Zet `[dispatch.workflow_push]` in `host.toml` van de controller. Is dat gedaan?"
+en = "Add `[dispatch.workflow_push]` to the `host.toml` of the controller. Is that done?"
+
 # The visible line of an artefact comment
 [artefact_version]
 nl = "versie"
@@ -611,3 +649,104 @@ en = "Undecided since"
 [scan_of]
 nl = "Scan van"
 en = "Scan of"
+
+# Prompt en detail van een fix-pr-start en een Teruggegeven (#623)
+[prompt_cause]
+nl = "Oorzaak"
+en = "Cause"
+
+[prompt_earlier_runs]
+nl = "Eerdere fix-pr-runs op"
+en = "Earlier fix-pr runs on"
+
+[prompt_cause_unreadable]
+nl = "oorzaak niet te lezen"
+en = "cause not readable"
+
+[outcome_handoff]
+nl = "handoff"
+en = "handoff"
+
+[outcome_returned]
+nl = "returned"
+en = "returned"
+
+[outcome_question]
+nl = "question"
+en = "question"
+
+[outcome_parked]
+nl = "parked"
+en = "parked"
+
+[outcome_done]
+nl = "done"
+en = "done"
+
+[outcome_failed]
+nl = "failed"
+en = "failed"
+
+[outcome_retry]
+nl = "retry"
+en = "retry"
+
+[detail_last_text]
+nl = "laatste tekst"
+en = "last text"
+
+[detail_last_tool]
+nl = "laatste tool"
+en = "last tool"
+
+[detail_git_status]
+nl = "git status"
+en = "git status"
+
+[detail_last_commit]
+nl = "laatste commit"
+en = "last commit"
+
+[detail_permission]
+nl = "permissie"
+en = "permission"
+
+[detail_roborev]
+nl = "roborev terug"
+en = "roborev recurring"
+
+[detail_unreadable]
+nl = "niet te lezen"
+en = "not readable"
+
+[detail_git_clean]
+nl = "schoon"
+en = "clean"
+
+[detail_git_modified]
+nl = "gewijzigd"
+en = "modified"
+
+[detail_git_added]
+nl = "nieuw"
+en = "new"
+
+[detail_git_deleted]
+nl = "verwijderd"
+en = "deleted"
+
+[detail_git_untracked]
+nl = "ongevolgd"
+en = "untracked"
+
+[detail_roborev_rounds]
+nl = "rondes"
+en = "rounds"
+
+[detail_roborev_more]
+nl = "en %d meer"
+en = "and %d more"
+
+[detail_roborev_unreadable]
+nl = "roborev-bevindingen niet te lezen"
+en = "roborev findings not readable"

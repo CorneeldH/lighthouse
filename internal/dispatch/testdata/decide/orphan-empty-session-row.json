@@ -79,7 +79,8 @@
       "repo": "o/r",
       "issue": 7,
       "reason": "reason_state_lost",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }

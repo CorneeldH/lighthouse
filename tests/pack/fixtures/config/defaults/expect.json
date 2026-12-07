@@ -342,5 +342,13 @@
   "rc": 0,
   "stdout": "optional\n",
   "stderr": ""
+ },
+ {
+  "args": [
+   "security.github"
+  ],
+  "rc": 0,
+  "stdout": "dependabot\ndependency-review\ncodeql\n",
+  "stderr": ""
  }
 ]

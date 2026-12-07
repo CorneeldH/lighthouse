@@ -65,7 +65,11 @@ export function issueState(
     labels.includes('blocked_issue') ||
     labels.includes('blocked_external') ||
     (issue.blocked_by?.length ?? 0) > 0
-  if (labels.includes('needs_mind') || issue.open_question) return { state: 'needs_mind', blocked }
+  const handsQuestion = issue.open_question && issue.question_need === 'hands'
+  if (labels.includes('needs_mind') || (issue.open_question && !handsQuestion)) {
+    return { state: 'needs_mind', blocked }
+  }
+  if (handsQuestion) return { state: 'needs_hands', blocked }
   if (labels.includes('needs_hands') && !blocked) return { state: 'needs_hands', blocked }
   if (
     liveRun(runs, repo, issue.number) !== undefined ||
@@ -79,6 +83,22 @@ export function issueState(
 
 export function isUphill(run: Run | undefined): boolean {
   return run !== undefined && UPHILL_PHASES.has(run.phase)
+}
+
+// Tarjan: pops the component rooted at v off the stack and labels each member with id.
+function popComponent(
+  stack: number[],
+  onStack: boolean[],
+  comp: number[],
+  v: number,
+  id: number,
+): void {
+  let w: number
+  do {
+    w = stack.pop() as number
+    onStack[w] = false
+    comp[w] = id
+  } while (w !== v)
 }
 
 // Iterative Tarjan: returns the component index per node index.
@@ -109,31 +129,22 @@ function scc(n: number, adj: number[][]): { comp: number[]; count: number } {
         } else if (onStack[w]) {
           low[v] = Math.min(low[v], index[w])
         }
-      } else {
-        work.pop()
-        if (work.length > 0) {
-          const p = work[work.length - 1][0]
-          low[p] = Math.min(low[p], low[v])
-        }
-        if (low[v] === index[v]) {
-          let w: number
-          do {
-            w = stack.pop() as number
-            onStack[w] = false
-            comp[w] = count
-          } while (w !== v)
-          count++
-        }
+        continue
       }
+      work.pop()
+      if (work.length > 0) {
+        const p = work[work.length - 1][0]
+        low[p] = Math.min(low[p], low[v])
+      }
+      if (low[v] === index[v]) popComponent(stack, onStack, comp, v, count++)
     }
   }
   return { comp, count }
 }
 
-export function buildGraph(repos: Repo[], runs: Run[]): Graph {
-  const nodes = new Map<NodeKey, GNode>()
-  const edges: Graph['edges'] = []
-  const blank = (key: NodeKey, repo: string, number: number): GNode => ({
+// An external placeholder node; issueNode overrides the fields of an issue in view.
+function blankNode(key: NodeKey, repo: string, number: number): GNode {
+  return {
     key,
     repo,
     number,
@@ -153,62 +164,76 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
     prioWeight: 0,
     cycle: false,
     component: 0,
-  })
+  }
+}
 
+// Who works on the issue: a live run or Controller status is the controller, In progress a person.
+function runnerOf(run: Run | undefined, issue: Issue): GNode['runner'] {
+  if (run !== undefined || issue.status === 'Controller') return 'controller'
+  if (issue.status === 'In progress') return 'interactive'
+  return null
+}
+
+// The node of one issue in view, its phase fields (depth, waiting, ...) still blank.
+function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
+  const run = liveRun(runs, repo.slug, issue.number)
+  const { state, blocked } = issueState(issue, runs, repo.slug)
+  // `active` = the issue is being worked on, whatever its final status (needs_hands and
+  // needs_mind can hold for an issue with a live run).
+  const active =
+    run !== undefined || issue.status === 'In progress' || issue.status === 'Controller'
+  const key = keyOf(repo.slug, issue.number)
+  return {
+    ...blankNode(key, repo.slug, issue.number),
+    title: issue.title,
+    url: issue.url,
+    milestone: issue.milestone ?? null,
+    external: false,
+    active,
+    runner: runnerOf(run, issue),
+    state,
+    blocked,
+    uphill: active && isUphill(run),
+    factor: issue.factor,
+    prioWeight: issue.prio_weight,
+  }
+}
+
+// One node per issue in view, in repo and issue order.
+function makeNodes(repos: Repo[], runs: Run[]): Map<NodeKey, GNode> {
+  const nodes = new Map<NodeKey, GNode>()
   for (const repo of repos) {
     for (const issue of repo.issues ?? []) {
-      const run = liveRun(runs, repo.slug, issue.number)
-      const { state, blocked } = issueState(issue, runs, repo.slug)
-      // `active` = the issue is being worked on, whatever its final status (needs_hands and
-      // needs_mind can hold for an issue with a live run).
-      const active =
-        run !== undefined || issue.status === 'In progress' || issue.status === 'Controller'
-      const key = keyOf(repo.slug, issue.number)
-      nodes.set(key, {
-        ...blank(key, repo.slug, issue.number),
-        title: issue.title,
-        url: issue.url,
-        milestone: issue.milestone ?? null,
-        external: false,
-        active,
-        runner:
-          run !== undefined || issue.status === 'Controller'
-            ? 'controller'
-            : issue.status === 'In progress'
-              ? 'interactive'
-              : null,
-        state,
-        blocked,
-        uphill: active && isUphill(run),
-        factor: issue.factor,
-        prioWeight: issue.prio_weight,
-      })
+      const node = issueNode(repo, issue, runs)
+      nodes.set(node.key, node)
     }
   }
+  return nodes
+}
+
+// The blocker edges; a blocker outside the view gets a blank node appended to `nodes`.
+function linkEdges(repos: Repo[], nodes: Map<NodeKey, GNode>): Graph['edges'] {
+  const edges: Graph['edges'] = []
   for (const repo of repos) {
     for (const issue of repo.issues ?? []) {
       const to = keyOf(repo.slug, issue.number)
       for (const b of issue.blocked_by ?? []) {
         const from = keyOf(b.repo, b.issue)
-        if (!nodes.has(from)) nodes.set(from, blank(from, b.repo, b.issue))
+        if (!nodes.has(from)) nodes.set(from, blankNode(from, b.repo, b.issue))
         edges.push({ from, to })
       }
     }
   }
+  return edges
+}
 
-  const keys = [...nodes.keys()]
-  const idx = new Map(keys.map((k, i) => [k, i]))
-  const n = keys.length
-  const adj: number[][] = keys.map(() => [])
-  for (const e of edges) (adj[idx.get(e.from) as number]).push(idx.get(e.to) as number)
-
-  const { comp, count } = scc(n, adj)
-  const size = new Array<number>(count).fill(0)
-  comp.forEach((c) => size[c]++)
-  const selfLoop = new Set<number>()
-  for (const e of edges) if (e.from === e.to) selfLoop.add(comp[idx.get(e.from) as number])
-
-  // Condensed DAG
+// Condensed DAG: the distinct edges between components, with the in-degree per component.
+function condense(
+  n: number,
+  adj: number[][],
+  comp: number[],
+  count: number,
+): { cadj: Array<Set<number>>; indeg: number[] } {
   const cadj: Array<Set<number>> = Array.from({ length: count }, () => new Set<number>())
   const indeg = new Array<number>(count).fill(0)
   for (let v = 0; v < n; v++) {
@@ -219,6 +244,15 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
       }
     }
   }
+  return { cadj, indeg }
+}
+
+// Longest path depth per component (Kahn); consumes `indeg` and returns the topological order.
+function computeDepth(
+  count: number,
+  cadj: Array<Set<number>>,
+  indeg: number[],
+): { depth: number[]; queue: number[] } {
   const depth = new Array<number>(count).fill(0)
   const queue: number[] = []
   indeg.forEach((d, c) => d === 0 && queue.push(c))
@@ -229,11 +263,12 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
       if (--indeg[d] === 0) queue.push(d)
     }
   }
+  return { depth, queue }
+}
 
-  // Waiting: distinct nodes in downstream components, own component excluded.
-  // O(C*(C+E)), computed once per fetch.
-  const members: number[][] = Array.from({ length: count }, () => [])
-  comp.forEach((c, v) => members[c].push(v))
+// Waiting: distinct nodes in downstream components, own component excluded.
+// O(C*(C+E)), computed once per fetch.
+function computeWaiting(count: number, cadj: Array<Set<number>>, members: number[][]): number[] {
   const waiting = new Array<number>(count).fill(0)
   for (let c = 0; c < count; c++) {
     const seen = new Set<number>([c])
@@ -248,9 +283,17 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
     }
     waiting[c] = total
   }
+  return waiting
+}
 
-  // Weight: longest distance per downstream component over the condensed DAG, relaxed in
-  // topological order (`queue`); weight = sum of members * 2^(dist-1). O(C*(C+E)), once per fetch.
+// Weight: longest distance per downstream component over the condensed DAG, relaxed in
+// topological order (`queue`); weight = sum of members * 2^(dist-1). O(C*(C+E)), once per fetch.
+function computeWeight(
+  count: number,
+  cadj: Array<Set<number>>,
+  members: number[][],
+  queue: number[],
+): number[] {
   const weight = new Array<number>(count).fill(0)
   const dist = new Array<number>(count)
   for (let c = 0; c < count; c++) {
@@ -265,6 +308,32 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
     }
     weight[c] = total
   }
+  return weight
+}
+
+export function buildGraph(repos: Repo[], runs: Run[]): Graph {
+  const nodes = makeNodes(repos, runs)
+  const edges = linkEdges(repos, nodes)
+
+  const keys = [...nodes.keys()]
+  const idx = new Map(keys.map((k, i) => [k, i]))
+  const n = keys.length
+  const adj: number[][] = keys.map(() => [])
+  for (const e of edges) (adj[idx.get(e.from) as number]).push(idx.get(e.to) as number)
+
+  const { comp, count } = scc(n, adj)
+  const size = new Array<number>(count).fill(0)
+  comp.forEach((c) => size[c]++)
+  const selfLoop = new Set<number>()
+  for (const e of edges) if (e.from === e.to) selfLoop.add(comp[idx.get(e.from) as number])
+
+  const { cadj, indeg } = condense(n, adj, comp, count)
+  const { depth, queue } = computeDepth(count, cadj, indeg)
+
+  const members: number[][] = Array.from({ length: count }, () => [])
+  comp.forEach((c, v) => members[c].push(v))
+  const waiting = computeWaiting(count, cadj, members)
+  const weight = computeWeight(count, cadj, members, queue)
 
   keys.forEach((k, i) => {
     const node = nodes.get(k) as GNode
@@ -339,92 +408,132 @@ export interface MilestoneRow {
 const byRepoNumber = (a: GNode, b: GNode) =>
   (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : 0) || a.number - b.number
 
-export function milestoneRows(repos: Repo[], graph: Graph): MilestoneRow[] {
+type RepoMilestone = NonNullable<Repo['milestones']>[number]
+
+// Map each node to the nodes that block it (edge target -> edge sources).
+function incomingByNode(graph: Graph): Map<NodeKey, NodeKey[]> {
   const incoming = new Map<NodeKey, NodeKey[]>()
   for (const e of graph.edges) {
     const l = incoming.get(e.to) ?? []
     l.push(e.from)
     incoming.set(e.to, l)
   }
+  return incoming
+}
+
+// Transitive blockers of the milestone's own nodes that are not part of the milestone, sorted.
+function outsideBlockers(
+  own: GNode[],
+  incoming: Map<NodeKey, NodeKey[]>,
+  graph: Graph,
+): GNode[] {
+  const ownKeys = new Set(own.map((n) => n.key))
+  const seen = new Set<NodeKey>()
+  const todo = own.map((n) => n.key)
+  while (todo.length > 0) {
+    const k = todo.pop() as NodeKey
+    for (const f of incoming.get(k) ?? []) {
+      if (seen.has(f)) continue
+      seen.add(f)
+      todo.push(f)
+    }
+  }
+  return [...seen]
+    .filter((k) => !ownKeys.has(k))
+    .map((k) => graph.nodes.get(k) as GNode)
+    .sort(byRepoNumber)
+}
+
+// Own nodes ordered by depth, then by the first node of their component, then by repo and number.
+function orderOwnNodes(own: GNode[]): GNode[] {
+  const compMin = new Map<number, GNode>()
+  for (const n of own) {
+    const cur = compMin.get(n.component)
+    if (!cur || byRepoNumber(n, cur) < 0) compMin.set(n.component, n)
+  }
+  return [...own].sort(
+    (a, b) =>
+      a.depth - b.depth ||
+      byRepoNumber(compMin.get(a.component) as GNode, compMin.get(b.component) as GNode) ||
+      byRepoNumber(a, b),
+  )
+}
+
+const toBlock = (n: GNode): Block => ({
+  nr: n.number,
+  repo: n.repo,
+  title: n.title,
+  url: n.url,
+  state: n.state,
+  blocked: n.blocked,
+})
+
+// Blocks of the closed issues of a milestone, by number.
+function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
+  return [...(m.closed ?? [])]
+    .sort((a, b) => a.number - b.number)
+    .map((c) => ({
+      nr: c.number,
+      repo: repoSlug,
+      title: c.title,
+      url: c.url,
+      state: 'done',
+      blocked: false,
+    }))
+}
+
+// One state group of the work blocks; in 'ready' the ones without a cross go first.
+function groupBlocks(workBlocks: Block[], g: IssueStateName): Block[] {
+  const group = workBlocks.filter((b) => b.state === g)
+  return g === 'ready'
+    ? [...group.filter((b) => !b.blocked), ...group.filter((b) => b.blocked)]
+    : group
+}
+
+// Done blocks first, then the open work grouped by GROUP_ORDER.
+// Outside blockers have their own column (row.outside); blocks holds the milestone's own.
+function milestoneBlocks(m: RepoMilestone, repoSlug: string, own: GNode[]): Block[] {
+  const workBlocks = orderOwnNodes(own).map(toBlock)
+  return [
+    ...doneBlocksOf(m, repoSlug),
+    ...GROUP_ORDER.filter((g) => g !== 'done').flatMap((g) => groupBlocks(workBlocks, g)),
+  ]
+}
+
+function milestoneRow(
+  repo: Repo,
+  m: RepoMilestone,
+  graph: Graph,
+  incoming: Map<NodeKey, NodeKey[]>,
+): MilestoneRow {
+  const own = [...graph.nodes.values()].filter(
+    (n) => !n.external && n.repo === repo.slug && n.milestone?.number === m.number,
+  )
+  const open = own.length
+  const empty = open === 0 && m.done === 0
+  return {
+    blocks: milestoneBlocks(m, repo.slug, own),
+    repo: repo.slug,
+    number: m.number,
+    title: m.title,
+    url: m.url,
+    done: m.done,
+    open,
+    total: m.done + open,
+    percent: empty ? 0 : m.done / (m.done + open),
+    shaping: isShaping(m.description, m.done + open),
+    empty,
+    outside: outsideBlockers(own, incoming, graph),
+    rank: parseRank(m.description),
+  }
+}
+
+export function milestoneRows(repos: Repo[], graph: Graph): MilestoneRow[] {
+  const incoming = incomingByNode(graph)
   const rows: MilestoneRow[] = []
   for (const repo of repos) {
     for (const m of repo.milestones ?? []) {
-      const own = [...graph.nodes.values()].filter(
-        (n) => !n.external && n.repo === repo.slug && n.milestone?.number === m.number,
-      )
-      const ownKeys = new Set(own.map((n) => n.key))
-      const seen = new Set<NodeKey>()
-      const todo = own.map((n) => n.key)
-      while (todo.length > 0) {
-        const k = todo.pop() as NodeKey
-        for (const f of incoming.get(k) ?? []) {
-          if (seen.has(f)) continue
-          seen.add(f)
-          todo.push(f)
-        }
-      }
-      const outside = [...seen]
-        .filter((k) => !ownKeys.has(k))
-        .map((k) => graph.nodes.get(k) as GNode)
-        .sort(byRepoNumber)
-      const compMin = new Map<number, GNode>()
-      for (const n of own) {
-        const cur = compMin.get(n.component)
-        if (!cur || byRepoNumber(n, cur) < 0) compMin.set(n.component, n)
-      }
-      const order = [...own].sort(
-        (a, b) =>
-          a.depth - b.depth ||
-          byRepoNumber(compMin.get(a.component) as GNode, compMin.get(b.component) as GNode) ||
-          byRepoNumber(a, b),
-      )
-      const toBlock = (n: GNode): Block => ({
-        nr: n.number,
-        repo: n.repo,
-        title: n.title,
-        url: n.url,
-        state: n.state,
-        blocked: n.blocked,
-      })
-      const doneBlocks: Block[] = [...(m.closed ?? [])]
-        .sort((a, b) => a.number - b.number)
-        .map((c) => ({
-          nr: c.number,
-          repo: repo.slug,
-          title: c.title,
-          url: c.url,
-          state: 'done',
-          blocked: false,
-        }))
-      // Outside blockers have their own column (row.outside); blocks holds the milestone's own.
-      const workBlocks = order.map(toBlock)
-      const blocks = [
-        ...doneBlocks,
-        ...GROUP_ORDER.filter((g) => g !== 'done').flatMap((g) => {
-          const group = workBlocks.filter((b) => b.state === g)
-          // To do: the ones without a cross go first.
-          return g === 'ready'
-            ? [...group.filter((b) => !b.blocked), ...group.filter((b) => b.blocked)]
-            : group
-        }),
-      ]
-      const open = own.length
-      const empty = open === 0 && m.done === 0
-      rows.push({
-        blocks,
-        repo: repo.slug,
-        number: m.number,
-        title: m.title,
-        url: m.url,
-        done: m.done,
-        open,
-        total: m.done + open,
-        percent: empty ? 0 : m.done / (m.done + open),
-        shaping: isShaping(m.description, m.done + open),
-        empty,
-        outside,
-        rank: parseRank(m.description),
-      })
+      rows.push(milestoneRow(repo, m, graph, incoming))
     }
   }
   return rows

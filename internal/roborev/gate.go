@@ -150,15 +150,7 @@ func gate(root string, budget Budget, alarm ClaudeAlarm, push bool) (*orderedjso
 		out.Set("verdict", "off")
 		return out, nil
 	}
-	var head, state, raw string
-	if push {
-		if head, err = git(root, true, "rev-parse", "HEAD"); err != nil {
-			return nil, err
-		}
-		state, raw, err = PushPaths(root, head)
-	} else {
-		state, raw, err = StatePaths(root)
-	}
+	head, state, raw, err := gatePaths(root, push)
 	if err != nil {
 		return nil, err
 	}
@@ -184,17 +176,7 @@ func gate(root string, budget Budget, alarm ClaudeAlarm, push bool) (*orderedjso
 		return withPaths(out), nil
 	}
 
-	if !push {
-		if head, err = git(root, true, "rev-parse", "HEAD"); err != nil {
-			return nil, err
-		}
-	}
-	var start string
-	if push {
-		start, err = pushBase(root, head, defaultBranch)
-	} else {
-		start, err = git(root, true, "merge-base", "origin/"+defaultBranch, "HEAD")
-	}
+	head, start, err := gateStart(root, push, head, defaultBranch)
 	if err != nil {
 		return nil, err
 	}
@@ -205,19 +187,7 @@ func gate(root string, budget Budget, alarm ClaudeAlarm, push bool) (*orderedjso
 	lines := CountCodeLines(numstat)
 	rng := start + ".." + head
 
-	var reason, agent string
-	_, noRoborev := exec.LookPath("roborev")
-	_, noCodex := exec.LookPath("codex")
-	switch {
-	case !isFile(filepath.Join(root, ".roborev.toml")):
-		reason = "geen .roborev.toml"
-	case noRoborev != nil || noCodex != nil:
-		reason = "geen roborev of codex op PATH"
-	case !push && lines < Threshold:
-		reason = fmt.Sprintf("%d coderegels (drempel %d)", lines, Threshold)
-	default:
-		agent, reason = reviewAgent(budget, alarm)
-	}
+	agent, reason := gateReason(root, push, lines, budget, alarm)
 	if reason != "" {
 		skip := orderedjson.NewObject()
 		skip.Set("range", rng)
@@ -237,6 +207,52 @@ func gate(root string, budget Budget, alarm ClaudeAlarm, push bool) (*orderedjso
 		out.Set("agent", agent)
 	}
 	return withPaths(out), nil
+}
+
+// gatePaths are the state file and raw review the gate uses, and head when the push gate needs
+// it for the paths.
+func gatePaths(root string, push bool) (head, state, raw string, err error) {
+	if !push {
+		state, raw, err = StatePaths(root)
+		return "", state, raw, err
+	}
+	if head, err = git(root, true, "rev-parse", "HEAD"); err != nil {
+		return "", "", "", err
+	}
+	state, raw, err = PushPaths(root, head)
+	return head, state, raw, err
+}
+
+// gateStart is head and the start of the reviewed range: the unpushed range for the push gate,
+// else the merge-base with the default branch.
+func gateStart(root string, push bool, head, defaultBranch string) (string, string, error) {
+	if push {
+		start, err := pushBase(root, head, defaultBranch)
+		return head, start, err
+	}
+	head, err := git(root, true, "rev-parse", "HEAD")
+	if err != nil {
+		return "", "", err
+	}
+	start, err := git(root, true, "merge-base", "origin/"+defaultBranch, "HEAD")
+	return head, start, err
+}
+
+// gateReason is the agent to run, or the reason to skip: the first condition that holds.
+func gateReason(root string, push bool, lines int, budget Budget, alarm ClaudeAlarm) (agent, reason string) {
+	_, noRoborev := exec.LookPath("roborev")
+	_, noCodex := exec.LookPath("codex")
+	switch {
+	case !isFile(filepath.Join(root, ".roborev.toml")):
+		reason = "geen .roborev.toml"
+	case noRoborev != nil || noCodex != nil:
+		reason = "geen roborev of codex op PATH"
+	case !push && lines < Threshold:
+		reason = fmt.Sprintf("%d coderegels (drempel %d)", lines, Threshold)
+	default:
+		agent, reason = reviewAgent(budget, alarm)
+	}
+	return agent, reason
 }
 
 // pushBase is the start of the unpushed range of head, measured as workflow-push-gate does.

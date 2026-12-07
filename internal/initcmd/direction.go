@@ -87,12 +87,8 @@ func directionPlan(root string, o Options, tmpl map[string][]byte, headings []by
 	if err != nil {
 		return fmt.Errorf("lighthouse.toml: %w", err)
 	}
-	for key, value := range map[string]string{"labels": cfg.Paths.Labels, "strategy": cfg.Paths.Strategy, "tenets": cfg.Paths.Tenets, "areas": cfg.Paths.Areas} {
-		if md.IsDefined("paths", key) {
-			if err := safeRel("paths."+key, value); err != nil {
-				return err
-			}
-		}
+	if err := checkDirectionPaths(cfg, md); err != nil {
+		return err
 	}
 	if headings == nil {
 		return errors.New("--direction: the core package has no headings.toml")
@@ -105,7 +101,46 @@ func directionPlan(root string, o Options, tmpl map[string][]byte, headings []by
 	if language == "" {
 		language = "en"
 	}
-	render := func(name string) ([]byte, error) {
+	render := directionRenderer(tmpl, table, language)
+
+	seeds := directionFileSeeds(cfg)
+	keepAreas := false
+	if cfg.Paths.Areas != "" {
+		var areaSeeds []directionSeed
+		if areaSeeds, keepAreas, err = areaFileSeeds(root, o, cfg, load); err != nil {
+			return err
+		}
+		seeds = append(seeds, areaSeeds...)
+	}
+	if err := seedDirectionFiles(o, seeds, render, load); err != nil {
+		return err
+	}
+	if keepAreas {
+		return seedAreasKeep(cfg.Paths.Areas, load)
+	}
+	return nil
+}
+
+// directionSeed is one direction file to seed: its path and the template it comes from.
+type directionSeed struct {
+	rel, template string
+}
+
+// checkDirectionPaths checks every path the lighthouse.toml sets itself, before anything is planned.
+func checkDirectionPaths(cfg directionConfig, md toml.MetaData) error {
+	for key, value := range map[string]string{"labels": cfg.Paths.Labels, "strategy": cfg.Paths.Strategy, "tenets": cfg.Paths.Tenets, "areas": cfg.Paths.Areas} {
+		if md.IsDefined("paths", key) {
+			if err := safeRel("paths."+key, value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// directionRenderer renders the template name with the heading markers filled in for language.
+func directionRenderer(tmpl map[string][]byte, table *config.HeadingsTable, language string) func(string) ([]byte, error) {
+	return func(name string) ([]byte, error) {
 		body, ok := tmpl[name]
 		if !ok {
 			return nil, fmt.Errorf("--direction: the core package has no templates/%s", name)
@@ -120,49 +155,57 @@ func directionPlan(root string, o Options, tmpl map[string][]byte, headings []by
 		})
 		return []byte(out), firstErr
 	}
+}
 
-	type seed struct {
-		rel, template string
-	}
-	var seeds []seed
+// directionFileSeeds are the strategy and tenets files the lighthouse.toml asks for.
+func directionFileSeeds(cfg directionConfig) []directionSeed {
+	var seeds []directionSeed
 	if cfg.Paths.Strategy != "" {
-		seeds = append(seeds, seed{cfg.Paths.Strategy, "strategy.md"})
+		seeds = append(seeds, directionSeed{cfg.Paths.Strategy, "strategy.md"})
 	}
 	if cfg.Paths.Tenets != "" {
-		seeds = append(seeds, seed{cfg.Paths.Tenets, "tenets.md"})
+		seeds = append(seeds, directionSeed{cfg.Paths.Tenets, "tenets.md"})
 	}
-	keepAreas := false
-	if cfg.Paths.Areas != "" {
-		names, why, err := areaNames(cfg, load)
-		if err != nil {
-			return err
-		}
-		for _, n := range names {
-			if strings.Contains(n, "/") {
-				return fmt.Errorf("%s: area label %s%s cannot name a file", cfg.Paths.Labels, cfg.Labels.AreaPrefix, n)
-			}
-			rel := path.Join(cfg.Paths.Areas, n+".md")
-			if safeRel("", rel) != nil || path.Dir(rel) != cfg.Paths.Areas {
-				return fmt.Errorf("%s: area label %s%s gives no file inside %s", cfg.Paths.Labels, cfg.Labels.AreaPrefix, n, cfg.Paths.Areas)
-			}
-			seeds = append(seeds, seed{rel, "area.md"})
-		}
-		if len(names) == 0 {
-			// The check reads the areas directory; an empty one keeps it green.
-			// A directory that exists but is empty is not in git either, so the keep file
-			// is planned whenever it is missing; a file on the areas path is an error.
-			switch fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(cfg.Paths.Areas))); {
-			case err == nil && !fi.IsDir():
-				return fmt.Errorf("lighthouse.toml: paths.areas %q is not a directory", cfg.Paths.Areas)
-			case err == nil || errors.Is(err, os.ErrNotExist):
-				keepAreas = true
-			}
-			if o.Direction {
-				_, _ = fmt.Fprintf(o.Err, "direction: %s; no area files seeded\n", why)
-			}
-		}
-	}
+	return seeds
+}
 
+// areaFileSeeds are the area files of the taxonomy, and whether the areas directory needs its
+// keep file because the taxonomy names no area.
+func areaFileSeeds(root string, o Options, cfg directionConfig, load func(string) (*planned, error)) (seeds []directionSeed, keepAreas bool, err error) {
+	names, why, err := areaNames(cfg, load)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, n := range names {
+		if strings.Contains(n, "/") {
+			return nil, false, fmt.Errorf("%s: area label %s%s cannot name a file", cfg.Paths.Labels, cfg.Labels.AreaPrefix, n)
+		}
+		rel := path.Join(cfg.Paths.Areas, n+".md")
+		if safeRel("", rel) != nil || path.Dir(rel) != cfg.Paths.Areas {
+			return nil, false, fmt.Errorf("%s: area label %s%s gives no file inside %s", cfg.Paths.Labels, cfg.Labels.AreaPrefix, n, cfg.Paths.Areas)
+		}
+		seeds = append(seeds, directionSeed{rel, "area.md"})
+	}
+	if len(names) > 0 {
+		return seeds, false, nil
+	}
+	// The check reads the areas directory; an empty one keeps it green.
+	// A directory that exists but is empty is not in git either, so the keep file
+	// is planned whenever it is missing; a file on the areas path is an error.
+	switch fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(cfg.Paths.Areas))); {
+	case err == nil && !fi.IsDir():
+		return nil, false, fmt.Errorf("lighthouse.toml: paths.areas %q is not a directory", cfg.Paths.Areas)
+	case err == nil || errors.Is(err, os.ErrNotExist):
+		keepAreas = true
+	}
+	if o.Direction {
+		_, _ = fmt.Fprintf(o.Err, "direction: %s; no area files seeded\n", why)
+	}
+	return seeds, keepAreas, nil
+}
+
+// seedDirectionFiles plans every seed whose file is missing; an existing file is left as it is.
+func seedDirectionFiles(o Options, seeds []directionSeed, render func(string) ([]byte, error), load func(string) (*planned, error)) error {
 	for _, s := range seeds {
 		body, err := render(s.template)
 		if err != nil {
@@ -178,14 +221,17 @@ func directionPlan(root string, o Options, tmpl map[string][]byte, headings []by
 		}
 		p.new, p.mode = body, 0o644
 	}
-	if keepAreas {
-		p, err := load(path.Join(cfg.Paths.Areas, ".gitkeep"))
-		if err != nil {
-			return err
-		}
-		if !p.existed {
-			p.new, p.mode = []byte{}, 0o644
-		}
+	return nil
+}
+
+// seedAreasKeep plans the keep file of the areas directory when it is missing.
+func seedAreasKeep(areas string, load func(string) (*planned, error)) error {
+	p, err := load(path.Join(areas, ".gitkeep"))
+	if err != nil {
+		return err
+	}
+	if !p.existed {
+		p.new, p.mode = []byte{}, 0o644
 	}
 	return nil
 }

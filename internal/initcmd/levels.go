@@ -150,31 +150,11 @@ func validate(files []levels.File, level string, over map[string]levels.Stand, l
 	if err != nil {
 		return nil, err
 	}
-	known := r.Names()
-	for _, name := range slices.Sorted(maps.Keys(over)) {
-		for _, f := range files {
-			if slices.Contains(f.Base, name) {
-				return nil, fmt.Errorf("[components] %s: a base component accepts no override", name)
-			}
-		}
-		if !slices.Contains(known, name) {
-			return nil, fmt.Errorf("[components] unknown component %q (known: %s)", name, strings.Join(known, ", "))
-		}
-		if over[name] == levels.StandLog && !loggable(name) {
-			return nil, fmt.Errorf("[components] %s: log is only for a Go hook of core; a skill or shell hook knows off and on", name)
-		}
+	if err := checkOverrides(files, r, over, loggable); err != nil {
+		return nil, err
 	}
-	for _, f := range files {
-		for _, caller := range slices.Sorted(maps.Keys(f.Calls)) {
-			if r.Stand(caller) != levels.StandOn {
-				continue
-			}
-			for _, callee := range f.Calls[caller] {
-				if r.Stand(callee) == levels.StandOff {
-					return nil, fmt.Errorf("%s is on and hands over to %s, which is off", caller, callee)
-				}
-			}
-		}
+	if err := checkHandOvers(files, r); err != nil {
+		return nil, err
 	}
 	for _, g := range levels.CoreGates {
 		if st := r.Stand(g); st != levels.StandOn {
@@ -182,6 +162,43 @@ func validate(files []levels.File, level string, over map[string]levels.Stand, l
 		}
 	}
 	return warnings, nil
+}
+
+// checkOverrides rejects an override on a base component, on an unknown component, and
+// log on a component that is not a Go hook.
+func checkOverrides(files []levels.File, r levels.Resolved, over map[string]levels.Stand, loggable func(component string) bool) error {
+	known := r.Names()
+	for _, name := range slices.Sorted(maps.Keys(over)) {
+		for _, f := range files {
+			if slices.Contains(f.Base, name) {
+				return fmt.Errorf("[components] %s: a base component accepts no override", name)
+			}
+		}
+		if !slices.Contains(known, name) {
+			return fmt.Errorf("[components] unknown component %q (known: %s)", name, strings.Join(known, ", "))
+		}
+		if over[name] == levels.StandLog && !loggable(name) {
+			return fmt.Errorf("[components] %s: log is only for a Go hook of core; a skill or shell hook knows off and on", name)
+		}
+	}
+	return nil
+}
+
+// checkHandOvers rejects an on component that hands over to a component that is off.
+func checkHandOvers(files []levels.File, r levels.Resolved) error {
+	for _, f := range files {
+		for _, caller := range slices.Sorted(maps.Keys(f.Calls)) {
+			if r.Stand(caller) != levels.StandOn {
+				continue
+			}
+			for _, callee := range f.Calls[caller] {
+				if r.Stand(callee) == levels.StandOff {
+					return fmt.Errorf("%s is on and hands over to %s, which is off", caller, callee)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // selectUnits drops the units whose component is off. A base unit always stays, and so

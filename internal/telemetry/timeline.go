@@ -254,10 +254,31 @@ func isAnswerKey(key string) bool {
 // the stored answer with its ref; estimated when either is missing, up to
 // the next dispatcher answer; unanswered up to unansweredEnd.
 func questionsAndAnswers(in TimelineInput, now time.Time) ([]Moment, []Moment, []span) {
+	firstAnswer, answeredRuns, answers := collectAnswers(in.Events)
+	qs, storedRefs := collectQuestions(in)
+	cands := answerCandidates(in, firstAnswer, answeredRuns, storedRefs)
+
+	var spans []span
+	for i := range qs {
+		sp, extra := questionSpan(in, now, qs, i, firstAnswer, cands)
+		spans = append(spans, sp...)
+		answers = append(answers, extra...)
+	}
+	sort.SliceStable(answers, func(i, j int) bool { return answers[i].At.Before(answers[j].At) })
+	moments := make([]Moment, len(qs))
+	for i, q := range qs {
+		moments[i] = q.Moment
+	}
+	return moments, answers, spans
+}
+
+// collectAnswers lists the stored answers, the first answer per ref and the
+// runs that carry a stored answer.
+func collectAnswers(events []TimelineEvent) (map[string]TimelineEvent, map[int64]bool, []Moment) {
 	firstAnswer := map[string]TimelineEvent{}
 	answeredRuns := map[int64]bool{}
 	var answers []Moment
-	for _, e := range in.Events {
+	for _, e := range events {
 		if e.Kind != EventAnswer {
 			continue
 		}
@@ -269,7 +290,13 @@ func questionsAndAnswers(in TimelineInput, now time.Time) ([]Moment, []Moment, [
 			answeredRuns[e.RunID] = true
 		}
 	}
+	return firstAnswer, answeredRuns, answers
+}
 
+// collectQuestions lists the stored questions and the questions estimated
+// from a run that ended on a question, sorted by time, and the refs of the
+// stored ones.
+func collectQuestions(in TimelineInput) ([]question, map[string]bool) {
 	var qs []question
 	storedRefs := map[string]bool{}
 	questionRuns := map[int64]bool{}
@@ -289,7 +316,12 @@ func questionsAndAnswers(in TimelineInput, now time.Time) ([]Moment, []Moment, [
 		}
 	}
 	sort.SliceStable(qs, func(i, j int) bool { return qs[i].At.Before(qs[j].At) })
+	return qs, storedRefs
+}
 
+// answerCandidates lists the answers that can end the wait of a dispatcher
+// question, sorted by time.
+func answerCandidates(in TimelineInput, firstAnswer map[string]TimelineEvent, answeredRuns map[int64]bool, storedRefs map[string]bool) []answerCandidate {
 	var cands []answerCandidate
 	for _, e := range in.Events {
 		if e.Kind == EventAnswer && e.RunID != 0 && !storedRefs[e.Ref] && firstAnswer[e.Ref] == e {
@@ -303,40 +335,38 @@ func questionsAndAnswers(in TimelineInput, now time.Time) ([]Moment, []Moment, [
 		cands = append(cands, answerCandidate{at: r.StartedAt, answer: &Moment{At: r.StartedAt, RunID: r.ID, Estimate: true}})
 	}
 	sort.SliceStable(cands, func(i, j int) bool { return cands[i].at.Before(cands[j].at) })
+	return cands
+}
 
-	var spans []span
-	for i := range qs {
-		q := &qs[i]
-		if a, ok := firstAnswer[q.ref]; ok && q.stored {
-			q.Answered = true
-			if a.At.After(q.At) {
-				spans = append(spans, span{Interval: Interval{q.At, a.At}, cause: CauseHuman, rank: rankHuman})
-			}
-			continue
+// questionSpan gives the human wait span of question qs[i] and the answer
+// moments it consumes from the candidates. It marks the question answered.
+func questionSpan(in TimelineInput, now time.Time, qs []question, i int, firstAnswer map[string]TimelineEvent, cands []answerCandidate) ([]span, []Moment) {
+	q := &qs[i]
+	if a, ok := firstAnswer[q.ref]; ok && q.stored {
+		q.Answered = true
+		if a.At.After(q.At) {
+			return []span{{Interval: Interval{q.At, a.At}, cause: CauseHuman, rank: rankHuman}}, nil
 		}
-		if q.RunID != 0 {
-			if c := nextCandidate(cands, q.At, nextDispatcherQuestion(qs, i)); c != nil {
-				c.used, q.Answered = true, true
-				if c.answer != nil {
-					answers = append(answers, *c.answer)
-				}
-				if c.at.After(q.At) {
-					spans = append(spans, span{Interval: Interval{q.At, c.at}, cause: CauseHuman, rank: rankHuman, estimate: true})
-				}
-				continue
+		return nil, nil
+	}
+	if q.RunID != 0 {
+		if c := nextCandidate(cands, q.At, nextDispatcherQuestion(qs, i)); c != nil {
+			c.used, q.Answered = true, true
+			var extra []Moment
+			if c.answer != nil {
+				extra = append(extra, *c.answer)
 			}
-		}
-		end, running := unansweredEnd(in, q.Moment, now)
-		if end.After(q.At) {
-			spans = append(spans, span{Interval: Interval{q.At, end}, cause: CauseHuman, rank: rankHuman, estimate: !q.stored, running: running})
+			if c.at.After(q.At) {
+				return []span{{Interval: Interval{q.At, c.at}, cause: CauseHuman, rank: rankHuman, estimate: true}}, extra
+			}
+			return nil, extra
 		}
 	}
-	sort.SliceStable(answers, func(i, j int) bool { return answers[i].At.Before(answers[j].At) })
-	moments := make([]Moment, len(qs))
-	for i, q := range qs {
-		moments[i] = q.Moment
+	end, running := unansweredEnd(in, q.Moment, now)
+	if end.After(q.At) {
+		return []span{{Interval: Interval{q.At, end}, cause: CauseHuman, rank: rankHuman, estimate: !q.stored, running: running}}, nil
 	}
-	return moments, answers, spans
+	return nil, nil
 }
 
 // firstAnswerRuns returns, per answer trigger key, the run that started
@@ -571,24 +601,7 @@ func sweep(window Interval, spans []span) map[Cause]CauseTotal {
 		if !to.After(from) {
 			continue
 		}
-		win := span{cause: CauseUnexplained}
-		covered := false
-		for _, s := range spans {
-			if s.Start.After(from) || !s.End.After(from) {
-				continue
-			}
-			if !covered || s.rank < win.rank || (s.rank == win.rank && win.estimate && !s.estimate) {
-				win, covered = s, true
-			}
-		}
-		// Spans that tie with the winner give their flags too, so the
-		// result does not depend on the order of the spans.
-		for _, s := range spans {
-			if covered && !s.Start.After(from) && s.End.After(from) && s.rank == win.rank && s.estimate == win.estimate {
-				win.running = win.running || s.running
-				win.inclusive = win.inclusive || s.inclusive
-			}
-		}
+		win := winningSpan(spans, from)
 		t := totals[win.cause]
 		t.Duration += to.Sub(from)
 		t.Estimate = t.Estimate || win.estimate
@@ -597,4 +610,30 @@ func sweep(window Interval, spans []span) map[Cause]CauseTotal {
 		totals[win.cause] = t
 	}
 	return totals
+}
+
+// winningSpan returns the span that owns the segment starting at from: the
+// covering span of lowest rank, a measured one before an estimate on equal
+// rank, with the flags of every span that ties with it. Without a covering
+// span it is an unexplained span.
+func winningSpan(spans []span, from time.Time) span {
+	win := span{cause: CauseUnexplained}
+	covered := false
+	for _, s := range spans {
+		if s.Start.After(from) || !s.End.After(from) {
+			continue
+		}
+		if !covered || s.rank < win.rank || (s.rank == win.rank && win.estimate && !s.estimate) {
+			win, covered = s, true
+		}
+	}
+	// Spans that tie with the winner give their flags too, so the
+	// result does not depend on the order of the spans.
+	for _, s := range spans {
+		if covered && !s.Start.After(from) && s.End.After(from) && s.rank == win.rank && s.estimate == win.estimate {
+			win.running = win.running || s.running
+			win.inclusive = win.inclusive || s.inclusive
+		}
+	}
+	return win
 }

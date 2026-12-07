@@ -18,8 +18,8 @@ func TestInventoryShortensLongCommand(t *testing.T) {
 	(&report{out: &out}).inventory(inv)
 	lines := strings.Split(out.String(), "\n")
 	want := []string{
-		"    project  PreToolUse  Bash  jq -r '.tool_input.command' | grep -qE '(rm -rf|git push --force|git reset --ha…  inline  niet blokkerend",
-		"    project  Stop        *     echo één exit 0                                                                   inline  niet blokkerend",
+		"    project  PreToolUse  Bash  jq -r '.tool_input.command' | grep -qE '(rm -rf|git push --force|git reset --ha…  inline  non-blocking",
+		"    project  Stop        *     echo één exit 0                                                                   inline  non-blocking",
 	}
 	if len(lines) < 4 || lines[2] != want[0] || lines[3] != want[1] {
 		t.Errorf("hook rows:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))

@@ -43,87 +43,16 @@ func newFakeLLM(t *testing.T, modes map[string]string, fallback string) *fakeLLM
 	f := &fakeLLM{}
 	done := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
-			t.Errorf("request %s %s, want POST /v1/chat/completions", r.Method, r.URL.Path)
-		}
-		if ct := r.Header.Get("Content-Type"); ct != "application/json" {
-			t.Errorf("Content-Type %q, want application/json", ct)
-		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("body is no JSON: %v", err)
+		body, ok := f.recordRequest(t, r)
+		if !ok {
 			return
 		}
-		if body["temperature"] != 0.0 {
-			t.Errorf("temperature %v, want 0", body["temperature"])
-		}
-		if tokens, ok := body["max_tokens"].(float64); !ok || tokens < 512 {
-			t.Errorf("max_tokens %v, want at least 512", body["max_tokens"])
-		}
 		model, _ := body["model"].(string)
-		f.mu.Lock()
-		f.requests = append(f.requests, body)
-		f.headers = append(f.headers, r.Header.Clone())
-		f.mu.Unlock()
 		mode, ok := modes[model]
 		if !ok {
 			mode = fallback
 		}
-		switch mode {
-		case "silent":
-			select {
-			case <-r.Context().Done():
-			case <-done:
-			}
-		case "http500":
-			w.Header().Set("Content-Length", "0")
-			w.WriteHeader(http.StatusInternalServerError)
-		case "huge":
-			// a readable answer behind more than 1 MiB of content
-			content := `{"1": "NOT-EN"}` + strings.Repeat("x", 1<<20)
-			reply, _ := json.Marshal(map[string]any{
-				"choices": []any{map[string]any{"message": map[string]any{"content": content}}},
-			})
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(reply)
-		case "garbage":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, "<html>not json</html>")
-		case "drip":
-			w.Header().Set("Content-Length", "1000")
-			w.WriteHeader(http.StatusOK)
-			for range 60 {
-				if _, err := io.WriteString(w, " "); err != nil {
-					return
-				}
-				w.(http.Flusher).Flush()
-				select {
-				case <-r.Context().Done():
-					return
-				case <-done:
-					return
-				case <-time.After(500 * time.Millisecond):
-				}
-			}
-		default:
-			messages, _ := body["messages"].([]any)
-			first, _ := messages[0].(map[string]any)
-			prompt, _ := first["content"].(string)
-			verdict := "NOT-EN"
-			if mode == "en" {
-				verdict = "EN"
-			}
-			answer := map[string]string{}
-			for i := range itemLine.FindAllStringIndex(prompt, -1) {
-				answer[fmt.Sprint(i+1)] = verdict
-			}
-			content, _ := json.Marshal(answer)
-			reply, _ := json.Marshal(map[string]any{
-				"choices": []any{map[string]any{"message": map[string]any{"content": string(content)}}},
-			})
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(reply)
-		}
+		fakeLLMRespond(w, r, mode, body, done)
 	}))
 	t.Cleanup(func() {
 		close(done)
@@ -131,6 +60,101 @@ func newFakeLLM(t *testing.T, modes map[string]string, fallback string) *fakeLLM
 	})
 	f.url = server.URL + "/v1"
 	return f
+}
+
+// recordRequest checks the contract of one request and stores it; false when the body is no JSON.
+func (f *fakeLLM) recordRequest(t *testing.T, r *http.Request) (map[string]any, bool) {
+	if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+		t.Errorf("request %s %s, want POST /v1/chat/completions", r.Method, r.URL.Path)
+	}
+	if ct := r.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type %q, want application/json", ct)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		t.Errorf("body is no JSON: %v", err)
+		return nil, false
+	}
+	if body["temperature"] != 0.0 {
+		t.Errorf("temperature %v, want 0", body["temperature"])
+	}
+	if tokens, ok := body["max_tokens"].(float64); !ok || tokens < 512 {
+		t.Errorf("max_tokens %v, want at least 512", body["max_tokens"])
+	}
+	f.mu.Lock()
+	f.requests = append(f.requests, body)
+	f.headers = append(f.headers, r.Header.Clone())
+	f.mu.Unlock()
+	return body, true
+}
+
+// fakeLLMRespond answers one request the way mode says.
+func fakeLLMRespond(w http.ResponseWriter, r *http.Request, mode string, body map[string]any, done <-chan struct{}) {
+	switch mode {
+	case "silent":
+		select {
+		case <-r.Context().Done():
+		case <-done:
+		}
+	case "http500":
+		w.Header().Set("Content-Length", "0")
+		w.WriteHeader(http.StatusInternalServerError)
+	case "huge":
+		// a readable answer behind more than 1 MiB of content
+		fakeLLMReply(w, `{"1": "NOT-EN"}`+strings.Repeat("x", 1<<20))
+	case "garbage":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, "<html>not json</html>")
+	case "drip":
+		fakeLLMDrip(w, r, done)
+	default:
+		fakeLLMAnswer(w, mode, body)
+	}
+}
+
+// fakeLLMReply writes a chat completion with content as the message.
+func fakeLLMReply(w http.ResponseWriter, content string) {
+	reply, _ := json.Marshal(map[string]any{
+		"choices": []any{map[string]any{"message": map[string]any{"content": content}}},
+	})
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(reply)
+}
+
+// fakeLLMDrip sends the headers, then one byte per 0.5 s.
+func fakeLLMDrip(w http.ResponseWriter, r *http.Request, done <-chan struct{}) {
+	w.Header().Set("Content-Length", "1000")
+	w.WriteHeader(http.StatusOK)
+	for range 60 {
+		if _, err := io.WriteString(w, " "); err != nil {
+			return
+		}
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-done:
+			return
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// fakeLLMAnswer gives a verdict for each numbered item of the prompt: EN in mode en, else NOT-EN.
+func fakeLLMAnswer(w http.ResponseWriter, mode string, body map[string]any) {
+	messages, _ := body["messages"].([]any)
+	first, _ := messages[0].(map[string]any)
+	prompt, _ := first["content"].(string)
+	verdict := "NOT-EN"
+	if mode == "en" {
+		verdict = "EN"
+	}
+	answer := map[string]string{}
+	for i := range itemLine.FindAllStringIndex(prompt, -1) {
+		answer[fmt.Sprint(i+1)] = verdict
+	}
+	content, _ := json.Marshal(answer)
+	fakeLLMReply(w, string(content))
 }
 
 func (f *fakeLLM) seen() []map[string]any {

@@ -126,31 +126,40 @@ func (g *Gate) runImports(rows []Row) (stop bool, res Result) {
 		if !enabled {
 			return false, Result{}
 		}
-		g.startUnix()
-		files, err := importsFiles(row)
-		if err != nil {
-			return true, g.Block("could not list the files to check for imports in " + row.Root + ": " + err.Error())
-		}
-		if len(files) == 0 {
-			if row.Base == "" {
-				// `git commit -a` and `git add -A && git commit` in one call stage nothing yet
-				// when this hook runs: known limitation, no workaround.
-				g.Note(HookName + ": imports not checked: nothing staged yet")
-			}
-			continue
-		}
-		run := g.ImportsCheck
-		if run == nil {
-			run = g.runImportsDefault
-		}
-		limit := min(importsDeadline, time.Unix(g.startUnix()+MaxDeadline, 0).Sub(g.now()))
-		if limit <= 0 {
-			return true, g.Block("the import check could not run in " + row.Root + ": the deadline of the gate is used up")
-		}
-		stdout, stderr, code, err := run(row.Root, files, limit)
-		if res, stop := g.importsVerdict(row.Root, stdout, stderr, code, err); stop {
+		if stop, res := g.importsRow(row); stop {
 			return true, res
 		}
+	}
+	return false, Result{}
+}
+
+// importsRow runs the import check on one row whose root has installed packs and whose check is
+// enabled. stop is true when the gate ends with res.
+func (g *Gate) importsRow(row Row) (stop bool, res Result) {
+	g.startUnix()
+	files, err := importsFiles(row)
+	if err != nil {
+		return true, g.Block("could not list the files to check for imports in " + row.Root + ": " + err.Error())
+	}
+	if len(files) == 0 {
+		if row.Base == "" {
+			// `git commit -a` and `git add -A && git commit` in one call stage nothing yet
+			// when this hook runs: known limitation, no workaround.
+			g.Note(HookName + ": imports not checked: nothing staged yet")
+		}
+		return false, Result{}
+	}
+	run := g.ImportsCheck
+	if run == nil {
+		run = g.runImportsDefault
+	}
+	limit := min(importsDeadline, time.Unix(g.startUnix()+MaxDeadline, 0).Sub(g.now()))
+	if limit <= 0 {
+		return true, g.Block("the import check could not run in " + row.Root + ": the deadline of the gate is used up")
+	}
+	stdout, stderr, code, err := run(row.Root, files, limit)
+	if res, stop := g.importsVerdict(row.Root, stdout, stderr, code, err); stop {
+		return true, res
 	}
 	return false, Result{}
 }

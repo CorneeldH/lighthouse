@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -74,55 +75,64 @@ func newReviewIndexCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx := cmd.Context()
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			if dryRun {
-				root, err := datadir.Dir(os.Getenv)
-				if err != nil {
-					return err
-				}
-				return review.Inventory(root, servedRepos(hostconfig.Path()), cmd.OutOrStdout())
-			}
-			dbPath, err := store.DefaultPath()
-			if err != nil {
-				return err
-			}
-			st, err := store.OpenShared(ctx, dbPath)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = st.Close() }()
-
-			total, err := indexDataRoot(ctx, st.DB, false)
-			if err != nil {
-				return err
-			}
-			for _, path := range ledgers {
-				res, err := indexLedgerFile(ctx, st.DB, path, issue)
-				if err != nil {
-					return err
-				}
-				total.New += res.New
-				total.Updated += res.Updated
-				total.Unchanged += res.Unchanged
-				total.Removed += res.Removed
-				total.Skipped = append(total.Skipped, res.Skipped...)
-			}
-			out := cmd.OutOrStdout()
-			_, _ = fmt.Fprintf(out, "indexed: new=%d updated=%d unchanged=%d removed=%d runs=%d\n",
-				total.New, total.Updated, total.Unchanged, total.Removed, total.Runs)
-			for _, s := range total.Skipped {
-				_, _ = fmt.Fprintf(out, "skipped: %s: %s\n", s.Path, s.Reason)
-			}
-			return nil
+			return indexReviews(cmd, ledgers, issue, dryRun)
 		},
 	}
 	cmd.Flags().StringArrayVar(&ledgers, "ledger", nil, "an SDD ledger to index, repeatable")
 	cmd.Flags().IntVar(&issue, "issue", 0, "the issue of the ledgers (default: from the plan path in the ledger)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what each record would be linked to, and change nothing")
 	return cmd
+}
+
+// indexReviews is `review-index`: the dry run only lists, else the data root and each ledger are indexed.
+func indexReviews(cmd *cobra.Command, ledgers []string, issue int, dryRun bool) error {
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if dryRun {
+		root, err := datadir.Dir(os.Getenv)
+		if err != nil {
+			return err
+		}
+		return review.Inventory(root, servedRepos(hostconfig.Path()), cmd.OutOrStdout())
+	}
+	dbPath, err := store.DefaultPath()
+	if err != nil {
+		return err
+	}
+	st, err := store.OpenShared(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	total, err := indexDataRoot(ctx, st.DB, false)
+	if err != nil {
+		return err
+	}
+	for _, path := range ledgers {
+		res, err := indexLedgerFile(ctx, st.DB, path, issue)
+		if err != nil {
+			return err
+		}
+		total.New += res.New
+		total.Updated += res.Updated
+		total.Unchanged += res.Unchanged
+		total.Removed += res.Removed
+		total.Skipped = append(total.Skipped, res.Skipped...)
+	}
+	printReviewIndex(cmd.OutOrStdout(), total)
+	return nil
+}
+
+// printReviewIndex writes the totals line and one line per skipped item.
+func printReviewIndex(out io.Writer, total review.IndexResult) {
+	_, _ = fmt.Fprintf(out, "indexed: new=%d updated=%d unchanged=%d removed=%d runs=%d\n",
+		total.New, total.Updated, total.Unchanged, total.Removed, total.Runs)
+	for _, s := range total.Skipped {
+		_, _ = fmt.Fprintf(out, "skipped: %s: %s\n", s.Path, s.Reason)
+	}
 }
 
 // indexLedgerFile indexes one ledger. Its trajectory is --issue, else the issue in the plan

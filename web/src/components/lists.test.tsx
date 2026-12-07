@@ -35,8 +35,8 @@ function renderWithClient(ui: React.ReactElement) {
 }
 
 const questions = [
-  { repo: 'o/a', number: 7, title: 'First', url: 'https://x/7', question: 'why?', answer_url: 'https://x/7#a' },
-  { repo: 'o/b', number: 9, title: 'Second', url: 'https://x/9', question: 'how?', answer_url: 'https://x/9#a' },
+  { repo: 'o/a', number: 7, title: 'First', url: 'https://x/7', question: 'why?', answer_url: 'https://x/7#a', need: 'hands' },
+  { repo: 'o/b', number: 9, title: 'Second', url: 'https://x/9', question: 'how?', answer_url: 'https://x/9#a', need: 'mind' },
 ]
 
 describe('QuestionList', () => {
@@ -62,6 +62,16 @@ describe('QuestionList', () => {
       expect(a.getAttribute('rel')).toBe('noopener noreferrer')
     }
     expect(screen.getByRole('link', { name: 'First' }).getAttribute('target')).toBe('_blank')
+  })
+
+  it('shows the kind of each question, mind or hands', async () => {
+    stubFetch(() => json({ questions }))
+    renderWithClient(<QuestionList />)
+
+    const first = (await screen.findByText('why?')).closest('li') as HTMLElement
+    const second = screen.getByText('how?').closest('li') as HTMLElement
+    expect(within(first).getByText('hands')).toBeTruthy()
+    expect(within(second).getByText('mind')).toBeTruthy()
   })
 
   it('renders question text as text, never as markup', async () => {

@@ -27,6 +27,9 @@ type Question struct {
 	// AnswerURL is the URL of the question comment, where the answer goes; the issue URL
 	// when the comment has none.
 	AnswerURL string `json:"answer_url"`
+	// Need is who the question waits for: protocol.NeedMind (also when the header says
+	// nothing) or protocol.NeedHands.
+	Need string `json:"need"`
 }
 
 // Returned is an issue that was handed back, with the reason from its header.
@@ -231,12 +234,14 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 			if answerURL == "" {
 				answerURL = issue.URL
 			}
+			fields, _ := protocol.ParseQuestion(status.Comment.Body)
 			questions = append(questions, entry[Question]{issue.Number, status.Comment.CreatedAt, Question{
 				Number:    issue.Number,
 				Title:     issue.Title,
 				URL:       issue.URL,
 				Question:  protocol.QuestionText(status.Comment.Body),
 				AnswerURL: answerURL,
+				Need:      protocol.NeedOf(fields),
 			}})
 		case protocol.StateReturned:
 			returned = append(returned, entry[Returned]{issue.Number, status.Comment.CreatedAt, Returned{

@@ -79,12 +79,18 @@ const (
 	KindStart  Kind = "start"
 	KindResume Kind = "resume"
 	KindReturn Kind = "return"
-	KindDone   Kind = "done"
-	KindClose  Kind = "close"
-	KindRocket Kind = "rocket"
-	KindDefer  Kind = "defer"
-	KindPark   Kind = "park"
-	KindHold   Kind = "hold"
+	// KindHandsQuestion posts a 🤖 Question with need: hands in place of a 🤖 Returned, for a reason
+	// that one human action cures (handsQuestion): the issue stays in Controller without a label. An
+	// action with RunID closes that run as a question; Stop ends its session first. SessionID is
+	// the session to resume after the answer, or "" with Restart, the trigger key of what begins
+	// again. Restart never carries a command: a command goes through Judge again.
+	KindHandsQuestion Kind = "hands_question"
+	KindDone          Kind = "done"
+	KindClose         Kind = "close"
+	KindRocket        Kind = "rocket"
+	KindDefer         Kind = "defer"
+	KindPark          Kind = "park"
+	KindHold          Kind = "hold"
 	// KindMerge squash-merges PR on HeadSHA and ends the run RunID as done.
 	KindMerge  Kind = "merge"
 	KindUnpark Kind = "unpark"
@@ -114,6 +120,11 @@ const (
 	// its label and board status (a failed label or board write): issuestate.Return with the
 	// label ReturnLabelKey gives Reason, which decide read back from the Returned.
 	KindFinishReturn Kind = "finish_return"
+	// KindFinishInvestigated gives the issue to a human after its own 🤖 Investigated: the label
+	// Label (needs_hands or needs_mind) and the board status To do. With RunID it also closes that
+	// investigation run as returned, after the label; without, it finishes an Investigated whose
+	// label or board write failed (finishInvestigated).
+	KindFinishInvestigated Kind = "finish_investigated"
 	// KindToDo moves a Controller issue that carries a needs_* label to To do (the label stays,
 	// no comment, no run or workplace is touched): a human owns it until the label is gone.
 	KindToDo Kind = "todo"
@@ -152,6 +163,7 @@ type Action struct {
 	Skip       string       `json:"skip,omitempty"`       // a headings key
 	CommentID  int64        `json:"comment_id,omitempty"` // 🚀 target; for resume also the answer id of 🤖 Resumed
 	Reason     string       `json:"reason,omitempty"`     // a headings key; for KindDefer literal
+	Restart    string       `json:"restart,omitempty"`    // hands_question: the trigger key that begins again after "done"; "" when SessionID resumes
 	ReasonArg  string       `json:"reason_arg,omitempty"` // the argument of Reason, literal
 	PRURL      string       `json:"pr_url,omitempty"`
 	PR         int          `json:"pr,omitempty"`       // merge: the PR number
@@ -191,10 +203,22 @@ type Action struct {
 	// apply stores them as a trajectory event; empty on every other action.
 	EventRef string    `json:"event_ref,omitzero"`
 	EventAt  time.Time `json:"event_at,omitzero"`
-	// Detail and TranscriptURL are of a return from the run outcomes (runCtx.returned): the last
-	// text of the run, cut and wrapped, and the link to its transcript with the session filled in.
-	Detail        string `json:"detail,omitempty"`
+	// Detail, RunReturn and TranscriptURL are of a return from the run outcomes
+	// (runCtx.returned): the parts of the detail block (apply renders them with the git stand),
+	// whether it is the return of a run with a session, and the link to its transcript with the
+	// session filled in.
+	Detail        Detail `json:"detail,omitzero"`
+	RunReturn     bool   `json:"run_return,omitempty"`
 	TranscriptURL string `json:"transcript_url,omitempty"`
+	// Cause is of a fix-pr start (and its resume): what made the PR red, as a headings key or
+	// "<key>: <argument>"; apply stores it on the run.
+	Cause string `json:"cause,omitempty"`
+	// AwaitInvestigation marks a return whose 🤖 Returned meets spec §B1 (issueCtx.investigable):
+	// apply posts it and closes the run, but sets no label and no board status. The investigation
+	// run the next tick starts (investigate) decides who gets the issue.
+	AwaitInvestigation bool `json:"await_investigation,omitempty"`
+	// Label is the blocking label key a finish_investigated sets: needs_hands or needs_mind.
+	Label string `json:"label,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -395,7 +419,7 @@ func freesSlot(a Action) bool {
 	switch a.Kind {
 	case KindClose:
 		return a.Outcome != runs.Parked
-	case KindReturn:
+	case KindReturn, KindHandsQuestion, KindFinishInvestigated:
 		return a.RunID != 0
 	case KindDone:
 		return true
@@ -416,6 +440,12 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	hs := headers(it)
 	base := Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: repo.Language}
 	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes}
+	return c.awaitInvestigation(c.rules(in))
+}
+
+// rules gives the actions of one item before awaitInvestigation marks its returns (decideIssue).
+func (c issueCtx) rules(in Input) []planned {
+	repo, it, hs, base := c.repo, c.it, c.hs, c.base
 	if it.Status == statusToDo && !hasOpenRun(repo.History, it.Issue) {
 		if p, ok := c.unparkToDo(); ok {
 			return []planned{p}
@@ -428,42 +458,8 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 		out = append(out, planned{Action: a})
 	}
 	free := !orphaned
-	var fix *fixPRStart
-	var fixRow runs.Row // the run the fix-pr start replaces
-	for _, row := range repo.History {
-		if !row.Open || row.Issue != it.Issue {
-			continue
-		}
-		a, closes, f := settle(in, repo, it, row, hs, base)
-		if a.Kind == KindRepost {
-			// Rule 14a: the run stays open, so the repost frees nothing and the item starts nothing.
-			out = append(out, planned{Action: a})
-			closes = false
-		}
-		if !isPush(row) && newRunCtx(in, repo, it, row, base).done() {
-			// The session is Done: apply stores the done event, once per run. Also on the tick
-			// that closes the run, the first that may see Done, and before the close, so the
-			// event never lies after the run's end; a close the brake withdraws keeps it. A
-			// push row runs no session.
-			nd := base
-			nd.Kind, nd.RunID = KindNoteDone, row.ID
-			out = append(out, planned{Action: nd})
-		}
-		if closes {
-			// The close carries its run's node and profile, and frees its slot unless it is the
-			// fix-pr close of rule 13, whose start inherits that slot (holdsSlot), or the close
-			// of a push row, which CountRun never counted.
-			p := planned{Action: a, node: row.Node, software: row.Profile == ProfileSoftware}
-			p.frees = f == nil && !isPush(row) && freesSlot(a)
-			if f != nil {
-				fix, fixRow = f, row
-				p.fixReason, p.fixReasonArg = f.reason, f.arg
-				p.fixBlocked = len(activeBlockers(it)) > 0
-			}
-			out = append(out, p)
-		}
-		free = free && closes
-	}
+	out, closedAll, fix, fixRow := c.settleOpenRuns(in, out)
+	free = free && closedAll
 	for _, a := range repair(repo.History, it, base) {
 		out = append(out, planned{Action: a})
 	}
@@ -472,32 +468,7 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	}
 	switch it.Status {
 	case statusController:
-		if fix != nil && fix.merge {
-			// mergeReady already held the merge back for an active blocker.
-			out = append(out, c.mergePush(fix.pr, 1, c.now))
-		} else if c.needsHuman() {
-			// A human owns the issue: no run starts, also no fix-pr start (settleUnstartedFixPR
-			// then hands the closing run back). Without that return the issue only moves to To
-			// do; its label stays. An open run never gets here: free is false for it.
-			if fix == nil {
-				out = append(out, planned{Action: c.board(KindToDo)})
-			}
-		} else if fix != nil && !c.active() {
-			a := c.fresh(triggerFixPR, fix.key, cmdFixPR+" "+strconv.Itoa(fix.pr.Number), fix.pr.HeadRef)
-			a.Reason, a.ReasonArg = fix.reason, fix.arg
-			p := c.planned(a, c.now)
-			// The start replaces fixRow, which closes in this tick and still counts in the
-			// brake: on its node and its profile the start takes no new slot. A push row
-			// counts for no slot, so its fix-pr start takes a new one.
-			p.holdsSlot = p.Kind == KindStart && !isPush(fixRow) && p.node == fixRow.Node &&
-				p.software == (fixRow.Profile == ProfileSoftware)
-			out = append(out, p)
-		} else if slices.ContainsFunc(out, func(p planned) bool { return p.Kind == KindReturn }) {
-			// A close of this tick gives the issue back already (a closed PR, rule 11): next would
-			// read the same turn again, and one PR must not give two Returneds in one tick.
-		} else if p, ok := c.next(); ok {
-			out = append(out, p)
-		}
+		out = c.controllerRule(out, fix, fixRow)
 	case statusOnHold:
 		// The remnant of the old parking: unparked as before, never set again.
 		if c.ownParked() && !c.active() {
@@ -505,6 +476,109 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 		}
 	}
 	return out
+}
+
+// settleOpenRuns settles every open run row of the item and appends its actions to out. It
+// reports whether all of them close, and the fix-pr start with the row it replaces.
+func (c issueCtx) settleOpenRuns(in Input, out []planned) (_ []planned, closedAll bool, fix *fixPRStart, fixRow runs.Row) {
+	closedAll = true
+	for _, row := range c.repo.History {
+		if !row.Open || row.Issue != c.it.Issue {
+			continue
+		}
+		var closes bool
+		var f *fixPRStart
+		out, closes, f = c.settleRow(in, row, out)
+		if closes && f != nil {
+			fix, fixRow = f, row
+		}
+		closedAll = closedAll && closes
+	}
+	return out, closedAll, fix, fixRow
+}
+
+// settleRow settles one open run row (rule 14a repost, the done note, the close) and appends its
+// actions to out. It reports whether the row closes and the fix-pr start the close stands for.
+func (c issueCtx) settleRow(in Input, row runs.Row, out []planned) ([]planned, bool, *fixPRStart) {
+	repo, it, hs, base := c.repo, c.it, c.hs, c.base
+	a, closes, f := settle(in, repo, it, row, hs, base)
+	if a.Kind == KindRepost {
+		// Rule 14a: the run stays open, so the repost frees nothing and the item starts nothing.
+		out = append(out, planned{Action: a})
+		closes = false
+	}
+	if !isPush(row) && newRunCtx(in, repo, it, row, base).done() {
+		// The session is Done: apply stores the done event, once per run. Also on the tick
+		// that closes the run, the first that may see Done, and before the close, so the
+		// event never lies after the run's end; a close the brake withdraws keeps it. A
+		// push row runs no session.
+		nd := base
+		nd.Kind, nd.RunID = KindNoteDone, row.ID
+		out = append(out, planned{Action: nd})
+	}
+	if closes {
+		// The close carries its run's node and profile, and frees its slot unless it is the
+		// fix-pr close of rule 13, whose start inherits that slot (holdsSlot), or the close
+		// of a push row, which CountRun never counted.
+		p := planned{Action: a, node: row.Node, software: row.Profile == ProfileSoftware}
+		p.frees = f == nil && !isPush(row) && freesSlot(a)
+		if f != nil {
+			p.fixReason, p.fixReasonArg = f.reason, f.arg
+			p.fixBlocked = len(activeBlockers(it)) > 0
+		}
+		out = append(out, p)
+	}
+	return out, closes, f
+}
+
+// controllerRule appends the start, merge or move of a free Controller item whose runs all close.
+func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row) []planned {
+	if fix != nil && fix.merge {
+		// mergeReady already held the merge back for an active blocker.
+		return append(out, c.mergePush(fix.pr, 1, c.now))
+	}
+	if c.needsHuman() {
+		// A human owns the issue: no run starts, also no fix-pr start (settleUnstartedFixPR
+		// then hands the closing run back). Without that return the issue only moves to To
+		// do; its label stays. An open run never gets here: free is false for it.
+		if fix == nil {
+			out = append(out, planned{Action: c.board(KindToDo)})
+		}
+		return out
+	}
+	if fix != nil && !c.active() {
+		return append(out, c.fixPRStartPlanned(fix, fixRow))
+	}
+	if slices.ContainsFunc(out, func(p planned) bool {
+		return p.Kind == KindReturn || p.Kind == KindHandsQuestion || p.Kind == KindFinishInvestigated
+	}) {
+		// A close of this tick gives the issue back already (a closed PR, rule 11, an
+		// investigation's verdict): next would read the same turn again, and one PR must not
+		// give two Returneds in one tick.
+		return out
+	}
+	if p, ok := c.next(); ok {
+		out = append(out, p)
+	}
+	return out
+}
+
+// fixPRStartPlanned is the fix-pr start that replaces fixRow, which closes in this tick.
+func (c issueCtx) fixPRStartPlanned(fix *fixPRStart, fixRow runs.Row) planned {
+	a := c.fresh(triggerFixPR, fix.key, cmdFixPR+" "+strconv.Itoa(fix.pr.Number), fix.pr.HeadRef)
+	a.Reason, a.ReasonArg = fix.reason, fix.arg
+	a.Cause = causeOf(fix.reason, fix.arg)
+	// A fix-pr start whose run row is still open in history (fixRow) shows there as the
+	// handoff that closes in this tick; a fixRow of another command drops out of the filter.
+	a.Prompt = fixPRPrompt(a.Command, c.it.Issue, c.repo.Language, a.Cause,
+		earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
+	p := c.planned(a, c.now)
+	// The start replaces fixRow, which closes in this tick and still counts in the
+	// brake: on its node and its profile the start takes no new slot. A push row
+	// counts for no slot, so its fix-pr start takes a new one.
+	p.holdsSlot = p.Kind == KindStart && !isPush(fixRow) && p.node == fixRow.Node &&
+		p.software == (fixRow.Profile == ProfileSoftware)
+	return p
 }
 
 // unparkToDo is the unpark of an open To do item the tick parked itself (its last protocol
@@ -602,10 +676,50 @@ func orphan(history []runs.Row, hs []parsed, base Action) (Action, bool) {
 // run's own Returned (posted by an earlier tick whose stop failed); after those the measurement rules of runCtx.outcome. Every action it
 // returns closes row, except a KindRepost (rule 14a): decideIssue keeps the row open for that.
 // The third result, only from fixPR, is the fix-pr start the close stands
-// for; settle starts nothing itself.
+// for; settle starts nothing itself. An investigation run (trigger investigate) skips all of that
+// but its own Returned: it closes by investigateOutcome.
 func settle(in Input, repo RepoInput, it Item, row runs.Row, hs []parsed, base Action) (Action, bool, *fixPRStart) {
-	var done, question, returned, pushReturned, repaired bool
-	var handoff, asked *parsed
+	sc := scanRun(repo, row, hs)
+	c := newRunCtx(in, repo, it, row, base)
+	c.handoff = sc.handoff != nil
+	if row.Trigger == triggerInvestigate {
+		// An investigation run has its own close (spec §B3): before the Handoff rule below, which
+		// would close it without the measure.
+		if sc.returned {
+			return c.closedReturned(), true, nil
+		}
+		c.investigated = sc.investigated
+		a, ok := c.investigateOutcome()
+		return a, ok, nil
+	}
+	switch {
+	case sc.done:
+		return c.closed(runs.Done), true, nil
+	case sc.handoff != nil && !endsChain(repo, it.Issue, sc.handoff.Header):
+		return c.closed(runs.Handoff), true, nil
+	case sc.question:
+		a := c.closed(runs.Question)
+		a.EventRef, a.EventAt = strconv.FormatInt(sc.asked.Comment.ID, 10), sc.asked.Time
+		return a, true, nil
+	case sc.repaired:
+		return c.closed(runs.Handoff), true, nil
+	case sc.pushReturned:
+		return c.closed(runs.Returned), true, nil
+	case sc.returned:
+		return c.closedReturned(), true, nil
+	}
+	return c.outcome()
+}
+
+// runScan is what the protocol comments from the start of one run row say (settle).
+type runScan struct {
+	done, question, returned, pushReturned, repaired bool
+	handoff, asked, investigated                     *parsed
+}
+
+// scanRun reads the protocol comments hs from the start of row on.
+func scanRun(repo RepoInput, row runs.Row, hs []parsed) runScan {
+	var sc runScan
 	for i, p := range hs {
 		if p.Time.Before(row.StartedAt) {
 			continue
@@ -613,52 +727,49 @@ func settle(in Input, repo RepoInput, it Item, row runs.Row, hs []parsed, base A
 		ofRun := p.Header.Session != "" && p.Header.Session == row.SessionID
 		switch p.Header.Kind {
 		case protocol.KindDone:
-			done = done || ofRun
+			sc.done = sc.done || ofRun
 		case protocol.KindQuestion:
-			// A push row has no session; the pusher's own Vraag carries none and a sha.
-			if ofRun || isPush(row) && pusherQuestion(p.Header) {
-				question = true
-				if asked == nil {
-					asked = &hs[i]
-				}
-			}
+			sc.noteQuestion(row, p, ofRun, &hs[i])
 		case protocol.KindReturned:
-			returned = returned || ofRun
+			sc.returned = sc.returned || ofRun
 			// A push row has no session; the pusher's own Returned carries none either.
-			pushReturned = pushReturned || isPush(row) && p.Header.Session == ""
+			sc.pushReturned = sc.pushReturned || isPush(row) && p.Header.Session == ""
 		case protocol.KindRepair:
 			// The pusher's own Herstel: no session, and only the token's own login counts.
-			repaired = repaired || isPush(row) && pusherRepair(p.Header) && p.Comment.Author == repo.Snapshot.TokenLogin
+			sc.repaired = sc.repaired || isPush(row) && pusherRepair(p.Header) && p.Comment.Author == repo.Snapshot.TokenLogin
 		case protocol.KindHandoff:
-			handoff = &hs[i]
+			sc.handoff = &hs[i]
+		case protocol.KindInvestigated:
+			if ofRun && sc.investigated == nil {
+				sc.investigated = &hs[i]
+			}
 		}
 	}
-	c := newRunCtx(in, repo, it, row, base)
-	c.handoff = handoff != nil
-	switch {
-	case done:
-		return c.closed(runs.Done), true, nil
-	case handoff != nil && !endsChain(repo, it.Issue, handoff.Header):
-		return c.closed(runs.Handoff), true, nil
-	case question:
-		a := c.closed(runs.Question)
-		a.EventRef, a.EventAt = strconv.FormatInt(asked.Comment.ID, 10), asked.Time
-		return a, true, nil
-	case repaired:
-		return c.closed(runs.Handoff), true, nil
-	case pushReturned:
-		return c.closed(runs.Returned), true, nil
-	case returned:
-		a := c.closed(runs.Returned)
-		if c.open.WorkplaceSession == "" {
-			a.Discard = true
-		} else {
-			// A gone workspace has no session to stop: Stop would fail every tick.
-			a.Stop = !c.done() && !c.state.Gone
+	return sc
+}
+
+// noteQuestion records a Question comment p (at) of row.
+func (sc *runScan) noteQuestion(row runs.Row, p parsed, ofRun bool, at *parsed) {
+	// A push row has no session; the pusher's own Vraag carries none and a sha.
+	if ofRun || isPush(row) && pusherQuestion(p.Header) {
+		sc.question = true
+		if sc.asked == nil {
+			sc.asked = at
 		}
-		return a, true, nil
 	}
-	return c.outcome()
+}
+
+// closedReturned closes a run on its own Returned, which an earlier tick posted when its stop or
+// close failed: a run the workplace never adopted is forgotten, any other stopped.
+func (c runCtx) closedReturned() Action {
+	a := c.closed(runs.Returned)
+	if c.open.WorkplaceSession == "" {
+		a.Discard = true
+	} else {
+		// A gone workspace has no session to stop: Stop would fail every tick.
+		a.Stop = !c.done() && !c.state.Gone
+	}
+	return a
 }
 
 // fixPRStart is the fix-pr start settle hands to decideIssue: the own PR, its trigger key, and
@@ -672,20 +783,23 @@ type fixPRStart struct {
 
 // runCtx is what the measurement rules of one open run read.
 type runCtx struct {
-	in         Input
-	it         Item
-	row        runs.Row
-	base       Action
-	open       runs.OpenRun // the snapshot's open run of row; zero when it has none
-	state      RunState
-	measured   bool // the run is in RepoInput.Runs
-	stand      workplace.Stand
-	hasStand   bool
-	handoff    bool          // a Handoff stands from row's start on
-	markers    []park.Marker // the repo's resume markers
-	unreadable []string      // sessions with a marker file that does not read
-	history    []runs.Row    // the repo's runs, open and closed
-	trunk      string        // the repo's default branch
+	in       Input
+	it       Item
+	row      runs.Row
+	base     Action
+	open     runs.OpenRun // the snapshot's open run of row; zero when it has none
+	state    RunState
+	measured bool // the run is in RepoInput.Runs
+	stand    workplace.Stand
+	hasStand bool
+	handoff  bool // a Handoff stands from row's start on
+	// investigated is the first 🤖 Investigated of row's session from its start on, nil when none:
+	// only settle sets it, for an investigation run.
+	investigated *parsed
+	markers      []park.Marker // the repo's resume markers
+	unreadable   []string      // sessions with a marker file that does not read
+	history      []runs.Row    // the repo's runs, open and closed
+	trunk        string        // the repo's default branch
 	// pushTimeout is RepoInput.PushTimeout: how long a push row may stay open before it pushed.
 	pushTimeout time.Duration
 	// workflowPush is RepoInput.WorkflowPush: the pusher, also the merge pusher, is configured.
@@ -836,20 +950,57 @@ func (c runCtx) closed(o runs.Outcome) Action {
 }
 
 // returned hands the issue back and closes row; the session footer is row's, so a later tick
-// recognises the Returned as the run's own. A read transcript adds its last text as Detail and
-// its link as TranscriptURL. The text counts only from row's start on: a resumed run shares its session and
-// transcript with an earlier run, whose last text is not this run's. The link only for a run on
-// this host: an agentsview here indexes only this host's volume.
+// recognises the Returned as the run's own. A row with a session is a RunReturn and gets its
+// Detail parts from detailParts (last text, last tool and permission count only from row's start
+// on: a resumed run shares its session and transcript with an earlier run). A read transcript adds
+// its link as TranscriptURL, only for a run on this host: an agentsview here indexes only this
+// host's volume.
 func (c runCtx) returned(reason, arg string) Action {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.Reason, a.ReasonArg = KindReturn, c.row.ID, c.row.SessionID, reason, arg
+	a.RunReturn = c.row.SessionID != ""
+	if a.RunReturn {
+		a.Detail = c.detailParts()
+	}
 	if t := c.state.Transcript; t != nil {
-		if t.LastText != "" && !t.LastTextAt.Before(c.row.StartedAt) {
-			a.Detail = lastTextDetail(t.LastText)
-		}
 		if c.in.TranscriptURL != "" && c.row.Node == "" && workplace.SafeSession.MatchString(c.row.SessionID) {
 			a.TranscriptURL = strings.ReplaceAll(c.in.TranscriptURL, "{session}", c.row.SessionID)
 		}
+	}
+	return a
+}
+
+// detailParts is the structured detail of a return of a run with a session: the last text and
+// last tool of this run (not of an earlier run that shares the transcript), the permission prompt
+// it waits on, and what could not be read. Every part is flattened and capped per field.
+func (c runCtx) detailParts() Detail {
+	d := Detail{Gone: c.state.Gone}
+	t := c.state.Transcript
+	if t == nil || c.state.TranscriptUnmeasurable {
+		d.TextUnreadable = true
+	} else {
+		if t.LastText != "" && !t.LastTextAt.Before(c.row.StartedAt) {
+			d.LastText = lastTextDetail(t.LastText)
+		}
+		if t.LastTool != "" && !t.LastToolAt.Before(c.row.StartedAt) {
+			d.LastTool = oneLine(t.LastTool, detailFieldRunes)
+		}
+	}
+	if p := c.state.Permission; p != nil && !p.At.Before(c.row.StartedAt) {
+		d.Permission = oneLine(p.Tool+" — "+p.Path, detailFieldRunes)
+	}
+	return d
+}
+
+// handsQuestion asks a human for one action instead of handing the issue back: the open run (if
+// any) closes as a question. With restart "" the session of the run is resumable and stands in
+// the Question; else restart is the trigger key that begins again, and the Question carries no
+// session.
+func (c runCtx) handsQuestion(reason, arg, restart string) Action {
+	a := c.base
+	a.Kind, a.RunID, a.Reason, a.ReasonArg, a.Restart = KindHandsQuestion, c.row.ID, reason, arg, restart
+	if restart == "" {
+		a.SessionID = c.row.SessionID
 	}
 	return a
 }
@@ -937,7 +1088,7 @@ func (c runCtx) mergeByPusher(pr forge.PR) (Action, bool, *fixPRStart) {
 	key := mergeKey(pr.Number, pr.HeadSHA)
 	switch {
 	case !c.workflowPush:
-		return c.returned("reason_pusher_off", ""), true, nil
+		return c.handsQuestion("reason_pusher_off", "", key), true, nil
 	case spentKey(c.history, key):
 		return c.returned("reason_merge_failed", key), true, nil
 	}
@@ -1011,9 +1162,17 @@ func (c runCtx) prClosed() (Action, bool) {
 }
 
 func (c runCtx) prDraft() (Action, bool) {
-	a := c.returned("reason_pr_draft", "")
+	var draft int
+	found := c.anyPR(func(pr forge.PR) bool {
+		if pr.State == "OPEN" && pr.Draft {
+			draft = pr.Number
+			return true
+		}
+		return false
+	})
+	a := c.handsQuestion("reason_pr_draft", "#"+strconv.Itoa(draft), "")
 	a.Stop = !c.done()
-	return a, c.anyPR(func(pr forge.PR) bool { return pr.State == "OPEN" && pr.Draft })
+	return a, found
 }
 
 // fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run; the
@@ -1035,7 +1194,7 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 			key := fixPRKey(pr.Number, pr.HeadSHA)
 			switch {
 			case fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
-				return c.returned(reason+"_ceiling", ""), true, nil
+				return c.withRoborev(c.returned(reason+"_ceiling", ""), reason, pr), true, nil
 			case spentKey(c.history, key):
 				return c.returned(reason, arg), true, nil
 			}
@@ -1054,6 +1213,21 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return c.returned("reason_pr_conflict", ""), true, nil
 	}
 	return Action{}, false, nil
+}
+
+// withRoborev adds the recurring roborev findings of pr to a, for the ceiling of the roborev
+// cause only; a push row (no session, no RunReturn) gets nothing else. A PR whose review comment
+// is not recognised, or rounds that cannot be read, give Detail.RoborevUnreadable.
+func (c runCtx) withRoborev(a Action, reason string, pr forge.PR) Action {
+	if reason != "reason_pr_roborev" {
+		return a
+	}
+	lines, unreadable := repeatedFindings(pr.RoborevRounds, c.base.Language)
+	a.Detail.RoborevUnreadable = unreadable || pr.RoborevUnreadable
+	if !a.Detail.RoborevUnreadable {
+		a.Detail.Roborev = lines
+	}
+	return a
 }
 
 // fixCause is the cause of a fix-pr run on pr as a headings key with its argument; the key plus
@@ -1192,13 +1366,17 @@ func (c runCtx) uncertain() (Action, bool) {
 	return a, true
 }
 
-// permission hands back a run whose prompt has waited max_wait. The session keeps waiting.
+// permission asks a human for an allow rule for the prompt that has waited max_wait; the session
+// stops, so no second process runs on it.
 func (c runCtx) permission() (Action, bool) {
 	p := c.pendingPermission()
 	if c.maxWait() <= 0 || p == nil || c.in.Now.Sub(p.At) < c.maxWait() {
 		return Action{}, false
 	}
-	return c.returned("reason_permission", "`"+p.Tool+"` `"+p.Path+"`"), true
+	// The human sets an allow rule and answers: the session must not wait at its prompt meanwhile.
+	a := c.handsQuestion("reason_permission", "`"+p.Tool+"` `"+p.Path+"`", "")
+	a.Stop = true
+	return a, true
 }
 
 // pendingPermission is the run's permission prompt while it waits for an answer, else nil:
@@ -1371,10 +1549,10 @@ func repair(history []runs.Row, it Item, base Action) []Action {
 }
 
 // triggerComment returns the comment id of a handoff:<id>, answer:<id>, repair:<id>, push:<id>,
-// pushanswer:<id> or pushed:<id> trigger key.
+// pushanswer:<id>, pushed:<id> or investigate:<id> trigger key.
 func triggerComment(key string) (int64, bool) {
 	for _, prefix := range []string{"handoff:", "answer:", triggerRepair + ":", triggerPush + ":", triggerPushAnswer + ":",
-		triggerPushed + ":"} {
+		triggerPushed + ":", triggerInvestigate + ":"} {
 		if rest, ok := strings.CutPrefix(key, prefix); ok {
 			id, err := strconv.ParseInt(rest, 10, 64)
 			return id, err == nil
@@ -1419,16 +1597,20 @@ type issueCtx struct {
 	night string
 	// profileNodes is Input.ProfileNodes.
 	profileNodes map[string]string
+	// closes are the runs an action of this tick closes; only awaitInvestigation sets it, to judge
+	// the Returned it is about to post as the next tick will read it.
+	closes map[int64]bool
 }
 
 // next returns the one start, resume, return, finish, defer, park or hold the item gets in this
-// tick: the first rule that gives an action wins. finishReturn comes right after retry: the
-// first refused launch of a trigger posts a Returned but waits for its second attempt.
+// tick: the first rule that gives an action wins. investigate comes right after retry: the first
+// refused launch of a trigger posts a Returned but waits for its second attempt, and an
+// investigation decides a Returned that meets §B1 before finishReturn could give it back.
 // pushedByHand comes right before answer and leaves an answered Vraag to it. repair
 // comes right after answer: a pusher's Herstel is a turn, like a Question. idle comes last: it
 // marks or gives back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
-	for _, rule := range []func() (planned, bool){c.retry, c.finishReturn, c.usageResume, c.parkMarkerGone, c.pushedByHand,
+	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
 		c.answer, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
@@ -1487,7 +1669,8 @@ func (c issueCtx) finishReturn() (planned, bool) {
 	if last == nil || last.Header.Kind != protocol.KindReturned || last.Comment.Author != c.repo.Snapshot.TokenLogin {
 		return planned{}, false
 	}
-	if hasOpenRun(c.repo.History, c.it.Issue) {
+	if hasOpenRun(c.repo.History, c.it.Issue) || c.investigable(last) {
+		// A Returned that meets §B1 waits for its investigation (investigate), not for a label.
 		return planned{}, false
 	}
 	// blocked_issue alone is the label of a rule-13 Returned whose board write failed: it
@@ -1527,14 +1710,14 @@ func (c issueCtx) secondAttempt(row runs.Row) planned {
 		a.Kind, a.SessionID = KindResume, row.SessionID
 	}
 	a.Trigger, a.TriggerKey, a.Attempt = row.Trigger, row.TriggerKey, 2
-	a.Command, a.Prompt, a.Branch = row.Command, row.Prompt, row.Branch
-	handoff := strings.HasPrefix(row.TriggerKey, triggerHandoff+":")
+	a.Command, a.Prompt, a.Branch, a.Cause = row.Command, row.Prompt, row.Branch, row.Cause
+	handoff := row.Trigger == triggerHandoff
 	if handoff {
 		fields := strings.Fields(row.Command)
 		a.Native = len(fields) > 0 && fields[0] == cmdInteractive
 	}
 	at := c.it.ItemUpdatedAt
-	if id, ok := triggerComment(row.TriggerKey); ok {
+	if id, ok := c.triggerHandoffComment(row); ok {
 		a.CommentID = id
 		if com, found := c.comment(id); found {
 			at = parseTime(com.CreatedAt)
@@ -1544,6 +1727,25 @@ func (c issueCtx) secondAttempt(row runs.Row) planned {
 		}
 	}
 	return c.planned(a, at)
+}
+
+// triggerHandoffComment is the comment a row's trigger names. A start of the answer to a hands
+// Question has the answer's key: the Handoff is then the restart of the Question before it.
+func (c issueCtx) triggerHandoffComment(row runs.Row) (int64, bool) {
+	id, ok := triggerComment(row.TriggerKey)
+	if !ok || row.Trigger != triggerHandoff || !strings.HasPrefix(row.TriggerKey, triggerAnswer+":") {
+		return id, ok
+	}
+	var restart string
+	for _, p := range c.hs {
+		if p.Comment.ID < id && p.Header.Kind == protocol.KindQuestion && p.Header.Fields["restart"] != "" {
+			restart = p.Header.Fields["restart"]
+		}
+	}
+	if !strings.HasPrefix(restart, "handoff:") {
+		return id, ok
+	}
+	return triggerComment(restart)
 }
 
 // handoffSkip judges the handoff in com again for its skip key, "" when it does not read.
@@ -1661,7 +1863,7 @@ func (c issueCtx) pushAgain(row runs.Row) (planned, bool) {
 		case c.pushReturned(row):
 			return planned{}, false
 		case !c.repo.WorkflowPush:
-			return c.returned("reason_pusher_off", ""), true
+			return c.handsQuestion("reason_pusher_off", "", row.TriggerKey), true
 		}
 		return c.returned("reason_start_failed", row.Reason), true
 	}
@@ -1675,7 +1877,7 @@ func (c issueCtx) pushAgain(row runs.Row) (planned, bool) {
 	case c.pushReturned(row):
 		return planned{}, false
 	case ok:
-		return c.returned("reason_pusher_off", pushCommand(t.worktree)), true
+		return c.handsQuestion("reason_pusher_off", pushCommand(t.worktree), row.TriggerKey), true
 	}
 	return c.returned("reason_start_failed", row.Reason), true
 }
@@ -1706,11 +1908,15 @@ func (c issueCtx) pushStartFailed(row runs.Row) (Action, bool) {
 	return a, true
 }
 
-// pushReturned reports whether a Returned without a session stands from row's start on: a push
-// row has no session to tell its own Returned by.
+// pushReturned reports whether a Returned, or a hands Question of the controller (reason field),
+// without a session stands from row's start on: a push row has no session to tell its own by.
 func (c issueCtx) pushReturned(row runs.Row) bool {
 	return slices.ContainsFunc(c.hs, func(p parsed) bool {
-		return p.Header.Kind == protocol.KindReturned && p.Header.Session == "" && !p.Time.Before(row.StartedAt)
+		if p.Header.Session != "" || p.Time.Before(row.StartedAt) {
+			return false
+		}
+		return p.Header.Kind == protocol.KindReturned ||
+			p.Header.Kind == protocol.KindQuestion && p.Header.Fields["reason"] != ""
 	})
 }
 
@@ -1735,7 +1941,7 @@ func (c issueCtx) usageResume() (planned, bool) {
 		}
 		a := c.base
 		a.Kind, a.Mode, a.Trigger, a.TriggerKey, a.Attempt = KindResume, modeResume, triggerUsage, m.Key(), 1
-		a.SessionID, a.Command, a.Branch = m.SessionID, run.Command, run.Branch
+		a.SessionID, a.Command, a.Branch, a.Cause = m.SessionID, run.Command, run.Branch, run.Cause
 		a.Prompt = protocol.Heading("prompt_usage_resume", c.repo.Language)
 		return c.planned(a, at), true
 	}
@@ -1802,6 +2008,16 @@ func (c issueCtx) answer() (planned, bool) {
 	if !ok {
 		return planned{}, false
 	}
+	if reason := q.Header.Fields["reason"]; reason != "" {
+		// A Vraag of the controller (a hands Question). "geef terug" ends it with the original
+		// reason, by a human's own choice: no investigation follows. Any other answer is "done".
+		if isGiveBack(ans.Body, protocol.Heading("choice_give_back", c.repo.Language)) {
+			return c.returned(reason, ""), true
+		}
+		if q.Header.Session == "" {
+			return c.answerToController(q, ans)
+		}
+	}
 	if q.Header.Session == "" {
 		// A Vraag without a session that carries a sha is the pusher's. It reads the last answer,
 		// not the first: a `push` after an answer that settled nothing still counts.
@@ -1831,6 +2047,172 @@ func (c issueCtx) answer() (planned, bool) {
 	}
 	a.Prompt = protocol.AnswerPrompt(q.Comment.Body, ans.Body, ref)
 	return c.planned(a, parseTime(ans.CreatedAt)), true
+}
+
+// isGiveBack reports whether answer chooses option b of a hands Question: the letter b or the
+// text of the option (optionB), whatever the case or the whitespace.
+func isGiveBack(answer, optionB string) bool {
+	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	a := norm(answer)
+	return a == "b" || a != "" && a == norm(optionB)
+}
+
+// answerToController acts on the answer "done" to a hands Question of the controller without a
+// session: the action its restart key names begins again, rebuilt from the comment, the PR or the
+// run row of that key. A start runs under answer:<answer id>; a push keeps the key of its target
+// (the pusher reads the target from it), as attempt 1 when no row claimed it yet and as the next
+// attempt after a row that failed. Restart never carries a command: a command goes through Judge
+// again. A restart that is no trigger key gives reason_answer_no_session; one whose comment, PR or
+// row is gone gives reason_answer_no_run, both once.
+func (c issueCtx) answerToController(q *parsed, ans Comment) (planned, bool) {
+	restart := q.Header.Fields["restart"]
+	key := triggerAnswer + ":" + strconv.FormatInt(ans.ID, 10)
+	if c.spent(key) {
+		return planned{}, false
+	}
+	gone := c.returned("reason_answer_no_run", restart)
+	if !restartKey.MatchString(restart) {
+		return c.returned("reason_answer_no_session", ""), true
+	}
+	at := parseTime(ans.CreatedAt)
+	kind, _, _ := strings.Cut(restart, ":")
+	switch kind {
+	case "handoff":
+		return c.answerHandoff(restart, key, gone)
+	case triggerPushAnswer:
+		return c.answerPushAnswer(restart, ans, gone)
+	case triggerMerge:
+		return c.answerMerge(restart, at, gone)
+	case triggerPush, triggerPushed:
+		return c.pushRestart(restart, ans, gone)
+	}
+	return c.answerRow(restart, key, at, gone)
+}
+
+// answerHandoff restarts the Handoff of the restart key: judged again, under start key key.
+func (c issueCtx) answerHandoff(restart, key string, gone planned) (planned, bool) {
+	id, ok := triggerComment(restart)
+	i := slices.IndexFunc(c.hs, func(p parsed) bool { return p.Comment.ID == id && p.Header.Kind == protocol.KindHandoff })
+	if !ok || i < 0 {
+		return gone, true
+	}
+	// A push of the Handoff keeps its own key: the pusher reads its target from push:<id>.
+	pushKey := triggerPush + ":" + strconv.FormatInt(id, 10)
+	if c.spent(pushKey) {
+		return planned{}, false
+	}
+	return c.judgeHandoff(&c.hs[i], restart, key, pushKey)
+}
+
+// answerPushAnswer restarts a pushanswer key: the push again, or the pusher's Vraag answered again.
+func (c issueCtx) answerPushAnswer(restart string, ans Comment, gone planned) (planned, bool) {
+	id, ok := triggerComment(restart)
+	first, found := c.comment(id)
+	if !ok || !found {
+		return gone, true
+	}
+	if c.spent(restart) {
+		// A pushanswer row failed to start: the push of that key again.
+		return c.pushRestart(restart, ans, gone)
+	}
+	var pq *parsed
+	for i := range c.hs {
+		if c.hs[i].Comment.ID < id && pusherQuestion(c.hs[i].Header) {
+			pq = &c.hs[i]
+		}
+	}
+	if pq == nil {
+		return gone, true
+	}
+	p, ok := c.pushAnswer(pq, first)
+	if !ok {
+		return gone, true
+	}
+	return p, true
+}
+
+// answerMerge restarts the merge pusher of a merge key, at most twice.
+func (c issueCtx) answerMerge(restart string, at time.Time, gone planned) (planned, bool) {
+	pr, head, ok := parseMergeKey(restart)
+	i := slices.IndexFunc(c.it.PRs, func(p forge.PR) bool { return ok && p.Number == pr && p.HeadSHA == head })
+	if i < 0 || !validBranch(c.it.PRs[i].HeadRef) {
+		return gone, true
+	}
+	if !c.repo.WorkflowPush {
+		return c.handsQuestion("reason_pusher_off", "", restart), true
+	}
+	n := c.attemptsOf(restart)
+	if n >= 2 || c.startedSince(restart, at) {
+		return planned{}, false
+	}
+	return c.mergePush(c.it.PRs[i], n+1, at), true
+}
+
+// answerRow restarts the claimed action of a run row (own work): the same command, judged again.
+func (c issueCtx) answerRow(restart, key string, at time.Time, gone planned) (planned, bool) {
+	row, found := c.rowOf(restart)
+	if !found {
+		return gone, true
+	}
+	if j := Judge(row.Command, c.it.Issue, "", "", c.repo.Installed); j.Verdict != VerdictStart {
+		return c.returned("reason_not_allowed", row.Command), true
+	}
+	a := c.base
+	a.Kind, a.Mode, a.Trigger, a.TriggerKey, a.Attempt = KindStart, modeStart, row.Trigger, key, 1
+	a.Command, a.Branch, a.Prompt = row.Command, row.Branch, row.Prompt
+	if row.Mode == modeResume && row.SessionID != "" {
+		a.Kind, a.Mode, a.SessionID = KindResume, modeResume, row.SessionID
+	}
+	return c.planned(a, at), true
+}
+
+// pushRestart plans the push of the trigger key restart again after the answer ans: attempt 1
+// when no row claimed the key, the next attempt after a row that failed to start, and nothing
+// once a row of the key started from the answer on (or both attempts are used).
+func (c issueCtx) pushRestart(restart string, ans Comment, gone planned) (planned, bool) {
+	t, ok := c.pushTargetOf(restart)
+	if !ok {
+		return gone, true
+	}
+	if !c.repo.WorkflowPush {
+		return c.handsQuestion("reason_pusher_off", pushCommand(t.worktree), restart), true
+	}
+	n := c.attemptsOf(restart)
+	if n >= 2 || c.startedSince(restart, parseTime(ans.CreatedAt)) {
+		return planned{}, false
+	}
+	a := c.base
+	a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, t.trigger, restart, n+1
+	a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, t.worktree, t.branch, t.comment, t.permit
+	return c.ordered(a, t.at), true
+}
+
+// attemptsOf is the number of run rows of this issue with trigger key key.
+func (c issueCtx) attemptsOf(key string) int {
+	n := 0
+	for _, r := range c.repo.History {
+		if r.Issue == c.it.Issue && r.TriggerKey == key {
+			n++
+		}
+	}
+	return n
+}
+
+// startedSince reports whether a run row of key started at or after t: the answer already acted.
+func (c issueCtx) startedSince(key string, t time.Time) bool {
+	return slices.ContainsFunc(c.repo.History, func(r runs.Row) bool {
+		return r.Issue == c.it.Issue && r.TriggerKey == key && !r.StartedAt.Before(t)
+	})
+}
+
+// rowOf is the last run row of this issue with trigger key key.
+func (c issueCtx) rowOf(key string) (runs.Row, bool) {
+	for i := len(c.repo.History) - 1; i >= 0; i-- {
+		if r := c.repo.History[i]; r.Issue == c.it.Issue && r.TriggerKey == key {
+			return r, true
+		}
+	}
+	return runs.Row{}, false
 }
 
 // answerTo returns the first comment after the one with id that can answer it: no 🚀, no
@@ -2078,6 +2460,13 @@ func (c issueCtx) handoff() (planned, bool) {
 	if c.spent(key) || c.spent(pushKey) {
 		return planned{}, false
 	}
+	return c.judgeHandoff(p, key, key, pushKey)
+}
+
+// judgeHandoff judges the Handoff p and acts on it. restart is the handoff key a hands Question
+// of it carries; startKey and pushKey are the trigger keys of the start and of the push it plans:
+// the handoff's own keys on the first look, answer:<id> when the human answered a hands Question.
+func (c issueCtx) judgeHandoff(p *parsed, restart, startKey, pushKey string) (planned, bool) {
 	ho, err := protocol.ParseHandoff(p.Header)
 	if err != nil {
 		return c.returned("reason_bad_handoff", strings.TrimPrefix(err.Error(), protocol.ErrHandoff.Error()+": ")), true
@@ -2086,52 +2475,11 @@ func (c issueCtx) handoff() (planned, bool) {
 		return c.returned("reason_not_allowed", ho.Next), true
 	}
 	j, skip := judgeHandoff(c.repo, c.it.Issue, ho)
-	switch j.Verdict {
-	case VerdictEnd:
-		if c.awaitsPR(p.Time) {
-			return planned{}, false
-		}
-		if pr, ok := c.closedUnmerged(p.Time); ok {
-			return c.returned("reason_pr_closed_unmerged", strconv.Itoa(pr.Number)), true
-		}
-		// The end command closes this issue; its argument never comes from the comment.
-		j.Command = cmdClose + " " + strconv.Itoa(c.it.Issue)
-	case VerdictBrainstorm:
-		return c.returned("reason_needs_brainstorm", ""), true
-	case VerdictInteractive:
-		return c.returned("reason_interactive", ""), true
-	case VerdictRejected:
-		if fields := strings.Fields(ho.Next); len(fields) > 0 && fields[0] == cmdPush {
-			return c.returned("reason_bad_handoff", j.Arg), true
-		}
-		return c.returned("reason_not_allowed", j.Arg), true
-	case VerdictSkillMissing:
-		return c.returned("reason_skill_missing", j.Arg), true
-	case VerdictPush:
-		if reason := c.pushRefused(p.Header.Session); reason != "" {
-			return c.returned(reason, pushCommand(ho.Worktree)), true
-		}
+	if pl, ok, done := c.handoffVerdict(p, ho, &j, restart); done {
+		return pl, ok
 	}
-	if !validBranch(ho.Branch) {
-		return c.returned("reason_bad_handoff", "branch "+ho.Branch), true
-	}
-	if j.Verdict == VerdictPush && ho.Branch == c.repo.DefaultBranch {
-		// The pusher pushes the branch of the work, never the default branch.
-		return c.returned("reason_bad_handoff", "branch "+ho.Branch), true
-	}
-	if ho.When == "night" && !InNight(c.night, c.now) {
-		return c.deferred("night"), true
-	}
-	if !SpecPhase(j.Command) && c.active() {
-		if c.ownParked() {
-			return planned{Action: c.board(KindHold)}, true
-		}
-		a := c.board(KindPark)
-		a.Blockers = c.activeBlockers()
-		return planned{Action: a}, true
-	}
-	if Executing(j.Command) && c.repeatsHandoff(p) {
-		return c.returned("reason_repeat_handoff", ""), true
+	if pl, ok, done := c.handoffGuards(p, ho, j); done {
+		return pl, ok
 	}
 	if j.Verdict == VerdictPush {
 		return c.push(p, ho, pushKey), true
@@ -2140,9 +2488,71 @@ func (c issueCtx) handoff() (planned, bool) {
 	if branch == c.repo.DefaultBranch {
 		branch = c.issueBranch()
 	}
-	a := c.fresh(triggerHandoff, key, j.Command, branch)
+	a := c.fresh(triggerHandoff, startKey, j.Command, branch)
 	a.CommentID, a.Native, a.Skip = p.Comment.ID, j.Native, skip
 	return c.planned(a, p.Time), true
+}
+
+// handoffVerdict acts on the verdict of the judged Handoff p; done is false when the handoff
+// goes on to the guards (j.Command may then be set).
+func (c issueCtx) handoffVerdict(p *parsed, ho protocol.Handoff, j *Judgement, restart string) (_ planned, ok, done bool) {
+	switch j.Verdict {
+	case VerdictEnd:
+		if c.awaitsPR(p.Time) {
+			return planned{}, false, true
+		}
+		if pr, ok := c.closedUnmerged(p.Time); ok {
+			return c.returned("reason_pr_closed_unmerged", strconv.Itoa(pr.Number)), true, true
+		}
+		// The end command closes this issue; its argument never comes from the comment.
+		j.Command = cmdClose + " " + strconv.Itoa(c.it.Issue)
+	case VerdictBrainstorm:
+		return c.returned("reason_needs_brainstorm", ""), true, true
+	case VerdictInteractive:
+		return c.returned("reason_interactive", ""), true, true
+	case VerdictRejected:
+		if fields := strings.Fields(ho.Next); len(fields) > 0 && fields[0] == cmdPush {
+			return c.returned("reason_bad_handoff", j.Arg), true, true
+		}
+		return c.returned("reason_not_allowed", j.Arg), true, true
+	case VerdictSkillMissing:
+		return c.handsQuestion("reason_skill_missing", j.Arg, restart), true, true
+	case VerdictPush:
+		if reason := c.pushRefused(p.Header.Session); reason != "" {
+			if reason == "reason_pusher_off" {
+				return c.handsQuestion(reason, pushCommand(ho.Worktree), restart), true, true
+			}
+			return c.returned(reason, pushCommand(ho.Worktree)), true, true
+		}
+	}
+	return planned{}, false, false
+}
+
+// handoffGuards holds back or sends back a Handoff whose verdict let it start: a bad branch, the
+// night, an active blocker, a repeated handoff. done is false when none applies.
+func (c issueCtx) handoffGuards(p *parsed, ho protocol.Handoff, j Judgement) (_ planned, ok, done bool) {
+	if !validBranch(ho.Branch) {
+		return c.returned("reason_bad_handoff", "branch "+ho.Branch), true, true
+	}
+	if j.Verdict == VerdictPush && ho.Branch == c.repo.DefaultBranch {
+		// The pusher pushes the branch of the work, never the default branch.
+		return c.returned("reason_bad_handoff", "branch "+ho.Branch), true, true
+	}
+	if ho.When == "night" && !InNight(c.night, c.now) {
+		return c.deferred("night"), true, true
+	}
+	if !SpecPhase(j.Command) && c.active() {
+		if c.ownParked() {
+			return planned{Action: c.board(KindHold)}, true, true
+		}
+		a := c.board(KindPark)
+		a.Blockers = c.activeBlockers()
+		return planned{Action: a}, true, true
+	}
+	if Executing(j.Command) && c.repeatsHandoff(p) {
+		return c.returned("reason_repeat_handoff", ""), true, true
+	}
+	return planned{}, false, false
 }
 
 // repeatsHandoff reports whether the handoff p is the previous Handoff again, word for word,
@@ -2248,7 +2658,7 @@ func (c issueCtx) pushAnswer(q *parsed, ans Comment) (planned, bool) {
 		return planned{}, false
 	}
 	if !c.repo.WorkflowPush {
-		return c.returned("reason_pusher_off", pushCommand(worktree)), true
+		return c.handsQuestion("reason_pusher_off", pushCommand(worktree), key), true
 	}
 	a := c.base
 	a.Trigger, a.TriggerKey, a.Attempt = triggerPushAnswer, key, 1
@@ -2371,6 +2781,14 @@ func (c issueCtx) issueBranch() string {
 		branch += "-" + slug
 	}
 	return branch
+}
+
+// handsQuestion is a 🤖 Question with need: hands in place of a Returned, for an issue without an
+// open run: restart is the trigger key that begins again after the human's answer.
+func (c issueCtx) handsQuestion(reason, arg, restart string) planned {
+	a := c.base
+	a.Kind, a.Reason, a.ReasonArg, a.Restart = KindHandsQuestion, reason, arg, restart
+	return planned{Action: a}
 }
 
 func (c issueCtx) returned(reason, arg string) planned {

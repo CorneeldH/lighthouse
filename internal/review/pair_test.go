@@ -185,13 +185,27 @@ func unescapedPipes(line string) int {
 
 func checkPairStep(t *testing.T, i int, s pairStep, attempt, out, errOut string) {
 	t.Helper()
-	read := func(name string) []byte {
-		data, err := os.ReadFile(filepath.Join(attempt, name))
-		if err != nil {
-			t.Fatalf("step %d: %v", i, err)
-		}
-		return data
+	checkPairFiles(t, i, s, attempt)
+	checkPairStdout(t, i, s, attempt, out)
+	checkPairStderr(t, i, s, errOut)
+	checkPairTable(t, i, s, out)
+	checkPairMerged(t, i, s, attempt)
+}
+
+// readAttempt is the file name in the attempt directory, or the end of step i.
+func readAttempt(t *testing.T, i int, attempt, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(attempt, name))
+	if err != nil {
+		t.Fatalf("step %d: %v", i, err)
 	}
+	return data
+}
+
+// checkPairFiles checks the files, absent and present of step i in the attempt directory.
+func checkPairFiles(t *testing.T, i int, s pairStep, attempt string) {
+	t.Helper()
+	read := func(name string) []byte { return readAttempt(t, i, attempt, name) }
 	for name, want := range s.Files {
 		var text struct {
 			Text *string `json:"text"`
@@ -214,6 +228,11 @@ func checkPairStep(t *testing.T, i int, s pairStep, attempt, out, errOut string)
 			t.Errorf("step %d: %s missing", i, name)
 		}
 	}
+}
+
+// checkPairStdout checks the stdout of step i.
+func checkPairStdout(t *testing.T, i int, s pairStep, attempt, out string) {
+	t.Helper()
 	if s.Stdout != nil && out != *s.Stdout {
 		t.Errorf("step %d: stdout = %q, want %q", i, out, *s.Stdout)
 	}
@@ -235,9 +254,14 @@ func checkPairStep(t *testing.T, i int, s pairStep, attempt, out, errOut string)
 			t.Errorf("step %d: stdout has no line %q", i, w)
 		}
 	}
-	if s.StdoutIsFile != "" && string(read(s.StdoutIsFile)) != out {
+	if s.StdoutIsFile != "" && string(readAttempt(t, i, attempt, s.StdoutIsFile)) != out {
 		t.Errorf("step %d: %s differs from stdout", i, s.StdoutIsFile)
 	}
+}
+
+// checkPairStderr checks the stderr of step i.
+func checkPairStderr(t *testing.T, i int, s pairStep, errOut string) {
+	t.Helper()
 	for _, w := range s.StderrHas {
 		if !strings.Contains(errOut, w) {
 			t.Errorf("step %d: stderr = %q, want it to contain %q", i, errOut, w)
@@ -248,21 +272,26 @@ func checkPairStep(t *testing.T, i int, s pairStep, attempt, out, errOut string)
 			t.Errorf("step %d: stderr = %q, must not contain %q", i, errOut, w)
 		}
 	}
-	checkPairTable(t, i, s, out)
-	if s.Merged != nil {
-		var merged struct {
-			Findings []struct{ Problem, Severity string } `json:"findings"`
-		}
-		if err := json.Unmarshal(read("round-1.json"), &merged); err != nil {
-			t.Fatal(err)
-		}
-		got := [][]string{}
-		for _, f := range merged.Findings {
-			got = append(got, []string{f.Problem, f.Severity})
-		}
-		if !reflect.DeepEqual(got, s.Merged) {
-			t.Errorf("step %d: merged findings = %v, want %v", i, got, s.Merged)
-		}
+}
+
+// checkPairMerged checks the merged findings of round 1 after step i.
+func checkPairMerged(t *testing.T, i int, s pairStep, attempt string) {
+	t.Helper()
+	if s.Merged == nil {
+		return
+	}
+	var merged struct {
+		Findings []struct{ Problem, Severity string } `json:"findings"`
+	}
+	if err := json.Unmarshal(readAttempt(t, i, attempt, "round-1.json"), &merged); err != nil {
+		t.Fatal(err)
+	}
+	got := [][]string{}
+	for _, f := range merged.Findings {
+		got = append(got, []string{f.Problem, f.Severity})
+	}
+	if !reflect.DeepEqual(got, s.Merged) {
+		t.Errorf("step %d: merged findings = %v, want %v", i, got, s.Merged)
 	}
 }
 
@@ -380,5 +409,61 @@ func TestPairMissingAttemptIsExit4(t *testing.T) {
 	code := RunPair("blind", t.TempDir(), func() (string, error) { return t.TempDir(), nil }, deps, &out, &errOut)
 	if code != 4 || !strings.HasPrefix(errOut.String(), "SHADOW-PAIR FAILED: ") || out.Len() != 0 {
 		t.Errorf("RunPair = %d, stdout %q, stderr %q; want 4, nothing, SHADOW-PAIR FAILED: ...", code, out.String(), errOut.String())
+	}
+}
+
+// validateFindings against one schema node: each kind of problem with its exact text, in the
+// order the checks run (required, unknown fields, then per field type, enum and item type).
+func TestValidateFindings(t *testing.T) {
+	var node map[string]any
+	if err := json.Unmarshal([]byte(`{
+		"required": ["status", "findings"],
+		"additionalProperties": false,
+		"properties": {
+			"status": {"type": "string", "enum": ["Clean", "Findings"]},
+			"findings": {"type": "array", "items": {"type": "object"}},
+			"tags": {"type": "array", "items": {"type": "string"}},
+			"meta": {"type": "object"}
+		}
+	}`), &node); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, doc string
+		want      []string
+	}{
+		{"valid", `{"status": "Clean", "findings": [{}], "tags": ["a"], "meta": {}}`, nil},
+		{"no object", `["status"]`, []string{"no object but list"}},
+		{"missing and unknown", `{"extra": 1}`,
+			[]string{"misses 'status'", "misses 'findings'", "unknown field 'extra'"}},
+		{"wrong type before enum", `{"status": 3, "findings": "x"}`,
+			[]string{"'status' is no string", "'findings' is no array"}},
+		{"not in enum", `{"status": "Open", "findings": []}`,
+			[]string{"'status' = 'Open' is not in ['Clean', 'Findings']"}},
+		{"item of the wrong type, once per field", `{"status": "Clean", "findings": [{}, 1, 2], "tags": ["a", 1]}`,
+			[]string{"'findings' holds an item that is no object", "'tags' holds an item that is no string"}},
+		{"list without items type", `{"status": "Clean", "findings": [], "meta": {}}`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc, err := orderedjson.Parse([]byte(tt.doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := validateFindings(doc, node); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("validateFindings = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	open, err := orderedjson.Parse([]byte(`{"a": [1]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without additionalProperties every field is allowed, and a field without a spec is free.
+	if got := validateFindings(open, map[string]any{}); got != nil {
+		t.Errorf("validateFindings without a schema = %q, want nil", got)
+	}
+	if got := validateFindings(open, map[string]any{"additionalProperties": true}); got != nil {
+		t.Errorf("validateFindings with additionalProperties true = %q, want nil", got)
 	}
 }

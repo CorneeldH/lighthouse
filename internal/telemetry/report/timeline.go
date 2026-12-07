@@ -107,7 +107,34 @@ func Timeline(ctx context.Context, d *Dataset, db *sql.DB, f Filter) (TimelineRe
 		}
 	}
 	l := loader{ctx: ctx, db: db}
-	err := l.each("usage", `SELECT `+ownerTrajectory+`, x.recorded_at, x.cost FROM usage x
+	if err := loadCostSeries(&l, in, cost); err != nil {
+		return TimelineReport{}, err
+	}
+	if err := loadQuestionSeries(&l, in, questions); err != nil {
+		return TimelineReport{}, err
+	}
+
+	from, to, found := weekRange(cost, questions, closed)
+	if !found {
+		return r, nil
+	}
+	if now := weekStart(d.Now); now.After(to) {
+		to = now
+	}
+	for w := from; !w.After(to); w = w.AddDate(0, 0, 7) {
+		week := Week{Start: w.Format(weekLayout), Cost: cost.float(w), Questions: questions.int(w), Closed: closed.int(w)}
+		if week.Closed != nil {
+			n := recovered[w]
+			week.Recovered = &n
+		}
+		r.Weeks = append(r.Weeks, week)
+	}
+	return r, nil
+}
+
+// loadCostSeries adds the priced usage of the trajectories in `in` to cost.
+func loadCostSeries(l *loader, in map[int64]bool, cost *series) error {
+	return l.each("usage", `SELECT `+ownerTrajectory+`, x.recorded_at, x.cost FROM usage x
 		LEFT JOIN runs r ON r.id = x.run_id LEFT JOIN sessions s ON s.id = x.session_id
 		WHERE x.cost IS NOT NULL`, func(rows *sql.Rows) error {
 		var tid sql.NullInt64
@@ -126,10 +153,11 @@ func Timeline(ctx context.Context, d *Dataset, db *sql.DB, f Filter) (TimelineRe
 		cost.add(when, c)
 		return nil
 	})
-	if err != nil {
-		return TimelineReport{}, err
-	}
-	err = l.each("trajectory_events", `SELECT trajectory_id, at FROM trajectory_events WHERE kind = 'question'`,
+}
+
+// loadQuestionSeries adds the questions of the trajectories in `in` to questions.
+func loadQuestionSeries(l *loader, in map[int64]bool, questions *series) error {
+	return l.each("trajectory_events", `SELECT trajectory_id, at FROM trajectory_events WHERE kind = 'question'`,
 		func(rows *sql.Rows) error {
 			var tid int64
 			var stamp string
@@ -146,13 +174,12 @@ func Timeline(ctx context.Context, d *Dataset, db *sql.DB, f Filter) (TimelineRe
 			questions.add(when, 1)
 			return nil
 		})
-	if err != nil {
-		return TimelineReport{}, err
-	}
+}
 
-	var from, to time.Time
-	found := false
-	for _, s := range []*series{cost, questions, closed} {
+// weekRange returns the first and last week of any of the series, and false
+// when they hold no week at all.
+func weekRange(all ...*series) (from, to time.Time, found bool) {
+	for _, s := range all {
 		for w := range s.sum {
 			if !found || w.Before(from) {
 				from = w
@@ -163,21 +190,7 @@ func Timeline(ctx context.Context, d *Dataset, db *sql.DB, f Filter) (TimelineRe
 			found = true
 		}
 	}
-	if !found {
-		return r, nil
-	}
-	if now := weekStart(d.Now); now.After(to) {
-		to = now
-	}
-	for w := from; !w.After(to); w = w.AddDate(0, 0, 7) {
-		week := Week{Start: w.Format(weekLayout), Cost: cost.float(w), Questions: questions.int(w), Closed: closed.int(w)}
-		if week.Closed != nil {
-			n := recovered[w]
-			week.Recovered = &n
-		}
-		r.Weeks = append(r.Weeks, week)
-	}
-	return r, nil
+	return from, to, found
 }
 
 // hasRecovered reports whether a PR of t has status recovered.

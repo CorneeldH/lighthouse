@@ -217,12 +217,7 @@ func (n *hubNode) serve(t *testing.T, w http.ResponseWriter, r *http.Request, ro
 func (n *hubNode) serveNode(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if r.Header.Get("Authorization") != "Bearer "+n.serveToken {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
-	if n.authStatus != 0 {
-		w.WriteHeader(n.authStatus)
+	if !n.authorized(w, r) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -233,63 +228,105 @@ func (n *hubNode) serveNode(t *testing.T, w http.ResponseWriter, r *http.Request
 	case route == "GET info":
 		_, _ = fmt.Fprintf(w, `{"version":%d,"binary":"test","platform":"linux/amd64"}`, nodeapi.Version)
 	case route == "GET markers":
-		if n.markersStatus != 0 {
-			w.WriteHeader(n.markersStatus)
-			return
-		}
-		out := append([]park.Marker{}, n.markers...)
-		_ = json.NewEncoder(w).Encode(out)
+		n.serveMarkers(w)
 	case r.Method == http.MethodDelete && len(parts) == 2 && parts[0] == "markers":
-		key := r.URL.Query().Get("key")
-		n.deleted = append(n.deleted, parts[1]+" "+key)
-		n.markers = slices.DeleteFunc(n.markers, func(m park.Marker) bool { return m.SessionID == parts[1] && m.Key() == key })
-		w.WriteHeader(http.StatusNoContent)
+		n.serveMarkerDelete(w, r, parts[1])
 	case route == "PUT usage":
-		if n.usageStatus != 0 {
-			w.WriteHeader(n.usageStatus)
-			return
-		}
-		var req nodeapi.UsageRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Errorf("fake serve: usage: %v", err)
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		n.usage = append(n.usage, req)
-		w.WriteHeader(http.StatusNoContent)
-	case r.Method == http.MethodGet && len(parts) == 3 && parts[0] == "runs" && parts[2] == "permission":
-		data, ok := n.permissions[parts[1]]
-		if !ok {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(nodeapi.Problem{Status: 404, Code: nodeapi.CodeNoPermission, Detail: "no permission note"})
-			return
-		}
-		_, _ = w.Write(data)
-	case r.Method == http.MethodGet && len(parts) == 3 && parts[0] == "runs" && parts[2] == "post-failed":
-		data, ok := n.postFailed[parts[1]]
-		if !ok {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(nodeapi.Problem{Status: 404, Code: nodeapi.CodeNoPostFailed, Detail: "no post-failed note"})
-			return
-		}
-		w.Header().Set(nodeapi.HeaderModTime, hubPostFailedModTime)
-		_, _ = w.Write(data)
+		n.serveUsage(t, w, r)
+	case r.Method == http.MethodGet && len(parts) == 3 && parts[0] == "runs" && (parts[2] == "permission" || parts[2] == "post-failed"):
+		n.serveRunNote(w, parts[1], parts[2])
 	case len(parts) == 3 && parts[0] == "workspaces":
 		n.serveWorkspace(t, w, r, parts[1], r.Method+" "+parts[2])
-	case r.Method == http.MethodGet && len(parts) == 4 && parts[0] == "workspaces" && parts[2] == "transcript" && n.transcriptStatus != 0:
-		w.WriteHeader(n.transcriptStatus)
-		_ = json.NewEncoder(w).Encode(nodeapi.Problem{Status: n.transcriptStatus, Detail: "transcript failed"})
 	case r.Method == http.MethodGet && len(parts) == 4 && parts[0] == "workspaces" && parts[2] == "transcript":
-		// No transcript yet on the node: the tick measures the run without one.
-		w.Header().Set("Content-Type", "application/problem+json")
-		w.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(w).Encode(nodeapi.Problem{Status: 404, Code: nodeapi.CodeNoTranscript, Detail: "no transcript"})
+		n.serveTranscript(w)
 	default:
 		t.Errorf("fake serve: unexpected %s", route)
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+// authorized answers a request without the bearer token, or while authStatus is set, and reports
+// whether the route may go on.
+func (n *hubNode) authorized(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("Authorization") != "Bearer "+n.serveToken {
+		w.WriteHeader(http.StatusForbidden)
+		return false
+	}
+	if n.authStatus != 0 {
+		w.WriteHeader(n.authStatus)
+		return false
+	}
+	return true
+}
+
+func (n *hubNode) serveMarkers(w http.ResponseWriter) {
+	if n.markersStatus != 0 {
+		w.WriteHeader(n.markersStatus)
+		return
+	}
+	out := append([]park.Marker{}, n.markers...)
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (n *hubNode) serveMarkerDelete(w http.ResponseWriter, r *http.Request, sid string) {
+	key := r.URL.Query().Get("key")
+	n.deleted = append(n.deleted, sid+" "+key)
+	n.markers = slices.DeleteFunc(n.markers, func(m park.Marker) bool { return m.SessionID == sid && m.Key() == key })
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (n *hubNode) serveUsage(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	if n.usageStatus != 0 {
+		w.WriteHeader(n.usageStatus)
+		return
+	}
+	var req nodeapi.UsageRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Errorf("fake serve: usage: %v", err)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	n.usage = append(n.usage, req)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// serveRunNote answers the permission or post-failed note of a run.
+func (n *hubNode) serveRunNote(w http.ResponseWriter, sid, note string) {
+	if note == "permission" {
+		data, ok := n.permissions[sid]
+		n.serveNote(w, data, ok, nodeapi.CodeNoPermission, "no permission note", "")
+		return
+	}
+	data, ok := n.postFailed[sid]
+	n.serveNote(w, data, ok, nodeapi.CodeNoPostFailed, "no post-failed note", hubPostFailedModTime)
+}
+
+// serveNote answers a run note: its data, or a problem with code when the node holds none.
+// A modTime other than "" is sent as the note's modification time.
+func (n *hubNode) serveNote(w http.ResponseWriter, data []byte, ok bool, code, detail, modTime string) {
+	if !ok {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(nodeapi.Problem{Status: 404, Code: code, Detail: detail})
+		return
+	}
+	if modTime != "" {
+		w.Header().Set(nodeapi.HeaderModTime, modTime)
+	}
+	_, _ = w.Write(data)
+}
+
+func (n *hubNode) serveTranscript(w http.ResponseWriter) {
+	if n.transcriptStatus != 0 {
+		w.WriteHeader(n.transcriptStatus)
+		_ = json.NewEncoder(w).Encode(nodeapi.Problem{Status: n.transcriptStatus, Detail: "transcript failed"})
+		return
+	}
+	// No transcript yet on the node: the tick measures the run without one.
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusNotFound)
+	_ = json.NewEncoder(w).Encode(nodeapi.Problem{Status: 404, Code: nodeapi.CodeNoTranscript, Detail: "no transcript"})
 }
 
 func (n *hubNode) serveWorkspace(t *testing.T, w http.ResponseWriter, r *http.Request, id, route string) {
@@ -335,6 +372,9 @@ func (n *hubNode) serveWorkspace(t *testing.T, w http.ResponseWriter, r *http.Re
 			out = append(out, nodeapi.Session{Key: k, State: state, SessionID: n.sids[k], UpdatedAt: n.sessionUpdated})
 		}
 		_ = json.NewEncoder(w).Encode(out)
+	case "GET git":
+		// The git stand a Returned reads (#623): a clean, measured worktree.
+		_ = json.NewEncoder(w).Encode(nodeapi.GitState{Measured: true, LastCommit: "abc1234 feat: x"})
 	case "POST stop", "POST kill":
 		var req nodeapi.StopRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Profile == "" {
@@ -503,7 +543,31 @@ func testTickRestartStopsOnNode(t *testing.T, lostNode bool) {
 		t.Fatalf("tick 1 = %v\n%s", err, errOut.String())
 	}
 	conn := openStore(t, db)
-	rows := history(t, conn, "o/r")
+	assertRestartRunStartedOnNodeA(t, env, hub, w, history(t, conn, "o/r"))
+	before := len(hub.requests("node-a "))
+	if lostNode {
+		loseMacNode(t, env)
+	}
+
+	env.Now = func() time.Time { return t0.Add(2 * time.Hour) }
+	srv.Now = env.Now
+	errOut.Reset()
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("tick 2 = %v\n%s", err, errOut.String())
+	}
+	assertRestartStoppedOnNodeA(t, hub, history(t, conn, "o/r"), before)
+	// Every tick reads the markers of every node and pushes its usage there; nothing else.
+	perTick := []string{"node-b serve GET " + nodeapi.PathInfo, "node-b serve GET " + nodeapi.PathMarkers, "node-b serve PUT " + nodeapi.PathUsage}
+	got := slices.DeleteFunc(append(hub.requests("node-b "), hub.requests("self ")...), func(l string) bool { return slices.Contains(perTick, l) })
+	if len(got) != 0 {
+		t.Errorf("requests to node-b or self = %q, want none but markers and usage", got)
+	}
+}
+
+// assertRestartRunStartedOnNodeA checks the state after the first tick: one open run on node-a
+// with profile mac, its handoff and carrier on node-a, and nothing on the tick host.
+func assertRestartRunStartedOnNodeA(t *testing.T, env tickEnv, hub *fleetHub, w *fakeWorkplace, rows []runs.Row) {
+	t.Helper()
 	if len(rows) != 1 || !rows[0].Open || rows[0].Node != "node-a" || rows[0].Profile != "mac" {
 		t.Fatalf("runs after tick 1 = %+v, want one open on node-a with profile mac", rows)
 	}
@@ -519,28 +583,29 @@ func testTickRestartStopsOnNode(t *testing.T, lostNode bool) {
 	if len(w.spawned()) != 0 {
 		t.Fatalf("spawns on self = %+v, want none", w.spawned())
 	}
-	before := len(hub.requests("node-a "))
-	if lostNode {
-		host, err := os.ReadFile(env.HostToml)
-		if err != nil {
-			t.Fatal(err)
-		}
-		lost := strings.Replace(string(host), "target_key = \"t-mac\"\nnode = \"a\"\n", "target_key = \"t-mac\"\n", 1)
-		if lost == string(host) {
-			t.Fatal("host.toml has no node for profile mac")
-		}
-		if err := os.WriteFile(env.HostToml, []byte(lost), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+}
 
-	env.Now = func() time.Time { return t0.Add(2 * time.Hour) }
-	srv.Now = env.Now
-	errOut.Reset()
-	if err := tick(context.Background(), env, db, &errOut); err != nil {
-		t.Fatalf("tick 2 = %v\n%s", err, errOut.String())
+// loseMacNode removes the node of profile mac from host.toml.
+func loseMacNode(t *testing.T, env tickEnv) {
+	t.Helper()
+	host, err := os.ReadFile(env.HostToml)
+	if err != nil {
+		t.Fatal(err)
 	}
-	rows = history(t, conn, "o/r")
+	lost := strings.Replace(string(host), "target_key = \"t-mac\"\nnode = \"a\"\n", "target_key = \"t-mac\"\n", 1)
+	if lost == string(host) {
+		t.Fatal("host.toml has no node for profile mac")
+	}
+	if err := os.WriteFile(env.HostToml, []byte(lost), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertRestartStoppedOnNodeA checks the second tick: the run closed as returned, stopped
+// through serve on node-a, and nothing restarted there. before is the request count on node-a
+// before that tick.
+func assertRestartStoppedOnNodeA(t *testing.T, hub *fleetHub, rows []runs.Row, before int) {
+	t.Helper()
 	if rows[0].Open || rows[0].Outcome != runs.Returned {
 		t.Errorf("run after tick 2 = %+v, want closed as returned (timeout)", rows[0])
 	}
@@ -556,12 +621,6 @@ func testTickRestartStopsOnNode(t *testing.T, lostNode bool) {
 		if strings.HasPrefix(l, "node-a POST ") || strings.Contains(l, "/launch") {
 			t.Errorf("node-a request in tick 2 = %q: nothing restarts", l)
 		}
-	}
-	// Every tick reads the markers of every node and pushes its usage there; nothing else.
-	perTick := []string{"node-b serve GET " + nodeapi.PathInfo, "node-b serve GET " + nodeapi.PathMarkers, "node-b serve PUT " + nodeapi.PathUsage}
-	got := slices.DeleteFunc(append(hub.requests("node-b "), hub.requests("self ")...), func(l string) bool { return slices.Contains(perTick, l) })
-	if len(got) != 0 {
-		t.Errorf("requests to node-b or self = %q, want none but markers and usage", got)
 	}
 }
 
@@ -1297,45 +1356,54 @@ func TestNodeTranscriptFailureIsNotSilent(t *testing.T) {
 		{"401", http.StatusUnauthorized, false},
 		{"no transcript", 0, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			env, db, hub, _ := nodeTick(t, macIssue(7))
-			host, err := os.ReadFile(env.HostToml)
-			if err != nil {
-				t.Fatal(err)
-			}
-			waits := strings.Replace(string(host), "max_runtime = \"1h\"\n", "max_runtime = \"1h\"\nmax_wait = \"30m\"\n", 1)
-			if err := os.WriteFile(env.HostToml, []byte(waits), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			id := hub.ids[0]
-			a := hub.nodes[id]
-			var errOut bytes.Buffer
-			if err := tick(context.Background(), env, db, &errOut); err != nil {
-				t.Fatalf("tick 1 = %v\n%s", err, errOut.String())
-			}
-			conn := openStore(t, db)
-			rows := history(t, conn, "o/r")
-			if len(rows) != 1 || !rows[0].Open || rows[0].Node != id {
-				t.Fatalf("runs after tick 1 = %+v, want one open on %s", rows, id)
-			}
-			a.set(func(n *hubNode) {
-				n.sessionState, n.sessionUpdated, n.transcriptStatus = "waiting", t0.Format(time.RFC3339), tc.status
-			})
-			env.Now = func() time.Time { return t0.Add(45 * time.Minute) } // past max_wait (30m), within max_runtime (1h)
-			errOut.Reset()
-			if err := tick(context.Background(), env, db, &errOut); err != nil {
-				t.Fatalf("tick 2 = %v, want no tick error\n%s", err, errOut.String())
-			}
-			rows = history(t, conn, "o/r")
-			if got := !rows[0].Open; got != tc.stopped {
-				t.Errorf("run closed = %t (%+v), want %t\n%s", got, rows[0], tc.stopped, errOut.String())
-			}
-			if a.wasStopped(rows[0].SessionID) != tc.stopped {
-				t.Errorf("session stopped on %s = %t, want %t", id, a.wasStopped(rows[0].SessionID), tc.stopped)
-			}
-			if !tc.stopped && !strings.Contains(errOut.String(), "lighthouse: measure o/r: run ") {
-				t.Errorf("errOut = %q, want a measure line: the run is not measurable", errOut.String())
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { testNodeTranscriptFailure(t, tc.status, tc.stopped) })
+	}
+}
+
+func testNodeTranscriptFailure(t *testing.T, status int, stopped bool) {
+	env, db, hub, _ := nodeTick(t, macIssue(7))
+	host, err := os.ReadFile(env.HostToml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := strings.Replace(string(host), "max_runtime = \"1h\"\n", "max_runtime = \"1h\"\nmax_wait = \"30m\"\n", 1)
+	if err := os.WriteFile(env.HostToml, []byte(waits), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := hub.ids[0]
+	a := hub.nodes[id]
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("tick 1 = %v\n%s", err, errOut.String())
+	}
+	conn := openStore(t, db)
+	rows := history(t, conn, "o/r")
+	if len(rows) != 1 || !rows[0].Open || rows[0].Node != id {
+		t.Fatalf("runs after tick 1 = %+v, want one open on %s", rows, id)
+	}
+	a.set(func(n *hubNode) {
+		n.sessionState, n.sessionUpdated, n.transcriptStatus = "waiting", t0.Format(time.RFC3339), status
+	})
+	env.Now = func() time.Time { return t0.Add(45 * time.Minute) } // past max_wait (30m), within max_runtime (1h)
+	errOut.Reset()
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("tick 2 = %v, want no tick error\n%s", err, errOut.String())
+	}
+	rows = history(t, conn, "o/r")
+	assertTranscriptRunOutcome(t, a, id, rows[0], stopped, errOut.String())
+}
+
+// assertTranscriptRunOutcome checks the run after tick 2: closed and stopped on the node only
+// when stopped, and a measure line in errOut when it was not measurable.
+func assertTranscriptRunOutcome(t *testing.T, a *hubNode, id string, row runs.Row, stopped bool, errOut string) {
+	t.Helper()
+	if got := !row.Open; got != stopped {
+		t.Errorf("run closed = %t (%+v), want %t\n%s", got, row, stopped, errOut)
+	}
+	if a.wasStopped(row.SessionID) != stopped {
+		t.Errorf("session stopped on %s = %t, want %t", id, a.wasStopped(row.SessionID), stopped)
+	}
+	if !stopped && !strings.Contains(errOut, "lighthouse: measure o/r: run ") {
+		t.Errorf("errOut = %q, want a measure line: the run is not measurable", errOut)
 	}
 }

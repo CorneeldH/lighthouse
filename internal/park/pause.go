@@ -98,30 +98,40 @@ func (e *NightError) Error() string {
 // next start of night after now, and by night a *NightError. With clock it is the first moment after now
 // at that wall-clock time, within 24 hours.
 func Until(now time.Time, clock, night string) (time.Time, error) {
-	loc := now.Location()
 	if clock == "" {
-		if inNight(night, now) {
-			return time.Time{}, &NightError{Suggestions: nextHours(now, 3)}
-		}
-		start, end, _ := strings.Cut(night, "-")
-		if start == end {
-			return time.Time{}, fmt.Errorf("night %q is empty: pass --until", night)
-		}
-		t, err := time.Parse("15:04", start)
-		if err != nil {
-			return time.Time{}, fmt.Errorf("night %q is not HH:MM-HH:MM", night)
-		}
-		// The next start of night after now: today's, else tomorrow's. An empty window has no
-		// start of night, so it fails above.
-		for _, day := range []int{0, 1} {
-			c := time.Date(now.Year(), now.Month(), now.Day()+day, t.Hour(), t.Minute(), 0, 0, loc)
-			if c.After(now) {
-				return c, nil
-			}
-		}
-		return time.Time{}, fmt.Errorf("night %q gives no end after now", night)
+		return untilNight(now, night)
 	}
+	return untilClock(now, clock)
+}
 
+// untilNight is the next start of night after now, for Until without a clock.
+func untilNight(now time.Time, night string) (time.Time, error) {
+	loc := now.Location()
+	if inNight(night, now) {
+		return time.Time{}, &NightError{Suggestions: nextHours(now, 3)}
+	}
+	start, end, _ := strings.Cut(night, "-")
+	if start == end {
+		return time.Time{}, fmt.Errorf("night %q is empty: pass --until", night)
+	}
+	t, err := time.Parse("15:04", start)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("night %q is not HH:MM-HH:MM", night)
+	}
+	// The next start of night after now: today's, else tomorrow's. An empty window has no
+	// start of night, so it fails above.
+	for _, day := range []int{0, 1} {
+		c := time.Date(now.Year(), now.Month(), now.Day()+day, t.Hour(), t.Minute(), 0, 0, loc)
+		if c.After(now) {
+			return c, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("night %q gives no end after now", night)
+}
+
+// untilClock is the first time after now with the wall-clock time clock, for Until with a clock.
+func untilClock(now time.Time, clock string) (time.Time, error) {
+	loc := now.Location()
 	t, err := parseClock(clock)
 	if err != nil {
 		return time.Time{}, err

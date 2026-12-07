@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 // promptTS is the timestamp of the prompt in the transcripts that need no real clock.
@@ -178,7 +180,7 @@ func TestResolveRoots(t *testing.T) {
 		{
 			"Bash names its git target and its cwd",
 			func(t *testing.T, s scenario) []entry {
-				return []entry{promptEntry(s.main, promptTS), bashEntry("git -C "+s.wt+" commit -qm x", s.main), resultEntry(s.main)}
+				return []entry{promptEntry(s.main, promptTS), bashEntry("git -C "+stubbin.Quote(s.wt)+" commit -qm x", s.main), resultEntry(s.main)}
 			},
 			func(s scenario) []string { return []string{s.main, s.wt} },
 		},
