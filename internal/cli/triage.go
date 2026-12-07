@@ -96,25 +96,7 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 	if err != nil {
 		return &exitError{code: 2, err: fmt.Errorf("triage: %w", err)}
 	}
-	failed := false
-	var repos []triageRepo
-	for _, l := range loaded {
-		if l.err != nil {
-			failed = true
-			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", l.path, oneLine(l.err))
-			continue
-		}
-		if l.enabled {
-			repos = append(repos, l)
-		}
-	}
-	for _, ref := range opts.Issues {
-		// An enabled repo whose forge failed to open is there: it got its skip line above.
-		if !slices.ContainsFunc(loaded, func(e triageRepo) bool { return e.enabled && e.repo.Slug == ref.Repo }) {
-			failed = true
-			_, _ = fmt.Fprintf(errOut, "lighthouse: triage %s#%d: no repo %s with [controller.triage] in [dispatch] repos\n", ref.Repo, ref.Number, ref.Repo)
-		}
-	}
+	repos, failed := selectTriageRepos(loaded, opts, errOut)
 	if len(repos) == 0 {
 		if failed {
 			return &exitError{code: 2}
@@ -138,12 +120,7 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 	}
 	defer func() { _ = st.Close() }()
 
-	r := &round{env: env, opts: opts, cfg: cfg, db: st, out: out, errOut: errOut}
-	if r.env.Judge == nil {
-		r.env.Judge = func(ctx context.Context, dir, prompt string, cfg judgeConfig) ([]byte, error) {
-			return execJudge(ctx, dir, prompt, cfg, triageSpec)
-		}
-	}
+	r := newRound(env, opts, cfg, st, out, errOut)
 	for _, e := range repos {
 		if r.repo(ctx, e.path, e.repo, e.rf) {
 			failed = true
@@ -156,6 +133,40 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 		return &exitError{code: 2}
 	}
 	return nil
+}
+
+// newRound makes the round; without a Judge in env it runs the judge command of triageSpec.
+func newRound(env triageEnv, opts triageOpts, cfg hostconfig.Dispatch, st *store.Store, out, errOut io.Writer) *round {
+	r := &round{env: env, opts: opts, cfg: cfg, db: st, out: out, errOut: errOut}
+	if r.env.Judge == nil {
+		r.env.Judge = func(ctx context.Context, dir, prompt string, cfg judgeConfig) ([]byte, error) {
+			return execJudge(ctx, dir, prompt, cfg, triageSpec)
+		}
+	}
+	return r
+}
+
+// selectTriageRepos keeps the enabled repos of loaded. A repo that did not load, or whose forge
+// did not open, is a skip line; so is an --issue that names no enabled repo. Both set failed.
+func selectTriageRepos(loaded []triageRepo, opts triageOpts, errOut io.Writer) (repos []triageRepo, failed bool) {
+	for _, l := range loaded {
+		if l.err != nil {
+			failed = true
+			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", l.path, oneLine(l.err))
+			continue
+		}
+		if l.enabled {
+			repos = append(repos, l)
+		}
+	}
+	for _, ref := range opts.Issues {
+		// An enabled repo whose forge failed to open is there: it got its skip line above.
+		if !slices.ContainsFunc(loaded, func(e triageRepo) bool { return e.enabled && e.repo.Slug == ref.Repo }) {
+			failed = true
+			_, _ = fmt.Fprintf(errOut, "lighthouse: triage %s#%d: no repo %s with [controller.triage] in [dispatch] repos\n", ref.Repo, ref.Number, ref.Repo)
+		}
+	}
+	return repos, failed
 }
 
 // triageRepo is a repo of [dispatch] repos in a round: enabled when it has [controller.triage]
