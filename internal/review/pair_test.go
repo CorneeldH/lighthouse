@@ -382,3 +382,59 @@ func TestPairMissingAttemptIsExit4(t *testing.T) {
 		t.Errorf("RunPair = %d, stdout %q, stderr %q; want 4, nothing, SHADOW-PAIR FAILED: ...", code, out.String(), errOut.String())
 	}
 }
+
+// validateFindings against one schema node: each kind of problem with its exact text, in the
+// order the checks run (required, unknown fields, then per field type, enum and item type).
+func TestValidateFindings(t *testing.T) {
+	var node map[string]any
+	if err := json.Unmarshal([]byte(`{
+		"required": ["status", "findings"],
+		"additionalProperties": false,
+		"properties": {
+			"status": {"type": "string", "enum": ["Clean", "Findings"]},
+			"findings": {"type": "array", "items": {"type": "object"}},
+			"tags": {"type": "array", "items": {"type": "string"}},
+			"meta": {"type": "object"}
+		}
+	}`), &node); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, doc string
+		want      []string
+	}{
+		{"valid", `{"status": "Clean", "findings": [{}], "tags": ["a"], "meta": {}}`, nil},
+		{"no object", `["status"]`, []string{"no object but list"}},
+		{"missing and unknown", `{"extra": 1}`,
+			[]string{"misses 'status'", "misses 'findings'", "unknown field 'extra'"}},
+		{"wrong type before enum", `{"status": 3, "findings": "x"}`,
+			[]string{"'status' is no string", "'findings' is no array"}},
+		{"not in enum", `{"status": "Open", "findings": []}`,
+			[]string{"'status' = 'Open' is not in ['Clean', 'Findings']"}},
+		{"item of the wrong type, once per field", `{"status": "Clean", "findings": [{}, 1, 2], "tags": ["a", 1]}`,
+			[]string{"'findings' holds an item that is no object", "'tags' holds an item that is no string"}},
+		{"list without items type", `{"status": "Clean", "findings": [], "meta": {}}`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc, err := orderedjson.Parse([]byte(tt.doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := validateFindings(doc, node); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("validateFindings = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	open, err := orderedjson.Parse([]byte(`{"a": [1]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without additionalProperties every field is allowed, and a field without a spec is free.
+	if got := validateFindings(open, map[string]any{}); got != nil {
+		t.Errorf("validateFindings without a schema = %q, want nil", got)
+	}
+	if got := validateFindings(open, map[string]any{"additionalProperties": true}); got != nil {
+		t.Errorf("validateFindings with additionalProperties true = %q, want nil", got)
+	}
+}
