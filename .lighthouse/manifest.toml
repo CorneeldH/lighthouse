@@ -15,7 +15,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-audit-agent-config/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "388f690e02f23e17f8943b77abbfd50689892770dfe51efc1913651475f35793"
+sha256 = "e15e958a640179fed7ba4eda4233a59a902a9b54f35ae7653db5a079e03e9b79"
 
 [[unit]]
 kind = "file"
@@ -491,7 +491,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-audit-agent-config/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "388f690e02f23e17f8943b77abbfd50689892770dfe51efc1913651475f35793"
+sha256 = "e15e958a640179fed7ba4eda4233a59a902a9b54f35ae7653db5a079e03e9b79"
 
 [[unit]]
 kind = "file"
