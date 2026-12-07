@@ -37,7 +37,7 @@ var goDocs = map[string]bool{
 }
 
 // Directories inside docs/ that Go reads whole; a prefix, so areas-extra.md does not match.
-var goDocPrefixes = []string{"docs/developer/areas/"}
+var goDocPrefixes = []string{"docs/developer/areas/", "docs/architecture/"}
 
 func isGoDoc(path string) bool {
 	if goDocs[path] {

@@ -17,6 +17,7 @@ managed block at the end, which `lighthouse init` writes; never repeat one of th
 - **`.claude/allow-main`** is never committed.
 - **Atomic commits**, one logical change each, as Conventional Commits
   (`feat(scope): …`, `fix(scope): …`, `docs(scope): …`).
+- **Architecture.** Start at [`docs/architecture/README.md`](docs/architecture/README.md) and zoom into the area doc from there.
 - **Links.** In a `.md` file, always a relative link to an existing target. In chat, the full
   absolute path: the IDE resolves chat links against the main checkout.
 - **Planning documents.** Specs in `docs/developer/planning/specs/`, plans in

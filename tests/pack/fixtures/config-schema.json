@@ -29,6 +29,10 @@
    "str"
   ],
   [
+   "paths.architecture",
+   "str"
+  ],
+  [
    "paths.history",
    "str"
   ],

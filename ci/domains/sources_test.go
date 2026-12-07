@@ -82,6 +82,8 @@ var exemptions = []exemption{
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
 	// the real documents are classified as go by goDocs and goDocPrefixes.
 	{exact: []string{"internal/direction/direction_test.go"}, strip: []string{"docs/"}},
+	// The architecture CLI tests use docs/ paths of a fixture repo in t.TempDir().
+	{exact: []string{"internal/cli/architecture_test.go"}, strip: []string{"docs/"}},
 	// TestInstallDocGitLabExampleParses reads docs/install.md; classify keeps that file in go.
 	{exact: []string{"internal/config/config_test.go"}, strip: []string{"docs/install.md"}},
 	// They read docs/ and ci/literal-* files that classify keeps in go (goDocs, and the literal
@@ -127,6 +129,12 @@ var exemptions = []exemption{
 	{exact: []string{"internal/repoconfig/repoconfig_test.go"}, strip: []string{"docs/"}},
 	// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
 	{exact: []string{"internal/cli/tick_versions.go"}, strip: []string{"docs/"}},
+	// docs/architecture and docs/developer/areas are fixture paths and doc paths inside test strings
+	// of the tests. The production code does read this repo: it lists tracked files with git ls-files
+	// and checks the tests/ and docs/ paths that the architecture docs name. CI runs
+	// `architecture check` only in the go job, so a PR that touches only such a referenced path does
+	// not trigger the go job (known gap, spec section 5.7).
+	{prefix: "internal/architecture/", strip: []string{"docs/"}},
 	// docs/... are map documents and changelog.d is the fragment directory of the target repo of
 	// the job (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapplanned/", strip: []string{"docs/", "changelog.d"}},

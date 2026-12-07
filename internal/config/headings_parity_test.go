@@ -82,3 +82,32 @@ func TestParseHeadingsDirectionKeys(t *testing.T) {
 		t.Error("unknown key returned no error")
 	}
 }
+
+// Classification: unit; guards the six heading keys of the architecture docs in the pack table.
+// A change that drops a key or alters a variant fails it.
+func TestParseHeadingsArchitectureKeys(t *testing.T) {
+	data, err := os.ReadFile("../../pack/core/headings.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := ParseHeadings(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]string{
+		"arch_what_it_does":  {"Wat het doet", "What it does"},
+		"arch_main_flows":    {"Hoofdstromen", "Main flows"},
+		"arch_invariants":    {"Invarianten", "Invariants"},
+		"arch_start_reading": {"Waar je begint met lezen", "Where to start reading"},
+		"arch_rejected":      {"Afgewezen aanpakken", "Rejected approaches"},
+		"arch_pitfalls":      {"Bekende valkuilen", "Known pitfalls"},
+	}
+	for key, w := range want {
+		for i, code := range []string{"nl", "en"} {
+			got, err := table.Heading(key, code)
+			if err != nil || got != w[i] {
+				t.Errorf("Heading(%s, %s) = %q, %v; want %q", key, code, got, err, w[i])
+			}
+		}
+	}
+}

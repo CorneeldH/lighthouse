@@ -1,5 +1,6 @@
 // This file carries the git side of the recovery measurement: a RecoverySource
 // that reads the default branch through the git binary.
+
 package telemetry
 
 import (

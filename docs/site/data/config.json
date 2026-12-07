@@ -496,6 +496,7 @@
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/close-issue",
                 "pack/core/skills/write-issue",
+                "internal/architecture/repo.go",
                 "internal/direction/direction.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
@@ -515,6 +516,17 @@
                 "internal/direction/direction.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
+              ]
+            },
+            {
+              "key": "paths.architecture",
+              "level": "advanced",
+              "required": "no",
+              "about": "The folder with the architecture docs, one per area and one for the system; only the lighthouse binary checks it for now.",
+              "example": "docs/architecture",
+              "readers": [
+                "internal/architecture/repo.go",
+                "internal/cli/architecture.go"
               ]
             },
             {

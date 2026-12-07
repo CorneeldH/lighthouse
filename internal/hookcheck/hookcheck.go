@@ -1,5 +1,5 @@
-// Package hookcheck is `lighthouse check-hooks`: does every hook lighthouse installed run on this
-// machine? It checks in four steps, each with one line per finding:
+// Package hookcheck is `lighthouse check-hooks`, which checks whether every hook lighthouse
+// installed runs on this machine. It checks in four steps, each with one line per finding:
 //
 //	1   Git Bash (Windows only): Claude Code runs a shell-form hook in Git Bash, and in
 //	    PowerShell without it, where a `sh` hook blocks nothing.
