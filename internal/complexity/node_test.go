@@ -1,6 +1,7 @@
 package complexity
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -147,7 +148,7 @@ func TestMeasureNodeWithoutPinnedPlugin(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := nodeRoot(t, pkg, true)
 			var calls []execCall
-			out := []byte(`[{"filePath":"` + filepath.Join(root, "a.ts") + `","messages":[{"ruleId":"complexity","message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":2}]}]`)
+			out := []byte(`[{"filePath":` + jsonString(t, filepath.Join(root, "a.ts")) + `,"messages":[{"ruleId":"complexity","message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":2}]}]`)
 			scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, out, 1))
 			if err != nil {
 				t.Fatal(err)
@@ -204,7 +205,7 @@ func TestMeasureNodeEslintFailure(t *testing.T) {
 
 func TestMeasureNodeFatalMessageIsUnchecked(t *testing.T) {
 	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
-	out := []byte(`[{"filePath":"` + filepath.Join(root, "src", "bad.tsx") + `","messages":[{"ruleId":null,"fatal":true,"severity":2,"message":"Parsing error: Unexpected token","line":7}]}]`)
+	out := []byte(`[{"filePath":` + jsonString(t, filepath.Join(root, "src", "bad.tsx")) + `,"messages":[{"ruleId":null,"fatal":true,"severity":2,"message":"Parsing error: Unexpected token","line":7}]}]`)
 	var calls []execCall
 	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, out, 1))
 	if err != nil {
@@ -222,7 +223,7 @@ func TestMeasureNodeFatalMessageIsUnchecked(t *testing.T) {
 
 func TestMeasureNodeNonFatalNullRuleIsNotUnchecked(t *testing.T) {
 	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
-	out := []byte(`[{"filePath":"` + filepath.Join(root, "a.ts") + `","messages":[` +
+	out := []byte(`[{"filePath":` + jsonString(t, filepath.Join(root, "a.ts")) + `,"messages":[` +
 		`{"ruleId":null,"severity":1,"message":"'/*eslint-disable*/' has no effect because you have 'noInlineConfig' setting in your config.","line":1},` +
 		`{"ruleId":"complexity","severity":2,"message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":3}]}]`)
 	var calls []execCall
@@ -248,4 +249,15 @@ func TestMeasureNodeBadJSONKeepsOtherUnchecked(t *testing.T) {
 	if len(unchecked) != 2 || unchecked[0].Axis != Cognitive || unchecked[1].Axis != "" {
 		t.Errorf("unchecked = %+v", unchecked)
 	}
+}
+
+// jsonString is s as a JSON string, quotes included: a Windows path has backslashes, which are
+// no valid JSON escape when concatenated as they are.
+func jsonString(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
