@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ func TestBashQuotingExperiment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	variant := func(name string, makeDir func(dir string) error, bashArg string) {
+	variant := func(name string, makeDir func(dir string) error, bashArg, rawArgs string) {
 		dir := t.TempDir()
 		setup := "ok"
 		if makeDir != nil {
@@ -41,7 +42,10 @@ func TestBashQuotingExperiment(t *testing.T) {
 		}
 		path := dir + string(os.PathListSeparator) + os.Getenv("PATH")
 		cmd := exec.Command(bashArg, "-c", `"$X"/y`)
-		cmd.Env = append(os.Environ(), "X="+target, "PATH="+path)
+		if rawArgs != "" {
+			cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + bashArg + `" ` + rawArgs}
+		}
+		cmd.Env = append(os.Environ(), "CMD="+`"$X"/y`, "X="+target, "PATH="+path)
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		runErr := cmd.Run()
@@ -55,18 +59,24 @@ func TestBashQuotingExperiment(t *testing.T) {
 			name, setup, exit, runErr, strings.TrimSpace(out.String()), strings.TrimSpace(errb.String()))
 	}
 
-	variant("plain-path", nil, "bash")
+	variant("plain-path", nil, "bash", "")
 	variant("symlink-bash-in-path", func(dir string) error {
 		return os.Symlink(realBash, filepath.Join(dir, "bash.exe"))
-	}, "bash")
+	}, "bash", "")
 	variant("copy-bash-in-path", func(dir string) error {
 		data, err := os.ReadFile(realBash)
 		if err != nil {
 			return err
 		}
 		return os.WriteFile(filepath.Join(dir, "bash.exe"), data, 0o755)
-	}, "bash")
+	}, "bash", "")
 	variant("symlink-abs-bash", func(dir string) error {
 		return os.Symlink(realBash, filepath.Join(dir, "bash.exe"))
-	}, realBash)
+	}, realBash, "")
+
+	// Raw command lines, as Claude Code's own spawn would build them.
+	variant("raw-go-escaping", nil, "bash", `-c "\"$X\"/y"`)
+	variant("raw-single-quotes", nil, "bash", `-c '"$X"/y'`)
+	variant("raw-doubled-quotes", nil, "bash", `-c """$X""/y"`)
+	variant("raw-eval-env", nil, "bash", `-c 'eval "$CMD"'`)
 }
