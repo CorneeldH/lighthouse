@@ -24,7 +24,8 @@ type fixtureCase struct {
 	Expect  json.RawMessage  `json:"expect"`
 }
 
-func TestFixtures(t *testing.T) {
+func loadFixtureCases(t *testing.T) []fixtureCase {
+	t.Helper()
 	raw, err := os.ReadFile("../../tests/pack/fixtures/repo_identity/cases.json")
 	if err != nil {
 		t.Fatal(err)
@@ -36,57 +37,82 @@ func TestFixtures(t *testing.T) {
 	if len(cases) == 0 {
 		t.Fatal("no cases")
 	}
-	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
-			switch c.Kind {
-			case "remote_key":
-				var want *string
-				if err := json.Unmarshal(c.Expect, &want); err != nil {
-					t.Fatal(err)
-				}
-				got, ok := RemoteKey(c.URL)
-				if want == nil {
-					if ok {
-						t.Fatalf("RemoteKey(%q) = %q, want none", c.URL, got)
-					}
-					return
-				}
-				if !ok || got != *want {
-					t.Fatalf("RemoteKey(%q) = %q, %v; want %q", c.URL, got, ok, *want)
-				}
-			case "same_origin":
-				root := t.TempDir()
-				fixturesetup.Build(t, root, c.Setup)
-				same, reason, err := SameOrigin(context.Background(),
-					fixturesetup.Fill(t, c.Project, root), fixturesetup.Fill(t, c.Root, root))
-				var word string
-				if json.Unmarshal(c.Expect, &word) == nil && word == "raises" {
-					var oe *OriginError
-					if !errors.As(err, &oe) {
-						t.Fatalf("err = %v, want *OriginError", err)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				var want struct {
-					same   bool
-					reason string
-				}
-				var pair []any
-				if err := json.Unmarshal(c.Expect, &pair); err != nil || len(pair) != 2 {
-					t.Fatalf("bad expect %s", c.Expect)
-				}
-				want.same, _ = pair[0].(bool)
-				want.reason, _ = pair[1].(string)
-				if same != want.same || reason != want.reason {
-					t.Fatalf("SameOrigin = %v, %q; want %v, %q", same, reason, want.same, want.reason)
-				}
-			default:
-				t.Fatalf("unknown kind %q", c.Kind)
-			}
-		})
+	return cases
+}
+
+func runRemoteKeyCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	var want *string
+	if err := json.Unmarshal(c.Expect, &want); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := RemoteKey(c.URL)
+	if want == nil {
+		if ok {
+			t.Fatalf("RemoteKey(%q) = %q, want none", c.URL, got)
+		}
+		return
+	}
+	if !ok || got != *want {
+		t.Fatalf("RemoteKey(%q) = %q, %v; want %q", c.URL, got, ok, *want)
+	}
+}
+
+// expectsRaises reports whether the expect of a same_origin case is the word "raises".
+func expectsRaises(expect json.RawMessage) bool {
+	var word string
+	return json.Unmarshal(expect, &word) == nil && word == "raises"
+}
+
+// parseSameOriginWant reads the [same, reason] pair of a same_origin case.
+func parseSameOriginWant(t *testing.T, expect json.RawMessage) (same bool, reason string) {
+	t.Helper()
+	var pair []any
+	if err := json.Unmarshal(expect, &pair); err != nil || len(pair) != 2 {
+		t.Fatalf("bad expect %s", expect)
+	}
+	same, _ = pair[0].(bool)
+	reason, _ = pair[1].(string)
+	return same, reason
+}
+
+func runSameOriginCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	root := t.TempDir()
+	fixturesetup.Build(t, root, c.Setup)
+	same, reason, err := SameOrigin(context.Background(),
+		fixturesetup.Fill(t, c.Project, root), fixturesetup.Fill(t, c.Root, root))
+	if expectsRaises(c.Expect) {
+		var oe *OriginError
+		if !errors.As(err, &oe) {
+			t.Fatalf("err = %v, want *OriginError", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSame, wantReason := parseSameOriginWant(t, c.Expect)
+	if same != wantSame || reason != wantReason {
+		t.Fatalf("SameOrigin = %v, %q; want %v, %q", same, reason, wantSame, wantReason)
+	}
+}
+
+func runFixtureCase(t *testing.T, c fixtureCase) {
+	t.Helper()
+	switch c.Kind {
+	case "remote_key":
+		runRemoteKeyCase(t, c)
+	case "same_origin":
+		runSameOriginCase(t, c)
+	default:
+		t.Fatalf("unknown kind %q", c.Kind)
+	}
+}
+
+func TestFixtures(t *testing.T) {
+	for _, c := range loadFixtureCases(t) {
+		t.Run(c.Name, func(t *testing.T) { runFixtureCase(t, c) })
 	}
 }
 
