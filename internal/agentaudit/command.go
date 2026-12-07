@@ -31,35 +31,9 @@ var unquote = strings.NewReplacer(`"`, "", `'`, "")
 // `&>>file`, `<in`) starts a word of its own, with its target glued to it when the
 // command glues it: its & is no separator.
 func words(command string) []string {
-	var out []string
-	var cur strings.Builder
-	var quote rune
-	started := false
-	inOp := false    // cur holds a run of ;, | and &
-	inRedir := false // cur holds a redirection
-	flush := func() {
-		if started {
-			out = append(out, cur.String())
-		}
-		cur.Reset()
-		started = false
-		inOp = false
-		inRedir = false
-	}
-	write := func(r rune) {
-		cur.WriteRune(r)
-		started = true
-	}
+	var sp splitter
 	runes := []rune(command)
 	for i, r := range runes {
-		if quote != 0 {
-			if r == quote {
-				quote = 0
-			} else {
-				cur.WriteRune(r)
-			}
-			continue
-		}
 		prev, next := rune(0), rune(0)
 		if i > 0 {
 			prev = runes[i-1]
@@ -67,42 +41,95 @@ func words(command string) []string {
 		if i+1 < len(runes) {
 			next = runes[i+1]
 		}
-		switch {
-		case r == '"' || r == '\'':
-			if inOp {
-				flush()
-			}
-			quote = r
-			started = true
-		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
-			flush()
-		case r == '>' || r == '<':
-			if inOp || (!inRedir && !allDigits(cur.String())) {
-				flush()
-			}
-			write(r)
-			inRedir = true
-		case r == '&' && inRedir && (prev == '>' || prev == '<'):
-			write(r) // >&2, 2>&1
-		case r == '&' && next == '>':
-			flush()
-			write(r) // &>file, &>>file
-			inRedir = true
-		case r == ';' || r == '|' || r == '&':
-			if !inOp {
-				flush()
-			}
-			write(r)
-			inOp = true
-		default:
-			if inOp {
-				flush()
-			}
-			write(r)
-		}
+		sp.step(r, prev, next)
 	}
-	flush()
-	return out
+	sp.flush()
+	return sp.out
+}
+
+// splitter is the state of words: the words so far, the word being built and what it holds.
+type splitter struct {
+	out     []string
+	cur     strings.Builder
+	quote   rune // the open quote, 0 outside quotes
+	started bool
+	inOp    bool // cur holds a run of ;, | and &
+	inRedir bool // cur holds a redirection
+}
+
+func (s *splitter) flush() {
+	if s.started {
+		s.out = append(s.out, s.cur.String())
+	}
+	s.cur.Reset()
+	s.started = false
+	s.inOp = false
+	s.inRedir = false
+}
+
+func (s *splitter) write(r rune) {
+	s.cur.WriteRune(r)
+	s.started = true
+}
+
+// step reads rune r, with its neighbours prev and next (0 at the ends).
+func (s *splitter) step(r, prev, next rune) {
+	switch {
+	case s.quote != 0:
+		s.inQuote(r)
+	case r == '"' || r == '\'':
+		s.openQuote(r)
+	case r == ' ' || r == '\t' || r == '\n' || r == '\r':
+		s.flush()
+	case r == '>' || r == '<':
+		s.redirect(r)
+	case r == '&' && s.inRedir && (prev == '>' || prev == '<'):
+		s.write(r) // >&2, 2>&1
+	case r == '&' && next == '>':
+		s.flush()
+		s.write(r) // &>file, &>>file
+		s.inRedir = true
+	case r == ';' || r == '|' || r == '&':
+		s.operator(r)
+	default:
+		if s.inOp {
+			s.flush()
+		}
+		s.write(r)
+	}
+}
+
+// inQuote reads r inside a quote: it closes the quote or is part of the word.
+func (s *splitter) inQuote(r rune) {
+	if r == s.quote {
+		s.quote = 0
+		return
+	}
+	s.cur.WriteRune(r)
+}
+
+func (s *splitter) openQuote(r rune) {
+	if s.inOp {
+		s.flush()
+	}
+	s.quote = r
+	s.started = true
+}
+
+func (s *splitter) redirect(r rune) {
+	if s.inOp || (!s.inRedir && !allDigits(s.cur.String())) {
+		s.flush()
+	}
+	s.write(r)
+	s.inRedir = true
+}
+
+func (s *splitter) operator(r rune) {
+	if !s.inOp {
+		s.flush()
+	}
+	s.write(r)
+	s.inOp = true
 }
 
 // allDigits reports whether s is a file descriptor number, such as the 2 of 2>.
@@ -245,96 +272,141 @@ func scriptPath(command, root, home string) string {
 // scan is scriptPath on command with relative paths against base: the first existing
 // script, and else the first missing one in command position.
 func scan(command, base, root, home string) (found, missing string) {
-	cd := false
-	code := noCode  // the previous word was the -c or -e of an interpreter
-	shell := false  // the last interpreter is a shell
-	target := false // the previous word was a redirection without its target
-	cmdPos := true
+	sc := scanner{base: base, root: root, home: home, cmdPos: true}
 	for _, raw := range words(command) {
-		if code == opaqueCode {
-			code = noCode
-			cmdPos = false
-			continue
-		}
-		if code == shellCode {
-			code = noCode
-			cmdPos = false
-			f, m := scan(raw, base, root, home)
-			if f != "" {
-				return f, ""
-			}
-			if missing == "" {
-				missing = m
-			}
-			continue
-		}
-		if target {
-			target = false
-			continue
-		}
-		if separators[raw] {
-			cmdPos = true
-			shell = false
-			continue
-		}
-		if redirect.MatchString(raw) {
-			// A redirection and its target are never the script, and keep the position.
-			target = bareRedirect.MatchString(raw)
-			continue
-		}
-		word := expand(raw, root, home)
-		if cd {
-			cd = false
-			if filepath.IsAbs(word) {
-				base = word
-			} else {
-				base = filepath.Join(base, word)
-			}
-			continue
-		}
-		isCmd := cmdPos
-		if strings.HasPrefix(word, "-") && cmdPos {
-			code = flagCode(word, shell)
-			continue // a flag of an interpreter keeps the script position
-		}
-		if cmdPos && assignment.MatchString(word) {
-			continue // FOO=1 before a command keeps the script position
-		}
-		cmdPos = false
-		if isCmd && word == "cd" {
-			cd = true
-			continue
-		}
-		if name := filepath.Base(word); interpreters[name] {
-			cmdPos = true
-			shell = shells[name]
-			continue
-		}
-		if !candidate(word) {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(word, "~/"):
-			if home == "" {
-				continue
-			}
-			word = filepath.Join(home, word[2:])
-		case !filepath.IsAbs(word):
-			word = filepath.Join(base, word)
-		default:
-			// Clean as Join does: `$CLAUDE_PROJECT_DIR/.claude/…` on Windows mixes `\` and `/`,
-			// and the same script must compare equal to itself (#559).
-			word = filepath.Clean(word)
-		}
-		info, err := os.Stat(word)
-		switch {
-		case err == nil && info.Mode().IsRegular():
-			if looksLikeScript(word) || within(word, root) || within(word, home) {
-				return word, ""
-			}
-		case err != nil && isCmd && missing == "" && looksLikeScript(word):
-			missing = word
+		if done := sc.step(raw); done {
+			return sc.found, ""
 		}
 	}
-	return "", missing
+	return "", sc.missing
+}
+
+// scanner is the state of scan, over the words of one command line.
+type scanner struct {
+	base, root, home string
+	cd               bool
+	code             int  // how the previous word, the -c or -e of an interpreter, makes this one read
+	shell            bool // the last interpreter is a shell
+	target           bool // the previous word was a redirection without its target
+	cmdPos           bool
+	found, missing   string
+}
+
+// step reads one word; done is true once an existing script is found in sc.found.
+func (sc *scanner) step(raw string) (done bool) {
+	if sc.code != noCode {
+		return sc.codeWord(raw)
+	}
+	if sc.target {
+		sc.target = false
+		return false
+	}
+	if separators[raw] {
+		sc.cmdPos = true
+		sc.shell = false
+		return false
+	}
+	if redirect.MatchString(raw) {
+		// A redirection and its target are never the script, and keep the position.
+		sc.target = bareRedirect.MatchString(raw)
+		return false
+	}
+	word := expand(raw, sc.root, sc.home)
+	if sc.cd {
+		sc.chdir(word)
+		return false
+	}
+	return sc.commandWord(word)
+}
+
+// codeWord reads the word after an interpreter's -c or -e: opaque code is skipped, shell
+// code is a command line of its own.
+func (sc *scanner) codeWord(raw string) (done bool) {
+	code := sc.code
+	sc.code = noCode
+	sc.cmdPos = false
+	if code == opaqueCode {
+		return false
+	}
+	f, m := scan(raw, sc.base, sc.root, sc.home)
+	if f != "" {
+		sc.found = f
+		return true
+	}
+	if sc.missing == "" {
+		sc.missing = m
+	}
+	return false
+}
+
+// chdir reads the directory word after a `cd`.
+func (sc *scanner) chdir(word string) {
+	sc.cd = false
+	if filepath.IsAbs(word) {
+		sc.base = word
+	} else {
+		sc.base = filepath.Join(sc.base, word)
+	}
+}
+
+// commandWord reads an expanded word that is no code, target, separator or cd directory.
+func (sc *scanner) commandWord(word string) (done bool) {
+	isCmd := sc.cmdPos
+	if strings.HasPrefix(word, "-") && sc.cmdPos {
+		sc.code = flagCode(word, sc.shell)
+		return false // a flag of an interpreter keeps the script position
+	}
+	if sc.cmdPos && assignment.MatchString(word) {
+		return false // FOO=1 before a command keeps the script position
+	}
+	sc.cmdPos = false
+	if isCmd && word == "cd" {
+		sc.cd = true
+		return false
+	}
+	if name := filepath.Base(word); interpreters[name] {
+		sc.cmdPos = true
+		sc.shell = shells[name]
+		return false
+	}
+	if !candidate(word) {
+		return false
+	}
+	path, ok := sc.resolve(word)
+	if !ok {
+		return false
+	}
+	return sc.classify(path, isCmd)
+}
+
+// resolve makes a candidate word an absolute, clean path; ok is false for ~/ without a home.
+func (sc *scanner) resolve(word string) (path string, ok bool) {
+	switch {
+	case strings.HasPrefix(word, "~/"):
+		if sc.home == "" {
+			return "", false
+		}
+		return filepath.Join(sc.home, word[2:]), true
+	case !filepath.IsAbs(word):
+		return filepath.Join(sc.base, word), true
+	default:
+		// Clean as Join does: `$CLAUDE_PROJECT_DIR/.claude/…` on Windows mixes `\` and `/`,
+		// and the same script must compare equal to itself (#559).
+		return filepath.Clean(word), true
+	}
+}
+
+// classify records path as the found script, or as the first missing one in command position.
+func (sc *scanner) classify(path string, isCmd bool) (done bool) {
+	info, err := os.Stat(path)
+	switch {
+	case err == nil && info.Mode().IsRegular():
+		if looksLikeScript(path) || within(path, sc.root) || within(path, sc.home) {
+			sc.found = path
+			return true
+		}
+	case err != nil && isCmd && sc.missing == "" && looksLikeScript(path):
+		sc.missing = path
+	}
+	return false
 }
