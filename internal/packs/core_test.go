@@ -209,6 +209,7 @@ type languagePackCase struct {
 }
 
 func (c languagePackCase) check(t *testing.T) {
+	t.Helper()
 	sub, err := fs.Sub(pack.Files, c.name)
 	if err != nil {
 		t.Fatal(err)
@@ -238,6 +239,7 @@ func (c languagePackCase) check(t *testing.T) {
 }
 
 func (c languagePackCase) checkUnits(t *testing.T, p Pack) {
+	t.Helper()
 	var files []string
 	kinds := map[Kind]int{}
 	for _, u := range p.Units {

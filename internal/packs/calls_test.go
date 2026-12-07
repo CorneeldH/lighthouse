@@ -148,6 +148,7 @@ func TestHardReferencesToOffSkillsAreConditional(t *testing.T) {
 // checkOffSkillRefs reports each line of unit that names a skill that is off at
 // this level, is not one of the component's own calls and lacks the conditional phrase.
 func checkOffSkillRefs(t *testing.T, unit Unit, component, lvl string, r levels.Resolved, calls map[string][]string) {
+	t.Helper()
 	for i, line := range bytes.Split(unit.Content, []byte("\n")) {
 		for _, m := range skillRef.FindAllSubmatch(line, -1) {
 			target := "skill:" + string(m[1])
