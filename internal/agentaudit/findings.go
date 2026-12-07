@@ -1,6 +1,9 @@
 package agentaudit
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 // Kinds of a finding (spec §4 and §3).
 const (
@@ -56,9 +59,13 @@ func appendNew(list []string, s string) []string {
 	return append(list, s)
 }
 
-// hookPath is how a hook is named in a key: its script as shown, or else the command.
+// hookPath is how a hook is named in a key: its script as shown, or else the command. A script
+// path with whitespace is double-quoted, so a reader of the key takes it as one word.
 func hookPath(h Hook) string {
 	if h.Script != "" {
+		if strings.ContainsAny(h.Shown, " \t") {
+			return `"` + h.Shown + `"`
+		}
 		return h.Shown
 	}
 	return h.Command

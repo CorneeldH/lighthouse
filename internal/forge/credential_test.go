@@ -91,7 +91,7 @@ func TestGitLabCredentialTokenInputAndEnv(t *testing.T) {
 	gitOut := filepath.Join(out, "git.txt")
 	glabOut := filepath.Join(out, "glab.txt")
 	rec := func(file string) string {
-		return `{ echo "ARGS=$*"; cat; echo "ENV=GIT_TERMINAL_PROMPT=$GIT_TERMINAL_PROMPT GIT_ASKPASS=[$GIT_ASKPASS] SSH_ASKPASS=[$SSH_ASKPASS] GCM_INTERACTIVE=$GCM_INTERACTIVE"; } > ` + file + "\nexit 1\n"
+		return `{ echo "ARGS=$*"; cat; echo "ENV=GIT_TERMINAL_PROMPT=$GIT_TERMINAL_PROMPT GIT_ASKPASS=[$GIT_ASKPASS] SSH_ASKPASS=[$SSH_ASKPASS] GCM_INTERACTIVE=$GCM_INTERACTIVE"; } > ` + stubbin.Quote(file) + "\nexit 1\n"
 	}
 	dir := t.TempDir()
 	stubbin.MakeScript(t, dir, "glab", rec(glabOut))
@@ -123,7 +123,7 @@ func TestGitLabCredentialTokenInputAndEnv(t *testing.T) {
 func TestGitLabCredentialTokenSharesOneDeadline(t *testing.T) {
 	dir := t.TempDir()
 	mg, mt := filepath.Join(dir, "glab.ran"), filepath.Join(dir, "git.ran")
-	stubs(t, ": > "+mg+"; exec sleep 10", ": > "+mt+"; exec sleep 10")
+	stubs(t, ": > "+stubbin.Quote(mg)+"; exec sleep 10", ": > "+stubbin.Quote(mt)+"; exec sleep 10")
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()

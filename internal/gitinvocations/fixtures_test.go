@@ -69,7 +69,7 @@ func TestFixtures(t *testing.T) {
 				}
 				return
 			}
-			command := fixturesetup.Fill(t, c.Command, root)
+			command := fixturesetup.FillShell(t, c.Command, root)
 			cwd := root
 			if c.CWD != "" {
 				cwd = filepath.Join(root, c.CWD)
