@@ -30,6 +30,10 @@ path = "pack/core/headings.toml"
 new = true
 
 [[file]]
+path = "pack/core/scripts/secret-scan-block.sh"
+new = true
+
+[[file]]
 path = "pack/core/guards.toml"
 new = true
 

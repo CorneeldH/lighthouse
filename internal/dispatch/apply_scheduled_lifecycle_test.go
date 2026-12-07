@@ -36,8 +36,17 @@ func (s *spawnStub) Spawn(_ context.Context, _ workplace.Workspace, l workplace.
 	return workplace.Session{Key: "key-" + l.SessionID}, nil
 }
 
-func TestScheduledRunLifecycleOnTheLocalAdapter(t *testing.T) {
-	ctx := context.Background()
+// lifecycleRig is the wiring of the lifecycle test: harness, local adapter and the bare remote.
+type lifecycleRig struct {
+	h       *harness
+	wp      *spawnStub
+	origin  string
+	repoDir string
+}
+
+// newLifecycleRig builds the repo with its bare remote and wires the harness to the real local adapter.
+func newLifecycleRig(t *testing.T) *lifecycleRig {
+	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -73,8 +82,12 @@ func TestScheduledRunLifecycleOnTheLocalAdapter(t *testing.T) {
 			Run: workplace.ExecRunner()}, nil
 	}
 	h.env.Remote = func(string) (scheduled.Remote, error) { return &rigRemote{bare: origin}, nil }
+	return &lifecycleRig{h: h, wp: wp, origin: origin, repoDir: repoDir}
+}
 
-	// Plan: Decide turns a due schedule into the start.
+// plan: Decide turns a due schedule into the start.
+func (r *lifecycleRig) plan(t *testing.T) Action {
+	t.Helper()
 	repo := RepoInput{
 		Snapshot: Snapshot{Repo: applyRepo}, Language: "nl",
 		Schedules: []ScheduledDue{{
@@ -88,46 +101,54 @@ func TestScheduledRunLifecycleOnTheLocalAdapter(t *testing.T) {
 	if len(planned) != 1 || planned[0].Kind != KindScheduledStart {
 		t.Fatalf("planned = %+v, want one scheduled start", planned)
 	}
-	start := planned[0].Action
+	return planned[0].Action
+}
 
-	// Start: claim, prepare, record the start state, stage, spawn.
-	if _, err := Apply(ctx, h.env, []Action{start}); err != nil {
+// start: claim, prepare, record the start state, stage, spawn.
+func (r *lifecycleRig) start(t *testing.T, start Action) (runs.OpenRun, scheduled.Record, workplace.Workspace) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := Apply(ctx, r.h.env, []Action{start}); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	open, err := runs.Open(ctx, h.db, applyRepo)
+	open, err := runs.Open(ctx, r.h.db, applyRepo)
 	if err != nil || len(open) != 1 {
 		t.Fatalf("open runs = %+v, %v; want one", open, err)
 	}
 	run := open[0]
-	if wp.spawned != 1 || run.Branch != schedBranch || run.WorkspaceID == "" || run.WorkplaceSession == "" {
-		t.Fatalf("run = %+v, spawned %d; want a spawned run on %s with its workspace", run, wp.spawned, schedBranch)
+	if r.wp.spawned != 1 || run.Branch != schedBranch || run.WorkspaceID == "" || run.WorkplaceSession == "" {
+		t.Fatalf("run = %+v, spawned %d; want a spawned run on %s with its workspace", run, r.wp.spawned, schedBranch)
 	}
 	startRec, err := scheduled.DecodeRecord(run.Verdict)
 	if err != nil || startRec.GitState == "" || startRec.Verdict.Mode != "full" || startRec.MaxRuntime != time.Hour {
 		t.Fatalf("record after the start = %+v, %v; want mode full, 1h and a git state", startRec, err)
 	}
-	ws, err := wp.Lookup(ctx, run.WorkspaceID)
+	ws, err := r.wp.Lookup(ctx, run.WorkspaceID)
 	if err != nil {
 		t.Fatalf("Lookup: %v", err)
 	}
-	if ws.Path == repoDir {
+	if ws.Path == r.repoDir {
 		t.Fatal("the run works in the main checkout")
 	}
 	// The git state measured now, with the agent not yet done, is the one recorded.
 	if state, err := scheduled.GitState(ctx, workplace.ExecRunner(), ws.Path); err != nil || state != startRec.GitState {
 		t.Fatalf("GitState = %q, %v; want the recorded %q", state, err, startRec.GitState)
 	}
+	return run, startRec, ws
+}
 
-	// The agent writes its file; the run finishes: kill, git state, check, commit, push, PR.
+// finish: the agent writes its file; the run finishes: kill, git state, check, commit, push, PR.
+func (r *lifecycleRig) finish(t *testing.T, start Action, run runs.OpenRun, startRec scheduled.Record, ws workplace.Workspace) scheduled.Record {
+	t.Helper()
 	if err := os.WriteFile(filepath.Join(ws.Path, "out", "map.md"), []byte("the map\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	finish := start
 	finish.Kind, finish.RunID = KindScheduledFinish, run.ID
-	if _, err := Apply(ctx, h.env, []Action{finish}); err != nil {
+	if _, err := Apply(context.Background(), r.h.env, []Action{finish}); err != nil {
 		t.Fatalf("finish: %v", err)
 	}
-	row := h.history(t)[0]
+	row := r.h.history(t)[0]
 	if !row.Open || row.PRAt.IsZero() {
 		t.Fatalf("row after finish = open %v, pr_at %v (reason %q); want open with pr_at", row.Open, row.PRAt, row.Reason)
 	}
@@ -135,42 +156,51 @@ func TestScheduledRunLifecycleOnTheLocalAdapter(t *testing.T) {
 	if err != nil || rec.Pushed == "" || rec.GitState != startRec.GitState || rec.Verdict.Mode != "full" || rec.MaxRuntime != time.Hour {
 		t.Fatalf("record after finish = %+v, %v; want the start record plus the pushed commit", rec, err)
 	}
-	if head := rigGit(t, origin, "rev-parse", "refs/heads/"+schedBranch); head != rec.Pushed {
+	if head := rigGit(t, r.origin, "rev-parse", "refs/heads/"+schedBranch); head != rec.Pushed {
 		t.Errorf("remote branch at %s, record pushed %s; want the same commit", head, rec.Pushed)
 	}
-	if show := rigGit(t, origin, "show", rec.Pushed+":out/map.md"); show != "the map" {
+	if show := rigGit(t, r.origin, "show", rec.Pushed+":out/map.md"); show != "the map" {
 		t.Errorf("pushed map.md = %q, want the agent's file", show)
 	}
-	prs := h.poster(applyRepo).created
+	prs := r.h.poster(applyRepo).created
 	if len(prs) != 1 {
 		t.Fatalf("PRs created = %q, want one", prs)
 	}
+	return rec
+}
 
-	// PR phase: a green PR on the pushed commit is what Decide merges.
+// merge: a green PR on the pushed commit is what Decide merges.
+func (r *lifecycleRig) merge(t *testing.T, rec scheduled.Record) {
+	t.Helper()
 	merged := settleScheduled(Input{Now: applyNow.Add(time.Minute)}, RepoInput{
 		Snapshot: Snapshot{Repo: applyRepo, ScheduledPRs: map[string][]forge.PR{schedBranch: {{
 			Number: 901, State: "OPEN", Mergeable: "MERGEABLE", Checks: "SUCCESS", HeadRef: schedBranch, HeadSHA: rec.Pushed,
 		}}}},
-		Language: "nl", History: h.history(t),
+		Language: "nl", History: r.h.history(t),
 	})
 	if len(merged) != 1 || merged[0].Kind != KindScheduledMerge || merged[0].HeadSHA != rec.Pushed {
 		t.Fatalf("settled = %+v, want a merge of the pushed commit", merged)
 	}
-	if _, err := Apply(ctx, h.env, []Action{merged[0].Action}); err != nil {
+	if _, err := Apply(context.Background(), r.h.env, []Action{merged[0].Action}); err != nil {
 		t.Fatalf("merge: %v", err)
 	}
-	if got := h.poster(applyRepo).merges; len(got) != 1 || got[0] != "901 "+rec.Pushed {
+	if got := r.h.poster(applyRepo).merges; len(got) != 1 || got[0] != "901 "+rec.Pushed {
 		t.Errorf("merges = %q, want PR 901 on the pushed commit", got)
 	}
-	if row := h.history(t)[0]; row.Open || row.Outcome != runs.Done {
+	if row := r.h.history(t)[0]; row.Open || row.Outcome != runs.Done {
 		t.Fatalf("row after the merge = open %v, %s %q; want done", row.Open, row.Outcome, row.Reason)
 	}
+}
 
-	// Sweep: the finished run's workspace goes, though the agent left it dirty.
+// sweep: the finished run's workspace goes, though the agent left it dirty.
+func (r *lifecycleRig) sweep(t *testing.T, run runs.OpenRun, ws workplace.Workspace) {
+	t.Helper()
+	ctx := context.Background()
 	if err := os.WriteFile(filepath.Join(ws.Path, "leftover.md"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := workplace.Sweep(ctx, h.db, func(string, string) workplace.Workplace { return wp }, workplace.ExecRunner(),
+	wp := r.wp
+	removed, err := workplace.Sweep(ctx, r.h.db, func(string, string) workplace.Workplace { return wp }, workplace.ExecRunner(),
 		workplace.SweepInput{Repo: applyRepo, InController: func(int) bool { return false },
 			MergedHead: func(context.Context, string) (string, error) { return "", nil }}, applyNow)
 	if err != nil || len(removed) != 1 || removed[0].WorkspaceID != run.WorkspaceID {
@@ -179,4 +209,13 @@ func TestScheduledRunLifecycleOnTheLocalAdapter(t *testing.T) {
 	if _, err := os.Stat(ws.Path); !os.IsNotExist(err) {
 		t.Errorf("worktree after the sweep: stat %v, want it gone", err)
 	}
+}
+
+func TestScheduledRunLifecycleOnTheLocalAdapter(t *testing.T) {
+	r := newLifecycleRig(t)
+	start := r.plan(t)
+	run, startRec, ws := r.start(t, start)
+	rec := r.finish(t, start, run, startRec, ws)
+	r.merge(t, rec)
+	r.sweep(t, run, ws)
 }

@@ -130,50 +130,11 @@ func Prepare(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []ru
 	if err != nil {
 		return Pre{}, err
 	}
-	// An open run is closed only through its board item. A forge whose BoardItems lists a window
-	// (GitLab: open issues and recently closed ones) can leave out the issue of an open run, so
-	// that issue is read on its own: one IssueItem call per open run outside the list, none on
-	// GitHub, where every issue of a run is on the board. An issue that does not exist, or
-	// whose item is archived, stays out.
-	onBoard := make(map[int]bool, len(board))
-	for _, bi := range board {
-		if bi.Repo == repo.Slug {
-			onBoard[bi.Issue] = true
-		}
+	board, err = addRunItems(ctx, f, repo, open, board)
+	if err != nil {
+		return Pre{}, err
 	}
-	for _, r := range open {
-		if r.Issue <= 0 || onBoard[r.Issue] {
-			continue
-		}
-		bi, ok, err := f.IssueItem(ctx, r.Issue)
-		if errors.Is(err, forge.ErrIssueNotFound) {
-			continue // a deleted issue: its run stays as it was, the tick goes on
-		}
-		if err != nil {
-			return Pre{}, err
-		}
-		if ok && !bi.Archived { // BoardItems lists no archived item, so neither does this
-			board = append(board, bi)
-			onBoard[r.Issue] = true
-		}
-	}
-	// The status of every board item, before the dispatch filter: a blocker is usually not a
-	// dispatch item.
-	type ref struct {
-		repo  string
-		issue int
-	}
-	boardStatus := make(map[ref]string, len(board))
-	statuses := map[int]string{}
-	for _, bi := range board {
-		if bi.Repo != "" && bi.Issue > 0 {
-			status := known(bi.Status)
-			boardStatus[ref{bi.Repo, bi.Issue}] = status
-			if bi.Repo == repo.Slug {
-				statuses[bi.Issue] = status
-			}
-		}
-	}
+	boardStatus, statuses := boardStatuses(board, repo.Slug)
 	// An issue with an open run stays in, whatever its status: only settle closes that run,
 	// and close-issue moves the item to Done before the tick sees the run end.
 	hasRun := make(map[int]bool, len(open))
@@ -194,32 +155,11 @@ func Prepare(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []ru
 		if bi.Repo != repo.Slug || bi.Issue <= 0 || !held {
 			continue
 		}
-		it := Item{
-			Issue: bi.Issue, Title: bi.Title, State: bi.IssueState, ItemID: bi.ItemID,
-			Status: status, Priority: bi.Priority,
-			ItemUpdatedAt: bi.ItemUpdatedAt, IssueUpdatedAt: bi.IssueUpdatedAt,
-			Labels:    bi.Labels,
-			BlockedBy: withStatus(bi.BlockedBy, func(bl forge.Blocker) string { return boardStatus[ref{bl.Repo, bl.Issue}] }),
-			PRs:       bi.ClosingPRs,
+		it, incomplete, err := prepareItem(ctx, f, repo, bi, status, branches, boardStatus, pushRows, probe)
+		if err != nil {
+			return Pre{}, err
 		}
-		if br := branches[bi.Issue]; br != "" {
-			onBranch, err := f.BranchPRs(ctx, br)
-			if err != nil {
-				return Pre{}, err
-			}
-			it.PRs = mergePRs(bi.ClosingPRs, onBranch)
-		}
-		slices.SortFunc(it.PRs, func(x, y forge.PR) int { return x.Number - y.Number })
-		if status == statusController && pushRows[it.Issue] {
-			id, err := pushedQuestion(ctx, f, it.Issue, probe.Trust)
-			if err != nil {
-				pushedIncomplete = true
-				log := cmp.Or[io.Writer](probe.Log, io.Discard)
-				_, _ = fmt.Fprintf(log, "lighthouse: %s#%d: push by hand not checked: %s\n", repo.Slug, it.Issue,
-					strings.ReplaceAll(err.Error(), "\n", "; "))
-			}
-			it.PushedQuestion = id
-		}
+		pushedIncomplete = pushedIncomplete || incomplete
 		items = append(items, it)
 	}
 	slices.SortFunc(items, func(x, y Item) int { return x.Issue - y.Issue })
@@ -229,6 +169,96 @@ func Prepare(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []ru
 	}
 	return Pre{Repo: repo, Items: items, Statuses: statuses, OpenRuns: open, ScheduledPRs: scheduledPRs, ToDo: toDo,
 		Blockers: BlockerGraph(board, repo.Slug), PushedIncomplete: pushedIncomplete}, nil
+}
+
+// addRunItems adds to board the issue of each open run that is not on it.
+func addRunItems(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []runs.OpenRun, board []forge.BoardItem) ([]forge.BoardItem, error) {
+	// An open run is closed only through its board item. A forge whose BoardItems lists a window
+	// (GitLab: open issues and recently closed ones) can leave out the issue of an open run, so
+	// that issue is read on its own: one IssueItem call per open run outside the list, none on
+	// GitHub, where every issue of a run is on the board. An issue that does not exist, or
+	// whose item is archived, stays out.
+	onBoard := make(map[int]bool, len(board))
+	for _, bi := range board {
+		if bi.Repo == repo.Slug {
+			onBoard[bi.Issue] = true
+		}
+	}
+	for _, r := range open {
+		if r.Issue <= 0 || onBoard[r.Issue] {
+			continue
+		}
+		bi, ok, err := f.IssueItem(ctx, r.Issue)
+		if errors.Is(err, forge.ErrIssueNotFound) {
+			continue // a deleted issue: its run stays as it was, the tick goes on
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ok && !bi.Archived { // BoardItems lists no archived item, so neither does this
+			board = append(board, bi)
+			onBoard[r.Issue] = true
+		}
+	}
+	return board, nil
+}
+
+// boardRef names an issue by repo and number.
+type boardRef struct {
+	repo  string
+	issue int
+}
+
+// boardStatuses is the status of every board item by ref, and of the items of slug by issue.
+func boardStatuses(board []forge.BoardItem, slug string) (map[boardRef]string, map[int]string) {
+	// The status of every board item, before the dispatch filter: a blocker is usually not a
+	// dispatch item.
+	boardStatus := make(map[boardRef]string, len(board))
+	statuses := map[int]string{}
+	for _, bi := range board {
+		if bi.Repo != "" && bi.Issue > 0 {
+			status := known(bi.Status)
+			boardStatus[boardRef{bi.Repo, bi.Issue}] = status
+			if bi.Repo == slug {
+				statuses[bi.Issue] = status
+			}
+		}
+	}
+	return boardStatus, statuses
+}
+
+// prepareItem is the Item of board item bi: its PRs (closing and of its last branch) and, in
+// Controller after a push row, its PushedQuestion. incomplete is whether a forge error left
+// that question unread.
+func prepareItem(ctx context.Context, f forge.Forge, repo repoconfig.Repo, bi forge.BoardItem, status string,
+	branches map[int]string, boardStatus map[boardRef]string, pushRows map[int]bool, probe ToDoProbe) (it Item, incomplete bool, err error) {
+	it = Item{
+		Issue: bi.Issue, Title: bi.Title, State: bi.IssueState, ItemID: bi.ItemID,
+		Status: status, Priority: bi.Priority,
+		ItemUpdatedAt: bi.ItemUpdatedAt, IssueUpdatedAt: bi.IssueUpdatedAt,
+		Labels:    bi.Labels,
+		BlockedBy: withStatus(bi.BlockedBy, func(bl forge.Blocker) string { return boardStatus[boardRef{bl.Repo, bl.Issue}] }),
+		PRs:       bi.ClosingPRs,
+	}
+	if br := branches[bi.Issue]; br != "" {
+		onBranch, err := f.BranchPRs(ctx, br)
+		if err != nil {
+			return it, false, err
+		}
+		it.PRs = mergePRs(bi.ClosingPRs, onBranch)
+	}
+	slices.SortFunc(it.PRs, func(x, y forge.PR) int { return x.Number - y.Number })
+	if status == statusController && pushRows[it.Issue] {
+		id, err := pushedQuestion(ctx, f, it.Issue, probe.Trust)
+		if err != nil {
+			incomplete = true
+			log := cmp.Or[io.Writer](probe.Log, io.Discard)
+			_, _ = fmt.Fprintf(log, "lighthouse: %s#%d: push by hand not checked: %s\n", repo.Slug, it.Issue,
+				strings.ReplaceAll(err.Error(), "\n", "; "))
+		}
+		it.PushedQuestion = id
+	}
+	return it, incomplete, nil
 }
 
 // PushQuestionRows is the set of issues whose last run in history (oldest first) is a push row
@@ -401,6 +431,58 @@ func mergePRs(closing, onBranch []forge.PR) []forge.PR {
 	return out
 }
 
+// setRoborev gives each merge-ready PR in prs its roborev state, read from the PR's comments.
+func setRoborev(ctx context.Context, f forge.Forge, prs []forge.PR, trust *Trust) error {
+	for i, pr := range prs {
+		// On GitHub a PR is an issue too, so its comments are those of its number. On
+		// GitLab a merge request has its own numbering, and the number would read the
+		// notes of another issue: the roborev state stays zero there.
+		if !mergeCandidate(pr) || f.Kind() != "github" {
+			continue
+		}
+		prc, err := f.Comments(ctx, pr.Number)
+		if err != nil {
+			return err
+		}
+		if prs[i].Roborev, err = roborevState(ctx, prc, trust); err != nil {
+			return err
+		}
+		rounds, readable := roborevRounds(prc)
+		prs[i].RoborevRounds, prs[i].RoborevUnreadable = rounds, !readable
+	}
+	return nil
+}
+
+// trustedComments reads the comments of issue and keeps those of a trusted author, with their
+// Rocket; a dropped 🤖-comment gets one line in log. The result is non-nil.
+func trustedComments(ctx context.Context, f forge.Forge, slug string, issue int, trust *Trust, tokenLogin string, log io.Writer) ([]Comment, error) {
+	all, err := f.Comments(ctx, issue)
+	if err != nil {
+		return nil, err
+	}
+	out := []Comment{}
+	for _, pc := range all {
+		ok, err := trust.Trusted(ctx, pc.Author)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			if strings.HasPrefix(strings.TrimSpace(pc.Body), protocol.Robot) {
+				_, _ = fmt.Fprintf(log, "lighthouse: %s#%d: ignored 🤖-comment %s by %s: role not in answer_permissions\n",
+					slug, issue, pc.URL, pc.Author)
+			}
+			continue
+		}
+		rocket, err := tokenRocket(ctx, f, issue, pc, tokenLogin)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Comment{ID: pc.ID, Author: pc.Author, Body: pc.Body,
+			CreatedAt: pc.CreatedAt, URL: pc.URL, Rocket: rocket})
+	}
+	return out, nil
+}
+
 // Complete reads the comments of every prepared item and returns the snapshot. Comments of an
 // untrusted author drop out; a dropped 🤖-comment gets one line in log. A comment's Rocket is
 // set only when tokenLogin put a 🚀 on it. Any failed request fails the whole gather. Every
@@ -424,47 +506,14 @@ func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLo
 		it.PrioWeight = weights[it.Issue]
 		if hasRun[it.Issue] {
 			it.PRs = slices.Clone(it.PRs)
-			for i, pr := range it.PRs {
-				// On GitHub a PR is an issue too, so its comments are those of its number. On
-				// GitLab a merge request has its own numbering, and the number would read the
-				// notes of another issue: the roborev state stays zero there.
-				if !mergeCandidate(pr) || f.Kind() != "github" {
-					continue
-				}
-				prc, err := f.Comments(ctx, pr.Number)
-				if err != nil {
-					return Snapshot{}, err
-				}
-				if it.PRs[i].Roborev, err = roborevState(ctx, prc, trust); err != nil {
-					return Snapshot{}, err
-				}
+			if err := setRoborev(ctx, f, it.PRs, trust); err != nil {
+				return Snapshot{}, err
 			}
-		}
-		all, err := f.Comments(ctx, it.Issue)
-		if err != nil {
-			return Snapshot{}, err
 		}
 		it.BlockedBy = nonNil(it.BlockedBy)
 		it.PRs = nonNil(it.PRs)
-		it.Comments = []Comment{}
-		for _, pc := range all {
-			ok, err := trust.Trusted(ctx, pc.Author)
-			if err != nil {
-				return Snapshot{}, err
-			}
-			if !ok {
-				if strings.HasPrefix(strings.TrimSpace(pc.Body), protocol.Robot) {
-					_, _ = fmt.Fprintf(log, "lighthouse: %s#%d: ignored 🤖-comment %s by %s: role not in answer_permissions\n",
-						pre.Repo.Slug, it.Issue, pc.URL, pc.Author)
-				}
-				continue
-			}
-			rocket, err := tokenRocket(ctx, f, it.Issue, pc, tokenLogin)
-			if err != nil {
-				return Snapshot{}, err
-			}
-			it.Comments = append(it.Comments, Comment{ID: pc.ID, Author: pc.Author, Body: pc.Body,
-				CreatedAt: pc.CreatedAt, URL: pc.URL, Rocket: rocket})
+		if it.Comments, err = trustedComments(ctx, f, pre.Repo.Slug, it.Issue, trust, tokenLogin, log); err != nil {
+			return Snapshot{}, err
 		}
 		it.PRs = withPushedSHA(it.PRs, it.Comments)
 		items = append(items, it)

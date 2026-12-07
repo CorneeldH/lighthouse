@@ -119,44 +119,68 @@ func rcDisabled(p, rel string, floor []string) ([]rcOff, error) {
 	done := map[string]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for n := 1; sc.Scan(); n++ {
-		line := sc.Text()
-		if i := strings.IndexByte(line, '#'); i >= 0 {
-			line = line[:i]
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(key) != "disable" {
+		value, ok := rcDisableValue(sc.Text())
+		if !ok {
 			continue
 		}
-		for _, item := range strings.Split(value, ",") {
-			item = strings.TrimSpace(item)
-			if item == "" {
-				continue
-			}
-			covers, err := rcCovers(item)
-			if err != nil {
-				return nil, UncheckedError(fmt.Sprintf("%s:%d: %v", rel, n, err))
-			}
-			for _, code := range floor {
-				if !done[code] && covers(code) {
-					done[code] = true
-					out = append(out, rcOff{code: code, line: n})
-				}
-			}
+		offs, err := rcItemOffs(value, n, rel, floor, done)
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, offs...)
 	}
 	if err := sc.Err(); err != nil {
 		return nil, UncheckedError(fmt.Sprintf("cannot read %s: %v", rel, err))
 	}
-	// in floor order, as the other checkers report
-	ordered := make([]rcOff, 0, len(out))
+	return rcInFloorOrder(out, floor), nil
+}
+
+// rcDisableValue returns the value of a `disable=` line, without its comment.
+func rcDisableValue(line string) (string, bool) {
+	if i := strings.IndexByte(line, '#'); i >= 0 {
+		line = line[:i]
+	}
+	key, value, ok := strings.Cut(line, "=")
+	if !ok || strings.TrimSpace(key) != "disable" {
+		return "", false
+	}
+	return value, true
+}
+
+// rcItemOffs returns the floor codes not yet in done that the items of one disable value turn
+// off, on line n; it marks them in done.
+func rcItemOffs(value string, n int, rel string, floor []string, done map[string]bool) ([]rcOff, error) {
+	var out []rcOff
+	for _, item := range strings.Split(value, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		covers, err := rcCovers(item)
+		if err != nil {
+			return nil, UncheckedError(fmt.Sprintf("%s:%d: %v", rel, n, err))
+		}
+		for _, code := range floor {
+			if !done[code] && covers(code) {
+				done[code] = true
+				out = append(out, rcOff{code: code, line: n})
+			}
+		}
+	}
+	return out, nil
+}
+
+// rcInFloorOrder sorts offs in floor order, as the other checkers report.
+func rcInFloorOrder(offs []rcOff, floor []string) []rcOff {
+	ordered := make([]rcOff, 0, len(offs))
 	for _, code := range floor {
-		for _, o := range out {
+		for _, o := range offs {
 			if o.code == code {
 				ordered = append(ordered, o)
 			}
 		}
 	}
-	return ordered, nil
+	return ordered
 }
 
 // rcCovers parses one item of a disable list into a test on a floor code.

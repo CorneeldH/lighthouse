@@ -321,6 +321,24 @@ func checkRoute(j *Judgment, raw rawJudgment, f Facts, c Context) error {
 	}
 	gate, _ := strconv.Atoi(m[2])
 	sub := m[3]
+	if err := checkRouteGate(gate, sub, raw); err != nil {
+		return err
+	}
+	if err := checkRouteNeedsMind(gate, sub, f, c); err != nil {
+		return err
+	}
+	raw.RouteLine = withOpenBlockers(raw.RouteLine, m[5], sub, f, c)
+	qs, err := checkQuestions(raw.DesignQuestions, sub == "c")
+	if err != nil {
+		return err
+	}
+	j.RouteLine, j.Gate, j.Sub, j.Questions = raw.RouteLine, gate, sub, qs
+	return nil
+}
+
+// checkRouteGate checks the gate and sub-letter of a route line against each other and against
+// the gate and sub fields of the raw judgment.
+func checkRouteGate(gate int, sub string, raw rawJudgment) error {
 	switch {
 	case gate == 3:
 		return invalid("gate 3 always falls through to 4 and is no outcome")
@@ -335,27 +353,32 @@ func checkRoute(j *Judgment, raw rawJudgment, f Facts, c Context) error {
 	case raw.Sub != sub:
 		return invalid("field sub %q does not match route_line sub %q", raw.Sub, sub)
 	}
+	return nil
+}
+
+// checkRouteNeedsMind rejects a route other than 4c for an issue that carries the needs_mind label.
+func checkRouteNeedsMind(gate int, sub string, f Facts, c Context) error {
 	for _, l := range []string{c.Labels.NeedsMind} {
 		if l != "" && slices.Contains(f.Labels, l) && sub != "c" {
 			return invalid("the issue carries %s, so the route must be 4c, not %d%s", l, gate, sub)
 		}
 	}
-	// A needs_mind issue with an open blocker routes to 4c and says so: Go adds what the model left out.
+	return nil
+}
+
+// withOpenBlockers returns the route line; a needs_mind issue with an open blocker routes to 4c and
+// says so: Go adds what the model left out. reason is the reason part of the route line.
+func withOpenBlockers(routeLine, reason, sub string, f Facts, c Context) string {
 	if open := issuestate.OpenBlockers(f.Blockers); sub == "c" && len(open) > 0 && c.Labels.NeedsMind != "" && slices.Contains(f.Labels, c.Labels.NeedsMind) {
 		var refs []string
 		for _, n := range open {
 			refs = append(refs, "#"+strconv.Itoa(n))
 		}
-		if want := "blocker " + strings.Join(refs, ", ") + " open"; !strings.Contains(m[5], want) {
-			raw.RouteLine += " — " + want
+		if want := "blocker " + strings.Join(refs, ", ") + " open"; !strings.Contains(reason, want) {
+			routeLine += " — " + want
 		}
 	}
-	qs, err := checkQuestions(raw.DesignQuestions, sub == "c")
-	if err != nil {
-		return err
-	}
-	j.RouteLine, j.Gate, j.Sub, j.Questions = raw.RouteLine, gate, sub, qs
-	return nil
+	return routeLine
 }
 
 func checkQuestions(rs []rawQuestion, want bool) ([]Question, error) {

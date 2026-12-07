@@ -123,50 +123,67 @@ func validate(decisions []any, findings []Finding, check bool) ([]any, error) {
 	clean := []any{}
 	var have []triple
 	for _, raw := range decisions {
-		d, ok := raw.(*orderedjson.Object)
-		if !ok {
-			return nil, valuef("decision is not a JSON object: %s", pyRepr(raw))
-		}
-		get := func(k string) any { v, _ := d.Get(k); return v }
-		outcome, commit, reason := get("uitkomst"), get("commit"), get("reden")
-		where := pyStr(get("path")) + ":" + pyStr(get("line"))
-		if !contains(outcomes, outcome) {
-			return nil, valuef("%s: uitkomst must be one of %s, not %s", where, strings.Join(outcomes, ", "), pyRepr(outcome))
-		}
-		if outcome == "fixed" && (!truthy(commit) || reason != nil) {
-			return nil, valuef("%s: fixed needs a commit and reden null", where)
-		}
-		if outcome != "fixed" && (!truthy(reason) || commit != nil) {
-			return nil, valuef("%s: %s needs a reden and commit null", where, outcome)
-		}
-		row := orderedjson.NewObject()
-		for _, k := range []string{"path", "line", "severity", "uitkomst", "commit", "reden"} {
-			row.Set(k, get(k))
+		row, t, err := validateDecision(raw)
+		if err != nil {
+			return nil, err
 		}
 		clean = append(clean, row)
-		path, _ := get("path").(string)
-		sev, _ := get("severity").(string)
-		have = append(have, triple{path, numberOf(get("line")), sev})
+		have = append(have, t)
 	}
 	if check {
-		var want []triple
-		for _, f := range findings {
-			t := triple{severity: f.Severity}
-			if f.Path != nil {
-				t.path = *f.Path
-			}
-			if f.Line != nil {
-				t.line = *f.Line
-			}
-			want = append(want, t)
-		}
-		sortTriples(want)
-		sortTriples(have)
-		if reprTriples(want) != reprTriples(have) {
-			return nil, valuef("decisions do not match the findings one to one: want %s, got %s", reprTriples(want), reprTriples(have))
+		if err := matchFindings(findings, have); err != nil {
+			return nil, err
 		}
 	}
 	return clean, nil
+}
+
+// validateDecision checks one decision and returns its clean row and the triple it answers.
+func validateDecision(raw any) (*orderedjson.Object, triple, error) {
+	d, ok := raw.(*orderedjson.Object)
+	if !ok {
+		return nil, triple{}, valuef("decision is not a JSON object: %s", pyRepr(raw))
+	}
+	get := func(k string) any { v, _ := d.Get(k); return v }
+	outcome, commit, reason := get("uitkomst"), get("commit"), get("reden")
+	where := pyStr(get("path")) + ":" + pyStr(get("line"))
+	if !contains(outcomes, outcome) {
+		return nil, triple{}, valuef("%s: uitkomst must be one of %s, not %s", where, strings.Join(outcomes, ", "), pyRepr(outcome))
+	}
+	if outcome == "fixed" && (!truthy(commit) || reason != nil) {
+		return nil, triple{}, valuef("%s: fixed needs a commit and reden null", where)
+	}
+	if outcome != "fixed" && (!truthy(reason) || commit != nil) {
+		return nil, triple{}, valuef("%s: %s needs a reden and commit null", where, outcome)
+	}
+	row := orderedjson.NewObject()
+	for _, k := range []string{"path", "line", "severity", "uitkomst", "commit", "reden"} {
+		row.Set(k, get(k))
+	}
+	path, _ := get("path").(string)
+	sev, _ := get("severity").(string)
+	return row, triple{path, numberOf(get("line")), sev}, nil
+}
+
+// matchFindings checks that the decisions answer the findings one to one.
+func matchFindings(findings []Finding, have []triple) error {
+	var want []triple
+	for _, f := range findings {
+		t := triple{severity: f.Severity}
+		if f.Path != nil {
+			t.path = *f.Path
+		}
+		if f.Line != nil {
+			t.line = *f.Line
+		}
+		want = append(want, t)
+	}
+	sortTriples(want)
+	sortTriples(have)
+	if reprTriples(want) != reprTriples(have) {
+		return valuef("decisions do not match the findings one to one: want %s, got %s", reprTriples(want), reprTriples(have))
+	}
+	return nil
 }
 
 func contains(list []string, v any) bool {
@@ -211,65 +228,100 @@ func Record(root string, o RecordOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	target, raw := state, o.Raw
+	target := state
 	if o.Out != "" {
 		target = o.Out
 	}
+	raw, err := recordRaw(o, local)
+	if err != nil {
+		return "", err
+	}
+	data := orderedjson.NewObject()
+	if err := recordRange(root, o.Range, data); err != nil {
+		return "", err
+	}
+	if o.Skip != nil {
+		data.Set("uitkomst", "skip")
+		data.Set("reden", *o.Skip)
+	} else if err := recordDone(o, raw, data); err != nil {
+		return "", err
+	}
+	if err := writeState(target, data); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+// recordRaw is the raw review the decisions are checked against: Raw when given, else the local
+// review, but only without Out.
+func recordRaw(o RecordOptions, local string) (string, error) {
+	raw := o.Raw
 	if raw != "" && !isFile(raw) {
 		return "", valuef("%s: no such raw review", raw)
 	}
 	if raw == "" && o.Out == "" {
 		raw = local
 	}
-	data := orderedjson.NewObject()
-	if o.Range != nil {
-		data.Set("range", *o.Range)
-	} else {
-		mergeBase, err := base(root)
-		if err != nil {
-			return "", err
-		}
-		head, err := git(root, true, "rev-parse", "HEAD")
-		if err != nil {
-			return "", err
-		}
-		data.Set("range", mergeBase+".."+head)
+	return raw, nil
+}
+
+// recordRange sets the reviewed range: the one given, else `<base>..HEAD` of now.
+func recordRange(root string, rng *string, data *orderedjson.Object) error {
+	if rng != nil {
+		data.Set("range", *rng)
+		return nil
 	}
-	if o.Skip != nil {
-		data.Set("uitkomst", "skip")
-		data.Set("reden", *o.Skip)
-	} else {
-		var found []Finding
-		checked, agent := false, ""
-		if raw != "" && isFile(raw) {
-			text, err := os.ReadFile(raw)
-			if err != nil {
-				return "", checkf("%s: unreadable: %v", raw, err)
-			}
-			verdict := Classify(string(text))
-			if verdict.Verdict != "done" {
-				return "", valuef("%s: no review to record as done (%s)", raw, verdict.Reason)
-			}
-			if verdict.Sha != *o.Sha {
-				return "", valuef("--done %s is not the reviewed sha %s", *o.Sha, verdict.Sha)
-			}
-			found, checked, agent = verdict.Findings, true, verdict.Agent
-		}
-		clean, err := validate(o.Decisions, found, checked)
+	mergeBase, err := base(root)
+	if err != nil {
+		return err
+	}
+	head, err := git(root, true, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	data.Set("range", mergeBase+".."+head)
+	return nil
+}
+
+// recordDone validates the decisions, against the raw review when there is one, and sets the
+// done fields of data.
+func recordDone(o RecordOptions, raw string, data *orderedjson.Object) error {
+	var found []Finding
+	checked, agent := false, ""
+	if raw != "" && isFile(raw) {
+		verdict, err := classifyFile(raw, *o.Sha)
 		if err != nil {
-			return "", err
+			return err
 		}
-		data.Set("uitkomst", "done")
-		data.Set("sha", *o.Sha)
-		if agent != "" {
-			data.Set("agent", agent)
-		}
-		data.Set("bevindingen", clean)
+		found, checked, agent = verdict.Findings, true, verdict.Agent
 	}
-	if err := writeState(target, data); err != nil {
-		return "", err
+	clean, err := validate(o.Decisions, found, checked)
+	if err != nil {
+		return err
 	}
-	return target, nil
+	data.Set("uitkomst", "done")
+	data.Set("sha", *o.Sha)
+	if agent != "" {
+		data.Set("agent", agent)
+	}
+	data.Set("bevindingen", clean)
+	return nil
+}
+
+// classifyFile classifies the raw review in raw and requires a done for sha.
+func classifyFile(raw, sha string) (Classification, error) {
+	text, err := os.ReadFile(raw)
+	if err != nil {
+		return Classification{}, checkf("%s: unreadable: %v", raw, err)
+	}
+	verdict := Classify(string(text))
+	if verdict.Verdict != "done" {
+		return Classification{}, valuef("%s: no review to record as done (%s)", raw, verdict.Reason)
+	}
+	if verdict.Sha != sha {
+		return Classification{}, valuef("--done %s is not the reviewed sha %s", sha, verdict.Sha)
+	}
+	return verdict, nil
 }
 
 // BodyLine is the line the PR body carries: empty when off, never silent when `local`.

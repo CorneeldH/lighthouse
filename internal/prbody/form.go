@@ -403,6 +403,20 @@ func CountACs(issueBody string) (int, bool) {
 func CheckBody(body string, repo Repo, acCount func(nr int) (int, bool, string)) Verdict {
 	var v Verdict
 	targets := ClosesTargets(body, repo)
+	checkCloses(&v, body, targets, acCount)
+
+	gate := repo.PRGate
+	refs := RefsIssues(body)
+	checkRefs(&v, body, gate, refs, targets)
+
+	if len(targets) == 0 && len(refs) == 0 {
+		checkNoForm(&v, body, gate)
+	}
+	return v
+}
+
+// checkCloses checks the Evidence block of each Closes target against the acceptance criteria.
+func checkCloses(v *Verdict, body string, targets []int, acCount func(nr int) (int, bool, string)) {
 	for _, nr := range targets {
 		rows, reason := EvidenceRows(body, nr)
 		if reason != "" {
@@ -419,10 +433,10 @@ func CheckBody(body string, repo Repo, acCount func(nr int) (int, bool, string))
 				nr, count, len(rows)))
 		}
 	}
+}
 
-	gate := repo.PRGate
-	strict := gate == "required" || gate == "evidence"
-	refs := RefsIssues(body)
+// checkRefs checks the Refs issues that Closes does not already cover.
+func checkRefs(v *Verdict, body, gate string, refs, targets []int) {
 	for _, nr := range refs {
 		if slices.Contains(targets, nr) {
 			continue
@@ -439,27 +453,28 @@ func CheckBody(body string, repo Repo, acCount func(nr int) (int, bool, string))
 			v.Blockers = append(v.Blockers, fmt.Sprintf("Refs #%d: %s", nr, reason))
 		}
 	}
+}
 
-	if len(targets) == 0 && len(refs) == 0 {
-		switch {
-		case NoIssue(body) && strict:
-			v.Blockers = append(v.Blockers, fmt.Sprintf(
-				"pr_gate.issue = %s: the body has no issue — `No issue: <reason>` is not allowed; name an issue %s",
-				gate, issueForms(gate)))
-		case !NoIssue(body):
-			hint := ""
-			if len(allRefs(body)) > 0 {
-				hint = fmt.Sprintf(" `Refs #N` lacks a reason of at least %d characters"+
-					" (`Refs #N — <reason>`; separator %s).", MinReason, strings.Join(refsSeps, ", "))
-			}
-			prefix := ""
-			if strict {
-				prefix = "pr_gate.issue = " + gate + ": "
-			}
-			v.Blockers = append(v.Blockers, prefix+"no valid form in the PR body: "+formList(gate)+"."+hint)
+// checkNoForm blocks a body that names no issue, unless the gate allows `No issue: <reason>`.
+func checkNoForm(v *Verdict, body, gate string) {
+	strict := gate == "required" || gate == "evidence"
+	switch {
+	case NoIssue(body) && strict:
+		v.Blockers = append(v.Blockers, fmt.Sprintf(
+			"pr_gate.issue = %s: the body has no issue — `No issue: <reason>` is not allowed; name an issue %s",
+			gate, issueForms(gate)))
+	case !NoIssue(body):
+		hint := ""
+		if len(allRefs(body)) > 0 {
+			hint = fmt.Sprintf(" `Refs #N` lacks a reason of at least %d characters"+
+				" (`Refs #N — <reason>`; separator %s).", MinReason, strings.Join(refsSeps, ", "))
 		}
+		prefix := ""
+		if strict {
+			prefix = "pr_gate.issue = " + gate + ": "
+		}
+		v.Blockers = append(v.Blockers, prefix+"no valid form in the PR body: "+formList(gate)+"."+hint)
 	}
-	return v
 }
 
 // issueForms is the allowed forms that name an issue under gate, for the No-issue blocker.

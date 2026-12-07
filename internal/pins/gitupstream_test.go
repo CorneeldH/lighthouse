@@ -9,10 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 // upstreamRepo is a local bare repository standing in for github.com/<owner>/<repo>.
@@ -85,7 +88,7 @@ func (u *upstreamRepo) remove(subject, rel string) string {
 
 func (u *upstreamRepo) source() GitSource {
 	return &ghSource{base: func(repo string) string {
-		return "file://" + filepath.Join(u.root, filepath.FromSlash(repo))
+		return fileURL(filepath.Join(u.root, filepath.FromSlash(repo)))
 	}}
 }
 
@@ -193,13 +196,13 @@ func TestMeasureSource_neverRunsUpstreamHooks(t *testing.T) {
 
 	hooks, marker := t.TempDir(), filepath.Join(t.TempDir(), "ran")
 	for _, h := range []string{"post-checkout", "post-merge", "reference-transaction"} {
-		script := "#!/bin/sh\ntouch " + marker + "\n"
+		script := "#!/bin/sh\ntouch " + stubbin.Quote(marker) + "\n"
 		if err := os.WriteFile(filepath.Join(hooks, h), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	cfg := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(cfg, []byte("[core]\n\thooksPath = "+hooks+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfg, []byte("[core]\n\thooksPath = "+strconv.Quote(hooks)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
@@ -365,4 +368,9 @@ func TestClone_timesOutOnSilentRemote(t *testing.T) {
 	if d := (&ghSource{}).limit(); d != DefaultGitTimeout || d < time.Minute {
 		t.Errorf("default git time-out %s, want DefaultGitTimeout of minutes", d)
 	}
+}
+
+// fileURL is the file:// URL of a local path: three slashes, and `/` also on Windows.
+func fileURL(p string) string {
+	return "file:///" + strings.TrimPrefix(filepath.ToSlash(p), "/")
 }

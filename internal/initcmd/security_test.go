@@ -237,7 +237,7 @@ func TestCodeqlLanguages(t *testing.T) {
 	}
 }
 
-func lookupOf(values map[string]string) packs.Lookup {
+func mapLookup(values map[string]string) packs.Lookup {
 	return func(key string) (string, bool, error) {
 		v, ok := values[key]
 		return v, ok, nil
@@ -250,10 +250,10 @@ func TestSecurityChoices(t *testing.T) {
 		lookup packs.Lookup
 		want   []string
 	}{
-		{"default list", lookupOf(map[string]string{"security.github": "dependabot\ndependency-review\ncodeql"}), allChoices},
-		{"one value", lookupOf(map[string]string{"security.github": "codeql"}), []string{"codeql"}},
-		{"empty list", lookupOf(map[string]string{"security.github": ""}), nil},
-		{"not set", lookupOf(map[string]string{}), nil},
+		{"default list", mapLookup(map[string]string{"security.github": "dependabot\ndependency-review\ncodeql"}), allChoices},
+		{"one value", mapLookup(map[string]string{"security.github": "codeql"}), []string{"codeql"}},
+		{"empty list", mapLookup(map[string]string{"security.github": ""}), nil},
+		{"not set", mapLookup(map[string]string{}), nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -269,7 +269,7 @@ func TestSecurityChoices(t *testing.T) {
 }
 
 func TestSecurityChoicesRejectsUnknownValue(t *testing.T) {
-	_, err := securityChoices(lookupOf(map[string]string{"security.github": "dependabot\nsnyk"}))
+	_, err := securityChoices(mapLookup(map[string]string{"security.github": "dependabot\nsnyk"}))
 	if err == nil {
 		t.Fatal("want an error for an unknown value")
 	}

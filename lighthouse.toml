@@ -93,20 +93,20 @@ version = "7.0.2"
 [pins.kenn-forge]
 kind = "tool"
 repo = "kenn-io/forge"
-version = "0.8.0"
+version = "0.10.0"
 command = "kenn-forge"
 version_args = ["version"]
 
 [pins.roborev]
 kind = "tool"
 repo = "roborev-dev/roborev"
-version = "0.75.0"
+version = "0.77.0"
 version_args = ["version"]
 
 [pins.codex]
 kind = "tool"
 repo = "openai/codex"
-version = "0.171.0"
+version = "0.174.0"
 tag_prefix = "rust-v"
 
 # Het procesverslag van lighthouse zelf (docs/report.md, docs/developer/verslag/README.md).

@@ -156,3 +156,16 @@ func TestAloneIsExactlyDir(t *testing.T) {
 		t.Fatalf("PATH = %q, want %q", got, dir)
 	}
 }
+
+func TestQuoteHandlesSpaceBackslashAndQuote(t *testing.T) {
+	RequirePOSIX(t, "sh quoting")
+	want := `a b\c'd`
+	p := MakeScript(t, t.TempDir(), "echo", "printf %s "+Quote(want)+"\n")
+	out, err := exec.Command(p).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+}

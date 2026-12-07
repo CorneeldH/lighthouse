@@ -89,69 +89,10 @@ func TestPlacesGolden(t *testing.T) {
 		t.Fatalf("init exited %d: %s", r.code, r.err)
 	}
 
-	kinds := map[string]map[string]bool{}
-	pkgs := map[string]map[string]bool{}
-	touch := func(place string) {
-		if kinds[place] == nil {
-			kinds[place], pkgs[place] = map[string]bool{}, map[string]bool{}
-		}
-	}
-
-	written := map[string]bool{}
-	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if d.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		written[filepath.ToSlash(rel)] = true
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	m, err := manifest.Read(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inManifest := map[string]bool{}
-	for _, e := range m.Units {
-		place := placeOf(e.Path)
-		touch(place)
-		kinds[place][string(e.Kind)] = true
-		pkgs[place][e.Package] = true
-		inManifest[e.Path] = true
-	}
-
-	for rel := range written {
-		if inManifest[rel] {
-			continue
-		}
-		place := placeOf(rel)
-		touch(place)
-		kinds[place]["init"] = true
-		if rel == configPath {
-			pkgs[place]["core"] = true
-			for _, n := range names {
-				if len(loaded[n].Config) > 0 {
-					pkgs[place][n] = true
-				}
-			}
-		}
-	}
-
+	kinds := collectPlaces(t, root, names, loaded)
 	var lines []string
 	for place := range kinds {
-		lines = append(lines, place+"\t"+joinSet(kinds[place])+"\t"+joinSet(pkgs[place]))
+		lines = append(lines, place+"\t"+joinSet(kinds[place].kinds)+"\t"+joinSet(kinds[place].pkgs))
 	}
 	sort.Strings(lines)
 	got := []byte(placesHeader + strings.Join(lines, "\n") + "\n")
@@ -176,6 +117,84 @@ func TestPlacesGolden(t *testing.T) {
 	if string(want) != string(got) {
 		t.Errorf("%s\nplaces.golden is stale: run go test ./internal/initcmd -run TestPlacesGolden -update, then bring the repo map in step (repo.test.mjs of the site tests)",
 			unified(want, got, "places.golden", "init"))
+	}
+}
+
+// placeSet holds the unit kinds and packages seen in one place.
+type placeSet struct{ kinds, pkgs map[string]bool }
+
+// writtenFiles lists, slash-separated, every file under root except .git.
+func writtenFiles(t *testing.T, root string) map[string]bool {
+	t.Helper()
+	written := map[string]bool{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		written[filepath.ToSlash(rel)] = true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return written
+}
+
+// collectPlaces maps each place to the kinds and packages of what init wrote there: the
+// manifest units, and every other written file as kind "init".
+func collectPlaces(t *testing.T, root string, names []string, loaded map[string]packs.Pack) map[string]*placeSet {
+	t.Helper()
+	places := map[string]*placeSet{}
+	touch := func(place string) *placeSet {
+		if places[place] == nil {
+			places[place] = &placeSet{kinds: map[string]bool{}, pkgs: map[string]bool{}}
+		}
+		return places[place]
+	}
+	written := writtenFiles(t, root)
+
+	m, err := manifest.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inManifest := map[string]bool{}
+	for _, e := range m.Units {
+		ps := touch(placeOf(e.Path))
+		ps.kinds[string(e.Kind)] = true
+		ps.pkgs[e.Package] = true
+		inManifest[e.Path] = true
+	}
+
+	for rel := range written {
+		if inManifest[rel] {
+			continue
+		}
+		ps := touch(placeOf(rel))
+		ps.kinds["init"] = true
+		if rel == configPath {
+			addConfigPackages(ps, names, loaded)
+		}
+	}
+	return places
+}
+
+// addConfigPackages credits core and every package that ships config to the config's place.
+func addConfigPackages(ps *placeSet, names []string, loaded map[string]packs.Pack) {
+	ps.pkgs["core"] = true
+	for _, n := range names {
+		if len(loaded[n].Config) > 0 {
+			ps.pkgs[n] = true
+		}
 	}
 }
 

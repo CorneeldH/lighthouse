@@ -167,7 +167,7 @@ What `init` writes, all of it on the diff first:
   text stays. `CLAUDE.md` gets the line `@AGENTS.md` only when neither file exists yet. Claude
   Code reads the rules through that line: if you already have a `CLAUDE.md`, or only an
   `AGENTS.md`, add `@AGENTS.md` to `CLAUDE.md` yourself.
-- `.github/pull_request_template.md` and `.github/workflows/lighthouse-<name>.yml`.
+- `.github/pull_request_template.md` (on GitLab: `.gitlab/merge_request_templates/Default.md`) and `.github/workflows/lighthouse-<name>.yml` (not on GitLab).
 - `.github/dependabot.yml`, one block per ecosystem found, only when the file does not exist; see
   [Dependabot](dependabot.md).
 - In a public GitHub repo, `.github/workflows/lighthouse-dependency-review.yml` and the free

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -535,5 +536,28 @@ func TestBuildAllNoRepos(t *testing.T) {
 	_, err := BuildAll(context.Background(), nil)
 	if !errors.Is(err, forge.ErrNotConfigured) {
 		t.Fatalf("err = %v, want ErrNotConfigured", err)
+	}
+}
+
+func TestBuildQuestionNeed(t *testing.T) {
+	src := &fakeSource{
+		issues: []forge.Issue{issue(1), issue(2), issue(3)},
+		comments: map[int][]protocol.Comment{
+			1: {{Body: "🤖 Question\nneed: hands\n\nRun the migration", CreatedAt: "2026-01-01T10:00:00Z", URL: "https://x/c1"}},
+			2: {question("https://x/c2", "2026-01-01T10:00:00Z", "Which port?")},
+			3: {{Body: "🤖 Question\nneed: bogus\n\nWhat?", CreatedAt: "2026-01-01T10:00:00Z", URL: "https://x/c3"}},
+		},
+	}
+	got, err := Build(context.Background(), src, nil, nil, repoconfig.Labels{}, nil)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	need := map[int]string{}
+	for _, q := range got.Questions {
+		need[q.Number] = q.Need
+	}
+	want := map[int]string{1: "hands", 2: "mind", 3: "mind"}
+	if !maps.Equal(need, want) {
+		t.Errorf("need per question = %v, want %v (no or unknown need: is mind)", need, want)
 	}
 }

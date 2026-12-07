@@ -1,4 +1,4 @@
-package collect
+package telemetry
 
 import "testing"
 

@@ -159,36 +159,10 @@ func findings(raw string) []Finding {
 func Classify(raw string) Classification {
 	loc := heading.FindStringSubmatchIndex(raw)
 	if loc == nil {
-		var lines []string
-		for _, ln := range splitLines(raw) {
-			if ln = strings.TrimSpace(ln); ln != "" {
-				lines = append(lines, ln)
-			}
-		}
-		first := ""
-		if len(lines) > 0 {
-			first = lines[0]
-			for _, ln := range lines {
-				if !logLine.MatchString(ln) {
-					first = ln
-					break
-				}
-			}
-		}
-		if r := []rune(first); len(r) > 200 {
-			first = string(r[:200])
-		}
-		if first == "" {
-			first = "geen output"
-		}
-		return skipBecause("review faalde: " + first)
+		return classifyNoHeading(raw)
 	}
 	kind, sha := raw[loc[2]:loc[3]], raw[loc[4]:loc[5]]
-	known := false
-	for _, k := range doneKinds {
-		known = known || k == kind
-	}
-	if !known {
+	if !isDoneKind(kind) {
 		return skipBecause("review faalde: " + kind)
 	}
 	var found []Finding
@@ -202,4 +176,40 @@ func Classify(raw string) Classification {
 		agent = m[1]
 	}
 	return Classification{Verdict: "done", Sha: sha, Kind: kind, Findings: found, Agent: agent}
+}
+
+// classifyNoHeading is the skip for output without a roborev heading: the reason names the first
+// non-empty line that is no roborev log line, else the first line.
+func classifyNoHeading(raw string) Classification {
+	var lines []string
+	for _, ln := range splitLines(raw) {
+		if ln = strings.TrimSpace(ln); ln != "" {
+			lines = append(lines, ln)
+		}
+	}
+	first := ""
+	if len(lines) > 0 {
+		first = lines[0]
+		for _, ln := range lines {
+			if !logLine.MatchString(ln) {
+				first = ln
+				break
+			}
+		}
+	}
+	if r := []rune(first); len(r) > 200 {
+		first = string(r[:200])
+	}
+	if first == "" {
+		first = "geen output"
+	}
+	return skipBecause("review faalde: " + first)
+}
+
+func isDoneKind(kind string) bool {
+	known := false
+	for _, k := range doneKinds {
+		known = known || k == kind
+	}
+	return known
 }

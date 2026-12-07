@@ -44,6 +44,13 @@ func TestGitLabPlanningLinksAndClosedIssues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Planning: %v", err)
 	}
+	checkPlanningIssues(t, got)
+	checkPlanningMilestones(t, got)
+}
+
+// checkPlanningIssues fails unless the open issues, their milestone and their blockers are right.
+func checkPlanningIssues(t *testing.T, got forge.Planning) {
+	t.Helper()
 	if len(got.Issues) != 3 || got.Issues[0].Number != 1 || got.Issues[1].Number != 2 {
 		t.Fatalf("Issues = %+v, want the open #1, #2 and #6", got.Issues)
 	}
@@ -54,6 +61,11 @@ func TestGitLabPlanningLinksAndClosedIssues(t *testing.T) {
 	if b := got.Issues[1].BlockedBy; !slices.Equal(b, want) {
 		t.Errorf("Issues[1].BlockedBy = %+v, want %+v (only open is_blocked_by)", b, want)
 	}
+}
+
+// checkPlanningMilestones fails unless the milestones M1 and Empty carry the right counts.
+func checkPlanningMilestones(t *testing.T, got forge.Planning) {
+	t.Helper()
 	if len(got.Milestones) != 2 {
 		t.Fatalf("Milestones = %+v, want M1 and Empty", got.Milestones)
 	}

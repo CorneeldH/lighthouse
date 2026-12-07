@@ -70,40 +70,49 @@ func WorkflowPushGate(ctx context.Context, _, _ string, p hook.Payload) hook.Res
 	if err != nil {
 		return pushUncheckable("the command parser failed: " + err.Error())
 	}
-	var defaultBr, moved string
+	walk := pushWalk{}
 	for _, step := range steps {
-		if gitinvocations.Basename(step.Words[step.Idx]) != "git" {
-			continue
-		}
-		target, known, raw, _, idx := gitinvocations.GitTarget(step)
-		if idx >= len(step.Words) {
-			continue
-		}
-		if action := step.Words[idx]; action != "push" {
-			if !readOnlyGit[action] && moved == "" {
-				moved = action
-			}
-			continue
-		}
-		if moved != "" {
-			return pushUncheckable("'git " + moved + "' earlier in this command may move HEAD or a ref after the " +
-				"hook measured the range: run the push as its own command.")
-		}
-		if !known {
-			return pushUncheckable("the path '" + raw + "' of this push cannot be resolved.")
-		}
-		if defaultBr == "" {
-			branch, errText, ok := defaultBranch()
-			if !ok {
-				return pushUncheckable("the default branch could not be read: " + errText)
-			}
-			defaultBr = branch
-		}
-		if res, stop := checkPush(ctx, target, step.Words[idx+1:], step.Literal[idx+1:], defaultBr); stop {
+		if res, stop := walk.step(ctx, step); stop {
 			return res
 		}
 	}
 	return hook.Result{}
+}
+
+// pushWalk is the state while the gate goes over the steps of one command: the default branch,
+// read once at the first push, and the first git subcommand that may move HEAD or a ref.
+type pushWalk struct{ defaultBr, moved string }
+
+// step judges one step; stop is true when it ends the gate with res.
+func (w *pushWalk) step(ctx context.Context, step gitinvocations.Step) (hook.Result, bool) {
+	if gitinvocations.Basename(step.Words[step.Idx]) != "git" {
+		return hook.Result{}, false
+	}
+	target, known, raw, _, idx := gitinvocations.GitTarget(step)
+	if idx >= len(step.Words) {
+		return hook.Result{}, false
+	}
+	if action := step.Words[idx]; action != "push" {
+		if !readOnlyGit[action] && w.moved == "" {
+			w.moved = action
+		}
+		return hook.Result{}, false
+	}
+	if w.moved != "" {
+		return pushUncheckable("'git " + w.moved + "' earlier in this command may move HEAD or a ref after the " +
+			"hook measured the range: run the push as its own command."), true
+	}
+	if !known {
+		return pushUncheckable("the path '" + raw + "' of this push cannot be resolved."), true
+	}
+	if w.defaultBr == "" {
+		branch, errText, ok := defaultBranch()
+		if !ok {
+			return pushUncheckable("the default branch could not be read: " + errText), true
+		}
+		w.defaultBr = branch
+	}
+	return checkPush(ctx, target, step.Words[idx+1:], step.Literal[idx+1:], w.defaultBr)
 }
 
 // pushSpec is one ref a push sends: the local source and the branch on origin it lands on ("" when
@@ -112,18 +121,17 @@ type pushSpec struct{ src, dest string }
 
 // checkPush judges one push run in dir; stop is true when it blocks.
 func checkPush(ctx context.Context, dir string, args []string, literal []bool, defaultBr string) (hook.Result, bool) {
-	if existing, ok := gitinvocations.ExistingAncestor(dir); ok {
-		dir = existing
-	} else {
+	existing, ok := gitinvocations.ExistingAncestor(dir)
+	if !ok {
 		return hook.Result{}, false
 	}
-	root, gitMessage, err := runGit(ctx, dir, true, "rev-parse", "--show-toplevel")
-	root = gitpath.Native(root)
-	if err != nil || root == "" {
-		if containsAny(gitMessage, notARepo) {
-			return hook.Result{}, false
-		}
-		return pushUncheckable("git could not read '" + dir + "': " + orNoMessage(gitMessage) + "."), true
+	dir = existing
+	root, res, stop := pushRoot(ctx, dir)
+	if stop {
+		return res, true
+	}
+	if root == "" {
+		return hook.Result{}, false
 	}
 	specs, configured, why := pushSpecs(args, literal)
 	if why != "" {
@@ -145,24 +153,46 @@ func checkPush(ctx context.Context, dir string, args []string, literal []bool, d
 		if s.src == "" {
 			continue // a deletion pushes no commits
 		}
-		if s.src == "HEAD" && s.dest == "HEAD" {
-			current, err := git("symbolic-ref", "--quiet", "--short", "HEAD")
-			if err != nil {
-				return pushUncheckable("HEAD in '" + root + "' is on no branch, so the destination is unknown."), true
-			}
-			s.dest = current
+		if res, stop := checkSpec(git, root, s, defaultBr); stop {
+			return res, true
 		}
-		tip, err := git("rev-parse", "--verify", "--quiet", "--end-of-options", s.src+"^{commit}")
-		if err != nil || tip == "" {
-			return pushUncheckable("'" + s.src + "' is no commit in '" + root + "'."), true
+	}
+	return hook.Result{}, false
+}
+
+// pushRoot is the git root of dir. root is "" with no stop when dir is no repository: the push
+// falls outside the gate. stop is true when git cannot say.
+func pushRoot(ctx context.Context, dir string) (root string, res hook.Result, stop bool) {
+	root, gitMessage, err := runGit(ctx, dir, true, "rev-parse", "--show-toplevel")
+	root = gitpath.Native(root)
+	if err != nil || root == "" {
+		if containsAny(gitMessage, notARepo) {
+			return "", hook.Result{}, false
 		}
-		rng, paths, err := workflowguard.Check(git, tip, s.dest, defaultBr)
+		return "", pushUncheckable("git could not read '" + dir + "': " + orNoMessage(gitMessage) + "."), true
+	}
+	return root, hook.Result{}, false
+}
+
+// checkSpec measures the range of one ref a push sends; stop is true when it blocks.
+func checkSpec(git func(...string) (string, error), root string, s pushSpec, defaultBr string) (hook.Result, bool) {
+	if s.src == "HEAD" && s.dest == "HEAD" {
+		current, err := git("symbolic-ref", "--quiet", "--short", "HEAD")
 		if err != nil {
-			return pushUncheckable(err.Error()), true
+			return pushUncheckable("HEAD in '" + root + "' is on no branch, so the destination is unknown."), true
 		}
-		if len(paths) > 0 {
-			return hook.Block(reasonWorkflowPath, pushGatePrefix+"blocked — "+workflowguard.Refusal(rng, paths)), true
-		}
+		s.dest = current
+	}
+	tip, err := git("rev-parse", "--verify", "--quiet", "--end-of-options", s.src+"^{commit}")
+	if err != nil || tip == "" {
+		return pushUncheckable("'" + s.src + "' is no commit in '" + root + "'."), true
+	}
+	rng, paths, err := workflowguard.Check(git, tip, s.dest, defaultBr)
+	if err != nil {
+		return pushUncheckable(err.Error()), true
+	}
+	if len(paths) > 0 {
+		return hook.Block(reasonWorkflowPath, pushGatePrefix+"blocked — "+workflowguard.Refusal(rng, paths)), true
 	}
 	return hook.Result{}, false
 }
@@ -194,7 +224,20 @@ func configuredPush(ctx context.Context, root string) string {
 // deletions only gives no specs. configured is true without a refspec: then the configuration
 // decides, and the spec is the current branch.
 func pushSpecs(args []string, literal []bool) (specs []pushSpec, configured bool, why string) {
-	var positional []string
+	positional, stop, why := pushPositionals(args, literal)
+	if why != "" || stop {
+		return nil, false, why
+	}
+	if len(positional) <= 1 {
+		return []pushSpec{{"HEAD", "HEAD"}}, true, ""
+	}
+	return refSpecs(positional[1:]), false, ""
+}
+
+// pushPositionals are the words of a push that are no option: the remote, then the refspecs.
+// stop is true when the arguments need no further reading: a deletion. why is set when the refs
+// cannot be known.
+func pushPositionals(args []string, literal []bool) (positional []string, stop bool, why string) {
 	options := true
 	for k := 0; k < len(args); k++ {
 		arg := args[k]
@@ -219,7 +262,7 @@ func pushSpecs(args []string, literal []bool) (specs []pushSpec, configured bool
 			case pushManyOptions[name]:
 				return nil, false, "'" + arg + "' pushes refs this command does not name."
 			case name == "--delete" || name == "-d":
-				return nil, false, ""
+				return nil, true, ""
 			case pushValueOptions[name] && !inline:
 				k++
 			}
@@ -231,10 +274,13 @@ func pushSpecs(args []string, literal []bool) (specs []pushSpec, configured bool
 		}
 		positional = append(positional, arg)
 	}
-	if len(positional) <= 1 {
-		return []pushSpec{{"HEAD", "HEAD"}}, true, ""
-	}
-	for _, ref := range positional[1:] {
+	return positional, false, ""
+}
+
+// refSpecs turns the refspec words of a push into the source and destination branch of each.
+func refSpecs(refs []string) []pushSpec {
+	var specs []pushSpec
+	for _, ref := range refs {
 		ref = strings.TrimPrefix(ref, "+")
 		src, dest, colon := strings.Cut(ref, ":")
 		if !colon {
@@ -249,7 +295,7 @@ func pushSpecs(args []string, literal []bool) (specs []pushSpec, configured bool
 		}
 		specs = append(specs, pushSpec{src, dest})
 	}
-	return specs, false, ""
+	return specs
 }
 
 func pushUncheckable(reason string) hook.Result {

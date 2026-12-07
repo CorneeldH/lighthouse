@@ -87,42 +87,8 @@ func Run(o Options, env Env) int {
 	}
 	found, notChecked := false, false
 	for _, l := range languages {
-		dirs, err := dirsOf(o, l)
-		if err != nil {
-			unchecked(env, err)
-			notChecked = true
-			continue
-		}
-		for _, d := range dirs {
-			findings, wired, err := checkOne(o.Checkers[l], l, d, env)
-			if err != nil {
-				unchecked(env, err)
-				notChecked = true
-				continue
-			}
-			sort.SliceStable(findings, func(i, j int) bool {
-				if findings[i].File != findings[j].File {
-					return findings[i].File < findings[j].File
-				}
-				return findings[i].Line < findings[j].Line
-			})
-			missing := map[string]bool{}
-			for _, f := range findings {
-				_, _ = fmt.Fprintln(env.Stdout, FormatFinding(f))
-				missing[f.Linter] = true
-				found = true
-			}
-			for _, w := range wired {
-				if missing[w] {
-					continue // a linter with a finding in this directory is not wired here
-				}
-				if nd := path.Clean(filepath.ToSlash(d)); nd == "." {
-					_, _ = fmt.Fprintf(env.Stdout, "%s: wired\n", w)
-				} else {
-					_, _ = fmt.Fprintf(env.Stdout, "%s: wired (%s)\n", w, nd)
-				}
-			}
-		}
+		f, n := checkLanguage(o, env, l)
+		found, notChecked = found || f, notChecked || n
 	}
 	switch {
 	case found:
@@ -131,6 +97,53 @@ func Run(o Options, env Env) int {
 		return gate.Unchecked
 	}
 	return 0
+}
+
+// checkLanguage checks every directory of one language and prints what it finds; found is true for a
+// finding, notChecked for a directory that could not be checked.
+func checkLanguage(o Options, env Env, l Lang) (found, notChecked bool) {
+	dirs, err := dirsOf(o, l)
+	if err != nil {
+		unchecked(env, err)
+		return false, true
+	}
+	for _, d := range dirs {
+		findings, wired, err := checkOne(o.Checkers[l], l, d, env)
+		if err != nil {
+			unchecked(env, err)
+			notChecked = true
+			continue
+		}
+		found = printDir(env, d, findings, wired) || found
+	}
+	return found, notChecked
+}
+
+// printDir prints the findings of one directory in file and line order, then the linters wired
+// there; it reports whether there was a finding.
+func printDir(env Env, d string, findings []Finding, wired []string) bool {
+	sort.SliceStable(findings, func(i, j int) bool {
+		if findings[i].File != findings[j].File {
+			return findings[i].File < findings[j].File
+		}
+		return findings[i].Line < findings[j].Line
+	})
+	missing := map[string]bool{}
+	for _, f := range findings {
+		_, _ = fmt.Fprintln(env.Stdout, FormatFinding(f))
+		missing[f.Linter] = true
+	}
+	for _, w := range wired {
+		if missing[w] {
+			continue // a linter with a finding in this directory is not wired here
+		}
+		if nd := path.Clean(filepath.ToSlash(d)); nd == "." {
+			_, _ = fmt.Fprintf(env.Stdout, "%s: wired\n", w)
+		} else {
+			_, _ = fmt.Fprintf(env.Stdout, "%s: wired (%s)\n", w, nd)
+		}
+	}
+	return len(findings) > 0
 }
 
 func unchecked(env Env, err error) {

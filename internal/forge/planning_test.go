@@ -492,3 +492,25 @@ func TestGitHubPrioInputsSharesPlanningIssueCache(t *testing.T) {
 		t.Errorf("PrioInputs after Planning: %d issue list requests, %d answered 304; want all of them 304", r, n)
 	}
 }
+
+func TestGitHubPlanIssuesFailures(t *testing.T) {
+	t.Run("issue list", func(t *testing.T) {
+		srv, c := boardClient(t)
+		srv.Issues = map[int]map[string]any{1: planIssue(1, nil)}
+		srv.Fail = map[string]int{"GET /repos/o/r/issues": 404}
+		issues, open, err := c.planIssues(t.Context())
+		if err == nil || issues != nil || open != nil {
+			t.Errorf("planIssues = %v, %v, %v; want the error and no result", issues, open, err)
+		}
+	})
+	t.Run("blockers of an issue", func(t *testing.T) {
+		srv, c := boardClient(t)
+		srv.Issues = map[int]map[string]any{1: planIssue(1, nil), 2: planIssue(2, nil)}
+		srv.BlockedBy = map[int][]map[string]any{2: {planBlocker(srv, "o/r", 1, "open")}}
+		srv.Fail = map[string]int{"GET /repos/o/r/issues/2/dependencies/blocked_by": 404}
+		issues, open, err := c.planIssues(t.Context())
+		if err == nil || issues != nil || open != nil {
+			t.Errorf("planIssues = %v, %v, %v; want the error and no result", issues, open, err)
+		}
+	})
+}

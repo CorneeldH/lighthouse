@@ -78,10 +78,23 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 18 {
-		t.Errorf("user_version = %d, want 18", v2)
+	if v2 != 21 {
+		t.Errorf("user_version = %d, want 21", v2)
 	}
-	rows, err := s.DB.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	assertTwiceTables(t, s.DB)
+	assertTwiceColumns(t, s.DB)
+	var n int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM meta WHERE key='created_at'`).Scan(&n); err != nil {
+		t.Fatalf("count created_at: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("created_at rows = %d, want 1", n)
+	}
+}
+
+func assertTwiceTables(t *testing.T, db *sql.DB) {
+	t.Helper()
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 	if err != nil {
 		t.Fatalf("list tables: %v", err)
 	}
@@ -97,6 +110,10 @@ func TestMigrateTwice(t *testing.T) {
 	if want := []string{"action_failures", "findings", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "sessions", "setup_switches", "setups", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
+}
+
+func assertTwiceColumns(t *testing.T, db *sql.DB) {
+	t.Helper()
 	// column -> primary key position (0 = not part of the key)
 	wantCols := map[string]map[string]int{
 		"runs":            {"repo": 0, "issue": 0, "trigger_key": 0, "attempt": 0, "ended_at": 0, "outcome": 0},
@@ -106,7 +123,7 @@ func TestMigrateTwice(t *testing.T) {
 	}
 	for table, want := range wantCols {
 		cols := map[string]int{}
-		info, err := s.DB.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+		info, err := db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
 		if err != nil {
 			t.Fatalf("table_info %s: %v", table, err)
 		}
@@ -125,13 +142,6 @@ func TestMigrateTwice(t *testing.T) {
 				t.Errorf("%s.%s: present = %v, pk = %d; want pk %d", table, col, ok, got, pk)
 			}
 		}
-	}
-	var n int
-	if err := s.DB.QueryRow(`SELECT count(*) FROM meta WHERE key='created_at'`).Scan(&n); err != nil {
-		t.Fatalf("count created_at: %v", err)
-	}
-	if n != 1 {
-		t.Errorf("created_at rows = %d, want 1", n)
 	}
 }
 
@@ -824,7 +834,7 @@ func TestRebuildRunsWithChildrenCommits(t *testing.T) {
 	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'`).Scan(&create); err != nil {
 		t.Fatal(err)
 	}
-	widened := strings.Replace(create, "'scheduled')", "'scheduled', 'extra')", 1)
+	widened := strings.Replace(create, "'investigate')", "'investigate', 'extra')", 1)
 	if widened == create {
 		t.Fatal("CHECK to widen not found in the runs definition")
 	}
@@ -892,7 +902,7 @@ func TestTelemetrySchemaHasNoContentColumns(t *testing.T) {
 	want := map[string][]string{
 		"findings": {"id", "source", "source_id", "recorded_at", "trajectory_id", "run_id", "session_id", "component",
 			"finding_key", "severity", "decision", "record_path", "record_sum",
-			"reviewer_source", "severity_codex", "severity_fallback"},
+			"reviewer_source", "severity_codex", "severity_fallback", "linked_by"},
 		"setups": {"id", "source", "source_id", "recorded_at", "run_id", "session_id", "model", "effort",
 			"harness", "harness_version", "superpowers_version", "lighthouse_version", "pack_version", "skills_hash",
 			"lane", "prompt_hashes", "controller_settings"},
@@ -907,75 +917,89 @@ func TestTelemetrySchemaHasNoContentColumns(t *testing.T) {
 	}
 }
 
-func TestMigration0011Recovery(t *testing.T) {
-	const rec = `INSERT INTO recoveries (source, source_id, recorded_at, trajectory_id, pr, merged_at, window_end, status)
+const (
+	recoveryInsertSQL = `INSERT INTO recoveries (source, source_id, recorded_at, trajectory_id, pr, merged_at, window_end, status)
 		VALUES ('w', '%s', 'r', 1, %d, 't0', 't1', '%s')`
-	const item = `INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'fix', 'abc', 't0')`
+	recoveryItemSQL = `INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'fix', 'abc', 't0')`
+)
 
-	t.Run("tables exist", func(t *testing.T) {
-		db := openTelemetryDB(t)
-		for _, table := range []string{"recoveries", "recovery_items"} {
-			var n int
-			if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil || n != 1 {
-				t.Errorf("table %s: count %d, %v; want 1", table, n, err)
-			}
-		}
-	})
-	t.Run("status maybe rejected", func(t *testing.T) {
-		db := openTelemetryDB(t)
-		if _, err := db.Exec(fmt.Sprintf(rec, "a", 5, "maybe")); err == nil {
-			t.Error("status maybe accepted")
-		}
-		if _, err := db.Exec(fmt.Sprintf(rec, "a", 5, "open")); err != nil {
-			t.Errorf("status open rejected: %v", err)
-		}
-	})
-	t.Run("duplicate trajectory and pr rejected", func(t *testing.T) {
-		db := openTelemetryDB(t)
-		if _, err := db.Exec(fmt.Sprintf(rec, "a", 5, "open")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(fmt.Sprintf(rec, "b", 5, "open")); err == nil {
-			t.Error("second row with the same (trajectory_id, pr) accepted")
-		}
-	})
-	t.Run("duplicate source and source_id rejected", func(t *testing.T) {
-		db := openTelemetryDB(t)
-		if _, err := db.Exec(fmt.Sprintf(rec, "a", 5, "open")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(fmt.Sprintf(rec, "a", 6, "open")); err == nil {
-			t.Error("second row with the same (source, source_id) accepted")
-		}
-	})
-	t.Run("unknown item kind rejected", func(t *testing.T) {
-		db := openTelemetryDB(t)
-		if _, err := db.Exec(fmt.Sprintf(rec, "a", 5, "open")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'other', 'abc', 't0')`); err == nil {
-			t.Error("kind other accepted")
-		}
-	})
-	t.Run("delete cascades to items", func(t *testing.T) {
-		db := openTelemetryDB(t)
-		if _, err := db.Exec(fmt.Sprintf(rec, "a", 5, "open")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(item); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(item); err == nil {
-			t.Error("duplicate (recovery_id, kind, ref) accepted")
-		}
-		if _, err := db.Exec(`DELETE FROM recoveries WHERE id = 1`); err != nil {
-			t.Fatal(err)
-		}
+func TestMigration0011Recovery(t *testing.T) {
+	t.Run("tables exist", recoveryTablesExist)
+	t.Run("status maybe rejected", recoveryStatusMaybeRejected)
+	t.Run("duplicate trajectory and pr rejected", recoveryDuplicateTrajectoryPR)
+	t.Run("duplicate source and source_id rejected", recoveryDuplicateSource)
+	t.Run("unknown item kind rejected", recoveryUnknownItemKind)
+	t.Run("delete cascades to items", recoveryDeleteCascades)
+}
+
+func recoveryTablesExist(t *testing.T) {
+	db := openTelemetryDB(t)
+	for _, table := range []string{"recoveries", "recovery_items"} {
 		var n int
-		if err := db.QueryRow(`SELECT count(*) FROM recovery_items`).Scan(&n); err != nil || n != 0 {
-			t.Errorf("items after delete = %d, %v; want 0", n, err)
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil || n != 1 {
+			t.Errorf("table %s: count %d, %v; want 1", table, n, err)
 		}
-	})
+	}
+}
+
+func recoveryStatusMaybeRejected(t *testing.T) {
+	db := openTelemetryDB(t)
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 5, "maybe")); err == nil {
+		t.Error("status maybe accepted")
+	}
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 5, "open")); err != nil {
+		t.Errorf("status open rejected: %v", err)
+	}
+}
+
+func recoveryDuplicateTrajectoryPR(t *testing.T) {
+	db := openTelemetryDB(t)
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 5, "open")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "b", 5, "open")); err == nil {
+		t.Error("second row with the same (trajectory_id, pr) accepted")
+	}
+}
+
+func recoveryDuplicateSource(t *testing.T) {
+	db := openTelemetryDB(t)
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 5, "open")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 6, "open")); err == nil {
+		t.Error("second row with the same (source, source_id) accepted")
+	}
+}
+
+func recoveryUnknownItemKind(t *testing.T) {
+	db := openTelemetryDB(t)
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 5, "open")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'other', 'abc', 't0')`); err == nil {
+		t.Error("kind other accepted")
+	}
+}
+
+func recoveryDeleteCascades(t *testing.T) {
+	db := openTelemetryDB(t)
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 5, "open")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(recoveryItemSQL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(recoveryItemSQL); err == nil {
+		t.Error("duplicate (recovery_id, kind, ref) accepted")
+	}
+	if _, err := db.Exec(`DELETE FROM recoveries WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM recovery_items`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("items after delete = %d, %v; want 0", n, err)
+	}
 }
 
 // upTo12 is the embedded migration set before 0013.
@@ -1020,28 +1044,51 @@ func TestMigrate0013RebuildsSetups(t *testing.T) {
 	if hash.String != "abc" {
 		t.Errorf("skills_hash = %q, want abc", hash.String)
 	}
-	has := func(table, col string) bool {
-		rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, table)
-		if err != nil {
-			t.Fatalf("table_info %s: %v", table, err)
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var n string
-			if err := rows.Scan(&n); err != nil {
-				t.Fatal(err)
-			}
-			if n == col {
-				return true
-			}
-		}
-		return false
-	}
 	for _, c := range [][2]string{{"setups", "lane"}, {"trajectories", "plan_tasks"}, {"trajectories", "plan_path"}} {
-		if !has(c[0], c[1]) {
+		if !columnExists(t, db, c[0], c[1]) {
 			t.Errorf("%s.%s missing", c[0], c[1])
 		}
 	}
+	assertSetupsConstraints(t, db)
+	after, _ := snapshot(t, db)
+	if !reflect.DeepEqual(namedIndexes(before), namedIndexes(after)) {
+		t.Errorf("named indexes changed: %v -> %v", namedIndexes(before), namedIndexes(after))
+	}
+}
+
+// columnExists reports whether table has a column col.
+func columnExists(t *testing.T, db *sql.DB, table, col string) bool {
+	t.Helper()
+	rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		t.Fatalf("table_info %s: %v", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n == col {
+			return true
+		}
+	}
+	return false
+}
+
+// namedIndexes lists the explicitly named indexes of a schema snapshot.
+func namedIndexes(rows []schemaRow) []string {
+	var out []string
+	for _, r := range rows {
+		if r.Type == "index" && !strings.HasPrefix(r.Name, "sqlite_autoindex") {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
+func assertSetupsConstraints(t *testing.T, db *sql.DB) {
+	t.Helper()
 	if _, err := db.Exec(`INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key,
 		transcript_path, unlinked_reason, started_at)
 		VALUES (2, 'transcript', 'transcript:s2', 't0', 'o/r', 'claude', 's2', '/x', 'main_only', 't0')`); err != nil {
@@ -1076,19 +1123,6 @@ func TestMigrate0013RebuildsSetups(t *testing.T) {
 	}
 	if err := ins("transcript", "transcript:r9", nil, 9, nil); err == nil {
 		t.Error("duplicate (source, source_id) accepted")
-	}
-	after, _ := snapshot(t, db)
-	idx := func(rows []schemaRow) []string {
-		var out []string
-		for _, r := range rows {
-			if r.Type == "index" && !strings.HasPrefix(r.Name, "sqlite_autoindex") {
-				out = append(out, r.Name)
-			}
-		}
-		return out
-	}
-	if !reflect.DeepEqual(idx(before), idx(after)) {
-		t.Errorf("named indexes changed: %v -> %v", idx(before), idx(after))
 	}
 }
 
@@ -1199,5 +1233,146 @@ func TestMigrate0015AssignsOnlyTrajectoriesWithRuns(t *testing.T) {
 		if got != want {
 			t.Errorf("trajectory %d assignment = %v, want %v", id, got, want)
 		}
+	}
+}
+
+// upTo18 is the embedded migration set before 0019.
+var upTo18 = append(append([]string{}, upTo12...), "0013_deployment.sql", "0014_review_runs.sql",
+	"0015_assignment.sql", "0016_review_runs_assignment.sql", "0017_findings_reviewer.sql", "0018_setups_deployment.sql")
+
+func TestMigration0019ReviewLinks(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, append(upTo18, "0019_review_links.sql")...)); err != nil {
+		t.Fatalf("migrate to 19: %v", err)
+	}
+	wantRuns := []string{"id", "source", "source_id", "recorded_at", "trajectory_id", "unlinked_reason",
+		"component", "record_path", "record_sum", "ran_at", "outcome", "finding_count", "review_mode",
+		"reviewers", "assignment", "assignment_applied", "linked_by"}
+	if got := tableColumns(t, db, "review_runs"); !reflect.DeepEqual(got, wantRuns) {
+		t.Errorf("review_runs columns = %v, want %v", got, wantRuns)
+	}
+	found := false
+	for _, c := range tableColumns(t, db, "findings") {
+		found = found || c == "linked_by"
+	}
+	if !found {
+		t.Error("findings.linked_by is missing")
+	}
+	insert := func(i int, reason any) error {
+		_, err := db.Exec(`INSERT INTO review_runs (source, source_id, recorded_at, unlinked_reason, component,
+			record_path, record_sum, ran_at, finding_count) VALUES ('review', ?, 't', ?, 'plan_review', 'p', 's', 't', 0)`,
+			fmt.Sprintf("r%d", i), reason)
+		return err
+	}
+	for i, reason := range []string{"no_trajectory", "no_repos", "no_repo", "no_issue", "issue_conflict"} {
+		if err := insert(i, reason); err != nil {
+			t.Errorf("reason %q: %v", reason, err)
+		}
+	}
+	if err := insert(10, "bogus"); err == nil {
+		t.Error("reason 'bogus' was accepted")
+	}
+	if err := insert(11, nil); err == nil {
+		t.Error("a row without trajectory and without reason was accepted")
+	}
+}
+
+// 0020 widens the trigger CHECK of runs with 'investigate' and adds the three measure columns,
+// by the rebuild recipe: runs has child tables, so the foreign keys must survive the rebuild.
+func TestMigrate0020(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, upTo18...)); err != nil {
+		t.Fatalf("migrate to 18: %v", err)
+	}
+	for _, q := range []string{
+		`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't0')`,
+		`INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, command, started_at, pushed_sha, trajectory_id, assignment)
+			VALUES (41, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 'c', 't0', 'abc123', 1, 'shadow:plan_review')`,
+		`INSERT INTO setups (source, source_id, recorded_at, run_id) VALUES ('w', 'a', 'r', 41)`,
+		`INSERT INTO usage (source, source_id, recorded_at, run_id, model) VALUES ('w', 'a', 'r', 41, 'm')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("insert at v18: %v", err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'investigate'`); err == nil {
+		t.Fatal("version 18 accepted trigger investigate")
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(append([]string{}, upTo18...), "0019_review_links.sql", "0020_runs_investigate.sql")...)); err != nil {
+		t.Fatalf("migrate to 20: %v", err)
+	}
+	var pushed, assignment string
+	var trajectory int
+	if err := db.QueryRow(`SELECT pushed_sha, trajectory_id, assignment FROM runs WHERE id = 41`).Scan(&pushed, &trajectory, &assignment); err != nil {
+		t.Fatalf("read run: %v", err)
+	}
+	if pushed != "abc123" || trajectory != 1 || assignment != "shadow:plan_review" {
+		t.Errorf("run = %q/%d/%q, want abc123/1/shadow:plan_review", pushed, trajectory, assignment)
+	}
+	var setups, usage int
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM setups WHERE run_id = 41), (SELECT count(*) FROM usage WHERE run_id = 41)`).Scan(&setups, &usage); err != nil || setups != 1 || usage != 1 {
+		t.Errorf("setups/usage of run 41 = %d/%d, %v; want 1/1", setups, usage, err)
+	}
+	rows, err := db.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows.Next() {
+		t.Error("foreign_key_check reports a violation after 0020")
+	}
+	_ = rows.Close()
+	for _, name := range []string{"runs_open_issue", "runs_open_schedule", "runs_trigger", "runs_trajectory"} {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&n); err != nil || n != 1 {
+			t.Errorf("index %s missing after 0020 (%d, %v)", name, n, err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'investigate', measure_dirty = 1, measure_unpushed = 0, measure_remote_sha = 'x' WHERE id = 41`); err != nil {
+		t.Errorf("investigate row with measure columns: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'bogus'`); err == nil {
+		t.Error("CHECK on trigger no longer rejects an unknown trigger")
+	}
+	if _, err := db.Exec(`DELETE FROM runs WHERE id = 41`); err == nil {
+		t.Error("run with child rows deleted: foreign keys not enforced after 0020")
+	}
+}
+
+func TestMigration0019KeepsRows(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, upTo18...)); err != nil {
+		t.Fatalf("migrate to 18: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't')`); err != nil {
+		t.Fatalf("insert trajectory: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO review_runs (id, source, source_id, recorded_at, trajectory_id, unlinked_reason,
+		component, record_path, record_sum, ran_at, finding_count, assignment) VALUES
+		(41, 'review', 'a', 't', 1, NULL, 'plan_review', 'p', 's', 't', 2, 'shadow:x'),
+		(42, 'review', 'b', 't', NULL, 'no_trajectory', 'spec_review', 'p', 's', 't', 0, 'standard')`); err != nil {
+		t.Fatalf("insert review runs: %v", err)
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(upTo18, "0019_review_links.sql")...)); err != nil {
+		t.Fatalf("migrate to 19: %v", err)
+	}
+	var linked, unlinked, assignment string
+	var tid sql.NullInt64
+	if err := db.QueryRow(`SELECT coalesce(trajectory_id, 0), assignment, coalesce(linked_by, 'null') FROM review_runs WHERE id = 41`).
+		Scan(&tid, &assignment, &linked); err != nil || tid.Int64 != 1 || assignment != "shadow:x" || linked != "null" {
+		t.Errorf("row 41 = %v, %q, %q, %v", tid, assignment, linked, err)
+	}
+	if err := db.QueryRow(`SELECT unlinked_reason FROM review_runs WHERE id = 42`).Scan(&unlinked); err != nil || unlinked != "no_trajectory" {
+		t.Errorf("row 42 reason = %q, %v", unlinked, err)
+	}
+	if _, err := db.Exec(`INSERT INTO review_runs (source, source_id, recorded_at, unlinked_reason, component,
+		record_path, record_sum, ran_at, finding_count) VALUES ('review', 'a', 't', 'no_issue', 'plan_review', 'p', 's', 't', 0)`); err == nil {
+		t.Error("UNIQUE (source, source_id) is gone")
+	}
+	var idx int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'review_runs_trajectory'`).Scan(&idx); err != nil || idx != 1 {
+		t.Errorf("index review_runs_trajectory count = %d, %v", idx, err)
 	}
 }

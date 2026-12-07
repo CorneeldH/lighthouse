@@ -471,6 +471,7 @@
               "readers": [
                 "internal/commitgate/gate.go",
                 "internal/gate/gate.go",
+                "pack/core/skills/write-pr",
                 "pack/go/skills/go-standard",
                 "pack/python/scripts/gate_python.py",
                 "pack/python/skills/python-standard"
@@ -1301,7 +1302,8 @@
               "readers": [
                 "internal/checkpointscan/limits.go",
                 "internal/checkpointscan/scan.go",
-                "internal/cli/checkpoint_scan.go"
+                "internal/cli/checkpoint_scan.go",
+                "internal/cli/secret_scan.go"
               ]
             },
             {

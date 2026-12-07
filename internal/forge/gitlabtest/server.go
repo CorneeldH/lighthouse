@@ -862,6 +862,14 @@ func (s *Server) AddMRPipeline(iid, id int) {
 	s.pipelines[iid] = append(s.pipelines[iid], map[string]any{"id": id, "iid": id, "status": "success"})
 }
 
+// AddMRPipelineWith seeds a pipeline of merge request iid with the given status and web_url, as
+// GitLab lists it; a pipeline that failed before its jobs has no jobs.
+func (s *Server) AddMRPipelineWith(iid, id int, status, webURL string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pipelines[iid] = append(s.pipelines[iid], map[string]any{"id": id, "iid": id, "status": status, "web_url": webURL})
+}
+
 // AddJob seeds a job of pipeline pid in GitLab's REST shape; "id" is required.
 func (s *Server) AddJob(pid int, job map[string]any) {
 	s.mu.Lock()

@@ -118,6 +118,128 @@ func sectionOf(line string, names map[string][]string) string {
 	return ""
 }
 
+// resultParser is the state of one parseResult pass over the lines of a result file.
+type resultParser struct {
+	names       map[string][]string
+	res         Result
+	seenSection map[string]bool
+	hasContent  map[string]bool
+	seenKey     map[string]bool
+	errs        []error
+	section     string
+	cur         *Candidate
+	raw         []string
+	// boxes counts the checkbox lines of cur, from its heading on line curLine: exactly one, or
+	// the candidate could never be rejected (none) or be read two ways (more).
+	boxes, curLine int
+}
+
+// flush closes the candidate being read, if any, and keeps it in the result.
+func (p *resultParser) flush() {
+	if p.cur == nil {
+		return
+	}
+	if p.boxes != 1 {
+		p.errs = append(p.errs, fmt.Errorf("line %d: candidate %s has %d checkbox lines %q, want exactly one", p.curLine, p.cur.Key, p.boxes, checkboxOpen))
+	}
+	p.cur.Raw = strings.TrimRight(strings.Join(p.raw, "\n"), "\n")
+	p.res.Candidates = append(p.res.Candidates, *p.cur)
+	p.cur, p.raw = nil, nil
+}
+
+// line reads one line (n is its zero-based index).
+func (p *resultParser) line(n int, line string) {
+	if s := sectionOf(line, p.names); s != "" {
+		p.flush()
+		p.section = s
+		p.seenSection[s] = true
+		return
+	}
+	if strings.HasPrefix(line, sectionLevel) || strings.HasPrefix(line, "# ") {
+		p.flush()
+		p.section = ""
+		return
+	}
+	if strings.TrimSpace(line) != "" {
+		p.hasContent[p.section] = true
+	}
+	switch p.section {
+	case "scan_candidates":
+		p.candidateLine(n, line)
+	case "scan_still_open":
+		p.stillOpenLine(n, line)
+	}
+}
+
+// candidateLine reads a line of the candidates section: a heading opens a candidate, any other
+// line belongs to the open candidate.
+func (p *resultParser) candidateLine(n int, line string) {
+	if strings.HasPrefix(line, candidateLevel) {
+		p.openCandidate(n, line)
+		return
+	}
+	if p.cur == nil {
+		return
+	}
+	p.raw = append(p.raw, line)
+	switch {
+	case strings.HasPrefix(line, checkboxOpen):
+		p.boxes++
+	case strings.HasPrefix(line, checkboxChecked):
+		p.boxes++
+		p.cur.Rejected = true
+	case strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* "):
+		c, err := parseMark(line[2:])
+		if err != nil {
+			p.errs = append(p.errs, fmt.Errorf("line %d: %w", n+1, err))
+			return
+		}
+		p.cur.Claims = append(p.cur.Claims, c)
+	}
+}
+
+// openCandidate closes the open candidate and starts the one the heading line names.
+func (p *resultParser) openCandidate(n int, line string) {
+	p.flush()
+	m := candidateRE.FindStringSubmatch(line)
+	if m == nil {
+		p.errs = append(p.errs, fmt.Errorf("line %d: candidate heading needs a name and a key", n+1))
+		return
+	}
+	if p.seenKey[m[2]] {
+		p.errs = append(p.errs, fmt.Errorf("line %d: duplicate key %s", n+1, m[2]))
+	}
+	p.seenKey[m[2]] = true
+	p.cur = &Candidate{Key: m[2], Name: m[1]}
+	p.raw = []string{line}
+	p.boxes, p.curLine = 0, n+1
+}
+
+// stillOpenLine reads a line of the still-open section: an issue reference adds its number.
+func (p *resultParser) stillOpenLine(n int, line string) {
+	m := stillOpenRE.FindStringSubmatch(line)
+	if m == nil {
+		return
+	}
+	nr, err := strconv.Atoi(m[1])
+	if err != nil {
+		p.errs = append(p.errs, fmt.Errorf("line %d: issue number %s: %w", n+1, m[1], err))
+		return
+	}
+	p.res.StillOpen = append(p.res.StillOpen, nr)
+}
+
+// checkSections reports every required section that is missing or empty.
+func (p *resultParser) checkSections(keys []string) {
+	for _, k := range keys {
+		if !p.seenSection[k] {
+			p.errs = append(p.errs, fmt.Errorf("missing heading %s (%s)", k, p.names[k][0]))
+		} else if !p.hasContent[k] {
+			p.errs = append(p.errs, fmt.Errorf("heading %s (%s) has no content", k, p.names[k][0]))
+		}
+	}
+}
+
 // parseResult reads a result file line by line. A claim is every top-level bullet of a candidate
 // other than the checkbox: the result format has no claims heading, so the field lines of a
 // candidate must not be bullets.
@@ -135,102 +257,22 @@ func parseResult(b []byte, h headings) (Result, error) {
 		}
 		names[k] = v
 	}
-	res := Result{Body: body}
-	seenSection := map[string]bool{}
-	hasContent := map[string]bool{}
-	seenKey := map[string]bool{}
-	var errs []error
-	section := ""
-	var cur *Candidate
-	var raw []string
-	// boxes counts the checkbox lines of cur, from its heading on line curLine: exactly one, or
-	// the candidate could never be rejected (none) or be read two ways (more).
-	boxes, curLine := 0, 0
-	flush := func() {
-		if cur != nil {
-			if boxes != 1 {
-				errs = append(errs, fmt.Errorf("line %d: candidate %s has %d checkbox lines %q, want exactly one", curLine, cur.Key, boxes, checkboxOpen))
-			}
-			cur.Raw = strings.TrimRight(strings.Join(raw, "\n"), "\n")
-			res.Candidates = append(res.Candidates, *cur)
-			cur, raw = nil, nil
-		}
+	p := &resultParser{
+		names:       names,
+		res:         Result{Body: body},
+		seenSection: map[string]bool{},
+		hasContent:  map[string]bool{},
+		seenKey:     map[string]bool{},
 	}
 	for n, line := range strings.Split(body, "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if s := sectionOf(line, names); s != "" {
-			flush()
-			section = s
-			seenSection[s] = true
-			continue
-		}
-		if strings.HasPrefix(line, sectionLevel) || strings.HasPrefix(line, "# ") {
-			flush()
-			section = ""
-			continue
-		}
-		if strings.TrimSpace(line) != "" {
-			hasContent[section] = true
-		}
-		switch section {
-		case "scan_candidates":
-			if strings.HasPrefix(line, candidateLevel) {
-				flush()
-				m := candidateRE.FindStringSubmatch(line)
-				if m == nil {
-					errs = append(errs, fmt.Errorf("line %d: candidate heading needs a name and a key", n+1))
-					continue
-				}
-				if seenKey[m[2]] {
-					errs = append(errs, fmt.Errorf("line %d: duplicate key %s", n+1, m[2]))
-				}
-				seenKey[m[2]] = true
-				cur = &Candidate{Key: m[2], Name: m[1]}
-				raw = []string{line}
-				boxes, curLine = 0, n+1
-				continue
-			}
-			if cur == nil {
-				continue
-			}
-			raw = append(raw, line)
-			switch {
-			case strings.HasPrefix(line, checkboxOpen):
-				boxes++
-			case strings.HasPrefix(line, checkboxChecked):
-				boxes++
-				cur.Rejected = true
-			case strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* "):
-				c, err := parseMark(line[2:])
-				if err != nil {
-					errs = append(errs, fmt.Errorf("line %d: %w", n+1, err))
-					continue
-				}
-				cur.Claims = append(cur.Claims, c)
-			}
-		case "scan_still_open":
-			if m := stillOpenRE.FindStringSubmatch(line); m != nil {
-				nr, err := strconv.Atoi(m[1])
-				if err != nil {
-					errs = append(errs, fmt.Errorf("line %d: issue number %s: %w", n+1, m[1], err))
-					continue
-				}
-				res.StillOpen = append(res.StillOpen, nr)
-			}
-		}
+		p.line(n, strings.TrimSuffix(line, "\r"))
 	}
-	flush()
-	for _, k := range keys {
-		if !seenSection[k] {
-			errs = append(errs, fmt.Errorf("missing heading %s (%s)", k, names[k][0]))
-		} else if !hasContent[k] {
-			errs = append(errs, fmt.Errorf("heading %s (%s) has no content", k, names[k][0]))
-		}
+	p.flush()
+	p.checkSections(keys)
+	if len(p.errs) > 0 {
+		return Result{}, errors.Join(p.errs...)
 	}
-	if len(errs) > 0 {
-		return Result{}, errors.Join(errs...)
-	}
-	return res, nil
+	return p.res, nil
 }
 
 // rewrite walks the candidate blocks of body and lets fn decide, per checkbox line, the new line.

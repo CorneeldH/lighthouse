@@ -160,42 +160,58 @@ func rollup(runs []checkRun, statuses []commitStatus, suites []checkSuite) strin
 	if len(runs) == 0 && len(statuses) == 0 {
 		return ""
 	}
-	for _, r := range runs {
-		if failedConclusions[r.Conclusion] {
-			return "FAILURE"
-		}
-	}
-	for _, s := range statuses {
-		if s.State == "failure" {
-			return "FAILURE"
-		}
-	}
-	for _, s := range suites {
-		if s.Status == "completed" && failedSuiteConclusions[s.Conclusion] {
-			return "FAILURE"
-		}
+	if rollupFailed(runs, statuses, suites) {
+		return "FAILURE"
 	}
 	for _, s := range statuses {
 		if s.State == "error" {
 			return "ERROR"
 		}
 	}
+	if rollupPending(runs, statuses, suites) {
+		return "PENDING"
+	}
+	return "SUCCESS"
+}
+
+// rollupFailed is whether a run, a status or a completed suite failed.
+func rollupFailed(runs []checkRun, statuses []commitStatus, suites []checkSuite) bool {
+	for _, r := range runs {
+		if failedConclusions[r.Conclusion] {
+			return true
+		}
+	}
+	for _, s := range statuses {
+		if s.State == "failure" {
+			return true
+		}
+	}
+	for _, s := range suites {
+		if s.Status == "completed" && failedSuiteConclusions[s.Conclusion] {
+			return true
+		}
+	}
+	return false
+}
+
+// rollupPending is whether a run or status is not yet a success, or a suite still has to make a run.
+func rollupPending(runs []checkRun, statuses []commitStatus, suites []checkSuite) bool {
 	for _, r := range runs {
 		if r.Status != "completed" || !succeededConclusions[r.Conclusion] {
-			return "PENDING"
+			return true
 		}
 	}
 	for _, s := range statuses {
 		if s.State != "success" {
-			return "PENDING"
+			return true
 		}
 	}
 	for _, s := range suites {
 		if s.Status != "completed" && (s.Runs > 0 || s.App == "github-actions") {
-			return "PENDING"
+			return true
 		}
 	}
-	return "SUCCESS"
+	return false
 }
 
 // newestRuns keeps per (App, Name) only the run with the highest ID, in the order of runs.

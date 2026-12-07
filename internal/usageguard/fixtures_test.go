@@ -11,6 +11,7 @@ import (
 	"time"
 	_ "time/tzdata" // the wake_cron fixtures name zones
 
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 )
 
@@ -151,7 +152,10 @@ func TestSpeechFixtures(t *testing.T) {
 				t.Fatalf("speaker failed: %v", err)
 			}
 			var want map[string]any
-			expect := strings.ReplaceAll(string(fc.Expect), "{resume}", d.Resume)
+			// The text holds a native path (HandoffPath joins with filepath), and the
+			// replacement runs on raw JSON: escape the path and its separator together.
+			resume := strings.Trim(fixturesetup.JSONString(d.Resume+string(filepath.Separator)), `"`)
+			expect := strings.ReplaceAll(string(fc.Expect), "{resume}/", resume)
 			if err := json.Unmarshal([]byte(expect), &want); err != nil {
 				t.Fatal(err)
 			}

@@ -89,6 +89,23 @@ func VersionChanges(ctx context.Context, db *sql.DB) ([]VersionChange, error) {
 	return out, nil
 }
 
+// versionRow is one setup row of a dimension: the value a series started
+// with at a moment.
+type versionRow struct {
+	series, val string
+	at          time.Time
+	sid         int64
+	runID, sess sql.NullInt64
+}
+
+// versionSeen is the state of one series while the changes are derived.
+type versionSeen struct {
+	last   string
+	prev   string // value of the previous row of the series
+	values map[string]bool
+	max    *pins.Version // highest parseable value seen so far
+}
+
 func dimensionChanges(ctx context.Context, db *sql.DB, dim Dimension) ([]VersionChange, error) {
 	rows, err := db.QueryContext(ctx, versionSelects[dim])
 	if err != nil {
@@ -99,15 +116,33 @@ func dimensionChanges(ctx context.Context, db *sql.DB, dim Dimension) ([]Version
 	}
 	defer func() { _ = rows.Close() }()
 
-	type row struct {
-		series, val string
-		at          time.Time
-		sid         int64
-		runID, sess sql.NullInt64
+	all, err := scanVersionRows(rows, dim)
+	if err != nil {
+		return nil, err
 	}
-	var all []row
+	// Sort on the parsed time: RFC3339Nano text does not sort chronologically (trailing zeros dropped).
+	sort.SliceStable(all, func(i, j int) bool {
+		if !all[i].at.Equal(all[j].at) {
+			return all[i].at.Before(all[j].at)
+		}
+		return all[i].sid < all[j].sid
+	})
+
+	bySeries := map[string]*versionSeen{}
+	var out []VersionChange
+	for _, r := range all {
+		if c, ok := nextVersionChange(bySeries, dim, r); ok {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// scanVersionRows reads and parses every row of a dimension query.
+func scanVersionRows(rows *sql.Rows, dim Dimension) ([]versionRow, error) {
+	var all []versionRow
 	for rows.Next() {
-		var r row
+		var r versionRow
 		var at string
 		if err := rows.Scan(&r.series, &r.val, &at, &r.sid, &r.runID, &r.sess); err != nil {
 			return nil, fmt.Errorf("telemetry: version changes (%s): %w", dim, err)
@@ -122,55 +157,43 @@ func dimensionChanges(ctx context.Context, db *sql.DB, dim Dimension) ([]Version
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("telemetry: version changes (%s): %w", dim, err)
 	}
-	// Sort on the parsed time: RFC3339Nano text does not sort chronologically (trailing zeros dropped).
-	sort.SliceStable(all, func(i, j int) bool {
-		if !all[i].at.Equal(all[j].at) {
-			return all[i].at.Before(all[j].at)
-		}
-		return all[i].sid < all[j].sid
-	})
+	return all, nil
+}
 
-	type seen struct {
-		last   string
-		prev   string // value of the previous row of the series
-		values map[string]bool
-		max    *pins.Version // highest parseable value seen so far
-	}
-	bySeries := map[string]*seen{}
-	var out []VersionChange
-	for _, r := range all {
-		series, val := r.series, r.val
-		s := bySeries[series]
-		if s == nil {
-			s = &seen{last: val, prev: val, values: map[string]bool{val: true}}
-			if v, err := pins.ParseVersion(val); err == nil {
-				s.max = &v
-			}
-			bySeries[series] = s
-			continue
-		}
-		before := s.prev
-		s.prev = val
-		if val == s.last || s.values[val] {
-			continue
-		}
-		skip := false
+// nextVersionChange folds row r into the state of its series and returns
+// the change it makes, if any.
+func nextVersionChange(bySeries map[string]*versionSeen, dim Dimension, r versionRow) (VersionChange, bool) {
+	series, val := r.series, r.val
+	s := bySeries[series]
+	if s == nil {
+		s = &versionSeen{last: val, prev: val, values: map[string]bool{val: true}}
 		if v, err := pins.ParseVersion(val); err == nil {
-			if dim != DimModel && s.max != nil && v.Compare(*s.max) < 0 {
-				skip = true
-			}
-			if s.max == nil || s.max.Compare(v) < 0 {
-				s.max = &v
-			}
+			s.max = &v
 		}
-		out = append(out, VersionChange{
-			Dimension: dim, Series: series, Old: before, New: val,
-			RunID: r.runID, SessionID: r.sess, At: r.at, Skip: skip,
-		})
-		s.last = val
-		s.values[val] = true
+		bySeries[series] = s
+		return VersionChange{}, false
 	}
-	return out, nil
+	before := s.prev
+	s.prev = val
+	if val == s.last || s.values[val] {
+		return VersionChange{}, false
+	}
+	skip := false
+	if v, err := pins.ParseVersion(val); err == nil {
+		if dim != DimModel && s.max != nil && v.Compare(*s.max) < 0 {
+			skip = true
+		}
+		if s.max == nil || s.max.Compare(v) < 0 {
+			s.max = &v
+		}
+	}
+	c := VersionChange{
+		Dimension: dim, Series: series, Old: before, New: val,
+		RunID: r.runID, SessionID: r.sess, At: r.at, Skip: skip,
+	}
+	s.last = val
+	s.values[val] = true
+	return c, true
 }
 
 // VersionMarker is one version change placed on its ISO week for the charts.
