@@ -67,7 +67,9 @@ gepind in `go.mod`. Er draait geen golangci-lint-pass (keuze Corneel). De redene
 
 - golangci-lint respecteert altijd `//nolint`, en dat valt niet uit te zetten. Een kale `//nolint`,
   ooit geschreven voor een andere linter, zou de grens ongemerkt verbergen. De libraries kennen
-  geen `//nolint`.
+  geen `//nolint`. Wel lezen ze zelf `//gocyclo:ignore` en `//gocognit:ignore` uit de doc-comment
+  van een functie. Daarom parst `lighthouse complexity` de bestanden zonder comments
+  (`go/parser` zonder `parser.ParseComments`), zodat ook die directives geen effect hebben.
 - De libraries parsen elk `.go`-bestand dat git volgt, ongeacht build-tags. Bestanden achter `e2e`
   of `canary` tellen dus mee, en er is geen sleutel voor tags nodig.
 - Het is snel genoeg voor een Stop-hook over de hele repo.
@@ -136,8 +138,8 @@ Er komt een nieuw Go-package `internal/complexity` met een subcommando, naar het
 |---|---|
 | groen | 0 |
 | rood | 1 |
-| gebruiks- of configfout | 2 |
-| niet meetbaar: `COULD NOT CHECK` met de reden | 2 |
+| gebruiks- of configfout: `COULD NOT CHECK` met de reden | 3 (`gate.Unchecked`) |
+| niet meetbaar: `COULD NOT CHECK` met de reden | 3 (`gate.Unchecked`) |
 
 Niet meetbaar is bijvoorbeeld: eslint of de plugin ontbreekt, of de JSON is onleesbaar. Kan één as
 niet gemeten worden terwijl een andere rood is, dan wint rood met exit 1. De melding noemt dan ook
@@ -158,7 +160,7 @@ cognitive_over_15 = 0
 ```
 
 - De lader is strikt en faalt dicht. Een onbekende sectie, een onbekende sleutel of een ontbrekende
-  sleutel van een sectie die er staat, geeft exit 2.
+  sleutel van een sectie die er staat, geeft exit 3.
 - Ontbreekt het bestand of de sectie van een actieve taal, dan controleert `check` toch de harde
   grens. Alleen de teller slaat het dan over, met de melding `no baseline for <lang>: run lighthouse
   complexity tighten --init` (keuze Claude). Zo krijgt een adopter met schuld na een upgrade rood
@@ -175,7 +177,8 @@ is een dunne schil om `lighthouse complexity check --lang <taal>`, naar het patr
 `node-imports-gate.sh`.
 
 - Hij draait alleen als de beurt de checkout raakte (`turn-roots`, zoals de imports-gates).
-- Go meet dan de hele repo. Node meet alleen de Node-roots die de beurt raakte (keuze Claude).
+- Go meet dan de hele repo, en Node alle Node-roots. De teller telt per taal over de hele repo;
+  een meting van een deel van de roots zou een stijging in een andere root missen (keuze Claude).
 - Op rood blokkeert hij met exit 2; kan hij niet meten, dan meldt hij `COULD NOT CHECK`.
 - De blokkerende redenen `hard-cyclomatic`, `hard-cognitive` en `counter-rise` staan in de
   regellijst van de hook. Zo dekt de canary-bijectie in `internal/canary/lists_test.go` ze.
@@ -231,7 +234,8 @@ De TSX-fixture dekt Expo.
 - een score gelijk aan de grens is groen, één erboven is rood;
 - een stijgende teller is rood, een dalende groen met hint;
 - `tighten` verhoogt nooit;
-- de lader is strikt: een typo in een sleutel geeft exit 2;
+- de lader is strikt: een typo in een sleutel geeft exit 3;
+- `//gocyclo:ignore` en `//gocognit:ignore` boven een functie hebben geen effect;
 - zonder baseline controleert `check` toch de harde grens;
 - een ontbrekende plugin geeft `COULD NOT CHECK`, en rood wint van `COULD NOT CHECK`.
 
