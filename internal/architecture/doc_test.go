@@ -53,6 +53,8 @@ func TestParseDocSummaryMultiline(t *testing.T) {
 		"folded": "---\narea: x\nsummary: >\n  one\n  two\n---\n",
 		"plain":  "---\narea: x\nsummary: one\n  two\npackages: []\n---\n",
 		"last":   "---\narea: x\nsummary: one\n  two\n---\n",
+		"escape": "---\narea: x\nsummary: \"first\\nsecond\"\n---\n",
+		"cr":     "---\narea: x\nsummary: \"first\\rsecond\"\n---\n",
 	} {
 		d, err := ParseDoc("x.md", []byte(src))
 		if err != nil {

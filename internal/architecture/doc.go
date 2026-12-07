@@ -110,7 +110,8 @@ func (d *Doc) parseFront(end int) error {
 			if i+2 < len(m.Content) {
 				next = m.Content[i+2].Line + 1
 			}
-			d.Front.SummaryMultiline = v.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || next != d.Front.SummaryLine+1
+			d.Front.SummaryMultiline = v.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || next != d.Front.SummaryLine+1 ||
+				strings.ContainsAny(v.Value, "\r\n")
 		case "packages":
 			es, err := entries(v, k.Value)
 			if err != nil {
