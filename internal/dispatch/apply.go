@@ -187,68 +187,22 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindScheduledClose:
 		return ap.closeScheduled(ctx, a)
 	case KindReturn:
-		// The Returned first, then the label and To do, then the run: a failed give-back leaves
-		// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
-		// A Returned that awaits its investigation (decide judged it) sets neither label nor
-		// status: the issue stays in Controller until the investigation decides.
-		body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
-			RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language)
-		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
-			return fmt.Errorf("post: %w", err)
-		}
-		if !a.AwaitInvestigation {
-			if err := ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked)); err != nil {
-				return err
-			}
-		}
-		if a.RunID == 0 {
-			return nil
-		}
-		if err := ap.release(ctx, a); err != nil {
-			return err
-		}
-		return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
+		return ap.applyReturn(ctx, a)
 	case KindHandsQuestion:
-		// The Question first, then the stop of the session, then the run: as for a Returned, a failed
-		// stop leaves the run open. Settle closes it on the Question of its own session; a Question with
-		// only a restart key and a RunID (mergeByPusher) has no session, so a failed stop there leaves
-		// the run open until the push row or the answer settles it.
-		if err := ap.postHandsQuestion(ctx, a); err != nil {
-			return fmt.Errorf("post: %w", err)
-		}
-		if a.RunID == 0 {
-			return nil
-		}
-		if err := ap.release(ctx, a); err != nil {
-			return err
-		}
-		return ap.closeRun(ctx, a.RunID, runs.Question, reasonText(a))
+		return ap.applyHandsQuestion(ctx, a)
 	case KindFinishReturn:
 		return ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked))
 	case KindFinishInvestigated:
-		// The label and To do first, then the run: a failed give-back leaves the run open and settle
-		// reads its 🤖 Investigated again; once the run is closed, finishInvestigated finishes it.
-		label := cmp.Or(a.Label, "needs_hands")
-		if err := ap.giveBack(ctx, a, label); err != nil {
-			return err
-		}
-		if a.RunID == 0 {
-			return nil
-		}
-		if err := ap.release(ctx, a); err != nil {
-			return err
-		}
-		return ap.closeRun(ctx, a.RunID, runs.Returned, protocol.Heading("kind_investigated", a.Language)+": "+label)
+		return ap.applyFinishInvestigated(ctx, a)
+	}
+	return ap.applyOther(ctx, a, res)
+}
+
+// applyOther is the second half of apply's dispatch on a.Kind.
+func (ap applier) applyOther(ctx context.Context, a Action, res *Result) error {
+	switch a.Kind {
 	case KindDone:
-		note := protocol.Heading("note_done", a.Language)
-		body := protocol.RenderDone(a.SessionID, a.PRURL, note, a.Language)
-		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
-			return fmt.Errorf("post: %w", err)
-		}
-		if err := ap.release(ctx, a); err != nil {
-			return err
-		}
-		return ap.closeRun(ctx, a.RunID, runs.Done, "")
+		return ap.applyDone(ctx, a)
 	case KindRepost:
 		// A stranded handoff or question: post the body again and leave the run open. A failed
 		// post is a deferral, so the next tick gathers and reposts; it is no action error.
@@ -263,14 +217,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindMerge:
 		return ap.merge(ctx, a, res)
 	case KindClose:
-		if err := ap.release(ctx, a); err != nil {
-			return err
-		}
-		if err := ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a)); err != nil {
-			return err
-		}
-		ap.recordQuestion(ctx, a)
-		return nil
+		return ap.applyClose(ctx, a)
 	case KindNoteDone:
 		ap.noteDone(ctx, a)
 		return nil
@@ -280,13 +227,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		res.postpone(a, a.Reason)
 		return nil
 	case KindPark:
-		// The comment first: a failed label or board change leaves a Parked that the next tick
-		// sees, and holds without posting a second one.
-		body := protocol.RenderParked(a.Blockers, a.Language)
-		if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
-			return fmt.Errorf("post: %w", err)
-		}
-		return ap.hold(ctx, a)
+		return ap.applyPark(ctx, a)
 	case KindHold:
 		return ap.hold(ctx, a)
 	case KindUnpark:
@@ -298,6 +239,96 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 		return nil
 	}
 	return fmt.Errorf("unknown action kind %q", a.Kind)
+}
+
+func (ap applier) applyReturn(ctx context.Context, a Action) error {
+	// The Returned first, then the label and To do, then the run: a failed give-back leaves
+	// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
+	// A Returned that awaits its investigation (decide judged it) sets neither label nor
+	// status: the issue stays in Controller until the investigation decides.
+	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
+		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return fmt.Errorf("post: %w", err)
+	}
+	if !a.AwaitInvestigation {
+		if err := ap.giveBack(ctx, a, ReturnLabelKey(a.Reason, a.Blocked)); err != nil {
+			return err
+		}
+	}
+	if a.RunID == 0 {
+		return nil
+	}
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
+}
+
+func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
+	// The Question first, then the stop of the session, then the run: as for a Returned, a failed
+	// stop leaves the run open. Settle closes it on the Question of its own session; a Question with
+	// only a restart key and a RunID (mergeByPusher) has no session, so a failed stop there leaves
+	// the run open until the push row or the answer settles it.
+	if err := ap.postHandsQuestion(ctx, a); err != nil {
+		return fmt.Errorf("post: %w", err)
+	}
+	if a.RunID == 0 {
+		return nil
+	}
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	return ap.closeRun(ctx, a.RunID, runs.Question, reasonText(a))
+}
+
+func (ap applier) applyFinishInvestigated(ctx context.Context, a Action) error {
+	// The label and To do first, then the run: a failed give-back leaves the run open and settle
+	// reads its 🤖 Investigated again; once the run is closed, finishInvestigated finishes it.
+	label := cmp.Or(a.Label, "needs_hands")
+	if err := ap.giveBack(ctx, a, label); err != nil {
+		return err
+	}
+	if a.RunID == 0 {
+		return nil
+	}
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	return ap.closeRun(ctx, a.RunID, runs.Returned, protocol.Heading("kind_investigated", a.Language)+": "+label)
+}
+
+func (ap applier) applyDone(ctx context.Context, a Action) error {
+	note := protocol.Heading("note_done", a.Language)
+	body := protocol.RenderDone(a.SessionID, a.PRURL, note, a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return fmt.Errorf("post: %w", err)
+	}
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	return ap.closeRun(ctx, a.RunID, runs.Done, "")
+}
+
+func (ap applier) applyClose(ctx context.Context, a Action) error {
+	if err := ap.release(ctx, a); err != nil {
+		return err
+	}
+	if err := ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a)); err != nil {
+		return err
+	}
+	ap.recordQuestion(ctx, a)
+	return nil
+}
+
+func (ap applier) applyPark(ctx context.Context, a Action) error {
+	// The comment first: a failed label or board change leaves a Parked that the next tick
+	// sees, and holds without posting a second one.
+	body := protocol.RenderParked(a.Blockers, a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return fmt.Errorf("post: %w", err)
+	}
+	return ap.hold(ctx, a)
 }
 
 // merge squash-merges PR a.PR on head a.HeadSHA, posts the 🤖 Done and ends the run as done.
