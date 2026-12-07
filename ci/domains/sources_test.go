@@ -82,6 +82,8 @@ var exemptions = []exemption{
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
 	// the real documents are classified as go by goDocs and goDocPrefixes.
 	{exact: []string{"internal/direction/direction_test.go"}, strip: []string{"docs/"}},
+	// The architecture CLI tests use docs/ paths of a fixture repo in t.TempDir().
+	{exact: []string{"internal/cli/architecture_test.go"}, strip: []string{"docs/"}},
 	// TestInstallDocGitLabExampleParses reads docs/install.md; classify keeps that file in go.
 	{exact: []string{"internal/config/config_test.go"}, strip: []string{"docs/install.md"}},
 	// They read docs/ and ci/literal-* files that classify keeps in go (goDocs, and the literal
