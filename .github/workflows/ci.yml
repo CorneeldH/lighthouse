@@ -214,6 +214,9 @@ jobs:
           out=$(go run ./cmd/lighthouse init --upgrade </dev/null) || true
           printf '%s\n' "$out"
           test "$out" = "No changes."
+      # The architecture docs must match the code (docs/architecture/, #726).
+      - name: architecture docs match the code
+        run: go run ./cmd/lighthouse architecture check
       # Reads pack/, internal, cmd and ci/literal-*: all inside the go domain.
       - name: literal grep
         run: |
