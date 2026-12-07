@@ -1,0 +1,37 @@
+# >>> lighthouse secret-scan >>>
+# shellcheck shell=sh
+# Written by `lighthouse init` from pack/core/scripts/secret-scan-block.sh; edit that file, not this block.
+# Runs the secret scan before the rest of this hook (entire's line included) and hands the ref
+# lines on stdin on to that rest. Every case where the scan cannot run refuses the push.
+_lh_remedy="merge origin/<default branch> into this branch and rebuild, or run lighthouse self-update"
+_lh_bin=""
+_lh_top="$(git rev-parse --show-toplevel 2>/dev/null)" || _lh_top=""
+if [ -n "$_lh_top" ] && [ -x "$_lh_top/.lighthouse/bin/lighthouse" ]; then
+  _lh_bin="$_lh_top/.lighthouse/bin/lighthouse"
+else
+  _lh_bin="$(command -v lighthouse 2>/dev/null)" || _lh_bin=""
+fi
+if [ -z "$_lh_bin" ]; then
+  printf '%s\n' "pre-push: COULD NOT CHECK — no lighthouse binary (.lighthouse/bin/lighthouse or PATH); $_lh_remedy" >&2
+  exit 1
+fi
+_lh_refs="$(mktemp)" || {
+  printf '%s\n' "pre-push: COULD NOT CHECK — no temporary file for the ref lines" >&2
+  exit 1
+}
+trap 'rm -f "$_lh_refs"' EXIT
+cat > "$_lh_refs"
+_lh_rc=0
+"$_lh_bin" secret-scan pre-push "$@" < "$_lh_refs" || _lh_rc=$?
+case "$_lh_rc" in
+  0) ;;
+  10) exit 1 ;;
+  *)
+    printf '%s\n' "pre-push: COULD NOT CHECK — $_lh_bin secret-scan pre-push exited $_lh_rc (does this lighthouse know secret-scan?); $_lh_remedy" >&2
+    exit 1
+    ;;
+esac
+exec < "$_lh_refs"
+rm -f "$_lh_refs"
+trap - EXIT
+# <<< lighthouse secret-scan <<<

@@ -90,6 +90,7 @@ func TestCorePack(t *testing.T) {
 		".github/pull_request_template.md",
 		".github/workflows/lighthouse-unblock-dependents.yml",
 		".lighthouse/headings.toml",
+		".lighthouse/scripts/secret-scan-block.sh",
 	}
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("files:\n%s", strings.Join(files, "\n"))

@@ -11,7 +11,7 @@
 .lighthouse/created.toml	init	
 .lighthouse/headings.toml	file	core
 .lighthouse/manifest.toml	init	
-.lighthouse/scripts/	file	powershell,python,shell
+.lighthouse/scripts/	file	core,powershell,python,shell
 AGENTS.md	block	core,go,node,python
 CLAUDE.md	init	
 docs/developer/labels.md	init	
