@@ -88,8 +88,10 @@ func TestCorePack(t *testing.T) {
 		".claude/skills/lighthouse-write-issue/SKILL.md",
 		".claude/skills/lighthouse-write-pr/SKILL.md",
 		".github/pull_request_template.md",
+		".github/workflows/lighthouse-dependency-review.yml",
 		".github/workflows/lighthouse-unblock-dependents.yml",
 		".lighthouse/headings.toml",
+		".lighthouse/scripts/secret-scan-block.sh",
 	}
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("files:\n%s", strings.Join(files, "\n"))
@@ -109,15 +111,7 @@ func TestCorePack(t *testing.T) {
 // TestLanguagePacks loads each language package from the binary and pins its units.
 // Each package PR of M0 (c) adds its row.
 func TestLanguagePacks(t *testing.T) {
-	cases := []struct {
-		name     string
-		files    []string
-		detect   bool
-		tools    string
-		blocks   int
-		hooks    int
-		fragment string
-	}{
+	cases := []languagePackCase{
 		{
 			name: "expo",
 			files: []string{
@@ -201,47 +195,66 @@ func TestLanguagePacks(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			sub, err := fs.Sub(pack.Files, c.name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			p, err := Load(sub, c.name, "dev")
-			if err != nil {
-				t.Fatal(err)
-			}
-			var files []string
-			kinds := map[Kind]int{}
-			for _, u := range p.Units {
-				kinds[u.Kind]++
-				if u.Kind == KindFile {
-					files = append(files, u.Path)
-				}
-			}
-			if kinds[KindBlock] != c.blocks || kinds[KindHook] != c.hooks || kinds[KindPermission] != 0 {
-				t.Fatalf("kinds = %v, want %d block(s) and %d hook(s)", kinds, c.blocks, c.hooks)
-			}
-			sort.Strings(files)
-			if strings.Join(files, "\n") != strings.Join(c.files, "\n") {
-				t.Fatalf("files:\n%s", strings.Join(files, "\n"))
-			}
-			var tables []string
-			for _, tb := range p.Config {
-				tables = append(tables, tb.Name)
-			}
-			if strings.Join(tables, ",") != c.fragment {
-				t.Fatalf("fragment tables = %v, want %q", tables, c.fragment)
-			}
-			if (p.Detect != nil) != c.detect {
-				t.Fatalf("detect = %v, want %v", p.Detect, c.detect)
-			}
-			var tools []string
-			for _, r := range p.Requires {
-				tools = append(tools, r.Tool)
-			}
-			if strings.Join(tools, ",") != c.tools {
-				t.Fatalf("tools = %v", tools)
-			}
-		})
+		t.Run(c.name, c.check)
+	}
+}
+
+// languagePackCase is what one language pack must hold after Load.
+type languagePackCase struct {
+	name     string
+	files    []string
+	detect   bool
+	tools    string
+	blocks   int
+	hooks    int
+	fragment string
+}
+
+func (c languagePackCase) check(t *testing.T) {
+	t.Helper()
+	sub, err := fs.Sub(pack.Files, c.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(sub, c.name, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.checkUnits(t, p)
+	var tables []string
+	for _, tb := range p.Config {
+		tables = append(tables, tb.Name)
+	}
+	if strings.Join(tables, ",") != c.fragment {
+		t.Fatalf("fragment tables = %v, want %q", tables, c.fragment)
+	}
+	if (p.Detect != nil) != c.detect {
+		t.Fatalf("detect = %v, want %v", p.Detect, c.detect)
+	}
+	var tools []string
+	for _, r := range p.Requires {
+		tools = append(tools, r.Tool)
+	}
+	if strings.Join(tools, ",") != c.tools {
+		t.Fatalf("tools = %v", tools)
+	}
+}
+
+func (c languagePackCase) checkUnits(t *testing.T, p Pack) {
+	t.Helper()
+	var files []string
+	kinds := map[Kind]int{}
+	for _, u := range p.Units {
+		kinds[u.Kind]++
+		if u.Kind == KindFile {
+			files = append(files, u.Path)
+		}
+	}
+	if kinds[KindBlock] != c.blocks || kinds[KindHook] != c.hooks || kinds[KindPermission] != 0 {
+		t.Fatalf("kinds = %v, want %d block(s) and %d hook(s)", kinds, c.blocks, c.hooks)
+	}
+	sort.Strings(files)
+	if strings.Join(files, "\n") != strings.Join(c.files, "\n") {
+		t.Fatalf("files:\n%s", strings.Join(files, "\n"))
 	}
 }

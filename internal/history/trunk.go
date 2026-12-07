@@ -57,53 +57,69 @@ func (d *trunk) isTrunk(name string) bool {
 	return false
 }
 
+// noteBranch remembers the branch a record was on for its cwd within the session.
+func (d *trunk) noteBranch(sess string, r Record) {
+	if r.Cwd == "" || r.GitBranch == "" || r.GitBranch == "HEAD" {
+		return
+	}
+	if d.cwds[sess] == nil {
+		d.cwds[sess] = map[string]string{}
+	}
+	d.cwds[sess][r.Cwd] = r.GitBranch
+}
+
+// notePush counts a push to a known branch, and records it as a hit when the branch is a trunk.
+func (d *trunk) notePush(r Record, branch string) {
+	d.pushes[branch]++
+	d.knownPush++
+	if !d.isTrunk(branch) {
+		return
+	}
+	d.trunkPush++
+	if !d.seen[branch] {
+		d.seen[branch] = true
+		d.names = append(d.names, branch)
+	}
+	d.hits.Add(r.File, r.Line, r.Timestamp)
+}
+
+func (d *trunk) addCommand(sess string, r Record, c string) {
+	push, commit := gitPushRe.MatchString(c), gitCommitRe.MatchString(c)
+	if !push && !commit {
+		return
+	}
+	branch, known := ResolveBranch(c, r.GitBranch, d.cwds[sess])
+	if push {
+		d.total++
+	}
+	if commit {
+		d.total++
+	}
+	if !known {
+		if push {
+			d.unknown++
+		}
+		if commit {
+			d.unknown++
+		}
+		return
+	}
+	if commit {
+		d.commits[branch]++
+	}
+	if push {
+		d.notePush(r, branch)
+	}
+}
+
 func (d *trunk) Add(r Record) {
 	sess := r.SessionID
 	if sess == "" {
 		sess = r.File
 	}
-	if r.Cwd != "" && r.GitBranch != "" && r.GitBranch != "HEAD" {
-		if d.cwds[sess] == nil {
-			d.cwds[sess] = map[string]string{}
-		}
-		d.cwds[sess][r.Cwd] = r.GitBranch
-	}
+	d.noteBranch(sess, r)
 	for _, c := range r.Commands {
-		push, commit := gitPushRe.MatchString(c), gitCommitRe.MatchString(c)
-		if !push && !commit {
-			continue
-		}
-		branch, known := ResolveBranch(c, r.GitBranch, d.cwds[sess])
-		if push {
-			d.total++
-		}
-		if commit {
-			d.total++
-		}
-		if !known {
-			if push {
-				d.unknown++
-			}
-			if commit {
-				d.unknown++
-			}
-			continue
-		}
-		if commit {
-			d.commits[branch]++
-		}
-		if push {
-			d.pushes[branch]++
-			d.knownPush++
-			if d.isTrunk(branch) {
-				d.trunkPush++
-				if !d.seen[branch] {
-					d.seen[branch] = true
-					d.names = append(d.names, branch)
-				}
-				d.hits.Add(r.File, r.Line, r.Timestamp)
-			}
-		}
+		d.addCommand(sess, r, c)
 	}
 }
 

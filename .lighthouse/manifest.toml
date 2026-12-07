@@ -57,7 +57,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
-sha256 = "4a24224e584d012feaf581b5e62be69173d5f9750de72b9d97bdcb753e2b9a69"
+sha256 = "d493ee0a8b4f23748a2d1844f71dddb2b9ea38b078c83fa86f4ccff380e3ab3e"
 
 [[unit]]
 kind = "file"
@@ -183,7 +183,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-upgrade/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "4ec68b49777b0e68db8044dbd7aef6f030d649fa89ece4d71f3c2d21afb1bd54"
+sha256 = "1fed6f3810036c432fcba0be6d93c20f86bfab525576352c9c211fe516b4d8a8"
 
 [[unit]]
 kind = "file"
@@ -533,7 +533,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
-sha256 = "4a24224e584d012feaf581b5e62be69173d5f9750de72b9d97bdcb753e2b9a69"
+sha256 = "d493ee0a8b4f23748a2d1844f71dddb2b9ea38b078c83fa86f4ccff380e3ab3e"
 
 [[unit]]
 kind = "file"
@@ -659,7 +659,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-upgrade/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "de96e7938368607238a12a59593ebf43d07687f46739469612f1b6f8b1353e72"
+sha256 = "8475c3d3bb2689ac1b761c442c4c4f78980df54ba3f17bcda4534efb9a7ce6be"
 
 [[unit]]
 kind = "file"
@@ -691,6 +691,13 @@ sha256 = "56b0c996093f744dca94b7a1000db6964e1294af9b6e15c4b378132359d1e1d2"
 
 [[unit]]
 kind = "file"
+path = ".github/workflows/lighthouse-dependency-review.yml"
+package = "core"
+version = "dev"
+sha256 = "dd23cae7064ec9f630ffc877f86595446aa3d55b76abcf31951fe3d3ca0f25a8"
+
+[[unit]]
+kind = "file"
 path = ".github/workflows/lighthouse-unblock-dependents.yml"
 package = "core"
 version = "dev"
@@ -709,6 +716,13 @@ path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
 sha256 = "aee5f1a5af866719647307de1d1db620a257fdd08376a78aef34b31ea2038252"
+
+[[unit]]
+kind = "file"
+path = ".lighthouse/scripts/secret-scan-block.sh"
+package = "core"
+version = "dev"
+sha256 = "dde6dd5322bd52e50c20242392d3f7012a9580fbaf98ea237eccfd3cc6082fec"
 
 [[unit]]
 kind = "block"

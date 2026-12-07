@@ -64,39 +64,57 @@ func DeriveRoots(command, cwd string) map[string]bool {
 	add(cwd)
 	steps, err := gitinvocations.Walk(command, cwd)
 	for _, step := range steps {
-		add(step.Here)
-		if gitinvocations.Basename(step.Words[step.Idx]) == "git" {
-			target, known, _, _, _ := gitinvocations.GitTarget(step)
-			if known {
-				add(target)
-			}
-		}
-		base := step.Here
-		if base == "" {
-			base = cwd
-		}
-		for k, word := range step.Words {
-			if strings.Contains(word, "/") || strings.HasPrefix(word, "~") {
-				if p, ok := resolvedPath(word, step.Literal[k], step.Tildes[k], base); ok {
-					add(p)
-				}
-			}
-		}
+		addStepRoots(step, cwd, add)
 	}
 	if errors.Is(err, gitinvocations.ErrUnparseable) {
-		for _, token := range tokenRE.FindAllString(command, -1) {
-			if strings.Contains(token, "/") || strings.HasPrefix(token, "~") {
-				if p, ok := resolvedPath(token, true, strings.HasPrefix(token, "~"), cwd); ok {
-					add(p)
-				}
-			}
-		}
+		addTokenRoots(command, cwd, add)
 	}
 	real := map[string]bool{}
 	for root := range roots {
 		real[realpath(root)] = true
 	}
 	return real
+}
+
+// addStepRoots adds the roots of one step of Walk: its directory state, the target of `git` and
+// every word with a "/" or starting with "~".
+func addStepRoots(step gitinvocations.Step, cwd string, add func(string)) {
+	add(step.Here)
+	if gitinvocations.Basename(step.Words[step.Idx]) == "git" {
+		target, known, _, _, _ := gitinvocations.GitTarget(step)
+		if known {
+			add(target)
+		}
+	}
+	base := step.Here
+	if base == "" {
+		base = cwd
+	}
+	for k, word := range step.Words {
+		if !pathLike(word) {
+			continue
+		}
+		if p, ok := resolvedPath(word, step.Literal[k], step.Tildes[k], base); ok {
+			add(p)
+		}
+	}
+}
+
+// addTokenRoots adds the roots of the rough tokenisation of a command with an open quote.
+func addTokenRoots(command, cwd string, add func(string)) {
+	for _, token := range tokenRE.FindAllString(command, -1) {
+		if !pathLike(token) {
+			continue
+		}
+		if p, ok := resolvedPath(token, true, strings.HasPrefix(token, "~"), cwd); ok {
+			add(p)
+		}
+	}
+}
+
+// pathLike is a word with a "/" or starting with "~".
+func pathLike(word string) bool {
+	return strings.Contains(word, "/") || strings.HasPrefix(word, "~")
 }
 
 // ProjectFilter limits roots to those with the same --git-common-dir as projectDir, or the same

@@ -371,43 +371,13 @@ func rootPool(view rootView, deadline time.Time) (pool, error) {
 	for _, rel := range view.pending {
 		fromSource2[rel] = true
 	}
-	all := map[string]bool{}
-	for rel := range dirty {
-		all[rel] = true
-	}
-	for rel := range fromSource2 {
-		all[rel] = true
-	}
-	installed := map[string]bool{}
-	var paths []string
-	for rel := range all {
-		if asInstalled(view.root, rel, managed) {
-			installed[rel] = true
-		} else if _, ok := Gates[splitExt(rel)]; ok {
-			paths = append(paths, rel)
-		}
-	}
-	sort.Strings(paths)
-	sigs := map[string]*Signature{}
-	var missing []string
-	for _, rel := range paths {
-		if sig, ok := signatureOf(filepath.Join(view.root, rel)); ok {
-			sigs[rel] = &sig
-		} else if !removed[rel] {
-			missing = append(missing, rel)
-		}
-	}
+	installed, paths := splitInstalled(view.root, dirty, fromSource2, managed)
+	sigs, missing := signaturesOf(view.root, paths, removed)
 	present, err := inHead(view.root, view.head, missing, deadline)
 	if err != nil {
 		return pool{}, err
 	}
-	elsewhereShas := map[string]bool{}
-	for _, rel := range missing {
-		if sha, ok := walk.stranded[rel]; ok && !present[rel] {
-			elsewhereShas[sha] = true
-		}
-	}
-	kept, err := inARef(view.root, elsewhereShas, deadline)
+	kept, err := inARef(view.root, elsewhereShas(walk, missing, present), deadline)
 	if err != nil {
 		return pool{}, err
 	}
@@ -432,22 +402,75 @@ func rootPool(view rootView, deadline time.Time) (pool, error) {
 			result.settled = append(result.settled, rel)
 			continue
 		}
-		switch {
-		case elsewhere:
-			why := "committed in " + sha[:min(12, len(sha))] + ", not on disk and not in HEAD"
-			result.unchecked = append(result.unchecked, unchecked{rel, why})
-		case sig == nil:
-			result.unchecked = append(result.unchecked, unchecked{rel, "in HEAD, not on disk"})
-		case !utf8.ValidString(rel):
-			result.unchecked = append(result.unchecked, unchecked{rel, "name is not valid UTF-8"})
-		default:
-			result.candidates = append(result.candidates, rel)
-		}
+		result.addOpen(rel, sig, sha, elsewhere)
 		if fromSource2[rel] {
 			result.keep = append(result.keep, rel)
 		}
 	}
 	return result, nil
+}
+
+// splitInstalled sorts every path of dirty and fromSource2: installed are the files of the
+// manifest still as installed; paths (sorted) are the others with an extension that has gates.
+func splitInstalled(root string, dirty, fromSource2 map[string]bool, managed map[string]string) (installed map[string]bool, paths []string) {
+	all := map[string]bool{}
+	for rel := range dirty {
+		all[rel] = true
+	}
+	for rel := range fromSource2 {
+		all[rel] = true
+	}
+	installed = map[string]bool{}
+	for rel := range all {
+		if asInstalled(root, rel, managed) {
+			installed[rel] = true
+		} else if _, ok := Gates[splitExt(rel)]; ok {
+			paths = append(paths, rel)
+		}
+	}
+	sort.Strings(paths)
+	return installed, paths
+}
+
+// signaturesOf is the signature of each path that is on disk; missing are the paths that are
+// neither on disk nor named removed by the status.
+func signaturesOf(root string, paths []string, removed map[string]bool) (sigs map[string]*Signature, missing []string) {
+	sigs = map[string]*Signature{}
+	for _, rel := range paths {
+		if sig, ok := signatureOf(filepath.Join(root, rel)); ok {
+			sigs[rel] = &sig
+		} else if !removed[rel] {
+			missing = append(missing, rel)
+		}
+	}
+	return sigs, missing
+}
+
+// elsewhereShas are the commits of the missing paths that the walk saw committed and that are not
+// in HEAD.
+func elsewhereShas(walk committed, missing []string, present map[string]bool) map[string]bool {
+	shas := map[string]bool{}
+	for _, rel := range missing {
+		if sha, ok := walk.stranded[rel]; ok && !present[rel] {
+			shas[sha] = true
+		}
+	}
+	return shas
+}
+
+// addOpen files a path without a settled verdict as unchecked or as candidate.
+func (p *pool) addOpen(rel string, sig *Signature, sha string, elsewhere bool) {
+	switch {
+	case elsewhere:
+		why := "committed in " + sha[:min(12, len(sha))] + ", not on disk and not in HEAD"
+		p.unchecked = append(p.unchecked, unchecked{rel, why})
+	case sig == nil:
+		p.unchecked = append(p.unchecked, unchecked{rel, "in HEAD, not on disk"})
+	case !utf8.ValidString(rel):
+		p.unchecked = append(p.unchecked, unchecked{rel, "name is not valid UTF-8"})
+	default:
+		p.candidates = append(p.candidates, rel)
+	}
 }
 
 // seenIs says whether the seen of the view holds sig for rel.

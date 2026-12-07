@@ -163,6 +163,7 @@
                 "internal/cli/pushworkflows.go",
                 "internal/cli/reviewindex.go",
                 "internal/cli/worktreeaudit.go",
+                "internal/initcmd/initcmd.go",
                 "internal/issuestate/cmd.go",
                 "internal/labels/labels.go",
                 "internal/postartefact/postartefact.go",
@@ -207,11 +208,13 @@
               "about": "The name of the environment variable that holds the forge token, instead of GH_TOKEN and GITHUB_TOKEN (github) or GITLAB_TOKEN (gitlab). The token itself never goes in lighthouse.toml.",
               "example": "WORK_GITLAB_TOKEN",
               "readers": [
+                "internal/cli/forge_label.go",
                 "internal/cli/pushworkflows.go",
                 "internal/prbody/form.go",
                 "internal/prbody/gate.go",
                 "internal/repoconfig/repoconfig.go",
                 "pack/core/skills/forge",
+                "pack/core/skills/upgrade",
                 "pack/core/workflows/unblock-dependents.yml"
               ]
             },
@@ -1025,6 +1028,27 @@
           ]
         },
         {
+          "table": "security",
+          "title": "Security",
+          "about": "Which GitHub security features `lighthouse init` proposes for a public repository.",
+          "keys": [
+            {
+              "key": "security.github",
+              "level": "advanced",
+              "required": "no",
+              "default": [
+                "dependabot",
+                "dependency-review",
+                "codeql"
+              ],
+              "about": "The GitHub security features `init` proposes: dependabot, dependency-review and codeql.",
+              "readers": [
+                "internal/initcmd/security.go"
+              ]
+            }
+          ]
+        },
+        {
           "table": "worktree_audit",
           "title": "Worktree audit",
           "about": "Worktrees and branches that the worktree audit never proposes to remove.",
@@ -1278,7 +1302,8 @@
               "readers": [
                 "internal/checkpointscan/limits.go",
                 "internal/checkpointscan/scan.go",
-                "internal/cli/checkpoint_scan.go"
+                "internal/cli/checkpoint_scan.go",
+                "internal/cli/secret_scan.go"
               ]
             },
             {

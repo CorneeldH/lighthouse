@@ -171,7 +171,8 @@ func TestUpgradeNeverForcesAConflict(t *testing.T) {
 }
 
 // Classification: fails when the evidence of step 6 changes order (test gate, check-instructions,
-// mirror exceptions, `No changes.`), stops at the first red no longer, or the binary loses
+// mirror exceptions, `No changes.`), stops at the first red no longer, the last init runs with the
+// token visible (it would read and propose the GitHub security settings), or the binary loses
 // `check-instructions --print-mirror-exceptions`.
 func TestUpgradeEvidenceInOrder(t *testing.T) {
 	cliFlags(t, []string{"check-instructions"}, "print-mirror-exceptions")
@@ -183,7 +184,10 @@ func TestUpgradeEvidenceInOrder(t *testing.T) {
 				"1. The test gate. `lighthouse config test_gate.command`",
 				"2. `lighthouse check-instructions`.",
 				"run `lighthouse check-instructions --print-mirror-exceptions` and",
-				"4. `lighthouse init --upgrade </dev/null` once more must print exactly `No changes.`.")
+				"4. `env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR=$(mktemp -d) lighthouse init --upgrade </dev/null` once more must print exactly `No changes.`.")
+			wantAll(t, flat(s6),
+				"With the token hidden init reads no GitHub security settings",
+				"When `lighthouse config forge.token_env` prints a variable, also unset it with `-u`.")
 		})
 	}
 }

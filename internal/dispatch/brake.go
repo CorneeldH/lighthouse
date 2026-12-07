@@ -50,17 +50,11 @@ type NodeSlots struct {
 func (b *Brake) apply(ps []planned) []planned {
 	out := make([]planned, 0, len(ps))
 	eff := b.freed(ps)
-	passed, admitted, admittedSoftware := 0, 0, 0
-	admittedOn := map[string]int{}
+	var n admitCount
+	n.on = map[string]int{}
 	for _, p := range ps {
 		if p.Kind == KindPushRecover {
-			// A recover is never dropped: apply reads Braked to answer in plain language.
-			if b.Paused {
-				p.Braked = "pause"
-			} else {
-				p.Braked = b.UsageClosed()
-			}
-			out = append(out, p)
+			out = append(out, b.recoverPassed(p))
 			continue
 		}
 		if p.group() != 2 {
@@ -71,40 +65,66 @@ func (b *Brake) apply(ps []planned) []planned {
 			continue
 		}
 		if p.Kind == KindPush {
-			// A push runs no session: only the pause and the usage brake hold it back, and it
-			// counts for no slot, no software limit and no memory reserve.
-			if reason := b.UsageClosed(); reason != "" {
-				out = append(out, planned{Action: Action{
-					Kind: KindDefer, Repo: p.Repo, Issue: p.Issue, Language: p.Language, Reason: reason,
-				}})
-				continue
-			}
-			out = append(out, p)
+			out = append(out, b.pushThrough(p))
 			continue
 		}
-		if reason := eff.closed(p, passed, admitted, admittedSoftware, admittedOn); reason != "" {
+		if reason := eff.closed(p, n.passed, n.admitted, n.software, n.on); reason != "" {
 			out = append(out, planned{Action: Action{
 				Kind: KindDefer, Repo: p.Repo, Issue: p.Issue, Schedule: p.Schedule, Slot: p.Slot,
 				Language: p.Language, Reason: reason,
 			}})
 			continue
 		}
-		if p.node == "" {
-			passed++
-		}
-		if !p.holdsSlot {
-			if p.node == "" {
-				admitted++
-			} else {
-				admittedOn[p.node]++
-			}
-			if p.software {
-				admittedSoftware++
-			}
-		}
+		n.admit(p)
 		out = append(out, p)
 	}
 	return out
+}
+
+// admitCount is what the starts let through so far count in the brake (apply).
+type admitCount struct {
+	passed, admitted, software int
+	on                         map[string]int
+}
+
+// admit counts the start p that passed the brake.
+func (n *admitCount) admit(p planned) {
+	if p.node == "" {
+		n.passed++
+	}
+	if !p.holdsSlot {
+		if p.node == "" {
+			n.admitted++
+		} else {
+			n.on[p.node]++
+		}
+		if p.software {
+			n.software++
+		}
+	}
+}
+
+// recoverPassed is the recover p with Braked set: a recover is never dropped, apply reads Braked
+// to answer in plain language.
+func (b *Brake) recoverPassed(p planned) planned {
+	if b.Paused {
+		p.Braked = "pause"
+	} else {
+		p.Braked = b.UsageClosed()
+	}
+	return p
+}
+
+// pushThrough is the push p, or the defer of the usage brake: a push runs no session, so only the
+// pause and the usage brake hold it back, and it counts for no slot, no software limit and no
+// memory reserve.
+func (b *Brake) pushThrough(p planned) planned {
+	if reason := b.UsageClosed(); reason != "" {
+		return planned{Action: Action{
+			Kind: KindDefer, Repo: p.Repo, Issue: p.Issue, Language: p.Language, Reason: reason,
+		}}
+	}
+	return p
 }
 
 // UsageClosed returns the defer text of the usage brake, or "" when it is open. The triage round

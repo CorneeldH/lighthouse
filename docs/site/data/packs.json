@@ -30,6 +30,7 @@
       "issue-impact-scout"
     ],
     "workflows": [
+      "dependency-review",
       "unblock-dependents"
     ],
     "hooks": [

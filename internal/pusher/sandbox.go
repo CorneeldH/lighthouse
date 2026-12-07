@@ -76,27 +76,51 @@ func checkBinds(binds, guard []string, tmp string) error {
 	}
 	mounts := []string{filepath.Clean(tmp), resolvePath(tmp), "/tmp", resolvePath("/tmp")}
 	for _, b := range binds {
-		if !filepath.IsAbs(b) {
-			return fmt.Errorf("bind %q is not an absolute path", b)
-		}
-		real, err := filepath.EvalSymlinks(b)
-		if err != nil {
-			return fmt.Errorf("bind %s cannot be resolved: %w", b, err)
-		}
-		for _, side := range []string{filepath.Clean(b), real} {
-			for _, g := range guards {
-				if within(g, side) || within(side, g) {
-					return fmt.Errorf("bind %s overlaps %s, which never enters a reviewer sandbox", b, g)
-				}
-			}
-			for _, m := range mounts {
-				if within(m, side) {
-					return fmt.Errorf("bind %s holds %s, the writable tempdir of the sandbox", b, m)
-				}
-			}
+		if err := checkBind(b, guards, mounts); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// checkBind refuses one bind; guards and mounts are clean and absolute.
+func checkBind(b string, guards, mounts []string) error {
+	if !filepath.IsAbs(b) {
+		return fmt.Errorf("bind %q is not an absolute path", b)
+	}
+	real, err := filepath.EvalSymlinks(b)
+	if err != nil {
+		return fmt.Errorf("bind %s cannot be resolved: %w", b, err)
+	}
+	for _, side := range []string{filepath.Clean(b), real} {
+		if g, ok := overlapping(side, guards); ok {
+			return fmt.Errorf("bind %s overlaps %s, which never enters a reviewer sandbox", b, g)
+		}
+		if m, ok := holding(side, mounts); ok {
+			return fmt.Errorf("bind %s holds %s, the writable tempdir of the sandbox", b, m)
+		}
+	}
+	return nil
+}
+
+// overlapping is the first guard that contains side or lies under it.
+func overlapping(side string, guards []string) (string, bool) {
+	for _, g := range guards {
+		if within(g, side) || within(side, g) {
+			return g, true
+		}
+	}
+	return "", false
+}
+
+// holding is the first mount that contains side.
+func holding(side string, mounts []string) (string, bool) {
+	for _, m := range mounts {
+		if within(m, side) {
+			return m, true
+		}
+	}
+	return "", false
 }
 
 // resolvePath is p with symlinks resolved; a missing tail is kept as written under the resolved

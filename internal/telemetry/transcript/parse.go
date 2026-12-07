@@ -161,20 +161,9 @@ func (r *Reading) addLine(line, name string, sidechain bool, lineNo int, index m
 		return
 	}
 	at, _ := time.Parse(time.RFC3339Nano, l.Timestamp)
-	if !at.IsZero() {
-		if r.Started.IsZero() || at.Before(r.Started) {
-			r.Started = at
-		}
-		if at.After(r.Ended) {
-			r.Ended = at
-		}
-	}
+	r.widenBounds(at)
 	if r.session == "" && !sidechain {
-		if l.SessionID != "" {
-			r.session = l.SessionID
-		} else if !strings.Contains(name, "/") {
-			r.session = strings.TrimSuffix(name, ".jsonl")
-		}
+		r.setSession(l.SessionID, name)
 	}
 	e := Entry{At: at, Type: l.Type, Sidechain: sidechain || l.Sidechain, SessionID: l.SessionID, Effort: l.Effort, Version: l.Version}
 	if l.Message != nil {
@@ -186,6 +175,35 @@ func (r *Reading) addLine(line, name string, sidechain bool, lineNo int, index m
 	if l.Type != "assistant" || l.Message == nil || l.Message.Usage == nil {
 		return
 	}
+	r.addMessage(&l, at, name, sidechain, lineNo, index)
+}
+
+// widenBounds stretches Started and Ended to take in at, when it is set.
+func (r *Reading) widenBounds(at time.Time) {
+	if at.IsZero() {
+		return
+	}
+	if r.Started.IsZero() || at.Before(r.Started) {
+		r.Started = at
+	}
+	if at.After(r.Ended) {
+		r.Ended = at
+	}
+}
+
+// setSession takes the session id of a main-transcript line, or the file
+// name when the line has none and the name is no path.
+func (r *Reading) setSession(sessionID, name string) {
+	if sessionID != "" {
+		r.session = sessionID
+	} else if !strings.Contains(name, "/") {
+		r.session = strings.TrimSuffix(name, ".jsonl")
+	}
+}
+
+// addMessage records the usage of an assistant line, merging it into the
+// message with the same dedupe key.
+func (r *Reading) addMessage(l *lineJSON, at time.Time, name string, sidechain bool, lineNo int, index map[string]int) {
 	m := l.Message
 	if m.Model == "" || strings.HasPrefix(m.Model, "<") { // "<synthetic>"
 		return

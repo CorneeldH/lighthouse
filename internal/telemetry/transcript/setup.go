@@ -160,12 +160,7 @@ func (r Reading) SetupBetween(from, to time.Time) Setup {
 			if e.Skill.SuperpowersVersion != "" {
 				sp = e.Skill.SuperpowersVersion
 			}
-			switch e.Skill.Name {
-			case "superpowers:subagent-driven-development":
-				lane = "sdd"
-			case "superpowers:executing-plans":
-				lane = "native"
-			}
+			lane = laneOfSkill(e.Skill.Name, lane)
 		}
 		if !from.IsZero() && e.At.Before(from) {
 			continue
@@ -185,21 +180,38 @@ func (r Reading) SetupBetween(from, to time.Time) Setup {
 	s.SuperpowersVersion, s.Lane = ptr(sp), ptr(lane)
 	s.Model = ptr(r.topModel(from, to))
 	if len(skills) > 0 {
-		names := make([]string, 0, len(skills))
-		for n := range skills {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		h := sha256.New()
-		for _, n := range names {
-			inner := sha256.Sum256([]byte(skills[n]))
-			h.Write([]byte(n))
-			h.Write([]byte{0})
-			h.Write(inner[:])
-		}
-		s.SkillsHash = ptr(hex.EncodeToString(h.Sum(nil)))
+		s.SkillsHash = ptr(skillsHash(skills))
 	}
 	return s
+}
+
+// laneOfSkill returns the lane a skill name selects, or current when the
+// skill selects none.
+func laneOfSkill(name, current string) string {
+	switch name {
+	case "superpowers:subagent-driven-development":
+		return "sdd"
+	case "superpowers:executing-plans":
+		return "native"
+	}
+	return current
+}
+
+// skillsHash hashes the skill hashes per name, in name order.
+func skillsHash(skills map[string]string) string {
+	names := make([]string, 0, len(skills))
+	for n := range skills {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	for _, n := range names {
+		inner := sha256.Sum256([]byte(skills[n]))
+		h.Write([]byte(n))
+		h.Write([]byte{0})
+		h.Write(inner[:])
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // topModel is the model with the most output tokens on non-sidechain messages

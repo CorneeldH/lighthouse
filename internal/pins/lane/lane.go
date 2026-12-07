@@ -123,70 +123,39 @@ func (r *runner) release(ctx context.Context, p pins.Pin, res pins.Result) error
 // reaches .github/workflows/, becomes a conflict issue; a merge or branch that cannot be made
 // is an error issue.
 func (r *runner) source(ctx context.Context, sp pins.SourcePin) error {
-	cl, err := r.env.Git.Clone(ctx, sp.Repo)
+	up, err := r.mergeUpstream(ctx, sp)
 	if err != nil {
 		return r.fail(ctx, sp.Key, err.Error())
 	}
-	defer func() { _ = cl.Close() }()
-	commits, err := cl.PathLog(sp.Commit, sp.Path)
-	if err != nil {
-		return r.fail(ctx, sp.Key, err.Error())
-	}
-	target, err := pathTarget(cl, sp.Path, commits)
-	if err != nil {
-		return r.fail(ctx, sp.Key, err.Error())
-	}
-	mr, err := MergeSource(ctx, r.env.Root, sp, cl)
-	if err != nil {
-		return r.fail(ctx, sp.Key, err.Error())
-	}
-	compare := fmt.Sprintf("https://github.com/%s/compare/%s...%s", sp.Repo, sp.Commit, target)
-	conflict := func(reason string) error {
-		content := ItemContent{
-			Title: "pins: " + sp.Key + " botst met upstream",
-			Body:  RenderConflictBody(Marker(sp.Key, KindConflict, target), sp.Key, target, mr.Conflicts, reason, commits, compare),
-		}
-		return r.apply(ctx, sp.Key, Outcome{Kind: KindConflict, Target: target, Measurable: true}, content, "conflict")
-	}
-	if !mr.Clean {
-		return conflict("De 3-way-merge met upstream conflicteert.")
+	if !up.mr.Clean {
+		return r.conflict(ctx, sp, up, "De 3-way-merge met upstream conflicteert.")
 	}
 
 	found, err := r.find(ctx, sp.Key)
 	if err != nil {
 		return err
 	}
-	out := Outcome{Kind: KindPR, Target: target, Measurable: true}
+	out := Outcome{Kind: KindPR, Target: up.target, Measurable: true}
 	actions := Decide(sp.Key, out, found)
 	if !writesPR(actions) {
 		return r.applyActions(ctx, sp.Key, actions, ItemContent{}, "pr")
 	}
 	if pr, ok := updatedPR(actions); ok {
-		// Someone added commits to the branch of the open PR: a force-push would wipe them.
-		foreign, err := foreignCommits(ctx, r.env.Root, BranchName(sp.Key))
+		rest, left, err := r.sparePR(ctx, sp, pr, actions)
 		if err != nil {
-			return fmt.Errorf("pin %s: %w", sp.Key, err)
+			return err
 		}
-		if len(foreign) > 0 {
-			_, _ = fmt.Fprintf(r.env.Log, "%s: pr, #%d left alone: %s holds commits not by the lane (%s)\n",
-				sp.Key, pr.Number, BranchName(sp.Key), strings.Join(foreign, ", "))
-			// Only the PR is left alone: the rest (closing a stale error issue) still applies.
-			var rest []Action
-			for _, a := range actions {
-				if a.Op != Update || a.Item.Number != pr.Number {
-					rest = append(rest, a)
-				}
-			}
+		if left {
 			if len(rest) == 0 {
 				return nil
 			}
 			return r.applyActions(ctx, sp.Key, rest, ItemContent{}, "pr")
 		}
 	}
-	branch, err := PrepareBranch(ctx, r.env.Root, sp, mr, target)
+	branch, err := PrepareBranch(ctx, r.env.Root, sp, up.mr, up.target)
 	switch {
 	case errors.Is(err, ErrTouchesWorkflows): // also when mr.TouchesWorkflows
-		return conflict("De wijziging raakt " + workflowsDir + " en daarheen pusht de lane niet: " + err.Error())
+		return r.conflict(ctx, sp, up, "De wijziging raakt "+workflowsDir+" en daarheen pusht de lane niet: "+err.Error())
 	case err != nil:
 		// Most causes recur every week (a frontmatter or SOURCES.toml the lane cannot edit,
 		// init --upgrade, a ruleset that refuses pins/*): a red run alone goes unseen.
@@ -200,13 +169,75 @@ func (r *runner) source(ctx context.Context, sp pins.SourcePin) error {
 	if err != nil {
 		return fmt.Errorf("pin %s: %w", sp.Key, err)
 	}
+	compare := fmt.Sprintf("https://github.com/%s/compare/%s...%s", sp.Repo, sp.Commit, up.target)
 	content := ItemContent{
 		Title:  "pins: " + sp.Key + " volgt upstream",
-		Body:   RenderPRBody(Marker(sp.Key, KindPR, target), sp.Key, target, commits, stat, compare),
+		Body:   RenderPRBody(Marker(sp.Key, KindPR, up.target), sp.Key, up.target, up.commits, stat, compare),
 		Branch: branch,
 		Base:   base,
 	}
 	return r.applyActions(ctx, sp.Key, actions, content, "pr")
+}
+
+// upstreamMerge is what a source pin merges: the upstream commits on its path, the commit it is
+// raised to and the merge result.
+type upstreamMerge struct {
+	commits []pins.CommitInfo
+	target  string
+	mr      MergeResult
+}
+
+// mergeUpstream clones the upstream of sp and merges its change.
+func (r *runner) mergeUpstream(ctx context.Context, sp pins.SourcePin) (upstreamMerge, error) {
+	cl, err := r.env.Git.Clone(ctx, sp.Repo)
+	if err != nil {
+		return upstreamMerge{}, err
+	}
+	defer func() { _ = cl.Close() }()
+	commits, err := cl.PathLog(sp.Commit, sp.Path)
+	if err != nil {
+		return upstreamMerge{}, err
+	}
+	target, err := pathTarget(cl, sp.Path, commits)
+	if err != nil {
+		return upstreamMerge{}, err
+	}
+	mr, err := MergeSource(ctx, r.env.Root, sp, cl)
+	if err != nil {
+		return upstreamMerge{}, err
+	}
+	return upstreamMerge{commits: commits, target: target, mr: mr}, nil
+}
+
+// conflict writes the conflict issue of a source pin with the given reason.
+func (r *runner) conflict(ctx context.Context, sp pins.SourcePin, up upstreamMerge, reason string) error {
+	compare := fmt.Sprintf("https://github.com/%s/compare/%s...%s", sp.Repo, sp.Commit, up.target)
+	content := ItemContent{
+		Title: "pins: " + sp.Key + " botst met upstream",
+		Body:  RenderConflictBody(Marker(sp.Key, KindConflict, up.target), sp.Key, up.target, up.mr.Conflicts, reason, up.commits, compare),
+	}
+	return r.apply(ctx, sp.Key, Outcome{Kind: KindConflict, Target: up.target, Measurable: true}, content, "conflict")
+}
+
+// sparePR checks whether someone added commits to the branch of the open PR pr: a force-push
+// would wipe them. When so, left is true and rest holds the actions without the update of pr
+// (the rest, such as closing a stale error issue, still applies).
+func (r *runner) sparePR(ctx context.Context, sp pins.SourcePin, pr forge.Item, actions []Action) (rest []Action, left bool, err error) {
+	foreign, err := foreignCommits(ctx, r.env.Root, BranchName(sp.Key))
+	if err != nil {
+		return nil, false, fmt.Errorf("pin %s: %w", sp.Key, err)
+	}
+	if len(foreign) == 0 {
+		return nil, false, nil
+	}
+	_, _ = fmt.Fprintf(r.env.Log, "%s: pr, #%d left alone: %s holds commits not by the lane (%s)\n",
+		sp.Key, pr.Number, BranchName(sp.Key), strings.Join(foreign, ", "))
+	for _, a := range actions {
+		if a.Op != Update || a.Item.Number != pr.Number {
+			rest = append(rest, a)
+		}
+	}
+	return rest, true, nil
 }
 
 // pathTarget is the upstream commit a skill or file pin is raised to: the newest commit that

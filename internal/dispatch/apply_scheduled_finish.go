@@ -86,8 +86,14 @@ func (ap applier) finishScheduled(ctx context.Context, a Action) error {
 		// A PR on the run's branch whose head is not the checked commit: someone else's.
 		return ap.endScheduled(ctx, a, r, runs.Failed, fmt.Sprintf("PR #%d is not on the checked commit", a.PR), a.PR)
 	}
+	return ap.openScheduledPR(ctx, a, r, rec, res.Commit)
+}
+
+// openScheduledPR records the pushed commit, opens the PR of the run (or takes a.PR) and sets pr_at.
+func (ap applier) openScheduledPR(ctx context.Context, a Action, r runs.OpenRun, rec scheduled.Record, commit string) error {
+	env := ap.env
 	// The merge is bound to the commit on the branch now; recorded before the PR is opened.
-	rec.Pushed = res.Commit
+	rec.Pushed = commit
 	if err := runs.SetVerdict(ctx, env.DB, r.ID, rec.Encode()); err != nil {
 		return fmt.Errorf("record pushed commit of run %d: %w", r.ID, err)
 	}
