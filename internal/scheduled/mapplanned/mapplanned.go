@@ -523,38 +523,46 @@ func checkDocument(ctx context.Context, env scheduled.Env, dir, base, p string, 
 			return fmt.Errorf("%s: #%d is no longer in the document", scheduled.ShowPath(p), n)
 		}
 	}
-	added := slices.Sorted(maps.Keys(now))
-	for _, n := range added {
+	for _, n := range slices.Sorted(maps.Keys(now)) {
 		if before[n] {
 			continue
 		}
-		is, ok := issues[n]
-		if !ok {
-			if env.Forge == nil {
-				return fmt.Errorf("%s: the repo has no forge", Name)
-			}
-			var err error
-			if is, err = env.Forge.Issue(ctx, n); err != nil {
-				return fmt.Errorf("%s: #%d: %w", scheduled.ShowPath(p), n, err)
-			}
-			issues[n] = is
+		if err := checkAddedIssue(ctx, env, p, n, rows, issues); err != nil {
+			return err
 		}
-		if is.State != "open" {
-			return fmt.Errorf("%s: #%d is not open", scheduled.ShowPath(p), n)
+	}
+	return nil
+}
+
+// checkAddedIssue checks issue n, new in document p: it is an open issue on the forge that one
+// of rows lets through. issues caches the issues read.
+func checkAddedIssue(ctx context.Context, env scheduled.Env, p string, n int, rows []Row, issues map[int]forge.Issue) error {
+	is, ok := issues[n]
+	if !ok {
+		if env.Forge == nil {
+			return fmt.Errorf("%s: the repo has no forge", Name)
 		}
-		if !slices.ContainsFunc(rows, func(r Row) bool {
-			return slices.Contains(is.Labels, r.Label) && (r.Planned != PlannedMilestone || is.Milestone != nil)
-		}) {
-			var want []string
-			for _, r := range rows {
-				w := "label " + r.Label
-				if r.Planned == PlannedMilestone {
-					w += " with a milestone"
-				}
-				want = append(want, w)
+		var err error
+		if is, err = env.Forge.Issue(ctx, n); err != nil {
+			return fmt.Errorf("%s: #%d: %w", scheduled.ShowPath(p), n, err)
+		}
+		issues[n] = is
+	}
+	if is.State != "open" {
+		return fmt.Errorf("%s: #%d is not open", scheduled.ShowPath(p), n)
+	}
+	if !slices.ContainsFunc(rows, func(r Row) bool {
+		return slices.Contains(is.Labels, r.Label) && (r.Planned != PlannedMilestone || is.Milestone != nil)
+	}) {
+		var want []string
+		for _, r := range rows {
+			w := "label " + r.Label
+			if r.Planned == PlannedMilestone {
+				w += " with a milestone"
 			}
-			return fmt.Errorf("%s: #%d does not carry %s", scheduled.ShowPath(p), n, strings.Join(want, " or "))
+			want = append(want, w)
 		}
+		return fmt.Errorf("%s: #%d does not carry %s", scheduled.ShowPath(p), n, strings.Join(want, " or "))
 	}
 	return nil
 }
