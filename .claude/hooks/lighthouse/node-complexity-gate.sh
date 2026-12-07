@@ -17,6 +17,8 @@
 # exit 1 without a finding line, a turn whose checkout cannot be determined): exit 0 with a
 # systemMessage `node-complexity-gate: COULD NOT CHECK — <reason>`. Blocking there would keep the
 # session from stopping; staying silent would read as "every function within the limit".
+# A green check with output (`no baseline for <lang>: …`, `… dropped from …`): exit 0 with that
+# output as a systemMessage, so an adopter after an upgrade sees the hint to write a baseline.
 # While the usage alarm is up (#74) the gate says `not checked` and exits 0: the usage gate has
 # the session wrap up.
 
@@ -103,7 +105,10 @@ check_root() (
   RC=$?
   ERR=$(cat "$ERR_FILE")
 
+  # Exit 0 with output is a hint (no baseline yet, a counter that dropped): pass it on, each line
+  # prefixed with the hook name, without blocking.
   if [ "$RC" -eq 0 ]; then
+    [ -n "$OUT" ] && report "$(printf '%s\n' "$OUT" | sed "s/^/$HOOK_NAME: /")"
     exit 0
   fi
 
@@ -113,7 +118,7 @@ check_root() (
   FINDINGS=$(printf '%s\n' "$OUT" | grep -E '^.+:[0-9]+: [^ ]+ ' | grep -v '^COULD NOT CHECK')
   if [ "$RC" -eq 1 ] && [ -n "$FINDINGS" ]; then
     echo "$HOOK_NAME: functions in $ROOT above the complexity limit (blocking rules: $BLOCKING_RULES)." >&2
-    echo "Reduce the function: deepen it (see the go-standard skill), do not add //nolint or eslint-disable — they have no effect." >&2
+    echo "Reduce the function: deepen it, do not split it into shallow pieces, and do not add //nolint or eslint-disable — they have no effect." >&2
     echo "" >&2
     printf '%s\n' "$OUT" >&2
     [ -n "$ERR" ] && printf '%s\n' "$ERR" >&2

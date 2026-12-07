@@ -944,6 +944,7 @@
         "It checks only a checkout in which the turn touched a .go file or go.mod, and then measures the whole checkout: the counter counts over the whole repository.",
         "A finding (hard-cyclomatic, hard-cognitive or counter-rise) blocks with exit 2 and sends it back to the model; //nolint and ignore directives have no effect.",
         "While the usage alarm is up, it says `not checked` and exits 0; it has no opt-out key and is off on the light level.",
+        "A green check with a hint, such as `no baseline for go` or a counter that dropped, reaches the user as a systemMessage without blocking.",
         "When it cannot check (exit 3, no finding line, a lighthouse too old to know `complexity`), it exits 0 with a systemMessage `go-complexity-gate: COULD NOT CHECK`."
       ],
       "when": "At the end of each turn.",
@@ -972,6 +973,7 @@
         "It checks only a checkout in which the turn touched a JavaScript or TypeScript file, package.json or an eslint config, and then measures every Node root in it with eslint and eslint-plugin-sonarjs.",
         "A finding (hard-cyclomatic, hard-cognitive or counter-rise) blocks with exit 2 and sends it back to the model; eslint-disable comments have no effect.",
         "While the usage alarm is up, it says `not checked` and exits 0; it has no opt-out key and is off on the light level.",
+        "A green check with a hint, such as `no baseline for node` or a counter that dropped, reaches the user as a systemMessage without blocking.",
         "When it cannot check (no node_modules, exit 3, no finding line, a lighthouse too old to know `complexity`), it exits 0 with a systemMessage `node-complexity-gate: COULD NOT CHECK`."
       ],
       "when": "At the end of each turn.",

@@ -175,6 +175,9 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
   over de hele repo.
 - Een bevinding (`hard-cyclomatic`, `hard-cognitive` of `counter-rise`) blokkeert met exit 2 en gaat
   terug naar het model.
+- Is de meting groen maar heeft ze iets te melden, zoals `no baseline for <taal>: run lighthouse
+  complexity tighten --init` of een teller die daalde, dan geeft de hook die regels door als
+  `systemMessage`, voorafgegaan door zijn naam. Hij blokkeert dan niet.
 - Kan een hook niet meten, dan meldt hij `COULD NOT CHECK` als `systemMessage` en eindigt hij met exit 0.
   Zolang het usage-alarm staat, meldt hij `not checked`.
 - Er is geen sleutel om ze uit te zetten. Op het level `light` staan ze uit, net als `go-lint-gate`.

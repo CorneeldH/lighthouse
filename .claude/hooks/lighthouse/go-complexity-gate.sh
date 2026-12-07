@@ -17,6 +17,8 @@
 # exit 1 without a finding line, a turn whose checkout cannot be determined): exit 0 with a
 # systemMessage `go-complexity-gate: COULD NOT CHECK — <reason>`. Blocking there would keep the
 # session from stopping; staying silent would read as "every function within the limit".
+# A green check with output (`no baseline for <lang>: …`, `… dropped from …`): exit 0 with that
+# output as a systemMessage, so an adopter after an upgrade sees the hint to write a baseline.
 # While the usage alarm is up (#74) the gate says `not checked` and exits 0: the usage gate has
 # the session wrap up.
 
@@ -103,7 +105,10 @@ check_root() (
   RC=$?
   ERR=$(cat "$ERR_FILE")
 
+  # Exit 0 with output is a hint (no baseline yet, a counter that dropped): pass it on, each line
+  # prefixed with the hook name, without blocking.
   if [ "$RC" -eq 0 ]; then
+    [ -n "$OUT" ] && report "$(printf '%s\n' "$OUT" | sed "s/^/$HOOK_NAME: /")"
     exit 0
   fi
 

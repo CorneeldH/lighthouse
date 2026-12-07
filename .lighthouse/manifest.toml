@@ -225,7 +225,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/go-complexity-gate.sh"
 package = "go"
 version = "dev"
-sha256 = "b130be93e196e6effb1e01d82ea9e3e7cb8b5740b10959effc2614a04d9c0d9a"
+sha256 = "11d29d9c24f0bd040c7e0d15dae569c60cb08a66ca3fb005ad61b49e40189215"
 
 [[unit]]
 kind = "file"
@@ -253,7 +253,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/node-complexity-gate.sh"
 package = "node"
 version = "dev"
-sha256 = "160167b7fe6de6a0927aa64300253561a953b43d0f3a72d95b93a730147f40bc"
+sha256 = "ad2afc61dd74a8d2a363cf70b3ec561f4ad4feaf9857b11f42814f9c7b1b2fb3"
 
 [[unit]]
 kind = "file"
