@@ -137,20 +137,16 @@ func shellJoin(args []string) string {
 	return strings.Join(q, " ")
 }
 
-// Sync reads the taxonomy file of the repository in root and creates the missing labels on
-// the forge f (create), or prints the `lighthouse forge label create` lines of the missing ones.
-// A nil f means the forge cannot be opened (no token, no forge.repo): every label is then
-// missing and printed. A returned error has already been written to errw.
-func Sync(root string, create bool, f forge.Forge, out, errw io.Writer) error {
-	fail := func(format string, a ...any) error {
-		msg := fmt.Sprintf(format, a...)
-		_, _ = fmt.Fprintf(errw, "labels: ERROR — %s\n", msg)
-		return errors.New(msg)
-	}
-	cfg, err := config.Load(filepath.Join(root, "lighthouse.toml"))
-	if err != nil {
-		return fail("%v", err)
-	}
+// syncError writes a labels ERROR line to errw and returns the same message as an error.
+func syncError(errw io.Writer, format string, a ...any) error {
+	msg := fmt.Sprintf(format, a...)
+	_, _ = fmt.Fprintf(errw, "labels: ERROR — %s\n", msg)
+	return errors.New(msg)
+}
+
+// wantedLabels reads the taxonomy file of the repository in root: the path comes from
+// paths.labels when set. An empty taxonomy is an error.
+func wantedLabels(root string, cfg *config.Config) ([]Label, error) {
 	rel := projectconfig.DefaultLabelsPath
 	if v, err := config.Lookup(cfg, "paths.labels"); err == nil {
 		if s, ok := v.(string); ok {
@@ -160,70 +156,110 @@ func Sync(root string, create bool, f forge.Forge, out, errw io.Writer) error {
 	taxonomy := filepath.Join(root, rel)
 	data, err := os.ReadFile(taxonomy)
 	if err != nil {
-		return fail("cannot read %s: %v", taxonomy, err)
+		return nil, fmt.Errorf("cannot read %s: %v", taxonomy, err)
 	}
 	wanted := ParseTaxonomy(string(data))
 	if len(wanted) == 0 {
-		return fail("no labels found in %s", taxonomy)
+		return nil, fmt.Errorf("no labels found in %s", taxonomy)
 	}
+	return wanted, nil
+}
 
-	repo := cfg.Repo // forge.repo
-	var remote []string
-	remoteKnown := false
-	reason := "no forge.repo configured"
-	if repo != "" {
-		reason = "no forge to open: is a token set?"
+// unreadableReason says why the labels of the forge could not be read. listErr is the error of
+// listing them, nil when no listing was tried.
+func unreadableReason(repo string, listErr error) string {
+	switch {
+	case listErr != nil:
+		return listErr.Error()
+	case repo != "":
+		return "no forge to open: is a token set?"
 	}
-	if f != nil {
-		remote, err = f.Labels(context.Background())
-		remoteKnown = err == nil
-		if err != nil {
-			reason = err.Error()
-		}
-	}
-	missing := wanted
-	if remoteKnown {
-		have := map[string]bool{}
-		for _, n := range remote {
-			have[strings.ToLower(n)] = true
-		}
-		missing = nil
-		for _, l := range wanted {
-			if !have[strings.ToLower(l.Name)] {
-				missing = append(missing, l)
-			}
-		}
-	}
-	if len(missing) == 0 {
-		_, _ = fmt.Fprintf(out, "labels: all %d present on %s\n", len(wanted), repo)
-		return nil
-	}
+	return "no forge.repo configured"
+}
 
+// missingLabels are the wanted labels the remote lacks (names compare case-insensitively); when
+// the remote is unknown, all of them.
+func missingLabels(wanted []Label, remote []string, remoteKnown bool) []Label {
+	if !remoteKnown {
+		return wanted
+	}
+	have := map[string]bool{}
+	for _, n := range remote {
+		have[strings.ToLower(n)] = true
+	}
+	var missing []Label
+	for _, l := range wanted {
+		if !have[strings.ToLower(l.Name)] {
+			missing = append(missing, l)
+		}
+	}
+	return missing
+}
+
+// createMissing creates each missing label on f when create is set, and returns the command
+// lines of the labels that were not created.
+func createMissing(missing []Label, create bool, f forge.Forge, out io.Writer) [][]string {
 	var lines [][]string
 	for _, l := range missing {
-		args := createArgs(l)
-		if create && remoteKnown {
+		if create {
 			if err := f.CreateLabel(context.Background(), l.Name, l.Color); err == nil {
 				_, _ = fmt.Fprintf(out, "labels: created %s\n", l.Name)
 				continue
 			}
 		}
-		lines = append(lines, args)
+		lines = append(lines, createArgs(l))
 	}
-	if len(lines) == 0 {
-		return nil
-	}
-	if !remoteKnown {
+	return lines
+}
+
+// printCreateLines tells what could not be done and prints the commands that do it.
+func printCreateLines(out io.Writer, lines [][]string, remoteKnown bool, repo, reason string) {
+	if remoteKnown {
+		_, _ = fmt.Fprintf(out, "labels: missing on %s; create them with:\n", repo)
+	} else {
 		target := repo
 		if target == "" {
 			target = "the repository"
 		}
 		_, _ = fmt.Fprintf(out, "labels: could not read the labels of %s (%s); create the missing ones with:\n", target, reason)
-	} else {
-		_, _ = fmt.Fprintf(out, "labels: missing on %s; create them with:\n", repo)
 	}
 	for _, args := range lines {
 		_, _ = fmt.Fprintln(out, shellJoin(args))
 	}
+}
+
+// Sync reads the taxonomy file of the repository in root and creates the missing labels on
+// the forge f (create), or prints the `lighthouse forge label create` lines of the missing ones.
+// A nil f means the forge cannot be opened (no token, no forge.repo): every label is then
+// missing and printed. A returned error has already been written to errw.
+func Sync(root string, create bool, f forge.Forge, out, errw io.Writer) error {
+	cfg, err := config.Load(filepath.Join(root, "lighthouse.toml"))
+	if err != nil {
+		return syncError(errw, "%v", err)
+	}
+	wanted, err := wantedLabels(root, cfg)
+	if err != nil {
+		return syncError(errw, "%v", err)
+	}
+
+	repo := cfg.Repo // forge.repo
+	var remote []string
+	var listErr error
+	remoteKnown := false
+	if f != nil {
+		remote, listErr = f.Labels(context.Background())
+		remoteKnown = listErr == nil
+	}
+	missing := missingLabels(wanted, remote, remoteKnown)
+	if len(missing) == 0 {
+		_, _ = fmt.Fprintf(out, "labels: all %d present on %s\n", len(wanted), repo)
+		return nil
+	}
+
+	lines := createMissing(missing, create && remoteKnown, f, out)
+	if len(lines) == 0 {
+		return nil
+	}
+	printCreateLines(out, lines, remoteKnown, repo, unreadableReason(repo, listErr))
 	return nil
 }

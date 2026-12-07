@@ -82,15 +82,54 @@ func registered(node any, hook string) bool {
 	return false
 }
 
+// settingsFile reads and parses settings.json at most once per run, however many skills ask.
+type settingsFile struct {
+	path     string
+	settings map[string]any
+	err      error
+	parsed   bool
+}
+
+// hooksBlock is the `hooks` block of settings.json, empty when the key is absent.
+func (f *settingsFile) hooksBlock() (any, error) {
+	if !f.parsed {
+		f.settings, f.err = loadSettings(f.path)
+		f.parsed = true
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	if block, ok := f.settings["hooks"]; ok {
+		return block, nil
+	}
+	return map[string]any{}, nil
+}
+
+// hookCoverage says whether one of the hooks a skill names exists and is registered (covered), and
+// whether settings.json could not be read for one that exists (broken).
+func hookCoverage(rp *repo, settings *settingsFile, hooks []string) (covered, broken bool) {
+	for _, hook := range hooks {
+		if !isFile(rp.root + "/" + hook) {
+			continue
+		}
+		block, err := settings.hooksBlock()
+		if err != nil {
+			broken = true
+			continue
+		}
+		if registered(block, hook) {
+			return true, broken
+		}
+	}
+	return false, broken
+}
+
 // Check 8: `binding: hard` claims an enforcement exists. The skill names its hook in the body,
 // and that hook must exist AND be registered in the `hooks` block of settings.json: a hook
 // script registered nowhere never runs.
 func checkPairing(rp *repo, r *report) {
-	settingsPath := rp.root + "/.claude/settings.json"
-	settingsExists := isFile(settingsPath)
-	var settings map[string]any
-	var settingsErr error
-	parsed := false
+	settings := &settingsFile{path: rp.root + "/.claude/settings.json"}
+	settingsExists := isFile(settings.path)
 
 	hard, found := 0, false
 	skipReason := ""
@@ -109,38 +148,17 @@ func checkPairing(rp *repo, r *report) {
 		}
 		// Only this skill is unmeasurable: the loop goes on to the next.
 		if !settingsExists {
-			skipReason = "pairing: '" + settingsPath + "' does not exist, so registration cannot be checked here"
+			skipReason = "pairing: '" + settings.path + "' does not exist, so registration cannot be checked here"
 			continue
 		}
-		covered, broken := false, false
-		for _, hook := range hooks {
-			if !isFile(rp.root + "/" + hook) {
-				continue
-			}
-			if !parsed {
-				settings, settingsErr = loadSettings(settingsPath)
-				parsed = true
-			}
-			if settingsErr != nil {
-				broken = true
-				continue
-			}
-			hooksBlock, ok := settings["hooks"]
-			if !ok {
-				hooksBlock = map[string]any{}
-			}
-			if registered(hooksBlock, hook) {
-				covered = true
-				break
-			}
-		}
+		covered, broken := hookCoverage(rp, settings, hooks)
 		if covered {
 			continue
 		}
 		found = true
 		// A broken settings.json is measurable, and its cause is settings.json, not the skill body.
 		if broken {
-			r.fail("pairing: '" + settingsPath + "' is not valid JSON (or not an object), so '" + dir + "' cannot be checked for a registered hook")
+			r.fail("pairing: '" + settings.path + "' is not valid JSON (or not an object), so '" + dir + "' cannot be checked for a registered hook")
 		} else {
 			r.fail(noCounterpart)
 		}

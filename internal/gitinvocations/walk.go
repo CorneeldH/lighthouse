@@ -209,36 +209,48 @@ func isAssignment(w string) bool {
 // commandStart skips assignments, wrappers and shell keywords.
 func commandStart(words []string) int {
 	idx := 0
-	moved := true
-	for moved && idx < len(words) {
-		moved = false
-		for idx < len(words) && isAssignment(words[idx]) {
-			idx++
-			moved = true
+	for idx < len(words) {
+		next := skipWrapper(words, skipLeading(words, idx))
+		if next == idx {
+			break
 		}
-		for idx < len(words) && skipWords[words[idx]] {
+		idx = next
+	}
+	return idx
+}
+
+// skipLeading steps over the assignments, then over the shell keywords, from idx.
+func skipLeading(words []string, idx int) int {
+	for idx < len(words) && isAssignment(words[idx]) {
+		idx++
+	}
+	for idx < len(words) && skipWords[words[idx]] {
+		idx++
+	}
+	return idx
+}
+
+// skipWrapper steps over a wrapper at idx with its flags and positional words; at any other
+// word it is idx. A flag that takes a value skips that value too, also past the last word.
+func skipWrapper(words []string, idx int) int {
+	if idx >= len(words) {
+		return idx
+	}
+	w, ok := wrappers[Basename(words[idx])]
+	if !ok {
+		return idx
+	}
+	idx++
+	for idx < len(words) && strings.HasPrefix(words[idx], "-") && words[idx] != "-" {
+		if !strings.Contains(words[idx], "=") && w.withValue[words[idx]] {
+			idx += 2
+		} else {
 			idx++
-			moved = true
 		}
-		if idx < len(words) {
-			w, ok := wrappers[Basename(words[idx])]
-			if !ok {
-				continue
-			}
+	}
+	for range w.positional {
+		if idx < len(words) && !strings.HasPrefix(words[idx], "-") {
 			idx++
-			for idx < len(words) && strings.HasPrefix(words[idx], "-") && words[idx] != "-" {
-				if !strings.Contains(words[idx], "=") && w.withValue[words[idx]] {
-					idx += 2
-				} else {
-					idx++
-				}
-			}
-			for range w.positional {
-				if idx < len(words) && !strings.HasPrefix(words[idx], "-") {
-					idx++
-				}
-			}
-			moved = true
 		}
 	}
 	return idx

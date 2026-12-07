@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -360,5 +361,43 @@ func TestBuildPlanClosedBlockerDoesNotBlock(t *testing.T) {
 	}
 	if s := find(steps, "status"); len(s) != 0 {
 		t.Errorf("closed blocker produced status steps: %+v", s)
+	}
+}
+
+// Classification: unit; guards the whole plan: every kind of step, in its execution order and,
+// within a kind, in issue order, with the labels a relabel changed carried into the block and
+// status decisions of the same issue.
+// A change that reorders the kinds or the issues, or drops the carried labels, fails it.
+func TestBuildPlanExactOrderAndCarriedLabels(t *testing.T) {
+	open := []forge.Blocker{{Issue: 9, State: "OPEN"}}
+	one := issue(1, "needs-shaping")
+	one.BlockedBy = open
+	two := issue(2, "needs-testing")
+	three := issue(3, "needs-decision", "blocked-external")
+	three.BlockedBy = open
+	four := issue(4, "blocked-external")
+	f := newFake(one, two, three, four)
+	f.labels = []string{"needs-shaping", "needs-decision", "needs-testing", "bug"}
+	for n := 1; n <= 4; n++ {
+		f.status[n] = "In progress"
+	}
+	f.status[2] = "Done"
+	got := build(t, f, func(int) (string, error) { return "done", nil })
+	want := []Step{
+		{Kind: KindCreateLabel, Add: []string{"3-needs-mind"}},
+		{Kind: KindRelabel, Issue: 1, Add: []string{"3-needs-mind"}, Remove: []string{"needs-shaping"}},
+		{Kind: KindRelabel, Issue: 2, Add: []string{"3-needs-hands"}, Remove: []string{"needs-testing"}},
+		{Kind: KindRelabel, Issue: 3, Add: []string{"3-needs-mind"}, Remove: []string{"needs-decision"}},
+		{Kind: KindBlock, Issue: 1, Add: []string{"blocked-issue"}},
+		{Kind: KindBlock, Issue: 3, Add: []string{"blocked-issue"}, Remove: []string{"blocked-external"}},
+		{Kind: KindStatus, Issue: 1, Status: "To do"},
+		{Kind: KindStatus, Issue: 3, Status: "To do"},
+		{Kind: KindStatus, Issue: 4, Status: "To do"},
+		{Kind: KindDeleteLabel, Remove: []string{"needs-shaping"}},
+		{Kind: KindDeleteLabel, Remove: []string{"needs-decision"}},
+		{Kind: KindDeleteLabel, Remove: []string{"needs-testing"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("plan =\n%+v\nwant\n%+v", got, want)
 	}
 }

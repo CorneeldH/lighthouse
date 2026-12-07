@@ -323,18 +323,58 @@ func TestResolveCannotTell(t *testing.T) {
 	}
 }
 
+// classifyCase is one TestClassify scenario.
+type classifyCase struct {
+	name     string
+	patterns []string
+	setup    func(t *testing.T, s scenario, start time.Time)
+	entries  func(s scenario, start string) []entry
+	want     []string // "<touched|untouched> main|wt"
+}
+
+// verdictLines renders each verdict as "<touched|untouched> main|wt|<root>".
+func verdictLines(s scenario, got []Verdict) []string {
+	var lines []string
+	for _, v := range got {
+		state, name := "untouched", "main"
+		if v.Touched {
+			state = "touched"
+		}
+		if v.Root == s.wt {
+			name = "wt"
+		} else if v.Root != s.main {
+			name = v.Root
+		}
+		lines = append(lines, state+" "+name)
+	}
+	return lines
+}
+
+// runClassifyCase builds the scenario of tt, classifies it and compares the verdicts.
+func runClassifyCase(t *testing.T, tt classifyCase) {
+	t.Helper()
+	s := newScenario(t)
+	start := time.Now().Add(-10 * time.Second)
+	if tt.setup != nil {
+		tt.setup(t, s, start)
+	}
+	transcript := writeTranscript(t, filepath.Join(s.dir, "t", "s1.jsonl"),
+		tt.entries(s, start.UTC().Format("2006-01-02T15:04:05.000Z")))
+	got, err := Classify(stopPayload(t, s.main, transcript), s.main, tt.patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotLines := verdictLines(s, got); strings.Join(gotLines, ",") != strings.Join(tt.want, ",") {
+		t.Errorf("Classify = %q, want %q", gotLines, tt.want)
+	}
+}
+
 // Classification: io/filesystem. At risk: whether a Stop gate runs on a checkout the turn changed.
 // TestClassify fails when a path in the domain no longer counts as touched (Edit, a dirty file
 // since the prompt, a deletion, a commit in the turn), when something from before the prompt does,
 // when a worktree's path counts for the main checkout, or when git failing no longer means touched.
 func TestClassify(t *testing.T) {
-	tests := []struct {
-		name     string
-		patterns []string
-		setup    func(t *testing.T, s scenario, start time.Time)
-		entries  func(s scenario, start string) []entry
-		want     []string // "<touched|untouched> main|wt"
-	}{
+	tests := []classifyCase{
 		{
 			name: "an edit in the domain is touched", patterns: []string{"*.go"},
 			entries: func(s scenario, start string) []entry {
@@ -464,35 +504,7 @@ func TestClassify(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := newScenario(t)
-			start := time.Now().Add(-10 * time.Second)
-			if tt.setup != nil {
-				tt.setup(t, s, start)
-			}
-			transcript := writeTranscript(t, filepath.Join(s.dir, "t", "s1.jsonl"),
-				tt.entries(s, start.UTC().Format("2006-01-02T15:04:05.000Z")))
-			got, err := Classify(stopPayload(t, s.main, transcript), s.main, tt.patterns)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var gotLines []string
-			for _, v := range got {
-				state, name := "untouched", "main"
-				if v.Touched {
-					state = "touched"
-				}
-				if v.Root == s.wt {
-					name = "wt"
-				} else if v.Root != s.main {
-					name = v.Root
-				}
-				gotLines = append(gotLines, state+" "+name)
-			}
-			if strings.Join(gotLines, ",") != strings.Join(tt.want, ",") {
-				t.Errorf("Classify = %q, want %q", gotLines, tt.want)
-			}
-		})
+		t.Run(tt.name, func(t *testing.T) { runClassifyCase(t, tt) })
 	}
 }
 

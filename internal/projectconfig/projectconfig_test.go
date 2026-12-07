@@ -377,3 +377,94 @@ func TestLabelTablesUseNewKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestAppendMissingShapes(t *testing.T) {
+	kv := func(k string) KV { return KV{Key: k, Value: `"v"`} }
+	tests := []struct {
+		name    string
+		in      string
+		want    []Table
+		out     string
+		added   string
+		manual  string
+		wantErr string
+	}{
+		{
+			name:  "inserts, new tables and keys in table order",
+			in:    "[forge]\nrepo = \"a\"\n\n[labels]\nx = \"y\"\n",
+			want:  []Table{{"forge", []KV{kv("repo"), kv("kind")}}, {"project", []KV{kv("language")}}, {"labels", []KV{kv("x"), kv("z")}}, {"extra", []KV{kv("a"), kv("b")}}},
+			out:   "[forge]\nrepo = \"a\"\nkind = \"v\"\n\n[labels]\nx = \"y\"\nz = \"v\"\n\n[project]\nlanguage = \"v\"\n\n[extra]\na = \"v\"\nb = \"v\"\n",
+			added: "forge.kind,project.language,labels.z,extra.a,extra.b",
+		},
+		{
+			name:  "a manual key beside a new table",
+			in:    "forge = {repo=\"a\"}\n",
+			want:  []Table{{"forge", []KV{kv("kind")}}, {"project", []KV{kv("language")}}},
+			out:   "forge = {repo=\"a\"}\n\n[project]\nlanguage = \"v\"\n",
+			added: "project.language", manual: "forge.kind",
+		},
+		{
+			name:  "a dotted table name",
+			in:    "[forge]\nrepo = \"a\"\n",
+			want:  []Table{{"forge.board", []KV{kv("n")}}, {"forge", []KV{kv("kind")}}},
+			out:   "[forge]\nrepo = \"a\"\nkind = \"v\"\n\n[forge.board]\nn = \"v\"\n",
+			added: "forge.board.n,forge.kind",
+		},
+		{
+			name:  "a dotted table that exists",
+			in:    "[forge]\nrepo = \"a\"\n[forge.board]\nm = 1\n",
+			want:  []Table{{"forge.board", []KV{kv("n")}}},
+			out:   "[forge]\nrepo = \"a\"\n[forge.board]\nm = 1\nn = \"v\"\n",
+			added: "forge.board.n",
+		},
+		{
+			name:  "CRLF section keeps its line ends, the new line is LF",
+			in:    "[forge]\r\nrepo = \"a\"\r\n",
+			want:  []Table{{"forge", []KV{kv("kind")}}},
+			out:   "[forge]\r\nrepo = \"a\"\r\nkind = \"v\"\n",
+			added: "forge.kind",
+		},
+		{
+			name:  "two new tables after content",
+			in:    "x = 1\n",
+			want:  []Table{{"p", []KV{kv("a")}}, {"q", []KV{kv("b")}}},
+			out:   "x = 1\n\n[p]\na = \"v\"\n\n[q]\nb = \"v\"\n",
+			added: "p.a,q.b",
+		},
+		{
+			name: "a table without keys changes nothing",
+			in:   "",
+			want: []Table{{"a", nil}},
+			out:  "",
+		},
+		{
+			name:    "an insert that breaks the file",
+			in:      "[a]\nx = 1\n",
+			want:    []Table{{"a", []KV{{"y", "\"unterminated"}}}},
+			wantErr: "lighthouse.toml: adding a.y would break the file: toml: line 3 (last key \"a.y\"): strings cannot contain newlines",
+		},
+		{
+			name:    "a new table that breaks the file",
+			in:      "",
+			want:    []Table{{"a", []KV{{"y", "= ="}}}},
+			wantErr: "lighthouse.toml: adding a.y would break the file: toml: line 2 (last key \"a.y\"): expected value but found '=' instead",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, added, manual, err := AppendMissing([]byte(tt.in), tt.want)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr || out != nil || added != nil || manual != nil {
+					t.Fatalf("err %v out %q added %v manual %v", err, out, added, manual)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(out) != tt.out || strings.Join(added, ",") != tt.added || strings.Join(manual, ",") != tt.manual {
+				t.Errorf("out %q added %v manual %v", out, added, manual)
+			}
+		})
+	}
+}

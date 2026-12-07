@@ -89,31 +89,9 @@ func BuildAll(ctx context.Context, repos []RepoSource) (Overview, error) {
 	}
 	all := Overview{Questions: []Question{}, Returned: []Returned{}, Statuses: []IssueStatus{}}
 	for _, r := range repos {
-		var statuses []IssueStatus
-		var in, back map[int]bool
-		if r.Board {
-			items, err := r.Src.BoardItems(ctx)
-			switch {
-			case err != nil && r.Controller:
-				return Overview{}, fmt.Errorf("%s: %w", r.Slug, err)
-			case err == nil:
-				if r.Controller {
-					in, back = map[int]bool{}, map[int]bool{}
-				}
-				for _, it := range items {
-					if it.Repo != r.Slug {
-						continue
-					}
-					statuses = append(statuses, IssueStatus{Repo: r.Slug, Issue: it.Issue, Status: it.Status})
-					switch {
-					case !r.Controller:
-					case it.Status == "Controller":
-						in[it.Issue] = true
-					case it.Status == issuestate.ToDo:
-						back[it.Issue] = true
-					}
-				}
-			}
+		statuses, in, back, err := readBoard(ctx, r)
+		if err != nil {
+			return Overview{}, err
 		}
 		var trusted Trusted
 		if r.NewTrusted != nil {
@@ -136,6 +114,39 @@ func BuildAll(ctx context.Context, repos []RepoSource) (Overview, error) {
 	return all, nil
 }
 
+// readBoard reads the board of r once, if r has one, and returns the statuses of its issues
+// and, with Controller set, the issues in Status Controller (in) and on To do (back). A failing
+// read fails only with Controller set; otherwise the repo just has no statuses.
+func readBoard(ctx context.Context, r RepoSource) (statuses []IssueStatus, in, back map[int]bool, err error) {
+	if !r.Board {
+		return nil, nil, nil, nil
+	}
+	items, err := r.Src.BoardItems(ctx)
+	if err != nil {
+		if r.Controller {
+			return nil, nil, nil, fmt.Errorf("%s: %w", r.Slug, err)
+		}
+		return nil, nil, nil, nil
+	}
+	if r.Controller {
+		in, back = map[int]bool{}, map[int]bool{}
+	}
+	for _, it := range items {
+		if it.Repo != r.Slug {
+			continue
+		}
+		statuses = append(statuses, IssueStatus{Repo: r.Slug, Issue: it.Issue, Status: it.Status})
+		switch {
+		case !r.Controller:
+		case it.Status == "Controller":
+			in[it.Issue] = true
+		case it.Status == issuestate.ToDo:
+			back[it.Issue] = true
+		}
+	}
+	return statuses, in, back, nil
+}
+
 // entry is one result with the sort key of the comment that put it on the list.
 type entry[T any] struct {
 	number    int
@@ -153,42 +164,63 @@ func Build(ctx context.Context, src forge.Forge, in, back map[int]bool, labels r
 	if err != nil {
 		return Overview{}, err
 	}
-	// returnedOnly marks the kept issues that count only for the returned list.
-	var returnedOnly []bool
-	if in != nil {
-		// A new slice: the source may keep the one it returned.
-		kept := make([]forge.Issue, 0, len(issues))
-		for _, issue := range issues {
-			switch {
-			case in[issue.Number]:
-				kept, returnedOnly = append(kept, issue), append(returnedOnly, false)
-			case back[issue.Number] && labels.NeedsName(issue.Labels) != "":
-				kept, returnedOnly = append(kept, issue), append(returnedOnly, true)
-			}
-		}
-		issues = kept
-	}
+	issues, returnedOnly := keepIssues(issues, in, back, labels)
 	statuses, err := fetchStatuses(ctx, src, issues)
 	if err != nil {
 		return Overview{}, err
 	}
 	// After the goroutines of fetchStatuses: a Trusted caches and is not concurrency-safe.
-	if trusted != nil {
-		for i := range statuses {
-			if statuses[i].State != protocol.StateOther || len(statuses[i].Answers) == 0 ||
-				(returnedOnly != nil && returnedOnly[i]) {
-				continue
-			}
-			ok, err := anyTrusted(ctx, trusted, statuses[i].Answers)
-			if err != nil {
-				return Overview{}, err
-			}
-			if !ok {
-				statuses[i].State = protocol.StateQuestion
-			}
+	if err := reopenUntrusted(ctx, trusted, statuses, returnedOnly); err != nil {
+		return Overview{}, err
+	}
+	questions, returned := classify(issues, statuses, returnedOnly)
+	return Overview{Questions: sorted(questions), Returned: sorted(returned)}, nil
+}
+
+// keepIssues narrows issues to the ones in in, plus those of back that carry a needs_* label
+// of labels; a nil in keeps all. returnedOnly marks the kept issues that count only for the
+// returned list; it is nil when nothing is narrowed.
+func keepIssues(issues []forge.Issue, in, back map[int]bool, labels repoconfig.Labels) (kept []forge.Issue, returnedOnly []bool) {
+	if in == nil {
+		return issues, nil
+	}
+	// A new slice: the source may keep the one it returned.
+	kept = make([]forge.Issue, 0, len(issues))
+	for _, issue := range issues {
+		switch {
+		case in[issue.Number]:
+			kept, returnedOnly = append(kept, issue), append(returnedOnly, false)
+		case back[issue.Number] && labels.NeedsName(issue.Labels) != "":
+			kept, returnedOnly = append(kept, issue), append(returnedOnly, true)
 		}
 	}
+	return kept, returnedOnly
+}
 
+// reopenUntrusted turns every answered question whose answers are all by untrusted authors back
+// into a question; a nil trusted trusts everyone, and a returned-only issue is left alone.
+func reopenUntrusted(ctx context.Context, trusted Trusted, statuses []protocol.Status, returnedOnly []bool) error {
+	if trusted == nil {
+		return nil
+	}
+	for i := range statuses {
+		if statuses[i].State != protocol.StateOther || len(statuses[i].Answers) == 0 ||
+			(returnedOnly != nil && returnedOnly[i]) {
+			continue
+		}
+		ok, err := anyTrusted(ctx, trusted, statuses[i].Answers)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			statuses[i].State = protocol.StateQuestion
+		}
+	}
+	return nil
+}
+
+// classify sorts the issues into open questions and returned issues by their status.
+func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []bool) ([]entry[Question], []entry[Returned]) {
 	var questions []entry[Question]
 	var returned []entry[Returned]
 	for i, issue := range issues {
@@ -220,8 +252,7 @@ func Build(ctx context.Context, src forge.Forge, in, back map[int]bool, labels r
 			}})
 		}
 	}
-
-	return Overview{Questions: sorted(questions), Returned: sorted(returned)}, nil
+	return questions, returned
 }
 
 // anyTrusted reports whether one of the comments is by a trusted author.
