@@ -525,7 +525,8 @@
               "about": "The folder with the architecture docs, one per area and one for the system; only the lighthouse binary checks it for now.",
               "example": "docs/architecture",
               "readers": [
-                "internal/architecture/repo.go"
+                "internal/architecture/repo.go",
+                "internal/cli/architecture.go"
               ]
             },
             {
