@@ -120,13 +120,13 @@ func TestJudgeSource(t *testing.T) {
 		src  string
 		want verdict
 	}{
-		{"toplevel without import", "x/a.go", `exec.Command("git", "rev-parse", "--show-toplevel")`, verdictViolation},
+		{"toplevel without import", "x/a.go", `run("rev-parse", "--show-toplevel")`, verdictViolation},
 		{"git-common-dir without import", "x/a.go", `"--git-common-dir"`, verdictViolation},
 		{"git-dir without import", "x/a.go", `"--git-dir"`, verdictViolation},
 		{"absolute-git-dir without import", "x/a.go", `"--absolute-git-dir"`, verdictViolation},
 		{"worktree list without import", "x/a.go", `"worktree", "list"`, verdictViolation},
 		{"marker with import", "x/a.go", gitpathImport + "\n" + `"--show-toplevel"`, verdictClean},
-		{"no marker", "x/a.go", `exec.Command("git", "status")`, verdictClean},
+		{"no marker", "x/a.go", `run("status")`, verdictClean},
 		{"allowlisted marker", "x/allowed.go", `"--show-toplevel"`, verdictAllowed},
 		{"allowlisted without marker", "x/allowed.go", `package x`, verdictClean},
 	}
