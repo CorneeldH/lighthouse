@@ -162,31 +162,11 @@ func (a *Adapter) Spawn(ctx context.Context, ws workplace.Workspace, l workplace
 	if !ok {
 		return workplace.Session{}, fmt.Errorf("no forge target for profile %q: %w", l.Profile, workplace.ErrNotAccepted)
 	}
-	n, err := a.serve()
-	if err != nil {
+	if err := a.prepareCarrier(ctx, ws, l); err != nil {
 		return workplace.Session{}, err
-	}
-	if n != nil {
-		if err := a.launch(ctx, n, ws.ID, l); err != nil {
-			return workplace.Session{}, err
-		}
-	} else {
-		c, err := workplace.NewCarrier(l, a.StateDir, time.Now())
-		if err != nil {
-			return workplace.Session{}, fmt.Errorf("%w: %w", err, workplace.ErrNotAccepted)
-		}
-		if _, err := workplace.WriteCarrier(a.StateDir, "", ws.ID, c); err != nil {
-			return workplace.Session{}, fmt.Errorf("write carrier: %w: %w", err, workplace.ErrNotAccepted)
-		}
 	}
 	notAccepted := func(err error) (workplace.Session, error) {
-		if !errors.Is(err, workplace.ErrNotAccepted) {
-			err = fmt.Errorf("%v: %w", err, workplace.ErrNotAccepted)
-		}
-		if rmErr := a.removeCarrier(ctx, ws.ID); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove carrier: %w", rmErr))
-		}
-		return workplace.Session{}, err
+		return a.notAccepted(ctx, ws.ID, err)
 	}
 	before, err := a.Sessions(ctx, ws.ID)
 	if err != nil {
@@ -240,6 +220,37 @@ func (a *Adapter) Spawn(ctx context.Context, ws workplace.Workspace, l workplace
 	}
 	if ok {
 		return s, nil
+	}
+	return workplace.Session{}, err
+}
+
+// prepareCarrier puts the carrier of the run where the agent finds it: on another node serve
+// writes it with the run instructions (see launch), on self it is written to the state directory.
+func (a *Adapter) prepareCarrier(ctx context.Context, ws workplace.Workspace, l workplace.LaunchSpec) error {
+	n, err := a.serve()
+	if err != nil {
+		return err
+	}
+	if n != nil {
+		return a.launch(ctx, n, ws.ID, l)
+	}
+	c, err := workplace.NewCarrier(l, a.StateDir, time.Now())
+	if err != nil {
+		return fmt.Errorf("%w: %w", err, workplace.ErrNotAccepted)
+	}
+	if _, err := workplace.WriteCarrier(a.StateDir, "", ws.ID, c); err != nil {
+		return fmt.Errorf("write carrier: %w: %w", err, workplace.ErrNotAccepted)
+	}
+	return nil
+}
+
+// notAccepted is the ErrNotAccepted outcome of Spawn: err is made one, and the carrier is removed.
+func (a *Adapter) notAccepted(ctx context.Context, wsID string, err error) (workplace.Session, error) {
+	if !errors.Is(err, workplace.ErrNotAccepted) {
+		err = fmt.Errorf("%v: %w", err, workplace.ErrNotAccepted)
+	}
+	if rmErr := a.removeCarrier(ctx, wsID); rmErr != nil {
+		err = errors.Join(err, fmt.Errorf("remove carrier: %w", rmErr))
 	}
 	return workplace.Session{}, err
 }
