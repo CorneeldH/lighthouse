@@ -514,23 +514,9 @@ func (g *GitLab) API(ctx context.Context, r APIRequest) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := strings.TrimPrefix(r.Path, "/")
-	if strings.Contains(path, "://") || slices.Contains(strings.Split(strings.SplitN(path, "?", 2)[0], "/"), "..") {
-		return nil, fmt.Errorf("forge api: path %q must be relative to the API root", r.Path)
-	}
-	// "graphql" is the gh form; GitLab has no /api/v4/graphql, so it means the host endpoint too.
-	if rest, ok := strings.CutPrefix(path, "graphql"); ok && (rest == "" || rest[0] == '/' || rest[0] == '?') {
-		path = "api/graphql" + rest
-	}
-	var url string
-	if rest, ok := strings.CutPrefix(path, "api/graphql"); ok && (rest == "" || rest[0] == '/' || rest[0] == '?') {
-		root, err := g.graphqlURL()
-		if err != nil {
-			return nil, err
-		}
-		url = root + rest
-	} else {
-		url = g.BaseURL + "/" + strings.TrimPrefix(path, "api/v4/")
+	url, err := g.apiURL(r.Path)
+	if err != nil {
+		return nil, err
 	}
 	var body any
 	if method == http.MethodGet || method == http.MethodDelete {
@@ -546,7 +532,32 @@ func (g *GitLab) API(ctx context.Context, r APIRequest) ([]byte, error) {
 	if method != http.MethodGet || next == "" || !isJSONList(out) {
 		return out, nil
 	}
-	pages := [][]byte{out}
+	return g.apiPages(ctx, url, next, out)
+}
+
+// apiURL is the URL of API path rawPath: under the API root, or the GraphQL endpoint of the host.
+func (g *GitLab) apiURL(rawPath string) (string, error) {
+	path := strings.TrimPrefix(rawPath, "/")
+	if strings.Contains(path, "://") || slices.Contains(strings.Split(strings.SplitN(path, "?", 2)[0], "/"), "..") {
+		return "", fmt.Errorf("forge api: path %q must be relative to the API root", rawPath)
+	}
+	// "graphql" is the gh form; GitLab has no /api/v4/graphql, so it means the host endpoint too.
+	if rest, ok := strings.CutPrefix(path, "graphql"); ok && (rest == "" || rest[0] == '/' || rest[0] == '?') {
+		path = "api/graphql" + rest
+	}
+	if rest, ok := strings.CutPrefix(path, "api/graphql"); ok && (rest == "" || rest[0] == '/' || rest[0] == '?') {
+		root, err := g.graphqlURL()
+		if err != nil {
+			return "", err
+		}
+		return root + rest, nil
+	}
+	return g.BaseURL + "/" + strings.TrimPrefix(path, "api/v4/"), nil
+}
+
+// apiPages follows x-next-page from next and returns first and the later pages as one list.
+func (g *GitLab) apiPages(ctx context.Context, url, next string, first []byte) ([]byte, error) {
+	pages := [][]byte{first}
 	for next != "" {
 		pageURL, err := withPage(url, next)
 		if err != nil {

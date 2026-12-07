@@ -145,3 +145,66 @@ func TestByClass_UnknownClassNeverConcludes(t *testing.T) {
 		t.Errorf("class onbekend must never conclude, got %+v", c)
 	}
 }
+
+// Characterization: the fallback source feeds only the Opus group, the codex source only the
+// Codex group, and a finding outside round 1 feeds neither.
+func TestByClass_GroupsFollowSourceAndRound(t *testing.T) {
+	// 10 trajectories with a codex finding, 10 other ones with a fallback finding.
+	rs, ts := many(10, "codex")
+	fb, fbTs := many(10, "fallback")
+	for i := range fb {
+		fb[i].Issue += 100
+		fbTs[i].Issue += 100
+	}
+	rs, ts = append(rs, fb...), append(ts, fbTs...)
+	if c := classOf(t, ByClass(rs, ts), "route", "sdd"); c.Trajectories != 20 || !c.Conclusion {
+		t.Errorf("10 codex-only and 10 fallback-only trajectories: want a conclusion, got %+v", c)
+	}
+
+	// Only codex findings: the Opus group stays empty.
+	rs, ts = many(12, "codex")
+	if c := classOf(t, ByClass(rs, ts), "route", "sdd"); c.Conclusion {
+		t.Errorf("codex only: want no conclusion, got %+v", c)
+	}
+	// Only fallback findings: the Codex group stays empty.
+	rs, ts = many(12, "fallback")
+	if c := classOf(t, ByClass(rs, ts), "route", "sdd"); c.Conclusion {
+		t.Errorf("fallback only: want no conclusion, got %+v", c)
+	}
+
+	// Findings of round 2 count for neither group.
+	rs, ts = many(12, "both")
+	for i := range rs {
+		rs[i].Findings[0].Round = 2
+	}
+	if c := classOf(t, ByClass(rs, ts), "route", "sdd"); c.Conclusion || c.Trajectories != 12 {
+		t.Errorf("round 2 only: want no conclusion, got %+v", c)
+	}
+}
+
+// Characterization: a record without trajectory lands in repo=<own repo>, or repo=onbekend
+// without a repo, and has no recovery.
+func TestByClass_UnlinkedRecordRepoClass(t *testing.T) {
+	rs := []Record{
+		{Repo: "r/own", Findings: []Finding{f("a", "codex", "MAJOR", "", "adopted", 1)}},
+		{Findings: []Finding{f("b", "fallback", "", "MAJOR", "adopted", 1)}},
+	}
+	cs := ByClass(rs, nil)
+	own := classOf(t, cs, "repo", "r/own")
+	if own.Result.Sources["codex"].N != 1 || own.Trajectories != 0 || own.Measured != 0 {
+		t.Errorf("repo r/own: %+v", own)
+	}
+	unk := classOf(t, cs, "repo", Unknown)
+	if unk.Result.Sources["fallback"].N != 1 || unk.Result.Sources["codex"].N != 0 {
+		t.Errorf("repo onbekend: %+v", unk)
+	}
+}
+
+// Characterization: two records of one trajectory count the trajectory and its recovery once.
+func TestByClass_TrajectoryCountsOncePerClass(t *testing.T) {
+	rs := []Record{jrec(1, "codex"), jrec(1, "fallback")}
+	c := classOf(t, ByClass(rs, []*report.Trajectory{jtraj(1, "sdd", telemetry.RecoveryRecovered)}), "route", "sdd")
+	if c.Trajectories != 1 || c.Recovered != 1 || c.Measured != 1 || c.Result.Sources["codex"].N != 1 || c.Result.Sources["fallback"].N != 1 {
+		t.Errorf("want trajectory and recovery once, findings of both records: %+v", c)
+	}
+}

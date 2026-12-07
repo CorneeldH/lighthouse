@@ -177,3 +177,150 @@ func TestFindingBodyFallsBackToText(t *testing.T) {
 		t.Errorf("bodies = %q, %q", found[0].Body, found[1].Body)
 	}
 }
+
+// scanShellText per line kind and state: heredocs queued on one line, an empty delimiter
+// that never closes, a quote that spans lines and holds the heredoc back, escapes, here
+// strings, shifts inside (( and the shebang, which only the first line has.
+func TestScanShellTextStates(t *testing.T) {
+	tests := []struct {
+		name   string
+		src    string
+		code   []string
+		blocks [][]numbered
+	}{
+		{
+			"two heredocs on one line are read in turn",
+			"cat <<A <<\"B\"\none\nA\ntwo\nB\necho x # c\n",
+			[]string{"cat < <", "", "", "", "", "echo x "},
+			[][]numbered{{{6, "c"}}},
+		},
+		{
+			"an empty delimiter never closes",
+			"cat <<''\nbody\n\n# no comment\n",
+			[]string{"cat <", "", "", ""},
+			nil,
+		},
+		{
+			"an escaped quote inside double quotes",
+			"echo \"a\\\"# b\" # c\n",
+			[]string{"echo \"\" "},
+			[][]numbered{{{1, "c"}}},
+		},
+		{
+			"a dashed heredoc closes on a tab-indented delimiter",
+			"cat <<-EOF\n\tbody\n\tEOF\nx=1 # d\n",
+			[]string{"cat <", "", "", "x=1 "},
+			[][]numbered{{{4, "d"}}},
+		},
+		{
+			"an open quote holds the heredoc back to the next line",
+			"cat <<A 'x\ny' # e\nbody\nA\n",
+			[]string{"cat < '", "' ", "", ""},
+			[][]numbered{{{2, "e"}}},
+		},
+		{
+			"a here string opens no heredoc",
+			"cat <<< 1 # f\nx=1 # g\n",
+			[]string{"cat <<< 1 ", "x=1 "},
+			[][]numbered{{{1, "f"}, {2, "g"}}},
+		},
+		{
+			"a shift inside (( opens no heredoc",
+			"((y = 1<<x)) # g\nz=1 # h\n",
+			[]string{"((y = 1<<x)) ", "z=1 "},
+			[][]numbered{{{1, "g"}, {2, "h"}}},
+		},
+		{
+			"only the first line is a shebang; adjacent comments form one block",
+			"#!/bin/sh\n# h\n#!i\nx=1;# j\n",
+			[]string{"", "", "", "x=1;"},
+			[][]numbered{{{2, "h"}, {3, "!i"}, {4, "j"}}},
+		},
+		{
+			"a code line between comments starts a new block",
+			"# a\nx=1\n# b\n",
+			[]string{"", "x=1", ""},
+			[][]numbered{{{1, "a"}}, {{3, "b"}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, blocks := scanShellText(tt.src)
+			if !reflect.DeepEqual(code, tt.code) {
+				t.Errorf("code = %q, want %q", code, tt.code)
+			}
+			if !reflect.DeepEqual(blocks, tt.blocks) {
+				t.Errorf("blocks = %+v, want %+v", blocks, tt.blocks)
+			}
+		})
+	}
+}
+
+// scanGoText per state: a line comment at the end of the source, a line break that ends an
+// interpreted string, block comments, raw strings and runes.
+func TestScanGoTextStates(t *testing.T) {
+	tests := []struct {
+		name   string
+		src    string
+		code   string
+		blocks [][]numbered
+	}{
+		{
+			"a line comment without a final line break",
+			"x := 1 // tail",
+			"x := 1        ",
+			[][]numbered{{{1, "tail"}}},
+		},
+		{
+			"a line break ends an unterminated string",
+			"s := \"abc\nt := 1 // c\n",
+			"s := \"   \nt := 1     \n",
+			[][]numbered{{{2, "c"}}},
+		},
+		{
+			"line comments, a block comment, a raw string, a rune and an escape",
+			"// a\n// b\n/* c\n * d */\n// e\nx := `p\nq` + 'r' + \"\\\"s\" // f\n",
+			"    \n    \n    \n       \n    \nx := ` \n ` + ' ' + \"   \"     \n",
+			[][]numbered{{{1, "a"}, {2, "b"}}, {{3, "c"}, {4, "d"}}, {{5, "e"}}, {{7, "f"}}},
+		},
+		{
+			"a line comment after a block comment starts a new block",
+			"// a\n/* b */ // c\n",
+			"    \n            \n",
+			[][]numbered{{{1, "a"}}, {{2, "b"}}, {{2, "c"}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, blocks := scanGoText(tt.src)
+			if code != tt.code {
+				t.Errorf("code = %q, want %q", code, tt.code)
+			}
+			if !reflect.DeepEqual(blocks, tt.blocks) {
+				t.Errorf("blocks = %+v, want %+v", blocks, tt.blocks)
+			}
+		})
+	}
+}
+
+// scanMarkdown per line kind: frontmatter, heading, paragraph with an indented continuation,
+// fences of both kinds, an indented code block (a tab-indented fence inside it is code) and
+// the line that ends it, list items with a continuation, an indented line inside a list,
+// a table with its separator, and a heading that ends a list.
+func TestScanMarkdownLineKinds(t *testing.T) {
+	src := "---\ntitle: Een\n---\n# Kop\n\nTekst een\n    twee\n```go\ncode\n```\n\n    indented code\n\tmore\n\t```\nna code\n" +
+		"- item een\n  vervolg\n\n    nog in lijst\n1. tweede\n\n    niet code in lijst\n| a | b |\n|---|---|\n| c |  |\n~~~\nx\n~~~ \nslot\n" +
+		"- lijst\n# Kop twee\n\n    code na kop\n"
+	prose := func(line int, text string) Unit {
+		return Unit{Line: line, Kind: "prose", Text: text, Body: text}
+	}
+	want := []Unit{
+		prose(2, "Een"), prose(4, "Kop"), prose(6, "Tekst een twee"), prose(15, "na code"),
+		prose(16, "item een vervolg"), prose(19, "nog in lijst"), prose(20, "tweede"),
+		prose(22, "niet code in lijst"), prose(23, "a"), prose(23, "b"), prose(25, "c"),
+		prose(29, "slot"), prose(30, "lijst"), prose(31, "Kop twee"),
+	}
+	if got := scanMarkdown(src); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}

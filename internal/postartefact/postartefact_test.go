@@ -271,48 +271,55 @@ func TestPostArtefactCouldNotCheckRefuses(t *testing.T) {
 // branch with an open PR is never pushed; a branch with only a merged PR is.
 func TestPostArtefactPushDecisionPerForge(t *testing.T) {
 	for name, mk := range forges {
-		for _, tc := range []struct {
-			name       string
-			known      bool
-			prState    string
-			wantPush   bool
-			wantErr    string
-			wantPosted int
-		}{
+		for _, tc := range []pushDecisionCase{
 			{"unknown commit pushes and posts", false, "", true, "", 1},
 			{"known commit does not push", true, "", false, "", 1},
 			{"open PR does not push", false, "OPEN", false, "not on the forge", 0},
 			{"only a merged PR pushes", false, "MERGED", true, "", 1},
 		} {
-			t.Run(name+"/"+tc.name, func(t *testing.T) {
-				r := newArtefactRepo(t, false)
-				fx := mk(t)
-				if tc.known {
-					fx.addCommit(r.head())
-				}
-				if tc.prState != "" {
-					fx.addPR("issue-1-x", tc.prState)
-				}
-
-				line, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, r.spec)
-
-				if tc.wantErr == "" && err != nil {
-					t.Fatalf("err = %v", err)
-				}
-				if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
-					t.Fatalf("err = %v, want %q", err, tc.wantErr)
-				}
-				if tc.wantErr == "" && !strings.Contains(line, "posted") {
-					t.Errorf("line = %q, want a posted line", line)
-				}
-				if got := r.onOrigin("issue-1-x"); got != tc.wantPush {
-					t.Errorf("pushed = %v, want %v", got, tc.wantPush)
-				}
-				if got := len(fx.posted()); got != tc.wantPosted {
-					t.Errorf("posted %d comments, want %d", got, tc.wantPosted)
-				}
-			})
+			t.Run(name+"/"+tc.name, func(t *testing.T) { checkPushDecision(t, mk, tc) })
 		}
+	}
+}
+
+type pushDecisionCase struct {
+	name       string
+	known      bool
+	prState    string
+	wantPush   bool
+	wantErr    string
+	wantPosted int
+}
+
+// checkPushDecision runs one case of TestPostArtefactPushDecisionPerForge on a fresh repo and
+// forge fixture.
+func checkPushDecision(t *testing.T, mk func(*testing.T) *forgeFixture, tc pushDecisionCase) {
+	t.Helper()
+	r := newArtefactRepo(t, false)
+	fx := mk(t)
+	if tc.known {
+		fx.addCommit(r.head())
+	}
+	if tc.prState != "" {
+		fx.addPR("issue-1-x", tc.prState)
+	}
+
+	line, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, r.spec)
+
+	if tc.wantErr == "" && err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+		t.Fatalf("err = %v, want %q", err, tc.wantErr)
+	}
+	if tc.wantErr == "" && !strings.Contains(line, "posted") {
+		t.Errorf("line = %q, want a posted line", line)
+	}
+	if got := r.onOrigin("issue-1-x"); got != tc.wantPush {
+		t.Errorf("pushed = %v, want %v", got, tc.wantPush)
+	}
+	if got := len(fx.posted()); got != tc.wantPosted {
+		t.Errorf("posted %d comments, want %d", got, tc.wantPosted)
 	}
 }
 

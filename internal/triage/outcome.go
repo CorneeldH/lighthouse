@@ -44,14 +44,34 @@ type Target struct {
 func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labels, t Target) Outcome {
 	language := t.Language
 	h := func(key string) string { return protocol.Heading(key, language) }
-	var o Outcome
-	var body []string // paragraphs between the head line and the fix line
-	var route string
-
 	row := RowInvariant
 	if len(devs) == 0 {
 		row = judgedRow(j, g0, f.AuthorTrusted, f.Labels, l)
 	}
+	o, route, body := chooseRow(row, f, devs, g0, j, l, t, h)
+	if o.Marker.Stop && o.Row != RowInvariant {
+		body = append(body, h("triage_stop_expires"))
+	}
+
+	fix := h("triage_fix_other")
+	switch {
+	case o.Row == RowForward && t.WaitForNight:
+		fix = h("triage_fix_forwarded")
+	case o.Row == RowForward:
+		fix = h("triage_fix_forwarded_now") // no handoff to delete
+	}
+	parts := []string{protocol.RenderTriageMarker(o.Marker), "**" + h("triage_title") + "** · " + route}
+	o.Comment = strings.Join(parts, "\n") + "\n\n" + strings.Join(body, "\n\n") + "\n\n<sub>" + fix + "</sub>"
+	return o
+}
+
+// chooseRow is the row-specific part of Choose: the outcome with its row, marker (and label or
+// handoff), the route line and the paragraphs between the head line and the fix line.
+func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labels, t Target, h func(string) string) (Outcome, string, []string) {
+	var o Outcome
+	var body []string // paragraphs between the head line and the fix line
+	var route string
+
 	switch row {
 	case RowInvariant:
 		o.Row = RowInvariant
@@ -112,20 +132,7 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 			body = append(body, h("triage_forwarded_now"))
 		}
 	}
-	if o.Marker.Stop && o.Row != RowInvariant {
-		body = append(body, h("triage_stop_expires"))
-	}
-
-	fix := h("triage_fix_other")
-	switch {
-	case o.Row == RowForward && t.WaitForNight:
-		fix = h("triage_fix_forwarded")
-	case o.Row == RowForward:
-		fix = h("triage_fix_forwarded_now") // no handoff to delete
-	}
-	parts := []string{protocol.RenderTriageMarker(o.Marker), "**" + h("triage_title") + "** · " + route}
-	o.Comment = strings.Join(parts, "\n") + "\n\n" + strings.Join(body, "\n\n") + "\n\n<sub>" + fix + "</sub>"
-	return o
+	return o, route, body
 }
 
 // judgedRow is the row of a valid judgment, never RowInvariant: the first that fits wins.

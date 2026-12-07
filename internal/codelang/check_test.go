@@ -67,68 +67,82 @@ func repoWith(t *testing.T, extra string) string {
 	return root
 }
 
+// checkCase is one case of check.json.
+type checkCase struct {
+	Name         string            `json:"name"`
+	TOMLExtra    string            `json:"toml_extra"`
+	Off          bool              `json:"off"`
+	Files        map[string]string `json:"files"`
+	FilesB64     map[string]string `json:"files_b64"`
+	SessionTable *string           `json:"session_table"`
+	Path         string            `json:"path"`
+	Findings     []row             `json:"findings"`
+	Doubts       []row             `json:"doubts"`
+	CannotCheck  bool              `json:"cannot_check"`
+}
+
 func TestCheckFixture(t *testing.T) {
-	var cases []struct {
-		Name         string            `json:"name"`
-		TOMLExtra    string            `json:"toml_extra"`
-		Off          bool              `json:"off"`
-		Files        map[string]string `json:"files"`
-		FilesB64     map[string]string `json:"files_b64"`
-		SessionTable *string           `json:"session_table"`
-		Path         string            `json:"path"`
-		Findings     []row             `json:"findings"`
-		Doubts       []row             `json:"doubts"`
-		CannotCheck  bool              `json:"cannot_check"`
-	}
+	var cases []checkCase
 	readFixture(t, "check.json", &cases)
 	if len(cases) != 31 {
 		t.Fatalf("check.json has %d cases, want 31", len(cases))
 	}
 	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
-			tmp := t.TempDir()
-			root := filepath.Join(tmp, "repo")
-			on := "code_language = \"en\"\n"
-			if c.Off {
-				on = ""
-			}
-			head := "language = \"en\"\n" + on + c.TOMLExtra
-			writeFile(t, filepath.Join(root, "lighthouse.toml"),
-				[]byte(strings.Replace(minimalTOML, "language = \"en\"\n", head, 1)))
-			for rel, text := range c.Files {
-				writeFile(t, filepath.Join(root, rel), []byte(text))
-			}
-			for rel, encoded := range c.FilesB64 {
-				data, err := base64.StdEncoding.DecodeString(encoded)
-				if err != nil {
-					t.Fatal(err)
-				}
-				writeFile(t, filepath.Join(root, rel), data)
-			}
-			session := ""
-			if c.SessionTable != nil {
-				session = filepath.Join(tmp, "session", "lighthouse.toml")
-				writeFile(t, session, []byte(minimalTOML+*c.SessionTable))
-			}
-			got, err := Check(DefaultScorer, filepath.Join(root, c.Path), root, session)
-			if c.CannotCheck {
-				var cc *CannotCheckError
-				if !errors.As(err, &cc) {
-					t.Fatalf("want a CannotCheckError, got %v", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if g, w := rows(got.Findings), nonNil(c.Findings); !reflect.DeepEqual(g, w) {
-				t.Errorf("findings %+v, want %+v", g, w)
-			}
-			if g, w := rows(got.Doubts), nonNil(c.Doubts); !reflect.DeepEqual(g, w) {
-				t.Errorf("doubts %+v, want %+v", g, w)
-			}
-		})
+		t.Run(c.Name, func(t *testing.T) { runCheckCase(t, c) })
 	}
+}
+
+// runCheckCase builds the repo of one case, runs Check on it and compares the outcome.
+func runCheckCase(t *testing.T, c checkCase) {
+	t.Helper()
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "repo")
+	session := writeCheckCase(t, c, tmp, root)
+	got, err := Check(DefaultScorer, filepath.Join(root, c.Path), root, session)
+	if c.CannotCheck {
+		var cc *CannotCheckError
+		if !errors.As(err, &cc) {
+			t.Fatalf("want a CannotCheckError, got %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, w := rows(got.Findings), nonNil(c.Findings); !reflect.DeepEqual(g, w) {
+		t.Errorf("findings %+v, want %+v", g, w)
+	}
+	if g, w := rows(got.Doubts), nonNil(c.Doubts); !reflect.DeepEqual(g, w) {
+		t.Errorf("doubts %+v, want %+v", g, w)
+	}
+}
+
+// writeCheckCase writes the files of c under root and returns the session toml path ("" without one).
+func writeCheckCase(t *testing.T, c checkCase, tmp, root string) string {
+	t.Helper()
+	on := "code_language = \"en\"\n"
+	if c.Off {
+		on = ""
+	}
+	head := "language = \"en\"\n" + on + c.TOMLExtra
+	writeFile(t, filepath.Join(root, "lighthouse.toml"),
+		[]byte(strings.Replace(minimalTOML, "language = \"en\"\n", head, 1)))
+	for rel, text := range c.Files {
+		writeFile(t, filepath.Join(root, rel), []byte(text))
+	}
+	for rel, encoded := range c.FilesB64 {
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(root, rel), data)
+	}
+	if c.SessionTable == nil {
+		return ""
+	}
+	session := filepath.Join(tmp, "session", "lighthouse.toml")
+	writeFile(t, session, []byte(minimalTOML+*c.SessionTable))
+	return session
 }
 
 func nonNil(r []row) []row {
@@ -303,6 +317,14 @@ func TestMatchGlob(t *testing.T) {
 // unitRow is one [call, text, verdict] of a units fixture.
 type unitRow [3]string
 
+// unitsFixture is one file of the units fixtures.
+type unitsFixture struct {
+	Source   string        `json:"source"`
+	Language string        `json:"lang"`
+	Units    []unitRow     `json:"units"`
+	Found    []wantFinding `json:"found"`
+}
+
 func TestUnitsFixture(t *testing.T) {
 	dirs := []string{filepath.Join(fixtureDir, "units")}
 	if extra := os.Getenv("LIGHTHOUSE_CODELANG_UNITS"); extra != "" {
@@ -324,66 +346,77 @@ func TestUnitsFixture(t *testing.T) {
 		t.Fatalf("no units fixtures in %q", dirs)
 	}
 	for _, file := range files {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			raw, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
+		t.Run(filepath.Base(file), func(t *testing.T) { runUnitsFixture(t, scorer, file) })
+	}
+}
+
+// runUnitsFixture checks the units and the findings of one fixture file.
+func runUnitsFixture(t *testing.T, scorer *Scorer, file string) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx unitsFixture
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.ReplaceAll(fx.Source, "/", "__") + ".json"; filepath.Base(file) != want {
+		t.Fatalf("file name %s, want %s", filepath.Base(file), want)
+	}
+	src, err := os.ReadFile(filepath.Join(repoRoot, fx.Source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFixtureUnits(t, scorer, fx, string(src))
+	checkFixtureFound(t, scorer, fx, string(src))
+}
+
+// checkFixtureUnits compares the scanned and judged units of src with fx.Units.
+func checkFixtureUnits(t *testing.T, scorer *Scorer, fx unitsFixture, src string) {
+	t.Helper()
+	units, err := scanUnits(fx.Language, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []unitRow{}
+	for _, u := range units {
+		if u.Name {
+			got = append(got, unitRow{"name", u.Text, string(scorer.JudgeName(u.Text))})
+		} else {
+			got = append(got, unitRow{"text", u.Body, string(scorer.JudgeText(u.Body, u.LineBreaks))})
+		}
+	}
+	sort.Slice(got, func(i, j int) bool {
+		for k := range 3 {
+			if got[i][k] != got[j][k] {
+				return got[i][k] < got[j][k]
 			}
-			var fx struct {
-				Source   string        `json:"source"`
-				Language string        `json:"lang"`
-				Units    []unitRow     `json:"units"`
-				Found    []wantFinding `json:"found"`
-			}
-			if err := json.Unmarshal(raw, &fx); err != nil {
-				t.Fatal(err)
-			}
-			if want := strings.ReplaceAll(fx.Source, "/", "__") + ".json"; filepath.Base(file) != want {
-				t.Fatalf("file name %s, want %s", filepath.Base(file), want)
-			}
-			src, err := os.ReadFile(filepath.Join(repoRoot, fx.Source))
-			if err != nil {
-				t.Fatal(err)
-			}
-			units, err := scanUnits(fx.Language, string(src))
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := []unitRow{}
-			for _, u := range units {
-				if u.Name {
-					got = append(got, unitRow{"name", u.Text, string(scorer.JudgeName(u.Text))})
-				} else {
-					got = append(got, unitRow{"text", u.Body, string(scorer.JudgeText(u.Body, u.LineBreaks))})
-				}
-			}
-			sort.Slice(got, func(i, j int) bool {
-				for k := range 3 {
-					if got[i][k] != got[j][k] {
-						return got[i][k] < got[j][k]
-					}
-				}
-				return false
-			})
-			if want := nonNilUnits(fx.Units); !reflect.DeepEqual(got, want) {
-				t.Errorf("units differ\n%s", unitsDiff(got, want))
-			}
-			found, err := Scan(scorer, fx.Language, string(src))
-			if err != nil {
-				t.Fatal(err)
-			}
-			gotFound := []wantFinding{}
-			for _, f := range found {
-				gotFound = append(gotFound, wantFinding{f.Line, f.Kind, f.Text, f.Doubt})
-			}
-			wantFound := fx.Found
-			if wantFound == nil {
-				wantFound = []wantFinding{}
-			}
-			if !reflect.DeepEqual(gotFound, wantFound) {
-				t.Errorf("found %+v, want %+v", gotFound, wantFound)
-			}
-		})
+		}
+		return false
+	})
+	if want := nonNilUnits(fx.Units); !reflect.DeepEqual(got, want) {
+		t.Errorf("units differ\n%s", unitsDiff(got, want))
+	}
+}
+
+// checkFixtureFound compares the findings Scan reports for src with fx.Found.
+func checkFixtureFound(t *testing.T, scorer *Scorer, fx unitsFixture, src string) {
+	t.Helper()
+	found, err := Scan(scorer, fx.Language, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotFound := []wantFinding{}
+	for _, f := range found {
+		gotFound = append(gotFound, wantFinding{f.Line, f.Kind, f.Text, f.Doubt})
+	}
+	wantFound := fx.Found
+	if wantFound == nil {
+		wantFound = []wantFinding{}
+	}
+	if !reflect.DeepEqual(gotFound, wantFound) {
+		t.Errorf("found %+v, want %+v", gotFound, wantFound)
 	}
 }
 
