@@ -371,12 +371,12 @@ func TestBuildRecordErrors(t *testing.T) {
 			in.FinalSHA = badSHA
 		}, "git show " + badSHA + ":" + docsDir + "plan.md: exit status 128: fatal: *", nil},
 		{"spec not in the final commit", func(_ *testing.T, _ string, in *RecordInput) {
-			in.Specs = []string{"docs/missing.md"}
-		}, "git show {final}:docs/missing.md: exit status 128: fatal: *", nil},
+			in.Specs = []string{"notes/missing.md"}
+		}, "git show {final}:notes/missing.md: exit status 128: fatal: *", nil},
 		{"spec before the skill files", func(t *testing.T, _ string, in *RecordInput) {
-			in.Specs = []string{"docs/missing.md"}
+			in.Specs = []string{"notes/missing.md"}
 			in.SkillDir = t.TempDir()
-		}, "git show {final}:docs/missing.md: exit status 128: fatal: *", nil},
+		}, "git show {final}:notes/missing.md: exit status 128: fatal: *", nil},
 		{"required skill file missing", func(t *testing.T, _ string, in *RecordInput) {
 			in.SkillDir = filepath.Join(t.TempDir(), "skill")
 		}, "open {skill}/reviewer-prompt.md: no such file or directory", os.ErrNotExist},
