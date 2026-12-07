@@ -471,7 +471,7 @@ func TestRunCouldNotCheck(t *testing.T) {
 	missing := filepath.Join(dir, "missing.md")
 	var out bytes.Buffer
 	if rc := Run(5, missing, dir, false, &out); rc != 3 ||
-		out.String() != "COULD NOT CHECK: body file unreadable ([Errno 2] No such file or directory: '"+missing+"')\n" {
+		out.String() != "COULD NOT CHECK: body file unreadable ([Errno 2] No such file or directory: '"+strings.ReplaceAll(missing, `\`, `\\`)+"')\n" {
 		t.Errorf("missing body: rc %d, stdout %q", rc, out.String())
 	}
 	bodyFile := filepath.Join(dir, "body.md")
