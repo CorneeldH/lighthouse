@@ -5,8 +5,9 @@ updates), dependency review op elke PR en CodeQL. `lighthouse init` stelt ze voo
 op dezelfde diff en onder dezelfde goedkeuring als de bestanden. Het zet nooit iets uit: wat al aan
 staat, of wat de repo zelf heeft ingericht, laat het zoals het is.
 
-Alle regels over dit onderdeel gaan naar stderr en beginnen met `security:`. Stdout blijft
-`No changes.` wanneer er geen bestand en geen instelling te doen is.
+De notities en waarschuwingen over dit onderdeel gaan naar stderr en beginnen met `security:`. Het
+blok met de voorgestelde instellingen en de regel `Set <n> setting(s).` staan op stdout, naast de
+diffs. Stdout blijft `No changes.` wanneer er geen bestand en geen instelling te doen is.
 
 ## Wat `init` in een publieke repo voorstelt
 
@@ -48,8 +49,10 @@ commando om hem te controleren:
 
 Onder `--yes` schrijft `init` de bestanden en toont het het blok, maar zet het geen instelling. Op
 stderr staat dan `security: settings not set under --yes; run lighthouse init interactively`. Zo
-wijzigt een agent die `init --upgrade --yes` draait nooit de echte repo met jouw token. Alleen een
-`y` die je zelf op de vraag intypt, zet de instellingen.
+wijzigt een agent die `init --upgrade --yes` draait nooit de echte repo met jouw token. Ook zonder
+antwoord (`</dev/null`) zet `init` niets. Alleen een uitdrukkelijk antwoord `y` op de vraag zet de
+instellingen. `init` controleert niet of dat antwoord van een terminal komt: een `y` die je in
+`init` pipet, zet ze ook. Pipe daarom nooit `y` in `init`.
 
 ## Rechten
 

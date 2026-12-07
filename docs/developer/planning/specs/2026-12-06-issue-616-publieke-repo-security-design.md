@@ -47,8 +47,10 @@ het niets voorstelt.
 
 ## Randvoorwaarden
 
-- Alle uitvoer over dit onderdeel gaat naar **stderr**, net als de `dependabot:`-regels
-  (`dependabot.go:133-157`). Stdout blijft `No changes.` wanneer er niets te doen is.
+- De notities en waarschuwingen over dit onderdeel gaan naar **stderr**, net als de
+  `dependabot:`-regels (`dependabot.go:133-157`). Het blok met het voorstel en
+  `Set <n> setting(s).` staan op stdout (zie *Het voorstel*). Stdout blijft `No changes.` wanneer
+  er niets te doen is.
 - De drie writes vragen admin-recht op de repo (GitHub REST-docs: `PUT /vulnerability-alerts`,
   `PUT /automated-security-fixes`; `PATCH /code-scanning/default-setup` vraagt scope `repo` of
   `public_repo`). De reads van de stand vragen admin-leesrecht.
@@ -155,7 +157,7 @@ forge. In tests komt de read via `Options`, net als `LabelForge`.
 
 ### Wat `init` doet, per situatie
 
-Alle regels naar stderr, Engels, met prefix `security:`.
+Alle notities naar stderr, Engels, met prefix `security:`.
 
 | Situatie | Bestanden | Instellingen | Regel |
 |---|---|---|---|
@@ -192,8 +194,10 @@ GitHub security settings (set after approval):
   `--yes` alles goed. Een agent die `init --upgrade --yes` draait (dogfood, `lighthouse-upgrade`)
   zou dan met het admin-token van de gebruiker de echte repo wijzigen. Onder `--yes` schrijft
   `init` de bestanden, toont het blok wel, en zet geen instelling; op stderr volgt
-  `security: settings not set under --yes; run lighthouse init interactively`. Alleen een `y` die
-  een mens op de vraag intypt, zet ze.
+  `security: settings not set under --yes; run lighthouse init interactively`. Ook zonder antwoord
+  (`</dev/null`) zet `init` niets. Alleen een uitdrukkelijk antwoord `y` op de vraag zet ze;
+  `init` controleert niet of dat van een terminal komt, dus een gepipete `y` zet ze ook. Pipe
+  nooit `y` in `init`.
 
 ### CodeQL
 
