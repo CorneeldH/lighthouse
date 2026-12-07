@@ -28,6 +28,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  question_need: '',
   prio_weight: 0,
   factor: 0,
   blocked_by: by.length ? by.map(([repo, issue]) => ({ repo, issue })) : null,
@@ -235,6 +236,7 @@ interface StateCase {
   run?: string
   blockers?: Array<{ issue: number; state: string }>
   open_question?: boolean
+  question_need?: string
   want: { state: string; blocked: boolean }
 }
 
@@ -246,6 +248,7 @@ describe('issueState follows the shared state fixture', () => {
       status: c.status ?? '',
       labels: c.labels ?? [],
       open_question: c.open_question ?? false,
+      question_need: c.question_need ?? '',
       blocked_by: open.length > 0 ? open.map((b) => ({ repo: R, issue: b.issue })) : null,
     })
     const runs: Run[] = c.run ? [{ repo: R, issue: 1, state: c.run, phase: 'sdd' }] : []

@@ -31,9 +31,12 @@ const (
 	KindRebased  Kind = "rebased"
 	KindParked   Kind = "parked"
 	KindRepair   Kind = "repair"
+	// KindInvestigated is the 🤖 Investigated of an investigation run: the controller's verdict that
+	// a human has to act, with the fields label and cause.
+	KindInvestigated Kind = "investigated"
 )
 
-var kinds = []Kind{KindHandoff, KindStarted, KindQuestion, KindResumed, KindDone, KindReturned, KindRebased, KindParked, KindRepair}
+var kinds = []Kind{KindHandoff, KindStarted, KindQuestion, KindResumed, KindDone, KindReturned, KindRebased, KindParked, KindRepair, KindInvestigated}
 
 // Header is the kind and the fields of a protocol comment. Keys and values are canonical:
 // the legacy ones are translated.

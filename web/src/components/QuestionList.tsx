@@ -22,6 +22,7 @@ export function QuestionList(): JSX.Element {
                   {q.title}
                 </IssueLink>
               </p>
+              <p className="text-xs uppercase tracking-wide">{q.need}</p>
               <p className="whitespace-pre-wrap">{q.question}</p>
               <ExternalLink href={q.answer_url}>Answer</ExternalLink>
             </li>

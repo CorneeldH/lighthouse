@@ -56,6 +56,14 @@ type Transcript struct {
 	LastText string `json:"last_text,omitempty"`
 	// LastTextAt is the timestamp of the line LastText comes from, zero if there is none.
 	LastTextAt time.Time `json:"last_text_at,omitzero"`
+	// LastTool is the newest tool_use block of the main transcript, as "<tool> — <core>": the core
+	// is command for Bash, file_path for Read, Edit and Write, pattern for Grep and Glob, skill for
+	// Skill and description for Agent, in full and as written. Any other tool, or a block without
+	// its core field, is the bare name. Sidechain lines and the subagent transcripts do not count.
+	// "" if there is none.
+	LastTool string `json:"last_tool,omitempty"`
+	// LastToolAt is the timestamp of the line LastTool comes from, zero if there is none.
+	LastToolAt time.Time `json:"last_tool_at,omitzero"`
 }
 
 // ProjectDir is the directory Claude Code keeps the transcripts of cwd in:
@@ -138,6 +146,7 @@ func ReadTranscript(dir, sessionID string) (Transcript, error) {
 		return Transcript{}, err
 	}
 	t.Background, t.TurnOpen, t.LastText, t.LastTextAt = ws.Background, ws.TurnOpen, ws.LastText, ws.LastTextAt
+	t.LastTool, t.LastToolAt = ws.LastTool, ws.LastToolAt
 	return t, nil
 }
 
@@ -149,6 +158,7 @@ var workMarks = [][]byte{
 	[]byte(`"backgroundTaskId"`), []byte(`"async_launched"`), []byte(`"resumedAgentId"`),
 	[]byte(`<task-id>`), []byte(`"task_id"`),
 	[]byte(`"stop_hook_summary"`), []byte(`"type":"user"`), []byte(`"type":"assistant"`),
+	[]byte(`"tool_use"`),
 }
 
 // work is what scanWork gathers from the lines of the main transcript.
@@ -158,6 +168,8 @@ type work struct {
 	turnOpen   bool            // a user or assistant line follows the last stop_hook_summary
 	lastText   string          // the text of the newest assistant line with text
 	lastTextAt time.Time       // the timestamp of that line
+	lastTool   string          // the newest tool_use of a non-sidechain assistant line
+	lastToolAt time.Time       // the timestamp of that line
 }
 
 // workScan is what scanWork returns.
@@ -166,6 +178,8 @@ type workScan struct {
 	TurnOpen   bool
 	LastText   string
 	LastTextAt time.Time
+	LastTool   string
+	LastToolAt time.Time
 }
 
 // scanWork streams the main transcript for the work that still runs after a Stop: the
@@ -176,7 +190,7 @@ type workScan struct {
 // <task-id> in any line but an assistant line (the task-notification), or the result of a
 // TaskStop. A subagent's own launches stay out: the async agent is already a task of the main
 // transcript. It also keeps the text of the newest non-sidechain assistant line with a
-// non-blank text block, wherever in the file it is.
+// non-blank text block, and the newest tool_use of such a line, wherever in the file they are.
 func scanWork(path string) (workScan, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -197,7 +211,8 @@ func scanWork(path string) (workScan, error) {
 			break
 		}
 	}
-	s := workScan{TurnOpen: w.turnOpen, LastText: w.lastText, LastTextAt: w.lastTextAt}
+	s := workScan{TurnOpen: w.turnOpen, LastText: w.lastText, LastTextAt: w.lastTextAt,
+		LastTool: w.lastTool, LastToolAt: w.lastToolAt}
 	for _, running := range w.running {
 		if running {
 			s.Background++
@@ -225,6 +240,7 @@ func (w *work) read(line []byte) {
 	case "assistant":
 		w.turnOpen = w.summary
 		w.readText(line)
+		w.readTool(line)
 		return
 	case "user":
 		w.turnOpen = w.summary
@@ -283,6 +299,45 @@ func (w *work) readText(line []byte) {
 	}
 	ts, _ := time.Parse(time.RFC3339Nano, v.Timestamp)
 	w.lastText, w.lastTextAt = text, ts
+}
+
+// toolCore is the input field that says most about a call of each tool.
+var toolCore = map[string]string{
+	"Bash": "command", "Read": "file_path", "Edit": "file_path", "Write": "file_path",
+	"Grep": "pattern", "Glob": "pattern", "Skill": "skill", "Agent": "description",
+}
+
+// readTool keeps the newest tool_use block of an assistant line that is no sidechain, as
+// "<tool> — <core>"; a tool without a core field, or a block without it, is the bare name.
+func (w *work) readTool(line []byte) {
+	var v struct {
+		Timestamp   string `json:"timestamp"`
+		IsSidechain bool   `json:"isSidechain"`
+		Message     struct {
+			Content []struct {
+				Type  string                     `json:"type"`
+				Name  string                     `json:"name"`
+				Input map[string]json.RawMessage `json:"input"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &v) != nil || v.IsSidechain {
+		return
+	}
+	for i := len(v.Message.Content) - 1; i >= 0; i-- {
+		c := v.Message.Content[i]
+		if c.Type != "tool_use" || c.Name == "" {
+			continue
+		}
+		tool := c.Name
+		var core string
+		if raw, ok := c.Input[toolCore[c.Name]]; ok && json.Unmarshal(raw, &core) == nil && core != "" {
+			tool += " — " + core
+		}
+		ts, _ := time.Parse(time.RFC3339Nano, v.Timestamp)
+		w.lastTool, w.lastToolAt = tool, ts
+		return
+	}
 }
 
 func hasAny(line []byte, marks [][]byte) bool {

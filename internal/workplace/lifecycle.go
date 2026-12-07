@@ -39,9 +39,10 @@ const (
 // is the reason the run was closed with; it is empty for the other outcomes.
 func Launch(ctx context.Context, db *sql.DB, w Workplace, runID int64, branch string, l LaunchSpec, now time.Time) (Outcome, string, error) {
 	ws, err := w.Prepare(ctx, branch)
-	// A resume continues the session that made the own work: it runs on that HEAD (#356).
+	// A resume continues the session that made the own work: it runs on that HEAD (#356). An
+	// investigation run (AcceptOwnWork) looks at that work in a session of its own (#546).
 	var own *OwnWorkError
-	if l.Mode == "resume" && errors.As(err, &own) {
+	if (l.Mode == "resume" || l.AcceptOwnWork) && errors.As(err, &own) {
 		ws, err = own.Workspace, nil
 	}
 	if err != nil {
@@ -342,6 +343,10 @@ func (l localGit) Dirty(ctx context.Context, _ string) (bool, error) {
 
 func (l localGit) Unpushed(ctx context.Context, _, mergedHead string) (bool, error) {
 	return Unpushed(ctx, l.run, l.path, mergedHead)
+}
+
+func (l localGit) Stand(ctx context.Context, _ string) (GitStand, error) {
+	return ReadGitStand(ctx, l.run, l.path)
 }
 
 // orphanKeepReason is why a workspace whose worktree directory is gone must stay, or "" when

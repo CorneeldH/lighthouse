@@ -240,6 +240,12 @@ func (s *scenario) runStep(st step) {
 }
 
 func (s *scenario) checkOutput(exp map[string]any, out, errOut string) {
+	s.t.Helper()
+	s.checkStdout(exp, out)
+	s.checkStderr(exp, errOut)
+}
+
+func (s *scenario) checkStdout(exp map[string]any, out string) {
 	t := s.t
 	t.Helper()
 	if v, ok := exp["stdout_equals"].(string); ok && out != s.subString(v) {
@@ -273,6 +279,11 @@ func (s *scenario) checkOutput(exp map[string]any, out, errOut string) {
 	if v, ok := exp["stdout_differs_from_saved"].(string); ok && out == s.saved[v] {
 		t.Errorf("stdout = %q, want it to differ from the saved one", out)
 	}
+}
+
+func (s *scenario) checkStderr(exp map[string]any, errOut string) {
+	t := s.t
+	t.Helper()
 	for _, v := range strs(orEmpty(exp["stderr_contains"])) {
 		if !strings.Contains(errOut, s.subString(v)) {
 			t.Errorf("stderr = %q, want it to contain %q", errOut, s.subString(v))

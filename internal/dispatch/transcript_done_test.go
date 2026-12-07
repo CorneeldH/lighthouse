@@ -23,7 +23,7 @@ func TestDecideResumedSubagent(t *testing.T) {
 		want       []Action
 	}{
 		{"background-resumed", []Action{}},
-		{"background-resumed-ended", withDetail(fixtures["done-no-handoff"].Want, "Task 3 fixed.")},
+		{"background-resumed-ended", withDetail(fixtures["done-no-handoff"].Want, Detail{LastText: "Task 3 fixed.", LastTool: "SendMessage"})},
 	}
 	for _, c := range cases {
 		t.Run(c.transcript, func(t *testing.T) {
@@ -46,7 +46,7 @@ func TestDecideResumedSubagent(t *testing.T) {
 }
 
 // withDetail is want with detail on its return actions.
-func withDetail(want []Action, detail string) []Action {
+func withDetail(want []Action, detail Detail) []Action {
 	out := append([]Action(nil), want...)
 	for i := range out {
 		if out[i].Kind == KindReturn {
@@ -69,7 +69,7 @@ func TestDecideUnmeasurableTranscript(t *testing.T) {
 		want         []Action
 	}{
 		{"unmeasurable", true, []Action{}},
-		{"no transcript", false, fixtures["done-no-handoff"].Want},
+		{"no transcript", false, withDetail(fixtures["done-no-handoff"].Want, Detail{TextUnreadable: true})},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

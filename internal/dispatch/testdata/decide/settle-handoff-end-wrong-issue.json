@@ -105,7 +105,8 @@
       "issue": 7,
       "reason": "reason_not_allowed",
       "reason_arg": "/lighthouse-close-issue 8",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }
