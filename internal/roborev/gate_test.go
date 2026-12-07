@@ -2,6 +2,8 @@ package roborev
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -313,4 +315,149 @@ func TestRoborevBodyLinePushOff(t *testing.T) {
 	if got, err := BodyLinePush(r.root); err != nil || got != "" {
 		t.Errorf("BodyLinePush = %q, %v; want empty when roborev is off", got, err)
 	}
+}
+
+func TestRoborevGateOffWithoutLocalSetting(t *testing.T) {
+	r := newPushGateRepo(t)
+	r.write("lighthouse.toml", "[project]\nlanguage = \"nl\"\n[review]\nroborev = \"off\"\n")
+	for name, fn := range map[string]func(string, Budget, ClaudeAlarm) (*orderedjson.Object, error){"Gate": Gate, "GatePush": GatePush} {
+		out, err := fn(r.root, codexBudget, noAlarm)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := out.Keys(); len(got) != 1 || gateField(t, out, "verdict") != "off" {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+}
+
+func TestRoborevGateRefusesBadConfig(t *testing.T) {
+	r := newPushGateRepo(t)
+	r.write("lighthouse.toml", "this is = = not toml\n")
+	_, err := Gate(r.root, codexBudget, noAlarm)
+	var ce *CheckError
+	if !errors.As(err, &ce) || !strings.HasPrefix(ce.Msg, "config: ") {
+		t.Fatalf("err = %v, want config check error", err)
+	}
+}
+
+func TestRoborevGateReturnsRecordedStateOfBranch(t *testing.T) {
+	r := newPushGateRepo(t)
+	head := r.git(r.root, "rev-parse", "HEAD")
+	r.writeAbs(filepath.Join(r.stateDir(), "feat.json"), doneRecord(head))
+	out, err := Gate(r.root, codexBudget, noAlarm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gateField(t, out, "verdict") != "done" || gateField(t, out, "state") != filepath.Join(r.stateDir(), "feat.json") ||
+		gateField(t, out, "raw") != filepath.Join(r.stateDir(), "feat.md") {
+		t.Errorf("out %v", out)
+	}
+}
+
+func TestRoborevGateClassifiesWhenRawExists(t *testing.T) {
+	r := newPushGateRepo(t)
+	head := r.git(r.root, "rev-parse", "HEAD")
+	r.writeAbs(filepath.Join(r.stateDir(), "feat.md"), "raw")
+	r.writeAbs(filepath.Join(r.stateDir(), "push-"+head+".md"), "raw")
+	for name, fn := range map[string]func(string, Budget, ClaudeAlarm) (*orderedjson.Object, error){"Gate": Gate, "GatePush": GatePush} {
+		out, err := fn(r.root, codexBudget, noAlarm)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if gateField(t, out, "verdict") != "classify" || strings.Join(out.Keys(), ",") != "verdict,state,raw" {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+}
+
+func TestRoborevGateRunsAboveThreshold(t *testing.T) {
+	r := newPushGateRepo(t)
+	r.git(r.root, "reset", "-q", "--hard", "origin/main")
+	r.commitLines("big.go", Threshold+5)
+	out, err := Gate(r.root, codexBudget, noAlarm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := r.git(r.root, "rev-parse", "origin/main")
+	head := r.git(r.root, "rev-parse", "HEAD")
+	if gateField(t, out, "verdict") != "run" || gateField(t, out, "range") != base+".."+head || gateField(t, out, "lines") != Threshold+5 {
+		t.Errorf("out %v", out)
+	}
+}
+
+func TestRoborevGateSkipReasons(t *testing.T) {
+	r := newPushGateRepo(t)
+	if err := os.Remove(filepath.Join(r.root, ".roborev.toml")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Gate(r.root, codexBudget, noAlarm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gateField(t, out, "reason") != "geen .roborev.toml" {
+		t.Errorf("out %v", out)
+	}
+	text, err := os.ReadFile(filepath.Join(r.stateDir(), "feat.json"))
+	if err != nil || !strings.Contains(string(text), `"reden": "geen .roborev.toml"`) {
+		t.Errorf("record %s, %v", text, err)
+	}
+	// A skip from the threshold names the count.
+	r2 := newPushGateRepo(t)
+	r2.git(r2.root, "reset", "-q", "--hard", "origin/main")
+	r2.commitLines("fix.go", 3)
+	out, err = Gate(r2.root, codexBudget, noAlarm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gateField(t, out, "reason"); got != fmt.Sprintf("3 coderegels (drempel %d)", Threshold) {
+		t.Errorf("reason %v", got)
+	}
+}
+
+func TestRoborevGateStateErrors(t *testing.T) {
+	t.Run("not a repository", func(t *testing.T) {
+		r := newPushGateRepo(t)
+		bare := t.TempDir()
+		r.writeAbs(filepath.Join(bare, "lighthouse.toml"), "[review]\nroborev = \"local\"\n")
+		for name, fn := range map[string]func(string, Budget, ClaudeAlarm) (*orderedjson.Object, error){"Gate": Gate, "GatePush": GatePush} {
+			_, err := fn(bare, codexBudget, noAlarm)
+			var ce *CheckError
+			if !errors.As(err, &ce) {
+				t.Errorf("%s: err = %v, want check error", name, err)
+			}
+		}
+	})
+	t.Run("state directory cannot be made", func(t *testing.T) {
+		r := newPushGateRepo(t)
+		r.writeAbs(filepath.Join(filepath.Dir(r.stateDir()), "roborev"), "a file in the way")
+		_, err := Gate(r.root, codexBudget, noAlarm)
+		var ce *CheckError
+		if !errors.As(err, &ce) {
+			t.Errorf("err = %v, want check error", err)
+		}
+	})
+	t.Run("unreadable state", func(t *testing.T) {
+		r := newPushGateRepo(t)
+		r.writeAbs(filepath.Join(r.stateDir(), "feat.json"), "not json")
+		_, err := Gate(r.root, codexBudget, noAlarm)
+		var ce *CheckError
+		if !errors.As(err, &ce) || !strings.Contains(ce.Msg, "unreadable") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("skip cannot be written", func(t *testing.T) {
+		r := newPushGateRepo(t)
+		if err := os.Remove(filepath.Join(r.root, ".roborev.toml")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(r.stateDir(), "feat.json"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Gate(r.root, codexBudget, noAlarm)
+		var ce *CheckError
+		if !errors.As(err, &ce) {
+			t.Errorf("err = %v, want check error", err)
+		}
+	})
 }
