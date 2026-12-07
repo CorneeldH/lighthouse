@@ -776,3 +776,25 @@ func TestLoadRejectsOldLabelKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestSecurityGithubDefaultsToAllThree(t *testing.T) {
+	c, err := Parse([]byte("[project]\nlanguage = \"en\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := Lookup(c, "security.github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []any{"dependabot", "dependency-review", "codeql"}
+	if !reflect.DeepEqual(v, want) {
+		t.Errorf("Lookup(security.github) = %#v, want %#v", v, want)
+	}
+}
+
+func TestSecurityGithubRejectsNonStringList(t *testing.T) {
+	_, err := Parse([]byte("[security]\ngithub = [1]\n"), "lighthouse.toml")
+	if err == nil || !strings.Contains(err.Error(), "security.github") {
+		t.Errorf("err = %v, want a schema error naming security.github", err)
+	}
+}
