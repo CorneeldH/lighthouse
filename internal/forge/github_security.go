@@ -43,7 +43,9 @@ func (c *GitHub) Security(ctx context.Context) (SecurityState, error) {
 	var fixes struct {
 		Enabled bool `json:"enabled"`
 	}
-	if _, err := c.do(ctx, http.MethodGet, base+"/automated-security-fixes", nil, &fixes); err != nil {
+	if _, err := c.do(ctx, http.MethodGet, base+"/automated-security-fixes", nil, &fixes); statusCode(err) == http.StatusNotFound {
+		st.SecurityUpdates = FeatureState{Status: StatusOff}
+	} else if err != nil {
 		st.SecurityUpdates = FeatureState{Status: StatusUnknown, Reason: err.Error()}
 	} else if fixes.Enabled {
 		st.SecurityUpdates = FeatureState{Status: StatusOn}
