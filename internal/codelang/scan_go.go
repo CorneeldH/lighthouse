@@ -20,86 +20,114 @@ var (
 	fieldRE         = regexp.MustCompile(`[^\n;]+`)
 )
 
+// goScanner is the state of scanGoText: the blanked copy of the source, the comment blocks
+// and the current line.
+type goScanner struct {
+	source          string
+	out             []byte
+	blocks          [][]numbered
+	lastLineComment int // line of the last // comment, when it ended the last block
+	line            int
+}
+
 // scanGoText returns the source with comments, strings and runes blanked (same byte offsets),
 // and the comment blocks.
 func scanGoText(source string) (string, [][]numbered) {
-	out := []byte(source)
-	var blocks [][]numbered
-	lastLineComment := -1 // line of the last // comment, when it ended the last block
-	line := 1
+	s := &goScanner{source: source, out: []byte(source), lastLineComment: -1, line: 1}
 	size := len(source)
-	blank := func(start, end int) {
-		for k := start; k < end; k++ {
-			if out[k] != '\n' {
-				out[k] = ' '
-			}
-		}
-	}
 	for i := 0; i < size; {
 		char := source[i]
 		switch {
 		case char == '\n':
-			line++
+			s.line++
 		case strings.HasPrefix(source[i:], "//"):
-			end := strings.IndexByte(source[i:], '\n')
-			if end < 0 {
-				end = size
-			} else {
-				end += i
-			}
-			text := trimSpace(source[i+2 : end])
-			if lastLineComment == line-1 && len(blocks) > 0 {
-				blocks[len(blocks)-1] = append(blocks[len(blocks)-1], numbered{line, text})
-			} else {
-				blocks = append(blocks, []numbered{{line, text}})
-			}
-			lastLineComment = line
-			blank(i, end)
-			i = end
+			i = s.lineComment(i)
 			continue
 		case strings.HasPrefix(source[i:], "/*"):
-			var body string
-			end := strings.Index(source[i+2:], "*/")
-			if end < 0 {
-				// Unterminated: Python still drops the last two characters.
-				end = size
-				runes := []rune(source[i+2:])
-				body = string(runes[:max(len(runes)-2, 0)])
-			} else {
-				end += i + 4
-				body = source[i+2 : end-2]
-			}
-			var block []numbered
-			for n, part := range strings.Split(body, "\n") {
-				block = append(block, numbered{line + n, trimSpace(strings.TrimLeft(trimSpace(part), "*"))})
-			}
-			blocks = append(blocks, block)
-			lastLineComment = -1
-			line += strings.Count(source[i:end], "\n")
-			blank(i, end)
-			i = end
+			i = s.blockComment(i)
 			continue
 		case char == '"' || char == '\'' || char == '`':
-			end := i + 1
-			for end < size && source[end] != char {
-				if source[end] == '\n' && char != '`' {
-					break
-				}
-				if source[end] == '\\' && char != '`' {
-					end += 2
-				} else {
-					end++
-				}
-			}
-			end = min(end+1, size)
-			blank(i+1, end-1)
-			line += strings.Count(source[i:end], "\n")
-			i = end
+			i = s.literal(i, char)
 			continue
 		}
 		i++
 	}
-	return string(out), blocks
+	return string(s.out), s.blocks
+}
+
+// blank blanks the bytes from start to end, line breaks kept.
+func (s *goScanner) blank(start, end int) {
+	for k := start; k < end; k++ {
+		if s.out[k] != '\n' {
+			s.out[k] = ' '
+		}
+	}
+}
+
+// lineComment reads the // comment at i and returns the offset after it.
+func (s *goScanner) lineComment(i int) int {
+	source, size := s.source, len(s.source)
+	end := strings.IndexByte(source[i:], '\n')
+	if end < 0 {
+		end = size
+	} else {
+		end += i
+	}
+	text := trimSpace(source[i+2 : end])
+	if s.lastLineComment == s.line-1 && len(s.blocks) > 0 {
+		s.blocks[len(s.blocks)-1] = append(s.blocks[len(s.blocks)-1], numbered{s.line, text})
+	} else {
+		s.blocks = append(s.blocks, []numbered{{s.line, text}})
+	}
+	s.lastLineComment = s.line
+	s.blank(i, end)
+	return end
+}
+
+// blockComment reads the /* comment at i and returns the offset after it.
+func (s *goScanner) blockComment(i int) int {
+	source, size := s.source, len(s.source)
+	var body string
+	end := strings.Index(source[i+2:], "*/")
+	if end < 0 {
+		// Unterminated: Python still drops the last two characters.
+		end = size
+		runes := []rune(source[i+2:])
+		body = string(runes[:max(len(runes)-2, 0)])
+	} else {
+		end += i + 4
+		body = source[i+2 : end-2]
+	}
+	var block []numbered
+	for n, part := range strings.Split(body, "\n") {
+		block = append(block, numbered{s.line + n, trimSpace(strings.TrimLeft(trimSpace(part), "*"))})
+	}
+	s.blocks = append(s.blocks, block)
+	s.lastLineComment = -1
+	s.line += strings.Count(source[i:end], "\n")
+	s.blank(i, end)
+	return end
+}
+
+// literal reads the string or rune literal that opens at i with quote char and returns the
+// offset after it; a line break ends an interpreted literal.
+func (s *goScanner) literal(i int, char byte) int {
+	source, size := s.source, len(s.source)
+	end := i + 1
+	for end < size && source[end] != char {
+		if source[end] == '\n' && char != '`' {
+			break
+		}
+		if source[end] == '\\' && char != '`' {
+			end += 2
+		} else {
+			end++
+		}
+	}
+	end = min(end+1, size)
+	s.blank(i+1, end-1)
+	s.line += strings.Count(source[i:end], "\n")
+	return end
 }
 
 // goParamNames returns the parameter names in the text of one parameter list that begins at
