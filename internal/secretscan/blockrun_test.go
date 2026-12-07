@@ -148,3 +148,14 @@ func TestBlockStaleBinaryIsLastResortAndNamesRebuild(t *testing.T) {
 		t.Errorf("rc %d stderr %q; want COULD NOT CHECK naming the rebuild", rc, errs)
 	}
 }
+
+// Red when use-path without a lighthouse on the PATH advises a rebuild or self-update, neither of which changes the choice.
+func TestBlockUsePathWithoutPathBinaryAdvisesInstall(t *testing.T) {
+	e := newBlockEnv(t)
+	e.fake(filepath.Join(e.root, ".lighthouse/bin/lighthouse"), "bin")
+	e.write(".lighthouse/bin/use-path", "")
+	ran, errs, rc := e.run(false)
+	if ran != "" || rc != 1 || !strings.Contains(errs, "remove .lighthouse/bin/use-path") || strings.Contains(errs, "self-update") {
+		t.Errorf("ran %q rc %d stderr %q; want COULD NOT CHECK advising to install or drop use-path", ran, rc, errs)
+	}
+}

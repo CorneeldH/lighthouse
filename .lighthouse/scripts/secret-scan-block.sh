@@ -11,8 +11,9 @@ _lh_top="$(git rev-parse --show-toplevel 2>/dev/null)" || _lh_top=""
 # The same choice as .claude/hooks/lighthouse/run.sh: the checkout binary only in lighthouse's own
 # dev checkout, without .lighthouse/bin/use-path, and only when its stamp is HEAD. A stale one is
 # the last resort, after lighthouse on the PATH.
-if [ -n "$_lh_top" ] && [ -x "$_lh_top/.lighthouse/bin/lighthouse" ] &&
-  [ ! -e "$_lh_top/.lighthouse/bin/use-path" ] && [ -f "$_lh_top/cmd/lighthouse/main.go" ] &&
+if [ -n "$_lh_top" ] && [ -e "$_lh_top/.lighthouse/bin/use-path" ]; then
+  _lh_remedy="put lighthouse on the PATH (go install ./cmd/lighthouse), or remove .lighthouse/bin/use-path to use the checkout binary"
+elif [ -n "$_lh_top" ] && [ -x "$_lh_top/.lighthouse/bin/lighthouse" ] && [ -f "$_lh_top/cmd/lighthouse/main.go" ] &&
   grep -q '^version = "dev"' "$_lh_top/.lighthouse/manifest.toml" 2>/dev/null; then
   _lh_head="$(git -C "$_lh_top" rev-parse HEAD 2>/dev/null)" || _lh_head=""
   if [ -n "$_lh_head" ] && [ "$(cat "$_lh_top/.lighthouse/bin/stamp" 2>/dev/null)" = "$_lh_head" ]; then
