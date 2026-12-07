@@ -64,8 +64,12 @@ print het `go.cognitive_over_15 lowered from 5 to 3`. Staat een teller boven de 
 resultaat rood en schrijft `tighten` niets. Is een actieve taal niet volledig meetbaar, dan blijft
 het bestand zoals het is.
 
-`tighten --init` schrijft de baseline voor het eerst, uit de gemeten aantallen, en print
-`wrote complexity-baseline.toml`. De secties van talen die niet actief zijn, blijven staan.
+`tighten --init` is bedoeld voor de eerste keer. Het schrijft de gemeten aantallen van de actieve
+talen in de baseline en print `wrote complexity-baseline.toml`. Het overschrijft de secties van die
+talen, ook als de baseline er al was, en controleert niet op een stijging: een waarde kan dus
+omhooggaan. Secties van talen die niet actief zijn, blijven staan. Een baseline die niet laadt,
+vervangt `--init` als geheel, met de regel `complexity-baseline.toml did not load (<reden>):
+replaced` en exit `0`.
 
 ## Exitcodes
 
@@ -98,8 +102,9 @@ cognitive_over_15 = 0
 ```
 
 De lader is strikt en faalt dicht. Een onbekende sectie (`[golang]`), een onbekende sleutel, een
-ontbrekende sleutel, een waarde die geen geheel getal is en een negatief getal geven alle exit `3`,
-met de naam van de sleutel. Een typo als `cognitive_over15` wordt dus nooit stil genegeerd.
+ontbrekende sleutel, een waarde die geen geheel getal is en een negatief getal geven exit `3` bij
+`check`, `show` en `tighten`, met de naam van de sleutel. Alleen `tighten --init` vervangt zo'n
+bestand. Een typo als `cognitive_over15` wordt dus nooit stil genegeerd.
 
 Je verlaagt de baseline met `lighthouse complexity tighten`. Een waarde met de hand verhogen is
 mogelijk, maar het staat in de diff van de PR en dus in de review.
@@ -118,8 +123,8 @@ zou de grens ongemerkt verbergen. Daarom meet `lighthouse complexity` buiten gol
 
 Wat wel telt:
 
-- Alle `.go`-bestanden die git volgt, ook testcode en bestanden achter een build-tag.
-- Niet: een pad met een segment `testdata`, `node_modules` of `vendor`.
+- Go: alle `.go`-bestanden die git volgt, ook testcode en bestanden achter een build-tag.
+- Go: niet een pad met een segment `testdata`, `node_modules` of `vendor`.
 
 ## Node: eslint en de plugin
 
@@ -136,6 +141,7 @@ commando leest alleen de twee genoemde regels uit de JSON.
 Een Node-root die niet te meten is, geeft nooit een stil groen:
 
 - Geen `node_modules/eslint`: `COULD NOT CHECK`, met de hint `npm ci`.
+- Een bestand dat eslint niet kan parseren (een fatale melding): `COULD NOT CHECK`.
 - `eslint-plugin-sonarjs` niet exact gepind in `package.json`: de cyclomatische as meet door, de
   cognitieve as is `COULD NOT CHECK`.
 
@@ -169,7 +175,7 @@ eerst, anders is de uitkomst `COULD NOT CHECK` en dus exit `3`.
 Een repo met bestaande complexe functies begint zo:
 
 1. Draai `lighthouse complexity show`. Dat toont de aantallen en de functies boven de harde grens.
-2. Draai `lighthouse complexity tighten --init`. Dat schrijft `complexity-baseline.toml` uit de
+2. Draai `lighthouse complexity tighten --init`, één keer. Dat schrijft `complexity-baseline.toml` uit de
    gemeten aantallen. Commit het bestand.
 3. Los de functies boven de harde grens op. Zolang er één staat, is `check` rood (`hard-cyclomatic`
    of `hard-cognitive`). Het baselinebestand verbergt die functies niet.
