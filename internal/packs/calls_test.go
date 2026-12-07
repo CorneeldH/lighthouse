@@ -140,21 +140,27 @@ func TestHardReferencesToOffSkillsAreConditional(t *testing.T) {
 			if r.Stand(st.Component) != levels.StandOn {
 				continue
 			}
-			for i, line := range bytes.Split(st.Unit.Content, []byte("\n")) {
-				for _, m := range skillRef.FindAllSubmatch(line, -1) {
-					target := "skill:" + string(m[1])
-					if target == st.Component || r.Stand(target) != levels.StandOff {
-						continue
-					}
-					if containsString(calls[st.Component], target) {
-						continue
-					}
-					if strings.Contains(strings.ToLower(string(line)), conditionalPhrase) {
-						continue
-					}
-					t.Errorf("%s:%d (level %s): lighthouse-%s is off, the line lacks %q", st.Unit.Path, i+1, lvl, m[1], conditionalPhrase)
-				}
+			checkOffSkillRefs(t, st.Unit, st.Component, lvl, r, calls)
+		}
+	}
+}
+
+// checkOffSkillRefs reports each line of unit that names a skill that is off at
+// this level, is not one of the component's own calls and lacks the conditional phrase.
+func checkOffSkillRefs(t *testing.T, unit Unit, component, lvl string, r levels.Resolved, calls map[string][]string) {
+	for i, line := range bytes.Split(unit.Content, []byte("\n")) {
+		for _, m := range skillRef.FindAllSubmatch(line, -1) {
+			target := "skill:" + string(m[1])
+			if target == component || r.Stand(target) != levels.StandOff {
+				continue
 			}
+			if containsString(calls[component], target) {
+				continue
+			}
+			if strings.Contains(strings.ToLower(string(line)), conditionalPhrase) {
+				continue
+			}
+			t.Errorf("%s:%d (level %s): lighthouse-%s is off, the line lacks %q", unit.Path, i+1, lvl, m[1], conditionalPhrase)
 		}
 	}
 }
