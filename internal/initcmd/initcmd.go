@@ -612,71 +612,132 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		return p, nil
 	}
 
-	var hooksTouched bool
-	var allowWant, allowDrop []string
+	wants, err := planChanges(o, root, load, changes)
+	if err != nil {
+		return nil, err
+	}
+	var add created.Created
+	if err := planSettings(o, root, load, desired, wants, seeds.memoryStand, &add); err != nil {
+		return nil, err
+	}
+	if err := planClaudeMD(o, plan, load); err != nil {
+		return nil, err
+	}
+	if err := planConfig(o, load, desired, tables, haveRepo, seeds.writeLevel); err != nil {
+		return nil, err
+	}
+	if err := planGitFiles(root, load, seeds.worktreeValue, &add); err != nil {
+		return nil, err
+	}
+	if err := planSeeds(root, o, desired, load, seeds); err != nil {
+		return nil, err
+	}
+
+	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath} {
+		if p := plan[rel]; p != nil && !p.existed && p.new != nil {
+			add.Files = append(add.Files, rel)
+		}
+	}
+	if err := planCreated(root, load, add); err != nil {
+		return nil, err
+	}
+	if err := planManifest(o, load, names, desired); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// settingsWants is what the changes ask of settings.json: whether a hook changed, and the
+// permission rules to add and to drop.
+type settingsWants struct {
+	hooksTouched bool
+	allowWant    []string
+	allowDrop    []string
+}
+
+// planChanges applies the file and block changes to the plan and collects what the hook and
+// permission changes ask of settings.json.
+func planChanges(o Options, root string, load func(string) (*planned, error), changes []reconcile.Change) (settingsWants, error) {
+	var w settingsWants
 	for _, c := range changes {
 		switch c.Key.Kind {
 		case packs.KindFile:
-			p, err := load(c.Key.Path)
-			if err != nil {
-				return nil, err
-			}
-			switch {
-			case c.Desired != nil && (writes(c.Action, o.Force) || c.Action == reconcile.Adopt && !bytes.Equal(c.Current.Content, c.Desired.Content)):
-				p.new, p.mode = c.Desired.Content, c.Desired.Mode
-			case keptRetired(c):
-				_, _ = fmt.Fprintf(o.Err, "warning: %s is changed locally; lighthouse no longer installs it, so it stays as it is and is no longer managed\n", c.Key.Path)
-			case c.Desired == nil && (c.Action == reconcile.Remove || o.Force):
-				p.delete = true
-			case execBits && c.Desired != nil && c.Desired.Mode == 0o755 && p.existed:
-				if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(c.Key.Path))); err == nil && info.Mode().Perm()&0o111 == 0 {
-					p.mode = 0o755
-				}
+			if err := planFileChange(o, root, load, c); err != nil {
+				return w, err
 			}
 		case packs.KindBlock:
-			p, err := load(agentsMDPath)
-			if err != nil {
-				return nil, err
-			}
-			switch {
-			case c.Desired != nil && writes(c.Action, o.Force):
-				if p.new, err = agentsmd.Set(p.new, c.Key.ID, c.Desired.Content); err != nil {
-					return nil, err
-				}
-			case c.Desired == nil && (c.Action == reconcile.Remove || o.Force):
-				if p.new, err = agentsmd.Remove(p.new, c.Key.ID); err != nil {
-					return nil, err
-				}
+			if err := planBlockChange(o, load, c); err != nil {
+				return w, err
 			}
 		case packs.KindHook:
-			hooksTouched = true
+			w.hooksTouched = true
 		case packs.KindPermission:
 			switch {
 			case c.Desired != nil && writes(c.Action, o.Force):
-				allowWant = append(allowWant, c.Key.ID)
+				w.allowWant = append(w.allowWant, c.Key.ID)
 			case c.Desired == nil && (c.Action == reconcile.Remove || o.Force) && packs.IsLighthouseRule(c.Key.ID):
 				// A rule outside the pattern is the project's, even when a
 				// (hand-edited) manifest names it (decision 22).
-				allowDrop = append(allowDrop, c.Key.ID)
+				w.allowDrop = append(w.allowDrop, c.Key.ID)
 			}
 		}
 	}
+	return w, nil
+}
 
-	var add created.Created
+// planFileChange plans the content, the mode or the removal of one file unit.
+func planFileChange(o Options, root string, load func(string) (*planned, error), c reconcile.Change) error {
+	p, err := load(c.Key.Path)
+	if err != nil {
+		return err
+	}
+	switch {
+	case c.Desired != nil && (writes(c.Action, o.Force) || c.Action == reconcile.Adopt && !bytes.Equal(c.Current.Content, c.Desired.Content)):
+		p.new, p.mode = c.Desired.Content, c.Desired.Mode
+	case keptRetired(c):
+		_, _ = fmt.Fprintf(o.Err, "warning: %s is changed locally; lighthouse no longer installs it, so it stays as it is and is no longer managed\n", c.Key.Path)
+	case c.Desired == nil && (c.Action == reconcile.Remove || o.Force):
+		p.delete = true
+	case execBits && c.Desired != nil && c.Desired.Mode == 0o755 && p.existed:
+		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(c.Key.Path))); err == nil && info.Mode().Perm()&0o111 == 0 {
+			p.mode = 0o755
+		}
+	}
+	return nil
+}
+
+// planBlockChange sets or removes one block of AGENTS.md.
+func planBlockChange(o Options, load func(string) (*planned, error), c reconcile.Change) error {
+	p, err := load(agentsMDPath)
+	if err != nil {
+		return err
+	}
+	switch {
+	case c.Desired != nil && writes(c.Action, o.Force):
+		p.new, err = agentsmd.Set(p.new, c.Key.ID, c.Desired.Content)
+	case c.Desired == nil && (c.Action == reconcile.Remove || o.Force):
+		p.new, err = agentsmd.Remove(p.new, c.Key.ID)
+	}
+	return err
+}
+
+// planSettings brings settings.json to the hooks, permissions, language and auto-memory
+// setting of this run, and records in add which keys init created.
+func planSettings(o Options, root string, load func(string) (*planned, error), desired []packs.Unit, w settingsWants, memoryStand levels.Stand, add *created.Created) error {
 	replyLanguage := settings.ResponseLanguage(projectLanguage(root))
 	p, err := load(settingsPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	doc, _, err := readSettings(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if doc == nil {
 		doc = orderedjson.NewObject()
 	}
 	before := settingsKeysPresent(doc)
-	if hooksTouched {
+	if w.hooksTouched {
 		var want []packs.Registration
 		for _, u := range desired {
 			if u.Kind == packs.KindHook {
@@ -684,23 +745,40 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 			}
 		}
 		if err := settings.Apply(doc, want); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if err := settings.ApplyAllow(doc, allowWant, allowDrop); err != nil {
-		return nil, err
+	if err := settings.ApplyAllow(doc, w.allowWant, w.allowDrop); err != nil {
+		return err
 	}
 	if kept := settings.ApplyLanguage(doc, replyLanguage); kept != "" {
 		_, _ = fmt.Fprintf(o.Err, "warning: %s has language %q; [project] language asks for %q, so it stays as it is\n", settingsPath, kept, replyLanguage)
 	}
-	changed, kept := settings.ApplyAutoMemory(doc, string(seeds.memoryStand))
+	changed, kept := settings.ApplyAutoMemory(doc, string(memoryStand))
+	noteAutoMemory(o, changed, kept)
+	recordCreatedKeys(add, before, settingsKeysPresent(doc), replyLanguage)
+	out, err := orderedjson.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	if !p.existed || !jsonEqual(p.old, out) {
+		p.new = out
+	}
+	return nil
+}
+
+// noteAutoMemory says what init did, or left alone, of an autoMemoryEnabled the project had.
+func noteAutoMemory(o Options, changed bool, kept any) {
 	switch {
 	case changed && kept != nil:
 		_, _ = fmt.Fprintf(o.Err, "note: %s had autoMemoryEnabled %v; memory-gate is on, so it is now false\n", settingsPath, kept)
 	case kept != nil:
 		_, _ = fmt.Fprintf(o.Err, "warning: %s has autoMemoryEnabled %v; memory-gate is at log, so it stays and auto-memory stays on\n", settingsPath, kept)
 	}
-	after := settingsKeysPresent(doc)
+}
+
+// recordCreatedKeys records in add the settings keys that are present after the run and were not before.
+func recordCreatedKeys(add *created.Created, before, after map[string]bool, replyLanguage string) {
 	for _, k := range createdSettingsKeys {
 		if after[k] && !before[k] {
 			add.SettingsKeys = append(add.SettingsKeys, k)
@@ -709,18 +787,13 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	if after["language"] && !before["language"] {
 		add.SettingsLanguage = replyLanguage
 	}
-	out, err := orderedjson.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
-	if !p.existed || !jsonEqual(p.old, out) {
-		p.new = out
-	}
+}
 
-	// CLAUDE.md only when init creates AGENTS.md as well.
+// planClaudeMD plans CLAUDE.md only when init creates AGENTS.md as well.
+func planClaudeMD(o Options, plan map[string]*planned, load func(string) (*planned, error)) error {
 	agents, err := load(agentsMDPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	claude, err := load(claudeMDPath)
 	if err != nil {
@@ -734,35 +807,42 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	case claude.existed && claude.unreadable == nil && !hasLine(claude.old, "@AGENTS.md"):
 		_, _ = fmt.Fprintln(o.Err, "warning: CLAUDE.md does not import AGENTS.md; add a line `@AGENTS.md` so Claude Code reads the lighthouse rules")
 	}
+	return nil
+}
 
-	if err := planConfig(o, load, desired, tables, haveRepo, seeds.writeLevel); err != nil {
-		return nil, err
-	}
-
+// planGitFiles plans .gitattributes and, for a worktree root git does not ignore yet, .gitignore.
+func planGitFiles(root string, load func(string) (*planned, error), worktreeValue string, add *created.Created) error {
 	ga, err := load(gitattributesPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ga.new = ensureGitattributes(ga.old)
 	add.Gitattributes = missingGitattributes(ga.old)
 
-	if rule := worktreeIgnoreRule(seeds.worktreeValue); rule != "" {
-		gi, err := load(gitignorePath)
-		if err != nil {
-			return nil, err
-		}
-		// git decides, not the text of .gitignore: `.claude/` or a global ignore file counts too.
-		if !gitIgnores(root, rule) {
-			gi.new = ensureGitignore(gi.old, rule)
-			add.Gitignore = []string{rule}
-		}
+	rule := worktreeIgnoreRule(worktreeValue)
+	if rule == "" {
+		return nil
 	}
+	gi, err := load(gitignorePath)
+	if err != nil {
+		return err
+	}
+	// git decides, not the text of .gitignore: `.claude/` or a global ignore file counts too.
+	if !gitIgnores(root, rule) {
+		gi.new = ensureGitignore(gi.old, rule)
+		add.Gitignore = []string{rule}
+	}
+	return nil
+}
 
+// planSeeds plans the files that are the project's once written: the label taxonomy, the
+// direction documents and the dependabot configuration.
+func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (*planned, error), seeds seeding) error {
 	if seeds.labelsPath != "" && seeds.labelsTemplate != nil {
 		// Seed once: the file is the project's after this, so it is not in the manifest.
 		p, err := load(seeds.labelsPath)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if p.existed {
 			_, _ = fmt.Fprintf(o.Err, "labels: %s exists; left as it is\n", seeds.labelsPath)
@@ -772,28 +852,20 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	}
 	if seeds.direction {
 		if err := directionPlan(root, o, seeds.directionTemplates, headingsOf(desired), load); err != nil {
-			return nil, err
+			return err
 		}
 	}
-
 	if seeds.dependabot {
-		if err := dependabotPlan(root, o, load); err != nil {
-			return nil, err
-		}
+		return dependabotPlan(root, o, load)
 	}
+	return nil
+}
 
-	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath} {
-		if p := plan[rel]; p != nil && !p.existed && p.new != nil {
-			add.Files = append(add.Files, rel)
-		}
-	}
-	if err := planCreated(root, load, add); err != nil {
-		return nil, err
-	}
-
+// planManifest plans the manifest of what this run installs.
+func planManifest(o Options, load func(string) (*planned, error), names []string, desired []packs.Unit) error {
 	mp, err := load(manifest.Path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// Every pack rule points into a lighthouse directory (packs.Load checks it), so
 	// it is lighthouse's, also when the project already had it (decision 22).
@@ -805,7 +877,7 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		})
 	}
 	mp.new = manifest.Encode(nm)
-	return plan, nil
+	return nil
 }
 
 // createdSettingsKeys are the settings.json keys init can add, in the order they are recorded.
