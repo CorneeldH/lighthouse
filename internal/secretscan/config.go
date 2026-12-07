@@ -31,11 +31,11 @@ func ConfigPath(toplevel string) (string, func(), error) {
 	_, werr := f.WriteString(DefaultConfig)
 	cerr := f.Close()
 	if werr != nil || cerr != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		if werr != nil {
 			return "", nil, werr
 		}
 		return "", nil, cerr
 	}
-	return name, func() { os.Remove(name) }, nil
+	return name, func() { _ = os.Remove(name) }, nil
 }
