@@ -610,60 +610,95 @@ func (ap applier) closeRun(ctx context.Context, runID int64, o runs.Outcome, rea
 // workplace. A first fix-pr start that stops before the claim hands the issue back
 // (returnFixPR).
 func (ap applier) start(ctx context.Context, a Action, res *Result) error {
-	env := ap.env
-	w := env.Workplace(a.Repo, a.Node, a.Profile)
-	now := env.Now()
-	ws, err := w.Prepare(ctx, a.Branch)
+	now := ap.env.Now()
+	p, done, err := ap.prepareStart(ctx, a, res, now)
+	if done {
+		return err
+	}
+	c, done, err := ap.claimStart(ctx, &a, p, now)
+	if done {
+		return err
+	}
+	if done, err := ap.afterClaim(ctx, a, p, c); done {
+		return err
+	}
+	return ap.launchStart(ctx, a, res, p, c, now)
+}
+
+// startPrep is what start settles before the claim: the workplace and workspace, the own work
+// found in it, a Prepare failure kept for an investigation, and the claudes to end.
+type startPrep struct {
+	w           workplace.Workplace
+	ws          workplace.Workspace
+	own         *workplace.OwnWorkError
+	prepareErr  error
+	earlier     []string
+	investigate bool
+}
+
+// startClaim is what start settles at the claim: the run and its session, and a failed
+// relocation of the handoff path that the claim then closes as start_failed.
+type startClaim struct {
+	run      runs.Run
+	session  string
+	relocErr error
+}
+
+// prepareStart prepares the workspace and runs the busy check. done means start ends with err.
+func (ap applier) prepareStart(ctx context.Context, a Action, res *Result, now time.Time) (p startPrep, done bool, err error) {
+	p.w = ap.env.Workplace(a.Repo, a.Node, a.Profile)
+	p.ws, err = p.w.Prepare(ctx, a.Branch)
 	// A workspace with own work goes through the busy check and the claim like any other, so
 	// the hand-back spends the trigger key and no later tick starts it again.
-	var own *workplace.OwnWorkError
-	investigate := a.Trigger == triggerInvestigate
-	if errors.As(err, &own) {
-		ws, err = own.Workspace, nil
+	p.investigate = a.Trigger == triggerInvestigate
+	if errors.As(err, &p.own) {
+		p.ws, err = p.own.Workspace, nil
 		// A resume continues the session that made this work in this workspace: it is never
 		// handed back for it, whatever origin did meanwhile (#356). An investigation looks at
 		// that work, so it takes the workspace as it is (#546).
-		if a.Kind == KindResume || investigate {
-			own = nil
+		if a.Kind == KindResume || p.investigate {
+			p.own = nil
 		}
 	}
 	// A Prepare that fails for an investigation still claims the run (below) and closes it as
 	// start_failed: its key is then spent and the retry rule sees the failure, where a return
 	// before the claim would plan the same start again every tick.
-	var prepareErr error
-	if err != nil && investigate {
-		prepareErr, err = fmt.Errorf("prepare: %w", err), nil
+	if err != nil && p.investigate {
+		p.prepareErr, err = fmt.Errorf("prepare: %w", err), nil
 	}
 	if err != nil {
-		return ap.returnFixPR(ctx, a, fmt.Errorf("prepare: %w", err))
+		return p, true, ap.returnFixPR(ctx, a, fmt.Errorf("prepare: %w", err))
+	}
+	if p.prepareErr != nil {
+		return p, false, nil
 	}
 	var busy string
-	var earlier []string
-	if prepareErr == nil {
-		busy, earlier, err = ap.busy(ctx, w, ws, a, now)
-		if err != nil {
-			return ap.returnFixPR(ctx, a, err)
-		}
-		if busy != "" {
-			err := ap.returnFixPR(ctx, a, nil)
-			res.postpone(a, busy)
-			return err
-		}
+	busy, p.earlier, err = ap.busy(ctx, p.w, p.ws, a, now)
+	if err != nil {
+		return p, true, ap.returnFixPR(ctx, a, err)
 	}
+	if busy != "" {
+		err := ap.returnFixPR(ctx, a, nil)
+		res.postpone(a, busy)
+		return p, true, err
+	}
+	return p, false, nil
+}
 
-	session := a.SessionID
-	var relocErr error
+// claimStart picks the session, relocates the handoff path and claims the run. done means start
+// ends with err. It may change a.Command and a.Prompt.
+func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now time.Time) (c startClaim, done bool, err error) {
+	c.session = a.SessionID
 	if a.Kind == KindStart {
-		session = env.NewSession()
+		c.session = ap.env.NewSession()
 	}
-	if a.Kind == KindStart && prepareErr == nil {
+	if a.Kind == KindStart && p.prepareErr == nil {
 		var command string
-		if command, relocErr = ap.relocate(ctx, w, ws, a); relocErr == nil && command != a.Command {
+		if command, c.relocErr = ap.relocate(ctx, p.w, p.ws, *a); c.relocErr == nil && command != a.Command {
 			a.Prompt = strings.Replace(a.Prompt, a.Command, command, 1)
 			a.Command = command
 		}
 	}
-	profile, mcpConfig := a.Profile, env.MCPConfig(a.Profile)
 	// runs knows no trigger repair (0008_runs_schedule.sql): its row takes answer, and its key
 	// repair:<id> tells it.
 	trigger := a.Trigger
@@ -671,58 +706,68 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		trigger = triggerAnswer
 	}
 	claim := runs.Claim{
-		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Trigger: trigger,
-		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: profile,
+		Repo: a.Repo, Issue: a.Issue, SessionID: c.session, Mode: a.Mode, Trigger: trigger,
+		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
 		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
 	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
 	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
-	if a.Kind == KindStart && !investigate {
-		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, a, now); err != nil {
-			return err
+	if a.Kind == KindStart && !p.investigate {
+		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, *a, now); err != nil {
+			return c, true, err
 		}
 	}
-	run, err := runs.Take(ctx, env.DB, claim)
+	c.run, err = runs.Take(ctx, ap.env.DB, claim)
 	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
 		if errors.Is(err, runs.ErrClaimed) {
-			return ap.returnFixPR(ctx, a, nil)
+			return c, true, ap.returnFixPR(ctx, *a, nil)
 		}
-		return nil
+		return c, true, nil
 	}
-	if err != nil {
-		return err
-	}
-	ap.recordAnswer(ctx, a, run.ID)
-	if prepareErr != nil {
-		return ap.startFailed(ctx, run.ID, "prepare", errors.Unwrap(prepareErr))
+	return c, err != nil, err
+}
+
+// afterClaim closes the claimed run as start_failed or hands back own work, and ends the claudes
+// of earlier runs. done means start ends with err.
+func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c startClaim) (done bool, err error) {
+	ap.recordAnswer(ctx, a, c.run.ID)
+	if p.prepareErr != nil {
+		return true, ap.startFailed(ctx, c.run.ID, "prepare", errors.Unwrap(p.prepareErr))
 	}
 	// After the claim, so the retry rule sees a start_failed run with the path in its reason.
-	if relocErr != nil {
-		return ap.startFailed(ctx, run.ID, "handoff path", relocErr)
+	if c.relocErr != nil {
+		return true, ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
 	}
-	if own != nil {
-		return ap.returnOwnWork(ctx, a, run.ID, session, own)
+	if p.own != nil {
+		return true, ap.returnOwnWork(ctx, a, c.run.ID, c.session, p.own)
 	}
 	// While a claude of an earlier run of the issue still lives in the workspace, forge refuses
 	// the handoff: a resume reuses its session (#206), and a run handed back while waiting on a
 	// permission keeps its session alive, which the new handoff replaces (#263). Only after the
 	// claim, so a process that lost it kills nothing.
-	if a.Kind == KindResume && !slices.Contains(earlier, session) {
-		earlier = append(earlier, session)
+	earlier := p.earlier
+	if a.Kind == KindResume && !slices.Contains(earlier, c.session) {
+		earlier = append(earlier, c.session)
 	}
 	if len(earlier) > 0 {
-		if err := w.Kill(ctx, ws.ID, earlier); err != nil {
-			return ap.startFailed(ctx, run.ID, "end earlier claude", err)
+		if err := p.w.Kill(ctx, p.ws.ID, earlier); err != nil {
+			return true, ap.startFailed(ctx, c.run.ID, "end earlier claude", err)
 		}
 	}
+	return false, nil
+}
 
+// launchStart writes the instructions, announces the run and launches the agent.
+func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p startPrep, c startClaim, now time.Time) error {
+	env, run, session := ap.env, c.run, c.session
 	// An investigation run has the instructions of the binary and no write tools. The generic
 	// rules of run.md that still hold for a run that posts one comment and ends (no
 	// AskUserQuestion, no background work, the Go TLS exception) are in investigate.md; the
 	// rest (handoff to a next phase, lighthouse ask, PR, native lane) does not apply to it.
 	var file string
-	if investigate {
+	var err error
+	if p.investigate {
 		file, err = WriteInstructionsContent(env.StateDir, session, []byte(InvestigateInstructions(a.Language)))
 	} else {
 		file, err = WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
@@ -731,7 +776,7 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		return ap.startFailed(ctx, run.ID, "instructions", err)
 	}
 	if a.Trigger != triggerUsage {
-		if err := ap.announce(ctx, a, run.ID, session, ws, now); err != nil {
+		if err := ap.announce(ctx, a, run.ID, session, p.ws, now); err != nil {
 			return err
 		}
 	}
@@ -742,14 +787,14 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 		prompt += "\nassignment: " + run.Assignment
 	}
 	spec := workplace.LaunchSpec{
-		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: profile,
-		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: mcpConfig,
+		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: a.Profile,
+		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: env.MCPConfig(a.Profile),
 	}
-	if investigate {
+	if p.investigate {
 		spec.Tools, spec.Deny, spec.AcceptOwnWork = investigateTools, investigateDeny, true
-		ap.measureInvestigation(ctx, a, w, ws, run.ID)
+		ap.measureInvestigation(ctx, a, p.w, p.ws, run.ID)
 	}
-	outcome, reason, err := workplace.Launch(ctx, env.DB, w, run.ID, a.Branch, spec, now)
+	outcome, reason, err := workplace.Launch(ctx, env.DB, p.w, run.ID, a.Branch, spec, now)
 	switch outcome {
 	case workplace.Accepted:
 		// An error is a session key the run could not record: SessionKeys then misses the agent.
