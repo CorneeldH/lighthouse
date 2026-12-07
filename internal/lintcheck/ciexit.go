@@ -238,98 +238,148 @@ func (lx *lexer) peek(n int) byte {
 
 func (lx *lexer) run() ([]token, error) {
 	for lx.i < len(lx.src) {
-		c := lx.src[lx.i]
-		switch {
-		case c == ' ' || c == '\t' || c == '\r':
-			lx.endWord()
-			lx.i++
-		case c == '\n':
-			lx.op("\n")
-			lx.i++
-		case c == '#' && !lx.inWord:
-			for lx.i < len(lx.src) && lx.src[lx.i] != '\n' {
-				lx.i++
-			}
-		case c == '\'':
-			end := strings.IndexByte(lx.src[lx.i+1:], '\'')
-			if end < 0 {
-				return nil, errUnplaceable
-			}
-			lx.startWord(true)
-			lx.buf.WriteString(lx.src[lx.i+1 : lx.i+1+end])
-			lx.i += end + 2
-		case c == '"':
-			lx.startWord(true)
-			lx.i++
-			if err := lx.doubleQuoted(); err != nil {
-				return nil, err
-			}
-		case c == '\\':
-			lx.startWord(false)
-			if lx.i+1 < len(lx.src) {
-				lx.buf.WriteByte(lx.src[lx.i+1])
-			}
-			lx.i += 2
-		case c == '$' && (lx.peek(1) == '(' || lx.peek(1) == '{'):
-			lx.startWord(false)
-			if err := lx.substitution(); err != nil {
-				return nil, err
-			}
-		case c == '`':
-			end := strings.IndexByte(lx.src[lx.i+1:], '`')
-			if end < 0 {
-				return nil, errUnplaceable
-			}
-			lx.startWord(false)
-			lx.buf.WriteString(lx.src[lx.i : lx.i+2+end])
-			lx.i += end + 2
-		case c == '&' && lx.peek(1) == '&':
-			lx.op("&&")
-			lx.i += 2
-		case c == '&' && lx.peek(1) == '>':
-			lx.endWord()
-			lx.i++
-			if err := lx.redirect(); err != nil {
-				return nil, err
-			}
-		case c == '&':
-			lx.op("&")
-			lx.i++
-		case c == '|' && lx.peek(1) == '|':
-			lx.op("||")
-			lx.i += 2
-		case c == '|':
-			lx.op("|")
-			lx.i++
-			if lx.peek(0) == '&' { // |& pipes stderr too
-				lx.i++
-			}
-		case c == ';' && lx.peek(1) == ';':
-			lx.op(";;")
-			lx.i += 2
-		case c == ';':
-			lx.op(";")
-			lx.i++
-		case c == '(' || c == ')':
-			lx.op(string(c))
-			lx.i++
-		case c == '>' || c == '<':
-			if lx.inWord && isDigits(lx.buf.String()) && !lx.quoted { // 2>, 1>&2
-				lx.buf.Reset()
-				lx.inWord = false
-			}
-			lx.endWord()
-			if err := lx.redirect(); err != nil {
-				return nil, err
-			}
-		default:
-			lx.startWord(false)
-			lx.buf.WriteByte(c)
-			lx.i++
+		if err := lx.step(); err != nil {
+			return nil, err
 		}
 	}
 	lx.endWord()
 	return lx.toks, nil
+}
+
+// step lexes the construct at lx.i: one switch, one method per character class.
+func (lx *lexer) step() error {
+	c := lx.src[lx.i]
+	switch {
+	case c == ' ' || c == '\t' || c == '\r':
+		lx.endWord()
+		lx.i++
+	case c == '\n':
+		lx.op("\n")
+		lx.i++
+	case c == '#' && !lx.inWord:
+		lx.comment()
+	case c == '\'':
+		return lx.singleQuoted()
+	case c == '"':
+		lx.startWord(true)
+		lx.i++
+		return lx.doubleQuoted()
+	case c == '\\':
+		lx.backslash()
+	case c == '$' && lx.opensSubstitution():
+		lx.startWord(false)
+		return lx.substitution()
+	case c == '`':
+		return lx.backtick()
+	case c == '&':
+		return lx.ampersand()
+	case c == '|':
+		lx.bar()
+	case c == ';':
+		lx.semicolon()
+	case c == '(' || c == ')':
+		lx.op(string(c))
+		lx.i++
+	case c == '>' || c == '<':
+		return lx.redirectOp()
+	default:
+		lx.startWord(false)
+		lx.buf.WriteByte(c)
+		lx.i++
+	}
+	return nil
+}
+
+// opensSubstitution reports whether the `$` at lx.i starts $(…) or ${…}.
+func (lx *lexer) opensSubstitution() bool {
+	return lx.peek(1) == '(' || lx.peek(1) == '{'
+}
+
+func (lx *lexer) comment() {
+	for lx.i < len(lx.src) && lx.src[lx.i] != '\n' {
+		lx.i++
+	}
+}
+
+func (lx *lexer) singleQuoted() error {
+	end := strings.IndexByte(lx.src[lx.i+1:], '\'')
+	if end < 0 {
+		return errUnplaceable
+	}
+	lx.startWord(true)
+	lx.buf.WriteString(lx.src[lx.i+1 : lx.i+1+end])
+	lx.i += end + 2
+	return nil
+}
+
+func (lx *lexer) backslash() {
+	lx.startWord(false)
+	if lx.i+1 < len(lx.src) {
+		lx.buf.WriteByte(lx.src[lx.i+1])
+	}
+	lx.i += 2
+}
+
+func (lx *lexer) backtick() error {
+	end := strings.IndexByte(lx.src[lx.i+1:], '`')
+	if end < 0 {
+		return errUnplaceable
+	}
+	lx.startWord(false)
+	lx.buf.WriteString(lx.src[lx.i : lx.i+2+end])
+	lx.i += end + 2
+	return nil
+}
+
+// ampersand lexes `&&` before `&>` before `&`.
+func (lx *lexer) ampersand() error {
+	switch lx.peek(1) {
+	case '&':
+		lx.op("&&")
+		lx.i += 2
+	case '>':
+		lx.endWord()
+		lx.i++
+		return lx.redirect()
+	default:
+		lx.op("&")
+		lx.i++
+	}
+	return nil
+}
+
+// bar lexes `||` before `|`, and `|&` as a pipe.
+func (lx *lexer) bar() {
+	if lx.peek(1) == '|' {
+		lx.op("||")
+		lx.i += 2
+		return
+	}
+	lx.op("|")
+	lx.i++
+	if lx.peek(0) == '&' { // |& pipes stderr too
+		lx.i++
+	}
+}
+
+// semicolon lexes `;;` before `;`.
+func (lx *lexer) semicolon() {
+	if lx.peek(1) == ';' {
+		lx.op(";;")
+		lx.i += 2
+		return
+	}
+	lx.op(";")
+	lx.i++
+}
+
+func (lx *lexer) redirectOp() error {
+	if lx.inWord && isDigits(lx.buf.String()) && !lx.quoted { // 2>, 1>&2
+		lx.buf.Reset()
+		lx.inWord = false
+	}
+	lx.endWord()
+	return lx.redirect()
 }
 
 func (lx *lexer) startWord(quoted bool) {
