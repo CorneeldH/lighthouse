@@ -431,6 +431,58 @@ func mergePRs(closing, onBranch []forge.PR) []forge.PR {
 	return out
 }
 
+// setRoborev gives each merge-ready PR in prs its roborev state, read from the PR's comments.
+func setRoborev(ctx context.Context, f forge.Forge, prs []forge.PR, trust *Trust) error {
+	for i, pr := range prs {
+		// On GitHub a PR is an issue too, so its comments are those of its number. On
+		// GitLab a merge request has its own numbering, and the number would read the
+		// notes of another issue: the roborev state stays zero there.
+		if !mergeCandidate(pr) || f.Kind() != "github" {
+			continue
+		}
+		prc, err := f.Comments(ctx, pr.Number)
+		if err != nil {
+			return err
+		}
+		if prs[i].Roborev, err = roborevState(ctx, prc, trust); err != nil {
+			return err
+		}
+		rounds, readable := roborevRounds(prc)
+		prs[i].RoborevRounds, prs[i].RoborevUnreadable = rounds, !readable
+	}
+	return nil
+}
+
+// trustedComments reads the comments of issue and keeps those of a trusted author, with their
+// Rocket; a dropped 🤖-comment gets one line in log. The result is non-nil.
+func trustedComments(ctx context.Context, f forge.Forge, slug string, issue int, trust *Trust, tokenLogin string, log io.Writer) ([]Comment, error) {
+	all, err := f.Comments(ctx, issue)
+	if err != nil {
+		return nil, err
+	}
+	out := []Comment{}
+	for _, pc := range all {
+		ok, err := trust.Trusted(ctx, pc.Author)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			if strings.HasPrefix(strings.TrimSpace(pc.Body), protocol.Robot) {
+				_, _ = fmt.Fprintf(log, "lighthouse: %s#%d: ignored 🤖-comment %s by %s: role not in answer_permissions\n",
+					slug, issue, pc.URL, pc.Author)
+			}
+			continue
+		}
+		rocket, err := tokenRocket(ctx, f, issue, pc, tokenLogin)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Comment{ID: pc.ID, Author: pc.Author, Body: pc.Body,
+			CreatedAt: pc.CreatedAt, URL: pc.URL, Rocket: rocket})
+	}
+	return out, nil
+}
+
 // Complete reads the comments of every prepared item and returns the snapshot. Comments of an
 // untrusted author drop out; a dropped 🤖-comment gets one line in log. A comment's Rocket is
 // set only when tokenLogin put a 🚀 on it. Any failed request fails the whole gather. Every
@@ -454,49 +506,14 @@ func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLo
 		it.PrioWeight = weights[it.Issue]
 		if hasRun[it.Issue] {
 			it.PRs = slices.Clone(it.PRs)
-			for i, pr := range it.PRs {
-				// On GitHub a PR is an issue too, so its comments are those of its number. On
-				// GitLab a merge request has its own numbering, and the number would read the
-				// notes of another issue: the roborev state stays zero there.
-				if !mergeCandidate(pr) || f.Kind() != "github" {
-					continue
-				}
-				prc, err := f.Comments(ctx, pr.Number)
-				if err != nil {
-					return Snapshot{}, err
-				}
-				if it.PRs[i].Roborev, err = roborevState(ctx, prc, trust); err != nil {
-					return Snapshot{}, err
-				}
-				rounds, readable := roborevRounds(prc)
-				it.PRs[i].RoborevRounds, it.PRs[i].RoborevUnreadable = rounds, !readable
+			if err := setRoborev(ctx, f, it.PRs, trust); err != nil {
+				return Snapshot{}, err
 			}
-		}
-		all, err := f.Comments(ctx, it.Issue)
-		if err != nil {
-			return Snapshot{}, err
 		}
 		it.BlockedBy = nonNil(it.BlockedBy)
 		it.PRs = nonNil(it.PRs)
-		it.Comments = []Comment{}
-		for _, pc := range all {
-			ok, err := trust.Trusted(ctx, pc.Author)
-			if err != nil {
-				return Snapshot{}, err
-			}
-			if !ok {
-				if strings.HasPrefix(strings.TrimSpace(pc.Body), protocol.Robot) {
-					_, _ = fmt.Fprintf(log, "lighthouse: %s#%d: ignored 🤖-comment %s by %s: role not in answer_permissions\n",
-						pre.Repo.Slug, it.Issue, pc.URL, pc.Author)
-				}
-				continue
-			}
-			rocket, err := tokenRocket(ctx, f, it.Issue, pc, tokenLogin)
-			if err != nil {
-				return Snapshot{}, err
-			}
-			it.Comments = append(it.Comments, Comment{ID: pc.ID, Author: pc.Author, Body: pc.Body,
-				CreatedAt: pc.CreatedAt, URL: pc.URL, Rocket: rocket})
+		if it.Comments, err = trustedComments(ctx, f, pre.Repo.Slug, it.Issue, trust, tokenLogin, log); err != nil {
+			return Snapshot{}, err
 		}
 		it.PRs = withPushedSHA(it.PRs, it.Comments)
 		items = append(items, it)
