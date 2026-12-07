@@ -704,36 +704,121 @@ func closes(kind, decision string) bool { return slices.Contains(closedByKind[ki
 // decided (unless aborted), nothing still open at converged, every open point accepted at
 // round_limit.
 func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Object, error) {
-	meta, err := ReadMeta(attemptDir)
+	meta, err := readRecordMeta(attemptDir)
 	if err != nil {
 		return nil, err
 	}
-	kind, _ := meta["kind"].(string)
-	if _, ok := decisionsByKind[kind]; !ok {
-		return nil, fmt.Errorf("unknown kind %s", pyStr(meta["kind"]))
-	}
-	docPath, err := metaString(meta, kind)
-	if err != nil {
-		return nil, err
-	}
-	reviewedSHA, err := metaString(meta, "reviewed_sha")
-	if err != nil {
-		return nil, err
-	}
-	chain, err := metaString(meta, "chain_key")
-	if err != nil {
-		return nil, err
-	}
-	attempt, err := metaString(meta, "attempt")
-	if err != nil {
-		return nil, err
-	}
+	kind := meta.kind
 	paths, order, err := rounds(attemptDir)
 	if err != nil {
 		return nil, err
 	}
+	last, err := lastCompleteRound(attemptDir, paths, order)
+	if err != nil {
+		return nil, err
+	}
+
+	findings, roundKinds, srcs, err := buildFindings(attemptDir, paths, order, kind)
+	if err != nil {
+		return nil, err
+	}
+	paired := srcs != nil
+	if err := checkShadowModel(paired, in.ShadowModel); err != nil {
+		return nil, err
+	}
+	lastOpen, err := checkDecided(findings, kind, in.Outcome, last)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg, err := codexConfig(in.CodexHome)
+	if err != nil {
+		return nil, err
+	}
+	reviewer, err := recordReviewer(in, cfg, deps)
+	if err != nil {
+		return nil, err
+	}
+
+	rec := orderedjson.NewObject()
+	rec.Set("schema_version", json.Number(strconv.Itoa(SchemaVersion)))
+	rec.Set("kind", kind)
+	rec.Set("chain_key", meta.chain)
+	rec.Set("attempt", meta.attempt)
+	rec.Set("review_mode", in.ReviewMode)
+	rec.Set(kind, meta.docPath)
+	rec.Set("reviewed_sha", meta.reviewedSHA)
+	rec.Set("final_sha", in.FinalSHA)
+	if err := setDocSums(rec, in, kind, meta.docPath, meta.reviewedSHA); err != nil {
+		return nil, err
+	}
+	rec.Set("issue_spec", issueSpecValue(in.Issue))
+	rec.Set("trajectory", trajectoryValue(in.Trajectory))
+	if err := setSkillSums(rec, in.Repo, in.SkillDir); err != nil {
+		return nil, err
+	}
+	rec.Set("reviewer", reviewer)
+	rec.Set("level", recordLevel(in, cfg))
+	if err := setAssignment(rec, in, kind); err != nil {
+		return nil, err
+	}
+	rec.Set("rounds", json.Number(strconv.Itoa(len(order))))
+	kinds := make([]any, len(roundKinds))
+	for i, k := range roundKinds {
+		kinds[i] = k
+	}
+	rec.Set("round_kinds", kinds)
+	rec.Set("outcome", in.Outcome)
+	rec.Set("paired", paired)
+	rec.Set("shadow", shadowValue(paired, in.ShadowModel))
+	checks, err := budgetChecks(attemptDir)
+	if err != nil {
+		return nil, err
+	}
+	rec.Set("budget_checks", checks)
+	objects := make([]any, len(findings))
+	for i, f := range findings {
+		objects[i] = f.object()
+	}
+	rec.Set("findings", objects)
+	rec.Set("last_round_open", lastOpen)
+	rec.Set("written_at", deps.Now().UTC().Format("2006-01-02T15:04:05")+"+00:00")
+	return rec, nil
+}
+
+// recordMeta is what BuildRecord takes from attempt.json.
+type recordMeta struct {
+	kind, docPath, reviewedSHA, chain, attempt string
+}
+
+// readRecordMeta reads attempt.json of attemptDir: a known kind and the four string keys, checked
+// in that order.
+func readRecordMeta(attemptDir string) (recordMeta, error) {
+	meta, err := ReadMeta(attemptDir)
+	if err != nil {
+		return recordMeta{}, err
+	}
+	kind, _ := meta["kind"].(string)
+	if _, ok := decisionsByKind[kind]; !ok {
+		return recordMeta{}, fmt.Errorf("unknown kind %s", pyStr(meta["kind"]))
+	}
+	m := recordMeta{kind: kind}
+	for _, f := range []struct {
+		key string
+		to  *string
+	}{{kind, &m.docPath}, {"reviewed_sha", &m.reviewedSHA}, {"chain_key", &m.chain}, {"attempt", &m.attempt}} {
+		if *f.to, err = metaString(meta, f.key); err != nil {
+			return recordMeta{}, err
+		}
+	}
+	return m, nil
+}
+
+// lastCompleteRound is the last round number of order, or the error of no rounds or of a gap
+// in 1..last.
+func lastCompleteRound(attemptDir string, paths map[int]string, order []int) (int, error) {
 	if len(order) == 0 {
-		return nil, fmt.Errorf("no round-<n>.json in %s", attemptDir)
+		return 0, fmt.Errorf("no round-<n>.json in %s", attemptDir)
 	}
 	last := order[len(order)-1]
 	var missing []string
@@ -743,32 +828,52 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 		}
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("missing round(s) in %s: %s", attemptDir, strings.Join(missing, ", "))
+		return 0, fmt.Errorf("missing round(s) in %s: %s", attemptDir, strings.Join(missing, ", "))
 	}
+	return last, nil
+}
 
-	findings, roundKinds, srcs, err := buildFindings(attemptDir, paths, order, kind)
-	if err != nil {
-		return nil, err
+// checkShadowModel is the error of a shadow model without a paired round 1, or the other way
+// round.
+func checkShadowModel(paired bool, shadowModel string) error {
+	if paired && shadowModel == "" {
+		return errors.New("--shadow-model is required: round-1.sources.json exists (round 1 is paired)")
 	}
-	paired := srcs != nil
-	if paired && in.ShadowModel == "" {
-		return nil, errors.New("--shadow-model is required: round-1.sources.json exists (round 1 is paired)")
+	if !paired && shadowModel != "" {
+		return errors.New("--shadow-model belongs only to a paired round 1 (round-1.sources.json is missing)")
 	}
-	if !paired && in.ShadowModel != "" {
-		return nil, errors.New("--shadow-model belongs only to a paired round 1 (round-1.sources.json is missing)")
-	}
+	return nil
+}
+
+// checkDecided returns last_round_open, or the error of a finding without a decision (unless
+// aborted), of a point still open at converged, or of one not accepted at round_limit.
+func checkDecided(findings []finding, kind, outcome string, last int) ([]any, error) {
 	var undecided []string
 	for _, f := range findings {
 		if f.decision == nil {
 			undecided = append(undecided, f.id)
 		}
 	}
-	if len(undecided) > 0 && in.Outcome != "aborted" {
+	if len(undecided) > 0 && outcome != "aborted" {
 		return nil, fmt.Errorf("no decision for %s; at %s every finding has one (one sidecar per round, the last one too)",
-			strings.Join(undecided, ", "), in.Outcome)
+			strings.Join(undecided, ", "), outcome)
 	}
-	lastOpen := []any{}
-	var stillOpen, unaccepted []string
+	lastOpen, stillOpen, unaccepted := lastRoundOpen(findings, kind, last)
+	if outcome == "converged" && len(stillOpen) > 0 {
+		return nil, fmt.Errorf("converged, but %s is still open: a fix after the last round is unreviewed (skill step 8, *Open*)",
+			strings.Join(stillOpen, ", "))
+	}
+	if outcome == "round_limit" && len(unaccepted) > 0 {
+		return nil, fmt.Errorf("round_limit, but %s carries no accepted_open: run 'lighthouse plan-review-record accept-open <ATTEMPT> --doc <DOC>' first",
+			strings.Join(unaccepted, ", "))
+	}
+	return lastOpen, nil
+}
+
+// lastRoundOpen is the BLOCKER and MAJOR findings of round last as last_round_open, with the ids
+// of those still open and of those still open without accepted_open.
+func lastRoundOpen(findings []finding, kind string, last int) (lastOpen []any, stillOpen, unaccepted []string) {
+	lastOpen = []any{}
 	for _, f := range findings {
 		if f.round != last || (f.severity != "BLOCKER" && f.severity != "MAJOR") {
 			continue
@@ -786,19 +891,12 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 			}
 		}
 	}
-	if in.Outcome == "converged" && len(stillOpen) > 0 {
-		return nil, fmt.Errorf("converged, but %s is still open: a fix after the last round is unreviewed (skill step 8, *Open*)",
-			strings.Join(stillOpen, ", "))
-	}
-	if in.Outcome == "round_limit" && len(unaccepted) > 0 {
-		return nil, fmt.Errorf("round_limit, but %s carries no accepted_open: run 'lighthouse plan-review-record accept-open <ATTEMPT> --doc <DOC>' first",
-			strings.Join(unaccepted, ", "))
-	}
+	return lastOpen, stillOpen, unaccepted
+}
 
-	cfg, err := codexConfig(in.CodexHome)
-	if err != nil {
-		return nil, err
-	}
+// recordReviewer is the reviewer object: the given model at fallback, else the model of the
+// Codex config and the Codex version.
+func recordReviewer(in RecordInput, cfg map[string]string, deps Deps) (*orderedjson.Object, error) {
 	reviewer := orderedjson.NewObject()
 	if in.ReviewMode == "fallback" {
 		if in.ReviewerModel == "" {
@@ -807,37 +905,29 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 		reviewer.Set("model", in.ReviewerModel)
 		reviewer.Set("codex_version", nil)
 		reviewer.Set("same_family", true)
-	} else {
-		model := "unknown"
-		if m, ok := cfg["model"]; ok {
-			model = m
-		}
-		reviewer.Set("model", model)
-		var version any
-		if v := deps.CodexVersion(); v != nil {
-			version = *v
-		}
-		reviewer.Set("codex_version", version)
-		reviewer.Set("same_family", in.ReviewMode == "codex_same_family")
+		return reviewer, nil
 	}
+	model := "unknown"
+	if m, ok := cfg["model"]; ok {
+		model = m
+	}
+	reviewer.Set("model", model)
+	var version any
+	if v := deps.CodexVersion(); v != nil {
+		version = *v
+	}
+	reviewer.Set("codex_version", version)
+	reviewer.Set("same_family", in.ReviewMode == "codex_same_family")
+	return reviewer, nil
+}
 
-	skill := in.SkillDir
-	if !filepath.IsAbs(skill) {
-		skill = filepath.Join(in.Repo, skill)
-	}
-	rec := orderedjson.NewObject()
-	rec.Set("schema_version", json.Number(strconv.Itoa(SchemaVersion)))
-	rec.Set("kind", kind)
-	rec.Set("chain_key", chain)
-	rec.Set("attempt", attempt)
-	rec.Set("review_mode", in.ReviewMode)
-	rec.Set(kind, docPath)
-	rec.Set("reviewed_sha", reviewedSHA)
-	rec.Set("final_sha", in.FinalSHA)
+// setDocSums sets the sums of the document at the reviewed and the final commit, and the specs
+// with their sums at the final commit.
+func setDocSums(rec *orderedjson.Object, in RecordInput, kind, docPath, reviewedSHA string) error {
 	for _, h := range []struct{ key, sha string }{{kind + "_sha256_reviewed", reviewedSHA}, {kind + "_sha256_final", in.FinalSHA}} {
 		s, err := blobSum(in.Repo, h.sha, docPath)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		rec.Set(h.key, s)
 	}
@@ -845,7 +935,7 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 	for _, s := range in.Specs {
 		hash, err := blobSum(in.Repo, in.FinalSHA, s)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		o := orderedjson.NewObject()
 		o.Set("path", s)
@@ -853,23 +943,39 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 		specs = append(specs, o)
 	}
 	rec.Set("specs", specs)
-	if in.Issue == nil {
-		rec.Set("issue_spec", nil)
-	} else {
-		o := orderedjson.NewObject()
-		o.Set("issue", json.Number(strconv.Itoa(in.Issue.Number)))
-		o.Set("fetched_at", in.Issue.FetchedAt)
-		o.Set("sha256", in.Issue.Sum)
-		o.Set("file", fmt.Sprintf("issue-%d.md", in.Issue.Number))
-		rec.Set("issue_spec", o)
+	return nil
+}
+
+// issueSpecValue is the issue_spec of the record: nil without an issue.
+func issueSpecValue(issue *Issue) any {
+	if issue == nil {
+		return nil
 	}
-	if in.Trajectory == nil {
-		rec.Set("trajectory", nil)
-	} else {
-		o := orderedjson.NewObject()
-		o.Set("repo", in.Trajectory.Repo)
-		o.Set("issue", json.Number(strconv.Itoa(in.Trajectory.Issue)))
-		rec.Set("trajectory", o)
+	o := orderedjson.NewObject()
+	o.Set("issue", json.Number(strconv.Itoa(issue.Number)))
+	o.Set("fetched_at", issue.FetchedAt)
+	o.Set("sha256", issue.Sum)
+	o.Set("file", fmt.Sprintf("issue-%d.md", issue.Number))
+	return o
+}
+
+// trajectoryValue is the trajectory of the record: nil when unknown.
+func trajectoryValue(trajectory *Trajectory) any {
+	if trajectory == nil {
+		return nil
+	}
+	o := orderedjson.NewObject()
+	o.Set("repo", trajectory.Repo)
+	o.Set("issue", json.Number(strconv.Itoa(trajectory.Issue)))
+	return o
+}
+
+// setSkillSums sets the sums of the prompt and schema files in the skill directory (relative to
+// repo unless absolute); an optional file that is missing is nil.
+func setSkillSums(rec *orderedjson.Object, repo, skillDir string) error {
+	skill := skillDir
+	if !filepath.IsAbs(skill) {
+		skill = filepath.Join(repo, skill)
 	}
 	for _, f := range []struct {
 		key, file string
@@ -887,28 +993,36 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		rec.Set(f.key, Sum(data))
 	}
-	rec.Set("reviewer", reviewer)
+	return nil
+}
+
+// recordLevel is the level of the record: the given one, nil at fallback, else the reasoning
+// effort of the Codex config (nil when it has none).
+func recordLevel(in RecordInput, cfg map[string]string) any {
 	switch {
 	case in.Level != "":
-		rec.Set("level", in.Level)
+		return in.Level
 	case in.ReviewMode == "fallback":
-		rec.Set("level", nil)
+		return nil
 	default:
 		if effort, ok := cfg["model_reasoning_effort"]; ok {
-			rec.Set("level", effort)
-		} else {
-			rec.Set("level", nil)
+			return effort
 		}
+		return nil
 	}
+}
+
+// setAssignment checks the assignment and sets it with whether it was applied.
+func setAssignment(rec *orderedjson.Object, in RecordInput, kind string) error {
 	if err := CheckAssignment(in.Assignment, in.AssignmentApplied); err != nil {
-		return nil, err
+		return err
 	}
 	if err := checkAssignmentKind(in.Assignment, kind); err != nil {
-		return nil, err
+		return err
 	}
 	if in.Assignment == "" || in.Assignment == "standard" {
 		rec.Set("assignment", "standard")
@@ -917,35 +1031,18 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 		rec.Set("assignment", in.Assignment)
 		rec.Set("assignment_applied", *in.AssignmentApplied)
 	}
-	rec.Set("rounds", json.Number(strconv.Itoa(len(order))))
-	kinds := make([]any, len(roundKinds))
-	for i, k := range roundKinds {
-		kinds[i] = k
+	return nil
+}
+
+// shadowValue is the shadow reviewer of a paired round 1: nil when not paired.
+func shadowValue(paired bool, shadowModel string) any {
+	if !paired {
+		return nil
 	}
-	rec.Set("round_kinds", kinds)
-	rec.Set("outcome", in.Outcome)
-	rec.Set("paired", paired)
-	if paired {
-		shadow := orderedjson.NewObject()
-		shadow.Set("model", in.ShadowModel)
-		shadow.Set("same_family", true)
-		rec.Set("shadow", shadow)
-	} else {
-		rec.Set("shadow", nil)
-	}
-	checks, err := budgetChecks(attemptDir)
-	if err != nil {
-		return nil, err
-	}
-	rec.Set("budget_checks", checks)
-	objects := make([]any, len(findings))
-	for i, f := range findings {
-		objects[i] = f.object()
-	}
-	rec.Set("findings", objects)
-	rec.Set("last_round_open", lastOpen)
-	rec.Set("written_at", deps.Now().UTC().Format("2006-01-02T15:04:05")+"+00:00")
-	return rec, nil
+	shadow := orderedjson.NewObject()
+	shadow.Set("model", shadowModel)
+	shadow.Set("same_family", true)
+	return shadow
 }
 
 // rename is os.Rename; a test replaces it to make the last step of Write fail.
