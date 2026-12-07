@@ -159,30 +159,13 @@ func applyAll(root string, plan map[string]*planned, paths []string, apply func(
 }
 
 func execute(o Options) error {
-	if o.CreateLabels && !o.Labels {
-		return errors.New("--create-labels needs --labels")
+	if err := checkInitFlags(o); err != nil {
+		return err
 	}
-	if o.AuditOnUpgrade && !o.Upgrade {
-		return errors.New("--audit needs --upgrade")
-	}
-	root, err := repoRoot(o.Dir)
+	root, m, initialized, err := openRepo(o)
 	if err != nil {
 		return err
 	}
-	m, err := manifest.Read(root)
-	initialized := true
-	if errors.Is(err, fs.ErrNotExist) {
-		initialized = false
-	} else if err != nil {
-		return err
-	}
-	switch {
-	case o.Upgrade && !initialized:
-		return errors.New("this repository is not initialized; run `lighthouse init` first")
-	case !o.Upgrade && initialized:
-		return errors.New("this repository is already initialized; use `lighthouse init --upgrade`")
-	}
-
 	all, err := loadAll(o.Packs, o.Version)
 	if err != nil {
 		return err
@@ -191,98 +174,42 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(chosen))
-	var desired []packs.Unit
-	var reqs []packs.Requirement
-	for _, c := range chosen {
-		names = append(names, c.Name)
-		desired = append(desired, all[c.Name].Units...)
-		reqs = append(reqs, all[c.Name].Requires...)
-	}
+	names, desired, reqs, chosenPacks := collectChosen(all, chosen)
 	reportPacks(o, all, chosen, m, initialized, notes)
-	var chosenPacks []packs.Pack
-	for _, c := range chosen {
-		chosenPacks = append(chosenPacks, all[c.Name])
-	}
 	// A level with the labels flag acts as --labels on a first init or a switch;
 	// --create-labels is never implied.
 	lvFiles := levelFiles(chosenPacks)
 	if !o.Labels && levelSetsLabels(o, root, initialized, lvFiles) {
 		o.Labels = true
 	}
-	var labelsPath string
-	if o.Labels {
-		if labelsPath, err = labelsTarget(root); err != nil {
-			return err
-		}
+	labelsPath, err := labelsPathFor(o, root)
+	if err != nil {
+		return err
 	}
 	direction := wantsDirection(root, o)
 	tables, haveRepo, kind, err := configTables(root, chosenPacks, labelsPath, direction, o.ForgeHosts)
 	if err != nil {
 		return err
 	}
-	lookup := o.Lookup
-	if lookup == nil {
-		lookup = (&goLookup{root: root, tables: tables}).lookup
-	}
-	desired = fillWorkflows(o.Err, placePRTemplate(dropWorkflows(desired, kind), kind), lookup, func(rel string) ([]byte, bool) {
-		if _, listed := m.Lookup(packs.Key{Kind: packs.KindFile, Path: rel}); !listed {
-			return nil, false
-		}
-		b, ok, err := readFile(root, rel)
-		return b, ok && err == nil
-	})
+	lookup := lookupOf(o, root, tables)
+	desired = fillInstalledWorkflows(o, root, m, desired, kind, lookup)
 	resolved, haveLevels, writeLevel, err := resolveLevels(o, root, initialized, lvFiles, desired)
 	if err != nil {
 		return err
 	}
-	if haveLevels {
-		if desired, err = selectUnits(desired, lvFiles, resolved, o.Err); err != nil {
-			return err
-		}
-		desired = filterBlockingUnits(desired, resolved)
+	desired, reqs, err = applyLevels(o, root, lvFiles, desired, reqs, resolved, haveLevels)
+	if err != nil {
+		return err
 	}
-	// Without levels every component is on: the markers are stripped, nothing is dropped.
-	desired = filterBlockUnits(desired, resolved)
-	if haveLevels {
-		now := o.Now
-		if now == nil {
-			now = time.Now
-		}
-		prev, found, err := levels.ReadInstalled(root)
-		if err != nil {
-			return err
-		}
-		if found && switched(prev, found, resolved.Level) {
-			_, _ = fmt.Fprintf(o.Err, "level: switching from %s to %s\n", prev.Level, resolved.Level)
-		}
-		desired = append(desired, componentsUnit(resolved, installedSince(prev, found, resolved.Level, now)))
-	}
-	if haveLevels {
-		reqs = levelRequires(reqs, resolved)
-	}
-	for _, miss := range o.Deps.Check(mergeRequires(forgeRequires(reqs, kind))) {
-		_, _ = fmt.Fprintf(o.Err, "missing dependency: %s (needed by: %s)\n", miss.Tool, strings.Join(miss.NeededBy, ", "))
-	}
+	reportMissingDeps(o, reqs, kind)
 
 	cur, err := current(root, desired, m)
 	if err != nil {
 		return err
 	}
 	changes := reconcile.Plan(desired, m, cur)
-	if !o.Force {
-		var conflicts []reconcile.Change
-		for _, c := range changes {
-			if c.Action == reconcile.Conflict && !keptRetired(c) {
-				conflicts = append(conflicts, c)
-			}
-		}
-		if len(conflicts) > 0 {
-			for _, c := range conflicts {
-				printConflict(o.Out, c)
-			}
-			return fmt.Errorf("refused: %d locally modified unit(s); rerun with --force to overwrite", len(conflicts))
-		}
+	if err := refuseConflicts(o, changes); err != nil {
+		return err
 	}
 
 	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup)}
@@ -290,6 +217,166 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
+	paths := changedPaths(plan)
+	in := bufio.NewReader(o.In)
+	levelLine := ""
+	if haveLevels {
+		levelLine = levelSummary(lvFiles, resolved.Level)
+	}
+	if err := writePlan(o, root, in, plan, paths, lookup, labelsPath, levelLine); err != nil {
+		return err
+	}
+	reportAfterWrite(o, root, lookup, desired, plan)
+	runAudit(o, root, initialized, len(paths))
+	if o.Labels {
+		syncLabels(o, root)
+	}
+	return offerHost(o, in)
+}
+
+// checkInitFlags rejects the flag combinations that make no sense.
+func checkInitFlags(o Options) error {
+	if o.CreateLabels && !o.Labels {
+		return errors.New("--create-labels needs --labels")
+	}
+	if o.AuditOnUpgrade && !o.Upgrade {
+		return errors.New("--audit needs --upgrade")
+	}
+	return nil
+}
+
+// openRepo finds the repository root and its manifest, and checks that init or --upgrade
+// fits the state of the repository.
+func openRepo(o Options) (root string, m manifest.Manifest, initialized bool, err error) {
+	root, err = repoRoot(o.Dir)
+	if err != nil {
+		return "", m, false, err
+	}
+	m, err = manifest.Read(root)
+	initialized = true
+	if errors.Is(err, fs.ErrNotExist) {
+		initialized = false
+	} else if err != nil {
+		return "", m, false, err
+	}
+	switch {
+	case o.Upgrade && !initialized:
+		return "", m, false, errors.New("this repository is not initialized; run `lighthouse init` first")
+	case !o.Upgrade && initialized:
+		return "", m, false, errors.New("this repository is already initialized; use `lighthouse init --upgrade`")
+	}
+	return root, m, initialized, nil
+}
+
+// collectChosen gathers the names, units, requirements and packs of the chosen packages.
+func collectChosen(all map[string]packs.Pack, chosen []choice) (names []string, desired []packs.Unit, reqs []packs.Requirement, chosenPacks []packs.Pack) {
+	names = make([]string, 0, len(chosen))
+	for _, c := range chosen {
+		names = append(names, c.Name)
+		desired = append(desired, all[c.Name].Units...)
+		reqs = append(reqs, all[c.Name].Requires...)
+	}
+	for _, c := range chosen {
+		chosenPacks = append(chosenPacks, all[c.Name])
+	}
+	return names, desired, reqs, chosenPacks
+}
+
+// labelsPathFor is the labels file of this run, "" without --labels.
+func labelsPathFor(o Options, root string) (string, error) {
+	if !o.Labels {
+		return "", nil
+	}
+	return labelsTarget(root)
+}
+
+// fillInstalledWorkflows drops the units of the other forge, places the PR template and
+// fills the workflow placeholders, keeping the installed copy of a unit the manifest lists.
+func fillInstalledWorkflows(o Options, root string, m manifest.Manifest, desired []packs.Unit, kind string, lookup packs.Lookup) []packs.Unit {
+	return fillWorkflows(o.Err, placePRTemplate(dropWorkflows(desired, kind), kind), lookup, func(rel string) ([]byte, bool) {
+		if _, listed := m.Lookup(packs.Key{Kind: packs.KindFile, Path: rel}); !listed {
+			return nil, false
+		}
+		b, ok, err := readFile(root, rel)
+		return b, ok && err == nil
+	})
+}
+
+// applyLevels narrows the units and requirements to the resolved level, and notes a switch.
+// Without levels every component is on: the markers are stripped, nothing is dropped.
+func applyLevels(o Options, root string, lvFiles map[string]levels.File, desired []packs.Unit, reqs []packs.Requirement, resolved levels.Resolved, haveLevels bool) ([]packs.Unit, []packs.Requirement, error) {
+	var err error
+	if haveLevels {
+		if desired, err = selectUnits(desired, lvFiles, resolved, o.Err); err != nil {
+			return nil, nil, err
+		}
+		desired = filterBlockingUnits(desired, resolved)
+	}
+	desired = filterBlockUnits(desired, resolved)
+	if !haveLevels {
+		return desired, reqs, nil
+	}
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
+	prev, found, err := levels.ReadInstalled(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	if found && switched(prev, found, resolved.Level) {
+		_, _ = fmt.Fprintf(o.Err, "level: switching from %s to %s\n", prev.Level, resolved.Level)
+	}
+	desired = append(desired, componentsUnit(resolved, installedSince(prev, found, resolved.Level, now)))
+	return desired, levelRequires(reqs, resolved), nil
+}
+
+// reportMissingDeps names every tool the chosen packages need that is not installed.
+func reportMissingDeps(o Options, reqs []packs.Requirement, kind string) {
+	for _, miss := range o.Deps.Check(mergeRequires(forgeRequires(reqs, kind))) {
+		_, _ = fmt.Fprintf(o.Err, "missing dependency: %s (needed by: %s)\n", miss.Tool, strings.Join(miss.NeededBy, ", "))
+	}
+}
+
+// lookupOf is the config lookup of the run: o.Lookup, else the proposed lighthouse.toml.
+func lookupOf(o Options, root string, tables []projectconfig.Table) packs.Lookup {
+	if o.Lookup != nil {
+		return o.Lookup
+	}
+	return (&goLookup{root: root, tables: tables}).lookup
+}
+
+// runAudit runs the audit after a first init that wrote files, or after --upgrade --audit.
+func runAudit(o Options, root string, initialized bool, written int) {
+	if o.Audit != nil && (!initialized && written > 0 || o.Upgrade && o.AuditOnUpgrade) {
+		_, _ = fmt.Fprintln(o.Out)
+		o.Audit(root, o.Out, o.Err)
+	}
+}
+
+// refuseConflicts prints every locally modified unit and refuses when there is one; --force
+// overwrites them instead.
+func refuseConflicts(o Options, changes []reconcile.Change) error {
+	if o.Force {
+		return nil
+	}
+	var conflicts []reconcile.Change
+	for _, c := range changes {
+		if c.Action == reconcile.Conflict && !keptRetired(c) {
+			conflicts = append(conflicts, c)
+		}
+	}
+	if len(conflicts) == 0 {
+		return nil
+	}
+	for _, c := range conflicts {
+		printConflict(o.Out, c)
+	}
+	return fmt.Errorf("refused: %d locally modified unit(s); rerun with --force to overwrite", len(conflicts))
+}
+
+// changedPaths are the paths of the plan that change, sorted.
+func changedPaths(plan map[string]*planned) []string {
 	paths := make([]string, 0, len(plan))
 	for p, pl := range plan {
 		if pl.changes() {
@@ -297,29 +384,39 @@ func execute(o Options) error {
 		}
 	}
 	sort.Strings(paths)
-	in := bufio.NewReader(o.In)
+	return paths
+}
+
+// writePlan shows the plan and, after the confirmation, writes it. levelLine is the level
+// summary to print after a write, "" without levels.
+func writePlan(o Options, root string, in *bufio.Reader, plan map[string]*planned, paths []string, lookup packs.Lookup, labelsPath, levelLine string) error {
 	if len(paths) == 0 {
 		_, _ = fmt.Fprintln(o.Out, "No changes.")
 		reportBudget(o, plan, lookup)
-	} else {
-		showDiffs(o, plan, paths)
-		reportBudget(o, plan, lookup)
-		if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
-			// --create-labels is the approval for the labels, not for this diff: a declined diff
-			// still creates the labels of a taxonomy that is already on disk.
-			if _, onDisk, err := readFile(root, labelsPath); o.CreateLabels && onDisk && err == nil {
-				syncLabels(o, root)
-			}
-			return errDeclined
-		}
-		if err := applyAll(root, plan, paths, apply); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintf(o.Out, "Wrote %d file(s).\n", len(paths))
-		if haveLevels {
-			_, _ = fmt.Fprintln(o.Out, levelSummary(lvFiles, resolved.Level))
-		}
+		return nil
 	}
+	showDiffs(o, plan, paths)
+	reportBudget(o, plan, lookup)
+	if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
+		// --create-labels is the approval for the labels, not for this diff: a declined diff
+		// still creates the labels of a taxonomy that is already on disk.
+		if _, onDisk, err := readFile(root, labelsPath); o.CreateLabels && onDisk && err == nil {
+			syncLabels(o, root)
+		}
+		return errDeclined
+	}
+	if err := applyAll(root, plan, paths, apply); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(o.Out, "Wrote %d file(s).\n", len(paths))
+	if levelLine != "" {
+		_, _ = fmt.Fprintln(o.Out, levelLine)
+	}
+	return nil
+}
+
+// reportAfterWrite prints the warnings and notes that follow a run, written or not.
+func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned) {
 	warnSyncFolder(o.Err, root, lookup)
 	warnMissingScripts(o.Err, root)
 	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
@@ -334,14 +431,6 @@ func execute(o Options) error {
 	if o.LintCheck != nil {
 		o.LintCheck(root, o.Out, o.Err)
 	}
-	if o.Audit != nil && (!initialized && len(paths) > 0 || o.Upgrade && o.AuditOnUpgrade) {
-		_, _ = fmt.Fprintln(o.Out)
-		o.Audit(root, o.Out, o.Err)
-	}
-	if o.Labels {
-		syncLabels(o, root)
-	}
-	return offerHost(o, in)
 }
 
 // syncLabels synchronises the taxonomy with the forge; a failure is a warning, never an error.
