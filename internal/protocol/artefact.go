@@ -130,6 +130,23 @@ func ParseArtefactMeta(body string) (ArtefactMeta, bool) {
 	if !ok {
 		return ArtefactMeta{}, false
 	}
+	data := currentFieldNames(raw)
+	for _, name := range artefactFields {
+		if _, present := data.Get(name); !present {
+			return ArtefactMeta{}, false
+		}
+	}
+	m, ok := typedArtefactFields(data)
+	if !ok {
+		return ArtefactMeta{}, false
+	}
+	m.Extra = unknownFields(data)
+	return m, true
+}
+
+// currentFieldNames returns raw with every legacy key renamed to its current name, in the order of
+// raw. A legacy key and its current name collapse into one: the last value wins, at the first place.
+func currentFieldNames(raw *orderedjson.Object) *orderedjson.Object {
 	data := orderedjson.NewObject()
 	for _, key := range raw.Keys() {
 		value, _ := raw.Get(key)
@@ -139,29 +156,30 @@ func ParseArtefactMeta(body string) (ArtefactMeta, bool) {
 		}
 		data.Set(name, value)
 	}
-	for _, name := range artefactFields {
-		if _, present := data.Get(name); !present {
-			return ArtefactMeta{}, false
-		}
-	}
+	return data
+}
+
+// typedArtefactFields reads the eight fixed fields of data, which holds all of them, into an
+// ArtefactMeta without Extra. False when one has the wrong type or an invalid value.
+func typedArtefactFields(data *orderedjson.Object) (ArtefactMeta, bool) {
 	str := func(name string) (string, bool) {
 		v, _ := data.Get(name)
 		s, ok := v.(string)
 		return s, ok
 	}
+	num := func(name string) (int, bool) {
+		v, _ := data.Get(name)
+		return positive(v)
+	}
 	var m ArtefactMeta
-	var kindOK, fileOK, commitOK, hashOK bool
+	var kindOK, fileOK, commitOK, hashOK, versionOK, partOK, partsOK bool
 	m.Kind, kindOK = str("kind")
 	m.File, fileOK = str("file")
 	m.Commit, commitOK = str("commit")
 	m.Hash, hashOK = str("hash")
-	version, _ := data.Get("version")
-	part, _ := data.Get("part")
-	parts, _ := data.Get("parts")
-	var versionOK, partOK, partsOK bool
-	m.Version, versionOK = positive(version)
-	m.Part, partOK = positive(part)
-	m.Parts, partsOK = positive(parts)
+	m.Version, versionOK = num("version")
+	m.Part, partOK = num("part")
+	m.Parts, partsOK = num("parts")
 	replaces, _ := data.Get("replaces")
 	replacesOK := replaces == nil
 	if s, isString := replaces.(string); isString {
@@ -170,19 +188,23 @@ func ParseArtefactMeta(body string) (ArtefactMeta, bool) {
 	valid := kindOK && contains(ArtefactKinds, m.Kind) && versionOK && partOK && partsOK &&
 		m.Part <= m.Parts && fileOK && commitOK && artefactSHA.MatchString(m.Commit) &&
 		hashOK && artefactHash.MatchString(m.Hash) && replacesOK
-	if !valid {
-		return ArtefactMeta{}, false
-	}
+	return m, valid
+}
+
+// unknownFields returns the fields of data that are not fixed ones, in their order; nil for none.
+func unknownFields(data *orderedjson.Object) *orderedjson.Object {
+	var extra *orderedjson.Object
 	for _, key := range data.Keys() {
-		if !contains(artefactFields, key) {
-			if m.Extra == nil {
-				m.Extra = orderedjson.NewObject()
-			}
-			value, _ := data.Get(key)
-			m.Extra.Set(key, value)
+		if contains(artefactFields, key) {
+			continue
 		}
+		if extra == nil {
+			extra = orderedjson.NewObject()
+		}
+		value, _ := data.Get(key)
+		extra.Set(key, value)
 	}
-	return m, true
+	return extra
 }
 
 // metaJSON is `json.dumps(data, ensure_ascii=False, separators=(",", ":"))` of the metadata.
