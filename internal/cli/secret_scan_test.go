@@ -159,6 +159,11 @@ func TestSecretScanPrePushCeilingHitIsCouldNotCheck(t *testing.T) {
 
 func TestSecretScanPrePushFindingBlocksWithLabels(t *testing.T) {
 	repo := ckRepo(t)
+	// The hook runs in the resolved cwd; a TMPDIR behind a symlink differs from repo.
+	resolved, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
 	sha := prePushCommit(t, repo)
 	var got []string
 	deps := fakePrePushDeps(t, func(argv []string) (checkpointscan.Run, error) {
@@ -176,7 +181,7 @@ func TestSecretScanPrePushFindingBlocksWithLabels(t *testing.T) {
 	if code != 10 || errOut != want {
 		t.Errorf("code %d, stderr %q; want 10 and %q", code, errOut, want)
 	}
-	if len(got) < 4 || got[0] != "/fake/gitleaks" || got[1] != "git" || got[2] != repo || got[3] != "--log-opts="+sha+" --not --remotes=ckpt" {
+	if len(got) < 4 || got[0] != "/fake/gitleaks" || got[1] != "git" || got[2] != resolved || got[3] != "--log-opts="+sha+" --not --remotes=ckpt" {
 		t.Errorf("argv %q", got)
 	}
 }
