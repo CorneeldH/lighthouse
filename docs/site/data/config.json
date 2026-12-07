@@ -518,6 +518,14 @@
               ]
             },
             {
+              "key": "paths.architecture",
+              "level": "advanced",
+              "required": "no",
+              "about": "The folder with the architecture docs, one per area and one for the system; only the lighthouse binary checks it for now.",
+              "example": "docs/architecture",
+              "readers": []
+            },
+            {
               "key": "paths.history",
               "level": "advanced",
               "required": "no",
