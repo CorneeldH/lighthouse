@@ -85,6 +85,22 @@ export function isUphill(run: Run | undefined): boolean {
   return run !== undefined && UPHILL_PHASES.has(run.phase)
 }
 
+// Tarjan: pops the component rooted at v off the stack and labels each member with id.
+function popComponent(
+  stack: number[],
+  onStack: boolean[],
+  comp: number[],
+  v: number,
+  id: number,
+): void {
+  let w: number
+  do {
+    w = stack.pop() as number
+    onStack[w] = false
+    comp[w] = id
+  } while (w !== v)
+}
+
 // Iterative Tarjan: returns the component index per node index.
 function scc(n: number, adj: number[][]): { comp: number[]; count: number } {
   const index = new Array<number>(n).fill(-1)
@@ -113,31 +129,22 @@ function scc(n: number, adj: number[][]): { comp: number[]; count: number } {
         } else if (onStack[w]) {
           low[v] = Math.min(low[v], index[w])
         }
-      } else {
-        work.pop()
-        if (work.length > 0) {
-          const p = work[work.length - 1][0]
-          low[p] = Math.min(low[p], low[v])
-        }
-        if (low[v] === index[v]) {
-          let w: number
-          do {
-            w = stack.pop() as number
-            onStack[w] = false
-            comp[w] = count
-          } while (w !== v)
-          count++
-        }
+        continue
       }
+      work.pop()
+      if (work.length > 0) {
+        const p = work[work.length - 1][0]
+        low[p] = Math.min(low[p], low[v])
+      }
+      if (low[v] === index[v]) popComponent(stack, onStack, comp, v, count++)
     }
   }
   return { comp, count }
 }
 
-export function buildGraph(repos: Repo[], runs: Run[]): Graph {
-  const nodes = new Map<NodeKey, GNode>()
-  const edges: Graph['edges'] = []
-  const blank = (key: NodeKey, repo: string, number: number): GNode => ({
+// An external placeholder node; issueNode overrides the fields of an issue in view.
+function blankNode(key: NodeKey, repo: string, number: number): GNode {
+  return {
     key,
     repo,
     number,
@@ -157,62 +164,76 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
     prioWeight: 0,
     cycle: false,
     component: 0,
-  })
+  }
+}
 
+// Who works on the issue: a live run or Controller status is the controller, In progress a person.
+function runnerOf(run: Run | undefined, issue: Issue): GNode['runner'] {
+  if (run !== undefined || issue.status === 'Controller') return 'controller'
+  if (issue.status === 'In progress') return 'interactive'
+  return null
+}
+
+// The node of one issue in view, its phase fields (depth, waiting, ...) still blank.
+function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
+  const run = liveRun(runs, repo.slug, issue.number)
+  const { state, blocked } = issueState(issue, runs, repo.slug)
+  // `active` = the issue is being worked on, whatever its final status (needs_hands and
+  // needs_mind can hold for an issue with a live run).
+  const active =
+    run !== undefined || issue.status === 'In progress' || issue.status === 'Controller'
+  const key = keyOf(repo.slug, issue.number)
+  return {
+    ...blankNode(key, repo.slug, issue.number),
+    title: issue.title,
+    url: issue.url,
+    milestone: issue.milestone ?? null,
+    external: false,
+    active,
+    runner: runnerOf(run, issue),
+    state,
+    blocked,
+    uphill: active && isUphill(run),
+    factor: issue.factor,
+    prioWeight: issue.prio_weight,
+  }
+}
+
+// One node per issue in view, in repo and issue order.
+function makeNodes(repos: Repo[], runs: Run[]): Map<NodeKey, GNode> {
+  const nodes = new Map<NodeKey, GNode>()
   for (const repo of repos) {
     for (const issue of repo.issues ?? []) {
-      const run = liveRun(runs, repo.slug, issue.number)
-      const { state, blocked } = issueState(issue, runs, repo.slug)
-      // `active` = the issue is being worked on, whatever its final status (needs_hands and
-      // needs_mind can hold for an issue with a live run).
-      const active =
-        run !== undefined || issue.status === 'In progress' || issue.status === 'Controller'
-      const key = keyOf(repo.slug, issue.number)
-      nodes.set(key, {
-        ...blank(key, repo.slug, issue.number),
-        title: issue.title,
-        url: issue.url,
-        milestone: issue.milestone ?? null,
-        external: false,
-        active,
-        runner:
-          run !== undefined || issue.status === 'Controller'
-            ? 'controller'
-            : issue.status === 'In progress'
-              ? 'interactive'
-              : null,
-        state,
-        blocked,
-        uphill: active && isUphill(run),
-        factor: issue.factor,
-        prioWeight: issue.prio_weight,
-      })
+      const node = issueNode(repo, issue, runs)
+      nodes.set(node.key, node)
     }
   }
+  return nodes
+}
+
+// The blocker edges; a blocker outside the view gets a blank node appended to `nodes`.
+function linkEdges(repos: Repo[], nodes: Map<NodeKey, GNode>): Graph['edges'] {
+  const edges: Graph['edges'] = []
   for (const repo of repos) {
     for (const issue of repo.issues ?? []) {
       const to = keyOf(repo.slug, issue.number)
       for (const b of issue.blocked_by ?? []) {
         const from = keyOf(b.repo, b.issue)
-        if (!nodes.has(from)) nodes.set(from, blank(from, b.repo, b.issue))
+        if (!nodes.has(from)) nodes.set(from, blankNode(from, b.repo, b.issue))
         edges.push({ from, to })
       }
     }
   }
+  return edges
+}
 
-  const keys = [...nodes.keys()]
-  const idx = new Map(keys.map((k, i) => [k, i]))
-  const n = keys.length
-  const adj: number[][] = keys.map(() => [])
-  for (const e of edges) (adj[idx.get(e.from) as number]).push(idx.get(e.to) as number)
-
-  const { comp, count } = scc(n, adj)
-  const size = new Array<number>(count).fill(0)
-  comp.forEach((c) => size[c]++)
-  const selfLoop = new Set<number>()
-  for (const e of edges) if (e.from === e.to) selfLoop.add(comp[idx.get(e.from) as number])
-
-  // Condensed DAG
+// Condensed DAG: the distinct edges between components, with the in-degree per component.
+function condense(
+  n: number,
+  adj: number[][],
+  comp: number[],
+  count: number,
+): { cadj: Array<Set<number>>; indeg: number[] } {
   const cadj: Array<Set<number>> = Array.from({ length: count }, () => new Set<number>())
   const indeg = new Array<number>(count).fill(0)
   for (let v = 0; v < n; v++) {
@@ -223,6 +244,15 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
       }
     }
   }
+  return { cadj, indeg }
+}
+
+// Longest path depth per component (Kahn); consumes `indeg` and returns the topological order.
+function computeDepth(
+  count: number,
+  cadj: Array<Set<number>>,
+  indeg: number[],
+): { depth: number[]; queue: number[] } {
   const depth = new Array<number>(count).fill(0)
   const queue: number[] = []
   indeg.forEach((d, c) => d === 0 && queue.push(c))
@@ -233,11 +263,12 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
       if (--indeg[d] === 0) queue.push(d)
     }
   }
+  return { depth, queue }
+}
 
-  // Waiting: distinct nodes in downstream components, own component excluded.
-  // O(C*(C+E)), computed once per fetch.
-  const members: number[][] = Array.from({ length: count }, () => [])
-  comp.forEach((c, v) => members[c].push(v))
+// Waiting: distinct nodes in downstream components, own component excluded.
+// O(C*(C+E)), computed once per fetch.
+function computeWaiting(count: number, cadj: Array<Set<number>>, members: number[][]): number[] {
   const waiting = new Array<number>(count).fill(0)
   for (let c = 0; c < count; c++) {
     const seen = new Set<number>([c])
@@ -252,9 +283,17 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
     }
     waiting[c] = total
   }
+  return waiting
+}
 
-  // Weight: longest distance per downstream component over the condensed DAG, relaxed in
-  // topological order (`queue`); weight = sum of members * 2^(dist-1). O(C*(C+E)), once per fetch.
+// Weight: longest distance per downstream component over the condensed DAG, relaxed in
+// topological order (`queue`); weight = sum of members * 2^(dist-1). O(C*(C+E)), once per fetch.
+function computeWeight(
+  count: number,
+  cadj: Array<Set<number>>,
+  members: number[][],
+  queue: number[],
+): number[] {
   const weight = new Array<number>(count).fill(0)
   const dist = new Array<number>(count)
   for (let c = 0; c < count; c++) {
@@ -269,6 +308,32 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
     }
     weight[c] = total
   }
+  return weight
+}
+
+export function buildGraph(repos: Repo[], runs: Run[]): Graph {
+  const nodes = makeNodes(repos, runs)
+  const edges = linkEdges(repos, nodes)
+
+  const keys = [...nodes.keys()]
+  const idx = new Map(keys.map((k, i) => [k, i]))
+  const n = keys.length
+  const adj: number[][] = keys.map(() => [])
+  for (const e of edges) (adj[idx.get(e.from) as number]).push(idx.get(e.to) as number)
+
+  const { comp, count } = scc(n, adj)
+  const size = new Array<number>(count).fill(0)
+  comp.forEach((c) => size[c]++)
+  const selfLoop = new Set<number>()
+  for (const e of edges) if (e.from === e.to) selfLoop.add(comp[idx.get(e.from) as number])
+
+  const { cadj, indeg } = condense(n, adj, comp, count)
+  const { depth, queue } = computeDepth(count, cadj, indeg)
+
+  const members: number[][] = Array.from({ length: count }, () => [])
+  comp.forEach((c, v) => members[c].push(v))
+  const waiting = computeWaiting(count, cadj, members)
+  const weight = computeWeight(count, cadj, members, queue)
 
   keys.forEach((k, i) => {
     const node = nodes.get(k) as GNode
