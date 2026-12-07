@@ -650,6 +650,31 @@ en = "Undecided since"
 nl = "Scan van"
 en = "Scan of"
 
+# Architecture docs
+[arch_what_it_does]
+nl = "Wat het doet"
+en = "What it does"
+
+[arch_main_flows]
+nl = "Hoofdstromen"
+en = "Main flows"
+
+[arch_invariants]
+nl = "Invarianten"
+en = "Invariants"
+
+[arch_start_reading]
+nl = "Waar je begint met lezen"
+en = "Where to start reading"
+
+[arch_rejected]
+nl = "Afgewezen aanpakken"
+en = "Rejected approaches"
+
+[arch_pitfalls]
+nl = "Bekende valkuilen"
+en = "Known pitfalls"
+
 # Prompt en detail van een fix-pr-start en een Teruggegeven (#623)
 [prompt_cause]
 nl = "Oorzaak"
