@@ -1,7 +1,10 @@
 package initcmd
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,6 +18,14 @@ const dependencyReviewPath = ".github/workflows/lighthouse-dependency-review.yml
 
 // securityValues are the valid values of security.github, in the order of the default.
 var securityValues = []string{"dependabot", "dependency-review", "codeql"}
+
+// securityValueError is an unknown value in security.github: an error of init, unlike a
+// lighthouse.toml that cannot be read.
+type securityValueError struct{ value string }
+
+func (e *securityValueError) Error() string {
+	return fmt.Sprintf("security.github: unknown value %q; valid values are %s", e.value, strings.Join(securityValues, ", "))
+}
 
 // securityChoices reads security.github through lookup and validates it.
 func securityChoices(lookup packs.Lookup) ([]string, error) {
@@ -32,7 +43,7 @@ func securityChoices(lookup packs.Lookup) ([]string, error) {
 			valid = valid || c == s
 		}
 		if !valid {
-			return nil, fmt.Errorf("security.github: unknown value %q; valid values are %s", c, strings.Join(securityValues, ", "))
+			return nil, &securityValueError{value: c}
 		}
 	}
 	return choices, nil
@@ -241,4 +252,97 @@ func applySecurityUnit(desired []packs.Unit, p unitPolicy, old func(rel string) 
 		}
 	}
 	return out
+}
+
+// securityRun is what readSecurity found: the decision, and the forge to set its settings with
+// (nil when there is none).
+type securityRun struct {
+	decision securityDecision
+	forge    forge.Forge
+}
+
+// readSecurity validates security.github, reads the security state through o.SecurityForge
+// when the forge is GitHub and something is chosen, decides, and writes the notes to o.Err.
+// Only an unknown value in security.github is an error; a lookup that fails is a passing problem,
+// as for fillWorkflows: nothing is read or proposed, and an installed unit stays.
+func readSecurity(o Options, root, kind, repo string, names []string, lookup packs.Lookup) (securityRun, error) {
+	var run securityRun
+	choices, err := securityChoices(lookup)
+	var valueErr *securityValueError
+	if errors.As(err, &valueErr) {
+		return run, err
+	}
+	if err != nil {
+		run.decision = securityDecision{Unit: unitKeep, Notes: []string{fmt.Sprintf("security: security.github not readable (%v); nothing proposed", err)}}
+		_, _ = fmt.Fprintln(o.Err, run.decision.Notes[0])
+		return run, nil
+	}
+	var st *forge.SecurityState
+	var readErr error
+	if kind == "github" && len(choices) > 0 && repo != "" && o.SecurityForge != nil {
+		run.forge = o.SecurityForge(root, repo)
+	}
+	if run.forge != nil {
+		s, err := run.forge.Security(context.Background())
+		if err != nil {
+			readErr = err
+		} else {
+			st = &s
+		}
+	}
+	run.decision = decideSecurity(kind, choices, names, repo, st, readErr, readWorkflows(root))
+	for _, n := range run.decision.Notes {
+		_, _ = fmt.Fprintln(o.Err, n)
+	}
+	return run, nil
+}
+
+// printSecurityBlock shows the settings init sets after approval; nothing when there are none.
+func printSecurityBlock(w io.Writer, settings []securitySetting) {
+	if len(settings) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(w, "GitHub security settings (set after approval):")
+	for _, s := range settings {
+		_, _ = fmt.Fprintf(w, "+ %s\n", s.Line)
+	}
+}
+
+// applySecurity sets settings through f, in order, and returns how many it set. Under --yes it
+// sets none: only a y a person types sets them. A failed write is a warning with the command
+// that sets it by hand, never fatal; after a failed alerts write, security updates is skipped,
+// since it needs alerts.
+func applySecurity(o Options, f forge.Forge, settings []securitySetting) int {
+	if len(settings) == 0 {
+		return 0
+	}
+	if o.Yes {
+		_, _ = fmt.Fprintln(o.Err, "security: settings not set under --yes; run lighthouse init interactively")
+		return 0
+	}
+	set := 0
+	alertsFailed := false
+	for _, s := range settings {
+		label, _, _ := strings.Cut(s.Line, ":")
+		reason := ""
+		switch {
+		case f == nil:
+			reason = "no forge"
+		case s.Request.Feature == forge.FeatureSecurityUpdates && alertsFailed:
+			reason = "needs Dependabot alerts"
+		default:
+			if err := f.EnableSecurity(context.Background(), s.Request); err != nil {
+				reason = err.Error()
+			}
+		}
+		if reason != "" {
+			if s.Request.Feature == forge.FeatureAlerts {
+				alertsFailed = true
+			}
+			_, _ = fmt.Fprintf(o.Err, "warning: security: %s not set (%s); run: %s\n", label, reason, s.Command)
+			continue
+		}
+		set++
+	}
+	return set
 }

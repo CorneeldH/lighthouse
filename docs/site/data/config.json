@@ -163,6 +163,7 @@
                 "internal/cli/pushworkflows.go",
                 "internal/cli/reviewindex.go",
                 "internal/cli/worktreeaudit.go",
+                "internal/initcmd/initcmd.go",
                 "internal/issuestate/cmd.go",
                 "internal/labels/labels.go",
                 "internal/postartefact/postartefact.go",

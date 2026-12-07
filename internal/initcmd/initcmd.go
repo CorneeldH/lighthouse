@@ -70,6 +70,7 @@ type Options struct {
 	Direction           bool                                                      // --direction: seed the missing direction documents and their [paths] keys
 	SyncLabels          func(root string, create bool, out, errw io.Writer) error // nil means labels.Sync with the forge of LabelForge
 	LabelForge          func(root string) forge.Forge                             // opens the forge of the labels; nil, or a nil result, means labels are printed, not created
+	SecurityForge       func(root, repo string) forge.Forge                       // opens the forge of repo (owner/name) for the security settings; nil, or a nil result, means no forge
 	Level               string                                                    // --level: the level to set; "" means lighthouse.toml, else strict (light on a first init)
 	Now                 func() time.Time                                          // nil means time.Now
 	AddPacks, DropPacks []string                                                  // --pack and --no-pack (plan M0 (c), design choice 6)
@@ -217,7 +218,7 @@ func execute(o Options) error {
 		}
 	}
 	direction := wantsDirection(root, o)
-	tables, haveRepo, kind, err := configTables(root, chosenPacks, labelsPath, direction, o.ForgeHosts)
+	tables, haveRepo, kind, repo, err := configTables(root, chosenPacks, labelsPath, direction, o.ForgeHosts)
 	if err != nil {
 		return err
 	}
@@ -225,13 +226,19 @@ func execute(o Options) error {
 	if lookup == nil {
 		lookup = (&goLookup{root: root, tables: tables}).lookup
 	}
-	desired = fillWorkflows(o.Err, dropWorkflows(desired, kind), lookup, func(rel string) ([]byte, bool) {
+	installed := func(rel string) ([]byte, bool) {
 		if _, listed := m.Lookup(packs.Key{Kind: packs.KindFile, Path: rel}); !listed {
 			return nil, false
 		}
 		b, ok, err := readFile(root, rel)
 		return b, ok && err == nil
-	})
+	}
+	sec, err := readSecurity(o, root, kind, repo, names, lookup)
+	if err != nil {
+		return err
+	}
+	desired = fillWorkflows(o.Err, dropWorkflows(desired, kind), lookup, installed)
+	desired = applySecurityUnit(desired, sec.decision.Unit, installed)
 	resolved, haveLevels, writeLevel, err := resolveLevels(o, root, initialized, lvFiles, desired)
 	if err != nil {
 		return err
@@ -298,21 +305,28 @@ func execute(o Options) error {
 	}
 	sort.Strings(paths)
 	in := bufio.NewReader(o.In)
-	if len(paths) == 0 {
+	settings := sec.decision.Settings
+	if len(paths) == 0 && len(settings) == 0 {
 		_, _ = fmt.Fprintln(o.Out, "No changes.")
 		reportBudget(o, plan, lookup)
 	} else {
 		showDiffs(o, plan, paths)
 		reportBudget(o, plan, lookup)
+		printSecurityBlock(o.Out, settings)
 		if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
 			return errDeclined
 		}
-		if err := applyAll(root, plan, paths, apply); err != nil {
-			return err
+		if len(paths) > 0 {
+			if err := applyAll(root, plan, paths, apply); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(o.Out, "Wrote %d file(s).\n", len(paths))
+			if haveLevels {
+				_, _ = fmt.Fprintln(o.Out, levelSummary(lvFiles, resolved.Level))
+			}
 		}
-		_, _ = fmt.Fprintf(o.Out, "Wrote %d file(s).\n", len(paths))
-		if haveLevels {
-			_, _ = fmt.Fprintln(o.Out, levelSummary(lvFiles, resolved.Level))
+		if set := applySecurity(o, sec.forge, settings); set > 0 {
+			_, _ = fmt.Fprintf(o.Out, "Set %d setting(s).\n", set)
 		}
 	}
 	warnSyncFolder(o.Err, root, lookup)
@@ -770,6 +784,7 @@ func projectLanguage(root string) string {
 type existingForge struct {
 	Forge struct {
 		Kind string `toml:"kind"`
+		Repo string `toml:"repo"`
 		Host string `toml:"host"`
 	} `toml:"forge"`
 }
@@ -779,8 +794,9 @@ type existingForge struct {
 // non-empty labelsPath adds the label tables, with that path in [paths] labels; direction adds
 // the [paths] keys of the direction documents. A GitLab
 // host is known from extraHosts or from forge.host of an existing lighthouse.toml. kind
-// is the existing [forge] kind, else the kind of the remote, else "".
-func configTables(root string, chosen []packs.Pack, labelsPath string, direction bool, extraHosts []string) ([]projectconfig.Table, bool, string, error) {
+// is the existing [forge] kind, else the kind of the remote, else "". repo is the existing
+// [forge] repo, else the repo of the remote, else "".
+func configTables(root string, chosen []packs.Pack, labelsPath string, direction bool, extraHosts []string) ([]projectconfig.Table, bool, string, string, error) {
 	var ex existingForge
 	if b, err := os.ReadFile(filepath.Join(root, configPath)); err == nil {
 		if _, err := toml.Decode(string(b), &ex); err != nil {
@@ -814,8 +830,12 @@ func configTables(root string, chosen []packs.Pack, labelsPath string, direction
 	if kind == "" {
 		kind = forge.Kind
 	}
+	repo := ex.Forge.Repo
+	if repo == "" && haveRepo {
+		repo = forge.Repo
+	}
 	tables, err := mergeTables(core, chosen)
-	return tables, haveRepo, kind, err
+	return tables, haveRepo, kind, repo, err
 }
 
 // mergeTables joins core and the fragments of chosen per table name, in order. A key

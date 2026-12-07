@@ -149,6 +149,11 @@ func TestDecideSecurity(t *testing.T) {
 			notes: []string{privateNote},
 		},
 		{
+			name: "unexpected visibility", kind: "github", choices: allChoices,
+			st: &forge.SecurityState{Visibility: "weird", Admin: true}, unit: unitKeep,
+			notes: []string{`security: visibility not readable (unexpected visibility "weird"); nothing proposed`},
+		},
+		{
 			name: "read failed", kind: "github", choices: allChoices, readErr: errors.New("HTTP 502"),
 			unit:  unitKeep,
 			notes: []string{"security: visibility not readable (HTTP 502); nothing proposed"},
