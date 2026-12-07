@@ -17,6 +17,7 @@
 - Foutmelding krijgt `role="alert"` en de destructive-styling van `priorities/PrioritiesTab.tsx:160` (`text-sm font-medium text-destructive`).
 - Geen element met `role="region"` + `id` toevoegen en de volgorde in `App.test.tsx:23` niet wijzigen.
 - `web/src/api/` is gegenereerd: niet aanraken.
+- Voorbereiding (eenmalig, vóór Taak 1): `web/node_modules` ontbreekt in een verse worktree. Activeer de Node-versie uit `web/.nvmrc` (`web/README.md:6-14`) en draai `cd web && npm ci`; zonder dat falen `npx vitest` en `npm run lint` met `not found`.
 - Voor elke commit: `cd web && npm run lint && npm run typecheck && npm test` en `lighthouse imports check`.
 
 ## Review Focus
@@ -35,17 +36,18 @@
 - Test: `web/src/components/TabErrorBoundary.test.tsx`
 
 **Interfaces:**
-- Produceert: `export class TabErrorBoundary extends Component<{ children: ReactNode }, { error: unknown }>`; named export, geen default. `state.error` is `null` zolang er niets misging; `static getDerivedStateFromError(error: unknown)` zet de fout.
+- Produceert: `export class TabErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; error: unknown }>`; named export, geen default. State is `{ hasError: boolean; error: unknown }`; `hasError` is `false` zolang er niets misging; `static getDerivedStateFromError(error: unknown)` zet `hasError: true` en de fout (zo valt `throw null` niet samen met "geen fout").
 
 - [ ] **Stap 1: schrijf de falende tests** in `TabErrorBoundary.test.tsx` (afterEach: `cleanup()` en `vi.restoreAllMocks()`; `vi.spyOn(console, 'error').mockImplementation(() => {})` in `beforeEach`). Hulpcomponent `Bomb({ message })` die `throw new Error(message)` gooit.
   - `it('shows the error message with a reload hint when a child throws')`: render `<TabErrorBoundary><Bomb message="kapot" /></TabErrorBoundary>`; verwacht `getByRole('alert')` met tekst die `kapot` bevat, `reload` (case-insensitive) en `console`.
   - `it('renders children untouched when nothing throws')`: render met `<p>ok</p>`; `getByText('ok')`, `queryByRole('alert')` is `null`.
   - `it('shows a readable message for a non-Error throw')`: kind gooit de string `'tekst'`; alert bevat `tekst`.
+  - `it('shows a readable message for throw null')`: kind gooit `null`; alert aanwezig (geen leeg scherm).
   - `it('retries after remount')`: render `<TabErrorBoundary key="a"><Bomb/></TabErrorBoundary>`, `rerender` met `key="b"` en een niet-gooiend kind; alert is weg, kind zichtbaar.
 
 - [ ] **Stap 2: draai ze, verwacht falen**: `cd web && npx vitest run src/components/TabErrorBoundary.test.tsx` → FAIL (module bestaat niet).
 
-- [ ] **Stap 3: implementeer `TabErrorBoundary`** met `static getDerivedStateFromError(error: unknown): { error: unknown }`, en `render()` die bij `state.error !== null` een `<div role="alert" className="text-sm font-medium text-destructive">` toont. Inhoud: de foutmelding (`error instanceof Error ? error.message : String(error)`), plus de zin "Reload the page to try again. See the browser console for the stack trace." Zonder fout: `this.props.children`. Gebruik `error: null` als initiële state. Geen `componentDidCatch` nodig: React logt zelf naar `console.error`.
+- [ ] **Stap 3: implementeer `TabErrorBoundary`** met `static getDerivedStateFromError(error: unknown): { hasError: true; error: unknown }`, en `render()` die bij `state.hasError` een `<div role="alert" className="text-sm font-medium text-destructive">` toont. Inhoud: de foutmelding (`error instanceof Error ? error.message : String(error)`), plus de zin "Reload the page to try again. See the browser console for the stack trace." Zonder fout: `this.props.children`. Gebruik `{ hasError: false, error: null }` als initiële state. Geen `componentDidCatch` nodig: React logt zelf naar `console.error`.
 
 - [ ] **Stap 4: draai ze, verwacht slagen**: zelfde commando → PASS.
 
@@ -63,9 +65,9 @@
 **Interfaces:**
 - Verbruikt: `TabErrorBoundary` uit taak 1.
 
-- [ ] **Stap 1: schrijf de falende test** in `App.test.tsx`. Mock `@/components/priorities/PrioritiesTab` met `vi.mock` zodat `PrioritiesTab` een gooiende component is (`throw new Error('priorities kapot')`); `vi.mock` is gehoist, dus gebruik een factory die de throw in de component zelf doet. Stub `console.error`. De mock werkt voor het hele bestand; laat hem daarom alleen gooien wanneer een module-variabele `let prioritiesBroken = false` aan staat (`vi.hoisted` voor die variabele), zodat bestaande tests onveranderd blijven.
+- [ ] **Stap 1: schrijf de falende test** in `App.test.tsx`. Mock `@/components/priorities/PrioritiesTab` met `vi.mock` zodat `PrioritiesTab` een gooiende component is (`throw new Error('priorities kapot')`); `vi.mock` is gehoist, dus gebruik een factory die de throw in de component zelf doet. Stub `console.error`. Hergebruik het patroon van de bestaande App-tests (`App.test.tsx:15-35`): `vi.stubGlobal('fetch', …)` met een nooit-resolvende promise en `QueryClientProvider` met `newQueryClient()`; zonder provider gooit `Header` meteen, zonder fetch-stub renderen Header/Panel eigen `role="alert"`-elementen. Laat de niet-gooiende mock een marker renderen (bijv. `<p>priorities ok</p>`). De mock werkt voor het hele bestand; laat hem daarom alleen gooien wanneer een module-variabele `let prioritiesBroken = false` aan staat (`vi.hoisted` voor die variabele), zodat bestaande tests onveranderd blijven.
   - `it('keeps the tab bar and other tabs when one tab throws')`: zet `prioritiesBroken = true`, `window.location.hash = '#priorities'`, render App. Verwacht: `getByRole('alert')` bevat `priorities kapot`; `getByRole('tab', { name: 'Telemetry' })` (controleer rol/naam tegen `Tabs.tsx`) is aanwezig; `fireEvent.click` op de Telemetry-tab toont de heading `Telemetry` en geen alert.
-  - `it('retries the tab after switching away and back')`: zelfde start; klik Telemetry, zet `prioritiesBroken = false`, klik Priorities; geen alert meer. Reset hash en `prioritiesBroken` in `afterEach`.
+  - `it('retries the tab after switching away and back')`: zelfde start; klik Telemetry, zet `prioritiesBroken = false`, klik Priorities; geen alert meer én de marker `priorities ok` is zichtbaar. Reset hash en `prioritiesBroken` in `afterEach`.
 
 - [ ] **Stap 2: draai, verwacht falen**: `cd web && npx vitest run src/App.test.tsx` → de nieuwe tests FAIL (geen alert; root unmount).
 
