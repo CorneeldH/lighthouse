@@ -126,6 +126,9 @@ Wat wel telt:
 - Go: alle `.go`-bestanden die git volgt, plus nieuwe `.go`-bestanden die git niet negeert (ook
   zonder `git add`), ook testcode en bestanden achter een build-tag.
 - Go: niet een pad met een segment `testdata`, `node_modules` of `vendor`.
+- Go: niet gegenereerde code met de standaardkop (`// Code generated … DO NOT EDIT.` vóór de
+  `package`-regel), net als bij golangci-lint. Zo'n kop is het Go-equivalent van de
+  `globalIgnores` hierboven: hij staat zichtbaar in het bestand en dus in de review.
 
 ## Node: eslint en de plugin
 
