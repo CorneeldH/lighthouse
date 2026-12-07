@@ -107,5 +107,5 @@
 
 - [ ] **Stap 1:** schrijf het fragment in het Engels.
 - [ ] **Stap 2:** volledige meting op de vier packages: geen van de vier tabelfuncties gemeld; alleen de drie #667-treffers uit Task 0 blijven over. `go test -race ./internal/scheduled/... ./internal/protocol/... ./internal/nodeserve/... ./internal/kpi/... ./internal/postartefact/... ./internal/dispatch/...` en `lighthouse imports check`.
-- [ ] **Stap 3:** `git diff origin/main --stat` bevat geen `.golangci.yml`; `git diff origin/main | grep -nE '^\+.*(//nolint|//go:build|// \+build)'` geeft niets; in `kpi` en `protocol` alleen `classify_test.go`, `artefact.go` en het nieuwe `artefact_extra_order_test.go`.
+- [ ] **Stap 3:** `git diff origin/main --stat` bevat geen `.golangci.yml`; `git diff origin/main -- '*.go' | grep -nE '^\+.*(//nolint|//go:build|// \+build)'` geeft niets; in `kpi` en `protocol` alleen `classify_test.go`, `artefact.go` en het nieuwe `artefact_extra_order_test.go`.
 - [ ] **Stap 4:** commit: `docs(changelog): fragment voor #738`.
