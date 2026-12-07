@@ -250,6 +250,13 @@ sha256 = "1280a3664d47b07023fb86647d8ac5c2b325dc736a8f6e669b9dd35fbb8a5841"
 
 [[unit]]
 kind = "file"
+path = ".claude/hooks/lighthouse/node-complexity-gate.sh"
+package = "node"
+version = "dev"
+sha256 = "160167b7fe6de6a0927aa64300253561a953b43d0f3a72d95b93a730147f40bc"
+
+[[unit]]
+kind = "file"
 path = ".claude/hooks/lighthouse/node-imports-gate.sh"
 package = "node"
 version = "dev"
@@ -461,6 +468,14 @@ id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/go-lint-gate.sh"
 package = "go"
 version = "dev"
 sha256 = "c1cf2dc8a27d1d896da557fda731bb616c01fd0afe3f31e0d8042a1bf6b6385a"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
+id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/node-complexity-gate.sh"
+package = "node"
+version = "dev"
+sha256 = "ad96ec521fafa8e218a1c35df219ca0fbbbfe21311e1100ac80a29a2a63323aa"
 
 [[unit]]
 kind = "hook"

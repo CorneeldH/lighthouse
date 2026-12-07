@@ -58,7 +58,8 @@ type canaryCase struct {
 
 // complexityGates are the two gates and the directory of their fixtures.
 var complexityGates = map[string]string{
-	"go": "internal/complexity/testdata/go-complexity-gate",
+	"go":   "internal/complexity/testdata/go-complexity-gate",
+	"node": "internal/complexity/testdata/node-complexity-gate",
 }
 
 var blockingRulesRe = regexp.MustCompile(`(?m)^BLOCKING_RULES="([^"]*)"$`)

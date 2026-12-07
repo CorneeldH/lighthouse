@@ -140,12 +140,13 @@ func TestLanguagePacks(t *testing.T) {
 		{
 			name: "node",
 			files: []string{
+				".claude/hooks/lighthouse/node-complexity-gate.sh",
 				".claude/hooks/lighthouse/node-imports-gate.sh",
 			},
 			detect: true,
 			tools:  "node,npm,npx",
 			blocks: 1,
-			hooks:  1,
+			hooks:  2,
 		},
 		{
 			name: "python",

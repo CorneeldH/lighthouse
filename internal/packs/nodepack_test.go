@@ -8,11 +8,11 @@ import (
 	"github.com/CorneeldH/lighthouse/pack"
 )
 
-// Classification: fails when the node pack loses its imports gate (the Stop hook, its command
-// or its timeout), the line in its instruction block that names `lighthouse imports check`, or
-// the requirement that names npx for that command. TestLanguagePacks counts the units; this
-// pins what they say.
-func TestNodePackImportsGate(t *testing.T) {
+// Classification: fails when the node pack loses one of its two Stop hooks (the imports gate or
+// the complexity gate: the Stop event, the command or the timeout), the line in its instruction
+// block that names `lighthouse imports check`, or the requirement that names npx for the two
+// commands. TestLanguagePacks counts the units; this pins what they say.
+func TestNodePackStopGates(t *testing.T) {
 	sub, err := fs.Sub(pack.Files, "node")
 	if err != nil {
 		t.Fatal(err)
@@ -31,17 +31,11 @@ func TestNodePackImportsGate(t *testing.T) {
 			block = string(u.Content)
 		}
 	}
-	if len(hooks) != 1 {
-		t.Fatalf("%d hooks, want 1", len(hooks))
+	if len(hooks) != 2 {
+		t.Fatalf("%d hooks, want 2", len(hooks))
 	}
-	content := string(hooks[0].Content)
-	if hooks[0].Hook == nil || hooks[0].Hook.Event != "Stop" {
-		t.Errorf("registration %+v, want the Stop event", hooks[0].Hook)
-	}
-	for _, want := range []string{"node-imports-gate.sh", `"timeout":120`} {
-		if !strings.Contains(content, want) {
-			t.Errorf("hook entry lacks %q:\n%s", want, content)
-		}
+	for _, script := range []string{"node-imports-gate.sh", "node-complexity-gate.sh"} {
+		assertStopHook(t, hooks, script)
 	}
 	if !strings.Contains(block, "lighthouse imports check") {
 		t.Errorf("the instruction block does not name `lighthouse imports check`:\n%s", block)
@@ -52,7 +46,26 @@ func TestNodePackImportsGate(t *testing.T) {
 			npx = r.NeededBy
 		}
 	}
-	if strings.Join(npx, ",") != "lighthouse imports check" {
-		t.Errorf("npx is needed by %v, want [lighthouse imports check]", npx)
+	if got := strings.Join(npx, ","); got != "lighthouse imports check,lighthouse complexity check" {
+		t.Errorf("npx is needed by %v, want [lighthouse imports check lighthouse complexity check]", npx)
 	}
+}
+
+// assertStopHook fails unless one hook unit registers script on the Stop event with a timeout of 120.
+func assertStopHook(t *testing.T, hooks []Unit, script string) {
+	t.Helper()
+	for _, h := range hooks {
+		content := string(h.Content)
+		if !strings.Contains(content, script) {
+			continue
+		}
+		if h.Hook == nil || h.Hook.Event != "Stop" {
+			t.Errorf("%s: registration %+v, want the Stop event", script, h.Hook)
+		}
+		if !strings.Contains(content, `"timeout":120`) {
+			t.Errorf("%s: hook entry lacks a timeout of 120:\n%s", script, content)
+		}
+		return
+	}
+	t.Errorf("no hook unit registers %s", script)
 }

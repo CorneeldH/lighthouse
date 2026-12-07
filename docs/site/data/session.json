@@ -950,6 +950,34 @@
       "without": "A Go function above the complexity limit is found only later, in CI.",
       "status": "works",
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/go/hooks/go-complexity-gate.sh"
+    },
+    {
+      "id": "node-complexity-gate",
+      "phase": "stop",
+      "row": 17,
+      "kind": "hook",
+      "trigger": "event",
+      "events": [
+        "Stop"
+      ],
+      "matcher": "",
+      "command": "node-complexity-gate.sh",
+      "effects": [
+        "blocks",
+        "warns"
+      ],
+      "label": "node-complexity-gate",
+      "what": "Runs `lighthouse complexity check --lang node` at the end of a turn that touched Node, to catch a function above the complexity limit or a rise of the counter in complexity-baseline.toml.",
+      "how": [
+        "It checks only a checkout in which the turn touched a JavaScript or TypeScript file, package.json or an eslint config, and then measures every Node root in it with eslint and eslint-plugin-sonarjs.",
+        "A finding (hard-cyclomatic, hard-cognitive or counter-rise) blocks with exit 2 and sends it back to the model; eslint-disable comments have no effect.",
+        "While the usage alarm is up, it says `not checked` and exits 0; it has no opt-out key and is off on the light level.",
+        "When it cannot check (no node_modules, exit 3, no finding line, a lighthouse too old to know `complexity`), it exits 0 with a systemMessage `node-complexity-gate: COULD NOT CHECK`."
+      ],
+      "when": "At the end of each turn.",
+      "without": "A JavaScript or TypeScript function above the complexity limit is found only later, in CI.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/node/hooks/node-complexity-gate.sh"
     }
   ],
   "handoffs": [],
@@ -973,7 +1001,8 @@
         "python-imports-gate",
         "go-imports-gate",
         "node-imports-gate",
-        "go-complexity-gate"
+        "go-complexity-gate",
+        "node-complexity-gate"
       ]
     },
     {

@@ -161,16 +161,19 @@ zitten in het lighthouse-binary. Ze zijn gepind in `go.mod`.
 
 ## De Stop-hooks
 
-Het pack `go` heeft de Stop-hook `go-complexity-gate`. Hij draait `lighthouse complexity check --lang
-go` aan het einde van een beurt, zodat de sessie een te complexe functie nog met de context oplost.
+Het pack `go` heeft de Stop-hook `go-complexity-gate`, het pack `node` de Stop-hook
+`node-complexity-gate`. Ze draaien `lighthouse complexity check --lang go` of `--lang node` aan het
+einde van een beurt, zodat de sessie een te complexe functie nog met de context oplost.
 
-- Hij meet alleen een checkout waarin de beurt een `.go`-bestand of `go.mod` raakte. Die checkout
-  meet hij helemaal: de teller telt over de hele repo.
+- Een hook meet alleen een checkout waarin de beurt een pad van zijn taal raakte: voor `go` een
+  `.go`-bestand of `go.mod`, voor `node` een JavaScript- of TypeScript-bestand, `package.json` of een
+  `eslint.config.*`. Die checkout meet hij helemaal, voor `node` elke Node-root erin: de teller telt
+  over de hele repo.
 - Een bevinding (`hard-cyclomatic`, `hard-cognitive` of `counter-rise`) blokkeert met exit 2 en gaat
   terug naar het model.
-- Kan hij niet meten, dan meldt hij `COULD NOT CHECK` als `systemMessage` en eindigt hij met exit 0.
+- Kan een hook niet meten, dan meldt hij `COULD NOT CHECK` als `systemMessage` en eindigt hij met exit 0.
   Zolang het usage-alarm staat, meldt hij `not checked`.
-- Er is geen sleutel om hem uit te zetten. Op het level `light` staat hij uit, net als `go-lint-gate`.
+- Er is geen sleutel om ze uit te zetten. Op het level `light` staan ze uit, net als `go-lint-gate`.
 
 ## De CI-stap voor een adopter
 

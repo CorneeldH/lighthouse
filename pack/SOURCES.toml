@@ -412,6 +412,10 @@ path = "pack/node/hooks/node-imports-gate.sh"
 new = true
 
 [[file]]
+path = "pack/node/hooks/node-complexity-gate.sh"
+new = true
+
+[[file]]
 path = "pack/node/hooks/hooks.json"
 new = true
 
