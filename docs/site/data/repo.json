@@ -134,6 +134,16 @@
       "force": false
     },
     {
+      "id": "gitignore",
+      "place": ".gitignore",
+      "label": ".gitignore",
+      "dir": "root",
+      "kind": "config",
+      "act": "edits",
+      "upgrade": "the worktree root appended when git does not ignore it yet, your lines stay",
+      "force": false
+    },
+    {
       "id": "components",
       "place": ".lighthouse/components.toml",
       "label": "components.toml",
@@ -151,6 +161,16 @@
       "kind": "config",
       "act": "adds",
       "upgrade": "left alone once it exists; only with --labels",
+      "force": false
+    },
+    {
+      "id": "gitleaks",
+      "place": ".gitleaks.toml",
+      "label": ".gitleaks.toml",
+      "dir": "root",
+      "kind": "config",
+      "act": "adds",
+      "upgrade": "left alone once it exists; only when secret-scan is on",
       "force": false
     },
     {

@@ -200,36 +200,48 @@ func TestForwardFixLine(t *testing.T) {
 }
 
 func TestCommentShape(t *testing.T) {
+	for name, o := range allRows() {
+		t.Run(name, func(t *testing.T) { checkCommentShapeRow(t, name, o) })
+	}
+	checkCommentShapeDesign(t)
+	checkCommentShapeStop(t)
+	checkCommentShapeInvariant(t)
+	checkCommentShapeFreeText(t)
+}
+
+// checkCommentShapeRow checks the shape every row's comment shares: the head line, no forbidden
+// lines, the fix line and a single <sub> and marker.
+func checkCommentShapeRow(t *testing.T, name string, o Outcome) {
+	t.Helper()
 	fixForwarded := protocol.Heading("triage_fix_forwarded", "nl")
 	fixForwardedNow := protocol.Heading("triage_fix_forwarded_now", "nl")
 	fixOther := protocol.Heading("triage_fix_other", "nl")
-	for name, o := range allRows() {
-		t.Run(name, func(t *testing.T) {
-			lines := strings.Split(o.Comment, "\n")
-			if !strings.HasPrefix(lines[1], "**Triage** · #7 ") {
-				t.Errorf("line 2 = %q", lines[1])
-			}
-			for _, l := range lines {
-				if strings.HasPrefix(l, "```") || strings.HasPrefix(l, "🤖") {
-					t.Errorf("forbidden line %q", l)
-				}
-			}
-			fix := fixOther
-			switch {
-			case name == "forwardnow":
-				fix = fixForwardedNow
-			case o.Row == RowForward:
-				fix = fixForwarded
-			}
-			if last := lines[len(lines)-1]; last != "<sub>"+fix+"</sub>" {
-				t.Errorf("last line = %q", last)
-			}
-			if strings.Count(o.Comment, "<sub>") != 1 || strings.Count(o.Comment, "<!--") != 1 {
-				t.Errorf("model text leaked <sub> or <!--:\n%s", o.Comment)
-			}
-		})
+	lines := strings.Split(o.Comment, "\n")
+	if !strings.HasPrefix(lines[1], "**Triage** · #7 ") {
+		t.Errorf("line 2 = %q", lines[1])
 	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "```") || strings.HasPrefix(l, "🤖") {
+			t.Errorf("forbidden line %q", l)
+		}
+	}
+	fix := fixOther
+	switch {
+	case name == "forwardnow":
+		fix = fixForwardedNow
+	case o.Row == RowForward:
+		fix = fixForwarded
+	}
+	if last := lines[len(lines)-1]; last != "<sub>"+fix+"</sub>" {
+		t.Errorf("last line = %q", last)
+	}
+	if strings.Count(o.Comment, "<sub>") != 1 || strings.Count(o.Comment, "<!--") != 1 {
+		t.Errorf("model text leaked <sub> or <!--:\n%s", o.Comment)
+	}
+}
 
+func checkCommentShapeDesign(t *testing.T) {
+	t.Helper()
 	design := allRows()["design"].Comment
 	for _, want := range []string{
 		"**Ontwerpvragen**",
@@ -246,7 +258,10 @@ func TestCommentShape(t *testing.T) {
 	if n := strings.Count(design, "*(aanbevolen)*"); n != 2 {
 		t.Errorf("recommended count = %d, want one per question", n)
 	}
+}
 
+func checkCommentShapeStop(t *testing.T) {
+	t.Helper()
 	stop0 := allRows()["stop0"]
 	for _, want := range []string{"#114", "3-blocked-issue", protocol.Heading("triage_stop_expires", "nl"), protocol.Heading("triage_stop_note", "nl")} {
 		if !strings.Contains(stop0.Comment, want) {
@@ -256,12 +271,20 @@ func TestCommentShape(t *testing.T) {
 	if c := allRows()["stop1"].Comment; strings.Contains(c, protocol.Heading("triage_stop_expires", "nl")) {
 		t.Errorf("gate 1 has no stop to expire:\n%s", c)
 	}
+}
+
+func checkCommentShapeInvariant(t *testing.T) {
+	t.Helper()
 	inv := allRows()["invariant"].Comment
 	for _, want := range []string{"geen label met prefix `area:`", "meer dan één label met prefix `loc:`: loc:a, loc:b", "meer dan één blokkadelabel: 3-needs-hands, 3-blocked-issue", "Er is niets aangepast"} {
 		if !strings.Contains(inv, want) {
 			t.Errorf("invariant lacks %q:\n%s", want, inv)
 		}
 	}
+}
+
+func checkCommentShapeFreeText(t *testing.T) {
+	t.Helper()
 	if c := allRows()["duplicate"].Comment; !strings.Contains(c, "Mogelijk dubbel van #3: zelfde &lt;!-- titel &lt;/sub>") {
 		t.Errorf("duplicate:\n%s", c)
 	}

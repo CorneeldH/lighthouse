@@ -50,21 +50,12 @@ func RecordRecovery(ctx context.Context, db *sql.DB, r RecoveryRecord) (id int64
 			return 0, false, err
 		}
 		if !isNew {
-			var status string
-			if err := tx.QueryRowContext(ctx, `SELECT status FROM recoveries WHERE id = ?`, id).Scan(&status); err != nil {
-				return 0, false, fmt.Errorf("telemetry: read recovery %d: %w", id, err)
+			open, err := refreshOpenRecovery(ctx, tx, r, id)
+			if err != nil {
+				return 0, false, err
 			}
-			if RecoveryStatus(status) != RecoveryOpen {
+			if !open {
 				return id, false, nil
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE recoveries SET status = ?, merged_at = ?, window_end = ?,
-				fixpr_rounds = ?, recorded_at = ? WHERE id = ?`,
-				string(r.Status), stamp(r.MergedAt), stamp(r.MergedAt.Add(RecoveryWindow)), r.FixPRRounds,
-				stamp(r.RecordedAt), id); err != nil {
-				return 0, false, fmt.Errorf("telemetry: update recovery: %w", err)
-			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM recovery_items WHERE recovery_id = ?`, id); err != nil {
-				return 0, false, fmt.Errorf("telemetry: clear recovery items: %w", err)
 			}
 		}
 		for _, it := range r.Items {
@@ -75,6 +66,29 @@ func RecordRecovery(ctx context.Context, db *sql.DB, r RecoveryRecord) (id int64
 		}
 		return id, isNew, nil
 	})
+}
+
+// refreshOpenRecovery updates the stored recovery id and clears its items
+// when its status is still open. It reports false, changing nothing, for a
+// recovery that is already recovered or none.
+func refreshOpenRecovery(ctx context.Context, tx *sql.Tx, r RecoveryRecord, id int64) (bool, error) {
+	var status string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM recoveries WHERE id = ?`, id).Scan(&status); err != nil {
+		return false, fmt.Errorf("telemetry: read recovery %d: %w", id, err)
+	}
+	if RecoveryStatus(status) != RecoveryOpen {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE recoveries SET status = ?, merged_at = ?, window_end = ?,
+		fixpr_rounds = ?, recorded_at = ? WHERE id = ?`,
+		string(r.Status), stamp(r.MergedAt), stamp(r.MergedAt.Add(RecoveryWindow)), r.FixPRRounds,
+		stamp(r.RecordedAt), id); err != nil {
+		return false, fmt.Errorf("telemetry: update recovery: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM recovery_items WHERE recovery_id = ?`, id); err != nil {
+		return false, fmt.Errorf("telemetry: clear recovery items: %w", err)
+	}
+	return true, nil
 }
 
 // CountFixPRRounds counts dispatcher runs of trigger fixpr for pr that started

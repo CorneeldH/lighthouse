@@ -317,6 +317,17 @@ func TestGitSendsMergedHeadAndDecodes(t *testing.T) {
 	}
 }
 
+func TestNodeClientStandOldServe(t *testing.T) {
+	n := newFakeNode(t)
+	n.mux.HandleFunc("GET "+nodeapi.PathGit, func(w http.ResponseWriter, _ *http.Request) {
+		writeNode(w, http.StatusOK, map[string]bool{"dirty": true, "unpushed": false})
+	})
+	got, err := n.client(t).Stand(context.Background(), randomID(t))
+	if err != nil || got.Measured || !got.Dirty {
+		t.Errorf("Stand = %+v, %v; want not measured", got, err)
+	}
+}
+
 func TestPermission404IsNil(t *testing.T) {
 	n := newFakeNode(t)
 	sess := randomID(t)

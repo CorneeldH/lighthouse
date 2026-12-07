@@ -305,6 +305,7 @@ export interface Issue {
   number: number;
   open_question: boolean;
   prio_weight: number;
+  question_need: string;
   status: string;
   title: string;
   url: string;
@@ -343,6 +344,7 @@ export interface Milestone {
 
 export interface Question {
   answer_url: string;
+  need: string;
   number: number;
   question: string;
   repo: string;

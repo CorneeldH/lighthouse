@@ -399,6 +399,12 @@ func planning(t *testing.T, f Fixture) {
 	if err != nil {
 		t.Fatalf("Planning: %v", err)
 	}
+	planningCheckIssues(t, f, got)
+	planningCheckMilestones(t, f, got)
+}
+
+func planningCheckIssues(t *testing.T, f Fixture, got forge.Planning) {
+	t.Helper()
 	if len(got.Issues) != 2 || got.Issues[0].Number != 1 || got.Issues[1].Number != 2 {
 		t.Fatalf("Planning.Issues = %+v, want the open #1 and #2", got.Issues)
 	}
@@ -410,6 +416,10 @@ func planning(t *testing.T, f Fixture) {
 	if ms := got.Issues[0].Milestone; ms == nil || ms.Title != "M3" || ms.State != "open" {
 		t.Errorf("Issues[0].Milestone = %+v, want M3 open", ms)
 	}
+}
+
+func planningCheckMilestones(t *testing.T, f Fixture, got forge.Planning) {
+	t.Helper()
 	if len(got.Milestones) != 2 {
 		t.Fatalf("Planning.Milestones = %+v, want M3 and the empty M9", got.Milestones)
 	}
@@ -713,7 +723,6 @@ func once[K comparable](t *testing.T, what string, got []K, want []K) {
 // that is on no GitHub board; each subtest adds only records the others do not list. BranchPRs is
 // left out: more than 20 PRs on a branch is an error there, not a page.
 func pagination(t *testing.T, f Fixture) {
-	ctx := t.Context()
 	open := make([]int, 0, page)
 	for n := 1; n <= page; n++ {
 		f.AddIssue(t, openIssue(n))
@@ -721,130 +730,151 @@ func pagination(t *testing.T, f Fixture) {
 	}
 	f.AddIssue(t, closedIssue(500, nil, time.Now().Add(-time.Hour)))
 
-	t.Run("OpenIssues", func(t *testing.T) {
-		got, err := f.Forge().OpenIssues(ctx)
-		if err != nil {
-			t.Fatalf("OpenIssues: %v", err)
+	t.Run("OpenIssues", func(t *testing.T) { paginationOpenIssues(t, f, open) })
+	t.Run("ClosedInMilestone", func(t *testing.T) { paginationClosedInMilestone(t, f) })
+	t.Run("Comments", func(t *testing.T) { paginationComments(t, f) })
+	t.Run("Acknowledgers", func(t *testing.T) { paginationAcknowledgers(t, f) })
+	t.Run("BlockedBy", func(t *testing.T) { paginationBlockedBy(t, f) })
+	t.Run("OpenPRs", func(t *testing.T) { paginationOpenPRs(t, f) })
+	t.Run("BoardItems", func(t *testing.T) { paginationBoardItems(t, f, open) })
+}
+
+func paginationOpenIssues(t *testing.T, f Fixture, open []int) {
+	t.Helper()
+	got, err := f.Forge().OpenIssues(t.Context())
+	if err != nil {
+		t.Fatalf("OpenIssues: %v", err)
+	}
+	var nums []int
+	for _, is := range got {
+		nums = append(nums, is.Number)
+	}
+	once(t, "OpenIssues", nums, open)
+}
+
+func paginationClosedInMilestone(t *testing.T, f Fixture) {
+	t.Helper()
+	m := forge.Milestone{Number: 9, Title: "M9", State: "open"}
+	closedAt := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	var want []int
+	for n := 201; n < 201+page; n++ {
+		f.AddIssue(t, closedIssue(n, &m, closedAt))
+		want = append(want, n)
+	}
+	got, err := f.Forge().ClosedInMilestone(t.Context(), m, closedAt.Add(-24*time.Hour))
+	if err != nil {
+		t.Fatalf("ClosedInMilestone: %v", err)
+	}
+	var nums []int
+	for _, is := range got {
+		nums = append(nums, is.Number)
+	}
+	once(t, "ClosedInMilestone", nums, want)
+}
+
+func paginationComments(t *testing.T, f Fixture) {
+	t.Helper()
+	var want []int64
+	for i := range page {
+		want = append(want, f.AddComment(t, 1, "ann", fmt.Sprintf("comment %d", i)))
+	}
+	got, err := f.Forge().Comments(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("Comments(1): %v", err)
+	}
+	var ids []int64
+	for _, c := range got {
+		ids = append(ids, c.ID)
+	}
+	once(t, "Comments", ids, want)
+}
+
+func paginationAcknowledgers(t *testing.T, f Fixture) {
+	t.Helper()
+	id := f.AddComment(t, 2, "ann", "acknowledge me")
+	var want []string
+	for i := range page {
+		l := fmt.Sprintf("user%03d", i)
+		f.AddAcknowledgement(t, 2, id, l)
+		want = append(want, l)
+	}
+	got, err := f.Forge().Acknowledgers(t.Context(), 2, id)
+	if err != nil {
+		t.Fatalf("Acknowledgers: %v", err)
+	}
+	once(t, "Acknowledgers", got, want)
+}
+
+func paginationBlockedBy(t *testing.T, f Fixture) {
+	t.Helper()
+	// Issue 500 is on no board: a board read of blockers stops at a few.
+	var want []int
+	for n := 1001; n < 1001+page; n++ {
+		f.AddBlocker(t, 500, forge.Blocker{Repo: "o/other", Issue: n, State: "CLOSED"})
+		want = append(want, n)
+	}
+	got, err := f.Forge().BlockedBy(t.Context(), 500)
+	if err != nil {
+		t.Fatalf("BlockedBy(500): %v", err)
+	}
+	var nums []int
+	for _, b := range got {
+		nums = append(nums, b.Issue)
+	}
+	once(t, "BlockedBy", nums, want)
+}
+
+func paginationOpenPRs(t *testing.T, f Fixture) {
+	t.Helper()
+	var want []int
+	for n := 2001; n < 2001+page; n++ {
+		f.AddOpenPR(t, forge.OpenPR{Number: n, Title: fmt.Sprintf("PR %d", n), HeadRef: fmt.Sprintf("fix-%d", n)})
+		want = append(want, n)
+	}
+	got, err := f.Forge().OpenPRs(t.Context())
+	if err != nil {
+		t.Fatalf("OpenPRs: %v", err)
+	}
+	var nums []int
+	for _, p := range got {
+		nums = append(nums, p.Number)
+	}
+	once(t, "OpenPRs", nums, want)
+}
+
+func paginationBoardItems(t *testing.T, f Fixture, open []int) {
+	t.Helper()
+	for _, n := range open {
+		f.PutOnBoard(t, n, "To do", "P2")
+	}
+	got, err := f.Forge().BoardItems(t.Context())
+	if err != nil {
+		t.Fatalf("BoardItems: %v", err)
+	}
+	// The open issues are listed once each. A forge that lists closed issues too (GitLab:
+	// the closed issues the other subtests add, within its window) lists each once, as
+	// CLOSED; any other forge lists none.
+	var nums []int
+	closed := map[int]int{}
+	for _, it := range got {
+		switch it.IssueState {
+		case "OPEN":
+			nums = append(nums, it.Issue)
+		case "CLOSED":
+			closed[it.Issue]++
+		default:
+			t.Errorf("BoardItems lists issue %d as %q, want OPEN or CLOSED", it.Issue, it.IssueState)
 		}
-		var nums []int
-		for _, is := range got {
-			nums = append(nums, is.Number)
+	}
+	once(t, "BoardItems", nums, open)
+	if len(closed) > 0 && !f.ListsClosedIssues() {
+		t.Errorf("BoardItems lists closed issues %v, want only the open issues on the board", closed)
+	}
+	for n, c := range closed {
+		if c > 1 {
+			t.Errorf("BoardItems lists closed issue %d %d times, want once", n, c)
 		}
-		once(t, "OpenIssues", nums, open)
-	})
-	t.Run("ClosedInMilestone", func(t *testing.T) {
-		m := forge.Milestone{Number: 9, Title: "M9", State: "open"}
-		closedAt := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
-		var want []int
-		for n := 201; n < 201+page; n++ {
-			f.AddIssue(t, closedIssue(n, &m, closedAt))
-			want = append(want, n)
-		}
-		got, err := f.Forge().ClosedInMilestone(ctx, m, closedAt.Add(-24*time.Hour))
-		if err != nil {
-			t.Fatalf("ClosedInMilestone: %v", err)
-		}
-		var nums []int
-		for _, is := range got {
-			nums = append(nums, is.Number)
-		}
-		once(t, "ClosedInMilestone", nums, want)
-	})
-	t.Run("Comments", func(t *testing.T) {
-		var want []int64
-		for i := range page {
-			want = append(want, f.AddComment(t, 1, "ann", fmt.Sprintf("comment %d", i)))
-		}
-		got, err := f.Forge().Comments(ctx, 1)
-		if err != nil {
-			t.Fatalf("Comments(1): %v", err)
-		}
-		var ids []int64
-		for _, c := range got {
-			ids = append(ids, c.ID)
-		}
-		once(t, "Comments", ids, want)
-	})
-	t.Run("Acknowledgers", func(t *testing.T) {
-		id := f.AddComment(t, 2, "ann", "acknowledge me")
-		var want []string
-		for i := range page {
-			l := fmt.Sprintf("user%03d", i)
-			f.AddAcknowledgement(t, 2, id, l)
-			want = append(want, l)
-		}
-		got, err := f.Forge().Acknowledgers(ctx, 2, id)
-		if err != nil {
-			t.Fatalf("Acknowledgers: %v", err)
-		}
-		once(t, "Acknowledgers", got, want)
-	})
-	t.Run("BlockedBy", func(t *testing.T) {
-		// Issue 500 is on no board: a board read of blockers stops at a few.
-		var want []int
-		for n := 1001; n < 1001+page; n++ {
-			f.AddBlocker(t, 500, forge.Blocker{Repo: "o/other", Issue: n, State: "CLOSED"})
-			want = append(want, n)
-		}
-		got, err := f.Forge().BlockedBy(ctx, 500)
-		if err != nil {
-			t.Fatalf("BlockedBy(500): %v", err)
-		}
-		var nums []int
-		for _, b := range got {
-			nums = append(nums, b.Issue)
-		}
-		once(t, "BlockedBy", nums, want)
-	})
-	t.Run("OpenPRs", func(t *testing.T) {
-		var want []int
-		for n := 2001; n < 2001+page; n++ {
-			f.AddOpenPR(t, forge.OpenPR{Number: n, Title: fmt.Sprintf("PR %d", n), HeadRef: fmt.Sprintf("fix-%d", n)})
-			want = append(want, n)
-		}
-		got, err := f.Forge().OpenPRs(ctx)
-		if err != nil {
-			t.Fatalf("OpenPRs: %v", err)
-		}
-		var nums []int
-		for _, p := range got {
-			nums = append(nums, p.Number)
-		}
-		once(t, "OpenPRs", nums, want)
-	})
-	t.Run("BoardItems", func(t *testing.T) {
-		for _, n := range open {
-			f.PutOnBoard(t, n, "To do", "P2")
-		}
-		got, err := f.Forge().BoardItems(ctx)
-		if err != nil {
-			t.Fatalf("BoardItems: %v", err)
-		}
-		// The open issues are listed once each. A forge that lists closed issues too (GitLab:
-		// the closed issues the other subtests add, within its window) lists each once, as
-		// CLOSED; any other forge lists none.
-		var nums []int
-		closed := map[int]int{}
-		for _, it := range got {
-			switch it.IssueState {
-			case "OPEN":
-				nums = append(nums, it.Issue)
-			case "CLOSED":
-				closed[it.Issue]++
-			default:
-				t.Errorf("BoardItems lists issue %d as %q, want OPEN or CLOSED", it.Issue, it.IssueState)
-			}
-		}
-		once(t, "BoardItems", nums, open)
-		if len(closed) > 0 && !f.ListsClosedIssues() {
-			t.Errorf("BoardItems lists closed issues %v, want only the open issues on the board", closed)
-		}
-		for n, c := range closed {
-			if c > 1 {
-				t.Errorf("BoardItems lists closed issue %d %d times, want once", n, c)
-			}
-		}
-	})
+	}
 }
 
 func prFields(t *testing.T, f Fixture) {
@@ -864,6 +894,11 @@ func prFields(t *testing.T, f Fixture) {
 		t.Errorf("BranchPRs[0] = %+v; want #12 MERGED at %s, head abc123 on issue-7-x, no checks, MERGEABLE, Closes false", p, mergedAt)
 	}
 
+	prFieldsOpen(t, f)
+}
+
+func prFieldsOpen(t *testing.T, f Fixture) {
+	t.Helper()
 	f.AddOpenPR(t, forge.OpenPR{Number: 13, Title: "Fix it", Body: "Closes #7", HeadRef: "issue-7-x"})
 	open, err := f.Forge().OpenPRs(t.Context())
 	if err != nil {
@@ -876,7 +911,7 @@ func prFields(t *testing.T, f Fixture) {
 	// An open PR carries its checks on every forge.
 	f.AddBranchPR(t, "issue-8-y", forge.PR{Number: 14, State: "OPEN", HeadSHA: "def456", HeadRef: "issue-8-y",
 		Checks: "FAILURE", Mergeable: "CONFLICTING"})
-	prs, err = f.Forge().BranchPRs(t.Context(), "issue-8-y")
+	prs, err := f.Forge().BranchPRs(t.Context(), "issue-8-y")
 	if err != nil {
 		t.Fatalf("BranchPRs(issue-8-y): %v", err)
 	}
@@ -1383,6 +1418,11 @@ func milestoneCountsAndState(t *testing.T, f Fixture) {
 	if err != nil || one.OpenIssues != 2 || one.ClosedIssues != 3 {
 		t.Errorf("MilestoneByNumber = %+v, %v; want 2 open, 3 closed", one, err)
 	}
+	milestoneEditState(t, f, m)
+}
+
+func milestoneEditState(t *testing.T, f Fixture, m forge.Milestone) {
+	t.Helper()
 	title, closed := "Counted", "closed"
 	edited, err := f.Forge().EditMilestone(t.Context(), m.Number, &title, nil, &closed)
 	if err != nil || edited.State != "closed" || edited.Title != "Counted" {
@@ -1652,6 +1692,12 @@ func prLifecycleByMarker(t *testing.T, f Fixture) {
 		t.Errorf("found %+v; want open PR #%d by %s on pins/x with its full body", it, pr.Number, f.Login())
 	}
 
+	prLifecycleUpdateClose(t, f, pr, marker)
+}
+
+func prLifecycleUpdateClose(t *testing.T, f Fixture, pr forge.PR, marker string) {
+	t.Helper()
+	ctx := t.Context()
 	if err := f.Forge().UpdatePRBody(ctx, pr.Number, marker+"\nnew"); err != nil {
 		t.Fatalf("UpdatePRBody: %v", err)
 	}
@@ -1662,7 +1708,7 @@ func prLifecycleByMarker(t *testing.T, f Fixture) {
 	if err := f.Forge().ClosePR(ctx, pr.Number, "Vervangen"); err != nil {
 		t.Fatalf("ClosePR: %v", err)
 	}
-	it = find(t, f, marker)
+	it := find(t, f, marker)
 	if it.Number != pr.Number || !it.IsPR || it.State != "closed" || it.HeadRef != "pins/x" {
 		t.Errorf("after close found %+v; want PR #%d closed on pins/x, still findable", it, pr.Number)
 	}

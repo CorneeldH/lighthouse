@@ -28,6 +28,22 @@ func dropWorkflows(desired []packs.Unit, kind string) []packs.Unit {
 	return out
 }
 
+// placePRTemplate moves the PR template to where GitLab reads its merge request template
+// when the forge is GitLab. Any other kind, and an unknown one (""), keeps the GitHub path.
+func placePRTemplate(desired []packs.Unit, kind string) []packs.Unit {
+	if kind != "gitlab" {
+		return desired
+	}
+	out := make([]packs.Unit, len(desired))
+	copy(out, desired)
+	for i := range out {
+		if out[i].Kind == packs.KindFile && out[i].Path == packs.PRTemplatePath {
+			out[i].Path = packs.GitLabMRTemplatePath
+		}
+	}
+	return out
+}
+
 // fillWorkflows fills the @@<key>@@ placeholders of every workflow unit (plan M0 (b),
 // design choice 13). A workflow that cannot be filled (a key not set, a
 // config that cannot be read) is reported, never fatal: a new one is left out, and one

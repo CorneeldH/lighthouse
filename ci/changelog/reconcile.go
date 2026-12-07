@@ -123,6 +123,25 @@ func loadState(root, branch string) (BranchState, error) {
 	if err != nil {
 		return s, err
 	}
+	s.scanTags(tags, x, y)
+	if err := s.loadRC(root); err != nil {
+		return s, err
+	}
+	if err := s.loadNewCommits(root); err != nil {
+		return s, err
+	}
+	if s.ReleasableOpen, err = releasableOpen(root, ref, branch); err != nil {
+		return s, err
+	}
+	s.markParentMismatch(root)
+	if err := s.markTipTagged(root, tags); err != nil {
+		return s, err
+	}
+	return s, nil
+}
+
+// scanTags sets Released, ReleaseTag and LatestRC from the tags of release x.y.
+func (s *BranchState) scanTags(tags []string, x, y int) {
 	rcN := -1
 	patch := -1
 	for _, tag := range tags {
@@ -141,59 +160,72 @@ func loadState(root, branch string) (BranchState, error) {
 			}
 		}
 	}
-	newer := func(tag string) (bool, error) {
-		out, err := gitOut(root, "rev-list", "--count", tag+".."+tip)
-		if err != nil {
-			return false, err
-		}
-		n, _ := strconv.Atoi(out)
-		return n > 0, nil
+}
+
+// loadRC sets RCCommit and RCTime from LatestRC, when there is one.
+func (s *BranchState) loadRC(root string) error {
+	if s.LatestRC == "" {
+		return nil
 	}
-	if s.LatestRC != "" {
-		if s.RCCommit, err = gitOut(root, "rev-parse", s.LatestRC+"^{commit}"); err != nil {
-			return s, err
-		}
-		stamp, err := gitOut(root, "log", "-1", "--format=%cI", s.LatestRC)
-		if err != nil {
-			return s, err
-		}
-		if s.RCTime, err = time.Parse(time.RFC3339, stamp); err != nil {
-			return s, err
-		}
+	var err error
+	if s.RCCommit, err = gitOut(root, "rev-parse", s.LatestRC+"^{commit}"); err != nil {
+		return err
 	}
+	stamp, err := gitOut(root, "log", "-1", "--format=%cI", s.LatestRC)
+	if err != nil {
+		return err
+	}
+	s.RCTime, err = time.Parse(time.RFC3339, stamp)
+	return err
+}
+
+// loadNewCommits sets NewCommitsSinceLatestTag: true without a tag to count from.
+func (s *BranchState) loadNewCommits(root string) error {
 	since := s.LatestRC
 	if s.Released {
 		since = s.ReleaseTag
 	}
 	s.NewCommitsSinceLatestTag = true
-	if since != "" {
-		if s.NewCommitsSinceLatestTag, err = newer(since); err != nil {
-			return s, err
-		}
+	if since == "" {
+		return nil
 	}
-	if s.ReleasableOpen, err = releasableOpen(root, ref, branch); err != nil {
-		return s, err
+	out, err := gitOut(root, "rev-list", "--count", since+".."+s.Tip)
+	if err != nil {
+		return err
 	}
-	if releaseSubjectRe.MatchString(s.TipSubject) && s.LatestRC != "" {
-		version := strings.Fields(s.TipSubject)[1]
-		if strings.HasSuffix(version, ".0") {
-			parent, err1 := gitOut(root, "rev-parse", "-q", "--verify", tip+"^")
-			source, err2 := gitOut(root, "rev-parse", "-q", "--verify", s.LatestRC+"^")
-			s.ParentMismatch = err1 == nil && err2 == nil && parent != source
-		}
+	n, _ := strconv.Atoi(out)
+	s.NewCommitsSinceLatestTag = n > 0
+	return nil
+}
+
+// markParentMismatch sets ParentMismatch: the release commit of a minor does not sit on the
+// parent of the latest rc.
+func (s *BranchState) markParentMismatch(root string) {
+	if !releaseSubjectRe.MatchString(s.TipSubject) || s.LatestRC == "" {
+		return
 	}
-	// The tip is tagged when a release tag sits on it or on a commit directly above it (the dist
-	// commit of tag-with-ui).
+	version := strings.Fields(s.TipSubject)[1]
+	if !strings.HasSuffix(version, ".0") {
+		return
+	}
+	parent, err1 := gitOut(root, "rev-parse", "-q", "--verify", s.Tip+"^")
+	source, err2 := gitOut(root, "rev-parse", "-q", "--verify", s.LatestRC+"^")
+	s.ParentMismatch = err1 == nil && err2 == nil && parent != source
+}
+
+// markTipTagged sets TipTagged and SyncPending. The tip is tagged when a release tag sits on it
+// or on a commit directly above it (the dist commit of tag-with-ui).
+func (s *BranchState) markTipTagged(root string, tags []string) error {
 	for _, tag := range tags {
 		if _, ok := parseTag(tag); !ok {
 			continue
 		}
 		on, err := gitOut(root, "rev-parse", tag+"^{commit}")
 		if err != nil {
-			return s, err
+			return err
 		}
 		parent, _ := gitOut(root, "rev-parse", "-q", "--verify", tag+"^")
-		if on == tip || parent == tip {
+		if on == s.Tip || parent == s.Tip {
 			s.TipTagged = true
 			if releaseSubjectRe.MatchString(s.TipSubject) {
 				cl, err := gitOut(root, "show", mainRef(root)+":CHANGELOG.md")
@@ -201,7 +233,7 @@ func loadState(root, branch string) (BranchState, error) {
 			}
 		}
 	}
-	return s, nil
+	return nil
 }
 
 // mainRef is origin/main when it exists, else main.

@@ -91,7 +91,8 @@
       "issue": 7,
       "reason": "reason_park_marker_gone",
       "reason_arg": "s1",
-      "language": "nl"
+      "language": "nl",
+      "await_investigation": true
     }
   ]
 }

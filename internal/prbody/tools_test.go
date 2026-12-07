@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -331,14 +332,53 @@ func TestFetchACCountTokenMissingPassesLoudly(t *testing.T) {
 		t.Error("gh called for a GitLab repo")
 		return "tok", 0, nil
 	}
-	eq(t, "gitlab", fetchWith(t, context.Background(), Env{GH: ghUsed}, Repo{Kind: "gitlab", Slug: "g/p"}, 5),
-		fetched{0, false, "no GitLab token: set GITLAB_TOKEN"})
+	noChain := func(context.Context, string) string { return "" }
+	eq(t, "gitlab", fetchWith(t, context.Background(), Env{GH: ghUsed, GitLabToken: noChain}, Repo{Kind: "gitlab", Slug: "g/p"}, 5),
+		fetched{0, false, "no GitLab token: set GITLAB_TOKEN, or log in with glab auth login or a git credential helper for gitlab.com"})
 
 	_, project := newProject(t)
 	writeFile(t, filepath.Join(project, "body.md"), closesBody("9", 1))
 	got := runMainEnv(t, project, "gh pr create --repo Acme/widgets -F body.md", project, Env{GH: ghFails})
 	eq(t, "main", got, mainResult{0, "pr-create-gate: body checked — Closes #9 (AC not counted, 1 rows)\n" +
 		"pr-create-gate: AC count not measurable for #9 (no GitHub token: set GH_TOKEN or GITHUB_TOKEN) — structure checked only\n", ""})
+}
+
+func TestFetchACCountGitLabTokenFallback(t *testing.T) {
+	var hosts []string
+	spy := func(_ context.Context, host string) string {
+		hosts = append(hosts, host)
+		return "tok"
+	}
+	noGH := func(context.Context, ...string) (string, int, error) {
+		t.Error("gh called for a GitLab repo")
+		return "", 0, os.ErrNotExist
+	}
+	noEnv := func(string) string { return "" }
+	// The context is cancelled, so the request never leaves; a missing Token in the Config of
+	// forgeIssue would be "forge not configured" instead.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := forgeIssue(noGH, spy, noEnv)(ctx, Repo{Kind: "gitlab", Slug: "g/p"}, 5)
+	if len(hosts) != 1 || hosts[0] != "gitlab.com" {
+		t.Errorf("fallback calls = %v, want one for gitlab.com", hosts)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "forge not configured") {
+		t.Errorf("err = %v: the token did not reach forge.Open", err)
+	}
+}
+
+func TestFetchACCountGitLabChainUsesDeadline(t *testing.T) {
+	withConfig(t, "Acme/widgets")
+	setTimeouts(t, 300*time.Millisecond, gateDeadline)
+	hang := Env{GitLabToken: func(ctx context.Context, _ string) string {
+		<-ctx.Done()
+		return ""
+	}}
+	eq(t, "hanging chain", fetchWith(t, context.Background(), hang, Repo{Kind: "gitlab", Slug: "g/p"}, 5),
+		fetched{0, false, "no GitLab token: set GITLAB_TOKEN, or log in with glab auth login or a git credential helper for gitlab.com"})
 }
 
 func TestFetchACCountForgeErrorPassesLoudly(t *testing.T) {
@@ -425,6 +465,34 @@ func TestTestSeamURLAcceptsOnlyLoopback(t *testing.T) {
 	} {
 		if got := LoopbackAPIURL(c.in); got != c.want {
 			t.Errorf("LoopbackAPIURL(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// A `--help` or `-h` makes no PR: the create is not one to check (#686).
+func TestFindPrCreatesHelpIsNoCreate(t *testing.T) {
+	for _, command := range []string{
+		"lighthouse forge pr create --help",
+		"lighthouse forge pr create -h",
+		"go run ./cmd/lighthouse forge pr create --help",
+		"gh pr create --help",
+		"gh pr create -h",
+		"gh pr new --title t --help",
+		"glab mr create --help",
+		"glab mr create -h",
+	} {
+		if got := findAll(t, command, "/w"); len(got) != 0 {
+			t.Errorf("%q: found %+v, want no create", command, got)
+		}
+	}
+	// A help word as the value of an option, or after `--`, is no help flag.
+	for _, command := range []string{
+		"gh pr create --title --help",
+		"gh pr create --title -h",
+		"gh pr create -- --help",
+	} {
+		if got := findAll(t, command, "/w"); len(got) != 1 {
+			t.Errorf("%q: found %+v, want one create", command, got)
 		}
 	}
 }

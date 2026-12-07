@@ -95,16 +95,26 @@ func TestLoadDetailQuestionSplit(t *testing.T) {
 	if len(got.Events) != 3 || got.Events[0].Kind != "question" || got.Events[0].RunID != r || got.Events[2].SessionID != s {
 		t.Errorf("Events = %+v; want three questions in time order", got.Events)
 	}
+	checkQuestionSplitRuns(t, got, r)
+	checkQuestionSplitSessions(t, got)
+	if v := got.ByCause["active"]; v == nil || *v <= 0 {
+		t.Errorf("ByCause[active] = %s; want positive seconds", fmtF(v))
+	}
+}
+
+func checkQuestionSplitRuns(t *testing.T, got Detail, r int64) {
+	t.Helper()
 	if len(got.Runs) != 1 || got.Runs[0].ID != r || got.Runs[0].Outcome != "done" || got.Runs[0].Assignment != "standard" ||
 		got.Runs[0].EndedAt == nil || len(got.Runs[0].Usage) != 1 || fmtF(got.Runs[0].Usage[0].Cost) != "1.5" {
 		t.Errorf("Runs = %+v", got.Runs)
 	}
+}
+
+func checkQuestionSplitSessions(t *testing.T, got Detail) {
+	t.Helper()
 	if len(got.Sessions) != 1 || got.Sessions[0].Harness != "claude-code" || got.Sessions[0].LinkBasis != "branch" ||
 		len(got.Sessions[0].Usage) != 1 || got.Sessions[0].Usage[0].Tokens != 50 || got.Sessions[0].Usage[0].Cost != nil {
 		t.Errorf("Sessions = %+v", got.Sessions)
-	}
-	if v := got.ByCause["active"]; v == nil || *v <= 0 {
-		t.Errorf("ByCause[active] = %s; want positive seconds", fmtF(v))
 	}
 }
 

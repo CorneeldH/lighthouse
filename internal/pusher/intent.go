@@ -386,47 +386,59 @@ var (
 // A reference to secrets in any other form (secrets['X'], secrets[matrix.n], toJSON(secrets))
 // is unreadable; a key named secrets is structure, read by job.
 func scanText(top map[string]any, f *facts) string {
-	var why string
-	var walk func(v any)
-	scan := func(s string) {
-		for _, loc := range secretsWord.FindAllStringIndex(s, -1) {
-			m := secretRef.FindStringSubmatch(s[loc[0]:])
-			if m == nil {
-				if why == "" {
-					why = fmt.Sprintf("secret referenced other than as secrets.<name> in %q", s)
-				}
-				continue
+	t := &textScan{f: f}
+	t.walk(top)
+	return t.why
+}
+
+// textScan carries the facts and the first reason scanText found.
+type textScan struct {
+	f   *facts
+	why string
+}
+
+// note keeps the first reason only.
+func (t *textScan) note(why string) {
+	if t.why == "" {
+		t.why = why
+	}
+}
+
+func (t *textScan) scan(s string) {
+	for _, loc := range secretsWord.FindAllStringIndex(s, -1) {
+		m := secretRef.FindStringSubmatch(s[loc[0]:])
+		if m == nil {
+			t.note(fmt.Sprintf("secret referenced other than as secrets.<name> in %q", s))
+			continue
+		}
+		t.f.secrets["secrets."+strings.ToLower(m[1])] = true
+	}
+	for _, m := range tokenRef.FindAllString(s, -1) {
+		t.f.tokens[strings.ToLower(strings.Join(strings.Fields(m), ""))] = true
+	}
+	if githubWhole.MatchString(s) {
+		t.note(fmt.Sprintf("token reached through the whole github context in %q", s))
+	}
+}
+
+func (t *textScan) walk(v any) {
+	switch x := v.(type) {
+	case string:
+		t.scan(x)
+	case []any:
+		for _, item := range x {
+			t.walk(item)
+		}
+	default:
+		m, ok := asMap(x)
+		if !ok {
+			return
+		}
+		for _, k := range sortedKeys(m) {
+			if !strings.EqualFold(k, "secrets") {
+				t.scan(k)
 			}
-			f.secrets["secrets."+strings.ToLower(m[1])] = true
-		}
-		for _, m := range tokenRef.FindAllString(s, -1) {
-			f.tokens[strings.ToLower(strings.Join(strings.Fields(m), ""))] = true
-		}
-		if githubWhole.MatchString(s) && why == "" {
-			why = fmt.Sprintf("token reached through the whole github context in %q", s)
+			t.walk(m[k])
 		}
 	}
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			scan(x)
-		case []any:
-			for _, item := range x {
-				walk(item)
-			}
-		default:
-			m, ok := asMap(x)
-			if !ok {
-				return
-			}
-			for _, k := range sortedKeys(m) {
-				if !strings.EqualFold(k, "secrets") {
-					scan(k)
-				}
-				walk(m[k])
-			}
-		}
-	}
-	walk(top)
-	return why
 }

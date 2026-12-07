@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -22,16 +23,30 @@ import (
 
 // askEnv is what `lighthouse ask` takes from its surroundings, so a test can replace it.
 type askEnv struct {
-	Getenv   func(string) string
-	Cwd      string           // where ask runs; its git top is the worktree and holds lighthouse.toml
-	ForgeURL string           // the API root of a GitHub repo; "" is forge.DefaultBaseURL
-	GhToken  func() string    // the token of `gh auth token`; "" when there is none
-	Now      func() time.Time // the time of the post-failed note; nil is time.Now
+	Getenv        func(string) string
+	Cwd           string                                              // where ask runs; its git top is the worktree and holds lighthouse.toml
+	ForgeURL      string                                              // the API root of a GitHub repo; "" is forge.DefaultBaseURL
+	TokenFallback func(ctx context.Context, kind, host string) string // the last-resort token of a kind; "" when there is none
+	Now           func() time.Time                                    // the time of the post-failed note; nil is time.Now
 }
 
 func defaultAskEnv() askEnv {
 	cwd, _ := os.Getwd()
-	return askEnv{Getenv: os.Getenv, Cwd: cwd, GhToken: ghAuthToken}
+	return askEnv{Getenv: os.Getenv, Cwd: cwd, TokenFallback: forgeTokenFallback}
+}
+
+// forgeTokenFallback is the last-resort token of a forge kind for an interactive command:
+// `gh auth token` for GitHub, glab or a git credential helper for host for GitLab, "" otherwise.
+func forgeTokenFallback(ctx context.Context, kind, host string) string {
+	switch kind {
+	case "github":
+		return ghAuthToken()
+	case "gitlab":
+		ctx, cancel := context.WithTimeout(ctx, forge.CredentialTimeout)
+		defer cancel()
+		return forge.GitLabCredentialToken(ctx, host)
+	}
+	return ""
 }
 
 // ghAuthToken is the output of `gh auth token`, "" when gh is missing or not logged in.
@@ -52,11 +67,12 @@ func ghAuthTokenWithin(timeout time.Duration) string {
 	return strings.TrimSpace(string(out))
 }
 
-// askOpener opens the forge of the repo with the token of its kind; a GitHub repo falls back
-// to `gh auth token`, and only a GitHub repo is sent to ForgeURL.
+// askOpener opens the forge of the repo with the token of its kind; without a variable a GitHub
+// repo falls back to `gh auth token` and a GitLab repo to glab or a git credential helper, and
+// only a GitHub repo is sent to ForgeURL.
 func askOpener(e askEnv) *forgeOpener {
 	o := newForgeOpener(e.Getenv, e.ForgeURL)
-	o.ghToken = e.GhToken
+	o.tokenFallback = e.TokenFallback
 	return o
 }
 
@@ -90,6 +106,7 @@ type askInput struct {
 	commands    []string
 	steps       []askStep
 	dryRun      bool
+	need        string
 }
 
 func newAskCommand(env askEnv) *cobra.Command {
@@ -124,6 +141,7 @@ func newAskCommand(env askEnv) *cobra.Command {
 	fl.StringVar(&in.where, "where", "", "where the run stands; required")
 	fl.StringVar(&in.what, "what", "", "what is going on; required")
 	fl.StringArrayVar(&in.commands, "command", nil, "a command the user has to run, put unchanged in the question; optional, repeatable")
+	fl.StringVar(&in.need, "need", protocol.NeedMind, "what the human brings: mind (an answer, the default) or hands (an action only they can do)")
 	fl.BoolVar(&in.dryRun, "dry-run", false, "print the question instead of posting it")
 	for _, f := range []struct{ name, usage string }{
 		{"question", "opens a question; 1 to 4 per call"},
@@ -143,6 +161,9 @@ func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) er
 	fields, err := askFields(in)
 	if err != nil {
 		return fmt.Errorf("%w; nothing posted", err)
+	}
+	if in.need != protocol.NeedMind && in.need != protocol.NeedHands {
+		return fmt.Errorf("--need %q is neither %s nor %s; nothing posted", in.need, protocol.NeedMind, protocol.NeedHands)
 	}
 	session := env.Getenv(askSessionEnv)
 	if !askSessionUUID.MatchString(session) {
@@ -179,9 +200,13 @@ func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) er
 		return fmt.Errorf("post failed: %w", err)
 	}
 	body := protocol.RenderQuestion(protocol.QuestionMeta{
-		Issue: in.issue, Title: issue.Title, IssueURL: issue.URL, Session: session, Worktree: root,
+		Issue: in.issue, Title: issue.Title, IssueURL: issue.URL, Session: session, Worktree: root, Need: in.need,
 	}, fields, repo.Language)
-	if got, ok := protocol.ParseQuestion(body); !ok || !reflect.DeepEqual(got, protocol.CleanFields(fields)) {
+	want := protocol.CleanFields(fields)
+	if in.need == protocol.NeedHands {
+		want.Need = protocol.NeedHands
+	}
+	if got, ok := protocol.ParseQuestion(body); !ok || !reflect.DeepEqual(got, want) {
 		return errors.New("the question reads back differently than it went in (a field heading in the text?); nothing posted")
 	}
 	if in.dryRun {

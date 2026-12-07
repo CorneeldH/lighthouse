@@ -15,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
+	"github.com/CorneeldH/lighthouse/internal/forge/gitlabtest"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
@@ -37,9 +38,9 @@ func askFixture(t *testing.T) (*forgetest.Server, askEnv, string) {
 		Getenv: func(k string) string {
 			return map[string]string{"GH_TOKEN": "tok", "LIGHTHOUSE_CONTROLLER_RUN": askSession}[k]
 		},
-		Cwd:      dir,
-		ForgeURL: srv.URL(),
-		GhToken:  func() string { return "" },
+		Cwd:           dir,
+		ForgeURL:      srv.URL(),
+		TokenFallback: func(context.Context, string, string) string { return "" },
 	}
 	return srv, env, dir
 }
@@ -240,8 +241,8 @@ func TestAskTokenOrder(t *testing.T) {
 		{"a", "b", "c", "a"}, {"", "b", "c", "b"}, {"", "", "c", "c"},
 	} {
 		env := askEnv{
-			Getenv:  func(k string) string { return map[string]string{"GH_TOKEN": tc.gh, "GITHUB_TOKEN": tc.github}[k] },
-			GhToken: func() string { return tc.ghCLI },
+			Getenv:        func(k string) string { return map[string]string{"GH_TOKEN": tc.gh, "GITHUB_TOKEN": tc.github}[k] },
+			TokenFallback: func(context.Context, string, string) string { return tc.ghCLI },
 		}
 		o := askOpener(env)
 		var got string
@@ -390,19 +391,41 @@ func TestAskFlagErrorNothingPosted(t *testing.T) {
 	}
 }
 
-// The `gh auth token` fallback is for GitHub only: a GitLab repo without GITLAB_TOKEN posts
-// nothing, also when gh has a token.
-func TestAskGhTokenOnlyForGitHub(t *testing.T) {
-	srv, env, _ := askFixture(t)
-	env.Cwd = repoDir(t, "[forge]\nrepo = \"o/r\"\nkind = \"gitlab\"\n\n[project]\nlanguage = \"nl\"\n")
-	env.Getenv = func(k string) string { return map[string]string{"LIGHTHOUSE_CONTROLLER_RUN": askSession}[k] }
-	env.GhToken = func() string { return "x" }
-	code, _, errOut := runAsk(env, askArgs(oneQuestion...)...)
-	if code != 1 || !strings.Contains(errOut, "GITLAB_TOKEN") || !strings.Contains(errOut, "nothing posted") {
-		t.Errorf("exit %d, stderr %q; want 1 and a GITLAB_TOKEN error ending in nothing posted", code, errOut)
+// The fallback also serves a GitLab repo without GITLAB_TOKEN, with the kind and host of the
+// repo. The ask fixture has no GitLab seam, so the opener is tested directly against the fake
+// GitLab; nothing goes to gitlab.com.
+func TestAskTokenFallbackForGitLab(t *testing.T) {
+	srv := gitlabtest.New(t)
+	srv.Login = "lh-bot"
+	srv.Project = "g/p"
+	var kind, host string
+	env := askEnv{
+		Getenv: func(string) string { return "" },
+		TokenFallback: func(_ context.Context, k, h string) string {
+			kind, host = k, h
+			if k == "gitlab" {
+				return "x"
+			}
+			return ""
+		},
 	}
-	if len(srv.Posts) != 0 {
-		t.Errorf("%d POSTs, want none", len(srv.Posts))
+	o := askOpener(env)
+	o.gitlabURL = srv.URL()
+	var got forge.Config
+	realOpen := o.open
+	o.open = func(cfg forge.Config) (forge.Forge, error) { got = cfg; return realOpen(cfg) }
+	rf, err := o.forRepo(context.Background(), repoconfig.Repo{Slug: "g/p", Kind: "gitlab", Host: "git.example.org"})
+	if err != nil {
+		t.Fatalf("forRepo = %v", err)
+	}
+	if got.Token != "x" || got.BaseURL != srv.URL() {
+		t.Errorf("Config token %q base %q, want the fallback token and the fake", got.Token, got.BaseURL)
+	}
+	if kind != "gitlab" || host != "git.example.org" {
+		t.Errorf("fallback got kind %q host %q, want gitlab git.example.org", kind, host)
+	}
+	if who, err := rf.who(); err != nil || who != "lh-bot" {
+		t.Errorf("who = %q, %v; the fake refuses a request without a token", who, err)
 	}
 }
 
@@ -427,5 +450,33 @@ func TestGhAuthTokenWithinReadsTheToken(t *testing.T) {
 	stubbin.Prepend(t, dir)
 	if got := ghAuthTokenWithin(5 * time.Second); got != "tok123" {
 		t.Errorf("token = %q, want tok123", got)
+	}
+}
+
+func TestAskNeedFlag(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{{[]string{"--need", "hands"}, "hands"}, {nil, "mind"}} {
+		srv, env, _ := askFixture(t)
+		code, _, errOut := runAsk(env, askArgs(append(tc.args, oneQuestion...)...)...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", tc.args, code, errOut)
+		}
+		got, _ := protocol.ParseQuestion(bodies(srv, 42)[0])
+		if protocol.NeedOf(got) != tc.want {
+			t.Errorf("%v: need %q, want %q", tc.args, protocol.NeedOf(got), tc.want)
+		}
+		if has := strings.Contains(bodies(srv, 42)[0], "need: hands"); has != (tc.want == "hands") {
+			t.Errorf("%v: need: hands line present = %v", tc.args, has)
+		}
+	}
+	srv, env, _ := askFixture(t)
+	code, _, errOut := runAsk(env, askArgs(append([]string{"--need", "foo"}, oneQuestion...)...)...)
+	if code != 1 || !strings.Contains(errOut, "--need") || !strings.HasSuffix(strings.TrimSpace(errOut), "nothing posted") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if len(srv.Posts) != 0 {
+		t.Errorf("%d POSTs, want none", len(srv.Posts))
 	}
 }

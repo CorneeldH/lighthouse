@@ -243,8 +243,8 @@ func TestTickNoRepos(t *testing.T) {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v != 19 {
-		t.Errorf("user_version = %d, want 19", v)
+	if v != 21 {
+		t.Errorf("user_version = %d, want 21", v)
 	}
 }
 
@@ -739,15 +739,7 @@ func TestTickStartsNewIssue(t *testing.T) {
 	if want := "lighthouse: gathered o/r: 1 items (first)\n"; errOut.String() != want {
 		t.Errorf("errOut = %q, want %q", errOut.String(), want)
 	}
-	posted := bodies(srv, 7)
-	if len(posted) != 1 {
-		t.Fatalf("comments on #7 = %q, want one Started", posted)
-	}
-	h, ok := protocol.ParseHeader(posted[0])
-	if !ok || h.Kind != protocol.KindStarted || h.Fields["command"] != "/lighthouse-start-issue 7" ||
-		h.Fields["branch"] != "issue-7-issue" || h.Fields["workspace"] != "ws-issue-7-issue" {
-		t.Errorf("posted %q, want a Started of /lighthouse-start-issue 7 on issue-7-issue in ws-issue-7-issue", posted[0])
-	}
+	h := assertStartedPosted(t, srv)
 	conn := openStore(t, db)
 	rows := history(t, conn, "o/r")
 	if len(rows) != 1 {
@@ -757,7 +749,31 @@ func TestTickStartsNewIssue(t *testing.T) {
 		r.Profile != "software" || r.SessionID == "" || r.SessionID != h.Session {
 		t.Errorf("run = %+v, want open start:7 on issue-7-issue in profile software with the session of the Started (%q)", r, h.Session)
 	}
-	spawns := w.spawned()
+	assertStartSpawn(t, env, w.spawned())
+	if s := tickState(t, conn, "o/r"); s.Fingerprint == "" || !s.FullAt.Equal(t0) {
+		t.Errorf("tick state = %+v, want a fingerprint gathered at %v", s, t0)
+	}
+}
+
+// assertStartedPosted checks that issue 7 got exactly one Started comment for its start, and
+// returns its header.
+func assertStartedPosted(t *testing.T, srv *forgetest.Server) protocol.Header {
+	t.Helper()
+	posted := bodies(srv, 7)
+	if len(posted) != 1 {
+		t.Fatalf("comments on #7 = %q, want one Started", posted)
+	}
+	h, ok := protocol.ParseHeader(posted[0])
+	if !ok || h.Kind != protocol.KindStarted || h.Fields["command"] != "/lighthouse-start-issue 7" ||
+		h.Fields["branch"] != "issue-7-issue" || h.Fields["workspace"] != "ws-issue-7-issue" {
+		t.Errorf("posted %q, want a Started of /lighthouse-start-issue 7 on issue-7-issue in ws-issue-7-issue", posted[0])
+	}
+	return h
+}
+
+// assertStartSpawn checks the one spawn of the start of issue 7 with profile software.
+func assertStartSpawn(t *testing.T, env tickEnv, spawns []workplace.LaunchSpec) {
+	t.Helper()
 	if len(spawns) != 1 {
 		t.Fatalf("spawns = %+v, want one", spawns)
 	}
@@ -767,9 +783,6 @@ func TestTickStartsNewIssue(t *testing.T) {
 	}
 	if text, err := os.ReadFile(spawns[0].InstructionsFile); err != nil || !strings.Contains(string(text), "asks at the round limit") {
 		t.Errorf("instructions lack the round-limit appendix of bij_rondegrens = \"vraag\" (err %v)", err)
-	}
-	if s := tickState(t, conn, "o/r"); s.Fingerprint == "" || !s.FullAt.Equal(t0) {
-		t.Errorf("tick state = %+v, want a fingerprint gathered at %v", s, t0)
 	}
 }
 
@@ -832,7 +845,7 @@ func TestTickJudgesInstalledSkills(t *testing.T) {
 		want      string // the kind of the comment tick posts
 	}{
 		"installed": {true, "Started"},
-		"missing":   {false, "Returned"},
+		"missing":   {false, "Question"}, // a hands question: the human installs the skill
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := repoDir(t, strings.Replace(completeRepo, "[controller]\n", "[controller]\nplan_review = true\n", 1))
@@ -853,8 +866,11 @@ func TestTickJudgesInstalledSkills(t *testing.T) {
 				t.Fatalf("tick = %v\n%s", err, errOut.String())
 			}
 			posted := bodies(srv, 7)
-			if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.want+"\n") {
+			if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.want+"\n") && !strings.HasPrefix(posted[1], "🤖 "+tc.want+" · ") {
 				t.Errorf("comments on #7 = %q, want the handoff and then a %s", posted, tc.want)
+			}
+			if tc.want == "Question" && (!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")) {
+				t.Errorf("question = %q, want need: hands and restart: handoff:30", posted[1])
 			}
 		})
 	}
@@ -977,6 +993,8 @@ func TestTickFailedRepoKeepsNoFingerprint(t *testing.T) {
 func TestTickSessionStandRegathers(t *testing.T) {
 	env, db := tickFixture(t, repoDir(t, completeRepo))
 	_, w := startable(t, &env)
+	// The Returned of the last step reads the git stand of the fake workspace: a clean one.
+	env.Run = func(context.Context, time.Duration, string, ...string) (string, int, error) { return "", 0, nil }
 	for _, step := range []struct {
 		after time.Duration
 		state string // "" leaves the sessions as they are
@@ -2083,7 +2101,7 @@ func TestTickPushHandoffYieldsKindPush(t *testing.T) {
 		wantPosted string // the kind of the comment tick posts, "" when none
 	}{
 		"configured": {true, "", ""},
-		"off":        {false, "", "Returned"},
+		"off":        {false, "", "Question"}, // a hands question: the human configures the pusher
 	} {
 		t.Run(name, func(t *testing.T) {
 			env, db := tickFixture(t, repoDir(t, completeRepo))
@@ -2096,21 +2114,8 @@ func TestTickPushHandoffYieldsKindPush(t *testing.T) {
 			env.Spawn = func(_ context.Context, args, _ []string) error { started = append(started, args); return nil }
 			var errOut bytes.Buffer
 			err := tick(context.Background(), env, db, &errOut)
-			if tc.wantErr == "" {
-				if err != nil {
-					t.Fatalf("tick = %v\n%s", err, errOut.String())
-				}
-			} else if err == nil || !strings.Contains(err.Error()+errOut.String(), tc.wantErr) {
-				t.Fatalf("tick = %v\n%s\nwant an error with %q", err, errOut.String(), tc.wantErr)
-			}
-			posted := bodies(srv, 7)
-			switch {
-			case tc.wantPosted == "" && len(posted) != 1:
-				t.Errorf("comments on #7 = %q, want the handoff only", posted)
-			case tc.wantPosted != "" && (len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.wantPosted+"\n") ||
-				!strings.Contains(posted[1], "cd /work/issue-7-issue && git push -u origin HEAD")):
-				t.Errorf("comments on #7 = %q, want a %s with the push command", posted, tc.wantPosted)
-			}
+			assertPushTickErr(t, err, errOut.String(), tc.wantErr)
+			assertPushHandoffPosted(t, bodies(srv, 7), tc.wantPosted)
 			if len(w.spawned()) != 0 {
 				t.Errorf("spawned %v, want no session", w.spawned())
 			}
@@ -2118,6 +2123,34 @@ func TestTickPushHandoffYieldsKindPush(t *testing.T) {
 				t.Errorf("pusher starts = %v, want one when configured (%v)", started, tc.configured)
 			}
 		})
+	}
+}
+
+// assertPushTickErr checks the error of a tick: none when wantErr is empty, otherwise one that
+// contains wantErr.
+func assertPushTickErr(t *testing.T, err error, errOut, wantErr string) {
+	t.Helper()
+	if wantErr == "" {
+		if err != nil {
+			t.Fatalf("tick = %v\n%s", err, errOut)
+		}
+	} else if err == nil || !strings.Contains(err.Error()+errOut, wantErr) {
+		t.Fatalf("tick = %v\n%s\nwant an error with %q", err, errOut, wantErr)
+	}
+}
+
+// assertPushHandoffPosted checks the comments on #7 after a push-workflows handoff: the handoff
+// only when wantPosted is empty, otherwise the handoff and a comment of that kind with the push
+// command.
+func assertPushHandoffPosted(t *testing.T, posted []string, wantPosted string) {
+	t.Helper()
+	switch {
+	case wantPosted == "" && len(posted) != 1:
+		t.Errorf("comments on #7 = %q, want the handoff only", posted)
+	case wantPosted != "" && (len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+wantPosted+" · ") ||
+		!strings.Contains(posted[1], "cd /work/issue-7-issue && git push -u origin HEAD") ||
+		!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")):
+		t.Errorf("comments on #7 = %q, want a hands %s with the push command and restart", posted, wantPosted)
 	}
 }
 

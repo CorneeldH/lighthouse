@@ -151,7 +151,7 @@ func (ap applier) runDirect(ctx context.Context, a Action, run runs.Run, job sch
 	err := job.Run(ctx, ap.env.DB, jenv)
 	if err != nil {
 		err = fmt.Errorf("run: %w", err)
-		o, reason = runs.Failed, oneLine(withoutPath(err))
+		o, reason = runs.Failed, logLine(withoutPath(err))
 	}
 	if rerr := runs.Release(context.WithoutCancel(ctx), ap.env.DB, run.ID, o, reason, ap.env.Now()); rerr != nil {
 		return errors.Join(err, fmt.Errorf("release run %d: %w", run.ID, rerr))
@@ -166,7 +166,7 @@ func (ap applier) runDirect(ctx context.Context, a Action, run runs.Run, job sch
 func (ap applier) retryScheduled(ctx context.Context, run runs.Run, step string, cause error) error {
 	err := fmt.Errorf("%s: %w", step, cause)
 	o := retryOutcome(run.Attempt)
-	if rerr := runs.Release(context.WithoutCancel(ctx), ap.env.DB, run.ID, o, oneLine(withoutPath(err)), ap.env.Now()); rerr != nil {
+	if rerr := runs.Release(context.WithoutCancel(ctx), ap.env.DB, run.ID, o, logLine(withoutPath(err)), ap.env.Now()); rerr != nil {
 		return errors.Join(err, fmt.Errorf("release run %d: %w", run.ID, rerr))
 	}
 	return err

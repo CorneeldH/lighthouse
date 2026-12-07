@@ -11,6 +11,9 @@ import (
 type TokenError struct {
 	Kind string   // "github" or "gitlab"
 	Vars []string // the variables that were looked at, in order
+	// Host is set by a caller that also tried a credential fallback for this GitLab host; the
+	// message then points at the logins that would have worked.
+	Host string
 }
 
 func (e *TokenError) Error() string {
@@ -18,7 +21,11 @@ func (e *TokenError) Error() string {
 	if e.Kind == "gitlab" {
 		label = "GitLab"
 	}
-	return "no " + label + " token: set " + strings.Join(e.Vars, " or ")
+	msg := "no " + label + " token: set " + strings.Join(e.Vars, " or ")
+	if e.Kind == "gitlab" && e.Host != "" {
+		msg += ", or log in with glab auth login or a git credential helper for " + e.Host
+	}
+	return msg
 }
 
 // defaultTokenVars are the variables Token reads per forge kind without token_env, in order.

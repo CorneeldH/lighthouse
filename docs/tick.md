@@ -284,8 +284,8 @@ slash-commando's.
   teruggegeven. Alleen een Herstel van de token-login telt. De regel `repair` in `next` hervat de run
   die de handoff schreef (trigger `repair`, sleutel `repair:<comment-id>`, bij de claim `answer`) met
   een prompt die de stap, de reden en de URL van de Herstel noemt. De volgorde van `next` is
-  `retry, finishReturn, usageResume, parkMarkerGone, pushedByHand, answer, repair, closeCheck,
-  newIssue, handoff, idle`. Het plafond is
+  `retry, investigate, finishReturn, finishInvestigated, usageResume, parkMarkerGone, pushedByHand,
+  answer, repair, closeCheck, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
   twee rondes: de derde aaneengesloten Herstel geeft het issue terug met een Teruggegeven
   (`reason_pusher_red_ceiling`). De telling begint opnieuw bij een groene doorgang (een push of een
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
@@ -431,21 +431,36 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 | 9 | `Unknown command:` in het transcript | rij `start_failed`, sessie stoppen als ze niet klaar is | |
 | 10 | Klaar, maar nooit een assistent-beurt | rij `start_failed` | |
 | 11 | PR van deze run gesloten zonder merge, en geen open PR | Teruggegeven, sessie stoppen als ze niet klaar is | PR gesloten |
-| 12 | Open PR is draft | Teruggegeven, sessie stoppen als ze niet klaar is | PR is draft |
+| 12 | Open PR is draft | hands-Vraag (`reason_pr_draft`, zie *Mens nodig als Vraag*), sessie stoppen als ze niet klaar is; de run sluit als `question` | PR is draft |
 | 13 | Klaar en een eigen PR met een van vier oorzaken: rode checks, een merge-conflict, een onverwerkte roborev-review of een mislukte merge | fix-pr-start (sleutel `fixpr:<pr>:<sha>`, plafond 3 runs per PR); is het plafond bereikt, of is de sleutel al gebruikt, of is er een actieve blokkade, dan Teruggegeven; houdt de rem de start tegen, dan blijft de run open (zie hieronder) | per oorzaak *PR rood*, *PR heeft een merge-conflict*, *PR heeft een onverwerkte roborev-review* of *merge mislukt*; bij het plafond met ` na 3 fix-pr-runs` erachter (*onverwerkte roborev-review na 3 fix-pr-runs*) |
 | 13b | Klaar en alleen een vreemde PR die rood is of een merge-conflict heeft (geen eigen open PR met een oorzaak) | Teruggegeven, sessie stoppen als ze niet klaar is | *PR rood* resp. *PR heeft een merge-conflict* |
 | 13c | Klaar met een Handoff die de keten eindigt (`next: /lighthouse-close-issue`), en geen PR van deze run | rij `handoff`, de claude van de run beëindigen; dezelfde tick start `/lighthouse-close-issue <nr>` op die handoff (sleutel `handoff:<comment-id>`), tenzij er een open PR is of een PR die na de handoff mergede of sloot: dan wacht het einde op die PR (#285) | |
 | 14a | Klaar, geen PR, geen Handoff of Vraag, wel een `post-failed.json` van op of na `started_at` (bij een onleesbare: de wijzigingstijd van het bestand; onbekend telt) | leest de body als een 🤖 Handoff of 🤖 Vraag voor het issue van de run, hoorde de mislukte post bij dat issue (`issue` van de notitie) en is de run jonger dan `max_runtime` (of `max_runtime` is 0): `repost`, de controller post de body letterlijk en de run blijft open. Is de run `max_runtime` of ouder, of is de body leeg, een andere soort comment of van een ander issue, hoorde de mislukte post bij een ander issue, of is de notitie onleesbaar: Teruggegeven, zoals regel 14 | *post mislukt: <fout uit de notitie>*, resp. *post mislukt: notitie onleesbaar* |
 | 14 | Klaar, geen PR, geen Handoff of Vraag | Teruggegeven | geen handoff of vraag; bij een run met command `/lighthouse-close-issue` (trigger `closecheck` of `handoff`): *nacontrole: criteria open* |
 | 15 | `max_wait` > 0, run gemeten maar zonder sessie, ouder dan `max_wait` | Teruggegeven, launch vergeten | start onzeker: geen sessie gevonden |
-| 16 | `max_wait` > 0, permissie-prompt van deze run (niet van vóór `started_at`) waarna zijn draad `max_wait` lang niets deed | Teruggegeven, sessie blijft staan | wacht op permissie (met tool en pad) |
+| 16 | `max_wait` > 0, permissie-prompt van deze run (niet van vóór `started_at`) waarna zijn draad `max_wait` lang niets deed | hands-Vraag (`reason_permission`, zie *Mens nodig als Vraag*), de sessie wordt gestopt; de run sluit als `question` | wacht op permissie (met tool en pad) |
 | 17 | `max_wait` > 0, niet klaar, geen openstaande permissie-prompt, geen activiteit in `max_wait` (geteld vanaf `started_at` op zijn vroegst) | Teruggegeven, sessie stoppen | geen activiteit in max_wait |
 | 18 | Idem, maar zonder transcript: stand `waiting` en de forge-sessie `max_wait` oud, ook geteld vanaf `started_at` op zijn vroegst (zonder forge-tijd niet) | Teruggegeven, sessie stoppen | geen activiteit in max_wait (forge-stand; transcript niet meetbaar) |
 | 19 | `max_runtime` > 0, run ouder dan `max_runtime` | Teruggegeven, sessie stoppen | time-out (max_runtime) |
 
+Een run met trigger `investigate` gaat niet door deze regels maar door een eigen afsluiting: zie *Het onderzoek van een Teruggegeven*.
+
 Regel 14: een nacontrole die op een ander issue wacht, eindigt in een Handoff naar zichzelf (`next: /lighthouse-close-issue <nr>`). Tick parkeert dat issue (zie *Blokkades*) en start de nacontrole opnieuw zodra de voorganger gesloten is. Eindigt een nacontrole zonder Handoff of Vraag, dan zijn de criteria open gebleven en geeft regel 14 die eigen reden. Ook een start-issue-run in een controller-run die vindt dat het werk al op de standaardbranch staat (`already done? likely`) eindigt in een Handoff `next: /lighthouse-close-issue <nr>` (rij 13c start die nacontrole), of in een Vraag bij twijfel of een mislukte fetch (`not measurable`). Eindigt ze zonder beide, dan geeft regel 14 *geen handoff of vraag*.
 
 Regel 13: houdt de rem de fix-pr-start tegen (uitstel of weigering), dan vervalt de afsluiting van de run: ze blijft open en de volgende tick vindt dezelfde oorzaak opnieuw. Alleen een actieve blokkade (de issue-blokkade van de start), een al gebruikte sleutel of het plafond geeft Teruggegeven.
+
+Regel 13, de prompt (#623): de claim van een fix-pr-start slaat de oorzaak op in de kolom `cause` van de
+`runs`-rij: de headings-sleutel van de reden (`reason_pr_red`, `reason_pr_conflict`,
+`reason_pr_roborev` of `reason_merge_failed`), bij een mislukte merge met `: <foutmelding>` erachter. De
+prompt staat in de taal van de repo, met als oorzaaktekst dezelfde tekst als de reden van het Teruggegeven: het commando op
+de eerste regel, dan `Oorzaak: <tekst>` (bij een argument met ` — <foutmelding>`, op één regel en op
+160 tekens afgekapt met `…`), dan, als er eerdere fix-pr-runs op dezelfde PR zijn, `Eerdere fix-pr-runs op
+#<pr>:` met één regel per run (`- run <n>: <oorzaak> → <uitkomst>`, de uitkomst als `handoff`,
+`returned`, `done` enzovoort, bij een `returned` met `: <reden>` erachter, ook op 160 tekens), en als
+laatste `(issue #<nr>, controller-run)`. De runs staan in id-volgorde, met dezelfde filter als het
+plafond (hoogstens 3, geen `start_failed`); de open run telt als `handoff`, want die sluit in dezelfde
+tick en start de volgende. Een lege, onbekende of onleesbare `cause` (een rij van vóór de kolom) geeft
+*oorzaak niet te lezen*, nooit een fout.
 
 Regel 14a (#395): een run die zijn Handoff of Vraag niet gepost kreeg, liet vroeger niets achter en kreeg
 *geen handoff of vraag*; de keten stond stil. Nu schrijft `lighthouse forge issue comment` (niet `pr comment`)
@@ -500,13 +515,46 @@ Verschillen met de spec-tabel, bewust:
 
 Apply voert de uitkomst uit. `repost` post de body van de notitie en sluit niets. Een Teruggegeven post eerst en sluit de rij dan als `returned`; een
 `close` met `Stop` stopt de sessie voor elke uitkomst, ook voor `start_failed`. Een
-teruggave uit de run-uitkomsten (regels 5-19, via `runCtx.returned`) met een gelezen transcript zet
-de laatste assistent-tekst van de run in het codeblok (`detail`; witruimte samengevoegd, ten hoogste
-300 tekens, op woordgrenzen afgebroken rond 100 tekens per regel; een langer woord staat ongebroken op een eigen regel), alleen als die tekst van op of na `started_at` is: een
-hervatte run deelt sessie en transcript met een eerdere run. Met `[dispatch] transcript_url` staat er
+teruggave uit de run-uitkomsten (regels 5-19, via `runCtx.returned`) zet een codeblok `detail` in de
+comment, met één regel met label per onderdeel, in vaste volgorde en in de taal van de repo (labels uit
+`headings.toml`, #623):
+
+1. `laatste tekst`: de laatste assistent-tekst van de run (witruimte samengevoegd, ten hoogste 300
+   tekens met `…`, op woordgrenzen afgebroken rond 100 tekens per regel; een langer woord staat
+   ongebroken op een eigen regel; vervolgregels springen twee spaties in).
+2. `laatste tool`: de laatste `tool_use` als `<tool> — <kern>` (zie [workplace.md](workplace.md#transcripten),
+   `LastTool`), op 160 tekens afgekapt.
+3. `git status`: het aantal bestanden per soort (`3 gewijzigd, 1 nieuw`, ook `verwijderd` en `ongevolgd`),
+   of `schoon`.
+4. `laatste commit`: `<korte sha> <onderwerp>` van de laatste commit van de werkplek, op 160 tekens.
+5. `permissie`: `<tool> — <pad>` van een permissie-prompt van deze run, op 160 tekens.
+6. `roborev terug`: bij een fix-pr-plafond (regel 13) de bestanden waarop roborev in meer dan één ronde
+   een bevinding deed: `<pad> (<n> rondes): <ernst> — <tekst>`, één regel per bestand in volgorde van
+   eerste verschijning, elke regel op 160 tekens (`detailFieldRunes`) en het hele onderdeel op 600
+   tekens; wat niet past eindigt in `… en <k> meer`. Een bevinding zonder pad telt niet, een ronde is
+   een review per SHA.
+
+Alleen de tekst en de tool van op of na `started_at` tellen: een hervatte run deelt sessie en
+transcript met een eerdere run, ook de permissie-prompt van vóór `started_at` telt niet. Regels
+zonder inhoud ontbreken, met drie uitzonderingen die `niet te lezen` tonen in plaats van te zwijgen:
+`laatste tekst` én `laatste tool` bij een transcript dat niet te lezen is of een werkplek die weg is
+(beide samen, niet maar één); `git status` én `laatste commit` bij een werkplek die weg is, een git
+die niet te vragen was (`Measured` onwaar, ook een node die geen `GitMeter` heeft) of een stand zonder
+commit (dan alleen `laatste commit: niet te lezen`); en `roborev terug` bij een review-comment die
+`lighthouse roborev` niet herkent, of een ronde zonder SHA (*roborev-bevindingen niet te lezen*). Zonder sessie (`RunReturn` uit: een
+push-rij, startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting) staat alleen de roborev-regel
+er, als ze er is; een push-rij loopt nog wel door `pushOutcome` en `fixPR` en krijgt die dus.
+
+Het hele blok, labels en vervolgregels meegeteld, is hoogstens 1500 tekens (`detailTotalRunes`). Is het
+langer, dan krimpt eerst `roborev terug` (tot ze niet meer past en wegvalt), daarna `laatste tekst`,
+elk op tekens met `…`. De andere regels blijven staan. De git-stand leest apply zelf: op `self` met
+`git` in de werkplek, voor een run op een node via de `GitMeter` van zijn workplace (`GET
+workspaces/{id}/git`); een mislukte lezing geeft één logregel en `niet te lezen`, nooit een gestopte
+post. Met `[dispatch] transcript_url` staat er
 direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
-Teruggaven buiten de run-uitkomsten (startfout, eigen werk, `reason_state_lost`, de fix-pr-omzetting)
-houden de comment zonder beide. Stoppen gaat op
+Het commando van de laatste tool (Bash) en het pad van de permissie komen zo in een issue-comment, die
+publiek kan zijn: dat is een bekende blootstelling, en deze details redigeren niets.
+Stoppen gaat op
 de sessie-id van de run, niet op de forge-sleutel: de werkplek zoekt het proces op die id. Een stop
 of vergeet op een rij zonder sessie of werkplek slaat apply over. Mislukt het stoppen na de post, dan
 ziet de volgende tick regel 4 en post niets opnieuw: ze stopt of vergeet en sluit alleen. Een
@@ -525,6 +573,117 @@ elke sessie in de workspace van een gesloten eigen run, in welke forge-stand ook
 hervatting ook op haar eigen sessie. Ook een geparkeerde run, een eerdere mislukte `Kill` of een run
 die met *wacht op permissie* (16) is teruggegeven laat zo geen claude achter die de handoff blokkeert
 (#263). Mislukt die `Kill`, dan sluit de run als `start_failed` (*end earlier claude: …*), zonder post.
+
+### Mens nodig als Vraag
+
+Een reden die alleen een handeling van een mens vraagt (en daarna kan hetzelfde werk door) post de
+controller als 🤖 Vraag met `need: hands`, niet als Teruggegeven. Het issue blijft op `Controller`,
+zonder label; de status volgt de Vraag (`needs_hands`, ook bij een blokkade). De redenen:
+
+| Reden | Waar | Wat de mens doet | Na "gedaan" |
+|---|---|---|---|
+| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten | de sessie hervat met `--resume` |
+| `reason_pr_draft` | regel 12 | de PR uit draft halen | de sessie hervat |
+| `reason_own_work` | claim van de werkplek | het eigen werk pushen of opruimen | de geclaimde actie opnieuw (kan dat niet, zonder sleutel, dan de oude Teruggegeven) |
+| `reason_skill_missing` | beoordeling van een Handoff | de skill installeren in de repo-checkout van de controller | de Handoff opnieuw door `Judge` |
+| `reason_pusher_off` | Handoff, pusher-antwoord, push-rij, merge door de pusher | `[dispatch.workflow_push]` in `host.toml` zetten | de pusher-stap of Handoff opnieuw |
+
+Alle andere redenen (`reason_pusher_node`, `reason_pusher_silent`, `reason_merge_failed`, *PR rood*,
+*PR gesloten*, *start mislukt*, ...) blijven een Teruggegeven.
+
+De Vraag draagt de velden `need` (`hands`; zonder veld is een Vraag `mind`), `reason` (de redensleutel:
+daaraan herkent `answer()` een Vraag van de controller, een Vraag van een agent heeft hem niet) en
+`restart`. `restart` is de triggersleutel van wat opnieuw begint (`handoff:<id>`, `pushanswer:<id>`,
+`merge:<pr>:<head>`, de sleutel van een push- of werkplekactie); hij staat er alleen als de Vraag geen
+sessie heeft om te hervatten, en is nooit een vrij commando: een sleutel die niet aan het patroon
+voldoet, wordt geweigerd. Er zijn twee opties, a *gedaan* (aanbevolen) en b *geef terug*.
+
+Het antwoord op een Vraag met `reason`: `b` of de tekst van optie b (hoofdletters en witruimte tellen
+niet) geeft het issue terug met een Teruggegeven met de oorspronkelijke reden, naar To do met
+`needs_hands`, zonder onderzoek: een mens koos dit. Elk ander antwoord telt als gedaan: met een sessie
+hervat de controller die onder de sleutel `answer:<antwoord-id>`; zonder sessie bouwt hij de actie van
+`restart` opnieuw (een commando gaat altijd opnieuw door `Judge`; een push-herstart houdt de
+pushsleutel). Is de rij of de comment van `restart` weg, dan volgt een Teruggegeven
+(`reason_answer_no_run`). Een Vraag van een agent (`lighthouse ask`) houdt zijn gedrag, ook met
+`need: hands`; zie [ask.md](ask.md).
+
+### Het onderzoek van een Teruggegeven
+
+Een Teruggegeven van de tick is vaak een stuk werk dat een mens niet hoeft te hebben. Daarom wacht
+zo'n Teruggegeven eerst op een onderzoek (#546): een korte, read-only run die het transcript en de
+werkplek leest en beslist of het werk veilig hervat kan worden.
+
+**Welke Teruggegeven (regel `investigate`, vóór `finishReturn`).** Alles hieronder moet gelden:
+
+- de laatste protocol-comment is een eigen Teruggegeven (token-login) die de tick postte, zonder
+  `step`-veld: elke Teruggegeven met `step` (de pusher) is uitgesloten, niet alleen de eerste. Die
+  van `apply` zelf (`returnFixPR`, `recoverReturn`, `returnStartFailed`, `returnOwnWork`) houden de
+  weg van nu;
+- het issue is open, staat op `Controller`, heeft geen blokkadelabel, geen open run (behalve een die in
+  dezelfde tick sluit) en een bruikbare branch (niet de default branch);
+- de reden is niet `reason_needs_brainstorm`, `reason_interactive`, `reason_own_work` (de
+  terugvaller van `apply`), `reason_start_failed` of `reason_pusher_no_after`, en er is **geen actieve
+  blokkade**. Dat laatste geldt voor elke Teruggegeven, niet alleen die van regel 13 (zie
+  *Keuzes van de ontwerper* in de [spec](developer/planning/specs/2026-12-06-issue-546-mens-nodig-en-teruggave-onderzoek-design.md));
+- `investigate:<comment-id van de Teruggegeven>` is nog niet gebruikt.
+
+Een Teruggegeven die dit haalt krijgt geen label en blijft op `Controller` (`apply` slaat label en
+status over, de comment komt wel en de run sluit). Houdt de rem de start tegen (pauze, `KindDefer` voor
+slots of usage), dan wacht het onderzoek zonder label. Mislukt de start na `retry`, dan gaat de
+Teruggegeven de weg van nu.
+
+**Geen lus.** Geen onderzoek bij een Teruggegeven die een onderzoeksrun zelf veroorzaakte (de laatste
+runrij heeft trigger `investigate`), na een eigen Onderzocht, na een hands-Vraag die met "geef terug"
+beantwoord is, of na een Handoff van een onderzoeksrun zonder dat er tussen die Handoff en de
+Teruggegeven een andere Handoff staat (een Handoff is "van een onderzoeksrun" als hij tussen start en
+einde van zo'n runrij is gepost). Dan gaat de Teruggegeven de weg van nu: label en To do.
+
+**De run.** Trigger `investigate`, sleutel `investigate:<id>`, een verse sessie op de worktree van het
+issue (zonder worktree maakt `Prepare` er een vanaf `origin/<branch>`). De start neemt een werkplek
+met eigen werk aan, zoals een hervatting, zonder checkout. De instructies zitten in de binary
+(`internal/dispatch/instructions/investigate.md`, via het instructiebestand van de launch); er is geen
+skill en geen slash-commando, dus een Handoff kan het onderzoek niet starten. De prompt wordt in
+`decide` gebouwd en noemt de Teruggegeven, de reden, de sessie en
+het transcript. De run krijgt alleen Bash, Read, Grep en Glob, en de weigerlijst
+`--disallowedTools=Bash(git commit *),Bash(git push *),Bash(git -C * commit *),Bash(git -C * push *)`
+als permissieregel in de carrier. Of claude die regels echt toepast is nog **niet met een echte run
+geverifieerd** (de vorm parseert zonder waarschuwing); de meting hieronder is het vangnet. Een oude
+node die de velden niet kent antwoordt 422, en de start sluit als `start_failed` (fail-closed). De
+🤖 Gestart met leeg commando van zo'n start negeert settle.
+
+**Eigen werk (naad).** Het onderzoek neemt een werkplek met eigen werk aan, maar zijn Handoff start
+een verse `KindStart` die door `returnOwnWork` gaat. Staat er dan niet-gepushed of vuil werk, dan is
+het resultaat een hands-Vraag met `reason_own_work`: geen lus, maar de vooronderstelling dat een
+Handoff het werk hervat geldt voor dat geval niet.
+
+**Uitkomsten, in volgorde.**
+
+1. Een 🤖 Onderzocht van de eigen sessie met `label` (`needs_mind` of `needs_hands`) en `cause`: de
+   controller zet het issue op To do met dat label; elk ander of ontbrekend label geeft `needs_hands`.
+   Een Onderzocht wint van een Handoff als de run beide postte. Eerst het label, dan de run sluiten:
+   mislukt het label, dan blijft de run open en leest settle de Onderzocht opnieuw.
+2. Een 🤖 Handoff (kop van de vorige Handoff, of uit de runrij als die er niet is): de run sluit als
+   `handoff` en de tick start de volgende fase.
+3. Elk einde zonder oordeel (klaar zonder beide, stilte, time-out, permissie-prompt, werkplek
+   verdwenen, onzekere start): Teruggegeven `reason_no_handoff` (met `needs_hands`), ook als het issue
+   een PR heeft: geen merge, geen fix-pr, geen draft-regel. Een door usage geparkeerde onderzoeksrun
+   sluit zo ook (`heldByHuman` houdt hem uit een latere hervatting).
+
+De onderzoeksrun wordt altijd beëindigd (zijn claude gaat dood), tenzij hij al gestopt of weggegooid is
+of de werkplek weg is: er valt niets te hervatten.
+
+**Meting.** Bij de start legt de controller in de runrij `measure_dirty`, `measure_unpushed` en
+`measure_remote_sha` vast (de meter van de werkplek, en `git ls-remote` van de controller). Na afloop
+meet de tick opnieuw, **na het lezen van de comments en vóór `decide`** (`gatherRepo` en `lighthouse
+run`): een schrijfactie vóór het oordeel telt zo altijd mee. Is één van de drie anders, is de meting
+na afloop mislukt of is een startkolom NULL (niet meetbaar), dan sluit de run niet op zijn Handoff of
+Onderzocht maar met een Teruggegeven `reason_investigate_wrote` naar To do met `needs_hands`. Een
+branch die niet op origin staat telt als gemeten (lege sha aan beide kanten is gelijk). De meting
+geldt pas als er een uitkomst is: een hik terwijl de run werkt sluit niets.
+
+**`finishInvestigated`.** Is de laatste protocol-comment een eigen Onderzocht, zonder open run en zonder
+blokkadelabel, dan zet deze regel label en To do opnieuw, ook als een mens het label verwijderde. Het
+vangnet (`idle`) telt zo'n issue niet.
 
 ### Afloop van een push-rij
 
@@ -957,8 +1116,9 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 
 ## Teruggegeven en het statusmodel
 
-Elke 🤖 Teruggegeven zet het issue op `To do` met één label en laat de Priority staan; ook een
-issue dat een mens op In progress zette terwijl er een run open was. De volgorde is: comment,
+Elke 🤖 Teruggegeven die niet op een onderzoek wacht (zie *Het onderzoek van een Teruggegeven*) zet
+het issue op `To do` met één label en laat de Priority staan; ook een issue dat een mens op In
+progress zette terwijl er een run open was. De volgorde is: comment,
 label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
 
 | Reden op de Teruggegeven | Label |
@@ -966,13 +1126,23 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
 | `reason_needs_brainstorm` | `needs_mind` |
 | `reason_interactive` | `needs_mind` |
 | regel 13 met actieve blokkade | `blocked_issue` |
+| `reason_investigate_wrote` | `needs_hands` |
+| `reason_no_handoff` | `needs_hands` |
+| een 🤖 Onderzocht | het `label` van de comment (`needs_mind` of `needs_hands`; een onbekend label geeft `needs_hands`) |
 | alle andere redenen | `needs_hands` |
 
 - Een eigen Teruggegeven als laatste protocol-comment van een Controller-issue zonder open run en zonder
-  blokkadelabel wordt opnieuw teruggegeven (label en To do); post een Handoff om te hervatten.
+  blokkadelabel wordt opnieuw teruggegeven (label en To do), tenzij het een Teruggegeven is die op het
+  onderzoek wacht (zie *Het onderzoek van een Teruggegeven*); post een Handoff om te hervatten. Na een
+  🤖 Onderzocht staat het issue met zijn label op To do: een mens hervat met een Handoff (een antwoord
+  hervat niet: `answer()` vraagt een Vraag), een nieuw
+  onderzoek komt er niet vanzelf.
 - **Uitrol.** Na de upgrade gaan bestaande Controller-issues waarvan de laatste protocol-comment een
   eigen Teruggegeven is (geen blokkadelabel, geen open run) één keer naar To do met een label
-  (`needs_hands`, tenzij de redentekst anders afbeeldt).
+  (`needs_hands`, tenzij de redentekst anders afbeeldt). Is die Teruggegeven van de tick en zonder
+  `step`, met een reden die een onderzoek toelaat, dan gaat eerst het onderzoek: `investigate` loopt
+  vóór `finishReturn` en kent geen tijdgrens, dus ook een oudere eigen Teruggegeven op Controller
+  zonder label wordt onderzocht.
 - Een eerste mislukte start blijft op Controller zonder label (er komt een tweede poging); pas de
   tweede poging geeft het issue terug.
 

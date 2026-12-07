@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/secretscan"
 )
 
 // gateGoFlags returns the flags of the Go part of [test_gate] command in lighthouse.toml
@@ -598,5 +600,20 @@ func assertTrackedExecutable(t *testing.T, rel string) {
 	}
 	if !strings.HasPrefix(string(out), "100755") {
 		t.Errorf("git does not track %s as executable: %q", rel, out)
+	}
+}
+
+// A drift between the pin in the binary and the gitleaks CI installs would make the pre-push scan and the CI scan
+// disagree about what a secret is.
+func TestGitleaksPinMatchesCI(t *testing.T) {
+	ci := read(t, ".github", "workflows", "ci.yml")
+	all := regexp.MustCompile(`(?s)- name: install gitleaks\n.*?\n\s+VERSION: (\S+)`).FindAllStringSubmatch(ci, -1)
+	if len(all) == 0 {
+		t.Fatal("no `install gitleaks` step with a VERSION in ci.yml")
+	}
+	for _, m := range all {
+		if m[1] != secretscan.GitleaksVersion {
+			t.Errorf("ci.yml installs gitleaks %s, secretscan.GitleaksVersion pins %s", m[1], secretscan.GitleaksVersion)
+		}
 	}
 }

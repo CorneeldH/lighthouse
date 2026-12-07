@@ -192,3 +192,30 @@ func TestAcceptOpenWithNothingOpenWritesNothing(t *testing.T) {
 		t.Errorf("sidecar = %q, want it untouched", got)
 	}
 }
+
+// A config or headings error stops PROpenPoints with that error.
+func TestPROpenPointsConfigErrors(t *testing.T) {
+	t.Run("bad lighthouse.toml", func(t *testing.T) {
+		useHeadings(t, "nl")
+		toml := filepath.Join(t.TempDir(), "lighthouse.toml")
+		writeFile(t, toml, "[project\n")
+		t.Setenv("LIGHTHOUSE_TOML", toml)
+		_, err := PROpenPoints([]string{filepath.Join(t.TempDir(), "missing.md")}, t.TempDir())
+		// The rest of the message is the TOML parser's own wording.
+		if want := toml + ": unreadable or not valid TOML: "; err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("PROpenPoints error = %v, want prefix %q", err, want)
+		}
+	})
+	t.Run("no headings table", func(t *testing.T) {
+		useHeadings(t, "nl")
+		headings := filepath.Join(t.TempDir(), "headings.toml")
+		t.Setenv("LIGHTHOUSE_HEADINGS", headings)
+		dir := t.TempDir()
+		doc := filepath.Join(dir, "spec.md")
+		writeFile(t, doc, "# Spec\n")
+		_, err := PROpenPoints([]string{doc}, dir)
+		if want := headings + ": file is missing"; err == nil || err.Error() != want {
+			t.Errorf("PROpenPoints error = %v, want %q", err, want)
+		}
+	})
+}

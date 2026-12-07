@@ -2,6 +2,7 @@ package roborev
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +59,40 @@ func TestClassifyIgnoresAgentLineWithoutTimestamp(t *testing.T) {
 	raw := "## roborev: Review Passed (`" + sha + "`)\n\nci review: ref=a..b agents=[codex]\n"
 	if got := Classify(raw).Agent; got != "" {
 		t.Errorf("Agent = %q, want empty", got)
+	}
+}
+
+func TestClassifySkipReasons(t *testing.T) {
+	long := strings.Repeat("é", 250)
+	cases := []struct{ name, raw, want string }{
+		{"empty output", "", "review faalde: geen output"},
+		{"only blank lines", " \n\t\n", "review faalde: geen output"},
+		{"first non-log line", "2026/11/22 14:31:33 start\n\n  boom here  \nlater\n", "review faalde: boom here"},
+		{"only log lines keeps the first", "2026/11/22 14:31:33 one\n2026/11/22 14:31:34 two\n", "review faalde: 2026/11/22 14:31:33 one"},
+		{"cut on 200 runes", long, "review faalde: " + strings.Repeat("é", 200)},
+		{"unknown kind", "## roborev: Review Failed (`abc1234`)\n", "review faalde: Review Failed"},
+		{"complete without findings", "## roborev: Review Complete (`abc1234`)\n\nnothing parsable\n", "review faalde: bevindingen onleesbaar"},
+		{"combined without findings", "## roborev: Combined Review (`abc1234`)\n", "review faalde: bevindingen onleesbaar"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Classify(c.raw)
+			if got.Verdict != "skip" || got.Reason != c.want {
+				t.Errorf("Classify = (%q, %q), want skip %q", got.Verdict, got.Reason, c.want)
+			}
+		})
+	}
+}
+
+func TestClassifyDoneKinds(t *testing.T) {
+	for _, kind := range []string{"Review Complete", "Combined Review"} {
+		got := Classify("## roborev: " + kind + " (`abc1234`)\n\n### High\n\n- a.go:3: fix it\n")
+		if got.Verdict != "done" || got.Sha != "abc1234" || got.Kind != kind || len(got.Findings) != 1 {
+			t.Errorf("%s: %+v", kind, got)
+		}
+	}
+	got := Classify("## roborev: Review Passed (`abc1234`)\n\n### High\n\n- a.go:3: ignored\n")
+	if got.Verdict != "done" || got.Kind != "Review Passed" || got.Findings != nil {
+		t.Errorf("passed: %+v", got)
 	}
 }

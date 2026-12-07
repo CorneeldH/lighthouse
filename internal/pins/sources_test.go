@@ -138,6 +138,18 @@ source_path = "/src/b.py"
 	}
 }
 
+// wantOnePinWithErr fails unless FindSourcePins(root) finds exactly one pin and that pin has Err.
+func wantOnePinWithErr(t *testing.T, root string) {
+	t.Helper()
+	got, err := FindSourcePins(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Err == nil {
+		t.Fatalf("want one pin with Err, got %+v", got)
+	}
+}
+
 func TestFindSourcePins_missingOrInvalidFieldIsError(t *testing.T) {
 	cases := map[string]string{
 		"missing commit":   skillDoc(upstreamMeta("https://github.com/o/r", "", "skills/x")),
@@ -150,13 +162,7 @@ func TestFindSourcePins_missingOrInvalidFieldIsError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			writeFile(t, root, "pack/core/skills/x/SKILL.md", doc)
-			got, err := FindSourcePins(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(got) != 1 || got[0].Err == nil {
-				t.Fatalf("want one pin with Err, got %+v", got)
-			}
+			wantOnePinWithErr(t, root)
 		})
 	}
 	for name, body := range map[string]string{
@@ -166,37 +172,19 @@ func TestFindSourcePins_missingOrInvalidFieldIsError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			writeFile(t, root, "pack/SOURCES.toml", "[[file]]\npath = \"pack/a\"\n"+body)
-			got, err := FindSourcePins(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(got) != 1 || got[0].Err == nil {
-				t.Fatalf("want one pin with Err, got %+v", got)
-			}
+			wantOnePinWithErr(t, root)
 		})
 	}
 	t.Run("upstream in one variant only", func(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, root, "pack/core/skills/x/claude/SKILL.md", skillDoc(upstreamMeta("https://github.com/o/r", sha, "skills/x")))
 		writeFile(t, root, "pack/core/skills/x/agents/SKILL.md", skillDoc("  origin: own\n"))
-		got, err := FindSourcePins(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 1 || got[0].Err == nil {
-			t.Fatalf("want one pin with Err, got %+v", got)
-		}
+		wantOnePinWithErr(t, root)
 	})
 	t.Run("sources.toml bad sha", func(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, root, "pack/SOURCES.toml", "[[file]]\npath = \"pack/a\"\nsource_repo = \"o/r\"\nsource_sha = \"abc\"\nsource_path = \"a\"\n")
-		got, err := FindSourcePins(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 1 || got[0].Err == nil {
-			t.Fatalf("want one pin with Err, got %+v", got)
-		}
+		wantOnePinWithErr(t, root)
 	})
 }
 

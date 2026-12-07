@@ -261,7 +261,7 @@ option not on the list is refused, an option with `=` and an empty value too.
 | `git grep` | the flags of `grep` without `-r`/`-R`/`-s`; as a value option only `-e`; `--`, refs and paths | `-O`, `--open-files-in-pager`, `--include`, `--exclude`, `--regexp` (write `-e`), branch-relative refs |
 | `test`, `ls`, `wc`, `cat` | `test`: any expression; `ls`: `-l`, `-a`, `-A`, `-1`, `-d`, `-R`, `-h`; `wc`: `-l`, `-w`, `-c`, `-m`; `cat`: `-n`; paths | any other option |
 | `git log`, `git show`, `git ls-files` | only `--oneline`, `--stat`, `--name-only`, `-n <number>`, `--format=`/`--pretty=` (only with `=`), `--grep=`, `--`, refs and paths | any other option (among them `--output`, which writes); `%G` in `--format`/`--pretty` (starts gpg); branch-relative refs (`..`, `@{`, `~`, `^`); global git options before the subcommand (`git -c`, `git -C`, `--git-dir`) |
-| `uv run pytest` | only paths under the test directory `lighthouse config test_gate.evidence_test_dir` (default `tests/`, with `::<test>`), plus `-q`/`-v` | any other option (`-m`, `-p`, `-o`, `-k`, `--`), any path outside that directory, options between `run` and `pytest` |
+| `uv run pytest` | `uv run pytest` or `uv run --with pytest pytest`: only paths under the test directory `lighthouse config test_gate.evidence_test_dir` (default `tests/`, or the directory itself, with `::<test>`), plus `-q`/`-v`, `--collect-only` and `-m <marker expression>` (letters, digits, `_`, spaces, parentheses) | any other option (`-p`, `-o`, `-k`, `--`), `-m` with other characters, any path outside that directory, any `uv run` option other than exactly `--with pytest` |
 | `gh api <path>` | GET with `--jq`/`-q`; a path, not a URL | `-X`/`--method`, `-f`/`-F`/`--field`/`--raw-field`, `--input`, `-H`/`--header` |
 | `gh api graphql` | exactly one `-f query=…` without `mutation`, plus `--jq` | any other field flag |
 | `gh issue view`, `gh pr view` | exactly one number or github.com URL, `--json`, `--jq`/`-q`, `--repo`/`-R`, `--comments`/`-c` | `--web`/`-w` (starts a browser); no number (gh then falls back on the branch of the cwd) |
@@ -311,8 +311,12 @@ reports that.
 In Claude Code the commit gate (`.claude/hooks/lighthouse/run.sh commit-test-gate` runs the test command
 after every `git commit`, on the files of that commit) proves only the files of each commit, not the
 suite. The suite evidence is CI on the PR: write `suite: CI` in `## Verification`, and do not run the
-full suite by hand. A red or `COULD NOT CHECK` outcome of the gate on this branch that no later
-commit fixed means the tests are not green. Only Outside Claude Code (OpenCode, Codex) do you run
+full suite by hand. A red outcome of the gate on this branch that no later commit fixed means the
+tests are not green, and so does a `COULD NOT CHECK` that is a gate that could not run (command not
+found, killed by a signal, memory pressure). One `COULD NOT CHECK` is not that: the project's own
+choice, worded `the test command stopped with exit code <n>, listed in test_gate.unchecked_exit_codes`.
+It does not block the PR: write `tests: not checked (exit code <n>, listed in
+test_gate.unchecked_exit_codes)` in `## Verification`, next to `suite: CI`. Only Outside Claude Code (OpenCode, Codex) do you run
 the suite yourself, with the command from
 `lighthouse config test_gate.command` (rc 1: no test command
 configured; say so in `## Verification`).

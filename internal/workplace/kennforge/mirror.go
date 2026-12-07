@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 
 	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/flock"
@@ -252,12 +253,54 @@ func RemoveMirror(stateDir, nodeID, sessionID string) error {
 	if err != nil {
 		return fmt.Errorf("remove transcript mirror %s: %w", dir, err)
 	}
-	err = os.RemoveAll(dir)
-	_ = lock.Close()
+	if runtime.GOOS != "windows" {
+		// Unlinking the lock file under its own lock leaves a waiter a lock on a file that is
+		// no longer at the path, which lockMirror notices (SameFile) and retries.
+		err = os.RemoveAll(dir)
+		_ = lock.Close()
+	} else {
+		// Windows cannot delete a file a process holds open: everything but the lock file goes
+		// under the lock, the lock file and the dir after it is released. A writer that took the
+		// lock in between keeps the file open, and the removal then fails: the error says so
+		// and the sweep of the next tick removes what is left.
+		err = removeAllBut(dir, mirrorLock)
+		_ = lock.Close()
+		if err == nil {
+			err = removeIfExists(filepath.Join(dir, mirrorLock))
+		}
+		if err == nil {
+			err = removeIfExists(dir)
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("remove transcript mirror %s: %w", dir, err)
 	}
 	_ = os.Remove(filepath.Dir(dir)) // only when empty; another session may still be mirrored
+	return nil
+}
+
+// removeIfExists is os.Remove where a missing path is no error.
+func removeIfExists(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// removeAllBut removes every entry of dir except the one named keep.
+func removeAllBut(dir, keep string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.Name() == keep {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

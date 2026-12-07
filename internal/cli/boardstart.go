@@ -14,8 +14,8 @@ import (
 func newBoardStartCommand() *cobra.Command { return newBoardStartCommandWith(newDefaultForgeOpener()) }
 
 // newBoardStartCommandWith opens the forge with o: the repo, board and token_env of
-// lighthouse.toml (LIGHTHOUSE_TOML, else the repo root), and for GitHub the token of o's
-// ghToken when no variable holds one.
+// lighthouse.toml (LIGHTHOUSE_TOML, else the repo root), and the token of o's
+// tokenFallback when no variable holds one.
 func newBoardStartCommandWith(o *forgeOpener) *cobra.Command {
 	return &cobra.Command{
 		Use:   "board-start <nr> | --reopen <nr>",

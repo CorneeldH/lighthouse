@@ -239,7 +239,7 @@ func TestParseFragmentRejects(t *testing.T) {
 
 func TestLabelTables(t *testing.T) {
 	tables := LabelTables("a/b.md")
-	if len(tables) != 2 || tables[0].Name != "paths" || len(tables[0].Keys) != 1 || tables[1].Name != "labels" || len(tables[1].Keys) != 5 {
+	if len(tables) != 2 || tables[0].Name != "paths" || len(tables[0].Keys) != 1 || tables[1].Name != "labels" || len(tables[1].Keys) != 4 {
 		t.Fatalf("tables = %+v", tables)
 	}
 	if tables[0].Keys[0] != (KV{Key: "labels", Value: `"a/b.md"`}) {
@@ -341,6 +341,18 @@ func TestSetTopLevelAfterLeadingComments(t *testing.T) {
 		}
 		if string(out) != c[1] {
 			t.Errorf("%s: got:\n%s\nwant:\n%s", name, out, c[1])
+		}
+	}
+}
+
+// Fails when init proposes area_prefix: without area labels on the forge the prefix makes
+// write-issue step 3b demand a label that cannot exist.
+func TestLabelTablesProposeNoAreaPrefix(t *testing.T) {
+	for _, tb := range LabelTables("a/b.md") {
+		for _, kv := range tb.Keys {
+			if kv.Key == "area_prefix" {
+				t.Errorf("[%s] proposes area_prefix = %s", tb.Name, kv.Value)
+			}
 		}
 	}
 }

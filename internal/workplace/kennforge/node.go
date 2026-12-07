@@ -82,6 +82,7 @@ func (a *Adapter) launch(ctx context.Context, n *NodeClient, id string, l workpl
 	_, err = n.Launch(ctx, id, nodeapi.LaunchRequest{
 		Repo: l.Repo, Issue: l.Issue, SessionID: l.SessionID, Mode: l.Mode, Profile: l.Profile,
 		Prompt: l.Prompt, Native: l.Native, MCPConfig: l.MCPConfig, Instructions: string(instr),
+		Tools: l.Tools, Deny: l.Deny,
 	})
 	if err == nil {
 		return nil
@@ -156,6 +157,22 @@ func (a *Adapter) Dirty(ctx context.Context, workspaceID string) (bool, error) {
 		return false, fmt.Errorf("dirty of %s on node %s: %w", workspaceID, a.Node, notMeasurable(err))
 	}
 	return dirty, nil
+}
+
+// Stand is workplace.ReadGitStand on the worktree on the node, measured there by serve.
+func (a *Adapter) Stand(ctx context.Context, workspaceID string) (workplace.GitStand, error) {
+	n, err := a.nodeOnly("stand of " + workspaceID)
+	if err != nil {
+		return workplace.GitStand{}, err
+	}
+	g, err := n.Stand(ctx, workspaceID)
+	if err != nil {
+		return workplace.GitStand{}, fmt.Errorf("stand of %s on node %s: %w", workspaceID, a.Node, notMeasurable(err))
+	}
+	return workplace.GitStand{
+		Modified: g.Modified, Added: g.Added, Deleted: g.Deleted, Untracked: g.Untracked,
+		LastCommit: g.LastCommit, Measured: g.Measured,
+	}, nil
 }
 
 // Unpushed is workplace.Unpushed on the worktree on the node, with mergedHead empty or the full

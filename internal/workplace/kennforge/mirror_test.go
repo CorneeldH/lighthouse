@@ -525,3 +525,18 @@ func TestRawTranscriptOnNodeErrors(t *testing.T) {
 		t.Errorf("no serve: err = %v, want ErrNotMeasurable and ErrUnanswered", err)
 	}
 }
+
+// removeAllBut is the Windows path of RemoveMirror: all but the lock file goes under the lock.
+func TestRemoveAllButKeepsOnlyTheNamedEntry(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, mirrorLock), "")
+	writeFile(t, filepath.Join(dir, "s.jsonl"), line1)
+	writeFile(t, filepath.Join(dir, "s", "subagents", "a.jsonl"), line1)
+	if err := removeAllBut(dir, mirrorLock); err != nil {
+		t.Fatal(err)
+	}
+	left, err := os.ReadDir(dir)
+	if err != nil || len(left) != 1 || left[0].Name() != mirrorLock {
+		t.Fatalf("left = %v (err %v), want only %s", left, err, mirrorLock)
+	}
+}
