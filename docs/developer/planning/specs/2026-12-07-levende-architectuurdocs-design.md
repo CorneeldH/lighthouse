@@ -43,7 +43,7 @@ In volgorde van de strategie:
 
 1. Een systeemdoc dat de areas en hun onderlinge afhankelijkheden toont, op één scherm.
 2. Eén architectuurdoc per area: wat hij doet, zijn packages, zijn hoofdstromen, zijn invarianten,
-   waar je begint met lezen en welke aanpakken zijn afgewezen.
+   waar je begint met lezen, welke aanpakken zijn afgewezen en welke valkuilen bekend zijn.
 3. Wat uit de code af te leiden is (packagelijsten, afhankelijkheden), wordt gegenereerd uit één bron:
    de code (`uitgangspunt E`).
 4. Een check faalt zodra de docs en de code uit elkaar lopen (`uitgangspunt D`).
@@ -57,8 +57,8 @@ In volgorde van de strategie:
 - Het dagboek: een apart, klein issue.
 - CLI-agentvriendelijkheid (`--json`, een exit-code-contract): een apart vervolg.
 - Controle op Go-symbolen in de proza; alleen paden worden gecontroleerd.
-- Niet-Go-onderdelen (`pack/*`, `web/`) genereren; die noemt de proza met de hand, met een
-  gecontroleerd pad.
+- Dekking eisen voor hooks, scripts, workflows en `web/`: die staan met de hand in de front matter,
+  met een gecontroleerd pad (§5.2).
 
 **Anti-doelen** (falen, ook als het technisch werkt)
 
@@ -91,8 +91,16 @@ een niet-doel). Is de sleutel niet gezet, dan schrijft `generate` niets en zegt 
 één regel dat de architectuurdocs niet aanstaan, met exit 0. Dat volgt `lighthouse direction check`,
 maar luider: één regel in plaats van niets. *(Keuze van de ontwerper.)*
 
-De set areas is die van de richtingsdocs: elk bestand in `[paths] areas` (`docs/developer/areas/`)
-heeft een architectuurdoc met dezelfde naam, en omgekeerd. Eén set areas, niet twee (`uitgangspunt E`).
+**Eén lijst met areas.** De area-docs gebruiken precies de areas van de `2-area:*`-labels uit
+[de labeltaxonomie](../../labels.md) en van de richtingsdocs in `[paths] areas`
+(`docs/developer/areas/`): nu `core`, `dispatcher`, `init`, `meta`, `packs`, `product`, `server` en
+`usage`. Er komt geen tweede lijst (`uitgangspunt E`). Een architectuurdoc zonder richtingsdoc met
+dezelfde naam is een bevinding.
+
+Een area die geen enkele eenheid bezit (§5.2), krijgt geen area-doc. Dat geldt mogelijk voor `product`
+en `meta`, die weinig Go-code hebben. De check leidt dat af uit de indeling en houdt er geen lijst met
+uitzonderingen voor bij. Het systeemdoc noemt zo'n area wel, met "no code of its own". Een area die
+wel eenheden bezit maar geen doc heeft, is een bevinding.
 
 **Taal: Engels.** `[project] code_language` is `en`, de packagecomments zijn Engels, en project A
 publiceert deze docs voor agents van anderen. De richtingsdocs blijven Nederlands. Om dat vast te
@@ -100,10 +108,23 @@ leggen gaat `docs/architecture/**` in `[project] code_language_paths`. Dan geldt
 `AGENTS.md` ("everything under `code_language_paths` is English") ook voor de agents die de docs via
 #622 bijwerken. Er komt geen losse uitzonderingsregel. *(Keuze van de ontwerper.)*
 
-### 5.2 Wat bij een area hoort
+### 5.2 Wat bij een area hoort: eenheden
 
-Elke area-doc draagt in zijn front matter welke packages erbij horen, als lijst van paden relatief
-aan de repo-root, met `/...` voor een subboom:
+Een *eenheid* is wat op packageniveau staat. Niet alles in de repo is een Go-package, dus per soort
+staat vast waar de beschrijving vandaan komt:
+
+| Soort | Wat | Beschrijving komt uit | Bij precies één area |
+|---|---|---|---|
+| Go-package | elk package uit `go list ./...`, ook onder `ci/`, `cmd/`, `tools/`, `e2e/` en `pack/` | de `// Package`-comment | ja, de check dwingt het af |
+| Skill | elke map `pack/*/skills/<name>/` | `description` in de frontmatter van `SKILL.md` | ja, de check dwingt het af |
+| Overig pad | bijvoorbeeld `web/`, `pack/*/hooks/`, `pack/*/scripts/`, `pack/*/workflows/`, `docs/site/`, `.github/workflows/` | één regel die met de hand in de front matter staat | nee: de check controleert alleen of het pad bestaat |
+
+De derde soort valt in deze versie bewust buiten de dekkingseis. Hooks, scripts, workflows en `web/`
+hebben geen vaste plek voor een beschrijving. Die plek kiezen is een vraag per soort, en project A
+moet hem toch generiek beantwoorden (§8). *(Keuze van de ontwerper.)*
+
+Elke area-doc draagt in zijn front matter welke eenheden erbij horen. Paden zijn relatief aan de
+repo-root, met `/...` voor een subboom:
 
 ```yaml
 ---
@@ -112,11 +133,15 @@ summary: Starts, resumes, merges and returns runs unattended, within the usage b
 packages:
   - internal/dispatch
   - internal/runs/...
+skills:
+  - pack/core/skills/start-issue
+paths:
+  - path: .github/workflows/loop-roadmap.yml
+    summary: Runs the roadmap loop on a schedule.
 ---
 ```
 
-Elk Go-package uit `go list ./...` hoort bij precies één area, ook die onder `ci/`, `cmd/`, `tools/`,
-`e2e/` en `pack/`. `summary` is één zin en voedt het systeemdoc.
+`summary` is één zin en komt in het systeemdoc.
 
 ### 5.3 Wat gegenereerd wordt
 
@@ -126,7 +151,7 @@ markers raakt de generator niets aan.
 
 **Per area-doc:**
 
-- een tabel met per package het pad (als link naar de map) en de eerste zin van de packagecomment;
+- een tabel met per eenheid het pad (als link) en de eerste zin van de beschrijving uit §5.2;
 - *Depends on*: de areas waarvan packages van deze area importeren;
 - *Used by*: de areas die packages van deze area importeren.
 
@@ -151,10 +176,25 @@ zelf schrijven de `en`-variant, omdat ze Engels zijn (§5.1), ook al is `[projec
 
 1. *What it does*: een korte alinea.
 2. *Main flows*: de belangrijkste stromen door de area, met de packages die ze dragen.
-3. *Invariants*: wat altijd waar moet zijn, met waar het bewaakt wordt (test, hook, check).
+3. *Invariants*: wat altijd waar moet zijn op het niveau van de area, over packages heen. Elke
+   invariant is een bullet die de test noemt die hem bewaakt, tussen backticks: een testbestand
+   (`internal/dispatch/claim_test.go`) of een testbestand met een testnaam
+   (`internal/dispatch/claim_test.go:TestClaimOnce`). Zie §5.5 voor wat de check daarvan nagaat.
+   Een invariant zonder test mag alleen met de letterlijke markering `(no test yet)`. Dat is luid,
+   niet stil (`uitgangspunt C`): de check telt die markeringen en meldt het aantal per doc op
+   stderr, maar ze maken de check niet rood. *(Keuze van de ontwerper.)*
 4. *Where to start reading*: twee à drie bestanden of packages.
 5. *Rejected approaches*: wat geprobeerd of overwogen is en waarom niet. Mag in deze versie
    `None recorded yet.` zijn; #622 vult het uit de specs.
+6. *Known pitfalls*: wat bij werk in deze area steeds misgaat. Hier komt terecht wat #723 (reflect)
+   leert uit terugkerende reviewbevindingen over deze area. Mag in deze versie `None recorded yet.`
+   zijn.
+
+**Lengte.** Een area-doc moet in de context van een agent passen. Het systeemdoc is hoogstens 100
+regels, een area-doc hoogstens 300, het gegenereerde blok meegeteld. Past een area er niet in, dan is
+dat een signaal: de area is te groot, of de proza beschrijft wat in een package hoort. Dat zegt de
+check, en hij eist niet dat de doc ingekort wordt tot het past. *(Keuze van de ontwerper; de getallen
+mag de bouwer bijstellen na de eerste vulling, met de reden in de PR.)*
 
 Het systeemdoc heeft één alinea proza boven het diagram: hoe lighthouse als geheel draait (binary,
 hooks, packs, `serve`, `tick`).
@@ -181,8 +221,15 @@ lighthouse architecture check      # verandert niets, meldt bevindingen
 
 De bevindingen:
 
-- een Go-package dat bij geen area hoort, of bij meer dan één;
-- een pad in `packages` dat naar geen package wijst;
+- een Go-package of skill dat bij geen area hoort, of bij meer dan één;
+- een pad in `packages`, `skills` of `paths` dat naar niets wijst;
+- een skill zonder `description` in de frontmatter van `SKILL.md`;
+- een invariant zonder testverwijzing en zonder `(no test yet)`;
+- een testverwijzing waarvan het bestand niet bestaat (`git ls-files`), of waarvan de testnaam
+  niet in dat bestand staat als testfunctie (in Go: `func <Name>(`). Dit vangt een test die
+  verdwijnt of hernoemd wordt. Een test die nog bestaat maar de invariant niet meer bewaakt, vangt
+  het niet; daarvoor is de review in de PR;
+- een doc boven de maximale lengte uit §5.4;
 - een package zonder packagecomment (`internal/canary` en `internal/repopins` krijgen er bij dit werk
   een);
 - een gegenereerd blok dat afwijkt van een verse generatie (de melding noemt
@@ -195,7 +242,14 @@ De bevindingen:
   betekent: `git ls-files` kent het bestand, of een bestand onder die map. Zo geeft een gitignored
   of lokaal pad geen verschil tussen een laptop en CI. *(Keuze van de ontwerper.)*
 
-### 5.6 Waar de check draait
+### 5.6 Hoe een agent het vindt
+
+`AGENTS.md` krijgt in de eigen regels van lighthouse (niet in het managed block) één regel: begin bij
+`docs/architecture/README.md` en zoom van daaruit in naar de area-doc. Dat is de ingang voor de eigen
+agent, en via project A ook voor die van anderen. De maximale lengte uit §5.4 zorgt dat het
+inzoomen in de context past.
+
+### 5.7 Waar de check draait
 
 Een stap in `.github/workflows/ci.yml`, naast de stap die `init --upgrade` op `No changes.` controleert.
 Niet in de commit-test-gate: een nieuw package mag bestaan voordat zijn area is bijgewerkt, zolang de
@@ -207,8 +261,14 @@ PR het rechtzet.
   docs bijwerken in de PR, write-pr controleert); deze spec levert de plek en de vorm.
 - **#621** (screenshot als bewijs) en Willisons *linear walkthroughs*: een walkthrough per stroom is
   een mogelijke latere vorm van *Main flows*, niet in deze versie.
-- **Contract per onderdeel** (milestone, geparkeerd): een contract zou per package naast de
-  packagecomment komen; deze structuur sluit dat niet uit.
+- **#723** (reflect leert van terugkerende reviewbevindingen) heeft *Known pitfalls* (§5.4) als
+  bestemming voor wat het over een area leert. Dat issue noemt "het architectuurdocument van die
+  area" al; deze spec maakt daar een vast kopje van.
+- **#499 en de milestone Contract per onderdeel** (geparkeerd): elke invariant heeft één plek
+  (`uitgangspunt E`). Een invariant over één eenheid hoort in het contract van die eenheid, zodra
+  dat bestaat. De area-doc linkt er dan naar en herhaalt hem niet. Een invariant over meerdere
+  eenheden of over een stroom hoort in de area-doc. Zolang er geen contract is, staat alles in de
+  area-doc. Komt er een contract, dan verhuizen de invarianten van die eenheid in dezelfde PR.
 
 ## 7. Wat de bouwer kiest
 
@@ -226,4 +286,6 @@ PR het rechtzet.
   het systeemniveau. Eigen brainstorm.
 - **C. Dagboek**: een geplande job die het verslag van `lighthouse report` commit. Apart issue.
 - **CLI-agentvriendelijkheid**: `--json` en een exit-code-contract.
-- **Generiek in `pack/core`**: pas na bewijs in lighthouse zelf.
+- **Generiek in `pack/core`**: pas na bewijs in lighthouse zelf. Dan komt de vraag welke eenheid
+  per taal en per soort het "package" is, en waar zijn beschrijving staat (Python-module, npm-package,
+  hook, workflow). Dat is dezelfde vraag als bij de derde soort in §5.2.
