@@ -73,6 +73,20 @@ func TestSecurityAlertsOff(t *testing.T) {
 	}
 }
 
+func TestSecurityUpdatesOffOn404(t *testing.T) {
+	c, _ := secServer(t, map[string]secAnswer{
+		"GET /repos/o/r": {200, `{"visibility":"public","permissions":{"admin":true}}`},
+		"GET /repos/o/r/automated-security-fixes": {404, `{"message":"Not Found"}`},
+	})
+	got, err := c.Security(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SecurityUpdates.Status != StatusOff {
+		t.Errorf("security updates = %+v, want off on 404", got.SecurityUpdates)
+	}
+}
+
 func TestSecurityWithoutAdminIsUnknownAndAsksNoFeatureEndpoint(t *testing.T) {
 	c, log := secServer(t, map[string]secAnswer{
 		"GET /repos/o/r": {200, `{"visibility":"public","permissions":{"admin":false}}`},
