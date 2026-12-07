@@ -38,8 +38,10 @@ func goTestCommands(t *testing.T, workflow string) []string {
 	var out []string
 	for _, body := range jobs(read(t, ".github", "workflows", workflow)) {
 		for _, run := range runBlocks(body) {
-			if strings.HasPrefix(run, "go test ") {
-				out = append(out, run)
+			for _, line := range strings.Split(run, "\n") {
+				if line = strings.TrimSpace(line); strings.HasPrefix(line, "go test ") {
+					out = append(out, line)
+				}
 			}
 		}
 	}
@@ -100,6 +102,56 @@ func TestEveryCIGoTestHasGateFlags(t *testing.T) {
 // weaker test than the commit gate.
 func TestEveryMacOSGoTestHasGateFlags(t *testing.T) {
 	assertGateFlags(t, "macos.yml", 2) // unit and e2e
+}
+
+var shardLine = regexp.MustCompile(`(?m)^\s+shard: \[([^\]]*)\]\s*$`)
+
+// matrixShards returns the values of `shard: [...]` under `matrix:` of one job of a workflow.
+func matrixShards(t *testing.T, workflow, job string) []string {
+	t.Helper()
+	body, ok := jobs(stripComments(read(t, ".github", "workflows", workflow)))[job]
+	if !ok {
+		t.Fatalf("%s has no job %q", workflow, job)
+	}
+	_, matrix, found := strings.Cut(body, "matrix:")
+	if !found {
+		t.Fatalf("%s job %s has no matrix", workflow, job)
+	}
+	m := shardLine.FindStringSubmatch(matrix)
+	if m == nil {
+		t.Fatalf("%s job %s has no `shard: [...]` under matrix", workflow, job)
+	}
+	var out []string
+	for _, v := range strings.Split(m[1], ",") {
+		out = append(out, strings.TrimSpace(v))
+	}
+	return out
+}
+
+// A production change that fails this test: the shard matrix of go-test in macos.yml drifts from ci/go-shard.sh (a
+// shard forgotten, so its packages run nowhere on macOS), or the step stops running the script under pipefail, or
+// loses -race or -shuffle=on.
+func TestGoTestShardsMatchScript(t *testing.T) {
+	want := shardNames(t)
+	if got := matrixShards(t, "macos.yml", "go-test"); !slices.Equal(got, want) {
+		t.Errorf("macos.yml go-test matrix = %q, ci/go-shard.sh --list = %q", got, want)
+	}
+	job := jobs(stripComments(read(t, ".github", "workflows", "macos.yml")))["go-test"]
+	var runs []string
+	for _, r := range runBlocks(job) {
+		if strings.Contains(r, "go test ") {
+			runs = append(runs, r)
+		}
+	}
+	if len(runs) != 1 {
+		t.Fatalf("go-test has %d runs with `go test`, want 1: %q", len(runs), runs)
+	}
+	lines := strings.Split(runs[0], "\n")
+	if !slices.Contains(lines, `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")`) {
+		t.Errorf("go-test run lacks the pkgs= line:\n%s", runs[0])
+	}
+	assertMatches(t, "go-test run", runs[0], `(?m)^go test -race -shuffle=on \$pkgs\s*$`)
+	assertContains(t, "go-test", job, "SHARD: ${{ matrix.shard }}")
 }
 
 // A production change that fails this test: macos.yml gets a matrix or a shard variable again, or its pack-python job
