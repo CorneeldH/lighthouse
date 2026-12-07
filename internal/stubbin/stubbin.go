@@ -46,6 +46,18 @@ func RequirePOSIX(t *testing.T, reason string) {
 	}
 }
 
+// HostileName returns one path element that every shell quoting layer must survive. On POSIX it holds
+// a space, a backslash, double quotes and a single quote. Windows forbids `\` (a separator) and `"` in
+// a file name, so there it keeps the space and the single quote only. The Windows form assumes the
+// tests find Git-bash first on the PATH, as windows-measure.yml gives them with `shell: bash`; a WSL
+// `bash` (C:\Windows\System32\bash.exe) reads the path differently.
+func HostileName() string {
+	if runtime.GOOS == "windows" {
+		return `lh link x it's`
+	}
+	return `lh link\x "q" it's`
+}
+
 // Prepend puts dir at the front of the PATH for the test.
 func Prepend(t *testing.T, dir string) {
 	t.Helper()
