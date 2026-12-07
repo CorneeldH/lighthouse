@@ -127,6 +127,9 @@ var exemptions = []exemption{
 	{exact: []string{"internal/repoconfig/repo_own_report_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the Document paths of a labels document inside a test string, never read from this repo.
 	{exact: []string{"internal/repoconfig/repoconfig_test.go"}, strip: []string{"docs/"}},
+	// docs/p.md and docs/plan.md are doc paths inside test strings of RepoRelDoc, run against a temp
+	// repo, never read from this repo.
+	{exact: []string{"internal/review/record_test.go"}, strip: []string{"docs/"}},
 	// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
 	{exact: []string{"internal/cli/tick_versions.go"}, strip: []string{"docs/"}},
 	// docs/architecture and docs/developer/areas are fixture paths and doc paths inside test strings
