@@ -19,7 +19,7 @@ const secretScanTemplate = "core/scripts/secret-scan-block.sh"
 const gitleaksPath = ".gitleaks.toml"
 
 // gitleaksSeed is the .gitleaks.toml init seeds when the repository has none.
-const gitleaksSeed = "# Seeded by `lighthouse init`; this file belongs to the repo and is never overwritten again. See docs/secret-scan.md of lighthouse.\n" +
+const gitleaksSeed = "# Seeded by `lighthouse init`; this file belongs to the repo and is never overwritten again. See secret-scan.md in the lighthouse documentation.\n" +
 	secretscan.DefaultConfig
 
 // secretScanSetup returns the stand of secret-scan and its block from packsFS, and whether packsFS ships the scan at

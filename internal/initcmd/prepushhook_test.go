@@ -185,7 +185,7 @@ func TestInitSeedsGitleaksTomlOnlyWhenMissing(t *testing.T) {
 	root := newRepo(t)
 	mustRun(t, root, all(yes, realPacks, level("standard")))
 	got := read(t, root, ".gitleaks.toml")
-	if !strings.HasSuffix(got, secretscan.DefaultConfig) || !strings.HasPrefix(got, "# ") || !strings.Contains(got, "docs/secret-scan.md") {
+	if !strings.HasSuffix(got, secretscan.DefaultConfig) || !strings.HasPrefix(got, "# ") || !strings.Contains(got, "secret-scan.md in the lighthouse documentation") {
 		t.Errorf(".gitleaks.toml = %q", got)
 	}
 	if strings.Contains(read(t, root, manifest.Path), "gitleaks") {
