@@ -57,7 +57,7 @@ func stateServer(t *testing.T, labels []string, optionID, status string) *forget
 func runState(t *testing.T, srv *forgetest.Server, runs []dispatch.RunView, args ...string) (int, string, string) {
 	t.Helper()
 	o := newForgeOpener(func(string) string { return "" }, srv.URL())
-	o.ghToken = func() string { return "gh-token" }
+	o.tokenFallback = func(context.Context, string, string) string { return "gh-token" }
 	cmd := newStateCommandWith(o, func(_ context.Context, repo string, nr int) (string, error) {
 		for _, r := range runs {
 			if r.Repo == repo && r.Issue == nr {

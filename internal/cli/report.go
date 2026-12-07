@@ -19,16 +19,16 @@ import (
 
 // reportEnv is what `lighthouse report` takes from its surroundings, so a test can replace it.
 type reportEnv struct {
-	Getenv   func(string) string
-	Now      func() time.Time
-	RepoRoot func() (string, error)                  // the repo without --repo
-	GhToken  func() string                           // the token of `gh auth token`; "" when there is none
-	ForgeURL string                                  // the API root of a GitHub repo; "" is forge.DefaultBaseURL
-	Open     func(forge.Config) (forge.Forge, error) // nil: forge.Open
+	Getenv        func(string) string
+	Now           func() time.Time
+	RepoRoot      func() (string, error)                              // the repo without --repo
+	TokenFallback func(ctx context.Context, kind, host string) string // the last-resort token of a kind; "" when there is none
+	ForgeURL      string                                              // the API root of a GitHub repo; "" is forge.DefaultBaseURL
+	Open          func(forge.Config) (forge.Forge, error)             // nil: forge.Open
 }
 
 func defaultReportEnv() reportEnv {
-	return reportEnv{Getenv: os.Getenv, Now: time.Now, RepoRoot: config.RepoRoot, GhToken: ghAuthToken}
+	return reportEnv{Getenv: os.Getenv, Now: time.Now, RepoRoot: config.RepoRoot, TokenFallback: forgeTokenFallback}
 }
 
 // reportDisabled is the one line of a repo whose report is off.
@@ -104,7 +104,7 @@ func runReportCmd(ctx context.Context, env reportEnv, root string, period period
 		return repo.ReportErr
 	}
 	o := newForgeOpener(env.Getenv, env.ForgeURL)
-	o.ghToken = env.GhToken
+	o.tokenFallback = env.TokenFallback
 	if env.Open != nil {
 		o.open = env.Open
 	}

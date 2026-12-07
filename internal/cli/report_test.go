@@ -70,10 +70,10 @@ type reportRig struct {
 func newReportRig(root string) *reportRig {
 	r := &reportRig{fake: &reportFake{title: "Samengevoegd"}}
 	r.env = reportEnv{
-		Getenv:   func(k string) string { return map[string]string{"GH_TOKEN": "tok"}[k] },
-		Now:      func() time.Time { return reportNow },
-		RepoRoot: func() (string, error) { return root, nil },
-		GhToken:  func() string { return "" },
+		Getenv:        func(k string) string { return map[string]string{"GH_TOKEN": "tok"}[k] },
+		Now:           func() time.Time { return reportNow },
+		RepoRoot:      func() (string, error) { return root, nil },
+		TokenFallback: func(context.Context, string, string) string { return "" },
 		Open: func(cfg forge.Config) (forge.Forge, error) {
 			r.opens++
 			r.cfg = cfg
@@ -337,7 +337,7 @@ func TestReportTokenFallsBackToGh(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rig := newReportRig(repoDir(t, reportOn))
 			rig.env.Getenv = func(string) string { return "" }
-			rig.env.GhToken = func() string { return tc.gh }
+			rig.env.TokenFallback = func(context.Context, string, string) string { return tc.gh }
 			code, _, errOut := runReport(rig.env, "week")
 			if code != tc.wantCode {
 				t.Fatalf("exit %d, stderr %q; want %d", code, errOut, tc.wantCode)

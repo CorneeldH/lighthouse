@@ -87,6 +87,19 @@ func TestTokenErrorText(t *testing.T) {
 	}
 }
 
+// Fails if Host leaks into a GitHub error or is dropped from a GitLab one.
+func TestTokenErrorHostText(t *testing.T) {
+	gl := &TokenError{Kind: "gitlab", Vars: []string{"GITLAB_TOKEN"}, Host: "gitlab.com"}
+	want := "no GitLab token: set GITLAB_TOKEN, or log in with glab auth login or a git credential helper for gitlab.com"
+	if gl.Error() != want {
+		t.Errorf("got %q, want %q", gl.Error(), want)
+	}
+	gh := &TokenError{Kind: "github", Vars: []string{"GH_TOKEN", "GITHUB_TOKEN"}, Host: "github.com"}
+	if gh.Error() != "no GitHub token: set GH_TOKEN or GITHUB_TOKEN" {
+		t.Errorf("github text changed: %q", gh.Error())
+	}
+}
+
 // Fails if TokenVar names another variable than the one Token reads, or loses its errors.
 func TestTokenVarNamesTheVariableTokenReads(t *testing.T) {
 	tests := []struct {
