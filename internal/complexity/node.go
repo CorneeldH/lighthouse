@@ -15,7 +15,9 @@ const sonarjsPlugin = "eslint-plugin-sonarjs"
 var (
 	cyclomaticMessage = regexp.MustCompile(`has a complexity of (\d+)`)
 	cognitiveMessage  = regexp.MustCompile(`from (\d+) to the`)
-	functionName      = regexp.MustCompile(`Function '([^']+)'`)
+	// functionName reads the name from eslint's kind-and-name prefix: Function 'f', Method 'm',
+	// Async function 'f', Generator function 'g', Static method 'm', Getter 'x', and so on.
+	functionName = regexp.MustCompile(`(?i)\b(?:function|method|getter|setter) '([^']+)'`)
 	// exactVersionPattern is a full version without a range: 10.13.0, 1.0.0-rc.1, 1.2.3+build.5.
 	exactVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 )

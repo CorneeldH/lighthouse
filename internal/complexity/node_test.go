@@ -75,6 +75,13 @@ func TestESLintMessageMeasure(t *testing.T) {
 		want result
 	}{
 		{"named cyclomatic", eslintMessage{RuleID: "complexity", Message: "Function 'f' has a complexity of 12. Maximum allowed is 10."}, result{Cyclomatic, 12, "f", true}},
+		{"method", eslintMessage{RuleID: "complexity", Message: "Method 'render' has a complexity of 13. Maximum allowed is 10."}, result{Cyclomatic, 13, "render", true}},
+		{"async function", eslintMessage{RuleID: "complexity", Message: "Async function 'load' has a complexity of 14. Maximum allowed is 10."}, result{Cyclomatic, 14, "load", true}},
+		{"generator function", eslintMessage{RuleID: "complexity", Message: "Generator function 'walk' has a complexity of 15. Maximum allowed is 10."}, result{Cyclomatic, 15, "walk", true}},
+		{"async method", eslintMessage{RuleID: "complexity", Message: "Async method 'fetch' has a complexity of 16. Maximum allowed is 10."}, result{Cyclomatic, 16, "fetch", true}},
+		{"static method", eslintMessage{RuleID: "complexity", Message: "Static method 'parse' has a complexity of 17. Maximum allowed is 10."}, result{Cyclomatic, 17, "parse", true}},
+		{"private method", eslintMessage{RuleID: "complexity", Message: "Private method '#step' has a complexity of 18. Maximum allowed is 10."}, result{Cyclomatic, 18, "#step", true}},
+		{"getter", eslintMessage{RuleID: "complexity", Message: "Getter 'total' has a complexity of 19. Maximum allowed is 10."}, result{Cyclomatic, 19, "total", true}},
 		{"anonymous cyclomatic", eslintMessage{RuleID: "complexity", Message: "Arrow function has a complexity of 11. Maximum allowed is 10."}, result{Cyclomatic, 11, "", true}},
 		{"cognitive carries no name", eslintMessage{RuleID: "sonarjs/cognitive-complexity", Message: "Refactor this function to reduce its Cognitive Complexity from 31 to the 15 allowed."}, result{Cognitive, 31, "", true}},
 		{"other rule", eslintMessage{RuleID: "no-unused-vars", Message: "Function 'f' has a complexity of 12."}, result{"", 0, "", false}},
