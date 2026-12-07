@@ -581,6 +581,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "question_need": {
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },
@@ -599,6 +602,7 @@
           "status",
           "labels",
           "open_question",
+          "question_need",
           "prio_weight",
           "factor"
         ],
@@ -926,6 +930,9 @@
           "answer_url": {
             "type": "string"
           },
+          "need": {
+            "type": "string"
+          },
           "number": {
             "format": "int64",
             "type": "integer"
@@ -949,7 +956,8 @@
           "title",
           "url",
           "question",
-          "answer_url"
+          "answer_url",
+          "need"
         ],
         "type": "object"
       },

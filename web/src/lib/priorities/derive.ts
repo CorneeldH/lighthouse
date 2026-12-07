@@ -65,7 +65,11 @@ export function issueState(
     labels.includes('blocked_issue') ||
     labels.includes('blocked_external') ||
     (issue.blocked_by?.length ?? 0) > 0
-  if (labels.includes('needs_mind') || issue.open_question) return { state: 'needs_mind', blocked }
+  const handsQuestion = issue.open_question && issue.question_need === 'hands'
+  if (labels.includes('needs_mind') || (issue.open_question && !handsQuestion)) {
+    return { state: 'needs_mind', blocked }
+  }
+  if (handsQuestion) return { state: 'needs_hands', blocked }
   if (labels.includes('needs_hands') && !blocked) return { state: 'needs_hands', blocked }
   if (
     liveRun(runs, repo, issue.number) !== undefined ||

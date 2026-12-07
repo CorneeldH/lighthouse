@@ -30,7 +30,7 @@ func (ap applier) recordEvent(ctx context.Context, a Action, kind telemetry.Even
 		Repo:   a.Repo, Issue: a.Issue, RunID: runID, Kind: kind, Ref: ref, At: at,
 	})
 	if err != nil {
-		ap.logf("%s#%d: %s event not recorded: %s", a.Repo, a.Issue, kind, oneLine(err.Error()))
+		ap.logf("%s#%d: %s event not recorded: %s", a.Repo, a.Issue, kind, logLine(err.Error()))
 	}
 }
 
@@ -65,7 +65,7 @@ func (ap applier) noteDone(ctx context.Context, a Action) {
 	}
 	dir := filepath.Join(ap.env.StateDir, "events")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		ap.logf("%s#%d: done event not recorded: %s", a.Repo, a.Issue, oneLine(err.Error()))
+		ap.logf("%s#%d: done event not recorded: %s", a.Repo, a.Issue, logLine(err.Error()))
 		return
 	}
 	f, err := os.OpenFile(filepath.Join(dir, "done-"+id+".tried"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -73,7 +73,7 @@ func (ap applier) noteDone(ctx context.Context, a Action) {
 		return
 	}
 	if err != nil {
-		ap.logf("%s#%d: done event not recorded: %s", a.Repo, a.Issue, oneLine(err.Error()))
+		ap.logf("%s#%d: done event not recorded: %s", a.Repo, a.Issue, logLine(err.Error()))
 		return
 	}
 	_ = f.Close()

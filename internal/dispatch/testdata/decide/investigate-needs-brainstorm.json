@@ -1,0 +1,85 @@
+{
+  "input": {
+    "now": "2026-10-31T12:00:00Z",
+    "night": "",
+    "repos": [
+      {
+        "snapshot": {
+          "version": 1,
+          "repo": "o/r",
+          "token_login": "lh-bot",
+          "gathered_at": "2026-10-31T12:00:00Z",
+          "items": [
+            {
+              "issue": 7,
+              "title": "Bouw de keten",
+              "state": "OPEN",
+              "item_id": "I7",
+              "status": "Controller",
+              "priority": "P1",
+              "item_updated_at": "2026-10-31T08:00:00Z",
+              "issue_updated_at": "2026-10-31T08:00:00Z",
+              "blocked_by": [],
+              "prs": [],
+              "comments": [
+                {
+                  "id": 62,
+                  "author": "lh-bot",
+                  "body": "🤖 Handoff\nissue: 7\nworktree: /home/u/r/.claude/worktrees/issue-7-bouw-de-keten\nbranch: issue-7-bouw-de-keten\nanchor: #7\nnext: /lighthouse-brainstorm\n\nStand.",
+                  "created_at": "2026-10-31T10:00:00Z",
+                  "url": "https://github.com/o/r/issues/7#issuecomment-62",
+                  "rocket": false
+                },
+                {
+                  "id": 63,
+                  "author": "lh-bot",
+                  "body": "🤖 Teruggegeven\nreason: heeft brainstorm nodig",
+                  "created_at": "2026-10-31T10:05:00Z",
+                  "url": "https://github.com/o/r/issues/7#issuecomment-63",
+                  "rocket": false
+                }
+              ]
+            }
+          ],
+          "open_runs": []
+        },
+        "controller": {
+          "Profile": "",
+          "SpecReview": true,
+          "PlanReview": true,
+          "AtRoundLimit": ""
+        },
+        "language": "nl",
+        "default_branch": "main",
+        "labels": {
+          "BlockedIssue": "blocked_issue",
+          "BlockedExternal": "blocked_external",
+          "NeedsMind": "needs_mind",
+          "NeedsHands": "needs_hands",
+          "LocationPrefix": "",
+          "AreaPrefix": ""
+        },
+        "installed": {
+          "lighthouse-start-issue": true,
+          "lighthouse-review-spec": true,
+          "lighthouse-review-plan": true,
+          "lighthouse-fix-pr": true,
+          "lighthouse-close-issue": true
+        },
+        "history": [],
+        "stands": {}
+      }
+    ],
+    "max_wait": "1h",
+    "max_runtime": "8h"
+  },
+  "want": [
+    {
+      "kind": "finish_return",
+      "repo": "o/r",
+      "issue": 7,
+      "reason": "reason_needs_brainstorm",
+      "language": "nl"
+    }
+  ]
+}

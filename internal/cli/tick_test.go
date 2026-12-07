@@ -243,8 +243,8 @@ func TestTickNoRepos(t *testing.T) {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v != 19 {
-		t.Errorf("user_version = %d, want 19", v)
+	if v != 21 {
+		t.Errorf("user_version = %d, want 21", v)
 	}
 }
 
@@ -845,7 +845,7 @@ func TestTickJudgesInstalledSkills(t *testing.T) {
 		want      string // the kind of the comment tick posts
 	}{
 		"installed": {true, "Started"},
-		"missing":   {false, "Returned"},
+		"missing":   {false, "Question"}, // a hands question: the human installs the skill
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := repoDir(t, strings.Replace(completeRepo, "[controller]\n", "[controller]\nplan_review = true\n", 1))
@@ -866,8 +866,11 @@ func TestTickJudgesInstalledSkills(t *testing.T) {
 				t.Fatalf("tick = %v\n%s", err, errOut.String())
 			}
 			posted := bodies(srv, 7)
-			if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.want+"\n") {
+			if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.want+"\n") && !strings.HasPrefix(posted[1], "🤖 "+tc.want+" · ") {
 				t.Errorf("comments on #7 = %q, want the handoff and then a %s", posted, tc.want)
+			}
+			if tc.want == "Question" && (!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")) {
+				t.Errorf("question = %q, want need: hands and restart: handoff:30", posted[1])
 			}
 		})
 	}
@@ -990,6 +993,8 @@ func TestTickFailedRepoKeepsNoFingerprint(t *testing.T) {
 func TestTickSessionStandRegathers(t *testing.T) {
 	env, db := tickFixture(t, repoDir(t, completeRepo))
 	_, w := startable(t, &env)
+	// The Returned of the last step reads the git stand of the fake workspace: a clean one.
+	env.Run = func(context.Context, time.Duration, string, ...string) (string, int, error) { return "", 0, nil }
 	for _, step := range []struct {
 		after time.Duration
 		state string // "" leaves the sessions as they are
@@ -2096,7 +2101,7 @@ func TestTickPushHandoffYieldsKindPush(t *testing.T) {
 		wantPosted string // the kind of the comment tick posts, "" when none
 	}{
 		"configured": {true, "", ""},
-		"off":        {false, "", "Returned"},
+		"off":        {false, "", "Question"}, // a hands question: the human configures the pusher
 	} {
 		t.Run(name, func(t *testing.T) {
 			env, db := tickFixture(t, repoDir(t, completeRepo))
@@ -2142,9 +2147,10 @@ func assertPushHandoffPosted(t *testing.T, posted []string, wantPosted string) {
 	switch {
 	case wantPosted == "" && len(posted) != 1:
 		t.Errorf("comments on #7 = %q, want the handoff only", posted)
-	case wantPosted != "" && (len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+wantPosted+"\n") ||
-		!strings.Contains(posted[1], "cd /work/issue-7-issue && git push -u origin HEAD")):
-		t.Errorf("comments on #7 = %q, want a %s with the push command", posted, wantPosted)
+	case wantPosted != "" && (len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+wantPosted+" · ") ||
+		!strings.Contains(posted[1], "cd /work/issue-7-issue && git push -u origin HEAD") ||
+		!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")):
+		t.Errorf("comments on #7 = %q, want a hands %s with the push command and restart", posted, wantPosted)
 	}
 }
 
