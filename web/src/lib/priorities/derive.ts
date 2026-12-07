@@ -408,92 +408,132 @@ export interface MilestoneRow {
 const byRepoNumber = (a: GNode, b: GNode) =>
   (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : 0) || a.number - b.number
 
-export function milestoneRows(repos: Repo[], graph: Graph): MilestoneRow[] {
+type RepoMilestone = NonNullable<Repo['milestones']>[number]
+
+// Map each node to the nodes that block it (edge target -> edge sources).
+function incomingByNode(graph: Graph): Map<NodeKey, NodeKey[]> {
   const incoming = new Map<NodeKey, NodeKey[]>()
   for (const e of graph.edges) {
     const l = incoming.get(e.to) ?? []
     l.push(e.from)
     incoming.set(e.to, l)
   }
+  return incoming
+}
+
+// Transitive blockers of the milestone's own nodes that are not part of the milestone, sorted.
+function outsideBlockers(
+  own: GNode[],
+  incoming: Map<NodeKey, NodeKey[]>,
+  graph: Graph,
+): GNode[] {
+  const ownKeys = new Set(own.map((n) => n.key))
+  const seen = new Set<NodeKey>()
+  const todo = own.map((n) => n.key)
+  while (todo.length > 0) {
+    const k = todo.pop() as NodeKey
+    for (const f of incoming.get(k) ?? []) {
+      if (seen.has(f)) continue
+      seen.add(f)
+      todo.push(f)
+    }
+  }
+  return [...seen]
+    .filter((k) => !ownKeys.has(k))
+    .map((k) => graph.nodes.get(k) as GNode)
+    .sort(byRepoNumber)
+}
+
+// Own nodes ordered by depth, then by the first node of their component, then by repo and number.
+function orderOwnNodes(own: GNode[]): GNode[] {
+  const compMin = new Map<number, GNode>()
+  for (const n of own) {
+    const cur = compMin.get(n.component)
+    if (!cur || byRepoNumber(n, cur) < 0) compMin.set(n.component, n)
+  }
+  return [...own].sort(
+    (a, b) =>
+      a.depth - b.depth ||
+      byRepoNumber(compMin.get(a.component) as GNode, compMin.get(b.component) as GNode) ||
+      byRepoNumber(a, b),
+  )
+}
+
+const toBlock = (n: GNode): Block => ({
+  nr: n.number,
+  repo: n.repo,
+  title: n.title,
+  url: n.url,
+  state: n.state,
+  blocked: n.blocked,
+})
+
+// Blocks of the closed issues of a milestone, by number.
+function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
+  return [...(m.closed ?? [])]
+    .sort((a, b) => a.number - b.number)
+    .map((c) => ({
+      nr: c.number,
+      repo: repoSlug,
+      title: c.title,
+      url: c.url,
+      state: 'done',
+      blocked: false,
+    }))
+}
+
+// One state group of the work blocks; in 'ready' the ones without a cross go first.
+function groupBlocks(workBlocks: Block[], g: IssueStateName): Block[] {
+  const group = workBlocks.filter((b) => b.state === g)
+  return g === 'ready'
+    ? [...group.filter((b) => !b.blocked), ...group.filter((b) => b.blocked)]
+    : group
+}
+
+// Done blocks first, then the open work grouped by GROUP_ORDER.
+// Outside blockers have their own column (row.outside); blocks holds the milestone's own.
+function milestoneBlocks(m: RepoMilestone, repoSlug: string, own: GNode[]): Block[] {
+  const workBlocks = orderOwnNodes(own).map(toBlock)
+  return [
+    ...doneBlocksOf(m, repoSlug),
+    ...GROUP_ORDER.filter((g) => g !== 'done').flatMap((g) => groupBlocks(workBlocks, g)),
+  ]
+}
+
+function milestoneRow(
+  repo: Repo,
+  m: RepoMilestone,
+  graph: Graph,
+  incoming: Map<NodeKey, NodeKey[]>,
+): MilestoneRow {
+  const own = [...graph.nodes.values()].filter(
+    (n) => !n.external && n.repo === repo.slug && n.milestone?.number === m.number,
+  )
+  const open = own.length
+  const empty = open === 0 && m.done === 0
+  return {
+    blocks: milestoneBlocks(m, repo.slug, own),
+    repo: repo.slug,
+    number: m.number,
+    title: m.title,
+    url: m.url,
+    done: m.done,
+    open,
+    total: m.done + open,
+    percent: empty ? 0 : m.done / (m.done + open),
+    shaping: isShaping(m.description, m.done + open),
+    empty,
+    outside: outsideBlockers(own, incoming, graph),
+    rank: parseRank(m.description),
+  }
+}
+
+export function milestoneRows(repos: Repo[], graph: Graph): MilestoneRow[] {
+  const incoming = incomingByNode(graph)
   const rows: MilestoneRow[] = []
   for (const repo of repos) {
     for (const m of repo.milestones ?? []) {
-      const own = [...graph.nodes.values()].filter(
-        (n) => !n.external && n.repo === repo.slug && n.milestone?.number === m.number,
-      )
-      const ownKeys = new Set(own.map((n) => n.key))
-      const seen = new Set<NodeKey>()
-      const todo = own.map((n) => n.key)
-      while (todo.length > 0) {
-        const k = todo.pop() as NodeKey
-        for (const f of incoming.get(k) ?? []) {
-          if (seen.has(f)) continue
-          seen.add(f)
-          todo.push(f)
-        }
-      }
-      const outside = [...seen]
-        .filter((k) => !ownKeys.has(k))
-        .map((k) => graph.nodes.get(k) as GNode)
-        .sort(byRepoNumber)
-      const compMin = new Map<number, GNode>()
-      for (const n of own) {
-        const cur = compMin.get(n.component)
-        if (!cur || byRepoNumber(n, cur) < 0) compMin.set(n.component, n)
-      }
-      const order = [...own].sort(
-        (a, b) =>
-          a.depth - b.depth ||
-          byRepoNumber(compMin.get(a.component) as GNode, compMin.get(b.component) as GNode) ||
-          byRepoNumber(a, b),
-      )
-      const toBlock = (n: GNode): Block => ({
-        nr: n.number,
-        repo: n.repo,
-        title: n.title,
-        url: n.url,
-        state: n.state,
-        blocked: n.blocked,
-      })
-      const doneBlocks: Block[] = [...(m.closed ?? [])]
-        .sort((a, b) => a.number - b.number)
-        .map((c) => ({
-          nr: c.number,
-          repo: repo.slug,
-          title: c.title,
-          url: c.url,
-          state: 'done',
-          blocked: false,
-        }))
-      // Outside blockers have their own column (row.outside); blocks holds the milestone's own.
-      const workBlocks = order.map(toBlock)
-      const blocks = [
-        ...doneBlocks,
-        ...GROUP_ORDER.filter((g) => g !== 'done').flatMap((g) => {
-          const group = workBlocks.filter((b) => b.state === g)
-          // To do: the ones without a cross go first.
-          return g === 'ready'
-            ? [...group.filter((b) => !b.blocked), ...group.filter((b) => b.blocked)]
-            : group
-        }),
-      ]
-      const open = own.length
-      const empty = open === 0 && m.done === 0
-      rows.push({
-        blocks,
-        repo: repo.slug,
-        number: m.number,
-        title: m.title,
-        url: m.url,
-        done: m.done,
-        open,
-        total: m.done + open,
-        percent: empty ? 0 : m.done / (m.done + open),
-        shaping: isShaping(m.description, m.done + open),
-        empty,
-        outside,
-        rank: parseRank(m.description),
-      })
+      rows.push(milestoneRow(repo, m, graph, incoming))
     }
   }
   return rows
