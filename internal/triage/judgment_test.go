@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
@@ -62,8 +63,8 @@ func TestCatalog(t *testing.T) {
 	writeFile(t, plugins, `{"version":2,"plugins":{
  "other@x":[{"scope":"user","installPath":"/nope"}],
  "superpowers@x":[
-  {"scope":"user","installPath":"`+userInstall+`","version":"7.0.1"},
-  {"scope":"project","projectPath":"`+repo+`","installPath":"`+projInstall+`","version":"7.0.1"}]}}`)
+  {"scope":"user","installPath":`+fixturesetup.JSONString(userInstall)+`,"version":"7.0.1"},
+  {"scope":"project","projectPath":`+fixturesetup.JSONString(repo)+`,"installPath":`+fixturesetup.JSONString(projInstall)+`,"version":"7.0.1"}]}}`)
 
 	got, warn, err := Catalog(export, repo, plugins)
 	if err != nil || warn != "" {

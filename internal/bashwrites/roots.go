@@ -15,8 +15,9 @@ import (
 )
 
 // tokenRE is the fallback tokenizer for a command with an open quote: no shell parse is possible
-// any more, so a rough split on what is never a path character.
-var tokenRE = regexp.MustCompile(`[^\s'"=;&|<>()]+`)
+// any more, so a rough split on what is never a path character. A complete double-quoted word
+// stays one token, so a path with a space in it survives.
+var tokenRE = regexp.MustCompile(`"[^"\n]+"|[^\s'"=;&|<>()]+`)
 
 // rootOf is the repo root of path: the nearest existing ancestor, then RepoOf.
 func rootOf(path string) (string, bool) {
@@ -103,6 +104,7 @@ func addStepRoots(step gitinvocations.Step, cwd string, add func(string)) {
 // addTokenRoots adds the roots of the rough tokenisation of a command with an open quote.
 func addTokenRoots(command, cwd string, add func(string)) {
 	for _, token := range tokenRE.FindAllString(command, -1) {
+		token = strings.Trim(token, `"`)
 		if !pathLike(token) {
 			continue
 		}

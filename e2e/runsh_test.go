@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
@@ -461,7 +462,7 @@ func TestRunShPathBinaryWithoutHookCommand(t *testing.T) {
 		" is older than this repo) — install v0.12.1: go install github.com/CorneeldH/lighthouse/cmd/lighthouse@v0.12.1, " +
 		"or download it from the release"
 	checkRunSh(t, r.call(callOpts{env: env}, blockingHook), 2, "", msg+"\n")
-	checkRunSh(t, r.call(callOpts{env: env}, nonBlockingHook), 0, `{"systemMessage": "`+msg+`"}`+"\n", "")
+	checkRunSh(t, r.call(callOpts{env: env}, nonBlockingHook), 0, `{"systemMessage": `+fixturesetup.JSONString(msg)+`}`+"\n", "")
 }
 
 func TestRunShWithoutATempFileForStderr(t *testing.T) {
