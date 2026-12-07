@@ -270,6 +270,37 @@ func TestRunDefaultGoMeasure(t *testing.T) {
 	}
 }
 
+func TestRunSkipsDeletedTrackedGoFile(t *testing.T) {
+	root := t.TempDir()
+	src := "package a\n\nfunc F(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u bool) {\n"
+	for _, v := range strings.Fields("a b c d e f g h i j k l m n o p q r s t u") {
+		src += "\tif " + v + " {\n\t}\n"
+	}
+	src += "}\n"
+	for _, name := range []string{"a.go", "gone.go"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{
+		{"init", "-q"}, {"add", "a.go", "gone.go"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.Remove(filepath.Join(root, "gone.go")); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errb := judge(t, root, Options{Langs: []Lang{LangGo}}, Run)
+	if strings.Contains(errb, "COULD NOT CHECK") || code != 1 || !hasLine(out, "a.go:3: hard-cyclomatic F — cyclomatic 22 > 20") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 1 with a.go measured and no COULD NOT CHECK", code, out, errb)
+	}
+}
+
 func TestRunDefaultGoMeasureOutsideGitIsUnchecked(t *testing.T) {
 	code, _, errb := judge(t, t.TempDir(), Options{Langs: []Lang{LangGo}}, Run)
 	if code != 3 || !strings.HasPrefix(errb, "complexity: COULD NOT CHECK — go both axes: ") {

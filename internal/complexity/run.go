@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -178,8 +179,29 @@ func measureGoRepo(root string, env Env) ([]Score, []UncheckedError, error) {
 			tracked = append(tracked, f)
 		}
 	}
-	scores, err := MeasureGo(root, GoFiles(tracked))
+	present, err := existingFiles(root, GoFiles(tracked))
+	if err != nil {
+		return nil, nil, err
+	}
+	scores, err := MeasureGo(root, present)
 	return scores, nil, err
+}
+
+// existingFiles drops the files that are gone from disk, such as a tracked file deleted without
+// staging. Any other stat error is returned, so it never becomes a silent green.
+func existingFiles(root string, files []string) ([]string, error) {
+	var out []string
+	for _, f := range files {
+		_, err := os.Lstat(filepath.Join(root, f))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 // measureNodeRepo measures every Node root of the repository; one root that cannot be measured
