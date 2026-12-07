@@ -36,7 +36,7 @@
 
 - [ ] **Step 1: Schrijf de falende test** `TestHostileNameIsOneValidElement` in `stubbin_test.go`: `n := HostileName()`; maak `os.Mkdir(filepath.Join(t.TempDir(), n))` zonder fout; assert `!strings.ContainsAny(n, "/")`, `strings.Contains(n, " ")` en `strings.Contains(n, "'")`; op POSIX (`runtime.GOOS != "windows"`) ook `strings.ContainsAny(n, "\\\"")`.
 - [ ] **Step 2: Draai** `go test ./internal/stubbin -run TestHostileName` — verwacht FAIL (`undefined: HostileName`).
-- [ ] **Step 3: Implementeer** `HostileName` in `stubbin.go` met een `runtime.GOOS`-keuze tussen de twee constanten; commentaar in het Engels legt uit waarom Windows zonder `\` en `"` werkt.
+- [ ] **Step 3: Implementeer** `HostileName` in `stubbin.go` met een `runtime.GOOS`-keuze tussen de twee constanten; commentaar in het Engels legt uit waarom Windows zonder `\` en `"` werkt en noemt de aanname dat de tests Git-bash vooraan op het PATH verwachten, zoals `windows-measure.yml` (`shell: bash`) die geeft; een WSL-`bash` (`C:\Windows\System32\bash.exe`) ziet het pad anders.
 - [ ] **Step 4: Draai** dezelfde test — verwacht PASS.
 - [ ] **Step 5: Commit** `test(stubbin): HostileName, de vijandige padnaam die op elk OS bestaat (#649)`.
 
@@ -50,12 +50,12 @@
 **Interfaces:**
 - Consumes: `stubbin.HostileName() string` uit Task 1.
 
-- [ ] **Step 1: dispatch.** Verwijder de `RequirePOSIX`-regel. `dir := filepath.Join(t.TempDir(), stubbin.HostileName())`. Vervang ` && pwd` door ` && basename "$PWD"` en assert dat de uitvoer `stubbin.HostileName()` is. Voeg `TestShellWordHostileRoundTrip` toe, zonder bestandssysteem: `bash -c "printf %s " + shellWord(stubbin.HostileName())` geeft de naam terug (draait ook op Windows).
-- [ ] **Step 2: gate.** Verwijder de `RequirePOSIX`-regel. `dir := stubbin.HostileName()` in plaats van de letterlijke naam. Vervang ` && pwd` door ` && basename "$PWD"` en vergelijk met `dir`.
+- [ ] **Step 1: dispatch.** Verwijder de `RequirePOSIX`-regel. `dir := filepath.Join(t.TempDir(), stubbin.HostileName())`. Vervang ` && pwd` door ` && basename "$PWD"` en assert dat de uitvoer `stubbin.HostileName()` is. Voeg `TestShellWordHostileRoundTrip` toe, zonder bestandssysteem, met een eigen letterlijke volledige naam `lh link\x "q" it's` (niet `HostileName()`, want die mist op Windows `\` en `"`): `bash -c "printf %s " + shellWord(naam)` geeft de naam terug. Zo bewijst een test op elk OS de quoting van `\` en `"`.
+- [ ] **Step 2: gate.** Verwijder de `RequirePOSIX`-regel. `nodeProject` en `stubbin.MakeScript` roepen zelf `RequirePOSIX` aan (`node_test.go:103`, `stubbin.go:31`): gebruik ze hier dus niet, anders skipt de test op Windows alsnog. Bouw een eigen minimale fixture: `root := t.TempDir()` (met `filepath.EvalSymlinks`), `bin := filepath.Join(root, "bin")`, `stubbin.Make(t, bin, "npm", stubbin.Spec{})`, `stubbin.Make(t, bin, "node", stubbin.Spec{})`, `stubbin.Prepend(t, bin)`; het pad zonder `node_modules` geeft `unchecked` terug vóór npm draait (`node.go:225-230`), dus meer is niet nodig. Maak de map `dir := stubbin.HostileName()` onder `root` aan (zonder `node_modules`) en roep `runNode` aan met `--dir dir`. Vervang ` && pwd` door ` && basename "$PWD"` en vergelijk met `dir`.
 - [ ] **Step 3: kennforge.** Verwijder de `RequirePOSIX`-regel. `cloneFixtureNamed(t, "odd dir"+string(filepath.Separator)+stubbin.HostileName()+"/lighthouse.git")` blijft een geneste naam; de rest van de test blijft staan (`git -C` neemt een Windows-pad).
-- [ ] **Step 4: Draai** `go test ./internal/dispatch ./internal/gate ./internal/workplace/kennforge ./internal/stubbin` — verwacht PASS; en onder de vijandige map: `TMPDIR='/tmp/hos tile\dir' go test` van dezelfde pakketten — verwacht PASS.
-- [ ] **Step 5: Controleer Windows:** `GOOS=windows go vet ./internal/dispatch ./internal/gate ./internal/workplace/kennforge ./internal/stubbin` — verwacht geen uitvoer. `grep -n RequirePOSIX` in de drie bestanden — verwacht geen treffers.
-- [ ] **Step 6: Mutatiecheck:** haal tijdelijk de quoting uit `shellWord` (dispatch) weg; verwacht dat `TestPushCommandQuotesTheWorktree` en `TestShellWordHostileRoundTrip` falen; zet terug.
+- [ ] **Step 4: Draai** `go test ./internal/dispatch ./internal/gate ./internal/workplace/kennforge ./internal/stubbin` — verwacht PASS; en onder de vijandige map: maak eerst een echte map en een symlink met spatie en backslash (`mkdir -p "$X/real" && ln -s "$X/real" "$X/hos tile\dir"`, `X=$(mktemp -d)`), draai dan met `TMPDIR` én `GOTMPDIR` op die symlink (zoals spec §1) dezelfde pakketten — verwacht PASS.
+- [ ] **Step 5: Controleer Windows:** `GOOS=windows go vet ./internal/dispatch ./internal/gate ./internal/workplace/kennforge ./internal/stubbin` — verwacht geen uitvoer. `grep -n RequirePOSIX` in de drie bestanden — verwacht geen treffers. Controleer ook de aangeroepen helpers: de drie tests (en wat ze aanroepen: `cloneFixtureNamed`, `runNode`, de eigen gate-fixture) raken geen `RequirePOSIX`, `stubbin.MakeScript` of `nodeProject`. Draai `go test -v -run 'TestPushCommandQuotesTheWorktree|TestShellWordHostileRoundTrip|TestNodeMissingModulesHintQuotesTheDir|TestCheckCloneRepairHintRunsInBash' ./internal/...` en verwacht `--- PASS` en geen `--- SKIP`. Dat de tests op Windows echt slagen, bewijst pas de Windows-meting na de merge (`windows-measure.yml` draait niet op PR's); noem dat in de PR-tekst, het is geen stap van dit plan.
+- [ ] **Step 6: Mutatiecheck:** haal tijdelijk de quoting uit `shellWord` in `internal/dispatch` weg; verwacht dat `TestPushCommandQuotesTheWorktree` en `TestShellWordHostileRoundTrip` falen; zet terug. Herhaal dit voor `shellWord` in `internal/gate/node.go` (verwacht `TestNodeMissingModulesHintQuotesTheDir` rood) en in `internal/workplace/kennforge/adapter.go` (verwacht `TestCheckCloneRepairHintRunsInBash` rood); zet elk terug.
 - [ ] **Step 7: Commit** `test: de drie quoting-tests draaien ook op Windows, zonder skip (#649)`.
 
 ### Task 3: changelog en afronden
@@ -63,6 +63,6 @@
 **Files:**
 - Create: `changelog.d/quoting-tests-windows.md`
 
-- [ ] **Step 1:** Fragment in de vorm van de andere fragmenten (`type: changed`, Nederlandse zin): de drie quoting-tests draaien ook op Windows.
+- [ ] **Step 1:** Fragment in de vorm van de andere fragmenten (`type: internal`, want het zijn alleen tests (`docs/releasing.md`); Nederlandse zin): de drie quoting-tests draaien ook op Windows.
 - [ ] **Step 2:** `lighthouse imports check` en `[test_gate] command` — verwacht groen.
 - [ ] **Step 3: Commit** `docs(changelog): fragment voor Windows-vaste quoting-tests (#649)`.
