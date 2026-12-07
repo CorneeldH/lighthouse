@@ -19,8 +19,8 @@ const (
 // States of a source.
 const (
 	StateOK         = "ok"
-	StateAbsent     = "afwezig"
-	StateSkipped    = "overgeslagen (--repo-only)"
+	StateAbsent     = "absent"
+	StateSkipped    = "skipped (--repo-only)"
 	StateCouldNotCh = "COULD NOT CHECK"
 )
 

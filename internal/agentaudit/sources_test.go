@@ -268,7 +268,7 @@ func TestCollectAbsentSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertRows(t, "statuses", statusRows(inv), []string{"lighthouse afwezig", "project afwezig", "lokaal afwezig", "gebruiker afwezig", "managed COULD NOT CHECK — managed settings are not read"})
+	assertRows(t, "statuses", statusRows(inv), []string{"lighthouse absent", "project absent", "lokaal absent", "gebruiker absent", "managed COULD NOT CHECK — managed settings are not read"})
 }
 
 func TestCollectMissingRoot(t *testing.T) {
@@ -386,8 +386,8 @@ func TestCollectRepoOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRows(t, "statuses", statusRows(inv), []string{
-		"lighthouse afwezig", "project afwezig", "lokaal ok", "gebruiker overgeslagen (--repo-only)",
-		"plugin:* overgeslagen (--repo-only)", "managed overgeslagen (--repo-only)",
+		"lighthouse absent", "project absent", "lokaal ok", "gebruiker skipped (--repo-only)",
+		"plugin:* skipped (--repo-only)", "managed skipped (--repo-only)",
 	})
 	assertRows(t, "permissions", permRows(inv), []string{"lokaal allow Bash(ls:*)"})
 	assertRows(t, "hooks", hookRows(inv), nil)

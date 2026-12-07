@@ -82,11 +82,11 @@ func TestRunSectionOrder(t *testing.T) {
 		t.Fatalf("Run = %d, stderr %q; want 0 and no stderr", code, errOut)
 	}
 	want := []string{
-		"Bronnen",
-		"Conflicten (1)",
-		"Overlap, kandidaten (1)",
-		"Oppervlak (skills en agents, altijd geladen)",
-		"Inventaris",
+		"Sources",
+		"Conflicts (1)",
+		"Overlap candidates (1)",
+		"Surface (skills and agents, always loaded)",
+		"Inventory",
 	}
 	if got := headings(out); !reflect.DeepEqual(got, want) {
 		t.Errorf("headings:\ngot  %q\nwant %q\n%s", got, want, out)
@@ -114,38 +114,38 @@ func TestRunOutput(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("Run = %d, want 0", code)
 	}
-	want := `Bronnen
-  lighthouse  afwezig
+	want := `Sources
+  lighthouse  absent
   project     ok
-  lokaal      afwezig
-  gebruiker   overgeslagen (--repo-only)
-  plugin:*    overgeslagen (--repo-only)
-  managed     overgeslagen (--repo-only)
+  lokaal      absent
+  gebruiker   skipped (--repo-only)
+  plugin:*    skipped (--repo-only)
+  managed     skipped (--repo-only)
 
-Conflicten (1)
+Conflicts (1)
   [unregistered-script:project/.claude/hooks/oud.sh]
-    project .claude/hooks/oud.sh: geen hook noemt dit script
+    project .claude/hooks/oud.sh: no hook names this script
 
-Overlap, kandidaten (0)
-  geen
+Overlap candidates (0)
+  none
 
-Oppervlak (skills en agents, altijd geladen)
-  bron     aantal  tekens  ~tokens
-  project  2       36      9
-  Grootste posten
-  project  lang  24 tekens
-  Description langer dan 10 tekens
-  project  lang  20 tekens
+Surface (skills and agents, always loaded)
+  source   count  chars  ~tokens
+  project  2      36     9
+  Largest items
+  project  lang  24 chars
+  Description longer than 10 chars
+  project  lang  20 chars
 
-Inventaris
+Inventory
   hooks (1)
-    project  PreToolUse  Bash  .claude/hooks/guard.sh  script .claude/hooks/guard.sh  blokkerend
-  skills, commands en agents (2)
+    project  PreToolUse  Bash  .claude/hooks/guard.sh  script .claude/hooks/guard.sh  blocking
+  skills, commands and agents (2)
     project  skill  kort  .claude/skills/kort/SKILL.md
     project  agent  lang  .claude/agents/lang.md
   rules (1)
     project  .claude/rules/go.md  paths
-  permissies (1)
+  permissions (1)
     project  allow  Bash(make:*)
   mcp-servers (1)
     project  docs  .mcp.json
@@ -250,8 +250,8 @@ func TestRunIgnore(t *testing.T) {
 	if strings.Contains(out, oldKey) {
 		t.Errorf("output shows the ignored key:\n%s", out)
 	}
-	if !strings.Contains(out, "Conflicten (0)\n") {
-		t.Errorf("output lacks Conflicten (0):\n%s", out)
+	if !strings.Contains(out, "Conflicts (0)\n") {
+		t.Errorf("output lacks Conflicts (0):\n%s", out)
 	}
 }
 
@@ -273,8 +273,8 @@ func TestRunStaleIgnore(t *testing.T) {
 		}
 	}
 	want := []string{
-		"ignore: " + gone + " komt niet meer voor",
-		"ignore: " + pairKey + " komt niet meer voor",
+		"ignore: " + gone + " no longer occurs",
+		"ignore: " + pairKey + " no longer occurs",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ignore lines:\ngot  %q\nwant %q\n%s", got, want, out)
@@ -294,7 +294,7 @@ func TestRunOnlySurface(t *testing.T) {
 	if code != 0 {
 		t.Errorf("Run = %d, want 0: --only surface does not judge conflicts", code)
 	}
-	want := []string{"Bronnen", "Oppervlak (skills en agents, altijd geladen)"}
+	want := []string{"Sources", "Surface (skills and agents, always loaded)"}
 	if got := headings(out); !reflect.DeepEqual(got, want) {
 		t.Errorf("headings:\ngot  %q\nwant %q\n%s", got, want, out)
 	}
@@ -317,23 +317,23 @@ func TestSummaryHasHint(t *testing.T) {
 	}
 	text := out.String()
 	want := []string{
-		"Bronnen",
-		"Conflicten (1)",
-		"Overlap, kandidaten (0)",
-		"Oppervlak (skills en agents, altijd geladen)",
-		"Draai /lighthouse-audit-agent-config voor een oordeel over de kandidaten.",
+		"Sources",
+		"Conflicts (1)",
+		"Overlap candidates (0)",
+		"Surface (skills and agents, always loaded)",
+		"Run /lighthouse-audit-agent-config for a judgment on the candidates.",
 	}
 	if got := headings(text); !reflect.DeepEqual(got, want) {
 		t.Errorf("headings:\ngot  %q\nwant %q\n%s", got, want, text)
 	}
-	if !strings.HasSuffix(text, "\nDraai /lighthouse-audit-agent-config voor een oordeel over de kandidaten.\n") {
+	if !strings.HasSuffix(text, "\nRun /lighthouse-audit-agent-config for a judgment on the candidates.\n") {
 		t.Errorf("the hint is not the last line:\n%s", text)
 	}
 	// The five largest posts, not the configured top of ten.
-	_, posts, _ := strings.Cut(text, "  Grootste posten\n")
+	_, posts, _ := strings.Cut(text, "  Largest items\n")
 	posts, _, _ = strings.Cut(posts, "\n\n")
 	if n := strings.Count(posts, "\n") + 1; n != 5 {
-		t.Errorf("Grootste posten has %d lines, want 5:\n%s", n, posts)
+		t.Errorf("Largest items has %d lines, want 5:\n%s", n, posts)
 	}
 }
 
@@ -356,7 +356,7 @@ func TestRunCollectFails(t *testing.T) {
 // TestRunStaleIgnorePerPart: a stale key shows only with the part that would show its finding.
 func TestRunStaleIgnorePerPart(t *testing.T) {
 	gone := "unregistered-script:project/.claude/hooks/weg.sh"
-	line := "ignore: " + gone + " komt niet meer voor"
+	line := "ignore: " + gone + " no longer occurs"
 	for _, tt := range []struct {
 		only []string
 		want bool
