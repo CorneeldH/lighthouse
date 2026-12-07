@@ -417,65 +417,90 @@ func targetOf(comments []protocol.Comment, key string) (target, error) {
 	if err != nil {
 		return target{}, fmt.Errorf("trigger key %q has no comment id", key)
 	}
+	var t target
+	var found bool
 	switch kind {
 	case "push":
-		for _, c := range comments {
-			if c.ID != id {
-				continue
-			}
-			h, _ := protocol.ParseHeader(c.Body)
-			ho, err := protocol.ParseHandoff(h)
-			if err != nil {
-				return target{}, fmt.Errorf("comment %d: %w", id, err)
-			}
-			if ho.Next != Command {
-				return target{}, fmt.Errorf("comment %d hands off to %q, not %s", id, ho.Next, Command)
-			}
-			return checkTarget(target{worktree: ho.Worktree, branch: ho.Branch, after: ho.After, lane: ho.Lane,
-				at: parseTime(c.CreatedAt)})
-		}
+		t, found, err = targetOfHandoff(comments, id)
 	case "pushed":
-		// Tick saw the Question's SHA on origin: someone pushed by hand. Nobody answered, so the
-		// target carries no permit and the review runs as on any start.
-		for _, c := range comments {
-			if c.ID != id {
-				continue
-			}
-			h, ok := protocol.ParseHeader(c.Body)
-			if !ok || !pusherQuestion(h) {
-				return target{}, fmt.Errorf("comment %d is not a pusher Question", id)
-			}
-			if !shaRe.MatchString(h.Fields["sha"]) {
-				return target{}, fmt.Errorf("the pusher Question %d carries no SHA (%q)", id, h.Fields["sha"])
-			}
-			return checkTarget(target{worktree: h.Fields["worktree"], branch: h.Fields["branch"], after: h.Fields["after"],
-				lane: h.Fields["lane"], at: parseTime(c.CreatedAt)})
-		}
+		t, found, err = targetOfPushed(comments, id)
 	case "pushanswer":
-		// The Question the user answered is the last pusher Question before the answer; one after it
-		// was never answered, and its SHA never gets the permit.
-		var q *protocol.Comment
-		for i, c := range comments {
-			if c.ID == id {
-				if q == nil {
-					return target{}, fmt.Errorf("no pusher Question before answer %d", id)
-				}
-				h, _ := protocol.ParseHeader(q.Body)
-				t := target{worktree: h.Fields["worktree"], branch: h.Fields["branch"], after: h.Fields["after"],
-					lane: h.Fields["lane"], permit: h.Fields["sha"], at: parseTime(q.CreatedAt)}
-				if !shaRe.MatchString(t.permit) {
-					return target{}, fmt.Errorf("the answered Question carries no SHA (%q)", t.permit)
-				}
-				return checkTarget(t)
-			}
-			if h, ok := protocol.ParseHeader(c.Body); ok && pusherQuestion(h) {
-				q = &comments[i]
-			}
-		}
+		t, found, err = targetOfAnswer(comments, id)
 	default:
 		return target{}, fmt.Errorf("trigger key %q is not a push trigger", key)
 	}
+	if found || err != nil {
+		return t, err
+	}
 	return target{}, fmt.Errorf("comment %d of trigger %s is gone", id, key)
+}
+
+// targetOfHandoff reads the handoff comment id. found is false when no comment has that id.
+func targetOfHandoff(comments []protocol.Comment, id int64) (t target, found bool, err error) {
+	for _, c := range comments {
+		if c.ID != id {
+			continue
+		}
+		h, _ := protocol.ParseHeader(c.Body)
+		ho, err := protocol.ParseHandoff(h)
+		if err != nil {
+			return target{}, true, fmt.Errorf("comment %d: %w", id, err)
+		}
+		if ho.Next != Command {
+			return target{}, true, fmt.Errorf("comment %d hands off to %q, not %s", id, ho.Next, Command)
+		}
+		t, err = checkTarget(target{worktree: ho.Worktree, branch: ho.Branch, after: ho.After, lane: ho.Lane,
+			at: parseTime(c.CreatedAt)})
+		return t, true, err
+	}
+	return target{}, false, nil
+}
+
+// targetOfPushed reads the pusher Question id. Tick saw the Question's SHA on origin: someone
+// pushed by hand. Nobody answered, so the target carries no permit and the review runs as on any
+// start.
+func targetOfPushed(comments []protocol.Comment, id int64) (t target, found bool, err error) {
+	for _, c := range comments {
+		if c.ID != id {
+			continue
+		}
+		h, ok := protocol.ParseHeader(c.Body)
+		if !ok || !pusherQuestion(h) {
+			return target{}, true, fmt.Errorf("comment %d is not a pusher Question", id)
+		}
+		if !shaRe.MatchString(h.Fields["sha"]) {
+			return target{}, true, fmt.Errorf("the pusher Question %d carries no SHA (%q)", id, h.Fields["sha"])
+		}
+		t, err = checkTarget(target{worktree: h.Fields["worktree"], branch: h.Fields["branch"], after: h.Fields["after"],
+			lane: h.Fields["lane"], at: parseTime(c.CreatedAt)})
+		return t, true, err
+	}
+	return target{}, false, nil
+}
+
+// targetOfAnswer reads the answer comment id. The Question the user answered is the last pusher
+// Question before the answer; one after it was never answered, and its SHA never gets the permit.
+func targetOfAnswer(comments []protocol.Comment, id int64) (t target, found bool, err error) {
+	var q *protocol.Comment
+	for i, c := range comments {
+		if c.ID == id {
+			if q == nil {
+				return target{}, true, fmt.Errorf("no pusher Question before answer %d", id)
+			}
+			h, _ := protocol.ParseHeader(q.Body)
+			t := target{worktree: h.Fields["worktree"], branch: h.Fields["branch"], after: h.Fields["after"],
+				lane: h.Fields["lane"], permit: h.Fields["sha"], at: parseTime(q.CreatedAt)}
+			if !shaRe.MatchString(t.permit) {
+				return target{}, true, fmt.Errorf("the answered Question carries no SHA (%q)", t.permit)
+			}
+			t, err = checkTarget(t)
+			return t, true, err
+		}
+		if h, ok := protocol.ParseHeader(c.Body); ok && pusherQuestion(h) {
+			q = &comments[i]
+		}
+	}
+	return target{}, false, nil
 }
 
 // pusherQuestion reports whether h is a 🤖 Question of the pusher: no session, a sha field.
