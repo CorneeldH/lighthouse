@@ -148,7 +148,8 @@ and goes on (see [Requirements](#requirements)).
 - `lighthouse init --labels` also proposes a label taxonomy, with `[labels]` and `[paths] labels`
   in `lighthouse.toml`, in the same diff and under the same approval. `--create-labels`, only
   with `--labels`, then creates the missing labels on the forge (GitHub or GitLab) and asks nothing more: the
-  flag is the approval, also when there is nothing to apply (`No changes.`).
+  flag is the approval, also when there is nothing to apply (`No changes.`). With the taxonomy already
+  on disk it asks no diff question either and leaves a pending upgrade diff unwritten.
 - `lighthouse init --direction` also seeds the optional direction documents (strategy, tenets, one
   file per area label) where they are missing; see [Direction documents](richting.md).
 

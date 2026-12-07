@@ -397,12 +397,13 @@ func writePlan(o Options, root string, in *bufio.Reader, plan map[string]*planne
 	}
 	showDiffs(o, plan, paths)
 	reportBudget(o, plan, lookup)
+	if skipDiffForLabels(o, root, labelsPath) {
+		// --create-labels is the approval for the labels, not for this diff, and the taxonomy is
+		// already on disk: ask nothing and leave the diff unwritten; the caller creates the labels.
+		_, _ = fmt.Fprintln(o.Out, "Diff not applied: --create-labels only creates the labels. Rerun without it (or with --yes) to apply the diff.")
+		return nil
+	}
 	if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
-		// --create-labels is the approval for the labels, not for this diff: a declined diff
-		// still creates the labels of a taxonomy that is already on disk.
-		if _, onDisk, err := readFile(root, labelsPath); o.CreateLabels && onDisk && err == nil {
-			syncLabels(o, root)
-		}
 		return errDeclined
 	}
 	if err := applyAll(root, plan, paths, apply); err != nil {
@@ -413,6 +414,16 @@ func writePlan(o Options, root string, in *bufio.Reader, plan map[string]*planne
 		_, _ = fmt.Fprintln(o.Out, levelLine)
 	}
 	return nil
+}
+
+// skipDiffForLabels reports whether --create-labels replaces the diff question: the flag is set,
+// --yes is not (that one approves the diff itself) and the label taxonomy is already on disk.
+func skipDiffForLabels(o Options, root, labelsPath string) bool {
+	if !o.CreateLabels || o.Yes {
+		return false
+	}
+	_, onDisk, err := readFile(root, labelsPath)
+	return onDisk && err == nil
 }
 
 // reportAfterWrite prints the warnings and notes that follow a run, written or not.
