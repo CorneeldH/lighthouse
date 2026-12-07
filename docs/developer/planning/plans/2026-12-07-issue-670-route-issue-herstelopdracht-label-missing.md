@@ -36,7 +36,7 @@
 
 - [ ] **Stap 1: schrijf de falende test**
 
-`TestRouteIssueLabelMissingRepairDropsExternal`, met boven de test een classificatiecommentaar ("Classification: fails when …"). Per variant: `g0 := flat(section(t, body, "### Gate 0", "### Gate 1"))`, dan `wantAll(t, g0, "**label missing**", "--add-label \"$BLOCKED\" --remove-label \"$EXTERNAL\"")`, plus `wantAll` op `labels.blocked_external` in dezelfde alinea. Patroon: `writeissue_test.go:54`.
+`TestRouteIssueLabelMissingRepairDropsExternal`, met boven de test een classificatiecommentaar ("Classification: fails when …"). Per variant: `para := flat(section(t, body, "**Without that label, but with an open blocker", "`labels.needs_mind` with a blockade"))` (alleen die alinea: `labels.blocked_external` staat elders in Gate 0 al, dus een brede sectie kan niet falen), dan `wantAll(t, para, "**label missing**", `BLOCKED=$(lighthouse config labels.blocked_issue) || exit 2 EXTERNAL=$(lighthouse config labels.blocked_external) || exit 2 lighthouse forge issue edit <nr> --add-label "$BLOCKED" --remove-label "$EXTERNAL"`)`. Patroon: `writeissue_test.go:50-51`.
 
 - [ ] **Stap 2: bevestig rood**
 
@@ -63,8 +63,8 @@ git commit -m "fix(route-issue): herstelopdracht bij label missing haalt blocked
 
 - [ ] **Stap 1: draai de upgrade met verborgen token**
 
-Run: `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null`
-Verwacht: alleen `.claude/skills/lighthouse-route-issue/SKILL.md` en `.agents/skills/lighthouse-route-issue/SKILL.md` wijzigen (`git status`).
+Run: `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade --yes </dev/null` (`--yes` is nodig: zonder leest `init` EOF als afwijzing en schrijft niets).
+Verwacht in `git status`: `.claude/skills/lighthouse-route-issue/SKILL.md`, `.agents/skills/lighthouse-route-issue/SKILL.md` en `.lighthouse/manifest.toml` (de sha256 van beide kopieën wijzigt mee).
 
 - [ ] **Stap 2: changelog-fragment**
 
@@ -72,9 +72,10 @@ Verwacht: alleen `.claude/skills/lighthouse-route-issue/SKILL.md` en `.agents/sk
 
 - [ ] **Stap 3: verifieer en commit**
 
-Run: `go test ./internal/packcontract && lighthouse imports check` en `go run ./cmd/lighthouse init --upgrade` (zelfde omgeving als stap 1) geeft `No changes.`
+Run: `go test ./internal/packcontract && lighthouse imports check` en `go run ./cmd/lighthouse init --upgrade` (zelfde omgeving als stap 1, zonder `--yes`) geeft `No changes.`
 
 ```bash
-git add .claude .agents changelog.d
+git add .claude .agents .lighthouse changelog.d
 git commit -m "chore(pack): geïnstalleerde route-issue-kopie en changelog (#670)"
+git status --porcelain   # moet leeg zijn
 ```
