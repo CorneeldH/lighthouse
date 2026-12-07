@@ -417,13 +417,7 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 // records from .claude/settings.json, and the file itself when init created it and
 // nothing is left. A settings.json that does not exist is not touched.
 func revertSettings(c created.Created, inFiles bool, load func(string) (*planned, error)) (notes []string, err error) {
-	containers := map[string]bool{}
-	for _, k := range c.SettingsKeys {
-		containers[k] = true
-	}
-	if inFiles {
-		containers["hooks"], containers["permissions"], containers["permissions.allow"], containers["autoMemoryEnabled"] = true, true, true, true
-	}
+	containers := settingsContainers(c, inFiles)
 	if c.SettingsLanguage == "" && !containers["hooks"] && !containers["permissions"] && !containers["permissions.allow"] && !containers["autoMemoryEnabled"] {
 		return nil, nil
 	}
@@ -436,38 +430,10 @@ func revertSettings(c created.Created, inFiles bool, load func(string) (*planned
 		return nil, err
 	}
 
-	if c.SettingsLanguage != "" {
-		if v, ok := doc.Get("language"); ok {
-			if s, isStr := v.(string); isStr && s == c.SettingsLanguage {
-				doc.Delete("language")
-			} else {
-				got, _ := orderedjson.Canonical(v)
-				notes = append(notes, fmt.Sprintf("kept: %s \"language\" is %s; init set %q", settingsPath, got, c.SettingsLanguage))
-			}
-		}
-	}
-	if v, ok := doc.Get("autoMemoryEnabled"); ok && containers["autoMemoryEnabled"] {
-		if b, isBool := v.(bool); isBool && !b {
-			doc.Delete("autoMemoryEnabled")
-		}
-	}
-	if pv, ok := doc.Get("permissions"); ok {
-		if perms, isObj := pv.(*orderedjson.Object); isObj {
-			if av, ok := perms.Get("allow"); ok && containers["permissions.allow"] {
-				if allow, isArr := av.([]any); isArr && len(allow) == 0 {
-					perms.Delete("allow")
-				}
-			}
-			if containers["permissions"] && len(perms.Keys()) == 0 {
-				doc.Delete("permissions")
-			}
-		}
-	}
-	if hv, ok := doc.Get("hooks"); ok && containers["hooks"] {
-		if hooks, isObj := hv.(*orderedjson.Object); isObj && len(hooks.Keys()) == 0 {
-			doc.Delete("hooks")
-		}
-	}
+	notes = revertLanguage(doc, c.SettingsLanguage)
+	dropAutoMemory(doc, containers)
+	dropEmptyPermissions(doc, containers)
+	dropEmptyHooks(doc, containers)
 
 	if inFiles && len(doc.Keys()) == 0 {
 		p.delete = true
@@ -486,6 +452,80 @@ func revertSettings(c created.Created, inFiles bool, load func(string) (*planned
 		p.new = out
 	}
 	return notes, nil
+}
+
+// settingsContainers is the set of settings keys created.toml records as init's; with
+// inFiles, init created settings.json itself, so every container it writes counts.
+func settingsContainers(c created.Created, inFiles bool) map[string]bool {
+	containers := map[string]bool{}
+	for _, k := range c.SettingsKeys {
+		containers[k] = true
+	}
+	if inFiles {
+		containers["hooks"], containers["permissions"], containers["permissions.allow"], containers["autoMemoryEnabled"] = true, true, true, true
+	}
+	return containers
+}
+
+// revertLanguage removes "language" from doc when it is still the value init set, and
+// returns a note when the project changed it.
+func revertLanguage(doc *orderedjson.Object, language string) []string {
+	if language == "" {
+		return nil
+	}
+	v, ok := doc.Get("language")
+	if !ok {
+		return nil
+	}
+	if s, isStr := v.(string); isStr && s == language {
+		doc.Delete("language")
+		return nil
+	}
+	got, _ := orderedjson.Canonical(v)
+	return []string{fmt.Sprintf("kept: %s \"language\" is %s; init set %q", settingsPath, got, language)}
+}
+
+// dropAutoMemory removes "autoMemoryEnabled": false when init recorded it.
+func dropAutoMemory(doc *orderedjson.Object, containers map[string]bool) {
+	v, ok := doc.Get("autoMemoryEnabled")
+	if !ok || !containers["autoMemoryEnabled"] {
+		return
+	}
+	if b, isBool := v.(bool); isBool && !b {
+		doc.Delete("autoMemoryEnabled")
+	}
+}
+
+// dropEmptyPermissions removes an empty "permissions.allow" and then an empty
+// "permissions" when init recorded them.
+func dropEmptyPermissions(doc *orderedjson.Object, containers map[string]bool) {
+	pv, ok := doc.Get("permissions")
+	if !ok {
+		return
+	}
+	perms, isObj := pv.(*orderedjson.Object)
+	if !isObj {
+		return
+	}
+	if av, ok := perms.Get("allow"); ok && containers["permissions.allow"] {
+		if allow, isArr := av.([]any); isArr && len(allow) == 0 {
+			perms.Delete("allow")
+		}
+	}
+	if containers["permissions"] && len(perms.Keys()) == 0 {
+		doc.Delete("permissions")
+	}
+}
+
+// dropEmptyHooks removes an empty "hooks" when init recorded it.
+func dropEmptyHooks(doc *orderedjson.Object, containers map[string]bool) {
+	hv, ok := doc.Get("hooks")
+	if !ok || !containers["hooks"] {
+		return
+	}
+	if hooks, isObj := hv.(*orderedjson.Object); isObj && len(hooks.Keys()) == 0 {
+		doc.Delete("hooks")
+	}
 }
 
 // leftBehind names what init may have written outside the units, for a repo without
