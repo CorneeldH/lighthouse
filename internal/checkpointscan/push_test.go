@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -248,4 +249,30 @@ func TestPushSendsTheScannedCommit(t *testing.T) {
 
 	eq(t, 1, rc, p.errOutBuf.String())
 	eq(t, refs[refOne], strings.TrimSpace(gitOut(t, p.ckpt, "", "rev-parse", refOne)))
+}
+
+func TestPushExitSplitsAnExitCodeFromGitNotStarting(t *testing.T) {
+	rc, err := pushExit(nil)
+	noErr(t, err)
+	eq(t, 0, rc)
+
+	rc, err = pushExit(exec.Command("sh", "-c", "exit 3").Run())
+	noErr(t, err)
+	eq(t, 3, rc)
+
+	_, err = pushExit(fmt.Errorf("no such file"))
+	contains(t, cnc(t, err).Msg, "git did not start: no such file")
+}
+
+func TestCleanRefsAndHeldByLeaveOutTheHeldRefs(t *testing.T) {
+	missing := map[string]string{refB: "2", refA: "1", refLeak: "3"}
+	blobs := map[string]Blob{"x": {Places: map[Place]struct{}{{Ref: refLeak, Path: "0/f"}: {}}}}
+
+	held := heldBy([]Finding{{Blob: "x", Rule: "r", Match: "m"}}, blobs)
+
+	eq(t, 1, len(held))
+	_, ok := held[refLeak]["  0/f  r  m"]
+	isTrue(t, ok)
+	eq(t, []string{refA, refB}, cleanRefs(missing, held))
+	eq(t, []string{refLeak, refA, refB}, cleanRefs(missing, nil))
 }

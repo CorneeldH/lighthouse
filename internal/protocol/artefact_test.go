@@ -175,87 +175,118 @@ func TestArtefactCases(t *testing.T) {
 
 func runArtefactCase(t *testing.T, c artefactCase) any {
 	t.Helper()
-	in := c.Input
-	repo, language := in.repoAndLanguage()
-	render := func(content string) (string, error) {
-		return RenderArtefact(in.Meta.meta(t, in.Extra), content, language, repo)
-	}
 	switch c.Fn {
 	case "constants":
 		return generic(t, map[string]any{"KINDS": ArtefactKinds, "GITHUB_LIMIT": GithubLimit})
 	case "parse_meta":
-		m, ok := ParseArtefactMeta(in.Body)
+		m, ok := ParseArtefactMeta(c.Input.Body)
 		return metaView(t, m, ok)
 	case "roundtrip", "parse_meta_roundtrip":
-		body, err := render(in.Content)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, ok := ParseArtefactMeta(body)
-		if c.Fn == "roundtrip" {
-			return generic(t, map[string]any{"meta": metaView(t, m, ok)})
-		}
-		return metaView(t, m, ok)
+		return runRoundtripCase(t, c)
 	case "render":
-		body, err := render(in.Content)
+		body, err := renderCase(t, c.Input)
 		if err != nil {
 			return map[string]any{"error_contains": err.Error()}
 		}
 		return map[string]any{"body": body}
 	case "hash_of":
 		var text string
-		if err := json.Unmarshal(in.Text, &text); err != nil {
+		if err := json.Unmarshal(c.Input.Text, &text); err != nil {
 			t.Fatal(err)
 		}
 		return ArtefactHash([]byte(text))
 	case "split":
-		text := in.text(t)
-		limit := DefaultSplitLimit
-		switch {
-		case in.Quarter:
-			limit = len([]rune(text))/4 + 1
-		case in.Limit != nil:
-			limit = *in.Limit
-		}
-		parts := SplitArtefact(text, limit)
-		if strings.Join(parts, "") != text {
-			t.Fatalf("the parts do not make the text again")
-		}
-		out := map[string]any{"parts": parts}
-		if len([]rune(text)) > 4000 {
-			lengths := make([]int, len(parts))
-			for i, p := range parts {
-				lengths[i] = len([]rune(p))
-			}
-			out = map[string]any{"lengths": lengths}
-		}
-		if in.Quarter || len([]rune(text)) > 4000 {
-			out["fits_limit"] = fits(t, parts)
-		}
-		return generic(t, out)
+		return runSplitCase(t, c.Input)
 	case "chain":
-		cs := make([]Comment, len(in.Chain))
-		for i, item := range in.Chain {
-			body := item.Body
-			if item.Meta != nil {
-				var err error
-				if body, err = RenderArtefact(item.Meta.meta(t, nil), "v"+strconv.Itoa(item.Meta.V)+"d"+strconv.Itoa(item.Meta.P), language, repo); err != nil {
-					t.Fatal(err)
-				}
-				if item.Legacy {
-					body = strings.Replace(body, "<!-- lighthouse:", "<!-- paia:", 1)
-				}
-			}
-			cs[i] = Comment{ID: item.ID, Body: body}
-		}
-		ids := []int64{}
-		for _, c := range CurrentArtefact(cs, in.Kind, in.File) {
-			ids = append(ids, c.ID)
-		}
-		return generic(t, map[string]any{"current": ids, "next": NextArtefactVersion(cs, in.Kind, in.File)})
+		return runChainCase(t, c.Input)
 	}
 	t.Fatalf("unknown fn %q", c.Fn)
 	return nil
+}
+
+// renderCase renders the meta and content of in.
+func renderCase(t *testing.T, in artefactInput) (string, error) {
+	t.Helper()
+	repo, language := in.repoAndLanguage()
+	return RenderArtefact(in.Meta.meta(t, in.Extra), in.Content, language, repo)
+}
+
+// runRoundtripCase renders the case and parses the result again.
+func runRoundtripCase(t *testing.T, c artefactCase) any {
+	t.Helper()
+	body, err := renderCase(t, c.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, ok := ParseArtefactMeta(body)
+	if c.Fn == "roundtrip" {
+		return generic(t, map[string]any{"meta": metaView(t, m, ok)})
+	}
+	return metaView(t, m, ok)
+}
+
+// splitLimit is the limit a split case asks for: a quarter of the text, its own limit or the default.
+func splitLimit(in artefactInput, text string) int {
+	switch {
+	case in.Quarter:
+		return len([]rune(text))/4 + 1
+	case in.Limit != nil:
+		return *in.Limit
+	}
+	return DefaultSplitLimit
+}
+
+func runSplitCase(t *testing.T, in artefactInput) any {
+	t.Helper()
+	text := in.text(t)
+	parts := SplitArtefact(text, splitLimit(in, text))
+	if strings.Join(parts, "") != text {
+		t.Fatalf("the parts do not make the text again")
+	}
+	out := map[string]any{"parts": parts}
+	long := len([]rune(text)) > 4000
+	if long {
+		lengths := make([]int, len(parts))
+		for i, p := range parts {
+			lengths[i] = len([]rune(p))
+		}
+		out = map[string]any{"lengths": lengths}
+	}
+	if in.Quarter || long {
+		out["fits_limit"] = fits(t, parts)
+	}
+	return generic(t, out)
+}
+
+// chainComment renders one comment of a chain case; a legacy one gets the old marker.
+func chainComment(t *testing.T, item chainIn, language, repo string) Comment {
+	t.Helper()
+	body := item.Body
+	if item.Meta == nil {
+		return Comment{ID: item.ID, Body: body}
+	}
+	body, err := RenderArtefact(item.Meta.meta(t, nil), "v"+strconv.Itoa(item.Meta.V)+"d"+strconv.Itoa(item.Meta.P), language, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Legacy {
+		body = strings.Replace(body, "<!-- lighthouse:", "<!-- paia:", 1)
+	}
+	return Comment{ID: item.ID, Body: body}
+}
+
+func runChainCase(t *testing.T, in artefactInput) any {
+	t.Helper()
+	repo, language := in.repoAndLanguage()
+	cs := make([]Comment, len(in.Chain))
+	for i, item := range in.Chain {
+		cs[i] = chainComment(t, item, language, repo)
+	}
+	ids := []int64{}
+	for _, c := range CurrentArtefact(cs, in.Kind, in.File) {
+		ids = append(ids, c.ID)
+	}
+	return generic(t, map[string]any{"current": ids, "next": NextArtefactVersion(cs, in.Kind, in.File)})
 }
 
 // fits reports that every part still fits a GitHub comment when rendered with the longest header.

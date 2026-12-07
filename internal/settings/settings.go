@@ -37,44 +37,82 @@ func walk(doc *orderedjson.Object) (*orderedjson.Object, []*group, error) {
 	var groups []*group
 	for _, event := range events.Keys() {
 		gv, _ := events.Get(event)
-		arr, ok := gv.([]any)
-		if !ok {
-			return nil, nil, fmt.Errorf(".claude/settings.json: hooks.%s is not an array", event)
+		eventGroups, err := walkEvent(event, gv)
+		if err != nil {
+			return nil, nil, err
 		}
-		for i, g := range arr {
-			obj, ok := g.(*orderedjson.Object)
-			if !ok {
-				return nil, nil, fmt.Errorf(".claude/settings.json: hooks.%s[%d] is not an object", event, i)
-			}
-			matcher := ""
-			if mv, ok := obj.Get("matcher"); ok {
-				if matcher, ok = mv.(string); !ok {
-					return nil, nil, fmt.Errorf(".claude/settings.json: hooks.%s[%d].matcher is not a string", event, i)
-				}
-			}
-			ev, _ := obj.Get("hooks")
-			entries, ok := ev.([]any)
-			if !ok {
-				return nil, nil, fmt.Errorf(".claude/settings.json: hooks.%s[%d].hooks is not an array", event, i)
-			}
-			for j, e := range entries {
-				where := fmt.Sprintf("hooks.%s[%d].hooks[%d]", event, i, j)
-				entry, ok := e.(*orderedjson.Object)
-				if !ok {
-					return nil, nil, fmt.Errorf(".claude/settings.json: %s is not an object", where)
-				}
-				cv, hasCmd := entry.Get("command")
-				if _, isStr := cv.(string); hasCmd && !isStr {
-					return nil, nil, fmt.Errorf(".claude/settings.json: %s.command is not a string", where)
-				}
-				if tv, _ := entry.Get("type"); tv == "command" && !hasCmd {
-					return nil, nil, fmt.Errorf(".claude/settings.json: %s has type command but no command", where)
-				}
-			}
-			groups = append(groups, &group{event: event, index: i, matcher: matcher, obj: obj, entries: entries})
-		}
+		groups = append(groups, eventGroups...)
 	}
 	return events, groups, nil
+}
+
+// walkEvent validates the array of groups of one event.
+func walkEvent(event string, gv any) ([]*group, error) {
+	arr, ok := gv.([]any)
+	if !ok {
+		return nil, fmt.Errorf(".claude/settings.json: hooks.%s is not an array", event)
+	}
+	groups := make([]*group, 0, len(arr))
+	for i, g := range arr {
+		grp, err := walkGroup(event, i, g)
+		if err != nil {
+			return nil, err
+		}
+		groups = append(groups, grp)
+	}
+	return groups, nil
+}
+
+// walkGroup validates the group at index i of event: its matcher, and its hook entries.
+func walkGroup(event string, i int, g any) (*group, error) {
+	obj, ok := g.(*orderedjson.Object)
+	if !ok {
+		return nil, fmt.Errorf(".claude/settings.json: hooks.%s[%d] is not an object", event, i)
+	}
+	matcher, err := groupMatcher(event, i, obj)
+	if err != nil {
+		return nil, err
+	}
+	ev, _ := obj.Get("hooks")
+	entries, ok := ev.([]any)
+	if !ok {
+		return nil, fmt.Errorf(".claude/settings.json: hooks.%s[%d].hooks is not an array", event, i)
+	}
+	for j, e := range entries {
+		if err := checkEntry(fmt.Sprintf("hooks.%s[%d].hooks[%d]", event, i, j), e); err != nil {
+			return nil, err
+		}
+	}
+	return &group{event: event, index: i, matcher: matcher, obj: obj, entries: entries}, nil
+}
+
+// groupMatcher returns the matcher of a group, "" when it has none.
+func groupMatcher(event string, i int, obj *orderedjson.Object) (string, error) {
+	mv, ok := obj.Get("matcher")
+	if !ok {
+		return "", nil
+	}
+	matcher, ok := mv.(string)
+	if !ok {
+		return "", fmt.Errorf(".claude/settings.json: hooks.%s[%d].matcher is not a string", event, i)
+	}
+	return matcher, nil
+}
+
+// checkEntry validates one hook entry; where names it in the error.
+func checkEntry(where string, e any) error {
+	entry, ok := e.(*orderedjson.Object)
+	if !ok {
+		return fmt.Errorf(".claude/settings.json: %s is not an object", where)
+	}
+	cv, hasCmd := entry.Get("command")
+	if _, isStr := cv.(string); hasCmd && !isStr {
+		return fmt.Errorf(".claude/settings.json: %s.command is not a string", where)
+	}
+	if tv, _ := entry.Get("type"); tv == "command" && !hasCmd {
+		return fmt.Errorf(".claude/settings.json: %s has type command but no command", where)
+	}
+	return nil
 }
 
 func command(entry any) string {
@@ -126,61 +164,97 @@ func Apply(doc *orderedjson.Object, want []packs.Registration) error {
 	if err != nil {
 		return err
 	}
+	pruned := pruneGroups(groups, wantedByID(want))
+	dropEmptied(events, groups, pruned.emptied)
+	addMissing(doc, events, want, pruned.placed)
+	return nil
+}
+
+// wantedByID indexes the wanted registrations by their hook id.
+func wantedByID(want []packs.Registration) map[string]packs.Registration {
 	wanted := map[string]packs.Registration{}
 	for _, r := range want {
 		wanted[packs.HookID(r.Event, r.Matcher, command(r.Entry))] = r
 	}
-	placed := map[string]bool{}
-	emptied := map[*group]bool{}
+	return wanted
+}
+
+// pruned is what pruneGroups did: the ids of the wanted registrations that are in place, and
+// the groups it left without any entry.
+type pruned struct {
+	placed  map[string]bool
+	emptied map[*group]bool
+}
+
+// pruneGroups walks every group and keeps its project entries and its wanted lighthouse
+// entries; a wanted entry is replaced by the wanted version, once. Every other lighthouse entry
+// goes. The hooks array of each group is rewritten.
+func pruneGroups(groups []*group, wanted map[string]packs.Registration) pruned {
+	res := pruned{placed: map[string]bool{}, emptied: map[*group]bool{}}
 	for _, g := range groups {
-		var kept []any
-		removed := false
-		for _, e := range g.entries {
-			c := command(e)
-			if !packs.IsLighthouseCommand(c) {
-				kept = append(kept, e)
-				continue
-			}
-			id := packs.HookID(g.event, g.matcher, c)
-			if r, ok := wanted[id]; ok && !placed[id] {
-				kept = append(kept, r.Entry)
-				placed[id] = true
-				continue
-			}
-			removed = true
-		}
-		if kept == nil {
-			kept = []any{}
-		}
+		kept, removed := pruneEntries(g, wanted, res.placed)
 		g.entries = kept
 		g.obj.Set("hooks", kept)
 		if removed && len(kept) == 0 {
-			emptied[g] = true
+			res.emptied[g] = true
 		}
 	}
-	if len(emptied) > 0 {
-		for _, event := range events.Keys() {
-			gv, _ := events.Get(event)
-			arr := gv.([]any)
-			var keep []any
-			lost := false
-			for _, g := range groups {
-				if g.event != event {
-					continue
-				}
-				if emptied[g] {
-					lost = true
-					continue
-				}
-				keep = append(keep, arr[g.index])
+	return res
+}
+
+// pruneEntries returns the entries of g that stay, never nil, and whether any went.
+func pruneEntries(g *group, wanted map[string]packs.Registration, placed map[string]bool) ([]any, bool) {
+	kept := []any{}
+	removed := false
+	for _, e := range g.entries {
+		c := command(e)
+		if !packs.IsLighthouseCommand(c) {
+			kept = append(kept, e)
+			continue
+		}
+		id := packs.HookID(g.event, g.matcher, c)
+		if r, ok := wanted[id]; ok && !placed[id] {
+			kept = append(kept, r.Entry)
+			placed[id] = true
+			continue
+		}
+		removed = true
+	}
+	return kept, removed
+}
+
+// dropEmptied removes the emptied groups from their events, and an event that has no group left.
+func dropEmptied(events *orderedjson.Object, groups []*group, emptied map[*group]bool) {
+	if len(emptied) == 0 {
+		return
+	}
+	for _, event := range events.Keys() {
+		gv, _ := events.Get(event)
+		arr := gv.([]any)
+		var keep []any
+		lost := false
+		for _, g := range groups {
+			if g.event != event {
+				continue
 			}
-			if lost && len(keep) == 0 {
-				events.Delete(event)
-			} else if lost {
-				events.Set(event, keep)
+			if emptied[g] {
+				lost = true
+				continue
 			}
+			keep = append(keep, arr[g.index])
+		}
+		switch {
+		case lost && len(keep) == 0:
+			events.Delete(event)
+		case lost:
+			events.Set(event, keep)
 		}
 	}
+}
+
+// addMissing appends every wanted registration that is not placed yet, once, creating the
+// "hooks" object of doc when it has none.
+func addMissing(doc, events *orderedjson.Object, want []packs.Registration, placed map[string]bool) {
 	for _, r := range want {
 		id := packs.HookID(r.Event, r.Matcher, command(r.Entry))
 		if placed[id] {
@@ -193,7 +267,6 @@ func Apply(doc *orderedjson.Object, want []packs.Registration) error {
 		}
 		appendRegistration(events, r)
 	}
-	return nil
 }
 
 func appendRegistration(events *orderedjson.Object, r packs.Registration) {

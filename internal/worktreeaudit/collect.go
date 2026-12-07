@@ -165,43 +165,26 @@ func PolicyFromConfig(cfg *config.Config) (Policy, error) {
 	return p, err
 }
 
-// Collect gathers the rows of the repo whose main checkout is repoRoot ("" for the first worktree
-// git lists). A git listing that fails, or a broken config, is a *Failure.
-func Collect(ctx context.Context, env Env, repoRoot string) (*Audit, error) {
-	c := &collector{ctx: ctx, env: env}
-	porcelain := c.git("", "worktree", "list", "--porcelain")
-	if porcelain == nil {
-		return nil, repoUnreadable("git worktree list --porcelain")
-	}
-	worktrees := ParseWorktrees(*porcelain)
-	root := repoRoot
+// repoRootOf is repoRoot, or else the main checkout of the worktrees (the first block), or else
+// the working directory.
+func repoRootOf(repoRoot string, worktrees []WorktreeInfo) (string, error) {
 	switch {
-	case root != "":
+	case repoRoot != "":
+		return repoRoot, nil
 	case len(worktrees) > 0:
-		root = worktrees[0].Path // the main checkout is always the first block
-	default:
-		wd, err := os.Getwd()
-		if err != nil {
-			return nil, err
-		}
-		root = wd
+		return worktrees[0].Path, nil // the main checkout is always the first block
 	}
-	localRaw := c.git(root, "branch", "--format=%(refname:short)")
-	if localRaw == nil {
-		return nil, repoUnreadable("git branch --format=%(refname:short)")
-	}
-	remoteRaw := c.git(root, "branch", "-r", "--format=%(refname:short)")
-	if remoteRaw == nil {
-		return nil, repoUnreadable("git branch -r --format=%(refname:short)")
-	}
-	local, remote := ParseBranches(*localRaw, false), ParseBranches(*remoteRaw, true)
+	return os.Getwd()
+}
 
-	cfg, err := env.Config()
-	var repo string
+// auditSettings reads the policy into c, the repo of the PR lookup and the root of the
+// worktrees. A broken config is a *Failure, exit 2, not 1: under --only, 1 already means "not
+// cleanable".
+func (c *collector) auditSettings(root string) (repo, wtRoot string, err error) {
+	cfg, err := c.env.Config()
 	if err == nil {
 		c.policy, repo, err = policyFrom(cfg)
 	}
-	var wtRoot string
 	if err == nil {
 		var v any
 		if v, err = config.Lookup(cfg, "worktree.root"); err == nil {
@@ -215,44 +198,61 @@ func Collect(ctx context.Context, env Env, repoRoot string) (*Audit, error) {
 		}
 	}
 	if err != nil {
-		// Exit 2, not 1: under --only, 1 already means "not cleanable".
-		return nil, &Failure{Code: 2, Message: "worktree-audit: " + err.Error()}
+		return "", "", &Failure{Code: 2, Message: "worktree-audit: " + err.Error()}
 	}
-	if repo == "" {
-		_, _ = fmt.Fprintln(env.Stderr, "worktree-audit: PR lookup skipped — [forge] repo is not set, so every PR state is unknown")
-	}
-	raw, lookupOK := c.pulls(repo)
-	pulls := map[string]PullInfo{}
-	if lookupOK {
-		var perr error
-		if pulls, perr = ParsePulls(raw); perr != nil {
-			// An unreadable PR is no signal, and no signal is no cleanup yes.
-			_, _ = fmt.Fprintln(env.Stderr, "worktree-audit: PR lookup failed — "+perr.Error())
-			pulls, lookupOK = map[string]PullInfo{}, false
-		}
-	}
+	return repo, wtRoot, nil
+}
 
+// lookupPulls reads the PRs of repo; false when there is no repo, the lookup failed or its
+// payload is unreadable: an unreadable PR is no signal, and no signal is no cleanup yes.
+func (c *collector) lookupPulls(repo string) (map[string]PullInfo, bool) {
+	if repo == "" {
+		_, _ = fmt.Fprintln(c.env.Stderr, "worktree-audit: PR lookup skipped — [forge] repo is not set, so every PR state is unknown")
+	}
+	raw, ok := c.pulls(repo)
+	if !ok {
+		return map[string]PullInfo{}, false
+	}
+	pulls, err := ParsePulls(raw)
+	if err != nil {
+		_, _ = fmt.Fprintln(c.env.Stderr, "worktree-audit: PR lookup failed — "+err.Error())
+		return map[string]PullInfo{}, false
+	}
+	return pulls, true
+}
+
+// branchesByWorktree maps each branch that a worktree has checked out to that worktree.
+func branchesByWorktree(worktrees []WorktreeInfo) map[string]WorktreeInfo {
 	byBranch := map[string]WorktreeInfo{}
 	for _, w := range worktrees {
 		if w.Branch != nil && *w.Branch != "" {
 			byBranch[*w.Branch] = w
 		}
 	}
-	in := Inputs{
-		Worktrees:      worktrees,
-		LocalBranches:  local,
-		RemoteBranches: remote,
-		Pulls:          pulls,
-		Probes:         c.probeAll(local, remote, byBranch, pulls, root),
-		Sessions:       loadSessions(filepath.Join(env.Home, ".claude", "sessions")),
-		Transcripts:    map[string]Transcript{},
-		DetachedDirty:  map[string]*bool{},
-		Orphans:        findOrphans(wtRoot, worktrees),
-		Ports:          map[string]string{},
-		PRLookupOK:     lookupOK,
+	return byBranch
+}
+
+// portsOf reads the port registry of the orphans that hold one; the last one wins.
+func portsOf(orphans []OrphanDir) map[string]string {
+	ports := map[string]string{}
+	for _, o := range orphans {
+		for _, entry := range o.DirEntries {
+			if entry != ".port-registry" {
+				continue
+			}
+			ports = map[string]string{}
+			if text, err := os.ReadFile(filepath.Join(o.Path, ".port-registry")); err == nil {
+				ports = ParsePortRegistry(pytext.UniversalNewlines(string(text)))
+			}
+		}
 	}
-	projects := filepath.Join(env.Home, ".claude", "projects")
-	for _, w := range worktrees {
+	return ports
+}
+
+// addWorktreeFacts fills the transcript of each worktree, and the dirty state of a detached one.
+func (c *collector) addWorktreeFacts(in *Inputs) {
+	projects := filepath.Join(c.env.Home, ".claude", "projects")
+	for _, w := range in.Worktrees {
 		if t, ok := latestTranscript(projects, w.Path); ok {
 			in.Transcripts[w.Path] = t
 		}
@@ -260,17 +260,50 @@ func Collect(ctx context.Context, env Env, repoRoot string) (*Audit, error) {
 			in.DetachedDirty[w.Path] = dirtyOf(c.git(w.Path, "status", "--porcelain"))
 		}
 	}
-	for _, o := range in.Orphans {
-		for _, entry := range o.DirEntries {
-			if entry != ".port-registry" {
-				continue
-			}
-			in.Ports = map[string]string{}
-			if text, err := os.ReadFile(filepath.Join(o.Path, ".port-registry")); err == nil {
-				in.Ports = ParsePortRegistry(pytext.UniversalNewlines(string(text)))
-			}
-		}
+}
+
+// Collect gathers the rows of the repo whose main checkout is repoRoot ("" for the first worktree
+// git lists). A git listing that fails, or a broken config, is a *Failure.
+func Collect(ctx context.Context, env Env, repoRoot string) (*Audit, error) {
+	c := &collector{ctx: ctx, env: env}
+	porcelain := c.git("", "worktree", "list", "--porcelain")
+	if porcelain == nil {
+		return nil, repoUnreadable("git worktree list --porcelain")
 	}
+	worktrees := ParseWorktrees(*porcelain)
+	root, err := repoRootOf(repoRoot, worktrees)
+	if err != nil {
+		return nil, err
+	}
+	localRaw := c.git(root, "branch", "--format=%(refname:short)")
+	if localRaw == nil {
+		return nil, repoUnreadable("git branch --format=%(refname:short)")
+	}
+	remoteRaw := c.git(root, "branch", "-r", "--format=%(refname:short)")
+	if remoteRaw == nil {
+		return nil, repoUnreadable("git branch -r --format=%(refname:short)")
+	}
+	local, remote := ParseBranches(*localRaw, false), ParseBranches(*remoteRaw, true)
+
+	repo, wtRoot, err := c.auditSettings(root)
+	if err != nil {
+		return nil, err
+	}
+	pulls, lookupOK := c.lookupPulls(repo)
+	in := Inputs{
+		Worktrees:      worktrees,
+		LocalBranches:  local,
+		RemoteBranches: remote,
+		Pulls:          pulls,
+		Probes:         c.probeAll(local, remote, branchesByWorktree(worktrees), pulls, root),
+		Sessions:       loadSessions(filepath.Join(env.Home, ".claude", "sessions")),
+		Transcripts:    map[string]Transcript{},
+		DetachedDirty:  map[string]*bool{},
+		Orphans:        findOrphans(wtRoot, worktrees),
+		PRLookupOK:     lookupOK,
+	}
+	c.addWorktreeFacts(&in)
+	in.Ports = portsOf(in.Orphans)
 	if c.refused != nil {
 		return nil, &Failure{Code: 1, Message: "worktree-audit: " + c.refused.Error()}
 	}

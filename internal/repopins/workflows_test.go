@@ -38,8 +38,10 @@ func goTestCommands(t *testing.T, workflow string) []string {
 	var out []string
 	for _, body := range jobs(read(t, ".github", "workflows", workflow)) {
 		for _, run := range runBlocks(body) {
-			if strings.HasPrefix(run, "go test ") {
-				out = append(out, run)
+			for _, line := range strings.Split(run, "\n") {
+				if line = strings.TrimSpace(line); strings.HasPrefix(line, "go test ") {
+					out = append(out, line)
+				}
 			}
 		}
 	}
@@ -100,6 +102,68 @@ func TestEveryCIGoTestHasGateFlags(t *testing.T) {
 // weaker test than the commit gate.
 func TestEveryMacOSGoTestHasGateFlags(t *testing.T) {
 	assertGateFlags(t, "macos.yml", 2) // unit and e2e
+}
+
+var shardLine = regexp.MustCompile(`(?m)^\s+shard: \[([^\]]*)\]\s*$`)
+
+// matrixShards returns the values of `shard: [...]` under `matrix:` of one job of a workflow.
+func matrixShards(t *testing.T, workflow, job string) []string {
+	t.Helper()
+	body, ok := jobs(stripComments(read(t, ".github", "workflows", workflow)))[job]
+	if !ok {
+		t.Fatalf("%s has no job %q", workflow, job)
+	}
+	_, matrix, found := strings.Cut(body, "matrix:")
+	if !found {
+		t.Fatalf("%s job %s has no matrix", workflow, job)
+	}
+	// Scope to the matrix block: stop at the first line indented no deeper than the `matrix:` line.
+	head := body[:len(body)-len(matrix)-len("matrix:")]
+	indent := len(head) - len(strings.TrimRight(head, " "))
+	var block []string
+	for _, l := range strings.Split(matrix, "\n")[1:] {
+		if strings.TrimSpace(l) != "" && len(l)-len(strings.TrimLeft(l, " ")) <= indent {
+			break
+		}
+		block = append(block, l)
+	}
+	matrix = strings.Join(block, "\n")
+	m := shardLine.FindStringSubmatch(matrix)
+	if m == nil {
+		t.Fatalf("%s job %s has no `shard: [...]` under matrix", workflow, job)
+	}
+	var out []string
+	for _, v := range strings.Split(m[1], ",") {
+		out = append(out, strings.TrimSpace(v))
+	}
+	return out
+}
+
+// A production change that fails this test: the shard matrix of go-test in macos.yml drifts from ci/go-shard.sh (a
+// shard forgotten, so its packages run nowhere on macOS), or the step stops taking its packages from the script in
+// `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")` (`shell: bash` is `bash -eo pipefail`, so a failing go list or script stops the step), or
+// loses `shell: bash`, -race or -shuffle=on.
+func TestGoTestShardsMatchScript(t *testing.T) {
+	want := shardNames(t)
+	if got := matrixShards(t, "macos.yml", "go-test"); !slices.Equal(got, want) {
+		t.Errorf("macos.yml go-test matrix = %q, ci/go-shard.sh --list = %q", got, want)
+	}
+	job := jobs(stripComments(read(t, ".github", "workflows", "macos.yml")))["go-test"]
+	var runs []string
+	for _, r := range runBlocks(job) {
+		if strings.Contains(r, "go test ") {
+			runs = append(runs, r)
+		}
+	}
+	if len(runs) != 1 {
+		t.Fatalf("go-test has %d runs with `go test`, want 1: %q", len(runs), runs)
+	}
+	lines := strings.Split(runs[0], "\n")
+	if !slices.Contains(lines, `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")`) {
+		t.Errorf("go-test run lacks the pkgs= line:\n%s", runs[0])
+	}
+	assertMatches(t, "go-test run", runs[0], `(?m)^go test -race -shuffle=on \$pkgs\s*$`)
+	assertContains(t, "go-test", job, "SHARD: ${{ matrix.shard }}", "shell: bash")
 }
 
 // A production change that fails this test: macos.yml gets a matrix or a shard variable again, or its pack-python job
@@ -614,6 +678,50 @@ func TestGitleaksPinMatchesCI(t *testing.T) {
 	for _, m := range all {
 		if m[1] != secretscan.GitleaksVersion {
 			t.Errorf("ci.yml installs gitleaks %s, secretscan.GitleaksVersion pins %s", m[1], secretscan.GitleaksVersion)
+		}
+	}
+}
+
+// A production change that fails this test: windows-measure.yml loses its split (shard matrix drifting from
+// ci/go-shard.sh, pwsh or e2e back inside `tests`, a job running on a PR), or its summary stops running after a
+// failed or cancelled shard, so a shard that never finished is no longer reported.
+func TestWindowsMeasureTestsSplit(t *testing.T) {
+	want := shardNames(t)
+	if got := matrixShards(t, "windows-measure.yml", "tests"); !slices.Equal(got, want) {
+		t.Errorf("windows-measure.yml tests matrix = %q, ci/go-shard.sh --list = %q", got, want)
+	}
+	all := jobs(stripComments(read(t, ".github", "workflows", "windows-measure.yml")))
+	for _, name := range []string{"tests", "tests-pwsh", "tests-e2e", "summary"} {
+		if _, ok := all[name]; !ok {
+			t.Fatalf("windows-measure.yml has no job %q", name)
+		}
+	}
+	for _, name := range []string{"tests", "tests-pwsh", "tests-e2e"} {
+		assertContains(t, "job "+name, all[name], "if: github.event_name != 'pull_request'")
+	}
+	tests, pwsh, e2e, summary := all["tests"], all["tests-pwsh"], all["tests-e2e"], all["summary"]
+	assertNotContains(t, "job tests", tests, "-tags e2e", "TestPowerShell")
+	assertContains(t, "job tests-pwsh", pwsh, "TestPowerShell")
+	assertNotContains(t, "job tests-pwsh", pwsh, "-tags e2e")
+	assertContains(t, "job tests-e2e", e2e, "-tags e2e")
+	assertNotContains(t, "job tests-e2e", e2e, "TestPowerShell")
+	assertContains(t, "job summary", summary, "needs: [tests, tests-pwsh, tests-e2e]", "pattern: windows-measure-tests-*")
+	assertContains(t, "job summary", summary, "if: always() && github.event_name != 'pull_request'")
+	assertMatches(t, "summary download step", summary, `(?s)actions/download-artifact@[^\n]*\n\s+continue-on-error: true\n`)
+	checkout := strings.Index(summary, "actions/checkout@")
+	download := strings.Index(summary, "actions/download-artifact@")
+	if checkout < 0 || download < 0 || checkout > download {
+		t.Errorf("job summary must check out (%d) before it downloads (%d), so ci/measure-outcome.sh exists", checkout, download)
+	}
+	// The shard step reads its packages from the script; `shell: bash` (-e) stops the step on its status.
+	assertContains(t, "job tests", tests, "shell: bash", `if ! pkgs=$(go list ./... 2>>"$out" | ci/go-shard.sh "$SHARD" 2>>"$out"); then`, "SHARD: ${{ matrix.shard }}")
+}
+
+func assertNotContains(t *testing.T, what, text string, needles ...string) {
+	t.Helper()
+	for _, n := range needles {
+		if strings.Contains(text, n) {
+			t.Errorf("%s contains %q", what, n)
 		}
 	}
 }

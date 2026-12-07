@@ -387,68 +387,98 @@ func ScanBlobs(repo string, blobs map[string]Blob, opts ScanOptions) (ScanResult
 	if err != nil {
 		return ScanResult{}, err
 	}
-	stderr := opts.stderr()
 	result := ScanResult{}
-	abort := func(line string) (ScanResult, error) {
-		_, _ = fmt.Fprintln(stderr, line)
-		result.Aborted = line
-		return result, nil
-	}
 	plan := Batches(blobs, batchBytes)
 	for n, batch := range plan {
-		i := n + 1
-		label := fmt.Sprintf("batch %d/%d", i, len(plan))
-		run, found, err := scanBatch(repo, batch, opts, i)
-		if err != nil {
-			var se *scanError
-			if !errors.As(err, &se) {
-				se = &scanError{msg: err.Error()}
-			}
-			if strings.TrimSpace(se.output) != "" {
-				_, _ = fmt.Fprintln(stderr, strings.TrimRight(se.output, "\n"))
-			}
-			return abort(fmt.Sprintf("%s: COULD NOT CHECK — %s", Prefix, se.msg))
-		}
-		if run.CeilingHit {
-			return abort(fmt.Sprintf("%s: ABORTED at memory ceiling (%s) in batch %d; raise host.scan_memory_max or lower the batch size", Prefix, opts.Limits.MemoryMax, i))
-		}
-		dirty := map[string]struct{}{}
-		for _, f := range found {
-			dirty[f.Blob] = struct{}{}
-		}
-		if opts.Ledger != "" {
-			var clean []string
-			for _, oid := range batch {
-				if _, bad := dirty[oid]; !bad {
-					clean = append(clean, oid)
-				}
-			}
-			if err := AddToLedger(opts.Ledger, clean); err != nil {
-				var c CouldNotCheck
-				if errors.As(err, &c) {
-					return abort(fmt.Sprintf("%s: COULD NOT CHECK — %s", Prefix, c.Msg))
-				}
-				return abort(fmt.Sprintf("%s: COULD NOT CHECK — cannot write the ledger %s: %v", Prefix, opts.Ledger, err))
-			}
-		}
-		result.Findings = append(result.Findings, found...)
-		size := 0
-		for _, oid := range batch {
-			size += blobs[oid].Size
-		}
-		_, _ = fmt.Fprintf(stderr, "%s: %s, %s MB, %d findings\n", Prefix, label, mb(size), len(found))
-		if opts.ReportRSS {
-			rss := "unknown"
-			if run.PeakRSSKB != nil {
-				rss = fmt.Sprintf("%.0f", float64(*run.PeakRSSKB)/1024)
-			}
-			_, _ = fmt.Fprintf(stderr, "%s: %s peak RSS %s MB\n", Prefix, label, rss)
-		}
-		if capped := reportCap(found, stderr, &result); capped && opts.StopOnCap {
+		if scanOneBatch(repo, batch, blobs, opts, n+1, len(plan), &result) {
 			break
 		}
 	}
 	return result, nil
+}
+
+// abortScan says line on stderr and records it as the reason the scan ended.
+func abortScan(stderr io.Writer, result *ScanResult, line string) bool {
+	_, _ = fmt.Fprintln(stderr, line)
+	result.Aborted = line
+	return true
+}
+
+// scanFailureLine is the COULD NOT CHECK line of a batch that failed; what gitleaks printed
+// goes on stderr first.
+func scanFailureLine(err error, stderr io.Writer) string {
+	var se *scanError
+	if !errors.As(err, &se) {
+		se = &scanError{msg: err.Error()}
+	}
+	if strings.TrimSpace(se.output) != "" {
+		_, _ = fmt.Fprintln(stderr, strings.TrimRight(se.output, "\n"))
+	}
+	return fmt.Sprintf("%s: COULD NOT CHECK — %s", Prefix, se.msg)
+}
+
+// cleanOf is the blobs of batch without a finding.
+func cleanOf(batch []string, found []Finding) []string {
+	dirty := map[string]struct{}{}
+	for _, f := range found {
+		dirty[f.Blob] = struct{}{}
+	}
+	var clean []string
+	for _, oid := range batch {
+		if _, bad := dirty[oid]; !bad {
+			clean = append(clean, oid)
+		}
+	}
+	return clean
+}
+
+// ledgerFailureLine is the COULD NOT CHECK line of a ledger that cannot be written.
+func ledgerFailureLine(ledger string, err error) string {
+	var c CouldNotCheck
+	if errors.As(err, &c) {
+		return fmt.Sprintf("%s: COULD NOT CHECK — %s", Prefix, c.Msg)
+	}
+	return fmt.Sprintf("%s: COULD NOT CHECK — cannot write the ledger %s: %v", Prefix, ledger, err)
+}
+
+// reportBatch says what batch i found, and with reportRSS its peak memory.
+func reportBatch(stderr io.Writer, label string, size int, found []Finding, run Run, reportRSS bool) {
+	_, _ = fmt.Fprintf(stderr, "%s: %s, %s MB, %d findings\n", Prefix, label, mb(size), len(found))
+	if !reportRSS {
+		return
+	}
+	rss := "unknown"
+	if run.PeakRSSKB != nil {
+		rss = fmt.Sprintf("%.0f", float64(*run.PeakRSSKB)/1024)
+	}
+	_, _ = fmt.Fprintf(stderr, "%s: %s peak RSS %s MB\n", Prefix, label, rss)
+}
+
+// scanOneBatch scans batch i of total, records its findings and its clean blobs in result and
+// the ledger, and reports whether the scan ends after it: an abort (Aborted set) or the cap
+// with StopOnCap.
+func scanOneBatch(repo string, batch []string, blobs map[string]Blob, opts ScanOptions, i, total int, result *ScanResult) bool {
+	stderr := opts.stderr()
+	label := fmt.Sprintf("batch %d/%d", i, total)
+	run, found, err := scanBatch(repo, batch, opts, i)
+	if err != nil {
+		return abortScan(stderr, result, scanFailureLine(err, stderr))
+	}
+	if run.CeilingHit {
+		return abortScan(stderr, result, fmt.Sprintf("%s: ABORTED at memory ceiling (%s) in batch %d; raise host.scan_memory_max or lower the batch size", Prefix, opts.Limits.MemoryMax, i))
+	}
+	if opts.Ledger != "" {
+		if err := AddToLedger(opts.Ledger, cleanOf(batch, found)); err != nil {
+			return abortScan(stderr, result, ledgerFailureLine(opts.Ledger, err))
+		}
+	}
+	result.Findings = append(result.Findings, found...)
+	size := 0
+	for _, oid := range batch {
+		size += blobs[oid].Size
+	}
+	reportBatch(stderr, label, size, found, run, opts.ReportRSS)
+	return reportCap(found, stderr, result) && opts.StopOnCap
 }
 
 // reportCap says each rule over FindingsCap in found, once, and records the line.

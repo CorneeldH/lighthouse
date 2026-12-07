@@ -194,102 +194,133 @@ func CheckConfig(root string) error {
 	return err
 }
 
+// run is the state of one Check: the findings so far, the documents read and the vocabulary.
+type run struct {
+	root string
+	cfg  repoPaths
+	v    *vocab
+	fs   []finding
+	docs []doc
+}
+
+// add records a finding; it is the add callback of the check functions.
+func (r *run) add(p string, line int, format string, a ...any) {
+	r.fs = append(r.fs, finding{p, line, fmt.Sprintf(format, a...)})
+}
+
+// read reads the document at rel, or records why it cannot be read.
+func (r *run) read(key, rel string) (doc, bool) {
+	if rel == "" {
+		r.add("lighthouse.toml", 1, "%s is niet gezet", key)
+		return doc{}, false
+	}
+	d, err := readDoc(r.root, rel)
+	if err != nil {
+		r.add(rel, 1, "%s: kan niet lezen: %v", key, err)
+		return doc{}, false
+	}
+	r.docs = append(r.docs, d)
+	return d, true
+}
+
 // Check checks the direction documents named in the lighthouse.toml of root and returns every
 // error at once as "path:line: message", sorted; empty means the shape is right.
 func Check(root string) []string {
-	var fs []finding
-	add := func(p string, line int, format string, a ...any) {
-		fs = append(fs, finding{p, line, fmt.Sprintf(format, a...)})
-	}
+	r := &run{root: root}
 	cfg, err := readPaths(root)
 	if err != nil {
-		add("lighthouse.toml", 1, "kan niet laden: %v", err)
-		return render(fs)
+		r.add("lighthouse.toml", 1, "kan niet laden: %v", err)
+		return render(r.fs)
 	}
 	if cfg.Paths.Strategy == "" && cfg.Paths.Tenets == "" && cfg.Paths.Areas == "" {
 		return nil // opt-out: the repo wants no direction documents
 	}
 	table, err := config.LoadHeadingsFile(filepath.Join(root, ".lighthouse", "headings.toml"))
 	if err != nil {
-		add(".lighthouse/headings.toml", 1, "kan niet laden: %v", err)
-		return render(fs)
+		r.add(".lighthouse/headings.toml", 1, "kan niet laden: %v", err)
+		return render(r.fs)
 	}
-	v := &vocab{table: table, language: cfg.Language}
+	r.cfg = cfg
+	r.v = &vocab{table: table, language: cfg.Language}
 
-	var docs []doc
-	read := func(key, rel string) (doc, bool) {
-		if rel == "" {
-			add("lighthouse.toml", 1, "%s is niet gezet", key)
-			return doc{}, false
-		}
-		d, err := readDoc(root, rel)
-		if err != nil {
-			add(rel, 1, "%s: kan niet lezen: %v", key, err)
-			return doc{}, false
-		}
-		docs = append(docs, d)
-		return d, true
+	if d, ok := r.read("paths.strategy", cfg.Paths.Strategy); ok {
+		checkHeadings(d, r.v, strategyKeys, r.add)
+		checkNotNow(d, r.v, strategyID, anyStratID, "S", nil, r.add)
 	}
+	if d, ok := r.read("paths.tenets", cfg.Paths.Tenets); ok {
+		checkTenets(d, r.v, r.add)
+	}
+	r.checkAreas()
+	for _, d := range r.docs {
+		checkLinks(root, d, r.add)
+	}
+	if r.v.err != nil {
+		r.add(".lighthouse/headings.toml", 1, "kop-sleutel ontbreekt: %v", r.v.err)
+	}
+	return render(r.fs)
+}
 
-	if d, ok := read("paths.strategy", cfg.Paths.Strategy); ok {
-		checkHeadings(d, v, strategyKeys, add)
-		checkNotNow(d, v, strategyID, anyStratID, "S", nil, add)
-	}
-	if d, ok := read("paths.tenets", cfg.Paths.Tenets); ok {
-		checkTenets(d, v, add)
-	}
+// checkAreas checks the area files against the label taxonomy, in the order of the directory.
+func (r *run) checkAreas() {
+	cfg := r.cfg
 	if cfg.Paths.Areas == "" {
-		add("lighthouse.toml", 1, "paths.areas is niet gezet")
-	} else {
-		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(cfg.Paths.Areas)))
-		if err != nil {
-			add(cfg.Paths.Areas, 1, "paths.areas: kan niet lezen: %v", err)
-		}
-		hasMD := false
-		for _, e := range entries {
-			hasMD = hasMD || (!e.IsDir() && strings.HasSuffix(e.Name(), ".md"))
-		}
-		// No taxonomy is no error while there are no area files to compare with it.
-		var areaNames []string
-		labelsOK := false
-		if hasMD || (cfg.Paths.Labels != "" && cfg.Labels.AreaPrefix != "") {
-			areaNames, labelsOK = areaLabels(root, cfg, add)
-		}
-		known := map[string]bool{}
-		for _, n := range areaNames {
-			known[n] = true
-		}
-		onDisk := map[string]bool{}
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
-				continue
-			}
-			name := strings.TrimSuffix(e.Name(), ".md")
-			onDisk[name] = true
-			rel := path.Join(cfg.Paths.Areas, e.Name())
-			if labelsOK && !known[name] {
-				add(rel, 1, "geen arealabel %s%s voor dit bestand", cfg.Labels.AreaPrefix, name)
-			}
-			if d, ok := read("paths.areas", rel); ok {
-				checkHeadings(d, v, areaKeys, add)
-				checkNotNow(d, v, notNowID, anyNotNowID, "N", known, add)
-			}
-		}
-		if err == nil {
-			for _, n := range areaNames {
-				if !onDisk[n] {
-					add(path.Join(cfg.Paths.Areas, n+".md"), 1, "geen bestand voor arealabel %s%s", cfg.Labels.AreaPrefix, n)
-				}
-			}
+		r.add("lighthouse.toml", 1, "paths.areas is niet gezet")
+		return
+	}
+	entries, err := os.ReadDir(filepath.Join(r.root, filepath.FromSlash(cfg.Paths.Areas)))
+	if err != nil {
+		r.add(cfg.Paths.Areas, 1, "paths.areas: kan niet lezen: %v", err)
+	}
+	// No taxonomy is no error while there are no area files to compare with it.
+	var areaNames []string
+	labelsOK := false
+	if hasAreaFile(entries) || (cfg.Paths.Labels != "" && cfg.Labels.AreaPrefix != "") {
+		areaNames, labelsOK = areaLabels(r.root, cfg, r.add)
+	}
+	known := map[string]bool{}
+	for _, n := range areaNames {
+		known[n] = true
+	}
+	onDisk := r.checkAreaFiles(entries, known, labelsOK)
+	if err != nil {
+		return
+	}
+	for _, n := range areaNames {
+		if !onDisk[n] {
+			r.add(path.Join(cfg.Paths.Areas, n+".md"), 1, "geen bestand voor arealabel %s%s", cfg.Labels.AreaPrefix, n)
 		}
 	}
-	for _, d := range docs {
-		checkLinks(root, d, add)
+}
+
+// hasAreaFile reports whether entries holds a markdown file.
+func hasAreaFile(entries []os.DirEntry) bool {
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+			return true
+		}
 	}
-	if v.err != nil {
-		add(".lighthouse/headings.toml", 1, "kop-sleutel ontbreekt: %v", v.err)
+	return false
+}
+
+// checkAreaFiles checks each markdown file of entries and returns the names it found on disk.
+func (r *run) checkAreaFiles(entries []os.DirEntry, known map[string]bool, labelsOK bool) map[string]bool {
+	onDisk := map[string]bool{}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		name := strings.TrimSuffix(e.Name(), ".md")
+		onDisk[name] = true
+		rel := path.Join(r.cfg.Paths.Areas, e.Name())
+		if labelsOK && !known[name] {
+			r.add(rel, 1, "geen arealabel %s%s voor dit bestand", r.cfg.Labels.AreaPrefix, name)
+		}
+		if d, ok := r.read("paths.areas", rel); ok {
+			checkHeadings(d, r.v, areaKeys, r.add)
+			checkNotNow(d, r.v, notNowID, anyNotNowID, "N", known, r.add)
+		}
 	}
-	return render(fs)
+	return onDisk
 }
 
 // areaLabels returns the area names of the label taxonomy, and false when it cannot be read.

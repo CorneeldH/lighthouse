@@ -420,3 +420,150 @@ func TestParseTaxonomyAcceptsDutchAndAreaHeaders(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+// pickyForge refuses to create one label and creates the rest.
+type pickyForge struct {
+	*fakeForge
+	refuse string
+}
+
+func (p *pickyForge) CreateLabel(ctx context.Context, name, color string) error {
+	if name == p.refuse {
+		return errors.New("POST /labels: 403")
+	}
+	return p.fakeForge.CreateLabel(ctx, name, color)
+}
+
+// Sync decisions the other tests leave open: what it reports, per outcome.
+const couldNotRead = "labels: could not read the labels of "
+
+// Invalid lighthouse.toml is an error on stderr.
+func TestSyncInvalidTomlIsError(t *testing.T) {
+	root := setup(t, "dit is geen toml [", true)
+	r := run(root, false, &fakeForge{})
+	if r.rc == nil || !strings.HasPrefix(r.err, "labels: ERROR — ") || r.out != "" {
+		t.Fatalf("rc %v\nout %q\nerr %q", r.rc, r.out, r.err)
+	}
+	if r.err != "labels: ERROR — "+r.rc.Error()+"\n" {
+		t.Errorf("stderr %q does not carry the returned error %q", r.err, r.rc)
+	}
+}
+
+// Paths.labels moves the taxonomy.
+func TestSyncPathsLabelsMovesTaxonomy(t *testing.T) {
+	root := setup(t, tomlForge+"\n[paths]\nlabels = \"notes/eigen-labels.md\"\n", false)
+	p := filepath.Join(root, "notes/eigen-labels.md")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("| Label | Color |\n|---|---|\n| `eigen` | `AABBCC` |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeForge{}
+	if r := run(root, true, f); r.rc != nil {
+		t.Fatal(r.rc, r.err)
+	}
+	if got := f.creates(); !reflect.DeepEqual(got, []Label{{"eigen", "AABBCC"}}) {
+		t.Errorf("creates = %v", got)
+	}
+}
+
+// A taxonomy without labels is an error.
+func TestSyncEmptyTaxonomyIsError(t *testing.T) {
+	root := setup(t, tomlForge, false)
+	p := filepath.Join(root, projectconfig.DefaultLabelsPath)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("geen tabel\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeForge{}
+	r := run(root, true, f)
+	if r.rc == nil || !strings.Contains(r.err, "labels: ERROR — no labels found in "+p) {
+		t.Fatalf("rc %v\nerr %q", r.rc, r.err)
+	}
+	if f.listed != 0 {
+		t.Errorf("forge listed %d times for an empty taxonomy", f.listed)
+	}
+}
+
+// Missing labels with a readable forge say where.
+func TestSyncMissingOnReadableForgeSaysWhere(t *testing.T) {
+	r := run(setup(t, tomlForge, true), false, &fakeForge{remote: []string{"needs-hands"}})
+	if !strings.Contains(r.out, "labels: missing on Owner/repo; create them with:\n") || strings.Contains(r.out, couldNotRead) {
+		t.Errorf("out:\n%s", r.out)
+	}
+}
+
+// Nil forge with a repo asks for a token.
+func TestSyncNilForgeWithRepoAsksForToken(t *testing.T) {
+	r := run(setup(t, tomlForge, true), true, nil)
+	want := couldNotRead + "Owner/repo (no forge to open: is a token set?); create the missing ones with:\n"
+	if !strings.Contains(r.out, want) {
+		t.Errorf("no %q in:\n%s", want, r.out)
+	}
+}
+
+// Nil forge without a repo names the repository.
+func TestSyncNilForgeWithoutRepoNamesRepository(t *testing.T) {
+	r := run(setup(t, tomlNoForge, true), true, nil)
+	want := couldNotRead + "the repository (no forge.repo configured); create the missing ones with:\n"
+	if !strings.Contains(r.out, want) {
+		t.Errorf("no %q in:\n%s", want, r.out)
+	}
+}
+
+// A list error is the reason.
+func TestSyncListErrorIsReason(t *testing.T) {
+	r := run(setup(t, tomlForge, true), false, &fakeForge{listErr: errors.New("GET /labels: 401")})
+	want := couldNotRead + "Owner/repo (GET /labels: 401); create the missing ones with:\n"
+	if !strings.Contains(r.out, want) {
+		t.Errorf("no %q in:\n%s", want, r.out)
+	}
+}
+
+// Without create nothing is created on a readable forge.
+func TestSyncNoCreateOnReadableForge(t *testing.T) {
+	f := &fakeForge{}
+	r := run(setup(t, tomlForge, true), false, f)
+	if len(f.creates()) != 0 || len(createLines(r.out)) != 4 || strings.Contains(r.out, "labels: created") {
+		t.Errorf("creates %v\n%s", f.creates(), r.out)
+	}
+}
+
+// One refused create prints only that line.
+func TestSyncRefusedCreatePrintsOnlyThatLine(t *testing.T) {
+	f := &pickyForge{fakeForge: &fakeForge{}, refuse: "needs-mind"}
+	r := run(setup(t, tomlForge, true), true, f)
+	if r.rc != nil {
+		t.Fatal(r.rc, r.err)
+	}
+	lines := createLines(r.out)
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "lighthouse forge label create needs-mind ") {
+		t.Errorf("lines %v\n%s", lines, r.out)
+	}
+	if len(f.creates()) != 3 || !strings.Contains(r.out, "labels: created blocked-issue\n") {
+		t.Errorf("creates %v\n%s", f.creates(), r.out)
+	}
+	if !strings.Contains(r.out, "labels: missing on Owner/repo; create them with:\n") {
+		t.Errorf("no 'missing on' header:\n%s", r.out)
+	}
+}
+
+// A taxonomy name with capitals matches a remote name in any case.
+func TestSyncMatchesCapitalsCaseInsensitively(t *testing.T) {
+	root := setup(t, tomlForge, false)
+	p := filepath.Join(root, projectconfig.DefaultLabelsPath)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("| Label | Color |\n|---|---|\n| `Area:Core` | `AABBCC` |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeForge{remote: []string{"area:core"}}
+	r := run(root, true, f)
+	if r.rc != nil || len(f.creates()) != 0 || !strings.Contains(r.out, "labels: all 1 present on Owner/repo") {
+		t.Errorf("rc %v creates %v\n%s", r.rc, f.creates(), r.out)
+	}
+}
