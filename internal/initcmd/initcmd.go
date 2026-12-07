@@ -91,6 +91,16 @@ type Options struct {
 	Out, Err            io.Writer
 }
 
+// stampLine names the version written into the manifest and the binary that wrote it. When a
+// later `lighthouse version` disagrees with the stamp, another binary ran init (#679).
+func stampLine(v string) string {
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "unknown binary"
+	}
+	return fmt.Sprintf("Stamped %s by %s.", v, exe)
+}
+
 // planned is the new state of one path: nil content means delete.
 type planned struct {
 	old, new   []byte
@@ -415,6 +425,7 @@ func writePlan(o Options, root string, in *bufio.Reader, plan map[string]*planne
 		return err
 	}
 	_, _ = fmt.Fprintf(o.Out, "Wrote %d file(s).\n", len(paths))
+	_, _ = fmt.Fprintln(o.Out, stampLine(o.Version))
 	if levelLine != "" {
 		_, _ = fmt.Fprintln(o.Out, levelLine)
 	}
