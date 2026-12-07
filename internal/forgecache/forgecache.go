@@ -160,22 +160,62 @@ func OpenDefault(getenv func(string) string, log io.Writer) forge.CacheStore {
 	return s
 }
 
-// Lazy opens the default cache on the first Store call, once per process, so that building an
-// opener creates no file.
+// Lazy opens the default cache on the first Store call, so that building an opener creates no
+// file. Close closes it; a Store call after Close opens it again. Windows refuses to delete a
+// file a process holds open, so whoever opened the cache closes it at the end of its work.
 type Lazy struct {
 	getenv func(string) string
 	log    io.Writer
-	once   sync.Once
+	mu     sync.Mutex
+	opened bool
 	store  forge.CacheStore
 }
 
+// lazies is every Lazy of the process, so CloseAll can close them without each command having
+// to know which openers it built.
+var (
+	liveMu sync.Mutex
+	lazies []*Lazy
+)
+
 // NewLazy returns a Lazy that reads the state directory through getenv and logs to log.
 func NewLazy(getenv func(string) string, log io.Writer) *Lazy {
-	return &Lazy{getenv: getenv, log: log}
+	l := &Lazy{getenv: getenv, log: log}
+	liveMu.Lock()
+	lazies = append(lazies, l)
+	liveMu.Unlock()
+	return l
 }
 
 // Store is the default cache, opened on the first call; nil when there is none.
 func (l *Lazy) Store() forge.CacheStore {
-	l.once.Do(func() { l.store = OpenDefault(l.getenv, l.log) })
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.opened {
+		l.store, l.opened = OpenDefault(l.getenv, l.log), true
+	}
 	return l.store
+}
+
+// Close closes the cache when it was opened; nothing opened is no error. It is safe to call
+// twice.
+func (l *Lazy) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s, ok := l.store.(*Store)
+	l.store, l.opened = nil, false
+	if !ok {
+		return nil
+	}
+	return s.Close()
+}
+
+// CloseAll closes the cache of every Lazy of the process, as a command does at its end.
+func CloseAll() {
+	liveMu.Lock()
+	all := append([]*Lazy(nil), lazies...)
+	liveMu.Unlock()
+	for _, l := range all {
+		_ = l.Close()
+	}
 }

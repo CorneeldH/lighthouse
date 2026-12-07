@@ -1,9 +1,12 @@
 package agentaudit
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 )
 
 // installed is an installed_plugins.json (version 2) with one entry per plugin key.
@@ -16,7 +19,20 @@ func installed(entries map[string]string) string {
 }
 
 func userEntry(installPath string) string {
-	return `{"scope": "user", "installPath": "` + installPath + `", "version": "1.0.0"}`
+	return `{"scope": "user", "installPath": ` + fixturesetup.JSONString(installPath) + `, "version": "1.0.0"}`
+}
+
+func TestUserEntryQuotesThePath(t *testing.T) {
+	const path = `/tmp/a"b\c`
+	var entry struct {
+		InstallPath string `json:"installPath"`
+	}
+	if err := json.Unmarshal([]byte(userEntry(path)), &entry); err != nil {
+		t.Fatalf("userEntry is not valid JSON: %v", err)
+	}
+	if entry.InstallPath != path {
+		t.Errorf("installPath = %q, want %q", entry.InstallPath, path)
+	}
 }
 
 // pluginStatuses are the status rows of every plugin:* source.

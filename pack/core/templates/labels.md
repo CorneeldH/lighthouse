@@ -23,7 +23,9 @@ Amber means the ball is with the maintainer, red means it is outside.
 
 ## Areas
 
-Area labels carry the `area:` prefix. This repository fills them in: one row per area.
+Area labels carry one prefix, for example `area:`. This repository fills them in: one row per area,
+and then sets that prefix in the `[labels]` table of `lighthouse.toml`, under the key `area` plus `_prefix`.
+Without it there is no area axis.
 
 | Label | Color | Rule of thumb |
 |---|---|---|

@@ -1,0 +1,2 @@
+{"type": "assistant", "isSidechain": false, "timestamp": "2026-10-24T10:01:00Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "eerder"}]}}
+{"type": "assistant", "isSidechain": false, "timestamp": "2026-10-24T10:02:00Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "Read", "input": {"file_path": "/a/b.go"}}]}}

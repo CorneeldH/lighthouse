@@ -76,7 +76,7 @@ func TestExportTree(t *testing.T) {
 		}
 		if !d.IsDir() {
 			rel, _ := filepath.Rel(out, p)
-			got = append(got, rel)
+			got = append(got, filepath.ToSlash(rel))
 		}
 		return nil
 	})

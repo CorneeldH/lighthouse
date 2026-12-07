@@ -193,7 +193,7 @@ func TestChainFrom(t *testing.T) {
 	full := "[code_language_llm]\nurl = \"http://h:8099/v1\"\nmodels = [\"a\", \"b\"]\n" +
 		"key_env = \"K\"\nenv_file = \"~/env\"\n"
 	got, err := ChainFrom(parseTOML(t, full))
-	want := &Chain{URL: "http://h:8099/v1", Models: []string{"a", "b"}, KeyEnv: "K", EnvFile: env}
+	want := &Chain{URL: "http://h:8099/v1", Models: []string{"a", "b"}, KeyEnv: "K", EnvFile: home + "/env"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("full: got %+v, %v; want %+v", got, err, want)
 	}
@@ -208,7 +208,7 @@ func TestChainFrom(t *testing.T) {
 		{"[code_language_llm]\nurl = \"u\"\nmodels = [\"a\"]\nenv_file = '" + noEnv + "'\n",
 			"code_language_llm.env_file does not exist: " + noEnv},
 		{"[code_language_llm]\nurl = \"u\"\nmodels = [\"a\"]\nenv_file = \"~/missing\"\n",
-			"code_language_llm.env_file does not exist: " + filepath.Join(home, "missing")},
+			"code_language_llm.env_file does not exist: " + home + "/missing"},
 		{"[code_language_llm]\nurl = \"u\"\nmodels = [\"a\"]\nenv_file = '" + home + "'\n",
 			"code_language_llm.env_file does not exist: " + home},
 	} {

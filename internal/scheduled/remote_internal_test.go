@@ -48,7 +48,7 @@ func TestObjectDirPassesTheHardeningOptions(t *testing.T) {
 	bin := t.TempDir()
 	argsFile := filepath.Join(t.TempDir(), "args")
 	stubbin.RequirePOSIX(t, "printf of \"$@\" into a file")
-	stubbin.MakeScript(t, bin, "git", "printf '%s\\n' \"$@\" > "+argsFile+"\necho /nonexistent/.git\n")
+	stubbin.MakeScript(t, bin, "git", "printf '%s\\n' \"$@\" > "+stubbin.Quote(argsFile)+"\necho /nonexistent/.git\n")
 	stubbin.Prepend(t, bin) // exec resolves git in the process's PATH
 	r := testRemote(t.TempDir(), os.Getenv("PATH"))
 	if _, err := r.objectDir(context.Background(), t.TempDir()); err != nil {

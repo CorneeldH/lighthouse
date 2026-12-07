@@ -65,7 +65,11 @@ export function issueState(
     labels.includes('blocked_issue') ||
     labels.includes('blocked_external') ||
     (issue.blocked_by?.length ?? 0) > 0
-  if (labels.includes('needs_mind') || issue.open_question) return { state: 'needs_mind', blocked }
+  const handsQuestion = issue.open_question && issue.question_need === 'hands'
+  if (labels.includes('needs_mind') || (issue.open_question && !handsQuestion)) {
+    return { state: 'needs_mind', blocked }
+  }
+  if (handsQuestion) return { state: 'needs_hands', blocked }
   if (labels.includes('needs_hands') && !blocked) return { state: 'needs_hands', blocked }
   if (
     liveRun(runs, repo, issue.number) !== undefined ||
@@ -276,6 +280,32 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
     node.cycle = size[c] > 1 || selfLoop.has(c)
   })
   return { nodes, edges }
+}
+
+// What the Dependencies view shows of the selected repos: the issues in view with a relation, and
+// the issues in view without one that carry blocked_external (the block under the graph). The
+// marking comes from the labels per axis of /api/priorities. Blockers outside the view are left
+// out: the graph adds them as grey cards.
+export function depsInView(
+  repos: Repo[],
+  graph: Graph,
+  selected: ReadonlySet<string>,
+): { related: GNode[]; blockedExternal: GNode[] } {
+  const linked = new Set<NodeKey>()
+  for (const e of graph.edges) {
+    linked.add(e.from)
+    linked.add(e.to)
+  }
+  const external = new Set(
+    repos.flatMap((r) =>
+      (r.issues ?? []).filter((i) => i.labels?.includes('blocked_external')).map((i) => keyOf(r.slug, i.number)),
+    ),
+  )
+  const inView = [...graph.nodes.values()].filter((n) => selected.has(n.repo) && !n.external)
+  return {
+    related: inView.filter((n) => linked.has(n.key)),
+    blockedExternal: inView.filter((n) => !linked.has(n.key) && external.has(n.key)),
+  }
 }
 
 export function isShaping(description: string, issueCount: number): boolean {

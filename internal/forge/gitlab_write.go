@@ -503,7 +503,7 @@ func (g *GitLab) AddBlocker(ctx context.Context, number, blocker int) error {
 
 // API makes the raw request and returns the response body as it came. Path is relative to the
 // API root, so "projects/1/labels" and "/api/v4/projects/1/labels" are the same request, and
-// "api/graphql" is the GraphQL endpoint of the host. An absolute URL or a path with ".." is
+// "api/graphql" (or "graphql", as in `gh api graphql`) is the GraphQL endpoint of the host. An absolute URL or a path with ".." is
 // refused: the token only goes to the host of BaseURL. A GET that answers a JSON list follows
 // x-next-page and returns one list of all the pages.
 func (g *GitLab) API(ctx context.Context, r APIRequest) ([]byte, error) {
@@ -517,6 +517,10 @@ func (g *GitLab) API(ctx context.Context, r APIRequest) ([]byte, error) {
 	path := strings.TrimPrefix(r.Path, "/")
 	if strings.Contains(path, "://") || slices.Contains(strings.Split(strings.SplitN(path, "?", 2)[0], "/"), "..") {
 		return nil, fmt.Errorf("forge api: path %q must be relative to the API root", r.Path)
+	}
+	// "graphql" is the gh form; GitLab has no /api/v4/graphql, so it means the host endpoint too.
+	if rest, ok := strings.CutPrefix(path, "graphql"); ok && (rest == "" || rest[0] == '/' || rest[0] == '?') {
+		path = "api/graphql" + rest
 	}
 	var url string
 	if rest, ok := strings.CutPrefix(path, "api/graphql"); ok && (rest == "" || rest[0] == '/' || rest[0] == '?') {

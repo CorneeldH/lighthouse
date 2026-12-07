@@ -49,6 +49,8 @@ type Issue struct {
 	Labels    []string      `json:"labels"`
 	// OpenQuestion is true when the overview holds a question for this issue.
 	OpenQuestion bool `json:"open_question"`
+	// QuestionNeed is the kind of that question, "mind" or "hands"; "" without a question.
+	QuestionNeed string `json:"question_need"`
 	// PrioWeight is the priority weight of the issue (rule of #445), see package prioweight.
 	PrioWeight int `json:"prio_weight"`
 	// Factor is the own milestone factor of the issue, 0 without a ranked milestone.
@@ -106,9 +108,9 @@ func Build(ctx context.Context, srcs []Source, ov overview.Overview) ([]Repo, er
 	for _, s := range ov.Statuses {
 		status[key(s.Repo, s.Issue)] = s.Status
 	}
-	asked := make(map[string]bool, len(ov.Questions))
+	asked := make(map[string]string, len(ov.Questions))
 	for _, q := range ov.Questions {
-		asked[key(q.Repo, q.Number)] = true
+		asked[key(q.Repo, q.Number)] = q.Need
 	}
 	repos := make([]Repo, 0, len(srcs))
 	for _, s := range srcs {
@@ -119,8 +121,10 @@ func Build(ctx context.Context, srcs []Source, ov overview.Overview) ([]Repo, er
 		r := Repo{Slug: s.Slug, Issues: make([]Issue, 0, len(p.Issues)), Milestones: make([]Milestone, 0, len(p.Milestones))}
 		for _, pi := range p.Issues {
 			i := Issue{Number: pi.Number, Title: pi.Title, URL: pi.URL, BlockedBy: make([]Blocker, 0, len(pi.BlockedBy)),
-				Status: status[key(s.Slug, pi.Number)], Labels: marks(pi.Labels, s.Labels),
-				OpenQuestion: asked[key(s.Slug, pi.Number)]}
+				Status: status[key(s.Slug, pi.Number)], Labels: marks(pi.Labels, s.Labels)}
+			if need, ok := asked[key(s.Slug, pi.Number)]; ok {
+				i.OpenQuestion, i.QuestionNeed = true, need
+			}
 			if m := pi.Milestone; m != nil {
 				i.Milestone = &MilestoneRef{Number: m.Number, Title: m.Title, State: m.State, URL: m.URL}
 			}

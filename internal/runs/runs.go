@@ -54,12 +54,13 @@ type Claim struct {
 	Schedule   string // "" for an issue run
 	SessionID  string
 	Mode       string
-	Trigger    string // handoff, answer, usage, closecheck, manual, fixpr or scheduled
+	Trigger    string // handoff, answer, usage, closecheck, manual, fixpr, investigate or scheduled
 	TriggerKey string // unique per repo, e.g. "start:<issue>"
 	Command    string
 	Prompt     string
 	Profile    string
 	Node       string // "" is self
+	Cause      string // fix-pr run: what made the PR red
 	Branch     string // written at claim time, so a run that closes before launch still has it
 	StartSHA   string // scheduled run: the commit the run started from
 	Verdict    string // scheduled run: the job's verdict as opaque JSON
@@ -157,10 +158,10 @@ func Take(ctx context.Context, db *sql.DB, c Claim) (Run, error) {
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs
 		(repo, issue, schedule, session_id, mode, trigger, trigger_key, attempt, command, prompt, profile, node, branch,
-		start_sha, verdict, started_at, trajectory_id, assignment)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		start_sha, verdict, started_at, trajectory_id, assignment, cause)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.Repo, issue, schedule, c.SessionID, c.Mode, c.Trigger, c.TriggerKey, attempt,
-		c.Command, c.Prompt, c.Profile, c.Node, c.Branch, c.StartSHA, c.Verdict, stamp(c.Now), trajectory, assignment)
+		c.Command, c.Prompt, c.Profile, c.Node, c.Branch, c.StartSHA, c.Verdict, stamp(c.Now), trajectory, assignment, c.Cause)
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
@@ -256,6 +257,17 @@ func SetVerdict(ctx context.Context, db *sql.DB, id int64, verdict string) error
 	return setOpen(ctx, db, id, `UPDATE runs SET verdict = ? WHERE id = ? AND ended_at IS NULL`, verdict, id)
 }
 
+// TriggerInvestigate is the trigger of an investigation run of a returned issue.
+const TriggerInvestigate = "investigate"
+
+// SetMeasure records the measure an investigation run took of its workspace at the start: whether
+// it was dirty, whether it held unpushed commits, and the sha of origin/<branch>. It returns
+// ErrNotOpen for a closed or unknown run.
+func SetMeasure(ctx context.Context, db *sql.DB, runID int64, dirty, unpushed bool, remoteSHA string) error {
+	return setOpen(ctx, db, runID, `UPDATE runs SET measure_dirty = ?, measure_unpushed = ?, measure_remote_sha = ?
+		WHERE id = ? AND ended_at IS NULL`, dirty, unpushed, remoteSHA, runID)
+}
+
 // SetPRAt records when the PR of an open scheduled run was opened.
 func SetPRAt(ctx context.Context, db *sql.DB, id int64, at time.Time) error {
 	return setOpen(ctx, db, id, `UPDATE runs SET pr_at = ? WHERE id = ? AND ended_at IS NULL`, stamp(at), id)
@@ -285,6 +297,7 @@ type OpenRun struct {
 	Command          string    `json:"command,omitempty"`
 	Profile          string    `json:"profile"`
 	Node             string    `json:"node,omitempty"`
+	Cause            string    `json:"cause,omitempty"`
 	Branch           string    `json:"branch"`
 	WorkspaceID      string    `json:"workspace_id"`
 	WorkplaceSession string    `json:"workplace_session"`
@@ -321,7 +334,7 @@ func Open(ctx context.Context, db *sql.DB, repo string) ([]OpenRun, error) {
 
 // openColumns are the runs columns scanOpen reads, in order.
 const openColumns = `id, coalesce(issue, 0), coalesce(schedule, ''), session_id, trigger_key, command, profile, node, branch,
-	workspace_id, workplace_session, started_at, merge_sha, merge_error, pushed_sha, start_sha, verdict, coalesce(pr_at, '')`
+	workspace_id, workplace_session, started_at, merge_sha, merge_error, pushed_sha, start_sha, verdict, coalesce(pr_at, ''), cause`
 
 // scanOpen reads a row selected with openColumns, after any lead destinations
 // for columns selected before them.
@@ -329,7 +342,7 @@ func scanOpen(rows interface{ Scan(...any) error }, lead ...any) (OpenRun, error
 	var r OpenRun
 	var started, prAt string
 	dest := append(lead, &r.ID, &r.Issue, &r.Schedule, &r.SessionID, &r.TriggerKey, &r.Command, &r.Profile, &r.Node, &r.Branch,
-		&r.WorkspaceID, &r.WorkplaceSession, &started, &r.MergeSHA, &r.MergeError, &r.PushedSHA, &r.StartSHA, &r.Verdict, &prAt)
+		&r.WorkspaceID, &r.WorkplaceSession, &started, &r.MergeSHA, &r.MergeError, &r.PushedSHA, &r.StartSHA, &r.Verdict, &prAt, &r.Cause)
 	if err := rows.Scan(dest...); err != nil {
 		return OpenRun{}, fmt.Errorf("runs: scan open run: %w", err)
 	}

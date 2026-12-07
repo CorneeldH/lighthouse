@@ -18,6 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 const prURL = "https://github.com/o/r/pull/12"
@@ -373,7 +374,7 @@ func TestMergeTokenOnlyToTheMergeClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := filepath.Join(m.dir, "git.log")
-	stubScript(t, m.bin, "git", "exec of the real git after logging argv and env", "#!/bin/sh\n{ printf 'ARGV'; printf ' %s' \"$@\"; printf '\\n'; env | sed 's/^/ENV /'; } >> "+log+"\nexec "+real+" \"$@\"\n")
+	stubScript(t, m.bin, "git", "exec of the real git after logging argv and env", "#!/bin/sh\n{ printf 'ARGV'; printf ' %s' \"$@\"; printf '\\n'; env | sed 's/^/ENV /'; } >> "+stubbin.Quote(log)+"\nexec "+stubbin.Quote(real)+" \"$@\"\n")
 	t.Setenv("GH_TOKEN", forgeTok)
 	m.merge(head)
 	if len(m.merger.calls) != 1 {
@@ -384,7 +385,7 @@ func TestMergeTokenOnlyToTheMergeClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pusherGit := regexp.MustCompile(`^ -C \S+ -c core\.hooksPath=/dev/null -c core\.fsmonitor=false `)
+	pusherGit := regexp.MustCompile(`^ -C .+? -c core\.hooksPath=/dev/null -c core\.fsmonitor=false `)
 	commands := 0
 	for _, block := range strings.Split(string(text), "ARGV")[1:] {
 		argv, env, _ := strings.Cut(block, "\n")

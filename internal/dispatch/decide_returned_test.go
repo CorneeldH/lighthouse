@@ -1,9 +1,12 @@
 package dispatch
 
 import (
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
@@ -38,11 +41,139 @@ func TestReturnedDetailAndLink(t *testing.T) {
 			row:   runs.Row{ID: 5, SessionID: c.session, Node: c.node, StartedAt: start},
 			state: RunState{Transcript: c.tr}}
 		a := cx.returned("reason_no_handoff", "")
-		if a.Detail != c.detail || a.TranscriptURL != c.url {
-			t.Errorf("%s: Detail %q, TranscriptURL %q; want %q, %q", c.name, a.Detail, a.TranscriptURL, c.detail, c.url)
+		if a.Detail.LastText != c.detail || a.TranscriptURL != c.url {
+			t.Errorf("%s: Detail %q, TranscriptURL %q; want %q, %q", c.name, a.Detail.LastText, a.TranscriptURL, c.detail, c.url)
 		}
 		if a.Reason != "reason_no_handoff" || a.ReasonArg != "" {
 			t.Errorf("%s: reason changed: %q %q", c.name, a.Reason, a.ReasonArg)
 		}
 	}
+}
+
+func TestDecideReturnedDetailParts(t *testing.T) {
+	start := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
+	row := runs.Row{ID: 5, SessionID: "s1", StartedAt: start}
+	ret := func(st RunState) Action { return runCtx{row: row, state: st}.returned("reason_no_handoff", "") }
+
+	a := ret(RunState{
+		Transcript: &workplace.Transcript{LastTool: "Bash — go test ./...", LastToolAt: start.Add(time.Minute)},
+		Permission: &Permission{At: start.Add(time.Minute), Tool: "Edit", Path: "internal/foo.go"},
+	})
+	if a.Detail.LastTool != "Bash — go test ./..." || a.Detail.Permission != "Edit — internal/foo.go" || !a.RunReturn {
+		t.Errorf("parts: %+v run_return %v", a.Detail, a.RunReturn)
+	}
+
+	a = ret(RunState{
+		Transcript: &workplace.Transcript{LastTool: "Bash — old", LastToolAt: start.Add(-time.Minute)},
+		Permission: &Permission{At: start.Add(-time.Minute), Tool: "Edit", Path: "x"},
+	})
+	if a.Detail.LastTool != "" {
+		t.Errorf("LastTool before start: %q", a.Detail.LastTool)
+	}
+	if a.Detail.Permission != "" || a.Detail.TextUnreadable {
+		t.Errorf("before start: %+v", a.Detail)
+	}
+
+	for name, st := range map[string]RunState{"nil": {}, "unmeasurable": {Transcript: &workplace.Transcript{}, TranscriptUnmeasurable: true}} {
+		if a := ret(st); !a.Detail.TextUnreadable {
+			t.Errorf("%s: TextUnreadable off", name)
+		}
+	}
+	if a := ret(RunState{Gone: true}); !a.Detail.Gone {
+		t.Error("Gone not carried")
+	}
+
+	a = ret(RunState{Transcript: &workplace.Transcript{LastTool: "Bash — cat <<EOF\nline2\n\tline3\n" + strings.Repeat("x", 300),
+		LastToolAt: start.Add(time.Minute)}})
+	if !strings.Contains(a.Detail.LastTool, "line2 line3") || strings.Contains(a.Detail.LastTool, "\n") || utf8.RuneCountInString(a.Detail.LastTool) > detailFieldRunes+1 {
+		t.Errorf("not one capped line: %q", a.Detail.LastTool)
+	}
+}
+
+// TestDecidePushRowReturnedHasNoSessionParts: a push row has no session, so no run return.
+func TestDecidePushRowReturnedHasNoSessionParts(t *testing.T) {
+	a := runCtx{row: runs.Row{ID: 5, StartedAt: time.Now()}, state: RunState{
+		Transcript: &workplace.Transcript{LastText: "x", LastTextAt: time.Now().Add(time.Hour)},
+		Permission: &Permission{At: time.Now().Add(time.Hour), Tool: "Edit", Path: "x"},
+	}}.returned("reason_pusher_silent", "")
+	if a.RunReturn || a.Detail != (Detail{}) {
+		t.Errorf("RunReturn %v, Detail %+v", a.RunReturn, a.Detail)
+	}
+}
+
+func ceilingRounds() []forge.RoborevRound {
+	f := func(text string) []forge.RoborevFinding {
+		return []forge.RoborevFinding{{Path: "internal/a.go", Severity: "high", Text: text}}
+	}
+	return []forge.RoborevRound{{SHA: "1", Findings: f("een")}, {SHA: "2", Findings: f("twee")}, {SHA: "3", Findings: f("drie")}}
+}
+
+// TestDecideRoborevCeilingDetail: reason_pr_roborev_ceiling carries the recurring findings, a
+// run-outcome return also its session parts; another ceiling reason carries none.
+func TestDecideRoborevCeilingDetail(t *testing.T) {
+	const want = "internal/a.go (3 rondes): high — drie"
+	in := loadInput(t, "settle-green-pr-done")
+	all(roborev, ceiling)(&in)
+	pr12(&in).RoborevRounds = ceilingRounds()
+	got := Decide(in)
+	var ret Action
+	for _, a := range got {
+		if a.Kind == KindReturn {
+			ret = a
+		}
+	}
+	if ret.Reason != "reason_pr_roborev_ceiling" || ret.Detail.Roborev != want || ret.Detail.RoborevUnreadable {
+		t.Errorf("return = %+v, want Detail.Roborev %q", ret, want)
+	}
+	if !ret.RunReturn {
+		t.Error("a run-outcome ceiling is a RunReturn")
+	}
+
+	in = loadInput(t, "settle-green-pr-done")
+	all(roborev, ceiling)(&in)
+	pr12(&in).RoborevUnreadable = true
+	if rets := returns(Decide(in)); len(rets) != 1 || rets[0].Reason != "reason_pr_roborev_ceiling" ||
+		!rets[0].Detail.RoborevUnreadable || rets[0].Detail.Roborev != "" {
+		t.Errorf("unreadable: returns %+v, want one ceiling return with RoborevUnreadable and no findings", rets)
+	}
+
+	in = loadInput(t, "settle-green-pr-done")
+	all(conflict, ceiling)(&in)
+	pr12(&in).RoborevRounds = ceilingRounds()
+	if rets := returns(Decide(in)); len(rets) != 1 || rets[0].Reason != "reason_pr_conflict_ceiling" ||
+		rets[0].Detail.Roborev != "" || rets[0].Detail.RoborevUnreadable {
+		t.Errorf("other ceiling: returns %+v, want one conflict ceiling return without roborev detail", rets)
+	}
+}
+
+// TestDecidePushRowCeilingHasOnlyRoborev: a push row that reaches the ceiling through
+// pushOutcome and fixPR has no session, so its detail is only the roborev part.
+func TestDecidePushRowCeilingHasOnlyRoborev(t *testing.T) {
+	in := pushRow(t, pushSHA, 2*time.Hour)
+	all(roborev, ceiling)(&in)
+	pr12(&in).RoborevRounds = ceilingRounds()
+	var ret *Action
+	for _, a := range Decide(in) {
+		if a.Kind == KindReturn {
+			ret = &a
+		}
+	}
+	if ret == nil || ret.Reason != "reason_pr_roborev_ceiling" {
+		t.Fatalf("return = %+v", ret)
+	}
+	want := Detail{Roborev: "internal/a.go (3 rondes): high — drie"}
+	if ret.RunReturn || ret.Detail != want {
+		t.Errorf("RunReturn %v, Detail %+v, want only %+v", ret.RunReturn, ret.Detail, want)
+	}
+}
+
+// returns is the KindReturn actions of got.
+func returns(got []Action) []Action {
+	var out []Action
+	for _, a := range got {
+		if a.Kind == KindReturn {
+			out = append(out, a)
+		}
+	}
+	return out
 }

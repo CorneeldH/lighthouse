@@ -46,6 +46,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  question_need: '',
   prio_weight: 0,
   factor: 0,
   blocked_by: by.length ? by.map(([r, i]) => ({ repo: r, issue: i })) : null,

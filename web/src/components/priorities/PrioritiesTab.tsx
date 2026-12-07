@@ -4,6 +4,7 @@ import { Panel } from '@/components/Panel'
 import { useMilestoneRanks, usePriorities } from '@/lib/queries'
 import {
   buildGraph,
+  depsInView,
   MILESTONE_FILTER_BACKLOG,
   milestoneKey,
   milestoneRows,
@@ -54,7 +55,9 @@ export function PrioritiesTab(): JSX.Element {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)
     const unassigned = withoutMilestone(inView, graph).filter((r) => selected.has(r.node.repo))
-    const nodes = [...graph.nodes.values()].filter((n) => selected.has(n.repo))
+    // The issues in view on the Dependencies tab: in the graph, or in the Blocked external block.
+    const { related, blockedExternal } = depsInView(inView, graph, selected)
+    const nodes = [...related, ...blockedExternal]
     return {
       // Issues without a milestone in view: nodes in the graph, every row of the backlog view.
       hasUnassigned: {

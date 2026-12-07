@@ -392,3 +392,31 @@ func TestNewCarrierUnset(t *testing.T) {
 		}
 	}
 }
+
+func TestNewCarrierDenyIsAPermissionRule(t *testing.T) {
+	l := baseSpec()
+	l.Deny = []string{"Bash(git commit *)", "Bash(git -C * push *)"}
+	c, err := NewCarrier(l, testState, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deny []string
+	for _, a := range c.Args {
+		if strings.HasPrefix(a, "--disallowedTools") {
+			deny = append(deny, a)
+		}
+	}
+	if !reflect.DeepEqual(deny, []string{"--disallowedTools=Bash(git commit *),Bash(git -C * push *)"}) {
+		t.Errorf("deny flags: got %q", deny)
+	}
+	if c.Args[len(c.Args)-1] != "do the thing" {
+		t.Errorf("the prompt must stay last: %q", c.Args)
+	}
+	l.Deny = nil
+	c, _ = NewCarrier(l, testState, testNow)
+	for _, a := range c.Args {
+		if strings.HasPrefix(a, "--disallowedTools") {
+			t.Errorf("no deny, yet %q", a)
+		}
+	}
+}

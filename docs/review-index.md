@@ -7,9 +7,11 @@ gekopieerd (alleen pad, hash, component, sleutel, ernst en besluit).
 
 ```
 lighthouse review-index [--ledger <path>]... [--issue <n>]
+lighthouse review-index --dry-run
 ```
 
-Uitvoer: `indexed: new=<n> updated=<n> unchanged=<n> removed=<n>`, daarna één
+Uitvoer: `indexed: new=<n> updated=<n> unchanged=<n> removed=<n> runs=<n>` (`runs` is het aantal
+herschreven run-rijen; een tweede run op ongewijzigde data drukt `runs=0`), daarna één
 `skipped: <path>: <reason>` per item dat niet is geïndexeerd. Exit 0 (ook met overgeslagen items),
 1 bij een database- of leesfout, 2 bij verkeerd gebruik. Een ontbrekende
 `<data>/{plan,spec}-review` telt als leeg. Een keten of record die niet te lezen of ongeldig is
@@ -28,15 +30,63 @@ verdubbeld).
 - **Traject.** Het record (schema 6) draagt `trajectory`: `null`, of `{repo, issue}`. Het issue is
   `--issue` van `write` (het issue staat dan voor de spec), anders het nummer in de huidige branch
   (`issue-<n>`); de repo is `forge.repo` uit `lighthouse.toml`. Een record met `trajectory: null`,
-  of van schema 5 of lager, krijgt geen bevindingen, maar wel een `review_runs`-rij zonder traject
-  (`trajectory_id` leeg, reden `no_trajectory`), en verschijnt als `skipped` met de reden.
-- **Traject herleiden.** `review-index` herleidt een record zonder `trajectory` (en elke indexering
-  van de datamap, ook die na `plan-review-record write`): het issue is het `issue-<n>` in de
-  `chain_key` (komen er twee verschillende voor, dan geen traject), anders `issue_spec.issue`; de repo
-  is de enige bediende repo (`[dispatch] repos` in de hostconfig, met `forge.repo` uit zijn
-  `lighthouse.toml`) waarvan de kloon `reviewed_sha` bevat. Is het issue of de repo niet eenduidig
-  (de sha staat in twee repo's of in geen), dan blijft het record zoals hierboven: `no_trajectory`,
-  geen bevindingen. Hij faalt dicht: zonder leesbare hostconfig, of als één van de bediende repo's niet laadt (fout in zijn `lighthouse.toml`, dubbele slug), herleidt hij niets, zodat een sha die ook in de weggelaten kloon staat niet naar de verkeerde repo linkt. `issue-<n>` telt alleen op een woordgrens: `reissue-5` en `issue-5bar` zijn geen verwijzing.
+  of van schema 5 of lager, wordt herleid (zie hieronder); lukt dat niet, dan krijgt het geen
+  bevindingen, maar wel een `review_runs`-rij zonder traject (`trajectory_id` leeg, met de reden) en
+  verschijnt het als `skipped` met die reden.
+- **Traject herleiden.** Een record zonder geldig `trajectory`-veld (en elke indexering van de
+  datamap, ook die na `plan-review-record write`) krijgt een afgeleid traject, of een reden. De
+  afleiding heeft twee stappen en gebruikt alleen de bediende repos (`[dispatch] repos` in de
+  hostconfig, met `forge.repo` uit hun `lighthouse.toml`). Zij is een eigen functie van de indexer;
+  `Trace` en zijn andere aanroepers blijven ongewijzigd.
+  - **Repo.** (1) De enige bediende kloon die `reviewed_sha` bevat. (2) Anders de enige bediende
+    kloon in wier historie (`git log --all -- <pad>`) het plan- of specpad uit `plan`/`spec`
+    voorkomt. (3) Geen of meer dan één: reden `no_repo`. Een absoluut pad doet niet mee in stap 2;
+    stap 1 werkt zonder pad.
+  - **Issue**, in deze volgorde; een bron verderop telt alleen als de bronnen ervoor niets gaven.
+    (1) `issue-<n>` in `chain_key` en `issue_spec.issue`: staan ze er allebei, dan moeten ze gelijk
+    zijn, anders `issue_conflict` (komen er twee verschillende in `chain_key` voor, dan ook). (2)
+    Anders het onderwerp van de oudste commit op `origin/<default branch>` van de gekozen repo die
+    het pad toevoegde (`git log --first-parent --diff-filter=A`), als het eindigt op `(#<issue>)
+    (#<pr>)`: het eerste nummer. (3) Niets gevonden: reden `no_issue`.
+  - **Kopcontrole.** Bij stap 2 van het issue controleert de kop van het bestand op die commit (de
+    `#<n>` in de eerste 15 regels) het onderwerp: noemt de kop nummers en zit het issuenummer er niet
+    bij, dan `issue_conflict`. Noemt de kop niets, dan is het onderwerp genoeg.
+  - **`linked_by`.** `record` voor een record met een `trajectory`-veld, anders
+    `<issuebron>+<repobron>` met issuebron `chain_key`, `issue_spec` of `commit_subject` en repobron
+    `reviewed_sha` of `plan_path`, bijvoorbeeld `commit_subject+plan_path`. Alles behalve `record`
+    is dus herkenbaar als achteraf afgeleid. Het staat in `review_runs.linked_by` en
+    `findings.linked_by`.
+  - **De vijf redenen** (`review_runs.unlinked_reason`): `no_repos` (geen bediende repos, of een
+    kapotte hostconfig: er is niets afgeleid), `no_repo`, `no_issue`, `issue_conflict` en
+    `no_trajectory` (alleen nog de waarde van rijen van vóór de migratie, zie hieronder). Een
+    record met een reden krijgt geen bevindingen; bestaande bevindingen van dat record
+    (`source = plan-review-record`) worden verwijderd en alleen de run-rij blijft, ongekoppeld, met
+    `finding_count`.
+  - **Falen dicht.** Zonder leesbare hostconfig, of als één van de bediende repos niet laadt (fout
+    in zijn `lighthouse.toml`, dubbele slug), is er niets afgeleid (`no_repos`), zodat een sha die
+    ook in de weggelaten kloon staat niet naar de verkeerde repo linkt. Een bestaande koppeling
+    wordt dan nooit verlaagd: een gekoppelde rij blijft gekoppeld en neemt repo en issue van het
+    opgeslagen traject; een nieuwe rij krijgt `no_repos`. `issue-<n>` telt alleen op een
+    woordgrens: `reissue-5` en `issue-5bar` zijn geen verwijzing.
+  - **Relink.** Een run-rij en de bevindingen van een record zijn pas actueel als hash én koppeling
+    (traject of reden, en `linked_by`) gelijk zijn aan wat de afleiding nu geeft; anders worden ze
+    herschreven. Een run die eerst zonder repos werd geïndexeerd wordt zo alsnog gekoppeld.
+  - **Kosten.** De indexer draait ook na elke recordschrijving. Een *gekoppelde* run-rij met dezelfde hash en
+    een gezette `linked_by` slaat de afleiding over, op elke route. Een ongekoppelde run-rij wordt
+    bij elke `lighthouse review-index` opnieuw afgeleid (clones, `origin/<default>` en de bediende
+    repos veranderen; een spec die vóór zijn merge `no_issue` kreeg, wordt na de squash-merge
+    alsnog gekoppeld). Op de schrijfroute houdt een ongekoppelde rij met dezelfde hash zijn reden,
+    behalve `no_trajectory` en `no_repos`: de schrijfroute doet geen git-aanroepen voor oude
+    records.
+  - **`no_trajectory`.** Na de migratie is dit alleen nog de reden van bestaande rijen; de eerste
+    `review-index` herschrijft ze met hun precieze reden.
+  - **Plangrootte.** Een gekoppeld planreview-record waarvan het traject geen `plan_tasks` heeft,
+    vult `plan_tasks` en `plan_path` met `CountPlanTasks` op het planbestand zoals het is
+    vastgelegd: `git show <final_sha>:<pad>` in de afgeleide repo, en als die commit er niet is, de
+    versie op `origin/<default branch>`. Alleen bij een echt gedraaide afleiding met `linked_by`
+    anders dan `record`; een bestaande `plan_tasks` (uit `telemetry collect`) wordt nooit
+    overschreven, en een mislukte vulling wordt op de schrijfroute niet opnieuw geprobeerd.
+    Specreviews vullen niets.
 - **Reviewer per bevinding.** `findings` draagt `reviewer_source` (`codex`, `fallback` of `both`) en de ernst per reviewer (`severity_codex`, `severity_fallback`), uit `source` en `severity_by_source` van de bevinding; een bevinding zonder `source` (verificatieronde) laat ze leeg. `findings.source` blijft de herkomst `plan-review-record`.
 - **Reviewruns.** Per afgerond record één rij in `review_runs`: `source = plan-review-record`,
   `source_id = <kind>/<chain>/<attempt>/record.json`, component (`plan_review` of `spec_review`),
@@ -59,6 +109,28 @@ verdubbeld).
 - **Besluit.** `accept`, `spec`, `minor_yes` worden `adopted`; `reject`, `minor_no` worden
   `rejected`; `accepted_open`, `defer` worden `left_open`; geen besluit (alleen `aborted`) blijft
   leeg.
+
+## Inventaris: `--dry-run`
+
+`lighthouse review-index --dry-run` schrijft niets en opent de database niet. Het drukt per record
+(de nieuwste attempt van elke keten) één regel, in de vorm
+
+```text
+plan/<chain>/<attempt> schema=4 → CorneeldH/personal_ai_agent#1021 (chain_key+reviewed_sha)
+spec/<chain>/<attempt> schema=5 → ongekoppeld: no_issue
+```
+
+en daarna een tabel met de aantallen per soort, `schema_version` en uitkomst (`linked_by` of
+reden), `older attempts (not read)` (oudere attempts van een keten, die de indexer niet leest),
+`attempts without record.json` (afgebroken runs) en `SDD-ledgers: 0 (niet bewaard)`. Het kan niet
+met `--ledger` worden gecombineerd (exit 2).
+
+Het doet dezelfde afleiding als de indexer, maar past geen kostenregels en geen opgeslagen
+koppelingen toe, en bootst twee dingen van de indexer niet na: het behouden van een opgeslagen
+koppeling of precieze reden (zonder bediende repos houdt de indexer een al gekoppelde rij gekoppeld
+en een opgeslagen precieze reden staan; de inventaris toont dan `no_repos`), en het overslaan van
+een record met een foute `written_at` of indeling. Bij zulke records kan de inventaris dus méér
+koppelen dan de indexer doet.
 
 ## SDD-ledger
 

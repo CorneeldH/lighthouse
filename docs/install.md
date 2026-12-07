@@ -36,7 +36,7 @@ download `lighthouse_windows_amd64.exe`, run `Get-FileHash -Algorithm SHA256
 lighthouse_windows_amd64.exe` in PowerShell and compare the hash with its line in `SHA256SUMS`.
 
 `~/.local/bin/lighthouse` is where the systemd unit below looks for the binary; any directory on
-your `PATH` works for the CLI. The release binary reports its tag (`lighthouse version`) and
+your `PATH` works for the CLI. The release binary reports its tag (`lighthouse version` or `lighthouse --version`) and
 carries the built web UI: `lighthouse serve` serves it at once, with no Node and no clone. To
 upgrade, download the new binary the same way and follow the steps in
 [Releasing](releasing.md#upgrading). Restart the service afterwards.

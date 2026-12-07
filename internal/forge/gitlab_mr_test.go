@@ -2,6 +2,7 @@ package forge_test
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -89,7 +90,7 @@ func TestMRToPR(t *testing.T) {
 			HeadRef: "issue-7-x", CrossRepo: true, URL: "https://gitlab.example/g/p/-/merge_requests/12",
 			MergedAt: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)}
 		want.ClosedAt = want.MergedAt // a merged PR has a ClosedAt too, as on GitHub
-		if p != want {
+		if !reflect.DeepEqual(p, want) {
 			t.Errorf("PR = %+v, want %+v", p, want)
 		}
 		if p := branchPR(t, nil); p.CrossRepo || p.Draft {
