@@ -318,20 +318,10 @@ func removeEmptyDirs(root, rel string) error {
 // lighthouse it has no reader.
 func revertCreated(root string, c created.Created, plan map[string]*planned, load func(string) (*planned, error)) (notes []string, err error) {
 	inFiles := func(rel string) bool { return slices.Contains(c.Files, rel) }
-	keptOther := func(rel string) {
-		notes = append(notes, fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel))
-	}
 
-	if inFiles(configPath) {
-		p, err := load(configPath)
-		if err != nil {
-			return nil, err
-		}
-		p.delete = p.existed
-	} else if p, err := load(configPath); err != nil {
+	notes, err = revertConfig(inFiles(configPath), load)
+	if err != nil {
 		return nil, err
-	} else if p.existed {
-		notes = append(notes, fmt.Sprintf("left: %s — init may have added keys to it; remove them yourself if so", configPath))
 	}
 
 	agents, err := load(agentsMDPath)
@@ -342,68 +332,32 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 		if len(bytes.TrimSpace(agents.new)) == 0 {
 			agents.delete = true
 		} else {
-			keptOther(agentsMDPath)
+			notes = append(notes, keptOther(agentsMDPath))
 		}
 	}
 
 	if inFiles(claudeMDPath) {
-		p, err := load(claudeMDPath)
+		note, err := revertClaudeMD(agents, load)
 		if err != nil {
 			return nil, err
 		}
-		switch {
-		case !p.existed:
-		case string(p.new) != "@AGENTS.md\n":
-			notes = append(notes, fmt.Sprintf("kept: %s (changed since init)", claudeMDPath))
-		case agents.existed && !agents.delete:
-			notes = append(notes, fmt.Sprintf("kept: %s (%s stays)", claudeMDPath, agentsMDPath))
-		default:
-			p.delete = true
-		}
+		notes = append(notes, note...)
 	}
 
 	if len(c.Gitattributes) > 0 || inFiles(gitattributesPath) {
-		p, err := load(gitattributesPath)
+		note, err := revertRules(gitattributesPath, c.Gitattributes, inFiles(gitattributesPath), load)
 		if err != nil {
 			return nil, err
 		}
-		if p.existed {
-			out := p.new
-			for _, rule := range c.Gitattributes {
-				out = removeLastLine(out, rule)
-			}
-			switch {
-			case inFiles(gitattributesPath) && len(bytes.TrimSpace(out)) == 0:
-				p.delete = true
-			default:
-				p.new = out
-				if inFiles(gitattributesPath) {
-					keptOther(gitattributesPath)
-				}
-			}
-		}
+		notes = append(notes, note...)
 	}
 
 	if len(c.Gitignore) > 0 || inFiles(gitignorePath) {
-		p, err := load(gitignorePath)
+		note, err := revertRules(gitignorePath, c.Gitignore, inFiles(gitignorePath), load)
 		if err != nil {
 			return nil, err
 		}
-		if p.existed {
-			out := p.new
-			for _, rule := range c.Gitignore {
-				out = removeLastLine(out, rule)
-			}
-			switch {
-			case inFiles(gitignorePath) && len(bytes.TrimSpace(out)) == 0:
-				p.delete = true
-			default:
-				p.new = out
-				if inFiles(gitignorePath) {
-					keptOther(gitignorePath)
-				}
-			}
-		}
+		notes = append(notes, note...)
 	}
 
 	settingsNotes, err := revertSettings(c, inFiles(settingsPath), load)
@@ -411,6 +365,72 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 		return nil, err
 	}
 	return append(notes, settingsNotes...), nil
+}
+
+// keptOther is the note for a file init created that holds other content now.
+func keptOther(rel string) string {
+	return fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel)
+}
+
+// revertConfig plans lighthouse.toml: it goes when init created it, otherwise a note says
+// init may have added keys.
+func revertConfig(created bool, load func(string) (*planned, error)) ([]string, error) {
+	p, err := load(configPath)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		p.delete = p.existed
+		return nil, nil
+	}
+	if p.existed {
+		return []string{fmt.Sprintf("left: %s — init may have added keys to it; remove them yourself if so", configPath)}, nil
+	}
+	return nil, nil
+}
+
+// revertClaudeMD plans CLAUDE.md, which init created: it goes only while it is still the
+// one import line and AGENTS.md goes too.
+func revertClaudeMD(agents *planned, load func(string) (*planned, error)) ([]string, error) {
+	p, err := load(claudeMDPath)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !p.existed:
+	case string(p.new) != "@AGENTS.md\n":
+		return []string{fmt.Sprintf("kept: %s (changed since init)", claudeMDPath)}, nil
+	case agents.existed && !agents.delete:
+		return []string{fmt.Sprintf("kept: %s (%s stays)", claudeMDPath, agentsMDPath)}, nil
+	default:
+		p.delete = true
+	}
+	return nil, nil
+}
+
+// revertRules plans a file of line rules (.gitattributes, .gitignore): the recorded rules
+// are removed, and the file goes when init created it and nothing is left.
+func revertRules(rel string, rules []string, created bool, load func(string) (*planned, error)) ([]string, error) {
+	p, err := load(rel)
+	if err != nil {
+		return nil, err
+	}
+	if !p.existed {
+		return nil, nil
+	}
+	out := p.new
+	for _, rule := range rules {
+		out = removeLastLine(out, rule)
+	}
+	if created && len(bytes.TrimSpace(out)) == 0 {
+		p.delete = true
+		return nil, nil
+	}
+	p.new = out
+	if created {
+		return []string{keptOther(rel)}, nil
+	}
+	return nil, nil
 }
 
 // revertSettings removes the "language" and the emptied containers that created.toml
