@@ -43,7 +43,7 @@ func newComplexityCommand() *cobra.Command {
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Run(o, env) }, false),
 		newComplexitySub("show", "Print the counters and the functions above the hard limit",
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false),
-		newComplexitySub("tighten", "Lower the baseline to the measured counters; --init writes it the first time",
+		newComplexitySub("tighten", "Lower the baseline to the measured counters; --init writes it from the measurement",
 			func(o complexity.Options, env complexity.Env, init bool) int { return complexity.Tighten(o, env, init) }, true),
 	)
 	return parent
@@ -71,7 +71,7 @@ func newComplexitySub(name, short string, run func(complexity.Options, complexit
 	}
 	c.Flags().StringArrayVar(&selected, "lang", nil, "language to measure: go or node (default: the packs of the manifest)")
 	if hasInit {
-		c.Flags().BoolVar(&initFlag, "init", false, "write the baseline from the measured counters when it does not exist yet")
+		c.Flags().BoolVar(&initFlag, "init", false, "write the baseline from the current measurement (first run, or to replace it)")
 	}
 	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) })
 	return c
