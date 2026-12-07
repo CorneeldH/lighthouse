@@ -547,7 +547,7 @@ func TestSyncRefusedCreatePrintsOnlyThatLine(t *testing.T) {
 		t.Errorf("creates %v\n%s", f.creates(), r.out)
 	}
 	if !strings.Contains(r.out, "labels: missing on Owner/repo; create them with:\n") {
-		t.Errorf("no "missing on" header:\n%s", r.out)
+		t.Errorf("no 'missing on' header:\n%s", r.out)
 	}
 }
 
