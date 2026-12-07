@@ -17,7 +17,7 @@
 - Grenzen: harde grens cyclomatisch `20` en cognitief `25`; teller cyclomatisch `> 10` en cognitief `> 15`. Gelijk aan de grens is groen, alleen strikt erboven telt.
 - Exitcodes van `lighthouse complexity`: `0` groen, `1` rood, `3` (`gate.Unchecked`) bij `COULD NOT CHECK`, ook voor een gebruiks- of configfout. Rood wint: is één as rood en een andere niet meetbaar, dan is de uitkomst exit `1`.
 - Bevindingsregel, letterlijk: `<file>:<line>: <ID> <func> — <axis> <score> > <limit>`, met `<ID>` een van `hard-cyclomatic`, `hard-cognitive` of `counter-rise`. Bij `counter-rise` is `<file>:<line>` de regel van de sleutel in `complexity-baseline.toml`, en `<func>` is `<lang>.<key>`.
-- Go: geparst met `go/parser` **zonder** `parser.ParseComments`, zodat `//nolint`, `//gocyclo:ignore` en `//gocognit:ignore` geen effect hebben. Alle `.go`-bestanden die git volgt, ook testcode en bestanden achter een build-tag. Een pad met een segment `testdata`, `node_modules` of `vendor` telt niet mee.
+- Go: geparst met `go/parser` **zonder** `parser.ParseComments`, zodat `//nolint`, `//gocyclo:ignore` en `//gocognit:ignore` geen effect hebben. Alle `.go`-bestanden die git volgt, ook testcode en bestanden achter een build-tag. Een pad met een segment `testdata`, `node_modules` of `vendor` telt niet mee (spec §1, *Go*).
 - Node: `npx --no-install eslint --no-inline-config --plugin sonarjs --rule 'complexity: [error, 10]' --rule 'sonarjs/cognitive-complexity: [error, 15]' --format json .`, in elke Node-root van `importcheck.Discover(root, "node")`. De config van de adopter wordt niet aangeraakt.
 - Talen: zonder `--lang` de packs uit `.lighthouse/manifest.toml`, met `expo` als `node`, net als `manifestLanguages` in `internal/importcheck`.
 - Baseline: `complexity-baseline.toml` in de repo-root, secties `[go]` en `[node]`, elk precies `cyclomatic_over_10` en `cognitive_over_15`. De lader is strikt en faalt dicht.
@@ -52,10 +52,7 @@
   - `func MeasureGo(root string, files []string) ([]Score, error)`: `files` zijn repo-relatieve paden, de caller filtert ze. Voor elke functie levert het een Score per as, ook onder de drempel.
   - `func GoFiles(tracked []string) []string`: houdt de `.go`-bestanden over, zonder `testdata`-, `node_modules`- of `vendor`-segment.
 
-- [ ] **Stap 1: Voeg de dependencies toe.**
-  `go get github.com/fzipp/gocyclo@v0.6.0 github.com/uudashr/gocognit@v1.3.0 && go mod tidy`
-
-- [ ] **Stap 2: Schrijf de fixture `testdata/go/sample/sample.go`.**
+- [ ] **Stap 1: Schrijf de fixture `testdata/go/sample/sample.go`.**
   Ze bevat vier functies:
   - `Flat`: geen takken, scoort 1 en 0.
   - `Nested`: drie geneste `if`-s in een `for`.
@@ -64,24 +61,25 @@
 
   Meet de verwachte scores met golangci-lint v2.15.0 en de meetconfig uit #662 (`gocyclo`/`gocognit`, `min-complexity: 0`). Zet de waarden als constanten in de test.
 
-- [ ] **Stap 3: Schrijf de falende tests.**
+- [ ] **Stap 2: Schrijf de falende tests.**
   - `TestMeasureGoMatchesGolangci`: `MeasureGo` op de fixture geeft voor elke functie en as precies de golangci-waarden uit stap 2.
   - `TestMeasureGoIgnoresDirectives`: `Ignored` krijgt dezelfde scores als `Nested`, en staat in het resultaat.
   - `TestGoFilesSkipsTestdataVendorNodeModules`: invoer `a.go`, `x/testdata/b.go`, `vendor/c.go`, `web/node_modules/d.go`, `e.txt` en `f_test.go` geeft precies `a.go` en `f_test.go`.
   - `TestMeasureGoBuildTagFileCounts`: een bestand met `//go:build e2e` telt mee.
 
-- [ ] **Stap 4: Draai de tests en zie ze falen.**
+- [ ] **Stap 3: Draai de tests en zie ze falen.**
   `go test ./internal/complexity/ -run 'MeasureGo|GoFiles'` geeft FAIL (ongedefinieerd).
 
-- [ ] **Stap 5: Implementeer.**
+- [ ] **Stap 4: Implementeer.**
+  - Voeg eerst de imports toe, en draai dan `go get github.com/fzipp/gocyclo@v0.6.0 github.com/uudashr/gocognit@v1.3.0 && go mod tidy`. `tidy` vóór de imports zou de modules weer weghalen.
   - Parse elk bestand met `parser.ParseFile(fset, path, nil, 0)`, dus zonder comments.
   - Neem de cyclomatische score uit `gocyclo.AnalyzeASTFile` en de cognitieve uit `gocognit.ComplexityStats`.
   - Zet `Func` zoals de libraries hem geven: `Recv.Method` of `Func`.
 
-- [ ] **Stap 6: Draai de tests en zie ze slagen.**
+- [ ] **Stap 5: Draai de tests en zie ze slagen.**
   `go test ./internal/complexity/` geeft PASS.
 
-- [ ] **Stap 7: Commit.**
+- [ ] **Stap 6: Commit.**
   `feat(complexity): Go-functies meten met gocyclo en gocognit (#384)`
 
 ### Taak 2: Node meten
@@ -97,9 +95,10 @@
   - `type Env struct { Root string; Stdout, Stderr io.Writer; Exec func(dir string, argv []string, extraEnv []string) (stdout, stderr []byte, code int, err error); LookPath func(string) (string, error) }`. Defaults zoals `withDefaults` in `internal/importcheck`.
   - `type UncheckedError struct { Lang Lang; Axis Axis; Reason string }`. Een lege `Axis` betekent dat beide assen niet meetbaar zijn.
   - `func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error)`. `dir` is repo-relatief.
-  - `func ParseESLint(dir string, data []byte) ([]Score, error)`
+  - `func ParseESLint(root, dir string, data []byte) ([]Score, error)`: `root` is absoluut; eslint geeft een absolute `filePath`, die relatief aan `root` wordt gemaakt, ook bij een Node-root `.`
 
 - [ ] **Stap 1: Schrijf de falende tests.**
+  - `TestParseESLintRootDotAndSubdir`: met `dir` `.` en met `dir` `web` worden absolute paden onder `root` allebei `<relatief pad>`, slash-gescheiden.
   - `TestParseESLintReadsBothRules`: uit de fixture komen `Score{Func: "buildGraph", Axis: Cyclomatic, Score: 38}` en `Score{Func: "buildGraph", Axis: Cognitive, Score: 60}`. `File` is relatief aan de root (`web/src/lib/priorities/derive.ts`), en het bericht van de andere regel is genegeerd. Het patroon voor cyclomatisch is `has a complexity of (\d+)`, en voor cognitief `from (\d+) to the`. De functienaam komt uit `Function '([^']+)'`. sonarjs noemt geen naam; neem dan `<anonymous>@<line>`, tenzij hetzelfde bestand en dezelfde regel een cyclomatisch bericht met naam hebben.
   - `TestMeasureNodeWithoutNodeModules`: een project zonder `node_modules/eslint` geeft één `UncheckedError` zonder `Axis`, met `npm ci` in de reden.
   - `TestMeasureNodeWithoutPinnedPlugin`: een `package.json` zonder `eslint-plugin-sonarjs`, of met `^4.2.3`, geeft een `UncheckedError{Axis: Cognitive}`. De fake `Exec` ziet dan een argv zonder `--plugin` en zonder de sonarjs-regel, en de cyclomatische scores komen gewoon door.
@@ -181,9 +180,13 @@
   - `TestRunBadBaselineIsUnchecked`: een typo in de baseline geeft exit 3 en `complexity: COULD NOT CHECK — …` op stderr.
   - `TestRunRedWinsOverUnchecked`: cyclomatisch 21 en tegelijk `UncheckedError{Axis: Cognitive}` geven exit 1. Stderr noemt dan ook de as die niet gemeten kon worden.
   - `TestRunUncheckedOnly`: alleen een `UncheckedError` geeft exit 3.
+  - `TestRunLangsFromManifest`: een temp-repo met `.lighthouse/manifest.toml` met de packs `go`, `node` en `expo`, en een lege `Langs`, meet precies één keer Go en één keer Node. Een fake `Measure` telt de aanroepen per taal. Zonder manifest meet het niets en zegt het dat op stderr, met exit 0.
+  - `TestShowListsHardWithoutJudging`: cognitief 26 geeft exit 0, met de functie en de tellers op stdout.
+  - `TestShowUncheckedIsThree`: een `UncheckedError` geeft exit 3.
   - `TestTightenNeverRaises`: baseline 3 en meting 4 geven exit 1 en laten het bestand ongewijzigd. Baseline 3 en meting 2 schrijven 2.
   - `TestTightenInitAlwaysWrites`: zonder bestand schrijft `init` de meting weg, ook als er functies boven de harde grens staan. Exit 0.
   - `TestTightenWithoutInitNeedsBaseline`: zonder bestand en zonder `init` is het exit 3, met de hint `--init`.
+  - `TestTightenRefusesWhenUnchecked`: met en zonder `init`, en voor zowel een volledig als een half niet-meetbare taal (`UncheckedError{Axis: Cognitive}`), is het exit 3 en blijft het bestand ongewijzigd of afwezig.
 
 - [ ] **Stap 2: Draai de tests en zie ze falen.**
   `go test ./internal/complexity/ -run 'Run|Tighten'` geeft FAIL.
