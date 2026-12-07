@@ -502,3 +502,70 @@ func TestGitLabChangeCommentsSkipsSystemNotes(t *testing.T) {
 		t.Errorf("ChangeComments = %+v, %v; want only ann's note", got, err)
 	}
 }
+
+func TestGitLabAPIFailures(t *testing.T) {
+	ctx := context.Background()
+	t.Run("not configured", func(t *testing.T) {
+		g := newGitLab(Config{Kind: "gitlab", BaseURL: "http://127.0.0.1:1/api/v4"})
+		if out, err := g.API(ctx, APIRequest{Path: "projects/1"}); err == nil || out != nil {
+			t.Errorf("API = %q, %v; want the error", out, err)
+		}
+	})
+	t.Run("bad typed field", func(t *testing.T) {
+		rec, g := glRawClient(t)
+		out, err := g.API(ctx, APIRequest{Path: "projects/1", Fields: []APIField{{Name: "n", Value: "@/no/such/file", Typed: true}}})
+		if err == nil || out != nil || rec.method != "" {
+			t.Errorf("API = %q, %v, request %+v; want the error without a request", out, err, rec)
+		}
+	})
+	t.Run("path with ..", func(t *testing.T) {
+		rec, g := glRawClient(t)
+		out, err := g.API(ctx, APIRequest{Path: "projects/../users"})
+		if err == nil || !strings.Contains(err.Error(), "must be relative to the API root") || out != nil || rec.method != "" {
+			t.Errorf("API = %q, %v, request %+v; want a refusal without a request", out, err, rec)
+		}
+	})
+	t.Run("graphql without /api/v4 root", func(t *testing.T) {
+		g := newGitLab(Config{Kind: "gitlab", Repo: "group/project", Token: "secret-token", BaseURL: "http://127.0.0.1:1/other"})
+		out, err := g.API(ctx, APIRequest{Path: "graphql"})
+		if err == nil || !strings.Contains(err.Error(), "no GraphQL endpoint") || out != nil {
+			t.Errorf("API = %q, %v; want the missing GraphQL endpoint", out, err)
+		}
+	})
+	t.Run("request fails", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, `{"message":"nope"}`, http.StatusNotFound)
+		}))
+		t.Cleanup(srv.Close)
+		g := newGitLab(Config{Kind: "gitlab", Repo: "group/project", Token: "secret-token", BaseURL: srv.URL + "/api/v4"})
+		if out, err := g.API(ctx, APIRequest{Path: "projects/1"}); err == nil || out != nil {
+			t.Errorf("API = %q, %v; want the error", out, err)
+		}
+	})
+	// A GET list with a next page: a failing or non-list second page fails the whole call.
+	for _, tc := range []struct {
+		name   string
+		second func(w http.ResponseWriter)
+		want   string
+	}{
+		{"second page fails", func(w http.ResponseWriter) { http.Error(w, `{"message":"nope"}`, http.StatusInternalServerError) }, ""},
+		{"second page is no list", func(w http.ResponseWriter) { _, _ = io.WriteString(w, `{"n":3}`) }, "page 2 is not a JSON list"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("page") == "2" {
+					tc.second(w)
+					return
+				}
+				w.Header().Set("x-next-page", "2")
+				_, _ = io.WriteString(w, `[{"n":1}]`)
+			}))
+			t.Cleanup(srv.Close)
+			g := newGitLab(Config{Kind: "gitlab", Repo: "group/project", Token: "secret-token", BaseURL: srv.URL + "/api/v4"})
+			out, err := g.API(ctx, APIRequest{Method: "GET", Path: "projects/1/labels"})
+			if err == nil || !strings.Contains(err.Error(), tc.want) || out != nil {
+				t.Errorf("API = %q, %v; want nil and an error containing %q", out, err, tc.want)
+			}
+		})
+	}
+}

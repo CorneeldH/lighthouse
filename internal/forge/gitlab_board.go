@@ -226,54 +226,72 @@ func (g *GitLab) applyWidget(it *BoardItem, wd gqlWidget, b *repoconfig.Board) e
 			it.StatusName = wd.Status.Name
 		}
 	case "LABELS":
-		if wd.Labels == nil {
-			return nil
-		}
-		if wd.Labels.PageInfo.HasNextPage {
-			return truncated("labels", len(wd.Labels.Nodes))
-		}
-		for _, l := range wd.Labels.Nodes {
-			it.Labels = append(it.Labels, l.Title)
-			if p := labelPriority(b.PriorityOptions, l.Title); p != "" {
-				it.Priority = p
-			}
-		}
+		return applyLabelsWidget(it, wd, b)
 	case "LINKED_ITEMS":
-		if wd.LinkedItems == nil {
-			return nil
-		}
-		if wd.LinkedItems.PageInfo.HasNextPage {
-			return truncated("linkedItems", len(wd.LinkedItems.Nodes))
-		}
-		for _, n := range wd.LinkedItems.Nodes {
-			if n.WorkItem == nil {
-				continue
-			}
-			bl, err := blocker(*n.WorkItem)
-			if err != nil {
-				return err
-			}
-			it.BlockedBy = append(it.BlockedBy, bl)
-		}
+		return applyLinkedItemsWidget(it, wd)
 	case "DEVELOPMENT":
-		if wd.ClosingMergeRequests == nil {
-			return nil
+		return applyDevelopmentWidget(it, wd)
+	}
+	return nil
+}
+
+// applyLabelsWidget adds the labels of wd to it, and the priority one of them names.
+func applyLabelsWidget(it *BoardItem, wd gqlWidget, b *repoconfig.Board) error {
+	if wd.Labels == nil {
+		return nil
+	}
+	if wd.Labels.PageInfo.HasNextPage {
+		return truncated("labels", len(wd.Labels.Nodes))
+	}
+	for _, l := range wd.Labels.Nodes {
+		it.Labels = append(it.Labels, l.Title)
+		if p := labelPriority(b.PriorityOptions, l.Title); p != "" {
+			it.Priority = p
 		}
-		if wd.ClosingMergeRequests.PageInfo.HasNextPage {
-			return truncated("closingMergeRequests", len(wd.ClosingMergeRequests.Nodes))
+	}
+	return nil
+}
+
+// applyLinkedItemsWidget adds the blockers of wd to it.
+func applyLinkedItemsWidget(it *BoardItem, wd gqlWidget) error {
+	if wd.LinkedItems == nil {
+		return nil
+	}
+	if wd.LinkedItems.PageInfo.HasNextPage {
+		return truncated("linkedItems", len(wd.LinkedItems.Nodes))
+	}
+	for _, n := range wd.LinkedItems.Nodes {
+		if n.WorkItem == nil {
+			continue
 		}
-		for _, n := range wd.ClosingMergeRequests.Nodes {
-			if n.MergeRequest == nil {
-				continue
-			}
-			m, err := n.MergeRequest.rest()
-			if err != nil {
-				return err
-			}
-			p := mrToPR(m)
-			p.Closes = true
-			it.ClosingPRs = append(it.ClosingPRs, p)
+		bl, err := blocker(*n.WorkItem)
+		if err != nil {
+			return err
 		}
+		it.BlockedBy = append(it.BlockedBy, bl)
+	}
+	return nil
+}
+
+// applyDevelopmentWidget adds the closing merge requests of wd to it.
+func applyDevelopmentWidget(it *BoardItem, wd gqlWidget) error {
+	if wd.ClosingMergeRequests == nil {
+		return nil
+	}
+	if wd.ClosingMergeRequests.PageInfo.HasNextPage {
+		return truncated("closingMergeRequests", len(wd.ClosingMergeRequests.Nodes))
+	}
+	for _, n := range wd.ClosingMergeRequests.Nodes {
+		if n.MergeRequest == nil {
+			continue
+		}
+		m, err := n.MergeRequest.rest()
+		if err != nil {
+			return err
+		}
+		p := mrToPR(m)
+		p.Closes = true
+		it.ClosingPRs = append(it.ClosingPRs, p)
 	}
 	return nil
 }
