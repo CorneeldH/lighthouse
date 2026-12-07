@@ -458,42 +458,8 @@ func (c issueCtx) rules(in Input) []planned {
 		out = append(out, planned{Action: a})
 	}
 	free := !orphaned
-	var fix *fixPRStart
-	var fixRow runs.Row // the run the fix-pr start replaces
-	for _, row := range repo.History {
-		if !row.Open || row.Issue != it.Issue {
-			continue
-		}
-		a, closes, f := settle(in, repo, it, row, hs, base)
-		if a.Kind == KindRepost {
-			// Rule 14a: the run stays open, so the repost frees nothing and the item starts nothing.
-			out = append(out, planned{Action: a})
-			closes = false
-		}
-		if !isPush(row) && newRunCtx(in, repo, it, row, base).done() {
-			// The session is Done: apply stores the done event, once per run. Also on the tick
-			// that closes the run, the first that may see Done, and before the close, so the
-			// event never lies after the run's end; a close the brake withdraws keeps it. A
-			// push row runs no session.
-			nd := base
-			nd.Kind, nd.RunID = KindNoteDone, row.ID
-			out = append(out, planned{Action: nd})
-		}
-		if closes {
-			// The close carries its run's node and profile, and frees its slot unless it is the
-			// fix-pr close of rule 13, whose start inherits that slot (holdsSlot), or the close
-			// of a push row, which CountRun never counted.
-			p := planned{Action: a, node: row.Node, software: row.Profile == ProfileSoftware}
-			p.frees = f == nil && !isPush(row) && freesSlot(a)
-			if f != nil {
-				fix, fixRow = f, row
-				p.fixReason, p.fixReasonArg = f.reason, f.arg
-				p.fixBlocked = len(activeBlockers(it)) > 0
-			}
-			out = append(out, p)
-		}
-		free = free && closes
-	}
+	out, closedAll, fix, fixRow := c.settleOpenRuns(in, out)
+	free = free && closedAll
 	for _, a := range repair(repo.History, it, base) {
 		out = append(out, planned{Action: a})
 	}
@@ -502,40 +468,7 @@ func (c issueCtx) rules(in Input) []planned {
 	}
 	switch it.Status {
 	case statusController:
-		if fix != nil && fix.merge {
-			// mergeReady already held the merge back for an active blocker.
-			out = append(out, c.mergePush(fix.pr, 1, c.now))
-		} else if c.needsHuman() {
-			// A human owns the issue: no run starts, also no fix-pr start (settleUnstartedFixPR
-			// then hands the closing run back). Without that return the issue only moves to To
-			// do; its label stays. An open run never gets here: free is false for it.
-			if fix == nil {
-				out = append(out, planned{Action: c.board(KindToDo)})
-			}
-		} else if fix != nil && !c.active() {
-			a := c.fresh(triggerFixPR, fix.key, cmdFixPR+" "+strconv.Itoa(fix.pr.Number), fix.pr.HeadRef)
-			a.Reason, a.ReasonArg = fix.reason, fix.arg
-			a.Cause = causeOf(fix.reason, fix.arg)
-			// A fix-pr start whose run row is still open in history (fixRow) shows there as the
-			// handoff that closes in this tick; a fixRow of another command drops out of the filter.
-			a.Prompt = fixPRPrompt(a.Command, c.it.Issue, c.repo.Language, a.Cause,
-				earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
-			p := c.planned(a, c.now)
-			// The start replaces fixRow, which closes in this tick and still counts in the
-			// brake: on its node and its profile the start takes no new slot. A push row
-			// counts for no slot, so its fix-pr start takes a new one.
-			p.holdsSlot = p.Kind == KindStart && !isPush(fixRow) && p.node == fixRow.Node &&
-				p.software == (fixRow.Profile == ProfileSoftware)
-			out = append(out, p)
-		} else if slices.ContainsFunc(out, func(p planned) bool {
-			return p.Kind == KindReturn || p.Kind == KindHandsQuestion || p.Kind == KindFinishInvestigated
-		}) {
-			// A close of this tick gives the issue back already (a closed PR, rule 11, an
-			// investigation's verdict): next would read the same turn again, and one PR must not
-			// give two Returneds in one tick.
-		} else if p, ok := c.next(); ok {
-			out = append(out, p)
-		}
+		out = c.controllerRule(out, fix, fixRow)
 	case statusOnHold:
 		// The remnant of the old parking: unparked as before, never set again.
 		if c.ownParked() && !c.active() {
@@ -543,6 +476,109 @@ func (c issueCtx) rules(in Input) []planned {
 		}
 	}
 	return out
+}
+
+// settleOpenRuns settles every open run row of the item and appends its actions to out. It
+// reports whether all of them close, and the fix-pr start with the row it replaces.
+func (c issueCtx) settleOpenRuns(in Input, out []planned) (_ []planned, closedAll bool, fix *fixPRStart, fixRow runs.Row) {
+	closedAll = true
+	for _, row := range c.repo.History {
+		if !row.Open || row.Issue != c.it.Issue {
+			continue
+		}
+		var closes bool
+		var f *fixPRStart
+		out, closes, f = c.settleRow(in, row, out)
+		if closes && f != nil {
+			fix, fixRow = f, row
+		}
+		closedAll = closedAll && closes
+	}
+	return out, closedAll, fix, fixRow
+}
+
+// settleRow settles one open run row (rule 14a repost, the done note, the close) and appends its
+// actions to out. It reports whether the row closes and the fix-pr start the close stands for.
+func (c issueCtx) settleRow(in Input, row runs.Row, out []planned) ([]planned, bool, *fixPRStart) {
+	repo, it, hs, base := c.repo, c.it, c.hs, c.base
+	a, closes, f := settle(in, repo, it, row, hs, base)
+	if a.Kind == KindRepost {
+		// Rule 14a: the run stays open, so the repost frees nothing and the item starts nothing.
+		out = append(out, planned{Action: a})
+		closes = false
+	}
+	if !isPush(row) && newRunCtx(in, repo, it, row, base).done() {
+		// The session is Done: apply stores the done event, once per run. Also on the tick
+		// that closes the run, the first that may see Done, and before the close, so the
+		// event never lies after the run's end; a close the brake withdraws keeps it. A
+		// push row runs no session.
+		nd := base
+		nd.Kind, nd.RunID = KindNoteDone, row.ID
+		out = append(out, planned{Action: nd})
+	}
+	if closes {
+		// The close carries its run's node and profile, and frees its slot unless it is the
+		// fix-pr close of rule 13, whose start inherits that slot (holdsSlot), or the close
+		// of a push row, which CountRun never counted.
+		p := planned{Action: a, node: row.Node, software: row.Profile == ProfileSoftware}
+		p.frees = f == nil && !isPush(row) && freesSlot(a)
+		if f != nil {
+			p.fixReason, p.fixReasonArg = f.reason, f.arg
+			p.fixBlocked = len(activeBlockers(it)) > 0
+		}
+		out = append(out, p)
+	}
+	return out, closes, f
+}
+
+// controllerRule appends the start, merge or move of a free Controller item whose runs all close.
+func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row) []planned {
+	if fix != nil && fix.merge {
+		// mergeReady already held the merge back for an active blocker.
+		return append(out, c.mergePush(fix.pr, 1, c.now))
+	}
+	if c.needsHuman() {
+		// A human owns the issue: no run starts, also no fix-pr start (settleUnstartedFixPR
+		// then hands the closing run back). Without that return the issue only moves to To
+		// do; its label stays. An open run never gets here: free is false for it.
+		if fix == nil {
+			out = append(out, planned{Action: c.board(KindToDo)})
+		}
+		return out
+	}
+	if fix != nil && !c.active() {
+		return append(out, c.fixPRStartPlanned(fix, fixRow))
+	}
+	if slices.ContainsFunc(out, func(p planned) bool {
+		return p.Kind == KindReturn || p.Kind == KindHandsQuestion || p.Kind == KindFinishInvestigated
+	}) {
+		// A close of this tick gives the issue back already (a closed PR, rule 11, an
+		// investigation's verdict): next would read the same turn again, and one PR must not
+		// give two Returneds in one tick.
+		return out
+	}
+	if p, ok := c.next(); ok {
+		out = append(out, p)
+	}
+	return out
+}
+
+// fixPRStartPlanned is the fix-pr start that replaces fixRow, which closes in this tick.
+func (c issueCtx) fixPRStartPlanned(fix *fixPRStart, fixRow runs.Row) planned {
+	a := c.fresh(triggerFixPR, fix.key, cmdFixPR+" "+strconv.Itoa(fix.pr.Number), fix.pr.HeadRef)
+	a.Reason, a.ReasonArg = fix.reason, fix.arg
+	a.Cause = causeOf(fix.reason, fix.arg)
+	// A fix-pr start whose run row is still open in history (fixRow) shows there as the
+	// handoff that closes in this tick; a fixRow of another command drops out of the filter.
+	a.Prompt = fixPRPrompt(a.Command, c.it.Issue, c.repo.Language, a.Cause,
+		earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
+	p := c.planned(a, c.now)
+	// The start replaces fixRow, which closes in this tick and still counts in the
+	// brake: on its node and its profile the start takes no new slot. A push row
+	// counts for no slot, so its fix-pr start takes a new one.
+	p.holdsSlot = p.Kind == KindStart && !isPush(fixRow) && p.node == fixRow.Node &&
+		p.software == (fixRow.Profile == ProfileSoftware)
+	return p
 }
 
 // unparkToDo is the unpark of an open To do item the tick parked itself (its last protocol
