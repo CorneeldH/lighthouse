@@ -79,5 +79,27 @@ func TestBashQuotingExperiment(t *testing.T) {
 	variant("raw-single-quotes", nil, "bash", `-c '"$X"/y'`)
 	variant("raw-doubled-quotes", nil, "bash", `-c """$X""/y"`)
 	variant("raw-abs-path-argv0", nil, realBash, `-c "\"$X\"/y"`)
+	// The raw command line together with what toolDir puts in front of the PATH.
+	raw := `-c "\"$X\"/y"`
+	symlinkBash := func(dir string) error { return os.Symlink(realBash, filepath.Join(dir, "bash.exe")) }
+	variant("raw+symlink-bash", symlinkBash, "bash", raw)
+	variant("raw+symlink-noext", func(dir string) error { return os.Symlink(realBash, filepath.Join(dir, "bash")) }, "bash", raw)
+	variant("raw+copy-bash", func(dir string) error {
+		data, err := os.ReadFile(realBash)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, "bash.exe"), data, 0o755)
+	}, "bash", raw)
+	variant("raw+symlink-jq-git", func(dir string) error {
+		for _, tool := range []string{"jq", "git", "cat"} {
+			if p, err := exec.LookPath(tool); err == nil {
+				if err := os.Symlink(p, filepath.Join(dir, tool+filepath.Ext(p))); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}, "bash", raw)
 	variant("raw-eval-env", nil, "bash", `-c 'eval "$CMD"'`)
 }
