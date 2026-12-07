@@ -129,7 +129,8 @@ func matrixShards(t *testing.T, workflow, job string) []string {
 }
 
 // A production change that fails this test: the shard matrix of go-test in macos.yml drifts from ci/go-shard.sh (a
-// shard forgotten, so its packages run nowhere on macOS), or the step stops running the script under pipefail, or
+// shard forgotten, so its packages run nowhere on macOS), or the step stops taking its packages from the script in
+// `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")` (under `bash -e` its exit status stops the step), or
 // loses -race or -shuffle=on.
 func TestGoTestShardsMatchScript(t *testing.T) {
 	want := shardNames(t)

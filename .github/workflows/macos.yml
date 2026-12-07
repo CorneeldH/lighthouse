@@ -60,8 +60,10 @@ jobs:
         with:
           go-version-file: go.mod
       # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
-      # `pkgs=` under `bash -eo pipefail` stops the step when the script fails (go list fails, unknown
-      # or empty shard), so `go test` never runs without packages. $pkgs is unquoted on purpose: word splitting.
+      # The default step shell is `bash -e`, without pipefail. `-e` applies to the assignment `pkgs=$(...)`,
+      # whose status is that of ci/go-shard.sh (last in the pipeline). The script exits non-zero on an unknown
+      # shard and on empty or partial `go list` input, so the step stops before `go test` runs without packages.
+      # $pkgs is unquoted on purpose: word splitting.
       - env:
           SHARD: ${{ matrix.shard }}
         run: |
