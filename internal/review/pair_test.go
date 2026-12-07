@@ -185,13 +185,27 @@ func unescapedPipes(line string) int {
 
 func checkPairStep(t *testing.T, i int, s pairStep, attempt, out, errOut string) {
 	t.Helper()
-	read := func(name string) []byte {
-		data, err := os.ReadFile(filepath.Join(attempt, name))
-		if err != nil {
-			t.Fatalf("step %d: %v", i, err)
-		}
-		return data
+	checkPairFiles(t, i, s, attempt)
+	checkPairStdout(t, i, s, attempt, out)
+	checkPairStderr(t, i, s, errOut)
+	checkPairTable(t, i, s, out)
+	checkPairMerged(t, i, s, attempt)
+}
+
+// readAttempt is the file name in the attempt directory, or the end of step i.
+func readAttempt(t *testing.T, i int, attempt, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(attempt, name))
+	if err != nil {
+		t.Fatalf("step %d: %v", i, err)
 	}
+	return data
+}
+
+// checkPairFiles checks the files, absent and present of step i in the attempt directory.
+func checkPairFiles(t *testing.T, i int, s pairStep, attempt string) {
+	t.Helper()
+	read := func(name string) []byte { return readAttempt(t, i, attempt, name) }
 	for name, want := range s.Files {
 		var text struct {
 			Text *string `json:"text"`
@@ -214,6 +228,11 @@ func checkPairStep(t *testing.T, i int, s pairStep, attempt, out, errOut string)
 			t.Errorf("step %d: %s missing", i, name)
 		}
 	}
+}
+
+// checkPairStdout checks the stdout of step i.
+func checkPairStdout(t *testing.T, i int, s pairStep, attempt, out string) {
+	t.Helper()
 	if s.Stdout != nil && out != *s.Stdout {
 		t.Errorf("step %d: stdout = %q, want %q", i, out, *s.Stdout)
 	}
@@ -235,9 +254,14 @@ func checkPairStep(t *testing.T, i int, s pairStep, attempt, out, errOut string)
 			t.Errorf("step %d: stdout has no line %q", i, w)
 		}
 	}
-	if s.StdoutIsFile != "" && string(read(s.StdoutIsFile)) != out {
+	if s.StdoutIsFile != "" && string(readAttempt(t, i, attempt, s.StdoutIsFile)) != out {
 		t.Errorf("step %d: %s differs from stdout", i, s.StdoutIsFile)
 	}
+}
+
+// checkPairStderr checks the stderr of step i.
+func checkPairStderr(t *testing.T, i int, s pairStep, errOut string) {
+	t.Helper()
 	for _, w := range s.StderrHas {
 		if !strings.Contains(errOut, w) {
 			t.Errorf("step %d: stderr = %q, want it to contain %q", i, errOut, w)
@@ -248,21 +272,26 @@ func checkPairStep(t *testing.T, i int, s pairStep, attempt, out, errOut string)
 			t.Errorf("step %d: stderr = %q, must not contain %q", i, errOut, w)
 		}
 	}
-	checkPairTable(t, i, s, out)
-	if s.Merged != nil {
-		var merged struct {
-			Findings []struct{ Problem, Severity string } `json:"findings"`
-		}
-		if err := json.Unmarshal(read("round-1.json"), &merged); err != nil {
-			t.Fatal(err)
-		}
-		got := [][]string{}
-		for _, f := range merged.Findings {
-			got = append(got, []string{f.Problem, f.Severity})
-		}
-		if !reflect.DeepEqual(got, s.Merged) {
-			t.Errorf("step %d: merged findings = %v, want %v", i, got, s.Merged)
-		}
+}
+
+// checkPairMerged checks the merged findings of round 1 after step i.
+func checkPairMerged(t *testing.T, i int, s pairStep, attempt string) {
+	t.Helper()
+	if s.Merged == nil {
+		return
+	}
+	var merged struct {
+		Findings []struct{ Problem, Severity string } `json:"findings"`
+	}
+	if err := json.Unmarshal(readAttempt(t, i, attempt, "round-1.json"), &merged); err != nil {
+		t.Fatal(err)
+	}
+	got := [][]string{}
+	for _, f := range merged.Findings {
+		got = append(got, []string{f.Problem, f.Severity})
+	}
+	if !reflect.DeepEqual(got, s.Merged) {
+		t.Errorf("step %d: merged findings = %v, want %v", i, got, s.Merged)
 	}
 }
 
