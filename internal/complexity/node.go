@@ -54,8 +54,9 @@ func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error) {
 	scores, fatal, err := parseESLint(env.Root, stdout)
 	unchecked = append(unchecked, fatal...)
 	if err != nil {
-		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
-			"cannot read the eslint output in %s: %v; %s", dir, err, firstLine(stderr))}}, nil
+		unchecked = append(unchecked, UncheckedError{Lang: LangNode, Reason: fmt.Sprintf(
+			"cannot read the eslint output in %s: %v; %s", dir, err, firstLine(stderr))})
+		return nil, unchecked, nil
 	}
 	return scores, unchecked, nil
 }
@@ -103,8 +104,8 @@ func ParseESLint(root, dir string, data []byte) ([]Score, error) {
 	return scores, err
 }
 
-// parseESLint also returns an UncheckedError for each message eslint reports as fatal or without
-// a rule (a file it cannot parse): that file is not measured, and must not read as green.
+// parseESLint also returns an UncheckedError for each fatal message of eslint (a file it cannot
+// parse): that file is not measured, and must not read as green.
 func parseESLint(root string, data []byte) ([]Score, []UncheckedError, error) {
 	var files []eslintFile
 	if err := json.Unmarshal(data, &files); err != nil {
@@ -119,7 +120,7 @@ func parseESLint(root string, data []byte) ([]Score, []UncheckedError, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		for _, m := range f.Messages {
-			if m.Fatal || m.RuleID == "" {
+			if m.Fatal {
 				unchecked = append(unchecked, UncheckedError{Lang: LangNode, Reason: fmt.Sprintf(
 					"%s:%d: eslint could not check this file: %s", rel, m.Line, m.Message)})
 			}

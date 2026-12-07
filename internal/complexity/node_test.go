@@ -189,3 +189,33 @@ func TestMeasureNodeFatalMessageIsUnchecked(t *testing.T) {
 		t.Errorf("unchecked = %+v", unchecked)
 	}
 }
+
+func TestMeasureNodeNonFatalNullRuleIsNotUnchecked(t *testing.T) {
+	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
+	out := []byte(`[{"filePath":"` + filepath.Join(root, "a.ts") + `","messages":[` +
+		`{"ruleId":null,"severity":1,"message":"'/*eslint-disable*/' has no effect because you have 'noInlineConfig' setting in your config.","line":1},` +
+		`{"ruleId":"complexity","severity":2,"message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":3}]}]`)
+	var calls []execCall
+	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, out, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unchecked) != 0 {
+		t.Errorf("unchecked = %+v", unchecked)
+	}
+	if len(scores) != 1 || scores[0].Func != "f" || scores[0].Score != 12 {
+		t.Errorf("scores = %+v", scores)
+	}
+}
+
+func TestMeasureNodeBadJSONKeepsOtherUnchecked(t *testing.T) {
+	root := nodeRoot(t, `{}`, true)
+	var calls []execCall
+	_, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, []byte("not json"), 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unchecked) != 2 || unchecked[0].Axis != Cognitive || unchecked[1].Axis != "" {
+		t.Errorf("unchecked = %+v", unchecked)
+	}
+}
