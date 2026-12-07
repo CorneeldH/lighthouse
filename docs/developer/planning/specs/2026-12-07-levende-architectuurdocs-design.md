@@ -42,7 +42,7 @@ In volgorde van de strategie:
 **Doelen**
 
 1. Een systeemdoc dat de areas en hun onderlinge afhankelijkheden toont, op één scherm.
-2. Eén architectuurdoc per area: wat hij doet, zijn packages, zijn hoofdstromen, zijn invarianten,
+2. Eén architectuurdoc per area die eenheden bezit (§5.2): wat hij doet, zijn packages, zijn hoofdstromen, zijn invarianten,
    waar je begint met lezen, welke aanpakken zijn afgewezen en welke valkuilen bekend zijn.
 3. Wat uit de code af te leiden is (packagelijsten, afhankelijkheden), wordt gegenereerd uit één bron:
    de code (`uitgangspunt E`).
@@ -99,8 +99,9 @@ dezelfde naam is een bevinding.
 
 Een area die geen enkele eenheid bezit (§5.2), krijgt geen area-doc. Dat geldt mogelijk voor `product`
 en `meta`, die weinig Go-code hebben. De check leidt dat af uit de indeling en houdt er geen lijst met
-uitzonderingen voor bij. Het systeemdoc noemt zo'n area wel, met "no code of its own". Een area die
-wel eenheden bezit maar geen doc heeft, is een bevinding.
+uitzonderingen voor bij. Het systeemdoc noemt zo'n area wel: een rij met de areanaam, een link naar
+zijn richtingsdoc en de tekst "no code of its own", zonder `summary`. Een area die wel eenheden bezit
+maar geen doc heeft, is een bevinding. *(Eigen keuze na de spec-review, r1-f1.)*
 
 **Taal: Engels.** `[project] code_language` is `en`, de packagecomments zijn Engels, en project A
 publiceert deze docs voor agents van anderen. De richtingsdocs blijven Nederlands. Om dat vast te
@@ -115,9 +116,19 @@ staat vast waar de beschrijving vandaan komt:
 
 | Soort | Wat | Beschrijving komt uit | Bij precies één area |
 |---|---|---|---|
-| Go-package | elk package uit `go list ./...`, ook onder `ci/`, `cmd/`, `tools/`, `e2e/` en `pack/` | de `// Package`-comment | ja, de check dwingt het af |
-| Skill | elke map `pack/*/skills/<name>/` | `description` in de frontmatter van `SKILL.md` | ja, de check dwingt het af |
+| Go-package | elk package uit `GOOS=linux go list -tags e2e ./...`, ook onder `ci/`, `cmd/`, `tools/`, `e2e/` en `pack/` | de `// Package`-comment | ja, de check dwingt het af |
+| Skill | elke map `pack/*/skills/<name>/` | `description` in de frontmatter van `SKILL.md`, zie hieronder | ja, de check dwingt het af |
 | Overig pad | bijvoorbeeld `web/`, `pack/*/hooks/`, `pack/*/scripts/`, `pack/*/workflows/`, `docs/site/`, `.github/workflows/` | één regel die met de hand in de front matter staat | nee: de check controleert alleen of het pad bestaat |
+
+**Go-packages vinden.** Alle Go-bestanden van `e2e/` staan achter de buildtag `e2e`, dus zonder
+`-tags e2e` ziet `go list` dat package niet. Generator en check gebruiken daarom
+`GOOS=linux go list -tags e2e`. Komt er later een package achter een andere tag, dan hoort die tag
+erbij. *(Eigen keuze na de spec-review, r1-f5.)*
+
+**Skills vinden.** Een skill heeft één gedeelde `SKILL.md`, of twee varianten onder `claude/SKILL.md`
+en `agents/SKILL.md`. Dat is dezelfde regel als in `internal/packcontract` (`variants` in
+`helpers_test.go`). Bij twee varianten is `claude/SKILL.md` de bron van de beschrijving. Een skill
+zonder een van beide vormen is een bevinding. *(Eigen keuze na de spec-review, r1-f2.)*
 
 De derde soort valt in deze versie bewust buiten de dekkingseis. Hooks, scripts, workflows en `web/`
 hebben geen vaste plek voor een beschrijving. Die plek kiezen is een vraag per soort, en project A
@@ -141,7 +152,9 @@ paths:
 ---
 ```
 
-`summary` is één zin en komt in het systeemdoc.
+`summary` is één zin op één regel en komt in het systeemdoc. Een ontbrekende of lege `summary`, of
+een waarde over meer dan één regel, is een bevinding (§5.5). *(Eigen keuze na de spec-review,
+r1-f7.)*
 
 ### 5.3 Wat gegenereerd wordt
 
@@ -161,7 +174,7 @@ markers raakt de generator niets aan.
 - een Mermaid-diagram van de afhankelijkheden tussen areas (alleen tussen areas, niet tussen
   packages: dat blijft één scherm).
 
-Afhankelijkheden komen uit de importgraaf van `go list -json ./...`, alleen imports binnen de module.
+Afhankelijkheden komen uit de importgraaf van `GOOS=linux go list -tags e2e -json ./...`, alleen imports binnen de module.
 Testimports tellen niet mee. De uitvoer is deterministisch: gesorteerd, zonder tijdstempel, en met
 een vaste `GOOS=linux`, zodat `generate` op macOS en Windows hetzelfde schrijft als CI. Er zijn
 bestanden met build tags. *(Keuze van de ontwerper.)*
@@ -223,7 +236,12 @@ De bevindingen:
 
 - een Go-package of skill dat bij geen area hoort, of bij meer dan één;
 - een pad in `packages`, `skills` of `paths` dat naar niets wijst;
-- een skill zonder `description` in de frontmatter van `SKILL.md`;
+- een skill zonder `description` in de frontmatter van zijn bron-`SKILL.md` (§5.2);
+- een `summary` die ontbreekt, leeg is of over meer dan één regel loopt;
+- een relatieve Markdown-link in een architectuurdoc die naar niets wijst. `md-link-check` vangt dat
+  alleen bij het schrijven van het doc zelf, en alleen in Claude Code. Een doel dat later verdwijnt,
+  vangt alleen deze check. Hij gebruikt daarvoor `internal/mdlinks`. *(Eigen keuze na de
+  spec-review, r1-f6.)*
 - een invariant zonder testverwijzing en zonder `(no test yet)`;
 - een testverwijzing waarvan het bestand niet bestaat (`git ls-files`), of waarvan de testnaam
   niet in dat bestand staat als testfunctie (in Go: `func <Name>(`). Dit vangt een test die
@@ -236,11 +254,14 @@ De bevindingen:
   `lighthouse architecture generate`);
 - een area in `[paths] areas` zonder architectuurdoc, of omgekeerd;
 - een ontbrekend of extra kopje uit §5.4;
-- een repopad tussen backticks in de proza dat niet bestaat. Links dekt `md-link-check` al. Een
+- een repopad tussen backticks in de proza dat niet bestaat. Een
   repopad is tekst tussen backticks met minstens één `/` die begint met een naam op het hoogste
   niveau die git volgt (`internal/`, `pack/`, `docs/`, …), zonder spatie, `<`, `*` of `...`. Bestaan
   betekent: `git ls-files` kent het bestand, of een bestand onder die map. Zo geeft een gitignored
-  of lokaal pad geen verschil tussen een laptop en CI. *(Keuze van de ontwerper.)*
+  of lokaal pad geen verschil tussen een laptop en CI. *(Keuze van de ontwerper.)* Een
+  testverwijzing onder *Invariants* in de vorm `<pad>:<TestName>` telt niet als repopad. Die toetst
+  alleen de regel voor testverwijzingen, met het deel vóór de dubbele punt als pad. *(Eigen keuze na
+  de spec-review, r1-f3.)*
 
 ### 5.6 Hoe een agent het vindt
 
@@ -252,6 +273,10 @@ inzoomen in de context past.
 ### 5.7 Waar de check draait
 
 Een stap in `.github/workflows/ci.yml`, naast de stap die `init --upgrade` op `No changes.` controleert.
+Die stap staat in de job `go`, en die job draait alleen als de wijziging het Go-domein raakt
+(`ci/domains`). Daarom komt `docs/architecture/` in `goDocPrefixes` in `ci/domains/domains.go`, net als
+`docs/developer/areas/`. Zo draait de check ook bij een PR die alleen een area-doc wijzigt.
+*(Eigen keuze na de spec-review, r1-f4.)*
 Niet in de commit-test-gate: een nieuw package mag bestaan voordat zijn area is bijgewerkt, zolang de
 PR het rechtzet.
 
