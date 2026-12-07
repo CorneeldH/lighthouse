@@ -91,11 +91,41 @@ Lighthouse accepteert één gitleaks-versie: `GitleaksVersion` in `internal/secr
 NOT CHECK` met de gepinde versie en de installatie-URL
 (<https://github.com/gitleaks/gitleaks#installing>).
 
-De job `secret-scan` in `.github/workflows/ci.yml` installeert dezelfde versie (`VERSION`) en
-controleert het archief met zijn `SHA256`. `TestGitleaksPinMatchesCI` faalt als de twee versies
-uiteenlopen. Ophogen is één PR die drie dingen wijzigt: de constante, `VERSION` en `SHA256` in
-`ci.yml`. Daarna begint de ledger opnieuw, want zijn sleutel bevat de uitvoer van `gitleaks
+De pin staat op drie plekken: de constante, `VERSION` en `SHA256` in
+`pack/core/workflows/secret-scan.yml` (de workflow die elke repo krijgt, zie
+[De workflow in CI](#de-workflow-in-ci)), en `VERSION` en `SHA256` in de job `secret-scan` van
+`.github/workflows/ci.yml`, die gitleaks alleen nog installeert voor de tests.
+`TestSecretScanWorkflowPinMatchesBinary` faalt als de pack-workflow en de constante uiteenlopen,
+`TestGitleaksPinMatchesCI` als `ci.yml` en de constante uiteenlopen. Ophogen is één PR die alle drie
+wijzigt. Daarna begint de ledger opnieuw, want zijn sleutel bevat de uitvoer van `gitleaks
 version` (zie hieronder).
+
+## De workflow in CI
+
+`lighthouse init` installeert `.github/workflows/lighthouse-secret-scan.yml` (bron:
+`pack/core/workflows/secret-scan.yml`) in elke repo, en `init --upgrade` houdt hem bij. Lighthouse
+zelf gebruikt dezelfde workflow; de job `secret-scan` in `ci.yml` houdt alleen de tests met
+gitleaks. De workflow, job `gitleaks`:
+
+1. Checkt de repo volledig uit (`fetch-depth: 0`).
+2. Slaat zichzelf over zonder `.gitleaks.toml` in de repo: de job is dan groen, met een regel in het
+   log. `init` zaait dat bestand alleen als `secret-scan` aan staat, dus de stand `off` van `light`
+   geeft een groene, overgeslagen job.
+3. Installeert dezelfde gitleaks als de pre-push-scan (de pin hierboven), met een sha256-controle
+   van het archief.
+4. Scant bij een PR het commitbereik `base..head`, en bij een push `before..after`. Heeft een push
+   geen bruikbare `before` (een nieuwe branch heeft een `before` van alleen nullen, en bij een
+   force-push is hij weg), dan scant hij op de standaardbranch (de waarde van `forge.default_branch`
+   uit `lighthouse.toml`, door `init` ingevuld) alleen de gepushte commit, en op een andere branch
+   wat de push toevoegt aan `origin/<standaardbranch>`. Is een eindpunt van het bereik onbekend, dan
+   faalt de stap, want gitleaks zelf geeft dan exit 0.
+
+De scan gebruikt de `.gitleaks.toml` van de repo en `--redact`, net als de pre-push-scan.
+
+**Afwijking: de stand volgt het bestand.** De workflow volgt de stand van `secret-scan` via de
+aanwezigheid van `.gitleaks.toml`, niet via een eigen plaatsing per stand. Een repo op `light`
+met een eigen `.gitleaks.toml`, of een repo die van `standard` naar `light` ging en het bestand
+hield, draait de scan dus wel; `init` verwijdert een bestaande `.gitleaks.toml` nooit.
 
 Een omgeving zonder de gepinde gitleaks (een devcontainer, een host met een timer) blokkeert elke
 push met `COULD NOT CHECK`. Dat is bedoeld; de voorziening daarvoor is #668.
