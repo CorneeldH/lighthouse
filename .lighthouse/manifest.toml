@@ -701,7 +701,7 @@ kind = "file"
 path = ".github/workflows/lighthouse-secret-scan.yml"
 package = "core"
 version = "dev"
-sha256 = "52e5462e090694f70316f4132bba45d37ce352ec612def9bb5cdfddd7962b1d5"
+sha256 = "1edd6692c08bc017f3de0a064f59906255ef4c9ffb83584f6dc241b9a650b2e7"
 
 [[unit]]
 kind = "file"

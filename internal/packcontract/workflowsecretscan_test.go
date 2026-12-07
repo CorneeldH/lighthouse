@@ -19,7 +19,7 @@ import (
 
 const secretScanWorkflow = "core/workflows/secret-scan.yml"
 
-const secretScanDefaultBranch = "trunk-from-config"
+const secretScanDefaultBranch = "release'candidate"
 
 type secretScanStep struct {
 	Name string            `yaml:"name"`
@@ -107,9 +107,23 @@ func TestSecretScanWorkflowScansPRAndPushRange(t *testing.T) {
 	wantAll(t, pr.Run, `"$BASE..$HEAD"`, "--config .gitleaks.toml")
 	push := secretScanStepNamed(t, "scan the commits of this push")
 	wantAll(t, push.Env["BEFORE"]+push.Env["AFTER"], "github.event.before", "github.sha")
-	wantAll(t, push.Run, "--config .gitleaks.toml")
+	wantAll(t, push.Env["DEFAULT_BRANCH"], "github.event.repository.default_branch")
+	wantAll(t, push.Run, "--config .gitleaks.toml", `"$DEFAULT_BRANCH"`)
 	wantNone(t, lane.raw, "@@")
-	wantAll(t, lane.raw, secretScanDefaultBranch)
+}
+
+// Classification: fails when a value is pasted into a run script, by init (`@@key@@`) or by
+// Actions (`${{ }}`): a default branch with a quote, such as release'candidate, then breaks the
+// shell. The values reach the scripts only through env.
+func TestSecretScanWorkflowRunScriptsTakeNoPastedValues(t *testing.T) {
+	raw := readPack(t, secretScanWorkflow)
+	var lane secretScanLane
+	if err := yaml.Unmarshal([]byte(raw), &lane); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range lane.Jobs["gitleaks"].Steps {
+		wantNone(t, s.Run, "@@", "${{")
+	}
 }
 
 // runStand runs the `stand` step with bash -e in dir and returns the GITHUB_OUTPUT text.
@@ -198,7 +212,7 @@ func pushRange(t *testing.T, originBranch, refName, before string) (string, erro
 	c := exec.Command(bash, "-e", "-c", secretScanStepNamed(t, "scan the commits of this push").Run)
 	c.Dir = dir
 	c.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "HOME=" + dir,
-		"BEFORE=" + before, "AFTER=" + after, "REF_NAME=" + refName}
+		"BEFORE=" + before, "AFTER=" + after, "REF_NAME=" + refName, "DEFAULT_BRANCH=" + secretScanDefaultBranch}
 	_, err := c.CombinedOutput()
 	got, _ := os.ReadFile(calls)
 	return strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(string(got), after, "<after>"), first, "<first>")), err
