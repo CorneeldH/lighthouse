@@ -78,5 +78,6 @@ func TestBashQuotingExperiment(t *testing.T) {
 	variant("raw-go-escaping", nil, "bash", `-c "\"$X\"/y"`)
 	variant("raw-single-quotes", nil, "bash", `-c '"$X"/y'`)
 	variant("raw-doubled-quotes", nil, "bash", `-c """$X""/y"`)
+	variant("raw-abs-path-argv0", nil, realBash, `-c "\"$X\"/y"`)
 	variant("raw-eval-env", nil, "bash", `-c 'eval "$CMD"'`)
 }
