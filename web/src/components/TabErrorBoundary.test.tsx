@@ -60,6 +60,15 @@ describe('TabErrorBoundary', () => {
     expect(screen.getByRole('alert')).toBeTruthy()
   })
 
+  it('shows a fallback message when the thrown value cannot be stringified', () => {
+    render(
+      <TabErrorBoundary>
+        <Thrower value={Object.create(null)} />
+      </TabErrorBoundary>,
+    )
+    expect(screen.getByRole('alert').textContent).toContain('Unknown error')
+  })
+
   it('retries after remount', () => {
     const { rerender } = render(
       <TabErrorBoundary key="a">
