@@ -121,3 +121,23 @@ func TestTemplateCarriesMarkers(t *testing.T) {
 		t.Fatal("Has(Upsert(template)) = false")
 	}
 }
+
+// Red when a begin marker without its end marker makes Remove or Upsert drop the rest of the hook.
+func TestUnterminatedBlockKeepsRest(t *testing.T) {
+	for name, begin := range map[string]string{"new": BlockBegin, "legacy": "# >>> lighthouse secret scan (tools/hooks/install.sh) >>>"} {
+		current := "#!/bin/sh\n" + begin + "\necho half\n# Entire CLI hooks\nentire hooks git pre-push \"$1\"\n"
+		if got := Remove(current); got != current {
+			t.Errorf("%s: Remove =\n%q\nwant it unchanged", name, got)
+		}
+		got := Upsert(current, testBlock)
+		if want := "#!/bin/sh\n" + testBlock + current[len("#!/bin/sh\n"):]; got != want {
+			t.Errorf("%s: Upsert =\n%q\nwant\n%q", name, got, want)
+		}
+		if again := Upsert(got, testBlock); again != got {
+			t.Errorf("%s: second Upsert =\n%q\nwant\n%q", name, again, got)
+		}
+		if Has(current) {
+			t.Errorf("%s: Has(unterminated) = true", name)
+		}
+	}
+}

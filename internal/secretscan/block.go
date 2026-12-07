@@ -53,43 +53,48 @@ func Upsert(current, block string) string {
 	return shebang + block + body
 }
 
-// Remove returns current without the block between the new or the legacy markers; every other line stays as it is.
+// Remove returns current without each block between the new or the legacy markers; every other line stays as it is.
+// A begin marker whose end marker never follows is no block: its lines stay, so a truncated hook loses nothing.
 func Remove(current string) string {
-	var out strings.Builder
-	skipUntil := ""
+	out, _ := strip(current)
+	return out
+}
+
+// Has reports whether current holds a complete block with the new markers; the legacy block does not count.
+func Has(current string) bool {
+	_, found := strip(current)
+	return found[BlockBegin]
+}
+
+// HasLegacy reports whether current holds a complete block of tools/hooks/install.sh.
+func HasLegacy(current string) bool {
+	_, found := strip(current)
+	return found[legacyBegin]
+}
+
+// strip removes every complete block from current and reports which begin markers opened one.
+func strip(current string) (string, map[string]bool) {
+	ends := map[string]string{BlockBegin: BlockEnd, legacyBegin: legacyEnd}
+	found := map[string]bool{}
+	var out, held strings.Builder
+	begin := ""
 	for _, line := range strings.SplitAfter(current, "\n") {
 		bare := strings.TrimRight(line, "\r\n")
 		switch {
-		case skipUntil != "":
-			if bare == skipUntil {
-				skipUntil = ""
+		case begin != "":
+			held.WriteString(line)
+			if bare == ends[begin] {
+				found[begin] = true
+				begin = ""
+				held.Reset()
 			}
-		case bare == BlockBegin:
-			skipUntil = BlockEnd
-		case bare == legacyBegin:
-			skipUntil = legacyEnd
+		case ends[bare] != "":
+			begin = bare
+			held.WriteString(line)
 		default:
 			out.WriteString(line)
 		}
 	}
-	return out.String()
-}
-
-// Has reports whether current holds the block with the new markers; the legacy block does not count.
-func Has(current string) bool {
-	return hasLine(current, BlockBegin)
-}
-
-// HasLegacy reports whether current holds the block of tools/hooks/install.sh.
-func HasLegacy(current string) bool {
-	return hasLine(current, legacyBegin)
-}
-
-func hasLine(s, want string) bool {
-	for _, line := range strings.Split(s, "\n") {
-		if strings.TrimRight(line, "\r") == want {
-			return true
-		}
-	}
-	return false
+	out.WriteString(held.String())
+	return out.String(), found
 }

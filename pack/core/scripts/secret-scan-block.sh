@@ -20,7 +20,11 @@ _lh_refs="$(mktemp)" || {
   exit 1
 }
 trap 'rm -f "$_lh_refs"' EXIT
-cat > "$_lh_refs"
+trap 'rm -f "$_lh_refs"; exit 1' INT TERM HUP
+if ! cat > "$_lh_refs"; then
+  printf '%s\n' "pre-push: COULD NOT CHECK — the ref lines could not be saved to $_lh_refs" >&2
+  exit 1
+fi
 _lh_rc=0
 "$_lh_bin" secret-scan pre-push "$@" < "$_lh_refs" || _lh_rc=$?
 case "$_lh_rc" in
@@ -33,5 +37,5 @@ case "$_lh_rc" in
 esac
 exec < "$_lh_refs"
 rm -f "$_lh_refs"
-trap - EXIT
+trap - EXIT INT TERM HUP
 # <<< lighthouse secret-scan <<<
