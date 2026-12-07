@@ -43,96 +43,102 @@ func splitCells(line string) []string {
 	return append(cells, strings.TrimSpace(line[start:]))
 }
 
+// shellKPIRepo is a repository with the shell pack installed and committed, and its KPI rows from
+// the installed skill, not from pack/.
+func shellKPIRepo(t *testing.T, bin string) (string, [][2]string) {
+	t.Helper()
+	repo := shellRepo(t, bin)
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-qm", "install")
+	skill, err := os.ReadFile(filepath.Join(repo, ".claude", "skills", "lighthouse-shell-standard", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo, kpiRows(t, string(skill))
+}
+
+// shellKPIRun runs one KPI command in repo and returns its rc; shellcheck is the pinned one when
+// wanted, LIGHTHOUSE_TOML when toml is not empty.
+func shellKPIRun(t *testing.T, bin, repo, command string, shellcheck bool, toml string) int {
+	t.Helper()
+	env := append(hookEnv(bin), gitEnv...)
+	env = overrideEnv(env, "SHELLCHECK_BIN=", "LIGHTHOUSE_REPO_ROOT="+repo)
+	if shellcheck {
+		env = overrideEnv(env, "SHELLCHECK_BIN="+pinnedShellcheck(t))
+	}
+	if toml != "" {
+		env = overrideEnv(env, "LIGHTHOUSE_TOML="+toml)
+	}
+	code, _, _ := runIn(t, repo, env, "bash", "-c", command)
+	return code
+}
+
+// shellKPICommandsRun runs each KPI command in a repo with the shell pack installed and meets
+// its target there: a KPI row nobody can run measures nothing.
+func shellKPICommandsRun(t *testing.T, bin string) {
+	skipOnWindows(t, "shellcheck has no MINGW release, so the pinned shellcheck cannot be fetched")
+	repo, rows := shellKPIRepo(t, bin)
+	if len(rows) < 3 {
+		t.Fatalf("%d KPI rows, want at least 3: %v", len(rows), rows)
+	}
+	for _, row := range rows {
+		m := regexp.MustCompile(`^rc (\d)$`).FindStringSubmatch(row[1])
+		if m == nil {
+			t.Fatalf("target %q is not `rc N`", row[1])
+		}
+		want, _ := strconv.Atoi(m[1])
+		if got := shellKPIRun(t, bin, repo, row[0], true, ""); got != want {
+			t.Errorf("%s: rc %d, want %d", row[0], got, want)
+		}
+	}
+}
+
+// shellKPIRowsGoRed checks that each row misses its target once the thing it measures is broken.
+func shellKPIRowsGoRed(t *testing.T, bin string) {
+	skipOnWindows(t, "shellcheck has no MINGW release, so the pinned shellcheck cannot be fetched")
+	repo, rows := shellKPIRepo(t, bin)
+	if len(rows) != 3 {
+		t.Fatalf("%d KPI rows, want 3: %v", len(rows), rows)
+	}
+	strict, allShell, ignored := rows[0][0], rows[1][0], rows[2][0]
+	writeFile(t, repo, ".claude/hooks/style.sh", styleOnlySh)
+	if got := shellKPIRun(t, bin, repo, strict, true, ""); got == 0 {
+		t.Error("the strict row stays green on a style finding in .claude/hooks")
+	}
+	writeFile(t, repo, "tools/warn.bash", brokenSh)
+	if got := shellKPIRun(t, bin, repo, allShell, true, ""); got == 0 {
+		t.Error("the all-shell row stays green on a warning in a .bash file")
+	}
+	writeFile(t, repo, ".gitignore", "lib/\n")
+	writeFile(t, repo, ".claude/hooks/lib/a.bash", "#!/bin/bash\n")
+	if got := shellKPIRun(t, bin, repo, ignored, true, ""); got == 1 {
+		t.Error("the gitignore row stays rc 1 (green) with a gate script outside git")
+	}
+}
+
+func shellKPIGitignoreRowNotGreenOnBrokenConfig(t *testing.T, bin string) {
+	repo, rows := shellKPIRepo(t, bin)
+	toml := tomlFile(t, "[shell]\nstrict_dirs = \".claude/hooks\"\n")
+	if got := shellKPIRun(t, bin, repo, rows[2][0], false, toml); got == 1 {
+		t.Error("the gitignore row is rc 1 (green) on a config it cannot read")
+	}
+}
+
+func shellKPIGitignoreRowHandlesASpace(t *testing.T, bin string) {
+	repo, rows := shellKPIRepo(t, bin)
+	toml := tomlFile(t, "[shell]\nstrict_dirs = [\"my hooks\"]\n")
+	writeFile(t, repo, ".gitignore", "lib/\n")
+	writeFile(t, repo, "my hooks/lib/a.sh", "#!/bin/bash\n")
+	if got := shellKPIRun(t, bin, repo, rows[2][0], false, toml); got != 0 {
+		t.Errorf("the gitignore row: rc %d, want 0 for a directory name with a space", got)
+	}
+}
+
 func TestShellKPI(t *testing.T) {
 	bin := buildLighthouse(t)
 
-	// newRepo is a repository with the shell pack installed and committed, and its KPI rows from
-	// the installed skill, not from pack/.
-	newRepo := func(t *testing.T) (string, [][2]string) {
-		t.Helper()
-		repo := shellRepo(t, bin)
-		git(t, repo, "add", "-A")
-		git(t, repo, "commit", "-qm", "install")
-		skill, err := os.ReadFile(filepath.Join(repo, ".claude", "skills", "lighthouse-shell-standard", "SKILL.md"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return repo, kpiRows(t, string(skill))
-	}
-	// kpi runs one KPI command in repo and returns its rc; shellcheck is the pinned one when
-	// wanted, LIGHTHOUSE_TOML when toml is not empty.
-	kpi := func(t *testing.T, repo, command string, shellcheck bool, toml string) int {
-		t.Helper()
-		env := append(hookEnv(bin), gitEnv...)
-		env = overrideEnv(env, "SHELLCHECK_BIN=", "LIGHTHOUSE_REPO_ROOT="+repo)
-		if shellcheck {
-			env = overrideEnv(env, "SHELLCHECK_BIN="+pinnedShellcheck(t))
-		}
-		if toml != "" {
-			env = overrideEnv(env, "LIGHTHOUSE_TOML="+toml)
-		}
-		code, _, _ := runIn(t, repo, env, "bash", "-c", command)
-		return code
-	}
-
-	t.Run("commands_run", func(t *testing.T) {
-		skipOnWindows(t, "shellcheck has no MINGW release, so the pinned shellcheck cannot be fetched")
-		// Each KPI command runs in a repo with the shell pack installed and meets its target
-		// there: a KPI row nobody can run measures nothing.
-		repo, rows := newRepo(t)
-		if len(rows) < 3 {
-			t.Fatalf("%d KPI rows, want at least 3: %v", len(rows), rows)
-		}
-		for _, row := range rows {
-			m := regexp.MustCompile(`^rc (\d)$`).FindStringSubmatch(row[1])
-			if m == nil {
-				t.Fatalf("target %q is not `rc N`", row[1])
-			}
-			want, _ := strconv.Atoi(m[1])
-			if got := kpi(t, repo, row[0], true, ""); got != want {
-				t.Errorf("%s: rc %d, want %d", row[0], got, want)
-			}
-		}
-	})
-
-	t.Run("rows_go_red", func(t *testing.T) {
-		skipOnWindows(t, "shellcheck has no MINGW release, so the pinned shellcheck cannot be fetched")
-		// Each row misses its target once the thing it measures is broken.
-		repo, rows := newRepo(t)
-		if len(rows) != 3 {
-			t.Fatalf("%d KPI rows, want 3: %v", len(rows), rows)
-		}
-		strict, allShell, ignored := rows[0][0], rows[1][0], rows[2][0]
-		writeFile(t, repo, ".claude/hooks/style.sh", styleOnlySh)
-		if got := kpi(t, repo, strict, true, ""); got == 0 {
-			t.Error("the strict row stays green on a style finding in .claude/hooks")
-		}
-		writeFile(t, repo, "tools/warn.bash", brokenSh)
-		if got := kpi(t, repo, allShell, true, ""); got == 0 {
-			t.Error("the all-shell row stays green on a warning in a .bash file")
-		}
-		writeFile(t, repo, ".gitignore", "lib/\n")
-		writeFile(t, repo, ".claude/hooks/lib/a.bash", "#!/bin/bash\n")
-		if got := kpi(t, repo, ignored, true, ""); got == 1 {
-			t.Error("the gitignore row stays rc 1 (green) with a gate script outside git")
-		}
-	})
-
-	t.Run("gitignore_row_is_not_green_on_broken_config", func(t *testing.T) {
-		repo, rows := newRepo(t)
-		toml := tomlFile(t, "[shell]\nstrict_dirs = \".claude/hooks\"\n")
-		if got := kpi(t, repo, rows[2][0], false, toml); got == 1 {
-			t.Error("the gitignore row is rc 1 (green) on a config it cannot read")
-		}
-	})
-
-	t.Run("gitignore_row_handles_a_space", func(t *testing.T) {
-		repo, rows := newRepo(t)
-		toml := tomlFile(t, "[shell]\nstrict_dirs = [\"my hooks\"]\n")
-		writeFile(t, repo, ".gitignore", "lib/\n")
-		writeFile(t, repo, "my hooks/lib/a.sh", "#!/bin/bash\n")
-		if got := kpi(t, repo, rows[2][0], false, toml); got != 0 {
-			t.Errorf("the gitignore row: rc %d, want 0 for a directory name with a space", got)
-		}
-	})
+	t.Run("commands_run", func(t *testing.T) { shellKPICommandsRun(t, bin) })
+	t.Run("rows_go_red", func(t *testing.T) { shellKPIRowsGoRed(t, bin) })
+	t.Run("gitignore_row_is_not_green_on_broken_config", func(t *testing.T) { shellKPIGitignoreRowNotGreenOnBrokenConfig(t, bin) })
+	t.Run("gitignore_row_handles_a_space", func(t *testing.T) { shellKPIGitignoreRowHandlesASpace(t, bin) })
 }
