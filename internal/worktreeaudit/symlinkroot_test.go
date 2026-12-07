@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/procrun"
 )
 
@@ -51,7 +52,7 @@ func TestCollectResolvesASymlinkedRoot(t *testing.T) {
 	env := Env{
 		Run: procrun.Exec(GitTimeout),
 		Config: func() (*config.Config, error) {
-			return config.Parse([]byte("[worktree]\nroot = \""+filepath.ToSlash(linkRoot)+"\"\n"), "lighthouse.toml")
+			return config.Parse([]byte("[worktree]\nroot = "+fixturesetup.JSONString(filepath.ToSlash(linkRoot))+"\n"), "lighthouse.toml")
 		},
 		Alive:  func(int) *bool { return ptr(false) },
 		Home:   t.TempDir(),

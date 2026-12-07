@@ -101,3 +101,58 @@ func TestObjectSetDeleteKeys(t *testing.T) {
 		t.Fatal("b still there")
 	}
 }
+
+func TestParseEdges(t *testing.T) {
+	cases := []struct {
+		in      string
+		wantErr string
+		wantOut string
+	}{
+		{in: ``, wantErr: "unexpected end of JSON input"},
+		{in: `   `, wantErr: "unexpected end of JSON input"},
+		{in: `{`, wantErr: "EOF"},
+		{in: `[`, wantErr: "EOF"},
+		{in: `{"a"`, wantErr: "unexpected end of JSON input"},
+		{in: `{"a":`, wantErr: "unexpected end of JSON input"},
+		{in: `{"a":1`, wantErr: "EOF"},
+		{in: `[1,`, wantErr: "unexpected end of JSON input"},
+		{in: `[1`, wantErr: "EOF"},
+		{in: `{1:2}`, wantErr: "invalid character '1'"},
+		{in: `{"a":1,"b":2,"a":3}`, wantErr: `duplicate key "a" at offset 16`},
+		{in: `{"a":{"b":1,"b":2}}`, wantErr: `duplicate key "b" at offset 15`},
+		{in: `[{"a":1,"a":2}]`, wantErr: `duplicate key "a" at offset 11`},
+		{in: `}`, wantErr: "invalid character '}' looking for beginning of value"},
+		{in: `]`, wantErr: "invalid character ']' looking for beginning of value"},
+		{in: `{"a":}`, wantErr: "invalid character '}' looking for beginning of value"},
+		{in: `[}`, wantErr: "invalid character '}' looking for beginning of value"},
+		{in: `{"a":[1,}`, wantErr: "invalid character '}' looking for beginning of value"},
+		{in: `{"a":1,,}`, wantErr: "invalid character ',' looking for beginning of object key string"},
+		{in: `[1 2]`, wantErr: "invalid character '2' after array element"},
+		{in: `[1,2] x`, wantErr: "unexpected data after the JSON value at offset 6"},
+		{in: `tru`, wantErr: "unexpected EOF"},
+		{in: `"s"`, wantOut: "\"s\"\n"},
+		{in: `12`, wantOut: "12\n"},
+		{in: `null`, wantOut: "null\n"},
+		{in: `[]`, wantOut: "[]\n"},
+		{in: `{"b":[],"a":{},"":1}`, wantOut: "{\n  \"b\": [],\n  \"a\": {},\n  \"\": 1\n}\n"},
+		{in: `[{"z":1,"a":2},{"z":3,"a":4}]`, wantOut: "[\n  {\n    \"z\": 1,\n    \"a\": 2\n  },\n  {\n    \"z\": 3,\n    \"a\": 4\n  }\n]\n"},
+		{in: `{"a":{"x":1},"b":{"x":2}}`, wantOut: "{\n  \"a\": {\n    \"x\": 1\n  },\n  \"b\": {\n    \"x\": 2\n  }\n}\n"},
+	}
+	for _, c := range cases {
+		v, err := Parse([]byte(c.in))
+		if c.wantErr != "" {
+			if err == nil || err.Error() != c.wantErr {
+				t.Errorf("Parse(%q) error = %v, want %q", c.in, err, c.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("Parse(%q): %v", c.in, err)
+			continue
+		}
+		out, err := Marshal(v)
+		if err != nil || string(out) != c.wantOut {
+			t.Errorf("Marshal(Parse(%q)) = %q, %v; want %q", c.in, out, err, c.wantOut)
+		}
+	}
+}

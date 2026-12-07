@@ -61,46 +61,13 @@ func BuildPlan(ctx context.Context, f forge.Forge, old OldNames, l repoconfig.La
 		creates = append(creates, Step{Kind: KindCreateLabel, Add: []string{l.NeedsMind}})
 	}
 	for _, is := range pl.Issues {
-		labels := slices.Clone(is.Labels)
-		var remove []string
-		for _, n := range oldNames {
-			if slices.Contains(labels, n) {
-				remove = append(remove, n)
-			}
-		}
-		if len(remove) > 0 {
-			var add []string
-			if (slices.Contains(labels, old.Shaping) || slices.Contains(labels, old.Decision)) && !slices.Contains(labels, l.NeedsMind) {
-				add = append(add, l.NeedsMind)
-			}
-			if slices.Contains(labels, old.Testing) && !slices.Contains(labels, l.NeedsHands) {
-				add = append(add, l.NeedsHands)
-			}
-			relabels = append(relabels, Step{Kind: KindRelabel, Issue: is.Number, Add: add, Remove: remove})
-			labels = slices.DeleteFunc(labels, func(s string) bool { return slices.Contains(remove, s) })
-			labels = append(labels, add...)
-		}
-		open := hasOpenBlocker(is.BlockedBy)
-		if slices.Contains(labels, l.NeedsMind) && open && !slices.Contains(labels, l.BlockedIssue) {
-			// blocked_issue beats blocked_external, as in issuestate.SetLabel.
-			var rm []string
-			if l.BlockedExternal != "" && l.BlockedExternal != l.BlockedIssue && slices.Contains(labels, l.BlockedExternal) {
-				rm = []string{l.BlockedExternal}
-			}
-			blocks = append(blocks, Step{Kind: KindBlock, Issue: is.Number, Add: []string{l.BlockedIssue}, Remove: rm})
-			labels = append(slices.DeleteFunc(labels, func(s string) bool { return slices.Contains(rm, s) }), l.BlockedIssue)
-		}
-		blocked := open || slices.Contains(labels, l.BlockedIssue) || slices.Contains(labels, l.BlockedExternal)
-		if !blocked || !board {
-			continue
-		}
-		st, err := stuckInProgress(ctx, f, is.Number, runs)
+		ip, err := planIssue(ctx, f, is, oldNames, old, l, runs, board)
 		if err != nil {
 			return nil, err
 		}
-		if st {
-			statuses = append(statuses, Step{Kind: KindStatus, Issue: is.Number, Status: statusTodo})
-		}
+		relabels = appendStep(relabels, ip.relabel)
+		blocks = appendStep(blocks, ip.block)
+		statuses = appendStep(statuses, ip.status)
 	}
 	for _, n := range oldNames {
 		if slices.Contains(existing, n) && n != l.NeedsMind && n != l.NeedsHands {
@@ -112,6 +79,76 @@ func BuildPlan(ctx context.Context, f forge.Forge, old OldNames, l repoconfig.La
 		out = append(out, g...)
 	}
 	return out, nil
+}
+
+// issuePlan holds the steps one issue needs, each nil when it needs none.
+type issuePlan struct{ relabel, block, status *Step }
+
+func appendStep(steps []Step, s *Step) []Step {
+	if s == nil {
+		return steps
+	}
+	return append(steps, *s)
+}
+
+// planIssue plans the steps of one issue. The labels a relabel or block step changes carry on
+// into the later decisions for that issue.
+func planIssue(ctx context.Context, f forge.Forge, is forge.PlanIssue, oldNames []string, old OldNames, l repoconfig.Labels, runs RunLookup, board bool) (issuePlan, error) {
+	var ip issuePlan
+	labels := slices.Clone(is.Labels)
+	ip.relabel, labels = relabelStep(is.Number, labels, oldNames, old, l)
+	open := hasOpenBlocker(is.BlockedBy)
+	ip.block, labels = blockStep(is.Number, labels, open, l)
+	blocked := open || slices.Contains(labels, l.BlockedIssue) || slices.Contains(labels, l.BlockedExternal)
+	if !blocked || !board {
+		return ip, nil
+	}
+	stuck, err := stuckInProgress(ctx, f, is.Number, runs)
+	if err != nil {
+		return ip, err
+	}
+	if stuck {
+		ip.status = &Step{Kind: KindStatus, Issue: is.Number, Status: statusTodo}
+	}
+	return ip, nil
+}
+
+// relabelStep returns the step that swaps the old labels of an issue for the new ones, nil when
+// the issue holds no old label, and the labels the issue has afterwards.
+func relabelStep(n int, labels, oldNames []string, old OldNames, l repoconfig.Labels) (*Step, []string) {
+	var remove []string
+	for _, name := range oldNames {
+		if slices.Contains(labels, name) {
+			remove = append(remove, name)
+		}
+	}
+	if len(remove) == 0 {
+		return nil, labels
+	}
+	var add []string
+	if (slices.Contains(labels, old.Shaping) || slices.Contains(labels, old.Decision)) && !slices.Contains(labels, l.NeedsMind) {
+		add = append(add, l.NeedsMind)
+	}
+	if slices.Contains(labels, old.Testing) && !slices.Contains(labels, l.NeedsHands) {
+		add = append(add, l.NeedsHands)
+	}
+	labels = slices.DeleteFunc(labels, func(s string) bool { return slices.Contains(remove, s) })
+	return &Step{Kind: KindRelabel, Issue: n, Add: add, Remove: remove}, append(labels, add...)
+}
+
+// blockStep returns the step that puts blocked_issue on an issue that needs a mind and has an
+// open blocker, nil when it needs none, and the labels the issue has afterwards.
+func blockStep(n int, labels []string, open bool, l repoconfig.Labels) (*Step, []string) {
+	if !slices.Contains(labels, l.NeedsMind) || !open || slices.Contains(labels, l.BlockedIssue) {
+		return nil, labels
+	}
+	// blocked_issue beats blocked_external, as in issuestate.SetLabel.
+	var rm []string
+	if l.BlockedExternal != "" && l.BlockedExternal != l.BlockedIssue && slices.Contains(labels, l.BlockedExternal) {
+		rm = []string{l.BlockedExternal}
+	}
+	labels = append(slices.DeleteFunc(labels, func(s string) bool { return slices.Contains(rm, s) }), l.BlockedIssue)
+	return &Step{Kind: KindBlock, Issue: n, Add: []string{l.BlockedIssue}, Remove: rm}, labels
 }
 
 // stuckInProgress is true for a blocked issue on the board with Status In progress and no

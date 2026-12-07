@@ -58,3 +58,64 @@ func TestWriteTargets(t *testing.T) {
 		})
 	}
 }
+
+func TestTokenize(t *testing.T) {
+	w := func(s string) token { return token{tokWord, s} }
+	sep := func(s string) token { return token{tokSep, s} }
+	rd := func(s string) token { return token{tokRedirect, s} }
+	tests := []struct {
+		name string
+		in   string
+		want []token
+	}{
+		{"empty", "", nil},
+		{"only blanks", " \t\r ", nil},
+		{"empty quotes are a word", `''`, []token{w("")}},
+		{"empty double quotes between words", `a "" b`, []token{w("a"), w(""), w("b")}},
+		{"unterminated single quote", `echo 'abc`, []token{w("echo"), w("abc")}},
+		{"unterminated double quote", `echo "a b`, []token{w("echo"), w("a b")}},
+		{"lone quote", `'`, []token{w("")}},
+		{"quote glued to word", `a"b c"d`, []token{w("ab cd")}},
+		{"other quote inside quote", `"it's"`, []token{w("it's")}},
+		{"quoted separators and redirect", `'a;b|c&d>e'`, []token{w("a;b|c&d>e")}},
+		{"newline separator", "a\nb", []token{w("a"), sep("\n"), w("b")}},
+		{"semicolon", "a;b", []token{w("a"), sep(";"), w("b")}},
+		{"single pipe", "a|b", []token{w("a"), sep("|"), w("b")}},
+		{"double pipe is one separator", "a||b", []token{w("a"), sep("|"), w("b")}},
+		{"semicolon before pipe stays two separators", "a;|b", []token{w("a"), sep(";"), sep("|"), w("b")}},
+		{"pipe at end", "a|", []token{w("a"), sep("|")}},
+		{"and and", "a&&b", []token{w("a"), sep("&"), w("b")}},
+		{"single ampersand", "a & b", []token{w("a"), sep("&"), w("b")}},
+		{"ampersand at end", "a&", []token{w("a"), sep("&")}},
+		{"ampersand alone", "&", []token{sep("&")}},
+		{"both redirect", "&>f", []token{rd("&>"), w("f")}},
+		{"both redirect append", "&>>f", []token{rd("&>>"), w("f")}},
+		{"both redirect after word is background", "a&>f", []token{w("a"), sep("&"), rd(">"), w("f")}},
+		{"both redirect after quoted empty word", `''&>f`, []token{w(""), sep("&"), rd(">"), w("f")}},
+		{"both redirect after blank", "a &>f", []token{w("a"), rd("&>"), w("f")}},
+		{"redirect", "a>f", []token{w("a"), rd(">"), w("f")}},
+		{"append", "a>>f", []token{w("a"), rd(">>"), w("f")}},
+		{"redirect at end", "a>", []token{w("a"), rd(">")}},
+		{"stderr redirect", "a 2>f", []token{w("a"), rd("2>"), w("f")}},
+		{"stderr append", "a 2>>f", []token{w("a"), rd("2>>"), w("f")}},
+		{"stderr redirect glued to word", "a2>f", []token{w("a2"), rd(">"), w("f")}},
+		{"quoted two is not a descriptor", `"2">f`, []token{w("2"), rd(">"), w("f")}},
+		{"two glued to other digit", "22>f", []token{w("22"), rd(">"), w("f")}},
+		{"descriptor duplication", "a 2>&1", []token{w("a"), rd("2>"), w("&1")}},
+		{"redirect then ampersand word", "a >&2", []token{w("a"), rd(">"), w("&2")}},
+		{"append then ampersand word", "a >>&2", []token{w("a"), rd(">>"), w("&2")}},
+		{"carriage return separates words", "a\rb", []token{w("a"), w("b")}},
+		{"trailing word is flushed", "a b", []token{w("a"), w("b")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tokenize(tt.in)
+			if len(got) == 0 && len(tt.want) == 0 {
+				return
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("tokenize(%q) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}

@@ -13,7 +13,7 @@
   "properties": {
     "review_markdown": {
       "type": "string",
-      "description": "Write this FIRST and in full: the complete free-form verification in the markdown format given in the prompt. Reason here without any structural constraint. Every field below is a restructuring of what you wrote here, never a substitute for it."
+      "description": "Write this FIRST and in full: the complete verification report in the markdown format given in the prompt, without any structural constraint. Every field below is a restructuring of this report, never a substitute for it."
     },
     "status": {
       "type": "string",

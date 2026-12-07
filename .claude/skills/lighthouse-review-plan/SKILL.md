@@ -265,8 +265,8 @@ round is by assignment, not a failure. Change no model or harness by yourself.
    findings and the severity split (the `ok | reviewer: …` line). That count next to the A/B
    table betrays which letter Codex is. Read only the exit code, never `round-1.codex.log`.
 2. **Opus**: the subagent from *Opus dispatch*, with `OUT` = `<ATTEMPT>/round-1.fallback.json`.
-   The prompt asks it to return only `DONE <path> model=<exact model ID from your own system
-   prompt>`: no findings, no count. `model: "opus"` is an alias. So take the reported ID over as
+   The prompt asks it to return only `DONE <path> model=<your exact model ID>`: no
+   findings, no count. `model: "opus"` is an alias. So take the reported ID over as
    `--shadow-model` (step 9) and never fill it in yourself. Run no jq table for this dispatch
    and put no banner before `blind`: the jq table from *Opus dispatch* reads the raw file, and
    then deciding is no longer blind. `blind` makes the table.

@@ -271,6 +271,10 @@ en = "The workflow pusher found this step red. Repair it in the worktree, commit
 nl = "Geen roborev-review dekt deze SHA (een skip, of geen record). Draai V2b van `/lighthouse-write-pr` op de workflow-route (`lighthouse roborev-gate gate --push`) tot het push-record `done` is; schrijf pas daarna de nieuwe handoff."
 en = "No roborev review covers this SHA (a skip, or no record). Run V2b of `/lighthouse-write-pr` on the workflow route (`lighthouse roborev-gate gate --push`) until the push record is `done`; only then write the new handoff."
 
+[prompt_pusher_repair_carry]
+nl = "Neem in die nieuwe handoff deze velden letterlijk over van de Herstel:"
+en = "Copy these fields literally from the Repair into that new handoff:"
+
 [question_push_step]
 nl = "Rode stap"
 en = "Red step"

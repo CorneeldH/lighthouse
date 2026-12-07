@@ -1286,6 +1286,21 @@ func TestMigrate0020(t *testing.T) {
 	if err := migrate(ctx, db, embeddedUpTo(t, upTo18...)); err != nil {
 		t.Fatalf("migrate to 18: %v", err)
 	}
+	seedRun41At18(t, db)
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'investigate'`); err == nil {
+		t.Fatal("version 18 accepted trigger investigate")
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(append([]string{}, upTo18...), "0019_review_links.sql", "0020_runs_investigate.sql")...)); err != nil {
+		t.Fatalf("migrate to 20: %v", err)
+	}
+	assertRun41Survived(t, db)
+	assertForeignKeysAndIndexes0020(t, db)
+	assertRunsConstraints0020(t, db)
+}
+
+// seedRun41At18 inserts a trajectory, run 41 and one child row in setups and usage.
+func seedRun41At18(t *testing.T, db *sql.DB) {
+	t.Helper()
 	for _, q := range []string{
 		`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't0')`,
 		`INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, command, started_at, pushed_sha, trajectory_id, assignment)
@@ -1297,12 +1312,11 @@ func TestMigrate0020(t *testing.T) {
 			t.Fatalf("insert at v18: %v", err)
 		}
 	}
-	if _, err := db.Exec(`UPDATE runs SET trigger = 'investigate'`); err == nil {
-		t.Fatal("version 18 accepted trigger investigate")
-	}
-	if err := migrate(ctx, db, embeddedUpTo(t, append(append([]string{}, upTo18...), "0019_review_links.sql", "0020_runs_investigate.sql")...)); err != nil {
-		t.Fatalf("migrate to 20: %v", err)
-	}
+}
+
+// assertRun41Survived checks the run columns and the child rows after the rebuild.
+func assertRun41Survived(t *testing.T, db *sql.DB) {
+	t.Helper()
 	var pushed, assignment string
 	var trajectory int
 	if err := db.QueryRow(`SELECT pushed_sha, trajectory_id, assignment FROM runs WHERE id = 41`).Scan(&pushed, &trajectory, &assignment); err != nil {
@@ -1315,6 +1329,11 @@ func TestMigrate0020(t *testing.T) {
 	if err := db.QueryRow(`SELECT (SELECT count(*) FROM setups WHERE run_id = 41), (SELECT count(*) FROM usage WHERE run_id = 41)`).Scan(&setups, &usage); err != nil || setups != 1 || usage != 1 {
 		t.Errorf("setups/usage of run 41 = %d/%d, %v; want 1/1", setups, usage, err)
 	}
+}
+
+// assertForeignKeysAndIndexes0020 checks that no foreign key is violated and the four indexes of runs are back.
+func assertForeignKeysAndIndexes0020(t *testing.T, db *sql.DB) {
+	t.Helper()
 	rows, err := db.Query(`PRAGMA foreign_key_check`)
 	if err != nil {
 		t.Fatal(err)
@@ -1329,6 +1348,11 @@ func TestMigrate0020(t *testing.T) {
 			t.Errorf("index %s missing after 0020 (%d, %v)", name, n, err)
 		}
 	}
+}
+
+// assertRunsConstraints0020 checks the widened trigger CHECK, the measure columns and the enforced foreign keys.
+func assertRunsConstraints0020(t *testing.T, db *sql.DB) {
+	t.Helper()
 	if _, err := db.Exec(`UPDATE runs SET trigger = 'investigate', measure_dirty = 1, measure_unpushed = 0, measure_remote_sha = 'x' WHERE id = 41`); err != nil {
 		t.Errorf("investigate row with measure columns: %v", err)
 	}

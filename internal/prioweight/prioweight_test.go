@@ -102,3 +102,69 @@ func TestComputeMilestoneWithoutRank(t *testing.T) {
 		t.Errorf("Compute = %v, want all 0", got)
 	}
 }
+
+func TestComputeShapes(t *testing.T) {
+	factors := map[int]int{1: 1, 2: 2, 3: 4, 4: 8, 5: 16}
+	tests := []struct {
+		name   string
+		issues []Issue
+		want   map[int]int
+	}{
+		{"empty", nil, map[int]int{}},
+		{"no milestone", []Issue{{Number: 1}, {Number: 2, BlockedBy: []int{1}}}, map[int]int{1: 0, 2: 0}},
+		{"duplicate blocker counts once", []Issue{
+			{Number: 1, Milestone: 1},
+			{Number: 2, Milestone: 2, BlockedBy: []int{1, 1}},
+		}, map[int]int{1: 3, 2: 2}},
+		{"chain of four doubles per step", []Issue{
+			{Number: 1, Milestone: 1},
+			{Number: 2, Milestone: 2, BlockedBy: []int{1}},
+			{Number: 3, Milestone: 3, BlockedBy: []int{2}},
+			{Number: 4, Milestone: 4, BlockedBy: []int{3}},
+		}, map[int]int{1: 43, 2: 22, 3: 12, 4: 8}},
+		{"diamond takes the longest path", []Issue{
+			{Number: 1, Milestone: 1},
+			{Number: 2, Milestone: 2, BlockedBy: []int{1}},
+			{Number: 3, Milestone: 3, BlockedBy: []int{2}},
+			{Number: 4, Milestone: 4, BlockedBy: []int{1, 3}},
+		}, map[int]int{1: 43, 2: 22, 3: 12, 4: 8}},
+		{"unknown blocker on a later issue", []Issue{
+			{Number: 1, Milestone: 1},
+			{Number: 2, Milestone: 2, BlockedBy: []int{99}},
+		}, map[int]int{1: 1, 2: 2}},
+		{"paths of unequal length reconverge", []Issue{
+			{Number: 1, Milestone: 1},
+			{Number: 2, Milestone: 2, BlockedBy: []int{1}},
+			{Number: 3, Milestone: 3, BlockedBy: []int{1, 2}},
+			{Number: 4, Milestone: 4, BlockedBy: []int{3}},
+		}, map[int]int{1: 43, 2: 22, 3: 12, 4: 8}},
+		{"cycle with a waiter", []Issue{
+			{Number: 1, Milestone: 1, BlockedBy: []int{2}},
+			{Number: 2, Milestone: 2, BlockedBy: []int{1}},
+			{Number: 3, Milestone: 3, BlockedBy: []int{1}},
+		}, map[int]int{1: 7, 2: 7, 3: 4}},
+		{"cycle with a blocker", []Issue{
+			{Number: 1, Milestone: 1},
+			{Number: 2, Milestone: 2, BlockedBy: []int{1, 3}},
+			{Number: 3, Milestone: 3, BlockedBy: []int{2}},
+		}, map[int]int{1: 7, 2: 6, 3: 6}},
+		{"three-cycle", []Issue{
+			{Number: 1, Milestone: 1, BlockedBy: []int{3}},
+			{Number: 2, Milestone: 2, BlockedBy: []int{1}},
+			{Number: 3, Milestone: 3, BlockedBy: []int{2}},
+		}, map[int]int{1: 7, 2: 7, 3: 7}},
+		{"two cycles in a row", []Issue{
+			{Number: 1, Milestone: 1, BlockedBy: []int{2}},
+			{Number: 2, Milestone: 1, BlockedBy: []int{1}},
+			{Number: 3, Milestone: 2, BlockedBy: []int{4, 1}},
+			{Number: 4, Milestone: 2, BlockedBy: []int{3}},
+		}, map[int]int{1: 6, 2: 6, 3: 4, 4: 4}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Compute(tt.issues, factors); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Compute = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

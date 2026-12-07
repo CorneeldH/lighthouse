@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 const (
@@ -447,7 +449,7 @@ func lintGateEveryCheckout(t *testing.T, bin string) {
 	writeFile(t, wt, "a.go", "package m\n")
 	transcript := writeTranscript(t, filepath.Join(t.TempDir(), "transcript.jsonl"),
 		promptEntry(repo, promptTS),
-		toolEntry("Bash", map[string]any{"command": "git -C " + wt + " commit -qm x"}, repo, toolTS))
+		toolEntry("Bash", map[string]any{"command": "git -C " + stubbin.Quote(wt) + " commit -qm x"}, repo, toolTS))
 	code, stdout, stderr := runPackHook(t, bin, repo, command, stopPayload(repo, transcript, false), env)
 	if code != 2 {
 		t.Fatalf("rc %d, want 2\n%s%s", code, stdout, stderr)

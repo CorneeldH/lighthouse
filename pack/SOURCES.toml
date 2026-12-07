@@ -46,6 +46,10 @@ path = "pack/core/workflows/unblock-dependents.yml"
 new = true
 
 [[file]]
+path = "pack/core/workflows/secret-scan.yml"
+new = true
+
+[[file]]
 path = "pack/core/templates/labels.md"
 new = true
 

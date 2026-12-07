@@ -43,36 +43,10 @@ func TestClassifyParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bash := func(cmd string) map[string]any { return map[string]any{"command": cmd} }
 	exempt := 0
 	for _, r := range rows {
-		var got any
-		switch r.Fn {
-		case "pickup":
-			got = isPickup(r.Input)
-		case "fix_pr":
-			got = isFixRequest(r.Input)
-		case "names_skill":
-			got = namesASkill(r.Input)
-		case "has_issue_number":
-			got = hasIssueNumber(r.Input)
-		case "mutating":
-			got = isMutating("Bash", bash(r.Input))
-		case "diagnostic":
-			got = isDiagnostic("Bash", bash(r.Input))
-		case "gate":
-			got = nil
-			if g, ok := hr.gate(r.Input); ok {
-				got = float64(g)
-			}
-		case "subgate":
-			got = nil
-			if s, ok := hr.subgate(r.Input); ok {
-				got = s
-			}
-		case "skip_reason":
-			got = hr.skipReasonOK(r.Input)
-		default:
+		got, ok := classifyGot(hr, r)
+		if !ok {
 			t.Errorf("unknown fn %q (from %s)", r.Fn, r.From)
 			continue
 		}
@@ -90,6 +64,77 @@ func TestClassifyParity(t *testing.T) {
 	}
 	if exempt != len(knownDivergence) {
 		t.Errorf("%d of %d known divergences found in classify.json", exempt, len(knownDivergence))
+	}
+}
+
+// classifyGot is what Go answers for one fixture row; ok is false for an unknown fn.
+func classifyGot(hr headingRes, r classifyRow) (got any, ok bool) {
+	bash := func(cmd string) map[string]any { return map[string]any{"command": cmd} }
+	switch r.Fn {
+	case "pickup":
+		return isPickup(r.Input), true
+	case "fix_pr":
+		return isFixRequest(r.Input), true
+	case "names_skill":
+		return namesASkill(r.Input), true
+	case "has_issue_number":
+		return hasIssueNumber(r.Input), true
+	case "mutating":
+		return isMutating("Bash", bash(r.Input)), true
+	case "diagnostic":
+		return isDiagnostic("Bash", bash(r.Input)), true
+	case "gate":
+		if g, found := hr.gate(r.Input); found {
+			return float64(g), true
+		}
+		return nil, true
+	case "subgate":
+		if sg, found := hr.subgate(r.Input); found {
+			return sg, true
+		}
+		return nil, true
+	case "skip_reason":
+		return hr.skipReasonOK(r.Input), true
+	}
+	return nil, false
+}
+
+func TestNamesASkillEdges(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{"", false},
+		{"/", false},
+		{"/foo", true},
+		{"/foo bar", true},
+		{"x /foo", true},
+		{"a/foo", false},
+		{"1/foo", false},
+		{"_/foo", false},
+		{"//foo", false},
+		{"/Foo", false},
+		{"/{foo", false},
+		{"/1a", false},
+		{"/-a", false},
+		{"/foo/", false},
+		{"/foo/bar", false},
+		{"/foo_", false},
+		{"/fooé", false},
+		{"/a-b/", true},
+		{"/ab/", false},
+		{"/foo:bar", true},
+		{"/foo:bar/", true},
+		{"/foo:", true},
+		{"/foo:/", true},
+		{"/foo.", true},
+		{"/foo-bar baz", true},
+		{"/a/b /c", true},
+	}
+	for _, c := range cases {
+		if got := namesASkill(c.text); got != c.want {
+			t.Errorf("namesASkill(%q) = %v, want %v", c.text, got, c.want)
+		}
 	}
 }
 

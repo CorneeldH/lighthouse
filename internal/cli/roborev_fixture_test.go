@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 	"github.com/CorneeldH/lighthouse/internal/roborev"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
@@ -666,7 +667,7 @@ func TestRoborevGateStdoutIsOneOrderedLine(t *testing.T) {
 	if code := execute(cmd, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
-	want := `{"verdict": "skip", "reason": "geen .roborev.toml", "state": "` + r.stateDir() + `/feat.json", "raw": "` + r.stateDir() + `/feat.md"}` + "\n"
+	want := `{"verdict": "skip", "reason": "geen .roborev.toml", "state": "` + jsonInner(r.stateDir()) + `/feat.json", "raw": "` + jsonInner(r.stateDir()) + `/feat.md"}` + "\n"
 	if out.String() != want {
 		t.Errorf("stdout = %q, want %q", out.String(), want)
 	}
@@ -714,8 +715,8 @@ func TestRoborevGatePushFlag(t *testing.T) {
 	if code := execute(cmd, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
-	want := `{"verdict": "skip", "reason": "geen .roborev.toml", "state": "` + r.stateDir() + `/push-` + head +
-		`.json", "raw": "` + r.stateDir() + `/push-` + head + `.md"}` + "\n"
+	want := `{"verdict": "skip", "reason": "geen .roborev.toml", "state": "` + jsonInner(r.stateDir()) + `/push-` + head +
+		`.json", "raw": "` + jsonInner(r.stateDir()) + `/push-` + head + `.md"}` + "\n"
 	if out.String() != want {
 		t.Errorf("stdout = %q, want %q", out.String(), want)
 	}
@@ -748,3 +749,9 @@ func TestRoborevBodyLinePushFlag(t *testing.T) {
 }
 
 func noClaudeAlarm() (usage.Alarm, bool) { return usage.Alarm{}, false }
+
+// jsonInner is s as the inside of a JSON string: a backslash in a tempdir comes out doubled.
+func jsonInner(s string) string {
+	q := fixturesetup.JSONString(s)
+	return q[1 : len(q)-1]
+}
