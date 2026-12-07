@@ -660,8 +660,8 @@ func (ap applier) prepareStart(ctx context.Context, a Action, res *Result, now t
 			p.own = nil
 		}
 	}
-	// A Prepare that fails for an investigation still claims the run (below) and closes it as
-	// start_failed: its key is then spent and the retry rule sees the failure, where a return
+	// A Prepare that fails for an investigation still claims the run (in claimStart) and closes it as
+	// start_failed (afterClaim): its key is then spent and the retry rule sees the failure, where a return
 	// before the claim would plan the same start again every tick.
 	if err != nil && p.investigate {
 		p.prepareErr, err = fmt.Errorf("prepare: %w", err), nil
