@@ -1277,7 +1277,8 @@
               "readers": [
                 "internal/checkpointscan/limits.go",
                 "internal/checkpointscan/scan.go",
-                "internal/cli/checkpoint_scan.go"
+                "internal/cli/checkpoint_scan.go",
+                "internal/cli/secret_scan.go"
               ]
             },
             {
