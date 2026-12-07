@@ -229,8 +229,9 @@ de check twee keer per PR.
 
 Hij hoort alleen bij de gewenste units als de zichtbaarheid `public` is én `dependency-review` in
 `security.github` staat. Is de zichtbaarheid niet leesbaar, dan geldt de regel van
-`fillWorkflows` (`internal/initcmd/workflows.go:36`): een geïnstalleerde unit blijft zoals hij is,
-een nieuwe komt er niet bij.
+`fillWorkflows` (`internal/initcmd/workflows.go:36`): een geïnstalleerde unit blijft staan, met de
+inhoud van het pakket, zodat een run zonder token de drift van `pack/` nog ziet; een nieuwe komt
+er niet bij.
 
 ### Lighthouse zelf
 

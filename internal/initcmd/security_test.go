@@ -337,7 +337,9 @@ func TestApplySecurityUnit(t *testing.T) {
 	}
 }
 
-func TestApplySecurityUnitKeepUsesInstalledContent(t *testing.T) {
+// An installed unit stays under unitKeep with the pack content, not the installed one, so a
+// run without a readable visibility still shows the drift of the pack.
+func TestApplySecurityUnitKeepFollowsPackContent(t *testing.T) {
 	got := applySecurityUnit(reviewUnits(), unitKeep, func(rel string) ([]byte, bool) {
 		if rel == dependencyReviewPath {
 			return []byte("old\n"), true
@@ -345,8 +347,8 @@ func TestApplySecurityUnitKeepUsesInstalledContent(t *testing.T) {
 		return nil, false
 	})
 	content, ok := unitContent(got, dependencyReviewPath)
-	if !ok || content != "old\n" {
-		t.Fatalf("unit = %q (present %v), want the installed content", content, ok)
+	if !ok || content != "new\n" {
+		t.Fatalf("unit = %q (present %v), want the pack content", content, ok)
 	}
 	if len(got) != 2 {
 		t.Fatalf("got %d units, want 2", len(got))

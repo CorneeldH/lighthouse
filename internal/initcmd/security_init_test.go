@@ -454,3 +454,32 @@ func TestSecurityInitNoRepoNoRead(t *testing.T) {
 		t.Errorf("stderr: %q", r.err)
 	}
 }
+
+// Without a readable visibility an installed unit stays and follows the pack: a changed pack
+// content shows up as an update, so a tokenless run still sees drift.
+func TestSecurityInitReadFailureUpdatesInstalledUnit(t *testing.T) {
+	cases := []struct {
+		name string
+		f    *fakeSecurityForge
+	}{
+		{"read fails", &fakeSecurityForge{readErr: errors.New("HTTP 502")}},
+		{"no forge or token", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := securityRepo(t)
+			initAllOn(t, root)
+			changed := func(o *Options) {
+				reviewPacks(o)
+				o.Packs.(fstest.MapFS)["core/workflows/dependency-review.yml"] = &fstest.MapFile{Data: []byte("name: Dependency review v2\n")}
+			}
+			r := mustRun(t, root, all(changed, upgrade, yes, withSecurityForge(c.f, nil)))
+			if !strings.Contains(r.out, dependencyReviewPath) {
+				t.Errorf("update not shown: stdout %q", r.out)
+			}
+			if got := read(t, root, dependencyReviewPath); !strings.HasSuffix(got, "\nname: Dependency review v2\n") {
+				t.Errorf("unit content %q, want the pack content", got)
+			}
+		})
+	}
+}

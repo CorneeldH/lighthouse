@@ -78,7 +78,7 @@ type unitPolicy int
 
 const (
 	unitAdd    unitPolicy = iota // the pack unit is desired
-	unitKeep                     // an installed unit stays as it is; none is added
+	unitKeep                     // an installed unit stays, with the pack content; none is added
 	unitRemove                   // the unit is not desired; an installed one is removed
 )
 
@@ -233,7 +233,9 @@ func readWorkflows(root string) map[string]string {
 	return out
 }
 
-// applySecurityUnit adds, keeps (with the installed content: old(rel)) or drops dependencyReviewPath in desired.
+// applySecurityUnit adds, keeps or drops dependencyReviewPath in desired. Under unitKeep the unit
+// stays only when old(rel) finds it installed, and then with the pack content, so the drift of the
+// pack still shows; it is never added and never removed.
 func applySecurityUnit(desired []packs.Unit, p unitPolicy, old func(rel string) ([]byte, bool)) []packs.Unit {
 	if p == unitAdd {
 		return desired
@@ -245,8 +247,7 @@ func applySecurityUnit(desired []packs.Unit, p unitPolicy, old func(rel string) 
 			continue
 		}
 		if p == unitKeep {
-			if b, ok := old(u.Path); ok {
-				u.Content = b
+			if _, ok := old(u.Path); ok {
 				out = append(out, u)
 			}
 		}
