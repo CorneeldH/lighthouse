@@ -65,12 +65,33 @@ func ReadConfig(root string) (Config, error) {
 	if _, err := toml.DecodeFile(filepath.Join(root, "lighthouse.toml"), &raw); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
-	return Config{Dir: raw.Paths.Architecture, AreasDir: raw.Paths.Areas}, nil
+	cfg := Config{Dir: raw.Paths.Architecture, AreasDir: raw.Paths.Areas}
+	if err := cfg.validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// validate rejects a configured directory that is absolute or does not stay inside the repo.
+func (c Config) validate() error {
+	for key, p := range map[string]string{"architecture": c.Dir, "areas": c.AreasDir} {
+		if p == "" {
+			continue
+		}
+		q := path.Clean(filepath.ToSlash(p))
+		if path.IsAbs(q) || filepath.IsAbs(p) || q == "." || q == ".." || strings.HasPrefix(q, "../") {
+			return fmt.Errorf("[paths] %s = %q must be a relative path inside the repository", key, p)
+		}
+	}
+	return nil
 }
 
 // Load fills Repo; every error means COULD NOT CHECK. Call only with Config.Dir set.
 func Load(root string, cfg Config) (*Repo, error) {
 	r := &Repo{Root: root, Config: cfg}
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
 	var err error
 	if r.Areas, err = readAreas(root, cfg.AreasDir); err != nil {
 		return nil, err

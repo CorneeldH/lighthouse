@@ -165,3 +165,19 @@ func TestHasPath(t *testing.T) {
 		}
 	}
 }
+
+func TestReadConfigRejectsPathsOutsideRepo(t *testing.T) {
+	for _, p := range []string{"../notes", "/etc", "a/../..", "..", ".", ""} {
+		for _, key := range []string{"architecture", "areas"} {
+			if p == "" {
+				continue
+			}
+			toml := "[paths]\narchitecture = \"docs/architecture\"\nareas = \"docs/areas\"\n"
+			toml = strings.Replace(toml, key+" = ", key+" = \""+p+"\"\n#", 1)
+			root := fixtureRepo(t, map[string]string{"lighthouse.toml": toml})
+			if _, err := ReadConfig(root); err == nil {
+				t.Errorf("%s = %q: want an error", key, p)
+			}
+		}
+	}
+}

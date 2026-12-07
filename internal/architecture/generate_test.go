@@ -148,3 +148,36 @@ func TestGenerateDeterministic(t *testing.T) {
 		t.Fatal("differs")
 	}
 }
+
+func TestGenerateRejectsConfigOutsideRepo(t *testing.T) {
+	root := fixtureRepo(t, genFiles())
+	for _, cfg := range []Config{
+		{Dir: "../notes", AreasDir: "docs/areas"},
+		{Dir: "docs/architecture", AreasDir: "/etc"},
+	} {
+		if _, err := Generate(root, cfg); err == nil {
+			t.Errorf("%+v: want an error", cfg)
+		}
+	}
+}
+
+func TestGenerateRefusesSymlinkedDoc(t *testing.T) {
+	root := fixtureRepo(t, genFiles())
+	outside := filepath.Join(t.TempDir(), "x.md")
+	if err := os.WriteFile(outside, []byte("# X\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "docs/architecture/x.md")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	if _, err := Generate(root, genCfg); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("want a symlink error, got %v", err)
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "# X\n" {
+		t.Errorf("target written: %q", b)
+	}
+}

@@ -276,6 +276,11 @@ func Generate(root string, cfg Config) ([]string, error) {
 	var changed []string
 	write := func(d *Doc, body string) error {
 		full := filepath.Join(root, filepath.FromSlash(d.Path))
+		if fi, err := os.Lstat(full); err != nil {
+			return err
+		} else if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s: refusing to write through a symlink", d.Path)
+		}
 		old, err := os.ReadFile(full)
 		if err != nil {
 			return err
