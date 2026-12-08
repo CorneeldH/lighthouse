@@ -148,7 +148,7 @@ never the contents of a token file.
 
   | Visibility | Route |
   |---|---|
-  | `public` or `internal` | `lighthouse forge advisory create --title <title> --body-file <file> --severity <severity>` |
+  | `public` or `internal` | `lighthouse forge advisory create --title '<title>' --body-file <file> --severity <severity>` |
   | `private` | an issue through `/lighthouse-write-issue` (if installed) |
   | unknown (the command fails), or `advisory create` fails (no permission, not available), or `private` without write-issue | the finding stays in the chat: give the title and the body and ask the user to file it privately |
 
@@ -168,8 +168,14 @@ never the contents of a token file.
      the outcome:
 
      ```sh
-     chmod 600 /tmp/tmp.Xa81Qe && lighthouse forge advisory create --title "<title>" --body-file /tmp/tmp.Xa81Qe --severity high; rc=$?; rm -f /tmp/tmp.Xa81Qe; exit $rc
+     chmod 600 /tmp/tmp.Xa81Qe && lighthouse forge advisory create --title '<title>' --body-file /tmp/tmp.Xa81Qe --severity high; rc=$?; rm -f /tmp/tmp.Xa81Qe; exit $rc
      ```
+
+  The title comes from what the sweep read, so it may carry `$(…)` or a backtick; in this call,
+  which holds the token, it goes between single quotes and is plain text only: drop every `'` and
+  every control character (a newline included) from it first. Between single quotes the shell
+  expands nothing. The severity is one of the four words and the path is what `mktemp` printed;
+  nothing else from the finding goes on the command line.
 
   A non-zero exit sends the finding to the last row of the table. The `private` route hands the
   title and the body to write-issue, which handles its own body file; this rule covers only

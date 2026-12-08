@@ -169,7 +169,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-security-sweep/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "5c12ac5b20e0e72eaa496dfbb09a5281619e49db5b7b0626b27536c7ce90ee49"
+sha256 = "56a515c01c86dc6b2e02569144ee71b37eec8d6b4cd92e5cb092ddbe3dfc5e38"
 
 [[unit]]
 kind = "file"
@@ -682,7 +682,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-security-sweep/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "5c12ac5b20e0e72eaa496dfbb09a5281619e49db5b7b0626b27536c7ce90ee49"
+sha256 = "56a515c01c86dc6b2e02569144ee71b37eec8d6b4cd92e5cb092ddbe3dfc5e38"
 
 [[unit]]
 kind = "file"

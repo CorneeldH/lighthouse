@@ -17,7 +17,8 @@ const securitySweep = "core/skills/security-sweep"
 // private repo to write-issue without "if installed", writes the body file anywhere but a
 // mktemp file of mode 600, loses the evidence bar for a file or a live command, drops the
 // contract that an app-host skill asks for the pack sweep first, or lets the attack path into a
-// travelling transcript through the body file.
+// travelling transcript through the body file, or puts the title on the command line in double
+// quotes, where a `$(…)` from the repo would run next to the token.
 func TestSecuritySweepSkillContract(t *testing.T) {
 	for variant, body := range variants(t, securitySweep) {
 		t.Run(variant, func(t *testing.T) {
@@ -35,7 +36,10 @@ func TestSecuritySweepSkillContract(t *testing.T) {
 				"asks the user to start `/lighthouse-security-sweep` first when that report is missing",
 				`[ -n "${NAME:-}" ]`,
 				"also after filing and also out of the body file",
-				"The user adds the attack path in the forge's advisory form after filing")
+				"The user adds the attack path in the forge's advisory form after filing",
+				"--title '<title>' --body-file",
+				"drop every `'` and every control character (a newline included)")
+			wantNone(t, f, `--title "<title>"`)
 		})
 	}
 }
