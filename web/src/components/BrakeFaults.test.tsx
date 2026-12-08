@@ -78,6 +78,8 @@ describe('BrakeFaults', () => {
     expect(within(row).getByText('last checked 2026-12-08T10:45:00Z')).toBeTruthy()
     expect(within(row).queryByRole('button')).toBeNull()
     expect(within(row).queryByText('tick stalled')).toBeNull()
+    expect(row.className).toContain('text-destructive')
+    expect(row.className).not.toContain('text-muted-foreground')
   })
 
   it('stale open row shows "tick stalled" and a Mark seen button', async () => {
@@ -97,6 +99,8 @@ describe('BrakeFaults', () => {
     expect(within(row).getByText('memory: MemAvailable not measured')).toBeTruthy()
     expect(within(row).getByRole('button', { name: 'Mark seen' })).toBeTruthy()
     expect(within(row).queryByText(/last checked/)).toBeNull()
+    expect(row.className).toContain('text-muted-foreground')
+    expect(row.className).not.toContain('text-destructive')
   })
 
   it('empty list renders nothing', async () => {

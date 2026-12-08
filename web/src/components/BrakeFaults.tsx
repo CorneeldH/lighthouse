@@ -42,7 +42,7 @@ function FaultRow({
   const markable = recovered || f.stale
   const name = f.node_name === '' ? f.brake : `${f.brake} on ${f.node_name}`
   return (
-    <li className="space-y-1">
+    <li className={`space-y-1 ${recovered ? 'text-muted-foreground' : 'text-destructive font-medium'}`}>
       <p>
         {recovered
           ? `${f.brake} recovered at ${f.ended_at} after ${span(f.started_at, Date.parse(f.ended_at))}`
