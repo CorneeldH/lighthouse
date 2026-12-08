@@ -27,6 +27,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
+	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
@@ -1190,5 +1191,130 @@ func TestServeTelemetryOnAFreshDatabase(t *testing.T) {
 	}
 	if err := stop(); err != nil {
 		t.Fatalf("serve = %v, want nil", err)
+	}
+}
+
+// postSeen posts body to /api/scheduled/seen on addr as the page would, same origin and JSON.
+func postSeen(t *testing.T, addr, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/api/scheduled/seen", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://"+addr)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, strings.TrimSpace(string(b))
+}
+
+// Classification: io (SQLite) and cli-output. Serve without served repos lists nothing although
+// the database holds failures, and refuses to mark a repo it does not serve without writing.
+func TestServeScheduledNilSlugs(t *testing.T) {
+	noHostToml(t)
+	t.Setenv("LIGHTHOUSE_FORGE_REPO", "")
+	db := scheduledFixture(t)
+	addr, stop := startServeCommand(t, "--db", db)
+	if code, body := getBody(t, addr, "/api/scheduled/failures"); code != http.StatusOK || strings.TrimSpace(body) != `{"failures":[]}` {
+		t.Errorf("failures = %d %s, want 200 {\"failures\":[]}", code, body)
+	}
+	code, body := postSeen(t, addr, `{"repo":"o/a","schedule":"reflect","through":"2026-11-16T03:10:00Z"}`)
+	if code != http.StatusUnprocessableEntity {
+		t.Errorf("seen = %d %s, want 422", code, body)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("serve = %v, want nil", err)
+	}
+	if got := seenRows(t, db); len(got) != 0 {
+		t.Errorf("scheduled_seen = %v, want none", got)
+	}
+}
+
+// Classification: io (SQLite) and cli-output. Serve lists the failures of its served repo o/r
+// only, marks them through the POST, answers with the list left, and refuses o/a, not served.
+func TestServeScheduledServedRepo(t *testing.T) {
+	db := scheduledFixture(t)
+	ctx := context.Background()
+	st, err := store.OpenShared(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 11, 16, 3, 0, 0, 0, time.UTC)
+	r, err := runs.Take(ctx, st.DB, runs.Claim{
+		Repo: "o/r", Schedule: "reflect", SessionID: runs.NewSessionID(), Mode: "start",
+		Trigger: "scheduled", TriggerKey: "scheduled:reflect:20261116T0300", Now: day,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runs.Release(ctx, st.DB, r.ID, runs.Failed, "exit 1", day.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("LIGHTHOUSE_HOST_TOML", hostToml(t, repoDir(t, completeRepo)))
+	addr, stop := startServeCommand(t, "--db", db)
+	code, body := getBody(t, addr, "/api/scheduled/failures")
+	want := fmt.Sprintf(`{"failures":[{"repo":"o/r","schedule":"reflect","slot":"20261116T0300","reason":"exit 1","ended_at":"2026-11-16T03:10:00Z","run_id":%d,"count":1,"seen_at":""}]}`, r.ID)
+	if code != http.StatusOK || strings.TrimSpace(body) != want {
+		t.Errorf("failures = %d %s, want 200 %s", code, body, want)
+	}
+	if code, body := postSeen(t, addr, `{"repo":"o/a","schedule":"reflect","through":"2026-11-16T03:10:00Z"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("seen o/a = %d %s, want 422", code, body)
+	}
+	if code, body := postSeen(t, addr, `{"repo":"o/r","schedule":"reflect","through":"2026-11-16T03:11:00Z"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("seen o/r at no failure = %d %s, want 422", code, body)
+	}
+	if code, body := postSeen(t, addr, `{"repo":"o/r","schedule":"reflect","through":"2026-11-16T03:10:00Z"}`); code != http.StatusOK || body != `{"failures":[]}` {
+		t.Errorf("seen o/r = %d %s, want 200 {\"failures\":[]}", code, body)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("serve = %v, want nil", err)
+	}
+	got := seenRows(t, db)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "o/r reflect 2026-11-16T03:10:00Z ") {
+		t.Errorf("scheduled_seen = %v, want one row o/r reflect through 2026-11-16T03:10:00Z", got)
+	}
+}
+
+// Classification: pure-logic on the guard of serve. markScheduledSeen refuses a malformed through
+// as runs.ErrNotAFailure (422, never 500), and a repo outside slugs as server.ErrUnknownRepo,
+// before any write.
+func TestMarkScheduledSeenRefuses(t *testing.T) {
+	db := scheduledFixture(t)
+	st, err := store.OpenShared(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, repo, through string
+		want                error
+	}{
+		{"malformed through", "o/a", "yesterday", runs.ErrNotAFailure},
+		{"empty through", "o/a", "", runs.ErrNotAFailure},
+		{"unknown repo", "o/b", "2026-11-14T03:10:00Z", server.ErrUnknownRepo},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := markScheduledSeen(context.Background(), st.DB, []string{"o/a"}, tt.repo, "reflect", tt.through)
+			if !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := seenRows(t, db); len(got) != 0 {
+		t.Errorf("scheduled_seen = %v, want none", got)
 	}
 }
