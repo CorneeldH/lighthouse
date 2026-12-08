@@ -82,63 +82,20 @@ func TestFence_longerThanAnyBacktickRun(t *testing.T) {
 	}
 }
 
-func TestRenderBehindBody_noMentionsOutsideFence(t *testing.T) {
-	rels := []forge.Release{{
-		Tag: "v2.0.0", Name: "Release for @naam #7", URL: "https://github.com/o/r/releases/tag/v2.0.0",
-		Body: "thanks @naam\nFixes #123\n```\nCloses #5\n```\nResolves #9 @team/x",
-	}}
-	body := RenderBehindBody("<!-- m -->", "tools/x", "1.0.0", "2.0.0", rels, "https://github.com/o/r/compare/v1.0.0...v2.0.0")
-	outside := stripFences(t, body)
-	if mentionRe.MatchString(outside) {
-		t.Fatalf("mention outside fence: %q", outside)
-	}
-	if closingRe.MatchString(outside) {
-		t.Fatalf("closing keyword outside fence: %q", outside)
-	}
-	if !strings.Contains(body, "Fixes #123") {
-		t.Fatalf("upstream text missing from body")
-	}
-}
-
-func TestRenderBehindBody_underLimitWithTwentyReleases(t *testing.T) {
-	var rels []forge.Release
-	for i := 0; i < 20; i++ {
-		rels = append(rels, forge.Release{
-			Tag: "v1." + string(rune('a'+i)), Body: strings.Repeat("x", 10000), URL: "https://example.test/r",
-		})
-	}
-	const link = "https://github.com/o/r/compare/v1...v2"
-	body := RenderBehindBody("<!-- m -->", "k", "1", "2", rels, link)
-	if len(body) >= 65536 {
-		t.Fatalf("body is %d bytes", len(body))
-	}
-	m := regexp.MustCompile(`nog (\d+) releases, zie (\S+)`).FindStringSubmatch(body)
-	if m == nil {
-		t.Fatalf("no truncation note in body")
-	}
-	if m[2] != link {
-		t.Fatalf("note links %q, want %q", m[2], link)
-	}
-	shown := strings.Count(body, "Tag: ")
-	if shown+atoi(t, m[1]) != 20 {
-		t.Fatalf("shown %d + omitted %s != 20", shown, m[1])
-	}
-}
-
-func TestRenderBehindBody_excerptIsCut(t *testing.T) {
+func TestRenderToolPRBody_excerptIsCut(t *testing.T) {
 	rels := []forge.Release{{Tag: "v2", Body: strings.Repeat("é", MaxExcerpt+500)}}
-	body := RenderBehindBody("<!-- m -->", "k", "1", "2", rels, "u")
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u")
 	if n := strings.Count(body, "é"); n != MaxExcerpt {
 		t.Fatalf("excerpt has %d runes, want %d", n, MaxExcerpt)
 	}
 }
 
-func TestRenderBehindBody_budgetHoldsWithMultibyte(t *testing.T) {
+func TestRenderToolPRBody_budgetHoldsWithMultibyte(t *testing.T) {
 	var rels []forge.Release
 	for i := 0; i < 500; i++ {
 		rels = append(rels, forge.Release{Tag: "v", Body: strings.Repeat("😀", 5000)})
 	}
-	body := RenderBehindBody("<!-- m -->", "k", "1", "2", rels, "u")
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u")
 	if len(body) > MaxBody+2000 || len(body) >= 65536 {
 		t.Fatalf("body is %d bytes", len(body))
 	}
@@ -215,9 +172,9 @@ func TestRender_oddValuesStayInertOutsideFences(t *testing.T) {
 	rels := []forge.Release{{Tag: "v1", Body: "b"}}
 	for _, key := range oddKeys {
 		bodies := map[string]string{
-			"behind": RenderBehindBody(Marker(key, KindBehind, "t"), key, key, key, rels, link),
-			"pr":     RenderPRBody(Marker(key, KindPR, "t"), key, "t", []pins.CommitInfo{{SHA: "a", Subject: "s"}}, "d", link),
-			"error":  RenderErrorBody(Marker(key, KindError, "t"), key, "d"),
+			"tool":  RenderToolPRBody(Marker(key, KindPR, "t"), key, key, key, rels, link),
+			"pr":    RenderPRBody(Marker(key, KindPR, "t"), key, "t", []pins.CommitInfo{{SHA: "a", Subject: "s"}}, "d", link),
+			"error": RenderErrorBody(Marker(key, KindError, "t"), key, "d"),
 			"conflict": RenderConflictBody(Marker(key, KindConflict, "t"), key, "t", []string{key}, key,
 				[]pins.CommitInfo{{SHA: "a", Subject: key}}, link),
 		}
@@ -249,12 +206,12 @@ func TestMarkerRoundTrip_oddValues(t *testing.T) {
 	}
 }
 
-func TestRenderBehindBody_byteBudgetAlone(t *testing.T) {
+func TestRenderToolPRBody_byteBudgetAlone(t *testing.T) {
 	var rels []forge.Release
 	for i := 0; i < maxReleases; i++ {
 		rels = append(rels, forge.Release{Tag: "v", Body: strings.Repeat("😀", MaxExcerpt)})
 	}
-	body := RenderBehindBody("<!-- m -->", "k", "1", "2", rels, "u")
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u")
 	if len(body) > MaxBody {
 		t.Fatalf("body is %d bytes, over MaxBody", len(body))
 	}
@@ -315,10 +272,10 @@ func TestRender_carryRaiseInstructions(t *testing.T) {
 			t.Errorf("%s body does not name the target commit %s", name, target)
 		}
 	}
-	behind := RenderBehindBody("<!-- m -->", "k", "1", "2", []forge.Release{{Tag: "v2"}}, "u")
-	for _, want := range []string{"docs/pins.md", "lighthouse.toml", "lokaal", "sluit", "tussenversie", "Refs"} {
-		if !strings.Contains(stripFences(t, behind), want) {
-			t.Errorf("behind body lacks %q outside fences", want)
+	tool := RenderToolPRBody("<!-- m -->", "k", "1", "2", []forge.Release{{Tag: "v2"}}, "u")
+	for _, want := range []string{"docs/pins.md", "lokaal", "ready for review", "merge hem zelf", "sluit dan de PR", "geen nieuwe"} {
+		if !strings.Contains(stripFences(t, tool), want) {
+			t.Errorf("tool PR body lacks %q outside fences", want)
 		}
 	}
 }
