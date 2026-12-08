@@ -63,7 +63,9 @@ func criteriaSection(t *testing.T, body string) string {
 
 func TestPackIssueTextNL(t *testing.T) {
 	// Fails with a stub returning empty strings; each ordered fragment fails when its
-	// part of the body is dropped; the version check fails if a version leaks into a criterion.
+	// part of the body is dropped (the skill paths and `## Controller run` fail when the
+	// controller-mode check is dropped or names another file or heading); the version check
+	// fails if a version leaks into a criterion.
 	title, body := packIssueText("nl", testAC, "v0.9.0", "v0.22.0")
 	if title != "Pakket loopt achter: v0.9.0 → v0.22.0" {
 		t.Errorf("title = %q", title)
@@ -73,6 +75,8 @@ func TestPackIssueTextNL(t *testing.T) {
 		"v0.9.0", "v0.22.0",
 		"Controller", "/lighthouse-upgrade",
 		"lighthouse init --upgrade",
+		"`.claude/skills/lighthouse-upgrade/SKILL.md`", "`.agents/skills/lighthouse-upgrade/SKILL.md`",
+		"`## Controller run`",
 		"### " + testAC,
 		packBehindMarker, packFromMarker("v0.9.0"), packTargetMarker("v0.22.0"),
 	} {
@@ -103,6 +107,15 @@ func TestPackIssueTextEN(t *testing.T) {
 	}
 	if strings.Contains(body, "Pakket") {
 		t.Errorf("English body holds Dutch text: %s", body)
+	}
+	// Fails when the English controller-mode check is dropped or names another file or heading.
+	for _, frag := range []string{
+		"`.claude/skills/lighthouse-upgrade/SKILL.md`", "`.agents/skills/lighthouse-upgrade/SKILL.md`",
+		"has a `## Controller run` section",
+	} {
+		if !strings.Contains(body, frag) {
+			t.Errorf("body lacks %q:\n%s", frag, body)
+		}
 	}
 	if n := strings.Count(criteriaSection(t, body), "- [ ] "); n != 3 {
 		t.Errorf("checkboxes = %d, want 3", n)

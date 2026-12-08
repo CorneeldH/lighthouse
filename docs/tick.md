@@ -1582,7 +1582,9 @@ pusht niets: hij draait geen `init --upgrade`. Besluiten en afwijzingen staan in
 branch van origin staat (`git fetch` en `git show`), niet de werkboom van de repo: na de merge van de
 upgrade-PR loopt de lokale checkout achter en zou direct een nieuw issue komen. Een mislukte `fetch` is een
 mislukking van de tick. Een ontbrekend manifest, een manifest zonder leesbare `version` of `version = "dev"`
-geeft één logregel en geen issue, en telt niet als mislukking. Is de binary zelf `dev` (de lighthouse-repo,
+geeft één logregel en geen issue, en telt niet als mislukking. Een repo zonder forge in deze tick telt wel
+als mislukking, net als een binaryversie die niet te lezen is (dan slaat de stap alle repo's over). Is de
+binary zelf `dev` (de lighthouse-repo,
 een ontwikkelbuild), dan doet de stap niets en schrijft hij niets.
 
 **De drempel.** De binary moet minstens één minor verder zijn dan het manifest. Er wordt vergeleken op
@@ -1618,7 +1620,10 @@ staat op een hogere minor dan `from`, de testgate is groen, `lighthouse check-in
 een repo tegelijk en het moment is aan de mens. De mens sleept het issue naar `Controller`; de run start dan
 `/lighthouse-upgrade` in controller-modus (zonder vraag, zie
 [de skill](../pack/core/skills/upgrade/claude/SKILL.md)) en levert een PR met `Refs #<nr>`. De dispatcher
-merget de groene PR daarna zelf, zoals bij elk issue op `Controller` (*Afloop*, rij 7). De mens kan
+merget de groene PR daarna zelf, zoals bij elk issue op `Controller` (*Afloop*, rij 7). De controller-modus
+werkt alleen als `.claude/skills/lighthouse-upgrade/SKILL.md` (Codex: `.agents/skills/lighthouse-upgrade/SKILL.md`)
+in de repo een sectie `## Controller run` heeft; zonder die sectie draait de mens `/lighthouse-upgrade` of
+`lighthouse init --upgrade` zelf in plaats van het issue naar `Controller` te slepen. De mens kan
 `/lighthouse-upgrade` ook zelf draaien.
 
 ## Zicht

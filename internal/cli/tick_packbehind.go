@@ -87,8 +87,9 @@ func packIssueText(language, headingAC, from, target string) (title, body string
 			"De skills komen uit de repo, niet uit de binary: fixes uit de nieuwere versies komen zo niet aan. "+
 			"Zie de release notes van [%s](%s%s) en [%s](%s%s).\n\n"+
 			"Vervolgstap: sleep dit issue naar `Controller` voor een run van `/lighthouse-upgrade`, of draai "+
-			"`/lighthouse-upgrade` (of `lighthouse init --upgrade`) zelf. Heeft de repo een oud pakket, dan kent het "+
-			"nog geen controller-modus van `/lighthouse-upgrade`: draai dan `/lighthouse-upgrade` of "+
+			"`/lighthouse-upgrade` (of `lighthouse init --upgrade`) zelf. De controller-modus werkt alleen als "+
+			"`.claude/skills/lighthouse-upgrade/SKILL.md` (Codex: `.agents/skills/lighthouse-upgrade/SKILL.md`) een "+
+			"sectie `## Controller run` heeft; zonder die sectie draai je `/lighthouse-upgrade` of "+
 			"`lighthouse init --upgrade` zelf in plaats van het issue naar `Controller` te slepen.\n\n"+
 			"### %s\n\n"+
 			"- [ ] `.lighthouse/manifest.toml` staat op een hogere minor dan de `from` in de machineregel\n"+
@@ -101,8 +102,9 @@ func packIssueText(language, headingAC, from, target string) (title, body string
 		"The skills come from the repo, not from the binary: fixes in the newer versions do not reach it this way. "+
 		"See the release notes of [%s](%s%s) and [%s](%s%s).\n\n"+
 		"Next step: drag this issue to `Controller` for a run of `/lighthouse-upgrade`, or run "+
-		"`/lighthouse-upgrade` (or `lighthouse init --upgrade`) yourself. A repo with an old pack does not have "+
-		"the controller mode of `/lighthouse-upgrade` yet: then run `/lighthouse-upgrade` or "+
+		"`/lighthouse-upgrade` (or `lighthouse init --upgrade`) yourself. The controller mode works only when "+
+		"`.claude/skills/lighthouse-upgrade/SKILL.md` (Codex: `.agents/skills/lighthouse-upgrade/SKILL.md`) has a "+
+		"`## Controller run` section; without it, run `/lighthouse-upgrade` or "+
 		"`lighthouse init --upgrade` yourself instead of dragging the issue to `Controller`.\n\n"+
 		"### %s\n\n"+
 		"- [ ] `.lighthouse/manifest.toml` is on a higher minor than the `from` in the machine line\n"+
@@ -114,7 +116,8 @@ func packIssueText(language, headingAC, from, target string) (title, body string
 
 // packRefresh brings an existing issue body to a new target: the title and the text before
 // the criteria heading are rewritten, the criteria section (heading up to the first machine
-// line) stays literal and `from` stays. Without the heading only the `target` line changes.
+// line) stays literal and `from` stays. Without the heading, or without a `from` line, only the
+// `target` line changes; without a `from` line the title is returned empty.
 func packRefresh(language, headingAC, body, target string) (title, newBody string) {
 	from, hasFrom := packMarkerValue(body, "from")
 	if hasFrom {
