@@ -156,6 +156,15 @@ func nodeSlots(cfg hostconfig.Dispatch) map[string]dispatch.NodeSlots {
 	return out
 }
 
+// nodeNames maps the node_id of each node in host.toml to its name; empty without nodes.
+func nodeNames(cfg hostconfig.Dispatch) map[string]string {
+	out := make(map[string]string, len(cfg.Nodes))
+	for name, n := range cfg.Nodes {
+		out[n.NodeID] = name
+	}
+	return out
+}
+
 // controllerMarkers sorts the controller markers of all per repo slug of the last run of their
 // session, and gives per repo slug the last runs that are resumable for their marker: the parked
 // runs. A marker whose session has no run counts for nothing. An unreadable database is an error.
