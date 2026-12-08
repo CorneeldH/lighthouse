@@ -43,21 +43,21 @@ kind = "file"
 path = ".agents/skills/lighthouse-forge/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "edcb722fe06821502b2307ac363dd1407556d147bee56a6ebfbcff20c41ee901"
+sha256 = "4bc9901b8c278bbfea9cd19a632ef824534e87c754ef577078df4de848963393"
 
 [[unit]]
 kind = "file"
 path = ".agents/skills/lighthouse-forge/github.md"
 package = "core"
 version = "dev"
-sha256 = "66382f16596e405dab8326ab68e633c6775649cd4ef29449400ba6e3dbf6afe9"
+sha256 = "2acd6f4c07750becc896d1a7ac55d524cd39a8dacab153c9eda0fc67c8ffe1a1"
 
 [[unit]]
 kind = "file"
 path = ".agents/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
-sha256 = "349d051c7d681b84e9514f0099f5ea671985945f71435b0742027e1c3e0b4832"
+sha256 = "7ec302db06599aa033f3a0f75bc63de532d0fe1cd2e530853a4ba68b89b8f4c4"
 
 [[unit]]
 kind = "file"
@@ -163,6 +163,13 @@ path = ".agents/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
 sha256 = "5eb0485363dfc2e0673044d10dd81d038d0100652fcf21bc2ba3dfae9da69b6b"
+
+[[unit]]
+kind = "file"
+path = ".agents/skills/lighthouse-security-sweep/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "63053f7466372312f742079abc1200f68cba66e14deb07cf7d2fad3dc3c36e6c"
 
 [[unit]]
 kind = "file"
@@ -549,21 +556,21 @@ kind = "file"
 path = ".claude/skills/lighthouse-forge/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "edcb722fe06821502b2307ac363dd1407556d147bee56a6ebfbcff20c41ee901"
+sha256 = "4bc9901b8c278bbfea9cd19a632ef824534e87c754ef577078df4de848963393"
 
 [[unit]]
 kind = "file"
 path = ".claude/skills/lighthouse-forge/github.md"
 package = "core"
 version = "dev"
-sha256 = "66382f16596e405dab8326ab68e633c6775649cd4ef29449400ba6e3dbf6afe9"
+sha256 = "2acd6f4c07750becc896d1a7ac55d524cd39a8dacab153c9eda0fc67c8ffe1a1"
 
 [[unit]]
 kind = "file"
 path = ".claude/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
-sha256 = "349d051c7d681b84e9514f0099f5ea671985945f71435b0742027e1c3e0b4832"
+sha256 = "7ec302db06599aa033f3a0f75bc63de532d0fe1cd2e530853a4ba68b89b8f4c4"
 
 [[unit]]
 kind = "file"
@@ -669,6 +676,13 @@ path = ".claude/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
 sha256 = "5eb0485363dfc2e0673044d10dd81d038d0100652fcf21bc2ba3dfae9da69b6b"
+
+[[unit]]
+kind = "file"
+path = ".claude/skills/lighthouse-security-sweep/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "63053f7466372312f742079abc1200f68cba66e14deb07cf7d2fad3dc3c36e6c"
 
 [[unit]]
 kind = "file"

@@ -12,6 +12,10 @@ A pull request is a merge request here: `lighthouse forge pr …` creates and re
 a group milestone (exit 1); change that one with `lighthouse forge api` on
 `groups/<id>/milestones/<id>`.
 
+`lighthouse forge visibility` reads `public`, `internal` or `private` from `projects/<project>`.
+`lighthouse forge advisory create` is refused here (exit 1): GitLab has no private advisory
+endpoint this command uses, so the finding stays in the chat or becomes a confidential issue.
+
 ## §board
 
 GitLab's built-in work item status, the one the issue list and the boards show. There is no board
