@@ -17,6 +17,8 @@ type text struct {
 	openPRs    string
 	roadmap    string
 	none       string
+	scheduled  string // the heading; " (%d)" follows unless the database was not read
+	notRead    string // Sprintf: the note of a database that was not read
 	stamp      string // Sprintf: range, snapshot time
 	status     map[Status]string
 	months     [12]string
@@ -34,6 +36,8 @@ var reportText = map[string]text{
 		openPRs:    "### Open PR's (%d)",
 		roadmap:    "### Nieuw op de roadmap (%d)",
 		none:       "Geen.",
+		scheduled:  "## Mislukte geplande runs",
+		notRead:    "Niet gelezen: %s",
 		stamp:      "%s. Open PR's: stand op %s.",
 		status: map[Status]string{
 			StatusDraft: "concept", StatusConflict: "conflict", StatusRed: "rood",
@@ -51,6 +55,8 @@ var reportText = map[string]text{
 		openPRs:    "### Open PRs (%d)",
 		roadmap:    "### New on the roadmap (%d)",
 		none:       "None.",
+		scheduled:  "## Failed scheduled runs",
+		notRead:    "Not read: %s",
 		stamp:      "%s. Open PRs: state at %s.",
 		status: map[Status]string{
 			StatusDraft: "draft", StatusConflict: "conflict", StatusRed: "red",
@@ -103,12 +109,30 @@ func Render(r Report, language string) string {
 			line(item(p.Number, p.URL, p.Title, t.status[PRStatus(p)]))
 		}
 	})
-	line(fmt.Sprintf(t.roadmap, len(r.Roadmap)))
+	writeRoadmap(line, t, r.Roadmap)
 	line("")
-	if len(r.Roadmap) == 0 {
+	if r.Scheduled.Note != "" {
+		line(t.scheduled)
+		line("")
+		line(fmt.Sprintf(t.notRead, oneLine(r.Scheduled.Note)))
+		return b.String()
+	}
+	section(t.scheduled+" (%d)", len(r.Scheduled.Failures), func() {
+		for _, f := range r.Scheduled.Failures {
+			line(fmt.Sprintf("- %s · %s — %s", oneLine(f.Schedule), oneLine(f.Slot), oneLine(f.Reason)))
+		}
+	})
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// writeRoadmap writes the roadmap section: a heading and, per milestone, its issues.
+func writeRoadmap(line func(string), t text, roadmap []RoadmapGroup) {
+	line(fmt.Sprintf(t.roadmap, len(roadmap)))
+	line("")
+	if len(roadmap) == 0 {
 		line(t.none)
 	}
-	for i, g := range r.Roadmap {
+	for i, g := range roadmap {
 		if i > 0 {
 			line("")
 		}
@@ -118,7 +142,6 @@ func Render(r Report, language string) string {
 			line(item(is.Number, is.URL, is.Title, ""))
 		}
 	}
-	return b.String()
 }
 
 // item is one list line; only "#N" is inside the link, the title is one line.

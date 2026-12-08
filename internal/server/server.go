@@ -13,6 +13,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
+	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 	"github.com/CorneeldH/lighthouse/internal/version"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
@@ -44,6 +45,13 @@ type Deps struct {
 	Node            http.Handler // the node-API under /api/node/; nil without [node] in host.toml
 	// Telemetry serves the telemetry endpoints; nil leaves them out.
 	Telemetry TelemetryReader
+	// ScheduledFailures lists the unseen failed scheduled runs of the served repos; nil leaves
+	// the scheduled endpoints out.
+	ScheduledFailures func(context.Context) ([]runs.Failure, error)
+	// MarkScheduledSeen marks the failures of schedule in repo through the ended_at through as
+	// seen and returns the new list; ErrUnknownRepo or runs.ErrNotAFailure refuses the mark. nil
+	// leaves the scheduled endpoints out.
+	MarkScheduledSeen func(ctx context.Context, repo, schedule, through string) ([]runs.Failure, error)
 }
 
 // New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
@@ -76,6 +84,9 @@ func New(site fs.FS, d Deps) http.Handler {
 	}
 	if d.Telemetry != nil {
 		registerTelemetry(api, d.Telemetry)
+	}
+	if d.ScheduledFailures != nil && d.MarkScheduledSeen != nil {
+		registerScheduled(api, d.ScheduledFailures, d.MarkScheduledSeen)
 	}
 
 	if d.Node != nil {

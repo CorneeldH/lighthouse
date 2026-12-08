@@ -65,6 +65,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   the Playwright tests in `web/e2e`.
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between.
+- **Writing, second path.** `POST /api/scheduled/seen` (`scheduled.go`) writes to `lighthouse.db`,
+  not to the forge: it marks the failed runs of a scheduled job as seen (`runs.MarkSeen`).
+  `GET /api/scheduled/failures` reads the unseen ones over the same repositories as `/api/runs`.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 
@@ -81,6 +84,12 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/server/host_test.go:TestHostRefused`.
 - A milestone rank write on stale ranks is refused,
   `internal/server/milestone_ranks_test.go:TestMilestoneRanksStale409`.
+- The seen-write refuses a body that is not `application/json` (415), an `Origin` that differs from
+  `Host` (403), and a `through` that is no failure of that schedule or a `repo` that is not served
+  (422), without writing: `internal/server/scheduled_test.go:TestScheduledSeenNotJSON`,
+  `internal/server/scheduled_test.go:TestScheduledSeenWrongOrigin`,
+  `internal/server/scheduled_test.go:TestScheduledSeenInvalidThrough` and
+  `internal/server/scheduled_test.go:TestScheduledSeenUnknownRepo`.
 - A migration applies completely or not at all, and a schema that is too new is refused,
   `internal/store/migrate_test.go:TestMigrationFailsAtomically` and
   `internal/store/migrate_test.go:TestSchemaTooNew`.

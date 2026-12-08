@@ -36,9 +36,13 @@ type ranksInput struct {
 	Body RanksRequest
 }
 
-// Resolve refuses a body that is not application/json, which huma would otherwise assume
-// when Content-Type is missing, and a request whose Origin is not the Host it was sent to.
-func (in *ranksInput) Resolve(ctx huma.Context) []error {
+// Resolve refuses a cross-origin or non-JSON request; see jsonSameOrigin.
+func (in *ranksInput) Resolve(ctx huma.Context) []error { return jsonSameOrigin(ctx) }
+
+// jsonSameOrigin is the guard of every writing endpoint: it refuses a body that is not
+// application/json, which huma would otherwise assume when Content-Type is missing (415), and a
+// request whose Origin is not the Host it was sent to (403).
+func jsonSameOrigin(ctx huma.Context) []error {
 	var errs []error
 	mt, _, err := mime.ParseMediaType(ctx.Header("Content-Type"))
 	if err != nil || mt != "application/json" {

@@ -26,7 +26,19 @@ type Report struct {
 	Closed  []forge.Issue     // by ClosedAt
 	OpenPRs []forge.PRSummary // by number
 	Roadmap []RoadmapGroup    // by milestone title
+	// Scheduled is the failed scheduled runs of the period; Build leaves it empty, the caller
+	// fills it from the run database, which a forge Source does not know.
+	Scheduled ScheduledSection
 }
+
+// ScheduledSection is the failed scheduled runs of a period, seen or not.
+type ScheduledSection struct {
+	Failures []ScheduledFailure // oldest first
+	Note     string             // "" or one line: the database file is missing, or the error of an unreadable database
+}
+
+// ScheduledFailure is one failed scheduled run.
+type ScheduledFailure struct{ Schedule, Slot, Reason, EndedAt string }
 
 // RoadmapGroup is the issues that got one milestone in the period.
 type RoadmapGroup struct {

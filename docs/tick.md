@@ -815,6 +815,31 @@ kost geen agent. Pauze en rem tellen mee in de 60 minuten. De PR heet
 gaat naar de standaardbranch. Elke afsluiting schrijft één regel
 `lighthouse: <repo> scheduled:<naam>:<slot>: run <id> <uitkomst>[: <reden>]`.
 
+**Een mislukte run valt op.** Een geplande run die `failed` sluit, blijft zichtbaar tot iemand hem
+markeert als bekeken; een latere `done` run van dezelfde job haalt hem niet weg (#579). Ook een
+achtergelaten `retry` telt mee: een slot met alleen een `retry`-rij dat geen tweede poging en geen
+open run meer kan krijgen, omdat het slot zelf `skipped` is of het schema in een later slot een run of
+een `skipped` slot heeft. De reden krijgt dan het voorvoegsel `slot abandoned after retry: `. De
+melding leest `runs`, niet de configuratie, dus ze blijft ook als het schema uit `lighthouse.toml`
+verdween.
+
+- `lighthouse scheduled failures [--repo <owner/name>] [--json]` toont per job één regel:
+  `<repo> <job>: <n> failed since <seen_at|start>; last slot <slot>: <reden>; through <ended_at>`.
+  De telling `n` is het aantal mislukkingen sinds de laatste markering (of sinds het begin), niet
+  alleen die van het laatste slot. Zonder `--repo` binnen een repo met `lighthouse.toml` geldt
+  `forge.repo`; buiten een repo alle repo's. Een lege lijst geeft `no unseen failed scheduled runs`.
+- `lighthouse scheduled seen <job> [--repo <owner/name>] [--through <ended_at>]` markeert. Zonder
+  `--through` gaat het tot de laatste mislukking op dat moment en drukt `marked through <slot> (<ended_at>)`
+  af. Buiten een repo is `--repo` verplicht (anders een gebruiksfout, exitcode 2). Een ongeldige `--through` geeft exitcode 1; een job zonder onbekeken mislukking een melding op
+  stderr, exitcode 0 en niets geschreven.
+- Op de pagina van `lighthouse serve` staat de lijst *Failed scheduled runs* met per job een knop
+  *Mark seen*. De lijst blijft leeg (en dus onzichtbaar) zolang er niets openstaat.
+
+Alleen markeren haalt een mislukking weg. De markering gaat tot de mislukking die getoond werd
+(`through`), niet tot nu: mislukt de job opnieuw tussen tonen en klikken, dan blijft die nieuwe staan.
+`seen_through` gaat nooit terug. Het procesverslag toont de mislukkingen van de periode los van
+"bekeken" (zie [report.md](report.md#inhoud)).
+
 **Het token.** De push gebruikt het forge-token van de repo als HTTPS-credential, nooit de `origin`
 of de config van de werkplek. Git draait in een tijdelijke bare repository onder de statemap, met de
 objecten van de werkplek als alternates, en pusht precies de gecontroleerde commit naar

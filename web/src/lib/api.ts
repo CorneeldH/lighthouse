@@ -1,5 +1,6 @@
 import {
   type DeferredView,
+  type Failure,
   type Leftover,
   getCleanup,
   getHealth,
@@ -12,8 +13,11 @@ import {
   getTelemetryTrajectories,
   getTelemetryTrajectory,
   getRuns,
+  getScheduledFailures,
   getUsage,
   postMilestoneRanks,
+  postScheduledSeen,
+  type ScheduledSeenRequest,
   type RankChange,
   type Issue,
   type ComponentsReport,
@@ -82,6 +86,20 @@ export async function fetchReturned(signal?: AbortSignal): Promise<Returned[]> {
 export async function fetchCleanup(signal?: AbortSignal): Promise<Leftover[]> {
   const res = await call(() => getCleanup({ signal }))
   return (res.data as { cleanup: Leftover[] | null }).cleanup ?? []
+}
+
+export type ScheduledFailure = Failure
+
+export async function fetchScheduledFailures(signal?: AbortSignal): Promise<ScheduledFailure[]> {
+  const res = await call(() => getScheduledFailures({ signal }))
+  return (res.data as { failures: ScheduledFailure[] | null }).failures ?? []
+}
+
+// Marks the failures of one job seen through `through` (its ended_at) and returns the new list.
+// The browser sets the Origin header the server checks; never set it here.
+export async function markScheduledSeen(f: ScheduledSeenRequest): Promise<ScheduledFailure[]> {
+  const res = await call(() => postScheduledSeen(f))
+  return (res.data as { failures: ScheduledFailure[] | null }).failures ?? []
 }
 
 export interface RunsData {
