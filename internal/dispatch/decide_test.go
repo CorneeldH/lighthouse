@@ -3,6 +3,7 @@ package dispatch
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 	"os"
 	"os/exec"
@@ -96,18 +97,15 @@ func TestDecideFixturesIdleOnlyWhereListed(t *testing.T) {
 	}
 }
 
-// Apply posts Reason and Skip through protocol.Heading, which panics on an unknown key. Every
+// Apply posts Reason, Skip and Hands through protocol.Heading, which panics on an unknown key. Every
 // key a fixture expects must be in the headings table, in nl and en. A defer carries the
 // literal night, which apply never looks up.
 func TestDecideKeysAreHeadings(t *testing.T) {
 	keys := map[string]bool{}
 	for _, f := range decideFixtures(t) {
 		for _, a := range f.Want {
-			if a.Reason != "" && a.Kind != KindDefer {
-				keys[a.Reason] = true
-			}
-			if a.Skip != "" {
-				keys[a.Skip] = true
+			for _, key := range headingKeys(a) {
+				keys[key] = true
 			}
 		}
 	}
@@ -116,18 +114,41 @@ func TestDecideKeysAreHeadings(t *testing.T) {
 	}
 	for key := range keys {
 		for _, language := range []string{"nl", "en"} {
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						t.Errorf("Heading(%q, %q) panics: %v", key, language, r)
-					}
-				}()
-				if protocol.Heading(key, language) == "" {
-					t.Errorf("Heading(%q, %q) is empty", key, language)
-				}
-			}()
+			if problem := headingProblem(key, language); problem != "" {
+				t.Error(problem)
+			}
 		}
 	}
+}
+
+// headingKeys gives the keys of a that apply looks up through protocol.Heading: Reason (except
+// for a defer, whose Reason is the literal night), Skip and Hands, each only when set.
+func headingKeys(a Action) []string {
+	var keys []string
+	if a.Reason != "" && a.Kind != KindDefer {
+		keys = append(keys, a.Reason)
+	}
+	if a.Skip != "" {
+		keys = append(keys, a.Skip)
+	}
+	if a.Hands != "" {
+		keys = append(keys, a.Hands)
+	}
+	return keys
+}
+
+// headingProblem says why protocol.Heading(key, language) is unusable, a panic or an empty
+// heading, or gives "" when it is usable.
+func headingProblem(key, language string) (problem string) {
+	defer func() {
+		if r := recover(); r != nil {
+			problem = fmt.Sprintf("Heading(%q, %q) panics: %v", key, language, r)
+		}
+	}()
+	if protocol.Heading(key, language) == "" {
+		return fmt.Sprintf("Heading(%q, %q) is empty", key, language)
+	}
+	return ""
 }
 
 // A handoff branch reaches git as an argument: only a plain ref name passes.
@@ -2087,17 +2108,30 @@ func TestDecideAnswerControllerOwnWorkAndSecondAttempt(t *testing.T) {
 // Fails when pushCommand pastes the worktree into the shell line unquoted: a path with a space,
 // a backslash or a quote then runs as another command.
 func TestPushCommandQuotesTheWorktree(t *testing.T) {
-	stubbin.RequirePOSIX(t, "a path with a backslash or quote is no Windows file name")
-	dir := filepath.Join(t.TempDir(), "lh link\\x \"q\" it's")
+	dir := filepath.Join(t.TempDir(), stubbin.HostileName())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	line := strings.TrimSuffix(pushCommand(dir), " && git push -u origin HEAD") + " && pwd"
+	line := strings.TrimSuffix(pushCommand(dir), " && git push -u origin HEAD") + ` && basename "$PWD"`
 	out, err := exec.Command("bash", "-c", line).Output()
 	if err != nil {
 		t.Fatalf("%q: %v", line, err)
 	}
-	if got := strings.TrimSpace(string(out)); got != dir {
-		t.Errorf("cd landed in %q, want %q", got, dir)
+	if got := strings.TrimSpace(string(out)); got != stubbin.HostileName() {
+		t.Errorf("cd landed in %q, want %q", got, stubbin.HostileName())
+	}
+}
+
+// shellWord keeps a backslash and a double quote intact. The name is spelled out here and is not
+// stubbin.HostileName(), which has neither on Windows, so this holds on every OS and needs no
+// file system.
+func TestShellWordHostileRoundTrip(t *testing.T) {
+	name := `lh link\x "q" it's`
+	out, err := exec.Command("bash", "-c", "printf %s "+shellWord(name)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(out); got != name {
+		t.Errorf("shellWord round trip = %q, want %q", got, name)
 	}
 }

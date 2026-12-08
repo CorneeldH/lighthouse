@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 21 {
-		t.Errorf("user_version = %d, want 21", v2)
+	if v2 != 22 {
+		t.Errorf("user_version = %d, want 22", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "findings", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "sessions", "setup_switches", "setups", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "findings", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "sessions", "setup_switches", "setups", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -120,6 +120,7 @@ func assertTwiceColumns(t *testing.T, db *sql.DB) {
 		"action_failures": {"action_key": 1},
 		"tick_state":      {"repo": 1, "kind": 2, "key": 3},
 		"schedule_slots":  {"repo": 1, "schedule": 2, "slot": 3, "outcome": 0, "reason": 0, "at": 0},
+		"scheduled_seen":  {"repo": 1, "schedule": 2, "seen_through": 0, "seen_at": 0},
 	}
 	for table, want := range wantCols {
 		cols := map[string]int{}

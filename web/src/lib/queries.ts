@@ -3,6 +3,9 @@ import { useCallback, useRef, useState } from 'react'
 import {
   ApiError,
   fetchCleanup,
+  fetchScheduledFailures,
+  markScheduledSeen,
+  type ScheduledFailure,
   fetchPriorities,
   fetchTelemetryComponents,
   fetchTelemetryCoverage,
@@ -29,6 +32,7 @@ export const queryKeys = {
   questions: ['questions'],
   returned: ['returned'],
   cleanup: ['cleanup'],
+  scheduledFailures: ['scheduled-failures'],
   runs: ['runs'],
   priorities: ['priorities'],
   telemetry: (part: string, arg?: unknown) => ['telemetry', part, arg] as const,
@@ -60,6 +64,26 @@ export function useCleanup() {
     queryFn: ({ signal }) => fetchCleanup(signal),
     refetchInterval: FORGE_INTERVAL_MS,
     staleTime: FORGE_INTERVAL_MS,
+  })
+}
+
+export function useScheduledFailures() {
+  return useQuery({
+    queryKey: queryKeys.scheduledFailures,
+    queryFn: ({ signal }) => fetchScheduledFailures(signal),
+    refetchInterval: FORGE_INTERVAL_MS,
+    staleTime: FORGE_INTERVAL_MS,
+  })
+}
+
+// The server answers a mark with the new list, so it goes straight into the cache.
+export function useMarkScheduledSeen() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: markScheduledSeen,
+    onSuccess: (failures: ScheduledFailure[]) => {
+      client.setQueryData(queryKeys.scheduledFailures, failures)
+    },
   })
 }
 

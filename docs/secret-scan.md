@@ -17,8 +17,10 @@ volgende `init` zet het terug.
 Het blok:
 
 1. bewaart de ref-regels van stdin, want de rest van de hook heeft ze ook nodig;
-2. zoekt de binary zoals `run.sh`: eerst `.lighthouse/bin/lighthouse` van de pushende checkout,
-   dan `lighthouse` op `PATH`;
+2. kiest de binary met dezelfde regel als `run.sh`: `.lighthouse/bin/lighthouse` van de pushende
+   checkout alleen in lighthouse' eigen `dev`-checkout, zonder `.lighthouse/bin/use-path` en als
+   `.lighthouse/bin/stamp` gelijk is aan HEAD; anders `lighthouse` op `PATH`. Een verouderde
+   checkout-binary is de laatste keus, als `PATH` niets heeft;
 3. draait `lighthouse secret-scan pre-push <remote> <url>` met die regels;
 4. stopt de push bij exit 10 (het subcommando gaf zijn melding al), en bij elke andere exit
    ongelijk aan 0 of zonder binary met `pre-push: COULD NOT CHECK` en de remedie: `git merge
@@ -38,7 +40,8 @@ is not installed`.
 **Uitrol over worktrees.** Het blok staat in de gedeelde common git-dir en geldt dus direct voor
 elke worktree, maar de binary is per worktree. Een branch van vóór #618 bouwt een
 `.lighthouse/bin/lighthouse` zonder `secret-scan`: een push daarvandaan eindigt in `COULD NOT
-CHECK` met de remedie hierboven, tot die branch `main` heeft gemerged en opnieuw gebouwd is.
+CHECK` als er ook geen `lighthouse` op `PATH` is. De melding noemt dan het bouwcommando
+(`go build -o .lighthouse/bin/lighthouse ./cmd/lighthouse`, daarna de stamp bijwerken).
 
 ## Het subcommando
 
@@ -100,6 +103,46 @@ De pin staat op drie plekken: de constante, `VERSION` en `SHA256` in
 wijzigt. Daarna begint de ledger opnieuw, want zijn sleutel bevat de uitvoer van `gitleaks
 version` (zie hieronder).
 
+### Waar de gepinde gitleaks staat
+
+Elke omgeving die pusht, heeft gitleaks in de gepinde versie nodig; lighthouse installeert hem
+niet zelf. Zonder die versie blokkeert elke push met `COULD NOT CHECK` (zie
+[Het subcommando](#het-subcommando)).
+
+| Omgeving | Bron | Controle bij installeren |
+|---|---|---|
+| De gedeelde devcontainer: controller-runs en het profiel `software` van de kenn-forge-workspaces | `ARG GITLEAKS_VERSION` in `.devcontainer/Dockerfile` van paia (`personal_ai_agent`), naar `/usr/local/bin` | sha256 tegen `checksums.txt` van dezelfde release |
+| De host (Beelink): de checkpoint-push-timer en interactieve sessies | het release-archief in `~/.local/bin`; de unit zet die map vooraan in `PATH` (zie [Host-deploy](#host-deploy)) | `SHA256` uit `pack/core/workflows/secret-scan.yml` |
+| CI | de workflows hierboven | `SHA256` in de workflow |
+
+Op de Mac draaien geen controller-runs of workspaces die pushen; daar is gitleaks alleen nodig voor
+een eigen interactieve push, met het archief voor macOS en de sha256 uit zijn `checksums.txt`.
+
+Installeren op de host, met de versie en de sha256 van de pin:
+
+```sh
+V=8.30.1
+SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+curl -fsSLo /tmp/gitleaks.tgz \
+  "https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_linux_x64.tar.gz"
+echo "$SHA256  /tmp/gitleaks.tgz" | sha256sum -c -
+tar -xzf /tmp/gitleaks.tgz -C ~/.local/bin gitleaks && rm /tmp/gitleaks.tgz
+gitleaks version
+```
+
+**Bij het ophogen van de pin** gaan de devcontainer en de host mee, buiten deze repo. De
+lighthouse-binary bepaalt welke versie de scan eist, en de devcontainer gebruikt de binary van de
+host (`~/go/bin`, gemount op `/opt/lighthouse/bin`). Daarom wisselen ze samen:
+
+1. Merge de PR in lighthouse die de pin ophoogt.
+2. Hoog in paia `ARG GITLEAKS_VERSION` op en bouw het devcontainer-image opnieuw.
+3. Installeer op de host de nieuwe lighthouse-binary en direct daarna de nieuwe gitleaks (het blok
+   hierboven, met de nieuwe `V` en `SHA256`).
+4. Maak de devcontainer opnieuw aan met het nieuwe image.
+
+Tussen stap 3 en 4 blokkeert een push in de devcontainer met `COULD NOT CHECK`. Dat is het
+verwachte venster, geen fout.
+
 ## De workflow in CI
 
 `lighthouse init` installeert `.github/workflows/lighthouse-secret-scan.yml` (bron:
@@ -128,7 +171,8 @@ met een eigen `.gitleaks.toml`, of een repo die van `standard` naar `light` ging
 hield, draait de scan dus wel; `init` verwijdert een bestaande `.gitleaks.toml` nooit.
 
 Een omgeving zonder de gepinde gitleaks (een devcontainer, een host met een timer) blokkeert elke
-push met `COULD NOT CHECK`. Dat is bedoeld; de voorziening daarvoor is #668.
+push met `COULD NOT CHECK`. Dat is bedoeld; waar gitleaks staat, staat in
+[Waar de gepinde gitleaks staat](#waar-de-gepinde-gitleaks-staat).
 
 ## De scan van checkpoints
 

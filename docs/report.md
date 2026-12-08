@@ -100,6 +100,22 @@ Het verslag staat in `[project] language`: `nl` en `en` zijn er, elke andere taa
   milestone (op titel), met de issues op nummer. Alleen issues die nu nog open zijn en nog in die
   milestone zitten tellen, zodat een issue nooit tegelijk onder Gedaan en Gaande staat.
 
+**Mislukte geplande runs**
+
+- *Mislukte geplande runs*: elke mislukking van een geplande run van `forge.repo` met een einde in de
+  periode (een `failed` run, of een achtergelaten `retry`; zie
+  [tick.md](tick.md#geplande-runs)), per regel schema, slot en reden. Dit is een terugblik en staat
+  los van "bekeken": ook wat al gemarkeerd is, staat erin.
+
+De bron is niet de forge maar de run-database `lighthouse.db` (`store.DefaultPath`). Het commando
+opent haar alleen-lezen en alleen als het bestand bestaat; het schrijft er nooit in en migreert haar
+niet. Drie gevallen:
+
+- Mislukkingen in de periode: de kop met het aantal, en een regel per mislukking.
+- Geen mislukking in de periode: de kop met `(0)` en `Geen.` (`None.` in `en`).
+- Het databasebestand ontbreekt (bijvoorbeeld op een andere machine) of is niet te lezen: de kop en
+  één regel `Niet gelezen: <reden>` (`Not read: ...` in `en`). Het verslag faalt daar niet op en eindigt met exitcode 0.
+
 Bewust weggelaten: lokale worktrees, issues met een `needs-*`-label en wat er misging. Hook-uitkomsten
 worden nergens gelogd.
 

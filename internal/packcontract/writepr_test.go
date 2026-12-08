@@ -380,14 +380,19 @@ func TestWritePRV2bRunsInTheBuildSession(t *testing.T) {
 	}
 }
 
-// Classification: fails when V5 stops handing off to close-issue after the merge, loses its
-// controller-run signals, or comes before V4.
+// Classification: fails when V5 stops handing off to close-issue after the merge, stops having an
+// interactive session watch the PR, fix it red and squash-merge it green, loses its controller-run
+// signals, or comes before V4.
 func TestWritePRV5HandsOffToCloseIssue(t *testing.T) {
 	for variant, body := range variants(t, writePR) {
 		t.Run(variant, func(t *testing.T) {
 			v5 := flat(writePRSection(t, body, "## V5."))
 			wantAll(t, v5,
 				"`/lighthouse-write-handoff` with as first step `/lighthouse-close-issue <nr>`, to run after the merge",
+				"Interactive: watch the PR until it is merged",
+				"`/lighthouse-fix-pr <pr>` (if installed), then watch again",
+				"squash-merge it as `../lighthouse-forge/<kind>.md §merge` says",
+				"the same check is red on `origin/<default branch>` too",
 				"(the prompt ends in `(issue #<nr>, controller-run)` or `LIGHTHOUSE_CONTROLLER_RUN` is in the environment)",
 				"posts `next: /lighthouse-close-issue <nr>`",
 				"No PR opened: no handoff to close-issue.",

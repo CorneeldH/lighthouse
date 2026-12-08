@@ -424,8 +424,8 @@ func (ap applier) giveBack(ctx context.Context, a Action, key string) error {
 var restartKey = regexp.MustCompile(`^[a-z]+(?::[0-9A-Za-z_-]+)+$`)
 
 // postHandsQuestion posts the 🤖 Question with need: hands for a: the reason and its argument, one
-// question with the options "done" (recommended) and "give back", the session of a in the footer
-// or else its Restart key in the header. It touches no label and no board status.
+// question (handsText) with the options "done" (recommended) and "give back", the session of a in
+// the footer or else its Restart key in the header. It touches no label and no board status.
 func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
 	if a.Restart != "" && !restartKey.MatchString(a.Restart) {
 		return fmt.Errorf("hands question: restart %q is not a trigger key", a.Restart)
@@ -444,12 +444,26 @@ func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
 		Where: fmt.Sprintf("%s#%d", a.Repo, a.Issue),
 		What:  reasonText(a),
 		Questions: []protocol.Question{{
-			Question: h("hands_" + strings.TrimPrefix(a.Reason, "reason_")),
+			Question: handsText(a),
 			Options:  []protocol.Option{{Text: h("choice_done"), Recommended: true}, {Text: h("choice_give_back")}},
 		}},
 	}
 	_, err = f.CreateComment(ctx, a.Issue, protocol.RenderQuestion(meta, fields, a.Language))
 	return err
+}
+
+// handsText is the question of a hands question: the heading a.Hands, by default
+// hands_<reason without reason_>, followed by the run's worktree as candidate when a names one.
+func handsText(a Action) string {
+	key := a.Hands
+	if key == "" {
+		key = "hands_" + strings.TrimPrefix(a.Reason, "reason_")
+	}
+	text := protocol.Heading(key, a.Language)
+	if a.Worktree != "" {
+		text += " " + protocol.Heading("hands_permission_candidate", a.Language) + ": `" + a.Worktree + "`."
+	}
+	return text
 }
 
 // reasonText is the heading of a.Reason in a.Language, followed by ": <argument>" when the
