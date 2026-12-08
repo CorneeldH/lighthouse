@@ -1,3 +1,4 @@
+import { BrakeFaults } from '@/components/BrakeFaults'
 import { CleanupList } from '@/components/CleanupList'
 import { ControllerSection } from '@/components/ControllerSection'
 import { Header } from '@/components/Header'
@@ -22,6 +23,7 @@ export default function App() {
       <TabErrorBoundary key={tab}>
         {tab === 'controller' ? (
           <ControllerSection>
+            <BrakeFaults />
             <Summary />
             <QuestionList />
             <ReturnedList />

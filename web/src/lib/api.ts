@@ -1,7 +1,10 @@
 import {
+  type BrakeSeenRequest,
   type DeferredView,
+  type Fault,
   type Failure,
   type Leftover,
+  getBrakeFaults,
   getCleanup,
   getHealth,
   getPriorities,
@@ -15,6 +18,7 @@ import {
   getRuns,
   getScheduledFailures,
   getUsage,
+  postBrakeSeen,
   postMilestoneRanks,
   postScheduledSeen,
   type ScheduledSeenRequest,
@@ -100,6 +104,20 @@ export async function fetchScheduledFailures(signal?: AbortSignal): Promise<Sche
 export async function markScheduledSeen(f: ScheduledSeenRequest): Promise<ScheduledFailure[]> {
   const res = await call(() => postScheduledSeen(f))
   return (res.data as { failures: ScheduledFailure[] | null }).failures ?? []
+}
+
+export type BrakeFault = Fault
+
+export async function fetchBrakeFaults(signal?: AbortSignal): Promise<BrakeFault[]> {
+  const res = await call(() => getBrakeFaults({ signal }))
+  return (res.data as { faults: BrakeFault[] | null }).faults ?? []
+}
+
+// Marks one fault period seen and returns the new list. The browser sets the Origin header the
+// server checks; never set it here.
+export async function markBrakeFaultSeen(r: BrakeSeenRequest): Promise<BrakeFault[]> {
+  const res = await call(() => postBrakeSeen(r))
+  return (res.data as { faults: BrakeFault[] | null }).faults ?? []
 }
 
 export interface RunsData {
