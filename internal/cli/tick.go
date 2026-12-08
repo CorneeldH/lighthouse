@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/flock"
@@ -244,6 +245,7 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	if err != nil {
 		return fmt.Errorf("tick: the brake cannot check: %w", err)
 	}
+	faultFailed := recordBrakeFaults(ctx, env, st.DB, cfg, facts, errOut)
 	pushUsage(ctx, env, errOut)
 
 	g := gatherRepos(ctx, env, st.DB, cfg, facts, loaded, forges, errOut)
@@ -252,7 +254,7 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed
+	failed = failed || planFailed || faultFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}
@@ -263,6 +265,17 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 		return errSilent
 	}
 	return nil
+}
+
+// recordBrakeFaults writes the brake faults of this tick; a write error is one line on errOut and
+// true, so the tick ends red after the rest of it ran.
+func recordBrakeFaults(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, facts hostFacts, errOut io.Writer) bool {
+	err := brakefaults.Record(ctx, db, brakefaults.Detect(facts.Brake, facts.NodeFaults),
+		slices.Collect(maps.Keys(facts.Brake.Nodes)), cfg.FaultAlertAfter, env.now())
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: brake faults: %s\n", oneLine(err))
+	}
+	return err != nil
 }
 
 // warnNoRepos says on errOut why there is no repo to check, when cfg has none.
