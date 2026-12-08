@@ -144,8 +144,9 @@ func TestMeasureNodeNpxMissing(t *testing.T) {
 		t.Errorf("scores %v, calls %v; want neither", scores, calls)
 	}
 	if len(unchecked) != 1 || unchecked[0].Lang != LangNode ||
-		!strings.Contains(unchecked[0].Reason, "npx") || !strings.Contains(unchecked[0].Reason, "PATH") {
-		t.Errorf("unchecked = %+v; want one Node entry naming npx and PATH", unchecked)
+		!strings.Contains(unchecked[0].Reason, "npx") || !strings.Contains(unchecked[0].Reason, "PATH") ||
+		!strings.Contains(unchecked[0].Reason, "root .;") {
+		t.Errorf("unchecked = %+v; want one Node entry naming npx, PATH and the root", unchecked)
 	}
 }
 

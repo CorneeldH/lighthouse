@@ -71,7 +71,9 @@ func TestLoadBaselineQuotedHeaderHasLine(t *testing.T) {
 }
 
 // TestLoadBaselineRejectsInlineTableAndDottedKey fails when LoadBaseline stops checking that
-// every key has a line (requireLines): such a baseline would be silently green with line 0.
+// every key has a line (requireLines): such a baseline would be silently green with line 0. That
+// guards the first two subcases; "dotted key in section" is already rejected earlier, by
+// intKey/parseSection ("is not an integer"), before requireLines runs.
 func TestLoadBaselineRejectsInlineTableAndDottedKey(t *testing.T) {
 	tests := []struct {
 		name    string

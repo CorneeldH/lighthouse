@@ -34,7 +34,8 @@ func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error) {
 			"eslint is not installed in %s; run npm ci there", dir)}}, nil
 	}
 	if _, err := env.LookPath("npx"); err != nil {
-		return nil, []UncheckedError{{Lang: LangNode, Reason: "npx is not on PATH; install Node.js"}}, nil
+		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
+			"npx is not on PATH, needed for the Node root %s; install Node.js", dir)}}, nil
 	}
 	argv := []string{"npx", "--no-install", "eslint", "--no-inline-config"}
 	var unchecked []UncheckedError
