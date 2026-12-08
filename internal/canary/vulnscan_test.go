@@ -73,12 +73,18 @@ func vsStub(t *testing.T, version, body string) vulnscan.Deps {
 // lighthouse.toml of the base, and returns the exit code and stderr of Run.
 func vsPush(t *testing.T, deps vulnscan.Deps, head, baseToml string) (int, string) {
 	t.Helper()
+	return vsPushWith(t, deps, map[string]string{"go.mod": head}, baseToml)
+}
+
+// vsPushWith is vsPush where the pushed commit changes the given files.
+func vsPushWith(t *testing.T, deps vulnscan.Deps, tipFiles map[string]string, baseToml string) (int, string) {
+	t.Helper()
 	dir := t.TempDir()
 	vsGit(t, dir, "init", "-q")
 	base := vsCommit(t, dir, map[string]string{
 		".lighthouse/manifest.toml": vsManifest, "go.mod": "module a\n", "lighthouse.toml": baseToml,
 	})
-	tip := vsCommit(t, dir, map[string]string{"go.mod": head})
+	tip := vsCommit(t, dir, tipFiles)
 	var errOut bytes.Buffer
 	today := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
 	code := vulnscan.Run(context.Background(), deps, dir, []vulnscan.Range{{Base: base, Head: tip}}, base, today, "pre-push", &errOut)
@@ -136,5 +142,18 @@ func TestCanaries(t *testing.T) {
 				t.Errorf("exit %d, want %d; stderr must contain %s:\n%s", exit, vulnscan.Blocked, tag, stderr)
 			}
 		})
+	}
+}
+
+// TestCanaryAcceptOnlyInPushBlocks: an accept rule that the push itself adds does not count; the
+// accept list comes from the default branch only.
+func TestCanaryAcceptOnlyInPushBlocks(t *testing.T) {
+	body := "if grep -q '^//vuln' \"$L\"; then printf '" + vsFindingJSON + "'; exit 1; fi\necho '{\"results\":[]}'\n"
+	rule := "[[vuln_scan.accept]]\nid = \"GO-1\"\nreason = \"r\"\nuntil = \"2099-01-01\"\n"
+	exit, stderr := vsPushWith(t, vsStub(t, vulnscan.OSVScannerVersion, body),
+		map[string]string{"go.mod": "module a\n" + vsFinding, "lighthouse.toml": rule}, "")
+	tag := "[vuln-scan/" + vulnscan.ReasonNewAdvisory + "]"
+	if exit != vulnscan.Blocked || !strings.Contains(stderr, tag) {
+		t.Errorf("exit %d, want %d; stderr must contain %s:\n%s", exit, vulnscan.Blocked, tag, stderr)
 	}
 }
