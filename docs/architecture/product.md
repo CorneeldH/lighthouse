@@ -23,9 +23,9 @@ paths:
   - path: .github/workflows/dev-build.yml
     summary: Makes a dev build after a merge to main that adds a releasable changelog fragment.
   - path: .github/workflows/windows-measure.yml
-    summary: Measures lighthouse and its hooks on native Windows in Git Bash.
+    summary: "The Windows gate on every PR: hooks, platform tests and e2e on native Windows in Git Bash."
   - path: .github/workflows/macos.yml
-    summary: The macOS tests a release waits for.
+    summary: "The macOS tests a release waits for, and a warning after a merge to `main`."
   - path: .github/workflows/pages.yml
     summary: Publishes the website.
   - path: .github/workflows/cla.yml
@@ -52,8 +52,8 @@ paths:
 | [.github/workflows/release-train.yml](../../.github/workflows/release-train.yml) | Splits a release branch off main and moves it forward hourly, from candidate to release. |
 | [.github/workflows/prerelease.yml](../../.github/workflows/prerelease.yml) | Builds a prerelease for a test or release candidate tag. |
 | [.github/workflows/dev-build.yml](../../.github/workflows/dev-build.yml) | Makes a dev build after a merge to main that adds a releasable changelog fragment. |
-| [.github/workflows/windows-measure.yml](../../.github/workflows/windows-measure.yml) | Measures lighthouse and its hooks on native Windows in Git Bash. |
-| [.github/workflows/macos.yml](../../.github/workflows/macos.yml) | The macOS tests a release waits for. |
+| [.github/workflows/windows-measure.yml](../../.github/workflows/windows-measure.yml) | The Windows gate on every PR: hooks, platform tests and e2e on native Windows in Git Bash. |
+| [.github/workflows/macos.yml](../../.github/workflows/macos.yml) | The macOS tests a release waits for, and a warning after a merge to `main`. |
 | [.github/workflows/pages.yml](../../.github/workflows/pages.yml) | Publishes the website. |
 | [.github/workflows/cla.yml](../../.github/workflows/cla.yml) | Runs the CLA gate on every pull request. |
 | [docs/install.md](../install.md) | The install guide for agents and people. |
