@@ -104,6 +104,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newScheduledCommand(defaultScheduledEnv()))
 	root.AddCommand(newGateCommand())
 	root.AddCommand(newImportsCommand())
+	root.AddCommand(newComplexityCommand())
 	root.AddCommand(newLintCommand())
 	root.AddCommand(newAskCommand(defaultAskEnv()))
 	root.AddCommand(newSelfUpdateCommand())

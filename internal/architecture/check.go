@@ -43,6 +43,40 @@ func Check(root string, cfg Config) (Result, error) {
 	readme := path.Join(cfg.Dir, "README.md")
 
 	owners := Owners(r, areas)
+	checkPackages(r, owners, readme, add)
+	checkSkills(r, owners, readme, add)
+	checkMultiOwned(owners, areas, add)
+
+	if system == nil {
+		add(readme, 1, "system doc is missing")
+	} else {
+		fs = append(fs, checkBlock(system, SystemBlock(r, areas), maxSystemLines)...)
+	}
+	for _, d := range areas {
+		checkArea(r, d, cfg, add)
+		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), maxAreaLines)...)
+	}
+
+	notes, err := checkProse(r, system, areas, func(p string, line int, msg string) {
+		fs = append(fs, finding{p, line, msg})
+	})
+	if err != nil {
+		return Result{}, err
+	}
+
+	sortFindings(fs)
+	res := Result{Notes: notes}
+	for _, f := range fs {
+		res.Findings = append(res.Findings, fmt.Sprintf("%s:%d: %s", f.path, f.line, f.msg))
+	}
+	return res, nil
+}
+
+// addFunc records one finding with a formatted message.
+type addFunc func(p string, line int, format string, args ...any)
+
+// checkPackages reports packages without an area or a package comment.
+func checkPackages(r *Repo, owners map[string][]string, readme string, add addFunc) {
 	for _, p := range r.Packages {
 		if len(owners[p.Dir]) == 0 {
 			add(readme, 1, "package %s has no area: claim it in the packages of an area doc", p.Dir)
@@ -51,6 +85,10 @@ func Check(root string, cfg Config) (Result, error) {
 			add(firstOr(p.FirstFile, p.Dir), 1, "package %s has no package comment", p.Dir)
 		}
 	}
+}
+
+// checkSkills reports skills without an area, a source or a description.
+func checkSkills(r *Repo, owners map[string][]string, readme string, add addFunc) {
 	for _, s := range r.Skills {
 		if len(owners[s.Dir]) == 0 {
 			add(readme, 1, "skill %s has no area: claim it in the skills of an area doc", s.Dir)
@@ -62,6 +100,10 @@ func Check(root string, cfg Config) (Result, error) {
 			add(s.Source, 1, "skill %s has no description", s.Dir)
 		}
 	}
+}
+
+// checkMultiOwned reports each claim on a unit that more than one area owns.
+func checkMultiOwned(owners map[string][]string, areas []*Doc, add addFunc) {
 	for dir, names := range owners {
 		if len(names) < 2 {
 			continue
@@ -74,60 +116,61 @@ func Check(root string, cfg Config) (Result, error) {
 			}
 		}
 	}
+}
 
-	if system == nil {
-		add(readme, 1, "system doc is missing")
-	} else {
-		fs = append(fs, checkBlock(system, SystemBlock(r, areas), maxSystemLines)...)
+// checkArea reports what is wrong with the name, the units and the summary of one area doc.
+func checkArea(r *Repo, d *Doc, cfg Config, add addFunc) {
+	name := areaName(d)
+	if !contains(r.Areas, name) {
+		add(d.Path, 1, "area %s has no direction doc %s/%s.md", name, cfg.AreasDir, name)
 	}
-	for _, d := range areas {
-		name := areaName(d)
-		if !contains(r.Areas, name) {
-			add(d.Path, 1, "area %s has no direction doc %s/%s.md", name, cfg.AreasDir, name)
-		}
-		if d.Front.Area != name {
-			add(d.Path, 1, "front matter area %q differs from the file name %q", d.Front.Area, name)
-		}
-		if len(d.Front.Packages)+len(d.Front.Skills)+len(d.Front.Paths) == 0 {
-			add(d.Path, 1, "area doc has no unit: list a package, a skill or a path")
-		}
-		for _, e := range d.Front.Packages {
-			if !anyPackage(r, e.Value) {
-				add(d.Path, e.Line, "package entry %s matches no Go package", e.Value)
-			}
-		}
-		for _, e := range d.Front.Skills {
-			if !anySkill(r, e.Value) {
-				add(d.Path, e.Line, "skill entry %s matches no skill directory", e.Value)
-			}
-		}
-		for _, p := range d.Front.Paths {
-			if !r.HasPath(p.Path) {
-				add(d.Path, p.Line, "path %s does not exist", p.Path)
-			}
-		}
-		line := d.Front.SummaryLine
-		if line == 0 {
-			line = 1
-		}
-		switch {
-		case d.Front.SummaryLine == 0 || strings.TrimSpace(d.Front.Summary) == "":
-			add(d.Path, line, "summary is missing or empty")
-		case d.Front.SummaryMultiline:
-			add(d.Path, line, "summary must be one line")
-		case utf8.RuneCountInString(d.Front.Summary) > maxSummary:
-			add(d.Path, line, "summary has %d characters, the limit is %d", utf8.RuneCountInString(d.Front.Summary), maxSummary)
-		}
-		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), maxAreaLines)...)
+	if d.Front.Area != name {
+		add(d.Path, 1, "front matter area %q differs from the file name %q", d.Front.Area, name)
 	}
+	if len(d.Front.Packages)+len(d.Front.Skills)+len(d.Front.Paths) == 0 {
+		add(d.Path, 1, "area doc has no unit: list a package, a skill or a path")
+	}
+	checkAreaEntries(r, d, add)
+	checkSummary(d, add)
+}
 
-	notes, err := checkProse(r, system, areas, func(p string, line int, msg string) {
-		fs = append(fs, finding{p, line, msg})
-	})
-	if err != nil {
-		return Result{}, err
+// checkAreaEntries reports the entries of an area doc that match nothing.
+func checkAreaEntries(r *Repo, d *Doc, add addFunc) {
+	for _, e := range d.Front.Packages {
+		if !anyPackage(r, e.Value) {
+			add(d.Path, e.Line, "package entry %s matches no Go package", e.Value)
+		}
 	}
+	for _, e := range d.Front.Skills {
+		if !anySkill(r, e.Value) {
+			add(d.Path, e.Line, "skill entry %s matches no skill directory", e.Value)
+		}
+	}
+	for _, p := range d.Front.Paths {
+		if !r.HasPath(p.Path) {
+			add(d.Path, p.Line, "path %s does not exist", p.Path)
+		}
+	}
+}
 
+// checkSummary reports a summary that is missing, empty, multiline or too long.
+func checkSummary(d *Doc, add addFunc) {
+	line := d.Front.SummaryLine
+	if line == 0 {
+		line = 1
+	}
+	switch {
+	case d.Front.SummaryLine == 0 || strings.TrimSpace(d.Front.Summary) == "":
+		add(d.Path, line, "summary is missing or empty")
+	case d.Front.SummaryMultiline:
+		add(d.Path, line, "summary must be one line")
+	case utf8.RuneCountInString(d.Front.Summary) > maxSummary:
+		add(d.Path, line, "summary has %d characters, the limit is %d", utf8.RuneCountInString(d.Front.Summary), maxSummary)
+	}
+}
+
+// sortFindings orders by path, then line, then message.
+func sortFindings(fs []finding) {
 	sort.SliceStable(fs, func(i, j int) bool {
 		if fs[i].path != fs[j].path {
 			return fs[i].path < fs[j].path
@@ -137,11 +180,6 @@ func Check(root string, cfg Config) (Result, error) {
 		}
 		return fs[i].msg < fs[j].msg
 	})
-	res := Result{Notes: notes}
-	for _, f := range fs {
-		res.Findings = append(res.Findings, fmt.Sprintf("%s:%d: %s", f.path, f.line, f.msg))
-	}
-	return res, nil
 }
 
 // checkBlock is the findings about the block and the length of one doc.

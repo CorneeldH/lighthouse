@@ -37,6 +37,7 @@ func TestGoHooksRegistered(t *testing.T) {
 		{"PostToolUse", "Edit|Write", "gofmt-check.sh", 15},
 		{"Stop", "", "go-lint-gate.sh", 120},
 		{"Stop", "", "go-imports-gate.sh", 120},
+		{"Stop", "", "go-complexity-gate.sh", 120},
 	} {
 		command, timeout := registeredHook(t, repo, tc.event, tc.matcher, tc.script)
 		if !strings.HasPrefix(command, hookDirPrefix) {
@@ -201,7 +202,6 @@ func gofmtBadPayloadCouldNotCheck(t *testing.T, f gofmtFixture, payload string) 
 }
 
 func TestGofmtCheck(t *testing.T) {
-	skipOnWindows(t, "the pack hooks run through runPackHook's tool dir, which breaks bash -c quoting on Windows (#559)")
 	needTool(t, "jq")
 	bin := buildLighthouse(t)
 	repo := packRepo(t, bin, map[string]string{"go.mod": "module x\n\ngo 1.22\n"}, "Packages: core, go (found go.mod)\n")

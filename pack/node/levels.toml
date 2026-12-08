@@ -1,2 +1,6 @@
 # The entry levels of the node package: node-imports-gate guards the declared imports at every level.
+# The complexity limit comes after the way of working.
 on = ["node-imports-gate"]
+
+[light.components]
+node-complexity-gate = "off"

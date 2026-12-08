@@ -50,21 +50,21 @@ kind = "file"
 path = ".agents/skills/lighthouse-forge/github.md"
 package = "core"
 version = "dev"
-sha256 = "103c591ef961946d076117c3bcb76cb559c38873dc4ae9a419221fd6b7997e0b"
+sha256 = "66382f16596e405dab8326ab68e633c6775649cd4ef29449400ba6e3dbf6afe9"
 
 [[unit]]
 kind = "file"
 path = ".agents/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
-sha256 = "d493ee0a8b4f23748a2d1844f71dddb2b9ea38b078c83fa86f4ccff380e3ab3e"
+sha256 = "349d051c7d681b84e9514f0099f5ea671985945f71435b0742027e1c3e0b4832"
 
 [[unit]]
 kind = "file"
 path = ".agents/skills/lighthouse-go-standard/SKILL.md"
 package = "go"
 version = "dev"
-sha256 = "adfdd4444790431524e1390b394aa7dac797617e2c52f95c021b51b1393fc270"
+sha256 = "7501c5070b4c91ff63d335220d531a1b8483b0e21678321cb72302731b7ab277"
 
 [[unit]]
 kind = "file"
@@ -204,7 +204,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "ee38a5ea73ddfd88af0c77085dff076cea4d5c5a32bb8a238bca8c851d32dd66"
+sha256 = "347ef0a6a424944df613d160e2a92a2d9e08f77787e3747ef09ff579e5f12f7e"
 
 [[unit]]
 kind = "file"
@@ -219,6 +219,13 @@ path = ".claude/hooks/lighthouse/blocking"
 package = "core"
 version = "dev"
 sha256 = "45ed545950f54b44cdd24a9d3c6d0b97df5f79e19720a70fbc57eccc03c78a35"
+
+[[unit]]
+kind = "file"
+path = ".claude/hooks/lighthouse/go-complexity-gate.sh"
+package = "go"
+version = "dev"
+sha256 = "11d29d9c24f0bd040c7e0d15dae569c60cb08a66ca3fb005ad61b49e40189215"
 
 [[unit]]
 kind = "file"
@@ -240,6 +247,13 @@ path = ".claude/hooks/lighthouse/gofmt-check.sh"
 package = "go"
 version = "dev"
 sha256 = "1280a3664d47b07023fb86647d8ac5c2b325dc736a8f6e669b9dd35fbb8a5841"
+
+[[unit]]
+kind = "file"
+path = ".claude/hooks/lighthouse/node-complexity-gate.sh"
+package = "node"
+version = "dev"
+sha256 = "ad2afc61dd74a8d2a363cf70b3ec561f4ad4feaf9857b11f42814f9c7b1b2fb3"
 
 [[unit]]
 kind = "file"
@@ -434,6 +448,14 @@ sha256 = "84f788c266b23de2ff797358d2ef034293c3a07564a0eec5e0a94f257c693d2e"
 [[unit]]
 kind = "hook"
 path = ".claude/settings.json"
+id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/go-complexity-gate.sh"
+package = "go"
+version = "dev"
+sha256 = "91b6bada6979e68517cc210cdb3a68e6733b6210b7d2d19bcb2f68f308ae4a1c"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
 id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/go-imports-gate.sh"
 package = "go"
 version = "dev"
@@ -446,6 +468,14 @@ id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/go-lint-gate.sh"
 package = "go"
 version = "dev"
 sha256 = "c1cf2dc8a27d1d896da557fda731bb616c01fd0afe3f31e0d8042a1bf6b6385a"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
+id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/node-complexity-gate.sh"
+package = "node"
+version = "dev"
+sha256 = "ad96ec521fafa8e218a1c35df219ca0fbbbfe21311e1100ac80a29a2a63323aa"
 
 [[unit]]
 kind = "hook"
@@ -526,21 +556,21 @@ kind = "file"
 path = ".claude/skills/lighthouse-forge/github.md"
 package = "core"
 version = "dev"
-sha256 = "103c591ef961946d076117c3bcb76cb559c38873dc4ae9a419221fd6b7997e0b"
+sha256 = "66382f16596e405dab8326ab68e633c6775649cd4ef29449400ba6e3dbf6afe9"
 
 [[unit]]
 kind = "file"
 path = ".claude/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
-sha256 = "d493ee0a8b4f23748a2d1844f71dddb2b9ea38b078c83fa86f4ccff380e3ab3e"
+sha256 = "349d051c7d681b84e9514f0099f5ea671985945f71435b0742027e1c3e0b4832"
 
 [[unit]]
 kind = "file"
 path = ".claude/skills/lighthouse-go-standard/SKILL.md"
 package = "go"
 version = "dev"
-sha256 = "835f8aecc50a1701ed36dc9a1b313a5cb8f877a417c17cb603c1024bb1340e44"
+sha256 = "a6f28f18f17b7c1c48b247e257d769133e2f4ac8a95c28f7adcff3d16b2e252a"
 
 [[unit]]
 kind = "file"
@@ -680,7 +710,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "ee38a5ea73ddfd88af0c77085dff076cea4d5c5a32bb8a238bca8c851d32dd66"
+sha256 = "347ef0a6a424944df613d160e2a92a2d9e08f77787e3747ef09ff579e5f12f7e"
 
 [[unit]]
 kind = "file"
@@ -722,7 +752,7 @@ kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "6f2b3009495daa21ac1ca4fa0ac1a6d1106af4ef7f92046cf91f54fa0c92f1e8"
+sha256 = "99cec62b14072f70b8e86b520ac74c05c4b7263688df040e6087e2b34c160faa"
 
 [[unit]]
 kind = "file"

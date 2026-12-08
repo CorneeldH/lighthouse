@@ -97,6 +97,12 @@ R=$(lighthouse config forge.repo) && gh api "repos/$R/actions/runs/<id>/jobs"
 Rerun only the failed jobs of a run: `gh run rerun <id> --failed --repo "$R"`. The roborev review
 comment on a PR comes from `github-actions[bot]`.
 
+## §merge
+
+Squash-merge a green pull request: `gh pr merge <nr> --squash --repo "$R"`, with
+`R=$(lighthouse config forge.repo)`. Leave out `--delete-branch`: the head branch is checked out in
+a worktree, and `gh` then tries to switch away from it.
+
 ## §workflows
 
 The workflows call `gh` themselves, so they are an exception to the forge-neutral `lighthouse forge`.

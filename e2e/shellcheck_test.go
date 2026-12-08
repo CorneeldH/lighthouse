@@ -386,7 +386,7 @@ func shellLintBashWriteThroughGate(t *testing.T, f shellLintFixture) {
 }
 
 func TestShellLintCheck(t *testing.T) {
-	skipOnWindows(t, "shellcheck has no MINGW release, so the pinned shellcheck cannot be fetched; the other cases run through runPackHook, which breaks bash -c quoting on Windows (#559)")
+	skipOnWindows(t, "shellcheck has no MINGW release, so the pinned shellcheck cannot be fetched")
 	needTool(t, "jq")
 	bin := buildLighthouse(t)
 	repo := shellRepo(t, bin)

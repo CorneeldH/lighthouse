@@ -104,14 +104,7 @@ func (d *Doc) parseFront(end int) error {
 		case "area":
 			d.Front.Area = v.Value
 		case "summary":
-			d.Front.Summary = v.Value
-			d.Front.SummaryLine = k.Line + 1
-			next := closing
-			if i+2 < len(m.Content) {
-				next = m.Content[i+2].Line + 1
-			}
-			d.Front.SummaryMultiline = v.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || next != d.Front.SummaryLine+1 ||
-				strings.ContainsAny(v.Value, "\r\n")
+			d.setSummary(m, i, closing)
 		case "packages":
 			es, err := entries(v, k.Value)
 			if err != nil {
@@ -125,31 +118,61 @@ func (d *Doc) parseFront(end int) error {
 			}
 			d.Front.Skills = es
 		case "paths":
-			if v.Kind != yaml.SequenceNode {
-				return fmt.Errorf("front matter: paths is not a list")
-			}
-			for _, item := range v.Content {
-				if item.Kind != yaml.MappingNode {
-					return fmt.Errorf("front matter line %d: a paths entry is not a mapping", item.Line+1)
-				}
-				pe := PathEntry{Line: item.Line + 1}
-				for j := 0; j+1 < len(item.Content); j += 2 {
-					switch pk := item.Content[j]; pk.Value {
-					case "path":
-						pe.Path = item.Content[j+1].Value
-					case "summary":
-						pe.Summary = item.Content[j+1].Value
-					default:
-						return fmt.Errorf("front matter line %d: unknown paths key %q", pk.Line+1, pk.Value)
-					}
-				}
-				d.Front.Paths = append(d.Front.Paths, pe)
+			if err := d.parsePaths(v); err != nil {
+				return err
 			}
 		default:
 			return fmt.Errorf("front matter line %d: unknown key %q", k.Line+1, k.Value)
 		}
 	}
 	return nil
+}
+
+// setSummary reads the summary at key index i of mapping m; closing is the 1-based line of the closing "---".
+func (d *Doc) setSummary(m *yaml.Node, i, closing int) {
+	k, v := m.Content[i], m.Content[i+1]
+	d.Front.Summary = v.Value
+	d.Front.SummaryLine = k.Line + 1
+	next := closing
+	if i+2 < len(m.Content) {
+		next = m.Content[i+2].Line + 1
+	}
+	d.Front.SummaryMultiline = v.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || next != d.Front.SummaryLine+1 ||
+		strings.ContainsAny(v.Value, "\r\n")
+}
+
+// parsePaths appends the entries of the paths list v to Front.Paths.
+func (d *Doc) parsePaths(v *yaml.Node) error {
+	if v.Kind != yaml.SequenceNode {
+		return fmt.Errorf("front matter: paths is not a list")
+	}
+	for _, item := range v.Content {
+		pe, err := pathEntry(item)
+		if err != nil {
+			return err
+		}
+		d.Front.Paths = append(d.Front.Paths, pe)
+	}
+	return nil
+}
+
+// pathEntry decodes one item of the paths list.
+func pathEntry(item *yaml.Node) (PathEntry, error) {
+	if item.Kind != yaml.MappingNode {
+		return PathEntry{}, fmt.Errorf("front matter line %d: a paths entry is not a mapping", item.Line+1)
+	}
+	pe := PathEntry{Line: item.Line + 1}
+	for j := 0; j+1 < len(item.Content); j += 2 {
+		switch pk := item.Content[j]; pk.Value {
+		case "path":
+			pe.Path = item.Content[j+1].Value
+		case "summary":
+			pe.Summary = item.Content[j+1].Value
+		default:
+			return PathEntry{}, fmt.Errorf("front matter line %d: unknown paths key %q", pk.Line+1, pk.Value)
+		}
+	}
+	return pe, nil
 }
 
 func entries(v *yaml.Node, key string) ([]Entry, error) {

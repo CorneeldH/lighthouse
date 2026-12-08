@@ -8,9 +8,10 @@ er een als `uitgangspunt C`; de strategie staat in [strategie.md](strategie.md).
 een conflict tussen uitgangspunten wint de hogere: de volgorde in dit bestand is de voorrang. De
 letters liggen vast; een vervallen uitgangspunt houdt zijn letter, met `(vervallen)` in de kop.
 
-A en B zeggen wat lighthouse is, C tot en met G hoe de keten dat waarmaakt. C staat niet in conflict
-met A: zonder bewijs geldt A niet. F staat boven G: een overzichtslaag mag erbij, ook als dat een
-onderdeel meer is.
+A en B zeggen wat lighthouse is, C tot en met H hoe de keten dat waarmaakt. C staat niet in conflict
+met A: zonder bewijs geldt A niet. H staat na E en boven F en G: een CLI-commando mag erbij, ook als
+dat een onderdeel meer is. F staat boven G: een overzichtslaag mag erbij, ook als dat een onderdeel
+meer is.
 
 ## A. De mens bepaalt intent en taste, de keten doet de rest op bewijs, boven de mens als ritueel goedkeurder
 
@@ -48,6 +49,14 @@ Wat te controleren is, wordt een check, en een fout wordt er een.
 *Waarom*: twee bronnen lopen stil uit elkaar.
 
 *Bewijs*: [forge via REST](planning/specs/2026-11-17-forge-github-rest-design.md), [werkplek zonder kenn-forge](planning/specs/2026-11-07-werkplek-zonder-kenn-forge-design.md), [milestoneprioriteit](planning/specs/2026-11-20-milestone-prioriteit-design.md)
+
+## H. Elke handeling als CLI-commando boven een handeling die alleen de UI kent
+
+De UI van `lighthouse serve` draait op de API; API en CLI delen één Go-functie per handeling.
+
+*Waarom*: een agent bedient lighthouse via de terminal; wat alleen in de UI kan, bestaat voor hem niet.
+
+*Bewijs*: [CLI eerst](planning/specs/2026-12-08-cli-eerst-design.md), [#579](https://github.com/CorneeldH/lighthouse/issues/579)
 
 ## F. Overzicht eerst, inzoomen waar nodig, boven alles tegelijk
 

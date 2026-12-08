@@ -1,0 +1,6 @@
+{
+  "hook": "node",
+  "touch": "src/Panel.tsx",
+  "exit": 2,
+  "id": "hard-cognitive"
+}

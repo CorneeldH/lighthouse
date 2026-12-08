@@ -149,6 +149,14 @@ Jobs of a child pipeline (a bridge) are not listed by `pr checks`: when a pipeli
 Rerun one job: `lighthouse forge api -X POST "projects/<project>/jobs/<job>/retry"`. Roborev does
 not exist on GitLab yet (it first needs a real run), so section 6 of `/lighthouse-fix-pr`, if installed, does not apply.
 
+## §merge
+
+Squash-merge a green merge request, with `<project>` as in §ci:
+
+```bash
+lighthouse forge api -X PUT "projects/<project>/merge_requests/<iid>/merge" -f squash=true
+```
+
 ## §workflows
 
 No equivalent in this milestone. A GitLab repo does not run the workflows, and `lighthouse init`
