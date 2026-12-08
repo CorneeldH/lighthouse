@@ -524,3 +524,76 @@ func TestHardScoresTieBreaksOnFunc(t *testing.T) {
 		t.Errorf("hardScores = %+v, want a before b", got)
 	}
 }
+
+// TestRunBrokenManifestIsThree fails when Run reads an unparseable .lighthouse/manifest.toml as
+// "no manifest" (exit 0, a green gate) instead of ending as COULD NOT CHECK with exit 3.
+func TestRunBrokenManifestIsThree(t *testing.T) {
+	root := rootWith(t, "")
+	if err := os.MkdirAll(filepath.Join(root, ".lighthouse"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".lighthouse", "manifest.toml"), []byte("packages = [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errb := judge(t, root, Options{}, Run)
+	if code != 3 || !strings.HasPrefix(errb, "complexity: COULD NOT CHECK — ") {
+		t.Errorf("exit %d, stderr %q; want 3 with COULD NOT CHECK", code, errb)
+	}
+}
+
+// TestShowBrokenBaselineIsThree fails when Show drops the load error of the baseline (exit 0, or
+// nothing on stderr) instead of exit 3 with the error naming the baseline file.
+func TestShowBrokenBaselineIsThree(t *testing.T) {
+	root := rootWith(t, "[go]\ncognitive_over15 = 3\n")
+	code, _, errb := judge(t, root, goOnly(nil), Show)
+	if code != 3 || !strings.HasPrefix(errb, "complexity: COULD NOT CHECK — ") || !strings.Contains(errb, BaselineFile) {
+		t.Errorf("exit %d, stderr %q; want 3 with the baseline error", code, errb)
+	}
+}
+
+// TestRunPrintsGoBeforeNode fails when Run orders the active languages as given (node first) or
+// sorts the hard findings without the language as first key: the node line then precedes the go line.
+func TestRunPrintsGoBeforeNode(t *testing.T) {
+	o := Options{
+		Langs: []Lang{LangNode, LangGo},
+		Measure: map[Lang]measureFunc{
+			LangGo:   fixed([]Score{goScore("z.go", 1, "G", Cyclomatic, 21)}),
+			LangNode: fixed([]Score{{LangNode, "a.js", 1, "n", Cyclomatic, 21}}),
+		},
+	}
+	code, out, _ := judge(t, rootWith(t, ""), o, Run)
+	goAt := strings.Index(out, "z.go:1: hard-cyclomatic G")
+	nodeAt := strings.Index(out, "a.js:1: hard-cyclomatic n")
+	if code != 1 || goAt < 0 || nodeAt < 0 || goAt > nodeAt {
+		t.Errorf("exit %d, stdout %q; want 1 with the go line before the node line", code, out)
+	}
+}
+
+// TestTightenOneUpOneDownWritesNothing fails when lowerBaseline writes the lowered node counter
+// before the rise of the go counter is judged: the file must stay byte-equal and the exit red.
+func TestTightenOneUpOneDownWritesNothing(t *testing.T) {
+	const before = goBaseline + "\n[node]\ncyclomatic_over_10 = 2\ncognitive_over_15 = 0\n"
+	root := rootWith(t, before)
+	o := Options{
+		Langs:   []Lang{LangGo, LangNode},
+		Measure: map[Lang]measureFunc{LangGo: fixed(cognitiveScores(4)), LangNode: fixed(nil)},
+	}
+	code, out, _ := judge(t, root, o, tighten(false))
+	if got := readBaseline(t, root); code != 1 || got != before || !strings.Contains(out, "counter-rise go.cognitive_over_15") {
+		t.Errorf("exit %d, stdout %q, file %q; want 1, a counter-rise and the file untouched", code, out, got)
+	}
+}
+
+// TestExistingFilesStatErrorNotENOENT fails when existingFiles treats every stat error as a
+// missing file: a path below a regular file (ENOTDIR) must be an error, not a silent omission.
+func TestExistingFilesStatErrorNotENOENT(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"plain": "x", "a.go": "package a\n"})
+	got, err := existingFiles(root, []string{"a.go", "gone.go"})
+	if err != nil || len(got) != 1 || got[0] != "a.go" {
+		t.Fatalf("existingFiles = %v, %v; want [a.go] and no error", got, err)
+	}
+	if got, err := existingFiles(root, []string{"plain/b.go"}); err == nil {
+		t.Errorf("existingFiles = %v, nil; want an error for ENOTDIR", got)
+	}
+}

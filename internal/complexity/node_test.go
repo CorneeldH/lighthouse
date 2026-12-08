@@ -314,3 +314,66 @@ func TestParseESLintCognitiveOnlyIsAnonymous(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// nodeGitRepo is a git repository with the given files, all added, so Discover finds the roots.
+func nodeGitRepo(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, content := range files {
+		full := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, root, []string{"init", "-q"}, []string{"add", "-A"})
+	return root
+}
+
+// TestMeasureNodeRepoDiscoverError fails when measureNodeRepo swallows the error of Discover
+// (here: not a git repository) and returns an empty, green result.
+func TestMeasureNodeRepoDiscoverError(t *testing.T) {
+	scores, unchecked, err := measureNodeRepo(t.TempDir(), Env{LookPath: npxFound})
+	if err == nil || len(scores) != 0 || len(unchecked) != 0 {
+		t.Errorf("scores %v, unchecked %v, err %v; want only an error", scores, unchecked, err)
+	}
+}
+
+// TestMeasureNodeRepoOneRootFailsOneSucceeds fails when a root without node_modules stops the
+// loop or hides its UncheckedError, or when the scores of the measured root are dropped.
+func TestMeasureNodeRepoOneRootFailsOneSucceeds(t *testing.T) {
+	pkg := `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`
+	root := nodeGitRepo(t, map[string]string{"a/package.json": pkg, "b/package.json": pkg})
+	if err := os.MkdirAll(filepath.Join(root, "b", "node_modules", "eslint"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := []byte(`[{"filePath":` + jsonString(t, filepath.Join(root, "b", "x.js")) + `,"messages":[` +
+		`{"ruleId":"complexity","message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":3}]}]`)
+	var calls []execCall
+	scores, unchecked, err := measureNodeRepo(root, fakeEnv(root, &calls, out, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Score{LangNode, "b/x.js", 3, "f", Cyclomatic, 12}); len(scores) != 1 || scores[0] != want {
+		t.Errorf("scores = %+v; want [%+v]", scores, want)
+	}
+	if len(unchecked) != 1 || unchecked[0].Lang != LangNode || !strings.Contains(unchecked[0].Reason, "npm ci") {
+		t.Errorf("unchecked = %+v; want one Node entry for root a", unchecked)
+	}
+	if len(calls) != 1 {
+		t.Errorf("eslint ran %d times, want 1 (only root b)", len(calls))
+	}
+}
+
+// TestMeasureNodeRepoZeroRoots fails when a repository without a package.json yields an
+// UncheckedError or a score: no Node root is nothing to measure, not something unmeasurable.
+func TestMeasureNodeRepoZeroRoots(t *testing.T) {
+	root := nodeGitRepo(t, map[string]string{"README.md": "x"})
+	var calls []execCall
+	scores, unchecked, err := measureNodeRepo(root, fakeEnv(root, &calls, nil, 0))
+	if err != nil || len(scores) != 0 || len(unchecked) != 0 || len(calls) != 0 {
+		t.Errorf("scores %v, unchecked %v, err %v, calls %v; want nothing at all", scores, unchecked, err, calls)
+	}
+}
