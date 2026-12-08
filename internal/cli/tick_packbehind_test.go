@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
@@ -262,30 +263,60 @@ func (f *packFixture) run() (bool, string) {
 func (f *packFixture) writes() []string {
 	var out []string
 	for _, p := range f.srv.Posts {
-		parts := strings.Split(p.Path, "/")
-		switch {
-		case p.Path == "/graphql":
-		case p.Method == "POST" && len(parts) == 5 && parts[4] == "issues": // /repos/o/r/issues
-			out = append(out, fmt.Sprintf("create %v", p.Body["title"]))
-		case p.Method == "PATCH" && len(parts) == 6 && parts[4] == "issues":
-			w := "edit " + parts[5]
-			for _, k := range []string{"title", "body"} {
-				if _, ok := p.Body[k]; ok {
-					w += " " + k
-				}
-			}
+		if w := describeWrite(p); w != "" {
 			out = append(out, w)
-		case p.Method == "POST" && len(parts) == 6 && parts[3] == "projectsV2":
-			out = append(out, fmt.Sprintf("add %v", p.Body["number"]))
-		case p.Method == "PATCH" && len(parts) == 7 && parts[3] == "projectsV2":
-			fields, _ := p.Body["fields"].([]any)
-			field, _ := fields[0].(map[string]any)
-			out = append(out, fmt.Sprintf("status %v", field["value"]))
-		default:
-			out = append(out, p.Method+" "+p.Path)
 		}
 	}
 	return out
+}
+
+// describeWrite names one write to the forge as writes lists it; "" is a graphql call.
+func describeWrite(p forgetest.Post) string {
+	parts := strings.Split(p.Path, "/")
+	switch {
+	case p.Path == "/graphql":
+		return ""
+	case len(parts) >= 5 && parts[3] == "projectsV2":
+		return describeBoardWrite(p, parts)
+	case len(parts) >= 5 && parts[4] == "issues":
+		return describeIssueWrite(p, parts)
+	}
+	return p.Method + " " + p.Path
+}
+
+// describeIssueWrite is the create or edit of an issue; any other issue write is "<method> <path>".
+func describeIssueWrite(p forgetest.Post, parts []string) string {
+	if p.Method == "POST" && len(parts) == 5 { // /repos/o/r/issues
+		return fmt.Sprintf("create %v", p.Body["title"])
+	}
+	if p.Method == "PATCH" && len(parts) == 6 {
+		return describeEdit(parts[5], p.Body)
+	}
+	return p.Method + " " + p.Path
+}
+
+// describeBoardWrite is the add of an item to the board or the set of its status.
+func describeBoardWrite(p forgetest.Post, parts []string) string {
+	if p.Method == "POST" && len(parts) == 6 {
+		return fmt.Sprintf("add %v", p.Body["number"])
+	}
+	if p.Method == "PATCH" && len(parts) == 7 {
+		fields, _ := p.Body["fields"].([]any)
+		field, _ := fields[0].(map[string]any)
+		return fmt.Sprintf("status %v", field["value"])
+	}
+	return p.Method + " " + p.Path
+}
+
+// describeEdit is "edit <n>" followed by the title and body fields the edit carries.
+func describeEdit(n string, body map[string]any) string {
+	w := "edit " + n
+	for _, k := range []string{"title", "body"} {
+		if _, ok := body[k]; ok {
+			w += " " + k
+		}
+	}
+	return w
 }
 
 func (f *packFixture) wantWrites(want ...string) {

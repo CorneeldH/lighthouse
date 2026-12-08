@@ -201,9 +201,7 @@ func proposePackUpgrades(ctx context.Context, env tickEnv, repos []repoconfig.Re
 		return false
 	}
 	defer func() {
-		if err := workplace.WriteFileAtomic(filepath.Join(stateDir, "telemetry", lastPackCheckFile),
-			[]byte(now.UTC().Format(time.RFC3339Nano)+"\n")); err != nil {
-			_, _ = fmt.Fprintf(errOut, "lighthouse: pack upgrade: %s: %s\n", lastPackCheckFile, oneLine(err))
+		if !writePackCheck(stateDir, now, errOut) {
 			failed = true
 		}
 	}()
@@ -217,6 +215,17 @@ func proposePackUpgrades(ctx context.Context, env tickEnv, repos []repoconfig.Re
 		}
 	}
 	return failed
+}
+
+// writePackCheck records now as the moment of the last pack look; false when that failed, after
+// one log line.
+func writePackCheck(stateDir string, now time.Time, errOut io.Writer) bool {
+	err := workplace.WriteFileAtomic(filepath.Join(stateDir, "telemetry", lastPackCheckFile),
+		[]byte(now.UTC().Format(time.RFC3339Nano)+"\n"))
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: pack upgrade: %s: %s\n", lastPackCheckFile, oneLine(err))
+	}
+	return err == nil
 }
 
 // proposePackUpgrade is proposePackUpgrades for one repo; failed reports a failure.
@@ -253,8 +262,20 @@ func proposePackUpgrade(ctx context.Context, env tickEnv, repo repoconfig.Repo, 
 		return true
 	}
 	heading := protocol.Heading("acceptance_criteria", repo.Language)
-	var top *forge.Item
-	var closed []forge.Item
+	top, closed := splitPackIssues(found)
+	if top != nil {
+		return refreshPackIssue(ctx, f, top, repo, heading, binary, logf)
+	}
+	for _, it := range closed {
+		if packDeclined(it.Body, packVersion, binary) {
+			return false
+		}
+	}
+	return createPackIssue(ctx, f, repo, heading, packVersion, binary, logf)
+}
+
+// splitPackIssues returns the newest open issue among found, and the closed ones; a PR is skipped.
+func splitPackIssues(found []forge.Item) (top *forge.Item, closed []forge.Item) {
 	for i, it := range found {
 		switch {
 		case it.IsPR:
@@ -266,26 +287,30 @@ func proposePackUpgrade(ctx context.Context, env tickEnv, repo repoconfig.Repo, 
 			closed = append(closed, it)
 		}
 	}
-	if top != nil {
-		if !packTargetBelow(top.Body, binary) {
-			return false
-		}
-		title, body := packRefresh(repo.Language, heading, top.Body, binary)
-		edit := forge.IssueEdit{Body: &body}
-		if title != "" {
-			edit.Title = &title
-		}
-		if _, err := f.EditIssue(ctx, top.Number, edit); err != nil {
-			logf("#%d: %w", top.Number, err)
-			return true
-		}
+	return top, closed
+}
+
+// refreshPackIssue rewrites the open issue top when its target is below binary; failed reports a failure.
+func refreshPackIssue(ctx context.Context, f forge.Forge, top *forge.Item, repo repoconfig.Repo, heading, binary string,
+	logf func(string, ...any)) (failed bool) {
+	if !packTargetBelow(top.Body, binary) {
 		return false
 	}
-	for _, it := range closed {
-		if packDeclined(it.Body, packVersion, binary) {
-			return false
-		}
+	title, body := packRefresh(repo.Language, heading, top.Body, binary)
+	edit := forge.IssueEdit{Body: &body}
+	if title != "" {
+		edit.Title = &title
 	}
+	if _, err := f.EditIssue(ctx, top.Number, edit); err != nil {
+		logf("#%d: %w", top.Number, err)
+		return true
+	}
+	return false
+}
+
+// createPackIssue opens the rolling issue and puts it on the board; failed reports a failure.
+func createPackIssue(ctx context.Context, f forge.Forge, repo repoconfig.Repo, heading, packVersion, binary string,
+	logf func(string, ...any)) (failed bool) {
 	title, body := packIssueText(repo.Language, heading, packVersion, binary)
 	issue, err := f.CreateIssue(ctx, forge.NewIssue{Title: title, Body: body})
 	if err != nil {
