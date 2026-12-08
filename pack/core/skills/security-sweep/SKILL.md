@@ -66,8 +66,11 @@ Adopted from the CSO skill of gstack (MIT, © 2026 Garry Tan).
   shape (length, prefix of four characters at most), never the value.
 - **The transcript may travel.** Before the report, check whether a mechanism pushes transcripts
   to a ref on `origin` (a checkpoint ref in `git ls-remote origin`, a hook or unit that pushes
-  session logs). If one does, keep exploitable detail out of the report: name the finding and its
-  place, and give the attack path only after it has been filed privately.
+  session logs). If one does, the attack path and every other exploitable detail stay out of the
+  session altogether, also after filing and also out of the body file: what your write tool puts
+  in that file lands in the transcript too. The report names the finding, its place and its
+  severity; the body file carries only that minimal description. The user adds the attack path
+  in the forge's advisory form after filing, or writes the body file themselves.
 
 ## Phases
 
@@ -137,8 +140,8 @@ never the contents of a token file.
 
 - One line per phase: `Phase N — passed | failed | not measurable from here (<reason>)`.
 - Per finding: severity (critical, high, medium or low), the citation from the evidence bar, and
-  the attack path step by step. After the findings an annex with what did not meet the evidence
-  bar.
+  the attack path step by step, unless transcripts travel (see *The transcript may travel*). After
+  the findings an annex with what did not meet the evidence bar.
 - The closing line: `findings: <n> · real: <n> · noise: <n> · not measurable: <phases>`.
 - The user confirms each finding. Then, per confirmed finding, read `lighthouse forge visibility`
   and route:
@@ -158,7 +161,8 @@ never the contents of a token file.
 
   1. Run `mktemp` alone; it creates an empty file outside the repository and prints its path,
      for example `/tmp/tmp.Xa81Qe`. Never set `TMPDIR` to a path inside the work tree.
-  2. Read that path, then write the body into it with your write tool. If the write fails, run
+  2. Read that path, then write the body into it with your write tool; when transcripts travel,
+     only the minimal description goes in. If the write fails, run
      `rm -f <path>` and keep the finding in the chat.
   3. In one shell call, with the literal path, set mode `600`, file, and remove the file whatever
      the outcome:
