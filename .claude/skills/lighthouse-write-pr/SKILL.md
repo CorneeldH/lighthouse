@@ -376,8 +376,16 @@ on disk, so a second try needs only these two commands.
 
 Only if `lighthouse forge pr create` opened a PR for an issue (`Refs #N`); with `No issue:` V5 is skipped. The issue stays open until the check after the merge.
 
-- Interactive: `/lighthouse-write-handoff` with as first step `/lighthouse-close-issue <nr>`, to run
-  after the merge (the row "work done, issue can be closed").
+- Interactive: watch the PR until it is merged, then `/lighthouse-write-handoff` with as first step
+  `/lighthouse-close-issue <nr>`, to run after the merge (the row "work done, issue can be closed").
+  Watch with a background wait on `lighthouse forge pr checks <pr>`, never a foreground `sleep`:
+  - A `fail` check, or `mergeable: conflicting` in `lighthouse forge pr view <pr>`:
+    `/lighthouse-fix-pr <pr>` (if installed), then watch again. When the same check is red on
+    `origin/<default branch>` too, the cause is not on the branch: find the open PR that fixes the
+    default branch, wait for its merge, merge `origin/<default branch>` into the branch, push and
+    watch again.
+  - No `fail` or `pending` check and `mergeable: mergeable`: squash-merge it as
+    `../lighthouse-forge/<kind>.md §merge` says, with `<kind>` from `lighthouse config forge.kind`.
 - Controller run, if present (the prompt ends in `(issue #<nr>, controller-run)` or
   `LIGHTHOUSE_CONTROLLER_RUN` is in the environment): `/lighthouse-write-handoff` posts
   `next: /lighthouse-close-issue <nr>`. Then stop.
