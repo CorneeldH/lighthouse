@@ -5,8 +5,10 @@ boven de **harde grens** is rood. Het **aantal** functies boven de lage drempel 
 aantal heet de teller.
 
 ```
-lighthouse complexity check|show|tighten [--lang go|node]...
+lighthouse complexity check|show|tighten [--lang go|node]... [--require-tight]
 ```
+
+Alleen `check` kent `--require-tight`; `show` en `tighten` weigeren de vlag.
 
 Zonder `--lang` meet het commando de taalpacks uit `.lighthouse/manifest.toml`: `go` als `go`,
 `node` en `expo` als `node`. Met `--lang` alleen die taal. Het commando raakt de config van de
@@ -42,8 +44,13 @@ functienaam is dan `<taal>.<sleutel>`, bijvoorbeeld `go.cognitive_over_15`. Is h
 dan de baseline, dan volgt een hint: `go.cognitive_over_15 dropped from 5 to 3: run lighthouse
 complexity tighten`.
 
+Met `--require-tight` is een teller onder zijn baseline rood (exit `1`), met de `dropped`-regel als
+bevinding. Zonder de vlag blijft het een hint. Zo dwingt CI af dat de PR die de teller verlaagde ook
+de baseline verlaagt.
+
 Ontbreekt de baseline of de sectie van een taal, dan controleert `check` toch de harde grens. Alleen
-de teller slaat over, met `no baseline for <taal>: run lighthouse complexity tighten --init`.
+de teller slaat over, met `no baseline for <taal>: run lighthouse complexity tighten --init`. Ook met
+`--require-tight` blijft een ontbrekende sectie een hint.
 
 ### `show`
 
@@ -76,7 +83,7 @@ replaced` en exit `0`.
 | Uitkomst | Exitcode |
 |---|---|
 | groen | `0` |
-| rood: een functie boven de harde grens, of een teller boven de baseline | `1` |
+| rood: een functie boven de harde grens, een teller boven de baseline, of met `--require-tight` een teller onder de baseline | `1` |
 | `COULD NOT CHECK`, met de reden op stderr | `3` |
 
 `3` geldt ook voor een gebruiks- of configfout: een onbekend subcommando, een onbekende `--lang`,
@@ -109,7 +116,9 @@ ontbrekende sleutel, een waarde die geen geheel getal is en een negatief getal g
 bestand. Een typo als `cognitive_over15` wordt dus nooit stil genegeerd.
 
 Je verlaagt de baseline met `lighthouse complexity tighten`. Een waarde met de hand verhogen is
-mogelijk, maar het staat in de diff van de PR en dus in de review.
+mogelijk, maar het staat in de diff van de PR en dus in de review. In CI dwingt
+`lighthouse complexity check --require-tight` af dat de PR die de teller verlaagde, ook de baseline
+verlaagt.
 
 ## Waarom `//nolint` en ignore-directives niet werken
 
@@ -191,8 +200,12 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
 Draai het commando in CI, zodat een rode meting de PR blokkeert:
 
 ```yaml
-- run: lighthouse complexity check
+- run: lighthouse complexity check --require-tight
 ```
+
+Draai de stap op `pull_request`, niet op een push naar `main`. Verlagen twee PR's allebei de teller,
+dan blijft de baseline te hoog na de tweede merge. De volgende PR is dan rood; draai
+`lighthouse complexity tighten` en commit het bestand om het op te lossen.
 
 Het binary moet in de job geïnstalleerd zijn. Heeft de repo een Node-pack, dan draait `npm ci`
 eerst, anders is de uitkomst `COULD NOT CHECK` en dus exit `3`.
@@ -206,7 +219,9 @@ Een repo met bestaande complexe functies begint zo:
    gemeten aantallen. Commit het bestand.
 3. Los de functies boven de harde grens op. Zolang er één staat, is `check` rood (`hard-cyclomatic`
    of `hard-cognitive`). Het baselinebestand verbergt die functies niet.
-4. Verlaag de baseline na elke opruiming met `lighthouse complexity tighten`.
+4. Verlaag de baseline na elke opruiming met `lighthouse complexity tighten`. Zet
+   daarna `--require-tight` in de CI-stap, zodat een PR die de teller verlaagt de baseline ook verlaagt
+   (zie [de CI-stap](#de-ci-stap-voor-een-adopter)).
 
 Los een te complexe functie op door een beslissing achter een eigen type of functie te verbergen,
 met een eigen test. Knip haar niet in stukken die alleen samen te begrijpen zijn.
