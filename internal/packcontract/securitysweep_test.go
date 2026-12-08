@@ -14,11 +14,11 @@ const securitySweep = "core/skills/security-sweep"
 
 // Classification: fails when the skill becomes model-invocable, drops one of the three phase
 // outcomes or the closing count line, stops reading the visibility before routing, routes a
-// private repo to write-issue without "if installed", writes the body file anywhere but a
-// mktemp file of mode 600, loses the evidence bar for a file or a live command, drops the
-// contract that an app-host skill asks for the pack sweep first, or lets the attack path into a
-// travelling transcript through the body file, or puts the title on the command line in double
-// quotes, where a `$(…)` from the repo would run next to the token.
+// private repo to write-issue without "if installed", writes the body file anywhere but a file
+// of mode 600 in a mktemp -d directory, loses the evidence bar for a file or a live command,
+// drops the contract that an app-host skill asks for the pack sweep first, lets the attack path
+// into a travelling transcript through the body file, or puts the title on the command line in
+// double quotes, where a `$(…)` from the repo would run next to the token.
 func TestSecuritySweepSkillContract(t *testing.T) {
 	for variant, body := range variants(t, securitySweep) {
 		t.Run(variant, func(t *testing.T) {
@@ -38,7 +38,9 @@ func TestSecuritySweepSkillContract(t *testing.T) {
 				"also after filing and also out of the body file",
 				"The user adds the attack path in the forge's advisory form after filing",
 				"--title '<title>' --body-file",
-				"drop every `'` and every control character (a newline included)")
+				"drop every `'` and every control character (a newline included)",
+				"Run `mktemp -d` alone", "--body-file /tmp/tmp.Xa81Qe/body.md",
+				"rm -rf /tmp/tmp.Xa81Qe; exit $rc")
 			wantNone(t, f, `--title "<title>"`)
 		})
 	}

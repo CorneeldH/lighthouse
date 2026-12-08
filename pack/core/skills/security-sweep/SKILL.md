@@ -155,26 +155,31 @@ never the contents of a token file.
   Never fall back to an ordinary issue in a repo that may be public. `internal` routes as
   `public`: an internal repo shows its issues to every user of the instance.
 - **Body file.** `advisory create` reads the body from `--body-file`. The sweep writes it to a
-  file from `mktemp` outside the repository, with mode `600`, and removes it right after the call,
-  also when the call fails. Never a file in the work tree. Shell variables do not survive between
-  shell calls, so work with the literal path:
+  file `body.md` in a directory from `mktemp` outside the repository, with mode `600`, and removes
+  it right after the call, also when the call fails. The directory has mode `700`, so no other
+  user reads the file, whatever mode the write tool gives it. Never a file in the work tree. Shell
+  variables do not survive between shell calls, so work with the literal path:
 
-  1. Run `mktemp` alone; it creates an empty file outside the repository and prints its path,
-     for example `/tmp/tmp.Xa81Qe`. Never set `TMPDIR` to a path inside the work tree.
-  2. Read that path, then write the body into it with your write tool; when transcripts travel,
-     only the minimal description goes in. If the write fails, run
-     `rm -f <path>` and keep the finding in the chat.
-  3. In one shell call, with the literal path, set mode `600`, file, and remove the file whatever
-     the outcome:
+  1. Run `mktemp -d` alone; it creates an empty directory of mode `700` outside the repository
+     and prints its path, for example `/tmp/tmp.Xa81Qe`. Never set `TMPDIR` to a path inside the
+     work tree.
+  2. Read that path, then write the body to `body.md` in it (`/tmp/tmp.Xa81Qe/body.md`) with your
+     write tool; when transcripts travel, only the minimal description goes in. If the write
+     fails, run `rm -rf /tmp/tmp.Xa81Qe` with the literal path `mktemp -d` printed, and keep the
+     finding in the chat.
+  3. In one shell call, with the literal paths, set mode `600`, file, and remove the directory
+     whatever the outcome:
 
      ```sh
-     chmod 600 /tmp/tmp.Xa81Qe && lighthouse forge advisory create --title '<title>' --body-file /tmp/tmp.Xa81Qe --severity high; rc=$?; rm -f /tmp/tmp.Xa81Qe; exit $rc
+     chmod 600 /tmp/tmp.Xa81Qe/body.md && lighthouse forge advisory create --title '<title>' --body-file /tmp/tmp.Xa81Qe/body.md --severity high; rc=$?; rm -rf /tmp/tmp.Xa81Qe; exit $rc
      ```
+
+     `rm -rf` gets only that literal path, never a variable or a glob.
 
   The title comes from what the sweep read, so it may carry `$(…)` or a backtick; in this call,
   which holds the token, it goes between single quotes and is plain text only: drop every `'` and
   every control character (a newline included) from it first. Between single quotes the shell
-  expands nothing. The severity is one of the four words and the path is what `mktemp` printed;
+  expands nothing. The severity is one of the four words and the path is what `mktemp -d` printed;
   nothing else from the finding goes on the command line.
 
   A non-zero exit sends the finding to the last row of the table. The `private` route hands the
