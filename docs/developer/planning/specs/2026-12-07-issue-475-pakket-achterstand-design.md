@@ -86,40 +86,54 @@ Een nieuwe stap in `runTickTail` (`internal/cli/tick.go`), naast `proposeVersion
   origin staat*, niet de werkboom van `repo.Dir`. Na de merge van de upgrade-PR loopt de lokale
   checkout vaak achter; uit de werkboom lezen geeft dan direct een nieuw issue. Voorstel:
   `git -C <Dir> fetch origin <default>` en `git -C <Dir> show origin/<default>:.lighthouse/manifest.toml`,
-  geparsed met `internal/manifest`. Een andere bron die hetzelfde garandeert mag ook (keuze van de
+  alleen het bovenste veld `version` gedecodeerd. `manifest.Read(root)` past hier niet: die leest
+  van schijf en keurt elke unit streng af, zodat een oud manifest dat de huidige binary niet meer
+  accepteert elk uur stil wordt overgeslagen, juist de repo die het issue het hardst nodig heeft.
+  Een andere bron die hetzelfde garandeert mag ook (keuze van de
   bouwer).
 - **Overslaan zonder issue,** met één logregel per repo: geen manifest, een manifest zonder
-  `version`, `version = "dev"`, of een versie die niet te parsen is.
+  `version`, `version = "dev"`, of een versie die niet te parsen is. Een overslag logt alleen en zet nooit `failed` (de lighthouse-repo
+  staat op `dev` en zou anders elk uur een niet-nul exit geven).
 - **Vergelijken** zonder de `v`, op `major.minor`, met `pins.ParseVersion` en `Version.Compare` of
   een kleine helper daarop. Een prerelease-binary (`v0.29.0-rc.1`) telt als `0.29`.
 
 ### 2. Het rollende issue
 
-Twee machineregels in de body:
+Drie machineregels in de body:
 
 ```text
 <!-- lighthouse-pack-behind -->
+<!-- lighthouse-pack-from: v0.9.0 -->
 <!-- lighthouse-pack-target: v0.22.0 -->
 ```
 
-`FindByMarker` zoekt op de eerste (de volledige regel, tot en met ` -->`). Per repo die achterloopt:
+`from` is de manifestversie op de default branch bij het aanmaken en verandert nooit meer;
+`target` is de binaryversie en schuift mee (stap 1). Het afwijzingssignaal is forge-neutraal
+(GitLab kent geen *not planned*-sluitreden): het staat in deze regels, niet in een sluitreden.
+*(own choice after spec review, B-f1/A-f1/A-f2)*
+
+`FindByMarker` zoekt op de eerste (de volledige regel, tot en met ` -->`) en levert ook PR's: de
+stap filtert op `!IsPR` en neemt van de open issues het hoogste nummer. Per repo die achterloopt:
 
 1. **Er is een open issue met de marker:** staat de doelversie daarin lager dan de binary, werk dan
-   titel en body bij naar de binaryversie (`EditIssue`/`UpdateIssueBody`), ook als er al een run of
-   PR op loopt. Anders niets. Dat kan veilig, omdat de criteria geen versie noemen (zie *Tekst*).
-2. **Geen open issue, wel gesloten:** alleen een issue dat als *not planned* gesloten is, houdt een
-   nieuw issue tegen. Neem de hoogste `lighthouse-pack-target` over die issues. Is de binary op
-   `major.minor` niet hoger dan die doelversie, dan niets: de mens wees deze minor af. Anders een
-   nieuw issue. Een issue dat als *completed* sloot (de upgrade-PR, of een mens), houdt niets
-   tegen: loopt de repo dan nog achter, bijvoorbeeld omdat de binary verderging tijdens de run,
-   dan komt er een nieuw issue. Komt `state_reason` niet mee in `FindByMarker`, dan leest de stap
-   het per gesloten issue (keuze van de bouwer).
+   titel en versieregels van de body bij naar de binaryversie (`EditIssue`/`UpdateIssueBody`), ook als
+   er al een run of PR op loopt; de rest van de body en de aangevinkte criteria blijven staan
+   (`from` blijft ongewijzigd). Anders niets. Dat kan veilig, omdat de criteria geen versie noemen
+   (zie *Tekst*).
+2. **Geen open issue, wel gesloten:** elk gesloten issue met de marker (welke sluitreden ook:
+   GitHub sluit standaard als *completed*, GitLab kent er geen) houdt een nieuw issue tegen als
+   beide waar zijn: de manifestversie op origin is op `major.minor` niet hoger dan de `from` van
+   dat issue (er is niet geüpgraded), en de binary is op `major.minor` niet hoger dan de `target`
+   ervan (de mens wees deze minor af, of de upgrade-PR sloot het issue). Is het manifest wel
+   voorbij `from` (een gedeeltelijke upgrade, of de binary ging verder tijdens de run) en loopt
+   de repo nog achter, dan houdt dat issue niets tegen en komt er een nieuw issue. Geen
+   `state_reason` nodig. *(own choice after spec review, B-f1/A-f1/A-f2)*
 3. **Geen issue:** een nieuw issue (`CreateIssue`), daarna `AddToBoard` en `SetStatus` naar
    `To do`. Mislukt het bord, dan blijft het issue staan en geeft de tick een logregel
    (`failed`); bij de volgende kijk vindt hij het open issue en zet het bord niet opnieuw (geen
    reparatie van het bord: dat is board-sweep-terrein).
 
-Loopt de repo niet (meer) achter, dan doet de stap niets. Het issue sluit via de gewone keten: de
+Loopt de repo niet (meer) achter, dan doet de stap niets. Een tweede open markerissue (handwerk) laat de stap onaangetast: het hoogste nummer telt. Het issue sluit via de gewone keten: de
 upgrade-PR draagt `Refs #<nr>` met een Evidence-tabel (write-pr schrijft nooit `Closes`), en na de
 merge sluit de closecheck het. Of de mens sluit het.
 
@@ -135,11 +149,14 @@ noemt:
 - een sectie `### heading:acceptance_criteria` (de kop in de taal van de repo, via
   `.lighthouse/headings.toml`) met checkboxes die **geen versie noemen**, zodat een bijgewerkte
   doelversie (stap 1) ze niet breekt:
-  - `.lighthouse/manifest.toml` staat op de versie van de binary waarmee de upgrade draaide;
-  - `lighthouse init --upgrade` met het token verborgen geeft daarna `No changes.`;
+  - `.lighthouse/manifest.toml` staat op een hogere minor dan de `from` in de machineregel (dat
+    blijft waar als de binary na de merge verder gaat);
+  - `lighthouse init --upgrade` met het token verborgen gaf op de PR-head `No changes.` (het
+    bewijs van de run staat in de Evidence-tabel; een latere binary kan bij de closecheck wel een
+    diff geven, zie *Aan de bouwer*);
   - de testgate is groen (of is niet ingesteld, en dat staat in de PR);
   - `lighthouse check-instructions` is groen;
-- de twee machineregels.
+- de drie machineregels.
 
 Zo bewijst `/lighthouse-write-pr` elk criterium in de Evidence-tabel, en kan de controle na de merge
 (`/lighthouse-close-issue`, `docs/tick.md` *closecheck*) het issue sluiten.
@@ -157,8 +174,8 @@ de prompt eindigt op `(issue #<nr>, controller-run)`. In die modus:
 
 | Stap | Interactief (blijft) | Controller-run |
 |---|---|---|
-| 1. Stand lezen | zoals nu | zoals nu; elke stop eindigt in een 🤖 Teruggegeven met de reden, niet in chattekst |
-| 2. Binary | `self-update` voorstellen | nooit voorstellen; werk met `B`, de binary van de run (in een devcontainer of op een node kan die ouder zijn dan die van de tick). `B` op `major.minor` niet hoger dan `M`: stop met een 🤖 Teruggegeven, reden "de binary van de run is niet nieuwer dan het pakket" (een mens werkt de binary van de container of node bij). `B` hoger dan `M` maar lager dan de doelversie van het issue: upgrade naar `B` en noem in de PR dat het deels is; de tick opent na de closecheck een nieuw issue (stap 2, *completed*) |
+| 1. Stand lezen | zoals nu | zoals nu; elke stop eindigt in een handoff met de reden in het notitieveld en `next: /superpowers:executing-plans <nr>` (het bestaande terugkeersignaal, zoals `review-spec` stap 6: de dispatcher plaatst dan zelf de 🤖 Teruggegeven), niet in chattekst |
+| 2. Binary | `self-update` voorstellen | nooit voorstellen; werk met `B`, de binary van de run (in een devcontainer of op een node kan die ouder zijn dan die van de tick). `B` op `major.minor` niet hoger dan `M`: stop met die handoff, reden "de binary van de run is niet nieuwer dan het pakket" (een mens werkt de binary van de container of node bij). `B` hoger dan `M` maar lager dan de doelversie van het issue: upgrade naar `B` en noem in de PR dat het deels is; de tick opent na de closecheck een nieuw issue (stap 2, *completed*) |
 | 3. Release notes | tonen | in de PR-body samenvatten; een mislukte fetch staat in de PR-body, stopt niet |
 | 4. Worktree | zoals nu | de worktree van de run (`issue-<nr>-…`), geen tweede |
 | 5. Upgrade | diff tonen, vragen | diff lezen; `refused:` is een stop; anders `init --upgrade --yes`, met het token verborgen (`env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR=$(mktemp -d)`, plus `forge.token_env`) |
@@ -195,9 +212,12 @@ installed copy committen, CI `No changes.`).
   - achter, geen issue: één `CreateIssue` met beide machineregels, `AddToBoard`, `SetStatus("To do")`;
   - achter, open issue met lagere doelversie: body bijgewerkt, geen nieuw issue;
   - achter, open issue met dezelfde doelversie: geen schrijfcall;
-  - gesloten als *not planned* met doelversie gelijk aan de binary-minor: niets; met lagere: nieuw
-    issue;
-  - gesloten als *completed* met doelversie gelijk aan de binary-minor, repo nog achter: nieuw issue;
+  - gesloten (elke sluitreden, ook zonder `state_reason`, zoals GitLab) met manifest nog op `from`
+    en `target` gelijk aan de binary-minor: niets; met lagere `target`: nieuw issue;
+  - gesloten met manifest voorbij `from` (gedeeltelijke upgrade), repo nog achter: nieuw issue;
+  - een PR met de marker telt niet als issue; bij twee open markerissues telt het hoogste nummer;
+  - bijwerken van een open issue behoudt de aangevinkte criteria en `from`;
+  - overslag (`dev`, geen manifest) zet niet `failed`;
   - de body van een nieuw issue heeft de criteriasectie zonder versienummer erin;
   - tweede tick binnen het uur: geen forge-call;
   - manifest ontbreekt / `dev`: logregel, geen issue, de andere repos gaan door;
@@ -205,9 +225,9 @@ installed copy committen, CI `No changes.`).
     `v0.9.0` met origin op `v0.22.0` meldt niet).
 - **Skill:** het skillcontract (`internal/packcontract`) pint de controller-modusregels: geen
   `self-update`, `--yes` met het token verborgen, `refused:` stopt, `B` niet hoger dan `M` geeft
-  een 🤖 Teruggegeven.
+  de stop-handoff met `next: /superpowers:executing-plans`.
 
-Mutatiecheck: draai de drempel om naar `>=` op patch, en laat de gesloten-issue-regel weg; beide
+Mutatiecheck: draai de drempel om naar `>=` op patch, en laat de gesloten-issue-regel (de `from`-voorwaarde) weg; beide
 moeten een test rood maken.
 
 ## Aan de bouwer
@@ -217,3 +237,6 @@ moeten een test rood maken.
 - De naam van het tijdbestand en de helper voor `major.minor`.
 - De exacte Nederlandse en Engelse teksten van titel en body.
 - Of de stap het fetchen deelt met een bestaande fetch in de tick.
+- Een latere binary kan bij de closecheck van `Refs`-PR (`close-issue` B2a, die de Evidence-tabel
+  opnieuw draait) een diff geven in `init --upgrade`; kies in het plan hoe dat criterium dan
+  bewezen blijft (bv. de PR-head-run als bewijs). *(deferred, A-f3 deel 2)*
