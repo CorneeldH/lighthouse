@@ -42,6 +42,9 @@ GOOD = """\
 [complexipy]
 cognitive_over_15 = 149
 
+[duplication]
+repeated_strings = 37
+
 [ruff]
 C901   = 64
 TRY400 = 54
@@ -54,7 +57,7 @@ S112   = 0
 [coverage]
 min_diff_pct = 70
 min_total_pct = 64
-exclude = ["src/generated/"]
+exclude = [{ path = "src/generated/", issue = 644 }]
 """
 
 
@@ -69,7 +72,7 @@ def test_a_valid_baseline_loads(tmp_path):
     assert result.counts["C901"] == 64
     assert result.counts["S112"] == 0
     assert result.min_diff_pct == 70
-    assert result.exclude == ("src/generated/",)
+    assert result.exclude == (bl.Exclusion("src/generated/", 644),)
     assert result.cognitive_over_15 == 149
 
 
@@ -163,6 +166,81 @@ def test_an_exclude_pointing_nowhere_is_an_error(tmp_path):
     text = GOOD.replace('"src/generated/"', '"src/does_not_exist/"')
     with pytest.raises(bl.BaselineError, match="does_not_exist"):
         bl.load(write(tmp_path, text), ROOT)
+
+
+EXCLUDE_LINE = 'exclude = [{ path = "src/generated/", issue = 644 }]'
+
+
+def _load_with_exclude(tmp_path, new_line):
+    return bl.load(write(tmp_path, GOOD.replace(EXCLUDE_LINE, new_line)), ROOT)
+
+
+def test_load_reads_exclusions_with_issue(tmp_path):
+    result = bl.load(write(tmp_path, GOOD), ROOT)
+    assert result.exclude == (bl.Exclusion("src/generated/", 644),)
+    assert result.repeated_strings == 37
+
+
+def test_load_rejects_bare_string_exclude(tmp_path):
+    with pytest.raises(
+        bl.BaselineError,
+        match=re.escape('{ path = "src/generated/", issue = <nr> }'),
+    ):
+        _load_with_exclude(tmp_path, 'exclude = ["src/generated/"]')
+
+
+def test_load_rejects_exclude_without_issue(tmp_path):
+    with pytest.raises(bl.BaselineError, match="issue"):
+        _load_with_exclude(tmp_path, 'exclude = [{ path = "src/generated/" }]')
+
+
+def test_load_rejects_exclude_with_bool_issue(tmp_path):
+    with pytest.raises(bl.BaselineError, match="issue"):
+        _load_with_exclude(
+            tmp_path, 'exclude = [{ path = "src/generated/", issue = true }]'
+        )
+
+
+def test_load_rejects_exclude_with_issue_zero(tmp_path):
+    with pytest.raises(bl.BaselineError, match="issue"):
+        _load_with_exclude(
+            tmp_path, 'exclude = [{ path = "src/generated/", issue = 0 }]'
+        )
+
+
+def test_load_rejects_exclude_with_unknown_key(tmp_path):
+    with pytest.raises(bl.BaselineError, match="why"):
+        _load_with_exclude(
+            tmp_path,
+            'exclude = [{ path = "src/generated/", issue = 644, why = "x" }]',
+        )
+
+
+def test_load_rejects_missing_duplication_section(tmp_path):
+    text = GOOD.replace("[duplication]\nrepeated_strings = 37\n\n", "")
+    assert "duplication" not in text
+    with pytest.raises(bl.BaselineError, match=r"\[duplication\]"):
+        bl.load(write(tmp_path, text), ROOT)
+
+
+def test_load_rejects_unknown_duplication_key(tmp_path):
+    text = GOOD.replace("repeated_strings = 37", "repeated_strings = 37\nrepeated_ints = 1")
+    with pytest.raises(bl.BaselineError, match="repeated_ints"):
+        bl.load(write(tmp_path, text), ROOT)
+
+
+@pytest.mark.parametrize("value", ["-1", "true", '"37"'])
+def test_load_rejects_negative_or_bool_repeated_strings(tmp_path, value):
+    text = GOOD.replace("repeated_strings = 37", f"repeated_strings = {value}")
+    with pytest.raises(bl.BaselineError, match="repeated_strings"):
+        bl.load(write(tmp_path, text), ROOT)
+
+
+def test_load_still_rejects_exclude_path_that_does_not_exist(tmp_path):
+    with pytest.raises(bl.BaselineError, match="does_not_exist"):
+        _load_with_exclude(
+            tmp_path, 'exclude = [{ path = "src/does_not_exist/", issue = 644 }]'
+        )
 
 
 def test_an_unknown_section_is_an_error(tmp_path):
@@ -430,7 +508,9 @@ def _repo_with_baseline(tmp_path: Path, cognitive_over_15: int) -> Path:
     text = GOOD.replace(
         "cognitive_over_15 = 149", f"cognitive_over_15 = {cognitive_over_15}"
     )
-    text = text.replace('exclude = ["src/generated/"]\n', "")
+    text = text.replace(
+        'exclude = [{ path = "src/generated/", issue = 644 }]\n', ""
+    )
     write(tmp_path, text)
     return tmp_path
 
@@ -1015,8 +1095,12 @@ S112   = 0    # gemeten 0
 [complexipy]
 cognitive_over_15 = 149   # gemeten stand, #1192
 
+[duplication]
+repeated_strings = 37
+
 [coverage]
 min_diff_pct = 70
+exclude = [{ path = "src/generated/", issue = 644 }]
 """
 
 

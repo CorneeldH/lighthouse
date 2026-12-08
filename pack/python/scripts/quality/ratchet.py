@@ -587,7 +587,7 @@ def cmd_coverage(root: Path, base_ref: str, report_arg: str | None) -> int:
             added,
             data,
             read_source=lambda rel: (root / rel).read_text(encoding="utf-8"),
-            exclude=baseline.exclude,
+            exclude=tuple(e.path for e in baseline.exclude),
         )
     except diffcov.CoverageReportError as exc:
         print(f"ratchet: {exc}", file=sys.stderr)
@@ -784,7 +784,9 @@ def cmd_nightly(
         # issues for the other PRs, no floor check, watermark stays
         # stuck.
         try:
-            result = diffcov.diff_coverage(paths, data, read_source, baseline.exclude)
+            result = diffcov.diff_coverage(
+                paths, data, read_source, tuple(e.path for e in baseline.exclude)
+            )
         except diffcov.CoverageReportError as exc:
             print(f"ratchet: PR #{pr}: {exc}", file=sys.stderr)
             step5_failed = True
