@@ -214,27 +214,8 @@ func SetBlock(content []byte, body string) ([]byte, error) {
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	trim := func(l string) string { return strings.TrimRight(l, "\r\n") }
-	start := 0
-	if len(lines) > 0 && trim(lines[0]) == "---" {
-		for i := 1; i < len(lines); i++ {
-			if trim(lines[i]) == "---" {
-				start = i + 1
-				break
-			}
-		}
-	}
-	at, fenced := start, false // at: index of the first line after the insertion point
-	for i := start; i < len(lines); i++ {
-		t := trim(lines[i])
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fenced = !fenced
-		}
-		if !fenced && strings.HasPrefix(t, "# ") {
-			at = i + 1
-			break
-		}
-	}
+	trim := trimEOL
+	at := insertionPoint(lines, frontMatterEnd(lines)) // index of the first line after the insertion point
 	head, rest := strings.Join(lines[:at], ""), lines[at:]
 	if head != "" && !strings.HasSuffix(head, "\n") {
 		head += nl
@@ -252,6 +233,38 @@ func SetBlock(content []byte, body string) ([]byte, error) {
 		out += strings.Join(rest, "")
 	}
 	return []byte(out), nil
+}
+
+// trimEOL cuts the line ending off a line.
+func trimEOL(l string) string { return strings.TrimRight(l, "\r\n") }
+
+// frontMatterEnd is the index of the first line after the front matter, or 0 when there is none.
+func frontMatterEnd(lines []string) int {
+	if len(lines) == 0 || trimEOL(lines[0]) != "---" {
+		return 0
+	}
+	for i := 1; i < len(lines); i++ {
+		if trimEOL(lines[i]) == "---" {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// insertionPoint is the index of the line after the first "# " line outside a code fence,
+// from start on, else start.
+func insertionPoint(lines []string, start int) int {
+	fenced := false
+	for i := start; i < len(lines); i++ {
+		t := trimEOL(lines[i])
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fenced = !fenced
+		}
+		if !fenced && strings.HasPrefix(t, "# ") {
+			return i + 1
+		}
+	}
+	return start
 }
 
 // Begin and End are the markers of the block.
