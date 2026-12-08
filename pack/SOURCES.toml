@@ -304,6 +304,10 @@ path = "pack/python/scripts/quality/ratchet.py"
 new = true
 
 [[file]]
+path = "pack/python/scripts/quality/repeated_strings.py"
+new = true
+
+[[file]]
 path = "pack/shell/hooks/shell-lint-check.sh"
 new = true
 
