@@ -96,7 +96,7 @@ func TestDecideFixturesIdleOnlyWhereListed(t *testing.T) {
 	}
 }
 
-// Apply posts Reason and Skip through protocol.Heading, which panics on an unknown key. Every
+// Apply posts Reason, Skip and Hands through protocol.Heading, which panics on an unknown key. Every
 // key a fixture expects must be in the headings table, in nl and en. A defer carries the
 // literal night, which apply never looks up.
 func TestDecideKeysAreHeadings(t *testing.T) {
@@ -108,6 +108,9 @@ func TestDecideKeysAreHeadings(t *testing.T) {
 			}
 			if a.Skip != "" {
 				keys[a.Skip] = true
+			}
+			if a.Hands != "" {
+				keys[a.Hands] = true
 			}
 		}
 	}
@@ -2087,17 +2090,30 @@ func TestDecideAnswerControllerOwnWorkAndSecondAttempt(t *testing.T) {
 // Fails when pushCommand pastes the worktree into the shell line unquoted: a path with a space,
 // a backslash or a quote then runs as another command.
 func TestPushCommandQuotesTheWorktree(t *testing.T) {
-	stubbin.RequirePOSIX(t, "a path with a backslash or quote is no Windows file name")
-	dir := filepath.Join(t.TempDir(), "lh link\\x \"q\" it's")
+	dir := filepath.Join(t.TempDir(), stubbin.HostileName())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	line := strings.TrimSuffix(pushCommand(dir), " && git push -u origin HEAD") + " && pwd"
+	line := strings.TrimSuffix(pushCommand(dir), " && git push -u origin HEAD") + ` && basename "$PWD"`
 	out, err := exec.Command("bash", "-c", line).Output()
 	if err != nil {
 		t.Fatalf("%q: %v", line, err)
 	}
-	if got := strings.TrimSpace(string(out)); got != dir {
-		t.Errorf("cd landed in %q, want %q", got, dir)
+	if got := strings.TrimSpace(string(out)); got != stubbin.HostileName() {
+		t.Errorf("cd landed in %q, want %q", got, stubbin.HostileName())
+	}
+}
+
+// shellWord keeps a backslash and a double quote intact. The name is spelled out here and is not
+// stubbin.HostileName(), which has neither on Windows, so this holds on every OS and needs no
+// file system.
+func TestShellWordHostileRoundTrip(t *testing.T) {
+	name := `lh link\x "q" it's`
+	out, err := exec.Command("bash", "-c", "printf %s "+shellWord(name)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(out); got != name {
+		t.Errorf("shellWord round trip = %q, want %q", got, name)
 	}
 }

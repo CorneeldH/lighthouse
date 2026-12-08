@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,7 +33,7 @@ var (
 // <LIGHTHOUSE_STATE_DIR>/runs/<run>/permission.json, so the dispatcher can tell a session
 // waiting for a permission from a silent one. Notification hook: always code 0, never output;
 // a note that cannot be written says COULD NOT CHECK on stderr.
-func permissionCheck(_ context.Context, _ string, _ string, p hook.Payload) hook.Result {
+func permissionCheck(_ context.Context, root string, _ string, p hook.Payload) hook.Result {
 	run := os.Getenv("LIGHTHOUSE_CONTROLLER_RUN")
 	if !uuidShape.MatchString(run) {
 		return hook.Result{}
@@ -41,24 +42,28 @@ func permissionCheck(_ context.Context, _ string, _ string, p hook.Payload) hook
 	if state == "" {
 		return hook.Result{Stderr: permPrefix + "LIGHTHOUSE_STATE_DIR is empty\n"}
 	}
-	if err := notePermission(filepath.Join(state, "runs", run, "permission.json"), p.Raw, time.Now()); err != nil {
+	if err := notePermission(filepath.Join(state, "runs", run, "permission.json"), root, p.Raw, time.Now()); err != nil {
 		return hook.Result{Stderr: permPrefix + strings.ReplaceAll(err.Error(), "\n", " ") + "\n"}
 	}
 	return hook.Result{}
 }
 
-// permissionNote is the file the dispatcher reads; the field order is the contract's.
+// permissionNote is the file the dispatcher reads; the field order is the contract's. Missing and
+// Worktree came later: a note without them is one whose path counts as existing.
 type permissionNote struct {
-	Version int    `json:"version"`
-	At      string `json:"at"`
-	Tool    string `json:"tool"`
-	Path    string `json:"path"`
-	Thread  string `json:"thread"`
-	Message string `json:"message"`
+	Version  int    `json:"version"`
+	At       string `json:"at"`
+	Tool     string `json:"tool"`
+	Path     string `json:"path"`
+	Thread   string `json:"thread"`
+	Message  string `json:"message"`
+	Missing  bool   `json:"missing,omitempty"`
+	Worktree string `json:"worktree,omitempty"`
 }
 
 // notePermission writes the note for a permission prompt; any other payload writes nothing.
-func notePermission(target string, raw []byte, now time.Time) error {
+// worktree is the repository root of the session; without one the payload's cwd stands in.
+func notePermission(target, worktree string, raw []byte, now time.Time) error {
 	var payload any
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return err
@@ -81,16 +86,47 @@ func notePermission(target string, raw []byte, now time.Time) error {
 			found.tool = m[1]
 		}
 	}
+	if worktree == "" {
+		worktree, _ = data["cwd"].(string)
+	}
 	return writeNote(target, permissionNote{
 		Version: 1,
 		// Milliseconds, as transcript lines have them: the tool_use behind the prompt is
 		// usually written in the same second.
-		At:      now.UTC().Format("2006-01-02T15:04:05.000Z"),
-		Tool:    found.tool,
-		Path:    found.path,
-		Thread:  found.thread,
-		Message: message,
+		At:       now.UTC().Format("2006-01-02T15:04:05.000Z"),
+		Tool:     found.tool,
+		Path:     found.path,
+		Thread:   found.thread,
+		Message:  message,
+		Missing:  missingPath(found.tool, found.path, worktree),
+		Worktree: worktree,
 	})
+}
+
+// fileTools are the built-in tools whose path is local. Any other tool (Bash, an MCP tool with a
+// path of its own) never has a missing path: its prompt needs the allow rule.
+var fileTools = map[string]bool{
+	"Read": true, "Edit": true, "MultiEdit": true, "Write": true, "NotebookEdit": true, "Glob": true, "Grep": true,
+}
+
+// missingPath reports whether the path a file tool asked for does not exist, here and now: an
+// allow rule does not help then. A Write makes its file, so for it only the directory counts. An
+// error other than "does not exist" says nothing: not missing.
+func missingPath(tool, path, base string) bool {
+	if !fileTools[tool] || path == "" {
+		return false
+	}
+	if !filepath.IsAbs(path) {
+		if base == "" {
+			return false
+		}
+		path = filepath.Join(base, path)
+	}
+	if tool == "Write" {
+		path = filepath.Dir(path)
+	}
+	_, err := os.Stat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 type toolUseAt struct {

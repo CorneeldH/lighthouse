@@ -364,13 +364,18 @@ func TestSnapshotFollowsSymlinkedDir(t *testing.T) {
 // Fails when the fix hint pastes the directory into the shell line unquoted: a directory with a
 // space, a backslash or a quote then runs as another command.
 func TestNodeMissingModulesHintQuotesTheDir(t *testing.T) {
-	stubbin.RequirePOSIX(t, "a path with a backslash or quote is no Windows file name")
-	root := nodeProject(t)
-	dir := "we b\\x \"q\" it's"
-	if err := os.Rename(filepath.Join(root, "web"), filepath.Join(root, dir)); err != nil {
+	// A minimal fixture: nodeProject and stubbin.MakeScript are POSIX-only. Without
+	// node_modules Node returns unchecked before npm runs, so the stubs only need to exist.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Join(root, dir, "node_modules")); err != nil {
+	bin := filepath.Join(root, "bin")
+	stubbin.Make(t, bin, "npm", stubbin.Spec{})
+	stubbin.Make(t, bin, "node", stubbin.Spec{})
+	stubbin.Prepend(t, bin)
+	dir := stubbin.HostileName()
+	if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	rc, _, errOut := runNode(t, root, filesList(t, root, dir+"/a.ts"), "--dir", dir, "--", "lint")
@@ -381,14 +386,14 @@ func TestNodeMissingModulesHintQuotesTheDir(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("no hint in %q", errOut)
 	}
-	line := strings.TrimSuffix(strings.TrimSpace(errOut[i+len("fix: "):]), " && npm ci") + " && pwd"
+	line := strings.TrimSuffix(strings.TrimSpace(errOut[i+len("fix: "):]), " && npm ci") + ` && basename "$PWD"`
 	cmd := exec.Command("bash", "-c", line)
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("%q: %v", line, err)
 	}
-	if got := strings.TrimSpace(string(out)); got != filepath.Join(root, dir) {
-		t.Errorf("hint cd landed in %q", got)
+	if got := strings.TrimSpace(string(out)); got != dir {
+		t.Errorf("hint cd landed in %q, want %q", got, dir)
 	}
 }

@@ -3,7 +3,7 @@ level = "strict"
 [project]
 language = "nl"
 code_language = "en"
-code_language_paths = ["pack/**", "internal/**", "cmd/**", "tests/**", "tools/**"]
+code_language_paths = ["pack/**", "internal/**", "cmd/**", "tests/**", "tools/**", "docs/architecture/**"]
 code_language_exempt = ["internal/codelang/testdata/**", "tests/pack/fixtures/roborev/**", "internal/canary/testdata/code-language-check/**", "internal/canary/testdata/go-lint-gate/typecheck.go", "internal/pins/semver.go", "internal/pins/semver_test.go"]
 
 [forge]
@@ -40,6 +40,7 @@ labels = "docs/developer/labels.md"
 tenets = "docs/developer/uitgangspunten.md"
 areas = "docs/developer/areas"
 strategy = "docs/developer/strategie.md"
+architecture = "docs/architecture"
 
 [test_gate]
 # `lighthouse gate go`, gate_python.py and `lighthouse gate node` choose the Go packages, the

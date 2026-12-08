@@ -416,6 +416,16 @@ en = "give back"
 nl = "Zet de permissie hierboven als allow-regel in de settings van de repo. Is dat gedaan?"
 en = "Put the permission above as an allow rule in the settings of the repo. Is that done?"
 
+# A permission prompt for a path that did not exist: an allow rule does not help. The answer text
+# goes into the resume prompt. The candidate is the run's worktree, when the path lies beside it.
+[hands_permission_missing]
+nl = "Het pad hierboven bestaat niet, dus een allow-regel helpt niet. Weet je het juiste pad? Antwoord dan „gedaan” met dat pad of een aanwijzing in de tekst: die tekst gaat mee in de hervatting."
+en = "The path above does not exist, so an allow rule does not help. Do you know the right path? Then answer \"done\" with that path or a hint in the text: that text goes into the resume."
+
+[hands_permission_candidate]
+nl = "Kandidaat: de worktree van de run"
+en = "Candidate: the worktree of the run"
+
 [hands_pr_draft]
 nl = "Haal de PR uit draft. Is dat gedaan? Wil je hem draft houden, kies dan om terug te geven."
 en = "Take the PR out of draft. Is that done? If you want to keep it draft, choose to give it back."
@@ -653,6 +663,31 @@ en = "Undecided since"
 [scan_of]
 nl = "Scan van"
 en = "Scan of"
+
+# Architecture docs
+[arch_what_it_does]
+nl = "Wat het doet"
+en = "What it does"
+
+[arch_main_flows]
+nl = "Hoofdstromen"
+en = "Main flows"
+
+[arch_invariants]
+nl = "Invarianten"
+en = "Invariants"
+
+[arch_start_reading]
+nl = "Waar je begint met lezen"
+en = "Where to start reading"
+
+[arch_rejected]
+nl = "Afgewezen aanpakken"
+en = "Rejected approaches"
+
+[arch_pitfalls]
+nl = "Bekende valkuilen"
+en = "Known pitfalls"
 
 # Prompt en detail van een fix-pr-start en een Teruggegeven (#623)
 [prompt_cause]

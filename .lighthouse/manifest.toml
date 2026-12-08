@@ -64,7 +64,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-go-standard/SKILL.md"
 package = "go"
 version = "dev"
-sha256 = "adfdd4444790431524e1390b394aa7dac797617e2c52f95c021b51b1393fc270"
+sha256 = "7501c5070b4c91ff63d335220d531a1b8483b0e21678321cb72302731b7ab277"
 
 [[unit]]
 kind = "file"
@@ -162,7 +162,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "c9eee0772d01eb12fd0d8e95b8c1515f15114d280dba9a4520a453df475d7120"
+sha256 = "5eb0485363dfc2e0673044d10dd81d038d0100652fcf21bc2ba3dfae9da69b6b"
 
 [[unit]]
 kind = "file"
@@ -222,6 +222,13 @@ sha256 = "45ed545950f54b44cdd24a9d3c6d0b97df5f79e19720a70fbc57eccc03c78a35"
 
 [[unit]]
 kind = "file"
+path = ".claude/hooks/lighthouse/go-complexity-gate.sh"
+package = "go"
+version = "dev"
+sha256 = "11d29d9c24f0bd040c7e0d15dae569c60cb08a66ca3fb005ad61b49e40189215"
+
+[[unit]]
+kind = "file"
 path = ".claude/hooks/lighthouse/go-imports-gate.sh"
 package = "go"
 version = "dev"
@@ -240,6 +247,13 @@ path = ".claude/hooks/lighthouse/gofmt-check.sh"
 package = "go"
 version = "dev"
 sha256 = "1280a3664d47b07023fb86647d8ac5c2b325dc736a8f6e669b9dd35fbb8a5841"
+
+[[unit]]
+kind = "file"
+path = ".claude/hooks/lighthouse/node-complexity-gate.sh"
+package = "node"
+version = "dev"
+sha256 = "ad2afc61dd74a8d2a363cf70b3ec561f4ad4feaf9857b11f42814f9c7b1b2fb3"
 
 [[unit]]
 kind = "file"
@@ -434,6 +448,14 @@ sha256 = "84f788c266b23de2ff797358d2ef034293c3a07564a0eec5e0a94f257c693d2e"
 [[unit]]
 kind = "hook"
 path = ".claude/settings.json"
+id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/go-complexity-gate.sh"
+package = "go"
+version = "dev"
+sha256 = "91b6bada6979e68517cc210cdb3a68e6733b6210b7d2d19bcb2f68f308ae4a1c"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
 id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/go-imports-gate.sh"
 package = "go"
 version = "dev"
@@ -446,6 +468,14 @@ id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/go-lint-gate.sh"
 package = "go"
 version = "dev"
 sha256 = "c1cf2dc8a27d1d896da557fda731bb616c01fd0afe3f31e0d8042a1bf6b6385a"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
+id = "Stop||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/node-complexity-gate.sh"
+package = "node"
+version = "dev"
+sha256 = "ad96ec521fafa8e218a1c35df219ca0fbbbfe21311e1100ac80a29a2a63323aa"
 
 [[unit]]
 kind = "hook"
@@ -540,7 +570,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-go-standard/SKILL.md"
 package = "go"
 version = "dev"
-sha256 = "835f8aecc50a1701ed36dc9a1b313a5cb8f877a417c17cb603c1024bb1340e44"
+sha256 = "a6f28f18f17b7c1c48b247e257d769133e2f4ac8a95c28f7adcff3d16b2e252a"
 
 [[unit]]
 kind = "file"
@@ -638,7 +668,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "c9eee0772d01eb12fd0d8e95b8c1515f15114d280dba9a4520a453df475d7120"
+sha256 = "5eb0485363dfc2e0673044d10dd81d038d0100652fcf21bc2ba3dfae9da69b6b"
 
 [[unit]]
 kind = "file"
@@ -722,14 +752,14 @@ kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "2ff240a772f0d806bd12572a765ca31e08536672ec2eb0161d2dd59dbc718ef2"
+sha256 = "99cec62b14072f70b8e86b520ac74c05c4b7263688df040e6087e2b34c160faa"
 
 [[unit]]
 kind = "file"
 path = ".lighthouse/scripts/secret-scan-block.sh"
 package = "core"
 version = "dev"
-sha256 = "dde6dd5322bd52e50c20242392d3f7012a9580fbaf98ea237eccfd3cc6082fec"
+sha256 = "ad6269899e66461ba4d3dcc1dbd587b199dab67ee9adb636b86526baead038d8"
 
 [[unit]]
 kind = "block"

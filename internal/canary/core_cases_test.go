@@ -1,3 +1,5 @@
+// Package canary proves that every blocking rule of the core and language-pack hooks has a canary
+// case on which the real hook blocks, and that no canary exists without its rule; it has only test files.
 package canary
 
 import (

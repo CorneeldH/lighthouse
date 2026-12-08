@@ -1,0 +1,122 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/complexity"
+)
+
+// Classification: these tests fail when `complexity` maps a missing or unknown subcommand, an
+// unknown --lang, an extra argument or a flag error to the wrong exit code, when the exit code of
+// the run is not passed on, or when --init does not reach Tighten. They observe the exit code and
+// the output of the whole command and the file a fake measurement makes tighten write.
+
+func execComplexity(t *testing.T, tune func(*complexity.Options, *complexity.Env), args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	complexityTune = tune
+	t.Cleanup(func() { complexityTune = nil })
+	var out, errOut bytes.Buffer
+	root := NewRoot(bytes.NewReader(nil), &out, &errOut)
+	root.SetArgs(append([]string{"complexity"}, args...))
+	code = execute(root, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func fakeGoMeasure(scores []complexity.Score, unchecked []complexity.UncheckedError) func(*complexity.Options, *complexity.Env) {
+	return func(o *complexity.Options, _ *complexity.Env) {
+		o.Measure = map[complexity.Lang]func(string, complexity.Env) ([]complexity.Score, []complexity.UncheckedError, error){ // lighthouse: allow-language
+			complexity.LangGo: func(string, complexity.Env) ([]complexity.Score, []complexity.UncheckedError, error) {
+				return scores, unchecked, nil
+			},
+		}
+	}
+}
+
+func TestComplexityUnknownSubcommandIsUnchecked(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{})
+	for _, args := range [][]string{{}, {"bogus"}} {
+		code, out, errOut := execComplexity(t, nil, args...)
+		if code != 3 || out != "" || !strings.HasPrefix(errOut, "complexity: COULD NOT CHECK — ") {
+			t.Errorf("%q: code=%d stdout=%q stderr=%q", args, code, out, errOut)
+		}
+	}
+	_, _, errOut := execComplexity(t, nil, "bogus")
+	if !strings.Contains(errOut, "unknown subcommand bogus") {
+		t.Errorf("stderr = %q", errOut)
+	}
+}
+
+func TestComplexityUnknownLangIsUnchecked(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{})
+	for _, sub := range []string{"check", "show", "tighten"} {
+		code, out, errOut := execComplexity(t, nil, sub, "--lang", "ruby")
+		if code != 3 || out != "" || !strings.Contains(errOut, `complexity: COULD NOT CHECK — unknown --lang "ruby": use go or node`) {
+			t.Errorf("%s: code=%d stdout=%q stderr=%q", sub, code, out, errOut)
+		}
+	}
+}
+
+func TestComplexityFlagErrorsAreExit3(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{})
+	for _, args := range [][]string{
+		{"check", "--bogus"},
+		{"check", "--lang"},
+		{"check", "extra"},
+		{"show", "--init"},
+		{"tighten", "extra"},
+	} {
+		code, out, errOut := execComplexity(t, nil, args...)
+		if code != 3 || out != "" || !strings.HasPrefix(errOut, "complexity: COULD NOT CHECK — ") {
+			t.Errorf("%q: code=%d stdout=%q stderr=%q", args, code, out, errOut)
+		}
+	}
+}
+
+func TestComplexityCheckPassesExitCode(t *testing.T) {
+	hard := []complexity.Score{{Lang: complexity.LangGo, File: "a.go", Line: 1, Func: "F", Axis: complexity.Cyclomatic, Score: 21}}
+	unchecked := []complexity.UncheckedError{{Lang: complexity.LangGo, Reason: "no tool"}}
+	for _, tc := range []struct {
+		name      string
+		scores    []complexity.Score
+		unchecked []complexity.UncheckedError
+		want      int
+	}{
+		{"green", nil, nil, 0},
+		{"red", hard, nil, 1},
+		{"unchecked", nil, unchecked, 3},
+	} {
+		newImportsRepo(t, "", map[string]string{})
+		code, _, errOut := execComplexity(t, fakeGoMeasure(tc.scores, tc.unchecked), "check", "--lang", "go")
+		if code != tc.want {
+			t.Errorf("%s: code=%d want %d stderr=%q", tc.name, code, tc.want, errOut)
+		}
+	}
+}
+
+func TestComplexityShowPrintsCounters(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{})
+	code, out, errOut := execComplexity(t, fakeGoMeasure(nil, nil), "show", "--lang", "go")
+	if code != 0 || out == "" {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestComplexityTightenInitFlag(t *testing.T) {
+	repo := newImportsRepo(t, "", map[string]string{})
+	tune := fakeGoMeasure(nil, nil)
+	code, _, errOut := execComplexity(t, tune, "tighten", "--lang", "go")
+	if code != 3 || !strings.Contains(errOut, "tighten --init") {
+		t.Fatalf("without --init: code=%d stderr=%q", code, errOut)
+	}
+	code, _, errOut = execComplexity(t, tune, "tighten", "--lang", "go", "--init")
+	if code != 0 {
+		t.Fatalf("with --init: code=%d stderr=%q", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(repo.root, complexity.BaselineFile)); err != nil {
+		t.Errorf("baseline not written: %v", err)
+	}
+}

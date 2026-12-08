@@ -1,0 +1,240 @@
+---
+area: core
+summary: The hooks, gates and chain skills of pack/core that hold an unattended run to the rules in every repo.
+packages:
+  - internal/automemory
+  - internal/bashwrites
+  - internal/boardstart
+  - internal/canary
+  - internal/checkinstr
+  - internal/checkpointscan
+  - internal/codelang
+  - internal/commitgate
+  - internal/datadir
+  - internal/deadline
+  - internal/dirglob
+  - internal/evidence
+  - internal/fixturesetup
+  - internal/flock
+  - internal/forge/...
+  - internal/frontmatter
+  - internal/gitenvscrub
+  - internal/gitinvocations
+  - internal/gitpath
+  - internal/history
+  - internal/hook
+  - internal/hookcheck
+  - internal/hooks
+  - internal/issuestate
+  - internal/levellog
+  - internal/levels
+  - internal/mdlinks
+  - internal/orderedjson
+  - internal/packcontract
+  - internal/postartefact
+  - internal/prbody
+  - internal/procrun
+  - internal/protocol
+  - internal/pytext
+  - internal/repoidentity
+  - internal/review
+  - internal/roborev
+  - internal/scriptcase
+  - internal/secretscan
+  - internal/transcripts
+  - internal/turnroots
+  - internal/unblock
+  - internal/wordcount
+  - internal/workflowguard
+  - internal/worktreeaudit
+  - internal/worktreeroot
+skills:
+  - pack/core/skills/architecture-scan
+  - pack/core/skills/audit-agent-config
+  - pack/core/skills/audit-worktrees
+  - pack/core/skills/close-issue
+  - pack/core/skills/fix-pr
+  - pack/core/skills/forge
+  - pack/core/skills/map-planned
+  - pack/core/skills/migrate-memory
+  - pack/core/skills/place-instruction
+  - pack/core/skills/review-plan
+  - pack/core/skills/review-spec
+  - pack/core/skills/route-issue
+  - pack/core/skills/start-issue
+  - pack/core/skills/test-standard
+  - pack/core/skills/write-handoff
+  - pack/core/skills/write-issue
+  - pack/core/skills/write-pr
+paths:
+  - path: pack/core/hooks/
+    summary: The hook launcher run.sh, the hook registrations and the list of blocking hooks.
+  - path: pack/core/workflows/
+    summary: The workflows init installs in a repo on GitHub, such as unblock-dependents.
+  - path: pack/core/scripts/
+    summary: The shell side of the pre-push secret scan.
+  - path: pack/core/agents/
+    summary: The subagents the chain skills start, such as the issue impact scout.
+---
+
+# Core
+
+<!-- lighthouse:begin architecture -->
+| Unit | Description |
+|---|---|
+| [internal/automemory](../../internal/automemory) | Package automemory recognises the paths of Claude Code's auto-memory. |
+| [internal/bashwrites](../../internal/bashwrites) | Package bashwrites is the Go port of the former pack/core/lib/bash_writes.py: what a Bash call wrote, found from the git state, and the gates that judge it. |
+| [internal/boardstart](../../internal/boardstart) | Package boardstart is `lighthouse board-start`: it moves a picked-up issue from board status `To do` or `On hold` to `In progress`, and with `--reopen` a reopened issue from `Done` back. |
+| [internal/canary](../../internal/canary) | Package canary proves that every blocking rule of the core and language-pack hooks has a canary case on which the real hook blocks, and that no canary exists without its rule; it has only test files. |
+| [internal/checkinstr](../../internal/checkinstr) | Package checkinstr is `lighthouse check-instructions`: the generic deterministic checks over the instruction layer of a repo, 1, 2, 3, 4, 5, 7, 8, 10, 11 and 14. |
+| [internal/checkpointscan](../../internal/checkpointscan) | Package checkpointscan is the secret scan of the checkpoint branches: it finds the blobs a push would send, scans them in batches under a resource ceiling and keeps a ledger of the blobs that came out clean. |
+| [internal/codelang](../../internal/codelang) | Package codelang detects code that is not written in English. |
+| [internal/commitgate](../../internal/commitgate) | Package commitgate holds the ports of the helpers of commit-test-gate and the gate itself. |
+| [internal/datadir](../../internal/datadir) | Package datadir says where the review records live. |
+| [internal/deadline](../../internal/deadline) | Package deadline runs a command until an absolute deadline, then stops its process group. |
+| [internal/dirglob](../../internal/dirglob) | Package dirglob globs below a literal base directory. |
+| [internal/evidence](../../internal/evidence) | Package evidence holds the allowlist of an Evidence row (the Command cell of `### Evidence #N`), the runner with its output cap and deadline, and `run` over a whole PR body. |
+| [internal/fixturesetup](../../internal/fixturesetup) | Package fixturesetup builds the directory tree of a shared-fixture `setup` (tests/pack/fixtures) and fills its placeholders. |
+| [internal/flock](../../internal/flock) | Package flock takes exclusive, non-blocking advisory locks on files. |
+| [internal/forge](../../internal/forge) | Package forge reads and writes issues, comments, acknowledgements and the board of a forge; GitHub is the one implementation so far. |
+| [internal/forge/forgesuite](../../internal/forge/forgesuite) | Package forgesuite is the contract every forge.Forge implementation keeps. |
+| [internal/forge/forgetest](../../internal/forge/forgetest) | Package forgetest is a fake GitHub for tests of forge and its callers. |
+| [internal/forge/gitlabtest](../../internal/forge/gitlabtest) | Package gitlabtest is a fake GitLab for tests of the GitLab forge client and its callers. |
+| [internal/frontmatter](../../internal/frontmatter) | Package frontmatter reads a field from the YAML frontmatter of a markdown file, the way the awk of the shell checks did: a flat `key: value` line, or a folded or literal block scalar. |
+| [internal/gitenvscrub](../../internal/gitenvscrub) | Package gitenvscrub removes the git variables that point a git command at another repository. |
+| [internal/gitinvocations](../../internal/gitinvocations) | Package gitinvocations finds `git commit` and `git push` inside an arbitrary shell command. |
+| [internal/gitpath](../../internal/gitpath) | Package gitpath normalises path output of git commands to the native form of the operating system. |
+| [internal/history](../../internal/history) | Package history reads Claude Code transcripts and measures how a repo is worked in. |
+| [internal/hook](../../internal/hook) | Package hook is the runtime behind `lighthouse hook <name> [stand]`: a registry of hooks, the exit codes and output they produce, and the notices that tell a session that the installed binary and the repository disagree (spec, hook runtime). |
+| [internal/hookcheck](../../internal/hookcheck) | Package hookcheck is `lighthouse check-hooks`, which checks whether every hook lighthouse installed runs on this machine. |
+| [internal/hooks](../../internal/hooks) | Package hooks holds the hooks that run as `lighthouse hook <name>`. |
+| [internal/issuestate](../../internal/issuestate) | Package issuestate holds the deterministic rules of the issue status model: the state of an issue, the rank rule for its blocking label and giving an issue back to `To do`. |
+| [internal/levellog](../../internal/levellog) | Package levellog is the logbook of the stand `log`: one JSON line per report a component would have made, in a file per shared repository, outside the tracked files. |
+| [internal/levels](../../internal/levels) | Package levels models the entry levels (instapniveaus): which component of a pack is off, logging or on at a level, and what a repo has installed. |
+| [internal/mdlinks](../../internal/mdlinks) | Package mdlinks extracts markdown links the way the former Python link parser of pack/core did: a link in a file is relative and points to an existing target, an absolute link is always a problem. |
+| [internal/orderedjson](../../internal/orderedjson) | Package orderedjson reads and writes JSON while keeping the key order of objects. |
+| [internal/packcontract](../../internal/packcontract) | Package packcontract holds contract tests on the text under pack/: skills, agents, the PR template, the workflow and fragments. |
+| [internal/postartefact](../../internal/postartefact) | Package postartefact is `lighthouse post-artefact <nr> <file>`: it posts a committed spec or plan file as a version chain of issue comments. |
+| [internal/prbody](../../internal/prbody) | Package prbody checks a `gh pr create` body for a valid form. |
+| [internal/procrun](../../internal/procrun) | Package procrun is the exec seam of the skill commands: they run `gh` and `git` through a Func, so a test can replay the calls (internal/scriptcase) instead of starting a process. |
+| [internal/protocol](../../internal/protocol) | Package protocol reads and renders the `🤖 <kind>` comments of the lighthouse protocol. |
+| [internal/pytext](../../internal/pytext) | Package pytext holds the few text rules of Python that the ported skill scripts depend on and that Go's standard library words differently: `str.strip`, `str.split`, `str.splitlines`, `html.escape`, `json.dumps` of a string and the universal newlines of `subprocess.run(text=True)`. |
+| [internal/repoidentity](../../internal/repoidentity) | Package repoidentity tells whether a tree is a checkout of this project's repo beyond `--git-common-dir`: the same `origin` host and path, whatever the form (https, ssh, scp), is the same repo. |
+| [internal/review](../../internal/review) | Package review runs one adversarial review round through an external Codex session. |
+| [internal/roborev](../../internal/roborev) | Package roborev is the gate of the local roborev review that `write-pr` runs before `gh pr create`, the port of roborev_gate.py: the size rule, the per-branch state files, the classification of raw review output and the record of decisions. |
+| [internal/scriptcase](../../internal/scriptcase) | Package scriptcase replays the `gh` calls of a skill-command fixture (tests/pack/fixtures/scripts/<command>/cases.json). |
+| [internal/secretscan](../../internal/secretscan) | Package secretscan holds the pre-push secret scan of pack/core: the gitleaks pin and what runs around it. |
+| [internal/transcripts](../../internal/transcripts) | Package transcripts finds the Claude Code transcripts that belong to a repo. |
+| [internal/turnroots](../../internal/turnroots) | Package turnroots is the Go port of pack/core/lib/turn_roots.py (#54, #80; the Python is gone since #278): in which checkouts of this project did the turn write, and did it touch a path that matches a pattern there? |
+| [internal/unblock](../../internal/unblock) | Package unblock is `lighthouse unblock-dependents`: it releases the issues that waited on a just-closed issue, on the forge of the repo (GitHub or GitLab). |
+| [internal/wordcount](../../internal/wordcount) | Package wordcount counts words the way check 10 of `lighthouse check-instructions` does: with `wc -w`. |
+| [internal/workflowguard](../../internal/workflowguard) | Package workflowguard measures whether a push touches .github/workflows/, the one change a controller run never pushes itself: the workflow pusher does, after its checks. |
+| [internal/worktreeaudit](../../internal/worktreeaudit) | Package worktreeaudit is `lighthouse worktree-audit`: one join over worktrees, PR state, branches and sessions, judged on a ladder whose first hit wins and whose top is safety. |
+| [internal/worktreeroot](../../internal/worktreeroot) | Package worktreeroot resolves where the worktrees of a repo live: the `[worktree] root` key. |
+| [pack/core/skills/architecture-scan](../../pack/core/skills/architecture-scan) | Use when the scheduled job architecture-scan starts it, or by hand to scan the codebase for shallow modules and propose deepening candidates, ranked. |
+| [pack/core/skills/audit-agent-config](../../pack/core/skills/audit-agent-config) | Audits the agentic configuration of this repo, its user and its plugins with `lighthouse agent-audit`, and judges each project hook that may overlap a lighthouse hook. |
+| [pack/core/skills/audit-worktrees](../../pack/core/skills/audit-worktrees) | Audits worktrees, local and remote branches, PR state and sessions of this repo in one table with a verdict per row. |
+| [pack/core/skills/close-issue](../../pack/core/skills/close-issue) | Close issues with proper verification of Acceptance Criteria and Definition of Done. |
+| [pack/core/skills/fix-pr](../../pack/core/skills/fix-pr) | Use when an existing pull request in this repo is red or has merge conflicts, or when a green PR carries an unprocessed roborev review comment (findings without a `roborev-verwerkt` marker) — "fix pr 596", "fix 595", "612 has conflicts, fix it", "627 pr has errors", "PR 585 is red". |
+| [pack/core/skills/forge](../../pack/core/skills/forge) | Reference of what differs per forge (GitHub, GitLab): board status, blockers, sub-issues, closing keywords, the proxy quirk, what closing an issue needs and CI actions, one file per forge with the same sections. |
+| [pack/core/skills/map-planned](../../pack/core/skills/map-planned) | Use when the scheduled job map-planned starts it, or by hand to put planned issues on their map. |
+| [pack/core/skills/migrate-memory](../../pack/core/skills/migrate-memory) | Moves the Claude Code auto-memory files of this repo to where they belong — an instruction, an issue, a doc, host.toml — or drops them, one group at a time with your agreement. |
+| [pack/core/skills/place-instruction](../../pack/core/skills/place-instruction) | Decides on which layer a new instruction belongs — CLAUDE.md or AGENTS.md, a path-scoped .claude/rules/ rule, a skill or a hook — and enforces the pairing rule (no hook without a counterpart). |
+| [pack/core/skills/review-plan](../../pack/core/skills/review-plan) | Has an implementation plan reviewed adversarially by an agent from a different model family (Codex, read-only, clean context) against the spec and the repo — round 1 an executability review, after that only scoped verification of the fixes. |
+| [pack/core/skills/review-spec](../../pack/core/skills/review-spec) | Has a spec reviewed adversarially by an agent from a different model family (Codex, read-only, clean context) against the repo — round 1 a review, after that only scoped verification of the fixes. |
+| [pack/core/skills/route-issue](../../pack/core/skills/route-issue) | Read-only triage of one or more issues in this repo — five gates (blocker, known recipe, bug, instruction layer, design depth), first hit wins, and per issue exactly one line with the route. |
+| [pack/core/skills/start-issue](../../pack/core/skills/start-issue) | Use when starting work on a GitHub issue in this repo — "pick up 610", "start on issue 526", "look at 623". |
+| [pack/core/skills/test-standard](../../pack/core/skills/test-standard) | Use when writing, changing, fixing or reviewing a test, a mock, a fake or an assert; when adjusting a test after a red run; and when planning a test strategy, before any file is open. |
+| [pack/core/skills/write-handoff](../../pack/core/skills/write-handoff) | Write the start command for the next session. |
+| [pack/core/skills/write-issue](../../pack/core/skills/write-issue) | Writing and maintaining GitHub issues and milestones of this repo. |
+| [pack/core/skills/write-pr](../../pack/core/skills/write-pr) | Use before every `lighthouse forge pr create` in this repo (a PR, an MR on GitLab; the gate also stops `gh pr create` and `glab mr create`) — "make a PR", the push + PR choice in finishing-a-development-branch, or when pr-create-gate blocks. |
+| [pack/core/hooks/](../../pack/core/hooks) | The hook launcher run.sh, the hook registrations and the list of blocking hooks. |
+| [pack/core/workflows/](../../pack/core/workflows) | The workflows init installs in a repo on GitHub, such as unblock-dependents. |
+| [pack/core/scripts/](../../pack/core/scripts) | The shell side of the pre-push secret scan. |
+| [pack/core/agents/](../../pack/core/agents) | The subagents the chain skills start, such as the issue impact scout. |
+
+**Depends on:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [server](server.md), [usage](usage.md)
+
+**Used by:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [usage](usage.md)
+<!-- lighthouse:end architecture -->
+
+## What it does
+
+Core is what `pack/core` puts to work in a repository: the hooks that block a commit on `main`, a
+`--no-verify`, a PR body without an issue line or a write that breaks a rule, and the chain skills
+that carry an issue from `start-issue` to `close-issue`. Every hook is a Go function behind
+`lighthouse hook <name>`, registered in `internal/hooks` and run by the runtime in `internal/hook`;
+`pack/core/hooks/run.sh` only finds the binary and hands over. The skills call deterministic
+`lighthouse` subcommands (forge, board-start, evidence, post-artefact, unblock-dependents) instead
+of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
+
+## Main flows
+
+- **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`.
+  `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
+  `off` hook, writes a `log` hook's verdict to `internal/levellog`, and turns the verdict into an
+  exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
+  every hook in `pack/core/hooks/blocking`. The hooks themselves live in `internal/hooks`, with the
+  heavier gates in their own packages: `internal/commitgate` (main-commit-gate, commit-test-gate),
+  `internal/bashwrites` and `internal/turnroots` (what a Bash call wrote, in which checkout),
+  `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody`
+  (pr-create-gate) and `internal/workflowguard` (workflow-push-gate).
+- **Finding git commands.** `internal/gitinvocations` finds `git commit` and `git push` in an
+  arbitrary shell command, also behind `cd` and `git -C`; every git path that comes back from git
+  goes through `internal/gitpath` so that Windows output compares the same.
+- **The chain on a forge.** The skills talk to the forge through `lighthouse forge`, built on
+  `internal/forge` (GitHub over REST, GitLab, with the shared contract in
+  `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
+  `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
+  holds the status model, `internal/protocol` renders the `🤖` comments, `internal/postartefact`
+  posts a spec or plan, `internal/unblock` releases waiting issues after a close.
+- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`), the Evidence rows
+  of a body run through the allowlist of `internal/evidence`, and `internal/prbody` checks the
+  body form that pr-create-gate reads. `review-spec` and `review-plan` run one Codex round through
+  `internal/review`, whose records `internal/datadir` places.
+- **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
+  the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
+  `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
+- **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking
+  rule; `internal/packcontract` holds the contract tests on the skill text, and
+  `internal/scriptcase` with `internal/procrun` replays the `gh` and `git` calls of the skill
+  commands.
+
+## Invariants
+
+- A gate that cannot check says `COULD NOT CHECK` (exit 3) instead of passing: an unknown or
+  panicking hook exits 3, `internal/hook/hook_test.go:TestUnknownHookExits3` and
+  `internal/hook/hook_test.go:TestPanickingHookExits3`.
+- No core hook blocks with a bare exit code; every block goes through a declared reason,
+  `internal/hook/static_test.go:TestNoBareBlockCodeInCoreHooks`.
+- Every blocking rule of a core hook has a canary case and every canary case has its rule,
+  `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and
+  `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
+- A canary never skips, `internal/canary/lists_test.go:TestCanaryNeverSkips`.
+- A commit on `main` is blocked, also from a linked worktree,
+  `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
+  `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
+- `--no-verify` is blocked on every branch, also when main-commit-gate is off,
+  `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.
+- Every file that reads a git path imports `internal/gitpath`,
+  `internal/gitpath/guard_test.go:TestEveryGitPathReadUsesGitpath`.
+- The forge clients keep one contract, GitHub and GitLab alike,
+  `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`.
+- `pack/core` names no worktree folder of one repo; skills resolve the root from config,
+  `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder`.
+
+## Where to start reading
+
+- `internal/hook/hook.go`: the runtime, the exit codes and the stands.
+- `internal/hooks/hooks.go`: the registry of every hook, then the hook you need.
+- `pack/core/hooks/blocking`: which hooks may block, the list the canary tests read.
+
+## Rejected approaches
+
+- A model or external detector in a hook that runs on every write: too slow, costs money, does
+  not work offline (direction doc, N1).
+- A merge command in `lighthouse forge`: only the tick merges, deterministically (N2).
+
+## Known pitfalls
+
+None recorded yet.

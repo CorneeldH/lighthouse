@@ -297,6 +297,14 @@
  },
  {
   "args": [
+   "paths.architecture"
+  ],
+  "rc": 1,
+  "stdout": "",
+  "stderr": "config: paths.architecture is not set\n"
+ },
+ {
+  "args": [
    "review.roborev"
   ],
   "rc": 0,

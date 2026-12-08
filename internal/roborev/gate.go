@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -60,8 +61,8 @@ func DefaultClaudeAlarm() ClaudeAlarm {
 }
 
 // reviewAgent picks the agent of the review: `codex`, `claude-code` (Codex budget says fallback,
-// claude is on PATH and no Claude alarm touches) or none, with the skip reason. Exactly one of
-// the two results is not empty.
+// claude is on PATH, no Claude alarm touches and claude is logged in) or none, with the skip
+// reason. Exactly one of the two results is not empty.
 func reviewAgent(budget Budget, alarm ClaudeAlarm) (agent, reason string) {
 	code, out := budget()
 	unreadable := fmt.Sprintf("Codex-budget: onleesbaar - exit %d", code)
@@ -87,7 +88,35 @@ func reviewAgent(budget Budget, alarm ClaudeAlarm) (agent, reason string) {
 	if a, ok := alarm(); ok {
 		return "", fmt.Sprintf("%s; Claude-alarm: %s %d%%", skip, a.Kind, a.Pct)
 	}
+	if why := claudeLoggedOut(); why != "" {
+		return "", skip + "; " + why
+	}
 	return "claude-code", ""
+}
+
+// claudeAuthTimeout bounds `claude auth status`; it reads local state and answers in a second.
+const claudeAuthTimeout = 30 * time.Second
+
+// claudeLoggedOut asks `claude auth status` whether the claude that roborev would start can
+// authenticate, and returns the skip reason when it cannot (exit not 0, or no answer in time).
+// The gate runs in the same environment as that review, so the answer holds for it: in the run
+// devcontainer Claude Code removes its OAuth token from the environment of its Bash tool, and a
+// nested claude there has no login (#750).
+func claudeLoggedOut() string {
+	ctx, cancel := context.WithTimeout(context.Background(), claudeAuthTimeout)
+	defer cancel()
+	err := exec.CommandContext(ctx, "claude", "auth", "status").Run()
+	if err == nil {
+		return ""
+	}
+	if ctx.Err() != nil {
+		return fmt.Sprintf("claude niet ingelogd (claude auth status: geen antwoord binnen %s)", claudeAuthTimeout)
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return fmt.Sprintf("claude niet ingelogd (claude auth status: exit %d)", exit.ExitCode())
+	}
+	return fmt.Sprintf("claude niet ingelogd (claude auth status: %v)", err)
 }
 
 // withAlarm names the Claude alarm in a skip reason when one touches.

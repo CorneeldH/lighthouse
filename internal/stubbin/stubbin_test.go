@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -167,5 +168,21 @@ func TestQuoteHandlesSpaceBackslashAndQuote(t *testing.T) {
 	}
 	if string(out) != want {
 		t.Fatalf("got %q, want %q", out, want)
+	}
+}
+
+func TestHostileNameIsOneValidElement(t *testing.T) {
+	n := HostileName()
+	if err := os.Mkdir(filepath.Join(t.TempDir(), n), 0o755); err != nil {
+		t.Fatalf("Mkdir(%q): %v", n, err)
+	}
+	if strings.ContainsAny(n, "/") {
+		t.Errorf("%q has a path separator", n)
+	}
+	if !strings.Contains(n, " ") || !strings.Contains(n, "'") {
+		t.Errorf("%q lacks a space or a single quote", n)
+	}
+	if runtime.GOOS != "windows" && !strings.ContainsAny(n, "\\\"") {
+		t.Errorf("%q lacks a backslash or a double quote on POSIX", n)
 	}
 }

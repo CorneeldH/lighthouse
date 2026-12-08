@@ -47,6 +47,10 @@ type Permission struct {
 	Tool   string    `json:"tool"`
 	Path   string    `json:"path"`
 	Thread string    `json:"thread"` // "" the main transcript, else the subagent's file stem
+	// Missing: the path did not exist when the session asked; Worktree: the repository root of
+	// the session. A note from before these fields has neither: its path counts as existing.
+	Missing  bool   `json:"missing,omitempty"`
+	Worktree string `json:"worktree,omitempty"`
 }
 
 // Duration is a time.Duration that reads and writes as text ("1h").

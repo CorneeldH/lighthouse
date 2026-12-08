@@ -351,12 +351,25 @@ func firstWords(lines []string) []string {
 }
 
 // blockTools are what the block itself runs besides lighthouse; git runs the hook with /bin/sh.
-var blockTools = []string{"git", "cat", "mktemp", "rm"}
+var blockTools = []string{"git", "cat", "grep", "mktemp", "rm"}
 
 // noGitleaksPath is a PATH with the tools of the block and the built lighthouse, and no gitleaks.
 func (fx *scanFx) noGitleaksPath() string {
 	fx.t.Helper()
 	return toolDir(fx.t, fx.lighthouse, blockTools, "", nil)
+}
+
+// devCheckout makes the repo look like lighthouse's own dev checkout, where the block may pick
+// .lighthouse/bin/lighthouse, and gives that binary the stamp of HEAD, or stale when current is false.
+func (fx *scanFx) devCheckout(current bool) {
+	fx.t.Helper()
+	writeAt(fx.t, filepath.Join(fx.repo, "cmd", "lighthouse", "main.go"), "package main\n")
+	writeAt(fx.t, filepath.Join(fx.repo, ".lighthouse", "manifest.toml"), "version = \"dev\"\n")
+	stamp := "0000000"
+	if current {
+		stamp = fx.git(fx.repo, "rev-parse", "HEAD")
+	}
+	writeAt(fx.t, filepath.Join(fx.repo, ".lighthouse", "bin", "stamp"), stamp+"\n")
 }
 
 func wantBlocked(t *testing.T, r result, msg string) {
@@ -709,8 +722,8 @@ func TestPrePushScanWithoutLighthouseRefuses(t *testing.T) {
 	}
 }
 
-// A branch from before the subcommand builds a lighthouse that answers `unknown command`: the
-// block refuses with the remedy instead of letting the push through.
+// A checkout binary with the stamp of HEAD that answers `unknown command`: the block refuses with
+// the remedy instead of letting the push through.
 func TestPrePushScanOldBinaryWithoutSubcommandRefuses(t *testing.T) {
 	fx := newScanFx(t)
 	bin := filepath.Join(fx.repo, ".lighthouse", "bin")
@@ -719,12 +732,38 @@ func TestPrePushScanOldBinaryWithoutSubcommandRefuses(t *testing.T) {
 	}
 	stubbin.MakeScript(t, bin, "lighthouse", "echo 'Error: unknown command \"secret-scan\" for \"lighthouse\"' >&2\nexit 1\n")
 	sha := fx.commit("a.txt", "nothing to see\n")
+	fx.devCheckout(true)
 	r := fx.push("origin", "work")
 	wantBlocked(t, r, "COULD NOT CHECK")
 	wantBlocked(t, r, "lighthouse self-update")
 	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got == sha {
 		t.Fatal("work reached origin unscanned")
 	}
+}
+
+// The worktree of #718: a checkout binary from before the subcommand, with a stamp that is not
+// HEAD. With a lighthouse on PATH that knows the subcommand the push passes; without one the
+// block refuses and names the rebuild command.
+func TestPrePushScanStaleCheckoutBinaryFallsBackToPath(t *testing.T) {
+	needGitleaks(t)
+	fx := newScanFx(t)
+	bin := filepath.Join(fx.repo, ".lighthouse", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubbin.MakeScript(t, bin, "lighthouse", "echo 'Error: unknown command \"secret-scan\" for \"lighthouse\"' >&2\nexit 1\n")
+	sha := fx.commit("a.txt", "nothing to see\n")
+	fx.devCheckout(false)
+	wantPassed(t, fx.push("origin", "work"))
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != sha {
+		t.Fatalf("origin work = %s, want %s", got, sha)
+	}
+
+	fx.commit("b.txt", "more\n")
+	path := toolDir(t, fx.lighthouse, blockTools, "lighthouse", nil)
+	r := fx.pushEnv([]string{"PATH=" + path}, "origin", "work")
+	wantBlocked(t, r, "COULD NOT CHECK")
+	wantBlocked(t, r, "go build -o .lighthouse/bin/lighthouse ./cmd/lighthouse")
 }
 
 // The checkout and the lighthouse the block picks (.lighthouse/bin of the checkout) both sit
@@ -749,11 +788,13 @@ func TestPrePushScanWorksFromPathsWithSpaces(t *testing.T) {
 	path := []string{"PATH=" + wrong + string(os.PathListSeparator) + fx.stubs + string(os.PathListSeparator) + os.Getenv("PATH")}
 
 	sha := fx.commit("a.txt", "nothing to see\n")
+	fx.devCheckout(true)
 	wantPassed(t, fx.pushEnv(path, "origin", "work"))
 	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != sha {
 		t.Fatalf("origin work = %s, want %s", got, sha)
 	}
 	fx.commit("env.txt", "GITHUB_PAT="+fakePAT+"\n")
+	fx.devCheckout(true)
 	wantBlocked(t, fx.pushEnv(path, "origin", "work"), "found a secret")
 	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != sha {
 		t.Fatalf("origin work moved to %s", got)
