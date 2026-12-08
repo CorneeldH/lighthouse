@@ -93,13 +93,7 @@ func commitAndPush(ctx context.Context, root, key, msg string, change func(wt st
 	if err != nil {
 		return "", err
 	}
-	var workflows []string
-	for _, f := range strings.Split(string(out), "\x00") {
-		if strings.HasPrefix(f, workflowsDir) {
-			workflows = append(workflows, f)
-		}
-	}
-	if len(workflows) > 0 {
+	if workflows := workflowFiles(string(out)); len(workflows) > 0 {
 		return "", fmt.Errorf("pin %s: %w: %s", key, ErrTouchesWorkflows, strings.Join(workflows, ", "))
 	}
 	if _, err := laneGit(ctx, wt, "commit", "--quiet", "-m", msg); err != nil {
@@ -112,6 +106,17 @@ func commitAndPush(ctx context.Context, root, key, msg string, change func(wt st
 		return "", err
 	}
 	return branch, nil
+}
+
+// workflowFiles picks the paths under workflowsDir from a NUL-separated name list.
+func workflowFiles(names string) []string {
+	var workflows []string
+	for _, f := range strings.Split(names, "\x00") {
+		if strings.HasPrefix(f, workflowsDir) {
+			workflows = append(workflows, f)
+		}
+	}
+	return workflows
 }
 
 // PrepareToolBranch puts the raise of a plugin or tool pin on the rolling branch pins/<name> on
@@ -206,21 +211,27 @@ func foreignCommits(ctx context.Context, root, branch string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
+	return foreignAboveLane(string(log)), nil
+}
+
+// foreignAboveLane reads "<sha> <email>" lines, tip first, and returns the short shas above the
+// first commit of the lane.
+func foreignAboveLane(log string) []string {
 	var foreign []string
-	for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(log), "\n") {
 		sha, email, ok := strings.Cut(line, " ")
 		if !ok || len(sha) < 7 {
 			continue
 		}
 		if email == botEmail {
-			return foreign, nil
+			return foreign
 		}
 		foreign = append(foreign, sha[:7])
 	}
 	if len(foreign) > 1 { // no lane commit at all: name the tip, not the whole history
 		foreign = foreign[:1]
 	}
-	return foreign, nil
+	return foreign
 }
 
 var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)

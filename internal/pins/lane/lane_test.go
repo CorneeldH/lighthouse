@@ -193,7 +193,16 @@ func wantDemoPR(t *testing.T, srv *forgetest.Server, f *countingForge, origin, h
 	if !pr.IsPR || kind != KindPR || target != head {
 		t.Fatalf("demo: %+v kind %s target %s, want a PR for %s", pr, kind, target, head)
 	}
-	p := pull(t, srv, pr.Number)
+	wantDemoPRShape(t, pull(t, srv, pr.Number), pr)
+	if got := gitT(t, origin, "show", "refs/heads/pins/core-skills-demo:"+demoSkill); !strings.Contains(got, "upstream-commit: "+head) {
+		t.Fatalf("pushed branch does not raise the pin:\n%s", got)
+	}
+	return pr
+}
+
+// wantDemoPRShape checks the draft state, base, head and body of the demo PR.
+func wantDemoPRShape(t *testing.T, p map[string]any, pr forge.Item) {
+	t.Helper()
 	if p["draft"] != true || p["base"].(map[string]any)["ref"] != "main" || pr.HeadRef != "pins/core-skills-demo" {
 		t.Fatalf("demo PR: draft %v base %v head %s", p["draft"], p["base"], pr.HeadRef)
 	}
@@ -203,10 +212,6 @@ func wantDemoPR(t *testing.T, srv *forgetest.Server, f *countingForge, origin, h
 	if !strings.Contains(pr.Body, "SKILL.md") {
 		t.Errorf("demo PR body lacks the diffstat: %q", pr.Body)
 	}
-	if got := gitT(t, origin, "show", "refs/heads/pins/core-skills-demo:"+demoSkill); !strings.Contains(got, "upstream-commit: "+head) {
-		t.Fatalf("pushed branch does not raise the pin:\n%s", got)
-	}
-	return pr
 }
 
 // wantClashAndToolPR fails unless the clash and the vanished path each have the issue they should,

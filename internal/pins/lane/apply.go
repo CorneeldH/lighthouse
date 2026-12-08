@@ -36,28 +36,13 @@ func (a Applier) Apply(ctx context.Context, key string, actions []Action, conten
 		var err error
 		switch act.Op {
 		case Create:
-			if err = checkMarker(key, content); err == nil {
-				var it forge.Item
-				if it, err = a.create(ctx, act, content); err == nil {
-					created = &it
-				}
-			}
+			created, err = a.applyCreate(ctx, key, act, content, created)
 		case Update:
 			if err = checkMarker(key, content); err == nil {
 				err = a.update(ctx, act, content)
 			}
 		case CloseByLane:
-			switch {
-			case act.AfterCreate && created == nil:
-				// The replacement was not made: closing the old item would leave the pin without one.
-				continue
-			case act.AfterCreate:
-				err = a.closeByLane(ctx, act.Item, a.ref(*created))
-			case act.Keep.Number != 0:
-				err = a.closeByLane(ctx, act.Item, a.ref(act.Keep))
-			default:
-				err = a.closeByLane(ctx, act.Item, "")
-			}
+			err = a.applyClose(ctx, act, created)
 		default:
 			err = fmt.Errorf("unknown action %d", act.Op)
 		}
@@ -66,6 +51,33 @@ func (a Applier) Apply(ctx context.Context, key string, actions []Action, conten
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// applyCreate makes the item; prev stays the "last created" when the Create fails.
+func (a Applier) applyCreate(ctx context.Context, key string, act Action, c ItemContent, prev *forge.Item) (*forge.Item, error) {
+	if err := checkMarker(key, c); err != nil {
+		return prev, err
+	}
+	it, err := a.create(ctx, act, c)
+	if err != nil {
+		return prev, err
+	}
+	return &it, nil
+}
+
+// applyClose closes an item, naming its replacement when there is one.
+func (a Applier) applyClose(ctx context.Context, act Action, created *forge.Item) error {
+	switch {
+	case act.AfterCreate && created == nil:
+		// The replacement was not made: closing the old item would leave the pin without one.
+		return nil
+	case act.AfterCreate:
+		return a.closeByLane(ctx, act.Item, a.ref(*created))
+	case act.Keep.Number != 0:
+		return a.closeByLane(ctx, act.Item, a.ref(act.Keep))
+	default:
+		return a.closeByLane(ctx, act.Item, "")
+	}
 }
 
 // checkMarker refuses a body that does not carry the pin marker of key: writing it would wipe

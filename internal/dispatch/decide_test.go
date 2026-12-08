@@ -119,17 +119,20 @@ func TestDecideKeysAreHeadings(t *testing.T) {
 	}
 	for key := range keys {
 		for _, language := range []string{"nl", "en"} {
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						t.Errorf("Heading(%q, %q) panics: %v", key, language, r)
-					}
-				}()
-				if protocol.Heading(key, language) == "" {
-					t.Errorf("Heading(%q, %q) is empty", key, language)
-				}
-			}()
+			checkHeading(t, key, language)
 		}
+	}
+}
+
+func checkHeading(t *testing.T, key, language string) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("Heading(%q, %q) panics: %v", key, language, r)
+		}
+	}()
+	if protocol.Heading(key, language) == "" {
+		t.Errorf("Heading(%q, %q) is empty", key, language)
 	}
 }
 
