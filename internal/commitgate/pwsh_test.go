@@ -30,12 +30,18 @@ func pwshGate(t *testing.T, body string) Result {
 	write(t, script, body)
 	// bash -c reads backslashes as escapes: the path goes in with slashes, in single quotes.
 	command := "pwsh -NoProfile -File '" + filepath.ToSlash(script) + "'"
-	h := newHarness(t, "pre", "[test_gate]\ncommand = \""+command+"\"\nslot_wait_seconds = 0\n", "")
+	h := newHarness(t, "pre", "[test_gate]\ncommand = "+tomlBasicString(command)+"\nslot_wait_seconds = 0\n", "")
 	h.g.Bash = bash
 	h.g.Run = deadline.RunCapture
 	h.g.Now = time.Now
 	h.g.Env = append(os.Environ(), "LIGHTHOUSE_GATE_SLOT_DIR="+h.slots)
 	return h.g.RunRoots(h.rootRow(), "PreToolUse")
+}
+
+// tomlBasicString quotes s as a TOML basic string: a temp path with a backslash (`lh link\x`) is
+// no valid escape otherwise.
+func tomlBasicString(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
 func TestPowerShellCommandRuns(t *testing.T) {
