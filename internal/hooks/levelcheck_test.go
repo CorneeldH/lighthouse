@@ -191,12 +191,15 @@ func message(res hook.Result) string {
 
 // Red when LevelCheck warns although the pre-push hook holds the block.
 func TestLevelCheckSecretScanBlockPresentIsSilent(t *testing.T) {
-	root := gitRepoRoot(t, "")
+	root := gitRepoRoot(t, secretOnly)
 	writePrePush(t, root, scanBlock(t))
 	if res := runLevelCheck(root); res.Code != 0 || len(res.Output) != 0 {
 		t.Errorf("want empty result, got %+v", res)
 	}
 }
+
+// secretOnly is a components.toml that keeps vuln-scan off, so the secret-scan tests see one line.
+const secretOnly = "[components]\n\"vuln-scan\" = \"off\"\n"
 
 const scanNotExecutableLine = "lighthouse: secret-scan is on but .git/hooks/pre-push is not executable, so git skips it — run lighthouse init --upgrade"
 
@@ -206,7 +209,7 @@ func TestLevelCheckSecretScanHookNotExecutableWarns(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no execute bits on Windows")
 	}
-	root := gitRepoRoot(t, "")
+	root := gitRepoRoot(t, secretOnly)
 	p := writePrePush(t, root, scanBlock(t))
 	if err := os.Chmod(p, 0o644); err != nil {
 		t.Fatal(err)
@@ -219,7 +222,7 @@ func TestLevelCheckSecretScanHookNotExecutableWarns(t *testing.T) {
 
 // Red when a missing block or a missing hook file goes unreported, or the line drifts from the contract.
 func TestLevelCheckSecretScanBlockMissingWarns(t *testing.T) {
-	root := gitRepoRoot(t, "")
+	root := gitRepoRoot(t, secretOnly)
 	if got := message(runLevelCheck(root)); got != scanMissingLine {
 		t.Errorf("no hook file: got %q, want %q", got, scanMissingLine)
 	}
@@ -232,7 +235,7 @@ func TestLevelCheckSecretScanBlockMissingWarns(t *testing.T) {
 
 // Red when the scan line is joined to the gate lines in another order, or one of them is lost.
 func TestLevelCheckSecretScanLineFollowsGateLines(t *testing.T) {
-	root := gitRepoRoot(t, "[components]\n\"worktree-check\" = \"off\"\n")
+	root := gitRepoRoot(t, "[components]\n\"worktree-check\" = \"off\"\n\"vuln-scan\" = \"off\"\n")
 	want := levels.CoreGateWarning("worktree-check", levels.StandOff) + "\n" + scanMissingLine
 	if got := message(runLevelCheck(root)); got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -241,11 +244,11 @@ func TestLevelCheckSecretScanLineFollowsGateLines(t *testing.T) {
 
 // Red when a stand off still warns, or an absent secret-scan entry stops counting as on.
 func TestLevelCheckSecretScanStand(t *testing.T) {
-	off := gitRepoRoot(t, "[components]\n\"secret-scan\" = \"off\"\n")
+	off := gitRepoRoot(t, "[components]\n\"secret-scan\" = \"off\"\n\"vuln-scan\" = \"off\"\n")
 	if res := runLevelCheck(off); len(res.Output) != 0 {
 		t.Errorf("off: want silence, got %+v", res)
 	}
-	absent := gitRepoRoot(t, "level = \"strict\"\n[components]\n\"worktree-check\" = \"on\"\n")
+	absent := gitRepoRoot(t, "level = \"strict\"\n[components]\n\"worktree-check\" = \"on\"\n\"vuln-scan\" = \"off\"\n")
 	if got := message(runLevelCheck(absent)); got != scanMissingLine {
 		t.Errorf("absent entry: got %q, want %q", got, scanMissingLine)
 	}
@@ -253,7 +256,7 @@ func TestLevelCheckSecretScanStand(t *testing.T) {
 
 // Red when core.hooksPath hides that the block is missing: the block in .git/hooks is never run then.
 func TestLevelCheckSecretScanHooksPathIsCouldNotCheck(t *testing.T) {
-	root := gitRepoRoot(t, "")
+	root := gitRepoRoot(t, secretOnly)
 	writePrePush(t, root, scanBlock(t))
 	gitT(t, root, "config", "core.hooksPath", "elsewhere")
 	want := "COULD NOT CHECK — core.hooksPath is set; the secret scan is not installed"
@@ -265,7 +268,7 @@ func TestLevelCheckSecretScanHooksPathIsCouldNotCheck(t *testing.T) {
 
 // Red when an unreadable hook reads as missing (a warning to upgrade) instead of COULD NOT CHECK.
 func TestLevelCheckSecretScanUnreadableHook(t *testing.T) {
-	root := gitRepoRoot(t, "")
+	root := gitRepoRoot(t, secretOnly)
 	p := writePrePush(t, root, scanBlock(t))
 	if err := os.Chmod(p, 0); err != nil {
 		t.Fatal(err)
@@ -283,15 +286,34 @@ func TestLevelCheckSecretScanUnreadableHook(t *testing.T) {
 
 // Red when the hook is looked up in <worktree>/.git (a file there) instead of the common git dir.
 func TestLevelCheckSecretScanLinkedWorktree(t *testing.T) {
-	main := gitRepoRoot(t, "")
+	main := gitRepoRoot(t, secretOnly)
 	gitT(t, main, "commit", "-q", "--allow-empty", "-m", "init")
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitT(t, main, "worktree", "add", "-q", "-b", "b", wt)
+	writeFile(t, filepath.Join(wt, levels.InstalledPath), secretOnly)
 	if got := message(runLevelCheck(wt)); got != scanMissingLine {
 		t.Errorf("no block: got %q, want %q", got, scanMissingLine)
 	}
 	writePrePush(t, main, scanBlock(t))
 	if res := runLevelCheck(wt); len(res.Output) != 0 {
 		t.Errorf("block in shared hook: want silence, got %+v", res)
+	}
+}
+
+const vulnMissingLine = "lighthouse: vuln-scan is on but .git/hooks/pre-push has no secret-scan block — run lighthouse init --upgrade"
+
+// Red when a vuln-scan that is on without the block goes unreported, or the line drifts from the contract.
+func TestLevelCheckWarnsForVulnScanWithoutBlock(t *testing.T) {
+	root := gitRepoRoot(t, "[components]\n\"secret-scan\" = \"off\"\n")
+	if got := message(runLevelCheck(root)); got != vulnMissingLine {
+		t.Errorf("got %q, want %q", got, vulnMissingLine)
+	}
+	both := gitRepoRoot(t, "")
+	if got, want := message(runLevelCheck(both)), scanMissingLine+"\n"+vulnMissingLine; got != want {
+		t.Errorf("both on: got %q, want %q", got, want)
+	}
+	writePrePush(t, root, scanBlock(t))
+	if res := runLevelCheck(root); len(res.Output) != 0 {
+		t.Errorf("block present: want silence, got %+v", res)
 	}
 }

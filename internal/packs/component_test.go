@@ -97,6 +97,22 @@ func TestComponentDerivation(t *testing.T) {
 	}
 }
 
+// Red when fileComponent drops the [owners] entry of a workflow, or gives an unowned workflow another place than base.
+func TestWorkflowWithOwnerHasThatComponent(t *testing.T) {
+	f := levels.File{
+		Levels: map[string]levels.Table{},
+		Owners: map[string]string{"workflows/vuln-scan.yml": "vuln-scan"},
+	}
+	owned := Unit{Kind: KindFile, Path: WorkflowPrefix + "vuln-scan.yml"}
+	if name, base, err := Component(owned, f); err != nil || base || name != "vuln-scan" {
+		t.Errorf("owned workflow = (%q, %v, %v), want (vuln-scan, false)", name, base, err)
+	}
+	other := Unit{Kind: KindFile, Path: WorkflowPrefix + "secret-scan.yml"}
+	if name, base, err := Component(other, f); err != nil || !base || name != "" {
+		t.Errorf("unowned workflow = (%q, %v, %v), want base", name, base, err)
+	}
+}
+
 // Red when Component returns no error for an unowned agent or script, a name in base and a level table, or a path it cannot place.
 func TestComponentErrors(t *testing.T) {
 	f := levels.File{
@@ -199,6 +215,15 @@ func TestCoreLevelsTable(t *testing.T) {
 	}
 	if light.Flags["labels"] || !f.Levels["standard"].Flags["labels"] || !f.Levels["strict"].Flags["labels"] {
 		t.Errorf("labels flag: light %v standard %v strict %v", light.Flags, f.Levels["standard"].Flags, f.Levels["strict"].Flags)
+	}
+	if light.Components["vuln-scan"] != levels.StandOff {
+		t.Errorf("light vuln-scan = %q, want off", light.Components["vuln-scan"])
+	}
+	if _, ok := f.Levels["standard"].Components["vuln-scan"]; ok {
+		t.Error("standard names vuln-scan: it must be on")
+	}
+	if _, ok := f.Levels["strict"].Components["vuln-scan"]; ok {
+		t.Error("strict names vuln-scan: it must be on")
 	}
 	if len(f.Levels["strict"].Components) != 0 {
 		t.Errorf("strict components = %v, want none", f.Levels["strict"].Components)

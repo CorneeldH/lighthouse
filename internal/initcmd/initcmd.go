@@ -228,7 +228,7 @@ func execute(o Options) error {
 		return err
 	}
 
-	scanStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
+	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
 	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
@@ -245,7 +245,7 @@ func execute(o Options) error {
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
 	if scanShipped {
-		reconcilePrePush(root, scanStand, scanBlock, o)
+		reconcilePrePush(root, blockStand, scanBlock, o)
 	}
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))

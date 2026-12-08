@@ -37,11 +37,7 @@ func LevelCheck(ctx context.Context, root string, _ string, _ hook.Payload) hook
 			lines = append(lines, levels.CoreGateWarning(gate, st))
 		}
 	}
-	if installed.Stand("secret-scan") == levels.StandOn {
-		if line := secretScanLine(ctx, root); line != "" {
-			lines = append(lines, line)
-		}
-	}
+	lines = append(lines, blockLines(ctx, root, installed)...)
 	if len(lines) == 0 {
 		return hook.Result{}
 	}
@@ -55,12 +51,27 @@ func LevelCheck(ctx context.Context, root string, _ string, _ hook.Payload) hook
 	}}
 }
 
+// blockLines gives one line per gate that is on without its pre-push block: secret-scan and vuln-scan both run
+// from the one block.
+func blockLines(ctx context.Context, root string, installed levels.Installed) []string {
+	var lines []string
+	for _, gate := range []string{"secret-scan", "vuln-scan"} {
+		if installed.Stand(gate) != levels.StandOn {
+			continue
+		}
+		if line := secretScanLine(ctx, root, gate); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
 // secretScanLine is the warning for a repo whose pre-push hook lacks the secret-scan block, or
 // "" when the block is there or the repo has no git dir to look in (no git repo: silent). The
 // hook is read in the common git dir, because in a linked worktree .git is a file. With
 // core.hooksPath set git never runs .git/hooks, so the scan cannot be there; an unreadable hook
 // is COULD NOT CHECK, never "missing".
-func secretScanLine(ctx context.Context, root string) string {
+func secretScanLine(ctx context.Context, root, gate string) string {
 	common, _, err := runGit(ctx, root, false, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil || common == "" {
 		return ""
@@ -79,11 +90,11 @@ func secretScanLine(ctx context.Context, root string) string {
 		return "COULD NOT CHECK — " + strings.ReplaceAll(err.Error(), "\n", " ")
 	case err == nil && secretscan.Has(string(data)):
 		if !hookExecutable(hookPath) {
-			return "lighthouse: secret-scan is on but .git/hooks/pre-push is not executable, so git skips it — run lighthouse init --upgrade"
+			return "lighthouse: " + gate + " is on but .git/hooks/pre-push is not executable, so git skips it — run lighthouse init --upgrade"
 		}
 		return ""
 	}
-	return "lighthouse: secret-scan is on but .git/hooks/pre-push has no secret-scan block — run lighthouse init --upgrade"
+	return "lighthouse: " + gate + " is on but .git/hooks/pre-push has no secret-scan block — run lighthouse init --upgrade"
 }
 
 // hookExecutable reports whether git would run the hook at path: on Windows always, elsewhere only

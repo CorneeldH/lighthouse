@@ -13,6 +13,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/checkpointscan"
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
+	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/secretscan"
 )
 
@@ -118,6 +119,25 @@ func ssGit(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// secretScanStart finds the work tree and decides on the stand of secret-scan in components.toml whether pre-push
+// is done already: exit 0 without output when the gate is not on, exit 10 when the work tree or the file cannot be
+// read. The pre-push block is shared with vuln-scan, so it runs also when only that gate is on: this subcommand
+// sets its own component aside.
+func secretScanStart(errOut io.Writer) (toplevel string, code int, done bool) {
+	out, err := ssGit(".", "rev-parse", "--show-toplevel")
+	toplevel = gitpath.Native(out)
+	if err != nil || toplevel == "" {
+		_, _ = fmt.Fprintf(errOut, "pre-push: COULD NOT CHECK — not inside a work tree.\n")
+		return "", ssBlocked, true
+	}
+	installed, _, err := levels.ReadInstalled(toplevel)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "pre-push: COULD NOT CHECK — could not read %s: %v\n", levels.InstalledPath, err)
+		return "", ssBlocked, true
+	}
+	return toplevel, 0, installed.Stand("secret-scan") != levels.StandOn
+}
+
 // prePush is the Go port of the former pre-push shell script of this repository, in its order and with its
 // messages; a block of that script (exit 1) is exit 10 here.
 func prePush(deps prePushDeps, remote, url string, in io.Reader, errOut io.Writer) (int, error) {
@@ -127,10 +147,9 @@ func prePush(deps prePushDeps, remote, url string, in io.Reader, errOut io.Write
 		return ssBlocked, nil
 	}
 
-	out, err := ssGit(".", "rev-parse", "--show-toplevel")
-	toplevel := gitpath.Native(out)
-	if err != nil || toplevel == "" {
-		return couldNotCheck("not inside a work tree.")
+	toplevel, code, done := secretScanStart(errOut)
+	if done {
+		return code, nil
 	}
 	settings, err := checkpointscan.ReadEntireSettings(toplevel)
 	if err != nil {

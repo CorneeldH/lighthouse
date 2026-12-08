@@ -742,6 +742,13 @@ sha256 = "2be89491575ca7c548198530d29c6f5dacc6bf6007c97104d153251199a66992"
 
 [[unit]]
 kind = "file"
+path = ".github/workflows/lighthouse-vuln-scan.yml"
+package = "core"
+version = "dev"
+sha256 = "75fe1ca9f4f548be555ae4612e273f7d86b044b47f89e79b5a8099c94523e746"
+
+[[unit]]
+kind = "file"
 path = ".lighthouse/components.toml"
 package = "core"
 version = "dev"

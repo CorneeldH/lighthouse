@@ -220,11 +220,15 @@ van het blok ook voor `vuln-scan` (dezelfde regel als voor `secret-scan`).
   <kop>`. De binary rekent de merge-base zelf uit *(keuze)*: bij een PR van de PR-basis en de kop,
   bij een push van `github.event.before` en de kop (bij een nieuwe branch met de default branch).
   Zo telt een upgrade die na de afsplitsing op main kwam, niet als "nieuw" op de branch.
-- Zoals elke workflow is het sjabloon een basisunit: `init` installeert het altijd
-  (`fileComponent` in `internal/packs/component.go`). De workflow slaat zichzelf over als
-  `vuln-scan` uit staat in `.lighthouse/components.toml` *(keuze)*, zoals `secret-scan.yml`
-  zichzelf overslaat zonder `.gitleaks.toml`. De lighthouse-binary haalt hij zoals
-  `unblock-dependents.yml` (`gh release download`, of een build bij versie `dev`).
+- **Afwijking (keuze van de ontwerper):** het sjabloon is geen basisunit maar de unit van het
+  component `vuln-scan`. `TestLevelsNameOnlyRealComponents` eist dat elk component in een
+  `levels.toml` een unit heeft; daarom staat `[owners] "workflows/vuln-scan.yml" = "vuln-scan"` in
+  `pack/core/levels.toml` en geeft `fileComponent` (`internal/packs/component.go`) een workflow met
+  zo'n regel die eigenaar (zonder regel blijft een workflow basis). Op `light` staat `vuln-scan` uit en
+  installeert `init` de workflow dus niet; de workflow hoeft zichzelf niet over te slaan, en de
+  lint-check "workflow ontbreekt terwijl `vuln-scan` aan staat" krijgt zijn volle betekenis. De
+  lighthouse-binary haalt de workflow zoals `unblock-dependents.yml` (`gh release download`, of een
+  build bij versie `dev`).
 - **Bewijs dat de scanner in CI draait** (AC 6): `lighthouse lint check` geeft een bevinding als
   `vuln-scan` aan staat en de geïnstalleerde workflow ontbreekt (een gebruiker kan hem
   weghalen), of als zijn `VERSION` niet gelijk is aan `OSVScannerVersion`. De builder kiest of dat een eigen checker wordt naast de
