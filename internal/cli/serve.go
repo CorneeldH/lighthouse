@@ -229,6 +229,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	rep := &usage.Reporter{ReadCodex: usage.ReadCodex, Now: time.Now}
 	if paths, err := usage.DefaultPaths(); err == nil {
 		rep.Cache = paths.Cache()
+		rep.Failure = paths.Failure()
 	}
 	refreshCtx, cancelRefresh := context.WithCancel(ctx)
 	defer cancelRefresh()

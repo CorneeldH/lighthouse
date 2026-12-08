@@ -63,7 +63,7 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  # macOS runs only here and on a PR to release/* (#337): a release needs a green macOS run of the
+  # macOS gates here and on a PR to release/*; a push to main runs it only as a warning (#779): a release needs a green macOS run of the
   # commit it tags. A red gate leaves no tag and the branch as it is.
   macos:
     needs: resolve

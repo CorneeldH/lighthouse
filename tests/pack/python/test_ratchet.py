@@ -42,6 +42,9 @@ GOOD = """\
 [complexipy]
 cognitive_over_15 = 149
 
+[duplication]
+repeated_strings = 37
+
 [ruff]
 C901   = 64
 TRY400 = 54
@@ -54,7 +57,7 @@ S112   = 0
 [coverage]
 min_diff_pct = 70
 min_total_pct = 64
-exclude = ["src/generated/"]
+exclude = [{ path = "src/generated/", issue = 644 }]
 """
 
 
@@ -69,7 +72,7 @@ def test_a_valid_baseline_loads(tmp_path):
     assert result.counts["C901"] == 64
     assert result.counts["S112"] == 0
     assert result.min_diff_pct == 70
-    assert result.exclude == ("src/generated/",)
+    assert result.exclude == (bl.Exclusion("src/generated/", 644),)
     assert result.cognitive_over_15 == 149
 
 
@@ -165,6 +168,81 @@ def test_an_exclude_pointing_nowhere_is_an_error(tmp_path):
         bl.load(write(tmp_path, text), ROOT)
 
 
+EXCLUDE_LINE = 'exclude = [{ path = "src/generated/", issue = 644 }]'
+
+
+def _load_with_exclude(tmp_path, new_line):
+    return bl.load(write(tmp_path, GOOD.replace(EXCLUDE_LINE, new_line)), ROOT)
+
+
+def test_load_reads_exclusions_with_issue(tmp_path):
+    result = bl.load(write(tmp_path, GOOD), ROOT)
+    assert result.exclude == (bl.Exclusion("src/generated/", 644),)
+    assert result.repeated_strings == 37
+
+
+def test_load_rejects_bare_string_exclude(tmp_path):
+    with pytest.raises(
+        bl.BaselineError,
+        match=re.escape('{ path = "src/generated/", issue = <nr> }'),
+    ):
+        _load_with_exclude(tmp_path, 'exclude = ["src/generated/"]')
+
+
+def test_load_rejects_exclude_without_issue(tmp_path):
+    with pytest.raises(bl.BaselineError, match="lacks"):
+        _load_with_exclude(tmp_path, 'exclude = [{ path = "src/generated/" }]')
+
+
+def test_load_rejects_exclude_with_bool_issue(tmp_path):
+    with pytest.raises(bl.BaselineError, match="not an integer"):
+        _load_with_exclude(
+            tmp_path, 'exclude = [{ path = "src/generated/", issue = true }]'
+        )
+
+
+def test_load_rejects_exclude_with_issue_zero(tmp_path):
+    with pytest.raises(bl.BaselineError, match="must be > 0"):
+        _load_with_exclude(
+            tmp_path, 'exclude = [{ path = "src/generated/", issue = 0 }]'
+        )
+
+
+def test_load_rejects_exclude_with_unknown_key(tmp_path):
+    with pytest.raises(bl.BaselineError, match="why"):
+        _load_with_exclude(
+            tmp_path,
+            'exclude = [{ path = "src/generated/", issue = 644, why = "x" }]',
+        )
+
+
+def test_load_rejects_missing_duplication_section(tmp_path):
+    text = GOOD.replace("[duplication]\nrepeated_strings = 37\n\n", "")
+    assert "duplication" not in text
+    with pytest.raises(bl.BaselineError, match=r"\[duplication\]"):
+        bl.load(write(tmp_path, text), ROOT)
+
+
+def test_load_rejects_unknown_duplication_key(tmp_path):
+    text = GOOD.replace("repeated_strings = 37", "repeated_strings = 37\nrepeated_ints = 1")
+    with pytest.raises(bl.BaselineError, match="repeated_ints"):
+        bl.load(write(tmp_path, text), ROOT)
+
+
+@pytest.mark.parametrize("value", ["-1", "true", '"37"'])
+def test_load_rejects_negative_or_bool_repeated_strings(tmp_path, value):
+    text = GOOD.replace("repeated_strings = 37", f"repeated_strings = {value}")
+    with pytest.raises(bl.BaselineError, match="repeated_strings"):
+        bl.load(write(tmp_path, text), ROOT)
+
+
+def test_load_still_rejects_exclude_path_that_does_not_exist(tmp_path):
+    with pytest.raises(bl.BaselineError, match="does_not_exist"):
+        _load_with_exclude(
+            tmp_path, 'exclude = [{ path = "src/does_not_exist/", issue = 644 }]'
+        )
+
+
 def test_an_unknown_section_is_an_error(tmp_path):
     with pytest.raises(bl.BaselineError, match="sonar"):
         bl.load(write(tmp_path, GOOD + "\n[sonar]\nfoo = 1\n"), ROOT)
@@ -176,7 +254,7 @@ def test_an_unknown_coverage_key_is_an_error(tmp_path):
         bl.load(write(tmp_path, text), ROOT)
 
 
-from quality import ratchet
+from quality import ratchet, repeated_strings
 
 
 def test_all_rules_is_the_eight_plus_the_seven():
@@ -417,20 +495,41 @@ def test_judge_complexity_suggests_lowering_on_a_drop():
     assert "can go down" in notes[0]
 
 
-def _stub_measurements(monkeypatch, *, cognitive_scores, cyclomatic_scores=()):
-    """Pin both measurement sources; no subprocess, so no network either."""
+def _stub_measurements(
+    monkeypatch, *, cognitive_scores, cyclomatic_scores=(), repeated=None
+):
+    """Pin all measurement sources; no subprocess, so no network either.
+
+    `repeated` is a Measurement (default: total 0) or an exception to raise.
+    """
     counts = dict.fromkeys(ratchet.ALL_RULES, 0)
     where = {code: [] for code in ratchet.ALL_RULES}
     cyclomatic = list(cyclomatic_scores)
     monkeypatch.setattr(ratchet, "count_ruff", lambda root: (counts, where, cyclomatic))
     monkeypatch.setattr(ratchet, "count_complexipy", lambda root: cognitive_scores)
+    monkeypatch.setattr(ratchet, "_dirs", lambda key: ["src"])
+    outcome = repeated if repeated is not None else _measurement(0)
+
+    def measure(root, dirs):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(ratchet.repeated_strings, "measure", measure)
+
+
+def _measurement(total: int) -> repeated_strings.Measurement:
+    repeats = {"src/a.py": {"boom": total}} if total else {}
+    return repeated_strings.Measurement(total=total, repeats=repeats)
 
 
 def _repo_with_baseline(tmp_path: Path, cognitive_over_15: int) -> Path:
     text = GOOD.replace(
         "cognitive_over_15 = 149", f"cognitive_over_15 = {cognitive_over_15}"
     )
-    text = text.replace('exclude = ["src/generated/"]\n', "")
+    text = text.replace(
+        'exclude = [{ path = "src/generated/", issue = 644 }]\n', ""
+    )
     write(tmp_path, text)
     return tmp_path
 
@@ -473,6 +572,148 @@ def test_cmd_show_prints_the_complexipy_counter(tmp_path, monkeypatch, capsys):
     assert ratchet.cmd_show(tmp_path) == 0
     out = capsys.readouterr().out
     assert "[complexipy]\ncognitive_over_15 = 2\n" in out
+
+
+def _duplication_baseline(repeated: int) -> bl.Baseline:
+    return bl.Baseline(
+        counts=dict.fromkeys(bl.COUNTED_RULES, 0),
+        min_diff_pct=70,
+        min_total_pct=0,
+        exclude=(),
+        repeated_strings=repeated,
+    )
+
+
+def test_judge_duplication_fails_on_rise():
+    failures, notes = ratchet.judge_duplication(
+        _duplication_baseline(37), _measurement(38)
+    )
+    assert notes == []
+    assert len(failures) == 1
+    assert failures[0].startswith("repeated_strings: 37 -> 38 (+1)")
+    assert 'src/a.py: "boom" x38' in failures[0]
+    assert ratchet.BUMPABLE_FAILURE.match(failures[0])
+
+
+def test_judge_duplication_note_when_lower():
+    failures, notes = ratchet.judge_duplication(
+        _duplication_baseline(37), _measurement(30)
+    )
+    assert failures == []
+    assert notes == ["repeated_strings: 37 -> 30; the baseline can go down"]
+
+
+def test_judge_duplication_equal_is_silent():
+    assert ratchet.judge_duplication(
+        _duplication_baseline(37), _measurement(37)
+    ) == ([], [])
+
+
+def test_failure_footer_gives_bump_advice_for_repeated_strings():
+    failures, _ = ratchet.judge_duplication(_duplication_baseline(1), _measurement(2))
+    footer = ratchet._failure_footer(failures)
+    assert "adjust quality-baseline.toml" in footer
+    assert "on purpose" in footer
+
+
+def test_cmd_ruff_red_on_rise_and_names_places(tmp_path, monkeypatch, capsys):
+    _stub_measurements(
+        monkeypatch, cognitive_scores=[("src/a.py::f", 16)], repeated=_measurement(38)
+    )
+    root = _repo_with_baseline(tmp_path, 1)
+    assert ratchet.cmd_ruff(root) == 1
+    err = capsys.readouterr().err
+    assert "the repeated-string counter rises." in err
+    assert "repeated_strings: 37 -> 38 (+1)" in err
+    assert 'src/a.py: "boom" x38' in err
+    assert "adjust quality-baseline.toml" in err
+
+
+def test_cmd_ruff_green_names_the_repeated_strings(tmp_path, monkeypatch, capsys):
+    _stub_measurements(
+        monkeypatch, cognitive_scores=[("src/a.py::f", 16)], repeated=_measurement(37)
+    )
+    assert ratchet.cmd_ruff(_repo_with_baseline(tmp_path, 1)) == 0
+    assert "repeated_strings ok (37 repeated literals)" in capsys.readouterr().out
+
+
+def test_cmd_ruff_prints_the_lowering_note(tmp_path, monkeypatch, capsys):
+    _stub_measurements(
+        monkeypatch, cognitive_scores=[("src/a.py::f", 16)], repeated=_measurement(30)
+    )
+    assert ratchet.cmd_ruff(_repo_with_baseline(tmp_path, 1)) == 0
+    out = capsys.readouterr().out
+    assert "ratchet: repeated_strings: 37 -> 30; the baseline can go down" in out
+
+
+def test_cmd_ruff_fails_closed_on_repeated_strings_error(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_measurements(
+        monkeypatch,
+        cognitive_scores=[("src/a.py::f", 16)],
+        repeated=repeated_strings.RepeatedStringsError("x.py: cannot read: boom"),
+    )
+    assert ratchet.cmd_ruff(_repo_with_baseline(tmp_path, 1)) == 1
+    assert "x.py: cannot read: boom" in capsys.readouterr().err
+
+
+def test_cmd_show_prints_duplication_section(tmp_path, monkeypatch, capsys):
+    _stub_measurements(
+        monkeypatch, cognitive_scores=[], repeated=_measurement(12)
+    )
+    assert ratchet.cmd_show(tmp_path) == 0
+    assert "[duplication]\nrepeated_strings = 12\n" in capsys.readouterr().out
+
+
+def test_cmd_show_fails_closed_on_repeated_strings_error(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_measurements(
+        monkeypatch,
+        cognitive_scores=[],
+        repeated=repeated_strings.RepeatedStringsError("x.py: cannot read: boom"),
+    )
+    assert ratchet.cmd_show(tmp_path) == 1
+    assert "x.py: cannot read: boom" in capsys.readouterr().err
+
+
+def test_cmd_tighten_refuses_on_risen_repeated_strings(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_measurements(monkeypatch, cognitive_scores=[], repeated=_measurement(38))
+    root = _repo_with_baseline(tmp_path, 0)
+    before = (root / "quality-baseline.toml").read_text(encoding="utf-8")
+    assert ratchet.cmd_tighten(root) == 1
+    assert "repeated_strings" in capsys.readouterr().err
+    assert (root / "quality-baseline.toml").read_text(encoding="utf-8") == before
+
+
+def test_cmd_tighten_writes_lower_repeated_strings(tmp_path, monkeypatch, capsys):
+    _stub_measurements(monkeypatch, cognitive_scores=[], repeated=_measurement(30))
+    root = _repo_with_baseline(tmp_path, 0)
+    (root / "coverage.json").write_text(
+        json.dumps({"totals": {"percent_covered": 64.0}}), encoding="utf-8"
+    )
+    assert ratchet.cmd_tighten(root) == 0
+    text = (root / "quality-baseline.toml").read_text(encoding="utf-8")
+    assert "repeated_strings = 30" in text
+    assert "repeated_strings: 37 -> 30" in capsys.readouterr().out
+
+
+def test_cmd_tighten_fails_closed_on_repeated_strings_error(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_measurements(
+        monkeypatch,
+        cognitive_scores=[],
+        repeated=repeated_strings.RepeatedStringsError("x.py: cannot read: boom"),
+    )
+    root = _repo_with_baseline(tmp_path, 0)
+    before = (root / "quality-baseline.toml").read_text(encoding="utf-8")
+    assert ratchet.cmd_tighten(root) == 1
+    assert "x.py: cannot read: boom" in capsys.readouterr().err
+    assert (root / "quality-baseline.toml").read_text(encoding="utf-8") == before
 
 
 def test_judge_complexity_flags_a_function_above_cyclomatic_20():
@@ -1015,8 +1256,12 @@ S112   = 0    # gemeten 0
 [complexipy]
 cognitive_over_15 = 149   # gemeten stand, #1192
 
+[duplication]
+repeated_strings = 37
+
 [coverage]
 min_diff_pct = 70
+exclude = [{ path = "src/generated/", issue = 644 }]
 """
 
 
@@ -1085,6 +1330,34 @@ def test_lowering_never_raises_the_cognitive_counter():
     text, changes = ratchet.rewrite_baseline(
         BASELINE_WITH_COMMENTS, _counts(), cognitive_over_15=150
     )
+    assert changes == []
+    assert text == BASELINE_WITH_COMMENTS
+
+
+def test_rewrite_baseline_lowers_repeated_strings():
+    text, changes = ratchet.rewrite_baseline(
+        BASELINE_WITH_COMMENTS, _counts(), repeated_strings=30
+    )
+    assert changes == ["repeated_strings: 37 -> 30"]
+    assert "repeated_strings = 30\n" in text
+    text, _ = ratchet.rewrite_baseline(
+        BASELINE_WITH_COMMENTS.replace("= 37", "= 37   # stand"),
+        _counts(),
+        repeated_strings=7,
+    )
+    assert "repeated_strings = 7    # stand" in text
+
+
+def test_rewrite_baseline_never_raises_repeated_strings():
+    text, changes = ratchet.rewrite_baseline(
+        BASELINE_WITH_COMMENTS, _counts(), repeated_strings=38
+    )
+    assert changes == []
+    assert text == BASELINE_WITH_COMMENTS
+
+
+def test_rewrite_baseline_without_repeated_strings_is_untouched():
+    text, changes = ratchet.rewrite_baseline(BASELINE_WITH_COMMENTS, _counts())
     assert changes == []
     assert text == BASELINE_WITH_COMMENTS
 
@@ -1390,3 +1663,171 @@ def test_output_is_english(name):
     for word in (" de ", " het ", " een ", " geen ", " niet ", " zou ", " ontbreekt", " onleesbaar"):
         hits = [t for t in strings if word in f" {t} "]
         assert not hits, (word, hits[:3])
+
+
+# --- the live debt check (#387) ------------------------------------------------
+
+
+class _FakeLookup:
+    """A fake `IssueLookup`: counts calls and answers per issue number."""
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.calls: list[int] = []
+
+    def __call__(self, issue: int) -> str:
+        self.calls.append(issue)
+        answer = self.answers[issue]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+def _exclusions(*pairs):
+    return [bl.Exclusion(path, issue) for path, issue in pairs]
+
+
+def test_check_open_issue_is_fine():
+    lookup = _FakeLookup({644: "open"})
+    assert ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup) == []
+
+
+def test_check_closed_issue_fails():
+    lookup = _FakeLookup({644: "closed"})
+    lines = ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup)
+    assert len(lines) == 1
+    assert "src/generated/" in lines[0]
+    assert "#644" in lines[0]
+    assert "closed" in lines[0]
+
+
+def test_check_unreadable_issue_fails():
+    lookup = _FakeLookup({644: RuntimeError("exit 1: not found")})
+    lines = ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup)
+    assert len(lines) == 1
+    assert "#644 is unreadable" in lines[0]
+    assert "exit 1: not found" in lines[0]
+
+
+def test_check_no_exclusions_makes_no_call():
+    lookup = _FakeLookup({})
+    assert ratchet.check_exclusion_issues([], lookup) == []
+    assert lookup.calls == []
+
+
+@pytest.mark.parametrize("answer", ["open\n", "OPEN", " Open "])
+def test_check_accepts_open_after_strip_and_lower(answer):
+    lookup = _FakeLookup({644: answer})
+    assert ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup) == []
+
+
+@pytest.mark.parametrize("answer", ["opened", ""])
+def test_check_unknown_value_fails_closed(answer):
+    lookup = _FakeLookup({644: answer})
+    assert len(ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup)) == 1
+
+
+def test_check_looks_up_each_issue_once_but_reports_per_exclusion():
+    lookup = _FakeLookup({644: "closed"})
+    lines = ratchet.check_exclusion_issues(
+        _exclusions(("src/a/", 644), ("src/b/", 644)), lookup
+    )
+    assert lookup.calls == [644]
+    assert len(lines) == 2
+    assert "src/a/" in lines[0]
+    assert "src/b/" in lines[1]
+
+
+def _fake_run(monkeypatch, result):
+    seen: dict = {}
+
+    def run(argv, **kwargs):
+        seen["argv"] = argv
+        seen["kwargs"] = kwargs
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    monkeypatch.setattr(ratchet.subprocess, "run", run)
+    return seen
+
+
+def test_lookup_issue_state_runs_the_forge_command(monkeypatch):
+    seen = _fake_run(
+        monkeypatch, subprocess.CompletedProcess([], 0, stdout="open\n", stderr="")
+    )
+    assert ratchet.lookup_issue_state(644) == "open\n"
+    assert seen["argv"] == [
+        "lighthouse", "forge", "issue", "view", "644", "--field", "state",
+    ]
+    assert seen["kwargs"]["timeout"] == 60
+
+
+def test_lookup_issue_state_nonzero_exit_is_an_error(monkeypatch):
+    _fake_run(
+        monkeypatch, subprocess.CompletedProcess([], 1, stdout="", stderr="not found")
+    )
+    with pytest.raises(RuntimeError, match="not found"):
+        ratchet.lookup_issue_state(644)
+
+
+def test_lookup_issue_state_missing_binary_is_an_error(monkeypatch):
+    _fake_run(monkeypatch, FileNotFoundError("lighthouse"))
+    with pytest.raises(RuntimeError):
+        ratchet.lookup_issue_state(644)
+
+
+def test_lookup_issue_state_oserror_is_an_error(monkeypatch):
+    _fake_run(monkeypatch, PermissionError("denied"))
+    with pytest.raises(RuntimeError, match="denied"):
+        ratchet.lookup_issue_state(644)
+
+
+def test_load_missing_duplication_says_how(tmp_path):
+    text = re.sub(r"\[duplication\][^\[]*", "", GOOD)
+    with pytest.raises(bl.BaselineError, match=r"add `\[duplication\]` with `repeated_strings"):
+        bl.load(write(tmp_path, text), ROOT)
+
+
+def test_lookup_issue_state_timeout_is_an_error(monkeypatch):
+    _fake_run(monkeypatch, subprocess.TimeoutExpired(["lighthouse"], 60))
+    with pytest.raises(RuntimeError, match="60"):
+        ratchet.lookup_issue_state(644)
+
+
+def _repo_with_exclusion(tmp_path: Path) -> Path:
+    (tmp_path / "src" / "generated").mkdir(parents=True)
+    write(tmp_path, GOOD)
+    return tmp_path
+
+
+def test_cmd_coverage_red_on_closed_issue_before_measuring(tmp_path, monkeypatch, capsys):
+    root = _repo_with_exclusion(tmp_path)
+
+    def boom(*_args):
+        raise AssertionError("must not measure")
+
+    monkeypatch.setattr(ratchet, "_acquire_report", boom)
+    monkeypatch.setattr(ratchet, "_merge_base", boom)
+    rc = ratchet.cmd_coverage(
+        root, "origin/main", None, lookup=_FakeLookup({644: "closed"})
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "ratchet: coverage.exclude: src/generated/ points to #644, which is closed" in err
+
+
+def test_cmd_coverage_without_exclusions_needs_no_lookup(tmp_path, monkeypatch):
+    root = _repo_with_baseline(tmp_path, 0)
+
+    class Stop(Exception):
+        pass
+
+    def stop(*_args):
+        raise Stop
+
+    monkeypatch.setattr(ratchet, "_merge_base", stop)
+    lookup = _FakeLookup({})
+    with pytest.raises(Stop):
+        ratchet.cmd_coverage(root, "origin/main", None, lookup=lookup)
+    assert lookup.calls == []

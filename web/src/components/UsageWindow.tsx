@@ -46,9 +46,6 @@ export function UsageWindow({ label, window: w, now }: UsageWindowProps): JSX.El
           />
         </div>
       )}
-      {w.state === 'not_measurable' && w.reason !== undefined && (
-        <p className="text-sm text-muted-foreground">{w.reason}</p>
-      )}
       {w.state !== 'not_measurable' && (
         <p className={`text-sm text-muted-foreground ${dim}`}>
           {reset !== '' && <>resets {reset}</>}
@@ -58,6 +55,9 @@ export function UsageWindow({ label, window: w, now }: UsageWindowProps): JSX.El
             </>
           )}
         </p>
+      )}
+      {w.reason !== undefined && w.state !== 'ok' && (
+        <p className="text-sm text-muted-foreground">{w.reason}</p>
       )}
     </div>
   )

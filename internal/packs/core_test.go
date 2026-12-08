@@ -164,6 +164,7 @@ func TestLanguagePacks(t *testing.T) {
 				".lighthouse/scripts/quality/prcov.py",
 				".lighthouse/scripts/quality/prcov_issues.py",
 				".lighthouse/scripts/quality/ratchet.py",
+				".lighthouse/scripts/quality/repeated_strings.py",
 			},
 			detect:   true,
 			tools:    "gh,jq,python3,tomllib,uv",

@@ -63,6 +63,9 @@ S112   = 0
 [complexipy]
 cognitive_over_15 = 0
 
+[duplication]
+repeated_strings = 0
+
 [coverage]
 min_diff_pct = 70
 min_total_pct = 0

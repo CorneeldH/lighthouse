@@ -99,6 +99,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - The binary serves a placeholder when the SPA is not built,
   `internal/web/web_test.go:TestChoosePlaceholder`.
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
+- Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
 
 ## Where to start reading
 

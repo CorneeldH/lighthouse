@@ -207,8 +207,12 @@ func TestReadHostFactsUsageNotMeasured(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.Meter.RunUsage = func(context.Context, string) ([]byte, error) { return nil, errors.New("claude is down") }
-	if f := facts(t, env, openStore(t, dbPath)); f.Brake.UsageMeasured {
+	f := facts(t, env, openStore(t, dbPath))
+	if f.Brake.UsageMeasured {
 		t.Error("UsageMeasured = true without a cache")
+	}
+	if !strings.HasSuffix(f.Brake.UsageError, ": claude /usage: claude is down") {
+		t.Errorf("UsageError = %q, want suffix %q", f.Brake.UsageError, ": claude /usage: claude is down")
 	}
 }
 

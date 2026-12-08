@@ -429,14 +429,15 @@ func TestBuildCheckoutsPinTheTag(t *testing.T) {
 	}
 }
 
-// A macOS gate that runs on a push, a schedule or a PR to main costs macOS minutes on every change;
-// a PR to release/* shows the maintainer the result before he merges a release PR; without
-// workflow_call the release cannot wait for it.
+// A macOS gate that runs on a schedule or a PR to main costs macOS minutes on every change; a push to main is the
+// one exception: after a merge it warns and blocks nothing; a PR to release/* shows the maintainer the result
+// before he merges a release PR; without workflow_call the release cannot wait for it.
 func TestMacOSGateTriggers(t *testing.T) {
 	on := onBlock(t, workflow(t, "macos.yml"))
 	mustContain(t, "macos.yml on:", on, "workflow_call", "workflow_dispatch")
 	mustMatch(t, "macos.yml on:", on, `(?s)pull_request:\s*\n\s+branches: \["release/\*\*"\]`)
-	mustNotContain(t, "macos.yml on:", on, "push", "schedule")
+	mustMatch(t, "macos.yml on:", on, `push:\s*\n\s+branches: \[main\]`)
+	mustNotContain(t, "macos.yml on:", on, "schedule")
 }
 
 // A release that can start without a green macOS run (#337) of the commit it tags, or whose `ui`

@@ -53,7 +53,9 @@ type Report struct {
 
 // Reporter combines the Claude cache and the Codex measurement. It writes nothing.
 type Reporter struct {
-	Cache     string // Claude cache path; "" counts as no cache
+	Cache     string         // Claude cache path; "" counts as no cache
+	Failure   string         // failure file path; "" counts as no failure
+	Loc       *time.Location // zone of the clock times in a reason; nil is time.Local
 	ReadCodex func(context.Context) (CodexState, error)
 	Now       func() time.Time
 
@@ -72,13 +74,39 @@ func (r *Reporter) Report(ctx context.Context) Report {
 func (r *Reporter) claude() SourceReport {
 	s, at, ok := ReadState(r.Cache)
 	if r.Cache == "" || !ok {
-		return notMeasurable("no Claude usage cache")
+		reason := "no Claude usage cache"
+		if d, has := r.failureReason(); has {
+			reason += " (" + d + ")"
+		}
+		return notMeasurable(reason)
 	}
 	age := ageSince(r.Now(), at)
-	return SourceReport{
+	rep := SourceReport{
 		Session: windowReport(s.Session.Pct, s.Session.ResetAt, age, false),
 		Week:    windowReport(s.Week.Pct, s.Week.ResetAt, age, false),
 	}
+	if rep.Session.State == StateStale {
+		if d, has := r.failureReason(); has {
+			rep.Session.Reason, rep.Week.Reason = d, d
+		}
+	}
+	return rep
+}
+
+// failureReason describes the recorded failure, if there is one.
+func (r *Reporter) failureReason() (string, bool) {
+	if r.Failure == "" {
+		return "", false
+	}
+	f, ok := ReadFailure(r.Failure)
+	if !ok {
+		return "", false
+	}
+	loc := r.Loc
+	if loc == nil {
+		loc = time.Local
+	}
+	return f.Describe(r.Now(), loc), true
 }
 
 func (r *Reporter) codexReport(ctx context.Context) CodexReport {

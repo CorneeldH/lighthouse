@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -293,5 +294,87 @@ func TestReporterWritesNothing(t *testing.T) {
 		if err != nil || !bytes.Equal(got, want) {
 			t.Errorf("%s changed (err %v)", p, err)
 		}
+	}
+}
+
+// writeFailureFile writes a failure record with the given since and error.
+func writeFailureFile(t *testing.T, dir, since, msg string) string {
+	t.Helper()
+	b, err := json.Marshal(Failure{Since: since, At: since, Error: msg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "usage-window.failure.json")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+const (
+	failSince = "2026-09-06T09:40:00Z"
+	failMsg   = "no session window in /usage output"
+)
+
+func TestReportClaudeStaleReason(t *testing.T) {
+	r := &Reporter{
+		Cache:     writeCache(t, 901*time.Second, 99, 48),
+		Failure:   writeFailureFile(t, t.TempDir(), failSince, failMsg),
+		Loc:       time.UTC,
+		ReadCodex: noCodex,
+		Now:       func() time.Time { return reportNow },
+	}
+	got := r.Report(context.Background()).Claude
+	want := "since 09:40: " + failMsg
+	for name, w := range map[string]WindowReport{"session": got.Session, "week": got.Week} {
+		if w.State != StateStale || w.Reason != want {
+			t.Errorf("%s = %q / %q, want stale / %q", name, w.State, w.Reason, want)
+		}
+	}
+}
+
+func TestReportClaudeNilLoc(t *testing.T) {
+	r := &Reporter{
+		Cache:     writeCache(t, 901*time.Second, 99, 48),
+		Failure:   writeFailureFile(t, t.TempDir(), failSince, failMsg),
+		ReadCodex: noCodex,
+		Now:       func() time.Time { return reportNow },
+	}
+	got := r.Report(context.Background()).Claude
+	if !strings.HasSuffix(got.Session.Reason, ": "+failMsg) {
+		t.Errorf("reason = %q", got.Session.Reason)
+	}
+}
+
+func TestReportClaudeOkIgnoresFailure(t *testing.T) {
+	r := &Reporter{
+		Cache:     writeCache(t, 60*time.Second, 99, 48),
+		Failure:   writeFailureFile(t, t.TempDir(), failSince, failMsg),
+		Loc:       time.UTC,
+		ReadCodex: noCodex,
+		Now:       func() time.Time { return reportNow },
+	}
+	got := r.Report(context.Background()).Claude
+	if got.Session.State != StateOK || got.Session.Reason != "" || got.Week.Reason != "" {
+		t.Errorf("got %q / %q / %q", got.Session.State, got.Session.Reason, got.Week.Reason)
+	}
+}
+
+func TestReportClaudeNoCacheReason(t *testing.T) {
+	dir := t.TempDir()
+	r := &Reporter{
+		Cache:     filepath.Join(dir, "absent.json"),
+		Failure:   writeFailureFile(t, dir, failSince, failMsg),
+		Loc:       time.UTC,
+		ReadCodex: noCodex,
+		Now:       func() time.Time { return reportNow },
+	}
+	got := r.Report(context.Background()).Claude
+	if want := "no Claude usage cache (since 09:40: " + failMsg + ")"; got.Session.Reason != want {
+		t.Errorf("reason = %q, want %q", got.Session.Reason, want)
+	}
+	r.Failure = ""
+	if got := r.Report(context.Background()).Claude; got.Session.Reason != "no Claude usage cache" {
+		t.Errorf("reason without failure = %q", got.Session.Reason)
 	}
 }

@@ -1,13 +1,31 @@
-# The macOS gate for lighthouse (#337): the pack-python pytest job, the Go race tests and the
-# e2e tests on macos-latest. A pull request to main never runs it. A pull request to a
-# release/* branch does, so the maintainer sees the result before the merge of a release PR; and
-# release.yml calls it with the commit it will tag, so a release needs a green macOS run of that
-# commit. Start it by hand (workflow_dispatch) on a branch whose change touches portability.
+# The macOS gate for lighthouse (#337, #779): the platform-sensitive Go tests, the e2e tests and
+# the pack-python pytest run on macos-latest. It is one job, because macOS runners are scarce: the
+# spike with three parallel jobs waited 15 minutes for a runner, and one job at a time ran well.
+# A pull request to main never runs it. A pull request to a release/* branch does, so the
+# maintainer sees the result before the merge of a release PR; and release.yml calls it with the
+# commit it will tag, so a release needs a green macOS run of that commit (the gate before the
+# release). After a merge to main, a push run of the paths below is a warning: it blocks nothing,
+# it only shows a platform break early. Start it by hand (workflow_dispatch) on a branch whose
+# change touches portability.
 name: macos
 
 on:
   pull_request:
     branches: ["release/**"]
+  push:
+    branches: [main]
+    paths:
+      - cmd/**
+      - internal/**
+      - pack/**
+      - e2e/**
+      - go.mod
+      - go.sum
+      - ci/platform-tests.sh
+      - tests/pack/python/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/macos.yml
   workflow_call:
     inputs:
       ref:
@@ -21,10 +39,11 @@ permissions:
   contents: read
 
 jobs:
-  pack-python:
+  platform:
     runs-on: macos-latest
-    # macOS runners are slower than ubuntu-latest (#90).
-    timeout-minutes: 15
+    # Measured in the spike (#779): go-e2e 3:44 and pack-python 2:25 to 3:33, plus the
+    # platform-sensitive Go tests; macOS runners are slower than ubuntu-latest (#90).
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,54 +53,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: uv sync --locked
-      # The same run as the pack-python job in ci.yml.
-      - run: uv run pytest -n auto tests/pack/python/
-
-  go-test:
-    runs-on: macos-latest
-    # Measured (#571): 177-285 s in mid-November 2026, 315 to over 620 s on 2026-11-24, and
-    # 779 s on 2026-12-06 with -v (run 47665356971). On 2026-12-07 the step took 11 to 14 minutes
-    # in one job; internal/pusher took 343 s and internal/cli 332 s. The suite grows and the speed
-    # of the runner varies about 1.8x between runs, so #731 splits it into parallel shards
-    # (ci/go-shard.sh; internal/repopins/workflows_test.go pins the list).
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [cli, pusher, codelang-dispatch, lane-initcmd, rest]
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
-      # `shell: bash` is `bash -e -o pipefail`: in `pkgs=$(...)` the pipeline fails when go list or
-      # ci/go-shard.sh does (unknown shard, a fixed package gone, an empty shard), and -e stops the step
-      # before `go test` runs without packages.
-      # $pkgs is unquoted on purpose: word splitting.
-      - shell: bash
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")
-          go test -race -shuffle=on $pkgs
-
-  go-e2e:
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
       # The e2e tests of pack/python run the default test command, `uv run pytest -q`.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: go test -race -shuffle=on -tags e2e ./e2e/ -v
+      - run: uv sync --locked
+      # Only the Go tests whose result depends on the platform; the script picks them.
+      - shell: bash
+        run: ci/platform-tests.sh
+      # The next two run after a failed step too, so one run shows every red part.
+      - if: ${{ !cancelled() }}
+        run: go test -shuffle=on -tags e2e ./e2e/ -v
+      # The same run as the pack-python job in ci.yml.
+      - if: ${{ !cancelled() }}
+        run: uv run pytest -n auto tests/pack/python/
