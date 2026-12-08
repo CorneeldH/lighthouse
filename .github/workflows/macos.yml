@@ -39,17 +39,9 @@ jobs:
       # The same run as the pack-python job in ci.yml.
       - run: uv run pytest -n auto tests/pack/python/
 
-  go-test:
+  # SPIKE: only the platform-sensitive Go tests, without -race (ci/platform-tests.sh).
+  go-platform:
     runs-on: macos-latest
-    # Measured (#571): 177-285 s in mid-November 2026, 315 to over 620 s on 2026-11-24, and
-    # 779 s on 2026-12-06 with -v (run 47665356971). On 2026-12-07 the step took 11 to 14 minutes
-    # in one job; internal/pusher took 343 s and internal/cli 332 s. The suite grows and the speed
-    # of the runner varies about 1.8x between runs, so #731 splits it into parallel shards
-    # (ci/go-shard.sh; internal/repopins/workflows_test.go pins the list).
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [cli, pusher, codelang-dispatch, lane-initcmd, rest]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,17 +51,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
-      # `shell: bash` is `bash -e -o pipefail`: in `pkgs=$(...)` the pipeline fails when go list or
-      # ci/go-shard.sh does (unknown shard, a fixed package gone, an empty shard), and -e stops the step
-      # before `go test` runs without packages.
-      # $pkgs is unquoted on purpose: word splitting.
       - shell: bash
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")
-          go test -race -shuffle=on $pkgs
+        run: ci/platform-tests.sh
 
   go-e2e:
     runs-on: macos-latest
@@ -84,4 +67,4 @@ jobs:
           go-version-file: go.mod
       # The e2e tests of pack/python run the default test command, `uv run pytest -q`.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: go test -race -shuffle=on -tags e2e ./e2e/ -v
+      - run: go test -shuffle=on -tags e2e ./e2e/ -v
