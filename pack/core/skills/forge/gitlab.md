@@ -13,8 +13,11 @@ a group milestone (exit 1); change that one with `lighthouse forge api` on
 `groups/<id>/milestones/<id>`.
 
 `lighthouse forge visibility` reads `public`, `internal` or `private` from `projects/<project>`.
-`lighthouse forge advisory create` is refused here (exit 1): GitLab has no private advisory
-endpoint this command uses, so the finding stays in the chat or becomes a confidential issue.
+`lighthouse forge advisory create` files a confidential issue, the private report on GitLab: the
+first description line is `Severity: <severity>` (`critical|high|medium|low`), no label is set. It
+prints the id (the issue iid), then the issue's web url, on two lines. A 403 (the Reporter role is
+needed) or a 404 (the project is not visible to the token, or issues are off) exits non-zero and
+never falls back to an ordinary issue.
 
 ## §board
 
