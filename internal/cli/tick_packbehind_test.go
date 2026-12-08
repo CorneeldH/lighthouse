@@ -147,3 +147,18 @@ func TestPackRefreshWithoutHeading(t *testing.T) {
 		t.Errorf("title = %q", title)
 	}
 }
+
+func TestPackRefreshWithoutFrom(t *testing.T) {
+	// Fails if packRefresh ignores the missing from line (title "v -> ..." or a rewritten
+	// body with `pack-from: v` and a release link ending in /tag/v).
+	_, fresh := packIssueText("nl", testAC, "v0.9.0", "v0.22.0")
+	body := strings.Replace(fresh, packFromMarker("v0.9.0")+"\n", "", 1)
+	title, nb := packRefresh("nl", testAC, body, "v0.23.0")
+	if title != "" {
+		t.Errorf("title = %q, want empty (unchanged)", title)
+	}
+	want := strings.Replace(body, packTargetMarker("v0.22.0"), packTargetMarker("v0.23.0"), 1)
+	if nb != want {
+		t.Errorf("body = %q, want %q", nb, want)
+	}
+}

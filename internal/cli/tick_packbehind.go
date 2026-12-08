@@ -105,11 +105,13 @@ func packIssueText(language, headingAC, from, target string) (title, body string
 // the criteria heading are rewritten, the criteria section (heading up to the first machine
 // line) stays literal and `from` stays. Without the heading only the `target` line changes.
 func packRefresh(language, headingAC, body, target string) (title, newBody string) {
-	from, _ := packMarkerValue(body, "from")
-	title = packTitle(language, from, target)
+	from, hasFrom := packMarkerValue(body, "from")
+	if hasFrom {
+		title = packTitle(language, from, target)
+	}
 	head := "### " + headingAC
 	i := strings.Index(body, head)
-	if i < 0 || (i > 0 && body[i-1] != '\n') {
+	if !hasFrom || i < 0 || (i > 0 && body[i-1] != '\n') {
 		lines := strings.Split(body, "\n")
 		for k, line := range lines {
 			if strings.HasPrefix(strings.TrimSpace(line), "<!-- lighthouse-pack-target: ") {
