@@ -50,7 +50,8 @@ case "${1:-}" in
 esac
 
 rc=0
-IFS='|' pattern="^(${tests[*]})"
+# The -run pattern: the test names joined with |, in a subshell so IFS stays as it was.
+pattern=$(IFS='|'; echo "^(${tests[*]})")
 echo "== whole packages"
 go test -shuffle=on -count=1 "${whole[@]}" || rc=1
 echo "== targeted tests"
