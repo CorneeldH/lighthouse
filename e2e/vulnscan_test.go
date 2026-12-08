@@ -77,21 +77,7 @@ var existingLine = regexp.MustCompile(`(?m)^vuln-scan: (\d+) existing advisory\(
 func TestVulnScanRealOSVScannerBlocksOnlyWhatTheBranchAdds(t *testing.T) {
 	needOSVScanner(t)
 	bin := buildLighthouse(t)
-	repo := freshRepo(t)
-
-	// main: a clean go.mod and a package-lock.json with a vulnerable lodash, the existing debt.
-	writeRepoFile(t, repo, ".lighthouse/manifest.toml", "version = \"dev\"\npackages = [\"core\", \"go\", \"node\"]\n")
-	writeRepoFile(t, repo, "go.mod", "module example.com/realscan\n\ngo 1.22\n")
-	writeRepoFile(t, repo, "web/package-lock.json", packageLock("web", "lodash", "4.17.15"))
-	git(t, repo, "add", "-A")
-	git(t, repo, "commit", "-qm", "base")
-
-	// The branch: a vulnerable module in go.mod and a second, clean package-lock.json.
-	git(t, repo, "checkout", "-qb", "feature")
-	writeRepoFile(t, repo, "go.mod", "module example.com/realscan\n\ngo 1.22\n\nrequire golang.org/x/text v0.3.0\n")
-	writeRepoFile(t, repo, "tools/package-lock.json", packageLock("tools", "is-number", "7.0.0"))
-	git(t, repo, "add", "-A")
-	git(t, repo, "commit", "-qm", "feature")
+	repo := vulnScanRepo(t)
 
 	cmd := exec.Command(bin, "vuln-scan", "range", "main", "feature", "--accept-ref", "main")
 	cmd.Dir = repo
@@ -105,8 +91,45 @@ func TestVulnScanRealOSVScannerBlocksOnlyWhatTheBranchAdds(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() != vulnscan.Blocked {
 		t.Fatalf("vuln-scan range: %v, want exit %d\n%s", err, vulnscan.Blocked, got)
 	}
+	checkNewAdvisoryLines(t, got)
+	if strings.Contains(got, vulnscan.ReasonLockfileUnread) {
+		t.Errorf("a lockfile was not read\n%s", got)
+	}
+	m := existingLine.FindStringSubmatch(got)
+	if m == nil {
+		t.Fatalf("no measurement line\n%s", got)
+	}
+	if n, _ := strconv.Atoi(m[1]); n < 1 {
+		t.Errorf("measurement line counts %d existing, want at least 1 (lodash on main)\n%s", n, got)
+	}
+}
+
+// vulnScanRepo is a repo whose main has a clean go.mod and a package-lock.json with a vulnerable
+// lodash (the existing debt), and whose branch feature adds a vulnerable module to go.mod and a
+// second, clean package-lock.json.
+func vulnScanRepo(t *testing.T) string {
+	t.Helper()
+	repo := freshRepo(t)
+	writeRepoFile(t, repo, ".lighthouse/manifest.toml", "version = \"dev\"\npackages = [\"core\", \"go\", \"node\"]\n")
+	writeRepoFile(t, repo, "go.mod", "module example.com/realscan\n\ngo 1.22\n")
+	writeRepoFile(t, repo, "web/package-lock.json", packageLock("web", "lodash", "4.17.15"))
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-qm", "base")
+
+	git(t, repo, "checkout", "-qb", "feature")
+	writeRepoFile(t, repo, "go.mod", "module example.com/realscan\n\ngo 1.22\n\nrequire golang.org/x/text v0.3.0\n")
+	writeRepoFile(t, repo, "tools/package-lock.json", packageLock("tools", "is-number", "7.0.0"))
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-qm", "feature")
+	return repo
+}
+
+// checkNewAdvisoryLines wants at least one new-advisory line, each naming go.mod and
+// golang.org/x/text, and no line at all naming a package-lock.json.
+func checkNewAdvisoryLines(t *testing.T, stderr string) {
+	t.Helper()
 	newLines := 0
-	for _, line := range strings.Split(got, "\n") {
+	for _, line := range strings.Split(stderr, "\n") {
 		if strings.Contains(line, "package-lock.json") {
 			t.Errorf("a line names a package-lock.json, the debt of main or a clean file: %q", line)
 		}
@@ -119,16 +142,6 @@ func TestVulnScanRealOSVScannerBlocksOnlyWhatTheBranchAdds(t *testing.T) {
 		}
 	}
 	if newLines == 0 {
-		t.Errorf("no new-advisory line\n%s", got)
-	}
-	if strings.Contains(got, vulnscan.ReasonLockfileUnread) {
-		t.Errorf("a lockfile was not read\n%s", got)
-	}
-	m := existingLine.FindStringSubmatch(got)
-	if m == nil {
-		t.Fatalf("no measurement line\n%s", got)
-	}
-	if n, _ := strconv.Atoi(m[1]); n < 1 {
-		t.Errorf("measurement line counts %d existing, want at least 1 (lodash on main)\n%s", n, got)
+		t.Errorf("no new-advisory line\n%s", stderr)
 	}
 }

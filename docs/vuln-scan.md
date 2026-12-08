@@ -70,7 +70,9 @@ Per ref-regel (in `range`-vorm: het ene bereik):
    lokaal bestaat; anders (een nieuwe branch) met `<remote>/<default branch>`. In `range`-vorm de
    merge-base van de kop met `<basis>`; is `<basis>` geen commit (een nieuwe branch met een
    `before` van nullen, een force-push), dan met de `--accept-ref`. Zo telt een upgrade die na de
-   afsplitsing op de default branch kwam, niet als nieuw op de branch.
+   afsplitsing op de default branch kwam, niet als nieuw op de branch. Een nieuwe branch naar een
+   kale URL in plaats van een remotenaam heeft geen basis (zie
+   [Een ontbrekende ref](#de-acceptlijst)).
 4. Raakt het bereik basis..kop geen triggerpad uit de scope (zie hieronder): exit 0, zonder
    osv-scanner en zonder netwerk. Zonder basis telt een lockfile in de kop als trigger.
 5. osv-scanner niet op `PATH`, of een andere versie dan de pin: `COULD NOT CHECK`.
