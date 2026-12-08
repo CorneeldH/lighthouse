@@ -58,6 +58,54 @@ func TestLoadBaselineStrict(t *testing.T) {
 	}
 }
 
+// TestLoadBaselineQuotedHeaderHasLine fails when sectionLine stops accepting quotes around the
+// section name: the keys of ["node"] then get no line and the finding would point at line 0.
+func TestLoadBaselineQuotedHeaderHasLine(t *testing.T) {
+	b, ok, err := loadFrom(t, "[\"node\"]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\n")
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if b.Lines["node."+keyCyclomatic] != 2 || b.Lines["node."+keyCognitive] != 3 {
+		t.Errorf("Lines = %v, want lines 2 and 3", b.Lines)
+	}
+}
+
+// TestLoadBaselineRejectsInlineTableAndDottedKey fails when LoadBaseline stops checking that
+// every key has a line (requireLines): such a baseline would be silently green with line 0.
+func TestLoadBaselineRejectsInlineTableAndDottedKey(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"inline table", "node = { cyclomatic_over_10 = 1, cognitive_over_15 = 1 }\n", "node.cyclomatic_over_10"},
+		{"dotted top-level keys", "node.cyclomatic_over_10 = 1\nnode.cognitive_over_15 = 1\n", "node.cyclomatic_over_10"},
+		{"dotted key in section", "[node]\ncyclomatic_over_10 = 1\ncognitive_over_15.x = 1\n", "node.cognitive_over_15"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, ok, err := loadFrom(t, tt.content)
+			if err == nil || ok {
+				t.Fatalf("ok=%v err=%v, want error", ok, err)
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error %q does not name %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestLoadBaselineUnknownSectionsSorted fails when firstUnknownSection stops sorting: map order
+// would then make the reported section vary between runs.
+func TestLoadBaselineUnknownSectionsSorted(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		_, _, err := loadFrom(t, "[zeta]\na = 1\n[alpha]\nb = 1\n")
+		if err == nil || !strings.Contains(err.Error(), "unknown section [alpha]") {
+			t.Fatalf("run %d: err = %v, want unknown section [alpha]", i, err)
+		}
+	}
+}
+
 func TestLoadBaselineEmptyIsValid(t *testing.T) {
 	b, ok, err := loadFrom(t, "")
 	if err != nil || !ok {
@@ -142,6 +190,19 @@ func TestWriteBaselineOnlyPresentSections(t *testing.T) {
 	}
 	if _, has := out.Sections[LangNode]; has || len(out.Sections) != 1 {
 		t.Errorf("Sections = %v, want only go", out.Sections)
+	}
+}
+
+// TestWriteBaselineNegative fails when WriteBaseline stops validating before it writes: a
+// negative count would land in the file and make the next load fail.
+func TestWriteBaselineNegative(t *testing.T) {
+	root := t.TempDir()
+	err := WriteBaseline(root, Baseline{Sections: map[Lang]Counts{LangGo: {CyclomaticOver10: -1}}})
+	if err == nil || !strings.Contains(err.Error(), "go.cyclomatic_over_10 is negative") {
+		t.Fatalf("err = %v, want is negative", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, BaselineFile)); statErr == nil {
+		t.Error("baseline must not be written")
 	}
 }
 
