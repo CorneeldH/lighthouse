@@ -367,11 +367,7 @@ func (l *loader) topFile(rel string, data []byte) error {
 		}
 		l.p.Detect = d
 	case "vuln-scan.toml":
-		v, err := parseVulnScan(data)
-		if err != nil {
-			return fmt.Errorf("package %s: vuln-scan.toml: %w", l.name, err)
-		}
-		l.p.VulnScan = v
+		return l.vulnScan(data)
 	case "guards.toml":
 		guards, err := parseGuards(l.name, data)
 		if err != nil {
@@ -701,6 +697,16 @@ func parseDetect(data []byte) (*Detect, error) {
 	return &d, nil
 }
 
+// vulnScan reads vuln-scan.toml into the pack.
+func (l *loader) vulnScan(data []byte) error {
+	v, err := parseVulnScan(data)
+	if err != nil {
+		return fmt.Errorf("package %s: vuln-scan.toml: %w", l.name, err)
+	}
+	l.p.VulnScan = v
+	return nil
+}
+
 // parseVulnScan reads vuln-scan.toml strictly: no unknown key, at least one lockfile.
 func parseVulnScan(data []byte) (*VulnScanDecl, error) {
 	var v VulnScanDecl
@@ -712,7 +718,7 @@ func parseVulnScan(data []byte) (*VulnScanDecl, error) {
 		return nil, fmt.Errorf("unknown key %s", extra[0])
 	}
 	if len(v.Lockfiles) == 0 {
-		return nil, fmt.Errorf("no lockfiles: give lockfiles")
+		return nil, fmt.Errorf("lockfiles is empty")
 	}
 	return &v, nil
 }

@@ -2,7 +2,6 @@ package packs
 
 import (
 	"io/fs"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -26,43 +25,54 @@ func loadShipped(t *testing.T, name string) Pack {
 
 func TestShippedLanguagePacksDeclareVulnScan(t *testing.T) {
 	nodeLocks := []string{"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"}
-	want := map[string][]string{"go": {"go.mod"}, "node": nodeLocks, "expo": nodeLocks, "python": nil}
+	want := map[string]VulnScanDecl{
+		"go": {Lockfiles: []string{"go.mod"}, Triggers: []string{}},
+		"python": {
+			Lockfiles: []string{"uv.lock", "poetry.lock", "pylock.toml", "pdm.lock", "Pipfile.lock", "requirements*.txt"},
+			Triggers:  []string{"pyproject.toml"},
+		},
+		"node": {Lockfiles: nodeLocks, Triggers: []string{"package.json"}},
+		"expo": {Lockfiles: nodeLocks, Triggers: []string{"package.json"}},
+	}
 	for _, name := range []string{"go", "python", "node", "expo"} {
 		t.Run(name, func(t *testing.T) {
 			p := loadShipped(t, name)
-			if p.VulnScan == nil || len(p.VulnScan.Lockfiles) == 0 {
-				t.Fatalf("VulnScan = %+v, want a declaration with lockfiles", p.VulnScan)
+			if p.VulnScan == nil {
+				t.Fatal("VulnScan = nil, want a declaration")
 			}
-			if w := want[name]; w != nil && !reflect.DeepEqual(p.VulnScan.Lockfiles, w) {
-				t.Errorf("Lockfiles = %v, want %v", p.VulnScan.Lockfiles, w)
+			w := want[name]
+			if !slices.Equal(p.VulnScan.Lockfiles, w.Lockfiles) || !slices.Equal(p.VulnScan.Triggers, w.Triggers) {
+				t.Errorf("VulnScan = %+v, want %+v", *p.VulnScan, w)
 			}
 		})
 	}
 }
 
 func TestVulnScanDeclRejectsUnknownKey(t *testing.T) {
-	_, err := Load(fstest.MapFS{"vuln-scan.toml": {Data: []byte("lockfile = [\"go.mod\"]\n")}}, "x", "dev")
-	if err == nil || !strings.Contains(err.Error(), "vuln-scan.toml") {
-		t.Errorf("err = %v, want an error naming vuln-scan.toml", err)
+	data := "lockfiles = [\"go.mod\"]\ntrigger = [\"x\"]\n"
+	_, err := Load(fstest.MapFS{"vuln-scan.toml": {Data: []byte(data)}}, "x", "dev")
+	if err == nil || !strings.Contains(err.Error(), "vuln-scan.toml") || !strings.Contains(err.Error(), "trigger") {
+		t.Errorf("err = %v, want an error naming vuln-scan.toml and the key trigger", err)
 	}
 }
 
 func TestVulnScanDeclRejectsEmptyLockfiles(t *testing.T) {
 	_, err := Load(fstest.MapFS{"vuln-scan.toml": {Data: []byte("triggers = [\"a\"]\n")}}, "x", "dev")
-	if err == nil || !strings.Contains(err.Error(), "vuln-scan.toml") {
-		t.Errorf("err = %v, want an error naming vuln-scan.toml", err)
+	if err == nil || !strings.Contains(err.Error(), "vuln-scan.toml") || !strings.Contains(err.Error(), "lockfiles is empty") {
+		t.Errorf("err = %v, want an error naming vuln-scan.toml and an empty lockfiles", err)
 	}
 }
 
 func TestLanguagePacksRequireOSVScanner(t *testing.T) {
 	for _, name := range []string{"go", "python", "node", "expo"} {
 		t.Run(name, func(t *testing.T) {
-			for _, r := range loadShipped(t, name).Requires {
+			p := loadShipped(t, name)
+			for _, r := range p.Requires {
 				if r.Tool == "osv-scanner" && r.Forge == "" && slices.Equal(r.NeededBy, []string{"vuln-scan"}) {
 					return
 				}
 			}
-			t.Errorf("Requires = %+v, want osv-scanner needed by vuln-scan", loadShipped(t, name).Requires)
+			t.Errorf("Requires = %+v, want osv-scanner needed by vuln-scan", p.Requires)
 		})
 	}
 }
