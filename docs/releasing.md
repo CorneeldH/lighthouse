@@ -222,6 +222,8 @@ fixed note and `--prerelease`. Delete it afterwards with
 2. If you run lighthouse as a user service, restart it: `systemctl --user restart lighthouse`.
    The timer restarts it after a replacement (see
    [Upgrade automatically](install.md#upgrade-automatically)).
-3. In every repository that uses lighthouse, run `/lighthouse-upgrade`: it runs
-   `lighthouse init --upgrade` in a worktree, checks it, and commits only what it changed. By hand:
-   `lighthouse init --upgrade`, then commit the installed copy and send it as a PR.
+3. A repository whose installed pack is a minor or more behind the binary gets an upgrade issue
+   from the tick (see [Pakketachterstand](tick.md#pakketachterstand)). Drag it to `Controller`, or
+   run `/lighthouse-upgrade` yourself in the repository: it runs `lighthouse init --upgrade` in a
+   worktree, checks it, and commits only what it changed. By hand: `lighthouse init --upgrade`,
+   then commit the installed copy and send it as a PR.
