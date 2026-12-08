@@ -86,17 +86,7 @@ func checkParity(root *cobra.Command, ids []string, cmds map[string]string, exc 
 	var problems []string
 	for _, id := range ids {
 		inSpec[id] = true
-		path, linked := cmds[id]
-		_, excepted := exc[id]
-		switch {
-		case linked && excepted:
-			problems = append(problems, "operation "+id+" is in both parityCommands and parityExceptions: remove one")
-		case !linked && !excepted:
-			problems = append(problems, "operation "+id+" has no CLI command: build a command that calls the same Go function and add it to parityCommands, or add the operation with a reason to parityExceptions (a temporary one names the issue that closes it)")
-		}
-		if linked && !commandExists(root, path) {
-			problems = append(problems, "operation "+id+" points to command path \""+path+"\" that is not in the cobra tree: fix the path in parityCommands")
-		}
+		problems = append(problems, operationProblems(root, id, cmds, exc)...)
 	}
 	for id := range cmds {
 		if !inSpec[id] {
@@ -107,14 +97,36 @@ func checkParity(root *cobra.Command, ids []string, cmds map[string]string, exc 
 		if !inSpec[id] {
 			problems = append(problems, "parityExceptions names "+id+" but that operation is not in web/openapi.json: remove the line")
 		}
-		if strings.TrimSpace(e.Reason) == "" {
-			problems = append(problems, "exception "+id+" has no reason: add a Reason")
-		}
-		if e.Issue != "" && !strings.HasPrefix(e.Issue, "#") {
-			problems = append(problems, "exception "+id+" names issue \""+e.Issue+"\" not as #<nr>")
-		}
+		problems = append(problems, exceptionProblems(id, e)...)
 	}
 	sort.Strings(problems)
+	return problems
+}
+
+// operationProblems checks the link or exception of one operation.
+func operationProblems(root *cobra.Command, id string, cmds map[string]string, exc map[string]parityException) []string {
+	path, linked := cmds[id]
+	_, excepted := exc[id]
+	switch {
+	case linked && excepted:
+		return []string{"operation " + id + " is in both parityCommands and parityExceptions: remove one"}
+	case !linked && !excepted:
+		return []string{"operation " + id + " has no CLI command: build a command that calls the same Go function and add it to parityCommands, or add the operation with a reason to parityExceptions (a temporary one names the issue that closes it)"}
+	case linked && !commandExists(root, path):
+		return []string{"operation " + id + " points to command path \"" + path + "\" that is not in the cobra tree: fix the path in parityCommands"}
+	}
+	return nil
+}
+
+// exceptionProblems checks that an exception has a reason and a well-formed issue.
+func exceptionProblems(id string, e parityException) []string {
+	var problems []string
+	if strings.TrimSpace(e.Reason) == "" {
+		problems = append(problems, "exception "+id+" has no reason: add a Reason")
+	}
+	if e.Issue != "" && !strings.HasPrefix(e.Issue, "#") {
+		problems = append(problems, "exception "+id+" names issue \""+e.Issue+"\" not as #<nr>")
+	}
 	return problems
 }
 
