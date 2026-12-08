@@ -114,7 +114,7 @@ niet. Drie gevallen:
 - Mislukkingen in de periode: de kop met het aantal, en een regel per mislukking.
 - Geen mislukking in de periode: de kop met `(0)` en `Geen.` (`None.` in `en`).
 - Het databasebestand ontbreekt (bijvoorbeeld op een andere machine) of is niet te lezen: de kop en
-  één regel `Niet gelezen: <reden>` (`Not read: ...` in `en`). Het verslag gaat verder zonder deze sectie.
+  één regel `Niet gelezen: <reden>` (`Not read: ...` in `en`). Het verslag faalt daar niet op en eindigt met exitcode 0.
 
 Bewust weggelaten: lokale worktrees, issues met een `needs-*`-label en wat er misging. Hook-uitkomsten
 worden nergens gelogd.
