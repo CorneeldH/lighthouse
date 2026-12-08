@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -56,8 +57,9 @@ def test_match_class_keyword_name_is_not_a_literal() -> None:
         ('x = "pending"\n', "pending"),
         ('def f():\n    return "pending"\n', "pending"),
         ('if x == "":\n    pass\n', ""),
-        ('def f(a: "Foo") -> "Bar":\n    pass\n', "Foo"),
-        ('def f(a: "Foo") -> "Bar":\n    pass\n', "Bar"),
+        ('def f(a: dict["k", int]) -> dict["r", int]:\n    pass\n', "k"),
+        ('def f(a: dict["k", int]) -> dict["r", int]:\n    pass\n', "r"),
+        ('x: dict["k", int] = {}\n', "k"),
         ('x: Literal["a"] = "b"\n', "a"),
         ('Status = Literal["open", "closed"]\n', "open"),
         ('Status = Literal["open", "closed"]\n', "closed"),
@@ -100,7 +102,7 @@ def _git_repo(root: Path, files: dict[str, str]) -> Path:
 
 
 def _uses(n: int) -> str:
-    return "".join(f'if a == "pending":\n    pass\n' for _ in range(n))
+    return "".join('if a == "pending":\n    pass\n' for _ in range(n))
 
 
 def test_two_occurrences_are_not_repeated(tmp_path: Path) -> None:
@@ -173,3 +175,22 @@ def test_locations_truncates() -> None:
     assert '    a.py: "x" x3' in out
     assert "… and 1 more" in out
     assert "b.py" not in out
+
+
+def test_locations_escapes_newlines_and_quotes() -> None:
+    m = rs.Measurement(total=3, repeats={"a.py": {'a\n"b': 3}})
+    out = rs.locations(m, 5)
+    assert out.count("\n") == 0
+    assert '"a\\n\\"b" x3' in out
+
+
+def test_non_utf8_filename_does_not_crash(tmp_path: Path) -> None:
+    root = _git_repo(tmp_path, {})
+    name = b"caf\xe9.py"
+    try:
+        with open(os.fsencode(root) + b"/" + name, "w", encoding="utf-8") as fh:
+            fh.write(_uses(3))
+    except OSError:
+        pytest.skip("filesystem rejects non-UTF-8 names")
+    m = rs.measure(root, ["."])
+    assert m.total == 3

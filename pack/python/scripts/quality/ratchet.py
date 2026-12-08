@@ -604,6 +604,8 @@ def lookup_issue_state(issue: int) -> str:
         raise RuntimeError("timed out after 60 s") from exc
     except FileNotFoundError as exc:
         raise RuntimeError("`lighthouse` is not on PATH") from exc
+    except OSError as exc:
+        raise RuntimeError(f"`lighthouse` could not run: {exc}") from exc
     if proc.returncode != 0:
         detail = (proc.stderr or "").strip()
         raise RuntimeError(f"exit {proc.returncode}: {detail}" if detail else f"exit {proc.returncode}")

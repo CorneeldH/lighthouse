@@ -190,19 +190,19 @@ def test_load_rejects_bare_string_exclude(tmp_path):
 
 
 def test_load_rejects_exclude_without_issue(tmp_path):
-    with pytest.raises(bl.BaselineError, match="issue"):
+    with pytest.raises(bl.BaselineError, match="lacks"):
         _load_with_exclude(tmp_path, 'exclude = [{ path = "src/generated/" }]')
 
 
 def test_load_rejects_exclude_with_bool_issue(tmp_path):
-    with pytest.raises(bl.BaselineError, match="issue"):
+    with pytest.raises(bl.BaselineError, match="not an integer"):
         _load_with_exclude(
             tmp_path, 'exclude = [{ path = "src/generated/", issue = true }]'
         )
 
 
 def test_load_rejects_exclude_with_issue_zero(tmp_path):
-    with pytest.raises(bl.BaselineError, match="issue"):
+    with pytest.raises(bl.BaselineError, match="must be > 0"):
         _load_with_exclude(
             tmp_path, 'exclude = [{ path = "src/generated/", issue = 0 }]'
         )
@@ -1775,6 +1775,18 @@ def test_lookup_issue_state_missing_binary_is_an_error(monkeypatch):
     _fake_run(monkeypatch, FileNotFoundError("lighthouse"))
     with pytest.raises(RuntimeError):
         ratchet.lookup_issue_state(644)
+
+
+def test_lookup_issue_state_oserror_is_an_error(monkeypatch):
+    _fake_run(monkeypatch, PermissionError("denied"))
+    with pytest.raises(RuntimeError, match="denied"):
+        ratchet.lookup_issue_state(644)
+
+
+def test_load_missing_duplication_says_how(tmp_path):
+    text = re.sub(r"\[duplication\][^\[]*", "", GOOD)
+    with pytest.raises(bl.BaselineError, match=r"add `\[duplication\]` with `repeated_strings"):
+        bl.load(write(tmp_path, text), ROOT)
 
 
 def test_lookup_issue_state_timeout_is_an_error(monkeypatch):

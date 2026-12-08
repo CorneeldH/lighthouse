@@ -9,6 +9,8 @@ occurrences of every literal that appears at least `THRESHOLD` times in its file
 from __future__ import annotations
 
 import ast
+import json
+import os
 import subprocess
 import sys
 from collections import Counter
@@ -112,16 +114,17 @@ def _files(root: Path, dirs: Sequence[str]) -> list[str]:
                 *dirs,
             ],
             capture_output=True,
-            text=True,
             check=False,
         )
     except OSError as error:
         raise RepeatedStringsError(f"{root}: git ls-files could not run: {error}") from error
     if done.returncode != 0:
         raise RepeatedStringsError(
-            f"{root}: git ls-files failed ({done.returncode}): {done.stderr.strip()}"
+            f"{root}: git ls-files failed ({done.returncode}): {os.fsdecode(done.stderr).strip()}"
         )
-    names = dict.fromkeys(n for n in done.stdout.split("\0") if n.endswith(".py"))
+    names = dict.fromkeys(
+        n for n in map(os.fsdecode, done.stdout.split(b"\0")) if n.endswith(".py")
+    )
     return [n for n in names if (root / n).is_file()]  # staged, then deleted: skip
 
 
@@ -141,7 +144,7 @@ def measure(root: Path, dirs: Sequence[str]) -> Measurement:
 
 def locations(measurement: Measurement, limit: int) -> str:
     lines = [
-        f'    {path}: "{literal}" x{n}'
+        f"    {path}: {json.dumps(literal, ensure_ascii=False)} x{n}"
         for path in sorted(measurement.repeats)
         for literal, n in sorted(measurement.repeats[path].items(), key=lambda kv: (-kv[1], kv[0]))
     ]

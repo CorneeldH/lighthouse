@@ -92,7 +92,13 @@ def load(path: Path, repo_root: Path) -> Baseline:
         raise BaselineError(f"unknown sections in {path.name}: {unknown}")
     for section in ("ruff", "coverage", "complexipy", "duplication"):
         if section not in raw:
-            raise BaselineError(f"section [{section}] is missing in {path.name}")
+            hint = (
+                f" — add `[duplication]` with `{DUPLICATION_KEY} = <value from "
+                f"`ratchet.py show`>`"
+                if section == "duplication"
+                else ""
+            )
+            raise BaselineError(f"section [{section}] is missing in {path.name}{hint}")
 
     coverage = _coverage_section(raw["coverage"])
     return Baseline(
