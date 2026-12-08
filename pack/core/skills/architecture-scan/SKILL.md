@@ -5,7 +5,7 @@ metadata:
   binding: default
   origin: extended
   upstream: https://github.com/mattpocock/skills (MIT, © Matt Pocock)
-  upstream-commit: "7739eaed7f8f3915437a8def198a6d0d7206dbc7"
+  upstream-commit: "1429e4df7b36da88b03123bbe70dd62bb512bc18"
   upstream-path: skills/engineering/improve-codebase-architecture
 ---
 
