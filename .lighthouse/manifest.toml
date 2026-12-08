@@ -735,6 +735,13 @@ sha256 = "269c87308b82783b823fdca1701462529fbeabbb8a796b1e03ca1c0f943aac43"
 
 [[unit]]
 kind = "file"
+path = ".github/workflows/lighthouse-node-complexity.yml"
+package = "node"
+version = "dev"
+sha256 = "0013c7df8b9ec8cb7e109ac378e6d60ee5f741320a53b17137e5ad3adbff306d"
+
+[[unit]]
+kind = "file"
 path = ".github/workflows/lighthouse-secret-scan.yml"
 package = "core"
 version = "dev"

@@ -216,7 +216,9 @@
     "skills": [],
     "standard_skills": [],
     "agents": [],
-    "workflows": [],
+    "workflows": [
+      "node-complexity"
+    ],
     "hooks": [
       {
         "name": "node-imports-gate",

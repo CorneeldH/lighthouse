@@ -412,6 +412,10 @@ path = "pack/node/detect.toml"
 new = true
 
 [[file]]
+path = "pack/node/workflows/node-complexity.yml"
+new = true
+
+[[file]]
 path = "pack/node/hooks/node-imports-gate.sh"
 new = true
 

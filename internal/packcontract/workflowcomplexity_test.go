@@ -1,6 +1,10 @@
 package packcontract
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -21,10 +25,13 @@ type complexityWorkflow struct {
 	measure string
 	// install is true when the workflow has an Install step that must not mask a failure.
 	install bool
+	// timeout is the timeout-minutes of the job.
+	timeout int
 }
 
 var complexityWorkflows = []complexityWorkflow{
-	{name: "go", file: "go/workflows/go-complexity.yml", measure: "lighthouse complexity check --lang go"},
+	{name: "go", file: "go/workflows/go-complexity.yml", measure: "lighthouse complexity check --lang go", timeout: 10},
+	{name: "node", file: "node/workflows/node-complexity.yml", measure: "lighthouse complexity check --lang node", install: true, timeout: 15},
 }
 
 var leftoverPlaceholder = regexp.MustCompile(`@@[a-z_.]+@@`)
@@ -118,8 +125,16 @@ func TestComplexityWorkflowsTrigger(t *testing.T) {
 				}
 			}
 			job := lane.Jobs["complexity"]
-			if job.RunsOn != "ubuntu-latest" || job.TimeoutMinutes != 10 {
-				t.Errorf("runs-on %q, timeout %d", job.RunsOn, job.TimeoutMinutes)
+			if job.RunsOn != "ubuntu-latest" || job.TimeoutMinutes != w.timeout {
+				t.Errorf("runs-on %q, timeout %d, want %d", job.RunsOn, job.TimeoutMinutes, w.timeout)
+			}
+			if got := fmt.Sprint(lane.On["push"]); got != "map[branches:[main]]" {
+				t.Errorf("push trigger %s, want branches [main]", got)
+			}
+			if w.name == "go" {
+				if got := complexityStepNamed(t, lane, "Set up Go").If; got != "steps.lighthouse.outputs.build == 'true'" {
+					t.Errorf("Set up Go if %q", got)
+				}
 			}
 			if leftoverPlaceholder.MatchString(lane.raw) {
 				t.Errorf("a placeholder stays")
@@ -158,7 +173,7 @@ func TestComplexityWorkflowsNeverMaskFailure(t *testing.T) {
 // Classification: fails when the lighthouse pin drifts from the one in unblock-dependents.yml.
 func TestComplexityWorkflowsPinLighthouse(t *testing.T) {
 	want := ""
-	for _, s := range complexityFilled2(t, unblockDependentsWorkflow) {
+	for _, s := range complexityDummyFilledSteps(t, unblockDependentsWorkflow) {
 		if s.Name == "Get lighthouse" {
 			want = s.Run
 		}
@@ -176,9 +191,9 @@ func TestComplexityWorkflowsPinLighthouse(t *testing.T) {
 	}
 }
 
-// complexityFilled2 returns the steps of the first job of a workflow with other placeholders
+// complexityDummyFilledSteps returns the steps of the first job of a workflow with other placeholders
 // filled with a dummy.
-func complexityFilled2(t *testing.T, file string) []complexityStep {
+func complexityDummyFilledSteps(t *testing.T, file string) []complexityStep {
 	t.Helper()
 	out, _, err := packs.Fill([]byte(readPack(t, file)), func(key string) (string, bool, error) {
 		return "x", true, nil
@@ -227,5 +242,134 @@ func TestComplexityWorkflowsPinActionsBySHA(t *testing.T) {
 		if got, n := pinnedAnyUses.FindAllString(raw, -1), strings.Count(raw, "uses:"); len(got) != n || n == 0 {
 			t.Errorf("%s: %d of %d uses are pinned by a 40-hex SHA with a # vN comment", w.name, len(got), n)
 		}
+	}
+}
+
+// Classification: fails when the Node workflow's steps run in another order: the binary first,
+// then Node, then the install, then the measurement.
+func TestNodeComplexityWorkflowOrder(t *testing.T) {
+	lane := complexityFilled(t, "node/workflows/node-complexity.yml")
+	idx := func(match func(complexityStep) bool) int {
+		for i, s := range lane.Jobs["complexity"].Steps {
+			if match(s) {
+				return i
+			}
+		}
+		return -1
+	}
+	named := func(n string) int { return idx(func(s complexityStep) bool { return s.Name == n }) }
+	setup := idx(func(s complexityStep) bool { return strings.HasPrefix(s.Uses, "actions/setup-node@") })
+	get, install, measure := named("Get lighthouse"), named("Install"), named("Measure")
+	if get < 0 || setup < 0 || install < 0 || measure < 0 || !(get < setup && setup < install && install < measure) {
+		t.Errorf("order get %d, setup-node %d, install %d, measure %d", get, setup, install, measure)
+	}
+	if got := lane.Jobs["complexity"].Steps[setup].With["node-version"]; got != "lts/*" {
+		t.Errorf("node-version %v", got)
+	}
+	if got := complexityStepNamed(t, lane, "Measure").Run; got != "lighthouse complexity check --lang node" {
+		t.Errorf("Measure run %q", got)
+	}
+}
+
+// runNodeInstall runs the Install step of the Node workflow in a temporary directory with stubs
+// for lighthouse and npm in front of PATH. The lighthouse stub prints roots (one per line), or
+// exits with rootsExit when that is not 0. lockfiles lists the roots that get a package-lock.json.
+// It returns the directory, the combined output, the exit error, and the directories npm ran in
+// (one line each, with the arguments).
+func runNodeInstall(t *testing.T, roots []string, rootsExit int, lockfiles []string) (dir, out string, err error, npmLog string) {
+	t.Helper()
+	dir, e := filepath.EvalSymlinks(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	bin := filepath.Join(dir, "stubbin")
+	if e := os.MkdirAll(bin, 0o755); e != nil {
+		t.Fatal(e)
+	}
+	work := filepath.Join(dir, "work")
+	log := filepath.Join(dir, "npm.log")
+	if e := os.MkdirAll(work, 0o755); e != nil {
+		t.Fatal(e)
+	}
+	for _, r := range roots {
+		if e := os.MkdirAll(filepath.Join(work, r), 0o755); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, r := range lockfiles {
+		if e := os.WriteFile(filepath.Join(work, r, "package-lock.json"), []byte("{}"), 0o644); e != nil {
+			t.Fatal(e)
+		}
+	}
+	lh := "#!/bin/sh\n"
+	if rootsExit != 0 {
+		lh += fmt.Sprintf("exit %d\n", rootsExit)
+	} else {
+		for _, r := range roots {
+			lh += fmt.Sprintf("echo '%s'\n", r)
+		}
+	}
+	stubs := map[string]string{
+		"lighthouse": lh,
+		"npm":        "#!/bin/sh\necho \"$PWD $*\" >> '" + log + "'\n",
+	}
+	for n, body := range stubs {
+		if e := os.WriteFile(filepath.Join(bin, n), []byte(body), 0o755); e != nil {
+			t.Fatal(e)
+		}
+	}
+	lane := complexityFilled(t, "node/workflows/node-complexity.yml")
+	cmd := exec.Command("bash", "-c", complexityStepNamed(t, lane, "Install").Run)
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	o, err := cmd.CombinedOutput()
+	b, _ := os.ReadFile(log)
+	return work, string(o), err, string(b)
+}
+
+// Classification: fails when the Install step skips a root, runs npm in the wrong directory
+// (a root with a space included) or in another order than `lighthouse complexity roots`.
+func TestNodeComplexityInstallRunsNpmCiPerRoot(t *testing.T) {
+	work, out, err, log := runNodeInstall(t, []string{"web app", "tools"}, 0, []string{"web app", "tools"})
+	if err != nil {
+		t.Fatalf("exit: %v\n%s", err, out)
+	}
+	want := filepath.Join(work, "web app") + " ci\n" + filepath.Join(work, "tools") + " ci\n"
+	if log != want {
+		t.Errorf("npm log %q, want %q", log, want)
+	}
+}
+
+// Classification: fails when a root without package-lock.json no longer stops the Install step.
+func TestNodeComplexityInstallFailsWithoutLockfile(t *testing.T) {
+	_, out, err, log := runNodeInstall(t, []string{"web"}, 0, nil)
+	if err == nil {
+		t.Errorf("exit 0, want a failure\n%s", out)
+	}
+	if !strings.Contains(out, "::error::web: no package-lock.json") {
+		t.Errorf("output %q", out)
+	}
+	if log != "" {
+		t.Errorf("npm ran: %q", log)
+	}
+}
+
+// Classification: fails when an empty root list makes the Install step fail or run npm.
+func TestNodeComplexityInstallNoRoots(t *testing.T) {
+	_, out, err, log := runNodeInstall(t, nil, 0, nil)
+	if err != nil || log != "" {
+		t.Errorf("err %v, npm log %q\n%s", err, log, out)
+	}
+}
+
+// Classification: fails when an exit 3 of `lighthouse complexity roots` (it could not list) no
+// longer stops the Install step, as it does when the call sits in the loop's process substitution.
+func TestNodeComplexityInstallStopsWhenRootsFails(t *testing.T) {
+	_, out, err, log := runNodeInstall(t, []string{"web"}, 3, []string{"web"})
+	if err == nil {
+		t.Errorf("exit 0, want a failure\n%s", out)
+	}
+	if log != "" {
+		t.Errorf("npm ran: %q", log)
 	}
 }
