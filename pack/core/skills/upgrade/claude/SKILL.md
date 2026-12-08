@@ -30,12 +30,12 @@ the tick opens. Then the steps below run as written, except:
 | Step | In a controller run |
 |---|---|
 | 1. Read the state | As written; every stop ends in a handoff (`/lighthouse-write-handoff`) with the reason in its note field and `next: /superpowers:executing-plans <nr>` (the return signal; the controller posts the returned comment itself), not in chat text. |
-| 2. The binary | Ask nothing and never propose `lighthouse self-update`; work with `B`, the binary of the run (in a devcontainer or on a node it can be older than the one of the tick). `B` not newer than `M` on `major.minor`: stop with that handoff, reason "the binary of the run is not newer than the package" (a human updates the binary of the container or node). `B` newer than `M` but older than the target version of the issue: upgrade to `B` and name it a partial upgrade in the PR. |
+| 2. The binary | Ask nothing and never propose `lighthouse self-update`; work with `B`, the binary of the run (in a devcontainer or on a node it can be older than the one of the tick). `B` not newer than `M` on `major.minor`: stop with that handoff, reason "the binary of the run is not newer than the package" (a human updates the binary of the container or node). `B` newer than `M` but older than the target version of the issue (its `<!-- lighthouse-pack-target: … -->` line): upgrade to `B` and name it a partial upgrade in the PR. |
 | 3. Release notes | Summarise them in the PR body instead of showing them; a failed fetch is stated in the PR body and does not stop. |
 | 4. Worktree | The worktree of the run (`issue-<nr>-…`), no second one. |
 | 5. Upgrade | Read the diff of the first call yourself; `refused:` is a stop. Otherwise apply without a question: `env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR=$(mktemp -d) lighthouse init --upgrade --yes`, also unsetting the variable `forge.token_env` prints, as in step 6. |
 | 6. Evidence | As written; red is a stop. |
-| 7. Commit and PR | Commit as written, then `/lighthouse-write-pr` with `Refs #<nr>` and the evidence of step 6 in its Evidence table; the run does not merge. When the diff touches `.github/workflows/`, never push: post the existing handoff with `next: push-workflows` instead. |
+| 7. Commit and PR | Commit as written, then `/lighthouse-write-pr` with `Refs #<nr>` and the evidence of step 6 in its Evidence table; the run does not merge. When the diff touches `.github/workflows/`, `/lighthouse-write-pr` takes its workflow route: no push; V2b on the push record first, then the `next: push-workflows` handoff. |
 
 ## Workflow
 
