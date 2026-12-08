@@ -52,8 +52,8 @@ AC van #762:
 
   - `TestComplexityRootsPrintsNodeRoots`: tijdelijke git-repo met getrackte `package.json` in `web/` en `tools/x/` (geen in de root), plus `node_modules/y/package.json` en `testdata/z/package.json`. Verwacht stdout precies `"tools/x\nweb\n"`, exit 0.
   - `TestComplexityRootsDropsWorkspaces`: root-`package.json` met `"workspaces": ["packages/*"]` en `packages/a/package.json`. Verwacht stdout `".\n"`.
-  - `TestComplexityRootsRejectsGo`: `--lang go` geeft exit 3 en `COULD NOT CHECK` op stderr.
-  - `TestComplexityRootsWithoutLangIsUnchecked`: zonder `--lang` exit 3.
+  - `TestComplexityRootsRejectsGo`: `--lang go` geeft exit 3 en op stderr `COULD NOT CHECK` plus de afwijzingsreden die het nieuwe subcommando zelf geeft (de test beweert die specifieke tekst, niet alleen exit 3: het oude ouder-commando geeft al exit 3 voor elk `roots`-argument, zodat een test op exit 3 alleen vóór de implementatie al slaagt).
+  - `TestComplexityRootsWithoutLangIsUnchecked`: zonder `--lang` exit 3 met de eigen reden-tekst van het subcommando (zelfde reden als hierboven). De verwachte FAIL in stap 2 is voor deze twee tests een ontbrekende reden-tekst, niet `unknown subcommand roots`.
 
   Volg de opzet van `TestComplexityUnknownLangIsUnchecked` (`internal/cli/complexity_test.go:53`) voor het aanroepen en de exitcode.
 
@@ -73,13 +73,13 @@ AC van #762:
 - Maken: `internal/packcontract/workflowcomplexity_test.go`
 
 **Interfaces:**
-- Levert: een gedeelde testhelper in `workflowcomplexity_test.go`: `complexityFilled(t *testing.T, file string) complexityLane` (vult `forge.default_branch` en `ci.runs_on`, parset YAML, zoals `secretScanFilled`), en `complexityStepNamed(t, lane, name) complexityStep`. Taak 3 gebruikt ze.
+- Levert: een gedeelde testhelper in `workflowcomplexity_test.go`: `complexityFilled(t *testing.T, file string) complexityLane` (vult `forge.default_branch` en `ci.runs_on`, parset YAML, zoals `secretScanFilled`; de testwaarde voor de branch is een gewone naam, `main`, niet `secretScanDefaultBranch` = `release'candidate` uit `workflowsecretscan_test.go:22`: die quote maakt `branches: ['…']` onparseerbaar), en `complexityStepNamed(t, lane, name) complexityStep`. Taak 3 gebruikt ze.
 - Workflow-inhoud: `name: Complexity (go)`; `on: pull_request` en `push` op `branches: ['@@forge.default_branch@@']`; één job `complexity` op `@@ci.runs_on@@`, `timeout-minutes: 10`; stappen `checkout`, `Which lighthouse`, `Set up Go` (alleen bij `build == 'true'`), `Get lighthouse` (letterlijk uit `unblock-dependents.yml`), en `Measure` met `run: lighthouse complexity check --lang go`.
 
 - [ ] **Stap 1: Schrijf de falende tests**
 
   - `TestGoComplexityWorkflowMeasuresGo`: de stap `Measure` heeft `Run == "lighthouse complexity check --lang go"`.
-  - `TestComplexityWorkflowsNeverMaskFailure` (tabel over beide workflows; de node-rij komt in taak 3): `raw` bevat geen `continue-on-error`, `|| true` of `always()`.
+  - `TestComplexityWorkflowsNeverMaskFailure` (tabel over beide workflows; de node-rij komt in taak 3): de stappen `Install` (alleen Node) en `Measure` hebben geen `continue-on-error`, geen `if:` en hun `Run` bevat geen `|| true`; de job heeft geen `continue-on-error`. Niet op de hele `raw`: de gekopieerde `Get lighthouse`-run bevat `| head -n 1 || true` (`unblock-dependents.yml:80`, bewust: de `[ -z "$version" ]`-controle erna vangt dat af), en `TestComplexityWorkflowsPinLighthouse` eist die run letterlijk.
   - `TestComplexityWorkflowsPinLighthouse` (tabel): de stap `Get lighthouse` heeft dezelfde `Run` als die in `core/workflows/unblock-dependents.yml`. Zo kan de pin niet uiteenlopen.
   - `TestComplexityWorkflowsPermissions` (tabel): `permissions` is `{contents: read}`, elke `actions/checkout` heeft `persist-credentials: false`.
   - In `TestLanguagePacks` het nieuwe pad in de `go`-rij.
@@ -122,7 +122,7 @@ AC van #762:
 
   De gedragstests halen de `Run` van stap `Install` uit de gevulde YAML en draaien hem met `bash -c` in een tijdelijke map, met stubs `lighthouse` en `npm` vooraan op `PATH`. De `npm`-stub schrijft `$PWD` naar een logbestand; de `lighthouse`-stub print een vaste rootlijst of eindigt met een gegeven code.
 
-  - `TestNodeComplexityInstallRunsNpmCiPerRoot`: roots `web app` en `tools`, beide met `package-lock.json`. Verwacht exit 0 en log precies `<tmp>/web app`, `<tmp>/tools` in die volgorde, elk met argument `ci`.
+  - `TestNodeComplexityInstallRunsNpmCiPerRoot`: roots `web app` en `tools`, beide met `package-lock.json`. Verwacht exit 0 en log precies `<tmp>/web app`, `<tmp>/tools` (`<tmp>` = `filepath.EvalSymlinks(t.TempDir())`, zoals `internal/cli/imports_test.go:29`: op macOS staat `t.TempDir()` achter een symlink en `macos.yml` draait elk pakket) in die volgorde, elk met argument `ci`.
   - `TestNodeComplexityInstallFailsWithoutLockfile`: root `web` zonder lockfile. Verwacht exit ≠ 0, stdout bevat `::error::web: no package-lock.json`, `npm` niet aangeroepen.
   - `TestNodeComplexityInstallNoRoots`: lege rootlijst. Verwacht exit 0, `npm` niet aangeroepen.
   - `TestNodeComplexityInstallStopsWhenRootsFails`: `lighthouse`-stub exit 3. Verwacht exit ≠ 0, `npm` niet aangeroepen.
@@ -141,17 +141,17 @@ AC van #762:
 
 **Bestanden:**
 - Wijzigen: `docs/complexity.md:189-198` (sectie *De CI-stap voor een adopter*)
-- Wijzigen: `docs/architecture/meta.md` (de twee nieuwe geïnstalleerde workflows in de lijst rond regel 22-24 en de tabel rond regel 51-52)
+- Wijzigen: `docs/architecture/meta.md` (de twee nieuwe geïnstalleerde workflows in de lijst rond regel 22-24; alleen de front matter en de lijst, in het Engels want `docs/architecture/**` is een `code_language_path`. De tabel tussen de `lighthouse:begin architecture`-markers is gegenereerd: nooit met de hand, maar `go run ./cmd/lighthouse architecture generate`)
 - Maken: `changelog.d/issue-762-complexity-workflow.md` (`type: added`)
 - Gegenereerd en gecommit: `.github/workflows/lighthouse-go-complexity.yml`, `.github/workflows/lighthouse-node-complexity.yml`, `.lighthouse/manifest.toml`
 
-- [ ] **Stap 1: Herschrijf de docs-sectie.** Kop blijft *De CI-stap voor een adopter*. Inhoud: `lighthouse init` installeert `lighthouse-go-complexity.yml` (pack `go`) en `lighthouse-node-complexity.yml` (pack `node`); ze halen de lighthouse-versie van het manifest; de Node-workflow draait `npm ci` in elke root die `lighthouse complexity roots --lang node` noemt en eist een `package-lock.json`; Node draait op `lts/*`; exit 3 is rood. Geen losse `- run:`-stap meer. Op GitLab installeert init geen workflows (`dropWorkflows`); noem dat in één zin.
+- [ ] **Stap 1: Herschrijf de docs-sectie.** Kop blijft *De CI-stap voor een adopter*. Inhoud: `lighthouse init` installeert `lighthouse-go-complexity.yml` (pack `go`) en `lighthouse-node-complexity.yml` (pack `node`); ze halen de lighthouse-versie van het manifest; de Node-workflow draait `npm ci` in elke root die `lighthouse complexity roots --lang node` noemt en eist een `package-lock.json`; Node draait op `lts/*`; exit 3 is rood. Geen losse `- run:`-stap meer. Het usage-blok bovenaan (regel 8, `check|show|tighten`) krijgt het nieuwe subcommando `roots` erbij. Op GitLab installeert init geen workflows (`dropWorkflows`); noem dat in één zin.
 
 - [ ] **Stap 2: Changelog-fragment**, één zin in de vorm van `issue-669-gitleaks-workflow-pack.md`.
 
 - [ ] **Stap 3: Dogfood-init** — `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null`. Verwacht: de twee workflows en het manifest gewijzigd. Tweede run: `No changes.`
 
-- [ ] **Stap 4: Verifieer** — `[test_gate] command` uit `lighthouse.toml`, `lighthouse imports check`, en `go test ./internal/repopins/ -run TestEveryWorkflowPinsActionsBySHA`. Alles groen. In deze repo is het manifest `dev`: de geïnstalleerde workflows bouwen uit de bron. De `web`-job van `ci.yml:364` meet Node al; de dubbele meting blijft, opruimen valt buiten #762.
+- [ ] **Stap 4: Verifieer** — `[test_gate] command` uit `lighthouse.toml`, `lighthouse imports check`, en `go test ./internal/repopins/ -run TestEveryWorkflowPinsActionsBySHA`, en `go run ./cmd/lighthouse architecture check` (CI draait die, `ci.yml:215`). Alles groen. In deze repo is het manifest `dev`: de geïnstalleerde workflows bouwen uit de bron. De `web`-job van `ci.yml:364` meet Node al; de dubbele meting blijft, opruimen valt buiten #762.
 
 - [ ] **Stap 5: Commit** — `docs(complexity): CI-stap wordt de pack-workflow (#762)` voor docs plus changelog, en apart `chore(dogfood): installeer de complexiteitsworkflows (#762)` voor de gegenereerde bestanden.
 
