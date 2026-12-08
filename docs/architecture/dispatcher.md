@@ -2,6 +2,7 @@
 area: dispatcher
 summary: "The tick: gathers, decides and applies runs per repo, in workplaces, within the brake, and merges deterministically."
 packages:
+  - internal/brakefaults
   - internal/cron
   - internal/dispatch
   - internal/experiment
@@ -26,6 +27,7 @@ packages:
 <!-- lighthouse:begin architecture -->
 | Unit | Description |
 |---|---|
+| [internal/brakefaults](../../internal/brakefaults) | Package brakefaults records the periods in which a brake stayed closed because a measurement failed, and tells a human which of them to look at. |
 | [internal/cron](../../internal/cron) | Package cron parses five-field cron expressions and finds the most recent scheduled slot at or before a moment, optionally thinned to every n-th week. |
 | [internal/dispatch](../../internal/dispatch) | Package dispatch turns forge reads into the per-repo snapshot a tick decides on. |
 | [internal/experiment](../../internal/experiment) | Package experiment decides whether a trajectory (repo + issue) takes part in an explore/exploit experiment. |

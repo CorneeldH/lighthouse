@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
@@ -66,7 +67,7 @@ func newServeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serve(ctx, addr, dbPath, repos, slugs, meta, node, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
+			return serve(ctx, addr, dbPath, repos, slugs, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
@@ -190,8 +191,8 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 // serve opens the store, listens on addr and serves until ctx is done, then shuts down
 // within shutdownTimeout. An empty dbPath means the default path. repos feed the forge endpoints,
 // and slugs pick the rows of the tick state that /api/runs shows. node, when not nil, is the
-// node-API under /api/node/.
-func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, node http.Handler,
+// node-API under /api/node/. brake is read at startup: a changed fault_alert_after needs a restart.
+func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, brake brakeSettings, node http.Handler,
 	interval, prioInterval time.Duration, errOut io.Writer) error {
 	if dbPath == "" {
 		p, err := store.DefaultPath()
@@ -262,6 +263,12 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		},
 		MarkScheduledSeen: func(ctx context.Context, repo, schedule, through string) ([]runs.Failure, error) {
 			return markScheduledSeen(ctx, st.DB, nonNil(slugs), repo, schedule, through)
+		},
+		BrakeFaults: func(ctx context.Context) ([]brakefaults.Fault, error) {
+			return brake.visible(ctx, st.DB, time.Now())
+		},
+		MarkBrakeFault: func(ctx context.Context, id int64) ([]brakefaults.Fault, error) {
+			return brake.markSeen(ctx, st.DB, id, time.Now())
 		},
 	}), ReadHeaderTimeout: 10 * time.Second}
 	serveErr := make(chan error, 1)
@@ -362,4 +369,22 @@ func markScheduledSeen(ctx context.Context, db *sql.DB, slugs []string, repo, sc
 		return nil, err
 	}
 	return runs.Unseen(ctx, db, slugs)
+}
+
+// brakeSettings is what the brake fault endpoints need from host.toml, read once at startup.
+type brakeSettings struct {
+	threshold time.Duration     // [dispatch] fault_alert_after
+	names     map[string]string // node id to node name
+}
+
+func (b brakeSettings) visible(ctx context.Context, db *sql.DB, now time.Time) ([]brakefaults.Fault, error) {
+	return brakefaults.Visible(ctx, db, b.threshold, b.names, now)
+}
+
+// markSeen marks fault id seen and returns the faults still visible; a refused mark writes nothing.
+func (b brakeSettings) markSeen(ctx context.Context, db *sql.DB, id int64, now time.Time) ([]brakefaults.Fault, error) {
+	if err := brakefaults.MarkSeen(ctx, db, id, now); err != nil {
+		return nil, err
+	}
+	return b.visible(ctx, db, now)
 }

@@ -30,6 +30,7 @@ func loadOrder() []orderFragment {
 		{"night", "night = \"x\"\n", "", "dispatch.night"},
 		{"max_runtime", "max_runtime = \"0s\"\n", "", "dispatch.max_runtime"},
 		{"max_wait", "max_wait = \"0s\"\n", "", "dispatch.max_wait"},
+		{"fault_alert_after", "fault_alert_after = \"0s\"\n", "", "dispatch.fault_alert_after"},
 		{"transcript_url", "transcript_url = \"ftp://x\"\n", "", "dispatch.transcript_url"},
 		{"node", "", "[dispatch.nodes.a]\nslots = 1\n", "dispatch.nodes.a.node_id"},
 		{"profile", "", "[dispatch.profiles.p]\nnode = \"x\"\n", "dispatch.profiles.p.node"},
@@ -130,7 +131,7 @@ func TestLoadDispatchEverySection(t *testing.T) {
 	testpath.SetHome(t, t.TempDir())
 	repo, tok, serveTok := testpath.Abs("r"), testpath.Abs("forge-token"), testpath.Abs("serve-token")
 	d, err := LoadDispatch(writeHost(t, "[dispatch]\nrepos = ["+lit(repo)+"]\nworkplace = \"local\"\nslots = 7\nmax_software = 5\n"+
-		"min_mem_available_gb = 0\nreserve_per_run_gb = 9\nnight = \"22:00-06:00\"\nmax_runtime = \"3h\"\nmax_wait = \"5m\"\n"+
+		"min_mem_available_gb = 0\nreserve_per_run_gb = 9\nnight = \"22:00-06:00\"\nmax_runtime = \"3h\"\nmax_wait = \"5m\"\nfault_alert_after = \"10m\"\n"+
 		"answer_permissions = [\"admin\"]\ntranscript_url = \"https://t/{session}\"\n"+
 		"[dispatch.forge]\nurl = \"http://f:1\"\nweb_url = \"http://w:2\"\ntoken_file = "+lit(tok)+"\nunit_prefix = \"u-\"\n"+
 		"[dispatch.profiles.p]\ntarget_key = \"k\"\nmcp_config = \"m\"\nnode = \"a\"\n"+
@@ -140,7 +141,7 @@ func TestLoadDispatchEverySection(t *testing.T) {
 	}
 	want := Dispatch{
 		Repos: []string{repo}, Slots: 7, MaxSoftware: 5, MinMemAvailableGB: 0, ReservePerRunGB: 9,
-		Night: "22:00-06:00", MaxRuntime: 3 * time.Hour, MaxWait: 5 * time.Minute,
+		Night: "22:00-06:00", MaxRuntime: 3 * time.Hour, MaxWait: 5 * time.Minute, FaultAlertAfter: 10 * time.Minute,
 		AnswerPermissions: []string{"admin"}, TranscriptURL: "https://t/{session}", Workplace: WorkplaceLocal,
 		Forge:    DispatchForge{URL: "http://f:1", WebURL: "http://w:2", TokenFile: tok, UnitPrefix: "u-"},
 		Profiles: map[string]Profile{"p": {TargetKey: "k", MCPConfig: "m", Node: "a"}},

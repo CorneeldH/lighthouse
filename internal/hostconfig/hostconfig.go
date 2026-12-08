@@ -48,9 +48,10 @@ type Dispatch struct {
 	Night             string   // night window as "HH:MM-HH:MM"
 	MaxRuntime        time.Duration
 	MaxWait           time.Duration
-	AnswerPermissions []string // forge permissions allowed to answer a run
-	TranscriptURL     string   // template with {session} for the transcript link of a return; "" is off
-	Workplace         string   // workplace adapter: WorkplaceKennForge or WorkplaceLocal
+	FaultAlertAfter   time.Duration // how long a brake fault stays closed before it is reported
+	AnswerPermissions []string      // forge permissions allowed to answer a run
+	TranscriptURL     string        // template with {session} for the transcript link of a return; "" is off
+	Workplace         string        // workplace adapter: WorkplaceKennForge or WorkplaceLocal
 	Forge             DispatchForge
 	Profiles          map[string]Profile
 	Nodes             map[string]Node // [dispatch.nodes.<name>]; nil without nodes
@@ -163,6 +164,7 @@ func DefaultDispatch() Dispatch {
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
+		FaultAlertAfter:   30 * time.Minute,
 		AnswerPermissions: []string{"admin", "maintain"},
 		Workplace:         WorkplaceKennForge,
 		Forge:             DispatchForge{URL: "http://127.0.0.1:8091"},
@@ -184,6 +186,7 @@ type rawDispatch struct {
 	Night             *string  `toml:"night"`
 	MaxRuntime        *string  `toml:"max_runtime"`
 	MaxWait           *string  `toml:"max_wait"`
+	FaultAlertAfter   *string  `toml:"fault_alert_after"`
 	AnswerPermissions []string `toml:"answer_permissions"`
 	TranscriptURL     *string  `toml:"transcript_url"`
 	Workplace         *string  `toml:"workplace"`
@@ -321,7 +324,10 @@ func loadDurations(d *Dispatch, r rawDispatch) error {
 	if err := setDuration("dispatch.max_runtime", r.MaxRuntime, &d.MaxRuntime); err != nil {
 		return err
 	}
-	return setDuration("dispatch.max_wait", r.MaxWait, &d.MaxWait)
+	if err := setDuration("dispatch.max_wait", r.MaxWait, &d.MaxWait); err != nil {
+		return err
+	}
+	return setDuration("dispatch.fault_alert_after", r.FaultAlertAfter, &d.FaultAlertAfter)
 }
 
 func loadAnswerPermissions(d *Dispatch, r rawDispatch) error {

@@ -2,7 +2,10 @@ import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } 
 import { useCallback, useRef, useState } from 'react'
 import {
   ApiError,
+  type BrakeFault,
+  fetchBrakeFaults,
   fetchCleanup,
+  markBrakeFaultSeen,
   fetchScheduledFailures,
   markScheduledSeen,
   type ScheduledFailure,
@@ -33,6 +36,7 @@ export const queryKeys = {
   returned: ['returned'],
   cleanup: ['cleanup'],
   scheduledFailures: ['scheduled-failures'],
+  brakeFaults: ['brake-faults'],
   runs: ['runs'],
   priorities: ['priorities'],
   telemetry: (part: string, arg?: unknown) => ['telemetry', part, arg] as const,
@@ -83,6 +87,26 @@ export function useMarkScheduledSeen() {
     mutationFn: markScheduledSeen,
     onSuccess: (failures: ScheduledFailure[]) => {
       client.setQueryData(queryKeys.scheduledFailures, failures)
+    },
+  })
+}
+
+export function useBrakeFaults() {
+  return useQuery({
+    queryKey: queryKeys.brakeFaults,
+    queryFn: ({ signal }) => fetchBrakeFaults(signal),
+    refetchInterval: USAGE_INTERVAL_MS,
+    staleTime: USAGE_INTERVAL_MS,
+  })
+}
+
+// The server answers a mark with the new list, so it goes straight into the cache.
+export function useMarkBrakeFaultSeen() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: markBrakeFaultSeen,
+    onSuccess: (faults: BrakeFault[]) => {
+      client.setQueryData(queryKeys.brakeFaults, faults)
     },
   })
 }

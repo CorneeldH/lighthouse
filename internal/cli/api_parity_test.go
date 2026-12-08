@@ -15,7 +15,9 @@ import (
 // the cobra tree that gives the same data (principle H: every action has a CLI
 // command).
 var parityCommands = map[string]string{
+	"get-brake-faults":       "brake faults",
 	"get-scheduled-failures": "scheduled failures",
+	"post-brake-seen":        "brake seen",
 	"post-scheduled-seen":    "scheduled seen",
 }
 
