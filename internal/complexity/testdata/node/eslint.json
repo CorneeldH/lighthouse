@@ -1,0 +1,63 @@
+[
+  {
+    "filePath": "/repo/web/src/components/Tabs.tsx",
+    "messages": [
+      {
+        "ruleId": "react-refresh/only-export-components",
+        "severity": 2,
+        "message": "Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.",
+        "line": 23,
+        "column": 17
+      }
+    ],
+    "suppressedMessages": [],
+    "errorCount": 1,
+    "warningCount": 0,
+    "fatalErrorCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0
+  },
+  {
+    "filePath": "/repo/web/src/components/priorities/DepsView.tsx",
+    "messages": [
+      {
+        "ruleId": "complexity",
+        "severity": 2,
+        "message": "Arrow function has a complexity of 11. Maximum allowed is 10.",
+        "line": 108,
+        "column": 41
+      }
+    ],
+    "suppressedMessages": [],
+    "errorCount": 1,
+    "warningCount": 0,
+    "fatalErrorCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0
+  },
+  {
+    "filePath": "/repo/web/src/lib/priorities/derive.ts",
+    "messages": [
+      {
+        "ruleId": "complexity",
+        "severity": 2,
+        "message": "Function 'buildGraph' has a complexity of 38. Maximum allowed is 10.",
+        "line": 133,
+        "column": 8
+      },
+      {
+        "ruleId": "sonarjs/cognitive-complexity",
+        "severity": 2,
+        "message": "Refactor this function to reduce its Cognitive Complexity from 60 to the 15 allowed.",
+        "line": 133,
+        "column": 17
+      }
+    ],
+    "suppressedMessages": [],
+    "errorCount": 2,
+    "warningCount": 0,
+    "fatalErrorCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0
+  }
+]
