@@ -1,0 +1,10 @@
+# Maintained by "lighthouse complexity tighten": values may only go down.
+# Per language: the number of functions above the counter threshold.
+
+[go]
+cyclomatic_over_10 = 979
+cognitive_over_15 = 561
+
+[node]
+cyclomatic_over_10 = 18
+cognitive_over_15 = 4

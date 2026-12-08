@@ -1,7 +1,8 @@
 ---
 area: packs
-summary: "The language packs (Go, Python, Shell, Node, PowerShell, Expo) and their gates: lint, imports and test selection."
+summary: "The language packs (Go, Python, Shell, Node, PowerShell, Expo) and their gates: lint, imports, complexity, tests."
 packages:
+  - internal/complexity
   - internal/gate
   - internal/importcheck
   - internal/lintcheck
@@ -12,13 +13,13 @@ skills:
   - pack/shell/skills/...
 paths:
   - path: pack/go/
-    summary: "The Go pack: gofmt, golangci-lint and import gates, the Go standard skill and its instructions."
+    summary: "The Go pack: gofmt, golangci-lint, import and complexity gates, the Go standard skill and its instructions."
   - path: pack/python/
     summary: "The Python pack: ruff, ty and import gates, the pytest selector gate_python.py and the Python skill."
   - path: pack/shell/
     summary: "The Shell pack: the shellcheck gate and the shell standard skill."
   - path: pack/node/
-    summary: "The Node pack: the import gate on undeclared dependencies."
+    summary: "The Node pack: the import gate on undeclared dependencies and the complexity gate."
   - path: pack/powershell/
     summary: "The PowerShell pack: the PSScriptAnalyzer lint gate."
   - path: pack/expo/
@@ -32,6 +33,7 @@ paths:
 <!-- lighthouse:begin architecture -->
 | Unit | Description |
 |---|---|
+| [internal/complexity](../../internal/complexity) | Package complexity measures the per-function complexity of the code in a repository. |
 | [internal/gate](../../internal/gate) | Package gate holds the test-gate selectors: they map the files of a commit to what a test command should run, and run it. |
 | [internal/importcheck](../../internal/importcheck) | Package importcheck is the gate on undeclared direct imports: it finds the projects of a repository per language, hands each to a Checker and combines the results into one exit code. |
 | [internal/lintcheck](../../internal/lintcheck) | Package lintcheck is the gate on a repository whose linter is not wired: per language it asks a Checker whether the linter, its pin and the CI step are in place, and combines the answers into one exit code. |
@@ -39,10 +41,10 @@ paths:
 | [pack/go/skills/go-standard](../../pack/go/skills/go-standard) | Use when writing or changing Go in this repository — packages, `_test.go` files, and the gofmt/vet/golangci-lint/race checks on them — and when planning a refactor, merging packages or choosing a test strategy, before a file is open. |
 | [pack/python/skills/python-standard](../../pack/python/skills/python-standard) | Use when writing or changing Python in this repository's source or test directories — modules, pytest tests, and the ruff/ty checks on them — and when planning a refactor, merging modules or choosing a test strategy, before a file is open. |
 | [pack/shell/skills/shell-standard](../../pack/shell/skills/shell-standard) | Use when writing or changing shell that guards something — hooks in .claude/hooks/, pre-commit, pre-push or CI gate scripts, and the tests that assert on them. |
-| [pack/go/](../../pack/go) | The Go pack: gofmt, golangci-lint and import gates, the Go standard skill and its instructions. |
+| [pack/go/](../../pack/go) | The Go pack: gofmt, golangci-lint, import and complexity gates, the Go standard skill and its instructions. |
 | [pack/python/](../../pack/python) | The Python pack: ruff, ty and import gates, the pytest selector gate_python.py and the Python skill. |
 | [pack/shell/](../../pack/shell) | The Shell pack: the shellcheck gate and the shell standard skill. |
-| [pack/node/](../../pack/node) | The Node pack: the import gate on undeclared dependencies. |
+| [pack/node/](../../pack/node) | The Node pack: the import gate on undeclared dependencies and the complexity gate. |
 | [pack/powershell/](../../pack/powershell) | The PowerShell pack: the PSScriptAnalyzer lint gate. |
 | [pack/expo/](../../pack/expo) | The Expo pack: the skill that refreshes the lockfiles of Expo apps. |
 | [tests/pack/](../../tests/pack) | The Python tests of the packs and the shared fixtures the Go tests read too. |
@@ -74,6 +76,10 @@ is green.
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules.
+- **Complexity limit.** `internal/complexity` measures every function: Go with gocyclo and
+  gocognit as libraries, Node with eslint per Node root. A function above the hard limit is red,
+  and the count above the counter thresholds may not rise against `complexity-baseline.toml`.
+  The Stop hooks `go-complexity-gate` and `node-complexity-gate` call `lighthouse complexity check`.
 - **The hooks.** Each pack has a `hooks` directory with `hooks.json` (the registrations init
   merges) and the bash gates, such as `pack/go/hooks/go-lint-gate.sh`.
 - **Skills.** Each language has its standard skill (`go-standard`, `python-standard`,

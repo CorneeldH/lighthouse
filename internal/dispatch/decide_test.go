@@ -3,6 +3,7 @@ package dispatch
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 	"os"
 	"os/exec"
@@ -96,18 +97,15 @@ func TestDecideFixturesIdleOnlyWhereListed(t *testing.T) {
 	}
 }
 
-// Apply posts Reason and Skip through protocol.Heading, which panics on an unknown key. Every
+// Apply posts Reason, Skip and Hands through protocol.Heading, which panics on an unknown key. Every
 // key a fixture expects must be in the headings table, in nl and en. A defer carries the
 // literal night, which apply never looks up.
 func TestDecideKeysAreHeadings(t *testing.T) {
 	keys := map[string]bool{}
 	for _, f := range decideFixtures(t) {
 		for _, a := range f.Want {
-			if a.Reason != "" && a.Kind != KindDefer {
-				keys[a.Reason] = true
-			}
-			if a.Skip != "" {
-				keys[a.Skip] = true
+			for _, key := range headingKeys(a) {
+				keys[key] = true
 			}
 		}
 	}
@@ -116,18 +114,41 @@ func TestDecideKeysAreHeadings(t *testing.T) {
 	}
 	for key := range keys {
 		for _, language := range []string{"nl", "en"} {
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						t.Errorf("Heading(%q, %q) panics: %v", key, language, r)
-					}
-				}()
-				if protocol.Heading(key, language) == "" {
-					t.Errorf("Heading(%q, %q) is empty", key, language)
-				}
-			}()
+			if problem := headingProblem(key, language); problem != "" {
+				t.Error(problem)
+			}
 		}
 	}
+}
+
+// headingKeys gives the keys of a that apply looks up through protocol.Heading: Reason (except
+// for a defer, whose Reason is the literal night), Skip and Hands, each only when set.
+func headingKeys(a Action) []string {
+	var keys []string
+	if a.Reason != "" && a.Kind != KindDefer {
+		keys = append(keys, a.Reason)
+	}
+	if a.Skip != "" {
+		keys = append(keys, a.Skip)
+	}
+	if a.Hands != "" {
+		keys = append(keys, a.Hands)
+	}
+	return keys
+}
+
+// headingProblem says why protocol.Heading(key, language) is unusable, a panic or an empty
+// heading, or gives "" when it is usable.
+func headingProblem(key, language string) (problem string) {
+	defer func() {
+		if r := recover(); r != nil {
+			problem = fmt.Sprintf("Heading(%q, %q) panics: %v", key, language, r)
+		}
+	}()
+	if protocol.Heading(key, language) == "" {
+		return fmt.Sprintf("Heading(%q, %q) is empty", key, language)
+	}
+	return ""
 }
 
 // A handoff branch reaches git as an argument: only a plain ref name passes.

@@ -40,6 +40,7 @@ func TestClassify(t *testing.T) {
 		{[]string{"ci/domains/main.go"}, set("web", "go")},
 		{[]string{"ci/domains/domains.go"}, set("web", "go")},
 		{[]string{"lighthouse.toml"}, set("web", "go")},
+		{[]string{"complexity-baseline.toml"}, set("web", "go")},
 		{[]string{"webapp/x.ts"}, set("go")},
 		{[]string{"tests/test_x.py"}, set()},
 		{[]string{"README.md"}, set()},

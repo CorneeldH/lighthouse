@@ -1,0 +1,6 @@
+{
+  "hook": "node",
+  "touch": "src/classify.ts",
+  "exit": 2,
+  "id": "counter-rise"
+}
