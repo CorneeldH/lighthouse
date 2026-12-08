@@ -33,9 +33,11 @@ controller.
   [M1](https://github.com/CorneeldH/lighthouse/milestone/2)).
 - **N2** Authenticatie: de tailnet is de toegangsgrens, nooit `tailscale funnel`
   ([romp van serve](../planning/specs/2026-10-25-romp-serve-design.md)).
-- **N3** Schrijven naar de forge vanuit de UI, op de rang van een milestone na
+- **N3** Schrijven naar de forge vanuit de UI, op de rang van een milestone na; ook die heeft een
+  CLI-tegenhanger
   ([statusmodel](../planning/specs/2026-11-20-statusmodel-en-statusschema-design.md),
-  [milestoneprioriteit](../planning/specs/2026-11-20-milestone-prioriteit-design.md)).
+  [milestoneprioriteit](../planning/specs/2026-11-20-milestone-prioriteit-design.md),
+  [CLI eerst](../planning/specs/2026-12-08-cli-eerst-design.md)).
 - **N4** Modelsuggesties op het Priorities-tabblad zonder de richting van een repo als bron
   ([prioritering](../planning/specs/2026-11-16-prioritering-tabblad-design.md),
   [statusmodel](../planning/specs/2026-11-20-statusmodel-en-statusschema-design.md)).
