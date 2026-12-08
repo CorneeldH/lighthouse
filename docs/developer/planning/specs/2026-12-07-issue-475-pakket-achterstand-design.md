@@ -29,8 +29,9 @@ mens één handeling.
      mens.
 2. **Het issue komt op `To do`, niet op `Controller`.** De mens sleept het naar `Controller` om de
    run te starten. Een upgrade raakt alle skills van een repo tegelijk, en het moment is aan de mens
-   (`strategie/S6`: een wijziging volgt op een menselijk besluit). De controller merget de PR nooit
-   (dispatcher N3).
+   (`strategie/S6`: een wijziging volgt op een menselijk besluit). De dispatcher merget de groene PR van de run daarna zelf, zoals bij elk issue op `Controller`
+   (`mergeReady` in `internal/dispatch/decide.go`; `docs/tick.md` *Afloop* rij 7): het menselijke
+   besluit is het slepen naar `Controller`, niet de merge. Besluit van 2026-12-08, na plan review.
    Afgewezen: *de tick zet het issue zelf op `Controller`*. Dat start een run die niemand koos.
 3. **De melding is een staartstap van `tick`.** Afgewezen: een SessionStart-hook (ziet alleen wie
    toevallig een sessie opent; juist de controller-runs missen de fixes) en `doctor` (bestaat niet).
@@ -53,7 +54,7 @@ mens één handeling.
 ## Niet-doelen
 
 - Geen `init --upgrade` of push door de tick.
-- Geen merge door de controller.
+- Geen merge door de run zelf (die merget nooit); de dispatcher merget de groene PR van de run zoals voor elk issue op `Controller`.
 - Geen `self-update` in een controller-run: de binary van de host is het doel, niet iets om bij te
   werken.
 - Geen melding voor repos buiten `[dispatch] repos`.
@@ -164,7 +165,7 @@ de prompt eindigt op `(issue #<nr>, controller-run)`. In die modus:
 | 6. Bewijs | zoals nu | zoals nu; rood is een stop |
 | 7. Commit en PR | vragen voor push | commit, dan `/lighthouse-write-pr` (`Refs #<nr>` met Evidence-tabel, zoals elke PR van de keten); raakt de diff `.github/workflows/`, dan de bestaande `push-workflows`-handoff |
 
-De PR is een gewone PR van de run (geen merge door de controller). Het bewijs van stap 6 komt in de
+De PR is een gewone PR van de run (de run merget niet; de dispatcher doet dat na groen, zoals voor elk issue op `Controller`). Het bewijs van stap 6 komt in de
 Evidence-tabel.
 
 Een pakketwijziging: dogfood-regel uit `AGENTS.md` (`init --upgrade` met het token verborgen,
@@ -181,7 +182,7 @@ installed copy committen, CI `No changes.`).
 - Milestone 23 (na goedkeuring van deze spec): de Risks-regel "#475 meldt alleen; de upgrade blijft
   die skill" wordt "#475 meldt met een issue; de upgrade blijft die skill, ook in een
   controller-run". Onder *Nog niet vastgelegd* krijgt de #475-vraag `→ #475` (tick). De No-Go
-  "Geen automatische `init --upgrade` in een projectrepo" blijft: de mens start de run en merget.
+  "Geen automatische `init --upgrade` in een projectrepo" blijft: de mens start de run door het issue naar `Controller` te slepen; de dispatcher merget daarna de groene PR.
 - Issue #475: een comment dat het besluit van 2026-11-22 herzien is, met een link naar deze spec.
 
 ## Tests
