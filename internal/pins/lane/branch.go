@@ -49,6 +49,23 @@ func PrepareBranch(ctx context.Context, root string, p pins.SourcePin, mr MergeR
 	case !shaRe.MatchString(headSHA):
 		return "", fmt.Errorf("pin %s: upstream target %q is not a 40-hex sha", p.Key, headSHA)
 	}
+	msg := fmt.Sprintf("chore(pins): %s volgt upstream %s tot %s", p.Key, p.Repo, headSHA[:7])
+	return commitAndPush(ctx, root, p.Key, msg, func(wt string) error {
+		if err := applyChange(wt, p, mr, headSHA); err != nil {
+			return fmt.Errorf("pin %s: %w", p.Key, err)
+		}
+		if err := upgradeInstalled(wt); err != nil {
+			return fmt.Errorf("pin %s: %w", p.Key, err)
+		}
+		return nil
+	})
+}
+
+// commitAndPush is the part every pin kind shares: in a fresh worktree from origin's default
+// branch it runs change, refuses a result that reaches .github/workflows/, commits as
+// github-actions[bot] with msg, force-pushes to pins/<key> and returns that branch. The worktree
+// is removed afterwards.
+func commitAndPush(ctx context.Context, root, key, msg string, change func(wt string) error) (string, error) {
 	base, err := defaultBranchHead(ctx, root)
 	if err != nil {
 		return "", err
@@ -66,11 +83,8 @@ func PrepareBranch(ctx context.Context, root string, p pins.SourcePin, mr MergeR
 	if _, err := laneGit(ctx, root, "worktree", "add", "--quiet", "--detach", wt, base); err != nil {
 		return "", err
 	}
-	if err := applyChange(wt, p, mr, headSHA); err != nil {
-		return "", fmt.Errorf("pin %s: %w", p.Key, err)
-	}
-	if err := upgradeInstalled(wt); err != nil {
-		return "", fmt.Errorf("pin %s: %w", p.Key, err)
+	if err := change(wt); err != nil {
+		return "", err
 	}
 	if _, err := laneGit(ctx, wt, "add", "--all"); err != nil {
 		return "", err
@@ -86,13 +100,12 @@ func PrepareBranch(ctx context.Context, root string, p pins.SourcePin, mr MergeR
 		}
 	}
 	if len(workflows) > 0 {
-		return "", fmt.Errorf("pin %s: %w: %s", p.Key, ErrTouchesWorkflows, strings.Join(workflows, ", "))
+		return "", fmt.Errorf("pin %s: %w: %s", key, ErrTouchesWorkflows, strings.Join(workflows, ", "))
 	}
-	msg := fmt.Sprintf("chore(pins): %s volgt upstream %s tot %s", p.Key, p.Repo, headSHA[:7])
 	if _, err := laneGit(ctx, wt, "commit", "--quiet", "-m", msg); err != nil {
 		return "", err
 	}
-	branch := BranchName(p.Key)
+	branch := BranchName(key)
 	// A leftover of an earlier run is replaced. The lane does not get here for a branch with an
 	// open PR that holds commits of someone else: see foreignCommits.
 	if _, err := laneGit(ctx, wt, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/"+branch); err != nil {
