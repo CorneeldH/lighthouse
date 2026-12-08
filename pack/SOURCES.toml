@@ -356,6 +356,10 @@ path = "pack/powershell/detect.toml"
 new = true
 
 [[file]]
+path = "pack/go/workflows/go-complexity.yml"
+new = true
+
+[[file]]
 path = "pack/go/hooks/go-lint-gate.sh"
 new = true
 

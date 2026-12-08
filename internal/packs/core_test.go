@@ -131,6 +131,7 @@ func TestLanguagePacks(t *testing.T) {
 				".claude/hooks/lighthouse/go-lint-gate.sh",
 				".claude/hooks/lighthouse/gofmt-check.sh",
 				".claude/skills/lighthouse-go-standard/SKILL.md",
+				".github/workflows/lighthouse-go-complexity.yml",
 			},
 			detect: true,
 			tools:  "git,go,gofmt,golangci-lint,jq",
