@@ -105,7 +105,7 @@
   - `TestMarkSeenStaleThenReopen`: open `Stale` rij → `ended_at == checked_at`, `seen_at == now`; daarna `Record` met dezelfde storing → nieuwe rij met nieuwe `started_at`, geen fout van de unieke index.
 - [ ] **Step 2: Run** `go test ./internal/brakefaults` — verwacht FAIL (pakket bestaat niet).
 - [ ] **Step 3: Implementeer** migratie en pakket. `Record` in één transactie, per regel van spec §5.4; opruimen als laatste stap met de `threshold`. `MarkSeen` als één `UPDATE … WHERE id = ? AND seen_at IS NULL AND (ended_at IS NOT NULL OR checked_at <= <now-15m>)` met `ended_at = COALESCE(ended_at, checked_at)`; bij 0 geraakte rijen een tweede `SELECT` om `ErrStillOpen` van `ErrUnknown` te scheiden. Tijden als `now.UTC().Format(time.RFC3339)`.
-- [ ] **Step 4: Run** `go test ./internal/brakefaults ./internal/store ./internal/cli -run 'TestTick|TestMigrate|Brake'` — verwacht PASS.
+- [ ] **Step 4: Run** `go test ./internal/brakefaults ./internal/store && go test ./internal/cli -run 'TestTick'` — verwacht PASS.
 - [ ] **Step 5: Commit** `feat(brakefaults): storingsperiodes van de rem vastleggen en tonen (#787)`.
 
 ---
