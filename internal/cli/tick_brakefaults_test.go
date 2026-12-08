@@ -57,7 +57,7 @@ func TestTickRecordsUsageFault(t *testing.T) {
 		t.Fatalf("tick = %v\n%s", err, errOut.String())
 	}
 	rows := faultRows(t, openStore(t, dbPath))
-	if len(rows) != 1 || rows[0].Brake != "usage" || rows[0].Reason != "usage: not measured" || rows[0].Ended {
+	if len(rows) != 1 || rows[0].Brake != "usage" || !strings.HasPrefix(rows[0].Reason, "usage: not measured") || !strings.Contains(rows[0].Reason, "not logged in") || rows[0].Ended {
 		t.Errorf("brake_faults = %+v, want one open usage row", rows)
 	}
 }
