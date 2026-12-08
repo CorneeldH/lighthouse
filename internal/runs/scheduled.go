@@ -121,17 +121,30 @@ func Unseen(ctx context.Context, db *sql.DB, repos []string) ([]Failure, error) 
 	if repos != nil && len(repos) == 0 {
 		return out, nil
 	}
-	cond, args := "1", []any{}
-	if repos != nil {
-		cond = "r.repo IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(repos)), ", ") + ")"
-		for _, r := range repos {
-			args = append(args, r)
-		}
-	}
+	cond, args := repoCondition(repos)
 	rows, err := failures(ctx, db, cond, args...)
 	if err != nil {
 		return nil, err
 	}
+	return groupUnseen(rows), nil
+}
+
+// repoCondition is the WHERE part and its arguments for repos; nil is every repo.
+func repoCondition(repos []string) (string, []any) {
+	if repos == nil {
+		return "1", []any{}
+	}
+	args := make([]any, 0, len(repos))
+	for _, r := range repos {
+		args = append(args, r)
+	}
+	return "r.repo IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(repos)), ", ") + ")", args
+}
+
+// groupUnseen folds the rows after the mark of their schedule into one Failure per repo and
+// schedule, newest last failure first.
+func groupUnseen(rows []failureRow) []Failure {
+	out := []Failure{}
 	type key struct{ repo, schedule string }
 	at := map[key]int{}
 	for _, r := range rows {
@@ -155,7 +168,7 @@ func Unseen(ctx context.Context, db *sql.DB, repos []string) ([]Failure, error) 
 		}
 		return out[i].RunID > out[j].RunID
 	})
-	return out, nil
+	return out
 }
 
 // MarkSeen marks the failures of schedule in repo up to and including through as seen at now.

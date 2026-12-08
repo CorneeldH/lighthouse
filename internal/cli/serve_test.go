@@ -1237,10 +1237,9 @@ func TestServeScheduledNilSlugs(t *testing.T) {
 	}
 }
 
-// Classification: io (SQLite) and cli-output. Serve lists the failures of its served repo o/r
-// only, marks them through the POST, answers with the list left, and refuses o/a, not served.
-func TestServeScheduledServedRepo(t *testing.T) {
-	db := scheduledFixture(t)
+// failedReflectRun puts one failed reflect run of o/r in the database db.
+func failedReflectRun(t *testing.T, db string) runs.Run {
+	t.Helper()
 	ctx := context.Background()
 	st, err := store.OpenShared(ctx, db)
 	if err != nil {
@@ -1260,6 +1259,24 @@ func TestServeScheduledServedRepo(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return r
+}
+
+// postSeenWant posts a seen mark for repo through through and checks the status and, when
+// wantBody is not empty, the body.
+func postSeenWant(t *testing.T, addr, repo, through string, wantCode int, wantBody string) {
+	t.Helper()
+	code, body := postSeen(t, addr, fmt.Sprintf(`{"repo":%q,"schedule":"reflect","through":%q}`, repo, through))
+	if code != wantCode || (wantBody != "" && body != wantBody) {
+		t.Errorf("seen %s through %s = %d %s, want %d %s", repo, through, code, body, wantCode, wantBody)
+	}
+}
+
+// Classification: io (SQLite) and cli-output. Serve lists the failures of its served repo o/r
+// only, marks them through the POST, answers with the list left, and refuses o/a, not served.
+func TestServeScheduledServedRepo(t *testing.T) {
+	db := scheduledFixture(t)
+	r := failedReflectRun(t, db)
 
 	t.Setenv("LIGHTHOUSE_HOST_TOML", hostToml(t, repoDir(t, completeRepo)))
 	addr, stop := startServeCommand(t, "--db", db)
@@ -1268,15 +1285,9 @@ func TestServeScheduledServedRepo(t *testing.T) {
 	if code != http.StatusOK || strings.TrimSpace(body) != want {
 		t.Errorf("failures = %d %s, want 200 %s", code, body, want)
 	}
-	if code, body := postSeen(t, addr, `{"repo":"o/a","schedule":"reflect","through":"2026-11-16T03:10:00Z"}`); code != http.StatusUnprocessableEntity {
-		t.Errorf("seen o/a = %d %s, want 422", code, body)
-	}
-	if code, body := postSeen(t, addr, `{"repo":"o/r","schedule":"reflect","through":"2026-11-16T03:11:00Z"}`); code != http.StatusUnprocessableEntity {
-		t.Errorf("seen o/r at no failure = %d %s, want 422", code, body)
-	}
-	if code, body := postSeen(t, addr, `{"repo":"o/r","schedule":"reflect","through":"2026-11-16T03:10:00Z"}`); code != http.StatusOK || body != `{"failures":[]}` {
-		t.Errorf("seen o/r = %d %s, want 200 {\"failures\":[]}", code, body)
-	}
+	postSeenWant(t, addr, "o/a", "2026-11-16T03:10:00Z", http.StatusUnprocessableEntity, "")
+	postSeenWant(t, addr, "o/r", "2026-11-16T03:11:00Z", http.StatusUnprocessableEntity, "")
+	postSeenWant(t, addr, "o/r", "2026-11-16T03:10:00Z", http.StatusOK, `{"failures":[]}`)
 	if err := stop(); err != nil {
 		t.Fatalf("serve = %v, want nil", err)
 	}

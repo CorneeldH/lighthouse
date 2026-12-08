@@ -109,21 +109,7 @@ func Render(r Report, language string) string {
 			line(item(p.Number, p.URL, p.Title, t.status[PRStatus(p)]))
 		}
 	})
-	line(fmt.Sprintf(t.roadmap, len(r.Roadmap)))
-	line("")
-	if len(r.Roadmap) == 0 {
-		line(t.none)
-	}
-	for i, g := range r.Roadmap {
-		if i > 0 {
-			line("")
-		}
-		line("#### " + oneLine(g.Milestone.Title))
-		line("")
-		for _, is := range g.Issues {
-			line(item(is.Number, is.URL, is.Title, ""))
-		}
-	}
+	writeRoadmap(line, t, r.Roadmap)
 	line("")
 	if r.Scheduled.Note != "" {
 		line(t.scheduled)
@@ -137,6 +123,25 @@ func Render(r Report, language string) string {
 		}
 	})
 	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// writeRoadmap writes the roadmap section: a heading and, per milestone, its issues.
+func writeRoadmap(line func(string), t text, roadmap []RoadmapGroup) {
+	line(fmt.Sprintf(t.roadmap, len(roadmap)))
+	line("")
+	if len(roadmap) == 0 {
+		line(t.none)
+	}
+	for i, g := range roadmap {
+		if i > 0 {
+			line("")
+		}
+		line("#### " + oneLine(g.Milestone.Title))
+		line("")
+		for _, is := range g.Issues {
+			line(item(is.Number, is.URL, is.Title, ""))
+		}
+	}
 }
 
 // item is one list line; only "#N" is inside the link, the title is one line.

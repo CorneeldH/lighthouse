@@ -76,17 +76,8 @@ func newScheduledFailuresCommand(env scheduledEnv) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var repos []string // nil: every repo
-			if repo == "" {
-				if slug, err := env.RepoSlug(); err == nil {
-					repo = slug
-				}
-			}
-			if repo != "" {
-				repos = []string{repo}
-			}
 			return withScheduledDB(cmd.Context(), env, func(db *sql.DB) error {
-				list, err := runs.Unseen(cmd.Context(), db, repos)
+				list, err := runs.Unseen(cmd.Context(), db, failureRepos(env, repo))
 				if err != nil {
 					return err
 				}
@@ -98,6 +89,19 @@ func newScheduledFailuresCommand(env scheduledEnv) *cobra.Command {
 	cmd.Flags().StringVar(&repo, "repo", "", "the repo owner/name; default the repo around the cwd, outside one every repo")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the list as a JSON array")
 	return cmd
+}
+
+// failureRepos is the repos to list: repo, else the repo around the cwd, else nil for every repo.
+func failureRepos(env scheduledEnv, repo string) []string {
+	if repo == "" {
+		if slug, err := env.RepoSlug(); err == nil {
+			repo = slug
+		}
+	}
+	if repo == "" {
+		return nil
+	}
+	return []string{repo}
 }
 
 // writeFailures prints list as JSON, or as one line per job.
@@ -134,23 +138,12 @@ func newScheduledSeenCommand(env scheduledEnv) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			job := args[0]
-			if repo == "" {
-				slug, err := env.RepoSlug()
-				if err != nil {
-					return usageErr(fmt.Errorf("%s: outside a repo --repo is required", cmd.CommandPath()))
-				}
-				repo = slug
-			}
-			var at time.Time
-			if through != "" {
-				var err error
-				if at, err = time.Parse(time.RFC3339, through); err != nil {
-					return &exitError{code: 1, err: fmt.Errorf("argument --through: not an ended_at (RFC 3339): %q", through)}
-				}
+			repo, at, err := seenTarget(env, repo, through, cmd.CommandPath())
+			if err != nil {
+				return err
 			}
 			return withScheduledDB(cmd.Context(), env, func(db *sql.DB) error {
-				return markSeen(cmd.Context(), env, db, repo, job, at, cmd.OutOrStdout(), cmd.ErrOrStderr(), cmd.CommandPath())
+				return markSeen(cmd.Context(), env, db, repo, args[0], at, cmd.OutOrStdout(), cmd.ErrOrStderr(), cmd.CommandPath())
 			})
 		},
 	}
@@ -160,20 +153,35 @@ func newScheduledSeenCommand(env scheduledEnv) *cobra.Command {
 	return cmd
 }
 
+// seenTarget resolves the repo (the flag, else the repo around the cwd) and the through time of
+// "seen"; a zero time is through the last unseen failure.
+func seenTarget(env scheduledEnv, repo, through, path string) (string, time.Time, error) {
+	if repo == "" {
+		slug, err := env.RepoSlug()
+		if err != nil {
+			return "", time.Time{}, usageErr(fmt.Errorf("%s: outside a repo --repo is required", path))
+		}
+		repo = slug
+	}
+	if through == "" {
+		return repo, time.Time{}, nil
+	}
+	at, err := time.Parse(time.RFC3339, through)
+	if err != nil {
+		return "", time.Time{}, &exitError{code: 1, err: fmt.Errorf("argument --through: not an ended_at (RFC 3339): %q", through)}
+	}
+	return repo, at, nil
+}
+
 // markSeen marks the failures of job in repo through at, or through the last unseen one when at
 // is zero, and prints the slot and ended_at it marked through.
 func markSeen(ctx context.Context, env scheduledEnv, db *sql.DB, repo, job string, at time.Time, out, errOut io.Writer, path string) error {
 	var last runs.Failure
+	var err error
 	if at.IsZero() {
-		list, err := runs.Unseen(ctx, db, []string{repo})
-		if err != nil {
+		var found bool
+		if last, found, err = lastUnseen(ctx, db, repo, job); err != nil {
 			return err
-		}
-		found := false
-		for _, f := range list {
-			if f.Schedule == job {
-				last, found = f, true
-			}
 		}
 		if !found {
 			_, err := fmt.Fprintf(errOut, "%s: %s %s has no unseen failed scheduled run; nothing marked\n", path, repo, job)
@@ -182,22 +190,43 @@ func markSeen(ctx context.Context, env scheduledEnv, db *sql.DB, repo, job strin
 		if at, err = time.Parse(time.RFC3339, last.EndedAt); err != nil {
 			return fmt.Errorf("ended_at of run %d: %w", last.RunID, err)
 		}
-	} else {
-		ended, err := runs.Failures(ctx, db, repo, at.UTC().Format(time.RFC3339), at.Add(time.Second).UTC().Format(time.RFC3339))
-		if err != nil {
-			return err
-		}
-		for _, f := range ended {
-			if f.Schedule == job {
-				last = f
-			}
-		}
+	} else if last, err = failureEndedAt(ctx, db, repo, job, at); err != nil {
+		return err
 	}
 	if err := runs.MarkSeen(ctx, db, repo, job, at, env.Now()); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(out, "marked through %s (%s)\n", last.Slot, at.UTC().Format(time.RFC3339))
+	_, err = fmt.Fprintf(out, "marked through %s (%s)\n", last.Slot, at.UTC().Format(time.RFC3339))
 	return err
+}
+
+// lastUnseen is the last unseen failure of job in repo, false when there is none.
+func lastUnseen(ctx context.Context, db *sql.DB, repo, job string) (runs.Failure, bool, error) {
+	list, err := runs.Unseen(ctx, db, []string{repo})
+	if err != nil {
+		return runs.Failure{}, false, err
+	}
+	for _, f := range list {
+		if f.Schedule == job {
+			return f, true, nil
+		}
+	}
+	return runs.Failure{}, false, nil
+}
+
+// failureEndedAt is the failure of job in repo that ended at at, zero when there is none.
+func failureEndedAt(ctx context.Context, db *sql.DB, repo, job string, at time.Time) (runs.Failure, error) {
+	ended, err := runs.Failures(ctx, db, repo, at.UTC().Format(time.RFC3339), at.Add(time.Second).UTC().Format(time.RFC3339))
+	if err != nil {
+		return runs.Failure{}, err
+	}
+	var last runs.Failure
+	for _, f := range ended {
+		if f.Schedule == job {
+			last = f
+		}
+	}
+	return last, nil
 }
 
 // withScheduledDB runs f on lighthouse.db, opened without the single-server lock so it works next

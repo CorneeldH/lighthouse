@@ -165,63 +165,63 @@ func TestMarkSeenValidityBeforeMonotonic(t *testing.T) {
 	}
 }
 
-func TestUnseenAbandonedRetry(t *testing.T) {
-	ctx := context.Background()
-	const prefix = "slot abandoned after retry: "
-	t.Run("slot skipped", func(t *testing.T) {
-		db := openDB(t)
-		r := endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
-		if got := unseen(t, db, nil); len(got) != 0 {
-			t.Fatalf("pending retry: Unseen = %+v, want none", got)
-		}
-		if err := SkipSlot(ctx, db, "o/a", "reflect", "s1", "gate", at(20)); err != nil {
-			t.Fatal(err)
-		}
-		got := unseen(t, db, nil)
-		if len(got) != 1 || got[0].RunID != r.ID || got[0].Reason != prefix+"rate limit" || got[0].Slot != "s1" || got[0].EndedAt != stamp(at(10)) {
-			t.Errorf("Unseen = %+v, want the abandoned retry of s1", got)
-		}
-	})
-	t.Run("later slot has run", func(t *testing.T) {
-		db := openDB(t)
-		r := endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
-		endRun(t, db, "o/a", "reflect", "s2", Done, "", at(20))
-		got := unseen(t, db, nil)
-		if len(got) != 1 || got[0].RunID != r.ID || got[0].Reason != prefix+"rate limit" {
-			t.Errorf("Unseen = %+v, want the abandoned retry of s1", got)
-		}
-	})
-	t.Run("later slot skipped", func(t *testing.T) {
-		db := openDB(t)
-		r := endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
-		if err := SkipSlot(ctx, db, "o/a", "reflect", "s2", "gate", at(20)); err != nil {
-			t.Fatal(err)
-		}
-		got := unseen(t, db, nil)
-		if len(got) != 1 || got[0].RunID != r.ID || got[0].Reason != prefix+"rate limit" {
-			t.Errorf("Unseen = %+v, want the abandoned retry of s1", got)
-		}
-	})
-	t.Run("other schedule does not abandon", func(t *testing.T) {
-		db := openDB(t)
-		endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
-		endRun(t, db, "o/a", "map-refresh", "s2", Done, "", at(20))
-		if err := SkipSlot(ctx, db, "o/a", "map-refresh", "s3", "gate", at(20)); err != nil {
-			t.Fatal(err)
-		}
-		if got := unseen(t, db, nil); len(got) != 0 {
-			t.Errorf("Unseen = %+v, want none: the retry of reflect is still open", got)
-		}
-	})
-	t.Run("second attempt in the slot", func(t *testing.T) {
-		db := openDB(t)
-		endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
-		endRun(t, db, "o/a", "reflect", "s1", Done, "", at(15))
-		endRun(t, db, "o/a", "reflect", "s2", Done, "", at(20))
-		if got := unseen(t, db, nil); len(got) != 0 {
-			t.Errorf("Unseen = %+v, want none: the slot had a second run", got)
-		}
-	})
+func TestUnseenAbandonedRetrySlotSkipped(t *testing.T) {
+	db := openDB(t)
+	r := endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
+	if got := unseen(t, db, nil); len(got) != 0 {
+		t.Fatalf("pending retry: Unseen = %+v, want none", got)
+	}
+	if err := SkipSlot(context.Background(), db, "o/a", "reflect", "s1", "gate", at(20)); err != nil {
+		t.Fatal(err)
+	}
+	got := unseen(t, db, nil)
+	if len(got) != 1 || got[0].RunID != r.ID || got[0].Reason != abandonedPrefix+"rate limit" || got[0].Slot != "s1" || got[0].EndedAt != stamp(at(10)) {
+		t.Errorf("Unseen = %+v, want the abandoned retry of s1", got)
+	}
+}
+
+func TestUnseenAbandonedRetryLaterSlotHasRun(t *testing.T) {
+	db := openDB(t)
+	r := endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
+	endRun(t, db, "o/a", "reflect", "s2", Done, "", at(20))
+	got := unseen(t, db, nil)
+	if len(got) != 1 || got[0].RunID != r.ID || got[0].Reason != abandonedPrefix+"rate limit" {
+		t.Errorf("Unseen = %+v, want the abandoned retry of s1", got)
+	}
+}
+
+func TestUnseenAbandonedRetryLaterSlotSkipped(t *testing.T) {
+	db := openDB(t)
+	r := endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
+	if err := SkipSlot(context.Background(), db, "o/a", "reflect", "s2", "gate", at(20)); err != nil {
+		t.Fatal(err)
+	}
+	got := unseen(t, db, nil)
+	if len(got) != 1 || got[0].RunID != r.ID || got[0].Reason != abandonedPrefix+"rate limit" {
+		t.Errorf("Unseen = %+v, want the abandoned retry of s1", got)
+	}
+}
+
+func TestUnseenOtherScheduleDoesNotAbandon(t *testing.T) {
+	db := openDB(t)
+	endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
+	endRun(t, db, "o/a", "map-refresh", "s2", Done, "", at(20))
+	if err := SkipSlot(context.Background(), db, "o/a", "map-refresh", "s3", "gate", at(20)); err != nil {
+		t.Fatal(err)
+	}
+	if got := unseen(t, db, nil); len(got) != 0 {
+		t.Errorf("Unseen = %+v, want none: the retry of reflect is still open", got)
+	}
+}
+
+func TestUnseenSecondAttemptInTheSlot(t *testing.T) {
+	db := openDB(t)
+	endRun(t, db, "o/a", "reflect", "s1", Retry, "rate limit", at(10))
+	endRun(t, db, "o/a", "reflect", "s1", Done, "", at(15))
+	endRun(t, db, "o/a", "reflect", "s2", Done, "", at(20))
+	if got := unseen(t, db, nil); len(got) != 0 {
+		t.Errorf("Unseen = %+v, want none: the slot had a second run", got)
+	}
 }
 
 func TestUnseenSlotWithColon(t *testing.T) {
