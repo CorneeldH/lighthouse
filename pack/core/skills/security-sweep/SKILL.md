@@ -116,10 +116,14 @@ never the contents of a token file.
 - **The node-API and its token.** With `[node]` in `host.toml`, `serve` serves the node-API under
   `/api/node/v1/` with a bearer token from `[node] token_file`. A `serve_url` of another node is
   https, or http to loopback only.
-- **Token files at `600`.** `[node] token_file`, each `serve_token_file` and the forge token file
-  (`~/.config/lighthouse/forge.env` where the units read it) are mode `600` and owned by the user.
-- **Units.** `lighthouse.service` runs with `ProtectSystem=strict`, `ProtectHome=read-only` and
-  `NoNewPrivileges=true`; a missing line there is a finding. The tick unit
+- **Token files at `600`.** Every file a token key of `host.toml` names: each `token_file`
+  (`[node]`, `[dispatch.forge]`, `[dispatch.workflow_push]` and any other table that has one) and
+  each `serve_token_file` of `[dispatch.nodes.<name>]`; plus `~/.config/lighthouse/forge.env`, the
+  forge token the units read. Each is mode `600` and owned by the user; list the keys with
+  `grep -nE '^[[:space:]]*(serve_)?token_file' <host.toml>`, so no key is missed.
+- **Units.** `lighthouse.service` and `lighthouse-upgrade.service` run with
+  `ProtectSystem=strict`, `ProtectHome=read-only` and `NoNewPrivileges=true`; a missing line in
+  either is a finding. The tick unit
   (`lighthouse-tick.service`) carries no hardening on purpose: it starts the runs, and a run must
   do what a developer does; a missing sandbox there is no finding. A unit that pushes checkpoints
   is checked only if present.
@@ -147,18 +151,25 @@ never the contents of a token file.
 
   Never fall back to an ordinary issue in a repo that may be public. `internal` routes as
   `public`: an internal repo shows its issues to every user of the instance.
-- **Body file.** `advisory create` and write-issue read the body from `--body-file`. The sweep writes it to
-  a file from `mktemp` outside the repository, with mode `600`, and removes it right after the call,
-  also when the call fails. Never a file in the work tree.
+- **Body file.** `advisory create` reads the body from `--body-file`. The sweep writes it to a
+  file from `mktemp` outside the repository, with mode `600`, and removes it right after the call,
+  also when the call fails. Never a file in the work tree. Shell variables do not survive between
+  shell calls, so work with the literal path:
 
-  ```sh
-  BODY=$(mktemp) && chmod 600 "$BODY" || exit 1
-  # write the body into "$BODY" with your write tool, then:
-  lighthouse forge advisory create --title "<title>" --body-file "$BODY" --severity high; rc=$?
-  rm -f "$BODY"
-  ```
+  1. Run `mktemp` alone; it creates an empty file outside the repository and prints its path,
+     for example `/tmp/tmp.Xa81Qe`. Never set `TMPDIR` to a path inside the work tree.
+  2. Read that path, then write the body into it with your write tool. If the write fails, run
+     `rm -f <path>` and keep the finding in the chat.
+  3. In one shell call, with the literal path, set mode `600`, file, and remove the file whatever
+     the outcome:
 
-  A non-zero `rc` sends the finding to the last row of the table.
+     ```sh
+     chmod 600 /tmp/tmp.Xa81Qe && lighthouse forge advisory create --title "<title>" --body-file /tmp/tmp.Xa81Qe --severity high; rc=$?; rm -f /tmp/tmp.Xa81Qe; exit $rc
+     ```
+
+  A non-zero exit sends the finding to the last row of the table. The `private` route hands the
+  title and the body to write-issue, which handles its own body file; this rule covers only
+  `advisory create`.
 - The sweep changes nothing else: no file, no setting, no label.
 
 ## App hosts
