@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -15,6 +16,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	periodreport "github.com/CorneeldH/lighthouse/internal/report"
+	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 // reportEnv is what `lighthouse report` takes from its surroundings, so a test can replace it.
@@ -25,10 +28,11 @@ type reportEnv struct {
 	TokenFallback func(ctx context.Context, kind, host string) string // the last-resort token of a kind; "" when there is none
 	ForgeURL      string                                              // the API root of a GitHub repo; "" is forge.DefaultBaseURL
 	Open          func(forge.Config) (forge.Forge, error)             // nil: forge.Open
+	DBPath        func() (string, error)                              // lighthouse.db, read for the failed scheduled runs
 }
 
 func defaultReportEnv() reportEnv {
-	return reportEnv{Getenv: os.Getenv, Now: time.Now, RepoRoot: config.RepoRoot, TokenFallback: forgeTokenFallback}
+	return reportEnv{Getenv: os.Getenv, Now: time.Now, RepoRoot: config.RepoRoot, TokenFallback: forgeTokenFallback, DBPath: store.DefaultPath}
 }
 
 // reportDisabled is the one line of a repo whose report is off.
@@ -116,12 +120,41 @@ func runReportCmd(ctx context.Context, env reportEnv, root string, period period
 	if err != nil {
 		return err
 	}
+	r.Scheduled = scheduledSection(ctx, env.DBPath, repo.Slug, period)
 	md := periodreport.Render(r, repo.Language)
 	if repo.Report.Sink != "file" {
 		_, err := io.WriteString(out, md)
 		return err
 	}
 	return writeReportFile(filepath.Join(root, repo.Report.Dir, string(period.Kind), period.Label+".md"), md)
+}
+
+// scheduledSection reads the failed scheduled runs of repo that ended in period from the run
+// database, seen or not. It never creates, writes or migrates the database: a missing file or a
+// database that cannot be read becomes the one-line Note, and the report goes on without it.
+func scheduledSection(ctx context.Context, dbPath func() (string, error), repo string, period periodreport.Period) periodreport.ScheduledSection {
+	path, err := dbPath()
+	if err != nil {
+		return periodreport.ScheduledSection{Note: err.Error()}
+	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return periodreport.ScheduledSection{Note: "no database file at " + path}
+	}
+	st, err := store.OpenReadOnly(ctx, path)
+	if err != nil {
+		return periodreport.ScheduledSection{Note: err.Error()}
+	}
+	defer func() { _ = st.Close() }()
+	stamp := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+	failures, err := runs.Failures(ctx, st.DB, repo, stamp(period.Since), stamp(period.Until))
+	if err != nil {
+		return periodreport.ScheduledSection{Note: fmt.Sprintf("read database %s: %v", path, err)}
+	}
+	var out periodreport.ScheduledSection
+	for _, f := range failures {
+		out.Failures = append(out.Failures, periodreport.ScheduledFailure{Schedule: f.Schedule, Slot: f.Slot, Reason: f.Reason, EndedAt: f.EndedAt})
+	}
+	return out
 }
 
 // writeReportFile replaces path with md through a temporary file in the same directory, so a

@@ -82,10 +82,10 @@ func TestRenderUnknownLanguageFallsBackToEN(t *testing.T) {
 func TestRenderEmptySectionSaysGeen(t *testing.T) {
 	r := Report{Period: NewPeriod(KindDay, time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)), Repo: "o/r", At: time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)}
 	got := Render(r, "nl")
-	if n := strings.Count(got, "\nGeen.\n"); n != 4 {
-		t.Errorf("want 4 x Geen., got %d in:\n%s", n, got)
+	if n := strings.Count(got, "\nGeen.\n"); n != 5 {
+		t.Errorf("want 5 x Geen., got %d in:\n%s", n, got)
 	}
-	for _, h := range []string{"### Gemergde PR's (0)", "### Gesloten issues (0)", "### Open PR's (0)", "### Nieuw op de roadmap (0)"} {
+	for _, h := range []string{"### Gemergde PR's (0)", "### Gesloten issues (0)", "### Open PR's (0)", "### Nieuw op de roadmap (0)", "## Mislukte geplande runs (0)"} {
 		if !strings.Contains(got, h) {
 			t.Errorf("missing heading %q", h)
 		}
@@ -128,6 +128,44 @@ func TestRenderWeekRangeInHeader(t *testing.T) {
 			r.Period = NewPeriod(c.kind, c.at)
 			if got := Render(r, "nl"); !strings.Contains(got, "\n\n"+c.want) {
 				t.Errorf("want %q in:\n%s", c.want, got)
+			}
+		})
+	}
+}
+
+// TestRenderScheduledSection fails when the section of failed scheduled runs drops a failure,
+// words job, slot or reason differently, loses "none" for an empty period, or shows a count
+// or the list where the database could not be read.
+func TestRenderScheduledSection(t *testing.T) {
+	two := ScheduledSection{Failures: []ScheduledFailure{
+		{Schedule: "reflect", Slot: "20261115T0300", Reason: "exit 1", EndedAt: "2026-11-15T03:10:00Z"},
+		{Schedule: "map-refresh", Slot: "20261116T0300", Reason: "session\ntimed out", EndedAt: "2026-11-16T03:10:00Z"},
+	}}
+	cases := []struct {
+		name, language string
+		section        ScheduledSection
+		want           string
+	}{
+		{"nl two", "nl", two, "## Mislukte geplande runs (2)\n\n" +
+			"- reflect · 20261115T0300 — exit 1\n" +
+			"- map-refresh · 20261116T0300 — session timed out\n"},
+		{"en two", "en", two, "## Failed scheduled runs (2)\n\n" +
+			"- reflect · 20261115T0300 — exit 1\n" +
+			"- map-refresh · 20261116T0300 — session timed out\n"},
+		{"nl empty", "nl", ScheduledSection{}, "## Mislukte geplande runs (0)\n\nGeen.\n"},
+		{"en empty", "en", ScheduledSection{}, "## Failed scheduled runs (0)\n\nNone.\n"},
+		{"nl note", "nl", ScheduledSection{Note: "no database file at /x/lighthouse.db"},
+			"## Mislukte geplande runs\n\nNiet gelezen: no database file at /x/lighthouse.db\n"},
+		{"en note", "en", ScheduledSection{Note: "file is not a database"},
+			"## Failed scheduled runs\n\nNot read: file is not a database\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := sampleReport()
+			r.Scheduled = c.section
+			got := Render(r, c.language)
+			if !strings.HasSuffix(got, "\n\n"+c.want) {
+				t.Errorf("want the report to end with\n%s\ngot:\n%s", c.want, got)
 			}
 		})
 	}
