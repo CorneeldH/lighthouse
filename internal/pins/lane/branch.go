@@ -114,6 +114,73 @@ func commitAndPush(ctx context.Context, root, key, msg string, change func(wt st
 	return branch, nil
 }
 
+// PrepareToolBranch puts the raise of a plugin or tool pin on the rolling branch pins/<name> on
+// origin and returns its name: one commit by github-actions[bot] on origin's default branch that
+// sets `version = "<target>"` in `[pins.<name>]` of lighthouse.toml and adds the fragment
+// changelog.d/pins-<name>-<target>.md. The fragment is per target: an earlier one, merged but not
+// released yet, stays as it is. The worktree is removed afterwards.
+func PrepareToolBranch(ctx context.Context, root string, p pins.Pin, target string) (string, error) {
+	msg := fmt.Sprintf("chore(pins): %s van %s naar %s", p.Name, p.Version, target)
+	return commitAndPush(ctx, root, p.Name, msg, func(wt string) error {
+		path := filepath.Join(wt, "lighthouse.toml")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("pin %s: %w", p.Name, err)
+		}
+		text, err := raiseToolVersion(string(data), p.Name, p.Version, target)
+		if err != nil {
+			return fmt.Errorf("pin %s: %w", p.Name, err)
+		}
+		if _, err := toml.Decode(text, &struct{}{}); err != nil {
+			return fmt.Errorf("pin %s: lighthouse.toml after the edit: %w", p.Name, err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			return fmt.Errorf("pin %s: %w", p.Name, err)
+		}
+		if err := writeToolFragment(wt, p, target); err != nil {
+			return fmt.Errorf("pin %s: %w", p.Name, err)
+		}
+		return nil
+	})
+}
+
+// raiseToolVersion sets `version` in the `[pins.<name>]` block of the lighthouse.toml text from
+// old to to. It works on lines inside that block only, so comments, other blocks and formatting
+// stay as they are.
+func raiseToolVersion(text, name, old, to string) (string, error) {
+	lines := strings.SplitAfter(text, "\n")
+	header := regexp.MustCompile(`^\s*\[pins\.(?:` + regexp.QuoteMeta(name) + `|"` + regexp.QuoteMeta(name) + `")\]\s*(#.*)?$`)
+	re := regexp.MustCompile(`^(\s*version\s*=\s*")` + regexp.QuoteMeta(old) + `"`)
+	inBlock, found := false, false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case header.MatchString(strings.TrimRight(line, "\r\n")):
+			inBlock, found = true, true
+		case strings.HasPrefix(trimmed, "["):
+			inBlock = false
+		case inBlock && re.MatchString(line):
+			lines[i] = re.ReplaceAllString(line, `${1}`+to+`"`)
+			return strings.Join(lines, ""), nil
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("lighthouse.toml: no [pins.%s] block", name)
+	}
+	return "", fmt.Errorf("lighthouse.toml: [pins.%s] has no version = %q", name, old)
+}
+
+// writeToolFragment writes the changelog fragment of a tool or plugin raise into wt. The name
+// holds the target version, so a fragment of an earlier target is never overwritten.
+func writeToolFragment(wt string, p pins.Pin, target string) error {
+	fragment := fmt.Sprintf("---\ntype: changed\n---\n`%s` is raised from `%s` to `%s`.\n", p.Name, p.Version, target)
+	file := "pins-" + strings.TrimPrefix(BranchName(p.Name), "pins/") + "-" + branchUnsafe.ReplaceAllString(target, "-") + ".md"
+	if err := os.MkdirAll(filepath.Join(wt, "changelog.d"), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(wt, "changelog.d", file), []byte(fragment), 0o644)
+}
+
 // foreignCommits lists the commits on origin's branch that the lane did not author (author
 // email other than github-actions[bot]'s), as short shas. It walks from the tip down, children
 // before parents, to the first commit of the lane: what lies above it is someone else's work,

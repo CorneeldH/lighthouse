@@ -419,3 +419,78 @@ func TestPrepareBranch_refusesPathOutsideRepo(t *testing.T) {
 		t.Errorf("pushed %v", got)
 	}
 }
+
+func TestRaiseToolVersion(t *testing.T) {
+	two := "[pins.a]\nkind = \"tool\"\nversion = \"1.0.0\" # keep\n\n[pins.b]\nkind = \"tool\"\nversion = \"1.0.0\"\n"
+	commented := "[pins.a]\nkind = \"tool\"\n# version = \"1.0.0\"\nversion = \"1.0.0\"\n"
+	cases := []struct {
+		name, text, pin, want string
+		wantErr               bool
+	}{
+		{"only the own block changes", two, "b", "[pins.a]\nkind = \"tool\"\nversion = \"1.0.0\" # keep\n\n[pins.b]\nkind = \"tool\"\nversion = \"2.0.0\"\n", false},
+		{"trailing comment survives", two, "a", "[pins.a]\nkind = \"tool\"\nversion = \"2.0.0\" # keep\n\n[pins.b]\nkind = \"tool\"\nversion = \"1.0.0\"\n", false},
+		{"commented version stays", commented, "a", "[pins.a]\nkind = \"tool\"\n# version = \"1.0.0\"\nversion = \"2.0.0\"\n", false},
+		{"no block", two, "c", "", true},
+		{"old version absent", "[pins.a]\nkind = \"tool\"\nversion = \"0.9.0\"\n", "a", "", true},
+		{"only a comment holds the version", "[pins.a]\n# version = \"1.0.0\"\n", "a", "", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := raiseToolVersion(c.text, c.pin, "1.0.0", "2.0.0")
+			if (err != nil) != c.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, c.wantErr)
+			}
+			if got != c.want {
+				t.Errorf("got\n%q\nwant\n%q", got, c.want)
+			}
+		})
+	}
+}
+
+// Fails when the branch lacks the raised version, holds more than the toml and the fragment of
+// the target, overwrites the fragment of an older target, or cannot be force-pushed again.
+func TestPrepareToolBranch(t *testing.T) {
+	r := newLaneRepo(t)
+	toml := "# mine\n[pins.mytool]\nkind = \"tool\"\nrepo = \"o/mytool\"\nversion = \"1.0.0\"\n"
+	writeT(t, r.root, "lighthouse.toml", toml)
+	writeT(t, r.root, "changelog.d/pins-mytool-0.9.0.md", "---\ntype: changed\n---\nold\n")
+	gitT(t, r.root, "add", "-A")
+	gitT(t, r.root, "commit", "-q", "-m", "pin")
+	gitT(t, r.root, "push", "-q", "origin", "main")
+	p := pins.Pin{Name: "mytool", Kind: "tool", Repo: "o/mytool", Version: "1.0.0"}
+	ctx := context.Background()
+
+	branch, err := PrepareToolBranch(ctx, r.root, p, "1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if branch != "pins/mytool" {
+		t.Fatalf("branch = %q", branch)
+	}
+	if got := r.changed(t, branch); !sameSet(got, []string{"lighthouse.toml", "changelog.d/pins-mytool-1.1.0.md"}) {
+		t.Errorf("changed = %v", got)
+	}
+	if got := r.show(t, branch, "lighthouse.toml"); got != strings.Replace(toml, `"1.0.0"`, `"1.1.0"`, 1) {
+		t.Errorf("lighthouse.toml:\n%s", got)
+	}
+	if frag := r.show(t, branch, "changelog.d/pins-mytool-1.1.0.md"); !strings.HasPrefix(frag, "---\ntype: changed\n---\n") || !strings.Contains(frag, "1.1.0") {
+		t.Errorf("fragment:\n%s", frag)
+	}
+	if got := r.show(t, branch, "changelog.d/pins-mytool-0.9.0.md"); got != "---\ntype: changed\n---\nold\n" {
+		t.Errorf("older fragment changed:\n%s", got)
+	}
+	if n := gitT(t, r.origin, "rev-list", "--count", "main..refs/heads/"+branch); n != "1" {
+		t.Errorf("%s commits ahead, want 1", n)
+	}
+	if e := gitT(t, r.origin, "log", "-1", "--format=%ae", "refs/heads/"+branch); e != botEmail {
+		t.Errorf("author %q, want %q", e, botEmail)
+	}
+
+	if _, err := PrepareToolBranch(ctx, r.root, p, "1.2.0"); err != nil {
+		t.Fatalf("second call: %v", err)
+	}
+	if got := r.changed(t, branch); !sameSet(got, []string{"lighthouse.toml", "changelog.d/pins-mytool-1.2.0.md"}) {
+		t.Errorf("changed after second call = %v", got)
+	}
+	r.assertRootUntouched(t)
+}
