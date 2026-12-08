@@ -59,24 +59,25 @@
   ```
 - `Unseen` en `MarkSeen` delen één interne bron: de lijst mislukkingen (`failed`-rijen met trigger `scheduled`, plus achtergelaten `retry`-rijen) per (repo, schedule); schrijf die als één hulpfunctie zodat Task 5 (verslag) hem ook kan gebruiken: `Failures(ctx, db, repo string, since, until string) ([]Failure, error)` — elke mislukking apart (`Count` 1), `ended_at` in `[since, until)`, oudste eerst.
 
-- [ ] **Step 1: Schrijf de falende tests** in `internal/runs/scheduled_unseen_test.go` (gebruik `openDB`, `Take`, `End`-functies zoals in `scheduled_test.go`; zie `runs.go` rond regel 228 voor het sluiten van een run). Namen en asserties:
+- [ ] **Step 1: Schrijf de falende tests** in `internal/runs/scheduled_unseen_test.go` (gebruik `openDB`, `Take`, `Release`-functies zoals in `scheduled_test.go`; zie `runs.go:224` voor het sluiten van een run). Namen en asserties:
   - `TestUnseenTwoJobsTwoRepos`: `failed` runs van `reflect` en `map-refresh` in `o/a` en van `reflect` in `o/b` → `Unseen(nil)` geeft drie `Failure`s, nieuwste eerst, met juiste `Slot`, `Reason`, `Count: 1`, `SeenAt: ""`; `Unseen([]string{"o/a"})` geeft twee; `Unseen([]string{})` geeft nul.
   - `TestUnseenFailedThenDoneStays`: `failed` in slot 1, `done` in slot 2 → mislukking staat er nog, `Count: 1`; twee `failed` → `Count: 2`, `Slot` van de laatste.
   - `TestMarkSeenKeepsLaterFailure`: twee mislukkingen, `MarkSeen` tot de eerste → `Unseen` toont de tweede met `Count: 1` en `SeenAt == stamp(now)`.
   - `TestMarkSeenSameSecondBoth`: twee mislukkingen met dezelfde `ended_at`, `MarkSeen` tot die waarde → `Unseen` is leeg.
   - `TestMarkSeenValidityBeforeMonotonic`: `through` die geen `ended_at` van een mislukking van dit schema is (ander schema, andere repo, nooit gebeurd) → `errors.Is(err, ErrNotAFailure)`, ook als hij ouder is dan de bestaande `seen_through`; `through` ouder maar geldig → `nil` en `seen_through` blijft ongewijzigd (lees via `Unseen`/directe SELECT).
   - `TestUnseenAbandonedRetry`, met subtests `slot skipped`, `later slot has run`, `later slot skipped`: een `retry`-rij zonder tweede poging telt mee met `Reason` die begint met `slot abandoned after retry: ` gevolgd door de reden van de `retry`-rij; een `retry` met nog een open slot (geen van de drie voorwaarden) telt niet; een `retry` waarvan het slot een tweede run heeft telt niet.
+  - `TestUnseenSlotWithColon`: een run met `trigger_key` `scheduled:reflect:part:two` (door `Take` geaccepteerd) → `Slot == "part:two"`: de volledige suffix na de bekende `scheduled:<schedule>:`-prefix, niet afgekapt met `Split` of `LastIndex`.
   - `TestUnseenOddTriggerKey`: een `failed` run waarvan `trigger_key` niet `scheduled:<schedule>:<slot>` is, geeft geen panic; `Slot` is `""`.
 
 - [ ] **Step 2: Draai ze, verwacht FAIL**
   Run: `go test ./internal/runs -run 'Unseen|MarkSeen' -v` — verwacht: compileerfout `undefined: Unseen`.
 
-- [ ] **Step 3: Migratie** `0022_scheduled_seen.sql` met precies de tabel uit §5.1 van de spec. Kijk of `internal/store/migrate_test.go` of een andere test het aantal migraties of de schemaversie hardcodeert en pas dat aan.
+- [ ] **Step 3: Migratie** `0022_scheduled_seen.sql` met precies de tabel uit §5.1 van de spec. Pas de hardgecodeerde schemaversie 21 → 22 aan in `internal/store/migrate_test.go:81-82` én `internal/cli/tick_test.go:246-247` (`want 21`); zoek met `grep -rn 'want 21' internal` of er meer zijn.
 
 - [ ] **Step 4: Implementeer `scheduled.go`** met de signaturen hierboven. Eén SQL-pad per functie; `Unseen` groepeert in SQL of Go per (repo, schedule), vergelijkt `ended_at > seen_through` als tekst, sorteert op `EndedAt` aflopend. `MarkSeen` valideert en schrijft in één transactie (`db.BeginTx`); de upsert heeft de `WHERE excluded.seen_through > scheduled_seen.seen_through`-guard.
 
 - [ ] **Step 5: Draai de tests, verwacht PASS**
-  Run: `go test ./internal/runs ./internal/store -v -run 'Unseen|MarkSeen|Migrat'`; daarna `go test ./internal/runs ./internal/store`.
+  Run: `go test ./internal/runs ./internal/store -v -run 'Unseen|MarkSeen|Migrat'`; daarna `go test ./internal/runs ./internal/store` en `go test ./internal/cli -run Tick` (de gate selecteert importers niet; zo blijft deze commit groen).
 
 - [ ] **Step 6: Commit**
   ```bash
@@ -92,11 +93,12 @@
 - Modify: `internal/cli/root.go:103-122` (voeg `root.AddCommand(newScheduledCommand())` toe naast `newPauseCommand`)
 
 **Interfaces:**
-- Consumes: `runs.Unseen`, `runs.MarkSeen`, `runs.Failure`, `runs.ErrNotAFailure`; `store.DefaultPath`/`store.Open` (zoals `pause.go` of `serve.go` de database opent); `config.RepoRoot` + `repoconfig.Load(root).Slug` voor de repo-afleiding.
+- Consumes: `runs.Unseen`, `runs.MarkSeen`, `runs.Failure`, `runs.ErrNotAFailure`; `store.DefaultPath` en `store.OpenShared` (zoals `tick.go:225`; nooit `store.Open`: dat neemt de single-server-lock van `lighthouse serve`, en de CLI draait juist naast een lopende serve); `config.RepoRoot` + `repoconfig.Load(root).Slug` voor de repo-afleiding.
 - Produces: `func newScheduledCommand() *cobra.Command` met subcommando's `failures [--repo <owner/name>] [--json]` en `seen <job> [--repo] [--through <ended_at>]`. Test-injectie: een `scheduledEnv`-struct (database-pad, `Now`, `RepoSlug func() (string, error)`) zoals `reportEnv`; `newScheduledCommand` neemt hem als parameter (`defaultScheduledEnv()` in root).
 
 - [ ] **Step 1: Schrijf de falende tests** (fixture-database met `runs`-rijen via `internal/runs`, `scheduledEnv` wijst ernaar):
   - `TestScheduledFailuresText`: een mislukking → exact `o/a reflect: 2 failed since start; last slot 20261116T0300: <reason>; through 2026-11-16T03:10:00Z\n` (pas waarden aan op de fixture; na een markering `since <seen_at>`); lege lijst → `no unseen failed scheduled runs`; beide exit 0.
+  - `TestScheduledOpensWhileServeLockHeld`: houd de server-lock vast (`store.Open` op hetzelfde pad) → `failures` en `seen` slagen toch.
   - `TestScheduledFailuresJSON`: `--json` geeft een array van `Failure`; leeg is `[]`.
   - `TestScheduledFailuresRepoScope`: zonder `--repo` en met `RepoSlug` → alleen die repo; `RepoSlug` geeft een fout (buiten een repo) → alle repo's; `--repo` wint.
   - `TestScheduledSeenDefaultThrough`: zonder `--through` markeert tot de laatste mislukking en drukt `marked through <slot> (<ended_at>)` af; daarna is `failures` leeg.
@@ -133,20 +135,20 @@
   var ErrUnknownRepo = errors.New("server: repo is not served")
   ```
   `GET /api/scheduled/failures` (`get-scheduled-failures`) → `{"failures": [...]}`; `POST /api/scheduled/seen` (`post-scheduled-seen`), body `{"repo","schedule","through"}` → zelfde vorm als de GET. Beide endpoints worden alleen geregistreerd als hun `Deps`-functie niet nil is.
-- In `serve.go`: `ScheduledFailures` roept `runs.Unseen(ctx, st.DB, nonNil(slugs))`; `MarkScheduledSeen` weigert een `repo` buiten `slugs` met `ErrUnknownRepo`, roept `runs.MarkSeen(…, time.Now())` en geeft daarna `Unseen` over dezelfde `slugs`. `nonNil` maakt van `nil` een lege slice (serve zonder `[dispatch]`-repos geeft `[]`).
+- In `serve.go`: `ScheduledFailures` roept `runs.Unseen(ctx, st.DB, nonNil(slugs))`; `MarkScheduledSeen` weigert een `repo` buiten `slugs` met `ErrUnknownRepo`, parseert `through` met `time.RFC3339` (een parsefout geeft `runs.ErrNotAFailure`, dus 422, nooit 500), roept `runs.MarkSeen(…, time.Now())` en geeft daarna `Unseen` over dezelfde `slugs`. `nonNil` maakt van `nil` een lege slice (serve zonder `[dispatch]`-repos geeft `[]`).
 
-- [ ] **Step 1: Schrijf de falende tests** (`testDeps(...)` uit `server_test.go`; bekijk `milestone_ranks_test.go` voor `post`-helpers met Origin/Content-Type):
+- [ ] **Step 1: Schrijf de falende tests** (`testDeps(...)` uit `forge_test.go:30`; bekijk `milestone_ranks_test.go` voor `post`-helpers met Origin/Content-Type):
   - `TestScheduledFailuresList`: twee jobs in twee repo's via een fake `ScheduledFailures` → JSON bevat ze met `slot`, `reason`, `count`.
   - `TestScheduledFailuresEmptyIsArray`: fake geeft `nil` → body `{"failures":[]}`.
   - `TestScheduledSeenPost`: geldige POST → 200, body is de nieuwe lijst, fake kreeg `repo/schedule/through`.
-  - `TestScheduledSeenNotJSON` (415), `TestScheduledSeenWrongOrigin` (403), `TestScheduledSeenInvalidThrough` (fake geeft `runs.ErrNotAFailure` → 422), `TestScheduledSeenUnknownRepo` (fake geeft `ErrUnknownRepo` → 422); bij 415/403 is de fake niet aangeroepen.
+  - `TestScheduledSeenNotJSON` (415), `TestScheduledSeenWrongOrigin` (403), `TestScheduledSeenInvalidThrough` (fake geeft `runs.ErrNotAFailure` → 422), `TestScheduledSeenMalformedThrough` (`"through":"yesterday"` en `""` → 422, fake niet aangeroepen), `TestScheduledSeenUnknownRepo` (fake geeft `ErrUnknownRepo` → 422); bij 415/403 is de fake niet aangeroepen.
   - In `internal/cli/serve_test.go` (of waar `serve` wordt getest): `TestServeScheduledNilSlugs` — met `slugs == nil` geeft `GET` `[]` ook als de database mislukkingen heeft; en een POST voor een repo buiten `slugs` geeft 422 en schrijft niets.
 
 - [ ] **Step 2: Draai, verwacht FAIL** — `go test ./internal/server -run Scheduled -v`.
 
 - [ ] **Step 3: Implementeer** `registerScheduled(api, deps)` in `scheduled.go` (hergebruik `Resolve`-logica van `ranksInput`: factoreer die naar een gedeelde helper zodat beide inputs hem gebruiken, geen kopie), zet de registratie in `New`, en vul `serve.go`.
 
-- [ ] **Step 4: Regenereer het OpenAPI-snapshot** — `go test ./internal/server -run TestOpenAPISnapshot -update`, dan `cd web && npm run gen` (werkt `web/src/api/lighthouse.ts` bij). Draai `go test ./internal/server ./internal/cli`: PASS.
+- [ ] **Step 4: Regenereer het OpenAPI-snapshot** — zet eerst beide velden (`ScheduledFailures`, `MarkScheduledSeen`) in `testDeps` in `internal/server/forge_test.go` (zoals `Telemetry`, met commentaar "Set so the OpenAPI snapshot includes the scheduled endpoints"); anders ontbreken de endpoints in het snapshot. Dan `go test ./internal/server -run TestOpenAPISnapshot -update`, dan `cd web && npm run gen` (werkt `web/src/api/lighthouse.ts` bij; draai eerst `cd web && npm ci` als `web/node_modules` ontbreekt). Controleer dat `web/openapi.json` `get-scheduled-failures` en `post-scheduled-seen` bevat en de gegenereerde client `getScheduledFailures` en `postScheduledSeen` exporteert. Draai `go test ./internal/server ./internal/cli`: PASS.
 
 - [ ] **Step 5: Commit**
   ```bash
@@ -167,7 +169,7 @@
 
 - [ ] **Step 1: Schrijf de falende tests** in `lists.test.tsx` (gebruik `stubFetch`, `renderWithClient`):
   - rendert per job een rij met `repo`, job, slot, reden, `3× since 2026-11-16T03:10:00Z` (of `since start` zonder `seen_at`) en een knop *Mark seen*;
-  - een lege, geslaagde response rendert niets (geen `<section>`, geen "No …"-tekst);
+  - tijdens `pending` en bij een lege, geslaagde response rendert niets (geen `<section>`, geen "No …"-tekst; zo blijft de regio-lijst in `web/src/App.test.tsx:28-38` ongewijzigd);
   - klik op *Mark seen* → `fetch` ontvangt `POST /api/scheduled/seen` met body `{repo, schedule, through: <ended_at>}`, en de rij verdwijnt als het antwoord de lijst zonder die job geeft;
   - een fout van het GET-endpoint toont een foutregel zoals `cleanupErrorText` (`Failed scheduled runs unavailable: …`).
 
@@ -204,13 +206,13 @@
 
 - [ ] **Step 1: Schrijf de falende tests**:
   - `report`: `TestRenderScheduledSection` (NL en EN, lijst met twee mislukkingen; leeg → *geen*/*none*; `Note` → die regel).
-  - `cli`: `TestReportScheduledFromDB` met fixture-database (`reportEnv.DBPath` wijst ernaar): mislukking binnen de periode staat in het verslag, één erbuiten niet, ook niet als hij al als bekeken gemarkeerd is (los van "bekeken"); periodegrenzen in `reportZone` (UTC+13) worden naar UTC omgezet (mislukking om 23:30 UTC aan de grens, `Until` exclusief); `TestReportScheduledNoDBFile` (pad bestaat niet → één regel, geen bestand aangemaakt, exit 0); `TestReportScheduledUnreadableDB` (pad is een tekstbestand → regel met de fout, verslag verder compleet).
+  - `cli`: `TestReportScheduledFromDB` met fixture-database (`reportEnv.DBPath` wijst ernaar; zet `DBPath` ook in `newReportRig` in `internal/cli/report_test.go:68-81`, wijzend naar een niet-bestaand tempfile, anders paniekt elke bestaande verslagtest op een nil-func): mislukking binnen de periode staat in het verslag, één erbuiten niet, ook niet als hij al als bekeken gemarkeerd is (los van "bekeken"); periodegrenzen in `reportZone` (UTC+13) worden naar UTC omgezet (mislukking om 23:30 UTC aan de grens, `Until` exclusief); `TestReportScheduledNoDBFile` (pad bestaat niet → één regel, geen bestand aangemaakt, exit 0); `TestReportScheduledUnreadableDB` (pad is een tekstbestand → regel met de fout, verslag verder compleet).
 
 - [ ] **Step 2: Draai, verwacht FAIL** — `go test ./internal/report ./internal/cli -run 'Scheduled' -v`.
 
 - [ ] **Step 3: Implementeer** de types, de render in beide talen (volg `reportText`), en in `runReportCmd` het lezen na `Build`: bestaat het bestand niet → `Note`; open alleen-lezen; fout → `Note` met de fout op één regel; anders `runs.Failures` met `since`/`until` als `UTC`-stempels van `period.Since`/`period.Until`. Zet `Repo` op `repo.Slug`.
 
-- [ ] **Step 4: Draai, verwacht PASS** — `go test ./internal/report ./internal/cli`; werk goldens bij met de bestaande `-update`-vlag als die er is.
+- [ ] **Step 4: Draai, verwacht PASS** — `go test ./internal/report ./internal/cli`; de goldens (`internal/report/testdata/en.golden`, `nl.golden`) krijgen de nieuwe sectie en worden met de hand bijgewerkt: er is geen `-update`-vlag.
 
 - [ ] **Step 5: Commit**
   ```bash
@@ -221,7 +223,7 @@
 ### Task 6: Documentatie en changelog
 
 **Files:**
-- Modify: `docs/tick.md` (alinea bij *Geplande runs*, rond regel 748-832: waar een `failed` run opvalt, wat de telling betekent, dat alleen markeren hem weghaalt, met `lighthouse scheduled failures`, `lighthouse scheduled seen <job>` en de knop; ook de achtergelaten `retry`), `docs/report.md` (nieuwe sectie, de databron en de drie gevallen), `docs/architecture/server.md` (*Writing*: tweede schrijfpad naar `lighthouse.db`; invariant van de weringen 415/403/422)
+- Modify: `docs/tick.md` (alinea bij *Geplande runs*, rond regel 748-832: waar een `failed` run opvalt, wat de telling betekent, dat alleen markeren hem weghaalt, met `lighthouse scheduled failures`, `lighthouse scheduled seen <job>` en de knop; ook de achtergelaten `retry`), `docs/report.md` (nieuwe sectie, de databron en de drie gevallen), `docs/architecture/server.md` (in het Engels: `docs/architecture/**` valt onder `code_language_paths`; *Writing*: tweede schrijfpad naar `lighthouse.db`; invariant van de weringen 415/403/422)
 - Create: `changelog.d/mislukte-geplande-run.md` (formaat `type: added` + één zin, zoals `changelog.d/architecture-docs.md`)
 - Check: `lighthouse architecture check` en `lighthouse architecture generate` als docs onder `docs/architecture/` gegenereerde delen hebben.
 
