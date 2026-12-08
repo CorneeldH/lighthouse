@@ -14,6 +14,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/gate"
 	"github.com/CorneeldH/lighthouse/internal/lintcheck"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
+	"github.com/CorneeldH/lighthouse/internal/vulnscan"
 )
 
 // lintUnchecked is the end of a run that could not check: the reason on stderr, exit 3.
@@ -33,7 +34,33 @@ func lintRun(root string, langs []lintcheck.Lang, dirs []string, forgeKind strin
 		"node":   lintcheck.NodeChecker{},
 	}
 	env := lintcheck.Env{Root: root, Stdout: out, Stderr: errOut, ForgeKind: forgeKind}
-	return lintcheck.Run(lintcheck.Options{Root: root, Langs: langs, Dirs: dirs, Checkers: checkers}, env)
+	rc := lintcheck.Run(lintcheck.Options{Root: root, Langs: langs, Dirs: dirs, Checkers: checkers}, env)
+	return worstLintCode(rc, lintVulnScanCI(root, forgeKind, out, errOut))
+}
+
+// lintVulnScanCI prints the vuln-scan CI findings and returns their exit code: 1 for a finding,
+// gate.Unchecked when the check could not run, else 0.
+func lintVulnScanCI(root, forgeKind string, out, errOut io.Writer) int {
+	findings, err := vulnscan.CheckCI(root, forgeKind)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "lint check: COULD NOT CHECK — %v\n", err)
+		return gate.Unchecked
+	}
+	for _, f := range findings {
+		_, _ = fmt.Fprintf(out, "vuln-scan — %s\n", f)
+	}
+	if len(findings) > 0 {
+		return 1
+	}
+	return 0
+}
+
+// worstLintCode keeps the lint check priority: 1 (a finding) over gate.Unchecked over 0.
+func worstLintCode(a, b int) int {
+	if a == 1 || b == 1 {
+		return 1
+	}
+	return max(a, b)
 }
 
 // lintCheck is the lint check init runs after it wrote; a test replaces it.

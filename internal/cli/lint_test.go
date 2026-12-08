@@ -12,12 +12,16 @@ import (
 // of the whole command on temp repos.
 
 const (
-	lintShHook = ".claude/hooks/lighthouse/shell-lint-check.sh"
-	lintShLib  = ".lighthouse/scripts/lib/shellcheck-bin.sh"
-	lintShStep = ".lighthouse/scripts/shellcheck-repo.sh"
+	lintShHook     = ".claude/hooks/lighthouse/shell-lint-check.sh"
+	lintShLib      = ".lighthouse/scripts/lib/shellcheck-bin.sh"
+	lintShStep     = ".lighthouse/scripts/shellcheck-repo.sh"
+	lintComponents = ".lighthouse/components.toml"
 )
 
 const lintWorkflow = "on: [push]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: " + lintShStep + "\n"
+
+// lintVulnOff keeps the vuln-scan CI check out of the tests of the linter wiring.
+const lintVulnOff = "level = \"light\"\n[components]\nvuln-scan = \"off\"\n"
 
 const lintGitLab = "lint:\n  script:\n    - " + lintShStep + "\n"
 
@@ -29,6 +33,7 @@ func lintShellFiles(packages string) map[string]string {
 			"NON_LINTER_RULES=\"strict-style\"\n",
 		lintShLib:                  "#!/usr/bin/env bash\nSHELLCHECK_PIN=0.11.0\n",
 		".github/workflows/ci.yml": lintWorkflow,
+		lintComponents:             lintVulnOff,
 		"x.sh":                     "#!/bin/sh\necho x\n",
 	}
 }
@@ -118,7 +123,7 @@ func TestLintCheckFlagErrorExit3(t *testing.T) {
 }
 
 func TestLintCheckEmptyManifestExit0Silent(t *testing.T) {
-	newImportsRepo(t, "", map[string]string{".lighthouse/manifest.toml": "version = \"dev\"\npackages = [\"core\"]\n"})
+	newImportsRepo(t, "", map[string]string{".lighthouse/manifest.toml": "version = \"dev\"\npackages = [\"core\"]\n", lintComponents: lintVulnOff})
 	code, out, errOut := runLint(t, "check")
 	if code != 0 || out != "" || errOut != "" {
 		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
@@ -131,6 +136,7 @@ func TestLintCheckDirFlagNodeRoot(t *testing.T) {
 		"web/package.json":          `{"name":"web","scripts":{"lint":"eslint ."},"devDependencies":{"eslint":"10.13.0"}}` + "\n",
 		"web/eslint.config.js":      "import js from '@eslint/js'\nexport default [{ extends: [js.configs.recommended] }]\n",
 		"web/src/app.js":            "export const x = 1\n",
+		lintComponents:              lintVulnOff,
 		"other/package.json":        `{"name":"other"}` + "\n",
 		".github/workflows/ci.yml": "on: [push]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: web\n" +
 			"    steps:\n      - run: npm ci\n      - run: npm run lint\n",
@@ -156,5 +162,28 @@ func TestLintCheckForgeKindFromConfig(t *testing.T) {
 	newImportsRepo(t, "", files)
 	if code, _, _ := runLint(t, "check"); code != 1 {
 		t.Errorf("github default: code=%d", code)
+	}
+}
+
+// Classification: fails when lint check drops the vuln-scan CI finding (exit 0 on a repo without the
+// workflow), or lets exit 3 win over the finding.
+func TestLintCheckReportsMissingVulnScanWorkflow(t *testing.T) {
+	files := lintShellFiles(`"core", "shell"`)
+	files[lintComponents] = "level = \"light\"\n"
+	newImportsRepo(t, "", files)
+	code, out, errOut := runLint(t, "check")
+	if code != 1 || !strings.Contains(out, "lighthouse-vuln-scan.yml") || errOut != "" {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestLintCheckVulnScanFindingBeatsUnchecked(t *testing.T) {
+	files := lintShellFiles(`"core", "shell"`)
+	files[lintComponents] = "level = \"light\"\n"
+	delete(files, lintShHook) // shellcheck cannot be checked: exit 3 on its own
+	newImportsRepo(t, "", files)
+	code, out, errOut := runLint(t, "check")
+	if code != 1 || !strings.Contains(out, "lighthouse-vuln-scan.yml") || !strings.Contains(errOut, "COULD NOT CHECK") {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
 }
