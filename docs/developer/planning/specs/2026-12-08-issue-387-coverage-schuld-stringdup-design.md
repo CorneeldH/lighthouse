@@ -54,6 +54,9 @@ Uit de triage-comment op #387 (2026-11-19) en de brainstorm van 2026-12-08:
 
 - Geen duplicatie-as voor Go, Node of Expo in dit issue.
 - Geen check dat het issue *over* de uitgesloten map gaat: het nummer en de staat volstaan.
+- Geen check dat het nummer een issue is en geen pull request: GitHub geeft een PR ook via het
+  issues-endpoint terug, en de forge-laag filtert dat niet. Een open PR-nummer gaat dus door; na de
+  merge is het `closed` en rood. *(Eigen keuze na spec-review, r1-f8.)*
 - Geen live check in `ruff`, `show` of `tighten`.
 - Geen poort per bestand of per literal: het is één teller, zoals `cognitive_over_15`.
 - Geen migratie van bestaande baselines in gebruikersrepo's: dat is toepassingswerk daar.
@@ -164,6 +167,15 @@ Alles daarbuiten telt niet: docstrings, f-strings (`JoinedStr`), argumenten van 
 
 Een tuple als subscript-`slice` (`d["a", "b"]`) telt per element, net als bij `Compare`.
 
+Twee nestingregels *(eigen keuze na spec-review, r1-f4)*:
+
+- Een getelde positie telt overal, ook in het vervangingsveld van een f-string: `f"{row['status']}"`
+  telt `"status"` als subscript. Alleen de letterlijke delen van een f-string (de `Constant`s direct
+  in `JoinedStr.values`) tellen niet.
+- In een `case` telt elke string-`MatchValue`, hoe diep ook genest (`MatchOr`, `MatchClass`,
+  `MatchSequence`, `MatchMapping`), en ook elke string-sleutel van een `MatchMapping`
+  (`case {"kind": "push"}` telt `"kind"` en `"push"`).
+
 **Wat niet telt binnen die posities.** Geen allowlist; wel drie uitzonderingen:
 
 - De lege string `""`: een vergelijking met `""` is een leegtetoets, geen statuswaarde.
@@ -176,7 +188,12 @@ Een tuple als subscript-`slice` (`d["a", "b"]`) telt per element, net als bij `C
 
 **Meting.** Per bestand: tel de voorkomens per literal. Elke literal met ≥ 3 voorkomens draagt al
 zijn voorkomens bij. `repeated_strings` = de som over alle `*.py`-bestanden onder
-`python.lint_dirs`, met dezelfde bestandsselectie als de complexipy-meting.
+`python.lint_dirs`.
+
+**Bestandsselectie.** `git ls-files --cached --others --exclude-standard -- <lint_dirs>`, gefilterd
+op `*.py`, ontdubbeld. Zo volgt de teller `.gitignore`, net als complexipy, en meet hij lokaal en in
+CI dezelfde bestanden. De selectie van complexipy zelf is niet te hergebruiken: complexipy loopt de
+mappen zelf af. Een mislukte `git ls-files` is rood. *(Eigen keuze na spec-review, r1-f3.)*
 
 **Fail closed.** Een bestand dat `ast.parse` niet leest, is een fout van de meting (rc 1 met het
 pad), geen nul. Ruff vangt syntaxfouten al, maar de teller mag er niet stil overheen stappen.
@@ -189,7 +206,7 @@ de `SyntaxError` en `sys.version`, en raadt aan de ratel te starten met de Pytho
 ontwerper, uit de builder-check.)*
 
 **Waar de duplicaten staan.** Bij een stijging noemt `ruff` per bestand de literals met ≥ 3
-voorkomens en hun aantal, de hoogste eerst, zodat de ontwikkelaar ziet waar hij een constante of
+voorkomens en hun aantal (volgorde: §7), zodat de ontwikkelaar ziet waar hij een constante of
 `Enum` kan maken.
 
 ### 5.4 De ratelarmen
@@ -202,15 +219,22 @@ voorkomens en hun aantal, de hoogste eerst, zodat de ontwikkelaar ziet waar hij 
 | `coverage` | live check (§5.2) |
 | `nightly` | live check (§5.2) |
 
-`_failure_footer` en `BUMPABLE_FAILURE` krijgen de nieuwe teller mee, op dezelfde manier als
-`cognitive_over_15`: een stijging los je op in de code (constante, `Enum`), of met een bewuste bump
-in de baseline in een eigen commit.
+`BUMPABLE_FAILURE` herkent de nieuwe teller, op dezelfde manier als `cognitive_over_15`, zodat
+`_failure_footer` zijn bestaande advies geeft ("Fix it in the code, or adjust quality-baseline.toml
+in the same change …"). De tekst van de footer verandert niet. *(Eigen keuze na spec-review,
+r1-f6.)*
 
 ### 5.5 Registers en tests
 
 - `pack/SOURCES.toml` en `pack/python/levels.toml`: de nieuwe module, niveau `base`.
 - `internal/packs/component_test.go` en `internal/packs/core_test.go`: de vaste bestandslijsten van
   `scripts/quality` krijgen de module.
+- `docs/site/data/config.json`: noemt de nieuwe module `python.lint_dirs` (in code of docstring),
+  dan komt zij bij de `readers` van die sleutel; ontvangt zij alleen de paden, dan een regel in
+  `NOT_READERS` van `docs/site/test/config.test.mjs`. *(Spec-review, r1-f1.)*
+- Elke baselinetekst in de tests krijgt `[duplication]` en het nieuwe `exclude`-formaat: `GOOD`
+  (`test_ratchet.py`), `BASELINE` (`test_ratchet_integration.py`) en `nightly_baseline_text`
+  (`test_ratchet_nightly.py`), naast de fixtures hieronder. *(Spec-review, r1-f2.)*
 - `tests/pack/python/test_ratchet.py`: loader (kale string, ontbrekend issue, `bool`, ≤ 0, onbekende
   sleutel, sectie `[duplication]` ontbreekt of heeft een onbekende sleutel), live check (open,
   gesloten, onleesbaar, geen uitsluitingen = geen aanroep), `ruff` rood bij stijging, `tighten`
@@ -218,7 +242,8 @@ in de baseline in een eigen commit.
   `_repo_with_baseline`) krijgen het nieuwe formaat.
 - Een nieuwe testmodule voor de teller: elke context van §5.3 telt; docstring, f-string, logbericht,
   `encoding="utf-8"`, toewijzing, `""`, een annotatie en een `Literal[...]`-alias tellen niet; een
-  tuple-slice telt per element; twee voorkomens tellen niet, drie wel en dragen
+  tuple-slice telt per element; een subscript in een f-string-vervangingsveld telt; een geneste
+  `MatchValue` en een `MatchMapping`-sleutel tellen; een gitignored bestand telt niet; twee voorkomens tellen niet, drie wel en dragen
   alle drie bij; een nieuwe herhaalde statuswaarde laat de som stijgen; een onleesbaar bestand is
   rood.
 - `tests/pack/python/test_ratchet_nightly.py`: een gesloten schuldissue maakt de nacht rood.
@@ -227,15 +252,18 @@ in de baseline in een eigen commit.
 
 - `pack/python/skills/python-standard/{claude,agents}/SKILL.md`: het nieuwe formaat van `exclude`,
   de verplichte `[duplication]`-sectie, wat de teller telt en waarom (statuswaarden en sleutels, geen
-  idioom), dat `coverage` netwerk nodig heeft zodra er een uitsluiting is, en dat de ratel draait
-  met de Python van het project.
+  idioom), dat de ratel draait met de Python van het project, en dat `coverage` en `nightly` zodra
+  er een uitsluiting is een forge-token nodig hebben. In GitHub Actions is dat
+  `GH_TOKEN: ${{ github.token }}` op de ratelstap, met `permissions: issues: read`; zonder token is
+  de stap rood. *(Spec-review, r1-f7.)*
 - `docs/host-assumptions.md:34` linkt naar regelnummers in `ratchet.py` en `baseline.py`; werk ze
   bij als ze verschuiven.
 - Dogfood: `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init
   --upgrade </dev/null` en de geïnstalleerde kopieën committen.
 - `changelog.d/issue-387-coverage-schuld-stringdup.md`, `type: changed`: een bestaande
   `quality-baseline.toml` met string-uitsluitingen of zonder `[duplication]` is rood tot hij is
-  bijgewerkt; de melding zegt hoe.
+  bijgewerkt; de melding zegt hoe. Ook: met een uitsluiting heeft de ratelstap in CI een forge-token
+  nodig (zie de skilltekst).
 
 ### 5.7 Uitstroom
 
@@ -262,5 +290,5 @@ Verificatie: `uv run pytest -n auto tests/pack/python/`, `go test ./internal/pac
 - Of `check_exclusion_issues` in `baseline.py`, in `ratchet.py` of in de nieuwe module komt; houd
   `baseline.py` vrij van subprocessen als dat kan.
 - Hoe `cmd_nightly` de live check inpast zonder de PR-afhandeling van die nacht over te slaan.
-- De bestandsselectie van de teller: hergebruik die van de complexipy-meting als dat zonder omweg
-  gaat.
+- Volgorde en afkapping van de plekkenlijst bij een stijging (§5.3); `MAX_LOCATIONS` geldt al voor
+  de andere tellers.
