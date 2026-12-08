@@ -542,7 +542,13 @@ func TestCIChecksComplexityInGoAndWeb(t *testing.T) {
 	web := ciJob(t, "web")
 	assertContains(t, "web", web, "go-version-file: go.mod",
 		"- run: go run ./cmd/lighthouse complexity check --lang node --require-tight\n        working-directory: .\n")
-	assertMatches(t, "web setup-go", web, `uses: actions/setup-go@[0-9a-f]{40} # v[\d.]+`)
+	setupGo := regexp.MustCompile(`uses: actions/setup-go@([0-9a-f]{40}) # v[\d.]+`)
+	goSHA, webSHA := setupGo.FindStringSubmatch(ciJob(t, "go")), setupGo.FindStringSubmatch(web)
+	if goSHA == nil || webSHA == nil {
+		t.Errorf("go job and web job must both pin actions/setup-go by SHA: go %v, web %v", goSHA, webSHA)
+	} else if goSHA[1] != webSHA[1] {
+		t.Errorf("web setup-go SHA %s differs from the go job's %s", webSHA[1], goSHA[1])
+	}
 	if ci, npm := strings.Index(web, "complexity check --lang node"), strings.Index(web, "- run: npm ci"); ci < npm {
 		t.Errorf("the web job checks the complexity before npm ci: eslint is not installed yet")
 	}

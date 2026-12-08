@@ -265,7 +265,7 @@ func axisRank(a Axis) int {
 }
 
 // hardScores returns the scores strictly above the hard limit of their axis, sorted by
-// language, file, line and axis.
+// language, file, line, axis and function name.
 func hardScores(scores []Score) []Score {
 	var out []Score
 	for _, sc := range scores {
@@ -284,7 +284,10 @@ func hardScores(scores []Score) []Score {
 		if a.Line != b.Line {
 			return a.Line < b.Line
 		}
-		return axisRank(a.Axis) < axisRank(b.Axis)
+		if a.Axis != b.Axis {
+			return axisRank(a.Axis) < axisRank(b.Axis)
+		}
+		return a.Func < b.Func
 	})
 	return out
 }

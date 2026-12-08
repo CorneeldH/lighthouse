@@ -73,7 +73,7 @@ fi
 # What makes a path a Node path (fnmatch on the path relative to the root; `*` also
 # matches `/`).
 PATTERNS=(
-  '*.js' '*.jsx' '*.ts' '*.tsx' '*.mjs' '*.cjs' package.json 'eslint.config.*'
+  '*.js' '*.jsx' '*.ts' '*.tsx' '*.mjs' '*.cjs' package.json 'eslint.config.*' complexity-baseline.toml
 )
 MATCH_ARGS=()
 for pattern in "${PATTERNS[@]}"; do

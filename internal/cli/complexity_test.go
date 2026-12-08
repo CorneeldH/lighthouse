@@ -97,11 +97,30 @@ func TestComplexityCheckPassesExitCode(t *testing.T) {
 	}
 }
 
+// TestComplexityShowPrintsCounters fails when `show` prints a counter without its measured count
+// or without the baseline of the same language and axis: the whole line must read
+// `go cognitive_over_15 = 2 (baseline 3)`.
 func TestComplexityShowPrintsCounters(t *testing.T) {
-	newImportsRepo(t, "", map[string]string{})
-	code, out, errOut := execComplexity(t, fakeGoMeasure(nil, nil), "show", "--lang", "go")
-	if code != 0 || out == "" {
+	newImportsRepo(t, "", map[string]string{complexity.BaselineFile: "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 3\n"})
+	scores := []complexity.Score{
+		{Lang: complexity.LangGo, File: "a.go", Line: 1, Func: "A", Axis: complexity.Cognitive, Score: 16},
+		{Lang: complexity.LangGo, File: "a.go", Line: 9, Func: "B", Axis: complexity.Cognitive, Score: 17},
+	}
+	code, out, errOut := execComplexity(t, fakeGoMeasure(scores, nil), "show", "--lang", "go")
+	if code != 0 || !strings.Contains(out, "go cognitive_over_15 = 2 (baseline 3)\n") || !strings.Contains(out, "go cyclomatic_over_10 = 0 (baseline 0)\n") {
 		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+// TestComplexityParentLangFlag fails when `--lang go` before the subcommand is dropped: with no
+// language and no manifest the run is then green (exit 0, no finding) instead of measuring go
+// and ending red on the hard finding, as `check --lang go` does.
+func TestComplexityParentLangFlag(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{})
+	hard := []complexity.Score{{Lang: complexity.LangGo, File: "a.go", Line: 1, Func: "F", Axis: complexity.Cyclomatic, Score: 21}}
+	code, out, errOut := execComplexity(t, fakeGoMeasure(hard, nil), "--lang", "go", "check")
+	if code != 1 || !strings.Contains(out, "a.go:1: hard-cyclomatic F — cyclomatic 21 > 20") {
+		t.Errorf("code=%d stdout=%q stderr=%q; want 1 with the go finding", code, out, errOut)
 	}
 }
 

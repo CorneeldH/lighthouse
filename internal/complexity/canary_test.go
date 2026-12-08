@@ -155,8 +155,8 @@ func runCanary(t *testing.T, fixture string, c canaryCase) {
 	}
 	// A finding line, not the ID alone: the hook's own header names every blocking ID.
 	finding := regexp.MustCompile(`(?m)^\S+:\d+: ` + regexp.QuoteMeta(c.ID) + ` `)
-	if !finding.MatchString(stderr) {
-		t.Errorf("stderr has no finding line with the rule ID %s:\n%s", c.ID, stderr)
+	if n := len(finding.FindAllString(stderr, -1)); n != 1 {
+		t.Errorf("stderr has %d finding lines with the rule ID %s, want exactly 1:\n%s", n, c.ID, stderr)
 	}
 }
 
