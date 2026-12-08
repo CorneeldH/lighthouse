@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
 func lim(quota string, slice *string) Limits {
@@ -156,7 +158,7 @@ func TestRunBoundedPassesRCAndOutputThrough(t *testing.T) {
 
 func TestRunBoundedRunsInCwd(t *testing.T) {
 	stubPath(t, boundedStubs())
-	dir := realTempDir(t)
+	dir := testpath.RealTempDir(t)
 
 	run, err := runBounded([]string{"sh", "-c", "pwd -P"}, lim("200%", nil), dir, &bytes.Buffer{})
 
