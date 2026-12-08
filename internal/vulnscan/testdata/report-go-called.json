@@ -1,0 +1,93 @@
+{
+  "results": [
+    {
+      "source": {
+        "path": "/work/tree/go.mod",
+        "type": "lockfile"
+      },
+      "packages": [
+        {
+          "package": {
+            "name": "golang.org/x/text",
+            "version": "0.3.0",
+            "ecosystem": "Go"
+          },
+          "groups": [
+            {
+              "ids": [
+                "GO-2020-0015",
+                "GHSA-5rcv-m4m3-hfh7"
+              ],
+              "aliases": [
+                "CVE-2020-14040",
+                "GHSA-5rcv-m4m3-hfh7",
+                "GO-2020-0015"
+              ],
+              "experimental_analysis": {
+                "GHSA-5rcv-m4m3-hfh7": {
+                  "called": true,
+                  "unimportant": false
+                },
+                "GO-2020-0015": {
+                  "called": true,
+                  "unimportant": false
+                }
+              }
+            },
+            {
+              "ids": [
+                "GO-2021-0113",
+                "GHSA-ppp9-7jff-5vj2"
+              ],
+              "aliases": [
+                "CVE-2021-38561",
+                "GHSA-ppp9-7jff-5vj2",
+                "GO-2021-0113"
+              ],
+              "experimental_analysis": {
+                "GHSA-ppp9-7jff-5vj2": {
+                  "called": true,
+                  "unimportant": false
+                },
+                "GO-2021-0113": {
+                  "called": true,
+                  "unimportant": false
+                }
+              }
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "GO-2020-0015",
+              "aliases": [
+                "CVE-2020-14040",
+                "GHSA-5rcv-m4m3-hfh7"
+              ]
+            },
+            {
+              "id": "GO-2021-0113",
+              "aliases": [
+                "CVE-2021-38561",
+                "GHSA-ppp9-7jff-5vj2"
+              ]
+            },
+            {
+              "id": "GHSA-5rcv-m4m3-hfh7",
+              "aliases": [
+                "CVE-2020-14040",
+                "GO-2020-0015"
+              ]
+            },
+            {
+              "id": "GHSA-ppp9-7jff-5vj2",
+              "aliases": [
+                "CVE-2021-38561",
+                "GO-2021-0113"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
