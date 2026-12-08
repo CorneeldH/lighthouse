@@ -1,10 +1,21 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/pins"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
+	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
 // minorOf parses v (a leading `v` is allowed) and keeps only major.minor:
@@ -128,4 +139,193 @@ func packRefresh(language, headingAC, body, target string) (title, newBody strin
 	k := strings.Index(fresh, head)
 	m := strings.Index(fresh, packBehindMarker)
 	return title, fresh[:k] + criteria + fresh[m:]
+}
+
+// packCheckEvery is how often the tick compares the pack of each repo with the binary.
+const packCheckEvery = time.Hour
+
+// lastPackCheckFile is the file under <state>/telemetry that holds the moment of the last
+// pack look, successful or not.
+const lastPackCheckFile = "last-pack-check"
+
+// packGitTimeout bounds each git call of originManifestVersion.
+const packGitTimeout = time.Minute
+
+// errFetchOrigin marks a failed `git fetch origin`: unlike a missing or unreadable manifest,
+// it is a failure of the tick.
+var errFetchOrigin = errors.New("git fetch origin failed")
+
+// originManifestVersion is the version of .lighthouse/manifest.toml on origin/<defaultBranch>
+// of the clone at dir, after a fetch of that branch; the worktree is never read. A failed fetch
+// wraps errFetchOrigin; a missing manifest, invalid TOML or no version is another error.
+func originManifestVersion(ctx context.Context, run workplace.Runner, dir, defaultBranch string) (string, error) {
+	_, code, err := run(ctx, packGitTimeout, "git", "-C", dir, "fetch", "-q", "origin", defaultBranch)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errFetchOrigin, err)
+	}
+	if code != 0 {
+		return "", fmt.Errorf("%w: %s exited %d", errFetchOrigin, defaultBranch, code)
+	}
+	ref := "origin/" + defaultBranch + ":" + manifest.Path
+	out, code, err := run(ctx, packGitTimeout, "git", "-C", dir, "show", ref)
+	if err != nil {
+		return "", fmt.Errorf("git show %s: %w", ref, err)
+	}
+	if code != 0 {
+		return "", fmt.Errorf("no %s on origin/%s", manifest.Path, defaultBranch)
+	}
+	return manifest.ParseVersion([]byte(out))
+}
+
+// proposePackUpgrades keeps, in each repo whose pack on origin is a minor or more behind this
+// binary, one open pack-behind issue (on the board at To do). It runs at most once an hour and
+// writes the moment also after a failed look; a dev binary does nothing and logs nothing. A
+// repo without a forge this tick or whose fetch fails is a failure; a repo whose manifest is
+// missing, dev or unreadable is one log line. Each repo goes on after another one failed.
+func proposePackUpgrades(ctx context.Context, env tickEnv, repos []repoconfig.Repo, ticked map[string]forge.Forge,
+	errOut io.Writer) (failed bool) {
+	binary := env.binaryVersion()
+	if binary == "dev" {
+		return false
+	}
+	stateDir, err := collect.StateDir(env.Getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: pack upgrade: %s\n", oneLine(err))
+		return true
+	}
+	now := env.now()
+	if last := readTimeFile(stateDir, lastPackCheckFile); !last.IsZero() && now.Sub(last) < packCheckEvery {
+		return false
+	}
+	defer func() {
+		if err := workplace.WriteFileAtomic(filepath.Join(stateDir, "telemetry", lastPackCheckFile),
+			[]byte(now.UTC().Format(time.RFC3339Nano)+"\n")); err != nil {
+			_, _ = fmt.Fprintf(errOut, "lighthouse: pack upgrade: %s: %s\n", lastPackCheckFile, oneLine(err))
+			failed = true
+		}
+	}()
+	if _, err := minorOf(binary); err != nil {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: pack upgrade: binary version %s: %s\n", binary, oneLine(err))
+		return true
+	}
+	for _, repo := range repos {
+		if proposePackUpgrade(ctx, env, repo, ticked, binary, errOut) {
+			failed = true
+		}
+	}
+	return failed
+}
+
+// proposePackUpgrade is proposePackUpgrades for one repo; failed reports a failure.
+func proposePackUpgrade(ctx context.Context, env tickEnv, repo repoconfig.Repo, ticked map[string]forge.Forge,
+	binary string, errOut io.Writer) (failed bool) {
+	logf := func(format string, args ...any) {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: pack upgrade: %s: %s\n", repo.Slug, oneLine(fmt.Errorf(format, args...)))
+	}
+	f, ok := ticked[repo.Slug]
+	if !ok {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: pack upgrade: %s has no forge this tick\n", repo.Slug)
+		return true
+	}
+	packVersion, err := originManifestVersion(ctx, env.runner(), repo.Dir, repo.DefaultBranch)
+	if err != nil {
+		logf("%w", err)
+		return errors.Is(err, errFetchOrigin)
+	}
+	if packVersion == "dev" {
+		logf("manifest version is dev: skipped")
+		return false
+	}
+	behind, err := packBehind(packVersion, binary)
+	if err != nil {
+		logf("manifest version %s: %w", packVersion, err)
+		return false
+	}
+	if !behind {
+		return false
+	}
+	found, err := f.FindByMarker(ctx, packBehindMarker)
+	if err != nil {
+		logf("%w", err)
+		return true
+	}
+	heading := protocol.Heading("acceptance_criteria", repo.Language)
+	var top *forge.Item
+	var closed []forge.Item
+	for i, it := range found {
+		switch {
+		case it.IsPR:
+		case it.State == "open":
+			if top == nil || it.Number > top.Number {
+				top = &found[i]
+			}
+		default:
+			closed = append(closed, it)
+		}
+	}
+	if top != nil {
+		if !packTargetBelow(top.Body, binary) {
+			return false
+		}
+		title, body := packRefresh(repo.Language, heading, top.Body, binary)
+		edit := forge.IssueEdit{Body: &body}
+		if title != "" {
+			edit.Title = &title
+		}
+		if _, err := f.EditIssue(ctx, top.Number, edit); err != nil {
+			logf("#%d: %w", top.Number, err)
+			return true
+		}
+		return false
+	}
+	for _, it := range closed {
+		if packDeclined(it.Body, packVersion, binary) {
+			return false
+		}
+	}
+	title, body := packIssueText(repo.Language, heading, packVersion, binary)
+	issue, err := f.CreateIssue(ctx, forge.NewIssue{Title: title, Body: body})
+	if err != nil {
+		logf("%w", err)
+		return true
+	}
+	item, err := f.AddToBoard(ctx, issue.Number)
+	if err == nil {
+		err = f.SetStatus(ctx, item, "To do")
+	}
+	if err != nil {
+		logf("#%d stays off the board: %w", issue.Number, err)
+		return true
+	}
+	return false
+}
+
+// packTargetBelow reports whether the target line of body is on a lower minor than binary. A
+// missing or unreadable target is not below: the step does not rewrite an issue it cannot read.
+func packTargetBelow(body, binary string) bool {
+	target, ok := packMarkerValue(body, "target")
+	if !ok {
+		return false
+	}
+	below, err := packBehind(target, binary)
+	return err == nil && below
+}
+
+// packDeclined reports whether a closed issue with body holds a new one back: the pack is not
+// past its from minor and the binary not past its target minor. Without a readable from and
+// target it holds nothing back.
+func packDeclined(body, packVersion, binary string) bool {
+	from, okFrom := packMarkerValue(body, "from")
+	target, okTarget := packMarkerValue(body, "target")
+	if !okFrom || !okTarget {
+		return false
+	}
+	fm, errFrom := minorOf(from)
+	tm, errTarget := minorOf(target)
+	pm, errPack := minorOf(packVersion)
+	bm, errBinary := minorOf(binary)
+	if err := errors.Join(errFrom, errTarget, errPack, errBinary); err != nil {
+		return false
+	}
+	return pm.Compare(fm) <= 0 && bm.Compare(tm) <= 0
 }
