@@ -97,19 +97,31 @@ Een nieuw bestand naast `slots.go`, met twee functies. CLI en server roepen alle
   - `Count`: het aantal zulke runs;
   - `SeenAt`: de vorige markering, leeg als er nog geen was.
 
-  `repos` is een lijst; leeg geeft alle repo's in de database. Volgorde: `EndedAt` van de laatste
+  `repos` is een lijst: `nil` geeft alle repo's in de database, een lege niet-`nil` slice geen enkele
+  *(own choice after spec review, B-f1)*. Een aanroeper die een bediende lijst heeft (de server)
+  geeft dus nooit `nil` door. Volgorde: `EndedAt` van de laatste
   mislukking, nieuwste eerst.
 
   **Een achtergelaten `retry` telt als mislukking.** De planner draait bij meer open slots alleen het
   laatste (`docs/tick.md`, de planner, regel 1). Een slot met alleen een `retry`-rij krijgt dan nooit
-  een tweede poging en nooit `failed`. Zo'n `retry` telt mee als mislukking zodra hetzelfde schema
-  een run heeft in een later slot; zijn reden krijgt het voorvoegsel `slot verlaten na retry: `.
+  een tweede poging en nooit `failed`. Zo'n `retry` telt mee als mislukking zodra het slot
+  geen tweede poging en geen open run meer kan krijgen: het slot zelf staat in `schedule_slots` als
+  `skipped` (de poort van de retry-tick zei overslaan), of hetzelfde schema heeft in een later slot een
+  run of een `skipped` rij in `schedule_slots` (`internal/runs/slots.go`, `SkipSlot`). Elke job heeft
+  een overslaan-uitkomst, dus een kwartaaljob met alleen een `retry` en een volgend slot dat
+  overgeslagen wordt, moet óók opvallen *(A-f1)*. Een schema dat niet meer in `lighthouse.toml`
+  staat telt gewoon mee: de melding leest `runs`, niet de configuratie. De reden krijgt het voorvoegsel
+  `slot abandoned after retry: ` (Engels, zoals de overige redenen in `internal/dispatch`; zie §5.3).
   *(Keuze van de schrijver: het anti-doel "geen stille mislukking" beslist het.)*
 - `MarkSeen(ctx, db, repo, schedule string, through, now time.Time) error`: zet `seen_through` op
   `through` en `seen_at` op `now`. `seen_through` gaat nooit terug: een `through` vóór de bestaande
-  waarde laat de rij staan en is geen fout. Een `through` die niet de `ended_at` is van een mislukking
-  van dit schema (een `failed` run of een achtergelaten `retry`), is een fout: zo markeert niemand
-  een mislukking die nog niet gebeurde. *(Keuze van de schrijver.)*
+  waarde laat de rij staan en is geen fout. Eerst de geldigheid: een `through` die niet de `ended_at`
+  is van een mislukking van dit schema (een `failed` run of een achtergelaten `retry`), is een fout,
+  ook als hij ouder is dan de bestaande waarde: zo markeert niemand een mislukking die nog niet
+  gebeurde. Pas daarna de monotoniciteit *(own choice after spec review, B-f5)*. De update is één
+  statement (`INSERT … ON CONFLICT DO UPDATE … WHERE excluded.seen_through > scheduled_seen.seen_through`,
+  de validatie in dezelfde transactie), zodat CLI en pagina tegelijk markeren zonder dat de waarde
+  teruggaat *(A-f5)*. *(Keuze van de schrijver.)*
 
 **Geen stille dubbele markering.** Een markering gaat tot de mislukking die getoond werd
 (`through` = `EndedAt` van de getoonde laatste mislukking), niet tot "nu". Mislukt de job opnieuw
@@ -119,30 +131,39 @@ tussen tonen en klikken, dan blijft die nieuwe mislukking staan.
 
 Een nieuwe commandogroep `lighthouse scheduled`:
 
-- `lighthouse scheduled failures [--repo <owner/name>] [--json]`: de lijst van `Unseen`. Zonder
+- `lighthouse scheduled failures [--repo <owner/name>] [--json]`: de lijst van `Unseen`. Alle
+  vaste teksten zijn Engels (`code_language = en` voor `internal/**`; ook het voorvoegsel in §5.2)
+  *(own choice after spec review, A-f3)*. Zonder
   `--repo` binnen een repo met `lighthouse.toml`: die repo (`forge.repo`); buiten een repo: alle
   repo's. Tekstvorm, één regel per job:
-  `<repo> <job>: <n> mislukt sinds <seen_at|begin>; laatste slot <slot>: <reden>`.
-  Lege lijst: `geen onbekeken mislukte geplande runs`. Exitcode 0 in beide gevallen.
+  `<repo> <job>: <n> failed since <seen_at|start>; last slot <slot>: <reason>; through <ended_at>`
+  (de `through` is de waarde voor `seen --through`).
+  Lege lijst: `no unseen failed scheduled runs`. Exitcode 0 in beide gevallen.
 - `lighthouse scheduled seen <job> [--repo <owner/name>] [--through <ended_at>]`: markeert. Zonder
   `--through` markeert het tot de laatste mislukking die `Unseen` op dat moment geeft, en drukt die
-  af (`gemarkeerd tot <slot> (<ended_at>)`). Een job zonder onbekeken mislukking: melding op stderr,
+  af (`marked through <slot> (<ended_at>)`). Een mislukking die tussen `failures` en `seen` binnenkwam,
+  wordt dan mee gemarkeerd; dat is voor de CLI aanvaard, wie dat niet wil geeft `--through` mee
+  *(A-f6)*. Een job zonder onbekeken mislukking: melding op stderr,
   exitcode 0, niets geschreven. Een ongeldige `--through`: exitcode 1.
 
 ### 5.4 API en pagina
 
 - `GET /api/scheduled/failures` (operation `get-scheduled-failures`): `Unseen` over de `slugs` die
-  `serve` ook aan `/api/runs` geeft, zodat de pagina dezelfde repo's toont; een lege lijst is `[]`,
+  `serve` ook aan `/api/runs` geeft, zodat de pagina dezelfde repo's toont. Zijn die `slugs` `nil` (serve zonder `[dispatch]`-repo's en
+  zonder `--repo`, `internal/cli/serve.go:120-123`), dan geeft de handler `[]` en niet alle repo's uit
+  de database *(B-f1/A-f2)*; een lege lijst is `[]`,
   nooit `null`. *(Keuze van de schrijver.)*
 - `POST /api/scheduled/seen` (operation `post-scheduled-seen`), body
   `{"repo": "...", "schedule": "...", "through": "<ended_at>"}`: roept `MarkSeen` aan. Dezelfde
   weringen als `post-milestone-ranks`: alleen `application/json` (415) en `Origin` gelijk aan `Host`
-  (403), plus de bestaande host-allowlist. Een ongeldige `through` geeft 422. Antwoord: de nieuwe lijst van `Unseen`, zodat de pagina
+  (403), plus de bestaande host-allowlist. Een ongeldige `through` geeft 422, en een `repo` buiten de `slugs` van `serve` ook (geen mutatie)
+  *(B-f2)*. Antwoord: de nieuwe lijst van `Unseen` over diezelfde `slugs`, zodat de pagina
   niet hoeft te wachten.
 - Op de pagina een lijst *Failed scheduled runs* in `ControllerSection`, gebouwd zoals
   `CleanupList` (query-hook in `web/src/lib/queries.ts`, aanroep in `web/src/lib/api.ts`). Per job een
-  rij met repo, job, slot, reden, "n× since <seen_at>" en een knop *Mark seen*. De lijst verbergt
-  zich als ze leeg is, zoals de opruimlijst. De UI-tekst is Engels, zoals de rest van de pagina.
+  rij met repo, job, slot, reden, "n× since <seen_at>" en een knop *Mark seen*. De lijst rendert niets
+  bij een lege, geslaagde response; dat wijkt af van `CleanupList`
+  (`web/src/components/CleanupList.tsx:20-31`, toont dan *No workspaces to clean up*) *(B-f4)*. De UI-tekst is Engels, zoals de rest van de pagina.
 
 ### 5.5 Procesverslag
 
@@ -150,7 +171,10 @@ Een nieuwe commandogroep `lighthouse scheduled`:
 `reportText`): elke mislukking (zoals in §5.2) van `forge.repo` met `ended_at` in de periode, met job,
 slot en reden. Los van "bekeken": het verslag is een terugblik, geen meldingenbak.
 
-De bron is `lighthouse.db` naast de forge. Het verslag opent de database alleen als het bestand
+De bron is `lighthouse.db` op `store.DefaultPath`, injecteerbaar via `reportEnv` zodat een test een
+fixture-database kan aanwijzen (`internal/cli/report.go:21-28`). De grenzen van de periode (lokale
+datums, `report.NewPeriod`) worden naar UTC-stempels omgezet vóór de vergelijking met `ended_at`
+*(A-f4)*. Het verslag opent de database alleen als het bestand
 bestaat, en schrijft er nooit in en migreert haar niet. Ontbreekt het bestand (een andere machine),
 dan zegt de sectie dat in één regel; een database die niet te lezen is, geeft een regel met de fout.
 Een lege periode: één regel *geen*.
@@ -173,7 +197,14 @@ Een lege periode: één regel *geen*.
 - AC3: na een `done` run in een later slot staat de mislukking er nog, met de juiste telling. Bewijs:
   een test op `Unseen` met `failed` gevolgd door `done`. Ook: een mislukking na de getoonde
   `through` blijft staan na `MarkSeen`, en een achtergelaten `retry` staat in de lijst.
+  Een achtergelaten `retry` telt ook als het slot zelf of een later slot `skipped` is (test per geval).
 - AC4: `docs/tick.md` beschrijft het gedrag.
+- AC5: het procesverslag toont de mislukkingen van de periode los van "bekeken"; een ontbrekend of
+  onleesbaar databasebestand en een lege periode geven elk hun regel (§5.5). Bewijs: een test op de
+  rapportsectie met een fixture-database *(B-f3)*.
+- AC6: de POST-weringen (415, 403, 422 voor een ongeldige `through` en voor een `repo` buiten de
+  `slugs`), de exitcodes van `lighthouse scheduled`, en `MarkSeen` (geldigheid vóór monotoniciteit,
+  nooit terug) hebben elk een test *(A-f7)*.
 
 ## 7. Aan de bouwer
 
