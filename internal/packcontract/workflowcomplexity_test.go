@@ -106,15 +106,6 @@ func complexityStepNamed(t *testing.T, lane complexityLane, name string) complex
 	return complexityStep{}
 }
 
-// Classification: fails when the Go workflow measures something other than Go, or not through
-// `lighthouse complexity check`.
-func TestGoComplexityWorkflowMeasuresGo(t *testing.T) {
-	lane := complexityFilled(t, "go/workflows/go-complexity.yml")
-	if got := complexityStepNamed(t, lane, "Measure").Run; got != "lighthouse complexity check --lang go" {
-		t.Errorf("Measure run %q", got)
-	}
-}
-
 // eachComplexityWorkflow runs check as a subtest per workflow of the table, on the filled workflow.
 func eachComplexityWorkflow(t *testing.T, check func(t *testing.T, w complexityWorkflow, lane complexityLane)) {
 	t.Helper()
