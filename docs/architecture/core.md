@@ -41,6 +41,7 @@ packages:
   - internal/roborev
   - internal/scriptcase
   - internal/secretscan
+  - internal/shellcmd
   - internal/transcripts
   - internal/turnroots
   - internal/unblock
@@ -124,6 +125,7 @@ paths:
 | [internal/roborev](../../internal/roborev) | Package roborev is the gate of the local roborev review that `write-pr` runs before `gh pr create`, the port of roborev_gate.py: the size rule, the per-branch state files, the classification of raw review output and the record of decisions. |
 | [internal/scriptcase](../../internal/scriptcase) | Package scriptcase replays the `gh` calls of a skill-command fixture (tests/pack/fixtures/scripts/<command>/cases.json). |
 | [internal/secretscan](../../internal/secretscan) | Package secretscan holds the pre-push secret scan of pack/core: the gitleaks pin and what runs around it. |
+| [internal/shellcmd](../../internal/shellcmd) | Package shellcmd starts `<shell> -c <script>` the way Claude Code starts a shell-form hook. |
 | [internal/transcripts](../../internal/transcripts) | Package transcripts finds the Claude Code transcripts that belong to a repo. |
 | [internal/turnroots](../../internal/turnroots) | Package turnroots is the Go port of pack/core/lib/turn_roots.py (#54, #80; the Python is gone since #278): in which checkouts of this project did the turn write, and did it touch a path that matches a pattern there? |
 | [internal/unblock](../../internal/unblock) | Package unblock is `lighthouse unblock-dependents`: it releases the issues that waited on a just-closed issue, on the forge of the repo (GitHub or GitLab). |

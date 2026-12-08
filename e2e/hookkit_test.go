@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 // skipOnWindows skips t on native Windows, where the behaviour under test does not exist.
@@ -97,7 +95,6 @@ func registeredHook(t *testing.T, repo, event, matcher, script string) (string, 
 // on exactly one missing tool.
 func toolDir(t *testing.T, bin string, tools []string, drop string, stubs map[string]string) string {
 	t.Helper()
-	stubbin.RequirePOSIX(t, "symlinks to the real tools and bash stub scripts")
 	dir := t.TempDir()
 	for _, tool := range tools {
 		if tool == drop || tool == "lighthouse" {
@@ -108,25 +105,46 @@ func toolDir(t *testing.T, bin string, tools []string, drop string, stubs map[st
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(real, filepath.Join(dir, tool)); err != nil {
-			t.Fatal(err)
-		}
+		linkTool(t, real, dir, tool)
 	}
 	if drop != "lighthouse" {
-		if err := os.Symlink(bin, filepath.Join(dir, "lighthouse")); err != nil {
-			t.Fatal(err)
-		}
+		linkTool(t, bin, dir, "lighthouse")
 	}
 	for name, script := range stubs {
 		p := filepath.Join(dir, name)
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
+		for _, old := range []string{p, p + ".cmd"} {
+			if err := os.Remove(old); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
 		}
 		if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return dir
+}
+
+// linkTool puts target in dir as name. Outside Windows that is a symlink. On Windows a symlink
+// breaks an exe that finds its files next to itself: a chocolatey shim such as jq ("Cannot find
+// file at '..\\lib\jq\tools\jq.exe'", #578, run 47863793618), and an msys tool such as cat,
+// whose msys-2.0.dll lies beside it (with toolDir alone on the PATH the hook read no payload).
+// There it writes two wrappers that start target where it lies: name, a bash script for the
+// hook, and name.cmd for Go's LookPath (`lighthouse config` starts git).
+func linkTool(t *testing.T, target, dir, name string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(target, filepath.Join(dir, name+filepath.Ext(target))); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	sh := "#!/bin/bash\nexec '" + strings.ReplaceAll(filepath.ToSlash(target), "'", `'\''`) + "' \"$@\"\n"
+	cmd := "@\"" + target + "\" %*\r\n"
+	for file, body := range map[string]string{name: sh, name + ".cmd": cmd} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // runPackHook runs command the way Claude Code does: `bash -c`, in repo, with CLAUDE_PROJECT_DIR
@@ -157,7 +175,7 @@ func runPackHook(t *testing.T, bin, repo, command string, payload any, env []str
 	full = append(full, "CLAUDE_PROJECT_DIR="+repo)
 	full = append(full, env...)
 
-	cmd := exec.Command("bash", "-c", command)
+	cmd := bashC(command)
 	cmd.Dir = repo
 	cmd.Env = full
 	cmd.Stdin = bytes.NewReader(in)
