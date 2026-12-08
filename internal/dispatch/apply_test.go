@@ -591,6 +591,7 @@ func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
 	}
 	for _, want := range []string{"🤖 Vraag · #7 Bouw de keten", "\nneed: hands\n", "\nreason: reason_permission\n",
 		"wacht op permissie: `Bash` `/home/u/x`", "- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug",
+		"Zet de permissie hierboven als allow-regel in de settings van de repo. Is dat gedaan?",
 		"<sub>session " + oldSession + "</sub>"} {
 		if !strings.Contains(bodies[0], want) {
 			t.Errorf("body lacks %q:\n%s", want, bodies[0])
@@ -608,6 +609,47 @@ func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
 		t.Errorf("row = %+v, want closed as question", rows[0])
 	} else if want := reasonText(handsRun(id)); rows[0].Reason != want || !strings.Contains(want, "/home/u/x") {
 		t.Errorf("row reason = %q, want the reason text %q", rows[0].Reason, want)
+	}
+}
+
+// A permission prompt for a path that does not exist (#660: a typo in the worktree's name) asks
+// for the right path in the answer, not for an allow rule, and names the run's worktree.
+func TestApplyHandsQuestionMissingPath(t *testing.T) {
+	const worktree = "/home/u/wt/work-issue-660-pins-lane-opent-een-draft-pr-6f8d4745"
+	for _, tc := range []struct {
+		name, worktree string
+		want, absent   []string
+	}{
+		{"beside the worktree", worktree,
+			[]string{"Het pad hierboven bestaat niet, dus een allow-regel helpt niet.", "Kandidaat: de worktree van de run: `" + worktree + "`"},
+			[]string{"allow-regel in de settings"}},
+		{"elsewhere", "",
+			[]string{"Het pad hierboven bestaat niet, dus een allow-regel helpt niet."},
+			[]string{"allow-regel in de settings", "Kandidaat"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			a := handsRun(h.seedWorkplace(t, "ws-1", "key-1"))
+			a.ReasonArg = "`Read` `/home/u/wt/work-issue-660-pins-lane-opent-era-draft-pr-6f8d4745/internal/pins/lane/apply.go`"
+			a.Hands, a.Worktree = "hands_permission_missing", tc.worktree
+			if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			bodies := h.poster(applyRepo).bodies
+			if len(bodies) != 1 {
+				t.Fatalf("posted %q, want one question", bodies)
+			}
+			for _, want := range append(tc.want, "\nreason: reason_permission\n", "- **a)** gedaan *(aanbevolen)*") {
+				if !strings.Contains(bodies[0], want) {
+					t.Errorf("body lacks %q:\n%s", want, bodies[0])
+				}
+			}
+			for _, absent := range tc.absent {
+				if strings.Contains(bodies[0], absent) {
+					t.Errorf("body has %q:\n%s", absent, bodies[0])
+				}
+			}
+		})
 	}
 }
 

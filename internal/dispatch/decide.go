@@ -3,6 +3,7 @@ package dispatch
 import (
 	"cmp"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -164,6 +165,7 @@ type Action struct {
 	CommentID  int64        `json:"comment_id,omitempty"` // 🚀 target; for resume also the answer id of 🤖 Resumed
 	Reason     string       `json:"reason,omitempty"`     // a headings key; for KindDefer literal
 	Restart    string       `json:"restart,omitempty"`    // hands_question: the trigger key that begins again after "done"; "" when SessionID resumes
+	Hands      string       `json:"hands,omitempty"`      // hands_question: the headings key of the question; "" is hands_<reason without reason_>
 	ReasonArg  string       `json:"reason_arg,omitempty"` // the argument of Reason, literal
 	PRURL      string       `json:"pr_url,omitempty"`
 	PR         int          `json:"pr,omitempty"`       // merge: the PR number
@@ -174,7 +176,7 @@ type Action struct {
 	Discard    bool         `json:"discard,omitempty"`    // forget the launch of run RunID
 	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark: the board item
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
-	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push
+	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
 	Body       string       `json:"body,omitempty"`       // repost: the comment, literal
 	// AnswerText and After are of a push_recover: the user's answer, and the after: command of the Vraag.
@@ -1367,7 +1369,9 @@ func (c runCtx) uncertain() (Action, bool) {
 }
 
 // permission asks a human for an allow rule for the prompt that has waited max_wait; the session
-// stops, so no second process runs on it.
+// stops, so no second process runs on it. For a path that does not exist an allow rule does not
+// help: the question asks for the right path in the answer instead, and names the run's worktree
+// when the path lies beside it (#759).
 func (c runCtx) permission() (Action, bool) {
 	p := c.pendingPermission()
 	if c.maxWait() <= 0 || p == nil || c.in.Now.Sub(p.At) < c.maxWait() {
@@ -1376,7 +1380,31 @@ func (c runCtx) permission() (Action, bool) {
 	// The human sets an allow rule and answers: the session must not wait at its prompt meanwhile.
 	a := c.handsQuestion("reason_permission", "`"+p.Tool+"` `"+p.Path+"`", "")
 	a.Stop = true
+	if p.Missing {
+		a.Hands = "hands_permission_missing"
+		if besideWorktree(p.Path, p.Worktree) {
+			a.Worktree = p.Worktree
+		}
+	}
 	return a, true
+}
+
+// besideWorktree reports whether path lies in the directory that holds worktree, but not in
+// worktree itself: a sibling with another name, as a typo in the worktree's name makes one.
+func besideWorktree(path, worktree string) bool {
+	if worktree == "" {
+		return false
+	}
+	worktree = filepath.Clean(worktree)
+	parent := filepath.Dir(worktree)
+	if parent == worktree {
+		return false
+	}
+	path = filepath.Clean(path)
+	inside := func(p, dir string) bool {
+		return strings.HasPrefix(p, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
+	}
+	return inside(path, parent) && path != worktree && !inside(path, worktree)
 }
 
 // pendingPermission is the run's permission prompt while it waits for an answer, else nil:
