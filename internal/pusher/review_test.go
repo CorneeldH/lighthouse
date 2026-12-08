@@ -676,8 +676,8 @@ func TestReviewerCannotReadTokenFile(t *testing.T) {
 	}
 	testpath.SetHome(t, home)
 	reader := "#!/bin/sh\ncat >/dev/null\nread=\n" +
-		"cat " + token + " >/dev/null 2>&1 && read=\"$read token\"\n" +
-		"ls " + home + " >/dev/null 2>&1 && read=\"$read home\"\n" +
+		"cat '" + token + "' >/dev/null 2>&1 && read=\"$read token\"\n" +
+		"ls '" + home + "' >/dev/null 2>&1 && read=\"$read home\"\n" +
 		`if [ -n "$read" ]; then printf '{"verdict":"approve","findings":[]}' > "$1"; ` +
 		`else printf '{"verdict":"reject","findings":[{"file":"x","line":1,"issue":"no read","evidence":"cat"}]}' > "$1"; fi` + "\n"
 	e := setupReview(t, false, map[string]string{"r1": reader})
