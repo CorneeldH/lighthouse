@@ -50,6 +50,22 @@ type Manifest struct {
 
 var hexSum = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// ParseVersion reads only the top-level version of a manifest's content. Unlike Read it does not
+// validate the units or reject unknown keys, so a manifest an older binary wrote still gives its
+// version. Invalid TOML or an empty or missing version is an error.
+func ParseVersion(data []byte) (string, error) {
+	var top struct {
+		Version string `toml:"version"`
+	}
+	if _, err := toml.Decode(string(data), &top); err != nil {
+		return "", fmt.Errorf("%s: not valid TOML: %w", Path, err)
+	}
+	if top.Version == "" {
+		return "", fmt.Errorf("%s: no version", Path)
+	}
+	return top.Version, nil
+}
+
 // Read reads and validates the manifest of the repository at root. A missing manifest
 // gives an error for which errors.Is(err, fs.ErrNotExist) holds.
 func Read(root string) (Manifest, error) {

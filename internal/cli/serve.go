@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
 	telemetryreport "github.com/CorneeldH/lighthouse/internal/telemetry/report"
@@ -254,6 +256,12 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return dispatch.LoadView(ctx, st.DB, slugs)
 		},
+		ScheduledFailures: func(ctx context.Context) ([]runs.Failure, error) {
+			return runs.Unseen(ctx, st.DB, nonNil(slugs))
+		},
+		MarkScheduledSeen: func(ctx context.Context, repo, schedule, through string) ([]runs.Failure, error) {
+			return markScheduledSeen(ctx, st.DB, nonNil(slugs), repo, schedule, through)
+		},
 	}), ReadHeaderTimeout: 10 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -327,4 +335,30 @@ func startRefresher[T any](ctx context.Context, enabled bool, build server.Build
 		r.Run(ctx)
 	}()
 	return r.Latest, r.Modify, func() { <-done }
+}
+
+// nonNil returns slugs, nil as an empty list: serve without served repos shows no repo, where
+// runs.Unseen takes nil as every repo.
+func nonNil(slugs []string) []string {
+	if slugs == nil {
+		return []string{}
+	}
+	return slugs
+}
+
+// markScheduledSeen marks the failures of schedule in repo through the ended_at through as seen
+// and returns the unseen failures of slugs. A repo outside slugs is server.ErrUnknownRepo and a
+// through that is not RFC 3339 runs.ErrNotAFailure; neither writes.
+func markScheduledSeen(ctx context.Context, db *sql.DB, slugs []string, repo, schedule, through string) ([]runs.Failure, error) {
+	if !slices.Contains(slugs, repo) {
+		return nil, fmt.Errorf("%w: %s", server.ErrUnknownRepo, repo)
+	}
+	at, err := time.Parse(time.RFC3339, through)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", runs.ErrNotAFailure, err)
+	}
+	if err := runs.MarkSeen(ctx, db, repo, schedule, at, time.Now()); err != nil {
+		return nil, err
+	}
+	return runs.Unseen(ctx, db, slugs)
 }

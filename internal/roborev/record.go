@@ -17,7 +17,9 @@ var (
 	rangeRe  = regexp.MustCompile(`^[0-9a-f]{7,64}\.\.[0-9a-f]{7,64}$`)
 	fixedRe  = regexp.MustCompile(`(?m)^roborev: (\S+?):(\d+) \((\w+)\)\s*$`)
 	outcomes = []string{"fixed", "refuted", "left"}
-	shaRe    = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
+	// shaRe is the sha of a push record: record --done writes the short sha classify gives, so
+	// an abbreviation of seven or more counts, as for the workflow pusher (recordSHA).
+	shaRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 )
 
 // Fixed is a finding named by a `roborev: <path>:<line> (<severity>)` line in a commit body.

@@ -815,6 +815,31 @@ kost geen agent. Pauze en rem tellen mee in de 60 minuten. De PR heet
 gaat naar de standaardbranch. Elke afsluiting schrijft één regel
 `lighthouse: <repo> scheduled:<naam>:<slot>: run <id> <uitkomst>[: <reden>]`.
 
+**Een mislukte run valt op.** Een geplande run die `failed` sluit, blijft zichtbaar tot iemand hem
+markeert als bekeken; een latere `done` run van dezelfde job haalt hem niet weg (#579). Ook een
+achtergelaten `retry` telt mee: een slot met alleen een `retry`-rij dat geen tweede poging en geen
+open run meer kan krijgen, omdat het slot zelf `skipped` is of het schema in een later slot een run of
+een `skipped` slot heeft. De reden krijgt dan het voorvoegsel `slot abandoned after retry: `. De
+melding leest `runs`, niet de configuratie, dus ze blijft ook als het schema uit `lighthouse.toml`
+verdween.
+
+- `lighthouse scheduled failures [--repo <owner/name>] [--json]` toont per job één regel:
+  `<repo> <job>: <n> failed since <seen_at|start>; last slot <slot>: <reden>; through <ended_at>`.
+  De telling `n` is het aantal mislukkingen sinds de laatste markering (of sinds het begin), niet
+  alleen die van het laatste slot. Zonder `--repo` binnen een repo met `lighthouse.toml` geldt
+  `forge.repo`; buiten een repo alle repo's. Een lege lijst geeft `no unseen failed scheduled runs`.
+- `lighthouse scheduled seen <job> [--repo <owner/name>] [--through <ended_at>]` markeert. Zonder
+  `--through` gaat het tot de laatste mislukking op dat moment en drukt `marked through <slot> (<ended_at>)`
+  af. Buiten een repo is `--repo` verplicht (anders een gebruiksfout, exitcode 2). Een ongeldige `--through` geeft exitcode 1; een job zonder onbekeken mislukking een melding op
+  stderr, exitcode 0 en niets geschreven.
+- Op de pagina van `lighthouse serve` staat de lijst *Failed scheduled runs* met per job een knop
+  *Mark seen*. De lijst blijft leeg (en dus onzichtbaar) zolang er niets openstaat.
+
+Alleen markeren haalt een mislukking weg. De markering gaat tot de mislukking die getoond werd
+(`through`), niet tot nu: mislukt de job opnieuw tussen tonen en klikken, dan blijft die nieuwe staan.
+`seen_through` gaat nooit terug. Het procesverslag toont de mislukkingen van de periode los van
+"bekeken" (zie [report.md](report.md#inhoud)).
+
 **Het token.** De push gebruikt het forge-token van de repo als HTTPS-credential, nooit de `origin`
 of de config van de werkplek. Git draait in een tijdelijke bare repository onder de statemap, met de
 objecten van de werkplek als alternates, en pusht precies de gecontroleerde commit naar
@@ -1571,6 +1596,62 @@ deelverzameling van `LatestProposals`. #379 leest dit als `markers` op de tijdli
 gemerged, dan is de koppeling er nog niet: wie als laatste merget, legt haar. Controleer met
 `git fetch && git grep -n 'Markers' origin/main -- internal/telemetry`; zet dan `Week` om naar de string
 `2006-01-02` van `Marker.Week` van #379 en voeg de test toe dat een wissel in de juiste week verschijnt.
+
+## Pakketachterstand
+
+Elk uur vergelijkt de tick per repo van `[dispatch] repos` de pakketversie met de versie van de binary en
+meldt een achterstand met een issue. Het moment van de laatste kijk staat in de state-map
+(`telemetry/last-pack-check`) en wordt ook na een mislukte kijk geschreven. De tick installeert niets en
+pusht niets: hij draait geen `init --upgrade`. Besluiten en afwijzingen staan in de
+[spec](developer/planning/specs/2026-12-07-issue-475-pakket-achterstand-design.md).
+
+**De bron.** De pakketversie is het veld `version` van `.lighthouse/manifest.toml` zoals dat op de default
+branch van origin staat (`git fetch` en `git show`), niet de werkboom van de repo: na de merge van de
+upgrade-PR loopt de lokale checkout achter en zou direct een nieuw issue komen. Een mislukte `fetch` is een
+mislukking van de tick. Een ontbrekend manifest, een manifest zonder leesbare `version` of `version = "dev"`
+geeft één logregel en geen issue, en telt niet als mislukking. Een repo zonder forge in deze tick telt wel
+als mislukking, net als een binaryversie die niet te lezen is (dan slaat de stap alle repo's over). Is de
+binary zelf `dev` (de lighthouse-repo,
+een ontwikkelbuild), dan doet de stap niets en schrijft hij niets.
+
+**De drempel.** De binary moet minstens één minor verder zijn dan het manifest. Er wordt vergeleken op
+`major.minor`: een verschil in alleen de patch telt niet, een prerelease (`v0.29.0-rc.1`) telt als `0.29`, en
+bij `0.x` telt een hogere minor als verder, net als een hogere major. Een binary die ouder is dan het
+manifest meldt niet.
+
+**Het rollende issue.** Per repo staat er hooguit één open issue, met drie machineregels in de body:
+
+```text
+<!-- lighthouse-pack-behind -->
+<!-- lighthouse-pack-from: v0.9.0 -->
+<!-- lighthouse-pack-target: v0.22.0 -->
+```
+
+`from` is de manifestversie bij het aanmaken en verandert niet meer; `target` is de binaryversie en schuift
+mee. De titel is `Pakket loopt achter: v0.9.0 → v0.22.0` (in de taal van `[project] language`). De body noemt
+beide versies, de release notes, de vervolgstap en een criteriasectie die geen versie noemt: het manifest
+staat op een hogere minor dan `from`, de testgate is groen, `lighthouse check-instructions` is groen.
+
+- *Open issue met de marker:* staat zijn `target` op een lagere minor dan de binary, dan herschrijft de tick
+  titel, versietekst en `target`; de criteria en `from` blijven staan, ook als er al een run of PR op loopt.
+  Anders niets. Bij meer dan één open markerissue telt het hoogste nummer; een PR met de marker telt niet.
+- *Geen open issue, wel gesloten:* een gesloten issue met de marker houdt een nieuw issue tegen zolang het
+  manifest op origin op `major.minor` niet voorbij zijn `from` is en de binary niet voorbij zijn `target`.
+  Daarvoor is geen sluitreden nodig (GitLab kent er geen): de regels in de body zijn het signaal. Is het
+  manifest wel voorbij `from` (een gedeeltelijke upgrade) of de binary voorbij `target` en loopt de repo nog
+  achter, dan komt er een nieuw issue. Een gesloten issue zonder `from` of `target` houdt niets tegen.
+- *Geen issue:* de tick maakt er een, zet het op het bord met status `To do`. Mislukt het bord, dan blijft het
+  issue staan, geeft de tick een logregel en `failed`, en zet hij het bord bij de volgende kijk niet opnieuw.
+
+**De mens start de run.** Het issue komt op `To do`, niet op `Controller`: een upgrade raakt alle skills van
+een repo tegelijk en het moment is aan de mens. De mens sleept het issue naar `Controller`; de run start dan
+`/lighthouse-upgrade` in controller-modus (zonder vraag, zie
+[de skill](../pack/core/skills/upgrade/claude/SKILL.md)) en levert een PR met `Refs #<nr>`. De dispatcher
+merget de groene PR daarna zelf, zoals bij elk issue op `Controller` (*Afloop*, rij 7). De controller-modus
+werkt alleen als `.claude/skills/lighthouse-upgrade/SKILL.md` (Codex: `.agents/skills/lighthouse-upgrade/SKILL.md`)
+in de repo een sectie `## Controller run` heeft; zonder die sectie draait de mens `/lighthouse-upgrade` of
+`lighthouse init --upgrade` zelf in plaats van het issue naar `Controller` te slepen. De mens kan
+`/lighthouse-upgrade` ook zelf draaien.
 
 ## Zicht
 

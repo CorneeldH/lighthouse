@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { splitDeferred } from '@/lib/deferred'
 import { newQueryClient, queryKeys } from '@/lib/queries'
@@ -7,6 +7,7 @@ import { CleanupList } from './CleanupList'
 import { QuestionList } from './QuestionList'
 import { Summary } from './Summary'
 import { ReturnedList } from './ReturnedList'
+import { ScheduledFailures } from './ScheduledFailures'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from './RunBlocks'
 
 let client: QueryClient | undefined
@@ -560,5 +561,105 @@ describe('scheduled runs', () => {
     renderWithClient(<CleanupList />)
     expect(await screen.findByText('o/r · scheduled nightly')).toBeTruthy()
     expect(screen.queryByText(/#0/)).toBeNull()
+  })
+})
+
+describe('ScheduledFailures', () => {
+  const nightly = {
+    repo: 'o/r',
+    schedule: 'nightly',
+    slot: '2026-11-18T03:00:00Z',
+    reason: 'exit 1',
+    ended_at: '2026-11-18T03:10:00Z',
+    run_id: 42,
+    count: 3,
+    seen_at: '2026-11-16T03:10:00Z',
+  }
+  const reflect = {
+    repo: 'o/s',
+    schedule: 'reflect',
+    slot: '2026-11-17T22:00:00Z',
+    reason: 'timeout',
+    ended_at: '2026-11-17T23:00:00Z',
+    run_id: 43,
+    count: 1,
+    seen_at: '',
+  }
+
+  it('shows repo, job, slot, reason, count since and a Mark seen button per job', async () => {
+    stubFetch(() => json({ failures: [nightly, reflect] }))
+    renderWithClient(<ScheduledFailures />)
+
+    const region = await screen.findByRole('region', { name: 'Failed scheduled runs' })
+    const rows = within(region).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    const [first, second] = rows as [HTMLElement, HTMLElement]
+    expect(within(first).getByText('o/r · scheduled nightly')).toBeTruthy()
+    expect(within(first).getByText('slot 2026-11-18T03:00:00Z')).toBeTruthy()
+    expect(within(first).getByText('exit 1')).toBeTruthy()
+    expect(within(first).getByText('3× since 2026-11-16T03:10:00Z')).toBeTruthy()
+    expect(within(first).getByRole('button', { name: 'Mark seen' })).toBeTruthy()
+    expect(within(second).getByText('o/s · scheduled reflect')).toBeTruthy()
+    expect(within(second).getByText('slot 2026-11-17T22:00:00Z')).toBeTruthy()
+    expect(within(second).getByText('timeout')).toBeTruthy()
+    expect(within(second).getByText('1× since start')).toBeTruthy()
+  })
+
+  it('renders nothing while pending', () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
+    const { container } = renderWithClient(<ScheduledFailures />)
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('renders nothing on an empty list', async () => {
+    stubFetch(() => json({ failures: [] }))
+    const { container } = renderWithClient(<ScheduledFailures />)
+    await waitFor(() => expect(client?.getQueryState(queryKeys.scheduledFailures)?.status).toBe('success'))
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('posts the job and its ended_at on Mark seen and drops the row from the answer', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) =>
+      Promise.resolve(
+        url === '/api/scheduled/seen' && init?.method === 'POST'
+          ? json({ failures: [reflect] })
+          : json({ failures: [nightly, reflect] }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderWithClient(<ScheduledFailures />)
+
+    const row = (await screen.findByText('o/r · scheduled nightly')).closest('li') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'Mark seen' }))
+
+    await waitFor(() => expect(screen.queryByText('o/r · scheduled nightly')).toBeNull())
+    expect(screen.getByText('o/s · scheduled reflect')).toBeTruthy()
+    const posts = fetchMock.mock.calls.filter(([url]) => url === '/api/scheduled/seen')
+    expect(posts).toHaveLength(1)
+    const [, init] = posts[0] as [string, RequestInit]
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({ repo: 'o/r', schedule: 'nightly', through: '2026-11-18T03:10:00Z' })
+  })
+
+  it('keeps the row and shows the error when Mark seen fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(url === '/api/scheduled/seen' ? json({ detail: 'origin mismatch' }, 403) : json({ failures: [nightly] })),
+      ),
+    )
+    renderWithClient(<ScheduledFailures />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark seen' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Mark seen failed: origin mismatch')
+    expect(screen.getByText('o/r · scheduled nightly')).toBeTruthy()
+  })
+
+  it('shows an alert when the list is unavailable', async () => {
+    stubFetch(() => json({ detail: 'db closed' }, 500))
+    renderWithClient(<ScheduledFailures />)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Failed scheduled runs unavailable: db closed')
   })
 })

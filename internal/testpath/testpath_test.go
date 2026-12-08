@@ -3,6 +3,7 @@ package testpath
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -46,4 +47,32 @@ func TestSetHomeEmptyClearsBoth(t *testing.T) {
 			t.Errorf("%s = %q, want empty", k, got)
 		}
 	}
+}
+
+func TestRealTempDirResolvesSymlinks(t *testing.T) {
+	target, err := os.MkdirTemp("", "realtempdir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(target) })
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	want, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The subtest gets a fresh temp parent, made under GOTMPDIR before TMPDIR.
+	t.Run("inner", func(t *testing.T) {
+		t.Setenv("TMPDIR", link)
+		t.Setenv("GOTMPDIR", link)
+		got := RealTempDir(t)
+		if !strings.HasPrefix(got, want+string(filepath.Separator)) {
+			t.Errorf("RealTempDir = %q, want prefix %q", got, want)
+		}
+		if strings.HasPrefix(got, link+string(filepath.Separator)) {
+			t.Errorf("RealTempDir = %q still lies under the symlink %q", got, link)
+		}
+	})
 }
