@@ -81,7 +81,9 @@ replaced` en exit `0`.
 
 `3` geldt ook voor een gebruiks- of configfout: een onbekend subcommando, een onbekende `--lang`,
 een extra argument of een kapotte baseline. Rood wint: is één as rood en een andere niet meetbaar,
-dan is het resultaat exit `1`. De niet meetbare as staat dan toch op stderr.
+dan is het resultaat exit `1`. De niet meetbare as staat dan toch op stderr. Dat geldt ook voor een
+kapotte baseline: de harde grens hangt niet van de baseline af, dus een functie erboven geeft exit
+`1`, met de fout in de baseline op stderr.
 
 ## De baseline
 
