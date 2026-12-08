@@ -146,7 +146,7 @@ func newForgeCommandWith(env *forgeEnv) *cobra.Command {
 		RunE: func(*cobra.Command, []string) error { return nil },
 	}
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return forgeUsage(c, err.Error()) })
-	cmd.AddCommand(newForgeIssueCommand(env), newForgePRCommand(env), newForgeMilestoneCommand(env), newForgeLabelCommand(env), newForgeAPICommand(env))
+	cmd.AddCommand(newForgeIssueCommand(env), newForgePRCommand(env), newForgeMilestoneCommand(env), newForgeLabelCommand(env), newForgeAPICommand(env), newForgeAdvisoryCommand(env), newForgeVisibilityCommand(env))
 	return cmd
 }
 

@@ -544,3 +544,43 @@ func newForgeLabelCreateCommand(env *forgeEnv) *cobra.Command {
 	cmd.Flags().StringVar(&color, "color", "", "the colour, six hex digits (required)")
 	return cmd
 }
+
+func newForgeAdvisoryCommand(env *forgeEnv) *cobra.Command {
+	cmd := forgeGroup("advisory", "File private security reports")
+	cmd.AddCommand(newForgeAdvisoryCreateCommand(env))
+	return cmd
+}
+
+func newForgeAdvisoryCreateCommand(env *forgeEnv) *cobra.Command {
+	var in forge.NewAdvisory
+	cmd := &cobra.Command{
+		Use:   "create --title T --body-file F --severity critical|high|medium|low",
+		Short: "File a private report (a draft security advisory on GitHub, a confidential issue on GitLab); prints its id and URL",
+		Args:  forgeArgs(0),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireTitle(cmd, in.Title); err != nil {
+				return err
+			}
+			if !forge.ValidSeverity(in.Severity) {
+				return forgeUsage(cmd, "--severity must be critical, high, medium or low")
+			}
+			body, err := readBodyFile(cmd, "body-file")
+			if err != nil {
+				return err
+			}
+			in.Body = body
+			return env.write(cmd, func(f forge.Forge) error {
+				adv, err := f.CreateAdvisory(cmd.Context(), in)
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(env.stdout(cmd), "%s\n%s\n", adv.ID, adv.URL)
+				return err
+			})
+		},
+	}
+	cmd.Flags().StringVar(&in.Title, "title", "", "the title (required)")
+	cmd.Flags().String("body-file", "", "file with the body (required)")
+	cmd.Flags().StringVar(&in.Severity, "severity", "", "critical, high, medium or low (required)")
+	return cmd
+}

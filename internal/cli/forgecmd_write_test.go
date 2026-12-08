@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -450,5 +451,79 @@ func TestForgeIssueStatusReads(t *testing.T) {
 				t.Errorf("calls %v, want %v", tc.w.calls, tc.wantCalls)
 			}
 		})
+	}
+}
+
+// advisoryForge records the private reports it was asked to file and answers from fields.
+type advisoryForge struct {
+	forge.Forge
+	filed      []forge.NewAdvisory
+	advisory   forge.Advisory
+	visibility string
+	err        error
+}
+
+func (a *advisoryForge) CreateAdvisory(_ context.Context, in forge.NewAdvisory) (forge.Advisory, error) {
+	a.filed = append(a.filed, in)
+	return a.advisory, a.err
+}
+
+func (a *advisoryForge) Visibility(context.Context) (string, error) { return a.visibility, a.err }
+
+func TestAdvisoryCreatePrintsIDAndURL(t *testing.T) {
+	a := &advisoryForge{advisory: forge.Advisory{ID: "GHSA-1", URL: "https://x/advisories/GHSA-1"}}
+	code, out, errOut := runForgeEnv(writeEnv(a), "advisory", "create", "--title", "T", "--body-file", bodyFile(t, "the body\n"), "--severity", "high")
+	if code != 0 || errOut != "" {
+		t.Fatalf("code %d err %q", code, errOut)
+	}
+	if out != "GHSA-1\nhttps://x/advisories/GHSA-1\n" {
+		t.Errorf("out = %q", out)
+	}
+	want := []forge.NewAdvisory{{Title: "T", Body: "the body\n", Severity: "high"}}
+	if !reflect.DeepEqual(a.filed, want) {
+		t.Errorf("filed = %+v, want %+v", a.filed, want)
+	}
+}
+
+func TestAdvisoryCreateUsageErrorsMakeNoRequest(t *testing.T) {
+	body := bodyFile(t, "x")
+	for name, args := range map[string][]string{
+		"bad severity":    {"advisory", "create", "--title", "T", "--body-file", body, "--severity", "bogus"},
+		"no severity":     {"advisory", "create", "--title", "T", "--body-file", body},
+		"no body file":    {"advisory", "create", "--title", "T", "--severity", "low"},
+		"empty body file": {"advisory", "create", "--title", "T", "--body-file", bodyFile(t, ""), "--severity", "low"},
+		"no title":        {"advisory", "create", "--body-file", body, "--severity", "low"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &advisoryForge{}
+			code, out, errOut := runForgeEnv(writeEnv(a), args...)
+			if code != 2 || errOut == "" || out != "" {
+				t.Errorf("code %d out %q err %q, want 2 with a message", code, out, errOut)
+			}
+			if len(a.filed) != 0 {
+				t.Errorf("the forge got a call: %+v", a.filed)
+			}
+		})
+	}
+}
+
+func TestAdvisoryCreateDeniedFailsWithoutOutput(t *testing.T) {
+	a := &advisoryForge{err: fmt.Errorf("%w: no", forge.ErrAdvisoryDenied)}
+	code, out, errOut := runForgeEnv(writeEnv(a), "advisory", "create", "--title", "T", "--body-file", bodyFile(t, "x"), "--severity", "low")
+	if code == 0 || out != "" || errOut == "" {
+		t.Errorf("code %d out %q err %q, want a failure with a message and no stdout", code, out, errOut)
+	}
+}
+
+func TestForgeVisibility(t *testing.T) {
+	for _, v := range []string{"public", "internal", "private"} {
+		code, out, errOut := runForgeEnv(writeEnv(&advisoryForge{visibility: v}), "visibility")
+		if code != 0 || errOut != "" || out != v+"\n" {
+			t.Errorf("%s: code %d out %q err %q", v, code, out, errOut)
+		}
+	}
+	code, out, errOut := runForgeEnv(writeEnv(&advisoryForge{err: errors.New("boom")}), "visibility")
+	if code == 0 || out != "" || errOut == "" {
+		t.Errorf("error: code %d out %q err %q", code, out, errOut)
 	}
 }
