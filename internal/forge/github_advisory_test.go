@@ -17,19 +17,24 @@ func TestCreateAdvisoryGitHub(t *testing.T) {
 	if post.Method != "POST" || post.Path != "/repos/o/r/security-advisories" {
 		t.Fatalf("request = %s %s, want POST /repos/o/r/security-advisories", post.Method, post.Path)
 	}
-	if post.Body["summary"] != "Leak" || post.Body["description"] != "Details" || post.Body["severity"] != "high" {
-		t.Errorf("body = %v, want summary, description and severity", post.Body)
+	checkAdvisoryBody(t, post.Body)
+	if got.ID != "GHSA-abcd-efgh-ijkl" || !strings.HasSuffix(got.URL, "/security/advisories/GHSA-abcd-efgh-ijkl") {
+		t.Errorf("advisory = %+v, want the ghsa_id and html_url of the answer", got)
 	}
-	vulns, _ := post.Body["vulnerabilities"].([]any)
+}
+
+func checkAdvisoryBody(t *testing.T, body map[string]any) {
+	t.Helper()
+	if body["summary"] != "Leak" || body["description"] != "Details" || body["severity"] != "high" {
+		t.Errorf("body = %v, want summary, description and severity", body)
+	}
+	vulns, _ := body["vulnerabilities"].([]any)
 	if len(vulns) != 1 {
-		t.Fatalf("vulnerabilities = %v, want one", post.Body["vulnerabilities"])
+		t.Fatalf("vulnerabilities = %v, want one", body["vulnerabilities"])
 	}
 	pkg, _ := vulns[0].(map[string]any)["package"].(map[string]any)
 	if pkg["ecosystem"] != "other" || pkg["name"] != "r" {
 		t.Errorf("package = %v, want ecosystem other and name r", pkg)
-	}
-	if got.ID != "GHSA-abcd-efgh-ijkl" || !strings.HasSuffix(got.URL, "/security/advisories/GHSA-abcd-efgh-ijkl") {
-		t.Errorf("advisory = %+v, want the ghsa_id and html_url of the answer", got)
 	}
 }
 

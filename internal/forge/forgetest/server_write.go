@@ -507,7 +507,8 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 var advisoryFields = []string{"summary", "description", "severity", "vulnerabilities"}
 
 // createAdvisory answers a draft security advisory with a ghsa_id and an html_url. It refuses
-// a body without summary, description and a valid severity, as GitHub does with 422.
+// a body with an unknown field, or with an empty summary, description or severity, with 422.
+// It does not check that the severity is one of the four levels.
 func (s *Server) createAdvisory(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decode(w, r, advisoryFields)
 	if !ok {

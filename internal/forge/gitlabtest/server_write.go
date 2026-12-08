@@ -161,6 +161,10 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.FailIssueCreate != 0 {
+		writeJSON(w, s.FailIssueCreate, map[string]any{"message": http.StatusText(s.FailIssueCreate)})
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	iid := 0

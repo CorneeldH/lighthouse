@@ -41,6 +41,8 @@ type Server struct {
 	Free bool
 	// Visibility is the "visibility" GET /projects/{project} answers; "" leaves the key out.
 	Visibility string
+	// FailIssueCreate, when not 0, is the status POST .../issues answers instead of creating.
+	FailIssueCreate int
 
 	t      reporter
 	srv    *httptest.Server
