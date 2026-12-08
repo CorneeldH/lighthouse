@@ -260,7 +260,7 @@ func TestNodeComplexityWorkflowOrder(t *testing.T) {
 	named := func(n string) int { return idx(func(s complexityStep) bool { return s.Name == n }) }
 	setup := idx(func(s complexityStep) bool { return strings.HasPrefix(s.Uses, "actions/setup-node@") })
 	get, install, measure := named("Get lighthouse"), named("Install"), named("Measure")
-	if get < 0 || setup < 0 || install < 0 || measure < 0 || !(get < setup && setup < install && install < measure) {
+	if get < 0 || setup < 0 || install < 0 || measure < 0 || get >= setup || setup >= install || install >= measure {
 		t.Errorf("order get %d, setup-node %d, install %d, measure %d", get, setup, install, measure)
 	}
 	if got := lane.Jobs["complexity"].Steps[setup].With["node-version"]; got != "lts/*" {
@@ -276,7 +276,7 @@ func TestNodeComplexityWorkflowOrder(t *testing.T) {
 // exits with rootsExit when that is not 0. lockfiles lists the roots that get a package-lock.json.
 // It returns the directory, the combined output, the exit error, and the directories npm ran in
 // (one line each, with the arguments).
-func runNodeInstall(t *testing.T, roots []string, rootsExit int, lockfiles []string) (dir, out string, err error, npmLog string) {
+func runNodeInstall(t *testing.T, roots []string, rootsExit int, lockfiles []string) (dir, out, npmLog string, err error) {
 	t.Helper()
 	dir, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
@@ -324,13 +324,13 @@ func runNodeInstall(t *testing.T, roots []string, rootsExit int, lockfiles []str
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	o, err := cmd.CombinedOutput()
 	b, _ := os.ReadFile(log)
-	return work, string(o), err, string(b)
+	return work, string(o), string(b), err
 }
 
 // Classification: fails when the Install step skips a root, runs npm in the wrong directory
 // (a root with a space included) or in another order than `lighthouse complexity roots`.
 func TestNodeComplexityInstallRunsNpmCiPerRoot(t *testing.T) {
-	work, out, err, log := runNodeInstall(t, []string{"web app", "tools"}, 0, []string{"web app", "tools"})
+	work, out, log, err := runNodeInstall(t, []string{"web app", "tools"}, 0, []string{"web app", "tools"})
 	if err != nil {
 		t.Fatalf("exit: %v\n%s", err, out)
 	}
@@ -342,7 +342,7 @@ func TestNodeComplexityInstallRunsNpmCiPerRoot(t *testing.T) {
 
 // Classification: fails when a root without package-lock.json no longer stops the Install step.
 func TestNodeComplexityInstallFailsWithoutLockfile(t *testing.T) {
-	_, out, err, log := runNodeInstall(t, []string{"web"}, 0, nil)
+	_, out, log, err := runNodeInstall(t, []string{"web"}, 0, nil)
 	if err == nil {
 		t.Errorf("exit 0, want a failure\n%s", out)
 	}
@@ -356,7 +356,7 @@ func TestNodeComplexityInstallFailsWithoutLockfile(t *testing.T) {
 
 // Classification: fails when an empty root list makes the Install step fail or run npm.
 func TestNodeComplexityInstallNoRoots(t *testing.T) {
-	_, out, err, log := runNodeInstall(t, nil, 0, nil)
+	_, out, log, err := runNodeInstall(t, nil, 0, nil)
 	if err != nil || log != "" {
 		t.Errorf("err %v, npm log %q\n%s", err, log, out)
 	}
@@ -365,7 +365,7 @@ func TestNodeComplexityInstallNoRoots(t *testing.T) {
 // Classification: fails when an exit 3 of `lighthouse complexity roots` (it could not list) no
 // longer stops the Install step, as it does when the call sits in the loop's process substitution.
 func TestNodeComplexityInstallStopsWhenRootsFails(t *testing.T) {
-	_, out, err, log := runNodeInstall(t, []string{"web"}, 3, []string{"web"})
+	_, out, log, err := runNodeInstall(t, []string{"web"}, 3, []string{"web"})
 	if err == nil {
 		t.Errorf("exit 0, want a failure\n%s", out)
 	}
