@@ -92,9 +92,7 @@ func readHostFacts(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.
 		MinMemAvailableGB: cfg.MinMemAvailableGB, ReservePerRunGB: cfg.ReservePerRunGB,
 		Slots: cfg.Slots, MaxSoftware: cfg.MaxSoftware,
 	}
-	if state, ok := meter.Measure(); ok {
-		b.UsageMeasured, b.SessionPct, b.WeekPct = true, state.Session.Pct, state.Week.Pct
-	}
+	measureUsage(meter, &b)
 	if gib, err := meminfo.AvailableGiB(env.memInfo()); err == nil {
 		b.MemAvailableGiB = &gib
 	}
@@ -168,4 +166,20 @@ func controllerMarkers(ctx context.Context, db *sql.DB, all []park.Marker) (mark
 		}
 	}
 	return markers, parked, nil
+}
+
+// measureUsage measures the usage into b. When the measurement fails and a failure is on record,
+// b.UsageError carries its description.
+func measureUsage(m usage.Meter, b *dispatch.Brake) {
+	if state, ok := m.Measure(); ok {
+		b.UsageMeasured, b.SessionPct, b.WeekPct = true, state.Session.Pct, state.Week.Pct
+		return
+	}
+	if f, ok := m.Failure(); ok {
+		loc := m.Loc
+		if loc == nil {
+			loc = time.Local
+		}
+		b.UsageError = f.Describe(m.Now(), loc)
+	}
 }
