@@ -189,13 +189,15 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
 ## De CI-stap voor een adopter
 
 `lighthouse init` installeert de CI-stap als workflow: `lighthouse-go-complexity.yml` met het pack `go` en
-`lighthouse-node-complexity.yml` met het pack `node`. Een rode meting (exit `3`) blokkeert dan de PR; een
+`lighthouse-node-complexity.yml` met het pack `node`. Een rode meting (exit `1`) en `COULD NOT CHECK` (exit `3`) blokkeren dan de PR; een
 losse `- run:`-stap is niet meer nodig.
 
 - Beide workflows halen de lighthouse-versie van `.lighthouse/manifest.toml`.
 - De Node-workflow draait `npm ci` in elke root die `lighthouse complexity roots --lang node` noemt, en eist
-  daar een `package-lock.json`. Node draait op `lts/*`.
-- Op GitLab installeert init geen workflows (`dropWorkflows`); daar blijft de stap voor de adopter.
+  daar een `package-lock.json`. Node draait op `lts/*`. Een adopter met een eigen
+  Node-eis kan dat in de geïnstalleerde kopie niet aanpassen, want `init` overschrijft die.
+- Op GitLab installeert init geen workflows; daar zet de adopter de CI-job zelf op: de lighthouse-binary
+  installeren, voor Node `npm ci` draaien in elke Node-root, en dan `lighthouse complexity check --lang go|node`.
 
 ## Beginnen met schuld
 
