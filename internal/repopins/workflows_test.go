@@ -1,6 +1,7 @@
 package repopins
 
 import (
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -98,87 +99,29 @@ func TestEveryCIGoTestHasGateFlags(t *testing.T) {
 	assertGateFlags(t, "ci.yml", 8) // unit, e2e, the uv e2e of pack-python, the three canary steps, checkpointscan and the hook e2e with gitleaks
 }
 
-// A production change that fails this test: a `go test` step in macos.yml loses one of the gate flags, so macOS runs a
-// weaker test than the commit gate.
-func TestEveryMacOSGoTestHasGateFlags(t *testing.T) {
-	assertGateFlags(t, "macos.yml", 2) // unit and e2e
-}
-
-var shardLine = regexp.MustCompile(`(?m)^\s+shard: \[([^\]]*)\]\s*$`)
-
-// matrixShards returns the values of `shard: [...]` under `matrix:` of one job of a workflow.
-func matrixShards(t *testing.T, workflow, job string) []string {
-	t.Helper()
-	body, ok := jobs(stripComments(read(t, ".github", "workflows", workflow)))[job]
-	if !ok {
-		t.Fatalf("%s has no job %q", workflow, job)
+// A production change that fails this test: macos.yml grows a second job, a matrix, a shard variable or -race again
+// (macOS runners are scarce: three parallel jobs waited 15 minutes for a runner, #779), or one of its three runs
+// (ci/platform-tests.sh, the e2e tests, pytest of pack/python) is dropped, reordered, or no longer runs after an
+// earlier run failed.
+func TestMacOSIsOneJob(t *testing.T) {
+	all := jobs(stripComments(read(t, ".github", "workflows", "macos.yml")))
+	job, ok := all["platform"]
+	if len(all) != 1 || !ok {
+		t.Fatalf("macos.yml has jobs %v, want only `platform`", slices.Collect(maps.Keys(all)))
 	}
-	_, matrix, found := strings.Cut(body, "matrix:")
-	if !found {
-		t.Fatalf("%s job %s has no matrix", workflow, job)
-	}
-	// Scope to the matrix block: stop at the first line indented no deeper than the `matrix:` line.
-	head := body[:len(body)-len(matrix)-len("matrix:")]
-	indent := len(head) - len(strings.TrimRight(head, " "))
-	var block []string
-	for _, l := range strings.Split(matrix, "\n")[1:] {
-		if strings.TrimSpace(l) != "" && len(l)-len(strings.TrimLeft(l, " ")) <= indent {
-			break
-		}
-		block = append(block, l)
-	}
-	matrix = strings.Join(block, "\n")
-	m := shardLine.FindStringSubmatch(matrix)
-	if m == nil {
-		t.Fatalf("%s job %s has no `shard: [...]` under matrix", workflow, job)
-	}
-	var out []string
-	for _, v := range strings.Split(m[1], ",") {
-		out = append(out, strings.TrimSpace(v))
-	}
-	return out
-}
-
-// A production change that fails this test: the shard matrix of go-test in macos.yml drifts from ci/go-shard.sh (a
-// shard forgotten, so its packages run nowhere on macOS), or the step stops taking its packages from the script in
-// `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")` (`shell: bash` is `bash -eo pipefail`, so a failing go list or script stops the step), or
-// loses `shell: bash`, -race or -shuffle=on.
-func TestGoTestShardsMatchScript(t *testing.T) {
-	want := shardNames(t)
-	if got := matrixShards(t, "macos.yml", "go-test"); !slices.Equal(got, want) {
-		t.Errorf("macos.yml go-test matrix = %q, ci/go-shard.sh --list = %q", got, want)
-	}
-	job := jobs(stripComments(read(t, ".github", "workflows", "macos.yml")))["go-test"]
-	var runs []string
-	for _, r := range runBlocks(job) {
-		if strings.Contains(r, "go test ") {
-			runs = append(runs, r)
-		}
-	}
-	if len(runs) != 1 {
-		t.Fatalf("go-test has %d runs with `go test`, want 1: %q", len(runs), runs)
-	}
-	lines := strings.Split(runs[0], "\n")
-	if !slices.Contains(lines, `pkgs=$(go list ./... | ci/go-shard.sh "$SHARD")`) {
-		t.Errorf("go-test run lacks the pkgs= line:\n%s", runs[0])
-	}
-	assertMatches(t, "go-test run", runs[0], `(?m)^go test -race -shuffle=on \$pkgs\s*$`)
-	assertContains(t, "go-test", job, "SHARD: ${{ matrix.shard }}", "shell: bash")
-}
-
-// A production change that fails this test: macos.yml gets a matrix or a shard variable again, or its pack-python job
-// stops running pytest on tests/pack/python/ (#370).
-func TestMacOSPackPythonIsOnePytestRun(t *testing.T) {
-	job, ok := jobs(stripComments(read(t, ".github", "workflows", "macos.yml")))["pack-python"]
-	if !ok {
-		t.Fatal("macos.yml has no job pack-python")
-	}
-	for _, bad := range []string{"strategy:", "matrix", "LIGHTHOUSE_PYTEST_SHARD"} {
+	for _, bad := range []string{"strategy:", "matrix", "LIGHTHOUSE_PYTEST_SHARD", "-race"} {
 		if strings.Contains(job, bad) {
-			t.Errorf("macos.yml pack-python contains %q:\n%s", bad, job)
+			t.Errorf("macos.yml platform contains %q:\n%s", bad, job)
 		}
 	}
-	assertMatches(t, "macos.yml pack-python", job, `(?m)^      - run: uv run pytest [^\n]*tests/pack/python/\s*$`)
+	inOrder(t, "macos.yml platform", job, "run: ci/platform-tests.sh",
+		"go test -shuffle=on -tags e2e ./e2e/ -v", "uv run pytest -n auto tests/pack/python/")
+	for _, run := range []string{"go test -shuffle=on -tags e2e", "uv run pytest -n auto"} {
+		mustMatch(t, "macos.yml step with "+run, stepUsing(t, job, run), `^\s+(- )?if: \$\{\{ !cancelled\(\) \}\}\s*$`)
+	}
+	if runs := goTestCommands(t, "macos.yml"); len(runs) != 1 {
+		t.Errorf("macos.yml has %d `go test` runs, want 1: %q", len(runs), runs)
+	}
 }
 
 // A production change that fails this test: the `CGO_ENABLED=0 go build ./...` step in ci.yml is removed or loses its
