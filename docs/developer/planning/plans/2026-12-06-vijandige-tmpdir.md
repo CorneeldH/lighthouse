@@ -15,7 +15,7 @@
 - Dit plan beslaat vier PR's. Elke PR is een eigen branch vanaf de dan actuele `main`: PR 1 is branch `fix-vijandige-tmpdir` (het plan zelf reist daarin mee), PR 2 tot 4 starten pas na de merge van de vorige (`fix-vijandige-tmpdir-quoting`, `-symlinks`, `-ci`). Een run voert één deel uit en stopt met de overdracht naar het volgende. *(keuze: de spec, §Volgorde, wil elke PR op zich te mergen en PR 3 en 4 meten op de dan actuele `main`.)*
 - Geen `t.Skip` en geen gewone `TMPDIR` voor één test om groen te worden. Weigert een extern hulpmiddel (git, gitleaks, een script) zelf een spatie of backslash en is het niet te omzeilen: stop en vraag het de gebruiker (`lighthouse ask`).
 - De `go test`-regels in `ci.yml` blijven letterlijk gelijk (`go test -race -shuffle=on ./...` en `go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/`); `internal/repopins/workflows_test.go` pint ze.
-- Buiten bereik: de e2e-tests (`-tags e2e`), pytest en de lokale test-gate; Windows-scheidingstekens (#568), de macOS-timeout (#571), #569, #578.
+- Buiten bereik: de e2e-tests (`-tags e2e`, behalve taak 8b: spec §5), pytest en de lokale test-gate; Windows-scheidingstekens (#568), de macOS-timeout (#571), #569, #578.
 - Vóór elke commit met Go: `lighthouse imports check` naast `[test_gate] command`. Commits als Conventional Commits, in het Nederlands, met de trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Nooit `--no-verify`.
 - Elke PR krijgt een fragment in `changelog.d/` (Engels, `docs/releasing.md`).
 - Een wijziging onder `pack/`: daarna `go run ./cmd/lighthouse init --upgrade --yes` en de geïnstalleerde kopieën plus `.lighthouse/manifest.toml` meecommitten.
@@ -46,6 +46,7 @@ Ingangen die de spec impliceert maar geen taak-test vanzelf raakt; elke regel he
 3. Een sessie zonder `subagents/`-map geeft een lege lijst, geen fout, in `workplace.ReadDelta` en de mirror (taak 2, `TestReadDeltaWithoutSubagentsDir`).
 4. Een skill die als symlink naar een map is geïnstalleerd (`skills/*/SKILL.md`) wordt gevonden (taak 1, `TestGlobWildcardInMiddleSegmentFollowsDirSymlink`).
 5. Een pad in gitconfig of JSON met een `\` of `"` erin round-tript door de schrijver heen (taak 5, `TestGitconfigPathRoundTrips`).
+6. Een ontwikkelaar of controller-run met `CODEX_HOME` in de omgeving: geen e2e-test leest die echte Codex-home (taak 8b, `TestCleanEnvDropsCodexHome`).
 
 ---
 
@@ -181,14 +182,28 @@ Of de fout in de productiecode of in de test zit, beslist de eerste leesbeurt va
 - [ ] **Stap 4:** draai `go test -race ./internal/testpath/ ./internal/agentaudit/ ./internal/checkpointscan/` — Verwacht: PASS.
 - [ ] **Stap 5: commit** — `refactor(testpath): RealTempDir vervangt twee lokale kopieën`.
 
-### Taak 9: de symlinkgevallen en de rest
+### Taak 8b: `CODEX_HOME` uit `cleanEnv()` (spec §5)
 
-**Files:** de tests van `agentaudit` (6), `bashwrites` (`TestFixtures`: `roots = …/real/…`), `checkinstr.TestMirrorFixtures`, `gitinvocations.TestFixtures`, `history` (en `cli.TestHistory_*`), `cli` (`TestCollect*`, `TestLevelNotes*`, `TestLevelPusherNote*`, `TestServedRepos`), `dispatch` (`TestReadProgress*`, `TestRunViews`), wat PR 1 en 2 nog rood lieten.
+**Files:**
+- Modify: `e2e/e2e_test.go` (`cleanEnv`, regel 52)
+- Test: `e2e/e2e_test.go` (of een nieuw `e2e/cleanenv_test.go`, met `//go:build e2e`)
 
-- [ ] **Stap 1:** meet en neem de nog rode tests. Per test, volgens de spec: verwacht de test een niet-opgelost pad, gebruik `testpath.RealTempDir`; vergelijkt de productiecode een pad dat de test of git opgelost teruggeeft met een niet-opgelost pad, repareer de productiecode (`filepath.EvalSymlinks` aan één kant, de vergelijkingsfunctie, niet de aanroepers).
-- [ ] **Stap 2: geen skip, geen uitzondering.** Weigert git of gitleaks zelf een spatie of backslash en is het niet te omzeilen: `lighthouse ask`.
-- [ ] **Stap 3:** meet — Verwacht: `go test -count=1 ./...` volledig groen onder HOSTILE. Draai dan de gitleaks-tests: `LIGHTHOUSE_REQUIRE_GITLEAKS=1 go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/` onder HOSTILE — Verwacht: PASS (gitleaks moet geïnstalleerd zijn; ontbreekt het, installeer het zoals de job `secret-scan` in `ci.yml`).
-- [ ] **Stap 4:** fragment `changelog.d/fix-vijandige-tmpdir-symlinks.md` (`type: internal`). Commit per package (`fix(<package>): …`); geen eigen push.
+**Interfaces:**
+- Produces: `cleanEnv()` houdt zijn signatuur (`func cleanEnv() []string`); de uitvoer bevat geen `CODEX_HOME=` meer.
+
+- [ ] **Stap 1: falende test** `TestCleanEnvDropsCodexHome`: `t.Setenv("CODEX_HOME", t.TempDir())`; geen element van `cleanEnv()` begint met `CODEX_HOME=`. Commentaar in de stijl van de repo: "A production change that fails this test: cleanEnv passing CODEX_HOME through again."
+- [ ] **Stap 2:** `go test -count=1 -tags e2e ./e2e/ -run TestCleanEnvDropsCodexHome` — Verwacht: FAIL.
+- [ ] **Stap 3:** voeg `CODEX_HOME=` toe aan de prefixen die `cleanEnv()` weglaat; werk het commentaar bij `cleanEnv` bij (waarom: `NewCodexReader` leest bij een gezette `CODEX_HOME` alleen die home en negeert de `HOME` van de test).
+- [ ] **Stap 4:** `CODEX_HOME=$HOME/.codex go test -count=1 -tags e2e ./e2e/ -run 'TestCleanEnvDropsCodexHome|TestServeUsageE2E|TestUsageCodexNotMeasurableE2E'` — Verwacht: PASS (vóór stap 3 gaven de twee laatste `codex.session.state = "stale", want not_measurable` en `err = <nil>, want exit 1`; de map `$HOME/.codex` moet bestaan, anders een andere niet-lege map met Codex-data).
+- [ ] **Stap 5: commit** — `fix(e2e): cleanEnv laat CODEX_HOME van de ontwikkelaar niet door`.
+
+### Taak 9: eindmeting en afsluiting PR 3
+
+Een meting op `de2e3758a` (2026-12-08) onder HOSTILE gaf al groen voor `go test ./...`, de gitleaks-tests en `-tags e2e ./e2e/`: de symlinkgevallen uit de bijlage zijn tussen PR 2 en nu opgelost. Wat nog rood is op de dan actuele `main`, hoort hier.
+
+- [ ] **Stap 1:** meet onder HOSTILE, zonder `CODEX_HOME`: `go test -count=1 ./...`, `LIGHTHOUSE_REQUIRE_GITLEAKS=1 go test -count=1 -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/` en `go test -count=1 -tags e2e ./e2e/` — Verwacht: alle drie PASS. Is een test rood: repareer volgens de spec (§3: `testpath.RealTempDir` als de test een niet-opgelost pad verwacht; de vergelijkingsfunctie in de productiecode als die opgeloste en niet-opgeloste paden mengt), commit per package (`fix(<package>): …`). Geen skip, geen uitzondering; weigert git of gitleaks zelf de naam: vraag het de gebruiker.
+- [ ] **Stap 2:** `grep -rn "func resolvedTempDir\|func realTempDir" internal` — Verwacht: leeg.
+- [ ] **Stap 3:** fragment `changelog.d/fix-vijandige-tmpdir-symlinks.md` (`type: internal`, Engels, zie `docs/releasing.md`): `testpath.RealTempDir` en de e2e-tests geïsoleerd van `CODEX_HOME`. Commit; geen eigen push (`/lighthouse-write-pr`, met de oorzaak uit spec §5 in de PR-body).
 
 ---
 
