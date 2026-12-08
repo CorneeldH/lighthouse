@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/lintcheck"
 )
 
 const sonarjsPlugin = "eslint-plugin-sonarjs"
@@ -19,8 +21,6 @@ var (
 	// Async function 'f', Generator function 'g', Static method 'm', Getter 'x', and so on. A
 	// private member has no quotes: Private method #step, Private getter #x.
 	functionName = regexp.MustCompile(`(?i)\b(?:function|method|getter|setter) (?:'([^']+)'|(#[^\s]+))`)
-	// exactVersionPattern is a full version without a range: 10.13.0, 1.0.0-rc.1, 1.2.3+build.5.
-	exactVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 )
 
 // MeasureNode measures the functions of the Node project in dir (relative to the root) with eslint.
@@ -88,7 +88,7 @@ func sonarjsPinned(projectDir string) bool {
 	if !ok {
 		v, ok = pkg.Dependencies[sonarjsPlugin]
 	}
-	return ok && exactVersionPattern.MatchString(v)
+	return ok && lintcheck.ExactVersion(v)
 }
 
 type eslintFile struct {
