@@ -39,7 +39,8 @@ blok ongewijzigd.
   (in `range`-modus het voorvoegsel `vuln-scan:` in plaats van `pre-push:`).
 - Elke blokkerende melding eindigt met de tag `[vuln-scan/<reason-id>]`.
 - Exitcodes van osv-scanner: `0` geen bevindingen, `1` bevindingen, `128` geen pakketbronnen
-  (= geen bevindingen), `127`/`129`/`130` en elke andere: `COULD NOT CHECK`.
+  (= geen bevindingen), `127`/`129`/`130` en elke andere: `COULD NOT CHECK` (welke reden: zie de
+  regel per lockfile hieronder).
 - Sleutel van een bevinding: (repo-relatief lockfilepad, pakketnaam, groep-ID). Groep-ID = het
   kleinste ID (lexicografisch) van `groups[].ids` van osv-scanner. Een acceptregel en een
   basisbevinding matchen op elk ID of elke alias van de groep.
@@ -50,8 +51,9 @@ blok ongewijzigd.
   basisbranch-tip (CI); nooit uit de gepushte boom of de werkmap.
 - osv-scanner krijgt altijd `--config=<tijdelijk leeg bestand>` en draait **één keer per
   lockfile** (`--lockfile=<pad>`), zodat elke lockfile zijn eigen exitcode heeft: `0` schoon, `1`
-  bevindingen, `128` geen pakketten (= schoon), `129` database onbereikbaar, `127`/`130`/anders
-  `scan-failed`. Een lockfile die niet te lezen is, verstopt zich zo niet achter de `1` van een
+  bevindingen, `128` geen pakketten (= schoon), `129` database onbereikbaar
+  (`database-unreachable`), `127` lockfile niet te lezen (`lockfile-unread`, met het pad), `130`
+  en elke andere code `scan-failed`. Een lockfile die niet te lezen is, verstopt zich zo niet achter de `1` van een
   andere.
 - Ook `[vuln_scan] exclude` komt alleen van de default branch (zoals de acceptlijst): anders kan
   een push zijn eigen lockfile uitsluiten.
@@ -328,7 +330,7 @@ func TestBaseMatchesOnAlias(t *testing.T)       // basis kent de groep onder een
 func TestScanTreeExit1IsFindings(t *testing.T)
 func TestScanTreeExit128IsEmpty(t *testing.T)
 func TestScanTreeExit129IsDatabaseUnreachable(t *testing.T) // errors.As -> CouldNotCheck.Reason == ReasonDatabaseUnreachable
-func TestScanTreeOtherExitIsScanFailed(t *testing.T)        // 127, 130, 2
+func TestScanTreeOtherExitIsScanFailed(t *testing.T)        // 130, 2
 func TestScanTreeBadJSONIsScanFailed(t *testing.T)
 func TestUnparsedLockfileIsCouldNotCheck(t *testing.T)      // twee lockfiles: stub geeft 1 met JSON voor de ene, 127 voor de andere -> ReasonLockfileUnread, Msg noemt de tweede
 func TestCleanLockfileNextToVulnerableIsFine(t *testing.T)  // stub: 0 met lege results voor de ene, 1 voor de andere -> geen fout, alleen de bevindingen van de tweede
@@ -556,10 +558,12 @@ func TestCanaries(t *testing.T)               // draait elk geval
   (scratchpad) een `main` met een schone `go.mod` en een `package-lock.json` met een kwetsbaar
   pakket (bestaande schuld), en een branch die in `go.mod` een kwetsbare module toevoegt
   (bijvoorbeeld `golang.org/x/text v0.3.0`) en een tweede, schone `package-lock.json`. Draai daar
-  `go run <worktree>/cmd/lighthouse vuln-scan range main <branch> --accept-ref main`. Verwacht:
-  exit 10, precies één `new-advisory`-regel (de Go-module), een meetregel met `1 existing`, en geen
-  `lockfile-unread`. Leg die repo-opbouw vast als e2e-test `e2e/vulnscan_test.go`
-  (`//go:build e2e`) die overslaat zonder osv-scanner op `PATH` of zonder netwerk.
+  `go run <worktree>/cmd/lighthouse vuln-scan range main <branch> --accept-ref main`. Verwacht
+  (eigenschappen, geen aantallen: osv.dev verandert): exit 10; elke `new-advisory`-regel noemt
+  `go.mod` en `golang.org/x/text`; geen regel noemt een van de twee `package-lock.json`; geen
+  `lockfile-unread`; de meetregel meldt minstens 1 bestaande. Leg die repo-opbouw en precies deze
+  beweringen vast als e2e-test `e2e/vulnscan_test.go` (`//go:build e2e`) die overslaat zonder
+  osv-scanner op `PATH` of zonder netwerk.
 - [ ] **Stap 3: Volledige verificatie:** `go test -race ./...`, `lighthouse imports check`,
   `go run ./cmd/lighthouse lint check`, `go run ./cmd/lighthouse architecture check`,
   `go test -tags canary ./internal/canary/`, `go test -tags e2e ./e2e/`,
