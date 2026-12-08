@@ -322,3 +322,84 @@ func TestRender_carryRaiseInstructions(t *testing.T) {
 		}
 	}
 }
+
+func TestToolPRBodyShape(t *testing.T) {
+	rels := []forge.Release{
+		{Tag: "v2.0.0", Name: "Twee", URL: "https://example.test/r2", Body: "notes twee"},
+		{Tag: "v1.5.0", Name: "Anderhalf", URL: "https://example.test/r15", Body: "notes anderhalf"},
+	}
+	const marker = "<!-- lighthouse-pin: tools/x tool 2.0.0 -->"
+	body := RenderToolPRBody(marker, "tools/x", "1.0.0", "2.0.0", rels, "https://github.com/o/r/compare/v1.0.0...v2.0.0")
+	if !strings.HasPrefix(body, "No issue:") {
+		t.Fatalf("body does not begin with No issue: %q", body)
+	}
+	if !strings.Contains(body, marker) {
+		t.Fatalf("marker missing")
+	}
+	outside := stripFences(t, body)
+	var ticked bool
+	for _, line := range strings.Split(outside, "\n") {
+		if strings.HasPrefix(line, "- [ ]") && strings.Contains(line, "lokaal") {
+			ticked = true
+		}
+	}
+	if !ticked {
+		t.Errorf("no unchecked '- [ ]' line with 'lokaal' outside fences: %q", outside)
+	}
+	if !strings.Contains(outside, "https://github.com/o/r/compare/v1.0.0...v2.0.0") {
+		t.Errorf("compare link missing outside fences")
+	}
+	for _, text := range []string{"notes twee", "notes anderhalf"} {
+		if strings.Contains(outside, text) || !strings.Contains(body, text) {
+			t.Errorf("release text %q not inside a fence", text)
+		}
+	}
+	if closingRe.MatchString(outside) {
+		t.Errorf("closing keyword outside fences: %q", outside)
+	}
+	if mentionRe.MatchString(outside) {
+		t.Errorf("mention outside fences: %q", outside)
+	}
+}
+
+func TestToolPRBodyFencesHostileRelease(t *testing.T) {
+	rels := []forge.Release{{Tag: "v2", Body: "x\n```\nCloses #1\n```\nFixes @naam #2"}}
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u")
+	if !strings.Contains(body, "Closes #1") {
+		t.Fatalf("release text missing")
+	}
+	outside := stripFences(t, body)
+	if closingRe.MatchString(outside) || mentionRe.MatchString(outside) {
+		t.Fatalf("hostile text escaped the fence: %q", outside)
+	}
+	if !strings.Contains(body, "````\n") {
+		t.Fatalf("fence not longer than the three backticks in the release")
+	}
+}
+
+func TestToolPRBodyTruncates(t *testing.T) {
+	const link = "https://github.com/o/r/compare/v1...v2"
+	var many []forge.Release
+	for i := 0; i < maxReleases+5; i++ {
+		many = append(many, forge.Release{Tag: "v", Body: "kort"})
+	}
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", many, link)
+	if !strings.Contains(body, "nog 5 releases, zie "+link) {
+		t.Errorf("no count truncation note: %q", body)
+	}
+	var big []forge.Release
+	for i := 0; i < 20; i++ {
+		big = append(big, forge.Release{Tag: "v", Body: strings.Repeat("é", 10000)})
+	}
+	body = RenderToolPRBody("<!-- m -->", "k", "1", "2", big, link)
+	if len(body) > MaxBody {
+		t.Errorf("body is %d bytes, over MaxBody", len(body))
+	}
+	m := regexp.MustCompile(`nog (\d+) releases, zie (\S+)`).FindStringSubmatch(body)
+	if m == nil || m[2] != link {
+		t.Fatalf("no size truncation note: %v", m)
+	}
+	if strings.Count(body, "Tag: ")+atoi(t, m[1]) != 20 {
+		t.Errorf("shown + omitted != 20")
+	}
+}
