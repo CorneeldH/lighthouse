@@ -264,19 +264,30 @@ func TestUpdateBodyPatches(t *testing.T) {
 	}
 }
 
+func TestGitHubUpdatePRTitle(t *testing.T) {
+	c, log := recorder(t, map[string]string{"PATCH /repos/o/r/pulls/5": `{}`})
+	if err := c.UpdatePRTitle(context.Background(), 5, "Nieuwe titel"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`PATCH /repos/o/r/pulls/5 {"title":"Nieuwe titel"}`}
+	if !slices.Equal(*log, want) {
+		t.Errorf("requests = %q, want %q", *log, want)
+	}
+}
+
 func TestFindByMarkerFiltersAndReadsHead(t *testing.T) {
 	c, log := recorder(t, map[string]string{
-		"GET /repos/o/r/issues": `[{"number":1,"state":"open","body":"x <!-- m -->"},
+		"GET /repos/o/r/issues": `[{"number":1,"title":"Issue one","state":"open","body":"x <!-- m -->"},
 			{"number":2,"state":"closed","body":"other"},
 			{"number":3,"state":"closed","body":null},
-			{"number":4,"state":"closed","body":"<!-- m -->","pull_request":{}}]`,
+			{"number":4,"title":"Pin PR","state":"closed","body":"<!-- m -->","pull_request":{}}]`,
 		"GET /repos/o/r/pulls/4": `{"head":{"ref":"pins/y"}}`,
 	})
 	got, err := c.FindByMarker(context.Background(), "<!-- m -->")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Item{{Number: 1, State: "open", Body: "x <!-- m -->"}, {Number: 4, IsPR: true, State: "closed", Body: "<!-- m -->", HeadRef: "pins/y"}}
+	want := []Item{{Number: 1, Title: "Issue one", State: "open", Body: "x <!-- m -->"}, {Number: 4, Title: "Pin PR", IsPR: true, State: "closed", Body: "<!-- m -->", HeadRef: "pins/y"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
