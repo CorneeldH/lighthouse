@@ -1,13 +1,12 @@
-# Lighthouse on native Windows, in Git Bash (#90). Five jobs:
-# - `hooks`, a gate: builds lighthouse.exe from this commit and runs ci/windows-measure.sh (init
-#   plus the core hooks with Claude Code payloads). A failed row turns the job red. About two
-#   minutes, so it runs on every PR that can change what init writes or how a hook runs.
-# - `tests`, `tests-pwsh`, `tests-e2e`, a measurement: the Go tests and the e2e tests on Windows.
-#   Many are red there (#559), and they take over ten minutes, so they run after a merge to main
-#   and by hand, never on a PR. `tests` is five parallel shards (ci/go-shard.sh), the pwsh tests of
-#   the test gate and the e2e tests each have a job of their own. The jobs stay green.
-# - `summary` bundles the outcomes into the job summary, the artifacts hold the full output. A
-#   shard that timed out or was cancelled wrote no outcome: its row says `missing` (#731).
+# Lighthouse on native Windows, in Git Bash (#90). Three jobs, every one a gate on each PR that
+# touches the paths below and on a push to main:
+# - `hooks` builds lighthouse.exe from this commit and runs ci/windows-measure.sh (init plus the
+#   core hooks with Claude Code payloads). A failed row turns the job red.
+# - `tests-platform` runs ci/platform-tests.sh: only the Go tests whose result depends on the
+#   platform (starting processes on Windows, #779), the pwsh tests of the test gate included. The
+#   spike measured 3:23 wall clock for them. The git and cli logic is proven on Linux, so the whole
+#   suite (over ten minutes on Windows) does not run here.
+# - `tests-e2e` runs the e2e tests, which start the real binary.
 name: windows-measure
 
 on:
@@ -16,10 +15,11 @@ on:
     paths:
       - cmd/**
       - internal/**
-      - pack/core/**
-      - pack/powershell/**
+      - pack/**
+      - e2e/**
       - go.mod
       - go.sum
+      - ci/platform-tests.sh
       - ci/windows-measure.sh
       - .github/workflows/windows-measure.yml
   push:
@@ -31,11 +31,9 @@ on:
       - e2e/**
       - go.mod
       - go.sum
+      - ci/platform-tests.sh
       - ci/windows-measure.sh
-      - ci/go-shard.sh
-      - ci/measure-outcome.sh
       - .github/workflows/windows-measure.yml
-      - internal/commitgate/**
 
 permissions:
   contents: read
@@ -83,62 +81,7 @@ jobs:
             ${{ runner.temp }}/measure/steps
             ${{ runner.temp }}/measure/env.txt
 
-  tests:
-    if: github.event_name != 'pull_request'
-    runs-on: windows-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [cli, pusher, codelang-dispatch, lane-initcmd, rest]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # See the hooks job: the source checkout gets LF, as on the Linux release build.
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: git config --global --unset core.autocrlf
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # The e2e tests of pack/python run the default test command, `uv run pytest -q`.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: mkdir -p "$RUNNER_TEMP/measure"
-      # internal/cli alone takes over ten minutes on Windows; the default -timeout 10m ends it in a
-      # panic that hides its real failures (#559).
-      # What stops this step when go list or ci/go-shard.sh fails (unknown shard, a fixed package
-      # gone, an empty shard): `shell: bash` is `bash -e -o pipefail`, so the pipeline in `pkgs=$(...)`
-      # fails when either command does, and the `if !` branch exits 1 before go test runs without
-      # arguments. Both stderr streams are appended to the artifact file synchronously (no process
-      # substitution, so nothing is lost), and echoed to the log on failure.
-      - id: gotest
-        continue-on-error: true
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          out="$RUNNER_TEMP/measure/go-test-$SHARD.txt"
-          : > "$out"
-          if ! pkgs=$(go list ./... 2>>"$out" | ci/go-shard.sh "$SHARD" 2>>"$out"); then
-            cat "$out" >&2
-            exit 1
-          fi
-          go test -shuffle=on -timeout 20m $pkgs 2>&1 | tee -a "$out"
-      - if: always()
-        env:
-          OUTCOME: ${{ steps.gotest.outcome }}
-          SHARD: ${{ matrix.shard }}
-        run: echo "$OUTCOME" > "$RUNNER_TEMP/measure/go-test-$SHARD.outcome"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: windows-measure-tests-${{ matrix.shard }}
-          path: ${{ runner.temp }}/measure/
-
-  tests-pwsh:
-    if: github.event_name != 'pull_request'
+  tests-platform:
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -154,27 +97,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # The e2e tests of pack/python run the default test command, `uv run pytest -q`.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: mkdir -p "$RUNNER_TEMP/measure"
-      # The pwsh tests of the test gate (#495) run apart and verbose: a pass must be told from
-      # t.Skip("no pwsh"), and the rest of internal/commitgate is red on Windows (#559).
-      - id: gopwsh
-        continue-on-error: true
-        run: go test -v -count=1 -run 'TestPowerShell' ./internal/commitgate/ 2>&1 | tee "$RUNNER_TEMP/measure/go-pwsh.txt"
-      # The outcome file is what the summary reads; a job that never gets here has none (`missing`).
-      - if: always()
-        env:
-          OUTCOME: ${{ steps.gopwsh.outcome }}
-        run: echo "$OUTCOME" > "$RUNNER_TEMP/measure/go-pwsh.outcome"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: windows-measure-tests-pwsh
-          path: ${{ runner.temp }}/measure/
+      - run: ci/platform-tests.sh
 
   tests-e2e:
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -192,59 +117,4 @@ jobs:
           go-version-file: go.mod
       # The e2e tests of pack/python run the default test command, `uv run pytest -q`.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: mkdir -p "$RUNNER_TEMP/measure"
-      - id: goe2e
-        continue-on-error: true
-        run: go test -shuffle=on -tags e2e ./e2e/ -v 2>&1 | tee "$RUNNER_TEMP/measure/go-e2e.txt"
-      # The outcome file is what the summary reads; a job that never gets here has none (`missing`).
-      - if: always()
-        env:
-          OUTCOME: ${{ steps.goe2e.outcome }}
-        run: echo "$OUTCOME" > "$RUNNER_TEMP/measure/go-e2e.outcome"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: windows-measure-tests-e2e
-          path: ${{ runner.temp }}/measure/
-
-  # Runs after the three test jobs, also when one failed or was cancelled; a shard that wrote no
-  # outcome file is `missing` in its row. Checkout first: ci/measure-outcome.sh lives in the repo.
-  summary:
-    if: always() && github.event_name != 'pull_request'
-    needs: [tests, tests-pwsh, tests-e2e]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # continue-on-error: when every job was cancelled there is no artifact; the rows say `missing`.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
-        with:
-          pattern: windows-measure-tests-*
-          merge-multiple: true
-          path: measure
-      - name: Go tests in the summary
-        run: |
-          {
-            echo "## Go tests on native Windows, commit $GITHUB_SHA"
-            echo
-            echo "| Go tests | Outcome | Failed |"
-            echo "|---|---|---|"
-            for t in go-test-cli go-test-pusher go-test-codelang-dispatch go-test-lane-initcmd go-test-rest go-e2e; do
-              o=$(ci/measure-outcome.sh measure "$t")
-              # The default shell of this step is `bash -e`: no FAIL line (a green run) must not end the step, hence `|| true`.
-              f=$({ grep -E '^(--- FAIL|FAIL)' "measure/$t.txt" 2>/dev/null || true; } | head -8 | tr '\n' ' ' | tr '|' '/')
-              l=$t
-              case $t in go-test-*) l="go-test (${t#go-test-})";; esac
-              echo "| \`$l\` | $o | ${f:+\`$f\`} |"
-            done
-            # The pwsh tests count only when they ran and passed: no SKIP, at least one PASS.
-            p=$(grep -c -- '^--- PASS: TestPowerShell' measure/go-pwsh.txt 2>/dev/null || true)
-            s=$(grep -c -- '^--- SKIP: TestPowerShell' measure/go-pwsh.txt 2>/dev/null || true)
-            echo
-            echo "| pwsh test gate (#495) | Outcome | Passed | Skipped |"
-            echo "|---|---|---|---|"
-            echo "| \`go-pwsh\` | $(ci/measure-outcome.sh measure go-pwsh) | ${p:-0} | ${s:-0} |"
-          } >> "$GITHUB_STEP_SUMMARY"
+      - run: go test -shuffle=on -tags e2e ./e2e/

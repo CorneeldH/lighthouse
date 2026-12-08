@@ -697,39 +697,63 @@ func TestGitleaksPinMatchesCI(t *testing.T) {
 	}
 }
 
-// A production change that fails this test: windows-measure.yml loses its split (shard matrix drifting from
-// ci/go-shard.sh, pwsh or e2e back inside `tests`, a job running on a PR), or its summary stops running after a
-// failed or cancelled shard, so a shard that never finished is no longer reported.
-func TestWindowsMeasureTestsSplit(t *testing.T) {
-	want := shardNames(t)
-	if got := matrixShards(t, "windows-measure.yml", "tests"); !slices.Equal(got, want) {
-		t.Errorf("windows-measure.yml tests matrix = %q, ci/go-shard.sh --list = %q", got, want)
-	}
+// A production change that fails this test: windows-measure.yml gets another job than hooks, tests-platform and
+// tests-e2e, or one of them turns into a measurement again (continue-on-error, a pull_request skip, -race), or
+// tests-platform stops calling ci/platform-tests.sh or tests-e2e stops running the e2e tests with uv.
+func TestWindowsGate(t *testing.T) {
 	all := jobs(stripComments(read(t, ".github", "workflows", "windows-measure.yml")))
-	for _, name := range []string{"tests", "tests-pwsh", "tests-e2e", "summary"} {
-		if _, ok := all[name]; !ok {
-			t.Fatalf("windows-measure.yml has no job %q", name)
+	names := make([]string, 0, len(all))
+	for name := range all {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if want := []string{"hooks", "tests-e2e", "tests-platform"}; !slices.Equal(names, want) {
+		t.Fatalf("windows-measure.yml jobs = %q, want %q", names, want)
+	}
+	for name, body := range all {
+		assertNotContains(t, "job "+name, body, "continue-on-error", "if: github.event_name != 'pull_request'", "-race")
+	}
+	assertContains(t, "job tests-platform", all["tests-platform"], "run: ci/platform-tests.sh", "shell: bash")
+	assertContains(t, "job tests-e2e", all["tests-e2e"], "go test -shuffle=on -tags e2e ./e2e/", "astral-sh/setup-uv@")
+}
+
+// pathsUnder returns the entries of `paths:` under one trigger of an `on:` block.
+func pathsUnder(t *testing.T, block, trigger string) []string {
+	t.Helper()
+	_, rest, found := strings.Cut(block, "\n  "+trigger+":\n")
+	if !found {
+		t.Fatalf("on: block has no %s trigger", trigger)
+	}
+	var out []string
+	for _, line := range strings.Split(rest, "\n") {
+		if !strings.HasPrefix(line, "    ") {
+			break // the next trigger ends this one
+		}
+		if p, ok := strings.CutPrefix(line, "      - "); ok {
+			out = append(out, p)
 		}
 	}
-	for _, name := range []string{"tests", "tests-pwsh", "tests-e2e"} {
-		assertContains(t, "job "+name, all[name], "if: github.event_name != 'pull_request'")
+	return out
+}
+
+// A production change that fails this test: a platform path (code, pack, e2e, go.mod) or the gate's own scripts
+// and workflow drop out of the pull_request or push paths of windows-measure.yml, so a change that can break
+// Windows merges without the gate, or a script the gate no longer uses keeps triggering it.
+func TestWindowsGateTriggers(t *testing.T) {
+	block := onBlock(t, stripComments(read(t, ".github", "workflows", "windows-measure.yml")))
+	for _, trigger := range []string{"pull_request", "push"} {
+		got := pathsUnder(t, block, trigger)
+		for _, want := range []string{"cmd/**", "internal/**", "pack/**", "e2e/**", "go.mod", "go.sum", "ci/platform-tests.sh", "ci/windows-measure.sh", ".github/workflows/windows-measure.yml"} {
+			if !slices.Contains(got, want) {
+				t.Errorf("windows-measure.yml %s paths = %q, missing %q", trigger, got, want)
+			}
+		}
+		for _, gone := range []string{"ci/go-shard.sh", "ci/measure-outcome.sh"} {
+			if slices.Contains(got, gone) {
+				t.Errorf("windows-measure.yml %s paths still name %q", trigger, gone)
+			}
+		}
 	}
-	tests, pwsh, e2e, summary := all["tests"], all["tests-pwsh"], all["tests-e2e"], all["summary"]
-	assertNotContains(t, "job tests", tests, "-tags e2e", "TestPowerShell")
-	assertContains(t, "job tests-pwsh", pwsh, "TestPowerShell")
-	assertNotContains(t, "job tests-pwsh", pwsh, "-tags e2e")
-	assertContains(t, "job tests-e2e", e2e, "-tags e2e")
-	assertNotContains(t, "job tests-e2e", e2e, "TestPowerShell")
-	assertContains(t, "job summary", summary, "needs: [tests, tests-pwsh, tests-e2e]", "pattern: windows-measure-tests-*")
-	assertContains(t, "job summary", summary, "if: always() && github.event_name != 'pull_request'")
-	assertMatches(t, "summary download step", summary, `(?s)actions/download-artifact@[^\n]*\n\s+continue-on-error: true\n`)
-	checkout := strings.Index(summary, "actions/checkout@")
-	download := strings.Index(summary, "actions/download-artifact@")
-	if checkout < 0 || download < 0 || checkout > download {
-		t.Errorf("job summary must check out (%d) before it downloads (%d), so ci/measure-outcome.sh exists", checkout, download)
-	}
-	// The shard step reads its packages from the script; `shell: bash` (-e) stops the step on its status.
-	assertContains(t, "job tests", tests, "shell: bash", `if ! pkgs=$(go list ./... 2>>"$out" | ci/go-shard.sh "$SHARD" 2>>"$out"); then`, "SHARD: ${{ matrix.shard }}")
 }
 
 func assertNotContains(t *testing.T, what, text string, needles ...string) {
