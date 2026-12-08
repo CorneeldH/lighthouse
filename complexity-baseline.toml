@@ -2,7 +2,7 @@
 # Per language: the number of functions above the counter threshold.
 
 [go]
-cyclomatic_over_10 = 980
+cyclomatic_over_10 = 979
 cognitive_over_15 = 561
 
 [node]

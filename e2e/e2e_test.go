@@ -182,7 +182,7 @@ func runHook(t *testing.T, bin, repo, command, bashCmd string) (int, string) {
 		"cwd":        repo,
 		"tool_input": map[string]string{"command": bashCmd},
 	})
-	cmd := exec.Command("bash", "-c", command)
+	cmd := bashC(command)
 	cmd.Dir = repo
 	cmd.Env = append(hookEnv(bin), "CLAUDE_PROJECT_DIR="+repo)
 	cmd.Stdin = bytes.NewReader(payload)
@@ -293,7 +293,7 @@ func runGateEvent(t *testing.T, bin, repo, command, event string) (int, string, 
 		"cwd":             repo,
 		"tool_input":      map[string]string{"command": "git commit -m x"},
 	})
-	cmd := exec.Command("bash", "-c", command)
+	cmd := bashC(command)
 	cmd.Dir = repo
 	cmd.Env = append(hookEnv(bin), "CLAUDE_PROJECT_DIR="+repo,
 		"LIGHTHOUSE_HOST_TOML="+filepath.Join(filepath.Dir(repo), "host.toml"),

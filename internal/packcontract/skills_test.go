@@ -17,7 +17,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/config"
 )
 
-var forgeSections = []string{"board", "blockers", "sub-issues", "sluitwoorden", "proxy", "close-issue", "ci", "workflows"}
+var forgeSections = []string{"board", "blockers", "sub-issues", "sluitwoorden", "proxy", "close-issue", "ci", "merge", "workflows"}
 
 var forgeKindRe = regexp.MustCompile(`lighthouse config forge\.kind\b`)
 

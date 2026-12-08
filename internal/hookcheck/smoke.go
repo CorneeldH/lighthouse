@@ -15,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/deadline"
 	"github.com/CorneeldH/lighthouse/internal/packs"
+	"github.com/CorneeldH/lighthouse/internal/shellcmd"
 )
 
 const (
@@ -96,7 +97,7 @@ func runHook(shell string, reg registration, root string, childEnv []string, dat
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, shell, "-c", reg.Command)
+	cmd := shellcmd.Command(ctx, shell, reg.Command)
 	cmd.Dir = root
 	cmd.Env = childEnv
 	cmd.Stdin = bytes.NewReader(data)

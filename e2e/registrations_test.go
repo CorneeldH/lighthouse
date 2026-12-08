@@ -155,7 +155,7 @@ func TestBlockingBashRegistrationsBlockWithoutLighthouse(t *testing.T) {
 		if r.event != "PreToolUse" || r.matcher != "Bash" {
 			continue
 		}
-		cmd := exec.Command("bash", "-c", r.command)
+		cmd := bashC(r.command)
 		cmd.Dir = repo
 		cmd.Env = env
 		cmd.Stdin = strings.NewReader(payload)
@@ -314,7 +314,7 @@ func runRegistration(t *testing.T, bin string, r registration, payload map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", "-c", r.command)
+	cmd := bashC(r.command)
 	cmd.Dir = worktree
 	cmd.Env = append(hookEnv(bin), "CLAUDE_PROJECT_DIR="+project,
 		"LIGHTHOUSE_HOST_TOML="+filepath.Join(state, "no-host.toml"),
