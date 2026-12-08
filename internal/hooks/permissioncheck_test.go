@@ -333,3 +333,18 @@ func TestPermissionWriteIntoAMissingDirectoryIsMissing(t *testing.T) {
 		t.Errorf("note %v, want missing true", m)
 	}
 }
+
+// An MCP tool may carry a path that is not local (#759 review): its prompt still needs an allow
+// rule, so only the built-in file tools can have a missing path.
+func TestPermissionMCPToolIsNeverMissing(t *testing.T) {
+	state := permEnv(t)
+	dir := t.TempDir()
+	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+		toolUse("mcp__docs__fetch", map[string]any{"path": "/remote/only/x"}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, dir, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+		t.Fatalf("%+v", res)
+	}
+	if m := readNote(t, state); m["missing"] != nil {
+		t.Errorf("note %v, want no missing field for an MCP tool", m)
+	}
+}

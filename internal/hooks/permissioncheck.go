@@ -103,11 +103,17 @@ func notePermission(target, worktree string, raw []byte, now time.Time) error {
 	})
 }
 
+// fileTools are the built-in tools whose path is local. Any other tool (Bash, an MCP tool with a
+// path of its own) never has a missing path: its prompt needs the allow rule.
+var fileTools = map[string]bool{
+	"Read": true, "Edit": true, "MultiEdit": true, "Write": true, "NotebookEdit": true, "Glob": true, "Grep": true,
+}
+
 // missingPath reports whether the path a file tool asked for does not exist, here and now: an
-// allow rule does not help then. A Write makes its file, so for it only the directory counts. A
-// Bash command has no path, and an error other than "does not exist" says nothing: not missing.
+// allow rule does not help then. A Write makes its file, so for it only the directory counts. An
+// error other than "does not exist" says nothing: not missing.
 func missingPath(tool, path, base string) bool {
-	if tool == "Bash" || path == "" {
+	if !fileTools[tool] || path == "" {
 		return false
 	}
 	if !filepath.IsAbs(path) {
