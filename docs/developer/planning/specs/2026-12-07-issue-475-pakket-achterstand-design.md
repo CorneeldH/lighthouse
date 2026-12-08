@@ -151,9 +151,9 @@ noemt:
   doelversie (stap 1) ze niet breekt:
   - `.lighthouse/manifest.toml` staat op een hogere minor dan de `from` in de machineregel (dat
     blijft waar als de binary na de merge verder gaat);
-  - `lighthouse init --upgrade` met het token verborgen gaf op de PR-head `No changes.` (het
-    bewijs van de run staat in de Evidence-tabel; een latere binary kan bij de closecheck wel een
-    diff geven, zie *Aan de bouwer*);
+  - (geen criterium voor `No changes.`: dat hangt van de binary van het moment af en is bij de
+    closecheck niet herhaalbaar. De run controleert het in stap 6 en meldt het in de PR-body; het
+    acceptatiecriterium blijft het manifest.) *(own choice after spec review, r2-f1)*
   - de testgate is groen (of is niet ingesteld, en dat staat in de PR);
   - `lighthouse check-instructions` is groen;
 - de drie machineregels.
@@ -237,6 +237,3 @@ moeten een test rood maken.
 - De naam van het tijdbestand en de helper voor `major.minor`.
 - De exacte Nederlandse en Engelse teksten van titel en body.
 - Of de stap het fetchen deelt met een bestaande fetch in de tick.
-- Een latere binary kan bij de closecheck van `Refs`-PR (`close-issue` B2a, die de Evidence-tabel
-  opnieuw draait) een diff geven in `init --upgrade`; kies in het plan hoe dat criterium dan
-  bewezen blijft (bv. de PR-head-run als bewijs). *(deferred, A-f3 deel 2)*
