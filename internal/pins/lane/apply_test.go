@@ -70,12 +70,16 @@ func find(t *testing.T, a Applier, key string) []forge.Item {
 type titleForge struct {
 	forge.Forge
 	titles     []string
+	failTitle  bool
 	failClose  bool
 	closeCalls []string
 }
 
 func (f *titleForge) UpdatePRTitle(ctx context.Context, n int, title string) error {
 	f.titles = append(f.titles, title)
+	if f.failTitle {
+		return errors.New("title failed")
+	}
 	return f.Forge.UpdatePRTitle(ctx, n, title)
 }
 
@@ -177,6 +181,32 @@ func TestApplyUpdatesPRTitle(t *testing.T) {
 	}
 	if len(tf.titles) != 0 {
 		t.Errorf("UpdatePRTitle called for an equal title: %q", tf.titles)
+	}
+}
+
+func TestApplyFailedTitleLeavesBodyForRetry(t *testing.T) {
+	_, f := newFake(t)
+	tf := &titleForge{Forge: f}
+	a := Applier{F: tf}
+	if err := run(t, a, testKey, Outcome{Kind: KindPR, Target: "1", Measurable: true}, content(testKey, KindPR, "1")); err != nil {
+		t.Fatal(err)
+	}
+	old := find(t, a, testKey)[0]
+	tf.failTitle = true
+	out := Outcome{Kind: KindPR, Target: "2", Measurable: true}
+	if err := run(t, a, testKey, out, content(testKey, KindPR, "2")); err == nil {
+		t.Fatal("want the title failure reported")
+	}
+	// The marker still names the old target, so the next run plans the Update again.
+	if got := find(t, a, testKey)[0]; got.Body != old.Body {
+		t.Errorf("body written after a failed title:\n%s", got.Body)
+	}
+	tf.failTitle = false
+	if err := run(t, a, testKey, out, content(testKey, KindPR, "2")); err != nil {
+		t.Fatal(err)
+	}
+	if got := find(t, a, testKey)[0]; got.Title != content(testKey, KindPR, "2").Title {
+		t.Errorf("title = %q after the retry", got.Title)
 	}
 }
 

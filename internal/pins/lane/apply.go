@@ -95,21 +95,18 @@ func (a Applier) create(ctx context.Context, act Action, c ItemContent) (forge.I
 }
 
 // update rewrites the body and, for a PR with a rendered title that differs from the forge's,
-// the title. A failed title does not keep the body from being written.
+// the title first. A failed title leaves the body (and so the marker's target) untouched, so the
+// next run plans the Update again instead of keeping a stale title for good.
 func (a Applier) update(ctx context.Context, act Action, c ItemContent) error {
 	if !act.Item.IsPR {
 		return a.F.UpdateIssueBody(ctx, act.Item.Number, c.Body)
 	}
-	var errs []error
 	if c.Title != "" && c.Title != act.Item.Title {
 		if err := a.F.UpdatePRTitle(ctx, act.Item.Number, c.Title); err != nil {
-			errs = append(errs, err)
+			return err
 		}
 	}
-	if err := a.F.UpdatePRBody(ctx, act.Item.Number, c.Body); err != nil {
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
+	return a.F.UpdatePRBody(ctx, act.Item.Number, c.Body)
 }
 
 // closeByLane writes LaneClosedMarker into the body first, because FindByMarker and Decide only
