@@ -446,3 +446,68 @@ func TestRunUnknownLangIsUnchecked(t *testing.T) {
 		t.Errorf("exit %d, stderr %q; want 3", code, errb)
 	}
 }
+
+func TestRunRequireTightDropIsRed(t *testing.T) {
+	o := goOnly(cognitiveScores(2))
+	o.RequireTight = true
+	code, out, _ := judge(t, rootWith(t, goBaseline), o, Run)
+	want := "go.cognitive_over_15 dropped from 3 to 2: run lighthouse complexity tighten"
+	if code != 1 || !hasLine(out, want) {
+		t.Errorf("exit %d, stdout %q; want 1 with %q", code, out, want)
+	}
+}
+
+func TestRunRequireTightEqualIsGreen(t *testing.T) {
+	o := goOnly(cognitiveScores(3))
+	o.RequireTight = true
+	if code, out, _ := judge(t, rootWith(t, goBaseline), o, Run); code != 0 || strings.Contains(out, "dropped") {
+		t.Errorf("exit %d, stdout %q; want 0 without a drop line", code, out)
+	}
+}
+
+func TestRunRequireTightUnmeasuredAxisIsNoDrop(t *testing.T) {
+	o := goOnly(nil, UncheckedError{Lang: LangGo, Axis: Cognitive, Reason: "no plugin"})
+	o.RequireTight = true
+	root := rootWith(t, "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 5\n")
+	code, out, _ := judge(t, root, o, Run)
+	if code != 3 || strings.Contains(out, "go.cognitive_over_15") {
+		t.Errorf("exit %d, stdout %q; want 3 without a line for the unmeasured axis", code, out)
+	}
+}
+
+func TestRunRequireTightUncheckedOnlyStaysThree(t *testing.T) {
+	o := goOnly(nil, UncheckedError{Lang: LangGo, Reason: "boom"})
+	o.RequireTight = true
+	code, out, _ := judge(t, rootWith(t, goBaseline), o, Run)
+	if code != 3 || strings.Contains(out, "dropped") {
+		t.Errorf("exit %d, stdout %q; want 3 without a drop line", code, out)
+	}
+}
+
+func TestRunRequireTightDropWinsOverUncheckedLang(t *testing.T) {
+	o := Options{
+		Langs: []Lang{LangGo, LangNode},
+		Measure: map[Lang]measureFunc{
+			LangGo:   fixed(cognitiveScores(2)),
+			LangNode: fixed(nil, UncheckedError{Lang: LangNode, Reason: "no node_modules"}),
+		},
+		RequireTight: true,
+	}
+	root := rootWith(t, goBaseline+"[node]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 0\n")
+	code, out, errb := judge(t, root, o, Run)
+	want := "go.cognitive_over_15 dropped from 3 to 2: run lighthouse complexity tighten"
+	if code != 1 || !hasLine(out, want) || !strings.Contains(errb, "complexity: COULD NOT CHECK — node") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 1 with the drop and COULD NOT CHECK node", code, out, errb)
+	}
+}
+
+func TestRunRequireTightNoSectionIsGreen(t *testing.T) {
+	o := goOnly(nil)
+	o.RequireTight = true
+	root := rootWith(t, "[node]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 0\n")
+	code, out, _ := judge(t, root, o, Run)
+	want := "no baseline for go: run lighthouse complexity tighten --init"
+	if code != 0 || !hasLine(out, want) {
+		t.Errorf("exit %d, stdout %q; want 0 with %q", code, out, want)
+	}
+}

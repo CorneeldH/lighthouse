@@ -120,3 +120,26 @@ func TestComplexityTightenInitFlag(t *testing.T) {
 		t.Errorf("baseline not written: %v", err)
 	}
 }
+
+func TestComplexityCheckRequireTight(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{
+		"complexity-baseline.toml": "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 1\n",
+	})
+	if code, out, errOut := execComplexity(t, fakeGoMeasure(nil, nil), "check", "--lang", "go"); code != 0 {
+		t.Errorf("without the flag: code=%d stdout=%q stderr=%q; want 0", code, out, errOut)
+	}
+	code, out, errOut := execComplexity(t, fakeGoMeasure(nil, nil), "check", "--lang", "go", "--require-tight")
+	if code != 1 || !strings.Contains(out, "go.cognitive_over_15 dropped from 1 to 0") {
+		t.Errorf("with the flag: code=%d stdout=%q stderr=%q; want 1 with the drop line", code, out, errOut)
+	}
+}
+
+func TestComplexityRequireTightOnlyOnCheck(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{})
+	for _, sub := range []string{"show", "tighten"} {
+		code, _, errOut := execComplexity(t, fakeGoMeasure(nil, nil), sub, "--require-tight")
+		if code != 3 || !strings.Contains(errOut, "unknown flag: --require-tight") {
+			t.Errorf("%s: code=%d stderr=%q; want 3 with an unknown flag", sub, code, errOut)
+		}
+	}
+}
