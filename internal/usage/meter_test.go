@@ -614,7 +614,7 @@ func TestRefreshBusyKeepsFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	if got, err := m.Refresh(false); err != nil || got != Busy {
 		t.Fatalf("Refresh = %q, %v; want busy", got, err)
 	}
