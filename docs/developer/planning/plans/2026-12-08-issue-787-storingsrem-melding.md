@@ -39,6 +39,7 @@
 **Files:**
 - Modify: `internal/hostconfig/hostconfig.go` (struct `Dispatch` ~r.50, `DefaultDispatch` ~r.165, `rawDispatch` ~r.186, `loadDurations` ~r.321)
 - Test: `internal/hostconfig/hostconfig_test.go` (of het bestaande testbestand met de `max_wait`-tests)
+- Modify: bestaande verwachte `Dispatch`-literals die met de 30m-default rood worden: `TestLoadDispatchDefaults` en `TestLoadDispatchEverySection` (`hostconfig_test.go` ~r.48-67) en `internal/hostconfig/order_test.go` (~r.128-150: literal plus `loadOrder()` ~r.32 met `fault_alert_after`)
 
 **Interfaces:**
 - Produces: `Dispatch.FaultAlertAfter time.Duration`; `DefaultDispatch().FaultAlertAfter == 30*time.Minute`.
@@ -57,7 +58,8 @@
 - Create: `internal/store/migrations/0023_brake_faults.sql` (SQL uit spec §5.3, letterlijk)
 - Create: `internal/brakefaults/brakefaults.go`
 - Test: `internal/brakefaults/brakefaults_test.go`
-- Check: `internal/store/migrate_test.go` (hard getal of versie; pas aan)
+- Modify: `internal/store/migrate_test.go` (versie 23, `brake_faults` in de tabellijst) en `internal/cli/tick_test.go` ~r.246 (`user_version` 22 → 23)
+- `internal/brakefaults/brakefaults.go` begint met een `// Package brakefaults …`-pakketcommentaar (`architecture check` eist het)
 
 **Interfaces:**
 - Produces (package `brakefaults`):
@@ -97,13 +99,13 @@
   - `TestVisibleRecovered`: hersteld boven drempel → zichtbaar tot `MarkSeen`; hersteld onder drempel → nooit zichtbaar; lege uitkomst is `[]Fault{}` (niet `nil`).
   - `TestVisibleOrderAndNames`: open vóór hersteld, hersteld nieuwste `ended_at` eerst; `NodeName` uit `names`, met id als terugval.
   - `TestVisibleStale`: `now - checked_at` = 15m → `Stale`; 14m59s → niet.
-  - `TestVisibleThresholdChange`: rij geschreven bij drempel 30m, gelezen met 5m en 4 min oud → zichtbaar.
+  - `TestVisibleThresholdChange`: open rij van 10 min oud, geschreven bij drempel 30m (dus nog onzichtbaar), gelezen met drempel 5m → zichtbaar; 4 min oude rij met drempel 5m → niet zichtbaar (grens `>=`).
   - `TestMarkSeenRecovered`: zet `seen_at`, rij verdwijnt uit `Visible`; tweede aanroep → `ErrUnknown`.
   - `TestMarkSeenOpenNotStale`: `ErrStillOpen`, rij ongewijzigd. `TestMarkSeenUnknown`: id 999 → `ErrUnknown`.
   - `TestMarkSeenStaleThenReopen`: open `Stale` rij → `ended_at == checked_at`, `seen_at == now`; daarna `Record` met dezelfde storing → nieuwe rij met nieuwe `started_at`, geen fout van de unieke index.
 - [ ] **Step 2: Run** `go test ./internal/brakefaults` — verwacht FAIL (pakket bestaat niet).
 - [ ] **Step 3: Implementeer** migratie en pakket. `Record` in één transactie, per regel van spec §5.4; opruimen als laatste stap met de `threshold`. `MarkSeen` als één `UPDATE … WHERE id = ? AND seen_at IS NULL AND (ended_at IS NOT NULL OR checked_at <= <now-15m>)` met `ended_at = COALESCE(ended_at, checked_at)`; bij 0 geraakte rijen een tweede `SELECT` om `ErrStillOpen` van `ErrUnknown` te scheiden. Tijden als `now.UTC().Format(time.RFC3339)`.
-- [ ] **Step 4: Run** `go test ./internal/brakefaults ./internal/store` — verwacht PASS.
+- [ ] **Step 4: Run** `go test ./internal/brakefaults ./internal/store ./internal/cli -run 'TestTick|TestMigrate|Brake'` — verwacht PASS.
 - [ ] **Step 5: Commit** `feat(brakefaults): storingsperiodes van de rem vastleggen en tonen (#787)`.
 
 ---
@@ -127,7 +129,7 @@
   ```
   `Detect` leest elk veld apart (usage-storing sluit memory niet uit); de markers-reden is `"markers not readable: " + nodeReasons[id]`, de usage-reden is `b.UsageClosed()`.
 
-- [ ] **Step 1: Schrijf de falende tests.** `detect_test.go`: `TestDetectUsage` (reden gelijk aan `b.UsageClosed()`, niet aan een vaste string), `TestDetectMemory`, `TestDetectMemoryWhileUsageClosed` (beide aanwezig), `TestDetectMarkersPerNode` (twee nodes `Unmeasured`, één niet), `TestDetectRealLimitsNothing` (sessie-pct boven grens, `MemAvailableGiB` onder minimum, volle slots → leeg). `tick_brakefaults_test.go` (opzet van `tick_scheduled_test.go`): `TestTickRecordsUsageFault` (meter faalt → rij `usage` in `lighthouse.db`), `TestTickRecoveryClosesRow` (tweede tick met werkende meter → `ended_at`), `TestTickRecordErrorIsRed` (database-schrijffout of vooraf verwijderde tabel → één regel op errOut, `errSilent`, de rest van de tick draait nog), `TestRunDoesNotRecord` (`lighthouse run` laat `brake_faults` leeg bij een storing).
+- [ ] **Step 1: Schrijf de falende tests.** `detect_test.go`: `TestDetectUsage` (reden gelijk aan `b.UsageClosed()`, niet aan een vaste string), `TestDetectMemory`, `TestDetectMemoryWhileUsageClosed` (beide aanwezig), `TestDetectMarkersPerNode` (twee nodes `Unmeasured`, één niet), `TestDetectRealLimitsNothing` (sessie-pct boven grens, `MemAvailableGiB` onder minimum, volle slots → leeg). `TestReadHostFactsNodeFaults` (`brake_test.go`-opzet voor een onleesbare node: `facts.NodeFaults[id]` is de exacte `oneLine(fout)`), en `TestTickRecordsMarkersReason` (onleesbare node → opgeslagen `reason` is `markers not readable: <fout>` in `brake_faults`). `tick_brakefaults_test.go` (opzet van `tick_scheduled_test.go`): `TestTickRecordsUsageFault` (meter faalt → rij `usage` in `lighthouse.db`), `TestTickRecoveryClosesRow` (tweede tick met werkende meter → `ended_at`), `TestTickRecordErrorIsRed` (database-schrijffout of vooraf verwijderde tabel → één regel op errOut, `errSilent`, de rest van de tick draait nog), `TestRunDoesNotRecord` (`lighthouse run` laat `brake_faults` leeg bij een storing).
 - [ ] **Step 2: Run** `go test ./internal/brakefaults ./internal/cli -run 'Detect|TickRecords|TickRecovery|TickRecordError|RunDoesNotRecord'` — verwacht FAIL.
 - [ ] **Step 3: Implementeer** `Detect`; vul `hostFacts.NodeFaults` in `readHostFacts` uit `unread` (waar nu de errOut-regel staat); roep na `readHostFacts` in `tick()` `brakefaults.Record(ctx, st.DB, brakefaults.Detect(facts.Brake, facts.NodeFaults), nodeIDs, cfg.FaultAlertAfter, env.now())` aan, met `nodeIDs` uit `facts.Brake.Nodes`. Bij een fout: één regel op errOut, een `failed`-vlag die aan het eind `errSilent` geeft zoals `planFailed`, geen vroege return.
 - [ ] **Step 4: Run** `go test ./internal/brakefaults ./internal/cli` — verwacht PASS.
@@ -182,10 +184,10 @@ Uitvoer (Engels, letterlijk uit spec §5.7):
   ```
   `registerBrake` volgt `registerScheduled` (`internal/server/scheduled.go`); de POST gebruikt dezelfde `Resolve` met `jsonSameOrigin`. `nil` in beide Deps-velden laat de endpoints weg.
 
-- [ ] **Step 1: Schrijf de falende tests** (stijl `internal/server/scheduled_test.go`): `TestBrakeFaultsGet` (lijst, `[]` bij leeg), `TestBrakeSeenOK` (antwoord is de nieuwe lijst), `TestBrakeSeenRefusals` (415 bij niet-JSON, 403 bij vreemde `Origin`, 422 bij `ErrStillOpen` en `ErrUnknown`, 4xx bij ontbrekende `id`/`id: 0`, 500 bij een andere fout; de mark-functie wordt bij de weringen niet aangeroepen), `TestBrakeEndpointsAbsentWithoutDeps`. In `serve_test.go`: `TestServeBrakeFaultsUsesConfigThreshold` (drempel uit de geladen `[dispatch]`).
+- [ ] **Step 1: Schrijf de falende tests** (stijl `internal/server/scheduled_test.go`): `TestBrakeFaultsGet` (lijst, `[]` bij leeg), `TestBrakeSeenOK` (antwoord is de nieuwe lijst), `TestBrakeSeenRefusals` (415 bij niet-JSON, 403 bij vreemde `Origin`, 422 bij `ErrStillOpen` en `ErrUnknown`, 4xx bij ontbrekende `id`/`id: 0`, 500 bij een andere fout; de mark-functie wordt bij de weringen niet aangeroepen), `TestBrakeEndpointsAbsentWithoutDeps`. In `serve_test.go`: `TestServeBrakeFaultsUsesConfigThreshold` (via `newServeCommand` met een `host.toml` met eigen `fault_alert_after`; de drempel komt als extra parameter van `serve(...)` of veld van `RunsMeta`, kies één en noem het in de commit) en `TestServeBrakeSeenMarksRow` (zoals `serve_test.go` ~r.1275-1297: echte rij in SQLite, POST `/api/brake/seen`, antwoord is de lege lijst, `seen_at` gezet in de database).
 - [ ] **Step 2: Run** `go test ./internal/server ./internal/cli -run 'Brake'` — verwacht FAIL.
 - [ ] **Step 3: Implementeer** server en serve-bedrading; serve geeft de drempel (opstart-waarde) en `nodeNames(cfg)` mee.
-- [ ] **Step 4: Regenereer** `go test ./internal/server -run TestOpenAPISnapshot -update`, dan `cd web && npm run gen`. Draai daarna `go test ./internal/server` — verwacht PASS.
+- [ ] **Step 4: Regenereer** `go test ./internal/server -run TestOpenAPISnapshot -update`, dan `cd web && npm ci && npm run gen` (`web/node_modules` ontbreekt in een verse worktree; `orval` komt uit de gelockte dependencies). Draai daarna `go test ./internal/server` — verwacht PASS.
 - [ ] **Step 5: Commit** `feat(server): GET/POST brake faults (#787)`.
 
 ---
@@ -194,7 +196,7 @@ Uitvoer (Engels, letterlijk uit spec §5.7):
 
 **Files:**
 - Create: `web/src/components/BrakeFaults.tsx`
-- Modify: `web/src/lib/api.ts` (`fetchBrakeFaults`, `markBrakeFaultSeen`, naast r.93-103), `web/src/lib/queries.ts` (`useBrakeFaults`, `useMarkBrakeFaultSeen`, naast r.70-85), `web/src/components/ControllerSection.tsx` (bovenaan het blok, vóór `ScheduledFailures`; check `App.tsx` r.33 voor de huidige plek)
+- Modify: `web/src/lib/api.ts` (`fetchBrakeFaults`, `markBrakeFaultSeen`, naast r.93-103), `web/src/lib/queries.ts` (`useBrakeFaults`, `useMarkBrakeFaultSeen`, naast r.70-85), `web/src/components/ControllerSection.tsx` (het blok rendert `{children}`; de kinderen staan in `web/src/App.tsx` r.24-34 met `ScheduledFailures` als laatste: zet `<BrakeFaults />` als eerste kind in `App.tsx` vóór `<Summary />`, spec §5.8 *bovenaan het blok*; neem `App.tsx` mee in Files)
 - Test: `web/src/components/BrakeFaults.test.tsx`
 
 **Interfaces:**
@@ -219,9 +221,9 @@ Rijen (Engels): open: `<brake>[ on <node_name>] closed since <started_at> (<duur
 - Create: `changelog.d/<naam>.md` (formaat: front matter `type: added`, daarna één Engelse zin zoals de bestaande fragmenten)
 
 - [ ] **Step 1: Schrijf `docs/tick.md`**: welke storingen een melding geven (§5.1-tabel), de drempel en dat serve na een wijziging herstart, open versus hersteld, dat alleen markeren een melding weghaalt (`lighthouse brake seen <id>` en de knop *Mark seen*), dat een open periode alleen te markeren is als de tick stilviel (15 minuten), en de waarschuwing dat een oudere binary `dispatch.fault_alert_after: unknown key` geeft (zoals bij `transcript_url`).
-- [ ] **Step 2: Architectuurdocs**: voeg `internal/brakefaults` toe aan `packages:` van `dispatcher.md`, regenereer de tabel met `go run ./cmd/lighthouse architecture` (zie `docs/architecture/README.md` voor de exacte vorm) en pas `server.md` aan.
+- [ ] **Step 2: Architectuurdocs**: voeg `internal/brakefaults` toe aan `packages:` van `dispatcher.md`, regenereer de tabel met `go run ./cmd/lighthouse architecture generate` en pas `server.md` aan.
 - [ ] **Step 3: Changelog-fragment** `type: added`.
-- [ ] **Step 4: Verifieer** `go run ./cmd/lighthouse architecture --check` (of het commando uit de README), de md-link-check en `go test ./... ` voor de docs-/architectuurtests — verwacht PASS.
+- [ ] **Step 4: Verifieer** `go run ./cmd/lighthouse architecture check`, de md-link-check en `go test ./... ` voor de docs-/architectuurtests — verwacht PASS.
 - [ ] **Step 5: Commit** `docs(tick): melding bij een storingsrem die lang dicht blijft (#787)`.
 
 ---
