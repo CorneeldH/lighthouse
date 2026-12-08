@@ -114,32 +114,44 @@ func TestGoComplexityWorkflowMeasuresGo(t *testing.T) {
 	}
 }
 
+// eachComplexityWorkflow runs check as a subtest per workflow of the table, on the filled workflow.
+func eachComplexityWorkflow(t *testing.T, check func(t *testing.T, w complexityWorkflow, lane complexityLane)) {
+	t.Helper()
+	for _, w := range complexityWorkflows {
+		t.Run(w.name, func(t *testing.T) { check(t, w, complexityFilled(t, w.file)) })
+	}
+}
+
 // Classification: fails when a trigger, the runner or the timeout of a complexity workflow goes.
 func TestComplexityWorkflowsTrigger(t *testing.T) {
-	for _, w := range complexityWorkflows {
-		t.Run(w.name, func(t *testing.T) {
-			lane := complexityFilled(t, w.file)
-			for _, ev := range []string{"pull_request", "push"} {
-				if _, ok := lane.On[ev]; !ok {
-					t.Errorf("no %s trigger in %v", ev, lane.On)
-				}
+	eachComplexityWorkflow(t, func(t *testing.T, w complexityWorkflow, lane complexityLane) {
+		for _, ev := range []string{"pull_request", "push"} {
+			if _, ok := lane.On[ev]; !ok {
+				t.Errorf("no %s trigger in %v", ev, lane.On)
 			}
-			job := lane.Jobs["complexity"]
-			if job.RunsOn != "ubuntu-latest" || job.TimeoutMinutes != w.timeout {
-				t.Errorf("runs-on %q, timeout %d, want %d", job.RunsOn, job.TimeoutMinutes, w.timeout)
-			}
-			if got := fmt.Sprint(lane.On["push"]); got != "map[branches:[main]]" {
-				t.Errorf("push trigger %s, want branches [main]", got)
-			}
-			if w.name == "go" {
-				if got := complexityStepNamed(t, lane, "Set up Go").If; got != "steps.lighthouse.outputs.build == 'true'" {
-					t.Errorf("Set up Go if %q", got)
-				}
-			}
-			if leftoverPlaceholder.MatchString(lane.raw) {
-				t.Errorf("a placeholder stays")
-			}
-		})
+		}
+		job := lane.Jobs["complexity"]
+		if job.RunsOn != "ubuntu-latest" || job.TimeoutMinutes != w.timeout {
+			t.Errorf("runs-on %q, timeout %d, want %d", job.RunsOn, job.TimeoutMinutes, w.timeout)
+		}
+		if got := fmt.Sprint(lane.On["push"]); got != "map[branches:[main]]" {
+			t.Errorf("push trigger %s, want branches [main]", got)
+		}
+		checkGoSetupCondition(t, w, lane)
+		if leftoverPlaceholder.MatchString(lane.raw) {
+			t.Errorf("a placeholder stays")
+		}
+	})
+}
+
+// checkGoSetupCondition asserts that the Go workflow keeps `Set up Go` behind the build output.
+func checkGoSetupCondition(t *testing.T, w complexityWorkflow, lane complexityLane) {
+	t.Helper()
+	if w.name != "go" {
+		return
+	}
+	if got := complexityStepNamed(t, lane, "Set up Go").If; got != "steps.lighthouse.outputs.build == 'true'" {
+		t.Errorf("Set up Go if %q", got)
 	}
 }
 
@@ -147,27 +159,24 @@ func TestComplexityWorkflowsTrigger(t *testing.T) {
 // continue-on-error, an if, or `|| true`. Only those steps, not the whole file: the copied
 // `Get lighthouse` run has `| head -n 1 || true` on purpose, caught by its `-z "$version"` check.
 func TestComplexityWorkflowsNeverMaskFailure(t *testing.T) {
-	for _, w := range complexityWorkflows {
-		t.Run(w.name, func(t *testing.T) {
-			lane := complexityFilled(t, w.file)
-			if lane.Jobs["complexity"].ContinueOnError != nil {
-				t.Errorf("the job has continue-on-error")
+	eachComplexityWorkflow(t, func(t *testing.T, w complexityWorkflow, lane complexityLane) {
+		if lane.Jobs["complexity"].ContinueOnError != nil {
+			t.Errorf("the job has continue-on-error")
+		}
+		names := []string{"Measure"}
+		if w.install {
+			names = append(names, "Install")
+		}
+		for _, n := range names {
+			s := complexityStepNamed(t, lane, n)
+			if s.ContinueOnError != nil || s.If != "" || strings.Contains(s.Run, "|| true") {
+				t.Errorf("step %s masks a failure: %+v", n, s)
 			}
-			names := []string{"Measure"}
-			if w.install {
-				names = append(names, "Install")
-			}
-			for _, n := range names {
-				s := complexityStepNamed(t, lane, n)
-				if s.ContinueOnError != nil || s.If != "" || strings.Contains(s.Run, "|| true") {
-					t.Errorf("step %s masks a failure: %+v", n, s)
-				}
-			}
-			if got := complexityStepNamed(t, lane, "Measure").Run; got != w.measure {
-				t.Errorf("Measure run %q, want %q", got, w.measure)
-			}
-		})
-	}
+		}
+		if got := complexityStepNamed(t, lane, "Measure").Run; got != w.measure {
+			t.Errorf("Measure run %q, want %q", got, w.measure)
+		}
+	})
 }
 
 // Classification: fails when the lighthouse pin drifts from the one in unblock-dependents.yml.
@@ -213,26 +222,23 @@ func complexityDummyFilledSteps(t *testing.T, file string) []complexityStep {
 
 // Classification: fails when the token gets more than read access, or a checkout keeps its credentials.
 func TestComplexityWorkflowsPermissions(t *testing.T) {
-	for _, w := range complexityWorkflows {
-		t.Run(w.name, func(t *testing.T) {
-			lane := complexityFilled(t, w.file)
-			if len(lane.Permissions) != 1 || lane.Permissions["contents"] != "read" {
-				t.Errorf("permissions %v, want only contents: read", lane.Permissions)
-			}
-			n := 0
-			for _, s := range lane.Jobs["complexity"].Steps {
-				if strings.HasPrefix(s.Uses, "actions/checkout@") {
-					n++
-					if s.With["persist-credentials"] != false {
-						t.Errorf("checkout without persist-credentials: false")
-					}
+	eachComplexityWorkflow(t, func(t *testing.T, _ complexityWorkflow, lane complexityLane) {
+		if len(lane.Permissions) != 1 || lane.Permissions["contents"] != "read" {
+			t.Errorf("permissions %v, want only contents: read", lane.Permissions)
+		}
+		checkouts := 0
+		for _, s := range lane.Jobs["complexity"].Steps {
+			if strings.HasPrefix(s.Uses, "actions/checkout@") {
+				checkouts++
+				if s.With["persist-credentials"] != false {
+					t.Errorf("checkout without persist-credentials: false")
 				}
 			}
-			if n == 0 {
-				t.Errorf("no checkout step")
-			}
-		})
-	}
+		}
+		if checkouts == 0 {
+			t.Errorf("no checkout step")
+		}
+	})
 }
 
 // Classification: fails when an action is no longer pinned by a full SHA with a version comment.
@@ -249,19 +255,12 @@ func TestComplexityWorkflowsPinActionsBySHA(t *testing.T) {
 // then Node, then the install, then the measurement.
 func TestNodeComplexityWorkflowOrder(t *testing.T) {
 	lane := complexityFilled(t, "node/workflows/node-complexity.yml")
-	idx := func(match func(complexityStep) bool) int {
-		for i, s := range lane.Jobs["complexity"].Steps {
-			if match(s) {
-				return i
-			}
-		}
-		return -1
-	}
-	named := func(n string) int { return idx(func(s complexityStep) bool { return s.Name == n }) }
-	setup := idx(func(s complexityStep) bool { return strings.HasPrefix(s.Uses, "actions/setup-node@") })
-	get, install, measure := named("Get lighthouse"), named("Install"), named("Measure")
-	if get < 0 || setup < 0 || install < 0 || measure < 0 || get >= setup || setup >= install || install >= measure {
-		t.Errorf("order get %d, setup-node %d, install %d, measure %d", get, setup, install, measure)
+	setup := complexityStepIndex(lane, func(s complexityStep) bool { return strings.HasPrefix(s.Uses, "actions/setup-node@") })
+	get := complexityStepIndex(lane, func(s complexityStep) bool { return s.Name == "Get lighthouse" })
+	install := complexityStepIndex(lane, func(s complexityStep) bool { return s.Name == "Install" })
+	measure := complexityStepIndex(lane, func(s complexityStep) bool { return s.Name == "Measure" })
+	if !ascending(get, setup, install, measure) {
+		t.Fatalf("order get %d, setup-node %d, install %d, measure %d", get, setup, install, measure)
 	}
 	if got := lane.Jobs["complexity"].Steps[setup].With["node-version"]; got != "lts/*" {
 		t.Errorf("node-version %v", got)
@@ -271,6 +270,53 @@ func TestNodeComplexityWorkflowOrder(t *testing.T) {
 	}
 }
 
+// complexityStepIndex is the index of the first step that match accepts, or -1.
+func complexityStepIndex(lane complexityLane, match func(complexityStep) bool) int {
+	for i, s := range lane.Jobs["complexity"].Steps {
+		if match(s) {
+			return i
+		}
+	}
+	return -1
+}
+
+// ascending is true when every index is found (not -1) and they strictly increase.
+func ascending(idx ...int) bool {
+	for i, v := range idx {
+		if v < 0 || (i > 0 && v <= idx[i-1]) {
+			return false
+		}
+	}
+	return true
+}
+
+func mustMkdir(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustWrite(t *testing.T, path, body string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lighthouseRootsStub is a lighthouse that prints roots, or exits with rootsExit when not 0.
+func lighthouseRootsStub(roots []string, rootsExit int) string {
+	if rootsExit != 0 {
+		return fmt.Sprintf("#!/bin/sh\nexit %d\n", rootsExit)
+	}
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\n")
+	for _, r := range roots {
+		fmt.Fprintf(&b, "echo '%s'\n", r)
+	}
+	return b.String()
+}
+
 // runNodeInstall runs the Install step of the Node workflow in a temporary directory with stubs
 // for lighthouse and npm in front of PATH. The lighthouse stub prints roots (one per line), or
 // exits with rootsExit when that is not 0. lockfiles lists the roots that get a package-lock.json.
@@ -278,46 +324,21 @@ func TestNodeComplexityWorkflowOrder(t *testing.T) {
 // (one line each, with the arguments).
 func runNodeInstall(t *testing.T, roots []string, rootsExit int, lockfiles []string) (dir, out, npmLog string, err error) {
 	t.Helper()
-	dir, e := filepath.EvalSymlinks(t.TempDir())
+	tmp, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
 	}
-	bin := filepath.Join(dir, "stubbin")
-	if e := os.MkdirAll(bin, 0o755); e != nil {
-		t.Fatal(e)
-	}
-	work := filepath.Join(dir, "work")
-	log := filepath.Join(dir, "npm.log")
-	if e := os.MkdirAll(work, 0o755); e != nil {
-		t.Fatal(e)
-	}
+	bin, work, log := filepath.Join(tmp, "stubbin"), filepath.Join(tmp, "work"), filepath.Join(tmp, "npm.log")
+	mustMkdir(t, bin)
+	mustMkdir(t, work)
 	for _, r := range roots {
-		if e := os.MkdirAll(filepath.Join(work, r), 0o755); e != nil {
-			t.Fatal(e)
-		}
+		mustMkdir(t, filepath.Join(work, r))
 	}
 	for _, r := range lockfiles {
-		if e := os.WriteFile(filepath.Join(work, r, "package-lock.json"), []byte("{}"), 0o644); e != nil {
-			t.Fatal(e)
-		}
+		mustWrite(t, filepath.Join(work, r, "package-lock.json"), "{}", 0o644)
 	}
-	lh := "#!/bin/sh\n"
-	if rootsExit != 0 {
-		lh += fmt.Sprintf("exit %d\n", rootsExit)
-	} else {
-		for _, r := range roots {
-			lh += fmt.Sprintf("echo '%s'\n", r)
-		}
-	}
-	stubs := map[string]string{
-		"lighthouse": lh,
-		"npm":        "#!/bin/sh\necho \"$PWD $*\" >> '" + log + "'\n",
-	}
-	for n, body := range stubs {
-		if e := os.WriteFile(filepath.Join(bin, n), []byte(body), 0o755); e != nil {
-			t.Fatal(e)
-		}
-	}
+	mustWrite(t, filepath.Join(bin, "lighthouse"), lighthouseRootsStub(roots, rootsExit), 0o755)
+	mustWrite(t, filepath.Join(bin, "npm"), "#!/bin/sh\necho \"$PWD $*\" >> '"+log+"'\n", 0o755)
 	lane := complexityFilled(t, "node/workflows/node-complexity.yml")
 	cmd := exec.Command("bash", "-c", complexityStepNamed(t, lane, "Install").Run)
 	cmd.Dir = work
