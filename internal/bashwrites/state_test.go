@@ -420,6 +420,8 @@ func TestSeedIgnoresExtensionsOutsideTheGates(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "a.sh"), "echo a\n")
 	writeFile(t, filepath.Join(repo, "a.txt"), "plain\n")
 	writeFile(t, filepath.Join(repo, ".sh"), "dotfile\n")
+	// Coarse Windows clock: without this pause a.sh can carry a stamp after t0 (#559).
+	time.Sleep(30 * time.Millisecond)
 	t0 := time.Now().UnixNano()
 
 	record, err := seedRoot(repo, t0, time.Now().Add(5*time.Second))
