@@ -63,3 +63,27 @@ func TestCreateAdvisoryGitLabDeniedAndUnavailable(t *testing.T) {
 		}
 	}
 }
+
+// Classification: fails when CreateAdvisory reports an issue as filed that GitLab created as an
+// ordinary, public issue (no "confidential": true in the answer).
+func TestCreateAdvisoryGitLabRefusesNonConfidentialAnswer(t *testing.T) {
+	srv, g := glClient(t)
+	srv.DropConfidential = true
+	got, err := g.CreateAdvisory(context.Background(), NewAdvisory{Title: "t", Body: "b", Severity: "low"})
+	if err == nil || got != (Advisory{}) {
+		t.Fatalf("CreateAdvisory = %+v, %v; want an error and no advisory", got, err)
+	}
+	if !strings.Contains(err.Error(), "not confidential") {
+		t.Errorf("err = %v, want it to say the issue is not confidential", err)
+	}
+}
+
+// Classification: fails when the 403 message claims a role GitLab does not document as the cause.
+func TestCreateAdvisoryGitLabDeniedNamesNoRole(t *testing.T) {
+	srv, g := glClient(t)
+	srv.FailIssueCreate = 403
+	_, err := g.CreateAdvisory(context.Background(), NewAdvisory{Title: "t", Body: "b", Severity: "low"})
+	if err == nil || strings.Contains(err.Error(), "Reporter") || !strings.Contains(err.Error(), "may not create issues") {
+		t.Errorf("err = %v, want the may-not-create-issues text without a role", err)
+	}
+}

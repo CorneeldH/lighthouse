@@ -176,7 +176,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		"labels": splitCSV(body["labels"]), "created_at": now(), "updated_at": now(),
 		"web_url": fmt.Sprintf("https://gitlab.example/%s/-/issues/%d", s.Project, iid),
 		"author":  map[string]any{"username": s.Login}}
-	if c, set := body["confidential"]; set {
+	if c, set := body["confidential"]; set && !s.DropConfidential {
 		it["confidential"] = c
 	}
 	if id, set := body["milestone_id"]; set {

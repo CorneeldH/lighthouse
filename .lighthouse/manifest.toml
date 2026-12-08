@@ -57,7 +57,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
-sha256 = "ab457b6dfe508ff3a56bf9272b582c7435e80c61fd54277e48695a7dd7aad50e"
+sha256 = "b798e0b80ef861dde7c3929aacf993dbef42674be3792810b0ff31508554d7a5"
 
 [[unit]]
 kind = "file"
@@ -570,7 +570,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
-sha256 = "ab457b6dfe508ff3a56bf9272b582c7435e80c61fd54277e48695a7dd7aad50e"
+sha256 = "b798e0b80ef861dde7c3929aacf993dbef42674be3792810b0ff31508554d7a5"
 
 [[unit]]
 kind = "file"

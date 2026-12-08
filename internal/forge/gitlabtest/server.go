@@ -43,6 +43,9 @@ type Server struct {
 	Visibility string
 	// FailIssueCreate, when not 0, is the status POST .../issues answers instead of creating.
 	FailIssueCreate int
+	// DropConfidential makes POST .../issues create an ordinary issue whatever "confidential"
+	// says, and leave the key out of the answer.
+	DropConfidential bool
 
 	t      reporter
 	srv    *httptest.Server
