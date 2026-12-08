@@ -104,8 +104,9 @@ A fix that cannot wait for the next milestone ships alone:
 
 ## The macOS gate
 
-A PR to `release/*` runs `macos.yml` (the pytest job of `pack/python`, the Go race tests and the
-e2e tests on `macos-latest`), so you see the result before you merge a release PR. The hard gate is
+A PR to `release/*` runs `macos.yml` (one job on `macos-latest`: the platform-sensitive Go tests of
+`ci/platform-tests.sh`, the e2e tests and `pack-python`), so you see the result before you merge a
+release PR. `macos.yml` also runs after a merge to `main`, where a red run is a warning. The hard gate is
 in `release.yml`: no tag without a green `macos` run on the merged commit. Dev and rc builds do not
 wait for macOS. A pull request to `main` runs no macOS job (#337).
 
