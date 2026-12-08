@@ -47,15 +47,21 @@ func Decide(key string, out Outcome, found []forge.Item) []Action {
 	var openError *forge.Item
 	var openBehind []*forge.Item     // open behind-track items, in found order
 	humanClosed := map[string]bool{} // target -> a human closed a behind-track item for it
-	kinds := map[int]ItemKind{}
-	targets := map[int]string{}
+	// Issues and merge requests number independently on GitLab: key by (IsPR, Number).
+	type itemID struct {
+		pr bool
+		n  int
+	}
+	idOf := func(it forge.Item) itemID { return itemID{it.IsPR, it.Number} }
+	kinds := map[itemID]ItemKind{}
+	targets := map[itemID]string{}
 	for i := range found {
 		it := found[i]
 		k, kind, target, ok := ParseMarker(it.Body)
 		if !ok || k != key {
 			continue
 		}
-		kinds[it.Number], targets[it.Number] = kind, target
+		kinds[idOf(it)], targets[idOf(it)] = kind, target
 		switch {
 		case it.State == "open" && kind == KindError:
 			if openError == nil {
@@ -83,14 +89,14 @@ func Decide(key string, out Outcome, found []forge.Item) []Action {
 	}
 	var keep *forge.Item // the open item of the outcome's kind wins over any other
 	for _, it := range openBehind {
-		if kinds[it.Number] == out.Kind {
+		if kinds[idOf(*it)] == out.Kind {
 			keep = it
 			break
 		}
 	}
 	switch {
 	case keep != nil:
-		if targets[keep.Number] != out.Target {
+		if targets[idOf(*keep)] != out.Target {
 			actions = append(actions, Action{Op: Update, Item: *keep, Kind: out.Kind, Target: out.Target})
 		}
 		// A run in which the new item existed but closing the old one failed repairs itself here.

@@ -216,3 +216,15 @@ func TestDecideClosesStaleItemOfOtherKindAlongsideExisting(t *testing.T) {
 		}
 	}
 }
+
+// GitLab numbers issues and merge requests independently: an issue and an MR with the same
+// number must not be taken for one another.
+func TestDecideSameNumberIssueAndPRStayApart(t *testing.T) {
+	pr, issue := openItem(5, KindPR, "b"), openItem(5, KindBehind, "a")
+	want := []Action{{Op: CloseByLane, Item: issue, Keep: pr}}
+	for _, found := range [][]forge.Item{{pr, issue}, {issue, pr}} {
+		if got := Decide(testKey, behindOut(KindPR, "b"), found); !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	}
+}
