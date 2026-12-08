@@ -23,10 +23,11 @@
 ## Review Focus
 
 1. **Twee keer achter elkaar mislukt:** `since` blijft op de eerste mislukking staan; alleen `at` en `error` schuiven op. Test: `TestRefreshFailureKeepsSince` (taak 1).
-2. **Een panic in `RunUsage`:** die wordt ook als fout vastgelegd. De recover-defer zet `Failed`, en daarna moet de vastlegging nog draaien. Test: geval `run panics` in `TestRefreshRecordsFailure` (taak 1).
+2. **Een panic in `RunUsage`:** die wordt ook als fout vastgelegd. De vastleg-defer vangt de panic zelf op, zet `Failed` en legt daarna vast. Test: geval `run panics` in `TestRefreshRecordsFailure` (taak 1).
 3. **Een lange of meerregelige fout** maakt de defer-regel of de badge kapot. Daarom kapt `writeFailure` af op de eerste regel en maximaal 300 bytes. Test: `TestWriteFailureTrimsError` (taak 1).
 4. **Een mislukking van gisteren:** `since 16:05` zegt dan niet welke dag. `Describe` zet de weekdag ervoor als de lokale datum verschilt (`do 16:05`). Test: `TestFailureDescribe` (taak 1).
-5. **Een `Busy`, `Fresh` of `Idle` uitkomst** raakt het foutbestand niet: die wist niets en legt niets vast. Test: `TestRefreshBusyKeepsFailure` (taak 1).
+5. **Vastlegging onder de lock:** de defer staat direct na `defer unlock()`, zodat een concurrent geslaagde meting niet door een late schrijf wordt overschreven (code-structuur; de race is niet deterministisch te testen).
+6. **Een `Busy`, `Fresh` of `Idle` uitkomst** raakt het foutbestand niet: die wist niets en legt niets vast. Test: `TestRefreshBusyKeepsFailure` (taak 1).
 
 ---
 
@@ -78,7 +79,7 @@ Verwacht: build failure (`p.Failure undefined`).
 
 - [ ] **Stap 3: implementeer `failure.go` en de haken in `Refresh`**
 
-In `Refresh`: registreer **vóór** de bestaande recover-defer een defer die na de recover draait (defers lopen LIFO). Bij `out == Failed` doet die `_ = writeFailure(m.Paths.Failure(), m.Now(), err)`, bij `out == Refreshed` doet hij `_ = os.Remove(m.Paths.Failure())`, en bij andere uitkomsten niets. Faalt `Parse`, dan eerst `_ = writeAtomic(m.Paths.FailedEnvelope(), envelope)` en daarna `return Failed, err`. Een geslaagde meting laat de envelope staan: dat bestand is bewijs, geen toestand. De volgende parse-fout overschrijft het.
+In `Refresh`: registreer **direct na** `defer unlock()` een tweede defer (defers lopen LIFO, dus hij draait vóór `unlock` en de vastlegging blijft onder de lock; een defer vóór de recover-defer draait pas na `unlock` en kan een geslaagde meting van een concurrent proces overschrijven). Die defer roept zelf `recover()` aan en zet dan `out, err = Failed, fmt.Errorf("usage refresh panicked: %v", r)` (de bestaande recover-defer bovenaan blijft voor panics vóór de lock), en doet daarna: bij `out == Failed` `_ = writeFailure(m.Paths.Failure(), m.Now(), err)`, bij `out == Refreshed` doet hij `_ = os.Remove(m.Paths.Failure())`, en bij andere uitkomsten niets. Een mislukking vóór de lock (`MkdirAll` of `tryLock` faalt) wordt niet vastgelegd: dan is er geen betrouwbare plek om te schrijven. Faalt `Parse`, dan eerst `_ = writeAtomic(m.Paths.FailedEnvelope(), envelope)` en daarna `return Failed, err`. Een geslaagde meting laat de envelope staan: dat bestand is bewijs, geen toestand. De volgende parse-fout overschrijft het.
 
 - [ ] **Stap 4: draai de tests en zie ze slagen**
 
@@ -107,6 +108,7 @@ git commit -m "feat(usage): leg een mislukte meting en haar envelope vast naast 
 
 In `report_test.go`, met een helper `writeFailureFile(t, dir, since, msg)` die `Failure` als JSON schrijft:
 - `TestReportClaudeStaleReason`: cache van 901 s oud, foutbestand met `Since "2026-09-06T09:40:00Z"` en `Error "no session window in /usage output"`, en `Loc: time.UTC`. Verwacht: `Session.State == StateStale`, `Session.Reason == "since 09:40: no session window in /usage output"`, en voor `Week` hetzelfde.
+- `TestReportClaudeNilLoc`: dezelfde opzet als `TestReportClaudeStaleReason`, maar met `Loc` weggelaten: geen panic en `Reason` eindigt op `: no session window in /usage output` (de klokuren hangen van `time.Local` af, dus niet het hele bericht vergelijken).
 - `TestReportClaudeOkIgnoresFailure`: cache van 60 s oud met een foutbestand → `State == StateOK` en `Reason == ""`.
 - `TestReportClaudeNoCacheReason`: geen cache plus een foutbestand → `Reason == "no Claude usage cache (since 09:40: no session window in /usage output)"`. Zonder foutbestand blijft het `"no Claude usage cache"`.
 
@@ -117,7 +119,7 @@ Verwacht: build failure (`unknown field Failure`).
 
 - [ ] **Stap 3: implementeer**
 
-`claude()` leest het foutbestand alleen als `r.Failure != ""`. Bij `stale` zet hij `Reason` op beide vensters. Bij geen cache hangt hij ` (<describe>)` aan de vaste reden. `ok` krijgt nooit een reden. In `serve.go` komt naast `rep.Cache = paths.Cache()` ook `rep.Failure = paths.Failure()`.
+`claude()` normaliseert eerst `loc := r.Loc; if loc == nil { loc = time.Local }` (de productie-`Reporter` in `serve.go` zet `Loc` niet; `time.Time.In(nil)` paniekt) en geeft `loc` aan `Describe`. Het leest het foutbestand alleen als `r.Failure != ""`. Bij `stale` zet hij `Reason` op beide vensters. Bij geen cache hangt hij ` (<describe>)` aan de vaste reden. `ok` krijgt nooit een reden. In `serve.go` komt naast `rep.Cache = paths.Cache()` ook `rep.Failure = paths.Failure()`.
 
 - [ ] **Stap 4: draai de tests en zie ze slagen**
 
@@ -184,7 +186,9 @@ git commit -m "feat(dispatch): defer-reden van de usage-rem noemt de meetfout (#
 
 `it('shows the reason of a stale window')`: render `win({ state: 'stale', pct: 80, age_s: 3600, reason: 'since 16:05: no session window in /usage output' })`. Verwacht: `screen.getByText('since 16:05: no session window in /usage output')` bestaat, en `stale · 1 h` blijft staan. De bestaande test `shows a stale badge with the age` (zonder `reason`) blijft groen.
 
-- [ ] **Stap 2: draai de test en zie hem falen**
+- [ ] **Stap 2: installeer de dependencies, draai de test en zie hem falen**
+
+`web/node_modules` ontbreekt in een verse worktree en de commit-test-gate weigert zonder. Run eerst `cd web && npm ci`.
 
 Run: `cd web && npx vitest run src/components/UsageWindow.test.tsx`
 Verwacht: FAIL, `Unable to find an element with the text`.
