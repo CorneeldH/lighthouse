@@ -84,6 +84,7 @@ var schema = []struct{ key, kind string }{
 	{"paths.tenets", kStr},
 	{"paths.areas", kStr},
 	{"paths.strategy", kStr},
+	{"paths.architecture", kStr},
 	{"paths.history", kStr},
 	{"paths.labels", kStr},
 	{"paths.search_dirs", kStrs},

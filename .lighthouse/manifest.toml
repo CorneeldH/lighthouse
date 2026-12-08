@@ -162,7 +162,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "c9eee0772d01eb12fd0d8e95b8c1515f15114d280dba9a4520a453df475d7120"
+sha256 = "5eb0485363dfc2e0673044d10dd81d038d0100652fcf21bc2ba3dfae9da69b6b"
 
 [[unit]]
 kind = "file"
@@ -668,7 +668,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "c9eee0772d01eb12fd0d8e95b8c1515f15114d280dba9a4520a453df475d7120"
+sha256 = "5eb0485363dfc2e0673044d10dd81d038d0100652fcf21bc2ba3dfae9da69b6b"
 
 [[unit]]
 kind = "file"
@@ -752,14 +752,14 @@ kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "2ff240a772f0d806bd12572a765ca31e08536672ec2eb0161d2dd59dbc718ef2"
+sha256 = "6f2b3009495daa21ac1ca4fa0ac1a6d1106af4ef7f92046cf91f54fa0c92f1e8"
 
 [[unit]]
 kind = "file"
 path = ".lighthouse/scripts/secret-scan-block.sh"
 package = "core"
 version = "dev"
-sha256 = "dde6dd5322bd52e50c20242392d3f7012a9580fbaf98ea237eccfd3cc6082fec"
+sha256 = "ad6269899e66461ba4d3dcc1dbd587b199dab67ee9adb636b86526baead038d8"
 
 [[unit]]
 kind = "block"

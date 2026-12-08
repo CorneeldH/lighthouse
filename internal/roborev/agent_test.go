@@ -19,11 +19,17 @@ func noAlarm() (usage.Alarm, bool) { return usage.Alarm{}, false }
 
 func hitAlarm() (usage.Alarm, bool) { return usage.Alarm{Kind: "venster", Pct: 92}, true }
 
-// withClaude puts a fake claude in the bin directory of the repo.
+// withClaude puts a fake claude in the bin directory of the repo, one that is logged in.
 func withClaude(r *pushGateRepo) {
 	r.t.Helper()
+	withClaudeSpec(r, stubbin.Spec{})
+}
+
+// withClaudeSpec puts a fake claude that does spec in the bin directory of the repo.
+func withClaudeSpec(r *pushGateRepo, spec stubbin.Spec) {
+	r.t.Helper()
 	bin := filepath.Dir(mustLookPath(r.t, "roborev"))
-	stubbin.Make(r.t, bin, "claude", stubbin.Spec{})
+	stubbin.Make(r.t, bin, "claude", spec)
 }
 
 func mustLookPath(t *testing.T, name string) string {
@@ -55,11 +61,27 @@ func TestReviewAgentCodex(t *testing.T) {
 	}
 }
 
+// A logged-in claude (`claude auth status` exits 0) is the fallback agent, and the gate asked it
+// exactly that.
 func TestReviewAgentFallbackIsClaude(t *testing.T) {
-	withClaude(newPushGateRepo(t))
+	log := filepath.Join(t.TempDir(), "claude.log")
+	withClaudeSpec(newPushGateRepo(t), stubbin.Spec{LogFile: log})
 	agent, reason := reviewAgent(fallbackBudget, noAlarm)
 	if agent != "claude-code" || reason != "" {
 		t.Fatalf("got (%q, %q)", agent, reason)
+	}
+	if got := stubbin.ReadLog(t, log); len(got) != 1 || got[0] != "auth status" {
+		t.Fatalf("claude calls %q, want one call: auth status", got)
+	}
+}
+
+// A claude that is not logged in (#750: in the run devcontainer Claude Code strips its OAuth
+// token from the environment of its Bash tool) is no fallback: the review would fail at once.
+func TestReviewAgentFallbackClaudeNotLoggedIn(t *testing.T) {
+	withClaudeSpec(newPushGateRepo(t), stubbin.Spec{Stdout: `{"loggedIn": false}`, Exit: 1})
+	agent, reason := reviewAgent(fallbackBudget, noAlarm)
+	if want := "Codex-budget: fallback - 5h 93%; claude niet ingelogd (claude auth status: exit 1)"; agent != "" || reason != want {
+		t.Fatalf("got (%q, %q), want reason %q", agent, reason, want)
 	}
 }
 

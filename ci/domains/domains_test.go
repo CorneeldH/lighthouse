@@ -81,6 +81,7 @@ func TestClassify(t *testing.T) {
 		{[]string{"docs/developer/uitgangspunten.md"}, set("go")},
 		{[]string{"docs/developer/labels.md"}, set("go")},
 		{[]string{"docs/developer/areas/core.md"}, set("go")},
+		{[]string{"docs/architecture/core.md"}, set("go")},
 		{[]string{"docs/developer/other.md"}, set()},
 		{[]string{"docs/developer/areas-extra.md"}, set()},
 		{[]string{"testsx/a.py"}, set("go")},

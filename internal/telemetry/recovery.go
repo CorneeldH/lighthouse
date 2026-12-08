@@ -1,6 +1,7 @@
 // This file carries the pure measurement of recovery after a merge: which
 // fixes, reverts and bug issues follow a PR within RecoveryWindow. It reads
 // through RecoverySource and takes the clock as an argument.
+
 package telemetry
 
 import (

@@ -433,3 +433,53 @@ func TestBuildRecordLevelGiven(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoRelDoc(t *testing.T) {
+	repo := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "x.md")
+	cases := []struct{ name, doc, want, errHas string }{
+		{"relative stays", "docs/p.md", "docs/p.md", ""},
+		{"absolute inside becomes relative", filepath.Join(repo, "docs", "p.md"), "docs/p.md", ""},
+		{"absolute outside names the given path", outside, "", outside},
+		{"relative escaping the repo", "../x.md", "", "../x.md"},
+	}
+	for _, c := range cases {
+		got, err := RepoRelDoc(repo, c.doc)
+		if c.errHas != "" {
+			var invalid *InvalidError
+			if !errors.As(err, &invalid) || !strings.Contains(err.Error(), c.errHas) || strings.Contains(err.Error(), repo+"/") && c.name != "absolute outside names the given path" {
+				t.Errorf("%s: error = %v", c.name, err)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%s: got %q, %v; want %q", c.name, got, err, c.want)
+		}
+	}
+}
+
+func TestStartAcceptsAnAbsoluteDocInsideTheRepo(t *testing.T) {
+	repo := t.TempDir()
+	run := func(args ...string) {
+		out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	writeFile(t, filepath.Join(repo, "docs", "plan.md"), "# plan\n")
+	run("init", "-q")
+	run("add", "-A")
+	run("commit", "-qm", "init")
+	deps := Deps{Now: func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) }}
+	attempt, err := Start(filepath.Join(repo, "docs", "plan.md"), repo, t.TempDir(), "plan", deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := ReadMeta(attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta["plan"] != "docs/plan.md" || meta["chain_key"] != "plan" {
+		t.Errorf("attempt.json = %v, want a repo-relative plan", meta)
+	}
+}
