@@ -172,7 +172,9 @@
       "go-standard"
     ],
     "agents": [],
-    "workflows": [],
+    "workflows": [
+      "go-complexity"
+    ],
     "hooks": [
       {
         "name": "gofmt-check",
