@@ -160,8 +160,9 @@ eerst) of `null` als dat onbekend is (sessielog, onleesbare credits, niet meetba
 - **Toestanden.** `ok` (recente meting), `stale` (meting ouder dan 900 s; de grens is `> 900`, niet
   `>=`) en `not_measurable`. Bij `not_measurable` zijn `pct` en `age_s` JSON `null`, nooit 0.
 - **Claude** komt uit de cache van `usage refresh`. Een cache uit de toekomst geeft `age_s` 0.
-  Bij `stale` en `not_measurable` draagt `reason` de vastgelegde fout, in de vorm
-  `since 16:05: <fout>` (met de weekdag als `since` op een andere dag valt).
+  Bij `stale` draagt `reason` de vastgelegde fout, in de vorm `since 16:05: <fout>` (met de
+  weekdag als `since` op een andere dag valt). Bij `not_measurable` zonder cache staat die tekst
+  tussen haakjes achter `no Claude usage cache`.
 - **Codex** wordt door de server gemeten, zoals `usage codex`, en 300 s hergebruikt (een mislukte
   meting 60 s). Gelijktijdige verzoeken delen één app-server.
 - **Als service.** Onder de meegeleverde unit (`ProtectHome=read-only`) werkt `codex app-server`,
