@@ -1350,7 +1350,7 @@ Een storing is een rem die dicht staat omdat een meting ontbreekt, niet omdat ee
 
 | Rem | Storing wanneer | Reden |
 |---|---|---|
-| Usage | de usage is niet gemeten | `usage: not measured` |
+| Usage | de usage is niet gemeten | `usage: not measured (since 16:05: <fout>)`; zonder bekende fout `usage: not measured` |
 | Geheugen | `MemAvailable` is niet gemeten | `memory: MemAvailable not measured` |
 | Markers | de markers van een node zijn niet leesbaar | `markers not readable: <fout>` |
 
@@ -1368,7 +1368,7 @@ melding.
 
 Alleen markeren haalt een melding weg: `lighthouse brake seen <id>` of de knop *Mark seen* (de web-API
 is `GET /api/brake/faults` en `POST /api/brake/seen`). Een hersteld geval is altijd te markeren. Een
-open periode alleen als de tick stilviel: `checked_at` is dan ouder dan 15 minuten (de tick werkt
+open periode alleen als de tick stilviel: `checked_at` is dan minstens 15 minuten oud (de tick werkt
 `checked_at` elke tick bij). Markeren sluit de periode dan met `ended_at = checked_at`; komt de storing
 terug, dan opent er een nieuwe periode. Zolang de tick draait, weigert `brake seen` een open periode.
 
