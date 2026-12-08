@@ -117,7 +117,7 @@ bevat één commit van `github-actions[bot]` die de wijziging overneemt, `upstre
 lane werkt de branch bij zodra de doelcommit verandert, ook na een eerdere half mislukte run; er
 komt nooit een tweede PR.
 
-De draft-PR van een plugin of tool heeft dezelfde vorm, met één commit die `version` in
+De draft-PR van een plugin of tool heeft dezelfde vorm, maar zonder diffstat, met één commit die `version` in
 `[pins.<naam>]` van `lighthouse.toml` ophoogt. Zijn body noemt de releasenotes, de vergelijklink
 en een vinkje voor de lokale proef. Een open behind-issue van dezelfde pin uit een eerdere
 laneversie sluit de lane na de nieuwe PR, met een verwijzing naar die PR.
@@ -150,7 +150,8 @@ release door verstommen. Zonder `bot_login` telt elke auteur.
   lane het en maakt een nieuw item.
 - **Foutspoor**: het issue voor een pin die niet te meten is. Wordt de pin weer meetbaar, dan
   sluit de lane dat issue zelf.
-- Sluit jij een item voor een bepaalde doelversie (PR of issue, voor een plugin of tool de PR, zonder dat de lane het deed),
+- Sluit jij een item voor een bepaalde doelversie (PR of issue; voor een plugin of tool de PR, of een behind-issue uit een eerdere laneversie),
+  zonder dat de lane het deed,
   dan maakt de lane voor die doelversie geen nieuw item. Pas bij een nieuwere versie komt er
   weer een. Zo is "dit nemen we bewust niet over" een geldig antwoord.
 - Een open item blijft staan als de pin intussen weer `current` is: dat sluit jij.
@@ -214,7 +215,9 @@ opnieuw. Werk `pack/SOURCES.toml` bij als er bestanden bijkwamen of verdwenen, d
 
 Een tussenversie kun je op de branch `pins/<naam>` zetten door `version` aan te passen; een
 commit van iemand anders dan `github-actions[bot]` stopt de lane daar, zoals bij een skill. Er is
-geen issue meer dat een `Closes` kan verstommen: de PR sluit niets af dat je niet zelf merget.
+geen issue meer dat een `Closes` kan verstommen, maar een gemergde PR telt voor de lane als een
+gesloten item van zijn doelversie: zet je een tussenversie op de branch en merge je die, dan blijft
+de lane voor die doelversie stil en komt de nieuwste release pas bij een nieuwere release weer langs.
 
 ### Controle achteraf
 

@@ -131,6 +131,7 @@ func (r *runner) release(ctx context.Context, p pins.Pin, res pins.Result) error
 		// refuses pins/*, a change that reaches the workflows): a red run alone goes unseen.
 		return r.fail(ctx, p.Name, err.Error())
 	}
+	// Only verifies that the push landed: the tool PR body carries no diffstat.
 	if _, err := r.diffStat(ctx, branch); err != nil {
 		return fmt.Errorf("pin %s: %w", p.Name, err)
 	}
