@@ -15,7 +15,7 @@
 - Artefacten (plan, docs, commitberichten, changelog-fragment) zijn Nederlands; code, commentaar en testnamen zijn Engels (`code_language`).
 - Marker `// lighthouse: allow-language` blijft staan op elke nieuwe signatuur met een `Lang`.
 - Voor elke commit: `lighthouse imports check` naast `[test_gate] command`. Nooit `--no-verify`.
-- Een wijziging onder `pack/` draait daarna `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null` en commit de geïnstalleerde kopie; `.claude/hooks/lighthouse/` nooit met de hand.
+- Een wijziging onder `pack/` draait daarna `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade --yes </dev/null` (zonder `--yes` weigert `init` bij lege stdin en schrijft niets: `internal/initcmd/initcmd.go:436`) en commit de geïnstalleerde kopie; `.claude/hooks/lighthouse/` nooit met de hand.
 - Elke test noemt in zijn doc-comment de productiewijziging die hem laat falen (`lighthouse-test-standard`).
 - Eén changelog-fragment in `changelog.d/` voor de hele PR (Task 7).
 
@@ -68,21 +68,21 @@
 - [ ] **Step 1: Schrijf de falende test** `TestMeasureNodeNpxMissing` in `node_test.go`: een `Env` met `LookPath` die `exec.ErrNotFound` geeft voor `npx`, een Node-root met `node_modules/eslint`. Verwacht: `MeasureNode` geeft `err == nil`, één `UncheckedError` (`Lang: LangNode`) waarvan de `Reason` `npx` en `PATH` noemt, en `Exec` is niet aangeroepen. Faalt zonder de wijziging omdat `LookPath` niet gelezen wordt.
 - [ ] **Step 2: Run** `go test ./internal/complexity/ -run TestMeasureNodeNpxMissing` — verwacht FAIL.
 - [ ] **Step 3: Implementeer** in `MeasureNode`, vóór `env.exec`: `if _, err := env.LookPath("npx"); err != nil` → `return nil, []UncheckedError{{Lang: LangNode, Reason: "npx is not on PATH; install Node.js"}}, nil`. Verwijder de parameter `dir` van `ParseESLint` en pas de twee aanroepen in `node_test.go` aan.
-- [ ] **Step 4: Run** `go test ./internal/complexity/` — verwacht PASS (bestaande tests injecteren `Exec`; geef ze waar nodig een `LookPath` die slaagt).
+- [ ] **Step 4: Run** `go test ./internal/complexity/ && go run ./cmd/lighthouse complexity check --lang go --require-tight` — verwacht PASS en exit 0. Bestaande tests (`fakeEnv` en de inline `Env`s in `node_test.go:123-128,196`) krijgen onvoorwaardelijk een `LookPath` die slaagt, zodat ze niet van een echte `npx` op de host afhangen.
 - [ ] **Step 5: Commit** `fix(complexity): npx ontbreekt wordt COULD NOT CHECK; ParseESLint zonder ongebruikte dir (#763)`.
 
 ### Task 2: Eén `exactVersionPattern`
 
 **Files:**
 - Modify: `internal/lintcheck/node.go:115-120` (exporteer als `ExactVersion`, werk de aanroep op `:48` en de test op `internal/lintcheck/node_test.go:117` bij)
-- Modify: `internal/complexity/node.go:22-23,88,~190` (verwijder `exactVersionPattern` en `exactVersion`, gebruik `lintcheck.ExactVersion`)
+- Modify: `internal/complexity/node.go:22-23,88` (verwijder `exactVersionPattern` (:22-23) en vervang :88 door `lintcheck.ExactVersion(v)`; er is geen functie `exactVersion`, en `anonymous` op :186-188 blijft staan)
 
 **Interfaces:**
 - Produces: `func ExactVersion(v string) bool` in package `lintcheck`.
 
 - [ ] **Step 1: Controleer** `go list -deps ./internal/lintcheck | grep internal/complexity` is leeg (geen cyclus). Is hij niet leeg: stop, laat de duplicatie staan en zet de reden in het issue-comment.
 - [ ] **Step 2: Hernoem en exporteer**; de bestaande test `internal/lintcheck/node_test.go:117` is de test (hij hoort `ExactVersion` te dekken). Complexity gebruikt `sonarjsPinned` met `lintcheck.ExactVersion(v)`; de bestaande sonarjs-tests in `node_test.go` dekken het gedrag.
-- [ ] **Step 3: Run** `go test ./internal/complexity/ ./internal/lintcheck/ && lighthouse imports check` — verwacht PASS.
+- [ ] **Step 3: Run** `go test ./internal/complexity/ ./internal/lintcheck/ && lighthouse imports check && go run ./cmd/lighthouse complexity check --lang go --require-tight` — verwacht PASS en exit 0.
 - [ ] **Step 4: Commit** `refactor(complexity): één ExactVersion in lintcheck (#763)`.
 
 ### Task 3: Baseline-lader en -schrijver
@@ -94,10 +94,10 @@
 **Interfaces:**
 - Produces: `WriteBaseline(root string, b Baseline) error` geeft een `baselineError` (`<lang>.<key> is negative`) bij een negatieve teller.
 
-- [ ] **Step 1: Schrijf falende tests**: (a) `TestLoadBaselineQuotedHeaderHasLine`: `["node"]` geeft een sleutel met regel > 0. (b) `TestLoadBaselineRejectsInlineTableAndDottedKey`: `node = { cyclomatic_over_10 = 1, cognitive_over_15 = 1 }` en `[node]` met `cognitive_over_15.x = 1` geven een fout die de sleutel noemt, geen regel 0. (c) `TestLoadBaselineUnknownSectionsSorted`: `[zeta]` en `[alpha]` → de fout noemt altijd `alpha` (draai 20 keer). (d) `TestWriteBaselineNegative`: `CyclomaticOver10: -1` → fout `is negative`, bestand niet geschreven.
+- [ ] **Step 1: Schrijf falende tests**: (a) `TestLoadBaselineQuotedHeaderHasLine`: `["node"]` geeft een sleutel met regel > 0. (b) `TestLoadBaselineRejectsInlineTableAndDottedKey`: `node = { cyclomatic_over_10 = 1, cognitive_over_15 = 1 }` `[node]` met `cognitive_over_15.x = 1`, en een top-level `node.cyclomatic_over_10 = 1` plus `node.cognitive_over_15 = 1` (nu stil groen, regel valt terug op 1) geven een fout die de sleutel noemt, geen regel 0. (c) `TestLoadBaselineUnknownSectionsSorted`: `[zeta]` en `[alpha]` → de fout noemt altijd `alpha` (draai 20 keer). (d) `TestWriteBaselineNegative`: `CyclomaticOver10: -1` → fout `is negative`, bestand niet geschreven.
 - [ ] **Step 2: Run** `go test ./internal/complexity/ -run 'Baseline'` — verwacht FAIL.
-- [ ] **Step 3: Implementeer**: `sectionLine` accepteert optionele aanhalingstekens rond de naam; na `parseSection` een sleutel zonder regel in `Lines` → `baselineError("%s.%s: use a [%s] section with plain key = value lines", …)`; verzamel de onbekende sectienamen, `sort.Strings`, meld de eerste; `WriteBaseline` valideert vóór het schrijven.
-- [ ] **Step 4: Run** `go test ./internal/complexity/` — verwacht PASS.
+- [ ] **Step 3: Implementeer**: `sectionLine` accepteert optionele aanhalingstekens rond de naam; na `parseSection` een sleutel zonder regel in `Lines` → `baselineError("%s.%s: use a [%s] section with plain key = value lines", …)`; verzamel de onbekende sectienamen, `sort.Strings`, meld de eerste; `WriteBaseline` valideert vóór het schrijven. `LoadBaseline` staat op cyclomatisch 10 (de grens) en de go-teller staat gelijk aan de baseline (979/979): zet de onbekende-sectiecontrole (verzamelen, sorteren, eerste melden) en de sleutel-zonder-regel-controle in eigen hulpfuncties, niet inline in `LoadBaseline`, en houd elke nieuwe functie en test onder 10/15.
+- [ ] **Step 4: Run** `go test ./internal/complexity/ && go run ./cmd/lighthouse complexity check --lang go --require-tight` — verwacht PASS en exit 0.
 - [ ] **Step 5: Commit** `fix(complexity): baseline-lader en -schrijver strenger en deterministisch (#763)`.
 
 ### Task 4: `hardScores`-volgorde en de anonieme functienaam
@@ -109,7 +109,7 @@
 - [ ] **Step 1: Schrijf tests**: `TestHardScoresTieBreaksOnFunc` (twee scores, zelfde `Lang`/`File`/`Line`/`Axis`, `Func` `b` vóór `a` aangeleverd → uitvoer `a`, `b`; faalt zonder de `Func`-vergelijking) en `TestParseESLintCognitiveOnlyIsAnonymous` (pint dat een cognitieve melding zonder cyclomatische buur `<anonymous>@<regel>` blijft).
 - [ ] **Step 2: Run** `go test ./internal/complexity/ -run 'HardScores|CognitiveOnly'` — de eerste FAIL.
 - [ ] **Step 3: Implementeer** in de `less`: na `axisRank` een vergelijking `a.Func < b.Func`.
-- [ ] **Step 4: Run** `go test ./internal/complexity/` — PASS.
+- [ ] **Step 4: Run** `go test ./internal/complexity/ && go run ./cmd/lighthouse complexity check --lang go --require-tight` — PASS en exit 0.
 - [ ] **Step 5: Commit** `fix(complexity): hardScores sorteert ook op functienaam (#763)`.
 
 ### Task 5: Ontbrekende tests in `internal/complexity` en `internal/cli`
@@ -127,7 +127,7 @@
   - `TestTightenOneUpOneDownWritesNothing`: go-teller omhoog, node-teller omlaag → rood en het baselinebestand byte-gelijk.
   - `TestExistingFilesStatErrorNotENOENT`: een pad waarvan een parent een gewoon bestand is (`ENOTDIR`) → fout, geen stil weglaten.
   - In `internal/cli/complexity_test.go`: `TestComplexityShowPrintsCounters` controleert de volledige regel `go cyclomatic_over_10 = <n> (baseline <m>)` in plaats van `out != ""`; nieuw `TestComplexityParentLangFlag` voor `complexity --lang go check` (de parent-flag voor het subcommando).
-- [ ] **Step 2: Run** `go test ./internal/complexity/ ./internal/cli/` — PASS (of een bug gevonden en eerst als eigen `fix`-commit opgelost).
+- [ ] **Step 2: Run** `go test ./internal/complexity/ ./internal/cli/ && go run ./cmd/lighthouse complexity check --lang go --require-tight` — PASS en exit 0 (of een bug gevonden en eerst als eigen `fix`-commit opgelost).
 - [ ] **Step 3: Commit** `test(complexity): dekking voor de gaten uit de review van #384 (#763)`.
 
 ### Task 6: Canary, repopins en hooks
@@ -138,11 +138,11 @@
 - Test: `internal/complexity/hook_test.go`; fixtures `tests/pack/fixtures/hooks/Stop/{go,node}-complexity-gate.json` bijwerken als een test ze telt
 - Modify (dogfood): `.claude/hooks/lighthouse/` via `init --upgrade`
 
-- [ ] **Step 1: Schrijf falende tests**: (a) `runCanary` telt de bevindingsregels en eist er precies één (`finding.FindAllString(stderr, -1)`); faalt als een fixture er twee geeft. (b) `TestCIChecksComplexityInGoAndWeb` vergelijkt de setup-go-SHA van de `web`-job met die van de `go`-job (twee regex-captures, gelijk). (c) In `hook_test.go` `TestComplexityHookMeasuresBaselineOnlyTurn` per hook: een beurt die alleen `complexity-baseline.toml` schrijft is `touched`, niet `untouched` (patroon van de bestaande hooktests).
+- [ ] **Step 1: Schrijf falende tests**: (a) `runCanary` telt de bevindingsregels en eist er precies één (`finding.FindAllString(stderr, -1)`); faalt als een fixture er twee geeft. (b) `TestCIChecksComplexityInGoAndWeb` vergelijkt de setup-go-SHA van de `web`-job met die van de `go`-job (twee regex-captures, gelijk). (c) In `hook_test.go` `TestComplexityHookMeasuresBaselineOnlyTurn` per hook: de fake `lighthouse` in `hook_test.go:14-21` negeert de argumenten van `turn-roots`, dus een test op `touched` zou voor en na de wijziging groen zijn. Laat de fake `turn-roots` zijn argv naar `$FAKE_ARGS` schrijven en assert per hook dat het `--match complexity-baseline.toml` bevat (faalt zonder de `PATTERNS`-wijziging).
 - [ ] **Step 2: Run** `go test ./internal/complexity/ ./internal/repopins/` — (c) FAIL.
 - [ ] **Step 3: Implementeer**: voeg `complexity-baseline.toml` toe aan `PATTERNS` in beide hooks.
-- [ ] **Step 4: Dogfood**: draai de `init --upgrade` uit Global Constraints en commit de bijgewerkte kopie in `.claude/hooks/lighthouse/`; een tweede run meldt `No changes.`.
-- [ ] **Step 5: Run** `go test ./internal/complexity/ ./internal/repopins/ && go test -tags canary ./internal/complexity/` — PASS.
+- [ ] **Step 4: Dogfood**: draai de `init --upgrade --yes` uit Global Constraints en commit de bijgewerkte kopie in `.claude/hooks/lighthouse/`; daarna meldt dezelfde run zonder `--yes` exact `No changes.`.
+- [ ] **Step 5: Run** `go test ./internal/complexity/ ./internal/repopins/ && go test -tags canary ./internal/complexity/ && go run ./cmd/lighthouse complexity check --lang go --require-tight` — PASS en exit 0. De canary-run draait ook de Node-canaries (`npm ci`) en heeft netwerk nodig; offline is de canary-job van CI het bewijs. De 'precies één'-assertie van (a) geldt ook voor de Node-fixtures: controleer dat elk er één regel geeft.
 - [ ] **Step 6: Commit** `fix(complexity): een beurt die alleen de baseline wijzigt triggert de hook (#763)` (pack, kopie en tests in één commit); de test-only wijzigingen van (a) en (b) in een eigen `test(complexity)`-commit.
 
 ### Task 7: Docs, changelog en afsluiting
@@ -151,8 +151,8 @@
 - Modify: `docs/complexity.md` (sectie `tighten`, sectie *De Stop-hooks*, sectie *Node: eslint en de plugin*; hook-patroonlijst noemt nu ook `complexity-baseline.toml`)
 - Create: `changelog.d/complexiteit-kleine-punten.md`
 
-- [ ] **Step 1: Docs**: noem `tighten` zonder baseline (schrijft niets en geeft exit 3, of de werkelijke uitkomst — controleer met `go run ./cmd/lighthouse complexity tighten` in een lege tempdir), een repo zonder manifest (`complexity: no .lighthouse/manifest.toml: no language to check`, exit 0), fatale eslint-meldingen (bestand per regel op stderr, `COULD NOT CHECK`, exit 3), `npx` niet op PATH, en de toegevoegde hook-trigger.
+- [ ] **Step 1: Docs**: noem `tighten` zonder baseline (schrijft niets en geeft exit 3, of de werkelijke uitkomst — controleer in een git-repo met manifest met het go-pack en zonder baseline: `run.go:433-434` geeft exit 3 `no complexity-baseline.toml: run lighthouse complexity tighten --init`, gepind door `TestTightenWithoutInitNeedsBaseline`; een lege tempdir bereikt dat pad niet), een repo zonder manifest (`complexity: no .lighthouse/manifest.toml: no language to check`, exit 0), fatale eslint-meldingen (bestand per regel op stderr, `COULD NOT CHECK`, exit 3), `npx` niet op PATH, en de toegevoegde hook-trigger.
 - [ ] **Step 2: Changelog** `changelog.d/complexiteit-kleine-punten.md` met `type: fixed`, één regel Engels over `npx` ontbreekt, de strengere baseline-lader en de hook die ook op `complexity-baseline.toml` triggert.
-- [ ] **Step 3: Verifieer**: `go test ./... ` (of `[test_gate] command`), `lighthouse imports check`, `go run ./cmd/lighthouse complexity check` → exit 0, en de installed-copy-check uit Task 6 geeft `No changes.`.
+- [ ] **Step 3: Verifieer**: `go test ./... ` (of `[test_gate] command`), `lighthouse imports check`, `(cd web && npm ci)` (netwerk nodig), dan `go run ./cmd/lighthouse complexity check --lang go --require-tight` en `go run ./cmd/lighthouse complexity check --lang node --require-tight`, elk exit 0 (zoals CI; zonder `--lang` en zonder `web/node_modules` geeft de node-kant `COULD NOT CHECK`, exit 3), en de installed-copy-check uit Task 6 geeft `No changes.`.
 - [ ] **Step 4: Comment op #763** met de reden voor het ene niet-opgeloste punt (`<anonymous>@<regel>`) en het resultaat per punt; `lighthouse forge issue comment 763 --body-file <bestand>` (sandbox uit).
 - [ ] **Step 5: Commit** `docs(complexity): ontbrekende gevallen en changelog (#763)`.
