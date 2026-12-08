@@ -5,13 +5,14 @@ import "strings"
 // Domains in the order they are printed.
 var domains = [...]string{"web", "pack-python", "go"}
 
-// Outside web/, but a change here can break the web checks: the CI job, this command, and the
-// gate command in lighthouse.toml.
+// Outside web/, but a change here can break the web checks: the CI job, this command, the
+// gate command in lighthouse.toml, and the [node] counters in complexity-baseline.toml.
 var webToo = map[string]bool{
 	".github/workflows/ci.yml": true,
 	"ci/domains/domains.go":    true,
 	"ci/domains/main.go":       true,
 	"lighthouse.toml":          true,
+	"complexity-baseline.toml": true,
 }
 
 // Inside web/, but read by Go: the API snapshot test and the module that keeps `./...` out of

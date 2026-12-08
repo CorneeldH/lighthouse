@@ -17,8 +17,10 @@ volgende `init` zet het terug.
 Het blok:
 
 1. bewaart de ref-regels van stdin, want de rest van de hook heeft ze ook nodig;
-2. zoekt de binary zoals `run.sh`: eerst `.lighthouse/bin/lighthouse` van de pushende checkout,
-   dan `lighthouse` op `PATH`;
+2. kiest de binary met dezelfde regel als `run.sh`: `.lighthouse/bin/lighthouse` van de pushende
+   checkout alleen in lighthouse' eigen `dev`-checkout, zonder `.lighthouse/bin/use-path` en als
+   `.lighthouse/bin/stamp` gelijk is aan HEAD; anders `lighthouse` op `PATH`. Een verouderde
+   checkout-binary is de laatste keus, als `PATH` niets heeft;
 3. draait `lighthouse secret-scan pre-push <remote> <url>` met die regels;
 4. stopt de push bij exit 10 (het subcommando gaf zijn melding al), en bij elke andere exit
    ongelijk aan 0 of zonder binary met `pre-push: COULD NOT CHECK` en de remedie: `git merge
@@ -38,7 +40,8 @@ is not installed`.
 **Uitrol over worktrees.** Het blok staat in de gedeelde common git-dir en geldt dus direct voor
 elke worktree, maar de binary is per worktree. Een branch van vóór #618 bouwt een
 `.lighthouse/bin/lighthouse` zonder `secret-scan`: een push daarvandaan eindigt in `COULD NOT
-CHECK` met de remedie hierboven, tot die branch `main` heeft gemerged en opnieuw gebouwd is.
+CHECK` als er ook geen `lighthouse` op `PATH` is. De melding noemt dan het bouwcommando
+(`go build -o .lighthouse/bin/lighthouse ./cmd/lighthouse`, daarna de stamp bijwerken).
 
 ## Het subcommando
 

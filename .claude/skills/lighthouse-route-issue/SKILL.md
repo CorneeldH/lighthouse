@@ -124,9 +124,16 @@ added — **unknown** stays a stop, and a failed read, or one without output, is
 
 **Without that label, but with an open blocker in the `issue blockers` list** (already in the
 answer of the read call; an issue from context without that list costs the one call above): if the issue does not carry `labels.blocked_issue`, report **label missing** (also when it carries `labels.needs_mind`) with the repair
-command from `lighthouse-write-issue` 3e, if installed,
-(`lighthouse forge issue edit <nr> --add-label <labels.blocked_issue>`) after the line. The issue
-counts as blocked and the route goes on. If the list could not be read, report **unknown** and
+command from `lighthouse-write-issue` 3e, if installed, after the line:
+
+```bash
+BLOCKED=$(lighthouse config labels.blocked_issue) || exit 2
+EXTERNAL=$(lighthouse config labels.blocked_external) || exit 2
+lighthouse forge issue edit <nr> --add-label "$BLOCKED" --remove-label "$EXTERNAL"
+```
+
+The wait axis carries at most one label, and `labels.blocked_issue` wins over
+`labels.blocked_external`. The issue counts as blocked and the route goes on. If the list could not be read, report **unknown** and
 stop — an unreadable blocker never falls silently through to gate 4.
 
 `labels.needs_mind` with a blockade (label or open `blocked_by`) routes on through gate 4c, with

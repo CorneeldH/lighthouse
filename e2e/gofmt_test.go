@@ -37,6 +37,7 @@ func TestGoHooksRegistered(t *testing.T) {
 		{"PostToolUse", "Edit|Write", "gofmt-check.sh", 15},
 		{"Stop", "", "go-lint-gate.sh", 120},
 		{"Stop", "", "go-imports-gate.sh", 120},
+		{"Stop", "", "go-complexity-gate.sh", 120},
 	} {
 		command, timeout := registeredHook(t, repo, tc.event, tc.matcher, tc.script)
 		if !strings.HasPrefix(command, hookDirPrefix) {

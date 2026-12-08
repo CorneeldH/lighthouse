@@ -95,7 +95,7 @@ func TestGolangciPinMatchesCI(t *testing.T) {
 
 // A `go test` step without a flag of the gate runs a weaker test than the commit gate does.
 func TestEveryCIGoTestHasGateFlags(t *testing.T) {
-	assertGateFlags(t, "ci.yml", 7) // unit, e2e, the uv e2e of pack-python, the two canary steps, checkpointscan and the hook e2e with gitleaks
+	assertGateFlags(t, "ci.yml", 8) // unit, e2e, the uv e2e of pack-python, the three canary steps, checkpointscan and the hook e2e with gitleaks
 }
 
 // A production change that fails this test: a `go test` step in macos.yml loses one of the gate flags, so macOS runs a
@@ -368,6 +368,7 @@ func TestCICanaryRunsBothCanariesWithEveryTool(t *testing.T) {
 		"needs.changes.outputs.go == 'true'",
 		"needs.changes.outputs.pack-python == 'true'",
 		"- run: go test -race -tags canary ./internal/importcheck/",
+		"- run: go test -race -tags canary ./internal/complexity/",
 		"- run: uv run pytest -q tests/pack/python/test_imports_gate_canary.py")
 	for _, action := range []string{"setup-go", "setup-uv", "setup-node"} {
 		assertMatches(t, "canary action "+action, canary, `uses: \S*`+action+`@[0-9a-f]{40} # v[\d.]+`)
@@ -584,8 +585,22 @@ func TestCILiteralGrepRunsTwiceInGoJob(t *testing.T) {
 // slipped in unnoticed. TestEveryWorkflowPinsActionsBySHA checks each one for its SHA.
 func TestCIPinsEveryActionCount(t *testing.T) {
 	uses := regexp.MustCompile(`(?m)^\s*(?:- )?uses: (\S+)`).FindAllStringSubmatch(ciText(t), -1)
-	if len(uses) != 34 {
-		t.Errorf("ci.yml has %d actions, want 34", len(uses))
+	if len(uses) != 35 {
+		t.Errorf("ci.yml has %d actions, want 35", len(uses))
+	}
+}
+
+// A production change that fails this test: the go job stops checking the complexity limit of lighthouse's
+// Go, or the web job stops checking it on the Node roots, sets up no Go for it, or runs it inside web/
+// instead of the repository root (#384).
+func TestCIChecksComplexityInGoAndWeb(t *testing.T) {
+	assertContains(t, "go", ciJob(t, "go"), "- run: go run ./cmd/lighthouse complexity check --lang go")
+	web := ciJob(t, "web")
+	assertContains(t, "web", web, "go-version-file: go.mod",
+		"- run: go run ./cmd/lighthouse complexity check --lang node\n        working-directory: .\n")
+	assertMatches(t, "web setup-go", web, `uses: actions/setup-go@[0-9a-f]{40} # v[\d.]+`)
+	if ci, npm := strings.Index(web, "complexity check --lang node"), strings.Index(web, "- run: npm ci"); ci < npm {
+		t.Errorf("the web job checks the complexity before npm ci: eslint is not installed yet")
 	}
 }
 

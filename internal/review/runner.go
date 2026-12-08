@@ -85,7 +85,8 @@ func RunRound(ctx context.Context, o Options) int {
 	if err != nil {
 		return fail(ExitFailed, "%v", err)
 	}
-	prompt, err := BuildPrompt(template, o.Doc, repo, o.Round, o.Prior, o.Contexts)
+	doc, _ := RepoRelDoc(repo, o.Doc)
+	prompt, err := BuildPrompt(template, doc, repo, o.Round, o.Prior, o.Contexts)
 	if err != nil {
 		return fail(ExitFailed, "%v", err)
 	}
@@ -168,7 +169,11 @@ func checkRoundInputs(o Options, repo, promptFile, schemaFile string) *exitError
 		return exitf(ExitNoCodex, "CODEX_MISSING: no codex in PATH")
 	}
 
-	if !isFile(filepath.Join(repo, o.Doc)) {
+	docRel, err := RepoRelDoc(repo, o.Doc)
+	if err != nil {
+		return exitf(ExitUsage, "%v", err)
+	}
+	if !isFile(filepath.Join(repo, docRel)) {
 		return exitf(ExitUsage, "document not found under the repo root: %s/%s", repo, o.Doc)
 	}
 	for _, c := range o.Contexts {

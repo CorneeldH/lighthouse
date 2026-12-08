@@ -7,6 +7,7 @@ import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from '@/components/
 import { Summary } from '@/components/Summary'
 import { PrioritiesTab } from '@/components/priorities/PrioritiesTab'
 import { TelemetryTab } from '@/components/telemetry/TelemetryTab'
+import { TabErrorBoundary } from '@/components/TabErrorBoundary'
 import { Tabs, useHashTab } from '@/components/Tabs'
 import { UsagePanel } from '@/components/UsagePanel'
 
@@ -17,22 +18,24 @@ export default function App() {
       <Header />
       <UsagePanel />
       <Tabs active={tab} onChange={setTab} />
-      {tab === 'controller' ? (
-        <ControllerSection>
-          <Summary />
-          <QuestionList />
-          <ReturnedList />
-          <RunningBlock />
-          <ParkedBlock />
-          <QueueBlock />
-          <NightBlock />
-          <CleanupList />
-        </ControllerSection>
-      ) : tab === 'priorities' ? (
-        <PrioritiesTab />
-      ) : (
-        <TelemetryTab />
-      )}
+      <TabErrorBoundary key={tab}>
+        {tab === 'controller' ? (
+          <ControllerSection>
+            <Summary />
+            <QuestionList />
+            <ReturnedList />
+            <RunningBlock />
+            <ParkedBlock />
+            <QueueBlock />
+            <NightBlock />
+            <CleanupList />
+          </ControllerSection>
+        ) : tab === 'priorities' ? (
+          <PrioritiesTab />
+        ) : (
+          <TelemetryTab />
+        )}
+      </TabErrorBoundary>
     </main>
   )
 }

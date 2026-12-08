@@ -96,7 +96,7 @@ func TestDecideFixturesIdleOnlyWhereListed(t *testing.T) {
 	}
 }
 
-// Apply posts Reason and Skip through protocol.Heading, which panics on an unknown key. Every
+// Apply posts Reason, Skip and Hands through protocol.Heading, which panics on an unknown key. Every
 // key a fixture expects must be in the headings table, in nl and en. A defer carries the
 // literal night, which apply never looks up.
 func TestDecideKeysAreHeadings(t *testing.T) {
@@ -108,6 +108,9 @@ func TestDecideKeysAreHeadings(t *testing.T) {
 			}
 			if a.Skip != "" {
 				keys[a.Skip] = true
+			}
+			if a.Hands != "" {
+				keys[a.Hands] = true
 			}
 		}
 	}

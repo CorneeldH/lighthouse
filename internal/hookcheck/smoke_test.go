@@ -406,10 +406,11 @@ func realFixture(t *testing.T, version string) string {
 // toolOf is the external tool a hook needs beyond bash, git, jq and lighthouse; a host without
 // it skips that hook.
 var toolOf = map[string][]string{
-	"ruff-format-check.sh": {"uvx", "ruff"},
-	"ty-gate.sh":           {"uvx"},
-	"shell-lint-check.sh":  {"shellcheck"},
-	"node-imports-gate.sh": {"node"},
+	"ruff-format-check.sh":    {"uvx", "ruff"},
+	"ty-gate.sh":              {"uvx"},
+	"shell-lint-check.sh":     {"shellcheck"},
+	"node-imports-gate.sh":    {"node"},
+	"node-complexity-gate.sh": {"node"},
 }
 
 var hookLine = regexp.MustCompile(`(?m)^(ok|FAIL)  +hook (\S+(?: [a-z-]+)*) \(([^)]*)\)(.*)$`)
