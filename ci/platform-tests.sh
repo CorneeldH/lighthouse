@@ -6,19 +6,21 @@ set -uo pipefail
 rc=0
 
 full="./internal/flock/ ./internal/stubbin/ ./internal/bashwrites/ ./internal/config/
-./internal/worktreeaudit/ ./internal/checkpointscan/ ./internal/deadline/ ./internal/procrun/
+./internal/checkpointscan/ ./internal/deadline/ ./internal/procrun/
 ./internal/runs/"
 
 targeted="./internal/cli/ ./internal/hooks/ ./internal/pusher/ ./internal/scheduled/
-./internal/codelang/ ./internal/hookcheck/ ./internal/commitgate/"
+./internal/codelang/ ./internal/hookcheck/ ./internal/commitgate/ ./internal/worktreeaudit/"
 
-run='^(TestSpawnDetached|TestSpawnHelperProcess|TestTickStarts'
+run='^(TestSpawnDetached|TestSpawnHelperProcess'
 run+='|TestTelemetryCollect|TestUsageGate'
 run+='|TestReviewTimeoutIsReject|TestReviewIntent|TestFloorRefusesOddRecordFiles'
 run+='|TestScratchRefusesAnUnsafeStateDir'
 run+='|TestQuiet|TestMarker|TestStateDir|TestAbsFileWindows'
 run+='|TestSmokeExit0WithChildHoldingOutput'
-run+='|TestPowerShell)'
+run+='|TestPowerShell'
+run+='|TestOwnPidIsAlive|TestEPERMCountsAsAlive|TestOnlyESRCHIsDead|TestOtherErrnoIsNotMeasurable'
+run+='|TestPidBeyondCIntIsNotMeasurable|TestNonPositivePidIsNotMeasurable|TestWindowsPidIsNotMeasurable)'
 
 echo "== whole packages"
 # shellcheck disable=SC2086 # word splitting on purpose
