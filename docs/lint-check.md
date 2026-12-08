@@ -17,6 +17,7 @@ lighthouse lint check [--lang python|go|node|shell]... [--dir <pad>]...
   controleert de check ook dat `.github/workflows/lighthouse-vuln-scan.yml` bestaat en dezelfde
   `VERSION` van osv-scanner vastlegt als de binary. Een afwijking is exit 1, met een regel
   `vuln-scan — <wat ontbreekt>`. Op GitLab en met `vuln-scan = "off"` slaat de check dit over.
+  Zie [vuln-scan.md](vuln-scan.md#de-workflow-in-ci).
 - Expo heeft geen eigen taal: een Expo-repo heeft ook `pack/node`, en de Node-check dekt hem.
 
 `lighthouse init` en `init --upgrade` draaien de check na de installatie. Bij een aangesloten

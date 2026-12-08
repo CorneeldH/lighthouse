@@ -80,6 +80,10 @@ is green.
   gocognit as libraries, Node with eslint per Node root. A function above the hard limit is red,
   and the count above the counter thresholds may not rise against `complexity-baseline.toml`.
   The Stop hooks `go-complexity-gate` and `node-complexity-gate` call `lighthouse complexity check`.
+- **Vulnerable dependencies.** Each language pack declares in `vuln-scan.toml` which lockfiles
+  osv-scanner scans and which manifests trigger a scan, and names osv-scanner in `requires.toml`.
+  The scan itself lives in `pack/core` and `internal/vulnscan` ([core](core.md)); see
+  [vuln-scan.md](../vuln-scan.md).
 - **The hooks.** Each pack has a `hooks` directory with `hooks.json` (the registrations init
   merges) and the bash gates, such as `pack/go/hooks/go-lint-gate.sh`.
 - **Skills.** Each language has its standard skill (`go-standard`, `python-standard`,
