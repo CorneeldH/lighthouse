@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -324,6 +325,9 @@ func lighthouseRootsStub(roots []string, rootsExit int) string {
 // (one line each, with the arguments).
 func runNodeInstall(t *testing.T, roots []string, rootsExit int, lockfiles []string) (dir, out, npmLog string, err error) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the step is a bash script")
+	}
 	tmp, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
