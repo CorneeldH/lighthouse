@@ -82,6 +82,8 @@ type Server struct {
 	Milestones []map[string]any
 	// Labels are the label names of the repo, served by GET .../labels.
 	Labels []string
+	// Visibility is the "visibility" GET /repos/{owner}/{name} answers; "" leaves the key out.
+	Visibility string
 	// ClosingPRs and RefPRs are the PR nodes (number, headRefName, merged, isCrossRepository, body,
 	// repository.nameWithOwner) per issue number that the IssueClosingHeads query serves as
 	// closedByPullRequestsReferences and as the sources of the cross-referenced events.
@@ -203,6 +205,7 @@ func New(t *testing.T) *Server {
 	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}", s.pull)
 	mux.HandleFunc("POST /repos/{owner}/{name}/pulls", s.createPull)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues", s.createIssue)
+	mux.HandleFunc("POST /repos/{owner}/{name}/security-advisories", s.createAdvisory)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/issues/{number}", s.patchIssue)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues/{number}/labels", s.addLabels)
 	mux.HandleFunc("DELETE /repos/{owner}/{name}/issues/{number}/labels/{label}", s.removeLabel)
@@ -350,7 +353,11 @@ func (s *Server) record(next http.Handler) http.Handler {
 
 // repo answers the repository with default branch main.
 func (s *Server) repo(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"default_branch": "main"})
+	out := map[string]any{"default_branch": "main"}
+	if s.Visibility != "" {
+		out["visibility"] = s.Visibility
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // failFirst returns the FailFirst status for key once and then forgets it.

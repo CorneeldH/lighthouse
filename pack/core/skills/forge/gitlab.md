@@ -12,6 +12,15 @@ A pull request is a merge request here: `lighthouse forge pr …` creates and re
 a group milestone (exit 1); change that one with `lighthouse forge api` on
 `groups/<id>/milestones/<id>`.
 
+`lighthouse forge visibility` reads `public`, `internal` or `private` from `projects/<project>`.
+`lighthouse forge advisory create` files a confidential issue, the private report on GitLab: the
+first description line is `Severity: <severity>` (`critical|high|medium|low`), no label is set. It
+prints the id (the issue iid), then the issue's web url, on two lines. A 403 or a 404 exits
+non-zero: the token may not create issues in the project, the project is not visible to it, or
+issues are off; GitLab answers a missing right with either status. An answer without
+`"confidential": true` also exits non-zero and names the issue, so it can be made confidential or
+deleted. It never falls back to an ordinary issue.
+
 ## §board
 
 GitLab's built-in work item status, the one the issue list and the boards show. There is no board

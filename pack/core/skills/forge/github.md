@@ -4,6 +4,11 @@
 `lighthouse config forge.token_env`), else `gh auth token`. In a `lighthouse forge api` path,
 `{owner}` and `{repo}` are filled in from `forge.repo`.
 
+`lighthouse forge visibility` reads `public`, `internal` or `private` from `repos/{owner}/{repo}`.
+`lighthouse forge advisory create` files a private repository security advisory (a draft, visible
+to the maintainers only); it needs a token that may write security advisories. It prints the id, then the url, on two lines;
+without that right it exits non-zero and never falls back to an issue.
+
 ## §board
 
 The board is a GitHub Projects v2 project, configured in `[forge.board]`: `project_number`,

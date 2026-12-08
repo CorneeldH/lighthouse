@@ -92,6 +92,11 @@ type Forge interface {
 
 	// CreateIssue opens an issue and returns it as the forge stored it.
 	CreateIssue(ctx context.Context, in NewIssue) (Issue, error)
+	// CreateAdvisory files a private report: a draft security advisory on GitHub, a
+	// confidential issue on GitLab. The error wraps ErrAdvisoryDenied or ErrAdvisoryUnavailable.
+	CreateAdvisory(ctx context.Context, in NewAdvisory) (Advisory, error)
+	// Visibility is "public", "internal" or "private"; any other answer is an error.
+	Visibility(ctx context.Context) (string, error)
 	EditIssue(ctx context.Context, number int, e IssueEdit) (Issue, error)
 	ListIssues(ctx context.Context, f IssueFilter) ([]Issue, error)
 	SearchIssues(ctx context.Context, text string) ([]Issue, error)
