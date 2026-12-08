@@ -288,6 +288,41 @@ func TestRangePushToDefaultBranchStillBlocks(t *testing.T) {
 	}
 }
 
+// `git push <url> feat` gives the hook the URL as <remote>; the named remote with that URL supplies
+// the default branch: its accept list counts, and the new branch has a base.
+func TestPrePushToURLUsesTheRemoteWithThatURL(t *testing.T) {
+	repo := vsRepo(t)
+	vsCommit(t, repo, map[string]string{"lighthouse.toml": vsAccept("GO-1")})
+	vsBranch(t, repo)
+	tip := vsCommit(t, repo, map[string]string{"go.mod": vsVuln("p v1 GO-1", "q v1 GO-2")})
+	url := ckGit(t, repo, "remote", "get-url", "origin")
+
+	code, errOut := runVuln(t, vsScanner(t), pushLine("feat", tip, ""), "pre-push", url, url)
+
+	if code != 10 || !strings.Contains(errOut, "GO-2 (call unknown) [vuln-scan/new-advisory]") ||
+		strings.Contains(errOut, "GO-1 (call unknown) [vuln-scan/new-advisory]") || !strings.Contains(errOut, "1 accepted (GO-1") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 10, GO-2 new and GO-1 accepted", code, errOut)
+	}
+}
+
+// A named remote that was never fetched has no <remote>/<default>: the local default branch is
+// the last base, so a new branch still blocks on what it adds.
+func TestPrePushWithoutRemoteDefaultFallsBackToLocalDefault(t *testing.T) {
+	repo := vsRepo(t)
+	vsCommit(t, repo, map[string]string{"go.mod": vsVuln("a v1 GO-A")})
+	other := filepath.Join(t.TempDir(), "other.git")
+	ckGit(t, repo, "init", "-q", "--bare", other)
+	ckGit(t, repo, "remote", "add", "other", other)
+	ckGit(t, repo, "checkout", "-qb", "feat")
+	tip := vsCommit(t, repo, map[string]string{"go.mod": vsVuln("a v1 GO-A", "b v1 GO-B")})
+
+	code, errOut := runVuln(t, vsScanner(t), pushLine("feat", tip, ""), "pre-push", "other", other)
+
+	if code != 10 || !strings.Contains(errOut, "GO-B (call unknown) [vuln-scan/new-advisory]") || !strings.Contains(errOut, "1 existing") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 10, GO-B new and GO-A existing", code, errOut)
+	}
+}
+
 func TestPrePushFirstPushOnlyMeasures(t *testing.T) {
 	repo := vsRepo(t)
 	tip := vsCommit(t, repo, map[string]string{"go.mod": vsVuln("p v1 GO-1")})

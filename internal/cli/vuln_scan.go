@@ -100,7 +100,8 @@ func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
 	return cmd
 }
 
-// vulnPrePush scans what each ref line of a push adds; the accept list comes from <remote>/<default branch>.
+// vulnPrePush scans what each ref line of a push adds; the accept list comes from <remote>/<default branch>. A
+// <remote> that git gives as a URL becomes the named remote with that URL.
 func vulnPrePush(ctx context.Context, deps vulnscan.Deps, remote string, in io.Reader, errOut io.Writer) (int, error) {
 	toplevel, on, err := vsToplevel()
 	if err != nil || !on {
@@ -114,24 +115,56 @@ func vulnPrePush(ctx context.Context, deps vulnscan.Deps, remote string, in io.R
 	if err != nil {
 		return 0, err
 	}
-	acceptRef := remote + "/" + def
-	ranges := prePushRanges(toplevel, acceptRef, lines)
+	acceptRef := vsRemoteName(toplevel, remote) + "/" + def
+	ranges := prePushRanges(toplevel, acceptRef, "refs/heads/"+def, lines)
 	return vulnscan.Run(ctx, deps, toplevel, ranges, acceptRef, vsToday(), "pre-push", errOut), nil
 }
 
 // prePushRanges gives a range per ref line that sends commits; deletions and entire refs do not count. The base is
-// the merge-base with the remote sha when that commit is local, otherwise with defaultRef; the merge-base with
-// defaultRef is always a second base, so what a merge of the default branch brings in is not new.
-func prePushRanges(toplevel, defaultRef string, lines []secretscan.RefLine) []vulnscan.Range {
+// the merge-base with the remote sha when that commit is local, otherwise with remoteDefault, otherwise with
+// localDefault (a URL without a named remote, a remote never fetched). The merge-base with that default ref is always
+// a second base, so what a merge of the default branch brings in is not new. localDefault does not count where its
+// merge-base is the head itself: the first push of the default branch has no base.
+func prePushRanges(toplevel, remoteDefault, localDefault string, lines []secretscan.RefLine) []vulnscan.Range {
 	var out []vulnscan.Range
 	for _, l := range lines {
 		if l.IsDeletion() || l.IsEntire() {
 			continue
 		}
-		out = append(out, vsRange(l.LocalSHA, vsBase(toplevel, l.LocalSHA, l.RemoteSHA, defaultRef),
-			vsBase(toplevel, l.LocalSHA, defaultRef)))
+		defaults := []string{remoteDefault}
+		if mb := vsBase(toplevel, l.LocalSHA, localDefault); mb != l.LocalSHA {
+			defaults = append(defaults, localDefault)
+		}
+		out = append(out, vsRange(l.LocalSHA, vsBase(toplevel, l.LocalSHA, append([]string{l.RemoteSHA}, defaults...)...),
+			vsBase(toplevel, l.LocalSHA, defaults...)))
 	}
 	return out
+}
+
+// vsRemoteName is remote itself when it names a remote, otherwise the first remote whose fetch or push URL is remote
+// (git gives the hook the URL of `git push <url>`); remote unchanged when none matches.
+func vsRemoteName(toplevel, remote string) string {
+	out, err := ssGit(toplevel, "remote", "-v")
+	if err != nil {
+		return remote
+	}
+	byURL := ""
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		if f[0] == remote {
+			return remote
+		}
+		if f[1] == remote && byURL == "" {
+			byURL = f[0]
+		}
+	}
+	if byURL != "" {
+		return byURL
+	}
+	return remote
 }
 
 // vsRange is the range from base to head with defaultBase as second base; without a base there is none.

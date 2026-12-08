@@ -75,9 +75,10 @@ Per ref-regel (in `range`-vorm: het ene bereik):
    basis**: wat daar al staat, is ook niet nieuw. Zo blokkeert een `git merge origin/main` op een
    branch die al op de remote staat niet op een advisory die main al had. In `range`-vorm valt die
    tweede basis weg als hij de kop zelf is: dat is de push naar de default branch, waar alleen
-   `before` de basis is. Een nieuwe branch naar een
-   kale URL in plaats van een remotenaam heeft geen basis (zie
-   [Een ontbrekende ref](#de-acceptlijst)).
+   `before` de basis is. Geeft git een URL als `<remote>` (`git push https://…/r.git feat`), dan
+   telt de remote met die URL (`git remote -v`). Bestaat `<remote>/<default branch>` lokaal niet,
+   dan is de lokale default branch de laatste kandidaat voor de basis, behalve als die de kop zelf
+   is (de eerste push van de default branch).
 4. Raakt het bereik basis..kop geen triggerpad uit de scope (zie hieronder): exit 0, zonder
    osv-scanner en zonder netwerk. Zonder basis telt een lockfile in de kop als trigger.
 5. osv-scanner niet op `PATH`, of een andere versie dan de pin: `COULD NOT CHECK`.
@@ -189,11 +190,14 @@ until = "2027-03-01"
   dependencywijziging: dat lezen komt vóór de vraag of het bereik een triggerpad raakt.
 - **Een ontbrekende ref.** Bestaat `<remote>/<default branch>` lokaal niet, dan scant de scan zonder
   acceptlijst en zonder `exclude`, met één regel `vuln-scan: no <ref>; no accept list or exclude
-  applied`: strenger, nooit groener. Dat gebeurt ook als git het blok een URL als `<remote>` geeft
-  in plaats van een remotenaam (`git push https://… main`): `<url>/<default>` is geen ref. Let op:
-  een *nieuwe* branch naar zo'n URL heeft dan ook geen basis (de remote-sha is nullen en
-  `<url>/<default>` bestaat niet), dus die push meet de scan alleen; hij blokkeert hem niet. Draait
-  de ontvangende repo de workflow, dan scant CI het bereik daarna wel.
+  applied`: strenger, nooit groener. Geeft git het blok een URL als `<remote>` (`git push
+  https://… feat`), dan zoekt de scan de remote met die URL op in `git remote -v` en leest hij
+  `<die remote>/<default branch>`. Heeft geen remote die URL, dan is `<url>/<default>` geen ref en
+  geldt hetzelfde: geen acceptlijst. De basis van een *nieuwe* branch is in die gevallen de
+  merge-base met de lokale default branch (zie [De volgorde](#de-volgorde)); de acceptlijst komt
+  nooit van de lokale default branch, want die is niet gemerged. Is er ook lokaal geen default
+  branch, dan meet de scan alleen; draait de ontvangende repo de workflow, dan scant CI het bereik
+  daarna wel.
 - Een repo zonder `lighthouse.toml` op die ref heeft een lege acceptlijst.
 
 ## De stand
