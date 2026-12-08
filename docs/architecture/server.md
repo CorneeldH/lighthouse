@@ -68,6 +68,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Writing, second path.** `POST /api/scheduled/seen` (`scheduled.go`) writes to `lighthouse.db`,
   not to the forge: it marks the failed runs of a scheduled job as seen (`runs.MarkSeen`).
   `GET /api/scheduled/failures` reads the unseen ones over the same repositories as `/api/runs`.
+- **Writing, third path.** `POST /api/brake/seen` writes to `lighthouse.db` too: it marks a brake
+  fault (a brake closed by a missing measurement, `internal/brakefaults`) as seen.
+  `GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 
