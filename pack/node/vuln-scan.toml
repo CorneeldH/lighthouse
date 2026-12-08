@@ -1,0 +1,4 @@
+# What osv-scanner scans for this package and what makes a push worth a scan (spec #615, 5.2).
+# Patterns match the base name of a path that git tracks, at any depth.
+lockfiles = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"]
+triggers = ["package.json"]

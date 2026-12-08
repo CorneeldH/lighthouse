@@ -450,3 +450,19 @@ new = true
 [[file]]
 path = "pack/powershell/levels.toml"
 new = true
+
+[[file]]
+path = "pack/go/vuln-scan.toml"
+new = true
+
+[[file]]
+path = "pack/python/vuln-scan.toml"
+new = true
+
+[[file]]
+path = "pack/node/vuln-scan.toml"
+new = true
+
+[[file]]
+path = "pack/expo/vuln-scan.toml"
+new = true
