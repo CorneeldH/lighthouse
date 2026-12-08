@@ -33,12 +33,19 @@ type Action struct {
 	Item   forge.Item
 	Kind   ItemKind
 	Target string
+	// Keep is, for a CloseByLane, the open item that replaces Item and that the closing comment
+	// names. Zero for the other operations.
+	Keep forge.Item
+	// AfterCreate is set on a CloseByLane whose replacement is the item the Create before it
+	// makes: the Applier names that item, and closes nothing when the Create failed.
+	AfterCreate bool
 }
 
 // Decide applies the two tracks of "Geen dubbel werk" (behind track: pr, conflict, behind;
 // error track: error) to the items found for key. It is pure: no I/O.
 func Decide(key string, out Outcome, found []forge.Item) []Action {
-	var openBehind, openError *forge.Item
+	var openError *forge.Item
+	var openBehind []*forge.Item     // open behind-track items, in found order
 	humanClosed := map[string]bool{} // target -> a human closed a behind-track item for it
 	kinds := map[int]ItemKind{}
 	targets := map[int]string{}
@@ -55,9 +62,7 @@ func Decide(key string, out Outcome, found []forge.Item) []Action {
 				openError = &found[i]
 			}
 		case it.State == "open":
-			if openBehind == nil {
-				openBehind = &found[i]
-			}
+			openBehind = append(openBehind, &found[i])
 		case kind != KindError && !strings.Contains(it.Body, LaneClosedMarker):
 			humanClosed[target] = true
 		}
@@ -76,15 +81,29 @@ func Decide(key string, out Outcome, found []forge.Item) []Action {
 	if out.Kind == "" { // current: an open item stays for the human to close
 		return actions
 	}
-	switch {
-	case openBehind != nil && kinds[openBehind.Number] == out.Kind:
-		if targets[openBehind.Number] != out.Target {
-			actions = append(actions, Action{Op: Update, Item: *openBehind, Kind: out.Kind, Target: out.Target})
+	var keep *forge.Item // the open item of the outcome's kind wins over any other
+	for _, it := range openBehind {
+		if kinds[it.Number] == out.Kind {
+			keep = it
+			break
 		}
-	case openBehind != nil:
-		actions = append(actions,
-			Action{Op: CloseByLane, Item: *openBehind},
-			Action{Op: Create, Kind: out.Kind, Target: out.Target})
+	}
+	switch {
+	case keep != nil:
+		if targets[keep.Number] != out.Target {
+			actions = append(actions, Action{Op: Update, Item: *keep, Kind: out.Kind, Target: out.Target})
+		}
+		// A run in which the new item existed but closing the old one failed repairs itself here.
+		for _, it := range openBehind {
+			if it != keep {
+				actions = append(actions, Action{Op: CloseByLane, Item: *it, Keep: *keep})
+			}
+		}
+	case len(openBehind) > 0:
+		actions = append(actions, Action{Op: Create, Kind: out.Kind, Target: out.Target})
+		for _, it := range openBehind {
+			actions = append(actions, Action{Op: CloseByLane, Item: *it, AfterCreate: true})
+		}
 	case humanClosed[out.Target]:
 	default:
 		actions = append(actions, Action{Op: Create, Kind: out.Kind, Target: out.Target})
