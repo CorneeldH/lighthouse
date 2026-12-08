@@ -766,7 +766,7 @@ kind = "file"
 path = ".lighthouse/scripts/secret-scan-block.sh"
 package = "core"
 version = "dev"
-sha256 = "ad6269899e66461ba4d3dcc1dbd587b199dab67ee9adb636b86526baead038d8"
+sha256 = "c046ca78dc7d7528bc18448c5102841e1270a22571fa37bf32e2e6e1b58827f0"
 
 [[unit]]
 kind = "block"

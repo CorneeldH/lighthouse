@@ -25,7 +25,9 @@ Het blok:
 4. stopt de push bij exit 10 (het subcommando gaf zijn melding al), en bij elke andere exit
    ongelijk aan 0 of zonder binary met `pre-push: COULD NOT CHECK` en de remedie: `git merge
    origin/<default branch>` en opnieuw bouwen, of `lighthouse self-update`;
-5. zet stdin terug voor de rest van de hook.
+5. draait daarna `lighthouse vuln-scan pre-push <remote> <url>` met dezelfde regels, met dezelfde
+   exit-regels (zie [vuln-scan](vuln-scan.md));
+6. zet stdin terug voor de rest van de hook.
 
 Het blok is idempotent: een tweede `init` verandert niets. Het blok van het oude
 `tools/hooks/install.sh` vervangt `init` door het nieuwe. Het blok is niet getrackt en geen deel
