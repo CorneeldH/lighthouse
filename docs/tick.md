@@ -51,7 +51,9 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    kan noch de rem noch de afloop (regel 5) kijken. Per open run met een werkplek meet tick ook de
    afloop: de laatste gebeurtenis in het transcript (subagents meegeteld, per draad), of de sessie
    nog een eerste commando mist (`Unknown command:`) of nooit een assistent-beurt had, en de laatste
-   permissie-prompt (`permission.json`, door de hook `permission-check` geschreven) en de laatste
+   permissie-prompt (`permission.json`, door de hook `permission-check` geschreven: tool, pad en
+   draad, en of het pad van een bestandstool niet bestond (`missing`; bij `Write` telt de map) met de
+   worktree van de sessie (`worktree`)) en de laatste
    mislukte post (`post-failed.json`, zie regel 14a). Bij het
    Software-profiel haalt de werkplek het transcript uit de devcontainer, zodat ook daar een
    onbekend commando binnen één tick `start_failed` wordt (#237). Is er (nog) geen transcript, dan
@@ -582,7 +584,7 @@ zonder label; de status volgt de Vraag (`needs_hands`, ook bij een blokkade). De
 
 | Reden | Waar | Wat de mens doet | Na "gedaan" |
 |---|---|---|---|
-| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten | de sessie hervat met `--resume` |
+| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten; bestond het pad niet, dan helpt een allow-regel niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
 | `reason_pr_draft` | regel 12 | de PR uit draft halen | de sessie hervat |
 | `reason_own_work` | claim van de werkplek | het eigen werk pushen of opruimen | de geclaimde actie opnieuw (kan dat niet, zonder sleutel, dan de oude Teruggegeven) |
 | `reason_skill_missing` | beoordeling van een Handoff | de skill installeren in de repo-checkout van de controller | de Handoff opnieuw door `Judge` |
