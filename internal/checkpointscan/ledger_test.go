@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
+	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
 func TestLedgerRoundTripAndMerge(t *testing.T) {
@@ -48,18 +49,9 @@ func fakeGitleaks(t *testing.T, version string, code int) {
 	stubbin.Prepend(t, bin)
 }
 
-// realTempDir is t.TempDir() with symlinks resolved: git and the code under test report the
-// resolved path, and on macOS t.TempDir() lies under the symlink /var (/private/var).
-func realTempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	noErr(t, err)
-	return dir
-}
-
 func initRepo(t *testing.T) string {
 	t.Helper()
-	repo := realTempDir(t)
+	repo := testpath.RealTempDir(t)
 	_, err := git(repo, nil, "init", "-q")
 	noErr(t, err)
 	return repo
