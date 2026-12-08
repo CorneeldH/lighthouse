@@ -58,6 +58,7 @@ func TestLoadDispatchDefaults(t *testing.T) {
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
+		FaultAlertAfter:   30 * time.Minute,
 		AnswerPermissions: []string{"admin", "maintain"},
 		Workplace:         "kenn-forge",
 		Forge: DispatchForge{
@@ -141,6 +142,37 @@ func TestLoadDispatchInvalid(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), c.key) {
 				t.Errorf("error %q lacks key %q", err, c.key)
+			}
+		})
+	}
+}
+
+func TestFaultAlertAfterDefault(t *testing.T) {
+	got, err := LoadDispatch(writeHost(t, "[dispatch]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.FaultAlertAfter != 30*time.Minute {
+		t.Errorf("FaultAlertAfter = %v, want 30m", got.FaultAlertAfter)
+	}
+}
+
+func TestFaultAlertAfterOwnValue(t *testing.T) {
+	got, err := LoadDispatch(writeHost(t, "[dispatch]\nfault_alert_after = \"10m\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.FaultAlertAfter != 10*time.Minute {
+		t.Errorf("FaultAlertAfter = %v, want 10m", got.FaultAlertAfter)
+	}
+}
+
+func TestFaultAlertAfterInvalid(t *testing.T) {
+	for _, v := range []string{"0s", "-5m", "soon"} {
+		t.Run(v, func(t *testing.T) {
+			_, err := LoadDispatch(writeHost(t, "[dispatch]\nfault_alert_after = \""+v+"\"\n"))
+			if err == nil || !strings.Contains(err.Error(), "dispatch.fault_alert_after") {
+				t.Errorf("error %v lacks dispatch.fault_alert_after", err)
 			}
 		})
 	}
