@@ -58,6 +58,21 @@ floors), `.ruff-version` and `.complexipy-version` (the pins). `lighthouse init`
 them. Without them the repository does not use the ratchet, and `ratchet.py` stops with
 `… is missing`: skip row 4 and the ratchet commands then.
 
+`quality-baseline.toml` takes a coverage exclusion as a table with a debt issue, never as a bare
+path: `exclude = [{ path = "legacy/old_module.py", issue = 123 }]`. `coverage` and `nightly` ask the
+forge whether each issue is still open; a closed or missing issue turns the step red. That lookup
+needs a forge token, so in GitHub Actions put `GH_TOKEN: ${{ github.token }}` on the ratchet step
+and `permissions: issues: read` on the job; without a token the step is red.
+
+The baseline also has a mandatory `[duplication]` section with `repeated_strings`, a ratchet
+counter for repeated string literals. It counts a literal only where a typo is a bug: a comparison,
+a dict key, a subscript or a `case` pattern (status values and keys). It does not count docstrings,
+f-strings, log messages, `encoding=` arguments, assignments, `""`, annotations or `Literal[...]`,
+because those are idiom and would only be noise. A baseline without `[duplication]`, or with a
+bare-string exclusion, is red until updated; the message says how.
+
+Run the ratchet with the project's own Python: `uv run python .lighthouse/scripts/quality/ratchet.py …`.
+
 ### Why row 1 is scoped
 
 The naive form — `ruff check` on the changed files, target 0 — fails as soon as the project lints
