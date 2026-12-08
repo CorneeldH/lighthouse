@@ -15,7 +15,7 @@
 - Titel `pins: <naam> <versie> naar <doelversie>`, branch `pins/<naam>` (`BranchName`), body begint met `No issue:`, geen `Closes`, geen board-item, geen milestone.
 - Releasenotes alleen in een `Fence`, elk afgekapt met `cut`/`excerpt`; body binnen `MaxBody`; vergelijklink via `safeURL`.
 - Alleen `lighthouse.toml` en één fragment in `changelog.d/` veranderen; geen `init --upgrade` voor een toolpin.
-- `KindBehind` blijft een geldige marker (bestaande issues #637, #638, #639 dragen hem); de lane schrijft hem niet meer.
+- `KindBehind` blijft een geldige marker (de gesloten issues #637, #638, #639 dragen hem, en een open behind-issue moet nog gesloten kunnen worden); de lane schrijft hem niet meer.
 - Code, namen en commentaar in het Engels; commitberichten, docs, PR- en issuetekst in het Nederlands; changelog-fragment in het Engels (`docs/releasing.md`).
 - Voor elke commit: `[test_gate] command` uit `lighthouse.toml` en `lighthouse imports check`.
 
@@ -33,18 +33,19 @@
 ## Task 1: `UpdatePRTitle` in de forge
 
 **Files:**
+- Modify: `internal/forge/write.go:91-99` (`forge.Item` krijgt `Title string`) en beide `FindByMarker`-implementaties (`write.go:~218-229`, `gitlab_write.go:~687-704`: vul `Title`; op GitLab zonder het `Draft: `-voorvoegsel, zodat de vergelijking in Task 2 klopt)
 - Modify: `internal/forge/forge.go:151-155` (interface `Forge`), `internal/forge/write.go` (GitHub, naast `UpdatePRBody` :117), `internal/forge/gitlab_write.go` (naast `UpdatePRBody` :643; behoud het `Draft: `-voorvoegsel)
 - Modify: elke andere implementatie van `UpdatePRBody` (zoek met `grep -rn "UpdatePRBody" internal/ --include=*.go`: fakes en de `countingForge` in `internal/pins/lane/lane_test.go`)
 - Test: `internal/forge/write_test.go` (en het GitLab-equivalent)
 
 **Interfaces:**
-- Produces: `UpdatePRTitle(ctx context.Context, number int, title string) error` op `forge.Forge`.
+- Produces: `UpdatePRTitle(ctx context.Context, number int, title string) error` op `forge.Forge`; `forge.Item.Title` (gevuld door beide `FindByMarker`-implementaties, op GitLab zonder `Draft: `).
 
-- [ ] **Stap 1: Schrijf de falende tests** `TestGitHubUpdatePRTitle` (PATCH `/repos/o/r/pulls/<n>` met `{"title": …}`) en `TestGitLabUpdatePRTitleKeepsDraftPrefix` (de MR die als draft is aangemaakt houdt `Draft: ` voor de nieuwe titel). Volg het bestaande patroon van de `UpdatePRBody`-tests in dezelfde bestanden.
+- [ ] **Stap 1: Schrijf de falende tests** `TestGitHubUpdatePRTitle` (PATCH `/repos/o/r/pulls/<n>` met `{"title": …}`) en `TestGitLabUpdatePRTitleKeepsDraftPrefix` (de MR die als draft is aangemaakt houdt `Draft: ` voor de nieuwe titel). Voeg tests toe dat `FindByMarker` `Title` vult (GitHub, en GitLab zonder `Draft: `). Patroon: `internal/forge/write_test.go:258` voor GitHub; voor GitLab `gitlabtest` (`internal/forge/gitlabtest/server.go:117-118`) en `forgesuite/suite.go` (`prLifecycleUpdateClose`).
 - [ ] **Stap 2:** draai `go test ./internal/forge/ -run UpdatePRTitle`. Verwacht: FAIL, methode niet gedefinieerd.
-- [ ] **Stap 3:** voeg de methode toe aan interface, GitHub, GitLab en alle fakes; GitHub patcht de pulls-resource, GitLab leest eerst de huidige titel en behoudt het `Draft: `-voorvoegsel.
+- [ ] **Stap 3:** voeg `Item.Title` toe en vul het in beide `FindByMarker`-implementaties; voeg de methode toe aan interface, GitHub, GitLab en alle fakes; GitHub patcht de pulls-resource, GitLab leest eerst de huidige titel en behoudt het `Draft: `-voorvoegsel.
 - [ ] **Stap 4:** draai `go build ./... && go test ./internal/forge/...`. Verwacht: PASS.
-- [ ] **Stap 5: Commit** — `feat(forge): UpdatePRTitle voor GitHub en GitLab (#660)`.
+- [ ] **Stap 5: Commit** — `feat(forge): UpdatePRTitle en Item.Title voor GitHub en GitLab (#660)`.
 
 ## Task 2: Applier werkt de PR-titel bij, en sluit na het aanmaken met verwijzing
 
@@ -54,13 +55,15 @@
 
 **Interfaces:**
 - Consumes: `forge.Forge.UpdatePRTitle` (Task 1); `forge.Forge.CreatePR` geeft `forge.PR` met `Number` terug.
-- Produces: `Decide` geeft bij een open item van een ander kind `[Create, CloseByLane]` (in die volgorde); `Applier.Apply` sluit dan met `laneCloseComment + " Opgevolgd door #<n>."` waar `<n>` het zojuist gemaakte item is; bij een mislukte Create sluit het niets. `Applier.update` werkt voor een PR met niet-lege `ItemContent.Title` de titel bij (alleen als hij verschilt van wat de forge kent: vergelijk via `act.Item.Title`).
+- Produces: `Decide` geeft bij een open item van een ander kind `[Create, CloseByLane]` (in die volgorde); `Applier.Apply` sluit dan met `laneCloseComment + " Opgevolgd door <ref>."` waar `<ref>` het zojuist gemaakte (of, bij herstel, het behouden) item is: `#<n>` op GitHub, `!<n>` voor een MR op GitLab; bij een mislukte Create sluit het niets. `Applier.update` werkt voor een PR met niet-lege `ItemContent.Title` de titel bij (alleen als hij verschilt van wat de forge kent: vergelijk via `act.Item.Title`, dat Task 1 vult). `Decide` sluit bij een open item van `out.Kind` ook elk ander open item van een ander kind van dezelfde pin (`CloseByLane`, met in de comment het nummer van het behouden item): zo herstelt een run waarin de PR bestond maar het sluiten van het oude issue mislukte zich de volgende run. Kiest `Decide` tussen meerdere open items, dan wint het item van `out.Kind`.
 
 - [ ] **Stap 1: Schrijf de falende tests**
   - `TestDecideKindChangeCreatesBeforeClosing`: open item `KindBehind`, uitkomst `KindPR` → acties `[Create(KindPR), CloseByLane(item)]`.
   - `TestApplyCloseNamesTheNewItem`: na Create van PR #7 bevat de sluitcomment `#7`; faalt Create, dan wordt het issue niet gesloten (geen `CloseIssue`-aanroep) en bevat de fout de pin.
+  - `TestDecideClosesStaleItemOfOtherKindAlongsideExisting`: open PR (`KindPR`, zelfde doelversie) én open issue (`KindBehind`) → acties `[CloseByLane(issue)]` met verwijzing naar de PR, ongeacht de volgorde in `found`.
+  - `TestApplyRecoversWhenCloseFailedEarlier`: CreatePR slaagt, CloseIssue faalt (fout met de pin); een tweede run sluit het issue alsnog en maakt geen tweede PR.
   - `TestApplyUpdatesPRTitle`: Update op een PR met andere titel roept `UpdatePRTitle` en `UpdatePRBody`; met gelijke titel alleen de body.
-- [ ] **Stap 2:** draai `go test ./internal/pins/lane/ -run 'Decide|Apply'`. Verwacht: FAIL op de drie nieuwe tests; pas bestaande `decide_test.go`-verwachtingen over de volgorde aan.
+- [ ] **Stap 2:** draai `go test ./internal/pins/lane/ -run 'Decide|Apply'`. Verwacht: FAIL op de vijf nieuwe tests; pas bestaande `decide_test.go`-verwachtingen over de volgorde aan.
 - [ ] **Stap 3:** wissel in `Decide` de twee acties om; laat `Apply` het nummer van de laatst gemaakte item onthouden en `closeByLane` een extra zin meegeven; breid `update` uit zoals bij Interfaces.
 - [ ] **Stap 4:** draai `go test ./internal/pins/lane/`. Verwacht: PASS (de lane-tests over sourcepins blijven groen: conflict → PR-overgang sluit nu na het maken).
 - [ ] **Stap 5: Commit** — `feat(pins): lane sluit een vervangen item ná het nieuwe en noemt dat, en werkt PR-titels bij (#660)`.
@@ -68,7 +71,7 @@
 ## Task 3: PR-body voor een plugin- of toolpin
 
 **Files:**
-- Modify: `internal/pins/lane/body.go` (vervang `RenderBehindBody` en `behindSteps` :151-184; factor het releaseblok-lus uit in `writeReleases(b *strings.Builder, link string, rels []forge.Release)`)
+- Modify: `internal/pins/lane/body.go` (nieuw naast `RenderBehindBody` en `behindSteps` :151-184, die blijven tot Task 5; factor het releaseblok-lus uit in `writeReleases(b *strings.Builder, link string, rels []forge.Release)`)
 - Test: `internal/pins/lane/body_test.go` (`behindSteps`-test :319 wordt de test voor de nieuwe stappen)
 
 **Interfaces:**
@@ -91,11 +94,11 @@
 - Test: `internal/pins/lane/branch_test.go`
 
 **Interfaces:**
-- Produces: `PrepareToolBranch(ctx context.Context, root string, p pins.Pin, target string) (string, error)` — zet origin `pins/<p.Name>` op één commit van de bot op de default branch met `version = "<target>"` in `[pins.<p.Name>]` van `lighthouse.toml` en `changelog.d/pins-<naam>.md`; geeft de branchnaam. `raiseToolVersion(text, name, old, to string) (string, error)` — pure tekstbewerking; fout als het blok of `version = "<old>"` ontbreekt.
+- Produces: `PrepareToolBranch(ctx context.Context, root string, p pins.Pin, target string) (string, error)` — zet origin `pins/<p.Name>` op één commit van de bot op de default branch met `version = "<target>"` in `[pins.<p.Name>]` van `lighthouse.toml` en `changelog.d/pins-<naam>-<doelversie>.md` (per doelversie: een eerder gemerged fragment `pins-<naam>-<oude doelversie>.md` blijft op main tot de release en mag niet worden overschreven: `docs/releasing.md:138-145` eist een door de PR toegevoegd fragment); geeft de branchnaam. `raiseToolVersion(text, name, old, to string) (string, error)` — pure tekstbewerking; fout als het blok of `version = "<old>"` ontbreekt.
 
 - [ ] **Stap 1: Schrijf de falende tests**
   - `TestRaiseToolVersion`: tabel met twee pins met dezelfde versie (alleen het eigen blok verandert), een `# version = "…"`-commentaarregel (blijft staan), en geen blok → fout.
-  - `TestPrepareToolBranch`: tegen een lokale origin: branch `pins/mytool` bestaat, één commit van `botEmail`, diff = `lighthouse.toml` + `changelog.d/pins-mytool.md` (frontmatter `type: changed`), tweede aanroep met een andere doelversie pusht met `--force` zonder fout; een target dat `.github/workflows/` raakt bestaat hier niet, maar de gedeelde controle blijft getest via de bestaande `PrepareBranch`-tests.
+  - `TestPrepareToolBranch`: tegen een lokale origin: branch `pins/mytool` bestaat, één commit van `botEmail`, diff = `lighthouse.toml` + `changelog.d/pins-mytool-<doelversie>.md` (frontmatter `type: changed`), en een al bestaand `changelog.d/pins-mytool-<oude doelversie>.md` op de default branch blijft ongewijzigd, tweede aanroep met een andere doelversie pusht met `--force` zonder fout; een target dat `.github/workflows/` raakt bestaat hier niet, maar de gedeelde controle blijft getest via de bestaande `PrepareBranch`-tests.
 - [ ] **Stap 2:** draai `go test ./internal/pins/lane/ -run 'ToolBranch|RaiseToolVersion'`. Verwacht: FAIL.
 - [ ] **Stap 3:** doe de extractie zonder gedragswijziging, daarna de nieuwe functies; `raiseToolVersion` werkt regelgebaseerd binnen het `[pins.<naam>]`-blok (zoals `raiseSourceSHA` op chunks), niet met een TOML-roundtrip, zodat commentaar en opmaak blijven.
 - [ ] **Stap 4:** draai `go test ./internal/pins/lane/`. Verwacht: PASS, bestaande `PrepareBranch`-tests ongewijzigd groen.
@@ -106,7 +109,7 @@
 **Files:**
 - Modify: `internal/pins/lane/lane.go:32-36` (doccomment van `Run`), `:111-119` (`release`), `:222-241` (`sparePR`: neem `key string` in plaats van `pins.SourcePin`; pas de aanroep in `source` aan)
 - Modify: `internal/pins/lane/body.go` (verwijder `RenderBehindBody`, `behindSteps`), `internal/pins/lane/body_test.go` (verwijder de tests ervan)
-- Test: `internal/pins/lane/lane_test.go` (`wantClashAndToolIssues` :215-229, `wantTitlesWithoutTarget` :233-243, `wantQuietSecondRun` :253)
+- Test: `internal/pins/lane/lane_test.go` (`TestRun_ignoresMarkersOfOtherAuthors`/`wantOwnItemsOnly` :419-461, `wantClashAndToolIssues` :215-229, `wantTitlesWithoutTarget` :233-243, `wantQuietSecondRun` :253)
 
 **Interfaces:**
 - Consumes: `Decide`, `Applier` (Task 2), `RenderToolPRBody` (Task 3), `PrepareToolBranch` (Task 4), `runner.find/diffStat/defaultBranch/applyActions`.
@@ -117,8 +120,9 @@
   - `wantTitlesWithoutTarget`: sluit de toolpin-PR uit; nieuwe test `TestToolTitleFollowsTarget`: na een tweede run met doelversie `1.2.0` is de titel `pins: mytool 1.0.0 naar 1.2.0`, de body bijgewerkt, en er is nog steeds één open PR.
   - `TestToolBehindIssueClosedByPR`: vooraf een open behind-issue (`KindBehind`, bot als auteur) voor `mytool`; na de run is het gesloten, bevat de sluitcomment het PR-nummer, en er is één open PR.
   - `TestToolHumanClosedPRMutesTarget`: PR gesloten door een mens voor `1.1.0` → geen nieuwe PR bij de volgende run; bij `1.2.0` wel.
-  - `TestToolPRWithForeignCommitIsLeftAlone`: extra commit van een ander op `pins/mytool` → geen push, geen PATCH, run groen, logregel noemt de PR.
-  - `wantQuietSecondRun`: de toolpin telt als PR; tweede run geeft geen POST, geen PATCH op de PR en geen push.
+  - `TestRun_ignoresMarkersOfOtherAuthors`: de verwachting wordt een open lane-PR (`KindPR`, `1.1.0`) naast het vervalste gesloten item van mallory (:419); de bescherming tegen een vervalst gesloten item blijft getest.
+  - `TestToolPRWithForeignCommitIsLeftAlone`: extra commit van een ander op `pins/mytool`, daarná een run met een `releaseStub` die `v1.2.0` bevat (anders geeft `Decide` geen Update en wordt `sparePR` nooit geraadpleegd, `lane.go:143-154`, `decide.go:83-86`) → tip van `pins/mytool` ongewijzigd, geen PATCH op `/pulls/<n>`, titel en body houden doel `1.1.0`, run groen, logregel noemt de PR.
+  - `wantQuietSecondRun`: de toolpin telt als PR; tweede run geeft geen POST, geen PATCH op de PR en geen push; verwijder vóór de tweede run ook `refs/heads/pins/mytool` (naast `pins/core-skills-demo`, `lane_test.go:170`), anders faalt de eis "geen `pins/*` op origin" (:271-273) terwijl de lane stil is.
 - [ ] **Stap 2:** draai `go test ./internal/pins/lane/ -run Lane`. Verwacht: FAIL (nog issue-gedrag).
 - [ ] **Stap 3:** herschrijf `release` naar het pad van `source`: `find` → `Decide` met `KindPR` → `writesPR`/`updatedPR` → `sparePR(key)` → `PrepareToolBranch` → `diffStat` → `defaultBranch` → `RenderToolPRBody` met `compare := https://github.com/<repo>/compare/<prefix><version>...<prefix><target>` → `applyActions`. Voeg niets toe dat `source` al doet; extraheer alleen wat letterlijk dubbel is (de `sparePR`-afhandeling) naar één helper. Werk de doccomment van `Run` bij en verwijder de nu ongebruikte `RenderBehindBody`.
 - [ ] **Stap 4:** draai `go test -race ./internal/pins/... ./internal/cli/...` en `go run ./cmd/lighthouse imports check`. Verwacht: PASS. Draai ook `go vet ./...`.
@@ -128,10 +132,10 @@
 
 **Files:**
 - Modify: `docs/pins.md` (tabel *De lane* :109 → draft-PR `pins: <naam> <versie> naar <doelversie>` op `pins/<naam>`; *Geen dubbel werk* :131-154 noemt dat PR-regels ook voor plugin en tool gelden; sectie *Plugin of tool: een issue* :198-214 → *Plugin of tool: een draft-PR*: lees de releasenotes in de PR, probeer lokaal en vink af, zet op ready en merge zelf; past de versie niet, sluit de PR met een reden en voor die versie komt er niets meer; een tussenversie laat je niet door `Closes` verstommen, want er is geen issue meer)
-- Modify: `docs/architecture/meta.md:44,80` en het doccomment waaruit het wordt gegenereerd (`internal/pins/lane/body.go:1`); zoek het generatiecommando in `docs/architecture/README.md` en draai de generator en de check
-- Create: `changelog.d/issue-660-pins-lane-pr-voor-tools.md` (`---\ntype: changed\n---\nThe pins lane now opens a draft PR per plugin or tool pin that is behind upstream, instead of an issue.`)
+- Modify: `docs/architecture/meta.md:44,80` en het doccomment waaruit het wordt gegenereerd (`internal/pins/lane/body.go:1`); draai `go run ./cmd/lighthouse architecture generate` en daarna `go run ./cmd/lighthouse architecture check` (`internal/cli/architecture.go:47,73`; README.md bevat alleen het gegenereerde blok)
+- Create: `changelog.d/issue-660-pins-lane-opent-een-draft-pr-per-plugin.md` (`---\ntype: changed\n---\nThe pins lane now opens a draft PR per plugin or tool pin that is behind upstream, instead of an issue.`)
 
-- [ ] **Stap 1:** werk de docs bij zoals hierboven; de overgang (open behind-issues #637, #638 en #639 worden bij de eerste run gesloten met een verwijzing naar de PR) staat één alinea in *De lane*.
+- [ ] **Stap 1:** werk de docs bij zoals hierboven; de overgang (een open behind-issue van dezelfde pin wordt gesloten met een verwijzing naar de PR) staat generiek in één alinea in *De lane*; noem #637, #638 en #639 niet: ze zijn op 2026-12-06 met de hand gesloten en hun doelversies zijn ingehaald. Het deel van AC 4 dat hen noemt meldt de PR-body als achterhaald, met die reden.
 - [ ] **Stap 2:** draai de architectuurgenerator en -check; verwacht: geen diff meer na de tweede run.
 - [ ] **Stap 3:** draai `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null`. Verwacht: `No changes.` Zo niet, commit de installed copy mee.
 - [ ] **Stap 4:** draai `[test_gate] command` uit `lighthouse.toml` en `lighthouse imports check`; verwacht: groen.
