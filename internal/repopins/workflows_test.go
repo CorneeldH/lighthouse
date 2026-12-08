@@ -592,12 +592,13 @@ func TestCIPinsEveryActionCount(t *testing.T) {
 
 // A production change that fails this test: the go job stops checking the complexity limit of lighthouse's
 // Go, or the web job stops checking it on the Node roots, sets up no Go for it, or runs it inside web/
-// instead of the repository root (#384).
+// instead of the repository root (#384), or either step omits --require-tight, so a lowered counter no
+// longer turns the PR red (#761).
 func TestCIChecksComplexityInGoAndWeb(t *testing.T) {
-	assertContains(t, "go", ciJob(t, "go"), "- run: go run ./cmd/lighthouse complexity check --lang go")
+	assertContains(t, "go", ciJob(t, "go"), "- run: go run ./cmd/lighthouse complexity check --lang go --require-tight")
 	web := ciJob(t, "web")
 	assertContains(t, "web", web, "go-version-file: go.mod",
-		"- run: go run ./cmd/lighthouse complexity check --lang node\n        working-directory: .\n")
+		"- run: go run ./cmd/lighthouse complexity check --lang node --require-tight\n        working-directory: .\n")
 	assertMatches(t, "web setup-go", web, `uses: actions/setup-go@[0-9a-f]{40} # v[\d.]+`)
 	if ci, npm := strings.Index(web, "complexity check --lang node"), strings.Index(web, "- run: npm ci"); ci < npm {
 		t.Errorf("the web job checks the complexity before npm ci: eslint is not installed yet")
