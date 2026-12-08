@@ -219,8 +219,8 @@ Een repo met bestaande complexe functies begint zo:
    gemeten aantallen. Commit het bestand.
 3. Los de functies boven de harde grens op. Zolang er één staat, is `check` rood (`hard-cyclomatic`
    of `hard-cognitive`). Het baselinebestand verbergt die functies niet.
-4. Verlaag de baseline na elke opruiming met `lighthouse complexity tighten`. Zet
-   daarna `--require-tight` in de CI-stap, zodat een PR die de teller verlaagt de baseline ook verlaagt
+4. Verlaag de baseline na een opruiming met `lighthouse complexity tighten`. Met `--require-tight` in de
+   CI-stap dwingt CI dat af: een PR die een teller verlaagt, moet ook de baseline verlagen
    (zie [de CI-stap](#de-ci-stap-voor-een-adopter)).
 
 Los een te complexe functie op door een beslissing achter een eigen type of functie te verbergen,

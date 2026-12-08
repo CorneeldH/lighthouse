@@ -143,3 +143,20 @@ func TestComplexityRequireTightOnlyOnCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestComplexityUseListsRequireTightOnlyOnCheck(t *testing.T) {
+	var out, errOut bytes.Buffer
+	parent, _, err := NewRoot(bytes.NewReader(nil), &out, &errOut).Find([]string{"complexity"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"check": true, "show": false, "tighten": false} {
+		sub, _, err := parent.Find([]string{name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(sub.Use, "--require-tight"); got != want {
+			t.Errorf("%s: Use %q contains --require-tight = %v, want %v", name, sub.Use, got, want)
+		}
+	}
+}

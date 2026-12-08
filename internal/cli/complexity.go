@@ -39,7 +39,7 @@ func newComplexityCommand() *cobra.Command {
 	flagErr := func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) }
 	parent.SetFlagErrorFunc(flagErr)
 	parent.AddCommand(
-		newComplexitySub("check", "Fail on a function above the hard limit or a counter above the baseline",
+		newComplexitySub("check", "Fail on a function above the hard limit or a counter above the baseline; --require-tight also fails on a counter below it",
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Run(o, env) }, false, true),
 		newComplexitySub("show", "Print the counters and the functions above the hard limit",
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false, false),
@@ -55,6 +55,9 @@ func newComplexitySub(name, short string, run func(complexity.Options, complexit
 	use := name + " [--lang go|node]..."
 	if hasInit {
 		use += " [--init]"
+	}
+	if hasTight {
+		use += " [--require-tight]"
 	}
 	c := &cobra.Command{
 		Use:   use,
