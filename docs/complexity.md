@@ -5,7 +5,7 @@ boven de **harde grens** is rood. Het **aantal** functies boven de lage drempel 
 aantal heet de teller.
 
 ```
-lighthouse complexity check|show|tighten [--lang go|node]...
+lighthouse complexity check|show|tighten|roots [--lang go|node]...
 ```
 
 Zonder `--lang` meet het commando de taalpacks uit `.lighthouse/manifest.toml`: `go` als `go`,
@@ -188,14 +188,14 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
 
 ## De CI-stap voor een adopter
 
-Draai het commando in CI, zodat een rode meting de PR blokkeert:
+`lighthouse init` installeert de CI-stap als workflow: `lighthouse-go-complexity.yml` met het pack `go` en
+`lighthouse-node-complexity.yml` met het pack `node`. Een rode meting (exit `3`) blokkeert dan de PR; een
+losse `- run:`-stap is niet meer nodig.
 
-```yaml
-- run: lighthouse complexity check
-```
-
-Het binary moet in de job geïnstalleerd zijn. Heeft de repo een Node-pack, dan draait `npm ci`
-eerst, anders is de uitkomst `COULD NOT CHECK` en dus exit `3`.
+- Beide workflows halen de lighthouse-versie van `.lighthouse/manifest.toml`.
+- De Node-workflow draait `npm ci` in elke root die `lighthouse complexity roots --lang node` noemt, en eist
+  daar een `package-lock.json`. Node draait op `lts/*`.
+- Op GitLab installeert init geen workflows (`dropWorkflows`); daar blijft de stap voor de adopter.
 
 ## Beginnen met schuld
 

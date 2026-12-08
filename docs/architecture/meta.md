@@ -23,6 +23,10 @@ paths:
     summary: The installed copy of the pack/core dependency review, running on this repo.
   - path: .github/workflows/lighthouse-unblock-dependents.yml
     summary: The installed copy of the pack/core unblock lane, running on this repo.
+  - path: .github/workflows/lighthouse-go-complexity.yml
+    summary: The installed copy of the pack/go complexity workflow, running on this repo.
+  - path: .github/workflows/lighthouse-node-complexity.yml
+    summary: The installed copy of the pack/node complexity workflow, running on this repo.
   - path: docs/developer/
     summary: "Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report."
   - path: changelog.d/
@@ -50,6 +54,8 @@ paths:
 | [.github/workflows/pins.yml](../../.github/workflows/pins.yml) | The upstream-pins lane, weekly and by hand. |
 | [.github/workflows/lighthouse-dependency-review.yml](../../.github/workflows/lighthouse-dependency-review.yml) | The installed copy of the pack/core dependency review, running on this repo. |
 | [.github/workflows/lighthouse-unblock-dependents.yml](../../.github/workflows/lighthouse-unblock-dependents.yml) | The installed copy of the pack/core unblock lane, running on this repo. |
+| [.github/workflows/lighthouse-go-complexity.yml](../../.github/workflows/lighthouse-go-complexity.yml) | The installed copy of the pack/go complexity workflow, running on this repo. |
+| [.github/workflows/lighthouse-node-complexity.yml](../../.github/workflows/lighthouse-node-complexity.yml) | The installed copy of the pack/node complexity workflow, running on this repo. |
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
