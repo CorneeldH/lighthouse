@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/hook"
 )
 
 // Classification: this is a hook/gate change; the likely regression surface is the
@@ -264,5 +267,69 @@ func TestPermissionAtHasMilliseconds(t *testing.T) {
 	moment, err := time.Parse(time.RFC3339Nano, at)
 	if err != nil || moment.Before(before) || moment.After(after) {
 		t.Errorf("at %s not within [%s, %s] (%v)", at, before, after, err)
+	}
+}
+
+// callAt is call with the repository root the hook gets: the worktree of the session.
+func callAt(t *testing.T, root string, payload map[string]any) hook.Result {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return permissionCheck(context.Background(), root, "", hook.Payload{Raw: raw})
+}
+
+// The fixture of #660: a Read of a path beside the worktree, in a directory with a typo, that
+// does not exist. The note says the path is missing and names the worktree of the session.
+func TestPermissionNotesAMissingPathAndTheWorktree(t *testing.T) {
+	state := permEnv(t)
+	parent := t.TempDir()
+	worktree := filepath.Join(parent, "work-issue-660-pins-lane-opent-een-draft-pr-6f8d4745")
+	writeFile(t, filepath.Join(worktree, "internal", "pins", "lane", "apply.go"), "package lane\n")
+	typo := filepath.Join(parent, "work-issue-660-pins-lane-opent-era-draft-pr-6f8d4745", "internal", "pins", "lane", "apply.go")
+	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+		toolUse("Read", map[string]any{"file_path": typo}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, worktree, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+		t.Fatalf("%+v", res)
+	}
+	m := readNote(t, state)
+	if m["missing"] != true || m["worktree"] != worktree || m["path"] != typo {
+		t.Errorf("note %v, want missing true and worktree %s", m, worktree)
+	}
+}
+
+// A path that exists, or a Bash command, is not missing: the note has no missing field, so the
+// question keeps the allow rule. A Write needs only its directory: it makes the file.
+func TestPermissionExistingPathIsNotMissing(t *testing.T) {
+	dir := t.TempDir()
+	file := writeFile(t, filepath.Join(dir, "x"), "x")
+	for name, use := range map[string]map[string]any{
+		"read existing":  toolUse("Read", map[string]any{"file_path": file}, "2026-11-01T10:00:05Z"),
+		"write new file": toolUse("Write", map[string]any{"file_path": filepath.Join(dir, "new")}, "2026-11-01T10:00:05Z"),
+		"bash":           toolUse("Bash", map[string]any{"command": "cat /does/not/exist"}, "2026-11-01T10:00:05Z"),
+	} {
+		state := permEnv(t)
+		tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"), use)
+		if res := callAt(t, dir, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+			t.Fatalf("%s: %+v", name, res)
+		}
+		if m := readNote(t, state); m["missing"] != nil || m["worktree"] != dir {
+			t.Errorf("%s: note %v, want no missing field and worktree %s", name, m, dir)
+		}
+	}
+}
+
+// A Write into a directory that does not exist is missing: the directory is what is wrong.
+func TestPermissionWriteIntoAMissingDirectoryIsMissing(t *testing.T) {
+	state := permEnv(t)
+	dir := t.TempDir()
+	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+		toolUse("Write", map[string]any{"file_path": filepath.Join(dir, "nope", "x")}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, dir, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+		t.Fatalf("%+v", res)
+	}
+	if m := readNote(t, state); m["missing"] != true {
+		t.Errorf("note %v, want missing true", m)
 	}
 }
