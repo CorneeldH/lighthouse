@@ -124,6 +124,14 @@ func TestRecordPerNode(t *testing.T) {
 	if open != "n1" {
 		t.Errorf("open node = %s, want n1", open)
 	}
+	var nOpen int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM brake_faults WHERE ended_at IS NULL`).Scan(&nOpen); err != nil || nOpen != 1 {
+		t.Errorf("open rows = %d (%v), want 1", nOpen, err)
+	}
+	var n2End sql.NullString
+	if err := db.QueryRow(`SELECT ended_at FROM brake_faults WHERE node = 'n2'`).Scan(&n2End); err != nil || !n2End.Valid {
+		t.Errorf("n2 ended_at = %v (%v), want set", n2End, err)
+	}
 }
 
 func TestRecordRemovedNode(t *testing.T) {
@@ -142,17 +150,12 @@ func TestRecordRemovedNode(t *testing.T) {
 	}
 }
 
-func TestRecordRemovedNodeStillFaulty(t *testing.T) {
-	// A node that left Brake.Nodes closes even if a stale detection names it.
+func TestRecordIgnoresDetectionOfRemovedNode(t *testing.T) {
+	// A markers detection for a node that is not in nodes is ignored: no row is opened.
 	db := openDB(t)
-	rec(t, db, []Detected{{Brake: "markers", Node: "n1", Reason: "a"}}, []string{"n1"}, t0)
-	rec(t, db, nil, nil, t0.Add(time.Minute))
-	var s sql.NullString
-	if err := db.QueryRow(`SELECT seen_at FROM brake_faults`).Scan(&s); err != nil {
-		t.Fatal(err)
-	}
-	if !s.Valid {
-		t.Error("seen_at not set for removed node")
+	rec(t, db, []Detected{{Brake: "markers", Node: "n1", Reason: "a"}}, []string{"n2"}, t0)
+	if n := count(t, db); n != 0 {
+		t.Errorf("rows = %d, want 0", n)
 	}
 }
 
@@ -235,7 +238,11 @@ func TestVisibleStale(t *testing.T) {
 	db := openDB(t)
 	insert(t, db, "usage", "", t0.Add(-3*time.Hour), t0.Add(-15*time.Minute), "", "")
 	insert(t, db, "memory", "", t0.Add(-3*time.Hour), t0.Add(-14*time.Minute-59*time.Second), "", "")
-	for _, f := range vis(t, db, th, t0) {
+	got := vis(t, db, th, t0)
+	if len(got) != 2 {
+		t.Fatalf("visible = %d, want 2", len(got))
+	}
+	for _, f := range got {
 		if want := f.Brake == "usage"; f.Stale != want {
 			t.Errorf("%s Stale = %v, want %v", f.Brake, f.Stale, want)
 		}
@@ -316,5 +323,13 @@ func TestMarkSeenStaleThenReopen(t *testing.T) {
 	}
 	if started != ts(t0.Add(time.Minute)) || count(t, db) != 2 {
 		t.Errorf("started_at=%s rows=%d", started, count(t, db))
+	}
+}
+
+func TestVisibleRecoveredExactThreshold(t *testing.T) {
+	db := openDB(t)
+	insert(t, db, "usage", "", t0.Add(-2*time.Hour), t0.Add(-time.Hour), ts(t0.Add(-2*time.Hour+th)), "")
+	if got := vis(t, db, th, t0); len(got) != 1 {
+		t.Errorf("recovered at exactly threshold: visible = %d, want 1", len(got))
 	}
 }
