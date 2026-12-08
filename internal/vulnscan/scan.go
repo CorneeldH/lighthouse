@@ -147,7 +147,9 @@ func scanFailed(format string, a ...any) error {
 
 func scanLockfile(ctx context.Context, deps Deps, bin, tree, cfg, lockfile string, callAnalysis bool) (Report, error) {
 	args := []string{"scan", "source", "--format", "json", "--config=" + cfg}
-	if !callAnalysis {
+	if callAnalysis {
+		args = append(args, "--call-analysis=go")
+	} else {
 		args = append(args, "--no-call-analysis=go")
 	}
 	args = append(args, "--lockfile="+filepath.Join(tree, filepath.FromSlash(lockfile)))

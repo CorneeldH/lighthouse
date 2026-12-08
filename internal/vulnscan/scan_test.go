@@ -234,9 +234,11 @@ func TestScanTreeWithoutCallAnalysisPassesNoCallFlag(t *testing.T) {
 		if _, err := scan(t, stubDeps(t, logScript(log)), top, c, call); err != nil {
 			t.Fatal(err)
 		}
-		has := strings.Contains(readLines(t, log)[0], "--no-call-analysis=go")
-		if has == call {
-			t.Fatalf("callAnalysis=%v but --no-call-analysis present=%v", call, has)
+		line := readLines(t, log)[0]
+		on := strings.Contains(line, " --call-analysis=go")
+		off := strings.Contains(line, "--no-call-analysis=go")
+		if on != call || off == call {
+			t.Fatalf("callAnalysis=%v but args are %q", call, line)
 		}
 	}
 }
