@@ -120,20 +120,31 @@ func vulnPrePush(ctx context.Context, deps vulnscan.Deps, remote string, in io.R
 }
 
 // prePushRanges gives a range per ref line that sends commits; deletions and entire refs do not count. The base is
-// the merge-base with the remote sha when that commit is local, otherwise with defaultRef.
+// the merge-base with the remote sha when that commit is local, otherwise with defaultRef; the merge-base with
+// defaultRef is always a second base, so what a merge of the default branch brings in is not new.
 func prePushRanges(toplevel, defaultRef string, lines []secretscan.RefLine) []vulnscan.Range {
 	var out []vulnscan.Range
 	for _, l := range lines {
 		if l.IsDeletion() || l.IsEntire() {
 			continue
 		}
-		out = append(out, vulnscan.Range{Base: vsBase(toplevel, l.LocalSHA, l.RemoteSHA, defaultRef), Head: l.LocalSHA})
+		out = append(out, vsRange(l.LocalSHA, vsBase(toplevel, l.LocalSHA, l.RemoteSHA, defaultRef),
+			vsBase(toplevel, l.LocalSHA, defaultRef)))
 	}
 	return out
 }
 
+// vsRange is the range from base to head with defaultBase as second base; without a base there is none.
+func vsRange(head, base, defaultBase string) vulnscan.Range {
+	if base == "" {
+		defaultBase = ""
+	}
+	return vulnscan.Range{Base: base, DefaultBase: defaultBase, Head: head}
+}
+
 // vulnRange scans what head adds to base in CI. A base that is no commit (a new branch, a force-push) falls back to
-// the merge-base with acceptRef.
+// the merge-base with acceptRef. The merge-base with acceptRef is also a second base, except when it is head itself:
+// then this run is the push to the default branch, whose before is the only base.
 func vulnRange(ctx context.Context, deps vulnscan.Deps, base, head, acceptRef string, errOut io.Writer) (int, error) {
 	toplevel, on, err := vsToplevel()
 	if err != nil || !on {
@@ -143,7 +154,11 @@ func vulnRange(ctx context.Context, deps vulnscan.Deps, base, head, acceptRef st
 	if err != nil || tip == "" {
 		return 0, fmt.Errorf("head %s is not a commit", head)
 	}
-	rg := vulnscan.Range{Base: vsBase(toplevel, tip, base, acceptRef), Head: tip}
+	defaultBase := vsBase(toplevel, tip, acceptRef)
+	if defaultBase == tip {
+		defaultBase = ""
+	}
+	rg := vsRange(tip, vsBase(toplevel, tip, base, acceptRef), defaultBase)
 	return vulnscan.Run(ctx, deps, toplevel, []vulnscan.Range{rg}, acceptRef, vsToday(), "vuln-scan", errOut), nil
 }
 

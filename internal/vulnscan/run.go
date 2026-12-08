@@ -16,7 +16,10 @@ const remedy = "          choose a version without this advisory, or accept it i
 
 // Range is what one ref of a push, or one CI run, adds: the commits from Base to Head. An empty
 // Base means there is no base to compare with; such a range is measured, never blocked.
-type Range struct{ Base, Head string }
+// DefaultBase, the merge-base of Head with the default branch, is a second base: a finding that is
+// already there is not new either, so a merge of the default branch into a branch that is already
+// pushed does not block on what the default branch brought in. It is set only beside a Base.
+type Range struct{ Base, DefaultBase, Head string }
 
 // Run checks the ranges (steps 4-8 of spec #615, 5.4) and returns 0 or Blocked. A range without a
 // trigger path needs neither osv-scanner nor the config. The accept list and the exclude globs
@@ -140,7 +143,7 @@ func (r runner) scan(rg Range, scope Scope, accept []Accept) int {
 		r.measure(rg.Head, scope, accept)
 		return 0
 	}
-	base, err := ScanTree(r.ctx, r.deps, r.toplevel, rg.Base, scope, false)
+	base, err := r.baseFindings(rg, scope)
 	if err != nil {
 		return r.fail(err, true)
 	}
@@ -148,7 +151,7 @@ func (r runner) scan(rg Range, scope Scope, accept []Accept) int {
 	if err != nil {
 		return r.fail(err, true)
 	}
-	v := Compare(base.Findings, head.Findings, accept)
+	v := Compare(base, head.Findings, accept)
 	r.sayMeasurement(v.Existing, v.Accepted, accept)
 	if len(v.New) == 0 {
 		return 0
@@ -158,6 +161,23 @@ func (r runner) scan(rg Range, scope Scope, accept []Accept) int {
 	}
 	r.say("%s", remedy)
 	return Blocked
+}
+
+// baseFindings is the union of the findings at Base and at DefaultBase.
+func (r runner) baseFindings(rg Range, scope Scope) ([]Finding, error) {
+	bases := []string{rg.Base}
+	if rg.DefaultBase != "" && rg.DefaultBase != rg.Base {
+		bases = append(bases, rg.DefaultBase)
+	}
+	var out []Finding
+	for _, b := range bases {
+		rep, err := ScanTree(r.ctx, r.deps, r.toplevel, b, scope, false)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rep.Findings...)
+	}
+	return out, nil
 }
 
 // measure scans head without a base: every finding counts as existing, and nothing blocks.

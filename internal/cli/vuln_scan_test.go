@@ -234,6 +234,60 @@ func TestPrePushNewBranchUsesMergeBaseWithDefault(t *testing.T) {
 	}
 }
 
+// vsMergedMain pushes feat with a commit without a lockfile change, then lets main add GO-M and
+// merges main into feat. It returns the old remote tip of feat and the merge.
+func vsMergedMain(t *testing.T, repo string) (remote, merge string) {
+	t.Helper()
+	vsBranch(t, repo)
+	remote = vsCommit(t, repo, map[string]string{"README.md": "feat\n"})
+	ckGit(t, repo, "push", "-q", "origin", "feat")
+	ckGit(t, repo, "checkout", "-q", "main")
+	vsCommit(t, repo, map[string]string{"go.mod": vsVuln("m v1 GO-M")})
+	ckGit(t, repo, "push", "-q", "origin", "main")
+	ckGit(t, repo, "checkout", "-q", "feat")
+	ckGit(t, repo, "merge", "-q", "--no-edit", "main")
+	return remote, ckGit(t, repo, "rev-parse", "HEAD")
+}
+
+// GO-M came in through a merge of main into a branch that is already on origin: it is on main
+// already, so it is not new, although the merge-base with the remote tip of feat lacks it.
+func TestPrePushMergeOfMainWithExistingAdvisoryPasses(t *testing.T) {
+	repo := vsRepo(t)
+	remote, merge := vsMergedMain(t, repo)
+
+	code, errOut := prePushVuln(t, vsScanner(t), pushLine("feat", merge, remote))
+
+	if code != 0 || strings.Contains(errOut, "BLOCKED") || !strings.Contains(errOut, "1 existing") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 0 and GO-M existing", code, errOut)
+	}
+}
+
+// The CI run of that push: the base is github.event.before, the old tip of feat.
+func TestRangeMergeOfMainWithExistingAdvisoryPasses(t *testing.T) {
+	repo := vsRepo(t)
+	remote, merge := vsMergedMain(t, repo)
+
+	code, errOut := runVuln(t, vsScanner(t), "", "range", remote, merge, "--accept-ref", "main")
+
+	if code != 0 || strings.Contains(errOut, "BLOCKED") || !strings.Contains(errOut, "1 existing") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 0 and GO-M existing", code, errOut)
+	}
+}
+
+// The CI run of a push to main itself: the accept ref is the pushed tip, so the merge-base with it
+// is the head and would hide every finding; only the before counts.
+func TestRangePushToDefaultBranchStillBlocks(t *testing.T) {
+	repo := vsRepo(t)
+	before := ckGit(t, repo, "rev-parse", "HEAD")
+	head := vsCommit(t, repo, map[string]string{"go.mod": vsVuln("p v1 GO-1")})
+
+	code, errOut := runVuln(t, vsScanner(t), "", "range", before, head, "--accept-ref", "main")
+
+	if code != 10 || !strings.Contains(errOut, "GO-1 (call unknown) [vuln-scan/new-advisory]") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 10 and GO-1 new", code, errOut)
+	}
+}
+
 func TestPrePushFirstPushOnlyMeasures(t *testing.T) {
 	repo := vsRepo(t)
 	tip := vsCommit(t, repo, map[string]string{"go.mod": vsVuln("p v1 GO-1")})

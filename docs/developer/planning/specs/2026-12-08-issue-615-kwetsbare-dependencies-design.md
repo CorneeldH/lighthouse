@@ -150,7 +150,7 @@ volgorde, per ref:
 1. Component `vuln-scan` staat uit: exit 0.
 2. Verwijderingen en entire-refs tellen niet.
 3. **Basis per ref.** De merge-base van de kop met de sha van de remote als die commit lokaal
-   bestaat. Bij een nieuwe branch: de merge-base met `<remote>/<default branch>`. Is er geen basis (eerste push van een repo), dan
+   bestaat. Bij een nieuwe branch: de merge-base met `<remote>/<default branch>`. De merge-base met de default branch is altijd ook een basis (behalve in CI bij de push naar de default branch zelf), zodat een merge van main in een al gepushte branch niet blokkeert op wat main al had. Is er geen basis (eerste push van een repo), dan
    meet de scan alleen en blokkeert niet: alles zou "nieuw" zijn, en dat is oude schuld.
 4. Raakt het bereik basis..kop geen triggerpad uit de scope: exit 0, zonder osv-scanner. Dat
    houdt een push zonder dependencywijziging vrij van netwerk en gereedschap.

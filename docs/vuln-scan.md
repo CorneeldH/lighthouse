@@ -70,15 +70,21 @@ Per ref-regel (in `range`-vorm: het ene bereik):
    lokaal bestaat; anders (een nieuwe branch) met `<remote>/<default branch>`. In `range`-vorm de
    merge-base van de kop met `<basis>`; is `<basis>` geen commit (een nieuwe branch met een
    `before` van nullen, een force-push), dan met de `--accept-ref`. Zo telt een upgrade die na de
-   afsplitsing op de default branch kwam, niet als nieuw op de branch. Een nieuwe branch naar een
+   afsplitsing op de default branch kwam, niet als nieuw op de branch. De merge-base van de kop met
+   de default branch (`<remote>/<default branch>`, of de `--accept-ref`) is altijd een **tweede
+   basis**: wat daar al staat, is ook niet nieuw. Zo blokkeert een `git merge origin/main` op een
+   branch die al op de remote staat niet op een advisory die main al had. In `range`-vorm valt die
+   tweede basis weg als hij de kop zelf is: dat is de push naar de default branch, waar alleen
+   `before` de basis is. Een nieuwe branch naar een
    kale URL in plaats van een remotenaam heeft geen basis (zie
    [Een ontbrekende ref](#de-acceptlijst)).
 4. Raakt het bereik basis..kop geen triggerpad uit de scope (zie hieronder): exit 0, zonder
    osv-scanner en zonder netwerk. Zonder basis telt een lockfile in de kop als trigger.
 5. osv-scanner niet op `PATH`, of een andere versie dan de pin: `COULD NOT CHECK`.
 6. Lees `[vuln_scan]` (zie [De acceptlijst](#de-acceptlijst)).
-7. Scan basis en kop: elk een uitgepakte boom (`git archive`), nooit de werkmap, want een push kan
-   een andere branch dan HEAD sturen. De basis alleen met zijn lockfiles en zonder
+7. Scan de basis (of beide bases: hun bevindingen samen zijn de bestaande) en de kop: elk een
+   uitgepakte boom (`git archive`), nooit de werkmap, want een push kan een andere branch dan
+   HEAD sturen. De basis alleen met zijn lockfiles en zonder
    bereikbaarheidsanalyse, de kop met de hele boom en met de Go-bereikbaarheidsanalyse
    (`--call-analysis=go`).
 8. Trek de bestaande en de geaccepteerde bevindingen af; blokkeer op wat overblijft.
@@ -238,7 +244,8 @@ elke `pull_request` en `push`, met `contents: read` en actions gepind op SHA:
    check verplicht maakt voor een merge.
 4. Draait `lighthouse vuln-scan range "$BASE" "$HEAD" --accept-ref "origin/$DEFAULT"`: bij een PR
    de PR-basis en -kop, bij een push `github.event.before` en de gepushte sha, met de default
-   branch van de repo uit het event. De binary rekent de merge-base zelf uit (zie
+   branch van de repo uit het event. De binary rekent de merge-base zelf uit, en neemt de
+   merge-base met de default branch als tweede basis mee (zie
    [De volgorde](#de-volgorde)). Elke waarde van GitHub komt via `env` binnen.
 
 **Het bewijs dat de scan in CI draait.** `lighthouse lint check` geeft een bevinding
