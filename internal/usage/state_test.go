@@ -48,10 +48,12 @@ func TestPathsFiles(t *testing.T) {
 	d := testpath.Abs("d")
 	p := Paths{Dir: d}
 	for got, want := range map[string]string{
-		p.Cache():   filepath.Join(d, "usage-window.json"),
-		p.Alarm():   filepath.Join(d, "usage-window.alarm"),
-		p.Lock():    filepath.Join(d, "usage-window.lock"),
-		p.Workdir(): filepath.Join(d, "usage-refresh"),
+		p.Cache():          filepath.Join(d, "usage-window.json"),
+		p.Alarm():          filepath.Join(d, "usage-window.alarm"),
+		p.Lock():           filepath.Join(d, "usage-window.lock"),
+		p.Workdir():        filepath.Join(d, "usage-refresh"),
+		p.Failure():        filepath.Join(d, "usage-window.failure.json"),
+		p.FailedEnvelope(): filepath.Join(d, "usage-window.failed-envelope.json"),
 	} {
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)
