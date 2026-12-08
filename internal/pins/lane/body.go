@@ -1,4 +1,4 @@
-// Package lane renders and recognises the issues and pull requests the upstream-pins lane writes.
+// Package lane renders and recognises the issues and draft pull requests the upstream-pins lane writes.
 package lane
 
 import (
