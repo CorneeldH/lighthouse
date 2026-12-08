@@ -125,7 +125,7 @@ func missingPath(tool, path, base string) bool {
 	if tool == "Write" {
 		path = filepath.Dir(path)
 	}
-	_, err := os.Lstat(path)
+	_, err := os.Stat(path)
 	return errors.Is(err, fs.ErrNotExist)
 }
 

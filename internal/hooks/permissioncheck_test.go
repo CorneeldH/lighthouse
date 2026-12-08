@@ -348,3 +348,24 @@ func TestPermissionMCPToolIsNeverMissing(t *testing.T) {
 		t.Errorf("note %v, want no missing field for an MCP tool", m)
 	}
 }
+
+// A dangling symlink fails a Read with ENOENT: its path is missing, as the target is.
+func TestPermissionDanglingSymlinkIsMissing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a symlink needs developer mode on Windows; see host-assumptions.md")
+	}
+	state := permEnv(t)
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join(dir, "gone"), link); err != nil {
+		t.Fatal(err)
+	}
+	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+		toolUse("Read", map[string]any{"file_path": link}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, dir, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+		t.Fatalf("%+v", res)
+	}
+	if m := readNote(t, state); m["missing"] != true {
+		t.Errorf("note %v, want missing true", m)
+	}
+}
