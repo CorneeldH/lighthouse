@@ -150,6 +150,8 @@ func (f eslintFile) scores(rel string) ([]Score, []UncheckedError) {
 		if !ok {
 			continue
 		}
+		// A cognitive-only report stays <anonymous>@<line> on purpose: eslint-plugin-sonarjs gives no
+		// function name, and <file>:<line> is already in every finding.
 		sc := Score{Lang: LangNode, File: rel, Line: m.Line, Func: anonymous(m.Line), Axis: axis, Score: n}
 		if axis == Cognitive {
 			cognitive = append(cognitive, sc)

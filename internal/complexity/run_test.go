@@ -511,3 +511,16 @@ func TestRunRequireTightNoSectionIsGreen(t *testing.T) {
 		t.Errorf("exit %d, stdout %q; want 0 with %q", code, out, want)
 	}
 }
+
+// TestHardScoresTieBreaksOnFunc fails when the Func comparison is dropped from the sort in
+// hardScores: two scores equal in language, file, line and axis then keep their input order.
+func TestHardScoresTieBreaksOnFunc(t *testing.T) {
+	in := []Score{
+		goScore("a.go", 1, "b", Cognitive, 99),
+		goScore("a.go", 1, "a", Cognitive, 99),
+	}
+	got := hardScores(in)
+	if len(got) != 2 || got[0].Func != "a" || got[1].Func != "b" {
+		t.Errorf("hardScores = %+v, want a before b", got)
+	}
+}

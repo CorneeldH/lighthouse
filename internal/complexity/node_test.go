@@ -299,3 +299,18 @@ func TestMeasureNodeRepoStopsWhenBudgetIsSpent(t *testing.T) {
 		t.Errorf("err %v, %d eslint calls, unchecked %+v; want no call and one unchecked root about the time budget", err, len(calls), unchecked)
 	}
 }
+
+// TestParseESLintCognitiveOnlyIsAnonymous pins that a cognitive message without a cyclomatic
+// neighbour on its line stays <anonymous>@<line>. It fails when scores() invents another name
+// for it, or drops the fallback.
+func TestParseESLintCognitiveOnlyIsAnonymous(t *testing.T) {
+	data := []byte(`[{"filePath":"/r/a.ts","messages":[{"ruleId":"sonarjs/cognitive-complexity","message":"Refactor this function to reduce its Cognitive Complexity from 31 to the 15 allowed.","line":7}]}]`)
+	got, err := ParseESLint("/r", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Score{{Lang: LangNode, File: "a.ts", Line: 7, Func: "<anonymous>@7", Axis: Cognitive, Score: 31}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
