@@ -254,7 +254,7 @@ def test_an_unknown_coverage_key_is_an_error(tmp_path):
         bl.load(write(tmp_path, text), ROOT)
 
 
-from quality import ratchet
+from quality import ratchet, repeated_strings
 
 
 def test_all_rules_is_the_eight_plus_the_seven():
@@ -495,13 +495,32 @@ def test_judge_complexity_suggests_lowering_on_a_drop():
     assert "can go down" in notes[0]
 
 
-def _stub_measurements(monkeypatch, *, cognitive_scores, cyclomatic_scores=()):
-    """Pin both measurement sources; no subprocess, so no network either."""
+def _stub_measurements(
+    monkeypatch, *, cognitive_scores, cyclomatic_scores=(), repeated=None
+):
+    """Pin all measurement sources; no subprocess, so no network either.
+
+    `repeated` is a Measurement (default: total 0) or an exception to raise.
+    """
     counts = dict.fromkeys(ratchet.ALL_RULES, 0)
     where = {code: [] for code in ratchet.ALL_RULES}
     cyclomatic = list(cyclomatic_scores)
     monkeypatch.setattr(ratchet, "count_ruff", lambda root: (counts, where, cyclomatic))
     monkeypatch.setattr(ratchet, "count_complexipy", lambda root: cognitive_scores)
+    monkeypatch.setattr(ratchet, "_dirs", lambda key: ["src"])
+    outcome = repeated if repeated is not None else _measurement(0)
+
+    def measure(root, dirs):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(ratchet.repeated_strings, "measure", measure)
+
+
+def _measurement(total: int) -> repeated_strings.Measurement:
+    repeats = {"src/a.py": {"boom": total}} if total else {}
+    return repeated_strings.Measurement(total=total, repeats=repeats)
 
 
 def _repo_with_baseline(tmp_path: Path, cognitive_over_15: int) -> Path:
@@ -553,6 +572,148 @@ def test_cmd_show_prints_the_complexipy_counter(tmp_path, monkeypatch, capsys):
     assert ratchet.cmd_show(tmp_path) == 0
     out = capsys.readouterr().out
     assert "[complexipy]\ncognitive_over_15 = 2\n" in out
+
+
+def _duplication_baseline(repeated: int) -> bl.Baseline:
+    return bl.Baseline(
+        counts=dict.fromkeys(bl.COUNTED_RULES, 0),
+        min_diff_pct=70,
+        min_total_pct=0,
+        exclude=(),
+        repeated_strings=repeated,
+    )
+
+
+def test_judge_duplication_fails_on_rise():
+    failures, notes = ratchet.judge_duplication(
+        _duplication_baseline(37), _measurement(38)
+    )
+    assert notes == []
+    assert len(failures) == 1
+    assert failures[0].startswith("repeated_strings: 37 -> 38 (+1)")
+    assert 'src/a.py: "boom" x38' in failures[0]
+    assert ratchet.BUMPABLE_FAILURE.match(failures[0])
+
+
+def test_judge_duplication_note_when_lower():
+    failures, notes = ratchet.judge_duplication(
+        _duplication_baseline(37), _measurement(30)
+    )
+    assert failures == []
+    assert notes == ["repeated_strings: 37 -> 30; the baseline can go down"]
+
+
+def test_judge_duplication_equal_is_silent():
+    assert ratchet.judge_duplication(
+        _duplication_baseline(37), _measurement(37)
+    ) == ([], [])
+
+
+def test_failure_footer_gives_bump_advice_for_repeated_strings():
+    failures, _ = ratchet.judge_duplication(_duplication_baseline(1), _measurement(2))
+    footer = ratchet._failure_footer(failures)
+    assert "adjust quality-baseline.toml" in footer
+    assert "on purpose" in footer
+
+
+def test_cmd_ruff_red_on_rise_and_names_places(tmp_path, monkeypatch, capsys):
+    _stub_measurements(
+        monkeypatch, cognitive_scores=[("src/a.py::f", 16)], repeated=_measurement(38)
+    )
+    root = _repo_with_baseline(tmp_path, 1)
+    assert ratchet.cmd_ruff(root) == 1
+    err = capsys.readouterr().err
+    assert "the repeated-string counter rises." in err
+    assert "repeated_strings: 37 -> 38 (+1)" in err
+    assert 'src/a.py: "boom" x38' in err
+    assert "adjust quality-baseline.toml" in err
+
+
+def test_cmd_ruff_green_names_the_repeated_strings(tmp_path, monkeypatch, capsys):
+    _stub_measurements(
+        monkeypatch, cognitive_scores=[("src/a.py::f", 16)], repeated=_measurement(37)
+    )
+    assert ratchet.cmd_ruff(_repo_with_baseline(tmp_path, 1)) == 0
+    assert "repeated_strings ok (37 repeated literals)" in capsys.readouterr().out
+
+
+def test_cmd_ruff_prints_the_lowering_note(tmp_path, monkeypatch, capsys):
+    _stub_measurements(
+        monkeypatch, cognitive_scores=[("src/a.py::f", 16)], repeated=_measurement(30)
+    )
+    assert ratchet.cmd_ruff(_repo_with_baseline(tmp_path, 1)) == 0
+    out = capsys.readouterr().out
+    assert "ratchet: repeated_strings: 37 -> 30; the baseline can go down" in out
+
+
+def test_cmd_ruff_fails_closed_on_repeated_strings_error(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_measurements(
+        monkeypatch,
+        cognitive_scores=[("src/a.py::f", 16)],
+        repeated=repeated_strings.RepeatedStringsError("x.py: cannot read: boom"),
+    )
+    assert ratchet.cmd_ruff(_repo_with_baseline(tmp_path, 1)) == 1
+    assert "x.py: cannot read: boom" in capsys.readouterr().err
+
+
+def test_cmd_show_prints_duplication_section(tmp_path, monkeypatch, capsys):
+    _stub_measurements(
+        monkeypatch, cognitive_scores=[], repeated=_measurement(12)
+    )
+    assert ratchet.cmd_show(tmp_path) == 0
+    assert "[duplication]\nrepeated_strings = 12\n" in capsys.readouterr().out
+
+
+def test_cmd_show_fails_closed_on_repeated_strings_error(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_measurements(
+        monkeypatch,
+        cognitive_scores=[],
+        repeated=repeated_strings.RepeatedStringsError("x.py: cannot read: boom"),
+    )
+    assert ratchet.cmd_show(tmp_path) == 1
+    assert "x.py: cannot read: boom" in capsys.readouterr().err
+
+
+def test_cmd_tighten_refuses_on_risen_repeated_strings(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_measurements(monkeypatch, cognitive_scores=[], repeated=_measurement(38))
+    root = _repo_with_baseline(tmp_path, 0)
+    before = (root / "quality-baseline.toml").read_text(encoding="utf-8")
+    assert ratchet.cmd_tighten(root) == 1
+    assert "repeated_strings" in capsys.readouterr().err
+    assert (root / "quality-baseline.toml").read_text(encoding="utf-8") == before
+
+
+def test_cmd_tighten_writes_lower_repeated_strings(tmp_path, monkeypatch, capsys):
+    _stub_measurements(monkeypatch, cognitive_scores=[], repeated=_measurement(30))
+    root = _repo_with_baseline(tmp_path, 0)
+    (root / "coverage.json").write_text(
+        json.dumps({"totals": {"percent_covered": 64.0}}), encoding="utf-8"
+    )
+    assert ratchet.cmd_tighten(root) == 0
+    text = (root / "quality-baseline.toml").read_text(encoding="utf-8")
+    assert "repeated_strings = 30" in text
+    assert "repeated_strings: 37 -> 30" in capsys.readouterr().out
+
+
+def test_cmd_tighten_fails_closed_on_repeated_strings_error(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_measurements(
+        monkeypatch,
+        cognitive_scores=[],
+        repeated=repeated_strings.RepeatedStringsError("x.py: cannot read: boom"),
+    )
+    root = _repo_with_baseline(tmp_path, 0)
+    before = (root / "quality-baseline.toml").read_text(encoding="utf-8")
+    assert ratchet.cmd_tighten(root) == 1
+    assert "x.py: cannot read: boom" in capsys.readouterr().err
+    assert (root / "quality-baseline.toml").read_text(encoding="utf-8") == before
 
 
 def test_judge_complexity_flags_a_function_above_cyclomatic_20():
@@ -1169,6 +1330,34 @@ def test_lowering_never_raises_the_cognitive_counter():
     text, changes = ratchet.rewrite_baseline(
         BASELINE_WITH_COMMENTS, _counts(), cognitive_over_15=150
     )
+    assert changes == []
+    assert text == BASELINE_WITH_COMMENTS
+
+
+def test_rewrite_baseline_lowers_repeated_strings():
+    text, changes = ratchet.rewrite_baseline(
+        BASELINE_WITH_COMMENTS, _counts(), repeated_strings=30
+    )
+    assert changes == ["repeated_strings: 37 -> 30"]
+    assert "repeated_strings = 30\n" in text
+    text, _ = ratchet.rewrite_baseline(
+        BASELINE_WITH_COMMENTS.replace("= 37", "= 37   # stand"),
+        _counts(),
+        repeated_strings=7,
+    )
+    assert "repeated_strings = 7    # stand" in text
+
+
+def test_rewrite_baseline_never_raises_repeated_strings():
+    text, changes = ratchet.rewrite_baseline(
+        BASELINE_WITH_COMMENTS, _counts(), repeated_strings=38
+    )
+    assert changes == []
+    assert text == BASELINE_WITH_COMMENTS
+
+
+def test_rewrite_baseline_without_repeated_strings_is_untouched():
+    text, changes = ratchet.rewrite_baseline(BASELINE_WITH_COMMENTS, _counts())
     assert changes == []
     assert text == BASELINE_WITH_COMMENTS
 

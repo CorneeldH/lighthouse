@@ -37,10 +37,11 @@ _SCRIPTS = Path(__file__).resolve().parents[1]
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
-from quality import diffcov
+from quality import diffcov, repeated_strings
 from quality.baseline import (
     COMPLEXIPY_KEY,
     COUNTED_RULES,
+    DUPLICATION_KEY,
     ZERO_RULES,
     Baseline,
     BaselineError,
@@ -454,6 +455,31 @@ def compare(
     return failures, notes
 
 
+def judge_duplication(
+    baseline: Baseline, measurement: repeated_strings.Measurement
+) -> tuple[list[str], list[str]]:
+    """(failures, notes) for the repeated-string counter, after the pattern of `compare`."""
+    base = baseline.repeated_strings
+    now = measurement.total
+    if now > base:
+        return [
+            f"{DUPLICATION_KEY}: {base} -> {now} (+{now - base})\n"
+            + repeated_strings.locations(measurement, MAX_LOCATIONS)
+        ], []
+    if now < base:
+        return [], [f"{DUPLICATION_KEY}: {base} -> {now}; the baseline can go down"]
+    return [], []
+
+
+def _measure_duplication(root: Path) -> repeated_strings.Measurement | None:
+    """The measurement, or None after a `ratchet: …` line on stderr: never a zero."""
+    try:
+        return repeated_strings.measure(root, _dirs("python.lint_dirs"))
+    except repeated_strings.RepeatedStringsError as error:
+        print(f"ratchet: {error}", file=sys.stderr)
+        return None
+
+
 def coverage_argv() -> list[str]:
     """The suite with coverage: python.coverage_command, with the --cov flags from
     python.source_dirs after it. No shell: the command is split with shlex."""
@@ -826,11 +852,11 @@ def _fit_width(measured: int, width: int) -> str:
     return f"{measured:<{width}}" if len(str(measured)) < width else str(measured)
 
 
-def _lower_cognitive_counter(lines: list[str], measured: int) -> list[str]:
-    """Lower `cognitive_over_15 = N` in `lines` (in place); never up."""
+def _lower_counter(lines: list[str], key: str, measured: int) -> list[str]:
+    """Lower `<key> = N` in `lines` (in place); never up."""
     for index, line in enumerate(lines):
         match = re.match(
-            rf"^(?P<key>{COMPLEXIPY_KEY})(?P<pad>\s*=\s*)(?P<value>\d+)", line
+            rf"^(?P<key>{re.escape(key)})(?P<pad>\s*=\s*)(?P<value>\d+)", line
         )
         if match is None:
             continue
@@ -840,8 +866,13 @@ def _lower_cognitive_counter(lines: list[str], measured: int) -> list[str]:
         start, end = match.span("value")
         replacement = _fit_width(measured, len(match.group("value")))
         lines[index] = line[:start] + replacement + line[end:]
-        return [f"{COMPLEXIPY_KEY}: {current} -> {measured}"]
+        return [f"{key}: {current} -> {measured}"]
     return []
+
+
+def _lower_cognitive_counter(lines: list[str], measured: int) -> list[str]:
+    """Lower `cognitive_over_15 = N` in `lines` (in place); never up."""
+    return _lower_counter(lines, COMPLEXIPY_KEY, measured)
 
 
 def rewrite_baseline(
@@ -849,6 +880,7 @@ def rewrite_baseline(
     counts: Mapping[str, int],
     total_pct: float | None = None,
     cognitive_over_15: int | None = None,
+    repeated_strings: int | None = None,
 ) -> tuple[str, list[str]]:
     """(new text, ["RULE: old -> new"]). Only lowers, never up.
 
@@ -881,6 +913,9 @@ def rewrite_baseline(
 
     if cognitive_over_15 is not None:
         changes += _lower_cognitive_counter(lines, cognitive_over_15)
+
+    if repeated_strings is not None:
+        changes += _lower_counter(lines, DUPLICATION_KEY, repeated_strings)
 
     if total_pct is not None:
         # Truncate downward, do not round: 64.98 stays 64. Without that
@@ -917,10 +952,15 @@ def cmd_tighten(root: Path) -> int:
     counts, _, cyclomatic = count_ruff(root)
     cognitive_scores = count_complexipy(root)
     cognitive = len(_over_threshold(cognitive_scores))
+    duplication = _measure_duplication(root)
+    if duplication is None:
+        return 1
 
     risen = [r for r in COUNTED_RULES if counts.get(r, 0) > baseline.counts[r]]
     if cognitive > baseline.cognitive_over_15:
         risen.append(COMPLEXIPY_KEY)
+    if duplication.total > baseline.repeated_strings:
+        risen.append(DUPLICATION_KEY)
     zero_hits = [r for r in ZERO_RULES if counts.get(r)]
     hard_hits = len(_over_limit(cyclomatic, CYCLOMATIC_LIMIT)) + len(
         _over_limit(cognitive_scores, COGNITIVE_LIMIT)
@@ -962,7 +1002,9 @@ def cmd_tighten(root: Path) -> int:
             return 1
 
     text = path.read_text(encoding="utf-8")
-    new_text, changes = rewrite_baseline(text, counts, total_pct, cognitive)
+    new_text, changes = rewrite_baseline(
+        text, counts, total_pct, cognitive, duplication.total
+    )
     if not changes:
         print("ratchet: nothing to tighten — the baseline is at the measurement.")
         return 0
@@ -1020,31 +1062,43 @@ def cmd_ruff(root: Path) -> int:
     baseline = load(root / BASELINE_NAME, root)
     counts, where, cyclomatic = count_ruff(root)
     cognitive = count_complexipy(root)
+    duplication = _measure_duplication(root)
+    if duplication is None:
+        return 1
     failures, notes = compare(baseline, counts, where)
+    duplication_failures, duplication_notes = judge_duplication(baseline, duplication)
     complexity_failures, complexity_notes = judge_complexity(
         baseline, cyclomatic, cognitive
     )
-    for note in notes + complexity_notes:
+    for note in notes + complexity_notes + duplication_notes:
         print(f"ratchet: {note}")
     _report_failures("the ruff counters rise.", failures)
     _report_failures(
         "complexity above the limit or the counter rises.", complexity_failures
     )
-    if failures or complexity_failures:
+    _report_failures("the repeated-string counter rises.", duplication_failures)
+    if failures or complexity_failures or duplication_failures:
         print(file=sys.stderr)
-        print(_failure_footer(failures + complexity_failures), file=sys.stderr)
+        print(
+            _failure_footer(failures + complexity_failures + duplication_failures),
+            file=sys.stderr,
+        )
         return 1
     total = sum(counts[rule] for rule in COUNTED_RULES)
     print(
         f"ratchet: ruff ok ({total} hits on the counters, no rise, zero rules clean); "
         f"complexipy ok ({len(_over_threshold(cognitive))} functions cognitive > "
-        f"{COGNITIVE_COUNTER_THRESHOLD})"
+        f"{COGNITIVE_COUNTER_THRESHOLD}); "
+        f"{DUPLICATION_KEY} ok ({duplication.total} repeated literals)"
     )
     return 0
 
 
 def cmd_show(root: Path) -> int:
     counts, _, _ = count_ruff(root)
+    duplication = _measure_duplication(root)
+    if duplication is None:
+        return 1
     print("[ruff]")
     for rule in COUNTED_RULES:
         print(f"{rule:<6} = {counts[rule]}")
@@ -1055,6 +1109,9 @@ def cmd_show(root: Path) -> int:
     print()
     print("[complexipy]")
     print(f"{COMPLEXIPY_KEY} = {len(_over_threshold(count_complexipy(root)))}")
+    print()
+    print("[duplication]")
+    print(f"{DUPLICATION_KEY} = {duplication.total}")
     return 0
 
 
