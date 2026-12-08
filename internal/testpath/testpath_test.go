@@ -50,13 +50,13 @@ func TestSetHomeEmptyClearsBoth(t *testing.T) {
 }
 
 func TestRealTempDirResolvesSymlinks(t *testing.T) {
-	real, err := os.MkdirTemp("", "realtempdir")
+	target, err := os.MkdirTemp("", "realtempdir")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(real) })
+	t.Cleanup(func() { _ = os.RemoveAll(target) })
 	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	want, err := filepath.EvalSymlinks(link)
