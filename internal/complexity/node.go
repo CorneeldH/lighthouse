@@ -46,7 +46,7 @@ func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error) {
 		argv = append(argv, "--rule", "sonarjs/cognitive-complexity: [error, 15]")
 	}
 	argv = append(argv, "--format", "json", ".")
-	stdout, stderr, code, err := env.Exec(projectDir, argv, nil)
+	stdout, stderr, code, err := env.exec(projectDir, argv, nil)
 	if err != nil {
 		return nil, nil, err
 	}

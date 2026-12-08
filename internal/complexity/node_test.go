@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fixture(t *testing.T) []byte {
@@ -261,4 +262,18 @@ func jsonString(t *testing.T, s string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestMeasureNodeRepoStopsWhenBudgetIsSpent: a root that starts after the deadline of the run is
+// not measured but unchecked, so the Stop hook ends with COULD NOT CHECK before its own timeout.
+func TestMeasureNodeRepoStopsWhenBudgetIsSpent(t *testing.T) {
+	root := nodeRoot(t, `{"name":"x"}`, true)
+	gitIn(t, root, []string{"init", "-q"}, []string{"add", "package.json"})
+	var calls []execCall
+	env := fakeEnv(root, &calls, []byte("[]"), 0)
+	env.deadline = time.Now().Add(-time.Second)
+	_, unchecked, err := measureNodeRepo(root, env)
+	if err != nil || len(calls) != 0 || len(unchecked) != 1 || !strings.Contains(unchecked[0].Reason, "time budget") {
+		t.Errorf("err %v, %d eslint calls, unchecked %+v; want no call and one unchecked root about the time budget", err, len(calls), unchecked)
+	}
 }

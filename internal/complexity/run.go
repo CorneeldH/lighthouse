@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/gate"
 	"github.com/CorneeldH/lighthouse/internal/importcheck"
@@ -84,6 +85,7 @@ func open(o Options, env Env) (s session, code int, ok bool) {
 		return s, couldNotCheck(env.Stderr, err), false
 	}
 	env = env.withDefaults(root)
+	env.deadline = time.Now().Add(execTimeout)
 	langs, err := activeLangs(root, o.Langs) // lighthouse: allow-language
 	if errors.Is(err, fs.ErrNotExist) {
 		_, _ = fmt.Fprintln(env.Stderr, "complexity: no "+manifest.Path+": no language to check")
@@ -167,7 +169,7 @@ var defaultMeasure = map[Lang]func(root string, env Env) ([]Score, []UncheckedEr
 // measureGoRepo measures the Go files git tracks in root, and the new files git does not
 // ignore: an agent that wrote a file without `git add` is measured too.
 func measureGoRepo(root string, env Env) ([]Score, []UncheckedError, error) {
-	stdout, stderr, code, err := env.Exec(root, []string{"git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"}, nil)
+	stdout, stderr, code, err := env.exec(root, []string{"git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"}, nil)
 	if err == nil && code != 0 {
 		err = fmt.Errorf("exit %d: %s", code, firstLine(stderr))
 	}
@@ -215,6 +217,11 @@ func measureNodeRepo(root string, env Env) ([]Score, []UncheckedError, error) {
 	var scores []Score
 	var unchecked []UncheckedError
 	for _, p := range projects {
+		if !env.deadline.IsZero() && !time.Now().Before(env.deadline) {
+			unchecked = append(unchecked, UncheckedError{Lang: LangNode, Reason: fmt.Sprintf(
+				"%s: not measured: the time budget of %v ran out on the roots before it", p.Dir, execTimeout)})
+			continue
+		}
 		s, u, err := MeasureNode(p.Dir, env)
 		if err != nil {
 			u = append(u, UncheckedError{Lang: LangNode, Reason: fmt.Sprintf("%s: %v", p.Dir, err)})

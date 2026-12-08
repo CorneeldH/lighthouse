@@ -180,6 +180,8 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
   `systemMessage`, voorafgegaan door zijn naam. Hij blokkeert dan niet.
 - Kan een hook niet meten, dan meldt hij `COULD NOT CHECK` als `systemMessage` en eindigt hij met exit 0.
   Zolang het usage-alarm staat, meldt hij `not checked`.
+- Een meting heeft 100 seconden, voor alle Node-roots samen; de hook zelf stopt na 120. Een eslint
+  die dan nog loopt, en elke root die daarna nog aan de beurt was, telt als niet meetbaar.
 - Er is geen sleutel om ze uit te zetten. Op het level `light` staan ze uit, net als `go-lint-gate`.
 
 ## De CI-stap voor een adopter
