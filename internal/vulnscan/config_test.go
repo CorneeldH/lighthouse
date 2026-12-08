@@ -144,3 +144,22 @@ func TestConfigAtWithoutFileIsEmpty(t *testing.T) {
 		t.Errorf("Config = %+v, want empty", c)
 	}
 }
+
+// git can write a warning to stderr while it succeeds (here a trace); that text must not end up in
+// the TOML.
+func TestConfigAtIgnoresGitStderr(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "lighthouse.toml"), []byte(acceptTOML("X")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a")
+	t.Setenv("GIT_TRACE", "1")
+
+	c, err := ConfigAt(dir, "HEAD")
+
+	if err != nil || len(c.Accept) != 1 || c.Accept[0].ID != "X" {
+		t.Errorf("Config = %+v, err %v; want only X", c, err)
+	}
+}

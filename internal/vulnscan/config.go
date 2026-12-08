@@ -81,10 +81,15 @@ func ConfigAt(toplevel, ref string) (Config, error) {
 	return ParseConfig([]byte(out))
 }
 
+// git gives the stdout of git; stderr (a warning git writes while it succeeds) never mixes into it and comes back
+// only in place of the output when git fails.
 func git(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	out, err := cmd.Output()
+	if ee, ok := err.(*exec.ExitError); ok {
+		return string(ee.Stderr), err
+	}
 	return string(out), err
 }
 
