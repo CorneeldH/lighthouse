@@ -23,10 +23,10 @@
 
 ## Besluiten die dit plan vastlegt
 
-1. **Wat platformgevoelig is, voor de pin.** Een bronbestand (geen `_test.go`) met naam `*_windows.go`, `*_darwin.go` of `*_unix.go` maakt zijn package platformgevoelig. Een testbestand is platformgevoelig als zijn naam eindigt op `_windows_test.go`, `_darwin_test.go` of `_unix_test.go`, **of** als zijn `//go:build`-regel `windows`, `darwin` of `unix` noemt. Die tweede vorm vangt `internal/gitinvocations/windows_test.go` en `internal/hookcheck/smoke_unix_test.go`, die anders nergens op Windows draaien. `_linux.go` en `_other.go` tellen niet: Linux dekt ze, of ze hebben een tegenhanger die wel telt.
+1. **Wat platformgevoelig is, voor de pin.** Een bronbestand (geen `_test.go`) met naam `*_windows.go`, `*_darwin.go` of `*_unix.go` maakt zijn package platformgevoelig. Een testbestand is platformgevoelig als zijn naam eindigt op `_windows_test.go`, `_darwin_test.go` of `_unix_test.go`, **of** als zijn `//go:build`-regel `windows`, `darwin` of `unix` *positief* vereist: een gebogen term (`!windows`, `!unix`) telt niet, en een regel die ook `linux` toelaat (`darwin || … || linux`) evenmin, want Linux draait dat bestand al. Zo blijven `internal/evidence`, `internal/prbody`, `internal/repoidentity` (`//go:build !windows`) en `internal/usage/codex_proc_test.go` (`darwin || … || linux`) buiten de lijst. Die tweede vorm vangt `internal/gitinvocations/windows_test.go` en `internal/hookcheck/smoke_unix_test.go`, die anders nergens op Windows draaien. `_linux.go` en `_other.go` tellen niet: Linux dekt ze, of ze hebben een tegenhanger die wel telt.
 2. **Testnamen zijn prefixen.** De `-run`-regex is `^(<naam>|<naam>…)`, zonder `$`, zoals in de spike: `TestUsageGate` selecteert de familie `TestUsageGate*`. De pin eist dat elke naam prefix is van minstens één `func Test…` in een gericht package.
 3. **macOS na een push faalt zichtbaar, maar blokkeert niets.** Geen `continue-on-error`: een rode run op een `main`-commit is de waarschuwing, en geen workflow of regel wacht op die run. `release.yml` roept de workflow via `workflow_call` aan en blijft erop wachten.
-4. **Paden.** Windows PR- en push-trigger delen één lijst: `cmd/**`, `internal/**`, `pack/**`, `e2e/**`, `go.mod`, `go.sum`, `ci/windows-measure.sh`, `ci/platform-tests.sh`, `.github/workflows/windows-measure.yml`. macOS-push gebruikt dezelfde lijst zonder `ci/windows-measure.sh` en met `tests/pack/python/**`, `pyproject.toml`, `uv.lock` en `.github/workflows/macos.yml`.
+4. **Paden.** Windows PR- en push-trigger delen één lijst: `cmd/**`, `internal/**`, `pack/**`, `e2e/**`, `go.mod`, `go.sum`, `ci/windows-measure.sh`, `ci/platform-tests.sh`, `.github/workflows/windows-measure.yml`. macOS-push gebruikt dezelfde lijst zonder `ci/windows-measure.sh` en zonder `.github/workflows/windows-measure.yml`, en met `tests/pack/python/**`, `pyproject.toml`, `uv.lock` en `.github/workflows/macos.yml`. Het padfilter versmalt "na elke merge" uit het issue bewust: een merge buiten deze paden raakt geen platformcode.
 5. **Windows-artefacten vervallen.** Zonder `summary` leest niemand de outcome-bestanden; de log van de job volstaat. `tests-e2e` verliest `mkdir measure`, `tee`, de outcome-stap en `upload-artifact`.
 
 ## Review Focus
@@ -55,7 +55,7 @@ In `internal/repopins/platformtests_test.go`:
 
 - `TestPlatformTestsCoverTaggedPackages`: loop `internal/` en `cmd/` door (`filepath.WalkDir` vanaf `repoRoot`); elk package-dir met een niet-testbestand `*_windows.go`, `*_darwin.go` of `*_unix.go` moet als `./<dir>/` voorkomen in `whole ∪ targeted`. Foutmelding noemt het package en het bestand.
 - `TestPlatformTestNamesExist`: verzamel per gericht package alle `^func (Test\w+)\(` uit alle `*_test.go` (ongeacht build tag); elke naam uit `--list tests` moet prefix zijn van minstens één. Foutmelding noemt de naam.
-- `TestPlatformTaggedTestsAreSelected`: elk testbestand dat volgens besluit 1 platformgevoelig is (naam-suffix, of eerste `//go:build`-regel met `\b(windows|darwin|unix)\b`), ligt in een heel package, of in een gericht package waar elke `func Test…` erin een naam uit `--list tests` als prefix heeft. Bestand in een package dat in geen van beide lijsten staat: fout met bestandsnaam.
+- `TestPlatformTaggedTestsAreSelected`: elk testbestand dat volgens besluit 1 platformgevoelig is (naam-suffix, of eerste `//go:build`-regel die `windows`, `darwin` of `unix` positief vereist: de regel wordt als boolean-uitdrukking gelezen, term voor term; een term met `!` ervoor telt niet, en een regel met een `linux`-term telt niet; geen kale `\b`-regex), ligt in een heel package, of in een gericht package waar elke `func Test…` erin een naam uit `--list tests` als prefix heeft, en dat package heeft minstens één zo'n gekozen `func Test…` (een bestand met alleen hulpfuncties slaagt niet vacuüm). Bestand in een package dat in geen van beide lijsten staat: fout met bestandsnaam.
 - `TestPlatformTestsPackagesExist`: elk item van `whole` en `targeted` is een bestaande map met minstens één `_test.go`; `whole ∩ targeted` is leeg.
 - `TestPlatformTestsRunsWithoutRace`: de scripttekst (zonder commentaarregels) bevat geen `-race` en bevat `-shuffle=on`.
 - `TestPlatformTestsScriptIsTrackedExecutable`: `assertTrackedExecutable(t, "ci/platform-tests.sh")`.
@@ -74,7 +74,7 @@ Begin bij de spike (`git show origin/fix-platform-test-spike:ci/platform-tests.s
 - `targeted`: `cli hooks pusher scheduled codelang hookcheck commitgate worktreeaudit gitinvocations`
 - `tests`: de namen uit de spike plus `TestFindWindowsCwd TestRepoOfWindowsPath TestExistingAncestorStopsAtTheDriveRoot`.
 
-Laat de pin de lijst bepalen: voeg toe wat hij noemt, tot hij groen is. Een package dat de pin noemt en dat klein is of geheel platformcode bevat, gaat in `whole`; anders in `targeted` met de namen van de tests die de platformcode raken.
+Laat de pin de lijst bepalen: voeg toe wat hij noemt, tot hij groen is. Verwacht dat `internal/evidence`, `internal/prbody`, `internal/repoidentity` en `internal/usage` er niet door in een lijst komen (hun tags zijn negatief of laten Linux toe); noemt de pin ze wel, dan is de tag-regel fout, niet de lijst. Een package dat de pin noemt en dat klein is of geheel platformcode bevat, gaat in `whole`; anders in `targeted` met de namen van de tests die de platformcode raken.
 
 - [ ] **Step 4: Draai de pins en het script op Linux**
 
@@ -205,6 +205,6 @@ git commit -m "ci: go-shard, measure-outcome en de Windows-summary vervallen (#7
 
 Geen code; levert het laatste AC.
 
-- [ ] **Step 1:** Push de branch en open de PR via `/lighthouse-write-pr`. De PR start `windows-measure.yml` (paden geraakt).
+- [ ] **Step 1:** Push de branch en open de PR via `/lighthouse-write-pr`. In een controller-run blokkeert `workflow-push-gate` de push, want de branchrange raakt `.github/workflows/`: post dan de handoff `next: push-workflows` en laat de workflow-pusher pushen; ga daarna verder met de PR. De PR-body wordt na Step 3 bijgewerkt met de run-ID's en wandklok (eerst `Refs #779 — <reden>` met de criteria die al bewezen zijn). De PR start `windows-measure.yml` (paden geraakt).
 - [ ] **Step 2:** Start `macos.yml` met de hand op de branch: `gh workflow run macos.yml --ref issue-779-platformtests`.
 - [ ] **Step 3:** Noteer van beide runs de wandklok (eerste job-start tot laatste job-einde, plus wachttijd op een runner apart) en de run-ID's in de PR-body. Een rode platformtest op Windows of macOS: repareer per klasse, of `skipOnWindows` met een issue (milestone-no-go: geen skip zonder issue).
