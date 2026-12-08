@@ -71,7 +71,7 @@ func TestRunRequireTightEqualIsGreen(t *testing.T) {
 ```
 
 Plus, elk met `o.RequireTight = true`:
-- `TestRunRequireTightUnmeasuredAxisIsNoDrop`: baseline `[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 5\n`, geen scores, `UncheckedError{Lang: LangGo, Axis: Cognitive, Reason: "no plugin"}` → exit `3`, stdout zonder `go.cognitive_over_15`.
+- `TestRunRequireTightUnmeasuredAxisIsNoDrop`: baseline `[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 5\n` (cyclomatic 0, anders daalt de gemeten as van 1 naar 0 en is de uitkomst rood), geen scores, `UncheckedError{Lang: LangGo, Axis: Cognitive, Reason: "no plugin"}` → exit `3`, stdout zonder `go.cognitive_over_15`.
 - `TestRunRequireTightUncheckedOnlyStaysThree`: `goOnly(nil, UncheckedError{Lang: LangGo, Reason: "boom"})` → exit `3`, stdout zonder `dropped`.
 - `TestRunRequireTightDropWinsOverUncheckedLang`: `Langs: {LangGo, LangNode}`, Go gemeten met `cognitiveScores(2)`, Node `UncheckedError{Lang: LangNode, Reason: "no node_modules"}`, baseline met `[go]` uit `goBaseline` en een `[node]`-sectie → exit `1`, de Go-drop-regel op stdout, `complexity: COULD NOT CHECK — node` op stderr.
 - `TestRunRequireTightNoSectionIsGreen`: baseline zonder `[go]`-sectie maar geldig voor een andere taal (zie `TestRunNoSectionForActiveLang` voor de vorm) → exit `0`, regel `no baseline for go: run lighthouse complexity tighten --init`.
@@ -106,7 +106,7 @@ baseline nodig in de repo van `newImportsRepo`: schrijf `complexity-baseline.tom
 - [ ] **Stap 6: Draai en zie ze falen**
 
 Run: `go test ./internal/cli/ -run 'TestComplexity(CheckRequireTight|RequireTightOnlyOnCheck)' -v`
-Verwacht: FAIL, `--require-tight` is een onbekende vlag (code 3 waar 1 verwacht).
+Verwacht: `TestComplexityCheckRequireTight` faalt, `--require-tight` is een onbekende vlag (code 3 waar 1 verwacht). `TestComplexityRequireTightOnlyOnCheck` is een regressiepin en slaagt al.
 
 - [ ] **Stap 7: Implementeer de vlag**
 
@@ -164,6 +164,7 @@ Verwacht: `ok`, en exit `0` zonder `dropped`. Exit `1` met een drop-regel: draai
 
 ```bash
 git add .github/workflows/ci.yml internal/repopins/workflows_test.go
+# stond complexity-baseline.toml door Stap 4 gewijzigd (tighten), voeg die ook toe
 git commit -m "ci(complexity): complexity check met --require-tight in go en web (#761)"
 ```
 
