@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/overview"
@@ -49,6 +50,9 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		// Set so the OpenAPI snapshot includes the scheduled endpoints.
 		ScheduledFailures: func(context.Context) ([]runs.Failure, error) { return nil, nil },
 		MarkScheduledSeen: func(context.Context, string, string, string) ([]runs.Failure, error) { return nil, nil },
+		// Set so the OpenAPI snapshot includes the brake endpoints.
+		BrakeFaults:    func(context.Context) ([]brakefaults.Fault, error) { return nil, nil },
+		MarkBrakeFault: func(context.Context, int64) ([]brakefaults.Fault, error) { return nil, nil },
 	}
 }
 

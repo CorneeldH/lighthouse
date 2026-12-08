@@ -56,6 +56,31 @@ export interface Blocker {
   repo: string;
 }
 
+export interface Fault {
+  brake: string;
+  checked_at: string;
+  ended_at: string;
+  id: number;
+  node: string;
+  node_name: string;
+  reason: string;
+  stale: boolean;
+  started_at: string;
+}
+
+export interface BrakeFaults {
+  /** @nullable */
+  faults: Fault[] | null;
+}
+
+export interface BrakeSeenRequest {
+  /**
+     * id of the fault period to mark
+     * @minimum 1
+     */
+  id: number;
+}
+
 export interface Leftover {
   issue: number;
   node?: string;
@@ -589,6 +614,118 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   }
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
+
+export type getBrakeFaultsResponse200 = {
+  data: BrakeFaults
+  status: 200
+}
+
+export type getBrakeFaultsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getBrakeFaultsResponseSuccess = (getBrakeFaultsResponse200) & {
+  headers: Headers;
+};
+export type getBrakeFaultsResponseError = (getBrakeFaultsResponseDefault) & {
+  headers: Headers;
+};
+
+export type getBrakeFaultsResponse = (getBrakeFaultsResponseSuccess | getBrakeFaultsResponseError)
+
+export const getGetBrakeFaultsUrl = () => {
+
+
+
+
+  return `/api/brake/faults`
+}
+
+/**
+ * @summary Get API brake faults
+ */
+export const getBrakeFaults = async ( options?: RequestInit): Promise<getBrakeFaultsResponse> => {
+
+  const res = await fetch(getGetBrakeFaultsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBrakeFaultsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBrakeFaultsResponse
+}
+
+
+
+export type postBrakeSeenResponse200 = {
+  data: BrakeFaults
+  status: 200
+}
+
+export type postBrakeSeenResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postBrakeSeenResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postBrakeSeenResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postBrakeSeenResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postBrakeSeenResponseSuccess = (postBrakeSeenResponse200) & {
+  headers: Headers;
+};
+export type postBrakeSeenResponseError = (postBrakeSeenResponse403 | postBrakeSeenResponse415 | postBrakeSeenResponse422 | postBrakeSeenResponse500) & {
+  headers: Headers;
+};
+
+export type postBrakeSeenResponse = (postBrakeSeenResponseSuccess | postBrakeSeenResponseError)
+
+export const getPostBrakeSeenUrl = () => {
+
+
+
+
+  return `/api/brake/seen`
+}
+
+export const postBrakeSeen = async (brakeSeenRequest: BrakeSeenRequest, options?: RequestInit): Promise<postBrakeSeenResponse> => {
+
+  const res = await fetch(getPostBrakeSeenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(brakeSeenRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postBrakeSeenResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postBrakeSeenResponse
+}
+
+
 
 export type getCleanupResponse200 = {
   data: CleanupOutputBody

@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/overview"
@@ -52,6 +53,11 @@ type Deps struct {
 	// seen and returns the new list; ErrUnknownRepo or runs.ErrNotAFailure refuses the mark. nil
 	// leaves the scheduled endpoints out.
 	MarkScheduledSeen func(ctx context.Context, repo, schedule, through string) ([]runs.Failure, error)
+	// BrakeFaults lists the visible brake fault periods; nil leaves the brake endpoints out.
+	BrakeFaults func(context.Context) ([]brakefaults.Fault, error)
+	// MarkBrakeFault marks fault id seen and returns the new list; brakefaults.ErrStillOpen or
+	// brakefaults.ErrUnknown refuses the mark. nil leaves the brake endpoints out.
+	MarkBrakeFault func(ctx context.Context, id int64) ([]brakefaults.Fault, error)
 }
 
 // New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
@@ -87,6 +93,9 @@ func New(site fs.FS, d Deps) http.Handler {
 	}
 	if d.ScheduledFailures != nil && d.MarkScheduledSeen != nil {
 		registerScheduled(api, d.ScheduledFailures, d.MarkScheduledSeen)
+	}
+	if d.BrakeFaults != nil && d.MarkBrakeFault != nil {
+		registerBrake(api, d.BrakeFaults, d.MarkBrakeFault)
 	}
 
 	if d.Node != nil {
