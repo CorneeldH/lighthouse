@@ -122,7 +122,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # The name says it: TMPDIR and GOTMPDIR of the go test step below point at a symlink whose path holds a space
+      # The name says it: TMPDIR and GOTMPDIR of the first go test step below (checkpointscan) point at a symlink whose path holds a space
       # and a backslash, so a test that breaks on such a temp path fails here (spec 2026-12-06-vijandige-tmpdir-design, #651).
       - name: hostile TMPDIR
         run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
