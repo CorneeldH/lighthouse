@@ -284,6 +284,17 @@ export interface ErrorModel {
   type?: string;
 }
 
+export interface Failure {
+  count: number;
+  ended_at: string;
+  reason: string;
+  repo: string;
+  run_id: number;
+  schedule: string;
+  seen_at: string;
+  slot: string;
+}
+
 export interface HealthOutputBody {
   version: string;
 }
@@ -459,6 +470,20 @@ export interface RunsOutputBody {
   /** @nullable */
   runs: RunView[] | null;
   workspace_url: string;
+}
+
+export interface ScheduledFailures {
+  /** @nullable */
+  failures: Failure[] | null;
+}
+
+export interface ScheduledSeenRequest {
+  /** @minLength 1 */
+  repo: string;
+  /** @minLength 1 */
+  schedule: string;
+  /** ended_at of the last failure to mark, RFC 3339 */
+  through: string;
 }
 
 export interface TelemetryTrajectoriesOutputBody {
@@ -998,6 +1023,118 @@ export const getRuns = async ( options?: RequestInit): Promise<getRunsResponse> 
 
   const data: getRunsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getRunsResponse
+}
+
+
+
+export type getScheduledFailuresResponse200 = {
+  data: ScheduledFailures
+  status: 200
+}
+
+export type getScheduledFailuresResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getScheduledFailuresResponseSuccess = (getScheduledFailuresResponse200) & {
+  headers: Headers;
+};
+export type getScheduledFailuresResponseError = (getScheduledFailuresResponseDefault) & {
+  headers: Headers;
+};
+
+export type getScheduledFailuresResponse = (getScheduledFailuresResponseSuccess | getScheduledFailuresResponseError)
+
+export const getGetScheduledFailuresUrl = () => {
+
+
+
+
+  return `/api/scheduled/failures`
+}
+
+/**
+ * @summary Get API scheduled failures
+ */
+export const getScheduledFailures = async ( options?: RequestInit): Promise<getScheduledFailuresResponse> => {
+
+  const res = await fetch(getGetScheduledFailuresUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getScheduledFailuresResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getScheduledFailuresResponse
+}
+
+
+
+export type postScheduledSeenResponse200 = {
+  data: ScheduledFailures
+  status: 200
+}
+
+export type postScheduledSeenResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postScheduledSeenResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postScheduledSeenResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postScheduledSeenResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postScheduledSeenResponseSuccess = (postScheduledSeenResponse200) & {
+  headers: Headers;
+};
+export type postScheduledSeenResponseError = (postScheduledSeenResponse403 | postScheduledSeenResponse415 | postScheduledSeenResponse422 | postScheduledSeenResponse500) & {
+  headers: Headers;
+};
+
+export type postScheduledSeenResponse = (postScheduledSeenResponseSuccess | postScheduledSeenResponseError)
+
+export const getPostScheduledSeenUrl = () => {
+
+
+
+
+  return `/api/scheduled/seen`
+}
+
+export const postScheduledSeen = async (scheduledSeenRequest: ScheduledSeenRequest, options?: RequestInit): Promise<postScheduledSeenResponse> => {
+
+  const res = await fetch(getPostScheduledSeenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(scheduledSeenRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postScheduledSeenResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postScheduledSeenResponse
 }
 
 

@@ -183,7 +183,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-upgrade/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "1fed6f3810036c432fcba0be6d93c20f86bfab525576352c9c211fe516b4d8a8"
+sha256 = "37f1bc5c30b90a1f349c63dfe4c58d79f7b8f6c52403263e94d71182c676f114"
 
 [[unit]]
 kind = "file"
@@ -689,7 +689,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-upgrade/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "8475c3d3bb2689ac1b761c442c4c4f78980df54ba3f17bcda4534efb9a7ce6be"
+sha256 = "de1f4b4cef225a61392f827066926083bcea26ae0b53eb76e6ba404aaceed9ac"
 
 [[unit]]
 kind = "file"

@@ -273,6 +273,20 @@ func TestRoborevBodyLinePush(t *testing.T) {
 			r.writeAbs(filepath.Join(r.stateDir(), "push-"+old+".json"), doneRecord(old, fix[:10]))
 			return "<!-- roborev-lokaal: " + old + " -->"
 		}},
+		{"short sha as record --done writes it, fix commit listed", func(r *pushGateRepo) string {
+			old := r.git(r.root, "rev-parse", "HEAD")
+			r.commitLines("fix2.go", 2)
+			fix := r.git(r.root, "rev-parse", "HEAD")
+			r.writeAbs(filepath.Join(r.stateDir(), "push-"+old+".json"), doneRecord(old[:7], fix[:7]))
+			return "<!-- roborev-lokaal: " + old[:7] + " -->"
+		}},
+		{"record sha shorter than seven characters", func(r *pushGateRepo) string {
+			old := r.git(r.root, "rev-parse", "HEAD")
+			r.commitLines("fix2.go", 2)
+			fix := r.git(r.root, "rev-parse", "HEAD")
+			r.writeAbs(filepath.Join(r.stateDir(), "push-"+old+".json"), doneRecord(old[:6], fix[:7]))
+			return skipped
+		}},
 		{"unlisted commit after an older push record", func(r *pushGateRepo) string {
 			old := r.git(r.root, "rev-parse", "HEAD")
 			r.commitLines("more.go", 2)

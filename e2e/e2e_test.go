@@ -49,10 +49,13 @@ func TestMain(m *testing.M) {
 // finds its lib the way it does in a real repository. XDG_STATE_HOME points at e2eState: with
 // LIGHTHOUSE_CONTROLLER_STATE gone, the controller state (the pause flag, the alarm mirror of
 // the usage meter) falls back to it, and a child must never write the developer's (#482).
+// CODEX_HOME goes too: NewCodexReader reads only that home when it is set and ignores the HOME
+// of the test, so a developer's CODEX_HOME made the usage tests read real Codex sessions (#650).
 func cleanEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "LIGHTHOUSE_") && !strings.HasPrefix(kv, "XDG_STATE_HOME=") {
+		if !strings.HasPrefix(kv, "LIGHTHOUSE_") && !strings.HasPrefix(kv, "XDG_STATE_HOME=") &&
+			!strings.HasPrefix(kv, "CODEX_HOME=") {
 			env = append(env, kv)
 		}
 	}

@@ -13,6 +13,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
@@ -74,6 +76,7 @@ func newReportRig(root string) *reportRig {
 		Now:           func() time.Time { return reportNow },
 		RepoRoot:      func() (string, error) { return root, nil },
 		TokenFallback: func(context.Context, string, string) string { return "" },
+		DBPath:        func() (string, error) { return filepath.Join(root, "no-such.db"), nil },
 		Open: func(cfg forge.Config) (forge.Forge, error) {
 			r.opens++
 			r.cfg = cfg
@@ -349,5 +352,108 @@ func TestReportTokenFallsBackToGh(t *testing.T) {
 				t.Errorf("opens = %d, stderr %q; want no open and a message naming GH_TOKEN", rig.opens, errOut)
 			}
 		})
+	}
+}
+
+// reportDBFixture writes failed scheduled runs to a fresh database, each ending at its time,
+// and marks o/r reflect seen through the one that ends inside the day of 16 November (UTC+13):
+// [15 Nov 11:00 UTC, 16 Nov 11:00 UTC).
+func reportDBFixture(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "lighthouse.db")
+	st, err := store.OpenShared(ctx, path)
+	if err != nil {
+		t.Fatalf("OpenShared: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	for _, f := range []struct {
+		repo, schedule, slot, reason string
+		ended                        time.Time
+	}{
+		{"o/r", "reflect", "20261115T1000", "before the day", time.Date(2026, 11, 15, 10, 59, 0, 0, time.UTC)},
+		{"o/r", "reflect", "20261115T2300", "inside the day", time.Date(2026, 11, 15, 23, 30, 0, 0, time.UTC)},
+		{"o/other", "reflect", "20261115T2301", "other repo", time.Date(2026, 11, 15, 23, 40, 0, 0, time.UTC)},
+		{"o/r", "map-refresh", "20261116T1100", "at the end", time.Date(2026, 11, 16, 11, 0, 0, 0, time.UTC)},
+	} {
+		r, err := runs.Take(ctx, st.DB, runs.Claim{
+			Repo: f.repo, Schedule: f.schedule, SessionID: runs.NewSessionID(), Mode: "start",
+			Trigger: "scheduled", TriggerKey: "scheduled:" + f.schedule + ":" + f.slot, Now: f.ended.Add(-time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("Take %s %s: %v", f.repo, f.slot, err)
+		}
+		if err := runs.Release(ctx, st.DB, r.ID, runs.Failed, f.reason, f.ended); err != nil {
+			t.Fatalf("Release %s %s: %v", f.repo, f.slot, err)
+		}
+	}
+	through := time.Date(2026, 11, 15, 23, 30, 0, 0, time.UTC)
+	if err := runs.MarkSeen(ctx, st.DB, "o/r", "reflect", through, through.Add(time.Hour)); err != nil {
+		t.Fatalf("MarkSeen: %v", err)
+	}
+	return path
+}
+
+func TestReportScheduledFromDB(t *testing.T) {
+	path := reportDBFixture(t)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig := newReportRig(repoDir(t, reportOn))
+	rig.env.DBPath = func() (string, error) { return path, nil }
+	code, out, errOut := runReport(rig.env, "--date", "2026-11-16", "day")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	want := "\n\n## Failed scheduled runs (1)\n\n- reflect · 20261115T2300 — inside the day\n"
+	if !strings.HasSuffix(out, want) {
+		t.Errorf("want the report to end with %q, got:\n%s", want, out)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Errorf("database changed by the report (%v), want it read only", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
+		t.Errorf("database dir holds %d entries, want only lighthouse.db", len(entries))
+	}
+}
+
+func TestReportScheduledNoDBFile(t *testing.T) {
+	root := repoDir(t, reportOn)
+	path := filepath.Join(t.TempDir(), "state", "lighthouse.db")
+	rig := newReportRig(root)
+	rig.env.DBPath = func() (string, error) { return path, nil }
+	code, out, errOut := runReport(rig.env, "week")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q; want 0", code, errOut)
+	}
+	want := "\n\n## Failed scheduled runs\n\nNot read: no database file at " + path + "\n"
+	if !strings.HasSuffix(out, want) {
+		t.Errorf("want the report to end with %q, got:\n%s", want, out)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("state dir exists (%v), want nothing created", err)
+	}
+}
+
+func TestReportScheduledUnreadableDB(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lighthouse.db")
+	if err := os.WriteFile(path, []byte("dit is geen database, maar tekst die lang genoeg is voor een header\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rig := newReportRig(repoDir(t, reportOn))
+	rig.env.DBPath = func() (string, error) { return path, nil }
+	code, out, errOut := runReport(rig.env, "week")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q; want 0", code, errOut)
+	}
+	if !strings.Contains(out, "- [#7](https://github.com/o/r/pull/7) Samengevoegd\n") {
+		t.Errorf("report lacks the merged PR:\n%s", out)
+	}
+	_, section, ok := strings.Cut(out, "\n## Failed scheduled runs\n\n")
+	if !ok || !strings.HasPrefix(section, "Not read: ") || !strings.Contains(section, path) ||
+		!strings.Contains(section, "not a database") || strings.Count(section, "\n") != 1 {
+		t.Errorf("want one line Not read: <error naming %s and not a database>, got section %q", path, section)
 	}
 }

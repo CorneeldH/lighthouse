@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
+	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
@@ -45,6 +46,9 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		PatchPriorities: func(func([]priorities.Repo) []priorities.Repo) bool { return true },
 		// Set so the OpenAPI snapshot includes the telemetry endpoints.
 		Telemetry: &fakeTelemetry{},
+		// Set so the OpenAPI snapshot includes the scheduled endpoints.
+		ScheduledFailures: func(context.Context) ([]runs.Failure, error) { return nil, nil },
+		MarkScheduledSeen: func(context.Context, string, string, string) ([]runs.Failure, error) { return nil, nil },
 	}
 }
 

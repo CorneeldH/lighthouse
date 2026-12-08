@@ -33,3 +33,15 @@ func SkipOnWindowsPOSIXAbs(t testing.TB) {
 		t.Skip("a POSIX path such as /abs is not absolute on Windows")
 	}
 }
+
+// RealTempDir is t.TempDir() with its symlinks resolved. Git and the code under
+// test report the resolved path, and the temp dir may lie under a symlink (/var
+// on macOS, a TMPDIR that is a link). It fails the test on an error.
+func RealTempDir(t testing.TB) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}

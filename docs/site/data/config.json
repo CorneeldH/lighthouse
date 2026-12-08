@@ -162,6 +162,7 @@
                 "internal/cli/planreviewrecord.go",
                 "internal/cli/pushworkflows.go",
                 "internal/cli/reviewindex.go",
+                "internal/cli/scheduled.go",
                 "internal/cli/worktreeaudit.go",
                 "internal/initcmd/initcmd.go",
                 "internal/issuestate/cmd.go",
