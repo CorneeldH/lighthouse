@@ -65,7 +65,7 @@ func blockingPairs(fs findings, hooks []Hook) {
 				first, second = second, first
 			}
 			key := fmt.Sprintf("%s:%s:%s:%s|%s", KindBlockingPair, a.Event, m, hookID(first), hookID(second))
-			text := fmt.Sprintf("%s: %s en %s blokkeren allebei", eventLabel(a.Event, m), hookLabel(first), hookLabel(second))
+			text := fmt.Sprintf("%s: %s and %s both block", eventLabel(a.Event, m), hookLabel(first), hookLabel(second))
 			fs.add(KindBlockingPair, key, text, first.Source, second.Source)
 		}
 	}
@@ -97,7 +97,7 @@ func permissionConflicts(fs findings, perms []Permission) {
 			default:
 				continue
 			}
-			text := fmt.Sprintf("%s allow %s tegenover %s %s %s", a.Source, a.Rule, b.Source, b.Kind, b.Rule)
+			text := fmt.Sprintf("%s allow %s against %s %s %s", a.Source, a.Rule, b.Source, b.Kind, b.Rule)
 			fs.add(KindPermission, KindPermission+":"+rule, text, a.Source, b.Source)
 		}
 	}
@@ -152,9 +152,9 @@ func missingScripts(fs findings, hooks []Hook, hookNames []string) {
 		name, isRunSh := runShName(h.Command)
 		switch {
 		case h.Script != "" && notExist(h.Script):
-			reason = h.Shown + " bestaat niet"
+			reason = h.Shown + " does not exist"
 		case h.Source == SourceLighthouse && isRunSh && !known[name]:
-			reason = "de binary kent geen hook " + name
+			reason = "the binary has no hook " + name
 		default:
 			continue
 		}
@@ -178,7 +178,7 @@ func unregisteredScripts(fs findings, inv *Inventory) {
 			}
 		}
 		if !used {
-			fs.add(KindUnregistered, KindUnregistered+":"+entry, source+" "+shown+": geen hook noemt dit script", source)
+			fs.add(KindUnregistered, KindUnregistered+":"+entry, source+" "+shown+": no hook names this script", source)
 		}
 	}
 }

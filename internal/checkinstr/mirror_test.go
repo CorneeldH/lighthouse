@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -44,8 +45,20 @@ func readFixture(t *testing.T, path, root string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.ReplaceAll(string(data), "{root}", strings.TrimPrefix(filepath.ToSlash(root), "/"))
+	rootText := strings.TrimPrefix(filepath.ToSlash(root), "/")
+	// git writes a path with a backslash or quote in a diff header as a C-quoted string.
+	text := fixturePath.ReplaceAllStringFunc(string(data), func(m string) string {
+		m = strings.ReplaceAll(m, "{root}", rootText)
+		if !strings.ContainsAny(m, `\"`) {
+			return m
+		}
+		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(m) + `"`
+	})
+	return strings.ReplaceAll(text, "{root}", rootText)
 }
+
+// fixturePath is a diff-header path in a fixture: `a/{root}/...` or `b/{root}/...`.
+var fixturePath = regexp.MustCompile(`[ab]/\{root\}/\S+`)
 
 // Red when the Go output of check 11 differs by one byte from what the bash script recorded:
 // a changed line, a missing final newline, a binary file, a file on one side, a marked skill.

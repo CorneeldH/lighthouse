@@ -45,7 +45,7 @@ lighthouse report day|week|month [--date JJJJ-MM-DD] [--repo <pad>]
 - `--repo` is het pad van de repo. Zonder `--repo` geldt de repo-root: eerst
   `LIGHTHOUSE_REPO_ROOT`, anders `git rev-parse --show-toplevel`. In een worktree is dat de
   worktree. De `lighthouse.toml` en de map van `sink = "file"` komen van daar.
-- Het token komt uit `GH_TOKEN` of `GITHUB_TOKEN`, met als terugval `gh auth token`.
+- Het token komt uit `GH_TOKEN` of `GITHUB_TOKEN`, met als terugval `gh auth token`. Voor een GitLab-repo komt het token uit `GITLAB_TOKEN` (of de `token_env`-variabele), met als terugval `glab auth git-credential get` en `git credential fill` voor `[forge] host`.
 - Exit 0: het verslag is geschreven, of het staat uit. Exit 1: een fout in de config of van de
   forge. Exit 2: verkeerd gebruik, zoals een onbekende periode of een datum die geen
   `JJJJ-MM-DD` is.

@@ -587,3 +587,43 @@ func TestLoadRejectsBrokenLevelsToml(t *testing.T) {
 		t.Errorf("err = %v, want an error naming levels.toml", err)
 	}
 }
+
+func TestCleanRelative(t *testing.T) {
+	cases := []struct {
+		p    string
+		want bool
+	}{
+		{"a/b", true},
+		{"", false},
+		{"/a", false},
+		{"a//b", false},
+		{"a/../b", false},
+		{"../a", false},
+		{`a\b`, false},
+		{"a/..b", true},
+	}
+	for _, c := range cases {
+		if got := cleanRelative(c.p); got != c.want {
+			t.Errorf("cleanRelative(%q) = %v, want %v", c.p, got, c.want)
+		}
+	}
+}
+
+func TestIsWorkflowFile(t *testing.T) {
+	cases := []struct {
+		rest string
+		want bool
+	}{
+		{"ci.yml", true},
+		{"ci.yaml", true},
+		{".yml", false},
+		{"ci.txt", false},
+		{"sub/ci.yml", false},
+		{"ci", false},
+	}
+	for _, c := range cases {
+		if got := isWorkflowFile(c.rest); got != c.want {
+			t.Errorf("isWorkflowFile(%q) = %v, want %v", c.rest, got, c.want)
+		}
+	}
+}

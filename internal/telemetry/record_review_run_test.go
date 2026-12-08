@@ -260,14 +260,9 @@ func TestReviewRunLinkAndFindingLink(t *testing.T) {
 		}
 	}
 	got, ok, err := ReviewRunLink(ctx, db, "review", "plan:a:1")
-	if err != nil || !ok || got.Sum != "s1" || got.LinkedBy != "chain_key" || got.Reason != "" || got.TrajectoryID == 0 ||
-		got.Repo != "o/r" || got.Issue != 7 {
-		t.Errorf("linked run = %+v, %v, %v", got, ok, err)
-	}
+	checkLinkedRunLink(t, got, ok, err)
 	got, ok, err = ReviewRunLink(ctx, db, "review", "plan:b:1")
-	if err != nil || !ok || got.Reason != "no_repo" || got.LinkedBy != "" || got.TrajectoryID != 0 || got.Repo != "" || got.Issue != 0 {
-		t.Errorf("unlinked run = %+v, %v, %v", got, ok, err)
-	}
+	checkUnlinkedRunLink(t, got, ok, err)
 	f := FindingRecord{Origin: Origin{Source: "review", SourceID: "plan:a:1:f", RecordedAt: t0},
 		Repo: "o/r", Issue: 7, Component: "plan_review", FindingKey: "k", Severity: "high",
 		RecordPath: "p", RecordSum: "fs", LinkedBy: "chain_key"}
@@ -277,6 +272,21 @@ func TestReviewRunLinkAndFindingLink(t *testing.T) {
 	fl, ok, err := FindingLink(ctx, db, "review", "plan:a:1:f")
 	if err != nil || !ok || fl.Sum != "fs" || fl.LinkedBy != "chain_key" || fl.TrajectoryID == 0 {
 		t.Errorf("finding link = %+v, %v, %v", fl, ok, err)
+	}
+}
+
+func checkLinkedRunLink(t *testing.T, got RunLink, ok bool, err error) {
+	t.Helper()
+	if err != nil || !ok || got.Sum != "s1" || got.LinkedBy != "chain_key" || got.Reason != "" || got.TrajectoryID == 0 ||
+		got.Repo != "o/r" || got.Issue != 7 {
+		t.Errorf("linked run = %+v, %v, %v", got, ok, err)
+	}
+}
+
+func checkUnlinkedRunLink(t *testing.T, got RunLink, ok bool, err error) {
+	t.Helper()
+	if err != nil || !ok || got.Reason != "no_repo" || got.LinkedBy != "" || got.TrajectoryID != 0 || got.Repo != "" || got.Issue != 0 {
+		t.Errorf("unlinked run = %+v, %v, %v", got, ok, err)
 	}
 }
 

@@ -25,15 +25,15 @@ type trajectoryForge interface {
 // trajectoryEnv is what `lighthouse trajectory` takes from its surroundings, so a test can
 // replace it.
 type trajectoryEnv struct {
-	Getenv  func(string) string
-	Now     func() time.Time
-	GhToken func() string
+	Getenv        func(string) string
+	Now           func() time.Time
+	TokenFallback func(ctx context.Context, kind, host string) string // the last-resort token of a kind; "" when there is none
 	// Open opens the forge of repo; nil: the forge of the repo through forgeOpener.
 	Open func(ctx context.Context, repo repoconfig.Repo) (trajectoryForge, error)
 }
 
 func defaultTrajectoryEnv() trajectoryEnv {
-	return trajectoryEnv{Getenv: os.Getenv, Now: time.Now, GhToken: ghAuthToken}
+	return trajectoryEnv{Getenv: os.Getenv, Now: time.Now, TokenFallback: forgeTokenFallback}
 }
 
 func (e trajectoryEnv) open(ctx context.Context, repo repoconfig.Repo) (trajectoryForge, error) {
@@ -41,7 +41,7 @@ func (e trajectoryEnv) open(ctx context.Context, repo repoconfig.Repo) (trajecto
 		return e.Open(ctx, repo)
 	}
 	o := newForgeOpener(e.Getenv, "")
-	o.ghToken = e.GhToken
+	o.tokenFallback = e.TokenFallback
 	rf, err := o.forRepo(ctx, repo)
 	if err != nil {
 		return nil, err

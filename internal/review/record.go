@@ -124,13 +124,37 @@ func ChainKey(doc string) string {
 	return base
 }
 
+// RepoRelDoc makes doc relative to the repo root: a relative doc stays as it is, an absolute one
+// inside the repo is made relative with filepath.Rel. A doc outside the repo is an *InvalidError
+// that names the path as it was given.
+func RepoRelDoc(repo, doc string) (string, error) {
+	rel := doc
+	if filepath.IsAbs(doc) {
+		r, err := filepath.Rel(repo, doc)
+		if err != nil {
+			return "", &InvalidError{fmt.Sprintf("document is outside the repository root %s: %s", repo, doc)}
+		}
+		rel = r
+	}
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", &InvalidError{fmt.Sprintf("document is outside the repository root %s: %s", repo, doc)}
+	}
+	return rel, nil
+}
+
 // Start reserves a new attempt directory under tmpRoot, atomically through mkdir, and writes
 // attempt.json with the commit that round 1 reads. A document that is missing or uncommitted
 // is an *InvalidError.
 func Start(doc, repo, tmpRoot, kind string, deps Deps) (string, error) {
+	given := doc
+	doc, err := RepoRelDoc(repo, doc)
+	if err != nil {
+		return "", err
+	}
 	info, err := os.Stat(filepath.Join(repo, doc))
 	if err != nil || !info.Mode().IsRegular() {
-		return "", &InvalidError{fmt.Sprintf("%s not found under the repository root: %s", kind, filepath.Join(repo, doc))}
+		return "", &InvalidError{fmt.Sprintf("%s not found under the repository root: %s", kind, given)}
 	}
 	dirty, err := Git(repo, "status", "--porcelain", "--", doc)
 	if err != nil {

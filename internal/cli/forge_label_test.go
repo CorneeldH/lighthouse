@@ -100,7 +100,7 @@ func TestLabelForgeFallsBackToGhAuthTokenThenNil(t *testing.T) {
 	none := func(string) string { return "" }
 
 	o := newForgeOpener(none, "")
-	o.ghToken = func() string { return "from-gh" }
+	o.tokenFallback = func(context.Context, string, string) string { return "from-gh" }
 	if gh, ok := labelForgeWith(o)("").(*forge.GitHub); !ok || gh.Token != "from-gh" {
 		t.Errorf("want a GitHub with the token of gh auth token")
 	}

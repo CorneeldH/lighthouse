@@ -24,12 +24,12 @@ func newAgentAuditCommand() *cobra.Command {
 		Short: "Audit all agentic configuration: sources, conflicts, overlap, surface. Changes nothing.",
 		Long: "Audit all agentic configuration of this repository, its user and its enabled plugins.\n" +
 			"Changes nothing.\n\n" +
-			"Sections, in this order: Bronnen (a status per source), Conflicten, Overlap, kandidaten,\n" +
-			"Oppervlak (the always-loaded skills, commands and agents) and Inventaris. Every finding has a\n" +
+			"Sections, in this order: Sources (a status per source), Conflicts, Overlap candidates,\n" +
+			"Surface (the always-loaded skills, commands and agents) and Inventory. Every finding has a\n" +
 			"stable key; `[agent_audit] ignore` in lighthouse.toml hides it. `[agent_audit] top` is the\n" +
 			"number of largest posts, `description_max_chars` the description length reported as too long.\n\n" +
 			"--repo-only skips the user config and the plugins; --only shows only inventory, conflicts,\n" +
-			"overlap or surface (repeatable; Bronnen is always shown).\n\n" +
+			"overlap or surface (repeatable; Sources is always shown).\n\n" +
 			"Exit:\n" +
 			"  0  measured; without --strict also with findings or a source that could not be checked\n" +
 			"  1  --strict and a shown conflict or overlap candidate that is not in ignore\n" +

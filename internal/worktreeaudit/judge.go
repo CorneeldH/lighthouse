@@ -258,25 +258,35 @@ func compileGlob(p []rune) []globToken {
 // compileSet builds the set of `[stuff]` the way fnmatch.translate splits it into chunks at `-`.
 func compileSet(stuff []rune) globToken {
 	tok := globToken{kind: globSet}
-	body := stuff
-	if len(body) > 0 && body[0] == '!' {
-		tok.negate = true
+	tok.negate = len(stuff) > 0 && stuff[0] == '!'
+	chunks := mergeReversedChunks(splitSetChunks(stuff, tok.negate))
+	if tok.negate {
+		chunks[0] = chunks[0][1:]
 	}
-	// The chunks between the range dashes; the first dash is searched from the second
-	// character (third after `!`), as Python does.
+	tok.ranges = chunkRanges(chunks)
+	return tok
+}
+
+// indexDash is the index of the first `-` of body from k on, or -1.
+func indexDash(body []rune, k int) int {
+	for x := k; x < len(body); x++ {
+		if body[x] == '-' {
+			return x
+		}
+	}
+	return -1
+}
+
+// splitSetChunks cuts body at its range dashes. The first dash is searched from the second
+// character (third after `!`), as Python does; a trailing dash is a member of the last chunk.
+func splitSetChunks(body []rune, negate bool) [][]rune {
 	var chunks [][]rune
 	start, k := 0, 1
-	if tok.negate {
+	if negate {
 		k = 2
 	}
 	for {
-		dash := -1
-		for x := k; x < len(body); x++ {
-			if body[x] == '-' {
-				dash = x
-				break
-			}
-		}
+		dash := indexDash(body, k)
 		if dash < 0 {
 			break
 		}
@@ -285,10 +295,15 @@ func compileSet(stuff []rune) globToken {
 		k = dash + 3
 	}
 	if tail := body[start:]; len(tail) > 0 || len(chunks) == 0 {
-		chunks = append(chunks, tail)
-	} else {
-		chunks[len(chunks)-1] = append(append([]rune(nil), chunks[len(chunks)-1]...), '-') // a trailing dash is a member
+		return append(chunks, tail)
 	}
+	chunks[len(chunks)-1] = append(append([]rune(nil), chunks[len(chunks)-1]...), '-')
+	return chunks
+}
+
+// mergeReversedChunks drops a reversed range such as `z-a` together with its two ends, from the
+// last chunk to the first.
+func mergeReversedChunks(chunks [][]rune) [][]rune {
 	for c := len(chunks) - 1; c > 0; c-- {
 		prev, cur := chunks[c-1], chunks[c]
 		if len(prev) > 0 && len(cur) > 0 && prev[len(prev)-1] > cur[0] {
@@ -296,10 +311,14 @@ func compileSet(stuff []rune) globToken {
 			chunks = append(chunks[:c], chunks[c+1:]...)
 		}
 	}
-	if tok.negate {
-		chunks[0] = chunks[0][1:]
-	}
-	// Each dash between two chunks is a range from the last rune of one to the first of the next.
+	return chunks
+}
+
+// chunkRanges turns the chunks into ranges: each rune a range of its own, except the ends next
+// to a dash; each dash between two chunks is a range from the last rune of one to the first of
+// the next.
+func chunkRanges(chunks [][]rune) [][2]rune {
+	var ranges [][2]rune
 	for c, chunk := range chunks {
 		for x, r := range chunk {
 			first := x == 0 && c > 0
@@ -307,14 +326,14 @@ func compileSet(stuff []rune) globToken {
 			if first || last {
 				continue // an end of a range, added below
 			}
-			tok.ranges = append(tok.ranges, [2]rune{r, r})
+			ranges = append(ranges, [2]rune{r, r})
 		}
 		// Python only gets an empty chunk here by crashing on it; skip such a range.
 		if prev := chunks[max(c-1, 0)]; c > 0 && len(prev) > 0 && len(chunk) > 0 {
-			tok.ranges = append(tok.ranges, [2]rune{prev[len(prev)-1], chunk[0]})
+			ranges = append(ranges, [2]rune{prev[len(prev)-1], chunk[0]})
 		}
 	}
-	return tok
+	return ranges
 }
 
 func (t globToken) matches(r rune) bool {

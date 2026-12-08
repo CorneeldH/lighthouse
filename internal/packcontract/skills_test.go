@@ -143,18 +143,7 @@ func TestReferencedFilesExist(t *testing.T) {
 			rels, texts := sortedTexts(t, unit)
 			for _, rel := range rels {
 				for _, para := range paragraphSplit.Split(texts[rel], -1) {
-					for _, ref := range pathRefs {
-						for _, m := range ref.re.FindAllStringSubmatch(para, -1) {
-							hits++
-							found := false
-							for _, pkg := range visible(unit) {
-								found = found || isFile(ref.target(m, pkg))
-							}
-							if !found && !guarded(para) {
-								t.Errorf("%s: %s", rel, m[0])
-							}
-						}
-					}
+					hits += checkPathRefsInParagraph(t, unit, rel, para)
 				}
 			}
 		})
@@ -162,6 +151,26 @@ func TestReferencedFilesExist(t *testing.T) {
 	if hits == 0 {
 		t.Error("no installed path found in any unit: the patterns see nothing")
 	}
+}
+
+// checkPathRefsInParagraph reports each installed path in para that no package visible to unit
+// has, outside a guarded paragraph, and returns how many paths it saw.
+func checkPathRefsInParagraph(t *testing.T, unit, rel, para string) int {
+	t.Helper()
+	hits := 0
+	for _, ref := range pathRefs {
+		for _, m := range ref.re.FindAllStringSubmatch(para, -1) {
+			hits++
+			found := false
+			for _, pkg := range visible(unit) {
+				found = found || isFile(ref.target(m, pkg))
+			}
+			if !found && !guarded(para) {
+				t.Errorf("%s: %s", rel, m[0])
+			}
+		}
+	}
+	return hits
 }
 
 var configRe = regexp.MustCompile("\\blighthouse config\\s+(?:--json\\s+)?(\"[^\"]+\"|'[^']+'|[^\\s`\"')|;]+)")
@@ -263,43 +272,67 @@ func TestSkillLinksResolve(t *testing.T) {
 	lighthouseHits, externalHits := 0, 0
 	for _, unit := range units(t) {
 		t.Run(unit, func(t *testing.T) {
-			known := map[string]bool{}
-			for _, d := range dirs {
-				if slices.Contains(visible(unit), packOf(d)) {
-					known[path.Base(d)] = true
-				}
-			}
+			known := skillNamesVisibleTo(unit, dirs)
 			rels, texts := sortedTexts(t, unit)
 			for _, rel := range rels {
 				for _, para := range paragraphSplit.Split(texts[rel], -1) {
-					for _, idx := range lighthouseSkillRe.FindAllStringSubmatchIndex(para, -1) {
-						if idx[1] < len(para) && para[idx[1]] == '/' {
-							continue
-						}
-						lighthouseHits++
-						name := para[idx[2]:idx[3]]
-						if !known[name] && !guarded(para) {
-							t.Errorf("%s: /lighthouse-%s", rel, name)
-						}
-					}
+					lighthouseHits += checkLighthouseSkillLinks(t, rel, para, known)
 				}
-				for _, re := range externalSkillRes {
-					for _, m := range re.FindAllStringSubmatch(texts[rel], -1) {
-						if strings.HasPrefix(m[1], "lighthouse-") {
-							continue
-						}
-						externalHits++
-						if !slices.Contains(allowedExternal, m[1]) {
-							t.Errorf("%s: /%s", rel, m[1])
-						}
-					}
-				}
+				externalHits += checkExternalSkillLinks(t, rel, texts[rel])
 			}
 		})
 	}
 	if lighthouseHits == 0 || externalHits == 0 {
 		t.Errorf("links seen: %d lighthouse, %d external; both patterns must see one", lighthouseHits, externalHits)
 	}
+}
+
+// skillNamesVisibleTo is the set of skill names in the packages visible to unit.
+func skillNamesVisibleTo(unit string, dirs []string) map[string]bool {
+	known := map[string]bool{}
+	for _, d := range dirs {
+		if slices.Contains(visible(unit), packOf(d)) {
+			known[path.Base(d)] = true
+		}
+	}
+	return known
+}
+
+// checkLighthouseSkillLinks reports each `/lighthouse-<name>` in para that is not a known skill,
+// outside a guarded paragraph, and returns how many links it saw.
+func checkLighthouseSkillLinks(t *testing.T, rel, para string, known map[string]bool) int {
+	t.Helper()
+	hits := 0
+	for _, idx := range lighthouseSkillRe.FindAllStringSubmatchIndex(para, -1) {
+		if idx[1] < len(para) && para[idx[1]] == '/' {
+			continue
+		}
+		hits++
+		name := para[idx[2]:idx[3]]
+		if !known[name] && !guarded(para) {
+			t.Errorf("%s: /lighthouse-%s", rel, name)
+		}
+	}
+	return hits
+}
+
+// checkExternalSkillLinks reports each external skill call in text that is not on the allowlist
+// and returns how many calls it saw.
+func checkExternalSkillLinks(t *testing.T, rel, text string) int {
+	t.Helper()
+	hits := 0
+	for _, re := range externalSkillRes {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			if strings.HasPrefix(m[1], "lighthouse-") {
+				continue
+			}
+			hits++
+			if !slices.Contains(allowedExternal, m[1]) {
+				t.Errorf("%s: /%s", rel, m[1])
+			}
+		}
+	}
+	return hits
 }
 
 var (
@@ -363,22 +396,28 @@ func TestOptionalStepsGuarded(t *testing.T) {
 						continue
 					}
 					hits++
-					if guardRe.MatchString(flat(p.text)) ||
-						slices.ContainsFunc(p.enclosing, guardRe.MatchString) {
-						continue
-					}
-					for line := range strings.SplitSeq(p.text, "\n") {
-						if optionalRe.MatchString(line) {
-							t.Errorf("%s: %s", rel, strings.TrimSpace(line))
-							break
-						}
-					}
+					checkOptionalStepGuarded(t, rel, p)
 				}
 			}
 		})
 	}
 	if hits == 0 {
 		t.Error("no paia step named in any core unit: the pattern sees nothing")
+	}
+}
+
+// checkOptionalStepGuarded reports the first line of p that names an optional step when neither
+// the paragraph nor an enclosing heading carries a guard.
+func checkOptionalStepGuarded(t *testing.T, rel string, p enclosedParagraph) {
+	t.Helper()
+	if guardRe.MatchString(flat(p.text)) || slices.ContainsFunc(p.enclosing, guardRe.MatchString) {
+		return
+	}
+	for line := range strings.SplitSeq(p.text, "\n") {
+		if optionalRe.MatchString(line) {
+			t.Errorf("%s: %s", rel, strings.TrimSpace(line))
+			return
+		}
 	}
 }
 
@@ -521,6 +560,29 @@ var (
 // Classification: fails when a core skill or the PR template writes through `gh issue|pr <verb>`
 // without `--repo`, so gh picks the upstream repo in a clone of a fork.
 func TestEveryWritingGhCommandNamesTheRepo(t *testing.T) {
+	files := append(coreSkillMarkdownFiles(t), "core/templates/pull_request_template.md")
+	commands := 0
+	for _, f := range files {
+		text := strings.ReplaceAll(readPack(t, f), "\\\n", " ")
+		inFence := false
+		for line := range strings.SplitSeq(text, "\n") {
+			if isFenceLine(line) {
+				inFence = !inFence
+				continue
+			}
+			for _, span := range lineSpans(line, inFence) {
+				commands += checkGhWriteSpan(t, f, span)
+			}
+		}
+	}
+	if commands == 0 {
+		t.Error("no writing gh command found: the pattern sees nothing")
+	}
+}
+
+// coreSkillMarkdownFiles lists the markdown files under core/skills, relative to the pack root.
+func coreSkillMarkdownFiles(t *testing.T) []string {
+	t.Helper()
 	var files []string
 	err := filepath.WalkDir(filepath.Join(packRoot, "core", "skills"), func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".md") {
@@ -532,38 +594,38 @@ func TestEveryWritingGhCommandNamesTheRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files = append(files, "core/templates/pull_request_template.md")
-	commands := 0
-	for _, f := range files {
-		text := strings.ReplaceAll(readPack(t, f), "\\\n", " ")
-		inFence := false
-		for line := range strings.SplitSeq(text, "\n") {
-			if strings.HasPrefix(strings.TrimLeft(line, " \t"), "```") {
-				inFence = !inFence
-				continue
-			}
-			spans := []string{line}
-			if !inFence {
-				spans = nil
-				for _, m := range codeSpanRe.FindAllStringSubmatch(line, -1) {
-					spans = append(spans, m[1])
-				}
-			}
-			for _, span := range spans {
-				loc := ghWriteRe.FindStringIndex(span)
-				if loc == nil || !flagOrArg.MatchString(span[loc[1]:]) {
-					continue
-				}
-				commands++
-				if !strings.Contains(span, "--repo") {
-					t.Errorf("%s: %s", f, strings.TrimSpace(span))
-				}
-			}
-		}
+	return files
+}
+
+// isFenceLine reports whether line opens or closes a code fence.
+func isFenceLine(line string) bool {
+	return strings.HasPrefix(strings.TrimLeft(line, " \t"), "```")
+}
+
+// lineSpans is the command text of a line: the whole line inside a fence, else its inline code spans.
+func lineSpans(line string, inFence bool) []string {
+	if inFence {
+		return []string{line}
 	}
-	if commands == 0 {
-		t.Error("no writing gh command found: the pattern sees nothing")
+	var spans []string
+	for _, m := range codeSpanRe.FindAllStringSubmatch(line, -1) {
+		spans = append(spans, m[1])
 	}
+	return spans
+}
+
+// checkGhWriteSpan reports a writing gh command in span without `--repo` and returns 1 when span
+// holds a writing gh command, else 0.
+func checkGhWriteSpan(t *testing.T, f, span string) int {
+	t.Helper()
+	loc := ghWriteRe.FindStringIndex(span)
+	if loc == nil || !flagOrArg.MatchString(span[loc[1]:]) {
+		return 0
+	}
+	if !strings.Contains(span, "--repo") {
+		t.Errorf("%s: %s", f, strings.TrimSpace(span))
+	}
+	return 1
 }
 
 // Classification: fails when write-pr stops opening the PR with the fenced
@@ -615,16 +677,7 @@ func TestChainSkillsDoNotCallGhForForgeOperations(t *testing.T) {
 			used := map[string]bool{}
 			for _, rel := range rels {
 				for line := range strings.SplitSeq(texts[rel], "\n") {
-					if !ghForgeCallRe.MatchString(line) {
-						continue
-					}
-					hit := false
-					for _, frag := range allowed {
-						if strings.Contains(line, frag) {
-							used[frag], hit = true, true
-						}
-					}
-					if !hit {
+					if ghForgeCallRe.MatchString(line) && !markAllowedFragments(line, allowed, used) {
 						t.Errorf("%s: %s", rel, strings.TrimSpace(line))
 					}
 				}
@@ -636,6 +689,17 @@ func TestChainSkillsDoNotCallGhForForgeOperations(t *testing.T) {
 			}
 		})
 	}
+}
+
+// markAllowedFragments marks in used every allowed fragment line holds and reports whether it held one.
+func markAllowedFragments(line string, allowed []string, used map[string]bool) bool {
+	hit := false
+	for _, frag := range allowed {
+		if strings.Contains(line, frag) {
+			used[frag], hit = true, true
+		}
+	}
+	return hit
 }
 
 var htmlComment = regexp.MustCompile(`<!--.*?-->`)
@@ -732,29 +796,28 @@ func TestForgeReferenceMentionsNoGlabCommand(t *testing.T) {
 		t.Fatal("forge/gitlab.md missing")
 	}
 	for _, rel := range rels {
-		inFence := false
-		for line := range strings.SplitSeq(texts[rel], "\n") {
-			if rel != "gitlab.md" {
-				if glabWord.MatchString(line) {
-					t.Errorf("%s: %s", rel, strings.TrimSpace(line))
-				}
-				continue
+		checkGlabMentions(t, rel, texts[rel])
+	}
+}
+
+// checkGlabMentions reports `glab` in text: any word outside gitlab.md, a command inside it.
+func checkGlabMentions(t *testing.T, rel, text string) {
+	t.Helper()
+	inFence := false
+	for line := range strings.SplitSeq(text, "\n") {
+		if rel != "gitlab.md" {
+			if glabWord.MatchString(line) {
+				t.Errorf("%s: %s", rel, strings.TrimSpace(line))
 			}
-			if strings.HasPrefix(strings.TrimLeft(line, " \t"), "```") {
-				inFence = !inFence
-				continue
-			}
-			spans := []string{line}
-			if !inFence {
-				spans = nil
-				for _, m := range codeSpanRe.FindAllStringSubmatch(line, -1) {
-					spans = append(spans, m[1])
-				}
-			}
-			for _, s := range spans {
-				if glabCommand.MatchString(s) {
-					t.Errorf("%s: %s", rel, strings.TrimSpace(s))
-				}
+			continue
+		}
+		if isFenceLine(line) {
+			inFence = !inFence
+			continue
+		}
+		for _, s := range lineSpans(line, inFence) {
+			if glabCommand.MatchString(s) {
+				t.Errorf("%s: %s", rel, strings.TrimSpace(s))
 			}
 		}
 	}

@@ -1,0 +1,53 @@
+package architecture
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+const fixtureGoMod = "module example.com/fx\n\ngo 1.21\n"
+
+// fixtureRepo is a git repo in a temp dir with the given files and the pack headings, all
+// staged, with no git or go env leaking in. It returns the root.
+func fixtureRepo(t *testing.T, files map[string]string) string {
+	t.Helper()
+	for _, name := range []string{"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	headings, err := os.ReadFile("../../pack/core/headings.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := map[string]string{".lighthouse/headings.toml": string(headings)}
+	for p, c := range files {
+		all[p] = c
+	}
+	for p, c := range all {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return root
+}

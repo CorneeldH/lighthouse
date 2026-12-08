@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 const postTailNoRows = "'Could not test' is not a green light.\n" +
@@ -62,9 +64,9 @@ func TestPreEarlyExits(t *testing.T) {
 			"commit-test-gate: COULD NOT CHECK — the command cannot be parsed (open quote). Split the command.\n\n" + preTail},
 		{"unresolved path", `git -C "$NOWHERE_XYZ" commit -m x`, 2,
 			"commit-test-gate: COULD NOT CHECK — the path '$NOWHERE_XYZ' cannot be resolved. Spell the path out.\n\n" + preTail},
-		{"new directory", "cd " + filepath.ToSlash(dir) + "/new && git commit -m x", 2,
+		{"new directory", "cd " + stubbin.Quote(filepath.ToSlash(dir)+"/new") + " && git commit -m x", 2,
 			"commit-test-gate: COULD NOT CHECK — '" + filepath.ToSlash(dir) + "/new' does not exist yet. Commit in a separate call, once the directory exists.\n\n" + preTail},
-		{"not a repository", "cd " + filepath.ToSlash(dir) + " && git commit -m x", 0, ""},
+		{"not a repository", "cd " + stubbin.Quote(filepath.ToSlash(dir)) + " && git commit -m x", 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := Pre(context.Background(), &Gate{Mode: "pre"}, payload(tc.command), dir)
@@ -247,7 +249,7 @@ func writeBlocking(t *testing.T, root string, lines string) {
 func TestPreLeavesNoVerifyToNoVerifyCheck(t *testing.T) {
 	dir := t.TempDir()
 	writeBlocking(t, dir, "main-commit-gate\ncommit-test-gate\nno-verify-check\n")
-	res := Pre(context.Background(), &Gate{Mode: "pre", Root: dir}, payload("cd "+filepath.ToSlash(dir)+" && git commit --no-verify -m x"), dir)
+	res := Pre(context.Background(), &Gate{Mode: "pre", Root: dir}, payload("cd "+stubbin.Quote(filepath.ToSlash(dir))+" && git commit --no-verify -m x"), dir)
 	if res.Code != 0 || res.Stderr != "" {
 		t.Fatalf("got %d %q, want a pass", res.Code, res.Stderr)
 	}
@@ -271,7 +273,7 @@ func TestPreBlocksNoVerifyOnAnOlderPack(t *testing.T) {
 			if name != "no blocking" {
 				writeBlocking(t, dir, lines)
 			}
-			res := Pre(context.Background(), &Gate{Mode: "pre", Root: dir}, payload("cd "+filepath.ToSlash(dir)+" && git commit --no-verify -m x"), dir)
+			res := Pre(context.Background(), &Gate{Mode: "pre", Root: dir}, payload("cd "+stubbin.Quote(filepath.ToSlash(dir))+" && git commit --no-verify -m x"), dir)
 			if res.Code != 2 || res.Stderr != want {
 				t.Fatalf("got %d %q, want a block", res.Code, res.Stderr)
 			}

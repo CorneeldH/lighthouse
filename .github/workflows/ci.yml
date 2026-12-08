@@ -95,12 +95,11 @@ jobs:
           esac
           go run ./ci/changelog check --base "$BASE" --head "$HEAD"
 
-  # Every PR, outside the domains too: a secret can land in any file (#194). The scan
-  # covers the commits of the PR, base..head, so a secret added and removed again inside
-  # the PR is red as well; same config as the pre-push block of pack/core (`lighthouse
-  # secret-scan pre-push`). Then the tests of that block and its subcommand, with the gitleaks
-  # pinned in internal/secretscan present, so they cannot skip here. VERSION below is that pin:
-  # TestGitleaksPinMatchesCI keeps the two equal; raise both in one PR.
+  # The scan of the commits of every PR and push is in lighthouse-secret-scan.yml, the workflow
+  # of pack/core, which this repo installs like any other. This job runs the tests of that
+  # block and of its subcommand, with the gitleaks pinned in internal/secretscan present, so
+  # they cannot skip here. VERSION below is that pin: TestGitleaksPinMatchesCI keeps it equal;
+  # raise both in one PR.
   secret-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -120,12 +119,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gitleaks"
           tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
-      - name: scan the commits of this PR
-        if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: gitleaks git . --log-opts="$BASE..$HEAD" --config .gitleaks.toml --no-banner --redact --exit-code 1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -214,6 +207,9 @@ jobs:
           out=$(go run ./cmd/lighthouse init --upgrade </dev/null) || true
           printf '%s\n' "$out"
           test "$out" = "No changes."
+      # The architecture docs must match the code (docs/architecture/, #726).
+      - name: architecture docs match the code
+        run: go run ./cmd/lighthouse architecture check
       # Reads pack/, internal, cmd and ci/literal-*: all inside the go domain.
       - name: literal grep
         run: |

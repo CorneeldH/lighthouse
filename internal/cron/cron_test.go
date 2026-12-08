@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"strings"
 	"testing"
 	"time"
 	_ "time/tzdata" // DST tests must never skip for lack of zoneinfo
@@ -124,5 +125,79 @@ func TestSlot(t *testing.T) {
 	// Location of t is used, not UTC.
 	if got := Slot(time.Date(2026, 7, 1, 0, 30, 0, 0, loc)); got != "20260701T0030" {
 		t.Fatalf("Slot = %q", got)
+	}
+}
+
+func bitsOf(vs ...int) uint64 {
+	var set uint64
+	for _, v := range vs {
+		set |= 1 << uint(v)
+	}
+	return set
+}
+
+func seq(from, to, step int) []int {
+	var vs []int
+	for v := from; v <= to; v += step {
+		vs = append(vs, v)
+	}
+	return vs
+}
+
+// parseField per form: *, */n, a, a/n, a-b, a-b/n, lists, names, and what it refuses.
+func TestParseField(t *testing.T) {
+	tests := []struct {
+		name    string
+		field   string
+		lo, hi  int
+		names   map[string]int
+		want    []int
+		wantErr string
+	}{
+		{"star", "*", 0, 59, nil, seq(0, 59, 1), ""},
+		{"star with step", "*/15", 0, 59, nil, []int{0, 15, 30, 45}, ""},
+		{"star in day of week stops at saturday", "*", 0, 7, dowNames, seq(0, 6, 1), ""},
+		{"star with step in day of week", "*/2", 0, 7, dowNames, []int{0, 2, 4, 6}, ""},
+		{"single value", "5", 0, 59, nil, []int{5}, ""},
+		{"single value with step runs to hi", "5/20", 0, 59, nil, []int{5, 25, 45}, ""},
+		{"range", "3-6", 0, 59, nil, []int{3, 4, 5, 6}, ""},
+		{"range with step", "8-18/5", 0, 23, nil, []int{8, 13, 18}, ""},
+		{"list", "1,15", 1, 31, nil, []int{1, 15}, ""},
+		{"list of range and value", "1-3,10", 1, 31, nil, []int{1, 2, 3, 10}, ""},
+		{"name", "mar", 1, 12, monthNames, []int{3}, ""},
+		{"range ending in SUN", "FRI-SUN", 0, 7, dowNames, []int{5, 6, 7}, ""},
+		{"range ending in lowercase sun", "mon-sun", 0, 7, dowNames, seq(1, 7, 1), ""},
+		{"value 7 in day of week", "7", 0, 7, dowNames, []int{7}, ""},
+		{"SUN is no range end outside day of week", "1-SUN", 1, 31, nil, nil, `bad value "SUN"`},
+		{"bad value", "x", 0, 59, nil, nil, `bad value "x"`},
+		{"empty list part", "1,,2", 0, 59, nil, nil, `bad value ""`},
+		{"bad range start", "x-5", 0, 59, nil, nil, `bad value "x"`},
+		{"bad range end", "1-x", 0, 59, nil, nil, `bad value "x"`},
+		{"negative value", "-1", 0, 59, nil, nil, `bad value ""`},
+		{"bad step", "5/x", 0, 59, nil, nil, `bad step "x"`},
+		{"zero step", "*/0", 0, 59, nil, nil, `bad step "0"`},
+		{"negative step", "*/-2", 0, 59, nil, nil, `bad step "-2"`},
+		{"below lo", "0", 1, 31, nil, nil, "value out of range 1-31"},
+		{"above hi", "60", 0, 59, nil, nil, "value out of range 0-59"},
+		{"range end above hi", "50-60", 0, 59, nil, nil, "value out of range 0-59"},
+		{"reversed range", "5-1", 0, 59, nil, nil, "value out of range 0-59"},
+		{"bad step in second list part", "1,2/0", 0, 59, nil, nil, `bad step "0"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseField(tc.field, tc.lo, tc.hi, tc.names)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("parseField(%q) error = %v, want containing %q", tc.field, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseField(%q): %v", tc.field, err)
+			}
+			if want := bitsOf(tc.want...); got != want {
+				t.Fatalf("parseField(%q) = %b, want %b", tc.field, got, want)
+			}
+		})
 	}
 }

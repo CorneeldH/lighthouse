@@ -1,0 +1,10 @@
+[
+ {
+  "args": [
+   "security.github"
+  ],
+  "rc": 2,
+  "stdout": "",
+  "stderr": "config: lighthouse.toml: key security.github must be of type list[str]\n"
+ }
+]

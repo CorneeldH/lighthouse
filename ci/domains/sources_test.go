@@ -49,99 +49,115 @@ func goFiles(t *testing.T) (string, []string) {
 
 var defaultPathLine = regexp.MustCompile(`(?m)^\s*"paths\.(?:specs|plans)":.*$`)
 
+// exemption blanks the needles in the text of the Go files it covers: the files named in exact, or
+// those under prefix that end in suffix. The first exemption that covers a file is the only one
+// applied to it.
+type exemption struct {
+	exact  []string
+	prefix string
+	suffix string
+	strip  []string
+}
+
+func (e exemption) covers(rel string) bool {
+	for _, x := range e.exact {
+		if rel == x {
+			return true
+		}
+	}
+	return e.prefix != "" && strings.HasPrefix(rel, e.prefix) && strings.HasSuffix(rel, e.suffix)
+}
+
+// exemptions are replace-only, never a whole-file exemption (except selfFile, handled by the
+// caller). The order is the order of precedence.
+var exemptions = []exemption{
+	// The size rule of roborev-gate classifies a changed path as code or not; it reads no file.
+	{exact: []string{"internal/roborev/size.go"}, strip: []string{"docs/"}},
+	// The lane writes a changelog fragment onto its own pins branch; Go reads none there.
+	{exact: []string{"internal/pins/lane/branch.go", "internal/pins/lane/branch_test.go"}, strip: []string{"changelog.d"}},
+	// docs/pins.md is text in an issue or PR body; Go reads no file there.
+	{exact: []string{"internal/pins/lane/body.go", "internal/pins/lane/body_test.go"}, strip: []string{"docs/pins.md"}},
+	// docs/tasks/*.md is a pattern matched against paths in transcript commands; Go reads no file there.
+	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
+	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
+	// the real documents are classified as go by goDocs and goDocPrefixes.
+	{exact: []string{"internal/direction/direction_test.go"}, strip: []string{"docs/"}},
+	// The architecture CLI tests use docs/ paths of a fixture repo in t.TempDir().
+	{exact: []string{"internal/cli/architecture_test.go"}, strip: []string{"docs/"}},
+	// TestInstallDocGitLabExampleParses reads docs/install.md; classify keeps that file in go.
+	{exact: []string{"internal/config/config_test.go"}, strip: []string{"docs/install.md"}},
+	// They read docs/ and ci/literal-* files that classify keeps in go (goDocs, and the literal
+	// lists left out of notGo), as internal/config/config_test.go does.
+	{exact: []string{"e2e/literalgrep_test.go", "e2e/gettingstarted_test.go"}, prefix: "internal/repopins/", strip: []string{"docs/", "ci/literal-"}},
+	// docs/tick.md is text that points a user at the review setup: a line of lighthouse level,
+	// and the heading of the pusher's Vraag the test checks. Go reads no file there.
+	{exact: []string{"internal/cli/level.go", "internal/pusher/pusher_test.go"}, strip: []string{"docs/tick.md"}},
+	// A doc comment points at docs/workplace.md; Go reads no file there.
+	{exact: []string{"internal/dispatch/apply_scheduled.go"}, strip: []string{"docs/workplace.md"}},
+	// docs/map is the publish_dir of the map-refresh job: a path in a temp repo, never this repo.
+	{exact: []string{"internal/scheduled/maprefresh/e2e_test.go", "internal/scheduled/maprefresh/maprefresh_test.go"}, strip: []string{"docs/"}},
+	// ci/changelog reads changelog.d/ of the checkout only during check and release, in jobs
+	// that run on every PR or release; its tests read only testdata/ and temporary repos.
+	{prefix: "ci/changelog/", suffix: ".go", strip: []string{"changelog.d", "docs/releasing.md"}},
+	// The tables that classify the paths hold these needles as literals; they read no file.
+	{exact: []string{"ci/domains/domains.go"}, strip: []string{"docs/", "changelog.d", "ci/literal-"}},
+	// The classify cases name the paths they classify; no file is read.
+	{exact: []string{"ci/domains/domains_test.go"}, strip: []string{"docs/", "changelog.d", "ci/literal-"}},
+	// The code and its tests name docs/site/data/loop.json and docs/developer/labels.md as
+	// output text; the tests read a temporary map, never the repository's. loop-roadmap.yml
+	// runs on every PR, so the exemption hides no missed CI run.
+	{prefix: "ci/loop_roadmap/", suffix: ".go", strip: []string{"docs/"}},
+	// docs/... are plan and spec paths of a review record in test data, and paths in a temporary
+	// git repo: never read from this repo's docs.
+	{exact: []string{"internal/review/derive_test.go", "internal/review/index_test.go", "internal/review/inventory_test.go"}, strip: []string{"docs/"}},
+	// docs/... are plan paths in a ledger header: text stored in a row, never read from this repo.
+	{exact: []string{"internal/review/ledger_test.go", "internal/cli/reviewindex_test.go"}, strip: []string{"docs/"}},
+	// docs/doc.md and docs/spec.md are document arguments of a review run in test data: paths in
+	// a temporary repo, never this repo's docs.
+	{exact: []string{"internal/cli/reviewrun_test.go", "internal/review/runner_ports_test.go"}, strip: []string{"docs/"}},
+	// docs/... are RecordPath values of a finding in test data: strings stored in a row.
+	{exact: []string{"internal/telemetry/record_test.go"}, strip: []string{"docs/"}},
+	// docs/developer/reflect is the output_dir of the reflect job, a path in the target repo
+	// of the job (a temp repo in tests), never this repo's docs.
+	{prefix: "internal/scheduled/reflect/", strip: []string{"docs/"}},
+	// docs/** is a GitLab except:changes pattern inside a test string, never read from this repo.
+	{exact: []string{"internal/lintcheck/ciflags_test.go"}, strip: []string{"docs/"}},
+	// docs/developer/verslag is the expected Dir of the report in lighthouse.toml: a string
+	// compared with the parsed value, never a path read from this repo's docs.
+	{exact: []string{"internal/repoconfig/repo_own_report_test.go"}, strip: []string{"docs/"}},
+	// docs/... are the Document paths of a labels document inside a test string, never read from this repo.
+	{exact: []string{"internal/repoconfig/repoconfig_test.go"}, strip: []string{"docs/"}},
+	// docs/p.md and docs/plan.md are doc paths inside test strings of RepoRelDoc, run against a temp
+	// repo, never read from this repo.
+	{exact: []string{"internal/review/record_test.go"}, strip: []string{"docs/"}},
+	// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
+	{exact: []string{"internal/cli/tick_versions.go"}, strip: []string{"docs/"}},
+	// docs/architecture and docs/developer/areas are fixture paths and doc paths inside test strings
+	// of the tests. The production code does read this repo: it lists tracked files with git ls-files
+	// and checks the tests/ and docs/ paths that the architecture docs name. CI runs
+	// `architecture check` only in the go job, so a PR that touches only such a referenced path does
+	// not trigger the go job (known gap, spec section 5.7).
+	{prefix: "internal/architecture/", strip: []string{"docs/"}},
+	// docs/... are map documents and changelog.d is the fragment directory of the target repo of
+	// the job (a temp repo in tests), never this repo's.
+	{prefix: "internal/scheduled/mapplanned/", strip: []string{"docs/", "changelog.d"}},
+}
+
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out
 // of go: replace-only, never a whole-file exemption (except selfFile, handled by the caller).
 func withoutExemptions(rel, text string) string {
-	switch {
-	case rel == "internal/config/config.go":
+	if rel == "internal/config/config.go" {
 		// paths.specs and paths.plans default to a path under docs/: the value of an absent key,
 		// handed to the caller as a string; Go reads nothing there.
 		return defaultPathLine.ReplaceAllString(text, "")
-	case rel == "internal/roborev/size.go":
-		// The size rule of roborev-gate classifies a changed path as code or not; it reads no file.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/pins/lane/branch.go", rel == "internal/pins/lane/branch_test.go":
-		// The lane writes a changelog fragment onto its own pins branch; Go reads none there.
-		return strings.ReplaceAll(text, "changelog.d", "")
-	case rel == "internal/pins/lane/body.go", rel == "internal/pins/lane/body_test.go":
-		// docs/pins.md is text in an issue or PR body; Go reads no file there.
-		return strings.ReplaceAll(text, "docs/pins.md", "")
-	case rel == "internal/history/worktracking.go", rel == "internal/history/worktracking_test.go":
-		// docs/tasks/*.md is a pattern matched against paths in transcript commands; Go reads no file there.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/direction/direction_test.go":
-		// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
-		// the real documents are classified as go by goDocs and goDocPrefixes.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/config/config_test.go":
-		// TestInstallDocGitLabExampleParses reads docs/install.md; classify keeps that file in go.
-		return strings.ReplaceAll(text, "docs/install.md", "")
-	case strings.HasPrefix(rel, "internal/repopins/") || rel == "e2e/literalgrep_test.go" || rel == "e2e/gettingstarted_test.go":
-		// They read docs/ and ci/literal-* files that classify keeps in go (goDocs, and the literal
-		// lists left out of notGo), as internal/config/config_test.go does.
-		return strings.ReplaceAll(strings.ReplaceAll(text, "docs/", ""), "ci/literal-", "")
-	case rel == "internal/cli/level.go", rel == "internal/pusher/pusher_test.go":
-		// docs/tick.md is text that points a user at the review setup: a line of lighthouse level,
-		// and the heading of the pusher's Vraag the test checks. Go reads no file there.
-		return strings.ReplaceAll(text, "docs/tick.md", "")
-	case rel == "internal/dispatch/apply_scheduled.go":
-		// A doc comment points at docs/workplace.md; Go reads no file there.
-		return strings.ReplaceAll(text, "docs/workplace.md", "")
-	case rel == "internal/scheduled/maprefresh/e2e_test.go", rel == "internal/scheduled/maprefresh/maprefresh_test.go":
-		// docs/map is the publish_dir of the map-refresh job: a path in a temp repo, never this repo.
-		return strings.ReplaceAll(text, "docs/", "")
-	case strings.HasPrefix(rel, "ci/changelog/") && strings.HasSuffix(rel, ".go"):
-		// ci/changelog reads changelog.d/ of the checkout only during check and release, in jobs
-		// that run on every PR or release; its tests read only testdata/ and temporary repos.
-		return strings.ReplaceAll(strings.ReplaceAll(text, "changelog.d", ""), "docs/releasing.md", "")
-	case rel == "ci/domains/domains.go":
-		// The tables that classify the paths hold these needles as literals; they read no file.
-		return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(text,
-			"docs/", ""), "changelog.d", ""), "ci/literal-", "")
-	case rel == "ci/domains/domains_test.go":
-		// The classify cases name the paths they classify; no file is read.
-		return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(text,
-			"docs/", ""), "changelog.d", ""), "ci/literal-", "")
-	case strings.HasPrefix(rel, "ci/loop_roadmap/") && strings.HasSuffix(rel, ".go"):
-		// The code and its tests name docs/site/data/loop.json and docs/developer/labels.md as
-		// output text; the tests read a temporary map, never the repository's. loop-roadmap.yml
-		// runs on every PR, so the exemption hides no missed CI run.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/review/derive_test.go" || rel == "internal/review/index_test.go" || rel == "internal/review/inventory_test.go":
-		// docs/... are plan and spec paths of a review record in test data, and paths in a temporary
-		// git repo: never read from this repo's docs.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/review/ledger_test.go" || rel == "internal/cli/reviewindex_test.go":
-		// docs/... are plan paths in a ledger header: text stored in a row, never read from this repo.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/cli/reviewrun_test.go" || rel == "internal/review/runner_ports_test.go":
-		// docs/doc.md and docs/spec.md are document arguments of a review run in test data: paths in
-		// a temporary repo, never this repo's docs.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/telemetry/record_test.go":
-		// docs/... are RecordPath values of a finding in test data: strings stored in a row.
-		return strings.ReplaceAll(text, "docs/", "")
-	case strings.HasPrefix(rel, "internal/scheduled/reflect/"):
-		// docs/developer/reflect is the output_dir of the reflect job, a path in the target repo
-		// of the job (a temp repo in tests), never this repo's docs.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/lintcheck/ciflags_test.go":
-		// docs/** is a GitLab except:changes pattern inside a test string, never read from this repo.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/repoconfig/repo_own_report_test.go":
-		// docs/developer/verslag is the expected Dir of the report in lighthouse.toml: a string
-		// compared with the parsed value, never a path read from this repo's docs.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/repoconfig/repoconfig_test.go":
-		// docs/... are the Document paths of a labels document inside a test string, never read from this repo.
-		return strings.ReplaceAll(text, "docs/", "")
-	case rel == "internal/cli/tick_versions.go":
-		// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
-		return strings.ReplaceAll(text, "docs/", "")
-	case strings.HasPrefix(rel, "internal/scheduled/mapplanned/"):
-		// docs/... are map documents and changelog.d is the fragment directory of the target repo of
-		// the job (a temp repo in tests), never this repo's.
-		return strings.ReplaceAll(strings.ReplaceAll(text, "docs/", ""), "changelog.d", "")
+	}
+	for _, e := range exemptions {
+		if e.covers(rel) {
+			for _, needle := range e.strip {
+				text = strings.ReplaceAll(text, needle, "")
+			}
+			return text
+		}
 	}
 	return text
 }

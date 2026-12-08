@@ -378,52 +378,56 @@ func TestStageOverCapKeepsScanBody(t *testing.T) {
 	// Fails if the corpus exceeds maxCorpus, if the scan issue body is cut, if scan comments
 	// drop newest first or before they must, or if other issue bodies are not shortened further
 	// once the comments are gone.
-	t.Run("comments drop oldest first", func(t *testing.T) {
-		r := newRig(t)
-		open := r.scanIssue(7, "open", "2026-11-01T05:00:00Z", "", "abc", strings.Repeat("s", 50000))
-		for i := range 9 {
-			r.comment(7, fmt.Sprintf("c%d ", i)+strings.Repeat("c", 50000), fmt.Sprintf("2026-11-%02dT05:00:00Z", i+2))
-		}
-		r.issue(12, "someone", "open", "2026-11-01T05:00:00Z", "", strings.Repeat("b", 3000))
-		c, b := stage(t, r)
-		if len(b) > maxCorpus {
-			t.Fatalf("corpus is %d bytes, want at most %d", len(b), maxCorpus)
-		}
-		if c.Open == nil || c.Open.Body != open {
-			t.Fatal("the scan issue body was cut")
-		}
-		var heads []string
-		for _, cm := range c.Open.Comments {
-			heads = append(heads, cm[:3])
-		}
-		if len(heads) == 0 || len(heads) == 9 || heads[0] == "c0 " || heads[len(heads)-1] != "c8 " {
-			t.Fatalf("kept comments %v, want the newest ones and not all", heads)
-		}
-		if n := utf8.RuneCountInString(c.Issues[0].Body); n != maxIssueBody {
-			t.Fatalf("issue body has %d characters, want %d while comments can still go", n, maxIssueBody)
-		}
-	})
-	t.Run("issue bodies shorten after the comments", func(t *testing.T) {
-		r := newRig(t)
-		open := r.scanIssue(7, "open", "2026-11-01T05:00:00Z", "", "abc", strings.Repeat("s", 50000))
-		r.comment(7, "c0 "+strings.Repeat("c", 50000), "2026-11-02T05:00:00Z")
-		for n := 100; n < 320; n++ {
-			r.issue(n, "someone", "open", "2026-11-01T05:00:00Z", "", strings.Repeat("b", 3000))
-		}
-		c, b := stage(t, r)
-		if len(b) > maxCorpus {
-			t.Fatalf("corpus is %d bytes, want at most %d", len(b), maxCorpus)
-		}
-		if c.Open == nil || c.Open.Body != open || len(c.Open.Comments) != 0 {
-			t.Fatalf("scan issue cut or comments kept: body ok %v, %d comments", c.Open != nil && c.Open.Body == open, len(c.Open.Comments))
-		}
-		if len(c.Issues) != 220 {
-			t.Fatalf("%d issues, want 220", len(c.Issues))
-		}
-		if n := utf8.RuneCountInString(c.Issues[0].Body); n >= maxIssueBody || n == 0 {
-			t.Fatalf("issue body has %d characters, want it shortened below %d", n, maxIssueBody)
-		}
-	})
+	t.Run("comments drop oldest first", stageOverCapDropsOldestComments)
+	t.Run("issue bodies shorten after the comments", stageOverCapShortensIssueBodies)
+}
+
+func stageOverCapDropsOldestComments(t *testing.T) {
+	r := newRig(t)
+	open := r.scanIssue(7, "open", "2026-11-01T05:00:00Z", "", "abc", strings.Repeat("s", 50000))
+	for i := range 9 {
+		r.comment(7, fmt.Sprintf("c%d ", i)+strings.Repeat("c", 50000), fmt.Sprintf("2026-11-%02dT05:00:00Z", i+2))
+	}
+	r.issue(12, "someone", "open", "2026-11-01T05:00:00Z", "", strings.Repeat("b", 3000))
+	c, b := stage(t, r)
+	if len(b) > maxCorpus {
+		t.Fatalf("corpus is %d bytes, want at most %d", len(b), maxCorpus)
+	}
+	if c.Open == nil || c.Open.Body != open {
+		t.Fatal("the scan issue body was cut")
+	}
+	var heads []string
+	for _, cm := range c.Open.Comments {
+		heads = append(heads, cm[:3])
+	}
+	if len(heads) == 0 || len(heads) == 9 || heads[0] == "c0 " || heads[len(heads)-1] != "c8 " {
+		t.Fatalf("kept comments %v, want the newest ones and not all", heads)
+	}
+	if n := utf8.RuneCountInString(c.Issues[0].Body); n != maxIssueBody {
+		t.Fatalf("issue body has %d characters, want %d while comments can still go", n, maxIssueBody)
+	}
+}
+
+func stageOverCapShortensIssueBodies(t *testing.T) {
+	r := newRig(t)
+	open := r.scanIssue(7, "open", "2026-11-01T05:00:00Z", "", "abc", strings.Repeat("s", 50000))
+	r.comment(7, "c0 "+strings.Repeat("c", 50000), "2026-11-02T05:00:00Z")
+	for n := 100; n < 320; n++ {
+		r.issue(n, "someone", "open", "2026-11-01T05:00:00Z", "", strings.Repeat("b", 3000))
+	}
+	c, b := stage(t, r)
+	if len(b) > maxCorpus {
+		t.Fatalf("corpus is %d bytes, want at most %d", len(b), maxCorpus)
+	}
+	if c.Open == nil || c.Open.Body != open || len(c.Open.Comments) != 0 {
+		t.Fatalf("scan issue cut or comments kept: body ok %v, %d comments", c.Open != nil && c.Open.Body == open, len(c.Open.Comments))
+	}
+	if len(c.Issues) != 220 {
+		t.Fatalf("%d issues, want 220", len(c.Issues))
+	}
+	if n := utf8.RuneCountInString(c.Issues[0].Body); n >= maxIssueBody || n == 0 {
+		t.Fatalf("issue body has %d characters, want it shortened below %d", n, maxIssueBody)
+	}
 }
 
 func TestLaunchCommandAndTools(t *testing.T) {

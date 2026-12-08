@@ -70,46 +70,70 @@ func Parse(expr string) (Expr, error) {
 func parseField(s string, lo, hi int, names map[string]int) (uint64, error) {
 	var set uint64
 	for _, part := range strings.Split(s, ",") {
-		rng, stepStr, hasStep := strings.Cut(part, "/")
-		step := 1
-		if hasStep {
-			n, err := strconv.Atoi(stepStr)
-			if err != nil || n <= 0 {
-				return 0, fmt.Errorf("bad step %q", stepStr)
-			}
-			step = n
+		bits, err := parsePart(part, lo, hi, names)
+		if err != nil {
+			return 0, err
 		}
-		var a, b int
-		if rng == "*" {
-			a, b = lo, hi
-			if hi == 7 { // day of week: * means 0-6
-				b = 6
-			}
-		} else {
-			from, to, isRange := strings.Cut(rng, "-")
-			var err error
-			if a, err = parseValue(from, names); err != nil {
-				return 0, err
-			}
-			b = a
-			if isRange {
-				if hi == 7 && strings.EqualFold(to, "SUN") {
-					b = 7 // a weekday range may end in Sunday: MON-SUN
-				} else if b, err = parseValue(to, names); err != nil {
-					return 0, err
-				}
-			} else if hasStep {
-				b = hi
-			}
-		}
-		if a < lo || b > hi || a > b {
-			return 0, fmt.Errorf("value out of range %d-%d in %q", lo, hi, part)
-		}
-		for v := a; v <= b; v += step {
-			set |= 1 << uint(v)
-		}
+		set |= bits
 	}
 	return set, nil
+}
+
+// parsePart parses one comma-separated part: `*`, a value or a range, each with an optional /step.
+func parsePart(part string, lo, hi int, names map[string]int) (uint64, error) {
+	rng, stepStr, hasStep := strings.Cut(part, "/")
+	step := 1
+	if hasStep {
+		var err error
+		if step, err = parseStep(stepStr); err != nil {
+			return 0, err
+		}
+	}
+	a, b, err := parseRange(rng, hasStep, lo, hi, names)
+	if err != nil {
+		return 0, err
+	}
+	if a < lo || b > hi || a > b {
+		return 0, fmt.Errorf("value out of range %d-%d in %q", lo, hi, part)
+	}
+	var set uint64
+	for v := a; v <= b; v += step {
+		set |= 1 << uint(v)
+	}
+	return set, nil
+}
+
+func parseStep(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("bad step %q", s)
+	}
+	return n, nil
+}
+
+// parseRange gives the bounds of `*`, a single value (which runs to hi when a step follows) or a
+// range a-b. The bounds are not checked against lo and hi.
+func parseRange(rng string, hasStep bool, lo, hi int, names map[string]int) (a, b int, err error) {
+	if rng == "*" {
+		if hi == 7 { // day of week: * means 0-6
+			return lo, 6, nil
+		}
+		return lo, hi, nil
+	}
+	from, to, isRange := strings.Cut(rng, "-")
+	if a, err = parseValue(from, names); err != nil {
+		return 0, 0, err
+	}
+	switch {
+	case !isRange && hasStep:
+		return a, hi, nil
+	case !isRange:
+		return a, a, nil
+	case hi == 7 && strings.EqualFold(to, "SUN"):
+		return a, 7, nil // a weekday range may end in Sunday: MON-SUN
+	}
+	b, err = parseValue(to, names)
+	return a, b, err
 }
 
 func parseValue(s string, names map[string]int) (int, error) {

@@ -11,7 +11,7 @@ lighthouse agent-audit [--repo-only] [--only <part>]... [--strict]
 
 The skill [`/lighthouse-audit-agent-config`](../pack/core/skills/audit-agent-config/SKILL.md)
 runs the command, reads the script of each overlap candidate and judges it: `overlap`,
-`geen overlap` or `twijfel`, with one concrete step per overlap. The command measures; the skill
+`no overlap` or `doubt`, with one concrete step per overlap. The command measures; the skill
 judges what only a reading of the script can tell.
 
 The instruction files themselves (`AGENTS.md`, `CLAUDE.md`, skill descriptions) are checked by
@@ -22,7 +22,7 @@ The instruction files themselves (`AGENTS.md`, `CLAUDE.md`, skill descriptions) 
 - After the first `lighthouse init` (the repository had no `.lighthouse/manifest.toml` yet),
   once `init` has written: a summary with the sources, the conflicts, the overlap candidates and
   the five largest posts of the surface, ending with
-  `Draai /lighthouse-audit-agent-config voor een oordeel over de kandidaten.`
+  `Run /lighthouse-audit-agent-config for a judgment on the candidates.`
 - With `lighthouse init --upgrade --audit`: the same summary. Without `--audit` an upgrade does
   not run it.
 - On its own: `lighthouse agent-audit`, the full output.
@@ -47,17 +47,17 @@ highest precedence that names it in `enabledPlugins` says `true`: `lokaal` befor
 `projectPath` is the worktree root or the main checkout, so the audit gives the same answer from a
 worktree under the worktree root (`.claude/worktrees/` by default, `[worktree] root`).
 
-Each source gets one status line under `Bronnen`: `ok`, `afwezig` (does not exist, nothing to
-report), `overgeslagen (--repo-only)`, or `COULD NOT CHECK — <reason>` (exists but unreadable or
+Each source gets one status line under `Sources`: `ok`, `absent` (does not exist, nothing to
+report), `skipped (--repo-only)`, or `COULD NOT CHECK — <reason>` (exists but unreadable or
 invalid JSON). The fixed line `managed` is always `COULD NOT CHECK`: managed settings, set by an
 organisation, are not read. A source that could not be checked is never reported as clean.
 
 ## Output
 
-Text, in this order. `Bronnen` is always there, also with `--only`.
+Text, in this order. `Sources` is always there, also with `--only`.
 
-1. **`Bronnen`**: a status per source.
-2. **`Conflicten`**: each with a stable key in brackets:
+1. **`Sources`**: a status per source.
+2. **`Conflicts`**: each with a stable key in brackets:
    - `blocking-pair:<event>:<matcher>:<source>/<path>|<source>/<path>`: two blocking hooks on the
      same event and matcher, neither of them lighthouse's.
    - `permission:<rule>`: an `allow` in one source against a `deny` or `ask` in another, on the
@@ -69,18 +69,18 @@ Text, in this order. `Bronnen` is always there, also with `--only`.
      extension at the end of a path (`require('./helper')`). A script has a script extension
      (`.sh`, `.js`, `.py`, …) or is executable; dot-directories, `node_modules` and
      `__pycache__` are skipped.
-3. **`Overlap, kandidaten`**: `overlap:<guard>|<source>/<path>`, a hook of another source on the
+3. **`Overlap candidates`**: `overlap:<guard>|<source>/<path>`, a hook of another source on the
    same event and tool as a lighthouse hook whose script matches the terms of that hook's
    signature. Each candidate shows what the lighthouse hook does and the terms that matched. A
    candidate is a suspicion, not a verdict: that is the skill's work.
-4. **`Oppervlak`**: per source the number of skills, commands and agents, the characters of their
+4. **`Surface`**: per source the number of skills, commands and agents, the characters of their
    `name` plus `description`, and `~tokens` (characters / 4, rounded up), largest first; below it
    the largest posts, and every description longer than `description_max_chars`.
-5. **`Inventaris`**: hooks, skills, commands and agents, rules, permission rules, MCP servers and
+5. **`Inventory`**: hooks, skills, commands and agents, rules, permission rules, MCP servers and
    hook scripts, each with its source.
 
 `--only inventory|conflicts|overlap|surface` shows only that part, and repeats. `--repo-only`
-reads only the repository: `gebruiker` and every plugin show as `overgeslagen (--repo-only)`.
+reads only the repository: `gebruiker` and every plugin show as `skipped (--repo-only)`.
 
 ## Configuration
 
@@ -94,7 +94,7 @@ description_max_chars = 1024  # a longer description is reported in the surface
 ```
 
 A key in `ignore` hides that finding. A key that no longer matches anything gives one line
-`ignore: <key> komt niet meer voor`, but only when every source the key names was measured
+`ignore: <key> no longer occurs`, but only when every source the key names was measured
 (`ok`) this run: on another machine, or with `--repo-only`, the key is not stale, just not
 visible.
 

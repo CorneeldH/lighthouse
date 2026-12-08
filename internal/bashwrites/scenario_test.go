@@ -374,7 +374,7 @@ func TestScenarioCpPOverDirtyFileOfTheSameSize(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 	quiet(t, s.run("true"))
-	blocked(t, s.run("cp -p "+filepath.ToSlash(src)+" a.sh"), shFinding("a.sh", filepath.Join(s.repo, "a.sh")))
+	blocked(t, s.run("cp -p "+stubbin.Quote(filepath.ToSlash(src))+" a.sh"), shFinding("a.sh", filepath.Join(s.repo, "a.sh")))
 }
 
 func TestScenarioSpaceInPath(t *testing.T) {
@@ -499,7 +499,7 @@ func TestScenarioCallOutsideAnyRepoIsSilent(t *testing.T) {
 			if via == "cwd" {
 				quiet(t, s.call("ls", callOpts{cwd: sub}))
 			} else {
-				quiet(t, s.run("ls "+filepath.ToSlash(sub)))
+				quiet(t, s.run("ls "+stubbin.Quote(filepath.ToSlash(sub))))
 			}
 		})
 	}
@@ -700,14 +700,14 @@ func TestScenarioCdIntoASecondWorktree(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
 	// Two roots in one post: the label is the absolute path.
-	blocked(t, s.run("cd "+filepath.ToSlash(wt2)+" && "+heredoc("x.sh", brokenSh)), shFinding(filepath.Join(wt2, "x.sh"), filepath.Join(wt2, "x.sh")))
+	blocked(t, s.run("cd "+stubbin.Quote(filepath.ToSlash(wt2))+" && "+heredoc("x.sh", brokenSh)), shFinding(filepath.Join(wt2, "x.sh"), filepath.Join(wt2, "x.sh")))
 }
 
 func TestScenarioForeignRepoIsNotARoot(t *testing.T) {
 	s := newSess(t, false)
 	fixturesetup.Build(t, s.tmp, []map[string]any{{"repo": "los", "branch": "main"}})
 	los := filepath.Join(s.tmp, "los")
-	quiet(t, s.run("cd "+filepath.ToSlash(los)+" && "+heredoc("x.sh", brokenSh)))
+	quiet(t, s.run("cd "+stubbin.Quote(filepath.ToSlash(los))+" && "+heredoc("x.sh", brokenSh)))
 	if _, ok := s.ledger().Roots[los]; ok {
 		t.Fatal("the foreign repo is in the ledger")
 	}
@@ -748,7 +748,7 @@ func TestScenarioOpenQuoteWithAnAbsolutePath(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
 	// Bash would refuse this whole line (open quote): pre and post by hand, the write itself here.
-	cmd := "cat > " + filepath.ToSlash(filepath.Join(wt2, "x.sh")) + "; echo 'open"
+	cmd := "cat > \"" + filepath.ToSlash(filepath.Join(wt2, "x.sh")) + "\"; echo 'open"
 	r := s.call(cmd, callOpts{noBash: true, between: func() { writeFile(t, filepath.Join(wt2, "x.sh"), brokenSh) }})
 	blocked(t, r, shFinding(filepath.Join(wt2, "x.sh"), filepath.Join(wt2, "x.sh")))
 }
@@ -805,7 +805,7 @@ func TestScenarioReplacedLedgerDoesNotLetPreBaselineAnUnwalkedRoot(t *testing.T)
 	// wt2 — otherwise y.sh silently becomes baseline.
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
-	quiet(t, s.run("cd "+filepath.ToSlash(wt2)+" && true"))
+	quiet(t, s.run("cd "+stubbin.Quote(filepath.ToSlash(wt2))+" && true"))
 	if _, ok := s.ledger().Roots[wt2]; !ok {
 		t.Fatal("wt2 is not in the ledger")
 	}
@@ -816,7 +816,7 @@ func TestScenarioReplacedLedgerDoesNotLetPreBaselineAnUnwalkedRoot(t *testing.T)
 	if _, ok := s.ledger().Roots[wt2]; ok {
 		t.Fatal("wt2 is still in the replaced ledger")
 	}
-	r := s.run("cd " + filepath.ToSlash(wt2) + " && true")
+	r := s.run("cd " + stubbin.Quote(filepath.ToSlash(wt2)) + " && true")
 	blocked(t, r, "bash-write-check: fallback without ledger for "+wt2+"\n\n"+shFinding(filepath.Join(wt2, "y.sh"), filepath.Join(wt2, "y.sh")))
 }
 
@@ -833,8 +833,8 @@ func TestScenarioNoMarkerAndNoLedgerSkipsSourceTwoWithANote(t *testing.T) {
 func TestScenarioRemovedWorktreeIsNamedNotSilent(t *testing.T) {
 	s := newSess(t, false)
 	wt2 := s.worktree("wt2", "-b", "b2")
-	r := s.run("cd " + filepath.ToSlash(wt2) + " && " + heredoc("x.sh", brokenSh) + "git add x.sh && git commit -qm x && cd " + filepath.ToSlash(s.repo) +
-		" && git worktree remove --force " + filepath.ToSlash(wt2) + "\n")
+	r := s.run("cd " + stubbin.Quote(filepath.ToSlash(wt2)) + " && " + heredoc("x.sh", brokenSh) + "git add x.sh && git commit -qm x && cd " + stubbin.Quote(filepath.ToSlash(s.repo)) +
+		" && git worktree remove --force " + stubbin.Quote(filepath.ToSlash(wt2)) + "\n")
 	if _, err := os.Stat(wt2); !os.IsNotExist(err) {
 		t.Fatalf("wt2 exists: %v", err)
 	}

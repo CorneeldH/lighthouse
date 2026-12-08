@@ -124,10 +124,8 @@ type alarmCase struct {
 	Fields []string `json:"fields"`
 }
 
-// TestReadAlarmFixtures runs the cases of
-// tests/pack/fixtures/usage_alarm/cases.json against ReadAlarm. The fixture pct is the text as written ("007"); ReadAlarm
-// returns the integer, so it is compared with strconv.Atoi of that text.
-func TestReadAlarmFixtures(t *testing.T) {
+func loadAlarmCases(t *testing.T) []alarmCase {
+	t.Helper()
 	raw, err := os.ReadFile(alarmFixturePath)
 	if err != nil {
 		t.Fatal(err)
@@ -139,67 +137,93 @@ func TestReadAlarmFixtures(t *testing.T) {
 	if len(cases) == 0 {
 		t.Fatal("no alarm fixtures")
 	}
-	now := time.Now().UTC()
+	return cases
+}
+
+// alarmExpander returns the function that replaces {future} and {past} in a fixture text.
+func alarmExpander(now time.Time) func(string) string {
 	const stamp = "2006-01-02T15:04:05Z"
 	future := now.Add(time.Hour).Format(stamp)
 	past := now.Add(-time.Minute).Format(stamp)
-	expand := func(s string) string {
+	return func(s string) string {
 		return strings.NewReplacer("{future}", future, "{past}", past).Replace(s)
 	}
+}
+
+// skipUnreadableSetup skips the case whose file cannot be made unreadable on this host.
+func skipUnreadableSetup(t *testing.T, setup string) {
+	t.Helper()
+	if setup == "unreadable" && os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 file")
+	}
+	if setup == "unreadable" && runtime.GOOS == "windows" {
+		t.Skip("chmod 000 does not make a file unreadable on NTFS; see host-assumptions.md")
+	}
+}
+
+// writeAlarmSetup lays out the alarm file of a fixture case at path as its setup names it.
+func writeAlarmSetup(t *testing.T, setup, path string, body []byte) {
+	t.Helper()
+	switch setup {
+	case "absent":
+	case "symlink":
+		real := filepath.Join(filepath.Dir(path), "elsewhere.alarm")
+		if err := os.WriteFile(real, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(real, path); err != nil {
+			t.Fatal(err)
+		}
+	case "file", "unreadable":
+		mode := os.FileMode(0o600)
+		if setup == "unreadable" {
+			mode = 0
+		}
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("unknown setup %q", setup)
+	}
+}
+
+func runAlarmCase(t *testing.T, c alarmCase, now time.Time, expand func(string) string) {
+	t.Helper()
+	skipUnreadableSetup(t, c.Setup)
+	path := filepath.Join(t.TempDir(), "usage-window.alarm")
+	writeAlarmSetup(t, c.Setup, path, []byte(expand(c.Line)+"\n"))
+	got, ok := ReadAlarm(path, now)
+	if ok != c.Valid {
+		t.Fatalf("ok = %v, want %v (got %+v)", ok, c.Valid, got)
+	}
+	if !ok {
+		if got != (Alarm{}) {
+			t.Errorf("got %+v, want zero Alarm", got)
+		}
+		return
+	}
+	wantPct, err := strconv.Atoi(c.Fields[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Alarm{Kind: c.Fields[0], Pct: wantPct, ResetLocal: c.Fields[2], ResetAt: expand(c.Fields[3])}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// TestReadAlarmFixtures runs the cases of
+// tests/pack/fixtures/usage_alarm/cases.json against ReadAlarm. The fixture pct is the text as written ("007"); ReadAlarm
+// returns the integer, so it is compared with strconv.Atoi of that text.
+func TestReadAlarmFixtures(t *testing.T) {
+	cases := loadAlarmCases(t)
+	now := time.Now().UTC()
+	expand := alarmExpander(now)
 	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
-			if c.Setup == "unreadable" && os.Geteuid() == 0 {
-				t.Skip("root reads a mode-000 file")
-			}
-			if c.Setup == "unreadable" && runtime.GOOS == "windows" {
-				t.Skip("chmod 000 does not make a file unreadable on NTFS; see host-assumptions.md")
-			}
-			dir := t.TempDir()
-			path := filepath.Join(dir, "usage-window.alarm")
-			body := []byte(expand(c.Line) + "\n")
-			switch c.Setup {
-			case "absent":
-			case "symlink":
-				real := filepath.Join(dir, "elsewhere.alarm")
-				if err := os.WriteFile(real, body, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(real, path); err != nil {
-					t.Fatal(err)
-				}
-			case "file", "unreadable":
-				mode := os.FileMode(0o600)
-				if c.Setup == "unreadable" {
-					mode = 0
-				}
-				if err := os.WriteFile(path, body, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Chmod(path, mode); err != nil {
-					t.Fatal(err)
-				}
-			default:
-				t.Fatalf("unknown setup %q", c.Setup)
-			}
-			got, ok := ReadAlarm(path, now)
-			if ok != c.Valid {
-				t.Fatalf("ok = %v, want %v (got %+v)", ok, c.Valid, got)
-			}
-			if !ok {
-				if got != (Alarm{}) {
-					t.Errorf("got %+v, want zero Alarm", got)
-				}
-				return
-			}
-			wantPct, err := strconv.Atoi(c.Fields[1])
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := Alarm{Kind: c.Fields[0], Pct: wantPct, ResetLocal: c.Fields[2], ResetAt: expand(c.Fields[3])}
-			if got != want {
-				t.Errorf("got %+v, want %+v", got, want)
-			}
-		})
+		t.Run(c.Name, func(t *testing.T) { runAlarmCase(t, c, now, expand) })
 	}
 }
 

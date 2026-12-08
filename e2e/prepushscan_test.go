@@ -32,6 +32,7 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+	"gopkg.in/yaml.v3"
 
 	"github.com/CorneeldH/lighthouse/internal/secretscan"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
@@ -350,12 +351,25 @@ func firstWords(lines []string) []string {
 }
 
 // blockTools are what the block itself runs besides lighthouse; git runs the hook with /bin/sh.
-var blockTools = []string{"git", "cat", "mktemp", "rm"}
+var blockTools = []string{"git", "cat", "grep", "mktemp", "rm"}
 
 // noGitleaksPath is a PATH with the tools of the block and the built lighthouse, and no gitleaks.
 func (fx *scanFx) noGitleaksPath() string {
 	fx.t.Helper()
 	return toolDir(fx.t, fx.lighthouse, blockTools, "", nil)
+}
+
+// devCheckout makes the repo look like lighthouse's own dev checkout, where the block may pick
+// .lighthouse/bin/lighthouse, and gives that binary the stamp of HEAD, or stale when current is false.
+func (fx *scanFx) devCheckout(current bool) {
+	fx.t.Helper()
+	writeAt(fx.t, filepath.Join(fx.repo, "cmd", "lighthouse", "main.go"), "package main\n")
+	writeAt(fx.t, filepath.Join(fx.repo, ".lighthouse", "manifest.toml"), "version = \"dev\"\n")
+	stamp := "0000000"
+	if current {
+		stamp = fx.git(fx.repo, "rev-parse", "HEAD")
+	}
+	writeAt(fx.t, filepath.Join(fx.repo, ".lighthouse", "bin", "stamp"), stamp+"\n")
 }
 
 func wantBlocked(t *testing.T, r result, msg string) {
@@ -567,6 +581,40 @@ func TestPrePushScanShadowBranchUsesCommitRange(t *testing.T) {
 	}
 }
 
+// prePushCeilingBranch pushes a clean commit on branch work with the scan killed at the ceiling.
+func prePushCeilingBranch(t *testing.T, fx *scanFx) result {
+	t.Helper()
+	fx.commit("a.txt", "nothing to see\n")
+	before := fx.git(fx.origin, "rev-parse", "refs/heads/work")
+	r := fx.push("origin", "work")
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != before {
+		t.Fatalf("origin work moved to %s", got)
+	}
+	return r
+}
+
+// prePushCeilingCheckpoint pushes a clean checkpoint ref with the scan killed at the ceiling.
+func prePushCeilingCheckpoint(t *testing.T, fx *scanFx) result {
+	t.Helper()
+	ref := fx.checkpointRef("01KKKKKKKKKKKKKKKKKKKKKKKK", "{\"text\": \"clean\"}\n")
+	r := fx.push("ckpt", ref+":"+ref)
+	if slices.Contains(fx.remoteRefs(fx.ckpt), ref) {
+		t.Fatalf("%s reached ckpt", ref)
+	}
+	// The batch at the ceiling is not clean: nothing of it in the ledger.
+	ledgers, _ := filepath.Glob(filepath.Join(fx.repo, ".git", "lighthouse", "secret-scan", "clean-*.txt"))
+	for _, p := range ledgers {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(string(data)) != "" {
+			t.Fatalf("ledger %s holds %q", p, data)
+		}
+	}
+	return r
+}
+
 func TestPrePushScanCeilingBlocksPush(t *testing.T) {
 	for _, kind := range []string{"branch", "checkpoint"} {
 		t.Run(kind, func(t *testing.T) {
@@ -576,29 +624,9 @@ func TestPrePushScanCeilingBlocksPush(t *testing.T) {
 			stubbin.Make(t, fx.stubs, "systemd-run", stubbin.Spec{Exit: systemdRunKilledExit})
 			var r result
 			if kind == "branch" {
-				fx.commit("a.txt", "nothing to see\n")
-				before := fx.git(fx.origin, "rev-parse", "refs/heads/work")
-				r = fx.push("origin", "work")
-				if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != before {
-					t.Fatalf("origin work moved to %s", got)
-				}
+				r = prePushCeilingBranch(t, fx)
 			} else {
-				ref := fx.checkpointRef("01KKKKKKKKKKKKKKKKKKKKKKKK", "{\"text\": \"clean\"}\n")
-				r = fx.push("ckpt", ref+":"+ref)
-				if slices.Contains(fx.remoteRefs(fx.ckpt), ref) {
-					t.Fatalf("%s reached ckpt", ref)
-				}
-				// The batch at the ceiling is not clean: nothing of it in the ledger.
-				ledgers, _ := filepath.Glob(filepath.Join(fx.repo, ".git", "lighthouse", "secret-scan", "clean-*.txt"))
-				for _, p := range ledgers {
-					data, err := os.ReadFile(p)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if strings.TrimSpace(string(data)) != "" {
-						t.Fatalf("ledger %s holds %q", p, data)
-					}
-				}
+				r = prePushCeilingCheckpoint(t, fx)
 			}
 			wantBlocked(t, r, "ABORTED at memory ceiling")
 			if strings.Contains(r.stderr, "found a secret") {
@@ -694,8 +722,8 @@ func TestPrePushScanWithoutLighthouseRefuses(t *testing.T) {
 	}
 }
 
-// A branch from before the subcommand builds a lighthouse that answers `unknown command`: the
-// block refuses with the remedy instead of letting the push through.
+// A checkout binary with the stamp of HEAD that answers `unknown command`: the block refuses with
+// the remedy instead of letting the push through.
 func TestPrePushScanOldBinaryWithoutSubcommandRefuses(t *testing.T) {
 	fx := newScanFx(t)
 	bin := filepath.Join(fx.repo, ".lighthouse", "bin")
@@ -704,12 +732,38 @@ func TestPrePushScanOldBinaryWithoutSubcommandRefuses(t *testing.T) {
 	}
 	stubbin.MakeScript(t, bin, "lighthouse", "echo 'Error: unknown command \"secret-scan\" for \"lighthouse\"' >&2\nexit 1\n")
 	sha := fx.commit("a.txt", "nothing to see\n")
+	fx.devCheckout(true)
 	r := fx.push("origin", "work")
 	wantBlocked(t, r, "COULD NOT CHECK")
 	wantBlocked(t, r, "lighthouse self-update")
 	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got == sha {
 		t.Fatal("work reached origin unscanned")
 	}
+}
+
+// The worktree of #718: a checkout binary from before the subcommand, with a stamp that is not
+// HEAD. With a lighthouse on PATH that knows the subcommand the push passes; without one the
+// block refuses and names the rebuild command.
+func TestPrePushScanStaleCheckoutBinaryFallsBackToPath(t *testing.T) {
+	needGitleaks(t)
+	fx := newScanFx(t)
+	bin := filepath.Join(fx.repo, ".lighthouse", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubbin.MakeScript(t, bin, "lighthouse", "echo 'Error: unknown command \"secret-scan\" for \"lighthouse\"' >&2\nexit 1\n")
+	sha := fx.commit("a.txt", "nothing to see\n")
+	fx.devCheckout(false)
+	wantPassed(t, fx.push("origin", "work"))
+	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != sha {
+		t.Fatalf("origin work = %s, want %s", got, sha)
+	}
+
+	fx.commit("b.txt", "more\n")
+	path := toolDir(t, fx.lighthouse, blockTools, "lighthouse", nil)
+	r := fx.pushEnv([]string{"PATH=" + path}, "origin", "work")
+	wantBlocked(t, r, "COULD NOT CHECK")
+	wantBlocked(t, r, "go build -o .lighthouse/bin/lighthouse ./cmd/lighthouse")
 }
 
 // The checkout and the lighthouse the block picks (.lighthouse/bin of the checkout) both sit
@@ -734,11 +788,13 @@ func TestPrePushScanWorksFromPathsWithSpaces(t *testing.T) {
 	path := []string{"PATH=" + wrong + string(os.PathListSeparator) + fx.stubs + string(os.PathListSeparator) + os.Getenv("PATH")}
 
 	sha := fx.commit("a.txt", "nothing to see\n")
+	fx.devCheckout(true)
 	wantPassed(t, fx.pushEnv(path, "origin", "work"))
 	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != sha {
 		t.Fatalf("origin work = %s, want %s", got, sha)
 	}
 	fx.commit("env.txt", "GITHUB_PAT="+fakePAT+"\n")
+	fx.devCheckout(true)
 	wantBlocked(t, fx.pushEnv(path, "origin", "work"), "found a secret")
 	if got := fx.git(fx.origin, "rev-parse", "refs/heads/work"); got != sha {
 		t.Fatalf("origin work moved to %s", got)
@@ -751,21 +807,41 @@ func TestPrePushScanRefDeletionNeedsNoScan(t *testing.T) {
 	wantPassed(t, fx.runScan("origin", "https://github.com/Acme/widgets.git", line, fx.noGitleaksPath()))
 }
 
-// ciScanCommand is the one `gitleaks git` command of CI's secret-scan step.
+// ciScanCommand is the `gitleaks git` command of the step `scan the commits of this PR` in the
+// secret-scan workflow of pack/core, as lighthouse installs it. The step is picked by name, so
+// the push step cannot be read for it.
 func ciScanCommand(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(repoFile(t, ".github/workflows/ci.yml"))
+	data, err := os.ReadFile(repoFile(t, ".github/workflows/lighthouse-secret-scan.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs := regexp.MustCompile(`(?m)^\s*run: (gitleaks git .*?)\s*$`).FindAllStringSubmatch(string(data), -1)
-	if len(runs) != 1 {
-		t.Fatalf("want one `run: gitleaks git` step in ci.yml, got %d", len(runs))
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
 	}
-	return runs[0][1]
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	var runs []string
+	for _, job := range wf.Jobs {
+		for _, step := range job.Steps {
+			if step.Name == "scan the commits of this PR" {
+				runs = append(runs, strings.TrimSpace(step.Run))
+			}
+		}
+	}
+	if len(runs) != 1 || !strings.HasPrefix(runs[0], "gitleaks git ") || strings.Contains(runs[0], "\n") {
+		t.Fatalf("want one step `scan the commits of this PR` with a one-line `gitleaks git` run in lighthouse-secret-scan.yml, got %q", runs)
+	}
+	return runs[0]
 }
 
-// The command of CI's secret-scan step, run as CI runs it: BASE..HEAD of a PR whose middle
+// The command of the PR scan step of the secret-scan workflow, run as CI runs it: BASE..HEAD of a PR whose middle
 // commit adds a secret that its last commit removes.
 func TestSecretScanCIStepIsRedOnASecretInsideThePRRange(t *testing.T) {
 	needGitleaks(t)

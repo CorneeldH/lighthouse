@@ -76,6 +76,41 @@ func parseFlags(fs *flag.FlagSet, args []string) (positional []string, code int,
 	}
 }
 
+// cli is one call of the binary: the flag set of its command and the streams to report on.
+type cli struct {
+	name           string
+	fs             *flag.FlagSet
+	root           *string
+	stdout, stderr io.Writer
+}
+
+// usageError prints the message, then the usage, as a flag parse error does; exit 2.
+func (c *cli) usageError(msg string) int {
+	sayf(c.stderr, "%s: %s\n", c.name, msg)
+	say(c.stderr, usageText)
+	c.fs.Usage()
+	return 2
+}
+
+// couldNotCheck reports an error that is no verdict; exit 2.
+func (c *cli) couldNotCheck(err error) int {
+	sayf(c.stderr, "COULD NOT CHECK: %v\n", err)
+	return 2
+}
+
+// parseNoPositional parses the flags of a command that takes no positional argument. done is
+// true when the call is over, with code as its exit code.
+func (c *cli) parseNoPositional(args []string) (code int, done bool) {
+	pos, code, done := parseFlags(c.fs, args)
+	if done {
+		return code, true
+	}
+	if len(pos) > 0 {
+		return c.usageError("unexpected argument '" + pos[0] + "'"), true
+	}
+	return 0, false
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
 	name := "changelog"
 	if len(args) > 0 {
@@ -83,212 +118,205 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	root := fs.String("root", ".", "repository root")
-	// usageError prints the message, then the usage, as a flag parse error does; exit 2.
-	usageError := func(msg string) int {
-		sayf(stderr, "%s: %s\n", name, msg)
-		say(stderr, usageText)
-		fs.Usage()
-		return 2
-	}
+	c := &cli{name: name, fs: fs, root: fs.String("root", ".", "repository root"), stdout: stdout, stderr: stderr}
 	if len(args) == 0 {
-		return usageError("a command is required")
+		return c.usageError("a command is required")
 	}
+	rest := args[1:]
 	switch args[0] {
 	case "check":
-		base := fs.String("base", "", "base revision")
-		head := fs.String("head", "", "head revision")
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) > 0 {
-			return usageError("unexpected argument '" + pos[0] + "'")
-		}
-		if *base == "" || *head == "" {
-			return usageError("--base and --head are required")
-		}
-		return runCheck(*root, *base, *head, stderr)
+		return c.check(rest)
 	case "release":
-		version := fs.String("version", "", "version to release, vX.Y.Z")
-		date := fs.String("date", time.Now().Format("2006-01-02"), "release date")
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) > 0 {
-			return usageError("unexpected argument '" + pos[0] + "'")
-		}
-		if *version == "" {
-			return usageError("--version is required")
-		}
-		if _, ok := parseTag(*version); !ok {
-			return usageError("invalid --version '" + *version + "' (want vX.Y.Z)")
-		}
-		return runRelease(*root, *version, *date, stdout, stderr)
+		return c.release(rest)
 	case "next":
-		kind := fs.String("kind", "", "dev, rc, test, minor, major or patch")
-		branch := fs.String("branch", "", "release branch, release/vX.Y (rc and patch)")
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) > 0 {
-			return usageError("unexpected argument '" + pos[0] + "'")
-		}
-		if !contains(nextKind, *kind) {
-			return usageError("--kind is required: " + strings.Join(nextKind, ", "))
-		}
-		tags, err := allTags(*root)
-		if err == nil {
-			var branches []string
-			if branches, err = releaseBranches(*root); err == nil {
-				var tag string
-				tag, err = nextTag(*kind, *branch, tags, branches)
-				if err == nil {
-					say(stdout, tag)
-					return 0
-				}
-				if _, ok := err.(*releaseError); ok {
-					say(stderr, err)
-					return 1
-				}
-				return usageError(err.Error())
-			}
-		}
-		sayf(stderr, "COULD NOT CHECK: %v\n", err)
-		return 2
+		return c.next(rest)
 	case "sync":
-		tag := fs.String("tag", "", "release tag, vX.Y.Z")
-		source := fs.String("source", "", "checkout of the tag")
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) > 0 {
-			return usageError("unexpected argument '" + pos[0] + "'")
-		}
-		if _, ok := parseTag(*tag); !ok || *source == "" {
-			return usageError("--tag vX.Y.Z and --source are required")
-		}
-		err := syncTag(*root, *source, *tag, stderr)
-		switch err.(type) {
-		case nil:
-			return 0
-		case *releaseError:
-			say(stderr, err)
-			return 1
-		}
-		sayf(stderr, "COULD NOT CHECK: %v\n", err)
-		return 2
+		return c.sync(rest)
 	case "reconcile":
-		branch := fs.String("branch", "", "release branch, release/vX.Y")
-		nowFlag := fs.String("now", "", "the time to judge by, RFC 3339 (default: now)")
-		prOpen := fs.String("pr-open", "false", "true when a release PR is open")
-		closedByHand := fs.String("pr-closed-by-hand", "false", "true when the last release PR was closed by hand")
-		prStale := fs.String("pr-stale", "false", "true when the open release PR was cut before the newest commit of the branch")
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) > 0 {
-			return usageError("unexpected argument '" + pos[0] + "'")
-		}
-		if branchRe.FindString(*branch) == "" {
-			return usageError("--branch release/vX.Y is required")
-		}
-		now := time.Now()
-		if *nowFlag != "" {
-			var err error
-			if now, err = time.Parse(time.RFC3339, *nowFlag); err != nil {
-				return usageError("invalid --now '" + *nowFlag + "' (want RFC 3339)")
-			}
-		}
-		open, errOpen := strconv.ParseBool(*prOpen)
-		hand, errHand := strconv.ParseBool(*closedByHand)
-		stale, errStale := strconv.ParseBool(*prStale)
-		if errOpen != nil || errHand != nil || errStale != nil {
-			return usageError("--pr-open, --pr-closed-by-hand and --pr-stale take true or false")
-		}
-		state, err := loadState(*root, *branch)
-		if err != nil {
-			sayf(stderr, "COULD NOT CHECK: %v\n", err)
-			return 2
-		}
-		state.ReleasePROpen, state.ReleasePRClosedByHand, state.ReleasePRStale = open, hand, stale
-		say(stdout, decide(state, now))
-		return 0
+		return c.reconcile(rest)
 	case "split":
-		kind := fs.String("kind", "", "minor or major")
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) > 0 {
-			return usageError("unexpected argument '" + pos[0] + "'")
-		}
-		if *kind != "minor" && *kind != "major" {
-			return usageError("--kind minor or major is required")
-		}
-		verdict, err := decideSplit(*root, *kind)
-		switch err.(type) {
-		case nil:
-			say(stdout, verdict)
-			return 0
-		case *releaseError, *fragmentError:
-			say(stderr, err)
-			return 1
-		}
-		sayf(stderr, "COULD NOT CHECK: %v\n", err)
-		return 2
+		return c.split(rest)
 	case "milestone-release":
-		description := fs.String("description", "", "the milestone description")
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) > 0 {
-			return usageError("unexpected argument '" + pos[0] + "'")
-		}
-		if milestoneRelease(*description) {
-			say(stdout, "yes")
-		} else {
-			say(stdout, "no")
-		}
-		return 0
+		return c.milestoneRelease(rest)
 	case "released":
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) > 0 {
-			return usageError("unexpected argument '" + pos[0] + "'")
-		}
-		released, err := releasedFragments(*root)
-		if err != nil {
-			sayf(stderr, "COULD NOT CHECK: %v\n", err)
-			return 2
-		}
-		names := make([]string, 0, len(released))
-		for n := range released {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		for _, n := range names {
-			say(stdout, n)
-		}
-		return 0
+		return c.released(rest)
 	case "notes":
-		pos, code, done := parseFlags(fs, args[1:])
-		if done {
-			return code
-		}
-		if len(pos) != 1 {
-			return usageError("exactly one <tag> is required")
-		}
-		return runNotes(*root, pos[0], stdout, stderr)
+		return c.notes(rest)
 	}
-	return usageError("unknown command '" + args[0] + "'")
+	return c.usageError("unknown command '" + args[0] + "'")
+}
+
+func (c *cli) check(args []string) int {
+	base := c.fs.String("base", "", "base revision")
+	head := c.fs.String("head", "", "head revision")
+	if code, done := c.parseNoPositional(args); done {
+		return code
+	}
+	if *base == "" || *head == "" {
+		return c.usageError("--base and --head are required")
+	}
+	return runCheck(*c.root, *base, *head, c.stderr)
+}
+
+func (c *cli) release(args []string) int {
+	version := c.fs.String("version", "", "version to release, vX.Y.Z")
+	date := c.fs.String("date", time.Now().Format("2006-01-02"), "release date")
+	if code, done := c.parseNoPositional(args); done {
+		return code
+	}
+	if *version == "" {
+		return c.usageError("--version is required")
+	}
+	if _, ok := parseTag(*version); !ok {
+		return c.usageError("invalid --version '" + *version + "' (want vX.Y.Z)")
+	}
+	return runRelease(*c.root, *version, *date, c.stdout, c.stderr)
+}
+
+func (c *cli) next(args []string) int {
+	kind := c.fs.String("kind", "", "dev, rc, test, minor, major or patch")
+	branch := c.fs.String("branch", "", "release branch, release/vX.Y (rc and patch)")
+	if code, done := c.parseNoPositional(args); done {
+		return code
+	}
+	if !contains(nextKind, *kind) {
+		return c.usageError("--kind is required: " + strings.Join(nextKind, ", "))
+	}
+	tags, err := allTags(*c.root)
+	if err != nil {
+		return c.couldNotCheck(err)
+	}
+	branches, err := releaseBranches(*c.root)
+	if err != nil {
+		return c.couldNotCheck(err)
+	}
+	tag, err := nextTag(*kind, *branch, tags, branches)
+	if err == nil {
+		say(c.stdout, tag)
+		return 0
+	}
+	if _, ok := err.(*releaseError); ok {
+		say(c.stderr, err)
+		return 1
+	}
+	return c.usageError(err.Error())
+}
+
+func (c *cli) sync(args []string) int {
+	tag := c.fs.String("tag", "", "release tag, vX.Y.Z")
+	source := c.fs.String("source", "", "checkout of the tag")
+	if code, done := c.parseNoPositional(args); done {
+		return code
+	}
+	if _, ok := parseTag(*tag); !ok || *source == "" {
+		return c.usageError("--tag vX.Y.Z and --source are required")
+	}
+	err := syncTag(*c.root, *source, *tag, c.stderr)
+	switch err.(type) {
+	case nil:
+		return 0
+	case *releaseError:
+		say(c.stderr, err)
+		return 1
+	}
+	return c.couldNotCheck(err)
+}
+
+func (c *cli) reconcile(args []string) int {
+	branch := c.fs.String("branch", "", "release branch, release/vX.Y")
+	nowFlag := c.fs.String("now", "", "the time to judge by, RFC 3339 (default: now)")
+	prOpen := c.fs.String("pr-open", "false", "true when a release PR is open")
+	closedByHand := c.fs.String("pr-closed-by-hand", "false", "true when the last release PR was closed by hand")
+	prStale := c.fs.String("pr-stale", "false", "true when the open release PR was cut before the newest commit of the branch")
+	if code, done := c.parseNoPositional(args); done {
+		return code
+	}
+	if branchRe.FindString(*branch) == "" {
+		return c.usageError("--branch release/vX.Y is required")
+	}
+	now := time.Now()
+	if *nowFlag != "" {
+		var err error
+		if now, err = time.Parse(time.RFC3339, *nowFlag); err != nil {
+			return c.usageError("invalid --now '" + *nowFlag + "' (want RFC 3339)")
+		}
+	}
+	open, errOpen := strconv.ParseBool(*prOpen)
+	hand, errHand := strconv.ParseBool(*closedByHand)
+	stale, errStale := strconv.ParseBool(*prStale)
+	if errOpen != nil || errHand != nil || errStale != nil {
+		return c.usageError("--pr-open, --pr-closed-by-hand and --pr-stale take true or false")
+	}
+	state, err := loadState(*c.root, *branch)
+	if err != nil {
+		return c.couldNotCheck(err)
+	}
+	state.ReleasePROpen, state.ReleasePRClosedByHand, state.ReleasePRStale = open, hand, stale
+	say(c.stdout, decide(state, now))
+	return 0
+}
+
+func (c *cli) split(args []string) int {
+	kind := c.fs.String("kind", "", "minor or major")
+	if code, done := c.parseNoPositional(args); done {
+		return code
+	}
+	if *kind != "minor" && *kind != "major" {
+		return c.usageError("--kind minor or major is required")
+	}
+	verdict, err := decideSplit(*c.root, *kind)
+	switch err.(type) {
+	case nil:
+		say(c.stdout, verdict)
+		return 0
+	case *releaseError, *fragmentError:
+		say(c.stderr, err)
+		return 1
+	}
+	return c.couldNotCheck(err)
+}
+
+func (c *cli) milestoneRelease(args []string) int {
+	description := c.fs.String("description", "", "the milestone description")
+	if code, done := c.parseNoPositional(args); done {
+		return code
+	}
+	if milestoneRelease(*description) {
+		say(c.stdout, "yes")
+	} else {
+		say(c.stdout, "no")
+	}
+	return 0
+}
+
+func (c *cli) released(args []string) int {
+	if code, done := c.parseNoPositional(args); done {
+		return code
+	}
+	released, err := releasedFragments(*c.root)
+	if err != nil {
+		return c.couldNotCheck(err)
+	}
+	names := make([]string, 0, len(released))
+	for n := range released {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		say(c.stdout, n)
+	}
+	return 0
+}
+
+func (c *cli) notes(args []string) int {
+	pos, code, done := parseFlags(c.fs, args)
+	if done {
+		return code
+	}
+	if len(pos) != 1 {
+		return c.usageError("exactly one <tag> is required")
+	}
+	return runNotes(*c.root, pos[0], c.stdout, c.stderr)
 }
 
 func runCheck(root, base, head string, stderr io.Writer) int {

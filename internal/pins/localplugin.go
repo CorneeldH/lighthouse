@@ -43,32 +43,9 @@ func MeasurePlugin(p Pin, installedPluginsPath, worktree string) Result {
 		return pluginError("pin %s: %v", p.Name, err)
 	}
 
-	type scope struct {
-		label, projectPath string
-		user               bool
-	}
-	scopes := []scope{{label: "project (worktree)", projectPath: worktree}}
-	if main := mainCheckout(worktree); main != "" {
-		scopes = append(scopes, scope{label: "project (main checkout)", projectPath: main})
-	}
-	scopes = append(scopes, scope{label: "user", user: true})
-
 	prefix := p.Name + "@"
-	for _, sc := range scopes {
-		var keys []string
-		versions := map[string]string{}
-		for key, installs := range file.Plugins {
-			if !strings.HasPrefix(key, prefix) {
-				continue
-			}
-			for _, in := range installs {
-				if sc.user && in.Scope == "user" || !sc.user && in.Scope == "project" && samePath(in.ProjectPath, sc.projectPath) {
-					keys = append(keys, key)
-					versions[key] = in.Version
-				}
-			}
-		}
-		sort.Strings(keys)
+	for _, sc := range pluginScopes(worktree) {
+		keys, versions := sc.installs(file, prefix)
 		switch {
 		case len(keys) == 0:
 			continue
@@ -80,16 +57,62 @@ func MeasurePlugin(p Pin, installedPluginsPath, worktree string) Result {
 			return pluginError("%s in scope %s: %v", keys[0], sc.label, err)
 		}
 		detail := fmt.Sprintf("installed %s (%s, scope %s), pinned %s", installed, keys[0], sc.label, pinned)
-		status := StatusCurrent
-		switch installed.Compare(pinned) {
-		case -1:
-			status = StatusBehind
-		case 1:
-			status = StatusAhead
-		}
-		return Result{Status: status, Detail: detail}
+		return Result{Status: installedStatus(installed, pinned), Detail: detail}
 	}
 	return pluginError("no %s install found for scope worktree, main checkout or user in %s", prefix+"<marketplace>", installedPluginsPath)
+}
+
+// installedStatus is current when equal, behind when installed is lower, ahead when higher.
+func installedStatus(installed, pinned Version) Status {
+	switch installed.Compare(pinned) {
+	case -1:
+		return StatusBehind
+	case 1:
+		return StatusAhead
+	}
+	return StatusCurrent
+}
+
+// pluginScope is one place a plugin can be installed: a project path or the user.
+type pluginScope struct {
+	label, projectPath string
+	user               bool
+}
+
+// pluginScopes lists the scopes in the order they decide: worktree, main checkout, user.
+func pluginScopes(worktree string) []pluginScope {
+	scopes := []pluginScope{{label: "project (worktree)", projectPath: worktree}}
+	if main := mainCheckout(worktree); main != "" {
+		scopes = append(scopes, pluginScope{label: "project (main checkout)", projectPath: main})
+	}
+	return append(scopes, pluginScope{label: "user", user: true})
+}
+
+// installs returns the sorted keys with the given prefix that have an install in this scope,
+// and the installed version per key.
+func (sc pluginScope) installs(file installedPlugins, prefix string) ([]string, map[string]string) {
+	var keys []string
+	versions := map[string]string{}
+	for key, installs := range file.Plugins {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		for _, in := range installs {
+			if sc.matches(in) {
+				keys = append(keys, key)
+				versions[key] = in.Version
+			}
+		}
+	}
+	sort.Strings(keys)
+	return keys, versions
+}
+
+func (sc pluginScope) matches(in installedPlugin) bool {
+	if sc.user {
+		return in.Scope == "user"
+	}
+	return in.Scope == "project" && samePath(in.ProjectPath, sc.projectPath)
 }
 
 func pluginError(format string, args ...any) Result {

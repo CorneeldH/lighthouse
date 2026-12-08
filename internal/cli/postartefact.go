@@ -33,7 +33,7 @@ func pyInt(text string) (int, bool) {
 
 func defaultPostArtefactEnv() postartefact.Env {
 	o := newForgeOpener(os.Getenv, prbody.LoopbackAPIURL(os.Getenv(prbody.GitHubAPIURLEnv)))
-	o.ghToken = ghAuthToken
+	o.tokenFallback = forgeTokenFallback
 	return postArtefactEnvWith(o)
 }
 

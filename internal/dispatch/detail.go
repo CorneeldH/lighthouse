@@ -108,6 +108,37 @@ func cutRunes(s string, over int) string {
 	return strings.TrimRight(string(r[:n]), " \n") + "…"
 }
 
+// detailRunReturn adds the lines of a Returned's run: what the session did last, the git stand
+// and a pending permission.
+func detailRunReturn(d Detail, git *workplace.GitStand, add func(key, value string), h func(key string) string) {
+	switch {
+	case d.Gone || d.TextUnreadable:
+		add("detail_last_text", h("detail_unreadable"))
+		add("detail_last_tool", h("detail_unreadable"))
+	default:
+		if d.LastText != "" {
+			add("detail_last_text", d.LastText)
+		}
+		if d.LastTool != "" {
+			add("detail_last_tool", d.LastTool)
+		}
+	}
+	if git == nil || !git.Measured || d.Gone {
+		add("detail_git_status", h("detail_unreadable"))
+		add("detail_last_commit", h("detail_unreadable"))
+	} else {
+		add("detail_git_status", gitStandText(*git, h))
+		if commit := oneLine(git.LastCommit, detailFieldRunes); commit != "" {
+			add("detail_last_commit", commit)
+		} else {
+			add("detail_last_commit", h("detail_unreadable"))
+		}
+	}
+	if d.Permission != "" {
+		add("detail_permission", d.Permission)
+	}
+}
+
 // renderDetailUncapped is the block of RenderDetail before the total cap.
 func renderDetailUncapped(d Detail, git *workplace.GitStand, runReturn bool, language string) string {
 	h := func(key string) string { return protocol.Heading(key, language) }
@@ -123,32 +154,7 @@ func renderDetailUncapped(d Detail, git *workplace.GitStand, runReturn bool, lan
 		}
 	}
 	if runReturn {
-		switch {
-		case d.Gone || d.TextUnreadable:
-			add("detail_last_text", h("detail_unreadable"))
-			add("detail_last_tool", h("detail_unreadable"))
-		default:
-			if d.LastText != "" {
-				add("detail_last_text", d.LastText)
-			}
-			if d.LastTool != "" {
-				add("detail_last_tool", d.LastTool)
-			}
-		}
-		if git == nil || !git.Measured || d.Gone {
-			add("detail_git_status", h("detail_unreadable"))
-			add("detail_last_commit", h("detail_unreadable"))
-		} else {
-			add("detail_git_status", gitStandText(*git, h))
-			if commit := oneLine(git.LastCommit, detailFieldRunes); commit != "" {
-				add("detail_last_commit", commit)
-			} else {
-				add("detail_last_commit", h("detail_unreadable"))
-			}
-		}
-		if d.Permission != "" {
-			add("detail_permission", d.Permission)
-		}
+		detailRunReturn(d, git, add, h)
 	}
 	switch {
 	case d.RoborevUnreadable:

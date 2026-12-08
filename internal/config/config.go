@@ -84,6 +84,7 @@ var schema = []struct{ key, kind string }{
 	{"paths.tenets", kStr},
 	{"paths.areas", kStr},
 	{"paths.strategy", kStr},
+	{"paths.architecture", kStr},
 	{"paths.history", kStr},
 	{"paths.labels", kStr},
 	{"paths.search_dirs", kStrs},
@@ -140,6 +141,7 @@ var schema = []struct{ key, kind string }{
 	{"agent_audit.description_max_chars", kInt},
 	{"imports.check", kBool},
 	{"pr_gate.issue", kStr},
+	{"security.github", kStrs},
 }
 
 // defaults is the value of an absent key. A key in schema without a default is optional: not
@@ -184,6 +186,7 @@ var defaults = map[string]any{
 	"agent_audit.description_max_chars":      int64(1024),
 	"imports.check":                          true,
 	"pr_gate.issue":                          "optional",
+	"security.github":                        []any{"dependabot", "dependency-review", "codeql"},
 }
 
 // mayBeEmpty are the keys whose empty value is a setting: `[test_gate] command = ""` turns the
@@ -508,21 +511,61 @@ func SharedOption(options map[string]string, fold bool) (first, second string, o
 
 func (c *Config) board(board map[string]any, needsController bool, path string) (*Board, error) {
 	const where = "forge.board."
-	boardPath := []string{"forge", "board"}
 	gitlab := c.Kind == "gitlab"
 	if gitlab {
-		// GitLab's built-in status and scoped labels need no project or field IDs.
-		for _, key := range []string{"project_number", "project_id", "status_field_id", "priority_field_id", "project_owner"} {
-			if _, ok := board[key]; ok {
-				return nil, errf("%s: key %s%s is only valid with kind = 'github'", path, where, key)
-			}
+		if err := rejectGitHubBoardKeys(board, where, path); err != nil {
+			return nil, err
 		}
 	}
+	status, err := c.statusOptions(board, needsController, gitlab, where, path)
+	if err != nil {
+		return nil, err
+	}
+	b := &Board{StatusOptions: status}
+	if !gitlab {
+		if err := readBoardOwner(b, board, where, path); err != nil {
+			return nil, err
+		}
+	}
+	priority := map[string]any{}
+	if v, ok := board["priority_options"]; ok {
+		if priority, ok = v.(map[string]any); !ok {
+			return nil, errf("%s: key forge.board.priority_options must be a table", path)
+		}
+	}
+	if !gitlab {
+		if err := readBoardIDs(b, board, where, path); err != nil {
+			return nil, err
+		}
+	}
+	b.PriorityOptions, err = c.options(priority, []string{"forge", "board", "priority_options"}, where+"priority_options.", path)
+	if err != nil {
+		return nil, err
+	}
+	if p1, p2, dup := SharedOption(b.PriorityOptions, false); dup && gitlab {
+		return nil, errf("%s: options %spriority_options.%s and %spriority_options.%s map to the same label %s", path, where, p1, where, p2, pyStrRepr(b.PriorityOptions[p1]))
+	}
+	return b, nil
+}
+
+// rejectGitHubBoardKeys refuses the keys that only a GitHub board has: GitLab's built-in
+// status and scoped labels need no project or field IDs.
+func rejectGitHubBoardKeys(board map[string]any, where, path string) error {
+	for _, key := range []string{"project_number", "project_id", "status_field_id", "priority_field_id", "project_owner"} {
+		if _, ok := board[key]; ok {
+			return errf("%s: key %s%s is only valid with kind = 'github'", path, where, key)
+		}
+	}
+	return nil
+}
+
+// statusOptions reads forge.board.status_options and checks the required names are there.
+func (c *Config) statusOptions(board map[string]any, needsController, gitlab bool, where, path string) (map[string]string, error) {
 	rawStatus, err := getTable(board, "status_options", where, path)
 	if err != nil {
 		return nil, err
 	}
-	status, err := c.options(rawStatus, append(boardPath, "status_options"), where+"status_options.", path)
+	status, err := c.options(rawStatus, []string{"forge", "board", "status_options"}, where+"status_options.", path)
 	if err != nil {
 		return nil, err
 	}
@@ -538,42 +581,34 @@ func (c *Config) board(board map[string]any, needsController bool, path string) 
 	if a, b, dup := SharedOption(status, true); dup && gitlab {
 		return nil, errf("%s: options %sstatus_options.%s and %sstatus_options.%s map to the same GitLab status %s", path, where, a, where, b, pyStrRepr(status[a]))
 	}
-	b := &Board{StatusOptions: status}
-	if _, ok := board["priority_field_id"]; ok && !gitlab {
+	return status, nil
+}
+
+// readBoardOwner reads the optional priority_field_id and project_owner of a GitHub board.
+func readBoardOwner(b *Board, board map[string]any, where, path string) (err error) {
+	if _, ok := board["priority_field_id"]; ok {
 		if b.PriorityFieldID, err = getString(board, "priority_field_id", where, path); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if _, ok := board["project_owner"]; ok && !gitlab {
+	if _, ok := board["project_owner"]; ok {
 		if b.ProjectOwner, err = getString(board, "project_owner", where, path); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	priority := map[string]any{}
-	if v, ok := board["priority_options"]; ok {
-		if priority, ok = v.(map[string]any); !ok {
-			return nil, errf("%s: key forge.board.priority_options must be a table", path)
-		}
+	return nil
+}
+
+// readBoardIDs reads the project and field IDs a GitHub board needs.
+func readBoardIDs(b *Board, board map[string]any, where, path string) (err error) {
+	if b.ProjectNumber, err = getInt(board, "project_number", where, path); err != nil {
+		return err
 	}
-	if !gitlab {
-		if b.ProjectNumber, err = getInt(board, "project_number", where, path); err != nil {
-			return nil, err
-		}
-		if b.ProjectID, err = getString(board, "project_id", where, path); err != nil {
-			return nil, err
-		}
-		if b.StatusFieldID, err = getString(board, "status_field_id", where, path); err != nil {
-			return nil, err
-		}
+	if b.ProjectID, err = getString(board, "project_id", where, path); err != nil {
+		return err
 	}
-	b.PriorityOptions, err = c.options(priority, append(boardPath, "priority_options"), where+"priority_options.", path)
-	if err != nil {
-		return nil, err
-	}
-	if p1, p2, dup := SharedOption(b.PriorityOptions, false); dup && gitlab {
-		return nil, errf("%s: options %spriority_options.%s and %spriority_options.%s map to the same label %s", path, where, p1, where, p2, pyStrRepr(b.PriorityOptions[p1]))
-	}
-	return b, nil
+	b.StatusFieldID, err = getString(board, "status_field_id", where, path)
+	return err
 }
 
 func checkType(value any, kind string) bool {
@@ -681,94 +716,138 @@ func build(data map[string]any, md toml.MetaData, rawPath string) (*Config, erro
 	c := &Config{Language: "en", Raw: data, Path: rawPath, order: documentOrder(md)}
 
 	if _, ok := data["forge"]; ok {
-		forge, err := getTable(data, "forge", "", path)
-		if err != nil {
+		if err := c.buildForge(data, path); err != nil {
 			return nil, err
 		}
-		// kind, repo and host are optional too: a repo without a remote may hold only
-		// default_branch here.
-		if _, ok := forge["kind"]; ok {
-			if c.Kind, err = getString(forge, "kind", "forge.", path); err != nil {
-				return nil, err
-			}
-			if !contains(forgeKinds, c.Kind) {
-				return nil, errf("%s: key forge.kind must be 'github' or 'gitlab', not %s", path, pyStrRepr(c.Kind))
-			}
-		}
-		// Without a kind the repo is a GitHub one.
-		repoKind := cmp.Or(c.Kind, "github")
-		if _, ok := forge["repo"]; ok {
-			if c.Repo, err = getString(forge, "repo", "forge.", path); err != nil {
-				return nil, err
-			}
-			if !repoRE[repoKind].MatchString(c.Repo) {
-				return nil, errf("%s: key forge.repo must have the form %s: %s", path, repoForm[repoKind], pyStrRepr(c.Repo))
-			}
-		}
-		if _, ok := forge["host"]; ok {
-			if c.Host, err = getString(forge, "host", "forge.", path); err != nil {
-				return nil, err
-			}
-			if c.Kind != "gitlab" {
-				return nil, errf("%s: key forge.host is only valid with kind = 'gitlab'", path)
-			}
-			if !hostRE.MatchString(c.Host) {
-				return nil, errf("%s: key forge.host must be a bare host name, not %s", path, pyStrRepr(c.Host))
-			}
-		}
-		if _, ok := forge["board"]; ok {
-			board, err := getTable(forge, "board", "forge.", path)
-			if err != nil {
-				return nil, err
-			}
-			_, needsController := data["controller"]
-			if c.Board, err = c.board(board, needsController, path); err != nil {
-				return nil, err
-			}
-		}
 	}
-
 	if _, ok := data["project"]; ok {
-		project, err := getTable(data, "project", "", path)
-		if err != nil {
+		if err := c.buildProject(data, path); err != nil {
 			return nil, err
 		}
-		if v, ok := project["language"]; ok {
-			value, isStr := v.(string)
-			if !isStr || !contains(languages, value) {
-				return nil, errf("%s: key project.language must be one of %s, not %s",
-					path, strings.Join(languages, ", "), pyRepr(v))
-			}
-			c.Language = value
-		}
-		if v, ok := project["code_language"]; ok && v != "en" {
-			return nil, errf("%s: key project.code_language must be en, not %s", path, pyRepr(v))
-		}
 	}
-
 	if err := checkSchema(data, path); err != nil {
 		return nil, err
 	}
 	if err := c.levelAndComponents(data, path); err != nil {
 		return nil, err
 	}
+	if err := checkEnums(data, path); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
 
+// buildForge reads [forge]: kind, repo and host are optional, a repo without a remote may hold
+// only default_branch here.
+func (c *Config) buildForge(data map[string]any, path string) error {
+	forge, err := getTable(data, "forge", "", path)
+	if err != nil {
+		return err
+	}
+	if err := c.forgeKind(forge, path); err != nil {
+		return err
+	}
+	if err := c.forgeRepo(forge, path); err != nil {
+		return err
+	}
+	if err := c.forgeHost(forge, path); err != nil {
+		return err
+	}
+	if _, ok := forge["board"]; ok {
+		board, err := getTable(forge, "board", "forge.", path)
+		if err != nil {
+			return err
+		}
+		_, needsController := data["controller"]
+		if c.Board, err = c.board(board, needsController, path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Config) forgeKind(forge map[string]any, path string) (err error) {
+	if _, ok := forge["kind"]; !ok {
+		return nil
+	}
+	if c.Kind, err = getString(forge, "kind", "forge.", path); err != nil {
+		return err
+	}
+	if !contains(forgeKinds, c.Kind) {
+		return errf("%s: key forge.kind must be 'github' or 'gitlab', not %s", path, pyStrRepr(c.Kind))
+	}
+	return nil
+}
+
+func (c *Config) forgeRepo(forge map[string]any, path string) (err error) {
+	if _, ok := forge["repo"]; !ok {
+		return nil
+	}
+	// Without a kind the repo is a GitHub one.
+	repoKind := cmp.Or(c.Kind, "github")
+	if c.Repo, err = getString(forge, "repo", "forge.", path); err != nil {
+		return err
+	}
+	if !repoRE[repoKind].MatchString(c.Repo) {
+		return errf("%s: key forge.repo must have the form %s: %s", path, repoForm[repoKind], pyStrRepr(c.Repo))
+	}
+	return nil
+}
+
+func (c *Config) forgeHost(forge map[string]any, path string) (err error) {
+	if _, ok := forge["host"]; !ok {
+		return nil
+	}
+	if c.Host, err = getString(forge, "host", "forge.", path); err != nil {
+		return err
+	}
+	if c.Kind != "gitlab" {
+		return errf("%s: key forge.host is only valid with kind = 'gitlab'", path)
+	}
+	if !hostRE.MatchString(c.Host) {
+		return errf("%s: key forge.host must be a bare host name, not %s", path, pyStrRepr(c.Host))
+	}
+	return nil
+}
+
+// buildProject reads project.language and checks project.code_language.
+func (c *Config) buildProject(data map[string]any, path string) error {
+	project, err := getTable(data, "project", "", path)
+	if err != nil {
+		return err
+	}
+	if v, ok := project["language"]; ok {
+		value, isStr := v.(string)
+		if !isStr || !contains(languages, value) {
+			return errf("%s: key project.language must be one of %s, not %s",
+				path, strings.Join(languages, ", "), pyRepr(v))
+		}
+		c.Language = value
+	}
+	if v, ok := project["code_language"]; ok && v != "en" {
+		return errf("%s: key project.code_language must be en, not %s", path, pyRepr(v))
+	}
+	return nil
+}
+
+// checkEnums checks the keys that take one of a few fixed values.
+func checkEnums(data map[string]any, path string) error {
 	if review, ok := data["review"].(map[string]any); ok {
 		if v, ok := review["roborev"]; ok && v != "local" && v != "off" {
-			return nil, errf("%s: key review.roborev must be 'local' or 'off', not %s", path, pyRepr(v))
+			return errf("%s: key review.roborev must be 'local' or 'off', not %s", path, pyRepr(v))
 		}
 	}
 	if gate, ok := data["pr_gate"].(map[string]any); ok {
 		if v, ok := gate["issue"]; ok && v != "optional" && v != "required" && v != "evidence" {
-			return nil, errf("%s: key pr_gate.issue must be 'optional', 'required' or 'evidence', not %s", path, pyRepr(v))
+			return errf("%s: key pr_gate.issue must be 'optional', 'required' or 'evidence', not %s", path, pyRepr(v))
 		}
 	}
 	if report, ok := data["report"].(map[string]any); ok {
 		if v, ok := report["sink"]; ok && v != "stdout" && v != "file" {
-			return nil, errf("%s: key report.sink must be 'stdout' or 'file', not %s", path, pyRepr(v))
+			return errf("%s: key report.sink must be 'stdout' or 'file', not %s", path, pyRepr(v))
 		}
 	}
-	return c, nil
+	return nil
 }
 
 // levelAndComponents reads `level` and [components]: only their shape and the stand values are

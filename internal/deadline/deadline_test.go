@@ -132,7 +132,7 @@ func TestStdinDirAndEnvReachTheChild(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("got %d, %v", code, err)
 	}
-	if got := strings.Fields(string(out)); len(got) != 2 || got[0] != real || got[1] != "payloady" {
+	if string(out) != real+"\npayloady\n" {
 		t.Fatalf("out = %q", out)
 	}
 	if os.Getenv("X") != "" {
