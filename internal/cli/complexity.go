@@ -39,22 +39,25 @@ func newComplexityCommand() *cobra.Command {
 	flagErr := func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) }
 	parent.SetFlagErrorFunc(flagErr)
 	parent.AddCommand(
-		newComplexitySub("check", "Fail on a function above the hard limit or a counter above the baseline",
-			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Run(o, env) }, false),
+		newComplexitySub("check", "Fail on a function above the hard limit or a counter above the baseline; --require-tight also fails on a counter below it",
+			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Run(o, env) }, false, true),
 		newComplexitySub("show", "Print the counters and the functions above the hard limit",
-			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false),
+			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false, false),
 		newComplexitySub("tighten", "Lower the baseline to the measured counters; --init writes it from the measurement",
-			func(o complexity.Options, env complexity.Env, init bool) int { return complexity.Tighten(o, env, init) }, true),
+			func(o complexity.Options, env complexity.Env, init bool) int { return complexity.Tighten(o, env, init) }, true, false),
 	)
 	return parent
 }
 
-func newComplexitySub(name, short string, run func(complexity.Options, complexity.Env, bool) int, hasInit bool) *cobra.Command {
+func newComplexitySub(name, short string, run func(complexity.Options, complexity.Env, bool) int, hasInit, hasTight bool) *cobra.Command {
 	var selected []string
-	var initFlag bool
+	var initFlag, tightFlag bool
 	use := name + " [--lang go|node]..."
 	if hasInit {
 		use += " [--init]"
+	}
+	if hasTight {
+		use += " [--require-tight]"
 	}
 	c := &cobra.Command{
 		Use:   use,
@@ -66,18 +69,21 @@ func newComplexitySub(name, short string, run func(complexity.Options, complexit
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runComplexity(cmd, selected, initFlag, run)
+			return runComplexity(cmd, selected, initFlag, tightFlag, run)
 		},
 	}
 	c.Flags().StringArrayVar(&selected, "lang", nil, "language to measure: go or node (default: the packs of the manifest)")
 	if hasInit {
 		c.Flags().BoolVar(&initFlag, "init", false, "write the baseline from the current measurement (first run, or to replace it)")
 	}
+	if hasTight {
+		c.Flags().BoolVar(&tightFlag, "require-tight", false, "fail when a counter dropped below its baseline: run tighten in the same PR")
+	}
 	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) })
 	return c
 }
 
-func runComplexity(cmd *cobra.Command, selected []string, init bool, run func(complexity.Options, complexity.Env, bool) int) error {
+func runComplexity(cmd *cobra.Command, selected []string, init, requireTight bool, run func(complexity.Options, complexity.Env, bool) int) error {
 	var langs []complexity.Lang // lighthouse: allow-language
 	for _, l := range selected {
 		switch l {
@@ -91,7 +97,7 @@ func runComplexity(cmd *cobra.Command, selected []string, init bool, run func(co
 	if err != nil {
 		return complexityUnchecked(cmd, err)
 	}
-	o := complexity.Options{Root: root, Langs: langs}
+	o := complexity.Options{Root: root, Langs: langs, RequireTight: requireTight}
 	env := complexity.Env{Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()}
 	if complexityTune != nil {
 		complexityTune(&o, &env)
