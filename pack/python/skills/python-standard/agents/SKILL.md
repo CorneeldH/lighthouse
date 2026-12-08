@@ -38,7 +38,7 @@ Every row is a command that runs in this repository.
 | The blocking ruff rules are at zero | `uvx ruff@"$(cat .ruff-version)" check --select E722,B006,F403,F811,B023,PT012,PGH003,PGH004 $(lighthouse config python.lint_dirs)` | rc 0 |
 | The source directories are type-clean | `uvx ty@0.0.72 check $(lighthouse config python.source_dirs)` | 0 diagnostics, naming the extras |
 | The test suite is green | `bash -c "$(lighthouse config test_gate.command)"` | rc 0 |
-| Diff coverage on your new source lines | `python3 .lighthouse/scripts/quality/ratchet.py coverage` (optional, when in doubt) | ≥ 90% |
+| Diff coverage on your new source lines | `uv run python .lighthouse/scripts/quality/ratchet.py coverage` (optional, when in doubt) | ≥ 90% |
 
 Without a `.ruff-version`, drop the pin: `uvx ruff check …`. Row 3 is the command the test gate
 runs after every commit, on the files of that commit;
@@ -49,7 +49,7 @@ When `lighthouse config test_gate.command` gives rc 1 or an empty line, the proj
 (`command = ""` turns the gate off).
 
 Row 4 is not a required step before the PR. When the repository runs the nightly ratchet
-(`python3 .lighthouse/scripts/quality/ratchet.py nightly`), that judges each merged PR; this row is
+(`uv run python .lighthouse/scripts/quality/ratchet.py nightly`), that judges each merged PR; this row is
 its counterpart for when you want to know beforehand whether you will pass. The base is
 `origin/<forge.default_branch>`.
 
@@ -57,6 +57,22 @@ The ratchet reads three project files: `quality-baseline.toml` (the counters and
 floors), `.ruff-version` and `.complexipy-version` (the pins). `lighthouse init` does not write
 them. Without them the repository does not use the ratchet, and `ratchet.py` stops with
 `… is missing`: skip row 4 and the ratchet commands then.
+
+`quality-baseline.toml` takes a coverage exclusion as a table with a debt issue, never as a bare
+path: `exclude = [{ path = "legacy/old_module.py", issue = 123 }]`. `coverage` and `nightly` ask the
+forge whether each issue is still open; a closed or missing issue turns the step red. That lookup
+needs a forge token, so in GitHub Actions put `GH_TOKEN: ${{ github.token }}` on the ratchet step
+and `permissions: issues: read` on the job; without a token the step is red.
+
+The baseline also has a mandatory `[duplication]` section with `repeated_strings`, a ratchet
+counter for repeated string literals. A literal counts only when it occurs at least three times
+in one file, and only where a typo is a bug: a comparison,
+a dict key, a subscript or a `case` pattern (status values and keys). It does not count docstrings,
+f-strings, log messages, `encoding=` arguments, assignments, `""`, annotations or `Literal[...]`,
+because those are idiom and would only be noise. A baseline without `[duplication]`, or with a
+bare-string exclusion, is red until updated; the message says how.
+
+Run the ratchet with the project's own Python: `uv run python .lighthouse/scripts/quality/ratchet.py …`.
 
 ### Why row 1 is scoped
 
@@ -155,7 +171,7 @@ be understood together.
   (*conjoined methods*), or a helper that only passes through (*pass-through method*).
 - **Why an agent needs this.** It optimizes literally for the number, and splitting lowers the
   number without making anything simpler.
-- **Measure it.** `python3 .lighthouse/scripts/quality/ratchet.py ruff`. A new helper above
+- **Measure it.** `uv run python .lighthouse/scripts/quality/ratchet.py ruff`. A new helper above
   cognitive 15 raises the counter `cognitive_over_15`, so shallow splitting shows there.
 
 Source: Ousterhout, *A Philosophy of Software Design* (deep modules, *conjoined methods*,

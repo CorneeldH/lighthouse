@@ -13,6 +13,7 @@ on = ["python-imports-gate"]
 "scripts/quality/prcov.py" = "base"
 "scripts/quality/prcov_issues.py" = "base"
 "scripts/quality/ratchet.py" = "base"
+"scripts/quality/repeated_strings.py" = "base"
 
 [light.components]
 ruff-format-check = "off"

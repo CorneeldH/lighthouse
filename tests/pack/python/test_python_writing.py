@@ -99,8 +99,8 @@ def test_config_keys_known():
 def test_ratchet_by_path():
     for path in VARIANTS:
         text = path.read_text(encoding="utf-8")
-        assert "python3 .lighthouse/scripts/quality/ratchet.py coverage" in text, path
-        assert "python3 .lighthouse/scripts/quality/ratchet.py ruff" in text, path
+        assert "uv run python .lighthouse/scripts/quality/ratchet.py coverage" in text, path
+        assert "uv run python .lighthouse/scripts/quality/ratchet.py ruff" in text, path
         assert "scripts/quality/ratchet.py" not in text.replace(
             ".lighthouse/scripts/quality/ratchet.py", ""
         ), f"{path}: ratchet.py outside .lighthouse/scripts/"
