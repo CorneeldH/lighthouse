@@ -1,0 +1,193 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/gitpath"
+	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/secretscan"
+	"github.com/CorneeldH/lighthouse/internal/vulnscan"
+)
+
+// vsCouldNotCheck says COULD NOT CHECK in the shape of the vuln-scan gate, with prefix ("pre-push" or
+// "vuln-scan"), and blocks: a scan that cannot run never lets a push or a CI run through.
+func vsCouldNotCheck(prefix string) func(errOut io.Writer, msg string) error {
+	return func(errOut io.Writer, msg string) error {
+		_, _ = fmt.Fprintf(errOut, "%s: COULD NOT CHECK — %s; that is not a green light [vuln-scan/%s]\n",
+			prefix, msg, vulnscan.ReasonScanFailed)
+		return &exitError{code: vulnscan.Blocked, err: errSilent}
+	}
+}
+
+func vsUsage(prefix string) func(cmd *cobra.Command, msg string) error {
+	couldNotCheck := vsCouldNotCheck(prefix)
+	return func(cmd *cobra.Command, msg string) error { return couldNotCheck(cmd.ErrOrStderr(), msg) }
+}
+
+// newVulnScanCommand is the hidden `lighthouse vuln-scan`, which the pre-push hook block of pack/core and CI call.
+func newVulnScanCommand() *cobra.Command { return newVulnScanCommandWith(vulnscan.DefaultDeps()) }
+
+func newVulnScanCommandWith(deps vulnscan.Deps) *cobra.Command {
+	usage := vsUsage("vuln-scan")
+	cmd := scanGateCommand(&cobra.Command{
+		Use:    "vuln-scan",
+		Short:  "Block a push or a CI run that adds a vulnerable dependency",
+		Hidden: true,
+		Long:   "Exit: 0 go on | 10 blocked (a new advisory, or COULD NOT CHECK).",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return usage(cmd, fmt.Sprintf("unknown subcommand %q", args[0]))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return usage(cmd, "a subcommand is required (pre-push, range)")
+		},
+	}, usage)
+	cmd.AddCommand(newVulnScanPrePushCommand(deps), newVulnScanRangeCommand(deps))
+	return cmd
+}
+
+func newVulnScanPrePushCommand(deps vulnscan.Deps) *cobra.Command {
+	usage := vsUsage("pre-push")
+	return scanGateCommand(&cobra.Command{
+		Use:   "pre-push <remote> <url>",
+		Short: "The pre-push hook: ref lines on stdin, as git gives them",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 2 {
+				return usage(cmd, fmt.Sprintf("pre-push expects <remote> <url>, got %d arguments", len(args)))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return scanGateRun(cmd, vsCouldNotCheck("pre-push"), func(in io.Reader, errOut io.Writer) (int, error) {
+				return vulnPrePush(cmd.Context(), deps, args[0], in, errOut)
+			})
+		},
+	}, usage)
+}
+
+func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
+	usage := vsUsage("vuln-scan")
+	var acceptRef string
+	cmd := scanGateCommand(&cobra.Command{
+		Use:   "range <base> <head> --accept-ref <ref>",
+		Short: "CI: what <head> adds to <base>, with the accept list of <ref> (the default branch)",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 2 {
+				return usage(cmd, fmt.Sprintf("range expects <base> <head>, got %d arguments", len(args)))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if acceptRef == "" {
+				return usage(cmd, "range needs --accept-ref <ref>, the tip of the default branch, never <base>")
+			}
+			return scanGateRun(cmd, vsCouldNotCheck("vuln-scan"), func(_ io.Reader, errOut io.Writer) (int, error) {
+				return vulnRange(cmd.Context(), deps, args[0], args[1], acceptRef, errOut)
+			})
+		},
+	}, usage)
+	cmd.Flags().StringVar(&acceptRef, "accept-ref", "", "the ref whose lighthouse.toml holds the accept list and exclude")
+	return cmd
+}
+
+// vulnPrePush scans what each ref line of a push adds; the accept list comes from <remote>/<default branch>.
+func vulnPrePush(ctx context.Context, deps vulnscan.Deps, remote string, in io.Reader, errOut io.Writer) (int, error) {
+	toplevel, on, err := vsToplevel()
+	if err != nil || !on {
+		return 0, err
+	}
+	lines, err := secretscan.ParseRefLines(in)
+	if err != nil {
+		return 0, fmt.Errorf("could not read the ref lines: %w", err)
+	}
+	def, err := vsDefaultBranch()
+	if err != nil {
+		return 0, err
+	}
+	acceptRef := remote + "/" + def
+	ranges := prePushRanges(toplevel, acceptRef, lines)
+	return vulnscan.Run(ctx, deps, toplevel, ranges, acceptRef, vsToday(), "pre-push", errOut), nil
+}
+
+// prePushRanges gives a range per ref line that sends commits; deletions and entire refs do not count. The base is
+// the merge-base with the remote sha when that commit is local, otherwise with defaultRef.
+func prePushRanges(toplevel, defaultRef string, lines []secretscan.RefLine) []vulnscan.Range {
+	var out []vulnscan.Range
+	for _, l := range lines {
+		if l.IsDeletion() || l.IsEntire() {
+			continue
+		}
+		out = append(out, vulnscan.Range{Base: vsBase(toplevel, l.LocalSHA, l.RemoteSHA, defaultRef), Head: l.LocalSHA})
+	}
+	return out
+}
+
+// vulnRange scans what head adds to base in CI. A base that is no commit (a new branch, a force-push) falls back to
+// the merge-base with acceptRef.
+func vulnRange(ctx context.Context, deps vulnscan.Deps, base, head, acceptRef string, errOut io.Writer) (int, error) {
+	toplevel, on, err := vsToplevel()
+	if err != nil || !on {
+		return 0, err
+	}
+	tip, err := ssGit(toplevel, "rev-parse", "--verify", "--quiet", head+"^{commit}")
+	if err != nil || tip == "" {
+		return 0, fmt.Errorf("head %s is not a commit", head)
+	}
+	rg := vulnscan.Range{Base: vsBase(toplevel, tip, base, acceptRef), Head: tip}
+	return vulnscan.Run(ctx, deps, toplevel, []vulnscan.Range{rg}, acceptRef, vsToday(), "vuln-scan", errOut), nil
+}
+
+// vsBase is the merge-base of head with the first of candidates that is a local commit sharing history with head;
+// "" when there is none.
+func vsBase(toplevel, head string, candidates ...string) string {
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		if _, err := ssGit(toplevel, "cat-file", "-e", c+"^{commit}"); err != nil {
+			continue
+		}
+		if mb, err := ssGit(toplevel, "merge-base", head, c); err == nil && mb != "" {
+			return mb
+		}
+	}
+	return ""
+}
+
+// vsToplevel finds the work tree and whether the component vuln-scan is on there; off means exit 0, silently.
+func vsToplevel() (string, bool, error) {
+	out, err := ssGit(".", "rev-parse", "--show-toplevel")
+	toplevel := gitpath.Native(out)
+	if err != nil || toplevel == "" {
+		return "", false, fmt.Errorf("not inside a work tree")
+	}
+	installed, _, err := levels.ReadInstalled(toplevel)
+	if err != nil {
+		return "", false, err
+	}
+	return toplevel, installed.Stand("vuln-scan") != levels.StandOff, nil
+}
+
+func vsDefaultBranch() (string, error) {
+	var out, errOut bytes.Buffer
+	if code := config.Run([]string{"forge.default_branch"}, &out, &errOut); code != 0 {
+		return "", fmt.Errorf("cannot read forge.default_branch: %s", strings.TrimSpace(errOut.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// vsToday is midnight UTC of today: an accept rule counts through its until date.
+func vsToday() time.Time {
+	y, m, d := time.Now().UTC().Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}

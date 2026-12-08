@@ -46,18 +46,18 @@ func ssCouldNotCheck(errOut io.Writer, msg string) error {
 
 func ssUsage(cmd *cobra.Command, msg string) error { return ssCouldNotCheck(cmd.ErrOrStderr(), msg) }
 
-// ssRun runs fn and makes its result the exit code of cmd: any error, a panic included, is COULD NOT CHECK and
-// exit 10.
-func ssRun(cmd *cobra.Command, fn func(in io.Reader, errOut io.Writer) (int, error)) (err error) {
+// scanGateRun runs fn and makes its result the exit code of cmd: any error, a panic included, goes to couldNotCheck,
+// which says COULD NOT CHECK and returns the blocking exit. The scan subcommands of the pre-push hook block share it.
+func scanGateRun(cmd *cobra.Command, couldNotCheck func(errOut io.Writer, msg string) error, fn func(in io.Reader, errOut io.Writer) (int, error)) (err error) {
 	errOut := cmd.ErrOrStderr()
 	defer func() {
 		if r := recover(); r != nil {
-			err = ssCouldNotCheck(errOut, fmt.Sprintf("panic: %v", r))
+			err = couldNotCheck(errOut, fmt.Sprintf("panic: %v", r))
 		}
 	}()
 	code, ferr := fn(cmd.InOrStdin(), errOut)
 	if ferr != nil {
-		return ssCouldNotCheck(errOut, ferr.Error())
+		return couldNotCheck(errOut, ferr.Error())
 	}
 	if code != 0 {
 		return &exitError{code: code}
@@ -65,8 +65,9 @@ func ssRun(cmd *cobra.Command, fn func(in io.Reader, errOut io.Writer) (int, err
 	return nil
 }
 
-func ssCommand(cmd *cobra.Command) *cobra.Command {
-	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return ssUsage(c, err.Error()) })
+// scanGateCommand sends the flag errors of cmd to usage, so a wrong call blocks instead of exiting 1.
+func scanGateCommand(cmd *cobra.Command, usage func(cmd *cobra.Command, msg string) error) *cobra.Command {
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return usage(c, err.Error()) })
 	return cmd
 }
 
@@ -74,7 +75,7 @@ func ssCommand(cmd *cobra.Command) *cobra.Command {
 func newSecretScanCommand() *cobra.Command { return newSecretScanCommandWith(defaultPrePushDeps()) }
 
 func newSecretScanCommandWith(deps prePushDeps) *cobra.Command {
-	cmd := ssCommand(&cobra.Command{
+	cmd := scanGateCommand(&cobra.Command{
 		Use:    "secret-scan",
 		Short:  "Scan what a push sends for secrets (for the pre-push hook)",
 		Hidden: true,
@@ -88,13 +89,13 @@ func newSecretScanCommandWith(deps prePushDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return ssUsage(cmd, "a subcommand is required (pre-push)")
 		},
-	})
+	}, ssUsage)
 	cmd.AddCommand(newSecretScanPrePushCommand(deps))
 	return cmd
 }
 
 func newSecretScanPrePushCommand(deps prePushDeps) *cobra.Command {
-	return ssCommand(&cobra.Command{
+	return scanGateCommand(&cobra.Command{
 		Use:   "pre-push <remote> <url>",
 		Short: "The pre-push hook: ref lines on stdin, as git gives them",
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -104,11 +105,11 @@ func newSecretScanPrePushCommand(deps prePushDeps) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return ssRun(cmd, func(in io.Reader, errOut io.Writer) (int, error) {
+			return scanGateRun(cmd, ssCouldNotCheck, func(in io.Reader, errOut io.Writer) (int, error) {
 				return prePush(deps, args[0], args[1], in, errOut)
 			})
 		},
-	})
+	}, ssUsage)
 }
 
 // ssGit runs git in dir and returns its trimmed stdout.

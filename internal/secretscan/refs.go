@@ -50,6 +50,12 @@ func ParseRefLines(r io.Reader) ([]RefLine, error) {
 	return out, sc.Err()
 }
 
+// IsDeletion reports a line that deletes the remote ref: it sends no commit.
+func (l RefLine) IsDeletion() bool { return l.LocalRef == "" || allZeros(l.LocalSHA) }
+
+// IsEntire reports a line with an entire ref on either side.
+func (l RefLine) IsEntire() bool { return isEntireRef(l.LocalRef) || isEntireRef(l.RemoteRef) }
+
 func isEntireRef(ref string) bool {
 	return strings.HasPrefix(ref, "refs/entire/") || strings.HasPrefix(ref, "refs/heads/entire/")
 }
@@ -66,10 +72,10 @@ func Classify(lines []RefLine, checkpointRemote bool, remote, url string, hasCom
 	route := Route{Checkpoints: map[string]string{}}
 	seen := map[string]bool{}
 	for _, l := range lines {
-		if l.LocalRef == "" || allZeros(l.LocalSHA) {
+		if l.IsDeletion() {
 			continue
 		}
-		if (isEntireRef(l.LocalRef) || isEntireRef(l.RemoteRef)) && !checkpointRemote {
+		if l.IsEntire() && !checkpointRemote {
 			return Route{}, &Blocked{Msg: fmt.Sprintf(
 				"pre-push: BLOCKED — %s -> %s is an entire ref, and '%s' (%s) is not the checkpoint remote.\n"+
 					"          Checkpoints hold agent transcripts; they go only to the private checkpoint remote.",

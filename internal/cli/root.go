@@ -132,6 +132,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newAgentAuditCommand())
 	root.AddCommand(newCheckpointScanCommand())
 	root.AddCommand(newSecretScanCommand())
+	root.AddCommand(newVulnScanCommand())
 	root.AddCommand(newMemoryCommand())
 	root.AddCommand(newHistoryCommand(defaultHistoryEnv()))
 	root.AddCommand(newVersionCommand())
