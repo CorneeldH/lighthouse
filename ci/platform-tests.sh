@@ -2,7 +2,8 @@
 # SPIKE (not for merge): the platform-sensitive Go tests for macOS and Windows, without -race.
 # Whole packages whose code is per platform, plus the tests in big packages that reach a
 # build-tagged file. Measures how long a stripped platform job takes, incl. start-up.
-set -euo pipefail
+set -uo pipefail
+rc=0
 
 full="./internal/flock/ ./internal/stubbin/ ./internal/bashwrites/ ./internal/config/
 ./internal/worktreeaudit/ ./internal/checkpointscan/ ./internal/deadline/ ./internal/procrun/
@@ -21,7 +22,8 @@ run+='|TestPowerShell)'
 
 echo "== whole packages"
 # shellcheck disable=SC2086 # word splitting on purpose
-time go test -shuffle=on -count=1 $full
+time go test -shuffle=on -count=1 $full || rc=1
 echo "== targeted tests"
 # shellcheck disable=SC2086
-time go test -shuffle=on -count=1 -run "$run" $targeted
+time go test -shuffle=on -count=1 -run "$run" $targeted || rc=1
+exit $rc
