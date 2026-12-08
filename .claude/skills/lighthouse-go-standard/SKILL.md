@@ -178,3 +178,11 @@ keep the session from stopping, so it reports it as a message. A repository with
   `.golangci.yml` and still measures the old vet debt: report that row with that caveat.
 - **`go generate`.** When the repository has `//go:generate` lines, generated code can go stale;
   run `go generate ./...` and check that `git diff --exit-code` stays empty.
+- **A temp dir can be a symlink, and a path can hold a space or a backslash.** On macOS
+  the temp dir sits behind a symlink (the `var` directory points into `private`), so `t.TempDir()` differs from what git or the OS reports
+  for the same directory; compare after `filepath.EvalSymlinks`.
+- **Quote a path you put in shell or JSON.** A space splits it, and a Windows backslash is an
+  escape character; build the command with separate arguments, or quote and escape the path.
+- **`filepath.Glob` reads the directory part as a pattern too.** A `*`, `?` or `[` in the
+  directory name matches something else. Keep the directory part literal and glob only the
+  file name inside it.
