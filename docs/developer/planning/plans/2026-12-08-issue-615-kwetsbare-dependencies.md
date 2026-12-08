@@ -23,6 +23,12 @@ in een `levels.toml` een unit heeft. De workflow wordt daarom de unit van `vuln-
 workflow hoeft zichzelf dus niet over te slaan, en de lint-check "workflow ontbreekt terwijl
 `vuln-scan` aan staat" krijgt zijn volle betekenis. Taak 8 werkt de spec bij.
 
+**Volgorde rond het gedeelde `pre-push`-blok.** `init` schrijft het blok in de common git-dir, die
+alle worktrees en de main checkout delen. Een blok dat `vuln-scan pre-push` aanroept, blokkeert
+elke push vanuit een checkout waarvan de binary `vuln-scan` nog niet kent. Daarom verandert het
+blok-sjabloon pas in de laatste taak (12), vlak voor de push; alle eerdere dogfood-inits laten het
+blok ongewijzigd.
+
 ## Global Constraints
 
 - Hookmeldingen, code, commentaar en namen zijn Engels; docs, spec, plan, commit- en PR-teksten
@@ -42,7 +48,18 @@ workflow hoeft zichzelf dus niet over te slaan, en de lint-check "workflow ontbr
   fnmatch-globs toe op het repo-relatieve pad.
 - De acceptlijst komt alleen uit `lighthouse.toml` op `<remote>/<default branch>` (pre-push) of de
   basisbranch-tip (CI); nooit uit de gepushte boom of de werkmap.
-- osv-scanner krijgt altijd `--config=<tijdelijk leeg bestand>`.
+- osv-scanner krijgt altijd `--config=<tijdelijk leeg bestand>` en draait **één keer per
+  lockfile** (`--lockfile=<pad>`), zodat elke lockfile zijn eigen exitcode heeft: `0` schoon, `1`
+  bevindingen, `128` geen pakketten (= schoon), `129` database onbereikbaar, `127`/`130`/anders
+  `scan-failed`. Een lockfile die niet te lezen is, verstopt zich zo niet achter de `1` van een
+  andere.
+- Ook `[vuln_scan] exclude` komt alleen van de default branch (zoals de acceptlijst): anders kan
+  een push zijn eigen lockfile uitsluiten.
+- Volgorde in `Run`: component uit → 0; geen triggerpad in het bereik → 0; pas daarna tool,
+  config en scan. Zonder basis (geen merge-base) blokkeert de scan nooit: hij meet als het kan en
+  geeft anders één notitieregel.
+- Een ontbrekende `<remote>/<default>`-ref bij het lezen van de config = lege config plus één
+  notitieregel (strenger, nooit groener); een onleesbare `[vuln_scan]` = `bad-accept`.
 - Component `vuln-scan`: `off` op `light`, `on` op `standard` en `strict`.
 - Dogfood na elke wijziging onder `pack/`: `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null` en de geïnstalleerde kopie committen.
 - Voor elke commit: `lighthouse imports check` naast de test-gate.
@@ -57,11 +74,25 @@ workflow hoeft zichzelf dus niet over te slaan, en de lint-check "workflow ontbr
    een *nieuwe* lockfile is nieuw. Test in taak 5: `TestSameAdvisoryInNewLockfileIsNew`.
 4. **GHSA-ID in de acceptlijst, osv-scanner groepeert het onder een GO-ID**: de regel moet toch
    matchen via de aliassen. Test in taak 5: `TestAcceptMatchesAlias`.
-5. **Lockfile die osv-scanner niet kan parsen, naast een andere met bevindingen (exit 1)**: moet
+5. **Lockfile die osv-scanner niet kan parsen, naast een andere met bevindingen**: moet
    `COULD NOT CHECK` zijn, niet "alleen de bevindingen". Test in taak 6:
    `TestUnparsedLockfileIsCouldNotCheck`.
 
 ---
+
+### Task 0: Gereedschap klaarzetten
+
+Elke latere taak die het echte osv-scanner-gedrag vastlegt (versie-uitvoer, JSON-fixtures,
+SHA256, de echte scan in taak 11) heeft de gepinde binary en netwerk naar GitHub en osv.dev nodig.
+
+- [ ] **Stap 1:** Kies de nieuwste stabiele v2-release van `github.com/google/osv-scanner`. Download
+  het linux-amd64-binary en het checksums-bestand van die release naar
+  `/tmp/claude-1000/s/878711859046/scratchpad/osv/`, controleer de SHA256 met `sha256sum -c`, en
+  noteer versie en SHA256.
+- [ ] **Stap 2:** Zet die map vooraan in `PATH` voor alle volgende taken. Controleer
+  `osv-scanner --version` en `curl -sSf https://api.osv.dev/v1/query -d '{"package":{"name":"jinja2","ecosystem":"PyPI"},"version":"2.4.1"}' | head -c 200`.
+- [ ] **Stap 3:** Faalt de download, de checksum of osv.dev: **stop** en meld het aan de operator.
+  Schrijf geen versie-uitvoer of fixture uit het hoofd.
 
 ### Task 1: Pin met licentietoets
 
@@ -73,10 +104,9 @@ workflow hoeft zichzelf dus niet over te slaan, en de lint-check "workflow ontbr
 - Produces: `const OSVScannerVersion string`; `func NormalizeVersion(out string) string`;
   `func CheckVersion(out string) error`; `const InstallURL = "https://google.github.io/osv-scanner/installation/"`.
 
-- [ ] **Stap 1: Kies de release.** Neem de nieuwste stabiele v2-release van
-  `github.com/google/osv-scanner` (GitHub releases). Lees de `LICENSE` van die tag en noteer de
-  licentie (verwacht Apache-2.0). Draai `osv-scanner --version` lokaal en noteer de exacte
-  uitvoer: `NormalizeVersion` moet daar de versie uit halen.
+- [ ] **Stap 1: Release van taak 0.** Lees de `LICENSE` van die tag en noteer de licentie
+  (verwacht Apache-2.0). Noteer de exacte uitvoer van `osv-scanner --version`: `NormalizeVersion`
+  moet daar de versie uit halen.
 - [ ] **Stap 2: Schrijf de falende tests**
 
 ```go
@@ -99,7 +129,10 @@ func TestNormalizeVersionReadsRealOutput(t *testing.T)  // de uitvoer uit stap 1
   `pack/expo/vuln-scan.toml`
 - Modify: `internal/packs/packs.go` (bestandscommentaar bovenaan, `type Pack`, de `switch rel` rond
   r. 340), `pack/go/requires.toml`, `pack/python/requires.toml`, `pack/node/requires.toml`,
-  `pack/expo/requires.toml`, `pack/SOURCES.toml`
+  `pack/expo/requires.toml`, `pack/SOURCES.toml`, `docs/getting-started.md` (tabel Requirements:
+  osv-scanner) en `docs/site/agents/install.md` (de "Look first"-stap) — beide vereist door
+  `internal/repopins/docs_test.go:141-148` en `:295-307`; `internal/packs/core_test.go` als zijn
+  vastgepinde toollijsten (r. 136, 147, 169) de nieuwe requirement noemen
 - Test: `internal/packs/vulnscan_test.go`
 
 **Interfaces:**
@@ -145,6 +178,10 @@ func TestLanguagePacksRequireOSVScanner(t *testing.T)  // Requires van elk van d
 
 **Files:**
 - Create: `internal/vulnscan/scope.go`
+- Modify: de area-claims in `docs/architecture/` (zoals `docs/architecture/core.md:43` en `:127`
+  voor `internal/secretscan`): `internal/vulnscan` en het nieuwe gedeelde glob-package krijgen elk
+  een area, anders faalt `lighthouse architecture check` (`internal/architecture/check.go`,
+  `.github/workflows/ci.yml:215`)
 - Test: `internal/vulnscan/scope_test.go`
 
 **Interfaces:**
@@ -227,8 +264,7 @@ func TestConfigAtWithoutFileIsEmpty(t *testing.T)
     `"call unknown"`, `"called"`, `"not called"`.
   - `type Finding struct { Lockfile, Ecosystem, Package, Version, ID string; Aliases []string; Call Call }`
     (`ID` = groep-ID volgens Global Constraints; `Aliases` = alle IDs en aliassen van de groep).
-  - `type Report struct { Findings []Finding; Sources []string }` (`Sources` = repo-relatieve
-    paden van `results[].source.path`).
+  - `type Report struct { Findings []Finding }`.
   - `func ParseReport(data []byte, treeRoot string) (Report, error)` — `treeRoot` is de map die
     van de absolute paden wordt afgehaald; een pad buiten `treeRoot` is een fout.
   - `type Verdict struct { New, Accepted []Finding; Existing int }`
@@ -279,9 +315,10 @@ func TestBaseMatchesOnAlias(t *testing.T)       // basis kent de groep onder een
   - `func CheckScanner(deps Deps) error` — `*CouldNotCheck` met `ReasonNoScanner` of `ReasonWrongVersion`.
   - `func ScanTree(ctx context.Context, deps Deps, toplevel, commit string, scope Scope, callAnalysis bool) (Report, error)`
     — zet de bestanden van `commit` uit met `git archive` in een tijdelijke map (bij
-    `callAnalysis` de hele boom, anders alleen de lockfiles uit de scope), draait
-    `osv-scanner scan source --format json --config=<leeg tmp-bestand> [--no-call-analysis=go] --lockfile=<pad>...`,
-    en geeft een `*CouldNotCheck` terug volgens de Global Constraints.
+    `callAnalysis` de hele boom, anders alleen de lockfiles uit de scope), draait per lockfile
+    `osv-scanner scan source --format json --config=<leeg tmp-bestand> [--no-call-analysis=go] --lockfile=<pad>`,
+    voegt de rapporten samen en geeft bij de eerste lockfile met een foutcode een `*CouldNotCheck`
+    terug volgens de Global Constraints (127 = `lockfile-unread`, met het pad in `Msg`).
   - `func Lockfiles(toplevel, commit string, scope Scope) ([]string, error)` — `git ls-tree -r --name-only <commit>`, gefilterd op `scope.IsLockfile`.
 
 - [ ] **Stap 1: Schrijf de falende tests** met een osv-scanner-stub (`stubbin.MakeScript`) die
@@ -293,7 +330,9 @@ func TestScanTreeExit128IsEmpty(t *testing.T)
 func TestScanTreeExit129IsDatabaseUnreachable(t *testing.T) // errors.As -> CouldNotCheck.Reason == ReasonDatabaseUnreachable
 func TestScanTreeOtherExitIsScanFailed(t *testing.T)        // 127, 130, 2
 func TestScanTreeBadJSONIsScanFailed(t *testing.T)
-func TestUnparsedLockfileIsCouldNotCheck(t *testing.T)      // twee lockfiles in scope, JSON noemt er één, exit 1 -> ReasonLockfileUnread
+func TestUnparsedLockfileIsCouldNotCheck(t *testing.T)      // twee lockfiles: stub geeft 1 met JSON voor de ene, 127 voor de andere -> ReasonLockfileUnread, Msg noemt de tweede
+func TestCleanLockfileNextToVulnerableIsFine(t *testing.T)  // stub: 0 met lege results voor de ene, 1 voor de andere -> geen fout, alleen de bevindingen van de tweede
+func TestScanTreeRunsOncePerLockfile(t *testing.T)          // log: één aanroep per lockfile, elk met precies één --lockfile
 func TestScanTreePassesEmptyConfig(t *testing.T)            // log bevat --config=<pad>, en dat bestand is leeg
 func TestRepoOSVConfigDoesNotFilter(t *testing.T)           // boom met osv-scanner.toml die het advisory negeert: de stub krijgt --config, de bevinding blijft
 func TestScanUsesPushedTipNotWorktree(t *testing.T)         // werkmap heeft een andere go.mod dan commit: de stub ziet de go.mod van commit
@@ -302,8 +341,7 @@ func TestCheckScannerMissingAndWrongVersion(t *testing.T)
 ```
 
 - [ ] **Stap 2: Draai:** `go test ./internal/vulnscan/ -run 'ScanTree|Lockfile|OSVConfig|PushedTip|CheckScanner' -v`. Verwacht: FAIL.
-- [ ] **Stap 3: Implementeer.** "Niet gelezen" = een lockfile uit `Lockfiles(...)` die niet in
-  `Report.Sources` staat. Gebruik `t.TempDir()`-veilige temp-mappen en ruim op bij elke uitkomst.
+- [ ] **Stap 3: Implementeer.** Ruim de temp-mappen op bij elke uitkomst.
 - [ ] **Stap 4: Draai** dezelfde test. Verwacht: PASS.
 - [ ] **Stap 5: Commit** `feat(vulnscan): scan van een commit met osv-scanner (#615)`.
 
@@ -323,19 +361,30 @@ func TestCheckScannerMissingAndWrongVersion(t *testing.T)
   - `func Run(ctx context.Context, deps Deps, toplevel string, ranges []Range, acceptRef string, today time.Time, errOut io.Writer) (exit int)`
     — de stappen 4–8 van spec 5.4 over alle ranges; schrijft de meldingen; geeft 0 of 10.
   - CLI: `lighthouse vuln-scan pre-push <remote> <url>` (ref-regels op stdin) en
-    `lighthouse vuln-scan range <base> <head>`; verborgen, `Long` noemt de exitcodes zoals
-    `secret-scan`.
+    `lighthouse vuln-scan range <base> <head> --accept-ref <ref>`; verborgen, `Long` noemt de
+    exitcodes zoals `secret-scan`. `--accept-ref` is verplicht in `range`: de workflow geeft
+    `origin/<default branch>` mee, nooit `<base>` (spec 5.5: een regel uit dezelfde push of PR telt
+    niet).
 
 Gedrag dat de tests vastleggen:
 
 - `vuln-scan` uit in `.lighthouse/components.toml`: exit 0, zonder osv-scanner, zonder uitvoer.
+- De ref-regels: `secretscan.ParseRefLines`, en per regel zelf de filter op verwijderingen en
+  entire-refs (zoals `secretscan.Classify` ze herkent; `Classify` zelf verliest de koppeling tip ↔
+  remote-sha, `internal/secretscan/refs.go:14-19`).
 - Basis per tip in pre-push: `git merge-base <tip> <remote-sha>` als de remote-sha lokaal bestaat,
   anders `git merge-base <tip> <remote>/<default>`; geen van beide: geen basis. In `range`:
-  `git merge-base <base> <head>`.
-- Geen basis: scan de kop, schrijf de meetregel, exit 0.
-- Geen triggerpad in `git diff --name-only <basis> <kop>` (na scope): exit 0 zonder tool.
-- `acceptRef` = `<remote>/<default>` (pre-push) of `<base>` (range); `ConfigAt(acceptRef)` faalt
-  of geeft een parsefout: `COULD NOT CHECK` met `ReasonBadAccept`.
+  `git merge-base <base> <head>`; is `<base>` alle nullen of geen bestaande commit (nieuwe branch,
+  force-push), dan `git merge-base <head> <accept-ref>`; lukt ook dat niet: geen basis.
+- Volgorde, per Global Constraints: component uit → 0. Geen triggerpad (scope zonder exclude) in
+  `git diff --name-only <basis> <kop>`, of bij geen basis geen lockfile uit de scope in de kop → 0,
+  zonder tool en zonder config.
+- Geen basis: scan de kop als osv-scanner er is en meld de meetregel; ontbreekt de tool of faalt de
+  scan, dan één notitieregel. Altijd exit 0.
+- `acceptRef` = `<remote>/<default>` (pre-push) of `--accept-ref` (range). Ontbreekt die ref: lege
+  config en de notitie `vuln-scan: no <ref>; no accept list or exclude applied`. Een onleesbare
+  `[vuln_scan]`: `COULD NOT CHECK` met `ReasonBadAccept`. Exclude en acceptlijst komen allebei uit
+  deze config.
 - Meldingsvorm per nieuwe bevinding (stderr, één regel elk):
   `pre-push: BLOCKED — <lockfile>: <package> <version>: <ID> (<call>) [vuln-scan/new-advisory]`,
   dan één regel remedie: `          choose a version without this advisory, or accept it in [vuln_scan] of lighthouse.toml through a merged PR`.
@@ -357,6 +406,11 @@ func TestAcceptFromDefaultBranchPasses(t *testing.T)       // accept op origin/m
 func TestExpiredAcceptBlocks(t *testing.T)                 // until gisteren -> exit 10
 func TestNotCalledStillBlocks(t *testing.T)                // stub: called:false -> exit 10, regel bevat "(not called)"
 func TestRangeUsesMergeBase(t *testing.T)                  // main kreeg na de afsplitsing een upgrade uit het advisory; branch niet -> exit 0
+func TestRangeAcceptRefNotBase(t *testing.T)               // accept staat op de vorige tip van de branch (base), niet op accept-ref -> exit 10
+func TestRangeZeroBaseFallsBackToAcceptRef(t *testing.T)   // base 0000…, en een onbekende sha -> merge-base met accept-ref
+func TestNoBaseNeverBlocks(t *testing.T)                   // geen basis, geen osv-scanner op PATH, lockfile in de kop -> exit 0 met notitie
+func TestPushWithoutDefaultRefNeedsNoScanner(t *testing.T) // nabouw van e2e/prepushscan_test.go:489-497: origin zonder main, push HEAD:refs/heads/next zonder lockfilewijziging -> exit 0
+func TestExcludeOnlyFromDefaultBranch(t *testing.T)        // exclude die de eigen lockfile uitsluit staat alleen in de push -> exit 10
 func TestCLIExitCodes(t *testing.T)                        // onbekend subcommando en verkeerd aantal args -> exit 10 met COULD NOT CHECK
 ```
 
@@ -368,100 +422,110 @@ func TestCLIExitCodes(t *testing.T)                        // onbekend subcomman
 - [ ] **Stap 4: Draai** dezelfde test, daarna `go test -race ./internal/...`. Verwacht: PASS.
 - [ ] **Stap 5: Commit** `feat(cli): verborgen subcommando vuln-scan voor pre-push en CI (#615)`.
 
-### Task 8: Component, pre-push-blok, init en level-check
+### Task 8: Component, workflow-sjabloon, init en level-check
+
+Het blok-sjabloon verandert hier **niet** (zie taak 12).
 
 **Files:**
+- Create: `pack/core/workflows/vuln-scan.yml`, `internal/packcontract/workflowvulnscan_test.go`
 - Modify: `pack/core/levels.toml`, `internal/packs/component.go` (`fileComponent`),
-  `pack/core/scripts/secret-scan-block.sh`, `internal/initcmd/prepushhook.go`,
-  `internal/hooks/levelcheck.go`, `internal/packs/component_test.go`
-  (`TestCoreLevelsTable`, en een nieuwe rij voor de workflow-owner), de spec (5.8)
-- Test: `internal/packs/component_test.go`, `internal/initcmd/prepushhook_test.go` (of het
-  bestaande testbestand van `reconcilePrePush`), `internal/hooks/levelcheck_test.go`,
-  `internal/secretscan/blockrun_test.go`
+  `internal/initcmd/prepushhook.go`, `internal/hooks/levelcheck.go`, `internal/cli/secret_scan.go`
+  (`prePush`), `internal/packs/component_test.go` (`TestCoreLevelsTable`, en een rij voor de
+  workflow-owner), `internal/packs/core_test.go` (vastgepinde core-bestanden r. 91-93, 107),
+  `docs/site/data/packs.json` (core-workflows, vereist door `docs/site/test/packs.test.mjs:102-108`),
+  `pack/SOURCES.toml`, de spec (5.8)
+- Test: `internal/packs/component_test.go`, het testbestand van `reconcilePrePush`,
+  `internal/hooks/levelcheck_test.go`, `internal/cli/secret_scan_test.go` (of het bestaande
+  testbestand van `prePush`)
 
 **Interfaces:**
-- Consumes: `lighthouse vuln-scan pre-push` (taak 7).
-- Produces: component `vuln-scan` (eigenaar van `workflows/vuln-scan.yml`, taak 9); het blok
-  roept beide subcommando's aan.
+- Consumes: `OSVScannerVersion` (taak 1), `vuln-scan range … --accept-ref` (taak 7).
+- Produces: component `vuln-scan`, eigenaar van `workflows/vuln-scan.yml`.
+
+De workflow: `on: pull_request, push`, `permissions: contents: read`; `actions/checkout` gepind
+zoals in `secret-scan.yml`, `actions/setup-go` gepind zoals in `unblock-dependents.yml:67`;
+`fetch-depth: 0`, `persist-credentials: false`. Stappen: osv-scanner installeren (`VERSION`,
+`SHA256` van het linux-amd64-binary uit taak 0, `sha256sum -c`), de lighthouse-binary ophalen zoals
+`unblock-dependents.yml` (r. 85–115: `gh release download`, of `go build` bij versie `dev`), dan
+`lighthouse vuln-scan range "$BASE" "$HEAD" --accept-ref "origin/$DEFAULT"`, alle waarden via
+`env`: bij `pull_request` `github.event.pull_request.base.sha` en `.head.sha`, bij `push`
+`github.event.before` en `github.sha`; `DEFAULT` = `github.event.repository.default_branch`. Nullen
+of een onbekende `before` lost de binary op (taak 7).
 
 - [ ] **Stap 1: Schrijf de falende tests**
 
 ```go
 func TestWorkflowWithOwnerHasThatComponent(t *testing.T) // fileComponent(".github/workflows/lighthouse-vuln-scan.yml") -> "vuln-scan"; zonder owner -> base
 // TestCoreLevelsTable: light vuln-scan == off; standard en strict noemen hem niet.
+func TestVulnScanWorkflowPinMatchesBinary(t *testing.T)          // VERSION in pack/core/workflows/vuln-scan.yml == OSVScannerVersion
+func TestVulnScanWorkflowPassesValuesThroughEnv(t *testing.T)    // geen ${{ ... }} in een run:-regel; --accept-ref staat in de run-regel
 func TestPrePushBlockInstalledWhenOnlyVulnScanOn(t *testing.T)   // secret-scan off, vuln-scan on -> blok staat er
 func TestPrePushBlockRemovedWhenBothOff(t *testing.T)
 func TestLevelCheckWarnsForVulnScanWithoutBlock(t *testing.T)    // "lighthouse: vuln-scan is on but .git/hooks/pre-push has no ... block — run lighthouse init --upgrade"
-func TestBlockRunsVulnScanAfterSecretScan(t *testing.T)          // stub-binary logt: eerst secret-scan, dan vuln-scan, beide met dezelfde ref-regels op stdin
-func TestBlockStopsOnVulnScanExit10(t *testing.T)
-func TestBlockCouldNotCheckOnOtherVulnScanExit(t *testing.T)     // exit 2 -> "pre-push: COULD NOT CHECK — ... vuln-scan ..."
+func TestSecretScanPrePushOffIsSilent(t *testing.T)              // components.toml secret-scan = "off", geen gitleaks op PATH -> exit 0, geen uitvoer
 ```
 
-- [ ] **Stap 2: Draai:** `go test ./internal/packs/ ./internal/initcmd/ ./internal/hooks/ ./internal/secretscan/ -run 'Workflow|CoreLevels|PrePushBlock|LevelCheck|Block' -v`. Verwacht: FAIL.
+- [ ] **Stap 2: Draai:** `go test ./internal/packs/ ./internal/packcontract/ ./internal/initcmd/ ./internal/hooks/ ./internal/cli/ -run 'Workflow|CoreLevels|PrePushBlock|LevelCheck|SecretScanPrePushOff' -v`. Verwacht: FAIL.
 - [ ] **Stap 3: Implementeer.**
   - `levels.toml`: `[owners] "workflows/vuln-scan.yml" = "vuln-scan"`, `[light.components] vuln-scan = "off"`.
   - `fileComponent`: een pad onder `WorkflowPrefix` met een `[owners]`-regel
     `workflows/<naam>.yml` krijgt die eigenaar; zonder regel blijft het base.
-  - Het blok: na de `secret-scan`-aanroep (en vóór `exec < "$_lh_refs"`) een tweede aanroep
-    `"$_lh_bin" vuln-scan pre-push "$@" < "$_lh_refs"`, met hetzelfde `case`. Elk subcommando
-    controleert zijn eigen component, dus het blok roept beide altijd aan. De markers blijven.
   - `secretScanSetup`/`reconcilePrePush`: het blok staat er als `secret-scan` *of* `vuln-scan` op
     `on` staat. Werk de stderr-regels niet om: ze blijven `secret-scan block …`.
+  - `prePush` in `internal/cli/secret_scan.go`: als eerste stap `levels.ReadInstalled` en exit 0
+    zonder uitvoer als `secret-scan` niet `on` is (spec 5.6: elk subcommando zet zijn eigen
+    component na).
   - `levelcheck.go`: dezelfde controle als voor `secret-scan`, ook voor `vuln-scan`; één regel per
     component dat aan staat zonder blok.
   - Spec 5.8: vervang de alinea over de basisunit door de afwijking uit de kop van dit plan.
-- [ ] **Stap 4: Draai** dezelfde test en `go test ./internal/packs/ ./internal/initcmd/ ./internal/levels/`. Verwacht: PASS.
-- [ ] **Stap 5: Commit** `feat(core): component vuln-scan in het pre-push-blok (#615)`.
+- [ ] **Stap 4: Draai** dezelfde test, `go test ./internal/packs/ ./internal/initcmd/ ./internal/levels/`
+  en `node --test docs/site/test/*.test.mjs`. Verwacht: PASS.
+- [ ] **Stap 5: Dogfood:** de init-regel uit de Global Constraints. Verwacht: de workflow
+  `.github/workflows/lighthouse-vuln-scan.yml` wordt geïnstalleerd en het `pre-push`-blok meldt
+  `secret-scan block unchanged`. Tweede run: `No changes.`
+- [ ] **Stap 6: Commit** `feat(core): component vuln-scan met workflow (#615)`.
 
-### Task 9: Workflow-sjabloon en de CI-check
+### Task 9: De CI-check in `lint check`
 
 **Files:**
-- Create: `pack/core/workflows/vuln-scan.yml`, `internal/vulnscan/cicheck.go`,
-  `internal/packcontract/workflowvulnscan_test.go`
-- Modify: `internal/cli/lint.go` (na `lintcheck.Run`), `pack/SOURCES.toml`
-- Test: `internal/vulnscan/cicheck_test.go`
+- Create: `internal/vulnscan/cicheck.go`
+- Modify: `internal/cli/lint.go` (na `lintcheck.Run`)
+- Test: `internal/vulnscan/cicheck_test.go`, `internal/cli/lint_test.go` (of het bestaande
+  testbestand van `lintRun`)
 
 **Interfaces:**
 - Consumes: `OSVScannerVersion`; `levels.ReadInstalled`.
-- Produces: `func CheckCI(root string) (findings []string, err error)` — leeg als `vuln-scan` uit
-  staat; anders een bevinding als `.github/workflows/lighthouse-vuln-scan.yml` ontbreekt of zijn
-  `VERSION` niet gelijk is aan `OSVScannerVersion`. `lint check` telt een bevinding als exit 1 en
-  een `err` als `COULD NOT CHECK` (exit 3), met de bestaande voorrang 1 boven 3 boven 0.
-
-De workflow: `on: pull_request, push`, `permissions: contents: read`, `actions/checkout` en
-`actions/setup-go` gepind op dezelfde SHA als in `secret-scan.yml`, `fetch-depth: 0`,
-`persist-credentials: false`. Stappen: osv-scanner installeren (`VERSION`, `SHA256` van het
-linux-amd64-binary, `sha256sum -c`), de lighthouse-binary ophalen zoals
-`unblock-dependents.yml` (r. 85–110: `gh release download`, of `go build` bij versie `dev`), dan
-`lighthouse vuln-scan range "$BASE" "$HEAD"` met `BASE`/`HEAD` via `env`: bij `pull_request`
-`github.event.pull_request.base.sha` en `github.event.pull_request.head.sha`, bij `push`
-`github.event.before` (alle nullen: de default branch) en `github.sha`.
+- Produces: `func CheckCI(root, forgeKind string) (findings []string, err error)` — leeg als
+  `vuln-scan` uit staat of `forgeKind == "gitlab"` (`init` installeert daar geen workflows,
+  `internal/initcmd/workflows.go:15-29`); anders een bevinding als
+  `.github/workflows/lighthouse-vuln-scan.yml` ontbreekt of zijn `VERSION` niet gelijk is aan
+  `OSVScannerVersion`. `lintRun` geeft zijn `forgeKind` door. `lint check` telt een bevinding als
+  exit 1 en een `err` als `COULD NOT CHECK` (exit 3), met de bestaande voorrang 1 boven 3 boven 0.
 
 - [ ] **Stap 1: Schrijf de falende tests**
 
 ```go
-func TestVulnScanWorkflowPinMatchesBinary(t *testing.T)   // VERSION in pack/core/workflows/vuln-scan.yml == OSVScannerVersion
-func TestVulnScanWorkflowPassesValuesThroughEnv(t *testing.T) // geen ${{ ... }} in een run:-regel
 func TestCheckCIOffIsEmpty(t *testing.T)
+func TestCheckCIGitLabIsEmpty(t *testing.T)
 func TestCheckCIMissingWorkflow(t *testing.T)
 func TestCheckCIVersionMismatch(t *testing.T)
-func TestLintCheckReportsMissingVulnScanWorkflow(t *testing.T) // via lintRun: exit 1
+func TestLintCheckReportsMissingVulnScanWorkflow(t *testing.T) // via lintRun op een temp-repo: exit 1
 ```
 
-- [ ] **Stap 2: Draai:** `go test ./internal/vulnscan/ ./internal/packcontract/ ./internal/cli/ -run 'VulnScanWorkflow|CheckCI|LintCheckReports' -v`. Verwacht: FAIL.
-- [ ] **Stap 3: Implementeer.** Haal de SHA256 van het release-asset uit de checksums-file van de
-  release van taak 1. Voeg het sjabloon toe aan `pack/SOURCES.toml`.
-- [ ] **Stap 4: Draai** dezelfde test en `go run ./cmd/lighthouse lint check`. Verwacht: PASS;
-  `lint check` geeft nog een bevinding tot taak 11 de workflow installeert, en dat is de bedoeling.
-- [ ] **Stap 5: Commit** `feat(core): workflow vuln-scan en de CI-check in lint check (#615)`.
+- [ ] **Stap 2: Draai:** `go test ./internal/vulnscan/ ./internal/cli/ -run 'CheckCI|LintCheckReports' -v`. Verwacht: FAIL.
+- [ ] **Stap 3: Implementeer.**
+- [ ] **Stap 4: Draai** dezelfde test, `go test ./internal/cli/ -run TestLighthouseItselfIsWired`
+  en `go run ./cmd/lighthouse lint check`. Verwacht: PASS en exit 0 (taak 8 installeerde de
+  workflow al).
+- [ ] **Stap 5: Commit** `feat(lint): lint check bewijst dat vuln-scan in CI draait (#615)`.
 
 ### Task 10: Canary per blokkerende reden
 
 **Files:**
-- Create: `internal/vulnscan/canary_test.go`
+- Create: `internal/canary/vulnscan_test.go` (`//go:build canary`, zoals `go_test.go`; spec 5.9)
 
 **Interfaces:**
-- Consumes: `Reasons` (taak 6), `Run` (taak 7).
+- Consumes: `vulnscan.Reasons` (taak 6), `vulnscan.Run` (taak 7).
 
 - [ ] **Stap 1: Schrijf de test.** Eén tabel `canaries map[string]func(t *testing.T) (exit int, stderr string)`
   met een geval per reden uit `Reasons`. Per geval moet `exit == 10` en moet stderr
@@ -472,7 +536,7 @@ func TestEveryReasonHasACanary(t *testing.T)  // keys(canaries) == Reasons, in b
 func TestCanaries(t *testing.T)               // draait elk geval
 ```
 
-- [ ] **Stap 2: Draai:** `go test ./internal/vulnscan/ -run 'Canar' -v`. Verwacht: PASS als taak
+- [ ] **Stap 2: Draai:** `go test -tags canary ./internal/canary/ -run 'Canar' -v`. Verwacht: PASS als taak
   6–7 elke reden al taggen; anders FAIL op de ontbrekende tag. Herstel dan de melding, niet de test.
 - [ ] **Stap 3: Mutatiecontrole.** Haal tijdelijk één reden uit de `Reasons`-lijst: de test moet
   rood worden. Zet hem terug.
@@ -483,18 +547,56 @@ func TestCanaries(t *testing.T)               // draait elk geval
 **Files:**
 - Create: `docs/vuln-scan.md`, `changelog.d/<volgnummer>-vuln-scan.md` (vorm van de bestaande fragmenten)
 - Modify: `docs/levels.md`, `docs/architecture/packs.md`, `docs/lint-check.md`,
-  `docs/secret-scan.md` (één zin: het blok roept nu ook `vuln-scan` aan), `e2e/dogfood_test.go`
-  (de workflow is geregistreerd), de geïnstalleerde kopie (`.github/workflows/lighthouse-vuln-scan.yml`,
-  `.lighthouse/manifest.toml`, `.lighthouse/scripts/secret-scan-block.sh`, …)
+  `e2e/dogfood_test.go` (de workflow is geregistreerd)
 
 - [ ] **Stap 1: Schrijf `docs/vuln-scan.md`** (Nederlands, naar `docs/secret-scan.md`): het blok,
   het subcommando en zijn volgorde, de scope en `[vuln_scan]`, de acceptlijst met het voorbeeld uit
   spec 5.5, de stand, de pin en hoe je hem ophoogt (constante + workflow in één PR), de workflow.
-- [ ] **Stap 2: Dogfood:** `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null`, dan nogmaals. Verwacht bij de tweede: `No changes.`
-- [ ] **Stap 3: Echte scan op lighthouse zelf** (met de gepinde osv-scanner op `PATH`):
-  `go run ./cmd/lighthouse vuln-scan range origin/main HEAD`. Verwacht: exit 0, een meetregel. Een
-  exit 10 op een advisory dat al op `origin/main` stond, is een bug in `Compare`.
-- [ ] **Stap 4: Volledige verificatie:** `go test -race ./...`, `lighthouse imports check`,
-  `go run ./cmd/lighthouse lint check` (nu groen), `go test -tags canary ./internal/canary/`.
-  Verwacht: alles PASS.
-- [ ] **Stap 5: Commit** `docs(vuln-scan): documentatie, changelog en dogfood (#615)`.
+- [ ] **Stap 2: Echte scan met de gepinde osv-scanner (taak 0).** Bouw in een temp-repo
+  (scratchpad) een `main` met een schone `go.mod` en een `package-lock.json` met een kwetsbaar
+  pakket (bestaande schuld), en een branch die in `go.mod` een kwetsbare module toevoegt
+  (bijvoorbeeld `golang.org/x/text v0.3.0`) en een tweede, schone `package-lock.json`. Draai daar
+  `go run <worktree>/cmd/lighthouse vuln-scan range main <branch> --accept-ref main`. Verwacht:
+  exit 10, precies één `new-advisory`-regel (de Go-module), een meetregel met `1 existing`, en geen
+  `lockfile-unread`. Leg die repo-opbouw vast als e2e-test `e2e/vulnscan_test.go`
+  (`//go:build e2e`) die overslaat zonder osv-scanner op `PATH` of zonder netwerk.
+- [ ] **Stap 3: Volledige verificatie:** `go test -race ./...`, `lighthouse imports check`,
+  `go run ./cmd/lighthouse lint check`, `go run ./cmd/lighthouse architecture check`,
+  `go test -tags canary ./internal/canary/`, `go test -tags e2e ./e2e/`,
+  `node --test docs/site/test/*.test.mjs`. Verwacht: alles PASS.
+- [ ] **Stap 4: Commit** `docs(vuln-scan): documentatie, changelog en echte scan (#615)`.
+
+### Task 12: Het `pre-push`-blok roept `vuln-scan` aan — als laatste
+
+Dit is de enige taak die het gedeelde blok in `.git/hooks/pre-push` verandert. Doe hem pas als
+taak 0–11 groen zijn, vlak vóór de push.
+
+**Files:**
+- Modify: `pack/core/scripts/secret-scan-block.sh`, `docs/secret-scan.md` (één zin: het blok roept
+  ook `vuln-scan` aan), de geïnstalleerde kopie (`.lighthouse/scripts/secret-scan-block.sh`,
+  `.lighthouse/manifest.toml`)
+- Test: `internal/secretscan/blockrun_test.go`
+
+- [ ] **Stap 1: Schrijf de falende tests**
+
+```go
+func TestBlockRunsVulnScanAfterSecretScan(t *testing.T)      // stub-binary logt: eerst secret-scan, dan vuln-scan, beide met dezelfde ref-regels op stdin
+func TestBlockStopsOnVulnScanExit10(t *testing.T)
+func TestBlockCouldNotCheckOnOtherVulnScanExit(t *testing.T) // exit 2 -> "pre-push: COULD NOT CHECK — ... vuln-scan ..."
+```
+
+- [ ] **Stap 2: Draai:** `go test ./internal/secretscan/ -run Block -v`. Verwacht: FAIL.
+- [ ] **Stap 3: Implementeer:** na de `secret-scan`-aanroep (en vóór `exec < "$_lh_refs"`) een
+  tweede aanroep `"$_lh_bin" vuln-scan pre-push "$@" < "$_lh_refs"`, met hetzelfde `case`; de
+  melding bij een andere exit noemt `vuln-scan`. De markers blijven.
+- [ ] **Stap 4: Draai** dezelfde test. Verwacht: PASS.
+- [ ] **Stap 5: Binary van de worktree:** `go build -o .lighthouse/bin/lighthouse ./cmd/lighthouse && git rev-parse HEAD > .lighthouse/bin/stamp`
+  in de worktree, zodat het blok bij de push deze binary kiest.
+- [ ] **Stap 6: Dogfood:** de init-regel uit de Global Constraints, tweemaal. Verwacht: eerst
+  `secret-scan block installed`, dan `No changes.`
+- [ ] **Stap 7: Meld aan de operator (Engels of Nederlands, één alinea):** vanaf nu roept het
+  gedeelde `pre-push`-blok `vuln-scan` aan. Een push vanuit een andere worktree of de main checkout
+  waarvan de binary `vuln-scan` niet kent, eindigt in `COULD NOT CHECK` tot deze PR gemerged is en
+  die checkout opnieuw bouwt (of `lighthouse` op `PATH` bijwerkt).
+- [ ] **Stap 8: Commit** `feat(core): pre-push-blok roept vuln-scan aan (#615)`; bouw daarna de
+  binary opnieuw en zet de stamp op de nieuwe HEAD (stap 5) vóór de push.
