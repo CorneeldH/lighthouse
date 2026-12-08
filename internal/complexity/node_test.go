@@ -3,6 +3,7 @@ package complexity
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -21,19 +22,17 @@ func fixture(t *testing.T) []byte {
 
 func TestParseESLintRootDotAndSubdir(t *testing.T) {
 	data := []byte(`[{"filePath":"/repo/src/a.ts","messages":[{"ruleId":"complexity","message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":3}]}]`)
-	for _, dir := range []string{".", "web"} {
-		got, err := ParseESLint("/repo", dir, data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 1 || got[0].File != "src/a.ts" || got[0].Line != 3 || got[0].Lang != LangNode {
-			t.Errorf("dir %q: got %+v", dir, got)
-		}
+	got, err := ParseESLint("/repo", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].File != "src/a.ts" || got[0].Line != 3 || got[0].Lang != LangNode {
+		t.Errorf("got %+v", got)
 	}
 }
 
 func TestParseESLintReadsBothRules(t *testing.T) {
-	got, err := ParseESLint("/repo", "web", fixture(t))
+	got, err := ParseESLint("/repo", fixture(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +120,33 @@ type execCall struct {
 }
 
 func fakeEnv(root string, calls *[]execCall, out []byte, code int) Env {
-	return Env{Root: root, Exec: func(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
+	return Env{Root: root, LookPath: npxFound, Exec: func(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
 		*calls = append(*calls, execCall{dir, argv})
 		return out, nil, code, nil
 	}}
+}
+
+// npxFound is a LookPath that finds every tool, so a test does not depend on a real npx on the host.
+func npxFound(name string) (string, error) { return "/usr/bin/" + name, nil }
+
+// TestMeasureNodeNpxMissing fails without the LookPath check for npx in MeasureNode: eslint is
+// then run anyway instead of ending as one unchecked Node root that names npx and PATH.
+func TestMeasureNodeNpxMissing(t *testing.T) {
+	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
+	var calls []execCall
+	env := fakeEnv(root, &calls, nil, 0)
+	env.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	scores, unchecked, err := MeasureNode(".", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scores) != 0 || len(calls) != 0 {
+		t.Errorf("scores %v, calls %v; want neither", scores, calls)
+	}
+	if len(unchecked) != 1 || unchecked[0].Lang != LangNode ||
+		!strings.Contains(unchecked[0].Reason, "npx") || !strings.Contains(unchecked[0].Reason, "PATH") {
+		t.Errorf("unchecked = %+v; want one Node entry naming npx and PATH", unchecked)
+	}
 }
 
 func TestMeasureNodeWithoutNodeModules(t *testing.T) {
@@ -193,7 +215,7 @@ func TestMeasureNodeArgv(t *testing.T) {
 
 func TestMeasureNodeEslintFailure(t *testing.T) {
 	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
-	env := Env{Root: root, Exec: func(string, []string, []string) ([]byte, []byte, int, error) {
+	env := Env{Root: root, LookPath: npxFound, Exec: func(string, []string, []string) ([]byte, []byte, int, error) {
 		return nil, []byte("Oops config\nmore"), 2, nil
 	}}
 	_, unchecked, err := MeasureNode(".", env)

@@ -33,6 +33,9 @@ func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error) {
 		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
 			"eslint is not installed in %s; run npm ci there", dir)}}, nil
 	}
+	if _, err := env.LookPath("npx"); err != nil {
+		return nil, []UncheckedError{{Lang: LangNode, Reason: "npx is not on PATH; install Node.js"}}, nil
+	}
 	argv := []string{"npx", "--no-install", "eslint", "--no-inline-config"}
 	var unchecked []UncheckedError
 	if sonarjsPinned(projectDir) {
@@ -100,11 +103,11 @@ type eslintMessage struct {
 	Line    int    `json:"line"`
 }
 
-// ParseESLint reads eslint's JSON output for the project in dir. root is absolute; the absolute
+// ParseESLint reads eslint's JSON output. root is absolute; the absolute
 // filePath of eslint becomes relative to it, slash-separated. A cognitive message carries no
 // function name: it takes the name of the cyclomatic message on the same line of the same file,
 // else <anonymous>@<line>.
-func ParseESLint(root, dir string, data []byte) ([]Score, error) {
+func ParseESLint(root string, data []byte) ([]Score, error) {
 	scores, _, err := parseESLint(root, data)
 	return scores, err
 }
