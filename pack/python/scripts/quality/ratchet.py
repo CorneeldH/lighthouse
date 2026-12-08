@@ -45,6 +45,7 @@ from quality.baseline import (
     ZERO_RULES,
     Baseline,
     BaselineError,
+    Exclusion,
     load,
 )
 from quality.gitenv import suite_env
@@ -55,6 +56,10 @@ ALL_RULES: tuple[str, ...] = ZERO_RULES + COUNTED_RULES
 # of imported — cmd_nightly imports prcov_issues only inside itself,
 # so the other subcommands do not load that module.
 Gh = Callable[[Sequence[str], Mapping[str, str] | None, str | None], str]
+
+# Returns the state of one forge issue ("open" or "closed"); raises RuntimeError
+# with a reason when it cannot be read.
+IssueLookup = Callable[[int], str]
 
 # How many locations go in the message per rule. Printing all 64 C901 locations
 # makes the message unreadable; the first handful shows the way.
@@ -588,8 +593,70 @@ def judge_total(baseline: Baseline, total_pct: float) -> list[str]:
     ]
 
 
-def cmd_coverage(root: Path, base_ref: str, report_arg: str | None) -> int:
+def lookup_issue_state(issue: int) -> str:
+    """The real lookup: `lighthouse forge issue view <nr> --field state`."""
+    argv = ["lighthouse", "forge", "issue", "view", str(issue), "--field", "state"]
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, timeout=60, check=False
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("timed out after 60 s") from exc
+    except FileNotFoundError as exc:
+        raise RuntimeError("`lighthouse` is not on PATH") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or "").strip()
+        raise RuntimeError(f"exit {proc.returncode}: {detail}" if detail else f"exit {proc.returncode}")
+    return proc.stdout
+
+
+def check_exclusion_issues(
+    exclusions: Sequence[Exclusion], lookup: IssueLookup
+) -> list[str]:
+    """One failure line per exclusion whose debt issue is not provably open.
+
+    Fails closed: anything but `open` (closed, unknown value, unreadable) is red.
+    One lookup per unique issue number.
+    """
+    states: dict[int, str | RuntimeError] = {}
+    failures: list[str] = []
+    for exclusion in exclusions:
+        if exclusion.issue not in states:
+            try:
+                states[exclusion.issue] = lookup(exclusion.issue).strip().lower()
+            except RuntimeError as exc:
+                states[exclusion.issue] = exc
+        state = states[exclusion.issue]
+        if isinstance(state, RuntimeError):
+            failures.append(
+                f"coverage.exclude: {exclusion.path}: #{exclusion.issue} is unreadable: {state}"
+            )
+        elif state == "closed":
+            failures.append(
+                f"coverage.exclude: {exclusion.path} points to #{exclusion.issue}, "
+                "which is closed — the debt is repaid or forgotten: remove the "
+                "exclusion or open a new issue"
+            )
+        elif state != "open":
+            failures.append(
+                f"coverage.exclude: {exclusion.path}: #{exclusion.issue} is unreadable: "
+                f"unknown state {state!r}"
+            )
+    return failures
+
+
+def cmd_coverage(
+    root: Path,
+    base_ref: str,
+    report_arg: str | None,
+    lookup: IssueLookup = lookup_issue_state,
+) -> int:
     baseline = load(root / BASELINE_NAME, root)
+    issue_failures = check_exclusion_issues(baseline.exclude, lookup)
+    if issue_failures:
+        for line in issue_failures:
+            print(f"ratchet: {line}", file=sys.stderr)
+        return 1
     merge_base = _merge_base(root, base_ref)
     added = diffcov.added_lines(
         _git(
@@ -749,6 +816,7 @@ def cmd_nightly(
     min_diff_pct: int | None,
     dry_run: bool,
     gh: Gh | None = None,
+    lookup: IssueLookup = lookup_issue_state,
 ) -> int:
     """Nightly arm: diff coverage per PR since the watermark, plus the global
     coverage floor on the same report.
@@ -765,6 +833,9 @@ def cmd_nightly(
 
     baseline = load(root / BASELINE_NAME, root)
     threshold = baseline.min_diff_pct if min_diff_pct is None else min_diff_pct
+    issue_failures = check_exclusion_issues(baseline.exclude, lookup)
+    for line in issue_failures:
+        print(f"ratchet: {line}", file=sys.stderr)
 
     report_path = Path(report)
     if not report_path.is_absolute():
@@ -843,7 +914,7 @@ def cmd_nightly(
     for line in floor_failures:
         print(f"ratchet: {line}", file=sys.stderr)
 
-    return 1 if step5_failed or floor_failures else 0
+    return 1 if step5_failed or floor_failures or issue_failures else 0
 
 
 def _fit_width(measured: int, width: int) -> str:

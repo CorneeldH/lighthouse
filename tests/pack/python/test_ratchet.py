@@ -1663,3 +1663,159 @@ def test_output_is_english(name):
     for word in (" de ", " het ", " een ", " geen ", " niet ", " zou ", " ontbreekt", " onleesbaar"):
         hits = [t for t in strings if word in f" {t} "]
         assert not hits, (word, hits[:3])
+
+
+# --- the live debt check (#387) ------------------------------------------------
+
+
+class _FakeLookup:
+    """A fake `IssueLookup`: counts calls and answers per issue number."""
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.calls: list[int] = []
+
+    def __call__(self, issue: int) -> str:
+        self.calls.append(issue)
+        answer = self.answers[issue]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+def _exclusions(*pairs):
+    return [bl.Exclusion(path, issue) for path, issue in pairs]
+
+
+def test_check_open_issue_is_fine():
+    lookup = _FakeLookup({644: "open"})
+    assert ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup) == []
+
+
+def test_check_closed_issue_fails():
+    lookup = _FakeLookup({644: "closed"})
+    lines = ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup)
+    assert len(lines) == 1
+    assert "src/generated/" in lines[0]
+    assert "#644" in lines[0]
+    assert "closed" in lines[0]
+
+
+def test_check_unreadable_issue_fails():
+    lookup = _FakeLookup({644: RuntimeError("exit 1: not found")})
+    lines = ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup)
+    assert len(lines) == 1
+    assert "#644 is unreadable" in lines[0]
+    assert "exit 1: not found" in lines[0]
+
+
+def test_check_no_exclusions_makes_no_call():
+    lookup = _FakeLookup({})
+    assert ratchet.check_exclusion_issues([], lookup) == []
+    assert lookup.calls == []
+
+
+@pytest.mark.parametrize("answer", ["open\n", "OPEN", " Open "])
+def test_check_accepts_open_after_strip_and_lower(answer):
+    lookup = _FakeLookup({644: answer})
+    assert ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup) == []
+
+
+@pytest.mark.parametrize("answer", ["opened", ""])
+def test_check_unknown_value_fails_closed(answer):
+    lookup = _FakeLookup({644: answer})
+    assert len(ratchet.check_exclusion_issues(_exclusions(("src/generated/", 644)), lookup)) == 1
+
+
+def test_check_looks_up_each_issue_once_but_reports_per_exclusion():
+    lookup = _FakeLookup({644: "closed"})
+    lines = ratchet.check_exclusion_issues(
+        _exclusions(("src/a/", 644), ("src/b/", 644)), lookup
+    )
+    assert lookup.calls == [644]
+    assert len(lines) == 2
+    assert "src/a/" in lines[0]
+    assert "src/b/" in lines[1]
+
+
+def _fake_run(monkeypatch, result):
+    seen: dict = {}
+
+    def run(argv, **kwargs):
+        seen["argv"] = argv
+        seen["kwargs"] = kwargs
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    monkeypatch.setattr(ratchet.subprocess, "run", run)
+    return seen
+
+
+def test_lookup_issue_state_runs_the_forge_command(monkeypatch):
+    seen = _fake_run(
+        monkeypatch, subprocess.CompletedProcess([], 0, stdout="open\n", stderr="")
+    )
+    assert ratchet.lookup_issue_state(644) == "open\n"
+    assert seen["argv"] == [
+        "lighthouse", "forge", "issue", "view", "644", "--field", "state",
+    ]
+    assert seen["kwargs"]["timeout"] == 60
+
+
+def test_lookup_issue_state_nonzero_exit_is_an_error(monkeypatch):
+    _fake_run(
+        monkeypatch, subprocess.CompletedProcess([], 1, stdout="", stderr="not found")
+    )
+    with pytest.raises(RuntimeError, match="not found"):
+        ratchet.lookup_issue_state(644)
+
+
+def test_lookup_issue_state_missing_binary_is_an_error(monkeypatch):
+    _fake_run(monkeypatch, FileNotFoundError("lighthouse"))
+    with pytest.raises(RuntimeError):
+        ratchet.lookup_issue_state(644)
+
+
+def test_lookup_issue_state_timeout_is_an_error(monkeypatch):
+    _fake_run(monkeypatch, subprocess.TimeoutExpired(["lighthouse"], 60))
+    with pytest.raises(RuntimeError, match="60"):
+        ratchet.lookup_issue_state(644)
+
+
+def _repo_with_exclusion(tmp_path: Path) -> Path:
+    (tmp_path / "src" / "generated").mkdir(parents=True)
+    write(tmp_path, GOOD)
+    return tmp_path
+
+
+def test_cmd_coverage_red_on_closed_issue_before_measuring(tmp_path, monkeypatch, capsys):
+    root = _repo_with_exclusion(tmp_path)
+
+    def boom(*_args):
+        raise AssertionError("must not measure")
+
+    monkeypatch.setattr(ratchet, "_acquire_report", boom)
+    monkeypatch.setattr(ratchet, "_merge_base", boom)
+    rc = ratchet.cmd_coverage(
+        root, "origin/main", None, lookup=_FakeLookup({644: "closed"})
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "ratchet: coverage.exclude: src/generated/ points to #644, which is closed" in err
+
+
+def test_cmd_coverage_without_exclusions_needs_no_lookup(tmp_path, monkeypatch):
+    root = _repo_with_baseline(tmp_path, 0)
+
+    class Stop(Exception):
+        pass
+
+    def stop(*_args):
+        raise Stop
+
+    monkeypatch.setattr(ratchet, "_merge_base", stop)
+    lookup = _FakeLookup({})
+    with pytest.raises(Stop):
+        ratchet.cmd_coverage(root, "origin/main", None, lookup=lookup)
+    assert lookup.calls == []
