@@ -188,6 +188,12 @@ path = "pack/core/skills/architecture-scan/SKILL.md"
 new = true
 
 [[file]]
+# Derived from garrytan/gstack (MIT, © 2026 Garry Tan), cso/sections/audit-phases.md and cso/SKILL.md,
+# through paia-security-sweep of personal_ai_agent (paia #754); the upstream pin is in the front matter.
+path = "pack/core/skills/security-sweep/SKILL.md"
+new = true
+
+[[file]]
 path = "pack/core/skills/audit-worktrees/SKILL.md"
 new = true
 

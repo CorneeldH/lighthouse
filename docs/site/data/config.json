@@ -144,6 +144,7 @@
                 "pack/core/skills/fix-pr",
                 "pack/core/skills/forge",
                 "pack/core/skills/route-issue",
+                "pack/core/skills/security-sweep",
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-issue",
                 "pack/core/skills/write-pr"
@@ -182,6 +183,7 @@
                 "pack/core/skills/fix-pr",
                 "pack/core/skills/forge",
                 "pack/core/skills/route-issue",
+                "pack/core/skills/security-sweep",
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-pr",
                 "pack/python/scripts/quality/prcov_issues.py"
