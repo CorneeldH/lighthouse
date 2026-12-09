@@ -523,3 +523,17 @@ func TestRangeComponentOffOnlyInPushStillBlocks(t *testing.T) {
 		t.Errorf("exit %d, stderr:\n%s\nwant 10: an off in the PR itself does not count", code, errOut)
 	}
 }
+
+// Classification: a silent-pass fix; the surface is stderr. It fails when a CI run without a usable
+// before (a force-push to main, the first push of main) falls back to the accept ref, which is the
+// pushed tip itself: the range is then empty and the run exits 0 without a scan or a word.
+func TestRangeForcePushToDefaultBranchMeasures(t *testing.T) {
+	repo := vsRepo(t)
+	head := vsCommit(t, repo, map[string]string{"go.mod": vsVuln("p v1 GO-1")})
+
+	code, errOut := runVuln(t, vsScanner(t), "", "range", zeroSHA, head, "--accept-ref", "main")
+
+	if code != 0 || !strings.Contains(errOut, "vuln-scan: 1 existing advisory(ies) not blocking") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 0 and the measurement", code, errOut)
+	}
+}

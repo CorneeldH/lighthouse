@@ -194,8 +194,17 @@ func vulnRange(ctx context.Context, deps vulnscan.Deps, base, head, acceptRef st
 	if defaultBase == tip {
 		defaultBase = ""
 	}
-	rg := vsRange(tip, vsBase(toplevel, tip, base, acceptRef), defaultBase)
+	rg := vsRange(tip, vsCIBase(toplevel, tip, base, acceptRef), defaultBase)
 	return vulnscan.Run(ctx, deps, toplevel, []vulnscan.Range{rg}, acceptRef, vsToday(), "vuln-scan", errOut), nil
+}
+
+// vsCIBase is the base of a CI run. When before is no commit and the fallback to acceptRef gives the pushed tip
+// itself (a force-push to the default branch, its first push), there is no base: the run measures, never skips.
+func vsCIBase(toplevel, tip, before, acceptRef string) string {
+	if b := vsBase(toplevel, tip, before, acceptRef); b != tip {
+		return b
+	}
+	return ""
 }
 
 // vsBase is the merge-base of head with the first of candidates that is a local commit sharing history with head;
