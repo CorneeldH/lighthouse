@@ -5,16 +5,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 	"github.com/CorneeldH/lighthouse/internal/usage"
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 // cli-output change; the regression surface is the stdout/stderr line and the exit code.
@@ -233,5 +238,70 @@ func TestUsageReportCommandHasNoArgs(t *testing.T) {
 	var errOut bytes.Buffer
 	if code := execute(root, &errOut); code != 1 {
 		t.Errorf("exit code = %d, want 1; stderr %q", code, errOut.String())
+	}
+}
+
+// TestUsageReportEqualsAPIUsage pins the parity of `usage report` with GET /api/usage:
+// both are built from one Reporter and must decode to the same usage.Report.
+func TestUsageReportEqualsAPIUsage(t *testing.T) {
+	now := time.Date(2026, 9, 6, 10, 0, 0, 0, time.UTC)
+	reset := time.Date(2026, 9, 6, 12, 30, 0, 0, time.UTC)
+	withCache := func(t *testing.T) string {
+		path := filepath.Join(t.TempDir(), "usage-window.json")
+		w := usage.Windows{
+			Session: usage.Window{Pct: 99, Reset: reset},
+			Week:    usage.Window{Pct: 48, Reset: reset.Add(96 * time.Hour)},
+		}
+		if err := usage.WriteState(path, usage.NewState(w, now.Add(-time.Minute), time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	codex := func(context.Context) (usage.CodexState, error) {
+		return usage.CodexState{
+			Source:      "app-server",
+			GeneratedAt: "2026-09-06T09:59:30Z",
+			AgeS:        30,
+			Session:     usage.CodexWindow{Pct: 12, ResetAt: "2026-09-06T14:00:00Z"},
+			Week:        usage.CodexWindow{Pct: 34, ResetAt: "2026-09-10T10:00:00Z"},
+		}, nil
+	}
+	cases := []struct {
+		name  string
+		cache func(t *testing.T) string
+	}{
+		{"measured", withCache},
+		{"not measurable", func(*testing.T) string { return "" }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rep := &usage.Reporter{Cache: c.cache(t), ReadCodex: codex, Now: func() time.Time { return now }, Loc: time.UTC}
+
+			h := server.New(web.FS(), server.Deps{Report: rep.Report})
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.URL.Path = "/api/usage"
+			req.Host = "127.0.0.1" // New refuses any other Host
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET /api/usage = %d, body %q", rec.Code, rec.Body.String())
+			}
+			var viaAPI usage.Report
+			if err := json.Unmarshal(rec.Body.Bytes(), &viaAPI); err != nil {
+				t.Fatalf("decode API body: %v", err)
+			}
+
+			var buf bytes.Buffer
+			if err := printReport(context.Background(), &buf, rep.Report); err != nil {
+				t.Fatal(err)
+			}
+			var viaCLI usage.Report
+			if err := json.Unmarshal(buf.Bytes(), &viaCLI); err != nil {
+				t.Fatalf("decode CLI output: %v", err)
+			}
+			if !reflect.DeepEqual(viaCLI, viaAPI) {
+				t.Errorf("usage report differs from /api/usage:\ncli %+v\napi %+v", viaCLI, viaAPI)
+			}
+		})
 	}
 }
