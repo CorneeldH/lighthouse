@@ -226,11 +226,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	}
 	_, _ = fmt.Fprintf(errOut, "lighthouse: listening on %s\n", ln.Addr())
 
-	rep := &usage.Reporter{ReadCodex: usage.ReadCodex, Now: time.Now}
-	if paths, err := usage.DefaultPaths(); err == nil {
-		rep.Cache = paths.Cache()
-		rep.Failure = paths.Failure()
-	}
+	rep := usage.DefaultReporter()
 	refreshCtx, cancelRefresh := context.WithCancel(ctx)
 	defer cancelRefresh()
 	read, _, stopped := startOverview(refreshCtx, repos, interval)

@@ -51,6 +51,18 @@ type Report struct {
 	Codex  CodexReport  `json:"codex"`
 }
 
+// DefaultReporter builds the Reporter for the real machine: the Claude cache and failure
+// files from DefaultPaths (empty when DefaultPaths fails), the real Codex reader and the
+// real clock. The server and the CLI both call it, so they report the same thing.
+func DefaultReporter() *Reporter {
+	r := &Reporter{ReadCodex: ReadCodex, Now: time.Now}
+	if paths, err := DefaultPaths(); err == nil {
+		r.Cache = paths.Cache()
+		r.Failure = paths.Failure()
+	}
+	return r
+}
+
 // Reporter combines the Claude cache and the Codex measurement. It writes nothing.
 type Reporter struct {
 	Cache     string         // Claude cache path; "" counts as no cache
