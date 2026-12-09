@@ -17,3 +17,6 @@ pack/core/workflows/unblock-dependents.yml:              --repo CorneeldH/lighth
 # The repository the complexity workflows download the lighthouse binary from (#762).
 pack/go/workflows/go-complexity.yml:              --repo CorneeldH/lighthouse \
 pack/node/workflows/node-complexity.yml:              --repo CorneeldH/lighthouse \
+
+# The repository the vuln-scan workflow downloads the lighthouse binary from (#615).
+pack/core/workflows/vuln-scan.yml:              --repo CorneeldH/lighthouse \
