@@ -68,7 +68,7 @@
 - [ ] **Stap 1: faalende tests.**
   - `TestPrintReportWritesJSON`: een `report`-functie die een vast `usage.Report` geeft (Claude `not_measurable`, Codex gevuld); decodeer de uitvoer naar `usage.Report` en verwacht gelijkheid met de invoer; fout is `nil`.
   - `TestPrintReportNotMeasurableExitsZero`: rapport met beide bronnen `not_measurable` geeft `nil`, niet `errSilent`.
-  - `TestUsageReportCommandHasNoArgs`: root met alleen `newUsageCommand()`, `SetArgs("report", "extra")` geeft een gebruiksfout (exit 2, zoals de andere commando's met `cobra.NoArgs`; kijk in `scheduled_test.go:57-85` voor het patroon).
+  - `TestUsageReportCommandHasNoArgs`: root met alleen `newUsageCommand()`, `SetArgs("report", "extra")` geeft een fout met exit 1: een kale `cobra.NoArgs` geeft in `execute` (`internal/cli/root.go`) code 1, net als `usage codex` en `usage alarm` (exit 2 komt alleen van een `usageErr`-wrapper en krijgt `report` bewust niet).
 - [ ] **Stap 2:** `go test ./internal/cli/ -run 'PrintReport|UsageReport'` — verwacht: FAIL.
 - [ ] **Stap 3:** implementeer `printReport` en voeg het subcommando `report` toe (`Use: "report"`, `Short: "Print the Claude and Codex usage report as JSON"`, `Args: cobra.NoArgs`, `RunE` roept `printReport(cmd.Context(), cmd.OutOrStdout(), usage.DefaultReporter().Report)` aan; registreer het in `cmd.AddCommand`). Breid de `Long` van de groep uit met één zin: `report` prints what `GET /api/usage` returns, writes nothing and exits 0.
 - [ ] **Stap 4:** dezelfde `go test`-regel — verwacht: PASS; daarna `go test ./internal/cli/...`.
@@ -83,7 +83,7 @@
 **Interfaces:**
 - Consumeert: `printReport` (Taak 2); `server.New(web.FS(), server.Deps{Report: rep.Report, …})` zoals in `serve.go`; `Deps` heeft meer velden, kijk wat `server.New` minimaal nodig heeft (zie `internal/server/server_test.go` voor een minimale `Deps`).
 
-- [ ] **Stap 1: faalende test** `TestUsageReportEqualsAPIUsage`: bouw één `usage.Reporter` met vaste `Now`, een `Cache`-bestand in `t.TempDir()` (schrijf met `usage` het formaat dat `ReadState` leest; zie de bestaande tests van `Reporter`) en een vaste fake `ReadCodex`. Haal via `httptest` `GET /api/usage` op uit `server.New(…, Deps{Report: rep.Report})` en schrijf `printReport(ctx, &buf, rep.Report)`. Decodeer beide naar `usage.Report` en vergelijk met `reflect.DeepEqual`. Voeg een tweede paar toe met lege `Cache` (`not_measurable`).
+- [ ] **Stap 1: faalende test** `TestUsageReportEqualsAPIUsage`: bouw één `usage.Reporter` met vaste `Now`, een `Cache`-bestand in `t.TempDir()` (schrijf met `usage` het formaat dat `ReadState` leest; zie de bestaande tests van `Reporter`) en een vaste fake `ReadCodex`. Haal via `httptest` `GET /api/usage` op (zet `req.Host = "127.0.0.1"`: `server.New` weigert elke andere Host met 403, zie de `get`-helper in `internal/server/server_test.go`) uit `server.New(…, Deps{Report: rep.Report})` en schrijf `printReport(ctx, &buf, rep.Report)`. Decodeer beide naar `usage.Report` en vergelijk met `reflect.DeepEqual`. Voeg een tweede paar toe met lege `Cache` (`not_measurable`).
 - [ ] **Stap 2:** `go test ./internal/cli/ -run UsageReportEqualsAPIUsage` — verwacht: PASS als Taak 2 af is (de test legt de gelijkheid vast). Om de test te laten kloppen, breek tijdelijk `printReport` (bijvoorbeeld door `Codex` leeg te laten) en zie hem FAILen; herstel daarna.
 - [ ] **Stap 3:** verplaats in `api_parity_test.go` de regel `get-usage` uit `parityExceptions` naar `parityCommands` met het pad van het commando (kijk hoe de bestaande paden daar geschreven zijn, bijvoorbeeld `"usage report"`).
 - [ ] **Stap 4:** `go test ./internal/cli/ -run Parity` — verwacht: PASS. Controleer dat de uitzonderingenlijst `#770` niet meer noemt: `git grep -n '#770' internal/cli/api_parity_test.go` geeft geen treffer.
@@ -92,10 +92,10 @@
 ### Taak 4: documentatie en changelog
 
 **Bestanden:**
-- Wijzig: `docs/usage-venster.md` (sectie bij `## Codex` en de sectie `GET /api/usage`), `docs/architecture/usage.md:35`
+- Wijzig: `docs/usage-venster.md` (nieuwe sectie `## Rapport`, de lijst onder `## Commando's` en de sectie `## API`), `docs/architecture/usage.md:35`
 - Maak: `changelog.d/usage-report-json.md`
 
-- [ ] **Stap 1:** beschrijf in `docs/usage-venster.md` een sectie `## Rapport` (Nederlands): `lighthouse usage report` print het rapport van `GET /api/usage` als JSON (velden `claude` en `codex`, toestanden uit de bestaande sectie van het endpoint), leest vers van schijf zonder `serve`, meet Claude niet zelf (dat doen `refresh` en `tick`; zonder cache `not_measurable`), meet Codex bij elke aanroep, schrijft niets en geeft exit 0. Verwijs in de sectie van het endpoint naar het commando.
+- [ ] **Stap 1:** beschrijf in `docs/usage-venster.md` een sectie `## Rapport` (Nederlands): `lighthouse usage report` print het rapport van `GET /api/usage` als JSON (velden `claude` en `codex`, toestanden uit de bestaande sectie van het endpoint), leest vers van schijf zonder `serve`, meet Claude niet zelf (dat doen `refresh` en `tick`; zonder cache `not_measurable`), meet Codex bij elke aanroep, schrijft niets en geeft exit 0. Voeg het commando toe aan de lijst onder `## Commando's` en verwijs in `## API` naar het commando. Formuleer "schrijft niets" als: schrijft geen lighthouse-cache, alarm of bestand; Codex wordt gemeten via `codex app-server`, zoals bij `usage codex` (die bewaart zijn eigen staat in de Codex-home).
 - [ ] **Stap 2:** noem het commando in `docs/architecture/usage.md` bij de beschrijving van `lighthouse usage`, en controleer `docs/developer/areas/usage.md` op een lijst van commando's.
 - [ ] **Stap 3:** schrijf `changelog.d/usage-report-json.md` met front matter `type: added` en één regel (naar het voorbeeld van de andere fragmenten) over het nieuwe commando.
 - [ ] **Stap 4:** `.claude/hooks/lighthouse/run.sh md-link-check` is groen (de hook draait bij het schrijven); voer `[test_gate] command` en `lighthouse imports check` uit — verwacht: groen.
