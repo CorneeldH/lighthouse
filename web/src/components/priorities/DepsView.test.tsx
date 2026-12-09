@@ -255,10 +255,15 @@ describe('DepsView', () => {
     expect(node(`${A}#3`).getAttribute('data-dimmed')).toBe('false')
   })
 
-  it('opens the issue through a link to node.url', () => {
+  it('opens the issue at its newest comment', () => {
     view(CHAIN, [A])
     expect(node(`${A}#1`).tagName).toBe('A')
-    expect(node(`${A}#1`).getAttribute('href')).toBe('https://forge/1')
+    expect(node(`${A}#1`).getAttribute('href')).toBe('/api/latest-comment?repo=a%2Fx&issue=1')
+  })
+
+  it('gives a blocker in a repo that is not served no link', () => {
+    view([repo(A, [iss(2, [['a/z', 9]])])], [A])
+    expect(node('a/z#9').hasAttribute('href')).toBe(false)
   })
 
   it('on touch the first tap lights the chain, the second opens the issue', () => {

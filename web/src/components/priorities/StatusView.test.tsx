@@ -71,7 +71,7 @@ describe('StatusView', () => {
   it('links a card to its issue with a stripe in the milestone colour, grey without milestone', () => {
     view([repo(A, [iss(1, { milestone: M1 }), iss(2)])], { colors: new Map([['a/x#m1', 'rgb(1, 2, 3)']]) })
     const link = within(cardOf(1)).getByRole('link', { name: '1' })
-    expect(link.getAttribute('href')).toBe('https://forge/1')
+    expect(link.getAttribute('href')).toBe('/api/latest-comment?repo=a%2Fx&issue=1')
     expect(within(cardOf(1)).getByText('title-1')).toBeTruthy()
     expect(within(cardOf(1)).getByTestId('status-stripe').getAttribute('style')).toContain('rgb(1, 2, 3)')
     expect(within(cardOf(2)).getByTestId('status-stripe').getAttribute('style')).toContain(NO_MILESTONE_COLOR)

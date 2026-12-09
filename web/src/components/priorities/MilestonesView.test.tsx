@@ -144,7 +144,7 @@ describe('MilestonesView', () => {
     view([repo(A, [iss(7, 1)], [ms(1, 0, 1)])])
     const b = blocks(`${A}#m1`)[0]
     expect(b.tagName).toBe('A')
-    expect(b.getAttribute('href')).toBe('https://forge/7')
+    expect(b.getAttribute('href')).toBe('/api/latest-comment?repo=a%2Fx&issue=7')
     expect(b.getAttribute('target')).toBe('_blank')
   })
 
@@ -173,6 +173,7 @@ describe('MilestonesView', () => {
     const out = withOut.getByTestId('outside-col').querySelectorAll('[data-testid="outside"]')
     expect(out).toHaveLength(1)
     expect(out[0].textContent).toBe('1')
+    expect(out[0].getAttribute('href')).toBe('/api/latest-comment?repo=a%2Fx&issue=1')
     const own = within(row(`${A}#m2`)).getByTestId('swatch').style.background
     expect((out[0] as HTMLElement).style.border).toBe(`1.5px solid ${own}`)
     // The outside blocker is not drawn twice: the bar holds only the milestone's own issue.
