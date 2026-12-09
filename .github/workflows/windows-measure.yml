@@ -127,7 +127,9 @@ jobs:
             echo '### Slowest e2e tests'
             echo '| Test | Seconds |'
             echo '|---|---:|'
-            grep -E -- '^ *--- (PASS|FAIL): ' "$RUNNER_TEMP/e2e.txt" \
-              | sed -E 's/^ *--- (PASS|FAIL): ([^ ]+) \(([0-9.]+)s\)/\3 \2/' \
-              | sort -rn | head -25 | awk '{printf "| `%s` | %s |\n", $2, $1}'
+            # Only top-level tests (no leading spaces): a subtest time is inside its parent's.
+            # `|| true`: a build error leaves no lines, and that must not add a second red step.
+            { grep -E -- '^--- (PASS|FAIL): ' "$RUNNER_TEMP/e2e.txt" || true; } \
+              | sed -E 's/^--- (PASS|FAIL): ([^ ]+) \(([0-9.]+)s\)/\3 \2/' \
+              | sort -rn | awk 'NR <= 25 {printf "| `%s` | %s |\n", $2, $1}'
           } >> "$GITHUB_STEP_SUMMARY"
