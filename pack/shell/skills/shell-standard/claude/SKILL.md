@@ -158,6 +158,8 @@ and green on another.
   checkout, so an edit in a worktree would be checked against another branch.
 - **`die()` inside `$( )` kills the subshell, not the script.** `X="$(f)" || exit "$?"`,
   and then check that `X` is not empty.
+- **A path in a script can contain a space or a backslash.** Quote every expansion, also in an
+  allowlist comparison: `case "$path" in` and `[ "$a" = "$b" ]`.
 
 ## macOS: three GNU assumptions CI does not catch by construction
 

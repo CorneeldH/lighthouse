@@ -122,11 +122,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The name says it: TMPDIR and GOTMPDIR of the first go test step below (checkpointscan) point at a symlink whose path holds a space
+      # and a backslash, so a test that breaks on such a temp path fails here (spec 2026-12-06-vijandige-tmpdir-design, #651).
+      - name: hostile TMPDIR
+        run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
       # The go-test and go-e2e jobs have no gitleaks: here these tests run hard instead of
       # skipping. The block tests in e2e/ build the lighthouse of this checkout themselves and
       # install the block with its `init`.
       - run: go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/ ./internal/secretscan/...
         env:
+          TMPDIR: '${{ runner.temp }}/lh link\x'
+          GOTMPDIR: '${{ runner.temp }}/lh link\x'
           LIGHTHOUSE_REQUIRE_GITLEAKS: "1"
       - run: go test -race -shuffle=on -tags e2e -run 'TestPrePushScan|TestSecretScan' ./e2e/
         env:
@@ -233,8 +239,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The name says it: TMPDIR and GOTMPDIR of the go test step below point at a symlink whose path holds a space
+      # and a backslash, so a test that breaks on such a temp path fails here (spec 2026-12-06-vijandige-tmpdir-design, #651).
+      - name: hostile TMPDIR
+        run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
       # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
       - run: go test -race -shuffle=on ./...
+        env:
+          TMPDIR: '${{ runner.temp }}/lh link\x'
+          GOTMPDIR: '${{ runner.temp }}/lh link\x'
 
   go-e2e:
     needs: changes
@@ -248,8 +261,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The name says it: TMPDIR and GOTMPDIR of the go test step below point at a symlink whose path holds a space
+      # and a backslash, so a test that breaks on such a temp path fails here (spec 2026-12-06-vijandige-tmpdir-design, #651).
+      - name: hostile TMPDIR
+        run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
       # The tests that need uv (needUV) run in pack-python; with CI set they fail without uv.
       - run: go test -race -shuffle=on -tags e2e ./e2e/ -skip 'TestRedTestBlocksCommit|TestRedCommitComesBackAfter|TestDefaultCommandWithoutPytest' -v
+        env:
+          TMPDIR: '${{ runner.temp }}/lh link\x'
+          GOTMPDIR: '${{ runner.temp }}/lh link\x'
 
   # One canary per blocking rule of every hook: each proves the rule blocks (#381). A missing
   # tool is a failure, never a skip; shellcheck comes from the pinned lib the test fetches.

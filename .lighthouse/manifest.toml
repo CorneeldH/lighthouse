@@ -64,7 +64,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-go-standard/SKILL.md"
 package = "go"
 version = "dev"
-sha256 = "7501c5070b4c91ff63d335220d531a1b8483b0e21678321cb72302731b7ab277"
+sha256 = "09aa7d0b778af2f1a1523b8f34f97ed08a09dbe0feaf0d44529d304c8fc22ac8"
 
 [[unit]]
 kind = "file"
@@ -577,7 +577,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-go-standard/SKILL.md"
 package = "go"
 version = "dev"
-sha256 = "a6f28f18f17b7c1c48b247e257d769133e2f4ac8a95c28f7adcff3d16b2e252a"
+sha256 = "e11364646c47c37f092b9b31599ed3db2e74947db87a5be3f28495269779180d"
 
 [[unit]]
 kind = "file"

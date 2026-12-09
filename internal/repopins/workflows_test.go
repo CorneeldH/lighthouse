@@ -448,6 +448,52 @@ func TestCIGoLintGatesStayInGoJobs(t *testing.T) {
 		"name: installed pack/core matches pack/")
 }
 
+// A production change that fails this test: a go test step of go-test, secret-scan or go-e2e loses the hostile TMPDIR
+// (a space and a backslash behind a symlink, #651), or the link step and the TMPDIR value drift apart, so the
+// tests run in a plain temp directory again and stay green on a path that breaks on a developer machine.
+func TestCIGoTestStepsRunUnderAHostileTmpdir(t *testing.T) {
+	const tmp = `          TMPDIR: '${{ runner.temp }}/lh link\x'`
+	const gotmp = `          GOTMPDIR: '${{ runner.temp }}/lh link\x'`
+	cases := []struct {
+		job, run string
+		gitleaks bool
+	}{
+		{"go-test", "- run: go test -race -shuffle=on ./...", false},
+		{"secret-scan", "- run: go test -race -shuffle=on ./internal/checkpointscan/...", true},
+		{"go-e2e", "- run: go test -race -shuffle=on -tags e2e ./e2e/ -skip ", false},
+	}
+	for _, c := range cases {
+		steps := stepsOf(ciJob(t, c.job))
+		at := stepIndex(steps, c.run)
+		if at < 0 {
+			t.Fatalf("%s: no step %q", c.job, c.run)
+		}
+		assertContains(t, c.job+" go test step", steps[at], "\n        env:\n", tmp, gotmp)
+		if c.gitleaks {
+			assertContains(t, c.job+" go test step", steps[at], `LIGHTHOUSE_REQUIRE_GITLEAKS: "1"`)
+		}
+		assertHostileLinkBefore(t, c.job, steps[:at])
+	}
+	for _, s := range stepsWith(ciJob(t, "secret-scan"), "-tags e2e") {
+		assertNotContains(t, "the secret-scan e2e step", s, "TMPDIR")
+	}
+}
+
+// stepIndex returns the index of the step that starts with run, or -1.
+func stepIndex(steps []string, run string) int {
+	return slices.IndexFunc(steps, func(s string) bool { return strings.HasPrefix(s, "      "+run) })
+}
+
+// assertHostileLinkBefore fails unless one of the earlier steps makes the symlink the TMPDIR value points at.
+func assertHostileLinkBefore(t *testing.T, job string, before []string) {
+	t.Helper()
+	const link = `- name: hostile TMPDIR` + "\n" +
+		`        run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"`
+	if !slices.ContainsFunc(before, func(s string) bool { return strings.Contains(s, link) }) {
+		t.Errorf("%s: no step before the go test step contains %q", job, link)
+	}
+}
+
 // A production change that fails this test: the e2e run moves back into the job of the race tests, which made that job
 // the slowest.
 func TestCIE2ERunsApartFromRaceTests(t *testing.T) {
