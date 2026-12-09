@@ -224,3 +224,26 @@ func TestSecretScanIsRegisteredAndHidden(t *testing.T) {
 		t.Errorf("secret-scan pre-push without arguments: code %d, stderr %q", code, errOut)
 	}
 }
+
+// Red when pre-push scans (or even looks for gitleaks) although components.toml has secret-scan off, as it does
+// when only vuln-scan keeps the shared block installed.
+func TestSecretScanPrePushOffIsSilent(t *testing.T) {
+	repo := ckRepo(t)
+	sha := prePushCommit(t, repo)
+	if err := os.MkdirAll(filepath.Join(repo, ".lighthouse"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".lighthouse", "components.toml"), []byte("level = \"strict\"\n\n[components]\n\"secret-scan\" = \"off\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deps := prePushDeps{
+		lookGitleaks:       func() (string, error) { return "", errors.New("executable file not found in $PATH") },
+		runGitleaksVersion: func() (string, error) { return "", errors.New("not found") },
+	}
+
+	code, out, errOut := runPrePush(t, deps, "refs/heads/main "+sha+" refs/heads/main "+zeroSHA+"\n", "origin", "https://github.com/acme/widgets.git")
+
+	if code != 0 || out != "" || errOut != "" {
+		t.Errorf("code %d, stdout %q, stderr %q; want 0 and nothing", code, out, errOut)
+	}
+}

@@ -251,3 +251,37 @@ func TestInitWithoutTemplateLeavesPrePushAlone(t *testing.T) {
 		}
 	}
 }
+
+// Red when the block is installed only for secret-scan: with vuln-scan on and secret-scan off it must stay, and
+// no .gitleaks.toml is seeded for the scan that is off.
+func TestPrePushBlockInstalledWhenOnlyVulnScanOn(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "lighthouse.toml", "[components]\nsecret-scan = \"off\"\nvuln-scan = \"on\"\n")
+	r := mustRun(t, root, all(yes, realPacks, level("light")))
+	if !secretscan.Has(readHook(t, root)) {
+		t.Errorf("no block with vuln-scan on: %q", r.err)
+	}
+	if !strings.Contains(r.err, blockInstalled) {
+		t.Errorf("stderr = %q", r.err)
+	}
+	if exists(root, ".gitleaks.toml") {
+		t.Error(".gitleaks.toml seeded although secret-scan is off")
+	}
+}
+
+// Red when the block stays, or init stays silent about removing it, with both scans off.
+func TestPrePushBlockRemovedWhenBothOff(t *testing.T) {
+	root := newRepo(t)
+	mustRun(t, root, all(yes, realPacks, level("standard")))
+	if !secretscan.Has(readHook(t, root)) {
+		t.Fatal("no block at standard")
+	}
+	write(t, root, "lighthouse.toml", "[components]\nsecret-scan = \"off\"\nvuln-scan = \"off\"\n")
+	r := mustRun(t, root, all(yes, realPacks, upgrade))
+	if exists(root, ".git/hooks/pre-push") && secretscan.Has(readHook(t, root)) {
+		t.Error("block still there with both scans off")
+	}
+	if !strings.Contains(r.err, blockRemoved) {
+		t.Errorf("stderr = %q", r.err)
+	}
+}

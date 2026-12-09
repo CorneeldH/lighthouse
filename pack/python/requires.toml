@@ -4,6 +4,7 @@ jq = ["ruff-format-check", "ty-gate"]
 uv = ["ruff-format-check", "ty-gate", "quality/ratchet.py", "commit-test-gate ([test_gate] command)", "gate_python"]
 python3 = ["python-standard", "gate_python"]
 tomllib = ["python-standard"]
+osv-scanner = ["vuln-scan"]
 
 [forge.github]
 gh = ["quality/ratchet.py nightly"]

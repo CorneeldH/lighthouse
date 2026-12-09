@@ -10,8 +10,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/manifest"
+	"github.com/CorneeldH/lighthouse/internal/vulnscan"
 )
 
 // repoRoot is the lighthouse checkout: the e2e tests run in its e2e/ directory.
@@ -237,6 +241,27 @@ func TestDogfoodGoHooksRegistered(t *testing.T) {
 	}
 	if got := registered(t, "Stop", "", "go-lint-gate.sh"); len(got) != 1 {
 		t.Errorf("go-lint-gate.sh under Stop: %q, want one", got)
+	}
+}
+
+// A production change that fails this test: the installed copy of this repo loses
+// .github/workflows/lighthouse-vuln-scan.yml, the manifest stops naming it, or its osv-scanner pin
+// drifts from the binary, so lighthouse no longer runs its own vulnerable-dependency scan in CI (#615).
+func TestDogfoodVulnScanWorkflowInstalled(t *testing.T) {
+	root := repoRoot(t)
+	findings, err := vulnscan.CheckCI(root, "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) > 0 {
+		t.Errorf("vuln-scan CI check on this repo: %q", findings)
+	}
+	m, err := manifest.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(m.Units, func(u manifest.Entry) bool { return u.Path == vulnscan.CIWorkflowPath }) {
+		t.Errorf(".lighthouse/manifest.toml has no unit %s", vulnscan.CIWorkflowPath)
 	}
 }
 

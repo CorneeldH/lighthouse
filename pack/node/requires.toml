@@ -3,3 +3,4 @@
 node = ["lighthouse gate node"]
 npm = ["lighthouse gate node"]
 npx = ["lighthouse imports check", "lighthouse complexity check"]
+osv-scanner = ["vuln-scan"]

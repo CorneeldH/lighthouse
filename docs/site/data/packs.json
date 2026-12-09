@@ -33,7 +33,8 @@
     "workflows": [
       "dependency-review",
       "secret-scan",
-      "unblock-dependents"
+      "unblock-dependents",
+      "vuln-scan"
     ],
     "hooks": [
       {

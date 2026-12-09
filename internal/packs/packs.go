@@ -22,6 +22,7 @@
 //	                        permissions.allow of .claude/settings.json
 //	detect.toml             when init proposes the package (see Detect); not copied
 //	guards.toml             what each lighthouse hook guards (see Guard); not copied
+//	vuln-scan.toml          what vuln-scan scans and what triggers it (see VulnScanDecl); not copied
 //	levels.toml             the level of each component (see levels.File); not copied
 //	lighthouse.toml.fragment
 //	                        keys init adds to lighthouse.toml (see
@@ -108,6 +109,14 @@ type Detect struct {
 	Contains []Contains `toml:"contains"`
 }
 
+// VulnScanDecl is the rule of vuln-scan.toml (spec #615, 5.2). Lockfiles are the base-name
+// patterns osv-scanner scans, Triggers the extra ones that make a push worth a scan; every
+// lockfile is a trigger as well.
+type VulnScanDecl struct {
+	Lockfiles []string `toml:"lockfiles"`
+	Triggers  []string `toml:"triggers"`
+}
+
 // Pack is a loaded package. Detect is nil without detect.toml, Config nil without
 // lighthouse.toml.fragment. LabelsTemplate is templates/labels.md, nil without it; it is
 // never a unit, `init --labels` seeds it on request. DirectionTemplates holds the templates of
@@ -122,7 +131,8 @@ type Pack struct {
 	Config             []projectconfig.Table
 	LabelsTemplate     []byte
 	DirectionTemplates map[string][]byte
-	Levels             levels.File // zero (nil Levels) without levels.toml
+	Levels             levels.File   // zero (nil Levels) without levels.toml
+	VulnScan           *VulnScanDecl // nil without vuln-scan.toml
 }
 
 // DirectionTemplateNames are the file names under templates/ that DirectionTemplates holds:
@@ -356,6 +366,8 @@ func (l *loader) topFile(rel string, data []byte) error {
 			return fmt.Errorf("package %s: detect.toml: %w", l.name, err)
 		}
 		l.p.Detect = d
+	case "vuln-scan.toml":
+		return l.vulnScan(data)
 	case "guards.toml":
 		guards, err := parseGuards(l.name, data)
 		if err != nil {
@@ -683,6 +695,32 @@ func parseDetect(data []byte) (*Detect, error) {
 		}
 	}
 	return &d, nil
+}
+
+// vulnScan reads vuln-scan.toml into the pack.
+func (l *loader) vulnScan(data []byte) error {
+	v, err := parseVulnScan(data)
+	if err != nil {
+		return fmt.Errorf("package %s: vuln-scan.toml: %w", l.name, err)
+	}
+	l.p.VulnScan = v
+	return nil
+}
+
+// parseVulnScan reads vuln-scan.toml strictly: no unknown key, at least one lockfile.
+func parseVulnScan(data []byte) (*VulnScanDecl, error) {
+	var v VulnScanDecl
+	md, err := toml.Decode(string(data), &v)
+	if err != nil {
+		return nil, err
+	}
+	if extra := md.Undecoded(); len(extra) > 0 {
+		return nil, fmt.Errorf("unknown key %s", extra[0])
+	}
+	if len(v.Lockfiles) == 0 {
+		return nil, fmt.Errorf("lockfiles is empty")
+	}
+	return &v, nil
 }
 
 func parseRequires(data []byte) ([]Requirement, error) {

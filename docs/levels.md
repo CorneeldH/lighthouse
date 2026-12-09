@@ -28,6 +28,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | `md-link-check` | log | on | on | Many `.md` writes, so much noise in the first step; `log` counts what it would have blocked. |
 | `code-language-check` | log | on | on | Only acts with `[project] code_language` set; `log` counts what it would have reported. |
 | `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks. It has no `log` stand; see [secret-scan.md](secret-scan.md). |
+| `vuln-scan` | off | on | on | Runs from the same `pre-push` block as `secret-scan` and in the workflow `lighthouse-vuln-scan.yml`: it blocks a push or PR that adds a known vulnerable dependency, with the pinned osv-scanner, so a `light` repo does not have to install osv-scanner and gets no workflow. It has no `log` stand; see [vuln-scan.md](vuln-scan.md). |
 | Lint and format hooks of the language packs (`gofmt-check`, `go-lint-gate`, `ruff-format-check`, `ty-gate`, `shell-lint-check`, `powershell-lint-check`) | off | on | on | Lint and format come after the way of working. |
 | Imports gates of the language packs (`go-imports-gate`, `python-imports-gate`, `node-imports-gate`) | on | on | on | They guard the declared imports at every level. |
 | Complexity gates of the language packs (`go-complexity-gate`, `node-complexity-gate`) | off | on | on | The complexity limit comes after the way of working, like lint. |

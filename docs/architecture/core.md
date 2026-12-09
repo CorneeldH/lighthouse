@@ -16,6 +16,7 @@ packages:
   - internal/evidence
   - internal/fixturesetup
   - internal/flock
+  - internal/fnmatch
   - internal/forge/...
   - internal/frontmatter
   - internal/gitenvscrub
@@ -45,6 +46,7 @@ packages:
   - internal/transcripts
   - internal/turnroots
   - internal/unblock
+  - internal/vulnscan
   - internal/wordcount
   - internal/workflowguard
   - internal/worktreeaudit
@@ -98,6 +100,7 @@ paths:
 | [internal/evidence](../../internal/evidence) | Package evidence holds the allowlist of an Evidence row (the Command cell of `### Evidence #N`), the runner with its output cap and deadline, and `run` over a whole PR body. |
 | [internal/fixturesetup](../../internal/fixturesetup) | Package fixturesetup builds the directory tree of a shared-fixture `setup` (tests/pack/fixtures) and fills its placeholders. |
 | [internal/flock](../../internal/flock) | Package flock takes exclusive, non-blocking advisory locks on files. |
+| [internal/fnmatch](../../internal/fnmatch) | Package fnmatch matches a name against a glob with the semantics of Python's fnmatch.fnmatchcase. |
 | [internal/forge](../../internal/forge) | Package forge reads and writes issues, comments, acknowledgements and the board of a forge; GitHub is the one implementation so far. |
 | [internal/forge/forgesuite](../../internal/forge/forgesuite) | Package forgesuite is the contract every forge.Forge implementation keeps. |
 | [internal/forge/forgetest](../../internal/forge/forgetest) | Package forgetest is a fake GitHub for tests of forge and its callers. |
@@ -130,6 +133,7 @@ paths:
 | [internal/transcripts](../../internal/transcripts) | Package transcripts finds the Claude Code transcripts that belong to a repo. |
 | [internal/turnroots](../../internal/turnroots) | Package turnroots is the Go port of pack/core/lib/turn_roots.py (#54, #80; the Python is gone since #278): in which checkouts of this project did the turn write, and did it touch a path that matches a pattern there? |
 | [internal/unblock](../../internal/unblock) | Package unblock is `lighthouse unblock-dependents`: it releases the issues that waited on a just-closed issue, on the forge of the repo (GitHub or GitLab). |
+| [internal/vulnscan](../../internal/vulnscan) | Package vulnscan holds the vulnerable-dependency scan: the osv-scanner pin and what runs around it. |
 | [internal/wordcount](../../internal/wordcount) | Package wordcount counts words the way check 10 of `lighthouse check-instructions` does: with `wc -w`. |
 | [internal/workflowguard](../../internal/workflowguard) | Package workflowguard measures whether a push touches .github/workflows/, the one change a controller run never pushes itself: the workflow pusher does, after its checks. |
 | [internal/worktreeaudit](../../internal/worktreeaudit) | Package worktreeaudit is `lighthouse worktree-audit`: one join over worktrees, PR state, branches and sessions, judged on a ladder whose first hit wins and whose top is safety. |

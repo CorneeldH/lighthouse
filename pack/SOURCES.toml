@@ -50,6 +50,10 @@ path = "pack/core/workflows/secret-scan.yml"
 new = true
 
 [[file]]
+path = "pack/core/workflows/vuln-scan.yml"
+new = true
+
+[[file]]
 path = "pack/core/templates/labels.md"
 new = true
 
@@ -467,4 +471,20 @@ new = true
 
 [[file]]
 path = "pack/powershell/levels.toml"
+new = true
+
+[[file]]
+path = "pack/go/vuln-scan.toml"
+new = true
+
+[[file]]
+path = "pack/python/vuln-scan.toml"
+new = true
+
+[[file]]
+path = "pack/node/vuln-scan.toml"
+new = true
+
+[[file]]
+path = "pack/expo/vuln-scan.toml"
 new = true

@@ -3,3 +3,4 @@
 # npm itself.
 git = ["refresh-expo-lockfiles"]
 superpowers = ["refresh-expo-lockfiles"]
+osv-scanner = ["vuln-scan"]

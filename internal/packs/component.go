@@ -77,12 +77,21 @@ func hookComponent(u Unit) (string, error) {
 	}
 }
 
+// workflowOwner is the component of the workflow at p, from its [owners] entry; "" for a workflow without one,
+// which is base.
+func workflowOwner(p string, f levels.File) string {
+	return f.Owners["workflows/"+strings.TrimPrefix(p, WorkflowPrefix)]
+}
+
 // fileComponent places a file unit. It returns base true for the files no level switches.
 func fileComponent(u Unit, f levels.File) (name string, base bool, err error) {
 	p := u.Path
 	switch {
-	case p == HeadingsPath, p == PRTemplatePath, p == GitLabMRTemplatePath, strings.HasPrefix(p, WorkflowPrefix):
+	case p == HeadingsPath, p == PRTemplatePath, p == GitLabMRTemplatePath:
 		return "", true, nil
+	case strings.HasPrefix(p, WorkflowPrefix):
+		owner := workflowOwner(p, f)
+		return owner, owner == "", nil
 	case p == HookDir+"run.sh", p == HookDir+"blocking":
 		return "", true, nil
 	case strings.HasPrefix(p, HookDir):

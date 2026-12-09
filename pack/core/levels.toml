@@ -34,6 +34,7 @@ on = [
 [owners]
 "agents/issue-impact-scout.md" = "skill:start-issue"
 "scripts/secret-scan-block.sh" = "secret-scan"
+"workflows/vuln-scan.yml" = "vuln-scan"
 
 # The real handovers: a step of the skill calls the other skill as its follow-up. A skill that is
 # on may only call skills that are on; a mere mention is no entry.
@@ -47,6 +48,7 @@ on = [
 [light.components]
 commit-test-gate = "off"
 secret-scan = "off"
+vuln-scan = "off"
 memory-gate = "log"
 "skill:map-planned" = "off"
 "skill:architecture-scan" = "off"

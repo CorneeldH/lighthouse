@@ -770,6 +770,13 @@ sha256 = "2be89491575ca7c548198530d29c6f5dacc6bf6007c97104d153251199a66992"
 
 [[unit]]
 kind = "file"
+path = ".github/workflows/lighthouse-vuln-scan.yml"
+package = "core"
+version = "dev"
+sha256 = "75fe1ca9f4f548be555ae4612e273f7d86b044b47f89e79b5a8099c94523e746"
+
+[[unit]]
+kind = "file"
 path = ".lighthouse/components.toml"
 package = "core"
 version = "dev"
@@ -787,7 +794,7 @@ kind = "file"
 path = ".lighthouse/scripts/secret-scan-block.sh"
 package = "core"
 version = "dev"
-sha256 = "ad6269899e66461ba4d3dcc1dbd587b199dab67ee9adb636b86526baead038d8"
+sha256 = "c046ca78dc7d7528bc18448c5102841e1270a22571fa37bf32e2e6e1b58827f0"
 
 [[unit]]
 kind = "block"

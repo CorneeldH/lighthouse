@@ -13,6 +13,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/checkpointscan"
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
+	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/secretscan"
 )
 
@@ -46,18 +47,18 @@ func ssCouldNotCheck(errOut io.Writer, msg string) error {
 
 func ssUsage(cmd *cobra.Command, msg string) error { return ssCouldNotCheck(cmd.ErrOrStderr(), msg) }
 
-// ssRun runs fn and makes its result the exit code of cmd: any error, a panic included, is COULD NOT CHECK and
-// exit 10.
-func ssRun(cmd *cobra.Command, fn func(in io.Reader, errOut io.Writer) (int, error)) (err error) {
+// scanGateRun runs fn and makes its result the exit code of cmd: any error, a panic included, goes to couldNotCheck,
+// which says COULD NOT CHECK and returns the blocking exit. The scan subcommands of the pre-push hook block share it.
+func scanGateRun(cmd *cobra.Command, couldNotCheck func(errOut io.Writer, msg string) error, fn func(in io.Reader, errOut io.Writer) (int, error)) (err error) {
 	errOut := cmd.ErrOrStderr()
 	defer func() {
 		if r := recover(); r != nil {
-			err = ssCouldNotCheck(errOut, fmt.Sprintf("panic: %v", r))
+			err = couldNotCheck(errOut, fmt.Sprintf("panic: %v", r))
 		}
 	}()
 	code, ferr := fn(cmd.InOrStdin(), errOut)
 	if ferr != nil {
-		return ssCouldNotCheck(errOut, ferr.Error())
+		return couldNotCheck(errOut, ferr.Error())
 	}
 	if code != 0 {
 		return &exitError{code: code}
@@ -65,8 +66,9 @@ func ssRun(cmd *cobra.Command, fn func(in io.Reader, errOut io.Writer) (int, err
 	return nil
 }
 
-func ssCommand(cmd *cobra.Command) *cobra.Command {
-	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return ssUsage(c, err.Error()) })
+// scanGateCommand sends the flag errors of cmd to usage, so a wrong call blocks instead of exiting 1.
+func scanGateCommand(cmd *cobra.Command, usage func(cmd *cobra.Command, msg string) error) *cobra.Command {
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return usage(c, err.Error()) })
 	return cmd
 }
 
@@ -74,7 +76,7 @@ func ssCommand(cmd *cobra.Command) *cobra.Command {
 func newSecretScanCommand() *cobra.Command { return newSecretScanCommandWith(defaultPrePushDeps()) }
 
 func newSecretScanCommandWith(deps prePushDeps) *cobra.Command {
-	cmd := ssCommand(&cobra.Command{
+	cmd := scanGateCommand(&cobra.Command{
 		Use:    "secret-scan",
 		Short:  "Scan what a push sends for secrets (for the pre-push hook)",
 		Hidden: true,
@@ -88,13 +90,13 @@ func newSecretScanCommandWith(deps prePushDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return ssUsage(cmd, "a subcommand is required (pre-push)")
 		},
-	})
+	}, ssUsage)
 	cmd.AddCommand(newSecretScanPrePushCommand(deps))
 	return cmd
 }
 
 func newSecretScanPrePushCommand(deps prePushDeps) *cobra.Command {
-	return ssCommand(&cobra.Command{
+	return scanGateCommand(&cobra.Command{
 		Use:   "pre-push <remote> <url>",
 		Short: "The pre-push hook: ref lines on stdin, as git gives them",
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -104,17 +106,36 @@ func newSecretScanPrePushCommand(deps prePushDeps) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return ssRun(cmd, func(in io.Reader, errOut io.Writer) (int, error) {
+			return scanGateRun(cmd, ssCouldNotCheck, func(in io.Reader, errOut io.Writer) (int, error) {
 				return prePush(deps, args[0], args[1], in, errOut)
 			})
 		},
-	})
+	}, ssUsage)
 }
 
 // ssGit runs git in dir and returns its trimmed stdout.
 func ssGit(dir string, args ...string) (string, error) {
 	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
 	return strings.TrimSpace(string(out)), err
+}
+
+// secretScanStart finds the work tree and decides on the stand of secret-scan in components.toml whether pre-push
+// is done already: exit 0 without output when the gate is not on, exit 10 when the work tree or the file cannot be
+// read. The pre-push block is shared with vuln-scan, so it runs also when only that gate is on: this subcommand
+// sets its own component aside.
+func secretScanStart(errOut io.Writer) (toplevel string, code int, done bool) {
+	out, err := ssGit(".", "rev-parse", "--show-toplevel")
+	toplevel = gitpath.Native(out)
+	if err != nil || toplevel == "" {
+		_, _ = fmt.Fprintf(errOut, "pre-push: COULD NOT CHECK — not inside a work tree.\n")
+		return "", ssBlocked, true
+	}
+	installed, _, err := levels.ReadInstalled(toplevel)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "pre-push: COULD NOT CHECK — could not read %s: %v\n", levels.InstalledPath, err)
+		return "", ssBlocked, true
+	}
+	return toplevel, 0, installed.Stand("secret-scan") != levels.StandOn
 }
 
 // prePush is the Go port of the former pre-push shell script of this repository, in its order and with its
@@ -126,10 +147,9 @@ func prePush(deps prePushDeps, remote, url string, in io.Reader, errOut io.Write
 		return ssBlocked, nil
 	}
 
-	out, err := ssGit(".", "rev-parse", "--show-toplevel")
-	toplevel := gitpath.Native(out)
-	if err != nil || toplevel == "" {
-		return couldNotCheck("not inside a work tree.")
+	toplevel, code, done := secretScanStart(errOut)
+	if done {
+		return code, nil
 	}
 	settings, err := checkpointscan.ReadEntireSettings(toplevel)
 	if err != nil {

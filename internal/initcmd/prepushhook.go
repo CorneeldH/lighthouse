@@ -22,15 +22,21 @@ const gitleaksPath = ".gitleaks.toml"
 const gitleaksSeed = "# Seeded by `lighthouse init`; this file belongs to the repo and is never overwritten again. See secret-scan.md in the lighthouse documentation.\n" +
 	secretscan.DefaultConfig
 
-// secretScanSetup returns the stand of secret-scan and its block from packsFS, and whether packsFS ships the scan at
-// all. Packs without the template (an older pack/ of another branch) leave the secret scan alone: not applicable is
-// not off, so neither the shared pre-push hook nor .gitleaks.toml is touched.
-func secretScanSetup(packsFS fs.FS, resolved levels.Resolved) (levels.Stand, string, bool) {
+// secretScanSetup returns the stand of secret-scan, the stand of the shared pre-push block, the block from packsFS,
+// and whether packsFS ships the scan at all. The block is on when secret-scan or vuln-scan is on: both gates run
+// from it. Packs without the template (an older pack/ of another branch) leave the secret scan alone: not applicable
+// is not off, so neither the shared pre-push hook nor .gitleaks.toml is touched.
+func secretScanSetup(packsFS fs.FS, resolved levels.Resolved) (scan, block levels.Stand, template string, shipped bool) {
 	b, err := fs.ReadFile(packsFS, secretScanTemplate)
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
-	return resolved.Stand("secret-scan"), string(b), true
+	scan = resolved.Stand("secret-scan")
+	block = scan
+	if resolved.Stand("vuln-scan") == levels.StandOn {
+		block = levels.StandOn
+	}
+	return scan, block, string(b), true
 }
 
 // gitleaksPlan seeds .gitleaks.toml into the plan, once: an existing file is the project's and is never written, also

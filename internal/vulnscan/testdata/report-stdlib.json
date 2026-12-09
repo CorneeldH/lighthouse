@@ -1,0 +1,38 @@
+{
+  "results": [
+    {
+      "source": {
+        "path": "/work/tree/go.mod",
+        "type": "lockfile"
+      },
+      "packages": [
+        {
+          "package": {
+            "name": "stdlib",
+            "version": "1.21.0",
+            "ecosystem": "Go"
+          },
+          "groups": [
+            {
+              "ids": [
+                "GO-2024-0001"
+              ],
+              "aliases": [
+                "CVE-2024-0001",
+                "GO-2024-0001"
+              ]
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "GO-2024-0001",
+              "aliases": [
+                "CVE-2024-0001"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

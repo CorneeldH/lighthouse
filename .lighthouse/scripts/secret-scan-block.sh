@@ -53,6 +53,15 @@ case "$_lh_rc" in
     exit 1
     ;;
 esac
+"$_lh_bin" vuln-scan pre-push "$@" < "$_lh_refs" || _lh_rc=$?
+case "$_lh_rc" in
+  0) ;;
+  10) exit 1 ;;
+  *)
+    printf '%s\n' "pre-push: COULD NOT CHECK — $_lh_bin vuln-scan pre-push exited $_lh_rc (does this lighthouse know vuln-scan?); $_lh_remedy" >&2
+    exit 1
+    ;;
+esac
 exec < "$_lh_refs"
 rm -f "$_lh_refs"
 trap - EXIT INT TERM HUP

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -157,5 +158,90 @@ func TestBlockUsePathWithoutPathBinaryAdvisesInstall(t *testing.T) {
 	ran, errs, rc := e.run(false)
 	if ran != "" || rc != 1 || !strings.Contains(errs, "remove .lighthouse/bin/use-path") || strings.Contains(errs, "self-update") {
 		t.Errorf("ran %q rc %d stderr %q; want COULD NOT CHECK advising to install or drop use-path", ran, rc, errs)
+	}
+}
+
+// logStub installs a checkout binary (stamp is HEAD) that appends "<subcommand> <stdin>" to a log and
+// exits with the code given per subcommand.
+func (e *blockEnv) logStub(secretRC, vulnRC int) string {
+	e.t.Helper()
+	log := filepath.Join(e.t.TempDir(), "log")
+	body := "#!/bin/sh\n" +
+		"printf '%s <%s>\\n' \"$1\" \"$(cat)\" >> '" + log + "'\n" +
+		"case \"$1\" in secret-scan) exit " + strconv.Itoa(secretRC) + " ;; vuln-scan) exit " + strconv.Itoa(vulnRC) + " ;; esac\n"
+	p := filepath.Join(e.root, ".lighthouse/bin/lighthouse")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	e.write(".lighthouse/bin/stamp", e.git("rev-parse", "HEAD")+"\n")
+	return log
+}
+
+// runWithRefs is run with ref lines on stdin.
+func (e *blockEnv) runWithRefs(refs string) (stderr string, rc int) {
+	e.t.Helper()
+	tpl, err := Template()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	hook := filepath.Join(e.t.TempDir(), "pre-push")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n"+tpl), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(e.tools, "sh"), hook, "origin", "url")
+	cmd.Dir = e.root
+	cmd.Env = []string{"PATH=" + e.tools, "HOME=" + e.root}
+	cmd.Stdin = strings.NewReader(refs)
+	var errb strings.Builder
+	cmd.Stderr = &errb
+	err = cmd.Run()
+	if ee, ok := err.(*exec.ExitError); ok {
+		rc = ee.ExitCode()
+	} else if err != nil {
+		e.t.Fatal(err)
+	}
+	return errb.String(), rc
+}
+
+func readLog(t *testing.T, log string) string {
+	t.Helper()
+	b, _ := os.ReadFile(log)
+	return string(b)
+}
+
+// Red when the block does not call vuln-scan after secret-scan, or hands it other ref lines.
+func TestBlockRunsVulnScanAfterSecretScan(t *testing.T) {
+	e := newBlockEnv(t)
+	log := e.logStub(0, 0)
+	refs := "refs/heads/a aaa refs/heads/a bbb\n"
+	if errs, rc := e.runWithRefs(refs); rc != 0 {
+		t.Fatalf("rc %d stderr %q", rc, errs)
+	}
+	want := "secret-scan <" + strings.TrimSpace(refs) + ">\nvuln-scan <" + strings.TrimSpace(refs) + ">\n"
+	if got := readLog(t, log); got != want {
+		t.Errorf("log %q; want %q", got, want)
+	}
+}
+
+// Red when a vuln-scan exit 10 does not stop the push without a COULD NOT CHECK message.
+func TestBlockStopsOnVulnScanExit10(t *testing.T) {
+	e := newBlockEnv(t)
+	e.logStub(0, 10)
+	errs, rc := e.runWithRefs("refs/heads/a aaa refs/heads/a bbb\n")
+	if rc != 1 || strings.Contains(errs, "COULD NOT CHECK") {
+		t.Errorf("rc %d stderr %q; want exit 1 without COULD NOT CHECK", rc, errs)
+	}
+}
+
+// Red when any other vuln-scan exit does not refuse the push naming vuln-scan.
+func TestBlockCouldNotCheckOnOtherVulnScanExit(t *testing.T) {
+	e := newBlockEnv(t)
+	e.logStub(0, 2)
+	errs, rc := e.runWithRefs("refs/heads/a aaa refs/heads/a bbb\n")
+	if rc != 1 || !strings.Contains(errs, "pre-push: COULD NOT CHECK") || !strings.Contains(errs, "vuln-scan") {
+		t.Errorf("rc %d stderr %q; want COULD NOT CHECK naming vuln-scan", rc, errs)
 	}
 }
