@@ -206,10 +206,11 @@ func writeEntry(tr *tar.Reader, hdr *tar.Header, dest string) error {
 	if hdr.Typeflag != tar.TypeReg {
 		return nil // directories are made on demand; links and the pax header are not needed
 	}
-	target := filepath.Join(dest, filepath.FromSlash(hdr.Name))
-	if rel, err := filepath.Rel(dest, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	name := filepath.FromSlash(hdr.Name)
+	if !filepath.IsLocal(name) {
 		return fmt.Errorf("archive entry %q leaves the target directory", hdr.Name)
 	}
+	target := filepath.Join(dest, name)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}

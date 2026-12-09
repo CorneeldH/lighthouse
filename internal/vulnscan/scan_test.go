@@ -1,6 +1,8 @@
 package vulnscan
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -306,5 +308,70 @@ func TestCheckScannerMissingAndWrongVersion(t *testing.T) {
 	wantReason(t, CheckScanner(run("osv-scanner version: 2.0.0\n")), ReasonWrongVersion)
 	if err := CheckScanner(run("osv-scanner version: " + OSVScannerVersion + "\ncommit: x\n")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Classification: a path-traversal guard; the surface is the error and the file system. It fails
+// when an archive entry whose name leaves dest (a `..` segment, an absolute path) is written
+// anyway: then a crafted archive writes outside the temporary directory.
+func TestWriteEntryRefusesNonLocalNames(t *testing.T) {
+	for _, name := range []string{"../escape.txt", "a/../../escape.txt", "/abs/escape.txt"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dest := filepath.Join(root, "dest")
+			var buf bytes.Buffer
+			tw := tar.NewWriter(&buf)
+			if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: 1}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tw.Write([]byte("x")); err != nil {
+				t.Fatal(err)
+			}
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			tr := tar.NewReader(&buf)
+			hdr, err := tr.Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			err = writeEntry(tr, hdr, dest)
+
+			if err == nil || !strings.Contains(err.Error(), "leaves the target directory") {
+				t.Errorf("writeEntry(%q) = %v, want a refusal", name, err)
+			}
+			if _, statErr := os.Stat(filepath.Join(root, "escape.txt")); statErr == nil {
+				t.Errorf("writeEntry(%q) wrote outside dest", name)
+			}
+		})
+	}
+}
+
+// A name that is local but carries `..` inside a segment is an ordinary file.
+func TestWriteEntryKeepsDotsInsideASegment(t *testing.T) {
+	dest := t.TempDir()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "web/a..b.lock", Typeflag: tar.TypeReg, Mode: 0o644, Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(&buf)
+	hdr, err := tr.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writeEntry(tr, hdr, dest); err != nil {
+		t.Fatalf("writeEntry: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "web", "a..b.lock")); err != nil {
+		t.Errorf("file not written: %v", err)
 	}
 }
