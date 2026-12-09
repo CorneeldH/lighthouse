@@ -27,18 +27,18 @@ type Range struct{ Base, DefaultBase, Head string }
 // missing acceptRef is an empty config. prefix starts the blocking lines ("pre-push" or
 // "vuln-scan"); every message goes to errOut.
 func Run(ctx context.Context, deps Deps, toplevel string, ranges []Range, acceptRef string, today time.Time, prefix string, errOut io.Writer) int {
-	r := runner{ctx: ctx, deps: deps, toplevel: toplevel, prefix: prefix, errOut: errOut}
-	return r.run(ranges, acceptRef, today)
+	r := runner{ctx: ctx, deps: deps, toplevel: toplevel, acceptRef: acceptRef, prefix: prefix, errOut: errOut}
+	return r.run(ranges, today)
 }
 
 type runner struct {
-	ctx              context.Context
-	deps             Deps
-	toplevel, prefix string
-	errOut           io.Writer
+	ctx                         context.Context
+	deps                        Deps
+	toplevel, acceptRef, prefix string
+	errOut                      io.Writer
 }
 
-func (r runner) run(ranges []Range, acceptRef string, today time.Time) int {
+func (r runner) run(ranges []Range, today time.Time) int {
 	triggered, err := r.triggered(ranges)
 	if err != nil {
 		return r.fail(err, hasBase(ranges))
@@ -50,11 +50,11 @@ func (r runner) run(ranges []Range, acceptRef string, today time.Time) int {
 	if err := CheckScanner(r.deps); err != nil {
 		return r.fail(err, blocking)
 	}
-	cfg, err := r.config(acceptRef)
+	cfg, err := r.config(r.acceptRef)
 	if err != nil {
 		return r.fail(err, blocking)
 	}
-	scope, err := ScopeFor(r.toplevel, cfg.Exclude)
+	scope, err := ScopeFor(r.toplevel, r.acceptRef, cfg.Exclude)
 	if err != nil {
 		return r.fail(scanFailed("scope: %v", err), blocking)
 	}
@@ -79,7 +79,7 @@ func hasBase(ranges []Range) bool {
 // triggered keeps the distinct ranges that touch a trigger path of the scope without exclude:
 // the exclude globs live in the config, which a range without a trigger never reads.
 func (r runner) triggered(ranges []Range) ([]Range, error) {
-	scope, err := ScopeFor(r.toplevel, nil)
+	scope, err := ScopeFor(r.toplevel, r.acceptRef, nil)
 	if err != nil {
 		return nil, scanFailed("scope: %v", err)
 	}

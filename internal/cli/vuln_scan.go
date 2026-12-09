@@ -104,18 +104,21 @@ func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
 // <remote> that git gives as a URL becomes the named remote with that URL.
 func vulnPrePush(ctx context.Context, deps vulnscan.Deps, remote string, in io.Reader, errOut io.Writer) (int, error) {
 	toplevel, on, err := vsToplevel()
-	if err != nil || !on {
-		return 0, err
-	}
-	lines, err := secretscan.ParseRefLines(in)
 	if err != nil {
-		return 0, fmt.Errorf("could not read the ref lines: %w", err)
+		return 0, err
 	}
 	def, err := vsDefaultBranch()
 	if err != nil {
 		return 0, err
 	}
 	acceptRef := vsRemoteName(toplevel, remote) + "/" + def
+	if !on && !vulnscan.OnAt(toplevel, acceptRef) {
+		return 0, nil
+	}
+	lines, err := secretscan.ParseRefLines(in)
+	if err != nil {
+		return 0, fmt.Errorf("could not read the ref lines: %w", err)
+	}
 	ranges := prePushRanges(toplevel, acceptRef, "refs/heads/"+def, lines)
 	return vulnscan.Run(ctx, deps, toplevel, ranges, acceptRef, vsToday(), "pre-push", errOut), nil
 }
@@ -180,7 +183,7 @@ func vsRange(head, base, defaultBase string) vulnscan.Range {
 // then this run is the push to the default branch, whose before is the only base.
 func vulnRange(ctx context.Context, deps vulnscan.Deps, base, head, acceptRef string, errOut io.Writer) (int, error) {
 	toplevel, on, err := vsToplevel()
-	if err != nil || !on {
+	if err != nil || (!on && !vulnscan.OnAt(toplevel, acceptRef)) {
 		return 0, err
 	}
 	tip, err := ssGit(toplevel, "rev-parse", "--verify", "--quiet", head+"^{commit}")
@@ -212,7 +215,8 @@ func vsBase(toplevel, head string, candidates ...string) string {
 	return ""
 }
 
-// vsToplevel finds the work tree and whether the component vuln-scan is on there; off means exit 0, silently.
+// vsToplevel finds the work tree and whether the component vuln-scan is on there. Off means exit 0, silently, only
+// when it is off on the default branch as well (vulnscan.OnAt).
 func vsToplevel() (string, bool, error) {
 	out, err := ssGit(".", "rev-parse", "--show-toplevel")
 	toplevel := gitpath.Native(out)

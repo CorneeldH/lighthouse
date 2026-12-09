@@ -145,8 +145,9 @@ push die geen van beide raakt, scant niets.
 | expo | als node | als node |
 
 De patronen gelden op de basisnaam, op elke diepte, voor bestanden die git volgt. De scope is de
-vereniging van de packs in `.lighthouse/manifest.toml`; een lockfile van een ecosysteem zonder pack
-(bijvoorbeeld `Cargo.lock`) valt erbuiten. Lighthouse zelf installeert `core`, `go` en `node`, dus
+vereniging van de packs in `.lighthouse/manifest.toml` van de werkmap en van de default branch: een
+push of PR die een pack uit het manifest haalt, haalt het niet uit de scope. Een lockfile van een
+ecosysteem zonder pack (bijvoorbeeld `Cargo.lock`) valt erbuiten. Lighthouse zelf installeert `core`, `go` en `node`, dus
 zijn eigen `uv.lock` valt buiten de scope.
 
 Een pad met een segment `testdata` valt altijd buiten de scope: fixtures dragen bewust oude
@@ -205,7 +206,10 @@ until = "2027-03-01"
 Het component `vuln-scan` staat uit op `light` en aan op `standard` en `strict` (zie
 [levels.md](levels.md)), net als `secret-scan`; een `light`-repo hoeft dus geen osv-scanner te
 installeren. Een override in `[components]` van `lighthouse.toml` werkt zoals voor elk component.
-Op `off` geeft het subcommando altijd exit 0, en installeert `init` de workflow niet.
+Op `off` geeft het subcommando exit 0, en installeert `init` de workflow niet. Die `off` telt
+alleen als `.lighthouse/components.toml` hem ook op de default branch heeft (dezelfde ref als de
+acceptlijst): een push of PR die de poort in dezelfde wijziging uitzet, wordt toch gescand. Uitzetten
+gaat dus, net als een acceptregel, via een gemergde PR.
 
 `level-check` (SessionStart, blokkeert nooit) meldt één regel als `vuln-scan` op `on` staat en
 `.git/hooks/pre-push` het blok niet heeft, met dezelfde remedie als voor `secret-scan`:

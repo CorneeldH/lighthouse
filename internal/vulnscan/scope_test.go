@@ -87,7 +87,7 @@ func TestScopeForReadsManifestPackages(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "manifest.toml"), []byte("version = \"dev\"\npackages = [\"core\", \"go\"]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, err := ScopeFor(root, nil)
+	s, err := ScopeFor(root, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestScopeWithoutLanguagePackIsEmpty(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "manifest.toml"), []byte("version = \"dev\"\npackages = [\"core\"]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, err := ScopeFor(root, nil)
+	s, err := ScopeFor(root, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -199,13 +199,14 @@ func TestPrePushMissingScannerWithTriggerBlocks(t *testing.T) {
 	}
 }
 
+const vsOff = "level = \"light\"\n[components]\nvuln-scan = \"off\"\n"
+
+// The component is off on the default branch and in the push: exit 0 without a lookup.
 func TestPrePushComponentOffIsSilent(t *testing.T) {
 	repo := vsRepo(t)
+	vsCommit(t, repo, map[string]string{".lighthouse/components.toml": vsOff})
 	vsBranch(t, repo)
 	tip := vsCommit(t, repo, map[string]string{"go.mod": vsVuln("p v1 GO-1")})
-	if err := os.WriteFile(filepath.Join(repo, ".lighthouse", "components.toml"), []byte("level = \"light\"\n[components]\nvuln-scan = \"off\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	looked := 0
 
 	code, errOut := prePushVuln(t, vsNoScanner(&looked), pushLine("feat", tip, ""))
@@ -476,5 +477,49 @@ func TestCLIExitCodes(t *testing.T) {
 				t.Errorf("exit %d, stderr %q; want 10 and %sCOULD NOT CHECK", code, errOut, tc.prefix)
 			}
 		})
+	}
+}
+
+// Classification: a gate-bypass fix; the surface is the exit code. It fails when the stand of
+// vuln-scan comes from the pushed tree alone: the push that adds GO-1 also switches the gate off.
+func TestPrePushComponentOffOnlyInPushStillBlocks(t *testing.T) {
+	repo := vsRepo(t)
+	vsBranch(t, repo)
+	tip := vsCommit(t, repo, map[string]string{".lighthouse/components.toml": vsOff, "go.mod": vsVuln("p v1 GO-1")})
+
+	code, errOut := prePushVuln(t, vsScanner(t), pushLine("feat", tip, ""))
+
+	if code != 10 || !strings.Contains(errOut, "GO-1 (call unknown) [vuln-scan/new-advisory]") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 10: an off in the push itself does not count", code, errOut)
+	}
+}
+
+// Classification: a gate-bypass fix; the surface is the exit code. It fails when the scope comes
+// from the manifest of the PR alone: the PR that adds GO-1 also drops the go pack.
+func TestRangeManifestWithoutPackInPushStillBlocks(t *testing.T) {
+	repo := vsRepo(t)
+	ckGit(t, repo, "checkout", "-qb", "feat")
+	head := vsCommit(t, repo, map[string]string{
+		".lighthouse/manifest.toml": "version = \"dev\"\npackages = [\"core\"]\n", "go.mod": vsVuln("p v1 GO-1"),
+	})
+
+	code, errOut := runVuln(t, vsScanner(t), "", "range", "main", head, "--accept-ref", "main")
+
+	if code != 10 || !strings.Contains(errOut, "GO-1 (call unknown) [vuln-scan/new-advisory]") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 10: a pack dropped in the PR itself still counts", code, errOut)
+	}
+}
+
+// Classification: a gate-bypass fix; the surface is the exit code. It fails when the stand of
+// vuln-scan comes from the PR checkout alone.
+func TestRangeComponentOffOnlyInPushStillBlocks(t *testing.T) {
+	repo := vsRepo(t)
+	ckGit(t, repo, "checkout", "-qb", "feat")
+	head := vsCommit(t, repo, map[string]string{".lighthouse/components.toml": vsOff, "go.mod": vsVuln("p v1 GO-1")})
+
+	code, errOut := runVuln(t, vsScanner(t), "", "range", "main", head, "--accept-ref", "main")
+
+	if code != 10 || !strings.Contains(errOut, "GO-1 (call unknown) [vuln-scan/new-advisory]") {
+		t.Errorf("exit %d, stderr:\n%s\nwant 10: an off in the PR itself does not count", code, errOut)
 	}
 }

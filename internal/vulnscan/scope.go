@@ -31,14 +31,16 @@ func NewScope(decls []packs.VulnScanDecl, exclude []string) Scope {
 	return s
 }
 
-// ScopeFor builds the Scope of the packages in .lighthouse/manifest.toml of the repo at root.
-func ScopeFor(root string, exclude []string) (Scope, error) {
+// ScopeFor builds the Scope of the packages in .lighthouse/manifest.toml of the repo at root, plus
+// the packages of that manifest at ref (the default branch; "" for none): a push cannot drop a pack
+// the default branch has.
+func ScopeFor(root, ref string, exclude []string) (Scope, error) {
 	m, err := manifest.Read(root)
 	if err != nil {
 		return Scope{}, err
 	}
 	var decls []packs.VulnScanDecl
-	for _, name := range m.Packages {
+	for _, name := range union(m.Packages, packagesAt(root, ref)) {
 		sub, err := fs.Sub(pack.Files, name)
 		if err != nil {
 			return Scope{}, fmt.Errorf("pack %s: %w", name, err)
@@ -79,4 +81,15 @@ func baseMatches(patterns []string, p string) bool {
 		ok, err := path.Match(g, base)
 		return err == nil && ok
 	})
+}
+
+// union is a followed by the elements of b that a does not hold.
+func union(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, x := range b {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
