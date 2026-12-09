@@ -117,4 +117,19 @@ jobs:
           go-version-file: go.mod
       # The e2e tests of pack/python run the default test command, `uv run pytest -q`.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: go test -shuffle=on -tags e2e ./e2e/
+      # -v and the table of the slowest tests: the step summary shows where the Windows time goes
+      # (process start per test), so a split or a cut rests on a measurement.
+      - run: |
+          go test -shuffle=on -tags e2e ./e2e/ -v 2>&1 | tee "$RUNNER_TEMP/e2e.txt"
+      - if: always()
+        run: |
+          {
+            echo '### Slowest e2e tests'
+            echo '| Test | Seconds |'
+            echo '|---|---:|'
+            # Only top-level tests (no leading spaces): a subtest time is inside its parent's.
+            # `|| true`: a build error leaves no lines, and that must not add a second red step.
+            { grep -E -- '^--- (PASS|FAIL): ' "$RUNNER_TEMP/e2e.txt" || true; } \
+              | sed -E 's/^--- (PASS|FAIL): ([^ ]+) \(([0-9.]+)s\)/\3 \2/' \
+              | sort -rn | awk 'NR <= 25 {printf "| `%s` | %s |\n", $2, $1}'
+          } >> "$GITHUB_STEP_SUMMARY"
