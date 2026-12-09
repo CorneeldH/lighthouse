@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func brakeServeDB(t *testing.T, started, ended any) string {
 func brakeHostToml(t *testing.T, extra string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "host.toml")
-	body := "[dispatch]\nrepos = [" + `"` + repoDir(t, completeRepo) + `"` + "]\n" + extra
+	body := "[dispatch]\nrepos = [" + strconv.Quote(repoDir(t, completeRepo)) + "]\n" + extra
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
