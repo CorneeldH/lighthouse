@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { issueHref } from '@/lib/issueHref'
 import { MilestoneTitle } from './MilestoneTitle'
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import {
@@ -140,7 +141,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                 color={colorOf(colors, n)}
                 borderColor={colorOf(colors, n)}
                 title={`${n.number} ${n.title}`}
-                href={n.url || undefined}
+                href={issueHref(n.repo, n.number, n.url)}
                 label={n.number}
                 className="h-[18px] min-w-[26px] px-0.5"
               />
@@ -178,7 +179,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                   blocked={b.blocked}
                   color={color}
                   title={`${b.nr} ${b.title}`}
-                  href={b.url || undefined}
+                  href={issueHref(b.repo, b.nr, b.url)}
                   label={showLabel ? b.nr : undefined}
                   className="h-full min-w-[3px] flex-1"
                 />

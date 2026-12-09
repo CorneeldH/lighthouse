@@ -42,7 +42,7 @@ describe('BacklogView', () => {
     view([repo(A, [iss(5, []), iss(6, [], { number: 1, state: 'open', title: 'M1', url: 'u-m1' })])])
     expect(rows()).toHaveLength(1)
     const link = screen.getByRole('link', { name: '5' })
-    expect(link.getAttribute('href')).toBe('https://forge/5')
+    expect(link.getAttribute('href')).toBe('/api/latest-comment?repo=a%2Fx&issue=5')
     expect(screen.getByText('title-5')).toBeTruthy()
   })
 
