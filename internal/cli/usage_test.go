@@ -7,8 +7,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 	"github.com/CorneeldH/lighthouse/internal/usage"
@@ -173,5 +176,62 @@ func TestUsageAlarmCommandWithoutHome(t *testing.T) {
 	err := root.Execute()
 	if !errors.Is(err, errSilent) || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "usage: ") || strings.Count(errOut.String(), "\n") != 1 {
 		t.Errorf("got (%v, %q, %q), want errSilent and one usage: line on stderr", err, out.String(), errOut.String())
+	}
+}
+
+func notMeasurableWindow(reason string) usage.WindowReport {
+	return usage.WindowReport{State: usage.StateNotMeasurable, Reason: reason}
+}
+
+func TestPrintReportWritesJSON(t *testing.T) {
+	pct, age := 42, 30
+	want := usage.Report{
+		Claude: usage.SourceReport{
+			Session: notMeasurableWindow("no cache"),
+			Week:    notMeasurableWindow("no cache"),
+		},
+		Codex: usage.CodexReport{
+			Session: usage.WindowReport{State: usage.StateOK, Pct: &pct, ResetAt: "2026-12-09T18:00:00Z", AgeS: &age},
+			Week:    usage.WindowReport{State: usage.StateStale, Pct: &pct, AgeS: &age, LowerBound: true},
+		},
+	}
+	var out bytes.Buffer
+	err := printReport(context.Background(), &out, func(context.Context) usage.Report { return want })
+	if err != nil {
+		t.Fatalf("printReport: %v", err)
+	}
+	var got usage.Report
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("output is not a Report: %v\n%s", err, out.String())
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("decoded report differs:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestPrintReportNotMeasurableExitsZero(t *testing.T) {
+	r := usage.Report{
+		Claude: usage.SourceReport{Session: notMeasurableWindow("x"), Week: notMeasurableWindow("x")},
+		Codex:  usage.CodexReport{Session: notMeasurableWindow("x"), Week: notMeasurableWindow("x")},
+	}
+	var out bytes.Buffer
+	err := printReport(context.Background(), &out, func(context.Context) usage.Report { return r })
+	if err != nil {
+		t.Errorf("got %v, want nil (not errSilent)", err)
+	}
+	if out.Len() == 0 {
+		t.Error("want the report on out")
+	}
+}
+
+func TestUsageReportCommandHasNoArgs(t *testing.T) {
+	root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+	root.AddCommand(newUsageCommand())
+	root.SetArgs([]string{"usage", "report", "extra"})
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	var errOut bytes.Buffer
+	if code := execute(root, &errOut); code != 1 {
+		t.Errorf("exit code = %d, want 1; stderr %q", code, errOut.String())
 	}
 }

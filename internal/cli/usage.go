@@ -22,7 +22,8 @@ func newUsageCommand() *cobra.Command {
 		Long: "Measure the Claude usage windows (session and week) and keep the cache and the\n" +
 			"alarm file the shell guard reads, or print the Codex windows. refresh and tick\n" +
 			"always exit 0; a failure is one line on stderr and the old cache stays. codex\n" +
-			"exits 1 when Codex is not measurable.",
+			"exits 1 when Codex is not measurable. report prints what GET /api/usage returns,\n" +
+			"writes nothing and exits 0.",
 	}
 	var force bool
 	refresh := &cobra.Command{
@@ -64,7 +65,15 @@ func newUsageCommand() *cobra.Command {
 			return printAlarm(cmd.OutOrStdout(), cmd.ErrOrStderr(), time.Now())
 		},
 	}
-	cmd.AddCommand(refresh, tick, codex, alarm)
+	reportCmd := &cobra.Command{
+		Use:   "report",
+		Short: "Print the Claude and Codex usage report as JSON",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return printReport(cmd.Context(), cmd.OutOrStdout(), usage.DefaultReporter().Report)
+		},
+	}
+	cmd.AddCommand(refresh, tick, codex, alarm, reportCmd)
 	return cmd
 }
 
@@ -115,6 +124,18 @@ func printCodex(ctx context.Context, out, errOut io.Writer, read func(context.Co
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "not measurable: %v\n", err)
 		return errSilent
+	}
+	_, err = out.Write(data)
+	return err
+}
+
+// printReport prints the report as indented JSON on out, the body of GET /api/usage.
+// A source that is not measurable is a state in the report, not an error: it returns
+// only a marshal or write error, never errSilent.
+func printReport(ctx context.Context, out io.Writer, report func(context.Context) usage.Report) error {
+	data, err := marshalNoEscape(report(ctx), "  ")
+	if err != nil {
+		return err
 	}
 	_, err = out.Write(data)
 	return err
