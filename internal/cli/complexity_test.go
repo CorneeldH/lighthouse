@@ -140,6 +140,50 @@ func TestComplexityTightenInitFlag(t *testing.T) {
 	}
 }
 
+// Classification: these tests fail when `complexity roots` prints the wrong projects (a
+// node_modules or testdata one, a workspace member), does not print them sorted one per line,
+// or accepts a missing or non-node --lang. They observe the exit code, stdout and stderr.
+
+func TestComplexityRootsPrintsNodeRoots(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{
+		"web/package.json":            "{}",
+		"tools/x/package.json":        "{}",
+		"node_modules/y/package.json": "{}",
+		"testdata/z/package.json":     "{}",
+	})
+	code, out, errOut := execComplexity(t, nil, "roots", "--lang", "node")
+	if code != 0 || out != "tools/x\nweb\n" || errOut != "" {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestComplexityRootsDropsWorkspaces(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{
+		"package.json":            `{"workspaces": ["packages/*"]}`,
+		"packages/a/package.json": "{}",
+	})
+	code, out, errOut := execComplexity(t, nil, "roots", "--lang", "node")
+	if code != 0 || out != ".\n" || errOut != "" {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestComplexityRootsRejectsGo(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{})
+	code, out, errOut := execComplexity(t, nil, "roots", "--lang", "go")
+	if code != 3 || out != "" || !strings.Contains(errOut, "COULD NOT CHECK") || !strings.Contains(errOut, "roots needs --lang node") {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestComplexityRootsWithoutLangIsUnchecked(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{})
+	code, out, errOut := execComplexity(t, nil, "roots")
+	if code != 3 || out != "" || !strings.Contains(errOut, "COULD NOT CHECK") || !strings.Contains(errOut, "roots needs --lang node") {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
 func TestComplexityCheckRequireTight(t *testing.T) {
 	newImportsRepo(t, "", map[string]string{
 		"complexity-baseline.toml": "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 1\n",

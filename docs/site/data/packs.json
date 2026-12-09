@@ -173,7 +173,9 @@
       "go-standard"
     ],
     "agents": [],
-    "workflows": [],
+    "workflows": [
+      "go-complexity"
+    ],
     "hooks": [
       {
         "name": "gofmt-check",
@@ -215,7 +217,9 @@
     "skills": [],
     "standard_skills": [],
     "agents": [],
-    "workflows": [],
+    "workflows": [
+      "node-complexity"
+    ],
     "hooks": [
       {
         "name": "node-imports-gate",

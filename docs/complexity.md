@@ -5,7 +5,7 @@ boven de **harde grens** is rood. Het **aantal** functies boven de lage drempel 
 aantal heet de teller.
 
 ```
-lighthouse complexity check|show|tighten [--lang go|node]... [--require-tight]
+lighthouse complexity check|show|tighten|roots [--lang go|node]... [--require-tight]
 ```
 
 Alleen `check` kent `--require-tight`; `show` en `tighten` weigeren de vlag.
@@ -208,18 +208,22 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
 
 ## De CI-stap voor een adopter
 
-Draai het commando in CI, zodat een rode meting de PR blokkeert:
+`lighthouse init` installeert de CI-stap als workflow: `lighthouse-go-complexity.yml` met het pack `go` en
+`lighthouse-node-complexity.yml` met het pack `node`. Een rode meting (exit `1`) en `COULD NOT CHECK` (exit `3`) blokkeren dan de PR; een
+losse `- run:`-stap is niet meer nodig.
 
-```yaml
-- run: lighthouse complexity check --require-tight
-```
+- Beide workflows halen de lighthouse-versie van `.lighthouse/manifest.toml`.
+- De Node-workflow draait `npm ci` in elke root die `lighthouse complexity roots --lang node` noemt, en eist
+  daar een `package-lock.json`. Node draait op `lts/*`. Een adopter met een eigen
+  Node-eis kan dat in de geïnstalleerde kopie niet aanpassen, want `init` overschrijft die.
+- Op GitLab installeert init geen workflows; daar zet de adopter de CI-job zelf op: de lighthouse-binary
+  installeren, voor Node `npm ci` draaien in elke Node-root, en dan `lighthouse complexity check --lang go|node`.
 
-Draai de stap op `pull_request`, niet op een push naar `main`. Verlagen twee PR's allebei de teller,
+Een adopter die ook een strakke baseline wil, voegt `--require-tight` toe aan de check (zie hieronder); dat vraagt een eigen
+aanpassing van de job, want de geïnstalleerde workflows draaien `lighthouse complexity check --lang go|node` zonder die vlag.
+Draai zo'n stap op `pull_request`, niet op een push naar `main`. Verlagen twee PR's allebei de teller,
 dan blijft de baseline te hoog na de tweede merge. De volgende PR is dan rood; draai
 `lighthouse complexity tighten` en commit het bestand om het op te lossen.
-
-Het binary moet in de job geïnstalleerd zijn. Heeft de repo een Node-pack, dan draait `npm ci`
-eerst, anders is de uitkomst `COULD NOT CHECK` en dus exit `3`.
 
 ## Beginnen met schuld
 

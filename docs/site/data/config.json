@@ -246,6 +246,8 @@
                 "pack/core/skills/write-handoff",
                 "pack/core/skills/write-issue",
                 "pack/core/workflows/unblock-dependents.yml",
+                "pack/go/workflows/go-complexity.yml",
+                "pack/node/workflows/node-complexity.yml",
                 "pack/python/scripts/quality/prcov_issues.py",
                 "pack/python/scripts/quality/ratchet.py",
                 "pack/python/skills/python-standard"
@@ -788,7 +790,9 @@
               "default": "ubuntu-latest",
               "about": "The runner label the generated workflows use.",
               "readers": [
-                "pack/core/workflows/unblock-dependents.yml"
+                "pack/core/workflows/unblock-dependents.yml",
+                "pack/go/workflows/go-complexity.yml",
+                "pack/node/workflows/node-complexity.yml"
               ]
             }
           ]
