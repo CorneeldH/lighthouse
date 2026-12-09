@@ -37,6 +37,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. |
 | Skill `map-planned` | off | on | on | Places planned issues on their map; part of issue management. |
 | Skill `architecture-scan` | off | on | on | Proposes deepening candidates; the scheduled job of the same name runs it. |
+| Skill `security-sweep` | off | on | on | Audits the standing state of the repo and the lighthouse host; started by hand. |
 | Skills `review-spec`, `review-plan` | off | off | on | They ask Codex for a review by a second model family. |
 | Flag `labels` | off | on | on | Labels belong to the issue management of `standard`. |
 

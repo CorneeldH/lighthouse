@@ -106,7 +106,7 @@ nooit een merge aan.
 |---|---|
 | skill of bestand achter, 3-way-merge schoon | een **draft-PR** op de rollende branch `pins/<sleutel>`, titel `pins: <sleutel> volgt upstream` |
 | skill of bestand achter, merge conflicteert (of raakt `.github/workflows/`) | een **issue**, titel `pins: <sleutel> botst met upstream` |
-| plugin of tool achter | een **issue**, titel `pins: <naam> <versie> staat achter upstream` |
+| plugin of tool achter | een **draft-PR** op de rollende branch `pins/<naam>`, titel `pins: <naam> <versie> naar <doelversie>` |
 | pin niet te meten | een **issue**, titel `pins: <sleutel> is niet te meten`; de run eindigt rood |
 
 De draft-PR heeft een body die met `No issue:` begint, heeft geen `Closes`, geen board-item en
@@ -116,6 +116,11 @@ bevat één commit van `github-actions[bot]` die de wijziging overneemt, `upstre
 `changelog.d/` schrijft en `init --upgrade` draait zodat de geïnstalleerde kopieën volgen. De
 lane werkt de branch bij zodra de doelcommit verandert, ook na een eerdere half mislukte run; er
 komt nooit een tweede PR.
+
+De draft-PR van een plugin of tool heeft dezelfde vorm, maar zonder diffstat, met één commit die `version` in
+`[pins.<naam>]` van `lighthouse.toml` ophoogt. Zijn body noemt de releasenotes, de vergelijklink
+en een vinkje voor de lokale proef. Een open behind-issue van dezelfde pin uit een eerdere
+laneversie sluit de lane na de nieuwe PR, met een verwijzing naar die PR.
 
 De **doelcommit** van een skill- of bestandspin is de nieuwste upstream-commit die het gepinde pad
 raakte, niet de HEAD van upstream. De meting vergelijkt de boom van het pad bij de pin met die
@@ -138,13 +143,15 @@ is openbaar, dus iedereen kan een issue met zo'n marker openen. Daarom telt alle
 ander account bestaat voor de lane niet: ze werkt het niet bij, sluit het niet en laat er geen
 release door verstommen. Zonder `bot_login` telt elke auteur.
 
-- **Achterstandspoor**: draft-PR, conflict-issue of behind-issue. Staat er al een open item van
+- **Achterstandspoor**: draft-PR of conflict-issue (een behind-issue alleen als overblijfsel van
+  een eerdere laneversie). Staat er al een open item van
   dezelfde soort, dan werkt de lane het bij als de doelversie veranderd is, en laat het anders
   met rust. Past het open item niet meer (een conflict dat een schone merge werd), dan sluit de
   lane het en maakt een nieuw item.
 - **Foutspoor**: het issue voor een pin die niet te meten is. Wordt de pin weer meetbaar, dan
   sluit de lane dat issue zelf.
-- Sluit jij een item voor een bepaalde doelversie (PR of issue, zonder dat de lane het deed),
+- Sluit jij een item voor een bepaalde doelversie (PR of issue; voor een plugin of tool de PR, of een behind-issue uit een eerdere laneversie),
+  zonder dat de lane het deed,
   dan maakt de lane voor die doelversie geen nieuw item. Pas bij een nieuwere versie komt er
   weer een. Zo is "dit nemen we bewust niet over" een geldig antwoord.
 - Een open item blijft staan als de pin intussen weer `current` is: dat sluit jij.
@@ -195,23 +202,22 @@ je toevallig lokaal hebt. Zonder die stap meet de volgende run dezelfde achterst
 opnieuw. Werk `pack/SOURCES.toml` bij als er bestanden bijkwamen of verdwenen, draai
 `go run ./cmd/lighthouse init --upgrade` en voeg een fragment toe aan `changelog.d/`.
 
-### Plugin of tool: een issue
+### Plugin of tool: een draft-PR
 
-1. Lees de releasenotes in het issue `pins: <naam> <versie> staat achter upstream`. De
-   nieuwste releases staan er, de oudste ontbrekende kun je via de vergelijklink zien.
+1. Open de draft-PR `pins: <naam> <versie> naar <doelversie>` en lees de releasenotes in de body.
+   De nieuwste releases staan er, de oudste ontbrekende kun je via de vergelijklink zien.
 2. Probeer de nieuwe versie lokaal: installeer hem en draai wat erop leunt (bij een tool
-   `<command> <version_args>`, daarna de stappen die ervan afhangen).
-3. Verhoog `version` in `[pins.<naam>]` van `lighthouse.toml`, in een PR waarvan de body
-   `Closes #<issuenummer>` met bewijs bevat. Na de merge sluit het issue; de volgende run meet
-   `current`.
-4. Past de nieuwe versie niet, sluit het issue dan met een reden. De lane maakt voor die versie
-   geen nieuw issue.
+   `<command> <version_args>`, daarna de stappen die ervan afhangen). Vink het vakje in de body af.
+3. Zet de PR op *ready for review*, laat CI groen worden en merge hem zelf. De lane merget nooit;
+   na de merge meet de volgende run `current`.
+4. Past de nieuwe versie niet, sluit de PR dan met een reden. Voor die versie komt er niets meer;
+   pas een nieuwere release geeft weer een PR.
 
-Let op bij een gedeeltelijke ophoging. Het issue noemt de nieuwste release als doel. Hoog je
-`version` op naar een tussenversie en sluit je het issue, dan geldt dat issue als door jou
-gesloten voor die nieuwste release: de lane meldt de releases tussen jouw versie en die release
-niet opnieuw, pas weer bij een nog nieuwere release. Wil je de rest blijven zien, laat het issue
-dan open: verwijs in die PR met `Refs #<issuenummer>` in plaats van `Closes`.
+Een tussenversie kun je op de branch `pins/<naam>` zetten door `version` aan te passen; een
+commit van iemand anders dan `github-actions[bot]` stopt de lane daar, zoals bij een skill. Er is
+geen issue meer dat een `Closes` kan verstommen, maar een gemergde PR telt voor de lane als een
+gesloten item van zijn doelversie: zet je een tussenversie op de branch en merge je die, dan blijft
+de lane voor die doelversie stil en komt de nieuwste release pas bij een nieuwere release weer langs.
 
 ### Controle achteraf
 

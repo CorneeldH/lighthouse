@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
@@ -531,4 +533,111 @@ func TestMeasureNoCache(t *testing.T) {
 	if _, measured := m.Measure(); measured {
 		t.Error("measured = true, want false without a cache")
 	}
+}
+
+func TestRefreshRecordsFailure(t *testing.T) {
+	cases := []struct {
+		name       string
+		out        []byte
+		runErr     error
+		panics     bool
+		alarmIsDir bool
+	}{
+		{name: "run error", runErr: errors.New("claude: not logged in")},
+		{name: "missing week", out: fixture(t, "usage_missing_week.json")},
+		{name: "not json", out: []byte("not json")},
+		{name: "run panics", panics: true},
+		{name: "alarm write fails", out: fixture(t, "usage_full.json"), alarmIsDir: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := seedKeptCache(t, cacheAged(time.Hour), "week 96 do_16:59 2026-09-10T14:59:00Z\n", c.alarmIsDir)
+			m, f := newTestMeter(t, p, c.out, true)
+			f.err = c.runErr
+			if c.panics {
+				m.RunUsage = func(context.Context, string) ([]byte, error) { panic("boom") }
+			}
+			_, err := m.Refresh(false)
+			if err == nil {
+				t.Fatal("Refresh returned no error")
+			}
+			got, ok := m.Failure()
+			first, _, _ := strings.Cut(err.Error(), "\n")
+			stamp := meterNow.UTC().Format(timeLayout)
+			if !ok || got.Since != stamp || got.At != stamp || got.Error != strings.TrimSpace(first) {
+				t.Errorf("Failure = %+v, %v; want since/at %s and error %q", got, ok, stamp, first)
+			}
+		})
+	}
+}
+
+func TestRefreshFailureKeepsSince(t *testing.T) {
+	p := Paths{Dir: t.TempDir()}
+	m, f := newTestMeter(t, p, nil, true)
+	f.err = errors.New("down")
+	if _, err := m.Refresh(false); err == nil {
+		t.Fatal("first Refresh returned no error")
+	}
+	m.Now = func() time.Time { return meterNow.Add(10 * time.Minute) }
+	if _, err := m.Refresh(false); err == nil {
+		t.Fatal("second Refresh returned no error")
+	}
+	got, ok := m.Failure()
+	if !ok || got.Since != meterNow.Format(timeLayout) || got.At != meterNow.Add(10*time.Minute).Format(timeLayout) {
+		t.Errorf("Failure = %+v, %v; want since %s, at +10m", got, ok, meterNow.Format(timeLayout))
+	}
+}
+
+func TestRefreshSuccessClearsFailure(t *testing.T) {
+	p := Paths{Dir: t.TempDir()}
+	m, f := newTestMeter(t, p, nil, true)
+	f.err = errors.New("down")
+	if _, err := m.Refresh(false); err == nil {
+		t.Fatal("first Refresh returned no error")
+	}
+	f.out, f.err = fixture(t, "usage_full.json"), nil
+	if got, err := m.Refresh(true); err != nil || got != Refreshed {
+		t.Fatalf("Refresh = %q, %v; want refreshed", got, err)
+	}
+	assertAbsent(t, p.Failure())
+}
+
+func TestRefreshBusyKeepsFailure(t *testing.T) {
+	p := Paths{Dir: t.TempDir()}
+	m, f := newTestMeter(t, p, nil, true)
+	f.err = errors.New("down")
+	if _, err := m.Refresh(false); err == nil {
+		t.Fatal("first Refresh returned no error")
+	}
+	before := readFile(t, p.Failure())
+	file, err := flock.TryLock(p.Lock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if got, err := m.Refresh(false); err != nil || got != Busy {
+		t.Fatalf("Refresh = %q, %v; want busy", got, err)
+	}
+	if after := readFile(t, p.Failure()); after != before {
+		t.Errorf("failure file = %q, want %q", after, before)
+	}
+}
+
+func TestRefreshKeepsFailedEnvelope(t *testing.T) {
+	p := Paths{Dir: t.TempDir()}
+	m, _ := newTestMeter(t, p, []byte("not json"), true)
+	if _, err := m.Refresh(false); err == nil {
+		t.Fatal("Refresh returned no error")
+	}
+	if got := readFile(t, p.FailedEnvelope()); got != "not json" {
+		t.Errorf("failed envelope = %q, want %q", got, "not json")
+	}
+
+	p2 := Paths{Dir: t.TempDir()}
+	m2, f2 := newTestMeter(t, p2, nil, true)
+	f2.err = errors.New("down")
+	if _, err := m2.Refresh(false); err == nil {
+		t.Fatal("Refresh returned no error")
+	}
+	assertAbsent(t, p2.FailedEnvelope())
 }

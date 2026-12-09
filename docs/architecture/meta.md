@@ -23,6 +23,10 @@ paths:
     summary: The installed copy of the pack/core dependency review, running on this repo.
   - path: .github/workflows/lighthouse-unblock-dependents.yml
     summary: The installed copy of the pack/core unblock lane, running on this repo.
+  - path: .github/workflows/lighthouse-go-complexity.yml
+    summary: The installed copy of the pack/go complexity workflow, running on this repo.
+  - path: .github/workflows/lighthouse-node-complexity.yml
+    summary: The installed copy of the pack/node complexity workflow, running on this repo.
   - path: docs/developer/
     summary: "Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report."
   - path: changelog.d/
@@ -41,7 +45,7 @@ paths:
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
 | [internal/kpi](../../internal/kpi) | Package kpi measures how well the lighthouse-start-issue and lighthouse-fix-pr skills behave, from the Claude Code session transcripts on disk. |
 | [internal/pins](../../internal/pins) | Package pins holds what the pin checks share about SKILL.md files. |
-| [internal/pins/lane](../../internal/pins/lane) | Package lane renders and recognises the issues and pull requests the upstream-pins lane writes. |
+| [internal/pins/lane](../../internal/pins/lane) | Package lane renders and recognises the issues and draft pull requests the upstream-pins lane writes. |
 | [internal/repopins](../../internal/repopins) | Package repopins holds tests that pin files of this repository against each other: workflows, instruction files, the pack sources and the docs. |
 | [internal/stubbin](../../internal/stubbin) | Package stubbin writes fake executables (a stub git, codex, ...) that tests put on the PATH. |
 | [internal/testpath](../../internal/testpath) | Package testpath holds helpers for tests that need an absolute path or a home directory that behaves the same on every platform. |
@@ -50,6 +54,8 @@ paths:
 | [.github/workflows/pins.yml](../../.github/workflows/pins.yml) | The upstream-pins lane, weekly and by hand. |
 | [.github/workflows/lighthouse-dependency-review.yml](../../.github/workflows/lighthouse-dependency-review.yml) | The installed copy of the pack/core dependency review, running on this repo. |
 | [.github/workflows/lighthouse-unblock-dependents.yml](../../.github/workflows/lighthouse-unblock-dependents.yml) | The installed copy of the pack/core unblock lane, running on this repo. |
+| [.github/workflows/lighthouse-go-complexity.yml](../../.github/workflows/lighthouse-go-complexity.yml) | The installed copy of the pack/go complexity workflow, running on this repo. |
+| [.github/workflows/lighthouse-node-complexity.yml](../../.github/workflows/lighthouse-node-complexity.yml) | The installed copy of the pack/node complexity workflow, running on this repo. |
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
@@ -77,8 +83,8 @@ that pin files of the repo against each other, and the architecture docs you are
 - **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map
   (`docs/site/data/loop.json`) matches the issues labelled `loop`.
 - **Pins.** `internal/pins` loads the `[pins.*]` of `lighthouse.toml` and measures each pin
-  upstream and locally; `internal/pins/lane` writes the issue or draft PR the weekly lane asks
-  for.
+  upstream and locally; `internal/pins/lane` writes the draft PR or issue the weekly lane asks
+  for (a draft PR for a behind skill, file, plugin or tool; an issue for a conflict or an error).
 - **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction
   files, pack sources and docs of this repo against each other.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and

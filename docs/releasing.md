@@ -104,8 +104,9 @@ A fix that cannot wait for the next milestone ships alone:
 
 ## The macOS gate
 
-A PR to `release/*` runs `macos.yml` (the pytest job of `pack/python`, the Go race tests and the
-e2e tests on `macos-latest`), so you see the result before you merge a release PR. The hard gate is
+A PR to `release/*` runs `macos.yml` (one job on `macos-latest`: the platform-sensitive Go tests of
+`ci/platform-tests.sh`, the e2e tests and `pack-python`), so you see the result before you merge a
+release PR. `macos.yml` also runs after a merge to `main`, where a red run is a warning. The hard gate is
 in `release.yml`: no tag without a green `macos` run on the merged commit. Dev and rc builds do not
 wait for macOS. A pull request to `main` runs no macOS job (#337).
 
@@ -222,6 +223,8 @@ fixed note and `--prerelease`. Delete it afterwards with
 2. If you run lighthouse as a user service, restart it: `systemctl --user restart lighthouse`.
    The timer restarts it after a replacement (see
    [Upgrade automatically](install.md#upgrade-automatically)).
-3. In every repository that uses lighthouse, run `/lighthouse-upgrade`: it runs
-   `lighthouse init --upgrade` in a worktree, checks it, and commits only what it changed. By hand:
-   `lighthouse init --upgrade`, then commit the installed copy and send it as a PR.
+3. A repository whose installed pack is a minor or more behind the binary gets an upgrade issue
+   from the tick (see [Pakketachterstand](tick.md#pakketachterstand)). Drag it to `Controller`, or
+   run `/lighthouse-upgrade` yourself in the repository: it runs `lighthouse init --upgrade` in a
+   worktree, checks it, and commits only what it changed. By hand: `lighthouse init --upgrade`,
+   then commit the installed copy and send it as a PR.

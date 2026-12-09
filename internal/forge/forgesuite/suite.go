@@ -1705,6 +1705,8 @@ func prLifecycleUpdateClose(t *testing.T, f Fixture, pr forge.PR, marker string)
 		t.Errorf("after update body = %q, want %q", it.Body, marker+"\nnew")
 	}
 
+	prLifecycleUpdateTitle(t, f, pr, marker)
+
 	if err := f.Forge().ClosePR(ctx, pr.Number, "Vervangen"); err != nil {
 		t.Fatalf("ClosePR: %v", err)
 	}
@@ -1714,6 +1716,19 @@ func prLifecycleUpdateClose(t *testing.T, f Fixture, pr forge.PR, marker string)
 	}
 	if got := f.PRCommentBodies(t, pr.Number); len(got) != 1 || got[0] != "Vervangen" {
 		t.Errorf("comments after ClosePR = %q; want the closing comment", got)
+	}
+}
+
+func prLifecycleUpdateTitle(t *testing.T, f Fixture, pr forge.PR, marker string) {
+	t.Helper()
+	if it := find(t, f, marker); it.Title != "Pin bump" {
+		t.Errorf("found title = %q, want %q without a Draft prefix", it.Title, "Pin bump")
+	}
+	if err := f.Forge().UpdatePRTitle(t.Context(), pr.Number, "Pin bump 2"); err != nil {
+		t.Fatalf("UpdatePRTitle: %v", err)
+	}
+	if it := find(t, f, marker); it.Title != "Pin bump 2" {
+		t.Errorf("after title update = %q, want %q", it.Title, "Pin bump 2")
 	}
 }
 

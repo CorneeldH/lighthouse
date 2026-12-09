@@ -33,59 +33,100 @@ type Action struct {
 	Item   forge.Item
 	Kind   ItemKind
 	Target string
+	// Keep is, for a CloseByLane, the open item that replaces Item and that the closing comment
+	// names. Zero for the other operations.
+	Keep forge.Item
+	// AfterCreate is set on a CloseByLane whose replacement is the item the Create before it
+	// makes: the Applier names that item, and closes nothing when the Create failed.
+	AfterCreate bool
 }
 
-// Decide applies the two tracks of "Geen dubbel werk" (behind track: pr, conflict, behind;
-// error track: error) to the items found for key. It is pure: no I/O.
-func Decide(key string, out Outcome, found []forge.Item) []Action {
-	var openBehind, openError *forge.Item
-	humanClosed := map[string]bool{} // target -> a human closed a behind-track item for it
-	kinds := map[int]ItemKind{}
-	targets := map[int]string{}
+// found items of one key, indexed for Decide.
+type index struct {
+	openError   *forge.Item
+	openBehind  []*forge.Item   // open behind-track items, in found order
+	humanClosed map[string]bool // target -> a human closed a behind-track item for it
+	kinds       map[itemID]ItemKind
+	targets     map[itemID]string
+}
+
+// Issues and merge requests number independently on GitLab: key by (IsPR, Number).
+type itemID struct {
+	pr bool
+	n  int
+}
+
+func idOf(it forge.Item) itemID { return itemID{it.IsPR, it.Number} }
+
+func indexItems(key string, found []forge.Item) index {
+	ix := index{humanClosed: map[string]bool{}, kinds: map[itemID]ItemKind{}, targets: map[itemID]string{}}
 	for i := range found {
 		it := found[i]
 		k, kind, target, ok := ParseMarker(it.Body)
 		if !ok || k != key {
 			continue
 		}
-		kinds[it.Number], targets[it.Number] = kind, target
+		ix.kinds[idOf(it)], ix.targets[idOf(it)] = kind, target
 		switch {
 		case it.State == "open" && kind == KindError:
-			if openError == nil {
-				openError = &found[i]
+			if ix.openError == nil {
+				ix.openError = &found[i]
 			}
 		case it.State == "open":
-			if openBehind == nil {
-				openBehind = &found[i]
-			}
+			ix.openBehind = append(ix.openBehind, &found[i])
 		case kind != KindError && !strings.Contains(it.Body, LaneClosedMarker):
-			humanClosed[target] = true
+			ix.humanClosed[target] = true
 		}
 	}
+	return ix
+}
 
-	var actions []Action
+// Decide applies the two tracks of "Geen dubbel werk" (behind track: pr, conflict, behind;
+// error track: error) to the items found for key. It is pure: no I/O.
+func Decide(key string, out Outcome, found []forge.Item) []Action {
+	ix := indexItems(key, found)
 	if !out.Measurable {
-		if openError != nil {
-			return append(actions, Action{Op: Update, Item: *openError, Kind: KindError, Target: out.Target})
+		if ix.openError != nil {
+			return []Action{{Op: Update, Item: *ix.openError, Kind: KindError, Target: out.Target}}
 		}
-		return append(actions, Action{Op: Create, Kind: KindError, Target: out.Target})
+		return []Action{{Op: Create, Kind: KindError, Target: out.Target}}
 	}
-	if openError != nil {
-		actions = append(actions, Action{Op: CloseByLane, Item: *openError})
+	var actions []Action
+	if ix.openError != nil {
+		actions = append(actions, Action{Op: CloseByLane, Item: *ix.openError})
 	}
 	if out.Kind == "" { // current: an open item stays for the human to close
 		return actions
 	}
-	switch {
-	case openBehind != nil && kinds[openBehind.Number] == out.Kind:
-		if targets[openBehind.Number] != out.Target {
-			actions = append(actions, Action{Op: Update, Item: *openBehind, Kind: out.Kind, Target: out.Target})
+	return append(actions, ix.behindActions(out)...)
+}
+
+func (ix index) behindActions(out Outcome) []Action {
+	var keep *forge.Item // the open item of the outcome's kind wins over any other
+	for _, it := range ix.openBehind {
+		if ix.kinds[idOf(*it)] == out.Kind {
+			keep = it
+			break
 		}
-	case openBehind != nil:
-		actions = append(actions,
-			Action{Op: CloseByLane, Item: *openBehind},
-			Action{Op: Create, Kind: out.Kind, Target: out.Target})
-	case humanClosed[out.Target]:
+	}
+	var actions []Action
+	switch {
+	case keep != nil:
+		if ix.targets[idOf(*keep)] != out.Target {
+			actions = append(actions, Action{Op: Update, Item: *keep, Kind: out.Kind, Target: out.Target})
+		}
+		// A run in which the new item existed but closing the old one failed repairs itself here.
+		for _, it := range ix.openBehind {
+			if it != keep {
+				actions = append(actions, Action{Op: CloseByLane, Item: *it, Keep: *keep})
+			}
+		}
+	case len(ix.openBehind) > 0:
+		actions = append(actions, Action{Op: Create, Kind: out.Kind, Target: out.Target})
+		for _, it := range ix.openBehind {
+			actions = append(actions, Action{Op: CloseByLane, Item: *it, AfterCreate: true})
+		}
+	case ix.humanClosed[out.Target]:
 	default:
 		actions = append(actions, Action{Op: Create, Kind: out.Kind, Target: out.Target})
 	}

@@ -66,6 +66,150 @@ func find(t *testing.T, a Applier, key string) []forge.Item {
 	return items
 }
 
+// titleForge records UpdatePRTitle calls and can fail CloseIssue.
+type titleForge struct {
+	forge.Forge
+	titles     []string
+	failTitle  bool
+	failClose  bool
+	closeCalls []string
+}
+
+func (f *titleForge) UpdatePRTitle(ctx context.Context, n int, title string) error {
+	f.titles = append(f.titles, title)
+	if f.failTitle {
+		return errors.New("title failed")
+	}
+	return f.Forge.UpdatePRTitle(ctx, n, title)
+}
+
+func (f *titleForge) CloseIssue(ctx context.Context, n int, comment string) error {
+	f.closeCalls = append(f.closeCalls, comment)
+	if f.failClose {
+		return errors.New("close failed")
+	}
+	return f.Forge.CloseIssue(ctx, n, comment)
+}
+
+func TestApplyCloseNamesTheNewItem(t *testing.T) {
+	srv, f := newFake(t)
+	tf := &titleForge{Forge: f}
+	a := Applier{F: tf}
+	if err := run(t, a, testKey, Outcome{Kind: KindBehind, Target: "1", Measurable: true}, content(testKey, KindBehind, "1")); err != nil {
+		t.Fatal(err)
+	}
+	out := Outcome{Kind: KindPR, Target: "2", Measurable: true}
+	if err := run(t, a, testKey, out, content(testKey, KindPR, "2")); err != nil {
+		t.Fatal(err)
+	}
+	if len(tf.closeCalls) != 1 || !strings.Contains(tf.closeCalls[0], "Opgevolgd door #"+fmt.Sprint(srv.Pulls[0]["number"])+".") {
+		t.Fatalf("close comments = %q, want one naming the new PR", tf.closeCalls)
+	}
+
+	// A failing Create closes nothing and names the pin.
+	srv2, f2 := newFake(t)
+	tf2 := &titleForge{Forge: f2}
+	a2 := Applier{F: tf2}
+	if err := run(t, a2, testKey, Outcome{Kind: KindBehind, Target: "1", Measurable: true}, content(testKey, KindBehind, "1")); err != nil {
+		t.Fatal(err)
+	}
+	srv2.Fail = map[string]int{"POST /repos/o/r/pulls": 500}
+	err := run(t, a2, testKey, out, content(testKey, KindPR, "2"))
+	if err == nil || !strings.Contains(err.Error(), testKey) {
+		t.Fatalf("err = %v, want one naming the pin", err)
+	}
+	if len(tf2.closeCalls) != 0 {
+		t.Errorf("CloseIssue called %d times after a failed Create", len(tf2.closeCalls))
+	}
+}
+
+func TestApplyRecoversWhenCloseFailedEarlier(t *testing.T) {
+	srv, f := newFake(t)
+	tf := &titleForge{Forge: f}
+	a := Applier{F: tf}
+	if err := run(t, a, testKey, Outcome{Kind: KindBehind, Target: "1", Measurable: true}, content(testKey, KindBehind, "1")); err != nil {
+		t.Fatal(err)
+	}
+	out := Outcome{Kind: KindPR, Target: "2", Measurable: true}
+	tf.failClose = true
+	err := run(t, a, testKey, out, content(testKey, KindPR, "2"))
+	if err == nil || !strings.Contains(err.Error(), testKey) {
+		t.Fatalf("err = %v, want the close failure naming the pin", err)
+	}
+	tf.failClose = false
+	tf.closeCalls = nil
+	if err := run(t, a, testKey, out, content(testKey, KindPR, "2")); err != nil {
+		t.Fatal(err)
+	}
+	if len(srv.Pulls) != 1 {
+		t.Errorf("pulls = %d, want 1: no second PR", len(srv.Pulls))
+	}
+	if len(tf.closeCalls) != 1 || !strings.Contains(tf.closeCalls[0], fmt.Sprintf("#%v", srv.Pulls[0]["number"])) {
+		t.Fatalf("close comments = %q, want the issue closed with a reference to the PR", tf.closeCalls)
+	}
+	for _, it := range find(t, a, testKey) {
+		if !it.IsPR && it.State != "closed" {
+			t.Errorf("issue #%d still %s", it.Number, it.State)
+		}
+	}
+}
+
+func TestApplyUpdatesPRTitle(t *testing.T) {
+	_, f := newFake(t)
+	tf := &titleForge{Forge: f}
+	a := Applier{F: tf}
+	out := Outcome{Kind: KindPR, Target: "1", Measurable: true}
+	if err := run(t, a, testKey, out, content(testKey, KindPR, "1")); err != nil {
+		t.Fatal(err)
+	}
+	out.Target = "2"
+	c := content(testKey, KindPR, "2")
+	if err := run(t, a, testKey, out, c); err != nil {
+		t.Fatal(err)
+	}
+	if len(tf.titles) != 1 || tf.titles[0] != c.Title {
+		t.Fatalf("UpdatePRTitle calls = %q, want one with %q", tf.titles, c.Title)
+	}
+	if got := find(t, a, testKey)[0]; got.Title != c.Title || !strings.Contains(got.Body, "2") {
+		t.Errorf("item = %+v, want new title and body", got)
+	}
+	// Same title: only the body is written.
+	tf.titles = nil
+	items := find(t, a, testKey)
+	if err := a.Apply(context.Background(), testKey, []Action{{Op: Update, Item: items[0], Kind: KindPR, Target: "2"}}, c); err != nil {
+		t.Fatal(err)
+	}
+	if len(tf.titles) != 0 {
+		t.Errorf("UpdatePRTitle called for an equal title: %q", tf.titles)
+	}
+}
+
+func TestApplyFailedTitleLeavesBodyForRetry(t *testing.T) {
+	_, f := newFake(t)
+	tf := &titleForge{Forge: f}
+	a := Applier{F: tf}
+	if err := run(t, a, testKey, Outcome{Kind: KindPR, Target: "1", Measurable: true}, content(testKey, KindPR, "1")); err != nil {
+		t.Fatal(err)
+	}
+	old := find(t, a, testKey)[0]
+	tf.failTitle = true
+	out := Outcome{Kind: KindPR, Target: "2", Measurable: true}
+	if err := run(t, a, testKey, out, content(testKey, KindPR, "2")); err == nil {
+		t.Fatal("want the title failure reported")
+	}
+	// The marker still names the old target, so the next run plans the Update again.
+	if got := find(t, a, testKey)[0]; got.Body != old.Body {
+		t.Errorf("body written after a failed title:\n%s", got.Body)
+	}
+	tf.failTitle = false
+	if err := run(t, a, testKey, out, content(testKey, KindPR, "2")); err != nil {
+		t.Fatal(err)
+	}
+	if got := find(t, a, testKey)[0]; got.Title != content(testKey, KindPR, "2").Title {
+		t.Errorf("title = %q after the retry", got.Title)
+	}
+}
+
 func TestApply_twoRunsOneIssue(t *testing.T) {
 	_, f := newFake(t)
 	a := Applier{F: f}

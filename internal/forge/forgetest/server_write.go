@@ -503,3 +503,23 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": status})
 }
+
+var advisoryFields = []string{"summary", "description", "severity", "vulnerabilities"}
+
+// createAdvisory answers a draft security advisory with a ghsa_id and an html_url. It refuses
+// a body with an unknown field, or with an empty summary, description or severity, with 422.
+// It does not check that the severity is one of the four levels.
+func (s *Server) createAdvisory(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.decode(w, r, advisoryFields)
+	if !ok {
+		return
+	}
+	for _, k := range []string{"summary", "description", "severity"} {
+		if v, _ := body[k].(string); v == "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed: " + k + " is missing"})
+			return
+		}
+	}
+	repo := r.PathValue("owner") + "/" + r.PathValue("name")
+	writeJSON(w, http.StatusCreated, map[string]any{"ghsa_id": "GHSA-abcd-efgh-ijkl", "html_url": "https://github.com/" + repo + "/security/advisories/GHSA-abcd-efgh-ijkl"})
+}

@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/lintcheck"
 )
 
 const sonarjsPlugin = "eslint-plugin-sonarjs"
@@ -19,8 +21,6 @@ var (
 	// Async function 'f', Generator function 'g', Static method 'm', Getter 'x', and so on. A
 	// private member has no quotes: Private method #step, Private getter #x.
 	functionName = regexp.MustCompile(`(?i)\b(?:function|method|getter|setter) (?:'([^']+)'|(#[^\s]+))`)
-	// exactVersionPattern is a full version without a range: 10.13.0, 1.0.0-rc.1, 1.2.3+build.5.
-	exactVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 )
 
 // MeasureNode measures the functions of the Node project in dir (relative to the root) with eslint.
@@ -32,6 +32,10 @@ func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error) {
 	if _, err := os.Stat(filepath.Join(projectDir, "node_modules", "eslint")); err != nil {
 		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
 			"eslint is not installed in %s; run npm ci there", dir)}}, nil
+	}
+	if _, err := env.LookPath("npx"); err != nil {
+		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
+			"npx is not on PATH, needed for the Node root %s; install Node.js", dir)}}, nil
 	}
 	argv := []string{"npx", "--no-install", "eslint", "--no-inline-config"}
 	var unchecked []UncheckedError
@@ -85,7 +89,7 @@ func sonarjsPinned(projectDir string) bool {
 	if !ok {
 		v, ok = pkg.Dependencies[sonarjsPlugin]
 	}
-	return ok && exactVersionPattern.MatchString(v)
+	return ok && lintcheck.ExactVersion(v)
 }
 
 type eslintFile struct {
@@ -100,11 +104,11 @@ type eslintMessage struct {
 	Line    int    `json:"line"`
 }
 
-// ParseESLint reads eslint's JSON output for the project in dir. root is absolute; the absolute
+// ParseESLint reads eslint's JSON output. root is absolute; the absolute
 // filePath of eslint becomes relative to it, slash-separated. A cognitive message carries no
 // function name: it takes the name of the cyclomatic message on the same line of the same file,
 // else <anonymous>@<line>.
-func ParseESLint(root, dir string, data []byte) ([]Score, error) {
+func ParseESLint(root string, data []byte) ([]Score, error) {
 	scores, _, err := parseESLint(root, data)
 	return scores, err
 }
@@ -147,6 +151,8 @@ func (f eslintFile) scores(rel string) ([]Score, []UncheckedError) {
 		if !ok {
 			continue
 		}
+		// A cognitive-only report stays <anonymous>@<line> on purpose: eslint-plugin-sonarjs gives no
+		// function name, and <file>:<line> is already in every finding.
 		sc := Score{Lang: LangNode, File: rel, Line: m.Line, Func: anonymous(m.Line), Axis: axis, Score: n}
 		if axis == Cognitive {
 			cognitive = append(cognitive, sc)

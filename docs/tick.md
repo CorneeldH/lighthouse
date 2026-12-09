@@ -1283,11 +1283,12 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
 | Rem | Dicht als | Uitsteltekst |
 |---|---|---|
 | Pauze | de pauzevlag geldt (zie *Pauze*) | geen: de start valt weg, zonder defer |
-| Usage | niet gemeten, of `session_pct` >= `halt_pct_session`, of `week_pct` >= `halt_pct_week` | `usage: not measured` of `usage: session 87%, week 40%` |
+| Usage | niet gemeten, of `session_pct` >= `halt_pct_session`, of `week_pct` >= `halt_pct_week` | `usage: not measured`, met een bekende fout `usage: not measured (since 16:05: no session window in /usage output)`, of `usage: session 87%, week 40%` |
 | Geheugen | `MemAvailable` niet gemeten, of `MemAvailable - n x reserve_per_run_gb < min_mem_available_gb` | `memory: MemAvailable not measured` of `memory: MemAvailable 9.5 GiB - 1 x 3 GiB < 8 GiB` |
 | Plekken | `in_use` plus de al toegelaten starts >= `slots` | `slots: 4 of 4 in use` |
 | Software | profiel `software`, en `software_in_use` plus de al toegelaten software-starts >= `max_software` | `software: 2 of 2 in use` |
 
+- Triage gebruikt dezelfde uitsteltekst voor de usage-rem.
 - Een run op een node (zie *Nodes* hieronder) kent een eigen rem: geen geheugentoets (het geheugen is
   niet van deze host) en de plekken van die node in plaats van `slots`. De pauze, usage en software
   gelden voor elke run. Uitstelteksten: `slots: 2 of 2 in use on <naam>` en, als het profiel zijn node
@@ -1341,6 +1342,35 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   slaat het over: wie een issue met de hand start, beslist zelf.
 
 De markers en de pauzevlag staan beschreven in [usage-gate.md](usage-gate.md) (*Contract*).
+
+## Een storingsrem die lang dicht blijft
+
+Een storing is een rem die dicht staat omdat een meting ontbreekt, niet omdat een grens bereikt is
+(#787). Elke tick legt ze vast in de tabel `brake_faults` van `lighthouse.db`, één periode per storing:
+
+| Rem | Storing wanneer | Reden |
+|---|---|---|
+| Usage | de usage is niet gemeten | `usage: not measured (since 16:05: <fout>)`; zonder bekende fout `usage: not measured` |
+| Geheugen | `MemAvailable` is niet gemeten | `memory: MemAvailable not measured` |
+| Markers | de markers van een node zijn niet leesbaar | `markers not readable: <fout>` |
+
+Een echte grens (`usage: session 87%, week 40%`, `memory: MemAvailable 9.5 GiB - 1 x 3 GiB < 8 GiB`,
+`slots:`, `software:`) is geen storing: daar werkt de rem zoals bedoeld. Een storing telt ook zonder
+klaarstaand werk en tijdens een pauze.
+
+Pas als een storing langer dan `fault_alert_after` duurt (standaard `30m`, zie *`[dispatch]` in
+`host.toml`*) staat ze als melding in het blok *Controller* van `lighthouse serve` en in
+`lighthouse brake faults [--json]`. Serve leest de drempel bij het opstarten: herstart serve na een
+wijziging. De CLI leest hem bij elke aanroep. Zolang de storing duurt, staat de melding open met de
+rem, de reden en het begin; na herstel staat ze er als hersteld, met het einde en de duur dicht. Een
+herstelde periode korter dan de drempel geeft nooit een melding. Per periode is er precies één
+melding.
+
+Alleen markeren haalt een melding weg: `lighthouse brake seen <id>` of de knop *Mark seen* (de web-API
+is `GET /api/brake/faults` en `POST /api/brake/seen`). Een hersteld geval is altijd te markeren. Een
+open periode alleen als de tick stilviel: `checked_at` is dan minstens 15 minuten oud (de tick werkt
+`checked_at` elke tick bij). Markeren sluit de periode dan met `ended_at = checked_at`; komt de storing
+terug, dan opent er een nieuwe periode. Zolang de tick draait, weigert `brake seen` een open periode.
 
 ## Pauze
 
@@ -1404,6 +1434,7 @@ night = "21:00-08:00"        # venster voor `when: night`, lokale tijd
 max_runtime = "8h"           # bovengrens per run
 max_wait = "1h"              # grens voor een stille run, een onzekere start of een permissie-prompt zonder antwoord
 answer_permissions = ["admin", "maintain"]
+fault_alert_after = "30m"    # hoe lang een storingsrem dicht moet staan voor een melding (zie *Een storingsrem die lang dicht blijft*)
 transcript_url = ""           # sjabloon met {session} voor de link in een 🤖 Teruggegeven, bv. "http://<agentsview>/sessions/{session}"; leeg: geen link
 
 [dispatch.forge]
@@ -1428,6 +1459,12 @@ bevat en geen witruimte heeft. Elke andere waarde stopt tick met een fout die
 `dispatch.transcript_url` noemt. Let op: een oudere
 binary kent de sleutel niet en stopt elke tick op `dispatch.transcript_url: unknown key`. Zet hem
 pas nadat de nieuwe binary er staat, en haal hem weg vóórdat je een oudere binary terugzet.
+
+`fault_alert_after` is de duur (zoals `max_runtime`) die een storingsrem dicht moet staan voordat er een
+melding komt. Geldig is een positieve duur. Ook hier geldt: een oudere binary kent de sleutel niet en
+stopt elke tick op `dispatch.fault_alert_after: unknown key`; zet hem pas na de nieuwe binary en haal
+hem weg vóór je een oudere terugzet. `lighthouse serve` leest hem bij het opstarten, dus herstart serve
+na een wijziging.
 
 ### `[dispatch.workflow_push]`
 
@@ -1596,6 +1633,62 @@ deelverzameling van `LatestProposals`. #379 leest dit als `markers` op de tijdli
 gemerged, dan is de koppeling er nog niet: wie als laatste merget, legt haar. Controleer met
 `git fetch && git grep -n 'Markers' origin/main -- internal/telemetry`; zet dan `Week` om naar de string
 `2006-01-02` van `Marker.Week` van #379 en voeg de test toe dat een wissel in de juiste week verschijnt.
+
+## Pakketachterstand
+
+Elk uur vergelijkt de tick per repo van `[dispatch] repos` de pakketversie met de versie van de binary en
+meldt een achterstand met een issue. Het moment van de laatste kijk staat in de state-map
+(`telemetry/last-pack-check`) en wordt ook na een mislukte kijk geschreven. De tick installeert niets en
+pusht niets: hij draait geen `init --upgrade`. Besluiten en afwijzingen staan in de
+[spec](developer/planning/specs/2026-12-07-issue-475-pakket-achterstand-design.md).
+
+**De bron.** De pakketversie is het veld `version` van `.lighthouse/manifest.toml` zoals dat op de default
+branch van origin staat (`git fetch` en `git show`), niet de werkboom van de repo: na de merge van de
+upgrade-PR loopt de lokale checkout achter en zou direct een nieuw issue komen. Een mislukte `fetch` is een
+mislukking van de tick. Een ontbrekend manifest, een manifest zonder leesbare `version` of `version = "dev"`
+geeft één logregel en geen issue, en telt niet als mislukking. Een repo zonder forge in deze tick telt wel
+als mislukking, net als een binaryversie die niet te lezen is (dan slaat de stap alle repo's over). Is de
+binary zelf `dev` (de lighthouse-repo,
+een ontwikkelbuild), dan doet de stap niets en schrijft hij niets.
+
+**De drempel.** De binary moet minstens één minor verder zijn dan het manifest. Er wordt vergeleken op
+`major.minor`: een verschil in alleen de patch telt niet, een prerelease (`v0.29.0-rc.1`) telt als `0.29`, en
+bij `0.x` telt een hogere minor als verder, net als een hogere major. Een binary die ouder is dan het
+manifest meldt niet.
+
+**Het rollende issue.** Per repo staat er hooguit één open issue, met drie machineregels in de body:
+
+```text
+<!-- lighthouse-pack-behind -->
+<!-- lighthouse-pack-from: v0.9.0 -->
+<!-- lighthouse-pack-target: v0.22.0 -->
+```
+
+`from` is de manifestversie bij het aanmaken en verandert niet meer; `target` is de binaryversie en schuift
+mee. De titel is `Pakket loopt achter: v0.9.0 → v0.22.0` (in de taal van `[project] language`). De body noemt
+beide versies, de release notes, de vervolgstap en een criteriasectie die geen versie noemt: het manifest
+staat op een hogere minor dan `from`, de testgate is groen, `lighthouse check-instructions` is groen.
+
+- *Open issue met de marker:* staat zijn `target` op een lagere minor dan de binary, dan herschrijft de tick
+  titel, versietekst en `target`; de criteria en `from` blijven staan, ook als er al een run of PR op loopt.
+  Anders niets. Bij meer dan één open markerissue telt het hoogste nummer; een PR met de marker telt niet.
+- *Geen open issue, wel gesloten:* een gesloten issue met de marker houdt een nieuw issue tegen zolang het
+  manifest op origin op `major.minor` niet voorbij zijn `from` is en de binary niet voorbij zijn `target`.
+  Daarvoor is geen sluitreden nodig (GitLab kent er geen): de regels in de body zijn het signaal. Is het
+  manifest wel voorbij `from` (een gedeeltelijke upgrade) of de binary voorbij `target` en loopt de repo nog
+  achter, dan komt er een nieuw issue. Een gesloten issue zonder `from` of `target` houdt niets tegen.
+- *Geen issue:* de tick maakt er een, zet het op het bord met status `To do`. Mislukt het bord, dan blijft het
+  issue staan, geeft de tick een logregel en `failed`, en zet hij het bord bij de volgende kijk niet opnieuw.
+
+**De mens start de run.** Het issue komt op `To do`, niet op `Controller`: een upgrade raakt alle skills van
+een repo tegelijk en het moment is aan de mens. De mens sleept het issue naar `Controller`; de run start dan
+`/lighthouse-upgrade` in controller-modus (zonder vraag, zie
+[de skill](../pack/core/skills/upgrade/claude/SKILL.md)) en levert een PR met `Refs #<nr>`. De dispatcher
+merget de groene PR daarna zelf, zoals bij elk issue op `Controller` (*Afloop*, rij 7). De controller-modus
+werkt alleen als `.claude/skills/lighthouse-upgrade/SKILL.md` (Codex: `.agents/skills/lighthouse-upgrade/SKILL.md`)
+in de repo een sectie `## Controller run` heeft; zonder die sectie draait de mens `/lighthouse-upgrade` of
+`lighthouse init --upgrade` zelf in plaats van het issue naar `Controller` te slepen. De mens kan
+`/lighthouse-upgrade` ook zelf draaien.
 
 ## Zicht
 

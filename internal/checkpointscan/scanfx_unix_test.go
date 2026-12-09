@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
 // fakeGitleaksScript stands in for gitleaks. `version` prints $FAKE_GITLEAKS_VERSION (default
@@ -102,7 +104,7 @@ func gitOut(t *testing.T, repo string, stdin string, args ...string) string {
 // the fake gitleaks first on PATH, and an own gitleaks config.
 func newFixture(t *testing.T, fake bool) *fixture {
 	t.Helper()
-	root := realTempDir(t)
+	root := testpath.RealTempDir(t)
 	f := &fixture{t: t, repo: filepath.Join(root, "repo"), config: filepath.Join(root, "gitleaks.toml"), log: filepath.Join(root, "gitleaks.log")}
 	for _, d := range []string{f.repo, filepath.Join(root, "ckpt.git")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {

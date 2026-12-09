@@ -422,3 +422,19 @@ func (e *forgeEnv) printFailedLogs(cmd *cobra.Command, number int) error {
 	_, err = fmt.Fprint(e.stdout(cmd), sb.String())
 	return err
 }
+
+func newForgeVisibilityCommand(env *forgeEnv) *cobra.Command {
+	return &cobra.Command{
+		Use: "visibility", Short: "Print the visibility of the repository: public, internal or private", Args: forgeArgs(0),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return env.write(cmd, func(f forge.Forge) error {
+				v, err := f.Visibility(cmd.Context())
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintln(env.stdout(cmd), v)
+				return err
+			})
+		},
+	}
+}

@@ -13,3 +13,7 @@ pack/core/skills/upgrade/agents/SKILL.md:L=CorneeldH/lighthouse
 # The repository the release lane downloads the lighthouse binary from (spec zonder-python §6).
 # Pinned by internal/packcontract/workflowunblock_test.go::TestUnblockTheOneLiteralIsTheReleaseDownload.
 pack/core/workflows/unblock-dependents.yml:              --repo CorneeldH/lighthouse \
+
+# The repository the complexity workflows download the lighthouse binary from (#762).
+pack/go/workflows/go-complexity.yml:              --repo CorneeldH/lighthouse \
+pack/node/workflows/node-complexity.yml:              --repo CorneeldH/lighthouse \

@@ -1,0 +1,96 @@
+# Cyclomatic complexity limit per function, measured by `lighthouse complexity check --lang go`
+# over the Go files of the repo, with the limit and the exclusions of `[complexity]` in
+# `lighthouse.toml`. A red measurement (a function over the limit) blocks the PR; exit 3 (the
+# tool could not measure) is red as well, never skipped.
+#
+# `lighthouse init` fills every `@@<key>@@` from `lighthouse.toml`. The YAML stays thin: the
+# logic lives in `lighthouse complexity`, the steps only fetch the binary (`Get lighthouse`).
+name: Complexity (go)
+
+on:
+  pull_request:
+  push:
+    branches: ['@@forge.default_branch@@']
+
+permissions:
+  contents: read
+
+jobs:
+  complexity:
+    runs-on: @@ci.runs_on@@
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Which lighthouse this project runs: the first `version =` of the manifest. `dev` with a
+      # `cmd/lighthouse` in the checkout is lighthouse itself: it builds its own binary, so Go
+      # is needed only then.
+      - name: Which lighthouse
+        id: lighthouse
+        run: |
+          version=$(sed -n 's/^version = "v*\([^"]*\)"$/\1/p' .lighthouse/manifest.toml | head -n 1)
+          if [ "$version" = dev ] && [ -f cmd/lighthouse/main.go ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Go
+        if: steps.lighthouse.outputs.build == 'true'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The binary of the release the manifest names, checked against SHA256SUMS; a runner
+      # that is not Linux or macOS on x64 or arm64, or a `dev` manifest without the source to
+      # build, is an error: a lane that runs nothing leaves the labels on. The release is
+      # public, so GITHUB_TOKEN is enough.
+      - name: Get lighthouse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "v*\([^"]*\)"$/\1/p' .lighthouse/manifest.toml | head -n 1 || true)
+          if [ -z "$version" ]; then
+            echo "::error::no version = line in .lighthouse/manifest.toml"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          if [ "$version" = dev ]; then
+            if [ ! -f cmd/lighthouse/main.go ]; then
+              echo "::error::.lighthouse/manifest.toml says version = \"dev\", but this checkout has no cmd/lighthouse to build"
+              exit 1
+            fi
+            go build -o "$RUNNER_TEMP/bin/lighthouse" ./cmd/lighthouse
+          else
+            case "$RUNNER_OS" in
+              Linux) os=linux ;;
+              macOS) os=darwin ;;
+              *) echo "::error::no lighthouse binary for runner OS $RUNNER_OS"; exit 1 ;;
+            esac
+            case "$RUNNER_ARCH" in
+              X64) arch=amd64 ;;
+              ARM64) arch=arm64 ;;
+              *) echo "::error::no lighthouse binary for runner architecture $RUNNER_ARCH"; exit 1 ;;
+            esac
+            gh release download "v$version" \
+              --repo CorneeldH/lighthouse \
+              --pattern "lighthouse_${os}_${arch}" --pattern SHA256SUMS \
+              --dir "$RUNNER_TEMP/bin"
+            (
+              cd "$RUNNER_TEMP/bin"
+              if command -v sha256sum >/dev/null; then
+                sha256sum --check --ignore-missing SHA256SUMS
+              else
+                shasum -a 256 -c --ignore-missing SHA256SUMS
+              fi
+            )
+            mv "$RUNNER_TEMP/bin/lighthouse_${os}_${arch}" "$RUNNER_TEMP/bin/lighthouse"
+            chmod +x "$RUNNER_TEMP/bin/lighthouse"
+          fi
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Measure
+        run: lighthouse complexity check --lang go

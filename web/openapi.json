@@ -59,6 +59,39 @@
         ],
         "type": "object"
       },
+      "BrakeFaults": {
+        "additionalProperties": false,
+        "properties": {
+          "faults": {
+            "items": {
+              "$ref": "#/components/schemas/Fault"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "faults"
+        ],
+        "type": "object"
+      },
+      "BrakeSeenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id of the fault period to mark",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "CleanupOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -460,6 +493,51 @@
           "run_id",
           "count",
           "seen_at"
+        ],
+        "type": "object"
+      },
+      "Fault": {
+        "additionalProperties": false,
+        "properties": {
+          "brake": {
+            "type": "string"
+          },
+          "checked_at": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "node": {
+            "type": "string"
+          },
+          "node_name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "started_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "brake",
+          "node",
+          "node_name",
+          "reason",
+          "started_at",
+          "checked_at",
+          "ended_at",
+          "stale"
         ],
         "type": "object"
       },
@@ -1822,6 +1900,101 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/brake/faults": {
+      "get": {
+        "operationId": "get-brake-faults",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrakeFaults"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API brake faults"
+      }
+    },
+    "/api/brake/seen": {
+      "post": {
+        "operationId": "post-brake-seen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrakeSeenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrakeFaults"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/cleanup": {
       "get": {
         "operationId": "get-cleanup",

@@ -20,9 +20,14 @@ type Window struct {
 // Windows holds the two windows the meter tracks.
 type Windows struct{ Session, Week Window }
 
+// segments skips the "· <text>" parts /usage may put between "used" and "resets", such as
+// "3h 1m of 5h" or "day 6 of 7". They only count when a reset follows: a line that ends in a
+// segment without one is an unknown form, not an unused window.
+const segments = `(?:\s*·[^·\n]*?)*?`
+
 var (
-	sessionRE = regexp.MustCompile(`(?m)Current session:\s*(\d+)%\s+used(?:\s*·\s*resets\s+(.+?)\s*\(|[ \t]*$)`)
-	weekRE    = regexp.MustCompile(`Current week \(all models\):\s*(\d+)%\s+used\s*·\s*resets\s+(.+?)\s*\(`)
+	sessionRE = regexp.MustCompile(`(?m)Current session:\s*(\d+)%\s+used(?:` + segments + `\s*·\s*resets\s+(.+?)\s*\(|[ \t]*$)`)
+	weekRE    = regexp.MustCompile(`Current week \(all models\):\s*(\d+)%\s+used` + segments + `\s*·\s*resets\s+(.+?)\s*\(`)
 	resetRE   = regexp.MustCompile(`(?i)^([A-Za-z]{3})\s+(\d{1,2}),\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)$`)
 )
 

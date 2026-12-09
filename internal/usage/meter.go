@@ -72,6 +72,19 @@ func (m Meter) Refresh(force bool) (out Outcome, err error) {
 		return Busy, nil
 	}
 	defer unlock()
+	// Runs before unlock (LIFO), so the record stays under the lock. A failure to
+	// record changes nothing about the outcome.
+	defer func() {
+		if r := recover(); r != nil {
+			out, err = Failed, fmt.Errorf("usage refresh panicked: %v", r)
+		}
+		switch out {
+		case Failed:
+			_ = writeFailure(m.Paths.Failure(), m.Now(), err)
+		case Refreshed:
+			_ = os.Remove(m.Paths.Failure())
+		}
+	}()
 
 	now := m.Now()
 	if !force {
@@ -91,6 +104,8 @@ func (m Meter) Refresh(force bool) (out Outcome, err error) {
 	}
 	w, err := Parse(envelope, now, m.Loc)
 	if err != nil {
+		// The envelope is evidence of the parse failure; keep it for inspection.
+		_ = writeAtomic(m.Paths.FailedEnvelope(), envelope)
 		return Failed, err
 	}
 	s := NewState(w, now, m.Loc)

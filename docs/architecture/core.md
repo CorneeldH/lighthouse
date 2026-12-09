@@ -64,6 +64,7 @@ skills:
   - pack/core/skills/review-plan
   - pack/core/skills/review-spec
   - pack/core/skills/route-issue
+  - pack/core/skills/security-sweep
   - pack/core/skills/start-issue
   - pack/core/skills/test-standard
   - pack/core/skills/write-handoff
@@ -149,6 +150,7 @@ paths:
 | [pack/core/skills/review-plan](../../pack/core/skills/review-plan) | Has an implementation plan reviewed adversarially by an agent from a different model family (Codex, read-only, clean context) against the spec and the repo — round 1 an executability review, after that only scoped verification of the fixes. |
 | [pack/core/skills/review-spec](../../pack/core/skills/review-spec) | Has a spec reviewed adversarially by an agent from a different model family (Codex, read-only, clean context) against the repo — round 1 a review, after that only scoped verification of the fixes. |
 | [pack/core/skills/route-issue](../../pack/core/skills/route-issue) | Read-only triage of one or more issues in this repo — five gates (blocker, known recipe, bug, instruction layer, design depth), first hit wins, and per issue exactly one line with the route. |
+| [pack/core/skills/security-sweep](../../pack/core/skills/security-sweep) | Periodic audit of the standing state of this repo and its lighthouse host, whether or not anything changed this week: refs on origin that never passed a gate, chains of defensible choices that fail open together, tokens and permissions on the forge, data in the wrong place. |
 | [pack/core/skills/start-issue](../../pack/core/skills/start-issue) | Use when starting work on a GitHub issue in this repo — "pick up 610", "start on issue 526", "look at 623". |
 | [pack/core/skills/test-standard](../../pack/core/skills/test-standard) | Use when writing, changing, fixing or reviewing a test, a mock, a fake or an assert; when adjusting a test after a red run; and when planning a test strategy, before any file is open. |
 | [pack/core/skills/write-handoff](../../pack/core/skills/write-handoff) | Write the start command for the next session. |

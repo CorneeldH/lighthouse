@@ -92,6 +92,11 @@ type Forge interface {
 
 	// CreateIssue opens an issue and returns it as the forge stored it.
 	CreateIssue(ctx context.Context, in NewIssue) (Issue, error)
+	// CreateAdvisory files a private report: a draft security advisory on GitHub, a
+	// confidential issue on GitLab. The error wraps ErrAdvisoryDenied or ErrAdvisoryUnavailable.
+	CreateAdvisory(ctx context.Context, in NewAdvisory) (Advisory, error)
+	// Visibility is "public", "internal" or "private"; any other answer is an error.
+	Visibility(ctx context.Context) (string, error)
 	EditIssue(ctx context.Context, number int, e IssueEdit) (Issue, error)
 	ListIssues(ctx context.Context, f IssueFilter) ([]Issue, error)
 	SearchIssues(ctx context.Context, text string) ([]Issue, error)
@@ -151,6 +156,9 @@ type Forge interface {
 	// CreatePR opens a pull request; with NewPR.Draft it is a draft.
 	CreatePR(ctx context.Context, pr NewPR) (PR, error)
 	UpdatePRBody(ctx context.Context, number int, body string) error
+	// UpdatePRTitle replaces the title of the pull request. On GitLab a draft keeps its
+	// "Draft: " prefix.
+	UpdatePRTitle(ctx context.Context, number int, title string) error
 	// ClosePR posts comment (when not empty) and then closes the pull request unmerged.
 	ClosePR(ctx context.Context, number int, comment string) error
 	// FindByMarker lists the issues and pull requests, open and closed, whose body contains

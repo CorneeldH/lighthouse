@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { issueHref } from '@/lib/issueHref'
 import { MilestoneTitle } from './MilestoneTitle'
 import { withoutMilestone, type UnassignedRow } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
@@ -32,7 +33,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
       />
       <a
         data-underlined={underlined ? 'true' : undefined}
-        href={node.url}
+        href={issueHref(node.repo, node.number, node.url)}
         target="_blank"
         rel="noreferrer"
         className={`shrink-0 font-semibold text-lh-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}

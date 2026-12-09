@@ -16,6 +16,7 @@ type Brake struct {
 	Paused            bool     `json:"paused"`
 	Manual            bool     `json:"manual"` // lighthouse run: only pause, usage and unreadable node markers
 	UsageMeasured     bool     `json:"usage_measured"`
+	UsageError        string   `json:"usage_error,omitempty"` // why the measurement failed; only with !UsageMeasured
 	SessionPct        int      `json:"session_pct"`
 	WeekPct           int      `json:"week_pct"`
 	HaltPctSession    int      `json:"halt_pct_session"`
@@ -131,6 +132,9 @@ func (b *Brake) pushThrough(p planned) planned {
 // uses it too, so both brakes close on the same text and thresholds.
 func (b *Brake) UsageClosed() string {
 	if !b.UsageMeasured {
+		if b.UsageError != "" {
+			return "usage: not measured (" + b.UsageError + ")"
+		}
 		return "usage: not measured"
 	}
 	if b.SessionPct >= b.HaltPctSession || b.WeekPct >= b.HaltPctWeek {

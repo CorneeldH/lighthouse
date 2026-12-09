@@ -114,8 +114,8 @@ func TestExactVersion(t *testing.T) {
 		"latest": false, "*": false, "": false, "10.0.0 - 11.0.0": false, "10.0.0 || 11.0.0": false,
 		"npm:eslint@10.0.0": false, "file:../eslint": false, " 10.13.0 ": false,
 	} {
-		if got := exactVersion(v); got != want {
-			t.Errorf("exactVersion(%q) = %v, want %v", v, got, want)
+		if got := ExactVersion(v); got != want {
+			t.Errorf("ExactVersion(%q) = %v, want %v", v, got, want)
 		}
 	}
 }

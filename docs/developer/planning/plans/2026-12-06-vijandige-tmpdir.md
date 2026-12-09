@@ -12,22 +12,24 @@
 
 ## Algemene randvoorwaarden
 
-- Dit plan beslaat vier PR's. Elke PR is een eigen branch vanaf de dan actuele `main`: PR 1 is branch `fix-vijandige-tmpdir` (het plan zelf reist daarin mee), PR 2 tot 4 starten pas na de merge van de vorige (`fix-vijandige-tmpdir-quoting`, `-symlinks`, `-ci`). Een run voert één deel uit en stopt met de overdracht naar het volgende. *(keuze: de spec, §Volgorde, wil elke PR op zich te mergen en PR 3 en 4 meten op de dan actuele `main`.)*
+- Dit plan beslaat vier PR's. Elke PR is een eigen branch vanaf de dan actuele `main`: PR 1 is branch `fix-vijandige-tmpdir` (het plan zelf reist daarin mee), PR 2 tot 4 starten pas na de merge van de vorige (`fix-vijandige-tmpdir-quoting`, `-symlinks`, `-ci`). PR 3 draait in afwijking daarvan op branch `issue-650-opgeloste-tempdir-in-tests-zodat-paden` (issue #650), waarop ook de bijgewerkte spec en dit deel van het plan staan: maak geen nieuwe branch. Een run voert één deel uit en stopt met de overdracht naar het volgende. *(keuze: de spec, §Volgorde, wil elke PR op zich te mergen en PR 3 en 4 meten op de dan actuele `main`.)*
 - Geen `t.Skip` en geen gewone `TMPDIR` voor één test om groen te worden. Weigert een extern hulpmiddel (git, gitleaks, een script) zelf een spatie of backslash en is het niet te omzeilen: stop en vraag het de gebruiker (`lighthouse ask`).
-- De `go test`-regels in `ci.yml` blijven letterlijk gelijk (`go test -race -shuffle=on ./...` en `go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/`); `internal/repopins/workflows_test.go` pint ze.
-- Buiten bereik: de e2e-tests (`-tags e2e`), pytest en de lokale test-gate; Windows-scheidingstekens (#568), de macOS-timeout (#571), #569, #578.
+- De `go test`-regels in `ci.yml` blijven letterlijk gelijk (`go test -race -shuffle=on ./...` en `go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/ ./internal/secretscan/...`, `ci.yml:128`); `internal/repopins/workflows_test.go` pint ze.
+- Buiten bereik: de e2e-tests (`-tags e2e`, behalve taak 8b: spec §5), pytest en de lokale test-gate; Windows-scheidingstekens (#568), de macOS-timeout (#571), #569, #578.
 - Vóór elke commit met Go: `lighthouse imports check` naast `[test_gate] command`. Commits als Conventional Commits, in het Nederlands, met de trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Nooit `--no-verify`.
 - Elke PR krijgt een fragment in `changelog.d/` (Engels, `docs/releasing.md`).
-- Een wijziging onder `pack/`: daarna `go run ./cmd/lighthouse init --upgrade --yes` en de geïnstalleerde kopieën plus `.lighthouse/manifest.toml` meecommitten.
+- Een wijziging onder `pack/`: daarna `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade --yes </dev/null` (de token verborgen, zie `AGENTS.md`, *Dogfood*) en de geïnstalleerde kopieën plus `.lighthouse/manifest.toml` meecommitten.
 
 **HOSTILE** heet hieronder de omgeving voor lokale verificatie. `$H` ligt buiten een git-checkout:
 
 ```bash
 H=$(mktemp -d); mkdir "$H/real"; ln -s real "$H/lh link\\x"
 export TMPDIR="$H/lh link\\x" GOTMPDIR="$H/lh link\\x"
+case "$GOTMPDIR" in *'lh link\x') ;; *) echo "HOSTILE niet actief" >&2; exit 1;; esac
+case "$TMPDIR" in *'lh link\x') ;; *) echo "HOSTILE niet actief" >&2; exit 1;; esac
 ```
 
-Beide variabelen op de symlink: met `GOTMPDIR` op een gewone map meet je niets.
+Beide variabelen op de symlink: met `GOTMPDIR` op een gewone map meet je niets. Een omgevingsvariabele overleeft geen nieuwe shell-aanroep, en een subagent ziet hem nooit: zet dit blok **in dezelfde aanroep** vóór elke meting "onder HOSTILE" (`<HOSTILE-blok>; go test …`). Een meting zonder de twee `case`-regels ervoor telt niet: zonder HOSTILE zijn de tests ook groen.
 
 **Meting** (herhaal aan het begin van elke PR, op de dan actuele `main`):
 
@@ -46,6 +48,7 @@ Ingangen die de spec impliceert maar geen taak-test vanzelf raakt; elke regel he
 3. Een sessie zonder `subagents/`-map geeft een lege lijst, geen fout, in `workplace.ReadDelta` en de mirror (taak 2, `TestReadDeltaWithoutSubagentsDir`).
 4. Een skill die als symlink naar een map is geïnstalleerd (`skills/*/SKILL.md`) wordt gevonden (taak 1, `TestGlobWildcardInMiddleSegmentFollowsDirSymlink`).
 5. Een pad in gitconfig of JSON met een `\` of `"` erin round-tript door de schrijver heen (taak 5, `TestGitconfigPathRoundTrips`).
+6. Een ontwikkelaar of controller-run met `CODEX_HOME` in de omgeving: geen e2e-test leest die echte Codex-home (taak 8b, `TestCleanEnvDropsCodexHome`).
 
 ---
 
@@ -175,54 +178,73 @@ Of de fout in de productiecode of in de test zit, beslist de eerste leesbeurt va
 **Interfaces:**
 - Produces: `func RealTempDir(t testing.TB) string` — `t.TempDir()` met `filepath.EvalSymlinks` toegepast; faalt de test bij een fout.
 
-- [ ] **Stap 1: falende test** `TestRealTempDirResolvesSymlinks`: in een `t.Run`-subtest (die krijgt een verse tempdir-ouder: `testing` cachet de ouder per test en maakt die onder `GOTMPDIR` vóór `TMPDIR`) met `t.Setenv("TMPDIR", link)` en `t.Setenv("GOTMPDIR", link)`, met `link` een symlink naar een map uit `os.MkdirTemp` in de buitentest (+ `os.Symlink`, overslaan als `os.Symlink` faalt) is `RealTempDir(t)` gelijk aan `filepath.EvalSymlinks(link)` plus een submap, en bevat de string `link` niet als pad-prefix.
+- [ ] **Stap 1: falende test** `TestRealTempDirResolvesSymlinks`: in een `t.Run`-subtest (die krijgt een verse tempdir-ouder: `testing` cachet de ouder per test en maakt die onder `GOTMPDIR` vóór `TMPDIR`) met `t.Setenv("TMPDIR", link)` en `t.Setenv("GOTMPDIR", link)`, met `link` een symlink naar een map uit `os.MkdirTemp` in de buitentest (+ `os.Symlink`, overslaan als `os.Symlink` faalt) heeft `RealTempDir(t)` `filepath.EvalSymlinks(link)` als pad-prefix (`t.TempDir()` ligt twee niveaus dieper: `<GOTMPDIR>/<Naam><rand>/001`), en niet `link`.
 - [ ] **Stap 2:** `go test ./internal/testpath/ -run TestRealTempDir` — Verwacht: FAIL, `undefined: RealTempDir`.
 - [ ] **Stap 3:** implementeer `RealTempDir`; verwijder `resolvedTempDir` en `realTempDir` en vervang hun aanroepen.
 - [ ] **Stap 4:** draai `go test -race ./internal/testpath/ ./internal/agentaudit/ ./internal/checkpointscan/` — Verwacht: PASS.
 - [ ] **Stap 5: commit** — `refactor(testpath): RealTempDir vervangt twee lokale kopieën`.
 
-### Taak 9: de symlinkgevallen en de rest
+### Taak 8b: `CODEX_HOME` uit `cleanEnv()` (spec §5)
 
-**Files:** de tests van `agentaudit` (6), `bashwrites` (`TestFixtures`: `roots = …/real/…`), `checkinstr.TestMirrorFixtures`, `gitinvocations.TestFixtures`, `history` (en `cli.TestHistory_*`), `cli` (`TestCollect*`, `TestLevelNotes*`, `TestLevelPusherNote*`, `TestServedRepos`), `dispatch` (`TestReadProgress*`, `TestRunViews`), wat PR 1 en 2 nog rood lieten.
+**Files:**
+- Modify: `e2e/e2e_test.go` (`cleanEnv`, regel 52)
+- Test: `e2e/e2e_test.go` (of een nieuw `e2e/cleanenv_test.go`, met `//go:build e2e`)
 
-- [ ] **Stap 1:** meet en neem de nog rode tests. Per test, volgens de spec: verwacht de test een niet-opgelost pad, gebruik `testpath.RealTempDir`; vergelijkt de productiecode een pad dat de test of git opgelost teruggeeft met een niet-opgelost pad, repareer de productiecode (`filepath.EvalSymlinks` aan één kant, de vergelijkingsfunctie, niet de aanroepers).
-- [ ] **Stap 2: geen skip, geen uitzondering.** Weigert git of gitleaks zelf een spatie of backslash en is het niet te omzeilen: `lighthouse ask`.
-- [ ] **Stap 3:** meet — Verwacht: `go test -count=1 ./...` volledig groen onder HOSTILE. Draai dan de gitleaks-tests: `LIGHTHOUSE_REQUIRE_GITLEAKS=1 go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/` onder HOSTILE — Verwacht: PASS (gitleaks moet geïnstalleerd zijn; ontbreekt het, installeer het zoals de job `secret-scan` in `ci.yml`).
-- [ ] **Stap 4:** fragment `changelog.d/fix-vijandige-tmpdir-symlinks.md` (`type: internal`). Commit per package (`fix(<package>): …`); geen eigen push.
+**Interfaces:**
+- Produces: `cleanEnv()` houdt zijn signatuur (`func cleanEnv() []string`); de uitvoer bevat geen `CODEX_HOME=` meer.
+
+- [ ] **Stap 1: falende test** `TestCleanEnvDropsCodexHome`: `t.Setenv("CODEX_HOME", t.TempDir())`; geen element van `cleanEnv()` begint met `CODEX_HOME=`. Commentaar in de stijl van de repo: "A production change that fails this test: cleanEnv passing CODEX_HOME through again."
+- [ ] **Stap 2:** `go test -count=1 -tags e2e ./e2e/ -run TestCleanEnvDropsCodexHome` — Verwacht: FAIL.
+- [ ] **Stap 3:** voeg `CODEX_HOME=` toe aan de prefixen die `cleanEnv()` weglaat; werk het commentaar bij `cleanEnv` bij (waarom: `NewCodexReader` leest bij een gezette `CODEX_HOME` alleen die home en negeert de `HOME` van de test).
+- [ ] **Stap 4:** `CODEX_HOME=$HOME/.codex go test -count=1 -tags e2e ./e2e/ -run 'TestCleanEnvDropsCodexHome|TestServeUsageE2E|TestUsageCodexNotMeasurableE2E'` — Verwacht: PASS (vóór stap 3 gaven de twee laatste `codex.session.state = "stale", want not_measurable` en `err = <nil>, want exit 1`; de map `$HOME/.codex` moet bestaan, anders een andere niet-lege map met Codex-data).
+- [ ] **Stap 5: commit** — `fix(e2e): cleanEnv laat CODEX_HOME van de ontwikkelaar niet door`.
+
+### Taak 9: eindmeting en afsluiting PR 3
+
+Een meting op `de2e3758a` (2026-12-08) onder HOSTILE gaf al groen voor `go test ./...`, de gitleaks-tests en `-tags e2e ./e2e/`: de symlinkgevallen uit de bijlage zijn tussen PR 2 en nu opgelost. Wat nog rood is op de dan actuele `main`, hoort hier.
+
+- [ ] **Stap 1:** meet onder HOSTILE (het blok met de `case`-regels in dezelfde aanroep), met `unset CODEX_HOME`: `go test -count=1 ./...`, `LIGHTHOUSE_REQUIRE_GITLEAKS=1 go test -count=1 -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/ ./internal/secretscan/...` en `go test -count=1 -tags e2e ./e2e/` — Verwacht: alle drie PASS. Is een test rood: repareer volgens de spec (§3: `testpath.RealTempDir` als de test een niet-opgelost pad verwacht; de vergelijkingsfunctie in de productiecode als die opgeloste en niet-opgeloste paden mengt), commit per package (`fix(<package>): …`). Geen skip, geen uitzondering; weigert git of gitleaks zelf de naam: vraag het de gebruiker.
+- [ ] **Stap 2:** `grep -rn "func resolvedTempDir\|func realTempDir" internal` — Verwacht: leeg.
+- [ ] **Stap 3:** fragment `changelog.d/fix-vijandige-tmpdir-symlinks.md` (`type: internal`, Engels, zie `docs/releasing.md`): `testpath.RealTempDir` en de e2e-tests geïsoleerd van `CODEX_HOME`. Commit; geen eigen push (`/lighthouse-write-pr`, met de oorzaak uit spec §5 in de PR-body).
 
 ---
 
 # Deel 4 — PR 4: het net dicht
 
+Issue #651, branch `issue-651-vijandige-tmpdir-ci` (niet `fix-vijandige-tmpdir-ci`): maak geen nieuwe branch. Het issue vult de spec aan met twee punten, en die gaan voor de randvoorwaarde *Buiten bereik: de e2e-tests*: ook de job `go-e2e` krijgt de vijandige `TMPDIR` en `GOTMPDIR` op zijn `go test`-stap, en `pack/shell/skills/shell-standard` krijgt één valkuil. De `go test`-regel van `go-e2e` blijft letterlijk gelijk, net als de andere twee (`TestCIGoLintGatesStayInGoJobs` pint `- run: go test -race -shuffle=on -tags e2e ./e2e/ -skip `).
+
 ### Taak 10: CI-stappen
 
 **Files:**
-- Modify: `.github/workflows/ci.yml` (jobs `go-test` en `secret-scan`)
+- Modify: `.github/workflows/ci.yml` (jobs `go-test`, `secret-scan` en `go-e2e`)
 - Test: `internal/repopins/workflows_test.go`
 
-- [ ] **Stap 1: falende test** `TestCIGoTestStepsRunUnderAHostileTmpdir` in `workflows_test.go`, in de stijl van `TestCIGoLintGatesStayInGoJobs` (inclusief het commentaar "A production change that fails this test: …"): voor de stap met `go test -race -shuffle=on ./...` in `go-test` en voor de ene `go test`-stap zonder `-tags e2e` in `secret-scan` (`ci.yml:132`), bevat de `env:` van die stap `TMPDIR` en `GOTMPDIR` met de waarde `'${{ runner.temp }}/lh link\x'`; de e2e-stap in `secret-scan` heeft die variabelen niet; de `go test`-regels zelf zijn onveranderd (`TestEveryCIGoTestHasGateFlags` blijft groen).
+- [ ] **Stap 1: falende test** `TestCIGoTestStepsRunUnderAHostileTmpdir` in `workflows_test.go`, in de stijl van `TestCIGoLintGatesStayInGoJobs` (inclusief het commentaar "A production change that fails this test: …", met de helpers uit hetzelfde bestand). Voor drie stappen bevat de `env:` van de stap `TMPDIR` en `GOTMPDIR` met de waarde `'${{ runner.temp }}/lh link\x'`: de stap met `go test -race -shuffle=on ./...` in `go-test`, de `go test`-stap zonder `-tags e2e` in `secret-scan` (`ci.yml:128`, behoudt ook `LIGHTHOUSE_REQUIRE_GITLEAKS: "1"`) en de stap met `go test -race -shuffle=on -tags e2e ./e2e/ -skip ` in `go-e2e`. De e2e-stap in `secret-scan` (`-run 'TestPrePushScan|TestSecretScan'`) heeft die variabelen niet. Elk van de drie jobs heeft vóór die stap een stap die `"$RUNNER_TEMP/lh link\\x"` maakt. De test controleert de exacte `run`-regel (`mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"`) en de exacte `env:`-waarden, zodat een verschil tussen link en `TMPDIR` rood wordt.
 - [ ] **Stap 2:** `go test ./internal/repopins/ -run TestCIGoTestStepsRunUnderAHostileTmpdir` — Verwacht: FAIL.
-- [ ] **Stap 3: pas `ci.yml` aan.** Per job een stap vóór `go test`, bv. `name: hostile TMPDIR` met `run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"` (in een YAML-blokscalar is `\\` in bash-dubbele-quotes één backslash). Op de `go test`-stap zelf `env: TMPDIR: '${{ runner.temp }}/lh link\x'` en `GOTMPDIR` idem (enkele YAML-quotes: in dubbele is `\x` een escape; `env:`-waarden expanderen geen shellvariabelen). Een commentaar noemt waarom de naam zo is en verwijst naar de spec.
+- [ ] **Stap 3: pas `ci.yml` aan.** Per job een stap vóór `go test`, `name: hostile TMPDIR`, met `run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"` (in bash-dubbele-quotes is `\\` één backslash). Die stap bevat geen `go test`: `TestEveryCIGoTestHasGateFlags` telt de `go test`-stappen (`assertGateFlags(t,"ci.yml",8)`). Op de `go test`-stap zelf blijft de vorm `- run: go test …` met `env:` op de regels eronder, met `TMPDIR: '${{ runner.temp }}/lh link\x'` en `GOTMPDIR` idem (enkele YAML-quotes: in dubbele is `\x` een escape; een `env:`-waarde expandeert geen shellvariabelen). Een commentaar bij de eerste stap noemt waarom de naam zo is en verwijst naar de spec; het bestaande commentaar boven de stap in `go-test` blijft staan.
 - [ ] **Stap 4:** draai de test — Verwacht: PASS. Draai `go test -race -shuffle=on ./internal/repopins/` — Verwacht: PASS.
-- [ ] **Stap 5: commit** — `ci(go-test): vijandige TMPDIR en GOTMPDIR in go-test en secret-scan`.
+- [ ] **Stap 5: commit** — `ci(go-test): vijandige TMPDIR en GOTMPDIR in go-test, secret-scan en go-e2e`.
 
-### Taak 11: de drie valkuilen in go-standard
+### Taak 11: valkuilen in go-standard en shell-standard
 
 **Files:**
-- Modify: `pack/go/skills/go-standard/claude/SKILL.md`, `pack/go/skills/go-standard/agents/SKILL.md` (sectie *Known pitfalls*, na regel 169)
-- Modify (door `init --upgrade`): `.claude/skills/lighthouse-go-standard/SKILL.md`, `.agents/skills/lighthouse-go-standard/SKILL.md`, `.lighthouse/manifest.toml`
+- Modify: `pack/go/skills/go-standard/claude/SKILL.md`, `pack/go/skills/go-standard/agents/SKILL.md` (sectie *Known pitfalls*, achteraan)
+- Modify: `pack/shell/skills/shell-standard/claude/SKILL.md`, `pack/shell/skills/shell-standard/agents/SKILL.md` (sectie *Known pitfalls*, achteraan, vóór `## macOS`)
+- Modify (door `init --upgrade`): `.claude/skills/lighthouse-go-standard/SKILL.md`, `.agents/skills/lighthouse-go-standard/SKILL.md`, `.lighthouse/manifest.toml`. Deze repo installeert de shell-pack niet: shell-standard heeft hier geen geïnstalleerde kopie.
 
-- [ ] **Stap 1:** voeg in beide varianten drie bullets toe, in het Engels, in de stijl van de bestaande (vetgedrukte kop, één of twee zinnen), met de inhoud van spec §4: macOS-`/var`-symlink en `filepath.EvalSymlinks`; pad in shell of JSON quoten (spatie, Windows-backslashes); `filepath.Glob` leest ook het mapdeel als patroon, houd het mapdeel letterlijk. Geen naam van een lighthouse-helper of -job.
-- [ ] **Stap 2:** `go run ./cmd/lighthouse init --upgrade --yes`; daarna `go run ./cmd/lighthouse init --upgrade` — Verwacht: `No changes.`
-- [ ] **Stap 3:** `go test -race ./internal/packcontract/ ./internal/repopins/` — Verwacht: PASS.
-- [ ] **Stap 4: commit** — `docs(pack): drie padvalkuilen in go-standard` (pack, beide installatiekopieën en manifest samen).
+- [ ] **Stap 1:** voeg in beide varianten van go-standard drie bullets toe, in het Engels, in de stijl van de bestaande (vetgedrukte kop, één of twee zinnen), met de inhoud van spec §4: macOS-`/var`-symlink en `filepath.EvalSymlinks`; pad in shell of JSON quoten (spatie, Windows-backslashes); `filepath.Glob` leest ook het mapdeel als patroon, houd het mapdeel letterlijk. Geen naam van een lighthouse-helper of -job. De tekst is in beide varianten gelijk.
+- [ ] **Stap 2:** voeg in beide varianten van shell-standard één bullet toe, zelfde stijl: een pad in een script kan een spatie of een backslash bevatten; quote elke expansie, ook in een allowlist-vergelijking (bv. `case "$path" in` en `[ "$a" = "$b" ]`). Geen lighthouse-namen.
+- [ ] **Stap 3:** `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade --yes </dev/null`; daarna dezelfde regel zonder `--yes` — Verwacht: `No changes.` `git status` toont alleen de pack-bronnen, de twee go-standard-kopieën en `.lighthouse/manifest.toml`.
+- [ ] **Stap 4:** `go test -race ./internal/packcontract/ ./internal/repopins/` — Verwacht: PASS.
+- [ ] **Stap 5: commit** — `docs(pack): padvalkuilen in go-standard en shell-standard` (pack, installatiekopieën en manifest samen).
 
 ### Taak 12: bewijs en afsluiting PR 4
 
-- [ ] **Stap 1:** meet de volledige suite onder HOSTILE op de dan actuele `main` plus deze PR — Verwacht: groen. Een nieuwe rode test van tussen PR 1 en 3 hoort bij deze PR (repareer volgens de regels van Deel 2 en 3).
-- [ ] **Stap 2: bewijs voor de PR-body**, met een wegwerptest buiten de repo-commit (`internal/testpath/zz_proof_test.go`, daarna `git checkout`/`rm`): `TestProofTempDirVsGit` doet `git init` in `t.TempDir()` en vergelijkt `t.TempDir()` met `git rev-parse --show-toplevel`. Draai hem zonder HOSTILE (PASS) en met HOSTILE (FAIL, met `lh link\x` in het pad); plak beide uitvoeringen in de PR-body. Verwijder het bestand; `git status` is schoon.
-- [ ] **Stap 3:** fragment `changelog.d/fix-vijandige-tmpdir-ci.md` (`type: internal`). Commit; geen eigen push (`/lighthouse-write-pr`).
-- [ ] **Stap 4:** controleer "Klaar wanneer" uit de spec: `grep -rn "resolvedTempDir\|realTempDir" internal` leeg; `ci.yml` toont beide jobs met de `env:`; go-standard bevat de drie valkuilen.
+- [ ] **Stap 1:** meet onder HOSTILE (het blok met de `case`-regels in dezelfde aanroep), met `unset CODEX_HOME`, op de actuele `main` plus deze branch: `go test -count=1 -race -shuffle=on ./...`, `LIGHTHOUSE_REQUIRE_GITLEAKS=1 go test -count=1 -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/ ./internal/secretscan/...` en `go test -count=1 -race -shuffle=on -tags e2e ./e2e/ -skip 'TestRedTestBlocksCommit|TestRedCommitComesBackAfter|TestDefaultCommandWithoutPytest'` — Verwacht: alle drie PASS. Een rode test van na PR 3 hoort bij deze PR (repareer volgens de regels van Deel 2 en 3, commit per package). Faalt `TestServeUsageE2E` of `TestUsageCodexNotMeasurableE2E` nog, dan is de open vraag uit de milestone niet door #788 beantwoord: stop en meld het.
+- [ ] **Stap 1b: tests die lokaal overslaan.** Draai de eerste meting van stap 1 ook met `-json` (uitvoer naar de scratchpad) en lijst de tests die SKIPpen om een ontbrekend hulpmiddel (`pwsh`, `shellcheck`, systemd, bwrap): CI draait die wel en een hostile-gevoelige test blijft anders tot de PR-run onbemeten. Lees elk van die tests op een pad dat zonder quoting of escaping in shell, TOML of JSON komt, en repareer dat nu. Bekend geval: `internal/commitgate/pwsh_test.go` (`pwshGate`) zet `filepath.ToSlash(script)` in een TOML-basisstring (`command = \"…\"`); `\x` uit `lh link\x` is een ongeldige TOML-escape en `TestPowerShellCommandRuns` en `TestPowerShellCommandRedBlocks` falen op `ubuntu-latest`, waar `pwsh` staat. Repareer door het pad voor TOML te escapen (`\` en `"`) of een TOML-letterlijke string te gebruiken, en toets met een nep-`pwsh` op `PATH` onder HOSTILE. Commit als `fix(commitgate): pad in pwsh_test voor TOML ge-escaped`. Draai het e2e-deel van stap 1 ook met `CI=1`.
+- [ ] **Stap 2: bewijs voor de PR-body**, met een wegwerptest buiten de repo-commit (`internal/testpath/zz_proof_test.go`, daarna `rm`): `TestProofTempDirVsGit` bewaart `dir := t.TempDir()` één keer (een tweede aanroep geeft een nieuwe map), doet `git init` in `dir` en vergelijkt `dir` met `git rev-parse --show-toplevel`. Draai hem zonder HOSTILE (PASS) en met HOSTILE (FAIL, met `lh link\x` in het pad); bewaar beide uitvoeringen voor de PR-body. Verwijder het bestand; `git status` is schoon.
+- [ ] **Stap 3:** fragment `changelog.d/issue-651-vijandige-tmpdir-ci.md` (`type: internal`, Engels, `docs/releasing.md`: de naam volgt de branch). Commit; geen eigen push (`/lighthouse-write-pr`, met het bewijs uit stap 2).
+- [ ] **Stap 4:** controleer "Klaar wanneer" uit de spec en de AC van #651: `grep -rn "resolvedTempDir\|realTempDir" internal` leeg; `ci.yml` toont de drie jobs met de `env:` en de e2e-stap van `secret-scan` zonder; go-standard bevat de drie valkuilen en shell-standard de ene, in beide varianten; de groene CI-run op `go-test`, `secret-scan` en `go-e2e` is pas na de push te controleren (de PR bestaat dan nog niet; `ci.yml` gaat in een controller-run via de workflow-pusher): dit is geen lokale controle, de controller beoordeelt de run en start zo nodig `/lighthouse-fix-pr`. Vink dit punt hier niet af.
 
 ---
 

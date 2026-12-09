@@ -5,8 +5,10 @@ boven de **harde grens** is rood. Het **aantal** functies boven de lage drempel 
 aantal heet de teller.
 
 ```
-lighthouse complexity check|show|tighten [--lang go|node]...
+lighthouse complexity check|show|tighten|roots [--lang go|node]... [--require-tight]
 ```
+
+Alleen `check` kent `--require-tight`; `show` en `tighten` weigeren de vlag.
 
 Zonder `--lang` meet het commando de taalpacks uit `.lighthouse/manifest.toml`: `go` als `go`,
 `node` en `expo` als `node`. Met `--lang` alleen die taal. Het commando raakt de config van de
@@ -42,8 +44,13 @@ functienaam is dan `<taal>.<sleutel>`, bijvoorbeeld `go.cognitive_over_15`. Is h
 dan de baseline, dan volgt een hint: `go.cognitive_over_15 dropped from 5 to 3: run lighthouse
 complexity tighten`.
 
+Met `--require-tight` is een teller onder zijn baseline rood (exit `1`), met de `dropped`-regel als
+bevinding. Zonder de vlag blijft het een hint. Zo dwingt CI af dat de PR die de teller verlaagde ook
+de baseline verlaagt.
+
 Ontbreekt de baseline of de sectie van een taal, dan controleert `check` toch de harde grens. Alleen
-de teller slaat over, met `no baseline for <taal>: run lighthouse complexity tighten --init`.
+de teller slaat over, met `no baseline for <taal>: run lighthouse complexity tighten --init`. Ook met
+`--require-tight` blijft een ontbrekende sectie een hint.
 
 ### `show`
 
@@ -64,6 +71,11 @@ print het `go.cognitive_over_15 lowered from 5 to 3`. Staat een teller boven de 
 resultaat rood en schrijft `tighten` niets. Is een actieve taal niet volledig meetbaar, dan blijft
 het bestand zoals het is.
 
+Zonder `complexity-baseline.toml` schrijft `tighten` niets: het geeft `COULD NOT CHECK — no
+complexity-baseline.toml: run lighthouse complexity tighten --init` en exit `3`. Een repo zonder
+`.lighthouse/manifest.toml` heeft zonder `--lang` geen taal om te meten: `check`, `show` en `tighten` printen dan
+`complexity: no .lighthouse/manifest.toml: no language to check` en geven exit `0`.
+
 `tighten --init` is bedoeld voor de eerste keer. Het schrijft de gemeten aantallen van de actieve
 talen in de baseline en print `wrote complexity-baseline.toml`. Het overschrijft de secties van die
 talen, ook als de baseline er al was, en controleert niet op een stijging: een waarde kan dus
@@ -76,7 +88,7 @@ replaced` en exit `0`.
 | Uitkomst | Exitcode |
 |---|---|
 | groen | `0` |
-| rood: een functie boven de harde grens, of een teller boven de baseline | `1` |
+| rood: een functie boven de harde grens, een teller boven de baseline, of met `--require-tight` een teller onder de baseline | `1` |
 | `COULD NOT CHECK`, met de reden op stderr | `3` |
 
 `3` geldt ook voor een gebruiks- of configfout: een onbekend subcommando, een onbekende `--lang`,
@@ -109,7 +121,9 @@ ontbrekende sleutel, een waarde die geen geheel getal is en een negatief getal g
 bestand. Een typo als `cognitive_over15` wordt dus nooit stil genegeerd.
 
 Je verlaagt de baseline met `lighthouse complexity tighten`. Een waarde met de hand verhogen is
-mogelijk, maar het staat in de diff van de PR en dus in de review.
+mogelijk, maar het staat in de diff van de PR en dus in de review. In CI dwingt
+`lighthouse complexity check --require-tight` af dat de PR die de teller verlaagde, ook de baseline
+verlaagt.
 
 ## Waarom `//nolint` en ignore-directives niet werken
 
@@ -147,7 +161,12 @@ commando leest alleen de twee genoemde regels uit de JSON.
 Een Node-root die niet te meten is, geeft nooit een stil groen:
 
 - Geen `node_modules/eslint`: `COULD NOT CHECK`, met de hint `npm ci`.
-- Een bestand dat eslint niet kan parseren (een fatale melding): `COULD NOT CHECK`.
+- `npx` niet op PATH: `COULD NOT CHECK`, met de reden `npx is not on PATH, needed for the Node
+  root <root>; install Node.js`, en exit `3`. Die reden verschijnt zodra `node_modules/eslint`
+  bestaat: de controle op eslint draait eerst. Dus ook geen stil groen.
+- Een bestand dat eslint niet kan parseren (een fatale melding): `COULD NOT CHECK`, exit `3`. Elk
+  zo'n bestand krijgt een eigen regel op stderr, `<bestand>:<regel>: eslint could not check this
+  file: <melding van eslint>`.
 - `eslint-plugin-sonarjs` niet exact gepind in `package.json`: de cyclomatische as meet door, de
   cognitieve as is `COULD NOT CHECK`.
 
@@ -173,8 +192,9 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
 
 - Een hook meet alleen een checkout waarin de beurt een pad van zijn taal raakte: voor `go` een
   `.go`-bestand of `go.mod`, voor `node` een JavaScript- of TypeScript-bestand, `package.json` of een
-  `eslint.config.*`. Die checkout meet hij helemaal, voor `node` elke Node-root erin: de teller telt
-  over de hele repo.
+  `eslint.config.*`; voor allebei ook `complexity-baseline.toml`, zodat een beurt die alleen de
+  baseline wijzigt de hook triggert. Die checkout meet hij helemaal, voor `node` elke Node-root
+  erin: de teller telt over de hele repo.
 - Een bevinding (`hard-cyclomatic`, `hard-cognitive` of `counter-rise`) blokkeert met exit 2 en gaat
   terug naar het model.
 - Is de meting groen maar heeft ze iets te melden, zoals `no baseline for <taal>: run lighthouse
@@ -188,14 +208,22 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
 
 ## De CI-stap voor een adopter
 
-Draai het commando in CI, zodat een rode meting de PR blokkeert:
+`lighthouse init` installeert de CI-stap als workflow: `lighthouse-go-complexity.yml` met het pack `go` en
+`lighthouse-node-complexity.yml` met het pack `node`. Een rode meting (exit `1`) en `COULD NOT CHECK` (exit `3`) blokkeren dan de PR; een
+losse `- run:`-stap is niet meer nodig.
 
-```yaml
-- run: lighthouse complexity check
-```
+- Beide workflows halen de lighthouse-versie van `.lighthouse/manifest.toml`.
+- De Node-workflow draait `npm ci` in elke root die `lighthouse complexity roots --lang node` noemt, en eist
+  daar een `package-lock.json`. Node draait op `lts/*`. Een adopter met een eigen
+  Node-eis kan dat in de geïnstalleerde kopie niet aanpassen, want `init` overschrijft die.
+- Op GitLab installeert init geen workflows; daar zet de adopter de CI-job zelf op: de lighthouse-binary
+  installeren, voor Node `npm ci` draaien in elke Node-root, en dan `lighthouse complexity check --lang go|node`.
 
-Het binary moet in de job geïnstalleerd zijn. Heeft de repo een Node-pack, dan draait `npm ci`
-eerst, anders is de uitkomst `COULD NOT CHECK` en dus exit `3`.
+Een adopter die ook een strakke baseline wil, voegt `--require-tight` toe aan de check (zie hieronder); dat vraagt een eigen
+aanpassing van de job, want de geïnstalleerde workflows draaien `lighthouse complexity check --lang go|node` zonder die vlag.
+Draai zo'n stap op `pull_request`, niet op een push naar `main`. Verlagen twee PR's allebei de teller,
+dan blijft de baseline te hoog na de tweede merge. De volgende PR is dan rood; draai
+`lighthouse complexity tighten` en commit het bestand om het op te lossen.
 
 ## Beginnen met schuld
 
@@ -206,7 +234,9 @@ Een repo met bestaande complexe functies begint zo:
    gemeten aantallen. Commit het bestand.
 3. Los de functies boven de harde grens op. Zolang er één staat, is `check` rood (`hard-cyclomatic`
    of `hard-cognitive`). Het baselinebestand verbergt die functies niet.
-4. Verlaag de baseline na elke opruiming met `lighthouse complexity tighten`.
+4. Verlaag de baseline na een opruiming met `lighthouse complexity tighten`. Met `--require-tight` in de
+   CI-stap dwingt CI dat af: een PR die een teller verlaagt, moet ook de baseline verlagen
+   (zie [de CI-stap](#de-ci-stap-voor-een-adopter)).
 
 Los een te complexe functie op door een beslissing achter een eigen type of functie te verbergen,
 met een eigen test. Knip haar niet in stukken die alleen samen te begrijpen zijn.

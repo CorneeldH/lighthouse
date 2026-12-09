@@ -49,6 +49,23 @@ func PrepareBranch(ctx context.Context, root string, p pins.SourcePin, mr MergeR
 	case !shaRe.MatchString(headSHA):
 		return "", fmt.Errorf("pin %s: upstream target %q is not a 40-hex sha", p.Key, headSHA)
 	}
+	msg := fmt.Sprintf("chore(pins): %s volgt upstream %s tot %s", p.Key, p.Repo, headSHA[:7])
+	return commitAndPush(ctx, root, p.Key, msg, func(wt string) error {
+		if err := applyChange(wt, p, mr, headSHA); err != nil {
+			return fmt.Errorf("pin %s: %w", p.Key, err)
+		}
+		if err := upgradeInstalled(wt); err != nil {
+			return fmt.Errorf("pin %s: %w", p.Key, err)
+		}
+		return nil
+	})
+}
+
+// commitAndPush is the part every pin kind shares: in a fresh worktree from origin's default
+// branch it runs change, refuses a result that reaches .github/workflows/, commits as
+// github-actions[bot] with msg, force-pushes to pins/<key> and returns that branch. The worktree
+// is removed afterwards.
+func commitAndPush(ctx context.Context, root, key, msg string, change func(wt string) error) (string, error) {
 	base, err := defaultBranchHead(ctx, root)
 	if err != nil {
 		return "", err
@@ -66,11 +83,8 @@ func PrepareBranch(ctx context.Context, root string, p pins.SourcePin, mr MergeR
 	if _, err := laneGit(ctx, root, "worktree", "add", "--quiet", "--detach", wt, base); err != nil {
 		return "", err
 	}
-	if err := applyChange(wt, p, mr, headSHA); err != nil {
-		return "", fmt.Errorf("pin %s: %w", p.Key, err)
-	}
-	if err := upgradeInstalled(wt); err != nil {
-		return "", fmt.Errorf("pin %s: %w", p.Key, err)
+	if err := change(wt); err != nil {
+		return "", err
 	}
 	if _, err := laneGit(ctx, wt, "add", "--all"); err != nil {
 		return "", err
@@ -79,26 +93,97 @@ func PrepareBranch(ctx context.Context, root string, p pins.SourcePin, mr MergeR
 	if err != nil {
 		return "", err
 	}
-	var workflows []string
-	for _, f := range strings.Split(string(out), "\x00") {
-		if strings.HasPrefix(f, workflowsDir) {
-			workflows = append(workflows, f)
-		}
+	if workflows := workflowFiles(string(out)); len(workflows) > 0 {
+		return "", fmt.Errorf("pin %s: %w: %s", key, ErrTouchesWorkflows, strings.Join(workflows, ", "))
 	}
-	if len(workflows) > 0 {
-		return "", fmt.Errorf("pin %s: %w: %s", p.Key, ErrTouchesWorkflows, strings.Join(workflows, ", "))
-	}
-	msg := fmt.Sprintf("chore(pins): %s volgt upstream %s tot %s", p.Key, p.Repo, headSHA[:7])
 	if _, err := laneGit(ctx, wt, "commit", "--quiet", "-m", msg); err != nil {
 		return "", err
 	}
-	branch := BranchName(p.Key)
+	branch := BranchName(key)
 	// A leftover of an earlier run is replaced. The lane does not get here for a branch with an
 	// open PR that holds commits of someone else: see foreignCommits.
 	if _, err := laneGit(ctx, wt, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/"+branch); err != nil {
 		return "", err
 	}
 	return branch, nil
+}
+
+// workflowFiles picks the paths under workflowsDir from a NUL-separated name list.
+func workflowFiles(names string) []string {
+	var workflows []string
+	for _, f := range strings.Split(names, "\x00") {
+		if strings.HasPrefix(f, workflowsDir) {
+			workflows = append(workflows, f)
+		}
+	}
+	return workflows
+}
+
+// PrepareToolBranch puts the raise of a plugin or tool pin on the rolling branch pins/<name> on
+// origin and returns its name: one commit by github-actions[bot] on origin's default branch that
+// sets `version = "<target>"` in `[pins.<name>]` of lighthouse.toml and adds the fragment
+// changelog.d/pins-<name>-<target>.md. The fragment is per target: an earlier one, merged but not
+// released yet, stays as it is. The worktree is removed afterwards.
+func PrepareToolBranch(ctx context.Context, root string, p pins.Pin, target string) (string, error) {
+	msg := fmt.Sprintf("chore(pins): %s van %s naar %s", p.Name, p.Version, target)
+	return commitAndPush(ctx, root, p.Name, msg, func(wt string) error {
+		path := filepath.Join(wt, "lighthouse.toml")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("pin %s: %w", p.Name, err)
+		}
+		text, err := raiseToolVersion(string(data), p.Name, p.Version, target)
+		if err != nil {
+			return fmt.Errorf("pin %s: %w", p.Name, err)
+		}
+		if _, err := toml.Decode(text, &struct{}{}); err != nil {
+			return fmt.Errorf("pin %s: lighthouse.toml after the edit: %w", p.Name, err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			return fmt.Errorf("pin %s: %w", p.Name, err)
+		}
+		if err := writeToolFragment(wt, p, target); err != nil {
+			return fmt.Errorf("pin %s: %w", p.Name, err)
+		}
+		return nil
+	})
+}
+
+// raiseToolVersion sets `version` in the `[pins.<name>]` block of the lighthouse.toml text from
+// old to to. It works on lines inside that block only, so comments, other blocks and formatting
+// stay as they are.
+func raiseToolVersion(text, name, old, to string) (string, error) {
+	lines := strings.SplitAfter(text, "\n")
+	header := regexp.MustCompile(`^\s*\[pins\.(?:` + regexp.QuoteMeta(name) + `|"` + regexp.QuoteMeta(name) + `")\]\s*(#.*)?$`)
+	re := regexp.MustCompile(`^(\s*version\s*=\s*")` + regexp.QuoteMeta(old) + `"`)
+	inBlock, found := false, false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case header.MatchString(strings.TrimRight(line, "\r\n")):
+			inBlock, found = true, true
+		case strings.HasPrefix(trimmed, "["):
+			inBlock = false
+		case inBlock && re.MatchString(line):
+			lines[i] = re.ReplaceAllString(line, `${1}`+to+`"`)
+			return strings.Join(lines, ""), nil
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("lighthouse.toml: no [pins.%s] block", name)
+	}
+	return "", fmt.Errorf("lighthouse.toml: [pins.%s] has no version = %q", name, old)
+}
+
+// writeToolFragment writes the changelog fragment of a tool or plugin raise into wt. The name
+// holds the target version, so a fragment of an earlier target is never overwritten.
+func writeToolFragment(wt string, p pins.Pin, target string) error {
+	fragment := fmt.Sprintf("---\ntype: changed\n---\n`%s` is raised from `%s` to `%s`.\n", p.Name, p.Version, target)
+	file := "pins-" + strings.TrimPrefix(BranchName(p.Name), "pins/") + "-" + branchUnsafe.ReplaceAllString(target, "-") + ".md"
+	if err := os.MkdirAll(filepath.Join(wt, "changelog.d"), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(wt, "changelog.d", file), []byte(fragment), 0o644)
 }
 
 // foreignCommits lists the commits on origin's branch that the lane did not author (author
@@ -126,21 +211,27 @@ func foreignCommits(ctx context.Context, root, branch string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
+	return foreignAboveLane(string(log)), nil
+}
+
+// foreignAboveLane reads "<sha> <email>" lines, tip first, and returns the short shas above the
+// first commit of the lane.
+func foreignAboveLane(log string) []string {
 	var foreign []string
-	for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(log), "\n") {
 		sha, email, ok := strings.Cut(line, " ")
 		if !ok || len(sha) < 7 {
 			continue
 		}
 		if email == botEmail {
-			return foreign, nil
+			return foreign
 		}
 		foreign = append(foreign, sha[:7])
 	}
 	if len(foreign) > 1 { // no lane commit at all: name the tip, not the whole history
 		foreign = foreign[:1]
 	}
-	return foreign, nil
+	return foreign
 }
 
 var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)

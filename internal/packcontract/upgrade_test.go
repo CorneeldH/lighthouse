@@ -292,3 +292,51 @@ func TestUpgradeOldBinaryAndBadChannelStop(t *testing.T) {
 		})
 	}
 }
+
+// upgradeControllerRow is the line of the controller table for step n, flattened.
+func upgradeControllerRow(t *testing.T, controller string, n string) string {
+	t.Helper()
+	for line := range strings.SplitSeq(controller, "\n") {
+		if strings.HasPrefix(line, "| "+n+".") {
+			return flat(line)
+		}
+	}
+	t.Fatalf("no row for step %s in the controller table", n)
+	return ""
+}
+
+// Classification: fails when the controller mode loses its recognition, a stop no longer ends in
+// a handoff with the reason and the executing-plans return signal, step 2 proposes self-update or
+// stops stopping on a binary that is not newer than the package, step 5 applies without the token
+// hidden or `refused:` is no stop, step 7 loses `/lighthouse-write-pr` with `Refs #<nr>` or the
+// `push-workflows` handoff, or the interactive consent rules stop excluding the controller run.
+func TestUpgradeControllerMode(t *testing.T) {
+	for variant, body := range variants(t, upgrade) {
+		t.Run(variant, func(t *testing.T) {
+			c := section(t, body, "\n## Controller run", "\n## Workflow")
+			wantAll(t, flat(c), "`[controller]`", "if present", "(issue #<nr>, controller-run)")
+			wantAll(t, upgradeControllerRow(t, c, "1"),
+				"every stop ends in a handoff (`/lighthouse-write-handoff`) with the reason in its note field and `next: /superpowers:executing-plans <nr>`")
+			wantAll(t, upgradeControllerRow(t, c, "2"),
+				"never propose `lighthouse self-update`",
+				"`B` not newer than `M` on `major.minor`",
+				"\"the binary of the run is not newer than the package\"",
+				"partial upgrade")
+			wantAll(t, upgradeControllerRow(t, c, "3"), "PR body", "does not stop")
+			wantAll(t, upgradeControllerRow(t, c, "4"), "`issue-<nr>-…`")
+			wantAll(t, upgradeControllerRow(t, c, "5"),
+				"`refused:` is a stop",
+				"`env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR=$(mktemp -d) lighthouse init --upgrade --yes`",
+				"`forge.token_env`")
+			wantAll(t, upgradeControllerRow(t, c, "6"), "red is a stop")
+			wantAll(t, upgradeControllerRow(t, c, "7"),
+				"`/lighthouse-write-pr` with `Refs #<nr>`",
+				"`.github/workflows/`",
+				"`next: push-workflows`")
+			nn := flat(sectionUntilNext(t, body, "\n## Non-negotiable"))
+			wantAll(t, nn,
+				"`lighthouse self-update`, after consent, warned as whole-host, outside a controller run",
+				"`--yes` only after the user agreed to the shown diff, outside a controller run")
+		})
+	}
+}

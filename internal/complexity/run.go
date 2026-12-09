@@ -22,6 +22,9 @@ type Options struct {
 	Root    string
 	Langs   []Lang // lighthouse: allow-language
 	Measure map[Lang]func(root string, env Env) ([]Score, []UncheckedError, error)
+	// RequireTight makes Run red when a measured counter dropped below its baseline, so the
+	// baseline is lowered in the same PR (lighthouse complexity tighten).
+	RequireTight bool
 }
 
 const (
@@ -262,7 +265,7 @@ func axisRank(a Axis) int {
 }
 
 // hardScores returns the scores strictly above the hard limit of their axis, sorted by
-// language, file, line and axis.
+// language, file, line, axis and function name.
 func hardScores(scores []Score) []Score {
 	var out []Score
 	for _, sc := range scores {
@@ -281,7 +284,10 @@ func hardScores(scores []Score) []Score {
 		if a.Line != b.Line {
 			return a.Line < b.Line
 		}
-		return axisRank(a.Axis) < axisRank(b.Axis)
+		if a.Axis != b.Axis {
+			return axisRank(a.Axis) < axisRank(b.Axis)
+		}
+		return a.Func < b.Func
 	})
 	return out
 }
@@ -327,8 +333,9 @@ func (s session) counterRises(b Baseline) bool {
 }
 
 // counterHints writes a line per language without a baseline section and per measured axis
-// that dropped below its baseline.
-func (s session) counterHints(b Baseline) {
+// that dropped below its baseline. It says whether an axis dropped; a missing section does not count.
+func (s session) counterHints(b Baseline) bool {
+	dropped := false
 	for _, l := range s.langs {
 		base, ok := b.Sections[l]
 		if !ok {
@@ -338,11 +345,13 @@ func (s session) counterHints(b Baseline) {
 		measured := CountOver(s.scores, l)
 		for _, a := range counterAxes {
 			if !s.notMeasured(l, a) && measured.get(a) < base.get(a) {
+				dropped = true
 				_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s dropped from %d to %d: run lighthouse complexity tighten\n",
 					l, counterKey(a), base.get(a), measured.get(a))
 			}
 		}
 	}
+	return dropped
 }
 
 // Run is the check: the hard limit always, the counter against the baseline where there is one.
@@ -361,7 +370,8 @@ func Run(o Options, env Env) int {
 		unchecked = true
 	} else {
 		red = s.counterRises(b) || red
-		s.counterHints(b)
+		dropped := s.counterHints(b)
+		red = red || (o.RequireTight && dropped)
 	}
 	switch {
 	case red:

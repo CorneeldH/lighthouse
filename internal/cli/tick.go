@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/flock"
@@ -28,6 +29,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
 	"github.com/CorneeldH/lighthouse/internal/usage"
+	"github.com/CorneeldH/lighthouse/internal/version"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 	"github.com/CorneeldH/lighthouse/internal/workplace/kennforge"
 	"github.com/CorneeldH/lighthouse/internal/workplace/local"
@@ -66,6 +68,9 @@ type tickEnv struct {
 	// GitBase is the base URL of the git remotes the branch of a scheduled run is pushed to;
 	// "" is https://<the repository host, or github.com>.
 	GitBase string
+	// BinaryVersion is the version of this binary, compared with the pack of each repo; nil is
+	// version.String.
+	BinaryVersion func() string
 
 	// serves are the serve clients of the nodes for this tick or lighthouse run (withServes);
 	// nil builds a client per workplace.
@@ -77,6 +82,13 @@ func (e tickEnv) runner() workplace.Runner {
 		return workplace.ExecRunner()
 	}
 	return e.Run
+}
+
+func (e tickEnv) binaryVersion() string {
+	if e.BinaryVersion == nil {
+		return version.String()
+	}
+	return e.BinaryVersion()
 }
 
 func (e tickEnv) now() time.Time {
@@ -233,6 +245,7 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	if err != nil {
 		return fmt.Errorf("tick: the brake cannot check: %w", err)
 	}
+	faultFailed := recordBrakeFaults(ctx, env, st.DB, cfg, facts, errOut)
 	pushUsage(ctx, env, errOut)
 
 	g := gatherRepos(ctx, env, st.DB, cfg, facts, loaded, forges, errOut)
@@ -241,7 +254,7 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed
+	failed = failed || planFailed || faultFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}
@@ -252,6 +265,17 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 		return errSilent
 	}
 	return nil
+}
+
+// recordBrakeFaults writes the brake faults of this tick; a write error is one line on errOut and
+// true, so the tick ends red after the rest of it ran.
+func recordBrakeFaults(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, facts hostFacts, errOut io.Writer) bool {
+	err := brakefaults.Record(ctx, db, brakefaults.Detect(facts.Brake, facts.NodeFaults),
+		slices.Collect(maps.Keys(facts.Brake.Nodes)), cfg.FaultAlertAfter, env.now())
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: brake faults: %s\n", oneLine(err))
+	}
+	return err != nil
 }
 
 // warnNoRepos says on errOut why there is no repo to check, when cfg has none.
@@ -311,7 +335,7 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 }
 
 // runTickTail runs what follows the run views: the collection of transcripts, the version
-// changes, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
+// changes, the pack upgrades, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
 // turns the tick red, which failed reports.
 func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, loaded []repoconfig.Loaded, g tickGather, errOut io.Writer) (failed bool) {
 	// The transcripts of runs go first: the sweeps remove the workspaces and mirrors they come from.
@@ -324,6 +348,9 @@ func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 		_, _ = fmt.Fprintf(errOut, "lighthouse: version change: %s\n", oneLine(err))
 		failed = true
 	} else if proposeVersionChanges(ctx, env, db, tel, loadedRepos(loaded), g.ticked, errOut) {
+		failed = true
+	}
+	if proposePackUpgrades(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
 		failed = true
 	}
 	if sweepRepos(ctx, env, db, cfg, g.ticked, g.checked, errOut) {

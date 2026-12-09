@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react'
 import { milestoneKey, statusBoard, type IssueStateName, type StatusCard } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { issueHref } from '@/lib/issueHref'
 import { Block } from './Block'
 import type { ViewProps } from './types'
 
@@ -39,7 +40,7 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
           />
           <a
             data-underlined={underlined ? 'true' : undefined}
-            href={card.url}
+            href={issueHref(card.repo, card.number, card.url)}
             target="_blank"
             rel="noreferrer"
             className={`shrink-0 font-semibold text-lh-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}

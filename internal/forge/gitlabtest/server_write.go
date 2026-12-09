@@ -69,7 +69,7 @@ func (s *Server) FailCommit(sha string) {
 // The write routes refuse a field GitLab would not take, with 400, so a test cannot pass on a
 // field GitLab ignores.
 var (
-	issueCreateFields = []string{"title", "description", "labels", "milestone_id"}
+	issueCreateFields = []string{"title", "description", "labels", "milestone_id", "confidential"}
 	issueEditFields   = []string{"title", "description", "add_labels", "remove_labels", "milestone_id", "state_event"}
 	mrCreateFields    = []string{"title", "description", "source_branch", "target_branch", "milestone_id"}
 	milestoneFields   = []string{"title", "description", "state_event"}
@@ -161,6 +161,10 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.FailIssueCreate != 0 {
+		writeJSON(w, s.FailIssueCreate, map[string]any{"message": http.StatusText(s.FailIssueCreate)})
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	iid := 0
@@ -172,6 +176,9 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		"labels": splitCSV(body["labels"]), "created_at": now(), "updated_at": now(),
 		"web_url": fmt.Sprintf("https://gitlab.example/%s/-/issues/%d", s.Project, iid),
 		"author":  map[string]any{"username": s.Login}}
+	if c, set := body["confidential"]; set && !s.DropConfidential {
+		it["confidential"] = c
+	}
 	if id, set := body["milestone_id"]; set {
 		m, found := s.milestoneObject(id)
 		if !found {

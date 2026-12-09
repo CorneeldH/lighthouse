@@ -49,10 +49,10 @@ func TestDecide_tables(t *testing.T) {
 			[]Action{{Op: Update, Item: openItem(1, KindPR, "a"), Kind: KindPR, Target: "b"}}},
 		{"open pr, outcome conflict: close old, create new", behindOut(KindConflict, "a"),
 			[]forge.Item{openItem(1, KindPR, "a")},
-			[]Action{{Op: CloseByLane, Item: openItem(1, KindPR, "a")}, {Op: Create, Kind: KindConflict, Target: "a"}}},
+			[]Action{{Op: Create, Kind: KindConflict, Target: "a"}, {Op: CloseByLane, Item: openItem(1, KindPR, "a"), AfterCreate: true}}},
 		{"open conflict, outcome pr: close old, create new", behindOut(KindPR, "a"),
 			[]forge.Item{openItem(1, KindConflict, "a")},
-			[]Action{{Op: CloseByLane, Item: openItem(1, KindConflict, "a")}, {Op: Create, Kind: KindPR, Target: "a"}}},
+			[]Action{{Op: Create, Kind: KindPR, Target: "a"}, {Op: CloseByLane, Item: openItem(1, KindConflict, "a"), AfterCreate: true}}},
 		{"human closed same target, any kind: nothing", behindOut(KindPR, "a"),
 			[]forge.Item{closedByHuman(1, KindConflict, "a")}, nil},
 		{"human closed newer target: create", behindOut(KindPR, "b"),
@@ -98,7 +98,7 @@ func TestDecide_tables(t *testing.T) {
 
 func TestDecide_prToConflictClosesOldCreatesNew(t *testing.T) {
 	got := Decide(testKey, behindOut(KindConflict, "b"), []forge.Item{openItem(4, KindPR, "a")})
-	want := []Action{{Op: CloseByLane, Item: openItem(4, KindPR, "a")}, {Op: Create, Kind: KindConflict, Target: "b"}}
+	want := []Action{{Op: Create, Kind: KindConflict, Target: "b"}, {Op: CloseByLane, Item: openItem(4, KindPR, "a"), AfterCreate: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -106,7 +106,7 @@ func TestDecide_prToConflictClosesOldCreatesNew(t *testing.T) {
 
 func TestDecide_conflictToPr(t *testing.T) {
 	got := Decide(testKey, behindOut(KindPR, "b"), []forge.Item{openItem(4, KindConflict, "b")})
-	want := []Action{{Op: CloseByLane, Item: openItem(4, KindConflict, "b")}, {Op: Create, Kind: KindPR, Target: "b"}}
+	want := []Action{{Op: Create, Kind: KindPR, Target: "b"}, {Op: CloseByLane, Item: openItem(4, KindConflict, "b"), AfterCreate: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -116,7 +116,7 @@ func TestDecide_conflictToPr(t *testing.T) {
 func TestDecide_prThenConflictThenPrSameTargetCreatesPrAgain(t *testing.T) {
 	found := []forge.Item{closedByLane(1, KindPR, "x"), openItem(2, KindConflict, "x")}
 	got := Decide(testKey, behindOut(KindPR, "x"), found)
-	want := []Action{{Op: CloseByLane, Item: openItem(2, KindConflict, "x")}, {Op: Create, Kind: KindPR, Target: "x"}}
+	want := []Action{{Op: Create, Kind: KindPR, Target: "x"}, {Op: CloseByLane, Item: openItem(2, KindConflict, "x"), AfterCreate: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -196,5 +196,35 @@ func TestDecide_ignoresOtherKeys(t *testing.T) {
 	got = Decide(testKey, behindOut(KindBehind, "1"), []forge.Item{closedByHuman(12, KindBehind, "1"), other})
 	if got != nil {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestDecideKindChangeCreatesBeforeClosing(t *testing.T) {
+	got := Decide(testKey, behindOut(KindPR, "b"), []forge.Item{openItem(3, KindBehind, "a")})
+	want := []Action{{Op: Create, Kind: KindPR, Target: "b"}, {Op: CloseByLane, Item: openItem(3, KindBehind, "a"), AfterCreate: true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestDecideClosesStaleItemOfOtherKindAlongsideExisting(t *testing.T) {
+	pr, issue := openItem(7, KindPR, "b"), openItem(3, KindBehind, "a")
+	want := []Action{{Op: CloseByLane, Item: issue, Keep: pr}}
+	for _, found := range [][]forge.Item{{pr, issue}, {issue, pr}} {
+		if got := Decide(testKey, behindOut(KindPR, "b"), found); !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	}
+}
+
+// GitLab numbers issues and merge requests independently: an issue and an MR with the same
+// number must not be taken for one another.
+func TestDecideSameNumberIssueAndPRStayApart(t *testing.T) {
+	pr, issue := openItem(5, KindPR, "b"), openItem(5, KindBehind, "a")
+	want := []Action{{Op: CloseByLane, Item: issue, Keep: pr}}
+	for _, found := range [][]forge.Item{{pr, issue}, {issue, pr}} {
+		if got := Decide(testKey, behindOut(KindPR, "b"), found); !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
 	}
 }

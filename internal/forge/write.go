@@ -90,6 +90,7 @@ func (c *GitHub) MergePR(ctx context.Context, number int, sha string) error {
 // Item is an issue or a pull request found by marker, open or closed. Body is complete.
 type Item struct {
 	Number  int
+	Title   string // of a PR on GitLab without the "Draft: " prefix
 	IsPR    bool
 	State   string // "open" or "closed", as the issues list names it; a merged PR is "closed"
 	Body    string
@@ -116,6 +117,11 @@ func (c *GitHub) ReopenIssue(ctx context.Context, number int, comment string) er
 // UpdatePRBody replaces the body of pull request number.
 func (c *GitHub) UpdatePRBody(ctx context.Context, number int, body string) error {
 	return c.patch(ctx, "pulls", number, map[string]string{"body": body})
+}
+
+// UpdatePRTitle replaces the title of pull request number.
+func (c *GitHub) UpdatePRTitle(ctx context.Context, number int, title string) error {
+	return c.patch(ctx, "pulls", number, map[string]string{"title": title})
 }
 
 // ClosePR comments on pull request number when comment is not empty, then closes it unmerged.
@@ -215,7 +221,7 @@ func (c *GitHub) FindByMarker(ctx context.Context, marker string) ([]Item, error
 			if !strings.Contains(it.Body, marker) {
 				continue
 			}
-			item := Item{Number: it.Number, IsPR: it.PullRequest != nil, State: it.State, Body: it.Body}
+			item := Item{Number: it.Number, Title: it.Title, IsPR: it.PullRequest != nil, State: it.State, Body: it.Body}
 			if it.User != nil {
 				item.Author = it.User.Login
 			}

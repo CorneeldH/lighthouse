@@ -45,7 +45,7 @@ func (NodeChecker) Check(dir string, env Env) ([]Finding, []string, error) {
 	pkgFile := path.Join(dir, "package.json")
 	if v, ok := pkg.DevDependencies[eslintLinter]; !ok {
 		add(pkgFile, "pin missing in devDependencies")
-	} else if !exactVersion(v) {
+	} else if !ExactVersion(v) {
 		add(pkgFile, "devDependencies eslint "+v+" is not an exact version")
 	}
 
@@ -115,9 +115,9 @@ func readPackageJSON(root, dir string) (packageJSON, error) {
 // exactVersionPattern is a full version without a range: 10.13.0, 1.0.0-rc.1, 1.2.3+build.5.
 var exactVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 
-// exactVersion reports whether a dependency version names one version: no ^, ~, range, tag,
+// ExactVersion reports whether a dependency version names one version: no ^, ~, range, tag,
 // alias or path.
-func exactVersion(v string) bool { return exactVersionPattern.MatchString(v) }
+func ExactVersion(v string) bool { return exactVersionPattern.MatchString(v) }
 
 // findEslintConfig returns the first config file in dir (repo-relative), "" when there is none.
 func findEslintConfig(root, dir string) (string, error) {

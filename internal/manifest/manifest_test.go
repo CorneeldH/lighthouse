@@ -177,3 +177,45 @@ func TestReadRejectsPermissionWithoutID(t *testing.T) {
 		t.Fatal("no error")
 	}
 }
+
+// oldManifest is a manifest an older binary wrote: a key the current Manifest does not know
+// and a unit path Read now rejects. Read refuses it; ParseVersion still reads its version.
+const oldManifest = `version = "0.9.0"
+packages = ["core"]
+legacy = true
+
+[[unit]]
+kind = "file"
+path = "../outside.txt"
+package = "core"
+version = "0.9.0"
+sha256 = "` + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + `"
+`
+
+func TestParseVersionIgnoresInvalidUnits(t *testing.T) {
+	// Classification: a ParseVersion that validates like Read (Undecoded or unit paths) fails.
+	root := t.TempDir()
+	writeManifest(t, root, []byte(oldManifest))
+	if _, err := Read(root); err == nil {
+		t.Fatal("Read accepts the old manifest: the fixture no longer proves anything")
+	}
+	got, err := ParseVersion([]byte(oldManifest))
+	if err != nil || got != "0.9.0" {
+		t.Fatalf("ParseVersion = %q, %v, want 0.9.0", got, err)
+	}
+}
+
+func TestParseVersionErrors(t *testing.T) {
+	// Classification: a ParseVersion that returns "" without an error fails both rows.
+	for name, text := range map[string]string{
+		"no version":   "packages = [\"core\"]\n",
+		"empty":        "version = \"\"\n",
+		"invalid toml": "version = \n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := ParseVersion([]byte(text)); err == nil {
+				t.Errorf("ParseVersion = %q, want an error", got)
+			}
+		})
+	}
+}

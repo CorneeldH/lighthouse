@@ -1,4 +1,5 @@
 import type { CSSProperties, JSX, MouseEventHandler, PointerEventHandler } from 'react'
+import { issueHref } from '@/lib/issueHref'
 import type { GNode } from '@/lib/priorities/derive'
 import { Block } from './Block'
 import { NODE_H, NODE_W, type DepsOrder } from './layout'
@@ -53,7 +54,7 @@ export function NodeCard({
   const underlined = node.state === 'needs_mind' || node.state === 'needs_hands'
   return (
     <a
-      href={grey && node.url === '' ? undefined : node.url}
+      href={issueHref(node.repo, node.number, node.url)}
       target="_blank"
       rel="noreferrer"
       data-testid={testId}

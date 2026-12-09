@@ -38,7 +38,7 @@ Succes: de foutsoort van #398, #420, #503 en de rode releases van november kan n
 - De macOS-timeout (#571).
 - De Windows-scheidingstekens `/` tegenover `\` (#568, deel 1). Die bestaan op Linux niet.
 - Open bestanden die op Windows niet te verwijderen zijn (#569) en de quoting van `runPackHook` (#578).
-- De Python-tests (`pytest`), de e2e-tests (`-tags e2e`) en de lokale test-gate.
+- De Python-tests (`pytest`), de e2e-tests (`-tags e2e`, behalve §5) en de lokale test-gate.
 
 ## Anti-doelen
 
@@ -151,6 +151,29 @@ De regels zijn algemeen, voor elke Go-repo met de pack: geen naam van een lighth
 -job. Omdat dit onder `pack/` valt: `go run ./cmd/lighthouse init --upgrade --yes`, en de
 geïnstalleerde kopieën plus `.lighthouse/manifest.toml` committen.
 
+### 5. Twee e2e-tests die een `CODEX_HOME` van buiten lezen (#650)
+
+Issue #650 noemde twee e2e-tests die onder de vijandige map faalden en zonder slaagden:
+`TestServeUsageE2E` (`codex.session.state = "stale", want not_measurable`) en
+`TestUsageCodexNotMeasurableE2E` (`err = <nil>, want exit 1`). De vijandige map is niet de oorzaak.
+Een meting op `de2e3758a` op 2026-12-08: met een gezette `CODEX_HOME` falen beide met precies die
+regels, met en zonder vijandige map; zonder `CODEX_HOME` zijn ze in beide gevallen groen. De
+eerdere meting liep dus in een omgeving met `CODEX_HOME`.
+
+Het mechanisme: `cleanEnv()` in `e2e/e2e_test.go` geeft de hele omgeving door en filtert alleen
+`LIGHTHOUSE_*` en `XDG_STATE_HOME`. Beide tests maken Codex onmeetbaar met een lege `HOME` en een
+`PATH` zonder `codex`. Maar `NewCodexReader` (`internal/usage/codex.go`) leest bij een gezette
+`CODEX_HOME` alleen die map en kijkt niet naar `HOME`; de test leest dan de echte Codex-data van
+de ontwikkelaar.
+
+**Reparatie:** `cleanEnv()` haalt ook `CODEX_HOME` weg, zodat elke e2e-test geïsoleerd is van de
+Codex-home van de ontwikkelaar. Een test in `e2e` zet `CODEX_HOME` met `t.Setenv` en eist dat
+`cleanEnv()` hem niet bevat. De productiecode blijft zoals hij is: een gezette `CODEX_HOME` als
+enige home is bedoeld gedrag.
+
+Afgewogen: alleen de twee tests een eigen `CODEX_HOME` geven. Kleiner, maar de volgende e2e-test
+die Codex onmeetbaar wil hebben, loopt in dezelfde val. *Keuze van de gebruiker:* `cleanEnv()`.
+
 ## Volgorde: vier PR's
 
 De gebruiker koos voor kleine PR's per foutsoort, met de CI-job als laatste. Elke PR is op zich
@@ -161,8 +184,10 @@ te reviewen en te mergen, laat `main` groen en heeft een eigen fragment in `chan
 2. **Quoting.** Ongequote padnamen in shell, JSON en gitconfig, in tests en productiecode. Klaar
    als die tests groen zijn onder de vijandige map.
 3. **Symlinks en de rest.** `testpath.RealTempDir`, de twee lokale kopieën weg, de
-   symlinkgevallen en wat na PR 1 en 2 nog rood is. Klaar als `go test ./...` en de
-   gitleaks-tests helemaal groen zijn onder de vijandige map.
+   symlinkgevallen en wat na PR 1 en 2 nog rood is, en `CODEX_HOME` uit `cleanEnv()` (§5). Klaar
+   als `go test ./...`, de gitleaks-tests en `go test -tags e2e ./e2e/` helemaal groen zijn onder
+   de vijandige map. *(Meting 2026-12-08 op `de2e3758a`: de symlinkgevallen waren al groen; over
+   bleven `RealTempDir` en §5.)*
 4. **Het net dicht.** De CI-stappen uit §1, de valkuilen uit §4. Bewijs in de PR-body: een
    wegwerptest die `t.TempDir()` vergelijkt met `git rev-parse --show-toplevel` is rood onder de
    vijandige map en groen zonder. De test komt niet in de repo.

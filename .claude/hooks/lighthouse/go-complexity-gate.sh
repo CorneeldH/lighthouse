@@ -73,7 +73,7 @@ fi
 # What makes a path a Go path (fnmatch on the path relative to the root; `*` also
 # matches `/`).
 PATTERNS=(
-  '*.go' go.mod
+  '*.go' go.mod complexity-baseline.toml
 )
 MATCH_ARGS=()
 for pattern in "${PATTERNS[@]}"; do

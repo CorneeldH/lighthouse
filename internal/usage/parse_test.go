@@ -65,6 +65,11 @@ func TestParseFixtures(t *testing.T) {
 			Session: Window{7, utc(t, "2026-09-06T17:29:00Z")},
 			Week:    Window{49, utc(t, "2026-09-10T14:59:00Z")},
 		}},
+		// Since 2026-12-08 /usage puts a segment such as "3h 1m of 5h" between used and resets.
+		{"usage_segments.json", time.Date(2026, 12, 8, 16, 0, 0, 0, time.UTC), Windows{
+			Session: Window{59, utc(t, "2026-12-08T18:50:00Z")},
+			Week:    Window{64, utc(t, "2026-12-10T15:00:00Z")},
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {
@@ -96,6 +101,8 @@ func TestParseRejects(t *testing.T) {
 		{"not json", []byte(`not json`)},
 		{"is_error", []byte(isError)},
 		{"session reset is junk", envelope(`Current session: 99% used · soon` + week)},
+		{"session segment without reset", envelope(`Current session: 99% used · 3h 1m of 5h` + week)},
+		{"week segment without reset", envelope(`Current session: 99% used · resets Sep 6, 2:30pm (Europe/Amsterdam)\nCurrent week (all models): 48% used · day 6 of 7`)},
 		{"reset day does not exist", envelope(`Current session: 99% used · resets Sep 31, 5pm (Europe/Amsterdam)` + week)},
 		{"reset minute out of range", envelope(`Current session: 99% used · resets Sep 6, 2:99pm (Europe/Amsterdam)` + week)},
 		{"reset hour above 12", envelope(`Current session: 99% used · resets Sep 6, 13pm (Europe/Amsterdam)` + week)},

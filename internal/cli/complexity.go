@@ -2,12 +2,14 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/complexity"
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/gate"
+	"github.com/CorneeldH/lighthouse/internal/importcheck"
 )
 
 // complexityTune lets a test replace the measurement and the process environment of
@@ -24,7 +26,7 @@ func complexityUnchecked(cmd *cobra.Command, err error) error {
 // complexity. Every failure to check, flag errors included, is exit 3, never cobra's 1.
 func newComplexityCommand() *cobra.Command {
 	parent := &cobra.Command{
-		Use:   "complexity check|show|tighten",
+		Use:   "complexity check|show|tighten|roots",
 		Short: "Gate on function complexity against a hard limit and a counter baseline",
 		Args:  cobra.ArbitraryArgs,
 		// Without RunE cobra prints the help and returns 0: a silently green gate.
@@ -39,22 +41,26 @@ func newComplexityCommand() *cobra.Command {
 	flagErr := func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) }
 	parent.SetFlagErrorFunc(flagErr)
 	parent.AddCommand(
-		newComplexitySub("check", "Fail on a function above the hard limit or a counter above the baseline",
-			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Run(o, env) }, false),
+		newComplexitySub("check", "Fail on a function above the hard limit or a counter above the baseline; --require-tight also fails on a counter below it",
+			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Run(o, env) }, false, true),
 		newComplexitySub("show", "Print the counters and the functions above the hard limit",
-			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false),
+			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false, false),
 		newComplexitySub("tighten", "Lower the baseline to the measured counters; --init writes it from the measurement",
-			func(o complexity.Options, env complexity.Env, init bool) int { return complexity.Tighten(o, env, init) }, true),
+			func(o complexity.Options, env complexity.Env, init bool) int { return complexity.Tighten(o, env, init) }, true, false),
+		newComplexityRootsCommand(),
 	)
 	return parent
 }
 
-func newComplexitySub(name, short string, run func(complexity.Options, complexity.Env, bool) int, hasInit bool) *cobra.Command {
+func newComplexitySub(name, short string, run func(complexity.Options, complexity.Env, bool) int, hasInit, hasTight bool) *cobra.Command {
 	var selected []string
-	var initFlag bool
+	var initFlag, tightFlag bool
 	use := name + " [--lang go|node]..."
 	if hasInit {
 		use += " [--init]"
+	}
+	if hasTight {
+		use += " [--require-tight]"
 	}
 	c := &cobra.Command{
 		Use:   use,
@@ -66,18 +72,60 @@ func newComplexitySub(name, short string, run func(complexity.Options, complexit
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runComplexity(cmd, selected, initFlag, run)
+			return runComplexity(cmd, selected, initFlag, tightFlag, run)
 		},
 	}
 	c.Flags().StringArrayVar(&selected, "lang", nil, "language to measure: go or node (default: the packs of the manifest)")
 	if hasInit {
 		c.Flags().BoolVar(&initFlag, "init", false, "write the baseline from the current measurement (first run, or to replace it)")
 	}
+	if hasTight {
+		c.Flags().BoolVar(&tightFlag, "require-tight", false, "fail when a counter dropped below its baseline: run tighten in the same PR")
+	}
 	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) })
 	return c
 }
 
-func runComplexity(cmd *cobra.Command, selected []string, init bool, run func(complexity.Options, complexity.Env, bool) int) error {
+// newComplexityRootsCommand is `complexity roots --lang node`: the Node roots a workflow must
+// install before `complexity check`, one repo-relative directory per line. Go measures in-process
+// and needs no install step, so only node is accepted.
+func newComplexityRootsCommand() *cobra.Command {
+	var lang string // lighthouse: allow-language
+	c := &cobra.Command{
+		Use:   "roots --lang node",
+		Short: "Print the Node roots to install before the complexity check, one per line",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return complexityUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if lang != "node" {
+				return complexityUnchecked(cmd, fmt.Errorf("roots needs --lang node (got %q): go measures in-process and has no install step", lang))
+			}
+			root, err := config.RepoRoot()
+			if err != nil {
+				return complexityUnchecked(cmd, err)
+			}
+			projects, err := importcheck.Discover(root, "node")
+			if err != nil {
+				return complexityUnchecked(cmd, err)
+			}
+			var b strings.Builder
+			for _, p := range projects {
+				b.WriteString(p.Dir + "\n")
+			}
+			_, _ = fmt.Fprint(cmd.OutOrStdout(), b.String())
+			return nil
+		},
+	}
+	c.Flags().StringVar(&lang, "lang", "", "language: node")
+	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) })
+	return c
+}
+
+func runComplexity(cmd *cobra.Command, selected []string, init, requireTight bool, run func(complexity.Options, complexity.Env, bool) int) error {
 	var langs []complexity.Lang // lighthouse: allow-language
 	for _, l := range selected {
 		switch l {
@@ -91,7 +139,7 @@ func runComplexity(cmd *cobra.Command, selected []string, init bool, run func(co
 	if err != nil {
 		return complexityUnchecked(cmd, err)
 	}
-	o := complexity.Options{Root: root, Langs: langs}
+	o := complexity.Options{Root: root, Langs: langs, RequireTight: requireTight}
 	env := complexity.Env{Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()}
 	if complexityTune != nil {
 		complexityTune(&o, &env)
