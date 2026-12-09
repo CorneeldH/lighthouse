@@ -12,7 +12,10 @@ leest.
   `claude`-proces draait (`pgrep -x claude`). Bedoeld voor een timer. Alleen exitcode 1 van `pgrep` betekent "geen proces"; ontbreekt `pgrep`
   of eindigt het met 2 of 3, dan ververst `tick` toch.
 
-Beide eindigen altijd met exitcode 0. Bij succes staat er één regel op stdout:
+- `lighthouse usage report`: print het rapport van `GET /api/usage` als JSON (zie [Rapport](#rapport)).
+  Het meet Claude niet en schrijft niets.
+
+`refresh` en `tick` eindigen altijd met exitcode 0. Bij succes staat er één regel op stdout:
 `usage: refreshed`, `fresh`, `busy` of `idle`. `busy` betekent dat een andere verversing de lock
 houdt; deze aanroep meet dan niet. Bij een fout staat er één regel
 `usage: failed: <fout>` op stderr en blijft de oude cache staan. Een kapotte `host.toml` geeft
@@ -147,9 +150,23 @@ Anders dan `refresh` en `tick` schrijft dit commando niets: geen alarm, geen cac
   Bij een configfout staat `codex-usage: config: <fout>` op stderr en is de uitkomst `not_measurable`.
 - Een gebruiksfout (onbekend subcommando, extra argument) is exitcode 2.
 
+## Rapport
+
+`lighthouse usage report` print hetzelfde rapport als `GET /api/usage` (zie [API](#api)), als JSON met
+inspringing 2 op stdout: de velden `claude` en `codex`, elk met `session` en `week`, en per venster
+een toestand `ok`, `stale` of `not_measurable`. Het draait zonder `lighthouse serve`.
+
+- **Claude.** Het commando leest de cache van `usage refresh` vers van schijf en meet Claude zelf
+  niet; dat doen `refresh` en `tick`. Zonder cache staat Claude op `not_measurable`.
+- **Codex.** Het commando meet Codex bij elke aanroep, via `codex app-server` zoals `usage codex`.
+- **Schrijft niets.** Het commando schrijft geen lighthouse-cache, alarm of bestand. De app-server van
+  Codex bewaart wel zijn eigen staat in de Codex-home, ook bij `usage codex`.
+- **Exitcode.** Altijd 0: een bron die niet meetbaar is, is een toestand in het rapport en geen fout.
+
 ## API
 
-`lighthouse serve` biedt `GET /api/usage`. Het antwoord heeft de vorm
+`lighthouse serve` biedt `GET /api/usage`; `lighthouse usage report` print hetzelfde rapport op de
+terminal. Het antwoord heeft de vorm
 `{"claude": {"session": W, "week": W}, "codex": {"session": W, "week": W}}`, met voor elk venster `W`:
 `state`, `pct`, `reset_at`, `age_s`, `lower_bound` en (alleen bij een reden) `reason`.
 

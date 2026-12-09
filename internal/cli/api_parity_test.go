@@ -19,6 +19,7 @@ var parityCommands = map[string]string{
 	"get-scheduled-failures": "scheduled failures",
 	"post-brake-seen":        "brake seen",
 	"post-scheduled-seen":    "scheduled seen",
+	"get-usage":              "usage report",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception
@@ -44,7 +45,6 @@ var parityExceptions = map[string]parityException{
 	"get-telemetry-timeline":     {Reason: "no CLI command yet", Issue: "#769"},
 	"get-telemetry-trajectories": {Reason: "no CLI command yet", Issue: "#769"},
 	"get-telemetry-trajectory":   {Reason: "no CLI command yet", Issue: "#769"},
-	"get-usage":                  {Reason: "the Claude window is not yet available as JSON", Issue: "#770"},
 }
 
 const openAPIPath = "../../web/openapi.json"

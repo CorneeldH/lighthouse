@@ -378,3 +378,30 @@ func TestReportClaudeNoCacheReason(t *testing.T) {
 		t.Errorf("reason without failure = %q", got.Session.Reason)
 	}
 }
+
+func TestDefaultReporterUsesDefaultPaths(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	paths, err := DefaultPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := DefaultReporter()
+	if r.Cache != paths.Cache() || r.Failure != paths.Failure() {
+		t.Errorf("Cache %q Failure %q, want %q %q", r.Cache, r.Failure, paths.Cache(), paths.Failure())
+	}
+	if r.ReadCodex == nil || r.Now == nil {
+		t.Errorf("ReadCodex nil: %v, Now nil: %v", r.ReadCodex == nil, r.Now == nil)
+	}
+}
+
+func TestDefaultReporterWithoutPaths(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "")
+	r := DefaultReporter()
+	if r.Cache != "" || r.Failure != "" {
+		t.Errorf("Cache %q Failure %q, want both empty", r.Cache, r.Failure)
+	}
+	if r.ReadCodex == nil || r.Now == nil {
+		t.Error("ReadCodex and Now must be set without paths")
+	}
+}
