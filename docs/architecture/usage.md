@@ -33,7 +33,7 @@ controller's PAUSE flag holds the same way.
 ## Main flows
 
 - **Measuring.** `lighthouse usage` runs the meter in `internal/usage` (`meter.go`): it reads the
-  windows, writes the cache and writes or removes the alarm (`alarm.go`). The Codex side
+  windows, writes the cache and writes or removes the alarm (`alarm.go`); `lighthouse usage report` prints the same report as `GET /api/usage` without measuring Claude or writing anything. The Codex side
   (`codex.go`, `codex_budget.go`, `codex_rollout.go`) gives the budget the plan and spec reviews
   are judged by. A window that cannot be read is "not measurable", never 0%.
 - **The gate.** The usage-gate hook in `internal/hooks/usagegate.go` reads only the alarm and the
