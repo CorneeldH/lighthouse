@@ -153,15 +153,17 @@ func vsRemoteName(toplevel, remote string) string {
 	}
 	byURL := ""
 	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 2 {
+		// "<name>\t<url> (fetch)": the URL may hold spaces, so split on the tab, not on whitespace.
+		name, rest, ok := strings.Cut(line, "\t")
+		if !ok {
 			continue
 		}
-		if f[0] == remote {
+		if name == remote {
 			return remote
 		}
-		if f[1] == remote && byURL == "" {
-			byURL = f[0]
+		url := strings.TrimSuffix(strings.TrimSuffix(rest, " (fetch)"), " (push)")
+		if url == remote && byURL == "" {
+			byURL = name
 		}
 	}
 	if byURL != "" {
