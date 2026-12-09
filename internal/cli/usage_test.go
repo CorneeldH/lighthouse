@@ -241,64 +241,84 @@ func TestUsageReportCommandHasNoArgs(t *testing.T) {
 	}
 }
 
+// usageParityNow is the fixed clock of the parity test.
+var usageParityNow = time.Date(2026, 9, 6, 10, 0, 0, 0, time.UTC)
+
+// writeParityCache writes a Claude cache file that ReadState accepts and returns its path.
+func writeParityCache(t *testing.T) string {
+	t.Helper()
+	reset := time.Date(2026, 9, 6, 12, 30, 0, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "usage-window.json")
+	w := usage.Windows{
+		Session: usage.Window{Pct: 99, Reset: reset},
+		Week:    usage.Window{Pct: 48, Reset: reset.Add(96 * time.Hour)},
+	}
+	if err := usage.WriteState(path, usage.NewState(w, usageParityNow.Add(-time.Minute), time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func parityCodex(context.Context) (usage.CodexState, error) {
+	return usage.CodexState{
+		Source:      "app-server",
+		GeneratedAt: "2026-09-06T09:59:30Z",
+		AgeS:        30,
+		Session:     usage.CodexWindow{Pct: 12, ResetAt: "2026-09-06T14:00:00Z"},
+		Week:        usage.CodexWindow{Pct: 34, ResetAt: "2026-09-10T10:00:00Z"},
+	}, nil
+}
+
+// decodeReport decodes JSON into a usage.Report.
+func decodeReport(t *testing.T, what string, raw []byte) usage.Report {
+	t.Helper()
+	var r usage.Report
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatalf("decode %s: %v", what, err)
+	}
+	return r
+}
+
+// getAPIUsage fetches GET /api/usage from a server built on rep.
+func getAPIUsage(t *testing.T, rep *usage.Reporter) usage.Report {
+	t.Helper()
+	h := server.New(web.FS(), server.Deps{Report: rep.Report})
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.URL.Path = "/api/usage"
+	req.Host = "127.0.0.1" // New refuses any other Host
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/usage = %d, body %q", rec.Code, rec.Body.String())
+	}
+	return decodeReport(t, "API body", rec.Body.Bytes())
+}
+
 // TestUsageReportEqualsAPIUsage pins the parity of `usage report` with GET /api/usage:
 // both are built from one Reporter and must decode to the same usage.Report.
 func TestUsageReportEqualsAPIUsage(t *testing.T) {
-	now := time.Date(2026, 9, 6, 10, 0, 0, 0, time.UTC)
-	reset := time.Date(2026, 9, 6, 12, 30, 0, 0, time.UTC)
-	withCache := func(t *testing.T) string {
-		path := filepath.Join(t.TempDir(), "usage-window.json")
-		w := usage.Windows{
-			Session: usage.Window{Pct: 99, Reset: reset},
-			Week:    usage.Window{Pct: 48, Reset: reset.Add(96 * time.Hour)},
-		}
-		if err := usage.WriteState(path, usage.NewState(w, now.Add(-time.Minute), time.UTC)); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	codex := func(context.Context) (usage.CodexState, error) {
-		return usage.CodexState{
-			Source:      "app-server",
-			GeneratedAt: "2026-09-06T09:59:30Z",
-			AgeS:        30,
-			Session:     usage.CodexWindow{Pct: 12, ResetAt: "2026-09-06T14:00:00Z"},
-			Week:        usage.CodexWindow{Pct: 34, ResetAt: "2026-09-10T10:00:00Z"},
-		}, nil
-	}
 	cases := []struct {
 		name  string
 		cache func(t *testing.T) string
 	}{
-		{"measured", withCache},
+		{"measured", writeParityCache},
 		{"not measurable", func(*testing.T) string { return "" }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rep := &usage.Reporter{Cache: c.cache(t), ReadCodex: codex, Now: func() time.Time { return now }, Loc: time.UTC}
-
-			h := server.New(web.FS(), server.Deps{Report: rep.Report})
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			req.URL.Path = "/api/usage"
-			req.Host = "127.0.0.1" // New refuses any other Host
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("GET /api/usage = %d, body %q", rec.Code, rec.Body.String())
+			rep := &usage.Reporter{
+				Cache:     c.cache(t),
+				ReadCodex: parityCodex,
+				Now:       func() time.Time { return usageParityNow },
+				Loc:       time.UTC,
 			}
-			var viaAPI usage.Report
-			if err := json.Unmarshal(rec.Body.Bytes(), &viaAPI); err != nil {
-				t.Fatalf("decode API body: %v", err)
-			}
+			viaAPI := getAPIUsage(t, rep)
 
 			var buf bytes.Buffer
 			if err := printReport(context.Background(), &buf, rep.Report); err != nil {
 				t.Fatal(err)
 			}
-			var viaCLI usage.Report
-			if err := json.Unmarshal(buf.Bytes(), &viaCLI); err != nil {
-				t.Fatalf("decode CLI output: %v", err)
-			}
+			viaCLI := decodeReport(t, "CLI output", buf.Bytes())
 			if !reflect.DeepEqual(viaCLI, viaAPI) {
 				t.Errorf("usage report differs from /api/usage:\ncli %+v\napi %+v", viaCLI, viaAPI)
 			}
