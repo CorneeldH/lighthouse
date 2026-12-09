@@ -31,8 +31,8 @@ type Env struct {
 
 // Run measures every pin upstream and writes what the outcome asks: a draft PR for a skill or
 // file pin whose merge is clean, a conflict issue when it is not (or when it reaches
-// .github/workflows/), a behind issue for a plugin or tool, and an error issue for a pin that
-// cannot be measured or merged. Decide keeps one open item per pin per track. A failing pin does
+// .github/workflows/), a draft PR that raises the version of a plugin or tool pin, and an error
+// issue for a pin that cannot be measured, merged or branched. Decide keeps one open item per pin per track. A failing pin does
 // not stop the others; Run returns their errors joined, each naming its pin, and an error-track
 // pin counts as failed even when its issue was written.
 func Run(ctx context.Context, env Env) error {
@@ -108,14 +108,45 @@ func (r *runner) fail(ctx context.Context, key, detail string) error {
 	return errors.Join(err, r.apply(ctx, key, Outcome{Target: detail}, content, "error"))
 }
 
-// release writes the behind issue of a plugin or tool pin.
+// release raises a plugin or tool pin that is behind: a draft PR on pins/<name> that sets its
+// version in lighthouse.toml, pushed only when Decide asks for a new or updated PR. A branch that
+// cannot be made (also one that reaches .github/workflows/) is an error issue. Decide closes a
+// behind issue an earlier lane version left, naming the PR.
 func (r *runner) release(ctx context.Context, p pins.Pin, res pins.Result) error {
+	found, err := r.find(ctx, p.Name)
+	if err != nil {
+		return err
+	}
+	out := Outcome{Kind: KindPR, Target: res.Target, Measurable: true}
+	actions := Decide(p.Name, out, found)
+	if !writesPR(actions) {
+		return r.applyActions(ctx, p.Name, actions, ItemContent{}, "pr")
+	}
+	if done, err := r.leaveForeign(ctx, p.Name, actions); done {
+		return err
+	}
+	branch, err := PrepareToolBranch(ctx, r.env.Root, p, res.Target)
+	if err != nil {
+		// Most causes recur every week (a lighthouse.toml the lane cannot edit, a ruleset that
+		// refuses pins/*, a change that reaches the workflows): a red run alone goes unseen.
+		return r.fail(ctx, p.Name, err.Error())
+	}
+	// Only verifies that the push landed: the tool PR body carries no diffstat.
+	if _, err := r.diffStat(ctx, branch); err != nil {
+		return fmt.Errorf("pin %s: %w", p.Name, err)
+	}
+	base, err := r.defaultBranch(ctx)
+	if err != nil {
+		return fmt.Errorf("pin %s: %w", p.Name, err)
+	}
 	compare := fmt.Sprintf("https://github.com/%s/compare/%s%s...%s%s", p.Repo, p.TagPrefix, p.Version, p.TagPrefix, res.Target)
 	content := ItemContent{
-		Title: fmt.Sprintf("pins: %s %s staat achter upstream", p.Name, p.Version),
-		Body:  RenderBehindBody(Marker(p.Name, KindBehind, res.Target), p.Name, p.Version, res.Target, res.Releases, compare),
+		Title:  fmt.Sprintf("pins: %s %s naar %s", p.Name, p.Version, res.Target),
+		Body:   RenderToolPRBody(Marker(p.Name, KindPR, res.Target), p.Name, p.Version, res.Target, res.Releases, compare),
+		Branch: branch,
+		Base:   base,
 	}
-	return r.apply(ctx, p.Name, Outcome{Kind: KindBehind, Target: res.Target, Measurable: true}, content, "behind")
+	return r.applyActions(ctx, p.Name, actions, content, "pr")
 }
 
 // source merges a skill or file pin that is behind. A clean merge becomes a draft PR on
@@ -140,17 +171,8 @@ func (r *runner) source(ctx context.Context, sp pins.SourcePin) error {
 	if !writesPR(actions) {
 		return r.applyActions(ctx, sp.Key, actions, ItemContent{}, "pr")
 	}
-	if pr, ok := updatedPR(actions); ok {
-		rest, left, err := r.sparePR(ctx, sp, pr, actions)
-		if err != nil {
-			return err
-		}
-		if left {
-			if len(rest) == 0 {
-				return nil
-			}
-			return r.applyActions(ctx, sp.Key, rest, ItemContent{}, "pr")
-		}
+	if done, err := r.leaveForeign(ctx, sp.Key, actions); done {
+		return err
 	}
 	branch, err := PrepareBranch(ctx, r.env.Root, sp, up.mr, up.target)
 	switch {
@@ -219,19 +241,37 @@ func (r *runner) conflict(ctx context.Context, sp pins.SourcePin, up upstreamMer
 	return r.apply(ctx, sp.Key, Outcome{Kind: KindConflict, Target: up.target, Measurable: true}, content, "conflict")
 }
 
+// leaveForeign applies the actions without the update of a PR whose branch holds commits not by
+// the lane, and reports done when the pin needs nothing more: the update was to be written and is
+// not. Otherwise (no update, or a branch of the lane's own) done is false and nothing was applied.
+func (r *runner) leaveForeign(ctx context.Context, key string, actions []Action) (done bool, err error) {
+	pr, ok := updatedPR(actions)
+	if !ok {
+		return false, nil
+	}
+	rest, left, err := r.sparePR(ctx, key, pr, actions)
+	if err != nil || !left {
+		return err != nil, err
+	}
+	if len(rest) == 0 {
+		return true, nil
+	}
+	return true, r.applyActions(ctx, key, rest, ItemContent{}, "pr")
+}
+
 // sparePR checks whether someone added commits to the branch of the open PR pr: a force-push
 // would wipe them. When so, left is true and rest holds the actions without the update of pr
 // (the rest, such as closing a stale error issue, still applies).
-func (r *runner) sparePR(ctx context.Context, sp pins.SourcePin, pr forge.Item, actions []Action) (rest []Action, left bool, err error) {
-	foreign, err := foreignCommits(ctx, r.env.Root, BranchName(sp.Key))
+func (r *runner) sparePR(ctx context.Context, key string, pr forge.Item, actions []Action) (rest []Action, left bool, err error) {
+	foreign, err := foreignCommits(ctx, r.env.Root, BranchName(key))
 	if err != nil {
-		return nil, false, fmt.Errorf("pin %s: %w", sp.Key, err)
+		return nil, false, fmt.Errorf("pin %s: %w", key, err)
 	}
 	if len(foreign) == 0 {
 		return nil, false, nil
 	}
 	_, _ = fmt.Fprintf(r.env.Log, "%s: pr, #%d left alone: %s holds commits not by the lane (%s)\n",
-		sp.Key, pr.Number, BranchName(sp.Key), strings.Join(foreign, ", "))
+		key, pr.Number, BranchName(key), strings.Join(foreign, ", "))
 	for _, a := range actions {
 		if a.Op != Update || a.Item.Number != pr.Number {
 			rest = append(rest, a)

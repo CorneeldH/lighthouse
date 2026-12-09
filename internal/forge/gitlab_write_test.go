@@ -569,3 +569,43 @@ func TestGitLabAPIFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestGitLabUpdatePRTitleKeepsDraftPrefix(t *testing.T) {
+	srv, g := glClient(t)
+	ctx := context.Background()
+	draft, err := g.CreatePR(ctx, NewPR{Title: "Pin bump", Body: "b", Head: "pins/x", Base: "main", Draft: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := g.CreatePR(ctx, NewPR{Title: "Plain", Body: "b2", Head: "pins/y", Base: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdatePRTitle(ctx, draft.Number, "Pin bump 2"); err != nil {
+		t.Fatal(err)
+	}
+	if w := lastWrite(t, srv); w.Method != "PUT" || w.Body["title"] != "Draft: Pin bump 2" {
+		t.Errorf("draft write = %+v, want PUT with title %q", w, "Draft: Pin bump 2")
+	}
+	if err := g.UpdatePRTitle(ctx, plain.Number, "Plain 2"); err != nil {
+		t.Fatal(err)
+	}
+	if w := lastWrite(t, srv); w.Body["title"] != "Plain 2" {
+		t.Errorf("plain write = %+v, want title %q without prefix", w, "Plain 2")
+	}
+}
+
+func TestGitLabFindByMarkerTitleWithoutDraftPrefix(t *testing.T) {
+	_, g := glClient(t)
+	ctx := context.Background()
+	if _, err := g.CreatePR(ctx, NewPR{Title: "Pin bump", Body: "<!-- m -->", Head: "pins/x", Base: "main", Draft: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := g.FindByMarker(ctx, "<!-- m -->")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Title != "Pin bump" {
+		t.Errorf("found %+v, want one item titled %q without the Draft prefix", got, "Pin bump")
+	}
+}

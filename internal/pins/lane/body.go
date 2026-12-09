@@ -1,4 +1,4 @@
-// Package lane renders and recognises the issues and pull requests the upstream-pins lane writes.
+// Package lane renders and recognises the issues and draft pull requests the upstream-pins lane writes.
 package lane
 
 import (
@@ -148,25 +148,9 @@ const conflictSteps = `Zo hoog je deze pin op (uitleg: docs/pins.md, sectie "Een
 3. Werk pack/SOURCES.toml bij als er bestanden bijkwamen of verdwenen, draai init --upgrade en voeg een changelog-fragment toe.
 `
 
-// behindSteps is the short version of "Een pin ophogen, plugin of tool" in docs/pins.md.
-const behindSteps = `Zo hoog je deze pin op (uitleg: docs/pins.md, sectie "Een pin ophogen"):
-
-1. Lees de releasenotes hieronder; de oudste ontbrekende staan achter de vergelijklink.
-2. Probeer de nieuwe versie lokaal uit.
-3. Verhoog version in de pin in lighthouse.toml, in een PR die dit issue sluit met bewijs. Hoog je op naar een tussenversie, verwijs dan met Refs en laat dit issue open: sluiten verstomt ook de nieuwere releases (zie docs/pins.md).
-4. Past de versie niet, sluit dan dit issue met een reden.
-`
-
-// RenderBehindBody is the body of the issue that reports a pin behind its upstream. The releases
-// (newest first) appear only inside fences, each cut to MaxExcerpt; once the body would pass
-// MaxBody or maxReleases, the rest becomes a note that points at compareURL.
-func RenderBehindBody(marker string, key string, from, to string, rels []forge.Release, compareURL string) string {
-	var b strings.Builder
-	b.WriteString(marker + "\n\n")
-	link := safeURL(compareURL)
-	b.WriteString("Een pin staat achter upstream.\n\n" + behindSteps + "\n")
-	b.WriteString(Fence(fmt.Sprintf("Pin: %s\nHuidig: %s\nUpstream: %s", cut(key, 200), cut(from, 200), cut(to, 200))) + "\n\n")
-	fmt.Fprintf(&b, "Vergelijk: %s\n\n", link)
+// writeReleases writes the releases (newest first) each inside a fence, cut to MaxExcerpt; once
+// the body would pass MaxBody-reserve or maxReleases, the rest becomes a note that points at link.
+func writeReleases(b *strings.Builder, link string, rels []forge.Release) {
 	shown := 0
 	for _, r := range rels {
 		text := fmt.Sprintf("Tag: %s\nNaam: %s\nURL: %s\n\n%s", cut(r.Tag, 200), cut(r.Name, 200), cut(r.URL, 200), excerpt(r.Body))
@@ -178,8 +162,34 @@ func RenderBehindBody(marker string, key string, from, to string, rels []forge.R
 		shown++
 	}
 	if omitted := len(rels) - shown; omitted > 0 {
-		fmt.Fprintf(&b, "nog %d releases, zie %s\n", omitted, link)
+		fmt.Fprintf(b, "nog %d releases, zie %s\n", omitted, link)
 	}
+}
+
+// toolSteps is the short version of "Een pin ophogen, plugin of tool" in docs/pins.md, for the
+// draft pull request that raises the version.
+const toolSteps = `Zo hoog je deze pin op (uitleg: docs/pins.md, sectie "Een pin ophogen"):
+
+1. Lees de releasenotes hieronder; de oudste ontbrekende staan achter de vergelijklink.
+2. Probeer de nieuwe versie lokaal uit en vink hieronder af.
+3. Zet de PR op ready for review, laat CI groen worden en merge hem zelf; de lane merget nooit.
+4. Past de versie niet, sluit dan de PR met een reden: voor die versie komt er geen nieuwe.
+
+- [ ] ik heb de nieuwe versie lokaal geprobeerd en hij werkt
+`
+
+// RenderToolPRBody is the body of the draft pull request that raises a plugin or tool pin from
+// from to to. It begins with `No issue:` (the shape pr-create-gate wants), never carries a
+// closing keyword, and shows the releases only inside fences, cut to MaxExcerpt and MaxBody like the other bodies.
+func RenderToolPRBody(marker, name, from, to string, rels []forge.Release, compareURL string) string {
+	var b strings.Builder
+	link := safeURL(compareURL)
+	b.WriteString("No issue: automatische upstream-update van een pin, geen issue.\n\n")
+	b.WriteString(marker + "\n\n")
+	b.WriteString(toolSteps + "\n")
+	b.WriteString(Fence(fmt.Sprintf("Pin: %s\nHuidig: %s\nUpstream: %s", cut(name, 200), cut(from, 200), cut(to, 200))) + "\n\n")
+	fmt.Fprintf(&b, "Vergelijk: %s\n\n", link)
+	writeReleases(&b, link, rels)
 	return b.String()
 }
 

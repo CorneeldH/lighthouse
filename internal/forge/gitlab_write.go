@@ -644,6 +644,31 @@ func (g *GitLab) UpdatePRBody(ctx context.Context, number int, body string) erro
 	return g.put(ctx, "/merge_requests/"+strconv.Itoa(number), map[string]string{"description": body})
 }
 
+// UpdatePRTitle replaces the title of merge request number. A merge request that is a draft
+// (its current title starts with "Draft:") stays one: the prefix is put before the new title.
+func (g *GitLab) UpdatePRTitle(ctx context.Context, number int, title string) error {
+	if err := g.configured(); err != nil {
+		return err
+	}
+	path := g.projectPath("/merge_requests/" + strconv.Itoa(number))
+	var cur glMR
+	if _, err := g.get(ctx, path, nil, &cur); err != nil {
+		return err
+	}
+	if strings.HasPrefix(cur.Title, "Draft:") && !strings.HasPrefix(title, "Draft:") {
+		title = "Draft: " + title
+	}
+	return g.put(ctx, "/merge_requests/"+strconv.Itoa(number), map[string]string{"title": title})
+}
+
+// stripDraftPrefix removes the "Draft:" prefix GitLab puts on the title of a draft.
+func stripDraftPrefix(title string) string {
+	if rest, ok := strings.CutPrefix(title, "Draft:"); ok {
+		return strings.TrimLeft(rest, " ")
+	}
+	return title
+}
+
 // ClosePR posts comment on merge request number when it is not empty, then closes it unmerged.
 // The note goes on the merge request: its notes are not the notes of the issue with that number.
 func (g *GitLab) ClosePR(ctx context.Context, number int, comment string) error {
@@ -684,7 +709,7 @@ func (g *GitLab) FindByMarker(ctx context.Context, marker string) ([]Item, error
 		if !strings.Contains(it.Desc, marker) {
 			continue
 		}
-		item := Item{Number: it.IID, State: "open", Body: it.Desc}
+		item := Item{Number: it.IID, Title: it.Title, State: "open", Body: it.Desc}
 		if it.State != "opened" {
 			item.State = "closed"
 		}
@@ -701,7 +726,7 @@ func (g *GitLab) FindByMarker(ctx context.Context, marker string) ([]Item, error
 		if !strings.Contains(m.Description, marker) {
 			continue
 		}
-		item := Item{Number: m.IID, IsPR: true, State: "open", Body: m.Description, HeadRef: m.SourceBranch}
+		item := Item{Number: m.IID, Title: stripDraftPrefix(m.Title), IsPR: true, State: "open", Body: m.Description, HeadRef: m.SourceBranch}
 		if m.State != "opened" && m.State != "locked" {
 			item.State = "closed"
 		}

@@ -156,6 +156,9 @@ type Forge interface {
 	// CreatePR opens a pull request; with NewPR.Draft it is a draft.
 	CreatePR(ctx context.Context, pr NewPR) (PR, error)
 	UpdatePRBody(ctx context.Context, number int, body string) error
+	// UpdatePRTitle replaces the title of the pull request. On GitLab a draft keeps its
+	// "Draft: " prefix.
+	UpdatePRTitle(ctx context.Context, number int, title string) error
 	// ClosePR posts comment (when not empty) and then closes the pull request unmerged.
 	ClosePR(ctx context.Context, number int, comment string) error
 	// FindByMarker lists the issues and pull requests, open and closed, whose body contains

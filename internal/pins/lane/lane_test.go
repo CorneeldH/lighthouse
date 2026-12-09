@@ -149,8 +149,8 @@ func issueTitle(t *testing.T, srv *forgetest.Server, number int) string {
 }
 
 // Fails when a clean merge does not become one draft PR on its pushed branch, a conflict not an
-// issue, a vanished path not an error issue, a tool behind not a behind issue, when a second run
-// duplicates an item, or when the lane merges anything.
+// issue, a vanished path not an error issue, a tool behind not a draft PR on pins/<name> (and not
+// a behind issue again), when a second run duplicates an item, or when the lane merges anything.
 func TestRun_endToEndFixtures(t *testing.T) {
 	root, origin, up, head := e2eRepo(t)
 	srv, f := newFake(t)
@@ -160,8 +160,8 @@ func TestRun_endToEndFixtures(t *testing.T) {
 
 	wantVanishedPinError(t, Run(context.Background(), env))
 	pr := wantDemoPR(t, srv, f, origin, head)
-	clash, tool := wantClashAndToolIssues(t, f, origin, head)
-	wantTitlesWithoutTarget(t, srv, head, pr, clash, tool)
+	clash, tool := wantClashAndToolPR(t, srv, f, origin, head)
+	wantTitlesWithoutTarget(t, srv, head, pr, clash)
 	if !strings.Contains(log.String(), "core/skills/demo") {
 		t.Errorf("log names no pin: %q", log.String())
 	}
@@ -169,6 +169,7 @@ func TestRun_endToEndFixtures(t *testing.T) {
 	// Without the branch, a second run that pushed anyway would bring it back: an open PR for
 	// the same target asks for nothing, so nothing is pushed.
 	gitT(t, origin, "update-ref", "-d", "refs/heads/pins/core-skills-demo")
+	gitT(t, origin, "update-ref", "-d", "refs/heads/pins/mytool")
 	wantQuietSecondRun(t, env, srv, f, root, origin, clash, tool)
 }
 
@@ -192,7 +193,16 @@ func wantDemoPR(t *testing.T, srv *forgetest.Server, f *countingForge, origin, h
 	if !pr.IsPR || kind != KindPR || target != head {
 		t.Fatalf("demo: %+v kind %s target %s, want a PR for %s", pr, kind, target, head)
 	}
-	p := pull(t, srv, pr.Number)
+	wantDemoPRShape(t, pull(t, srv, pr.Number), pr)
+	if got := gitT(t, origin, "show", "refs/heads/pins/core-skills-demo:"+demoSkill); !strings.Contains(got, "upstream-commit: "+head) {
+		t.Fatalf("pushed branch does not raise the pin:\n%s", got)
+	}
+	return pr
+}
+
+// wantDemoPRShape checks the draft state, base, head and body of the demo PR.
+func wantDemoPRShape(t *testing.T, p map[string]any, pr forge.Item) {
+	t.Helper()
 	if p["draft"] != true || p["base"].(map[string]any)["ref"] != "main" || pr.HeadRef != "pins/core-skills-demo" {
 		t.Fatalf("demo PR: draft %v base %v head %s", p["draft"], p["base"], pr.HeadRef)
 	}
@@ -202,15 +212,12 @@ func wantDemoPR(t *testing.T, srv *forgetest.Server, f *countingForge, origin, h
 	if !strings.Contains(pr.Body, "SKILL.md") {
 		t.Errorf("demo PR body lacks the diffstat: %q", pr.Body)
 	}
-	if got := gitT(t, origin, "show", "refs/heads/pins/core-skills-demo:"+demoSkill); !strings.Contains(got, "upstream-commit: "+head) {
-		t.Fatalf("pushed branch does not raise the pin:\n%s", got)
-	}
-	return pr
 }
 
-// wantClashAndToolIssues fails unless the clash, the vanished path and the tool each have the
-// issue they should, and only the demo branch is pushed. It returns the clash and tool issues.
-func wantClashAndToolIssues(t *testing.T, f *countingForge, origin, head string) (clash, tool forge.Item) {
+// wantClashAndToolPR fails unless the clash and the vanished path each have the issue they should,
+// the tool has one draft PR on pins/mytool, and only the demo and tool branches are pushed. It
+// returns the clash issue and the tool PR.
+func wantClashAndToolPR(t *testing.T, srv *forgetest.Server, f *countingForge, origin, head string) (clash, tool forge.Item) {
 	t.Helper()
 	clash, kind, target := only(t, f, clashFile)
 	if clash.IsPR || kind != KindConflict || target != head || !strings.Contains(clash.Body, clashFile) {
@@ -221,17 +228,28 @@ func wantClashAndToolIssues(t *testing.T, f *countingForge, origin, head string)
 		t.Fatalf("gone: %+v kind %s, want an error issue with the reason", gone, kind)
 	}
 	tool, kind, target = only(t, f, "mytool")
-	if tool.IsPR || kind != KindBehind || target != "1.1.0" || !strings.Contains(tool.Body, "v1.1.0") {
-		t.Fatalf("mytool: %+v kind %s target %s, want a behind issue for 1.1.0", tool, kind, target)
+	if !tool.IsPR || kind != KindPR || target != "1.1.0" || tool.State != "open" {
+		t.Fatalf("mytool: %+v kind %s target %s, want an open PR for 1.1.0", tool, kind, target)
 	}
-	if branches := gitT(t, origin, "for-each-ref", "--format=%(refname)", "refs/heads/pins/"); branches != "refs/heads/pins/core-skills-demo" {
-		t.Fatalf("pins branches on origin: %q, want only the demo branch", branches)
+	if p := pull(t, srv, tool.Number); p["draft"] != true || tool.HeadRef != "pins/mytool" {
+		t.Fatalf("mytool PR: draft %v head %s", p["draft"], tool.HeadRef)
+	}
+	if !strings.HasPrefix(tool.Body, "No issue: ") || !strings.Contains(tool.Body, "v1.1.0") || strings.Contains(tool.Body, "Closes") {
+		t.Fatalf("mytool PR body: %q", tool.Body)
+	}
+	if title := issueTitle(t, srv, tool.Number); title != "pins: mytool 1.0.0 naar 1.1.0" {
+		t.Errorf("mytool PR title %q", title)
+	}
+	want := "refs/heads/pins/core-skills-demo\nrefs/heads/pins/mytool"
+	if branches := gitT(t, origin, "for-each-ref", "--format=%(refname)", "refs/heads/pins/"); branches != want {
+		t.Fatalf("pins branches on origin: %q, want the demo and tool branches", branches)
 	}
 	return clash, tool
 }
 
 // wantTitlesWithoutTarget fails when the title of an item names its target: an Update replaces
-// only the body, so a title must hold nothing that a newer target changes.
+// only the body, so a title must hold nothing that a newer target changes. The tool PR is not
+// among these: its title names the versions and follows the target (TestToolTitleFollowsTarget).
 func wantTitlesWithoutTarget(t *testing.T, srv *forgetest.Server, head string, its ...forge.Item) {
 	t.Helper()
 	for _, it := range its {
@@ -260,8 +278,8 @@ func wantQuietSecondRun(t *testing.T, env Env, srv *forgetest.Server, f *countin
 		t.Errorf("second run posted %d times: %+v", len(got)-posts, got[posts:])
 	}
 	for _, it := range []forge.Item{clash, tool} { // same kind, same target: not even a body update
-		if n := srv.Count(fmt.Sprintf("/repos/o/r/issues/%d", it.Number)); n != 0 {
-			t.Errorf("second run touched issue #%d %d times", it.Number, n)
+		if n := writesTo(srv, it.Number); n != 0 {
+			t.Errorf("second run wrote to #%d %d times", it.Number, n)
 		}
 	}
 	if n := f.merges.Load(); n != 0 {
@@ -382,6 +400,18 @@ func TestRun_pushFailureBecomesErrorIssue(t *testing.T) {
 	}
 }
 
+// withToolPin adds the mytool pin (version 1.0.0) to lighthouse.toml on origin's main.
+func withToolPin(t *testing.T, r *laneRepo) {
+	t.Helper()
+	toml, err := os.ReadFile(filepath.Join(r.root, "lighthouse.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeT(t, r.root, "lighthouse.toml", string(toml)+"\n"+toolToml)
+	gitT(t, r.root, "commit", "-qam", "tool pin")
+	gitT(t, r.root, "push", "-q", "origin", "main")
+}
+
 // forge adds an issue (or, with pr, a pull request) by author to the fake forge, as someone
 // other than the lane would open it, and returns its number.
 func forgeItem(srv *forgetest.Server, author, state, body string, pr bool) int {
@@ -406,17 +436,11 @@ func forgeItem(srv *forgetest.Server, author, state, body string, pr bool) int {
 // writing its own PR, and a forged item closed "by a human" would silence a release.
 func TestRun_ignoresMarkersOfOtherAuthors(t *testing.T) {
 	r := newLaneRepo(t)
-	toml, err := os.ReadFile(filepath.Join(r.root, "lighthouse.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeT(t, r.root, "lighthouse.toml", string(toml)+"\n"+toolToml)
-	gitT(t, r.root, "commit", "-qam", "tool pin")
-	gitT(t, r.root, "push", "-q", "origin", "main")
+	withToolPin(t, r)
 
 	srv, f := newFake(t)
 	open := forgeItem(srv, "mallory", "open", RenderErrorBody(Marker("core/skills/demo", KindConflict, "x"), "core/skills/demo", "forged"), false)
-	closed := forgeItem(srv, "mallory", "closed", "forged\n"+Marker("mytool", KindBehind, "1.1.0"), true)
+	closed := forgeItem(srv, "mallory", "closed", "forged\n"+Marker("mytool", KindPR, "1.1.0"), true)
 	before := map[int]string{open: srv.Issues[open]["body"].(string), closed: srv.Issues[closed]["body"].(string)}
 
 	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleases)); err != nil {
@@ -444,21 +468,21 @@ func wantForgedItemsUntouched(t *testing.T, srv *forgetest.Server, open, closed 
 	}
 }
 
-// wantOwnItemsOnly fails unless the lane wrote its own demo PR and tool issue next to the forged items.
+// wantOwnItemsOnly fails unless the lane wrote its own demo PR and tool PR next to the forged items.
 func wantOwnItemsOnly(t *testing.T, f *countingForge) {
 	t.Helper()
-	var demoPR, toolIssue bool
+	var demoPR, toolPR bool
 	for _, it := range items(t, f, "core/skills/demo") {
 		demoPR = demoPR || (it.IsPR && it.Author == laneBot && it.State == "open")
 	}
 	for _, it := range items(t, f, "mytool") {
 		_, kind, target, _ := ParseMarker(it.Body)
-		toolIssue = toolIssue || (it.Author == laneBot && kind == KindBehind && target == "1.1.0" && it.State == "open")
+		toolPR = toolPR || (it.Author == laneBot && it.IsPR && kind == KindPR && target == "1.1.0" && it.State == "open")
 	}
 	if !demoPR {
 		t.Errorf("demo: no draft PR by the lane next to the forged issue: %+v", items(t, f, "core/skills/demo"))
 	}
-	if !toolIssue {
+	if !toolPR {
 		t.Errorf("mytool: the forged closed item silenced the release: %+v", items(t, f, "mytool"))
 	}
 }
@@ -648,6 +672,158 @@ func TestRun_botLoginIgnoresCase(t *testing.T) {
 	for _, key := range []string{"core/skills/demo", toolFile, ciFile} {
 		only(t, f, key)
 	}
+}
+
+var toolReleasesTo12 = releaseStub{"o/mytool": append([]forge.Release{{Tag: "v1.2.0", Name: "1.2"}}, toolReleases["o/mytool"]...)}
+
+// toolRepo is newLaneRepo with the mytool pin behind by 1.1.0.
+func toolRepo(t *testing.T) *laneRepo {
+	t.Helper()
+	r := newLaneRepo(t)
+	withToolPin(t, r)
+	return r
+}
+
+// Fails when the title of an open tool PR does not follow a newer target (an Update replaced only
+// the body), when its body does not follow, or when the new target opens a second PR.
+func TestToolTitleFollowsTarget(t *testing.T) {
+	r := toolRepo(t)
+	srv, f := newFake(t)
+	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleases)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	pr, _, _ := only(t, f, "mytool")
+	if title := issueTitle(t, srv, pr.Number); title != "pins: mytool 1.0.0 naar 1.1.0" {
+		t.Fatalf("title %q after the first run", title)
+	}
+	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleasesTo12)); err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	got, kind, target := only(t, f, "mytool")
+	if !got.IsPR || got.State != "open" || kind != KindPR || target != "1.2.0" || got.Number != pr.Number {
+		t.Fatalf("after the second run: %+v kind %s target %s, want the same PR on 1.2.0", got, kind, target)
+	}
+	if title := issueTitle(t, srv, pr.Number); title != "pins: mytool 1.0.0 naar 1.2.0" {
+		t.Errorf("title %q, want it to follow the target 1.2.0", title)
+	}
+	if !strings.Contains(got.Body, "v1.2.0") {
+		t.Errorf("body not updated: %q", got.Body)
+	}
+}
+
+// Fails when an open behind issue of a tool pin stays open next to the new PR, or when its closing
+// comment does not name that PR.
+func TestToolBehindIssueClosedByPR(t *testing.T) {
+	r := toolRepo(t)
+	srv, f := newFake(t)
+	old, err := f.CreateIssue(context.Background(), forge.NewIssue{Title: "pins: mytool 1.0.0 staat achter upstream",
+		Body: Marker("mytool", KindBehind, "1.1.0") + "\n\nachter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleases)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var open []forge.Item
+	for _, it := range items(t, f, "mytool") {
+		if it.State == "open" {
+			open = append(open, it)
+		}
+	}
+	if len(open) != 1 || !open[0].IsPR {
+		t.Fatalf("open items %+v, want exactly the PR", open)
+	}
+	if srv.Issues[old.Number]["state"] != "closed" {
+		t.Fatalf("behind issue #%d not closed: %v", old.Number, srv.Issues[old.Number]["state"])
+	}
+	comments := srv.IssueComments(old.Number)
+	if len(comments) == 0 || !strings.Contains(fmt.Sprint(comments[len(comments)-1]["body"]), fmt.Sprintf("#%d", open[0].Number)) {
+		t.Errorf("closing comment %v does not name PR #%d", comments, open[0].Number)
+	}
+}
+
+// Fails when a PR a human closed for 1.1.0 is opened again for 1.1.0, or when that mute also
+// silences a later target 1.2.0.
+func TestToolHumanClosedPRMutesTarget(t *testing.T) {
+	r := toolRepo(t)
+	_, f := newFake(t)
+	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleases)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	pr, _, _ := only(t, f, "mytool")
+	if err := f.ClosePR(context.Background(), pr.Number, "niet nu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleases)); err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	if got := items(t, f, "mytool"); len(got) != 1 || got[0].State != "closed" {
+		t.Fatalf("after a human close: %+v, want only the closed PR", got)
+	}
+	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleasesTo12)); err != nil {
+		t.Fatalf("third Run: %v", err)
+	}
+	var open []string
+	for _, it := range items(t, f, "mytool") {
+		if it.State == "open" {
+			_, _, tg, _ := ParseMarker(it.Body)
+			open = append(open, tg)
+		}
+	}
+	if len(open) != 1 || open[0] != "1.2.0" {
+		t.Fatalf("after a newer release: open targets %v, want [1.2.0]", open)
+	}
+}
+
+// Fails when the lane force-pushes over a commit a person added to pins/mytool, patches that PR
+// (title or body) or ends the run red for it.
+func TestToolPRWithForeignCommitIsLeftAlone(t *testing.T) {
+	r := toolRepo(t)
+	srv, f := newFake(t)
+	if err := Run(context.Background(), runEnv(r.root, r.up, f, toolReleases)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	pr, _, _ := only(t, f, "mytool")
+	title := issueTitle(t, srv, pr.Number)
+	work := t.TempDir()
+	gitT(t, work, "clone", "-q", "--branch", "pins/mytool", r.origin, ".")
+	writeT(t, work, "review.txt", "naar aanleiding van de review\n")
+	gitT(t, work, "add", "review.txt")
+	gitT(t, work, "commit", "-qm", "review fix")
+	gitT(t, work, "push", "-q", "origin", "HEAD:refs/heads/pins/mytool")
+	tip := gitT(t, r.origin, "rev-parse", "refs/heads/pins/mytool")
+	before := writesTo(srv, pr.Number)
+
+	var log bytes.Buffer
+	env := runEnv(r.root, r.up, f, toolReleasesTo12) // a newer target: Decide asks for an update
+	env.Log = &log
+	if err := Run(context.Background(), env); err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	if got := gitT(t, r.origin, "rev-parse", "refs/heads/pins/mytool"); got != tip {
+		t.Errorf("the lane overwrote the foreign commit: %s -> %s", tip, got)
+	}
+	if n := writesTo(srv, pr.Number) - before; n != 0 {
+		t.Errorf("the PR was touched %d times although its branch was left alone", n)
+	}
+	got, _, target := only(t, f, "mytool")
+	if target != "1.1.0" || got.Body != pr.Body || issueTitle(t, srv, pr.Number) != title {
+		t.Errorf("PR changed: target %s, title %q", target, issueTitle(t, srv, pr.Number))
+	}
+	if !strings.Contains(log.String(), fmt.Sprintf("mytool: pr, #%d left alone", pr.Number)) {
+		t.Errorf("log does not name the PR: %q", log.String())
+	}
+}
+
+// writesTo counts the writes (anything but a GET) the fake recorded on issue or pull number n.
+func writesTo(srv *forgetest.Server, n int) int {
+	var c int
+	for _, p := range srv.Posts {
+		if strings.HasSuffix(p.Path, fmt.Sprintf("/issues/%d", n)) || strings.HasSuffix(p.Path, fmt.Sprintf("/pulls/%d", n)) {
+			c++
+		}
+	}
+	return c
 }
 
 // onlyPosts are the POST requests the fake recorded; its Posts also hold PATCH and DELETE.
