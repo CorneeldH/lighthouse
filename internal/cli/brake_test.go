@@ -207,8 +207,12 @@ func TestReadHostFactsUsageNotMeasured(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.Meter.RunUsage = func(context.Context, string) ([]byte, error) { return nil, errors.New("claude is down") }
-	if f := facts(t, env, openStore(t, dbPath)); f.Brake.UsageMeasured {
+	f := facts(t, env, openStore(t, dbPath))
+	if f.Brake.UsageMeasured {
 		t.Error("UsageMeasured = true without a cache")
+	}
+	if !strings.HasSuffix(f.Brake.UsageError, ": claude /usage: claude is down") {
+		t.Errorf("UsageError = %q, want suffix %q", f.Brake.UsageError, ": claude /usage: claude is down")
 	}
 }
 
@@ -318,5 +322,27 @@ func TestReadHostFactsNodeMarkersReadComplete(t *testing.T) {
 	f, err := readHostFacts(context.Background(), env, db, nodeConfig(t, hub), io.Discard)
 	if err != nil || f.MarkersIncomplete {
 		t.Errorf("readHostFacts = MarkersIncomplete %v, %v; want false, nil", f.MarkersIncomplete, err)
+	}
+}
+
+// NodeFaults carries, per node whose markers did not read, the one-line error that the errOut
+// line shows, and nothing for the node that read.
+func TestReadHostFactsNodeFaults(t *testing.T) {
+	env, dbPath := tickFixture(t)
+	db := openStore(t, dbPath)
+	hub := newFleetHub(t, randomNode(), randomNode())
+	one, two := hub.ids[0], hub.ids[1]
+	hub.nodes[one].set(func(n *hubNode) { n.markersStatus = http.StatusInternalServerError })
+	var errOut bytes.Buffer
+	f, err := readHostFacts(context.Background(), env, db, nodeConfig(t, hub), &errOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason, ok := f.NodeFaults[one]
+	if _, other := f.NodeFaults[two]; !ok || reason == "" || other || len(f.NodeFaults) != 1 {
+		t.Fatalf("NodeFaults = %v, want only node %s with a reason", f.NodeFaults, one)
+	}
+	if want := "lighthouse: markers of node n0: " + reason + "\n"; errOut.String() != want {
+		t.Errorf("errOut = %q, want %q: the fault reason is the one-line error", errOut.String(), want)
 	}
 }

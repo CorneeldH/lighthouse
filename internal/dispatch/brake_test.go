@@ -306,3 +306,22 @@ func TestBrakeSetsBrakedOnPushRecover(t *testing.T) {
 		t.Errorf("a paused push stays dropped, got %+v", got)
 	}
 }
+
+func TestUsageClosedNamesError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		b    Brake
+		want string
+	}{
+		{"error named", Brake{UsageError: "since 16:05: no session window in /usage output"},
+			"usage: not measured (since 16:05: no session window in /usage output)"},
+		{"no error known", Brake{}, "usage: not measured"},
+		{"measured ignores error", Brake{UsageMeasured: true, UsageError: "x", HaltPctSession: 90, HaltPctWeek: 95}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.b.UsageClosed(); got != tc.want {
+				t.Errorf("UsageClosed() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

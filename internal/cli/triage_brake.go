@@ -26,9 +26,7 @@ func (b usageBrake) Check() (reason string, open bool) {
 		return "paused until " + until.Format(time.RFC3339), false
 	}
 	br := dispatch.Brake{HaltPctSession: b.Meter.Config.HaltPctSession, HaltPctWeek: b.Meter.Config.HaltPctWeek}
-	if state, ok := b.Meter.Measure(); ok {
-		br.UsageMeasured, br.SessionPct, br.WeekPct = true, state.Session.Pct, state.Week.Pct
-	}
+	measureUsage(b.Meter, &br)
 	if reason := br.UsageClosed(); reason != "" {
 		return reason, false
 	}

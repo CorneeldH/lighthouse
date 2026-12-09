@@ -31,6 +31,8 @@ type hostFacts struct {
 	// MarkerNode is the node_id each marker read from a node came from, per session; a marker of
 	// this host is not in it. A resume or drop_marker removes the marker there.
 	MarkerNode map[string]string
+	// NodeFaults is the one-line read error per node_id whose markers were not readable this tick.
+	NodeFaults map[string]string
 }
 
 // meter is env.Meter, or a meter on the default cache directory and the [usage] table of host.toml.
@@ -92,9 +94,7 @@ func readHostFacts(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.
 		MinMemAvailableGB: cfg.MinMemAvailableGB, ReservePerRunGB: cfg.ReservePerRunGB,
 		Slots: cfg.Slots, MaxSoftware: cfg.MaxSoftware,
 	}
-	if state, ok := meter.Measure(); ok {
-		b.UsageMeasured, b.SessionPct, b.WeekPct = true, state.Session.Pct, state.Week.Pct
-	}
+	measureUsage(meter, &b)
 	if gib, err := meminfo.AvailableGiB(env.memInfo()); err == nil {
 		b.MemAvailableGiB = &gib
 	}
@@ -113,12 +113,7 @@ func readHostFacts(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.
 	}
 	onNodes, from, unread := env.nodeMarkers(ctx)
 	f.MarkersIncomplete = len(unread) > 0
-	for _, id := range slices.Sorted(maps.Keys(unread)) {
-		n := b.Nodes[id]
-		n.Unmeasured = true
-		b.Nodes[id] = n
-		_, _ = fmt.Fprintf(errOut, "lighthouse: markers of node %s: %s\n", n.Name, oneLine(unread[id]))
-	}
+	f.NodeFaults = markUnmeasured(b.Nodes, unread, errOut)
 	markers, parked, err := controllerMarkers(ctx, db, append(all, onNodes...))
 	if err != nil {
 		return hostFacts{}, err
@@ -133,6 +128,20 @@ func readHostFacts(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.
 	return f, nil
 }
 
+// markUnmeasured marks each node in unread as Unmeasured, says so on errOut and returns the
+// one-line error per node_id.
+func markUnmeasured(nodes map[string]dispatch.NodeSlots, unread map[string]error, errOut io.Writer) map[string]string {
+	faults := map[string]string{}
+	for _, id := range slices.Sorted(maps.Keys(unread)) {
+		n := nodes[id]
+		n.Unmeasured = true
+		nodes[id] = n
+		faults[id] = oneLine(unread[id])
+		_, _ = fmt.Fprintf(errOut, "lighthouse: markers of node %s: %s\n", n.Name, faults[id])
+	}
+	return faults
+}
+
 // nodeSlots lists the nodes of host.toml by node_id; nil without nodes.
 func nodeSlots(cfg hostconfig.Dispatch) map[string]dispatch.NodeSlots {
 	if len(cfg.Nodes) == 0 {
@@ -141,6 +150,15 @@ func nodeSlots(cfg hostconfig.Dispatch) map[string]dispatch.NodeSlots {
 	out := make(map[string]dispatch.NodeSlots, len(cfg.Nodes))
 	for name, n := range cfg.Nodes {
 		out[n.NodeID] = dispatch.NodeSlots{Name: name, Slots: n.Slots}
+	}
+	return out
+}
+
+// nodeNames maps the node_id of each node in host.toml to its name; empty without nodes.
+func nodeNames(cfg hostconfig.Dispatch) map[string]string {
+	out := make(map[string]string, len(cfg.Nodes))
+	for name, n := range cfg.Nodes {
+		out[n.NodeID] = name
 	}
 	return out
 }
@@ -168,4 +186,20 @@ func controllerMarkers(ctx context.Context, db *sql.DB, all []park.Marker) (mark
 		}
 	}
 	return markers, parked, nil
+}
+
+// measureUsage measures the usage into b. When the measurement fails and a failure is on record,
+// b.UsageError carries its description.
+func measureUsage(m usage.Meter, b *dispatch.Brake) {
+	if state, ok := m.Measure(); ok {
+		b.UsageMeasured, b.SessionPct, b.WeekPct = true, state.Session.Pct, state.Week.Pct
+		return
+	}
+	if f, ok := m.Failure(); ok {
+		loc := m.Loc
+		if loc == nil {
+			loc = time.Local
+		}
+		b.UsageError = f.Describe(m.Now(), loc)
+	}
 }

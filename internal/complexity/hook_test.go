@@ -14,7 +14,7 @@ import (
 const fakeLighthouse = `#!/bin/sh
 case "$1" in
   usage) exit 0 ;;
-  turn-roots) cat >/dev/null; printf 'touched\t%s\n' "$FAKE_ROOT" ;;
+  turn-roots) cat >/dev/null; printf '%s\n' "$@" >"$FAKE_ARGS"; printf 'touched\t%s\n' "$FAKE_ROOT" ;;
   complexity) printf '%s' "$FAKE_OUT"; exit "$FAKE_RC" ;;
   *) exit 9 ;;
 esac
@@ -23,6 +23,14 @@ esac
 // runGate runs pack/<hook>/hooks/<hook>-complexity-gate.sh with a fake lighthouse whose check
 // prints out and exits rc.
 func runGate(t *testing.T, hook, out, rc string) (stdout, stderr string, code int) {
+	t.Helper()
+	stdout, stderr, code, _ = runGateArgs(t, hook, out, rc)
+	return stdout, stderr, code
+}
+
+// runGateArgs is runGate that also returns the argv the gate gave `lighthouse turn-roots`, one
+// argument per line.
+func runGateArgs(t *testing.T, hook, out, rc string) (stdout, stderr string, code int, turnRootsArgs string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake lighthouse is an sh script; Git Bash measures the real hooks in windows-measure")
@@ -39,19 +47,35 @@ func runGate(t *testing.T, hook, out, rc string) (stdout, stderr string, code in
 	root := t.TempDir()
 	cmd := exec.Command("bash", filepath.Join("..", "..", "pack", hook, "hooks", hook+"-complexity-gate.sh"))
 	cmd.Stdin = strings.NewReader(`{"hook_event_name":"Stop","stop_hook_active":false}`)
-	cmd.Env = append(os.Environ(),
+	argsFile := filepath.Join(bin, "turn-roots.args")
+	cmd.Env = append(os.Environ(), "FAKE_ARGS="+argsFile,
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"LIGHTHOUSE_REPO_ROOT="+root, "FAKE_ROOT="+root, "FAKE_OUT="+out, "FAKE_RC="+rc)
 	var o, e strings.Builder
 	cmd.Stdout, cmd.Stderr = &o, &e
 	err := cmd.Run()
+	args, _ := os.ReadFile(argsFile)
 	if ee, ok := err.(*exec.ExitError); ok {
-		return o.String(), e.String(), ee.ExitCode()
+		return o.String(), e.String(), ee.ExitCode(), string(args)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return o.String(), e.String(), 0
+	return o.String(), e.String(), 0, string(args)
+}
+
+// TestComplexityHookMeasuresBaselineOnlyTurn: a turn that only wrote complexity-baseline.toml
+// must count as touching the checkout, so both gates pass that file name to turn-roots as a
+// --match. Fails without complexity-baseline.toml in PATTERNS of the gate.
+func TestComplexityHookMeasuresBaselineOnlyTurn(t *testing.T) {
+	for _, hook := range []string{"go", "node"} {
+		t.Run(hook, func(t *testing.T) {
+			_, _, _, args := runGateArgs(t, hook, "", "0")
+			if !strings.Contains(args, "--match\ncomplexity-baseline.toml\n") {
+				t.Errorf("turn-roots argv lacks --match complexity-baseline.toml:\n%s", args)
+			}
+		})
+	}
 }
 
 // TestGateExitZeroHintIsShown: a green check with output (no baseline yet, a counter that

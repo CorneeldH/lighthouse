@@ -39,6 +39,13 @@ type Server struct {
 	// Free makes the server a GitLab Free plan: a blocking link is refused with 403 on write and
 	// left out of the links on read.
 	Free bool
+	// Visibility is the "visibility" GET /projects/{project} answers; "" leaves the key out.
+	Visibility string
+	// FailIssueCreate, when not 0, is the status POST .../issues answers instead of creating.
+	FailIssueCreate int
+	// DropConfidential makes POST .../issues create an ordinary issue whatever "confidential"
+	// says, and leave the key out of the answer.
+	DropConfidential bool
 
 	t      reporter
 	srv    *httptest.Server
@@ -100,6 +107,7 @@ func newServer(t reporter) *Server {
 	p := "/projects/{project}"
 	s.route(mux, "GET /user", s.user)
 	s.route(mux, "GET /users", s.userByName)
+	s.route(mux, "GET "+p, s.project(s.getProject))
 	s.route(mux, "GET "+p+"/members/all/{uid}", s.project(s.member))
 	s.route(mux, "GET "+p+"/issues", s.project(s.listIssues))
 	s.route(mux, "GET "+p+"/issues/{iid}", s.project(s.issue))
@@ -913,4 +921,13 @@ func (s *Server) jobTrace(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain")
 	_, _ = io.WriteString(w, log)
+}
+
+// getProject answers the project with its visibility, when Visibility is set.
+func (s *Server) getProject(w http.ResponseWriter, _ *http.Request) {
+	out := map[string]any{"path_with_namespace": s.Project}
+	if s.Visibility != "" {
+		out["visibility"] = s.Visibility
+	}
+	writeJSON(w, http.StatusOK, out)
 }

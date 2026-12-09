@@ -12,7 +12,7 @@ import (
 )
 
 // Tests of `pwsh -File` as the test command, with the real bash and the real executor. They run
-// on windows-latest (windows-measure.yml, `go test ./...`), where pwsh is installed.
+// on windows-latest (windows-measure.yml, `ci/platform-tests.sh`), where pwsh is installed.
 
 // pwshGate runs a pre row with the test command `pwsh -NoProfile -File <script>`, where the
 // script has body.

@@ -4,7 +4,8 @@ De usage-gate bewaakt het Claude-venster in een lopende sessie. Hij leest alleen
 `lighthouse usage` (zie [usage-venster.md](usage-venster.md)), nooit de cache, en roept nooit
 `claude` aan. Met een alarm waarschuwt hij bij een prompt, onderbreekt hij een taak die midden in
 een vol venster doorloopt en dwingt hij bij `Stop` een afronding af. De drempels staan in
-`host.toml` en gelden in de meter; de hook kent er zelf geen.
+`host.toml` en gelden in de meter; de hook kent er zelf geen. Faalt de meting, dan komt er geen nieuw alarm en ziet de gate niets; de fout
+staat in `usage-window.failure.json` (zie [usage-venster.md](usage-venster.md)).
 
 `lighthouse hook usage-gate`, aangeroepen als `run.sh usage-gate <stand>`, is de enige geregistreerde hook. Hij eindigt altijd met exitcode 0
 en zet hooguit één JSON-object op stdout. Een fout geeft geen blokkade en geen rode hook, alleen

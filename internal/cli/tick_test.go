@@ -243,8 +243,8 @@ func TestTickNoRepos(t *testing.T) {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v != 22 {
-		t.Errorf("user_version = %d, want 22", v)
+	if v != 23 {
+		t.Errorf("user_version = %d, want 23", v)
 	}
 }
 

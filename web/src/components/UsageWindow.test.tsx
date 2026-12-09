@@ -38,6 +38,23 @@ describe('UsageWindow', () => {
     expect(screen.getAllByRole('progressbar')).toHaveLength(1)
   })
 
+  it('shows the reason of a stale window', () => {
+    render(
+      <UsageWindow
+        label="Claude session"
+        window={win({
+          state: 'stale',
+          pct: 80,
+          age_s: 3600,
+          reason: 'since 16:05: no session window in /usage output',
+        })}
+        now={now}
+      />,
+    )
+    expect(screen.getByText('since 16:05: no session window in /usage output')).toBeTruthy()
+    expect(screen.getByText('stale · 1 h')).toBeTruthy()
+  })
+
   it('shows a not-measurable window without a percentage', () => {
     const { container } = render(
       <UsageWindow

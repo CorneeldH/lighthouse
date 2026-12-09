@@ -5,7 +5,7 @@ boven de **harde grens** is rood. Het **aantal** functies boven de lage drempel 
 aantal heet de teller.
 
 ```
-lighthouse complexity check|show|tighten [--lang go|node]... [--require-tight]
+lighthouse complexity check|show|tighten|roots [--lang go|node]... [--require-tight]
 ```
 
 Alleen `check` kent `--require-tight`; `show` en `tighten` weigeren de vlag.
@@ -70,6 +70,11 @@ Een as die niet te meten is, heet `<taal> <sleutel> not measurable`.
 print het `go.cognitive_over_15 lowered from 5 to 3`. Staat een teller boven de baseline, dan is het
 resultaat rood en schrijft `tighten` niets. Is een actieve taal niet volledig meetbaar, dan blijft
 het bestand zoals het is.
+
+Zonder `complexity-baseline.toml` schrijft `tighten` niets: het geeft `COULD NOT CHECK — no
+complexity-baseline.toml: run lighthouse complexity tighten --init` en exit `3`. Een repo zonder
+`.lighthouse/manifest.toml` heeft zonder `--lang` geen taal om te meten: `check`, `show` en `tighten` printen dan
+`complexity: no .lighthouse/manifest.toml: no language to check` en geven exit `0`.
 
 `tighten --init` is bedoeld voor de eerste keer. Het schrijft de gemeten aantallen van de actieve
 talen in de baseline en print `wrote complexity-baseline.toml`. Het overschrijft de secties van die
@@ -156,7 +161,12 @@ commando leest alleen de twee genoemde regels uit de JSON.
 Een Node-root die niet te meten is, geeft nooit een stil groen:
 
 - Geen `node_modules/eslint`: `COULD NOT CHECK`, met de hint `npm ci`.
-- Een bestand dat eslint niet kan parseren (een fatale melding): `COULD NOT CHECK`.
+- `npx` niet op PATH: `COULD NOT CHECK`, met de reden `npx is not on PATH, needed for the Node
+  root <root>; install Node.js`, en exit `3`. Die reden verschijnt zodra `node_modules/eslint`
+  bestaat: de controle op eslint draait eerst. Dus ook geen stil groen.
+- Een bestand dat eslint niet kan parseren (een fatale melding): `COULD NOT CHECK`, exit `3`. Elk
+  zo'n bestand krijgt een eigen regel op stderr, `<bestand>:<regel>: eslint could not check this
+  file: <melding van eslint>`.
 - `eslint-plugin-sonarjs` niet exact gepind in `package.json`: de cyclomatische as meet door, de
   cognitieve as is `COULD NOT CHECK`.
 
@@ -182,8 +192,9 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
 
 - Een hook meet alleen een checkout waarin de beurt een pad van zijn taal raakte: voor `go` een
   `.go`-bestand of `go.mod`, voor `node` een JavaScript- of TypeScript-bestand, `package.json` of een
-  `eslint.config.*`. Die checkout meet hij helemaal, voor `node` elke Node-root erin: de teller telt
-  over de hele repo.
+  `eslint.config.*`; voor allebei ook `complexity-baseline.toml`, zodat een beurt die alleen de
+  baseline wijzigt de hook triggert. Die checkout meet hij helemaal, voor `node` elke Node-root
+  erin: de teller telt over de hele repo.
 - Een bevinding (`hard-cyclomatic`, `hard-cognitive` of `counter-rise`) blokkeert met exit 2 en gaat
   terug naar het model.
 - Is de meting groen maar heeft ze iets te melden, zoals `no baseline for <taal>: run lighthouse
@@ -197,18 +208,22 @@ einde van een beurt, zodat de sessie een te complexe functie nog met de context 
 
 ## De CI-stap voor een adopter
 
-Draai het commando in CI, zodat een rode meting de PR blokkeert:
+`lighthouse init` installeert de CI-stap als workflow: `lighthouse-go-complexity.yml` met het pack `go` en
+`lighthouse-node-complexity.yml` met het pack `node`. Een rode meting (exit `1`) en `COULD NOT CHECK` (exit `3`) blokkeren dan de PR; een
+losse `- run:`-stap is niet meer nodig.
 
-```yaml
-- run: lighthouse complexity check --require-tight
-```
+- Beide workflows halen de lighthouse-versie van `.lighthouse/manifest.toml`.
+- De Node-workflow draait `npm ci` in elke root die `lighthouse complexity roots --lang node` noemt, en eist
+  daar een `package-lock.json`. Node draait op `lts/*`. Een adopter met een eigen
+  Node-eis kan dat in de geïnstalleerde kopie niet aanpassen, want `init` overschrijft die.
+- Op GitLab installeert init geen workflows; daar zet de adopter de CI-job zelf op: de lighthouse-binary
+  installeren, voor Node `npm ci` draaien in elke Node-root, en dan `lighthouse complexity check --lang go|node`.
 
-Draai de stap op `pull_request`, niet op een push naar `main`. Verlagen twee PR's allebei de teller,
+Een adopter die ook een strakke baseline wil, voegt `--require-tight` toe aan de check (zie hieronder); dat vraagt een eigen
+aanpassing van de job, want de geïnstalleerde workflows draaien `lighthouse complexity check --lang go|node` zonder die vlag.
+Draai zo'n stap op `pull_request`, niet op een push naar `main`. Verlagen twee PR's allebei de teller,
 dan blijft de baseline te hoog na de tweede merge. De volgende PR is dan rood; draai
 `lighthouse complexity tighten` en commit het bestand om het op te lossen.
-
-Het binary moet in de job geïnstalleerd zijn. Heeft de repo een Node-pack, dan draait `npm ci`
-eerst, anders is de uitkomst `COULD NOT CHECK` en dus exit `3`.
 
 ## Beginnen met schuld
 

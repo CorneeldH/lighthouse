@@ -2,12 +2,14 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/complexity"
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/gate"
+	"github.com/CorneeldH/lighthouse/internal/importcheck"
 )
 
 // complexityTune lets a test replace the measurement and the process environment of
@@ -24,7 +26,7 @@ func complexityUnchecked(cmd *cobra.Command, err error) error {
 // complexity. Every failure to check, flag errors included, is exit 3, never cobra's 1.
 func newComplexityCommand() *cobra.Command {
 	parent := &cobra.Command{
-		Use:   "complexity check|show|tighten",
+		Use:   "complexity check|show|tighten|roots",
 		Short: "Gate on function complexity against a hard limit and a counter baseline",
 		Args:  cobra.ArbitraryArgs,
 		// Without RunE cobra prints the help and returns 0: a silently green gate.
@@ -45,6 +47,7 @@ func newComplexityCommand() *cobra.Command {
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false, false),
 		newComplexitySub("tighten", "Lower the baseline to the measured counters; --init writes it from the measurement",
 			func(o complexity.Options, env complexity.Env, init bool) int { return complexity.Tighten(o, env, init) }, true, false),
+		newComplexityRootsCommand(),
 	)
 	return parent
 }
@@ -79,6 +82,45 @@ func newComplexitySub(name, short string, run func(complexity.Options, complexit
 	if hasTight {
 		c.Flags().BoolVar(&tightFlag, "require-tight", false, "fail when a counter dropped below its baseline: run tighten in the same PR")
 	}
+	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) })
+	return c
+}
+
+// newComplexityRootsCommand is `complexity roots --lang node`: the Node roots a workflow must
+// install before `complexity check`, one repo-relative directory per line. Go measures in-process
+// and needs no install step, so only node is accepted.
+func newComplexityRootsCommand() *cobra.Command {
+	var lang string // lighthouse: allow-language
+	c := &cobra.Command{
+		Use:   "roots --lang node",
+		Short: "Print the Node roots to install before the complexity check, one per line",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return complexityUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if lang != "node" {
+				return complexityUnchecked(cmd, fmt.Errorf("roots needs --lang node (got %q): go measures in-process and has no install step", lang))
+			}
+			root, err := config.RepoRoot()
+			if err != nil {
+				return complexityUnchecked(cmd, err)
+			}
+			projects, err := importcheck.Discover(root, "node")
+			if err != nil {
+				return complexityUnchecked(cmd, err)
+			}
+			var b strings.Builder
+			for _, p := range projects {
+				b.WriteString(p.Dir + "\n")
+			}
+			_, _ = fmt.Fprint(cmd.OutOrStdout(), b.String())
+			return nil
+		},
+	}
+	c.Flags().StringVar(&lang, "lang", "", "language: node")
 	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return complexityUnchecked(cmd, err) })
 	return c
 }

@@ -104,6 +104,9 @@ S112   = 0
 [complexipy]
 cognitive_over_15 = 0
 
+[duplication]
+repeated_strings = 0
+
 [coverage]
 min_diff_pct = {min_diff_pct}
 min_total_pct = {min_total_pct}
@@ -578,3 +581,62 @@ def test_the_old_board_token_does_not_count(nightly_repo, monkeypatch, capsys):
     assert rc == 1
     assert "LIGHTHOUSE_BOARD_TOKEN is missing or empty" in capsys.readouterr().err
     assert not gh.calls_for("project item-add")
+
+
+class _DebtLookup:
+    def __init__(self, state: str) -> None:
+        self.state = state
+        self.calls: list[int] = []
+
+    def __call__(self, issue: int) -> str:
+        self.calls.append(issue)
+        return self.state
+
+
+def _write_debt_baseline(root: Path) -> None:
+    (root / "src" / "generated").mkdir(parents=True, exist_ok=True)
+    text = nightly_baseline_text().replace(
+        "min_total_pct = 0\n",
+        'min_total_pct = 0\nexclude = [{ path = "src/generated/", issue = 644 }]\n',
+    )
+    (root / "quality-baseline.toml").write_text(text, encoding="utf-8")
+
+
+def test_nightly_red_on_closed_debt_issue_but_still_processes_prs(
+    nightly_repo, capsys
+):
+    _write_debt_baseline(nightly_repo.root)
+    nightly_repo.commit({"src/a.py": "X = 0\nY = 1\n"}, subject="Voeg iets toe (#11)")
+    report_path = write_report(
+        nightly_repo.root, nightly_report(95.0, **{"src/a.py": _lines([2], [])})
+    )
+    rc = ratchet.cmd_nightly(
+        nightly_repo.root,
+        str(report_path),
+        nightly_repo.initial_sha,
+        None,
+        False,
+        gh=_FakeGh(),
+        lookup=_DebtLookup("closed"),
+    )
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "points to #644, which is closed" in captured.err
+    assert "#11" in captured.out
+
+
+def test_nightly_green_with_open_debt_issue(nightly_repo):
+    _write_debt_baseline(nightly_repo.root)
+    report_path = write_report(nightly_repo.root, nightly_report(95.0))
+    lookup = _DebtLookup("open")
+    rc = ratchet.cmd_nightly(
+        nightly_repo.root,
+        str(report_path),
+        nightly_repo.initial_sha,
+        None,
+        False,
+        gh=_FakeGh(),
+        lookup=lookup,
+    )
+    assert rc == 0
+    assert lookup.calls == [644]
