@@ -114,8 +114,8 @@ func TestGateExitZeroSilentIsSilent(t *testing.T) {
 // TestGateFindingBlocksWithHint: a finding blocks with the hint of the hook's own language.
 func TestGateFindingBlocksWithHint(t *testing.T) {
 	cases := map[string]string{
-		"go":   "Reduce the function: deepen it (see the go-standard skill), do not add //nolint or eslint-disable — they have no effect.",
-		"node": "Reduce the function: deepen it, do not split it into shallow pieces, and do not add //nolint or eslint-disable — they have no effect.",
+		"go":   "Reduce the function: deepen it (see the go-standard skill) or replace a repeated literal with a constant, do not add //nolint or eslint-disable — they have no effect.",
+		"node": "Reduce the function: deepen it, do not split it into shallow pieces, replace a repeated literal with a constant, and do not add //nolint or eslint-disable — they have no effect.",
 	}
 	for hook, hint := range cases {
 		_, stderr, code := runGate(t, hook, "a:3: hard-cyclomatic F — cyclomatic 22 > 20\n", "1")
