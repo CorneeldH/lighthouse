@@ -696,9 +696,11 @@ func TestTightenWritesMissingRepeatedKey(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, file %q; want 0, the set line and %q at the end", code, out, got, want)
 	}
 
-	// An existing 7 is only lowered, never raised.
-	root = rootWith(t, repeatedBaseline)
-	code, out, _ = judge(t, root, goOnly([]Score{repScore("a.go", 1, `"x"`, 8)}), tighten(false))
+}
+
+func TestTightenRepeatedOnlyLowers(t *testing.T) {
+	root := rootWith(t, repeatedBaseline)
+	code, out, _ := judge(t, root, goOnly([]Score{repScore("a.go", 1, `"x"`, 8)}), tighten(false))
 	if got := readBaseline(t, root); code != 1 || got != repeatedBaseline || !strings.Contains(out, "counter-rise go.repeated_strings") {
 		t.Errorf("rise: exit %d, stdout %q, file %q; want 1 and the file untouched", code, out, got)
 	}
@@ -752,5 +754,17 @@ func TestRunRequireTightRepeatedStrings(t *testing.T) {
 	o.RequireTight = true
 	if code, _, _ := judge(t, rootWith(t, repeatedBaseline), o, Run); code != 1 {
 		t.Errorf("drop with --require-tight: exit %d, want 1", code)
+	}
+}
+
+// TestRepeatedHintSuppressedWhenAxisUnchecked fails when the hint is printed for a language whose
+// repeated-strings axis could not be measured: then COULD NOT CHECK speaks and exit stays 3.
+func TestRepeatedHintSuppressedWhenAxisUnchecked(t *testing.T) {
+	u := UncheckedError{Lang: LangGo, Axis: RepeatedStrings, Reason: "boom"}
+	for name, f := range map[string]func(Options, Env) int{"run": Run, "show": Show} {
+		code, out, errb := judge(t, rootWith(t, zeroBaselineNoRepeated), goOnly(nil, u), f)
+		if code != 3 || strings.Contains(out, "repeated_strings: run lighthouse") || !strings.Contains(errb, "COULD NOT CHECK") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want 3 without the hint", name, code, out, errb)
+		}
 	}
 }

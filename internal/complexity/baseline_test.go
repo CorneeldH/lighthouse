@@ -234,6 +234,10 @@ func TestLoadBaselineRepeatedStringsOptional(t *testing.T) {
 	if err != nil || c.RepeatedStrings != 7 || !c.HasRepeatedStrings || b.Lines["go.repeated_strings"] != 4 {
 		t.Errorf("with key: err=%v counts=%+v line=%d; want 7, true, line 4", err, c, b.Lines["go.repeated_strings"])
 	}
+}
+
+func TestLoadBaselineRepeatedStringsInvalid(t *testing.T) {
+	const head = "[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\n"
 	for content, want := range map[string]string{
 		head + "repeated_strings = -1\n":                                                "go.repeated_strings is negative",
 		head + "repeated_strings = \"x\"\n":                                             "go.repeated_strings is not an integer",
@@ -245,7 +249,7 @@ func TestLoadBaselineRepeatedStringsOptional(t *testing.T) {
 		}
 	}
 	// An inline table has no line of its own for repeated_strings: refused like the other keys.
-	_, ok, err = loadFrom(t, "go = { cyclomatic_over_10 = 1, cognitive_over_15 = 2, repeated_strings = 3 }\n")
+	_, ok, err := loadFrom(t, "go = { cyclomatic_over_10 = 1, cognitive_over_15 = 2, repeated_strings = 3 }\n")
 	if ok || err == nil {
 		t.Errorf("inline table with repeated_strings: ok=%v err=%v; want an error", ok, err)
 	}

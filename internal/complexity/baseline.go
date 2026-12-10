@@ -122,15 +122,14 @@ func parseSection(lang Lang, table any) (Counts, error) { // lighthouse: allow-l
 			return Counts{}, baselineError("unknown key %s.%s", lang, k)
 		}
 	}
-	cyclo, err := intKey(lang, keys, keyCyclomatic)
-	if err != nil {
+	var counts Counts
+	var err error
+	if counts.CyclomaticOver10, err = intKey(lang, keys, keyCyclomatic); err != nil {
 		return Counts{}, err
 	}
-	cogn, err := intKey(lang, keys, keyCognitive)
-	if err != nil {
+	if counts.CognitiveOver15, err = intKey(lang, keys, keyCognitive); err != nil {
 		return Counts{}, err
 	}
-	counts := Counts{CyclomaticOver10: cyclo, CognitiveOver15: cogn}
 	if _, present := keys[keyRepeated]; present {
 		if counts.RepeatedStrings, err = intKey(lang, keys, keyRepeated); err != nil {
 			return Counts{}, err

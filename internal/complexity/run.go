@@ -331,6 +331,27 @@ func baselineLine(b Baseline, l Lang, a Axis) int { // lighthouse: allow-languag
 	return 1
 }
 
+// showLine is the line of show for one axis of lang.
+func (s session) showLine(l Lang, a Axis, measured, base Counts, hasBase bool) string { // lighthouse: allow-language
+	switch {
+	case s.notMeasured(l, a):
+		return fmt.Sprintf("%s %s not measurable", l, counterKey(a))
+	case hasBase && base.has(a):
+		return fmt.Sprintf("%s %s = %d (baseline %d)", l, counterKey(a), measured.get(a), base.get(a))
+	case hasBase:
+		return fmt.Sprintf("%s %s = %d (no baseline)", l, counterKey(a), measured.get(a))
+	}
+	return fmt.Sprintf("%s %s = %d", l, counterKey(a), measured.get(a))
+}
+
+// hintMissingRepeated says that the section of lang lacks repeated_strings, unless that axis
+// is not measured: COULD NOT CHECK speaks for it then.
+func (s session) hintMissingRepeated(l Lang, base Counts) { // lighthouse: allow-language
+	if !base.HasRepeatedStrings && !s.notMeasured(l, RepeatedStrings) {
+		_, _ = fmt.Fprintf(s.env.Stdout, missingRepeatedHint, l)
+	}
+}
+
 // printRepeated writes the repeated strings of lang that fill the counter: per finding the file,
 // the first line, the quoted value and the number of occurrences, at most maxHard of them.
 func (s session) printRepeated(l Lang) { // lighthouse: allow-language
@@ -396,9 +417,7 @@ func (s session) counterHints(b Baseline) bool {
 			continue
 		}
 		measured := CountOver(s.scores, l)
-		if !base.HasRepeatedStrings && !s.notMeasured(l, RepeatedStrings) {
-			_, _ = fmt.Fprintf(s.env.Stdout, missingRepeatedHint, l)
-		}
+		s.hintMissingRepeated(l, base)
 		for _, a := range counterAxes {
 			if base.has(a) && !s.notMeasured(l, a) && measured.get(a) < base.get(a) {
 				dropped = true
@@ -450,18 +469,10 @@ func Show(o Options, env Env) int {
 		measured := CountOver(s.scores, l)
 		base, hasBase := b.Sections[l]
 		for _, a := range counterAxes {
-			line := fmt.Sprintf("%s %s = %d", l, counterKey(a), measured.get(a))
-			if s.notMeasured(l, a) {
-				line = fmt.Sprintf("%s %s not measurable", l, counterKey(a))
-			} else if hasBase && base.has(a) {
-				line += fmt.Sprintf(" (baseline %d)", base.get(a))
-			} else if hasBase {
-				line += " (no baseline)"
-			}
-			_, _ = fmt.Fprintln(s.env.Stdout, line)
+			_, _ = fmt.Fprintln(s.env.Stdout, s.showLine(l, a, measured, base, hasBase))
 		}
-		if hasBase && !base.HasRepeatedStrings && !s.notMeasured(l, RepeatedStrings) {
-			_, _ = fmt.Fprintf(s.env.Stdout, missingRepeatedHint, l)
+		if hasBase {
+			s.hintMissingRepeated(l, base)
 		}
 	}
 	printHard(s.env.Stdout, hardScores(s.scores))
@@ -537,6 +548,21 @@ func (s session) missingSections(b Baseline) bool {
 	return missing
 }
 
+// lowerAxis writes a missing value of axis a or lowers an existing one into base, never raises
+// it, and says whether base changed.
+func (s session) lowerAxis(l Lang, a Axis, base *Counts, measured Counts) bool { // lighthouse: allow-language
+	switch {
+	case !base.has(a):
+		_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s set to %d\n", l, counterKey(a), measured.get(a))
+	case measured.get(a) < base.get(a):
+		_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s lowered from %d to %d\n", l, counterKey(a), base.get(a), measured.get(a))
+	default:
+		return false
+	}
+	base.set(a, measured.get(a))
+	return true
+}
+
 // lowerBaseline checks every active language before it writes anything: a rise is red, and
 // only then the lowered values are written. Every active language has a section in b.
 func (s session) lowerBaseline(b Baseline) int {
@@ -547,15 +573,7 @@ func (s session) lowerBaseline(b Baseline) int {
 	for _, l := range s.langs {
 		base, measured := b.Sections[l], CountOver(s.scores, l)
 		for _, a := range counterAxes {
-			if !base.has(a) {
-				base.set(a, measured.get(a))
-				_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s set to %d\n", l, counterKey(a), measured.get(a))
-				lowered = true
-			} else if measured.get(a) < base.get(a) {
-				_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s lowered from %d to %d\n", l, counterKey(a), base.get(a), measured.get(a))
-				base.set(a, measured.get(a))
-				lowered = true
-			}
+			lowered = s.lowerAxis(l, a, &base, measured) || lowered
 		}
 		b.Sections[l] = base
 	}
