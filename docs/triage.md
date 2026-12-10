@@ -167,7 +167,7 @@ vervalt zodra de stop is weggevallen; dan is het issue weer kandidaat. Een marke
 stop vervalt nooit vanzelf.
 
 Ook `/lighthouse-start-issue` schrijft met `lighthouse route-mark` zo'n marker (zonder stop) zodra
-het een route uitvoert; triage slaat zo'n issue daarna over.
+het een route uitvoert; triage slaat zo'n issue daarna over (bij een marker van een vertrouwde auteur, zie hierboven).
 
 ## Corrigeren
 

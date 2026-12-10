@@ -108,15 +108,16 @@ func TestCandidateIgnoresUntrustedMarker(t *testing.T) {
 }
 
 // A route marker written by start-issue carries no stop, so it never lapses: triage leaves the
-// issue alone, also when a blocker has closed in the meantime.
+// issue alone, also with an open blocker and a needs label: a stop-less marker never lapses.
 func TestCandidateSkipsRouteMark(t *testing.T) {
 	tests := []struct {
 		name string
 		mod  func(*Facts)
 	}{
 		{"open milestone", func(*Facts) {}},
-		{"closed blocker, no labels", func(f *Facts) {
-			f.Blockers = []forge.Blocker{{Issue: 5, State: "CLOSED"}}
+		{"open blocker and needs label", func(f *Facts) {
+			f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
+			f.Labels = []string{"3-needs-mind"}
 		}},
 	}
 	for _, tt := range tests {

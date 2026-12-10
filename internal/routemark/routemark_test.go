@@ -149,3 +149,16 @@ func TestRunConfigError(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartWithAnotherRoute(t *testing.T) {
+	existing := marked("bot", Body(820, "4b", "nl"))
+	f := &fakeForge{comments: []protocol.Comment{existing}}
+	if _, code, _ := run(f, "820", "4c"); code != 0 || len(f.created) != 1 {
+		t.Fatalf("code=%d created=%d", code, len(f.created))
+	}
+	written := protocol.Comment{Author: "bot", Body: f.created[0], CreatedAt: "2026-12-10T11:00:00Z"}
+	got, ok := telemetry.RouteFromComments([]protocol.Comment{existing, written}, time.Time{})
+	if got != "4c" || !ok {
+		t.Errorf("route = %q, %v; want 4c", got, ok)
+	}
+}
