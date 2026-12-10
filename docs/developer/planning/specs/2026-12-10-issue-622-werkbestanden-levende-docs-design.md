@@ -28,8 +28,8 @@ merge zijn ze een momentopname. Die momentopname bewaart het issue, als comment.
    blijven werken. Afgewezen: de id van het issue-comment (bestaat pas na het posten) en een hash
    van de inhoud (verandert bij elke bewerking).
 3. **`write-pr` toetst de docs per geraakte area.** Een nieuw subcommando
-   `lighthouse architecture affected` leidt uit de diff de geraakte areas af, via `packages:` en
-   een nieuw veld `paths:` in de front matter van het area-doc. Elke geraakte area heeft zijn doc in
+   `lighthouse architecture affected` leidt uit de diff de geraakte areas af, via de bestaande
+   toewijzingen in de front matter van het area-doc (`packages:`, `skills:`, `paths:`). Elke geraakte area heeft zijn doc in
    de diff, of een reden waarom dat niet hoeft. Afgewezen: "de diff raakt iets onder `docs/`" (een
    changelog-fragment haalt dat al) en alleen het oordeel van de agent (uitgangspunt D).
 4. **De eenmalige verwerking gaat naar aparte issues.** #622 doet de regel, het gereedschap en de
@@ -48,7 +48,7 @@ Ook besloten in het gesprek:
   verantwoordelijkheid.
 - **De weigering van nieuwe bestanden onder `docs/developer/planning/` wacht op het slot-issue.**
   Zolang de map bestaat, weigert niets er een commit in. Nieuwe specs en plannen komen er vanzelf
-  niet meer, omdat de defaults verhuizen.
+  niet meer, omdat `init --upgrade` `paths.*` naar `.lighthouse/work/` zet.
 
 ## Doelen
 
@@ -81,7 +81,7 @@ Ook besloten in het gesprek:
 - **Een spec die alleen nog in een gitignored bestand staat.** Als de worktree weg is en het issue
   niets heeft, is het werk kwijt. Elke reviewronde en `write-pr` posten daarom.
 - **Een docs-check die stil groen is.** Een PR die alleen `pack/core/skills/…` wijzigt, moet een
-  area raken. Daarom `paths:` naast `packages:`.
+  area raken. Daarom telt `affected` `skills:` en `paths:` mee naast `packages:`.
 - **Een tweede opslag** naast het issue en `lighthouse.db` (No-Go van de milestone).
 - **Gebroken richtingsdocs in de tussentijd.** `direction check` blijft groen tijdens elke stap,
   ook als de map later weggaat.
@@ -105,13 +105,20 @@ Overwogen voor de docs-check: zie besluit 3.
 
 ### Werkbestanden
 
-- `.gitignore` krijgt `.lighthouse/work/`.
-- De defaults van `paths.specs` en `paths.plans` worden `.lighthouse/work/specs` en
-  `.lighthouse/work/plans`, in `internal/config` en `internal/repoconfig`. Een repo die ze in
-  `lighthouse.toml` expliciet zet, houdt zijn waarde. Lighthouse zelf zet ze niet.
-- `lighthouse init` schrijft de regel `.lighthouse/work/` in de `.gitignore` van een repo, net als
-  andere beheerde regels. Zonder die regel komt een werkbestand bij een `git add -A` toch in een
-  commit. *Aan de bouwer:* hoe `init` nu een `.gitignore`-regel beheert, en of dat al bestaat.
+- De defaults van `paths.specs` en `paths.plans` in de binary blijven
+  `docs/developer/planning/{specs,plans}`. Een repo stapt over doordat `lighthouse init --upgrade`
+  in één keer drie dingen schrijft: de regel `.lighthouse/work/` in `.gitignore`, de expliciete
+  waarden `paths.specs = ".lighthouse/work/specs"` en `paths.plans = ".lighthouse/work/plans"` in
+  `lighthouse.toml`, en de nieuwe skills. Een repo die niet geüpgraded is, houdt zo het oude
+  gedrag volledig, ook met een nieuwere binary. Een repo die `paths.*` al zelf zet, houdt zijn
+  waarde; `init` overschrijft die niet. *(eigen keuze na spec-review, r1-f6)*
+- Lighthouse zelf krijgt die drie wijzigingen via de dogfood-upgrade in deze PR.
+- *Aan de bouwer:* hoe `init` nu een `.gitignore`-regel beheert (`internal/initcmd/gitignore.go`)
+  en hoe het een sleutel in `lighthouse.toml` zet zonder de rest te raken.
+- **Werkbestand of gevolgd bestand beslist `git check-ignore`, niet de map.** Is het pad
+  genegeerd, dan is het een werkbestand: geen commit-eis, geen push, sums uit de bytes. Is het
+  gevolgd (de oude map, of een repo met een eigen gevolgde `paths.specs`), dan blijft het oude
+  gedrag, skills inbegrepen. *(eigen keuze na spec-review, r1-f7)*
 - Een gecommit bestand onder de oude defaults blijft leesbaar zolang het er staat: lezers in de
   worktree die een spec of plan zoeken (telemetry `findWrittenPlan`, `pr-open-points`) zoeken
   eerst onder `paths.*` en vallen terug op de oude map `docs/developer/planning/{specs,plans}` als
@@ -125,15 +132,27 @@ kopregel van het comment linkt naar het bestand op die commit.
 
 Nieuw:
 
-- Stap 2 en 3 vervallen voor een bestand onder `paths.specs` of `paths.plans`: geen commit-eis,
-  geen push.
+- Stap 2 en 3 vervallen voor een werkbestand (genegeerd volgens `git check-ignore`): geen
+  commit-eis, geen push.
 - `commit` wordt optioneel in de metadata. Zonder `commit` heeft de kopregel geen bloblink en noemt
   hij de bestandsnaam. Oude comments met `commit` blijven geldig.
-- Stap 5 (ongewijzigd) vergelijkt alleen nog de hash.
-- Nieuw subcommando `lighthouse post-artefact fetch <nr> --kind spec|plan`: zet de nieuwste
-  complete versie uit het issue terug als werkbestand onder `paths.*`, met de bestandsnaam uit de
-  metadata (`file`). Een bestaand bestand met een andere hash wordt niet overschreven: exit 1 met
-  een `artefact:`-regel. Dit is het herstelpad voor een nieuwe worktree.
+- Stap 5 vergelijkt alleen nog de hash; de controle `commitKnown` vervalt, voor elke versie.
+  *(eigen keuze na spec-review, r1-f13)*
+- Een binary van vóór deze wijziging parseert een comment zonder `commit` niet, telt die versie
+  dus niet mee, en post bij een eigen post een tweede "versie N". De minimale versie die ketens met
+  werkbestanden leest, is de release van deze PR; het changelog-fragment zegt dat, en de
+  controller-host en nodes moeten die versie draaien. *(eigen keuze na spec-review, r1-f6)*
+- Nieuw subcommando `lighthouse post-artefact fetch <nr> --kind spec|plan [--file <naam>]`: zet
+  de nieuwste complete versie van één keten terug als werkbestand onder `paths.*`, met de
+  bestandsnaam uit de metadata (`file`). Een keten is soort plus bestand. Heeft het issue meer dan
+  één keten van die soort, dan is `--file` verplicht; zonder is het exit 1 met de namen. Een
+  bestaand bestand met een andere hash wordt niet overschreven: exit 1 met een `artefact:`-regel.
+  Dit is het herstelpad voor een nieuwe worktree. *(eigen keuze na spec-review, r1-f4)*
+- **Alleen vertrouwde auteurs tellen.** Elke lezer van een keten (`fetch`, de dispatcher, de
+  pusher) telt alleen comments waarvan de auteur door `dispatch.Trust` komt
+  (`[dispatch] answer_permissions`), hetzelfde mechanisme als voor antwoorden. Een versie van een
+  onvertrouwde auteur wordt overgeslagen en in de uitvoer genoemd. De repo is publiek: zonder dat
+  filter kan iedereen een "versie 99" van een plan posten. *(eigen keuze na spec-review, r1-f2)*
 
 *Aan de bouwer:* de exacte vorm van het subcommando (`fetch` als subcommando of `--fetch` als
 vlag), zolang het één commando blijft.
@@ -141,10 +160,10 @@ vlag), zolang het één commando blijft.
 ### Overgang: oude en nieuwe map naast elkaar
 
 Issues die al lopen, hebben een gecommitte spec of plan onder `docs/developer/planning/`. Tot het
-slot-issue accepteren de schrijvers (`post-artefact`, `plan-review-record`, `spec-review-record`)
-beide mappen. Voor een bestand onder de oude map blijft het oude gedrag: commit-eis, push,
-`commit` in de metadata, sums via `git show`. Voor een bestand onder `paths.*` geldt het nieuwe
-gedrag. De soort (spec of plan) volgt uit de map, in beide gevallen. *Mijn keuze.*
+slot-issue accepteren de schrijvers (`post-artefact` en `plan-review-record`, voor beide soorten)
+beide mappen. Voor een gevolgd bestand blijft het oude gedrag: commit-eis, push, `commit` in de
+metadata, sums via `git show`. Voor een werkbestand geldt het nieuwe gedrag. De soort (spec of
+plan) volgt uit de map, in beide gevallen. *Mijn keuze.*
 
 ### Reviewrecords zonder commit
 
@@ -157,13 +176,19 @@ Nieuw, voor een werkbestand:
 
 - `reviewed_sha` en `final_sha` blijven de `HEAD` van de branch: de stand van de code tijdens de
   review. Ze verankeren het document niet meer.
-- De sums (`<kind>_sha256_reviewed`, `_sha256_final`, `specs[].sha256`) komen uit de bytes van het
-  werkbestand.
-- Het record krijgt per document het veld `artefact_hash`: de 12-tekenhash die `post-artefact` in
-  de comment-metadata zet. Daarmee is elke reviewronde te koppelen aan de versie in het issue.
+- `start` slaat de sum en de artefacthash van de bytes die ronde 1 reviewt op in `attempt.json`.
+  Daar komt `<kind>_sha256_reviewed` vandaan. `write` neemt `_sha256_final` (en `specs[].sha256`)
+  uit het werkbestand op dat moment. Zo blijft zichtbaar dat de tekst tussen ronde 1 en het einde
+  veranderde. *(eigen keuze na spec-review, r1-f8)*
+- Elke ronde legt de artefacthash vast van de versie die ze las (de snapshot
+  `round-<n>.snapshot.md`, gehasht zoals `post-artefact` hasht: de eerste 12 hextekens van de
+  sha256). Daarmee is elke ronde te koppelen aan een versie in het issue. *(eigen keuze na
+  spec-review, r1-f8)*
 - Bij `write` kopieert het record het werkbestand naar de recordmap in de datadir
   (`<kind>.md`, naast `record.json`). `planFile` leest het plan daar als het niet in git staat. Zo
-  blijven `plan_tasks` en de plangrootte meetbaar nadat de worktree weg is.
+  blijven `plan_tasks` en de plangrootte meetbaar nadat de worktree weg is. De recordmap is de
+  bestaande opslag van reviewrecords, die al snapshots per ronde bewaart; dit is geen tweede
+  artefactopslag in de zin van de No-Go. *(eigen keuze na spec-review, r1-f15)*
 
 `review-spec` en `review-plan` zeggen niet meer "commit eerst". *Mijn keuze*, als goedkoopste
 manier om de koppeling van besluit 2 te houden zonder commit.
@@ -172,21 +197,40 @@ manier om de koppeling van besluit 2 te houden zonder commit.
 
 `intentDocs` (`internal/pusher/pusher.go`) leest spec en plan nu uit de branch-commit, in de eigen
 kale clone van de pusher. De worktree van een run is onbetrouwbare invoer, en de pusher leest daar
-nooit een bestand. Nieuw: de pusher haalt de nieuwste complete versie van spec en plan uit de
-artefactketen in het issue, via de forge, en behandelt die als data. De herkomst is dezelfde als
-voorheen: de run schreef de branch, en de run post het comment. Een bestand onder de oude map in
-de branch-commit blijft tijdens de overgang een bron. Geen keten en geen bestand: de intent-review
+nooit een bestand. Nieuw: de pusher haalt van elke spec- en planketen van het issue de nieuwste
+complete versie, via de forge, en behandelt die als data. Alleen comments van een vertrouwde
+auteur tellen (zie `post-artefact`, *Alleen vertrouwde auteurs tellen*): de run en de gebruiker
+posten met een vertrouwde rol, een willekeurige bezoeker van de publieke repo niet. Een bestand
+onder de oude map in de branch-commit blijft tijdens de overgang een bron. *(eigen keuze na
+spec-review, r1-f2, r1-f4)* Geen keten en geen bestand: de intent-review
 draait zonder spec en plan, en zegt dat in zijn uitvoer. *Besluit van de gebruiker.*
 
 ### Controller: werkbestand terug vóór de start
 
-`dispatch.Relocate` controleert vóór de sessie dat het handoff-pad een bestand in de worktree van
-de run is; anders wordt het `start_failed`. Alleen de lokale werkplek hergebruikt dezelfde
-worktree; kenn-forge of een andere node krijgt een verse worktree zonder het gitignored bestand.
-Nieuw: valt het handoff-pad onder `paths.specs` of `paths.plans` en ontbreekt het, dan haalt de
-dispatcher het uit het issue vóór `Relocate`, met dezelfde code als `post-artefact fetch`. Dat
-werkt op elke werkplek. Geen keten in het issue: `start_failed` met die reden, zoals nu bij een
-ontbrekend pad. *Besluit van de gebruiker.*
+`dispatch.Relocate` (`internal/dispatch/relocate.go`) zet een handoff-pad van buiten de worktree
+om naar het bestand met dezelfde staart in de worktree van de run, en geeft een fout als dat er
+niet is. Een pad dat al onder de worktree ligt, laat het ongecontroleerd door. Alleen de lokale
+werkplek hergebruikt dezelfde worktree; kenn-forge of een andere node krijgt een verse worktree
+zonder het gitignored bestand. Op een node draait `Relocate` op de node zelf, via de
+relocate-route van `internal/nodeserve`.
+
+Nieuw: valt het handoff-pad onder `paths.specs` of `paths.plans`, dan zorgt de start ervoor dat
+dat bestand in de worktree staat, ook als het pad al onder de worktree ligt *(r1-f12)*:
+
+- De dispatcher haalt de keten met de bestandsnaam van het handoff-pad uit het issue (`--file`, met
+  het vertrouwensfilter), dus precies het plan van de handoff, niet de nieuwste van zijn soort.
+  *(r1-f4)*
+- Lokaal schrijft de dispatcher het bestand in de worktree als het ontbreekt, en roept dan
+  `Relocate` aan.
+- Op een node gaat de inhoud mee in het relocate-verzoek: `internal/nodeapi` krijgt een optioneel
+  veld met bestandsnaam en inhoud, en de node schrijft het in zijn worktree als het ontbreekt,
+  vóór zijn eigen `Relocate`. De node heeft zo geen forge-toegang nodig. Mee te veranderen:
+  `internal/nodeapi`, `internal/nodeserve`, en de kenn-forge-adapter in
+  `internal/workplace/kennforge`. *(eigen keuze na spec-review, r1-f3)*
+- Geen vertrouwde keten in het issue: `start_failed` met die reden, zoals nu bij een ontbrekend
+  pad.
+
+*Besluit van de gebruiker*, uitgewerkt na de spec-review.
 
 ### Skills
 
@@ -211,15 +255,26 @@ committen (regel *Dogfood*).
 
 ### `lighthouse architecture affected`
 
-- Leest de front matter van alle area-docs onder `[paths] architecture`.
-- Nieuw optioneel veld `paths:` in de front matter: een lijst globs relatief aan de repo, zoals
-  `pack/core/**`. `lighthouse architecture check` valideert het: elke glob raakt minstens één
-  gevolgd bestand, en een bestand valt onder hoogstens één area (via `packages:` of `paths:`).
+- Leest de front matter van alle area-docs onder `[paths] architecture`, met de bestaande parser
+  (`internal/architecture/doc.go`). De front matter kent al drie toewijzingen: `packages:`
+  (Go-packages, `/...` voor een boom), `skills:` (skillmappen, zoals
+  `pack/core/skills/write-pr`) en `paths:` (lijst van `{path, summary}`, prefix-semantiek). Er
+  komt geen nieuw veld bij: de skills van `core` staan al in `skills:`, `pack/core/hooks/` en
+  andere mappen in `paths:`, en de taalpakketten onder `packs`. *(eigen keuze na spec-review,
+  r1-f1)*
 - Bepaalt de gewijzigde bestanden: standaard de diff van `HEAD` tegen de merge-base met
   `origin/<default branch>`; met `--commit <sha>` de bestanden van die ene commit (voor een
   squash-commit na de merge).
-- Wijst elk bestand toe aan de area van zijn package (`packages:`) of van zijn glob (`paths:`).
-  Bestanden zonder area tellen niet mee.
+- Wijst elk bestand toe aan een area via `packages:`, `skills:` of `paths:`, zoals
+  `architecture check` dat al doet. Bestanden zonder area tellen niet mee.
+- **Een `paths:`-entry kan buiten de check vallen**, met de nieuwe optionele sleutel
+  `affects: false` naast `path` en `summary`. Zo'n entry blijft van zijn area, maar een gewijzigd
+  bestand eronder maakt die area niet `untouched`. In deze PR krijgen die sleutel: in `meta`
+  `changelog.d/` (elke PR voegt een fragment toe) en `docs/developer/` (richtingsdocs, geen
+  architectuur); in `packs` `tests/pack/` (fixtures die ook core-wijzigingen raken). Zonder die
+  uitzondering raakt elke PR `meta`, en wordt de rij ruis. Een test bewaakt het: een diff met
+  alleen een changelog-fragment plus een core-wijziging met `core.md` geeft exit 0.
+  *(eigen keuze na spec-review, r1-f5)*
 - Uitvoer: één regel per geraakte area, `<area> <pad naar area-doc> touched|untouched`. Exit 0 als
   elke geraakte area `touched` is, 1 als er minstens één `untouched` is, 2 bij COULD NOT CHECK.
 - Zonder `[paths] architecture` print het `off` en geeft exit 0, zoals `architecture check`.
@@ -228,10 +283,9 @@ committen (regel *Dogfood*).
 - Een lege diff (zonder `--commit`: `HEAD` is de merge-base, zoals in een losgekoppelde checkout
   van `origin/<default>`) is exit 2 COULD NOT CHECK, nooit een stille 0. Zo kan de rij na de merge
   niet stil groen worden. *Mijn keuze.*
-- De area-docs krijgen in deze PR hun `paths:`. Minimaal: `pack/core/**` onder `core`, de
-  taalpakketten `pack/{go,python,shell,node,powershell,expo}/**` onder `packs`. *Aan de bouwer:*
-  de verdeling van `ci/`, `web/`, `docs/site/` en `.github/` over `meta`, `server` en `product`,
-  volgens de samenvattingen in `docs/architecture/README.md`.
+- *Aan de bouwer:* welke gevolgde bestanden nu onder geen enkele area vallen (bijvoorbeeld
+  `tests/`, `e2e/`, `cmd/`, `.claude/`), en of een ervan een `paths:`-entry verdient. Een bestand
+  zonder area is geen fout, maar valt buiten de check.
 
 ### Docs-rij
 
@@ -254,23 +308,27 @@ noemt:
 tabel van `write-pr` en `close-issue`: zonder argumenten, met `--commit <sha>` en met
 `--except <area>`.
 
-`close-issue` draait na de merge hetzelfde commando met `--commit <squash-sha>` erbij, met dezelfde
-`--except`-areas als de rij. Exit 1 is een open criterium. `lighthouse evidence run` krijgt de
-squash-sha mee in zijn na-de-merge-modus en voegt `--commit <sha>` zelf toe aan een rij met
-`lighthouse architecture affected` zonder `--commit`. De rij in de PR-body blijft ongewijzigd.
-*Aan de bouwer:* hoe `evidence run` die sha krijgt (vlag of afgeleid van de PR). `close-issue` beoordeelt ook of de reden
+`close-issue` controleert na de merge elke `Docs`-rij tegen de squash-commit van de PR waar die
+rij uit komt. Een issue kan meerdere PR's hebben (`Refs`, dan `Closes`), elk met een eigen
+`Docs`-rij en eigen uitzonderingen. Daarom voegt `close-issue` zelf, bij het opbouwen van zijn
+evidence-bestand, `--commit <squash-sha van die PR>` toe aan elke `Docs`-rij. De `--except`-areas
+van de rij blijven staan. Een `Docs`-rij telt als een eigen criterium per PR, niet als één
+criterium waar alleen de laatste PR geldt. Exit 1 is een open criterium. De rij in de PR-body
+zelf blijft ongewijzigd. *(eigen keuze na spec-review, r1-f9)* `close-issue` beoordeelt ook of de reden
 in de AC-cel de uitsluiting draagt; een reden die dat niet doet, is een open criterium.
 
 ### Bewijslinks in de richtingsdocs
 
-De 112 links naar `docs/developer/planning/` in `docs/developer/strategie.md` (17),
-`docs/developer/uitgangspunten.md` (8) en `docs/developer/areas/*.md` (87) worden eenmalig
-omgezet:
+Alle links naar `docs/developer/planning/` in `docs/developer/strategie.md`,
+`docs/developer/uitgangspunten.md` en `docs/developer/areas/*.md` worden eenmalig omgezet. Tel ze
+bij de bouw opnieuw; ze groeien nog. *(r1-f10)*
 
 - Een bestandsnaam met `issue-<n>` wordt een link naar issue `<n>`
   (`https://github.com/CorneeldH/lighthouse/issues/<n>`).
 - Een bestand zonder issuenummer wordt een link naar de PR die het toevoegde, gevonden met
-  `git log --diff-filter=A` en het PR-nummer in de squash-subject.
+  `git log --diff-filter=A`: neem de laatste `(#n)` in de subject en controleer via de forge dat
+  `n` een PR is. Anders: een link naar het issue `n`, of, zonder nummer, naar de commit.
+  *(eigen keuze na spec-review, r1-f14)*
 - Een link met een anker (`…design.md#sectie`) verliest het anker; de linktekst blijft.
 - Het telt voor de twee-bewijslinkeis van `direction check` (`evidenceLinks`) als bewijslink, net
   als nu. Een URL met `://` slaat `checkLinks` al over.
@@ -308,7 +366,8 @@ De body van #622 wordt aangepast: AC 7 en "een commit met een bestand onder
 
 Mee te veranderen, uit de verkenning:
 
-- `internal/config` en `internal/repoconfig`: de defaults en hun tests.
+- `internal/initcmd`: de `.gitignore`-regel en de expliciete `paths.*` in `lighthouse.toml`. De
+  defaults in `internal/config` en `internal/repoconfig` blijven.
 - `internal/postartefact`, `internal/protocol`: zie hierboven.
 - `internal/review/openpoints.go`, en `write-pr` dat via `pr-open-points` de docs van de branch
   zoekt: lezen het werkbestand onder `paths.*`, met de terugval op de oude map.
@@ -325,7 +384,8 @@ Mee te veranderen, uit de verkenning:
 - `internal/packcontract/review_test.go`: de verboden literal `developer/planning/` blijft verboden
   in skilltekst.
 - Fixtures in `internal/dispatch/testdata/decide/`, `internal/review/*_test.go` en
-  `internal/kpi/startissue_test.go`: gaan mee met de nieuwe default waar ze de default bedoelen.
+  `internal/kpi/startissue_test.go`: blijven geldig, want de default in de binary verandert niet; alleen tests van de
+  dogfood-`lighthouse.toml` gaan mee.
   Een fixture die een oud gecommit pad als historisch gegeven gebruikt, blijft staan.
 
 ## Randvoorwaarden
@@ -351,6 +411,6 @@ Mee te veranderen, uit de verkenning:
 
 - Hoe `init` de regel `.lighthouse/work/` in de `.gitignore` van een andere repo beheert.
 - De vorm van `post-artefact fetch`.
-- De verdeling van `ci/`, `web/`, `docs/site/` en `.github/` over de areas in `paths:`.
+- Welke gevolgde bestanden onder geen area vallen, en of een `paths:`-entry nodig is.
 - Of `direction check` een link naar `planning/` een bevinding maakt.
 - Hoe de KPI `paths` telt zonder commits.
