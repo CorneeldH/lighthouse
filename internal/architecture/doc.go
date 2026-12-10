@@ -19,10 +19,12 @@ type Entry struct {
 	Line  int // 1-based line in the file
 }
 
-// PathEntry is one hand-written path with its one-line summary.
+// PathEntry is one hand-written path with its one-line summary. Affects is false when the
+// front matter says `affects: false`: a change there does not make the area affected.
 type PathEntry struct {
 	Path, Summary string
 	Line          int
+	Affects       bool
 }
 
 // FrontMatter is the YAML header of a doc.
@@ -161,13 +163,18 @@ func pathEntry(item *yaml.Node) (PathEntry, error) {
 	if item.Kind != yaml.MappingNode {
 		return PathEntry{}, fmt.Errorf("front matter line %d: a paths entry is not a mapping", item.Line+1)
 	}
-	pe := PathEntry{Line: item.Line + 1}
+	pe := PathEntry{Line: item.Line + 1, Affects: true}
 	for j := 0; j+1 < len(item.Content); j += 2 {
 		switch pk := item.Content[j]; pk.Value {
 		case "path":
 			pe.Path = item.Content[j+1].Value
 		case "summary":
 			pe.Summary = item.Content[j+1].Value
+		case "affects":
+			v := item.Content[j+1]
+			if err := v.Decode(&pe.Affects); err != nil {
+				return PathEntry{}, fmt.Errorf("front matter line %d: affects is not a boolean", v.Line+1)
+			}
 		default:
 			return PathEntry{}, fmt.Errorf("front matter line %d: unknown paths key %q", pk.Line+1, pk.Value)
 		}

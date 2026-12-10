@@ -29,8 +29,10 @@ paths:
     summary: The installed copy of the pack/node complexity workflow, running on this repo.
   - path: docs/developer/
     summary: "Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report."
+    affects: false
   - path: changelog.d/
     summary: One changelog fragment per PR, assembled into the release notes.
+    affects: false
 ---
 
 # Meta

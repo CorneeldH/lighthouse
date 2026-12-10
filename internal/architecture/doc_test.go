@@ -209,3 +209,35 @@ func TestProseFenceCharAndLength(t *testing.T) {
 		}
 	}
 }
+
+func TestPathEntryAffectsDefaultsTrue(t *testing.T) {
+	d, err := ParseDoc("x.md", []byte("---\npaths:\n  - path: a/\n    summary: s\n---\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.Front.Paths[0].Affects {
+		t.Error("Affects = false, want true when the key is absent")
+	}
+}
+
+func TestPathEntryAffectsFalseParses(t *testing.T) {
+	d, err := ParseDoc("x.md", []byte("---\npaths:\n  - path: a/\n    summary: s\n    affects: false\n  - path: b/\n    affects: true\n---\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Front.Paths[0].Affects {
+		t.Error("Paths[0].Affects = true, want false")
+	}
+	if !d.Front.Paths[1].Affects {
+		t.Error("Paths[1].Affects = false, want true")
+	}
+	if _, err := ParseDoc("x.md", []byte("---\npaths:\n  - path: a/\n    affects: maybe\n---\n")); err == nil {
+		t.Error("want error for a non-boolean affects")
+	}
+}
+
+func TestUnknownKeyStillRejected(t *testing.T) {
+	if _, err := ParseDoc("x.md", []byte("---\npaths:\n  - path: a/\n    affects: false\n    owner: b\n---\n")); err == nil {
+		t.Error("want error for unknown paths key next to affects")
+	}
+}
