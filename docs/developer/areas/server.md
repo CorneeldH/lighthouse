@@ -12,34 +12,34 @@ controller.
 
 - Een fout gaat vóór oude data, en een fout of lege lijst is nooit een leeg vlak; elk blok toont data,
   een lege-melding of een foutmelding
-  ([forge-blokken cache](../planning/specs/2026-11-13-issue-307-forge-blokken-cache-design.md),
-  [UI voor M1](../planning/specs/2026-10-27-ui-m1-dod-design.md)).
+  ([forge-blokken cache](https://github.com/CorneeldH/lighthouse/issues/307),
+  [UI voor M1](https://github.com/CorneeldH/lighthouse/pull/109)).
 - Wat niet meetbaar is, ziet er niet uit als 0%: de UI stuurt op de toestand, niet op een getal
-  ([UI voor M1](../planning/specs/2026-10-27-ui-m1-dod-design.md)).
+  ([UI voor M1](https://github.com/CorneeldH/lighthouse/pull/109)).
 - De UI leidt geen eigen status af die afwijkt van wat tick en triage beslissen; regel en weergave
   delen hun testgevallen
-  ([statusmodel](../planning/specs/2026-11-20-statusmodel-en-statusschema-design.md),
-  [prioritering](../planning/specs/2026-11-16-prioritering-tabblad-design.md)).
+  ([statusmodel](https://github.com/CorneeldH/lighthouse/pull/441),
+  [prioritering](https://github.com/CorneeldH/lighthouse/pull/405)).
 - Eén bron voor de UI van een release: de binary bedt de gebouwde SPA in, en geen gebouwde bestanden
-  op `main` ([SPA-skelet](../planning/specs/2026-10-26-spa-skelet-design.md),
-  [UI in go install](../planning/specs/2026-11-16-issue-349-go-install-ui-design.md)).
+  op `main` ([SPA-skelet](https://github.com/CorneeldH/lighthouse/pull/105),
+  [UI in go install](https://github.com/CorneeldH/lighthouse/issues/349)).
 - De milestone-titel linkt naar de URL die de forge-lezer levert (`forge.Milestone.URL`), nooit naar een
   in de SPA gebouwde URL; bij een lege URL blijft de titel platte tekst.
 
 ## Bewust niet
 
 - **N1** Een tweede database of Postgres naast SQLite
-  ([romp van serve](../planning/specs/2026-10-25-romp-serve-design.md),
+  ([romp van serve](https://github.com/CorneeldH/lighthouse/pull/76),
   [M1](https://github.com/CorneeldH/lighthouse/milestone/2)).
 - **N2** Authenticatie: de tailnet is de toegangsgrens, nooit `tailscale funnel`
-  ([romp van serve](../planning/specs/2026-10-25-romp-serve-design.md)).
+  ([romp van serve](https://github.com/CorneeldH/lighthouse/pull/76)).
 - **N3** Schrijven naar de forge vanuit de UI, op de rang van een milestone na; ook die heeft een
   CLI-tegenhanger
-  ([statusmodel](../planning/specs/2026-11-20-statusmodel-en-statusschema-design.md),
-  [milestoneprioriteit](../planning/specs/2026-11-20-milestone-prioriteit-design.md),
-  [CLI eerst](../planning/specs/2026-12-08-cli-eerst-design.md)).
+  ([statusmodel](https://github.com/CorneeldH/lighthouse/pull/441),
+  [milestoneprioriteit](https://github.com/CorneeldH/lighthouse/pull/468),
+  [CLI eerst](https://github.com/CorneeldH/lighthouse/pull/772)).
 - **N4** Modelsuggesties op het Priorities-tabblad zonder de richting van een repo als bron
-  ([prioritering](../planning/specs/2026-11-16-prioritering-tabblad-design.md),
-  [statusmodel](../planning/specs/2026-11-20-statusmodel-en-statusschema-design.md)).
+  ([prioritering](https://github.com/CorneeldH/lighthouse/pull/405),
+  [statusmodel](https://github.com/CorneeldH/lighthouse/pull/441)).
 - **N5** Wat de controller beslist en doet; de server toont het alleen → dispatcher
   ([labels](../labels.md)).
