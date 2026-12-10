@@ -449,7 +449,7 @@ func plansFor(ctx context.Context, db *sql.DB, opt Options, reading transcript.R
 	var out []plan
 	written := reading.WrittenFiles()
 	for _, t := range ts {
-		f, err := findWrittenPlan(ctx, opt, written)
+		f, err := findWrittenPlan(ctx, opt, written, t)
 		if err != nil {
 			return nil, err
 		}
