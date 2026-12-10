@@ -8,6 +8,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/routemark"
 )
 
 var testLabels = repoconfig.Labels{
@@ -103,6 +104,31 @@ func TestCandidateIgnoresUntrustedMarker(t *testing.T) {
 	f.Comments = []Comment{{ID: 1, Body: `<!-- lighthouse: {"kind":"triage","version":1,"gate":"4b"} -->`}}
 	if got := Candidate(f, testCfg, testLabels); got != SkipNone {
 		t.Errorf("Candidate = %q, want none", got)
+	}
+}
+
+// A route marker written by start-issue carries no stop, so it never lapses: triage leaves the
+// issue alone, also when a blocker has closed in the meantime.
+func TestCandidateSkipsRouteMark(t *testing.T) {
+	tests := []struct {
+		name string
+		mod  func(*Facts)
+	}{
+		{"open milestone", func(*Facts) {}},
+		{"closed blocker, no labels", func(f *Facts) {
+			f.Blockers = []forge.Blocker{{Issue: 5, State: "CLOSED"}}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := facts()
+			f.Status = "To do"
+			f.Comments = []Comment{trusted(routemark.Body(820, "4b", "nl"))}
+			tt.mod(&f)
+			if got := Candidate(f, testCfg, testLabels); got != SkipMarker {
+				t.Errorf("Candidate = %q, want %q", got, SkipMarker)
+			}
+		})
 	}
 }
 
