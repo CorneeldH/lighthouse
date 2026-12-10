@@ -581,10 +581,12 @@
               "default": "docs/developer/planning/plans",
               "about": "Where plans are written.",
               "readers": [
+                "internal/cli/postartefact.go",
                 "internal/cli/pushworkflows.go",
                 "internal/cli/telemetry_collect.go",
                 "internal/cli/tick_collect.go",
                 "internal/kpi/startissue.go",
+                "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
                 "internal/pusher/floor.go",
                 "internal/repoconfig/repoconfig.go",
@@ -616,8 +618,10 @@
               "default": "docs/developer/planning/specs",
               "about": "Where specs are written.",
               "readers": [
+                "internal/cli/postartefact.go",
                 "internal/cli/pushworkflows.go",
                 "internal/kpi/startissue.go",
+                "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
                 "internal/pusher/floor.go",
                 "internal/repoconfig/repoconfig.go",

@@ -2,12 +2,15 @@ package postartefact
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
@@ -66,7 +69,7 @@ func fetchPoster(ctx context.Context, env Env) (*poster, *Error) {
 	if runErr != nil {
 		return nil, fail("the working directory is not in a git repository")
 	}
-	p.top = top
+	p.top = gitpath.Native(top)
 	return p, nil
 }
 
@@ -106,21 +109,38 @@ func (p *poster) target(kind string, c Chain) (string, *Error) {
 
 // writeChain writes the content atomically, unless the file exists with other content.
 func writeChain(target string, c Chain) (string, *Error) {
-	if old, err := os.ReadFile(target); err == nil {
-		if protocol.ArtefactHash(old) == c.Hash {
-			return fmt.Sprintf("artefact: %s unchanged (version %d) → %s", c.Kind, c.Version, target), nil
-		}
-		return "", fail("%s exists with other content (hash %s, version %d has %s); not overwritten",
-			target, protocol.ArtefactHash(old), c.Version, c.Hash)
+	old, rerr := os.ReadFile(target)
+	switch {
+	case rerr == nil:
+		return existing(target, old, c)
+	case !errors.Is(rerr, fs.ErrNotExist):
+		return "", fail("%s cannot be read: %v", target, rerr)
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := writeAtomic(target, c.Content); err != nil {
 		return "", fail("%s: %v", target, err)
+	}
+	return fmt.Sprintf("artefact: %s version %d written → %s", c.Kind, c.Version, target), nil
+}
+
+// existing is the answer for a target that already has content old.
+func existing(target string, old []byte, c Chain) (string, *Error) {
+	if protocol.ArtefactHash(old) == c.Hash {
+		return fmt.Sprintf("artefact: %s unchanged (version %d) → %s", c.Kind, c.Version, target), nil
+	}
+	return "", fail("%s exists with other content (hash %s, version %d has %s); not overwritten",
+		target, protocol.ArtefactHash(old), c.Version, c.Hash)
+}
+
+// writeAtomic writes data to target through a temporary file in the same directory.
+func writeAtomic(target string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(target), ".fetch-*")
 	if err != nil {
-		return "", fail("%s: %v", target, err)
+		return err
 	}
-	_, werr := tmp.Write(c.Content)
+	_, werr := tmp.Write(data)
 	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}
@@ -132,9 +152,8 @@ func writeChain(target string, c Chain) (string, *Error) {
 	}
 	if werr != nil {
 		_ = os.Remove(tmp.Name())
-		return "", fail("%s: %v", target, werr)
 	}
-	return fmt.Sprintf("artefact: %s version %d written → %s", c.Kind, c.Version, target), nil
+	return werr
 }
 
 func skippedLines(skipped []string) []string {
