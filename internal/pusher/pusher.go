@@ -11,12 +11,14 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/postartefact"
@@ -393,19 +395,14 @@ func issueDocs(ctx context.Context, deps Deps, req Request) (docs []IntentDoc, d
 }
 
 // branchDocs are the files under req.SpecsDir and req.PlansDir at c.SHA that the branch adds or
-// changes (c.Files), read in the clone. The two dirs come from the repo config and are listed with
-// ls-tree; a path from the branch never goes to git, and only a regular blob of at most maxRead
-// bytes is read, by its object id. Any other entry is named with the reason it was not read.
+// changes (c.Files), read in the clone; during the move to work files the old default dirs of
+// paths.specs and paths.plans count as well. The dirs come from the repo config and the defaults
+// and are listed with ls-tree; a path from the branch never goes to git, and only a regular blob
+// of at most maxRead bytes is read, by its object id. Any other entry is named with the reason it
+// was not read.
 func branchDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error) {
-	var dirs []string
-	for _, d := range []string{req.SpecsDir, req.PlansDir} {
-		d = path.Clean(strings.TrimSpace(d))
-		if d == "." || d == "" || path.IsAbs(d) || d == ".." || strings.HasPrefix(d, "../") || strings.HasPrefix(d, "-") {
-			continue
-		}
-		dirs = append(dirs, d)
-	}
-	if len(dirs) == 0 {
+	dirs := docDirs(req)
+	if len(dirs) == 0 || len(c.Files) == 0 {
 		return nil, nil
 	}
 	entries, err := treeEntries(ctx, req.CloneDir, c.SHA, true, dirs)
@@ -429,6 +426,29 @@ func branchDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error
 		docs = append(docs, IntentDoc{Path: f, Text: string(text)})
 	}
 	return docs, nil
+}
+
+// docDirs are req.SpecsDir and req.PlansDir, then the config defaults of paths.specs and
+// paths.plans (the dirs before work files), without duplicates and without a dir that could leave
+// the repo or read as a flag.
+func docDirs(req Request) []string {
+	candidates := []string{req.SpecsDir, req.PlansDir}
+	for _, key := range []string{"paths.specs", "paths.plans"} {
+		if v, ok := config.Default(key); ok {
+			candidates = append(candidates, fmt.Sprint(v))
+		}
+	}
+	var dirs []string
+	for _, d := range candidates {
+		d = path.Clean(strings.TrimSpace(d))
+		if d == "." || d == "" || path.IsAbs(d) || d == ".." || strings.HasPrefix(d, "../") || strings.HasPrefix(d, "-") {
+			continue
+		}
+		if !slices.Contains(dirs, d) {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
 }
 
 // scrub is the forge token and every token read so far, trimmed.

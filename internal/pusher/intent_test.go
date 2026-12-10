@@ -2,11 +2,13 @@ package pusher
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
@@ -479,5 +481,22 @@ func TestIntentDocsUntrustedOnlyChainNamesLoginOnly(t *testing.T) {
 		if strings.Contains(d.Text, "evil") {
 			t.Fatalf("untrusted text reached the reviewer: %+v", d)
 		}
+	}
+}
+
+// Classification: behaviour. Fails when, after init --upgrade moved paths.specs to the work-file
+// dir, a spec the branch commits under the old default dir stops being an intent source.
+func TestIntentDocsOldDefaultDirAfterUpgrade(t *testing.T) {
+	v, ok := config.Default("paths.specs")
+	if !ok {
+		t.Fatal("paths.specs has no default")
+	}
+	old := strings.Trim(fmt.Sprint(v), "/") + "/old-design.md"
+	f := newFixture(t)
+	f.req.SpecsDir, f.req.PlansDir = ".lighthouse/work/specs", ".lighthouse/work/plans"
+	f.commit(old, "committed under the old dir\n")
+	docs := docsAfterFloor(t, f, &fakeForge{})
+	if d, ok := docByPath(docs, old); !ok || d.Text != "committed under the old dir\n" {
+		t.Fatalf("docs = %+v; want the spec under the old default dir", docs)
 	}
 }
