@@ -524,6 +524,10 @@ en = "Not yet decided"
 nl = "Triage"
 en = "Triage"
 
+[route_mark_source]
+nl = "vastgelegd door /lighthouse-start-issue"
+en = "recorded by /lighthouse-start-issue"
+
 [triage_invariant]
 nl = "invariant gebroken"
 en = "invariant broken"

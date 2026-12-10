@@ -117,6 +117,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newForgeCommand())
 	root.AddCommand(newPinsCommand(defaultPinsEnv, laneEnvFrom(os.Getenv, "")))
 	root.AddCommand(newBoardStartCommand())
+	root.AddCommand(newRouteMarkCommand())
 	root.AddCommand(newStateCommand())
 	root.AddCommand(newLabelsCommand())
 	root.AddCommand(newUnblockDependentsCommand())
