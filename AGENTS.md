@@ -20,9 +20,9 @@ managed block at the end, which `lighthouse init` writes; never repeat one of th
 - **Architecture.** Start at [`docs/architecture/README.md`](docs/architecture/README.md) and zoom into the area doc from there.
 - **Links.** In a `.md` file, always a relative link to an existing target. In chat, the full
   absolute path: the IDE resolves chat links against the main checkout.
-- **Planning documents.** Spec en plan zijn werkbestanden in `.lighthouse/work/{specs,plans}/`
-  (gitignored) en een versieketen van comments in het issue; ze komen in geen commit. Wat blijft,
-  gaat naar `docs/architecture/<area>.md`, in dezelfde PR als de code.
+- **Planning documents.** Spec and plan are work files in `.lighthouse/work/{specs,plans}/`
+  (gitignored) and a version chain of comments in the issue; they land in no commit. What stays
+  goes to `docs/architecture/<area>.md`, in the same PR as the code.
 - **Dogfood.** Lighthouse runs its own `pack/core`. A change under `pack/`, or under
   `internal/` that changes what `init` writes, also runs `go run ./cmd/lighthouse init --upgrade`
   and commits the installed copy; CI requires `No changes.` Run that init with the token hidden,
