@@ -350,7 +350,7 @@ func (p *push) intent(ctx context.Context, c Checked, diff string) (r ReviewerRe
 // review, never executed, and a file of the run's worktree is never read: the issue and the
 // branch commit are the only sources. With neither, one entry says the review runs without.
 func intentDocs(ctx context.Context, deps Deps, req Request, c Checked) ([]IntentDoc, error) {
-	docs, err := issueDocs(ctx, deps, req)
+	docs, dropped, err := issueDocs(ctx, deps, req)
 	if err != nil {
 		return nil, err
 	}
@@ -363,21 +363,25 @@ func intentDocs(ctx context.Context, deps Deps, req Request, c Checked) ([]Inten
 		docs = append(docs, IntentDoc{Path: "(no spec or plan)",
 			Text: "[no spec or plan in the issue or the branch commit: this review runs without]"})
 	}
+	if len(dropped) > 0 {
+		docs = append(docs, IntentDoc{Path: "(ignored chains)",
+			Text: "[chains of the issue without a trusted version, left out: " + strings.Join(dropped, "; ") + "]"})
+	}
 	return docs, nil
 }
 
 // issueDocs are the chains of the issue, one doc per chain. An author whose comments were ignored
-// is named in the doc of the chain, so the reviewer sees what it did not get.
-func issueDocs(ctx context.Context, deps Deps, req Request) ([]IntentDoc, error) {
+// is named in the doc of the chain, so the reviewer sees what it did not get; dropped names the
+// authors of chains that had no trusted version at all (login and reason only, never their text).
+func issueDocs(ctx context.Context, deps Deps, req Request) (docs []IntentDoc, dropped []string, err error) {
 	trust := deps.Trust
 	if trust == nil {
 		trust = func(string) (bool, error) { return false, nil }
 	}
-	chains, err := postartefact.Chains(ctx, deps.Forge, req.Issue, "", trust)
+	chains, dropped, err := postartefact.Chains(ctx, deps.Forge, req.Issue, "", trust)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var docs []IntentDoc
 	for _, ch := range chains {
 		text := string(ch.Content)
 		if len(ch.Skipped) > 0 {
@@ -385,7 +389,7 @@ func issueDocs(ctx context.Context, deps Deps, req Request) ([]IntentDoc, error)
 		}
 		docs = append(docs, IntentDoc{Path: ch.File, Text: text})
 	}
-	return docs, nil
+	return docs, dropped, nil
 }
 
 // branchDocs are the files under req.SpecsDir and req.PlansDir at c.SHA that the branch adds or

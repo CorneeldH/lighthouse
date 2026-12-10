@@ -68,7 +68,7 @@ func TestChainsSkipsUntrustedHigherVersion(t *testing.T) {
 	f := forgeWith(t,
 		chainComment(t, "owner", "spec", "specs/s.md", 1, "# good\n", 60000),
 		chainComment(t, "mallory", "spec", "specs/s.md", 99, "# evil\n", 60000))
-	got, err := Chains(context.Background(), f, 1, "spec", trustOnly("owner"))
+	got, _, err := Chains(context.Background(), f, 1, "spec", trustOnly("owner"))
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Chains = %+v, %v; want one chain", got, err)
 	}
@@ -86,7 +86,7 @@ func TestChainsLatestCompleteOnly(t *testing.T) {
 	f := forgeWith(t,
 		chainComment(t, "owner", "spec", "specs/s.md", 1, "# one\n", 60000),
 		chainComment(t, "owner", "spec", "specs/s.md", 2, long, 50, 2))
-	got, err := Chains(context.Background(), f, 1, "spec", trustOnly("owner"))
+	got, _, err := Chains(context.Background(), f, 1, "spec", trustOnly("owner"))
 	if err != nil || len(got) != 1 || got[0].Version != 1 {
 		t.Fatalf("Chains = %+v, %v; want version 1 (version 2 lacks a part)", got, err)
 	}
@@ -95,7 +95,7 @@ func TestChainsLatestCompleteOnly(t *testing.T) {
 func TestChainsJoinsPartsAndHashes(t *testing.T) {
 	long := strings.Repeat("regel\n\n", 20)
 	f := forgeWith(t, chainComment(t, "owner", "plan", "plans/p.md", 3, long, 50))
-	got, err := Chains(context.Background(), f, 1, "plan", trustOnly("owner"))
+	got, _, err := Chains(context.Background(), f, 1, "plan", trustOnly("owner"))
 	if err != nil || len(got) != 1 || string(got[0].Content) != long || got[0].Hash != protocol.ArtefactHash([]byte(long)) {
 		t.Fatalf("Chains = %+v, %v; want the joined content", got, err)
 	}
@@ -105,7 +105,7 @@ func TestChainsRejectsHashMismatch(t *testing.T) {
 	bad := chainComment(t, "owner", "spec", "specs/s.md", 2, "# two\n", 60000)
 	bad[0]["body"] = strings.Replace(bad[0]["body"].(string), "# two", "# TWO", 1)
 	f := forgeWith(t, chainComment(t, "owner", "spec", "specs/s.md", 1, "# one\n", 60000), bad)
-	got, err := Chains(context.Background(), f, 1, "spec", trustOnly("owner"))
+	got, _, err := Chains(context.Background(), f, 1, "spec", trustOnly("owner"))
 	if err != nil || len(got) != 1 || got[0].Version != 1 {
 		t.Fatalf("Chains = %+v, %v; want version 1: version 2 does not hash to its metadata", got, err)
 	}
@@ -121,7 +121,7 @@ func TestFetchRoleFailureSkipsAuthor(t *testing.T) {
 		}
 		return true, nil
 	}
-	got, err := Chains(context.Background(), f, 1, "spec", trust)
+	got, _, err := Chains(context.Background(), f, 1, "spec", trust)
 	if err != nil || len(got) != 1 || got[0].Version != 1 {
 		t.Fatalf("Chains = %+v, %v; want version 1", got, err)
 	}
@@ -198,5 +198,37 @@ func TestFetchWithoutTrustFailsClosed(t *testing.T) {
 	env, _ := fetchEnv(t, f, nil)
 	if _, err := Fetch(context.Background(), env, 1, "spec", ""); err == nil {
 		t.Fatal("Fetch without a trust function succeeded")
+	}
+}
+
+// Classification: behaviour. Fails when a chain of only untrusted comments is dropped without its
+// author being named: the spec wants every skipped version named in the output.
+func TestFetchUntrustedOnlyChainNamesAuthor(t *testing.T) {
+	f := forgeWith(t, chainComment(t, "mallory", "spec", "specs/s.md", 1, "# evil\n", 60000))
+	got, dropped, err := Chains(context.Background(), f, 1, "spec", trustOnly("owner"))
+	if err != nil || len(got) != 0 || len(dropped) != 1 || !strings.Contains(dropped[0], `"mallory"`) {
+		t.Fatalf("Chains = %+v, %v, %v; want no chain and mallory in dropped", got, dropped, err)
+	}
+	env, _ := fetchEnv(t, f, trustOnly("owner"))
+	_, ferr := Fetch(context.Background(), env, 1, "spec", "")
+	if ferr == nil || !strings.Contains(ferr.Error(), "no complete trusted spec chain") ||
+		!strings.Contains(ferr.Error(), "artefact: comments of \"mallory\" skipped (not trusted)") {
+		t.Fatalf("err = %v; want the missing chain and mallory named", ferr)
+	}
+	if strings.Contains(ferr.Error(), "evil") {
+		t.Errorf("err = %v; untrusted text reached the output", ferr)
+	}
+}
+
+// Classification: behaviour. Fails when a successful fetch stops naming the author of another chain
+// of the kind that had no trusted version.
+func TestFetchSuccessNamesDroppedChainAuthor(t *testing.T) {
+	f := forgeWith(t,
+		chainComment(t, "owner", "spec", "specs/a.md", 1, "# a\n", 60000),
+		chainComment(t, "mallory", "spec", "specs/b.md", 1, "# evil\n", 60000))
+	env, _ := fetchEnv(t, f, trustOnly("owner"))
+	out, err := Fetch(context.Background(), env, 1, "spec", "a.md")
+	if err != nil || !strings.Contains(out, "written") || !strings.Contains(out, `comments of "mallory" skipped`) {
+		t.Fatalf("out = %q, %v; want the write and mallory named", out, err)
 	}
 }

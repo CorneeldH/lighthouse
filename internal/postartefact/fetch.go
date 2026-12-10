@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
@@ -38,23 +39,32 @@ func fetch(ctx context.Context, env Env, nr int, kind, file string) (string, *Er
 	if err != nil {
 		return "", err
 	}
-	chains, cerr := Chains(ctx, f, nr, kind, env.Trust)
+	chains, dropped, cerr := Chains(ctx, f, nr, kind, env.Trust)
 	if cerr != nil {
 		return "", fail("%s", cerr)
 	}
+	line, skipped, err := writePicked(p, chains, nr, kind, file)
+	if err != nil {
+		return "", &Error{Line: withSkipped(err.Line, dropped)}
+	}
+	return withSkipped(line, append(skipped, dropped...)), nil
+}
+
+// writePicked writes the chain pick chooses and returns its line and its skipped authors.
+func writePicked(p *poster, chains []Chain, nr int, kind, file string) (string, []string, *Error) {
 	c, err := pick(chains, nr, kind, file)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	target, err := p.target(kind, c)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	line, err := writeChain(target, c)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return strings.Join(append([]string{line}, skippedLines(c.Skipped)...), "\n"), nil
+	return line, slices.Clone(c.Skipped), nil
 }
 
 // fetchPoster is a poster with the configuration, the git top of the working directory and the
@@ -156,10 +166,14 @@ func writeAtomic(target string, data []byte) error {
 	return werr
 }
 
-func skippedLines(skipped []string) []string {
-	out := make([]string, len(skipped))
-	for i, s := range skipped {
-		out[i] = "artefact: " + s
+// withSkipped is line followed by one line per skipped author: of the chain written, and of every
+// chain of the kind that had no trusted version (dropped), on success and on failure alike.
+func withSkipped(line string, skipped []string) string {
+	out := []string{line}
+	for _, s := range skipped {
+		if l := "artefact: " + s; !slices.Contains(out, l) {
+			out = append(out, l)
+		}
 	}
-	return out
+	return strings.Join(out, "\n")
 }

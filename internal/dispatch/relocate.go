@@ -105,7 +105,7 @@ func trustedChain(ctx context.Context, f forge.Forge, trust *Trust, nr int, kind
 	if trust == nil {
 		return nil, fmt.Errorf("issue #%d: no trust to read the %s chain %s with", nr, kind, file)
 	}
-	chains, err := postartefact.Chains(ctx, f, nr, kind, func(login string) (bool, error) {
+	chains, dropped, err := postartefact.Chains(ctx, f, nr, kind, func(login string) (bool, error) {
 		return trust.Trusted(ctx, login)
 	})
 	if err != nil {
@@ -115,6 +115,9 @@ func trustedChain(ctx context.Context, f forge.Forge, trust *Trust, nr int, kind
 		if path.Base(c.File) == file {
 			return c.Content, nil
 		}
+	}
+	if len(dropped) > 0 {
+		return nil, fmt.Errorf("issue #%d has no complete trusted %s chain %s (%s)", nr, kind, file, strings.Join(dropped, "; "))
 	}
 	return nil, fmt.Errorf("issue #%d has no complete trusted %s chain %s", nr, kind, file)
 }

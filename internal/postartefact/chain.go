@@ -51,23 +51,31 @@ func (v *verdicts) reason(login string) string {
 // Chains reads the chains of kind ("" for every kind) in the comments of issue nr: per chain the
 // newest complete version whose comments all come from trusted authors and whose rebuilt content
 // hashes to its metadata. A comment of any other author is ignored and named in Skipped; nothing
-// is read unfiltered. The result is sorted on kind and file.
-func Chains(ctx context.Context, f forge.Forge, nr int, kind string, trust func(login string) (bool, error)) ([]Chain, error) {
+// is read unfiltered. The result is sorted on kind and file. A chain with no trusted complete
+// version is left out, and dropped names the authors skipped in those chains (login and reason,
+// never their text), so a caller can still say who was ignored.
+func Chains(ctx context.Context, f forge.Forge, nr int, kind string, trust func(login string) (bool, error)) (chains []Chain, dropped []string, err error) {
 	if trust == nil {
-		return nil, errors.New("no trust function: comments are never read unfiltered")
+		return nil, nil, errors.New("no trust function: comments are never read unfiltered")
 	}
 	comments, err := f.Comments(ctx, nr)
 	if err != nil {
-		return nil, fmt.Errorf("forge failed: %w", err)
+		return nil, nil, fmt.Errorf("forge failed: %w", err)
 	}
 	v := &verdicts{trust: trust, cache: map[string]string{}}
-	var out []Chain
 	for _, k := range chainKeys(comments, kind) {
-		if c, ok := buildChain(comments, k, v); ok {
-			out = append(out, c)
+		c, skipped, ok := buildChain(comments, k, v)
+		if ok {
+			chains = append(chains, c)
+			continue
+		}
+		for _, line := range skipped {
+			if !slices.Contains(dropped, line) {
+				dropped = append(dropped, line)
+			}
 		}
 	}
-	return out, nil
+	return chains, dropped, nil
 }
 
 // chainKeys are the chains in comments, of kind unless that is empty, sorted.
@@ -108,18 +116,19 @@ func trustedOf(comments []protocol.Comment, k chainKey, v *verdicts) (kept []pro
 	return kept, skipped
 }
 
-// buildChain is the newest complete trusted version of k that hashes to its metadata.
-func buildChain(comments []protocol.Comment, k chainKey, v *verdicts) (Chain, bool) {
+// buildChain is the newest complete trusted version of k that hashes to its metadata. Without one
+// it still returns the skipped lines of k.
+func buildChain(comments []protocol.Comment, k chainKey, v *verdicts) (Chain, []string, bool) {
 	kept, skipped := trustedOf(comments, k, v)
 	for {
 		parts := protocol.CurrentArtefact(kept, k.kind, k.file)
 		if len(parts) == 0 {
-			return Chain{}, false
+			return Chain{}, skipped, false
 		}
 		meta, _ := protocol.ParseArtefactMeta(parts[0].Body)
 		if content, ok := rebuilt(parts, meta.Hash); ok {
 			return Chain{Kind: k.kind, File: k.file, Version: meta.Version, Content: []byte(content),
-				Hash: meta.Hash, Skipped: skipped}, true
+				Hash: meta.Hash, Skipped: skipped}, skipped, true
 		}
 		kept = withoutVersion(kept, k, meta.Version)
 	}

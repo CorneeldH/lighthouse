@@ -198,7 +198,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   posts a spec or plan, `internal/unblock` releases waiting issues after a close.
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
-  chain of the issue (newest complete version, trusted authors only). The review records of
+  chain of the issue (newest complete version, trusted authors only). A skipped author is named
+  by login in the output, also when a whole chain had no trusted version. The review records of
   `internal/review` keep a copy of the work file in the record directory, so a review can be
   replayed after the file is gone.
 - **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`), the Evidence rows

@@ -458,3 +458,26 @@ func TestIntentDocsNeverReadsWorktreeFile(t *testing.T) {
 		}
 	}
 }
+
+// Classification: behaviour. Fails when a chain of only untrusted comments yields an intent doc, or
+// when its author stops being named, or when its text reaches the reviewer.
+func TestIntentDocsUntrustedOnlyChainNamesLoginOnly(t *testing.T) {
+	ff := &fakeForge{}
+	chainFor(t, ff, "mallory", "spec", "evil-design.md", 1, "evil text\n")
+	docs := docsOf(t, ff, Request{Issue: 1}, Checked{})
+	if _, ok := docByPath(docs, "evil-design.md"); ok {
+		t.Fatalf("docs = %+v; the untrusted chain became a doc", docs)
+	}
+	notice, ok := docByPath(docs, "(ignored chains)")
+	if !ok || !strings.Contains(notice.Text, `"mallory"`) {
+		t.Fatalf("docs = %+v; want a notice naming mallory", docs)
+	}
+	if _, ok := docByPath(docs, "(no spec or plan)"); !ok {
+		t.Errorf("docs = %+v; want the no-spec notice as well", docs)
+	}
+	for _, d := range docs {
+		if strings.Contains(d.Text, "evil") {
+			t.Fatalf("untrusted text reached the reviewer: %+v", d)
+		}
+	}
+}
