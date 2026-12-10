@@ -158,19 +158,19 @@ tick starts the next phase itself. Two entries:
    `board: false` means no board: report `board: skipped — no [forge.board] configured` and post
    without a status change. No item ID is needed.
 
-   **`default`: a spec, just committed.** At `default` you ask no question: read the
+   **`default`: a spec, just finished (posted as a work file, or committed when tracked).** At `default` you ask no question: read the
    board status (`lighthouse forge issue status <nr>`), post with
    `next: /lighthouse-review-spec <absolute spec path>` (step 5; if installed) and set the Status to
    `Controller` (step 6). Report in one line: the worktree now belongs to the controller, an edit there
    breaks the paired round 1 (`blind` refuses a work tree that is not clean). This holds only
-   in the window that just committed the spec (the brainstorm); another window that hands over an unreviewed
+   in the window that just finished the spec (the brainstorm); another window that hands over an unreviewed
    spec (pause, context full) falls under `no`. If the user gave an opt-out in this conversation before the
-   commit ("interactive", "review myself"), it is `no`: only the plain block, no post,
+   spec was finished ("interactive", "review myself"), it is `no`: only the plain block, no post,
    no Status change. It also holds only on the always-on host (`host.toml`)
    (`lighthouse config host-check`, exit 0: `host.controller = true`, or without that key a
    `tailscale_ip` bound on this machine). Elsewhere: the plain block plus one
    line why: the worktree does not exist there for the controller, and the controller would
-   return the issue. Back after the commit: the user moves the Status off `Controller`. That
+   return the issue. Back afterwards: the user moves the Status off `Controller`. That
    only stops the next phase; a running run finishes its phase
    (the controller stops no active unit).
 
