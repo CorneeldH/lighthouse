@@ -147,9 +147,12 @@ func (o *OwnWork) Error() string { return o.Detail }
 // GetStatus is the HTTP status of the answer, 409.
 func (o *OwnWork) GetStatus() int { return o.Status }
 
-// Relocation is the body and the answer of POST relocate: the start command.
+// Relocation is the body and the answer of POST relocate: the start command. File is the work
+// file the node writes into the worktree when it is missing, before it relocates (#622); a node
+// from before it refuses a body with File (422), and the answer never carries one.
 type Relocation struct {
-	Command string `json:"command"`
+	Command string          `json:"command"`
+	File    *workplace.File `json:"file,omitempty"`
 }
 
 // GitState is the answer of GET git: workplace.Dirty and workplace.Unpushed of the worktree.

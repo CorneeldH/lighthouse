@@ -303,6 +303,77 @@ func TestRelocateErrorIs4xxWithDetail(t *testing.T) {
 	}
 }
 
+// The work file of the relocate tests and a command whose path names it in another checkout.
+const (
+	nodeWorkFile    = ".lighthouse/work/plans/p.md"
+	nodeWorkCommand = "/lighthouse-x /home/elsewhere/checkout/.lighthouse/work/plans/p.md"
+)
+
+func relocateWithFile(f fixture, name string) *httptest.ResponseRecorder {
+	return send(f.h, http.MethodPost, nodeapi.Prefix+"/workspaces/ws-1/relocate", nodeapi.Relocation{Command: nodeWorkCommand,
+		File: &workplace.File{Name: name, Content: []byte("plan\n")}})
+}
+
+// A work file in the request is written into the worktree when it is missing, before the
+// relocation looks for it (#622).
+func TestNodeRelocateWritesFileBeforeRelocate(t *testing.T) {
+	testpath.SkipOnWindowsPOSIXAbs(t)
+	repo := gitRepo(t)
+	f := newFixture(t, map[string]string{"ws-1": repo}, nodeToken)
+	rec := relocateWithFile(f, nodeWorkFile)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var got nodeapi.Relocation
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "/lighthouse-x " + filepath.Join(root, ".lighthouse", "work", "plans", "p.md"); got.Command != want {
+		t.Errorf("command = %q, want %q", got.Command, want)
+	}
+	if data, err := os.ReadFile(filepath.Join(repo, ".lighthouse", "work", "plans", "p.md")); err != nil || string(data) != "plan\n" {
+		t.Errorf("work file = %q, %v; want plan", data, err)
+	}
+}
+
+// A work file the worktree already has is the run's own: the request does not overwrite it.
+func TestNodeRelocateKeepsExistingWorkFile(t *testing.T) {
+	testpath.SkipOnWindowsPOSIXAbs(t)
+	repo := gitRepo(t)
+	dir := filepath.Join(repo, ".lighthouse", "work", "plans")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "p.md", "mine\n")
+	f := newFixture(t, map[string]string{"ws-1": repo}, nodeToken)
+	if rec := relocateWithFile(f, nodeWorkFile); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "p.md")); string(data) != "mine\n" {
+		t.Errorf("work file = %q, want it untouched", data)
+	}
+}
+
+// A work file whose name leaves the worktree is refused and writes nothing.
+func TestNodeRelocateRefusesWorkFileOutsideWorktree(t *testing.T) {
+	repo := gitRepo(t)
+	f := newFixture(t, map[string]string{"ws-1": repo}, nodeToken)
+	rec := relocateWithFile(f, "../escape.md")
+	if rec.Code < 400 || rec.Code >= 500 {
+		t.Fatalf("status = %d, want 4xx: %s", rec.Code, rec.Body.String())
+	}
+	if p := problem(t, rec); !strings.Contains(p.Detail, "../escape.md") {
+		t.Errorf("detail = %q, want it to name the work file", p.Detail)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(repo), "escape.md")); err == nil {
+		t.Error("a file was written outside the worktree")
+	}
+}
+
 func TestSessionsMirrorsForgeAgentSessions(t *testing.T) {
 	// The body has the shape kenn-forge's /agent-sessions answers, as kennforge.Adapter.Sessions
 	// reads it: runtime_session_key, state (null allowed), session_id, updated_at.

@@ -398,13 +398,14 @@ func paxInt(hdr *tar.Header, key string) (int64, error) {
 	return n, nil
 }
 
-// Relocate is POST relocate: the start command relocated onto the worktree on the node. A
-// command the node cannot relocate (422) is an error with its reason.
-func (c *NodeClient) Relocate(ctx context.Context, id, command string) (string, error) {
+// Relocate is POST relocate: the start command relocated onto the worktree on the node, with the
+// work file the node writes there first when it is missing (nil: none). A command the node
+// cannot relocate (422) is an error with its reason.
+func (c *NodeClient) Relocate(ctx context.Context, id, command string, file *workplace.File) (string, error) {
 	var out nodeapi.Relocation
 	err := c.call(ctx, request{
 		method: http.MethodPost, path: nodePath(nodeapi.PathRelocate, "id", id),
-		body: nodeapi.Relocation{Command: command}, timeout: nodeGitTimeout,
+		body: nodeapi.Relocation{Command: command, File: file}, timeout: nodeGitTimeout,
 	}, &out)
 	return out.Command, err
 }

@@ -1,11 +1,27 @@
 package dispatch
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/postartefact"
+	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
+
+// HandoffPath is the path argument of a start command: the spec or plan its handoff names, ""
+// when the command has none.
+func HandoffPath(command string) string {
+	fields := strings.Fields(command)
+	if len(fields) != 2 || !pathArg.MatchString(fields[1]) {
+		return ""
+	}
+	return fields[1]
+}
 
 // Relocate moves the path argument of command into worktree, the run's own. A handoff written
 // in another checkout of the repo names its spec or plan there (#237): a path the run cannot
@@ -14,20 +30,91 @@ import (
 // argument, or with one already in worktree, stays as it is; a path of which no such tail is a
 // file in worktree is an error.
 func Relocate(command, worktree string) (string, error) {
-	fields := strings.Fields(command)
-	if len(fields) != 2 || !pathArg.MatchString(fields[1]) {
+	arg := HandoffPath(command)
+	if arg == "" {
 		return command, nil
 	}
-	p, root := filepath.Clean(fields[1]), filepath.Clean(worktree)
+	p, root := filepath.Clean(arg), filepath.Clean(worktree)
 	if strings.HasPrefix(p, root+string(filepath.Separator)) {
 		return command, nil
 	}
+	verb := strings.Fields(command)[0]
 	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
 	for i := 0; i <= len(parts)-2; i++ {
 		candidate := filepath.Join(append([]string{root}, parts[i:]...)...)
 		if st, err := os.Stat(candidate); err == nil && st.Mode().IsRegular() {
-			return fields[0] + " " + candidate, nil
+			return verb + " " + candidate, nil
 		}
 	}
-	return "", fmt.Errorf("%s is not in the worktree %s, and no file there has its tail", fields[1], worktree)
+	return "", fmt.Errorf("%s is not in the worktree %s, and no file there has its tail", arg, worktree)
+}
+
+// WorkPaths are paths.specs and paths.plans of a repo, relative to it.
+type WorkPaths struct{ Specs, Plans string }
+
+// EnsureWorkFile puts the work file the handoff path names back into a fresh worktree (#622). A
+// path under paths.specs or paths.plans names a gitignored file that only the worktree of the
+// handoff holds; its content comes from the chain in issue nr with the file name of the path,
+// read through trust, so exactly the document of the handoff, never the newest of its kind.
+//
+// On self, worktree is the run's worktree: a file already there is kept (nil, nil, no forge
+// read), a missing one is written and returned. On a node, worktree is "": the file is only
+// returned, for the relocate request. A path under neither is nil, nil. No trusted chain of that
+// file is an error, which the start turns into start_failed. Relocate runs after it, and lets a
+// path already under the worktree through unchecked.
+func EnsureWorkFile(ctx context.Context, f forge.Forge, trust *Trust, nr int, handoffPath, worktree string,
+	paths WorkPaths) (*workplace.File, error) {
+	kind, name := workFileName(handoffPath, paths)
+	if kind == "" {
+		return nil, nil
+	}
+	if worktree != "" {
+		if _, err := os.Lstat(filepath.Join(worktree, filepath.FromSlash(name))); err == nil {
+			return nil, nil
+		}
+	}
+	content, err := trustedChain(ctx, f, trust, nr, kind, path.Base(name))
+	if err != nil {
+		return nil, err
+	}
+	file := &workplace.File{Name: name, Content: content}
+	if worktree != "" {
+		if err := file.WriteIfMissing(worktree); err != nil {
+			return nil, err
+		}
+	}
+	return file, nil
+}
+
+// workFileName is the kind ("spec" or "plan") and the worktree-relative name of the file
+// handoffPath names when its directory ends in paths.specs or paths.plans; "", "" otherwise.
+func workFileName(handoffPath string, paths WorkPaths) (kind, name string) {
+	dir, base := path.Split(path.Clean(filepath.ToSlash(handoffPath)))
+	for _, d := range []struct{ kind, dir string }{{"spec", paths.Specs}, {"plan", paths.Plans}} {
+		rel := strings.Trim(path.Clean(filepath.ToSlash(d.dir)), "/")
+		if rel != "" && rel != "." && strings.HasSuffix(dir, "/"+rel+"/") {
+			return d.kind, rel + "/" + base
+		}
+	}
+	return "", ""
+}
+
+// trustedChain is the content of the newest complete chain of kind for file in issue nr, of
+// authors trust lets through.
+func trustedChain(ctx context.Context, f forge.Forge, trust *Trust, nr int, kind, file string) ([]byte, error) {
+	if trust == nil {
+		return nil, fmt.Errorf("issue #%d: no trust to read the %s chain %s with", nr, kind, file)
+	}
+	chains, err := postartefact.Chains(ctx, f, nr, kind, func(login string) (bool, error) {
+		return trust.Trusted(ctx, login)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("issue #%d: %s chain %s: %w", nr, kind, file, err)
+	}
+	for _, c := range chains {
+		if path.Base(c.File) == file {
+			return c.Content, nil
+		}
+	}
+	return nil, fmt.Errorf("issue #%d has no complete trusted %s chain %s", nr, kind, file)
 }

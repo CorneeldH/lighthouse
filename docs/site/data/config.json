@@ -586,6 +586,8 @@
                 "internal/cli/pushworkflows.go",
                 "internal/cli/telemetry_collect.go",
                 "internal/cli/tick_collect.go",
+                "internal/dispatch/apply.go",
+                "internal/dispatch/relocate.go",
                 "internal/kpi/startissue.go",
                 "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
@@ -621,6 +623,8 @@
               "readers": [
                 "internal/cli/postartefact.go",
                 "internal/cli/pushworkflows.go",
+                "internal/dispatch/apply.go",
+                "internal/dispatch/relocate.go",
                 "internal/kpi/startissue.go",
                 "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",

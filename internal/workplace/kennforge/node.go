@@ -189,13 +189,14 @@ func (a *Adapter) Unpushed(ctx context.Context, workspaceID, mergedHead string) 
 	return unpushed, nil
 }
 
-// Relocate is dispatch.Relocate of the start command onto the worktree on the node.
-func (a *Adapter) Relocate(ctx context.Context, workspaceID, command string) (string, error) {
+// Relocate is dispatch.Relocate of the start command onto the worktree on the node, which first
+// writes file there when it is missing.
+func (a *Adapter) Relocate(ctx context.Context, workspaceID, command string, file *workplace.File) (string, error) {
 	n, err := a.nodeOnly("relocate in " + workspaceID)
 	if err != nil {
 		return "", err
 	}
-	out, err := n.Relocate(ctx, workspaceID, command)
+	out, err := n.Relocate(ctx, workspaceID, command, file)
 	if err != nil {
 		return "", fmt.Errorf("relocate in %s on node %s: %w", workspaceID, a.Node, err)
 	}

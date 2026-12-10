@@ -146,9 +146,10 @@ type (
 		LastCommit                          string
 		Measured                            bool
 	}
-	// Relocator relocates the start command onto the worktree of the workspace.
+	// Relocator relocates the start command onto the worktree of the workspace. A non-nil file
+	// is written into that worktree first when it is missing there (#622).
 	Relocator interface {
-		Relocate(ctx context.Context, workspaceID, command string) (string, error)
+		Relocate(ctx context.Context, workspaceID, command string, file *File) (string, error)
 	}
 	// PermissionReader reads the raw permission note of a run; nil, nil when it has none.
 	PermissionReader interface {
