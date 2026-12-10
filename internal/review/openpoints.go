@@ -350,13 +350,34 @@ func configString(key string) (string, error) {
 	return fmt.Sprint(v), nil
 }
 
-// specDocs are the specs that the **Spec:** line of a plan names and that exist under repo.
-func specDocs(plan, text, repo string) ([]string, error) {
-	specsDir, err := configString("paths.specs")
+// configDirs are the directories of a paths.* key: the configured one first, then the default
+// (the old directory of a repo that has since moved to work files), each without slashes at
+// the ends and listed once.
+func configDirs(key string) ([]string, error) {
+	configured, err := configString(key)
 	if err != nil {
 		return nil, err
 	}
-	specPath := regexp.MustCompile(regexp.QuoteMeta(strings.Trim(specsDir, "/")) + "/[^\\s)\\]>`'\"#]+\\.md")
+	dirs := []string{strings.Trim(configured, "/")}
+	if d, ok := config.Default(key); ok {
+		if old := strings.Trim(fmt.Sprint(d), "/"); old != dirs[0] {
+			dirs = append(dirs, old)
+		}
+	}
+	return dirs, nil
+}
+
+// specDocs are the specs that the **Spec:** line of a plan names and that exist under repo.
+func specDocs(plan, text, repo string) ([]string, error) {
+	specsDirs, err := configDirs("paths.specs")
+	if err != nil {
+		return nil, err
+	}
+	quoted := make([]string, len(specsDirs))
+	for i, d := range specsDirs {
+		quoted[i] = regexp.QuoteMeta(d)
+	}
+	specPath := regexp.MustCompile("(?:" + strings.Join(quoted, "|") + ")/[^\\s)\\]>`'\"#]+\\.md")
 	specLine := ""
 	for _, line := range splitLines(text) {
 		if strings.HasPrefix(line, "**Spec:**") {
@@ -400,11 +421,10 @@ func containsString(list []string, s string) bool {
 // document is skipped; any other read error, a file that is not UTF-8 text or a config error
 // is returned.
 func PROpenPoints(docs []string, repo string) (string, error) {
-	plansDir, err := configString("paths.plans")
+	plansDirs, err := configDirs("paths.plans")
 	if err != nil {
 		return "", err
 	}
-	plansDir = strings.Trim(plansDir, "/") + "/"
 	var sections []string
 	seen := map[string]bool{}
 	queue := append([]string(nil), docs...)
@@ -416,7 +436,7 @@ func PROpenPoints(docs []string, repo string) (string, error) {
 			continue
 		}
 		seen[key] = true
-		section, specs, isPlan, err := docOpenPoints(doc, repo, plansDir)
+		section, specs, isPlan, err := docOpenPoints(doc, repo, plansDirs)
 		if err != nil {
 			return "", err
 		}
@@ -436,7 +456,7 @@ func PROpenPoints(docs []string, repo string) (string, error) {
 // docOpenPoints reads one document of PROpenPoints: section is its "From <doc>:" block of open
 // points, "" without a block; for a plan (isPlan) specs are the specs it names. A missing
 // document gives nothing.
-func docOpenPoints(doc, repo, plansDir string) (section string, specs []string, isPlan bool, err error) {
+func docOpenPoints(doc, repo string, plansDirs []string) (section string, specs []string, isPlan bool, err error) {
 	data, err := os.ReadFile(doc)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil, false, nil
@@ -461,7 +481,7 @@ func docOpenPoints(doc, repo, plansDir string) (section string, specs []string, 
 		}
 		section = strings.Join(lines, "\n")
 	}
-	if strings.HasPrefix(rel(doc, repo), plansDir) {
+	if inAnyDir(rel(doc, repo), plansDirs) {
 		specs, err := specDocs(doc, text, repo)
 		if err != nil {
 			return "", nil, false, err
@@ -469,4 +489,14 @@ func docOpenPoints(doc, repo, plansDir string) (section string, specs []string, 
 		return section, specs, true, nil
 	}
 	return section, nil, false, nil
+}
+
+// inAnyDir reports whether path lies under one of dirs.
+func inAnyDir(path string, dirs []string) bool {
+	for _, d := range dirs {
+		if strings.HasPrefix(path, d+"/") {
+			return true
+		}
+	}
+	return false
 }

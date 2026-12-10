@@ -14,6 +14,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
@@ -481,5 +482,128 @@ func TestStartAcceptsAnAbsoluteDocInsideTheRepo(t *testing.T) {
 	}
 	if meta["plan"] != "docs/plan.md" || meta["chain_key"] != "plan" {
 		t.Errorf("attempt.json = %v, want a repo-relative plan", meta)
+	}
+}
+
+// workRepo is a git repo with one commit whose .gitignore hides .lighthouse/work/, and the work
+// file plan at that path with text; it returns the repo, the repo-relative doc and HEAD.
+func workRepo(t *testing.T, text string) (repo, doc, head string) {
+	t.Helper()
+	repo = t.TempDir()
+	run := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	writeFile(t, filepath.Join(repo, ".gitignore"), ".lighthouse/work/\n")
+	skill := filepath.Join(repo, ".claude", "skills", "lighthouse-review-plan")
+	writeFile(t, filepath.Join(skill, "reviewer-prompt.md"), "prompt\n")
+	writeFile(t, filepath.Join(skill, "findings.schema.json"), "{}\n")
+	run("init", "-q")
+	run("add", "-A")
+	run("commit", "-qm", "init")
+	doc = ".lighthouse/work/plans/2026-01-01-issue-1-x.md"
+	writeFile(t, filepath.Join(repo, doc), text)
+	return repo, doc, run("rev-parse", "HEAD")
+}
+
+var workDeps = Deps{
+	CodexVersion: func() *string { v := "codex 1"; return &v },
+	Now:          func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) },
+}
+
+func TestStartIgnoredDocNeedsNoCommit(t *testing.T) {
+	repo, doc, head := workRepo(t, "# v1\n")
+	attempt, err := Start(doc, repo, t.TempDir(), "plan", workDeps)
+	if err != nil {
+		t.Fatalf("Start on an ignored, uncommitted doc: %v", err)
+	}
+	meta, err := ReadMeta(attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta["reviewed_sha"] != head {
+		t.Errorf("reviewed_sha = %v, want HEAD %s", meta["reviewed_sha"], head)
+	}
+	if meta["plan_sha256_reviewed"] != Sum([]byte("# v1\n")) {
+		t.Errorf("plan_sha256_reviewed = %v", meta["plan_sha256_reviewed"])
+	}
+	if meta["plan_artefact_reviewed"] != protocol.ArtefactHash([]byte("# v1\n")) {
+		t.Errorf("plan_artefact_reviewed = %v", meta["plan_artefact_reviewed"])
+	}
+}
+
+func TestStartTrackedDocStillNeedsCommit(t *testing.T) {
+	repo, _, _ := workRepo(t, "")
+	writeFile(t, filepath.Join(repo, "docs", "plan.md"), "# plan\n")
+	_, err := Start(docsDir+"plan.md", repo, t.TempDir(), "plan", workDeps)
+	var invalid *InvalidError
+	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "commit first") {
+		t.Errorf("Start on an untracked, not ignored doc: error = %v, want 'commit first'", err)
+	}
+}
+
+// buildWork starts an attempt on the work file, writes round 1 and builds the record.
+func buildWork(t *testing.T, repo, doc, head string) (attempt string, rec *orderedjson.Object) {
+	t.Helper()
+	attempt, err := Start(doc, repo, t.TempDir(), "plan", workDeps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"review_markdown":"x","status":"s","findings":[]}`)
+	writeFile(t, filepath.Join(attempt, "round-1.snapshot.md"), "# v1\n")
+	in := RecordInput{Repo: repo, Outcome: "converged", ReviewMode: "codex", FinalSHA: head,
+		SkillDir: DefaultSkillDirs["plan"], CodexHome: t.TempDir()}
+	rec, err = BuildRecord(attempt, in, workDeps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return attempt, rec
+}
+
+func TestRoundRecordsSnapshotArtefactHash(t *testing.T) {
+	repo, doc, head := workRepo(t, "# v1\n")
+	_, rec := buildWork(t, repo, doc, head)
+	got, _ := rec.Get("round_artefacts")
+	want := []any{protocol.ArtefactHash([]byte("# v1\n"))}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("round_artefacts = %v, want %v", got, want)
+	}
+}
+
+func TestFinalSumDiffersWhenTextChangedAfterRound1(t *testing.T) {
+	repo, doc, head := workRepo(t, "# v1\n")
+	attempt, err := Start(doc, repo, t.TempDir(), "plan", workDeps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"review_markdown":"x","status":"s","findings":[]}`)
+	writeFile(t, filepath.Join(repo, doc), "# v2\n")
+	in := RecordInput{Repo: repo, Outcome: "converged", ReviewMode: "codex", FinalSHA: head,
+		SkillDir: DefaultSkillDirs["plan"], CodexHome: t.TempDir()}
+	rec, err := BuildRecord(attempt, in, workDeps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed, _ := rec.Get("plan_sha256_reviewed")
+	final, _ := rec.Get("plan_sha256_final")
+	if reviewed != Sum([]byte("# v1\n")) || final != Sum([]byte("# v2\n")) || reviewed == final {
+		t.Errorf("reviewed = %v, final = %v", reviewed, final)
+	}
+}
+
+func TestWriteCopiesWorkFileIntoRecordDir(t *testing.T) {
+	repo, doc, head := workRepo(t, "# v1\n")
+	attempt, rec := buildWork(t, repo, doc, head)
+	dataRoot := t.TempDir()
+	final, err := Write(attempt, rec, dataRoot, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(final, "plan.md"))
+	if err != nil || string(got) != "# v1\n" {
+		t.Errorf("record copy = %q, %v; want the work file", got, err)
 	}
 }

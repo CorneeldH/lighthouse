@@ -219,3 +219,28 @@ func TestPROpenPointsConfigErrors(t *testing.T) {
 		}
 	})
 }
+
+// With paths.* pointing at the work directories, documents in the old directories still count.
+func TestOpenPointsFallsBackToOldDir(t *testing.T) {
+	useHeadings(t, "en")
+	toml := filepath.Join(t.TempDir(), "lighthouse.toml")
+	writeFile(t, toml, "[project]\nlanguage = \"en\"\n[paths]\nspecs = \".lighthouse/work/specs\"\nplans = \".lighthouse/work/plans\"\n")
+	t.Setenv("LIGHTHOUSE_TOML", toml)
+	repo := t.TempDir()
+	block, err := RenderOpen(3, []Point{{FindingID: "r3-f1", Severity: "MAJOR", Section: "S", Problem: "P"}}, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldSpecs := docsDir + "developer/" + "planning/specs/"
+	oldPlans := docsDir + "developer/" + "planning/plans/"
+	writeFile(t, filepath.Join(repo, oldSpecs, "s.md"), "# Spec\n\n"+block)
+	plan := filepath.Join(repo, oldPlans, "p.md")
+	writeFile(t, plan, "# Plan\n\n**Spec:** "+oldSpecs+"s.md\n")
+	out, err := PROpenPoints([]string{plan}, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "From "+oldSpecs+"s.md:") {
+		t.Errorf("PROpenPoints = %q, want the spec of the plan in the old directory", out)
+	}
+}
