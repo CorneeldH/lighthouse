@@ -2,11 +2,14 @@ package collect
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/transcript"
 )
 
@@ -39,5 +42,29 @@ func TestFindWrittenPlanPrefersRecordCopy(t *testing.T) {
 	f, err = findWrittenPlan(context.Background(), opt, written, trajectory{repo: "o/r", issue: 9})
 	if err != nil || f == nil || f.Text != "## Task 1\n" {
 		t.Fatalf("plan %+v, err %v: want the written file", f, err)
+	}
+}
+
+// Classification: fails when findWrittenPlan stops falling back to the old default of paths.plans:
+// after init --upgrade PlansDir is the work-file dir, but a session may still write the plan under
+// the old dir during the move.
+func TestFindWrittenPlanFallsBackToOldDefaultDir(t *testing.T) {
+	v, ok := config.Default("paths.plans")
+	if !ok {
+		t.Fatal("paths.plans has no default")
+	}
+	rel := strings.Trim(fmt.Sprint(v), "/") + "/2026-11-24-issue-7-plan.md"
+	repo := t.TempDir()
+	abs := filepath.Join(repo, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte("## Task 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opt := Options{PlansDir: ".lighthouse/work/plans", RepoDir: repo}
+	f, err := findWrittenPlan(context.Background(), opt, []transcript.WrittenFile{{Path: abs}}, trajectory{repo: "o/r", issue: 7})
+	if err != nil || f == nil || f.Rel != rel || f.Text != "## Task 1\n" {
+		t.Fatalf("plan %+v, err %v: want the plan under the old default dir", f, err)
 	}
 }
