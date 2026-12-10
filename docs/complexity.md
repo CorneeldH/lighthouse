@@ -69,7 +69,8 @@ go cognitive_over_15 = 2 (baseline 2)
 ```
 
 Een as die niet te meten is, heet `<taal> <sleutel> not measurable`. `show` toont ook
-`<taal> repeated_strings = <n> (baseline <m>)`.
+`<taal> repeated_strings = <n> (baseline <m>)`, en `<taal> repeated_strings = <n> (no baseline)` zolang
+de sleutel in de baseline ontbreekt.
 
 ### `tighten`
 
@@ -109,7 +110,7 @@ kapotte baseline: de harde grens hangt niet van de baseline af, dus een functie 
 ## De baseline
 
 De baseline is `complexity-baseline.toml` in de root van de repo. Per actieve taal staat er één
-sectie, met drie sleutels:
+sectie, met drie sleutels, waarvan `repeated_strings` optioneel is:
 
 ```toml
 # Maintained by "lighthouse complexity tighten": values may only go down.
@@ -193,12 +194,21 @@ Het script laadt `eslint` uit de `node_modules` van die root, zet de regel erbij
 (parser, ignores) blijft gelden. De runner werkt met flat config (`eslint.config.js`) en met
 eslintrc (`.eslintrc.*`).
 
-Een Node-root meet de runner alleen met **eslint 8.57 of nieuwer**, met voor de cognitieve as
-`eslint-plugin-sonarjs` 3.x of 4.x. Onder eslint 8 laden sommige 3.0.x-versies van de plugin niet
-(3.0.5 en 3.0.7 falen met `typescript_1.default.SyntaxKind` undefined); pin dan een versie die laadt,
-zoals 3.0.4. Is eslint ouder dan 8.57, dan blijft de complexiteit gemeten (via de eslint-CLI) en is
-alleen `repeated_strings` `COULD NOT CHECK`, met de gevonden versie en de vereiste in de reden. Dat
-geldt ook als de runner faalt of onleesbare uitvoer geeft. Nooit een stil nul.
+Een Node-root meet de runner alleen met **eslint 8.57 of nieuwer**, en voor de cognitieve as
+`eslint-plugin-sonarjs`, getest met 3.0.4 en 4.2.3. Onder eslint 8 laden sommige 3.0.x-versies van de
+plugin niet (3.0.5 en 3.0.7 falen met `typescript_1.default.SyntaxKind` undefined); pin dan een
+versie die laadt, zoals 3.0.4.
+
+Is eslint ouder dan 8.57, dan meet de runner niet. Lighthouse valt terug op de eslint-CLI: de
+complexiteit blijft gemeten, maar `repeated_strings` is `COULD NOT CHECK`, met de gevonden versie en
+de vereiste in de reden. Dat heeft gevolgen, ook als de baseline de sleutel nog niet heeft: `check`
+geeft exit `3` voor elke as die niet meet, dus de workflow `lighthouse-node-complexity` is rood, de
+Stop-hook meldt `COULD NOT CHECK` en `tighten` weigert te schrijven. De oplossing is eslint
+bijwerken naar 8.57 of nieuwer, bijvoorbeeld door een oudere Expo SDK te upgraden.
+
+Faalt de runner op een andere manier (exit `2`) of geeft hij onleesbare JSON, dan is de hele
+Node-root `COULD NOT CHECK`, voor alle assen. Alleen een onleesbare `lighthouse/repeated-strings`-melding
+maakt alleen die as onmeetbaar. Nooit een stil nul.
 
 Expo telt als Node: `lighthouse complexity` meet `expo` als `node`. Een repo met Expo krijgt het
 pack `node` ook voorgesteld, en daarmee de Stop-hook en de workflow. Kiest een adopter het pack
@@ -240,21 +250,26 @@ Wat wel telt:
 ## Node: eslint en de plugin
 
 De cyclomatische as meet de eslint-regel `complexity`. De cognitieve as meet
-`sonarjs/cognitive-complexity` uit `eslint-plugin-sonarjs`. De meting draait per Node-root:
+`sonarjs/cognitive-complexity` uit `eslint-plugin-sonarjs`. De meting draait per Node-root met
+`node <tijdelijke map>/runner.mjs`: het runner-script uit het binary, dat eslint uit de
+`node_modules` van de root laadt, `allowInlineConfig: false` zet en de twee regels plus
+`lighthouse/repeated-strings` draait (zie [Herhaalde strings](#herhaalde-strings)). Alleen voor een
+eslint ouder dan 8.57 valt lighthouse terug op:
 
 ```
 npx --no-install eslint --no-inline-config --plugin sonarjs --rule 'complexity: [error, 10]' --rule 'sonarjs/cognitive-complexity: [error, 15]' --format json .
 ```
 
-De config van de adopter blijft gelden, dus zijn parser (TypeScript, JSX) en zijn ignores ook. Het
-commando leest alleen de twee genoemde regels uit de JSON.
+De config van de adopter blijft gelden, dus zijn parser (TypeScript, JSX) en zijn ignores ook. De
+meting leest alleen de genoemde regels uit de JSON.
 
 Een Node-root die niet te meten is, geeft nooit een stil groen:
 
 - Geen `node_modules/eslint`: `COULD NOT CHECK`, met de hint `npm ci`.
-- `npx` niet op PATH: `COULD NOT CHECK`, met de reden `npx is not on PATH, needed for the Node
+- `node` niet op PATH: `COULD NOT CHECK`, met de reden `node is not on PATH, needed for the Node
   root <root>; install Node.js`, en exit `3`. Die reden verschijnt zodra `node_modules/eslint`
-  bestaat: de controle op eslint draait eerst. Dus ook geen stil groen.
+  bestaat: de controle op eslint draait eerst. Alleen in de terugval (eslint < 8.57) is `npx` nodig,
+  met dezelfde reden voor `npx`.
 - Een bestand dat eslint niet kan parseren (een fatale melding): `COULD NOT CHECK`, exit `3`. Elk
   zo'n bestand krijgt een eigen regel op stderr, `<bestand>:<regel>: eslint could not check this
   file: <melding van eslint>`.
