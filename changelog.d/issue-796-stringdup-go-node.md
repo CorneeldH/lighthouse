@@ -1,0 +1,4 @@
+---
+type: added
+---
+`lighthouse complexity` heeft een derde as, `repeated_strings`, voor Go en Node (en daarmee Expo): het aantal herhaalde string-literals (een waarde die in een bestand minstens drie keer voorkomt in een vergelijking, een map-sleutel, een index of een `case`). Het aantal mag niet stijgen; `//nolint` en `eslint-disable` verbergen het niet. Een bestaande `complexity-baseline.toml` krijgt de sleutel zo: draai eerst `lighthouse init --upgrade` en daarna `lighthouse complexity tighten`, in die volgorde, want een sleutel die een nieuwer binary schreef, laat een CI op een oudere manifest-versie falen. Tot dan is een ontbrekende sleutel een hint, geen rood. De Node-meting vraagt eslint 8.57 of nieuwer; met een oudere eslint blijft de complexiteit gemeten en is alleen deze as `COULD NOT CHECK`. Zie `docs/complexity.md`.
