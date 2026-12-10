@@ -157,11 +157,21 @@ func architectureAffected(root string, cfg architecture.Config, commit string, e
 		branch = strings.TrimSpace(out.String())
 	}
 	changed, err := architecture.ChangedFiles(root, branch, commit)
-	if errors.Is(err, architecture.ErrEmptyDiff) {
-		return nil, fmt.Errorf("%w: HEAD has no change against origin/%s; pass --commit <sha>", err, branch)
-	}
 	if err != nil {
-		return nil, err
+		return nil, emptyDiffHint(err, branch, commit)
 	}
 	return architecture.Affected(root, cfg, changed, except)
+}
+
+// emptyDiffHint says what was empty: the given commit (a merge commit has no files of its own), or
+// HEAD against origin/<branch>, where --commit is the way out. Any other error passes unchanged.
+func emptyDiffHint(err error, branch, commit string) error {
+	switch {
+	case !errors.Is(err, architecture.ErrEmptyDiff):
+		return err
+	case commit != "":
+		return fmt.Errorf("%w: commit %s has no changed files", err, commit)
+	default:
+		return fmt.Errorf("%w: HEAD has no change against origin/%s; pass --commit <sha>", err, branch)
+	}
 }

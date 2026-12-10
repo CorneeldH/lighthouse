@@ -179,3 +179,16 @@ func TestAffectedCommitFlagUsesThatCommit(t *testing.T) {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
 	}
 }
+
+// Classification: cli-output. Fails when an empty --commit (here an empty commit; a merge commit
+// reads the same) gets the hint to pass --commit, which was already passed.
+func TestAffectedEmptyCommitNamesTheCommit(t *testing.T) {
+	affectedRepo(t, architectureTOML, false)
+	gitCLI(t, "commit", "-q", "--allow-empty", "-m", "empty")
+	sha := strings.TrimSpace(gitCLI(t, "rev-parse", "HEAD"))
+	code, out, errOut := runAffected(t, "--commit", sha)
+	if code != 2 || out != "" || !strings.Contains(errOut, "commit "+sha+" has no changed files") ||
+		strings.Contains(errOut, "pass --commit") {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
