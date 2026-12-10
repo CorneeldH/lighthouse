@@ -96,7 +96,8 @@ Drie opdrachten schrijven wat het tabblad leest; geen ervan draait vanuit het ta
   [`review-index.md`](review-index.md).
 - **`lighthouse measure-recovery --repo-dir <pad>`** meet per gemergde PR het herstel na de merge
   (`recoveries`, `recovery_items`) en legt de kenmerken van het traject vast: route (uit het
-  triagecomment), gebied (uit het gebiedslabel) en PR-grootte (coderegels). Een traject zonder
+  triagecomment van `lighthouse triage` of van `/lighthouse-start-issue`, dat met
+  `lighthouse route-mark` ook voor handwerk een route vastlegt), gebied (uit het gebiedslabel) en PR-grootte (coderegels). Een traject zonder
   triagemarker kost bij elke run twee forge-lezingen en een `traits #<issue>:`-regel, tot de
   marker er is. Een gebied zoekt hij alleen met `[labels] area_prefix`. Wat de forge niet kon
   leveren (bijvoorbeeld een mislukte lezing van de comments) blijft leeg tot een volgende run. Zie

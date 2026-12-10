@@ -162,6 +162,14 @@ Copy that line **literally** into your answer, **before** the next `Skill` call.
 KPI row `gate` counts (and `scout` the sub-letter); a line that only comes after handing on counts
 as routed silently.
 
+**Mark the route.** When the route is executed — gate `1`, `2`, `4a`, `4b` or `4c` (also `4c` with a
+block) — run, with `dangerouslyDisableSandbox: true`, `lighthouse route-mark <nr> <gate>` with the
+gate of the line (`4b`, not `Poort 4b`), and report the one `route-mark:` line it prints. Not on
+route `stop`, gate `0`, or a route a block keeps from executing. `skipped — already marked` is a
+restart with the same route: nothing to do. An `ERROR` line is reported and the route goes on: the
+marker is telemetry, not a gate. Never build the marker yourself: `measure-recovery` and triage
+read it with `ParseTriageMarker`.
+
 Then execute the reported route:
 
 | Line | Execution |
@@ -328,6 +336,7 @@ plugin's own folder.
 - ✅ Get the route from `lighthouse-route-issue` and copy its line literally before the next
   `Skill` call · ❌ route yourself, summarise the line, or name it only after handing on
 - ✅ After b: commit the plan, then `/lighthouse-write-handoff` with the choice review, controller (if present) or interactive · ❌ SDD in the same session, or skip the plan review without a decision of the user
+- ✅ `lighthouse route-mark` after the route line, when the route runs · ❌ a hand-built marker, or a marker on a stop
 - ✅ Name the project path when handing on · ❌ let superpowers choose its own default folder
 - ✅ At 4b/4c call the scout or skip it with a concrete reason · ❌ skip it silently
 - ✅ Leave the pack in context and refer to it with `IMPACT PACK: in context, do not repeat` · ❌ summarise, paraphrase or repeat the pack in the Skill args
@@ -372,6 +381,7 @@ whether gates 1 and 2 fire at all or are dead wood.
 - **A milestone without DoD text does not exist.** If you come across one, report it — hanging
   the issue in it is a guess then.
 - **This skill sets exactly one transition on the board: `To do` → `In progress`** (a legacy `On hold` item too).
+  Plus one comment by `route-mark`.
   No other status, and one label change: after an approved spec at gate `4c` it takes off
   `labels.needs_mind` (see Gate 4c below).
   `Controller` (if present) stays: a handover to the controller. For the rest
