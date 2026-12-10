@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -229,17 +230,20 @@ func (p *poster) dirs() ([]kindDir, *Error) {
 			out = append(out, kindDir{prefix, e.kind})
 		}
 	}
-	// The old default directories stay valid next to a configured work directory.
-	for _, d := range []kindDir{{"docs/developer/planning/specs/", "spec"}, {"docs/developer/planning/plans/", "plan"}} {
-		known := false
-		for _, o := range out {
-			known = known || o.prefix == d.prefix
-		}
-		if !known {
-			out = append(out, d)
+	return appendOldDefaults(out), nil
+}
+
+// appendOldDefaults adds the default directories of `paths.specs` and `paths.plans`, which stay
+// valid next to a configured work directory, unless a directory is already listed.
+func appendOldDefaults(out []kindDir) []kindDir {
+	for _, e := range []struct{ key, kind string }{{"paths.specs", "spec"}, {"paths.plans", "plan"}} {
+		v, _ := config.Default(e.key)
+		prefix := strings.Trim(fmt.Sprint(v), "/") + "/"
+		if !slices.ContainsFunc(out, func(d kindDir) bool { return d.prefix == prefix }) {
+			out = append(out, kindDir{prefix, e.kind})
 		}
 	}
-	return out, nil
+	return out
 }
 
 // resolve is `Path(arg).resolve()`: absolute, with symlinks resolved. A path that does not exist
@@ -290,6 +294,19 @@ func (p *poster) resolveFile(pathArg string) (top, file, kind string, err *Error
 func (p *poster) ignored(top, file string) bool {
 	_, err := p.git(top, "check-ignore", "-q", "--", file)
 	return err == nil
+}
+
+// commitOf is the commit a tracked file is posted at, pushed to the forge when needed; empty for
+// a work file.
+func (p *poster) commitOf(top, file string) (string, *Error) {
+	if p.ignored(top, file) {
+		return "", nil
+	}
+	sha, err := p.committedSHA(top, file)
+	if err != nil {
+		return "", err
+	}
+	return sha, p.ensureCommitOnForge(top, sha)
 }
 
 // committedSHA is the last commit of file; an error if the file is modified or untracked.
@@ -430,14 +447,9 @@ func run(ctx context.Context, env Env, nr int, pathArg string) (string, *Error) 
 	}
 	p.top = top
 	// A work file (ignored by git) has no commit: nothing is checked or pushed, Commit stays empty.
-	var sha string
-	if !p.ignored(top, file) {
-		if sha, err = p.committedSHA(top, file); err != nil {
-			return "", err
-		}
-		if err := p.ensureCommitOnForge(top, sha); err != nil {
-			return "", err
-		}
+	sha, err := p.commitOf(top, file)
+	if err != nil {
+		return "", err
 	}
 	comments, err := p.readComments(nr)
 	if err != nil {
