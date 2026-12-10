@@ -60,6 +60,7 @@ func MeasureGo(root string, files []string) ([]Score, error) {
 		for _, s := range gocognit.ComplexityStats(file, fset, nil) {
 			out = append(out, Score{LangGo, f, s.Pos.Line, s.FuncName, Cognitive, s.Complexity})
 		}
+		out = append(out, goRepeatedStrings(f, fset, file)...)
 	}
 	return out, nil
 }
