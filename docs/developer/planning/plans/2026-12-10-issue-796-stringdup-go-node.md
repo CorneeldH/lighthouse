@@ -65,11 +65,11 @@ git commit -m "test(complexity): fixtures voor de eslint-runner, flat en eslintr
 - Produces: `const RepeatedStrings Axis = "repeated-strings"`; `keyRepeated = "repeated_strings"`.
 - Produces: `Counts{CyclomaticOver10, CognitiveOver15, RepeatedStrings int; HasRepeatedStrings bool}`; `set(RepeatedStrings, n)` zet ook `HasRepeatedStrings = true`.
 - Produces, de vorm van een duplicatiebevinding (Taak 3 en 4 leveren hem): `Score{Lang, File, Line: eerste voorkomen, Func: strconv.Quote(waarde), Axis: RepeatedStrings, Score: aantal ≥ 3}`.
-- `CountOver` telt voor `RepeatedStrings` de som van `Score`, niet het aantal bevindingen, en zet `HasRepeatedStrings = true` voor een taal waarvan de duplicatie-as gemeten is; zo schrijft `initBaseline` (`run.go`, `sections[l] = CountOver(...)`) de sleutel ook bij `tighten --init`.
+- `CountOver` telt voor `RepeatedStrings` de som van `Score`, niet het aantal bevindingen, en `CountOver` zet `HasRepeatedStrings = true` onvoorwaardelijk (ook zonder bevindingen; veilig, want `initBaseline` draait alleen als niets unchecked is); zo schrijft `initBaseline` (`run.go`, `sections[l] = CountOver(...)`) de sleutel ook bij `tighten --init`.
 
 - [ ] **Step 1: Schrijf de falende tests**
   - `TestLoadBaselineRepeatedStringsOptional`: `[go]` met twee sleutels laadt, `HasRepeatedStrings == false`; met `repeated_strings = 7` → `7`, `true`, en `Lines["go.repeated_strings"]` ≠ 0; `repeated_strings = -1` → fout `go.repeated_strings is negative`; `repeated_strings = "x"` → `is not an integer`.
-  - `TestTightenInitWritesRepeatedStrings`: `tighten --init` schrijft `repeated_strings = <n>` als derde regel van de sectie.
+  - `TestTightenInitWritesRepeatedStrings`: `tighten --init` schrijft `repeated_strings = <n>` als derde regel van de sectie; vastgepind met twee gevallen, bevindingen (`<n>` = som) én nul bevindingen (`repeated_strings = 0` staat er toch).
   - `TestLoadBaselineRepeatedStringsOptional` dekt ook het inline-table-geval zonder eigen regel voor `repeated_strings` (spec §5.6); breid `requireLines` uit zodat de sleutel een eigen regel eist wanneer hij aanwezig is.
   - `TestWriteBaselineRepeatedStrings`: round-trip byte-stabiel; de sleutel staat als derde regel van de sectie; zonder `Has…` geen regel.
   - `TestCountOverSumsRepeatedStrings`: twee bevindingen met `Score` 3 en 5 → `RepeatedStrings == 8`.
