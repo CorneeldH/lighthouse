@@ -27,6 +27,8 @@ paths:
     summary: The installed copy of the pack/go complexity workflow, running on this repo.
   - path: .github/workflows/lighthouse-node-complexity.yml
     summary: The installed copy of the pack/node complexity workflow, running on this repo.
+  - path: ci/
+    summary: The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging).
   - path: docs/developer/
     summary: "Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report."
     affects: false
@@ -58,6 +60,7 @@ paths:
 | [.github/workflows/lighthouse-unblock-dependents.yml](../../.github/workflows/lighthouse-unblock-dependents.yml) | The installed copy of the pack/core unblock lane, running on this repo. |
 | [.github/workflows/lighthouse-go-complexity.yml](../../.github/workflows/lighthouse-go-complexity.yml) | The installed copy of the pack/go complexity workflow, running on this repo. |
 | [.github/workflows/lighthouse-node-complexity.yml](../../.github/workflows/lighthouse-node-complexity.yml) | The installed copy of the pack/node complexity workflow, running on this repo. |
+| [ci/](../../ci) | The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging). |
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 

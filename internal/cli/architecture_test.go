@@ -94,3 +94,88 @@ func TestArchitectureGenerateOff(t *testing.T) {
 		t.Errorf("doc changed or unreadable: %v %q", err, b)
 	}
 }
+
+func gitCLI(t *testing.T, args ...string) string {
+	t.Helper()
+	full := append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+	out, err := exec.Command("git", full...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+// affectedRepo commits the architectureRepo files as origin/main; with change it then commits an
+// edit of a/a.go on top, with nothing it leaves HEAD at the merge-base.
+func affectedRepo(t *testing.T, toml string, change bool) {
+	t.Helper()
+	architectureRepo(t, toml, architectureArea)
+	gitCLI(t, "commit", "-q", "-m", "base")
+	gitCLI(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	if change {
+		if err := os.WriteFile("a/a.go", []byte("// Package a does A.\npackage a\n\nconst X = 1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitCLI(t, "commit", "-q", "-am", "change a")
+	}
+}
+
+func runAffected(t *testing.T, args ...string) (code int, out, errOut string) {
+	t.Helper()
+	var o, e bytes.Buffer
+	root := NewRoot(strings.NewReader(""), &o, &e)
+	root.SetArgs(append([]string{"architecture", "affected"}, args...))
+	code = execute(root, &e)
+	return code, o.String(), e.String()
+}
+
+// Classification: cli-output. Fails when an affected area without a doc change stops giving exit 1 and its line.
+func TestAffectedUntouchedExits1(t *testing.T) {
+	affectedRepo(t, architectureTOML, true)
+	code, out, errOut := runAffected(t)
+	if code != 1 || out != "x docs/architecture/x.md untouched\n" {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when --except stops removing the area from the output and the exit code.
+func TestAffectedExceptDropsArea(t *testing.T) {
+	affectedRepo(t, architectureTOML, true)
+	code, out, errOut := runAffected(t, "--except", "x")
+	if code != 0 || out != "" {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when HEAD at the merge-base stops giving exit 2 (a silent green).
+func TestAffectedEmptyDiffExits2(t *testing.T) {
+	affectedRepo(t, architectureTOML, false)
+	code, out, errOut := runAffected(t)
+	if code != 2 || out != "" || !strings.Contains(errOut, "COULD NOT CHECK — empty diff") {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when an unset [paths] architecture stops giving the off line with exit 0.
+func TestAffectedOffWithoutArchitecturePath(t *testing.T) {
+	affectedRepo(t, "[project]\nlanguage = \"en\"\n", true)
+	code, out, errOut := runAffected(t)
+	if code != 0 || out != "" || errOut != strings.Replace(architectureOff, "check", "affected", 1) {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when --commit stops reading the files of that commit: HEAD is
+// at the merge-base here, so only that commit has a change.
+func TestAffectedCommitFlagUsesThatCommit(t *testing.T) {
+	affectedRepo(t, architectureTOML, true)
+	sha := strings.TrimSpace(gitCLI(t, "rev-parse", "HEAD"))
+	gitCLI(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	if code, _, _ := runAffected(t); code != 2 {
+		t.Fatalf("without --commit: code %d, want 2", code)
+	}
+	code, out, errOut := runAffected(t, "--commit", sha)
+	if code != 1 || out != "x docs/architecture/x.md untouched\n" {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
