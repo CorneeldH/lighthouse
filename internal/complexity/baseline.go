@@ -20,15 +20,20 @@ const BaselineFile = "complexity-baseline.toml"
 const (
 	keyCyclomatic = "cyclomatic_over_10"
 	keyCognitive  = "cognitive_over_15"
+	keyRepeated   = "repeated_strings"
 )
 
 // baselineLangs is the fixed order of the sections.
 var baselineLangs = []Lang{LangGo, LangNode} // lighthouse: allow-language
 
-// Counts is the number of functions above the counter threshold of each axis.
+// Counts is the number of functions above the counter threshold of each axis, and the number
+// of occurrences of repeated strings. The repeated_strings key is optional in a baseline:
+// HasRepeatedStrings says whether it is there.
 type Counts struct {
-	CyclomaticOver10 int
-	CognitiveOver15  int
+	CyclomaticOver10   int
+	CognitiveOver15    int
+	RepeatedStrings    int
+	HasRepeatedStrings bool
 }
 
 // Baseline is the content of complexity-baseline.toml. Lines maps "<lang>.<key>" to the
@@ -69,7 +74,11 @@ func LoadBaseline(root string) (Baseline, bool, error) {
 		if err != nil {
 			return Baseline{}, false, err
 		}
-		if err := requireLines(b.Lines, lang); err != nil {
+		required := []string{keyCyclomatic, keyCognitive}
+		if counts.HasRepeatedStrings {
+			required = append(required, keyRepeated)
+		}
+		if err := requireLines(b.Lines, lang, required...); err != nil {
 			return Baseline{}, false, err
 		}
 		b.Sections[lang] = counts
@@ -94,8 +103,8 @@ func firstUnknownSection(raw map[string]any) string {
 
 // requireLines fails when a key of lang has no line, as with an inline table or a dotted key:
 // the decoder accepts those, but a finding on them could not point at a line.
-func requireLines(lines map[string]int, lang Lang) error { // lighthouse: allow-language
-	for _, key := range []string{keyCyclomatic, keyCognitive} {
+func requireLines(lines map[string]int, lang Lang, keys ...string) error { // lighthouse: allow-language
+	for _, key := range keys {
 		if lines[string(lang)+"."+key] == 0 {
 			return baselineError("%s.%s: use a [%s] section with plain key = value lines", lang, key, lang)
 		}
@@ -109,7 +118,7 @@ func parseSection(lang Lang, table any) (Counts, error) { // lighthouse: allow-l
 		return Counts{}, baselineError("%s is not a section", lang)
 	}
 	for k := range keys {
-		if k != keyCyclomatic && k != keyCognitive {
+		if k != keyCyclomatic && k != keyCognitive && k != keyRepeated {
 			return Counts{}, baselineError("unknown key %s.%s", lang, k)
 		}
 	}
@@ -121,7 +130,14 @@ func parseSection(lang Lang, table any) (Counts, error) { // lighthouse: allow-l
 	if err != nil {
 		return Counts{}, err
 	}
-	return Counts{CyclomaticOver10: cyclo, CognitiveOver15: cogn}, nil
+	counts := Counts{CyclomaticOver10: cyclo, CognitiveOver15: cogn}
+	if _, present := keys[keyRepeated]; present {
+		if counts.RepeatedStrings, err = intKey(lang, keys, keyRepeated); err != nil {
+			return Counts{}, err
+		}
+		counts.HasRepeatedStrings = true
+	}
+	return counts, nil
 }
 
 func intKey(lang Lang, keys map[string]any, key string) (int, error) { // lighthouse: allow-language
@@ -181,6 +197,9 @@ func WriteBaseline(root string, b Baseline) error {
 			continue
 		}
 		fmt.Fprintf(&sb, "\n[%s]\n%s = %d\n%s = %d\n", lang, keyCyclomatic, c.CyclomaticOver10, keyCognitive, c.CognitiveOver15)
+		if c.HasRepeatedStrings {
+			fmt.Fprintf(&sb, "%s = %d\n", keyRepeated, c.RepeatedStrings)
+		}
 	}
 	return os.WriteFile(filepath.Join(root, BaselineFile), []byte(sb.String()), 0o644)
 }
@@ -195,14 +214,18 @@ func validateCounts(b Baseline) error {
 			return baselineError("%s.%s is negative", lang, keyCyclomatic)
 		case c.CognitiveOver15 < 0:
 			return baselineError("%s.%s is negative", lang, keyCognitive)
+		case c.HasRepeatedStrings && c.RepeatedStrings < 0:
+			return baselineError("%s.%s is negative", lang, keyRepeated)
 		}
 	}
 	return nil
 }
 
-// CountOver counts the scores of lang strictly above the counter threshold of their axis.
+// CountOver counts the scores of lang strictly above the counter threshold of their axis, and
+// sums the occurrences of its repeated strings. HasRepeatedStrings is always set: a count of
+// zero is a measurement too, which tighten --init writes down.
 func CountOver(scores []Score, lang Lang) Counts { // lighthouse: allow-language
-	var c Counts
+	c := Counts{HasRepeatedStrings: true}
 	for _, s := range scores {
 		if s.Lang != lang {
 			continue
@@ -212,6 +235,8 @@ func CountOver(scores []Score, lang Lang) Counts { // lighthouse: allow-language
 			c.CyclomaticOver10++
 		case s.Axis == Cognitive && s.Score > CounterCognitive:
 			c.CognitiveOver15++
+		case s.Axis == RepeatedStrings:
+			c.RepeatedStrings += s.Score
 		}
 	}
 	return c

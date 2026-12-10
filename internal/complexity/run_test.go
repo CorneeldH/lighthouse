@@ -126,7 +126,10 @@ func TestRunHardLimitTruncates(t *testing.T) {
 	}
 }
 
-const goBaseline = "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 3\n"
+const goBaseline = "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 3\nrepeated_strings = 0\n"
+
+// goBaselineNoRepeated is a baseline from before the repeated_strings key.
+const goBaselineNoRepeated = "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 3\n"
 
 func TestRunCounterRise(t *testing.T) {
 	code, out, _ := judge(t, rootWith(t, goBaseline), goOnly(cognitiveScores(4)), Run)
@@ -202,8 +205,8 @@ func TestRunRedWinsOverUnchecked(t *testing.T) {
 func TestRunUncheckedOnly(t *testing.T) {
 	o := goOnly(nil, UncheckedError{Lang: LangGo, Reason: "boom"})
 	code, out, errb := judge(t, rootWith(t, goBaseline), o, Run)
-	if code != 3 || !hasLine(errb, "complexity: COULD NOT CHECK — go both axes: boom") {
-		t.Errorf("exit %d, stderr %q; want 3 with both axes", code, errb)
+	if code != 3 || !hasLine(errb, "complexity: COULD NOT CHECK — go all axes: boom") {
+		t.Errorf("exit %d, stderr %q; want 3 with all axes", code, errb)
 	}
 	if strings.Contains(out, "go.") {
 		t.Errorf("stdout %q compares a language that was not measured", out)
@@ -212,7 +215,7 @@ func TestRunUncheckedOnly(t *testing.T) {
 		LangGo: func(string, Env) ([]Score, []UncheckedError, error) { return nil, nil, errors.New("git broke") },
 	}}
 	code, _, errb = judge(t, rootWith(t, ""), failing, Run)
-	if code != 3 || !hasLine(errb, "complexity: COULD NOT CHECK — go both axes: git broke") {
+	if code != 3 || !hasLine(errb, "complexity: COULD NOT CHECK — go all axes: git broke") {
 		t.Errorf("hard error: exit %d, stderr %q; want 3", code, errb)
 	}
 }
@@ -303,7 +306,7 @@ func TestRunSkipsDeletedTrackedGoFile(t *testing.T) {
 
 func TestRunDefaultGoMeasureOutsideGitIsUnchecked(t *testing.T) {
 	code, _, errb := judge(t, t.TempDir(), Options{Langs: []Lang{LangGo}}, Run)
-	if code != 3 || !strings.HasPrefix(errb, "complexity: COULD NOT CHECK — go both axes: ") {
+	if code != 3 || !strings.HasPrefix(errb, "complexity: COULD NOT CHECK — go all axes: ") {
 		t.Errorf("exit %d, stderr %q; want 3", code, errb)
 	}
 }
@@ -351,13 +354,13 @@ func TestTightenNeverRaises(t *testing.T) {
 		t.Errorf("drop: exit %d, stdout %q; want 0 with the lowered line", code, out)
 	}
 	b, _, err := LoadBaseline(root)
-	if err != nil || b.Sections[LangGo] != (Counts{CyclomaticOver10: 0, CognitiveOver15: 2}) {
+	if err != nil || b.Sections[LangGo] != (Counts{CyclomaticOver10: 0, CognitiveOver15: 2, HasRepeatedStrings: true}) {
 		t.Errorf("drop wrote %+v, %v; want go 0/2", b.Sections, err)
 	}
 }
 
 func TestTightenNothingLoweredKeepsFile(t *testing.T) {
-	const handWritten = "# my comment\n[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 3\n"
+	const handWritten = "# my comment\n[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 3\nrepeated_strings = 0\n"
 	root := rootWith(t, handWritten)
 	code, _, _ := judge(t, root, goOnly(cognitiveScores(3)), tighten(false))
 	if got := readBaseline(t, root); code != 0 || got != handWritten {
@@ -372,7 +375,7 @@ func TestTightenInitAlwaysWrites(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q; want 0", code, errb)
 	}
-	want := baselineHeader + "\n[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\n"
+	want := baselineHeader + "\n[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\nrepeated_strings = 0\n"
 	if got := readBaseline(t, root); got != want {
 		t.Errorf("wrote %q, want %q", got, want)
 	}
@@ -383,7 +386,7 @@ func TestTightenInitAlwaysWrites(t *testing.T) {
 		t.Fatalf("exit %d, want 0", code)
 	}
 	b, _, err := LoadBaseline(root)
-	if err != nil || b.Sections[LangGo] != (Counts{1, 2}) || b.Sections[LangNode] != (Counts{7, 8}) {
+	if err != nil || b.Sections[LangGo] != (Counts{CyclomaticOver10: 1, CognitiveOver15: 2, HasRepeatedStrings: true}) || b.Sections[LangNode] != (Counts{CyclomaticOver10: 7, CognitiveOver15: 8}) {
 		t.Errorf("wrote %+v, %v; want go 1/2 and node 7/8", b.Sections, err)
 	}
 }
@@ -392,7 +395,7 @@ func TestTightenInitReplacesBrokenBaseline(t *testing.T) {
 	root := rootWith(t, "[golang]\ncyclomatic_over_10 = 0\n")
 	code, out, _ := judge(t, root, goOnly(cognitiveScores(1)), tighten(true))
 	b, _, err := LoadBaseline(root)
-	if code != 0 || err != nil || b.Sections[LangGo] != (Counts{0, 1}) || !strings.Contains(out, "replaced") {
+	if code != 0 || err != nil || b.Sections[LangGo] != (Counts{CognitiveOver15: 1, HasRepeatedStrings: true}) || !strings.Contains(out, "replaced") {
 		t.Errorf("exit %d, stdout %q, baseline %+v, %v; want 0, a replaced line and go 0/1", code, out, b.Sections, err)
 	}
 }
@@ -595,5 +598,159 @@ func TestExistingFilesStatErrorNotENOENT(t *testing.T) {
 	}
 	if got, err := existingFiles(root, []string{"plain/b.go"}); err == nil {
 		t.Errorf("existingFiles = %v, nil; want an error for ENOTDIR", got)
+	}
+}
+
+const repeatedHint = "no baseline for go.repeated_strings: run lighthouse init --upgrade, then lighthouse complexity tighten"
+
+const zeroBaselineNoRepeated = "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 0\n"
+
+const repeatedBaseline = "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 0\nrepeated_strings = 7\n"
+
+func repScore(file string, line int, quoted string, n int) Score {
+	return goScore(file, line, quoted, RepeatedStrings, n)
+}
+
+func TestRunRepeatedStringsRise(t *testing.T) {
+	scores := []Score{repScore("b.go", 9, `"beta"`, 3), repScore("a.go", 20, `"zz"`, 3), repScore("a.go", 4, `"alpha"`, 2)}
+	code, out, _ := judge(t, rootWith(t, repeatedBaseline), goOnly(scores), Run)
+	want := []string{
+		"complexity-baseline.toml:4: counter-rise go.repeated_strings — repeated-strings 8 > 7",
+		`a.go:4: repeated-strings "alpha" — 2 occurrences`,
+		`a.go:20: repeated-strings "zz" — 3 occurrences`,
+		`b.go:9: repeated-strings "beta" — 3 occurrences`,
+	}
+	if code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	if got := strings.Split(strings.TrimSpace(out), "\n"); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("stdout:\n%s\nwant:\n%s", out, strings.Join(want, "\n"))
+	}
+}
+
+func TestRunRepeatedStringsRiseTruncates(t *testing.T) {
+	var scores []Score
+	for i := 25; i >= 1; i-- {
+		scores = append(scores, repScore(fmt.Sprintf("f%02d.go", i), 1, `"v"`, 3))
+	}
+	code, out, _ := judge(t, rootWith(t, "[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 0\nrepeated_strings = 0\n"), goOnly(scores), Run)
+	if n := strings.Count(out, "repeated-strings \"v\""); code != 1 || n != 20 || !hasLine(out, "… and 5 more") {
+		t.Errorf("exit %d, %d lines, stdout:\n%s; want 1, 20 and a 5 more line", code, n, out)
+	}
+	if !strings.Contains(out, "f01.go:1:") || strings.Contains(out, "f21.go") {
+		t.Errorf("want sorted f01..f20, got:\n%s", out)
+	}
+}
+
+func TestRunRepeatedStringsEqualAndDropAreNotRises(t *testing.T) {
+	code, out, _ := judge(t, rootWith(t, repeatedBaseline), goOnly([]Score{repScore("a.go", 1, `"x"`, 7)}), Run)
+	if code != 0 || strings.Contains(out, "counter-rise") {
+		t.Errorf("equal: exit %d, stdout %q; want 0", code, out)
+	}
+	code, out, _ = judge(t, rootWith(t, repeatedBaseline), goOnly([]Score{repScore("a.go", 1, `"x"`, 6)}), Run)
+	if code != 0 || !hasLine(out, "go.repeated_strings dropped from 7 to 6: run lighthouse complexity tighten") {
+		t.Errorf("drop: exit %d, stdout %q; want 0 with the drop hint", code, out)
+	}
+}
+
+func TestRunRepeatedStringsMissingKeyHints(t *testing.T) {
+	scores := []Score{repScore("a.go", 1, `"x"`, 50)}
+	for _, tight := range []bool{false, true} {
+		o := goOnly(scores)
+		o.RequireTight = tight
+		code, out, _ := judge(t, rootWith(t, zeroBaselineNoRepeated), o, Run)
+		if code != 0 || !hasLine(out, repeatedHint) || strings.Contains(out, "counter-rise") {
+			t.Errorf("tight=%v: exit %d, stdout %q; want 0 with the hint and no rise", tight, code, out)
+		}
+	}
+	if _, out, _ := judge(t, rootWith(t, repeatedBaseline), goOnly(nil), Run); strings.Contains(out, "no baseline for go.repeated_strings") {
+		t.Errorf("hint printed although the key exists: %q", out)
+	}
+}
+
+func TestRunRepeatedStringsNeverHard(t *testing.T) {
+	code, out, _ := judge(t, rootWith(t, ""), goOnly([]Score{repScore("a.go", 1, `"x"`, 1000)}), Run)
+	if code != 0 || strings.Contains(out, "hard-") {
+		t.Errorf("exit %d, stdout %q; want 0 without a hard- line", code, out)
+	}
+}
+
+func TestShowRepeatedStrings(t *testing.T) {
+	scores := []Score{repScore("a.go", 1, `"x"`, 5), repScore("b.go", 1, `"y"`, 3)}
+	_, out, _ := judge(t, rootWith(t, repeatedBaseline), goOnly(scores), Show)
+	if !hasLine(out, "go repeated_strings = 8 (baseline 7)") {
+		t.Errorf("stdout %q lacks the measured line with baseline", out)
+	}
+	code, out, _ := judge(t, rootWith(t, zeroBaselineNoRepeated), goOnly(scores), Show)
+	if code != 0 || !hasLine(out, "go repeated_strings = 8 (no baseline)") || !hasLine(out, repeatedHint) {
+		t.Errorf("exit %d, stdout %q; want the no-baseline line and the hint", code, out)
+	}
+}
+
+func TestTightenWritesMissingRepeatedKey(t *testing.T) {
+	root := rootWith(t, goBaselineNoRepeated)
+	scores := append(cognitiveScores(3), repScore("a.go", 1, `"x"`, 5), repScore("b.go", 1, `"y"`, 3))
+	code, out, _ := judge(t, root, goOnly(scores), tighten(false))
+	want := goBaselineNoRepeated + "repeated_strings = 8\n"
+	if got := readBaseline(t, root); code != 0 || !hasLine(out, "go.repeated_strings set to 8") || !strings.HasSuffix(got, "cognitive_over_15 = 3\nrepeated_strings = 8\n") {
+		t.Errorf("exit %d, stdout %q, file %q; want 0, the set line and %q at the end", code, out, got, want)
+	}
+
+	// An existing 7 is only lowered, never raised.
+	root = rootWith(t, repeatedBaseline)
+	code, out, _ = judge(t, root, goOnly([]Score{repScore("a.go", 1, `"x"`, 8)}), tighten(false))
+	if got := readBaseline(t, root); code != 1 || got != repeatedBaseline || !strings.Contains(out, "counter-rise go.repeated_strings") {
+		t.Errorf("rise: exit %d, stdout %q, file %q; want 1 and the file untouched", code, out, got)
+	}
+	code, out, _ = judge(t, root, goOnly([]Score{repScore("a.go", 1, `"x"`, 4)}), tighten(false))
+	b, _, err := LoadBaseline(root)
+	if code != 0 || err != nil || b.Sections[LangGo].RepeatedStrings != 4 || !hasLine(out, "go.repeated_strings lowered from 7 to 4") {
+		t.Errorf("drop: exit %d, stdout %q, %+v, %v; want 4", code, out, b.Sections[LangGo], err)
+	}
+}
+
+func TestTightenRepeatedUncheckedLeavesFile(t *testing.T) {
+	root := rootWith(t, repeatedBaseline)
+	code, _, errb := judge(t, root, goOnly(nil, UncheckedError{Lang: LangGo, Axis: RepeatedStrings, Reason: "boom"}), tighten(false))
+	if got := readBaseline(t, root); code != 3 || got != repeatedBaseline || !strings.Contains(errb, "repeated-strings axis") {
+		t.Errorf("exit %d, file %q, stderr %q; want 3, the file untouched and the axis named", code, got, errb)
+	}
+}
+
+func TestTightenInitWritesRepeatedStrings(t *testing.T) {
+	tests := []struct {
+		name   string
+		scores []Score
+		want   string
+	}{
+		{"findings", []Score{repScore("a.go", 1, `"x"`, 5), repScore("b.go", 1, `"y"`, 3)}, "repeated_strings = 8"},
+		{"none", nil, "repeated_strings = 0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := rootWith(t, "")
+			if code, _, errb := judge(t, root, goOnly(tt.scores), tighten(true)); code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, errb)
+			}
+			want := baselineHeader + "\n[go]\ncyclomatic_over_10 = 0\ncognitive_over_15 = 0\n" + tt.want + "\n"
+			if got := readBaseline(t, root); got != want {
+				t.Errorf("wrote %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestReportUncheckedWholeLangSaysAllAxes(t *testing.T) {
+	_, _, errb := judge(t, rootWith(t, ""), goOnly(nil, UncheckedError{Lang: LangGo, Reason: "x"}), Run)
+	if !strings.Contains(errb, "go all axes: x") {
+		t.Errorf("stderr %q; want \"all axes\"", errb)
+	}
+}
+
+func TestRunRequireTightRepeatedStrings(t *testing.T) {
+	o := goOnly([]Score{repScore("a.go", 1, `"x"`, 6)})
+	o.RequireTight = true
+	if code, _, _ := judge(t, rootWith(t, repeatedBaseline), o, Run); code != 1 {
+		t.Errorf("drop with --require-tight: exit %d, want 1", code)
 	}
 }
