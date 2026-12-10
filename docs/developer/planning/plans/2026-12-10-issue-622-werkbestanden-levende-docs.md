@@ -21,7 +21,7 @@
 - Na elke wijziging onder `pack/`: `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$(mktemp -d) go run ./cmd/lighthouse init --upgrade </dev/null`, installed copies committen; CI eist `No changes.`
 - Voor elke commit: `lighthouse imports check` en `[test_gate] command`; `lighthouse direction check` en `lighthouse architecture check` blijven groen. Nooit `--no-verify`.
 - Verboden literal `developer/planning/` blijft verboden in skilltekst (`internal/packcontract/review_test.go`).
-- Een fragment in `changelog.d/`; het noemt dat de minimale binary-versie voor ketens met werkbestanden de release van deze PR is.
+- Een fragment in `changelog.d/`; het noemt dat de minimale binary-versie voor ketens met werkbestanden de release van deze PR is, ook voor nodes (het nieuwe `File`-veld in het relocate-verzoek: een oudere node geeft 422 en de start wordt `start_failed`).
 - `docs/developer/planning/` wordt niet verwijderd en niets weigert er een commit: dat is het slot-issue.
 
 ## Review Focus
@@ -39,7 +39,7 @@
 ### Task 1: `commit` optioneel in artefact-metadata
 
 **Files:**
-- Modify: `internal/protocol/artefact.go` (`ArtefactMeta`, `ParseArtefactMeta`, `RenderArtefactAt`), `internal/protocol/header.go` (kopregel)
+- Modify: `internal/protocol/artefact.go` (`ArtefactMeta`, `ParseArtefactMeta`, `RenderArtefactAt` met de kopregel op regel 348-351)
 - Test: `internal/protocol/artefact_test.go`
 
 **Interfaces:**
@@ -59,29 +59,31 @@
 
 **Interfaces:**
 - Consumes: Task 1.
-- Produces: `run` vertakt op `p.ignored(top, file) bool` (`git check-ignore -q -- <file>`). Genegeerd: geen `committedSHA`, geen `ensureCommitOnForge`, geen push, `Commit` leeg. Gevolgd: ongewijzigd. Beide mappen (`paths.*` en oude default) geldig; soort volgt uit de map. `commitKnown` is weg voor elke versie; stap 5 vergelijkt alleen de hash.
+- Produces: `run` vertakt op `p.ignored(top, file) bool` (`git check-ignore -q -- <file>`). Genegeerd: geen `committedSHA`, geen `ensureCommitOnForge`, geen push, `Commit` leeg. Gevolgd: ongewijzigd. Beide mappen (`paths.*` en oude default) geldig; soort volgt uit de map. `commitKnown` blijft in `ensureCommitOnForge` voor een gevolgd bestand; alleen de aanroep in `unchangedMeta` (stap 5) vervalt, zodat stap 5 alleen de hash vergelijkt, voor elke versie.
 
-- [ ] **Step 1: Failing tests**: `TestWorkFileIsPostedWithoutCommit` (genegeerd, niet-gecommit bestand → versie 1 gepost, `Commit` leeg, geen git-push-aanroep); `TestTrackedFileKeepsCommitBehaviour`; `TestUnchangedHashIsNotReposted` zonder `commitKnown`; `TestTrackedFileInOldDirStillAccepted`.
+- [ ] **Step 1: Failing tests**: `TestWorkFileIsPostedWithoutCommit` (genegeerd, niet-gecommit bestand → versie 1 gepost, `Commit` leeg, geen git-push-aanroep); `TestTrackedFileKeepsCommitBehaviour`; `TestUnchangedHashIsNotReposted` zonder `commitKnown`; `TestTrackedFileStillPushesUnknownCommit` (gevolgd bestand, commit onbekend op de forge → push zoals voorheen); `TestTrackedFileInOldDirStillAccepted`.
 - [ ] **Step 2: Run** `go test ./internal/postartefact -v`; FAIL.
-- [ ] **Step 3: Implement** `func (p *poster) ignored(top, file string) bool` en de vertakking in `run`; `commitKnown` en zijn aanroepen verwijderen.
+- [ ] **Step 3: Implement** `func (p *poster) ignored(top, file string) bool` en de vertakking in `run`; alleen de aanroep van `commitKnown` in `unchangedMeta` verwijderen (`ensureCommitOnForge` houdt hem).
 - [ ] **Step 4: Run** `go test ./internal/postartefact`; PASS.
 - [ ] **Step 5: Commit** `feat(postartefact): werkbestand posten zonder commit of push (#622)`
 
 ### Task 3: `post-artefact fetch` en de vertrouwde-ketenlezer
 
 **Files:**
+- Modify: `internal/protocol/artefact.go` (inverse van `RenderArtefactAt`: `ArtefactContent(parts)` haalt markering, kopregel en lege regel weg en voegt de delen samen)
 - Create: `internal/postartefact/chain.go` (ketenlezer), `internal/postartefact/fetch.go`
 - Modify: `internal/cli/postartefact.go` (subcommando `fetch`)
 - Test: `internal/postartefact/fetch_test.go`
 
 **Interfaces:**
 - Produces (hergebruikt door Task 7 en 8):
+  - `trust` komt uit `hostconfig.LoadDispatch` (`answer_permissions`, default admin/maintain) en `dispatch.Trust` (roept `forge.Role` aan); `Env` krijgt een veld `Trust func(login string) (bool, error)` dat de CLI zo vult. Faalt `forge.Role` voor een auteur (geen rechten om rollen te lezen), dan geldt die auteur als onvertrouwd en staat hij in `Skipped` met de reden; nooit stilzwijgend ongefilterd.
   - `type Chain struct{ Kind, File string; Version int; Content []byte; Hash string; Skipped []string }`
-  - `func Chains(ctx context.Context, f forge.Forge, nr int, kind string, trust func(login string) (bool, error)) ([]Chain, error)` — nieuwste *complete* versie per keten (soort + bestand); comments van onvertrouwde auteurs overgeslagen en in `Skipped` genoemd.
+  - `func Chains(ctx context.Context, f forge.Forge, nr int, kind string, trust func(login string) (bool, error)) ([]Chain, error)` — nieuwste *complete* versie per keten (soort + bestand), `Content` herbouwd met `protocol.ArtefactContent`; een keten waarvan de herbouwde bytes niet naar `meta.Hash` hashen geldt niet als complete versie; comments van onvertrouwde auteurs overgeslagen en in `Skipped` genoemd.
   - `func Fetch(ctx context.Context, env Env, nr int, kind, file string) (string, error)` — schrijft onder `paths.specs`/`paths.plans`; `file == ""` met meer dan één keten → exit 1 met de namen; bestaand bestand met andere hash → niet overschreven, exit 1 met `artefact:`-regel.
 - CLI: `lighthouse post-artefact fetch <nr> --kind spec|plan [--file <naam>]` (subcommando, keuze van de bouwer vastgelegd).
 
-- [ ] **Step 1: Failing tests**: `TestChainsSkipsUntrustedHigherVersion` (versie 99 van onvertrouwde auteur, nieuwste vertrouwde gekozen, `Skipped` noemt de auteur); `TestChainsLatestCompleteOnly` (versie met ontbrekend deel telt niet); `TestFetchTwoChainsNeedsFile` (exit 1, namen in uitvoer); `TestFetchDoesNotOverwriteDifferentHash`; `TestFetchWritesFileNamedFromMetadata`.
+- [ ] **Step 1: Failing tests**: `TestChainsSkipsUntrustedHigherVersion` (versie 99 van onvertrouwde auteur, nieuwste vertrouwde gekozen, `Skipped` noemt de auteur); `TestChainsLatestCompleteOnly` (versie met ontbrekend deel telt niet); `TestFetchTwoChainsNeedsFile` (exit 1, namen in uitvoer); `TestFetchDoesNotOverwriteDifferentHash`; `TestFetchWritesFileNamedFromMetadata`; `TestArtefactRoundTripHashesToMetaHash` (render → splits → `ArtefactContent` → hash gelijk, ook met en zonder afsluitende newline); `TestChainsRejectsHashMismatch`; `TestFetchRoleFailureSkipsAuthor`.
 - [ ] **Step 2: Run** `go test ./internal/postartefact -run 'Chains|Fetch' -v`; FAIL.
 - [ ] **Step 3: Implement** `Chains` met `protocol.CurrentArtefact` per keten; `Fetch` roept `Chains` aan en schrijft atomair.
 - [ ] **Step 4: Run** `go test ./internal/postartefact ./internal/cli -run 'Artefact|Fetch'`; PASS.
@@ -90,7 +92,7 @@
 ### Task 4: `architecture`-front matter krijgt `affects: false`
 
 **Files:**
-- Modify: `internal/architecture/doc.go` (`PathEntry.Affects bool` default true; `pathEntry` leest `affects`), `internal/architecture/check.go` (toegestane sleutels)
+- Modify: `internal/architecture/doc.go` (`PathEntry.Affects bool` default true; `pathEntry` leest en valideert de toegestane sleutels, rond regel 160-173)
 - Modify: `docs/architecture/meta.md` (`affects: false` op `changelog.d/` en `docs/developer/`), `docs/architecture/packs.md` (op `tests/pack/`)
 - Test: `internal/architecture/doc_test.go`
 
@@ -131,7 +133,7 @@
 
 - [ ] **Step 1: Failing tests**: de drie vormen zijn toegestaan; `architecture affected --bogus` is geweigerd met `option \`--bogus\` is not in the allowlist`.
 - [ ] **Step 2: Run** `go test ./internal/evidence ./tests/pack/... -run Allowlist -v`; FAIL.
-- [ ] **Step 3: Implement** de allowlist-entry volgens de bestaande vorm van `architecture check`.
+- [ ] **Step 3: Implement** de allowlist-entry volgens het patroon van `checkLighthouse` en de `forgeRead`-tabel (`internal/evidence/allowlist.go:541-563`); `allowlist.json` verandert alleen als de `Allowlist`-map verandert.
 - [ ] **Step 4: Run** `go test ./internal/evidence`; PASS.
 - [ ] **Step 5: Commit** `feat(evidence): architecture affected op de allowlist (#622)`
 
@@ -168,13 +170,13 @@
 ### Task 9: Dispatcher zet het werkbestand terug vóór de start
 
 **Files:**
-- Modify: `internal/dispatch/relocate.go` en de startplek van de run, `internal/nodeapi` (optioneel veld `File{Name, Content}` in het relocate-verzoek), `internal/nodeserve` (schrijft het bestand als het ontbreekt, vóór `Relocate`), `internal/workplace/kennforge`
+- Modify: `internal/dispatch/relocate.go`, `internal/dispatch/apply.go` (`claimStart`/relocate-pad roept `EnsureWorkFile` aan; `dispatch.Env` krijgt `Trust` en de `paths` van de repo), `internal/workplace/workplace.go` (`Relocator.Relocate` krijgt een `*nodeapi.File`-parameter), `internal/nodeapi` (optioneel veld `File{Name, Content}` in het relocate-verzoek), `internal/nodeserve` (schrijft het bestand als het ontbreekt, vóór `Relocate`), `internal/workplace/kennforge/nodeclient.go` (geeft `File` door)
 - Test: `internal/dispatch/relocate_test.go`, `internal/nodeserve/*_test.go`
 
 **Interfaces:**
 - Consumes: `postartefact.Chains` met `Trust`. Produces: `func EnsureWorkFile(ctx, f forge.Forge, trust *Trust, nr int, handoffPath, worktree string, paths config.Paths) (*nodeapi.File, error)` — valt het pad onder `paths.specs`/`paths.plans`, haalt de keten met de bestandsnaam van het pad (`--file`-gedrag), schrijft lokaal als het ontbreekt, geeft bij een node de `File` terug voor het verzoek; geen vertrouwde keten → fout die `start_failed` wordt. `Relocate` laat een pad dat al onder de worktree ligt ongecontroleerd door, maar `EnsureWorkFile` draait ervoor.
 
-- [ ] **Step 1: Failing tests**: `TestEnsureWorkFileWritesMissingFileLocally`; `TestEnsureWorkFileKeepsExisting`; `TestEnsureWorkFilePicksChainByFileName`; `TestEnsureWorkFileUntrustedOnlyFails`; `TestNodeRelocateWritesFileBeforeRelocate`; `TestEnsureWorkFileIgnoresNonPlanningPath`.
+- [ ] **Step 1: Failing tests**: `TestEnsureWorkFileWritesMissingFileLocally`; `TestEnsureWorkFileKeepsExisting`; `TestEnsureWorkFilePicksChainByFileName`; `TestEnsureWorkFileUntrustedOnlyFails`; `TestNodeRelocateWritesFileBeforeRelocate`; `TestEnsureWorkFileIgnoresNonPlanningPath`; `TestApplierStartCallsEnsureWorkFile` (start met ontbrekend werkbestand: lokaal geschreven, of bij een node `File` in het relocate-verzoek; start zonder vertrouwde keten → `start_failed`).
 - [ ] **Step 2: Run** `go test ./internal/dispatch ./internal/nodeserve ./internal/nodeapi -v`; FAIL.
 - [ ] **Step 3: Implement** zoals in Interfaces, en in `kennforge` het veld doorgeven.
 - [ ] **Step 4: Run** dezelfde packages; PASS.
@@ -210,15 +212,15 @@
 ### Task 12: Skills
 
 **Files:**
-- Modify: `pack/core/skills/{review-spec,review-plan,write-handoff,start-issue,write-pr,close-issue}/SKILL.md` (en hun referentiebestanden), tabel van toegestane Evidence-commando's in `write-pr` en `close-issue`
+- Modify: `pack/core/skills/{write-handoff,write-pr}/SKILL.md` en van `{review-spec,review-plan,start-issue,close-issue}` beide varianten (`agents/SKILL.md` en `claude/SKILL.md`), plus hun referentiebestanden, tabel van toegestane Evidence-commando's in `write-pr` en `close-issue`
 - Test: `internal/packcontract/*_test.go`, `tests/pack/`
 
 **Interfaces:**
 - Consumes: Tasks 2, 3, 5, 6.
 
-- [ ] **Step 1: Failing test** in `internal/packcontract`: elke van de zes skills noemt `git check-ignore -q`; `write-pr` noemt `lighthouse architecture affected` en `--except`; `close-issue` noemt `--commit` voor de `Docs`-rij; `start-issue` noemt `post-artefact fetch`; geen skill bevat `developer/planning/`.
+- [ ] **Step 1: Failing test** in `internal/packcontract`: elke SKILL.md-variant van de zes skills noemt `git check-ignore -q`; `write-pr` noemt `lighthouse architecture affected` en `--except`; `close-issue` noemt `--commit` voor de `Docs`-rij; `start-issue` noemt `post-artefact fetch`; geen skill bevat `developer/planning/`.
 - [ ] **Step 2: Run** `go test ./internal/packcontract -v`; FAIL.
-- [ ] **Step 3: Edit de skills** volgens spec *Skills* en *Docs-rij*: review-skills vertakken op `git check-ignore` (genegeerd: geen commit, na elke ronde `post-artefact`; gevolgd: "commit eerst" blijft); `write-handoff` post zonder commit voor een werkbestand; `start-issue` haalt in stap 3 het werkbestand op en wijst `writing-plans` aan op een taak "Docs bijwerken"; `write-pr` V2: Docs-criterium (exit 0 / 1 → eigen `docs(architecture): …` commit / `--except` met reden in de AC-cel / 2 → `niet meetbaar`) en post vóór de PR de laatste versie van spec en plan; `close-issue` voegt per `Docs`-rij `--commit <squash-sha van die PR>` toe, behoudt `--except`, beoordeelt de reden, wijzigt zelf geen docs.
+- [ ] **Step 3: Edit de skills** volgens spec *Skills* en *Docs-rij*: review-skills vertakken op `git check-ignore` (genegeerd: geen commit, na elke ronde `post-artefact`; gevolgd: "commit eerst" blijft); `write-handoff` post zonder commit voor een werkbestand; `start-issue` haalt in stap 3 het werkbestand op en wijst `writing-plans` aan op een taak "Docs bijwerken"; `write-pr` zoekt de documenten voor `pr-open-points` niet meer met `git diff … -- '<paths.specs>/*.md'` (een genegeerd bestand staat daar nooit in) maar noemt de bestanden onder `paths.specs` en `paths.plans` in de worktree met het voorvoegsel `issue-<n>-`, gevolgde oude paden uit de diff erbij (packcontract-assertie op die tekst); `write-pr` V2: Docs-criterium (exit 0 / 1 → eigen `docs(architecture): …` commit / `--except` met reden in de AC-cel / 2 → `niet meetbaar`) en post vóór de PR de laatste versie van spec en plan; `close-issue` voegt per `Docs`-rij `--commit <squash-sha van die PR>` toe, behoudt `--except`, beoordeelt de reden, wijzigt zelf geen docs.
 - [ ] **Step 4: Run** `go test ./internal/packcontract ./tests/pack/...`; PASS.
 - [ ] **Step 5: Dogfood** de upgrade-opdracht uit *Global Constraints*; commit de geïnstalleerde kopieën, `lighthouse.toml` en `.gitignore` samen met de skills: `feat(skills): werkbestanden en Docs-rij in de ketenskills (#622)`
 
@@ -233,14 +235,14 @@
 
 - [ ] **Step 1: Tel** met `grep -o "planning/[a-z]*/[^) ]*" docs/developer/strategie.md docs/developer/uitgangspunten.md docs/developer/areas/*.md | wc -l` (126 bij het plan) en leg het aantal vast.
 - [ ] **Step 2: Failing test** op de helper met drie voorbeelden (met issuenummer, zonder nummer, met anker).
-- [ ] **Step 3: Implement** de helper, draai hem, controleer met `grep -r "developer/planning" docs/developer/strategie.md docs/developer/uitgangspunten.md docs/developer/areas` dat niets overblijft.
+- [ ] **Step 3: Implement** de helper, draai hem, controleer met `grep -rE '\]\([^)]*planning/' docs/developer/strategie.md docs/developer/uitgangspunten.md docs/developer/areas` dat niets overblijft (de links zijn relatief, `planning/…` of `../planning/…`; `developer/planning` komt er niet in voor).
 - [ ] **Step 4: Run** `go run ./cmd/lighthouse direction check`; groen (twee-bewijslinkeis blijft gehaald).
 - [ ] **Step 5: Commit** (los te reviewen) `docs(direction): bewijslinks wijzen naar issue of PR (#622)`
 
 ### Task 14: Docs bijwerken, `AGENTS.md`, changelog
 
 **Files:**
-- Modify: `AGENTS.md` (regel *Planning documents* uit de spec, letterlijk), `docs/architecture/meta.md` (stroom werkbestand → issue-comment → area-doc), `docs/architecture/core.md` (`post-artefact`, reviewrecords, `architecture affected`, Docs-rij), `docs/architecture/dispatcher.md` (werkbestand terugzetten, pusher-bron), `docs/architecture/init.md` (nieuwe schrijfacties), elk met een *Invariants*-regel (vertrouwde auteurs; pusher leest geen worktree-bestand) en *Rejected approaches* (de afgewezen opties uit de spec); `changelog.d/<fragment>.md`
+- Modify: `AGENTS.md` (regel *Planning documents* uit de spec, letterlijk), `docs/architecture/meta.md` (stroom werkbestand → issue-comment → area-doc), `docs/architecture/core.md` (`post-artefact`, reviewrecords, `architecture affected`, Docs-rij), `docs/architecture/dispatcher.md` (werkbestand terugzetten, pusher-bron), `docs/architecture/init.md` (nieuwe schrijfacties), `docs/architecture/product.md` (de subcommando's `post-artefact fetch` en `architecture affected` in `internal/cli`; anders staat `product` als ongeraakt in Step 3), elk met een *Invariants*-regel (vertrouwde auteurs; pusher leest geen worktree-bestand) en *Rejected approaches* (de afgewezen opties uit de spec); `changelog.d/<fragment>.md`
 
 - [ ] **Step 1: Write** de wijzigingen; `meta` geldt als de Task-"Docs bijwerken" van dit plan.
 - [ ] **Step 2: Run** `go run ./cmd/lighthouse architecture generate && go run ./cmd/lighthouse architecture check`; groen.
