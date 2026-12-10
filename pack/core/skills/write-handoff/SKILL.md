@@ -81,9 +81,11 @@ for an external event, such as red CI or a merge. Workflow step 4 applies this r
    ```bash
    cd <worktree> && lighthouse post-artefact <nr> <absolute path>
    ```
-   The command is idempotent: without a content change it posts nothing. If the forge does not know
-   the commit yet, it pushes the branch itself (only without an open PR, never the default
-   branch). Put the `artefact:` line in the block under `State:`.
+   The command is idempotent: without a content change it posts nothing. The anchor stays the
+   path either way. A work file (`git check-ignore -q <absolute path>` exits 0) is posted without
+   a commit and pushes nothing: never commit it. A tracked spec or plan must be committed, and
+   if the forge does not know the commit yet, the command pushes the branch itself (only without
+   an open PR, never the default branch). Put the `artefact:` line in the block under `State:`.
    An error does not block the handoff: the error line goes under `Watch out:`.
 4. **Decide the first step, and it always carries a command.** One concrete
    action, not an agenda of five points — but *with* the slash command
@@ -246,7 +248,7 @@ tick starts the next phase itself. Two entries:
 4. **`when:`** is `now`, unless the user chooses or asks for `night`.
 5. **Post** the block, after a push. First push the branch, never the default branch, also when
    `lighthouse post-artefact` posted nothing (it pushes only as a side effect of a new
-   artefact). The next run can land on another node, and without the push it misses these
+   tracked artefact). The next run can land on another node, and without the push it misses these
    commits. With `dangerouslyDisableSandbox: true`:
    ```bash
    B=$(lighthouse config forge.default_branch) || exit 2
@@ -349,10 +351,10 @@ Output:
 Work in worktree /srv/src/widgets-trees/issue-537-feed-curation
 (branch issue-537-feed-curation). Goal: execute the spec of #537.
 
-Anchor: /srv/src/widgets-trees/issue-537-feed-curation/docs/developer/planning/specs/2026-08-17-feed-curation-design.md
+Anchor: /srv/src/widgets-trees/issue-537-feed-curation/.lighthouse/work/specs/2026-08-17-issue-537-feed-curation-design.md
 Context: in the review the user chose curation per feed, not per category; that is not in the spec yet.
-State: spec committed (a1b2c3d), adversarial review converged after 2 rounds (fixes in d4e5f6a),
-nothing else uncommitted.
+State: spec is a work file, adversarial review converged after 2 rounds, nothing uncommitted.
+artefact: spec version 3 posted, 1 parts → https://github.com/acme/widgets/issues/537#issuecomment-1
 First step: /superpowers:writing-plans on that spec, then execute.
 Watch out: on the always-on host the feed service is reached directly, no SSH.
 ```

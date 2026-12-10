@@ -1,6 +1,6 @@
 ---
 name: lighthouse-review-plan
-description: 'Has an implementation plan reviewed adversarially by an agent from a different model family (Codex, read-only, clean context) against the spec and the repo — round 1 an executability review, after that only scoped verification of the fixes. Use after committing a plan and before subagent-driven-development. Triggers - /lighthouse-review-plan, "review this plan", "second pair of eyes on the plan". NOTE — not for a spec (use lighthouse-review-spec instead) or a diff (code-review).'
+description: 'Has an implementation plan reviewed adversarially by an agent from a different model family (Codex, read-only, clean context) against the spec and the repo — round 1 an executability review, after that only scoped verification of the fixes. Use after writing a plan and before subagent-driven-development. Triggers - /lighthouse-review-plan, "review this plan", "second pair of eyes on the plan". NOTE — not for a spec (use lighthouse-review-spec instead) or a diff (code-review).'
 metadata:
   lighthouse: "core@dev"
   origin: own
@@ -25,7 +25,7 @@ round 2 and later only verify whether the fixes of the previous round hold.
 
 ## When
 
-A fixed seam: plan committed in the plan directory
+A fixed seam: plan written in the plan directory
 (`lighthouse config paths.plans`) → this skill →
 `/superpowers:subagent-driven-development`. For *every* plan, also a plan without a separate
 spec ("issue #N is the spec"), unless the user chose to skip at the plan seam
@@ -101,9 +101,14 @@ lighthouse plan-review-record start <plan>
 Prints the attempt directory `${TMPDIR:-/tmp}/plan-review/<chain-key>/<attempt>/` (below
 `<ATTEMPT>`) and records the commit round 1 reads; the
 attempt is also in the data directory at once, so that a review that never reaches step 9 is
-still the newest. Exit 2 for a plan with uncommitted changes: commit first. Every new review of
-the same plan, also after a return through `spec`, starts here again. You never reuse an old
-attempt directory.
+still the newest. Every new review of the same plan, also after a return through `spec`, starts
+here again. You never reuse an old attempt directory.
+
+**Work file or tracked plan.** `git check-ignore -q <plan>` decides, not the directory: exit 0
+means git ignores the plan, so it is a work file; any other exit means it is tracked. The same
+holds for each spec. A work file is never committed: `start` records the sum of its bytes, and
+the issue holds its versions (step 7). A tracked plan keeps the commits below; `start` gives exit
+2 for one with uncommitted changes: commit first.
 
 ### 4. Pick the spec(s) — you, not the reviewer
 
@@ -266,9 +271,20 @@ refuses a record with a finding without a decision (exit 4); only `aborted` may 
 ### 7. Fix
 
 Only the `accept`s in the plan and the `spec` clarifications in the spec. No code, no adjacent
-files. Commit after every round: `docs(plan): process plan review round <n> (#<issue>)`, in the
-artefact language of the project. No fixes = no commit; never make an empty commit. That commit
-goes before the snapshot of the next round (step 5).
+files. A tracked document: commit after every round: `docs(plan): process plan review round <n>
+(#<issue>)`, in the artefact language of the project. No fixes = no commit; never make an empty
+commit. That commit goes before the snapshot of the next round (step 5). A work file: no commit.
+
+Then, after every round, also one without fixes and also in a controller run (if present), post
+the plan and every spec this round changed on the issue (outside the sandbox,
+`dangerouslyDisableSandbox: true`):
+
+```bash
+cd <worktree> && lighthouse post-artefact <issue> <plan>
+```
+
+Unchanged content posts nothing. For a work file this is the only copy outside the worktree, so
+never skip it. An error blocks no round: report the `artefact:` line.
 
 ### 8. Convergence — three outcomes
 
@@ -295,8 +311,9 @@ order:
    the call. Exit 4 (`ACCEPT-OPEN FAILED: …`): report the message literally, repair the cause
    (path, sidecar) and run again. If it still fails, put the open points in the handoff and go
    on to the next phase; never edit the sidecar or the document by hand, never a question.
-2. Commit the plan if `git diff --quiet -- <plan>` reports a difference:
+2. A tracked plan: commit it if `git diff --quiet -- <plan>` reports a difference:
    `docs(plan): record open review points (#<issue>)`. No difference (resumed run) = no commit.
+   Then post the plan, tracked or work file, as in step 7.
 3. Only then step 9 (`write --outcome round_limit`).
 
 A second line for the same ID is a validation error in step 9. Ask the user nothing:
@@ -305,7 +322,7 @@ always comes first.
 
 ### 9. Record
 
-After the last fix commit, at every outcome:
+After the last fix (and its commit, for a tracked plan), at every outcome:
 
 ```bash
 lighthouse plan-review-record write <ATTEMPT> \

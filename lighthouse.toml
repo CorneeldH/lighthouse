@@ -41,6 +41,8 @@ tenets = "docs/developer/uitgangspunten.md"
 areas = "docs/developer/areas"
 strategy = "docs/developer/strategie.md"
 architecture = "docs/architecture"
+specs = ".lighthouse/work/specs"
+plans = ".lighthouse/work/plans"
 
 [test_gate]
 # `lighthouse gate go`, gate_python.py and `lighthouse gate node` choose the Go packages, the

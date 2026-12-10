@@ -529,11 +529,13 @@
               "key": "paths.architecture",
               "level": "advanced",
               "required": "no",
-              "about": "The folder with the architecture docs, one per area and one for the system; only the lighthouse binary checks it for now.",
+              "about": "The folder with the architecture docs, one per area and one for the system; the binary checks it, and write-pr proves per affected area that its doc is in the PR.",
               "example": "docs/architecture",
               "readers": [
                 "internal/architecture/repo.go",
-                "internal/cli/architecture.go"
+                "internal/cli/architecture.go",
+                "pack/core/skills/start-issue",
+                "pack/core/skills/write-pr"
               ]
             },
             {

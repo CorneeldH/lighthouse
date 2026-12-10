@@ -156,6 +156,52 @@ it in the answer and skip the rest of V2b; V4 still adds the `body-line` output.
    git push origin HEAD
    ```
 
+## V2c. Docs row, spec and plan
+
+Only with `Refs #N`; with `No issue:` skip this section. It runs after V2b, in the worktree of
+the branch.
+
+**Docs row.** Every `Refs` PR proves one criterion more than the issue names: each area the
+branch affects has its area doc updated in the same PR. After `git fetch origin <default branch>`:
+
+```bash
+lighthouse architecture affected
+```
+
+It prints one line per affected area, `<area> <area doc> touched|untouched`; a file belongs to
+an area through the front matter of the area docs.
+
+| Exit | Do |
+|---|---|
+| 0, with lines | the row `Docs` (below) |
+| 0, without lines: no area affected, or `off` on stderr (no `[paths] architecture`) | no `Docs` row, no note |
+| 1 | per `untouched` area, update its area doc with what the branch changes there (packages, main flows, invariants, rejected approaches), in a commit of its own `docs(architecture): …` in the artefact language; push it when the branch is on origin; run again |
+| 2 (`COULD NOT CHECK`) | no row; below the table, as an open criterion: `Docs` — `not measurable`: the reason on stderr |
+
+The row: the AC cell starts with `Docs` instead of a number (it is no criterion of the issue),
+in the artefact language, e.g. `Docs updated`. Command `lighthouse architecture affected`,
+Result the output line of one touched area, literally.
+
+An affected area that rightly needs no doc change (a pure refactor, a test fix) you leave out
+with `--except <area>` (repeatable), and the reason goes into the AC cell:
+`Docs updated (except usage: only a test fix)` with the command
+`lighthouse architecture affected --except usage`. An excepted area counts neither in the
+output nor in the exit code. Only a reason that carries the exception: `/lighthouse-close-issue`
+judges it. When every affected area is excepted, the output is empty: no row, and below the
+table `Docs — every affected area excepted: <area>: <reason>`.
+
+**Spec and plan.** Before `lighthouse forge pr create`, post the newest version of each spec
+and plan of the issue (the documents V4 lists under *Open review points*), from the worktree
+and outside the sandbox (`dangerouslyDisableSandbox: true`):
+
+```bash
+lighthouse post-artefact <nr> <path>
+```
+
+Unchanged content posts nothing. A work file (`git check-ignore -q <path>` exits 0) has no
+other copy once the worktree is gone; never commit it. An error does not block the PR: report
+the `artefact:` line.
+
 ## Verdicts
 
 The three of B3 in `lighthouse-close-issue` (`demonstrably done`, `partly`, `not`), plus one:
@@ -169,7 +215,8 @@ The three of B3 in `lighthouse-close-issue` (`demonstrably done`, `partly`, `not
 The form is always `Refs #N — <reason>`, never `Closes`, on one line (reason ≥10 characters).
 The reason says that `/lighthouse-close-issue` runs the rows after the merge and closes the issue.
 Below it a heading `### Evidence #N` with one row per AC that is `demonstrably done`; the AC cell starts with
-the number of the criterion in the issue (`1. …`). Below the table each open criterion (`partly`,
+the number of the criterion in the issue (`1. …`), and the `Docs` row of V2c, whose AC cell starts
+with `Docs`. Below the table each open criterion (`partly`,
 `not`, `after merge`) with its verdict and what is still needed. A row for an open criterion does
 not exist: `lighthouse evidence run --before-pr` fails on a row that does not hold. Every criterion open:
 no table.
@@ -269,6 +316,7 @@ option not on the list is refused, an option with `=` and an empty value too.
 | `lighthouse forge issue view`, `lighthouse forge issue search`, `lighthouse forge issue blockers`, `lighthouse forge pr view`, `lighthouse forge milestone view` | exactly one argument (a number; the text for `issue search`, the title for `milestone view`), plus `--field`; `issue view` also `--comments` | every write form (`create`, `edit`, `comment`, `block`, `status`), `--`, any other option |
 | `lighthouse forge issue list`, `lighthouse forge milestone list`, `lighthouse forge label list` | no argument, `--field`; `issue list` also `--state`, `--label`, `--milestone`; `milestone list` also `--state` | any other option |
 | `lighthouse forge api <path>` | a GET: one path, at most one `-X GET` | `-f`/`-F` (a write, never in Evidence), any other `-X`, a URL, a `graphql` segment, a `..` segment, a `%` in the path |
+| `lighthouse architecture affected` | no argument, `--commit <sha>`, `--except <area>` (repeatable) | a positional argument, `--`, any other option |
 
 The test directory is `lighthouse config test_gate.evidence_test_dir`.
 A `--jq` expression may not contain `env`, `$ENV` or `input`/`inputs`. Extending the list is a
@@ -328,9 +376,19 @@ Write the body from `.github/pull_request_template.md` to the scratchpad or `$TM
 separate step (the Write tool), not in the same Bash call as `lighthouse forge pr create`: the
 PreToolUse hook reads the file before the command runs.
 
-Open review points: give the spec and plan documents the branch touches
-(`git diff --name-only origin/<default branch>...HEAD -- '<paths.specs>/*.md' '<paths.plans>/*.md'`)
-to `lighthouse plan-review-record pr-open-points <path>...`; the script follows the spec
+Open review points: give the spec and plan documents of the issue to
+`lighthouse plan-review-record pr-open-points <path>...`. Find them by name, not in the diff,
+where a work file never is: the files `*-issue-<nr>-*.md` (the name starts with the date) under
+`lighthouse config paths.specs` and `lighthouse config paths.plans` in the worktree, plus the
+tracked ones the branch changes elsewhere:
+
+```bash
+S=$(lighthouse config paths.specs) && P=$(lighthouse config paths.plans) || exit 2
+ls -1 "$S"/*-issue-<nr>-*.md "$P"/*-issue-<nr>-*.md 2>/dev/null
+git diff --name-only origin/<default branch>...HEAD -- '*-issue-<nr>-*.md'
+```
+
+Each path once. The script follows the spec
 from the **Spec:** line of a plan itself, also when that spec is already on the default branch. If
 the output is not empty, put it unchanged as a section of its own `## Open review points` in the
 body; if it is empty, leave the section out. It is no Evidence row and does not count in the AC

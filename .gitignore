@@ -22,3 +22,4 @@ web/playwright-report/
 
 # Local scratch (copied chats and the like), never in git.
 /tmp/
+/.lighthouse/work/

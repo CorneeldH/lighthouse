@@ -123,7 +123,7 @@ This step only reports: it closes nothing and sets no label.
 Through `superpowers:using-git-worktrees`, branch `issue-<nr>-<slug>`. No implementation of your
 own: that skill chooses between `EnterWorktree` and the `git worktree add` fallback itself.
 
-Unconditional, also at gate 1 and gate 2 below: a spec is a commit, a debug fix is a commit.
+Unconditional, also at gate 1 and gate 2 below: a spec is a write, a debug fix is a commit.
 Exceptions: read-only work, and the user who explicitly says "on main".
 
 Then update the board, from the worktree and with `dangerouslyDisableSandbox: true`:
@@ -146,6 +146,24 @@ board stays on `To do`.
 The status `Controller` (only if present, with a `[controller]` table) stays: the controller
 selects on it and runs this skill itself. In a controller run the board stays `Controller`, also
 with a block, so there is nothing to skip.
+
+**A work file back from the issue.** A spec or plan can live only in the issue, as a version
+chain of comments whose first line is `<!-- lighthouse: {"kind":"spec"` or `"kind":"plan"` (in
+the comments of step 1). A fresh worktree does not hold it. For each such chain whose file (the
+`file` in its metadata) is missing in the worktree, fetch it, from the worktree and outside the
+sandbox (`dangerouslyDisableSandbox: true`):
+
+```bash
+lighthouse post-artefact fetch <nr> --kind <spec|plan>
+```
+
+It writes the newest complete version under `lighthouse config paths.specs` or `paths.plans`;
+only authors of `[dispatch] answer_permissions` count, others are named on an `artefact:` line.
+Exit 1 with `choose one with --file`: the issue holds more than one chain of that kind; fetch
+each missing one with `--file <name>`, a name from that line. Exit 1 with `exists with other
+content`: the worktree holds another version; it is never overwritten, report the line. Report
+every `artefact:` line; an error is no stop. The fetched file is a work file
+(`git check-ignore -q <path>` exits 0): never commit it.
 
 ### 4. Route through `lighthouse-route-issue`, then execute
 
@@ -210,7 +228,7 @@ Report the choice in one line: `— stacked on #<x>`, `— waits for #<x>` or
 `— waits for #<x>, handoff posted`.
 
 **Gate 4c: needs_mind.** The spec shapes the issue. Once the user has approved the spec
-(an approved spec, committed), remove the label so the issue is no longer held for thinking. Only
+(an approved spec, written), remove the label so the issue is no longer held for thinking. Only
 `labels.needs_mind` comes off, never a swap to `labels.blocked_issue`: a blockade is a label of its own
 on its own axis and stays as it is.
 
@@ -303,14 +321,18 @@ itself and reads a source again when a real decision rests on it.
 The receiver reads from the line `IMPACT PACK`. If there is thinking before that line, that is a
 defect in the persona, which forbids such a run-up, and no reason to stop the route.
 
-**b ends at the committed plan.** Plan written and committed → `/lighthouse-write-handoff` (fixed seam).
+**b ends at the written plan.** Plan written (and committed only when it is tracked:
+`git check-ignore -q <plan>` exits non-zero) → `/lighthouse-write-handoff` (fixed seam).
 That lets the user choose: plan review, controller (SDD, if present) or interactive (`/superpowers:executing-plans`). Execution follows only after that choice, in a window of its
 own or through the controller.
 
 When handing on, name the **project path explicitly**, because it overrules the default of the
 superpowers skills: specs to `lighthouse config paths.specs`,
 plans to `lighthouse config paths.plans` — not the superpowers
-plugin's own folder.
+plugin's own folder. Hand `superpowers:writing-plans` one more instruction: the plan has a task
+*Update docs*, which names per area the plan touches what changes in its area doc
+(`docs/architecture/<area>.md`, under `[paths] architecture`), or why nothing does.
+`/lighthouse-write-pr` checks it with `lighthouse architecture affected`.
 
 ## Non-negotiable
 
@@ -319,7 +341,7 @@ plugin's own folder.
 - ✅ Report all three axes · ❌ name only the axis that decided the route
 - ✅ Get the route from `lighthouse-route-issue` and copy its line literally before the next
   `Skill` call · ❌ route yourself, summarise the line, or name it only after handing on
-- ✅ After b: commit the plan, then `/lighthouse-write-handoff` with the choice review, controller (if present) or interactive · ❌ SDD in the same session, or skip the plan review without a decision of the user
+- ✅ After b: write the plan (commit it only when it is tracked), then `/lighthouse-write-handoff` with the choice review, controller (if present) or interactive · ❌ SDD in the same session, or skip the plan review without a decision of the user
 - ✅ Name the project path when handing on · ❌ let superpowers choose its own default folder
 - ✅ At 4b/4c call the scout or skip it with a concrete reason · ❌ skip it silently
 - ✅ Leave the pack in context and refer to it with `IMPACT PACK: in context, do not repeat` · ❌ summarise, paraphrase or repeat the pack in the Skill args

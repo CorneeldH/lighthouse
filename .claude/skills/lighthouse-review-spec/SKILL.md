@@ -20,7 +20,7 @@ do I have to guess?*, while the user is still there, and gets only the document:
 nothing against the codebase.
 
 A first sieve, no check against the code. This skill is the second sieve: it asks *does this
-match the real code?*, and runs after the commit.
+match the real code?*, and runs on the written spec.
 
 | Layer | Who | Catches |
 |---|---|---|
@@ -195,7 +195,12 @@ lighthouse plan-review-record start --kind spec <spec>
 ```
 
 It prints the attempt directory (below `<ATTEMPT>`) and records the commit that round 1 reads.
-Exit 2 for a spec with uncommitted changes: commit first. Shell variables do not survive the
+
+**Work file or tracked spec.** `git check-ignore -q <spec>` decides, not the directory: exit 0
+means git ignores the spec, so it is a work file; any other exit means it is tracked. A work file
+is never committed: `start` records the sum of its bytes, and the issue holds its versions (step
+4). A tracked spec keeps the commits below; `start` gives exit 2 for one with uncommitted
+changes: commit first. Shell variables do not survive the
 next Bash call, so fill in the path literally. Every new review starts here again; you never
 reuse an old attempt.
 
@@ -390,6 +395,18 @@ plan skill.
 Only the accepts, only in the spec. No code, no adjacent files. Deferred items: one line in the
 spec under *Open for the plan*.
 
+After every round, also one without fixes and also in a controller run (if present), post the
+spec on the issue (outside the sandbox, `dangerouslyDisableSandbox: true`):
+
+```bash
+cd <worktree> && lighthouse post-artefact <issue> <spec>
+```
+
+Unchanged content posts nothing. For a work file this is the only copy outside the worktree, so
+never skip it. A tracked spec posts only when it is committed and clean: between rounds that is
+an `artefact:` error, and it posts after the commit in step 5. An error blocks no round: report
+the `artefact:` line.
+
 ### 5. Convergence
 
 Stop at the first thing that is true. Every stop rule has an `outcome` for the record:
@@ -412,10 +429,11 @@ BLOCKER/MAJOR in the previous round you run no next round.
 **A third round only if a fix from round 2 does not hold** — the same finding two rounds in a
 row is a structural problem, no round-4 candidate.
 
-**Commit the spec fixes first**, before `accept-open` and the record:
+**A tracked spec: commit the spec fixes first**, before `accept-open` and the record:
 `docs(spec): process spec review (#<issue>)`, in the artefact language of the project. `write`
 hashes the spec at `HEAD` as `spec_sha256_final`; an uncommitted fix falls outside the record.
-No fixes = no commit; never make an empty commit.
+No fixes = no commit; never make an empty commit. Then post it (step 4). **A work file**: no
+commit; `write` takes `spec_sha256_final` from the file as it stands.
 
 **At `round_limit` you record the open points and go on**, in this order:
 
@@ -428,8 +446,9 @@ No fixes = no commit; never make an empty commit.
    the call. Exit 4 (`ACCEPT-OPEN FAILED: …`): report the message literally, repair the cause
    (path, sidecar) and run again. If it still fails, put the open points in the handoff and go
    on to the next phase; never edit the sidecar or the document by hand, never a question.
-2. Commit the spec if `git diff --quiet -- <spec>` reports a difference:
+2. A tracked spec: commit it if `git diff --quiet -- <spec>` reports a difference:
    `docs(spec): record open review points (#<issue>)`. No difference (resumed run) = no commit.
+   Then post the spec, tracked or work file, as in step 4.
 3. Only then the record (below, `--outcome round_limit`). Ask the user nothing: `round_limit`
    is no question. The record always comes first. After the record, in a controller run (if
    present), the run instruction follows (`controller.bij_rondegrens` in `lighthouse.toml`).
