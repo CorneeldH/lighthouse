@@ -168,3 +168,24 @@ func gitOutT(t *testing.T, root string, args ...string) string {
 	}
 	return string(out)
 }
+
+// Classification: git-fixture. Fails when ChangedFiles stops listing the old path of a moved file:
+// without --no-renames git diff shows only the new path, and the area the file left is never asked
+// for its doc.
+func TestChangedFilesListsBothSidesOfAMove(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{
+		"a/moved.go": "package a\n\n// long enough to be found as a rename\n", "b/keep.txt": "b\n"})
+	commitAll(t, root, "base")
+	runGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	runGit(t, root, "mv", "a/moved.go", "b/moved.go")
+	commitAll(t, root, "move")
+	want := []string{"a/moved.go", "b/moved.go"}
+	got, err := ChangedFiles(root, "main", "")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("merge-base diff: %v %v, want %v", got, err, want)
+	}
+	got, err = ChangedFiles(root, "main", "HEAD")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("--commit: %v %v, want %v", got, err, want)
+	}
+}
