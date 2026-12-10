@@ -204,7 +204,7 @@ complexiteit blijft gemeten, maar `repeated_strings` is `COULD NOT CHECK`, met d
 de vereiste in de reden. Dat heeft gevolgen, ook als de baseline de sleutel nog niet heeft: `check`
 geeft exit `3` voor elke as die niet meet, dus de workflow `lighthouse-node-complexity` is rood, de
 Stop-hook meldt `COULD NOT CHECK` en `tighten` weigert te schrijven. De oplossing is eslint
-bijwerken naar 8.57 of nieuwer, bijvoorbeeld door een oudere Expo SDK te upgraden.
+bijwerken naar 8.57 of nieuwer, bijvoorbeeld door een verouderde Expo SDK bij te werken.
 
 Faalt de runner op een andere manier (exit `2`) of geeft hij onleesbare JSON, dan is de hele
 Node-root `COULD NOT CHECK`, voor alle assen. Alleen een onleesbare `lighthouse/repeated-strings`-melding
