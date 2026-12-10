@@ -116,6 +116,13 @@ enabled = true
 sink = "file"
 dir = "docs/developer/verslag"
 
+# Geplande run (docs/tick.md, *Job `measure-recovery`*): herstel na merge en de kenmerken per traject
+# (route, gebied, PR-grootte) voor het tabblad Telemetry. Zonder agent; `days` standaard 30.
+[[schedule]]
+name = "measure-recovery"
+job  = "measure-recovery"
+cron = "0 3 * * *"
+
 # Geplande run (docs/tick.md, *Job `map-planned`*): zet open issues van een gepland label op hun kaart.
 [[schedule]]
 name = "map-planned"
