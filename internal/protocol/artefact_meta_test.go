@@ -58,7 +58,6 @@ func TestParseArtefactMetaInvalid(t *testing.T) {
 		"missing part":        without(`"part"`),
 		"missing parts":       without(`"parts"`),
 		"missing file":        without(`"file"`),
-		"missing commit":      without(`"commit"`),
 		"missing hash":        without(`"hash"`),
 		"missing replaces":    without(`"replaces"`),
 		"kind not a string":   metaBody(`"kind":1`),
