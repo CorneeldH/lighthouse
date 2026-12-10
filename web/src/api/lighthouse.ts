@@ -615,6 +615,12 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
 
+const jsonRequestOptions = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof getHeaders>[number]) => ({
+  method,
+  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  body: JSON.stringify(body),
+});
+
 export type getBrakeFaultsResponse200 = {
   data: BrakeFaults
   status: 200
@@ -712,9 +718,7 @@ export const postBrakeSeen = async (brakeSeenRequest: BrakeSeenRequest, options?
   const res = await fetch(getPostBrakeSeenUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(brakeSeenRequest)
+    ...jsonRequestOptions('POST', brakeSeenRequest, options?.headers)
   }
 )
 
@@ -999,9 +1003,7 @@ export const postMilestoneRanks = async (ranksRequest: RanksRequest, options?: R
   const res = await fetch(getPostMilestoneRanksUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(ranksRequest)
+    ...jsonRequestOptions('POST', ranksRequest, options?.headers)
   }
 )
 
@@ -1261,9 +1263,7 @@ export const postScheduledSeen = async (scheduledSeenRequest: ScheduledSeenReque
   const res = await fetch(getPostScheduledSeenUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(scheduledSeenRequest)
+    ...jsonRequestOptions('POST', scheduledSeenRequest, options?.headers)
   }
 )
 
