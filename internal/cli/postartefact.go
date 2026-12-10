@@ -10,7 +10,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/postartefact"
 	"github.com/CorneeldH/lighthouse/internal/prbody"
 	"github.com/CorneeldH/lighthouse/internal/procrun"
@@ -94,9 +96,73 @@ func newPostArtefactCommand(env postartefact.Env) *cobra.Command {
 			return err
 		},
 	})
+	cmd.AddCommand(newPostArtefactFetchCommand(env))
 	return withArgs(cmd, func(cmd *cobra.Command, args []string) error {
 		if len(args) != 2 {
 			return usageErr(fmt.Errorf("%s: the following arguments are required: nr, file", cmd.CommandPath()))
+		}
+		return nil
+	})
+}
+
+// fetchTrust is the trust function of fetch: dispatch.Trust on [dispatch] answer_permissions of
+// the host configuration, over the forge of env. It opens both at the first author.
+func fetchTrust(env postartefact.Env) func(string) (bool, error) {
+	var trust *dispatch.Trust
+	return func(login string) (bool, error) {
+		if trust == nil {
+			cfg, err := hostconfig.LoadDispatch(hostconfig.Path())
+			if err != nil {
+				return false, err
+			}
+			f, err := env.Forge("")
+			if err != nil {
+				return false, err
+			}
+			trust = dispatch.NewTrust(f, cfg.AnswerPermissions)
+		}
+		return trust.Trusted(context.Background(), login)
+	}
+}
+
+// newPostArtefactFetchCommand is `lighthouse post-artefact fetch <nr> --kind spec|plan`: the
+// newest complete chain of trusted authors back as a work file.
+func newPostArtefactFetchCommand(env postartefact.Env) *cobra.Command {
+	var kind, file string
+	cmd := scriptCommand(&cobra.Command{
+		Use:   "fetch <nr> --kind spec|plan [--file <name>]",
+		Short: "Write the newest chain of a spec or plan from an issue as a work file",
+		Long: "Write the newest complete version of a spec or plan chain from the comments of an issue to\n" +
+			"paths.specs or paths.plans. Only comments of authors in [dispatch] answer_permissions count;\n" +
+			"the others are named. With more than one chain of the kind, --file picks one. A file that\n" +
+			"exists with other content is never overwritten.\n\n" +
+			"Exit: 0 written or unchanged | 1 every `artefact:` error (on stderr) | 2 wrong usage.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			nr, ok := pyInt(args[0])
+			if !ok {
+				return usageErr(fmt.Errorf("%s: argument nr: invalid int value: %q", cmd.CommandPath(), args[0]))
+			}
+			if kind != "spec" && kind != "plan" {
+				return usageErr(fmt.Errorf("%s: --kind must be spec or plan", cmd.CommandPath()))
+			}
+			e := env
+			if e.Trust == nil {
+				e.Trust = fetchTrust(env)
+			}
+			line, err := postartefact.Fetch(cmd.Context(), e, nr, kind, file)
+			if err != nil {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
+				return &exitError{code: 1, err: errSilent}
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), line)
+			return err
+		},
+	})
+	cmd.Flags().StringVar(&kind, "kind", "", "spec or plan")
+	cmd.Flags().StringVar(&file, "file", "", "name of the chain when the issue holds more than one")
+	return withArgs(cmd, func(cmd *cobra.Command, args []string) error {
+		if len(args) != 1 {
+			return usageErr(fmt.Errorf("%s: the following arguments are required: nr", cmd.CommandPath()))
 		}
 		return nil
 	})

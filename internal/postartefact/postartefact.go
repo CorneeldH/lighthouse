@@ -59,6 +59,9 @@ type Env struct {
 	// becomes `artefact: no token for forge`.
 	Forge  func(root string) (forge.Forge, error)
 	Config func() (*config.Config, error)
+	// Trust says whether a comment author may steer (dispatch.Trust on [dispatch]
+	// answer_permissions); Fetch reads no comment without it. An error counts as not trusted.
+	Trust func(login string) (bool, error)
 	// Getenv reads LIGHTHOUSE_CONTROLLER_RUN; nil is os.Getenv.
 	Getenv func(string) string
 }

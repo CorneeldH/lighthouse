@@ -362,6 +362,25 @@ func RenderArtefactAt(m ArtefactMeta, content, language string, src Source) (str
 	return artefactMarker + " " + jsonText + " -->\n" + header + "\n\n" + content, nil
 }
 
+// ArtefactContent is the inverse of RenderArtefactAt over the parts of one version, in order:
+// per part the marker line, the header line and the blank line are removed, then the contents are
+// joined. ok is false when a part lacks that three-line start.
+func ArtefactContent(bodies []string) (content string, ok bool) {
+	var sb strings.Builder
+	for _, body := range bodies {
+		rest := body
+		for range 3 {
+			_, after, found := strings.Cut(rest, "\n")
+			if !found {
+				return "", false
+			}
+			rest = after
+		}
+		sb.WriteString(rest)
+	}
+	return sb.String(), true
+}
+
 // ArtefactHash is the first 12 hex characters of the sha256 of data.
 func ArtefactHash(data []byte) string {
 	sum := sha256.Sum256(data)

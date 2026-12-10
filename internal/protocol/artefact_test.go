@@ -380,3 +380,25 @@ func TestRenderWithoutCommitHasNoBlobLink(t *testing.T) {
 		t.Errorf("round trip failed: %+v %v", back, ok)
 	}
 }
+
+func TestArtefactRoundTripHashesToMetaHash(t *testing.T) {
+	for _, text := range []string{"# Spec\n\nbody\n", "# Spec\n\nbody", "", strings.Repeat("regel\n\n", 40)} {
+		parts := SplitArtefact(text, 50)
+		var bodies []string
+		for i, part := range parts {
+			m := ArtefactMeta{Kind: "spec", Version: 1, Part: i + 1, Parts: len(parts), File: "s.md", Hash: ArtefactHash([]byte(text))}
+			body, err := RenderArtefactAt(m, part, "en", Source{Repo: "o/r"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			bodies = append(bodies, body)
+		}
+		got, ok := ArtefactContent(bodies)
+		if !ok || got != text || ArtefactHash([]byte(got)) != ArtefactHash([]byte(text)) {
+			t.Errorf("ArtefactContent(%q) = %q, %v; want the text back with the same hash", text, got, ok)
+		}
+	}
+	if _, ok := ArtefactContent([]string{"no header"}); ok {
+		t.Error("ArtefactContent accepted a body without a header")
+	}
+}
