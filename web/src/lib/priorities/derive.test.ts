@@ -650,6 +650,25 @@ describe('statusBoard', () => {
     expect(card(b2, 6)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
   })
 
+  it('sinks blocked_external in to do, the controller in active and shaping in needs mind', () => {
+    const rs = [
+      repo(R, [
+        iss(1, [], { labels: ['blocked_external'], prio_weight: 9 }),
+        iss(2),
+        iss(3, [], { status: 'Controller', prio_weight: 9 }),
+        iss(4, [], { status: 'In progress' }),
+        iss(5, [], { labels: ['needs_mind'], prio_weight: 9 }),
+        iss(6, [], { open_question: true, question_need: 'mind' }),
+        iss(7, [], { labels: ['needs_mind'], open_question: true, question_need: 'mind' }),
+      ]),
+    ]
+    const b = statusBoard(rs, buildGraph(rs, []), null)
+    expect(nums(b, 'ready')).toEqual([2, 1])
+    expect(nums(b, 'active')).toEqual([4, 3])
+    // An open question is a decision and comes first; needs_mind alone is shaping and comes last.
+    expect(nums(b, 'needs_mind')).toEqual([6, 7, 5])
+  })
+
   it('puts no-milestone and closed-milestone issues under backlog with milestone null', () => {
     const { rs, g } = setup()
     const b = statusBoard(rs, g, new Set([MILESTONE_FILTER_BACKLOG]))
