@@ -54,6 +54,15 @@ func TestBodyParsesAsMarker(t *testing.T) {
 	}
 }
 
+func TestBodyCarriesSource(t *testing.T) {
+	for language, want := range map[string]string{"nl": "vastgelegd door /lighthouse-start-issue", "en": "recorded by /lighthouse-start-issue"} {
+		lines := strings.Split(Body(820, "4b", language), "\n")
+		if len(lines) < 2 || !strings.HasSuffix(lines[1], "— "+want) {
+			t.Errorf("%s: line 2 = %q", language, lines)
+		}
+	}
+}
+
 func TestRouteFromCommentsReadsBody(t *testing.T) {
 	cs := []protocol.Comment{{Body: Body(820, "4b", "nl"), CreatedAt: "2026-12-10T10:00:00Z"}}
 	if g, ok := telemetry.RouteFromComments(cs, time.Time{}); g != "4b" || !ok {

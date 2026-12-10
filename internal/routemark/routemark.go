@@ -63,48 +63,62 @@ func Marked(cs []protocol.Comment, login, gate string) bool {
 
 func oneLine(err error) string { return strings.ReplaceAll(err.Error(), "\n", "; ") }
 
+// parseArgs reads `<nr> <gate>`; ok is false for anything else.
+func parseArgs(args []string) (nr int, gate string, ok bool) {
+	if len(args) != 2 || !slices.Contains(gates, args[1]) || strings.Trim(args[0], "0123456789") != "" {
+		return 0, "", false
+	}
+	nr, err := strconv.Atoi(args[0])
+	return nr, args[1], err == nil && nr > 0
+}
+
+// open resolves the language and the forge; any error is a config error.
+func open(ctx context.Context, env Env) (forge.Forge, string, error) {
+	language, err := env.Language()
+	if err != nil {
+		return nil, "", err
+	}
+	f, err := env.Forge(ctx)
+	return f, language, err
+}
+
+// record writes the marker comment unless the login already has it as its newest one.
+func record(ctx context.Context, f forge.Forge, language string, nr int, gate string) (string, error) {
+	login, err := f.Login(ctx)
+	if err != nil {
+		return "", err
+	}
+	cs, err := f.Comments(ctx, nr)
+	if err != nil {
+		return "", err
+	}
+	if Marked(cs, login, gate) {
+		return fmt.Sprintf("route-mark: #%d %s skipped — already marked", nr, gate), nil
+	}
+	if _, err := f.CreateComment(ctx, nr, Body(nr, gate, language)); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("route-mark: #%d %s written", nr, gate), nil
+}
+
 // Run executes one route-mark with the raw arguments (`<nr> <gate>`), writes its one line to out
 // and returns the exit code.
 func Run(ctx context.Context, env Env, args []string, out io.Writer) int {
-	var nr int
-	ok := len(args) == 2 && slices.Contains(gates, args[1])
-	if ok {
-		var err error
-		nr, err = strconv.Atoi(args[0])
-		ok = err == nil && nr > 0 && strings.Trim(args[0], "0123456789") == ""
-	}
+	nr, gate, ok := parseArgs(args)
 	if !ok {
 		_, _ = fmt.Fprintln(out, usage)
 		return 1
 	}
-	gate := args[1]
-	fail := func(code int, err error) int {
+	f, language, err := open(ctx, env)
+	if err != nil {
 		_, _ = fmt.Fprintf(out, "route-mark: ERROR — %s\n", oneLine(err))
-		return code
+		return 2
 	}
-	language, err := env.Language()
+	line, err := record(ctx, f, language, nr, gate)
 	if err != nil {
-		return fail(2, err)
+		_, _ = fmt.Fprintf(out, "route-mark: ERROR — %s\n", oneLine(err))
+		return 1
 	}
-	f, err := env.Forge(ctx)
-	if err != nil {
-		return fail(2, err)
-	}
-	login, err := f.Login(ctx)
-	if err != nil {
-		return fail(1, err)
-	}
-	cs, err := f.Comments(ctx, nr)
-	if err != nil {
-		return fail(1, err)
-	}
-	if Marked(cs, login, gate) {
-		_, _ = fmt.Fprintf(out, "route-mark: #%d %s skipped — already marked\n", nr, gate)
-		return 0
-	}
-	if _, err := f.CreateComment(ctx, nr, Body(nr, gate, language)); err != nil {
-		return fail(1, err)
-	}
-	_, _ = fmt.Fprintf(out, "route-mark: #%d %s written\n", nr, gate)
+	_, _ = fmt.Fprintln(out, line)
 	return 0
 }
