@@ -385,7 +385,6 @@ func TestPostArtefactWithoutTokenSaysSo(t *testing.T) {
 
 const (
 	workDir  = ".lighthouse/work/specs"
-	oldDir   = "docs/developer/planning/specs"
 	workTOML = "[project]\nlanguage = \"en\"\n[forge]\nrepo = \"o/r\"\n[paths]\nspecs = \"" + workDir + "\"\n"
 )
 
@@ -519,7 +518,7 @@ func TestTrackedFileStillPushesUnknownCommit(t *testing.T) {
 func TestTrackedFileInOldDirStillAccepted(t *testing.T) {
 	r := newArtefactRepo(t, false)
 	r.ignoreWork()
-	path := r.commit(oldDir+"/2026-01-01-issue-1-x.md", "# Old\n")
+	path := r.commit(oldDir(t)+"/2026-01-01-issue-1-x.md", "# Old\n")
 	fx := workFixture(t)
 	fx.addCommit(r.head())
 
@@ -532,4 +531,14 @@ func TestTrackedFileInOldDirStillAccepted(t *testing.T) {
 	if !strings.Contains(line, "spec version 1 posted") || len(posted) != 1 || !strings.Contains(posted[0], r.head()) {
 		t.Errorf("line = %q, posted %q, want a spec with its commit", line, posted)
 	}
+}
+
+// oldDir is the default directory of paths.specs, which stays valid next to a work directory.
+func oldDir(t *testing.T) string {
+	t.Helper()
+	v, ok := config.Default("paths.specs")
+	if !ok {
+		t.Fatal("paths.specs has no default")
+	}
+	return fmt.Sprint(v)
 }
