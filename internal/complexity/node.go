@@ -18,13 +18,13 @@ const sonarjsPlugin = "eslint-plugin-sonarjs"
 var (
 	cyclomaticMessage = regexp.MustCompile(`has a complexity of (\d+)`)
 	cognitiveMessage  = regexp.MustCompile(`from (\d+) to the`)
-	// functionName reads the name from eslint's kind-and-name prefix: Function 'f', Method 'm',
-	// Async function 'f', Generator function 'g', Static method 'm', Getter 'x', and so on. A
-	// private member has no quotes: Private method #step, Private getter #x.
 	// repeatedMessage is the message of the lighthouse/repeated-strings rule: a JSON-quoted
 	// value, and the number of its occurrences.
 	repeatedMessage = regexp.MustCompile(`^("(?:[^"\\]|\\.)*") occurs (\d+) times$`)
-	functionName    = regexp.MustCompile(`(?i)\b(?:function|method|getter|setter) (?:'([^']+)'|(#[^\s]+))`)
+	// functionName reads the name from eslint's kind-and-name prefix: Function 'f', Method 'm',
+	// Async function 'f', Generator function 'g', Static method 'm', Getter 'x', and so on. A
+	// private member has no quotes: Private method #step, Private getter #x.
+	functionName = regexp.MustCompile(`(?i)\b(?:function|method|getter|setter) (?:'([^']+)'|(#[^\s]+))`)
 )
 
 // The runner and the rule are embedded; MeasureNode writes them to a temporary directory for
@@ -62,9 +62,18 @@ func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error) {
 		return nil, nil, err
 	}
 	if run.code == runnerTooOld {
-		return measureNodeFallback(dir, projectDir, cognitive, firstLine(run.stderr), env, unchecked)
+		return measureNodeFallback(dir, projectDir, cognitive, tooOldReason(run.stderr), env, unchecked)
 	}
 	return readNodeRun(dir, env.Root, run, unchecked)
+}
+
+// tooOldReason is the first stderr line of a runner that found its eslint too old, or a default
+// when it said nothing.
+func tooOldReason(stderr []byte) string {
+	if line := firstLine(stderr); line != "" {
+		return line
+	}
+	return "eslint is too old for the lighthouse runner"
 }
 
 // measureNodeFallback measures with the eslint CLI when the runner says the eslint of the root is
@@ -107,7 +116,7 @@ func runNodeRunner(projectDir string, cognitive bool, env Env) (eslintRun, error
 	if err != nil {
 		return eslintRun{}, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	for _, name := range []string{"runner.mjs", "repeated-strings.mjs"} {
 		data, err := runnerFiles.ReadFile("eslint/" + name)
 		if err != nil {

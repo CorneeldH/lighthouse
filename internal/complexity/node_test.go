@@ -341,6 +341,17 @@ func TestMeasureNodeRunnerTooOldFallsBack(t *testing.T) {
 	}
 }
 
+// TestTooOldReasonDefault fails when a runner that exits 3 without a stderr line leaves an
+// empty reason on the unmeasurable axis.
+func TestTooOldReasonDefault(t *testing.T) {
+	if got := tooOldReason([]byte("\n")); got != "eslint is too old for the lighthouse runner" {
+		t.Errorf("reason = %q", got)
+	}
+	if got := tooOldReason([]byte("eslint 8.2.0 too old\nmore")); got != "eslint 8.2.0 too old" {
+		t.Errorf("reason = %q", got)
+	}
+}
+
 // TestMeasureNodeRunnerFailureIsUnchecked fails when a runner that exits 2, or prints JSON that
 // does not read, leaves scores or a partial result instead of one unchecked root.
 func TestMeasureNodeRunnerFailureIsUnchecked(t *testing.T) {
