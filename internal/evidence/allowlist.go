@@ -548,6 +548,30 @@ func checkArchitectureAffected(args []string) string {
 	if len(p.pos) != 0 {
 		return "architecture affected: no positional arguments"
 	}
+	for _, nv := range p.vals {
+		if reason := affectedValue(nv[0], nv[1]); reason != "" {
+			return reason
+		}
+	}
+	return ""
+}
+
+var (
+	// commitID is a hex commit id, abbreviated or whole (SHA-1 or SHA-256).
+	commitID = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+	// areaName is a plain area name: no leading '-', so git or a flag parser never reads an option.
+	areaName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+)
+
+// affectedValue checks the value of one option of `architecture affected`: --commit takes only a
+// hex commit id, --except only an area name. Empty: allowed, otherwise the reason.
+func affectedValue(name, v string) string {
+	switch {
+	case name == "--commit" && !commitID.MatchString(v):
+		return "architecture affected: `--commit` takes a hex commit id, not `" + v + "`"
+	case name == "--except" && !areaName.MatchString(v):
+		return "architecture affected: `--except` takes an area name, not `" + v + "`"
+	}
 	return ""
 }
 

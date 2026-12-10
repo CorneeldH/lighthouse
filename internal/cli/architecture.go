@@ -115,9 +115,12 @@ func newArchitectureAffectedCommand() *cobra.Command {
 			"does not count); a file under no area does not count. --except <area> (repeatable) leaves\n" +
 			"an area out of the output and the exit code.\n" +
 			"Exit: 0 every affected area is touched, none is affected, or off ([paths] architecture not set) |\n" +
-			"1 at least one area is untouched | 2 COULD NOT CHECK (no repo root, unparsable lighthouse.toml\n" +
+			"1 at least one area is untouched | 2 usage error (a --commit that starts with '-') or COULD NOT CHECK (no repo root, unparsable lighthouse.toml\n" +
 			"or front matter, an empty diff, git failed, an unknown area in --except).",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.HasPrefix(commit, "-") {
+				return usageErr(fmt.Errorf("architecture affected: --commit %q is not a commit", commit))
+			}
 			root, cfg, done, err := architectureConfig(cmd, "affected")
 			if done {
 				return err

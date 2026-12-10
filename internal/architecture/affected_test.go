@@ -189,3 +189,17 @@ func TestChangedFilesListsBothSidesOfAMove(t *testing.T) {
 		t.Errorf("--commit: %v %v, want %v", got, err, want)
 	}
 }
+
+// Classification: git-fixture. Fails when a commit value that starts with '-' reaches git as an
+// option: `--output=<file>` would make diff-tree create the file.
+func TestChangedFilesRefusesOptionAsCommit(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"f.txt": "1\n"})
+	commitAll(t, root, "base")
+	target := filepath.Join(t.TempDir(), "out")
+	if got, err := ChangedFiles(root, "main", "--output="+target); err == nil {
+		t.Errorf("ChangedFiles = %v, want an error", got)
+	}
+	if _, err := os.Stat(target); err == nil {
+		t.Errorf("%s was created: the commit value reached git as an option", target)
+	}
+}

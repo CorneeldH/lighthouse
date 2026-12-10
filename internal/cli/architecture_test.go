@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -190,5 +191,19 @@ func TestAffectedEmptyCommitNamesTheCommit(t *testing.T) {
 	if code != 2 || out != "" || !strings.Contains(errOut, "commit "+sha+" has no changed files") ||
 		strings.Contains(errOut, "pass --commit") {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when a --commit that starts with '-' is not a usage error, or
+// reaches git as an option (`--output=<file>` would create the file).
+func TestAffectedRefusesOptionAsCommit(t *testing.T) {
+	affectedRepo(t, architectureTOML, true)
+	target := filepath.Join(t.TempDir(), "out")
+	code, out, errOut := runAffected(t, "--commit=--output="+target)
+	if code != 2 || out != "" || !strings.Contains(errOut, "is not a commit") {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+	if _, err := os.Stat(target); err == nil {
+		t.Errorf("%s was created", target)
 	}
 }

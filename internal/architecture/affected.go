@@ -121,11 +121,17 @@ func under(f, dir string) bool {
 
 // ChangedFiles is the files of the commit, or without one the files that HEAD changed against its
 // merge-base with origin/<defaultBranch>. A moved file counts on both sides (--no-renames): the
-// area it left needs its doc as much as the area it entered. No file at all is ErrEmptyDiff.
+// area it left needs its doc as much as the area it entered. No file at all is ErrEmptyDiff. A
+// commit is never read by git as an option: one that starts with '-' is refused, and it follows
+// --end-of-options.
 func ChangedFiles(root, defaultBranch, commit string) ([]string, error) {
 	var args []string
 	if commit != "" {
-		args = []string{"diff-tree", "--root", "--no-commit-id", "--no-renames", "--name-only", "-r", "-z", commit}
+		if strings.HasPrefix(commit, "-") {
+			return nil, fmt.Errorf("commit %q starts with '-': not a commit", commit)
+		}
+		args = []string{"diff-tree", "--root", "--no-commit-id", "--no-renames", "--name-only", "-r", "-z",
+			"--end-of-options", commit}
 	} else {
 		base, err := gitOut(root, "merge-base", "HEAD", "origin/"+defaultBranch)
 		if err != nil {
