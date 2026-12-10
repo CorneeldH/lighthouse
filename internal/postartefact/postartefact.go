@@ -5,12 +5,13 @@
 //
 //  1. resolve the path, find the git toplevel, take the kind from the directory
 //     (`paths.specs` or `paths.plans`)
-//  2. the file must be committed and clean
+//  2. a tracked file must be committed and clean; a file git ignores (a work file) has no commit
+//     and skips steps 2 and 3
 //  3. the commit must be on the forge (push if needed, except on `forge.default_branch`, a
 //     detached HEAD or with an open PR; in a controller run never a range that touches
 //     .github/workflows/, as workflow-push-gate)
 //  4. read the existing comments and find the current complete version
-//  5. same hash and a commit that is still reachable: unchanged, post nothing
+//  5. same hash: unchanged, post nothing
 //  6. split, render all parts, then post them in order
 //  7. if part k fails, report how many parts did get posted
 //
@@ -228,6 +229,16 @@ func (p *poster) dirs() ([]kindDir, *Error) {
 			out = append(out, kindDir{prefix, e.kind})
 		}
 	}
+	// The old default directories stay valid next to a configured work directory.
+	for _, d := range []kindDir{{"docs/developer/planning/specs/", "spec"}, {"docs/developer/planning/plans/", "plan"}} {
+		known := false
+		for _, o := range out {
+			known = known || o.prefix == d.prefix
+		}
+		if !known {
+			out = append(out, d)
+		}
+	}
 	return out, nil
 }
 
@@ -272,6 +283,13 @@ func (p *poster) resolveFile(pathArg string) (top, file, kind string, err *Error
 		}
 	}
 	return "", "", "", fail("%s is no spec or plan", file)
+}
+
+// ignored reports whether git ignores file: a work file, which has no commit and is never pushed.
+// A tracked file is never ignored; any other answer of git (including an error) is no.
+func (p *poster) ignored(top, file string) bool {
+	_, err := p.git(top, "check-ignore", "-q", "--", file)
+	return err == nil
 }
 
 // committedSHA is the last commit of file; an error if the file is modified or untracked.
@@ -359,20 +377,16 @@ func runeHead(s string, n int) string {
 	return string(r[:min(n, len(r))])
 }
 
-// unchangedMeta is the meta of the current version if it has the same content and a reachable commit.
-func (p *poster) unchangedMeta(latest []protocol.Comment, hash string) (*protocol.ArtefactMeta, *Error) {
+// unchangedMeta is the meta of the current version if it has the same content.
+func (p *poster) unchangedMeta(latest []protocol.Comment, hash string) *protocol.ArtefactMeta {
 	if len(latest) == 0 {
-		return nil, nil
+		return nil
 	}
 	meta, ok := protocol.ParseArtefactMeta(latest[0].Body)
 	if !ok || meta.Hash != hash {
-		return nil, nil
+		return nil
 	}
-	known, err := p.commitKnown(meta.Commit)
-	if err != nil || !known {
-		return nil, err
-	}
-	return &meta, nil
+	return &meta
 }
 
 // postParts posts the parts in order and returns the urls. If part k fails: an error.
@@ -415,12 +429,15 @@ func run(ctx context.Context, env Env, nr int, pathArg string) (string, *Error) 
 		return "", err
 	}
 	p.top = top
-	sha, err := p.committedSHA(top, file)
-	if err != nil {
-		return "", err
-	}
-	if err := p.ensureCommitOnForge(top, sha); err != nil {
-		return "", err
+	// A work file (ignored by git) has no commit: nothing is checked or pushed, Commit stays empty.
+	var sha string
+	if !p.ignored(top, file) {
+		if sha, err = p.committedSHA(top, file); err != nil {
+			return "", err
+		}
+		if err := p.ensureCommitOnForge(top, sha); err != nil {
+			return "", err
+		}
 	}
 	comments, err := p.readComments(nr)
 	if err != nil {
@@ -433,11 +450,7 @@ func run(ctx context.Context, env Env, nr int, pathArg string) (string, *Error) 
 		return "", fail("%s unreadable: %v", file, readErr)
 	}
 	hash := protocol.ArtefactHash(data)
-	meta, err := p.unchangedMeta(latest, hash)
-	if err != nil {
-		return "", err
-	}
-	if meta != nil {
+	if meta := p.unchangedMeta(latest, hash); meta != nil {
 		return fmt.Sprintf("artefact: %s unchanged (version %d)", kind, meta.Version), nil
 	}
 

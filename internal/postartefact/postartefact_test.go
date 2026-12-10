@@ -382,3 +382,154 @@ func TestPostArtefactWithoutTokenSaysSo(t *testing.T) {
 		t.Fatalf("err = %v, want artefact: no token for forge naming GH_TOKEN", err)
 	}
 }
+
+const (
+	workDir  = ".lighthouse/work/specs"
+	oldDir   = "docs/developer/planning/specs"
+	workTOML = "[project]\nlanguage = \"en\"\n[forge]\nrepo = \"o/r\"\n[paths]\nspecs = \"" + workDir + "\"\n"
+)
+
+// ignoreWork commits a .gitignore for the work directory.
+func (r *artefactRepo) ignoreWork() {
+	r.t.Helper()
+	r.commit(".gitignore", ".lighthouse/work/\n")
+}
+
+// writeUncommitted writes name without adding it to git and returns its absolute path.
+func (r *artefactRepo) writeUncommitted(name, text string) string {
+	r.t.Helper()
+	path := filepath.Join(r.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+	return path
+}
+
+func workFixture(t *testing.T) *forgeFixture {
+	fx := githubFixture(t)
+	fx.toml = workTOML
+	return fx
+}
+
+// An ignored, uncommitted file is posted as version 1 without a commit and without a push.
+func TestWorkFileIsPostedWithoutCommit(t *testing.T) {
+	r := newArtefactRepo(t, false)
+	r.ignoreWork()
+	path := r.writeUncommitted(workDir+"/2026-01-01-issue-1-x.md", "# Work\n")
+	fx := workFixture(t)
+
+	line, err := Run(context.Background(), r.env(controllerRun, fx.toml, fx.open), 1, path)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(line, "spec version 1 posted") {
+		t.Errorf("line = %q, want version 1 posted", line)
+	}
+	posted := fx.posted()
+	if len(posted) != 1 {
+		t.Fatalf("posted %d comments, want 1", len(posted))
+	}
+	if strings.Contains(posted[0], `"commit"`) || strings.Contains(posted[0], "/blob/") {
+		t.Errorf("work file comment carries a commit: %q", posted[0])
+	}
+	if r.onOrigin("issue-1-x") {
+		t.Error("the branch was pushed")
+	}
+}
+
+// A tracked file keeps the old behaviour: the commit is in the metadata and the header links it.
+func TestTrackedFileKeepsCommitBehaviour(t *testing.T) {
+	r := newArtefactRepo(t, false)
+	fx := githubFixture(t)
+	fx.addCommit(r.head())
+
+	if _, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, r.spec); err != nil {
+		t.Fatal(err)
+	}
+
+	posted := fx.posted()
+	if len(posted) != 1 || !strings.Contains(posted[0], r.head()) || !strings.Contains(posted[0], "/blob/") {
+		t.Errorf("posted %q, want the commit and a blob link", posted)
+	}
+}
+
+// Step 5 compares only the hash: the commit of the current version is not asked of the forge. The
+// file is changed and restored, so its last commit differs from the one in the posted metadata.
+func TestUnchangedHashIsNotReposted(t *testing.T) {
+	r := newArtefactRepo(t, false)
+	fx := githubFixture(t)
+	first := r.head()
+	fx.addCommit(first)
+	env := r.env(noRun, fx.toml, fx.open)
+	if _, err := Run(context.Background(), env, 1, r.spec); err != nil {
+		t.Fatal(err)
+	}
+	r.commit("specs/s.md", "# Changed\n")
+	r.commit("specs/s.md", "# Spec\n")
+	fx.addCommit(r.head())
+	fx.failCommit(first)
+
+	line, err := Run(context.Background(), env, 1, r.spec)
+
+	if err != nil {
+		t.Fatalf("err = %v, want unchanged without asking the forge for the old commit", err)
+	}
+	if !strings.Contains(line, "unchanged (version 1)") || len(fx.posted()) != 1 {
+		t.Errorf("line = %q, posted %d, want unchanged and one comment", line, len(fx.posted()))
+	}
+}
+
+// An unchanged work file is not reposted either.
+func TestUnchangedWorkFileIsNotReposted(t *testing.T) {
+	r := newArtefactRepo(t, false)
+	r.ignoreWork()
+	path := r.writeUncommitted(workDir+"/2026-01-01-issue-1-x.md", "# Work\n")
+	fx := workFixture(t)
+	env := r.env(noRun, fx.toml, fx.open)
+	if _, err := Run(context.Background(), env, 1, path); err != nil {
+		t.Fatal(err)
+	}
+
+	line, err := Run(context.Background(), env, 1, path)
+
+	if err != nil || !strings.Contains(line, "unchanged (version 1)") || len(fx.posted()) != 1 {
+		t.Errorf("line = %q, err = %v, posted %d, want unchanged and one comment", line, err, len(fx.posted()))
+	}
+}
+
+// A tracked file whose commit is unknown on the forge is pushed.
+func TestTrackedFileStillPushesUnknownCommit(t *testing.T) {
+	r := newArtefactRepo(t, false)
+	fx := githubFixture(t)
+
+	if _, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, r.spec); err != nil {
+		t.Fatal(err)
+	}
+
+	if !r.onOrigin("issue-1-x") || len(fx.posted()) != 1 {
+		t.Errorf("pushed = %v, posted %d, want a push and one comment", r.onOrigin("issue-1-x"), len(fx.posted()))
+	}
+}
+
+// The old default directory stays valid when paths.specs points at the work directory.
+func TestTrackedFileInOldDirStillAccepted(t *testing.T) {
+	r := newArtefactRepo(t, false)
+	r.ignoreWork()
+	path := r.commit(oldDir+"/2026-01-01-issue-1-x.md", "# Old\n")
+	fx := workFixture(t)
+	fx.addCommit(r.head())
+
+	line, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, path)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	posted := fx.posted()
+	if !strings.Contains(line, "spec version 1 posted") || len(posted) != 1 || !strings.Contains(posted[0], r.head()) {
+		t.Errorf("line = %q, posted %q, want a spec with its commit", line, posted)
+	}
+}
