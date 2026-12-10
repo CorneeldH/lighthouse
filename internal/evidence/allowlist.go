@@ -538,10 +538,31 @@ func forgeAPIPathReason(target string) string {
 	return ""
 }
 
-// checkLighthouse allows the read forms of `lighthouse forge` (empty: allowed, otherwise the
-// reason). The words after `forge` must be exactly the group, the subcommand and its allowed
-// flags: unknown shapes are refused, and no input file or `--` is ever allowed.
+// checkArchitectureAffected allows `architecture affected` with `--commit <sha>` and the
+// repeatable `--except <area>`, and no positional word.
+func checkArchitectureAffected(args []string) string {
+	p, reason := parse(args, set{}, set{"--commit": true, "--except": true}, false)
+	if reason != "" {
+		return reason
+	}
+	if len(p.pos) != 0 {
+		return "architecture affected: no positional arguments"
+	}
+	return ""
+}
+
+// checkLighthouse allows the read forms of `lighthouse forge` and `lighthouse architecture
+// affected` (empty: allowed, otherwise the reason). The words after `forge` must be exactly the
+// group, the subcommand and its allowed flags: unknown shapes are refused, and no input file or
+// `--` is ever allowed.
 func checkLighthouse(args []string) string {
+	if len(args) >= 2 && args[0] == "architecture" && args[1] == "affected" {
+		return checkArchitectureAffected(args[2:])
+	}
+	return checkLighthouseForge(args)
+}
+
+func checkLighthouseForge(args []string) string {
 	const only = "lighthouse: only the read forms of `lighthouse forge`"
 	if len(args) < 2 || args[0] != "forge" {
 		return only
