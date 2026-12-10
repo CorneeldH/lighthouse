@@ -196,9 +196,17 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
   holds the status model, `internal/protocol` renders the `🤖` comments, `internal/postartefact`
   posts a spec or plan, `internal/unblock` releases waiting issues after a close.
+- **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
+  posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
+  chain of the issue (newest complete version, trusted authors only). The review records of
+  `internal/review` keep a copy of the work file in the record directory, so a review can be
+  replayed after the file is gone.
 - **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`), the Evidence rows
   of a body run through the allowlist of `internal/evidence`, and `internal/prbody` checks the
-  body form that pr-create-gate reads. `review-spec` and `review-plan` run one Codex round through
+  body form that pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with
+  `lighthouse architecture affected`: it derives the touched areas from the diff and exits 1 while
+  an area has no doc change in it (`--except <area>` with a reason in the AC cell is the only way
+  out). `review-spec` and `review-plan` run one Codex round through
   `internal/review`, whose records `internal/datadir` places.
 - **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
   the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
@@ -228,6 +236,17 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/gitpath/guard_test.go:TestEveryGitPathReadUsesGitpath`.
 - The forge clients keep one contract, GitHub and GitLab alike,
   `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`.
+- Only a comment of an author that `dispatch.Trust` accepts counts in a spec or plan chain, in
+  `fetch`, the dispatcher and the pusher alike,
+  `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
+- A work file is never read from the worktree by the pusher; its intent review gets the issue
+  chain and the branch commit only,
+  `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
+- A record keeps a copy of the work file it reviewed,
+  `internal/review/record_test.go:TestWriteCopiesWorkFileIntoRecordDir`.
+- `architecture affected` exits 1 for an untouched area, and 2 when it cannot measure,
+  `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and
+  `internal/architecture/affected_test.go:TestAffectedEmptyDiffExits2`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root from config,
   `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder`.
 
@@ -242,6 +261,10 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A model or external detector in a hook that runs on every write: too slow, costs money, does
   not work offline (direction doc, N1).
 - A merge command in `lighthouse forge`: only the tick merges, deterministically (N2).
+- The issue comment as the source of a spec or plan, and the comment id or a content hash as the
+  link between work file and records: see [meta](meta.md).
+- "The diff touches something under `docs/`" as the `Docs` check: a changelog fragment already
+  satisfies it.
 
 ## Known pitfalls
 
