@@ -329,7 +329,10 @@ own or through the controller.
 When handing on, name the **project path explicitly**, because it overrules the default of the
 superpowers skills: specs to `lighthouse config paths.specs`,
 plans to `lighthouse config paths.plans` — not the superpowers
-plugin's own folder. Hand `superpowers:writing-plans` one more instruction: the plan has a task
+plugin's own folder. Name the file form too, `<date>-issue-<nr>-<slug>.md` for a plan and
+`<date>-issue-<nr>-<slug>-design.md` for a spec, instead of the superpowers default
+`<date>-<topic>-design.md`: `/lighthouse-write-pr` finds a work file only by `-issue-<nr>-` in its
+name. Hand `superpowers:writing-plans` one more instruction: the plan has a task
 *Update docs*, which names per area the plan touches what changes in its area doc
 (`docs/architecture/<area>.md`, under `[paths] architecture`), or why nothing does.
 `/lighthouse-write-pr` checks it with `lighthouse architecture affected`.

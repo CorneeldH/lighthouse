@@ -75,12 +75,13 @@ func postArtefactEnvWith(o *forgeOpener) postartefact.Env {
 func newPostArtefactCommand(env postartefact.Env) *cobra.Command {
 	cmd := scriptCommand(&cobra.Command{
 		Use:   "post-artefact <nr> <file>",
-		Short: "Post a committed spec or plan file as a version chain of issue comments",
-		Long: "Post a committed spec or plan file as a version chain of issue comments.\n\n" +
+		Short: "Post a spec or plan file as a version chain of issue comments",
+		Long: "Post a spec or plan file as a version chain of issue comments.\n\n" +
 			"  nr    issue number\n  file  spec or plan file\n\n" +
-			"The file must be committed and clean, in the spec or plan directory of the config. A commit\n" +
-			"that is not on the forge is pushed, except from the default branch, a detached HEAD or a branch\n" +
-			"with an open PR. Unchanged content posts nothing.\n\n" +
+			"The file lies in the spec or plan directory of the config. A file git ignores (a work file)\n" +
+			"is posted as it stands: no commit, no push. A tracked file must be committed and clean; a\n" +
+			"commit that is not on the forge is pushed, except from the default branch, a detached HEAD or\n" +
+			"a branch with an open PR. Unchanged content posts nothing.\n\n" +
 			"Exit: 0 posted or unchanged | 1 every `artefact:` error (on stderr) | 2 wrong usage.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			nr, ok := pyInt(args[0])

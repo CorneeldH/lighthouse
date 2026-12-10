@@ -386,6 +386,7 @@ the plan and every spec this round changed on the issue (outside the sandbox,
 
 ```bash
 cd <worktree> && lighthouse post-artefact <issue> <plan>
+cd <worktree> && lighthouse post-artefact <issue> <spec>   # each spec this round changed
 ```
 
 Unchanged content posts nothing. For a work file this is the only copy outside the worktree, so

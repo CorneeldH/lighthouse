@@ -404,6 +404,12 @@ git worktree add --detach "$scratch/after-merge-<nr>" "origin/$B" &&
 { lighthouse evidence run --issue <nr> --body-file "$scratch/body.md" --cwd "$scratch/after-merge-<nr>" > "$scratch/run.txt" 2> "$scratch/run.err"; rc=$?; echo "rc=$rc"; git worktree remove --force "$scratch/after-merge-<nr>"; }
 ```
 
+A `Docs` row (`lighthouse architecture affected` without `--commit`) measures an empty diff on
+a fresh default branch. So when the body of `<pr>` has one, run the block in two calls: first up
+to and including the `lighthouse forge pr view` line; then rewrite `<scratch>/body.md` with the
+Write tool, that row's Command cell with `--commit <sha>` of the squash commit of `<pr>`, found and
+judged as in B2a; then the rest of the block, with the `scratch=` path filled in literally.
+
 `<scratch>` below is the path the `scratch=` line prints; copy it literally. A fresh `mktemp -d`
 per run never collides with an `after-merge-<nr>` an earlier, crashed run left behind.
 If there is no `rc=` line in the output, the runner did not run: that is

@@ -119,7 +119,7 @@ paths:
 | [internal/mdlinks](../../internal/mdlinks) | Package mdlinks extracts markdown links the way the former Python link parser of pack/core did: a link in a file is relative and points to an existing target, an absolute link is always a problem. |
 | [internal/orderedjson](../../internal/orderedjson) | Package orderedjson reads and writes JSON while keeping the key order of objects. |
 | [internal/packcontract](../../internal/packcontract) | Package packcontract holds contract tests on the text under pack/: skills, agents, the PR template, the workflow and fragments. |
-| [internal/postartefact](../../internal/postartefact) | Package postartefact is `lighthouse post-artefact <nr> <file>`: it posts a committed spec or plan file as a version chain of issue comments. |
+| [internal/postartefact](../../internal/postartefact) | Package postartefact is `lighthouse post-artefact <nr> <file>`: it posts a spec or plan file (a committed one, or a work file git ignores) as a version chain of issue comments. |
 | [internal/prbody](../../internal/prbody) | Package prbody checks a `gh pr create` body for a valid form. |
 | [internal/procrun](../../internal/procrun) | Package procrun is the exec seam of the skill commands: they run `gh` and `git` through a Func, so a test can replay the calls (internal/scriptcase) instead of starting a process. |
 | [internal/protocol](../../internal/protocol) | Package protocol reads and renders the `🤖 <kind>` comments of the lighthouse protocol. |

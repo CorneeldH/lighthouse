@@ -379,13 +379,14 @@ PreToolUse hook reads the file before the command runs.
 Open review points: give the spec and plan documents of the issue to
 `lighthouse plan-review-record pr-open-points <path>...`. Find them by name, not in the diff,
 where a work file never is: the files `*-issue-<nr>-*.md` (the name starts with the date) under
-`lighthouse config paths.specs` and `lighthouse config paths.plans` in the worktree, plus the
-tracked ones the branch changes elsewhere:
+`lighthouse config paths.specs` and `lighthouse config paths.plans` in the worktree, plus every
+tracked spec or plan the branch adds or changes, also one in an older directory or with a name
+without the issue number:
 
 ```bash
 S=$(lighthouse config paths.specs) && P=$(lighthouse config paths.plans) || exit 2
 ls -1 "$S"/*-issue-<nr>-*.md "$P"/*-issue-<nr>-*.md 2>/dev/null
-git diff --name-only origin/<default branch>...HEAD -- '*-issue-<nr>-*.md'
+git diff --name-only --diff-filter=d origin/<default branch>...HEAD -- '*specs/*.md' '*plans/*.md'
 ```
 
 Each path once. The script follows the spec

@@ -1,5 +1,5 @@
-// Package postartefact is `lighthouse post-artefact <nr> <file>`: it posts a committed spec or
-// plan file as a version chain of issue comments.
+// Package postartefact is `lighthouse post-artefact <nr> <file>`: it posts a spec or plan file
+// (a committed one, or a work file git ignores) as a version chain of issue comments.
 //
 // Steps (the port of post_artefact.py):
 //
