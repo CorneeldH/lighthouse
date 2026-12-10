@@ -19,6 +19,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/postartefact"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
@@ -47,6 +48,10 @@ type Deps struct {
 	ReadToken func(path string) (string, error)
 	// Merger is a forge client of its own with the workflow token, for Merge only.
 	Merger func(token string) Merger
+	// Trust says whether an author of an issue comment may supply a spec or plan to the intent
+	// review (dispatch.Trust over [dispatch] answer_permissions). Nil trusts nobody: the review
+	// then reads no chain from the issue.
+	Trust func(login string) (bool, error)
 }
 
 // Merger squash-merges a PR on its head, as forge.Forge.MergePR does.
@@ -331,7 +336,7 @@ func (p *push) intent(ctx context.Context, c Checked, diff string) (r ReviewerRe
 	if err != nil {
 		return ReviewerResult{}, false
 	}
-	docs, err := intentDocs(ctx, p.req, c)
+	docs, err := intentDocs(ctx, p.deps, p.req, c)
 	if err != nil {
 		return ReviewerResult{}, false
 	}
@@ -339,11 +344,55 @@ func (p *push) intent(ctx context.Context, c Checked, diff string) (r ReviewerRe
 	return ReviewIntent(ctx, *p.req.Config, in, p.scrub(), p.req.Guard), true
 }
 
-// intentDocs are the files under req.SpecsDir and req.PlansDir at c.SHA that the branch adds or
+// intentDocs are the specs and plans the intent reviewer weighs the diff against: the newest
+// complete, trusted version of every spec and plan chain in the comments of the issue, then the
+// files under req.SpecsDir and req.PlansDir that the branch adds or changes. They are data for a
+// review, never executed, and a file of the run's worktree is never read: the issue and the
+// branch commit are the only sources. With neither, one entry says the review runs without.
+func intentDocs(ctx context.Context, deps Deps, req Request, c Checked) ([]IntentDoc, error) {
+	docs, err := issueDocs(ctx, deps, req)
+	if err != nil {
+		return nil, err
+	}
+	branch, err := branchDocs(ctx, req, c)
+	if err != nil {
+		return nil, err
+	}
+	docs = append(docs, branch...)
+	if len(docs) == 0 {
+		docs = append(docs, IntentDoc{Path: "(no spec or plan)",
+			Text: "[no spec or plan in the issue or the branch commit: this review runs without]"})
+	}
+	return docs, nil
+}
+
+// issueDocs are the chains of the issue, one doc per chain. An author whose comments were ignored
+// is named in the doc of the chain, so the reviewer sees what it did not get.
+func issueDocs(ctx context.Context, deps Deps, req Request) ([]IntentDoc, error) {
+	trust := deps.Trust
+	if trust == nil {
+		trust = func(string) (bool, error) { return false, nil }
+	}
+	chains, err := postartefact.Chains(ctx, deps.Forge, req.Issue, "", trust)
+	if err != nil {
+		return nil, err
+	}
+	var docs []IntentDoc
+	for _, ch := range chains {
+		text := string(ch.Content)
+		if len(ch.Skipped) > 0 {
+			text += "\n[ignored comments of this chain: " + strings.Join(ch.Skipped, "; ") + "]\n"
+		}
+		docs = append(docs, IntentDoc{Path: ch.File, Text: text})
+	}
+	return docs, nil
+}
+
+// branchDocs are the files under req.SpecsDir and req.PlansDir at c.SHA that the branch adds or
 // changes (c.Files), read in the clone. The two dirs come from the repo config and are listed with
 // ls-tree; a path from the branch never goes to git, and only a regular blob of at most maxRead
 // bytes is read, by its object id. Any other entry is named with the reason it was not read.
-func intentDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error) {
+func branchDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error) {
 	var dirs []string
 	for _, d := range []string{req.SpecsDir, req.PlansDir} {
 		d = path.Clean(strings.TrimSpace(d))
