@@ -190,8 +190,10 @@ Nieuw, voor een werkbestand:
   bestaande opslag van reviewrecords, die al snapshots per ronde bewaart; dit is geen tweede
   artefactopslag in de zin van de No-Go. *(eigen keuze na spec-review, r1-f15)*
 
-`review-spec` en `review-plan` zeggen niet meer "commit eerst". *Mijn keuze*, als goedkoopste
-manier om de koppeling van besluit 2 te houden zonder commit.
+Voor een gevolgd document (`git check-ignore` zegt nee) blijft alles bij het oude: `start` eist
+een commit, en de skills committen eerst. `review-spec` en `review-plan` zeggen "commit eerst"
+alleen nog voor een gevolgd document. *Mijn keuze*, als goedkoopste manier om de koppeling van
+besluit 2 te houden zonder commit. *(r2-f1)*
 
 ### Pusher: spec en plan uit het issue
 
@@ -201,9 +203,10 @@ nooit een bestand. Nieuw: de pusher haalt van elke spec- en planketen van het is
 complete versie, via de forge, en behandelt die als data. Alleen comments van een vertrouwde
 auteur tellen (zie `post-artefact`, *Alleen vertrouwde auteurs tellen*): de run en de gebruiker
 posten met een vertrouwde rol, een willekeurige bezoeker van de publieke repo niet. Een bestand
-onder de oude map in de branch-commit blijft tijdens de overgang een bron. *(eigen keuze na
-spec-review, r1-f2, r1-f4)* Geen keten en geen bestand: de intent-review
-draait zonder spec en plan, en zegt dat in zijn uitvoer. *Besluit van de gebruiker.*
+onder de oude map in de branch-commit blijft tijdens de overgang een bron. Geen keten en geen
+bestand: de intent-review draait zonder spec en plan, en zegt dat in zijn uitvoer. *Besluit van de
+gebruiker*, met het vertrouwensfilter en alle ketens als eigen keuze na de spec-review (r1-f2,
+r1-f4).
 
 ### Controller: werkbestand terug vóór de start
 
@@ -237,14 +240,20 @@ dat bestand in de worktree staat, ook als het pad al onder de worktree ligt *(r1
 Alle wijzigingen in `pack/core/skills/`; daarna `init --upgrade` en de geïnstalleerde kopieën
 committen (regel *Dogfood*).
 
-- **`review-spec`, `review-plan`:** reviewen het werkbestand. Na elke ronde
-  `lighthouse post-artefact <nr> <werkbestand>`, ook in een controller-run. Geen commit van spec of
-  plan meer. De reviewrecords dragen `trajectory` zoals nu.
+Elke skill die een spec of plan commit of verwacht dat het gecommit is, vertakt op
+`git check-ignore -q <document>`. Genegeerd: het werkbestandpad hieronder. Gevolgd: het huidige
+gedrag, met commit, ongewijzigd. Dat geldt voor `review-spec`, `review-plan` en
+`write-handoff`. *(r2-f1)*
+
+- **`review-spec`, `review-plan`:** reviewen het document. Na elke ronde
+  `lighthouse post-artefact <nr> <document>`, ook in een controller-run. Een werkbestand wordt
+  niet gecommit; een gevolgd document wel, zoals nu ("commit eerst", "commit de fixes eerst").
+  De reviewrecords dragen `trajectory` zoals nu.
 - **`start-issue`:** geeft `lighthouse config paths.specs`/`paths.plans` door zoals nu (de waarde
   verandert). Nieuw: heeft het issue een spec- of plancomment en de worktree geen werkbestand, dan
   haalt stap 3 het op met `post-artefact fetch`.
-- **`write-handoff`:** het anker blijft het pad van het werkbestand. De post van stap 3 werkt
-  zonder commit en pusht niets meer.
+- **`write-handoff`:** het anker blijft het pad van het document. Voor een werkbestand werkt de
+  post van stap 3 zonder commit en pusht niets; voor een gevolgd document blijft het zoals nu.
 - **`superpowers:writing-plans` (aanwijzing via `start-issue` en `AGENTS.md`):** elk plan heeft
   een taak "Docs bijwerken": per area die het plan raakt, wat er in `docs/architecture/<area>.md`
   verandert, of waarom niets.
