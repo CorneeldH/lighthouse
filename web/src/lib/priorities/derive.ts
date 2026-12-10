@@ -676,6 +676,23 @@ function waitsText(node: GNode, graph: Graph, labels: string[]): string | null {
   return 'waits: issue'
 }
 
+// The tier of a card inside its column, sorted before the weight: in to do a blocked_external
+// issue sinks, in active the controller's own work sinks, and in needs mind an open question (a
+// decision) comes first and a needs_mind label alone (shaping) last.
+function statusTier(card: StatusCard, issue: Issue | undefined): number {
+  const labels = issue?.labels ?? []
+  switch (card.state) {
+    case 'ready':
+      return labels.includes('blocked_external') ? 1 : 0
+    case 'active':
+      return card.runner === 'controller' ? 1 : 0
+    case 'needs_mind':
+      return issue?.open_question ? 0 : 1
+    default:
+      return 0
+  }
+}
+
 // filter: null = everything on; otherwise keys of milestoneKey() and MILESTONE_FILTER_BACKLOG.
 export function statusBoard(
   repos: Repo[],
@@ -686,8 +703,8 @@ export function statusBoard(
   const weight = new Map<NodeKey, number>()
   const columns = new Map<IssueStateName, StatusCard[]>(STATUS_ORDER.map((s) => [s, []]))
   const keep = (key: string) => filter === null || filter.has(key)
-  const labels = new Map<NodeKey, string[]>(
-    repos.flatMap((r) => (r.issues ?? []).map((i) => [keyOf(r.slug, i.number), i.labels ?? []] as const)),
+  const issues = new Map<NodeKey, Issue>(
+    repos.flatMap((r) => (r.issues ?? []).map((i) => [keyOf(r.slug, i.number), i] as const)),
   )
 
   for (const node of graph.nodes.values()) {
@@ -705,7 +722,7 @@ export function statusBoard(
       runner: node.runner,
       state: node.state,
       blocked: node.blocked,
-      waits: waitsText(node, graph, labels.get(node.key) ?? []),
+      waits: waitsText(node, graph, issues.get(node.key)?.labels ?? []),
     })
   }
 
@@ -736,8 +753,12 @@ export function statusBoard(
     const cards = columns.get(state) as StatusCard[]
     if (state === 'done') cards.sort((a, b) => b.number - a.number)
     else {
+      const tier = new Map(cards.map((c) => [c.key, statusTier(c, issues.get(c.key))]))
       cards.sort(
-        (a, b) => (weight.get(b.key) ?? 0) - (weight.get(a.key) ?? 0) || a.number - b.number,
+        (a, b) =>
+          (tier.get(a.key) ?? 0) - (tier.get(b.key) ?? 0) ||
+          (weight.get(b.key) ?? 0) - (weight.get(a.key) ?? 0) ||
+          a.number - b.number,
       )
       open += cards.length
     }
