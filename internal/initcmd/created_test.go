@@ -44,7 +44,7 @@ func TestInitRecordsCreatedInEmptyRepo(t *testing.T) {
 	if want := []string{"*.sh eol=lf", ".claude/hooks/lighthouse/** eol=lf"}; !sameList(c.Gitattributes, want) {
 		t.Errorf("gitattributes = %v, want %v", c.Gitattributes, want)
 	}
-	if want := []string{"/.claude/worktrees/"}; !sameList(c.Gitignore, want) {
+	if want := []string{"/.claude/worktrees/", "/.lighthouse/work/"}; !sameList(c.Gitignore, want) {
 		t.Errorf("gitignore = %v, want %v", c.Gitignore, want)
 	}
 	if want := []string{"hooks", "permissions", "permissions.allow", "autoMemoryEnabled"}; !sameList(c.SettingsKeys, want) {
@@ -68,7 +68,7 @@ func TestInitRecordsNothingForExistingFiles(t *testing.T) {
 	write(t, root, "lighthouse.toml", "[project]\nlanguage = \"en\"\n")
 	write(t, root, ".claude/settings.json", "{\n  \"hooks\": {}\n}\n")
 	write(t, root, ".gitattributes", "*.sh eol=lf\n.claude/hooks/lighthouse/** eol=lf\n")
-	write(t, root, ".gitignore", ".claude/worktrees/\n")
+	write(t, root, ".gitignore", ".claude/worktrees/\n.lighthouse/work/\n")
 	if r := run(t, root, "", packsWithPermissions()); r.code != 0 {
 		t.Fatalf("init: rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
@@ -137,7 +137,7 @@ func TestUpgradeCreatedOnlyGrows(t *testing.T) {
 	write(t, other, "lighthouse.toml", "[project]\nlanguage = \"en\"\n")
 	write(t, other, ".claude/settings.json", "{\n  \"hooks\": {},\n  \"autoMemoryEnabled\": false\n}\n")
 	write(t, other, ".gitattributes", "*.sh eol=lf\n.claude/hooks/lighthouse/** eol=lf\n")
-	write(t, other, ".gitignore", ".claude/worktrees/\n")
+	write(t, other, ".gitignore", ".claude/worktrees/\n.lighthouse/work/\n")
 	if r := run(t, other, "", yes); r.code != 0 {
 		t.Fatalf("init: rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
