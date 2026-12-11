@@ -237,6 +237,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.
 - Every file that reads a git path imports `internal/gitpath`,
   `internal/gitpath/guard_test.go:TestEveryGitPathReadUsesGitpath`.
+- `ParseArtefactMeta` keeps unknown metadata keys in `Extra` in line order, also past a renamed
+  legacy key, `internal/protocol/artefact_extra_order_test.go:TestParseArtefactMetaKeepsExtraOrder`.
 - The forge clients keep one contract, GitHub and GitLab alike,
   `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`.
 - Only a comment of an author that `dispatch.Trust` accepts counts in a spec or plan chain, in
@@ -287,3 +289,6 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 - `memory-gate` is not in `pack/core/hooks/blocking` on purpose: with an older binary it falls away
   silently instead of blocking every write; `autoMemoryEnabled: false` from `init` comes first.
+- The gitpath guard checks one import per file: a second raw git-path read in a file that imports
+  `internal/gitpath` passes it. `internal/levellog` is allowlisted: it cleans `--git-common-dir`
+  itself, so the hash key of the existing logbooks stays put.
