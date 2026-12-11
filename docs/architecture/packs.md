@@ -71,16 +71,42 @@ is green.
   (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. Each maps the files of
   a commit to the packages, test files or web checks to run, and runs them; a selector that
   cannot decide exits 3, which `unchecked_exit_codes` reports as not tested.
+- **Choosing packs.** `init` proposes a pack from `pack/<p>/detect.toml`; only tracked or
+  not-ignored files count, so `.venv` and `node_modules` never trigger one. `--upgrade` never adds
+  a pack silently: it prints a stderr note with the `--pack` command and stdout stays
+  `No changes.`. Packs apply core first, then alphabetically. A pack's
+  `lighthouse.toml.fragment` only fills missing keys and never overwrites a project value. Go is
+  detected on a tracked root `go.mod`, Python on a root `pyproject.toml`, Expo on `"expo"` in a
+  `package.json`.
 - **Direct imports.** `internal/importcheck` finds the projects of a repository per language and
   hands each to a checker: `go mod tidy -diff` for Go, deptry for Python, knip for Node. The
-  verdicts combine into one exit code; a missing tool or environment is `COULD NOT CHECK`.
+  verdicts combine into one exit code, findings winning over `COULD NOT CHECK`; a missing tool or
+  environment is `COULD NOT CHECK`. The commit gate runs `lighthouse imports check --files <commit
+  files>` itself, also without a `[test_gate] command`; `[imports] check = false` is the only
+  opt-out. The pins of deptry and knip live in `internal/importcheck/pins.go`. Details:
+  [test-gate.md](../test-gate.md).
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
-  rules that are not linter rules.
+  rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
+  recognise is red, and lighthouse's own CI runs it as job `lint-check`. Details:
+  [lint-check.md](../lint-check.md).
+- **Lint gates.** Go lints once per turn at Stop, only the checkouts in which the turn touched a
+  Go path (`lighthouse turn-roots --match`); gofmt is the per-edit gate. The floor is read from
+  the effective result (`golangci-lint linters --json`, `shellcheck-repo.sh --check-floor`),
+  never from `--enable-only` or `--norc`. A PowerShell hook passes its fixed rules through
+  `-IncludeRule`, so a user settings file cannot switch one off.
 - **Complexity limit.** `internal/complexity` measures every function: Go with gocyclo and
-  gocognit as libraries, Node with eslint per Node root. A function above the hard limit is red,
-  and the count above the counter thresholds may not rise against `complexity-baseline.toml`.
-  The Stop hooks `go-complexity-gate` and `node-complexity-gate` call `lighthouse complexity check`.
+  gocognit as libraries, Node with eslint per Node root (Expo counts as Node). A function above
+  the hard limit is red, and the counters (cyclomatic, cognitive, `repeated_strings`) may not
+  rise against `complexity-baseline.toml`. `check --require-tight` also makes a drop red; CI
+  runs it on pull requests, the Stop hooks `go-complexity-gate` and `node-complexity-gate` (which
+  call `lighthouse complexity check`) do not. Adopters get `lighthouse-go-complexity.yml` or
+  `lighthouse-node-complexity.yml` with their pack. Details: [complexity.md](../complexity.md).
+- **Python ratchet.** `pack/python/scripts/quality/ratchet.py` has the arms `ruff` (counted
+  rules, complexipy, `[duplication] repeated_strings`; may not rise), `show`, `tighten` (only
+  lowers), `coverage` (diff coverage) and `nightly` (judges merged PRs). A `[coverage] exclude`
+  entry is `{ path, issue }` and must point at an open issue, looked up live by `coverage` and
+  `nightly` only.
 - **Vulnerable dependencies.** Each language pack declares in `vuln-scan.toml` which lockfiles
   osv-scanner scans and which manifests trigger a scan, and names osv-scanner in `requires.toml`.
   The scan itself lives in `pack/core` and `internal/vulnscan` ([core](core.md)); see
@@ -106,6 +132,48 @@ is green.
   `internal/importcheck/golang_test.go:TestGoCheckerUncheckedCases`.
 - A floor without its hook is unchecked,
   `internal/lintcheck/floor_test.go:TestFloorMissingHookIsUnchecked`.
+- A gate that stops on a signal is red (128+signal), and an unknown gate name is exit 3, never a
+  silent green, `internal/gate/go_test.go:TestGoSignalledCommandIsRed` and
+  `internal/cli/gate_test.go:TestGateUnknownSubcommandIsUnchecked`.
+- A shell or Go config that switches off a floor rule blocks loudly, a stricter adopter config
+  stays stricter (the floor is no ceiling), `internal/canary/shell_test.go:TestShellFloorHostile`
+  and `internal/canary/go_test.go:TestGoLintGateFloorKeepsStricterAdopterConfig`.
+- Every hook declares `BLOCKING_RULES` with one fixture per rule and none without a rule; a
+  missing, empty or duplicate list fails instead of running zero canaries,
+  `internal/canary/lists_test.go:TestBlockingRulesRejectsMissingEmptyOrDuplicate`.
+- A CI step the lint check cannot prove exits with the linter's status is red,
+  `internal/lintcheck/ciexit_test.go:TestExitStatusAllowlist`.
+- A missing `uv`, `npx` or `go` fails a canary in CI and skips it locally, so a skipped canary
+  never reads as green, `internal/importcheck/fakeenv_test.go` (`needTool`) and
+  `internal/canary/lists_test.go:TestCanaryNeverSkips`.
+- Complexity measures Go without comments, so `//nolint` has no effect,
+  `internal/complexity/golang_test.go:TestMeasureGoIgnoresDirectives`.
+- The hard limit never reads the baseline, and a score equal to the limit is green,
+  `internal/complexity/run_test.go:TestRunNoBaselineStillJudgesHardLimit` and
+  `TestRunHardLimitEqualIsGreen`.
+- The complexity baseline loader fails closed (unknown section or key, missing key, non-integer
+  is exit 3), and `tighten` never raises and refuses to write when a language is unmeasurable,
+  `internal/complexity/baseline_test.go:TestLoadBaselineStrict` and
+  `internal/complexity/run_test.go:TestTightenRefusesWhenUnchecked`.
+- Without the pinned `eslint-plugin-sonarjs` only the cognitive axis is unchecked,
+  `internal/complexity/node_test.go:TestMeasureNodeWithoutPinnedPlugin`.
+- A counter drop is red only under `--require-tight`, and an unmeasured axis is never a drop,
+  `internal/complexity/run_test.go:TestRunRequireTightDropIsRed` and
+  `TestRunRequireTightUnmeasuredAxisIsNoDrop`.
+- The complexity workflows never mask a failure (no `continue-on-error`, no `|| true`), pin the
+  lighthouse version from the manifest and run `npm ci` per Node root,
+  `internal/packcontract/workflowcomplexity_test.go:TestComplexityWorkflowsNeverMaskFailure`.
+- The accept list and `[vuln_scan] exclude` are read from the default branch, never from the
+  pushed tree, and only advisories new on the head block,
+  `internal/cli/vuln_scan_test.go:TestAcceptOnlyFromDefaultBranch` and
+  `internal/vulnscan/diff_test.go:TestCompareOnlyNewBlocks`.
+- Every blocking reason of the vulnerability scan has a canary,
+  `internal/canary/vulnscan_test.go:TestEveryReasonHasACanary`.
+- The Python `repeated_strings` measurement fails closed: a parse error or failing
+  `git ls-files` is an error naming the path, never zero,
+  `tests/pack/python/test_repeated_strings.py:test_syntax_error_names_path_version_and_advice`.
+- A coverage exclusion without an open issue is red, and an unreadable issue counts as not open,
+  `tests/pack/python/test_ratchet.py:test_check_unreadable_issue_fails`.
 
 ## Where to start reading
 
@@ -119,7 +187,73 @@ is green.
   (direction doc, N1).
 - New Python outside `pack/python`; the bash hooks of the packs stay bash around their linter
   (N3).
+- A stand-alone `go vet` in the Go Stop hook: it ignores `.golangci.yml` and would block on old
+  debt that `issues.new-from-rev` hides. Go lints once per turn, not per edit, because a package
+  often does not compile halfway through a change.
+- A `.golangci.yml` or a `lighthouse.toml.fragment` shipped by `pack/go`: the adopter's own
+  config is the blocking set, and a fragment key two packs deliver stops `init`.
+- A floor check through `--enable-only` or `--norc`: both drop the adopter's own rules, so the
+  hook would block less than the real run.
+- A dynamic lint check (running the CI step on a canary copy) or only checking that a lint step
+  exists: CI depends on runners and secrets, and presence misses `continue-on-error` and `|| true`.
+- An escape hatch in `lighthouse.toml` for the lint floor: a second hand-kept rule list.
+- Own import detection per language (a mapping of import names, a `go list` parser, `depcheck`,
+  `depguard`): deptry, `go mod tidy -diff` and knip already know it. The gate installs no
+  `node_modules`.
+- golangci-lint for Go complexity: it always honours `//nolint` and needs build tags from
+  somewhere. Biome for Node: a second linter next to eslint. Raising the Go limits for
+  `if err != nil`: debt is not in the limit, and a Go-only norm breaks parity between packs.
+- `new-from-rev` for complexity debt and a per-function debt list: the first hides old debt and
+  counts nothing down, the second is an exception Python does not have.
+- A bot PR that runs `complexity tighten` after a merge: an extra PR per drop, and the gain can be
+  spent until it merges. Enforcing per PR instead leaves the baseline too high when two parallel
+  PRs both lower it; the next PR is red through someone else's work and one `tighten` fixes it.
+- One shared complexity workflow for both packs: a repo with both packs would get two units on
+  one path. A Node root without `package-lock.json` is red, not skipped.
+- Counting every string literal for `repeated_strings`, `goconst` and `sonarjs/no-duplicate-string`:
+  they count everything, are suppressible or skip short strings, and are not position-bound.
+- A live issue check in every Python baseline `load()`: every `ruff` run would need network and a
+  token.
+- A `govulncheck`, `pip-audit` or `npm audit` per language, a bash hook per pack, or CI only for
+  the vulnerability scan: three databases, four copies, and the vulnerable version is already on
+  origin.
 
 ## Known pitfalls
 
-None recorded yet.
+- `typecheck` is a blocking reason of `go-lint-gate` but not a linter in golangci-lint 2.15: it
+  cannot be switched off and has no floor, hence `NON_LINTER_RULES`. Shell does the same with
+  `strict-style`.
+- A canary copies its violation to a neutral name (`canary.<ext>`) and needs exit 2 plus the
+  tool's own marker, not a loose substring. Canaries that need real linters run behind the
+  `canary` build tag in one CI job that fails, never skips, on a missing tool; plain
+  `go test ./...` runs only the untagged bijection tests.
+- Go is detected on a tracked root `go.mod` only; one in a subdirectory does not count. A
+  `-shuffle=on` run never comes from the test cache, so the test gate leaves it out and CI keeps
+  it.
+- The commit gate skips the import check on `git commit -a` or `git add -A && git commit` in one
+  Bash call, because nothing is staged on `pre`. Findings in files outside `--files` do not block
+  unless a manifest or lockfile of that project is touched. Expo has no import hook of its own;
+  `pack/node` covers it through knip's Expo plugin.
+- After an upgrade a repo without `complexity-baseline.toml` is red on the hard limit, never a
+  permanent `COULD NOT CHECK`; the hook shows the `tighten --init` hint. The Node gate needs
+  `npm ci` first and eslint >= 8.57 for `repeated_strings`; an older eslint turns that axis into
+  `COULD NOT CHECK` and freezes `tighten` for all axes.
+- Run `lighthouse init --upgrade` before `lighthouse complexity tighten`: a key written by a
+  newer binary is rejected as unknown by CI on an older manifest version. A Node finding for a
+  cognitive-only report has no function name (`<anonymous>@<line>`).
+- Run the `--require-tight` step on `pull_request`, never on a push to `main`: parallel PRs that
+  both lower the baseline would turn `main` red. The installed complexity workflows cannot be
+  adjusted, because `init --upgrade` overwrites them, and they measure Node a second time next to
+  `ci.yml`.
+- Python: with any coverage exclusion, `coverage` and `nightly` need a forge token in CI
+  (`GH_TOKEN` and `permissions: issues: read`). Run the ratchet with the project's Python, an
+  older interpreter makes the duplication measurement red. A new `scripts/quality` module is
+  registered in `pack/SOURCES.toml`, `pack/python/levels.toml` and the file lists in
+  `internal/packs/component_test.go` and `core_test.go`.
+- PowerShell: the helper `psscriptanalyzer-repo.ps1` needs `#!/usr/bin/env pwsh` or it installs
+  as 0644, the hook normalises Windows backslash paths to find the repo of the edited file, and
+  the canary harness strips every `LIGHTHOUSE_*` variable, so a test passes
+  `LIGHTHOUSE_PSSA_VERSION` explicitly.
+- The pre-push block of the vulnerability scan lives in the shared git dir and the binary per
+  checkout; a checkout whose binary does not know `vuln-scan` ends in `COULD NOT CHECK`. Details:
+  [vuln-scan.md](../vuln-scan.md).
