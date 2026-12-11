@@ -265,6 +265,11 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude,
   `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
+- In a `version = "dev"` checkout `run.sh` builds the branch binary into .lighthouse/bin/ detached
+  and never waits (hook timeouts are shorter than a cold build); the previous binary runs meanwhile,
+  `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits`.
+- A binary whose version differs from the manifest still checks and says so once per session,
+  instead of COULD NOT CHECK, `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
 
 ## Where to start reading
 
