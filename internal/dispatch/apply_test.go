@@ -90,6 +90,18 @@ type fakeForge struct {
 	labels      []string
 	status      string
 	editErr     error
+	// The comments of every issue and the role per login, for a chain a start reads.
+	comments []protocol.Comment
+	roles    map[string]string
+}
+
+func (p *fakeForge) Comments(context.Context, int) ([]protocol.Comment, error) {
+	p.log.add("Comments")
+	return slices.Clone(p.comments), nil
+}
+
+func (p *fakeForge) Role(_ context.Context, login string) (string, error) {
+	return p.roles[login], nil
 }
 
 func (p *fakeForge) Issue(_ context.Context, number int) (forge.Issue, error) {
@@ -2380,12 +2392,14 @@ type relocWP struct {
 	command string
 	to      string
 	err     error
+	file    *workplace.File // the work file of the last Relocate
 }
 
-func (r *relocWP) Relocate(_ context.Context, workspaceID, command string) (string, error) {
+func (r *relocWP) Relocate(_ context.Context, workspaceID, command string, file *workplace.File) (string, error) {
 	if workspaceID != "ws-issue-7-x" || command != r.command {
 		r.t.Errorf("Relocate(%q, %q), want (ws-issue-7-x, %q)", workspaceID, command, r.command)
 	}
+	r.file = file
 	return r.to, r.err
 }
 
@@ -4239,4 +4253,86 @@ func TestInvestigatePrepareFailsSpendsKey(t *testing.T) {
 
 func (m measureWorkplace) Stand(context.Context, string) (workplace.GitStand, error) {
 	return workplace.GitStand{}, workplace.ErrNotMeasurable
+}
+
+// workChainHarness is a harness whose repo keeps its work files under workPaths, and whose issue
+// 7 has a plan chain of workPlan by author.
+func workChainHarness(t *testing.T, author string) *harness {
+	t.Helper()
+	h := newHarness(t)
+	h.wp.root = t.TempDir()
+	m := protocol.ArtefactMeta{Kind: "plan", Version: 1, Part: 1, Parts: 1, File: workPlan,
+		Hash: protocol.ArtefactHash([]byte("the plan\n"))}
+	body, err := protocol.RenderArtefactAt(m, "the plan\n", "en", protocol.Source{Repo: applyRepo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := h.poster(applyRepo)
+	p.comments = []protocol.Comment{{ID: 1, Author: author, Body: body}}
+	p.roles = map[string]string{"ann": "admin", "mallory": "read"}
+	h.env.WorkPaths = func(string) WorkPaths { return workPaths }
+	h.env.Trust = func(repo string) *Trust { return NewTrust(h.env.Forge(repo), defaultAllowed) }
+	return h
+}
+
+// workCommand is a start command whose handoff names the work file of workChainHarness.
+const workCommand = "/superpowers:subagent-driven-development " + workHandoff
+
+// A start on self whose handoff names a missing work file writes it into the worktree from its
+// chain in the issue before the relocation (#622), and launches with the relocated path.
+func TestApplierStartCallsEnsureWorkFile(t *testing.T) {
+	testpath.SkipOnWindowsPOSIXAbs(t)
+	h := workChainHarness(t, "ann")
+	a := startAction()
+	a.Command, a.Prompt = workCommand, workCommand+" (issue #7, controller-run)"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	plan := filepath.Join(h.wp.root, "forge", "issue-7-x", ".lighthouse", "work", "plans", workPlan)
+	if data, err := os.ReadFile(plan); err != nil || string(data) != "the plan\n" {
+		t.Fatalf("work file = %q, %v; want the chain's content", data, err)
+	}
+	want := "/superpowers:subagent-driven-development " + plan + " (issue #7, controller-run)"
+	if len(h.wp.spawned) != 1 || h.wp.spawned[0].Prompt != want {
+		t.Errorf("spawned %+v, want one with prompt %q", h.wp.spawned, want)
+	}
+}
+
+// On a node the work file goes with the relocate request; this host writes nothing.
+func TestApplierStartSendsWorkFileToNode(t *testing.T) {
+	testpath.SkipOnWindowsPOSIXAbs(t)
+	h := workChainHarness(t, "ann")
+	r := &relocWP{fakeWorkplace: h.wp, t: t, command: workCommand, to: workCommand}
+	h.env.Workplace = func(string, string, string) workplace.Workplace { return r }
+	a := startAction()
+	a.Node, a.Profile = randomNode(), "mac"
+	a.Command, a.Prompt = workCommand, workCommand+" (issue #7, controller-run)"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if r.file == nil || r.file.Name != ".lighthouse/work/plans/"+workPlan || string(r.file.Content) != "the plan\n" {
+		t.Errorf("relocate file = %+v, want the plan chain", r.file)
+	}
+	if _, err := os.Stat(filepath.Join(h.wp.root, "forge")); err == nil {
+		t.Error("a work file was written on this host for a node")
+	}
+}
+
+// Without a trusted chain of the work file the run closes start_failed and nothing launches.
+func TestApplierStartWithoutTrustedChainFails(t *testing.T) {
+	testpath.SkipOnWindowsPOSIXAbs(t)
+	h := workChainHarness(t, "mallory")
+	a := startAction()
+	a.Command, a.Prompt = workCommand, workCommand+" (issue #7, controller-run)"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
+		t.Fatal("Apply: want an error")
+	}
+	if len(h.wp.spawned) != 0 {
+		t.Errorf("spawned %+v, want none", h.wp.spawned)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.StartFailed ||
+		!strings.HasPrefix(rows[0].Reason, "handoff path: ") || !strings.Contains(rows[0].Reason, workPlan) {
+		t.Errorf("rows = %+v, want one closed start_failed with a handoff path reason naming %s", rows, workPlan)
+	}
 }

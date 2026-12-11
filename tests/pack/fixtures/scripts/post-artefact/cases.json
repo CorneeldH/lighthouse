@@ -239,14 +239,6 @@
       "html_url": "https://github.com/Owner/repo/issues/1094#issuecomment-1001"
      }
     ]
-   },
-   {
-    "method": "GET",
-    "path": "/repos/Owner/repo/commits/{rev:work:HEAD}",
-    "status": 200,
-    "body": {
-     "sha": "{rev:work:HEAD}"
-    }
    }
   ],
   "expect": {
@@ -324,7 +316,7 @@
   }
  },
  {
-  "name": "test_same_hash_but_commit_unreachable_posts_new_version",
+  "name": "test_same_hash_with_unreachable_commit_is_unchanged",
   "argv": [
    "1094",
    "{root}/work/docs/developer/planning/plans/x.md"
@@ -373,30 +365,10 @@
       "html_url": "https://github.com/Owner/repo/issues/1094#issuecomment-1001"
      }
     ]
-   },
-   {
-    "method": "GET",
-    "path": "/repos/Owner/repo/commits/dddddddddddddddddddddddddddddddddddddddd",
-    "status": 404,
-    "body": {
-     "message": "Not Found"
-    }
-   },
-   {
-    "method": "POST",
-    "path": "/repos/Owner/repo/issues/1094/comments",
-    "request_body": {
-     "body": "<!-- lighthouse: {\"kind\":\"plan\",\"version\":2,\"part\":1,\"parts\":1,\"file\":\"docs/developer/planning/plans/x.md\",\"commit\":\"{rev:work:HEAD}\",\"hash\":\"c3964bb3b70a\",\"replaces\":\"https://github.com/Owner/repo/issues/1094#issuecomment-1001\"} -->\n<sub>plan \u00b7 version 2 \u00b7 part 1/1 \u00b7 source <a href=\"https://github.com/Owner/repo/blob/{rev:work:HEAD}/docs/developer/planning/plans/x.md\">docs/developer/planning/plans/x.md</a> @ {short:work:HEAD}</sub>\n\n# Plan\n"
-    },
-    "status": 201,
-    "body": {
-     "id": 1002,
-     "html_url": "https://github.com/Owner/repo/issues/1094#issuecomment-1002"
-    }
    }
   ],
   "expect": {
-   "stdout": "artefact: plan version 2 posted, 1 parts \u2192 https://github.com/Owner/repo/issues/1094#issuecomment-1002\n",
+   "stdout": "artefact: plan unchanged (version 1)\n",
    "code": 0
   }
  },
@@ -1378,14 +1350,6 @@
       "html_url": "https://github.com/Owner/repo/issues/1094#issuecomment-1001"
      }
     ]
-   },
-   {
-    "method": "GET",
-    "path": "/repos/Owner/repo/commits/{rev:work:HEAD}",
-    "status": 200,
-    "body": {
-     "sha": "{rev:work:HEAD}"
-    }
    }
   ],
   "expect": {
@@ -1486,75 +1450,6 @@
    "stderr_contains": [
     "artefact: forge failed: forge GET ",
     "status 500: Server Error\n"
-   ]
-  }
- },
- {
-  "name": "test_gh_error_at_commit_check_of_unchanged_posts_nothing",
-  "argv": [
-   "1094",
-   "{root}/work/docs/developer/planning/plans/x.md"
-  ],
-  "config": "[forge]\nkind = \"github\"\nrepo = \"Owner/repo\"\n",
-  "env": {},
-  "setup": [
-   {
-    "repo": "work",
-    "branch": "issue-1094-x"
-   },
-   {
-    "bare": "origin.git"
-   },
-   {
-    "origin": "work",
-    "url": "../origin.git"
-   },
-   {
-    "file": "work/docs/developer/planning/plans/x.md",
-    "text": "# Plan\n"
-   },
-   {
-    "commit": "work",
-    "message": "plan"
-   }
-  ],
-  "forge_calls": [
-   {
-    "method": "GET",
-    "path": "/repos/Owner/repo/commits/{rev:work:HEAD}",
-    "status": 200,
-    "body": {
-     "sha": "{rev:work:HEAD}"
-    }
-   },
-   {
-    "method": "GET",
-    "path": "/repos/Owner/repo/issues/1094/comments?per_page=100",
-    "status": 200,
-    "body": [
-     {
-      "id": 1001,
-      "body": "<!-- lighthouse: {\"kind\":\"plan\",\"version\":1,\"part\":1,\"parts\":1,\"file\":\"docs/developer/planning/plans/x.md\",\"commit\":\"{rev:work:HEAD}\",\"hash\":\"c3964bb3b70a\",\"replaces\":null} -->\n<sub>plan \u00b7 version 1 \u00b7 part 1/1 \u00b7 source <a href=\"https://github.com/Owner/repo/blob/{rev:work:HEAD}/docs/developer/planning/plans/x.md\">docs/developer/planning/plans/x.md</a> @ {short:work:HEAD}</sub>\n\n# Plan\n",
-      "created_at": "2026-01-01T00:00:00Z",
-      "html_url": "https://github.com/Owner/repo/issues/1094#issuecomment-1001"
-     }
-    ]
-   },
-   {
-    "method": "GET",
-    "path": "/repos/Owner/repo/commits/{rev:work:HEAD}",
-    "status": 504,
-    "body": {
-     "message": "timeout"
-    }
-   }
-  ],
-  "expect": {
-   "stdout": "",
-   "code": 1,
-   "stderr_contains": [
-    "artefact: forge failed: forge GET ",
-    "status 504: timeout\n"
    ]
   }
  },
@@ -1721,14 +1616,6 @@
       "html_url": "https://github.com/Owner/repo/issues/1094#issuecomment-1001"
      }
     ]
-   },
-   {
-    "method": "GET",
-    "path": "/repos/Owner/repo/commits/{rev:work:HEAD}",
-    "status": 200,
-    "body": {
-     "sha": "{rev:work:HEAD}"
-    }
    }
   ],
   "expect": {
@@ -1861,10 +1748,10 @@
   }
  },
  {
-  "name": "test_post_artefact_paths_from_config[default directory is no plan directory]",
+  "name": "test_post_artefact_paths_from_config[other directory is no plan directory]",
   "argv": [
    "1094",
-   "{root}/work/docs/developer/planning/plans/x.md"
+   "{root}/work/docs/other/x.md"
   ],
   "config": "[forge]\nkind = \"github\"\nrepo = \"Owner/repo\"\n\n[paths]\nplans = \"p/\"\nspecs = \"s\"\n",
   "env": {},
@@ -1881,7 +1768,7 @@
     "url": "../origin.git"
    },
    {
-    "file": "work/docs/developer/planning/plans/x.md",
+    "file": "work/docs/other/x.md",
     "text": "# Plan\n"
    },
    {
@@ -1893,7 +1780,7 @@
   "expect": {
    "stdout": "",
    "code": 1,
-   "stderr": "artefact: docs/developer/planning/plans/x.md is no spec or plan\n"
+   "stderr": "artefact: docs/other/x.md is no spec or plan\n"
   }
  },
  {
@@ -2155,14 +2042,6 @@
       "html_url": "https://github.com/Owner/repo/issues/1094#issuecomment-1001"
      }
     ]
-   },
-   {
-    "method": "GET",
-    "path": "/repos/Owner/repo/commits/{rev:work:HEAD}",
-    "status": 200,
-    "body": {
-     "sha": "{rev:work:HEAD}"
-    }
    }
   ],
   "expect": {

@@ -41,6 +41,8 @@ tenets = "docs/developer/uitgangspunten.md"
 areas = "docs/developer/areas"
 strategy = "docs/developer/strategie.md"
 architecture = "docs/architecture"
+specs = ".lighthouse/work/specs"
+plans = ".lighthouse/work/plans"
 
 [test_gate]
 # `lighthouse gate go`, gate_python.py and `lighthouse gate node` choose the Go packages, the
@@ -115,6 +117,13 @@ tag_prefix = "rust-v"
 enabled = true
 sink = "file"
 dir = "docs/developer/verslag"
+
+# Geplande run (docs/tick.md, *Job `measure-recovery`*): herstel na merge en de kenmerken per traject
+# (route, gebied, PR-grootte) voor het tabblad Telemetry. Zonder agent; `days` standaard 30.
+[[schedule]]
+name = "measure-recovery"
+job  = "measure-recovery"
+cron = "0 3 * * *"
 
 # Geplande run (docs/tick.md, *Job `map-planned`*): zet open issues van een gepland label op hun kaart.
 [[schedule]]

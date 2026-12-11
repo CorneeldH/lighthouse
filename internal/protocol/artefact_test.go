@@ -335,3 +335,70 @@ func TestRenderArtefactAtLinksToTheForge(t *testing.T) {
 		t.Error("an empty repo rendered")
 	}
 }
+
+// A work file is not tracked, so its artefact has no commit: the comment parses without one.
+func TestArtefactMetaWithoutCommitParses(t *testing.T) {
+	body := `<!-- lighthouse: {"kind":"plan","version":1,"part":1,"parts":1,"file":"w/x.md","hash":"0123456789ab","replaces":null} -->` + "\nhead\n\nbody"
+	m, ok := ParseArtefactMeta(body)
+	if !ok {
+		t.Fatal("metadata without commit did not parse")
+	}
+	if m.Commit != "" || m.File != "w/x.md" || m.Hash != "0123456789ab" {
+		t.Errorf("unexpected meta %+v", m)
+	}
+}
+
+func TestArtefactMetaWithCommitStillParses(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	body := `<!-- lighthouse: {"kind":"plan","version":1,"part":1,"parts":1,"file":"w/x.md","commit":"` + sha + `","hash":"0123456789ab","replaces":null} -->` + "\nhead\n\nbody"
+	m, ok := ParseArtefactMeta(body)
+	if !ok || m.Commit != sha {
+		t.Fatalf("got %+v, %v", m, ok)
+	}
+	bad := strings.Replace(body, sha, "nothex", 1)
+	if _, ok := ParseArtefactMeta(bad); ok {
+		t.Error("an invalid commit parsed")
+	}
+}
+
+func TestRenderWithoutCommitHasNoBlobLink(t *testing.T) {
+	m := ArtefactMeta{Kind: "plan", Version: 1, Part: 1, Parts: 1, File: "w/x.md", Hash: "0123456789ab"}
+	body, err := RenderArtefact(m, "x", "en", "Owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, _ := strings.Cut(body, "\n")
+	if strings.Contains(first, `"commit"`) {
+		t.Errorf("metadata holds commit: %s", first)
+	}
+	header := strings.Split(body, "\n")[1]
+	if !strings.Contains(header, "w/x.md") || strings.Contains(header, "/blob/") || strings.Contains(header, "@") {
+		t.Errorf("header %q", header)
+	}
+	back, ok := ParseArtefactMeta(body)
+	if !ok || back.Commit != "" {
+		t.Errorf("round trip failed: %+v %v", back, ok)
+	}
+}
+
+func TestArtefactRoundTripHashesToMetaHash(t *testing.T) {
+	for _, text := range []string{"# Spec\n\nbody\n", "# Spec\n\nbody", "", strings.Repeat("regel\n\n", 40)} {
+		parts := SplitArtefact(text, 50)
+		var bodies []string
+		for i, part := range parts {
+			m := ArtefactMeta{Kind: "spec", Version: 1, Part: i + 1, Parts: len(parts), File: "s.md", Hash: ArtefactHash([]byte(text))}
+			body, err := RenderArtefactAt(m, part, "en", Source{Repo: "o/r"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			bodies = append(bodies, body)
+		}
+		got, ok := ArtefactContent(bodies)
+		if !ok || got != text || ArtefactHash([]byte(got)) != ArtefactHash([]byte(text)) {
+			t.Errorf("ArtefactContent(%q) = %q, %v; want the text back with the same hash", text, got, ok)
+		}
+	}
+	if _, ok := ArtefactContent([]string{"no header"}); ok {
+		t.Error("ArtefactContent accepted a body without a header")
+	}
+}

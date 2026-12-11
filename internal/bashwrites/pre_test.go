@@ -208,14 +208,23 @@ func TestPreStopsSeedingAtItsDeadline(t *testing.T) {
 	repo := newRepo(t)
 	preEnv(t, repo)
 	var seeded []string
-	oldSeed, oldDeadline := seed, preDeadline
+	oldSeed := seed
 	seed = func(root string, ns int64, d time.Time) (map[string]any, error) {
 		seeded = append(seeded, root)
 		return oldSeed(root, ns, d)
 	}
-	preDeadline = -time.Second
-	t.Cleanup(func() { seed, preDeadline = oldSeed, oldDeadline })
-	eq(t, "code", Pre(prePayload(t, "sess-utf8", "toolu_d", repo, "true"), time.Now), 0)
+	t.Cleanup(func() { seed = oldSeed })
+	// The clock passes the deadline once pre has read its start and deadline. An already elapsed
+	// preDeadline would leave git only the 100 ms floor, which a slow Windows runner overruns.
+	calls := 0
+	clock := func() time.Time {
+		calls++
+		if calls <= 2 {
+			return time.Now()
+		}
+		return time.Now().Add(preDeadline + time.Second)
+	}
+	eq(t, "code", Pre(prePayload(t, "sess-utf8", "toolu_d", repo, "true"), clock), 0)
 	eq(t, "seeded", len(seeded), 0)
 	if _, ok := readMarker(stateOf(t, "sess-utf8"), "toolu_d"); !ok {
 		t.Fatal("no marker")

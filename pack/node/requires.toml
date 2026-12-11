@@ -1,6 +1,6 @@
 # Tool -> the units in this package that need it. `lighthouse init` reports a
 # missing tool with these names; it does not stop on it.
-node = ["lighthouse gate node"]
+node = ["lighthouse gate node", "lighthouse complexity check"]
 npm = ["lighthouse gate node"]
 npx = ["lighthouse imports check", "lighthouse complexity check"]
 osv-scanner = ["vuln-scan"]

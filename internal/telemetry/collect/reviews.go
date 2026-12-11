@@ -24,6 +24,8 @@ type Review struct {
 	Mode         string    // review_mode
 	Assignment   string    // assignment of the record; "" when it has none
 	PromptHashes map[string]string
+	// Dir is the attempt directory of the record; the record copy of a work file lives in it.
+	Dir string
 }
 
 // promptHashKeys maps the hash fields of a record to the suffix of their key in
@@ -62,7 +64,9 @@ func LoadReviews(dataRoot string, repos []review.ServedRepo) []Review {
 				if !a.IsDir() || strings.HasPrefix(a.Name(), ".") {
 					continue // a staging attempt is not finished
 				}
-				if r, ok := readReview(filepath.Join(kindDir, c.Name(), a.Name(), "record.json"), kind, repos); ok {
+				dir := filepath.Join(kindDir, c.Name(), a.Name())
+				if r, ok := readReview(filepath.Join(dir, "record.json"), kind, repos); ok {
+					r.Dir = dir
 					out = append(out, r)
 				}
 			}

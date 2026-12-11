@@ -18,7 +18,7 @@ func TestFragmentInInitDiff(t *testing.T) {
 
 func TestFragmentAppendsTable(t *testing.T) {
 	root := initWithPython(t)
-	want := "[project]\nlanguage = \"en\"\n\n[test_gate]\ncommand = \"uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n"
+	want := "[project]\nlanguage = \"en\"\n\n[paths]\nspecs = \".lighthouse/work/specs\"\nplans = \".lighthouse/work/plans\"\n\n[test_gate]\ncommand = \"uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n"
 	if got := read(t, root, "lighthouse.toml"); got != want {
 		t.Fatalf("lighthouse.toml = %q", got)
 	}

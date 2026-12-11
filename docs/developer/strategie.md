@@ -30,42 +30,42 @@ In deze volgorde:
 ## Leidend beleid
 
 - Vertrouwen bouwen op gemeten, deterministisch bewijs, zodat de keten doorloopt tot de merge
-  ([tick merget](planning/specs/2026-11-08-issue-294-tick-merget-design.md),
-  [canary per regel](planning/specs/2026-11-19-canary-per-regel-design.md)).
+  ([tick merget](https://github.com/CorneeldH/lighthouse/issues/294),
+  [canary per regel](https://github.com/CorneeldH/lighthouse/pull/444)).
 - De mens houdt instructies, configuratie en promotie
-  ([pins](planning/specs/2026-11-15-issue-325-pins-design.md),
-  [zelflerende lighthouse](planning/specs/2026-11-16-zelflerende-lighthouse-design.md)).
+  ([pins](https://github.com/CorneeldH/lighthouse/issues/325),
+  [zelflerende lighthouse](https://github.com/CorneeldH/lighthouse/pull/392)).
 - Het issue op de forge is de gedeelde staat: board, labels en comments, niet een eigen administratie
-  ([statusmodel](planning/specs/2026-11-20-statusmodel-en-statusschema-design.md),
-  [handoffs](planning/specs/2026-11-01-handoffs-write-pr-close-issue-design.md)).
+  ([statusmodel](https://github.com/CorneeldH/lighthouse/pull/441),
+  [handoffs](https://github.com/CorneeldH/lighthouse/pull/242)).
 - Lighthouse levert het vermogen, elke repo past het toe
-  ([zelflerende lighthouse](planning/specs/2026-11-16-zelflerende-lighthouse-design.md),
-  [gepland op de kaart](planning/specs/2026-11-22-issue-476-gepland-op-de-kaart-design.md)).
+  ([zelflerende lighthouse](https://github.com/CorneeldH/lighthouse/pull/392),
+  [gepland op de kaart](https://github.com/CorneeldH/lighthouse/issues/476)).
 
 ## Bewust niet
 
 - **S1** Productmonitoring: gebruik, tevredenheid en product-SLO's blijven bij het ontwikkelde
   product; lighthouse meet zijn eigen leverproces
   ([M1](https://github.com/CorneeldH/lighthouse/milestone/2),
-  [zelflerende lighthouse](planning/specs/2026-11-16-zelflerende-lighthouse-design.md)).
+  [zelflerende lighthouse](https://github.com/CorneeldH/lighthouse/pull/392)).
 - **S2** Hosting op SDP of SRC: SRC is een werkplek waarin een run draait, geen plek waar lighthouse
   zelf draait ([M4](https://github.com/CorneeldH/lighthouse/milestone/5)).
 - **S3** Een tweede database naast `lighthouse.db`
-  ([romp van serve](planning/specs/2026-10-25-romp-serve-design.md),
-  [M2](planning/specs/2026-10-27-m2-dispatcher-design.md)).
+  ([romp van serve](https://github.com/CorneeldH/lighthouse/pull/76),
+  [M2](https://github.com/CorneeldH/lighthouse/pull/123)).
 - **S4** Een tweede harness voor runs; Codex blijft reviewer
-  ([M2](planning/specs/2026-10-27-m2-dispatcher-design.md),
+  ([M2](https://github.com/CorneeldH/lighthouse/pull/123),
   [Werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/milestone/8)).
 - **S5** Een eigen sandbox: podman, systemd en Unix-rechten volstaan
   ([Isolatie](https://github.com/CorneeldH/lighthouse/milestone/15)).
 - **S6** Automatische promotie van model, skill of configuratie: een wijziging volgt op een menselijk
-  besluit ([zelflerende lighthouse](planning/specs/2026-11-16-zelflerende-lighthouse-design.md),
-  [pins](planning/specs/2026-11-15-issue-325-pins-design.md)).
+  besluit ([zelflerende lighthouse](https://github.com/CorneeldH/lighthouse/pull/392),
+  [pins](https://github.com/CorneeldH/lighthouse/issues/325)).
 - **S7** Een derde forge naast GitHub en GitLab
-  ([forge-interface](planning/specs/2026-11-08-forge-interface-design.md),
+  ([forge-interface](https://github.com/CorneeldH/lighthouse/pull/346),
   [GitLab-forge](https://github.com/CorneeldH/lighthouse/milestone/9)).
 - **S8** De dispatcher op Windows of macOS; de dispatcher draait op Linux
-  ([werkplek zonder kenn-forge](planning/specs/2026-11-07-werkplek-zonder-kenn-forge-design.md),
+  ([werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/pull/291),
   [hostaannames](../host-assumptions.md)).
 - **S9** Werk upstream uit eigen beweging: een defect in een extern gereedschap wordt een issue hier,
   met de upstreamtekst als concept ([AGENTS.md](../../AGENTS.md),
@@ -74,7 +74,7 @@ In deze volgorde:
 ## Roadmap
 
 De roadmap zijn de milestones in hun rangorde op de forge
-([milestoneprioriteit](planning/specs/2026-11-20-milestone-prioriteit-design.md)); dit document houdt
+([milestoneprioriteit](https://github.com/CorneeldH/lighthouse/pull/468)); dit document houdt
 er geen lijst van bij.
 
 Het verslag van wat er gebeurd is staat bij [het procesverslag](verslag/README.md).

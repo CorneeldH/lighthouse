@@ -27,10 +27,14 @@ paths:
     summary: The installed copy of the pack/go complexity workflow, running on this repo.
   - path: .github/workflows/lighthouse-node-complexity.yml
     summary: The installed copy of the pack/node complexity workflow, running on this repo.
+  - path: ci/
+    summary: The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging).
   - path: docs/developer/
     summary: "Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report."
+    affects: false
   - path: changelog.d/
     summary: One changelog fragment per PR, assembled into the release notes.
+    affects: false
 ---
 
 # Meta
@@ -56,6 +60,7 @@ paths:
 | [.github/workflows/lighthouse-unblock-dependents.yml](../../.github/workflows/lighthouse-unblock-dependents.yml) | The installed copy of the pack/core unblock lane, running on this repo. |
 | [.github/workflows/lighthouse-go-complexity.yml](../../.github/workflows/lighthouse-go-complexity.yml) | The installed copy of the pack/go complexity workflow, running on this repo. |
 | [.github/workflows/lighthouse-node-complexity.yml](../../.github/workflows/lighthouse-node-complexity.yml) | The installed copy of the pack/node complexity workflow, running on this repo. |
+| [ci/](../../ci) | The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging). |
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
@@ -95,6 +100,15 @@ that pin files of the repo against each other, and the architecture docs you are
 - **Measuring the skills.** `internal/kpi` measures how `start-issue` and `fix-pr` behave, from
   the session transcripts on disk.
 
+- **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
+  (git ignores it, `init --upgrade` writes the rule and `paths.specs`/`paths.plans`) and never
+  lands in a commit. `lighthouse post-artefact` posts it after every review round as a new version
+  of a comment chain on the issue; the issue is the archive, the file the workplace, and
+  `post-artefact fetch` restores the file from the chain. What stays true after the merge goes to
+  `docs/architecture/<area>.md` in the same PR as the code, and `write-pr` checks that with
+  `lighthouse architecture affected`. The old specs and plans in `docs/developer/planning/` stay
+  until the eight area issues and the closing issue of milestone 24 have processed them.
+
 ## Invariants
 
 - Every changed path lands in its CI domain, and no Go code reads a path that the go domain
@@ -109,6 +123,11 @@ that pin files of the repo against each other, and the architecture docs you are
 - The architecture docs match a fresh generation and pass the check on a clean fixture,
   `internal/architecture/generate_test.go:TestGenerateIdempotent` and
   `internal/architecture/check_test.go:TestCheckClean`.
+- A spec or plan chain is read only from comments of an author that `dispatch.Trust` accepts
+  (`[dispatch] answer_permissions`), also for the work file the dispatcher restores,
+  `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
+- A work file is told from a tracked file by `git check-ignore`, not by its folder,
+  `internal/review/record_test.go:TestStartIgnoredDocNeedsNoCommit`.
 - The installed copy of the pack equals what `init --upgrade` writes; a CI step in
   `.github/workflows/ci.yml` checks it, not a test (no test yet).
 
@@ -122,6 +141,16 @@ that pin files of the repo against each other, and the architecture docs you are
 
 - Direction or status in always-loaded context (`AGENTS.md`, `CLAUDE.md`) (direction doc, N1).
 - Faster CI by testing less or by paid runners (N3).
+- The issue comment as the source of a spec or plan: it needs a fetch before every edit, and a
+  local edit without a post is lost silently. Keeping both by hand drifts apart.
+- The id of the issue comment or a hash of the content as the key between work file and trajectory:
+  the id exists only after the post, the hash changes with every edit. The key stays issue number,
+  kind and attempt, in the name `<date>-issue-<n>-<slug>[-design].md`.
+- "The diff touches something under `docs/`" as the docs check: a changelog fragment already
+  satisfies it. `architecture affected` derives the areas from the diff, and only the agent's own
+  judgement is not enough.
+- Processing all 300+ old specs and plans in #622, or deleting `docs/developer/planning/` without
+  processing: the first has no reviewer for the hand-over, the second loses the rejected approaches.
 
 ## Known pitfalls
 

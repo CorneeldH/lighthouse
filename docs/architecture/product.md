@@ -78,6 +78,10 @@ check of the direction documents of a repo, and the CLA gate on contributions.
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
   subcommand. To find where a command does its work, open its file in `internal/cli` (for
   example `internal/cli/tick.go` or `internal/cli/init.go`) and follow the call into its area.
+- **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
+  (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
+  posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`,
+  which prints the areas a diff touches and exits 1 while one has no doc change.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
   after verifying the checksum, and never downgrades.
@@ -103,6 +107,12 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   `tools/check_cla/main_test.go:TestRunUnsignedIdentityExits1WithReport`.
 - The direction documents of this repo have their shape,
   `internal/direction/direction_test.go:TestDirectionDocumentsHaveTheirShape`.
+- `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is
+  untouched and 2 when it cannot measure,
+  `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
+  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits2`.
+- `post-artefact fetch` writes only what a trusted author posted,
+  `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A command that fails exits with its own code, not a generic one,
   `internal/cli/root_test.go:TestExecuteExitError`.
 
@@ -117,6 +127,8 @@ check of the direction documents of a repo, and the CLA gate on contributions.
 - An installer that installs Claude Code or plugins without consent; the agent asks first
   (direction doc, N1).
 - Signing or notarising, Homebrew and Scoop (N2).
+- `architecture affected` asking for a change "under `docs/`" instead of deriving the areas from
+  the diff, or leaving the judgement to the agent: see [meta](meta.md).
 
 ## Known pitfalls
 

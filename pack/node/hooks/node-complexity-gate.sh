@@ -117,7 +117,7 @@ check_root() (
   FINDINGS=$(printf '%s\n' "$OUT" | grep -E '^.+:[0-9]+: [^ ]+ ' | grep -v '^COULD NOT CHECK')
   if [ "$RC" -eq 1 ] && [ -n "$FINDINGS" ]; then
     echo "$HOOK_NAME: functions in $ROOT above the complexity limit (blocking rules: $BLOCKING_RULES)." >&2
-    echo "Reduce the function: deepen it, do not split it into shallow pieces, and do not add //nolint or eslint-disable — they have no effect." >&2
+    echo "Reduce the function: deepen it, do not split it into shallow pieces, replace a repeated literal with a constant, and do not add //nolint or eslint-disable — they have no effect." >&2
     echo "" >&2
     printf '%s\n' "$OUT" >&2
     [ -n "$ERR" ] && printf '%s\n' "$ERR" >&2

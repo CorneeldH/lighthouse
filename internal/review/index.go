@@ -410,7 +410,7 @@ func (w *chainWrite) write(ctx context.Context, tx *telemetry.Tx) (removed int64
 		}
 	}
 	if w.linked && w.d.ran && w.d.LinkedBy != "record" && w.kind == "plan" {
-		if err := fillPlan(ctx, tx, w.d, w.doc.FinalSHA, w.doc.Plan); err != nil {
+		if err := fillPlan(ctx, tx, w.d, filepath.Dir(w.recordPath), w.doc.FinalSHA, w.doc.Plan); err != nil {
 			return removed, err
 		}
 	}
@@ -497,15 +497,25 @@ func linkWithoutRepos(stored telemetry.RunLink, storedLinked, sameHash bool, kee
 	return Derivation{Reason: "no_repos"}
 }
 
+// recordCopy reads the plan that Write copied next to record.json (a plan that was a work file
+// is in no commit); ok is false without such a copy.
+func recordCopy(recordDir string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(recordDir, "plan.md"))
+	return string(data), err == nil
+}
+
 // fillPlan sets plan_tasks and plan_path of the trajectory d links to, from the plan as recorded,
-// when the trajectory has no plan size yet: a size from `telemetry collect` is never overwritten.
+// (the copy next to the record first, else git) when the trajectory has no plan size yet: a size from `telemetry collect` is never overwritten.
 // A plan that cannot be read fills nothing.
-func fillPlan(ctx context.Context, tx *telemetry.Tx, d Derivation, finalSHA, plan string) error {
+func fillPlan(ctx context.Context, tx *telemetry.Tx, d Derivation, recordDir, finalSHA, plan string) error {
 	hasTasks, found, err := tx.TrajectoryPlan(ctx, d.Trajectory.Repo, d.Trajectory.Issue)
 	if err != nil || hasTasks || !found {
 		return err
 	}
-	text, ok := planFile(d.Repo.Dir, finalSHA, d.Repo.DefaultBranch, plan)
+	text, ok := recordCopy(recordDir)
+	if !ok {
+		text, ok = planFile(d.Repo.Dir, finalSHA, d.Repo.DefaultBranch, plan)
+	}
 	if !ok {
 		return nil
 	}

@@ -867,7 +867,8 @@ func planClaudeMD(o Options, plan map[string]*planned, load func(string) (*plann
 	return nil
 }
 
-// planGitFiles plans .gitattributes and, for a worktree root git does not ignore yet, .gitignore.
+// planGitFiles plans .gitattributes and, for the worktree root and the work directory git does not
+// ignore yet, .gitignore.
 func planGitFiles(root string, load func(string) (*planned, error), worktreeValue string, add *created.Created) error {
 	ga, err := load(gitattributesPath)
 	if err != nil {
@@ -876,18 +877,22 @@ func planGitFiles(root string, load func(string) (*planned, error), worktreeValu
 	ga.new = ensureGitattributes(ga.old)
 	add.Gitattributes = missingGitattributes(ga.old)
 
-	rule := worktreeIgnoreRule(worktreeValue)
-	if rule == "" {
-		return nil
-	}
+	return planIgnoreRules(root, load, []string{worktreeIgnoreRule(worktreeValue), workIgnoreRule}, add)
+}
+
+// planIgnoreRules plans .gitignore with each rule that git does not ignore yet; "" is no rule.
+func planIgnoreRules(root string, load func(string) (*planned, error), rules []string, add *created.Created) error {
 	gi, err := load(gitignorePath)
 	if err != nil {
 		return err
 	}
-	// git decides, not the text of .gitignore: `.claude/` or a global ignore file counts too.
-	if !gitIgnores(root, rule) {
-		gi.new = ensureGitignore(gi.old, rule)
-		add.Gitignore = []string{rule}
+	for _, rule := range rules {
+		// git decides, not the text of .gitignore: `.claude/` or a global ignore file counts too.
+		if rule == "" || gitIgnores(root, rule) {
+			continue
+		}
+		gi.new = ensureGitignore(gi.new, rule)
+		add.Gitignore = append(add.Gitignore, rule)
 	}
 	return nil
 }
@@ -1065,6 +1070,7 @@ func configTables(root string, chosen []packs.Pack, labelsPath string, direction
 	if direction {
 		core = append(core, projectconfig.DirectionTables()...)
 	}
+	core = append(core, projectconfig.WorkTables()...)
 	// kind: the kind that lighthouse.toml has or gets; "" when neither is known.
 	kind := ex.Forge.Kind
 	if kind == "" {

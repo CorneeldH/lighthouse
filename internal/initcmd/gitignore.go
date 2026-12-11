@@ -10,6 +10,10 @@ import (
 
 const gitignorePath = ".gitignore"
 
+// workIgnoreRule is the .gitignore rule for the work files (specs and plans) that
+// the configured spec and plan folders point at after init: the rest of .lighthouse/ stays tracked.
+const workIgnoreRule = "/.lighthouse/work/"
+
 // worktreeIgnoreRule is the .gitignore rule for the configured worktree root, anchored at the
 // repository root, or "" when the root lies outside the repository (absolute, or up through `..`)
 // or is the repository itself: then there is nothing for the main checkout to ignore.

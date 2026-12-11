@@ -1498,15 +1498,23 @@ func TestRelocateOnNodeAsksServe(t *testing.T) {
 	_, _, sa, a := twoNodes(t, "node-a")
 	var r workplace.Relocator = a
 	sa.on(relocateRoute, http.StatusOK, nodeapi.Relocation{Command: "/plan work/plan.md"})
-	got, err := r.Relocate(context.Background(), "ws1", "/plan /old/work/plan.md")
+	got, err := r.Relocate(context.Background(), "ws1", "/plan /old/work/plan.md", nil)
 	if err != nil || got != "/plan work/plan.md" {
 		t.Errorf("Relocate = %q, %v; want the node's command", got, err)
 	}
 	if body := sa.body(relocateRoute); body != `{"command":"/plan /old/work/plan.md"}` {
 		t.Errorf("relocate body = %s", body)
 	}
+	// A work file goes with the request (#622), its content base64 as encoding/json writes it.
+	file := &workplace.File{Name: "work/plan.md", Content: []byte("plan\n")}
+	if _, err := r.Relocate(context.Background(), "ws1", "/plan /old/work/plan.md", file); err != nil {
+		t.Fatalf("Relocate with a file: %v", err)
+	}
+	if body, want := sa.body(relocateRoute), `{"command":"/plan /old/work/plan.md","file":{"name":"work/plan.md","content":"cGxhbgo="}}`; body != want {
+		t.Errorf("relocate body = %s, want %s", body, want)
+	}
 	sa.on(relocateRoute, http.StatusUnprocessableEntity, nodeapi.Problem{Status: 422, Detail: "plan.md not in the worktree"})
-	if _, err := r.Relocate(context.Background(), "ws1", "/plan x.md"); err == nil || !strings.Contains(err.Error(), "plan.md not in the worktree") {
+	if _, err := r.Relocate(context.Background(), "ws1", "/plan x.md", nil); err == nil || !strings.Contains(err.Error(), "plan.md not in the worktree") {
 		t.Errorf("Relocate refused: err = %v, want the node's reason", err)
 	}
 }
@@ -1532,7 +1540,7 @@ func TestNodeMeasurementsOnSelfNotMeasurable(t *testing.T) {
 	calls := map[string]func() error{
 		"Dirty":      func() error { _, err := a.Dirty(context.Background(), "ws1"); return err },
 		"Unpushed":   func() error { _, err := a.Unpushed(context.Background(), "ws1", ""); return err },
-		"Relocate":   func() error { _, err := a.Relocate(context.Background(), "ws1", "/plan x.md"); return err },
+		"Relocate":   func() error { _, err := a.Relocate(context.Background(), "ws1", "/plan x.md", nil); return err },
 		"Permission": func() error { _, err := a.Permission(context.Background(), testSessionID); return err },
 	}
 	for name, call := range calls {

@@ -36,28 +36,46 @@ const (
 	uncheckedPrefix = "complexity: COULD NOT CHECK — "
 )
 
-var counterAxes = []Axis{Cyclomatic, Cognitive}
+var counterAxes = []Axis{Cyclomatic, Cognitive, RepeatedStrings}
+
+// missingRepeatedHint is the hint for a baseline section without the repeated_strings key.
+const missingRepeatedHint = "no baseline for %s.repeated_strings: run lighthouse init --upgrade, then lighthouse complexity tighten\n"
 
 func counterKey(a Axis) string {
-	if a == Cyclomatic {
+	switch a {
+	case Cyclomatic:
 		return keyCyclomatic
+	case RepeatedStrings:
+		return keyRepeated
 	}
 	return keyCognitive
 }
 
 func (c Counts) get(a Axis) int {
-	if a == Cyclomatic {
+	switch a {
+	case Cyclomatic:
 		return c.CyclomaticOver10
+	case RepeatedStrings:
+		return c.RepeatedStrings
 	}
 	return c.CognitiveOver15
 }
 
+// has says whether the baseline holds a value for a; only repeated_strings is optional.
+func (c Counts) has(a Axis) bool {
+	return a != RepeatedStrings || c.HasRepeatedStrings
+}
+
 func (c *Counts) set(a Axis, n int) {
-	if a == Cyclomatic {
+	switch a {
+	case Cyclomatic:
 		c.CyclomaticOver10 = n
-		return
+	case RepeatedStrings:
+		c.RepeatedStrings = n
+		c.HasRepeatedStrings = true
+	default:
+		c.CognitiveOver15 = n
 	}
-	c.CognitiveOver15 = n
 }
 
 func hardLimit(a Axis) int {
@@ -248,7 +266,7 @@ func (s session) notMeasured(l Lang, a Axis) bool { // lighthouse: allow-languag
 // reportUnchecked writes one stderr line per UncheckedError and says whether there was one.
 func (s session) reportUnchecked() bool {
 	for _, u := range s.unchecked {
-		axes := "both axes"
+		axes := "all axes"
 		if u.Axis != "" {
 			axes = string(u.Axis) + " axis"
 		}
@@ -258,18 +276,21 @@ func (s session) reportUnchecked() bool {
 }
 
 func axisRank(a Axis) int {
-	if a == Cyclomatic {
+	switch a {
+	case Cyclomatic:
 		return 0
+	case Cognitive:
+		return 1
 	}
-	return 1
+	return 2
 }
 
 // hardScores returns the scores strictly above the hard limit of their axis, sorted by
-// language, file, line, axis and function name.
+// language, file, line, axis and function name. Only cyclomatic and cognitive have a hard limit.
 func hardScores(scores []Score) []Score {
 	var out []Score
 	for _, sc := range scores {
-		if sc.Score > hardLimit(sc.Axis) {
+		if (sc.Axis == Cyclomatic || sc.Axis == Cognitive) && sc.Score > hardLimit(sc.Axis) {
 			out = append(out, sc)
 		}
 	}
@@ -310,8 +331,58 @@ func baselineLine(b Baseline, l Lang, a Axis) int { // lighthouse: allow-languag
 	return 1
 }
 
+// showLine is the line of show for one axis of lang.
+func (s session) showLine(l Lang, a Axis, measured, base Counts, hasBase bool) string { // lighthouse: allow-language
+	switch {
+	case s.notMeasured(l, a):
+		return fmt.Sprintf("%s %s not measurable", l, counterKey(a))
+	case hasBase && base.has(a):
+		return fmt.Sprintf("%s %s = %d (baseline %d)", l, counterKey(a), measured.get(a), base.get(a))
+	case hasBase:
+		return fmt.Sprintf("%s %s = %d (no baseline)", l, counterKey(a), measured.get(a))
+	}
+	return fmt.Sprintf("%s %s = %d", l, counterKey(a), measured.get(a))
+}
+
+// hintMissingRepeated says that the section of lang lacks repeated_strings, unless that axis
+// is not measured: COULD NOT CHECK speaks for it then.
+func (s session) hintMissingRepeated(l Lang, base Counts) { // lighthouse: allow-language
+	if !base.HasRepeatedStrings && !s.notMeasured(l, RepeatedStrings) {
+		_, _ = fmt.Fprintf(s.env.Stdout, missingRepeatedHint, l)
+	}
+}
+
+// printRepeated writes the repeated strings of lang that fill the counter: per finding the file,
+// the first line, the quoted value and the number of occurrences, at most maxHard of them.
+func (s session) printRepeated(l Lang) { // lighthouse: allow-language
+	var found []Score
+	for _, sc := range s.scores {
+		if sc.Lang == l && sc.Axis == RepeatedStrings {
+			found = append(found, sc)
+		}
+	}
+	sort.SliceStable(found, func(i, j int) bool {
+		a, b := found[i], found[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Func < b.Func
+	})
+	for i, sc := range found {
+		if i == maxHard {
+			_, _ = fmt.Fprintf(s.env.Stdout, "… and %d more\n", len(found)-maxHard)
+			return
+		}
+		_, _ = fmt.Fprintf(s.env.Stdout, "%s:%d: %s %s — %d occurrences\n", sc.File, sc.Line, sc.Axis, sc.Func, sc.Score)
+	}
+}
+
 // counterRises writes a counter-rise line for every measured axis above its baseline and says
-// whether there was one. A language without a section is skipped.
+// whether there was one. A language without a section, and an axis without a baseline value, is
+// skipped. A rise of repeated_strings is followed by the repeated strings behind it.
 func (s session) counterRises(b Baseline) bool {
 	rose := false
 	for _, l := range s.langs {
@@ -321,12 +392,15 @@ func (s session) counterRises(b Baseline) bool {
 		}
 		measured := CountOver(s.scores, l)
 		for _, a := range counterAxes {
-			if s.notMeasured(l, a) || measured.get(a) <= base.get(a) {
+			if !base.has(a) || s.notMeasured(l, a) || measured.get(a) <= base.get(a) {
 				continue
 			}
 			rose = true
 			_, _ = fmt.Fprintf(s.env.Stdout, "%s:%d: counter-rise %s.%s — %s %d > %d\n",
 				BaselineFile, baselineLine(b, l, a), l, counterKey(a), a, measured.get(a), base.get(a))
+			if a == RepeatedStrings {
+				s.printRepeated(l)
+			}
 		}
 	}
 	return rose
@@ -343,8 +417,9 @@ func (s session) counterHints(b Baseline) bool {
 			continue
 		}
 		measured := CountOver(s.scores, l)
+		s.hintMissingRepeated(l, base)
 		for _, a := range counterAxes {
-			if !s.notMeasured(l, a) && measured.get(a) < base.get(a) {
+			if base.has(a) && !s.notMeasured(l, a) && measured.get(a) < base.get(a) {
 				dropped = true
 				_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s dropped from %d to %d: run lighthouse complexity tighten\n",
 					l, counterKey(a), base.get(a), measured.get(a))
@@ -394,13 +469,10 @@ func Show(o Options, env Env) int {
 		measured := CountOver(s.scores, l)
 		base, hasBase := b.Sections[l]
 		for _, a := range counterAxes {
-			line := fmt.Sprintf("%s %s = %d", l, counterKey(a), measured.get(a))
-			if s.notMeasured(l, a) {
-				line = fmt.Sprintf("%s %s not measurable", l, counterKey(a))
-			} else if hasBase {
-				line += fmt.Sprintf(" (baseline %d)", base.get(a))
-			}
-			_, _ = fmt.Fprintln(s.env.Stdout, line)
+			_, _ = fmt.Fprintln(s.env.Stdout, s.showLine(l, a, measured, base, hasBase))
+		}
+		if hasBase {
+			s.hintMissingRepeated(l, base)
 		}
 	}
 	printHard(s.env.Stdout, hardScores(s.scores))
@@ -476,6 +548,21 @@ func (s session) missingSections(b Baseline) bool {
 	return missing
 }
 
+// lowerAxis writes a missing value of axis a or lowers an existing one into base, never raises
+// it, and says whether base changed.
+func (s session) lowerAxis(l Lang, a Axis, base *Counts, measured Counts) bool { // lighthouse: allow-language
+	switch {
+	case !base.has(a):
+		_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s set to %d\n", l, counterKey(a), measured.get(a))
+	case measured.get(a) < base.get(a):
+		_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s lowered from %d to %d\n", l, counterKey(a), base.get(a), measured.get(a))
+	default:
+		return false
+	}
+	base.set(a, measured.get(a))
+	return true
+}
+
 // lowerBaseline checks every active language before it writes anything: a rise is red, and
 // only then the lowered values are written. Every active language has a section in b.
 func (s session) lowerBaseline(b Baseline) int {
@@ -486,11 +573,7 @@ func (s session) lowerBaseline(b Baseline) int {
 	for _, l := range s.langs {
 		base, measured := b.Sections[l], CountOver(s.scores, l)
 		for _, a := range counterAxes {
-			if measured.get(a) < base.get(a) {
-				_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s lowered from %d to %d\n", l, counterKey(a), base.get(a), measured.get(a))
-				base.set(a, measured.get(a))
-				lowered = true
-			}
+			lowered = s.lowerAxis(l, a, &base, measured) || lowered
 		}
 		b.Sections[l] = base
 	}

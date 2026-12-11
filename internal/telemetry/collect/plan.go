@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/transcript"
 )
@@ -62,15 +63,54 @@ func relUnder(abs string, roots []string, plansDir string) (string, bool) {
 	return bestRel, true
 }
 
-// findWrittenPlan returns the last file the transcript wrote under plansDir that can still be
-// read. The content comes from the file as written, else from the working tree, else from
-// origin/<default>. A nil result is no written plan.
-func findWrittenPlan(ctx context.Context, opt Options, written []transcript.WrittenFile) (*planFile, error) {
+// relUnderPlans is relUnder with plansDir, else with the default of paths.plans: a plan written
+// under the old dir still counts after init --upgrade moved paths.plans.
+func relUnderPlans(abs string, roots []string, plansDir string) (string, bool) {
+	if rel, ok := relUnder(abs, roots, plansDir); ok {
+		return rel, true
+	}
+	if d, ok := config.Default("paths.plans"); ok {
+		return relUnder(abs, roots, fmt.Sprint(d))
+	}
+	return "", false
+}
+
+// recordCopyOf returns the plan copy of the latest plan review record of the trajectory: a plan
+// that was a work file is in no commit and its worktree may be gone, the record keeps it.
+func recordCopyOf(opt Options, t trajectory) (string, bool) {
+	var latest *Review
+	for i := range opt.Reviews {
+		r := &opt.Reviews[i]
+		if r.Kind != "plan" || r.Dir == "" || r.Issue != t.issue || !strings.EqualFold(r.Repo, t.repo) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(r.Dir, "plan.md")); err != nil {
+			continue
+		}
+		if latest == nil || r.At.After(latest.At) {
+			latest = r
+		}
+	}
+	if latest == nil {
+		return "", false
+	}
+	b, err := os.ReadFile(filepath.Join(latest.Dir, "plan.md"))
+	return string(b), err == nil
+}
+
+// findWrittenPlan returns the last file the transcript wrote under plansDir (paths.plans), or
+// under the old default of paths.plans during the move to work files, that can still be read. The content comes from the record copy of the trajectory, else from the file
+// as written, else from the working tree, else from origin/<default>. A nil result is no written plan.
+func findWrittenPlan(ctx context.Context, opt Options, written []transcript.WrittenFile, t trajectory) (*planFile, error) {
+	copyText, hasCopy := recordCopyOf(opt, t)
 	roots := repoRoots(ctx, opt)
 	for i := len(written) - 1; i >= 0; i-- {
-		rel, ok := relUnder(written[i].Path, roots, opt.PlansDir)
+		rel, ok := relUnderPlans(written[i].Path, roots, opt.PlansDir)
 		if !ok {
 			continue
+		}
+		if hasCopy {
+			return &planFile{Rel: rel, Text: copyText}, nil
 		}
 		if text, ok, err := readPlan(ctx, opt, written[i].Path, rel); err != nil {
 			return nil, err

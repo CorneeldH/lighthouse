@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -15,7 +18,7 @@ func newArchitectureCommand() *cobra.Command {
 		Use:   "architecture",
 		Short: "Generate and check the architecture docs of this repo",
 	}
-	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand())
+	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand(), newArchitectureAffectedCommand())
 	return cmd
 }
 
@@ -98,4 +101,80 @@ func newArchitectureCheckCommand() *cobra.Command {
 			return nil
 		},
 	})
+}
+
+func newArchitectureAffectedCommand() *cobra.Command {
+	var commit string
+	var except []string
+	cmd := &cobra.Command{
+		Use:   "affected",
+		Short: "Show which areas the diff affects and whether their doc is in it",
+		Long: "Prints one line per affected area: <area> <area doc> touched|untouched. The changed files are\n" +
+			"those of HEAD against its merge-base with origin/<[forge] default_branch>, or of --commit.\n" +
+			"A file belongs to an area through its packages, skills or paths (a path with affects: false\n" +
+			"does not count); a file under no area does not count. --except <area> (repeatable) leaves\n" +
+			"an area out of the output and the exit code.\n" +
+			"Exit: 0 every affected area is touched, none is affected, or off ([paths] architecture not set) |\n" +
+			"1 at least one area is untouched | 2 usage error (a --commit that starts with '-') or COULD NOT CHECK (no repo root, unparsable lighthouse.toml\n" +
+			"or front matter, an empty diff, git failed, an unknown area in --except).",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.HasPrefix(commit, "-") {
+				return usageErr(fmt.Errorf("architecture affected: --commit %q is not a commit", commit))
+			}
+			root, cfg, done, err := architectureConfig(cmd, "affected")
+			if done {
+				return err
+			}
+			statuses, aerr := architectureAffected(root, cfg, commit, except)
+			if aerr != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture affected: COULD NOT CHECK — %v\n", aerr)
+				return &exitError{code: 2}
+			}
+			code := 0
+			for _, s := range statuses {
+				word := "touched"
+				if !s.Touched {
+					word, code = "untouched", 1
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s %s\n", s.Area, s.DocPath, word)
+			}
+			if code != 0 {
+				return &exitError{code: code}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&commit, "commit", "", "use the files of this commit instead of the diff against the merge-base")
+	cmd.Flags().StringArrayVar(&except, "except", nil, "leave this area out (repeatable)")
+	return scriptCommand(cmd)
+}
+
+// architectureAffected reads the default branch, the changed files and the affected areas.
+func architectureAffected(root string, cfg architecture.Config, commit string, except []string) ([]architecture.AreaStatus, error) {
+	branch := ""
+	if commit == "" {
+		var out, errOut bytes.Buffer
+		if code := config.Run([]string{"forge.default_branch"}, &out, &errOut); code != 0 {
+			return nil, fmt.Errorf("cannot read forge.default_branch: %s", strings.TrimSpace(errOut.String()))
+		}
+		branch = strings.TrimSpace(out.String())
+	}
+	changed, err := architecture.ChangedFiles(root, branch, commit)
+	if err != nil {
+		return nil, emptyDiffHint(err, branch, commit)
+	}
+	return architecture.Affected(root, cfg, changed, except)
+}
+
+// emptyDiffHint says what was empty: the given commit (a merge commit has no files of its own), or
+// HEAD against origin/<branch>, where --commit is the way out. Any other error passes unchanged.
+func emptyDiffHint(err error, branch, commit string) error {
+	switch {
+	case !errors.Is(err, architecture.ErrEmptyDiff):
+		return err
+	case commit != "":
+		return fmt.Errorf("%w: commit %s has no changed files", err, commit)
+	default:
+		return fmt.Errorf("%w: HEAD has no change against origin/%s; pass --commit <sha>", err, branch)
+	}
 }

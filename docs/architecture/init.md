@@ -73,6 +73,12 @@ uses (`lighthouse.toml`, `host.toml`).
   and `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting
   it. `internal/created` records what init created outside the units, so that uninstall can undo
   it.
+- **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
+  `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
+  `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
+  defaults of the config readers stay the old docs folders, and a `paths.*` the repo already sets
+  is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
+  removes the rule init added.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` and `host.toml`;
@@ -101,6 +107,11 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/projectconfig/projectconfig_test.go:TestAppendKeepsEverything`.
 - Uninstall after init gives back the repo with its own content,
   `internal/initcmd/uninstall_test.go:TestUninstallRoundTripWithOwnContent`.
+- A second init keeps an existing `paths.specs` and `paths.plans`, and the ignore rule is written
+  once, `internal/initcmd/gitignore_test.go:TestInitKeepsExistingPathsValues` and
+  `internal/initcmd/gitignore_test.go:TestInitIsIdempotent`.
+- Init writes the work paths and the ignore rule on a fresh repo,
+  `internal/initcmd/gitignore_test.go:TestInitSetsWorkPathsAndIgnoreRule`.
 - The manifest is written deterministically,
   `internal/manifest/manifest_test.go:TestEncodeIsDeterministic`.
 
@@ -115,6 +126,9 @@ uses (`lighthouse.toml`, `host.toml`).
 - A Claude Code plugin: init copies, so that Codex and OpenCode get the skills too (direction
   doc, N1).
 - An automatic upgrade of a repo; `/lighthouse-upgrade` always starts by hand (N2).
+- Changing the defaults of `paths.specs` and `paths.plans` in the config readers: a repo that
+  never upgraded keeps its committed specs working; only `init --upgrade` moves a repo to the work
+  directory.
 
 ## Known pitfalls
 

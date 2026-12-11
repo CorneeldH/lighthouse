@@ -380,6 +380,16 @@ als bestand bestaat (`dispatch.Relocate`). Dat geldt voor de Gestart, de rij en 
 geen staart, dan sluit apply de run na de claim als `start_failed`, met reden
 `handoff path: <pad> is not in the worktree …`, en start er niets.
 
+**Het werkbestand terug.** Valt het pad onder `paths.specs` of `paths.plans`, dan is het een
+gitignored werkbestand dat een verse worktree niet heeft (#622). Vóór de relocatie haalt apply de
+keten met de bestandsnaam van het pad uit het issue, met alleen comments van auteurs die door
+`[dispatch] answer_permissions` komen (`dispatch.EnsureWorkFile`), ook als het pad al onder de
+worktree ligt. Op deze host schrijft apply het bestand in de worktree als het ontbreekt; een bestaand
+bestand blijft staan. Op een node gaat het mee in het relocate-verzoek (veld `file`) en schrijft de
+node het als het ontbreekt. Geen vertrouwde keten: `start_failed` met reden `handoff path: issue #<n>
+has no complete trusted <soort> chain <bestand>`. Een node van vóór dit veld weigert het verzoek
+(422), en de start wordt ook dan `start_failed`.
+
 **De werkplek van de nacontrole.** Na de merge van een PR die het issue niet sluit, start tick
 `/lighthouse-close-issue <n>` (trigger `closecheck`). Die run draait niet op de issue-branch, maar op
 een eigen branch per PR: `closecheck/issue-<n>-pr-<pr>`. Niemand pusht die branch, dus de werkplek

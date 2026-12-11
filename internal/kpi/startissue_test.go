@@ -234,3 +234,24 @@ func TestDirWithTrailingSlashFindsSiblings(t *testing.T) {
 		t.Fatalf("rc %d stderr %q\n%s", rc, errOut, out)
 	}
 }
+
+// Classification: fails when a Write call on a path under paths.* is not counted as right_dir (a
+// work file is in no commit, so git never sees it), or is counted twice with the git count.
+func TestKPIPathsCountsWriteOnWorkPath(t *testing.T) {
+	repo := newRepo(t, englishToml+"[paths]\nspecs = \".lighthouse/work/specs\"\nplans = \".lighthouse/work/plans\"\n")
+	commitFile(t, repo, "a.md", "2026-01-01T00:00:00Z")
+	dir := t.TempDir()
+	write := func(p string) string {
+		return `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"` + p + `"}}]}}` + "\n"
+	}
+	line := `{"type":"user","message":{"content":"pak 610 op"}}` + "\n" +
+		write("/w/repo/.lighthouse/work/plans/p.md") + write("/w/repo/.lighthouse/work/plans/p.md") +
+		write("/w/repo/.lighthouse/work/specs/s.md") + write("/w/repo/elsewhere/x.md")
+	if err := os.WriteFile(filepath.Join(dir, "s.jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rc, out, errOut := runStartIssue(Options{Metric: "paths", Dir: dir})
+	if rc != 0 || !strings.Contains(out, "\"right_dir\": 2,") {
+		t.Fatalf("rc %d stderr %q\n%s", rc, errOut, out)
+	}
+}

@@ -222,3 +222,79 @@ func TestCountOverIsStrict(t *testing.T) {
 		t.Errorf("CountOver go = %+v, want {3 1}", got)
 	}
 }
+
+func TestLoadBaselineRepeatedStringsOptional(t *testing.T) {
+	const head = "[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\n"
+	b, ok, err := loadFrom(t, head)
+	if err != nil || !ok || b.Sections[LangGo].HasRepeatedStrings {
+		t.Fatalf("two keys: ok=%v err=%v counts=%+v; want loaded without repeated_strings", ok, err, b.Sections[LangGo])
+	}
+	b, _, err = loadFrom(t, head+"repeated_strings = 7\n")
+	c := b.Sections[LangGo]
+	if err != nil || c.RepeatedStrings != 7 || !c.HasRepeatedStrings || b.Lines["go.repeated_strings"] != 4 {
+		t.Errorf("with key: err=%v counts=%+v line=%d; want 7, true, line 4", err, c, b.Lines["go.repeated_strings"])
+	}
+}
+
+func TestLoadBaselineRepeatedStringsInvalid(t *testing.T) {
+	const head = "[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\n"
+	for content, want := range map[string]string{
+		head + "repeated_strings = -1\n":                                                "go.repeated_strings is negative",
+		head + "repeated_strings = \"x\"\n":                                             "go.repeated_strings is not an integer",
+		"[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\nrepeated = 1\n":           "unknown key go.repeated",
+		"[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\nrepeated_strings = 1.5\n": "go.repeated_strings is not an integer",
+	} {
+		if _, ok, err := loadFrom(t, content); ok || err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: ok=%v err=%v; want error containing %q", content, ok, err, want)
+		}
+	}
+	// An inline table has no line of its own for repeated_strings: refused like the other keys.
+	_, ok, err := loadFrom(t, "go = { cyclomatic_over_10 = 1, cognitive_over_15 = 2, repeated_strings = 3 }\n")
+	if ok || err == nil {
+		t.Errorf("inline table with repeated_strings: ok=%v err=%v; want an error", ok, err)
+	}
+}
+
+func TestWriteBaselineRepeatedStrings(t *testing.T) {
+	root := t.TempDir()
+	in := Baseline{Sections: map[Lang]Counts{
+		LangGo:   {CyclomaticOver10: 1, CognitiveOver15: 2, RepeatedStrings: 9, HasRepeatedStrings: true},
+		LangNode: {CyclomaticOver10: 3, CognitiveOver15: 4},
+	}}
+	if err := WriteBaseline(root, in); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := os.ReadFile(filepath.Join(root, BaselineFile))
+	want := baselineHeader + "\n[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 2\nrepeated_strings = 9\n\n[node]\ncyclomatic_over_10 = 3\ncognitive_over_15 = 4\n"
+	if string(first) != want {
+		t.Errorf("wrote %q, want %q", first, want)
+	}
+	out, _, err := LoadBaseline(root)
+	if err != nil || out.Sections[LangGo] != in.Sections[LangGo] || out.Sections[LangNode] != in.Sections[LangNode] {
+		t.Fatalf("round trip: %+v, %v", out.Sections, err)
+	}
+	if err := WriteBaseline(root, out); err != nil {
+		t.Fatal(err)
+	}
+	if second, _ := os.ReadFile(filepath.Join(root, BaselineFile)); string(second) != want {
+		t.Errorf("not byte-stable: %q", second)
+	}
+	if err := WriteBaseline(t.TempDir(), Baseline{Sections: map[Lang]Counts{LangGo: {RepeatedStrings: -1, HasRepeatedStrings: true}}}); err == nil || !strings.Contains(err.Error(), "go.repeated_strings is negative") {
+		t.Errorf("negative repeated_strings: err = %v", err)
+	}
+}
+
+func TestCountOverSumsRepeatedStrings(t *testing.T) {
+	scores := []Score{
+		{Lang: LangGo, Axis: RepeatedStrings, Score: 3},
+		{Lang: LangGo, Axis: RepeatedStrings, Score: 5},
+		{Lang: LangNode, Axis: RepeatedStrings, Score: 100},
+	}
+	got := CountOver(scores, LangGo)
+	if got.RepeatedStrings != 8 || !got.HasRepeatedStrings {
+		t.Errorf("CountOver = %+v, want 8 and Has", got)
+	}
+	if empty := CountOver(nil, LangGo); empty.RepeatedStrings != 0 || !empty.HasRepeatedStrings {
+		t.Errorf("CountOver(nil) = %+v, want 0 with Has set", empty)
+	}
+}

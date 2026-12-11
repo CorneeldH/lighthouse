@@ -228,6 +228,7 @@
               "default": "main",
               "about": "The branch that work is merged into and that commits are guarded on.",
               "readers": [
+                "internal/cli/architecture.go",
                 "internal/cli/vuln_scan.go",
                 "internal/cli/worktreeaudit.go",
                 "internal/commitgate/pre.go",
@@ -528,11 +529,13 @@
               "key": "paths.architecture",
               "level": "advanced",
               "required": "no",
-              "about": "The folder with the architecture docs, one per area and one for the system; only the lighthouse binary checks it for now.",
+              "about": "The folder with the architecture docs, one per area and one for the system; the binary checks it, and write-pr proves per affected area that its doc is in the PR.",
               "example": "docs/architecture",
               "readers": [
                 "internal/architecture/repo.go",
-                "internal/cli/architecture.go"
+                "internal/cli/architecture.go",
+                "pack/core/skills/start-issue",
+                "pack/core/skills/write-pr"
               ]
             },
             {
@@ -581,14 +584,20 @@
               "default": "docs/developer/planning/plans",
               "about": "Where plans are written.",
               "readers": [
+                "internal/cli/postartefact.go",
                 "internal/cli/pushworkflows.go",
                 "internal/cli/telemetry_collect.go",
                 "internal/cli/tick_collect.go",
+                "internal/dispatch/apply.go",
+                "internal/dispatch/relocate.go",
                 "internal/kpi/startissue.go",
+                "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
                 "internal/pusher/floor.go",
+                "internal/pusher/pusher.go",
                 "internal/repoconfig/repoconfig.go",
                 "internal/review/openpoints.go",
+                "internal/telemetry/collect/plan.go",
                 "pack/core/skills/review-plan",
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-handoff",
@@ -616,10 +625,15 @@
               "default": "docs/developer/planning/specs",
               "about": "Where specs are written.",
               "readers": [
+                "internal/cli/postartefact.go",
                 "internal/cli/pushworkflows.go",
+                "internal/dispatch/apply.go",
+                "internal/dispatch/relocate.go",
                 "internal/kpi/startissue.go",
+                "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
                 "internal/pusher/floor.go",
+                "internal/pusher/pusher.go",
                 "internal/repoconfig/repoconfig.go",
                 "internal/review/openpoints.go",
                 "pack/core/skills/review-spec",

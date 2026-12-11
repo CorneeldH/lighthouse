@@ -21,6 +21,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/datadir"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -143,9 +144,41 @@ func RepoRelDoc(repo, doc string) (string, error) {
 	return rel, nil
 }
 
+// ignored reports whether git ignores doc, a path relative to repo: a work file, which has no
+// commit. A tracked file is never ignored; any other answer of git (including an error) is no.
+func ignored(repo, doc string) bool {
+	_, err := Git(repo, "check-ignore", "-q", "--", doc)
+	return err == nil
+}
+
+// checkCommitted is an *InvalidError when doc has uncommitted changes.
+func checkCommitted(repo, doc, kind string) error {
+	dirty, err := Git(repo, "status", "--porcelain", "--", doc)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(dirty)) != "" {
+		return &InvalidError{fmt.Sprintf("%s has uncommitted changes, commit first: %s", kind, doc)}
+	}
+	return nil
+}
+
+// setReviewedSums sets the sum and the artefact hash of the bytes of the work file that round 1
+// reads: a work file has no commit to hash them from later.
+func setReviewedSums(meta *orderedjson.Object, repo, doc, kind string) error {
+	data, err := os.ReadFile(filepath.Join(repo, doc))
+	if err != nil {
+		return err
+	}
+	meta.Set(kind+"_sha256_reviewed", Sum(data))
+	meta.Set(kind+"_artefact_reviewed", protocol.ArtefactHash(data))
+	return nil
+}
+
 // Start reserves a new attempt directory under tmpRoot, atomically through mkdir, and writes
 // attempt.json with the commit that round 1 reads. A document that is missing or uncommitted
-// is an *InvalidError.
+// is an *InvalidError, unless git ignores it: a work file needs no commit, and attempt.json then
+// holds its sums.
 func Start(doc, repo, tmpRoot, kind string, deps Deps) (string, error) {
 	given := doc
 	doc, err := RepoRelDoc(repo, doc)
@@ -156,12 +189,11 @@ func Start(doc, repo, tmpRoot, kind string, deps Deps) (string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", &InvalidError{fmt.Sprintf("%s not found under the repository root: %s", kind, given)}
 	}
-	dirty, err := Git(repo, "status", "--porcelain", "--", doc)
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(string(dirty)) != "" {
-		return "", &InvalidError{fmt.Sprintf("%s has uncommitted changes, commit first: %s", kind, doc)}
+	work := ignored(repo, doc)
+	if !work {
+		if err := checkCommitted(repo, doc, kind); err != nil {
+			return "", err
+		}
 	}
 	base := filepath.Join(tmpRoot, kind+"-review", ChainKey(doc))
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -193,6 +225,11 @@ func Start(doc, repo, tmpRoot, kind string, deps Deps) (string, error) {
 	meta.Set("attempt", filepath.Base(attempt))
 	meta.Set(kind, doc)
 	meta.Set("reviewed_sha", strings.TrimSpace(string(head)))
+	if work {
+		if err := setReviewedSums(meta, repo, doc, kind); err != nil {
+			return "", err
+		}
+	}
 	data, err := orderedjson.Marshal(meta)
 	if err != nil {
 		return "", err
@@ -773,7 +810,7 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 	rec.Set(kind, meta.docPath)
 	rec.Set("reviewed_sha", meta.reviewedSHA)
 	rec.Set("final_sha", in.FinalSHA)
-	if err := setDocSums(rec, in, kind, meta.docPath, meta.reviewedSHA); err != nil {
+	if err := setDocSums(rec, attemptDir, in, meta, order); err != nil {
 		return nil, err
 	}
 	rec.Set("issue_spec", issueSpecValue(in.Issue))
@@ -813,6 +850,8 @@ func BuildRecord(attemptDir string, in RecordInput, deps Deps) (*orderedjson.Obj
 // recordMeta is what BuildRecord takes from attempt.json.
 type recordMeta struct {
 	kind, docPath, reviewedSHA, chain, attempt string
+	// reviewedSum is the sum of the work file at round 1; empty for a tracked document.
+	reviewedSum string
 }
 
 // readRecordMeta reads attempt.json of attemptDir: a known kind and the four string keys, checked
@@ -827,6 +866,7 @@ func readRecordMeta(attemptDir string) (recordMeta, error) {
 		return recordMeta{}, fmt.Errorf("unknown kind %s", pyStr(meta["kind"]))
 	}
 	m := recordMeta{kind: kind}
+	m.reviewedSum, _ = meta[kind+"_sha256_reviewed"].(string)
 	for _, f := range []struct {
 		key string
 		to  *string
@@ -945,19 +985,25 @@ func recordReviewer(in RecordInput, cfg map[string]string, deps Deps) (*orderedj
 	return reviewer, nil
 }
 
-// setDocSums sets the sums of the document at the reviewed and the final commit, and the specs
-// with their sums at the final commit.
-func setDocSums(rec *orderedjson.Object, in RecordInput, kind, docPath, reviewedSHA string) error {
-	for _, h := range []struct{ key, sha string }{{kind + "_sha256_reviewed", reviewedSHA}, {kind + "_sha256_final", in.FinalSHA}} {
-		s, err := blobSum(in.Repo, h.sha, docPath)
-		if err != nil {
+// setDocSums sets the sums of the document at the reviewed and the final state, and the specs
+// with their sums. A tracked document is hashed at the reviewed and the final commit; a work
+// file has the sum of round 1 from attempt.json and is hashed as it is now, and the record also
+// gets the artefact hash of every round.
+func setDocSums(rec *orderedjson.Object, attemptDir string, in RecordInput, meta recordMeta, order []int) error {
+	reviewed, final := meta.reviewedSum, ""
+	var err error
+	if meta.reviewedSum != "" {
+		if final, err = stageWorkDoc(attemptDir, in.Repo, meta); err != nil {
 			return err
 		}
-		rec.Set(h.key, s)
+	} else if reviewed, final, err = commitSums(in, meta); err != nil {
+		return err
 	}
+	rec.Set(meta.kind+"_sha256_reviewed", reviewed)
+	rec.Set(meta.kind+"_sha256_final", final)
 	specs := []any{}
 	for _, s := range in.Specs {
-		hash, err := blobSum(in.Repo, in.FinalSHA, s)
+		hash, err := specSum(in, s)
 		if err != nil {
 			return err
 		}
@@ -967,7 +1013,63 @@ func setDocSums(rec *orderedjson.Object, in RecordInput, kind, docPath, reviewed
 		specs = append(specs, o)
 	}
 	rec.Set("specs", specs)
-	return nil
+	if meta.reviewedSum == "" {
+		return nil
+	}
+	artefacts, err := roundArtefacts(attemptDir, order)
+	rec.Set("round_artefacts", artefacts)
+	return err
+}
+
+// commitSums are the sums of the tracked document at the reviewed and at the final commit.
+func commitSums(in RecordInput, meta recordMeta) (reviewed, final string, err error) {
+	if reviewed, err = blobSum(in.Repo, meta.reviewedSHA, meta.docPath); err != nil {
+		return "", "", err
+	}
+	final, err = blobSum(in.Repo, in.FinalSHA, meta.docPath)
+	return reviewed, final, err
+}
+
+// stageWorkDoc copies the work file as it is now to <kind>.md in attemptDir, for Write to put
+// next to record.json, and returns its sum.
+func stageWorkDoc(attemptDir, repo string, meta recordMeta) (string, error) {
+	data, err := os.ReadFile(filepath.Join(repo, meta.docPath))
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(attemptDir, meta.kind+".md"), data, 0o644); err != nil {
+		return "", err
+	}
+	return Sum(data), nil
+}
+
+// specSum is the sum of a spec: of the file for a work file, else at the final commit.
+func specSum(in RecordInput, spec string) (string, error) {
+	if !ignored(in.Repo, spec) {
+		return blobSum(in.Repo, in.FinalSHA, spec)
+	}
+	data, err := os.ReadFile(filepath.Join(in.Repo, spec))
+	if err != nil {
+		return "", err
+	}
+	return Sum(data), nil
+}
+
+// roundArtefacts is, per round of order, the artefact hash of round-<n>.snapshot.md, the version
+// that round read; nil for a round without a snapshot.
+func roundArtefacts(attemptDir string, order []int) ([]any, error) {
+	out := make([]any, len(order))
+	for i, n := range order {
+		data, err := os.ReadFile(filepath.Join(attemptDir, fmt.Sprintf("round-%d.snapshot.md", n)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[i] = protocol.ArtefactHash(data)
+	}
+	return out, nil
 }
 
 // issueSpecValue is the issue_spec of the record: nil without an issue.
@@ -1111,7 +1213,7 @@ func Write(attemptDir string, record *orderedjson.Object, dataRoot, issueBody st
 	for _, e := range entries { // ReadDir sorts by name
 		name := e.Name()
 		if roundFile.MatchString(name) || budgetFile.MatchString(name) ||
-			strings.HasSuffix(name, ".decisions.json") || name == "attempt.json" || slices.Contains(pairFiles, name) {
+			strings.HasSuffix(name, ".decisions.json") || name == "attempt.json" || name == kind+".md" || slices.Contains(pairFiles, name) {
 			if err := copyFile(filepath.Join(attemptDir, name), filepath.Join(staging, name)); err != nil {
 				return "", err
 			}

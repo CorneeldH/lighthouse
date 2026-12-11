@@ -132,7 +132,7 @@ func ParseArtefactMeta(body string) (ArtefactMeta, bool) {
 	}
 	data := currentFields(raw)
 	for _, name := range artefactFields {
-		if _, present := data.Get(name); !present {
+		if _, present := data.Get(name); !present && name != "commit" {
 			return ArtefactMeta{}, false
 		}
 	}
@@ -173,8 +173,11 @@ func metaFromFields(data *orderedjson.Object) (ArtefactMeta, bool) {
 	if m.File, ok = stringField(data, "file"); !ok {
 		return ArtefactMeta{}, false
 	}
-	if m.Commit, ok = stringField(data, "commit"); !ok || !artefactSHA.MatchString(m.Commit) {
-		return ArtefactMeta{}, false
+	// A work file is not tracked, so its artefact has no commit; when present it must be a sha.
+	if _, present := data.Get("commit"); present {
+		if m.Commit, ok = stringField(data, "commit"); !ok || !artefactSHA.MatchString(m.Commit) {
+			return ArtefactMeta{}, false
+		}
 	}
 	if m.Hash, ok = stringField(data, "hash"); !ok || !artefactHash.MatchString(m.Hash) {
 		return ArtefactMeta{}, false
@@ -239,12 +242,13 @@ func metaJSON(m ArtefactMeta) string {
 		`"part":` + strconv.Itoa(m.Part),
 		`"parts":` + strconv.Itoa(m.Parts),
 		`"file":` + pytext.JSONString(m.File, false),
-		`"commit":` + pytext.JSONString(m.Commit, false),
-		`"hash":` + pytext.JSONString(m.Hash, false),
-		`"replaces":null`,
 	}
+	if m.Commit != "" {
+		pairs = append(pairs, `"commit":`+pytext.JSONString(m.Commit, false))
+	}
+	pairs = append(pairs, `"hash":`+pytext.JSONString(m.Hash, false), `"replaces":null`)
 	if m.Replaces != nil {
-		pairs[7] = `"replaces":` + pytext.JSONString(*m.Replaces, false)
+		pairs[len(pairs)-1] = `"replaces":` + pytext.JSONString(*m.Replaces, false)
 	}
 	if m.Extra != nil {
 		for _, key := range m.Extra.Keys() {
@@ -345,11 +349,36 @@ func RenderArtefactAt(m ArtefactMeta, content, language string, src Source) (str
 		return "", errors.New("forge.repo is not set; an artefact links to its source")
 	}
 	path := pytext.HTMLEscape(m.File)
-	header := fmt.Sprintf("<sub>%s · %s %d · %s %d/%d · %s <a href=\"%s\">%s</a> @ %s</sub>",
+	position := fmt.Sprintf("%s · %s %d · %s %d/%d · %s ",
 		m.Kind, Heading("artefact_version", language), m.Version,
 		Heading("artefact_part", language), m.Part, m.Parts,
-		Heading("artefact_source", language), src.BlobURL(m.Commit, path), path, runeHead(m.Commit, 7))
+		Heading("artefact_source", language))
+	// Without a commit (a work file) there is no blob to link to: the header names the file.
+	header := "<sub>" + position + path + "</sub>"
+	if m.Commit != "" {
+		header = fmt.Sprintf("<sub>%s<a href=\"%s\">%s</a> @ %s</sub>",
+			position, src.BlobURL(m.Commit, path), path, runeHead(m.Commit, 7))
+	}
 	return artefactMarker + " " + jsonText + " -->\n" + header + "\n\n" + content, nil
+}
+
+// ArtefactContent is the inverse of RenderArtefactAt over the parts of one version, in order:
+// per part the marker line, the header line and the blank line are removed, then the contents are
+// joined. ok is false when a part lacks that three-line start.
+func ArtefactContent(bodies []string) (content string, ok bool) {
+	var sb strings.Builder
+	for _, body := range bodies {
+		rest := body
+		for range 3 {
+			_, after, found := strings.Cut(rest, "\n")
+			if !found {
+				return "", false
+			}
+			rest = after
+		}
+		sb.WriteString(rest)
+	}
+	return sb.String(), true
 }
 
 // ArtefactHash is the first 12 hex characters of the sha256 of data.

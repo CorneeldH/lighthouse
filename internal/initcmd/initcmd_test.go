@@ -1581,7 +1581,7 @@ func TestWarnsIgnoredOnUpgradeWithoutChanges(t *testing.T) {
 	if r := run(t, root, "", yes); r.code != 0 {
 		t.Fatalf("init: %q", r.err)
 	}
-	write(t, root, ".gitignore", "scripts/\n/.claude/worktrees/\n")
+	write(t, root, ".gitignore", "scripts/\n/.claude/worktrees/\n/.lighthouse/work/\n")
 	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Upgrade = true })
 	if r.code != 0 || !strings.Contains(r.out, "No changes.") || !strings.Contains(r.err, ".lighthouse/scripts/a.py is ignored by git (.gitignore:1:scripts/)") {
 		t.Fatalf("rc %d out %q err %q", r.code, r.out, r.err)

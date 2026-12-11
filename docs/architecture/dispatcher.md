@@ -92,7 +92,14 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree.
 - **Merging and pushing.** The tick merges a ready PR on the measured head; `internal/pusher`
   pushes workflow changes after its own checks (lint, intent review in a sandbox) on its own bare
-  clone, because the run's worktree is untrusted input.
+  clone, because the run's worktree is untrusted input. Its intent review reads the spec and plan
+  from the chains in the issue (trusted authors only, `Deps.Trust`) and from the branch commit,
+  never from a file in the worktree.
+- **The work file at a start.** A spec or plan is a work file that git ignores, so a fresh
+  worktree lacks it. Before a start `internal/dispatch` restores it from the chain in the issue
+  comments (`EnsureWorkFile`, trusted authors only); on a kenn-forge node the file travels in the
+  optional `file` field of the relocate request. A node older than this change answers 422 and the
+  start becomes `start_failed`.
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards
   waiting issues to the tick.
 - **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs,
@@ -119,6 +126,13 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - The merge token goes only to the merge client, and a reviewer never sees a token,
   `internal/pusher/merge_test.go:TestMergeTokenOnlyToTheMergeClient` and
   `internal/pusher/review_test.go:TestReviewerEnvHasNoToken`.
+- The pusher never reads a spec or plan file in the worktree of a run,
+  `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
+- Only comments of trusted authors reach a run as spec or plan,
+  `internal/dispatch/relocate_test.go:TestEnsureWorkFileUntrustedOnlyFails` and
+  `internal/pusher/intent_test.go:TestIntentDocsIgnoresUntrustedAuthor`.
+- A start without a trusted chain for its work file fails instead of starting blind,
+  `internal/dispatch/apply_test.go:TestApplierStartWithoutTrustedChainFails`.
 - Every workplace adapter keeps the one contract,
   `internal/workplace/local/contract_test.go:TestContract` and
   `internal/workplace/kennforge/contract_test.go:TestContract`.
@@ -133,6 +147,9 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 
 - A second harness for runs; Codex stays the reviewer (direction doc, N1).
 - A merge of a PR that is not the run's own, or a switch that turns merging off per repo (N3).
+- The pusher reading the spec and plan from the worktree: the worktree is untrusted input, so the
+  issue chain is the source.
+- The comment id or a content hash as the key between work file and run: see [meta](meta.md).
 
 ## Known pitfalls
 

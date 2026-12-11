@@ -680,6 +680,10 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		StartPusher:    env.startPusher(dir),
 		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
+		WorkPaths: func(slug string) dispatch.WorkPaths {
+			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
+		},
+		Trust: func(slug string) *dispatch.Trust { return dispatch.NewTrust(forges[slug], cfg.AnswerPermissions) },
 	}, actions)
 	return res, nil
 }
