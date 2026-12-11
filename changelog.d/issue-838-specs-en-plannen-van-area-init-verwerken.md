@@ -1,4 +1,4 @@
 ---
 type: internal
 ---
-De specs en plannen van area init zijn verwerkt in `docs/architecture/init.md`.
+The specs and plans of the `init` area are processed into `docs/architecture/init.md`: new invariants, rejected approaches and known pitfalls.
