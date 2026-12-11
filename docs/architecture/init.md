@@ -116,7 +116,8 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/initcmd_test.go:TestUpgradeRefusesLocalEdit`.
 - A file that differs from what lighthouse wrote only in `\r\n` counts as untouched, so `--upgrade`
   rewrites it with LF without `--force`; a lone `\r` still conflicts,
-  `internal/reconcile/reconcile_test.go:TestDecideCRLFOnlyIsUntouched` and
+  `internal/reconcile/reconcile_test.go:TestDecideCRLFOnlyIsUntouched`,
+  `internal/reconcile/reconcile_test.go:TestDecideLoneCRStaysConflict` and
   `internal/initcmd/initcmd_test.go:TestUpgradeRepairsCRLFHookWithoutForce`.
 - Init only appends to `.gitattributes` (`*.sh eol=lf`, and the hooks directory unless a line
   already sets `eol=lf` for it) and never removes a rule,
@@ -138,8 +139,9 @@ uses (`lighthouse.toml`, `host.toml`).
 - The manifest is written deterministically,
   `internal/manifest/manifest_test.go:TestEncodeIsDeterministic`.
 - Uninstall after init gives back the repo with its own content; it refuses a locally edited
-  unit without `--force` and then writes nothing, `internal/initcmd/uninstall_test.go:TestUninstallRoundTripWithOwnContent`
-  and `internal/initcmd/uninstall_test.go:TestUninstallRefusesLocalEdit`.
+  unit without `--force` and then writes nothing,
+  `internal/initcmd/uninstall_test.go:TestUninstallRoundTripWithOwnContent` and
+  `internal/initcmd/uninstall_test.go:TestUninstallRefusesLocalEdit`.
 - Uninstall removes `manifest.toml` and `created.toml` last, so a run that fails halfway can be
   repeated, `internal/initcmd/uninstall_test.go:TestUninstallLastTwoPathsAndResume`.
 - Uninstall undoes only what init recorded in `.lighthouse/created.toml`; without it, it removes
@@ -149,28 +151,32 @@ uses (`lighthouse.toml`, `host.toml`).
 - Init sets GitHub security settings only after a typed `y`, never under `--yes`, and only turns
   settings on; a failed write is a warning. A private or internal repo gets nothing, and an
   installed `lighthouse-dependency-review.yml` is removed,
-  `internal/initcmd/security_init_test.go:TestSecurityInitYesWritesFilesButSetsNoSetting` and
+  `internal/initcmd/security_init_test.go:TestSecurityInitYesWritesFilesButSetsNoSetting`,
+  `internal/initcmd/security_init_test.go:TestSecurityInitOtherFailureGoesOn` and
   `internal/initcmd/security_init_test.go:TestSecurityInitPrivateRemovesInstalledUnit`.
-- What init adds after writing (audit, hook check, lint check, security notes) goes to stderr, so
-  stdout stays `No changes.` when nothing changes; the audit reads only and reports `COULD NOT CHECK`
-  for a source it cannot read, `internal/initcmd/initcmd_test.go:TestCheckHooksRunsOnNoChanges` and
+- The hook check init runs after writing prints to stderr, so stdout stays `No changes.` when
+  nothing changes; the audit reads only and writes nothing, `internal/initcmd/initcmd_test.go:TestCheckHooksRunsOnNoChanges` and
   `internal/agentaudit/run_test.go:TestRunWritesNothing`.
 - The word budget of the instruction blocks is a warning: init still writes above the ceiling,
   `internal/initcmd/budget_test.go:TestBudgetWarnsOverCeilingAndStillWrites`.
 - A repo whose `lighthouse.toml` has no `level` behaves as `strict`, and `--upgrade` does not write
-  the key by itself, `internal/initcmd/levels_test.go:TestInitRepoWithoutLevelActsAsStrict`.
+  the key by itself, `internal/initcmd/levels_test.go:TestInitRepoWithoutLevelActsAsStrict` and
+  `internal/initcmd/levels_test.go:TestUpgradeWithoutLevelDoesNotWriteIt`.
 - A level never changes `permissions.allow`, and `worktree-check` never gets onto the `blocking`
   list, `internal/initcmd/levels_test.go:TestLevelsNeverChangePermissions` and
   `internal/initcmd/levels_test.go:TestBlockingNeverGainsWorktreeCheck`.
 - `config.Load` checks only the shape of `level` and `[components]`; an unknown name is an error
   only in init, so a gate never fails on a name,
-  `internal/config/config_test.go:TestUnknownLevelNameIsNotAnError`.
+  `internal/config/config_test.go:TestUnknownLevelNameIsNotAnError` and
+  `internal/initcmd/levels_test.go:TestUnknownLevelNamesTheValidOnes`.
 - Files init seeds once (`.github/dependabot.yml`, the labels file, the direction documents) are
   never overwritten, also not with `--force`,
   `internal/initcmd/dependabot_test.go:TestUpgradeLeavesExistingDependabot` and
   `internal/initcmd/direction_test.go:TestUpgradeNeverOverwritesLocalEdits`.
 - Labels on the forge are created only with `--create-labels`, and that flag is the approval,
-  `internal/initcmd/labels_test.go:TestCreateLabelsNeedsLabels`.
+  `internal/initcmd/labels_test.go:TestLabelsDefaultSyncUsesLabelsPackage`,
+  `internal/initcmd/labels_test.go:TestCreateLabelsDefaultSyncCreates` and
+  `internal/initcmd/labels_test.go:TestCreateLabelsSkipsUpgradeDiffQuestion`.
 - The `upgrade` skill stops on `refused:` and never forces a conflict,
   `internal/packcontract/upgrade_test.go:TestUpgradeNeverForcesAConflict`.
 
