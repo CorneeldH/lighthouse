@@ -1,4 +1,4 @@
 ---
-type: changed
+type: internal
 ---
-De specs en plannen van area `meta` zijn verwerkt in `docs/architecture/meta.md`: invarianten, afgewezen aanpakken en valkuilen staan nu bij de code.
+The specs and plans of the `meta` area are processed into `docs/architecture/meta.md`: invariants, rejected approaches and pitfalls now live next to the code.
