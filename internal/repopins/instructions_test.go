@@ -112,12 +112,12 @@ func TestProjectPartDoesNotRepeatTheCoreBlock(t *testing.T) {
 }
 
 // A production change that fails this test: AGENTS.md loses a rule that only lighthouse itself
-// has (Dutch artefacts, the allow-main rule, links, the planning folders) or regrows a Bootstrap section.
+// has (Dutch artefacts, the allow-main rule, links, the work folders of specs and plans) or regrows a Bootstrap section.
 func TestProjectPartKeepsTheLighthouseRules(t *testing.T) {
 	part := projectPart(t)
 	requireTokens(t, part,
 		"Dutch", ".claude/allow-main", "relative link",
-		"docs/developer/planning/specs/", "docs/developer/planning/plans/")
+		".lighthouse/work/{specs,plans}/", "docs/architecture/<area>.md")
 	if strings.Contains(part, "## Bootstrap") {
 		t.Error("project part of AGENTS.md has a Bootstrap section")
 	}

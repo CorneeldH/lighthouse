@@ -84,6 +84,12 @@ type Env struct {
 	IsAncestor func(ctx context.Context, worktree, sha, tip string, env []string) (bool, error)
 	// ClassifyAnswer reads a user's answer to a pusher question in plain language; nil is no classifier.
 	ClassifyAnswer func(ctx context.Context, in AnswerInput) (AnswerVerdict, error)
+	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
+	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
+	WorkPaths func(repo string) WorkPaths
+	// Trust is who may supply that chain in a repo ([dispatch] answer_permissions); nil trusts
+	// nobody, so such a start fails.
+	Trust func(repo string) *Trust
 }
 
 // AnswerInput is what the classifier reads: the pusher's step, the SHA and branch the question
@@ -1149,15 +1155,39 @@ func gitIsAncestor(ctx context.Context, worktree, sha, tip string, env []string)
 // relocate finds the path of the start command in the worktree of ws. On self it looks on this
 // host; on a node the node looks in its own worktree (workplace.Relocator, #327). A workplace on a
 // node without one keeps the command as decided. Every kenn-forge adapter is a Relocator, but on
-// self it cannot answer, so the node decides, not the type.
+// self it cannot answer, so the node decides, not the type. Before that it puts back the work
+// file the handoff names (ensureWorkFile, #622).
 func (ap applier) relocate(ctx context.Context, w workplace.Workplace, ws workplace.Workspace, a Action) (string, error) {
+	file, err := ap.ensureWorkFile(ctx, a, ws)
+	if err != nil {
+		return "", err
+	}
 	if a.Node == "" {
 		return Relocate(a.Command, ws.Path)
 	}
 	if r, ok := w.(workplace.Relocator); ok {
-		return r.Relocate(ctx, ws.ID, a.Command)
+		return r.Relocate(ctx, ws.ID, a.Command, file)
 	}
 	return a.Command, nil
+}
+
+// ensureWorkFile is EnsureWorkFile for the handoff path of a start (#622): on self into the
+// worktree of ws, on a node only the file, which goes with the relocate request. A repo without
+// WorkPaths, or a command without a path, has none.
+func (ap applier) ensureWorkFile(ctx context.Context, a Action, ws workplace.Workspace) (*workplace.File, error) {
+	handoff := HandoffPath(a.Command)
+	if ap.env.WorkPaths == nil || handoff == "" {
+		return nil, nil
+	}
+	var trust *Trust
+	if ap.env.Trust != nil {
+		trust = ap.env.Trust(a.Repo)
+	}
+	worktree := ws.Path
+	if a.Node != "" {
+		worktree = ""
+	}
+	return EnsureWorkFile(ctx, ap.env.Forge(a.Repo), trust, a.Issue, handoff, worktree, ap.env.WorkPaths(a.Repo))
 }
 
 // returnFixPR posts a 🤖 Returned without a run for a first fix-pr start that stops before its

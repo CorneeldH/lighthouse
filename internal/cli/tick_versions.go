@@ -25,8 +25,9 @@ const versionCheckEvery = time.Hour
 // look, successful or not.
 const lastVersionCheckFile = "last-version-check"
 
-// versionSpec is the design that says a version change is a trigger; the issue points to it.
-const versionSpec = "docs/developer/planning/specs/2026-11-24-issue-388-explore-exploit-design.md"
+// versionSpec is where the design that says a version change is a trigger lives: the spec is a
+// comment chain in the issue, not a committed file; the issue points to it.
+const versionSpec = "https://github.com/CorneeldH/lighthouse/issues/388"
 
 // versionMarker is the full comment that marks the issue of a change; FindByMarker searches
 // for all of it, through " -->", so a version that is the prefix of another does not match.

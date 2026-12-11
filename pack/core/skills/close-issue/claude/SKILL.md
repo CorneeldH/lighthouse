@@ -147,6 +147,18 @@ only the row of the latest merged PR. The criterion is the number the AC cell st
 without a number is a criterion of its own. Copy rows unchanged. Body text is free text: never paste it into a command
 line, it travels only through `--body-file`.
 
+A `Docs` row (the AC cell starts with `Docs`, the command is `lighthouse architecture affected`,
+from `/lighthouse-write-pr`) is a criterion of its own per PR, not one where only the latest PR
+counts: take the `Docs` row of every listed PR. After the merge the branch diff is gone, so add
+`--commit <sha>` to the Command cell of each, with `<sha>` the squash commit of that PR: after
+`git fetch origin <default branch>`, the commit that
+`git log --format=%H -n 1 -E --grep '\(#<pr>\)$' origin/<default branch>` prints. The `--except`
+areas stay, the rest of the row is copied unchanged, and the row in the PR body stays as it is.
+No such commit: that `Docs` row is not measurable from here; leave it out of the file. Judge the
+reason in the AC cell of every `--except` too: a reason that does not carry the exception (none,
+or one that does not say why that area doc needs no change) makes the row `not` in B3. This
+skill never updates a doc itself: a `Docs` row that does not hold is an open criterion.
+
 Run that file the way C2 does, in one shell call, chained with `&&` up to the runner, outside the
 sandbox:
 
@@ -175,7 +187,7 @@ Not one verdict about the issue. One row per criterion, each with its own eviden
 
 | # | Acceptance criterion | Verdict | Evidence |
 |---|---|---|---|
-| 1 | … | `demonstrably done` | `docs/developer/planning/history/README.md:3` — the heading is there |
+| 1 | … | `demonstrably done` | `docs/history/README.md:3` — the heading is there |
 | 2 | … | `partly` | PR #747 covers the first part, not the second |
 | 3 | … | `not` | `grep -rn 'foo' src/` → 0 hits |
 
@@ -391,6 +403,12 @@ git fetch origin "$B" &&
 git worktree add --detach "$scratch/after-merge-<nr>" "origin/$B" &&
 { lighthouse evidence run --issue <nr> --body-file "$scratch/body.md" --cwd "$scratch/after-merge-<nr>" > "$scratch/run.txt" 2> "$scratch/run.err"; rc=$?; echo "rc=$rc"; git worktree remove --force "$scratch/after-merge-<nr>"; }
 ```
+
+A `Docs` row (`lighthouse architecture affected` without `--commit`) measures an empty diff on
+a fresh default branch. So when the body of `<pr>` has one, run the block in two calls: first up
+to and including the `lighthouse forge pr view` line; then rewrite `<scratch>/body.md` with the
+Write tool, that row's Command cell with `--commit <sha>` of the squash commit of `<pr>`, found and
+judged as in B2a; then the rest of the block, with the `scratch=` path filled in literally.
 
 `<scratch>` below is the path the `scratch=` line prints; copy it literally. A fresh `mktemp -d`
 per run never collides with an `after-merge-<nr>` an earlier, crashed run left behind.
@@ -661,6 +679,10 @@ branch `git -C <main checkout> branch --list <branch>`. The branch is in neither
 git -C <main checkout> worktree list
 git -C <main checkout> branch --list <branch>
 ```
+
+**Work files.** A spec or plan that git ignores (`git check-ignore -q <path>` exits 0) goes with
+the worktree. Its versions are in the issue, posted by the review skills and `/lighthouse-write-pr`;
+there is no check for it here.
 
 **Refusal.** If git refuses a line (for example `contains modified or untracked files`), report
 the error line, skip the rest of that branch's lines, and go on with the next branch.

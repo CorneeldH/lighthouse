@@ -105,6 +105,17 @@ func TestVersionMarker_FullComment(t *testing.T) {
 	}
 }
 
+// TestVersionSpecLinksIssue: the spec is a comment chain in the issue now, so the body links the
+// issue and never a committed spec file.
+func TestVersionSpecLinksIssue(t *testing.T) {
+	for _, language := range []string{"en", "nl"} {
+		_, body := versionIssueText(language, telemetry.VersionChange{Dimension: "superpowers", Old: "1", New: "2"}, "<!-- m -->")
+		if !strings.Contains(body, "(https://github.com/CorneeldH/lighthouse/issues/388)") || strings.Contains(body, "planning/specs") {
+			t.Errorf("%s body does not link the issue:\n%s", language, body)
+		}
+	}
+}
+
 func TestPropose_OneIssueThenNothing(t *testing.T) {
 	f := newProposeFixture(t, "en")
 	seedSuperpowers(t, f.db, 0, "7.0.1")
@@ -118,7 +129,7 @@ func TestPropose_OneIssueThenNothing(t *testing.T) {
 	}
 	body := fmt.Sprint(got[0]["body"])
 	for _, want := range []string{"<!-- lighthouse-version-change: superpowers →7.0.2 -->", "7.0.1 → 7.0.2",
-		fmt.Sprintf("run %d", first), "task_review", "final_review", "2026-11-24-issue-388-explore-exploit-design.md", "#388"} {
+		fmt.Sprintf("run %d", first), "task_review", "final_review", "https://github.com/CorneeldH/lighthouse/issues/388", "#388"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}

@@ -482,11 +482,11 @@ func TestRelocate422IsError(t *testing.T) {
 		writeNode(w, http.StatusOK, nodeapi.Relocation{Command: "cd /node/wt && " + in.Command})
 	})
 	c := n.client(t)
-	got, err := c.Relocate(context.Background(), randomID(t), "claude")
+	got, err := c.Relocate(context.Background(), randomID(t), "claude", nil)
 	if err != nil || got != "cd /node/wt && claude" {
 		t.Errorf("Relocate: %q %v", got, err)
 	}
-	if _, err := c.Relocate(context.Background(), randomID(t), "bad"); err == nil || !strings.Contains(err.Error(), "cannot relocate") {
+	if _, err := c.Relocate(context.Background(), randomID(t), "bad", nil); err == nil || !strings.Contains(err.Error(), "cannot relocate") {
 		t.Errorf("Relocate on 422: %v, want an error with the detail", err)
 	}
 }

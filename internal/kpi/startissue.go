@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -480,8 +481,42 @@ func countPrefixed(files, prefixes []string) int {
 	return n
 }
 
-// paths reads git, not transcripts: where did new spec and plan files land?
-func (m *measurer) paths() (object, error) {
+// writtenPaths are the distinct file paths the transcripts wrote with a Write call, in order.
+func (m *measurer) writtenPaths() ([]string, error) {
+	var out []string
+	err := m.eachTurn(func(t Turn) {
+		for _, rec := range t.Records {
+			for _, u := range toolUses(rec) {
+				p, _ := u.Input["file_path"].(string)
+				if u.Name == "Write" && p != "" && !slices.Contains(out, p) {
+					out = append(out, p)
+				}
+			}
+		}
+	})
+	return out, err
+}
+
+// countWorkWrites counts the written files that lie under one of dirs (paths.specs, paths.plans)
+// and that git did not add: a work file is in no commit, so the Write call is the only trace of
+// where it landed. A path that git added is counted there already.
+func countWorkWrites(writes, added, dirs []string) int {
+	n := 0
+	for _, w := range writes {
+		w = filepath.ToSlash(w)
+		underDir := slices.ContainsFunc(dirs, func(d string) bool {
+			return strings.HasPrefix(w, d) || strings.Contains(w, "/"+d)
+		})
+		inGit := slices.ContainsFunc(added, func(a string) bool { return w == a || strings.HasSuffix(w, "/"+a) })
+		if underDir && !inGit {
+			n++
+		}
+	}
+	return n
+}
+
+// addedFiles lists the files git log shows as added since m.since.
+func (m *measurer) addedFiles() ([]string, error) {
 	root, err := config.RepoRoot()
 	if err != nil {
 		return nil, err
@@ -507,14 +542,28 @@ func (m *measurer) paths() (object, error) {
 			added = append(added, line)
 		}
 	}
+	return added, nil
+}
+
+// paths reads git and the Write calls of the transcripts: where did new spec and plan files land?
+func (m *measurer) paths() (object, error) {
+	added, err := m.addedFiles()
+	if err != nil {
+		return nil, err
+	}
+	writes, err := m.writtenPaths()
+	if err != nil {
+		return nil, err
+	}
 	// Like the Python, read the config only when there is a file to classify.
 	var dirs []string
-	if len(added) > 0 {
+	if len(added) > 0 || len(writes) > 0 {
 		if dirs, err = correctDocDirs(); err != nil {
 			return nil, err
 		}
 	}
 	correct, legacy := countPrefixed(added, dirs), countPrefixed(added, legacyDocDirs)
+	correct += countWorkWrites(writes, added, dirs)
 	var since any
 	if m.since != nil {
 		since = *m.since

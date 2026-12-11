@@ -1263,3 +1263,17 @@ func TestLinkOfWithoutRepos(t *testing.T) {
 		})
 	}
 }
+
+// A plan that is not in git (a work file) is read from the copy next to its record.json.
+func TestPlanFileReadsRecordCopy(t *testing.T) {
+	db, root := openIndexDB(t), t.TempDir()
+	writeChain(t, root, "plan", "issue-572-x", "A1", planRecord("issue-572-x"))
+	writeFile(t, filepath.Join(root, "plan-review", "issue-572-x", "A1", "plan.md"), threeTaskPlan)
+	fakeDerive(t, derivedWithRepo("chain_key+reviewed_sha"))
+	fakePlanFile(t, func(string, string, string, string) (string, bool) { return "", false })
+	index(t, db, root, servedA, false)
+	tasks, path := planCols(t, db)
+	if !tasks.Valid || tasks.Int64 != 3 || path.String != "docs/plan.md" {
+		t.Errorf("plan = %v %q, want 3 docs/plan.md", tasks, path.String)
+	}
+}

@@ -2,9 +2,14 @@ package pusher
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
 // baseWF is the workflow on the merge-base that every intentOK case changes.
@@ -327,5 +332,171 @@ func TestCanonDistinguishesStringFromList(t *testing.T) {
 	}
 	if canon(map[string]any{"a": "b"}) == canon("map[a:b]") {
 		t.Fatal("canon: a string and a map of the same text collide")
+	}
+}
+
+// chainFor adds to ff a one-part artefact comment of author: version v of file with content.
+func chainFor(t *testing.T, ff *fakeForge, author, kind, file string, v int, content string) {
+	t.Helper()
+	m := protocol.ArtefactMeta{Kind: kind, Version: v, Part: 1, Parts: 1, File: file,
+		Hash: protocol.ArtefactHash([]byte(content))}
+	body, err := protocol.RenderArtefactAt(m, content, "en", protocol.Source{Repo: "o/r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ff.add(body, time.Now())
+	ff.comments[len(ff.comments)-1].Author = author
+	_ = c
+}
+
+func trustOwner(login string) (bool, error) { return login == "owner", nil }
+
+// docsOf runs intentDocs over ff with only "owner" trusted, no spec or plan dir configured.
+func docsOf(t *testing.T, ff *fakeForge, req Request, c Checked) []IntentDoc {
+	t.Helper()
+	docs, err := intentDocs(context.Background(), Deps{Forge: ff, Trust: trustOwner}, req, c)
+	if err != nil {
+		t.Fatalf("intentDocs: %v", err)
+	}
+	return docs
+}
+
+func docByPath(docs []IntentDoc, path string) (IntentDoc, bool) {
+	for _, d := range docs {
+		if d.Path == path {
+			return d, true
+		}
+	}
+	return IntentDoc{}, false
+}
+
+func TestIntentDocsFromIssueChain(t *testing.T) {
+	ff := &fakeForge{}
+	chainFor(t, ff, "owner", "spec", "2026-01-01-issue-1-x-design.md", 1, "old spec\n")
+	chainFor(t, ff, "owner", "spec", "2026-01-01-issue-1-x-design.md", 2, "new spec\n")
+	docs := docsOf(t, ff, Request{Issue: 1}, Checked{})
+	d, ok := docByPath(docs, "2026-01-01-issue-1-x-design.md")
+	if !ok || d.Text != "new spec\n" || len(docs) != 1 {
+		t.Fatalf("docs = %+v; want the newest version of the spec only", docs)
+	}
+}
+
+func TestIntentDocsIgnoresUntrustedAuthor(t *testing.T) {
+	ff := &fakeForge{}
+	chainFor(t, ff, "owner", "spec", "s.md", 1, "real\n")
+	chainFor(t, ff, "mallory", "spec", "s.md", 99, "evil\n")
+	docs := docsOf(t, ff, Request{Issue: 1}, Checked{})
+	d, ok := docByPath(docs, "s.md")
+	if !ok || !strings.HasPrefix(d.Text, "real\n") {
+		t.Fatalf("docs = %+v; want version 1 of the trusted author", docs)
+	}
+	if !strings.Contains(d.Text, "mallory") {
+		t.Fatalf("doc = %q; want the ignored author named", d.Text)
+	}
+	for _, d := range docs {
+		if strings.Contains(d.Text, "evil") {
+			t.Fatalf("untrusted text reached the reviewer: %+v", d)
+		}
+	}
+}
+
+func TestIntentDocsAllChainsIncluded(t *testing.T) {
+	ff := &fakeForge{}
+	chainFor(t, ff, "owner", "spec", "a-design.md", 1, "spec a\n")
+	chainFor(t, ff, "owner", "spec", "b-design.md", 1, "spec b\n")
+	chainFor(t, ff, "owner", "plan", "a.md", 1, "plan a\n")
+	docs := docsOf(t, ff, Request{Issue: 1}, Checked{})
+	for _, p := range []string{"a-design.md", "b-design.md", "a.md"} {
+		if _, ok := docByPath(docs, p); !ok {
+			t.Fatalf("docs = %+v; missing %s", docs, p)
+		}
+	}
+}
+
+// docsAfterFloor runs the floor on f and returns intentDocs over its issue chains.
+func docsAfterFloor(t *testing.T, f *fixture, ff *fakeForge) []IntentDoc {
+	t.Helper()
+	f.branchRecord(done(f.head()))
+	c, red := floor(t, f.req)
+	wantGreen(t, red)
+	docs, err := intentDocs(context.Background(), Deps{Forge: ff, Trust: trustOwner}, f.req, c)
+	if err != nil {
+		t.Fatalf("intentDocs: %v", err)
+	}
+	return docs
+}
+
+func TestIntentDocsOldDirInCommitStillSource(t *testing.T) {
+	f := newFixture(t)
+	f.req.SpecsDir, f.req.PlansDir = "oldspecs", "oldplans"
+	f.commit("oldspecs/old-design.md", "committed spec\n")
+	ff := &fakeForge{}
+	chainFor(t, ff, "owner", "plan", "p.md", 1, "plan\n")
+	docs := docsAfterFloor(t, f, ff)
+	if d, ok := docByPath(docs, "oldspecs/old-design.md"); !ok || d.Text != "committed spec\n" {
+		t.Fatalf("docs = %+v; want the committed spec", docs)
+	}
+	if _, ok := docByPath(docs, "p.md"); !ok {
+		t.Fatalf("docs = %+v; want the issue plan too", docs)
+	}
+}
+
+func TestIntentDocsNoneSaysSo(t *testing.T) {
+	docs := docsOf(t, &fakeForge{}, Request{Issue: 1}, Checked{})
+	if len(docs) != 1 || !strings.Contains(docs[0].Text, "without") {
+		t.Fatalf("docs = %+v; want one entry saying the review runs without spec or plan", docs)
+	}
+}
+
+func TestIntentDocsNeverReadsWorktreeFile(t *testing.T) {
+	f := newFixture(t)
+	f.req.SpecsDir, f.req.PlansDir = ".lighthouse/work/specs", ".lighthouse/work/plans"
+	f.commit(".gitignore", ".lighthouse/work/\n")
+	write(t, filepath.Join(f.wt, ".lighthouse/work/specs/w-design.md"), "WORKTREE-ONLY\n")
+	docs := docsAfterFloor(t, f, &fakeForge{})
+	for _, d := range docs {
+		if strings.Contains(d.Text, "WORKTREE-ONLY") || strings.Contains(d.Path, "w-design") {
+			t.Fatalf("a worktree file reached the reviewer: %+v", d)
+		}
+	}
+}
+
+// Classification: behaviour. Fails when a chain of only untrusted comments yields an intent doc, or
+// when its author stops being named, or when its text reaches the reviewer.
+func TestIntentDocsUntrustedOnlyChainNamesLoginOnly(t *testing.T) {
+	ff := &fakeForge{}
+	chainFor(t, ff, "mallory", "spec", "evil-design.md", 1, "evil text\n")
+	docs := docsOf(t, ff, Request{Issue: 1}, Checked{})
+	if _, ok := docByPath(docs, "evil-design.md"); ok {
+		t.Fatalf("docs = %+v; the untrusted chain became a doc", docs)
+	}
+	notice, ok := docByPath(docs, "(ignored chains)")
+	if !ok || !strings.Contains(notice.Text, `"mallory"`) {
+		t.Fatalf("docs = %+v; want a notice naming mallory", docs)
+	}
+	if _, ok := docByPath(docs, "(no spec or plan)"); !ok {
+		t.Errorf("docs = %+v; want the no-spec notice as well", docs)
+	}
+	for _, d := range docs {
+		if strings.Contains(d.Text, "evil") {
+			t.Fatalf("untrusted text reached the reviewer: %+v", d)
+		}
+	}
+}
+
+// Classification: behaviour. Fails when, after init --upgrade moved paths.specs to the work-file
+// dir, a spec the branch commits under the old default dir stops being an intent source.
+func TestIntentDocsOldDefaultDirAfterUpgrade(t *testing.T) {
+	v, ok := config.Default("paths.specs")
+	if !ok {
+		t.Fatal("paths.specs has no default")
+	}
+	old := strings.Trim(fmt.Sprint(v), "/") + "/old-design.md"
+	f := newFixture(t)
+	f.req.SpecsDir, f.req.PlansDir = ".lighthouse/work/specs", ".lighthouse/work/plans"
+	f.commit(old, "committed under the old dir\n")
+	docs := docsAfterFloor(t, f, &fakeForge{})
+	if d, ok := docByPath(docs, old); !ok || d.Text != "committed under the old dir\n" {
+		t.Fatalf("docs = %+v; want the spec under the old default dir", docs)
 	}
 }

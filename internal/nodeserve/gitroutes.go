@@ -92,12 +92,18 @@ func (h *handler) follow(ctx context.Context, in *followInput) (*struct{}, error
 	return nil, nil
 }
 
-// relocate runs dispatch.Relocate of the start command onto the worktree. A command it cannot
-// relocate is 422 with the reason as detail: the tick makes it a relocErr.
+// relocate runs dispatch.Relocate of the start command onto the worktree. A work file in the
+// request is written there first when it is missing (#622). A command it cannot relocate, or a
+// work file it cannot write, is 422 with the reason as detail: the tick makes it a relocErr.
 func (h *handler) relocate(ctx context.Context, in *relocateInput) (*relocateOutput, error) {
 	ws, err := h.resolve(ctx, in.ID)
 	if err != nil {
 		return nil, err
+	}
+	if f := in.Body.File; f != nil {
+		if err := f.WriteIfMissing(ws.Path); err != nil {
+			return nil, &nodeapi.Problem{Status: http.StatusUnprocessableEntity, Detail: err.Error()}
+		}
 	}
 	cmd, err := dispatch.Relocate(in.Body.Command, ws.Path)
 	if err != nil {

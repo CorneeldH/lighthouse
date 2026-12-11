@@ -26,6 +26,7 @@ paths:
     summary: "The Expo pack: the skill that refreshes the lockfiles of Expo apps."
   - path: tests/pack/
     summary: The Python tests of the packs and the shared fixtures the Go tests read too.
+    affects: false
 ---
 
 # Packs

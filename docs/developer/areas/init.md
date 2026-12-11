@@ -12,24 +12,24 @@ wat `init` schreef.
 
 - Het manifest is de bron van waarheid: wat lokaal afwijkt van pack en manifest, is een conflict;
   `--upgrade` weigert dan, toont de diff en vraagt `--force`
-  ([M0](../planning/specs/2026-10-17-m0-pakket-design.md),
-  [repokaart bij upgrade](../planning/specs/2026-11-22-issue-192-repokaart-upgrade-design.md)).
+  ([M0](https://github.com/CorneeldH/lighthouse/issues/1),
+  [repokaart bij upgrade](https://github.com/CorneeldH/lighthouse/issues/192)).
 - Lighthouse schrijft nooit zonder akkoord in `AGENTS.md` of `CLAUDE.md` van een projectrepo; `init`
   beheert alleen zijn eigen blok ([M2](https://github.com/CorneeldH/lighthouse/milestone/3),
   [Product](https://github.com/CorneeldH/lighthouse/milestone/6)).
 - Een repo-upgrade gebeurt in een worktree, en de commit bevat alleen wat `init --upgrade` schreef
-  ([lighthouse-upgrade](../planning/specs/2026-11-15-issue-46-lighthouse-upgrade-design.md)).
+  ([lighthouse-upgrade](https://github.com/CorneeldH/lighthouse/issues/46)).
 - Wat projectafhankelijk is, is optioneel: zonder sleutel slaat een stap over en meldt dat
-  ([M0](../planning/specs/2026-10-17-m0-pakket-design.md),
-  [gepland op de kaart](../planning/specs/2026-11-22-issue-476-gepland-op-de-kaart-design.md)).
+  ([M0](https://github.com/CorneeldH/lighthouse/issues/1),
+  [gepland op de kaart](https://github.com/CorneeldH/lighthouse/issues/476)).
 
 ## Bewust niet
 
 - **N1** Een Claude Code-plugin: `init` kopieert, zodat ook Codex en OpenCode de skills krijgen
-  ([M0](../planning/specs/2026-10-17-m0-pakket-design.md)).
+  ([M0](https://github.com/CorneeldH/lighthouse/issues/1)).
 - **N2** Een automatische upgrade van een repo; `/lighthouse-upgrade` start altijd met de hand
-  ([lighthouse-upgrade](../planning/specs/2026-11-15-issue-46-lighthouse-upgrade-design.md)).
+  ([lighthouse-upgrade](https://github.com/CorneeldH/lighthouse/issues/46)).
 - **N3** De binary zelf bijwerken; dat is `lighthouse self-update` met release en checksum → product
-  ([automatische upgrade](../planning/specs/2026-11-07-issue-267-auto-upgrade-design.md),
-  [lighthouse-upgrade](../planning/specs/2026-11-15-issue-46-lighthouse-upgrade-design.md)).
+  ([automatische upgrade](https://github.com/CorneeldH/lighthouse/issues/267),
+  [lighthouse-upgrade](https://github.com/CorneeldH/lighthouse/issues/46)).
 - **N4** Wat de geschreven hook of skill doet → core ([labels](../labels.md)).

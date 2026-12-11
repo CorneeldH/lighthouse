@@ -249,6 +249,16 @@ func DirectionTables() []Table {
 	}}}
 }
 
+// WorkTables are the [paths] keys that move the specs and plans to the ignored work directory;
+// only init writes them, the defaults of the config readers stay the old docs folders, and
+// AppendMissing leaves a value the repo already sets.
+func WorkTables() []Table {
+	return []Table{{Name: "paths", Keys: []KV{
+		{Key: "specs", Value: `".lighthouse/work/specs"`},
+		{Key: "plans", Value: `".lighthouse/work/plans"`},
+	}}}
+}
+
 // LabelTables are the tables `init --labels` proposes: [paths] labels and [labels]
 // with the defaults of the config reader (internal/config). No area_prefix: a fresh repo has
 // no area labels, and a prefix without them makes write-issue demand a label that cannot exist;

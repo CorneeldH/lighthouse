@@ -11,14 +11,17 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/postartefact"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
@@ -47,6 +50,10 @@ type Deps struct {
 	ReadToken func(path string) (string, error)
 	// Merger is a forge client of its own with the workflow token, for Merge only.
 	Merger func(token string) Merger
+	// Trust says whether an author of an issue comment may supply a spec or plan to the intent
+	// review (dispatch.Trust over [dispatch] answer_permissions). Nil trusts nobody: the review
+	// then reads no chain from the issue.
+	Trust func(login string) (bool, error)
 }
 
 // Merger squash-merges a PR on its head, as forge.Forge.MergePR does.
@@ -331,7 +338,7 @@ func (p *push) intent(ctx context.Context, c Checked, diff string) (r ReviewerRe
 	if err != nil {
 		return ReviewerResult{}, false
 	}
-	docs, err := intentDocs(ctx, p.req, c)
+	docs, err := intentDocs(ctx, p.deps, p.req, c)
 	if err != nil {
 		return ReviewerResult{}, false
 	}
@@ -339,20 +346,63 @@ func (p *push) intent(ctx context.Context, c Checked, diff string) (r ReviewerRe
 	return ReviewIntent(ctx, *p.req.Config, in, p.scrub(), p.req.Guard), true
 }
 
-// intentDocs are the files under req.SpecsDir and req.PlansDir at c.SHA that the branch adds or
-// changes (c.Files), read in the clone. The two dirs come from the repo config and are listed with
-// ls-tree; a path from the branch never goes to git, and only a regular blob of at most maxRead
-// bytes is read, by its object id. Any other entry is named with the reason it was not read.
-func intentDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error) {
-	var dirs []string
-	for _, d := range []string{req.SpecsDir, req.PlansDir} {
-		d = path.Clean(strings.TrimSpace(d))
-		if d == "." || d == "" || path.IsAbs(d) || d == ".." || strings.HasPrefix(d, "../") || strings.HasPrefix(d, "-") {
-			continue
-		}
-		dirs = append(dirs, d)
+// intentDocs are the specs and plans the intent reviewer weighs the diff against: the newest
+// complete, trusted version of every spec and plan chain in the comments of the issue, then the
+// files under req.SpecsDir and req.PlansDir that the branch adds or changes. They are data for a
+// review, never executed, and a file of the run's worktree is never read: the issue and the
+// branch commit are the only sources. With neither, one entry says the review runs without.
+func intentDocs(ctx context.Context, deps Deps, req Request, c Checked) ([]IntentDoc, error) {
+	docs, dropped, err := issueDocs(ctx, deps, req)
+	if err != nil {
+		return nil, err
 	}
-	if len(dirs) == 0 {
+	branch, err := branchDocs(ctx, req, c)
+	if err != nil {
+		return nil, err
+	}
+	docs = append(docs, branch...)
+	if len(docs) == 0 {
+		docs = append(docs, IntentDoc{Path: "(no spec or plan)",
+			Text: "[no spec or plan in the issue or the branch commit: this review runs without]"})
+	}
+	if len(dropped) > 0 {
+		docs = append(docs, IntentDoc{Path: "(ignored chains)",
+			Text: "[chains of the issue without a trusted version, left out: " + strings.Join(dropped, "; ") + "]"})
+	}
+	return docs, nil
+}
+
+// issueDocs are the chains of the issue, one doc per chain. An author whose comments were ignored
+// is named in the doc of the chain, so the reviewer sees what it did not get; dropped names the
+// authors of chains that had no trusted version at all (login and reason only, never their text).
+func issueDocs(ctx context.Context, deps Deps, req Request) (docs []IntentDoc, dropped []string, err error) {
+	trust := deps.Trust
+	if trust == nil {
+		trust = func(string) (bool, error) { return false, nil }
+	}
+	chains, dropped, err := postartefact.Chains(ctx, deps.Forge, req.Issue, "", trust)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, ch := range chains {
+		text := string(ch.Content)
+		if len(ch.Skipped) > 0 {
+			text += "\n[ignored comments of this chain: " + strings.Join(ch.Skipped, "; ") + "]\n"
+		}
+		docs = append(docs, IntentDoc{Path: ch.File, Text: text})
+	}
+	return docs, dropped, nil
+}
+
+// branchDocs are the files under req.SpecsDir and req.PlansDir at c.SHA that the branch adds or
+// changes (c.Files), read in the clone; during the move to work files the old default dirs of
+// paths.specs and paths.plans count as well. The dirs come from the repo config and the defaults
+// and are listed with ls-tree; a path from the branch never goes to git, and only a regular blob
+// of at most maxRead bytes is read, by its object id. Any other entry is named with the reason it
+// was not read.
+func branchDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error) {
+	dirs := docDirs(req)
+	if len(dirs) == 0 || len(c.Files) == 0 {
 		return nil, nil
 	}
 	entries, err := treeEntries(ctx, req.CloneDir, c.SHA, true, dirs)
@@ -376,6 +426,29 @@ func intentDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error
 		docs = append(docs, IntentDoc{Path: f, Text: string(text)})
 	}
 	return docs, nil
+}
+
+// docDirs are req.SpecsDir and req.PlansDir, then the config defaults of paths.specs and
+// paths.plans (the dirs before work files), without duplicates and without a dir that could leave
+// the repo or read as a flag.
+func docDirs(req Request) []string {
+	candidates := []string{req.SpecsDir, req.PlansDir}
+	for _, key := range []string{"paths.specs", "paths.plans"} {
+		if v, ok := config.Default(key); ok {
+			candidates = append(candidates, fmt.Sprint(v))
+		}
+	}
+	var dirs []string
+	for _, d := range candidates {
+		d = path.Clean(strings.TrimSpace(d))
+		if d == "." || d == "" || path.IsAbs(d) || d == ".." || strings.HasPrefix(d, "../") || strings.HasPrefix(d, "-") {
+			continue
+		}
+		if !slices.Contains(dirs, d) {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
 }
 
 // scrub is the forge token and every token read so far, trimmed.

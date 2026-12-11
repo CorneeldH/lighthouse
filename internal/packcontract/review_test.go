@@ -392,7 +392,7 @@ func TestReviewControllerRunSectionIsGuarded(t *testing.T) {
 			"1. No `codex`: *Fallback without Codex* at once, without a question (exit 5 and 6 do that already). 2.",
 		},
 		"review-plan": {
-			"*Adjust the spec*: the resumed run adjusts the spec according to the answer, commits, and posts the handoff `next: /lighthouse-review-spec <absolute spec path>`",
+			"*Adjust the spec*: the resumed run adjusts the spec according to the answer, commits it if it is tracked, posts it (step 7), and posts the handoff `next: /lighthouse-review-spec <absolute spec path>`",
 			"*Carry on with the point open*: the review goes on and the point goes into the handoff to SDD as a note.",
 			"In the sidecar the point gets `\"decision\": \"reject\"` with `\"reason\": \"open on request (heading:kind_question)\"`:",
 			"The run never changes the spec materially by itself.",
@@ -464,7 +464,7 @@ func TestReviewDirectoriesFromConfig(t *testing.T) {
 	}
 	for variant, body := range variants(t, reviewSkills["review-plan"]) {
 		t.Run("review-plan/"+variant, func(t *testing.T) {
-			wantAll(t, flat(body), "A fixed seam: plan committed in the plan directory (`lighthouse config paths.plans`) → this skill →")
+			wantAll(t, flat(body), "A fixed seam: plan written in the plan directory (`lighthouse config paths.plans`) → this skill →")
 			wantNone(t, body, "developer/planning/plans/")
 		})
 	}

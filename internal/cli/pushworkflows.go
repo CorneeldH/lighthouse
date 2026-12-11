@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/park"
@@ -254,7 +255,8 @@ func pushWorkflows(ctx context.Context, env pushEnv, o pushOptions) error {
 	defer func() { _ = st.Close() }()
 	te := tickEnv{Getenv: getenv, HostToml: o.hostToml, StateDir: o.stateDir, Workplace: env.Workplace}
 	req := pushRequest(cfg, repo, o, token)
-	deps := pusher.Deps{DB: st.DB, Forge: rf.Forge, Now: time.Now, ReadToken: pusher.ReadTokenFile}
+	deps := pusher.Deps{DB: st.DB, Forge: rf.Forge, Now: time.Now, ReadToken: pusher.ReadTokenFile,
+		Trust: pusherTrust(ctx, dispatch.NewTrust(rf.Forge, cfg.AnswerPermissions))}
 	if o.merge {
 		deps.Merger = mergeClient(repo, env.ForgeURL)
 		return pusher.Merge(ctx, deps, req, o.pr, o.sha)
@@ -301,4 +303,10 @@ func mergeClient(repo repoconfig.Repo, apiURL string) func(token string) pusher.
 		}
 		return c
 	}
+}
+
+// pusherTrust is the trust of the intent review over the chains of the issue: the roles of
+// [dispatch] answer_permissions, as in every other chain reader.
+func pusherTrust(ctx context.Context, t *dispatch.Trust) func(string) (bool, error) {
+	return func(login string) (bool, error) { return t.Trusted(ctx, login) }
 }
