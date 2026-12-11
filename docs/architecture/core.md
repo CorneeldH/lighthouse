@@ -259,6 +259,10 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - close-issue removes a branch of the issue only at `cleanup: yes`: a failed PR lookup removes
   nothing, and a branch without a merged PR or with the session's own cwd stays,
   `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
+- The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, to every remote,
+  `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
+- An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude,
+  `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
 
 ## Where to start reading
 
@@ -277,6 +281,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   satisfies it.
 - A `lighthouse forge` command for what only one forge has (Projects v2, sub-issues, CI reruns):
   that stays `lighthouse forge api` plus the per-forge reference in `pack/core/skills/forge`.
+- A scheduled `security-sweep`: a published result is an attack map, so the skill stays manual.
 
 ## Known pitfalls
 
