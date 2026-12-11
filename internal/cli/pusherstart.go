@@ -40,9 +40,17 @@ func (e tickEnv) startPusher(stateDir string) func(context.Context, dispatch.Pus
 // stdin, stdout or stderr of tick's. It does not wait for the process: a goroutine reaps it, so
 // no zombie stays while tick runs, and a tick that ends first leaves it to init.
 func spawnDetached(_ context.Context, args, env []string) error {
+	_, err := startDetached(args, env)
+	return err
+}
+
+// startDetached is spawnDetached with the reaper in sight: the channel closes once the process
+// has ended and is reaped. Tick drops it; a test waits on it, because on Windows a running child
+// locks the executable it was started from.
+func startDetached(args, env []string) (<-chan struct{}, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("find lighthouse: %w", err)
+		return nil, fmt.Errorf("find lighthouse: %w", err)
 	}
 	// Not CommandContext: the pusher outlives the tick that started it.
 	cmd := exec.Command(exe, args...)
@@ -50,8 +58,12 @@ func spawnDetached(_ context.Context, args, env []string) error {
 	cmd.SysProcAttr = pusherAttr()
 	// Nil Stdin, Stdout and Stderr are /dev/null, never tick's.
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start push-workflows: %w", err)
+		return nil, fmt.Errorf("start push-workflows: %w", err)
 	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+	reaped := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(reaped)
+	}()
+	return reaped, nil
 }
