@@ -136,8 +136,8 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - Every workplace adapter keeps the one contract,
   `internal/workplace/local/contract_test.go:TestContract` and
   `internal/workplace/kennforge/contract_test.go:TestContract`.
-- Only one tick runs at a time, beside a `serve` on the same database,
-  `internal/cli/tick_test.go:TestTickBesideServe`.
+- Only one tick runs at a time, and a tick runs beside a `serve` on the same database,
+  `internal/cli/tick_test.go:TestTickLockBusy` and `internal/cli/tick_test.go:TestTickBesideServe`.
 - A rocket and a Herstel count only from the token's own login,
   `internal/dispatch/gather_test.go:TestRocketOnlyFromTokenLogin`.
 - A start claims before it posts, and a failure before the launch releases the claim as
