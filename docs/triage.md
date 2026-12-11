@@ -166,6 +166,9 @@ Een marker met een vaste stop (een open blokkeerder, een blokkadelabel of een ge
 vervalt zodra de stop is weggevallen; dan is het issue weer kandidaat. Een marker zonder vaste
 stop vervalt nooit vanzelf.
 
+Ook `/lighthouse-start-issue` schrijft met `lighthouse route-mark` zo'n marker (zonder stop) zodra
+het een route uitvoert; triage slaat zo'n issue daarna over (bij een marker van een vertrouwde auteur, zie hierboven).
+
 ## Corrigeren
 
 De ronde laat een correctievenster: de triage-comment staat er, en bij `wait_for_night = true`

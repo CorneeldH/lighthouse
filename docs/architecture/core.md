@@ -39,6 +39,7 @@ packages:
   - internal/pytext
   - internal/repoidentity
   - internal/review
+  - internal/routemark
   - internal/roborev
   - internal/scriptcase
   - internal/secretscan
@@ -127,6 +128,7 @@ paths:
 | [internal/repoidentity](../../internal/repoidentity) | Package repoidentity tells whether a tree is a checkout of this project's repo beyond `--git-common-dir`: the same `origin` host and path, whatever the form (https, ssh, scp), is the same repo. |
 | [internal/review](../../internal/review) | Package review runs one adversarial review round through an external Codex session. |
 | [internal/roborev](../../internal/roborev) | Package roborev is the gate of the local roborev review that `write-pr` runs before `gh pr create`, the port of roborev_gate.py: the size rule, the per-branch state files, the classification of raw review output and the record of decisions. |
+| [internal/routemark](../../internal/routemark) | Package routemark is `lighthouse route-mark`: it records the route start-issue chose as a triage marker comment. |
 | [internal/scriptcase](../../internal/scriptcase) | Package scriptcase replays the `gh` calls of a skill-command fixture (tests/pack/fixtures/scripts/<command>/cases.json). |
 | [internal/secretscan](../../internal/secretscan) | Package secretscan holds the pre-push secret scan of pack/core: the gitleaks pin and what runs around it. |
 | [internal/shellcmd](../../internal/shellcmd) | Package shellcmd starts `<shell> -c <script>` the way Claude Code starts a shell-form hook. |
