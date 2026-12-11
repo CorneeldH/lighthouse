@@ -114,6 +114,57 @@ that pin files of the repo against each other, and the architecture docs you are
 - Every changed path lands in its CI domain, and no Go code reads a path that the go domain
   leaves out, `ci/domains/domains_test.go:TestClassify` and
   `ci/domains/sources_test.go:TestGoSourcesDoNotReadNotGoPaths`.
+- No Go test reads `tests/` or a root `.md` file, also when the path is built in parts,
+  `ci/domains/sources_test.go:TestGoSourcesDoNotReadTestsOrRootMD`. A doc-only change under
+  `docs/architecture/` still starts the go job, because the check runs there (`goDocPrefixes` in
+  `ci/domains/domains.go`).
+- `ci.yml` stays pinned by Go tests: every domain job waits for `changes` and its `if`
+  (`internal/repopins/workflows_test.go:TestCIDomainJobsWaitForChanges`), CI has no paths filter
+  (`TestCINoPathsFilter`), every `go test` keeps the gate flags (`TestEveryCIGoTestHasGateFlags`)
+  and every `uses:` is pinned to a SHA (`TestEveryWorkflowPinsActionsBySHA`).
+- The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK`
+  (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns
+  every nonzero exit into 1, so a workflow cannot tell 1 from 2,
+  `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
+- `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
+  becomes a skip there and every other failure stays red,
+  `tests/pack/python/test_network.py`.
+- The Go tests of `go-test`, `secret-scan` and `go-e2e` run in CI under a hostile `TMPDIR` and
+  `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error that shows only
+  on macOS or Windows turns red on Linux, on the PR that causes it,
+  `internal/repopins/workflows_test.go:TestCIGoTestStepsRunUnderAHostileTmpdir`.
+- Windows and macOS run only the platform-sensitive Go tests, listed in `ci/platform-tests.sh`,
+  without `-race`. A package with a `*_windows.go`, `*_darwin.go` or `*_unix.go` file, or a test
+  file that needs one of those platforms, must be in a list, and a listed test name must exist,
+  `internal/repopins/platformtests_test.go:TestPlatformTestsCoverTaggedPackages` and
+  `TestPlatformTestNamesExist`. `internal/dispatch` and `internal/workplace/local` stay out: no
+  dispatcher tests run on those platforms.
+- A test builds no `PATH` from a literal `/usr/bin` or `/bin`; it uses `stubbin.Prepend`,
+  `Only`, `Alone` or `PathValue`, `internal/stubbin/guard_test.go:TestNoHardcodedUnixPathInTests`.
+- A test never uses a POSIX literal such as `/h/x` as an absolute path: `testpath.Abs` takes its
+  root from the volume of `os.TempDir()`, and `testpath.SetHome` sets both `HOME` and
+  `USERPROFILE`, `internal/testpath/testpath_test.go:TestAbsIsAbsolute` and `TestSetHomeSetsBoth`.
+- An `e2e` test that starts a process uses `cleanEnv()` or `hookEnv(bin)`, which drop every
+  `LIGHTHOUSE_*` variable, `CODEX_HOME` and `XDG_STATE_HOME`; otherwise a controller run or a
+  developer's own state turns the test red on one host and green on another,
+  `e2e/cleanenv_test.go:TestCleanEnvDropsCodexHome`. A hook test runs the command that
+  `init` registers in `.claude/settings.json`, not the script path,
+  `e2e/registrations_test.go:TestHookRegistrations`.
+- A missing tool in CI is never a silent skip: `needTool` in `e2e/hookkit_test.go` fails when
+  `CI` is set and skips only locally (no test yet).
+- Go packages are listed with `GOOS=linux go list -tags e2e`, so the output is the same on every
+  platform and `e2e/` is seen, `internal/architecture/repo_test.go:TestLoadPackagesE2ETag`.
+- A doc is at most 100 lines (system doc) or 300 lines (area doc), and every Go package and skill
+  belongs to exactly one area, `internal/architecture/check_test.go:TestCheckTooLong` and
+  `TestCheckUnitOwnedTwice`.
+- An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
+  missing file or a renamed test is a finding, and `architecture check` never stays silently
+  green (exit 2 when it cannot check),
+  `internal/architecture/prose_test.go:TestCheckTestRefRenamed` and
+  `internal/architecture/repo_test.go:TestLoadGoListFails`.
+- This repo's own `lighthouse.toml` enables the daily report, because a typo in `[report]` stays
+  hidden until `lighthouse report` runs,
+  `internal/repoconfig/repo_own_report_test.go:TestOwnLighthouseTomlEnablesReport`.
 - A fresh repo gets main-commit-gate, and it blocks a commit on main,
   `e2e/e2e_test.go:TestFreshRepoBlocksCommitOnMain`.
 - The CI changelog check exempts only Dependabot's own PR,
@@ -149,9 +200,57 @@ that pin files of the repo against each other, and the architecture docs you are
 - "The diff touches something under `docs/`" as the docs check: a changelog fragment already
   satisfies it. `architecture affected` derives the areas from the diff, and only the agent's own
   judgement is not enough.
+- A warm Go build cache for a shorter CI run: it hardly shortens the total time. Skipping Go jobs
+  for docs-only PRs and running independent jobs in parallel were the cheaper wins.
+- Splitting pytest across jobs with `pytest-split` (a committed `.test_durations` goes stale and
+  needs a dependency) or per directory (`tests/pack/` is the bulk, so the split stays lopsided).
+  The shards are gone; pytest now runs only over `tests/pack/python/`.
+- macOS jobs on every PR: the dispatcher merges only on a green rollup, so every PR waited
+  minutes on macOS, and most red runs were flakes or test assumptions that each started a fix-pr
+  round. macOS is a gate before the release instead (`docs/releasing.md`).
+- A lint rule against a bare `t.TempDir()`: there are 1400+ uses and most compare no paths. The
+  hostile `TMPDIR` is the detector; the fix goes into shared helpers or into quoting.
+- Making a test pass with `t.Skip`, or by resetting `TMPDIR` for that one test: the job then
+  measures nothing. A hostile path that an external tool refuses goes back to its owner as a
+  question.
+- Moving `ci/literal-grep.sh` or the registered hooks into `internal/repopins`: they run a
+  process, so they are black boxes in `e2e/`. `internal/repopins` holds only tests that read files.
+- Running the site tests in Go: a Go test that reads `docs/site/data/config.json` does not run on
+  a PR that touches only `docs/`, which is outside the go domain. The site tests stay
+  `node --test "docs/site/test/*.test.mjs"` (a directory argument fails on Node 22), and the
+  `site` job has no domain condition because the tests also read `pack/` and `internal/`.
+- Sharded Go tests per platform, a Windows summary job, `continue-on-error` and a macOS run on
+  every PR to `main`: replaced by the platform-test lists above.
+- Hand-written area docs with only a check, or docs generated by an LLM in CI: the first drifts
+  in every package list, the second is neither deterministic nor reviewed. The skeleton comes
+  from the code, only the prose is written.
+- Running `architecture check` in the commit-test-gate: a new package may exist before its area
+  is updated, as long as the PR fixes it. The check runs in CI only (job `go`).
+- A coverage requirement for hooks, scripts, workflows and `web/` in the architecture check:
+  they have no fixed place for a description, so they sit in front matter `paths` entries, which
+  are checked for existence only.
+- A separate roadmap document: the milestones in rank order on the forge are the roadmap.
 - Processing all 300+ old specs and plans in #622, or deleting `docs/developer/planning/` without
   processing: the first has no reviewer for the hand-over, the second loses the rejected approaches.
 
 ## Known pitfalls
 
-None recorded yet.
+- A path in shell, JSON or gitconfig is quoted or escaped (`json.Marshal`, separate arguments);
+  the hostile `TMPDIR` found such gaps in production code too. `stubbin.HostileName()` gives one
+  path element that every quoting layer must survive, and it assumes Git-bash first on the
+  Windows `PATH`.
+- Git and the code under test report symlink-resolved paths. A test that compares them uses
+  `testpath.RealTempDir`, because the temp dir can sit under a symlink (`/var` on macOS).
+- `stubbin.Make` writes a stub that runs everywhere (a `.cmd` on Windows); a stub that imitates
+  POSIX behaviour uses `MakeScript` and `RequirePOSIX`. `Prepend` and `Only` use `t.Setenv`, so a
+  parallel test cannot use them, and a `PATH` of only the stub folder breaks `exec.LookPath("git")`,
+  so `Only` keeps the tools named in `keep`.
+- A fixture expectation follows the form the code under test returns (`filepath.Join` is native,
+  `walk.go` is `/`), and a path that goes into JSON passes `fixturesetup.JSONString`,
+  `internal/fixturesetup/fixturesetup_test.go:TestFillRootIsSlashForm`.
+- The install blocks in `docs/site/install.html` contain `&amp;&amp;`; a test that extracts them
+  decodes entities (`decodeEntities` in `docs/site/test/helpers.mjs`).
+- A package with only test files has no `go list` `.Doc`; the package comment is read from the
+  test files (`e2e/`, `internal/repopins`), `internal/architecture/repo_test.go:TestListPackagesTestOnlyDoc`.
+- In the macOS job the e2e and `pack-python` steps carry `if: ${{ !cancelled() }}`, so one red
+  step does not hide the rest, `internal/repopins/workflows_test.go:TestMacOSIsOneJob`.
