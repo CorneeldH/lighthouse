@@ -260,6 +260,23 @@ func TestSpawnDetachedDoesNotWaitAndUsesGivenEnv(t *testing.T) {
 	dir := t.TempDir()
 	out, release := filepath.Join(dir, "env"), filepath.Join(dir, "release")
 	t.Setenv("LH_TEST_SECRET", "must-not-reach-the-child")
+	reaped := startHelperWithin(t, 5*time.Second, out, release)
+	t.Cleanup(func() { releaseAndAwait(t, release, reaped) })
+	var body []byte
+	for i := 0; i < 200 && len(body) == 0; i++ {
+		time.Sleep(50 * time.Millisecond)
+		body, _ = os.ReadFile(out)
+	}
+	if strings.Contains(string(body), "LH_TEST_SECRET") || !strings.Contains(string(body), "LH_SPAWN_HELPER=1") {
+		t.Errorf("child env = %q, want only the given variables", body)
+	}
+}
+
+// startHelperWithin starts TestSpawnHelperProcess through startDetached and fails the test when
+// the start does not return within limit: the child lives until its release, so only a starter
+// that waits for it takes that long.
+func startHelperWithin(t *testing.T, limit time.Duration, out, release string) <-chan struct{} {
+	t.Helper()
 	type started struct {
 		reaped <-chan struct{}
 		err    error
@@ -270,33 +287,30 @@ func TestSpawnDetachedDoesNotWaitAndUsesGivenEnv(t *testing.T) {
 			[]string{"LH_SPAWN_HELPER=1", "LH_SPAWN_OUT=" + out, "LH_SPAWN_RELEASE=" + release})
 		got <- started{reaped, err}
 	}()
-	var s started
 	select {
-	case s = <-got:
-	case <-time.After(5 * time.Second):
+	case s := <-got:
+		if s.err != nil {
+			t.Fatalf("spawnDetached: %v", s.err)
+		}
+		return s.reaped
+	case <-time.After(limit):
 		_ = os.WriteFile(release, nil, 0o600) // free the child, so the starter can return
 		t.Fatal("spawnDetached waited for the child")
+		return nil
 	}
-	if s.err != nil {
-		t.Fatalf("spawnDetached: %v", s.err)
+}
+
+// releaseAndAwait frees the helper child and waits until it is reaped, so it no longer locks the
+// test binary on Windows when go test removes it.
+func releaseAndAwait(t *testing.T, release string, reaped <-chan struct{}) {
+	t.Helper()
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Errorf("release the child: %v", err)
 	}
-	t.Cleanup(func() {
-		if err := os.WriteFile(release, nil, 0o600); err != nil {
-			t.Errorf("release the child: %v", err)
-		}
-		select {
-		case <-s.reaped:
-		case <-time.After(30 * time.Second):
-			t.Errorf("the child did not end after its release")
-		}
-	})
-	var body []byte
-	for i := 0; i < 200 && len(body) == 0; i++ {
-		time.Sleep(50 * time.Millisecond)
-		body, _ = os.ReadFile(out)
-	}
-	if strings.Contains(string(body), "LH_TEST_SECRET") || !strings.Contains(string(body), "LH_SPAWN_HELPER=1") {
-		t.Errorf("child env = %q, want only the given variables", body)
+	select {
+	case <-reaped:
+	case <-time.After(30 * time.Second):
+		t.Errorf("the child did not end after its release")
 	}
 }
 
