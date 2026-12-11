@@ -86,6 +86,24 @@ uses (`lighthouse.toml`, `host.toml`).
 - **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
   repo, its user and its plugins, and reports overlap with what lighthouse installed; the first
   init runs it.
+- **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
+  `.lighthouse/components.toml`, a file unit of the `core` pack. A component set to `off` is not
+  installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
+  runtime side of the stands is in [core](core.md).
+- **Files outside the units.** Init seeds `.github/dependabot.yml` (one block per ecosystem it
+  finds), the labels file (`--labels`) and the direction documents (`--direction`) once, adds the
+  `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
+  answers. Uninstall leaves the seeded files, the host file and the labels on the forge in place
+  and reports them.
+- **Checks after writing.** Init runs the agent audit (first init or `--audit`),
+  `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code.
+- **Security settings.** In a public GitHub repo init adds `lighthouse-dependency-review.yml` and
+  proposes Dependabot alerts, security updates and CodeQL default setup in the same diff, under the
+  same approval. `[security] github` in `lighthouse.toml` lists what a repo wants; an empty list
+  switches it off and init then does not read the forge.
+- **Packs behind the binary.** The tick (not init) opens one rolling issue per repo when the
+  manifest on the default branch is at least a minor behind the binary (`dev` is never behind), on
+  `To do`; the upgrade itself runs through `/lighthouse-upgrade`.
 - **Upgrading a repo.** The `upgrade` skill runs `init --upgrade` in a worktree and commits only
   what it wrote.
 
@@ -96,6 +114,14 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/dependabot_test.go:TestSecondUpgradeNoChanges`.
 - A locally edited unit refuses the upgrade instead of being overwritten,
   `internal/initcmd/initcmd_test.go:TestUpgradeRefusesLocalEdit`.
+- A file that differs from what lighthouse wrote only in `\r\n` counts as untouched, so `--upgrade`
+  rewrites it with LF without `--force`; a lone `\r` still conflicts,
+  `internal/reconcile/reconcile_test.go:TestDecideCRLFOnlyIsUntouched`,
+  `internal/reconcile/reconcile_test.go:TestDecideLoneCRStaysConflict` and
+  `internal/initcmd/initcmd_test.go:TestUpgradeRepairsCRLFHookWithoutForce`.
+- Init only appends to `.gitattributes` (`*.sh eol=lf`, and the hooks directory unless a line
+  already sets `eol=lf` for it) and never removes a rule,
+  `internal/initcmd/gitattributes_test.go:TestEnsureGitattributes`.
 - An upgrade never deletes outside the repository, and keeps project files,
   `internal/initcmd/initcmd_test.go:TestUpgradeNeverDeletesOutsideTheRepo` and
   `internal/initcmd/initcmd_test.go:TestUpgradeCleanupKeepsProjectFiles`.
@@ -103,17 +129,56 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/agentsmd/agentsmd_test.go:TestSetReplacesOnlyInside`.
 - Merging the hook registrations is idempotent,
   `internal/settings/settings_test.go:TestApplyIsIdempotent`.
-- Filling in `lighthouse.toml` keeps everything that was there,
-  `internal/projectconfig/projectconfig_test.go:TestAppendKeepsEverything`.
-- Uninstall after init gives back the repo with its own content,
-  `internal/initcmd/uninstall_test.go:TestUninstallRoundTripWithOwnContent`.
-- A second init keeps an existing `paths.specs` and `paths.plans`, and the ignore rule is written
-  once, `internal/initcmd/gitignore_test.go:TestInitKeepsExistingPathsValues` and
+- Filling in `lighthouse.toml` keeps everything that was there, and a second init keeps an existing
+  `paths.specs` and `paths.plans` and writes the ignore rule once,
+  `internal/projectconfig/projectconfig_test.go:TestAppendKeepsEverything`,
+  `internal/initcmd/gitignore_test.go:TestInitKeepsExistingPathsValues` and
   `internal/initcmd/gitignore_test.go:TestInitIsIdempotent`.
 - Init writes the work paths and the ignore rule on a fresh repo,
   `internal/initcmd/gitignore_test.go:TestInitSetsWorkPathsAndIgnoreRule`.
 - The manifest is written deterministically,
   `internal/manifest/manifest_test.go:TestEncodeIsDeterministic`.
+- Uninstall after init gives back the repo with its own content; it refuses a locally edited
+  unit without `--force` and then writes nothing,
+  `internal/initcmd/uninstall_test.go:TestUninstallRoundTripWithOwnContent` and
+  `internal/initcmd/uninstall_test.go:TestUninstallRefusesLocalEdit`.
+- Uninstall removes `manifest.toml` and `created.toml` last, so a run that fails halfway can be
+  repeated, `internal/initcmd/uninstall_test.go:TestUninstallLastTwoPathsAndResume`.
+- Uninstall undoes only what init recorded in `.lighthouse/created.toml`; without it, it removes
+  the units and reports the rest instead of guessing. The record only grows,
+  `internal/initcmd/uninstall_test.go:TestUninstallWithoutCreatedToml` and
+  `internal/created/created_test.go:TestMergeOnlyGrows`.
+- Init sets GitHub security settings only after a typed `y`, never under `--yes`, and only turns
+  settings on; a failed write is a warning. A private or internal repo gets nothing, and an
+  installed `lighthouse-dependency-review.yml` is removed,
+  `internal/initcmd/security_init_test.go:TestSecurityInitYesWritesFilesButSetsNoSetting`,
+  `internal/initcmd/security_init_test.go:TestSecurityInitOtherFailureGoesOn` and
+  `internal/initcmd/security_init_test.go:TestSecurityInitPrivateRemovesInstalledUnit`.
+- The hook check init runs after writing prints to stderr, so stdout stays `No changes.` when
+  nothing changes; the audit reads only and writes nothing, `internal/initcmd/initcmd_test.go:TestCheckHooksRunsOnNoChanges` and
+  `internal/agentaudit/run_test.go:TestRunWritesNothing`.
+- The word budget of the instruction blocks is a warning: init still writes above the ceiling,
+  `internal/initcmd/budget_test.go:TestBudgetWarnsOverCeilingAndStillWrites`.
+- A repo whose `lighthouse.toml` has no `level` behaves as `strict`, and `--upgrade` does not write
+  the key by itself, `internal/initcmd/levels_test.go:TestInitRepoWithoutLevelActsAsStrict` and
+  `internal/initcmd/levels_test.go:TestUpgradeWithoutLevelDoesNotWriteIt`.
+- A level never changes `permissions.allow`, and `worktree-check` never gets onto the `blocking`
+  list, `internal/initcmd/levels_test.go:TestLevelsNeverChangePermissions` and
+  `internal/initcmd/levels_test.go:TestBlockingNeverGainsWorktreeCheck`.
+- `config.Load` checks only the shape of `level` and `[components]`; an unknown name is an error
+  only in init, so a gate never fails on a name,
+  `internal/config/config_test.go:TestUnknownLevelNameIsNotAnError` and
+  `internal/initcmd/levels_test.go:TestUnknownLevelNamesTheValidOnes`.
+- Files init seeds once (`.github/dependabot.yml`, the labels file, the direction documents) are
+  never overwritten, also not with `--force`,
+  `internal/initcmd/dependabot_test.go:TestUpgradeLeavesExistingDependabot` and
+  `internal/initcmd/direction_test.go:TestUpgradeNeverOverwritesLocalEdits`.
+- Labels on the forge are created only with `--create-labels`, and that flag is the approval,
+  `internal/initcmd/labels_test.go:TestLabelsDefaultSyncUsesLabelsPackage`,
+  `internal/initcmd/labels_test.go:TestCreateLabelsDefaultSyncCreates` and
+  `internal/initcmd/labels_test.go:TestCreateLabelsSkipsUpgradeDiffQuestion`.
+- The `upgrade` skill stops on `refused:` and never forces a conflict,
+  `internal/packcontract/upgrade_test.go:TestUpgradeNeverForcesAConflict`.
 
 ## Where to start reading
 
@@ -129,7 +194,34 @@ uses (`lighthouse.toml`, `host.toml`).
 - Changing the defaults of `paths.specs` and `paths.plans` in the config readers: a repo that
   never upgraded keeps its committed specs working; only `init --upgrade` moves a repo to the work
   directory.
+- Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks
+  fail-closed when the binary is missing and one shell-form registration serves every platform.
+- Uninstall as its own package or as `init --remove`: it is a mode of `internal/initcmd`, so
+  reconcile, the conflict gate and the diff exist once and uninstall refuses what `--upgrade` refuses.
+- Removing what init wrote outside the units by recognising patterns: a pattern would also hit the
+  project's own lines, so init records what it created and uninstall reverts only that.
+- Keeping that record in the manifest: `manifest.Read` rejects unknown keys and a teammate's older
+  binary would block commits, so `.lighthouse/created.toml` is a separate file.
+- CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to pin
+  or bump.
+- Dependabot alerts and the other security settings on a private repo: the local scanner per
+  language pack is the one source there, and dependency review and CodeQL need Advanced Security.
+- Installing every component and reading its stand at runtime: `off` means not installed, while the
+  shell hooks of the language packs only know `off` and `on`.
+- A tick that opens the upgrade PR itself: that would skip the checks of `/lighthouse-upgrade`.
+- An upgrade skill that fetches a tag or installs a binary itself: a binary only comes from
+  `lighthouse self-update`.
 
 ## Known pitfalls
 
-None recorded yet.
+- A binary older than the manifest, or a `dev` build, gives no sensible comparison: the `upgrade`
+  skill stops and the tick stays silent.
+- `init` rewrites `.claude/settings.json` through `orderedjson`, so non-canonical formatting is
+  lost; the round-trip tests compare JSON content, not bytes.
+- A piped `y` (`echo y | lighthouse init`) is a typed answer and sets the GitHub security settings
+  with the admin token of the user; init cannot tell a terminal from a pipe.
+- Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for
+  Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
+  `.gitattributes` rules.
+- On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks`
+  is the check for that (see [core](core.md)).
