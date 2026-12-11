@@ -256,6 +256,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   a new commit, `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
 - code-language-check's model layer judges only layer-1 doubts and only adds findings; a failed chain
   warns instead of blocking, `internal/codelang/report_test.go:TestFailedChainNotice`.
+- close-issue removes a branch of the issue only at `cleanup: yes`: a failed PR lookup removes
+  nothing, and a branch without a merged PR or with the session's own cwd stays,
+  `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
 
 ## Where to start reading
 
@@ -272,6 +275,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   link between work file and records: see [meta](meta.md).
 - "The diff touches something under `docs/`" as the `Docs` check: a changelog fragment already
   satisfies it.
+- A `lighthouse forge` command for what only one forge has (Projects v2, sub-issues, CI reruns):
+  that stays `lighthouse forge api` plus the per-forge reference in `pack/core/skills/forge`.
 
 ## Known pitfalls
 
