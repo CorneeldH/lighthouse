@@ -254,22 +254,22 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/architecture/affected_test.go:TestAffectedEmptyDiffExits2`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root from config,
   `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder`.
-- commit-test-gate tests a branch commit after it lands, on `base..HEAD` only; red asks for a fix in
-  a new commit, `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+- commit-test-gate (unless `on = "pr"`) tests a commit after it lands, from the HEAD recorded before
+  it; red asks for a new fix commit, `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots`
+  and `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
 - code-language-check's model layer judges only layer-1 doubts and only adds findings; a failed chain
   warns instead of blocking, `internal/codelang/report_test.go:TestFailedChainNotice`.
-- close-issue removes a branch of the issue only at `cleanup: yes`: a failed PR lookup removes
-  nothing, and a branch without a merged PR or with the session's own cwd stays,
-  `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
-- The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, to every remote,
-  `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
+- close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR
+  or the session's own cwd gives none, `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
+- The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses`
+  and `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude,
   `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
-- In a `version = "dev"` checkout `run.sh` builds the branch binary into .lighthouse/bin/ detached
-  and never waits (hook timeouts are shorter than a cold build); the previous binary runs meanwhile,
-  `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits`.
-- A binary whose version differs from the manifest still checks and says so once per session,
-  instead of COULD NOT CHECK, `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
+- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs
+  the previous binary meanwhile, `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and
+  `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
+- A binary of another version than the manifest still checks and notes it once per session, not
+  COULD NOT CHECK, `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
 
 ## Where to start reading
 
