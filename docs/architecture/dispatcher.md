@@ -136,6 +136,106 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - Every workplace adapter keeps the one contract,
   `internal/workplace/local/contract_test.go:TestContract` and
   `internal/workplace/kennforge/contract_test.go:TestContract`.
+- Only one tick runs at a time, beside a `serve` on the same database,
+  `internal/cli/tick_test.go:TestTickBesideServe`.
+- A rocket and a Herstel count only from the token's own login,
+  `internal/dispatch/gather_test.go:TestRocketOnlyFromTokenLogin`.
+- A start claims before it posts, and a failure before the launch releases the claim as
+  `start_failed`, `internal/dispatch/apply_test.go:TestApplyClaimLostPostsNothing`.
+- A launch that may have started an agent (a timeout) is never repeated and gets no Returned,
+  `internal/workplace/kennforge/adapter_test.go:TestSpawnTimeoutNeverRespawns`.
+- Starts go by priority band (`P0`, then `P1` or unknown, `P2` last), then weight, then time,
+  `internal/dispatch/decide_order_test.go:TestStartOrderP2LastDespiteWeight`.
+- An unreadable `components.toml` makes a repo not dispatchable, never a silent review knob,
+  `internal/repoconfig/repoconfig_test.go:TestLoadBrokenComponentsSetsControllerErr`.
+- An unmeasured brake reading keeps the brake closed, also for a node with unreadable markers,
+  `internal/dispatch/brake_test.go:TestBrakeClosesNodeWithUnmeasuredMarkers`.
+- A usage resume of a parked run takes no slot and posts nothing, but counts for memory,
+  `internal/dispatch/brake_test.go:TestBrakeParkedResume`.
+- A closing run frees its slot in the same tick only when the next tick would no longer count it,
+  `internal/dispatch/decide_freed_test.go:TestFreesSlot`.
+- A bad location label defers the start instead of falling back to the default profile, and a
+  resume stays on its node, `internal/dispatch/placement_test.go:TestPlacementResumeKeepsNode`.
+- `slots` count per node, and an unreachable node holds back only its own starts,
+  `internal/cli/tick_nodes_test.go:TestTickUnreachableNodeDoesNotBlockOther`.
+- A reading that cannot be measured (`updated_at`, `pgrep`, a 404 the hub cannot confirm) is
+  never "gone" or "stopped",
+  `internal/workplace/kennforge/fleet_test.go:TestRemoteNotFoundUnreachableIsUncertain`.
+- A workplace is never cleaned up under an open run, a foreign session or unpushed work,
+  `internal/workplace/lifecycle_test.go:TestCleanupStaleForeignSessionStays`.
+- The sweep removes a dirty scheduled workspace but never an issue run's,
+  `internal/workplace/sweep_test.go:TestSweepDirtyIssueStaysScheduledGoes`.
+- The local adapter signals only processes of the same user that carry the run's mark,
+  `internal/workplace/local/procs_linux_test.go:TestSignalSkipsOtherMark`.
+- `Remove` never deletes an adopted worktree or the local branch,
+  `internal/workplace/local/remove_test.go:TestRemoveAdoptedLeavesWorktree`.
+- The carrier of a run holds no token, `internal/workplace/carrier_test.go:TestCarrierHasNoToken`.
+- A node route takes the worktree path from its own forge, only as a repo toplevel,
+  `internal/nodeserve/handler_test.go:TestResolveRejectsPathNotToplevel`.
+- The tick measures a node's raw transcript with the same code as for `self`,
+  `internal/workplace/kennforge/mirror_test.go:TestReadTranscriptOnMirrorEqualsSource`.
+- A PR settles a run only when merged or closed after the run started, fixture
+  `pr-merged-before-run` of `internal/dispatch/decide_test.go:TestDecideFixtures`.
+- The return is posted before the stop, and a failed stop keeps the row open without a second
+  post, `internal/dispatch/apply_test.go:TestApplyReturnRunStopFailsKeepsRowOpen`.
+- The next tick finishes a half-written return instead of posting a second one,
+  `internal/dispatch/apply_test.go:TestApplyReturnHalfWrittenFinishes`.
+- A `To do` issue without the tick's own Parked is never picked up,
+  `internal/dispatch/decide_test.go:TestDecideToDoWithoutOwnParkedUntouched`.
+- A `Controller` issue without a next step is returned after three full evaluations,
+  `internal/dispatch/decide_idle_test.go:TestIdleThreeEvaluationsReturn`.
+- A failed repost of a Handoff or Question defers instead of failing the tick,
+  `internal/dispatch/apply_test.go:TestApplyRepostFailureDefers`.
+- A Returned shows only the run's own part of the transcript,
+  `internal/dispatch/decide_returned_test.go:TestReturnedDetailAndLink`.
+- A Returned is investigated at most once, and never one that `apply` posts itself,
+  `internal/dispatch/decide_investigate_test.go:TestInvestigateSkipsReturnsApplyPosts`.
+- An investigation is read-only by measurement before and after, not by promise,
+  `internal/dispatch/decide_investigate_settle_test.go:TestInvestigateSettleNoRunStateIsWrote`.
+- The `restart` field of a hands Question carries a trigger key, never a command,
+  `internal/dispatch/apply_test.go:TestApplyHandsQuestionRestartIsNeverACommand`.
+- A review counts as processed only when a trusted marker names the latest review's SHA,
+  `internal/dispatch/roborev_test.go:TestRoborevStaleMarkerStaysOpen`.
+- A refused merge is noted against its head, and a new head voids the note,
+  `internal/dispatch/decide_merge_test.go:TestMergeReady`.
+- The pusher checks and pushes from its own bare clone without global git config,
+  `internal/pusher/floor_test.go:TestFloorIgnoresWorktreeGitConfig`.
+- A check that cannot run is red, and a failing reviewer is a reject,
+  `internal/pusher/lint_test.go:TestLintMissingBinaryIsRed`.
+- A workflow that can run before the merge always gets the security review,
+  `internal/pusher/policy_test.go:TestClassPreMergeWorkflowDispatch`.
+- The intent review applies only to changed workflows that add no event, action or permission,
+  `internal/pusher/intent_test.go:TestInIntentClassNewFileAndUnparsable`.
+- The answer `push` lifts the review, never a red floor,
+  `internal/pusher/pusher_test.go:TestPermitDoesNotLiftRedFloor`.
+- Any other answer goes to git first, then to a classifier in an empty temp dir,
+  `internal/cli/answer_classifier_test.go:TestClassifyAnswerRunsInEmptyTempDir`.
+- After a manual push the tick starts the pusher once per question, never with a permit,
+  `internal/dispatch/decide_test.go:TestPushedQuestionStartsPusherWithoutPermit`.
+- A Herstel goes only for a real red, never `COULD NOT CHECK`, and at most two rounds,
+  `internal/dispatch/decide_test.go:TestRepairCeiling`.
+- A schedule has at most one open run,
+  `internal/runs/scheduled_test.go:TestTakeScheduledClaimsPerSchedule`.
+- A scheduled run starts only on the tick host, without MCP,
+  `internal/cli/tick_scheduled_test.go:TestTickScheduledSpawnHasToolsAndNoMCP`.
+- A scheduled run lands only through a PR after an all-or-nothing postcheck,
+  `internal/scheduled/postcheck_test.go:TestPostcheckRejectsAPathOutsideAllowed`.
+- A failed scheduled run stays unseen until a human marks it,
+  `internal/runs/scheduled_unseen_test.go:TestUnseenFailedThenDoneStays`.
+- The triage model never overrides a fixed rule,
+  `internal/triage/judgment_test.go:TestValidateGate0FromGo`.
+- A triage judgment reads only a throwaway export of `origin/<default branch>`,
+  `internal/cli/triage_export_test.go:TestExportTree`.
+- Triage rereads an issue before its first write,
+  `internal/cli/triage_test.go:TestTriageRecheckSkips`.
+- The tick rewrites every run view each tick, and `serve` reads only that,
+  `internal/cli/tick_test.go:TestTickRunViewWhenNotDue`.
+- Waiting time has one cause per moment, and time without a source is `unexplained`,
+  `internal/telemetry/timeline_test.go:TestTimelineGapIsUnexplained`.
+- A trajectory gets its experiment arm once, at its first claim,
+  `internal/runs/runs_test.go:TestTakeKeepsTrajectoryAssignment`.
+- The reviewer comparison counts each reviewer by its own severity,
+  `internal/review/compare/tally_test.go:TestTally_CounterfactualUsesOwnSeverity`.
 
 ## Where to start reading
 
@@ -150,7 +250,38 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - The pusher reading the spec and plan from the worktree: the worktree is untrusted input, so the
   issue chain is the source.
 - The comment id or a content hash as the key between work file and run: see [meta](meta.md).
+- The tick inside `serve`: nothing would start without `serve`, and it needs a writing endpoint.
+- A reaction as the dedup key of a trigger: anyone can set one; only the `runs` table dedups.
+- Triage inside the tick or as a kenn-forge run: it would hold `tick.lock` or a slot for minutes.
+- Deny rules or a git worktree as the triage read boundary: a denylist is never complete and a
+  worktree reads as running work; a throwaway export is the boundary.
+- An interactive claude in tmux for the local adapter: it needs a pty, a state hook and a trust
+  edit; a detached `claude -p` is `working` while alive.
+- PR comments in the GraphQL board query: the cost multiplies by every PR of every item.
+- A memory brake on another node: forge reports no memory per node, so `slots` is the rule.
+- The ACP lane or a push channel for a remote run: a failed push looks like silence, and the
+  argument contract would depend on forge.
+- A timer or process per scheduled job: it bypasses the workplace and the brake.
+- Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
+- Freeing a slot only after a successful stop: it couples every start to its closing run.
+- The pusher inline in the tick: a review takes minutes and the token would live in the tick.
+- The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit.
+- A run declaring that a workflow fits the intent: the run would judge its own work.
+- The answer classifier before the git check: `ok` on a pushed SHA would run the pusher for nothing.
+- Stored waiting-time columns per trajectory: a second store of what `runs` already knows.
+- Reading a run's cause back from its stored prompt: the prompt text would become a storage format.
+- A `seen_at` column or notification table for failed scheduled runs: a forgotten close path
+  would fail silently; the unseen list is a query over `runs`.
+- Workspace cleanup inside the pure decide: decide runs only for a due repo.
 
 ## Known pitfalls
 
-None recorded yet.
+- Kenn-forge has no endpoint to stop a session: `Stop` ends the unit with `systemctl --user stop`
+  or `pkill`; without it the runtime limit and the silence rule enforce nothing.
+- A merge refusal that fix-pr cannot repair (a required review) costs exactly one fix-pr run.
+- A failed stop of a closing run lets one tick run one session above `slots`.
+- The pusher floor holds against accidents, not against a lying run: a forged `push` answer or
+  roborev record drops that check, while git checks, policy and linters stay.
+- The `runs` table has no trigger `repair`: apply claims a repair resume as `answer`.
+- The idle count advances per full gather, so the idle backstop takes hours, not minutes.
+- A node that misses `PUT usage` keeps its last pause and alarm until it is reachable again.
