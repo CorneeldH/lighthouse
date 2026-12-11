@@ -252,6 +252,10 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/architecture/affected_test.go:TestAffectedEmptyDiffExits2`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root from config,
   `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder`.
+- commit-test-gate tests a branch commit after it lands, on `base..HEAD` only; red asks for a fix in
+  a new commit, `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+- code-language-check's model layer judges only layer-1 doubts and only adds findings; a failed chain
+  warns instead of blocking, `internal/codelang/report_test.go:TestFailedChainNotice`.
 
 ## Where to start reading
 
@@ -271,4 +275,5 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Known pitfalls
 
-None recorded yet.
+- `memory-gate` is not in `pack/core/hooks/blocking` on purpose: with an older binary it falls away
+  silently instead of blocking every write; `autoMemoryEnabled: false` from `init` comes first.
