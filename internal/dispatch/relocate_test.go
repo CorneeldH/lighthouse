@@ -14,6 +14,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
+// planContent is the content of the posted plan file.
+const planContent = "the plan\n"
+
 func writeEmpty(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -116,33 +119,33 @@ func chainForge(t *testing.T, comments ...map[string]any) (*forgetest.Server, fo
 }
 
 func TestEnsureWorkFileWritesMissingFileLocally(t *testing.T) {
-	_, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, "the plan\n"))
+	_, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, planContent))
 	wt := t.TempDir()
 	got, err := EnsureWorkFile(context.Background(), f, NewTrust(f, defaultAllowed), 7, workHandoff, wt, workPaths)
 	if err != nil {
 		t.Fatalf("EnsureWorkFile: %v", err)
 	}
-	want := &workplace.File{Name: ".lighthouse/work/plans/" + workPlan, Content: []byte("the plan\n")}
+	want := &workplace.File{Name: ".lighthouse/work/plans/" + workPlan, Content: []byte(planContent)}
 	if got == nil || got.Name != want.Name || string(got.Content) != string(want.Content) {
 		t.Errorf("EnsureWorkFile = %+v, want %+v", got, want)
 	}
 	data, err := os.ReadFile(filepath.Join(wt, ".lighthouse", "work", "plans", workPlan))
-	if err != nil || string(data) != "the plan\n" {
+	if err != nil || string(data) != planContent {
 		t.Errorf("work file = %q, %v; want the chain's content", data, err)
 	}
 }
 
 // On a node (no local worktree) nothing is written here: the file goes with the request.
 func TestEnsureWorkFileOnANodeOnlyReturnsTheFile(t *testing.T) {
-	_, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, "the plan\n"))
+	_, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, planContent))
 	got, err := EnsureWorkFile(context.Background(), f, NewTrust(f, defaultAllowed), 7, workHandoff, "", workPaths)
-	if err != nil || got == nil || string(got.Content) != "the plan\n" {
+	if err != nil || got == nil || string(got.Content) != planContent {
 		t.Fatalf("EnsureWorkFile = %+v, %v; want the file with the chain's content", got, err)
 	}
 }
 
 func TestEnsureWorkFileKeepsExisting(t *testing.T) {
-	srv, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, "the plan\n"))
+	srv, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, planContent))
 	wt := t.TempDir()
 	target := filepath.Join(wt, ".lighthouse", "work", "plans", workPlan)
 	writeEmpty(t, target)
@@ -163,10 +166,10 @@ func TestEnsureWorkFileKeepsExisting(t *testing.T) {
 
 func TestEnsureWorkFilePicksChainByFileName(t *testing.T) {
 	_, f := chainForge(t,
-		chainBody(t, "ann", "plan", workPlan, 1, "the plan\n"),
+		chainBody(t, "ann", "plan", workPlan, 1, planContent),
 		chainBody(t, "ann", "plan", "2026-12-09-issue-7-y.md", 3, "a newer plan\n"))
 	got, err := EnsureWorkFile(context.Background(), f, NewTrust(f, defaultAllowed), 7, workHandoff, "", workPaths)
-	if err != nil || got == nil || string(got.Content) != "the plan\n" {
+	if err != nil || got == nil || string(got.Content) != planContent {
 		t.Fatalf("EnsureWorkFile = %+v, %v; want the chain of %s", got, err, workPlan)
 	}
 }

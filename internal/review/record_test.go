@@ -18,14 +18,20 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
+// metaReviewedSHA is the key of the reviewed commit in attempt.json.
+const metaReviewedSHA = "reviewed_sha"
+
+// planKind is the review kind of a plan.
+const planKind = "plan"
+
 // The cases that patch the code itself: the host judgment, a
 // failing rename and the skill directories. Hosts come from a real host.toml here, where
 // pytest patched `recognize`.
 
 func TestRecordSkillDirsAreLighthouse(t *testing.T) {
 	want := map[string]string{
-		"plan": ".claude/skills/lighthouse-review-plan",
-		"spec": ".claude/skills/lighthouse-review-spec",
+		planKind: ".claude/skills/lighthouse-review-plan",
+		"spec":   ".claude/skills/lighthouse-review-spec",
 	}
 	if !reflect.DeepEqual(DefaultSkillDirs, want) {
 		t.Errorf("DefaultSkillDirs = %v, want %v", DefaultSkillDirs, want)
@@ -88,7 +94,7 @@ func TestRecordWriteFailureLeavesOnlyStaging(t *testing.T) {
 	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"findings":[]}`)
 	dataRoot := t.TempDir()
 	record := orderedjson.NewObject()
-	record.Set("kind", "plan")
+	record.Set("kind", planKind)
 	record.Set("chain_key", "chain")
 	record.Set("attempt", "att")
 
@@ -128,7 +134,7 @@ func TestStartReservesAnAttemptWithTheReviewedCommit(t *testing.T) {
 	deps := Deps{Now: func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) }}
 
 	tmp := t.TempDir()
-	attempt, err := Start(docsDir+"plan.md", repo, tmp, "plan", deps)
+	attempt, err := Start(docsDir+"plan.md", repo, tmp, planKind, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,12 +145,12 @@ func TestStartReservesAnAttemptWithTheReviewedCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta["reviewed_sha"] != run("rev-parse", "HEAD") || meta["plan"] != docsDir+"plan.md" || meta["chain_key"] != "plan" {
+	if meta[metaReviewedSHA] != run("rev-parse", "HEAD") || meta["plan"] != docsDir+"plan.md" || meta["chain_key"] != planKind {
 		t.Errorf("attempt.json = %v", meta)
 	}
 
 	writeFile(t, filepath.Join(repo, "docs", "plan.md"), "# changed\n")
-	_, err = Start(docsDir+"plan.md", repo, tmp, "plan", deps)
+	_, err = Start(docsDir+"plan.md", repo, tmp, planKind, deps)
 	var invalid *InvalidError
 	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "commit first") {
 		t.Errorf("Start on an uncommitted plan: error = %v, want an InvalidError with 'commit first'", err)
@@ -178,7 +184,7 @@ func TestBuildRecordTrajectory(t *testing.T) {
 	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"review_markdown":"x","status":"s","findings":[]}`)
 	in := RecordInput{
 		Repo: repo, Outcome: "converged", ReviewMode: "codex", FinalSHA: run("rev-parse", "HEAD"),
-		SkillDir: DefaultSkillDirs["plan"], CodexHome: t.TempDir(),
+		SkillDir: DefaultSkillDirs[planKind], CodexHome: t.TempDir(),
 	}
 
 	rec, err := BuildRecord(attempt, in, deps)
@@ -237,7 +243,7 @@ func TestRecordAssignmentFields(t *testing.T) {
 	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"review_markdown":"x","status":"s","findings":[]}`)
 	base := RecordInput{
 		Repo: repo, Outcome: "converged", ReviewMode: "codex", FinalSHA: run("rev-parse", "HEAD"),
-		SkillDir: DefaultSkillDirs["plan"], CodexHome: t.TempDir(),
+		SkillDir: DefaultSkillDirs[planKind], CodexHome: t.TempDir(),
 	}
 	yes, no := true, false
 	const variant = "variant:plan_review=codex"
@@ -321,7 +327,7 @@ func recordFixture(t *testing.T) (attempt string, in RecordInput, deps Deps) {
 	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"review_markdown":"x","status":"s","findings":[]}`)
 	in = RecordInput{
 		Repo: repo, Outcome: "converged", ReviewMode: "codex", FinalSHA: run("rev-parse", "HEAD"),
-		SkillDir: DefaultSkillDirs["plan"], CodexHome: t.TempDir(),
+		SkillDir: DefaultSkillDirs[planKind], CodexHome: t.TempDir(),
 	}
 	return attempt, in, deps
 }
@@ -480,7 +486,7 @@ func TestStartAcceptsAnAbsoluteDocInsideTheRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta["plan"] != "docs/plan.md" || meta["chain_key"] != "plan" {
+	if meta["plan"] != "docs/plan.md" || meta["chain_key"] != planKind {
 		t.Errorf("attempt.json = %v, want a repo-relative plan", meta)
 	}
 }
@@ -524,8 +530,8 @@ func TestStartIgnoredDocNeedsNoCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta["reviewed_sha"] != head {
-		t.Errorf("reviewed_sha = %v, want HEAD %s", meta["reviewed_sha"], head)
+	if meta[metaReviewedSHA] != head {
+		t.Errorf("reviewed_sha = %v, want HEAD %s", meta[metaReviewedSHA], head)
 	}
 	if meta["plan_sha256_reviewed"] != Sum([]byte("# v1\n")) {
 		t.Errorf("plan_sha256_reviewed = %v", meta["plan_sha256_reviewed"])
@@ -555,7 +561,7 @@ func buildWork(t *testing.T, repo, doc, head string) (attempt string, rec *order
 	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"review_markdown":"x","status":"s","findings":[]}`)
 	writeFile(t, filepath.Join(attempt, "round-1.snapshot.md"), "# v1\n")
 	in := RecordInput{Repo: repo, Outcome: "converged", ReviewMode: "codex", FinalSHA: head,
-		SkillDir: DefaultSkillDirs["plan"], CodexHome: t.TempDir()}
+		SkillDir: DefaultSkillDirs[planKind], CodexHome: t.TempDir()}
 	rec, err = BuildRecord(attempt, in, workDeps)
 	if err != nil {
 		t.Fatal(err)
@@ -582,7 +588,7 @@ func TestFinalSumDiffersWhenTextChangedAfterRound1(t *testing.T) {
 	writeFile(t, filepath.Join(attempt, "round-1.json"), `{"review_markdown":"x","status":"s","findings":[]}`)
 	writeFile(t, filepath.Join(repo, doc), "# v2\n")
 	in := RecordInput{Repo: repo, Outcome: "converged", ReviewMode: "codex", FinalSHA: head,
-		SkillDir: DefaultSkillDirs["plan"], CodexHome: t.TempDir()}
+		SkillDir: DefaultSkillDirs[planKind], CodexHome: t.TempDir()}
 	rec, err := BuildRecord(attempt, in, workDeps)
 	if err != nil {
 		t.Fatal(err)
