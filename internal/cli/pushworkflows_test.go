@@ -252,21 +252,46 @@ func assertPusherResolvesTicksPaths(t *testing.T, env tickEnv, db string, gotArg
 }
 
 // The real starter runs the binary detached with exactly the given environment, no stdin of
-// tick's, and returns without waiting for it.
+// tick's, and returns without waiting for it. The child lives until the test releases it, so a
+// starter that waits cannot return in time; the test then waits until the child is reaped,
+// because on Windows a child that outlives the test locks the test binary and go test fails
+// to remove it (unlinkat: Access is denied).
 func TestSpawnDetachedDoesNotWaitAndUsesGivenEnv(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "env")
+	dir := t.TempDir()
+	out, release := filepath.Join(dir, "env"), filepath.Join(dir, "release")
 	t.Setenv("LH_TEST_SECRET", "must-not-reach-the-child")
-	start := time.Now()
-	err := spawnDetached(context.Background(), []string{"-test.run=TestSpawnHelperProcess", "--", out},
-		[]string{"LH_SPAWN_HELPER=1", "LH_SPAWN_OUT=" + out})
-	if err != nil {
-		t.Fatalf("spawnDetached: %v", err)
+	type started struct {
+		reaped <-chan struct{}
+		err    error
 	}
-	if time.Since(start) > time.Second { // the child lives for 3s
-		t.Errorf("spawnDetached waited for the child")
+	got := make(chan started, 1)
+	go func() {
+		reaped, err := startDetached([]string{"-test.run=TestSpawnHelperProcess", "--", out},
+			[]string{"LH_SPAWN_HELPER=1", "LH_SPAWN_OUT=" + out, "LH_SPAWN_RELEASE=" + release})
+		got <- started{reaped, err}
+	}()
+	var s started
+	select {
+	case s = <-got:
+	case <-time.After(5 * time.Second):
+		_ = os.WriteFile(release, nil, 0o600) // free the child, so the starter can return
+		t.Fatal("spawnDetached waited for the child")
 	}
+	if s.err != nil {
+		t.Fatalf("spawnDetached: %v", s.err)
+	}
+	t.Cleanup(func() {
+		if err := os.WriteFile(release, nil, 0o600); err != nil {
+			t.Errorf("release the child: %v", err)
+		}
+		select {
+		case <-s.reaped:
+		case <-time.After(30 * time.Second):
+			t.Errorf("the child did not end after its release")
+		}
+	})
 	var body []byte
-	for i := 0; i < 100 && len(body) == 0; i++ {
+	for i := 0; i < 200 && len(body) == 0; i++ {
 		time.Sleep(50 * time.Millisecond)
 		body, _ = os.ReadFile(out)
 	}
@@ -275,16 +300,22 @@ func TestSpawnDetachedDoesNotWaitAndUsesGivenEnv(t *testing.T) {
 	}
 }
 
-// TestSpawnHelperProcess is the child of TestSpawnDetachedDoesNotWaitAndUsesGivenEnv.
+// TestSpawnHelperProcess is the child of TestSpawnDetachedDoesNotWaitAndUsesGivenEnv: it writes
+// its environment, then lives until the parent writes the release file (at most 60s, so a parent
+// that died leaves no child behind for long).
 func TestSpawnHelperProcess(t *testing.T) {
-	out := os.Getenv("LH_SPAWN_OUT")
-	if os.Getenv("LH_SPAWN_HELPER") != "1" || out == "" {
+	out, release := os.Getenv("LH_SPAWN_OUT"), os.Getenv("LH_SPAWN_RELEASE")
+	if os.Getenv("LH_SPAWN_HELPER") != "1" || out == "" || release == "" {
 		t.Skip("child of the spawn test")
 	}
 	if err := os.WriteFile(out, []byte(strings.Join(os.Environ(), "\n")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(3 * time.Second)
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(release); err == nil {
+			return
+		}
+	}
 }
 
 // The merge pusher's flags round trip: --merge with --pr and --sha and no worktree; check
