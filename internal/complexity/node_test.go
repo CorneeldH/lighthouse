@@ -129,13 +129,18 @@ func fakeEnv(root string, calls *[]execCall, out []byte, code int) Env {
 // npxFound is a LookPath that finds every tool, so a test does not depend on a real npx on the host.
 func npxFound(name string) (string, error) { return "/usr/bin/" + name, nil }
 
-// TestMeasureNodeNpxMissing fails without the LookPath check for npx in MeasureNode: eslint is
-// then run anyway instead of ending as one unchecked Node root that names npx and PATH.
-func TestMeasureNodeNpxMissing(t *testing.T) {
+// TestMeasureNodeNodeMissing fails without the LookPath check for node in MeasureNode: the runner
+// is then run anyway instead of ending as one unchecked Node root that names node and PATH.
+func TestMeasureNodeNodeMissing(t *testing.T) {
 	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
 	var calls []execCall
 	env := fakeEnv(root, &calls, nil, 0)
-	env.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	env.LookPath = func(name string) (string, error) {
+		if name == "node" {
+			return "", exec.ErrNotFound
+		}
+		return "/usr/bin/" + name, nil
+	}
 	scores, unchecked, err := MeasureNode(".", env)
 	if err != nil {
 		t.Fatal(err)
@@ -143,10 +148,27 @@ func TestMeasureNodeNpxMissing(t *testing.T) {
 	if len(scores) != 0 || len(calls) != 0 {
 		t.Errorf("scores %v, calls %v; want neither", scores, calls)
 	}
-	if len(unchecked) != 1 || unchecked[0].Lang != LangNode ||
-		!strings.Contains(unchecked[0].Reason, "npx") || !strings.Contains(unchecked[0].Reason, "PATH") ||
-		!strings.Contains(unchecked[0].Reason, "root .;") {
-		t.Errorf("unchecked = %+v; want one Node entry naming npx, PATH and the root", unchecked)
+	want := UncheckedError{Lang: LangNode, Reason: "node is not on PATH, needed for the Node root .; install Node.js"}
+	if !reflect.DeepEqual(unchecked, []UncheckedError{want}) {
+		t.Errorf("unchecked = %+v; want exactly %+v", unchecked, want)
+	}
+}
+
+// TestMeasureNodeNpxMissingOnFallback: the fallback run needs npx; without it the root is
+// unchecked for every axis, not only for repeated strings.
+func TestMeasureNodeNpxMissingOnFallback(t *testing.T) {
+	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
+	env := Env{Root: root, Exec: func(string, []string, []string) ([]byte, []byte, int, error) {
+		return nil, []byte("too old"), 3, nil
+	}, LookPath: func(name string) (string, error) {
+		if name == "npx" {
+			return "", exec.ErrNotFound
+		}
+		return "/usr/bin/" + name, nil
+	}}
+	_, unchecked, err := MeasureNode(".", env)
+	if err != nil || len(unchecked) != 1 || unchecked[0].Axis != "" || !strings.Contains(unchecked[0].Reason, "npx is not on PATH") {
+		t.Errorf("err %v, unchecked %+v; want one unchecked root naming npx", err, unchecked)
 	}
 }
 
@@ -196,21 +218,160 @@ func TestMeasureNodeWithoutPinnedPlugin(t *testing.T) {
 	}
 }
 
+// TestMeasureNodeArgv pins the argv of the fallback run, the eslint CLI through npx.
 func TestMeasureNodeArgv(t *testing.T) {
-	root := nodeRoot(t, `{"dependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
 	var calls []execCall
-	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, fixture(t), 1))
-	if err != nil || len(unchecked) != 0 {
-		t.Fatalf("err %v, unchecked %+v", err, unchecked)
+	env := fakeEnv(t.TempDir(), &calls, fixture(t), 1)
+	if _, err := runESLintCLI("/p", true, env); err != nil {
+		t.Fatal(err)
 	}
 	want := []string{"npx", "--no-install", "eslint", "--no-inline-config", "--plugin", "sonarjs",
 		"--rule", "complexity: [error, 10]", "--rule", "sonarjs/cognitive-complexity: [error, 15]",
 		"--format", "json", "."}
-	if len(calls) != 1 || !reflect.DeepEqual(calls[0].argv, want) || calls[0].dir != filepath.Join(root, ".") {
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0].argv, want) || calls[0].dir != "/p" {
 		t.Errorf("calls = %+v", calls)
 	}
+}
+
+// runnerProbe is an Exec that records what the runner run looked like while it ran.
+type runnerProbe struct {
+	t      *testing.T
+	root   string
+	script string
+	files  bool
+}
+
+func (p *runnerProbe) exec(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
+	if dir != p.root {
+		p.t.Errorf("dir = %q, want the Node root %q", dir, p.root)
+	}
+	p.script = argv[1]
+	p.files = true
+	for _, f := range []string{"runner.mjs", "repeated-strings.mjs"} {
+		_, err := os.Stat(filepath.Join(filepath.Dir(p.script), f))
+		p.files = p.files && err == nil
+	}
+	if argv[0] != "node" || !strings.HasSuffix(p.script, "runner.mjs") {
+		p.t.Errorf("argv = %v", argv)
+	}
+	if len(argv) == 3 && argv[2] != "--cognitive" {
+		p.t.Errorf("argv = %v", argv)
+	}
+	return []byte("[]"), nil, 0, nil
+}
+
+// TestMeasureNodeRunnerArgv fails when the runner is not run by node, when --cognitive is given
+// for a sonarjs that is not pinned (or left out when it is), or when the script is gone while it
+// runs or left behind after it.
+func TestMeasureNodeRunnerArgv(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pkg  string
+		args int
+	}{
+		"pinned":   {`{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, 3},
+		"unpinned": {`{"devDependencies":{"eslint-plugin-sonarjs":"^4.2.3"}}`, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := nodeRoot(t, tc.pkg, true)
+			probe := &runnerProbe{t: t, root: root}
+			env := Env{Root: root, LookPath: npxFound, Exec: func(dir string, argv []string, e []string) ([]byte, []byte, int, error) {
+				if len(argv) != tc.args {
+					t.Errorf("argv = %v, want %d elements", argv, tc.args)
+				}
+				return probe.exec(dir, argv, e)
+			}}
+			if _, _, err := MeasureNode(".", env); err != nil {
+				t.Fatal(err)
+			}
+			if !probe.files {
+				t.Error("the runner and the rule did not exist during the run")
+			}
+			if _, err := os.Stat(probe.script); err == nil {
+				t.Error("the runner script was not cleaned up")
+			}
+		})
+	}
+}
+
+// TestParseESLintRepeatedStrings fails when the message of the rule is not read into one Score
+// per value, or when a message that does not follow the pattern reads as a zero.
+func TestParseESLintRepeatedStrings(t *testing.T) {
+	data := []byte(`[{"filePath":"/r/a.ts","messages":[` +
+		`{"ruleId":"lighthouse/repeated-strings","message":"\"open\" occurs 5 times","line":4},` +
+		`{"ruleId":"lighthouse/repeated-strings","message":"something else","line":9}]}]`)
+	scores, unchecked, err := parseESLint("/r", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Score{{Lang: LangNode, File: "a.ts", Line: 4, Func: `"open"`, Axis: RepeatedStrings, Score: 5}}
+	if !reflect.DeepEqual(scores, want) {
+		t.Errorf("scores = %+v, want %+v", scores, want)
+	}
+	if len(unchecked) != 1 || unchecked[0].Axis != RepeatedStrings || unchecked[0].Lang != LangNode ||
+		!strings.Contains(unchecked[0].Reason, "a.ts:9") {
+		t.Errorf("unchecked = %+v; want one for repeated strings naming a.ts:9", unchecked)
+	}
+}
+
+// TestMeasureNodeRunnerTooOldFallsBack fails when exit 3 is not followed by the CLI run, or when
+// the stderr line is lost as the reason of the unmeasurable axis.
+func TestMeasureNodeRunnerTooOldFallsBack(t *testing.T) {
+	root := nodeRoot(t, `{"dependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
+	var calls []execCall
+	env := Env{Root: root, LookPath: npxFound, Exec: func(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
+		calls = append(calls, execCall{dir, argv})
+		if len(calls) == 1 {
+			return nil, []byte("eslint 8.2.0 is too old; needs 8.57\nmore"), 3, nil
+		}
+		return fixture(t), nil, 1, nil
+	}}
+	scores, unchecked, err := MeasureNode(".", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[1].argv[0] != "npx" || !strings.HasSuffix(calls[1].argv[len(calls[1].argv)-1], ".") {
+		t.Fatalf("calls = %+v; want the runner, then the CLI", calls)
+	}
 	if len(scores) == 0 {
-		t.Error("no scores")
+		t.Error("the fallback run gave no scores")
+	}
+	want := UncheckedError{Lang: LangNode, Axis: RepeatedStrings, Reason: "eslint 8.2.0 is too old; needs 8.57"}
+	if !reflect.DeepEqual(unchecked, []UncheckedError{want}) {
+		t.Errorf("unchecked = %+v, want %+v", unchecked, want)
+	}
+}
+
+// TestTooOldReasonDefault fails when a runner that exits 3 without a stderr line leaves an
+// empty reason on the unmeasurable axis.
+func TestTooOldReasonDefault(t *testing.T) {
+	if got := tooOldReason([]byte("\n")); got != "eslint is too old for the lighthouse runner" {
+		t.Errorf("reason = %q", got)
+	}
+	if got := tooOldReason([]byte("eslint 8.2.0 too old\nmore")); got != "eslint 8.2.0 too old" {
+		t.Errorf("reason = %q", got)
+	}
+}
+
+// TestMeasureNodeRunnerFailureIsUnchecked fails when a runner that exits 2, or prints JSON that
+// does not read, leaves scores or a partial result instead of one unchecked root.
+func TestMeasureNodeRunnerFailureIsUnchecked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		out  string
+		code int
+	}{"exit 2": {"", 2}, "bad json": {"not json", 0}} {
+		t.Run(name, func(t *testing.T) {
+			root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
+			env := Env{Root: root, LookPath: npxFound, Exec: func(string, []string, []string) ([]byte, []byte, int, error) {
+				return []byte(tc.out), []byte("boom\nmore"), tc.code, nil
+			}}
+			scores, unchecked, err := MeasureNode(".", env)
+			if err != nil || len(scores) != 0 {
+				t.Fatalf("err %v, scores %+v", err, scores)
+			}
+			if len(unchecked) != 1 || unchecked[0].Axis != "" || !strings.Contains(unchecked[0].Reason, "boom") {
+				t.Errorf("unchecked = %+v; want one unchecked root with the stderr line", unchecked)
+			}
+		})
 	}
 }
 

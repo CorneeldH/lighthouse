@@ -4,6 +4,9 @@
 boven de **harde grens** is rood. Het **aantal** functies boven de lage drempel mag niet stijgen. Dat
 aantal heet de teller.
 
+Naast de twee complexiteitstellers is er een derde as, `repeated_strings`: het aantal
+herhaalde string-literals. Ook die mag niet stijgen (zie [Herhaalde strings](#herhaalde-strings)).
+
 ```
 lighthouse complexity check|show|tighten|roots [--lang go|node]... [--require-tight]
 ```
@@ -39,6 +42,9 @@ met de [baseline](#de-baseline). Zo mag bestaande schuld blijven staan, maar gro
 `<ID>` is `hard-cyclomatic`, `hard-cognitive` of `counter-rise`. `check` toont hoogstens 20 harde
 bevindingen, en daarna `… and N more`.
 
+Bij een stijging van `repeated_strings` volgt op de `counter-rise`-regel de plekkenlijst: per bestand
+de waarden met minstens drie voorkomens en hun aantal, hoogstens 20 regels.
+
 Bij `counter-rise` wijst `<bestand>:<regel>` naar de sleutel in `complexity-baseline.toml`. De
 functienaam is dan `<taal>.<sleutel>`, bijvoorbeeld `go.cognitive_over_15`. Is het aantal lager
 dan de baseline, dan volgt een hint: `go.cognitive_over_15 dropped from 5 to 3: run lighthouse
@@ -62,12 +68,16 @@ go cyclomatic_over_10 = 4 (baseline 6)
 go cognitive_over_15 = 2 (baseline 2)
 ```
 
-Een as die niet te meten is, heet `<taal> <sleutel> not measurable`.
+Een as die niet te meten is, heet `<taal> <sleutel> not measurable`. `show` toont ook
+`<taal> repeated_strings = <n> (baseline <m>)`, en `<taal> repeated_strings = <n> (no baseline)` zolang
+de sleutel in de baseline ontbreekt.
 
 ### `tighten`
 
 `tighten` verlaagt de baseline naar de gemeten aantallen. Het verhoogt nooit. Per verlaagde waarde
-print het `go.cognitive_over_15 lowered from 5 to 3`. Staat een teller boven de baseline, dan is het
+print het `go.cognitive_over_15 lowered from 5 to 3`. Een ontbrekende `repeated_strings` schrijft
+`tighten` wel, met de gemeten waarde (`go.repeated_strings set to 412`); zie
+[de overgang](#de-overgang-voor-een-bestaande-baseline). Staat een teller boven de baseline, dan is het
 resultaat rood en schrijft `tighten` niets. Is een actieve taal niet volledig meetbaar, dan blijft
 het bestand zoals het is.
 
@@ -100,7 +110,7 @@ kapotte baseline: de harde grens hangt niet van de baseline af, dus een functie 
 ## De baseline
 
 De baseline is `complexity-baseline.toml` in de root van de repo. Per actieve taal staat er één
-sectie, met precies twee sleutels:
+sectie, met drie sleutels, waarvan `repeated_strings` optioneel is:
 
 ```toml
 # Maintained by "lighthouse complexity tighten": values may only go down.
@@ -109,21 +119,111 @@ sectie, met precies twee sleutels:
 [go]
 cyclomatic_over_10 = 0
 cognitive_over_15 = 0
+repeated_strings = 0
 
 [node]
 cyclomatic_over_10 = 0
 cognitive_over_15 = 0
+repeated_strings = 0
 ```
 
 De lader is strikt en faalt dicht. Een onbekende sectie (`[golang]`), een onbekende sleutel, een
-ontbrekende sleutel, een waarde die geen geheel getal is en een negatief getal geven exit `3` bij
+ontbrekende sleutel (behalve `repeated_strings`, zie hieronder), een waarde die geen geheel getal is en een negatief getal geven exit `3` bij
 `check`, `show` en `tighten`, met de naam van de sleutel. Alleen `tighten --init` vervangt zo'n
 bestand. Een typo als `cognitive_over15` wordt dus nooit stil genegeerd.
+
+### De overgang voor een bestaande baseline
+
+`repeated_strings` is optioneel. Een baseline van vóór deze as heeft de sleutel niet, en dat is geen
+fout en geen rood: `check` en `show` zeggen
+`no baseline for <taal>.repeated_strings: run lighthouse init --upgrade, then lighthouse complexity tighten`,
+en meten de andere assen gewoon door. Doe dan in deze volgorde:
+
+1. `lighthouse init --upgrade`. In een repo die al bij is, zegt dat `No changes.`
+2. `lighthouse complexity tighten`. Dat schrijft de sleutel met de gemeten waarde.
+
+De volgorde telt. De Stop-hook draait de `lighthouse` op het PATH, CI de versie uit
+`.lighthouse/manifest.toml`. Schrijft een nieuwer binary de sleutel terwijl de manifest nog een
+oudere versie noemt, dan weigert de CI de baseline (`unknown key`).
 
 Je verlaagt de baseline met `lighthouse complexity tighten`. Een waarde met de hand verhogen is
 mogelijk, maar het staat in de diff van de PR en dus in de review. In CI dwingt
 `lighthouse complexity check --require-tight` af dat de PR die de teller verlaagde, ook de baseline
 verlaagt.
+
+## Herhaalde strings
+
+De as `repeated_strings` telt voor Go en Node hoe vaak een string-literal terugkomt op een plek waar
+een tikfout niemand opvalt. Het is dezelfde regel als de duplicatie-as van Python, vertaald per taal.
+Alleen een literal op een van de posities hieronder telt. **Per bestand** telt lighthouse de
+voorkomens per waarde; elke waarde met minstens 3 voorkomens draagt al haar voorkomens bij. De
+teller is de som over alle gemeten bestanden.
+
+De waarde telt, niet de spelling: in Go zijn `"open"` en `` `open` `` dezelfde literal; in JS en TS
+`'open'`, `"open"` en `` `open` `` (zonder expressies) ook.
+
+| Taal | Positie | Voorbeeld |
+|---|---|---|
+| Go | operand van `==` of `!=` | `status == "pending"` |
+| Go | sleutel in een composite literal (een map) | `map[string]int{"open": 1}` |
+| Go | index | `row["status"]` |
+| Go | `case` van een expressie-`switch` | `case "pending":` |
+| JS/TS | operand van `===`, `!==`, `==`, `!=` | `status === "pending"` |
+| JS/TS | linker operand van `in` | `"status" in row` |
+| JS/TS | string-sleutel in een object, ook een berekende (`{["a"]: 1}`) | `{ "open": 1 }` |
+| JS/TS | berekende property | `row["status"]` |
+| JS/TS | `case` van een `switch` | `case "pending":` |
+
+Wat niet telt, in beide talen: de lege string `""`; alles buiten de posities hierboven (argumenten
+van aanroepen, toewijzingen, returns, struct tags, imports, logberichten); een identifier-sleutel
+(`{ open: 1 }`) en een gewone property (`row.status`), omdat dat namen zijn die de compiler of de
+bundler controleert; en in TypeScript alles in een type (`type S = "open" | "closed"`).
+Python telt ook een string in een tuple of lijst achter `in`; Go heeft geen `in` en het
+JS-equivalent is een aanroep, dus die telt hier niet.
+
+Een `//nolint` of `eslint-disable` verandert de teller niet. Ook testcode telt; gegenereerde Go-code
+niet.
+
+### Node en Expo
+
+De meting is een eigen ESLint-regel, `lighthouse/repeated-strings`, die in het binary zit. Lighthouse
+schrijft een klein runner-script naar een tijdelijke map en draait het met `node` in de Node-root.
+Het script laadt `eslint` uit de `node_modules` van die root, zet de regel erbij met
+`allowInlineConfig: false` en leest de uitkomst. Dezelfde run meet ook `complexity` en
+`sonarjs/cognitive-complexity`, zodat er één eslint-run per root is. De config van de adopter
+(parser, ignores) blijft gelden. De runner werkt met flat config (`eslint.config.js`) en met
+eslintrc (`.eslintrc.*`).
+
+Een Node-root meet de runner alleen met **eslint 8.57 of nieuwer**, en voor de cognitieve as
+`eslint-plugin-sonarjs`, getest met 3.0.4 en 4.2.3. Onder eslint 8 laden sommige 3.0.x-versies van de
+plugin niet (3.0.5 en 3.0.7 falen met `typescript_1.default.SyntaxKind` undefined); pin dan een
+versie die laadt, zoals 3.0.4.
+
+Is eslint ouder dan 8.57, dan meet de runner niet. Lighthouse valt terug op de eslint-CLI: de
+complexiteit blijft gemeten, maar `repeated_strings` is `COULD NOT CHECK`, met de gevonden versie en
+de vereiste in de reden. Dat heeft gevolgen, ook als de baseline de sleutel nog niet heeft: `check`
+geeft exit `3` voor elke as die niet meet, dus de workflow `lighthouse-node-complexity` is rood, de
+Stop-hook meldt `COULD NOT CHECK` en `tighten` weigert te schrijven. De oplossing is eslint
+bijwerken naar 8.57 of nieuwer, bijvoorbeeld door een verouderde Expo SDK bij te werken.
+
+Faalt de runner op een andere manier (exit `2`) of geeft hij onleesbare JSON, dan is de hele
+Node-root `COULD NOT CHECK`, voor alle assen. Alleen een onleesbare `lighthouse/repeated-strings`-melding
+maakt alleen die as onmeetbaar. Nooit een stil nul.
+
+Expo telt als Node: `lighthouse complexity` meet `expo` als `node`. Een repo met Expo krijgt het
+pack `node` ook voorgesteld, en daarmee de Stop-hook en de workflow. Kiest een adopter het pack
+`node` af, dan meet `lighthouse complexity check` Expo nog wel, maar draait er geen hook.
+
+### Gereedschap, licentie en pin per pack
+
+| Pack | Gereedschap | Licentie en pin | Reden |
+|---|---|---|---|
+| `go` | `go/ast` uit de stdlib, in het binary | geen dependency, geen toets nodig | `goconst` telt elke string, is met `//nolint` te onderdrukken en leeft in een `.golangci.yml` die lighthouse niet levert |
+| `node` | eigen eslint-regel, in het binary | onder de licentie van lighthouse; eslint is een devDependency van de adopter (MIT) en draait als los proces; geen nieuwe pin, de regel reist met het binary dat de manifest pint | `sonarjs/no-duplicate-string` heeft andere semantiek (minimaal 10 tekens, niet positie-gebonden) |
+| `expo` | als `node` | als `node` | Expo meet als `node`; geen eigen as |
+
+Een coverage-ratel bestaat in geen van deze packs, dus er is geen coverage-uitsluiting die een
+schuldissue vraagt.
 
 ## Waarom `//nolint` en ignore-directives niet werken
 
@@ -133,7 +233,8 @@ zou de grens ongemerkt verbergen. Daarom meet `lighthouse complexity` buiten gol
 - **Go.** `lighthouse complexity` parst met `go/parser` zonder `parser.ParseComments`. `//nolint`,
   `//gocyclo:ignore` en `//gocognit:ignore` zijn dan niet eens zichtbaar. Een functie met zo'n
   regel erboven telt gewoon mee.
-- **Node.** De meting draait eslint met `--no-inline-config`. Een `eslint-disable` heeft geen effect.
+- **Node.** De meting draait eslint zonder inline config (`--no-inline-config`, in de runner
+  `allowInlineConfig: false`). Een `eslint-disable` heeft geen effect.
   Een ignore in de eslint-config, zoals `globalIgnores(['src/api/**'])` voor gegenereerde code, blijft
   wel gelden. Die staat zichtbaar in de repo en in de review.
 
@@ -149,21 +250,26 @@ Wat wel telt:
 ## Node: eslint en de plugin
 
 De cyclomatische as meet de eslint-regel `complexity`. De cognitieve as meet
-`sonarjs/cognitive-complexity` uit `eslint-plugin-sonarjs`. De meting draait per Node-root:
+`sonarjs/cognitive-complexity` uit `eslint-plugin-sonarjs`. De meting draait per Node-root met
+`node <tijdelijke map>/runner.mjs`: het runner-script uit het binary, dat eslint uit de
+`node_modules` van de root laadt, `allowInlineConfig: false` zet en de twee regels plus
+`lighthouse/repeated-strings` draait (zie [Herhaalde strings](#herhaalde-strings)). Alleen voor een
+eslint ouder dan 8.57 valt lighthouse terug op:
 
 ```
 npx --no-install eslint --no-inline-config --plugin sonarjs --rule 'complexity: [error, 10]' --rule 'sonarjs/cognitive-complexity: [error, 15]' --format json .
 ```
 
-De config van de adopter blijft gelden, dus zijn parser (TypeScript, JSX) en zijn ignores ook. Het
-commando leest alleen de twee genoemde regels uit de JSON.
+De config van de adopter blijft gelden, dus zijn parser (TypeScript, JSX) en zijn ignores ook. De
+meting leest alleen de genoemde regels uit de JSON.
 
 Een Node-root die niet te meten is, geeft nooit een stil groen:
 
 - Geen `node_modules/eslint`: `COULD NOT CHECK`, met de hint `npm ci`.
-- `npx` niet op PATH: `COULD NOT CHECK`, met de reden `npx is not on PATH, needed for the Node
+- `node` niet op PATH: `COULD NOT CHECK`, met de reden `node is not on PATH, needed for the Node
   root <root>; install Node.js`, en exit `3`. Die reden verschijnt zodra `node_modules/eslint`
-  bestaat: de controle op eslint draait eerst. Dus ook geen stil groen.
+  bestaat: de controle op eslint draait eerst. Alleen in de terugval (eslint < 8.57) is `npx` nodig,
+  met dezelfde reden voor `npx`.
 - Een bestand dat eslint niet kan parseren (een fatale melding): `COULD NOT CHECK`, exit `3`. Elk
   zo'n bestand krijgt een eigen regel op stderr, `<bestand>:<regel>: eslint could not check this
   file: <melding van eslint>`.

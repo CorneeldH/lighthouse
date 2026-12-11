@@ -17,6 +17,9 @@ type Axis string
 const (
 	Cyclomatic Axis = "cyclomatic"
 	Cognitive  Axis = "cognitive"
+	// RepeatedStrings counts the string values repeated three or more times in one file. Its
+	// Score is the number of occurrences; it has no hard limit.
+	RepeatedStrings Axis = "repeated-strings"
 )
 
 // Hard limits and counter thresholds. Equal to a limit is green; only strictly above counts.
