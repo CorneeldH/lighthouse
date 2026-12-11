@@ -17,6 +17,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
+// testWorkspace is the id of the workspace of the fixture.
+const testWorkspace = "ws-1"
+
 // followBranch differs from the git_head_ref the fake forge reports: follow takes the tick's branch.
 const followBranch = "issue-2-follow"
 
@@ -80,9 +83,9 @@ func TestFollowSwitchesBranchWithoutOwnWork(t *testing.T) {
 	bare, seed := origin(t)
 	ws := clone(t, bare)
 	want := git(t, seed, "rev-parse", "HEAD")
-	f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: ws}, nodeToken)
 
-	rec := follow(f, "ws-1", false)
+	rec := follow(f, testWorkspace, false)
 	if rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 2xx: %s", rec.Code, rec.Body.String())
 	}
@@ -100,9 +103,9 @@ func TestFollowOwnWorkIs409WithFields(t *testing.T) {
 	commitFile(t, ws, "own1.txt")
 	head := commitFile(t, ws, "own2.txt")
 	writeFile(t, ws, "untracked.txt", "x\n")
-	f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: ws}, nodeToken)
 
-	rec := follow(f, "ws-1", false)
+	rec := follow(f, testWorkspace, false)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409: %s", rec.Code, rec.Body.String())
 	}
@@ -113,7 +116,7 @@ func TestFollowOwnWorkIs409WithFields(t *testing.T) {
 	if got.Code != "own_work" || got.Commits != 2 || !got.Dirty {
 		t.Errorf("own work = %+v, want code own_work, 2 commits, dirty", got)
 	}
-	if got.Workspace.ID != "ws-1" || got.Workspace.Branch != followBranch {
+	if got.Workspace.ID != testWorkspace || got.Workspace.Branch != followBranch {
 		t.Errorf("workspace = %+v, want ws-1 on %s", got.Workspace, followBranch)
 	}
 	if now := git(t, ws, "rev-parse", "HEAD"); now != head {
@@ -127,9 +130,9 @@ func TestFollowFastForwardsFoundWorkspace(t *testing.T) {
 	git(t, ws, "checkout", "-q", followBranch)
 	want := commitFile(t, seed, "c.txt")
 	git(t, seed, "push", "-q", "origin", followBranch)
-	f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: ws}, nodeToken)
 
-	rec := follow(f, "ws-1", false)
+	rec := follow(f, testWorkspace, false)
 	if rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 2xx: %s", rec.Code, rec.Body.String())
 	}
@@ -139,7 +142,7 @@ func TestFollowFastForwardsFoundWorkspace(t *testing.T) {
 }
 
 func TestFollowUnsafeBranchIs400BeforeAnyCall(t *testing.T) {
-	f := newFixture(t, map[string]string{"ws-1": "/nowhere"}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: "/nowhere"}, nodeToken)
 	for _, branch := range []string{"", "-x", "--upload-pack=evil", "a b", "a..b", "a\x00b"} {
 		rec := send(f.h, http.MethodPost, nodeapi.Prefix+"/workspaces/ws-1/follow", nodeapi.FollowRequest{Branch: branch})
 		if rec.Code != http.StatusBadRequest {
@@ -186,8 +189,8 @@ func TestGitReportsDirtyAndUnpushed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ws := clone(t, bare)
 			c.setup(t, ws)
-			f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
-			got := gitState(t, f, "ws-1", "")
+			f := newFixture(t, map[string]string{testWorkspace: ws}, nodeToken)
+			got := gitState(t, f, testWorkspace, "")
 			got.Modified, got.Added, got.Deleted, got.Untracked, got.LastCommit, got.Measured = 0, 0, 0, 0, "", false
 			if got != c.want {
 				t.Errorf("git = %+v, want %+v", got, c.want)
@@ -200,8 +203,8 @@ func TestGitRouteReturnsStand(t *testing.T) {
 	bare, _ := origin(t)
 	ws := clone(t, bare)
 	writeFile(t, ws, "new.txt", "x\n")
-	f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
-	got := gitState(t, f, "ws-1", "")
+	f := newFixture(t, map[string]string{testWorkspace: ws}, nodeToken)
+	got := gitState(t, f, testWorkspace, "")
 	if !got.Measured || got.Untracked != 1 || got.Modified != 0 || got.LastCommit == "" {
 		t.Errorf("git = %+v, want measured with one untracked file and a last commit", got)
 	}
@@ -212,7 +215,7 @@ func TestGitMergedHeadExemptsUnpushed(t *testing.T) {
 	ws := clone(t, bare)
 	mainHead := git(t, ws, "rev-parse", "HEAD")
 	own := commitFile(t, ws, "own.txt")
-	f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: ws}, nodeToken)
 	cases := []struct {
 		name, mergedHead string
 		wantUnpushed     bool
@@ -223,7 +226,7 @@ func TestGitMergedHeadExemptsUnpushed(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := gitState(t, f, "ws-1", c.mergedHead)
+			got := gitState(t, f, testWorkspace, c.mergedHead)
 			if got.Unpushed != c.wantUnpushed {
 				t.Errorf("unpushed = %v, want %v", got.Unpushed, c.wantUnpushed)
 			}
@@ -239,7 +242,7 @@ func TestGitMergedHeadExemptsUnpushed(t *testing.T) {
 }
 
 func TestGitMergedHeadMustBe40Hex(t *testing.T) {
-	f := newFixture(t, map[string]string{"ws-1": "/nowhere"}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: "/nowhere"}, nodeToken)
 	for _, head := range []string{
 		"abc",
 		strings.Repeat("A", 40),
@@ -271,9 +274,9 @@ func TestRelocateFindsPathInNodeWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(repo, "plans"), "p.md", "plan\n")
-	f := newFixture(t, map[string]string{"ws-1": repo}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: repo}, nodeToken)
 
-	rec := relocate(f, "ws-1", "/lighthouse-x /home/elsewhere/checkout/plans/p.md")
+	rec := relocate(f, testWorkspace, "/lighthouse-x /home/elsewhere/checkout/plans/p.md")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -292,9 +295,9 @@ func TestRelocateFindsPathInNodeWorktree(t *testing.T) {
 
 func TestRelocateErrorIs4xxWithDetail(t *testing.T) {
 	repo := gitRepo(t)
-	f := newFixture(t, map[string]string{"ws-1": repo}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: repo}, nodeToken)
 
-	rec := relocate(f, "ws-1", "/lighthouse-x /home/elsewhere/checkout/plans/missing.md")
+	rec := relocate(f, testWorkspace, "/lighthouse-x /home/elsewhere/checkout/plans/missing.md")
 	if rec.Code < 400 || rec.Code >= 500 {
 		t.Fatalf("status = %d, want 4xx: %s", rec.Code, rec.Body.String())
 	}
@@ -319,7 +322,7 @@ func relocateWithFile(f fixture, name string) *httptest.ResponseRecorder {
 func TestNodeRelocateWritesFileBeforeRelocate(t *testing.T) {
 	testpath.SkipOnWindowsPOSIXAbs(t)
 	repo := gitRepo(t)
-	f := newFixture(t, map[string]string{"ws-1": repo}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: repo}, nodeToken)
 	rec := relocateWithFile(f, nodeWorkFile)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -349,7 +352,7 @@ func TestNodeRelocateKeepsExistingWorkFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, dir, "p.md", "mine\n")
-	f := newFixture(t, map[string]string{"ws-1": repo}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: repo}, nodeToken)
 	if rec := relocateWithFile(f, nodeWorkFile); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -361,7 +364,7 @@ func TestNodeRelocateKeepsExistingWorkFile(t *testing.T) {
 // A work file whose name leaves the worktree is refused and writes nothing.
 func TestNodeRelocateRefusesWorkFileOutsideWorktree(t *testing.T) {
 	repo := gitRepo(t)
-	f := newFixture(t, map[string]string{"ws-1": repo}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: repo}, nodeToken)
 	rec := relocateWithFile(f, "../escape.md")
 	if rec.Code < 400 || rec.Code >= 500 {
 		t.Fatalf("status = %d, want 4xx: %s", rec.Code, rec.Body.String())
@@ -377,7 +380,7 @@ func TestNodeRelocateRefusesWorkFileOutsideWorktree(t *testing.T) {
 func TestSessionsMirrorsForgeAgentSessions(t *testing.T) {
 	// The body has the shape kenn-forge's /agent-sessions answers, as kennforge.Adapter.Sessions
 	// reads it: runtime_session_key, state (null allowed), session_id, updated_at.
-	ff := &fakeForge{sessions: map[string]string{"ws-1": `{"sessions":[
+	ff := &fakeForge{sessions: map[string]string{testWorkspace: `{"sessions":[
 		{"runtime_session_key":"a","state":"working","session_id":"s1","updated_at":"2026-10-31T10:00:00Z"},
 		{"runtime_session_key":"b","state":null,"session_id":"s2","updated_at":"garbage"},
 		{"state":"idle","session_id":"s3"}]}`}}
@@ -414,7 +417,7 @@ func TestSessionsMirrorsForgeAgentSessions(t *testing.T) {
 }
 
 func TestSessionsForgeDownIsNotGone(t *testing.T) {
-	ff := &fakeForge{sessions: map[string]string{"ws-1": `{"sessions":[]}`}}
+	ff := &fakeForge{sessions: map[string]string{testWorkspace: `{"sessions":[]}`}}
 	f := newForgeFixture(t, ff, nodeToken)
 	ff.fail.Store(true)
 
@@ -434,9 +437,9 @@ func TestFollowCreatedSwitchesWhereFoundWouldNot(t *testing.T) {
 	ws := clone(t, bare)
 	commitFile(t, ws, "own.txt")
 	want := git(t, seed, "rev-parse", "HEAD")
-	f := newFixture(t, map[string]string{"ws-1": ws}, nodeToken)
+	f := newFixture(t, map[string]string{testWorkspace: ws}, nodeToken)
 
-	rec := follow(f, "ws-1", true)
+	rec := follow(f, testWorkspace, true)
 	if rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 2xx: %s", rec.Code, rec.Body.String())
 	}

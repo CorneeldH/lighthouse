@@ -13,6 +13,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
+// commentBody is the key of a comment body in the forge JSON.
+const commentBody = "body"
+
 // chainComment is one comment of a chain: version v of file with the given content, split in
 // parts of at most limit characters, all by author. A part listed in drop is left out.
 func chainComment(t *testing.T, author, kind, file string, v int, content string, limit int, drop ...int) []map[string]any {
@@ -29,7 +32,7 @@ func chainComment(t *testing.T, author, kind, file string, v int, content string
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, map[string]any{"body": body, "user": map[string]any{"login": author}})
+		out = append(out, map[string]any{commentBody: body, "user": map[string]any{"login": author}})
 	}
 	return out
 }
@@ -103,7 +106,7 @@ func TestChainsJoinsPartsAndHashes(t *testing.T) {
 
 func TestChainsRejectsHashMismatch(t *testing.T) {
 	bad := chainComment(t, "owner", "spec", "specs/s.md", 2, "# two\n", 60000)
-	bad[0]["body"] = strings.Replace(bad[0]["body"].(string), "# two", "# TWO", 1)
+	bad[0][commentBody] = strings.Replace(bad[0][commentBody].(string), "# two", "# TWO", 1)
 	f := forgeWith(t, chainComment(t, "owner", "spec", "specs/s.md", 1, "# one\n", 60000), bad)
 	got, _, err := Chains(context.Background(), f, 1, "spec", trustOnly("owner"))
 	if err != nil || len(got) != 1 || got[0].Version != 1 {

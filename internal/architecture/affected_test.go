@@ -10,6 +10,9 @@ import (
 	"testing"
 )
 
+// fixtureFile is the one file of the fixture repos.
+const fixtureFile = "f.txt"
+
 const affectedAreaBody = "# X\n" // area docs here are only parsed, never checked
 
 // affectedRoot is a repo with area core (skill write-pr, path hooks/, path notes.d/ with
@@ -125,7 +128,7 @@ func writeFile(t *testing.T, root, rel, content string) {
 
 // Classification: git-fixture. Fails when HEAD equal to the merge-base stops being ErrEmptyDiff.
 func TestAffectedEmptyDiffExits2(t *testing.T) {
-	root := fixtureRepo(t, map[string]string{"f.txt": "1\n"})
+	root := fixtureRepo(t, map[string]string{fixtureFile: "1\n"})
 	commitAll(t, root, "base")
 	runGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
 	if _, err := ChangedFiles(root, "main", ""); !errors.Is(err, ErrEmptyDiff) {
@@ -136,7 +139,7 @@ func TestAffectedEmptyDiffExits2(t *testing.T) {
 // Classification: git-fixture. Fails when --commit stops using that commit instead of the
 // merge-base diff, or the merge-base diff stops excluding what origin/<default> already has.
 func TestAffectedCommitFlagUsesThatCommit(t *testing.T) {
-	root := fixtureRepo(t, map[string]string{"f.txt": "1\n"})
+	root := fixtureRepo(t, map[string]string{fixtureFile: "1\n"})
 	commitAll(t, root, "base")
 	runGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
 	writeFile(t, root, "one.txt", "1\n")
@@ -193,7 +196,7 @@ func TestChangedFilesListsBothSidesOfAMove(t *testing.T) {
 // Classification: git-fixture. Fails when a commit value that starts with '-' reaches git as an
 // option: `--output=<file>` would make diff-tree create the file.
 func TestChangedFilesRefusesOptionAsCommit(t *testing.T) {
-	root := fixtureRepo(t, map[string]string{"f.txt": "1\n"})
+	root := fixtureRepo(t, map[string]string{fixtureFile: "1\n"})
 	commitAll(t, root, "base")
 	target := filepath.Join(t.TempDir(), "out")
 	if got, err := ChangedFiles(root, "main", "--output="+target); err == nil {
