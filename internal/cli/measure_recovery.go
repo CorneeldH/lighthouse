@@ -50,8 +50,8 @@ func newMeasureRecoveryCommand(env measureRecoveryEnv) *cobra.Command {
 		Short: "Measure the recovery after merge of the PRs of a repo and store it",
 		Long: "Measure, for every PR that merged in the last N days and for every open measurement\n" +
 			"outside that span, which fixes, reverts, bug issues and reopenings (of the issue of the PR,\n" +
-			"closed by that PR) followed it within 7 days, and\n" +
-			"store the result in lighthouse.db. The repo and its default branch come from the\n" +
+			"closed by that PR) followed it within 7 days, and store\n" +
+			"the result in lighthouse.db. The repo and its default branch come from the\n" +
 			"lighthouse.toml in --repo-dir; the clone there is fetched first and measured as\n" +
 			"origin/<default branch>. A measurement that is closed (recovered or none) is not touched\n" +
 			"again. After that, per trajectory that still lacks a route, an area or the size of a PR, or\n" +

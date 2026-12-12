@@ -118,8 +118,8 @@ func TestMeasureWritesReopenItem(t *testing.T) {
 	if n := r.Count(`SELECT count(*) FROM recovery_items WHERE kind='reopen'`); n != 1 {
 		t.Errorf("reopen rows = %d, want 1: a manual close and reopen is no recovery", n)
 	}
-	if s := r.Text(`SELECT status FROM recoveries WHERE pr=7`); s != "recovered" {
-		t.Errorf("status of #7 = %q, want recovered", s)
+	if n := r.Count(`SELECT count(*) FROM recovery_items WHERE kind='reopen' AND recovery_id=(SELECT id FROM recoveries WHERE pr=8)`); n != 0 {
+		t.Errorf("reopen rows of #8 = %d, want 0", n)
 	}
 }
 

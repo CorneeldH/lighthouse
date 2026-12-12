@@ -48,8 +48,8 @@ type skip struct {
 }
 
 // Measure measures, for every PR of repo that merged in the last days and for every open
-// measurement outside that span, which fixes, reverts and bug issues followed it, and records the
-// result in db. The clone in repo.Dir is fetched first and measured as origin/<default branch>.
+// measurement outside that span, which fixes, reverts, bug issues and reopenings followed it, and
+// records the result in db. The clone in repo.Dir is fetched first and measured as origin/<default branch>.
 // A closed measurement (recovered or none) is not touched again. After that, per trajectory that
 // still lacks a route, an area or the size of a PR, or has a PR in that span, the route, area
 // and code lines are recorded. Out gets one line per measured or skipped PR and one
