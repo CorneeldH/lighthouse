@@ -53,6 +53,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Serving.** `internal/server` builds the handler (`server.go`): the API endpoints, the host
   and same-origin checks (`host.go`, `origin.go`), and the SPA (`spa.go`) that `internal/web`
   embeds, or a placeholder when the app is not built.
+- **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
+  the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
+  seconds, closes the database and exits 0, also when the deadline cut connections short.
 - **Forge blocks.** `internal/overview` builds the lists of open questions and returned issues
   and `internal/priorities` the prioritisation view, ordered by the weight of
   `internal/prioweight`. `refresher.go` in `internal/server` rebuilds them on an interval and
@@ -98,6 +101,43 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/store/migrate_test.go:TestSchemaTooNew`.
 - The binary serves a placeholder when the SPA is not built,
   `internal/web/web_test.go:TestChoosePlaceholder`.
+- Only one `serve` holds a database, also on another `--addr`; `tick` and `run` open it shared,
+  without the lock, `internal/store/store_test.go:TestOpenTwiceIsLocked`,
+  `internal/store/store_test.go:TestOpenSharedTakesNoLock` and
+  `e2e/serve_test.go:TestServeSecondInstanceRefused`.
+- Every connection of the pool has WAL, `busy_timeout` and foreign keys, also for a database path
+  with a space, `internal/store/store_test.go:TestOpenSetsPragmas`.
+- Migration numbers run from 0001 without a gap or a duplicate, or the runner refuses to start,
+  `internal/store/migrate_test.go:TestMigrationNumbering`.
+- A path under `/api/` that does not exist is a 404, never `index.html`; any other unknown path is
+  `index.html`, and a path with `..` never leaves the embedded folder,
+  `internal/server/server_test.go:TestRoutes` and `internal/server/server_test.go:TestSPAEscapes`.
+- The questions and the returned list come from one forge build; a request makes no forge call,
+  `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
+- No repo or token is a 503, a forge that fails is a 502, and neither carries a list,
+  `internal/server/forge_test.go:TestEndpointNotConfigured` and
+  `internal/server/forge_test.go:TestEndpointForgeDown`.
+- One failed issue read fails the whole build: never a list of 49 out of 50,
+  `internal/overview/overview_test.go:TestBuildFailsWhole` and
+  `internal/overview/overview_test.go:TestBuildAllFailsWhole`.
+- A refresher times its interval from the start of a build, retries a failed build sooner, and a
+  request before the first build waits for it,
+  `internal/server/refresher_test.go:TestRefresherRunMeasuresIntervalFromBuildStart`,
+  `internal/server/refresher_test.go:TestRefresherRunRetriesSoonerAfterFailure` and
+  `internal/server/refresher_test.go:TestRefresherOverviewWaitsForFirstBuild`.
+- A `--forge-url` override applies to GitHub repos only; a GitLab repo gets its own host and its
+  own token, `internal/cli/forges_test.go:TestOpenerOverrideOnlyForGitHub`.
+- A served repo without a token or with a duplicate slug is skipped with one line; the others keep
+  serving, `internal/cli/serve_test.go:TestServeSkipsRepoWithoutToken` and
+  `internal/repoconfig/repoconfig_test.go:TestLoadAllRefusesDuplicateSlug`.
+- The GitLab token fallback (`glab`, then `git credential fill`) opens no prompt, gets only the
+  host as input, and shares one 5 s deadline over both,
+  `internal/forge/credential_test.go:TestGitLabCredentialTokenInputAndEnv` and
+  `internal/forge/credential_test.go:TestGitLabCredentialTokenSharesOneDeadline`.
+- The page shows a window that is not measurable without a percentage, and a measured 0 as `0%`,
+  `web/src/components/UsageWindow.test.tsx`.
+- A failed refresh keeps the old items and adds the error; the page never shows an empty pane for a
+  failure, `web/src/components/lists.test.tsx`.
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
 - Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
 
@@ -111,7 +151,23 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 
 - A second database or Postgres next to SQLite (direction doc, N1).
 - Authentication: the tailnet is the access boundary, never `tailscale funnel` (N2).
+- Serve reading the questions and returned issues from `tick_state`, written by the tick: the tick
+  reads comments only when its precheck says due, so it would need a full build per tick, a
+  migration and its own freshness mark, and serve without a tick would show nothing (N3).
+- A combined endpoint with a TTL cache that refreshes on a request: the first reload after the
+  TTL takes a live build again (N4).
+- Pausing the refresher while nobody looks: the first reload after that costs a live build again (N5).
+- The CLI as a subprocess of `serve`, or `serve` as the base the CLI calls: a process per request
+  that shares no cache, and a CLI that needs a running server (N6).
+- A built frontend in git, or a `go build` that needs Node: hashed bundles in every diff and a
+  second drift check, and a fresh worktree must build without `npm` (N7).
 
 ## Known pitfalls
 
-None recorded yet.
+- `emptyOutDir` of the Vite build removes the tracked `internal/web/dist/.gitkeep`; `web/public/.gitkeep`
+  puts it back. Without it `go:embed` fails on an empty folder (`all:dist`), and `git status`
+  is dirty after a build.
+- A GitHub issue list contains pull requests; `internal/forge/github.go` skips them, so a PR with a
+  question header is no question.
+- The e2e fixture builds serve's environment itself: a `GH_TOKEN` in the CI process would turn the
+  503 scenario into a working forge (`web/e2e/fixtures.ts`).
