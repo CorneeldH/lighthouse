@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 23 {
-		t.Errorf("user_version = %d, want 23", v2)
+	if v2 != 24 {
+		t.Errorf("user_version = %d, want 24", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1399,5 +1399,57 @@ func TestMigration0019KeepsRows(t *testing.T) {
 	var idx int
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'review_runs_trajectory'`).Scan(&idx); err != nil || idx != 1 {
 		t.Errorf("index review_runs_trajectory count = %d, %v", idx, err)
+	}
+}
+
+// 0024 widens the kind CHECK of recovery_items with reopen; existing rows keep their recovery_id.
+func TestMigration0024RecoveryReopen(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	names, err := fs.Glob(migrationFS, "00*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upTo23 []string
+	for _, n := range names {
+		if n < "0024" {
+			upTo23 = append(upTo23, n)
+		}
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, upTo23...)); err != nil {
+		t.Fatalf("migrate to 23: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 1, 't0')`); err != nil {
+		t.Fatalf("insert trajectory: %v", err)
+	}
+	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 5, "open")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(recoveryItemSQL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'reopen', 'x', 't0')`); err == nil {
+		t.Fatal("version 23 accepted kind reopen")
+	}
+	all := append(append([]string{}, upTo23...), "0024_recovery_reopen.sql")
+	if err := migrate(ctx, db, embeddedUpTo(t, all...)); err != nil {
+		t.Fatalf("migrate to 24: %v", err)
+	}
+	if v := userVersion(t, db); v != 24 {
+		t.Errorf("user_version = %d, want 24", v)
+	}
+	var rid int
+	var kind string
+	if err := db.QueryRow(`SELECT recovery_id, kind FROM recovery_items WHERE ref = 'abc'`).Scan(&rid, &kind); err != nil || rid != 1 || kind != "fix" {
+		t.Errorf("kept row = %d, %q, %v; want 1, fix", rid, kind, err)
+	}
+	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'reopen', 'x', 't0')`); err != nil {
+		t.Errorf("kind reopen rejected: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'reopen', 'x', 't0')`); err == nil {
+		t.Error("duplicate (recovery_id, kind, ref) accepted")
+	}
+	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'other', 'y', 't0')`); err == nil {
+		t.Error("kind other accepted")
 	}
 }
