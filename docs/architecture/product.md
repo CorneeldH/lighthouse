@@ -84,11 +84,23 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   which prints the areas a diff touches and exits 1 while one has no doc change.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
-  after verifying the checksum, and never downgrades.
+  after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
+  the channel in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`, `dev` the
+  release list (drafts skipped) and takes the highest semver, prereleases included.
 - **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see
   `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
-- **The website.** `docs/site/` is a static site without a build step; `tools/servedir` serves
-  it locally, and the node tests in `docs/site/test` keep its data in step with the code.
+- **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework
+  or external library), published as it is by `pages.yml`. The maps (loop, session, system,
+  reference, config, repo) are drawn by one component, `docs/site/map.js`, from hand-written JSON
+  in `docs/site/data/`. The node tests (`node --test "docs/site/test/*.test.mjs"`) compare that
+  JSON with `pack/`, `hooks.json`, `config.py`, `build.yml` and
+  `internal/initcmd/testdata/places.golden`, so a map cannot go stale silently; run them after
+  touching `docs/site/`. `tools/servedir` serves it locally.
+- **The install page.** `docs/site/install.html` leads with a block per platform that downloads
+  the binary and `SHA256SUMS` from `releases/latest/download/`, verifies the checksum and only
+  then moves the binary to `~/.local/bin`. `docs/site/platform.js` (pure functions) picks the
+  visitor's platform; `docs/site/download.js` opens that block and fills the release label from
+  the GitHub API.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
   label, with headings from `.lighthouse/headings.toml` in any language variant.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
@@ -115,6 +127,67 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A command that fails exits with its own code, not a generic one,
   `internal/cli/root_test.go:TestExecuteExitError`.
+- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub
+  token to the API only (never to the asset and checksum downloads) and replaces the target of a
+  symlink, not the link,
+  `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
+  `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
+  `internal/selfupdate/selfupdate_test.go:TestRunSendsTokenToAPIOnlyNotToDownloads` and
+  `internal/selfupdate/selfupdate_test.go:TestRunReplacesSymlinkTarget`.
+- Only a workflow makes a tag, and only the train decides when: `release.yml` has no `push` or
+  `schedule` trigger, so a release comes from a merged release PR on a `release/vX.Y` branch,
+  `internal/repopins/releasetrain_test.go:TestReleaseHasNoPushOrScheduleTrigger`.
+- The release logic always comes from `main`, also for what happens on a release branch,
+  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`.
+- A milestone release is refused when something was merged after the soak,
+  `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
+- A fragment an earlier release shipped is never released again, whatever the merge order; the
+  source is git, not `CHANGELOG.md`,
+  `ci/changelog/released_test.go:TestReleasedFragmentIsNotRereleased`.
+- The tag carries the built UI (`internal/web/dist`), built in a read-only job: no job that holds
+  a write token runs `npm`, and a retry never rebuilds,
+  `internal/repopins/release_test.go:TestWritingJobsRunNoNPM` and
+  `internal/repopins/release_test.go:TestReleaseRetryDoesNotRebuild`; publishing needs the
+  `go-install` job, `internal/repopins/release_test.go:TestPublishNeedsGoInstall`.
+- `contents: write` sits only in the jobs that tag or publish, and no workflow interpolates an
+  expression in a `run:` script,
+  `internal/repopins/release_test.go:TestWritePermissionOnlyWhereNeeded` and
+  `internal/repopins/release_test.go:TestNoInputsInRunScripts`.
+- A manual `prerelease.yml` run makes `-test.N` tags only, so it never touches the dev and rc
+  numbering, `internal/repopins/release_test.go:TestPrereleaseManualRunMakesTestTagsOnly`.
+- The binary lives in `~/.local/bin` in every unit and guide, and the upgrade unit names that
+  directory where it runs, `internal/repopins/binarydir_test.go:TestUpgradeUnitWritesWhereItRuns`.
+- The agent install guide (`docs/site/agents/install.md`) is held to the code: every `--flag`
+  exists in `init`, and the failure messages and `No changes.` are the ones `init` prints,
+  `internal/repopins/docs_test.go:TestAgentGuideInitFlagsExist` and
+  `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
+- One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
+  `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
+- The install blocks check the checksum before the binary is moved or run, chain every step with
+  `&&` and pipe nothing to a shell,
+  `docs/site/test/download.test.mjs` (test "checksum comes before the binary is used"); the page works
+  without JS, `docs/site/test/download.test.mjs` (test "install page works without JS").
+- The release assets the site links are exactly the assets `build.yml` builds, plus `SHA256SUMS`,
+  `docs/site/test/download.test.mjs` (test "site assets are the built assets").
+- Site JS writes data only through `textContent` and attributes, never HTML,
+  `docs/site/test/pages.test.mjs` (test "component never writes html from data").
+- Every local `.js` and `.css` reference carries the `?v=<hash>` of the site, so an old cache
+  never mixes a new page with an old module,
+  `docs/site/test/assets.test.mjs` (test "every local asset carries the site version").
+- Every place `init` writes is one row on the repo map (except `CLAUDE.md`), and each row's
+  adds/edits matches `places.golden`: a new `init` target without a row fails the site test,
+  `internal/initcmd/places_test.go:TestPlacesGolden` and
+  `docs/site/test/repo.test.mjs` (test "the map matches the places init writes").
+- Every key of `config.py` is on the config map, and no controller or dispatch option is,
+  `docs/site/test/config.test.mjs` (test "every key is on the map").
+- `direction check` stays silent when none of `paths.strategy`, `paths.tenets` and `paths.areas`
+  is set; one key set opts the repo in and the unset ones are errors naming the key. It reuses
+  `labels.ParseTaxonomy`, with no second parser for the area table,
+  `internal/direction/direction_test.go:TestCheckSkipsRepoWithoutDirectionKeys` and
+  `internal/direction/direction_test.go:TestCheckStillFailsOnPartialKeys`. It checks form only,
+  never whether the content is wise.
+- A PR that only edits a direction document still runs the Go checks, because those documents are
+  Go domain input, `ci/domains/domains_test.go:TestClassify`.
 
 ## Where to start reading
 
@@ -129,7 +202,62 @@ check of the direction documents of a repo, and the CLA gate on contributions.
 - Signing or notarising, Homebrew and Scoop (N2).
 - `architecture affected` asking for a change "under `docs/`" instead of deriving the areas from
   the diff, or leaving the judgement to the agent: see [meta](meta.md).
+- `curl … | sh`, an `install.sh` on the site, or running anything before the checksum is
+  checked: a script has to be verified before it runs, which in practice becomes `curl | sh`.
+- A bare binary download as the main install route: it arrives without exec bit and without
+  checksum check, and macOS quarantines it because it is not signed (N2). The copyable command is
+  the main route.
+- Baking the release version into the site at deploy time: more moving parts, and a missed
+  trigger leaves an old version on the page. The page links `releases/latest/download/` and reads
+  the label from the API at view time.
+- A site generator (MkDocs and the like) or any build step for the site: a new toolchain for a
+  bit of navigation.
+- Relative links from the site into the repo: they die as soon as only `docs/site/` is served.
+  Links out of the site are absolute GitHub URLs.
+- On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend
+  version of the repo map were rejected as unclear. The repo map is a plain tree with a switch,
+  and it describes, it does not steer `init`.
+- Releasing on every merge plus a weekly cron: users got half milestones. A release is made per
+  marked milestone (`Release: ja` in its description) after a seven day soak on the dev channel,
+  and takes all of `main`, which has run on dev; a cherry-picked subset never did. A critical fix
+  ships alone as a patch through a cherry-pick PR to the release branch.
+- A release candidate that becomes a release by itself after quiet days (quiet is not good), or a
+  manual dispatch with a refusal (it can be forgotten): the merge of the release PR is the
+  maintainer's judgement.
+- Release notes written by a model in CI: it needs an API key in a public repo and gives
+  different notes per run. Notes come from changelog fragments.
+- The built UI in PRs or on `main`: parallel UI PRs would conflict on hashed file names, and
+  `main`'s tracked `dist` would lag behind `web/`. Only the tag commit carries `dist`, so `@main`
+  serves the placeholder.
+- Building the UI in the job that tags and pushes, or tagging by hand: npm install scripts would
+  run next to a write token, and a local build can differ from the build check. A failed `web`
+  check on a pushed tag is fixed by a new patch release, never by moving the tag.
+- A generated agent install guide: the questions and recommendations stay handwork. The guide is
+  written by hand and tests pin its facts to the source.
+- `--yes` for the `init` diff in the agent guide: after the diff `init` also asks
+  `Write ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes
+  a single `y`.
+- A roadmap or "near goal" section in the direction documents: that is status; the milestones in
+  their ranking are the roadmap, and direction documents carry direction only. Direction is not
+  put in always-loaded context (`AGENTS.md`) either: it costs tokens for no gain.
 
 ## Known pitfalls
 
-None recorded yet.
+- A browser rarely tells Apple silicon from Intel. `choosePlatform` defaults a Mac to
+  `darwin-arm64` with an "Intel Mac?" note, and only `userAgentData.architecture == "x86"`
+  switches. Android and iPhone must pick no tab: Android user agents contain "Linux", and a bare
+  `win` matches "Darwin" (`docs/site/test/download.test.mjs`).
+- `~/.local/bin` is often not on `PATH` on a fresh machine until a new login, so the last install
+  step calls the binary by its full path.
+- Editing any `docs/site/*.js` or `*.css` without `node docs/site/test/version.mjs` turns the
+  asset-version test red.
+- `places.golden` is built from a real `init` run with a stubbed `Lookup` that answers every key;
+  without it no workflow is installed and the golden silently drops that place.
+- In the repo map `--force` is all-or-nothing: one edited unit makes the whole `init --upgrade`
+  refuse. The chip marks rows that can cause the refusal, not rows that are protected.
+- A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly
+  the tag, with the output outside the tree.
+- `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version
+  compare`.
+- Dogfood copies (`.claude/skills/…`) are not readers of a config key: readers on the config map
+  live under `pack/`, `internal/` or `cmd/`.
