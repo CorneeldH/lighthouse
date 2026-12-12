@@ -444,20 +444,25 @@ empty for them.
 `lighthouse measure-recovery --repo-dir <pad> [--days N] [--db <pad>]` meet per gemergde PR of het
 werk na de merge hersteld moest worden, en schrijft dat in `recoveries` (een rij per PR, uniek op
 traject en PR: `merged_at`, `window_end`, `status`, `fixpr_rounds`) en `recovery_items` (een rij per
-herstel: `kind` `fix`, `revert` of `bug_issue`, met `ref` en `at`). De opdracht draait niet vanzelf;
+herstel: `kind` `fix`, `revert`, `bug_issue` of `reopen`, met `ref` en `at`). De opdracht draait niet vanzelf;
 start haar met de hand, vanuit een eigen cron, of als geplande job `measure-recovery` (zie
 [tick.md](tick.md#job-measure-recovery)). `--days` is standaard 14, `--db` standaard de
 `lighthouse.db` van de statusmap. Repo en default branch komen uit de `lighthouse.toml` in
 `--repo-dir`; de opdracht haalt eerst `origin/<default branch>` op (mislukt dat, dan is het exit 1 en
 wordt niets geschreven) en meet op die ref.
 
-- **Herstel** is een van drie dingen binnen het venster `(merged_at, merged_at + 7 dagen]`: een
+- **Herstel** is een van vier dingen binnen het venster `(merged_at, merged_at + 7 dagen]`: een
   commit op de default branch waarvan het onderwerp met `fix:` of `fix(` begint en die minstens een
   bestand raakt dat ook de merge-commit raakte (`fix`), zo'n commit met `Revert "`, `revert:` of
   `revert(` (`revert`), of een issue met het label `bug` dat `#<pr>` in titel of body noemt en
   binnen het venster is aangemaakt (`bug_issue`). De merge-commit is de commit met `(#<pr>)` aan
   het eind van het onderwerp (squash-merge); een PR zonder zo'n commit wordt overgeslagen
   (`no_merge_commit`).
+  Het vierde is een heropening (`reopen`): een issue dat de PR met `Closes` sloot en dat binnen
+  hetzelfde venster heropend wordt, bijvoorbeeld door ingang C van `lighthouse-close-issue`. Een
+  heropening buiten het venster, of van een issue dat de PR alleen met `Refs` noemt, telt niet.
+  Alleen het issue van de branch (`issue-<n>-…`) wordt gecontroleerd, niet elk ander issue dat de
+  PR met `Closes` sluit.
 - **Status.** Zolang het venster loopt is de status `open`, ook als er al herstel is. Daarna is hij
   `recovered` (minstens een item) of `none`. Een rij die `recovered` of `none` is blijft zo; een
   `open`-rij wordt bij elke run vervangen, ook buiten `--days`, zodat hij sluit zodra zijn venster
