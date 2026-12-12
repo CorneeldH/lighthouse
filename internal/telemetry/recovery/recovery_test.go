@@ -101,6 +101,28 @@ func TestMeasureFetchesMeasuresAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestMeasureWritesReopenItem(t *testing.T) {
+	r := newRig(t)
+	r.Fake.Merged = []forge.PRSummary{
+		{Number: 7, MergedAt: recoverytest.Merge7}, {Number: 8, MergedAt: recoverytest.Merge8},
+	}
+	r.Fake.Heads = []forge.PullHead{{Number: 7, HeadRef: "issue-3-eerste"}, {Number: 8, HeadRef: "issue-4-tweede"}}
+	r.Fake.ReopenList = map[int][]forge.Reopen{
+		3: {{At: recoverytest.Merge7.Add(2 * time.Hour), Closer: 7}},
+		4: {{At: recoverytest.Merge8.Add(2 * time.Hour), Closer: 0}}, // closed by hand, reopened
+	}
+	r.mustMeasure(t, 14)
+	if n := r.Count(`SELECT count(*) FROM recovery_items WHERE kind='reopen' AND ref='3'`); n != 1 {
+		t.Errorf("reopen rows for issue 3 = %d, want 1", n)
+	}
+	if n := r.Count(`SELECT count(*) FROM recovery_items WHERE kind='reopen'`); n != 1 {
+		t.Errorf("reopen rows = %d, want 1: a manual close and reopen is no recovery", n)
+	}
+	if s := r.Text(`SELECT status FROM recoveries WHERE pr=7`); s != "recovered" {
+		t.Errorf("status of #7 = %q, want recovered", s)
+	}
+}
+
 func TestMeasureBugIssueCounts(t *testing.T) {
 	r := newRig(t)
 	r.Fake.Issues = []forge.Issue{{Number: 30, Title: "stuk door #7", Labels: []string{"bug"}, CreatedAt: recoverytest.Merge7.Add(48 * time.Hour)}}

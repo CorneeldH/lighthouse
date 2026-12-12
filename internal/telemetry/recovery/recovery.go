@@ -29,6 +29,7 @@ type Forge interface {
 	SearchIssues(ctx context.Context, text string) ([]forge.Issue, error)
 	Issue(ctx context.Context, number int) (forge.Issue, error)
 	Comments(ctx context.Context, number int) ([]protocol.Comment, error)
+	Reopens(ctx context.Context, number int) ([]forge.Reopen, error)
 }
 
 var issueHeadRe = regexp.MustCompile(`^issue-(\d+)(-|$)`)
@@ -84,7 +85,7 @@ func Measure(ctx context.Context, db *sql.DB, f Forge, repo repoconfig.Repo, day
 	var recs []telemetry.RecoveryRecord
 	if len(jobs) > 0 {
 		since := slices.MinFunc(jobs, func(a, b job) int { return a.mergedAt.Compare(b.mergedAt) }).mergedAt
-		src := telemetry.GitSource{Dir: dir, Branch: "origin/" + repo.DefaultBranch, Issues: telemetry.ForgeIssues(f, since)}
+		src := telemetry.GitSource{Dir: dir, Branch: "origin/" + repo.DefaultBranch, Issues: telemetry.ForgeIssues(f, since), ReopenList: telemetry.ForgeReopens(f)}
 		for _, j := range jobs {
 			rec, err := telemetry.MeasureRecovery(ctx, src, j.pr, j.issue, j.mergedAt, now)
 			if errors.Is(err, telemetry.ErrNoMergeCommit) {
