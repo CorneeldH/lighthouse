@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	neturl "net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -219,6 +220,15 @@ type glRelatedMR struct {
 	} `json:"references"`
 }
 
+// closerIID is the iid of the merge request and whether it lives in repo (compared without
+// regard to case); false for no merge request.
+func (r *glRelatedMR) closerIID(repo string) (int, bool) {
+	if r == nil {
+		return 0, false
+	}
+	return r.IID, strings.EqualFold(r.issueChange(repo).Repo, repo)
+}
+
 // issueChange translates a listed merge request; Repo is the project of its reference, or repo
 // when the reference is missing.
 func (m glRelatedMR) issueChange(repo string) IssueChange {
@@ -258,6 +268,43 @@ func (g *GitLab) IssueChanges(ctx context.Context, number int) ([]IssueChange, e
 		return nil, err
 	}
 	return issueChanges(closing, related), nil
+}
+
+// stateClosedEvent is the state of a closed resource state event of an issue.
+const stateClosedEvent = "closed"
+
+// Reopens lists the reopened state events of issue number, oldest first, each with the closer of
+// the closed event before it, resolved as in Closer. Every page is followed; a failing page is
+// an error. An issue that does not exist (404) has no reopenings: an empty list, not an error.
+func (g *GitLab) Reopens(ctx context.Context, number int) ([]Reopen, error) {
+	if err := g.configured(); err != nil {
+		return nil, err
+	}
+	events, err := getAll[struct {
+		State              string       `json:"state"`
+		CreatedAt          time.Time    `json:"created_at"`
+		SourceMergeRequest *glRelatedMR `json:"source_merge_request"`
+	}](ctx, g, g.projectPath("/issues/"+strconv.Itoa(number)+"/resource_state_events"), nil)
+	var se *httpStatusError
+	if errors.As(err, &se) && se.Code == http.StatusNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The API does not promise an order: walk by creation time, equal times keep the API order.
+	sort.SliceStable(events, func(i, j int) bool { return events[i].CreatedAt.Before(events[j].CreatedAt) })
+	var log reopenLog
+	for _, e := range events {
+		switch e.State {
+		case stateClosedEvent:
+			mr := e.SourceMergeRequest
+			log.closed(mr.closerIID(g.Repo))
+		case "reopened":
+			log.reopened(e.CreatedAt)
+		}
+	}
+	return log.out, nil
 }
 
 // Closer is the iid of the merge request of the last closed state event of issue number; 0 when

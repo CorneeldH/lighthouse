@@ -185,8 +185,13 @@ func (g *gitlabFixture) FailComments(_ *testing.T, number int) { g.srv.FailNotes
 
 // AddStateEvent: the source_merge_request names its project in references.full, as GitLab's
 // merge request entity does.
-func (g *gitlabFixture) AddStateEvent(_ *testing.T, number int, state string, closer int, repo string) {
-	ev := map[string]any{"state": state, "source_merge_request": nil}
+func (g *gitlabFixture) AddStateEvent(t *testing.T, number int, state string, closer int, repo string) {
+	g.AddStateEventAt(t, number, state, closer, repo, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+}
+
+// AddStateEventAt is AddStateEvent with created_at set to at.
+func (g *gitlabFixture) AddStateEventAt(_ *testing.T, number int, state string, closer int, repo string, at time.Time) {
+	ev := map[string]any{"state": state, "source_merge_request": nil, "created_at": at.UTC().Format(time.RFC3339)}
 	if closer != 0 {
 		ev["source_merge_request"] = map[string]any{"iid": closer,
 			"references": map[string]any{"full": fmt.Sprintf("%s!%d", cmp.Or(repo, g.srv.Project), closer)}}

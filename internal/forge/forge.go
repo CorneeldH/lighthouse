@@ -23,6 +23,13 @@ var ErrReportUnsupported = errors.New("lighthouse report is not supported on thi
 // ErrNoJobLog means a job has no log (any more): JobLog wraps it, on every forge.
 var ErrNoJobLog = errors.New("no log for job")
 
+// Reopen is one reopening of an issue: when it happened and the pull or merge request
+// that closed the issue the last time before it; 0 for a close by hand or by a commit.
+type Reopen struct {
+	At     time.Time
+	Closer int
+}
+
 // Forge is one repository on a forge: its issues, comments, acknowledgements, pull requests
 // and board. A status is an option name of [forge.board] status_options, never an ID.
 type Forge interface {
@@ -113,6 +120,9 @@ type Forge interface {
 	// Closer is the number of the pull or merge request that closed issue number the last time;
 	// 0 when none did, also for an issue closed by hand or never closed.
 	Closer(ctx context.Context, number int) (int, error)
+	// Reopens lists every reopening of issue number, oldest first. Every page is followed;
+	// a failing page is an error, never a shorter list.
+	Reopens(ctx context.Context, number int) ([]Reopen, error)
 	// ChangeComments lists the comments of pull request number: on GitLab the notes of the merge
 	// request without system notes.
 	ChangeComments(ctx context.Context, number int) ([]protocol.Comment, error)

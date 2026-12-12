@@ -23,6 +23,8 @@ type GitSource struct {
 	Dir    string // the repository
 	Branch string // the default branch ref to read, e.g. origin/main
 	Issues func(ctx context.Context, pr int) ([]BugIssue, error)
+	// ReopenList supplies the reopenings of an issue; without it Reopens returns nothing.
+	ReopenList func(ctx context.Context, issue int) ([]Reopen, error)
 }
 
 // gitLogFormat starts every commit with \x01 so the parser can tell a commit
@@ -67,6 +69,14 @@ func (g GitSource) IssuesMentioning(ctx context.Context, pr int) ([]BugIssue, er
 		return nil, nil
 	}
 	return g.Issues(ctx, pr)
+}
+
+// Reopens delegates to ReopenList.
+func (g GitSource) Reopens(ctx context.Context, issue int) ([]Reopen, error) {
+	if g.ReopenList == nil {
+		return nil, nil
+	}
+	return g.ReopenList(ctx, issue)
 }
 
 // log returns every commit on Branch with its files, oldest first.
