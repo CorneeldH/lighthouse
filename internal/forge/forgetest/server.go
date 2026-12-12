@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -846,7 +847,11 @@ func (s *Server) graphql(w http.ResponseWriter, r *http.Request) {
 		data = s.issueCloser(req.Variables)
 	case "IssueReopens":
 		var err error
-		if data, err = s.issueReopens(req.Variables); err != nil {
+		if data, err = s.issueReopens(req.Variables); errors.Is(err, errIssueNotFound) {
+			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"repository": map[string]any{"issue": nil}},
+				"errors": []any{map[string]any{"type": "NOT_FOUND", "path": []any{"repository", "issue"}, "message": "Could not resolve to an Issue"}}})
+			return
+		} else if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"data": nil, "errors": []any{map[string]any{"message": err.Error()}}})
 			return
 		}
@@ -922,6 +927,10 @@ type StateEvent struct {
 	At     time.Time
 }
 
+// errIssueNotFound is what issueReopens answers for an issue not in Issues; the handler turns it
+// into GitHub's NOT_FOUND error on repository.issue.
+var errIssueNotFound = errors.New("issue not found")
+
 // issueReopens serves the StateEvents of issue nr as the timelineItems of CLOSED_EVENT and
 // REOPENED_EVENT: __typename and createdAt on each, a closer (null for a close by hand) on a
 // ClosedEvent only, after the cursor in $after.
@@ -929,6 +938,9 @@ func (s *Server) issueReopens(vars map[string]any) (any, error) {
 	nr := int(commentID(vars["nr"]))
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, ok := s.Issues[nr]; !ok {
+		return nil, errIssueNotFound
+	}
 	if s.IssueReopensPage2Fails[nr] && vars["after"] != nil {
 		return nil, fmt.Errorf("something went wrong on page two")
 	}

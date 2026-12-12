@@ -221,6 +221,8 @@ func (g *githubFixture) AddIssueChange(_ *testing.T, number int, c forge.IssueCh
 	g.srv.ChangeRefPRs[number] = append(g.srv.ChangeRefPRs[number], node)
 }
 
+// FailIssueChangesPage2 fails page 2 of the pull requests around the issue (IssueChanges) and of
+// its timeline events (IssueReopens).
 func (g *githubFixture) FailIssueChangesPage2(_ *testing.T, number int) {
 	if g.srv.IssueChangesPage2Fails == nil {
 		g.srv.IssueChangesPage2Fails = map[int]bool{}

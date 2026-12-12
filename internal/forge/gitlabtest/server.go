@@ -401,7 +401,12 @@ func (s *Server) listStateEvents(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	out := toAny(s.stateEvents[iid])
 	fail := r.PathValue("project") == s.Project && s.failIssueMRsPage2[iid]
+	_, known := s.issues[iid]
 	s.mu.Unlock()
+	if !known {
+		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		return
+	}
 	paginateOrFail(w, r, out, fail)
 }
 
@@ -680,7 +685,7 @@ func (s *Server) AddStateEvent(iid int, ev map[string]any) {
 }
 
 // FailIssueMRsPage2 makes page two of closed_by and related_merge_requests of issue iid of
-// Project answer a 500.
+// Project answer a 500, and page two of its resource_state_events (Reopens).
 func (s *Server) FailIssueMRsPage2(iid int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

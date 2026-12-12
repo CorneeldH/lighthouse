@@ -364,7 +364,8 @@ const issueReopensQuery = `query IssueReopens($owner: String!, $name: String!, $
 // Reopens lists the reopenings of issue number, oldest first, each with the closer of the
 // ClosedEvent before it (0 for a close by hand or by a commit, or a pull request in another
 // repository, as Closer). It branches on __typename: an absent and a null closer look alike in
-// a Go pointer. Every page is followed; a failing page is an error.
+// a Go pointer. Every page is followed; a failing page is an error. An issue that does not
+// exist has no reopenings: an empty list, not an error.
 func (c *GitHub) Reopens(ctx context.Context, number int) ([]Reopen, error) {
 	owner, name, err := c.ownerName()
 	if err != nil {
@@ -394,10 +395,13 @@ func (c *GitHub) Reopens(ctx context.Context, number int) ([]Reopen, error) {
 			} `json:"repository"`
 		}
 		if err := c.graphql(ctx, issueReopensQuery, vars, &data); err != nil {
+			if issueNotFound(err) {
+				return nil, nil
+			}
 			return nil, err
 		}
 		if data.Repository == nil || data.Repository.Issue == nil {
-			return nil, fmt.Errorf("forge: issue %s#%d not found", c.Repo, number)
+			return nil, nil
 		}
 		tl := data.Repository.Issue.TimelineItems
 		for _, n := range tl.Nodes {

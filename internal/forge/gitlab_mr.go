@@ -262,7 +262,7 @@ func (g *GitLab) IssueChanges(ctx context.Context, number int) ([]IssueChange, e
 
 // Reopens lists the reopened state events of issue number, oldest first, each with the closer of
 // the closed event before it, resolved as in Closer. Every page is followed; a failing page is
-// an error.
+// an error. An issue that does not exist (404) has no reopenings: an empty list, not an error.
 func (g *GitLab) Reopens(ctx context.Context, number int) ([]Reopen, error) {
 	if err := g.configured(); err != nil {
 		return nil, err
@@ -272,6 +272,10 @@ func (g *GitLab) Reopens(ctx context.Context, number int) ([]Reopen, error) {
 		CreatedAt          time.Time    `json:"created_at"`
 		SourceMergeRequest *glRelatedMR `json:"source_merge_request"`
 	}](ctx, g, g.projectPath("/issues/"+strconv.Itoa(number)+"/resource_state_events"), nil)
+	var se *httpStatusError
+	if errors.As(err, &se) && se.Code == http.StatusNotFound {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

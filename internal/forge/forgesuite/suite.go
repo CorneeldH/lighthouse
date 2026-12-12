@@ -50,7 +50,7 @@ type Fixture interface {
 	// with c's Number, State, HeadRef, CrossRepo, Repo and Body.
 	AddIssueChange(t *testing.T, number int, c forge.IssueChange)
 	// FailIssueChangesPage2 makes every second page of the pull or merge requests around issue
-	// number fail.
+	// number fail, and also page 2 of its state events (Reopens).
 	FailIssueChangesPage2(t *testing.T, number int)
 	// FailComments makes posting a comment on issue number answer a 500.
 	FailComments(t *testing.T, number int)
@@ -176,6 +176,7 @@ var Cases = []Case{
 	{"Reopens", reopens},
 	{"ReopensPages", reopensPages},
 	{"ReopensSecondPageFails", reopensSecondPageFails},
+	{"ReopensUnknownIssue", reopensUnknownIssue},
 	{"ReopenIssue", reopenIssue},
 	{"ReopenIssueNoComment", reopenIssueNoComment},
 	{"ReopenIssueCommentFails", reopenIssueCommentFails},
@@ -1432,6 +1433,15 @@ func reopensSecondPageFails(t *testing.T, f Fixture) {
 	f.FailIssueChangesPage2(t, issue)
 	if got, err := f.Forge().Reopens(t.Context(), issue); err == nil {
 		t.Errorf("Reopens(%d) = %d items, nil; want an error for the failing page", issue, len(got))
+	}
+}
+
+// reopensUnknownIssue: an issue that does not exist has no reopenings, and that is no error.
+func reopensUnknownIssue(t *testing.T, f Fixture) {
+	const issue = 32
+	got, err := f.Forge().Reopens(t.Context(), issue)
+	if err != nil || len(got) != 0 {
+		t.Errorf("Reopens(%d) of an unknown issue = %+v, %v; want no items and no error", issue, got, err)
 	}
 }
 

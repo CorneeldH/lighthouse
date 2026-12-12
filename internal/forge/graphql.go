@@ -3,6 +3,7 @@ package forge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -25,6 +26,21 @@ func (e graphqlErrors) Error() string {
 		msg += fmt.Sprintf(" (and %d more)", more)
 	}
 	return "forge graphql: " + msg
+}
+
+// issueNotFound reports whether err is GitHub's NOT_FOUND on the issue field of a repository
+// query: the issue does not exist (never did, was deleted or was transferred).
+func issueNotFound(err error) bool {
+	var errs graphqlErrors
+	if !errors.As(err, &errs) {
+		return false
+	}
+	for _, e := range errs {
+		if e.Type != "NOT_FOUND" || len(e.Path) < 2 || e.Path[0] != "repository" || e.Path[1] != "issue" {
+			return false
+		}
+	}
+	return true
 }
 
 // graphql posts query with vars to BaseURL/graphql and decodes data into into. GitHub answers
