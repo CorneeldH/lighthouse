@@ -179,6 +179,35 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/issuestate/state_test.go:TestOfCases` and `web/src/lib/priorities/derive.test.ts`.
 - The status board has five columns (needs mind, to do, active, needs hands, done); blocked is a
   cross on the card, never a column, `web/src/components/priorities/StatusView.test.tsx`.
+- The telemetry endpoints read through a live read-only connection (`mode=ro`, never `immutable`, no
+  migration): a write is refused, a row written after the open is visible, and a database that is
+  not migrated gives a coverage message instead of a 500,
+  `internal/store/store_test.go:TestOpenReadOnlyLiveRefusesWrites`,
+  `internal/store/store_test.go:TestOpenReadOnlyLiveSeesLaterWrites` and
+  `internal/server/telemetry_test.go:TestTelemetryUnmigratedDatabaseIsCoverageNotError`.
+- Every telemetry endpoint reads the same filters (repo, route, size, PR size, area, model, harness),
+  `internal/server/telemetry_test.go:TestTelemetryFiltersAreParsedOnEveryEndpoint`.
+- A measurement that is missing is `null` and shown as "not measured", never `0`: an unpriced usage
+  row gives no cost, an empty group no value, and every measure carries its own `n`; a group under
+  five trajectories is grey, `internal/telemetry/report/load_test.go:TestLoadCostIsNilForUnpricedRow`,
+  `internal/telemetry/report/components_test.go:TestComponentsEmptyGroupHasNullNotZero`,
+  `internal/telemetry/report/components_test.go:TestComponentsPerMeasureN` and
+  `web/src/components/telemetry/telemetry.test.tsx`.
+- A comparison block says `correlation` unless every group is pure and at least one is a
+  `variant:` group (then `assigned`); the label is computed in Go and shown inside the block,
+  `internal/telemetry/report/label_test.go:TestComparisonLabel`,
+  `internal/telemetry/report/components_test.go:TestComponentsLabelCorrelationAndAssigned` and
+  `web/src/components/telemetry/telemetry.test.tsx`.
+- The trajectory detail shows keys, severity, decision and `record_path` of findings, never text of
+  a review or transcript,
+  `internal/telemetry/report/detail_test.go:TestLoadDetailListsFindingsWithoutContent`.
+- Plan and spec review compare only trajectories after the first linked review of that component in
+  the repo; earlier ones are counted in coverage, not in "without",
+  `internal/telemetry/report/components_test.go:TestComponentsCohortExcludesEarlierPlans`.
+- The report fails whole when one source fails: an error and a non-zero exit, never a quiet empty
+  section, `internal/report/build_test.go:TestBuildErrorFromAnySourceFailsBuild`.
+- A render error in one tab shows a message in that tab; the tab bar and the other tabs stay usable,
+  and switching away and back retries, `web/src/App.test.tsx`.
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
 - Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
 
@@ -210,6 +239,15 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   and bar must say the same, so there is one rule and one case file (N10).
 - Your own layout or React Flow for the dependency graph: the first leaves crossings to us, the
   second is heavy with its own look; `@dagrejs/dagre` only orders the columns and our SVG draws (N11).
+- Raw rows to the browser with the telemetry aggregation in React: the core logic would be in
+  TypeScript, hard to test against schema edge cases, and the payload grows with every trajectory;
+  Go aggregates on a fixture database and the page only draws and filters (N12).
+- The telemetry UI on `store.OpenReadOnly` (`immutable=1`) or on `store.Open`: the first shows old
+  data until a restart while `collect` keeps writing, the second migrates and takes the server lock
+  (N13).
+- One generic `Activity(since, until)` stream or a direct `gh` call for the report: the meaning
+  would sit in a per-forge event mapping that differs strongly, and `gh` is not forge-neutral; typed
+  period queries on `Forge` stay testable with a fake (N14).
 
 ## Known pitfalls
 
