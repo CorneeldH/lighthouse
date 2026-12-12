@@ -138,6 +138,47 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `web/src/components/UsageWindow.test.tsx`.
 - A failed refresh keeps the old items and adds the error; the page never shows an empty pane for a
   failure, `web/src/components/lists.test.tsx`.
+- The rank of a milestone is one `Priority: N` line of its description (`N` from 1, any case,
+  trimmed): `Priority: high` or `Priority: 0` is plain pitch text, the first valid line counts, and
+  a write replaces only that line or appends `\n\nPriority: N`, every other byte intact. The Go and
+  the TypeScript reader share one case table,
+  `internal/priorities/rank_test.go:TestParseRank`, `internal/priorities/rank_test.go:TestSetRank`
+  and `web/src/lib/priorities/rank.test.ts`.
+- The rank write needs an `Origin` whose host and port equal `Host` (the scheme is ignored, because
+  `tailscale serve` turns https into http) and a JSON body; otherwise it is a 403 or 415 and the
+  forge is not touched, `internal/server/milestone_ranks_test.go:TestMilestoneRanksNoOrigin`,
+  `internal/server/milestone_ranks_test.go:TestMilestoneRanksWrongOrigin` and
+  `internal/server/milestone_ranks_test.go:TestMilestoneRanksNotJSON`.
+- A rank write patches the cached priorities in place and never rebuilds: a build that started
+  before the patch is discarded, a failed last build is not patched, a 409 stores the fresh
+  descriptions so the retry succeeds, and a write that fails halfway names what was written, without
+  rollback, `internal/server/refresher_test.go:TestRefresherModifyDuringBuildKeepsModified`,
+  `internal/server/refresher_test.go:TestRefresherModifyIgnoredOnFailedBuild`,
+  `internal/server/milestone_ranks_test.go:TestMilestoneRanksStale409` and
+  `internal/server/milestone_ranks_test.go:TestMilestoneRanksPartialFailure`.
+- The first click on a milestone list with ties or gaps in its ranks renumbers them to `1..k` and
+  then swaps, so it writes more than two milestones; the server computes no order, it executes the
+  changes of the page, `web/src/lib/priorities/moves.test.ts`.
+- The priority weight of an issue is its own milestone factor plus, for each issue waiting on it
+  (directly or through others), that factor times 2^(k-1) with k the longest distance; equal ranks
+  share a factor, a cycle is one group and a blocker outside the repo is ignored. The page reads
+  `prio_weight` and `factor` from the API and does not recompute them,
+  `internal/prioweight/prioweight_test.go:TestComputeExamplesFrom445`,
+  `internal/prioweight/prioweight_test.go:TestComputeCycle` and
+  `web/src/lib/priorities/derive.test.ts`.
+- The priorities build never reads a board: the board Status and the open questions come from the
+  overview snapshot, joined in memory, and a repo that fails fails the whole build with its slug,
+  `internal/priorities/priorities_test.go:TestBuildNeverCallsBoardItems` and
+  `internal/priorities/priorities_test.go:TestBuildFailsNamingTheRepoWhenOneRepoFails`.
+- An issue carries every blocking and human label it has, per axis (`needs_mind` stays next to
+  `blocked_external`), and a closed issue carries none,
+  `internal/priorities/priorities_test.go:TestBuildLabelsNeedsMindBesideBlockedExternal` and
+  `internal/priorities/priorities_test.go:TestBuildClosedIssueCarriesNoLabels`.
+- The page derives the state of an issue (`done`, `needs_mind`, `needs_hands`, `active`, `ready`,
+  plus the blocked flag) by the rule of `issuestate.Of`, both tested against one file,
+  `internal/issuestate/state_test.go:TestOfCases` and `web/src/lib/priorities/derive.test.ts`.
+- The status board has five columns (needs mind, to do, active, needs hands, done); blocked is a
+  cross on the card, never a column, `web/src/components/priorities/StatusView.test.tsx`.
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
 - Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
 
@@ -161,6 +202,14 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   that shares no cache, and a CLI that needs a running server (N6).
 - A built frontend in git, or a `go build` that needs Node: hashed bundles in every diff and a
   second drift check, and a fresh worktree must build without `npm` (N7).
+- The rank of a milestone in SQLite or in `lighthouse.toml`: the first exists on one machine and
+  the dispatcher on another does not see it, the second turns a click into a commit and a PR (N8).
+- Rebuilding after a rank write: a build reads every repo, on GitLab one call per open issue, so a
+  click waits seconds, and a failed build would turn the whole tab into an error (N9).
+- A status model that the page alone splits into more statuses than Go and the CLI know: board, CLI
+  and bar must say the same, so there is one rule and one case file (N10).
+- Your own layout or React Flow for the dependency graph: the first leaves crossings to us, the
+  second is heavy with its own look; `@dagrejs/dagre` only orders the columns and our SVG draws (N11).
 
 ## Known pitfalls
 
@@ -171,3 +220,5 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   question header is no question.
 - The e2e fixture builds serve's environment itself: a `GH_TOKEN` in the CI process would turn the
   503 scenario into a working forge (`web/e2e/fixtures.ts`).
+- The Vite dev proxy keeps `changeOrigin: false`: with `true` it rewrites `Host`, the browser
+  `Origin` no longer equals it, and every write answers 403 (`web/vite.config.ts`).
