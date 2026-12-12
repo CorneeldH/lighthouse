@@ -57,6 +57,9 @@ type Fixture interface {
 	// AddStateEvent records that issue number was "closed" or "reopened", in order; closer is
 	// the pull or merge request that closed it, 0 by hand, in repository repo ("" is Repo()).
 	AddStateEvent(t *testing.T, number int, state string, closer int, repo string)
+	// AddStateEventAt is AddStateEvent with the time the event happened; AddStateEvent uses a
+	// fixed time.
+	AddStateEventAt(t *testing.T, number int, state string, closer int, repo string, at time.Time)
 	AddOpenPR(t *testing.T, pr forge.OpenPR)
 	// AddOpenPRWithStatus adds an open pull request with its Number, Title, URL, Draft, Mergeable
 	// and Checks.
@@ -170,6 +173,9 @@ var Cases = []Case{
 	{"IssueChangesPages", issueChangesPages},
 	{"IssueChangesSecondPageFails", issueChangesSecondPageFails},
 	{"Closer", closer},
+	{"Reopens", reopens},
+	{"ReopensPages", reopensPages},
+	{"ReopensSecondPageFails", reopensSecondPageFails},
 	{"ReopenIssue", reopenIssue},
 	{"ReopenIssueNoComment", reopenIssueNoComment},
 	{"ReopenIssueCommentFails", reopenIssueCommentFails},
@@ -1327,6 +1333,105 @@ func closer(t *testing.T, f Fixture) {
 		if err != nil || got != tc.want {
 			t.Errorf("Closer(%d) = %d, %v; want %d", tc.issue, got, err, tc.want)
 		}
+	}
+}
+
+// reopens: every reopening in order with its time and the closer of the close before it; a
+// close by hand, an issue never closed and a closer in another repository give 0.
+func reopens(t *testing.T, f Fixture) {
+	type event struct {
+		state  string
+		closer int
+		repo   string
+	}
+	other := "other/elsewhere"
+	base := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		issue  int
+		events []event
+		want   []int
+	}{
+		{20, []event{{"closed", 12, ""}, {"reopened", 0, ""}}, []int{12}},
+		{21, []event{{"closed", 0, ""}, {"reopened", 0, ""}}, []int{0}},
+		{22, []event{{"closed", 12, ""}, {"reopened", 0, ""}, {"closed", 14, ""}, {"reopened", 0, ""}}, []int{12, 14}},
+		{23, []event{{"closed", 12, ""}}, nil},
+		{24, nil, nil},
+		{25, []event{{"closed", 12, other}, {"reopened", 0, ""}}, []int{0}},
+		{26, []event{{"closed", 12, strings.ToUpper(f.Repo())}, {"reopened", 0, ""}}, []int{12}},
+	} {
+		f.AddIssue(t, openIssue(tc.issue))
+		var wantAt []time.Time
+		for i, e := range tc.events {
+			at := base.Add(time.Duration(tc.issue*100+i) * time.Minute)
+			f.AddStateEventAt(t, tc.issue, e.state, e.closer, e.repo, at)
+			if e.state == "reopened" {
+				wantAt = append(wantAt, at)
+			}
+		}
+		got, err := f.Forge().Reopens(t.Context(), tc.issue)
+		if err != nil || len(got) != len(tc.want) {
+			t.Errorf("Reopens(%d) = %+v, %v; want %d items", tc.issue, got, err, len(tc.want))
+			continue
+		}
+		for i, r := range got {
+			if r.Closer != tc.want[i] || !r.At.Equal(wantAt[i]) || r.At.IsZero() {
+				t.Errorf("Reopens(%d)[%d] = %+v; want Closer %d at %v", tc.issue, i, r, tc.want[i], wantAt[i])
+			}
+		}
+	}
+}
+
+// reopensPages: more than 100 events span two pages; order, times and closers survive.
+func reopensPages(t *testing.T, f Fixture) {
+	const issue = 30
+	f.AddIssue(t, openIssue(issue))
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	var want []forge.Reopen
+	n := 0
+	// 40 cycles of closed, reopened and a stray extra close = 120 events: the page edge falls
+	// inside a cycle.
+	for i := range 40 {
+		closer := 100 + i
+		if i%3 == 0 {
+			closer = 0
+		}
+		f.AddStateEventAt(t, issue, "closed", closer, "", base.Add(time.Duration(n)*time.Minute))
+		n++
+		at := base.Add(time.Duration(n) * time.Minute)
+		f.AddStateEventAt(t, issue, "reopened", 0, "", at)
+		n++
+		want = append(want, forge.Reopen{At: at, Closer: closer})
+		f.AddStateEventAt(t, issue, "closed", 0, "", base.Add(time.Duration(n)*time.Minute))
+		n++
+		// the next reopening belongs to the close just above, a close by hand
+		at = base.Add(time.Duration(n) * time.Minute)
+		f.AddStateEventAt(t, issue, "reopened", 0, "", at)
+		n++
+		want = append(want, forge.Reopen{At: at, Closer: 0})
+	}
+	got, err := f.Forge().Reopens(t.Context(), issue)
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("Reopens(%d) = %d items, %v; want %d", issue, len(got), err, len(want))
+	}
+	for i := range want {
+		if got[i].Closer != want[i].Closer || !got[i].At.Equal(want[i].At) {
+			t.Fatalf("Reopens(%d)[%d] = %+v; want %+v", issue, i, got[i], want[i])
+		}
+	}
+}
+
+// reopensSecondPageFails: a failing second page is an error, not a shorter list.
+func reopensSecondPageFails(t *testing.T, f Fixture) {
+	const issue = 31
+	f.AddIssue(t, openIssue(issue))
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 60 {
+		f.AddStateEventAt(t, issue, "closed", 0, "", base.Add(time.Duration(2*i)*time.Minute))
+		f.AddStateEventAt(t, issue, "reopened", 0, "", base.Add(time.Duration(2*i+1)*time.Minute))
+	}
+	f.FailIssueChangesPage2(t, issue)
+	if got, err := f.Forge().Reopens(t.Context(), issue); err == nil {
+		t.Errorf("Reopens(%d) = %d items, nil; want an error for the failing page", issue, len(got))
 	}
 }
 

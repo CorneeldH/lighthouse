@@ -150,6 +150,12 @@ type Server struct {
 	// closed it, Number 0 by hand. IssueCloser serves the last as the closer of the last
 	// ClosedEvent.
 	Closers map[int][]Closer
+	// StateEvents are the closes and reopenings of an issue in order, per issue number;
+	// IssueReopens serves them as CLOSED_EVENT and REOPENED_EVENT timeline items in pages of 100.
+	StateEvents map[int][]StateEvent
+	// IssueReopensPage2Fails, per issue number, makes every IssueReopens page after a cursor
+	// answer a GraphQL error.
+	IssueReopensPage2Fails map[int]bool
 	// GraphQLErrors, when set, makes every GraphQL operation answer 200 with these errors and
 	// null data.
 	GraphQLErrors []string
@@ -838,6 +844,12 @@ func (s *Server) graphql(w http.ResponseWriter, r *http.Request) {
 		}
 	case "IssueCloser":
 		data = s.issueCloser(req.Variables)
+	case "IssueReopens":
+		var err error
+		if data, err = s.issueReopens(req.Variables); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"data": nil, "errors": []any{map[string]any{"message": err.Error()}}})
+			return
+		}
 	case "IssueClosingHeads":
 		data = s.issueClosingHeads(req.Variables)
 	default:
@@ -900,6 +912,44 @@ func (s *Server) issueChanges(vars map[string]any) (any, error) {
 type Closer struct {
 	Number int
 	Repo   string
+}
+
+// StateEvent is one close or reopening of an issue: State "closed" or "reopened"; for a close,
+// Closer is its pull request as for Closers; At is createdAt.
+type StateEvent struct {
+	State  string
+	Closer Closer
+	At     time.Time
+}
+
+// issueReopens serves the StateEvents of issue nr as the timelineItems of CLOSED_EVENT and
+// REOPENED_EVENT: __typename and createdAt on each, a closer (null for a close by hand) on a
+// ClosedEvent only, after the cursor in $after.
+func (s *Server) issueReopens(vars map[string]any) (any, error) {
+	nr := int(commentID(vars["nr"]))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.IssueReopensPage2Fails[nr] && vars["after"] != nil {
+		return nil, fmt.Errorf("something went wrong on page two")
+	}
+	var items []map[string]any
+	for _, e := range s.StateEvents[nr] {
+		node := map[string]any{"createdAt": e.At.UTC().Format(time.RFC3339)}
+		if e.State == "closed" {
+			node["__typename"] = "ClosedEvent"
+			var closer any
+			if e.Closer.Number != 0 {
+				repo := cmp.Or(e.Closer.Repo, fmt.Sprint(vars["owner"], "/", vars["name"]))
+				closer = map[string]any{"number": e.Closer.Number, "repository": map[string]any{"nameWithOwner": repo}}
+			}
+			node["closer"] = closer
+		} else {
+			node["__typename"] = "ReopenedEvent"
+		}
+		items = append(items, node)
+	}
+	issue := map[string]any{"timelineItems": s.connection("IssueReopens", vars["after"], items, nil)}
+	return map[string]any{"repository": map[string]any{"issue": issue}}, nil
 }
 
 // issueCloser serves the last ClosedEvent of issue nr, as timelineItems(last: 1) does: its

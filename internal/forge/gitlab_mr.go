@@ -260,6 +260,37 @@ func (g *GitLab) IssueChanges(ctx context.Context, number int) ([]IssueChange, e
 	return issueChanges(closing, related), nil
 }
 
+// Reopens lists the reopened state events of issue number, oldest first, each with the closer of
+// the closed event before it, resolved as in Closer. Every page is followed; a failing page is
+// an error.
+func (g *GitLab) Reopens(ctx context.Context, number int) ([]Reopen, error) {
+	if err := g.configured(); err != nil {
+		return nil, err
+	}
+	events, err := getAll[struct {
+		State              string       `json:"state"`
+		CreatedAt          time.Time    `json:"created_at"`
+		SourceMergeRequest *glRelatedMR `json:"source_merge_request"`
+	}](ctx, g, g.projectPath("/issues/"+strconv.Itoa(number)+"/resource_state_events"), nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []Reopen
+	closer := 0
+	for _, e := range events {
+		switch e.State {
+		case "closed":
+			closer = 0
+			if mr := e.SourceMergeRequest; mr != nil && strings.EqualFold(mr.issueChange(g.Repo).Repo, g.Repo) {
+				closer = mr.IID
+			}
+		case "reopened":
+			out = append(out, Reopen{At: e.CreatedAt, Closer: closer})
+		}
+	}
+	return out, nil
+}
+
 // Closer is the iid of the merge request of the last closed state event of issue number; 0 when
 // that close came by hand or by a commit, the issue was never closed, or the merge request is in
 // another project (references.full; compared without regard to case). A missing reference

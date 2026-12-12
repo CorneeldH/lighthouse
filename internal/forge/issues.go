@@ -345,6 +345,83 @@ const issueCloserQuery = `query IssueCloser($owner: String!, $name: String!, $nr
   }
 }`
 
+// issueReopensQuery reads the closes and reopenings of issue $nr, oldest first, a page of 100.
+const issueReopensQuery = `query IssueReopens($owner: String!, $name: String!, $nr: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $nr) {
+      timelineItems(itemTypes: [CLOSED_EVENT, REOPENED_EVENT], first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          ... on ClosedEvent { closer { ... on PullRequest { number repository { nameWithOwner } } } }
+          ... on ReopenedEvent { createdAt }
+        }
+      }
+    }
+  }
+}`
+
+// Reopens lists the reopenings of issue number, oldest first, each with the closer of the
+// ClosedEvent before it (0 for a close by hand or by a commit, or a pull request in another
+// repository, as Closer). It branches on __typename: an absent and a null closer look alike in
+// a Go pointer. Every page is followed; a failing page is an error.
+func (c *GitHub) Reopens(ctx context.Context, number int) ([]Reopen, error) {
+	owner, name, err := c.ownerName()
+	if err != nil {
+		return nil, err
+	}
+	vars := map[string]any{"owner": owner, "name": name, "nr": number, "after": nil}
+	var out []Reopen
+	closer := 0
+	for {
+		var data struct {
+			Repository *struct {
+				Issue *struct {
+					TimelineItems struct {
+						PageInfo pageInfo `json:"pageInfo"`
+						Nodes    []struct {
+							Typename  string    `json:"__typename"`
+							CreatedAt time.Time `json:"createdAt"`
+							Closer    *struct {
+								Number     int `json:"number"`
+								Repository struct {
+									NameWithOwner string `json:"nameWithOwner"`
+								} `json:"repository"`
+							} `json:"closer"`
+						} `json:"nodes"`
+					} `json:"timelineItems"`
+				} `json:"issue"`
+			} `json:"repository"`
+		}
+		if err := c.graphql(ctx, issueReopensQuery, vars, &data); err != nil {
+			return nil, err
+		}
+		if data.Repository == nil || data.Repository.Issue == nil {
+			return nil, fmt.Errorf("forge: issue %s#%d not found", c.Repo, number)
+		}
+		tl := data.Repository.Issue.TimelineItems
+		for _, n := range tl.Nodes {
+			switch n.Typename {
+			case "ClosedEvent":
+				closer = 0
+				if n.Closer != nil && strings.EqualFold(n.Closer.Repository.NameWithOwner, c.Repo) {
+					closer = n.Closer.Number
+				}
+			case "ReopenedEvent":
+				out = append(out, Reopen{At: n.CreatedAt, Closer: closer})
+			}
+		}
+		next, done, err := nextCursor(fmt.Sprintf("reopens of %s#%d", c.Repo, number), tl.PageInfo, vars["after"])
+		if err != nil {
+			return nil, err
+		}
+		if done {
+			return out, nil
+		}
+		vars["after"] = next
+	}
+}
+
 // Closer is the number of the pull request that closed issue number the last time, from the
 // closer of its last ClosedEvent; 0 for a close by hand or by a commit, an issue never closed,
 // or a pull request in another repository (its number would name another one here). The

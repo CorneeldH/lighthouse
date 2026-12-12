@@ -226,6 +226,10 @@ func (g *githubFixture) FailIssueChangesPage2(_ *testing.T, number int) {
 		g.srv.IssueChangesPage2Fails = map[int]bool{}
 	}
 	g.srv.IssueChangesPage2Fails[number] = true
+	if g.srv.IssueReopensPage2Fails == nil {
+		g.srv.IssueReopensPage2Fails = map[int]bool{}
+	}
+	g.srv.IssueReopensPage2Fails[number] = true
 }
 
 func (g *githubFixture) FailComments(_ *testing.T, number int) {
@@ -235,18 +239,29 @@ func (g *githubFixture) FailComments(_ *testing.T, number int) {
 	g.srv.Fail[fmt.Sprintf("POST /repos/o/r/issues/%d/comments", number)] = http.StatusInternalServerError
 }
 
-// AddStateEvent: GitHub's timeline query reads only the ClosedEvents; a reopen is not in it.
+// AddStateEvent is AddStateEventAt at a fixed time.
 func (g *githubFixture) AddStateEvent(t *testing.T, number int, state string, closer int, repo string) {
+	g.AddStateEventAt(t, number, state, closer, repo, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+}
+
+// AddStateEventAt: IssueCloser's timeline query reads only the ClosedEvents (Closers), IssueReopens
+// both (StateEvents).
+func (g *githubFixture) AddStateEventAt(t *testing.T, number int, state string, closer int, repo string, at time.Time) {
+	c := forgetest.Closer{Number: closer, Repo: repo}
 	switch state {
 	case "reopened":
 	case "closed":
 		if g.srv.Closers == nil {
 			g.srv.Closers = map[int][]forgetest.Closer{}
 		}
-		g.srv.Closers[number] = append(g.srv.Closers[number], forgetest.Closer{Number: closer, Repo: repo})
+		g.srv.Closers[number] = append(g.srv.Closers[number], c)
 	default:
 		t.Fatalf("AddStateEvent: state %q is not closed or reopened", state)
 	}
+	if g.srv.StateEvents == nil {
+		g.srv.StateEvents = map[int][]forgetest.StateEvent{}
+	}
+	g.srv.StateEvents[number] = append(g.srv.StateEvents[number], forgetest.StateEvent{State: state, Closer: c, At: at})
 }
 
 func (g *githubFixture) AddOpenPR(_ *testing.T, pr forge.OpenPR) {

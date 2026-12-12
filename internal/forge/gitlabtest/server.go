@@ -400,8 +400,9 @@ func (s *Server) listStateEvents(w http.ResponseWriter, r *http.Request) {
 	iid, _ := strconv.Atoi(r.PathValue("iid"))
 	s.mu.Lock()
 	out := toAny(s.stateEvents[iid])
+	fail := r.PathValue("project") == s.Project && s.failIssueMRsPage2[iid]
 	s.mu.Unlock()
-	paginate(w, r, out)
+	paginateOrFail(w, r, out, fail)
 }
 
 // paginateOrFail is paginate, but answers a 500 for page two when failPage2 is set.
