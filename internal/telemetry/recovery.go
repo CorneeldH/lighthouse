@@ -55,11 +55,20 @@ type RecoverySource interface {
 	CommitsAfter(ctx context.Context, after, until time.Time) ([]Commit, error)
 	// IssuesMentioning lists issues whose title or body may mention #pr.
 	IssuesMentioning(ctx context.Context, pr int) ([]BugIssue, error)
+	// Reopens lists the reopenings of an issue.
+	Reopens(ctx context.Context, issue int) ([]Reopen, error)
+}
+
+// Reopen is one reopening of an issue: when it happened and the PR that closed
+// the issue the last time before it; 0 for a close by hand or by a commit.
+type Reopen struct {
+	At     time.Time
+	Closer int
 }
 
 // RecoveryItem is one repair found in the window.
 type RecoveryItem struct {
-	Kind string // "fix", "revert" or "bug_issue"
+	Kind string // "fix", "revert", "bug_issue" or "reopen"
 	Ref  string // commit SHA, or the issue number
 	At   time.Time
 }
@@ -78,8 +87,10 @@ var ErrNoMergeCommit = errors.New("telemetry: no merge commit found for the PR")
 
 // MeasureRecovery measures the repairs that follow pr within (mergedAt,
 // mergedAt+RecoveryWindow]. The status is open while now is before the window
-// end, also when items exist; after that it is recovered or none.
-func MeasureRecovery(ctx context.Context, src RecoverySource, pr int, mergedAt, now time.Time) (Recovery, error) {
+// end, also when items exist; after that it is recovered or none. issue is the
+// issue the PR closed (0 for none): a reopening of it in the window, closed by
+// pr, counts once as "reopen" with the earliest time.
+func MeasureRecovery(ctx context.Context, src RecoverySource, pr, issue int, mergedAt, now time.Time) (Recovery, error) {
 	end := mergedAt.Add(RecoveryWindow)
 	rec := Recovery{PR: pr, MergedAt: mergedAt, WindowEnd: end}
 
@@ -113,6 +124,21 @@ func MeasureRecovery(ctx context.Context, src RecoverySource, pr int, mergedAt, 
 	for _, is := range issues {
 		if inWindow(is.CreatedAt, mergedAt, end) && hasBugLabel(is.Labels) && mentions(is, pr) {
 			rec.Items = append(rec.Items, RecoveryItem{Kind: "bug_issue", Ref: strconv.Itoa(is.Number), At: is.CreatedAt})
+		}
+	}
+	if issue > 0 {
+		reopens, err := src.Reopens(ctx, issue)
+		if err != nil {
+			return Recovery{}, fmt.Errorf("telemetry: reopens of #%d: %w", issue, err)
+		}
+		var first time.Time
+		for _, r := range reopens {
+			if r.Closer == pr && inWindow(r.At, mergedAt, end) && (first.IsZero() || r.At.Before(first)) {
+				first = r.At
+			}
+		}
+		if !first.IsZero() {
+			rec.Items = append(rec.Items, RecoveryItem{Kind: "reopen", Ref: strconv.Itoa(issue), At: first})
 		}
 	}
 	slices.SortFunc(rec.Items, func(a, b RecoveryItem) int {

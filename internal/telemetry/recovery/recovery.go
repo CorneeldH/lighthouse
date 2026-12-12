@@ -86,7 +86,7 @@ func Measure(ctx context.Context, db *sql.DB, f Forge, repo repoconfig.Repo, day
 		since := slices.MinFunc(jobs, func(a, b job) int { return a.mergedAt.Compare(b.mergedAt) }).mergedAt
 		src := telemetry.GitSource{Dir: dir, Branch: "origin/" + repo.DefaultBranch, Issues: telemetry.ForgeIssues(f, since)}
 		for _, j := range jobs {
-			rec, err := telemetry.MeasureRecovery(ctx, src, j.pr, j.mergedAt, now)
+			rec, err := telemetry.MeasureRecovery(ctx, src, j.pr, j.issue, j.mergedAt, now)
 			if errors.Is(err, telemetry.ErrNoMergeCommit) {
 				skipped = append(skipped, skip{j.pr, "no_merge_commit"})
 				continue
