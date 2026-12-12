@@ -79,7 +79,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 
 ## Invariants
 
-- A failed build wins over an older overview: the server shows the error, not stale data,
+- A failed build wins over an older overview: the API answers with the error, not stale data,
   `internal/server/refresher_test.go:TestRefresherFailureWinsOverOlderOverview`.
 - An empty list is an array, never null,
   `internal/server/forge_test.go:TestEmptyListIsArray` and
@@ -88,8 +88,6 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/server/priorities_test.go:TestPrioritiesBuildFailureIs502AndOthersStillServe`.
 - Only allowed hosts reach the API,
   `internal/server/host_test.go:TestHostRefused`.
-- A milestone rank write on stale ranks is refused,
-  `internal/server/milestone_ranks_test.go:TestMilestoneRanksStale409`.
 - The seen-write refuses a body that is not `application/json` (415), an `Origin` that differs from
   `Host` (403), and a `through` that is no failure of that schedule or a `repo` that is not served
   (422), without writing: `internal/server/scheduled_test.go:TestScheduledSeenNotJSON`,
@@ -114,7 +112,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/server/server_test.go:TestRoutes` and `internal/server/server_test.go:TestSPAEscapes`.
 - The questions and the returned list come from one forge build; a request makes no forge call,
   `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
-- No repo or token is a 503, a forge that fails is a 502, and neither carries a list,
+- No served repo or no token at all is a 503, a forge that fails is a 502, and neither carries a list,
   `internal/server/forge_test.go:TestEndpointNotConfigured` and
   `internal/server/forge_test.go:TestEndpointForgeDown`.
 - One failed issue read fails the whole build: never a list of 49 out of 50,
@@ -136,7 +134,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/forge/credential_test.go:TestGitLabCredentialTokenSharesOneDeadline`.
 - The page shows a window that is not measurable without a percentage, and a measured 0 as `0%`,
   `web/src/components/UsageWindow.test.tsx`.
-- A failed refresh keeps the old items and adds the error; the page never shows an empty pane for a
+- On the page, a failed refresh keeps the old items and adds the error; the page never shows an empty pane for a
   failure, `web/src/components/lists.test.tsx`.
 - The rank of a milestone is one `Priority: N` line of its description (`N` from 1, any case,
   trimmed): `Priority: high` or `Priority: 0` is plain pitch text, the first valid line counts, and
