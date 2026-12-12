@@ -220,6 +220,15 @@ type glRelatedMR struct {
 	} `json:"references"`
 }
 
+// closerIID is the iid of the merge request and whether it lives in repo (compared without
+// regard to case); false for no merge request.
+func (r *glRelatedMR) closerIID(repo string) (int, bool) {
+	if r == nil {
+		return 0, false
+	}
+	return r.IID, strings.EqualFold(r.issueChange(repo).Repo, repo)
+}
+
 // issueChange translates a listed merge request; Repo is the project of its reference, or repo
 // when the reference is missing.
 func (m glRelatedMR) issueChange(repo string) IssueChange {
@@ -261,6 +270,9 @@ func (g *GitLab) IssueChanges(ctx context.Context, number int) ([]IssueChange, e
 	return issueChanges(closing, related), nil
 }
 
+// stateClosedEvent is the state of a closed resource state event of an issue.
+const stateClosedEvent = "closed"
+
 // Reopens lists the reopened state events of issue number, oldest first, each with the closer of
 // the closed event before it, resolved as in Closer. Every page is followed; a failing page is
 // an error. An issue that does not exist (404) has no reopenings: an empty list, not an error.
@@ -282,20 +294,17 @@ func (g *GitLab) Reopens(ctx context.Context, number int) ([]Reopen, error) {
 	}
 	// The API does not promise an order: walk by creation time, equal times keep the API order.
 	sort.SliceStable(events, func(i, j int) bool { return events[i].CreatedAt.Before(events[j].CreatedAt) })
-	var out []Reopen
-	closer := 0
+	var log reopenLog
 	for _, e := range events {
 		switch e.State {
-		case "closed":
-			closer = 0
-			if mr := e.SourceMergeRequest; mr != nil && strings.EqualFold(mr.issueChange(g.Repo).Repo, g.Repo) {
-				closer = mr.IID
-			}
+		case stateClosedEvent:
+			mr := e.SourceMergeRequest
+			log.closed(mr.closerIID(g.Repo))
 		case "reopened":
-			out = append(out, Reopen{At: e.CreatedAt, Closer: closer})
+			log.reopened(e.CreatedAt)
 		}
 	}
-	return out, nil
+	return log.out, nil
 }
 
 // Closer is the iid of the merge request of the last closed state event of issue number; 0 when

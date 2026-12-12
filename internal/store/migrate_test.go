@@ -1403,32 +1403,51 @@ func TestMigration0019KeepsRows(t *testing.T) {
 }
 
 // 0024 widens the kind CHECK of recovery_items with reopen; existing rows keep their recovery_id.
-func TestMigration0024RecoveryReopen(t *testing.T) {
-	ctx := context.Background()
-	db := bareDB(t)
+// seedRecoveryItem fills a database at version 23 with one trajectory, one recovery and one item.
+func seedRecoveryItem(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, q := range []string{
+		`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 1, 't0')`,
+		fmt.Sprintf(recoveryInsertSQL, "a", 5, "open"),
+		recoveryItemSQL,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("seed %q: %v", q, err)
+		}
+	}
+}
+
+// itemAccepted reports whether recovery 1 takes an item of kind and ref.
+func itemAccepted(db *sql.DB, kind, ref string) bool {
+	_, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, ?, ?, 't0')`, kind, ref)
+	return err == nil
+}
+
+// migrationNamesBefore lists the embedded migrations that sort before limit, such as "0024".
+func migrationNamesBefore(t *testing.T, limit string) []string {
+	t.Helper()
 	names, err := fs.Glob(migrationFS, "00*.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var upTo23 []string
+	var before []string
 	for _, n := range names {
-		if n < "0024" {
-			upTo23 = append(upTo23, n)
+		if n < limit {
+			before = append(before, n)
 		}
 	}
+	return before
+}
+
+func TestMigration0024RecoveryReopen(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	upTo23 := migrationNamesBefore(t, "0024")
 	if err := migrate(ctx, db, embeddedUpTo(t, upTo23...)); err != nil {
 		t.Fatalf("migrate to 23: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 1, 't0')`); err != nil {
-		t.Fatalf("insert trajectory: %v", err)
-	}
-	if _, err := db.Exec(fmt.Sprintf(recoveryInsertSQL, "a", 5, "open")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(recoveryItemSQL); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'reopen', 'x', 't0')`); err == nil {
+	seedRecoveryItem(t, db)
+	if itemAccepted(db, "reopen", "x") {
 		t.Fatal("version 23 accepted kind reopen")
 	}
 	all := append(append([]string{}, upTo23...), "0024_recovery_reopen.sql")
@@ -1443,13 +1462,16 @@ func TestMigration0024RecoveryReopen(t *testing.T) {
 	if err := db.QueryRow(`SELECT recovery_id, kind FROM recovery_items WHERE ref = 'abc'`).Scan(&rid, &kind); err != nil || rid != 1 || kind != "fix" {
 		t.Errorf("kept row = %d, %q, %v; want 1, fix", rid, kind, err)
 	}
-	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'reopen', 'x', 't0')`); err != nil {
-		t.Errorf("kind reopen rejected: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'reopen', 'x', 't0')`); err == nil {
-		t.Error("duplicate (recovery_id, kind, ref) accepted")
-	}
-	if _, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, 'other', 'y', 't0')`); err == nil {
-		t.Error("kind other accepted")
+	for _, tc := range []struct {
+		kind, ref string
+		want      bool
+	}{
+		{"reopen", "x", true},  // the new kind is accepted
+		{"reopen", "x", false}, // a duplicate (recovery_id, kind, ref) is not
+		{"other", "y", false},  // an unknown kind is not
+	} {
+		if got := itemAccepted(db, tc.kind, tc.ref); got != tc.want {
+			t.Errorf("insert kind %q ref %q accepted = %v, want %v", tc.kind, tc.ref, got, tc.want)
+		}
 	}
 }

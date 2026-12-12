@@ -1340,44 +1340,60 @@ func closer(t *testing.T, f Fixture) {
 // reopens: every reopening in order with its time and the closer of the close before it; a
 // close by hand, an issue never closed and a closer in another repository give 0.
 func reopens(t *testing.T, f Fixture) {
-	type event struct {
-		state  string
-		closer int
-		repo   string
-	}
 	other := "other/elsewhere"
-	base := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		issue  int
-		events []event
+		events []stateEvent
 		want   []int
 	}{
-		{20, []event{{"closed", 12, ""}, {"reopened", 0, ""}}, []int{12}},
-		{21, []event{{"closed", 0, ""}, {"reopened", 0, ""}}, []int{0}},
-		{22, []event{{"closed", 12, ""}, {"reopened", 0, ""}, {"closed", 14, ""}, {"reopened", 0, ""}}, []int{12, 14}},
-		{23, []event{{"closed", 12, ""}}, nil},
+		{20, []stateEvent{{"closed", 12, ""}, {"reopened", 0, ""}}, []int{12}},
+		{21, []stateEvent{{"closed", 0, ""}, {"reopened", 0, ""}}, []int{0}},
+		{22, []stateEvent{{"closed", 12, ""}, {"reopened", 0, ""}, {"closed", 14, ""}, {"reopened", 0, ""}}, []int{12, 14}},
+		{23, []stateEvent{{"closed", 12, ""}}, nil},
 		{24, nil, nil},
-		{25, []event{{"closed", 12, other}, {"reopened", 0, ""}}, []int{0}},
-		{26, []event{{"closed", 12, strings.ToUpper(f.Repo())}, {"reopened", 0, ""}}, []int{12}},
+		{25, []stateEvent{{"closed", 12, other}, {"reopened", 0, ""}}, []int{0}},
+		{26, []stateEvent{{"closed", 12, strings.ToUpper(f.Repo())}, {"reopened", 0, ""}}, []int{12}},
 	} {
-		f.AddIssue(t, openIssue(tc.issue))
-		var wantAt []time.Time
-		for i, e := range tc.events {
-			at := base.Add(time.Duration(tc.issue*100+i) * time.Minute)
-			f.AddStateEventAt(t, tc.issue, e.state, e.closer, e.repo, at)
-			if e.state == "reopened" {
-				wantAt = append(wantAt, at)
-			}
-		}
+		wantAt := seedStateEvents(t, f, tc.issue, tc.events)
 		got, err := f.Forge().Reopens(t.Context(), tc.issue)
-		if err != nil || len(got) != len(tc.want) {
-			t.Errorf("Reopens(%d) = %+v, %v; want %d items", tc.issue, got, err, len(tc.want))
-			continue
+		checkReopens(t, tc.issue, got, err, tc.want, wantAt)
+	}
+}
+
+// stateEvent is one close (with the pull request that closed it and its repository) or reopening.
+type stateEvent struct {
+	state  string
+	closer int
+	repo   string
+}
+
+// seedStateEvents adds an open issue with the events, a minute apart, and returns the times of
+// its reopenings.
+func seedStateEvents(t *testing.T, f Fixture, issue int, events []stateEvent) []time.Time {
+	t.Helper()
+	base := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	f.AddIssue(t, openIssue(issue))
+	var wantAt []time.Time
+	for i, e := range events {
+		at := base.Add(time.Duration(issue*100+i) * time.Minute)
+		f.AddStateEventAt(t, issue, e.state, e.closer, e.repo, at)
+		if e.state == "reopened" {
+			wantAt = append(wantAt, at)
 		}
-		for i, r := range got {
-			if r.Closer != tc.want[i] || !r.At.Equal(wantAt[i]) || r.At.IsZero() {
-				t.Errorf("Reopens(%d)[%d] = %+v; want Closer %d at %v", tc.issue, i, r, tc.want[i], wantAt[i])
-			}
+	}
+	return wantAt
+}
+
+// checkReopens compares the reopenings of issue with the closers and times it should have.
+func checkReopens(t *testing.T, issue int, got []forge.Reopen, err error, want []int, wantAt []time.Time) {
+	t.Helper()
+	if err != nil || len(got) != len(want) {
+		t.Errorf("Reopens(%d) = %+v, %v; want %d items", issue, got, err, len(want))
+		return
+	}
+	for i, r := range got {
+		if r.Closer != want[i] || !r.At.Equal(wantAt[i]) || r.At.IsZero() {
+			t.Errorf("Reopens(%d)[%d] = %+v; want Closer %d at %v", issue, i, r, want[i], wantAt[i])
 		}
 	}
 }

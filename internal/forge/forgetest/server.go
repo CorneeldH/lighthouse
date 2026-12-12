@@ -826,40 +826,11 @@ func (s *Server) graphql(w http.ResponseWriter, r *http.Request) {
 		msgs = []string{m}
 	}
 	if len(msgs) > 0 {
-		var errs []any
-		for _, m := range msgs {
-			errs = append(errs, map[string]any{"message": m})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"data": nil, "errors": errs})
+		writeGraphQLErrors(w, msgs...)
 		return
 	}
-	var data any
-	switch op {
-	case "OpenPRsWithStatus":
-		data = s.openPRsWithStatus(req.Variables)
-	case "IssueChanges":
-		var err error
-		if data, err = s.issueChanges(req.Variables); err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"data": nil, "errors": []any{map[string]any{"message": err.Error()}}})
-			return
-		}
-	case "IssueCloser":
-		data = s.issueCloser(req.Variables)
-	case "IssueReopens":
-		var err error
-		if data, err = s.issueReopens(req.Variables); errors.Is(err, errIssueNotFound) {
-			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"repository": map[string]any{"issue": nil}},
-				"errors": []any{map[string]any{"type": "NOT_FOUND", "path": []any{"repository", "issue"}, "message": "Could not resolve to an Issue"}}})
-			return
-		} else if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"data": nil, "errors": []any{map[string]any{"message": err.Error()}}})
-			return
-		}
-	case "IssueClosingHeads":
-		data = s.issueClosingHeads(req.Variables)
-	default:
-		s.t.Errorf("forgetest: unknown GraphQL operation %q", op)
-		writeJSON(w, http.StatusOK, map[string]any{"errors": []any{map[string]any{"message": "unknown operation " + op}}})
+	data, ok := s.graphqlData(w, op, req.Variables)
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": data})
@@ -892,7 +863,7 @@ func (s *Server) connection(op string, after any, items []map[string]any, stuck 
 // issueChanges serves ChangeClosingPRs and ChangeRefPRs of issue nr, each connection only when its
 // @include variable (closing, refs) is true, after its own cursor (closingAfter, refsAfter).
 func (s *Server) issueChanges(vars map[string]any) (any, error) {
-	nr := int(commentID(vars["nr"]))
+	nr := issueNr(vars)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.IssueChangesPage2Fails[nr] && (vars["closingAfter"] != nil || vars["refsAfter"] != nil) {
@@ -909,7 +880,7 @@ func (s *Server) issueChanges(vars map[string]any) (any, error) {
 		}
 		issue["timelineItems"] = s.connection("IssueChanges", vars["refsAfter"], events, nil)
 	}
-	return map[string]any{"repository": map[string]any{"issue": issue}}, nil
+	return repoIssue(issue), nil
 }
 
 // Closer is the pull request of one close: Number 0 is a close by hand; Repo is its
@@ -931,17 +902,91 @@ type StateEvent struct {
 // into GitHub's NOT_FOUND error on repository.issue.
 var errIssueNotFound = errors.New("issue not found")
 
+// graphqlData answers operation op: its data, or ok false when it already wrote an error to w.
+func (s *Server) graphqlData(w http.ResponseWriter, op string, vars map[string]any) (data any, ok bool) {
+	switch op {
+	case "OpenPRsWithStatus":
+		data = s.openPRsWithStatus(vars)
+	case "IssueChanges":
+		var err error
+		if data, err = s.issueChanges(vars); err != nil {
+			writeGraphQLErrors(w, err.Error())
+			return nil, false
+		}
+	case "IssueCloser":
+		data = s.issueCloser(vars)
+	case "IssueReopens":
+		return s.issueReopensReply(w, vars)
+	case "IssueClosingHeads":
+		data = s.issueClosingHeads(vars)
+	default:
+		s.t.Errorf("forgetest: unknown GraphQL operation %q", op)
+		writeGraphQLErrors(w, "unknown operation "+op)
+		return nil, false
+	}
+	return data, true
+}
+
+// issueNotFoundBody is GitHub's answer for an issue that does not exist: a null issue and a
+// NOT_FOUND error on repository.issue.
+const issueNotFoundBody = `{"data":{"repository":{"issue":null}},"errors":[{"type":"NOT_FOUND","path":["repository","issue"],"message":"Could not resolve to an Issue"}]}`
+
+// writeGraphQLErrors answers 200 with null data and one error per message.
+func writeGraphQLErrors(w http.ResponseWriter, msgs ...string) {
+	var errs []any
+	for _, m := range msgs {
+		errs = append(errs, map[string]any{"message": m})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": nil, "errors": errs})
+}
+
+// repoIssue wraps issue as the data of a query on repository.issue.
+func repoIssue(issue any) map[string]any {
+	return map[string]any{"repository": map[string]any{"issue": issue}}
+}
+
+// repoIssueTimeline is repoIssue of an issue that holds only timelineItems.
+func repoIssueTimeline(items any) map[string]any {
+	return repoIssue(map[string]any{"timelineItems": items})
+}
+
+// closerNode is the closer of a ClosedEvent: a pull request number in repository repo.
+func closerNode(number int, repo string) map[string]any {
+	return map[string]any{"number": number, "repository": map[string]any{"nameWithOwner": repo}}
+}
+
+// issueNr is the issue number in the variables of a query.
+func issueNr(vars map[string]any) int { return int(commentID(vars["nr"])) }
+
+// issueReopensReply is issueReopens with its errors written to w: GitHub's NOT_FOUND on
+// repository.issue for an unknown issue, a plain GraphQL error otherwise. ok is false when it
+// answered.
+func (s *Server) issueReopensReply(w http.ResponseWriter, vars map[string]any) (data any, ok bool) {
+	data, err := s.issueReopens(vars)
+	switch {
+	case errors.Is(err, errIssueNotFound):
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, issueNotFoundBody)
+	case err != nil:
+		writeGraphQLErrors(w, err.Error())
+	default:
+		return data, true
+	}
+	return nil, false
+}
+
 // issueReopens serves the StateEvents of issue nr as the timelineItems of CLOSED_EVENT and
 // REOPENED_EVENT: __typename and createdAt on each, a closer (null for a close by hand) on a
 // ClosedEvent only, after the cursor in $after.
 func (s *Server) issueReopens(vars map[string]any) (any, error) {
-	nr := int(commentID(vars["nr"]))
+	nr := issueNr(vars)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.Issues[nr]; !ok {
 		return nil, errIssueNotFound
 	}
-	if s.IssueReopensPage2Fails[nr] && vars["after"] != nil {
+	after := vars["after"]
+	if s.IssueReopensPage2Fails[nr] && after != nil {
 		return nil, fmt.Errorf("something went wrong on page two")
 	}
 	var items []map[string]any
@@ -952,7 +997,7 @@ func (s *Server) issueReopens(vars map[string]any) (any, error) {
 			var closer any
 			if e.Closer.Number != 0 {
 				repo := cmp.Or(e.Closer.Repo, fmt.Sprint(vars["owner"], "/", vars["name"]))
-				closer = map[string]any{"number": e.Closer.Number, "repository": map[string]any{"nameWithOwner": repo}}
+				closer = closerNode(e.Closer.Number, repo)
 			}
 			node["closer"] = closer
 		} else {
@@ -960,14 +1005,13 @@ func (s *Server) issueReopens(vars map[string]any) (any, error) {
 		}
 		items = append(items, node)
 	}
-	issue := map[string]any{"timelineItems": s.connection("IssueReopens", vars["after"], items, nil)}
-	return map[string]any{"repository": map[string]any{"issue": issue}}, nil
+	return repoIssueTimeline(s.connection("IssueReopens", after, items, nil)), nil
 }
 
 // issueCloser serves the last ClosedEvent of issue nr, as timelineItems(last: 1) does: its
 // closer a pull request, or null for a close by hand; no node for an issue never closed.
 func (s *Server) issueCloser(vars map[string]any) any {
-	nr := int(commentID(vars["nr"]))
+	nr := issueNr(vars)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	nodes := []any{}
@@ -975,11 +1019,11 @@ func (s *Server) issueCloser(vars map[string]any) any {
 		var closer any
 		if last := cs[len(cs)-1]; last.Number != 0 {
 			repo := cmp.Or(last.Repo, fmt.Sprint(vars["owner"], "/", vars["name"]))
-			closer = map[string]any{"number": last.Number, "repository": map[string]any{"nameWithOwner": repo}}
+			closer = closerNode(last.Number, repo)
 		}
 		nodes = append(nodes, map[string]any{"closer": closer})
 	}
-	return map[string]any{"repository": map[string]any{"issue": map[string]any{"timelineItems": map[string]any{"nodes": nodes}}}}
+	return repoIssueTimeline(map[string]any{"nodes": nodes})
 }
 
 // operationName is the name after "query " or "mutation " at the start of a query.

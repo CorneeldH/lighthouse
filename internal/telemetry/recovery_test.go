@@ -249,15 +249,7 @@ func TestMeasureRecoveryReopen(t *testing.T) {
 	end := mergedAt.Add(RecoveryWindow)
 	day := func(n int) time.Time { return mergedAt.Add(time.Duration(n) * 24 * time.Hour) }
 	merge := Commit{SHA: "merge1", At: mergedAt}
-	tests := []struct {
-		name       string
-		issue      int
-		reopens    []Reopen
-		now        time.Time
-		wantCalls  int
-		wantStatus RecoveryStatus
-		wantAt     []time.Time
-	}{
+	tests := []reopenCase{
 		{"counts", 7, []Reopen{{At: day(2), Closer: 12}}, day(10), 1, RecoveryRecovered, []time.Time{day(2)}},
 		{"open window", 7, []Reopen{{At: day(2), Closer: 12}}, day(3), 1, RecoveryOpen, []time.Time{day(2)}},
 		{"after window", 7, []Reopen{{At: end.Add(time.Second), Closer: 12}}, day(10), 1, RecoveryNone, nil},
@@ -269,28 +261,43 @@ func TestMeasureRecoveryReopen(t *testing.T) {
 		{"two reopens, earliest", 7, []Reopen{{At: day(4), Closer: 12}, {At: day(2), Closer: 12}}, day(10), 1, RecoveryRecovered, []time.Time{day(2)}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			calls := 0
-			src := fakeSource{merge: merge, reopens: tt.reopens, reopenN: &calls}
-			got, err := MeasureRecovery(context.Background(), src, 12, tt.issue, mergedAt, tt.now)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if calls != tt.wantCalls {
-				t.Errorf("Reopens calls = %d, want %d", calls, tt.wantCalls)
-			}
-			if got.Status != tt.wantStatus {
-				t.Errorf("status = %q, want %q", got.Status, tt.wantStatus)
-			}
-			if len(got.Items) != len(tt.wantAt) {
-				t.Fatalf("items = %+v", got.Items)
-			}
-			for i, at := range tt.wantAt {
-				if g := got.Items[i]; g.Kind != "reopen" || g.Ref != "7" || !g.At.Equal(at) {
-					t.Errorf("item %d = %+v", i, g)
-				}
-			}
-		})
+		t.Run(tt.name, func(t *testing.T) { tt.check(t, merge, mergedAt) })
+	}
+}
+
+// reopenCase is one MeasureRecovery run with a reopening list: how often the source is asked, the
+// status and the times of the "reopen" items it should give.
+type reopenCase struct {
+	name       string
+	issue      int
+	reopens    []Reopen
+	now        time.Time
+	wantCalls  int
+	wantStatus RecoveryStatus
+	wantAt     []time.Time
+}
+
+func (tt reopenCase) check(t *testing.T, merge Commit, mergedAt time.Time) {
+	t.Helper()
+	calls := 0
+	src := fakeSource{merge: merge, reopens: tt.reopens, reopenN: &calls}
+	got, err := MeasureRecovery(context.Background(), src, 12, tt.issue, mergedAt, tt.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != tt.wantCalls {
+		t.Errorf("Reopens calls = %d, want %d", calls, tt.wantCalls)
+	}
+	if got.Status != tt.wantStatus {
+		t.Errorf("status = %q, want %q", got.Status, tt.wantStatus)
+	}
+	if len(got.Items) != len(tt.wantAt) {
+		t.Fatalf("items = %+v", got.Items)
+	}
+	for i, at := range tt.wantAt {
+		if g := got.Items[i]; g.Kind != "reopen" || g.Ref != "7" || !g.At.Equal(at) {
+			t.Errorf("item %d = %+v", i, g)
+		}
 	}
 }
 

@@ -126,13 +126,11 @@ func MeasureRecovery(ctx context.Context, src RecoverySource, pr, issue int, mer
 			rec.Items = append(rec.Items, RecoveryItem{Kind: "bug_issue", Ref: strconv.Itoa(is.Number), At: is.CreatedAt})
 		}
 	}
-	item, err := reopenItem(ctx, src, pr, issue, mergedAt, end)
+	reopened, err := reopenItem(ctx, src, pr, issue, mergedAt, end)
 	if err != nil {
 		return Recovery{}, err
 	}
-	if item != nil {
-		rec.Items = append(rec.Items, *item)
-	}
+	rec.Items = append(rec.Items, reopened...)
 	slices.SortFunc(rec.Items, func(a, b RecoveryItem) int {
 		if c := a.At.Compare(b.At); c != 0 {
 			return c
@@ -152,8 +150,8 @@ func MeasureRecovery(ctx context.Context, src RecoverySource, pr, issue int, mer
 }
 
 // reopenItem returns the "reopen" item of issue: the earliest reopening in the
-// window that pr closed, or nil. Without an issue it asks the source nothing.
-func reopenItem(ctx context.Context, src RecoverySource, pr, issue int, mergedAt, end time.Time) (*RecoveryItem, error) {
+// window that pr closed, or none. Without an issue it asks the source nothing.
+func reopenItem(ctx context.Context, src RecoverySource, pr, issue int, mergedAt, end time.Time) ([]RecoveryItem, error) {
 	if issue <= 0 {
 		return nil, nil
 	}
@@ -170,7 +168,7 @@ func reopenItem(ctx context.Context, src RecoverySource, pr, issue int, mergedAt
 	if first.IsZero() {
 		return nil, nil
 	}
-	return &RecoveryItem{Kind: "reopen", Ref: strconv.Itoa(issue), At: first}, nil
+	return []RecoveryItem{{Kind: "reopen", Ref: strconv.Itoa(issue), At: first}}, nil
 }
 
 // inWindow reports whether t is in (start, end].

@@ -239,7 +239,7 @@ func (s *Server) member(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+	notFound(w)
 }
 
 // listIssues serves the issues by iid, filtered on state (opened, closed, all; default all),
@@ -308,7 +308,7 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
 	it, ok := s.issues[iid]
 	s.mu.Unlock()
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, it)
@@ -366,7 +366,7 @@ func (s *Server) createAward(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if !known || dup {
 		// GitLab answers 404 for an award the user already gave.
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	s.AddAward(iid, nid, name, s.Login)
@@ -404,7 +404,7 @@ func (s *Server) listStateEvents(w http.ResponseWriter, r *http.Request) {
 	_, known := s.issues[iid]
 	s.mu.Unlock()
 	if !known {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	paginateOrFail(w, r, out, fail)
@@ -532,7 +532,7 @@ func (s *Server) getMR(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if found == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, found)
@@ -577,7 +577,7 @@ func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, mr)
 		return
 	}
-	writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+	notFound(w)
 }
 
 // decode reads a JSON object body; a body that is none fails the test and answers 400.
@@ -844,7 +844,7 @@ func (s *Server) updateMR(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if cp == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, cp)
@@ -922,7 +922,7 @@ func (s *Server) jobTrace(w http.ResponseWriter, r *http.Request) {
 	log, ok := s.traces[jid]
 	s.mu.Unlock()
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")

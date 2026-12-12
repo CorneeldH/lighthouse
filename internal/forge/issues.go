@@ -255,8 +255,8 @@ func (c *GitHub) IssueChanges(ctx context.Context, number int) ([]IssueChange, e
 		return nil, err
 	}
 	var closing, mentioning []IssueChange
-	vars := map[string]any{"owner": owner, "name": name, "nr": number,
-		"closing": true, "closingAfter": nil, "refs": true, "refsAfter": nil}
+	vars := issueVars(owner, name, number)
+	vars["closing"], vars["closingAfter"], vars["refs"], vars["refsAfter"] = true, nil, true, nil
 	what := fmt.Sprintf("pull requests of %s#%d", c.Repo, number)
 	for vars["closing"] == true || vars["refs"] == true {
 		is, err := c.issueChangesPage(ctx, vars, number)
@@ -371,59 +371,103 @@ func (c *GitHub) Reopens(ctx context.Context, number int) ([]Reopen, error) {
 	if err != nil {
 		return nil, err
 	}
-	vars := map[string]any{"owner": owner, "name": name, "nr": number, "after": nil}
-	var out []Reopen
-	closer := 0
+	var log reopenLog
+	var after any
 	for {
-		var data struct {
-			Repository *struct {
-				Issue *struct {
-					TimelineItems struct {
-						PageInfo pageInfo `json:"pageInfo"`
-						Nodes    []struct {
-							Typename  string    `json:"__typename"`
-							CreatedAt time.Time `json:"createdAt"`
-							Closer    *struct {
-								Number     int `json:"number"`
-								Repository struct {
-									NameWithOwner string `json:"nameWithOwner"`
-								} `json:"repository"`
-							} `json:"closer"`
-						} `json:"nodes"`
-					} `json:"timelineItems"`
-				} `json:"issue"`
-			} `json:"repository"`
-		}
-		if err := c.graphql(ctx, issueReopensQuery, vars, &data); err != nil {
-			if issueNotFound(err) {
-				return nil, nil
-			}
+		tl, err := c.reopensPage(ctx, issueVars(owner, name, number), after)
+		if err != nil || tl == nil {
 			return nil, err
 		}
-		if data.Repository == nil || data.Repository.Issue == nil {
-			return nil, nil
-		}
-		tl := data.Repository.Issue.TimelineItems
 		for _, n := range tl.Nodes {
 			switch n.Typename {
 			case "ClosedEvent":
-				closer = 0
-				if n.Closer != nil && strings.EqualFold(n.Closer.Repository.NameWithOwner, c.Repo) {
-					closer = n.Closer.Number
-				}
+				log.closed(n.closerNumber(c.Repo))
 			case "ReopenedEvent":
-				out = append(out, Reopen{At: n.CreatedAt, Closer: closer})
+				log.reopened(n.CreatedAt)
 			}
 		}
-		next, done, err := nextCursor(fmt.Sprintf("reopens of %s#%d", c.Repo, number), tl.PageInfo, vars["after"])
+		next, done, err := nextCursor(fmt.Sprintf("reopens of %s#%d", c.Repo, number), tl.PageInfo, after)
 		if err != nil {
 			return nil, err
 		}
 		if done {
-			return out, nil
+			return log.out, nil
 		}
-		vars["after"] = next
+		after = next
 	}
+}
+
+// ghReopensNode is one close or reopen event of the timeline of an issue.
+type ghReopensNode struct {
+	Typename  string    `json:"__typename"`
+	CreatedAt time.Time `json:"createdAt"`
+	Closer    *struct {
+		Number     int `json:"number"`
+		Repository struct {
+			NameWithOwner string `json:"nameWithOwner"`
+		} `json:"repository"`
+	} `json:"closer"`
+}
+
+// closerNumber is the number of the pull request of a ClosedEvent and whether it lives in repo
+// (compared without regard to case).
+func (n ghReopensNode) closerNumber(repo string) (int, bool) {
+	if n.Closer == nil {
+		return 0, false
+	}
+	return n.Closer.Number, strings.EqualFold(n.Closer.Repository.NameWithOwner, repo)
+}
+
+type ghReopensTimeline struct {
+	PageInfo pageInfo        `json:"pageInfo"`
+	Nodes    []ghReopensNode `json:"nodes"`
+}
+
+// issueVars are the variables that name an issue in a GraphQL query.
+func issueVars(owner, name string, number int) map[string]any {
+	return map[string]any{"owner": owner, "name": name, "nr": number}
+}
+
+// reopensPage reads one page of the close and reopen events; nil without an error when the
+// issue does not exist.
+func (c *GitHub) reopensPage(ctx context.Context, vars map[string]any, after any) (*ghReopensTimeline, error) {
+	vars["after"] = after
+	var data struct {
+		Repository *struct {
+			Issue *struct {
+				TimelineItems ghReopensTimeline `json:"timelineItems"`
+			} `json:"issue"`
+		} `json:"repository"`
+	}
+	if err := c.graphql(ctx, issueReopensQuery, vars, &data); err != nil {
+		if issueNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if data.Repository == nil || data.Repository.Issue == nil {
+		return nil, nil
+	}
+	return &data.Repository.Issue.TimelineItems, nil
+}
+
+// reopenLog collects the reopenings of an issue from its close and reopen events in order, each
+// with the closer of the close before it.
+type reopenLog struct {
+	out    []Reopen
+	closer int
+}
+
+// closed notes a close; number counts as the closer only when sameRepo.
+func (l *reopenLog) closed(number int, sameRepo bool) {
+	l.closer = 0
+	if sameRepo {
+		l.closer = number
+	}
+}
+
+func (l *reopenLog) reopened(at time.Time) {
+	l.out = append(l.out, Reopen{At: at, Closer: l.closer})
 }
 
 // Closer is the number of the pull request that closed issue number the last time, from the
@@ -452,7 +496,7 @@ func (c *GitHub) Closer(ctx context.Context, number int) (int, error) {
 			} `json:"issue"`
 		} `json:"repository"`
 	}
-	if err := c.graphql(ctx, issueCloserQuery, map[string]any{"owner": owner, "name": name, "nr": number}, &data); err != nil {
+	if err := c.graphql(ctx, issueCloserQuery, issueVars(owner, name, number), &data); err != nil {
 		return 0, err
 	}
 	if data.Repository == nil || data.Repository.Issue == nil {
