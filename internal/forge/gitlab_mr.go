@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	neturl "net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -279,6 +280,8 @@ func (g *GitLab) Reopens(ctx context.Context, number int) ([]Reopen, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The API does not promise an order: walk by creation time, equal times keep the API order.
+	sort.SliceStable(events, func(i, j int) bool { return events[i].CreatedAt.Before(events[j].CreatedAt) })
 	var out []Reopen
 	closer := 0
 	for _, e := range events {

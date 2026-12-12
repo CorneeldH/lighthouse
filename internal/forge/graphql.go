@@ -36,7 +36,7 @@ func issueNotFound(err error) bool {
 		return false
 	}
 	for _, e := range errs {
-		if e.Type != "NOT_FOUND" || len(e.Path) < 2 || e.Path[0] != "repository" || e.Path[1] != "issue" {
+		if e.Type != "NOT_FOUND" || len(e.Path) != 2 || e.Path[0] != "repository" || e.Path[1] != "issue" {
 			return false
 		}
 	}
