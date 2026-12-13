@@ -1329,3 +1329,18 @@ func TestMarkScheduledSeenRefuses(t *testing.T) {
 		t.Errorf("scheduled_seen = %v, want none", got)
 	}
 }
+
+// A served repo with an old [labels] key is skipped with one line naming its path and labels
+// migrate, and gets no forge source; its slug is unknown, so it is not among the served slugs.
+func TestServeStartSkipsRepoWithOldLabelKeyLoudly(t *testing.T) {
+	old := repoDir(t, oldKeyRepo)
+	var errOut bytes.Buffer
+	got, served, err := forgeRepos(hostToml(t, old), "", "", nil, &errOut)
+	if err != nil {
+		t.Fatalf("forgeRepos: %v", err)
+	}
+	if len(got) != 0 || len(served) != 0 {
+		t.Errorf("sources = %q, slugs = %q, want none", slugs(got), served)
+	}
+	oldKeySkipLine(t, errOut.String(), old)
+}

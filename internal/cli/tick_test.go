@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -2319,5 +2320,42 @@ func TestTickPushedCheckFailureHoldsFingerprint(t *testing.T) {
 				t.Errorf("fingerprint saved = %v, want %v\n%s", saved, !fail, errOut.String())
 			}
 		})
+	}
+}
+
+// oldKey is a removed [labels] key that labels migrate rewrites.
+var oldKey = config.OldLabelKeys[len(config.OldLabelKeys)-2]
+
+// oldKeyRepo is a complete repo whose lighthouse.toml still has the removed [labels] key.
+var oldKeyRepo = completeRepo + "\n[labels]\n" + oldKey + " = \"oldkey-value\"\n"
+
+// oldKeySkipLine is the one skip line a repo with an old label key gets: its config path and the
+// error of the old key with its migrate command, no slug (it is unknown when the load fails).
+func oldKeySkipLine(t *testing.T, errOut, path string) string {
+	t.Helper()
+	want := config.OldLabelKeyError(filepath.Join(path, "lighthouse.toml"), oldKey).Error()
+	for _, l := range strings.Split(errOut, "\n") {
+		if strings.Contains(l, path+":") {
+			if !strings.Contains(l, want) {
+				t.Errorf("skip line %q lacks %q", l, want)
+			}
+			return l
+		}
+	}
+	t.Errorf("no skip line for %s:\n%s", path, errOut)
+	return ""
+}
+
+func TestTickSkipsRepoWithOldLabelKeyLoudly(t *testing.T) {
+	old := repoDir(t, oldKeyRepo)
+	env, db := tickFixture(t, old)
+	fakeForge(t, &env)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); !errors.Is(err, errSilent) {
+		t.Fatalf("err = %v, want errSilent", err)
+	}
+	oldKeySkipLine(t, errOut.String(), old)
+	if strings.Contains(errOut.String(), "gathered") {
+		t.Errorf("repo with an old label key was gathered:\n%s", errOut.String())
 	}
 }
