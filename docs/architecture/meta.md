@@ -85,6 +85,10 @@ that pin files of the repo against each other, and the architecture docs you are
   pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains.
 - **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
   checks that, assembles the notes and drives the release train.
+- **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`
+  (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
+  per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
+  ratchet doc `docs/python-quality.md` in `python-standard`, needs its line there.
 - **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map
   (`docs/site/data/loop.json`) matches the issues labelled `loop`.
 - **Pins.** `internal/pins` loads the `[pins.*]` of `lighthouse.toml` and measures each pin
