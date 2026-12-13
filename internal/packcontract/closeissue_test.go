@@ -279,7 +279,9 @@ func TestCloseIssueB7ClassifiesOpenCriteria(t *testing.T) {
 
 // Classification: fails when B7 asks a question although every open criterion is code or docs,
 // stops ticking the done criteria and handing off to start-issue in that case, leaves no trace in
-// the after-merge comment of what continues, or drops the question for a mix of kinds.
+// the after-merge comment of what continues, drops the question for a mix of kinds, lets a
+// criterion not measurable from here count as code or docs, or hands off again on the same PR
+// (close-check and start-issue would hand off to each other without end).
 func TestCloseIssueB7CodeOrDocsNeedsNoQuestion(t *testing.T) {
 	for variant, body := range variants(t, closeIssue) {
 		t.Run(variant, func(t *testing.T) {
@@ -292,6 +294,11 @@ func TestCloseIssueB7CodeOrDocsNeedsNoQuestion(t *testing.T) {
 				"/lighthouse-write-handoff",
 				"next: /lighthouse-start-issue <nr>")
 			wantNone(t, code, "lighthouse ask", "next: /lighthouse-close-issue")
+			wantAll(t, code, "A criterion `not measurable from here` is never code or docs.")
+			wantOrder(t, code,
+				"an earlier `After-merge check of #<pr>` comment for the same `<pr>`",
+				"continue as new work",
+				"B7 asks the question (below)")
 			// The otherwise row and the kinds table name the new outcome.
 			wantAll(t, b7,
 				"when every open criterion is code or docs, the handoff to `lighthouse-start-issue`",

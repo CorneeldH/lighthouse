@@ -320,10 +320,16 @@ so B7 runs it. Tick the `demonstrably done` criteria in the issue body through
 `lighthouse-write-issue` (if installed), leave the issue open, then `/lighthouse-write-handoff`
 with `next: /lighthouse-start-issue <nr>`. The handoff names the open criteria under `Context:`. A
 choice that is still inside what is missing (a line boundary, a follow-up PR) is for the
-start-issue run, which has the context of the work.
+start-issue run, which has the context of the work. A criterion `not measurable from here` is
+never code or docs. Once per PR: when the issue already carries an earlier `After-merge check of
+#<pr>` comment for the same `<pr>` whose last line says the open criteria continue as new work,
+the start-issue round since then brought no new PR for them. Then this branch does not apply and
+B7 asks the question (below), so close-check and start-issue never hand off to each other without
+end.
 
-**Otherwise** (a mix of kinds, or every open criterion is manual work or an event, or not measurable from here): one question (below). A
-criterion that waits on an issue goes into `--what` with its predecessor.
+**Otherwise** (a mix of kinds, and every other case: every open criterion is manual work or an
+event, a criterion is not measurable from here, or a second code-or-docs round on the same PR):
+one question (below). A criterion that waits on an issue goes into `--what` with its predecessor.
 
 When a `lighthouse forge issue block` fails, B7 falls back to the question: without the relation
 the tick does not park, and the handoff would start a new after-merge check at once.
