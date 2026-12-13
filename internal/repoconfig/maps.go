@@ -57,12 +57,7 @@ const defaultMapExempt = "issue"
 // mapsFrom validates the [[map]] blocks. It reports every problem, naming the block by its
 // position and, when it has one, its name.
 func mapsFrom(raws []rawMap, md toml.MetaData) ([]Map, error) {
-	var errs []error
-	for _, k := range md.Undecoded() {
-		if key := k.String(); key == "map" || strings.HasPrefix(key, "map.") {
-			errs = append(errs, fmt.Errorf("unknown key %s", key))
-		}
-	}
+	errs := unknownMapKeys(md)
 	var out []Map
 	seen := map[string]bool{}
 	catalogs := 0
@@ -71,50 +66,72 @@ func mapsFrom(raws []rawMap, md toml.MetaData) ([]Map, error) {
 		if r.Name != "" {
 			at = fmt.Sprintf("map[%d] %q", i, r.Name)
 		}
-		fail := func(format string, a ...any) {
-			errs = append(errs, fmt.Errorf("%s: %s", at, fmt.Sprintf(format, a...)))
-		}
-		switch {
-		case r.Name == "":
-			fail("name is required")
-		case seen[r.Name]:
-			fail("duplicate name %q", r.Name)
+		for _, msg := range checkMap(r, seen, &catalogs) {
+			errs = append(errs, fmt.Errorf("%s: %s", at, msg))
 		}
 		seen[r.Name] = true
-		switch r.Role {
-		case "catalog":
-			if catalogs++; catalogs > 1 {
-				fail("more than one block has role \"catalog\"")
-			}
-		case "view":
-		default:
-			fail("role %q is not catalog or view", r.Role)
-		}
-		if r.File == "" {
-			fail("file is required")
-		}
-		if r.Items == "" {
-			fail("items is required")
-		}
-		for j, c := range r.Cover {
-			switch {
-			case c.Each == "" && c.Registry == "":
-				fail("cover[%d]: each or registry is required", j)
-			case c.Registry != "" && !slices.Contains(mapRegistries, c.Registry):
-				fail("cover[%d]: registry %q is not one of %s", j, c.Registry, strings.Join(mapRegistries, ", "))
-			}
-		}
-		m := Map{
-			Name: r.Name, Role: r.Role, File: r.File, Items: r.Items,
-			Text: r.Text, Cover: r.Cover, Derive: r.Derive,
-			CatalogID: r.CatalogID, Source: r.Source, Exempt: r.Exempt, Match: r.Match,
-		}
+		m := Map(r)
 		if m.Role == "view" && m.Exempt == "" {
 			m.Exempt = defaultMapExempt
 		}
 		out = append(out, m)
 	}
 	return out, errors.Join(errs...)
+}
+
+// unknownMapKeys reports every undecoded key under map.
+func unknownMapKeys(md toml.MetaData) []error {
+	var errs []error
+	for _, k := range md.Undecoded() {
+		if key := k.String(); key == "map" || strings.HasPrefix(key, "map.") {
+			errs = append(errs, fmt.Errorf("unknown key %s", key))
+		}
+	}
+	return errs
+}
+
+// checkMap returns the problems of one block. seen holds the names of the blocks before it;
+// catalogs counts the catalog blocks so far and is raised for this one.
+func checkMap(r rawMap, seen map[string]bool, catalogs *int) []string {
+	var msgs []string
+	switch {
+	case r.Name == "":
+		msgs = append(msgs, "name is required")
+	case seen[r.Name]:
+		msgs = append(msgs, fmt.Sprintf("duplicate name %q", r.Name))
+	}
+	switch r.Role {
+	case "catalog":
+		if *catalogs++; *catalogs > 1 {
+			msgs = append(msgs, `more than one block has role "catalog"`)
+		}
+	case "view":
+	default:
+		msgs = append(msgs, fmt.Sprintf("role %q is not catalog or view", r.Role))
+	}
+	if r.File == "" {
+		msgs = append(msgs, "file is required")
+	}
+	if r.Items == "" {
+		msgs = append(msgs, "items is required")
+	}
+	for j, c := range r.Cover {
+		if msg := checkCover(c); msg != "" {
+			msgs = append(msgs, fmt.Sprintf("cover[%d]: %s", j, msg))
+		}
+	}
+	return msgs
+}
+
+// checkCover returns the problem of one cover, or "".
+func checkCover(c Cover) string {
+	switch {
+	case c.Each == "" && c.Registry == "":
+		return "each or registry is required"
+	case c.Registry != "" && !slices.Contains(mapRegistries, c.Registry):
+		return fmt.Sprintf("registry %q is not one of %s", c.Registry, strings.Join(mapRegistries, ", "))
+	}
+	return ""
 }
 
 // ScheduleJobs returns a copy of the jobs a [[schedule]] can name.
