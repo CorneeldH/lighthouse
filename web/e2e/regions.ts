@@ -28,11 +28,19 @@ function locate(page: Page, entry: string) {
   return page.getByRole(kind as 'region' | 'group', { name, exact: true })
 }
 
-// Fails when a region of the tab is missing, still loading, or shows an error message.
-export async function expectRegions(page: Page, tab: TabName, timeout = 5_000): Promise<void> {
+// The message of the failure that an error text on the page causes.
+export const ERROR_TEXT_FAILURE = 'error text on the page'
+
+// Fails when a region of the tab is missing.
+export async function expectPresent(page: Page, tab: TabName, timeout = 5_000): Promise<void> {
   for (const entry of REGIONS[tab]) {
     await expect(locate(page, entry).first(), entry).toBeVisible({ timeout })
   }
+}
+
+// Fails when a region of the tab is missing, still loading, or shows an error message.
+export async function expectRegions(page: Page, tab: TabName, timeout = 5_000): Promise<void> {
+  await expectPresent(page, tab, timeout)
   await expect(page.getByText('Loading…')).toHaveCount(0, { timeout })
-  await expect(page.getByText(ERROR_TEXT)).toHaveCount(0, { timeout })
+  await expect(page.getByText(ERROR_TEXT), ERROR_TEXT_FAILURE).toHaveCount(0, { timeout })
 }

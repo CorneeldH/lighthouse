@@ -1,6 +1,6 @@
 import type { FakeIssue, Scenario } from './fake-github.ts'
 import { expect, test } from './fixtures.ts'
-import { expectRegions, type TabName } from './regions.ts'
+import { ERROR_TEXT_FAILURE, expectPresent, expectRegions, type TabName } from './regions.ts'
 
 // Real protocol headers, so the test also exercises the classification in the server.
 const QUESTION_AB = '🤖 Vraag · fase plan\n\nKies A of B?'
@@ -277,7 +277,8 @@ test('every tab shows its content: an error message fails the gate', async ({ pa
   github.set({ status: 500 })
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
   await page.goto(url)
-  // The regions are there, but the forge error in them must still fail the check.
+  // Every region is there, so only the error text can fail the check.
+  await expectPresent(page, 'controller', 10_000)
   await expect(page.getByRole('region', { name: 'Open questions' }).getByRole('alert')).toBeVisible()
-  await expect(expectRegions(page, 'controller', 1_000)).rejects.toThrow()
+  await expect(expectRegions(page, 'controller', 1_000)).rejects.toThrow(ERROR_TEXT_FAILURE)
 })
