@@ -173,13 +173,13 @@ date -u +%Y-%m-%dT%H:%M:%SZ
 
 Before *every* dispatch a snapshot of the plan: `cp <plan> <ATTEMPT>/round-<n>.snapshot.md`.
 
-#### Direction check (round 1 only)
+#### Direction check (before every round)
 
-Round 1 also checks the direction: the references to tenets, strategy and area lines in the
-plan, and the decisions against them. Once per attempt, before the dispatch of round 1:
+Every round also checks the direction: the references to tenets, strategy and area lines in the
+plan, and the decisions against them. Run it before the dispatch of round 1; a round n ≥ 2 reruns it on the fixed document (below):
 
 ```bash
-lighthouse direction refs <plan> > <ATTEMPT>/round-1.refs.txt 2>&1; echo "exit=$?"
+lighthouse direction refs <plan> > <ATTEMPT>/round-<n>.refs.txt 2>&1; echo "exit=$?"
 ```
 
 Read the exit code and the file (stdout and stderr both went into it):
@@ -201,7 +201,13 @@ The direction documents are more `--context` paths, from `lighthouse config`:
 
 A repo without those paths skips that context. Call these paths plus the refs file (if any) the
 `<direction context>`: every `--context` of round 1 and of its retry, and the context lines of
-the Opus dispatch. Rounds n ≥ 2 only verify fixes and get no direction context.
+the Opus dispatch. 
+
+Round n ≥ 2: before each verification round run the same command into
+`<ATTEMPT>/round-<n>.refs.txt` and read it the same way. The verifier prompt takes no refs file
+(it judges only the fix diff), so you carry the result yourself: every line is a direction finding
+of round n, put in the round's table next to the verifier's and judged at the gate, and a
+`COULD NOT CHECK` line goes in the gate message. A fix can bring a bad citation; this catches it.
 
 
 **Only round 1 is a review**, and it is always paired: Codex and Opus side by side (*Round 1:
