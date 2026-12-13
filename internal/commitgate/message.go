@@ -57,9 +57,10 @@ var (
 	reasonUndeclaredImport = reasons[2]
 )
 
-// block is the result of a refused commit: the message starts with the tag of r.
-func block(r hook.Reason, b *strings.Builder) Result {
-	res := hook.Block(r, b.String())
+// block is the result of a refused commit: the message starts with the tag of r and ends in the
+// Next paragraph next.
+func block(r hook.Reason, b *strings.Builder, next string) Result {
+	res := hook.Block(r, b.String()+"\nNext: "+next+"\n")
 	return Result{Code: res.Code, Stderr: res.Stderr}
 }
 

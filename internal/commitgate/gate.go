@@ -618,7 +618,7 @@ func (g *Gate) verdict(status int, output, root string, s *settings, brake Brake
 		failLine += "\nFirst error: " + firstError(output)
 	}
 	b.WriteString(failLine + "\n" + s.hint + "\n\n" + output + "\n")
-	res := block(reasonTestsRed, &b)
+	res := block(reasonTestsRed, &b, "fix what the output above shows in a new commit, then continue; do not skip the gate.")
 	return &res
 }
 
