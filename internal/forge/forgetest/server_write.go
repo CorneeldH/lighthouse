@@ -22,12 +22,12 @@ var (
 func (s *Server) decode(w http.ResponseWriter, r *http.Request, allowed []string) (map[string]any, bool) {
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Problems parsing JSON"})
+		writeMessage(w, http.StatusUnprocessableEntity, "Problems parsing JSON")
 		return nil, false
 	}
 	for k := range body {
 		if !slices.Contains(allowed, k) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed: unknown field " + k})
+			writeMessage(w, http.StatusUnprocessableEntity, "Validation Failed: unknown field "+k)
 			return nil, false
 		}
 	}
@@ -98,7 +98,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	ms, ok := s.milestoneObject(body["milestone"])
 	if !ok {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed: milestone does not exist"})
+		writeMessage(w, http.StatusUnprocessableEntity, "Validation Failed: milestone does not exist")
 		return
 	}
 	var names []string
@@ -146,14 +146,14 @@ func (s *Server) patchIssue(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	it := s.target(r)
 	if it == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		writeMessage(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	for k, v := range body {
 		if k == "milestone" {
 			ms, ok := s.milestoneObject(v)
 			if !ok {
-				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed: milestone does not exist"})
+				writeMessage(w, http.StatusUnprocessableEntity, "Validation Failed: milestone does not exist")
 				return
 			}
 			v = ms
@@ -172,14 +172,14 @@ func (s *Server) addLabels(w http.ResponseWriter, r *http.Request) {
 		Labels []string `json:"labels"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Problems parsing JSON"})
+		writeMessage(w, http.StatusUnprocessableEntity, "Problems parsing JSON")
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	it := s.target(r)
 	if it == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		writeMessage(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	names := labelNames(it["labels"])
@@ -197,13 +197,13 @@ func (s *Server) removeLabel(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	it := s.target(r)
 	if it == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		writeMessage(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	label := r.PathValue("label")
 	names := labelNames(it["labels"])
 	if !slices.Contains(names, label) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Label does not exist"})
+		writeMessage(w, http.StatusNotFound, "Label does not exist")
 		return
 	}
 	names = slices.DeleteFunc(names, func(n string) bool { return n == label })
@@ -224,7 +224,7 @@ func (s *Server) addBlockedBy(w http.ResponseWriter, r *http.Request) {
 		_, err = req.IssueID.Int64()
 	}
 	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed: issue_id must be an integer"})
+		writeMessage(w, http.StatusUnprocessableEntity, "Validation Failed: issue_id must be an integer")
 		return
 	}
 	s.mu.Lock()
@@ -242,7 +242,7 @@ func (s *Server) addBlockedBy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, it)
 		return
 	}
-	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed: no issue with that id"})
+	writeMessage(w, http.StatusUnprocessableEntity, "Validation Failed: no issue with that id")
 }
 
 // searchIssues serves Issues (pull requests included, which the client must drop) whose title
@@ -307,7 +307,7 @@ func (s *Server) patchPull(w http.ResponseWriter, r *http.Request) {
 	n, _ := strconv.Atoi(r.PathValue("number"))
 	pi := s.pullIndex(n)
 	if pi < 0 {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		writeMessage(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	for k, v := range body {
@@ -365,7 +365,7 @@ func (s *Server) milestone(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+	writeMessage(w, http.StatusNotFound, "Not Found")
 }
 
 func (s *Server) createMilestone(w http.ResponseWriter, r *http.Request) {
@@ -394,7 +394,7 @@ func (s *Server) patchMilestone(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if st, set := body["state"]; set && st != "open" && st != "closed" {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed: state is invalid"})
+		writeMessage(w, http.StatusUnprocessableEntity, "Validation Failed: state is invalid")
 		return
 	}
 	for _, m := range s.Milestones {
@@ -406,7 +406,7 @@ func (s *Server) patchMilestone(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+	writeMessage(w, http.StatusNotFound, "Not Found")
 }
 
 func (s *Server) labels(w http.ResponseWriter, r *http.Request) {
@@ -437,8 +437,7 @@ func (s *Server) createLabel(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	for _, n := range s.Labels {
 		if strings.EqualFold(n, name) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed",
-				"errors": []any{map[string]any{"resource": "Label", "code": "already_exists", "field": "name"}}})
+			writeLabelExists(w)
 			return
 		}
 	}
@@ -457,7 +456,7 @@ func (s *Server) deleteLabel(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	i := slices.Index(s.Labels, name)
 	if i < 0 {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		writeMessage(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	s.Labels = slices.Delete(s.Labels, i, i+1)
@@ -481,7 +480,7 @@ func (s *Server) renameLabel(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	i := slices.Index(s.Labels, name)
 	if i < 0 {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		writeMessage(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	if to == "" {
@@ -490,8 +489,7 @@ func (s *Server) renameLabel(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, n := range s.Labels {
 		if n != name && strings.EqualFold(n, to) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed",
-				"errors": []any{map[string]any{"resource": "Label", "code": "already_exists", "field": "name"}}})
+			writeLabelExists(w)
 			return
 		}
 	}
@@ -516,7 +514,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 	known := slices.Contains(s.Commits, r.PathValue("sha"))
 	s.mu.Unlock()
 	if !known {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		writeMessage(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sha": r.PathValue("sha")})
@@ -540,7 +538,7 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 	status, ok := s.Compares[r.PathValue("spec")]
 	s.mu.Unlock()
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		writeMessage(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": status})
@@ -558,10 +556,21 @@ func (s *Server) createAdvisory(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, k := range []string{"summary", "description", "severity"} {
 		if v, _ := body[k].(string); v == "" {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed: " + k + " is missing"})
+			writeMessage(w, http.StatusUnprocessableEntity, "Validation Failed: "+k+" is missing")
 			return
 		}
 	}
 	repo := r.PathValue("owner") + "/" + r.PathValue("name")
 	writeJSON(w, http.StatusCreated, map[string]any{"ghsa_id": "GHSA-abcd-efgh-ijkl", "html_url": "https://github.com/" + repo + "/security/advisories/GHSA-abcd-efgh-ijkl"})
+}
+
+// writeMessage answers status with the {"message": msg} body of a GitHub error.
+func writeMessage(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"message": msg})
+}
+
+// writeLabelExists answers the 422 of a label name that is taken.
+func writeLabelExists(w http.ResponseWriter) {
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed",
+		"errors": []any{map[string]any{"resource": "Label", "code": "already_exists", "field": "name"}}})
 }

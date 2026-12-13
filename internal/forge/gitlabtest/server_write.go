@@ -100,7 +100,7 @@ func (s *Server) body(w http.ResponseWriter, r *http.Request, allowed []string) 
 	}
 	for k := range body {
 		if !slices.Contains(allowed, k) {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request - unknown parameter " + k})
+			writeMessage(w, http.StatusBadRequest, "400 Bad request - unknown parameter "+k)
 			return nil, false
 		}
 	}
@@ -108,7 +108,7 @@ func (s *Server) body(w http.ResponseWriter, r *http.Request, allowed []string) 
 }
 
 func notFound(w http.ResponseWriter) {
-	writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+	writeMessage(w, http.StatusNotFound, "404 Not found")
 }
 
 // milestoneObject is the milestone with global id v, as an issue embeds it. Caller holds mu.
@@ -163,7 +163,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.FailIssueCreate != 0 {
-		writeJSON(w, s.FailIssueCreate, map[string]any{"message": http.StatusText(s.FailIssueCreate)})
+		writeMessage(w, s.FailIssueCreate, http.StatusText(s.FailIssueCreate))
 		return
 	}
 	s.mu.Lock()
@@ -183,7 +183,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	if id, set := body["milestone_id"]; set {
 		m, found := s.milestoneObject(id)
 		if !found {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request - milestone not found"})
+			writeMessage(w, http.StatusBadRequest, "400 Bad request - milestone not found")
 			return
 		}
 		it["milestone"] = m
@@ -226,7 +226,7 @@ func (s *Server) editIssue(w http.ResponseWriter, r *http.Request) {
 		} else if m, found := s.milestoneObject(id); found {
 			it["milestone"] = m
 		} else {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request - milestone not found"})
+			writeMessage(w, http.StatusBadRequest, "400 Bad request - milestone not found")
 			return
 		}
 	}
@@ -243,7 +243,7 @@ func (s *Server) createLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Free {
-		writeJSON(w, http.StatusForbidden, map[string]any{"message": "403 Forbidden - blocking links need a paid plan"})
+		writeMessage(w, http.StatusForbidden, "403 Forbidden - blocking links need a paid plan")
 		return
 	}
 	project, _ := body["target_project_id"].(string)
@@ -315,7 +315,7 @@ func (s *Server) editMilestone(w http.ResponseWriter, r *http.Request) {
 			if ev, set := body["state_event"]; set {
 				state, valid := map[any]string{"close": "closed", "activate": "active"}[ev]
 				if !valid {
-					writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request - state_event does not have a valid value"})
+					writeMessage(w, http.StatusBadRequest, "400 Bad request - state_event does not have a valid value")
 					return
 				}
 				m["state"] = state
@@ -363,7 +363,7 @@ func (s *Server) createMR(w http.ResponseWriter, r *http.Request) {
 	if id, set := body["milestone_id"]; set {
 		m, found := s.milestoneObject(id)
 		if !found {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request - milestone not found"})
+			writeMessage(w, http.StatusBadRequest, "400 Bad request - milestone not found")
 			return
 		}
 		mr["milestone"] = m
@@ -398,13 +398,13 @@ func (s *Server) createLabel(w http.ResponseWriter, r *http.Request) {
 	name, _ := body["name"].(string)
 	color, _ := body["color"].(string)
 	if name == "" || !labelColorRe.MatchString(color) {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request - name and a color like #rrggbb are required"})
+		writeMessage(w, http.StatusBadRequest, "400 Bad request - name and a color like #rrggbb are required")
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if slices.Contains(s.labels, name) {
-		writeJSON(w, http.StatusConflict, map[string]any{"message": "Label already exists"})
+		writeMessage(w, http.StatusConflict, "Label already exists")
 		return
 	}
 	s.labels = append(s.labels, name)
@@ -444,7 +444,7 @@ func (s *Server) renameLabel(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	to, _ := body["new_name"].(string)
 	if _, hasColor := body["color"]; to == "" && !hasColor {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request - new_name or color is required"})
+		writeMessage(w, http.StatusBadRequest, "400 Bad request - new_name or color is required")
 		return
 	}
 	s.mu.Lock()
@@ -459,7 +459,7 @@ func (s *Server) renameLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if slices.Contains(s.labels, to) {
-		writeJSON(w, http.StatusConflict, map[string]any{"message": "Label already exists"})
+		writeMessage(w, http.StatusConflict, "Label already exists")
 		return
 	}
 	s.labels[i] = to
@@ -485,7 +485,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	switch {
 	case fail:
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "500 Internal Server Error"})
+		writeMessage(w, http.StatusInternalServerError, "500 Internal Server Error")
 	case known:
 		writeJSON(w, http.StatusOK, map[string]any{"id": sha})
 	default:
@@ -508,7 +508,7 @@ func (s *Server) SetMergeBase(sha, branch, relation string) {
 func (s *Server) mergeBaseOf(w http.ResponseWriter, r *http.Request) {
 	refs := r.URL.Query()["refs[]"]
 	if len(refs) != 2 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request"})
+		writeMessage(w, http.StatusBadRequest, "400 Bad request")
 		return
 	}
 	s.mu.Lock()
@@ -518,7 +518,7 @@ func (s *Server) mergeBaseOf(w http.ResponseWriter, r *http.Request) {
 	case !ok:
 		notFound(w)
 	case relation == "invalid":
-		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request"})
+		writeMessage(w, http.StatusBadRequest, "400 Bad request")
 	case relation == "identical" || relation == "ahead":
 		writeJSON(w, http.StatusOK, map[string]any{"id": refs[0]})
 	case relation == "behind":
@@ -526,4 +526,9 @@ func (s *Server) mergeBaseOf(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"id": "common-ancestor"})
 	}
+}
+
+// writeMessage answers status with the {"message": msg} body of a GitLab error.
+func writeMessage(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"message": msg})
 }
