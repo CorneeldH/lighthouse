@@ -389,3 +389,4 @@ What happens within one turn, which skill joins in and which hook steps in, is o
 
 The hooks run only in Claude Code. In Codex and OpenCode the skills and `AGENTS.md` are there,
 but no hook is: check the branch yourself before a commit, and run your `[test_gate] command`.
+See [Opt-in: the board](install.md#opt-in-the-board) for how to look up the IDs.
