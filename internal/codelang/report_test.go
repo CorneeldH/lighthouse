@@ -85,7 +85,7 @@ func TestMainOutput(t *testing.T) {
 			comments++
 		}
 	}
-	next, last, secondLast := out[len(out)-1], out[len(out)-2], out[len(out)-3]
+	next, last, secondLast := out[len(out)-1], out[len(out)-3], out[len(out)-4]
 	switch {
 	case out[0] != "[code-language-check/non-english] code-language-check: "+path+" is not English":
 		t.Errorf("first line %q", out[0])
@@ -97,7 +97,7 @@ func TestMainOutput(t *testing.T) {
 		t.Errorf("second-last line %q", secondLast)
 	case last != `The whole file must be English. A line that is deliberately not English gets "lighthouse: allow-language".`:
 		t.Errorf("line before Next %q", last)
-	case next != strings.TrimSuffix(strings.TrimPrefix(nonEnglishNext, "\n"), "\n"):
+	case next != strings.TrimSpace(nonEnglishNext):
 		t.Errorf("last line %q", next)
 	}
 
@@ -125,8 +125,8 @@ func TestReportExplainsModuleNameFinding(t *testing.T) {
 	out := strings.Split(strings.TrimSuffix(res.Stderr, "\n"), "\n")
 	want := "The module name 'lees_bestand' is not English either; the marker cannot clear it: " +
 		"rename the file or add it to `code_language_exempt`."
-	if res.Code != 2 || len(out) < 3 || !strings.HasPrefix(out[len(out)-3], "The whole file must be English.") ||
-		out[len(out)-2] != want || out[len(out)-1] != strings.TrimSuffix(strings.TrimPrefix(nonEnglishNext, "\n"), "\n") {
+	if res.Code != 2 || len(out) < 4 || !strings.HasPrefix(out[len(out)-4], "The whole file must be English.") ||
+		out[len(out)-3] != want || out[len(out)-1] != strings.TrimSpace(nonEnglishNext) {
 		t.Fatalf("module name: code %d stderr %q", res.Code, res.Stderr)
 	}
 
@@ -146,7 +146,7 @@ func TestReportNamesPath(t *testing.T) {
 	want := "The directory name 'bestanden' is not English either; the marker cannot clear it: " +
 		"rename the file or its directory, or add the file to `code_language_exempt`."
 	if res.Code != 2 || !strings.Contains(res.Stderr, "\n"+path+":1: directory: bestanden [layer 1]\n") ||
-		out[len(out)-2] != want || !strings.HasSuffix(res.Stderr, nonEnglishNext) {
+		out[len(out)-3] != want || !strings.HasSuffix(res.Stderr, nonEnglishNext) {
 		t.Errorf("code %d stderr %q", res.Code, res.Stderr)
 	}
 }

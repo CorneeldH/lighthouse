@@ -19,23 +19,8 @@ var nextExempt = map[string]bool{"commitgate.block": true}
 // a "\nNext: " paragraph, so a block always says what to do next.
 func TestBlockMessagesEndInNext(t *testing.T) {
 	for _, dir := range []string{"../hooks", "../commitgate", "../codelang"} {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatalf("read %s: %v", dir, err)
-		}
 		fset := token.NewFileSet()
-		var files []*ast.File
-		for _, e := range entries {
-			name := e.Name()
-			if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-			f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, 0)
-			if err != nil {
-				t.Fatalf("parse %s/%s: %v", dir, name, err)
-			}
-			files = append(files, f)
-		}
+		files := parseDir(t, fset, dir)
 		consts := map[string]string{}
 		for _, f := range files {
 			collectConsts(f, consts)
@@ -48,24 +33,47 @@ func TestBlockMessagesEndInNext(t *testing.T) {
 	}
 }
 
+// parseDir parses the non-test Go files of dir.
+func parseDir(t *testing.T, fset *token.FileSet, dir string) []*ast.File {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read %s: %v", dir, err)
+	}
+	var files []*ast.File
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s/%s: %v", dir, name, err)
+		}
+		files = append(files, f)
+	}
+	return files
+}
+
 // collectConsts adds the string consts of file (name to value) that are literals or + chains of
 // literals and earlier consts.
 func collectConsts(file *ast.File, consts map[string]string) {
 	for _, decl := range file.Decls {
-		gd, ok := decl.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST {
-			continue
-		}
-		for _, spec := range gd.Specs {
-			vs := spec.(*ast.ValueSpec)
-			for i, name := range vs.Names {
-				if i >= len(vs.Values) {
-					continue
-				}
-				if s, ok := constString(vs.Values[i], consts); ok {
-					consts[name.Name] = s
-				}
+		if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.CONST {
+			for _, spec := range gd.Specs {
+				addSpecConsts(spec.(*ast.ValueSpec), consts)
 			}
+		}
+	}
+}
+
+func addSpecConsts(vs *ast.ValueSpec, consts map[string]string) {
+	for i, name := range vs.Names {
+		if i >= len(vs.Values) {
+			return
+		}
+		if s, ok := constString(vs.Values[i], consts); ok {
+			consts[name.Name] = s
 		}
 	}
 }
@@ -113,7 +121,7 @@ func operand(e ast.Expr, consts map[string]string) (string, bool) {
 
 // nextTail is the constant tail of arg: the trailing operands of its + chain that are string
 // literals or package consts, joined. ok is false when the last operand is not constant.
-func nextTail(fset *token.FileSet, file *ast.File, consts map[string]string, arg ast.Expr) (tail string, ok bool) {
+func nextTail(consts map[string]string, arg ast.Expr) (tail string, ok bool) {
 	ops := flatten(arg)
 	for i := len(ops) - 1; i >= 0; i-- {
 		s, isConst := operand(ops[i], consts)
@@ -130,42 +138,47 @@ func endsInNext(tail string) bool {
 	return i >= 0 && !strings.Contains(tail[i+1:], "\n\n")
 }
 
+// blockMessage returns the message argument of a hook.Block or hook.BlockTagged call, and the
+// function name; ok is false for any other node.
+func blockMessage(n ast.Node) (msg ast.Expr, name string, ok bool) {
+	call, isCall := n.(*ast.CallExpr)
+	if !isCall {
+		return nil, "", false
+	}
+	sel, isSel := call.Fun.(*ast.SelectorExpr)
+	if !isSel {
+		return nil, "", false
+	}
+	if x, isIdent := sel.X.(*ast.Ident); !isIdent || x.Name != "hook" {
+		return nil, "", false
+	}
+	idx, known := map[string]int{"Block": 1, "BlockTagged": 0}[sel.Sel.Name]
+	if !known || idx >= len(call.Args) {
+		return nil, "", false
+	}
+	return call.Args[idx], sel.Sel.Name, true
+}
+
+func exempt(file *ast.File, decl ast.Decl) bool {
+	fd, ok := decl.(*ast.FuncDecl)
+	return ok && fd.Recv == nil && nextExempt[file.Name.Name+"."+fd.Name.Name]
+}
+
 // nextErrors reports each hook.Block / hook.BlockTagged call in file whose message does not end in
 // a Next paragraph. Calls inside an exempt wrapper function are skipped.
 func nextErrors(fset *token.FileSet, file *ast.File, consts map[string]string) []string {
 	var out []string
 	for _, decl := range file.Decls {
-		if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv == nil && nextExempt[file.Name.Name+"."+fd.Name.Name] {
+		if exempt(file, decl) {
 			continue
 		}
 		ast.Inspect(decl, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
+			msg, name, ok := blockMessage(n)
 			if !ok {
 				return true
 			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			x, ok := sel.X.(*ast.Ident)
-			if !ok || x.Name != "hook" {
-				return true
-			}
-			idx := -1
-			switch sel.Sel.Name {
-			case "Block":
-				idx = 1
-			case "BlockTagged":
-				idx = 0
-			default:
-				return true
-			}
-			if idx >= len(call.Args) {
-				return true
-			}
-			tail, _ := nextTail(fset, file, consts, call.Args[idx])
-			if !endsInNext(tail) {
-				out = append(out, fset.Position(call.Pos()).String()+": hook."+sel.Sel.Name+" message does not end in a \\nNext: paragraph")
+			if tail, _ := nextTail(consts, msg); !endsInNext(tail) {
+				out = append(out, fset.Position(n.Pos()).String()+": hook."+name+" message does not end in a \\nNext: paragraph")
 			}
 			return true
 		})

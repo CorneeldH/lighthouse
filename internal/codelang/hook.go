@@ -209,4 +209,4 @@ func gitRoot(dir string) (root string, res hook.Result, done bool) {
 }
 
 // nonEnglishNext is the closing paragraph of a refused non-English write.
-const nonEnglishNext = "\nNext: rewrite the flagged names, comments and docstrings in English, then write the file again.\n"
+const nonEnglishNext = "\n\nNext: rewrite the flagged names, comments and docstrings in English, then write the file again.\n"
