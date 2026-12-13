@@ -112,6 +112,8 @@ that pin files of the repo against each other, and the architecture docs you are
   `docs/architecture/<area>.md` in the same PR as the code, and `write-pr` checks that with
   `lighthouse architecture affected`. The old specs and plans in `docs/developer/planning/` stay
   until the eight area issues and the closing issue of milestone 24 have processed them.
+  The domain terms of lighthouse, each with its name in code, are defined once in the
+  [glossary](../woordenlijst.md); the docs refer to it instead of redefining a term.
 
 ## Invariants
 

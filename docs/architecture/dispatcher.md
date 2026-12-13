@@ -82,7 +82,8 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `[controller]` table of each served repo.
 - **The claim.** `internal/runs` keeps the run rows in the shared SQLite database: an open row is
   the claim, a trigger counts its attempts, and a run without run state is given back.
-- **Workplaces** (see the [glossary](../woordenlijst.md)). `internal/workplace` is the one contract, kept by `internal/workplace/workplacetest`; `internal/workplace/local` and
+- **Workplaces** (see the [glossary](../woordenlijst.md)). `internal/workplace` is the one
+  contract, kept by `internal/workplace/workplacetest`; `internal/workplace/local` and
   `internal/workplace/kennforge` are the adapters. On a kenn-forge node `internal/nodeserve`
   serves the node API that `internal/nodeapi` defines, so a tick can act on a remote node.
 - **Scheduled runs.** `internal/scheduled` plans jobs from the `[[schedule]]` entries with
