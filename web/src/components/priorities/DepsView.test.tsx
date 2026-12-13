@@ -119,7 +119,7 @@ describe('DepsView', () => {
       expect(n.getAttribute('data-underlined')).toBe('true')
       expect(n.className).toContain('underline')
     }
-    expect(node(`${A}#5`).getAttribute('data-state')).toBe('needs_mind')
+    expect(node(`${A}#5`).getAttribute('data-state')).toBe('needs_hands')
     for (const k of [1, 6]) {
       const n = within(node(`${A}#${k}`)).getByText(String(k))
       expect(n.getAttribute('data-underlined')).toBeNull()

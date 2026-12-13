@@ -665,8 +665,9 @@ describe('statusBoard', () => {
     const b = statusBoard(rs, buildGraph(rs, []), null)
     expect(nums(b, 'ready')).toEqual([2, 1])
     expect(nums(b, 'active')).toEqual([4, 3])
-    // An open question is a decision and comes first; needs_mind alone is shaping and comes last.
-    expect(nums(b, 'needs_mind')).toEqual([6, 7, 5])
+    // An open question of any kind is a Doen item; needs_mind alone stays shaping.
+    expect(nums(b, 'needs_hands')).toEqual([6, 7])
+    expect(nums(b, 'needs_mind')).toEqual([5])
   })
 
   it('puts no-milestone and closed-milestone issues under backlog with milestone null', () => {

@@ -260,13 +260,13 @@ func TestStateRunsOpenNextToAServe(t *testing.T) {
 	}
 }
 
-// Red when Show stops writing "needs_mind" for an open 🤖 Vraag on an active issue.
-func TestStateShowReportsOpenQuestionNeedsMind(t *testing.T) {
+// Red when Show stops writing "needs_hands" for an open 🤖 Vraag on an active issue.
+func TestStateShowReportsOpenQuestionNeedsHands(t *testing.T) {
 	stateToml(t, stateLabels, true)
 	srv := stateServer(t, nil, "opt-ctrl", "Controller")
 	srv.Comments = map[int][]map[string]any{7: {{"id": 1, "body": "🤖 Vraag\n\nWelke kant op?", "user": map[string]any{"login": "lh-bot"}}}}
 	code, out, errOut := runState(t, srv, nil, "show", "7")
-	if want := "state: #7 needs_mind\n"; code != 0 || out != want || errOut != "" {
+	if want := "state: #7 needs_hands\n"; code != 0 || out != want || errOut != "" {
 		t.Errorf("state show 7 = %d, %q, stderr %q; want 0, %q", code, out, errOut, want)
 	}
 }
