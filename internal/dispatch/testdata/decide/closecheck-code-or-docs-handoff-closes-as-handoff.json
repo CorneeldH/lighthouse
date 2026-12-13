@@ -33,7 +33,7 @@
                 {
                   "id": 63,
                   "author": "owner",
-                  "body": "🤖 Handoff\nissue: #7\nworktree: /home/u/r/.claude/worktrees/closecheck-issue-7-pr-9\nbranch: closecheck/issue-7-pr-9\nanchor: 3f2a1bc\nnext: /lighthouse-start-issue 7\nwhen: now\n\n```\nWorktree: /home/u/r/.claude/worktrees/closecheck-issue-7-pr-9\nBranch: closecheck/issue-7-pr-9\nDoel: de keten afmaken.\nContext: criteria 2 en 3 open (code)\nEerste stap: /lighthouse-start-issue 7\n```",
+                  "body": "🤖 Handoff\nissue: #7\nworktree: /home/u/r\nbranch: main\nanchor: 3f2a1bc\nnext: /lighthouse-start-issue 7\nwhen: now\n\n```\nWorktree: /home/u/r\nBranch: main\nDoel: de keten afmaken.\nContext: criteria 2 en 3 open (code)\nEerste stap: /lighthouse-start-issue 7\n```",
                   "created_at": "2026-10-31T11:50:00Z",
                   "url": "https://github.com/o/r/issues/7#issuecomment-63",
                   "rocket": false
@@ -136,7 +136,7 @@
       "mode": "start",
       "command": "/lighthouse-start-issue 7",
       "prompt": "/lighthouse-start-issue 7 (issue #7, controller-run)",
-      "branch": "closecheck/issue-7-pr-9",
+      "branch": "issue-7-bouw-de-keten",
       "comment_id": 63,
       "language": "nl"
     }
