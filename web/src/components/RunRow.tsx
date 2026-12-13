@@ -3,6 +3,7 @@ import { type JSX, useId } from 'react'
 import type { RunView } from '@/api/lighthouse'
 import { formatClock, formatDuration } from '@/lib/format'
 import { useNow } from '@/lib/now'
+import { roleClass } from './role'
 import { RunSubject } from './RunSubject'
 import { WorkspaceLink } from './WorkspaceLink'
 
@@ -15,28 +16,28 @@ function StandBadge({ stand }: { stand: string }): JSX.Element {
   switch (stand) {
     case 'working':
       return (
-        <span className={`${badge} bg-lh-yellow text-[#14213d]`}>
+        <span className={`${badge} ${roleClass('neutral')}`}>
           <Activity aria-hidden className="size-3" />
           working
         </span>
       )
     case 'done':
       return (
-        <span className={`${badge} bg-lh-green text-white dark:text-[#0b1020]`} title={DONE_TITLE}>
+        <span className={`${badge} ${roleClass('done')}`} title={DONE_TITLE}>
           <Check aria-hidden className="size-3" />
           done · next tick decides
         </span>
       )
     case 'waiting':
       return (
-        <span className={`${badge} bg-lh-orange text-[#14213d] dark:text-[#0b1020]`}>
+        <span className={`${badge} ${roleClass('wait')}`}>
           <Pause aria-hidden className="size-3" />
           waiting
         </span>
       )
     default:
       return (
-        <span className={`${badge} bg-lh-grey text-white dark:text-[#0b1020]`}>
+        <span className={`${badge} ${roleClass('neutral')}`}>
           <Minus aria-hidden className="size-3" />
           not measured
         </span>
@@ -46,12 +47,14 @@ function StandBadge({ stand }: { stand: string }): JSX.Element {
 
 type Segment = 'done' | 'build' | 'review' | 'final' | 'pending'
 
+// One meter, no meaning per step: finished = done-mark, the current step = on-surface-variant,
+// still to do = the track. The step name is in the title of the meter (UI-04).
 const segmentClass: Record<Segment, string> = {
-  done: 'bg-lh-blue',
-  build: 'bg-lh-yellow bg-[repeating-linear-gradient(135deg,transparent_0_3px,rgb(20_33_61/0.35)_3px_5px)]',
-  review: 'bg-lh-purple',
-  final: 'bg-lh-green',
-  pending: 'bg-border',
+  done: 'bg-done-mark',
+  build: 'bg-on-surface-variant',
+  review: 'bg-on-surface-variant',
+  final: 'bg-on-surface-variant',
+  pending: 'bg-surface-container-high',
 }
 
 function segments(run: RunView, finalReview: boolean): Segment[] {

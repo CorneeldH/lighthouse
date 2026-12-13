@@ -1,5 +1,6 @@
 import type { CSSProperties, JSX, MouseEventHandler, PointerEventHandler } from 'react'
 import { issueHref } from '@/lib/issueHref'
+import { roleClass } from '@/components/role'
 import type { GNode } from '@/lib/priorities/derive'
 import { Block } from './Block'
 import { NODE_H, NODE_W, type DepsOrder } from './layout'
@@ -64,10 +65,10 @@ export function NodeCard({
       data-depth={node.depth}
       data-cycle={node.cycle ? 'true' : 'false'}
       className={[
-        'flex items-center gap-2 overflow-hidden rounded-lg bg-white pr-2.5 text-foreground no-underline transition-opacity dark:bg-card',
-        grey ? 'border border-lh-grey' : 'border border-border',
+        'flex items-center gap-2 overflow-hidden rounded-lg bg-surface-raised pr-2.5 text-on-surface no-underline transition-opacity',
+        grey ? 'border border-outline' : 'border border-border',
         dimmed ? 'opacity-25' : '',
-        highlighted ? 'shadow-[0_0_0_2px_var(--lh-navy)]' : '',
+        highlighted ? 'ring-2 ring-on-surface' : '',
       ].join(' ')}
       style={{
         width: NODE_W,
@@ -96,7 +97,7 @@ export function NodeCard({
         <span
           data-testid="card-pill"
           title={`${node.waiting} wait · weight ${node.weight} · factor ${node.factor} · prio-weight ${node.prioWeight}`}
-          className="flex-none rounded-full bg-lh-navy px-1.5 text-[11px] font-semibold text-white"
+          className={`flex-none rounded-full ${roleClass('neutral')} px-1.5 text-[11px] font-semibold`}
         >
           {pill}
         </span>

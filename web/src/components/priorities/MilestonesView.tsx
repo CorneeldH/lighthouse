@@ -154,7 +154,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                   .slice(MAX_OUTSIDE - 1)
                   .map((n) => `${n.number} ${n.title}`)
                   .join('\n')}
-                className="flex h-[18px] min-w-[26px] items-center justify-center rounded border-[1.5px] border-lh-grey px-0.5 text-[9.5px] font-bold text-lh-grey"
+                className="flex h-[18px] min-w-[26px] items-center justify-center rounded border-[1.5px] border-outline px-0.5 text-[9.5px] font-bold text-on-surface-variant"
               >
                 +{row.outside.length - (MAX_OUTSIDE - 1)}
               </span>
@@ -165,7 +165,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
             data-testid="bar"
             data-shaping={row.shaping ? 'true' : 'false'}
             className={`relative flex h-[18px] flex-1 gap-0.5 ${
-              row.shaping ? 'rounded-sm outline-[1.5px] outline-dashed outline-offset-2 outline-lh-grey' : ''
+              row.shaping ? 'rounded-sm outline-[1.5px] outline-dashed outline-offset-2 outline-outline' : ''
             }`}
           >
             {own.length === 0 ? (

@@ -6,6 +6,7 @@ import { splitDeferred } from '@/lib/deferred'
 import { subjectKey } from '@/lib/subject'
 import { useRuns } from '@/lib/queries'
 import { EmptyState } from './EmptyState'
+import { roleClass } from './role'
 import { RunSubject } from './RunSubject'
 import { Panel } from './Panel'
 import { RunRow } from './RunRow'
@@ -24,7 +25,6 @@ function RunsBlock({
   title,
   state,
   icon,
-  tone,
   empty,
   note,
   primary = false,
@@ -33,7 +33,6 @@ function RunsBlock({
   title: string
   state: 'open' | 'parked'
   icon: typeof Play
-  tone: 'blue' | 'grey'
   empty: { what: string; next: string }
   note?: string
   primary?: boolean
@@ -45,7 +44,6 @@ function RunsBlock({
       id={id}
       title={title}
       icon={icon}
-      tone={tone}
       count={runs?.length}
       error={error}
       errorText={primary ? runsErrorText : shortErrorText}
@@ -65,7 +63,7 @@ function RunsBlock({
 }
 
 export function RunningBlock(): JSX.Element {
-  return <RunsBlock id="running" title="Running runs" state="open" icon={Play} tone="blue" empty={{ what: 'No running runs', next: 'A run appears here once the controller starts one.' }} primary />
+  return <RunsBlock id="running" title="Running runs" state="open" icon={Play} empty={{ what: 'No running runs', next: 'A run appears here once the controller starts one.' }} primary />
 }
 
 export function ParkedBlock(): JSX.Element {
@@ -75,7 +73,6 @@ export function ParkedBlock(): JSX.Element {
       title="Parked runs"
       state="parked"
       icon={PauseCircle}
-      tone="grey"
       empty={{ what: 'No parked runs', next: 'A run appears here when the usage brake or lighthouse pause stops it.' }}
       note="Stopped mid-run by the usage brake or lighthouse pause. Resumes by itself after the reset or the pause."
     />
@@ -86,7 +83,6 @@ function DeferredBlock({
   id,
   title,
   icon,
-  tone,
   pick,
   empty,
   note,
@@ -95,7 +91,6 @@ function DeferredBlock({
   id: string
   title: string
   icon: typeof Play
-  tone: 'yellow' | 'navy'
   pick: (d: { queue: DeferredView[]; night: DeferredView[] }) => DeferredView[]
   empty: { what: string; next: string }
   note: (night: string) => string
@@ -108,7 +103,6 @@ function DeferredBlock({
       id={id}
       title={title}
       icon={icon}
-      tone={tone}
       count={items?.length}
       error={error}
       errorText={shortErrorText}
@@ -125,7 +119,7 @@ function DeferredBlock({
               </p>
               {badges && (
                 <p>
-                  <span className="rounded-full bg-lh-yellow px-2 py-0.5 text-xs font-medium text-[#14213d]">{d.reason}</span>
+                  <span className={`rounded-full ${roleClass('wait')} px-2 py-0.5 text-xs font-medium`}>{d.reason}</span>
                 </p>
               )}
             </li>
@@ -142,7 +136,6 @@ export function QueueBlock(): JSX.Element {
       id="queue"
       title="Queue"
       icon={Hourglass}
-      tone="yellow"
       pick={(s) => s.queue}
       empty={{ what: 'Nothing in the queue', next: 'An issue appears here when a brake holds it back.' }}
       note={() => 'Ready to start, held by a brake. The next tick with room starts it.'}
@@ -157,7 +150,6 @@ export function NightBlock(): JSX.Element {
       id="night"
       title="Night"
       icon={Moon}
-      tone="navy"
       pick={(s) => s.night}
       empty={{ what: 'Nothing waiting for the night', next: 'An issue appears here when it is handed off to the night window.' }}
       note={(night) => {

@@ -66,16 +66,16 @@ export function TimelineView({ filter }: { filter: TelemetryFilter }): JSX.Eleme
                   y={PAD.top + PLOT_H - costY(w.cost)}
                   width={barW}
                   height={costY(w.cost)}
-                  className="fill-lh-navy dark:fill-sky-400"
+                  className="fill-data-1"
                 />
               ),
             )}
             {segments.map((points, i) => (
-              <polyline key={i} points={points} fill="none" strokeWidth={2} className="stroke-amber-600 dark:stroke-amber-400" />
+              <polyline key={i} points={points} fill="none" strokeWidth={2} className="stroke-data-2" />
             ))}
             {weeks.map((w, i) =>
               w.questions === null ? null : (
-                <circle key={w.start} data-questions={w.start} cx={xMid(i)} cy={qY(w.questions)} r={3} className="fill-amber-600 dark:fill-amber-400" />
+                <circle key={w.start} data-questions={w.start} cx={xMid(i)} cy={qY(w.questions)} r={3} className="fill-data-2" />
               ),
             )}
             {markers.map((m, i) => {
@@ -106,8 +106,10 @@ export function TimelineView({ filter }: { filter: TelemetryFilter }): JSX.Eleme
             </text>
           </svg>
           <p className="text-xs text-muted-foreground">
-            <span className="text-lh-navy dark:text-sky-400">Bars</span>: cost per week (max {Math.round(costMax * 100) / 100}).{' '}
-            <span className="text-amber-600 dark:text-amber-400">Line</span>: questions per week (max {Math.round(qMax * 100) / 100}).
+            <span aria-hidden className="mr-1 inline-block size-2 rounded-sm bg-data-1" />
+            Bars: cost per week (max {Math.round(costMax * 100) / 100}).{' '}
+            <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-data-2" />
+            Line: questions per week (max {Math.round(qMax * 100) / 100}).
           </p>
           <table className="sr-only">
             <caption>Telemetry per week</caption>

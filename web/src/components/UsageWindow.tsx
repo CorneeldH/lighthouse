@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import type { WindowReport } from '@/api/lighthouse'
 import { formatAge, formatPct, formatReset } from '@/lib/format'
+import { roleClass } from './role'
 
 interface UsageWindowProps {
   label: string
@@ -23,7 +24,7 @@ export function UsageWindow({ label, window: w, now }: UsageWindowProps): JSX.El
           </span>
         )}
         {w.state === 'stale' && (
-          <span className="rounded bg-amber-100 px-1.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
+          <span className={`rounded ${roleClass('wait')} px-1.5 text-xs font-medium`}>
             stale · {formatAge(w.age_s ?? 0)}
           </span>
         )}

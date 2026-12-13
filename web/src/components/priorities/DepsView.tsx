@@ -92,8 +92,8 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
             >
               <defs>
                 {[
-                  ['ah', '#a3a3a3'],
-                  ['ahh', 'var(--lh-navy)'],
+                  ['ah', 'var(--outline)'],
+                  ['ahh', 'var(--on-surface)'],
                 ].map(([id, fill]) => (
                   <marker key={id} id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
                     <path d="M0,1L9,5L0,9z" fill={fill} stroke="none" />
@@ -110,7 +110,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
                     data-dimmed={on ? 'false' : 'true'}
                     d={edgePath(e.points)}
                     fill="none"
-                    stroke={chain !== null && on ? 'var(--lh-navy)' : '#c4c4c4'}
+                    stroke={chain !== null && on ? 'var(--on-surface)' : 'var(--outline)'}
                     strokeWidth={chain !== null && on ? 2.2 : 1.6}
                     opacity={on ? 1 : 0.15}
                     markerEnd={chain !== null && on ? 'url(#ahh)' : 'url(#ah)'}

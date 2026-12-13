@@ -24,7 +24,7 @@ const STRIPES = { className: 'lh-stripe', style: (c: string): CSSProperties => (
 const SHAPE: Record<BlockState, { className: string; style: (color: string) => CSSProperties }> = {
   done: { className: '', style: (c) => ({ background: c }) },
   active: STRIPES,
-  ready: { className: 'bg-[var(--lh-seg-todo)]', style: () => ({}) },
+  ready: { className: 'bg-surface-container-high', style: () => ({}) },
   // The dashed line is an outline, so a solid borderColor (outside blockers) cannot replace it.
   needs_session: {
     className: 'bg-[var(--background)]',
@@ -44,7 +44,7 @@ function Cross(): JSX.Element {
       viewBox="0 0 10 10"
       preserveAspectRatio="none"
       className="pointer-events-none absolute inset-0 size-full"
-      style={{ stroke: 'var(--lh-cross)' }}
+      style={{ stroke: 'var(--on-surface-variant)' }}
     >
       <line x1="0" y1="0" x2="10" y2="10" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
       <line x1="10" y1="0" x2="0" y2="10" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
@@ -75,7 +75,7 @@ export function Block({
     label === undefined ? null : (
       <span
         data-underlined={underlined ? 'true' : undefined}
-        className={`relative rounded-sm bg-[var(--lh-chip-bg)] px-0.5 text-[var(--lh-chip-fg)]${
+        className={`relative rounded-sm bg-surface-raised px-0.5 text-on-surface${
           underlined ? ' underline underline-offset-2 decoration-2' : ''
         }`}
       >

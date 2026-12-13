@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Block, Group, Measure } from '@/api/lighthouse'
+import { roleClass } from '@/components/role'
 import { ComparisonBlock } from './ComparisonBlock'
 import { FilterBar } from './FilterBar'
 import { MeasureCell } from './MeasureCell'
@@ -90,7 +91,7 @@ describe('ComparisonBlock', () => {
     g.cost_kind = 'mixed'
     render(<ComparisonBlock block={block({ groups: [g] })} />)
     expect(screen.getByText('mixed', { exact: false, selector: 'span.block' })).toBeTruthy()
-    expect(screen.getByRole('img', { name: 'warning' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'warning' }).className).toContain(roleClass('wait'))
   })
 
   it('shows no label badge on an unmeasured block without a label', () => {
@@ -103,6 +104,7 @@ describe('ComparisonBlock', () => {
   it('shows the label badge on a comparison block', () => {
     render(<ComparisonBlock block={block({})} />)
     expect(within(screen.getByRole('region', { name: 'route' })).getByTitle('Comparison label').textContent).toBe('Correlation')
+    expect(screen.getByTitle('Comparison label').className).toContain(roleClass('neutral'))
   })
 
   it('shows the reason of a comparison block next to its table', () => {

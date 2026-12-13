@@ -14,7 +14,6 @@ export function UsagePanel(): JSX.Element {
       id="usage"
       title="Usage"
       icon={Gauge}
-      tone="navy"
       error={error}
       loading={isPending && !error}
     >

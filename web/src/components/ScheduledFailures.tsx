@@ -33,7 +33,6 @@ export function ScheduledFailures(): JSX.Element | null {
       id="scheduled-failures"
       title="Failed scheduled runs"
       icon={CircleExclamationPoint}
-      tone="orange"
       count={data?.length}
       error={error}
       errorText={failuresErrorText}

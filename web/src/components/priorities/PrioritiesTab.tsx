@@ -137,7 +137,7 @@ export function PrioritiesTab(): JSX.Element {
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : prefs.view === 'backlog' ? BacklogView : StatusView
   return (
     <div className="w-full">
-      <Panel id="priorities" title="Priorities" icon={ListOrdered} tone="navy" error={error} loading={isPending && !error}>
+      <Panel id="priorities" title="Priorities" icon={ListOrdered} error={error} loading={isPending && !error}>
         {empty && <EmptyState what="No repos configured." next="Add repos under [dispatch] in host.toml, then reload the page." />}
         {data !== undefined && !empty && (
           <>

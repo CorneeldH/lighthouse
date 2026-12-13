@@ -71,7 +71,6 @@ export function BrakeFaults(): JSX.Element | null {
       id="brake-faults"
       title="Brake faults"
       icon={CircleExclamationPoint}
-      tone="orange"
       count={data?.length}
       error={error}
       errorText={faultsErrorText}

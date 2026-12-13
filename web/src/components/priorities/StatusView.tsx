@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react'
 import { milestoneKey, statusBoard, type IssueStateName, type StatusCard } from '@/lib/priorities/derive'
+import { roleClass } from '@/components/role'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { issueHref } from '@/lib/issueHref'
 import { Block } from './Block'
@@ -43,7 +44,7 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
             href={issueHref(card.repo, card.number, card.url)}
             target="_blank"
             rel="noreferrer"
-            className={`shrink-0 font-semibold text-lh-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
+            className={`shrink-0 font-semibold text-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
           >
             {card.number}
           </a>
@@ -57,8 +58,7 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
         {card.waits !== null && (
           <span
             data-testid="status-waits"
-            className="self-start rounded-full px-2 py-0.5 text-xs font-semibold"
-            style={{ background: 'var(--lh-blue)', color: '#fff' }}
+            className={`self-start rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-semibold`}
           >
             {card.waits}
           </span>
@@ -121,7 +121,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
                 data-testid="status-more"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((e) => !e)}
-                className="self-start text-xs text-lh-link hover:underline"
+                className="self-start text-xs text-link hover:underline"
               >
                 {expanded ? 'show less' : `+ ${cards.length - DONE_LIMIT} more`}
               </button>

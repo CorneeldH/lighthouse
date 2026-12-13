@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { issueHref } from '@/lib/issueHref'
+import { roleClass } from '@/components/role'
 import { MilestoneTitle } from './MilestoneTitle'
 import { withoutMilestone, type UnassignedRow } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
@@ -37,7 +38,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
         href={issueHref(node.repo, node.number, node.url)}
         target="_blank"
         rel="noreferrer"
-        className={`shrink-0 font-semibold text-lh-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
+        className={`shrink-0 font-semibold text-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
       >
         {node.number}
       </a>
@@ -47,8 +48,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
       )}
       {relation !== null && (
         <span
-          className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold"
-          style={{ background: 'var(--lh-blue)', color: '#fff' }}
+          className={`shrink-0 rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-semibold`}
         >
           {relation}
         </span>
