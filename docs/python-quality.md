@@ -36,7 +36,8 @@ niveau.
 dekking verhoogt.
 
 Een uitsluiting in `exclude` noemt het pad en het schuldissue dat ervan is: `path` moet bestaan (een
-uitsluiting die niets raakt, doet stilletjes niets) en `issue` is een geheel getal groter dan 0. Een
+uitsluiting die niets raakt, doet stilletjes niets) en `issue` is een geheel getal groter dan 0 dat naar een open issue wijst: `coverage` en `nightly`
+controleren dat live en zijn rood zodra het issue dicht is. Een
 kale string als uitsluiting is een fout.
 
 Een volledig bestand:
@@ -111,7 +112,9 @@ ontbreekt of iets anders bevat, laat `ratchet.py` stoppen.
 
 `ratchet.py nightly` beoordeelt de diff-dekking van elke PR die sinds het watermerk is gemerged, op
 één dekkingsrapport van de volledige suite. Per PR onder de drempel maakt of werkt het een issue bij,
-zet het een handoff-comment en zet het issue op het board. Het rapport moet hetzelfde bereik dekken
+zet het een handoff-comment en zet het issue, alleen met `[forge.board]`, op het board. Het
+nightly-oordeel is ook rood zonder falende PR: het controleert `min_total_pct` op hetzelfde rapport en
+de open-staat van de `exclude`-issues. Het rapport moet hetzelfde bereik dekken
 als `tighten` en `coverage`: het wordt gemeten zoals `coverage_argv` dat doet, met
 `python.coverage_command` en een `--cov=<dir>` per map in `python.source_dirs`, en
 `--cov-report=json:coverage.json`. Een kale `--cov` dekt iets anders.
