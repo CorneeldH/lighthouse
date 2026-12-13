@@ -100,7 +100,12 @@ Drie opdrachten schrijven wat het tabblad leest; geen ervan draait vanuit het ta
   `lighthouse route-mark` ook voor handwerk een route vastlegt), gebied (uit het gebiedslabel) en PR-grootte (coderegels). Een traject zonder
   triagemarker kost bij elke run twee forge-lezingen en een `traits #<issue>:`-regel, tot de
   marker er is. Een gebied zoekt hij alleen met `[labels] area_prefix`. Wat de forge niet kon
-  leveren (bijvoorbeeld een mislukte lezing van de comments) blijft leeg tot een volgende run. Zie
+  leveren (bijvoorbeeld een mislukte lezing van de comments) blijft leeg tot een volgende run.
+  Een herstel is van een van vier soorten: `fix`, `revert`, `bug_issue` of `reopen`. `reopen` is
+  een issue dat de PR met `Closes` sloot en dat in `(merged_at, merged_at + 7 dagen]` heropend
+  wordt, bijvoorbeeld door ingang C van `lighthouse-close-issue`. Een heropening buiten het venster
+  of van een issue dat de PR alleen met `Refs` noemt telt niet. Alleen het issue van de branch
+  (`issue-<n>-…`) wordt gecontroleerd, niet elk ander issue dat de PR met `Closes` sluit. Zie
   [`install.md`](install.md), *Herstel na merge*.
 
 Een database die nog niet gemigreerd is (zonder `review_runs` of een andere tabel) geeft geen

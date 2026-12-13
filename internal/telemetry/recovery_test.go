@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,6 +14,9 @@ type fakeSource struct {
 	commits   []Commit
 	issues    []BugIssue
 	commitErr error
+	reopens   []Reopen
+	reopenErr error
+	reopenN   *int
 }
 
 func (f fakeSource) MergeCommit(context.Context, int) (Commit, error) {
@@ -27,6 +31,13 @@ func (f fakeSource) CommitsAfter(context.Context, time.Time, time.Time) ([]Commi
 
 func (f fakeSource) IssuesMentioning(context.Context, int) ([]BugIssue, error) {
 	return f.issues, nil
+}
+
+func (f fakeSource) Reopens(context.Context, int) ([]Reopen, error) {
+	if f.reopenN != nil {
+		*f.reopenN++
+	}
+	return f.reopens, f.reopenErr
 }
 
 func TestMeasureRecovery(t *testing.T) {
@@ -181,7 +192,7 @@ func TestMeasureRecovery(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := fakeSource{merge: merge, commits: tt.commits, issues: tt.issues}
-			got, err := MeasureRecovery(context.Background(), src, 12, mergedAt, tt.now)
+			got, err := MeasureRecovery(context.Background(), src, 12, 0, mergedAt, tt.now)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -206,7 +217,7 @@ func TestMeasureRecovery(t *testing.T) {
 
 func TestMeasureRecoveryNoMergeCommit(t *testing.T) {
 	src := fakeSource{mergeErr: ErrNoMergeCommit}
-	_, err := MeasureRecovery(context.Background(), src, 12, time.Now(), time.Now())
+	_, err := MeasureRecovery(context.Background(), src, 12, 0, time.Now(), time.Now())
 	if !errors.Is(err, ErrNoMergeCommit) {
 		t.Fatalf("err = %v, want ErrNoMergeCommit", err)
 	}
@@ -230,5 +241,71 @@ func TestClassifySubject(t *testing.T) {
 		if got := classifySubject(subject); got != want {
 			t.Errorf("classifySubject(%q) = %q, want %q", subject, got, want)
 		}
+	}
+}
+
+func TestMeasureRecoveryReopen(t *testing.T) {
+	mergedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	end := mergedAt.Add(RecoveryWindow)
+	day := func(n int) time.Time { return mergedAt.Add(time.Duration(n) * 24 * time.Hour) }
+	merge := Commit{SHA: "merge1", At: mergedAt}
+	tests := []reopenCase{
+		{"counts", 7, []Reopen{{At: day(2), Closer: 12}}, day(10), 1, RecoveryRecovered, []time.Time{day(2)}},
+		{"open window", 7, []Reopen{{At: day(2), Closer: 12}}, day(3), 1, RecoveryOpen, []time.Time{day(2)}},
+		{"after window", 7, []Reopen{{At: end.Add(time.Second), Closer: 12}}, day(10), 1, RecoveryNone, nil},
+		{"at merge", 7, []Reopen{{At: mergedAt, Closer: 12}}, day(10), 1, RecoveryNone, nil},
+		{"at end", 7, []Reopen{{At: end, Closer: 12}}, day(10), 1, RecoveryRecovered, []time.Time{end}},
+		{"closer 0", 7, []Reopen{{At: day(2), Closer: 0}}, day(10), 1, RecoveryNone, nil},
+		{"other closer", 7, []Reopen{{At: day(2), Closer: 13}}, day(10), 1, RecoveryNone, nil},
+		{"no issue", 0, []Reopen{{At: day(2), Closer: 12}}, day(10), 0, RecoveryNone, nil},
+		{"two reopens, earliest", 7, []Reopen{{At: day(4), Closer: 12}, {At: day(2), Closer: 12}}, day(10), 1, RecoveryRecovered, []time.Time{day(2)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) { tt.check(t, merge, mergedAt) })
+	}
+}
+
+// reopenCase is one MeasureRecovery run with a reopening list: how often the source is asked, the
+// status and the times of the "reopen" items it should give.
+type reopenCase struct {
+	name       string
+	issue      int
+	reopens    []Reopen
+	now        time.Time
+	wantCalls  int
+	wantStatus RecoveryStatus
+	wantAt     []time.Time
+}
+
+func (tt reopenCase) check(t *testing.T, merge Commit, mergedAt time.Time) {
+	t.Helper()
+	calls := 0
+	src := fakeSource{merge: merge, reopens: tt.reopens, reopenN: &calls}
+	got, err := MeasureRecovery(context.Background(), src, 12, tt.issue, mergedAt, tt.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != tt.wantCalls {
+		t.Errorf("Reopens calls = %d, want %d", calls, tt.wantCalls)
+	}
+	if got.Status != tt.wantStatus {
+		t.Errorf("status = %q, want %q", got.Status, tt.wantStatus)
+	}
+	if len(got.Items) != len(tt.wantAt) {
+		t.Fatalf("items = %+v", got.Items)
+	}
+	for i, at := range tt.wantAt {
+		if g := got.Items[i]; g.Kind != "reopen" || g.Ref != "7" || !g.At.Equal(at) {
+			t.Errorf("item %d = %+v", i, g)
+		}
+	}
+}
+
+func TestMeasureRecoveryReopenError(t *testing.T) {
+	boom := errors.New("boom")
+	src := fakeSource{merge: Commit{SHA: "m"}, reopenErr: boom}
+	_, err := MeasureRecovery(context.Background(), src, 12, 7, time.Now(), time.Now())
+	if !errors.Is(err, boom) || !strings.Contains(err.Error(), "telemetry: reopens of #7") {
+		t.Fatalf("err = %v", err)
 	}
 }

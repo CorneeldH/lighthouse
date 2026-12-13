@@ -122,7 +122,7 @@ func versionIssueText(language string, c telemetry.VersionChange, marker string)
 		body = fmt.Sprintf("Versiewissel gezien: %s.\n\n"+
 			"- Eerste %s met de nieuwe versie, gestart op %s.\n"+
 			"- Componenten die erdoor kunnen veranderen: %s.\n"+
-			"- Reden: een versiewissel is een trigger volgens #388, zie [de spec](%s).\n\n"+
+			"- Reden: een versiewissel is een trigger volgens CorneeldH/lighthouse#388, zie [de spec](%s).\n\n"+
 			"Lighthouse start de meting niet zelf: beslis hier of de componenten opnieuw gemeten worden.\n\n%s\n",
 			change, first, at, components, versionSpec, marker)
 		return title, body
@@ -131,7 +131,7 @@ func versionIssueText(language string, c telemetry.VersionChange, marker string)
 	body = fmt.Sprintf("Version change seen: %s.\n\n"+
 		"- First %s with the new version, started at %s.\n"+
 		"- Components it can influence: %s.\n"+
-		"- Reason: a version change is a trigger according to #388, see [the spec](%s).\n\n"+
+		"- Reason: a version change is a trigger according to CorneeldH/lighthouse#388, see [the spec](%s).\n\n"+
 		"Lighthouse does not start the measurement itself: decide here whether the components are measured again.\n\n%s\n",
 		change, first, at, components, versionSpec, marker)
 	return title, body

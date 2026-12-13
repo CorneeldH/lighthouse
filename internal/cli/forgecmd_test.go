@@ -70,7 +70,8 @@ func (r *readForge) ListChanges(_ context.Context, state string) ([]forge.Change
 func (r *readForge) IssueChanges(context.Context, int) ([]forge.IssueChange, error) {
 	return r.linked, r.err
 }
-func (r *readForge) Closer(context.Context, int) (int, error) { return r.closer, r.err }
+func (r *readForge) Closer(context.Context, int) (int, error)             { return r.closer, r.err }
+func (r *readForge) Reopens(context.Context, int) ([]forge.Reopen, error) { return nil, r.err }
 func (r *readForge) Comments(context.Context, int) ([]protocol.Comment, error) {
 	return r.comments, r.err
 }

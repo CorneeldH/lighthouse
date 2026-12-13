@@ -336,14 +336,17 @@ func TestStartIssueAsksAlreadyDoneBeforeTheWorktree(t *testing.T) {
 // Classification: fails when a controller run that finds the work already done ends with the
 // choice as chat text, when the `likely` bullet loses its handoff to /lighthouse-close-issue, its
 // lighthouse ask for the in-doubt case or its user decision, or when the `not measurable` bullet
-// loses its lighthouse ask or gains a handoff to close-issue (which would measure on stale data).
+// loses its lighthouse ask or gains a handoff to close-issue (which would measure on stale data),
+// or when it still says close-issue always asks while open code-or-docs criteria hand back once.
 func TestStartIssueAlreadyDoneEndsInFollowUpInControllerRun(t *testing.T) {
 	for variant, body := range variants(t, startIssue) {
 		t.Run(variant, func(t *testing.T) {
 			step2 := flat(section(t, body, "### 2.", "### 3."))
 			likely := flat(section(t, body, "already done? likely", "already done? not measurable"))
 			wantAll(t, likely, "/lighthouse-write-handoff", "next: /lighthouse-close-issue <nr>",
-				"lighthouse ask", "--phase start", "in doubt", "The user decides")
+				"lighthouse ask", "--phase start", "in doubt", "The user decides",
+				"hands back once to `/lighthouse-start-issue <nr>`")
+			wantNone(t, likely, "asks itself when some stay open")
 			notMeasurable := flat(section(t, body, "already done? not measurable", "This step only reports"))
 			wantAll(t, notMeasurable, "lighthouse ask", "--phase start")
 			wantNone(t, notMeasurable, "next: /lighthouse-close-issue", "/lighthouse-write-handoff")

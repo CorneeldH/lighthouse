@@ -589,8 +589,8 @@ func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand {
 
 // propose is the assignment proposed for the trajectory of a start: the merged experiment of all
 // served repos (standard for a repo that does not declare it), the variants it has used so far, and the draw of the trajectory. A note (a
-// conflict between declarations) is logged. Take decides: a trajectory that has an assignment
-// keeps it.
+// conflict between declarations) is logged. Take decides: a trajectory keeps its assignment
+// once it has a run.
 func (ap applier) propose(ctx context.Context, a Action, now time.Time) (assignment, experimentID string, err error) {
 	env := ap.env
 	exp, repos, note := experiment.Merge(env.Experiments)
@@ -730,7 +730,7 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
 		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
-	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
+	// Only the start of an issue proposes an assignment; Take keeps the assignment of a trajectory that has a run.
 	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
 	if a.Kind == KindStart && !p.investigate {
 		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, *a, now); err != nil {
@@ -757,7 +757,7 @@ func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c start
 	}
 	// After the claim, so the retry rule sees a start_failed run with the path in its reason.
 	if c.relocErr != nil {
-		return true, ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
+		return true, ap.relocFailed(ctx, a, c)
 	}
 	if p.own != nil {
 		return true, ap.returnOwnWork(ctx, a, c.run.ID, c.session, p.own)
@@ -1237,6 +1237,36 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 	ap.logf("%s#%d: run %d returned: %s", a.Repo, a.Issue, runID, reason)
 	// The run closes also when the give-back fails: it has no agent, and settle would discard
 	// the workspace that holds the own work. finishReturn finishes the give-back.
+	return errors.Join(ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)),
+		ap.closeRun(ctx, runID, runs.Returned, reason))
+}
+
+// relocFailed closes the claimed run of a start whose handoff path could not be relocated: a path
+// outside the worktree gives the issue back (returnOutsideHandoff), any other failure is
+// start_failed.
+func (ap applier) relocFailed(ctx context.Context, a Action, c startClaim) error {
+	var outside *OutsideWorktreeError
+	if errors.As(c.relocErr, &outside) {
+		return ap.returnOutsideHandoff(ctx, a, c.run.ID, c.session, outside)
+	}
+	return ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
+}
+
+// returnOutsideHandoff gives the issue back once when the handoff path of a start is outside the
+// worktree of the run and no tail of it is a file there (#898). The run cannot go on without that
+// file and a retry finds the same, so the Returned names the path and the worktree and what the
+// human does, the run closes as returned (its trigger is spent, so no next tick starts it again)
+// and the tick ends without an error. A failed post closes the run as start_failed, and retry
+// tries once more.
+func (ap applier) returnOutsideHandoff(ctx context.Context, a Action, runID int64, session string, e *OutsideWorktreeError) error {
+	ra := a
+	ra.Reason, ra.ReasonArg = "reason_handoff_outside", fmt.Sprintf("%s (worktree %s)", e.Path, e.Worktree)
+	reason := reasonText(ra)
+	body := protocol.RenderReturned(reason, session, "", "", a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return ap.startFailed(ctx, runID, "post", err)
+	}
+	ap.logf("%s#%d: run %d returned: %s", a.Repo, a.Issue, runID, reason)
 	return errors.Join(ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)),
 		ap.closeRun(ctx, runID, runs.Returned, reason))
 }

@@ -76,6 +76,20 @@ func TestLoadDetailListsFindingsWithoutContent(t *testing.T) {
 	}
 }
 
+func TestDetailShowsReopenItem(t *testing.T) {
+	db, f := newFixture(t)
+	tid := f.addTrajectory("o/r", 1, withPlan(2))
+	f.addReview(tid, "plan_review", at(0), 0)
+	f.addRecovery(tid, 9, "recovered", at(60), nil, "reopen")
+
+	got := detail(t, f, tid)
+	if len(got.Recoveries) != 1 || len(got.Recoveries[0].Items) != 1 || got.Recoveries[0].Items[0].Kind != "reopen" {
+		t.Fatalf("Recoveries = %+v; want one recovery with one item of kind reopen", got.Recoveries)
+	}
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), "with")
+	wantValue(t, "RecoveryItems", g.RecoveryItems, 1, 1)
+}
+
 func TestLoadDetailQuestionSplit(t *testing.T) {
 	_, f := newFixture(t)
 	tid := f.addTrajectory("o/r", 1)

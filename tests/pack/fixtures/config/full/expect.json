@@ -57,14 +57,6 @@
  },
  {
   "args": [
-   "paths.history"
-  ],
-  "rc": 0,
-  "stdout": "h\n",
-  "stderr": ""
- },
- {
-  "args": [
    "paths.labels"
   ],
   "rc": 0,

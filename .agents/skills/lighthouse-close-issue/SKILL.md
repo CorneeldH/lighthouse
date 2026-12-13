@@ -188,7 +188,7 @@ Not one verdict about the issue. One row per criterion, each with its own eviden
 
 | # | Acceptance criterion | Verdict | Evidence |
 |---|---|---|---|
-| 1 | … | `demonstrably done` | `docs/history/README.md:3` — the heading is there |
+| 1 | … | `demonstrably done` | `README.md:3` — the heading is there |
 | 2 | … | `partly` | PR #747 covers the first part, not the second |
 | 3 | … | `not` | `grep -rn 'foo' src/` → 0 hits |
 
@@ -204,7 +204,7 @@ An evidence line is exactly one of these four, never prose:
 
 - full commit URL (`<commit-url>`, the pattern of `../lighthouse-forge/<kind>.md §close-issue`)
 - PR number (`#747`)
-- file path with line number (`docs/workflows.md:63`)
+- file path with line number (`src/main.go:63`)
 - command output (the command **and** what it returned)
 
 ### B4. What does *not* count as evidence
@@ -274,19 +274,20 @@ working directory (`git -C`, or `cd` in the same call). After B3:
 issue, through `--body-file` from a `mktemp -d` directory. Heading line:
 `After-merge check of #<pr>`, without 🤖, because it is no controller heading. Then the table, and
 per AC that is not `demonstrably done` a line *what is missing*; for a criterion that waits on an
-issue, that line names its predecessor.
+issue, that line names its predecessor. When every open criterion is code or docs, the comment
+ends with a line that the open criteria continue as new work on this issue, naming each of them.
 
 | Verdict over all AC | Outcome |
 |---|---|
 | all criteria `demonstrably done` | steps 4–6 of entry A. For the DoD the merge counts as review; a DoD line that is not measurable from here goes into the close comment as such and does not block. Close with `lighthouse forge issue close <nr> --body-file <file>` (the file from the `mktemp -d` directory, with the evidence lines): it posts the close comment first and closes only after it; a failed comment leaves the issue open. Before that close comment, run *Clean up the worktree*; its result per branch goes along as evidence lines in the close comment. |
-| otherwise: `partly`, `not`, or an AC `not measurable from here` | do not close, do not touch the board. After the comment, by the kinds sorted before it (*Open criteria: three kinds*, below): when every open criterion waits on an issue, the handoff back to the after-merge check; in every other case one question. Stop after that, without any further tool call. |
+| otherwise: `partly`, `not`, or an AC `not measurable from here` | do not close, do not touch the board. After the comment, by the kinds sorted before it (*Open criteria: three kinds*, below): when every open criterion waits on an issue, the handoff back to the after-merge check; when every open criterion is code or docs, the handoff to `lighthouse-start-issue`; in every other case one question. Stop after that, without any further tool call. |
 
 **Open criteria: three kinds.** Each criterion that is not `demonstrably done` is one of:
 
 | Kind | Mark | Next step |
 |---|---|---|
 | waits on an issue | the criterion can only hold once another open issue in this repo closes | set the relation, then the handoff back to the after-merge check |
-| code or docs | what is missing can be built in this repo | the question, recommendation `a` |
+| code or docs | what is missing can be built in this repo | alone: tick the done criteria, then the handoff to start-issue; in a mix: the question, recommendation `a` |
 | manual work or an event | a command of the user, a live system, an external run | the question, each command as `--command` |
 
 *Waits on an issue* counts only for a predecessor whose `state` is `open` (compare
@@ -315,8 +316,21 @@ without `--by` the command fails with exit 2. Then `/lighthouse-write-handoff` w
 the predecessor per criterion. The controller parks the issue while a predecessor is active and starts
 the handoff, a new after-merge check, once it closes or its PR is merged.
 
-**Otherwise** (a mix of kinds, or no criterion that waits on an issue): one question (below). A
-criterion that waits on an issue goes into `--what` with its predecessor.
+**Every open criterion is code or docs.** No question. Answer `a` needs no judgement of the user,
+so B7 runs it. Tick the `demonstrably done` criteria in the issue body through
+`lighthouse-write-issue` (if installed), leave the issue open, then `/lighthouse-write-handoff`
+with `next: /lighthouse-start-issue <nr>`. The handoff names the open criteria under `Context:`. A
+choice that is still inside what is missing (a line boundary, a follow-up PR) is for the
+start-issue run, which has the context of the work. A criterion `not measurable from here` is
+never code or docs. Once per PR: when the issue already carries an earlier `After-merge check of
+#<pr>` comment for the same `<pr>` whose last line says the open criteria continue as new work,
+the start-issue round since then brought no new PR for them. Then this branch does not apply and
+B7 asks the question (below), so close-check and start-issue never hand off to each other without
+end.
+
+**Otherwise** (a mix of kinds, and every other case: every open criterion is manual work or an
+event, a criterion is not measurable from here, or a second code-or-docs round on the same PR):
+one question (below). A criterion that waits on an issue goes into `--what` with its predecessor.
 
 When a `lighthouse forge issue block` fails, B7 falls back to the question: without the relation
 the tick does not park, and the handoff would start a new after-merge check at once.

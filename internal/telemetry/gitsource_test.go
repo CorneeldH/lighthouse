@@ -153,7 +153,7 @@ func TestMeasureRecoveryOnFakeRepo(t *testing.T) {
 	src := GitSource{Dir: r.dir, Branch: "main"}
 	ctx := context.Background()
 
-	rec, err := MeasureRecovery(ctx, src, 10, r.aAt, r.aAt.Add(10*24*time.Hour))
+	rec, err := MeasureRecovery(ctx, src, 10, 0, r.aAt, r.aAt.Add(10*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,11 +161,30 @@ func TestMeasureRecoveryOnFakeRepo(t *testing.T) {
 		t.Fatalf("PR 10: %+v", rec)
 	}
 
-	rec, err = MeasureRecovery(ctx, src, 11, r.cAt, r.cAt.Add(10*24*time.Hour))
+	rec, err = MeasureRecovery(ctx, src, 11, 0, r.cAt, r.cAt.Add(10*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec.Status != RecoveryNone || len(rec.Items) != 0 {
 		t.Fatalf("PR 11: %+v", rec)
+	}
+}
+
+func TestGitSourceReopens(t *testing.T) {
+	ctx := context.Background()
+	got, err := GitSource{}.Reopens(ctx, 7)
+	if err != nil || got != nil {
+		t.Fatalf("nil ReopenList: %v, %v", got, err)
+	}
+	want := []Reopen{{At: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Closer: 3}}
+	src := GitSource{ReopenList: func(_ context.Context, issue int) ([]Reopen, error) {
+		if issue != 7 {
+			t.Errorf("issue = %d", issue)
+		}
+		return want, nil
+	}}
+	got, err = src.Reopens(ctx, 7)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, %v", got, err)
 	}
 }

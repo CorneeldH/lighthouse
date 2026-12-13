@@ -122,6 +122,13 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    limit. Elke andere fout van GitHub slaat de repo luid over met `lighthouse: skip <pad>: <fout>` en
    bewaart niets, zodat de volgende tick opnieuw kijkt.
 
+   **Tijdelijke fouten.** Een read (GET) die 502, 503 of 504 geeft, is een storing bij GitHub die
+   vanzelf overgaat. De forge-client doet dan één nieuwe poging na 2 seconden. Mislukt die ook, dan
+   slaat tick alleen die repo over met de gewone `lighthouse: skip <pad>: <fout>`-regel, gaat door met
+   de rest en eindigt met exitcode 0: de volgende tick leest de repo opnieuw. Een schrijfactie (POST,
+   PATCH, DELETE) wordt nooit opnieuw geprobeerd. Elke andere fout (een 4xx, een 500, een netwerkfout,
+   een fout in de eigen code of in de config van een repo) blijft een skip met exitcode 1.
+
 8. **Decide.** Eén keer per tick, over alle gegatherde repo's samen, beslist tick wat er moet
    gebeuren: een run sluiten, een issue teruggeven, een 🚀 herstellen, een issue parkeren of
    terugzetten (zie *Blokkades*), en per issue hoogstens één start of hervatting. Decide is puur: het
@@ -377,8 +384,12 @@ plan daar, bijvoorbeeld in een worktree onder de hoofdcheckout. De run kan dat p
 devcontainer mount alleen de forge-worktrees (#237). Ligt het pad-argument van een start buiten de
 worktree van de run, dan vervangt apply het door de langste staart van minstens twee delen die daar
 als bestand bestaat (`dispatch.Relocate`). Dat geldt voor de Gestart, de rij en de prompt. Bestaat
-geen staart, dan sluit apply de run na de claim als `start_failed`, met reden
-`handoff path: <pad> is not in the worktree …`, en start er niets.
+geen staart, dan geeft apply het issue één keer terug (#898): een 🤖 Teruggegeven met het pad, de
+worktree en wat de mens doet (het bestand committen en pushen, of de handoff opnieuw schrijven), het
+issue naar `To do` met `needs_hands` en niet meer op `Controller`, de run gesloten als `returned` en
+er start niets. De tick eindigt met exit 0, en de verbruikte trigger start het issue de volgende tick
+niet opnieuw. Alleen een pad op deze host krijgt zo een teruggave; een node die het verzoek weigert en
+een ontbrekende vertrouwde keten blijven `start_failed`.
 
 **Het werkbestand terug.** Valt het pad onder `paths.specs` of `paths.plans`, dan is het een
 gitignored werkbestand dat een verse worktree niet heeft (#622). Vóór de relocatie haalt apply de
@@ -400,6 +411,8 @@ merge van origin verwijderd, dan werkt de werkplek hem niet meer bij (#416). Elk
 dus ook een worktree die van een eerdere nacontrole bleef staan, houdt geen oude skills vast. Een
 hervatting na een antwoord loopt op dezelfde branch. De PR's van het issue blijven op de branch van
 de run vóór de nacontrole: de gather slaat een `closecheck/`-branch over (`dispatch.IssueBranches`).
+Een handoff vanuit die werkplek (`/lighthouse-write-handoff`) pusht de branch dus ook niet, en noemt
+`worktree:` de hoofdcheckout en `branch:` de standaardbranch, nooit de `closecheck/`-branch.
 
 **Een geweigerde of onzekere launch.** Weigert de werkplek de launch, dan meldt apply
 `<repo>#<n>: launch of run <id> not accepted: <reden>` op stderr, op één regel. Onder de 🤖 Gestart
@@ -457,7 +470,7 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 
 Een run met trigger `investigate` gaat niet door deze regels maar door een eigen afsluiting: zie *Het onderzoek van een Teruggegeven*.
 
-Regel 14: een nacontrole die op een ander issue wacht, eindigt in een Handoff naar zichzelf (`next: /lighthouse-close-issue <nr>`). Tick parkeert dat issue (zie *Blokkades*) en start de nacontrole opnieuw zodra de voorganger gesloten is. Eindigt een nacontrole zonder Handoff of Vraag, dan zijn de criteria open gebleven en geeft regel 14 die eigen reden. Ook een start-issue-run in een controller-run die vindt dat het werk al op de standaardbranch staat (`already done? likely`) eindigt in een Handoff `next: /lighthouse-close-issue <nr>` (rij 13c start die nacontrole), of in een Vraag bij twijfel of een mislukte fetch (`not measurable`). Eindigt ze zonder beide, dan geeft regel 14 *geen handoff of vraag*.
+Regel 14: een nacontrole die op een ander issue wacht, eindigt in een Handoff naar zichzelf (`next: /lighthouse-close-issue <nr>`). Tick parkeert dat issue (zie *Blokkades*) en start de nacontrole opnieuw zodra de voorganger gesloten is. Een nacontrole waarvan elk open criterium code of docs in deze repo is, vinkt de afgeronde criteria af en eindigt zonder vraag in een Handoff `next: /lighthouse-start-issue <nr>` (#889); ook die run sluit als `handoff`, niet via regel 14. Eindigt een nacontrole zonder Handoff of Vraag, dan zijn de criteria open gebleven en geeft regel 14 die eigen reden. Ook een start-issue-run in een controller-run die vindt dat het werk al op de standaardbranch staat (`already done? likely`) eindigt in een Handoff `next: /lighthouse-close-issue <nr>` (rij 13c start die nacontrole), of in een Vraag bij twijfel of een mislukte fetch (`not measurable`). Eindigt ze zonder beide, dan geeft regel 14 *geen handoff of vraag*.
 
 Regel 13: houdt de rem de fix-pr-start tegen (uitstel of weigering), dan vervalt de afsluiting van de run: ze blijft open en de volgende tick vindt dezelfde oorzaak opnieuw. Alleen een actieve blokkade (de issue-blokkade van de start), een al gebruikte sleutel of het plafond geeft Teruggegeven.
 

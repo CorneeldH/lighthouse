@@ -189,7 +189,8 @@ func findTrajectory(ctx context.Context, tx *sql.Tx, repo string, issue int) (in
 }
 
 // ensureTrajectory returns the id of the trajectory (repo, issue), creating
-// it at time at when it does not exist. repo must already be resolved.
+// it at time at when it does not exist. repo must already be resolved. A
+// trajectory without an assignment gets 'standard'; an existing one stays.
 func ensureTrajectory(ctx context.Context, tx *sql.Tx, repo string, issue int, at time.Time) (int64, error) {
 	if issue < 1 {
 		return 0, fmt.Errorf("telemetry: trajectory needs an issue above 0; got %d", issue)
@@ -197,6 +198,10 @@ func ensureTrajectory(ctx context.Context, tx *sql.Tx, repo string, issue int, a
 	if _, err := tx.ExecContext(ctx, `INSERT INTO trajectories (repo, issue, created_at) VALUES (?, ?, ?)
 		ON CONFLICT (repo, issue) DO NOTHING`, repo, issue, stamp(at)); err != nil {
 		return 0, fmt.Errorf("telemetry: insert trajectory: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE trajectories SET assignment = 'standard'
+		WHERE repo = ? AND issue = ? AND assignment IS NULL`, repo, issue); err != nil {
+		return 0, fmt.Errorf("telemetry: assign trajectory: %w", err)
 	}
 	id, _, err := findTrajectory(ctx, tx, repo, issue)
 	return id, err

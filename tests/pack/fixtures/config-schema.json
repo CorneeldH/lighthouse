@@ -33,10 +33,6 @@
    "str"
   ],
   [
-   "paths.history",
-   "str"
-  ],
-  [
    "paths.labels",
    "str"
   ],

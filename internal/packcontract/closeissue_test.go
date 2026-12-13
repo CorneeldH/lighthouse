@@ -255,7 +255,7 @@ func TestCloseIssueB7ClassifiesOpenCriteria(t *testing.T) {
 				"origin/<default branch>")
 			// The otherwise row no longer forbids the handoff; it points at the three kinds.
 			wantNone(t, b7, "without `/lighthouse-write-handoff` and without any further tool call")
-			all := section(t, b7, "**Every open criterion waits on an issue in this repo.**", "**Otherwise**")
+			all := section(t, b7, "**Every open criterion waits on an issue in this repo.**", "**Every open criterion is code or docs.**")
 			wantOrder(t, all,
 				"lighthouse forge issue block <nr> --by <predecessor>",
 				"/lighthouse-write-handoff",
@@ -273,6 +273,41 @@ func TestCloseIssueB7ClassifiesOpenCriteria(t *testing.T) {
 			// that cannot be handed off.
 			wantAll(t, b7, "Recommend `b` as well for a criterion that waits on an open predecessor in this repo but cannot be handed off: in a mix with manual work or an event, and after a failed `lighthouse forge issue block` while every criterion waits. A criterion that can be built in this repo keeps `a` first.")
 			wantOrder(t, b7, "When a `lighthouse forge issue block` fails, B7 falls back to the question", "Recommend `b` as well for a criterion that waits")
+		})
+	}
+}
+
+// Classification: fails when B7 asks a question although every open criterion is code or docs,
+// stops ticking the done criteria and handing off to start-issue in that case, leaves no trace in
+// the after-merge comment of what continues, drops the question for a mix of kinds, lets a
+// criterion not measurable from here count as code or docs, or hands off again on the same PR
+// (close-check and start-issue would hand off to each other without end).
+func TestCloseIssueB7CodeOrDocsNeedsNoQuestion(t *testing.T) {
+	for variant, body := range variants(t, closeIssue) {
+		t.Run(variant, func(t *testing.T) {
+			b7 := flat(closeIssueSection(t, body, "### B7."))
+			code := section(t, b7, "**Every open criterion is code or docs.**", "**Otherwise**")
+			wantAll(t, code, "No question.")
+			wantOrder(t, code,
+				"Tick the `demonstrably done` criteria",
+				"leave the issue open",
+				"/lighthouse-write-handoff",
+				"next: /lighthouse-start-issue <nr>")
+			wantNone(t, code, "lighthouse ask", "next: /lighthouse-close-issue")
+			wantAll(t, code, "A criterion `not measurable from here` is never code or docs.")
+			wantOrder(t, code,
+				"an earlier `After-merge check of #<pr>` comment for the same `<pr>`",
+				"continue as new work",
+				"B7 asks the question (below)")
+			// The otherwise row and the kinds table name the new outcome.
+			wantAll(t, b7,
+				"when every open criterion is code or docs, the handoff to `lighthouse-start-issue`",
+				"**Otherwise** (a mix of kinds")
+			wantNone(t, b7, "can be built in this repo | the question, recommendation `a` |")
+			// The after-merge comment says what continues as new work.
+			wantOrder(t, b7,
+				"for a criterion that waits on an issue, that line names its predecessor",
+				"continue as new work on this issue")
 		})
 	}
 }

@@ -380,6 +380,125 @@ that repository. With the filter `serve` reads the project board, so the token n
 A `503` means no repository or no token is set. A `502` means GitHub could not be reached or
 answered with an error for one of the repositories; the response body names it.
 
+## Opt-in: roborev
+
+`/lighthouse-write-pr` can run a local review of your diff with
+[roborev](https://github.com/roborev-dev/roborev) and put the result in the PR body. It is off
+until you set it up.
+
+1. In `lighthouse.toml`:
+
+   ```toml
+   [review]
+   roborev = "local"
+   ```
+
+2. Put `roborev` and `codex` on `PATH`. If your `lighthouse.toml` has a `[pins.roborev]` section, that is the roborev version to install (see [pins.md](pins.md#wat-een-pin-is)).
+3. Add a `.roborev.toml` in the repository root. This is the smallest useful one:
+
+   ```toml
+   agent = "codex"
+   model = "<model>"
+
+   [ci]
+   review_types = ["default"]
+   ```
+
+   Without `review_types`, roborev runs only the `security` review.
+
+How to see that it works: `/lighthouse-write-pr` reports the review instead of a skip line, and
+`lighthouse roborev-gate gate` is the direct check. Two skip reasons mean the setup is
+incomplete: `geen .roborev.toml` and `geen roborev of codex op PATH`. Other skips are normal: a
+small diff gives `<n> coderegels (drempel X)`, and a skip for budget reasons is expected too.
+
+## Opt-in: the unblock lane
+
+When an issue closes, the unblock lane removes the blocked label from the issues that waited on
+it and comments on both. It runs as a GitHub Actions workflow with a GitHub App token. GitHub
+only; GitLab has its own route (see the `lighthouse-forge` skill).
+
+1. Create a GitHub App with one permission, `Issues: Read and write` (the workflow asks for
+   `permission-issues: write`). Install it on the repository.
+2. Store the App's Client ID as a repository variable and its private key as a repository
+   secret.
+3. Name them in `lighthouse.toml`, with your own names:
+
+   ```toml
+   [ci]
+   bot_client_id_var = "MY_BOT_CLIENT_ID"
+   bot_private_key_secret = "MY_BOT_PRIVATE_KEY"
+   bot_login = "my-bot[bot]"
+   ```
+
+What each key does:
+
+- `bot_client_id_var` and `bot_private_key_secret` fill the placeholders in the workflow, and
+  `lighthouse init` installs the workflow only when they are set. Otherwise it prints
+  `workflow … not installed`.
+- `bot_login` is not a placeholder. `close-issue` treats the lane as present when
+  `lighthouse config ci.bot_login` gives rc 0 and the workflow file exists. It is also the
+  author the pins lane recognises.
+
+Set all three. A missing client-id variable or private-key secret means `init` does not install the workflow at all. With the workflow installed, a missing `bot_login` makes the lane run twice (the workflow and `close-issue`).
+
+How to see that it works: `lighthouse init --upgrade` installs
+`.github/workflows/lighthouse-unblock-dependents.yml` and prints no `not installed` line, and
+`lighthouse config ci.bot_login` exits 0. The pins lane can use the same App with more
+permissions: see [pins.md](pins.md#eenmalig-de-rechten-van-de-github-app).
+
+## Opt-in: the board
+
+A `[forge.board]` table lets `lighthouse board-start` move an issue on the GitHub project
+board when you pick it up. GitHub only; GitLab uses status labels and needs no IDs. Without the
+table, `board-start` prints `board: skipped` and changes nothing.
+
+Look up the values with `gh`:
+
+```sh
+gh project list --owner <owner>                                    # project_number
+gh project view <n> --owner <owner> --format json --jq .id         # project_id
+gh project field-list <n> --owner <owner> --format json            # field and option IDs
+```
+
+The field list gives the ID of the `Status` field (`status_field_id`) and one ID per option. An
+optional `Priority` field gives `priority_field_id` and its options. The JSON shape of
+`field-list` (an `id` per field and per option) is not verified here against a real project;
+read the output and copy the IDs from it.
+
+`project_owner` is optional: set it when the project belongs to another account than the
+repository owner (it defaults to the repo owner).
+
+The status options `To do`, `In progress` and `Done` are required. A repository with a
+`[controller]` table also needs `Controller`.
+
+```toml
+[forge.board]
+project_number = 1
+project_id = "PVT_..."
+status_field_id = "PVTSSF_..."
+priority_field_id = "PVTSSF_..."   # optional
+project_owner = "<owner>"         # optional
+
+[forge.board.status_options]
+"To do" = "<option id>"
+"In progress" = "<option id>"
+"Done" = "<option id>"
+
+[forge.board.priority_options]
+P0 = "<option id>"
+P1 = "<option id>"
+```
+
+The token needs project rights: a classic PAT with the `project` scope, or an App with project
+permission. Without them you get a 403. If your `gh` token lacks the scope, run
+`gh auth refresh -s project`.
+
+How to see that it works: `lighthouse board-start <nr>` prints `board: #<nr> To do → In
+progress` and no `skipped` or `ERROR`. This moves the issue for real, so use a throwaway issue
+that is already on the board at `To do`, and put it back afterwards by hand. Otherwise
+`board-start` prints `board: #<nr> is not on the board` or `board: #<nr> stays …` and moves
+nothing.
+
 ## Running runs
 
 `GET /api/runs` and the page blocks *Running runs*, *Parked runs*, *Queue* and *Night* show the open
@@ -444,20 +563,25 @@ empty for them.
 `lighthouse measure-recovery --repo-dir <pad> [--days N] [--db <pad>]` meet per gemergde PR of het
 werk na de merge hersteld moest worden, en schrijft dat in `recoveries` (een rij per PR, uniek op
 traject en PR: `merged_at`, `window_end`, `status`, `fixpr_rounds`) en `recovery_items` (een rij per
-herstel: `kind` `fix`, `revert` of `bug_issue`, met `ref` en `at`). De opdracht draait niet vanzelf;
+herstel: `kind` `fix`, `revert`, `bug_issue` of `reopen`, met `ref` en `at`). De opdracht draait niet vanzelf;
 start haar met de hand, vanuit een eigen cron, of als geplande job `measure-recovery` (zie
 [tick.md](tick.md#job-measure-recovery)). `--days` is standaard 14, `--db` standaard de
 `lighthouse.db` van de statusmap. Repo en default branch komen uit de `lighthouse.toml` in
 `--repo-dir`; de opdracht haalt eerst `origin/<default branch>` op (mislukt dat, dan is het exit 1 en
 wordt niets geschreven) en meet op die ref.
 
-- **Herstel** is een van drie dingen binnen het venster `(merged_at, merged_at + 7 dagen]`: een
+- **Herstel** is een van vier dingen binnen het venster `(merged_at, merged_at + 7 dagen]`: een
   commit op de default branch waarvan het onderwerp met `fix:` of `fix(` begint en die minstens een
   bestand raakt dat ook de merge-commit raakte (`fix`), zo'n commit met `Revert "`, `revert:` of
   `revert(` (`revert`), of een issue met het label `bug` dat `#<pr>` in titel of body noemt en
   binnen het venster is aangemaakt (`bug_issue`). De merge-commit is de commit met `(#<pr>)` aan
   het eind van het onderwerp (squash-merge); een PR zonder zo'n commit wordt overgeslagen
   (`no_merge_commit`).
+  Het vierde is een heropening (`reopen`): een issue dat de PR met `Closes` sloot en dat binnen
+  hetzelfde venster heropend wordt, bijvoorbeeld door ingang C van `lighthouse-close-issue`. Een
+  heropening buiten het venster, of van een issue dat de PR alleen met `Refs` noemt, telt niet.
+  Alleen het issue van de branch (`issue-<n>-…`) wordt gecontroleerd, niet elk ander issue dat de
+  PR met `Closes` sluit.
 - **Status.** Zolang het venster loopt is de status `open`, ook als er al herstel is. Daarna is hij
   `recovered` (minstens een item) of `none`. Een rij die `recovered` of `none` is blijft zo; een
   `open`-rij wordt bij elke run vervangen, ook buiten `--days`, zodat hij sluit zodra zijn venster
@@ -615,9 +739,11 @@ de steekproef.
   de steekproef, ook bij nul bevindingen; een traject dat zijn variant nog niet gebruikte telt niet.
   Telling en analyse nemen alleen runs vanaf `start`.
 - **Het traject houdt zijn indeling.** Elke latere run van het traject krijgt dezelfde indeling,
-  ook als het experiment ondertussen stopt of verandert. Trajecten van vóór deze functie die al een
-  run hebben, worden bij de migratie `standard` en blijven dat; een traject zonder run (de collector
-  maakt trajecten ook vóór de eerste claim) blijft leeg tot zijn eerste claim. Een run krijgt zijn
+  ook als het experiment ondertussen stopt of verandert. Trajecten van vóór deze functie worden bij de
+  migratie (`0025`) `standard`, zodat geen traject leeg blijft. De collector zet `standard` zodra hij
+  een traject maakt of koppelt, ook vóór de eerste claim; die indeling is voorlopig. De eerste claim
+  legt de indeling vast en overschrijft die `standard` zolang het traject geen run heeft; een traject
+  met een run houdt zijn indeling. Een run krijgt zijn
   indeling als regel `assignment: <indeling>` in de prompt; bij `standard` ontbreekt de regel.
   Interactieve sessies delen niet in.
 - **Reikwijdte over repo's.** De dispatcher bedient meerdere repo's. Hetzelfde `id` in meer repo's is
@@ -642,7 +768,7 @@ de steekproef.
 
 | Tabel | Kolom | Inhoud |
 | --- | --- | --- |
-| `trajectories` | `assignment` | `standard`, `shadow:<x>` of `variant:<onderdeel>=<keuze>`; gezet bij de eerste claim, daarna vast |
+| `trajectories` | `assignment` | `standard`, `shadow:<x>` of `variant:<onderdeel>=<keuze>`; voorlopig `standard` door collect; de eerste claim legt hem vast, vast zodra het traject een run heeft |
 | `trajectories` | `experiment_id` | het `id` van het experiment bij een variant, anders leeg |
 | `review_runs` | `review_mode` | hoe de review draaide, bijvoorbeeld `fallback` |
 | `review_runs` | `reviewers` | JSON-array van de reviewers, bijvoorbeeld `["codex","opus"]` |

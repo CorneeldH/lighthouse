@@ -53,6 +53,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Serving.** `internal/server` builds the handler (`server.go`): the API endpoints, the host
   and same-origin checks (`host.go`, `origin.go`), and the SPA (`spa.go`) that `internal/web`
   embeds, or a placeholder when the app is not built.
+- **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
+  the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
+  seconds, closes the database and exits 0, also when the deadline cut connections short.
 - **Forge blocks.** `internal/overview` builds the lists of open questions and returned issues
   and `internal/priorities` the prioritisation view, ordered by the weight of
   `internal/prioweight`. `refresher.go` in `internal/server` rebuilds them on an interval and
@@ -71,12 +74,19 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Writing, third path.** `POST /api/brake/seen` writes to `lighthouse.db` too: it marks a brake
   fault (a brake closed by a missing measurement, `internal/brakefaults`) as seen.
   `GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup.
+- **Design system.** The look of the SPA has one source of values and one rulebook. The tokens
+  live in [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css); the rules
+  UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
+  [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work
+  under `web/src` and points to both. Enforcement is by vitest (tokens, contrast, the docs
+  themselves) and by the local ESLint plugin rule `ui/no-loose-style`, which is set to warn until
+  the follow-up PR turns it into an error.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 
 ## Invariants
 
-- A failed build wins over an older overview: the server shows the error, not stale data,
+- A failed build wins over an older overview: the API answers with the error, not stale data,
   `internal/server/refresher_test.go:TestRefresherFailureWinsOverOlderOverview`.
 - An empty list is an array, never null,
   `internal/server/forge_test.go:TestEmptyListIsArray` and
@@ -85,8 +95,6 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/server/priorities_test.go:TestPrioritiesBuildFailureIs502AndOthersStillServe`.
 - Only allowed hosts reach the API,
   `internal/server/host_test.go:TestHostRefused`.
-- A milestone rank write on stale ranks is refused,
-  `internal/server/milestone_ranks_test.go:TestMilestoneRanksStale409`.
 - The seen-write refuses a body that is not `application/json` (415), an `Origin` that differs from
   `Host` (403), and a `through` that is no failure of that schedule or a `repo` that is not served
   (422), without writing: `internal/server/scheduled_test.go:TestScheduledSeenNotJSON`,
@@ -98,6 +106,115 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/store/migrate_test.go:TestSchemaTooNew`.
 - The binary serves a placeholder when the SPA is not built,
   `internal/web/web_test.go:TestChoosePlaceholder`.
+- Only one `serve` holds a database, also on another `--addr`; `tick` and `run` open it shared,
+  without the lock, `internal/store/store_test.go:TestOpenTwiceIsLocked`,
+  `internal/store/store_test.go:TestOpenSharedTakesNoLock` and
+  `e2e/serve_test.go:TestServeSecondInstanceRefused`.
+- Every connection of the pool has WAL, `busy_timeout` and foreign keys, also for a database path
+  with a space, `internal/store/store_test.go:TestOpenSetsPragmas`.
+- Migration numbers run from 0001 without a gap or a duplicate, or the runner refuses to start,
+  `internal/store/migrate_test.go:TestMigrationNumbering`.
+- After migration 0025 no trajectory is without an assignment: one without gets `standard`, one that
+  has an arm keeps it, `internal/store/migrate_test.go:TestMigration0025BackfillsAssignment`.
+- A path under `/api/` that does not exist is a 404, never `index.html`; any other unknown path is
+  `index.html`, and a path with `..` never leaves the embedded folder,
+  `internal/server/server_test.go:TestRoutes` and `internal/server/server_test.go:TestSPAEscapes`.
+- The questions and the returned list come from one forge build; a request makes no forge call,
+  `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
+- No served repo or no token at all is a 503, a forge that fails is a 502, and neither carries a list,
+  `internal/server/forge_test.go:TestEndpointNotConfigured` and
+  `internal/server/forge_test.go:TestEndpointForgeDown`.
+- One failed issue read fails the whole build: never a list of 49 out of 50,
+  `internal/overview/overview_test.go:TestBuildFailsWhole` and
+  `internal/overview/overview_test.go:TestBuildAllFailsWhole`.
+- A refresher times its interval from the start of a build, retries a failed build sooner, and a
+  request before the first build waits for it,
+  `internal/server/refresher_test.go:TestRefresherRunMeasuresIntervalFromBuildStart`,
+  `internal/server/refresher_test.go:TestRefresherRunRetriesSoonerAfterFailure` and
+  `internal/server/refresher_test.go:TestRefresherOverviewWaitsForFirstBuild`.
+- A `--forge-url` override applies to GitHub repos only; a GitLab repo gets its own host and its
+  own token, `internal/cli/forges_test.go:TestOpenerOverrideOnlyForGitHub`.
+- A served repo without a token or with a duplicate slug is skipped with one line; the others keep
+  serving, `internal/cli/serve_test.go:TestServeSkipsRepoWithoutToken` and
+  `internal/repoconfig/repoconfig_test.go:TestLoadAllRefusesDuplicateSlug`.
+- The GitLab token fallback (`glab`, then `git credential fill`) opens no prompt, gets only the
+  host as input, and shares one 5 s deadline over both,
+  `internal/forge/credential_test.go:TestGitLabCredentialTokenInputAndEnv` and
+  `internal/forge/credential_test.go:TestGitLabCredentialTokenSharesOneDeadline`.
+- The page shows a window that is not measurable without a percentage, and a measured 0 as `0%`,
+  `web/src/components/UsageWindow.test.tsx`.
+- On the page, a failed refresh keeps the old items and adds the error; the page never shows an empty pane for a
+  failure, `web/src/components/lists.test.tsx`.
+- The rank of a milestone is one `Priority: N` line of its description (`N` from 1, any case,
+  trimmed): `Priority: high` or `Priority: 0` is plain pitch text, the first valid line counts, and
+  a write replaces only that line or appends `\n\nPriority: N`, every other byte intact. The Go and
+  the TypeScript reader share one case table,
+  `internal/priorities/rank_test.go:TestParseRank`, `internal/priorities/rank_test.go:TestSetRank`
+  and `web/src/lib/priorities/rank.test.ts`.
+- The rank write needs an `Origin` whose host and port equal `Host` (the scheme is ignored, because
+  `tailscale serve` turns https into http) and a JSON body; otherwise it is a 403 or 415 and the
+  forge is not touched, `internal/server/milestone_ranks_test.go:TestMilestoneRanksNoOrigin`,
+  `internal/server/milestone_ranks_test.go:TestMilestoneRanksWrongOrigin` and
+  `internal/server/milestone_ranks_test.go:TestMilestoneRanksNotJSON`.
+- A rank write patches the cached priorities in place and never rebuilds: a build that started
+  before the patch is discarded, a failed last build is not patched, a 409 stores the fresh
+  descriptions so the retry succeeds, and a write that fails halfway names what was written, without
+  rollback, `internal/server/refresher_test.go:TestRefresherModifyDuringBuildKeepsModified`,
+  `internal/server/refresher_test.go:TestRefresherModifyIgnoredOnFailedBuild`,
+  `internal/server/milestone_ranks_test.go:TestMilestoneRanksStale409` and
+  `internal/server/milestone_ranks_test.go:TestMilestoneRanksPartialFailure`.
+- The first click on a milestone list with ties or gaps in its ranks renumbers them to `1..k` and
+  then swaps, so it writes more than two milestones; the server computes no order, it executes the
+  changes of the page, `web/src/lib/priorities/moves.test.ts`.
+- The priority weight of an issue is its own milestone factor plus, for each issue waiting on it
+  (directly or through others), that factor times 2^(k-1) with k the longest distance; equal ranks
+  share a factor, a cycle is one group and a blocker outside the repo is ignored. The page reads
+  `prio_weight` and `factor` from the API and does not recompute them,
+  `internal/prioweight/prioweight_test.go:TestComputeExamplesFrom445`,
+  `internal/prioweight/prioweight_test.go:TestComputeCycle` and
+  `web/src/lib/priorities/derive.test.ts`.
+- The priorities build never reads a board: the board Status and the open questions come from the
+  overview snapshot, joined in memory, and a repo that fails fails the whole build with its slug,
+  `internal/priorities/priorities_test.go:TestBuildNeverCallsBoardItems` and
+  `internal/priorities/priorities_test.go:TestBuildFailsNamingTheRepoWhenOneRepoFails`.
+- An issue carries every blocking and human label it has, per axis (`needs_mind` stays next to
+  `blocked_external`), and a closed issue carries none,
+  `internal/priorities/priorities_test.go:TestBuildLabelsNeedsMindBesideBlockedExternal` and
+  `internal/priorities/priorities_test.go:TestBuildClosedIssueCarriesNoLabels`.
+- The page derives the state of an issue (`done`, `needs_mind`, `needs_hands`, `active`, `ready`,
+  plus the blocked flag) by the rule of `issuestate.Of`, both tested against one file,
+  `internal/issuestate/state_test.go:TestOfCases` and `web/src/lib/priorities/derive.test.ts`.
+- The status board has five columns (needs mind, to do, active, needs hands, done); blocked is a
+  cross on the card, never a column, `web/src/components/priorities/StatusView.test.tsx`.
+- The telemetry endpoints read through a live read-only connection (`mode=ro`, never `immutable`, no
+  migration): a write is refused, a row written after the open is visible, and a database that is
+  not migrated gives a coverage message instead of a 500,
+  `internal/store/store_test.go:TestOpenReadOnlyLiveRefusesWrites`,
+  `internal/store/store_test.go:TestOpenReadOnlyLiveSeesLaterWrites` and
+  `internal/server/telemetry_test.go:TestTelemetryUnmigratedDatabaseIsCoverageNotError`.
+- Every telemetry endpoint reads the same filters (repo, route, size, PR size, area, model, harness),
+  `internal/server/telemetry_test.go:TestTelemetryFiltersAreParsedOnEveryEndpoint`.
+- A measurement that is missing is `null` and shown as "not measured", never `0`: an unpriced usage
+  row gives no cost, an empty group no value, and every measure carries its own `n`; a group under
+  five trajectories is grey, `internal/telemetry/report/load_test.go:TestLoadCostIsNilForUnpricedRow`,
+  `internal/telemetry/report/components_test.go:TestComponentsEmptyGroupHasNullNotZero`,
+  `internal/telemetry/report/components_test.go:TestComponentsPerMeasureN` and
+  `web/src/components/telemetry/telemetry.test.tsx`.
+- A comparison block says `correlation` unless every group is pure and at least one is a
+  `variant:` group (then `assigned`); the label is computed in Go and shown inside the block,
+  `internal/telemetry/report/label_test.go:TestComparisonLabel`,
+  `internal/telemetry/report/components_test.go:TestComponentsLabelCorrelationAndAssigned` and
+  `web/src/components/telemetry/telemetry.test.tsx`.
+- The trajectory detail shows keys, severity, decision and `record_path` of findings, never text of
+  a review or transcript,
+  `internal/telemetry/report/detail_test.go:TestLoadDetailListsFindingsWithoutContent`.
+- Plan and spec review compare only trajectories after the first linked review of that component in
+  the repo; earlier ones are counted in coverage, not in "without",
+  `internal/telemetry/report/components_test.go:TestComponentsCohortExcludesEarlierPlans`.
+- The report fails whole when one source fails: an error and a non-zero exit, never a quiet empty
+  section, `internal/report/build_test.go:TestBuildErrorFromAnySourceFailsBuild`.
+- A render error in one tab shows a message in that tab; the tab bar and the other tabs stay usable,
+  and switching away and back retries, `web/src/App.test.tsx`.
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
 - Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
 
@@ -111,7 +228,42 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 
 - A second database or Postgres next to SQLite (direction doc, N1).
 - Authentication: the tailnet is the access boundary, never `tailscale funnel` (N2).
+- Serve reading the questions and returned issues from `tick_state`, written by the tick: the tick
+  reads comments only when its precheck says due, so it would need a full build per tick, a
+  migration and its own freshness mark, and serve without a tick would show nothing (N3).
+- A combined endpoint with a TTL cache that refreshes on a request: the first reload after the
+  TTL takes a live build again (N4).
+- Pausing the refresher while nobody looks: the first reload after that costs a live build again (N5).
+- The CLI as a subprocess of `serve`, or `serve` as the base the CLI calls: a process per request
+  that shares no cache, and a CLI that needs a running server (N6).
+- A built frontend in git, or a `go build` that needs Node: hashed bundles in every diff and a
+  second drift check, and a fresh worktree must build without `npm` (N7).
+- The rank of a milestone in SQLite or in `lighthouse.toml`: the first exists on one machine and
+  the dispatcher on another does not see it, the second turns a click into a commit and a PR (N8).
+- Rebuilding after a rank write: a build reads every repo, on GitLab one call per open issue, so a
+  click waits seconds, and a failed build would turn the whole tab into an error (N9).
+- A status model that the page alone splits into more statuses than Go and the CLI know: board, CLI
+  and bar must say the same, so there is one rule and one case file (N10).
+- Your own layout or React Flow for the dependency graph: the first leaves crossings to us, the
+  second is heavy with its own look; `@dagrejs/dagre` only orders the columns and our SVG draws (N11).
+- Raw rows to the browser with the telemetry aggregation in React: the core logic would be in
+  TypeScript, hard to test against schema edge cases, and the payload grows with every trajectory;
+  Go aggregates on a fixture database and the page only draws and filters (N12).
+- The telemetry UI on `store.OpenReadOnly` (`immutable=1`) or on `store.Open`: the first shows old
+  data until a restart while `collect` keeps writing, the second migrates and takes the server lock
+  (N13).
+- One generic `Activity(since, until)` stream or a direct `gh` call for the report: the meaning
+  would sit in a per-forge event mapping that differs strongly, and `gh` is not forge-neutral; typed
+  period queries on `Forge` stay testable with a fake (N14).
 
 ## Known pitfalls
 
-None recorded yet.
+- `emptyOutDir` of the Vite build removes the tracked `internal/web/dist/.gitkeep`; `web/public/.gitkeep`
+  puts it back. Without it `go:embed` fails on an empty folder (`all:dist`), and `git status`
+  is dirty after a build.
+- A GitHub issue list contains pull requests; `internal/forge/github.go` skips them, so a PR with a
+  question header is no question.
+- The e2e fixture builds serve's environment itself: a `GH_TOKEN` in the CI process would turn the
+  503 scenario into a working forge (`web/e2e/fixtures.ts`).
+- The Vite dev proxy keeps `changeOrigin: false`: with `true` it rewrites `Host`, the browser
+  `Origin` no longer equals it, and every write answers 403 (`web/vite.config.ts`).
