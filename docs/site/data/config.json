@@ -1182,7 +1182,7 @@
               "key": "python.nightly_workflow",
               "level": "advanced",
               "required": "no",
-              "about": "The workflow that runs the nightly coverage job.",
+              "about": "The workflow that runs the nightly coverage job; it is the watermark of ratchet.py nightly. Example and schema: https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md.",
               "example": "nightly.yml",
               "readers": [
                 "pack/python/scripts/quality/prcov_issues.py",
