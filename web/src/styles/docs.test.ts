@@ -18,7 +18,10 @@ const PATTERNS = [
   'data',
 ].map((p) => `design/patterns/${p}.md`)
 
-const RULE_IDS = Array.from({ length: 22 }, (_, i) => `UI-${String(i + 1).padStart(2, '0')}`)
+// The skill that loads before UI work, in both harness variants (paths relative to web/).
+const SKILLS = ['../.claude/skills/ui-standard/SKILL.md', '../.agents/skills/ui-standard/SKILL.md']
+
+const RULE_IDS =Array.from({ length: 22 }, (_, i) => `UI-${String(i + 1).padStart(2, '0')}`)
 const SPLIT_SEVERITY = new Set(['UI-10', 'UI-21'])
 const RULE_REF = /UI-\d{2}/g
 const COLOR_LITERAL = /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])|\b(?:rgba?|hsla?|oklch)\(/i
@@ -139,6 +142,14 @@ describe('web/DESIGN.md and the patterns', () => {
       ...walk('e2e', (f) => /\.(?:ts|mjs|js)$/.test(f)),
     ]
     const unknown = sources.flatMap((f) => unknownRefs(read(f), known).map((id) => `${f}: ${id}`))
+    expect(unknown).toEqual([])
+  })
+
+  it('[DESIGN.md] the ui-standard skill exists in both harnesses, equal, and cites only ids in the table', () => {
+    const [claude, agents] = SKILLS.map((s) => (existsSync(resolvePath(ROOT, s)) ? read(s) : ''))
+    expect(claude).not.toBe('')
+    expect(agents).toBe(claude)
+    const unknown = SKILLS.flatMap((f) => unknownRefs(read(f), known).map((id) => `${f}: ${id}`))
     expect(unknown).toEqual([])
   })
 
