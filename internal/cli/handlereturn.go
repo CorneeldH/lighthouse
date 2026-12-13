@@ -60,18 +60,18 @@ func handleReturn(ctx context.Context, env handleReturnEnv, nrArg, note string, 
 	if err != nil {
 		return err
 	}
-	comments, err := rf.Comments(ctx, nr)
+	trust, err := newHandleReturnTrust(rf)
 	if err != nil {
 		return err
 	}
-	status := protocol.Classify(comments)
-	if status.State != protocol.StateReturned {
-		return fmt.Errorf("issue #%d: geen Teruggegeven om af te handelen", nr)
-	}
-	if err := requireTrusted(ctx, rf); err != nil {
+	returned, err := lastReturned(ctx, rf, trust, nr)
+	if err != nil {
 		return err
 	}
-	body := protocol.RenderHandled(status.Comment.URL, note, "", repo.Language)
+	if err := requireTrusted(ctx, rf, trust); err != nil {
+		return err
+	}
+	body := protocol.RenderHandled(returned.URL, note, "", repo.Language)
 	comment, err := rf.CreateComment(ctx, nr, body)
 	if err != nil {
 		return fmt.Errorf("plaatsen mislukt: %w", err)
@@ -80,18 +80,55 @@ func handleReturn(ctx context.Context, env handleReturnEnv, nrArg, note string, 
 	return err
 }
 
-// requireTrusted fails unless the login of the token has a role in [dispatch] answer_permissions
-// of the host configuration, like fetchTrust does for an author.
-func requireTrusted(ctx context.Context, rf repoForge) error {
+// lastReturned is the Returned that is the last header of issue nr, over the comments of
+// trusted authors only: an untrusted protocol header must not block or fake a return.
+func lastReturned(ctx context.Context, rf repoForge, trust *dispatch.Trust, nr int) (protocol.Comment, error) {
+	comments, err := rf.Comments(ctx, nr)
+	if err != nil {
+		return protocol.Comment{}, err
+	}
+	if comments, err = trustedComments(ctx, trust, comments); err != nil {
+		return protocol.Comment{}, err
+	}
+	status := protocol.Classify(comments)
+	if status.State != protocol.StateReturned {
+		return protocol.Comment{}, fmt.Errorf("issue #%d: geen Teruggegeven om af te handelen", nr)
+	}
+	return status.Comment, nil
+}
+
+// newHandleReturnTrust is the trust of [dispatch] answer_permissions over the forge of rf; one
+// instance serves the whole run, so a role is asked once per author.
+func newHandleReturnTrust(rf repoForge) (*dispatch.Trust, error) {
+	cfg, err := hostconfig.LoadDispatch(hostconfig.Path())
+	if err != nil {
+		return nil, err
+	}
+	return dispatch.NewTrust(rf.Forge, cfg.AnswerPermissions), nil
+}
+
+// trustedComments keeps the comments of trusted authors.
+func trustedComments(ctx context.Context, trust *dispatch.Trust, comments []protocol.Comment) ([]protocol.Comment, error) {
+	var kept []protocol.Comment
+	for _, c := range comments {
+		ok, err := trust.Trusted(ctx, c.Author)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			kept = append(kept, c)
+		}
+	}
+	return kept, nil
+}
+
+// requireTrusted fails unless the login of the token is trusted.
+func requireTrusted(ctx context.Context, rf repoForge, trust *dispatch.Trust) error {
 	login, err := rf.who()
 	if err != nil {
 		return err
 	}
-	cfg, err := hostconfig.LoadDispatch(hostconfig.Path())
-	if err != nil {
-		return err
-	}
-	ok, err := dispatch.NewTrust(rf.Forge, cfg.AnswerPermissions).Trusted(ctx, login)
+	ok, err := trust.Trusted(ctx, login)
 	if err != nil {
 		return err
 	}

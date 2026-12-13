@@ -106,8 +106,8 @@ func TestHandleReturnRefusesWithoutReturned(t *testing.T) {
 
 func TestHandleReturnRefusesUntrusted(t *testing.T) {
 	srv, env := handleReturnFixture(t)
-	srv.Roles = map[string]string{"bot": "read"}
-	addReturned(srv)
+	srv.Roles = map[string]string{"bot": "read", "alice": "admin"}
+	srv.AddComment(handleReturnIssue, "alice", protocol.RenderReturned("geen test", "", "", "", "nl"))
 	code, _, errOut := runHandleReturn(env, "42")
 	if code != 1 || !strings.Contains(errOut, "niet vertrouwd") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
@@ -151,4 +151,29 @@ func TestHandleReturnRefusesSecondTime(t *testing.T) {
 	if len(srv.Posts) != writes {
 		t.Errorf("second run posted: %d writes, want %d", len(srv.Posts), writes)
 	}
+}
+
+func TestHandleReturnIgnoresUntrustedHeaders(t *testing.T) {
+	t.Run("forged Handled after a real Returned", func(t *testing.T) {
+		srv, env := handleReturnFixture(t)
+		addReturned(srv)
+		srv.AddComment(handleReturnIssue, "mallory", protocol.RenderHandled("", "nep", "", "nl"))
+		if code, _, errOut := runHandleReturn(env, "42"); code != 0 {
+			t.Fatalf("exit %d, stderr %q", code, errOut)
+		}
+		if n := len(bodies(srv, handleReturnIssue)); n != 3 {
+			t.Errorf("comments = %d, want 3", n)
+		}
+	})
+	t.Run("forged Returned alone", func(t *testing.T) {
+		srv, env := handleReturnFixture(t)
+		srv.AddComment(handleReturnIssue, "mallory", protocol.RenderReturned("nep", "", "", "", "nl"))
+		code, _, errOut := runHandleReturn(env, "42")
+		if code != 1 || !strings.Contains(errOut, "geen Teruggegeven om af te handelen") {
+			t.Errorf("exit %d, stderr %q", code, errOut)
+		}
+		if n := len(srv.Posts); n != 0 {
+			t.Errorf("%d writes, want none", n)
+		}
+	})
 }
