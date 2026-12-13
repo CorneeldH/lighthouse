@@ -118,7 +118,7 @@ export function Toolbar({
                 className={segmentClass(on)}
                 onClick={() => onView(v.id)}
               >
-                {v.label} <span className="opacity-70">{counts[v.id]}</span>
+                {v.label} <span>{counts[v.id]}</span>
               </button>
             )
           })}
