@@ -502,6 +502,20 @@ func TestApplyStartPlanNotInTheWorktreeReturns(t *testing.T) {
 	if len(h.wp.spawned) != 0 {
 		t.Errorf("spawned %+v, want none", h.wp.spawned)
 	}
+	assertOutsideReturned(t, h)
+	// The spent trigger: a second tick with the same action claims nothing and posts nothing.
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("second Apply: %v", err)
+	}
+	if got := len(h.poster(applyRepo).bodies); got != 1 {
+		t.Errorf("second tick posted again: %d bodies", got)
+	}
+}
+
+// assertOutsideReturned checks the single Returned, the label and To do, and the returned run of a
+// start whose plan is not in the worktree.
+func assertOutsideReturned(t *testing.T, h *harness) {
+	t.Helper()
 	bodies := h.poster(applyRepo).bodies
 	if len(bodies) != 1 {
 		t.Fatalf("posted %q, want one Returned", bodies)
@@ -518,13 +532,6 @@ func TestApplyStartPlanNotInTheWorktreeReturns(t *testing.T) {
 	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Returned ||
 		!strings.Contains(rows[0].Reason, "/home/u/repo/design/plans/p.md") {
 		t.Errorf("rows = %+v, want one closed returned run with the path in its reason", rows)
-	}
-	// The spent trigger: a second tick with the same action claims nothing and posts nothing.
-	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
-		t.Fatalf("second Apply: %v", err)
-	}
-	if got := len(h.poster(applyRepo).bodies); got != 1 {
-		t.Errorf("second tick posted again: %d bodies", got)
 	}
 }
 
