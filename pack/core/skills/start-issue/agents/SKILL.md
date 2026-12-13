@@ -96,7 +96,9 @@ Report exactly one line, of one of three kinds:
   text. Post `/lighthouse-write-handoff` (controller mode) with `next: /lighthouse-close-issue
   <nr>`, the evidence (the commit sha) under `Context:`, from the worktree of the issue, and
   stop. The controller then starts `/lighthouse-close-issue` (row `handoff`); its entry B verifies
-  the criteria and asks itself when some stay open. You never close yourself. When the evidence
+  the criteria. When some stay open it asks, or, when every open criterion is code or docs, it
+  hands back once to `/lighthouse-start-issue <nr>` with the open criteria under `Context:`. You
+  never close yourself. When the evidence
   is *in doubt* (only a commit with `(#<nr>)` in its subject that seems to deliver the work but
   covers the AC uncertainly; a mention in a commit body, spec or plan stays `no`, second form,
   and goes on to step 3), post one bundle with `lighthouse ask --issue <nr> --phase start`
