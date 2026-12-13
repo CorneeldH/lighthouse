@@ -181,10 +181,10 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `blocked_external`), and a closed issue carries none,
   `internal/priorities/priorities_test.go:TestBuildLabelsNeedsSessionBesideBlockedExternal` and
   `internal/priorities/priorities_test.go:TestBuildClosedIssueCarriesNoLabels`.
-- The page derives the state of an issue (`done`, `needs_mind`, `needs_hands`, `active`, `ready`,
+- The page derives the state of an issue (`done`, `needs_session`, `needs_action`, `active`, `ready`,
   plus the blocked flag) by the rule of `issuestate.Of`, both tested against one file,
   `internal/issuestate/state_test.go:TestOfCases` and `web/src/lib/priorities/derive.test.ts`.
-- The status board has five columns (needs mind, to do, active, needs hands, done); blocked is a
+- The status board has five columns (needs session, to do, active, needs action, done); blocked is a
   cross on the card, never a column, `web/src/components/priorities/StatusView.test.tsx`.
 - The telemetry endpoints read through a live read-only connection (`mode=ro`, never `immutable`, no
   migration): a write is refused, a row written after the open is visible, and a database that is
