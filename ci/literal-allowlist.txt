@@ -31,3 +31,5 @@ pack/core/headings.toml:en = "No intent check is configured. With `[dispatch.wor
 pack/go/skills/go-standard/agents/SKILL.md:up (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere Stop-gates*): `golangci-lint` reports both the
 pack/go/skills/go-standard/claude/SKILL.md:up (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere Stop-gates*): `golangci-lint` reports both the
 pack/python/skills/python-standard/claude/SKILL.md:While a valid usage alarm is up it does not check at all (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere
+pack/python/skills/python-standard/agents/SKILL.md:<https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md>.
+pack/python/skills/python-standard/claude/SKILL.md:<https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md>.

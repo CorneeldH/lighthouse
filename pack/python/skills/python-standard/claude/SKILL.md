@@ -57,6 +57,8 @@ The ratchet reads three project files: `quality-baseline.toml` (the counters and
 floors), `.ruff-version` and `.complexipy-version` (the pins). `lighthouse init` does not write
 them. Without them the repository does not use the ratchet, and `ratchet.py` stops with
 `… is missing`: skip row 4 and the ratchet commands then.
+How to write them, the schema of quality-baseline.toml and an example nightly workflow:
+<https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md>.
 
 `quality-baseline.toml` takes a coverage exclusion as a table with a debt issue, never as a bare
 path: `exclude = [{ path = "legacy/old_module.py", issue = 123 }]`. `coverage` and `nightly` ask the
