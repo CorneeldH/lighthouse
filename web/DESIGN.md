@@ -24,7 +24,7 @@ Read this file and the pattern for your task before you write anything under `we
 - **Depth from surface levels, not shadows.** Shadows only for what floats above the page: popover,
   dialog, menu.
 - **Type.** Geist for all UI text (weights 400, 500 and 600). Fraunces italic is a second voice: part
-  of a heading or a quotation, at most once per screen in a heading.
+  of a heading or a quotation (weight 400 italic), at most once per heading.
 - **Shape.** The existing `--radius` with its derived steps; pill for buttons and tabs. Spacing on a
   4/8 px grid. Motion through `--duration-short`, `--duration-medium` and `--easing-standard`.
   Figures in tables use tabular numerals.

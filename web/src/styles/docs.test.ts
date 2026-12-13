@@ -21,7 +21,7 @@ const PATTERNS = [
 // The skill that loads before UI work, in both harness variants (paths relative to web/).
 const SKILLS = ['../.claude/skills/ui-standard/SKILL.md', '../.agents/skills/ui-standard/SKILL.md']
 
-const RULE_IDS =Array.from({ length: 22 }, (_, i) => `UI-${String(i + 1).padStart(2, '0')}`)
+const RULE_IDS = Array.from({ length: 22 }, (_, i) => `UI-${String(i + 1).padStart(2, '0')}`)
 const SPLIT_SEVERITY = new Set(['UI-10', 'UI-21'])
 const RULE_REF = /UI-\d{2}/g
 const COLOR_LITERAL = /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])|\b(?:rgba?|hsla?|oklch)\(/i
