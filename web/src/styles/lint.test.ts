@@ -58,7 +58,7 @@ describe('ui/no-loose-style', () => {
     const messages = await ui(code)
     expect(messages.length).toBeGreaterThan(0)
     for (const m of messages) {
-      expect(m.severity).toBe(1)
+      expect(m.severity).toBe(2)
       expect(m.message).toContain(`[${rule}]`)
     }
   })

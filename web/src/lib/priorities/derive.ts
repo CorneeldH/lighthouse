@@ -574,7 +574,7 @@ export function placeInRepo(rows: MilestoneRow[], repo: string, number: number):
 }
 
 // Group 0: shaped; 1: not shaped, with finished issues; 2: not shaped, nothing finished but issues;
-// 3: not shaped and empty. "Not shaped" is `row.shaping`, the same rule as the shaping border (#437).
+// 3: not shaped and empty. "Not shaped" is `row.shaping`, the same rule as the shaping border.
 function milestoneGroup(r: MilestoneRow): number {
   if (!r.shaping) return 0
   if (r.done > 0) return 1

@@ -142,53 +142,33 @@ test('old data stays when the forge fails on refresh', async ({ page, github, li
   await expect(questions.getByText('Kies A of B?')).toBeVisible()
 })
 
-// Body and foreground follow the tokens: --surface #FBF8F3 / #17140F, --on-surface #EFE9DF in dark.
-test('the colour scheme of the system picks light or dark', async ({ page, github, lighthouse }) => {
-  github.set({ issues: [] })
-  const url = await lighthouse.start({ token: true, cache: 'fresh' })
-  const body = page.locator('body')
-  const heading = page.getByRole('heading', { level: 2, name: 'Controller' })
-
-  await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto(url)
-  await expect(body).toHaveCSS('background-color', 'rgb(251, 248, 243)')
-  await expect(heading).toHaveCSS('color', 'rgb(20, 33, 61)')
-
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(body).toHaveCSS('background-color', 'rgb(23, 20, 15)')
-  // The dark navy (#26335a) on the dark page is unreadable; the heading takes the foreground (--on-surface).
-  await expect(heading).toHaveCSS('color', 'rgb(239, 233, 223)')
-})
-
+// The colours of each theme are measured by design.e2e.ts and the token tests; here only the choice.
 test('the theme toggle forces dark or light and keeps the choice', async ({ page, github, lighthouse }) => {
   github.set({ issues: [] })
   const url = await lighthouse.start({ token: true, cache: 'fresh' })
-  const body = page.locator('body')
-  const heading = page.getByRole('heading', { level: 2, name: 'Controller' })
+  const html = page.locator('html')
   const theme = page.getByRole('group', { name: 'Theme' })
 
-  // Dark forced on a light system: tokens and the dark: variant both follow.
+  // Dark forced on a light system.
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto(url)
   await theme.getByRole('button', { name: 'Dark' }).click()
-  await expect(body).toHaveCSS('background-color', 'rgb(23, 20, 15)')
-  await expect(heading).toHaveCSS('color', 'rgb(239, 233, 223)')
+  await expect(html).toHaveAttribute('data-theme', 'dark')
   await page.reload()
   await expect(theme.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(body).toHaveCSS('background-color', 'rgb(23, 20, 15)')
+  await expect(html).toHaveAttribute('data-theme', 'dark')
 
   // Light forced on a dark system.
   await page.emulateMedia({ colorScheme: 'dark' })
   await theme.getByRole('button', { name: 'Light' }).click()
-  await expect(body).toHaveCSS('background-color', 'rgb(251, 248, 243)')
-  await expect(heading).toHaveCSS('color', 'rgb(20, 33, 61)')
+  await expect(html).toHaveAttribute('data-theme', 'light')
   await page.reload()
   await expect(theme.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(body).toHaveCSS('background-color', 'rgb(251, 248, 243)')
+  await expect(html).toHaveAttribute('data-theme', 'light')
 
-  // Back to System: the dark system wins again.
+  // Back to System: no forced theme.
   await theme.getByRole('button', { name: 'System' }).click()
-  await expect(body).toHaveCSS('background-color', 'rgb(23, 20, 15)')
+  await expect(html).not.toHaveAttribute('data-theme', /.+/)
 })
 
 // The trajectory internal/telemetry/report/e2efixture writes: one review, one finding, one recovery.

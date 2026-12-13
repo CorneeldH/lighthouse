@@ -19,7 +19,7 @@ interface BlockProps {
   className?: string
 }
 
-const STRIPES = { className: 'lh-stripe', style: (c: string): CSSProperties => ({ ['--ms-color' as string]: c }) }
+const STRIPES = { className: 'stripe', style: (c: string): CSSProperties => ({ ['--ms-color' as string]: c }) }
 
 const SHAPE: Record<BlockState, { className: string; style: (color: string) => CSSProperties }> = {
   done: { className: '', style: (c) => ({ background: c }) },
@@ -27,7 +27,7 @@ const SHAPE: Record<BlockState, { className: string; style: (color: string) => C
   ready: { className: 'bg-surface-container-high', style: () => ({}) },
   // The dashed line is an outline, so a solid borderColor (outside blockers) cannot replace it.
   needs_session: {
-    className: 'bg-[var(--background)]',
+    className: 'bg-surface',
     style: () => ({ outline: '1.5px dashed var(--foreground)', outlineOffset: '-1.5px' }),
   },
   needs_action: {
@@ -69,7 +69,7 @@ export function Block({
     ...shape.style(color),
     ...(borderColor ? { border: `1.5px solid ${borderColor}` } : {}),
   }
-  const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-[9.5px] font-bold ${shape.className} ${className}`
+  const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}`
   const underlined = state === 'needs_session' || state === 'needs_action'
   const chip =
     label === undefined ? null : (

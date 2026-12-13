@@ -51,7 +51,7 @@ const LABELS: LegendShape[] = [
 
 const UNDERLINED: ReadonlySet<string> = new Set(['needs_session', 'needs_action'])
 
-const HEADING = 'text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground'
+const HEADING = 'text-2xs font-semibold uppercase tracking-wider text-muted-foreground'
 
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
@@ -76,12 +76,12 @@ const SORTS: Array<{ id: DepsOrder; label: string }> = [
 // selected and focus-visible come from the global ring).
 function segmentClass(on: boolean): string {
   return on
-    ? 'min-h-6 rounded-full bg-primary px-3 py-1 text-sm font-medium text-on-primary pointer-coarse:min-h-11'
-    : 'min-h-6 rounded-full bg-surface-container-high px-3 py-1 text-sm font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface pointer-coarse:min-h-11'
+    ? 'min-h-6 rounded-full bg-primary px-3 py-1 text-sm font-medium text-on-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+    : 'min-h-6 rounded-full bg-surface-container-high px-3 py-1 text-sm font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 }
 
 function chipClass(on: boolean, extra: string): string {
-  const base = 'min-h-6 rounded-full px-3 py-0.5 text-xs font-medium pointer-coarse:min-h-11'
+  const base = 'min-h-6 rounded-full px-3 py-0.5 text-xs font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11'
   const tone = on
     ? 'bg-primary text-on-primary'
     : 'bg-surface-container-high text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
@@ -227,7 +227,7 @@ function ShapeLegend({ heading, items }: { heading: string; items: LegendShape[]
               testId="legend-block"
               state={it.state}
               blocked={it.blocked}
-              color="var(--lh-grey)"
+              color="var(--neutral-mark)"
               title={it.label}
               className="size-3.5"
             />

@@ -54,7 +54,7 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
             </span>
           )}
         </div>
-        <span className="min-w-0 truncate text-sm">{card.title}</span>
+        <span title={card.title} className="min-w-0 truncate text-sm">{card.title}</span>
         {card.waits !== null && (
           <span
             data-testid="status-waits"

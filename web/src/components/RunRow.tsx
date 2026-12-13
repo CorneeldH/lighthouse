@@ -92,7 +92,11 @@ export function RunRow({ run, workspaceUrl }: { run: RunView; workspaceUrl: stri
   return (
     <li className="relative space-y-1">
       <p>
-        <RunSubject repo={run.repo} issue={run.issue} schedule={run.schedule} /> {run.title !== '' && <span>{run.title}</span>}
+        <RunSubject repo={run.repo} issue={run.issue} schedule={run.schedule} /> {run.title !== '' && (
+          <span title={run.title} className="inline-block max-w-full truncate align-bottom">
+            {run.title}
+          </span>
+        )}
       </p>
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <StandBadge stand={run.stand} />
@@ -104,13 +108,13 @@ export function RunRow({ run, workspaceUrl }: { run: RunView; workspaceUrl: stri
         {run.pr_at && <span>PR open since {formatClock(run.pr_at)}</span>}
         <WorkspaceLink id={run.workspace_id} forgeUrl={workspaceUrl} />
         <span className="group inline-flex">
-          <button type="button" aria-label="Run details" aria-describedby={tipId} className="rounded-full">
+          <button type="button" aria-label="Run details" aria-describedby={tipId} className="inline-flex size-6 items-center justify-center rounded-full pointer-coarse:size-11">
             <Info aria-hidden className="size-4" />
           </button>
           <span
             id={tipId}
             role="tooltip"
-            className="invisible absolute left-0 top-full z-10 mt-1 w-max max-w-[min(20rem,100%)] space-y-0.5 rounded-md border bg-card p-2 text-xs shadow-md group-hover:visible group-focus-within:visible"
+            className="invisible absolute left-0 top-full z-10 mt-1 w-max max-w-[min(20rem,100%)] space-y-0.5 rounded-md border bg-surface-container-high p-2 text-xs group-hover:visible group-focus-within:visible"
           >
             <span className="block">
               command <code>{run.command}</code>

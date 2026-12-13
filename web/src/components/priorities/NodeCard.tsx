@@ -85,19 +85,19 @@ export function NodeCard({
       {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={node.title} />}
       <span
         data-underlined={underlined && !grey ? 'true' : undefined}
-        className={`flex-none text-[13px] font-semibold${underlined && !grey ? ' underline underline-offset-2 decoration-2' : ''}`}
+        className={`flex-none text-compact font-semibold${underlined && !grey ? ' underline underline-offset-2 decoration-2' : ''}`}
       >
         {label}
       </span>
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={node.title}>
         {node.title}
       </span>
-      {node.cycle && <span className="flex-none text-[10.5px] font-semibold text-muted-foreground">cycle</span>}
+      {node.cycle && <span className="flex-none text-2xs font-semibold text-muted-foreground">cycle</span>}
       {pill > 0 && (
         <span
           data-testid="card-pill"
           title={`${node.waiting} wait · weight ${node.weight} · factor ${node.factor} · prio-weight ${node.prioWeight}`}
-          className={`flex-none rounded-full ${roleClass('neutral')} px-1.5 text-[11px] font-semibold`}
+          className={`flex-none rounded-full ${roleClass('neutral')} px-1.5 text-xs font-semibold`}
         >
           {pill}
         </span>

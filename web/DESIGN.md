@@ -104,7 +104,7 @@ combination of foreground and background.
 
 ## Rules
 
-**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are marked error or warning in the table but only warn in lint until the migration (PR 3); a vitest check of them does block.
+**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are errors in lint.
 
 | Id | Rule | Measurable criterion | Checked by | Severity |
 |---|---|---|---|---|

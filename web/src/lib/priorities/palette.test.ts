@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { assignColors, NO_MILESTONE_COLOR, PALETTE } from './palette'
 
 describe('PALETTE', () => {
-  it('is the eight data colours, in order, and none of the legacy tokens', () => {
+  it('is the eight data colours, in order', () => {
     expect(PALETTE).toEqual(Array.from({ length: 8 }, (_, i) => `var(--data-${i + 1})`))
-    expect(PALETTE.some((c) => c.includes('--lh-'))).toBe(false)
     expect(PALETTE).not.toContain(NO_MILESTONE_COLOR)
-    expect(NO_MILESTONE_COLOR).not.toContain('--lh-')
   })
 })
 

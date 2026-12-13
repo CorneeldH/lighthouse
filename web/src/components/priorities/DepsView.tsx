@@ -78,7 +78,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
             {depths.map((d) => (
               <div
                 key={d}
-                className="absolute top-0 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                className="absolute top-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                 style={{ left: d * (NODE_W + COL_GAP) }}
               >
                 {columnName(d)}
@@ -155,7 +155,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
       )}
       {blockedExternal.length > 0 && (
         <div className="border-t border-border pt-3">
-          <h4 className="mb-2 text-[13px] font-semibold">Blocked external ({blockedExternal.length})</h4>
+          <h4 className="mb-2 text-compact font-semibold">Blocked external ({blockedExternal.length})</h4>
           <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fill, ${NODE_W}px)` }}>
             {blockedExternal.map((n) => {
               const color = n.milestone ? (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
