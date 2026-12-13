@@ -261,6 +261,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   warns instead of blocking, `internal/codelang/report_test.go:TestFailedChainNotice`.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR
   or the session's own cwd gives none, `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
+- close-issue's after-merge check (B7) hands off to `start-issue` without a question only when every
+  open criterion is code or docs, and once per PR; every other case keeps the question,
+  `internal/packcontract/closeissue_test.go:TestCloseIssueB7CodeOrDocsNeedsNoQuestion`.
 - The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses`
   and `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude,
