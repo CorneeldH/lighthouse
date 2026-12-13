@@ -114,6 +114,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   with a space, `internal/store/store_test.go:TestOpenSetsPragmas`.
 - Migration numbers run from 0001 without a gap or a duplicate, or the runner refuses to start,
   `internal/store/migrate_test.go:TestMigrationNumbering`.
+- After migration 0025 no trajectory is without an assignment: one without gets `standard`, one that
+  has an arm keeps it, `internal/store/migrate_test.go:TestMigration0025BackfillsAssignment`.
 - A path under `/api/` that does not exist is a 404, never `index.html`; any other unknown path is
   `index.html`, and a path with `..` never leaves the embedded folder,
   `internal/server/server_test.go:TestRoutes` and `internal/server/server_test.go:TestSPAEscapes`.

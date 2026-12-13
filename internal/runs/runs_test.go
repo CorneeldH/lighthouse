@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -614,13 +613,16 @@ func TestTakeKeepsTrajectoryAssignment(t *testing.T) {
 	}
 }
 
+const (
+	assignCodex    = "variant:plan_review=codex"
+	assignOpus     = "variant:plan_review=opus"
+	assignStandard = "standard"
+)
+
 func TestTakeLegacyTrajectoryStaysStandard(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)
-	// A trajectory the migration left on standard, and a NULL one that already has a run.
-	if _, err := db.Exec(`INSERT INTO trajectories (repo, issue, created_at, assignment) VALUES ('owner/a', 1, 'x', 'standard')`); err != nil {
-		t.Fatal(err)
-	}
+	// A NULL trajectory that already has a run predates assignment and stays standard.
 	if _, err := db.Exec(`INSERT INTO trajectories (repo, issue, created_at) VALUES ('owner/a', 2, 'x')`); err != nil {
 		t.Fatal(err)
 	}
@@ -628,33 +630,59 @@ func TestTakeLegacyTrajectoryStaysStandard(t *testing.T) {
 		SELECT 'owner/a', 2, 's', 'start', 'handoff', 'start:old', 1, 'x', id, 'done', 'x' FROM trajectories WHERE issue = 2`); err != nil {
 		t.Fatal(err)
 	}
-	for _, issue := range []int{1, 2} {
-		c := claim("owner/a", issue, fmt.Sprintf("answer:%d", issue))
-		c.Assignment = "variant:plan_review=codex"
-		r, err := Take(ctx, db, c)
-		if err != nil {
-			t.Fatalf("Take %d: %v", issue, err)
-		}
-		if got := runAssignment(t, db, r.ID); got != "standard" {
-			t.Errorf("issue %d assignment = %q, want standard", issue, got)
-		}
+	c := claim("owner/a", 2, "answer:2")
+	c.Assignment = assignCodex
+	r, err := Take(ctx, db, c)
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if got := runAssignment(t, db, r.ID); got != assignStandard {
+		t.Errorf("assignment = %q, want standard", got)
 	}
 }
 
 func TestTakeAppliesToTelemetryCreatedTrajectory(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)
-	if _, err := db.Exec(`INSERT INTO trajectories (repo, issue, created_at) VALUES ('owner/a', 3, 'x')`); err != nil {
+	// Collect creates a trajectory with the provisional assignment standard and no run.
+	if _, err := db.Exec(`INSERT INTO trajectories (repo, issue, created_at, assignment) VALUES ('owner/a', 3, 'x', 'standard')`); err != nil {
 		t.Fatal(err)
 	}
 	c := claim("owner/a", 3, "start:3")
-	c.Assignment = "variant:plan_review=codex"
+	c.Assignment = assignCodex
 	r, err := Take(ctx, db, c)
 	if err != nil {
 		t.Fatalf("Take: %v", err)
 	}
-	if got := runAssignment(t, db, r.ID); got != "variant:plan_review=codex" {
-		t.Errorf("assignment = %q, want the claim's", got)
+	if got := runAssignment(t, db, r.ID); got != assignCodex {
+		t.Errorf("run assignment = %q, want the claim's", got)
+	}
+	var stored string
+	if err := db.QueryRow(`SELECT assignment FROM trajectories WHERE repo = 'owner/a' AND issue = 3`).Scan(&stored); err != nil || stored != assignCodex {
+		t.Errorf("trajectory assignment = %q, %v; want the claim's", stored, err)
+	}
+}
+
+func TestTakeSecondClaimKeepsAssignment(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	c1 := claim("owner/a", 4, "start:4")
+	c1.Assignment = assignOpus
+	r1, err := Take(ctx, db, c1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Release(ctx, db, r1.ID, Done, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c2 := claim("owner/a", 4, "answer:4")
+	c2.Assignment = assignStandard
+	r2, err := Take(ctx, db, c2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r2.Assignment != assignOpus {
+		t.Errorf("Run.Assignment = %q, want %q", r2.Assignment, assignOpus)
 	}
 }
 

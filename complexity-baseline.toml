@@ -4,7 +4,7 @@
 [go]
 cyclomatic_over_10 = 979
 cognitive_over_15 = 560
-repeated_strings = 4921
+repeated_strings = 4920
 
 [node]
 cyclomatic_over_10 = 18
