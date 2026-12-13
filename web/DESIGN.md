@@ -24,7 +24,7 @@ Read this file and the pattern for your task before you write anything under `we
 - **Depth from surface levels, not shadows.** Shadows only for what floats above the page: popover,
   dialog, menu.
 - **Type.** Geist for all UI text (weights 400, 500 and 600). Fraunces italic is a second voice: part
-  of a heading or a quotation (weight 400 italic), at most once per heading.
+  of a heading or a quotation: at most once per screen, and then in a heading, weight 400 italic.
 - **Shape.** The existing `--radius` with its derived steps; pill for buttons and tabs. Spacing on a
   4/8 px grid. Motion through `--duration-short`, `--duration-medium` and `--easing-standard`.
   Figures in tables use tabular numerals.
@@ -39,8 +39,8 @@ Each file has one role. Who needs another file reads it and copies nothing from 
 
 | File | Role | Never copies |
 |---|---|---|
-| [`src/styles/tokens.css`](src/styles/tokens.css) | the only source of colour, surface, radius, spacing, type, motion and focus, light and dark side by side, with the measured contrast as a comment | — |
-| [`src/index.css`](src/index.css) | maps tokens onto Tailwind (`@theme inline`) and onto the shadcn variables whose name differs (`--background: var(--surface)`); a shadcn name equal to a token is not redefined | values: only `var(--…)` |
+| [`src/styles/tokens.css`](src/styles/tokens.css) | the only source of the colour, surface, radius, motion and focus tokens, light and dark side by side, with the measured contrast as a comment (spacing and type are rules in this file, not tokens) | — |
+| [`src/index.css`](src/index.css) | maps tokens onto Tailwind (`@theme inline`) and onto the shadcn variables whose name differs (`--background: var(--surface)`); a shadcn name equal to a token is not redefined. Also holds the base styles, with the font family (`--font-sans`) and a few fixed values (the focus outline offset, the reduced-motion spinner) | values: only `var(--…)` |
 | `DESIGN.md` (this file) | principles and the rule table; points to tokens and patterns | token values |
 | [`design/patterns/*.md`](design/patterns/) | one pattern per file, read per task | token values, rules from this file |
 | skill `ui-standard` | when UI is written: which files to read, the KPI table | rules or tokens |
@@ -104,7 +104,7 @@ combination of foreground and background.
 
 ## Rules
 
-**error** blocks: lint or a test goes red. **warning** must be looked at in review.
+**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are marked error or warning in the table but only warn in lint until the migration (PR 3); a vitest check of them does block.
 
 | Id | Rule | Measurable criterion | Checked by | Severity |
 |---|---|---|---|---|
@@ -114,14 +114,14 @@ combination of foreground and background.
 | UI-04 | Never colour alone | every coloured label carries text, or an icon with an accessible name | review (axe covers part) | warning |
 | UI-05 | Text contrast | ≥ 4.5:1, or ≥ 3:1 from 18.66px bold / 24px, for every role pair, in both themes | vitest (token pairs) and Playwright with axe | error |
 | UI-06 | Non-text contrast | ≥ 3:1 in both themes for: `outline` on `surface` and on `surface-raised` (input border), `focus-ring` on every surface, and every filled meter segment on the meter track (`surface-container-high`) | vitest | error |
-| UI-07 | Every token has both themes and every reference exists | no token with only a light value; every `var(--x)` without fallback in `web/src/**/*.{css,ts,tsx}` and every Tailwind theme class (`bg-…`, `text-…`, `border-…` on a name from `@theme inline`) points to a defined token. Runtime variables a component sets itself (`--ms-color`) are on an allow list in the test, with name and reason | vitest | error |
+| UI-07 | Every token has both themes and every reference exists | no token with only a light value; every `var(--x)` without fallback in `web/src/**/*.{css,ts,tsx}` points to a defined token (a Tailwind theme class and the `bg-(--x)` shorthand point to one by convention: not checked yet). Runtime variables a component sets itself (`--ms-color`) are on an allow list in the test, with name and reason | vitest (token themes and `var()` references); review (Tailwind theme classes and the `bg-(--x)` shorthand: not checked yet) | error |
 | UI-08 | Radius and spacing from the scale | no arbitrary `rounded-[…]`, `p-[…]` or `gap-[…]` | lint | error |
 | UI-09 | Depth from surface levels | no `shadow-*` outside popover, dialog and menu | lint | warning |
 | UI-10 | Fonts | the rendered font is Geist (and Fraunces where intended); Fraunces at most once per heading | Playwright (rendered font), review | error / warning |
 | UI-11 | States | every interactive element has the states of its type, and a state changes at least two things (for example colour and border). Button: hover, `focus-visible`, pressed, disabled. Tab and segment: hover, `focus-visible`, selected. Link: hover, `focus-visible`. Input and select: `focus-visible`, disabled, invalid | review, vitest (the focus token exists) | warning |
 | UI-12 | Focus | an own `--focus-ring`, 2px, never colour alone | vitest | error |
 | UI-13 | Target size | buttons, tabs, inputs and switches ≥ 24px; ≥ 44px under `@media (pointer: coarse)`. The exceptions are listed by name under [Exceptions to UI-13](#exceptions-to-ui-13) | Playwright measures the listed element types with a mouse (desktop project) and with touch (a project with `hasTouch` and a coarse pointer); review for the exceptions | error |
-| UI-14 | Motion | a `prefers-reduced-motion` block exists; spinners keep turning, slowly | vitest | error |
+| UI-14 | Motion | a `prefers-reduced-motion` block exists; spinners keep turning, slowly (`animation-duration: 1.5s` under reduced motion) | vitest | error |
 | UI-15 | Loading | under 1s nothing; 1–10s a skeleton or spinner; over 10s progress and a way to cancel; `aria-busy` on the region | review, tests per component | warning |
 | UI-16 | Empty and error | never a blank area: empty says what belongs here and the next step; an error says what went wrong and the next step, never only "Something went wrong" | per panel and tab a vitest test (next to the existing `*.test.tsx`) that renders the empty and the error case and checks the text and the next step | error |
 | UI-17 | Cards | one card is one thing; no cards for a homogeneous list or a ranking (use a list or a table) | review | warning |
