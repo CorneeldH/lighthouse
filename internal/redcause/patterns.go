@@ -12,17 +12,19 @@ type Pattern struct {
 }
 
 // Patterns is the table of known environment causes, checked in order.
+// A bare "timed out" is deliberately absent: Go's "panic: test timed out" is
+// mostly a code failure (deadlock, hung goroutine), so it must stay unmatched.
 // Every row needs an Example that its own Re matches: the table test
 // enforces one test per pattern.
 var Patterns = []Pattern{
 	{
 		Name:    "timeout",
-		Re:      regexp.MustCompile(`context deadline exceeded|timed out|i/o timeout`),
+		Re:      regexp.MustCompile(`context deadline exceeded|i/o timeout|Client\.Timeout exceeded|exceeded the maximum execution time`),
 		Example: "Get \"https://example.com\": context deadline exceeded",
 	},
 	{
 		Name:    "network",
-		Re:      regexp.MustCompile(`no such host|connection reset by peer|connection refused|TLS handshake timeout`),
+		Re:      regexp.MustCompile(`no such host|connection reset by peer|TLS handshake timeout`),
 		Example: "dial tcp: lookup proxy.golang.org: no such host",
 	},
 	{

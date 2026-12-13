@@ -26,7 +26,16 @@ func TestMatchPattern(t *testing.T) {
 		name, log, want string
 	}{
 		{"deadline", "Post \"https://x\": context deadline exceeded", "timeout"},
-		{"timed out", "panic: test timed out after 10m0s", "timeout"},
+		{"io timeout", "read tcp 10.0.0.1:1: i/o timeout", "timeout"},
+		{"client timeout", "net/http: request canceled (Client.Timeout exceeded while awaiting headers)", "timeout"},
+		{"job max time", "The job running on runner X has exceeded the maximum execution time of 360 minutes.", "timeout"},
+		{"tls handshake", "net/http: TLS handshake timeout", "network"},
+		{"tmp path reversed", "got /var/folders/ab/T/x, want /private/var/folders/ab/T/x", "tmp-path"},
+		{"go test timeout panic is code", "panic: test timed out after 10m0s", ""},
+		{"lone var folders", "open /var/folders/ab/T/x: permission denied", ""},
+		{"lone private var", "stat /private/var/db/x: no such file", ""},
+		{"connection refused is not env", "dial tcp 127.0.0.1:8080: connect: connection refused", ""},
+		{"timer word", "timer expired, deadline missed", ""},
 		{"dns", "dial tcp: lookup proxy.golang.org on 127.0.0.53:53: no such host", "network"},
 		{"reset", "read tcp 10.0.0.1:443: connection reset by peer", "network"},
 		{"tmp path", "want /private/var/folders/ab/T/x vs got /var/folders/ab/T/x", "tmp-path"},
