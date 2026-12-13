@@ -273,19 +273,20 @@ working directory (`git -C`, or `cd` in the same call). After B3:
 issue, through `--body-file` from a `mktemp -d` directory. Heading line:
 `After-merge check of #<pr>`, without 🤖, because it is no controller heading. Then the table, and
 per AC that is not `demonstrably done` a line *what is missing*; for a criterion that waits on an
-issue, that line names its predecessor.
+issue, that line names its predecessor. When every open criterion is code or docs, the comment
+ends with a line that the open criteria continue as new work on this issue, naming each of them.
 
 | Verdict over all AC | Outcome |
 |---|---|
 | all criteria `demonstrably done` | steps 4–6 of entry A. For the DoD the merge counts as review; a DoD line that is not measurable from here goes into the close comment as such and does not block. Close with `lighthouse forge issue close <nr> --body-file <file>` (the file from the `mktemp -d` directory, with the evidence lines): it posts the close comment first and closes only after it; a failed comment leaves the issue open. Before that close comment, run *Clean up the worktree*; its result per branch goes along as evidence lines in the close comment. |
-| otherwise: `partly`, `not`, or an AC `not measurable from here` | do not close, do not touch the board. After the comment, by the kinds sorted before it (*Open criteria: three kinds*, below): when every open criterion waits on an issue, the handoff back to the after-merge check; in every other case one question. Stop after that, without any further tool call. |
+| otherwise: `partly`, `not`, or an AC `not measurable from here` | do not close, do not touch the board. After the comment, by the kinds sorted before it (*Open criteria: three kinds*, below): when every open criterion waits on an issue, the handoff back to the after-merge check; when every open criterion is code or docs, the handoff to `lighthouse-start-issue`; in every other case one question. Stop after that, without any further tool call. |
 
 **Open criteria: three kinds.** Each criterion that is not `demonstrably done` is one of:
 
 | Kind | Mark | Next step |
 |---|---|---|
 | waits on an issue | the criterion can only hold once another open issue in this repo closes | set the relation, then the handoff back to the after-merge check |
-| code or docs | what is missing can be built in this repo | the question, recommendation `a` |
+| code or docs | what is missing can be built in this repo | alone: tick the done criteria, then the handoff to start-issue; in a mix: the question, recommendation `a` |
 | manual work or an event | a command of the user, a live system, an external run | the question, each command as `--command` |
 
 *Waits on an issue* counts only for a predecessor whose `state` is `open` (compare
@@ -314,7 +315,14 @@ without `--by` the command fails with exit 2. Then `/lighthouse-write-handoff` w
 the predecessor per criterion. The controller parks the issue while a predecessor is active and starts
 the handoff, a new after-merge check, once it closes or its PR is merged.
 
-**Otherwise** (a mix of kinds, or no criterion that waits on an issue): one question (below). A
+**Every open criterion is code or docs.** No question. Answer `a` needs no judgement of the user,
+so B7 runs it. Tick the `demonstrably done` criteria in the issue body through
+`lighthouse-write-issue` (if installed), leave the issue open, then `/lighthouse-write-handoff`
+with `next: /lighthouse-start-issue <nr>`. The handoff names the open criteria under `Context:`. A
+choice that is still inside what is missing (a line boundary, a follow-up PR) is for the
+start-issue run, which has the context of the work.
+
+**Otherwise** (a mix of kinds, or every open criterion is manual work or an event, or not measurable from here): one question (below). A
 criterion that waits on an issue goes into `--what` with its predecessor.
 
 When a `lighthouse forge issue block` fails, B7 falls back to the question: without the relation
