@@ -271,6 +271,37 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
 - A binary of another version than the manifest still checks and notes it once per session, not
   COULD NOT CHECK, `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
+- Without the `lighthouse` binary a blocking hook still blocks: `run.sh` says `COULD NOT CHECK:
+  lighthouse not on PATH` (exit 2) for every hook in `pack/core/hooks/blocking`, also when a tool
+  such as `grep` is missing, and only warns for the others,
+  `e2e/runsh_test.go:TestRunShMissingBinary` and
+  `e2e/runsh_test.go:TestRunShMissingToolStillBlocksABlockingHook`.
+- A commit on the default branch is still tested before it lands: `commit-test-gate pre` runs the
+  gate for a root on `forge.default_branch`, because `allow-main` or `git commit && git push` in one
+  call reaches origin before any post hook speaks; other roots only record HEAD. A commit in a
+  `run_in_background` call is not recorded and says so in a notice,
+  `internal/commitgate/prepost_test.go:TestPreDefaultOnTestsCommit` and
+  `internal/commitgate/roots_test.go:TestPreNotesABackgroundCommit`.
+- With `[test_gate] on = "pr"` a missing `origin/<default>` blocks (no merge-base is `COULD NOT
+  CHECK`), it does not pass, `internal/commitgate/pr_test.go:TestPrMissingOriginRefBlocks`.
+- `bash-write-check` spends its deadline per file, not per gate: a file whose first gate started
+  gets all its gates, so a post under time pressure judges one whole file and the next post moves
+  on; a per-gate check left the first file `pending` forever,
+  `internal/bashwrites/post_test.go:TestDeadlineMakesProgressOverManyFiles`.
+- A Stop check (`go-check`, `ty-check`) skips a checkout only when the turn provably touched no path
+  of its domain; in doubt (no readable prompt timestamp, a failing git call, a path with a newline
+  or tab) the root counts as touched. Accepted gaps: a dirty path from an earlier turn and a Bash
+  write to an ignored file do not count, `internal/turnroots/turnroots_test.go:TestClassifyDoubtHasNoFiles`.
+- code-language-check reads the config of the repo of the written file: without `lighthouse.toml`
+  or `code_language` there it passes silently (off is a setting, not a doubt). An exempt glob, a
+  file `init` manages and string literals are never checked; only a broken config or manifest is
+  `COULD NOT CHECK`. The model-layer chain comes from the session only, never from the written
+  file's repo, `internal/codelang/check_test.go:TestCheckOffWithoutTOML` and
+  `internal/codelang/check_test.go:TestManifestWithoutPathIsCannotCheck`.
+- `memory-gate` never blocks a read of an auto-memory directory (the migration must read it) and
+  watches Bash through its own `PreToolUse Bash` registration scanning the write targets:
+  `bash-write-check` cannot, because it sees only files of a repo and its `pre` never blocks,
+  `internal/hooks/memorygate_test.go:TestMemoryGate`.
 
 ## Where to start reading
 
