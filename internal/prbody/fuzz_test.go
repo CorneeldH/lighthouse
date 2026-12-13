@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 // FuzzCheckBody: no PR body crashes CheckBody, ClosesTargets or StripComments, on either forge.
@@ -49,10 +48,6 @@ func FuzzClosesTargetsFindsEmbedded(f *testing.F) {
 					t.Skip("comment, code span or fence: legitimately not counted")
 				}
 			}
-		}
-		// A word character, `/` or digit right after the number is no boundary: not a target.
-		if r, _ := utf8.DecodeRuneInString(suffix); suffix != "" && boundary(r) {
-			t.Skip("suffix continues the number")
 		}
 		body := prefix + "\nCloses #" + strconv.Itoa(int(n)) + "\n" + suffix
 		if got := ClosesTargets(body, repo); !slices.Contains(got, int(n)) {
