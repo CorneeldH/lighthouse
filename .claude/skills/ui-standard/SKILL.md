@@ -39,7 +39,7 @@ Every row is a command that runs in this repository.
 
 | Norm | Command | Target |
 |---|---|---|
-| Lint, with the UI rules | `npm --prefix web run lint` | rc 0, and no `ui/no-loose-style` warning in a file you changed |
+| Lint, with the UI rules | `npm --prefix web run lint` | rc 0 (`ui/no-loose-style`, UI-01, UI-08 and UI-09, is an error) |
 | Tokens and contrast | `npm --prefix web test` | rc 0 |
 | Themes, contrast in the browser, clipped text, font | `npm --prefix web run e2e` (with `LIGHTHOUSE_BIN`) | rc 0 |
 | Screenshots in both themes | `node web/e2e/screenshot.mjs …` | viewed, in light and in dark |

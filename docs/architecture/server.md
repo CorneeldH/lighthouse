@@ -79,8 +79,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
   [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work
   under `web/src` and points to both. Enforcement is by vitest (tokens, contrast, the docs
-  themselves) and by the local ESLint plugin rule `ui/no-loose-style`, which is set to warn until
-  the follow-up PR turns it into an error.
+  themselves) and by the local ESLint plugin rule `ui/no-loose-style`, which is an error (UI-01,
+  UI-08 and UI-09 share it).
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 

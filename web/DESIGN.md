@@ -39,7 +39,7 @@ Each file has one role. Who needs another file reads it and copies nothing from 
 
 | File | Role | Never copies |
 |---|---|---|
-| [`src/styles/tokens.css`](src/styles/tokens.css) | the only source of the colour, surface, radius, motion and focus tokens, light and dark side by side, with the measured contrast as a comment (spacing and type are rules in this file, not tokens) | — |
+| [`src/styles/tokens.css`](src/styles/tokens.css) | the only source of the colour, surface, radius, motion and focus tokens, light and dark side by side, with the measured contrast as a comment (spacing is a rule in this file, not a token; type sizes are the three steps under [Type steps](#type-steps)) | — |
 | [`src/index.css`](src/index.css) | maps tokens onto Tailwind (`@theme inline`) and onto the shadcn variables whose name differs (`--background: var(--surface)`); a shadcn name equal to a token is not redefined. Also holds the base styles, with the font family (`--font-sans`) and a few fixed values (the focus outline offset, the reduced-motion spinner) | values: only `var(--…)` |
 | `DESIGN.md` (this file) | principles and the rule table; points to tokens and patterns | token values |
 | [`design/patterns/*.md`](design/patterns/) | one pattern per file, read per task | token values, rules from this file |
@@ -104,7 +104,7 @@ combination of foreground and background.
 
 ## Rules
 
-**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are errors in lint.
+**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are errors in lint: one rule (`ui/no-loose-style`) with one severity, so UI-09 is an error although the review table of the spec called it a warning.
 
 | Id | Rule | Measurable criterion | Checked by | Severity |
 |---|---|---|---|---|
@@ -116,7 +116,7 @@ combination of foreground and background.
 | UI-06 | Non-text contrast | ≥ 3:1 in both themes for: `outline` on `surface` and on `surface-raised` (input border), `focus-ring` on every surface, and every filled meter segment on the meter track (`surface-container-high`) | vitest | error |
 | UI-07 | Every token has both themes and every reference exists | no token with only a light value; every `var(--x)` without fallback in `web/src/**/*.{css,ts,tsx}` points to a defined token (a Tailwind theme class and the `bg-(--x)` shorthand point to one by convention: not checked yet). Runtime variables a component sets itself (`--ms-color`) are on an allow list in the test, with name and reason | vitest (token themes and `var()` references); review (Tailwind theme classes and the `bg-(--x)` shorthand: not checked yet) | error |
 | UI-08 | Radius and spacing from the scale | no arbitrary `rounded-[…]`, `p-[…]` or `gap-[…]` | lint | error |
-| UI-09 | Depth from surface levels | no `shadow-*` outside popover, dialog and menu | lint | warning |
+| UI-09 | Depth from surface levels | no `shadow-*` outside popover, dialog and menu | lint | error |
 | UI-10 | Fonts | the rendered font is Geist (and Fraunces where intended); Fraunces at most once per heading | Playwright (rendered font), review | error / warning |
 | UI-11 | States | every interactive element has the states of its type, and a state changes at least two things (for example colour and border). Button: hover, `focus-visible`, pressed, disabled. Tab and segment: hover, `focus-visible`, selected. Link: hover, `focus-visible`. Input and select: `focus-visible`, disabled, invalid | review, vitest (the focus token exists) | warning |
 | UI-12 | Focus | an own `--focus-ring`, 2px, never colour alone | vitest | error |
@@ -130,6 +130,15 @@ combination of foreground and background.
 | UI-20 | No clipped or overflowing text | at 1366×768 and 1920×1080, in both themes: no text runs horizontally or vertically out of its element or the viewport. Deliberate clipping only with `truncate` or `line-clamp` and the full text in `title` or the accessible name | Playwright | error |
 | UI-21 | Data colours | only in charts and series, always with a legend or label; ≥ 3:1 against the background | review, vitest | warning |
 | UI-22 | No decoration | no shape, illustration or colour field without a function | review | warning |
+
+### Type steps
+
+Beside the Tailwind scale, `src/index.css` (`@theme inline`) names three sizes, so no
+`text-[…]` is needed:
+
+- `text-2xs` (10px): dense labels, such as block numbers, toolbar headings and small counters.
+- `text-compact` (13px): the title line of a card or node, between `text-xs` and `text-sm`.
+- `text-stat` (22px): the one large figure of a row, such as a milestone percentage.
 
 ### Exceptions to UI-13
 

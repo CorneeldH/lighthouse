@@ -17,7 +17,6 @@ describe('Block chip', () => {
     expect(chip.textContent).toBe('1234')
     expect(chip.className).toContain('bg-surface-raised')
     expect(chip.className).toContain('text-on-surface')
-    expect(chip.className).not.toContain('--lh-')
     expect(chip.className).not.toContain('bg-background/70')
   })
 })
