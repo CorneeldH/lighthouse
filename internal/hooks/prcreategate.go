@@ -125,4 +125,4 @@ func prGateCouldNotCheck(reason string) string {
 }
 
 // prBodyNext is the closing paragraph of a refused PR body.
-const prBodyNext = "\nNext: fix the PR body as listed above (Closes #N with evidence, Refs #N — <reason>, or No issue: <reason>) and run the command again.\n"
+const prBodyNext = "\nNext: fix what is listed above (for the PR body: Closes #N with evidence, Refs #N — <reason>, or No issue: <reason>) and run the command again.\n"
