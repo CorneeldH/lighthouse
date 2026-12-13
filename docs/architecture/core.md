@@ -252,8 +252,11 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `architecture affected` exits 1 for an untouched area, and 2 when it cannot measure,
   `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and
   `internal/architecture/affected_test.go:TestAffectedEmptyDiffExits2`.
-- `pack/core` names no worktree folder of one repo; skills resolve the root from config,
-  `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder`.
+- `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with
+  `lighthouse config worktree.root`, not through an `init` placeholder, because `init --upgrade`
+  would rewrite every skill whenever `[worktree] root` changes,
+  `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder` and
+  `internal/packcontract/worktreeroot_test.go:TestWorktreePathSkillsResolveTheRoot`.
 - commit-test-gate (unless `on = "pr"`) tests a commit after it lands, from the HEAD recorded before
   it; red asks for a new fix commit, `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots`
   and `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
@@ -302,6 +305,45 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   watches Bash through its own `PreToolUse Bash` registration scanning the write targets:
   `bash-write-check` cannot, because it sees only files of a repo and its `pre` never blocks,
   `internal/hooks/memorygate_test.go:TestMemoryGate`.
+
+- `Closes #N` needs its Evidence table under every `pr_gate.issue` value: `optional` loosens only
+  `No issue` and `Refs`, `internal/prbody/pr_gate_test.go:TestCheckBodyPRGate`.
+- The Evidence allowlist takes a pytest `-m` expression only of letters, digits, `_`, spaces and
+  parentheses, and `uv run --with pytest pytest` only in exactly that form; the narrow charset keeps
+  `;`, `*` and command substitution out, `internal/evidence/fixtures_test.go:TestFixtures`.
+- `architecture affected` counts `skills:` and `paths:` next to `packages:`, so a PR that only
+  changes a file under `pack/core/skills` touches an area and the Docs check cannot go silently green,
+  `internal/architecture/affected_test.go:TestAffectedSkillsAndPathsCount`.
+- The `roborev-log` line is written so no finding text can close the HTML comment (`<`, `>`, `-`
+  escaped), and a comment never exceeds GitHub's 65536 characters (counted in runes): only the raw
+  `<details>` output is cut, and a log plus table that alone exceed the limit are refused,
+  `internal/roborev/comment_test.go:TestLogLineEscapesHostileReason` and
+  `internal/roborev/comment_test.go:TestRenderTruncatesOnlyTheRawOutput`.
+- A roborev restart after an interrupted run reuses the recorded state or classifies the raw output
+  it finds, so a second review never starts for one branch,
+  `internal/roborev/gate_test.go:TestRoborevGateClassifiesWhenRawExists`.
+- A budget check that does not start, prints no JSON or panics never stops a review round:
+  `review-run` writes a synthetic `not_measurable` decision and Codex runs on,
+  `internal/review/runner_ports_test.go:TestBudgetSeamAnswer`.
+- `unblock-dependents` releases only on `completed` (an empty close reason counts as completed on
+  GitLab) and reads, edits or reports only what carries the blocking label and lives in this repo.
+  Comments come before the label, so a failed comment leaves the label and a restart catches it,
+  `internal/unblock/unblock_test.go:TestNotCompletedReleasesNothing` and
+  `internal/unblock/unblock_test.go:TestFailingCommentLeavesTheLabel`.
+- `lighthouse route-mark <nr> <gate>` is telemetry, not a gate: it marks only a route that runs
+  (never gate 0 or a stop) and skips the comment when the newest marker of the forge login has the
+  same gate; `start-issue` goes on whatever it prints. A marker without a stop makes `triage` skip
+  the issue, so it never lands on `Controller`,
+  `internal/routemark/routemark_test.go:TestRunSkipsSameGate` and
+  `internal/triage/facts_test.go:TestCandidateSkipsRouteMark`.
+- `write-issue` and `map-planned` name no label, path or field of one repo's map; they come from
+  the taxonomy table of the repo they run in, and without a table or row nothing changes,
+  `internal/packcontract/mapplanned_test.go:TestMapPlannedSkillNamesNoLabelOrPath` and
+  `internal/packcontract/placefields_test.go:TestSkillsNameNoFieldOfTheDocument`.
+- `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable
+  (no advisory API, a non-confidential GitLab answer) it exits non-zero and prints no ID, so a
+  finding of a public repo stays in the chat,
+  `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
 
 ## Where to start reading
 
