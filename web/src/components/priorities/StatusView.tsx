@@ -106,7 +106,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
             </h3>
             {cards.length === 0 ? (
               <p data-testid="status-empty" className="text-sm text-muted-foreground">
-                No issues.
+                No issues. Move one here by setting its status on the board.
               </p>
             ) : (
               <ul className="flex flex-col gap-2">

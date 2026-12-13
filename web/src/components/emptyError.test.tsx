@@ -40,6 +40,14 @@ const reply = (body: unknown, status = 200) =>
 
 const stubEmpty = () =>
   vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => (url in EMPTY ? reply(EMPTY[url]) : new Promise<Response>(() => {}))))
+// One repo without issues or milestones: Priorities has data but every view is empty.
+const stubOneRepo = () =>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockImplementation((url: string) =>
+      url === '/api/priorities' ? reply({ repos: [{ slug: 'a/x', issues: [], milestones: [] }], runs: [] }) : new Promise<Response>(() => {}),
+    ),
+  )
 const stubStatus = (status: number, detail = 'db closed') =>
   vi.stubGlobal('fetch', vi.fn().mockImplementation(() => reply({ detail }, status)))
 const stubOffline = () => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
@@ -196,17 +204,25 @@ describe('tabs [UI-16]', () => {
   })
 
   it('Priorities: no repo selected says how to pick one', async () => {
-    stubEmpty()
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation((url: string) =>
-        url === '/api/priorities' ? reply({ repos: [{ slug: 'a/x', issues: [], milestones: [] }], runs: [] }) : new Promise<Response>(() => {}),
-      ),
-    )
+    stubOneRepo()
     localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', repos: [] }))
     renderApp('#priorities')
     await screen.findByText('No repo selected.')
     expectEmptyState(region('Priorities'), { what: /No repo selected/, next: /Pick a repo in the toolbar/ })
+    localStorage.clear()
+  })
+
+  it.each([
+    ['deps', /No open dependencies between these issues/, /Mark an issue as blocked by another/],
+    ['backlog', /No open issues in the backlog/, /appears here; clear the repo filter/],
+    ['milestones', /No open milestones/, /Create a milestone on the forge/],
+    ['status', /No issues\./, /by setting its status on the board/],
+  ])('Priorities: the empty %s view says what belongs there and the next step', async (view, what, next) => {
+    stubOneRepo()
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view }))
+    renderApp('#priorities')
+    await screen.findByTestId(`view-${view}`)
+    expectEmptyState(screen.getByTestId(`view-${view}`), { what, next })
     localStorage.clear()
   })
 

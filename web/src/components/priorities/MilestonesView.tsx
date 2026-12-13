@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { EmptyState } from '@/components/EmptyState'
 import { issueHref } from '@/lib/issueHref'
 import { MilestoneTitle } from './MilestoneTitle'
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
@@ -249,6 +250,7 @@ export function MilestonesView({
   }
   return (
     <div data-testid="view-milestones" className="flex flex-col gap-3">
+      {rows.length === 0 && <EmptyState what="No open milestones." next="Create a milestone on the forge and give it issues; it appears here." />}
       {rows.map((row) => (
         <Row key={`${row.repo}#m${row.number}`} row={row} colors={colors} moves={movesOf(row)} />
       ))}
