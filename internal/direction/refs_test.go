@@ -180,3 +180,20 @@ func TestCheckRefs_Issue475Regression(t *testing.T) {
 		t.Fatalf(noFindings, f)
 	}
 }
+
+func TestCheckRefs_CombinedIDsAndBareURLs(t *testing.T) {
+	body := "S1/N3 en S9/N5 en N1/N2\n" +
+		"zie https://x.test/foo/N2\n" +
+		"<https://x.test/foo/N3>\n"
+	root := refsFixture(t, body, nil)
+	if f, _ := refsOf(t, root, specFile); len(f) != 0 {
+		t.Fatalf(noFindings, f)
+	}
+}
+
+func TestCheckRefs_AreaNameWithUnderscore(t *testing.T) {
+	area := "# Web\n\n## Crux\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **N3** iets\n"
+	root := refsFixture(t, "web_ui N9\nweb_ui N3\n", map[string]string{"docs/areas/web_ui.md": area})
+	f, _ := refsOf(t, root, specFile)
+	wantOne(t, f, specFile+":1", "web_ui N9")
+}

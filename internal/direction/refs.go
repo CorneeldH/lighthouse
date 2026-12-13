@@ -16,6 +16,8 @@ var (
 	refNotNow   = regexp.MustCompile(`\b([A-Za-z][A-Za-z0-9_.-]*)\]?([ /])N(\d+)\b`)
 	refTenet    = regexp.MustCompile(`\b(?i:uitgangspunt|tenet)\s+([A-Z])\b`)
 	linkTarget  = regexp.MustCompile(`\]\([^)]*\)`)
+	bareURL     = regexp.MustCompile(`<https?://[^>]*>|https?://\S+`)
+	idToken     = regexp.MustCompile(`^[A-Z]\d+$`)
 )
 
 // refTargets is what a spec can point at: S numbers, N numbers per area and tenet letters. A nil
@@ -57,7 +59,7 @@ func CheckRefs(root, file string) (findings, skipped []string, err error) {
 		fs = append(fs, finding{rel, line, fmt.Sprintf(format, a...)})
 	}
 	for i, l := range d.lines {
-		l = strings.ReplaceAll(linkTarget.ReplaceAllString(l, "]"), "`", "")
+		l = strings.ReplaceAll(bareURL.ReplaceAllString(linkTarget.ReplaceAllString(l, "]"), ""), "`", "")
 		t.scanLine(l, func(format string, a ...any) { add(i+1, format, a...) })
 	}
 	if v.err != nil {
@@ -197,6 +199,8 @@ func (t refTargets) scanAreas(l string, report func(string, ...any)) {
 		area, sep, n := m[1], m[2], m[3]
 		ids, known := t.areas[area]
 		switch {
+		case !known && idToken.MatchString(area):
+			// a combined ID such as S9/N5, not an area
 		case !known && sep == "/":
 			report("verwijst naar %s/N%s, maar %s is geen area", area, n, area)
 		case known && !ids[n]:
