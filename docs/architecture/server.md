@@ -89,6 +89,11 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   theme and viewport (axe contrast, font, target size, clipped text) and must pass without
   exceptions. UI work is shown in screenshots of both themes, `docs/images/ui-*-light.png` and
   `-dark.png`, made with `web/e2e/screenshot.mjs --theme`.
+  Those screenshots come from the e2e seed, which holds a run in every state (working, waiting,
+  done, not measured, the progress runs 37 to 39, a scheduled run and a parked run) and, in the
+  Priorities fixtures, issues 21 to 29 and 31 so that every issue state and label state is shown
+  (31 shares its number with the open seeded run, so it is `active` and carries telemetry). No
+  state of a run or an issue is unreachable in that seed.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 

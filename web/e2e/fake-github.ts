@@ -11,6 +11,7 @@ export interface FakeIssue {
   milestone?: number // number of a milestone in the scenario
   blockedBy?: number[] // issues of test/repo that block this one
   closed?: boolean // closed as completed; listed only under state=closed
+  labels?: string[] // label names as serve reads them in the e2e (repoconfig.DefaultLabels: needs-session, needs-action, blocked-issue, blocked-external)
 }
 
 export interface FakeMilestone {
@@ -62,6 +63,7 @@ function issueItem(issue: FakeIssue, milestones: FakeMilestone[]) {
     state: issue.closed ? 'closed' : 'open',
     state_reason: issue.closed ? 'completed' : null,
     closed_at: issue.closed ? '2026-10-27T10:00:00Z' : null,
+    labels: (issue.labels ?? []).map((name) => ({ name })),
     milestone: milestone ? milestoneItem(milestone, 'open') : null,
     issue_dependencies_summary: { total_blocked_by: issue.blockedBy?.length ?? 0 },
   }

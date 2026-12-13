@@ -116,7 +116,8 @@ func seed(ctx context.Context, db *sql.DB) error {
 }
 
 // seedController writes the Controller rows of ServeRepo: an open run per stand (working, waiting,
-// done, not measured), a parked run and a queued start; the night stays empty. One open brake fault
+// done, not measured), a parked run, runs with plan progress in each step (build, review,
+// final-review), a scheduled run and a queued start; the night stays empty. One open brake fault
 // carries the SHA in its reason.
 func seedController(ctx context.Context, db *sql.DB, now time.Time) error {
 	started := now.Add(-90 * time.Minute)
@@ -126,12 +127,23 @@ func seedController(ctx context.Context, db *sql.DB, now time.Time) error {
 			Trigger: "handoff", Profile: "standard", StartedAt: started, Stand: stand,
 		}
 	}
+	progress := func(issue int, title, step string, task, tasks int) dispatch.RunView {
+		v := view(issue, title, "working", "open")
+		v.Step, v.Task, v.Tasks = step, task, tasks
+		return v
+	}
+	scheduled := view(0, "", "", "open")
+	scheduled.Schedule, scheduled.Command = "architecture-scan", "/lighthouse-architecture-scan"
 	views := []dispatch.RunView{
+		scheduled,
 		view(31, "Working run", "working", "open"),
 		view(32, "Waiting run", "waiting", "open"),
 		view(33, "Done run", "done", "open"),
 		view(34, LongTitle, "", "open"),
 		view(35, "Parked run", "", "parked"),
+		progress(37, "Building run", "build", 2, 5),
+		progress(38, "Reviewing run", "review", 3, 5),
+		progress(39, "Final review run", "final-review", 5, 5),
 	}
 	if err := dispatch.SaveRunView(ctx, db, ServeRepo, views, now); err != nil {
 		return err
