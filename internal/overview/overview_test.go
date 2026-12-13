@@ -635,3 +635,47 @@ func TestBuildQuestionNeed(t *testing.T) {
 		t.Errorf("need per question = %v, want %v (no or unknown need: is decide)", need, want)
 	}
 }
+
+func handledBy(login, at string) protocol.Comment {
+	return protocol.Comment{Author: login, Body: protocol.RenderHandled("https://x/c", "", "", "nl"), CreatedAt: at}
+}
+
+func returnedAt(at string) protocol.Comment {
+	return protocol.Comment{Author: "bot", Body: "🤖 Returned\nreason: too big", CreatedAt: at, URL: "https://x/c"}
+}
+
+// Classification: unit; guards that a Handled settles a return only when its author is trusted,
+// on both the question path (in) and the returned-only path (back), and that a newer Returned
+// counts again. A change that trusts any Handled, or drops the newer Returned, fails it.
+func TestBuildHandledTrust(t *testing.T) {
+	l := repoconfig.DefaultLabels()
+	const t1, t2, t3 = "2026-01-01T10:00:00Z", "2026-01-02T10:00:00Z", "2026-01-03T10:00:00Z"
+	tests := []struct {
+		name     string
+		comments []protocol.Comment
+		in       map[int]bool
+		want     int
+	}{
+		{"trusted handled settles", []protocol.Comment{returnedAt(t1), handledBy("owner", t2)}, map[int]bool{}, 0},
+		{"untrusted handled is ignored", []protocol.Comment{returnedAt(t1), handledBy("stranger", t2)}, map[int]bool{}, 1},
+		{"newer returned counts again", []protocol.Comment{returnedAt(t1), handledBy("owner", t2), returnedAt(t3)}, map[int]bool{}, 1},
+		{"untrusted newer handled falls back to trusted one", []protocol.Comment{returnedAt(t1), handledBy("owner", t2), handledBy("stranger", t3)}, map[int]bool{}, 0},
+		{"returned-only path, trusted", []protocol.Comment{returnedAt(t1), handledBy("owner", t2)}, map[int]bool{9: true}, 0},
+		{"returned-only path, untrusted", []protocol.Comment{returnedAt(t1), handledBy("stranger", t2)}, map[int]bool{9: true}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			is := issue(1)
+			is.Labels = []string{l.NeedsSession}
+			src := &fakeSource{issues: []forge.Issue{is}, comments: map[int][]protocol.Comment{1: tt.comments}}
+			var calls []string
+			got, err := Build(context.Background(), src, tt.in, map[int]bool{1: true}, l, trustOnly(&calls, "owner"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Returned) != tt.want {
+				t.Errorf("returned = %+v, want %d", got.Returned, tt.want)
+			}
+		})
+	}
+}
