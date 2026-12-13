@@ -68,8 +68,7 @@ packages:
 The dispatcher is the controller of `lighthouse tick`: it starts, resumes, merges and gives back
 issue runs and scheduled runs without anyone watching. Each tick builds one snapshot per served
 repo from the forge and the run state, decides on it with pure rules, and applies the decisions
-in a workplace (a local git worktree with a detached `claude -p`, or a kenn-forge workspace).
-All starts pass the same brake (see the [glossary](../woordenlijst.md)). The
+in a workplace. All starts pass the same brake (see the [glossary](../woordenlijst.md)). The
 tick also merges a finished PR itself, on the SHA it measured, and hands workflow changes to the
 workflow pusher, so no session ever holds merge rights or a token with `workflow` scope.
 
