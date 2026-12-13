@@ -39,7 +39,7 @@ Each file has one role. Who needs another file reads it and copies nothing from 
 
 | File | Role | Never copies |
 |---|---|---|
-| [`src/styles/tokens.css`](src/styles/tokens.css) | the only source of the colour, surface, radius, motion and focus tokens, light and dark side by side, with the measured contrast as a comment (spacing is a rule in this file, not a token; type sizes are the three steps under [Type steps](#type-steps)) | — |
+| [`src/styles/tokens.css`](src/styles/tokens.css) | the only source of the colour, surface, radius, motion and focus tokens, light and dark side by side, with the measured contrast as a comment (spacing is a rule in this file, not a token; type sizes sit beside the Tailwind scale as the three steps under [Type steps](#type-steps)) | — |
 | [`src/index.css`](src/index.css) | maps tokens onto Tailwind (`@theme inline`) and onto the shadcn variables whose name differs (`--background: var(--surface)`); a shadcn name equal to a token is not redefined. Also holds the base styles, with the font family (`--font-sans`) and a few fixed values (the focus outline offset, the reduced-motion spinner) | values: only `var(--…)` |
 | `DESIGN.md` (this file) | principles and the rule table; points to tokens and patterns | token values |
 | [`design/patterns/*.md`](design/patterns/) | one pattern per file, read per task | token values, rules from this file |
@@ -136,7 +136,7 @@ combination of foreground and background.
 Beside the Tailwind scale, `src/index.css` (`@theme inline`) names three sizes, so no
 `text-[…]` is needed:
 
-- `text-2xs` (10px): dense labels, such as block numbers, toolbar headings and small counters.
+- `text-2xs` (10px): dense labels, such as block numbers, toolbar headings and small marks such as the cycle label.
 - `text-compact` (13px): the title line of a card or node, between `text-xs` and `text-sm`.
 - `text-stat` (22px): the one large figure of a row, such as a milestone percentage.
 

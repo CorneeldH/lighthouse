@@ -1,5 +1,6 @@
 // Screenshot of the running UI for the README and the DoD.
 // Usage: node e2e/screenshot.mjs [url] [out] [tab] [--theme light|dark]
+// Convention for out: ../docs/images/ui-<tab>-<theme>.png
 // tab is controller (the default), priorities or telemetry; --theme forces data-theme (default: the system's); telemetry opens #telemetry, waits for its regions and
 // keeps only the Components and Timeline regions in the picture.
 import { mkdirSync } from 'node:fs'
@@ -21,7 +22,7 @@ if (t >= 0) {
 const url = args[0] ?? 'http://127.0.0.1:8127'
 // A relative output path resolves against web/, never against the cwd.
 const webDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const out = resolve(webDir, args[1] ?? '../docs/images/ui-m2.png')
+const out = resolve(webDir, args[1] ?? '../docs/images/ui-controller-light.png')
 const tab = args[2] ?? 'controller'
 const REGIONS = {
   priorities: ['Priorities'],

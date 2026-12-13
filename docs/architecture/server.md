@@ -76,8 +76,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup.
 - **Design system.** The look of the SPA has one source of values and one rulebook. The tokens
   live in [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles
-  `act`, `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair; there
-  is no other palette); the rules UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md),
+  `act`, `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral container pair, which aliases surface tokens;
+  there is no other palette); the rules UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md),
   with one pattern per task under [`web/design/patterns/`](../../web/design/patterns/). The skill
   `ui-standard` loads before work under `web/src` and points to both. A component picks a state
   colour through a role: [`roleClass`](../../web/src/components/role.ts) is the one place that maps
