@@ -64,8 +64,9 @@ type Claim struct {
 	Branch     string // written at claim time, so a run that closes before launch still has it
 	StartSHA   string // scheduled run: the commit the run started from
 	Verdict    string // scheduled run: the job's verdict as opaque JSON
-	// Assignment is the explore/exploit assignment for a trajectory that has none yet; "" is
-	// standard. A trajectory keeps the first one it got, and a scheduled run ignores it.
+	// Assignment is the explore/exploit assignment for a trajectory without a run yet; "" is
+	// standard. The first claim's value wins over collect's provisional standard; a trajectory
+	// with a run keeps its assignment, and a scheduled run ignores it.
 	Assignment   string
 	ExperimentID string // the experiment behind Assignment, stored with the trajectory
 	Now          time.Time
@@ -177,7 +178,7 @@ func assignTrajectory(ctx context.Context, tx *sql.Tx, c Claim) (int64, string, 
 		return 0, "", fmt.Errorf("runs: select trajectory: %w", err)
 	}
 	// A trajectory without runs has a provisional assignment (collect sets standard); the first
-	// claim fixes it. One with runs keeps its assignment, and NULL with runs predates assignment.
+	// claim fixes it. One with runs keeps its assignment, and NULL with runs predates migration 0025.
 	want := c.Assignment
 	if want == "" {
 		want = "standard"

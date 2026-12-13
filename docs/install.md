@@ -620,9 +620,11 @@ de steekproef.
   de steekproef, ook bij nul bevindingen; een traject dat zijn variant nog niet gebruikte telt niet.
   Telling en analyse nemen alleen runs vanaf `start`.
 - **Het traject houdt zijn indeling.** Elke latere run van het traject krijgt dezelfde indeling,
-  ook als het experiment ondertussen stopt of verandert. Trajecten van vóór deze functie die al een
-  run hebben, worden bij de migratie `standard` en blijven dat; een traject zonder run (de collector
-  maakt trajecten ook vóór de eerste claim) blijft leeg tot zijn eerste claim. Een run krijgt zijn
+  ook als het experiment ondertussen stopt of verandert. Trajecten van vóór deze functie worden bij de
+  migratie (`0025`) `standard`, zodat geen traject leeg blijft. De collector zet `standard` zodra hij
+  een traject maakt of koppelt, ook vóór de eerste claim; die indeling is voorlopig. De eerste claim
+  legt de indeling vast en overschrijft die `standard` zolang het traject geen run heeft; een traject
+  met een run houdt zijn indeling. Een run krijgt zijn
   indeling als regel `assignment: <indeling>` in de prompt; bij `standard` ontbreekt de regel.
   Interactieve sessies delen niet in.
 - **Reikwijdte over repo's.** De dispatcher bedient meerdere repo's. Hetzelfde `id` in meer repo's is
@@ -647,7 +649,7 @@ de steekproef.
 
 | Tabel | Kolom | Inhoud |
 | --- | --- | --- |
-| `trajectories` | `assignment` | `standard`, `shadow:<x>` of `variant:<onderdeel>=<keuze>`; gezet bij de eerste claim, daarna vast |
+| `trajectories` | `assignment` | `standard`, `shadow:<x>` of `variant:<onderdeel>=<keuze>`; voorlopig `standard` door collect; de eerste claim legt hem vast, vast zodra het traject een run heeft |
 | `trajectories` | `experiment_id` | het `id` van het experiment bij een variant, anders leeg |
 | `review_runs` | `review_mode` | hoe de review draaide, bijvoorbeeld `fallback` |
 | `review_runs` | `reviewers` | JSON-array van de reviewers, bijvoorbeeld `["codex","opus"]` |

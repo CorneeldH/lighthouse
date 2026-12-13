@@ -589,8 +589,8 @@ func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand {
 
 // propose is the assignment proposed for the trajectory of a start: the merged experiment of all
 // served repos (standard for a repo that does not declare it), the variants it has used so far, and the draw of the trajectory. A note (a
-// conflict between declarations) is logged. Take decides: a trajectory that has an assignment
-// keeps it.
+// conflict between declarations) is logged. Take decides: a trajectory keeps its assignment
+// once it has a run.
 func (ap applier) propose(ctx context.Context, a Action, now time.Time) (assignment, experimentID string, err error) {
 	env := ap.env
 	exp, repos, note := experiment.Merge(env.Experiments)
@@ -730,7 +730,7 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
 		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
-	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
+	// Only the start of an issue proposes an assignment; Take keeps the assignment of a trajectory that has a run.
 	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
 	if a.Kind == KindStart && !p.investigate {
 		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, *a, now); err != nil {
