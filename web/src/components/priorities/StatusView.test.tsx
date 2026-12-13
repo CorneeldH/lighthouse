@@ -60,9 +60,9 @@ describe('StatusView', () => {
     expect(cols.map((c) => c.getAttribute('data-testid'))).toEqual(
       ['needs_session', 'ready', 'active', 'needs_action', 'done'].map((s) => `status-column-${s}`),
     )
-    expect(within(col('needs_session')).getByText('needs mind')).toBeTruthy()
+    expect(within(col('needs_session')).getByText('needs session')).toBeTruthy()
     expect(within(col('ready')).getByText('to do')).toBeTruthy()
-    expect(within(col('needs_action')).getByText('needs hands')).toBeTruthy()
+    expect(within(col('needs_action')).getByText('needs action')).toBeTruthy()
     expect(screen.getByTestId('status-count-ready').textContent).toBe('2')
     expect(screen.getByTestId('status-count-needs_session').textContent).toBe('0')
     expect(within(col('ready')).getAllByTestId('status-block').length).toBeGreaterThan(0)

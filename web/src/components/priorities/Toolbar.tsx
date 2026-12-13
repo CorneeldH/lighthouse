@@ -44,9 +44,9 @@ const PROGRESS: LegendShape[] = [
 ]
 
 const LABELS: LegendShape[] = [
-  { key: 'needs_session', state: 'needs_session', label: 'needs mind' },
+  { key: 'needs_session', state: 'needs_session', label: 'needs session' },
   { key: 'blocked', state: 'ready', label: 'blocked', blocked: true },
-  { key: 'needs_action', state: 'needs_action', label: 'needs hands' },
+  { key: 'needs_action', state: 'needs_action', label: 'needs action' },
 ]
 
 const UNDERLINED: ReadonlySet<string> = new Set(['needs_session', 'needs_action'])

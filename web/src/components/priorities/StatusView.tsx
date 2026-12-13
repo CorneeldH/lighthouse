@@ -6,10 +6,10 @@ import { Block } from './Block'
 import type { ViewProps } from './types'
 
 const HEADINGS: Record<IssueStateName, string> = {
-  needs_session: 'needs mind',
+  needs_session: 'needs session',
   ready: 'to do',
   active: 'active',
-  needs_action: 'needs hands',
+  needs_action: 'needs action',
   done: 'done',
 }
 

@@ -101,7 +101,7 @@ describe('DepsView', () => {
     }
   })
 
-  it('underlines the number for needs mind and needs hands only, without a hash', () => {
+  it('underlines the number for needs session and needs action only, without a hash', () => {
     view(
       [
         repo(A, [

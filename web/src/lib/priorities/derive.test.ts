@@ -650,7 +650,7 @@ describe('statusBoard', () => {
     expect(card(b2, 6)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
   })
 
-  it('sinks blocked_external in to do, the controller in active and shaping in needs mind', () => {
+  it('sinks blocked_external in to do, the controller in active and shaping in needs session', () => {
     const rs = [
       repo(R, [
         iss(1, [], { labels: ['blocked_external'], prio_weight: 9 }),

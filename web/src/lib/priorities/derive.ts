@@ -674,8 +674,8 @@ function waitsText(node: GNode, graph: Graph, labels: string[]): string | null {
 }
 
 // The tier of a card inside its column, sorted before the weight: in to do a blocked_external
-// issue sinks, in active the controller's own work sinks, and in needs hands an open question comes
-// first and a needs_action label alone last; needs mind has no tier.
+// issue sinks, in active the controller's own work sinks, and in needs action an open question comes
+// first and a needs_action label alone last; needs session has no tier.
 function statusTier(card: StatusCard, issue: Issue | undefined): number {
   const labels = issue?.labels ?? []
   switch (card.state) {

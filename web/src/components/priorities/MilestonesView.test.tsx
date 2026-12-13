@@ -94,7 +94,7 @@ describe('MilestonesView', () => {
     expect(within(row(`${A}#m1`)).getByText(/· 2 outside blockers$/)).toBeTruthy()
   })
 
-  it('draws one block per issue grouped by state: done, needs hands, active, ready, needs mind', () => {
+  it('draws one block per issue grouped by state: done, needs action, active, ready, needs session', () => {
     const r = repo(
       A,
       [
