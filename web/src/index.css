@@ -4,6 +4,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource/fraunces/400-italic.css";
 @import "./styles/tokens.css";
+@source not "./**/*.test.{ts,tsx}";
 
 /* Dark follows data-theme on <html> when the header toggle forces it, else the colour scheme of the system. */
 @custom-variant dark {

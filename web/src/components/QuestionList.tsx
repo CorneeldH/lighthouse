@@ -5,6 +5,7 @@ import { ExternalLink } from './ExternalLink'
 import { EmptyState } from './EmptyState'
 import { IssueLink } from './IssueLink'
 import { Panel } from './Panel'
+import { roleClass } from './role'
 
 export function QuestionList(): JSX.Element {
   const { data, error, isPending } = useQuestions()
@@ -23,7 +24,11 @@ export function QuestionList(): JSX.Element {
                   {q.title}
                 </IssueLink>
               </p>
-              <p className="text-xs uppercase tracking-wide">{q.need}</p>
+              <p>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-medium uppercase tracking-wide ${roleClass('act')}`}>
+                  {q.need}
+                </span>
+              </p>
               <p className="whitespace-pre-wrap">{q.question}</p>
               <ExternalLink href={q.answer_url}>Answer</ExternalLink>
             </li>

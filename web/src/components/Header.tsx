@@ -5,6 +5,7 @@ import { SERVER_DOWN_STEP } from '@/lib/api'
 import { formatAgo } from '@/lib/format'
 import { useNow } from '@/lib/now'
 import { useVersion } from '@/lib/queries'
+import { roleClass } from './role'
 import { ThemeToggle } from './ThemeToggle'
 
 // The oldest dataUpdatedAt > 0 over every query in the cache; 0 when none has data.
@@ -42,7 +43,7 @@ export function Header(): JSX.Element {
             lighthouse
           </h1>
           {data && (
-            <span className="rounded-full bg-neutral-container px-2 py-0.5 text-xs font-medium text-on-neutral-container">
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${roleClass('neutral')}`}>
               <span className="sr-only">version </span>
               {data}
             </span>

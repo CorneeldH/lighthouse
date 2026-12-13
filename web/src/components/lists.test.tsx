@@ -76,6 +76,10 @@ describe('QuestionList', () => {
     const second = screen.getByText('how?').closest('li') as HTMLElement
     expect(within(first).getByText('do')).toBeTruthy()
     expect(within(second).getByText('decide')).toBeTruthy()
+    for (const label of [within(first).getByText('do'), within(second).getByText('decide')]) {
+      expect(label.className).toContain('bg-act-container')
+      expect(label.className).toContain('text-on-act-container')
+    }
   })
 
   it('renders question text as text, never as markup', async () => {

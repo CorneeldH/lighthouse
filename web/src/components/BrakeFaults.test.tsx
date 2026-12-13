@@ -79,6 +79,9 @@ describe('BrakeFaults', () => {
     expect(within(row).queryByRole('button')).toBeNull()
     expect(within(row).queryByText('tick stalled')).toBeNull()
     expect(row.className).toContain('text-destructive')
+    const label = within(row).getByText('Brake closed')
+    expect(label.className).toContain('bg-error-container')
+    expect(label.className).toContain('text-on-error-container')
     expect(row.className).not.toContain('text-muted-foreground')
   })
 
@@ -100,6 +103,7 @@ describe('BrakeFaults', () => {
     expect(within(row).getByRole('button', { name: 'Mark seen' })).toBeTruthy()
     expect(within(row).queryByText(/last checked/)).toBeNull()
     expect(row.className).toContain('text-muted-foreground')
+    expect(within(row).queryByText('Brake closed')).toBeNull()
     expect(row.className).not.toContain('text-destructive')
   })
 

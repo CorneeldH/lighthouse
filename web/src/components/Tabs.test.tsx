@@ -70,7 +70,7 @@ describe('Tabs', () => {
     const idle = screen.getByRole('tab', { name: 'Priorities' })
     expect(active.className).toContain('rounded-full')
     expect(active.className).toContain('bg-surface-container-high')
-    expect(idle.className).not.toContain('bg-surface-container-high ')
+    expect(idle.className).not.toMatch(/(^|\s)bg-surface-container-high(\s|$)/)
     expect(idle.className).toContain('hover:bg-surface-container')
     expect(screen.getByRole('tablist').className).not.toMatch(/lh-navy|border-b/)
   })
