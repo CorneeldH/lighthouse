@@ -8,6 +8,7 @@ packages:
   - e2e
   - internal/architecture
   - internal/kpi
+  - internal/maps
   - internal/pins/...
   - internal/repopins
   - internal/stubbin
@@ -48,6 +49,7 @@ paths:
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
 | [internal/kpi](../../internal/kpi) | Package kpi measures how well the lighthouse-start-issue and lighthouse-fix-pr skills behave, from the Claude Code session transcripts on disk. |
+| [internal/maps](../../internal/maps) | Package maps checks and generates the catalog of a repo and the views that refer to it. |
 | [internal/pins](../../internal/pins) | Package pins holds what the pin checks share about SKILL.md files. |
 | [internal/pins/lane](../../internal/pins/lane) | Package lane renders and recognises the issues and draft pull requests the upstream-pins lane writes. |
 | [internal/repopins](../../internal/repopins) | Package repopins holds tests that pin files of this repository against each other: workflows, instruction files, the pack sources and the docs. |
