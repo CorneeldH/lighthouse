@@ -295,3 +295,65 @@ func TestPackageShellIsCleanAtStyleSeverity(t *testing.T) {
 		t.Fatalf("shellcheck -x -S style on %d files: %v\n%s", len(files), err, report)
 	}
 }
+
+// docsRefRe finds a repo-relative docs/<file>.md path: in a target repo it points nowhere,
+// because pack/ ships no docs/ directory.
+var docsRefRe = regexp.MustCompile(`(^|[^A-Za-z0-9_./:-])(docs/[A-Za-z0-9_./-]+\.md)`)
+
+// docsRefAllowlist holds a docs reference that is meant to point into the target repo's own
+// docs. Key `pack/<path>:<token>`, value the reason.
+var docsRefAllowlist = map[string]string{}
+
+// relativeDocsRefs returns every relative docs/<file>.md reference in a text file under pack/
+// that resolves to nothing in the pack, as `pack/<path>:<line>: <token>`.
+func relativeDocsRefs(t *testing.T) []string {
+	t.Helper()
+	textExt := map[string]bool{".md": true, ".toml": true, ".sh": true, ".yml": true, ".yaml": true, "": true}
+	var hits []string
+	read := 0
+	err := filepath.WalkDir(packRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !textExt[filepath.Ext(path)] {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		read++
+		rel, err := filepath.Rel(packRoot, path)
+		if err != nil {
+			return err
+		}
+		rel = "pack/" + filepath.ToSlash(rel)
+		for i, line := range strings.Split(string(data), "\n") {
+			for _, m := range docsRefRe.FindAllStringSubmatch(line, -1) {
+				token := m[2]
+				if _, err := os.Stat(filepath.Join(filepath.Dir(path), token)); err == nil {
+					continue
+				}
+				if _, err := os.Stat(filepath.Join(packRoot, token)); err == nil {
+					continue
+				}
+				if _, ok := docsRefAllowlist[rel+":"+token]; ok {
+					continue
+				}
+				hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, i+1, token))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read == 0 {
+		t.Fatal("no text files read under pack/")
+	}
+	return hits
+}
+
+func TestPackHasNoRelativeLighthouseDocsRefs(t *testing.T) {
+	for _, hit := range relativeDocsRefs(t) {
+		token := hit[strings.LastIndex(hit, " ")+1:]
+		t.Errorf("%s is relative and points nowhere in a target repo; write https://github.com/CorneeldH/lighthouse/blob/main/%s", hit, token)
+	}
+}

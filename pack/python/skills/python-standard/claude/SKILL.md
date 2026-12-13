@@ -191,7 +191,7 @@ file must not read as a clean one. `ty-gate` runs at `Stop`, where blocking woul
 session from stopping, so it reports it as a message. It checks only a checkout in which the turn
 touched a Python path (a `.py` or `.pyi` file in `python.source_dirs`, `pyproject.toml`, `ty.toml` or
 `uv.lock`: an edit, a Bash write or a commit in the turn); any other checkout gets `not checked`.
-While a valid usage alarm is up it does not check at all (see `docs/usage-gate.md`, *Andere
+While a valid usage alarm is up it does not check at all (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere
 Stop-gates*).
 
 ## Known pitfalls

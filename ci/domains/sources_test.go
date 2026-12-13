@@ -130,6 +130,8 @@ var exemptions = []exemption{
 	// docs/p.md and docs/plan.md are doc paths inside test strings of RepoRelDoc, run against a temp
 	// repo, never read from this repo.
 	{exact: []string{"internal/review/record_test.go"}, strip: []string{"docs/"}},
+	// docs/<file>.md is the pattern and the message of the test that forbids it in pack/; the test reads pack/, never this repo's docs.
+	{exact: []string{"internal/packcontract/packfiles_test.go"}, strip: []string{"docs/"}},
 	// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
 	{exact: []string{"internal/cli/tick_versions.go"}, strip: []string{"docs/"}},
 	// docs/architecture and docs/developer/areas are fixture paths and doc paths inside test strings
