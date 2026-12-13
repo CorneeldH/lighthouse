@@ -179,6 +179,10 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/labels_test.go:TestCreateLabelsSkipsUpgradeDiffQuestion`.
 - The `upgrade` skill stops on `refused:` and never forces a conflict,
   `internal/packcontract/upgrade_test.go:TestUpgradeNeverForcesAConflict`.
+- A workflow that is not installed because a `ci.bot_*` key is missing says where to read about it
+  (`docs/install.md`, section "Opt-in: the unblock lane"); any other missing key gets no pointer,
+  `internal/initcmd/initcmd_test.go:TestInitNotInstalledNamesUnblockSection` and
+  `internal/initcmd/initcmd_test.go:TestInitNotInstalledOtherKeyHasNoHint`.
 
 ## Where to start reading
 
