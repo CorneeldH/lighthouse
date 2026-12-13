@@ -348,3 +348,90 @@ func TestIssueReadsTitleAndURL(t *testing.T) {
 		t.Errorf("unconfigured Issue: err = %v, want ErrNotConfigured", err)
 	}
 }
+
+// seqTransport answers each request with the next response of its list and counts requests.
+type seqTransport struct {
+	mu       sync.Mutex
+	statuses []int
+	requests int
+}
+
+func (s *seqTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status := s.statuses[min(s.requests, len(s.statuses)-1)]
+	s.requests++
+	body := `[]`
+	if status >= 400 {
+		body = `{"message":"Server Error"}`
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func seqClient(statuses ...int) (*GitHub, *seqTransport) {
+	st := &seqTransport{statuses: statuses}
+	c := New("o/r", "secret-token")
+	c.HTTP = &http.Client{Transport: st}
+	c.retryWait = func(context.Context) error { return nil }
+	return c, st
+}
+
+func TestReadRetriesTransient5xxOnce(t *testing.T) {
+	for _, code := range []int{502, 503, 504} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			c, st := seqClient(code, 200)
+			if _, err := c.Comments(context.Background(), 7); err != nil {
+				t.Fatalf("Comments after one %d: %v", code, err)
+			}
+			if st.requests != 2 {
+				t.Errorf("requests = %d, want 2", st.requests)
+			}
+		})
+	}
+}
+
+func TestReadGivesUpAfterOneRetry(t *testing.T) {
+	c, st := seqClient(502, 502, 200)
+	_, err := c.Comments(context.Background(), 7)
+	if err == nil || !IsTransient(err) {
+		t.Fatalf("err = %v, want a transient error", err)
+	}
+	if st.requests != 2 {
+		t.Errorf("requests = %d, want 2 (one retry only)", st.requests)
+	}
+}
+
+func TestReadDoesNotRetryOtherErrors(t *testing.T) {
+	for _, code := range []int{500, 401, 404} {
+		c, st := seqClient(code, 200)
+		_, err := c.Comments(context.Background(), 7)
+		if err == nil || IsTransient(err) {
+			t.Errorf("%d: err = %v, want a non-transient error", code, err)
+		}
+		if st.requests != 1 {
+			t.Errorf("%d: requests = %d, want 1", code, st.requests)
+		}
+	}
+}
+
+func TestWriteIsNotRetried(t *testing.T) {
+	c, st := seqClient(502, 200)
+	if _, err := c.do(context.Background(), http.MethodPost, c.BaseURL+"/x", map[string]any{"a": 1}, nil); err == nil {
+		t.Fatal("POST after 502: want the error")
+	}
+	if st.requests != 1 {
+		t.Errorf("requests = %d, want 1: a write is never retried", st.requests)
+	}
+}
+
+func TestIsTransient(t *testing.T) {
+	if IsTransient(errors.New("boom")) || IsTransient(nil) {
+		t.Error("a plain error or nil is not transient")
+	}
+	if !IsTransient(fmt.Errorf("wrap: %w", &httpStatusError{Code: 504})) {
+		t.Error("a wrapped 504 is transient")
+	}
+	if IsTransient(&httpStatusError{Code: 500}) {
+		t.Error("500 is not transient")
+	}
+}

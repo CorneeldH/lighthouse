@@ -242,6 +242,9 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/runs/runs_test.go:TestTakeKeepsTrajectoryAssignment`.
 - The reviewer comparison counts each reviewer by its own severity,
   `internal/review/compare/tally_test.go:TestTally_CounterfactualUsesOwnSeverity`.
+- A forge read (GET) that gets a 502, 503 or 504 is retried once after a backoff, a write never,
+  `internal/forge/github_test.go:TestReadRetriesTransient5xxOnce` and
+  `internal/forge/github_test.go:TestWriteIsNotRetried`.
 
 ## Where to start reading
 

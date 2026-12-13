@@ -255,8 +255,8 @@ func TestBoardItemsLaterPageFails(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "status 502") || got != nil {
 		t.Fatalf("BoardItems = %d items, %v; want a 502 error and nil", len(got), err)
 	}
-	if n := srv.Count("/users/o/projectsV2/1/items"); n != 2 {
-		t.Fatalf("Count(items) = %d, want 2: page 1 read, page 2 failed", n)
+	if n := srv.Count("/users/o/projectsV2/1/items"); n != 3 {
+		t.Fatalf("Count(items) = %d, want 3: page 1 read, page 2 failed twice", n)
 	}
 }
 

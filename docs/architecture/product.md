@@ -119,6 +119,9 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   `tools/check_cla/main_test.go:TestRunUnsignedIdentityExits1WithReport`.
 - The direction documents of this repo have their shape,
   `internal/direction/direction_test.go:TestDirectionDocumentsHaveTheirShape`.
+- `lighthouse tick` skips a repo whose forge read still gives a 502, 503 or 504 after its retry and
+  exits 0; any other error exits 1,
+  `internal/cli/tick_test.go:TestTickTransientForgeErrorSkipsRepoWithExit0`.
 - `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is
   untouched and 2 when it cannot measure,
   `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and

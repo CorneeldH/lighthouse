@@ -53,6 +53,8 @@ type GitHub struct {
 	EnrichMemo bool
 
 	cache CacheStore // nil: none; do drops an entry whose body does not decode
+	// retryWait waits before the one retry of a read; nil waits RetryBackoff. Tests replace it.
+	retryWait func(context.Context) error
 
 	mu     sync.Mutex
 	base   string  // default branch, filled by CreatePR
@@ -197,7 +199,7 @@ func (c *GitHub) do(ctx context.Context, method, url string, body, into any) (st
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := doRetrying(ctx, c.HTTP, req, c.retryWait)
 	if err != nil {
 		return "", fmt.Errorf("forge %s %s: %w", method, url, err)
 	}
@@ -224,6 +226,54 @@ func (c *GitHub) do(ctx context.Context, method, url string, body, into any) (st
 		return "", err
 	}
 	return next, nil
+}
+
+// RetryBackoff is the wait before the one retry of a read that got a transient 5xx. A var so a
+// test can shorten it.
+var RetryBackoff = 2 * time.Second
+
+// retryableStatus is a status GitHub gives during a passing outage: 502, 503 and 504.
+func retryableStatus(code int) bool {
+	return code == http.StatusBadGateway || code == http.StatusServiceUnavailable || code == http.StatusGatewayTimeout
+}
+
+// doRetrying sends req. A GET that gets a transient status (retryableStatus: a passing outage of
+// the forge) is sent once more after RetryBackoff, or after wait when it is set. A write is never
+// repeated, and a GET has no body, so the request can be sent again as it is.
+func doRetrying(ctx context.Context, hc *http.Client, req *http.Request, wait func(context.Context) error) (*http.Response, error) {
+	resp, err := hc.Do(req)
+	if err != nil || req.Method != http.MethodGet || !retryableStatus(resp.StatusCode) {
+		return resp, err
+	}
+	_ = resp.Body.Close()
+	if wait == nil {
+		wait = waitBackoff
+	}
+	if err := wait(ctx); err != nil {
+		return nil, err
+	}
+	return hc.Do(req)
+}
+
+func waitBackoff(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	t := time.NewTimer(RetryBackoff)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// IsTransient reports whether err is a 502, 503 or 504 of the forge: a passing outage that a
+// read already retried once.
+func IsTransient(err error) bool {
+	var se *httpStatusError
+	return errors.As(err, &se) && retryableStatus(se.Code)
 }
 
 // statusError describes a non-2xx response, with GitHub's own message when the body has one.

@@ -74,7 +74,7 @@ func (c *GitHub) ReleasesUntil(ctx context.Context, repo string, stop func(Relea
 		}
 		seen[url] = true
 		var page []item
-		next, err := c.doRetry5xx(ctx, url, &page)
+		next, err := c.do(ctx, http.MethodGet, url, nil, &page)
 		if err != nil {
 			return nil, err
 		}
@@ -92,14 +92,4 @@ func (c *GitHub) ReleasesUntil(ctx context.Context, repo string, stop func(Relea
 		url = next
 	}
 	return out, nil
-}
-
-// doRetry5xx is a GET through do that repeats once after a 5xx status.
-func (c *GitHub) doRetry5xx(ctx context.Context, url string, into any) (string, error) {
-	next, err := c.do(ctx, http.MethodGet, url, nil, into)
-	var se *httpStatusError
-	if errors.As(err, &se) && se.Code >= 500 && ctx.Err() == nil {
-		return c.do(ctx, http.MethodGet, url, nil, into)
-	}
-	return next, err
 }
