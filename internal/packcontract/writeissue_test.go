@@ -428,8 +428,8 @@ func TestSkillsStaySilentWithoutDirectionKeys(t *testing.T) {
 	}
 }
 
-// Classification: fails when write-issue 3c goes back to one rank table (a `needs_mind` or
-// `needs_hands` label is then dropped by a blocking one), or when 3e lets `needs_mind` hold an
+// Classification: fails when write-issue 3c goes back to one rank table (a `needs_session` or
+// `needs_action` label is then dropped by a blocking one), or when 3e lets `needs_session` hold an
 // open `blocked_by` back from `labels.blocked_issue` instead of calling it *label missing*.
 func TestWriteIssueLabelAxesAndNeedsMindWithBlocker(t *testing.T) {
 	for variant, body := range variants(t, writeIssue) {

@@ -167,7 +167,7 @@ func TestRouteIssueSendsAnOpenFogQuestionTo4c(t *testing.T) {
 	}
 }
 
-// Classification: fails when the needs_hands row stops being a stop that
+// Classification: fails when the needs_action row stops being a stop that
 // executes nothing and names the human's action or judgement, brings back the old meaning
 // (execute up to the hand movement, let the human judge), lets the non-negotiables call a
 // needs_* label no stop or forget the new rule, or when the four label rows leave rank order.
@@ -239,7 +239,7 @@ func TestStartIssueHoldsABlockedExecution(t *testing.T) {
 	}
 }
 
-// Classification: fails when start-issue executes a stop line of route-issue (`needs_hands`) instead of reporting what the human has to do first, posts a handoff for it
+// Classification: fails when start-issue executes a stop line of route-issue (`needs_action`) instead of reporting what the human has to do first, posts a handoff for it
 // in a controller run, lets the stop come after the Blocked? block, sends a scout at a stop on
 // 4b, or moves the board to In progress for it.
 func TestStartIssueStopsOnNeedsStopLine(t *testing.T) {
@@ -780,7 +780,7 @@ func TestStartIssueRemovesNeedsShapingAfterApprovedSpec(t *testing.T) {
 	}
 }
 
-// Classification: fails when route-issue sends `needs_mind` with a blockade anywhere but through
+// Classification: fails when route-issue sends `needs_session` with a blockade anywhere but through
 // gate 4c with `— blocker #<x> open` (spec yes, plan no), loses the narrow brainstorm for an
 // existing spec or a single choice, or still calls the label table a rank order.
 func TestRouteIssueNeedsMindWithBlockadeAndNarrowSpec(t *testing.T) {
@@ -812,14 +812,14 @@ func TestRouteIssueLabelMissingRepairDropsExternal(t *testing.T) {
 }
 
 // Classification: fails when start-issue skips the board start only for a blocker without
-// `needs_mind`, or at gate 4c swaps the issue to `labels.blocked_issue` after the approved spec
+// `needs_session`, or at gate 4c swaps the issue to `labels.blocked_issue` after the approved spec
 // instead of taking only `labels.needs_session` off.
 func TestStartIssueBlockadeWithNeedsMind(t *testing.T) {
 	for variant, body := range variants(t, startIssue) {
 		t.Run(variant, func(t *testing.T) {
 			step3 := flat(section(t, body, "### 3.", "### 4."))
 			wantAll(t, step3, "on every blockade, also with `labels.needs_session`")
-			c := flat(section(t, body, "**Gate 4c: needs_mind.**", "#### Scout"))
+			c := flat(section(t, body, "**Gate 4c: needs_session.**", "#### Scout"))
 			wantAll(t, c, "Only `labels.needs_session` comes off", "never a swap to `labels.blocked_issue`")
 		})
 	}

@@ -337,9 +337,9 @@ lighthouse ask --issue <nr> --phase close-check \
   --recommended <a|b|c>
 ```
 
-`lighthouse ask` takes `--need mind|hands`. Use `--need hands` only when the one thing asked is an
-action of the person (push, test by hand, set a secret); in doubt, `mind`. This question chooses,
-so it stays `mind` and carries no `--need`.
+`lighthouse ask` takes `--need decide|do`. Use `--need do` only when the one thing asked is an
+action of the person (push, test by hand, set a secret); in doubt, `decide`. This question chooses,
+so it stays `decide` and carries no `--need`.
 
 Recommend `a` when the missing work can be built in this repo; `b` only when it waits outside
 this repo (an issue in another repository, an external run, a live system) or on a predecessor

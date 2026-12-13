@@ -235,7 +235,7 @@ stop. The controller returns the issue with "needs a brainstorm".
 Report the choice in one line: `— stacked on #<x>`, `— waits for #<x>` or
 `— waits for #<x>, handoff posted`.
 
-**Gate 4c: needs_mind.** The spec shapes the issue. Once the user has approved the spec
+**Gate 4c: needs_session.** The spec shapes the issue. Once the user has approved the spec
 (an approved spec, written), remove the label so the issue is no longer held for thinking. Only
 `labels.needs_session` comes off, never a swap to `labels.blocked_issue`: a blockade is a label of its own
 on its own axis and stays as it is.

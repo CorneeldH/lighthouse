@@ -402,7 +402,7 @@ en = "phase"
 nl = "taak"
 en = "task"
 
-# The question of the controller when a human has to do one thing (need: hands): the two options
+# The question of the controller when a human has to do one thing (need: do): the two options
 # and, per reason, what to do. "Give back" hands the issue back as a Returned.
 [choice_done]
 nl = "gedaan"
