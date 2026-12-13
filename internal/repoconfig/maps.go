@@ -77,6 +77,9 @@ func mapsFrom(raws []rawMap, md toml.MetaData) ([]Map, error) {
 		}
 		out = append(out, m)
 	}
+	if len(raws) > 0 && catalogs == 0 {
+		errs = append(errs, fmt.Errorf(`map: no block has role "catalog"`))
+	}
 	return out, errors.Join(errs...)
 }
 

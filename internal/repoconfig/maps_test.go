@@ -71,12 +71,12 @@ func TestMapsParse(t *testing.T) {
 
 func TestMapsExemptExplicit(t *testing.T) {
 	body := strings.Replace(viewBlock, `source = "source"`, "source = \"source\"\nexempt = \"todo\"", 1)
-	r, err := Load(write(t, full+body))
+	r, err := Load(write(t, full+catalogBlock+body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Maps[0].Exempt != "todo" {
-		t.Errorf("Exempt = %q, want todo", r.Maps[0].Exempt)
+	if r.Maps[1].Exempt != "todo" {
+		t.Errorf("Exempt = %q, want todo", r.Maps[1].Exempt)
 	}
 }
 
@@ -94,6 +94,7 @@ func TestMapsErrors(t *testing.T) {
 		{"unknown registry", strings.Replace(block(""), `"view"`, `"catalog"`, 1) + "[[map.cover]]\nkind = \"hook\"\nregistry = \"nope\"\n", `registry "nope"`},
 		{"file escapes the repo", strings.Replace(block(""), "f.json", "../x.json", 1), "file"},
 		{"duplicate name", block("") + block(""), `duplicate name "a"`},
+		{"views without a catalog", block(""), `no block has role "catalog"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -118,5 +119,15 @@ func TestScheduleJobs(t *testing.T) {
 	jobs[0] = "mutated"
 	if ScheduleJobs()[0] == "mutated" {
 		t.Error("ScheduleJobs returns the shared slice, not a copy")
+	}
+}
+
+func TestMapsNoBlocksValid(t *testing.T) {
+	r, err := Load(write(t, full))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Maps) != 0 {
+		t.Errorf("Maps = %+v, want none", r.Maps)
 	}
 }
