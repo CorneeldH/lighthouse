@@ -109,8 +109,10 @@ func TestMapsErrors(t *testing.T) {
 
 func TestScheduleJobs(t *testing.T) {
 	jobs := ScheduleJobs()
-	if !slices.Contains(jobs, "map-refresh") {
-		t.Errorf("ScheduleJobs = %v, missing map-refresh", jobs)
+	for _, want := range []string{"map-refresh", "map-review"} {
+		if !slices.Contains(jobs, want) {
+			t.Errorf("ScheduleJobs = %v, missing %s", jobs, want)
+		}
 	}
 	jobs[0] = "mutated"
 	if ScheduleJobs()[0] == "mutated" {

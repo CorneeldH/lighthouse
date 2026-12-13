@@ -42,6 +42,7 @@ packages:
 | [internal/scheduled/archscan](../../internal/scheduled/archscan) | Package archscan is the scheduled job architecture-scan: a periodic, unattended scan of the architecture of a repository that leaves one decision issue. |
 | [internal/scheduled/mapplanned](../../internal/scheduled/mapplanned) | Package mapplanned holds the parts of the map-planned job. |
 | [internal/scheduled/maprefresh](../../internal/scheduled/maprefresh) | Package maprefresh is the scheduled job map-refresh: it keeps the codebase map (the documents a map command such as /gsd-map-codebase writes) fresh without a human deciding each period whether a refresh is worth it. |
+| [internal/scheduled/mapreview](../../internal/scheduled/mapreview) | Package mapreview is the scheduled job map-review: it has a model hold the what and why of the catalog (docs/site/data/catalog.json) against the code each item's ref points at. |
 | [internal/scheduled/measurerecovery](../../internal/scheduled/measurerecovery) | Package measurerecovery is the scheduled job measure-recovery: per served repo it runs the recovery measurement of `lighthouse measure-recovery` (recovery.Measure) on the repo's clone, in the controller's process and without an agent (scheduled.Direct). |
 | [internal/scheduled/reflect](../../internal/scheduled/reflect) | Package reflect is the scheduled job reflect: it has a skill read what people asked of Claude in the sessions of a repository and write one document of candidate skills. |
 | [internal/scheduled/safefs](../../internal/scheduled/safefs) | Package safefs holds the file operations of scheduled jobs that never follow a symlink the agent may have left in the work tree. |
@@ -88,7 +89,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   serves the node API that `internal/nodeapi` defines, so a tick can act on a remote node.
 - **Scheduled runs.** `internal/scheduled` plans jobs from the `[[schedule]]` entries with
   `internal/cron`, starts them through the same claim and brake, and checks what the agent left
-  behind; each job (`archscan`, `mapplanned`, `maprefresh`, `measurerecovery`, `reflect`) is a
+  behind; each job (`archscan`, `mapplanned`, `maprefresh`, `mapreview`, `measurerecovery`, `reflect`) is a
   subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree.
 - **Merging and pushing.** The tick merges a ready PR on the measured head; `internal/pusher`
   pushes workflow changes after its own checks (lint, intent review in a sandbox) on its own bare

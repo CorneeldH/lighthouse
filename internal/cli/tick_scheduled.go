@@ -19,6 +19,7 @@ import (
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/archscan"        // registers job architecture-scan
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/mapplanned"      // registers job map-planned
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/maprefresh"      // registers job map-refresh
+	_ "github.com/CorneeldH/lighthouse/internal/scheduled/mapreview"       // registers job map-review
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/measurerecovery" // registers job measure-recovery
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/reflect"         // registers job reflect
 )

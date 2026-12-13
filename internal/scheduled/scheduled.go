@@ -24,6 +24,12 @@ type Verdict struct {
 	Mode, Args string
 	Score      int
 	RunID      string
+	// Rest and Head serve a job that spreads its work over runs (map-review): Rest is the work
+	// the gate left for a later run, Head the commit of the default branch it measured. The run
+	// row keeps both in its Record, so the next gate reads them from the history; empty, they
+	// stay out of the JSON.
+	Rest string `json:",omitempty"`
+	Head string `json:",omitempty"`
 }
 
 // LaunchPlan says how the agent of a scheduled run starts.

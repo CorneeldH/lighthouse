@@ -775,6 +775,16 @@
       "issue": 168,
       "what": "The dispatcher would answer a question with a clear recommendation itself, per allowed question category, and post each answer it took over on the issue.",
       "why": "Without it every recommended answer waits for you, and a run stands still on a question whose answer is already known."
+    },
+    {
+      "id": "job:map-review",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/mapreview"
+      },
+      "what": "A scheduled job that has a model hold the what and why of each catalog item against the code its ref points at, for the items whose code changed since the last review, and rewrite only that text.",
+      "why": "Without it the catalog describes what the code once did: map check keeps the links straight, but not the words."
     }
   ]
 }

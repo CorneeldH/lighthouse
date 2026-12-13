@@ -140,6 +140,12 @@ cron = "0 6 1 1,4,7,10 *"
 [schedule.params]
 labels = ["2-area:core"]
 
+# Geplande run (docs/tick.md, *Job `map-review`*): legt wekelijks what en why van de catalogus tegen de code.
+[[schedule]]
+name = "map-review"
+job  = "map-review"
+cron = "0 4 * * 1"
+
 # De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
 [[map]]
 name = "catalog"

@@ -144,6 +144,9 @@ var exemptions = []exemption{
 	// docs/... are map documents and changelog.d is the fragment directory of the target repo of
 	// the job (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapplanned/", strip: []string{"docs/", "changelog.d"}},
+	// docs/site/data/catalog.json is the catalog the map-review job reviews in the work tree of its
+	// run (a temp repo in tests), never this repo's.
+	{prefix: "internal/scheduled/mapreview/", strip: []string{"docs/"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out
