@@ -76,9 +76,9 @@ func TestRoles(t *testing.T) {
 	if role, err := c.Role(context.Background(), "nobody"); err != nil || role != "" {
 		t.Fatalf("Role(nobody) = %q, %v; want \"\" and no error (404)", role, err)
 	}
-	srv.RoleStatus = 502
-	if _, err := c.Role(context.Background(), "ann"); err == nil || !strings.Contains(err.Error(), "502") {
-		t.Fatalf("Role with RoleStatus 502: err = %v, want a 502 error", err)
+	srv.RoleStatus = 500
+	if _, err := c.Role(context.Background(), "ann"); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("Role with RoleStatus 500: err = %v, want a 500 error", err)
 	}
 	if n := srv.Count("/repos/o/r/collaborators/ann/permission"); n != 2 {
 		t.Fatalf("permission requests for ann = %d, want 2", n)

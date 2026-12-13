@@ -53,6 +53,8 @@ type GitHub struct {
 	EnrichMemo bool
 
 	cache CacheStore // nil: none; do drops an entry whose body does not decode
+	// retryWait waits before the one retry of a read; nil waits RetryBackoff. Tests replace it.
+	retryWait func(context.Context) error
 
 	mu     sync.Mutex
 	base   string  // default branch, filled by CreatePR
@@ -201,6 +203,17 @@ func (c *GitHub) do(ctx context.Context, method, url string, body, into any) (st
 	if err != nil {
 		return "", fmt.Errorf("forge %s %s: %w", method, url, err)
 	}
+	if method == http.MethodGet && retryableStatus(resp.StatusCode) {
+		// A read that hit a passing GitHub outage gets one more try; a body is never sent on a GET.
+		_ = resp.Body.Close()
+		if err := c.waitRetry(ctx); err != nil {
+			return "", fmt.Errorf("forge %s %s: %w", method, url, err)
+		}
+		resp, err = c.HTTP.Do(req)
+		if err != nil {
+			return "", fmt.Errorf("forge %s %s: %w", method, url, err)
+		}
+	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return "", statusError(method, url, resp)
@@ -224,6 +237,39 @@ func (c *GitHub) do(ctx context.Context, method, url string, body, into any) (st
 		return "", err
 	}
 	return next, nil
+}
+
+// RetryBackoff is the wait before the one retry of a read that got a transient 5xx. A var so a
+// test can shorten it.
+var RetryBackoff = 2 * time.Second
+
+// retryableStatus is a status GitHub gives during a passing outage: 502, 503 and 504.
+func retryableStatus(code int) bool {
+	return code == http.StatusBadGateway || code == http.StatusServiceUnavailable || code == http.StatusGatewayTimeout
+}
+
+func (c *GitHub) waitRetry(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c.retryWait != nil {
+		return c.retryWait(ctx)
+	}
+	t := time.NewTimer(RetryBackoff)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// IsTransient reports whether err is a 502, 503 or 504 of the forge: a passing outage that a
+// read already retried once.
+func IsTransient(err error) bool {
+	var se *httpStatusError
+	return errors.As(err, &se) && retryableStatus(se.Code)
 }
 
 // statusError describes a non-2xx response, with GitHub's own message when the body has one.

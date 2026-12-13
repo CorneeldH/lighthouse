@@ -168,7 +168,8 @@ func newTickCommand() *cobra.Command {
 			"repos, and apply posts, claims and launches what it decided. Every tick then removes the forge\n" +
 			"workspaces of issues that left Controller, when nothing is lost by it. A repo that cannot be\n" +
 			"dispatched or gathered is skipped loudly, as is a failed action or cleanup, and tick exits 1; a\n" +
-			"tick that is still running makes this one exit 0.",
+			"read that still gets a 502, 503 or 504 after one retry skips its repo loudly and tick exits 0;\n" +
+			"a tick that is still running makes this one exit 0.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env := tickEnv{Getenv: os.Getenv, HostToml: hostconfig.Path()}
@@ -321,7 +322,11 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 			g.viewed = append(g.viewed, checkedRepo{repo: repo, pre: *pre})
 		}
 		if err != nil {
-			g.skipped = true
+			// A passing outage of the forge (502, 503, 504 after the one retry) skips the repo
+			// loudly but does not turn the tick red: the next tick reads it again.
+			if !forge.IsTransient(err) {
+				g.skipped = true
+			}
 			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", path, oneLine(err))
 			continue
 		}

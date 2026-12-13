@@ -122,6 +122,13 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    limit. Elke andere fout van GitHub slaat de repo luid over met `lighthouse: skip <pad>: <fout>` en
    bewaart niets, zodat de volgende tick opnieuw kijkt.
 
+   **Tijdelijke fouten.** Een read (GET) die 502, 503 of 504 geeft, is een storing bij GitHub die
+   vanzelf overgaat. De forge-client doet dan één nieuwe poging na 2 seconden. Mislukt die ook, dan
+   slaat tick alleen die repo over met de gewone `lighthouse: skip <pad>: <fout>`-regel, gaat door met
+   de rest en eindigt met exitcode 0: de volgende tick leest de repo opnieuw. Een schrijfactie (POST,
+   PATCH, DELETE) wordt nooit opnieuw geprobeerd. Elke andere fout (een 4xx, een 500, een netwerkfout,
+   een fout in de eigen code of in de config van een repo) blijft een skip met exitcode 1.
+
 8. **Decide.** Eén keer per tick, over alle gegatherde repo's samen, beslist tick wat er moet
    gebeuren: een run sluiten, een issue teruggeven, een 🚀 herstellen, een issue parkeren of
    terugzetten (zie *Blokkades*), en per issue hoogstens één start of hervatting. Decide is puur: het

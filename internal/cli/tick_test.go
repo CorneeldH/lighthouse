@@ -351,7 +351,7 @@ func TestTickForgeErrorSkipsLoudlyAndKeepsState(t *testing.T) {
 		want  string
 	}{
 		"board error": {func(s *forgetest.Server) {
-			s.Fail = map[string]int{"GET /users/o/projectsV2/3/items": 502}
+			s.Fail = map[string]int{"GET /users/o/projectsV2/3/items": 500}
 			s.FailMessage = map[string]string{"GET /users/o/projectsV2/3/items": "Could not resolve to a node"}
 		}, "Could not resolve to a node"},
 		"empty token login": {func(s *forgetest.Server) { s.Login = "" }, "token has no login"},
@@ -1910,7 +1910,7 @@ func TestTickSweepSkipsRepoWithoutBoard(t *testing.T) {
 	path := repo945(t)
 	env, db := tickFixture(t, path)
 	srv, w := sweepable(t, &env, "p1", &gitState{ahead: "0"})
-	srv.Fail = map[string]int{"GET /users/o/projectsV2/3/items": 502}
+	srv.Fail = map[string]int{"GET /users/o/projectsV2/3/items": 500}
 	doneRuns945(t, db)
 
 	var errOut bytes.Buffer
@@ -2317,6 +2317,38 @@ func TestTickPushedCheckFailureHoldsFingerprint(t *testing.T) {
 			}
 			if saved := tickState(t, conn, "o/r").Fingerprint != ""; saved == fail {
 				t.Errorf("fingerprint saved = %v, want %v\n%s", saved, !fail, errOut.String())
+			}
+		})
+	}
+}
+
+// A 502, 503 or 504 that stays after the one retry skips only that repo, loudly, and the tick
+// exits 0; any other error of the same read (500, 401) still ends the tick with exit 1.
+func TestTickTransientForgeErrorSkipsRepoWithExit0(t *testing.T) {
+	for _, tc := range []struct {
+		status    int
+		wantErr   bool
+		wantReads int
+	}{
+		{502, false, 2}, {503, false, 2}, {504, false, 2}, {500, true, 1}, {401, true, 1},
+	} {
+		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+			path := repoDir(t, completeRepo)
+			env, db := tickFixture(t, path)
+			srv := fakeForge(t, &env)
+			srv.Fail = map[string]int{"GET /users/o/projectsV2/3/items": tc.status}
+
+			var errOut bytes.Buffer
+			err := tick(context.Background(), env, db, &errOut)
+			if got := errors.Is(err, errSilent); got != tc.wantErr || (err != nil && !got) {
+				t.Fatalf("tick = %v, want errSilent=%v\n%s", err, tc.wantErr, errOut.String())
+			}
+			if want := "lighthouse: skip " + path + ": "; !strings.Contains(errOut.String(), want) ||
+				!strings.Contains(errOut.String(), fmt.Sprintf("status %d", tc.status)) {
+				t.Errorf("errOut = %q, want a skip line with status %d", errOut.String(), tc.status)
+			}
+			if n := srv.Count("/users/o/projectsV2/3/items"); n != tc.wantReads {
+				t.Errorf("board reads = %d, want %d", n, tc.wantReads)
 			}
 		})
 	}
