@@ -23,6 +23,14 @@ export const REGIONS: Record<TabName, string[]> = {
   telemetry: ['region:Components', 'region:Timeline', 'region:Trajectories', 'region:Coverage'],
 }
 
+// The Priorities views beyond the default Dependencies one, which the design suite also visits:
+// the regions that replace the Dependencies ones.
+export type PrioritiesView = 'status' | 'milestones-priority'
+const VIEW_REGIONS: Record<PrioritiesView, string[]> = {
+  status: ['region:Priorities', 'group:View', 'testid:view-status'],
+  'milestones-priority': ['region:Priorities', 'group:View', 'testid:view-milestones'],
+}
+
 function locate(page: Page, entry: string) {
   const [kind, name] = [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]
   if (kind === 'testid') return page.getByTestId(name)
@@ -34,15 +42,15 @@ function locate(page: Page, entry: string) {
 export const ERROR_TEXT_FAILURE = 'error message on the page'
 
 // Fails when a region of the tab is missing.
-export async function expectPresent(page: Page, tab: TabName, timeout = 5_000): Promise<void> {
-  for (const entry of REGIONS[tab]) {
+export async function expectPresent(page: Page, tab: TabName, timeout = 5_000, view?: PrioritiesView): Promise<void> {
+  for (const entry of view ? VIEW_REGIONS[view] : REGIONS[tab]) {
     await expect(locate(page, entry).first(), entry).toBeVisible({ timeout })
   }
 }
 
 // Fails when a region of the tab is missing, still loading, or shows an error message.
-export async function expectRegions(page: Page, tab: TabName, timeout = 5_000): Promise<void> {
-  await expectPresent(page, tab, timeout)
+export async function expectRegions(page: Page, tab: TabName, timeout = 5_000, view?: PrioritiesView): Promise<void> {
+  await expectPresent(page, tab, timeout, view)
   await expect(page.getByText('Loading…')).toHaveCount(0, { timeout })
   await expect(page.getByRole('alert'), ERROR_TEXT_FAILURE).toHaveCount(0, { timeout })
 }

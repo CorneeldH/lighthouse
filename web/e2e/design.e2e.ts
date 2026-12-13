@@ -18,7 +18,7 @@ import {
 } from './design-checks.ts'
 import type { Scenario } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
-import { expectRegions, TAB_HASH, type TabName } from './regions.ts'
+import { expectRegions, type PrioritiesView, TAB_HASH, type TabName } from './regions.ts'
 
 const VIEWPORTS = [
   { width: 1366, height: 768 },
@@ -40,20 +40,38 @@ const SEEDED: Scenario = {
 }
 
 // The findings of one rule set at every viewport; the viewport goes into the message.
-async function atViewports(page: Page, tab: TabName, check: () => Promise<Finding[]>): Promise<Finding[]> {
+async function atViewports(page: Page, tab: TabName, check: () => Promise<Finding[]>, view?: PrioritiesView): Promise<Finding[]> {
   const all: Finding[] = []
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport)
-    await expectRegions(page, tab, 10_000)
+    await expectRegions(page, tab, 10_000, view)
     const found = await check()
     all.push(...found.map((f) => ({ ...f, message: `${f.message} at ${viewport.width}×${viewport.height}` })))
   }
   return all
 }
 
-for (const tab of Object.keys(TAB_HASH) as TabName[]) {
+// Every tab, and beside the default Dependencies view of Priorities its Status view and its
+// Milestones view in priority mode (the one with the move buttons).
+const SCENARIOS: Array<{ tab: TabName; view?: PrioritiesView }> = [
+  ...(Object.keys(TAB_HASH) as TabName[]).map((tab) => ({ tab })),
+  { tab: 'priorities', view: 'status' },
+  { tab: 'priorities', view: 'milestones-priority' },
+]
+
+// Opens the Priorities view of a scenario, which the toolbar keeps in the page.
+async function openView(page: Page, view: PrioritiesView | undefined): Promise<void> {
+  if (view === undefined) return
+  const views = page.getByRole('group', { name: 'View', exact: true })
+  await views.getByRole('button', { name: view === 'status' ? /^Status/ : /^Milestones/ }).click()
+  if (view === 'milestones-priority') {
+    await page.getByRole('group', { name: 'Order', exact: true }).getByRole('button', { name: 'Priority', exact: true }).click()
+  }
+}
+
+for (const { tab, view } of SCENARIOS) {
   for (const theme of THEMES) {
-    test(`design: ${tab} in ${theme}`, async ({ page, github, lighthouse }, testInfo) => {
+    test(`design: ${tab}${view ? ` ${view}` : ''} in ${theme}`, async ({ page, github, lighthouse }, testInfo) => {
       const coarse = isTouch(testInfo)
       github.set(SEEDED)
       const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
@@ -62,15 +80,16 @@ for (const tab of Object.keys(TAB_HASH) as TabName[]) {
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       const pointer = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
       expect(pointer, '[UI-13] the touch project must have a coarse pointer, the mouse project not').toBe(coarse)
-      const ctx = { tab, theme, coarse }
+      await openView(page, view)
+      const ctx = { tab, theme, coarse, view }
 
-      expectClean(await atViewports(page, tab, () => clickTargets(page, coarse)), ctx, ['UI-13'], '[UI-13] target size')
+      expectClean(await atViewports(page, tab, () => clickTargets(page, coarse), view), ctx, ['UI-13'], '[UI-13] target size')
       // The touch project exists for UI-13; the other rules do not depend on the pointer.
       if (coarse) return
 
       expect(await renderedFont(page), '[UI-10] the rendered font is Geist').toMatch(/^Geist/)
-      expectClean(await atViewports(page, tab, () => contrastFindings(page)), ctx, ['UI-05'], '[UI-05] text contrast')
-      expectClean(await atViewports(page, tab, () => detectOverflow(page)), ctx, ['UI-20'], '[UI-20] clipped text')
+      expectClean(await atViewports(page, tab, () => contrastFindings(page), view), ctx, ['UI-05'], '[UI-05] text contrast')
+      expectClean(await atViewports(page, tab, () => detectOverflow(page), view), ctx, ['UI-20'], '[UI-20] clipped text')
     })
   }
 }
@@ -179,4 +198,11 @@ test('design: KNOWN covers only its own findings', ({}, testInfo) => {
   expect(stale([finding], ctx, rules, known)).toEqual([])
   expect(stale([], ctx, rules, known)).toEqual(known)
   expect(stale([], { ...ctx, theme: 'light' }, rules, known)).toEqual([])
+  // A views entry applies only in its Priorities view; without a view the context is Dependencies.
+  const inView: Known[] = [{ ...known[0], tabs: ['priorities'], views: ['status'], themes: undefined }]
+  const pctx = { ...ctx, tab: 'priorities' as TabName }
+  expect(unknown([finding], { ...pctx, view: 'status' }, inView)).toEqual([])
+  expect(unknown([finding], pctx, inView)).toEqual([finding])
+  expect(stale([], { ...pctx, view: 'milestones-priority' }, rules, inView)).toEqual([])
+  expect(stale([], { ...pctx, view: 'status' }, rules, inView)).toEqual(inView)
 })

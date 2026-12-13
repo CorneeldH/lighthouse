@@ -20,6 +20,8 @@ export interface Context {
   tab: TabName
   theme: Theme
   coarse: boolean
+  // The Priorities view when it is not the default Dependencies one.
+  view?: string
 }
 
 // A finding of the UI that PR 3 of the design system migrates (#901). PR 3 empties this list and
@@ -31,6 +33,8 @@ export interface Known {
   issue: '#901'
   why: string
   tabs?: TabName[]
+  // The Priorities views it applies to (all when left out); `deps` is the default view.
+  views?: string[]
   themes?: Theme[]
   // true: only in the touch project; false: only in the mouse project; left out: both.
   coarse?: boolean
@@ -57,6 +61,48 @@ export const KNOWN: Known[] = [
     issue: '#901',
     why: 'the repo filter chips of Priorities are 22px high',
     tabs: ['priorities'],
+  },
+  {
+    rule: 'UI-13',
+    selector: /^div "Milestone filter" >> button\[type="button"\] /,
+    issue: '#901',
+    why: 'the milestone filter chips of the Status view are 22px high',
+    tabs: ['priorities'],
+    views: ['status'],
+  },
+  {
+    rule: 'UI-13',
+    selector: /^div "Priorities" >> button\[aria-label="[^"]+ milestone (up|down)"\]/,
+    issue: '#901',
+    why: 'the move buttons of the Milestones view in priority mode are 20×20px',
+    tabs: ['priorities'],
+    views: ['milestones-priority'],
+  },
+  {
+    rule: 'UI-13',
+    selector: /^div "Order" >> button\[aria-label="(Priority|% done)"\]/,
+    issue: '#901',
+    why: 'the order segments of the Milestones view are 28px high, below the touch size',
+    tabs: ['priorities'],
+    views: ['milestones-priority'],
+    coarse: true,
+  },
+  {
+    rule: 'UI-05',
+    selector: /^section >> span\[data-testid="status-waits"\] "waits on 21"$/,
+    issue: '#901',
+    why: 'the "waits on" badge of the Status view is white on a 3.56:1 blue in the dark theme',
+    tabs: ['priorities'],
+    views: ['status'],
+    themes: ['dark'],
+  },
+  {
+    rule: 'UI-20',
+    selector: /^section >> span "Unbreakablex+"$/,
+    issue: '#901',
+    why: 'a long title without spaces is cut off in the Status view without a title',
+    tabs: ['priorities'],
+    views: ['status'],
   },
   {
     rule: 'UI-13',
@@ -319,6 +365,7 @@ export async function clickTargets(page: Page, coarse: boolean): Promise<Finding
 
 function applies(k: Known, ctx: Context): boolean {
   if (k.tabs && !k.tabs.includes(ctx.tab)) return false
+  if (k.views && !k.views.includes(ctx.view ?? 'deps')) return false
   if (k.themes && !k.themes.includes(ctx.theme)) return false
   return k.coarse === undefined || k.coarse === ctx.coarse
 }
@@ -341,5 +388,5 @@ export function stale(findings: Finding[], ctx: Context, rules: Rule[], known: K
 export function expectClean(findings: Finding[], ctx: Context, rules: Rule[], label: string): void {
   const lines = [...new Set(unknown(findings, ctx).map((f) => `[${f.rule}] ${f.selector}: ${f.message}`))]
   const old = stale(findings, ctx, rules).map((k) => `[${k.rule}] stale KNOWN entry ${k.selector} (${k.issue}): remove it`)
-  expect.soft([...lines, ...old], `${label} (${ctx.tab}, ${ctx.theme}${ctx.coarse ? ', touch' : ''})`).toEqual([])
+  expect.soft([...lines, ...old], `${label} (${ctx.tab}${ctx.view ? ` ${ctx.view}` : ''}, ${ctx.theme}${ctx.coarse ? ', touch' : ''})`).toEqual([])
 }
