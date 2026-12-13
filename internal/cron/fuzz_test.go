@@ -32,18 +32,33 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if e.minute>>60 != 0 || e.hour>>24 != 0 || e.dom&1 != 0 || e.dom>>32 != 0 ||
-			e.month&1 != 0 || e.month>>13 != 0 || e.dow>>8 != 0 {
-			t.Fatalf("Parse(%q) set a bit outside a field range: %+v", expr, e)
-		}
-		if e.minute == 0 || e.hour == 0 || e.dom == 0 || e.month == 0 || e.dow == 0 {
-			t.Fatalf("Parse(%q) accepted an empty field: %+v", expr, e)
-		}
+		checkMasks(t, expr, e)
 		anchor := time.Unix(anchorSec%(1<<40), 0).In(loc)
 		for _, flt := range []Filter{{}, {Weeks: weeks, Anchor: anchor}} {
-			if got, ok := e.Last(now, flt); ok && got.After(now) {
-				t.Fatalf("Last(%q, %+v) = %v, after now %v", expr, flt, got, now)
-			}
+			checkLast(t, expr, e, now, flt)
 		}
 	})
+}
+
+// checkMasks fails when e has a bit outside the range of its field, or an empty field.
+func checkMasks(t *testing.T, expr string, e Expr) {
+	t.Helper()
+	inRange := e.minute>>60 == 0 && e.hour>>24 == 0 && e.dom&1 == 0 && e.dom>>32 == 0 &&
+		e.month&1 == 0 && e.month>>13 == 0 && e.dow>>8 == 0
+	if !inRange {
+		t.Fatalf("Parse(%q) set a bit outside a field range: %+v", expr, e)
+	}
+	for _, field := range []uint64{e.minute, e.hour, e.dom, e.month, e.dow} {
+		if field == 0 {
+			t.Fatalf("Parse(%q) accepted an empty field: %+v", expr, e)
+		}
+	}
+}
+
+// checkLast fails when Last returns a slot after now.
+func checkLast(t *testing.T, expr string, e Expr, now time.Time, flt Filter) {
+	t.Helper()
+	if got, ok := e.Last(now, flt); ok && got.After(now) {
+		t.Fatalf("Last(%q, %+v) = %v, after now %v", expr, flt, got, now)
+	}
 }
