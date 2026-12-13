@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { type Role, roleClass } from './role'
 
@@ -10,5 +11,16 @@ describe('roleClass', () => {
 
   it('gives neutral the surface pair', () => {
     expect(roleClass('neutral')).toBe('bg-surface-container-high text-on-surface-variant')
+  })
+})
+
+// Tailwind generates CSS only for class names that stand whole in the scanned source. A class
+// built at runtime renders unstyled, and jsdom cannot see that, so the source is checked.
+describe('roleClass and the Tailwind scanner', () => {
+  const source = readFileSync('src/components/role.ts', 'utf8')
+  const roles: Role[] = ['act', 'think', 'done', 'wait', 'error', 'neutral']
+
+  it.each(roles)('writes every class of %s out in full in role.ts', (role) => {
+    for (const cls of roleClass(role).split(' ')) expect(source).toMatch(new RegExp(`['\\s]${cls}['\\s]`))
   })
 })

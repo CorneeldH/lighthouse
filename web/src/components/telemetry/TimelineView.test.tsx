@@ -51,8 +51,10 @@ describe('TimelineView', () => {
     expect(container.querySelector('polyline')?.getAttribute('class')).toContain('stroke-data-2')
     expect(container.querySelector('circle[data-questions]')?.getAttribute('class')).toContain('fill-data-2')
     expect(container.innerHTML).not.toMatch(/lh-|amber|sky-/)
-    expect(screen.getByText(/Bars/).textContent).toContain('Bars')
-    expect(screen.getByText(/Line/).textContent).toContain('Line')
+    const legend = screen.getByText(/Bars/).closest('p') as HTMLElement
+    expect(legend.textContent).toContain('Line')
+    expect(legend.querySelector('.bg-data-1')).not.toBeNull()
+    expect(legend.querySelector('.bg-data-2')).not.toBeNull()
   })
 
   it('draws a marker line with its text', async () => {
