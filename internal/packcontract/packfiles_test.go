@@ -2,6 +2,7 @@ package packcontract
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -298,26 +299,57 @@ func TestPackageShellIsCleanAtStyleSeverity(t *testing.T) {
 
 // docsRefRe finds a repo-relative docs/<file>.md path: in a target repo it points nowhere,
 // because pack/ ships no docs/ directory.
-var docsRefRe = regexp.MustCompile(`(^|[^A-Za-z0-9_./:-])(docs/[A-Za-z0-9_./-]+\.md)`)
+var docsRefRe = regexp.MustCompile(`(^|[^A-Za-z0-9_./:-]|\.{1,2}/)(docs/[A-Za-z0-9_./-]+\.md)`)
 
 // docsRefAllowlist holds a docs reference that is meant to point into the target repo's own
 // docs. Key `pack/<path>:<token>`, value the reason.
 var docsRefAllowlist = map[string]string{}
 
-// relativeDocsRefs returns every relative docs/<file>.md reference in a text file under pack/
+// docsRefsInFile returns the unresolved docs/<file>.md references of one file, as
+// `pack/<path>:<line>: <token>`.
+func docsRefsInFile(path, rel, text string) []string {
+	var hits []string
+	sc := bufio.NewScanner(strings.NewReader(text))
+	sc.Buffer(nil, len(text)+1)
+	for i := 0; sc.Scan(); i++ {
+		for _, m := range docsRefRe.FindAllStringSubmatch(sc.Text(), -1) {
+			token := m[2]
+			if docsRefResolves(path, rel, token) {
+				continue
+			}
+			hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, i+1, token))
+		}
+	}
+	return hits
+}
+
+// docsRefResolves reports whether the token exists in the pack or is allowlisted.
+func docsRefResolves(path, rel, token string) bool {
+	for _, base := range []string{filepath.Dir(path), packRoot} {
+		if _, err := os.Stat(filepath.Join(base, token)); err == nil {
+			return true
+		}
+	}
+	_, ok := docsRefAllowlist[rel+":"+token]
+	return ok
+}
+
+// relativeDocsRefs returns every relative docs/<file>.md reference in a text file under pack/ (every file without a NUL byte)
 // that resolves to nothing in the pack, as `pack/<path>:<line>: <token>`.
 func relativeDocsRefs(t *testing.T) []string {
 	t.Helper()
-	textExt := map[string]bool{".md": true, ".toml": true, ".sh": true, ".yml": true, ".yaml": true, "": true}
 	var hits []string
 	read := 0
 	err := filepath.WalkDir(packRoot, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !textExt[filepath.Ext(path)] {
+		if err != nil || d.IsDir() {
 			return err
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
+		}
+		if bytes.IndexByte(data, 0) >= 0 {
+			return nil
 		}
 		read++
 		rel, err := filepath.Rel(packRoot, path)
@@ -325,21 +357,7 @@ func relativeDocsRefs(t *testing.T) []string {
 			return err
 		}
 		rel = "pack/" + filepath.ToSlash(rel)
-		for i, line := range strings.Split(string(data), "\n") {
-			for _, m := range docsRefRe.FindAllStringSubmatch(line, -1) {
-				token := m[2]
-				if _, err := os.Stat(filepath.Join(filepath.Dir(path), token)); err == nil {
-					continue
-				}
-				if _, err := os.Stat(filepath.Join(packRoot, token)); err == nil {
-					continue
-				}
-				if _, ok := docsRefAllowlist[rel+":"+token]; ok {
-					continue
-				}
-				hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, i+1, token))
-			}
-		}
+		hits = append(hits, docsRefsInFile(path, rel, string(data))...)
 		return nil
 	})
 	if err != nil {
