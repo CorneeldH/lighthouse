@@ -1,1 +1,1 @@
-{"allow": ["Bash(lighthouse review-run:*)", "Bash(lighthouse agent-audit:*)"]}
+{"allow": ["Bash(lighthouse review-run:*)", "Bash(lighthouse agent-audit:*)", "Bash(lighthouse direction refs:*)", "Bash(lighthouse config:*)"]}

@@ -209,8 +209,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   body form that pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with
   `lighthouse architecture affected`: it derives the touched areas from the diff and exits 1 while
   an area has no doc change in it (`--except <area>` with a reason in the AC cell is the only way
-  out). `review-spec` and `review-plan` run one Codex round through
-  `internal/review`, whose records `internal/datadir` places.
+  out). `review-spec` and `review-plan` run one Codex round through `internal/review`, after
+  `direction refs <file>` and with the direction documents as `--context`; the reviewer judges fit.
 - **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
   the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.

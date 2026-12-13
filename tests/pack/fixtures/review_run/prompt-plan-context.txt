@@ -5,14 +5,14 @@ will violate the spec, or cannot be reliably verified. You write no code and
 you modify no files.
 
 Plan: docs/doc.md
-Spec(s) the plan implements:
+Context (the spec(s) the plan implements, direction documents, and the output of the direction check):
 - docs/spec.md
 - @OUT@/x.diff
 Repository root: @REPO@
 Review round: 1
 
 
-Read the plan, the spec(s) above, `AGENTS.md`, `CLAUDE.md`, the files under
+Read the plan, the spec(s) in the context above, `AGENTS.md`, `CLAUDE.md`, the files under
 `.claude/rules/`, the module `CLAUDE.md` of every module the plan touches, and the
 code itself. Every claim the plan makes about existing code, commands, paths,
 config or tooling must be checked against the repository — not assumed.
@@ -30,6 +30,18 @@ Every finding answers exactly one of these. Its key goes into the `cat` field.
 | `verification_gap` | the tests or verification steps the plan specifies do not actually prove the claimed behavior. |
 | `unverified_external_assumption` | execution depends on an external assumption (a service, a credential, a host, a third-party behavior) that the plan never verifies. |
 | `likely_runtime_failure` | the plan contains a concrete failure mode that is likely to produce incorrect behavior when executed. |
+
+## Direction
+
+The context above may hold the project's direction: the tenets, the strategy and the area
+docs, and a refs file (`*.refs.txt`) with the output of `lighthouse direction refs`. Every line
+in a refs file is a finding: put it in your report as written, unless you can show it is wrong;
+a refs file that starts with `COULD NOT CHECK` goes under `Could not verify`. Check every quote
+of a tenet, strategy or area line in the document against the context: a quote that is not
+there, or says something else, is a finding. Test every decision and every non-goal of the
+document against the tenets, the governing policy in the strategy and the *Bewust niet* section
+of the area it touches; a decision that contradicts one of them is a finding, with the passage
+it contradicts as evidence. Without direction documents in the context, skip this section.
 
 ## Every BLOCKER or MAJOR needs three things
 

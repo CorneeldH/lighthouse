@@ -71,7 +71,8 @@ website, installed with an agent and one guide, that updates itself. The binary'
 thin cobra command that reads flags and configuration and calls the package of its area. Releases
 are automatic, with binaries per platform and SHA-256 checksums, and come only from a commit on
 which the macOS tests were green. The area also owns `lighthouse direction check`, the shape
-check of the direction documents of a repo, and the CLA gate on contributions.
+check of the direction documents of a repo, `lighthouse direction refs <file>`, which checks the
+direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Main flows
 
@@ -104,7 +105,13 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   visitor's platform; `docs/site/download.js` opens that block and fills the release label from
   the GitHub API.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
-  label, with headings from `.lighthouse/headings.toml` in any language variant.
+  label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs` in
+  the same package reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` (or
+  `<area>/N<n>`) and `uitgangspunt <letter>` against those documents: an unknown ID, or a lapsed
+  tenet, is a finding; a direction path that is not set skips that kind of reference with a line
+  saying so. It checks that the ID exists, not whether the work fits it: that judgement is the
+  reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
+  files; `review-spec` and `review-plan` run it.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 
