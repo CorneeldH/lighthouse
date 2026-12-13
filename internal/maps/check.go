@@ -2,6 +2,7 @@ package maps
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -63,16 +64,9 @@ func (c *checker) add(id, text string) {
 // Check verifies every catalog of repo against the code under root. A problem is a line in
 // the result; an error means the check itself could not run (COULD NOT CHECK).
 func Check(root string, repo repoconfig.Repo) (Result, error) {
-	var all []problem
-	for _, m := range repo.Maps {
-		if m.Role != roleCatalog {
-			continue
-		}
-		c := &checker{root: root, repo: repo, file: m.File}
-		if err := c.catalog(m); err != nil {
-			return Result{}, err
-		}
-		all = append(all, c.probs...)
+	all, err := checkMaps(root, repo)
+	if err != nil {
+		return Result{}, err
 	}
 	slices.SortFunc(all, compareProblems)
 	lines := make([]string, len(all))
@@ -80,6 +74,35 @@ func Check(root string, repo repoconfig.Repo) (Result, error) {
 		lines[i] = fmt.Sprintf("%s: %s: %s", p.file, p.id, p.text)
 	}
 	return Result{Problems: lines}, nil
+}
+
+// checkMaps checks the catalogs, then every view against them.
+func checkMaps(root string, repo repoconfig.Repo) ([]problem, error) {
+	var all []problem
+	known := refPaths{}
+	for _, m := range repo.Maps {
+		if m.Role != roleCatalog {
+			continue
+		}
+		c := &checker{root: root, repo: repo, file: m.File}
+		es, err := c.catalog(m)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(known, c.catalogRefs(es))
+		all = append(all, c.probs...)
+	}
+	for _, m := range repo.Maps {
+		if m.Role != roleView {
+			continue
+		}
+		c := &checker{root: root, repo: repo, file: m.File}
+		if err := c.view(m, known); err != nil {
+			return nil, err
+		}
+		all = append(all, c.probs...)
+	}
+	return all, nil
 }
 
 func compareProblems(a, b problem) int {
@@ -92,23 +115,23 @@ func compareProblems(a, b problem) int {
 	return strings.Compare(a.text, b.text)
 }
 
-func (c *checker) catalog(m repoconfig.Map) error {
+func (c *checker) catalog(m repoconfig.Map) ([]entry, error) {
 	doc, err := Load(c.root, m.File)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	items, err := Select(doc, m.Items)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	es := entriesOf(items)
 	c.shape(es)
 	c.refs(es)
 	c.text(es, m.Text)
 	if err := c.derived(es, m.Derive); err != nil {
-		return err
+		return nil, err
 	}
-	return c.cover(es, m.Cover)
+	return es, c.cover(es, m.Cover)
 }
 
 func strField(it Item, name string) string {
