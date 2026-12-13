@@ -179,6 +179,9 @@ that pin files of the repo against each other, and the architecture docs you are
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A work file is told from a tracked file by `git check-ignore`, not by its folder,
   `internal/review/record_test.go:TestStartIgnoredDocNeedsNoCommit`.
+- The docs path `docs/install.md` in `internal/initcmd/workflows.go` is a printed pointer, not a
+  file the code reads, so the source check lets it through,
+  `ci/domains/sources_test.go` (the `exemptions` list).
 - The installed copy of the pack equals what `init --upgrade` writes; a CI step in
   `.github/workflows/ci.yml` checks it, not a test (no test yet).
 

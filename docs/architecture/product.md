@@ -164,6 +164,9 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   exists in `init`, and the failure messages and `No changes.` are the ones `init` prints,
   `internal/repopins/docs_test.go:TestAgentGuideInitFlagsExist` and
   `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
+- `docs/install.md` has a section for each opt-in (roborev, the unblock lane, the board), and the
+  "not installed" message of `init` names the unblock section, so its heading is held,
+  `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with

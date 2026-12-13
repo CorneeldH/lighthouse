@@ -132,6 +132,8 @@ var exemptions = []exemption{
 	{exact: []string{"internal/review/record_test.go"}, strip: []string{"docs/"}},
 	// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
 	{exact: []string{"internal/cli/tick_versions.go"}, strip: []string{"docs/"}},
+	// docs/install.md is a pointer printed in the "not installed" message, never read from this repo.
+	{exact: []string{"internal/initcmd/workflows.go", "internal/initcmd/initcmd_test.go"}, strip: []string{"docs/install.md"}},
 	// docs/architecture and docs/developer/areas are fixture paths and doc paths inside test strings
 	// of the tests. The production code does read this repo: it lists tracked files with git ls-files
 	// and checks the tests/ and docs/ paths that the architecture docs name. CI runs
