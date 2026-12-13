@@ -241,9 +241,6 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   legacy key, `internal/protocol/artefact_extra_order_test.go:TestParseArtefactMetaKeepsExtraOrder`.
 - The forge clients keep one contract, GitHub and GitLab alike,
   `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`.
-- A forge read (GET) that gets a 502, 503 or 504 is retried once after a backoff, a write never,
-  `internal/forge/github_test.go:TestReadRetriesTransient5xxOnce` and
-  `internal/forge/github_test.go:TestWriteIsNotRetried`.
 - Only a comment of an author that `dispatch.Trust` accepts counts in a spec or plan chain, in
   `fetch`, the dispatcher and the pusher alike,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
