@@ -74,6 +74,13 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Writing, third path.** `POST /api/brake/seen` writes to `lighthouse.db` too: it marks a brake
   fault (a brake closed by a missing measurement, `internal/brakefaults`) as seen.
   `GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup.
+- **Design system.** The look of the SPA has one source of values and one rulebook. The tokens
+  live in [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css); the rules
+  UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
+  [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work
+  under `web/src` and points to both. Enforcement is by vitest (tokens, contrast, the docs
+  themselves) and by the local ESLint plugin rule `ui/no-loose-style`, which is set to warn until
+  the follow-up PR turns it into an error.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 
