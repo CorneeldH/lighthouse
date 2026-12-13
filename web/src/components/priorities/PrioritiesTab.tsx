@@ -1,5 +1,6 @@
 import { ListOrdered } from 'lucide-react'
 import { type JSX, useMemo, useState } from 'react'
+import { EmptyState } from '@/components/EmptyState'
 import { Panel } from '@/components/Panel'
 import { useMilestoneRanks, usePriorities } from '@/lib/queries'
 import {
@@ -137,7 +138,7 @@ export function PrioritiesTab(): JSX.Element {
   return (
     <div className="w-full">
       <Panel id="priorities" title="Priorities" icon={ListOrdered} tone="navy" error={error} loading={isPending && !error}>
-        {empty && <p>No repos configured.</p>}
+        {empty && <EmptyState what="No repos configured." next="Add repos under [dispatch] in host.toml, then reload the page." />}
         {data !== undefined && !empty && (
           <>
             <Toolbar
@@ -161,7 +162,7 @@ export function PrioritiesTab(): JSX.Element {
                 {ranks.error}
               </p>
             )}
-            {selected.size === 0 ? <p>No repo selected.</p> : <View {...props} />}
+            {selected.size === 0 ? <EmptyState what="No repo selected." next="Pick a repo in the toolbar to see its issues." /> : <View {...props} />}
           </>
         )}
       </Panel>

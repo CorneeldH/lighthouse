@@ -229,7 +229,7 @@ describe('CleanupList', () => {
     stubFetch(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<CleanupList />)
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Cleanup list unavailable: db closed')
+    expect(alert.textContent).toBe('Cleanup list unavailable: db closed — reload the page to retry')
     expect(alert.textContent).not.toContain('Forge unreachable')
   })
 })
@@ -407,8 +407,8 @@ describe('RunningBlock', () => {
     )
     expect(await within(screen.getByRole('region', { name: 'Running runs' })).findByRole('alert')).toBeTruthy()
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
-      'Runs unavailable: db closed',
-      'Runs unavailable',
+      'Runs unavailable: db closed — reload the page to retry',
+      'Runs unavailable — reload the page to retry',
     ])
   })
 })
@@ -660,6 +660,6 @@ describe('ScheduledFailures', () => {
     stubFetch(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<ScheduledFailures />)
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Failed scheduled runs unavailable: db closed')
+    expect(alert.textContent).toBe('Failed scheduled runs unavailable: db closed — reload the page to retry')
   })
 })

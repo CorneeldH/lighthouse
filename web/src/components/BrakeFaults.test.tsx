@@ -146,6 +146,6 @@ describe('BrakeFaults', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ detail: 'db closed' }, 500)))
     renderWithClient(<BrakeFaults />)
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Brake faults unavailable: db closed')
+    expect(alert.textContent).toBe('Brake faults unavailable: db closed — reload the page to retry')
   })
 })

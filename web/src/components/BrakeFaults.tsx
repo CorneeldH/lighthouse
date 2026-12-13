@@ -1,6 +1,6 @@
 import { CircleExclamationPoint } from 'lucide-react'
 import type { JSX } from 'react'
-import { ApiError, type BrakeFault } from '@/lib/api'
+import { ApiError, RELOAD, SERVER_DOWN, type BrakeFault } from '@/lib/api'
 import { formatDuration } from '@/lib/duration'
 import { useNow } from '@/lib/now'
 import { useBrakeFaults, useMarkBrakeFaultSeen } from '@/lib/queries'
@@ -8,9 +8,9 @@ import { Panel } from './Panel'
 
 function faultsErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Brake faults unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Brake faults unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Server unreachable'
+  return SERVER_DOWN
 }
 
 function markErrorText(err: unknown): string {

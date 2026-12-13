@@ -1,15 +1,15 @@
 import { CircleExclamationPoint } from 'lucide-react'
 import type { JSX } from 'react'
-import { ApiError } from '@/lib/api'
+import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
 import { useMarkScheduledSeen, useScheduledFailures } from '@/lib/queries'
 import { Panel } from './Panel'
 import { RunSubject } from './RunSubject'
 
 function failuresErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Failed scheduled runs unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Failed scheduled runs unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Server unreachable'
+  return SERVER_DOWN
 }
 
 function markErrorText(err: unknown): string {
