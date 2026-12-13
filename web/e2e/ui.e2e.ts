@@ -255,6 +255,7 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
     [28, 'ready'],
     [29, 'ready'],
     [31, 'active'],
+    [23, 'done'],
   ]
   for (const [nr, state] of expected) {
     const card = page.locator(`[data-testid="status-card"][data-number="${nr}"] [data-state]`)
