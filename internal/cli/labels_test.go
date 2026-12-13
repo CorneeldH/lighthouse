@@ -69,15 +69,14 @@ func newLabelsFake() *labelsFake {
 }
 
 // labelsHarness is a repo directory with an old-style lighthouse.toml, a pause flag and a
-// runtime directory; runs and haveDB can be changed before run.
+// runtime directory; runs can be changed before run.
 type labelsHarness struct {
-	t      *testing.T
-	dir    string
-	toml   string
-	fake   *labelsFake
-	runs   []dispatch.RunView
-	haveDB bool
-	env    map[string]string
+	t    *testing.T
+	dir  string
+	toml string
+	fake *labelsFake
+	runs []dispatch.RunView
+	env  map[string]string
 }
 
 const oldTaxonomy = "| As | Label | Kleur |\n|---|---|---|\n| denken | `3-needs-mind` | `FBCA04` |\n| doen | `3-needs-hands` | `FBCA04` |\n"
@@ -85,7 +84,7 @@ const oldTaxonomy = "| As | Label | Kleur |\n|---|---|---|\n| denken | `3-needs-
 func newLabelsHarness(t *testing.T, paused bool) *labelsHarness {
 	t.Helper()
 	dir := t.TempDir()
-	h := &labelsHarness{t: t, dir: dir, toml: filepath.Join(dir, "lighthouse.toml"), fake: newLabelsFake(), haveDB: true,
+	h := &labelsHarness{t: t, dir: dir, toml: filepath.Join(dir, "lighthouse.toml"), fake: newLabelsFake(),
 		env: map[string]string{"XDG_RUNTIME_DIR": t.TempDir(), "LIGHTHOUSE_CONTROLLER_STATE": t.TempDir()}}
 	h.writeToml("[forge]\nrepo = \"Owner/repo\"\n\n[paths]\nlabels = \"labels.md\"\n\n[labels]\nblocked_issue = \"3-blocked-issue\"\nneeds_mind = \"3-needs-mind\"\nneeds_hands = \"3-needs-hands\"\n")
 	if err := os.WriteFile(filepath.Join(dir, "labels.md"), []byte(oldTaxonomy), 0o600); err != nil {
@@ -131,7 +130,7 @@ func (h *labelsHarness) run(stdin string, args ...string) (int, string) {
 		TomlPath: func() (string, error) { return h.toml, nil },
 		Open:     func(context.Context, repoconfig.Repo) (forge.Forge, error) { return h.fake, nil },
 		Runs: func(context.Context, string) ([]dispatch.RunView, bool, error) {
-			return h.runs, h.haveDB, nil
+			return h.runs, true, nil
 		},
 	}
 	cmd := newLabelsCommandWith(env)

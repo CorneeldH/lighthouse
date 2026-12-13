@@ -33,7 +33,7 @@ type labelsEnv struct {
 	// Open opens the forge of repo.
 	Open func(ctx context.Context, repo repoconfig.Repo) (forge.Forge, error)
 	// Runs returns the runs of repo and whether a runs database exists; without one there is
-	// nothing to read and step 3 refuses.
+	// nothing to read, so no run is open.
 	Runs func(ctx context.Context, repo string) (runs []dispatch.RunView, haveDB bool, err error)
 }
 
