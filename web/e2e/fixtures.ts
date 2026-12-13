@@ -9,7 +9,7 @@ import { FAKE_TOKEN, startFakeGitHub, type FakeGitHub, type Scenario } from './f
 
 export { expect } from '@playwright/test'
 
-// Issues of the Priorities tab: milestones, a closed issue in one, blockers and a title no layout can break.
+// Issues of the Priorities tab: milestones, a closed issue in one, blockers, a title no layout can break and an issue per state.
 const LONG_TITLE = 'Unbreakable'.padEnd(120, 'x')
 export const PLANNED: Extract<Scenario, { issues: unknown }> = {
   issues: [
@@ -17,6 +17,11 @@ export const PLANNED: Extract<Scenario, { issues: unknown }> = {
     { number: 22, title: LONG_TITLE, comments: [], milestone: 1, blockedBy: [21] },
     { number: 23, title: 'Already shipped', comments: [], milestone: 1, closed: true },
     { number: 24, title: 'No milestone yet', comments: [] },
+    { number: 25, title: 'Needs a session', comments: [], milestone: 1, labels: ['needs-session'] },
+    { number: 26, title: LONG_TITLE, comments: [], milestone: 1, labels: ['needs-action'] },
+    { number: 27, title: 'Session and external block', comments: [], milestone: 1, labels: ['needs-session', 'blocked-external'] },
+    // The number of the open run seedController gives test/repo: a live run makes the issue active.
+    { number: 31, title: 'Has a live run', comments: [], milestone: 1 },
   ],
   milestones: [{ number: 1, title: 'First milestone', description: '' }],
 }

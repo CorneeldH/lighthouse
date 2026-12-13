@@ -240,6 +240,26 @@ for (const tab of Object.keys(TAB_HASH) as TabName[]) {
   })
 }
 
+// Every issue state of Priorities, scoped to the status card of each seeded issue (the legend always lists every state).
+test('priorities: shows every issue state', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(`${url}/#priorities`)
+  await page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: /^Status/ }).click()
+  const expected: Array<[number, string]> = [
+    [21, 'ready'],
+    [24, 'ready'],
+    [25, 'needs_session'],
+    [26, 'needs_action'],
+    [27, 'needs_session'],
+    [31, 'active'],
+  ]
+  for (const [nr, state] of expected) {
+    const card = page.locator(`[data-testid="status-card"][data-number="${nr}"] [data-state]`)
+    await expect(card, `issue ${nr}`).toHaveAttribute('data-state', state)
+  }
+})
+
 test('every tab shows its content: an error message fails the gate', async ({ page, github, lighthouse }) => {
   github.set({ status: 500 })
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
