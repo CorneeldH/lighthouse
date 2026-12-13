@@ -670,6 +670,30 @@ describe('statusBoard', () => {
     expect(nums(b, 'needs_mind')).toEqual([5])
   })
 
+  it('needs_hands column: open question sorts before label-only', () => {
+    const rs = [
+      repo(R, [
+        iss(1, [], { labels: ['needs_hands'] }),
+        iss(2, [], { open_question: true, question_need: 'hands' }),
+      ]),
+    ]
+    const b = statusBoard(rs, buildGraph(rs, []), null)
+    expect(nums(b, 'needs_hands')).toEqual([2, 1])
+  })
+
+  it('needs_mind column has no tier: an equal weight sorts on number', () => {
+    const rs = [
+      repo(R, [
+        iss(1, [], { labels: ['needs_mind'] }),
+        iss(2, [], { labels: ['needs_mind'], open_question: true, question_need: 'mind' }),
+        iss(3, [], { labels: ['needs_mind'] }),
+      ]),
+    ]
+    const b = statusBoard(rs, buildGraph(rs, []), null)
+    expect(nums(b, 'needs_mind')).toEqual([1, 3])
+    expect(nums(b, 'needs_hands')).toEqual([2])
+  })
+
   it('puts no-milestone and closed-milestone issues under backlog with milestone null', () => {
     const { rs, g } = setup()
     const b = statusBoard(rs, g, new Set([MILESTONE_FILTER_BACKLOG]))
