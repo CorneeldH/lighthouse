@@ -157,6 +157,9 @@ func entriesOf(items []Item) []entry {
 func (c *checker) shape(es []entry) {
 	seen := map[string]bool{}
 	for _, e := range es {
+		if strField(e.item, fieldID) == "" {
+			c.add(e.id, "missing id")
+		}
 		if seen[e.id] {
 			c.add(e.id, "duplicate id")
 		}

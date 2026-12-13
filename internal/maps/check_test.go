@@ -163,3 +163,9 @@ func TestCheckPlannedNumericIssue(t *testing.T) {
 		t.Errorf("planned item with a numeric issue has problems: %q", got)
 	}
 }
+
+func TestCheckMissingID(t *testing.T) {
+	noID := strings.Replace(alphaItem, `"id":"skill:alpha",`, "", 1)
+	got := checkItems(t, betaItem, noID)
+	wantProblem(t, got, "catalog.json: (item 1): missing id")
+}
