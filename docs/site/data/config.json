@@ -505,6 +505,7 @@
                 "pack/core/skills/write-issue",
                 "internal/architecture/repo.go",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
               ]
@@ -521,6 +522,7 @@
                 "pack/core/skills/write-issue",
                 "internal/repoconfig/repoconfig.go",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
               ]
@@ -646,6 +648,7 @@
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/write-issue",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
               ]
