@@ -20,7 +20,7 @@ commit, PR bodies with evidence and, with `codex`, adversarial reviews.
 | `gh` | core, python | reading and writing issues and PRs in the skills that do not yet use `lighthouse forge` | Those skills cannot reach GitHub. `pr-create-gate` passes without counting the acceptance criteria, and says so. The chain skills `start-issue`, `route-issue`, `write-issue` and `write-pr` go through `lighthouse forge` and need `gh` only for the fallback `gh auth token`. |
 | `superpowers` (Claude Code plugin) | core, expo | the steps the skills hand off: worktrees, brainstorming, plans, debugging | The skills cannot hand off; `/lighthouse-start-issue` loses its worktree, spec and plan steps. |
 | `codex` (optional) | core | adversarial reviews by another model family; `lighthouse usage codex` | `/lighthouse-review-spec` and `/lighthouse-review-plan` stop with `CODEX_MISSING`. |
-| `roborev` (optional) | core | the automatic review of a PR, which `/lighthouse-write-pr` reads | Without it, the PR gets no roborev review comment. |
+| `roborev` (optional) | core | the local review `/lighthouse-write-pr` runs itself when `[review] roborev = "local"` ([Opt-in: roborev](install.md#opt-in-roborev)) | Optional. Without it the review is skipped (`geen roborev of codex op PATH`) and the PR body says so; nothing else breaks. |
 | `uv` | python | `ruff-format-check`, `ty-gate`, `python-imports-gate` (deptry), the test gate `uv run pytest -q` | `ty-gate` and `python-imports-gate` report `COULD NOT CHECK`; `ruff-format-check` falls back to `ruff` on the `PATH`, else blocks with `COULD NOT CHECK`. The test gate `uv run pytest -q` cannot start: `commit-test-gate` reports `COULD NOT CHECK` and blocks the commit. |
 | `go` | go | `go-lint-gate`, `go-imports-gate` (`go mod tidy -diff`) | `go-lint-gate` and `go-imports-gate` report `COULD NOT CHECK` at Stop; nothing was checked. |
 | `gofmt` | go | `gofmt-check` after every edit | `gofmt-check` blocks with `COULD NOT CHECK`. |
@@ -329,6 +329,7 @@ command = "<your test command>"
 `[forge.board]` is not in the example. When you add it, it needs `project_number`, `project_id`,
 `status_field_id`, and `status_options` with an option ID for each of `To do`, `In progress`
 and `Done`. `On hold` is no longer needed: parking is `To do` plus the `blocked_issue` label.
+See [Opt-in: the board](install.md#opt-in-the-board) for how to look up the IDs.
 
 ### Where the worktrees live
 
@@ -389,4 +390,3 @@ What happens within one turn, which skill joins in and which hook steps in, is o
 
 The hooks run only in Claude Code. In Codex and OpenCode the skills and `AGENTS.md` are there,
 but no hook is: check the branch yourself before a commit, and run your `[test_gate] command`.
-See [Opt-in: the board](install.md#opt-in-the-board) for how to look up the IDs.
