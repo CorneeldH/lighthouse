@@ -28,7 +28,7 @@ const REGIONS = {
   controller: ['Usage', 'Running runs', 'Open questions', 'Returned'],
   telemetry: ['Components', 'Timeline', 'Trajectories', 'Coverage'],
 }
-if (!(tab in REGIONS)) {
+if (!Object.hasOwn(REGIONS, tab)) {
   console.error(`unknown tab ${tab}: want controller, priorities or telemetry`)
   process.exit(2)
 }

@@ -117,7 +117,8 @@ test('design: the detectors catch injected faults', async ({ page, github, light
     touch: await clickTargets(page, true),
   }
   const LONG = 'Injected'.padEnd(200, 'x')
-  await page.evaluate((long) => {
+  const WORDS = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ')
+  await page.evaluate(([long, words]) => {
     const host = document.createElement('section')
     host.setAttribute('aria-label', 'Injected')
     host.innerHTML = `
@@ -125,20 +126,31 @@ test('design: the detectors catch injected faults', async ({ page, github, light
       <div data-testid="ellipsis" style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${long}</div>
       <div data-testid="ellipsis-titled" title="${long}" style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${long}</div>
       <div data-testid="runs-out" style="width:100px">${long}</div>
+      <div data-testid="runs-out-inside" style="width:60px">Unbreakable${'x'.repeat(30)}</div>
+      <div data-testid="clip-y" style="width:300px;height:1em;overflow:hidden">line one<br>line two<br>line three</div>
+      <div data-testid="clamp" style="width:100px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">${words}</div>
+      <div data-testid="clamp-titled" title="${words}" style="width:100px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">${words}</div>
       <p data-testid="faint" style="color:#999;background:#aaa">faint text</p>
       <button data-testid="tiny" style="width:12px;height:12px;padding:0">x</button>
       <button data-testid="mouse-only" style="width:30px;height:30px;padding:0">y</button>`
     document.querySelector('main')!.prepend(host)
-  }, LONG)
+  }, [LONG, WORDS])
   const added = (now: Finding[], old: Finding[]) => now.filter((f) => !old.some((o) => o.selector === f.selector))
   const ids = (fs: Finding[]) => fs.map((f) => `${f.rule} ${/data-testid="([^"]+)"/.exec(f.selector)?.[1] ?? f.selector}`).sort()
+  // Rule, testid and message: each branch of the detector must fire for its own fault.
+  const withMessage = (fs: Finding[]) => fs.map((f) => `${ids([f])[0]}: ${f.message.replace(/\d+/g, 'N')}`).sort()
 
-  expect(ids(added(await detectOverflow(page), before.overflow))).toEqual([
-    'UI-20 clip',
-    'UI-20 ellipsis',
-    'UI-20 html',
-    'UI-20 runs-out',
-    'UI-20 tiny', // the 12px button also clips its own label
+  expect(withMessage(added(await detectOverflow(page), before.overflow))).toEqual([
+    'UI-20 clamp: text is truncated without its full text in title or accessible name',
+    'UI-20 clip-y: text is clipped without truncate or line-clamp', // one per line of the vertically clipped text
+    'UI-20 clip-y: text is clipped without truncate or line-clamp',
+    'UI-20 clip-y: text is clipped without truncate or line-clamp',
+    'UI-20 clip: text is clipped without truncate or line-clamp',
+    'UI-20 ellipsis: text is truncated without its full text in title or accessible name',
+    'UI-20 html: page scrolls sideways (N > N)',
+    'UI-20 runs-out-inside: text runs out of its element',
+    'UI-20 runs-out: text lies outside the viewport (right N > N)',
+    'UI-20 tiny: text runs out of its element', // the 12px button also clips its own label
   ])
   expect(ids(added(await contrastFindings(page), before.contrast))).toEqual(['UI-05 faint'])
   expect(ids(added(await clickTargets(page, false), before.mouse))).toEqual(['UI-13 tiny'])
