@@ -70,18 +70,18 @@ type Report struct {
 // Labels is [labels]: the label names, defaults filled by Load. The two prefixes have no
 // default and are "" when the repo has none.
 type Labels struct {
-	BlockedIssue, BlockedExternal, NeedsMind, NeedsHands string
-	LocationPrefix, AreaPrefix                           string
+	BlockedIssue, BlockedExternal, NeedsSession, NeedsAction string
+	LocationPrefix, AreaPrefix                               string
 }
 
 // Blocking returns the four blocked_* and needs_* label names, in that order.
 func (l Labels) Blocking() []string {
-	return []string{l.BlockedIssue, l.BlockedExternal, l.NeedsMind, l.NeedsHands}
+	return []string{l.BlockedIssue, l.BlockedExternal, l.NeedsSession, l.NeedsAction}
 }
 
 // NeedsName returns the first of the two needs_* label names that labels carries, "" when none.
 func (l Labels) NeedsName(labels []string) string {
-	for _, name := range []string{l.NeedsMind, l.NeedsHands} {
+	for _, name := range []string{l.NeedsSession, l.NeedsAction} {
 		if name != "" && slices.Contains(labels, name) {
 			return name
 		}
@@ -157,8 +157,8 @@ type rawFile struct {
 	Labels struct {
 		BlockedIssue    string `toml:"blocked_issue"`
 		BlockedExternal string `toml:"blocked_external"`
-		NeedsMind       string `toml:"needs_mind"`
-		NeedsHands      string `toml:"needs_hands"`
+		NeedsSession    string `toml:"needs_session"`
+		NeedsAction     string `toml:"needs_action"`
 		LocationPrefix  string `toml:"location_prefix"`
 		AreaPrefix      string `toml:"area_prefix"`
 	} `toml:"labels"`
@@ -185,8 +185,8 @@ func DefaultLabels() Labels {
 	return Labels{
 		BlockedIssue:    defaultString("labels.blocked_issue"),
 		BlockedExternal: defaultString("labels.blocked_external"),
-		NeedsMind:       defaultString("labels.needs_mind"),
-		NeedsHands:      defaultString("labels.needs_hands"),
+		NeedsSession:    defaultString("labels.needs_session"),
+		NeedsAction:     defaultString("labels.needs_action"),
 	}
 }
 
@@ -258,8 +258,8 @@ func LoadFile(path string) (Repo, error) {
 		Labels: Labels{
 			BlockedIssue:    cmp.Or(raw.Labels.BlockedIssue, defaultString("labels.blocked_issue")),
 			BlockedExternal: cmp.Or(raw.Labels.BlockedExternal, defaultString("labels.blocked_external")),
-			NeedsMind:       cmp.Or(raw.Labels.NeedsMind, defaultString("labels.needs_mind")),
-			NeedsHands:      cmp.Or(raw.Labels.NeedsHands, defaultString("labels.needs_hands")),
+			NeedsSession:    cmp.Or(raw.Labels.NeedsSession, defaultString("labels.needs_session")),
+			NeedsAction:     cmp.Or(raw.Labels.NeedsAction, defaultString("labels.needs_action")),
 			LocationPrefix:  raw.Labels.LocationPrefix,
 			AreaPrefix:      raw.Labels.AreaPrefix,
 		},

@@ -110,9 +110,9 @@ func TestRenderReturnedTranscript(t *testing.T) {
 
 func TestRenderInvestigatedParses(t *testing.T) {
 	for _, language := range []string{"nl", "en"} {
-		got := RenderInvestigated("needs_hands", "tests red", "run the build by hand", testSession, language)
+		got := RenderInvestigated("needs_action", "tests red", "run the build by hand", testSession, language)
 		h, ok := ParseHeader(got)
-		if !ok || h.Kind != KindInvestigated || h.Fields["label"] != "needs_hands" || h.Fields["cause"] != "tests red" || h.Session != testSession {
+		if !ok || h.Kind != KindInvestigated || h.Fields["label"] != "needs_action" || h.Fields["cause"] != "tests red" || h.Session != testSession {
 			t.Errorf("%s: ParseHeader = %+v (%v)", language, h, ok)
 		}
 		if !strings.Contains(got, "run the build by hand") {

@@ -11,7 +11,6 @@ import (
 	"slices"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
-	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -20,11 +19,11 @@ type State string
 
 // The states of an issue. Blocked is not a state: it is the flag Result.Blocked.
 const (
-	Done       State = "done"
-	NeedsMind  State = "needs_mind"
-	NeedsHands State = "needs_hands"
-	Active     State = "active"
-	Ready      State = "ready"
+	Done         State = "done"
+	NeedsSession State = "needs_session"
+	NeedsAction  State = "needs_action"
+	Active       State = "active"
+	Ready        State = "ready"
 )
 
 // Board statuses that make an issue active.
@@ -41,8 +40,8 @@ type Input struct {
 	Run          string   // "open", "parked" or "" (dispatch.RunView.State)
 	Blockers     []forge.Blocker
 	OpenQuestion bool // protocol.Classify(...).State == protocol.StateQuestion
-	// QuestionNeed is the kind of the open question, protocol.NeedMind or protocol.NeedHands;
-	// "" without an open question.
+	// QuestionNeed is the kind of the open question, protocol.NeedDecide or protocol.NeedDo;
+	// "" without an open question. Of does not read it.
 	QuestionNeed string
 }
 
@@ -55,15 +54,16 @@ type Result struct {
 // Of is the state of an issue: the first row that fits.
 //
 //  1. closed: done.
-//  2. the needs_mind label or an open question that is not a hands question: needs_mind.
-//  3. the needs_hands label without a blockade, or an open hands question (also with a
-//     blockade): needs_hands.
-//  4. an open or parked run, board Status Controller, or Status In progress without a blockade: active.
-//  5. else ready.
+//  2. an open question of any kind (also with a blockade): needs_action. Input.QuestionNeed
+//     plays no part.
+//  3. the needs_session label (also with a blockade): needs_session.
+//  4. the needs_action label without a blockade: needs_action.
+//  5. an open or parked run, board Status Controller, or Status In progress without a blockade: active.
+//  6. else ready.
 //
 // A blockade is a blocked_issue or blocked_external label or an open blocker. Blocked is true
-// for a blockade, except on a closed issue. A blockade does not change the state of needs_mind,
-// of an open hands question, of a run or of Controller; it only keeps the needs_hands label and
+// for a blockade, except on a closed issue. A blockade does not change the state of needs_session,
+// of an open question, of a run or of Controller; it only keeps the needs_action label and
 // In progress without a run from showing.
 func Of(in Input, l repoconfig.Labels) Result {
 	has := func(names ...string) bool {
@@ -79,14 +79,13 @@ func Of(in Input, l repoconfig.Labels) Result {
 	}
 	blocked := has(l.BlockedIssue, l.BlockedExternal) || len(OpenBlockers(in.Blockers)) > 0
 	live := in.Run == "open" || in.Run == "parked" || in.Status == statusController
-	handsQuestion := in.OpenQuestion && in.QuestionNeed == protocol.NeedHands
 	switch {
-	case has(l.NeedsMind) || (in.OpenQuestion && !handsQuestion):
-		return Result{State: NeedsMind, Blocked: blocked}
-	case handsQuestion:
-		return Result{State: NeedsHands, Blocked: blocked}
-	case has(l.NeedsHands) && !blocked:
-		return Result{State: NeedsHands}
+	case in.OpenQuestion:
+		return Result{State: NeedsAction, Blocked: blocked}
+	case has(l.NeedsSession):
+		return Result{State: NeedsSession, Blocked: blocked}
+	case has(l.NeedsAction) && !blocked:
+		return Result{State: NeedsAction}
 	case live || (in.Status == statusInProgress && !blocked):
 		return Result{State: Active, Blocked: blocked}
 	}
@@ -101,11 +100,11 @@ type Stop struct {
 
 // GateZero reports the gate 0 stop: a blocked_issue label (before blocked_external) stops with
 // that label; else open blockers stop. Blockers is OpenBlockers in both cases. An issue that
-// carries needs_mind does not stop, with or without a blocked label or an open blocker: it
+// carries needs_session does not stop, with or without a blocked label or an open blocker: it
 // routes on to the shaping gate.
 func GateZero(labels []string, blockers []forge.Blocker, l repoconfig.Labels) (Stop, bool) {
 	has := func(name string) bool { return name != "" && slices.Contains(labels, name) }
-	if has(l.NeedsMind) {
+	if has(l.NeedsSession) {
 		return Stop{}, false
 	}
 	s := Stop{Blockers: OpenBlockers(blockers)}

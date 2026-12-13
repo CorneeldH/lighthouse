@@ -40,8 +40,8 @@ mirror_exceptions = "m"
 [labels]
 blocked_issue = "bi"
 blocked_external = "be"
-needs_mind = "nm"
-needs_hands = "nh"
+needs_session = "nm"
+needs_action = "nh"
 location_prefix = "loc:"
 area_prefix = "area:"
 [test_gate]

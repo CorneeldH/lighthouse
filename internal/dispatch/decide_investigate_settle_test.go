@@ -29,12 +29,13 @@ func investigatedBody(label, session string) string {
 	return "🤖 Onderzocht\nlabel: " + label + "\ncause: x\nsession: " + session + "\n\nDoe y.\n\n<sub>session " + session + "</sub>"
 }
 
-// The label of an Onderzocht decides the label of the issue: needs_mind stays needs_mind, and a
-// value the protocol does not know is needs_hands, the label that asks a human to act. A label
+// The label of an Onderzocht decides the label of the issue: needs_session stays needs_session, and a
+// value the protocol does not know is needs_action, the label that asks a human to act. A label
 // read from the wrong field, or passed on unchecked, turns a case red.
 func TestInvestigateSettleInvestigatedLabel(t *testing.T) {
 	for _, c := range []struct{ field, want string }{
-		{"needs_mind", "needs_mind"}, {"needs_hands", "needs_hands"}, {"blocked_issue", "needs_hands"}, {"", "needs_hands"},
+		{"needs_session", "needs_session"}, {"needs_action", "needs_action"}, {"needs_session", "needs_session"}, {"needs_action", "needs_action"},
+		{"blocked_issue", "needs_action"}, {"", "needs_action"},
 	} {
 		in := loadInput(t, "investigate-settle-investigated")
 		item7(&in).Comments[3].Body = investigatedBody(c.field, investigationSession)
@@ -49,7 +50,7 @@ func TestInvestigateSettleInvestigatedLabel(t *testing.T) {
 // and the run that is Done without its own ends as no handoff.
 func TestInvestigateSettleInvestigatedOfOtherSession(t *testing.T) {
 	in := loadInput(t, "investigate-settle-investigated")
-	item7(&in).Comments[3].Body = investigatedBody("needs_hands", "33333333-2222-4333-8444-555555555555")
+	item7(&in).Comments[3].Body = investigatedBody("needs_action", "33333333-2222-4333-8444-555555555555")
 	want := []string{"return:reason_no_handoff:"}
 	if got := settleSummary(Decide(in)); !reflect.DeepEqual(got, want) {
 		t.Errorf("Decide = %q, want %q", got, want)
@@ -62,9 +63,9 @@ func TestInvestigateSettleInvestigatedWinsOverHandoff(t *testing.T) {
 	in := loadInput(t, "investigate-settle-handoff")
 	ho := item7(&in).Comments[3]
 	ho.ID, ho.CreatedAt = 66, "2026-10-31T11:10:00Z"
-	item7(&in).Comments[3].Body = investigatedBody("needs_mind", investigationSession)
+	item7(&in).Comments[3].Body = investigatedBody("needs_session", investigationSession)
 	item7(&in).Comments = append(item7(&in).Comments, ho)
-	want := []string{"finish_investigated::needs_mind"}
+	want := []string{"finish_investigated::needs_session"}
 	if got := settleSummary(Decide(in)); !reflect.DeepEqual(got, want) {
 		t.Errorf("Decide = %q, want %q", got, want)
 	}
@@ -125,12 +126,12 @@ func TestInvestigateSettleOneStartColumnUnknownIsWrote(t *testing.T) {
 }
 
 // The return of an investigation run never waits for an investigation of its own (§B4), and
-// takes needs_hands.
+// takes needs_action.
 func TestInvestigateSettleReturnDoesNotAwait(t *testing.T) {
 	for _, name := range []string{"investigate-settle-no-handoff", "investigate-settle-wrote-dirty"} {
 		for _, a := range Decide(loadInput(t, name)) {
-			if a.Kind == KindReturn && (a.AwaitInvestigation || ReturnLabelKey(a.Reason, a.Blocked) != "needs_hands") {
-				t.Errorf("%s: return %+v awaits or does not take needs_hands", name, a)
+			if a.Kind == KindReturn && (a.AwaitInvestigation || ReturnLabelKey(a.Reason, a.Blocked) != "needs_action") {
+				t.Errorf("%s: return %+v awaits or does not take needs_action", name, a)
 			}
 		}
 	}
@@ -145,9 +146,9 @@ func TestFinishInvestigatedOnlyOwnUnlabelled(t *testing.T) {
 		mut  func(*Input)
 		want []string
 	}{
-		{"own", func(*Input) {}, []string{"finish_investigated::needs_hands"}},
+		{"own", func(*Input) {}, []string{"finish_investigated::needs_action"}},
 		{"other author", func(in *Input) { item7(in).Comments[3].Author = "someone" }, []string{"idle::"}},
-		{"labelled", func(in *Input) { item7(in).Labels = []string{"needs_hands"} }, []string{"todo::"}},
+		{"labelled", func(in *Input) { item7(in).Labels = []string{"needs_action"} }, []string{"todo::"}},
 		{"blocked external", func(in *Input) { item7(in).Labels = []string{"blocked_external"} }, []string{}},
 		// settle decides an open run (here unmeasured); finishInvestigated adds nothing to it.
 		{"open run", func(in *Input) { row6(in).Open, row6(in).EndedAt = true, time.Time{} }, []string{"return:reason_investigate_wrote:"}},
@@ -170,14 +171,14 @@ func row6(in *Input) *runs.Row { return &in.Repos[0].History[1] }
 func TestApplyFinishInvestigatedLabelsThenCloses(t *testing.T) {
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
-	a := Action{Kind: KindFinishInvestigated, Repo: applyRepo, Issue: 7, RunID: id, Label: "needs_mind", End: true, Language: "nl"}
+	a := Action{Kind: KindFinishInvestigated, Repo: applyRepo, Issue: 7, RunID: id, Label: "needs_session", End: true, Language: "nl"}
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	if got, want := h.log.all(), append(slices.Clone(giveBackCalls), "Kill"); !reflect.DeepEqual(got, want) {
 		t.Errorf("calls = %q, want %q", got, want)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_mind")
+	wantGivenBack(t, h.poster(applyRepo), "needs_session")
 	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Returned {
 		t.Errorf("row = %+v, want closed as returned", rows[0])
 	}
@@ -187,7 +188,7 @@ func TestApplyFinishInvestigatedLabelFailsKeepsRunOpen(t *testing.T) {
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	h.poster(applyRepo).editErr = errors.New("label refused")
-	a := Action{Kind: KindFinishInvestigated, Repo: applyRepo, Issue: 7, RunID: id, Label: "needs_hands", End: true, Language: "nl"}
+	a := Action{Kind: KindFinishInvestigated, Repo: applyRepo, Issue: 7, RunID: id, Label: "needs_action", End: true, Language: "nl"}
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
 		t.Fatal("Apply = nil, want the label error")
 	}
@@ -199,12 +200,12 @@ func TestApplyFinishInvestigatedLabelFailsKeepsRunOpen(t *testing.T) {
 // Without a run, finish_investigated only labels and moves the issue to To do: it posts nothing.
 func TestApplyFinishInvestigatedWithoutRun(t *testing.T) {
 	h := newHarness(t)
-	a := Action{Kind: KindFinishInvestigated, Repo: applyRepo, Issue: 7, Label: "needs_hands", Language: "nl"}
+	a := Action{Kind: KindFinishInvestigated, Repo: applyRepo, Issue: 7, Label: "needs_action", Language: "nl"}
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	if got := h.log.all(); !reflect.DeepEqual(got, giveBackCalls) {
 		t.Errorf("calls = %q, want %q", got, giveBackCalls)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 }

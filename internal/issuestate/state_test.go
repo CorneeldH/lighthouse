@@ -13,7 +13,7 @@ import (
 // keyLabels names every blocking label after its key, so a case can list keys as names.
 var keyLabels = repoconfig.Labels{
 	BlockedIssue: "blocked_issue", BlockedExternal: "blocked_external",
-	NeedsMind: "needs_mind", NeedsHands: "needs_hands",
+	NeedsSession: "needs_session", NeedsAction: "needs_action",
 	LocationPrefix: "1-loc:", AreaPrefix: "2-area:",
 }
 
@@ -72,7 +72,7 @@ func TestOfIgnoresKeysTheRepoLacks(t *testing.T) {
 func TestGateZero(t *testing.T) {
 	l := repoconfig.Labels{
 		BlockedIssue: "3-blocked-issue", BlockedExternal: "3-blocked-external",
-		NeedsMind: "3-needs-mind", NeedsHands: "3-needs-hands",
+		NeedsSession: "3-needs-session", NeedsAction: "3-needs-action",
 	}
 	open5 := []forge.Blocker{{Issue: 5, State: "OPEN"}}
 	tests := []struct {
@@ -84,9 +84,9 @@ func TestGateZero(t *testing.T) {
 	}{
 		{"external label", []string{"3-blocked-external"}, nil, Stop{Label: "3-blocked-external"}, true},
 		{"open blocker no label", nil, open5, Stop{Blockers: []int{5}}, true},
-		{"open blocker with needs-mind", []string{"3-needs-mind"}, open5, Stop{}, false},
-		{"blocked-issue with needs-mind routes on", []string{"3-needs-mind", "3-blocked-issue"}, nil, Stop{}, false},
-		{"blocked-external with needs-mind routes on", []string{"3-needs-mind", "3-blocked-external"}, open5, Stop{}, false},
+		{"open blocker with needs-session", []string{"3-needs-session"}, open5, Stop{}, false},
+		{"blocked-issue with needs-session routes on", []string{"3-needs-session", "3-blocked-issue"}, nil, Stop{}, false},
+		{"blocked-external with needs-session routes on", []string{"3-needs-session", "3-blocked-external"}, open5, Stop{}, false},
 		{"open blocker with blocked-issue", []string{"3-blocked-issue"}, open5, Stop{Blockers: []int{5}, Label: "3-blocked-issue"}, true},
 		{"closed blockers only", nil, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Stop{}, false},
 		{"nothing", nil, nil, Stop{}, false},

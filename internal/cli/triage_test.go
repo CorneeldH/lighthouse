@@ -52,8 +52,8 @@ P1 = "q1"
 [labels]
 blocked_issue = "3-blocked-issue"
 blocked_external = "3-blocked-external"
-needs_mind = "3-needs-mind"
-needs_hands = "3-needs-hands"
+needs_session = "3-needs-session"
+needs_action = "3-needs-action"
 area_prefix = "2-area:"
 
 [controller]
@@ -421,7 +421,7 @@ func TestTriageDesignAndStops(t *testing.T) {
 	}
 	assertWrites(t, fx.srv,
 		`comment 8: <!-- lighthouse: {"kind":"triage","version":1,"gate":"4c"} -->`,
-		"labels 8: add [3-needs-mind]",
+		"labels 8: add [3-needs-session]",
 		`comment 9: <!-- lighthouse: {"kind":"triage","version":1,"gate":"1"} -->`,
 		`comment 10: <!-- lighthouse: {"kind":"triage","version":1,"gate":"4b"} -->`,
 		`comment 11: <!-- lighthouse: {"kind":"triage","version":1,"gate":"4b"} -->`)
@@ -1524,7 +1524,7 @@ func TestBoardReadyPerKind(t *testing.T) {
 }
 
 // Production change that turns it red: apply without issuestate.Apply on RowDesign writes no label.
-func TestTriageDesignSetsNeedsMind(t *testing.T) {
+func TestTriageDesignSetsNeedsSession(t *testing.T) {
 	fx := triageFixture(t, triageToml)
 	fx.issue(8, "2-area:cli")
 	fx.onBoard(8, "t1", nil)
@@ -1536,7 +1536,7 @@ func TestTriageDesignSetsNeedsMind(t *testing.T) {
 	}
 	assertWrites(t, fx.srv,
 		`comment 8: <!-- lighthouse: {"kind":"triage","version":1,"gate":"4c"} -->`,
-		"labels 8: add [3-needs-mind]")
+		"labels 8: add [3-needs-session]")
 }
 
 // Production change that turns it red: judgedRow without the labels check forwards the issue.
@@ -1554,7 +1554,7 @@ func TestTriageNeedsLabelNotForwarded(t *testing.T) {
 	} {
 		t.Run(gate.name, func(t *testing.T) {
 			fx := triageFixture(t, triageToml)
-			fx.issue(7, "2-area:cli", "3-needs-hands")
+			fx.issue(7, "2-area:cli", "3-needs-action")
 			fx.onBoard(7, "t1", nil)
 			fx.judge.answers[7] = answerWith(gate.ans(7), gate.nr, gate.sub, nil)
 
@@ -1562,8 +1562,8 @@ func TestTriageNeedsLabelNotForwarded(t *testing.T) {
 				t.Fatalf("triage = %v\n%s", err, errOut)
 			}
 			assertWrites(t, fx.srv, `comment 7: <!-- lighthouse: {"kind":"triage","version":1,"gate":"`+gate.marker+`"} -->`)
-			if b := bodies(fx.srv, 7); len(b) != 1 || !strings.Contains(b[0], "3-needs-hands") {
-				t.Errorf("comment = %q, want one naming 3-needs-hands", b)
+			if b := bodies(fx.srv, 7); len(b) != 1 || !strings.Contains(b[0], "3-needs-action") {
+				t.Errorf("comment = %q, want one naming 3-needs-action", b)
 			}
 		})
 	}

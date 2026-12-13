@@ -291,7 +291,7 @@ func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
 func (ap applier) applyFinishInvestigated(ctx context.Context, a Action) error {
 	// The label and To do first, then the run: a failed give-back leaves the run open and settle
 	// reads its 🤖 Investigated again; once the run is closed, finishInvestigated finishes it.
-	label := cmp.Or(a.Label, "needs_hands")
+	label := cmp.Or(a.Label, "needs_action")
 	if err := ap.giveBack(ctx, a, label); err != nil {
 		return err
 	}
@@ -429,7 +429,7 @@ func (ap applier) giveBack(ctx context.Context, a Action, key string) error {
 // names, and a command goes through Judge again.
 var restartKey = regexp.MustCompile(`^[a-z]+(?::[0-9A-Za-z_-]+)+$`)
 
-// postHandsQuestion posts the 🤖 Question with need: hands for a: the reason and its argument, one
+// postHandsQuestion posts the 🤖 Question with need: do for a: the reason and its argument, one
 // question (handsText) with the options "done" (recommended) and "give back", the session of a in
 // the footer or else its Restart key in the header. It touches no label and no board status.
 func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
@@ -444,7 +444,7 @@ func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
 	h := func(key string) string { return protocol.Heading(key, a.Language) }
 	meta := protocol.QuestionMeta{
 		Issue: a.Issue, Title: is.Title, IssueURL: is.URL, Session: a.SessionID,
-		Need: protocol.NeedHands, Reason: a.Reason, Restart: a.Restart,
+		Need: protocol.NeedDo, Reason: a.Reason, Restart: a.Restart,
 	}
 	fields := protocol.QuestionFields{
 		Where: fmt.Sprintf("%s#%d", a.Repo, a.Issue),

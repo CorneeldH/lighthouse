@@ -31,13 +31,13 @@ func TestInvestigateTemplateParses(t *testing.T) {
 	for _, language := range []string{"nl", "en"} {
 		text := InvestigateInstructions(language)
 		block := templateBlock(t, text, "<!-- template: investigated -->")
-		filled := strings.NewReplacer("<needs_hands|needs_mind>", "needs_hands", "<cause, one line>", "tests are red",
+		filled := strings.NewReplacer("<needs_action|needs_session>", "needs_action", "<cause, one line>", "tests are red",
 			"<session>", templateSession).Replace(block)
 		h, ok := protocol.ParseHeader(filled)
 		if !ok || h.Kind != protocol.KindInvestigated {
 			t.Fatalf("%s: header = %+v, ok %v; want an Investigated:\n%s", language, h, ok, filled)
 		}
-		if h.Fields["label"] != "needs_hands" || h.Fields["cause"] != "tests are red" || h.Session != templateSession {
+		if h.Fields["label"] != "needs_action" || h.Fields["cause"] != "tests are red" || h.Session != templateSession {
 			t.Errorf("%s: fields %v, session %q", language, h.Fields, h.Session)
 		}
 		if left := regexp.MustCompile(`<[a-z_| ,]+>`).FindString(strings.Split(filled, "\n\n")[0]); left != "" {
@@ -67,7 +67,7 @@ func TestInvestigateHandoffTemplateParses(t *testing.T) {
 func TestInvestigateInstructionsSayWhatToReadAndNotDo(t *testing.T) {
 	text := InvestigateInstructions("nl")
 	for _, want := range []string{".superpowers/sdd/", "git log origin/<branch>..HEAD", "git status", "lighthouse forge issue view",
-		"LIGHTHOUSE_CONTROLLER_RUN", "needs_hands", "needs_mind", "anchor: #<nr>", "Never run the test command"} {
+		"LIGHTHOUSE_CONTROLLER_RUN", "needs_action", "needs_session", "anchor: #<nr>", "Never run the test command"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("instructions lack %q", want)
 		}

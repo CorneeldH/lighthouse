@@ -80,7 +80,7 @@ const (
 	KindStart  Kind = "start"
 	KindResume Kind = "resume"
 	KindReturn Kind = "return"
-	// KindHandsQuestion posts a 🤖 Question with need: hands in place of a 🤖 Returned, for a reason
+	// KindHandsQuestion posts a 🤖 Question with need: do in place of a 🤖 Returned, for a reason
 	// that one human action cures (handsQuestion): the issue stays in Controller without a label. An
 	// action with RunID closes that run as a question; Stop ends its session first. SessionID is
 	// the session to resume after the answer, or "" with Restart, the trigger key of what begins
@@ -122,7 +122,7 @@ const (
 	// label ReturnLabelKey gives Reason, which decide read back from the Returned.
 	KindFinishReturn Kind = "finish_return"
 	// KindFinishInvestigated gives the issue to a human after its own 🤖 Investigated: the label
-	// Label (needs_hands or needs_mind) and the board status To do. With RunID it also closes that
+	// Label (needs_action or needs_session) and the board status To do. With RunID it also closes that
 	// investigation run as returned, after the label; without, it finishes an Investigated whose
 	// label or board write failed (finishInvestigated).
 	KindFinishInvestigated Kind = "finish_investigated"
@@ -219,7 +219,7 @@ type Action struct {
 	// apply posts it and closes the run, but sets no label and no board status. The investigation
 	// run the next tick starts (investigate) decides who gets the issue.
 	AwaitInvestigation bool `json:"await_investigation,omitempty"`
-	// Label is the blocking label key a finish_investigated sets: needs_hands or needs_mind.
+	// Label is the blocking label key a finish_investigated sets: needs_action or needs_session.
 	Label string `json:"label,omitempty"`
 }
 
@@ -325,15 +325,15 @@ func settleUnstartedFixPR(ps []planned, wanted map[issueKey]bool) []planned {
 
 // ReturnLabelKey is the blocking label key a 🤖 Returned with reason (a headings key) sets on
 // the issue it gives back: blocked_issue for the return of rule 13 while a blocker is active
-// (blocked), needs_mind for a handoff that wants a brainstorm or an interactive skill, and needs_hands for every other reason, a passing one included.
+// (blocked), needs_session for a handoff that wants a brainstorm or an interactive skill, and needs_action for every other reason, a passing one included.
 func ReturnLabelKey(reason string, blocked bool) string {
 	switch {
 	case blocked:
 		return "blocked_issue"
 	case reason == "reason_needs_brainstorm", reason == "reason_interactive":
-		return "needs_mind"
+		return "needs_session"
 	}
-	return "needs_hands"
+	return "needs_action"
 }
 
 // planned is an action with what orders it; band, weight and at count for a start or resume.
@@ -603,7 +603,7 @@ func hasOpenRun(history []runs.Row, issue int) bool {
 // heldByHuman reports whether labels hold a needs_* or the blocked_external label of l: a human
 // owns such an issue, so the tick neither unparks it nor reads it as parked.
 func heldByHuman(labels []string, l repoconfig.Labels) bool {
-	for _, name := range []string{l.NeedsMind, l.NeedsHands, l.BlockedExternal} {
+	for _, name := range []string{l.NeedsSession, l.NeedsAction, l.BlockedExternal} {
 		if name != "" && slices.Contains(labels, name) {
 			return true
 		}
@@ -1691,7 +1691,7 @@ func (c issueCtx) retry() (planned, bool) {
 // blocked_issue (a rule-13 Returned stuck on Controller; the label stays and the reason adds none), and retry
 // planned nothing before it in next: the first refused launch of a trigger keeps its Returned
 // without a label until retry starts the second attempt. The label comes from the reason the
-// Returned names (protocol.ReasonKey); an unreadable one gives needs_hands, and blocked_issue on the issue gives no human label.
+// Returned names (protocol.ReasonKey); an unreadable one gives needs_action, and blocked_issue on the issue gives no human label.
 func (c issueCtx) finishReturn() (planned, bool) {
 	last := lastProtocol(c.hs)
 	if last == nil || last.Header.Kind != protocol.KindReturned || last.Comment.Author != c.repo.Snapshot.TokenLogin {
@@ -2822,7 +2822,7 @@ func (c issueCtx) issueBranch() string {
 	return branch
 }
 
-// handsQuestion is a 🤖 Question with need: hands in place of a Returned, for an issue without an
+// handsQuestion is a 🤖 Question with need: do in place of a Returned, for an issue without an
 // open run: restart is the trigger key that begins again after the human's answer.
 func (c issueCtx) handsQuestion(reason, arg, restart string) planned {
 	a := c.base

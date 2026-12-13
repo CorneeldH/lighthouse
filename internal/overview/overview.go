@@ -27,8 +27,8 @@ type Question struct {
 	// AnswerURL is the URL of the question comment, where the answer goes; the issue URL
 	// when the comment has none.
 	AnswerURL string `json:"answer_url"`
-	// Need is who the question waits for: protocol.NeedMind (also when the header says
-	// nothing) or protocol.NeedHands.
+	// Need is how the human answers the question: protocol.NeedDecide (also when the header says
+	// nothing or an old mind) or protocol.NeedDo (also for an old hands).
 	Need string `json:"need"`
 }
 

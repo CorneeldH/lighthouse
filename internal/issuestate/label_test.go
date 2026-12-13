@@ -12,7 +12,7 @@ import (
 )
 
 var dashLabels = repoconfig.Labels{
-	NeedsMind: "needs-mind", BlockedIssue: "blocked-issue", BlockedExternal: "blocked-external", NeedsHands: "needs-hands",
+	NeedsSession: "needs-session", BlockedIssue: "blocked-issue", BlockedExternal: "blocked-external", NeedsAction: "needs-action",
 }
 
 func TestSetLabel(t *testing.T) {
@@ -22,15 +22,15 @@ func TestSetLabel(t *testing.T) {
 		want    string
 		edit    LabelEdit
 	}{
-		{"empty gets the label", nil, "needs_hands", LabelEdit{Add: []string{"needs_hands"}}},
-		{"needs_mind keeps needs_hands", []string{"needs_hands"}, "needs_mind", LabelEdit{Add: []string{"needs_mind"}}},
-		{"needs_hands keeps needs_mind", []string{"needs_mind"}, "needs_hands", LabelEdit{Add: []string{"needs_hands"}}},
-		{"same label is no edit", []string{"needs_hands"}, "needs_hands", LabelEdit{}},
+		{"empty gets the label", nil, "needs_action", LabelEdit{Add: []string{"needs_action"}}},
+		{"needs_session keeps needs_action", []string{"needs_action"}, "needs_session", LabelEdit{Add: []string{"needs_session"}}},
+		{"needs_action keeps needs_session", []string{"needs_session"}, "needs_action", LabelEdit{Add: []string{"needs_action"}}},
+		{"same label is no edit", []string{"needs_action"}, "needs_action", LabelEdit{}},
 		{"blocked_issue removes only blocked_external, keeps the rest",
-			[]string{"needs_hands", "2-area:x", "blocked_external"}, "blocked_issue",
+			[]string{"needs_action", "2-area:x", "blocked_external"}, "blocked_issue",
 			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"blocked_external"}}},
 		{"blocked_external loses to blocked_issue", []string{"blocked_issue"}, "blocked_external", LabelEdit{}},
-		{"blocked_external is added without blocked_issue", []string{"needs_mind"}, "blocked_external",
+		{"blocked_external is added without blocked_issue", []string{"needs_session"}, "blocked_external",
 			LabelEdit{Add: []string{"blocked_external"}}},
 	}
 	for _, tt := range tests {
@@ -49,8 +49,8 @@ func TestSetLabel(t *testing.T) {
 // Two keys may share one label name: the shared label is one label, never removed as its own loser.
 func TestSetLabelWithTwoKeysOnOneName(t *testing.T) {
 	l := keyLabels
-	l.NeedsMind, l.NeedsHands = "help", "help"
-	got, err := SetLabel([]string{"help"}, "needs_hands", l)
+	l.NeedsSession, l.NeedsAction = "help", "help"
+	got, err := SetLabel([]string{"help"}, "needs_action", l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,16 +60,16 @@ func TestSetLabelWithTwoKeysOnOneName(t *testing.T) {
 }
 
 func TestSetLabelRejectsAnUnknownKey(t *testing.T) {
-	if _, err := SetLabel(nil, "needs-hands", keyLabels); err == nil {
-		t.Error("SetLabel(needs-hands) gave no error")
+	if _, err := SetLabel(nil, "needs-action", keyLabels); err == nil {
+		t.Error("SetLabel(needs-action) gave no error")
 	}
 }
 
 func TestSetLabelRejectsAKeyWithoutName(t *testing.T) {
 	l := keyLabels
-	l.NeedsHands = ""
-	if _, err := SetLabel(nil, "needs_hands", l); err == nil {
-		t.Error("SetLabel(needs_hands) with an empty name gave no error")
+	l.NeedsAction = ""
+	if _, err := SetLabel(nil, "needs_action", l); err == nil {
+		t.Error("SetLabel(needs_action) with an empty name gave no error")
 	}
 }
 
@@ -139,8 +139,8 @@ func (f *fakeForge) SetStatus(_ context.Context, it forge.BoardItem, status stri
 }
 
 func TestApplyWithoutChangeSendsNoEdit(t *testing.T) {
-	f := &fakeForge{labels: []string{"needs_hands"}}
-	got, err := Apply(context.Background(), f, 7, "needs_hands", keyLabels)
+	f := &fakeForge{labels: []string{"needs_action"}}
+	got, err := Apply(context.Background(), f, 7, "needs_action", keyLabels)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,8 +165,8 @@ func TestApplySendsOneEditWithAddAndRemove(t *testing.T) {
 
 func TestApplyAnUnknownKeyCallsNoForge(t *testing.T) {
 	// A nil forge panics at any call: the key must stop Apply before the forge.
-	if _, err := Apply(context.Background(), nil, 7, "needs-hands", keyLabels); err == nil {
-		t.Error("Apply(needs-hands) gave no error")
+	if _, err := Apply(context.Background(), nil, 7, "needs-action", keyLabels); err == nil {
+		t.Error("Apply(needs-action) gave no error")
 	}
 }
 
@@ -193,18 +193,18 @@ func TestApplyAfterAHalfWriteFinishesTheEdit(t *testing.T) {
 	}
 }
 
-func TestSetLabelNeedsMindKeepsBlock(t *testing.T) {
-	got, err := SetLabel([]string{"blocked-issue"}, "needs_mind", dashLabels)
+func TestSetLabelNeedsSessionKeepsBlock(t *testing.T) {
+	got, err := SetLabel([]string{"blocked-issue"}, "needs_session", dashLabels)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (LabelEdit{Add: []string{"needs-mind"}}); !reflect.DeepEqual(got, want) {
+	if want := (LabelEdit{Add: []string{"needs-session"}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("SetLabel = %#v, want %#v", got, want)
 	}
 }
 
 func TestSetLabelBlockedIssueKeepsHumanLabels(t *testing.T) {
-	got, err := SetLabel([]string{"needs-mind", "needs-hands", "blocked-external"}, "blocked_issue", dashLabels)
+	got, err := SetLabel([]string{"needs-session", "needs-action", "blocked-external"}, "blocked_issue", dashLabels)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,8 +225,8 @@ func TestSetLabelBlockedExternalLosesToIssue(t *testing.T) {
 
 // Review focus 4: an issue with all four labels names all four keys, in Keys order.
 func TestMarksListsAll(t *testing.T) {
-	names := []string{"needs-hands", "x", "blocked-external", "blocked-issue", "needs-mind"}
-	want := []string{"needs_mind", "blocked_issue", "blocked_external", "needs_hands"}
+	names := []string{"needs-action", "x", "blocked-external", "blocked-issue", "needs-session"}
+	want := []string{"needs_session", "blocked_issue", "blocked_external", "needs_action"}
 	if got := Marks(names, dashLabels); !reflect.DeepEqual(got, want) {
 		t.Errorf("Marks = %v, want %v", got, want)
 	}

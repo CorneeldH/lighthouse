@@ -723,10 +723,10 @@
               ]
             },
             {
-              "key": "labels.needs_hands",
+              "key": "labels.needs_action",
               "level": "advanced",
               "required": "no",
-              "default": "needs-hands",
+              "default": "needs-action",
               "about": "The label for an issue that needs manual work.",
               "readers": [
                 "internal/repoconfig/repoconfig.go",
@@ -736,10 +736,10 @@
               ]
             },
             {
-              "key": "labels.needs_mind",
+              "key": "labels.needs_session",
               "level": "advanced",
               "required": "no",
-              "default": "needs-mind",
+              "default": "needs-session",
               "about": "The label for an issue that waits for a person's thinking: shaping or a decision.",
               "readers": [
                 "internal/repoconfig/repoconfig.go",

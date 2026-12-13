@@ -51,7 +51,7 @@ export function NodeCard({
   onClick,
 }: Props): JSX.Element {
   const pill = pillValue(node, depsOrder ?? 'crossings')
-  const underlined = node.state === 'needs_mind' || node.state === 'needs_hands'
+  const underlined = node.state === 'needs_session' || node.state === 'needs_action'
   return (
     <a
       href={issueHref(node.repo, node.number, node.url)}

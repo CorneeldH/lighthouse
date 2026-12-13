@@ -155,7 +155,7 @@ func facts7() Facts {
 func ctxNL() Context {
 	return Context{Language: "nl", Labels: repoconfig.Labels{
 		BlockedIssue: "blocked-issue", BlockedExternal: "blocked-external",
-		NeedsMind: "needs-mind", NeedsHands: "needs-hands",
+		NeedsSession: "needs-session", NeedsAction: "needs-action",
 	}}
 }
 
@@ -227,8 +227,8 @@ func TestValidateValid(t *testing.T) {
 }
 
 func TestValidateInvalid(t *testing.T) {
-	needsMind := facts7()
-	needsMind.Labels = append(needsMind.Labels, "needs-mind")
+	needsSession := facts7()
+	needsSession.Labels = append(needsSession.Labels, "needs-session")
 	c4 := map[string]any{"route_line": "#7 Poort 4c: brainstorming — x", "sub": "c"}
 	merge := func(extra map[string]any) map[string]any {
 		m := map[string]any{}
@@ -250,7 +250,7 @@ func TestValidateInvalid(t *testing.T) {
 		{"gate 3", facts7(), map[string]any{"route_line": "#7 Poort 3: x — y", "gate": 3, "sub": ""}, "gate 3"},
 		{"gate field mismatch", facts7(), map[string]any{"gate": 2}, "field gate 2"},
 		{"sub field mismatch", facts7(), map[string]any{"sub": "a"}, "field sub"},
-		{"4b with needs-mind", needsMind, nil, "needs-mind"},
+		{"4b with needs-session", needsSession, nil, "needs-session"},
 		{"4c without questions", facts7(), c4, "4c needs 1 to 4"},
 		{"4c five questions", facts7(), merge(map[string]any{"design_questions": questions(5, 2, 0)}), "4c needs 1 to 4"},
 		{"4c one option", facts7(), merge(map[string]any{"design_questions": questions(1, 1, 0)}), "options"},
@@ -427,12 +427,12 @@ func TestValidateGate0FromGo(t *testing.T) {
 	}
 }
 
-// A needs-mind issue with an open blocker is routed to 4c with "blocker #<x> open" in the reason: Go
+// A needs-session issue with an open blocker is routed to 4c with "blocker #<x> open" in the reason: Go
 // adds it when the model leaves it out, and keeps a reason that has it. Dropping the append turns
 // the first case red.
-func TestValidateNeedsMindBlockerReason(t *testing.T) {
+func TestValidateNeedsSessionBlockerReason(t *testing.T) {
 	f := facts7()
-	f.Labels = append(f.Labels, "needs-mind", "blocked-issue")
+	f.Labels = append(f.Labels, "needs-session", "blocked-issue")
 	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}, {Issue: 6, State: "CLOSED"}}
 	for _, tt := range []struct{ name, line, want string }{
 		{"left out", "#7 Poort 4c: brainstorming — x", "#7 Poort 4c: brainstorming — x — blocker #5 open"},

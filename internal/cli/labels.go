@@ -33,7 +33,7 @@ type labelsEnv struct {
 	// Open opens the forge of repo.
 	Open func(ctx context.Context, repo repoconfig.Repo) (forge.Forge, error)
 	// Runs returns the runs of repo and whether a runs database exists; without one there is
-	// nothing to read and step 3 refuses.
+	// nothing to read, so no run is open.
 	Runs func(ctx context.Context, repo string) (runs []dispatch.RunView, haveDB bool, err error)
 }
 
@@ -78,24 +78,25 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 	var yes bool
 	migrate := &cobra.Command{
 		Use:   "migrate",
-		Short: "Move needs_shaping, needs_decision and needs_testing to needs_mind and needs_hands",
-		Long: "One-off migration of a repo to needs_mind and needs_hands. Stage files rewrites the taxonomy file\n" +
-			"([paths].labels) and [labels] of lighthouse.toml. Stage forge relabels the issues, sets blocked_issue,\n" +
-			"proposes To do for stuck In progress issues and deletes the old labels; it needs the tick paused\n" +
-			"(lighthouse pause), takes tick.lock, shows the plan, asks to confirm (--yes skips the question), reads\n" +
-			"the forge again and then writes. Stage all does both. After [labels] is rewritten, stage forge needs\n" +
-			"--old needs_shaping=<name> (repeatable) to name the old labels; without it the built-in names are used\n" +
-			"and a run that finds nothing says so on stderr. Without needs_mind or needs_hands in [labels] the new\n" +
-			"names follow the old ones: a name ending in needs-shaping gives the same prefix plus needs-mind\n" +
-			"(3-needs-shaping gives 3-needs-mind), needs-testing likewise gives needs-hands; any other old name\n" +
-			"gives the built-in default. Exit 2 on a config error.",
+		Short: "Rename needs_mind and needs_hands to needs_session and needs_action",
+		Long: "One-off migration of a repo to needs_session and needs_action. Stage forge renames the two labels in place\n" +
+			"on the forge, so every issue keeps its label; it needs the tick paused (lighthouse pause), takes tick.lock,\n" +
+			"refuses while a run is open, shows the plan, asks to confirm (--yes skips the question), reads the forge\n" +
+			"again, renames and checks that both new labels exist. Stage files rewrites the taxonomy file ([paths].labels)\n" +
+			"and [labels] of lighthouse.toml: the keys needs_mind and needs_hands become needs_session and needs_action,\n" +
+			"a value ending in needs-mind or needs-hands keeps its prefix (3-needs-mind gives 3-needs-session), any other\n" +
+			"value keeps its name. Stage all does the forge first, then the files. Stage files alone makes lighthouse init\n" +
+			"report the new labels as missing: do not follow that before the merge, the forge rename creates them.\n" +
+			"A run that finds nothing to rename, with no old key in [labels] and no --old, says so on stderr; name the\n" +
+			"old label with --old needs_mind=<name> (repeatable, also needs_hands=<name>). A pair with both names on the\n" +
+			"forge, or with neither, stops the run before any write. Exit 2 on a config error.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return runLabelsMigrate(c, env, stage, olds, yes)
 		},
 	}
 	migrate.Flags().StringVar(&stage, "stage", "all", "all, files or forge")
-	migrate.Flags().StringArrayVar(&olds, "old", nil, "old label name as key=name, key one of needs_shaping, needs_decision, needs_testing")
+	migrate.Flags().StringArrayVar(&olds, "old", nil, "old label name as key=name, key needs_mind or needs_hands")
 	migrate.Flags().BoolVar(&yes, "yes", false, "skip the confirmation question, not the preview")
 	cmd.AddCommand(migrate)
 	return cmd
@@ -113,7 +114,7 @@ type labelMigration struct {
 	yes      bool
 	tomlPath string
 	old      labelmigrate.OldNames
-	keys     labelmigrate.LabelsKeys
+	named    bool // [labels] named an old label
 	repo     repoconfig.Repo
 	src      []byte // lighthouse.toml as it is
 	taxPath  string
@@ -135,10 +136,21 @@ func runLabelsMigrate(cmd *cobra.Command, env labelsEnv, stage string, olds []st
 			return err
 		}
 	}
-	if stage == "files" {
-		return m.writeFiles()
+	if stage != "files" {
+		if err := m.migrateForge(); err != nil {
+			return err
+		}
 	}
-	return m.migrateForge(stage == "all")
+	if stage == "forge" {
+		return nil
+	}
+	if err := m.writeFiles(); err != nil {
+		return err
+	}
+	if stage == "files" {
+		_, _ = fmt.Fprintln(m.out, "note: until the forge is renamed, lighthouse init reports the new labels as missing; do not follow that before the merge, the forge rename creates them.")
+	}
+	return nil
 }
 
 // readLabelMigration reads the config and the old names; every failure is a config error, exit 2.
@@ -147,40 +159,36 @@ func readLabelMigration(cmd *cobra.Command, env labelsEnv, olds []string, yes bo
 	if err != nil {
 		return nil, configErr(err)
 	}
-	old, err := labelmigrate.ReadOldNames(tomlPath)
-	if err != nil {
-		return nil, configErr(err)
-	}
-	keys, err := labelmigrate.ReadLabelsKeys(tomlPath)
+	old, named, err := labelmigrate.ReadOldNames(tomlPath)
 	if err != nil {
 		return nil, configErr(err)
 	}
 	if err := applyOld(&old, olds); err != nil {
 		return nil, configErr(err)
 	}
-	repo, src, err := loadRepoForMigration(tomlPath, old, keys)
+	repo, src, err := loadRepoForMigration(tomlPath)
 	if err != nil {
 		return nil, configErr(err)
 	}
 	return &labelMigration{cmd: cmd, env: env, out: cmd.OutOrStdout(), olds: olds, yes: yes,
-		tomlPath: tomlPath, old: old, keys: keys, repo: repo, src: src}, nil
+		tomlPath: tomlPath, old: old, named: named, repo: repo, src: src}, nil
 }
 
 // rewriteFiles computes the new taxonomy file and lighthouse.toml, writing nothing.
 func (m *labelMigration) rewriteFiles() error {
 	l := m.repo.Labels
 	var err error
-	// Step 4 is read first: a taxonomy file that cannot be read stops everything.
+	// The taxonomy file is read first: a file that cannot be read stops everything.
 	if m.repo.Paths.Labels != "" {
 		m.taxPath = filepath.Join(m.repo.Dir, m.repo.Paths.Labels)
 		if m.taxSrc, err = os.ReadFile(m.taxPath); err != nil {
 			return fmt.Errorf("cannot read the taxonomy file: %w", err)
 		}
-		if m.taxNew, err = labelmigrate.RewriteTaxonomy(m.taxSrc, m.old, l.NeedsMind, l.NeedsHands); err != nil {
+		if m.taxNew, err = labelmigrate.RewriteTaxonomy(m.taxSrc, m.old, l.NeedsSession, l.NeedsAction); err != nil {
 			return err
 		}
 	}
-	m.tomlNew, err = labelmigrate.RewriteLabelsTableHands(m.src, l.NeedsMind, derivedHands(m.keys, l))
+	m.tomlNew, err = labelmigrate.RewriteLabelsTable(m.src)
 	return err
 }
 
@@ -201,9 +209,8 @@ func (m *labelMigration) writeFiles() error {
 	return nil
 }
 
-// migrateForge is the forge write phase, from the lock to the end. withFiles writes the files
-// between the first steps and the deletion of the old labels.
-func (m *labelMigration) migrateForge(withFiles bool) error {
+// migrateForge is the forge phase, from the lock to the end: plan, confirm, rename, verify.
+func (m *labelMigration) migrateForge() error {
 	ctx := m.cmd.Context()
 	lock, err := m.lockPaused()
 	if err != nil {
@@ -214,32 +221,14 @@ func (m *labelMigration) migrateForge(withFiles bool) error {
 	if err != nil {
 		return err
 	}
-	lookup, err := m.runLookup()
+	if err := m.runLookup(); err != nil {
+		return err
+	}
+	plan, err := m.confirmedPlan(f)
 	if err != nil {
 		return err
 	}
-	plan, err := m.confirmedPlan(f, lookup)
-	if err != nil {
-		return err
-	}
-	var deletes, rest []labelmigrate.Step
-	for _, s := range plan {
-		if s.Kind == labelmigrate.KindDeleteLabel {
-			deletes = append(deletes, s)
-		} else {
-			rest = append(rest, s)
-		}
-	}
-	// Spec order: steps 1-3, then the files (4, 5), then the old labels go (6).
-	if err := labelmigrate.Execute(ctx, f, rest, m.out); err != nil {
-		return err
-	}
-	if withFiles {
-		if err := m.writeFiles(); err != nil {
-			return err
-		}
-	}
-	return labelmigrate.Execute(ctx, f, deletes, m.out)
+	return labelmigrate.Execute(ctx, f, plan, m.repo.Labels, m.out)
 }
 
 // lockPaused takes tick.lock and checks that the tick is paused; the caller closes the lock.
@@ -268,35 +257,25 @@ func (m *labelMigration) lockPaused() (*os.File, error) {
 	return lock, nil
 }
 
-// runLookup reads the runs of the repo; an open run stops the migration. Without a database
-// there is no lookup (nil).
-func (m *labelMigration) runLookup() (labelmigrate.RunLookup, error) {
-	runs, haveDB, err := m.env.Runs(m.cmd.Context(), m.repo.Slug)
+// runLookup reads the runs of the repo; an open run stops the migration, because the old binary
+// could put the old label back after the rename.
+func (m *labelMigration) runLookup() error {
+	runs, _, err := m.env.Runs(m.cmd.Context(), m.repo.Slug)
 	if err != nil {
-		return nil, fmt.Errorf("read runs: %w", err)
+		return fmt.Errorf("read runs: %w", err)
 	}
 	for _, r := range runs {
 		if r.State == "open" {
-			return nil, fmt.Errorf("run of #%d is open: wait until it ends or parks", r.Issue)
+			return fmt.Errorf("run of #%d is open: wait until it ends or parks", r.Issue)
 		}
 	}
-	if !haveDB {
-		return nil, nil
-	}
-	return func(n int) (string, error) {
-		for _, r := range runs {
-			if r.Issue == n {
-				return r.State, nil
-			}
-		}
-		return "", nil
-	}, nil
+	return nil
 }
 
 // confirmedPlan builds the forge plan, shows it and asks to confirm, then reads the forge again.
-func (m *labelMigration) confirmedPlan(f forge.Forge, lookup labelmigrate.RunLookup) ([]labelmigrate.Step, error) {
+func (m *labelMigration) confirmedPlan(f forge.Forge) ([]labelmigrate.Step, error) {
 	ctx := m.cmd.Context()
-	plan, err := labelmigrate.BuildPlan(ctx, f, m.old, m.repo.Labels, lookup, m.repo.Board != nil)
+	plan, err := labelmigrate.BuildPlan(ctx, f, m.old, m.repo.Labels)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +284,7 @@ func (m *labelMigration) confirmedPlan(f forge.Forge, lookup labelmigrate.RunLoo
 		m.warnBuiltInOldNames()
 		return plan, nil
 	}
-	_, _ = fmt.Fprintf(m.out, "forge plan, %d steps:\n", len(plan))
+	_, _ = fmt.Fprintf(m.out, "forge plan, %d renames:\n", len(plan))
 	for _, s := range plan {
 		_, _ = fmt.Fprintf(m.out, "  %s\n", s)
 	}
@@ -313,18 +292,18 @@ func (m *labelMigration) confirmedPlan(f forge.Forge, lookup labelmigrate.RunLoo
 		return nil, errors.New("aborted: nothing was written")
 	}
 	// Read the forge again: it may have changed since the preview, and the lock holds from here.
-	return labelmigrate.BuildPlan(ctx, f, m.old, m.repo.Labels, lookup, m.repo.Board != nil)
+	return labelmigrate.BuildPlan(ctx, f, m.old, m.repo.Labels)
 }
 
 // warnBuiltInOldNames says on stderr that a run which found nothing used the built-in old names.
 func (m *labelMigration) warnBuiltInOldNames() {
-	if m.keys.Old || len(m.olds) != 0 {
+	if m.named || len(m.olds) != 0 {
 		return
 	}
 	// Once the files are written the old keys are gone, so the old names are the built-in
 	// defaults; a repo with other names would see nothing to do although the old labels remain.
-	_, _ = fmt.Fprintf(m.cmd.ErrOrStderr(), "warning: [labels] has no old keys and no --old was given, so the old names are the built-in %s, %s and %s; none of them is on the forge. If the forge still has the old labels under other names, run again with --old needs_shaping=<name> (and needs_decision, needs_testing).\n",
-		m.old.Shaping, m.old.Decision, m.old.Testing)
+	_, _ = fmt.Fprintf(m.cmd.ErrOrStderr(), "warning: [labels] names no old label and no --old was given, so the old names are the built-in %s and %s; if the forge still has the old labels under other names, run again with --old needs_mind=<name> (and needs_hands=<name>).\n",
+		m.old.Mind, m.old.Hands)
 }
 
 func confirm(in io.Reader, out io.Writer) bool {
@@ -344,49 +323,27 @@ func applyOld(old *labelmigrate.OldNames, olds []string) error {
 			return fmt.Errorf("--old %q is not key=name", kv)
 		}
 		switch k {
-		case "needs_shaping":
-			old.Shaping = v
-		case "needs_decision":
-			old.Decision = v
-		case "needs_testing":
-			old.Testing = v
+		case "needs_mind":
+			old.Mind = v
+		case "needs_hands":
+			old.Hands = v
 		default:
-			return fmt.Errorf("--old key %q is not needs_shaping, needs_decision or needs_testing", k)
+			return fmt.Errorf("--old key %q is not needs_mind or needs_hands", k)
 		}
 	}
 	return nil
 }
 
-// deriveName replaces the suffix oldSuffix of oldName by newSuffix, so a prefix such as `3-` is
-// kept; any other oldName gives def.
-func deriveName(oldName, oldSuffix, newSuffix, def string) string {
-	if p, ok := strings.CutSuffix(oldName, oldSuffix); ok {
-		return p + newSuffix
-	}
-	return def
-}
-
-// derivedHands is the needs_hands name RewriteLabelsTableHands must write: the derived one when
-// [labels] has no needs_hands and it differs from the built-in default, "" otherwise.
-func derivedHands(keys labelmigrate.LabelsKeys, l repoconfig.Labels) string {
-	if keys.Hands || l.NeedsHands == repoconfig.DefaultLabels().NeedsHands {
-		return ""
-	}
-	return l.NeedsHands
-}
-
 // loadRepoForMigration loads the lighthouse.toml at path although it still holds the removed
-// [labels] keys: the old lines are dropped in memory first. Without needs_mind or needs_hands in
-// the file their names follow the old ones (`3-needs-shaping` gives `3-needs-mind`). It returns
-// the config, with Dir the directory of path, and the file as it is.
-func loadRepoForMigration(path string, old labelmigrate.OldNames, keys labelmigrate.LabelsKeys) (repoconfig.Repo, []byte, error) {
+// [labels] keys: they are renamed in memory first, so the new names follow the old ones
+// (`3-needs-mind` gives `3-needs-session`). It returns the config, with Dir the directory of
+// path, and the file as it is.
+func loadRepoForMigration(path string) (repoconfig.Repo, []byte, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return repoconfig.Repo{}, nil, err
 	}
-	def := repoconfig.DefaultLabels()
-	mind := deriveName(old.Shaping, "needs-shaping", "needs-mind", def.NeedsMind)
-	clean, err := labelmigrate.RewriteLabelsTable(src, mind)
+	clean, err := labelmigrate.RewriteLabelsTable(src)
 	if err != nil {
 		return repoconfig.Repo{}, nil, err
 	}
@@ -404,12 +361,6 @@ func loadRepoForMigration(path string, old labelmigrate.OldNames, keys labelmigr
 		return repoconfig.Repo{}, nil, err
 	}
 	repo.Dir = filepath.Dir(path)
-	if !keys.Mind {
-		repo.Labels.NeedsMind = mind
-	}
-	if !keys.Hands {
-		repo.Labels.NeedsHands = deriveName(old.Testing, "needs-testing", "needs-hands", def.NeedsHands)
-	}
 	return repo, src, nil
 }
 
