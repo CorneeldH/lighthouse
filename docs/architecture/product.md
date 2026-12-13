@@ -83,6 +83,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`,
   which prints the areas a diff touches and exits 1 while one has no doc change.
+  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
+  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
   for the lighthouse repo only and keep working under their full name.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
