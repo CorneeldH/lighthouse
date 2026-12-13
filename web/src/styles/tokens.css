@@ -1,0 +1,109 @@
+/*
+ * Design tokens of the lighthouse web UI: the one source of colour, radius and motion.
+ * Only custom properties and theme selectors live here, so a mockup can load this file on its own.
+ *
+ * Theme: every colour is light-dark(<light>, <dark>). color-scheme follows the system, and
+ * data-theme="light|dark" on <html> (the header toggle) overrides it.
+ *
+ * Ratios are WCAG contrast, measured by web/src/styles/tokens.test.ts, written light / dark.
+ */
+
+:root {
+  color-scheme: light dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root {
+  /* Surfaces: depth comes from levels, not from shadow. */
+  --surface: light-dark(#FBF8F3, #17140F);
+  --surface-container-low: light-dark(#F5F0E8, #1E1A14);
+  --surface-container: light-dark(#F0EAE1, #25201A);
+  --surface-container-high: light-dark(#E7E0D4, #332C23);
+  --surface-raised: light-dark(#FFFFFF, #221E18);
+
+  /* Text on any surface. Lowest ratio over all five surfaces. */
+  --on-surface: light-dark(#1F1B16, #EFE9DF); /* 13.05 / 11.40 on surface-container-high */
+  --on-surface-variant: light-dark(#6B6358, #A89E90); /* 4.51 / 5.22 on surface-container-high */
+
+  /* Lines. */
+  --outline-variant: light-dark(#E9E2D7, #2E281F); /* separator, no contrast requirement */
+  --outline: light-dark(#8C8273, #7D7365); /* input border: 3.57 / 3.95 on surface, 3.78 / 3.56 on surface-raised */
+
+  /* Action. */
+  --primary: light-dark(#2B2620, #EFE9DF);
+  --on-primary: light-dark(#FBF8F3, #17140F); /* 14.15 / 15.21 on primary */
+  --link: light-dark(#2F54C8, #A9C0FF); /* 6.15 / 10.21 on surface */
+
+  /* Focus: a 2px ring. Lowest ratio over all five surfaces. */
+  --focus-ring: light-dark(#2F54C8, #A9C0FF); /* 4.97 / 7.65 on surface-container-high */
+
+  /* Brand: the dot in the logo. */
+  --brand-mark: light-dark(#F4D74B, #F4D74B);
+
+  /* Meanings: -container is a label background, on-…-container its text, -mark a dot or ink title.
+     A -mark is text (an inked title), so it is measured at 4.5:1 on surface, surface-raised and
+     surface-container-low. --brand-mark is the logo dot, not text, and is not measured. */
+  --act-container: light-dark(#FFE4D8, #4A2A1C);
+  --on-act-container: light-dark(#8A3510, #FFC6AC); /* 6.68 / 8.50 */
+  --act-mark: light-dark(#B84B18, #F08A5D); /* 4.89 / 7.43 on surface, 5.18 / 6.71 on raised, 4.56 / 7.01 on container-low */
+
+  --think-container: light-dark(#D6E2FD, #243150);
+  --on-think-container: light-dark(#24409E, #C4D4FF); /* 7.02 / 8.72 */
+  --think-mark: light-dark(#3A5FD0, #7F9EF5); /* 5.32 / 7.09 on surface, 5.63 / 6.40 on raised, 4.97 / 6.69 on container-low */
+
+  --done-container: light-dark(#CCEEE6, #173A31);
+  --on-done-container: light-dark(#0E5E48, #A3E6CF); /* 6.24 / 8.76 */
+  --done-mark: light-dark(#12795E, #3FBF98); /* 5.05 / 7.97 on surface, 5.35 / 7.20 on raised, 4.72 / 7.52 on container-low, 4.08 / 5.98 on surface-container-high (meter) */
+
+  --wait-container: light-dark(#FCF5D4, #3E3412);
+  --on-wait-container: light-dark(#6E5400, #F6E08A); /* 6.53 / 9.35 */
+  --wait-mark: light-dark(#8A6800, #E0B83A); /* 4.88 / 9.70 on surface, 5.17 / 8.75 on raised, 4.56 / 9.14 on container-low */
+
+  --error-container: light-dark(#FBE1DD, #4A1F1A);
+  --on-error-container: light-dark(#A1271A, #FFB4A8); /* 6.00 / 8.22 */
+  --error-mark: light-dark(#C8372B, #F0705F); /* 4.91 / 6.29 on surface, 5.20 / 5.67 on raised, 4.59 / 5.93 on container-low */
+
+  /* Neutral: a state without a meaning that asks for attention. */
+  --neutral-container: var(--surface-container-high);
+  --on-neutral-container: var(--on-surface-variant); /* 4.51 / 5.22 */
+  --neutral-mark: light-dark(#746B5F, #9C9284); /* 4.94 / 6.00 on surface, 5.24 / 5.41 on raised, 4.62 / 5.65 on container-low */
+
+  /* Data: series in charts and the milestone bar, never UI surfaces. Blue, orange, green, pink,
+     full and then lighter; after eight the series repeats. Ratio on surface. */
+  --data-1: light-dark(#2F54C8, #7F9EF5); /* 6.15 / 7.09 */
+  --data-2: light-dark(#C2541F, #F08A5D); /* 4.33 / 7.43 */
+  --data-3: light-dark(#12795E, #3FBF98); /* 5.05 / 7.97 */
+  --data-4: light-dark(#C2336F, #F07AAE); /* 4.96 / 7.08 */
+  --data-5: light-dark(#5B76D4, #B4C6FA); /* 3.98 / 10.84 */
+  --data-6: light-dark(#C9683A, #F7B79A); /* 3.59 / 10.67 */
+  --data-7: light-dark(#2E8F74, #8ED9BF); /* 3.74 / 11.22 */
+  --data-8: light-dark(#CB5A88, #F6B0CF); /* 3.70 / 10.52 */
+
+  /* Shape and motion. */
+  --radius: 0.625rem;
+  --duration-short: 150ms;
+  --duration-medium: 250ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Legacy: the colours the current components still use, removed in PR 3. */
+  --lh-navy: light-dark(#14213d, #26335a);
+  --lh-yellow: light-dark(#f4d74b, #f4d74b);
+  --lh-link: light-dark(#1f4fd1, #8fb0ff);
+  --lh-blue: light-dark(#2f5bd8, #5b82f0);
+  --lh-purple: light-dark(#7b3fc4, #a477e0);
+  --lh-green: light-dark(#087a5b, #2fb68f);
+  --lh-orange: light-dark(#e07b4c, #ef9a73);
+  --lh-grey: light-dark(#6b7280, #9aa3b5);
+  --lh-seg-todo: light-dark(#ececec, #2d3548);
+  --lh-stripe-gap: light-dark(transparent, transparent);
+  --lh-cross: light-dark(#6b7280, #9aa3b5);
+  --lh-chip-bg: light-dark(#f4f5f8, #f4f5f8);
+  --lh-chip-fg: light-dark(#14213d, #14213d);
+}

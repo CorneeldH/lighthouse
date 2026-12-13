@@ -74,6 +74,13 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Writing, third path.** `POST /api/brake/seen` writes to `lighthouse.db` too: it marks a brake
   fault (a brake closed by a missing measurement, `internal/brakefaults`) as seen.
   `GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup.
+- **Design system.** The look of the SPA has one source of values and one rulebook. The tokens
+  live in [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css); the rules
+  UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
+  [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work
+  under `web/src` and points to both. Enforcement is by vitest (tokens, contrast, the docs
+  themselves) and by the local ESLint plugin rule `ui/no-loose-style`, which is set to warn until
+  the follow-up PR turns it into an error.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 
@@ -107,6 +114,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   with a space, `internal/store/store_test.go:TestOpenSetsPragmas`.
 - Migration numbers run from 0001 without a gap or a duplicate, or the runner refuses to start,
   `internal/store/migrate_test.go:TestMigrationNumbering`.
+- After migration 0025 no trajectory is without an assignment: one without gets `standard`, one that
+  has an arm keeps it, `internal/store/migrate_test.go:TestMigration0025BackfillsAssignment`.
 - A path under `/api/` that does not exist is a 404, never `index.html`; any other unknown path is
   `index.html`, and a path with `..` never leaves the embedded folder,
   `internal/server/server_test.go:TestRoutes` and `internal/server/server_test.go:TestSPAEscapes`.
@@ -168,14 +177,14 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   overview snapshot, joined in memory, and a repo that fails fails the whole build with its slug,
   `internal/priorities/priorities_test.go:TestBuildNeverCallsBoardItems` and
   `internal/priorities/priorities_test.go:TestBuildFailsNamingTheRepoWhenOneRepoFails`.
-- An issue carries every blocking and human label it has, per axis (`needs_mind` stays next to
+- An issue carries every blocking and human label it has, per axis (`needs_session` stays next to
   `blocked_external`), and a closed issue carries none,
-  `internal/priorities/priorities_test.go:TestBuildLabelsNeedsMindBesideBlockedExternal` and
+  `internal/priorities/priorities_test.go:TestBuildLabelsNeedsSessionBesideBlockedExternal` and
   `internal/priorities/priorities_test.go:TestBuildClosedIssueCarriesNoLabels`.
-- The page derives the state of an issue (`done`, `needs_mind`, `needs_hands`, `active`, `ready`,
+- The page derives the state of an issue (`done`, `needs_session`, `needs_action`, `active`, `ready`,
   plus the blocked flag) by the rule of `issuestate.Of`, both tested against one file,
   `internal/issuestate/state_test.go:TestOfCases` and `web/src/lib/priorities/derive.test.ts`.
-- The status board has five columns (needs mind, to do, active, needs hands, done); blocked is a
+- The status board has five columns (needs session, to do, active, needs action, done); blocked is a
   cross on the card, never a column, `web/src/components/priorities/StatusView.test.tsx`.
 - The telemetry endpoints read through a live read-only connection (`mode=ro`, never `immutable`, no
   migration): a write is refused, a row written after the open is visible, and a database that is

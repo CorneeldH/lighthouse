@@ -119,6 +119,8 @@ is green.
 
 ## Invariants
 
+- A file under `pack/` refers to a lighthouse-only doc by an absolute URL, never by a relative `docs/<file>.md` path,
+  `internal/packcontract/packfiles_test.go:TestPackHasNoRelativeLighthouseDocsRefs`.
 - Every rule of the import gates has a canary and every canary its rule,
   `internal/importcheck/canary_test.go:TestCanaryBijection`.
 - The Go lint gate keeps its floor against a hostile adopter config,

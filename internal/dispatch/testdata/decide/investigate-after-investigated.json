@@ -33,7 +33,7 @@
                 {
                   "id": 63,
                   "author": "lh-bot",
-                  "body": "🤖 Onderzocht\nlabel: needs_hands\ncause: secret ontbreekt\n\nZet de secret.",
+                  "body": "🤖 Onderzocht\nlabel: needs_action\ncause: secret ontbreekt\n\nZet de secret.",
                   "created_at": "2026-10-31T10:30:00Z",
                   "url": "https://github.com/o/r/issues/7#issuecomment-63",
                   "rocket": false
@@ -62,8 +62,8 @@
         "labels": {
           "BlockedIssue": "blocked_issue",
           "BlockedExternal": "blocked_external",
-          "NeedsMind": "needs_mind",
-          "NeedsHands": "needs_hands",
+          "NeedsSession": "needs_session",
+          "NeedsAction": "needs_action",
           "LocationPrefix": "",
           "AreaPrefix": ""
         },

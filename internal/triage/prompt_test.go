@@ -12,7 +12,7 @@ import (
 func promptFacts() Facts {
 	return Facts{
 		Number: 7, Title: "Fix the thing", Body: "body text",
-		Labels:    []string{"1-loc:container", "needs-hands"},
+		Labels:    []string{"1-loc:container", "needs-action"},
 		Milestone: &forge.Milestone{Number: 2, Title: "M2", State: "open", Description: "Milestone prose\n\nNog niet vastgelegd\n- which db?"},
 		Blockers:  []forge.Blocker{{Issue: 5, State: "OPEN"}, {Issue: 4, State: "CLOSED"}},
 		Comments: []Comment{
@@ -33,7 +33,7 @@ func TestPrompt(t *testing.T) {
 	p := Prompt(promptFacts(), c)
 	for _, want := range []string{
 		".claude/skills/lighthouse-route-issue/SKILL.md", "Poort", "Dutch",
-		"blocked-issue", "blocked-external", "needs-mind", "needs-hands",
+		"blocked-issue", "blocked-external", "needs-session", "needs-action",
 		"- lighthouse-a: does a", "- superpowers:brainstorming: think",
 		"abc123 feat: earlier work (#7)", "#8 Open sibling", "#9 Closed sibling",
 		"#5 (open)", "#4 (closed)", "Milestone prose", "Nog niet vastgelegd", "Not yet decided",

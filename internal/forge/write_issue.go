@@ -618,6 +618,16 @@ func (c *GitHub) DeleteLabel(ctx context.Context, name string) error {
 	return err
 }
 
+// RenameLabel renames the label old to new with PATCH /repos/{o}/{r}/labels/{old} and
+// new_name; GitHub keeps the label on its issues. A missing label (404) is an error.
+func (c *GitHub) RenameLabel(ctx context.Context, old, new string) error {
+	if err := c.configured(); err != nil {
+		return err
+	}
+	_, err := c.do(ctx, http.MethodPatch, c.repoURL("/labels/"+neturl.PathEscape(old)), map[string]any{"new_name": new}, nil)
+	return err
+}
+
 // CommitKnown reports whether GitHub knows the commit sha. A 404 or 422 (an unknown or
 // malformed sha) is false, nil.
 func (c *GitHub) CommitKnown(ctx context.Context, sha string) (bool, error) {

@@ -65,15 +65,15 @@ describe('BacklogView', () => {
   })
 
   it('shows a status block per row, with the state of the node', () => {
-    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_mind'] })])])
+    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_session'] })])])
     const state = (n: number) =>
       within(rows().find((r) => within(r).queryByText(`title-${n}`))!).getByTestId('backlog-status').getAttribute('data-state')
     expect(state(5)).toBe('ready')
-    expect(state(6)).toBe('needs_mind')
+    expect(state(6)).toBe('needs_session')
   })
 
-  it('underlines the number only for needs_mind and needs_hands', () => {
-    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_mind'] }), iss(7, [], undefined, { labels: ['needs_hands'] })])])
+  it('underlines the number only for needs_session and needs_action', () => {
+    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_session'] }), iss(7, [], undefined, { labels: ['needs_action'] })])])
     const num = (n: number) => screen.getByRole('link', { name: String(n) })
     expect(num(5).getAttribute('data-underlined')).toBeNull()
     expect(num(6).getAttribute('data-underlined')).toBe('true')

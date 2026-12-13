@@ -6,15 +6,15 @@ import { Block } from './Block'
 import type { ViewProps } from './types'
 
 const HEADINGS: Record<IssueStateName, string> = {
-  needs_mind: 'needs mind',
+  needs_session: 'needs session',
   ready: 'to do',
   active: 'active',
-  needs_hands: 'needs hands',
+  needs_action: 'needs action',
   done: 'done',
 }
 
 // A human is at turn: the number is underlined.
-const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_mind', 'needs_hands'])
+const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
 const DONE_LIMIT = 5
 
 function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] }): JSX.Element {

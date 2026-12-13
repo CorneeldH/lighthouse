@@ -22,8 +22,9 @@ import (
 
 func newCompareReviewersCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "compare-reviewers",
-		Short: "Measure what the second reviewer adds to the first (comparison 1 of #573)",
+		Use:    "compare-reviewers",
+		Short:  "Measure what the second reviewer adds to the first (comparison 1 of #573; lighthouse repo only)",
+		Hidden: true,
 		Long: "Reads the paired Codex review records of the data directory and the recovery after merge\n" +
 			"of their trajectories in lighthouse.db, and prints a markdown report: records kept and\n" +
 			"dropped, findings per source, the 90% test with its Wilson interval, and a table per\n" +

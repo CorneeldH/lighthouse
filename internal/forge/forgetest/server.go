@@ -225,6 +225,7 @@ func New(t *testing.T) *Server {
 	mux.HandleFunc("GET /repos/{owner}/{name}/labels", s.labels)
 	mux.HandleFunc("POST /repos/{owner}/{name}/labels", s.createLabel)
 	mux.HandleFunc("DELETE /repos/{owner}/{name}/labels/{label}", s.deleteLabel)
+	mux.HandleFunc("PATCH /repos/{owner}/{name}/labels/{label}", s.renameLabel)
 	mux.HandleFunc("GET /repos/{owner}/{name}/commits/{sha}", s.commit)
 	mux.HandleFunc("GET /repos/{owner}/{name}/compare/{spec...}", s.compare)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/pulls/{number}", s.patchPull)

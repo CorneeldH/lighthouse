@@ -842,3 +842,58 @@ func TestDeleteFindingsOfPrefix(t *testing.T) {
 		t.Errorf("findings left = %d; want 2 (axb and other source)", n)
 	}
 }
+
+func trajectoryAssignment(t *testing.T, db *sql.DB, id int64) sql.NullString {
+	t.Helper()
+	var a sql.NullString
+	if err := db.QueryRow(`SELECT assignment FROM trajectories WHERE id = ?`, id).Scan(&a); err != nil {
+		t.Fatalf("assignment of trajectory %d: %v", id, err)
+	}
+	return a
+}
+
+func ensureInTx(t *testing.T, db *sql.DB, issue int) int64 {
+	t.Helper()
+	id, _, err := inTx(context.Background(), db, func(tx *sql.Tx) (int64, bool, error) {
+		id, err := ensureTrajectory(context.Background(), tx, "o/r", issue, t0)
+		return id, false, err
+	})
+	if err != nil {
+		t.Fatalf("ensureTrajectory: %v", err)
+	}
+	return id
+}
+
+// wantAssignment fails the test when trajectory id has another assignment than want.
+func wantAssignment(t *testing.T, db *sql.DB, id int64, want string) {
+	t.Helper()
+	if a := trajectoryAssignment(t, db, id); a.String != want {
+		t.Errorf("assignment of trajectory %d = %+v, want %q", id, a, want)
+	}
+}
+
+func TestEnsureTrajectorySetsStandard(t *testing.T) {
+	db := openDB(t)
+	wantAssignment(t, db, ensureInTx(t, db, 900), "standard")
+}
+
+func TestEnsureTrajectoryKeepsExistingAssignment(t *testing.T) {
+	db := openDB(t)
+	const variant = "variant:plan_review=opus"
+	for issue, assignment := range map[int]any{1: variant, 2: nil} {
+		if _, err := db.Exec(`INSERT INTO trajectories (repo, issue, created_at, assignment) VALUES ('o/r', ?, ?, ?)`,
+			issue, stamp(t0), assignment); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	wantAssignment(t, db, ensureInTx(t, db, 1), variant)
+	wantAssignment(t, db, ensureInTx(t, db, 2), "standard")
+}
+
+func TestRecordSessionOnlyTrajectoryHasStandard(t *testing.T) {
+	db := openDB(t)
+	if _, _, err := RecordSession(context.Background(), db, session("s9", Line{Branch: "issue-900-x"})); err != nil {
+		t.Fatalf("RecordSession: %v", err)
+	}
+	wantAssignment(t, db, trajectoryID(t, db, "o/r", 900), "standard")
+}

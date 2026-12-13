@@ -57,14 +57,6 @@
  },
  {
   "args": [
-   "paths.history"
-  ],
-  "rc": 0,
-  "stdout": "h\n",
-  "stderr": ""
- },
- {
-  "args": [
    "paths.labels"
   ],
   "rc": 0,
@@ -105,7 +97,7 @@
  },
  {
   "args": [
-   "labels.needs_mind"
+   "labels.needs_session"
   ],
   "rc": 0,
   "stdout": "nm\n",
@@ -113,7 +105,7 @@
  },
  {
   "args": [
-   "labels.needs_hands"
+   "labels.needs_action"
   ],
   "rc": 0,
   "stdout": "nh\n",

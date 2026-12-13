@@ -291,7 +291,7 @@ func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
 func (ap applier) applyFinishInvestigated(ctx context.Context, a Action) error {
 	// The label and To do first, then the run: a failed give-back leaves the run open and settle
 	// reads its 🤖 Investigated again; once the run is closed, finishInvestigated finishes it.
-	label := cmp.Or(a.Label, "needs_hands")
+	label := cmp.Or(a.Label, "needs_action")
 	if err := ap.giveBack(ctx, a, label); err != nil {
 		return err
 	}
@@ -429,7 +429,7 @@ func (ap applier) giveBack(ctx context.Context, a Action, key string) error {
 // names, and a command goes through Judge again.
 var restartKey = regexp.MustCompile(`^[a-z]+(?::[0-9A-Za-z_-]+)+$`)
 
-// postHandsQuestion posts the 🤖 Question with need: hands for a: the reason and its argument, one
+// postHandsQuestion posts the 🤖 Question with need: do for a: the reason and its argument, one
 // question (handsText) with the options "done" (recommended) and "give back", the session of a in
 // the footer or else its Restart key in the header. It touches no label and no board status.
 func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
@@ -444,7 +444,7 @@ func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
 	h := func(key string) string { return protocol.Heading(key, a.Language) }
 	meta := protocol.QuestionMeta{
 		Issue: a.Issue, Title: is.Title, IssueURL: is.URL, Session: a.SessionID,
-		Need: protocol.NeedHands, Reason: a.Reason, Restart: a.Restart,
+		Need: protocol.NeedDo, Reason: a.Reason, Restart: a.Restart,
 	}
 	fields := protocol.QuestionFields{
 		Where: fmt.Sprintf("%s#%d", a.Repo, a.Issue),
@@ -589,8 +589,8 @@ func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand {
 
 // propose is the assignment proposed for the trajectory of a start: the merged experiment of all
 // served repos (standard for a repo that does not declare it), the variants it has used so far, and the draw of the trajectory. A note (a
-// conflict between declarations) is logged. Take decides: a trajectory that has an assignment
-// keeps it.
+// conflict between declarations) is logged. Take decides: a trajectory keeps its assignment
+// once it has a run.
 func (ap applier) propose(ctx context.Context, a Action, now time.Time) (assignment, experimentID string, err error) {
 	env := ap.env
 	exp, repos, note := experiment.Merge(env.Experiments)
@@ -730,7 +730,7 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
 		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
-	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
+	// Only the start of an issue proposes an assignment; Take keeps the assignment of a trajectory that has a run.
 	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
 	if a.Kind == KindStart && !p.investigate {
 		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, *a, now); err != nil {

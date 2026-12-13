@@ -238,7 +238,10 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/cli/tick_test.go:TestTickRunViewWhenNotDue`.
 - Waiting time has one cause per moment, and time without a source is `unexplained`,
   `internal/telemetry/timeline_test.go:TestTimelineGapIsUnexplained`.
-- A trajectory gets its experiment arm once, at its first claim,
+- A trajectory gets `standard` as soon as telemetry creates or links it; the first claim fixes the
+  arm for good, and overrides that provisional one only while the trajectory has no run,
+  `internal/telemetry/record_test.go:TestEnsureTrajectorySetsStandard`,
+  `internal/runs/runs_test.go:TestTakeAppliesToTelemetryCreatedTrajectory` and
   `internal/runs/runs_test.go:TestTakeKeepsTrajectoryAssignment`.
 - The reviewer comparison counts each reviewer by its own severity,
   `internal/review/compare/tally_test.go:TestTally_CounterfactualUsesOwnSeverity`.

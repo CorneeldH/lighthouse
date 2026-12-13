@@ -58,13 +58,13 @@ describe('StatusView', () => {
     view([repo(A, [iss(1), iss(2)])])
     const cols = Array.from(screen.getByTestId('view-status').querySelectorAll('[data-testid^="status-column-"]'))
     expect(cols.map((c) => c.getAttribute('data-testid'))).toEqual(
-      ['needs_mind', 'ready', 'active', 'needs_hands', 'done'].map((s) => `status-column-${s}`),
+      ['needs_session', 'ready', 'active', 'needs_action', 'done'].map((s) => `status-column-${s}`),
     )
-    expect(within(col('needs_mind')).getByText('needs mind')).toBeTruthy()
+    expect(within(col('needs_session')).getByText('needs session')).toBeTruthy()
     expect(within(col('ready')).getByText('to do')).toBeTruthy()
-    expect(within(col('needs_hands')).getByText('needs hands')).toBeTruthy()
+    expect(within(col('needs_action')).getByText('needs action')).toBeTruthy()
     expect(screen.getByTestId('status-count-ready').textContent).toBe('2')
-    expect(screen.getByTestId('status-count-needs_mind').textContent).toBe('0')
+    expect(screen.getByTestId('status-count-needs_session').textContent).toBe('0')
     expect(within(col('ready')).getAllByTestId('status-block').length).toBeGreaterThan(0)
   })
 
@@ -77,8 +77,8 @@ describe('StatusView', () => {
     expect(within(cardOf(2)).getByTestId('status-stripe').getAttribute('style')).toContain(NO_MILESTONE_COLOR)
   })
 
-  it('underlines the number only for needs_mind and needs_hands', () => {
-    view([repo(A, [iss(5), iss(6, { labels: ['needs_mind'] }), iss(7, { labels: ['needs_hands'] })])])
+  it('underlines the number only for needs_session and needs_action', () => {
+    view([repo(A, [iss(5), iss(6, { labels: ['needs_session'] }), iss(7, { labels: ['needs_action'] })])])
     const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })
     expect(num(5).getAttribute('data-underlined')).toBeNull()
     expect(num(6).getAttribute('data-underlined')).toBe('true')
@@ -132,8 +132,8 @@ describe('StatusView', () => {
 
   it('shows an empty-state line and no list for an empty column', () => {
     view([repo(A, [iss(1)])])
-    expect(within(col('needs_mind')).queryByRole('list')).toBeNull()
-    expect(within(col('needs_mind')).getByTestId('status-empty')).toBeTruthy()
+    expect(within(col('needs_session')).queryByRole('list')).toBeNull()
+    expect(within(col('needs_session')).getByTestId('status-empty')).toBeTruthy()
   })
 
   it('hides cards of a milestone that is not in the filter', () => {

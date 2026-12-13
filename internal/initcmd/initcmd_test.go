@@ -1262,8 +1262,28 @@ func TestInitReportsLookupError(t *testing.T) {
 	if !strings.Contains(r.err, "workflow lighthouse-x.yml not installed: lighthouse.toml: broken") {
 		t.Fatalf("err = %q", r.err)
 	}
+	if strings.Contains(r.err, "docs/install.md") {
+		t.Fatalf("lookup error carries the hint: %q", r.err)
+	}
 	if !exists(root, ".claude/hooks/lighthouse/g.sh") {
 		t.Fatal("the rest of the package was not installed")
+	}
+}
+
+func TestInitNotInstalledNamesUnblockSection(t *testing.T) {
+	root := newRepo(t)
+	r := run(t, root, "", all(yes, withWorkflow("who: @@ci.bot_login@@\n"), stubLookup(nil)))
+	want := `ci.bot_login is not set; see docs/install.md, section "Opt-in: the unblock lane"`
+	if !strings.Contains(r.err, want) {
+		t.Fatalf("err = %q", r.err)
+	}
+}
+
+func TestInitNotInstalledOtherKeyHasNoHint(t *testing.T) {
+	root := newRepo(t)
+	r := run(t, root, "", all(yes, withWorkflow("a: @@ci.runs_on@@\n"), stubLookup(nil)))
+	if !strings.Contains(r.err, "not installed:") || strings.Contains(r.err, "docs/install.md") {
+		t.Fatalf("err = %q", r.err)
 	}
 }
 

@@ -2,6 +2,7 @@ package packcontract
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -293,5 +294,84 @@ func TestPackageShellIsCleanAtStyleSeverity(t *testing.T) {
 	check.Env = env
 	if report, err := check.CombinedOutput(); err != nil {
 		t.Fatalf("shellcheck -x -S style on %d files: %v\n%s", len(files), err, report)
+	}
+}
+
+// docsRefRe finds a repo-relative docs/<file>.md path: in a target repo it points nowhere,
+// because pack/ ships no docs/ directory.
+var docsRefRe = regexp.MustCompile(`(^|[^A-Za-z0-9_./:-]|\.{1,2}/)(docs/[A-Za-z0-9_./-]+\.md)`)
+
+// docsRefAllowlist holds a docs reference that is meant to point into the target repo's own
+// docs. Key `pack/<path>:<token>`, value the reason.
+var docsRefAllowlist = map[string]string{}
+
+// docsRefsInFile returns the unresolved docs/<file>.md references of one file, as
+// `pack/<path>:<line>: <token>`.
+func docsRefsInFile(path, rel, text string) []string {
+	var hits []string
+	sc := bufio.NewScanner(strings.NewReader(text))
+	sc.Buffer(nil, len(text)+1)
+	for i := 0; sc.Scan(); i++ {
+		for _, m := range docsRefRe.FindAllStringSubmatch(sc.Text(), -1) {
+			token := m[2]
+			if docsRefResolves(path, rel, token) {
+				continue
+			}
+			hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, i+1, token))
+		}
+	}
+	return hits
+}
+
+// docsRefResolves reports whether the token exists in the pack or is allowlisted.
+func docsRefResolves(path, rel, token string) bool {
+	for _, base := range []string{filepath.Dir(path), packRoot} {
+		if _, err := os.Stat(filepath.Join(base, token)); err == nil {
+			return true
+		}
+	}
+	_, ok := docsRefAllowlist[rel+":"+token]
+	return ok
+}
+
+// relativeDocsRefs returns every relative docs/<file>.md reference in a text file under pack/ (every file without a NUL byte)
+// that resolves to nothing in the pack, as `pack/<path>:<line>: <token>`.
+func relativeDocsRefs(t *testing.T) []string {
+	t.Helper()
+	var hits []string
+	read := 0
+	err := filepath.WalkDir(packRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if bytes.IndexByte(data, 0) >= 0 {
+			return nil
+		}
+		read++
+		rel, err := filepath.Rel(packRoot, path)
+		if err != nil {
+			return err
+		}
+		rel = "pack/" + filepath.ToSlash(rel)
+		hits = append(hits, docsRefsInFile(path, rel, string(data))...)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read == 0 {
+		t.Fatal("no text files read under pack/")
+	}
+	return hits
+}
+
+func TestPackHasNoRelativeLighthouseDocsRefs(t *testing.T) {
+	for _, hit := range relativeDocsRefs(t) {
+		token := hit[strings.LastIndex(hit, " ")+1:]
+		t.Errorf("%s is relative and points nowhere in a target repo; write https://github.com/CorneeldH/lighthouse/blob/main/%s", hit, token)
 	}
 }
