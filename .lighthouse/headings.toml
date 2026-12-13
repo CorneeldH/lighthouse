@@ -90,6 +90,10 @@ en = "start failed"
 nl = "werkplek heeft eigen werk dat niet op origin staat"
 en = "workspace holds own work that is not on origin"
 
+[reason_handoff_outside]
+nl = "het handoff-pad ligt buiten de werkplek en het bestand staat daar niet: commit en push het bestand, of schrijf de handoff opnieuw"
+en = "the handoff path is outside the workspace and the file is not there: commit and push the file, or write the handoff again"
+
 [reason_workplace_gone]
 nl = "werkplek verdwenen"
 en = "workplace gone"

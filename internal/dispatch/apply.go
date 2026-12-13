@@ -757,7 +757,7 @@ func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c start
 	}
 	// After the claim, so the retry rule sees a start_failed run with the path in its reason.
 	if c.relocErr != nil {
-		return true, ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
+		return true, ap.relocFailed(ctx, a, c)
 	}
 	if p.own != nil {
 		return true, ap.returnOwnWork(ctx, a, c.run.ID, c.session, p.own)
@@ -1237,6 +1237,36 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 	ap.logf("%s#%d: run %d returned: %s", a.Repo, a.Issue, runID, reason)
 	// The run closes also when the give-back fails: it has no agent, and settle would discard
 	// the workspace that holds the own work. finishReturn finishes the give-back.
+	return errors.Join(ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)),
+		ap.closeRun(ctx, runID, runs.Returned, reason))
+}
+
+// relocFailed closes the claimed run of a start whose handoff path could not be relocated: a path
+// outside the worktree gives the issue back (returnOutsideHandoff), any other failure is
+// start_failed.
+func (ap applier) relocFailed(ctx context.Context, a Action, c startClaim) error {
+	var outside *OutsideWorktreeError
+	if errors.As(c.relocErr, &outside) {
+		return ap.returnOutsideHandoff(ctx, a, c.run.ID, c.session, outside)
+	}
+	return ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
+}
+
+// returnOutsideHandoff gives the issue back once when the handoff path of a start is outside the
+// worktree of the run and no tail of it is a file there (#898). The run cannot go on without that
+// file and a retry finds the same, so the Returned names the path and the worktree and what the
+// human does, the run closes as returned (its trigger is spent, so no next tick starts it again)
+// and the tick ends without an error. A failed post closes the run as start_failed, and retry
+// tries once more.
+func (ap applier) returnOutsideHandoff(ctx context.Context, a Action, runID int64, session string, e *OutsideWorktreeError) error {
+	ra := a
+	ra.Reason, ra.ReasonArg = "reason_handoff_outside", fmt.Sprintf("%s (worktree %s)", e.Path, e.Worktree)
+	reason := reasonText(ra)
+	body := protocol.RenderReturned(reason, session, "", "", a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return ap.startFailed(ctx, runID, "post", err)
+	}
+	ap.logf("%s#%d: run %d returned: %s", a.Repo, a.Issue, runID, reason)
 	return errors.Join(ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)),
 		ap.closeRun(ctx, runID, runs.Returned, reason))
 }

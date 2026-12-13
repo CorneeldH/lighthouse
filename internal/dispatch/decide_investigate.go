@@ -27,7 +27,7 @@ func investigateKey(id int64) string {
 // cannot hand on (recoverReturn).
 var notInvestigated = []string{
 	"reason_needs_brainstorm", "reason_interactive",
-	"reason_own_work", "reason_start_failed", "reason_pusher_no_after",
+	"reason_own_work", "reason_handoff_outside", "reason_start_failed", "reason_pusher_no_after",
 }
 
 // investigation is where the investigation of a Returned runs: the run row that gave it back, or

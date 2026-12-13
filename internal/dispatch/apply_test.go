@@ -486,24 +486,52 @@ func TestApplyStartRelocatesAPlanFromAnotherCheckout(t *testing.T) {
 	}
 }
 
-// A plan the run's worktree does not hold closes the run as start_failed within the tick, with
-// the path in the reason, and launches nothing.
-func TestApplyStartPlanNotInTheWorktreeFails(t *testing.T) {
+// A plan the run's worktree does not hold gives the issue back once (#898): a Returned with the
+// path, the worktree and what the human does, the issue to To do with a label, the run closed as
+// returned, nothing launched, and no error, so the tick exits 0 and the spent trigger starts
+// nothing next tick.
+func TestApplyStartPlanNotInTheWorktreeReturns(t *testing.T) {
 	h := newHarness(t)
 	h.wp.root = t.TempDir()
 	a := startAction()
 	a.Command = "/lighthouse-review-plan /home/u/repo/design/plans/p.md"
 	a.Prompt = a.Command + " (issue #7, controller-run)"
-	if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
-		t.Fatal("Apply: want an error")
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
 	}
 	if len(h.wp.spawned) != 0 {
 		t.Errorf("spawned %+v, want none", h.wp.spawned)
 	}
+	assertOutsideReturned(t, h)
+	// The spent trigger: a second tick with the same action claims nothing and posts nothing.
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("second Apply: %v", err)
+	}
+	if got := len(h.poster(applyRepo).bodies); got != 1 {
+		t.Errorf("second tick posted again: %d bodies", got)
+	}
+}
+
+// assertOutsideReturned checks the single Returned, the label and To do, and the returned run of a
+// start whose plan is not in the worktree.
+func assertOutsideReturned(t *testing.T, h *harness) {
+	t.Helper()
+	bodies := h.poster(applyRepo).bodies
+	if len(bodies) != 1 {
+		t.Fatalf("posted %q, want one Returned", bodies)
+	}
+	for _, want := range []string{"🤖 Teruggegeven", "/home/u/repo/design/plans/p.md", h.wp.root, "commit en push het bestand", "schrijf de handoff opnieuw"} {
+		if !strings.Contains(bodies[0], want) {
+			t.Errorf("body lacks %q:\n%s", want, bodies[0])
+		}
+	}
+	if p := h.poster(applyRepo); len(p.labels) == 0 || len(p.sets) == 0 {
+		t.Errorf("labels = %q, sets = %q; want the issue given back with a label and To do", p.labels, p.sets)
+	}
 	rows := h.history(t)
-	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.StartFailed ||
-		!strings.HasPrefix(rows[0].Reason, "handoff path: /home/u/repo/design/plans/p.md ") {
-		t.Errorf("rows = %+v, want one closed start_failed with reason handoff path: /home/u/repo/design/plans/p.md …", rows)
+	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Returned ||
+		!strings.Contains(rows[0].Reason, "/home/u/repo/design/plans/p.md") {
+		t.Errorf("rows = %+v, want one closed returned run with the path in its reason", rows)
 	}
 }
 
