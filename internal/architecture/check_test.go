@@ -278,20 +278,22 @@ func TestCheckTooLong(t *testing.T) {
 }
 
 func TestCheckTooLongCore(t *testing.T) {
+	const doc = "docs/architecture/core.md"
 	for name, tc := range map[string]struct {
 		extra int
 		clean bool
 	}{"400": {0, true}, "401": {1, false}} {
 		t.Run(name, func(t *testing.T) {
 			files := checkFiles()
-			files["docs/areas/core.md"] = files["docs/areas/x.md"]
-			delete(files, "docs/areas/x.md")
-			files["docs/architecture/core.md"] = strings.Replace(files["docs/architecture/x.md"], "area: x\n", "area: core\n", 1)
-			delete(files, "docs/architecture/x.md")
+			for _, dir := range []string{"docs/areas/", "docs/architecture/"} {
+				files[dir+"core.md"] = files[dir+"x.md"]
+				delete(files, dir+"x.md")
+			}
+			files[doc] = strings.Replace(files[doc], "area: x\n", "area: core\n", 1)
 			root := cleanRoot(t, files)
-			content := readRel(t, root, "docs/architecture/core.md")
+			content := readRel(t, root, doc)
 			pad := 400 - strings.Count(content, "\n") + tc.extra
-			edit(t, root, "docs/architecture/core.md", content+strings.Repeat("filler\n", pad))
+			edit(t, root, doc, content+strings.Repeat("filler\n", pad))
 			got := checkFindings(t, root)
 			if tc.clean {
 				if len(got) != 0 {
