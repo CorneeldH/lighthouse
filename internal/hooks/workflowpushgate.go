@@ -192,7 +192,7 @@ func checkSpec(git func(...string) (string, error), root string, s pushSpec, def
 		return pushUncheckable(err.Error()), true
 	}
 	if len(paths) > 0 {
-		return hook.Block(reasonWorkflowPath, pushGatePrefix+"blocked — "+workflowguard.Refusal(rng, paths)), true
+		return hook.Block(reasonWorkflowPath, pushGatePrefix+"blocked — "+workflowguard.Refusal(rng, paths)+workflowPushNext), true
 	}
 	return hook.Result{}, false
 }
@@ -311,3 +311,6 @@ func isRedirectOp(w string) bool {
 func isDigits(w string) bool {
 	return w != "" && strings.Trim(w, "0123456789") == ""
 }
+
+// workflowPushNext is the closing paragraph of a refused workflow push.
+const workflowPushNext = "\nNext: leave the .github/workflows/ change out of this push; the workflow pusher pushes it (next: push-workflows).\n"

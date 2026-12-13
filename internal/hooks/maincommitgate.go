@@ -159,13 +159,14 @@ func checkInvocation(ctx context.Context, inv gitinvocations.Invocation, protect
 		"This repo has no branch protection on GitHub (free private repo),\n"+
 		"so the line is drawn here. Nothing lands directly on '"+protected+"'.\n"+
 		"\n"+
-		"What you can do:\n"+
+		"Options:\n"+
 		"  1. Work in a worktree on its own branch:\n"+
 		"     "+worktreeAddHint()+"\n"+
 		"  2. Is the work already in the main checkout? Move it:\n"+
 		"     git -C '"+root+"' stash push -u -m move-<tag>\n"+
 		"  3. If it really has to go on '"+protected+"', deliberately and once:\n"+
-		"     touch '"+root+"/.claude/allow-main'   # and remove it afterwards\n"), true
+		"     touch '"+root+"/.claude/allow-main'   # and remove it afterwards\n"+
+		"\nNext: pick one of the options above and run the command again.\n"), true
 }
 
 // readGatePayload reads `.tool_input.command` and `.cwd` the way `jq -r '.x // empty'` does. ok is

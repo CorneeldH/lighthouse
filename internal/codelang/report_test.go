@@ -85,7 +85,7 @@ func TestMainOutput(t *testing.T) {
 			comments++
 		}
 	}
-	last, secondLast := out[len(out)-1], out[len(out)-2]
+	next, last, secondLast := out[len(out)-1], out[len(out)-2], out[len(out)-3]
 	switch {
 	case out[0] != "[code-language-check/non-english] code-language-check: "+path+" is not English":
 		t.Errorf("first line %q", out[0])
@@ -96,7 +96,9 @@ func TestMainOutput(t *testing.T) {
 	case secondLast != "… and 5 more":
 		t.Errorf("second-last line %q", secondLast)
 	case last != `The whole file must be English. A line that is deliberately not English gets "lighthouse: allow-language".`:
-		t.Errorf("last line %q", last)
+		t.Errorf("line before Next %q", last)
+	case next != strings.TrimSuffix(strings.TrimPrefix(nonEnglishNext, "\n"), "\n"):
+		t.Errorf("last line %q", next)
 	}
 
 	clean := filepath.Join(root, "b.py")
@@ -123,8 +125,8 @@ func TestReportExplainsModuleNameFinding(t *testing.T) {
 	out := strings.Split(strings.TrimSuffix(res.Stderr, "\n"), "\n")
 	want := "The module name 'lees_bestand' is not English either; the marker cannot clear it: " +
 		"rename the file or add it to `code_language_exempt`."
-	if res.Code != 2 || len(out) < 2 || !strings.HasPrefix(out[len(out)-2], "The whole file must be English.") ||
-		out[len(out)-1] != want {
+	if res.Code != 2 || len(out) < 3 || !strings.HasPrefix(out[len(out)-3], "The whole file must be English.") ||
+		out[len(out)-2] != want || out[len(out)-1] != strings.TrimSuffix(strings.TrimPrefix(nonEnglishNext, "\n"), "\n") {
 		t.Fatalf("module name: code %d stderr %q", res.Code, res.Stderr)
 	}
 
@@ -144,7 +146,7 @@ func TestReportNamesPath(t *testing.T) {
 	want := "The directory name 'bestanden' is not English either; the marker cannot clear it: " +
 		"rename the file or its directory, or add the file to `code_language_exempt`."
 	if res.Code != 2 || !strings.Contains(res.Stderr, "\n"+path+":1: directory: bestanden [layer 1]\n") ||
-		out[len(out)-1] != want {
+		out[len(out)-2] != want || !strings.HasSuffix(res.Stderr, nonEnglishNext) {
 		t.Errorf("code %d stderr %q", res.Code, res.Stderr)
 	}
 }
@@ -359,7 +361,7 @@ func TestMainNoticeContract(t *testing.T) {
 	if res.Code != 2 || !strings.HasPrefix(res.Stderr, "[code-language-check/non-english] code-language-check: "+path+" is not English\n") ||
 		!strings.HasSuffix(res.Stderr, "allow-language\".\n\ncode-language-check: NOTICE — layer 2 did not answer "+
 			"(layer 2 skipped under bash-write-check); 1 doubtful units not checked:\n"+
-			path+":2: name: legacy_processed_lijst_weg\n") || res.Text != "" {
+			path+":2: name: legacy_processed_lijst_weg"+nonEnglishNext) || res.Text != "" {
 		t.Errorf("findings and notice: %+v", res)
 	}
 }

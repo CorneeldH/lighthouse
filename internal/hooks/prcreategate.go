@@ -83,7 +83,7 @@ func PrCreateGate(ctx context.Context, root, _ string, p hook.Payload) hook.Resu
 	case code == 2 && strings.Contains(stderr, "COULD NOT CHECK"):
 		return hook.CouldNotCheck(stderr)
 	case code == 2:
-		return hook.Block(reasonPRBody, stderr)
+		return hook.Block(reasonPRBody, stderr+prBodyNext)
 	case code == 3:
 		// Two-step rule: without a forge tool (`gh`, `glab`, `forge`) and `pr` or `mr` in the
 		// raw text there is nothing to check, and one stray apostrophe locks nothing up.
@@ -123,3 +123,6 @@ func prGateCouldNotCheck(reason string) string {
 		"This command may contain a PR or MR create. 'Could not check' is\n" +
 		"not a green light, so this does not pass silently.\n"
 }
+
+// prBodyNext is the closing paragraph of a refused PR body.
+const prBodyNext = "\nNext: fix the PR body as listed above (Closes #N with evidence, Refs #N — <reason>, or No issue: <reason>) and run the command again.\n"
