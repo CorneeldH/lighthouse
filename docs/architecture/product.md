@@ -82,6 +82,8 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`,
   which prints the areas a diff touches and exits 1 while one has no doc change.
+  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
+  for the lighthouse repo only and keep working under their full name.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
   after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
