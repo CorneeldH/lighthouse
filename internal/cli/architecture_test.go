@@ -207,3 +207,20 @@ func TestAffectedRefusesOptionAsCommit(t *testing.T) {
 		t.Errorf("%s was created", target)
 	}
 }
+
+// Classification: cli-output. Fails when the hidden architecture command stops running generate
+// and check (exit 0, empty stdout) or stops being hidden.
+func TestHiddenArchitectureStillRuns(t *testing.T) {
+	architectureRepo(t, architectureTOML, architectureArea)
+	var o, e bytes.Buffer
+	cmd, _, err := NewRoot(strings.NewReader(""), &o, &e).Find([]string{"architecture"})
+	if err != nil || !cmd.Hidden {
+		t.Fatalf("architecture: err %v, hidden %v", err, cmd != nil && cmd.Hidden)
+	}
+	if code, out, errOut := runArchitecture(t, "generate"); code != 0 {
+		t.Fatalf("generate: code %d out %q err %q", code, out, errOut)
+	}
+	if code, out, errOut := runArchitecture(t, "check"); code != 0 || out != "" {
+		t.Errorf("check: code %d out %q err %q", code, out, errOut)
+	}
+}
