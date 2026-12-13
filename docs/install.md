@@ -393,7 +393,7 @@ until you set it up.
    roborev = "local"
    ```
 
-2. Put `roborev` and `codex` on `PATH`. The roborev version follows `[pins.roborev]`.
+2. Put `roborev` and `codex` on `PATH`. If your `lighthouse.toml` has a `[pins.roborev]` section, that is the roborev version to install (see [pins.md](pins.md#wat-een-pin-is)).
 3. Add a `.roborev.toml` in the repository root. This is the smallest useful one:
 
    ```toml
@@ -439,7 +439,7 @@ What each key does:
   `lighthouse config ci.bot_login` gives rc 0 and the workflow file exists. It is also the
   author the pins lane recognises.
 
-Set all three, otherwise the lane runs twice (the workflow and `close-issue`).
+Set all three. A missing client-id variable or private-key secret means `init` does not install the workflow at all. With the workflow installed, a missing `bot_login` makes the lane run twice (the workflow and `close-issue`).
 
 How to see that it works: `lighthouse init --upgrade` installs
 `.github/workflows/lighthouse-unblock-dependents.yml` and prints no `not installed` line, and
@@ -465,6 +465,9 @@ optional `Priority` field gives `priority_field_id` and its options. The JSON sh
 `field-list` (an `id` per field and per option) is not verified here against a real project;
 read the output and copy the IDs from it.
 
+`project_owner` is optional: set it when the project belongs to another account than the
+repository owner (it defaults to the repo owner).
+
 The status options `To do`, `In progress` and `Done` are required. A repository with a
 `[controller]` table also needs `Controller`.
 
@@ -474,6 +477,7 @@ project_number = 1
 project_id = "PVT_..."
 status_field_id = "PVTSSF_..."
 priority_field_id = "PVTSSF_..."   # optional
+project_owner = "<owner>"         # optional
 
 [forge.board.status_options]
 "To do" = "<option id>"
@@ -491,7 +495,9 @@ permission. Without them you get a 403. If your `gh` token lacks the scope, run
 
 How to see that it works: `lighthouse board-start <nr>` prints `board: #<nr> To do → In
 progress` and no `skipped` or `ERROR`. This moves the issue for real, so use a throwaway issue
-and put it back afterwards by hand.
+that is already on the board at `To do`, and put it back afterwards by hand. Otherwise
+`board-start` prints `board: #<nr> is not on the board` or `board: #<nr> stays …` and moves
+nothing.
 
 ## Running runs
 
