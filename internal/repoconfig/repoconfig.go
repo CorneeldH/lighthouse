@@ -44,6 +44,8 @@ type Repo struct {
 	ReportErr error
 	// Schedules is [[schedule]], validated by Load; empty when the repo has none.
 	Schedules []Schedule
+	// Maps is [[map]], validated by Load; empty when the repo has none.
+	Maps []Map
 	// Experiments is [[experiment]], validated by Load; empty when the repo has none.
 	Experiments []Experiment
 	// Paths is [paths]: repo-relative paths, "" when a key is not set.
@@ -177,6 +179,7 @@ type rawFile struct {
 	Report     toml.Primitive  `toml:"report"`
 	Schedule   []rawSchedule   `toml:"schedule"`
 	Experiment []rawExperiment `toml:"experiment"`
+	Map        []rawMap        `toml:"map"`
 }
 
 // DefaultLabels are the blocking label names of a repo without a repo config: the defaults of
@@ -290,6 +293,11 @@ func LoadFile(path string) (Repo, error) {
 		return Repo{}, fmt.Errorf("%s: %w", path, err)
 	}
 	r.Experiments = experiments
+	maps, err := mapsFrom(raw.Map, md)
+	if err != nil {
+		return Repo{}, fmt.Errorf("%s: %w", path, err)
+	}
+	r.Maps = maps
 	return r, nil
 }
 
