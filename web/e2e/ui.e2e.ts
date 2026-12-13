@@ -262,6 +262,29 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
   }
 })
 
+// Every run state of the Controller, scoped to the seeded rows (the labels are also in other regions' vocabulary).
+test('controller: shows a run in every state', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(`${url}/#controller`)
+  const running = page.getByRole('region', { name: 'Running runs' })
+  const row = (nr: number) => running.getByRole('listitem').filter({ hasText: `test/repo#${nr}` })
+  await expect(row(31)).toContainText('working')
+  await expect(row(32)).toContainText('waiting')
+  await expect(row(33)).toContainText('done · next tick decides')
+  await expect(row(34)).toContainText('not measured')
+
+  const parked = page.getByRole('region', { name: 'Parked runs' })
+  await expect(parked.getByRole('listitem').filter({ hasText: 'test/repo#35' })).toContainText('Parked run')
+
+  await expect(row(37).getByRole('img', { name: 'task 2 of 5 · build' })).toBeVisible()
+  await expect(row(38).getByRole('img', { name: 'task 3 of 5 · review' })).toBeVisible()
+  await expect(row(39).getByRole('img', { name: 'final review' })).toBeVisible()
+
+  const scheduled = running.getByRole('listitem').filter({ hasText: 'scheduled architecture-scan' })
+  await expect(scheduled.getByText('test/repo · scheduled architecture-scan')).toBeVisible()
+})
+
 test('every tab shows its content: an error message fails the gate', async ({ page, github, lighthouse }) => {
   github.set({ status: 500 })
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
