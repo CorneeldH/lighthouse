@@ -539,14 +539,6 @@
               ]
             },
             {
-              "key": "paths.history",
-              "level": "advanced",
-              "required": "no",
-              "about": "The file with the project's history; only the lighthouse binary checks it for now.",
-              "example": "docs/history.md",
-              "readers": []
-            },
-            {
               "key": "paths.labels",
               "level": "advanced",
               "required": "no",
