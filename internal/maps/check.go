@@ -176,7 +176,7 @@ func (c *checker) kindAndStatus(e entry) {
 }
 
 func (c *checker) plannedIssue(e entry) {
-	if e.status == statusPlanned && strField(e.item, fieldIssue) == "" {
+	if e.status == statusPlanned && !present(e.item, fieldIssue) {
 		c.add(e.id, "planned without issue")
 	}
 }

@@ -155,3 +155,11 @@ func TestCheckCouldNotCheck(t *testing.T) {
 		t.Error("missing catalog: no error")
 	}
 }
+
+// A planned item may carry its issue as a number, the form loop.json uses ("issue": 168).
+func TestCheckPlannedNumericIssue(t *testing.T) {
+	planned := `{"id":"skill:soon","kind":"skill","status":"planned","issue":168,"what":"w","why":"y"}`
+	if got := checkItems(t, alphaItem, betaItem, planned); len(got) != 0 {
+		t.Errorf("planned item with a numeric issue has problems: %q", got)
+	}
+}
