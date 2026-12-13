@@ -42,26 +42,24 @@ func NewName(old string) string {
 // too; a missing one gets its old default. named reports whether the file named any. A missing
 // or unreadable file is an error.
 func ReadOldNames(tomlPath string) (old OldNames, named bool, err error) {
+	// Raw map, not a struct with the new keys as tags: this is a migration reader, not a reader
+	// of the live keys the config map documents.
 	var raw struct {
-		Labels struct {
-			NeedsMind    string `toml:"needs_mind"`
-			NeedsHands   string `toml:"needs_hands"`
-			NeedsSession string `toml:"needs_session"`
-			NeedsAction  string `toml:"needs_action"`
-		} `toml:"labels"`
+		Labels map[string]any `toml:"labels"`
 	}
 	if _, err := toml.DecodeFile(tomlPath, &raw); err != nil {
 		return OldNames{}, false, fmt.Errorf("labelmigrate: cannot read %s: %w", tomlPath, err)
 	}
+	str := func(k string) string { v, _ := raw.Labels[k].(string); return v }
 	old = OldDefaults
-	for _, v := range []string{raw.Labels.NeedsMind, raw.Labels.NeedsSession} {
-		if v != "" && (v == raw.Labels.NeedsMind || NewName(v) != v) {
+	for _, k := range []string{"needs_mind", "needs_session"} {
+		if v := str(k); v != "" && (k == "needs_mind" || NewName(v) != v) {
 			old.Mind, named = v, true
 			break
 		}
 	}
-	for _, v := range []string{raw.Labels.NeedsHands, raw.Labels.NeedsAction} {
-		if v != "" && (v == raw.Labels.NeedsHands || NewName(v) != v) {
+	for _, k := range []string{"needs_hands", "needs_action"} {
+		if v := str(k); v != "" && (k == "needs_hands" || NewName(v) != v) {
 			old.Hands, named = v, true
 			break
 		}
