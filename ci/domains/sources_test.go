@@ -70,6 +70,9 @@ func (e exemption) covers(rel string) bool {
 
 // exemptions are replace-only, never a whole-file exemption (except selfFile, handled by the
 // caller). The order is the order of precedence.
+// docsPrefix is the path prefix the exemptions below strip from a Go source.
+const docsPrefix = "docs/"
+
 var exemptions = []exemption{
 	// The size rule of roborev-gate classifies a changed path as code or not; it reads no file.
 	{exact: []string{"internal/roborev/size.go"}, strip: []string{"docs/"}},
@@ -130,6 +133,10 @@ var exemptions = []exemption{
 	// docs/p.md and docs/plan.md are doc paths inside test strings of RepoRelDoc, run against a temp
 	// repo, never read from this repo.
 	{exact: []string{"internal/review/record_test.go"}, strip: []string{"docs/"}},
+	// docs/<file>.md is the pattern and the message of the test that forbids it in pack/; the test reads pack/, never this repo's docs.
+	{exact: []string{"internal/packcontract/packfiles_test.go"}, strip: []string{docsPrefix}},
+	// docs/ is asserted absent from the version-change issue body: a negative check, never a read.
+	{exact: []string{"internal/cli/tick_versions_test.go"}, strip: []string{docsPrefix}},
 	// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
 	{exact: []string{"internal/cli/tick_versions.go"}, strip: []string{"docs/"}},
 	// docs/install.md is a pointer printed in the "not installed" message, never read from this repo.
