@@ -50,7 +50,7 @@ function liveRun(runs: Run[], repo: string, nr: number): Run | undefined {
   )
 }
 
-export type IssueStateName = 'done' | 'needs_mind' | 'needs_hands' | 'active' | 'ready'
+export type IssueStateName = 'done' | 'needs_session' | 'needs_action' | 'active' | 'ready'
 
 // The state of an open issue and whether a blockade lies on it: the first row that fits (same
 // rows as issuestate.Of in Go); a done issue is never in `issues`. A blockade is a blocked_*
@@ -65,9 +65,9 @@ export function issueState(
     labels.includes('blocked_issue') ||
     labels.includes('blocked_external') ||
     (issue.blocked_by?.length ?? 0) > 0
-  if (issue.open_question) return { state: 'needs_hands', blocked }
-  if (labels.includes('needs_mind')) return { state: 'needs_mind', blocked }
-  if (labels.includes('needs_hands') && !blocked) return { state: 'needs_hands', blocked }
+  if (issue.open_question) return { state: 'needs_action', blocked }
+  if (labels.includes('needs_session')) return { state: 'needs_session', blocked }
+  if (labels.includes('needs_action') && !blocked) return { state: 'needs_action', blocked }
   if (
     liveRun(runs, repo, issue.number) !== undefined ||
     issue.status === 'Controller' ||
@@ -175,8 +175,8 @@ function runnerOf(run: Run | undefined, issue: Issue): GNode['runner'] {
 function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
   const run = liveRun(runs, repo.slug, issue.number)
   const { state, blocked } = issueState(issue, runs, repo.slug)
-  // `active` = the issue is being worked on, whatever its final status (needs_hands and
-  // needs_mind can hold for an issue with a live run).
+  // `active` = the issue is being worked on, whatever its final status (needs_action and
+  // needs_session can hold for an issue with a live run).
   const active =
     run !== undefined || issue.status === 'In progress' || issue.status === 'Controller'
   const key = keyOf(repo.slug, issue.number)
@@ -384,7 +384,7 @@ export interface Block {
   blocked: boolean
 }
 
-const GROUP_ORDER: IssueStateName[] = ['done', 'needs_hands', 'active', 'ready', 'needs_mind']
+const GROUP_ORDER: IssueStateName[] = ['done', 'needs_action', 'active', 'ready', 'needs_session']
 
 export interface MilestoneRow {
   blocks: Block[]
@@ -663,7 +663,7 @@ export const MILESTONE_FILTER_BACKLOG = 'backlog'
 export const milestoneKey = (repo: string, number: number): string => `${repo}#m${number}`
 
 // Blocked is no column: it is the cross on the card.
-const STATUS_ORDER: IssueStateName[] = ['needs_mind', 'ready', 'active', 'needs_hands', 'done']
+const STATUS_ORDER: IssueStateName[] = ['needs_session', 'ready', 'active', 'needs_action', 'done']
 
 function waitsText(node: GNode, graph: Graph, labels: string[]): string | null {
   if (!node.blocked) return null
@@ -675,7 +675,7 @@ function waitsText(node: GNode, graph: Graph, labels: string[]): string | null {
 
 // The tier of a card inside its column, sorted before the weight: in to do a blocked_external
 // issue sinks, in active the controller's own work sinks, and in needs hands an open question comes
-// first and a needs_hands label alone last; needs mind has no tier.
+// first and a needs_action label alone last; needs mind has no tier.
 function statusTier(card: StatusCard, issue: Issue | undefined): number {
   const labels = issue?.labels ?? []
   switch (card.state) {
@@ -683,7 +683,7 @@ function statusTier(card: StatusCard, issue: Issue | undefined): number {
       return labels.includes('blocked_external') ? 1 : 0
     case 'active':
       return card.runner === 'controller' ? 1 : 0
-    case 'needs_hands':
+    case 'needs_action':
       return issue?.open_question ? 0 : 1
     default:
       return 0

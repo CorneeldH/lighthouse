@@ -105,7 +105,7 @@
  },
  {
   "args": [
-   "labels.needs_mind"
+   "labels.needs_session"
   ],
   "rc": 0,
   "stdout": "nm\n",
@@ -113,7 +113,7 @@
  },
  {
   "args": [
-   "labels.needs_hands"
+   "labels.needs_action"
   ],
   "rc": 0,
   "stdout": "nh\n",

@@ -324,7 +324,7 @@ func checkRoute(j *Judgment, raw rawJudgment, f Facts, c Context) error {
 	if err := checkRouteGate(gate, sub, raw); err != nil {
 		return err
 	}
-	if err := checkRouteNeedsMind(gate, sub, f, c); err != nil {
+	if err := checkRouteNeedsSession(gate, sub, f, c); err != nil {
 		return err
 	}
 	raw.RouteLine = withOpenBlockers(raw.RouteLine, m[5], sub, f, c)
@@ -356,9 +356,9 @@ func checkRouteGate(gate int, sub string, raw rawJudgment) error {
 	return nil
 }
 
-// checkRouteNeedsMind rejects a route other than 4c for an issue that carries the needs_mind label.
-func checkRouteNeedsMind(gate int, sub string, f Facts, c Context) error {
-	for _, l := range []string{c.Labels.NeedsMind} {
+// checkRouteNeedsSession rejects a route other than 4c for an issue that carries the needs_session label.
+func checkRouteNeedsSession(gate int, sub string, f Facts, c Context) error {
+	for _, l := range []string{c.Labels.NeedsSession} {
 		if l != "" && slices.Contains(f.Labels, l) && sub != "c" {
 			return invalid("the issue carries %s, so the route must be 4c, not %d%s", l, gate, sub)
 		}
@@ -366,10 +366,10 @@ func checkRouteNeedsMind(gate int, sub string, f Facts, c Context) error {
 	return nil
 }
 
-// withOpenBlockers returns the route line; a needs_mind issue with an open blocker routes to 4c and
+// withOpenBlockers returns the route line; a needs_session issue with an open blocker routes to 4c and
 // says so: Go adds what the model left out. reason is the reason part of the route line.
 func withOpenBlockers(routeLine, reason, sub string, f Facts, c Context) string {
-	if open := issuestate.OpenBlockers(f.Blockers); sub == "c" && len(open) > 0 && c.Labels.NeedsMind != "" && slices.Contains(f.Labels, c.Labels.NeedsMind) {
+	if open := issuestate.OpenBlockers(f.Blockers); sub == "c" && len(open) > 0 && c.Labels.NeedsSession != "" && slices.Contains(f.Labels, c.Labels.NeedsSession) {
 		var refs []string
 		for _, n := range open {
 			refs = append(refs, "#"+strconv.Itoa(n))

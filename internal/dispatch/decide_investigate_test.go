@@ -148,7 +148,7 @@ func TestInvestigateGiveBackDoesNotAwait(t *testing.T) {
 func TestIdleLeavesOwnInvestigatedAlone(t *testing.T) {
 	in := idleInput(t, 0)
 	item7(&in).Comments = []Comment{started, {ID: 62, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z",
-		Body: protocol.RenderInvestigated("needs_hands", "secret ontbreekt", "Zet de secret.", "", "nl")}}
+		Body: protocol.RenderInvestigated("needs_action", "secret ontbreekt", "Zet de secret.", "", "nl")}}
 	repo := in.Repos[0]
 	it := repo.Snapshot.Items[0]
 	c := issueCtx{repo: repo, it: it, hs: headers(it), base: Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: "nl"}, now: in.Now}
@@ -182,7 +182,7 @@ func TestApplyReturnAwaitingInvestigationSetsNothing(t *testing.T) {
 				t.Errorf("await: labels %q, board %q; want neither", p.labels, p.sets)
 			}
 		} else {
-			wantGivenBack(t, p, "needs_hands")
+			wantGivenBack(t, p, "needs_action")
 		}
 		if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Returned {
 			t.Errorf("await %v: row = %+v, want closed as returned", await, rows[0])

@@ -1,5 +1,5 @@
 // Package labelmigrate migrates a repository from the old human labels (needs_shaping,
-// needs_decision, needs_testing) to needs_mind and needs_hands. This file rewrites the
+// needs_decision, needs_testing) to needs_session and needs_action. This file rewrites the
 // taxonomy file and the [labels] table of lighthouse.toml; the old names appear here on purpose.
 package labelmigrate
 
@@ -13,7 +13,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/labels"
 )
 
-// MindColor is the colour of the needs_mind label.
+// MindColor is the colour of the needs_session label.
 const MindColor = "FBCA04"
 
 // OldNames are the forge names of the three retired labels.
@@ -22,7 +22,7 @@ type OldNames struct{ Shaping, Decision, Testing string }
 // OldDefaults are the built-in names the retired labels had without a [labels] table.
 var OldDefaults = OldNames{"needs-shaping", "needs-decision", "needs-testing"}
 
-// LabelsKeys says which keys [labels] holds: any of the old ones, needs_mind, needs_hands. Like
+// LabelsKeys says which keys [labels] holds: any of the old ones, needs_session, needs_action. Like
 // ReadOldNames, ReadLabelsKeys reads raw.
 type LabelsKeys struct{ Old, Mind, Hands bool }
 
@@ -37,8 +37,8 @@ func ReadLabelsKeys(tomlPath string) (LabelsKeys, error) {
 	_, s := raw.Labels["needs_shaping"]
 	_, d := raw.Labels["needs_decision"]
 	_, t := raw.Labels["needs_testing"]
-	_, m := raw.Labels["needs_mind"]
-	_, h := raw.Labels["needs_hands"]
+	_, m := raw.Labels["needs_session"]
+	_, h := raw.Labels["needs_action"]
 	return LabelsKeys{Old: s || d || t, Mind: m, Hands: h}, nil
 }
 
@@ -124,8 +124,8 @@ func RewriteTaxonomy(src []byte, old OldNames, mind, hands string) ([]byte, erro
 }
 
 var oldKeyRE = regexp.MustCompile(`^\s*(needs_shaping|needs_decision|needs_testing)\s*=`)
-var mindKeyRE = regexp.MustCompile(`^\s*needs_mind\s*=`)
-var handsKeyRE = regexp.MustCompile(`^\s*needs_hands\s*=`)
+var mindKeyRE = regexp.MustCompile(`^\s*needs_session\s*=`)
+var handsKeyRE = regexp.MustCompile(`^\s*needs_action\s*=`)
 
 // tableHeader reports whether the trimmed line t is a table header ([x] or [[x]], with an
 // optional trailing comment) and whether that header is [labels].
@@ -141,15 +141,15 @@ func tableHeader(t string) (isLabels, ok bool) {
 }
 
 // RewriteLabelsTable replaces, in [labels], the lines of needs_shaping, needs_decision and
-// needs_testing by one needs_mind = "<mind>" at the place of the first of them; other lines and
-// comments stay, and other tables are not touched. When needs_mind is already there the old lines
+// needs_testing by one needs_session = "<mind>" at the place of the first of them; other lines and
+// comments stay, and other tables are not touched. When needs_session is already there the old lines
 // are only removed.
 func RewriteLabelsTable(src []byte, mind string) ([]byte, error) {
 	return RewriteLabelsTableHands(src, mind, "")
 }
 
 // RewriteLabelsTableHands is RewriteLabelsTable that, when hands is not empty and [labels] has no
-// needs_hands, also writes needs_hands = "<hands>" at the first old line it removes.
+// needs_action, also writes needs_action = "<hands>" at the first old line it removes.
 func RewriteLabelsTableHands(src []byte, mind, hands string) ([]byte, error) {
 	lines := strings.Split(string(src), "\n")
 	inLabels := false
@@ -176,11 +176,11 @@ func RewriteLabelsTableHands(src []byte, mind, hands string) ([]byte, error) {
 			inLabels = isLabelsHeader
 		} else if inLabels && oldKeyRE.MatchString(l) {
 			if !placed {
-				out = append(out, fmt.Sprintf("needs_mind = %q", mind))
+				out = append(out, fmt.Sprintf("needs_session = %q", mind))
 				placed = true
 			}
 			if hands != "" && !hasHands {
-				out = append(out, fmt.Sprintf("needs_hands = %q", hands))
+				out = append(out, fmt.Sprintf("needs_action = %q", hands))
 				hasHands = true
 			}
 			continue

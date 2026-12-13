@@ -31,8 +31,8 @@ P2 = "321d79fc"
 [labels]
 blocked_issue = "3-blocked-issue"
 blocked_external = "3-blocked-external"
-needs_mind = "3-needs-mind"
-needs_hands = "3-needs-hands"
+needs_session = "3-needs-mind"
+needs_action = "3-needs-hands"
 area_prefix = "2-area:"
 
 [paths]

@@ -36,7 +36,7 @@ type Blocker struct {
 }
 
 // Issue is one open issue. Status is its board Status, "" when it has none. Labels are the
-// `[labels]` keys of its blocking and human labels (for example "needs_mind",
+// `[labels]` keys of its blocking and human labels (for example "needs_session",
 // "blocked_external"), in issuestate.Keys order; never nil. OpenQuestion is true when the issue
 // has an open question for the human.
 type Issue struct {

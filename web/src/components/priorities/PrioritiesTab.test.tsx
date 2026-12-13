@@ -262,7 +262,7 @@ describe('PrioritiesTab', () => {
       expect(text(labelsList())).toEqual(LABELS)
       const state = (l: HTMLElement) => Array.from(l.querySelectorAll('[data-testid="legend-block"]')).map((b) => b.getAttribute('data-state'))
       expect(state(progressList())).toEqual(['ready', 'active', 'done'])
-      expect(state(labelsList())).toEqual(['needs_mind', 'ready', 'needs_hands'])
+      expect(state(labelsList())).toEqual(['needs_session', 'ready', 'needs_action'])
       const blocks = labelsList().querySelectorAll('[data-testid="legend-block"]')
       expect(blocks[0].querySelector('svg')).toBeNull()
       expect(blocks[1].querySelector('svg')).not.toBeNull()

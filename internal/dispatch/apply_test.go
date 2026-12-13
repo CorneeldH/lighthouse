@@ -37,7 +37,7 @@ const (
 
 // testLabels names every blocking label after its key.
 var testLabels = repoconfig.Labels{BlockedIssue: "blocked_issue", BlockedExternal: "blocked_external",
-	NeedsMind: "needs_mind", NeedsHands: "needs_hands"}
+	NeedsSession: "needs_session", NeedsAction: "needs_action"}
 
 var applyNow = time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
 
@@ -2756,10 +2756,10 @@ func TestApplyReturnSetsToDoWithLabel(t *testing.T) {
 		blocked bool
 		label   string
 	}{
-		{"reason_needs_brainstorm", false, "needs_mind"},
-		{"reason_interactive", false, "needs_mind"},
+		{"reason_needs_brainstorm", false, "needs_session"},
+		{"reason_interactive", false, "needs_session"},
 		{"reason_pr_red", true, "blocked_issue"},
-		{"reason_silent", false, "needs_hands"},
+		{"reason_silent", false, "needs_action"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.label, func(t *testing.T) {
@@ -2787,7 +2787,7 @@ func TestApplyReturnWithoutRunStillLabels(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 }
 
 // The forge moved a closed issue to Done: the Returned still lands, the label and board do not.
@@ -2821,7 +2821,7 @@ func TestApplyReturnOwnWorkWithoutKeySetsToDo(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{start}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 	if rows := h.history(t); len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Returned {
 		t.Errorf("rows = %+v, want one closed returned run", rows)
 	}
@@ -2833,7 +2833,7 @@ func TestApplyReturnFixPRSetsToDo(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{fixPRAction(1)}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 }
 
 // The first refused launch keeps the issue on Controller without a label: retry plans the second
@@ -2859,7 +2859,7 @@ func TestApplyReturnStartFailedAttempt2SetsToDo(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 }
 
 // tickInput is what the next tick gathers of issue 7: the item as the fake forge holds it, with
@@ -2916,14 +2916,14 @@ func TestApplyReturnHalfWrittenFinishes(t *testing.T) {
 			t.Fatalf("tick %d = %+v, %v; want %v", i+1, got, err, want)
 		}
 	}
-	wantGivenBack(t, p, "needs_hands")
+	wantGivenBack(t, p, "needs_action")
 	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Returned || len(p.bodies) != 1 {
 		t.Errorf("row = %+v, posts %d; want closed as returned under one Returned", rows[0], len(p.bodies))
 	}
 }
 
 // A Returned without a run (a handoff that wants a brainstorm) whose label edit failed is finished
-// by the next tick with the label its reason text names, needs_mind, not the default.
+// by the next tick with the label its reason text names, needs_session, not the default.
 func TestDecideFinishesReturnWithoutRun(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
@@ -2939,7 +2939,7 @@ func TestDecideFinishesReturnWithoutRun(t *testing.T) {
 			t.Fatalf("tick %d = %+v, %v; want %v", i+1, got, err, want)
 		}
 	}
-	wantGivenBack(t, p, "needs_mind")
+	wantGivenBack(t, p, "needs_session")
 }
 
 // Only the tick's own Returned is finished or investigated: a 🤖 Teruggegeven another author wrote
@@ -2968,8 +2968,8 @@ func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
 
 // A Controller issue that carries blocked_issue while its own Returned names reason_interactive
 // (the label write failed) is finished as blocked: blocked_issue stays and no human label
-// (needs_mind, needs_hands) is added next to it. Dropping the blocked mark in finishReturn
-// turns this red: ReturnLabelKey then gives needs_mind.
+// (needs_session, needs_action) is added next to it. Dropping the blocked mark in finishReturn
+// turns this red: ReturnLabelKey then gives needs_session.
 func TestDecideFinishReturnAddsNoHumanLabelToBlockedIssue(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
@@ -3004,7 +3004,7 @@ func TestApplyToDoOnlySetsStatus(t *testing.T) {
 	}
 }
 
-// A Controller issue whose last comment is the tick's own Returned and that carries needs_hands
+// A Controller issue whose last comment is the tick's own Returned and that carries needs_action
 // gets exactly one todo and then nothing: it never reaches finishReturn (the needs_* rule of
 // decideIssue comes first), and once the board says To do neither rule fires. Dropping the
 // needs_* rule gives a start or a finish_return on tick 1; the blocking-label check inside
@@ -3013,7 +3013,7 @@ func TestDecideNeedsLabelOwnReturnedNoLoop(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.bodies = []string{protocol.RenderReturned("PR rood", "", "", "", "nl")}
-	p.labels = []string{"needs_hands"}
+	p.labels = []string{"needs_action"}
 	for i, want := range [][]Kind{{KindToDo}, {}, {}} {
 		got, err := h.tick(t)
 		if err != nil || !reflect.DeepEqual(kinds(got), want) {
@@ -3027,7 +3027,7 @@ func TestDecideNeedsLabelOwnReturnedNoLoop(t *testing.T) {
 
 // A rule-13 Returned with an active blocker whose label landed but whose To do did not stays on
 // Controller with blocked_issue; the next tick finishes it as blocked (label kept, To do), and
-// then nothing is left, with no needs_hands next to blocked_issue. Skipping every blocking label
+// then nothing is left, with no needs_action next to blocked_issue. Skipping every blocking label
 // in finishReturn turns tick 1 red.
 func TestDecideFinishesBlockedReturnStuckOnController(t *testing.T) {
 	h := newHarness(t)
@@ -3311,7 +3311,7 @@ func TestApplyPushRecoverOriginContainsWithoutAfter(t *testing.T) {
 	if b := h.poster(applyRepo).bodies; len(b) != 1 || !strings.HasPrefix(b[0], "🤖 Teruggegeven") {
 		t.Errorf("posted %q, want a Teruggegeven", b)
 	}
-	if !slices.Contains(h.poster(applyRepo).labels, testLabels.NeedsHands) {
+	if !slices.Contains(h.poster(applyRepo).labels, testLabels.NeedsAction) {
 		t.Errorf("labels = %q, want the issue given back", h.poster(applyRepo).labels)
 	}
 	if rows := h.history(t); len(rows) != 1 || rows[0].Outcome != runs.Returned {

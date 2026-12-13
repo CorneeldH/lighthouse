@@ -57,8 +57,8 @@ func BuildPlan(ctx context.Context, f forge.Forge, old OldNames, l repoconfig.La
 	oldNames := uniq(old.Shaping, old.Decision, old.Testing)
 	var creates, relabels, blocks, statuses, deletes []Step
 
-	if !slices.Contains(existing, l.NeedsMind) {
-		creates = append(creates, Step{Kind: KindCreateLabel, Add: []string{l.NeedsMind}})
+	if !slices.Contains(existing, l.NeedsSession) {
+		creates = append(creates, Step{Kind: KindCreateLabel, Add: []string{l.NeedsSession}})
 	}
 	for _, is := range pl.Issues {
 		ip, err := planIssue(ctx, f, is, oldNames, old, l, runs, board)
@@ -70,7 +70,7 @@ func BuildPlan(ctx context.Context, f forge.Forge, old OldNames, l repoconfig.La
 		statuses = appendStep(statuses, ip.status)
 	}
 	for _, n := range oldNames {
-		if slices.Contains(existing, n) && n != l.NeedsMind && n != l.NeedsHands {
+		if slices.Contains(existing, n) && n != l.NeedsSession && n != l.NeedsAction {
 			deletes = append(deletes, Step{Kind: KindDeleteLabel, Remove: []string{n}})
 		}
 	}
@@ -126,11 +126,11 @@ func relabelStep(n int, labels, oldNames []string, old OldNames, l repoconfig.La
 		return nil, labels
 	}
 	var add []string
-	if (slices.Contains(labels, old.Shaping) || slices.Contains(labels, old.Decision)) && !slices.Contains(labels, l.NeedsMind) {
-		add = append(add, l.NeedsMind)
+	if (slices.Contains(labels, old.Shaping) || slices.Contains(labels, old.Decision)) && !slices.Contains(labels, l.NeedsSession) {
+		add = append(add, l.NeedsSession)
 	}
-	if slices.Contains(labels, old.Testing) && !slices.Contains(labels, l.NeedsHands) {
-		add = append(add, l.NeedsHands)
+	if slices.Contains(labels, old.Testing) && !slices.Contains(labels, l.NeedsAction) {
+		add = append(add, l.NeedsAction)
 	}
 	labels = slices.DeleteFunc(labels, func(s string) bool { return slices.Contains(remove, s) })
 	return &Step{Kind: KindRelabel, Issue: n, Add: add, Remove: remove}, append(labels, add...)
@@ -139,7 +139,7 @@ func relabelStep(n int, labels, oldNames []string, old OldNames, l repoconfig.La
 // blockStep returns the step that puts blocked_issue on an issue that needs a mind and has an
 // open blocker, nil when it needs none, and the labels the issue has afterwards.
 func blockStep(n int, labels []string, open bool, l repoconfig.Labels) (*Step, []string) {
-	if !slices.Contains(labels, l.NeedsMind) || !open || slices.Contains(labels, l.BlockedIssue) {
+	if !slices.Contains(labels, l.NeedsSession) || !open || slices.Contains(labels, l.BlockedIssue) {
 		return nil, labels
 	}
 	// blocked_issue beats blocked_external, as in issuestate.SetLabel.

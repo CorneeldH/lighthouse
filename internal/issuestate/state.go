@@ -19,11 +19,11 @@ type State string
 
 // The states of an issue. Blocked is not a state: it is the flag Result.Blocked.
 const (
-	Done       State = "done"
-	NeedsMind  State = "needs_mind"
-	NeedsHands State = "needs_hands"
-	Active     State = "active"
-	Ready      State = "ready"
+	Done         State = "done"
+	NeedsSession State = "needs_session"
+	NeedsAction  State = "needs_action"
+	Active       State = "active"
+	Ready        State = "ready"
 )
 
 // Board statuses that make an issue active.
@@ -54,16 +54,16 @@ type Result struct {
 // Of is the state of an issue: the first row that fits.
 //
 //  1. closed: done.
-//  2. an open question of any kind (also with a blockade): needs_hands. Input.QuestionNeed
+//  2. an open question of any kind (also with a blockade): needs_action. Input.QuestionNeed
 //     plays no part.
-//  3. the needs_mind label (also with a blockade): needs_mind.
-//  4. the needs_hands label without a blockade: needs_hands.
+//  3. the needs_session label (also with a blockade): needs_session.
+//  4. the needs_action label without a blockade: needs_action.
 //  5. an open or parked run, board Status Controller, or Status In progress without a blockade: active.
 //  6. else ready.
 //
 // A blockade is a blocked_issue or blocked_external label or an open blocker. Blocked is true
-// for a blockade, except on a closed issue. A blockade does not change the state of needs_mind,
-// of an open question, of a run or of Controller; it only keeps the needs_hands label and
+// for a blockade, except on a closed issue. A blockade does not change the state of needs_session,
+// of an open question, of a run or of Controller; it only keeps the needs_action label and
 // In progress without a run from showing.
 func Of(in Input, l repoconfig.Labels) Result {
 	has := func(names ...string) bool {
@@ -81,11 +81,11 @@ func Of(in Input, l repoconfig.Labels) Result {
 	live := in.Run == "open" || in.Run == "parked" || in.Status == statusController
 	switch {
 	case in.OpenQuestion:
-		return Result{State: NeedsHands, Blocked: blocked}
-	case has(l.NeedsMind):
-		return Result{State: NeedsMind, Blocked: blocked}
-	case has(l.NeedsHands) && !blocked:
-		return Result{State: NeedsHands}
+		return Result{State: NeedsAction, Blocked: blocked}
+	case has(l.NeedsSession):
+		return Result{State: NeedsSession, Blocked: blocked}
+	case has(l.NeedsAction) && !blocked:
+		return Result{State: NeedsAction}
 	case live || (in.Status == statusInProgress && !blocked):
 		return Result{State: Active, Blocked: blocked}
 	}
@@ -100,11 +100,11 @@ type Stop struct {
 
 // GateZero reports the gate 0 stop: a blocked_issue label (before blocked_external) stops with
 // that label; else open blockers stop. Blockers is OpenBlockers in both cases. An issue that
-// carries needs_mind does not stop, with or without a blocked label or an open blocker: it
+// carries needs_session does not stop, with or without a blocked label or an open blocker: it
 // routes on to the shaping gate.
 func GateZero(labels []string, blockers []forge.Blocker, l repoconfig.Labels) (Stop, bool) {
 	has := func(name string) bool { return name != "" && slices.Contains(labels, name) }
-	if has(l.NeedsMind) {
+	if has(l.NeedsSession) {
 		return Stop{}, false
 	}
 	s := Stop{Blockers: OpenBlockers(blockers)}

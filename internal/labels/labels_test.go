@@ -18,7 +18,7 @@ import (
 )
 
 var names = []string{
-	"blocked-issue", "blocked-external", "needs-mind", "needs-hands",
+	"blocked-issue", "blocked-external", "needs-session", "needs-action",
 }
 
 const (
@@ -120,7 +120,7 @@ func TestParseTemplate(t *testing.T) {
 }
 
 func TestListsMissingWithoutCreate(t *testing.T) {
-	f := &fakeForge{remote: []string{"needs-hands"}}
+	f := &fakeForge{remote: []string{"needs-action"}}
 	root := setup(t, tomlForge, true)
 	r := run(root, false, f)
 	if r.rc != nil {
@@ -131,7 +131,7 @@ func TestListsMissingWithoutCreate(t *testing.T) {
 		t.Fatalf("%d lines:\n%s", len(lines), r.out)
 	}
 	for _, l := range lines {
-		if !strings.Contains(l, " --color ") || strings.Contains(l, "--repo") || strings.Contains(l, "needs-hands") {
+		if !strings.Contains(l, " --color ") || strings.Contains(l, "--repo") || strings.Contains(l, "needs-action") {
 			t.Errorf("bad line %q", l)
 		}
 	}
@@ -179,7 +179,7 @@ func TestListsMissingLabelWithSpaceQuoted(t *testing.T) {
 }
 
 func TestCreateMakesOnlyMissing(t *testing.T) {
-	f := &fakeForge{remote: []string{"needs-hands"}}
+	f := &fakeForge{remote: []string{"needs-action"}}
 	root := setup(t, tomlForge, true)
 	r := run(root, true, f)
 	if r.rc != nil {
@@ -190,7 +190,7 @@ func TestCreateMakesOnlyMissing(t *testing.T) {
 		t.Fatalf("%d creates: %v", len(creates), creates)
 	}
 	for _, c := range creates {
-		if c.Name == "needs-hands" || len(c.Color) != 6 {
+		if c.Name == "needs-action" || len(c.Color) != 6 {
 			t.Errorf("bad create %v", c)
 		}
 	}
@@ -200,13 +200,13 @@ func TestCreateMakesOnlyMissing(t *testing.T) {
 }
 
 func TestExistingLabelCaseInsensitive(t *testing.T) {
-	f := &fakeForge{remote: []string{"Needs-Hands"}}
+	f := &fakeForge{remote: []string{"Needs-Action"}}
 	root := setup(t, tomlForge, true)
 	if r := run(root, true, f); r.rc != nil {
 		t.Fatal(r.rc, r.err)
 	}
 	for _, c := range f.creates() {
-		if c.Name == "needs-hands" {
+		if c.Name == "needs-action" {
 			t.Errorf("created an existing label: %v", c)
 		}
 	}
@@ -332,7 +332,7 @@ func TestSyncKeepsNameWithColonAndCapitals(t *testing.T) {
 // Both forges: the missing label is created, the existing one (other case) is not, and the
 // colour reaches the server in the forge's own form (GitLab with a "#", GitHub without).
 func TestSyncCreatesMissingOnForge(t *testing.T) {
-	text := "| Label | Color |\n|---|---|\n| `needs-hands` | `d93f0b` |\n| `1-location:local` | `0e8a16` |\n"
+	text := "| Label | Color |\n|---|---|\n| `needs-action` | `d93f0b` |\n| `1-location:local` | `0e8a16` |\n"
 	setupTaxonomy := func(t *testing.T) string {
 		root := setup(t, "[forge]\nrepo = \"group/project\"\n", false)
 		p := filepath.Join(root, projectconfig.DefaultLabelsPath)
@@ -346,13 +346,13 @@ func TestSyncCreatesMissingOnForge(t *testing.T) {
 	}
 	t.Run("github", func(t *testing.T) {
 		srv := forgetest.New(t)
-		srv.Labels = []string{"Needs-Hands"}
+		srv.Labels = []string{"Needs-Action"}
 		f, err := forge.Open(forge.Config{Kind: "github", Repo: "group/project", Token: "t", BaseURL: srv.URL()})
 		if err != nil {
 			t.Fatal(err)
 		}
 		r := run(setupTaxonomy(t), true, f)
-		if r.rc != nil || !strings.Contains(r.out, "labels: created 1-location:local\n") || strings.Contains(r.out, "created needs-hands") {
+		if r.rc != nil || !strings.Contains(r.out, "labels: created 1-location:local\n") || strings.Contains(r.out, "created needs-action") {
 			t.Fatalf("rc %v\n%s\n%s", r.rc, r.out, r.err)
 		}
 		if got := srv.LabelColors["1-location:local"]; got != "0E8A16" {
@@ -361,13 +361,13 @@ func TestSyncCreatesMissingOnForge(t *testing.T) {
 	})
 	t.Run("gitlab", func(t *testing.T) {
 		srv := gitlabtest.New(t)
-		srv.SetLabels("Needs-Hands")
+		srv.SetLabels("Needs-Action")
 		f, err := forge.Open(forge.Config{Kind: "gitlab", Repo: "group/project", Token: "t", BaseURL: srv.URL()})
 		if err != nil {
 			t.Fatal(err)
 		}
 		r := run(setupTaxonomy(t), true, f)
-		if r.rc != nil || !strings.Contains(r.out, "labels: created 1-location:local\n") || strings.Contains(r.out, "created needs-hands") {
+		if r.rc != nil || !strings.Contains(r.out, "labels: created 1-location:local\n") || strings.Contains(r.out, "created needs-action") {
 			t.Fatalf("rc %v\n%s\n%s", r.rc, r.out, r.err)
 		}
 		if got := srv.LabelColor("1-location:local"); got != "#0E8A16" {
@@ -414,8 +414,8 @@ func TestParseTaxonomyAcceptsDutchAndAreaHeaders(t *testing.T) {
 		"| 1 | `blocked-issue` | `d93f0b` | x |\n\n" +
 		"| Area | Kleur | Vuistregel |\n|---|---|---|\n" +
 		"| `area:core` | `0e8a16` | y |\n\n" +
-		"| LABEL | Colour |\n|---|---|\n| `needs-hands` | `AABBCC` |\n"
-	want := []Label{{"blocked-issue", "D93F0B"}, {"area:core", "0E8A16"}, {"needs-hands", "AABBCC"}}
+		"| LABEL | Colour |\n|---|---|\n| `needs-action` | `AABBCC` |\n"
+	want := []Label{{"blocked-issue", "D93F0B"}, {"area:core", "0E8A16"}, {"needs-action", "AABBCC"}}
 	if got := ParseTaxonomy(text); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -490,7 +490,7 @@ func TestSyncEmptyTaxonomyIsError(t *testing.T) {
 
 // Missing labels with a readable forge say where.
 func TestSyncMissingOnReadableForgeSaysWhere(t *testing.T) {
-	r := run(setup(t, tomlForge, true), false, &fakeForge{remote: []string{"needs-hands"}})
+	r := run(setup(t, tomlForge, true), false, &fakeForge{remote: []string{"needs-action"}})
 	if !strings.Contains(r.out, "labels: missing on Owner/repo; create them with:\n") || strings.Contains(r.out, couldNotRead) {
 		t.Errorf("out:\n%s", r.out)
 	}
@@ -534,13 +534,13 @@ func TestSyncNoCreateOnReadableForge(t *testing.T) {
 
 // One refused create prints only that line.
 func TestSyncRefusedCreatePrintsOnlyThatLine(t *testing.T) {
-	f := &pickyForge{fakeForge: &fakeForge{}, refuse: "needs-mind"}
+	f := &pickyForge{fakeForge: &fakeForge{}, refuse: "needs-session"}
 	r := run(setup(t, tomlForge, true), true, f)
 	if r.rc != nil {
 		t.Fatal(r.rc, r.err)
 	}
 	lines := createLines(r.out)
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "lighthouse forge label create needs-mind ") {
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "lighthouse forge label create needs-session ") {
 		t.Errorf("lines %v\n%s", lines, r.out)
 	}
 	if len(f.creates()) != 3 || !strings.Contains(r.out, "labels: created blocked-issue\n") {

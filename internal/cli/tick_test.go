@@ -2162,8 +2162,8 @@ func TestTickNeedsLabelMovesToToDoWithoutRun(t *testing.T) {
 	env, db := tickFixture(t, repoDir(t, completeRepo))
 	srv, w := startable(t, &env)
 	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
-		"labels": map[string]any{"nodes": []any{map[string]any{"name": "needs-hands"}}}}))}
-	srv.Issues = map[int]map[string]any{7: {"number": 7, "title": "Issue", "state": "open", "labels": []any{map[string]any{"name": "needs-hands"}}}}
+		"labels": map[string]any{"nodes": []any{map[string]any{"name": "needs-action"}}}}))}
+	srv.Issues = map[int]map[string]any{7: {"number": 7, "title": "Issue", "state": "open", "labels": []any{map[string]any{"name": "needs-action"}}}}
 	var errOut bytes.Buffer
 	if err := tick(context.Background(), env, db, &errOut); err != nil {
 		t.Fatalf("tick = %v\n%s", err, errOut.String())

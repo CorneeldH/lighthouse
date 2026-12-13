@@ -55,7 +55,7 @@ func TestLabelsOneYesApplies(t *testing.T) {
 		t.Fatalf("taxonomy = %q", got)
 	}
 	cfg := read(t, root, "lighthouse.toml")
-	for _, want := range []string{"[paths]", `labels = "` + projectconfig.DefaultLabelsPath + `"`, "[labels]", `needs_mind = "needs-mind"`} {
+	for _, want := range []string{"[paths]", `labels = "` + projectconfig.DefaultLabelsPath + `"`, "[labels]", `needs_session = "needs-session"`} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("lighthouse.toml lacks %q:\n%s", want, cfg)
 		}
@@ -324,14 +324,14 @@ func TestLabelsDefaultSyncUsesLabelsPackage(t *testing.T) {
 }
 
 func TestCreateLabelsDefaultSyncCreates(t *testing.T) {
-	f := &labelForge{have: []string{"needs-hands"}}
+	f := &labelForge{have: []string{"needs-action"}}
 	root := newRepo(t)
 	write(t, root, "lighthouse.toml", "[forge]\nrepo = \"Owner/repo\"\n")
 	r := run(t, root, "", all(realCore, labels, createLabels, yes, withForge(f)))
 	if r.code != 0 {
 		t.Fatalf("rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
-	if len(f.created) != 3 || slices.Contains(f.created, "needs-hands") {
+	if len(f.created) != 3 || slices.Contains(f.created, "needs-action") {
 		t.Fatalf("created %v, want the 3 missing labels", f.created)
 	}
 }

@@ -111,7 +111,7 @@ func newLabelsHarness(t *testing.T, paused bool) *labelsHarness {
 	dir := t.TempDir()
 	h := &labelsHarness{t: t, dir: dir, toml: filepath.Join(dir, "lighthouse.toml"), fake: newLabelsFake(), haveDB: true,
 		env: map[string]string{"XDG_RUNTIME_DIR": t.TempDir(), "LIGHTHOUSE_CONTROLLER_STATE": t.TempDir()}}
-	text := "[forge]\nrepo = \"Owner/repo\"\n\n[forge.board]\nproject_number = 1\nproject_id = \"P\"\nstatus_field_id = \"F\"\n\n[forge.board.status_options]\n\"To do\" = \"a\"\n\"In progress\" = \"b\"\nDone = \"c\"\n\n[paths]\nlabels = \"labels.md\"\n\n[labels]\nneeds_shaping = \"needs-shaping\"\nneeds_decision = \"needs-decision\"\nneeds_testing = \"needs-testing\"\nneeds_mind = \"3-needs-mind\"\nneeds_hands = \"3-needs-hands\"\n"
+	text := "[forge]\nrepo = \"Owner/repo\"\n\n[forge.board]\nproject_number = 1\nproject_id = \"P\"\nstatus_field_id = \"F\"\n\n[forge.board.status_options]\n\"To do\" = \"a\"\n\"In progress\" = \"b\"\nDone = \"c\"\n\n[paths]\nlabels = \"labels.md\"\n\n[labels]\nneeds_shaping = \"needs-shaping\"\nneeds_decision = \"needs-decision\"\nneeds_testing = \"needs-testing\"\nneeds_session = \"3-needs-session\"\nneeds_action = \"3-needs-action\"\n"
 	if err := os.WriteFile(h.toml, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -210,8 +210,8 @@ func TestLabelsMigrateAbortsOnNo(t *testing.T) {
 
 func TestLabelsMigrateReadsOldToml(t *testing.T) {
 	h := newLabelsHarness(t, false)
-	if _, err := config.Load(h.toml); err == nil || !strings.Contains(err.Error(), "lighthouse labels migrate") {
-		t.Fatalf("config.Load err = %v, want it to name lighthouse labels migrate", err)
+	if _, err := config.Load(h.toml); err == nil || !strings.Contains(err.Error(), "is obsolete") {
+		t.Fatalf("config.Load err = %v, want the refusal of an obsolete [labels] key", err)
 	}
 	code, out := h.run("", "--stage", "files")
 	if code != 0 {
@@ -229,11 +229,11 @@ func TestLabelsMigrateFilesStage(t *testing.T) {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
 	toml, _ := os.ReadFile(h.toml)
-	if !strings.Contains(string(toml), `needs_mind = "3-needs-mind"`) || strings.Contains(string(toml), "needs_shaping") {
+	if !strings.Contains(string(toml), `needs_session = "3-needs-session"`) || strings.Contains(string(toml), "needs_shaping") {
 		t.Fatalf("lighthouse.toml:\n%s", toml)
 	}
 	tax, _ := os.ReadFile(filepath.Join(h.dir, "labels.md"))
-	if !strings.Contains(string(tax), "`3-needs-mind`") || !strings.Contains(string(tax), "`3-needs-hands`") {
+	if !strings.Contains(string(tax), "`3-needs-session`") || !strings.Contains(string(tax), "`3-needs-action`") {
 		t.Fatalf("taxonomy:\n%s", tax)
 	}
 	if h.fake.writes != 0 || h.fake.plannings != 0 {
@@ -253,7 +253,7 @@ func TestLabelsMigrateRereadsAfterConfirm(t *testing.T) {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
 	for _, is := range h.fake.issues {
-		if !slices.Contains(is.Labels, "3-needs-mind") || slices.Contains(is.Labels, "needs-decision") {
+		if !slices.Contains(is.Labels, "3-needs-session") || slices.Contains(is.Labels, "needs-decision") {
 			t.Fatalf("issue %d labels = %v, want the executed plan to follow the new state", is.Number, is.Labels)
 		}
 	}
@@ -274,7 +274,7 @@ func TestLabelsMigrateFilesStageWithoutLabelsTable(t *testing.T) {
 		t.Fatalf("lighthouse.toml changed:\n%s", got)
 	}
 	tax, _ := os.ReadFile(filepath.Join(h.dir, "labels.md"))
-	if !strings.Contains(string(tax), "`needs-mind`") || !strings.Contains(string(tax), "`needs-hands`") {
+	if !strings.Contains(string(tax), "`needs-session`") || !strings.Contains(string(tax), "`needs-action`") {
 		t.Fatalf("taxonomy:\n%s", tax)
 	}
 }
@@ -289,13 +289,13 @@ func TestLabelsMigrateFilesStageLabelsHeaderWithComment(t *testing.T) {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
 	got, _ := os.ReadFile(h.toml)
-	if strings.Contains(string(got), "needs_shaping") || !strings.Contains(string(got), `needs_mind = "3-needs-mind"`) {
+	if strings.Contains(string(got), "needs_shaping") || !strings.Contains(string(got), `needs_session = "3-needs-session"`) {
 		t.Fatalf("lighthouse.toml:\n%s", got)
 	}
 }
 
 // useOldToml gives the harness a repo whose [labels] still holds the three old keys with the
-// given prefix, and no needs_mind or needs_hands; the forge carries labels with that prefix.
+// given prefix, and no needs_session or needs_action; the forge carries labels with that prefix.
 func (h *labelsHarness) useOldToml(prefix string) {
 	h.t.Helper()
 	text := "[forge]\nrepo = \"Owner/repo\"\n\n[paths]\nlabels = \"labels.md\"\n\n[labels]\n" +
@@ -318,11 +318,11 @@ func TestLabelsMigrateDerivesNewNamesFromOldPrefix(t *testing.T) {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
 	got, _ := os.ReadFile(h.toml)
-	if !strings.Contains(string(got), `needs_mind = "3-needs-mind"`) || !strings.Contains(string(got), `needs_hands = "3-needs-hands"`) {
+	if !strings.Contains(string(got), `needs_session = "3-needs-session"`) || !strings.Contains(string(got), `needs_action = "3-needs-action"`) {
 		t.Fatalf("lighthouse.toml:\n%s", got)
 	}
 	tax, _ := os.ReadFile(filepath.Join(h.dir, "labels.md"))
-	if !strings.Contains(string(tax), "`3-needs-mind`") || !strings.Contains(string(tax), "`3-needs-hands`") {
+	if !strings.Contains(string(tax), "`3-needs-session`") || !strings.Contains(string(tax), "`3-needs-action`") {
 		t.Fatalf("taxonomy:\n%s", tax)
 	}
 	if _, err := config.Load(h.toml); err != nil {
@@ -337,13 +337,13 @@ func TestLabelsMigrateNoPrefixKeepsDefaults(t *testing.T) {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
 	got, _ := os.ReadFile(h.toml)
-	if !strings.Contains(string(got), `needs_mind = "needs-mind"`) || strings.Contains(string(got), "needs_hands") {
+	if !strings.Contains(string(got), `needs_session = "needs-session"`) || strings.Contains(string(got), "needs_action") {
 		t.Fatalf("lighthouse.toml:\n%s", got)
 	}
 }
 
 func TestLabelsMigrateKeepsExplicitNewKeys(t *testing.T) {
-	h := newLabelsHarness(t, false) // harness toml has needs_mind and needs_hands with 3-
+	h := newLabelsHarness(t, false) // harness toml has needs_session and needs_action with 3-
 	b, _ := os.ReadFile(h.toml)
 	text := strings.ReplaceAll(string(b), "needs_shaping = \"needs-shaping\"", "needs_shaping = \"9-needs-shaping\"")
 	if err := os.WriteFile(h.toml, []byte(text), 0o600); err != nil {
@@ -353,7 +353,7 @@ func TestLabelsMigrateKeepsExplicitNewKeys(t *testing.T) {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
 	got, _ := os.ReadFile(h.toml)
-	if !strings.Contains(string(got), `needs_mind = "3-needs-mind"`) {
+	if !strings.Contains(string(got), `needs_session = "3-needs-session"`) {
 		t.Fatalf("lighthouse.toml:\n%s", got)
 	}
 }
@@ -365,14 +365,14 @@ func TestLabelsMigrateStageAll(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
-	if !slices.Equal(h.fake.issues[0].Labels, []string{"3-needs-mind"}) {
+	if !slices.Equal(h.fake.issues[0].Labels, []string{"3-needs-session"}) {
 		t.Fatalf("issue labels = %v", h.fake.issues[0].Labels)
 	}
-	if slices.Contains(h.fake.labels, "3-needs-shaping") || !slices.Contains(h.fake.labels, "3-needs-mind") {
+	if slices.Contains(h.fake.labels, "3-needs-shaping") || !slices.Contains(h.fake.labels, "3-needs-session") {
 		t.Fatalf("forge labels = %v", h.fake.labels)
 	}
 	got, _ := os.ReadFile(h.toml)
-	if !strings.Contains(string(got), `needs_mind = "3-needs-mind"`) || strings.Contains(string(got), "needs_shaping") {
+	if !strings.Contains(string(got), `needs_session = "3-needs-session"`) || strings.Contains(string(got), "needs_shaping") {
 		t.Fatalf("lighthouse.toml:\n%s", got)
 	}
 }
@@ -411,7 +411,7 @@ func TestLabelsMigrateRerunAfterPartialFailure(t *testing.T) {
 
 func TestLabelsMigrateNoWarningWhenTomlHasOldKeys(t *testing.T) {
 	h := newLabelsHarness(t, true)
-	h.fake.issues, h.fake.labels = nil, []string{"3-needs-mind"}
+	h.fake.issues, h.fake.labels = nil, []string{"3-needs-session"}
 	code, out := h.run("", "--stage", "forge", "--yes")
 	if code != 0 || !strings.Contains(out, "nothing to do") || strings.Contains(out, "built-in") {
 		t.Fatalf("code=%d out=%q, want nothing to do without a warning", code, out)
@@ -433,7 +433,7 @@ func TestLabelsMigrateOldFlagOverridesToml(t *testing.T) {
 	h.fake.labels = []string{"legacy-shaping"}
 	h.fake.issues = []forge.PlanIssue{{Number: 1, Labels: []string{"legacy-shaping"}}}
 	code, out := h.run("", "--stage", "forge", "--yes", "--old", "needs_shaping=legacy-shaping")
-	if code != 0 || !slices.Equal(h.fake.issues[0].Labels, []string{"3-needs-mind"}) || slices.Contains(h.fake.labels, "legacy-shaping") {
+	if code != 0 || !slices.Equal(h.fake.issues[0].Labels, []string{"3-needs-session"}) || slices.Contains(h.fake.labels, "legacy-shaping") {
 		t.Fatalf("code=%d out=%q labels=%v issue=%v", code, out, h.fake.labels, h.fake.issues[0].Labels)
 	}
 }

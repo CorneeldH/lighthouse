@@ -291,7 +291,7 @@ func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
 func (ap applier) applyFinishInvestigated(ctx context.Context, a Action) error {
 	// The label and To do first, then the run: a failed give-back leaves the run open and settle
 	// reads its 🤖 Investigated again; once the run is closed, finishInvestigated finishes it.
-	label := cmp.Or(a.Label, "needs_hands")
+	label := cmp.Or(a.Label, "needs_action")
 	if err := ap.giveBack(ctx, a, label); err != nil {
 		return err
 	}

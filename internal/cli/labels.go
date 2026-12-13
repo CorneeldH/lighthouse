@@ -78,16 +78,16 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 	var yes bool
 	migrate := &cobra.Command{
 		Use:   "migrate",
-		Short: "Move needs_shaping, needs_decision and needs_testing to needs_mind and needs_hands",
-		Long: "One-off migration of a repo to needs_mind and needs_hands. Stage files rewrites the taxonomy file\n" +
+		Short: "Move needs_shaping, needs_decision and needs_testing to needs_session and needs_action",
+		Long: "One-off migration of a repo to needs_session and needs_action. Stage files rewrites the taxonomy file\n" +
 			"([paths].labels) and [labels] of lighthouse.toml. Stage forge relabels the issues, sets blocked_issue,\n" +
 			"proposes To do for stuck In progress issues and deletes the old labels; it needs the tick paused\n" +
 			"(lighthouse pause), takes tick.lock, shows the plan, asks to confirm (--yes skips the question), reads\n" +
 			"the forge again and then writes. Stage all does both. After [labels] is rewritten, stage forge needs\n" +
 			"--old needs_shaping=<name> (repeatable) to name the old labels; without it the built-in names are used\n" +
-			"and a run that finds nothing says so on stderr. Without needs_mind or needs_hands in [labels] the new\n" +
-			"names follow the old ones: a name ending in needs-shaping gives the same prefix plus needs-mind\n" +
-			"(3-needs-shaping gives 3-needs-mind), needs-testing likewise gives needs-hands; any other old name\n" +
+			"and a run that finds nothing says so on stderr. Without needs_session or needs_action in [labels] the new\n" +
+			"names follow the old ones: a name ending in needs-shaping gives the same prefix plus needs-session\n" +
+			"(3-needs-shaping gives 3-needs-session), needs-testing likewise gives needs-action; any other old name\n" +
 			"gives the built-in default. Exit 2 on a config error.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -176,11 +176,11 @@ func (m *labelMigration) rewriteFiles() error {
 		if m.taxSrc, err = os.ReadFile(m.taxPath); err != nil {
 			return fmt.Errorf("cannot read the taxonomy file: %w", err)
 		}
-		if m.taxNew, err = labelmigrate.RewriteTaxonomy(m.taxSrc, m.old, l.NeedsMind, l.NeedsHands); err != nil {
+		if m.taxNew, err = labelmigrate.RewriteTaxonomy(m.taxSrc, m.old, l.NeedsSession, l.NeedsAction); err != nil {
 			return err
 		}
 	}
-	m.tomlNew, err = labelmigrate.RewriteLabelsTableHands(m.src, l.NeedsMind, derivedHands(m.keys, l))
+	m.tomlNew, err = labelmigrate.RewriteLabelsTableHands(m.src, l.NeedsSession, derivedHands(m.keys, l))
 	return err
 }
 
@@ -366,18 +366,18 @@ func deriveName(oldName, oldSuffix, newSuffix, def string) string {
 	return def
 }
 
-// derivedHands is the needs_hands name RewriteLabelsTableHands must write: the derived one when
-// [labels] has no needs_hands and it differs from the built-in default, "" otherwise.
+// derivedHands is the needs_action name RewriteLabelsTableHands must write: the derived one when
+// [labels] has no needs_action and it differs from the built-in default, "" otherwise.
 func derivedHands(keys labelmigrate.LabelsKeys, l repoconfig.Labels) string {
-	if keys.Hands || l.NeedsHands == repoconfig.DefaultLabels().NeedsHands {
+	if keys.Hands || l.NeedsAction == repoconfig.DefaultLabels().NeedsAction {
 		return ""
 	}
-	return l.NeedsHands
+	return l.NeedsAction
 }
 
 // loadRepoForMigration loads the lighthouse.toml at path although it still holds the removed
-// [labels] keys: the old lines are dropped in memory first. Without needs_mind or needs_hands in
-// the file their names follow the old ones (`3-needs-shaping` gives `3-needs-mind`). It returns
+// [labels] keys: the old lines are dropped in memory first. Without needs_session or needs_action in
+// the file their names follow the old ones (`3-needs-shaping` gives `3-needs-session`). It returns
 // the config, with Dir the directory of path, and the file as it is.
 func loadRepoForMigration(path string, old labelmigrate.OldNames, keys labelmigrate.LabelsKeys) (repoconfig.Repo, []byte, error) {
 	src, err := os.ReadFile(path)
@@ -385,7 +385,7 @@ func loadRepoForMigration(path string, old labelmigrate.OldNames, keys labelmigr
 		return repoconfig.Repo{}, nil, err
 	}
 	def := repoconfig.DefaultLabels()
-	mind := deriveName(old.Shaping, "needs-shaping", "needs-mind", def.NeedsMind)
+	mind := deriveName(old.Shaping, "needs-shaping", "needs-session", def.NeedsSession)
 	clean, err := labelmigrate.RewriteLabelsTable(src, mind)
 	if err != nil {
 		return repoconfig.Repo{}, nil, err
@@ -405,10 +405,10 @@ func loadRepoForMigration(path string, old labelmigrate.OldNames, keys labelmigr
 	}
 	repo.Dir = filepath.Dir(path)
 	if !keys.Mind {
-		repo.Labels.NeedsMind = mind
+		repo.Labels.NeedsSession = mind
 	}
 	if !keys.Hands {
-		repo.Labels.NeedsHands = deriveName(old.Testing, "needs-testing", "needs-hands", def.NeedsHands)
+		repo.Labels.NeedsAction = deriveName(old.Testing, "needs-testing", "needs-action", def.NeedsAction)
 	}
 	return repo, src, nil
 }

@@ -219,8 +219,8 @@ describe('buildGraph', () => {
       expect(n(g, `${R}#1`).runner).toBeNull()
       expect(n(g, 'z/q#9').runner).toBeNull()
     })
-    it('keeps the runner on a needs_mind or needs_hands issue with a live run', () => {
-      for (const label of ['needs_mind', 'needs_hands'] as const) {
+    it('keeps the runner on a needs_session or needs_action issue with a live run', () => {
+      for (const label of ['needs_session', 'needs_action'] as const) {
         const g = buildGraph([repo(R, [iss(1, [], { labels: [label] })])], run('open'))
         expect(n(g, `${R}#1`)).toMatchObject({ state: label, runner: 'controller' })
       }
@@ -402,13 +402,13 @@ describe('milestoneRows blocks', () => {
     return milestoneRows(rs, buildGraph(rs, []))[0]
   }
 
-  it('groups done, needs_hands, active, ready (without a cross first), needs_mind in that order, by work order inside a group', () => {
+  it('groups done, needs_action, active, ready (without a cross first), needs_session in that order, by work order inside a group', () => {
     const row = mk([
       iss(1, [[R, 9]], { milestone: ref }),
       iss(7, [], { milestone: ref, labels: ['blocked_external'] }),
-      iss(2, [], { milestone: ref, labels: ['needs_mind'] }),
+      iss(2, [], { milestone: ref, labels: ['needs_session'] }),
       iss(3, [], { milestone: ref }),
-      iss(4, [], { milestone: ref, status: 'In progress', labels: ['needs_hands'] }),
+      iss(4, [], { milestone: ref, status: 'In progress', labels: ['needs_action'] }),
       iss(5, [[R, 3]], { milestone: ref }),
       iss(6, [], { milestone: ref, status: 'Controller' }),
       iss(9, [], { milestone: ref }),
@@ -416,14 +416,14 @@ describe('milestoneRows blocks', () => {
     expect(row.blocks.map((b) => [b.nr, b.state])).toEqual([
       [20, 'done'],
       [30, 'done'],
-      [4, 'needs_hands'],
+      [4, 'needs_action'],
       [6, 'active'],
       [3, 'ready'],
       [9, 'ready'],
       [7, 'ready'],
       [1, 'ready'],
       [5, 'ready'],
-      [2, 'needs_mind'],
+      [2, 'needs_session'],
     ])
     expect(row.blocks.filter((b) => b.state === 'ready').map((b) => b.blocked)).toEqual([
       false,
@@ -444,10 +444,10 @@ describe('milestoneRows blocks', () => {
 
   it('orders a group by dependency depth before number', () => {
     const row = mk([
-      iss(1, [[R, 5]], { milestone: ref, labels: ['needs_mind'] }),
-      iss(5, [], { milestone: ref, labels: ['needs_mind'] }),
+      iss(1, [[R, 5]], { milestone: ref, labels: ['needs_session'] }),
+      iss(5, [], { milestone: ref, labels: ['needs_session'] }),
     ])
-    expect(row.blocks.filter((b) => b.state === 'needs_mind').map((b) => b.nr)).toEqual([5, 1])
+    expect(row.blocks.filter((b) => b.state === 'needs_session').map((b) => b.nr)).toEqual([5, 1])
   })
 
   it('an outside blocker without issue data is in outside, not in blocks', () => {
@@ -612,10 +612,10 @@ describe('statusBoard', () => {
     const { rs, g } = setup()
     const b = statusBoard(rs, g, null)
     expect(b.columns.map((c) => c.state)).toEqual([
-      'needs_mind',
+      'needs_session',
       'ready',
       'active',
-      'needs_hands',
+      'needs_action',
       'done',
     ])
     expect(nums(b, 'ready')).toEqual([3, 1, 2, 4, 5, 6, 7])
@@ -635,18 +635,18 @@ describe('statusBoard', () => {
         iss(1, [], { labels: ['blocked_external'] }),
         iss(2, [], { labels: ['blocked_issue'] }),
         iss(3, [], { labels: ['blocked_issue', 'blocked_external'] }),
-        iss(4, [], { labels: ['needs_mind', 'blocked_external'] }),
-        iss(5, [], { labels: ['needs_hands'] }),
-        iss(6, [[R, 5], [R, 2]], { labels: ['needs_hands'] }),
+        iss(4, [], { labels: ['needs_session', 'blocked_external'] }),
+        iss(5, [], { labels: ['needs_action'] }),
+        iss(6, [[R, 5], [R, 2]], { labels: ['needs_action'] }),
       ]),
     ]
     const b2 = statusBoard(rs2, buildGraph(rs2, []), null)
     expect(card(b2, 1)?.waits).toBe('waits: external')
     expect(card(b2, 2)?.waits).toBe('waits: issue')
     expect(card(b2, 3)?.waits).toBe('waits: issue')
-    expect(card(b2, 4)).toMatchObject({ state: 'needs_mind', blocked: true, waits: 'waits: external' })
-    expect(card(b2, 5)).toMatchObject({ state: 'needs_hands', blocked: false, waits: null })
-    // A blockade wins over needs_hands; the lowest open blocker is named.
+    expect(card(b2, 4)).toMatchObject({ state: 'needs_session', blocked: true, waits: 'waits: external' })
+    expect(card(b2, 5)).toMatchObject({ state: 'needs_action', blocked: false, waits: null })
+    // A blockade wins over needs_action; the lowest open blocker is named.
     expect(card(b2, 6)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
   })
 
@@ -657,41 +657,41 @@ describe('statusBoard', () => {
         iss(2),
         iss(3, [], { status: 'Controller', prio_weight: 9 }),
         iss(4, [], { status: 'In progress' }),
-        iss(5, [], { labels: ['needs_mind'], prio_weight: 9 }),
-        iss(6, [], { open_question: true, question_need: 'mind' }),
-        iss(7, [], { labels: ['needs_mind'], open_question: true, question_need: 'mind' }),
+        iss(5, [], { labels: ['needs_session'], prio_weight: 9 }),
+        iss(6, [], { open_question: true, question_need: 'decide' }),
+        iss(7, [], { labels: ['needs_session'], open_question: true, question_need: 'decide' }),
       ]),
     ]
     const b = statusBoard(rs, buildGraph(rs, []), null)
     expect(nums(b, 'ready')).toEqual([2, 1])
     expect(nums(b, 'active')).toEqual([4, 3])
-    // An open question of any kind is a Doen item; needs_mind alone stays shaping.
-    expect(nums(b, 'needs_hands')).toEqual([6, 7])
-    expect(nums(b, 'needs_mind')).toEqual([5])
+    // An open question of any kind is a Doen item; needs_session alone stays shaping.
+    expect(nums(b, 'needs_action')).toEqual([6, 7])
+    expect(nums(b, 'needs_session')).toEqual([5])
   })
 
-  it('needs_hands column: open question sorts before label-only', () => {
+  it('needs_action column: open question sorts before label-only', () => {
     const rs = [
       repo(R, [
-        iss(1, [], { labels: ['needs_hands'] }),
-        iss(2, [], { open_question: true, question_need: 'hands' }),
+        iss(1, [], { labels: ['needs_action'] }),
+        iss(2, [], { open_question: true, question_need: 'do' }),
       ]),
     ]
     const b = statusBoard(rs, buildGraph(rs, []), null)
-    expect(nums(b, 'needs_hands')).toEqual([2, 1])
+    expect(nums(b, 'needs_action')).toEqual([2, 1])
   })
 
-  it('needs_mind column has no tier: an equal weight sorts on number', () => {
+  it('needs_session column has no tier: an equal weight sorts on number', () => {
     const rs = [
       repo(R, [
-        iss(1, [], { labels: ['needs_mind'] }),
-        iss(2, [], { labels: ['needs_mind'], open_question: true, question_need: 'mind' }),
-        iss(3, [], { labels: ['needs_mind'] }),
+        iss(1, [], { labels: ['needs_session'] }),
+        iss(2, [], { labels: ['needs_session'], open_question: true, question_need: 'decide' }),
+        iss(3, [], { labels: ['needs_session'] }),
       ]),
     ]
     const b = statusBoard(rs, buildGraph(rs, []), null)
-    expect(nums(b, 'needs_mind')).toEqual([1, 3])
-    expect(nums(b, 'needs_hands')).toEqual([2])
+    expect(nums(b, 'needs_session')).toEqual([1, 3])
+    expect(nums(b, 'needs_action')).toEqual([2])
   })
 
   it('puts no-milestone and closed-milestone issues under backlog with milestone null', () => {

@@ -273,9 +273,9 @@ const PROBLEM_ROWS = [
   {
     name: "another default",
     mutate(data) {
-      entryOf(data, "labels.needs_hands").default = "x";
+      entryOf(data, "labels.needs_action").default = "x";
     },
-    expected: ["labels.needs_hands: default 'x', the lighthouse config reader says 'needs-hands'"],
+    expected: ["labels.needs_action: default 'x', the lighthouse config reader says 'needs-action'"],
   },
   {
     name: "a default without one",

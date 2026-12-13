@@ -16,7 +16,7 @@ import (
 
 var newLabels = repoconfig.Labels{
 	BlockedIssue: "blocked-issue", BlockedExternal: "blocked-external",
-	NeedsMind: "3-needs-mind", NeedsHands: "3-needs-hands",
+	NeedsSession: "3-needs-session", NeedsAction: "3-needs-action",
 }
 
 // fakeForge is an in-memory forge: issue labels, board status and the label list.
@@ -141,26 +141,26 @@ func find(steps []Step, kind string) []Step {
 func TestBuildPlanMergesShapingAndDecision(t *testing.T) {
 	f := newFake(issue(1, "needs-shaping", "needs-decision", "bug"))
 	rel := find(build(t, f, nil), "relabel")
-	if len(rel) != 1 || !slices.Equal(rel[0].Add, []string{"3-needs-mind"}) ||
+	if len(rel) != 1 || !slices.Equal(rel[0].Add, []string{"3-needs-session"}) ||
 		!slices.Equal(rel[0].Remove, []string{"needs-shaping", "needs-decision"}) {
-		t.Fatalf("relabel = %+v, want one with Add=[3-needs-mind] and both old names removed", rel)
+		t.Fatalf("relabel = %+v, want one with Add=[3-needs-session] and both old names removed", rel)
 	}
 }
 
 func TestBuildPlanOldDefaultsWithoutLabelsTable(t *testing.T) {
 	f := newFake(issue(1, "needs-decision"))
-	if rel := find(build(t, f, nil), "relabel"); len(rel) != 1 || rel[0].Add[0] != "3-needs-mind" {
+	if rel := find(build(t, f, nil), "relabel"); len(rel) != 1 || rel[0].Add[0] != "3-needs-session" {
 		t.Fatalf("relabel = %+v", rel)
 	}
 }
 
 func TestBuildPlanTestingToHands(t *testing.T) {
-	f := newFake(issue(1, "needs-testing"), issue(2, "needs-testing", "3-needs-hands"))
+	f := newFake(issue(1, "needs-testing"), issue(2, "needs-testing", "3-needs-action"))
 	rel := find(build(t, f, nil), "relabel")
 	if len(rel) != 2 {
 		t.Fatalf("relabel = %+v", rel)
 	}
-	if !slices.Equal(rel[0].Add, []string{"3-needs-hands"}) || !slices.Equal(rel[0].Remove, []string{"needs-testing"}) {
+	if !slices.Equal(rel[0].Add, []string{"3-needs-action"}) || !slices.Equal(rel[0].Remove, []string{"needs-testing"}) {
 		t.Errorf("issue 1 = %+v", rel[0])
 	}
 	if len(rel[1].Add) != 0 || !slices.Equal(rel[1].Remove, []string{"needs-testing"}) {
@@ -171,7 +171,7 @@ func TestBuildPlanTestingToHands(t *testing.T) {
 func TestBuildPlanBlocksMindWithOpenBlocker(t *testing.T) {
 	blocked := issue(1, "needs-shaping")
 	blocked.BlockedBy = []forge.Blocker{{Issue: 9, State: "OPEN"}}
-	already := issue(2, "3-needs-mind", "blocked-issue")
+	already := issue(2, "3-needs-session", "blocked-issue")
 	already.BlockedBy = blocked.BlockedBy
 	free := issue(3, "needs-shaping")
 	f := newFake(blocked, already, free)
@@ -182,7 +182,7 @@ func TestBuildPlanBlocksMindWithOpenBlocker(t *testing.T) {
 }
 
 func TestBuildPlanBlockReplacesBlockedExternal(t *testing.T) {
-	is := issue(1, "3-needs-mind", "blocked-external")
+	is := issue(1, "3-needs-session", "blocked-external")
 	is.BlockedBy = []forge.Blocker{{Issue: 9, State: "OPEN"}}
 	f := newFake(is)
 	blocks := find(build(t, f, nil), "block")
@@ -256,10 +256,10 @@ func TestBuildPlanInProgressWithoutBlockIsLeft(t *testing.T) {
 func TestBuildPlanCreatesMindLabelOnce(t *testing.T) {
 	f := newFake()
 	cr := find(build(t, f, nil), "create-label")
-	if len(cr) != 1 || cr[0].Add[0] != "3-needs-mind" {
+	if len(cr) != 1 || cr[0].Add[0] != "3-needs-session" {
 		t.Fatalf("create-label = %+v", cr)
 	}
-	f.labels = append(f.labels, "3-needs-mind")
+	f.labels = append(f.labels, "3-needs-session")
 	if cr := find(build(t, f, nil), "create-label"); len(cr) != 0 {
 		t.Errorf("label exists, got %+v", cr)
 	}
@@ -305,7 +305,7 @@ func TestExecuteResumesAfterFailure(t *testing.T) {
 	if err := run(f); err == nil {
 		t.Fatal("want the second relabel to fail")
 	}
-	if got := f.issues[1].Labels; !slices.Contains(got, "3-needs-mind") || !slices.Contains(got, "needs-decision") {
+	if got := f.issues[1].Labels; !slices.Contains(got, "3-needs-session") || !slices.Contains(got, "needs-decision") {
 		t.Fatalf("half-way state = %v, want new label with old still on", got)
 	}
 	if err := run(f); err != nil {
@@ -325,8 +325,8 @@ func TestExecuteOrderAndOutput(t *testing.T) {
 		{Kind: "delete-label", Remove: []string{"needs-testing"}},
 		{Kind: "status", Issue: 1, Status: "To do"},
 		{Kind: "block", Issue: 1, Add: []string{"blocked-issue"}},
-		{Kind: "relabel", Issue: 1, Add: []string{"3-needs-mind"}, Remove: []string{"needs-shaping"}},
-		{Kind: "create-label", Add: []string{"3-needs-mind"}},
+		{Kind: "relabel", Issue: 1, Add: []string{"3-needs-session"}, Remove: []string{"needs-shaping"}},
+		{Kind: "create-label", Add: []string{"3-needs-session"}},
 	}
 	f.issues = []forge.PlanIssue{issue(1)}
 	f.status[1] = "In progress"
@@ -384,10 +384,10 @@ func TestBuildPlanExactOrderAndCarriedLabels(t *testing.T) {
 	f.status[2] = "Done"
 	got := build(t, f, func(int) (string, error) { return "done", nil })
 	want := []Step{
-		{Kind: KindCreateLabel, Add: []string{"3-needs-mind"}},
-		{Kind: KindRelabel, Issue: 1, Add: []string{"3-needs-mind"}, Remove: []string{"needs-shaping"}},
-		{Kind: KindRelabel, Issue: 2, Add: []string{"3-needs-hands"}, Remove: []string{"needs-testing"}},
-		{Kind: KindRelabel, Issue: 3, Add: []string{"3-needs-mind"}, Remove: []string{"needs-decision"}},
+		{Kind: KindCreateLabel, Add: []string{"3-needs-session"}},
+		{Kind: KindRelabel, Issue: 1, Add: []string{"3-needs-session"}, Remove: []string{"needs-shaping"}},
+		{Kind: KindRelabel, Issue: 2, Add: []string{"3-needs-action"}, Remove: []string{"needs-testing"}},
+		{Kind: KindRelabel, Issue: 3, Add: []string{"3-needs-session"}, Remove: []string{"needs-decision"}},
 		{Kind: KindBlock, Issue: 1, Add: []string{"blocked-issue"}},
 		{Kind: KindBlock, Issue: 3, Add: []string{"blocked-issue"}, Remove: []string{"blocked-external"}},
 		{Kind: KindStatus, Issue: 1, Status: "To do"},

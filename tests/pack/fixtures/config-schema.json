@@ -57,11 +57,11 @@
    "str"
   ],
   [
-   "labels.needs_mind",
+   "labels.needs_session",
    "str"
   ],
   [
-   "labels.needs_hands",
+   "labels.needs_action",
    "str"
   ],
   [
@@ -270,8 +270,8 @@
   ],
   "labels.blocked_issue": "blocked-issue",
   "labels.blocked_external": "blocked-external",
-  "labels.needs_mind": "needs-mind",
-  "labels.needs_hands": "needs-hands",
+  "labels.needs_session": "needs-session",
+  "labels.needs_action": "needs-action",
   "test_gate.on": "commit",
   "test_gate.deadline_seconds": 270,
   "test_gate.slots": 2,
