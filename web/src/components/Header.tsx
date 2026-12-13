@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { type JSX, useState, useSyncExternalStore } from 'react'
-import { RELOAD } from '@/lib/api'
+import { SERVER_DOWN_STEP } from '@/lib/api'
 import { formatAgo } from '@/lib/format'
 import { useNow } from '@/lib/now'
 import { useVersion } from '@/lib/queries'
@@ -45,7 +45,7 @@ export function Header(): JSX.Element {
             </span>
           )}
         </div>
-        {error && <p role="alert">API unreachable{RELOAD}</p>}
+        {error && <p role="alert">API unreachable{SERVER_DOWN_STEP}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <span>

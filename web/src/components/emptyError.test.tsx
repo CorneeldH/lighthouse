@@ -214,7 +214,7 @@ describe('tabs [UI-16]', () => {
     stubOffline()
     renderApp('')
     const alert = (await screen.findAllByRole('alert')).find((a) => /API unreachable/.test(a.textContent ?? ''))
-    expect(alert?.textContent).toMatch(/reload the page to retry/)
+    expect(alert?.textContent).toMatch(/start `lighthouse serve` again, then reload the page/)
   })
 
   it('Telemetry: a missing trajectory says where to go', async () => {

@@ -185,7 +185,8 @@ export async function saveMilestoneRanks(repo: string, changes: RankChange[]): P
 
 // The next step of an error (UI-16): what the reader does after the cause.
 export const RELOAD = ' — reload the page to retry'
-export const SERVER_DOWN = 'Server unreachable — start `lighthouse serve` again, then reload the page'
+export const SERVER_DOWN_STEP = ' — start `lighthouse serve` again, then reload the page'
+export const SERVER_DOWN = `Server unreachable${SERVER_DOWN_STEP}`
 
 export function forgeErrorText(err: unknown): string {
   if (err instanceof ApiError) {
