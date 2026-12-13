@@ -761,17 +761,34 @@ func TestDefaultWorktreeRoot(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsOldLabelKeys(t *testing.T) {
-	for _, key := range OldLabelKeys {
-		t.Run(key, func(t *testing.T) {
+// TestLoadRefusesOldNeedsKeys pins the two refusals for a removed [labels] key: needs_mind and
+// needs_hands name the migration command, the three keys of #588 name their replacement.
+func TestLoadRefusesOldNeedsKeys(t *testing.T) {
+	cases := []struct {
+		key, want, notWant string
+	}{
+		{"needs_mind", "lighthouse labels migrate", ""},
+		{"needs_hands", "lighthouse labels migrate", ""},
+		{"needs_shaping", "[labels] needs_session", "labels migrate"},
+		{"needs_decision", "[labels] needs_session", "labels migrate"},
+		{"needs_testing", "[labels] needs_action", "labels migrate"},
+	}
+	if len(cases) != len(OldLabelKeys) {
+		t.Fatalf("OldLabelKeys = %v, want the %d keys of this table", OldLabelKeys, len(cases))
+	}
+	for _, c := range cases {
+		t.Run(c.key, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "lighthouse.toml")
-			body := "[forge]\nrepo = \"o/r\"\n\n[labels]\n" + key + " = \"x\"\n"
+			body := "[forge]\nrepo = \"o/r\"\n\n[labels]\n" + c.key + " = \"x\"\n"
 			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			_, err := Load(path)
-			if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "lighthouse labels migrate") {
-				t.Errorf("Load error = %v, want it to name %s and lighthouse labels migrate", err, key)
+			if err == nil || !strings.Contains(err.Error(), c.key) || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Load error = %v, want it to name %s and %q", err, c.key, c.want)
+			}
+			if c.notWant != "" && strings.Contains(err.Error(), c.notWant) {
+				t.Errorf("Load error = %v, want it not to name %q", err, c.notWant)
 			}
 		})
 	}

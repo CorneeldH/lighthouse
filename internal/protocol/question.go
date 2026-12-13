@@ -14,18 +14,23 @@ const (
 	Letters      = "abcdef"
 )
 
-// The values of the `need` header field of a `🤖 Question`: what the human has to bring.
+// The values of the `need` header field of a `🤖 Question`: how the human answers, with a choice
+// (decide) or by doing something and reporting it done (do).
 const (
-	NeedMind  = "mind"
-	NeedHands = "hands"
+	NeedDecide = "decide"
+	NeedDo     = "do"
 )
 
-// NeedOf is the need of a question: hands, else mind (also for an empty or unknown value).
+// legacyNeed maps the old values of the need field, which questions on the forge still carry,
+// to the new ones: mind is decide and hands is do. Reading history, no alias for new input.
+var legacyNeed = map[string]string{"mind": NeedDecide, "hands": NeedDo}
+
+// NeedOf is the need of a question: do, else decide (also for an empty or unknown value).
 func NeedOf(f QuestionFields) string {
-	if f.Need == NeedHands {
-		return NeedHands
+	if f.Need == NeedDo || legacyNeed[f.Need] == NeedDo {
+		return NeedDo
 	}
-	return NeedMind
+	return NeedDecide
 }
 
 // Option is one answer a question offers.
@@ -49,6 +54,7 @@ type QuestionFields struct {
 	Commands  []string   `json:"commands"`
 	Questions []Question `json:"questions"`
 	// Need, Reason and Restart are header fields, read back by ParseQuestion; empty when absent.
+	// ParseQuestion reads an old need (mind, hands) as the new value (decide, do).
 	Need    string `json:"need,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Restart string `json:"restart,omitempty"`
@@ -62,7 +68,7 @@ type QuestionMeta struct {
 	Session    string `json:"session"`
 	Worktree   string `json:"worktree"`
 	HandoffURL string `json:"handoff_url"`
-	// Need is NeedMind or NeedHands; mind and empty render nothing. Reason and Restart are
+	// Need is NeedDecide or NeedDo; decide and empty render nothing. Reason and Restart are
 	// rendered only when set.
 	Need    string `json:"need,omitempty"`
 	Reason  string `json:"reason,omitempty"`
@@ -132,8 +138,8 @@ func RenderQuestion(m QuestionMeta, f QuestionFields, language string) string {
 	if f.Task != "" {
 		top += " · " + h("question_task") + " " + clean(f.Task)
 	}
-	if m.Need == NeedHands {
-		top += "\nneed: " + NeedHands
+	if m.Need == NeedDo {
+		top += "\nneed: " + NeedDo
 	}
 	if m.Reason != "" {
 		top += "\nreason: " + strings.Join(strings.Fields(m.Reason), " ")
@@ -313,6 +319,9 @@ func ParseQuestion(body string) (QuestionFields, bool) {
 		fields.Phase, fields.Task = strings.TrimSpace(top[1]), strings.TrimSpace(top[2])
 	}
 	fields.Need, fields.Reason, fields.Restart = header.Fields["need"], header.Fields["reason"], header.Fields["restart"]
+	if need, old := legacyNeed[fields.Need]; old {
+		fields.Need = need
+	}
 	closeLines := Variants("question_close")
 	end := len(lines)
 	for i, line := range lines {

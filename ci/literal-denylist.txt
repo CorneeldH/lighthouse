@@ -43,6 +43,8 @@ e78d8910
 3-blocked-external
 3-needs-hands
 3-needs-mind
+3-needs-session
+3-needs-action
 3-blocked-issue
 1-loc:mac
 1-loc:beelink

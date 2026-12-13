@@ -529,7 +529,7 @@
               "key": "paths.architecture",
               "level": "advanced",
               "required": "no",
-              "about": "The folder with the architecture docs, one per area and one for the system; the binary checks it, and write-pr proves per affected area that its doc is in the PR.",
+              "about": "The folder with the architecture docs, one per area and one for the system; the binary checks it, and write-pr proves per affected area that its doc is in the PR. Only works in the lighthouse repo: without the key write-pr skips the docs row.",
               "example": "docs/architecture",
               "readers": [
                 "internal/architecture/repo.go",
@@ -537,14 +537,6 @@
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-pr"
               ]
-            },
-            {
-              "key": "paths.history",
-              "level": "advanced",
-              "required": "no",
-              "about": "The file with the project's history; only the lighthouse binary checks it for now.",
-              "example": "docs/history.md",
-              "readers": []
             },
             {
               "key": "paths.labels",
@@ -731,10 +723,10 @@
               ]
             },
             {
-              "key": "labels.needs_hands",
+              "key": "labels.needs_action",
               "level": "advanced",
               "required": "no",
-              "default": "needs-hands",
+              "default": "needs-action",
               "about": "The label for an issue that needs manual work.",
               "readers": [
                 "internal/repoconfig/repoconfig.go",
@@ -744,10 +736,10 @@
               ]
             },
             {
-              "key": "labels.needs_mind",
+              "key": "labels.needs_session",
               "level": "advanced",
               "required": "no",
-              "default": "needs-mind",
+              "default": "needs-session",
               "about": "The label for an issue that waits for a person's thinking: shaping or a decision.",
               "readers": [
                 "internal/repoconfig/repoconfig.go",
@@ -1182,7 +1174,7 @@
               "key": "python.nightly_workflow",
               "level": "advanced",
               "required": "no",
-              "about": "The workflow that runs the nightly coverage job.",
+              "about": "The workflow that runs the nightly coverage job; it is the watermark of ratchet.py nightly. Example and schema: https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md.",
               "example": "nightly.yml",
               "readers": [
                 "pack/python/scripts/quality/prcov_issues.py",

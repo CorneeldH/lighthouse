@@ -37,7 +37,7 @@ func TestFixedGate0(t *testing.T) {
 	}{
 		{"external label", []string{"3-blocked-external"}, nil, Gate0{Label: "3-blocked-external"}, true},
 		{"open blocker no label", nil, open5, Gate0{Blockers: []int{5}}, true},
-		{"open blocker with needs-mind", []string{"3-needs-mind"}, open5, Gate0{}, false},
+		{"open blocker with needs-session", []string{"3-needs-session"}, open5, Gate0{}, false},
 		{"open blocker with blocked-issue", []string{"3-blocked-issue"}, open5, Gate0{Blockers: []int{5}, Label: "3-blocked-issue"}, true},
 		{"closed blockers only", nil, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Gate0{}, false},
 		{"nothing", nil, nil, Gate0{}, false},
@@ -70,9 +70,9 @@ func TestInvariantBlockingPerAxis(t *testing.T) {
 		{"no prefixes", nil, repoconfig.Labels{}, nil},
 		{"blocked pair", []string{"3-blocked-issue", "3-blocked-external"}, testLabels,
 			[]Deviation{{Kind: "blocking", Found: []string{"3-blocked-issue", "3-blocked-external"}}}},
-		{"needs_mind next to a block", []string{"3-needs-mind", "3-blocked-issue"}, testLabels, nil},
-		{"needs_mind and needs_hands", []string{"3-needs-mind", "3-needs-hands"}, testLabels, nil},
-		{"one blocking", []string{"3-needs-hands"}, testLabels, nil},
+		{"needs_session next to a block", []string{"3-needs-session", "3-blocked-issue"}, testLabels, nil},
+		{"needs_session and needs_action", []string{"3-needs-session", "3-needs-action"}, testLabels, nil},
+		{"one blocking", []string{"3-needs-action"}, testLabels, nil},
 		{"empty label names are no blocking labels", []string{"x"}, repoconfig.Labels{}, nil},
 	}
 	for _, tt := range tests {

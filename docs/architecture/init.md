@@ -33,7 +33,7 @@ skills:
 | [internal/deps](../../internal/deps) | Package deps checks the tools a package needs (spec, init punt 1). |
 | [internal/hostconfig](../../internal/hostconfig) | Package hostconfig locates host.toml, the per-host settings file outside the repository. |
 | [internal/initcmd](../../internal/initcmd) | Package initcmd runs `lighthouse init` and `lighthouse init --upgrade`: load the packages, decide per unit against the manifest, show a diff per file, ask, write. |
-| [internal/labelmigrate](../../internal/labelmigrate) | Package labelmigrate migrates a repository from the old human labels (needs_shaping, needs_decision, needs_testing) to needs_mind and needs_hands. |
+| [internal/labelmigrate](../../internal/labelmigrate) | Package labelmigrate migrates a repository from the labels needs_mind and needs_hands to needs_session and needs_action, by renaming them in place on the forge. |
 | [internal/labels](../../internal/labels) | Package labels creates the labels of the taxonomy file on the forge (GitHub or GitLab), or prints the commands that would. |
 | [internal/manifest](../../internal/manifest) | Package manifest reads and writes .lighthouse/manifest.toml, the source of truth for what `lighthouse init` installed (spec, Versiemarker en manifest). |
 | [internal/packs](../../internal/packs) | Package packs turns a package directory into units: the files, the managed block in AGENTS.md and the hook registrations that `lighthouse init` installs. |
@@ -179,6 +179,10 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/labels_test.go:TestCreateLabelsSkipsUpgradeDiffQuestion`.
 - The `upgrade` skill stops on `refused:` and never forces a conflict,
   `internal/packcontract/upgrade_test.go:TestUpgradeNeverForcesAConflict`.
+- A workflow that is not installed because a `ci.bot_*` key is missing says where to read about it
+  (`docs/install.md`, section "Opt-in: the unblock lane"); any other missing key gets no pointer,
+  `internal/initcmd/initcmd_test.go:TestInitNotInstalledNamesUnblockSection` and
+  `internal/initcmd/initcmd_test.go:TestInitNotInstalledOtherKeyHasNoHint`.
 
 ## Where to start reading
 

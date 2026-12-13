@@ -12,19 +12,19 @@ import (
 
 // Keys are the label keys of the state commands, in the order Marks lists them. Only
 // blocked_issue outranks another key (blocked_external); the others stand apart.
-var Keys = []string{"needs_mind", "blocked_issue", "blocked_external", "needs_hands"}
+var Keys = []string{"needs_session", "blocked_issue", "blocked_external", "needs_action"}
 
 // Name is the label name of key in l; ok is false for an unknown key or an empty name.
 func Name(key string, l repoconfig.Labels) (name string, ok bool) {
 	switch key {
-	case "needs_mind":
-		name = l.NeedsMind
+	case "needs_session":
+		name = l.NeedsSession
 	case "blocked_issue":
 		name = l.BlockedIssue
 	case "blocked_external":
 		name = l.BlockedExternal
-	case "needs_hands":
-		name = l.NeedsHands
+	case "needs_action":
+		name = l.NeedsAction
 	}
 	return name, name != ""
 }
@@ -51,7 +51,7 @@ type LabelEdit struct {
 	Add, Remove []string
 }
 
-// SetLabel applies the rank rule per axis. needs_mind and needs_hands only add their label and
+// SetLabel applies the rank rule per axis. needs_session and needs_action only add their label and
 // remove nothing. blocked_issue adds its label and removes only blocked_external; blocked_external
 // adds nothing when blocked_issue is already there. Add is empty when current already has the
 // label. An unknown key or a key without a name is an error.

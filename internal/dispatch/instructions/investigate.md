@@ -51,8 +51,8 @@ when: now
 <the state from the investigation>
 ```
 
-**A human has to act.** Post a `🤖 {{investigated}}` with the `label`: `needs_hands` when the
-human has to do something by hand (a command, a login, a conflict, a push), `needs_mind` when a
+**A human has to act.** Post a `🤖 {{investigated}}` with the `label`: `needs_action` when the
+human has to do something by hand (a command, a login, a conflict, a push), `needs_session` when a
 decision or a judgment is missing. `cause` is one line. The body says exactly what the human must
 do, with every command literally in a fenced block. You cannot call the renderer of the
 controller, so copy this template exactly. The session is the value of the environment variable
@@ -63,7 +63,7 @@ session in at both places and leave the footer as the last line.
 <!-- template: investigated -->
 ```text
 🤖 {{investigated}}
-label: <needs_hands|needs_mind>
+label: <needs_action|needs_session>
 cause: <cause, one line>
 session: <session>
 
@@ -72,5 +72,5 @@ session: <session>
 <sub>session <session></sub>
 ```
 
-When you cannot tell which of the two holds, post the `🤖 {{investigated}}` with `needs_mind` and
+When you cannot tell which of the two holds, post the `🤖 {{investigated}}` with `needs_session` and
 say in the body what you could not tell.

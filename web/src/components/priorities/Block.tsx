@@ -26,11 +26,11 @@ const SHAPE: Record<BlockState, { className: string; style: (color: string) => C
   active: STRIPES,
   ready: { className: 'bg-[var(--lh-seg-todo)]', style: () => ({}) },
   // The dashed line is an outline, so a solid borderColor (outside blockers) cannot replace it.
-  needs_mind: {
+  needs_session: {
     className: 'bg-[var(--background)]',
     style: () => ({ outline: '1.5px dashed var(--foreground)', outlineOffset: '-1.5px' }),
   },
-  needs_hands: {
+  needs_action: {
     className: STRIPES.className,
     style: (c) => ({ ...STRIPES.style(c), boxShadow: 'inset 0 0 0 2px var(--foreground)' }),
   },
@@ -70,7 +70,7 @@ export function Block({
     ...(borderColor ? { border: `1.5px solid ${borderColor}` } : {}),
   }
   const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-[9.5px] font-bold ${shape.className} ${className}`
-  const underlined = state === 'needs_mind' || state === 'needs_hands'
+  const underlined = state === 'needs_session' || state === 'needs_action'
   const chip =
     label === undefined ? null : (
       <span

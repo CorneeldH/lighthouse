@@ -82,8 +82,8 @@
         "labels": {
           "BlockedIssue": "blocked_issue",
           "BlockedExternal": "blocked_external",
-          "NeedsMind": "needs_mind",
-          "NeedsHands": "needs_hands",
+          "NeedsSession": "needs_session",
+          "NeedsAction": "needs_action",
           "LocationPrefix": "",
           "AreaPrefix": ""
         },

@@ -82,6 +82,8 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`,
   which prints the areas a diff touches and exits 1 while one has no doc change.
+  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
+  for the lighthouse repo only and keep working under their full name.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
   after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
@@ -164,6 +166,9 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   exists in `init`, and the failure messages and `No changes.` are the ones `init` prints,
   `internal/repopins/docs_test.go:TestAgentGuideInitFlagsExist` and
   `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
+- `docs/install.md` has a section for each opt-in (roborev, the unblock lane, the board), and the
+  "not installed" message of `init` names the unblock section, so its heading is held,
+  `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with

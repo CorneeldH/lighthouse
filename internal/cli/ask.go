@@ -141,7 +141,7 @@ func newAskCommand(env askEnv) *cobra.Command {
 	fl.StringVar(&in.where, "where", "", "where the run stands; required")
 	fl.StringVar(&in.what, "what", "", "what is going on; required")
 	fl.StringArrayVar(&in.commands, "command", nil, "a command the user has to run, put unchanged in the question; optional, repeatable")
-	fl.StringVar(&in.need, "need", protocol.NeedMind, "what the human brings: mind (an answer, the default) or hands (an action only they can do)")
+	fl.StringVar(&in.need, "need", protocol.NeedDecide, "how the human answers: decide (a choice, the default) or do (an action only they can do, reported done)")
 	fl.BoolVar(&in.dryRun, "dry-run", false, "print the question instead of posting it")
 	for _, f := range []struct{ name, usage string }{
 		{"question", "opens a question; 1 to 4 per call"},
@@ -162,8 +162,11 @@ func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) er
 	if err != nil {
 		return fmt.Errorf("%w; nothing posted", err)
 	}
-	if in.need != protocol.NeedMind && in.need != protocol.NeedHands {
-		return fmt.Errorf("--need %q is neither %s nor %s; nothing posted", in.need, protocol.NeedMind, protocol.NeedHands)
+	if renamed, old := map[string]string{"mind": protocol.NeedDecide, "hands": protocol.NeedDo}[in.need]; old {
+		return fmt.Errorf("--need %s is the old name; use --need %s; nothing posted", in.need, renamed)
+	}
+	if in.need != protocol.NeedDecide && in.need != protocol.NeedDo {
+		return fmt.Errorf("--need %q is neither %s nor %s; nothing posted", in.need, protocol.NeedDecide, protocol.NeedDo)
 	}
 	session := env.Getenv(askSessionEnv)
 	if !askSessionUUID.MatchString(session) {
@@ -203,8 +206,8 @@ func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) er
 		Issue: in.issue, Title: issue.Title, IssueURL: issue.URL, Session: session, Worktree: root, Need: in.need,
 	}, fields, repo.Language)
 	want := protocol.CleanFields(fields)
-	if in.need == protocol.NeedHands {
-		want.Need = protocol.NeedHands
+	if in.need == protocol.NeedDo {
+		want.Need = protocol.NeedDo
 	}
 	if got, ok := protocol.ParseQuestion(body); !ok || !reflect.DeepEqual(got, want) {
 		return errors.New("the question reads back differently than it went in (a field heading in the text?); nothing posted")

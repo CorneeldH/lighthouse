@@ -85,14 +85,13 @@ var schema = []struct{ key, kind string }{
 	{"paths.areas", kStr},
 	{"paths.strategy", kStr},
 	{"paths.architecture", kStr},
-	{"paths.history", kStr},
 	{"paths.labels", kStr},
 	{"paths.search_dirs", kStrs},
 	{"paths.mirror_exceptions", kStr},
 	{"labels.blocked_issue", kStr},
 	{"labels.blocked_external", kStr},
-	{"labels.needs_mind", kStr},
-	{"labels.needs_hands", kStr},
+	{"labels.needs_session", kStr},
+	{"labels.needs_action", kStr},
 	{"labels.location_prefix", kStr},
 	{"labels.area_prefix", kStr},
 	{"test_gate.command", kStr},
@@ -153,8 +152,8 @@ var defaults = map[string]any{
 	"paths.search_dirs":                      []any{"."},
 	"labels.blocked_issue":                   "blocked-issue",
 	"labels.blocked_external":                "blocked-external",
-	"labels.needs_mind":                      "needs-mind",
-	"labels.needs_hands":                     "needs-hands",
+	"labels.needs_session":                   "needs-session",
+	"labels.needs_action":                    "needs-action",
 	"test_gate.on":                           "commit",
 	"test_gate.deadline_seconds":             int64(270),
 	"test_gate.slots":                        int64(2),
@@ -680,11 +679,23 @@ func checkSchema(data map[string]any, path string) error {
 	return nil
 }
 
-// OldLabelKeys are the [labels] keys that were removed; lighthouse labels migrate rewrites them.
-var OldLabelKeys = []string{"needs_shaping", "needs_decision", "needs_testing"}
+// OldLabelKeys are the [labels] keys that were removed. lighthouse labels migrate rewrites
+// needs_mind and needs_hands; the three keys of #588 before them are replaced by hand.
+var OldLabelKeys = []string{"needs_shaping", "needs_decision", "needs_testing", "needs_mind", "needs_hands"}
+
+// replacedByHand maps the [labels] keys of #588, which labels migrate no longer rewrites, to the
+// key that replaces them.
+var replacedByHand = map[string]string{
+	"needs_shaping":  "needs_session",
+	"needs_decision": "needs_session",
+	"needs_testing":  "needs_action",
+}
 
 // OldLabelKeyError is the error for a removed [labels] key in the lighthouse.toml at path.
 func OldLabelKeyError(path, key string) error {
+	if repl, ok := replacedByHand[key]; ok {
+		return fmt.Errorf("%s: [labels] %s is obsolete; replace it by [labels] %s by hand", path, key, repl)
+	}
 	return fmt.Errorf("%s: [labels] %s was removed; run lighthouse labels migrate", path, key)
 }
 

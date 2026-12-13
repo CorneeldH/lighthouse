@@ -269,8 +269,8 @@ func LabelTables(path string) []Table {
 		{Name: "labels", Keys: []KV{
 			{Key: "blocked_issue", Value: `"blocked-issue"`},
 			{Key: "blocked_external", Value: `"blocked-external"`},
-			{Key: "needs_mind", Value: `"needs-mind"`},
-			{Key: "needs_hands", Value: `"needs-hands"`},
+			{Key: "needs_session", Value: `"needs-session"`},
+			{Key: "needs_action", Value: `"needs-action"`},
 		}},
 	}
 }

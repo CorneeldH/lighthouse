@@ -36,7 +36,7 @@ type Blocker struct {
 }
 
 // Issue is one open issue. Status is its board Status, "" when it has none. Labels are the
-// `[labels]` keys of its blocking and human labels (for example "needs_mind",
+// `[labels]` keys of its blocking and human labels (for example "needs_session",
 // "blocked_external"), in issuestate.Keys order; never nil. OpenQuestion is true when the issue
 // has an open question for the human.
 type Issue struct {
@@ -49,7 +49,7 @@ type Issue struct {
 	Labels    []string      `json:"labels"`
 	// OpenQuestion is true when the overview holds a question for this issue.
 	OpenQuestion bool `json:"open_question"`
-	// QuestionNeed is the kind of that question, "mind" or "hands"; "" without a question.
+	// QuestionNeed is the kind of that question, "decide" or "do"; "" without a question.
 	QuestionNeed string `json:"question_need"`
 	// PrioWeight is the priority weight of the issue (rule of #445), see package prioweight.
 	PrioWeight int `json:"prio_weight"`

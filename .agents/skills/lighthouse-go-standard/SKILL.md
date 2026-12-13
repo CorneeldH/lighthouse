@@ -148,7 +148,7 @@ source file is open.
 
 `gofmt-check.sh` formats the file in place and blocks (exit 2) only on a file that does not parse.
 `go-lint-gate.sh` blocks on a finding, and on a build that fails, except while a valid usage alarm is
-up (see `docs/usage-gate.md`, *Andere Stop-gates*): `golangci-lint` reports both the
+up (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere Stop-gates*): `golangci-lint` reports both the
 same way. It lints every checkout the turn wrote in, read from the transcript, and only when the turn
 touched a Go path there (a `.go` file, `go.mod`, `go.sum`, `go.work`, or a `.golangci` file or pin:
 an edit, a Bash write or a commit in the turn); any other checkout gets `not checked`. A worktree

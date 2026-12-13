@@ -116,8 +116,9 @@ func RenderReturned(reason, session, transcriptURL, detail, language string) str
 }
 
 // RenderInvestigated renders a `🤖 Investigated`: the verdict of an investigation run that a human
-// has to act. label is needs_hands or needs_mind, cause the one-line why; body says exactly
-// what the human must do. An empty session leaves out the session line and the footer.
+// has to act. label is needs_action or needs_session (an old comment carries needs_hands or
+// needs_mind), cause the one-line why; body says exactly what the human must do. An empty session
+// leaves out the session line and the footer.
 func RenderInvestigated(label, cause, body, session, language string) string {
 	lines := []string{
 		Robot + " " + Heading("kind_investigated", language),

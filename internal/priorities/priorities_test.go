@@ -107,11 +107,11 @@ func TestBuildOpenBlockerInOtherRepoKeepsItsRepo(t *testing.T) {
 }
 
 func TestBuildLabelKeyOpenQuestionAndClosed(t *testing.T) {
-	labels := repoconfig.Labels{NeedsMind: "needs-mind", BlockedIssue: "blocked"}
+	labels := repoconfig.Labels{NeedsSession: "needs-session", BlockedIssue: "blocked"}
 	src := &fakeForge{t: t, planning: forge.Planning{
 		Issues: []forge.PlanIssue{
-			{Number: 1, Labels: []string{"needs-mind"}},
-			{Number: 2, Labels: []string{"blocked", "needs-mind"}}, // Keys order: needs_mind first
+			{Number: 1, Labels: []string{"needs-session"}},
+			{Number: 2, Labels: []string{"blocked", "needs-session"}}, // Keys order: needs_session first
 			{Number: 3, Labels: []string{"unrelated"}},
 			{Number: 4, Labels: []string{""}},
 			{Number: 5},
@@ -119,7 +119,7 @@ func TestBuildLabelKeyOpenQuestionAndClosed(t *testing.T) {
 		Milestones: []forge.MilestoneCount{{Milestone: forge.Milestone{Number: 7, Title: "M"}, Done: 1,
 			Closed: []forge.ClosedIssue{{Number: 9, Title: "nine", URL: "u9"}}}},
 	}}
-	ov := overview.Overview{Questions: []overview.Question{{Repo: "o/a", Number: 5, Need: "hands"}, {Repo: "o/other", Number: 1, Need: "mind"}}}
+	ov := overview.Overview{Questions: []overview.Question{{Repo: "o/a", Number: 5, Need: "do"}, {Repo: "o/other", Number: 1, Need: "decide"}}}
 
 	got, err := Build(context.Background(), []Source{{Slug: "o/a", Src: src, Labels: labels}}, ov)
 	if err != nil {
@@ -134,31 +134,31 @@ func TestBuildLabelKeyOpenQuestionAndClosed(t *testing.T) {
 		needs = append(needs, i.QuestionNeed)
 	}
 	// Never nil, so the JSON holds [] and not null.
-	if want := [][]string{{"needs_mind"}, {"needs_mind", "blocked_issue"}, {}, {}, {}}; !reflect.DeepEqual(keys, want) {
+	if want := [][]string{{"needs_session"}, {"needs_session", "blocked_issue"}, {}, {}, {}}; !reflect.DeepEqual(keys, want) {
 		t.Errorf("labels = %#v, want %#v", keys, want)
 	}
 	if want := []bool{false, false, false, false, true}; !reflect.DeepEqual(questions, want) {
 		t.Errorf("open questions = %v, want %v (only o/a#5; o/other#1 is another repo)", questions, want)
 	}
-	if want := []string{"", "", "", "", "hands"}; !reflect.DeepEqual(needs, want) {
-		t.Errorf("question needs = %q, want %q (only o/a#5 asks, for hands)", needs, want)
+	if want := []string{"", "", "", "", "do"}; !reflect.DeepEqual(needs, want) {
+		t.Errorf("question needs = %q, want %q (only o/a#5 asks, for do)", needs, want)
 	}
 	if want := []ClosedIssue{{Number: 9, Title: "nine", URL: "u9"}}; !reflect.DeepEqual(got[0].Milestones[0].Closed, want) {
 		t.Errorf("Closed = %+v, want %+v", got[0].Milestones[0].Closed, want)
 	}
 }
 
-// Every axis shows: a blockade next to needs_mind does not hide the needs_mind key.
-func TestBuildLabelsNeedsMindBesideBlockedExternal(t *testing.T) {
-	labels := repoconfig.Labels{NeedsMind: "needs-mind", BlockedExternal: "blocked-external"}
+// Every axis shows: a blockade next to needs_session does not hide the needs_session key.
+func TestBuildLabelsNeedsSessionBesideBlockedExternal(t *testing.T) {
+	labels := repoconfig.Labels{NeedsSession: "needs-session", BlockedExternal: "blocked-external"}
 	src := &fakeForge{t: t, planning: forge.Planning{Issues: []forge.PlanIssue{
-		{Number: 1, Labels: []string{"needs-mind", "blocked-external"}},
+		{Number: 1, Labels: []string{"needs-session", "blocked-external"}},
 	}}}
 	got, err := Build(context.Background(), []Source{{Slug: "o/a", Src: src, Labels: labels}}, overview.Overview{})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if want := []string{"needs_mind", "blocked_external"}; !reflect.DeepEqual(got[0].Issues[0].Labels, want) {
+	if want := []string{"needs_session", "blocked_external"}; !reflect.DeepEqual(got[0].Issues[0].Labels, want) {
 		t.Errorf("labels = %v, want %v", got[0].Issues[0].Labels, want)
 	}
 }

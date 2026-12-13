@@ -15,8 +15,9 @@ import (
 // newArchitectureCommand is `lighthouse architecture`, the commands on the architecture docs.
 func newArchitectureCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "architecture",
-		Short: "Generate and check the architecture docs of this repo",
+		Use:    "architecture",
+		Short:  "Generate and check the architecture docs (lighthouse repo only)",
+		Hidden: true,
 	}
 	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand(), newArchitectureAffectedCommand())
 	return cmd

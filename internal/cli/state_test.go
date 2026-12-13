@@ -14,7 +14,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
-const stateLabels = "\n[labels]\nneeds_mind = \"3-needs-mind\"\nneeds_hands = \"3-needs-hands\"\n"
+const stateLabels = "\n[labels]\nneeds_session = \"3-needs-session\"\nneeds_action = \"3-needs-action\"\n"
 
 // stateToml writes a lighthouse.toml for Owner/repo with extra appended; board adds a GitHub
 // board PVT_test whose To do option is opt-todo.
@@ -96,16 +96,16 @@ func TestStateShow(t *testing.T) {
 		want             string
 	}{
 		{name: "In progress is active", optionID: "opt-progress", status: "In progress", want: "state: #7 active\n"},
-		{name: "open blocker keeps needs_hands from showing", labels: []string{"3-needs-hands"}, optionID: "opt-todo", status: "To do",
+		{name: "open blocker keeps needs_action from showing", labels: []string{"3-needs-action"}, optionID: "opt-todo", status: "To do",
 			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 ready, blocked\n"},
 		{name: "open blocker on an active issue", optionID: "opt-ctrl", status: "Controller",
 			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 active, blocked\n"},
 		{name: "parked run is active", optionID: "opt-todo", status: "To do",
 			runs: []dispatch.RunView{{Repo: "Owner/repo", Issue: 8, State: "open"}, {Repo: "Owner/repo", Issue: 7, State: "parked"}},
 			want: "state: #7 active\n"},
-		{name: "active with needs_hands needs a human", labels: []string{"3-needs-hands"}, optionID: "opt-ctrl", status: "Controller",
-			want: "state: #7 needs_hands\n"},
-		{name: "not on the board", labels: []string{"3-needs-mind"}, want: "state: #7 needs_mind\n"},
+		{name: "active with needs_action needs a human", labels: []string{"3-needs-action"}, optionID: "opt-ctrl", status: "Controller",
+			want: "state: #7 needs_action\n"},
+		{name: "not on the board", labels: []string{"3-needs-session"}, want: "state: #7 needs_session\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stateToml(t, stateLabels, true)
@@ -127,28 +127,28 @@ func TestStateShow(t *testing.T) {
 	}
 }
 
-func TestStateLabelAddsNeedsMindAndKeepsTheRest(t *testing.T) {
+func TestStateLabelAddsNeedsSessionAndKeepsTheRest(t *testing.T) {
 	stateToml(t, stateLabels, true)
-	srv := stateServer(t, []string{"3-needs-hands", "2-area:x"}, "opt-todo", "To do")
-	code, out, errOut := runState(t, srv, nil, "label", "7", "needs_mind")
-	if want := "label: #7 3-needs-mind, 3-needs-hands (+3-needs-mind)\n"; code != 0 || out != want || errOut != "" {
+	srv := stateServer(t, []string{"3-needs-action", "2-area:x"}, "opt-todo", "To do")
+	code, out, errOut := runState(t, srv, nil, "label", "7", "needs_session")
+	if want := "label: #7 3-needs-session, 3-needs-action (+3-needs-session)\n"; code != 0 || out != want || errOut != "" {
 		t.Errorf("state label = %d, %q, stderr %q; want 0, %q", code, out, errOut, want)
 	}
 	want := []string{"POST /repos/Owner/repo/issues/7/labels"}
 	if got := stateWrites(srv); !reflect.DeepEqual(got, want) {
 		t.Errorf("writes = %v, want %v", got, want)
 	}
-	if got := srv.Posts[0].Body["labels"]; !reflect.DeepEqual(got, []any{"3-needs-mind"}) {
-		t.Errorf("POST labels = %v, want [3-needs-mind]", got)
+	if got := srv.Posts[0].Body["labels"]; !reflect.DeepEqual(got, []any{"3-needs-session"}) {
+		t.Errorf("POST labels = %v, want [3-needs-session]", got)
 	}
 }
 
-// Review focus 4: needs_mind next to blocked-issue loses nothing and the line names both.
-func TestStateLabelNeedsMindKeepsABlockAndNamesBoth(t *testing.T) {
+// Review focus 4: needs_session next to blocked-issue loses nothing and the line names both.
+func TestStateLabelNeedsSessionKeepsABlockAndNamesBoth(t *testing.T) {
 	stateToml(t, stateLabels+"blocked_issue = \"3-blocked-issue\"\n", true)
 	srv := stateServer(t, []string{"3-blocked-issue"}, "opt-todo", "To do")
-	code, out, _ := runState(t, srv, nil, "label", "7", "needs_mind")
-	if want := "label: #7 3-needs-mind, 3-blocked-issue (+3-needs-mind)\n"; code != 0 || out != want {
+	code, out, _ := runState(t, srv, nil, "label", "7", "needs_session")
+	if want := "label: #7 3-needs-session, 3-blocked-issue (+3-needs-session)\n"; code != 0 || out != want {
 		t.Errorf("state label = %d, %q; want 0, %q", code, out, want)
 	}
 	for _, w := range stateWrites(srv) {
@@ -160,9 +160,9 @@ func TestStateLabelNeedsMindKeepsABlockAndNamesBoth(t *testing.T) {
 
 func TestStateLabelKeepsWhatIsThere(t *testing.T) {
 	stateToml(t, stateLabels, true)
-	srv := stateServer(t, []string{"3-needs-mind"}, "opt-todo", "To do")
-	code, out, _ := runState(t, srv, nil, "label", "7", "needs_mind")
-	if want := "label: #7 keeps 3-needs-mind\n"; code != 0 || out != want {
+	srv := stateServer(t, []string{"3-needs-session"}, "opt-todo", "To do")
+	code, out, _ := runState(t, srv, nil, "label", "7", "needs_session")
+	if want := "label: #7 keeps 3-needs-session\n"; code != 0 || out != want {
 		t.Errorf("state label = %d, %q; want 0, %q", code, out, want)
 	}
 	if w := stateWrites(srv); len(w) != 0 {
@@ -178,10 +178,10 @@ func TestStateRefusesBeforeTheForge(t *testing.T) {
 		code  int
 		out   string // prefix of the one line on stdout
 	}{
-		{"unknown key", stateLabels, []string{"label", "7", "needs-hands"}, 1, "state: usage: "},
+		{"unknown key", stateLabels, []string{"label", "7", "needs-action"}, 1, "state: usage: "},
 		{"unknown key on return", stateLabels, []string{"return", "7", "blocked"}, 1, "state: usage: "},
 		{"not a number", stateLabels, []string{"show", "x7"}, 1, "state: usage: "},
-		{"empty label name in lighthouse.toml", "\n[labels]\nneeds_hands = \"\"\n", []string{"label", "7", "needs_hands"}, 2,
+		{"empty label name in lighthouse.toml", "\n[labels]\nneeds_action = \"\"\n", []string{"label", "7", "needs_action"}, 2,
 			"state: ERROR — ConfigError: "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -201,8 +201,8 @@ func TestStateRefusesBeforeTheForge(t *testing.T) {
 func TestStateReturnFromController(t *testing.T) {
 	stateToml(t, stateLabels, true)
 	srv := stateServer(t, nil, "opt-ctrl", "Controller")
-	code, out, errOut := runState(t, srv, nil, "return", "7", "needs_hands")
-	want := "label: #7 3-needs-hands (+3-needs-hands)\nboard: #7 Controller → To do\n"
+	code, out, errOut := runState(t, srv, nil, "return", "7", "needs_action")
+	want := "label: #7 3-needs-action (+3-needs-action)\nboard: #7 Controller → To do\n"
 	if code != 0 || out != want || errOut != "" {
 		t.Errorf("state return = %d, %q, stderr %q; want 0, %q", code, out, errOut, want)
 	}
@@ -225,8 +225,8 @@ func TestStateReturnBoardLines(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stateToml(t, stateLabels, tc.board)
 			srv := stateServer(t, nil, tc.optionID, tc.status)
-			code, out, errOut := runState(t, srv, nil, "return", "7", "needs_hands")
-			want := "label: #7 3-needs-hands (+3-needs-hands)\n" + tc.want
+			code, out, errOut := runState(t, srv, nil, "return", "7", "needs_action")
+			want := "label: #7 3-needs-action (+3-needs-action)\n" + tc.want
 			if code != 0 || out != want || errOut != "" {
 				t.Errorf("state return = %d, %q, stderr %q; want 0, %q", code, out, errOut, want)
 			}
@@ -260,13 +260,13 @@ func TestStateRunsOpenNextToAServe(t *testing.T) {
 	}
 }
 
-// Red when Show stops writing "needs_mind" for an open 🤖 Vraag on an active issue.
-func TestStateShowReportsOpenQuestionNeedsMind(t *testing.T) {
+// Red when Show stops writing "needs_action" for an open 🤖 Vraag on an active issue.
+func TestStateShowReportsOpenQuestionNeedsAction(t *testing.T) {
 	stateToml(t, stateLabels, true)
 	srv := stateServer(t, nil, "opt-ctrl", "Controller")
 	srv.Comments = map[int][]map[string]any{7: {{"id": 1, "body": "🤖 Vraag\n\nWelke kant op?", "user": map[string]any{"login": "lh-bot"}}}}
 	code, out, errOut := runState(t, srv, nil, "show", "7")
-	if want := "state: #7 needs_mind\n"; code != 0 || out != want || errOut != "" {
+	if want := "state: #7 needs_action\n"; code != 0 || out != want || errOut != "" {
 		t.Errorf("state show 7 = %d, %q, stderr %q; want 0, %q", code, out, errOut, want)
 	}
 }

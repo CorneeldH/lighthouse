@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 24 {
-		t.Errorf("user_version = %d, want 24", v2)
+	if v2 != 25 {
+		t.Errorf("user_version = %d, want 25", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1472,6 +1472,47 @@ func TestMigration0024RecoveryReopen(t *testing.T) {
 	} {
 		if got := itemAccepted(db, tc.kind, tc.ref); got != tc.want {
 			t.Errorf("insert kind %q ref %q accepted = %v, want %v", tc.kind, tc.ref, got, tc.want)
+		}
+	}
+}
+
+func TestMigration0025BackfillsAssignment(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationNamesBefore(t, "0025")
+	if err := migrate(ctx, db, embeddedUpTo(t, before...)); err != nil {
+		t.Fatalf("migrate to 24: %v", err)
+	}
+	const variant = "variant:plan_review=opus"
+	seed0025(t, db, variant)
+	if err := migrate(ctx, db, embeddedUpTo(t, append(before, "0025_assignment_backfill.sql")...)); err != nil {
+		t.Fatalf("migrate to 25: %v", err)
+	}
+	for id, want := range map[int]string{1: "standard", 2: "standard", 3: variant} {
+		var got sql.NullString
+		if err := db.QueryRow(`SELECT assignment FROM trajectories WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatalf("read trajectory %d: %v", id, err)
+		}
+		if got != (sql.NullString{String: want, Valid: true}) {
+			t.Errorf("trajectory %d assignment = %v, want %q", id, got, want)
+		}
+	}
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 25 {
+		t.Errorf("user_version = %d (err %v), want 25", v, err)
+	}
+}
+
+// seed0025 inserts two trajectories without an assignment (one with a run) and one with a variant.
+func seed0025(t *testing.T, db *sql.DB, variant string) {
+	t.Helper()
+	for _, q := range []string{
+		`INSERT INTO trajectories (id, repo, issue, created_at, assignment) VALUES (1, 'o/r', 7, 't0', NULL), (2, 'o/r', 8, 't0', NULL), (3, 'o/r', 9, 't0', '` + variant + `')`,
+		`INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, command, started_at, trajectory_id)
+			VALUES (41, 'o/r', 8, 's1', 'start', 'handoff', 'start:8', 1, 'c', '2026-01-02T00:00:00Z', 2)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("insert at v24: %v", err)
 		}
 	}
 }
