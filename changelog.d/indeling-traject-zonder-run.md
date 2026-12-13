@@ -1,4 +1,4 @@
 ---
 type: fixed
 ---
-Een traject dat alleen uit interactieve sessies bestaat, heeft nu altijd een indeling (`standard`); de eerste claim legt de arm nog vast zolang er geen run is, en migratie 0025 vult bestaande trajecten zonder indeling aan.
+A trajectory that only consists of interactive sessions now always has an assignment (`standard`). The first run claim still overrides it while the trajectory has no run, and migration 0025 fills in the existing trajectories that have none.
