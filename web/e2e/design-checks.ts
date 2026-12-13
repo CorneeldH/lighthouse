@@ -88,15 +88,6 @@ export const KNOWN: Known[] = [
     coarse: true,
   },
   {
-    rule: 'UI-05',
-    selector: /^section >> span\[data-testid="status-waits"\] "waits on 21"$/,
-    issue: '#901',
-    why: 'the "waits on" badge of the Status view is white on a 3.56:1 blue in the dark theme',
-    tabs: ['priorities'],
-    views: ['status'],
-    themes: ['dark'],
-  },
-  {
     rule: 'UI-20',
     selector: /^section >> span "Unbreakablex+"$/,
     issue: '#901',
@@ -140,14 +131,6 @@ export const KNOWN: Known[] = [
     why: 'the filter selects of Telemetry are 30px high, below the touch size',
     tabs: ['telemetry'],
     coarse: true,
-  },
-  {
-    rule: 'UI-05',
-    selector: /^section "Timeline" >> span "Line"$/,
-    issue: '#901',
-    why: 'the legend label "Line" takes the orange series colour as text: 3.02:1 on the light surface',
-    tabs: ['telemetry'],
-    themes: ['light'],
   },
   {
     rule: 'UI-20',
