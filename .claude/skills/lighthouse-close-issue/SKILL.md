@@ -188,7 +188,7 @@ Not one verdict about the issue. One row per criterion, each with its own eviden
 
 | # | Acceptance criterion | Verdict | Evidence |
 |---|---|---|---|
-| 1 | … | `demonstrably done` | `docs/history/README.md:3` — the heading is there |
+| 1 | … | `demonstrably done` | `README.md:3` — the heading is there |
 | 2 | … | `partly` | PR #747 covers the first part, not the second |
 | 3 | … | `not` | `grep -rn 'foo' src/` → 0 hits |
 
@@ -204,7 +204,7 @@ An evidence line is exactly one of these four, never prose:
 
 - full commit URL (`<commit-url>`, the pattern of `../lighthouse-forge/<kind>.md §close-issue`)
 - PR number (`#747`)
-- file path with line number (`docs/workflows.md:63`)
+- file path with line number (`src/main.go:63`)
 - command output (the command **and** what it returned)
 
 ### B4. What does *not* count as evidence
