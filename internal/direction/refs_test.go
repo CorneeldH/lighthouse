@@ -6,6 +6,13 @@ import (
 	"testing"
 )
 
+const (
+	specFile   = "spec.md"
+	tomlFile   = "lighthouse.toml"
+	xBody      = "x\n"
+	noFindings = "want no findings, got %q"
+)
+
 const refsStrategy = `# Strategie
 
 ## Diagnose
@@ -49,11 +56,11 @@ const refsDispatcher = "# Dispatcher\n\n## Crux\n\nx\n\n## Leidend beleid\n\n- x
 func refsFixture(t *testing.T, body string, over map[string]string) string {
 	t.Helper()
 	files := map[string]string{
-		"lighthouse.toml":          validTOML,
+		tomlFile:                   validTOML,
 		"docs/strategy.md":         refsStrategy,
 		"docs/tenets.md":           refsTenets,
 		"docs/areas/dispatcher.md": refsDispatcher,
-		"spec.md":                  body,
+		specFile:                   body,
 	}
 	for k, v := range over {
 		files[k] = v
@@ -72,26 +79,26 @@ func refsOf(t *testing.T, root, file string) (findings, skipped []string) {
 
 func TestCheckRefs_ExistingIDsGiveNothing(t *testing.T) {
 	root := refsFixture(t, "zie dispatcher N3, strategie/S1 en uitgangspunt A\n", nil)
-	if f, _ := refsOf(t, root, "spec.md"); len(f) != 0 {
-		t.Fatalf("want no findings, got %q", f)
+	if f, _ := refsOf(t, root, specFile); len(f) != 0 {
+		t.Fatalf(noFindings, f)
 	}
 }
 
 func TestCheckRefs_UnknownNIsError(t *testing.T) {
 	root := refsFixture(t, "x\n\nzie dispatcher N9\n", nil)
-	f, _ := refsOf(t, root, "spec.md")
-	wantOne(t, f, "spec.md:3", "N9")
+	f, _ := refsOf(t, root, specFile)
+	wantOne(t, f, specFile+":3", "N9")
 }
 
 func TestCheckRefs_LapsedTenetIsError(t *testing.T) {
 	root := refsFixture(t, "uitgangspunt B\n", nil)
-	f, _ := refsOf(t, root, "spec.md")
-	wantOne(t, f, "spec.md:1", "vervallen")
+	f, _ := refsOf(t, root, specFile)
+	wantOne(t, f, specFile+":1", "vervallen")
 }
 
 func TestCheckRefs_UnknownLetterAndStrategy(t *testing.T) {
 	root := refsFixture(t, "uitgangspunt Z\nstrategie/S9\n", nil)
-	f, _ := refsOf(t, root, "spec.md")
+	f, _ := refsOf(t, root, specFile)
 	if len(f) != 2 {
 		t.Fatalf("want two findings, got %q", f)
 	}
@@ -105,14 +112,14 @@ func TestCheckRefs_UnknownLetterAndStrategy(t *testing.T) {
 
 func TestCheckRefs_SlashFormAndUnknownArea(t *testing.T) {
 	root := refsFixture(t, "dispatcher/N3\nfoo/N2\nversie N2\n", nil)
-	f, _ := refsOf(t, root, "spec.md")
-	wantOne(t, f, "spec.md:2", "geen area")
+	f, _ := refsOf(t, root, specFile)
+	wantOne(t, f, specFile+":2", "geen area")
 }
 
 func TestCheckRefs_CodeFenceIgnored(t *testing.T) {
 	root := refsFixture(t, "```\ndispatcher N9\nuitgangspunt Z\n```\n", nil)
-	if f, _ := refsOf(t, root, "spec.md"); len(f) != 0 {
-		t.Fatalf("want no findings, got %q", f)
+	if f, _ := refsOf(t, root, specFile); len(f) != 0 {
+		t.Fatalf(noFindings, f)
 	}
 }
 
@@ -122,46 +129,46 @@ func TestCheckRefs_LinkURLAndBackticks(t *testing.T) {
 		"[dispatcher](../areas/dispatcher.md) N9\n" +
 		"`dispatcher` N3\n"
 	root := refsFixture(t, body, nil)
-	f, _ := refsOf(t, root, "spec.md")
-	if len(f) != 2 || !strings.Contains(f[0], "spec.md:2") || !strings.Contains(f[1], "spec.md:3") {
+	f, _ := refsOf(t, root, specFile)
+	if len(f) != 2 || !strings.Contains(f[0], specFile+":2") || !strings.Contains(f[1], specFile+":3") {
 		t.Fatalf("want findings on lines 2 and 3, got %q", f)
 	}
 }
 
 func TestCheckRefs_AbsolutePath(t *testing.T) {
 	root := refsFixture(t, "dispatcher N9\n", nil)
-	f, _, err := CheckRefs(root, filepath.Join(root, "spec.md"))
+	f, _, err := CheckRefs(root, filepath.Join(root, specFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantOne(t, f, "spec.md:1", "N9")
-	other := refsFixture(t, "x\n", nil)
-	if _, _, err := CheckRefs(root, filepath.Join(other, "spec.md")); err == nil {
+	wantOne(t, f, specFile+":1", "N9")
+	other := refsFixture(t, xBody, nil)
+	if _, _, err := CheckRefs(root, filepath.Join(other, specFile)); err == nil {
 		t.Error("want error for a path outside root")
 	}
 }
 
 func TestCheckRefs_UnreadableFileOrConfig(t *testing.T) {
-	root := refsFixture(t, "x\n", nil)
+	root := refsFixture(t, xBody, nil)
 	if _, _, err := CheckRefs(root, "ontbreekt.md"); err == nil {
 		t.Error("want error for a missing file")
 	}
-	bad := refsFixture(t, "x\n", map[string]string{"lighthouse.toml": "[paths\n"})
-	if _, _, err := CheckRefs(bad, "spec.md"); err == nil {
+	bad := refsFixture(t, xBody, map[string]string{tomlFile: "[paths\n"})
+	if _, _, err := CheckRefs(bad, specFile); err == nil {
 		t.Error("want error for an unparsable lighthouse.toml")
 	}
 }
 
 func TestCheckRefs_PathsMissing(t *testing.T) {
-	root := refsFixture(t, "dispatcher N9\nuitgangspunt Z\n", map[string]string{"lighthouse.toml": "[project]\nlanguage = \"nl\"\n"})
-	f, s := refsOf(t, root, "spec.md")
+	root := refsFixture(t, "dispatcher N9\nuitgangspunt Z\n", map[string]string{tomlFile: "[project]\nlanguage = \"nl\"\n"})
+	f, s := refsOf(t, root, specFile)
 	if len(f) != 0 || len(s) != 3 {
 		t.Fatalf("want 0 findings and 3 skipped, got %q / %q", f, s)
 	}
 	only := refsFixture(t, "dispatcher N9\nstrategie/S9\nuitgangspunt Z\n",
-		map[string]string{"lighthouse.toml": "[paths]\ntenets = \"docs/tenets.md\"\n"})
-	f, s = refsOf(t, only, "spec.md")
-	wantOne(t, f, "spec.md:3", "Z")
+		map[string]string{tomlFile: "[paths]\ntenets = \"docs/tenets.md\"\n"})
+	f, s = refsOf(t, only, specFile)
+	wantOne(t, f, specFile+":3", "Z")
 	if len(s) != 2 {
 		t.Errorf("want 2 skipped, got %q", s)
 	}
@@ -169,7 +176,7 @@ func TestCheckRefs_PathsMissing(t *testing.T) {
 
 func TestCheckRefs_Issue475Regression(t *testing.T) {
 	root := refsFixture(t, "De controller merget de PR nooit (dispatcher N3)\n", nil)
-	if f, _ := refsOf(t, root, "spec.md"); len(f) != 0 {
-		t.Fatalf("want no findings, got %q", f)
+	if f, _ := refsOf(t, root, specFile); len(f) != 0 {
+		t.Fatalf(noFindings, f)
 	}
 }
