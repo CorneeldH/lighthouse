@@ -199,20 +199,9 @@ func (c *GitHub) do(ctx context.Context, method, url string, body, into any) (st
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := doRetrying(ctx, c.HTTP, req, c.retryWait)
 	if err != nil {
 		return "", fmt.Errorf("forge %s %s: %w", method, url, err)
-	}
-	if method == http.MethodGet && retryableStatus(resp.StatusCode) {
-		// A read that hit a passing GitHub outage gets one more try; a body is never sent on a GET.
-		_ = resp.Body.Close()
-		if err := c.waitRetry(ctx); err != nil {
-			return "", fmt.Errorf("forge %s %s: %w", method, url, err)
-		}
-		resp, err = c.HTTP.Do(req)
-		if err != nil {
-			return "", fmt.Errorf("forge %s %s: %w", method, url, err)
-		}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -248,12 +237,27 @@ func retryableStatus(code int) bool {
 	return code == http.StatusBadGateway || code == http.StatusServiceUnavailable || code == http.StatusGatewayTimeout
 }
 
-func (c *GitHub) waitRetry(ctx context.Context) error {
+// doRetrying sends req. A GET that gets a transient status (retryableStatus: a passing outage of
+// the forge) is sent once more after RetryBackoff, or after wait when it is set. A write is never
+// repeated, and a GET has no body, so the request can be sent again as it is.
+func doRetrying(ctx context.Context, hc *http.Client, req *http.Request, wait func(context.Context) error) (*http.Response, error) {
+	resp, err := hc.Do(req)
+	if err != nil || req.Method != http.MethodGet || !retryableStatus(resp.StatusCode) {
+		return resp, err
+	}
+	_ = resp.Body.Close()
+	if wait == nil {
+		wait = waitBackoff
+	}
+	if err := wait(ctx); err != nil {
+		return nil, err
+	}
+	return hc.Do(req)
+}
+
+func waitBackoff(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-	if c.retryWait != nil {
-		return c.retryWait(ctx)
 	}
 	t := time.NewTimer(RetryBackoff)
 	defer t.Stop()
