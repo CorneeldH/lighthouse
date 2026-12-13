@@ -113,6 +113,12 @@ func TestVersionSpecLinksIssue(t *testing.T) {
 		if !strings.Contains(body, "(https://github.com/CorneeldH/lighthouse/issues/388)") || strings.Contains(body, "planning/specs") {
 			t.Errorf("%s body does not link the issue:\n%s", language, body)
 		}
+		if !strings.Contains(body, "CorneeldH/lighthouse#388") || strings.Contains(body, "docs/") {
+			t.Errorf("%s body lacks the qualified issue reference or holds a docs path:\n%s", language, body)
+		}
+		if strings.Contains(strings.ReplaceAll(body, "CorneeldH/lighthouse#388", ""), "#388") {
+			t.Errorf("%s body holds a bare #388:\n%s", language, body)
+		}
 	}
 }
 
@@ -129,7 +135,7 @@ func TestPropose_OneIssueThenNothing(t *testing.T) {
 	}
 	body := fmt.Sprint(got[0]["body"])
 	for _, want := range []string{"<!-- lighthouse-version-change: superpowers →7.0.2 -->", "7.0.1 → 7.0.2",
-		fmt.Sprintf("run %d", first), "task_review", "final_review", "https://github.com/CorneeldH/lighthouse/issues/388", "#388"} {
+		fmt.Sprintf("run %d", first), "task_review", "final_review", "https://github.com/CorneeldH/lighthouse/issues/388", "CorneeldH/lighthouse#388"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
