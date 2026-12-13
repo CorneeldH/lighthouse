@@ -92,6 +92,7 @@ func TestMapsErrors(t *testing.T) {
 		{"two catalogs", strings.Replace(block(""), `"view"`, `"catalog"`, 1) + strings.Replace(strings.Replace(block(""), `"view"`, `"catalog"`, 1), `"a"`, `"b"`, 1), "more than one"},
 		{"cover without each and registry", strings.Replace(block(""), `"view"`, `"catalog"`, 1) + "[[map.cover]]\nkind = \"skill\"\n", "each or registry"},
 		{"unknown registry", strings.Replace(block(""), `"view"`, `"catalog"`, 1) + "[[map.cover]]\nkind = \"hook\"\nregistry = \"nope\"\n", `registry "nope"`},
+		{"file escapes the repo", strings.Replace(block(""), "f.json", "../x.json", 1), "file"},
 		{"duplicate name", block("") + block(""), `duplicate name "a"`},
 	}
 	for _, tt := range tests {

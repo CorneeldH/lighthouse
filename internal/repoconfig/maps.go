@@ -3,6 +3,7 @@ package repoconfig
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -109,8 +110,8 @@ func checkMap(r rawMap, seen map[string]bool, catalogs *int) []string {
 	default:
 		msgs = append(msgs, fmt.Sprintf("role %q is not catalog or view", r.Role))
 	}
-	if r.File == "" {
-		msgs = append(msgs, "file is required")
+	if msg := checkFile(r.File); msg != "" {
+		msgs = append(msgs, msg)
 	}
 	if r.Items == "" {
 		msgs = append(msgs, "items is required")
@@ -136,3 +137,14 @@ func checkCover(c Cover) string {
 
 // ScheduleJobs returns a copy of the jobs a [[schedule]] can name.
 func ScheduleJobs() []string { return slices.Clone(scheduleJobs) }
+
+// checkFile returns the problem of a map file path, or "".
+func checkFile(file string) string {
+	switch {
+	case file == "":
+		return "file is required"
+	case !filepath.IsLocal(filepath.FromSlash(file)):
+		return "file must stay inside the repository"
+	}
+	return ""
+}

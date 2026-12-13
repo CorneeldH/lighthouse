@@ -90,6 +90,9 @@ func Resolve(root string, r Ref, slug string) error {
 	if err != nil {
 		return err
 	}
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return fmt.Errorf("path %s is outside the repository", rel)
+	}
 	full := filepath.Join(root, filepath.FromSlash(rel))
 	info, err := os.Stat(full)
 	if err != nil {

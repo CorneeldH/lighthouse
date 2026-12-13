@@ -43,6 +43,7 @@ func TestResolve(t *testing.T) {
 	}{
 		{"path exists", Ref{Path: "a.go"}, ""},
 		{"path missing", Ref{Path: "nope.go"}, "nope.go"},
+		{"path escapes the repo", Ref{Path: "../../x"}, "../../x"},
 		{"go func in file", Ref{Path: "a.go", Symbol: "Run"}, ""},
 		{"go func missing", Ref{Path: "a.go", Symbol: "Gone"}, "Gone"},
 		{"go pointer method in dir", Ref{Path: "pkg", Symbol: "T.M"}, ""},
