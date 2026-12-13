@@ -1194,7 +1194,8 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
   van een onvertrouwde auteur telt niet. Label en `To do` blijven staan en de Teruggegeven wordt niet
   aangeraakt. De lijst Returned van `lighthouse serve` toont het issue dan niet meer; `idle` wacht op een
   vertrouwde Afgehandeld en geeft het issue niet opnieuw terug. Een nieuwe Teruggegeven vult de lijst
-  weer.
+  weer. Een Controller-issue zonder label met een Teruggegeven die op het onderzoek wacht
+  (`finishReturn`) blijft na `handle-return` op Controller staan en wordt niet onderzocht.
 - **Uitrol.** Na de upgrade gaan bestaande Controller-issues waarvan de laatste protocol-comment een
   eigen Teruggegeven is (geen blokkadelabel, geen open run) één keer naar To do met een label
   (`needs_action`, tenzij de redentekst anders afbeeldt). Is die Teruggegeven van de tick en zonder
