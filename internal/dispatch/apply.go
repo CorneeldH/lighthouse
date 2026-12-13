@@ -756,12 +756,8 @@ func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c start
 		return true, ap.startFailed(ctx, c.run.ID, "prepare", errors.Unwrap(p.prepareErr))
 	}
 	// After the claim, so the retry rule sees a start_failed run with the path in its reason.
-	var outside *OutsideWorktreeError
-	if errors.As(c.relocErr, &outside) {
-		return true, ap.returnOutsideHandoff(ctx, a, c.run.ID, c.session, outside)
-	}
 	if c.relocErr != nil {
-		return true, ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
+		return true, ap.relocFailed(ctx, a, c)
 	}
 	if p.own != nil {
 		return true, ap.returnOwnWork(ctx, a, c.run.ID, c.session, p.own)
@@ -1243,6 +1239,17 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 	// the workspace that holds the own work. finishReturn finishes the give-back.
 	return errors.Join(ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)),
 		ap.closeRun(ctx, runID, runs.Returned, reason))
+}
+
+// relocFailed closes the claimed run of a start whose handoff path could not be relocated: a path
+// outside the worktree gives the issue back (returnOutsideHandoff), any other failure is
+// start_failed.
+func (ap applier) relocFailed(ctx context.Context, a Action, c startClaim) error {
+	var outside *OutsideWorktreeError
+	if errors.As(c.relocErr, &outside) {
+		return ap.returnOutsideHandoff(ctx, a, c.run.ID, c.session, outside)
+	}
+	return ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
 }
 
 // returnOutsideHandoff gives the issue back once when the handoff path of a start is outside the
