@@ -104,7 +104,7 @@ combination of foreground and background.
 
 ## Rules
 
-**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are errors in lint: one rule (`ui/no-loose-style`) with one severity, so UI-09 is an error although the review table of the spec called it a warning.
+**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are errors in lint: they are one rule (`ui/no-loose-style`) with one severity, so UI-09 is an error too.
 
 | Id | Rule | Measurable criterion | Checked by | Severity |
 |---|---|---|---|---|
