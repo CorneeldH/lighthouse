@@ -136,3 +136,19 @@ func TestHandleReturnRejectsBadNumber(t *testing.T) {
 		t.Error("exit 0 for a non-number")
 	}
 }
+
+func TestHandleReturnRefusesSecondTime(t *testing.T) {
+	srv, env := handleReturnFixture(t)
+	addReturned(srv)
+	if code, _, errOut := runHandleReturn(env, "42"); code != 0 {
+		t.Fatalf("first run: exit %d, stderr %q", code, errOut)
+	}
+	writes := len(srv.Posts)
+	code, _, errOut := runHandleReturn(env, "42")
+	if code != 1 || !strings.Contains(errOut, "geen Teruggegeven om af te handelen") {
+		t.Errorf("second run: exit %d, stderr %q", code, errOut)
+	}
+	if len(srv.Posts) != writes {
+		t.Errorf("second run posted: %d writes, want %d", len(srv.Posts), writes)
+	}
+}
