@@ -100,6 +100,12 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   comments (`EnsureWorkFile`, trusted authors only); on a kenn-forge node the file travels in the
   optional `file` field of the relocate request. A node older than this change answers 422 and the
   start becomes `start_failed`.
+- **A handoff path outside the workspace.** `dispatch.Relocate` replaces a path outside the
+  worktree by its longest tail that exists there. When no tail exists, apply gives the issue back
+  once (`relocFailed`, `returnOutsideHandoff`, #898) instead of closing the run as `start_failed`:
+  a Returned that names the path, the worktree and what to do, the issue to `To do` and off
+  `Controller`, the run `returned`, the tick exit 0. A retry would find the same, so the consumed
+  trigger never restarts it.
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards
   waiting issues to the tick.
 - **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs,
