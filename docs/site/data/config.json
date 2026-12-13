@@ -754,6 +754,7 @@
                 "internal/scheduled/archscan/archscan.go",
                 "internal/scheduled/mapplanned/corpus.go",
                 "internal/scheduled/mapplanned/mapplanned.go",
+                "internal/scheduled/mapreview/mapreview.go",
                 "pack/core/skills/route-issue",
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-issue"
