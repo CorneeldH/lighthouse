@@ -14,9 +14,9 @@ function failuresErrorText(err: unknown): string {
 
 function markErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Mark seen failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Mark seen failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail} — try again`
   }
-  return 'Mark seen failed: server unreachable'
+  return 'Mark seen failed: server unreachable — try again'
 }
 
 const BUTTON =

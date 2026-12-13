@@ -652,7 +652,7 @@ describe('ScheduledFailures', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Mark seen' }))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Mark seen failed: origin mismatch')
+    expect(alert.textContent).toBe('Mark seen failed: origin mismatch — try again')
     expect(screen.getByText('o/r · scheduled nightly')).toBeTruthy()
   })
 

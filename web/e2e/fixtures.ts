@@ -26,7 +26,7 @@ export interface StartOptions {
   token: boolean
   // The Claude usage cache: measured now, an hour ago (stale), or absent.
   cache: 'fresh' | 'old' | 'none'
-  // Seed lighthouse.db with one trajectory, review and recovery before serve starts.
+  // Seed lighthouse.db with the telemetry trajectory and the Controller rows (runs, queue, brake fault) before serve starts.
   telemetry?: boolean
 }
 
@@ -35,11 +35,11 @@ export interface Lighthouse {
   start(opts: StartOptions): Promise<string>
 }
 
-// The repository root, where `go run` finds the e2e fixture of the telemetry tab.
+// The repository root, where `go run` finds the e2e fixture of the Telemetry and Controller tabs.
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const SEED_TIMEOUT_MS = 120_000
 
-// seedTelemetry migrates db and writes the telemetry fixture into it (internal/telemetry/report/e2efixture).
+// seedTelemetry migrates db and writes the telemetry and Controller fixture into it (internal/telemetry/report/e2efixture).
 async function seedTelemetry(db: string): Promise<void> {
   await promisify(execFile)('go', ['run', './internal/telemetry/report/e2efixture', db], {
     cwd: REPO_ROOT,

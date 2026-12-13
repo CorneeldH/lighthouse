@@ -1,4 +1,4 @@
 ---
-type: added
+type: changed
 ---
-Elk paneel en tabblad van de web-UI heeft nu een lege staat en een foutstaat die zeggen wat er hoort of misging en wat de volgende stap is (UI-16); een vitest-test per paneel en tabblad bewaakt dat.
+Every panel and tab of the `lighthouse serve` UI now says what belongs there when it is empty and what to do next, and an error names its cause and the next step.
