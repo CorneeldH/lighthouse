@@ -1,7 +1,10 @@
+/// <reference types="node" />
+import { readFileSync, readdirSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { contrastRatio, parseColor } from './color'
 import { parseTokens, resolve } from './tokens'
-import { checkNoLiterals, checkPairs, checkReferences, checkThemed } from './rules'
+import { checkNoLiterals, checkPairs, checkReferences, checkThemed, type Pair } from './rules'
 
 const good = `
 :root {
@@ -132,5 +135,71 @@ describe('checkNoLiterals (UI-01)', () => {
   })
   it('accepts var(--x), an id selector and a comment', () => {
     expect(checkNoLiterals('#root{color:var(--x)} /* #fff */')).toEqual([])
+  })
+})
+
+// The real files: tokens.css is the one source of every token, index.css only wires it.
+const read = (path: string) => readFileSync(resolvePath(process.cwd(), path), 'utf8')
+const tokensCss = read('src/styles/tokens.css')
+const indexCss = read('src/index.css')
+const realTokens = parseTokens(tokensCss)
+
+const SURFACES = ['surface', 'surface-container-low', 'surface-container', 'surface-container-high', 'surface-raised']
+const ROLES = ['act', 'think', 'done', 'wait', 'error', 'neutral']
+const text = (fg: string, bg: string): Pair => ({ fg: `--${fg}`, bg: `--${bg}`, min: 4.5, rule: 'UI-05' })
+const nonText = (fg: string, bg: string, rule: Pair['rule'] = 'UI-06'): Pair => ({ fg: `--${fg}`, bg: `--${bg}`, min: 3, rule })
+
+const PAIRS: Pair[] = [
+  ...SURFACES.flatMap((s) => [text('on-surface', s), text('on-surface-variant', s), nonText('focus-ring', s)]),
+  text('on-primary', 'primary'),
+  text('link', 'surface'),
+  ...ROLES.map((r) => text(`on-${r}-container`, `${r}-container`)),
+  ...ROLES.flatMap((r) => [nonText(`${r}-mark`, 'surface'), nonText(`${r}-mark`, 'surface-raised')]),
+  nonText('outline', 'surface'),
+  nonText('outline', 'surface-raised'),
+  // The meter of RunRow: done steps and the current step against the track.
+  nonText('done-mark', 'surface-container-high'),
+  nonText('on-surface-variant', 'surface-container-high'),
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => nonText(`data-${n}`, 'surface', 'UI-21')),
+]
+
+// Runtime variables a component sets itself, and names that only occur in doc comments.
+const ALLOW = [
+  { name: '--ms-color', reason: 'set per block by MilestoneBar' },
+  { name: '--x', reason: 'example name in a doc comment of styles/rules.ts' },
+  { name: '--y', reason: 'example name in a doc comment of styles/tokens.ts' },
+]
+
+function sources(): { file: string; text: string }[] {
+  return readdirSync(resolvePath(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' })
+    .filter((f) => /\.(css|ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f))
+    .map((f) => ({ file: f, text: read(`src/${f}`) }))
+}
+
+describe('tokens.css and index.css', () => {
+  it('[UI-07] every colour token carries a light and a dark value', () => {
+    expect(checkThemed(realTokens)).toEqual([])
+  })
+  it('[UI-05,UI-06,UI-21] every pair reaches its contrast in both themes', () => {
+    expect(checkPairs(realTokens, PAIRS)).toEqual([])
+  })
+  it('[UI-07] every var(--x) in src names a defined token', () => {
+    const all = parseTokens(`${tokensCss}\n${indexCss}`)
+    expect(checkReferences(all, sources(), ALLOW)).toEqual([])
+  })
+  it('[UI-01] index.css holds no colour literal', () => {
+    expect(checkNoLiterals(indexCss)).toEqual([])
+  })
+  it('[UI-12] the focus ring is a token and index.css draws it on :focus-visible', () => {
+    expect(realTokens.has('--focus-ring')).toBe(true)
+    expect(indexCss).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\)/)
+  })
+  it('[UI-14] index.css honours reduced motion and keeps spinners turning slowly', () => {
+    expect(indexCss).toContain('@media (prefers-reduced-motion: reduce)')
+    expect(indexCss).toMatch(/\.animate-spin\s*\{[^}]*animation-duration:\s*1\.5s/)
+  })
+  it('tokens.css loads outside Tailwind and states the dark theme once', () => {
+    expect(tokensCss).not.toMatch(/@import|@theme|@apply/)
+    expect(tokensCss.split('[data-theme="dark"]').length - 1).toBeLessThanOrEqual(1)
   })
 })
