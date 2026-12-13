@@ -158,8 +158,8 @@ that pin files of the repo against each other, and the architecture docs you are
   `CI` is set and skips only locally (no test yet).
 - Go packages are listed with `GOOS=linux go list -tags e2e`, so the output is the same on every
   platform and `e2e/` is seen, `internal/architecture/repo_test.go:TestLoadPackagesE2ETag`.
-- A doc is at most 100 lines (system doc) or 300 lines (area doc), and every Go package and skill
-  belongs to exactly one area, `internal/architecture/check_test.go:TestCheckTooLong` and
+- A doc is at most 100 lines (system doc) or 300 lines (area doc; `core` 400), and every Go package and skill
+  belongs to exactly one area, `internal/architecture/check_test.go:TestCheckTooLong`, `TestCheckTooLongCore` and
   `TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
   missing file or a renamed test is a finding, and `architecture check` never stays silently

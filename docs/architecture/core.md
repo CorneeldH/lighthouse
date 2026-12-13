@@ -305,7 +305,6 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   watches Bash through its own `PreToolUse Bash` registration scanning the write targets:
   `bash-write-check` cannot, because it sees only files of a repo and its `pre` never blocks,
   `internal/hooks/memorygate_test.go:TestMemoryGate`.
-
 - `Closes #N` needs its Evidence table under every `pr_gate.issue` value: `optional` loosens only
   `No issue` and `Refs`, `internal/prbody/pr_gate_test.go:TestCheckBodyPRGate`.
 - The Evidence allowlist takes a pytest `-m` expression only of letters, digits, `_`, spaces and
