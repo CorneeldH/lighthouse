@@ -205,7 +205,7 @@ function prioritiesBody(descriptions: Record<string, string>) {
 // queues the test controls; a POST answer is a function so the test decides when it resolves.
 function routeFetch() {
   const gets: Array<() => Promise<Response>> = []
-  const posts: Array<{ repo: string; resolve: (r: Response) => void }> = []
+  const posts: Array<{ repo: string; resolve: (r: Response) => void; reject: (e: unknown) => void }> = []
   const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
     if (url === '/api/priorities') {
       const next = gets.shift()
@@ -214,7 +214,7 @@ function routeFetch() {
     }
     if (url === '/api/priorities/milestone-ranks' && init?.method === 'POST') {
       const { repo } = JSON.parse(init.body as string) as { repo: string }
-      return new Promise<Response>((resolve) => posts.push({ repo, resolve }))
+      return new Promise<Response>((resolve, reject) => posts.push({ repo, resolve, reject }))
     }
     throw new Error(`unexpected fetch ${url}`)
   })
@@ -280,6 +280,21 @@ describe('useMilestoneRanks', () => {
     client.clear()
   })
 
+  it('says to restart serve when the save cannot reach it', async () => {
+    const { gets, posts } = routeFetch()
+    gets.push(() => Promise.resolve(json(prioritiesBody({ 'o/r': 'Priority: 2' }))))
+    const { client, result } = renderRanks()
+    await vi.waitFor(() => expect(result.current.priorities.isSuccess).toBe(true))
+    act(() => result.current.ranks.mutate({ repo: 'o/r', changes: [{ number: 6, from: 2, to: 1 }] }))
+    await vi.waitFor(() => expect(posts).toHaveLength(1))
+    gets.push(() => Promise.resolve(json(prioritiesBody({ 'o/r': 'Priority: 2' }))))
+    await act(async () => posts[0].reject(new TypeError('Failed to fetch')))
+    await vi.waitFor(() =>
+      expect(result.current.ranks.error).toBe('Save failed: server unreachable — start `lighthouse serve` again, then reload the page'),
+    )
+    client.clear()
+  })
+
   it('shows the server text for another error', async () => {
     const { gets, posts } = routeFetch()
     gets.push(() => Promise.resolve(json(prioritiesBody({ 'o/r': 'Priority: 2' }))))
@@ -291,7 +306,7 @@ describe('useMilestoneRanks', () => {
     gets.push(() => Promise.resolve(json(prioritiesBody({ 'o/r': 'Priority: 2' }))))
     await act(async () => posts[0].resolve(json({ detail: 'github: 500' }, 502)))
 
-    await vi.waitFor(() => expect(result.current.ranks.error).toBe('Save failed: github: 500'))
+    await vi.waitFor(() => expect(result.current.ranks.error).toBe('Save failed: github: 500 — reload the page to retry'))
     await vi.waitFor(() =>
       expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/r')).toBe('Priority: 2'),
     )

@@ -2,6 +2,8 @@ import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } 
 import { useCallback, useRef, useState } from 'react'
 import {
   ApiError,
+  RELOAD,
+  SERVER_DOWN_STEP,
   type BrakeFault,
   fetchBrakeFaults,
   fetchCleanup,
@@ -205,9 +207,9 @@ interface RankSnapshot {
 function rankErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 409) return RANK_CONFLICT_TEXT
-    return `Save failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Save failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Save failed: server unreachable'
+  return `Save failed: server unreachable${SERVER_DOWN_STEP}`
 }
 
 // Writes milestone ranks optimistically. The pending repos are tracked here, not through
