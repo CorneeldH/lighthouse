@@ -217,12 +217,42 @@ Before *every* dispatch a snapshot of the spec:
 cp <spec> <ATTEMPT>/round-<n>.snapshot.md
 ```
 
-**Only round 1 is a review**, and it is always paired (*Round 1: Codex and Opus*, below). Only
-the retry from the table there runs Codex alone. Do it yourself, as a Bash call with
-`run_in_background: true` and `dangerouslyDisableSandbox: true`, on one line, without `--context`:
+#### Direction check (round 1 only)
+
+Round 1 also checks the direction: the references to tenets, strategy and area lines in the
+spec, and the decisions against them. Once per attempt, before the dispatch of round 1:
 
 ```bash
-lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
+lighthouse direction refs <spec> > <ATTEMPT>/round-1.refs.txt 2>&1; echo "exit=$?"
+```
+
+Read the exit code and the file (stdout and stderr both went into it):
+
+- Exit 0 with an empty file, or only lines that start with `direction refs: overgeslagen`, means
+  nothing to report: leave the refs file out of the context.
+- Exit 1: the file is both context and findings. Pass it as `--context <ATTEMPT>/round-1.refs.txt`;
+  every line is a finding the reviewer must put in its report (its *Direction* section says so),
+  and at the gate you check that each line is there.
+- Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help):
+  write one line `COULD NOT CHECK: direction refs` followed by the reason into the file, pass it as
+  context all the same and report it in the gate message. That is never a silent green.
+
+The direction documents are more `--context` paths, from `lighthouse config`:
+
+- `lighthouse config paths.strategy` and `lighthouse config paths.tenets`: one file each;
+- every `.md` file in `lighthouse config paths.areas`, a directory: all of them, so the reviewer
+  sees the *Bewust niet* of the right area even when the spec names no area ID.
+
+A repo without those paths skips that context. Call these paths plus the refs file (if any) the
+`<direction context>`: every `--context` of round 1 and of its retry, and the context lines of
+the Opus dispatch. Rounds n ≥ 2 only verify fixes and get no direction context.
+
+**Only round 1 is a review**, and it is always paired (*Round 1: Codex and Opus*, below). Only
+the retry from the table there runs Codex alone. Do it yourself, as a Bash call with
+`run_in_background: true` and `dangerouslyDisableSandbox: true`, on one line, with the `<direction context>` as `--context` (leave it out when there is none):
+
+```bash
+lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
 ```
 
 Read only the exit code, never `round-1.retry.log`. On success make the `ID` table with the jq
@@ -298,12 +328,12 @@ round is by assignment, not a failure. Change no model or harness by yourself.
 
 Only this differs here:
 
-- **Codex** (Bash, `run_in_background: true`, `dangerouslyDisableSandbox: true`), without
-  `--context`:
+- **Codex** (Bash, `run_in_background: true`, `dangerouslyDisableSandbox: true`), with the
+  `<direction context>` as `--context`:
 
   ```bash
   lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.codex.json \
-    none [max] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
+    none [max] [--context <direction context>] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
   ```
 
   `[max]` is the level slot: leave it out, or write `max` if you want it. Then the record in
@@ -529,7 +559,7 @@ not make round 1, and the verifier in every round ≥ 2.
 Dispatch a `general-purpose` subagent with `model: "opus"` and the text between
 `---BEGIN PROMPT---` and `---END PROMPT---` from `reviewer-prompt.md` (round 1) or
 `verifier-prompt.md` (round ≥ 2), placeholders filled in by hand: `{{CONTEXT_PATHS}}` as lines
-`- <path>`, and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph that
+`- <path>` (in round 1 the `<direction context>`, from round 2 on the fixes diff), and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph that
 `lighthouse review-run` builds as `prior_block`, with `PRIOR` and its `.decisions.json` sidecar filled in.
 Instruct it to write the JSON answer following `findings.schema.json` or
 `verification.schema.json` to `OUT`. In a paired round 1 you skip the table below (step 2):

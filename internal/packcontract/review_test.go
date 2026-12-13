@@ -142,8 +142,8 @@ func TestReviewExit6FallsBackInClaudeAndStopsInAgents(t *testing.T) {
 func TestReviewRetryIsInlineCodex(t *testing.T) {
 	cliFlags(t, []string{"review-run"}, "kind", "context")
 	commands := map[string]string{
-		"review-spec": `lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
-		"review-plan": `lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
+		"review-spec": `lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
+		"review-plan": `lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
 	}
 	const phrase = "run the retry from step 5 once"
 	for name, command := range commands {
@@ -476,13 +476,18 @@ func TestReviewDirectoriesFromConfig(t *testing.T) {
 func TestReviewPermissionsCoverTheRunner(t *testing.T) {
 	cliFlags(t, []string{"review-run"})
 	cliFlags(t, []string{"agent-audit"})
+	cliFlags(t, []string{"direction", "refs"})
+	cliFlags(t, []string{"config"})
 	var perms struct {
 		Allow []string `json:"allow"`
 	}
 	if err := json.Unmarshal([]byte(readPack(t, "core/permissions.json")), &perms); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Bash(lighthouse review-run:*)", "Bash(lighthouse agent-audit:*)"}
+	want := []string{
+		"Bash(lighthouse review-run:*)", "Bash(lighthouse agent-audit:*)",
+		"Bash(lighthouse direction refs:*)", "Bash(lighthouse config:*)",
+	}
 	if !reflect.DeepEqual(perms.Allow, want) {
 		t.Errorf("allow = %q, want %q", perms.Allow, want)
 	}
@@ -557,4 +562,26 @@ func TestReviewSpecInteractiveEndWaitsOnAPredecessor(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Classification: fails when a review skill stops running `lighthouse direction refs` before
+// round 1, stops reading its exit code (and stdout and stderr together), lets an old binary or
+// exit 2 pass as green instead of `COULD NOT CHECK`, or stops handing the reviewer the
+// direction documents (strategy, tenets, every area doc) from `lighthouse config`.
+func TestReviewSkillsRunDirectionRefs(t *testing.T) {
+	forEachReviewVariant(t, func(t *testing.T, name, variant, body string) {
+		doc := "<" + strings.TrimPrefix(name, "review-") + ">"
+		f := flat(body)
+		wantAll(t, f,
+			"lighthouse direction refs "+doc+` > <ATTEMPT>/round-1.refs.txt 2>&1; echo "exit=$?"`,
+			"Exit 0 with an empty file, or only lines that start with `direction refs: overgeslagen`, means nothing to report",
+			"Exit 1: the file is both context and findings",
+			"Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help)",
+			"`COULD NOT CHECK: direction refs`",
+			"never a silent green",
+			"`lighthouse config paths.strategy`",
+			"`lighthouse config paths.tenets`",
+			"`.md` file in `lighthouse config paths.areas`",
+			"A repo without those paths skips that context.")
+	})
 }

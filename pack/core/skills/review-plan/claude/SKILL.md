@@ -172,6 +172,37 @@ date -u +%Y-%m-%dT%H:%M:%SZ
 
 Before *every* dispatch a snapshot of the plan: `cp <plan> <ATTEMPT>/round-<n>.snapshot.md`.
 
+#### Direction check (round 1 only)
+
+Round 1 also checks the direction: the references to tenets, strategy and area lines in the
+plan, and the decisions against them. Once per attempt, before the dispatch of round 1:
+
+```bash
+lighthouse direction refs <plan> > <ATTEMPT>/round-1.refs.txt 2>&1; echo "exit=$?"
+```
+
+Read the exit code and the file (stdout and stderr both went into it):
+
+- Exit 0 with an empty file, or only lines that start with `direction refs: overgeslagen`, means
+  nothing to report: leave the refs file out of the context.
+- Exit 1: the file is both context and findings. Pass it as `--context <ATTEMPT>/round-1.refs.txt`;
+  every line is a finding the reviewer must put in its report (its *Direction* section says so),
+  and at the gate you check that each line is there.
+- Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help):
+  write one line `COULD NOT CHECK: direction refs` followed by the reason into the file, pass it as
+  context all the same and report it in the gate message. That is never a silent green.
+
+The direction documents are more `--context` paths, from `lighthouse config`:
+
+- `lighthouse config paths.strategy` and `lighthouse config paths.tenets`: one file each;
+- every `.md` file in `lighthouse config paths.areas`, a directory: all of them, so the reviewer
+  sees the *Bewust niet* of the right area even when the plan names no area ID.
+
+A repo without those paths skips that context. Call these paths plus the refs file (if any) the
+`<direction context>`: every `--context` of round 1 and of its retry, and the context lines of
+the Opus dispatch. Rounds n ≥ 2 only verify fixes and get no direction context.
+
+
 **Only round 1 is a review**, and it is always paired: Codex and Opus side by side (*Round 1:
 Codex and Opus*, below). Only the retry from the table there runs Codex alone. Do it yourself, as
 a Bash call with `run_in_background: true` and `dangerouslyDisableSandbox: true`; the command
@@ -179,11 +210,11 @@ stays on one line, and the runner is called in exactly this form, `lighthouse re
 rule `Bash(lighthouse review-run:*)` in `.claude/settings.json` (from `lighthouse init`) matches on that prefix:
 
 ```bash
-lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
+lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
 ```
 
 `[max]` is the level slot: leave it out, or write `max` if you want it. The `--context` paths are
-the spec(s) from step 4. Read only the exit code, never `round-1.retry.log`. On success make the
+the spec(s) from step 4, then the `<direction context>`. Read only the exit code, never `round-1.retry.log`. On success make the
 `ID` table with the jq fragment from *Opus dispatch*, on `round-1.json`, without a banner. On a
 non-zero exit:
 
@@ -258,7 +289,7 @@ round is by assignment, not a failure. Change no model or harness by yourself.
 
    ```bash
    lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.codex.json \
-     none [max] --context <spec path> [--context <spec path 2>] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
+     none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
    ```
 
    `[max]` is the level slot: leave it out, or write `max` if you want it, like in the retry
@@ -513,7 +544,7 @@ not make round 1, and the verifier in every round ≥ 2.
 Dispatch a `general-purpose` subagent with `model: "opus"` and the text between
 `---BEGIN PROMPT---` and `---END PROMPT---` from `reviewer-prompt.md` (round 1) or
 `verifier-prompt.md` (round ≥ 2), the placeholders filled in by hand: `{{CONTEXT_PATHS}}` as
-lines `- <path>`, and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph
+lines `- <path>` (in round 1 the spec(s) and the `<direction context>`), and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph
 that `lighthouse review-run` builds as `prior_block`, with `PRIOR` and its `.decisions.json` sidecar filled
 in. Instruct it to write the JSON answer following `findings.schema.json` or
 `verification.schema.json` to `OUT`. Compute the

@@ -190,11 +190,42 @@ round a snapshot of the spec:
 cp <spec> <ATTEMPT>/round-<n>.snapshot.md
 ```
 
-**Only round 1 is a review:**
+#### Direction check (round 1 only)
+
+Round 1 also checks the direction: the references to tenets, strategy and area lines in the
+spec, and the decisions against them. Once per attempt, before the dispatch of round 1:
+
+```bash
+lighthouse direction refs <spec> > <ATTEMPT>/round-1.refs.txt 2>&1; echo "exit=$?"
+```
+
+Read the exit code and the file (stdout and stderr both went into it):
+
+- Exit 0 with an empty file, or only lines that start with `direction refs: overgeslagen`, means
+  nothing to report: leave the refs file out of the context.
+- Exit 1: the file is both context and findings. Pass it as `--context <ATTEMPT>/round-1.refs.txt`;
+  every line is a finding the reviewer must put in its report (its *Direction* section says so),
+  and at the gate you check that each line is there.
+- Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help):
+  write one line `COULD NOT CHECK: direction refs` followed by the reason into the file, pass it as
+  context all the same and report it in the gate message. That is never a silent green.
+
+The direction documents are more `--context` paths, from `lighthouse config`:
+
+- `lighthouse config paths.strategy` and `lighthouse config paths.tenets`: one file each;
+- every `.md` file in `lighthouse config paths.areas`, a directory: all of them, so the reviewer
+  sees the *Bewust niet* of the right area even when the spec names no area ID.
+
+A repo without those paths skips that context. Call these paths plus the refs file (if any) the
+`<direction context>`: every `--context` of round 1 and of its retry, and the context lines of
+the Opus dispatch. Rounds n ≥ 2 only verify fixes and get no direction context.
+
+**Only round 1 is a review**, with the `<direction context>` as `--context` (leave it out when
+there is none):
 
 ```bash
 lighthouse review-run --kind spec --skill-dir .agents/skills/lighthouse-review-spec \
-  <spec> 1 <ATTEMPT>/round-1.json none [max]
+  <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>]
 ```
 
 **Round n ≥ 2 runs only if round n-1 had a BLOCKER/MAJOR with `accept`.** `defer` does not

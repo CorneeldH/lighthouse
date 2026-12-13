@@ -92,7 +92,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-review-plan/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "b189cc40731d52d9a272702505d149304a138172217e4a84f0324d8f4918432d"
+sha256 = "00cc3e49f2faf1116853433450c52b62e8dac6da4a71e4f932ce85db9dff4220"
 
 [[unit]]
 kind = "file"
@@ -106,7 +106,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-review-plan/reviewer-prompt.md"
 package = "core"
 version = "dev"
-sha256 = "0e999a53aaf73cd9bb5f3db08cf122787e2c406c0125a243758c646322c374af"
+sha256 = "b428c288c9757df4904c1d4ee0051fd9037b3c08f4b5fddf16ed4a84263b65d7"
 
 [[unit]]
 kind = "file"
@@ -127,7 +127,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-review-spec/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "bce0eebb74a80b9b4943fd784f4e1495e8c41092926f7c503df123e9207336c5"
+sha256 = "7c54298531cbb7066b170a81f4677b66d335f0cd397a811f37f06b3a2d4a7179"
 
 [[unit]]
 kind = "file"
@@ -141,7 +141,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-review-spec/reviewer-prompt.md"
 package = "core"
 version = "dev"
-sha256 = "e3cc35db1b49bd5062a572873ccccb75cb7c7e6bf4d3848b2c0f27047b88bc52"
+sha256 = "bafa25faeb4069bb3e3d815818ad356e38af64e1678182a1fffb34cdd6b474ee"
 
 [[unit]]
 kind = "file"
@@ -283,6 +283,22 @@ id = "Bash(lighthouse agent-audit:*)"
 package = "core"
 version = "dev"
 sha256 = "fb73fcb054516f2ea78f4623167404038b73d5802cd1712caa598b9769d783a4"
+
+[[unit]]
+kind = "permission"
+path = ".claude/settings.json"
+id = "Bash(lighthouse config:*)"
+package = "core"
+version = "dev"
+sha256 = "5b059dd8a928fe6c8c030eabc860afab8896458a8251e26a4f0a3f2d840fbb95"
+
+[[unit]]
+kind = "permission"
+path = ".claude/settings.json"
+id = "Bash(lighthouse direction refs:*)"
+package = "core"
+version = "dev"
+sha256 = "525e0cd6b58b1ca8c736458e1fef3c53768ae768bd353368f1b9cef28e24cba1"
 
 [[unit]]
 kind = "permission"
@@ -605,7 +621,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-review-plan/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "e2999e33e6d20dd37460ebe1af5da3449a9d485b27fc3b7708b4ad5097367780"
+sha256 = "1ff96854b43360447f32a43b3e6dce018bca03e0ac6845911178eb42dfe6251a"
 
 [[unit]]
 kind = "file"
@@ -619,7 +635,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-review-plan/reviewer-prompt.md"
 package = "core"
 version = "dev"
-sha256 = "0e999a53aaf73cd9bb5f3db08cf122787e2c406c0125a243758c646322c374af"
+sha256 = "b428c288c9757df4904c1d4ee0051fd9037b3c08f4b5fddf16ed4a84263b65d7"
 
 [[unit]]
 kind = "file"
@@ -640,7 +656,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-review-spec/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "453841f0840ad95605828f842bc12c1ffa080a98fe1a7908f923305fffa33840"
+sha256 = "62ce231371f4c8b7e13a3dbdddc302d5fc5a32beadc72d46580585ee38feab12"
 
 [[unit]]
 kind = "file"
@@ -654,7 +670,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-review-spec/reviewer-prompt.md"
 package = "core"
 version = "dev"
-sha256 = "e3cc35db1b49bd5062a572873ccccb75cb7c7e6bf4d3848b2c0f27047b88bc52"
+sha256 = "bafa25faeb4069bb3e3d815818ad356e38af64e1678182a1fffb34cdd6b474ee"
 
 [[unit]]
 kind = "file"
