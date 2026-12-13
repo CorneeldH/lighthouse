@@ -83,3 +83,37 @@ func TestExecutePlainError(t *testing.T) {
 		t.Errorf("errSilent: code = %d, stderr = %q", got, errOut.String())
 	}
 }
+
+// Classification: cli-output. Fails when architecture or compare-reviewers stops being hidden from
+// the root help, or its Short stops saying it is for the lighthouse repo only.
+func TestLighthouseOnlyCommandsAreHidden(t *testing.T) {
+	var o, e bytes.Buffer
+	root := NewRoot(strings.NewReader(""), &o, &e)
+	names := []string{"architecture", "compare-reviewers"}
+	for _, name := range names {
+		cmd, _, err := root.Find([]string{name})
+		if err != nil || cmd.Name() != name {
+			t.Fatalf("%s: found %v, err %v", name, cmd, err)
+		}
+		if !cmd.Hidden {
+			t.Errorf("%s: Hidden = false", name)
+		}
+		if !strings.Contains(strings.ToLower(cmd.Short), "lighthouse repo") {
+			t.Errorf("%s: Short %q does not name the lighthouse repo", name, cmd.Short)
+		}
+	}
+
+	var ho, he bytes.Buffer
+	fresh := NewRoot(strings.NewReader(""), &ho, &he)
+	fresh.SetArgs([]string{"--help"})
+	execute(fresh, &he)
+	help := ho.String() + he.String()
+	if !strings.Contains(help, "\n  version ") {
+		t.Fatalf("help lists no commands in the expected format: %q", help)
+	}
+	for _, name := range names {
+		if strings.Contains(help, "\n  "+name+" ") {
+			t.Errorf("--help lists %s", name)
+		}
+	}
+}
