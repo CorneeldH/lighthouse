@@ -113,3 +113,15 @@ func TestRefs(t *testing.T) {
 		t.Fatal("missing path must fail")
 	}
 }
+
+func TestRefsRejects(t *testing.T) {
+	tests := map[string]any{
+		"empty list":        []any{},
+		"non-string symbol": map[string]any{"path": "a.go", "symbol": 5.0},
+	}
+	for name, v := range tests {
+		if _, err := Refs(v); err == nil {
+			t.Errorf("%s must fail", name)
+		}
+	}
+}

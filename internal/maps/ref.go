@@ -30,6 +30,9 @@ type Ref struct {
 // Refs reads a ref object {path, symbol?} or a list of them.
 func Refs(v any) ([]Ref, error) {
 	if list, ok := v.([]any); ok {
+		if len(list) == 0 {
+			return nil, fmt.Errorf("ref is an empty list")
+		}
 		out := make([]Ref, 0, len(list))
 		for _, e := range list {
 			r, err := refOf(e)
@@ -58,9 +61,21 @@ func refOf(v any) (Ref, error) {
 	if !ok || !isStr || path == "" {
 		return Ref{}, fmt.Errorf("ref has no %q", fieldPath)
 	}
-	s, _ := fieldOf(v, fieldSymbol)
-	sym, _ := s.(string)
-	return Ref{Path: path, Symbol: sym}, nil
+	sym, err := symbolOf(v)
+	return Ref{Path: path, Symbol: sym}, err
+}
+
+// symbolOf reads the optional symbol of a ref object; a non-string value is an error.
+func symbolOf(v any) (string, error) {
+	s, has := fieldOf(v, fieldSymbol)
+	if !has {
+		return "", nil
+	}
+	sym, ok := s.(string)
+	if !ok {
+		return "", fmt.Errorf("ref %q is not a string", fieldSymbol)
+	}
+	return sym, nil
 }
 
 // RepoPath turns a blob URL of slug (any branch) into a repo path. A plain
