@@ -359,6 +359,9 @@ jobs:
       - run: node --test "docs/site/test/*.test.mjs"
         env:
           LIGHTHOUSE_BIN: ${{ runner.temp }}/lighthouse
+      # The catalog and its views match the code (#867).
+      - name: catalog and views match the code
+        run: go run ./cmd/lighthouse map check
 
   web:
     needs: changes

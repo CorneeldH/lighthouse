@@ -94,6 +94,9 @@ var exemptions = []exemption{
 	{exact: []string{"internal/cli/level.go", "internal/pusher/pusher_test.go"}, strip: []string{"docs/tick.md"}},
 	// A doc comment points at docs/workplace.md; Go reads no file there.
 	{exact: []string{"internal/dispatch/apply_scheduled.go"}, strip: []string{"docs/workplace.md"}},
+	// The map tests name docs/site/data/... as paths in a fixture repo in t.TempDir(), or as text in a
+	// [[map]] block; Go reads no file there.
+	{exact: []string{"internal/cli/map_test.go", "internal/maps/ref_test.go", "internal/repoconfig/maps_test.go"}, strip: []string{"docs/"}},
 	// docs/map is the publish_dir of the map-refresh job: a path in a temp repo, never this repo.
 	{exact: []string{"internal/scheduled/maprefresh/e2e_test.go", "internal/scheduled/maprefresh/maprefresh_test.go"}, strip: []string{"docs/"}},
 	// ci/changelog reads changelog.d/ of the checkout only during check and release, in jobs
