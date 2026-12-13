@@ -154,7 +154,7 @@ report with which extras you measure.
 
 **Name the cause before you fix.** Before the first edit, write one cause sentence: "red because X, because Y". It names the failing step or test, and why it fails. "Now green" is not a cause. Put the sentence in the commit message of the fix, or in the PR comment when the fix is not a commit. Without that sentence there is no fix yet.
 
-**A test that seems to contradict the specification: stop and report.** When the cause sentence says the test is wrong, or the test and the issue's acceptance criteria disagree, change neither the test nor the code around it. Name the test, the criterion it contradicts and what you saw in your answer (or in a PR comment), and stop.
+**A test that seems to contradict the specification: stop and report.** When the test and the issue's acceptance criteria disagree, change neither the test nor the code around it. A test that still pins behaviour the PR deliberately changed (per its issue) is not this case: update it. Name the test, the criterion it contradicts and what you saw in your answer (or in a PR comment), and stop.
 
 ## 4. A red job without a failed test
 
@@ -200,7 +200,7 @@ Only if the repo has a `.roborev.toml`, the checks are green, the verdict in `==
 2. Follow `superpowers:receiving-code-review` per finding: fix and commit, or refute with
    a reason. Read the severity critically: in one calibration the user found 3 of 4 tested
    `high` findings not `high`. Take high and medium seriously. Fix a low only if that is trivial.
-   Every fix is a commit of its own whose body has the line `roborev: <path>:<line> (<severity>)`. The commit body of each fix carries the cause sentence of section 3.
+   Every fix is a commit of its own whose body has the line `roborev: <path>:<line> (<severity>)`. The commit body of each fix carries a cause sentence (the finding, and why it holds), as in section 3.
 3. Push once (section 5) — only if there is something to push. If you refute *all* findings,
    there is nothing to push and you skip this step.
 4. Post **always** one answer comment, also if you pushed nothing and also if you refuted every
