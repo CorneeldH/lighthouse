@@ -154,7 +154,10 @@ const PAIRS: Pair[] = [
   text('on-primary', 'primary'),
   text('link', 'surface'),
   ...ROLES.map((r) => text(`on-${r}-container`, `${r}-container`)),
-  ...ROLES.flatMap((r) => [nonText(`${r}-mark`, 'surface'), nonText(`${r}-mark`, 'surface-raised')]),
+  // A -mark is an inked title, so text: 4.5:1 on the surfaces it is drawn on. --brand-mark (the logo dot) is no text.
+  ...ROLES.flatMap((r) => ['surface', 'surface-raised', 'surface-container-low'].map((s) => text(`${r}-mark`, s))),
+  // The legacy chip of the priorities block, until PR 3 migrates it (old contrast.test.ts, #504: 4.5).
+  text('lh-chip-fg', 'lh-chip-bg'),
   nonText('outline', 'surface'),
   nonText('outline', 'surface-raised'),
   // The meter of RunRow: done steps and the current step against the track.
@@ -197,6 +200,11 @@ describe('tokens.css and index.css', () => {
   it('[UI-14] index.css honours reduced motion and keeps spinners turning slowly', () => {
     expect(indexCss).toContain('@media (prefers-reduced-motion: reduce)')
     expect(indexCss).toMatch(/\.animate-spin\s*\{[^}]*animation-duration:\s*1\.5s/)
+  })
+  it('[UI-07] tokens.css keeps the color-scheme selectors that make the theme toggle work', () => {
+    expect(tokensCss).toMatch(/:root\s*\{[^}]*color-scheme:\s*light dark;/)
+    expect(tokensCss).toMatch(/:root\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light;/)
+    expect(tokensCss).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark;/)
   })
   it('tokens.css loads outside Tailwind and states the dark theme once', () => {
     expect(tokensCss).not.toMatch(/@import|@theme|@apply/)

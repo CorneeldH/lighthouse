@@ -50,7 +50,7 @@ const clean: [string, string, string?][] = [
   ['menu shadow', '<div className="shadow-md" />', 'src/components/ui/dropdown-menu.tsx'],
   ['select shadow', '<div className="shadow-md" />', 'src/components/ui/select.tsx'],
   ['tooltip shadow', '<div className="shadow-md" />', 'src/components/ui/tooltip.tsx'],
-  ['other ui shadow stays flagged only elsewhere', '<div className="rounded-lg p-4 gap-2" />'],
+  ['plain radius, padding and gap classes stay clean', '<div className="rounded-lg p-4 gap-2" />'],
 ]
 
 describe('ui/no-loose-style', () => {

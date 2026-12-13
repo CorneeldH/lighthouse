@@ -48,31 +48,32 @@
   --brand-mark: light-dark(#F4D74B, #F4D74B);
 
   /* Meanings: -container is a label background, on-…-container its text, -mark a dot or ink title.
-     A -mark is measured on surface / surface-raised. */
+     A -mark is text (an inked title), so it is measured at 4.5:1 on surface, surface-raised and
+     surface-container-low. --brand-mark is the logo dot, not text, and is not measured. */
   --act-container: light-dark(#FFE4D8, #4A2A1C);
   --on-act-container: light-dark(#8A3510, #FFC6AC); /* 6.68 / 8.50 */
-  --act-mark: light-dark(#C2541F, #F08A5D); /* 4.33 / 7.43 on surface, 4.58 / 6.71 on raised */
+  --act-mark: light-dark(#B84B18, #F08A5D); /* 4.89 / 7.43 on surface, 5.18 / 6.71 on raised, 4.56 / 7.01 on container-low */
 
   --think-container: light-dark(#D6E2FD, #243150);
   --on-think-container: light-dark(#24409E, #C4D4FF); /* 7.02 / 8.72 */
-  --think-mark: light-dark(#3A5FD0, #7F9EF5); /* 5.32 / 7.09 on surface, 5.63 / 6.40 on raised */
+  --think-mark: light-dark(#3A5FD0, #7F9EF5); /* 5.32 / 7.09 on surface, 5.63 / 6.40 on raised, 4.97 / 6.69 on container-low */
 
   --done-container: light-dark(#CCEEE6, #173A31);
   --on-done-container: light-dark(#0E5E48, #A3E6CF); /* 6.24 / 8.76 */
-  --done-mark: light-dark(#12795E, #3FBF98); /* 5.05 / 7.97 on surface, 5.35 / 7.20 on raised, 4.08 / 5.98 on surface-container-high (meter) */
+  --done-mark: light-dark(#12795E, #3FBF98); /* 5.05 / 7.97 on surface, 5.35 / 7.20 on raised, 4.72 / 7.52 on container-low, 4.08 / 5.98 on surface-container-high (meter) */
 
   --wait-container: light-dark(#FCF5D4, #3E3412);
   --on-wait-container: light-dark(#6E5400, #F6E08A); /* 6.53 / 9.35 */
-  --wait-mark: light-dark(#8F6B00, #E0B83A); /* 4.64 / 9.70 on surface, 4.92 / 8.75 on raised */
+  --wait-mark: light-dark(#8A6800, #E0B83A); /* 4.88 / 9.70 on surface, 5.17 / 8.75 on raised, 4.56 / 9.14 on container-low */
 
   --error-container: light-dark(#FBE1DD, #4A1F1A);
   --on-error-container: light-dark(#A1271A, #FFB4A8); /* 6.00 / 8.22 */
-  --error-mark: light-dark(#C8372B, #F0705F); /* 4.91 / 6.29 on surface, 5.20 / 5.67 on raised */
+  --error-mark: light-dark(#C8372B, #F0705F); /* 4.91 / 6.29 on surface, 5.20 / 5.67 on raised, 4.59 / 5.93 on container-low */
 
   /* Neutral: a state without a meaning that asks for attention. */
   --neutral-container: var(--surface-container-high);
   --on-neutral-container: var(--on-surface-variant); /* 4.51 / 5.22 */
-  --neutral-mark: light-dark(#7D7468, #9C9284); /* 4.34 / 6.00 on surface, 4.60 / 5.41 on raised */
+  --neutral-mark: light-dark(#746B5F, #9C9284); /* 4.94 / 6.00 on surface, 5.24 / 5.41 on raised, 4.62 / 5.65 on container-low */
 
   /* Data: series in charts and the milestone bar, never UI surfaces. Blue, orange, green, pink,
      full and then lighter; after eight the series repeats. Ratio on surface. */
