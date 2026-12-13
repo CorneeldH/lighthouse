@@ -1301,7 +1301,7 @@ func TestReturnLabelKeyTable(t *testing.T) {
 	want := map[string]string{
 		"reason_needs_brainstorm": "needs_mind", "reason_interactive": "needs_mind",
 		"reason_skill_missing": "needs_hands", "reason_not_allowed": "needs_hands", "reason_bad_handoff": "needs_hands",
-		"reason_state_lost": "needs_hands", "reason_start_failed": "needs_hands", "reason_own_work": "needs_hands",
+		"reason_state_lost": "needs_hands", "reason_start_failed": "needs_hands", "reason_own_work": "needs_hands", "reason_handoff_outside": "needs_hands",
 		"reason_workplace_gone": "needs_hands", "reason_pr_closed": "needs_hands", "reason_pr_draft": "needs_hands",
 		"reason_pr_red": "needs_hands", "reason_pr_red_ceiling": "needs_hands", "reason_pr_conflict": "needs_hands",
 		"reason_pr_conflict_ceiling": "needs_hands", "reason_pr_roborev": "needs_hands",

@@ -46,7 +46,16 @@ func Relocate(command, worktree string) (string, error) {
 			return verb + " " + candidate, nil
 		}
 	}
-	return "", fmt.Errorf("%s is not in the worktree %s, and no file there has its tail", arg, worktree)
+	return "", &OutsideWorktreeError{Path: arg, Worktree: worktree}
+}
+
+// OutsideWorktreeError is a handoff path that Relocate cannot bring into the worktree: no tail of
+// it is a file there. The run cannot go on without that file, and no retry makes it appear: a
+// human has to commit and push it, or write the handoff again (#898).
+type OutsideWorktreeError struct{ Path, Worktree string }
+
+func (e *OutsideWorktreeError) Error() string {
+	return fmt.Sprintf("%s is not in the worktree %s, and no file there has its tail", e.Path, e.Worktree)
 }
 
 // WorkPaths are paths.specs and paths.plans of a repo, relative to it.

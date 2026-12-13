@@ -377,8 +377,12 @@ plan daar, bijvoorbeeld in een worktree onder de hoofdcheckout. De run kan dat p
 devcontainer mount alleen de forge-worktrees (#237). Ligt het pad-argument van een start buiten de
 worktree van de run, dan vervangt apply het door de langste staart van minstens twee delen die daar
 als bestand bestaat (`dispatch.Relocate`). Dat geldt voor de Gestart, de rij en de prompt. Bestaat
-geen staart, dan sluit apply de run na de claim als `start_failed`, met reden
-`handoff path: <pad> is not in the worktree …`, en start er niets.
+geen staart, dan geeft apply het issue één keer terug (#898): een 🤖 Teruggegeven met het pad, de
+worktree en wat de mens doet (het bestand committen en pushen, of de handoff opnieuw schrijven), het
+issue naar `To do` met `needs_hands` en niet meer op `Controller`, de run gesloten als `returned` en
+er start niets. De tick eindigt met exit 0, en de verbruikte trigger start het issue de volgende tick
+niet opnieuw. Alleen een pad op deze host krijgt zo een teruggave; een node die het verzoek weigert en
+een ontbrekende vertrouwde keten blijven `start_failed`.
 
 **Het werkbestand terug.** Valt het pad onder `paths.specs` of `paths.plans`, dan is het een
 gitignored werkbestand dat een verse worktree niet heeft (#622). Vóór de relocatie haalt apply de
