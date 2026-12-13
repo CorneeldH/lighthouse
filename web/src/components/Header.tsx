@@ -34,12 +34,15 @@ export function Header(): JSX.Element {
     void queryClient.refetchQueries().finally(() => setRefreshing(false))
   }
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 border-b-4 border-lh-yellow bg-lh-navy px-4 py-3 text-white">
+    <header className="flex flex-wrap items-center justify-between gap-4 bg-surface-container-low px-4 py-3 text-on-surface">
       <div>
         <div className="flex items-center gap-2">
-          <h1 className="text-xl font-semibold">lighthouse</h1>
+          <h1 className="flex items-center gap-2 text-xl font-semibold">
+            <span data-testid="brand-dot" aria-hidden className="size-3 rounded-full bg-brand-mark" />
+            lighthouse
+          </h1>
           {data && (
-            <span className="rounded-full bg-lh-yellow px-2 py-0.5 text-xs font-medium text-lh-navy">
+            <span className="rounded-full bg-neutral-container px-2 py-0.5 text-xs font-medium text-on-neutral-container">
               <span className="sr-only">version </span>
               {data}
             </span>
@@ -57,7 +60,7 @@ export function Header(): JSX.Element {
         <ThemeToggle />
         <button
           type="button"
-          className="inline-flex items-center gap-2 rounded-md bg-lh-yellow px-3 py-1 text-sm font-medium text-lh-navy hover:brightness-95 disabled:opacity-60"
+          className="inline-flex min-h-6 items-center gap-2 rounded-full bg-surface-container-high px-4 py-1 text-sm font-medium text-on-surface hover:bg-surface-container disabled:opacity-60 pointer-coarse:min-h-11"
           onClick={refresh}
           disabled={refreshing}
           aria-busy={refreshing}

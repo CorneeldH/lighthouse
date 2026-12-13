@@ -63,4 +63,15 @@ describe('Tabs', () => {
     window.location.hash = '#telemetry/trajectory/x'
     expect(telemetryRoute()).toEqual({ view: 'overview' })
   })
+
+  it('shows the tabs as pills with a tonal active tab', () => {
+    render(<Harness />)
+    const active = screen.getByRole('tab', { name: 'Controller' })
+    const idle = screen.getByRole('tab', { name: 'Priorities' })
+    expect(active.className).toContain('rounded-full')
+    expect(active.className).toContain('bg-surface-container-high')
+    expect(idle.className).not.toContain('bg-surface-container-high ')
+    expect(idle.className).toContain('hover:bg-surface-container')
+    expect(screen.getByRole('tablist').className).not.toMatch(/lh-navy|border-b/)
+  })
 })

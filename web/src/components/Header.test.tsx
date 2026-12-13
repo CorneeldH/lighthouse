@@ -167,4 +167,26 @@ describe('Header', () => {
     renderHeader()
     expect(screen.getByRole('group', { name: 'Theme' })).toBeTruthy()
   })
+
+  it('sits on surface-container-low without a bottom border or navy', () => {
+    renderHeader()
+    const header = screen.getByRole('banner')
+    expect(header.className).toContain('bg-surface-container-low')
+    expect(header.className).not.toMatch(/border-b|lh-navy|lh-yellow/)
+  })
+
+  it('has a brand-mark dot before the wordmark', () => {
+    renderHeader()
+    const dot = screen.getByRole('heading', { level: 1 }).querySelector('[data-testid="brand-dot"]')
+    expect(dot?.className).toContain('bg-brand-mark')
+    expect(dot?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('makes the refresh button tonal', () => {
+    renderHeader()
+    const cls = screen.getByRole('button', { name: 'Refresh' }).className
+    expect(cls).toContain('bg-surface-container-high')
+    expect(cls).toContain('hover:')
+    expect(cls).not.toContain('lh-yellow')
+  })
 })
