@@ -852,10 +852,10 @@ func trajectoryAssignment(t *testing.T, db *sql.DB, id int64) sql.NullString {
 	return a
 }
 
-func ensureInTx(t *testing.T, db *sql.DB, repo string, issue int) int64 {
+func ensureInTx(t *testing.T, db *sql.DB, issue int) int64 {
 	t.Helper()
 	id, _, err := inTx(context.Background(), db, func(tx *sql.Tx) (int64, bool, error) {
-		id, err := ensureTrajectory(context.Background(), tx, repo, issue, t0)
+		id, err := ensureTrajectory(context.Background(), tx, "o/r", issue, t0)
 		return id, false, err
 	})
 	if err != nil {
@@ -864,30 +864,30 @@ func ensureInTx(t *testing.T, db *sql.DB, repo string, issue int) int64 {
 	return id
 }
 
+// wantAssignment fails the test when trajectory id has another assignment than want.
+func wantAssignment(t *testing.T, db *sql.DB, id int64, want string) {
+	t.Helper()
+	if a := trajectoryAssignment(t, db, id); a.String != want {
+		t.Errorf("assignment of trajectory %d = %+v, want %q", id, a, want)
+	}
+}
+
 func TestEnsureTrajectorySetsStandard(t *testing.T) {
 	db := openDB(t)
-	id := ensureInTx(t, db, "o/r", 900)
-	if a := trajectoryAssignment(t, db, id); !a.Valid || a.String != "standard" {
-		t.Errorf("assignment = %+v, want standard", a)
-	}
+	wantAssignment(t, db, ensureInTx(t, db, 900), "standard")
 }
 
 func TestEnsureTrajectoryKeepsExistingAssignment(t *testing.T) {
 	db := openDB(t)
-	if _, err := db.Exec(`INSERT INTO trajectories (repo, issue, created_at, assignment) VALUES ('o/r', 1, ?, 'variant:plan_review=opus')`, stamp(t0)); err != nil {
-		t.Fatalf("seed: %v", err)
+	const variant = "variant:plan_review=opus"
+	for issue, assignment := range map[int]any{1: variant, 2: nil} {
+		if _, err := db.Exec(`INSERT INTO trajectories (repo, issue, created_at, assignment) VALUES ('o/r', ?, ?, ?)`,
+			issue, stamp(t0), assignment); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
 	}
-	if _, err := db.Exec(`INSERT INTO trajectories (repo, issue, created_at) VALUES ('o/r', 2, ?)`, stamp(t0)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	one := ensureInTx(t, db, "o/r", 1)
-	two := ensureInTx(t, db, "o/r", 2)
-	if a := trajectoryAssignment(t, db, one); a.String != "variant:plan_review=opus" {
-		t.Errorf("assignment of 1 = %+v, want the variant kept", a)
-	}
-	if a := trajectoryAssignment(t, db, two); a.String != "standard" {
-		t.Errorf("assignment of 2 = %+v, want standard", a)
-	}
+	wantAssignment(t, db, ensureInTx(t, db, 1), variant)
+	wantAssignment(t, db, ensureInTx(t, db, 2), "standard")
 }
 
 func TestRecordSessionOnlyTrajectoryHasStandard(t *testing.T) {
@@ -895,8 +895,5 @@ func TestRecordSessionOnlyTrajectoryHasStandard(t *testing.T) {
 	if _, _, err := RecordSession(context.Background(), db, session("s9", Line{Branch: "issue-900-x"})); err != nil {
 		t.Fatalf("RecordSession: %v", err)
 	}
-	id := trajectoryID(t, db, "o/r", 900)
-	if a := trajectoryAssignment(t, db, id); a.String != "standard" {
-		t.Errorf("assignment = %+v, want standard", a)
-	}
+	wantAssignment(t, db, trajectoryID(t, db, "o/r", 900), "standard")
 }
