@@ -132,9 +132,18 @@ func TestRenderHandledParses(t *testing.T) {
 			t.Errorf("%s: session line without session: %q", language, got)
 		}
 	}
+}
+
+func TestRenderHandledLeavesOutEmptyReturnedAndFoldsNote(t *testing.T) {
 	got := RenderHandled("", "a\n  b", testSession, "nl")
 	h, _ := ParseHeader(got)
-	if _, has := h.Fields["returned"]; has || h.Fields["note"] != "a b" || h.Session != testSession || !strings.Contains(got, Footer(testSession)) {
-		t.Errorf("empty returned / session: %+v %q", h, got)
+	if _, has := h.Fields["returned"]; has {
+		t.Errorf("returned field present: %q", got)
+	}
+	if h.Fields["note"] != "a b" || h.Session != testSession {
+		t.Errorf("note %q session %q", h.Fields["note"], h.Session)
+	}
+	if !strings.Contains(got, Footer(testSession)) {
+		t.Errorf("footer missing: %q", got)
 	}
 }
