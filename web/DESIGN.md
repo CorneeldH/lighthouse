@@ -1,0 +1,168 @@
+# Design system of the lighthouse web UI
+
+This file holds the principles and the rules of the UI that `lighthouse serve` ships. Every rule
+has a fixed id; a lint message, a vitest failure or a Playwright failure cites that id (`[UI-05]`).
+Token values live in one place, [`src/styles/tokens.css`](src/styles/tokens.css); this file names
+tokens and roles but never repeats a value. How to apply the rules to one kind of screen part is in
+the [patterns](#patterns).
+
+Read this file and the pattern for your task before you write anything under `web/src`.
+
+## Principles
+
+- **One system.** Lighthouse now, paia later. The dialect is recognisably CEDA/Npuls (warm paper,
+  pastel meanings, a sans with a serif voice), not the full Npuls house style.
+- **Light and dark are both first class.** Neither theme is derived from the other; every screen
+  must read equally well in both, and the tests run in both.
+- **Calm.** Minimal like Material, warm like paper in light and charcoal in dark, a little quirky.
+- **Colour only where it means something.** The six meanings below are the only colours with a
+  message. Everything else is surface, ink and outline.
+- **A group's meaning is a mark, not a fill.** A stack such as *Doen* shows its meaning with a small
+  dot or an inked title, never with a tinted panel. That keeps light and dark on equal footing.
+- **No decoration without a reason.** No shapes, illustrations or colour fields that do no work. An
+  empty state may carry an icon, not an illustration.
+- **Depth from surface levels, not shadows.** Shadows only for what floats above the page: popover,
+  dialog, menu.
+- **Type.** Geist for all UI text (weights 400, 500 and 600). Fraunces italic is a second voice: part
+  of a heading or a quotation, at most once per screen in a heading.
+- **Shape.** The existing `--radius` with its derived steps; pill for buttons and tabs. Spacing on a
+  4/8 px grid. Motion through `--duration-short`, `--duration-medium` and `--easing-standard`.
+  Figures in tables use tabular numerals.
+- **Buttons.** Filled (`primary`) for the one main action of a view, tonal
+  (`surface-container-high`) for the rest, text buttons for side matters.
+- **Every rule is measured.** A rule without a measurement gets ignored; the table below says what
+  checks each one.
+
+## Files and roles
+
+Each file has one role. Who needs another file reads it and copies nothing from it.
+
+| File | Role | Never copies |
+|---|---|---|
+| [`src/styles/tokens.css`](src/styles/tokens.css) | the only source of colour, surface, radius, spacing, type, motion and focus, light and dark side by side, with the measured contrast as a comment | — |
+| [`src/index.css`](src/index.css) | maps tokens onto Tailwind (`@theme inline`) and onto the shadcn variables whose name differs (`--background: var(--surface)`); a shadcn name equal to a token is not redefined | values: only `var(--…)` |
+| `DESIGN.md` (this file) | principles and the rule table; points to tokens and patterns | token values |
+| [`design/patterns/*.md`](design/patterns/) | one pattern per file, read per task | token values, rules from this file |
+| skill `ui-standard` | when UI is written: which files to read, the KPI table | rules or tokens |
+| tests and lint | measure the rules and cite the rule id in their message | thresholds that are not in this file |
+| new HTML mockups | load `tokens.css` with a `<link>` | colour values |
+
+`tokens.css` holds only custom properties and the theme selectors, no Tailwind directives, so a
+mockup (or paia later) can load it on its own.
+
+## Theme
+
+`data-theme="light|dark"` on `<html>` (the toggle in the header) overrides
+`prefers-color-scheme`. Every colour token is written once as `light-dark(<light>, <dark>)`, so a
+missing dark value shows at a glance and UI-07 makes it fail.
+
+## Tokens and meanings
+
+Roles follow Material 3: surfaces in levels (`surface`, `surface-container-low`,
+`surface-container`, `surface-container-high`, `surface-raised` for cards and tables), text *on* a
+surface (`on-surface`, `on-surface-variant`), lines (`outline-variant` to separate, `outline` for an
+input border), action (`primary` / `on-primary`, `link`), `focus-ring`, and `brand-mark` (the dot in
+the logo).
+
+### The six meanings
+
+Each meaning has a `-container` (background of a label), an `on-…-container` (the text on it) and a
+`-mark` (a dot or an inked title). A meaning is never colour alone: text or a named icon always goes
+with it.
+
+| Meaning | Use |
+|---|---|
+| `act` | needs hands: the *Doen* stack, a question that waits for an answer |
+| `think` | needs a mind: the *Denken* stack |
+| `done` | finished, succeeded, machine healthy |
+| `wait` | blocked, waiting, nearly used up, stale |
+| `error` | failure, brake fault, destructive action |
+| `neutral` | has a state but asks for no attention: not measured, not started, a count |
+
+`error` is red on purpose: orange is already `act`, and a product needs its own colour for failure
+and for destructive actions. There are no further roles; what does not fit in these six is
+`neutral` or takes a meaning from the six. The state-by-state mapping of the existing UI is in
+[`design/patterns/color-meaning.md`](design/patterns/color-meaning.md).
+
+**Fallback rule** for a state that is not mapped: a count or a label that calls for nothing is
+`neutral`; a label that asks for an action takes the meaning of that action; a series in a chart
+or bar takes a data colour.
+
+### Data colours
+
+`--data-1` … `--data-8` are for series in charts and the milestone bar: the Npuls blue, orange,
+green and pink, each full and as a lighter mix. After eight the series repeats. They are only for
+data, never for UI surfaces. A data hue may equal a meaning hue: data is a full fill with its name
+beside it, meaning is a pastel label with text, and that keeps them apart (UI-02, UI-21).
+
+### Role pairs
+
+The list of role pairs that must reach contrast (text pairs for UI-05, the non-text pairs for
+UI-06, the data colours for UI-21) lives in one place, the `PAIRS` list in
+[`src/styles/tokens.test.ts`](src/styles/tokens.test.ts). Add a pair there when you introduce a new
+combination of foreground and background.
+
+## Rules
+
+**error** blocks: lint or a test goes red. **warning** must be looked at in review.
+
+| Id | Rule | Measurable criterion | Checked by | Severity |
+|---|---|---|---|---|
+| UI-01 | Colour only through tokens | no hex, `rgb`, `hsl` or `oklch` literal, no arbitrary colour class (`bg-[…]`) and no Tailwind palette class in `web/src`, outside tests and `tokens.css` | lint | error |
+| UI-02 | A meaning colour only for its meaning | every use of a meaning token matches the mapping in [`color-meaning.md`](design/patterns/color-meaning.md) | review | warning |
+| UI-03 | A group's meaning is a mark, not a fill | no meaning `-container` as the background of a section or panel | review | warning |
+| UI-04 | Never colour alone | every coloured label carries text, or an icon with an accessible name | review (axe covers part) | warning |
+| UI-05 | Text contrast | ≥ 4.5:1, or ≥ 3:1 from 18.66px bold / 24px, for every role pair, in both themes | vitest (token pairs) and Playwright with axe | error |
+| UI-06 | Non-text contrast | ≥ 3:1 in both themes for: `outline` on `surface` and on `surface-raised` (input border), `focus-ring` on every surface, and every filled meter segment on the meter track (`surface-container-high`) | vitest | error |
+| UI-07 | Every token has both themes and every reference exists | no token with only a light value; every `var(--x)` without fallback in `web/src/**/*.{css,ts,tsx}` and every Tailwind theme class (`bg-…`, `text-…`, `border-…` on a name from `@theme inline`) points to a defined token. Runtime variables a component sets itself (`--ms-color`) are on an allow list in the test, with name and reason | vitest | error |
+| UI-08 | Radius and spacing from the scale | no arbitrary `rounded-[…]`, `p-[…]` or `gap-[…]` | lint | error |
+| UI-09 | Depth from surface levels | no `shadow-*` outside popover, dialog and menu | lint | warning |
+| UI-10 | Fonts | the rendered font is Geist (and Fraunces where intended); Fraunces at most once per heading | Playwright (rendered font), review | error / warning |
+| UI-11 | States | every interactive element has the states of its type, and a state changes at least two things (for example colour and border). Button: hover, `focus-visible`, pressed, disabled. Tab and segment: hover, `focus-visible`, selected. Link: hover, `focus-visible`. Input and select: `focus-visible`, disabled, invalid | review, vitest (the focus token exists) | warning |
+| UI-12 | Focus | an own `--focus-ring`, 2px, never colour alone | vitest | error |
+| UI-13 | Target size | buttons, tabs, inputs and switches ≥ 24px; ≥ 44px under `@media (pointer: coarse)`. The exceptions are listed by name under [Exceptions to UI-13](#exceptions-to-ui-13) | Playwright measures the listed element types with a mouse (desktop project) and with touch (a project with `hasTouch` and a coarse pointer); review for the exceptions | error |
+| UI-14 | Motion | a `prefers-reduced-motion` block exists; spinners keep turning, slowly | vitest | error |
+| UI-15 | Loading | under 1s nothing; 1–10s a skeleton or spinner; over 10s progress and a way to cancel; `aria-busy` on the region | review, tests per component | warning |
+| UI-16 | Empty and error | never a blank area: empty says what belongs here and the next step; an error says what went wrong and the next step, never only "Something went wrong" | per panel and tab a vitest test (next to the existing `*.test.tsx`) that renders the empty and the error case and checks the text and the next step | error |
+| UI-17 | Cards | one card is one thing; no cards for a homogeneous list or a ranking (use a list or a table) | review | warning |
+| UI-18 | Navigation | the current place is always visible; no hamburger on desktop; tabs for 2–9 sections | review | warning |
+| UI-19 | Layout | a screen follows a canonical layout (list-detail, supporting pane, feed) or says why not | review | warning |
+| UI-20 | No clipped or overflowing text | at 1366×768 and 1920×1080, in both themes: no text runs horizontally or vertically out of its element or the viewport. Deliberate clipping only with `truncate` or `line-clamp` and the full text in `title` or the accessible name | Playwright | error |
+| UI-21 | Data colours | only in charts and series, always with a legend or label; ≥ 3:1 against the background | review, vitest | warning |
+| UI-22 | No decoration | no shape, illustration or colour field without a function | review | warning |
+
+### Exceptions to UI-13
+
+These targets may be smaller than the UI-13 minimum (following the exceptions of WCAG 2.5.8):
+
+- **A link in running text**, such as an issue link inside a sentence.
+- **The blocks in the milestone bar** (Priorities): each block has an equivalent, larger target
+  next to it, because the same issue is a full row in the Backlog view.
+- **A target with enough free space around it** that a pointer of the UI-13 size centred on it
+  touches no other target. Name such a target here before you rely on this exception.
+
+## Patterns
+
+One file per pattern, each with *when*, *how* (tokens and shadcn components), *example from
+lighthouse* and *rules touched*:
+
+- [Loading](design/patterns/loading.md)
+- [Empty and error](design/patterns/empty-and-error.md)
+- [Navigation](design/patterns/navigation.md)
+- [Layout](design/patterns/layout.md)
+- [Cards and lists](design/patterns/cards-and-lists.md)
+- [Buttons and states](design/patterns/buttons-and-states.md)
+- [Colour as meaning](design/patterns/color-meaning.md)
+- [Data in tables and charts](design/patterns/data.md)
+
+## Sources
+
+Written in our own words; these sources shaped it and are not quoted:
+
+- [Material 3](https://m3.material.io/): colour roles, surface levels, interaction states,
+  canonical layouts.
+- The CEDA skills `ontwerper-digitaal-product` (pattern rules) and cedapress (a rule table with
+  ids, one role per file), and onderwijsdata-chat (CSS tests on contrast in both themes).
+- The Npuls publication *Toekomstverkenning Leven Lang Leren Digitaal* (warm paper, a sans with a
+  serif voice) and the pastel meaning colours.
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/): contrast (1.4.3, 1.4.11) and target size (2.5.8).
