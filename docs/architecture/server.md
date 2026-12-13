@@ -177,9 +177,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   overview snapshot, joined in memory, and a repo that fails fails the whole build with its slug,
   `internal/priorities/priorities_test.go:TestBuildNeverCallsBoardItems` and
   `internal/priorities/priorities_test.go:TestBuildFailsNamingTheRepoWhenOneRepoFails`.
-- An issue carries every blocking and human label it has, per axis (`needs_mind` stays next to
+- An issue carries every blocking and human label it has, per axis (`needs_session` stays next to
   `blocked_external`), and a closed issue carries none,
-  `internal/priorities/priorities_test.go:TestBuildLabelsNeedsMindBesideBlockedExternal` and
+  `internal/priorities/priorities_test.go:TestBuildLabelsNeedsSessionBesideBlockedExternal` and
   `internal/priorities/priorities_test.go:TestBuildClosedIssueCarriesNoLabels`.
 - The page derives the state of an issue (`done`, `needs_mind`, `needs_hands`, `active`, `ready`,
   plus the blocked flag) by the rule of `issuestate.Of`, both tested against one file,
