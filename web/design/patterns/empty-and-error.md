@@ -31,10 +31,12 @@ rendered. Both happen on every panel and tab; neither may leave a blank area (UI
 
 `forgeErrorText` in `src/lib/api.ts` turns a failed request into a sentence with a cause and a
 next step: a 503 becomes "Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in
-host.toml", any other forge failure "Forge unreachable: …" with the detail, and a network failure
-"Server unreachable". `Panel.tsx` uses it as the default `errorText` and renders the result with
-`role="alert"`. The empty texts of `QuestionList.tsx` and `CleanupList.tsx` name what belongs
-there but do not yet give a next step.
+host.toml", any other forge failure "Forge unreachable: …" with the detail and "— reload the page
+to retry", and a network failure "Server unreachable — start `lighthouse serve` again, then reload
+the page". `Panel.tsx` uses it as the default `errorText` and renders the result with
+`role="alert"`. `EmptyState.tsx` renders an empty region as two lines, what belongs there and the
+next step; `QuestionList.tsx`, `CleanupList.tsx`, the run blocks and the Priorities and Telemetry
+tabs use it. `src/components/emptyError.test.tsx` checks both cases per panel and tab (UI-16).
 
 ## Rules touched
 

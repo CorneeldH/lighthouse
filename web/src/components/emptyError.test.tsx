@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
-import { newQueryClient } from '@/lib/queries'
+import { newQueryClient, queryKeys } from '@/lib/queries'
 import { expectEmptyState, expectErrorState } from '@/test/emptyError'
 import { BrakeFaults } from './BrakeFaults'
 import { CleanupList } from './CleanupList'
@@ -90,7 +90,11 @@ describe('empty state per panel [UI-16]', () => {
         <ScheduledFailures />
       </>,
     )
-    await new Promise((r) => setTimeout(r, 20))
+    // Both components return null while loading: wait until each query has its (empty) data.
+    await waitFor(() => {
+      expect(client?.getQueryState(queryKeys.brakeFaults)?.status).toBe('success')
+      expect(client?.getQueryState(queryKeys.scheduledFailures)?.status).toBe('success')
+    })
     expect(screen.queryByRole('region')).toBeNull()
   })
 })
@@ -171,12 +175,14 @@ describe('tabs [UI-16]', () => {
     await screen.findByText('No trajectories')
     await screen.findByText('No coverage lines')
     await screen.findByText(/No data yet/)
-    for (const [name, what] of [
-      ['Trajectories', /No trajectories/],
-      ['Timeline', /No data yet/],
-      ['Coverage', /No coverage lines/],
+    await screen.findByText('No comparisons yet')
+    for (const [name, what, next] of [
+      ['Components', /No comparisons yet/, /Comparisons appear here once trajectories are recorded/],
+      ['Trajectories', /No trajectories/, /Trajectories appear here once a run has been recorded/],
+      ['Timeline', /No data yet/, /Weeks appear here after the first recorded run/],
+      ['Coverage', /No coverage lines/, /run `lighthouse telemetry collect`/],
     ] as const) {
-      expectEmptyState(screen.getByRole('region', { name }), { what, next: /appear here|run `lighthouse telemetry collect`/ })
+      expectEmptyState(screen.getByRole('region', { name }), { what, next })
     }
   })
 
