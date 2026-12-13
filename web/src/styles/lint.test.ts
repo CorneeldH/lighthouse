@@ -15,6 +15,10 @@ const flagged: [string, string, string][] = [
   ['UI-01', 'palette class in cn()', "const a = cn('bg-red-500', x)"],
   ['UI-01', 'variant in template literal', '`bg-${a} hover:bg-red-500`'],
   ['UI-01', 'dark variant', '<div className="dark:bg-[#fff]" />'],
+  ['UI-01', 'arbitrary variant underscore', '<div className="[&_svg]:text-white" />'],
+  ['UI-01', 'arbitrary variant child', '<div className="[&>svg]:bg-red-500" />'],
+  ['UI-01', 'group variant with name', '<div className="group-hover/name:bg-red-500" />'],
+  ['UI-01', 'peer variant with name', '<div className="peer-checked/x:bg-red-500" />'],
   ['UI-01', 'important modifier', '<div className="!text-[#123]" />'],
   ['UI-01', 'opacity suffix', '<div className="bg-white/50" />'],
   ['UI-01', 'object value', "const t = { bg: 'bg-amber-100' }"],
@@ -31,6 +35,8 @@ const flagged: [string, string, string][] = [
 ]
 
 const clean: [string, string, string?][] = [
+  ['colour type hint with var', '<div className="bg-[color:var(--x)]" />'],
+  ['arbitrary variant on token', '<div className="[&>svg]:bg-surface" />'],
   ['tokens', '<div className="bg-surface text-on-surface" />'],
   ['currentColor', '<path fill="currentColor" />'],
   ['var()', '<path stroke="var(--outline)" />'],

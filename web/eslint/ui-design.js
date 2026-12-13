@@ -8,10 +8,6 @@ const COLOUR_PREFIX =
 const COLOUR_FN = '(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color-mix)\\('
 
 const PALETTE_CLASS = new RegExp(`^(?:${COLOUR_PREFIX})-(?:${PALETTE})(?:/.+)?$`)
-const ARBITRARY_COLOUR = new RegExp(
-  `^(?:${COLOUR_PREFIX})-\\[(?:#|${COLOUR_FN}|color:|color-mix)`,
-  'i',
-)
 const COLOUR_LITERAL = new RegExp(`#[0-9a-f]{3,8}\\b|\\b${COLOUR_FN}`, 'i')
 const ARBITRARY_SCALE = /^(?:rounded(?:-[a-z]{1,2})?|p[xytrblse]?|gap(?:-[xy])?)-\[/
 const SHADOW = /^shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner|none|\[.*))?$/
@@ -27,15 +23,27 @@ const SLOT_STYLE_KEY = /^(?:color|background|fill|stroke|stopColor|accentColor|c
 const ALLOWED_SLOT_VALUE = /^(?:var\(--[\w-]+(?:\s*,.*)?\)|currentColor|none|transparent|url\(#[^)]+\))$/i
 const SHADOW_OK_PATH = /(?:^|\/)src\/components\/ui\/(?:popover|dialog|dropdown-menu|select|tooltip)\.tsx$/
 
-// Drop `variant:` prefixes (also inside brackets-free segments) and the `!` modifier.
+// Index just after the last `:` outside square brackets (so `[&>svg]:` and `group-hover/x:` count as variants).
+function variantEnd(token) {
+  let depth = 0
+  let end = 0
+  for (let i = 0; i < token.length; i++) {
+    const c = token[i]
+    if (c === '[') depth++
+    else if (c === ']') depth--
+    else if (c === ':' && depth === 0) end = i + 1
+  }
+  return end
+}
+
+// Drop all `variant:` prefixes and the `!` modifier.
 function utility(token) {
-  const bare = token.replace(/^(?:[\w-]+(?:\[[^\]]*\])?:)+/, '').replace(/^!|!$/g, '')
-  return bare
+  return token.slice(variantEnd(token)).replace(/^!|!$/g, '')
 }
 
 function ruleOf(token) {
   const u = utility(token)
-  if (PALETTE_CLASS.test(u) || ARBITRARY_COLOUR.test(u) || COLOUR_LITERAL.test(u)) return 'UI-01'
+  if (PALETTE_CLASS.test(u) || COLOUR_LITERAL.test(u)) return 'UI-01'
   if (ARBITRARY_SCALE.test(u)) return 'UI-08'
   if (SHADOW.test(u)) return 'UI-09'
   return null
