@@ -468,6 +468,48 @@ func (s *Server) deleteLabel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// renameLabel renames a label in place, as GitHub does with new_name: the issues that carry it
+// keep it under the new name. An unknown name answers 404, a taken new name 422 already_exists.
+func (s *Server) renameLabel(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.decode(w, r, []string{"new_name", "color", "description"})
+	if !ok {
+		return
+	}
+	name := r.PathValue("label")
+	to, _ := body["new_name"].(string)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.Index(s.Labels, name)
+	if i < 0 {
+		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		return
+	}
+	if to == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"name": name})
+		return
+	}
+	for _, n := range s.Labels {
+		if n != name && strings.EqualFold(n, to) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed",
+				"errors": []any{map[string]any{"resource": "Label", "code": "already_exists", "field": "name"}}})
+			return
+		}
+	}
+	s.Labels[i] = to
+	if c, ok := s.LabelColors[name]; ok {
+		delete(s.LabelColors, name)
+		s.LabelColors[to] = c
+	}
+	for _, it := range s.Issues {
+		names := labelNames(it["labels"])
+		if j := slices.Index(names, name); j >= 0 {
+			names[j] = to
+			it["labels"] = labelObjects(names)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": to})
+}
+
 // commit answers a sha in Commits with 200 and any other with 404.
 func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()

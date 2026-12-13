@@ -134,6 +134,10 @@ type Forge interface {
 	// DeleteLabel deletes the label name from the repository, and so from every issue that carries
 	// it. A label that does not exist is no error.
 	DeleteLabel(ctx context.Context, name string) error
+	// RenameLabel renames the label old to new in place; every issue that carries it keeps it
+	// under the new name. A label old that does not exist, or a name new that is taken, is an
+	// error.
+	RenameLabel(ctx context.Context, old, new string) error
 	// CommitKnown reports whether the forge knows the commit sha; a 404 or 422 is false, nil,
 	// any other failure is returned.
 	CommitKnown(ctx context.Context, sha string) (bool, error)

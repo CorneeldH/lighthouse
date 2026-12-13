@@ -85,6 +85,7 @@ func (s *Server) writeRoutes(mux *http.ServeMux, p string) {
 	s.route(mux, "GET "+p+"/labels", s.project(s.listLabels))
 	s.route(mux, "POST "+p+"/labels", s.project(s.createLabel))
 	s.route(mux, "DELETE "+p+"/labels/{name}", s.project(s.deleteLabel))
+	s.route(mux, "PUT "+p+"/labels/{name}", s.project(s.renameLabel))
 	s.route(mux, "GET "+p+"/repository/commits/{sha}", s.project(s.commit))
 	s.route(mux, "GET "+p+"/repository/merge_base", s.project(s.mergeBaseOf))
 	s.route(mux, "POST "+p+"/merge_requests", s.project(s.createMR))
@@ -430,6 +431,50 @@ func (s *Server) deleteLabel(w http.ResponseWriter, r *http.Request) {
 		it["labels"] = slices.DeleteFunc(labelsOf(it), func(x string) bool { return x == name })
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// renameLabel renames a label in place, as PUT /projects/:id/labels/:label_id with new_name does:
+// the issues that carry it keep it under the new name. An unknown name answers 404, a taken new
+// name 409, a body without new_name and color 400.
+func (s *Server) renameLabel(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.body(w, r, []string{"new_name", "color", "description"})
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	to, _ := body["new_name"].(string)
+	if _, hasColor := body["color"]; to == "" && !hasColor {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "400 Bad request - new_name or color is required"})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.Index(s.labels, name)
+	if i < 0 {
+		notFound(w)
+		return
+	}
+	if to == "" || to == name {
+		writeJSON(w, http.StatusOK, map[string]any{"name": name})
+		return
+	}
+	if slices.Contains(s.labels, to) {
+		writeJSON(w, http.StatusConflict, map[string]any{"message": "Label already exists"})
+		return
+	}
+	s.labels[i] = to
+	if c, ok := s.labelColor[name]; ok {
+		delete(s.labelColor, name)
+		s.labelColor[to] = c
+	}
+	for _, it := range s.issues {
+		labels := labelsOf(it)
+		if j := slices.Index(labels, name); j >= 0 {
+			labels[j] = to
+			it["labels"] = labels
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": to})
 }
 
 // commit answers 200 for a sha from AddCommit, 500 for one from FailCommit, else 404.

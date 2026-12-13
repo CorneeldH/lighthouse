@@ -184,6 +184,7 @@ var Cases = []Case{
 	{"BranchContains", branchContains},
 	{"CreateLabel", createLabel},
 	{"DeleteLabel", deleteLabel},
+	{"RenameLabel", renameLabel},
 	{"AddBlockerThenBlockedBy", addBlockerThenBlockedBy},
 	{"IssueLifecycleByMarker", issueLifecycleByMarker},
 	{"PRLifecycleByMarker", prLifecycleByMarker},
@@ -1608,6 +1609,32 @@ func deleteLabel(t *testing.T, f Fixture) {
 	}
 	if err := f.Forge().DeleteLabel(t.Context(), odd); err != nil {
 		t.Errorf("DeleteLabel of a missing label = %v, want nil", err)
+	}
+}
+
+func renameLabel(t *testing.T, f Fixture) {
+	const old, renamed = "3-needs mind:x", "3-needs session:x"
+	f.SetLabels(t, "bug")
+	if err := f.Forge().CreateLabel(t.Context(), old, "fbca04"); err != nil {
+		t.Fatalf("CreateLabel(%q): %v", old, err)
+	}
+	carrier := openIssue(5)
+	carrier.Labels = []string{old, "bug"}
+	f.AddIssue(t, carrier)
+	if err := f.Forge().RenameLabel(t.Context(), old, renamed); err != nil {
+		t.Fatalf("RenameLabel(%q, %q): %v", old, renamed, err)
+	}
+	// The label keeps its issues: the issue carries the new name, without a relabel.
+	if is, err := f.Forge().Issue(t.Context(), 5); err != nil || !slices.Equal(sorted(is.Labels), []string{renamed, "bug"}) {
+		t.Errorf("issue labels after RenameLabel = %v, %v; want [%s bug]", is.Labels, err, renamed)
+	}
+	got, err := f.Forge().Labels(t.Context())
+	if err != nil || !slices.Equal(sorted(got), []string{renamed, "bug"}) {
+		t.Errorf("Labels after RenameLabel = %v, %v; want [%s bug]", got, err, renamed)
+	}
+	// Renaming a label that does not exist is an error: the caller saw it in the listing.
+	if err := f.Forge().RenameLabel(t.Context(), old, "other"); err == nil {
+		t.Errorf("RenameLabel of a missing label = nil, want an error")
 	}
 }
 
