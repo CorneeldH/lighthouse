@@ -1,4 +1,4 @@
 ---
 type: changed
 ---
-De hele UI van `lighthouse serve` volgt nu het design system: elke kleur komt uit de tokens met een rol (`act`, `think`, `done`, `wait`, `error`) of een datakleur, de oude `--lh-*`-variabelen zijn weg, en lint-regel UI-01 (los gestyled) is nu een error in plaats van een waarschuwing. De screenshots in `docs/images/` zijn opnieuw gemaakt, elk tabblad in licht en donker.
+The whole `lighthouse serve` UI now follows the design system: every colour comes from the tokens, as a role (`act`, `think`, `done`, `wait`, `error`) or a data colour, the old `--lh-*` variables are gone, and the loose-style lint rules (UI-01, UI-08, UI-09) are now errors instead of warnings. The screenshots in `docs/images/` are retaken, every tab in light and dark.
