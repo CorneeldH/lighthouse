@@ -319,9 +319,6 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `<details>` output is cut, and a log plus table that alone exceed the limit are refused,
   `internal/roborev/comment_test.go:TestLogLineEscapesHostileReason` and
   `internal/roborev/comment_test.go:TestRenderTruncatesOnlyTheRawOutput`.
-- A roborev restart after an interrupted run reuses the recorded state or classifies the raw output
-  it finds, so a second review never starts for one branch,
-  `internal/roborev/gate_test.go:TestRoborevGateClassifiesWhenRawExists`.
 - A budget check that does not start, prints no JSON or panics never stops a review round:
   `review-run` writes a synthetic `not_measurable` decision and Codex runs on,
   `internal/review/runner_ports_test.go:TestBudgetSeamAnswer`.
@@ -331,9 +328,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/unblock/unblock_test.go:TestNotCompletedReleasesNothing` and
   `internal/unblock/unblock_test.go:TestFailingCommentLeavesTheLabel`.
 - `lighthouse route-mark <nr> <gate>` is telemetry, not a gate: it marks only a route that runs
-  (never gate 0 or a stop) and skips the comment when the newest marker of the forge login has the
-  same gate; `start-issue` goes on whatever it prints. A marker without a stop makes `triage` skip
-  the issue, so it never lands on `Controller`,
+  and skips a repeat of the newest marker's gate; `start-issue` goes on whatever it prints. A marker
+  without a stop makes `triage` skip the issue, so it never lands on `Controller`,
   `internal/routemark/routemark_test.go:TestRunSkipsSameGate` and
   `internal/triage/facts_test.go:TestCandidateSkipsRouteMark`.
 - `write-issue` and `map-planned` name no label, path or field of one repo's map; they come from
@@ -341,8 +337,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/packcontract/mapplanned_test.go:TestMapPlannedSkillNamesNoLabelOrPath` and
   `internal/packcontract/placefields_test.go:TestSkillsNameNoFieldOfTheDocument`.
 - `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable
-  (no advisory API, a non-confidential GitLab answer) it exits non-zero and prints no ID, so a
-  finding of a public repo stays in the chat,
+  it exits non-zero and prints no ID, so a finding of a public repo stays in the chat,
   `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
 
 ## Where to start reading
@@ -363,6 +358,30 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A `lighthouse forge` command for what only one forge has (Projects v2, sub-issues, CI reruns):
   that stays `lighthouse forge api` plus the per-forge reference in `pack/core/skills/forge`.
 - A scheduled `security-sweep`: a published result is an attack map, so the skill stays manual.
+- Layer 1 of code-language-check comparing against German, French and Spanish too: four times the
+  false alarms (96 against 23) and no extra Dutch caught. It compares English with Dutch only; the
+  frequency table holds exactly those two columns.
+- Keeping the hooks in bash with `python3 x.py` swapped for `lighthouse lib x`, or porting only the
+  thin hooks: the heavy gates stay in bash, which is the Git Bash problem on Windows, and two
+  languages need two test suites. Every core hook is Go behind `lighthouse hook <name>`.
+- Triggering the roborev review from the PR (a self-hosted runner or `lighthouse tick`): a runner on
+  a public repo runs fork code on the owner's machine, and either way the review lands in a cold
+  second session after CI already ran. It runs in `write-pr` before the PR opens.
+- Letting `write-pr` add missing map items to every PR, or `write-issue` open its own PR per issue:
+  parallel runs add the same item (conflicts, extra fix-pr runs) and a PR gets changes that do not
+  belong to it. The scheduled `map-planned` job adds them in one PR. A planned step carries place,
+  `label` and `what` only: the issue rarely has `how`, `when` or `without`, so the job would invent
+  them.
+- Installing the pre-push secret scan through `core.hooksPath` or a hook manager (lefthook,
+  pre-commit): `core.hooksPath` is local config and absent from a clone, and entire writes its hook
+  in `.git/hooks`, which would stop counting. `init` writes an idempotent block at the top of
+  `.git/hooks/pre-push`; with `core.hooksPath` set it writes none and says `COULD NOT CHECK`.
+- Keeping the work file in the lighthouse data directory, outside the repo: a controller devcontainer
+  mounts that directory mostly read-only and a path outside the repo breaks `gitpath` and the pusher.
+- Running Evidence rows through `deadline.RunCapture`: it writes to a temp file without a cap, so
+  `cat /dev/zero` would fill the disk until the timeout. `internal/evidence` has its own runner (4
+  MiB for stdout and stderr together, deadline, process group killed), proven by
+  `internal/evidence/run_test.go:TestRunRowOutputCapped`.
 
 ## Known pitfalls
 
@@ -371,3 +390,11 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - The gitpath guard checks one import per file: a second raw git-path read in a file that imports
   `internal/gitpath` passes it. `internal/levellog` is allowlisted: it cleans `--git-common-dir`
   itself, so the hash key of the existing logbooks stays put.
+- A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every
+  grandchild, so a gate that leaves `sleep 60 &` behind would hang `post` until its deadline,
+  `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
+- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`, so
+  `fix-pr` does not treat it as a conflict, `internal/forge/pr_test.go:TestMergeable`.
+- gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
+  endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
+  empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.
