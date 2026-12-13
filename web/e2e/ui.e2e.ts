@@ -1,5 +1,6 @@
-import type { FakeIssue } from './fake-github.ts'
+import type { FakeIssue, Scenario } from './fake-github.ts'
 import { expect, test } from './fixtures.ts'
+import { expectRegions, type TabName } from './regions.ts'
 
 // Real protocol headers, so the test also exercises the classification in the server.
 const QUESTION_AB = '🤖 Vraag · fase plan\n\nKies A of B?'
@@ -11,6 +12,18 @@ const FULL: FakeIssue[] = [
   { number: 12, title: 'Second question', comments: [QUESTION_CD] },
   { number: 13, title: 'Handed back', comments: [RETURNED] },
 ]
+
+// Issues of the Priorities tab: milestones, a closed issue in one, blockers and a title no layout can break.
+const LONG_TITLE = 'Unbreakable'.padEnd(120, 'x')
+const PLANNED: Scenario = {
+  issues: [
+    { number: 21, title: 'Build the base', comments: [], milestone: 1 },
+    { number: 22, title: LONG_TITLE, comments: [], milestone: 1, blockedBy: [21] },
+    { number: 23, title: 'Already shipped', comments: [], milestone: 1, closed: true },
+    { number: 24, title: 'No milestone yet', comments: [] },
+  ],
+  milestones: [{ number: 1, title: 'First milestone', description: '' }],
+}
 
 const NOT_CONFIGURED = 'Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in host.toml'
 
@@ -246,4 +259,25 @@ test('telemetry: a trajectory row opens its detail and back', async ({ page, git
   await page.getByRole('button', { name: 'Back to overview' }).click()
   await expect(page).toHaveURL(/#telemetry$/)
   await expect(page.getByRole('region', { name: 'plan_review', exact: true })).toContainText(CORRELATION)
+})
+
+// Every tab, with the forge and the database seeded, shows its regions and no error message.
+const TAB_HASH: Record<TabName, string> = { controller: '', priorities: '#priorities', telemetry: '#telemetry' }
+
+for (const tab of Object.keys(TAB_HASH) as TabName[]) {
+  test(`every tab shows its content: ${tab}`, async ({ page, github, lighthouse }) => {
+    github.set(PLANNED)
+    const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+    await page.goto(`${url}/${TAB_HASH[tab]}`)
+    await expectRegions(page, tab, 10_000)
+  })
+}
+
+test('every tab shows its content: an error message fails the gate', async ({ page, github, lighthouse }) => {
+  github.set({ status: 500 })
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(url)
+  // The regions are there, but the forge error in them must still fail the check.
+  await expect(page.getByRole('region', { name: 'Open questions' }).getByRole('alert')).toBeVisible()
+  await expect(expectRegions(page, 'controller', 1_000)).rejects.toThrow()
 })
