@@ -351,10 +351,7 @@ loop:
 				mu.Unlock()
 				return
 			}
-			statuses[i] = protocol.Classify(comments)
-			if statuses[i].Header.Kind == protocol.KindHandled {
-				handled[i] = comments
-			}
+			statuses[i], handled[i] = classifyKeepHandled(comments)
 		})
 	}
 	wg.Wait()
@@ -367,4 +364,14 @@ loop:
 		return nil, nil, err
 	}
 	return statuses, handled, nil
+}
+
+// classifyKeepHandled classifies comments and returns them again only when the last header is a
+// Handled, which dropUntrustedHandled may have to reclassify.
+func classifyKeepHandled(comments []protocol.Comment) (protocol.Status, []protocol.Comment) {
+	status := protocol.Classify(comments)
+	if status.Header.Kind != protocol.KindHandled {
+		return status, nil
+	}
+	return status, comments
 }

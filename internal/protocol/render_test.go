@@ -6,6 +6,10 @@ import (
 )
 
 const testSession = "0b7e3c1a-1111-4222-8333-444455556666"
+const (
+	fieldNote     = "note"
+	fieldReturned = "returned"
+)
 
 func TestRenderStartedFields(t *testing.T) {
 	min := RenderStarted(Started{Session: testSession, Worktree: "wt", Command: "/c", Start: "now"}, "en")
@@ -125,7 +129,7 @@ func TestRenderHandledParses(t *testing.T) {
 	for _, language := range []string{"nl", "en"} {
 		got := RenderHandled("https://x/1#c", "klaar", "", language)
 		h, ok := ParseHeader(got)
-		if !ok || h.Kind != KindHandled || h.Fields["returned"] != "https://x/1#c" || h.Fields["note"] != "klaar" {
+		if !ok || h.Kind != KindHandled || h.Fields[fieldReturned] != "https://x/1#c" || h.Fields[fieldNote] != "klaar" {
 			t.Errorf("%s: ParseHeader = %+v (%v)", language, h, ok)
 		}
 		if strings.Contains(got, "session:") {
@@ -137,11 +141,11 @@ func TestRenderHandledParses(t *testing.T) {
 func TestRenderHandledLeavesOutEmptyReturnedAndFoldsNote(t *testing.T) {
 	got := RenderHandled("", "a\n  b", testSession, "nl")
 	h, _ := ParseHeader(got)
-	if _, has := h.Fields["returned"]; has {
+	if _, has := h.Fields[fieldReturned]; has {
 		t.Errorf("returned field present: %q", got)
 	}
-	if h.Fields["note"] != "a b" || h.Session != testSession {
-		t.Errorf("note %q session %q", h.Fields["note"], h.Session)
+	if h.Fields[fieldNote] != "a b" || h.Session != testSession {
+		t.Errorf("note %q session %q", h.Fields[fieldNote], h.Session)
 	}
 	if !strings.Contains(got, Footer(testSession)) {
 		t.Errorf("footer missing: %q", got)
