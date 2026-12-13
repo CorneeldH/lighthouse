@@ -5,9 +5,21 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { test as base } from '@playwright/test'
-import { FAKE_TOKEN, startFakeGitHub, type FakeGitHub } from './fake-github.ts'
+import { FAKE_TOKEN, startFakeGitHub, type FakeGitHub, type Scenario } from './fake-github.ts'
 
 export { expect } from '@playwright/test'
+
+// Issues of the Priorities tab: milestones, a closed issue in one, blockers and a title no layout can break.
+const LONG_TITLE = 'Unbreakable'.padEnd(120, 'x')
+export const PLANNED: Extract<Scenario, { issues: unknown }> = {
+  issues: [
+    { number: 21, title: 'Build the base', comments: [], milestone: 1 },
+    { number: 22, title: LONG_TITLE, comments: [], milestone: 1, blockedBy: [21] },
+    { number: 23, title: 'Already shipped', comments: [], milestone: 1, closed: true },
+    { number: 24, title: 'No milestone yet', comments: [] },
+  ],
+  milestones: [{ number: 1, title: 'First milestone', description: '' }],
+}
 
 export interface StartOptions {
   // Give serve GH_TOKEN; without it the forge is not configured (503).

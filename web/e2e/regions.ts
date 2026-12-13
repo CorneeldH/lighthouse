@@ -2,6 +2,9 @@ import { expect, type Page } from '@playwright/test'
 
 export type TabName = 'controller' | 'priorities' | 'telemetry'
 
+// The URL hash that opens each tab.
+export const TAB_HASH: Record<TabName, string> = { controller: '', priorities: '#priorities', telemetry: '#telemetry' }
+
 // What must be visible per tab, once the fixtures are in: `region:<name>` and `group:<name>` are
 // accessible roles, `testid:<id>` a data-testid.
 export const REGIONS: Record<TabName, string[]> = {
