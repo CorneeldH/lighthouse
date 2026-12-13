@@ -387,7 +387,7 @@ func TestLaunch(t *testing.T) {
 		strings.Join(lp.Tools, " ") != "Read Edit" {
 		t.Errorf("plan = %+v", lp)
 	}
-	for _, want := range []string{"- job:a\n- job:b\n", catalogPath, "`what`", "`why`", "lighthouse map check", notesPath, "Do NOT create a git commit"} {
+	for _, want := range []string{"- job:a\n- job:b\n", catalogPath, "`what`", "`why`", "lighthouse map check", notesPath, "Do NOT create a git commit", "[[map.derive]]"} {
 		if !strings.Contains(lp.Instructions, want) {
 			t.Errorf("instructions miss %q:\n%s", want, lp.Instructions)
 		}

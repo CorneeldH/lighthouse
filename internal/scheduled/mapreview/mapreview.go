@@ -107,6 +107,8 @@ func instructions(ids []string) string {
 	b.WriteString("\nFor each entry, read its `what` and `why` and the code its `ref` points at. When `what` or `why` " +
 		"no longer describes what that code does, rewrite it in the style of the other entries.\n" +
 		"Change only `what` and `why` in `" + catalogPath + "`: no other field, no other entry's order, no other file.\n" +
+		"Leave a field that is derived from elsewhere alone, even when it is wrong (a skill's `what` comes from the " +
+		"`description` in its SKILL.md frontmatter, see `[[map.derive]]` in lighthouse.toml): it is not yours to edit.\n" +
 		"Run `lighthouse map check` afterwards; it must report nothing.\n" +
 		"When the code of an entry changed so much that its text cannot be repaired, keep its text and write one line " +
 		"for it in `" + notesPath + "` at the root of the work tree: `- <id>: <what changed>`.\n" +
