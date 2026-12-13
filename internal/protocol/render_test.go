@@ -120,3 +120,21 @@ func TestRenderInvestigatedParses(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderHandledParses(t *testing.T) {
+	for _, language := range []string{"nl", "en"} {
+		got := RenderHandled("https://x/1#c", "klaar", "", language)
+		h, ok := ParseHeader(got)
+		if !ok || h.Kind != KindHandled || h.Fields["returned"] != "https://x/1#c" || h.Fields["note"] != "klaar" {
+			t.Errorf("%s: ParseHeader = %+v (%v)", language, h, ok)
+		}
+		if strings.Contains(got, "session:") {
+			t.Errorf("%s: session line without session: %q", language, got)
+		}
+	}
+	got := RenderHandled("", "a\n  b", testSession, "nl")
+	h, _ := ParseHeader(got)
+	if _, has := h.Fields["returned"]; has || h.Fields["note"] != "a b" || h.Session != testSession || !strings.Contains(got, Footer(testSession)) {
+		t.Errorf("empty returned / session: %+v %q", h, got)
+	}
+}
