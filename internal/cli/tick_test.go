@@ -2324,6 +2324,8 @@ func TestTickPushedCheckFailureHoldsFingerprint(t *testing.T) {
 
 // A 502, 503 or 504 that stays after the one retry skips only that repo, loudly, and the tick
 // exits 0; any other error of the same read (500, 401) still ends the tick with exit 1.
+const boardItemsPath = "/users/o/projectsV2/3/items"
+
 func TestTickTransientForgeErrorSkipsRepoWithExit0(t *testing.T) {
 	for _, tc := range []struct {
 		status    int
@@ -2336,7 +2338,7 @@ func TestTickTransientForgeErrorSkipsRepoWithExit0(t *testing.T) {
 			path := repoDir(t, completeRepo)
 			env, db := tickFixture(t, path)
 			srv := fakeForge(t, &env)
-			srv.Fail = map[string]int{"GET /users/o/projectsV2/3/items": tc.status}
+			srv.Fail = map[string]int{"GET " + boardItemsPath: tc.status}
 
 			var errOut bytes.Buffer
 			err := tick(context.Background(), env, db, &errOut)
@@ -2347,7 +2349,7 @@ func TestTickTransientForgeErrorSkipsRepoWithExit0(t *testing.T) {
 				!strings.Contains(errOut.String(), fmt.Sprintf("status %d", tc.status)) {
 				t.Errorf("errOut = %q, want a skip line with status %d", errOut.String(), tc.status)
 			}
-			if n := srv.Count("/users/o/projectsV2/3/items"); n != tc.wantReads {
+			if n := srv.Count(boardItemsPath); n != tc.wantReads {
 				t.Errorf("board reads = %d, want %d", n, tc.wantReads)
 			}
 		})
