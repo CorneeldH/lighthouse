@@ -39,7 +39,7 @@ Every row is a command that runs in this repository.
 
 | Norm | Command | Target |
 |---|---|---|
-| Lint, with the UI rules | `npm --prefix web run lint` | rc 0, and no `ui/no-loose-style` warning in a file you changed |
+| Lint, with the UI rules | `npm --prefix web run lint` | rc 0 (`ui/no-loose-style`, UI-01, UI-08 and UI-09, is an error) |
 | Tokens and contrast | `npm --prefix web test` | rc 0 |
 | Themes, contrast in the browser, clipped text, font | `npm --prefix web run e2e` (with `LIGHTHOUSE_BIN`) | rc 0 |
 | Screenshots in both themes | `node web/e2e/screenshot.mjs …` | viewed, in light and in dark |
@@ -48,7 +48,7 @@ Row 3 runs against a built binary, not the Vite dev server: build the SPA
 (`npm --prefix web run build`), then the binary into a directory outside the repository, and pass
 its path as `LIGHTHOUSE_BIN`. `web/README.md` (*End-to-end tests*) has the commands.
 
-Row 4 needs a running `lighthouse serve`; `web/README.md` (*Screenshot*) has the arguments. Look at
+Row 4 needs a running `lighthouse serve`; `web/README.md` (*Screenshot*) has the arguments and the `ui-<tab>-<theme>.png` names. Look at
 every picture yourself (read the PNG): a screenshot nobody looked at measures nothing. Where the
 script cannot render a theme yet, say that the screenshot of that theme was not measurable from
 here; do not present the other theme as covering it.

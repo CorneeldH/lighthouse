@@ -75,12 +75,20 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   fault (a brake closed by a missing measurement, `internal/brakefaults`) as seen.
   `GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup.
 - **Design system.** The look of the SPA has one source of values and one rulebook. The tokens
-  live in [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css); the rules
-  UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
-  [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work
-  under `web/src` and points to both. Enforcement is by vitest (tokens, contrast, the docs
-  themselves) and by the local ESLint plugin rule `ui/no-loose-style`, which is set to warn until
-  the follow-up PR turns it into an error.
+  live in [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles
+  `act`, `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral container pair, which aliases surface tokens;
+  there is no other palette); the rules UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md),
+  with one pattern per task under [`web/design/patterns/`](../../web/design/patterns/). The skill
+  `ui-standard` loads before work under `web/src` and points to both. A component picks a state
+  colour through a role: [`roleClass`](../../web/src/components/role.ts) is the one place that maps
+  a `Role` to Tailwind classes, written out in full so Tailwind generates them. Enforcement:
+  vitest on the tokens (contrast pairs, no literals, light and dark) and on DESIGN.md itself; the
+  local ESLint plugin rule `ui/no-loose-style` at severity error (UI-01, UI-08 and UI-09 share
+  it, no baseline of known violations is left); and the Playwright checks in
+  [`web/e2e/design.e2e.ts`](../../web/e2e/design.e2e.ts) that measure the rendered page per tab,
+  theme and viewport (axe contrast, font, target size, clipped text) and must pass without
+  exceptions. UI work is shown in screenshots of both themes, `docs/images/ui-*-light.png` and
+  `-dark.png`, made with `web/e2e/screenshot.mjs --theme`.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 

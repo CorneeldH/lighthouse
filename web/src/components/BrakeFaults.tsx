@@ -5,6 +5,7 @@ import { formatDuration } from '@/lib/duration'
 import { useNow } from '@/lib/now'
 import { useBrakeFaults, useMarkBrakeFaultSeen } from '@/lib/queries'
 import { Panel } from './Panel'
+import { roleClass } from './role'
 
 function faultsErrorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -44,6 +45,9 @@ function FaultRow({
   return (
     <li className={`space-y-1 ${recovered ? 'text-muted-foreground' : 'text-destructive font-medium'}`}>
       <p>
+        {!recovered && (
+          <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium ${roleClass('error')}`}>Brake closed</span>
+        )}
         {recovered
           ? `${f.brake} recovered at ${f.ended_at} after ${span(f.started_at, Date.parse(f.ended_at))}`
           : `${name} closed since ${f.started_at} (${span(f.started_at, now)})`}
@@ -71,7 +75,6 @@ export function BrakeFaults(): JSX.Element | null {
       id="brake-faults"
       title="Brake faults"
       icon={CircleExclamationPoint}
-      tone="orange"
       count={data?.length}
       error={error}
       errorText={faultsErrorText}

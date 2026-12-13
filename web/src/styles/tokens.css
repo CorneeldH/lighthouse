@@ -91,19 +91,4 @@
   --duration-short: 150ms;
   --duration-medium: 250ms;
   --easing-standard: cubic-bezier(0.2, 0, 0, 1);
-
-  /* Legacy: the colours the current components still use, removed in PR 3. */
-  --lh-navy: light-dark(#14213d, #26335a);
-  --lh-yellow: light-dark(#f4d74b, #f4d74b);
-  --lh-link: light-dark(#1f4fd1, #8fb0ff);
-  --lh-blue: light-dark(#2f5bd8, #5b82f0);
-  --lh-purple: light-dark(#7b3fc4, #a477e0);
-  --lh-green: light-dark(#087a5b, #2fb68f);
-  --lh-orange: light-dark(#e07b4c, #ef9a73);
-  --lh-grey: light-dark(#6b7280, #9aa3b5);
-  --lh-seg-todo: light-dark(#ececec, #2d3548);
-  --lh-stripe-gap: light-dark(transparent, transparent);
-  --lh-cross: light-dark(#6b7280, #9aa3b5);
-  --lh-chip-bg: light-dark(#f4f5f8, #f4f5f8);
-  --lh-chip-fg: light-dark(#14213d, #14213d);
 }

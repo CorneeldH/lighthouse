@@ -52,7 +52,7 @@ export function TrajectoryList({ filter }: { filter: TelemetryFilter }): JSX.Ele
     <div className="space-y-2">
       <label className="flex items-center gap-2 text-sm">
         Component
-        <select aria-label="Component" value={component} onChange={(e) => setComponent(e.target.value)} className="rounded border bg-background px-2 py-1">
+        <select aria-label="Component" value={component} onChange={(e) => setComponent(e.target.value)} className="min-h-6 rounded border bg-background px-2 py-1 pointer-coarse:min-h-11">
           <option value="">All</option>
           {known.map((c) => (
             <option key={c} value={c}>
@@ -70,7 +70,7 @@ export function TrajectoryList({ filter }: { filter: TelemetryFilter }): JSX.Ele
             <tr className="text-left">
               {COLUMNS.map((k) => (
                 <th key={k} scope="col" aria-sort={sort?.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
-                  <button type="button" onClick={() => clickSort(k)} className="font-semibold capitalize">
+                  <button type="button" onClick={() => clickSort(k)} className="inline-flex min-h-6 min-w-6 items-center font-semibold capitalize pointer-coarse:min-h-11 pointer-coarse:min-w-11">
                     {k}
                   </button>
                 </th>

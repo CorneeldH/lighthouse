@@ -16,7 +16,7 @@ export function ThemeToggle(): JSX.Element {
     saveTheme(next)
   }
   return (
-    <div role="group" aria-label="Theme" className="inline-flex overflow-hidden rounded-md border border-white/40">
+    <div role="group" aria-label="Theme" className="inline-flex gap-1">
       {MODES.map(({ mode: m, label, Icon }) => (
         <button
           key={m}
@@ -25,8 +25,8 @@ export function ThemeToggle(): JSX.Element {
           onClick={() => pick(m)}
           className={
             mode === m
-              ? 'inline-flex items-center gap-1 bg-lh-yellow px-2 py-1 text-sm font-medium text-lh-navy'
-              : 'inline-flex items-center gap-1 px-2 py-1 text-sm text-white hover:bg-white/10'
+              ? 'inline-flex min-h-6 items-center gap-1 rounded-full bg-surface-container-high px-3 py-1 text-sm font-medium text-on-surface pointer-coarse:min-h-11'
+              : 'inline-flex min-h-6 items-center gap-1 rounded-full px-3 py-1 text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface pointer-coarse:min-h-11'
           }
         >
           <Icon aria-hidden className="size-4" />

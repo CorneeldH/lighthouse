@@ -156,8 +156,6 @@ const PAIRS: Pair[] = [
   ...ROLES.map((r) => text(`on-${r}-container`, `${r}-container`)),
   // A -mark is an inked title, so text: 4.5:1 on the surfaces it is drawn on. --brand-mark (the logo dot) is no text.
   ...ROLES.flatMap((r) => ['surface', 'surface-raised', 'surface-container-low'].map((s) => text(`${r}-mark`, s))),
-  // The legacy chip of the priorities block, until PR 3 migrates it (old contrast.test.ts, #504: 4.5).
-  text('lh-chip-fg', 'lh-chip-bg'),
   nonText('outline', 'surface'),
   nonText('outline', 'surface-raised'),
   // The meter of RunRow: done steps and the current step against the track.

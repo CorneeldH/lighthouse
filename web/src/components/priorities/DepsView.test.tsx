@@ -62,7 +62,7 @@ describe('DepsView', () => {
     view([repo(A, [iss(1, [], { status: 'Controller' }), iss(2, [[A, 1]])])], [A])
     expect(node(`${A}#1`).getAttribute('data-state')).toBe('active')
     expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('active')
-    expect(within(node(`${A}#1`)).getByTestId('card-strip').className).not.toContain('lh-stripe')
+    expect(within(node(`${A}#1`)).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
     expect(within(node(`${A}#1`)).queryByText('picked up')).toBeNull()
   })
 
@@ -70,7 +70,7 @@ describe('DepsView', () => {
     view([repo(A, [iss(1, [], { status: 'In progress' }), iss(2, [[A, 1]])])], [A])
     expect(node(`${A}#1`).getAttribute('data-state')).toBe('active')
     expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('active')
-    expect(within(node(`${A}#1`)).getByTestId('card-strip').className).not.toContain('lh-stripe')
+    expect(within(node(`${A}#1`)).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
   })
 
   it('draws every state as a 14px status block before the number, with a solid strip', () => {
@@ -94,7 +94,7 @@ describe('DepsView', () => {
       const b = within(card).getByTestId('card-status')
       expect(b.getAttribute('data-state')).toBe(st)
       expect(b.className).toContain('size-3.5')
-      expect(within(card).getByTestId('card-strip').className).not.toContain('lh-stripe')
+      expect(within(card).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
       expect(card.style.outline).toBe('')
       expect(card.hasAttribute('data-needs-human')).toBe(false)
       expect(within(card).queryByTestId('card-cross')).toBeNull()
@@ -218,7 +218,7 @@ describe('DepsView', () => {
     view([repo(A, [iss(2, [['a/y', 9]]), iss(3, [[A, 2]])]), other], [A])
     const blocker = node('a/y#9')
     expect(blocker.getAttribute('data-external')).toBe('true')
-    expect(blocker.className).toContain('border-lh-grey')
+    expect(blocker.className).toContain('border-outline')
     expect(blocker.className).not.toContain('border-dashed')
     // the dependent waits 1 step in the full computation, so the heading exists and "can start" holds #9 only
     expect(screen.getByText('Waits on 1 step')).toBeTruthy()
@@ -230,7 +230,7 @@ describe('DepsView', () => {
   it('gives an external card a solid grey border and never a needs-human outline', () => {
     view([repo(A, [iss(2, [['a/y', 9]])]), repo('a/y', [iss(9, [], { labels: ['needs_action'] })])], [A])
     const ext = node('a/y#9')
-    expect(ext.className).toContain('border-lh-grey')
+    expect(ext.className).toContain('border-outline')
     expect(ext.className).not.toContain('border-dashed')
     expect(ext.getAttribute('data-external')).toBe('true')
     expect(within(ext).queryByTestId('card-status')).toBeNull()

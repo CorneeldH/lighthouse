@@ -1,6 +1,6 @@
 // The rules of web/DESIGN.md a rendered page measures, per tab, theme and viewport:
 // UI-05 (axe color-contrast), UI-10 (rendered font), UI-13 (target size, mouse and touch) and
-// UI-20 (clipped or overflowing text). Findings of the UI that PR 3 migrates are in KNOWN.
+// UI-20 (clipped or overflowing text).
 import type { Page } from '@playwright/test'
 import {
   clickTargets,
@@ -8,13 +8,9 @@ import {
   detectOverflow,
   expectClean,
   type Finding,
-  type Known,
   renderedFont,
-  type Rule,
   setTheme,
-  stale,
   type Theme,
-  unknown,
 } from './design-checks.ts'
 import type { Scenario } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
@@ -83,13 +79,13 @@ for (const { tab, view } of SCENARIOS) {
       await openView(page, view)
       const ctx = { tab, theme, coarse, view }
 
-      expectClean(await atViewports(page, tab, () => clickTargets(page, coarse), view), ctx, ['UI-13'], '[UI-13] target size')
+      expectClean(await atViewports(page, tab, () => clickTargets(page, coarse), view), ctx, '[UI-13] target size')
       // The touch project exists for UI-13; the other rules do not depend on the pointer.
       if (coarse) return
 
       expect(await renderedFont(page), '[UI-10] the rendered font is Geist').toMatch(/^Geist/)
-      expectClean(await atViewports(page, tab, () => contrastFindings(page), view), ctx, ['UI-05'], '[UI-05] text contrast')
-      expectClean(await atViewports(page, tab, () => detectOverflow(page), view), ctx, ['UI-20'], '[UI-20] clipped text')
+      expectClean(await atViewports(page, tab, () => contrastFindings(page), view), ctx, '[UI-05] text contrast')
+      expectClean(await atViewports(page, tab, () => detectOverflow(page), view), ctx, '[UI-20] clipped text')
     })
   }
 }
@@ -177,32 +173,4 @@ test('design: the detectors catch injected faults', async ({ page, github, light
 
   await page.evaluate(() => (document.body.style.fontFamily = 'serif'))
   expect(await renderedFont(page)).toBe('not loaded: serif')
-})
-
-// KNOWN hides only what it names, in its own context, and an entry that matches nothing is stale.
-// Playwright wants a destructured first argument to reach testInfo.
-// eslint-disable-next-line no-empty-pattern
-test('design: KNOWN covers only its own findings', ({}, testInfo) => {
-  test.skip(isTouch(testInfo), 'runs once')
-  const known: Known[] = [
-    { rule: 'UI-13', selector: /"Refresh"/, issue: '#901', why: 'test', tabs: ['controller'], themes: ['dark'] },
-  ]
-  const finding: Finding = { rule: 'UI-13', selector: 'header >> button "Refresh"', message: 'small' }
-  const ctx = { tab: 'controller' as TabName, theme: 'dark' as Theme, coarse: false }
-  const rules: Rule[] = ['UI-13']
-  expect(unknown([finding], ctx, known)).toEqual([])
-  expect(unknown([finding], { ...ctx, theme: 'light' }, known)).toEqual([finding])
-  expect(unknown([finding], { ...ctx, tab: 'telemetry' }, known)).toEqual([finding])
-  expect(unknown([{ ...finding, rule: 'UI-20' }], ctx, known)).toHaveLength(1)
-  expect(unknown([{ ...finding, selector: 'header >> button "Theme"' }], ctx, known)).toHaveLength(1)
-  expect(stale([finding], ctx, rules, known)).toEqual([])
-  expect(stale([], ctx, rules, known)).toEqual(known)
-  expect(stale([], { ...ctx, theme: 'light' }, rules, known)).toEqual([])
-  // A views entry applies only in its Priorities view; without a view the context is Dependencies.
-  const inView: Known[] = [{ ...known[0], tabs: ['priorities'], views: ['status'], themes: undefined }]
-  const pctx = { ...ctx, tab: 'priorities' as TabName }
-  expect(unknown([finding], { ...pctx, view: 'status' }, inView)).toEqual([])
-  expect(unknown([finding], pctx, inView)).toEqual([finding])
-  expect(stale([], { ...pctx, view: 'milestones-priority' }, rules, inView)).toEqual([])
-  expect(stale([], { ...pctx, view: 'status' }, rules, inView)).toEqual(inView)
 })

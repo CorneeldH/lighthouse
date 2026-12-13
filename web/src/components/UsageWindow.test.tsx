@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { WindowReport } from '@/api/lighthouse'
+import { roleClass } from './role'
 import { UsageWindow } from './UsageWindow'
 
 afterEach(cleanup)
@@ -34,7 +35,7 @@ describe('UsageWindow', () => {
       <UsageWindow label="Codex week" window={win({ state: 'stale', pct: 80, age_s: 3600 })} now={now} />,
     )
     expect(screen.getByText('80%')).toBeTruthy()
-    expect(screen.getByText('stale · 1 h')).toBeTruthy()
+    expect(screen.getByText('stale · 1 h').className).toContain(roleClass('wait'))
     expect(screen.getAllByRole('progressbar')).toHaveLength(1)
   })
 

@@ -8,7 +8,7 @@ import { Panel } from './Panel'
 export function ReturnedList(): JSX.Element {
   const { data, error, isPending } = useReturned()
   return (
-    <Panel id="returned" title="Returned" icon={Undo2} tone="orange" count={data?.length}
+    <Panel id="returned" title="Returned" icon={Undo2} count={data?.length}
       error={error} loading={isPending && !error}
     >
       {data && data.length === 0 && <EmptyState what="No returned issues" next="An issue the controller hands back appears here with the reason." />}

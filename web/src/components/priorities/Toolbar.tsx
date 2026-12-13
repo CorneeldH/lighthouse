@@ -51,7 +51,7 @@ const LABELS: LegendShape[] = [
 
 const UNDERLINED: ReadonlySet<string> = new Set(['needs_session', 'needs_action'])
 
-const HEADING = 'text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground'
+const HEADING = 'text-2xs font-semibold uppercase tracking-wider text-muted-foreground'
 
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
@@ -72,6 +72,22 @@ const SORTS: Array<{ id: DepsOrder; label: string }> = [
   { id: 'crossings', label: 'Fewest crossings' },
 ]
 
+// Written out in full: Tailwind only generates classes it finds whole in the source (UI-11: hover,
+// selected and focus-visible come from the global ring).
+function segmentClass(on: boolean): string {
+  return on
+    ? 'min-h-6 rounded-full bg-primary px-3 py-1 text-sm font-medium text-on-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+    : 'min-h-6 rounded-full bg-surface-container-high px-3 py-1 text-sm font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+}
+
+function chipClass(on: boolean, extra: string): string {
+  const base = 'min-h-6 rounded-full px-3 py-0.5 text-xs font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+  const tone = on
+    ? 'bg-primary text-on-primary'
+    : 'bg-surface-container-high text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+  return extra === '' ? `${base} ${tone}` : `${extra} ${base} ${tone}`
+}
+
 export function Toolbar({
   view,
   onView,
@@ -91,7 +107,7 @@ export function Toolbar({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-4">
-        <div role="group" aria-label="View" className="inline-flex overflow-hidden rounded-md border border-lh-navy">
+        <div role="group" aria-label="View" className="inline-flex gap-1">
           {VIEWS.map((v) => {
             const on = v.id === view
             return (
@@ -99,7 +115,7 @@ export function Toolbar({
                 key={v.id}
                 type="button"
                 aria-pressed={on}
-                className={`px-3 py-1 text-sm font-medium ${on ? 'bg-lh-navy text-white' : 'bg-card text-foreground hover:bg-muted'}`}
+                className={segmentClass(on)}
                 onClick={() => onView(v.id)}
               >
                 {v.label} <span className="opacity-70">{counts[v.id]}</span>
@@ -108,7 +124,7 @@ export function Toolbar({
           })}
         </div>
         {view === 'milestones' && (
-          <div role="group" aria-label="Order" className="inline-flex overflow-hidden rounded-md border border-lh-navy">
+          <div role="group" aria-label="Order" className="inline-flex gap-1">
             {ORDERS.map((o) => {
               const on = o.id === msOrder
               return (
@@ -118,7 +134,7 @@ export function Toolbar({
                   aria-pressed={on}
                   aria-label={o.name}
                   title={o.name}
-                  className={`px-3 py-1 text-sm font-medium ${on ? 'bg-lh-navy text-white' : 'bg-card text-foreground hover:bg-muted'}`}
+                  className={segmentClass(on)}
                   onClick={() => onMsOrder(o.id)}
                 >
                   {o.label}
@@ -128,7 +144,7 @@ export function Toolbar({
           </div>
         )}
         {view === 'deps' && (
-          <div role="group" aria-label="Sort" className="inline-flex overflow-hidden rounded-md border border-lh-navy">
+          <div role="group" aria-label="Sort" className="inline-flex gap-1">
             {SORTS.map((o) => {
               const on = o.id === depsOrder
               return (
@@ -136,7 +152,7 @@ export function Toolbar({
                   key={o.id}
                   type="button"
                   aria-pressed={on}
-                  className={`px-3 py-1 text-sm font-medium ${on ? 'bg-lh-navy text-white' : 'bg-card text-foreground hover:bg-muted'}`}
+                  className={segmentClass(on)}
                   onClick={() => onDepsOrder(o.id)}
                 >
                   {o.label}
@@ -153,9 +169,7 @@ export function Toolbar({
                 key={slug}
                 type="button"
                 aria-pressed={on}
-                className={`rounded-full border px-3 py-0.5 text-xs font-medium ${
-                  on ? 'border-lh-navy bg-lh-navy text-white' : 'border-border bg-card text-muted-foreground'
-                }`}
+                className={chipClass(on, '')}
                 onClick={() => onToggleRepo(slug)}
               >
                 {slug}
@@ -173,9 +187,7 @@ export function Toolbar({
                 key={c.key}
                 type="button"
                 aria-pressed={on}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-medium ${
-                  on ? 'border-lh-navy bg-lh-navy text-white' : 'border-border bg-card text-muted-foreground'
-                }`}
+                className={chipClass(on, 'inline-flex items-center gap-1.5')}
                 onClick={() => onToggleMilestone(c.key)}
               >
                 <i aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: c.color }} />
@@ -215,7 +227,7 @@ function ShapeLegend({ heading, items }: { heading: string; items: LegendShape[]
               testId="legend-block"
               state={it.state}
               blocked={it.blocked}
-              color="var(--lh-grey)"
+              color="var(--neutral-mark)"
               title={it.label}
               className="size-3.5"
             />

@@ -31,4 +31,13 @@ describe('ThemeToggle', () => {
     expect(screen.getByRole('button', { name: 'Light' }).getAttribute('aria-pressed')).toBe('true')
     expect(document.documentElement.dataset.theme).toBe('light')
   })
+
+  it('uses on-surface roles, not white on navy', () => {
+    render(<ThemeToggle />)
+    const group = screen.getByRole('group', { name: 'Theme' })
+    expect(group.className).not.toMatch(/white|lh-/)
+    expect(screen.getByRole('button', { name: 'System' }).className).toContain('bg-surface-container-high')
+    expect(screen.getByRole('button', { name: 'Light' }).className).toContain('hover:bg-surface-container-high')
+    expect(screen.getByRole('button', { name: 'Light' }).className).not.toMatch(/lh-|white/)
+  })
 })

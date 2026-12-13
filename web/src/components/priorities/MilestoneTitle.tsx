@@ -3,7 +3,7 @@
 export function MilestoneTitle({ title, url }: { title: string; url?: string }) {
   if (!url) return <>{title}</>
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="font-semibold text-lh-link hover:underline">
+    <a href={url} target="_blank" rel="noreferrer" className="font-semibold text-link hover:underline">
       {title}
     </a>
   )

@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { roleClass } from '@/components/role'
 import type { Issue, Repo } from '@/api/lighthouse'
 import { buildGraph } from '@/lib/priorities/derive'
 import { BacklogView } from './BacklogView'
@@ -89,11 +90,11 @@ describe('BacklogView', () => {
     expect(within(byNr(44)).getByText('blocks 3')).toBeTruthy()
   })
 
-  it('draws the relation pill blue, not yellow', () => {
+  it('draws the relation pill neutral, not as a meaning colour', () => {
     view([repo(A, [iss(1), iss(2, [[A, 1]])])])
     const pill = screen.getByText('waits on 1')
-    expect(pill.getAttribute('style')).toContain('--lh-blue')
-    expect(pill.getAttribute('style')).not.toContain('--lh-yellow')
+    expect(pill.className).toContain(roleClass('neutral'))
+    expect(pill.getAttribute('style')).toBeNull()
   })
 
   it('lists issues with a relation first, then number descending', () => {

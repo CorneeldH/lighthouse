@@ -15,7 +15,7 @@ export interface Finding {
   message: string
 }
 
-// Where a check ran: a KNOWN entry matches only inside its own context.
+// Where a check ran, for the label of a failure.
 export interface Context {
   tab: TabName
   theme: Theme
@@ -23,140 +23,6 @@ export interface Context {
   // The Priorities view when it is not the default Dependencies one.
   view?: string
 }
-
-// A finding of the UI that PR 3 of the design system migrates (#901). PR 3 empties this list and
-// removes it. An entry hides only findings of its rule whose selector matches, in the tabs and
-// themes it names (all when left out); every other finding fails the test.
-export interface Known {
-  rule: Rule
-  selector: RegExp
-  issue: '#901'
-  why: string
-  tabs?: TabName[]
-  // The Priorities views it applies to (all when left out); `deps` is the default view.
-  views?: string[]
-  themes?: Theme[]
-  // true: only in the touch project; false: only in the mouse project; left out: both.
-  coarse?: boolean
-}
-
-export const KNOWN: Known[] = [
-  {
-    rule: 'UI-13',
-    selector: /^div "(Running|Parked) runs" >> button\[aria-label="Run details"\]/,
-    issue: '#901',
-    why: 'the run details toggle is a 16×16px icon button',
-    tabs: ['controller'],
-  },
-  {
-    rule: 'UI-13',
-    selector: /^section "Trajectories" >> button\[type="button"\] "(size|repo|recovery|issue|cost)"$/,
-    issue: '#901',
-    why: 'the sortable column headers of Trajectories are 20px high',
-    tabs: ['telemetry'],
-  },
-  {
-    rule: 'UI-13',
-    selector: /^div "Repos" >> button\[type="button"\] /,
-    issue: '#901',
-    why: 'the repo filter chips of Priorities are 22px high',
-    tabs: ['priorities'],
-  },
-  {
-    rule: 'UI-13',
-    selector: /^div "Milestone filter" >> button\[type="button"\] /,
-    issue: '#901',
-    why: 'the milestone filter chips of the Status view are 22px high',
-    tabs: ['priorities'],
-    views: ['status'],
-  },
-  {
-    rule: 'UI-13',
-    selector: /^div "Priorities" >> button\[aria-label="[^"]+ milestone (up|down)"\]/,
-    issue: '#901',
-    why: 'the move buttons of the Milestones view in priority mode are 20×20px',
-    tabs: ['priorities'],
-    views: ['milestones-priority'],
-  },
-  {
-    rule: 'UI-13',
-    selector: /^div "Order" >> button\[aria-label="(Priority|% done)"\]/,
-    issue: '#901',
-    why: 'the order segments of the Milestones view are 28px high, below the touch size',
-    tabs: ['priorities'],
-    views: ['milestones-priority'],
-    coarse: true,
-  },
-  {
-    rule: 'UI-05',
-    selector: /^section >> span\[data-testid="status-waits"\] "waits on 21"$/,
-    issue: '#901',
-    why: 'the "waits on" badge of the Status view is white on a 3.56:1 blue in the dark theme',
-    tabs: ['priorities'],
-    views: ['status'],
-    themes: ['dark'],
-  },
-  {
-    rule: 'UI-20',
-    selector: /^section >> span "Unbreakablex+"$/,
-    issue: '#901',
-    why: 'a long title without spaces is cut off in the Status view without a title',
-    tabs: ['priorities'],
-    views: ['status'],
-  },
-  {
-    rule: 'UI-13',
-    selector: /^div "Theme" >> button\[type="button"\] "(System|Light|Dark)"$/,
-    issue: '#901',
-    why: 'the theme toggle segments are 28px high, below the touch size',
-    coarse: true,
-  },
-  {
-    rule: 'UI-13',
-    selector: /^header >> button\[type="button"\] "Refresh"$/,
-    issue: '#901',
-    why: 'the Refresh button is 28px high, below the touch size',
-    coarse: true,
-  },
-  {
-    rule: 'UI-13',
-    selector: /^page >> button\[role="tab"\]\[type="button"\] "(Controller|Priorities|Telemetry)"$/,
-    issue: '#901',
-    why: 'the tabs are 40px high, below the touch size',
-    coarse: true,
-  },
-  {
-    rule: 'UI-13',
-    selector: /^div "(View|Sort)" >> button\[type="button"\] /,
-    issue: '#901',
-    why: 'the view and sort segments of Priorities are 28px high, below the touch size',
-    tabs: ['priorities'],
-    coarse: true,
-  },
-  {
-    rule: 'UI-13',
-    selector: /^section "(Components|Trajectories)" >> select/,
-    issue: '#901',
-    why: 'the filter selects of Telemetry are 30px high, below the touch size',
-    tabs: ['telemetry'],
-    coarse: true,
-  },
-  {
-    rule: 'UI-05',
-    selector: /^section "Timeline" >> span "Line"$/,
-    issue: '#901',
-    why: 'the legend label "Line" takes the orange series colour as text: 3.02:1 on the light surface',
-    tabs: ['telemetry'],
-    themes: ['light'],
-  },
-  {
-    rule: 'UI-20',
-    selector: /^div "Running runs" >> span "Unbreakablex+"$/,
-    issue: '#901',
-    why: 'a run title without spaces runs out of its row instead of truncating with a title',
-    tabs: ['controller'],
-  },
-]
 
 // UI-13: the target sizes of DESIGN.md (mouse, and under `pointer: coarse`).
 export const TARGET_MIN = { mouse: 24, coarse: 44 } as const
@@ -363,30 +229,8 @@ export async function clickTargets(page: Page, coarse: boolean): Promise<Finding
   )
 }
 
-function applies(k: Known, ctx: Context): boolean {
-  if (k.tabs && !k.tabs.includes(ctx.tab)) return false
-  if (k.views && !k.views.includes(ctx.view ?? 'deps')) return false
-  if (k.themes && !k.themes.includes(ctx.theme)) return false
-  return k.coarse === undefined || k.coarse === ctx.coarse
-}
-
-// The findings no KNOWN entry covers, in this context.
-export function unknown(findings: Finding[], ctx: Context, known: Known[] = KNOWN): Finding[] {
-  const listed = known.filter((k) => applies(k, ctx))
-  return findings.filter((f) => !listed.some((k) => k.rule === f.rule && k.selector.test(f.selector)))
-}
-
-// The KNOWN entries of these rules that apply here and match no finding: stale, so they must go.
-export function stale(findings: Finding[], ctx: Context, rules: Rule[], known: Known[] = KNOWN): Known[] {
-  return known
-    .filter((k) => rules.includes(k.rule) && applies(k, ctx))
-    .filter((k) => !findings.some((f) => f.rule === k.rule && k.selector.test(f.selector)))
-}
-
-// Fails with one line per finding, `[UI-xx] selector: message`, that KNOWN does not cover, and per
-// KNOWN entry that no longer matches.
-export function expectClean(findings: Finding[], ctx: Context, rules: Rule[], label: string): void {
-  const lines = [...new Set(unknown(findings, ctx).map((f) => `[${f.rule}] ${f.selector}: ${f.message}`))]
-  const old = stale(findings, ctx, rules).map((k) => `[${k.rule}] stale KNOWN entry ${k.selector} (${k.issue}): remove it`)
-  expect.soft([...lines, ...old], `${label} (${ctx.tab}${ctx.view ? ` ${ctx.view}` : ''}, ${ctx.theme}${ctx.coarse ? ', touch' : ''})`).toEqual([])
+// Fails with one line per finding, `[UI-xx] selector: message`.
+export function expectClean(findings: Finding[], ctx: Context, label: string): void {
+  const lines = [...new Set(findings.map((f) => `[${f.rule}] ${f.selector}: ${f.message}`))]
+  expect.soft(lines, `${label} (${ctx.tab}${ctx.view ? ` ${ctx.view}` : ''}, ${ctx.theme}${ctx.coarse ? ', touch' : ''})`).toEqual([])
 }

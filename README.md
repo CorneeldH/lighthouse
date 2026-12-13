@@ -32,7 +32,7 @@ The scope and roadmap: [strategie](docs/developer/strategie.md) (in Dutch).
 
 The page has the Claude and Codex usage windows on top, and below them the Controller section: the open questions, the returned issues and the runs of the dispatcher. A switch in the header chooses the system, light or dark colour scheme; *system* follows the operating system.
 
-![lighthouse UI](docs/images/ui-m2.png)
+![lighthouse UI](docs/images/ui-controller-light.png)
 
 ## Contributing
 

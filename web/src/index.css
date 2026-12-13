@@ -2,7 +2,9 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource/fraunces/400-italic.css";
 @import "./styles/tokens.css";
+@source not "./**/*.test.{ts,tsx}";
 
 /* Dark follows data-theme on <html> when the header toggle forces it, else the colour scheme of the system. */
 @custom-variant dark {
@@ -19,6 +21,7 @@
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', sans-serif;
+    --font-accent: 'Fraunces', serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -97,14 +100,10 @@
     --color-data-7: var(--data-7);
     --color-data-8: var(--data-8);
     --ease-standard: var(--easing-standard);
-    --color-lh-navy: var(--lh-navy);
-    --color-lh-yellow: var(--lh-yellow);
-    --color-lh-link: var(--lh-link);
-    --color-lh-blue: var(--lh-blue);
-    --color-lh-purple: var(--lh-purple);
-    --color-lh-green: var(--lh-green);
-    --color-lh-orange: var(--lh-orange);
-    --color-lh-grey: var(--lh-grey);
+    /* Type sizes the Tailwind scale lacks: dense labels, the 13px body of cards, the milestone figure. */
+    --text-2xs: 0.625rem;
+    --text-compact: 0.8125rem;
+    --text-stat: 1.375rem;
 }
 
 /* shadcn names that differ from a token point at the token; --primary is a token itself. */
@@ -174,11 +173,7 @@
   }
 }
 
-/* Block shapes of the milestone bar. --ms-color is set on the element by the component. */
-.lh-stripe {
-  background: repeating-linear-gradient(135deg, var(--ms-color) 0 4px, var(--lh-stripe-gap) 4px 8px);
-}
-/* The cross itself is an inline SVG in Block (a data URI cannot read --lh-cross). */
-.lh-cross {
-  background: var(--lh-seg-todo);
+/* Hatched block of the milestone bar. --ms-color is set on the element by the component. */
+.stripe {
+  background: repeating-linear-gradient(135deg, var(--ms-color) 0 4px, transparent 4px 8px);
 }

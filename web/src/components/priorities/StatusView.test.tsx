@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Issue, Repo } from '@/api/lighthouse'
 import { buildGraph } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { roleClass } from '@/components/role'
 import { StatusView } from './StatusView'
 
 afterEach(cleanup)
@@ -98,6 +99,7 @@ describe('StatusView', () => {
     expect(within(cardOf(2)).getByTestId('status-waits').textContent).toBe('waits on 1')
     expect(within(cardOf(3)).getByTestId('status-waits').textContent).toBe('waits: external')
     expect(within(cardOf(4)).getByTestId('status-waits').textContent).toBe('waits: issue')
+    expect(within(cardOf(2)).getByTestId('status-waits').className).toContain(roleClass('neutral'))
     expect(within(cardOf(1)).queryByTestId('status-waits')).toBeNull()
     expect(cardOf(2).querySelector('svg')).not.toBeNull()
     expect(cardOf(1).querySelector('svg')).toBeNull()

@@ -28,7 +28,7 @@ export function FilterBar({ options, value, onChange }: FilterBarProps): JSX.Ele
             <label htmlFor={id}>{f.label}</label>
             <select
               id={id}
-              className="rounded-md border bg-background px-2 py-1"
+              className="min-h-6 rounded-md border bg-background px-2 py-1 pointer-coarse:min-h-11"
               value={value[f.key] ?? ''}
               onChange={(e) => {
                 const next = { ...value }

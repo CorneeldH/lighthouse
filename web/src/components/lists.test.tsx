@@ -6,6 +6,7 @@ import { newQueryClient, queryKeys } from '@/lib/queries'
 import { CleanupList } from './CleanupList'
 import { QuestionList } from './QuestionList'
 import { Summary } from './Summary'
+import { roleClass } from './role'
 import { ReturnedList } from './ReturnedList'
 import { ScheduledFailures } from './ScheduledFailures'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from './RunBlocks'
@@ -50,6 +51,8 @@ describe('QuestionList', () => {
     expect(region.id).toBe('questions')
     // The pill reads "2 items" to a screen reader, not a bare number.
     expect(within(region).getByText('2').textContent).toBe('2 items')
+    // A count is not a call: neutral, like the icon tile.
+    expect(within(region).getByText('2').className).toContain(roleClass('neutral'))
     expect(screen.getByText('o/b#9')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'First' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=7')
     expect(screen.getByRole('link', { name: 'o/a#7' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=7')
@@ -73,6 +76,10 @@ describe('QuestionList', () => {
     const second = screen.getByText('how?').closest('li') as HTMLElement
     expect(within(first).getByText('do')).toBeTruthy()
     expect(within(second).getByText('decide')).toBeTruthy()
+    for (const label of [within(first).getByText('do'), within(second).getByText('decide')]) {
+      expect(label.className).toContain('bg-act-container')
+      expect(label.className).toContain('text-on-act-container')
+    }
   })
 
   it('renders question text as text, never as markup', async () => {
@@ -287,7 +294,7 @@ describe('RunningBlock', () => {
     expect(segmentKinds(within(region).getByLabelText('task 3 of 7 · build'))).toEqual([
       'done', 'done', 'build', 'pending', 'pending', 'pending', 'pending',
     ])
-    expect(within(region).getByText('working')).toBeTruthy()
+    expect(within(region).getByText('working').className).toContain(roleClass('neutral'))
     expect(within(region).getByText('2 h 5 min')).toBeTruthy()
     expect(within(region).getByText('2 h 5 min').closest('[title]')?.getAttribute('title')).toMatch(/^running since \d\d:\d\d$/)
   })
@@ -321,12 +328,24 @@ describe('RunningBlock', () => {
     expect(done.closest('[title]')?.getAttribute('title')).toBe(
       'Claude finished its turn; the next tick decides: handoff, done, question or returned',
     )
-    expect(within(region).getByText('not measured')).toBeTruthy()
+    expect(done.className).toContain(roleClass('done'))
+    expect(within(region).getByText('not measured').className).toContain(roleClass('neutral'))
+  })
+
+  it('draws progress as one meter: done-mark, on-surface-variant, track', async () => {
+    const region = await renderRunning()
+    const meter = within(region).getByLabelText('task 3 of 7 · build')
+    const cls = (s: string) => meter.querySelector(`[data-segment="${s}"]`)?.className ?? ''
+    expect(cls('done')).toContain('bg-done-mark')
+    expect(cls('build')).toContain('bg-on-surface-variant')
+    expect(cls('pending')).toContain('bg-surface-container-high')
+    expect(meter.getAttribute('title')).toBe('task 3 of 7 · build')
+    expect(meter.innerHTML).not.toMatch(/lh-|#[0-9a-f]{3,6}/i)
   })
 
   it('shows the waiting stand', async () => {
     const region = await renderRunning(body({ runs: [{ ...run, stand: 'waiting' }] }))
-    expect(within(region).getByText('waiting')).toBeTruthy()
+    expect(within(region).getByText('waiting').className).toContain(roleClass('wait'))
     expect(within(region).queryByText('working')).toBeNull()
   })
 
@@ -435,7 +454,7 @@ describe('Queue and Night', () => {
     expect(await within(queue).findAllByRole('listitem')).toHaveLength(2)
     expect(within(night).getAllByRole('listitem')).toHaveLength(1)
     expect(within(queue).getByText('slots: 4 of 4 in use')).toBeTruthy()
-    expect(within(queue).getByText('night window')).toBeTruthy()
+    expect(within(queue).getByText('night window').className).toContain(roleClass('wait'))
     expect(within(queue).getByText('Ready to start, held by a brake. The next tick with room starts it.')).toBeTruthy()
     expect(within(night).getByText('Deferred 4')).toBeTruthy()
     expect(within(night).getByText('Handed off for the night window. Starts from 21:00.')).toBeTruthy()
@@ -489,6 +508,8 @@ describe('Summary', () => {
       expect(link.getAttribute('href')).toBe(href)
       expect(link.getAttribute('target')).toBeNull()
       await waitFor(() => expect(link.textContent).toBe(`${count}${label}`))
+      // Every tile is a count, so every tile is neutral, Questions included.
+      expect(link.querySelector('span')?.className).toContain(roleClass('neutral'))
       expect(link.getAttribute('aria-label')).toBe(`${label}: ${count}`)
     }
   })

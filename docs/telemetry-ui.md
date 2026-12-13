@@ -6,7 +6,9 @@ vaak moest werk na de merge hersteld worden. Het tabblad leest alleen de databas
 readonly-verbinding; het leest geen forge en schrijft niets. De UI-teksten zijn Engels, zoals de
 rest van de UI.
 
-![Het tabblad Telemetry](images/ui-telemetry.png)
+![Het tabblad Telemetry](images/ui-telemetry-light.png)
+
+In het donkere thema ziet het tabblad er zo uit: [ui-telemetry-dark.png](images/ui-telemetry-dark.png).
 
 ## De vier delen
 

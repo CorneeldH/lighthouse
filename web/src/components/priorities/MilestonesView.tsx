@@ -46,7 +46,7 @@ interface Moves {
 }
 
 const MOVE_BTN =
-  'flex size-5 items-center justify-center rounded border border-border text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40'
+  'flex size-6 pointer-coarse:size-11 items-center justify-center rounded border border-border text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40'
 
 function MoveButtons({ moves, title }: { moves: Moves; title: string }): JSX.Element {
   return (
@@ -120,7 +120,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                 data-testid="place"
                 aria-hidden
                 title="place in the repo"
-                className="ml-1.5 align-super text-[10px] font-semibold text-muted-foreground"
+                className="ml-1.5 align-super text-2xs font-semibold text-muted-foreground"
               >
                 {moves.place}
               </small>
@@ -154,7 +154,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                   .slice(MAX_OUTSIDE - 1)
                   .map((n) => `${n.number} ${n.title}`)
                   .join('\n')}
-                className="flex h-[18px] min-w-[26px] items-center justify-center rounded border-[1.5px] border-lh-grey px-0.5 text-[9.5px] font-bold text-lh-grey"
+                className="flex h-[18px] min-w-[26px] items-center justify-center rounded border-2 border-outline px-0.5 text-2xs font-bold text-on-surface-variant"
               >
                 +{row.outside.length - (MAX_OUTSIDE - 1)}
               </span>
@@ -165,7 +165,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
             data-testid="bar"
             data-shaping={row.shaping ? 'true' : 'false'}
             className={`relative flex h-[18px] flex-1 gap-0.5 ${
-              row.shaping ? 'rounded-sm outline-[1.5px] outline-dashed outline-offset-2 outline-lh-grey' : ''
+              row.shaping ? 'rounded-sm outline-[1.5px] outline-dashed outline-offset-2 outline-outline' : ''
             }`}
           >
             {own.length === 0 ? (
@@ -200,10 +200,10 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
         )}
       </div>
       <div className="text-right">
-        <b className={`text-[22px] font-bold ${row.shaping ? 'text-muted-foreground' : ''}`}>
+        <b className={`text-stat font-bold ${row.shaping ? 'text-muted-foreground' : ''}`}>
           {Math.round(row.percent * 100)}%
         </b>
-        <small className="block text-[11.5px] text-muted-foreground">
+        <small className="block text-xs text-muted-foreground">
           {row.shaping ? 'provisional' : `${row.open} to do`}
         </small>
       </div>

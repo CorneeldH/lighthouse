@@ -15,8 +15,8 @@ describe('Block chip', () => {
     render(<Block state={state} color="#2f5bd8" title="t" label={1234} />)
     const chip = screen.getByText('1234')
     expect(chip.textContent).toBe('1234')
-    expect(chip.className).toContain('bg-[var(--lh-chip-bg)]')
-    expect(chip.className).toContain('text-[var(--lh-chip-fg)]')
+    expect(chip.className).toContain('bg-surface-raised')
+    expect(chip.className).toContain('text-on-surface')
     expect(chip.className).not.toContain('bg-background/70')
   })
 })
@@ -49,7 +49,7 @@ describe('Block shapes', () => {
 
   it('draws needs_action as stripes with an inset 2px foreground shadow', () => {
     render(<Block state="needs_action" color="#2f5bd8" title="t" />)
-    expect(block().className).toContain('lh-stripe')
+    expect(block().className).toContain('stripe')
     expect(block().style.boxShadow).toBe('inset 0 0 0 2px var(--foreground)')
     expect(block().style.getPropertyValue('--ms-color')).toBe('#2f5bd8')
   })

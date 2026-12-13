@@ -23,7 +23,6 @@ export function CleanupList(): JSX.Element {
       id="cleanup"
       title="Workspaces to clean up"
       icon={Trash2}
-      tone="green"
       count={data?.length}
       error={error}
       errorText={cleanupErrorText}

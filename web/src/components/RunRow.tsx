@@ -3,6 +3,7 @@ import { type JSX, useId } from 'react'
 import type { RunView } from '@/api/lighthouse'
 import { formatClock, formatDuration } from '@/lib/format'
 import { useNow } from '@/lib/now'
+import { roleClass } from './role'
 import { RunSubject } from './RunSubject'
 import { WorkspaceLink } from './WorkspaceLink'
 
@@ -15,28 +16,28 @@ function StandBadge({ stand }: { stand: string }): JSX.Element {
   switch (stand) {
     case 'working':
       return (
-        <span className={`${badge} bg-lh-yellow text-[#14213d]`}>
+        <span className={`${badge} ${roleClass('neutral')}`}>
           <Activity aria-hidden className="size-3" />
           working
         </span>
       )
     case 'done':
       return (
-        <span className={`${badge} bg-lh-green text-white dark:text-[#0b1020]`} title={DONE_TITLE}>
+        <span className={`${badge} ${roleClass('done')}`} title={DONE_TITLE}>
           <Check aria-hidden className="size-3" />
           done · next tick decides
         </span>
       )
     case 'waiting':
       return (
-        <span className={`${badge} bg-lh-orange text-[#14213d] dark:text-[#0b1020]`}>
+        <span className={`${badge} ${roleClass('wait')}`}>
           <Pause aria-hidden className="size-3" />
           waiting
         </span>
       )
     default:
       return (
-        <span className={`${badge} bg-lh-grey text-white dark:text-[#0b1020]`}>
+        <span className={`${badge} ${roleClass('neutral')}`}>
           <Minus aria-hidden className="size-3" />
           not measured
         </span>
@@ -46,12 +47,14 @@ function StandBadge({ stand }: { stand: string }): JSX.Element {
 
 type Segment = 'done' | 'build' | 'review' | 'final' | 'pending'
 
+// One meter, no meaning per step: finished = done-mark, the current step = on-surface-variant,
+// still to do = the track. The step name is in the title of the meter (UI-04).
 const segmentClass: Record<Segment, string> = {
-  done: 'bg-lh-blue',
-  build: 'bg-lh-yellow bg-[repeating-linear-gradient(135deg,transparent_0_3px,rgb(20_33_61/0.35)_3px_5px)]',
-  review: 'bg-lh-purple',
-  final: 'bg-lh-green',
-  pending: 'bg-border',
+  done: 'bg-done-mark',
+  build: 'bg-on-surface-variant',
+  review: 'bg-on-surface-variant',
+  final: 'bg-on-surface-variant',
+  pending: 'bg-surface-container-high',
 }
 
 function segments(run: RunView, finalReview: boolean): Segment[] {
@@ -89,7 +92,11 @@ export function RunRow({ run, workspaceUrl }: { run: RunView; workspaceUrl: stri
   return (
     <li className="relative space-y-1">
       <p>
-        <RunSubject repo={run.repo} issue={run.issue} schedule={run.schedule} /> {run.title !== '' && <span>{run.title}</span>}
+        <RunSubject repo={run.repo} issue={run.issue} schedule={run.schedule} /> {run.title !== '' && (
+          <span title={run.title} className="inline-block max-w-full truncate align-bottom">
+            {run.title}
+          </span>
+        )}
       </p>
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <StandBadge stand={run.stand} />
@@ -101,13 +108,13 @@ export function RunRow({ run, workspaceUrl }: { run: RunView; workspaceUrl: stri
         {run.pr_at && <span>PR open since {formatClock(run.pr_at)}</span>}
         <WorkspaceLink id={run.workspace_id} forgeUrl={workspaceUrl} />
         <span className="group inline-flex">
-          <button type="button" aria-label="Run details" aria-describedby={tipId} className="rounded-full">
+          <button type="button" aria-label="Run details" aria-describedby={tipId} className="inline-flex size-6 items-center justify-center rounded-full pointer-coarse:size-11">
             <Info aria-hidden className="size-4" />
           </button>
           <span
             id={tipId}
             role="tooltip"
-            className="invisible absolute left-0 top-full z-10 mt-1 w-max max-w-[min(20rem,100%)] space-y-0.5 rounded-md border bg-card p-2 text-xs shadow-md group-hover:visible group-focus-within:visible"
+            className="invisible absolute left-0 top-full z-10 mt-1 w-max max-w-[min(20rem,100%)] space-y-0.5 rounded-md border bg-surface-container-high p-2 text-xs group-hover:visible group-focus-within:visible"
           >
             <span className="block">
               command <code>{run.command}</code>
