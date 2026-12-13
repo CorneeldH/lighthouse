@@ -34,7 +34,8 @@ func investigatedBody(label, session string) string {
 // read from the wrong field, or passed on unchecked, turns a case red.
 func TestInvestigateSettleInvestigatedLabel(t *testing.T) {
 	for _, c := range []struct{ field, want string }{
-		{"needs_mind", "needs_mind"}, {"needs_hands", "needs_hands"}, {"blocked_issue", "needs_hands"}, {"", "needs_hands"},
+		{"needs_mind", "needs_mind"}, {"needs_hands", "needs_hands"}, {"needs_session", "needs_mind"}, {"needs_action", "needs_hands"},
+		{"blocked_issue", "needs_hands"}, {"", "needs_hands"},
 	} {
 		in := loadInput(t, "investigate-settle-investigated")
 		item7(&in).Comments[3].Body = investigatedBody(c.field, investigationSession)

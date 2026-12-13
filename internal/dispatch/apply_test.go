@@ -550,7 +550,7 @@ func TestApplyOwnWorkReturns(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("posted %q, want one question", bodies)
 	}
-	for _, want := range []string{"🤖 Vraag", "\nneed: hands\n", "\nreason: reason_own_work\n", "\nrestart: handoff:55\n", reason,
+	for _, want := range []string{"🤖 Vraag", "\nneed: do\n", "\nreason: reason_own_work\n", "\nrestart: handoff:55\n", reason,
 		"- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug"} {
 		if !strings.Contains(bodies[0], want) {
 			t.Errorf("body lacks %q:\n%s", want, bodies[0])
@@ -601,7 +601,7 @@ func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("posted %q, want one question", bodies)
 	}
-	for _, want := range []string{"🤖 Vraag · #7 Bouw de keten", "\nneed: hands\n", "\nreason: reason_permission\n",
+	for _, want := range []string{"🤖 Vraag · #7 Bouw de keten", "\nneed: do\n", "\nreason: reason_permission\n",
 		"wacht op permissie: `Bash` `/home/u/x`", "- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug",
 		"Zet de permissie hierboven als allow-regel in de settings van de repo. Is dat gedaan?",
 		"<sub>session " + oldSession + "</sub>"} {
@@ -613,7 +613,7 @@ func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
 		t.Errorf("a question with a session has no restart field:\n%s", bodies[0])
 	}
 	if f, ok := protocol.ParseQuestion(bodies[0]); !ok || len(f.Questions) != 1 || len(f.Questions[0].Options) != 2 ||
-		!f.Questions[0].Options[0].Recommended || f.Reason != "reason_permission" || protocol.NeedOf(f) != protocol.NeedHands {
+		!f.Questions[0].Options[0].Recommended || f.Reason != "reason_permission" || protocol.NeedOf(f) != protocol.NeedDo {
 		t.Errorf("ParseQuestion = %+v ok %v, want one question, two options, a recommended, hands, reason", f, ok)
 	}
 	wantNoLabel(t, h.poster(applyRepo))
@@ -680,7 +680,7 @@ func TestApplyHandsQuestionRestartKey(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("posted %q, want one question", bodies)
 	}
-	for _, want := range []string{"🤖 Question", "\nneed: hands\n", "\nreason: reason_skill_missing\n", "\nrestart: handoff:63\n",
+	for _, want := range []string{"🤖 Question", "\nneed: do\n", "\nreason: reason_skill_missing\n", "\nrestart: handoff:63\n",
 		"- **a)** done *(recommended)*", "- **b)** give back"} {
 		if !strings.Contains(bodies[0], want) {
 			t.Errorf("body lacks %q:\n%s", want, bodies[0])
@@ -694,7 +694,7 @@ func TestApplyHandsQuestionRestartKey(t *testing.T) {
 
 // restart is a trigger key, never a command: a value that is not one posts nothing.
 func TestApplyHandsQuestionRestartIsNeverACommand(t *testing.T) {
-	for _, restart := range []string{"/lighthouse-fix-pr 12", "handoff:63 rm -rf /", "push-workflows", "handoff:63\nneed: mind"} {
+	for _, restart := range []string{"/lighthouse-fix-pr 12", "handoff:63 rm -rf /", "push-workflows", "handoff:63\nneed: decide"} {
 		t.Run(restart, func(t *testing.T) {
 			h := newHarness(t)
 			a := Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, Reason: "reason_skill_missing",

@@ -119,7 +119,7 @@ func TestBuildLabelKeyOpenQuestionAndClosed(t *testing.T) {
 		Milestones: []forge.MilestoneCount{{Milestone: forge.Milestone{Number: 7, Title: "M"}, Done: 1,
 			Closed: []forge.ClosedIssue{{Number: 9, Title: "nine", URL: "u9"}}}},
 	}}
-	ov := overview.Overview{Questions: []overview.Question{{Repo: "o/a", Number: 5, Need: "hands"}, {Repo: "o/other", Number: 1, Need: "mind"}}}
+	ov := overview.Overview{Questions: []overview.Question{{Repo: "o/a", Number: 5, Need: "do"}, {Repo: "o/other", Number: 1, Need: "decide"}}}
 
 	got, err := Build(context.Background(), []Source{{Slug: "o/a", Src: src, Labels: labels}}, ov)
 	if err != nil {
@@ -140,8 +140,8 @@ func TestBuildLabelKeyOpenQuestionAndClosed(t *testing.T) {
 	if want := []bool{false, false, false, false, true}; !reflect.DeepEqual(questions, want) {
 		t.Errorf("open questions = %v, want %v (only o/a#5; o/other#1 is another repo)", questions, want)
 	}
-	if want := []string{"", "", "", "", "hands"}; !reflect.DeepEqual(needs, want) {
-		t.Errorf("question needs = %q, want %q (only o/a#5 asks, for hands)", needs, want)
+	if want := []string{"", "", "", "", "do"}; !reflect.DeepEqual(needs, want) {
+		t.Errorf("question needs = %q, want %q (only o/a#5 asks, for do)", needs, want)
 	}
 	if want := []ClosedIssue{{Number: 9, Title: "nine", URL: "u9"}}; !reflect.DeepEqual(got[0].Milestones[0].Closed, want) {
 		t.Errorf("Closed = %+v, want %+v", got[0].Milestones[0].Closed, want)

@@ -49,7 +49,7 @@ type Issue struct {
 	Labels    []string      `json:"labels"`
 	// OpenQuestion is true when the overview holds a question for this issue.
 	OpenQuestion bool `json:"open_question"`
-	// QuestionNeed is the kind of that question, "mind" or "hands"; "" without a question.
+	// QuestionNeed is the kind of that question, "decide" or "do"; "" without a question.
 	QuestionNeed string `json:"question_need"`
 	// PrioWeight is the priority weight of the issue (rule of #445), see package prioweight.
 	PrioWeight int `json:"prio_weight"`

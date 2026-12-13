@@ -92,7 +92,7 @@ func TestDecideHandsQuestionStandsForPushRow(t *testing.T) {
 	in.Repos[0].WorkflowPush = false
 	item7(&in).Comments = append(item7(&in).Comments, Comment{
 		ID: 80, Author: "lh-bot", CreatedAt: "2026-10-31T11:06:00Z",
-		Body: "🤖 Vraag · #7 t ([link](u)) · fase ?\nneed: hands\nreason: reason_pusher_off\nrestart: push:63\n\n" +
+		Body: "🤖 Vraag · #7 t ([link](u)) · fase ?\nneed: do\nreason: reason_pusher_off\nrestart: push:63\n\n" +
 			"**Waar het staat:** w\n**Wat er speelt:** x\n**Vraag:** v\n- **a)** gedaan\n- **b)** geef terug\n\n**Max 1 comment als reactie.**",
 	})
 	for _, a := range Decide(in) {

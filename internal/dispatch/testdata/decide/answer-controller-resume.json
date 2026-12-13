@@ -33,7 +33,7 @@
                 {
                   "id": 63,
                   "author": "lh-bot",
-                  "body": "🤖 Vraag\nneed: hands\nreason: reason_permission\n\n**Vraag 1.** Gedaan?\n\n- a: gedaan\n- b: geef terug\n\n<sub>session 11111111-2222-4333-8444-555555555555 · issue #7</sub>",
+                  "body": "🤖 Vraag\nneed: do\nreason: reason_permission\n\n**Vraag 1.** Gedaan?\n\n- a: gedaan\n- b: geef terug\n\n<sub>session 11111111-2222-4333-8444-555555555555 · issue #7</sub>",
                   "created_at": "2026-10-31T11:00:00Z",
                   "url": "https://github.com/o/r/issues/7#issuecomment-63",
                   "rocket": false
@@ -116,7 +116,7 @@
       "mode": "resume",
       "session_id": "11111111-2222-4333-8444-555555555555",
       "command": "/lighthouse-start-issue 7",
-      "prompt": "Your question stands on the issue like this; the controller added the option letters:\n\n🤖 Vraag\nneed: hands\nreason: reason_permission\n\n**Vraag 1.** Gedaan?\n\n- a: gedaan\n- b: geef terug\n\nThe user's answer:\n\ngedaan, secret staat",
+      "prompt": "Your question stands on the issue like this; the controller added the option letters:\n\n🤖 Vraag\nneed: do\nreason: reason_permission\n\n**Vraag 1.** Gedaan?\n\n- a: gedaan\n- b: geef terug\n\nThe user's answer:\n\ngedaan, secret staat",
       "branch": "issue-7-bouw-de-keten",
       "comment_id": 65,
       "language": "nl",

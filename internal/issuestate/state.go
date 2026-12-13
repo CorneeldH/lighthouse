@@ -40,7 +40,7 @@ type Input struct {
 	Run          string   // "open", "parked" or "" (dispatch.RunView.State)
 	Blockers     []forge.Blocker
 	OpenQuestion bool // protocol.Classify(...).State == protocol.StateQuestion
-	// QuestionNeed is the kind of the open question, protocol.NeedMind or protocol.NeedHands;
+	// QuestionNeed is the kind of the open question, protocol.NeedDecide or protocol.NeedDo;
 	// "" without an open question. Of does not read it.
 	QuestionNeed string
 }
@@ -63,7 +63,7 @@ type Result struct {
 //
 // A blockade is a blocked_issue or blocked_external label or an open blocker. Blocked is true
 // for a blockade, except on a closed issue. A blockade does not change the state of needs_mind,
-// of an open hands question, of a run or of Controller; it only keeps the needs_hands label and
+// of an open question, of a run or of Controller; it only keeps the needs_hands label and
 // In progress without a run from showing.
 func Of(in Input, l repoconfig.Labels) Result {
 	has := func(names ...string) bool {

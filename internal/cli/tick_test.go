@@ -869,8 +869,8 @@ func TestTickJudgesInstalledSkills(t *testing.T) {
 			if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.want+"\n") && !strings.HasPrefix(posted[1], "🤖 "+tc.want+" · ") {
 				t.Errorf("comments on #7 = %q, want the handoff and then a %s", posted, tc.want)
 			}
-			if tc.want == "Question" && (!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")) {
-				t.Errorf("question = %q, want need: hands and restart: handoff:30", posted[1])
+			if tc.want == "Question" && (!strings.Contains(posted[1], "\nneed: do\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")) {
+				t.Errorf("question = %q, want need: do and restart: handoff:30", posted[1])
 			}
 		})
 	}
@@ -2149,7 +2149,7 @@ func assertPushHandoffPosted(t *testing.T, posted []string, wantPosted string) {
 		t.Errorf("comments on #7 = %q, want the handoff only", posted)
 	case wantPosted != "" && (len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+wantPosted+" · ") ||
 		!strings.Contains(posted[1], "cd /work/issue-7-issue && git push -u origin HEAD") ||
-		!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")):
+		!strings.Contains(posted[1], "\nneed: do\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")):
 		t.Errorf("comments on #7 = %q, want a hands %s with the push command and restart", posted, wantPosted)
 	}
 }

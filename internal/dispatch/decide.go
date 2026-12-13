@@ -80,7 +80,7 @@ const (
 	KindStart  Kind = "start"
 	KindResume Kind = "resume"
 	KindReturn Kind = "return"
-	// KindHandsQuestion posts a 🤖 Question with need: hands in place of a 🤖 Returned, for a reason
+	// KindHandsQuestion posts a 🤖 Question with need: do in place of a 🤖 Returned, for a reason
 	// that one human action cures (handsQuestion): the issue stays in Controller without a label. An
 	// action with RunID closes that run as a question; Stop ends its session first. SessionID is
 	// the session to resume after the answer, or "" with Restart, the trigger key of what begins
@@ -2822,7 +2822,7 @@ func (c issueCtx) issueBranch() string {
 	return branch
 }
 
-// handsQuestion is a 🤖 Question with need: hands in place of a Returned, for an issue without an
+// handsQuestion is a 🤖 Question with need: do in place of a Returned, for an issue without an
 // open run: restart is the trigger key that begins again after the human's answer.
 func (c issueCtx) handsQuestion(reason, arg, restart string) planned {
 	a := c.base

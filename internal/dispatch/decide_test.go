@@ -1999,7 +1999,7 @@ func TestDecideAnswerControllerRestartIsJudgedAgain(t *testing.T) {
 // handsAnswered appends a hands Question of the controller (no session, the given reason and
 // restart) as comment 80 and the answer as comment 81 to in.
 func handsAnswered(in *Input, reason, restart, answer string) {
-	body := "🤖 Vraag\nneed: hands\nreason: " + reason + "\nrestart: " + restart +
+	body := "🤖 Vraag\nneed: do\nreason: " + reason + "\nrestart: " + restart +
 		"\n\n**Vraag 1.** Gedaan?\n\n- a: gedaan\n- b: geef terug"
 	item7(in).Comments = append(item7(in).Comments,
 		Comment{ID: 80, Author: "lh-bot", CreatedAt: "2026-10-31T12:10:00Z", Body: body},

@@ -323,10 +323,11 @@ func (c runCtx) unchanged() bool {
 		*r.MeasureDirty == m.Dirty && *r.MeasureUnpushed == m.Unpushed && r.MeasureRemoteSHA == m.RemoteSHA
 }
 
-// investigatedLabel is the label key the label field of a 🤖 Investigated asks for: needs_mind, or
-// needs_hands for needs_hands and anything the protocol does not know (a human has to act).
+// investigatedLabel is the label key the label field of a 🤖 Investigated asks for: needs_mind for
+// needs_session and the old needs_mind (an Onderzocht on the forge keeps its meaning), else
+// needs_hands, also for anything the protocol does not know (a human has to act).
 func investigatedLabel(field string) string {
-	if field == "needs_mind" {
+	if field == "needs_session" || field == "needs_mind" {
 		return "needs_mind"
 	}
 	return "needs_hands"

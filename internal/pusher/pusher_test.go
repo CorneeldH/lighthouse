@@ -1809,8 +1809,8 @@ func TestRunPushedNotOnOriginRunsFullRoad(t *testing.T) {
 func TestPusherQuestionNeedsHands(t *testing.T) {
 	body := renderQuestion(questionInput{red: Red{StepReview, "x"}, sha: strings.Repeat("a", 40), worktree: "/w", branch: branch}, "nl")
 	h, ok := protocol.ParseHeader(body)
-	if !ok || h.Kind != protocol.KindQuestion || h.Fields["need"] != protocol.NeedHands {
-		t.Errorf("header = %+v (%v), want a Question with need: hands\n%s", h, ok, body)
+	if !ok || h.Kind != protocol.KindQuestion || h.Fields["need"] != protocol.NeedDo {
+		t.Errorf("header = %+v (%v), want a Question with need: do\n%s", h, ok, body)
 	}
 	if h.Session != "" || h.Fields["sha"] == "" {
 		t.Errorf("header = %+v, want it still sessionless with a sha", h)
