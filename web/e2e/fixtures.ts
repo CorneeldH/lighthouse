@@ -5,16 +5,28 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { test as base } from '@playwright/test'
-import { FAKE_TOKEN, startFakeGitHub, type FakeGitHub } from './fake-github.ts'
+import { FAKE_TOKEN, startFakeGitHub, type FakeGitHub, type Scenario } from './fake-github.ts'
 
 export { expect } from '@playwright/test'
+
+// Issues of the Priorities tab: milestones, a closed issue in one, blockers and a title no layout can break.
+const LONG_TITLE = 'Unbreakable'.padEnd(120, 'x')
+export const PLANNED: Extract<Scenario, { issues: unknown }> = {
+  issues: [
+    { number: 21, title: 'Build the base', comments: [], milestone: 1 },
+    { number: 22, title: LONG_TITLE, comments: [], milestone: 1, blockedBy: [21] },
+    { number: 23, title: 'Already shipped', comments: [], milestone: 1, closed: true },
+    { number: 24, title: 'No milestone yet', comments: [] },
+  ],
+  milestones: [{ number: 1, title: 'First milestone', description: '' }],
+}
 
 export interface StartOptions {
   // Give serve GH_TOKEN; without it the forge is not configured (503).
   token: boolean
   // The Claude usage cache: measured now, an hour ago (stale), or absent.
   cache: 'fresh' | 'old' | 'none'
-  // Seed lighthouse.db with one trajectory, review and recovery before serve starts.
+  // Seed lighthouse.db with the telemetry trajectory and the Controller rows (runs, queue, brake fault) before serve starts.
   telemetry?: boolean
 }
 
@@ -23,11 +35,11 @@ export interface Lighthouse {
   start(opts: StartOptions): Promise<string>
 }
 
-// The repository root, where `go run` finds the e2e fixture of the telemetry tab.
+// The repository root, where `go run` finds the e2e fixture of the Telemetry and Controller tabs.
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const SEED_TIMEOUT_MS = 120_000
 
-// seedTelemetry migrates db and writes the telemetry fixture into it (internal/telemetry/report/e2efixture).
+// seedTelemetry migrates db and writes the telemetry and Controller fixture into it (internal/telemetry/report/e2efixture).
 async function seedTelemetry(db: string): Promise<void> {
   await promisify(execFile)('go', ['run', './internal/telemetry/report/e2efixture', db], {
     cwd: REPO_ROOT,

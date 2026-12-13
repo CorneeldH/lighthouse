@@ -1,4 +1,5 @@
 import { type JSX, type MouseEvent, useMemo, useRef, useState } from 'react'
+import { EmptyState } from '@/components/EmptyState'
 import { type NodeKey, depsInView } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { COL_GAP, NODE_W, edgePath, layoutGraph, orderKey } from './layout'
@@ -70,7 +71,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
   return (
     <div data-testid="view-deps" className="space-y-4">
       {model.nodes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No open dependencies between these issues.</p>
+        <EmptyState what="No open dependencies between these issues." next="Mark an issue as blocked by another on the forge and the link appears here." />
       ) : (
         <div data-testid="graph-scroll" className="overflow-x-auto pb-2" onClick={() => setPinned(null)}>
           <div className="relative" style={{ width: model.laid.width, height: model.laid.height + 4 }}>

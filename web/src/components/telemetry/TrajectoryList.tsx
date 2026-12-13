@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import type { ListRow } from '@/api/lighthouse'
+import { EmptyState } from '@/components/EmptyState'
 import { forgeErrorText, type TelemetryFilter } from '@/lib/api'
 import { useTelemetryTrajectories } from '@/lib/queries'
 import { money } from './format'
@@ -62,7 +63,7 @@ export function TrajectoryList({ filter }: { filter: TelemetryFilter }): JSX.Ele
       </label>
       {q.error !== null && q.error !== undefined && <p role="alert">{forgeErrorText(q.error)}</p>}
       {(q.isPending || q.isPlaceholderData) && <p>Loading…</p>}
-      {q.data && list.length === 0 && <p>No trajectories</p>}
+      {q.data && list.length === 0 && <EmptyState what="No trajectories" next="Trajectories appear here once a run has been recorded; clear the filters if you set any." />}
       {list.length > 0 && (
         <table className="w-full text-sm">
           <thead>

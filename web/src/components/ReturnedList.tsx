@@ -1,6 +1,7 @@
 import { Undo2 } from 'lucide-react'
 import type { JSX } from 'react'
 import { useReturned } from '@/lib/queries'
+import { EmptyState } from './EmptyState'
 import { IssueLink } from './IssueLink'
 import { Panel } from './Panel'
 
@@ -10,7 +11,7 @@ export function ReturnedList(): JSX.Element {
     <Panel id="returned" title="Returned" icon={Undo2} tone="orange" count={data?.length}
       error={error} loading={isPending && !error}
     >
-      {data && data.length === 0 && <p>No returned issues</p>}
+      {data && data.length === 0 && <EmptyState what="No returned issues" next="An issue the controller hands back appears here with the reason." />}
       {data && data.length > 0 && (
         <ul className="space-y-4">
           {data.map((r) => (

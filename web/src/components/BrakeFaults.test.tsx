@@ -139,13 +139,13 @@ describe('BrakeFaults', () => {
     renderWithClient(<BrakeFaults />)
     fireEvent.click(await screen.findByRole('button', { name: 'Mark seen' }))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Mark seen failed: still open')
+    expect(alert.textContent).toBe('Mark seen failed: still open — try again')
   })
 
   it('shows an alert when the list is unavailable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ detail: 'db closed' }, 500)))
     renderWithClient(<BrakeFaults />)
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Brake faults unavailable: db closed')
+    expect(alert.textContent).toBe('Brake faults unavailable: db closed — reload the page to retry')
   })
 })

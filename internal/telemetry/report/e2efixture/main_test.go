@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/brakefaults"
+	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/report"
 )
@@ -54,6 +58,53 @@ func TestSeedFeedsTheTab(t *testing.T) {
 	}
 	if with.Cost.Value == nil || *with.Cost.Value != 1.25 || with.CostKind != "estimate" {
 		t.Errorf("with cost = %+v %q, want 1.25 estimate", with.Cost, with.CostKind)
+	}
+}
+
+// TestSeedFeedsTheController checks the Controller rows: a run in every stand, a parked and a queued
+// one, no night, and one open brake fault that carries the SHA.
+func TestSeedFeedsTheController(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "l.db")
+	var stderr bytes.Buffer
+	if code := run([]string{path}, &stderr); code != 0 {
+		t.Fatalf("run = %d, stderr %q", code, stderr.String())
+	}
+	ctx := context.Background()
+	s, err := store.OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatalf("OpenReadOnly: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	views, deferred, err := dispatch.LoadView(ctx, s.DB, []string{ServeRepo})
+	if err != nil {
+		t.Fatalf("LoadView: %v", err)
+	}
+	checkRuns(t, views, deferred)
+
+	faults, err := brakefaults.Visible(ctx, s.DB, 30*time.Minute, nil, time.Now())
+	if err != nil || len(faults) != 1 || !strings.Contains(faults[0].Reason, SHA) {
+		t.Errorf("faults = %+v, err %v, want one that names the SHA", faults, err)
+	}
+}
+
+// checkRuns wants one open run per stand, one parked run, one queued start and the long title.
+func checkRuns(t *testing.T, views []dispatch.RunView, deferred []dispatch.DeferredView) {
+	t.Helper()
+	stands := map[string]int{}
+	for _, v := range views {
+		stands[v.State+"/"+v.Stand]++
+	}
+	for _, key := range []string{"open/working", "open/waiting", "open/done", "open/", "parked/"} {
+		if stands[key] != 1 {
+			t.Errorf("runs %q = %d, want 1 (all: %v)", key, stands[key], stands)
+		}
+	}
+	if len(deferred) != 1 || deferred[0].Reason == "night" {
+		t.Errorf("deferred = %+v, want one queued start", deferred)
+	}
+	if !slices.ContainsFunc(views, func(v dispatch.RunView) bool { return v.Title == LongTitle }) {
+		t.Error("no run with the long title")
 	}
 }
 

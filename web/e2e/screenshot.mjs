@@ -1,20 +1,35 @@
 // Screenshot of the running UI for the README and the DoD.
-// Usage: node e2e/screenshot.mjs [url] [out] [tab]
-// tab is controller (the default) or telemetry; telemetry opens #telemetry, waits for its regions and
+// Usage: node e2e/screenshot.mjs [url] [out] [tab] [--theme light|dark]
+// tab is controller (the default), priorities or telemetry; --theme forces data-theme (default: the system's); telemetry opens #telemetry, waits for its regions and
 // keeps only the Components and Timeline regions in the picture.
 import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
-const url = process.argv[2] ?? 'http://127.0.0.1:8127'
-const out = process.argv[3] ?? '../docs/images/ui-m2.png'
-const tab = process.argv[4] ?? 'controller'
+const args = process.argv.slice(2)
+let theme = null
+const t = args.indexOf('--theme')
+if (t >= 0) {
+  theme = args[t + 1]
+  args.splice(t, 2)
+  if (theme !== 'light' && theme !== 'dark') {
+    console.error(`unknown theme ${theme}: want light or dark`)
+    process.exit(2)
+  }
+}
+const url = args[0] ?? 'http://127.0.0.1:8127'
+// A relative output path resolves against web/, never against the cwd.
+const webDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const out = resolve(webDir, args[1] ?? '../docs/images/ui-m2.png')
+const tab = args[2] ?? 'controller'
 const REGIONS = {
+  priorities: ['Priorities'],
   controller: ['Usage', 'Running runs', 'Open questions', 'Returned'],
   telemetry: ['Components', 'Timeline', 'Trajectories', 'Coverage'],
 }
-if (!(tab in REGIONS)) {
-  console.error(`unknown tab ${tab}: want controller or telemetry`)
+if (!Object.hasOwn(REGIONS, tab)) {
+  console.error(`unknown tab ${tab}: want controller, priorities or telemetry`)
   process.exit(2)
 }
 // The regions a telemetry screenshot keeps; the long trajectory list and coverage stay out.
@@ -24,6 +39,12 @@ const target = tab === 'controller' ? url : `${url.replace(/#.*$/, '')}#${tab}`
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  if (theme) {
+    await page.addInitScript((value) => {
+      try { localStorage.setItem('lighthouse.theme', value) } catch {}
+      document.documentElement.dataset.theme = value
+    }, theme)
+  }
   await page.goto(target, { timeout: 30_000 })
   for (const name of REGIONS[tab]) {
     await page.getByRole('region', { name, exact: true }).waitFor({ state: 'visible', timeout: 30_000 })

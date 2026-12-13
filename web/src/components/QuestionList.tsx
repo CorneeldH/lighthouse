@@ -2,6 +2,7 @@ import { MessageCircleQuestion } from 'lucide-react'
 import type { JSX } from 'react'
 import { useQuestions } from '@/lib/queries'
 import { ExternalLink } from './ExternalLink'
+import { EmptyState } from './EmptyState'
 import { IssueLink } from './IssueLink'
 import { Panel } from './Panel'
 
@@ -11,7 +12,7 @@ export function QuestionList(): JSX.Element {
     <Panel id="questions" title="Open questions" icon={MessageCircleQuestion} tone="purple" count={data?.length}
       error={error} loading={isPending && !error}
     >
-      {data && data.length === 0 && <p>No open questions</p>}
+      {data && data.length === 0 && <EmptyState what="No open questions" next="An agent that needs a decision asks on its issue; the question appears here with an Answer link." />}
       {data && data.length > 0 && (
         <ul className="space-y-4">
           {data.map((q) => (

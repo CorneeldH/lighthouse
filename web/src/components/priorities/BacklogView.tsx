@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { EmptyState } from '@/components/EmptyState'
 import { issueHref } from '@/lib/issueHref'
 import { MilestoneTitle } from './MilestoneTitle'
 import { withoutMilestone, type UnassignedRow } from '@/lib/priorities/derive'
@@ -61,7 +62,7 @@ export function BacklogView({ graph, repos, selected, colors }: ViewProps): JSX.
   return (
     <div data-testid="view-backlog" className="w-full">
       {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No open issues in the backlog.</p>
+        <EmptyState what="No open issues in the backlog." next="An issue without a milestone appears here; clear the repo filter if you expected one." />
       ) : (
         <ul className="flex flex-col gap-2">
           {rows.map((row) => (

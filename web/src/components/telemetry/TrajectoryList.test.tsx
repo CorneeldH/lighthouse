@@ -144,7 +144,7 @@ describe('TrajectoryDetail', () => {
   it('shows Trajectory not found on a 404 and goes back to the overview', async () => {
     window.location.hash = '#telemetry/trajectory/7'
     mount(<TrajectoryDetail id={7} />, () => json({ detail: 'nope' }, 404))
-    await screen.findByText('Trajectory not found')
+    await screen.findByText('Trajectory not found — go back to the overview and pick another')
     fireEvent.click(screen.getByRole('button', { name: 'Back to overview' }))
     expect(window.location.hash).toBe('#telemetry')
   })

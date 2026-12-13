@@ -183,12 +183,17 @@ export async function saveMilestoneRanks(repo: string, changes: RankChange[]): P
   await call(() => postMilestoneRanks({ repo, changes }))
 }
 
+// The next step of an error (UI-16): what the reader does after the cause.
+export const RELOAD = ' — reload the page to retry'
+export const SERVER_DOWN_STEP = ' — start `lighthouse serve` again, then reload the page'
+export const SERVER_DOWN = `Server unreachable${SERVER_DOWN_STEP}`
+
 export function forgeErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 503) return 'Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in host.toml'
-    return `Forge unreachable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Forge unreachable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Server unreachable'
+  return SERVER_DOWN
 }
 
 export type TelemetryFilter = {

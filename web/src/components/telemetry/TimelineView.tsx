@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import type { Week } from '@/api/lighthouse'
+import { EmptyState } from '@/components/EmptyState'
 import { forgeErrorText, type TelemetryFilter } from '@/lib/api'
 import { useTelemetryTimeline } from '@/lib/queries'
 import { money } from './format'
@@ -46,7 +47,7 @@ export function TimelineView({ filter }: { filter: TelemetryFilter }): JSX.Eleme
     <div className="space-y-2">
       {q.error !== null && q.error !== undefined && <p role="alert">{forgeErrorText(q.error)}</p>}
       {(q.isPending || q.isPlaceholderData) && <p>Loading…</p>}
-      {q.data && weeks.length === 0 && <p>No data yet</p>}
+      {q.data && weeks.length === 0 && <EmptyState what="No data yet" next="Weeks appear here after the first recorded run." />}
       {q.data && weeks.length > 0 && (
         <>
           <svg
