@@ -2324,7 +2324,7 @@ func TestTickPushedCheckFailureHoldsFingerprint(t *testing.T) {
 }
 
 // oldKey is a removed [labels] key that labels migrate rewrites.
-var oldKey = config.OldLabelKeys[len(config.OldLabelKeys)-2]
+const oldKey = "needs_mind"
 
 // oldKeyRepo is a complete repo whose lighthouse.toml still has the removed [labels] key.
 var oldKeyRepo = completeRepo + "\n[labels]\n" + oldKey + " = \"oldkey-value\"\n"

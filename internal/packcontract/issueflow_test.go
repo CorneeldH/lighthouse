@@ -171,7 +171,7 @@ func TestRouteIssueSendsAnOpenFogQuestionTo4c(t *testing.T) {
 // executes nothing and names the human's action or judgement, brings back the old meaning
 // (execute up to the hand movement, let the human judge), lets the non-negotiables call a
 // needs_* label no stop or forget the new rule, or when the four label rows leave rank order.
-func TestRouteIssueNeedsHandsAndTestingStop(t *testing.T) {
+func TestRouteIssueNeedsActionAndTestingStop(t *testing.T) {
 	for variant, body := range variants(t, routeIssue) {
 		t.Run(variant, func(t *testing.T) {
 			labels := section(t, body, "## A blocking label", "## Non-negotiable")
@@ -783,7 +783,7 @@ func TestStartIssueRemovesNeedsShapingAfterApprovedSpec(t *testing.T) {
 // Classification: fails when route-issue sends `needs_session` with a blockade anywhere but through
 // gate 4c with `— blocker #<x> open` (spec yes, plan no), loses the narrow brainstorm for an
 // existing spec or a single choice, or still calls the label table a rank order.
-func TestRouteIssueNeedsMindWithBlockadeAndNarrowSpec(t *testing.T) {
+func TestRouteIssueNeedsSessionWithBlockadeAndNarrowSpec(t *testing.T) {
 	for variant, body := range variants(t, routeIssue) {
 		t.Run(variant, func(t *testing.T) {
 			g0 := flat(section(t, body, "### Gate 0", "### Gate 1"))
@@ -814,7 +814,7 @@ func TestRouteIssueLabelMissingRepairDropsExternal(t *testing.T) {
 // Classification: fails when start-issue skips the board start only for a blocker without
 // `needs_session`, or at gate 4c swaps the issue to `labels.blocked_issue` after the approved spec
 // instead of taking only `labels.needs_session` off.
-func TestStartIssueBlockadeWithNeedsMind(t *testing.T) {
+func TestStartIssueBlockadeWithNeedsSession(t *testing.T) {
 	for variant, body := range variants(t, startIssue) {
 		t.Run(variant, func(t *testing.T) {
 			step3 := flat(section(t, body, "### 3.", "### 4."))

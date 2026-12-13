@@ -353,7 +353,7 @@ func TestWriteIssueFreeLabelsWithADocument(t *testing.T) {
 // Classification: fails when write-issue loses the gate-4 judgement (design depth at 4c means
 // `labels.needs_session`), or names `On hold` as a status again. Nothing writes `On hold` any more:
 // parking is `To do` plus `labels.blocked_issue`.
-func TestWriteIssueSkillSetsNeedsMindAtGate4c(t *testing.T) {
+func TestWriteIssueSkillSetsNeedsSessionAtGate4c(t *testing.T) {
 	for variant, body := range variants(t, writeIssue) {
 		t.Run(variant, func(t *testing.T) {
 			wantAll(t, body, "gate 4", "4c", "`labels.needs_session`")
@@ -431,7 +431,7 @@ func TestSkillsStaySilentWithoutDirectionKeys(t *testing.T) {
 // Classification: fails when write-issue 3c goes back to one rank table (a `needs_session` or
 // `needs_action` label is then dropped by a blocking one), or when 3e lets `needs_session` hold an
 // open `blocked_by` back from `labels.blocked_issue` instead of calling it *label missing*.
-func TestWriteIssueLabelAxesAndNeedsMindWithBlocker(t *testing.T) {
+func TestWriteIssueLabelAxesAndNeedsSessionWithBlocker(t *testing.T) {
 	for variant, body := range variants(t, writeIssue) {
 		t.Run(variant, func(t *testing.T) {
 			c := flat(section(t, body, "#### 3c.", "#### 3d."))
