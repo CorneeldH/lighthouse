@@ -404,6 +404,8 @@ merge van origin verwijderd, dan werkt de werkplek hem niet meer bij (#416). Elk
 dus ook een worktree die van een eerdere nacontrole bleef staan, houdt geen oude skills vast. Een
 hervatting na een antwoord loopt op dezelfde branch. De PR's van het issue blijven op de branch van
 de run vóór de nacontrole: de gather slaat een `closecheck/`-branch over (`dispatch.IssueBranches`).
+Een handoff vanuit die werkplek (`/lighthouse-write-handoff`) pusht de branch dus ook niet, en noemt
+`worktree:` de hoofdcheckout en `branch:` de standaardbranch, nooit de `closecheck/`-branch.
 
 **Een geweigerde of onzekere launch.** Weigert de werkplek de launch, dan meldt apply
 `<repo>#<n>: launch of run <id> not accepted: <reden>` op stderr, op één regel. Onder de 🤖 Gestart
