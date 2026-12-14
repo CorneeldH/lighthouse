@@ -247,8 +247,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A work file is never read from the worktree by the pusher; its intent review gets the issue
   chain and the branch commit only,
   `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
-- A record keeps a copy of the work file it reviewed,
-  `internal/review/record_test.go:TestWriteCopiesWorkFileIntoRecordDir`.
+- A record keeps a copy of the work file it reviewed, `internal/review/record_test.go:TestWriteCopiesWorkFileIntoRecordDir`.
+- `review-plan` and `review-spec` name their prompts and schemas with the path from the repo root of the harness copy (`.claude/skills/lighthouse-<name>/...`, `.agents/skills/lighthouse-<name>/...`), never bare: a session that guesses the path asks for one that does not exist (#906, #942), `internal/packs/core_test.go:TestReviewSkillsNameOwnFilesFromRepoRoot`.
 - `architecture affected` exits 1 for an untouched area, and 2 when it cannot measure,
   `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and
   `internal/architecture/affected_test.go:TestAffectedEmptyDiffExits2`.
@@ -395,9 +395,6 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
 - `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`, so
   `fix-pr` does not treat it as a conflict, `internal/forge/pr_test.go:TestMergeable`.
-- A skill names its own files (prompt, schema) with the path from the repo root of the harness copy
-  (`.claude/skills/lighthouse-<name>/...`, `.agents/skills/lighthouse-<name>/...`), never by bare
-  name: a session that guesses the path asks for one that does not exist (#906, #942).
 - gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
   endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
   empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.
