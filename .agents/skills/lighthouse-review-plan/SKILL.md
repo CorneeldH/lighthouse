@@ -39,13 +39,13 @@ here *report and stop* holds headless too.
 ## What it shares with the spec review
 
 One runner: `lighthouse review-run --kind plan` is the runner of the spec review, with the plan
-prompt (`reviewer-prompt.md`) and the plan schema (`findings.schema.json`, with a required `cat` field). The clean
+prompt (`.agents/skills/lighthouse-review-plan/reviewer-prompt.md`) and the plan schema (`.agents/skills/lighthouse-review-plan/findings.schema.json`, with a required `cat` field). The clean
 `CODEX_HOME` (`~/.codex-specreview/`), `--sandbox read-only`, exit codes 2/3/4/5 and the choice
 of level (`high`; `max` per run when a missed blocker is expensive, never `xhigh`) are in
 `lighthouse-review-spec`, *Prerequisites*. Read that when Codex stalls.
 
 From round 2 on the same runner runs with `--verify`, with the verification
-prompt (`verifier-prompt.md`) and the verification schema (`verification.schema.json`). It does
+prompt (`.agents/skills/lighthouse-review-plan/verifier-prompt.md`) and the verification schema (`.agents/skills/lighthouse-review-plan/verification.schema.json`). It does
 not search for problems again; it only verifies whether the fixes of the previous round hold
 (see *Workflow*, step 5).
 

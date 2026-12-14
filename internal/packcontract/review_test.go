@@ -267,7 +267,7 @@ func TestReviewClaudePairsAndVerifiesOnOpus(t *testing.T) {
 			body := reviewVariant(t, name, "claude")
 			wantAll(t, body, "\n#### Round 1: Codex and Opus\n", "\n## Opus dispatch\n")
 			wantAll(t, flat(body),
-				"Dispatch a `general-purpose` subagent with `model: \"opus\"` and the text between `---BEGIN PROMPT---` and `---END PROMPT---` from `reviewer-prompt.md` (round 1) or `verifier-prompt.md` (round ≥ 2),",
+				"Dispatch a `general-purpose` subagent with `model: \"opus\"` and the text between `---BEGIN PROMPT---` and `---END PROMPT---` from `.claude/skills/lighthouse-"+name+"/reviewer-prompt.md` (round 1) or `.claude/skills/lighthouse-"+name+"/verifier-prompt.md` (round ≥ 2),",
 				"Always Opus, also when Codex still has budget: Codex is spared for round 1.")
 		})
 	}

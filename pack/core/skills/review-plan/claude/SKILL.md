@@ -70,13 +70,13 @@ answer, because that prompt does not carry the suffix. Then, above the steps bel
 ## What it shares with the spec review
 
 One runner: `lighthouse review-run --kind plan` is the runner of the spec review, with the plan
-prompt (`reviewer-prompt.md`) and the plan schema (`findings.schema.json`, with a required `cat` field). The clean
+prompt (`.claude/skills/lighthouse-review-plan/reviewer-prompt.md`) and the plan schema (`.claude/skills/lighthouse-review-plan/findings.schema.json`, with a required `cat` field). The clean
 `CODEX_HOME` (`~/.codex-specreview/`), `--sandbox read-only`, exit codes 2/3/4/5 and the choice
 of level (`high`; `max` per run when a missed blocker is expensive, never `xhigh`) are in
 `lighthouse-review-spec`, *Prerequisites*. Read that when Codex stalls.
 
 From round 2 on an Opus subagent verifies, with the verification prompt
-(`verifier-prompt.md`) and the verification schema (`verification.schema.json`). It does not
+(`.claude/skills/lighthouse-review-plan/verifier-prompt.md`) and the verification schema (`.claude/skills/lighthouse-review-plan/verification.schema.json`). It does not
 search for problems again; it only verifies whether the fixes of the previous round hold (see
 *Workflow*, step 5).
 
@@ -249,7 +249,7 @@ dispatch (the same `lighthouse forge issue view` line as step 4) — otherwise t
 of the fix.
 
 Then dispatch the verifier: the subagent from *Opus dispatch* (at the bottom), with
-`verifier-prompt.md`, `PRIOR` = `<ATTEMPT>/round-<n-1>.json`, as context the spec(s) from step 4
+`.claude/skills/lighthouse-review-plan/verifier-prompt.md`, `PRIOR` = `<ATTEMPT>/round-<n-1>.json`, as context the spec(s) from step 4
 plus `<ATTEMPT>/round-<n>.fixes.diff`, and `OUT` = `<ATTEMPT>/round-<n>.json`. Always Opus, also
 when Codex still has budget: Codex is spared for round 1. No banner: this is the rule, no
 fallback.
@@ -548,12 +548,12 @@ One dispatch, three roles: the Opus side of the pair in round 1, the fallback wh
 not make round 1, and the verifier in every round ≥ 2.
 
 Dispatch a `general-purpose` subagent with `model: "opus"` and the text between
-`---BEGIN PROMPT---` and `---END PROMPT---` from `reviewer-prompt.md` (round 1) or
-`verifier-prompt.md` (round ≥ 2), the placeholders filled in by hand: `{{CONTEXT_PATHS}}` as
+`---BEGIN PROMPT---` and `---END PROMPT---` from `.claude/skills/lighthouse-review-plan/reviewer-prompt.md` (round 1) or
+`.claude/skills/lighthouse-review-plan/verifier-prompt.md` (round ≥ 2), the placeholders filled in by hand: `{{CONTEXT_PATHS}}` as
 lines `- <path>` (in round 1 the spec(s) and the `<direction context>`), and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph
 that `lighthouse review-run` builds as `prior_block`, with `PRIOR` and its `.decisions.json` sidecar filled
-in. Instruct it to write the JSON answer following `findings.schema.json` or
-`verification.schema.json` to `OUT`. Compute the
+in. Instruct it to write the JSON answer following `.claude/skills/lighthouse-review-plan/findings.schema.json` or
+`.claude/skills/lighthouse-review-plan/verification.schema.json` to `OUT`. Compute the
 `ID` column yourself, **before** sorting. In a paired round 1 you skip this table
 (step 5): `blind` makes the table.
 
@@ -586,7 +586,7 @@ jq -r '.verified // empty | "VERIFIED: " + (if length == 0 then "none" else join
   an approval.
 - **Resuming an old attempt.** A new review is a new `start`; the measurement counts only the
   newest attempt per chain.
-- **Dispatching a verification round with `reviewer-prompt.md` or without `--verify`.** That starts
+- **Dispatching a verification round with `.claude/skills/lighthouse-review-plan/reviewer-prompt.md` or without `--verify`.** That starts
   discovery again, and that is exactly the loop the verification rounds closed.
 - **Sending a verification round to Codex.** Codex is for round 1; the verification runs on
   Opus, also when the Codex budget is still ample.
