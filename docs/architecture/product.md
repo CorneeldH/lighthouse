@@ -127,8 +127,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `diff_touches`, `env_pattern`, `conclusion` and `reasons`; exit 0 also for environment and
   unknown, 1 on an error, 2 on a usage error. A rename counts old and new path; failed packages
   come only from `FAIL\t<importpath>` lines; `diff_touches` is null when the diff touches `go.mod`,
-  `go.sum` or a non-test `.go` file outside them.
-  Blind spots: `go.work`, `vendor/modules.txt`, cgo, CI configuration changes.
+  `go.sum` or a non-test `.go` file outside them. Blind spots: `go.work`, cgo, CI config.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 
