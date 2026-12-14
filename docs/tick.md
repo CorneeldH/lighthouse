@@ -294,7 +294,7 @@ slash-commando's.
   die de handoff schreef (trigger `repair`, sleutel `repair:<comment-id>`, bij de claim `answer`) met
   een prompt die de stap, de reden en de URL van de Herstel noemt. De volgorde van `next` is
   `retry, investigate, finishReturn, finishInvestigated, usageResume, parkMarkerGone, pushedByHand,
-  answer, repair, closeCheck, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
+  answer, permissionResume, repair, closeCheck, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
   twee rondes: de derde aaneengesloten Herstel geeft het issue terug met een Teruggegeven
   (`reason_pusher_red_ceiling`). De telling begint opnieuw bij een groene doorgang (een push of een
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
@@ -463,7 +463,7 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 | 14a | Klaar, geen PR, geen Handoff of Vraag, wel een `post-failed.json` van op of na `started_at` (bij een onleesbare: de wijzigingstijd van het bestand; onbekend telt) | leest de body als een 🤖 Handoff of 🤖 Vraag voor het issue van de run, hoorde de mislukte post bij dat issue (`issue` van de notitie) en is de run jonger dan `max_runtime` (of `max_runtime` is 0): `repost`, de controller post de body letterlijk en de run blijft open. Is de run `max_runtime` of ouder, of is de body leeg, een andere soort comment of van een ander issue, hoorde de mislukte post bij een ander issue, of is de notitie onleesbaar: Teruggegeven, zoals regel 14 | *post mislukt: <fout uit de notitie>*, resp. *post mislukt: notitie onleesbaar* |
 | 14 | Klaar, geen PR, geen Handoff of Vraag | Teruggegeven | geen handoff of vraag; bij een run met command `/lighthouse-close-issue` (trigger `closecheck` of `handoff`): *nacontrole: criteria open* |
 | 15 | `max_wait` > 0, run gemeten maar zonder sessie, ouder dan `max_wait` | Teruggegeven, launch vergeten | start onzeker: geen sessie gevonden |
-| 16 | `max_wait` > 0, permissie-prompt van deze run (niet van vóór `started_at`) waarna zijn draad `max_wait` lang niets deed | do-Vraag (`reason_permission`, zie *Mens nodig als Vraag*), de sessie wordt gestopt; de run sluit als `question` | wacht op permissie (met tool en pad) |
+| 16 | `max_wait` > 0, permissie-prompt van deze run (niet van vóór `started_at`) waarna zijn draad `max_wait` lang niets deed | do-Vraag (`reason_permission`, zie *Mens nodig als Vraag*), de sessie wordt gestopt; de run sluit als `question`. Een prompt voor een pad dat niet bestaat vraagt de eerste keer niemand (#942): de sessie stopt, de run sluit als `returned` zonder comment of label en bewaart de hervattingsprompt in `permission_prompt`, en de volgende tick hervat dezelfde sessie (`permissionResume`, zie *Verschillen met de spec-tabel*). Pas een tweede zo'n prompt in die hervatte run wordt de do-Vraag, met `hands_permission_missing` | wacht op permissie (met tool en pad) |
 | 17 | `max_wait` > 0, niet klaar, geen openstaande permissie-prompt, geen activiteit in `max_wait` (geteld vanaf `started_at` op zijn vroegst) | Teruggegeven, sessie stoppen | geen activiteit in max_wait |
 | 18 | Idem, maar zonder transcript: stand `waiting` en de forge-sessie `max_wait` oud, ook geteld vanaf `started_at` op zijn vroegst (zonder forge-tijd niet) | Teruggegeven, sessie stoppen | geen activiteit in max_wait (forge-stand; transcript niet meetbaar) |
 | 19 | `max_runtime` > 0, run ouder dan `max_runtime` | Teruggegeven, sessie stoppen | time-out (max_runtime) |
@@ -529,6 +529,15 @@ Verschillen met de spec-tabel, bewust:
   verder werkt houdt de hoofdthread niet in leven. De hook schrijft `at` in milliseconden, zoals het
   transcript: de `tool_use` achter de prompt valt meestal in dezelfde seconde. Zolang een prompt
   openstaat, gelden 17 en 18 niet: een wachtende sessie schrijft niets.
+- Een ontbrekend pad bij regel 16 (#942). De tick zoekt in de worktree van de run naar het pad van
+  de prompt (`FindInWorktree`: de bestanden met de langste gedeelde staart van minstens twee
+  componenten), alleen op self; een run op een node meet niets. Na `max_wait` stopt de eerste zo'n
+  prompt de sessie en sluit de run als `returned`, zonder comment of label; de hervattingsprompt
+  staat op de gesloten rij (`runs.permission_prompt`). De volgende tick hervat dezelfde sessie één
+  keer (trigger `permission`, sleutel `permission:<run-id>`, bij de claim `answer`) met de ene
+  treffer, de treffers om uit te kiezen, of het gevraagde pad met de opdracht zelf te zoeken. Een
+  tweede zo'n prompt in die hervatte run wordt de do-Vraag `reason_permission` met
+  `hands_permission_missing`. Zie [dispatcher.md](architecture/dispatcher.md).
 - Een resume hergebruikt de sessie, en daarmee haar transcript en `permission.json`. Wat van vóór
   `started_at` van de run is, telt daarom niet als prompt of als laatste activiteit. Zo ook de
   marker: een marker van vóór `started_at` hoort bij een eerdere parkering (de usage-hervatting die
@@ -609,7 +618,7 @@ zonder label; de status volgt de Vraag (`needs_action`, ook bij een blokkade). D
 
 | Reden | Waar | Wat de mens doet | Na "gedaan" |
 |---|---|---|---|
-| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten; bestond het pad niet, dan helpt een allow-regel niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
+| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten. Bestond het pad niet, dan komt deze Vraag pas bij de tweede prompt in de run die de eerste al hervatte (`hands_permission_missing`); een allow-regel helpt dan niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
 | `reason_pr_draft` | regel 12 | de PR uit draft halen | de sessie hervat |
 | `reason_own_work` | claim van de werkplek | het eigen werk pushen of opruimen | de geclaimde actie opnieuw (kan dat niet, zonder sleutel, dan de oude Teruggegeven) |
 | `reason_skill_missing` | beoordeling van een Handoff | de skill installeren in de repo-checkout van de controller | de Handoff opnieuw door `Judge` |
