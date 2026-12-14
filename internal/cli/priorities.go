@@ -109,10 +109,17 @@ func prioritiesFailure(err error, dbPath string) error {
 	}
 }
 
+// encodeJSON writes v as one JSON line, byte-equal to the endpoint: huma does not escape HTML.
+func encodeJSON(out io.Writer, v any) error {
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
+}
+
 // writePriorities prints res as JSON, or as one line per repo and one for the runs.
 func writePriorities(out io.Writer, res priorities.Result, asJSON bool) error {
 	if asJSON {
-		return json.NewEncoder(out).Encode(res)
+		return encodeJSON(out, res)
 	}
 	for _, r := range res.Repos {
 		if _, err := fmt.Fprintf(out, "%s: %d issues, %d milestones\n", r.Slug, len(r.Issues), len(r.Milestones)); err != nil {
@@ -242,14 +249,14 @@ func rankFailure(err error, repo string) error {
 	var stale *priorities.StaleError
 	var write *priorities.WriteError
 	switch {
-	case errors.Is(err, forge.ErrNotConfigured):
-		return prioritiesFailure(err, "")
 	case errors.Is(err, priorities.ErrUnknownRepo):
 		return fmt.Errorf("unknown repo %q: the repos are those of serve; check host.toml or %s", repo, rankNextStep)
 	case errors.As(err, &stale):
 		return fmt.Errorf("%w: nothing written; %s for the current ranks and try again", err, rankNextStep)
 	case errors.As(err, &write):
 		return fmt.Errorf("%w; %s for the current ranks before trying again", err, rankNextStep)
+	case errors.Is(err, forge.ErrNotConfigured):
+		return prioritiesFailure(err, "")
 	default:
 		return fmt.Errorf("%w; nothing written; check the milestone number with lighthouse priorities", err)
 	}
@@ -258,7 +265,7 @@ func rankFailure(err error, repo string) error {
 // writeRanks prints res as JSON, or as one line naming the milestones written.
 func writeRanks(out io.Writer, res priorities.RanksResult, asJSON bool) error {
 	if asJSON {
-		return json.NewEncoder(out).Encode(res)
+		return encodeJSON(out, res)
 	}
 	nums := make([]string, len(res.Written))
 	for i, n := range res.Written {

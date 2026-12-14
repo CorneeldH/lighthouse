@@ -28,7 +28,7 @@ const (
 	prioJSONFlag = "--json"
 	prioSlug     = "o/r"
 	prioRunsKey  = `"runs":[]`
-	prioTitle    = "Milestone one"
+	prioTitle    = "Milestone one & <two>"
 	prioNeedsRun = "lighthouse priorities"
 )
 
@@ -250,8 +250,12 @@ func TestSetRankMatchesEndpointErrors(t *testing.T) {
 			[]string{`unknown repo "x/y"`, rankHostToml, prioNeedsRun}, 0},
 		{"stale from", &rankFake{desc: map[int]string{3: rankStale}}, prioSlug, []string{rankArgOK},
 			[]string{"rank changed on the forge for milestones [3]", rankNothingWr, prioNeedsRun}, 0},
-		{"unknown milestone", &rankFake{desc: map[int]string{3: rankDescOne}}, prioSlug, []string{"9:1:2"},
+		{"unknown milestone", &rankFake{desc: map[int]string{3: rankDescOne}}, prioSlug, []string{rankArgOK, "9:1:2"},
 			[]string{"read milestone 9", rankNothingWr, prioNeedsRun}, 0},
+		{"stale second milestone", &rankFake{desc: map[int]string{3: rankDescOne, 4: rankStale}}, prioSlug, []string{rankArgOK, "4:1:2"},
+			[]string{"rank changed on the forge for milestones [4]", rankNothingWr, prioNeedsRun}, 0},
+		{"write error not configured", &rankFake{desc: map[int]string{3: rankDescOne, 4: rankDescTwo}, editErr: forge.ErrNotConfigured}, prioSlug,
+			[]string{rankArgOK, "4:2:1"}, []string{"written=[3]", prioNeedsRun}, 2},
 		{"forge read error", &rankFake{desc: map[int]string{3: rankDescOne}, readErr: errors.New("down")}, prioSlug, []string{rankArgOK},
 			[]string{"read milestone 3", "down", rankNothingWr, prioNeedsRun}, 0},
 		{"write error halfway", &rankFake{desc: map[int]string{3: rankDescOne, 4: rankDescTwo}, editErr: errors.New("boom")}, prioSlug,
@@ -273,6 +277,22 @@ func TestSetRankMatchesEndpointErrors(t *testing.T) {
 				t.Errorf("edits = %d, want %d", tt.fake.edits, tt.wantEdits)
 			}
 		})
+	}
+}
+
+func TestSetRankAcceptsMaxChanges(t *testing.T) {
+	args := []string{rankCmd, rankRepoFlag, prioSlug}
+	desc := map[int]string{}
+	for n := 1; n <= maxRankChanges; n++ {
+		args = append(args, fmt.Sprintf("%d:none:1", n))
+		desc[n] = "no rank"
+	}
+	f := &rankFake{desc: desc}
+	if _, errOut, code := runPriorities(prioritiesTestEnv(t, f), args...); code != 0 {
+		t.Errorf("exit %d, want 0, stderr %q", code, errOut)
+	}
+	if f.edits != maxRankChanges {
+		t.Errorf("edits = %d, want %d", f.edits, maxRankChanges)
 	}
 }
 
