@@ -233,6 +233,18 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A commit on `main` is blocked, also from a linked worktree,
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
+- `worktree-check` blocks an `Edit` or `Write` into the main checkout on the default branch
+  without the allow-main escape file, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckBlocksOnTheMainCheckoutAtStandard`
+  and `internal/hooks/worktreecheck_test.go:TestWorktreeCheckAllowMainLetsTheWriteThrough`. At
+  `light` it only warns, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckWarnsAtLight`. The
+  block applies to the main checkout of any repository the write targets, on its default branch;
+  the level comes from the session's repo. A write into a linked worktree, onto another branch or
+  outside any repo stays free, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentInALinkedWorktreeAtStandard`,
+  `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentOnAFeatureBranchAtStandard` and
+  `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentOutsideAnyRepoAtStandard`.
+  A controller run always works in a worktree and notices nothing. `bash-write-check` does not
+  carry the check, so a Bash write, or a write by a process of its own (such as the superpowers
+  companion), is not caught.
 - `--no-verify` is blocked on every branch, also when main-commit-gate is off,
   `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.
 - Every file that reads a git path imports `internal/gitpath`,

@@ -38,8 +38,8 @@ hook cannot check, it blocks with `COULD NOT CHECK`, or says so where it never b
   part of the state directory the devcontainer mounts writable.
 - `memory-gate` (`run.sh memory-gate`) — PreToolUse `Edit|Write` and `Bash`. Blocks a write into a Claude Code
   auto-memory directory by a `permissionDecision` deny with exit 0; reading stays free. Not in `blocking`.
-- `worktree-check` (`run.sh worktree-check`) — PreToolUse `Edit|Write`. Warns (never blocks) at a
-  write into the main checkout on `main`.
+- `worktree-check` (`run.sh worktree-check`) — PreToolUse `Edit|Write`. Blocks (exit 2) a write into the
+  main checkout on `main` from `standard` on, warns on `light`; escape hatch `.claude/allow-main`.
 - `md-link-check` (`run.sh md-link-check`) — PostToolUse `Edit|Write`. Blocks a markdown link that is absolute
   or points nowhere.
 - `permission-check` (`run.sh permission-check`) — Notification `permission_prompt`. Notes the prompt in

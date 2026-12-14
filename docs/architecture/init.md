@@ -162,9 +162,10 @@ uses (`lighthouse.toml`, `host.toml`).
 - A repo whose `lighthouse.toml` has no `level` behaves as `strict`, and `--upgrade` does not write
   the key by itself, `internal/initcmd/levels_test.go:TestInitRepoWithoutLevelActsAsStrict` and
   `internal/initcmd/levels_test.go:TestUpgradeWithoutLevelDoesNotWriteIt`.
-- A level never changes `permissions.allow`, and `worktree-check` never gets onto the `blocking`
-  list, `internal/initcmd/levels_test.go:TestLevelsNeverChangePermissions` and
-  `internal/initcmd/levels_test.go:TestBlockingNeverGainsWorktreeCheck`.
+- A level never changes `permissions.allow`,
+  `internal/initcmd/levels_test.go:TestLevelsNeverChangePermissions`.
+- `worktree-check` is on the `blocking` list at `standard` and `strict`, not at `light`,
+  `internal/initcmd/levels_test.go:TestBlockingHoldsWorktreeCheckFromStandard`.
 - `config.Load` checks only the shape of `level` and `[components]`; an unknown name is an error
   only in init, so a gate never fails on a name,
   `internal/config/config_test.go:TestUnknownLevelNameIsNotAnError` and
