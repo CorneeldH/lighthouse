@@ -105,6 +105,10 @@ Four things in this block are measured, not taste (the `=== roborev ===` part fo
 - **Every searching step has an `|| echo` branch.** A grep that finds nothing gives exit 1, and
   with `pipefail` "no output" then reads as "crashed".
 
+**Route on `=== red cause ===` before you go on.** If `lighthouse red-cause` returned `environment` for
+**every red check**, go to section 4 (environment) and stop: no worktree, no fix. In every other case
+(a `code` or `unknown` check, or no red-cause output) continue with section 2.
+
 ## 2. Work in the worktree of the head branch
 
 Never in the main checkout, and not in a fresh worktree from the default branch: the work belongs
@@ -166,10 +170,13 @@ PR. The JSON field `conclusion` is Dutch; read it so: `omgeving` is `environment
 and `onbekend` is `unknown`. `reasons` says why, `--check <name>` limits it to one check.
 
 - **`environment`** (red on the default branch too, the diff touches none of the failed packages,
-  and the failure matches a known environment pattern): the code is not at fault. Create an issue
-  with `lighthouse forge issue create`, or extend an open issue about the same failure with
+  and the failure matches a known environment pattern): the code is not at fault. Look for an open
+  issue first with `lighthouse forge issue search "<check name>"`. Create an issue
+  with `lighthouse forge issue create`, or extend the open one about the same failure with
   `lighthouse forge issue comment`: name the check, the failed package and the `reasons`. Do not
-  re-run the checks and push nothing. A push starts the same red round again. Report the issue and stop.
+  re-run the checks and push nothing. A push starts the same red round again. Report the issue and stop, **but only when every red check is `environment`**. With a mix
+  (one check `environment`, another `code` or `unknown`) file or extend the issue for the
+  environment checks, then continue with sections 2 and 3 for the rest.
 - **`unknown`** and **`code`**: continue as before, with sections 2 and 3. `unknown` is also the answer
   when the default branch has no run of that check (`ci.yml` does not run on a push to it):
   the tool does not guess, so judge the log yourself.

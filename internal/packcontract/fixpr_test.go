@@ -356,8 +356,24 @@ func TestFixPREnvironmentBranch(t *testing.T) {
 				"`lighthouse forge issue create`",
 				"`lighthouse forge issue comment`",
 				"Do not re-run the checks and push nothing.",
+				"Report the issue and stop, **but only when every red check is `environment`**.",
+				"With a mix (one check `environment`, another `code` or `unknown`)",
+				"then continue with sections 2 and 3 for the rest.",
+				"`lighthouse forge issue search \"<check name>\"`",
 				"**`unknown`** and **`code`**",
 				"continue as before")
+		})
+	}
+}
+
+// Classification: fails when nothing routes from the diagnosis to the environment branch before
+// the worktree step, or the route stops requiring every red check to be `environment`.
+func TestFixPRRoutesEnvironmentBeforeTheWorktree(t *testing.T) {
+	cliFlags(t, []string{"forge", "issue", "search"})
+	for variant, body := range variants(t, fixPR) {
+		t.Run(variant, func(t *testing.T) {
+			route := "returned `environment` for\n**every red check**, go to section 4 (environment) and stop"
+			wantOrder(t, body, "\n## 1. Diagnosis in one block", route, "\n## 2. Work in the worktree")
 		})
 	}
 }
