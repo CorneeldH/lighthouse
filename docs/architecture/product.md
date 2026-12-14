@@ -117,23 +117,17 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
   files; `review-spec` and `review-plan` run it.
 - **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
-  `internal/redcause` asks: is the same check red on the default branch (`red_on_main`: it fails
-  every package the PR log fails and shows the same environment pattern; a red bucket alone, a main
-  check without a log or an extra failed package gives null), does the diff touch the failed
-  packages, and does the log match a known environment pattern. `omgeving` (environment) needs
-  `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red check that the diff
-  touches and that is green on the default branch; the rest is `onbekend` (unknown), and the skill
-  continues as for code. The pattern list lives in the table of `internal/redcause`; `timed out` is
-  not in it, because Go's `panic: test timed out` is a code failure. The output is a JSON array of
+  `internal/redcause` asks: is the same check red on the default branch (`red_on_main`; null when
+  unsure), does the diff touch the failed packages, and does the log match a known environment pattern. `omgeving`
+  (environment) needs `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red
+  check the diff touches that is green on the default branch; the rest is `onbekend` (unknown), and
+  the skill continues as for code. The pattern list lives in the table of `internal/redcause`; `timed out`
+  is not in it, because Go's `panic: test timed out` is a code failure. Output: a JSON array of
   `check`, `red_on_main`, `diff_touches`, `env_pattern`, `conclusion` and `reasons`; exit 0 also for
-  environment and unknown, 1 on an error, 2 on a usage or config error. Rulings: a rename counts
-  old and new path; failed packages come only from `FAIL\t<importpath>` go test lines;
-  `diff_touches` is null (`onbekend`) when the diff touches `go.mod`, `go.sum` or a non-test `.go`
-  file outside the failed packages, or a failed package lies outside the module. `red_on_main: null` is
-  expected where `ci.yml` does not run (a push to the default branch).
-  `forge.Forge` serves it with `ChangeFiles` (every path of the diff; a failing page or GitHub's
-  3000-file cap is an error, so `diff_touches` is null) and `RefChecks` (the newest finished check
-  of a name on a ref, over the last 20 commits; `nil, nil` is none). Blind spots: `go.work`, `vendor/modules.txt`, cgo and assembly, CI configuration changes, CI-prefixed FAIL lines.
+  environment and unknown, 1 on an error, 2 on a usage or config error. A rename counts old and new
+  path; `diff_touches` is null when the diff touches `go.mod`, `go.sum` or a non-test `.go` file outside
+  the failed packages, or a failed package lies outside the module. `forge.Forge` serves it with
+  `ChangeFiles` and `RefChecks`. Blind spots: `go.work`, `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 
