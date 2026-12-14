@@ -39,7 +39,9 @@ var goDocs = map[string]bool{
 }
 
 // Directories inside docs/ that Go reads whole; a prefix, so areas-extra.md does not match.
-var goDocPrefixes = []string{"docs/developer/areas/", "docs/architecture/"}
+// docs/developer/planning/ is not read, but the architecture check (job go) refuses a file there
+// (retired map, #835): a PR that only adds one must still start that job.
+var goDocPrefixes = []string{"docs/developer/areas/", "docs/architecture/", "docs/developer/planning/"}
 
 func isGoDoc(path string) bool {
 	if goDocs[path] {

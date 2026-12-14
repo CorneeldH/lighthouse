@@ -776,7 +776,7 @@ Exit: 0 uitvoer geprint | 1 een config-, forge- of databasefout, of `no trajecto
 
 Een experiment deelt een aandeel van de trajecten in een variant in: voor één onderdeel krijgen die
 trajecten een andere keuze dan de standaard (#572, spec
-[explore/exploit](developer/planning/specs/2026-11-24-issue-388-explore-exploit-design.md)). Een mens
+explore/exploit). Een mens
 zet het aan en uit met een PR op de `lighthouse.toml` van elke meedoende repo:
 
 ```toml

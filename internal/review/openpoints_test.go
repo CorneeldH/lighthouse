@@ -3,10 +3,14 @@ package review
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/config"
 )
 
 // fixtureDir holds the cases shared with tests/pack/fixtures/plan_review_record/.
@@ -220,8 +224,8 @@ func TestPROpenPointsConfigErrors(t *testing.T) {
 	})
 }
 
-// With paths.* pointing at the work directories, documents in the old directories still count.
-func TestOpenPointsFallsBackToOldDir(t *testing.T) {
+// With paths.* pointing at the work directories, a spec in the old directory is not read.
+func TestOpenPointsIgnoresOldDir(t *testing.T) {
 	useHeadings(t, "en")
 	toml := filepath.Join(t.TempDir(), "lighthouse.toml")
 	writeFile(t, toml, "[project]\nlanguage = \"en\"\n[paths]\nspecs = \".lighthouse/work/specs\"\nplans = \".lighthouse/work/plans\"\n")
@@ -240,7 +244,25 @@ func TestOpenPointsFallsBackToOldDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "From "+oldSpecs+"s.md:") {
-		t.Errorf("PROpenPoints = %q, want the spec of the plan in the old directory", out)
+	if strings.Contains(out, oldSpecs+"s.md") {
+		t.Errorf("PROpenPoints = %q, want the spec in the old directory ignored", out)
+	}
+}
+
+// Classification: behaviour. Fails when configDirs adds a dir beyond the configured one, or stops
+// returning the default dir for a repo without paths.*.
+func TestConfigDirsOnlyTheConfiguredDir(t *testing.T) {
+	toml := filepath.Join(t.TempDir(), "lighthouse.toml")
+	t.Setenv("LIGHTHOUSE_TOML", toml)
+	writeFile(t, toml, "[project]\nlanguage = \"en\"\n")
+	def, _ := config.Default("paths.specs")
+	got, err := configDirs("paths.specs")
+	if want := []string{strings.Trim(fmt.Sprint(def), "/")}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("without paths: configDirs = %v, %v, want %v", got, err, want)
+	}
+	writeFile(t, toml, "[project]\nlanguage = \"en\"\n[paths]\nspecs = \".lighthouse/work/specs/\"\n")
+	got, err = configDirs("paths.specs")
+	if want := []string{".lighthouse/work/specs"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("configured: configDirs = %v, %v, want %v", got, err, want)
 	}
 }
