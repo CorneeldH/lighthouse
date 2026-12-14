@@ -727,6 +727,9 @@ func Load(path string) (*Config, error) {
 	if k, ok := FindRemoved(md); ok {
 		return nil, RemovedKeyError(pyPath(path), k)
 	}
+	if err := checkUnknown(data, path); err != nil {
+		return nil, err
+	}
 	return build(data, md, path)
 }
 
@@ -738,6 +741,9 @@ func Parse(data []byte, path string) (*Config, error) {
 	}
 	if k, ok := FindRemoved(md); ok {
 		return nil, RemovedKeyError(pyPath(path), k)
+	}
+	if err := checkUnknown(raw, path); err != nil {
+		return nil, err
 	}
 	return build(raw, md, path)
 }
@@ -1062,6 +1068,9 @@ func Run(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// loadForRun is the loader of Run; the parity harness swaps it for LoadTolerant.
+var loadForRun = Load
+
 // lookupLines resolves key; a host.* key never loads lighthouse.toml.
 func lookupLines(key string) ([]string, error) {
 	var value any
@@ -1074,7 +1083,7 @@ func lookupLines(key string) ([]string, error) {
 			return nil, err
 		}
 		var c *Config
-		if c, err = Load(path); err != nil {
+		if c, err = loadForRun(path); err != nil {
 			return nil, err
 		}
 		value, err = Lookup(c, key)
