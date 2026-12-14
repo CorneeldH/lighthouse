@@ -139,7 +139,7 @@ version_args = ["version"]
 [pins.codex]
 kind = "tool"
 repo = "openai/codex"
-version = "0.174.0"
+version = "0.177.4"
 tag_prefix = "rust-v"
 
 # agentsview (optioneel) heeft geen command op het PATH nodig: de versie komt van de lokale server.
