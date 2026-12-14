@@ -12,7 +12,17 @@ const (
 	maxSystemLines = 100
 	maxAreaLines   = 300
 	maxSummary     = 120
+	// maxCoreLines is the limit of the core area: core is the broad area (decision #836).
+	maxCoreLines = 400
 )
+
+// areaLimit is the line limit of the doc of one area.
+func areaLimit(name string) int {
+	if name == "core" {
+		return maxCoreLines
+	}
+	return maxAreaLines
+}
 
 // Result is what Check found.
 type Result struct {
@@ -54,7 +64,7 @@ func Check(root string, cfg Config) (Result, error) {
 	}
 	for _, d := range areas {
 		checkArea(r, d, cfg, add)
-		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), maxAreaLines)...)
+		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), areaLimit(areaName(d)))...)
 	}
 
 	notes, err := checkProse(r, system, areas, func(p string, line int, msg string) {

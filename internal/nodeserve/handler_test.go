@@ -333,3 +333,24 @@ func assertProblem(t *testing.T, err error, status int) {
 		t.Errorf("status = %d, want %d (%s)", p.Status, status, p.Detail)
 	}
 }
+
+func TestInfoCarriesTranscriptURL(t *testing.T) {
+	for _, tmpl := range []string{"http://av.node/sessions/{session}", ""} {
+		f := newFixture(t, nil, "tok\n")
+		f.h.d.TranscriptURL = tmpl
+		rec := call(f.h, nodeapi.PathInfo, "Bearer tok")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("info = %d: %s", rec.Code, rec.Body.String())
+		}
+		var info nodeapi.Info
+		if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
+			t.Fatal(err)
+		}
+		if info.TranscriptURL != tmpl {
+			t.Errorf("transcript_url = %q, want %q", info.TranscriptURL, tmpl)
+		}
+		if tmpl == "" && strings.Contains(rec.Body.String(), "transcript_url") {
+			t.Errorf("empty template is in the answer: %s", rec.Body.String())
+		}
+	}
+}

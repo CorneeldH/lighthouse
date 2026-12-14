@@ -140,3 +140,56 @@ func TestMeasureTool_childHoldingStdoutDoesNotHang(t *testing.T) {
 		t.Fatalf("no status")
 	}
 }
+
+func urlPin(version string) Pin {
+	return Pin{Name: "svc", Kind: KindTool, Version: version, VersionURL: "http://127.0.0.1:1/api/v1/version"}
+}
+
+func fakeGet(body string, err error) HTTPGetter {
+	return func(context.Context, string) (string, error) { return body, err }
+}
+
+func TestMeasureToolHTTPStatuses(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want Status
+	}{
+		{`{"version":"v0.51.0","commit":"x"}`, StatusCurrent},
+		{`{"version":"0.51.0"}`, StatusCurrent},
+		{`{"version":"v0.50.9"}`, StatusBehind},
+		{`{"version":"v0.52.0"}`, StatusAhead},
+		{"agentsview 0.51.0\n", StatusCurrent},
+	} {
+		got := MeasureToolHTTP(context.Background(), fakeGet(tc.body, nil), urlPin("0.51.0"), time.Second)
+		if got.Status != tc.want {
+			t.Errorf("%s: status = %s (%s), want %s", tc.body, got.Status, got.Detail, tc.want)
+		}
+	}
+}
+
+func TestMeasureToolHTTPUnreachableIsError(t *testing.T) {
+	got := MeasureToolHTTP(context.Background(), fakeGet("", errors.New("refused")), urlPin("0.51.0"), time.Second)
+	if got.Status != StatusError || !strings.Contains(got.Detail, "http://127.0.0.1:1/api/v1/version niet bereikbaar") {
+		t.Fatalf("got %s %q", got.Status, got.Detail)
+	}
+}
+
+func TestMeasureToolHTTPNoVersionInBody(t *testing.T) {
+	for _, body := range []string{`{"version":"dev"}`, `{}`, "hello"} {
+		got := MeasureToolHTTP(context.Background(), fakeGet(body, nil), urlPin("0.51.0"), time.Second)
+		if got.Status != StatusError || !strings.Contains(got.Detail, "geen versie gevonden in het antwoord van http://127.0.0.1:1/api/v1/version") {
+			t.Errorf("%s: got %s %q", body, got.Status, got.Detail)
+		}
+	}
+}
+
+func TestMeasureToolHTTPTimeout(t *testing.T) {
+	slow := func(ctx context.Context, _ string) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	got := MeasureToolHTTP(context.Background(), slow, urlPin("0.51.0"), 20*time.Millisecond)
+	if got.Status != StatusError || !strings.Contains(got.Detail, "niet bereikbaar") {
+		t.Fatalf("got %s %q", got.Status, got.Detail)
+	}
+}

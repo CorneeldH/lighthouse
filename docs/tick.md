@@ -576,7 +576,9 @@ elk op tekens met `…`. De andere regels blijven staan. De git-stand leest appl
 `git` in de werkplek, voor een run op een node via de `GitMeter` van zijn workplace (`GET
 workspaces/{id}/git`); een mislukte lezing geeft één logregel en `niet te lezen`, nooit een gestopte
 post. Met `[dispatch] transcript_url` staat er
-direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
+direct na `session:` een regel `transcript: <url>` (#624): voor een run op deze host uit zijn eigen
+sjabloon, voor een run op een node uit het sjabloon dat die node in `info` meldt (#792). Meldt de node
+er geen, dan staat er `transcript: geen link beschikbaar voor deze node`.
 Het commando van de laatste tool (Bash) en het pad van de permissie komen zo in een issue-comment, die
 publiek kan zijn: dat is een bekende blootstelling, en deze details redigeren niets.
 Stoppen gaat op
@@ -855,6 +857,7 @@ verdween.
   `--through` gaat het tot de laatste mislukking op dat moment en drukt `marked through <slot> (<ended_at>)`
   af. Buiten een repo is `--repo` verplicht (anders een gebruiksfout, exitcode 2). Een ongeldige `--through` geeft exitcode 1; een job zonder onbekeken mislukking een melding op
   stderr, exitcode 0 en niets geschreven.
+- `lighthouse runs [--repo <owner/name>] [--json]` en `lighthouse cleanup [--json]` tonen wat het blok *Controller* van `lighthouse serve` toont: de lopende en geparkeerde runs met de uitgestelde starts, en de achtergebleven werkplekken. `--json` geeft hetzelfde document als `/api/runs` en `/api/cleanup`.
 - Op de pagina van `lighthouse serve` staat de lijst *Failed scheduled runs* met per job een knop
   *Mark seen*. De lijst blijft leeg (en dus onzichtbaar) zolang er niets openstaat.
 
@@ -1187,6 +1190,15 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
   🤖 Onderzocht staat het issue met zijn label op To do: een mens hervat met een Handoff (een antwoord
   hervat niet: `answer()` vraagt een Vraag), een nieuw
   onderzoek komt er niet vanzelf.
+- **Afhandelen zonder label.** `lighthouse handle-return <nr> [--note <tekst>]` handelt de laatste
+  Teruggegeven van een issue af met een `🤖 Afgehandeld` (met `returned:` de URL van die Teruggegeven
+  en, met `--note`, een regel `note:`). Het commando werkt alleen als de laatste kop van het issue een
+  Teruggegeven is en de token-login vertrouwd is (`[dispatch] answer_permissions`); een Afgehandeld
+  van een onvertrouwde auteur telt niet. Label en `To do` blijven staan en de Teruggegeven wordt niet
+  aangeraakt. De lijst Returned van `lighthouse serve` toont het issue dan niet meer; `idle` wacht op een
+  vertrouwde Afgehandeld en geeft het issue niet opnieuw terug. Een nieuwe Teruggegeven vult de lijst
+  weer. Een Controller-issue zonder label met een Teruggegeven die op het onderzoek wacht
+  (`finishReturn`) blijft na `handle-return` op Controller staan en wordt niet onderzocht.
 - **Uitrol.** Na de upgrade gaan bestaande Controller-issues waarvan de laatste protocol-comment een
   eigen Teruggegeven is (geen blokkadelabel, geen open run) één keer naar To do met een label
   (`needs_action`, tenzij de redentekst anders afbeeldt). Is die Teruggegeven van de tick en zonder
@@ -1476,12 +1488,26 @@ unit_prefix = "paia-forge-"    # prefix van de systemd-unit per run; verplicht m
 
 `transcript_url` zet een regel `transcript: <url>` in een 🤖 Teruggegeven, met `{session}` vervangen
 door de sessie van de run (#624). De link staat er alleen bij een teruggave uit een run met een
-gelezen transcript op deze host, niet op een node: een agentsview op deze host indexeert alleen het
-eigen volume. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
+gelezen transcript. Voor een run op een node geldt het sjabloon van die node: zet `[dispatch]
+transcript_url` in de `host.toml` van de node, die het als `transcript_url` meldt in `GET
+/api/node/v1/info`; een agentsview indexeert alleen het eigen volume. Zonder sjabloon krijgt een
+run op een node de regel `transcript: geen link beschikbaar voor deze node`. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
 bevat en geen witruimte heeft. Elke andere waarde stopt tick met een fout die
 `dispatch.transcript_url` noemt. Let op: een oudere
 binary kent de sleutel niet en stopt elke tick op `dispatch.transcript_url: unknown key`. Zet hem
 pas nadat de nieuwe binary er staat, en haal hem weg vóórdat je een oudere binary terugzet.
+
+`lighthouse init` biedt agentsview aan als optionele integratie (#792). Het zoekt een draaiende
+agentsview (`GET /api/ping`, standaard `http://127.0.0.1:8080`, of `--agentsview-url`) en schrijft
+dan in `host.toml` een tabel `[agentsview]` (`url`, `enabled`) en
+`[dispatch] transcript_url = "<url>/sessions/{session}"`. Bij een nee komt er `enabled = false` en
+vraagt init het nooit meer; `init --upgrade` vraagt niets en meldt hooguit één regel die de twee
+regels noemt om met de hand in `host.toml` te zetten (`[agentsview] url` en `[dispatch] transcript_url`).
+`host-check` waarschuwt op stderr als agentsview aan staat maar niet bereikbaar is, zonder de
+exitcode te wijzigen. `lighthouse pins check` meet de versie via `[pins.agentsview]` met
+`version_url` (`/api/v1/version`). Voor de sleutel `[dispatch] transcript_url` die init ook schrijft
+geldt de waarschuwing hierboven over een oudere binary (#624); de tabel `[agentsview]` zelf is
+onschadelijk voor een oudere binary.
 
 `fault_alert_after` is de duur (zoals `max_runtime`) die een storingsrem dicht moet staan voordat er een
 melding komt. Geldig is een positieve duur. Ook hier geldt: een oudere binary kent de sleutel niet en

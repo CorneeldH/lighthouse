@@ -171,10 +171,10 @@ func seenError(id int64, err error) error {
 // withBrakeDB runs f on lighthouse.db at path, else the default of env, opened without the
 // single-server lock so it works next to a running serve.
 func withBrakeDB(ctx context.Context, env brakeEnv, path string, f func(*sql.DB) error) error {
-	return withScheduledDB(ctx, scheduledEnv{DBPath: func() (string, error) {
+	return withSharedDB(ctx, func() (string, error) {
 		if path != "" {
 			return path, nil
 		}
 		return env.DBPath()
-	}}, f)
+	}, f)
 }

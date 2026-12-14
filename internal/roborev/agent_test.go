@@ -159,7 +159,7 @@ func TestGatePushCodexRunCarriesAgent(t *testing.T) {
 		t.Fatalf("agent %v", a)
 	}
 	var keys []string
-	for _, k := range []string{"verdict", "range", "lines", "agent", "state", "raw"} {
+	for _, k := range []string{"verdict", "range", "lines", "agent", "review_types", "security", "state", "raw"} {
 		gateField(t, out, k)
 		keys = append(keys, k)
 	}

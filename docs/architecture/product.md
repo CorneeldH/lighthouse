@@ -5,6 +5,7 @@ packages:
   - cmd/lighthouse
   - internal/cli
   - internal/direction
+  - internal/redcause
   - internal/selfupdate
   - internal/version
   - tools/check_cla
@@ -42,6 +43,7 @@ paths:
 | [cmd/lighthouse](../../cmd/lighthouse) | Command lighthouse installs the lighthouse packages into a repository. |
 | [internal/cli](../../internal/cli) | Package cli defines the lighthouse command line. |
 | [internal/direction](../../internal/direction) | Package direction checks the shape of the direction documents of a repo: the strategy, the tenets and one area file per area label. |
+| [internal/redcause](../../internal/redcause) | Package redcause separates red CI caused by the environment from red caused by code. |
 | [internal/selfupdate](../../internal/selfupdate) | Package selfupdate replaces the running lighthouse binary with the latest GitHub release, after verifying its SHA-256 checksum. |
 | [internal/version](../../internal/version) | Package version reports the version of the lighthouse binary. |
 | [tools/check_cla](../../tools/check_cla) | Command check_cla is the CLA gate: every identity in a pull request must be covered by the signature register. |
@@ -71,7 +73,8 @@ website, installed with an agent and one guide, that updates itself. The binary'
 thin cobra command that reads flags and configuration and calls the package of its area. Releases
 are automatic, with binaries per platform and SHA-256 checksums, and come only from a commit on
 which the macOS tests were green. The area also owns `lighthouse direction check`, the shape
-check of the direction documents of a repo, and the CLA gate on contributions.
+check of the direction documents of a repo, `lighthouse direction refs <file>`, which checks the
+direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Main flows
 
@@ -82,8 +85,16 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`,
   which prints the areas a diff touches and exits 1 while one has no doc change.
+  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
+  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
   for the lighthouse repo only and keep working under their full name.
+- **Forge overview subcommands.** `internal/cli/overviewcmd.go`: `questions` and `returned`, the CLI
+  side of `GET /api/questions` and `/api/returned` ([server.md](server.md)).
+- **Telemetry read commands.** `internal/cli/telemetry_read.go` adds `telemetry components|coverage|
+  timeline|trajectories [id]` next to `telemetry collect`: each opens `lighthouse.db` fresh, calls the
+  same `report.*View` function as its `/api/telemetry/` endpoint and prints that JSON, so no running
+  `serve` is needed. `internal/cli/api_parity_test.go` maps the five operations to these commands.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
   after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
@@ -104,12 +115,33 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   visitor's platform; `docs/site/download.js` opens that block and fills the release label from
   the GitHub API.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
-  label, with headings from `.lighthouse/headings.toml` in any language variant.
+  label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs` in
+  the same package reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` (or
+  `<area>/N<n>`) and `uitgangspunt <letter>` against those documents: an unknown ID, or a lapsed
+  tenet, is a finding; a direction path that is not set skips that kind of reference with a line
+  saying so. It checks that the ID exists, not whether the work fits it: that judgement is the
+  reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
+  files; `review-spec` and `review-plan` run it.
+- **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
+  `internal/redcause` asks: is the same check red on the default branch (`red_on_main`; null when
+  unsure), does the diff touch the failed packages, and does the log match a known environment pattern. `omgeving`
+  (environment) needs `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red
+  check the diff touches that is green on the default branch; the rest is `onbekend` (unknown), and
+  the skill continues as for code. The pattern list lives in the table of `internal/redcause`; `timed out`
+  is not in it, because Go's `panic: test timed out` is a code failure. Output: a JSON array of
+  `check`, `red_on_main`, `diff_touches`, `env_pattern`, `conclusion` and `reasons`; exit 0 also for
+  environment and unknown, 1 on an error, 2 on a usage or config error. A rename counts old and new
+  path; `diff_touches` is null when the diff touches `go.mod`, `go.sum` or a non-test `.go` file outside
+  the failed packages, or a failed package lies outside the module. `forge.Forge` serves it with
+  `ChangeFiles` and `RefChecks`. Blind spots: `go.work`, `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 
 ## Invariants
 
+- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the
+  body line shows it only after a `done` review,
+  `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
 - Self-update keeps the old binary on a bad checksum and never downgrades,
   `internal/selfupdate/selfupdate_test.go:TestRunKeepsBinaryOnBadChecksum` and
   `internal/selfupdate/selfupdate_test.go:TestRunNeverDowngrades`.
@@ -196,6 +228,9 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   never whether the content is wise.
 - A PR that only edits a direction document still runs the Go checks, because those documents are
   Go domain input, `ci/domains/domains_test.go:TestClassify`.
+- `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
+  and with `--json` print the document of `/api/runs` and `/api/cleanup`,
+  `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
 
 ## Where to start reading
 
@@ -212,39 +247,30 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   the diff, or leaving the judgement to the agent: see [meta](meta.md).
 - `curl … | sh`, an `install.sh` on the site, or running anything before the checksum is
   checked: a script has to be verified before it runs, which in practice becomes `curl | sh`.
-- A bare binary download as the main install route: it arrives without exec bit and without
-  checksum check, and macOS quarantines it because it is not signed (N2). The copyable command is
-  the main route.
-- Baking the release version into the site at deploy time: more moving parts, and a missed
-  trigger leaves an old version on the page. The page links `releases/latest/download/` and reads
-  the label from the API at view time.
-- A site generator (MkDocs and the like) or any build step for the site: a new toolchain for a
-  bit of navigation.
-- Relative links from the site into the repo: they die as soon as only `docs/site/` is served.
-  Links out of the site are absolute GitHub URLs.
+- A bare binary download as the main install route: no exec bit, no checksum check, and macOS
+  quarantines it (N2). The copyable command is the main route.
+- Baking the release version into the site at deploy time: a missed trigger leaves an old version.
+  The page links `releases/latest/download/` and reads the label from the API.
+- A site generator or any build step for the site, and relative links from the site into the repo
+  (they die when only `docs/site/` is served; links out are absolute GitHub URLs).
 - On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend
   version of the repo map were rejected as unclear. The repo map is a plain tree with a switch,
   and it describes, it does not steer `init`.
 - Releasing on every merge plus a weekly cron: users got half milestones. A release is made per
-  marked milestone (`Release: ja` in its description) after a seven day soak on the dev channel,
-  and takes all of `main`, which has run on dev; a cherry-picked subset never did. A critical fix
-  ships alone as a patch through a cherry-pick PR to the release branch.
-- A release candidate that becomes a release by itself after quiet days (quiet is not good), or a
-  manual dispatch with a refusal (it can be forgotten): the merge of the release PR is the
-  maintainer's judgement.
-- Release notes written by a model in CI: it needs an API key in a public repo and gives
-  different notes per run. Notes come from changelog fragments.
+  marked milestone (`Release: ja`) after a seven day soak on dev and takes all of `main`; a
+  cherry-picked subset never ran on dev. A critical fix ships alone as a patch via a cherry-pick PR.
+- A release candidate that becomes a release by itself after quiet days, or a manual dispatch with
+  a refusal: the merge of the release PR is the maintainer's judgement.
+- Release notes written by a model in CI: an API key in a public repo, different notes per run.
 - The built UI in PRs or on `main`: parallel UI PRs would conflict on hashed file names, and
   `main`'s tracked `dist` would lag behind `web/`. Only the tag commit carries `dist`, so `@main`
   serves the placeholder.
 - Building the UI in the job that tags and pushes, or tagging by hand: npm install scripts would
-  run next to a write token, and a local build can differ from the build check. A failed `web`
-  check on a pushed tag is fixed by a new patch release, never by moving the tag.
-- A generated agent install guide: the questions and recommendations stay handwork. The guide is
-  written by hand and tests pin its facts to the source.
+  run next to a write token. A failed `web` check on a pushed tag is fixed by a new patch release,
+  never by moving the tag.
+- A generated agent install guide: it is handwork; tests pin its facts to the source.
 - `--yes` for the `init` diff in the agent guide: after the diff `init` also asks
-  `Write ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes
-  a single `y`.
+  `Write ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes a single `y`.
 - A roadmap or "near goal" section in the direction documents: that is status; the milestones in
   their ranking are the roadmap, and direction documents carry direction only. Direction is not
   put in always-loaded context (`AGENTS.md`) either: it costs tokens for no gain.

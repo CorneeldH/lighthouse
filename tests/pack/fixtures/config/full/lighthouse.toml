@@ -83,6 +83,7 @@ key_env = "K"
 env_file = ".env"
 [review]
 roborev = "local"
+security_paths = ["secrets/**"]
 [report]
 enabled = true
 sink = "file"

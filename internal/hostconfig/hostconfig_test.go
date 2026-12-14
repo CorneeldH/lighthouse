@@ -664,3 +664,75 @@ func TestLoadTelemetry(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadAgentsViewUrl(t *testing.T) {
+	got, err := LoadAgentsView(writeHost(t, "[agentsview]\nurl = \"http://127.0.0.1:8080\"\n"))
+	want := AgentsView{URL: "http://127.0.0.1:8080", Enabled: true, Decided: true}
+	if err != nil || got != want {
+		t.Errorf("LoadAgentsView = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestLoadAgentsViewDisabled(t *testing.T) {
+	got, err := LoadAgentsView(writeHost(t, "[agentsview]\nenabled = false\n"))
+	if err != nil || got.Enabled || !got.Decided {
+		t.Errorf("LoadAgentsView = %+v, %v; want Enabled=false Decided=true", got, err)
+	}
+}
+
+func TestLoadAgentsViewAbsent(t *testing.T) {
+	for name, path := range map[string]string{
+		"no path":      "",
+		"missing file": filepath.Join(t.TempDir(), "nope.toml"),
+		"no table":     writeHost(t, "[dispatch]\nslots = 2\n"),
+	} {
+		got, err := LoadAgentsView(path)
+		if err != nil || got != (AgentsView{}) {
+			t.Errorf("%s: LoadAgentsView = %+v, %v; want zero value", name, got, err)
+		}
+	}
+}
+
+func TestLoadAgentsViewRejectsBadURL(t *testing.T) {
+	for _, u := range []string{"ftp://x", "http://a b", "http://x/{session}"} {
+		_, err := LoadAgentsView(writeHost(t, "[agentsview]\nurl = \""+u+"\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "agentsview.url") {
+			t.Errorf("url %q: err = %v; want one naming agentsview.url", u, err)
+		}
+	}
+}
+
+func TestLoadAgentsViewEnabledWithoutURL(t *testing.T) {
+	_, err := LoadAgentsView(writeHost(t, "[agentsview]\nenabled = true\n"))
+	if err == nil || !strings.Contains(err.Error(), "agentsview.url") {
+		t.Errorf("err = %v; want one naming agentsview.url", err)
+	}
+}
+
+func TestLoadAgentsViewUnknownKey(t *testing.T) {
+	_, err := LoadAgentsView(writeHost(t, "[agentsview]\nbogus = 1\n"))
+	if err == nil || !strings.Contains(err.Error(), "bogus") {
+		t.Errorf("err = %v; want one naming bogus", err)
+	}
+}
+
+func TestLoadAgentsViewUrlAndDisabled(t *testing.T) {
+	got, err := LoadAgentsView(writeHost(t, "[agentsview]\nurl = \"http://h:1\"\nenabled = false\n"))
+	want := AgentsView{URL: "http://h:1", Enabled: false, Decided: true}
+	if err != nil || got != want {
+		t.Errorf("LoadAgentsView = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestLoadAgentsViewEmptyTable(t *testing.T) {
+	got, err := LoadAgentsView(writeHost(t, "[agentsview]\n"))
+	if err != nil || got != (AgentsView{Decided: true}) {
+		t.Errorf("LoadAgentsView = %+v, %v; want Decided only", got, err)
+	}
+}
+
+func TestLoadDispatchIgnoresBadAgentsView(t *testing.T) {
+	if _, err := LoadDispatch(writeHost(t, "[agentsview]\nurl = \"ftp://x\"\n")); err != nil {
+		t.Errorf("LoadDispatch failed on a bad [agentsview]: %v", err)
+	}
+}

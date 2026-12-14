@@ -570,7 +570,7 @@ func decideAndApply(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig
 		inputs[i] = g.in
 		repos[g.repo.Slug] = g.repo
 	}
-	actions := dispatch.Decide(decideInput(env, cfg, inputs, &facts.Brake))
+	actions := dispatch.Decide(decideInput(ctx, env, cfg, inputs, &facts.Brake, errOut))
 	if saveIdle(ctx, env, db, gathered, actions, errOut) {
 		failed = true
 	}
@@ -1034,10 +1034,11 @@ func (m *runProbe) transcript(ctx context.Context, r runs.OpenRun) (t *workplace
 
 // decideInput is the Input of one decide over repos, with the limits of host.toml [dispatch],
 // the node of each profile, and brake; a nil brake is no brake.
-func decideInput(env tickEnv, cfg hostconfig.Dispatch, repos []dispatch.RepoInput, brake *dispatch.Brake) dispatch.Input {
+func decideInput(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repos []dispatch.RepoInput, brake *dispatch.Brake, errOut io.Writer) dispatch.Input {
 	return dispatch.Input{Now: env.now(), Night: cfg.Night, Repos: repos, Brake: brake,
 		MaxWait: dispatch.Duration(cfg.MaxWait), MaxRuntime: dispatch.Duration(cfg.MaxRuntime),
-		ProfileNodes: profileNodes(cfg), TranscriptURL: cfg.TranscriptURL}
+		ProfileNodes: profileNodes(cfg), TranscriptURL: cfg.TranscriptURL,
+		NodeTranscriptURLs: nodeTranscriptURLs(ctx, env, errOut)}
 }
 
 // profileNodes maps each profile that names a node to that node's node_id; nil when none

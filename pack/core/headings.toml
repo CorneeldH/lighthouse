@@ -37,6 +37,10 @@ en = "Done"
 nl = "Teruggegeven"
 en = "Returned"
 
+[transcript_none]
+nl = "geen link beschikbaar voor deze node"
+en = "no link available for this node"
+
 [kind_rebased]
 nl = "Herbaseerd"
 en = "Rebased"
@@ -52,6 +56,10 @@ en = "Repair"
 [kind_investigated]
 nl = "Onderzocht"
 en = "Investigated"
+
+[kind_handled]
+nl = "Afgehandeld"
+en = "Handled"
 
 # Texts the dispatcher posts
 [reason_needs_brainstorm]

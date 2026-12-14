@@ -177,3 +177,36 @@ func returns(got []Action) []Action {
 	}
 	return out
 }
+
+const nodeSid = "11111111-2222-4333-8444-555555555555"
+
+func returnedOnNode(tmpls map[string]string, session string) Action {
+	start := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
+	cx := runCtx{in: Input{TranscriptURL: "http://hub.test/{session}", NodeTranscriptURLs: tmpls},
+		row:   runs.Row{ID: 5, SessionID: session, Node: "n1", StartedAt: start},
+		state: RunState{Transcript: &workplace.Transcript{LastText: "klaar.", LastTextAt: start.Add(time.Hour)}}}
+	return cx.returned("reason_no_handoff", "")
+}
+
+func TestReturnedNodeRunUsesNodeTemplate(t *testing.T) {
+	a := returnedOnNode(map[string]string{"n1": "http://node.test/s/{session}"}, nodeSid)
+	if a.TranscriptURL != "http://node.test/s/"+nodeSid || a.TranscriptNone {
+		t.Errorf("TranscriptURL %q, None %v", a.TranscriptURL, a.TranscriptNone)
+	}
+}
+
+func TestReturnedNodeRunWithoutTemplateIsNone(t *testing.T) {
+	for _, m := range []map[string]string{nil, {"n2": "http://node.test/{session}"}} {
+		a := returnedOnNode(m, nodeSid)
+		if a.TranscriptURL != "" || !a.TranscriptNone {
+			t.Errorf("%v: TranscriptURL %q, None %v", m, a.TranscriptURL, a.TranscriptNone)
+		}
+	}
+}
+
+func TestReturnedNodeRunRejectsUnsafeSession(t *testing.T) {
+	a := returnedOnNode(map[string]string{"n1": "http://node.test/s/{session}"}, "a/b")
+	if a.TranscriptURL != "" {
+		t.Errorf("TranscriptURL %q for an unsafe session", a.TranscriptURL)
+	}
+}
