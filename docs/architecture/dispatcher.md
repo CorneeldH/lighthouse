@@ -80,6 +80,9 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   applies the actions (`apply.go`). The brake lives in `brake.go`, fed by the usage alarm and the
   PAUSE flag (usage area) and by `internal/meminfo`. `internal/repoconfig` reads the
   `[controller]` table of each served repo.
+  Its strict reader gives an unknown key the version-aware error of `config.UnknownKeyError`: a
+  typo is rc 2 with file and key, a repo newer than the binary gets one `lighthouse self-update`
+  message (see the init area).
 - **The claim.** `internal/runs` keeps the run rows in the shared SQLite database: an open row is
   the claim, a trigger counts its attempts, and a run without run state is given back.
 - **Workplaces.** `internal/workplace` is the one contract (prepare, start, sessions, stop,
