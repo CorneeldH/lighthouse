@@ -206,6 +206,10 @@ var baseKeys = []string{
 	"project.language",
 }
 
+// derivedKeys are the baseKeys that are computed from the repo key: IsKnownKey accepts them for
+// the CLI, the file does not carry them.
+var derivedKeys = []string{"forge.owner", "forge.name"}
+
 var optionPrefixes = []string{"forge.board.status_options.", "forge.board.priority_options."}
 
 // levelKey is the top-level key that names the install level; componentPrefix opens the free-form
