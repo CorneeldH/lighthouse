@@ -367,13 +367,15 @@ func TestFixPREnvironmentBranch(t *testing.T) {
 }
 
 // Classification: fails when nothing routes from the diagnosis to the environment branch before
-// the worktree step, or the route stops requiring every red check to be `environment`.
+// the worktree step, or the route stops requiring at least one red check, all of them `environment`, and a PR that
+// is not conflicting.
 func TestFixPRRoutesEnvironmentBeforeTheWorktree(t *testing.T) {
 	cliFlags(t, []string{"forge", "issue", "search"})
 	for variant, body := range variants(t, fixPR) {
 		t.Run(variant, func(t *testing.T) {
-			route := "returned `environment` for\n**every red check**, go to section 4 (environment) and stop"
-			wantOrder(t, body, "\n## 1. Diagnosis in one block", route, "\n## 2. Work in the worktree")
+			route := "returned at least one red\ncheck, and **every red check** is `environment`, and the `merge=` field of the diagnosis line is not\n`conflicting`"
+			wantOrder(t, body, "\n## 1. Diagnosis in one block", route, "go to section 4 (environment) and stop", "\n## 2. Work in the worktree")
+			wantAll(t, body, "an empty `[]`, a conflicting PR", "a conflict still goes through sections 2 and 3")
 		})
 	}
 }

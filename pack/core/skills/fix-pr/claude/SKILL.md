@@ -105,9 +105,11 @@ Four things in this block are measured, not taste (the `=== roborev ===` part fo
 - **Every searching step has an `|| echo` branch.** A grep that finds nothing gives exit 1, and
   with `pipefail` "no output" then reads as "crashed".
 
-**Route on `=== red cause ===` before you go on.** If `lighthouse red-cause` returned `environment` for
-**every red check**, go to section 4 (environment) and stop: no worktree, no fix. In every other case
-(a `code` or `unknown` check, or no red-cause output) continue with section 2.
+**Route on `=== red cause ===` before you go on.** If `lighthouse red-cause` returned at least one red
+check, and **every red check** is `environment`, and the `merge=` field of the diagnosis line is not
+`conflicting` (any case; `unknown` is not a conflict), go to section 4 (environment) and stop: no worktree, no fix.
+In every other case (a `code` or `unknown` check, an empty `[]`, a conflicting PR, or no red-cause
+output) continue with section 2; a conflict still goes through sections 2 and 3.
 
 ## 2. Work in the worktree of the head branch
 
