@@ -261,7 +261,7 @@ re-reads it too; it does not start a build.
 
 Without `serve`, `lighthouse questions` and `lighthouse returned` print the same two lists in the
 terminal (`--json` prints the body of the endpoint). They read the forge fresh on every call: a
-build of 16–20 s, no cache, no running `serve`. They read the same repositories as `serve`
+build of 16–20 s, no overview cache and no running `serve` (the HTTP requests still revalidate against the forge). They read the same repositories as `serve`
 (`[dispatch] repos` in `host.toml`, else `--repo owner/name` or `LIGHTHOUSE_FORGE_REPO`), and
 `--forge-url` (or `LIGHTHOUSE_FORGE_URL`) points them at another GitHub API. Exit code 0 when done,
 also for an empty list; 1 when the forge is not configured or a forge call fails; 2 for wrong usage.
