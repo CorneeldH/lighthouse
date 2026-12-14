@@ -861,6 +861,21 @@
                 "internal/roborev/gate.go",
                 "pack/core/skills/write-pr"
               ]
+            },
+            {
+              "key": "review.security_paths",
+              "level": "advanced",
+              "required": "no",
+              "default": [
+                ".claude/hooks/**",
+                ".github/workflows/**",
+                "**/*auth*",
+                "**/*token*",
+                "**/*secret*",
+                "**/*credential*"
+              ],
+              "about": "Globs of sensitive paths: when the diff of a branch touches one, the local roborev review also runs a security-type review.",
+              "readers": []
             }
           ]
         },
