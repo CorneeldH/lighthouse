@@ -19,6 +19,18 @@ interface PanelProps {
   children: ReactNode
 }
 
+// A neutral count; with `announce` it is a status that reads title and count (UI-27).
+function CountPill({ title, count, announce }: { title: string; count: number; announce: boolean }): JSX.Element {
+  const items = count === 1 ? 'item' : 'items'
+  return (
+    <span role={announce ? 'status' : undefined} className={`rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-medium`} title={`${count} ${items}`}>
+      {announce && <span className="sr-only">{title}: </span>}
+      {count}
+      <span className="sr-only"> {items}</span>
+    </span>
+  )
+}
+
 export function Panel({
   id,
   title,
@@ -39,13 +51,7 @@ export function Panel({
             <Icon aria-hidden className="size-4" />
           </span>
           <CardTitle>{title}</CardTitle>
-          {count !== undefined && (
-            <span role={announceCount ? 'status' : undefined} className={`rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-medium`} title={`${count} ${count === 1 ? 'item' : 'items'}`}>
-              {announceCount && <span className="sr-only">{title}: </span>}
-              {count}
-              <span className="sr-only"> {count === 1 ? 'item' : 'items'}</span>
-            </span>
-          )}
+          {count !== undefined && <CountPill title={title} count={count} announce={announceCount} />}
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
