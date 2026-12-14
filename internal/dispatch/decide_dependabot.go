@@ -35,6 +35,13 @@ func (c issueCtx) repairMarker() (dependabotrepair.Marker, bool) {
 	return m, true
 }
 
+// waitsForRepairJob reports whether the issue is a dependabot-repair issue dependabotStart
+// claims (repairMarker): the job's Run closes it, so idle neither marks nor returns it.
+func (c issueCtx) waitsForRepairJob() bool {
+	_, ok := c.repairMarker()
+	return ok
+}
+
 // dependabotStart is the first start of a dependabot-repair issue: /lighthouse-fix-pr on the
 // head branch of the red Dependabot PR, with the key of the marker's PR and head SHA and the
 // cause PR red. It fires once, for an issue without protocol comment, open run or spent key;

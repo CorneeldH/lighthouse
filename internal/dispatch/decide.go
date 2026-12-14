@@ -1658,8 +1658,10 @@ type issueCtx struct {
 // refused launch of a trigger posts a Returned but waits for its second attempt, and an
 // investigation decides a Returned that meets §B1 before finishReturn could give it back.
 // pushedByHand comes right before answer and leaves an answered Vraag to it. repair
-// comes right after answer: a pusher's Herstel is a turn, like a Question. idle comes last: it
-// marks or gives back an issue no other rule moves.
+// comes right after answer: a pusher's Herstel is a turn, like a Question. dependabotStart comes
+// right before newIssue: a dependabot-repair issue with a readable marker starts fix-pr on the
+// Dependabot branch, not start-issue. idle comes last: it marks or gives back an issue no other
+// rule moves.
 func (c issueCtx) next() (planned, bool) {
 	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
 		c.answer, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {

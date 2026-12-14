@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -71,9 +72,11 @@ func TestDependabotStartFallsThroughOnBadMarker(t *testing.T) {
 	noRef := repairCtx(dependabotRef)
 	noRef.it.Body = `<!-- lighthouse: {"kind":"dependabot-repair","version":1,"pr":7,"sha":"abc123"} -->`
 	tests := map[string]issueCtx{
-		"no ref":         noRef,
-		"ref with ..":    repairCtx("../x"),
-		"not dependabot": repairCtx("issue-7-x"),
+		"no ref":                 noRef,
+		"ref with ..":            repairCtx("../x"),
+		"not dependabot":         repairCtx("issue-7-x"),
+		"dependabot ref with ..": repairCtx("dependabot/../x"),
+		"dependabot ref, space":  repairCtx("dependabot/a b"),
 	}
 	for name, c := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -146,24 +149,29 @@ func TestCloseCheckSkipsDependabotRepairIssue(t *testing.T) {
 	}
 }
 
-// issueFake is a forge whose Issue returns body or err, counting the calls.
+// issueFake is a forge whose Issue returns body by author (the token login when empty) or err,
+// counting the calls.
 type issueFake struct {
 	forge.Forge
-	body  string
-	err   error
-	calls int
+	body   string
+	author string
+	err    error
+	calls  int
 }
+
+const fakeTokenLogin = "lighthouse-bot"
 
 func (f *issueFake) Issue(_ context.Context, number int) (forge.Issue, error) {
 	f.calls++
-	return forge.Issue{Number: number, Body: f.body}, f.err
+	return forge.Issue{Number: number, Body: f.body, Author: cmp.Or(f.author, fakeTokenLogin)}, f.err
 }
 
 func TestPrepareItemFillsBodyOnlyWithLabel(t *testing.T) {
 	prepare := func(f *issueFake, labels ...string) (Item, error) {
 		bi := forge.BoardItem{Repo: "o/r", Issue: 7, IssueState: "OPEN", Labels: labels}
+		probe := ToDoProbe{TokenLogin: func() (string, error) { return fakeTokenLogin, nil }}
 		it, _, err := prepareItem(context.Background(), f, repoconfig.Repo{Slug: "o/r"}, bi, statusController,
-			nil, nil, nil, ToDoProbe{})
+			nil, nil, nil, probe)
 		return it, err
 	}
 	f := &issueFake{body: repairBody(dependabotRef)}
@@ -179,6 +187,12 @@ func TestPrepareItemFillsBodyOnlyWithLabel(t *testing.T) {
 	f = &issueFake{err: errors.New("boom")}
 	if _, err := prepare(f, dependabotrepair.Label); err == nil {
 		t.Error("forge error: err = nil, want it back")
+	}
+	// The job reads only issues the token login wrote (scheduled.FindDecisionIssue); the tick
+	// trusts the same ones, so an issue by another author has no Body and falls to newIssue.
+	f = &issueFake{body: repairBody(dependabotRef), author: "someone-else"}
+	if it, err := prepare(f, dependabotrepair.Label); err != nil || it.Body != "" {
+		t.Errorf("other author: Body = %q, err = %v; want no Body", it.Body, err)
 	}
 }
 
@@ -203,5 +217,26 @@ func TestDecideStartsDependabotRepair(t *testing.T) {
 	got := startsOrReturns(Decide(in))
 	if len(got) != 1 || got[0].Command != "/lighthouse-fix-pr 7" || got[0].Branch != dependabotRef {
 		t.Errorf("actions %+v, want the fix-pr start of PR 7 on %s", got, dependabotRef)
+	}
+}
+
+// A repair issue whose run ended Klaar and whose PR a human merged waits for the job's Run to
+// close it: idle neither marks it nor gives it back, also at the idle limit.
+func TestIdleWaitsForJobOnClaimedRepairIssue(t *testing.T) {
+	ctx := func(labels ...string) issueCtx {
+		c := repairCtx(dependabotRef, runs.Row{ID: 1, Issue: 7, TriggerKey: "fixpr:7:abc123", Branch: dependabotRef,
+			Command: "/lighthouse-fix-pr 7", Outcome: runs.Done})
+		c.it.Labels = labels
+		c.it.PRs = []forge.PR{{Number: 7, State: "MERGED", HeadRef: dependabotRef, MergedAt: c.now.Add(-time.Hour)}}
+		c.hs = []parsed{{Header: protocol.Header{Kind: protocol.KindDone}, Time: c.now.Add(-2 * time.Hour)}}
+		c.repo.IdleTicks = map[int]int{7: idleTickLimit - 1}
+		return c
+	}
+	if p, ok := ctx(dependabotrepair.Label).next(); ok {
+		t.Errorf("next = %+v, want nothing: the job closes the issue", p.Action)
+	}
+	// Without the marker's claim the safety net still gives the issue back.
+	if p, ok := ctx("bug").next(); !ok || p.Kind != KindReturn {
+		t.Errorf("next without label = %+v, %v; want the reason_no_rule return", p.Action, ok)
 	}
 }
