@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"unicode"
 
@@ -78,11 +79,7 @@ func upgradeNote(o Options) {
 // existing file has a shape the merge does not understand, it prints one note and reports false.
 func mergedOrNote(o Options, content []byte, url string) ([]byte, bool) {
 	merged := mergeAgentsView(content, url)
-	var probe map[string]any
-	_, err := toml.Decode(string(merged), &probe)
-	if err == nil && hasTopLevelDispatch(content) {
-		err = errors.New("dispatch.* keys at the top level")
-	}
+	err := checkMerge(content, merged)
 	if err != nil {
 		_, _ = fmt.Fprintf(o.Err, "note: %s is niet veilig aan te vullen (%v); er is niets gewijzigd\n", hostLabel(o.HostTOML), err)
 		return nil, false
@@ -99,10 +96,12 @@ func undecidedHost(o Options) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	if a, err := hostconfig.LoadAgentsView(o.HostTOML); a.Decided || err != nil {
+	a, err := hostconfig.LoadAgentsView(o.HostTOML)
+	if err != nil {
+		_, _ = fmt.Fprintf(o.Err, "note: [agentsview] in %s wordt genegeerd en niets is voorgesteld: %v\n", hostLabel(o.HostTOML), err)
 		return nil, false
 	}
-	return content, true
+	return content, !a.Decided
 }
 
 func reachable(o Options, url string) bool {
@@ -221,6 +220,51 @@ func keyName(line string) string {
 		return ""
 	}
 	return strings.TrimSpace(key)
+}
+
+// checkMerge requires merged to be valid TOML that keeps every key and value of content and adds
+// only the keys of the integration.
+func checkMerge(content, merged []byte) error {
+	var before, after map[string]any
+	if _, err := toml.Decode(string(content), &before); err != nil {
+		return err
+	}
+	if _, err := toml.Decode(string(merged), &after); err != nil {
+		return err
+	}
+	if hasTopLevelDispatch(content) {
+		return errors.New("dispatch.* keys at the top level")
+	}
+	old, now := map[string]any{}, map[string]any{}
+	flatten("", before, old)
+	flatten("", after, now)
+	return sameApartFromNew(old, now)
+}
+
+func flatten(prefix string, m map[string]any, out map[string]any) {
+	for k, v := range m {
+		if sub, ok := v.(map[string]any); ok {
+			flatten(prefix+k+".", sub, out)
+			continue
+		}
+		out[prefix+k] = v
+	}
+}
+
+var integrationKeys = map[string]bool{"agentsview.url": true, "agentsview.enabled": true, "dispatch.transcript_url": true}
+
+func sameApartFromNew(old, now map[string]any) error {
+	for k, v := range old {
+		if got, ok := now[k]; !ok || !reflect.DeepEqual(got, v) {
+			return fmt.Errorf("the merge would change %s", k)
+		}
+	}
+	for k := range now {
+		if _, ok := old[k]; !ok && !integrationKeys[k] {
+			return fmt.Errorf("the merge would add %s", k)
+		}
+	}
+	return nil
 }
 
 // hasTopLevelDispatch reports a dotted dispatch.* key before the first table header: a later

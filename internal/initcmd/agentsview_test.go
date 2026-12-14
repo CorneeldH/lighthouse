@@ -274,3 +274,21 @@ func TestRunTrimsAgentsViewURLSlash(t *testing.T) {
 		t.Errorf("rc %d host.toml:\n%s\n%s", r.code, b, r.err)
 	}
 }
+
+func TestOfferAgentsViewMultilineStringWithHeaderLineWritesNothing(t *testing.T) {
+	base := "[host]\nnotes = \"\"\"\n[dispatch]\nx\n\"\"\"\n"
+	r := newAV(t, base, "http://127.0.0.1:8080")
+	r.offer(t, "y\n", nil)
+	if r.file(t) != base || !strings.Contains(r.err.String(), "niet veilig") {
+		t.Errorf("file %q err %q", r.file(t), r.err.String())
+	}
+}
+
+func TestOfferAgentsViewBadTableGivesOneNote(t *testing.T) {
+	base := hostBase + "[agentsview]\nbogus = 1\n"
+	r := newAV(t, base, "http://127.0.0.1:8080")
+	r.offer(t, "y\n", nil)
+	if r.file(t) != base || r.questions() != 0 || !strings.Contains(r.err.String(), "wordt genegeerd") || strings.Count(r.err.String(), "\n") != 1 {
+		t.Errorf("file %q err %q", r.file(t), r.err.String())
+	}
+}
