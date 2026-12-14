@@ -33,14 +33,19 @@ func defaultRunsEnv() runsEnv {
 func hostMeta(repo string, errOut io.Writer) ([]string, string, string, error) {
 	_, slugs, err := forgeRepos(hostconfig.Path(), repo, "", os.Getenv, errOut)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", hostHint(err)
 	}
 	cfg, err := hostconfig.LoadDispatch(hostconfig.Path())
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", hostHint(err)
 	}
 	meta := runsMetaOf(cfg)
 	return slugs, meta.WorkspaceURL, meta.Night, nil
+}
+
+// hostHint names the next step for a host.toml that does not load.
+func hostHint(err error) error {
+	return fmt.Errorf("%w (fix or remove %s; $LIGHTHOUSE_HOST_TOML selects another file)", err, hostconfig.Path())
 }
 
 // runsMetaOf is the host configuration /api/runs repeats for the page.
@@ -49,12 +54,12 @@ func runsMetaOf(cfg hostconfig.Dispatch) server.RunsMeta {
 }
 
 // docCommand is the shape both commands share: no arguments, usage errors exit 2, --json.
-func docCommand(use, short, long string, run func(cmd *cobra.Command, db *sql.DB, asJSON bool) error, env runsEnv) *cobra.Command {
+func docCommand(use, short, long, exit string, run func(cmd *cobra.Command, db *sql.DB, asJSON bool) error, env runsEnv) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   use,
 		Short: short,
-		Long:  long + "\n\nExit: 0 done, also when nothing is listed | 1 a host.toml or database error | 2 wrong usage.",
+		Long:  long + "\n\nExit: " + exit,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageErr(fmt.Errorf("%s: unrecognized arguments: %v", cmd.CommandPath(), args))
@@ -88,14 +93,15 @@ func newRunsCommand(env runsEnv) *cobra.Command {
 		return writeRuns(cmd.OutOrStdout(), doc)
 	}
 	cmd := docCommand("runs [--repo <owner/name>] [--json]", "List the open and parked runs and the deferred starts",
-		"The runs and deferred starts of the served repos, the same as /api/runs.", run, env)
+		"The runs and deferred starts of the served repos, the same as /api/runs.",
+		"0 done, also when nothing is listed | 1 a host.toml or database error | 2 wrong usage.", run, env)
 	cmd.Flags().StringVar(&repo, "repo", os.Getenv("LIGHTHOUSE_FORGE_REPO"),
 		"GitHub repository as owner/name (default: $LIGHTHOUSE_FORGE_REPO); ignored when host.toml has [dispatch] repos")
 	return cmd
 }
 
-// target is repo#issue, or repo#schedule for a scheduled run.
-func target(repo string, issue int, schedule string) string {
+// runsTarget is repo#issue, or repo#schedule for a scheduled run.
+func runsTarget(repo string, issue int, schedule string) string {
 	if issue == 0 {
 		return fmt.Sprintf("%s#%s", repo, schedule)
 	}
@@ -109,12 +115,12 @@ func writeRuns(out io.Writer, doc dispatch.RunsDoc) error {
 		return err
 	}
 	for _, r := range doc.Runs {
-		if _, err := fmt.Fprintf(out, "%s %s %s %s\n", target(r.Repo, r.Issue, r.Schedule), r.State, r.Phase, r.Title); err != nil {
+		if _, err := fmt.Fprintf(out, "%s %s %s %s\n", runsTarget(r.Repo, r.Issue, r.Schedule), r.State, r.Phase, r.Title); err != nil {
 			return err
 		}
 	}
 	for _, d := range doc.Deferred {
-		if _, err := fmt.Fprintf(out, "deferred %s %s\n", target(d.Repo, d.Issue, d.Schedule), d.Reason); err != nil {
+		if _, err := fmt.Fprintf(out, "deferred %s %s\n", runsTarget(d.Repo, d.Issue, d.Schedule), d.Reason); err != nil {
 			return err
 		}
 	}
@@ -134,7 +140,8 @@ func newCleanupCommand(env runsEnv) *cobra.Command {
 		return writeCleanup(cmd.OutOrStdout(), doc)
 	}
 	return docCommand("cleanup [--json]", "List the workspaces a finished run left behind",
-		"The leftover workspaces, the same as /api/cleanup.", run, env)
+		"The leftover workspaces, the same as /api/cleanup.",
+		"0 done, also when nothing is listed | 1 a database error | 2 wrong usage.", run, env)
 }
 
 // writeCleanup prints one line per leftover workspace, or "no leftover workspaces".

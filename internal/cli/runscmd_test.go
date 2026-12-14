@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -241,5 +242,19 @@ func TestCleanupHumanListsLeftover(t *testing.T) {
 	out, _, code := runRuns(t, env, "cleanup")
 	if code != 0 || out != "o/r w1 /tmp/w1: dirty\n" {
 		t.Fatalf("code %d, stdout %q", code, out)
+	}
+}
+
+func TestRunsBrokenHostTomlNamesNextStep(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "host.toml")
+	if err := os.WriteFile(bad, []byte("[dispatch\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", bad)
+	env := testRunsEnv(t)
+	env.Host = hostMeta
+	_, errOut, code := runRuns(t, env, "runs")
+	if code != 1 || !strings.Contains(errOut, "fix or remove "+bad) {
+		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
 }
