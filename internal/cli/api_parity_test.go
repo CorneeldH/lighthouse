@@ -20,6 +20,12 @@ var parityCommands = map[string]string{
 	"post-brake-seen":        "brake seen",
 	"post-scheduled-seen":    "scheduled seen",
 	"get-usage":              "usage report",
+
+	"get-telemetry-components":   "telemetry components",
+	"get-telemetry-coverage":     "telemetry coverage",
+	"get-telemetry-timeline":     "telemetry timeline",
+	"get-telemetry-trajectories": "telemetry trajectories",
+	"get-telemetry-trajectory":   "telemetry trajectories",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception
@@ -34,17 +40,12 @@ var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
 
-	"get-runs":                   {Reason: "no CLI command yet", Issue: "#766"},
-	"get-cleanup":                {Reason: "no CLI command yet", Issue: "#766"},
-	"get-questions":              {Reason: "no CLI command yet", Issue: "#767"},
-	"get-returned":               {Reason: "no CLI command yet", Issue: "#767"},
-	"get-priorities":             {Reason: "no CLI command yet", Issue: "#768"},
-	"post-milestone-ranks":       {Reason: "no CLI command yet", Issue: "#768"},
-	"get-telemetry-components":   {Reason: "no CLI command yet", Issue: "#769"},
-	"get-telemetry-coverage":     {Reason: "no CLI command yet", Issue: "#769"},
-	"get-telemetry-timeline":     {Reason: "no CLI command yet", Issue: "#769"},
-	"get-telemetry-trajectories": {Reason: "no CLI command yet", Issue: "#769"},
-	"get-telemetry-trajectory":   {Reason: "no CLI command yet", Issue: "#769"},
+	"get-runs":             {Reason: "no CLI command yet", Issue: "#766"},
+	"get-cleanup":          {Reason: "no CLI command yet", Issue: "#766"},
+	"get-questions":        {Reason: "no CLI command yet", Issue: "#767"},
+	"get-returned":         {Reason: "no CLI command yet", Issue: "#767"},
+	"get-priorities":       {Reason: "no CLI command yet", Issue: "#768"},
+	"post-milestone-ranks": {Reason: "no CLI command yet", Issue: "#768"},
 }
 
 const openAPIPath = "../../web/openapi.json"

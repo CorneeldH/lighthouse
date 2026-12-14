@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -12,7 +15,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
+	telreport "github.com/CorneeldH/lighthouse/internal/telemetry/report"
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 type tgRig struct {
@@ -46,7 +52,7 @@ func (r *tgRig) root(out, errOut *bytes.Buffer) *cobra.Command {
 	tel := &cobra.Command{Use: "telemetry"}
 	tel.AddCommand(newTelemetryReadCommands(telemetryReadEnv{
 		DBPath: func() (string, error) { return r.db, nil },
-		Now:    func() time.Time { return time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC) },
+		Now:    tgNow,
 	})...)
 	root.AddCommand(tel)
 	root.SetOut(out)
@@ -191,5 +197,106 @@ func TestTelemetryReadIsFresh(t *testing.T) {
 	r.seed([2]any{"o/a", 2})
 	if second := read(); !strings.Contains(second, `"issue": 2`) {
 		t.Errorf("second read misses the new row:\n%s", second)
+	}
+}
+
+// tgNow is the one clock of the endpoint reader and the command, so open trajectories get equal by_cause.
+func tgNow() time.Time { return time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC) }
+
+// seedFilled writes two trajectories in two repos and a review run of component plan_review on the first.
+func (r *tgRig) seedFilled() {
+	r.t.Helper()
+	r.seed([2]any{"o/a", 1}, [2]any{"o/b", 2})
+	st, err := store.OpenShared(context.Background(), r.db)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if _, err := st.DB.Exec(`INSERT INTO review_runs (source, source_id, recorded_at, trajectory_id, component,
+		record_path, record_sum, ran_at, outcome, finding_count)
+		VALUES ('review-index', 'r1', '2026-03-02T09:00:00Z', 1, 'plan_review', '/r/r1/record.json', 'sum', '2026-03-03T09:00:00Z', 'converged', 2)`); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// endpointJSON is the decoded body of GET path on a server over the same database.
+func (r *tgRig) endpointJSON(path string) any {
+	r.t.Helper()
+	st, err := store.OpenReadOnlyLive(context.Background(), r.db)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	h := server.New(web.FS(), server.Deps{Telemetry: telreport.NewReader(st.DB, tgNow)})
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.URL.Path, req.URL.RawQuery, _ = strings.Cut(path, "?")
+	req.Host = "127.0.0.1" // New refuses any other Host
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		r.t.Fatalf("GET %s = %d, body %q", path, rec.Code, rec.Body.String())
+	}
+	return decodeAny(r.t, path, rec.Body.Bytes())
+}
+
+func decodeAny(t *testing.T, what string, raw []byte) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("decode %s: %v\n%s", what, err, raw)
+	}
+	return v
+}
+
+// TestTelemetryCommandMatchesEndpoint pins that each read command prints what its endpoint answers,
+// on an empty and a filled database, each with and without a filter.
+func TestTelemetryCommandMatchesEndpoint(t *testing.T) {
+	pairs := []struct {
+		name     string
+		args     []string
+		endpoint string
+		filled   bool // only on the filled database: an empty one has no such trajectory
+	}{
+		{"components", []string{"components"}, "/api/telemetry/components", false},
+		{"components filtered", []string{"components", "--repo", "o/a"}, "/api/telemetry/components?repo=o%2Fa", false},
+		{"coverage", []string{"coverage"}, "/api/telemetry/coverage", false},
+		{"coverage filtered", []string{"coverage", "--repo", "o/a"}, "/api/telemetry/coverage?repo=o%2Fa", false},
+		{"timeline", []string{"timeline"}, "/api/telemetry/timeline", false},
+		{"timeline filtered", []string{"timeline", "--repo", "o/a"}, "/api/telemetry/timeline?repo=o%2Fa", false},
+		{"trajectories", []string{"trajectories"}, "/api/telemetry/trajectories", false},
+		{"trajectories filtered", []string{"trajectories", "--repo", "o/a", "--component", "plan_review"},
+			"/api/telemetry/trajectories?repo=o%2Fa&component=plan_review", false},
+		{"trajectory 1", []string{"trajectories", "1"}, "/api/telemetry/trajectories/1", true},
+		{"trajectory 2", []string{"trajectories", "2"}, "/api/telemetry/trajectories/2", true},
+	}
+	for _, filled := range []bool{false, true} {
+		for _, p := range pairs {
+			if p.filled && !filled {
+				continue // no trajectory in an empty database
+			}
+			name := "empty/" + p.name
+			if filled {
+				name = "filled/" + p.name
+			}
+			t.Run(name, func(t *testing.T) { assertCommandMatchesEndpoint(t, filled, p.args, p.endpoint) })
+		}
+	}
+}
+
+func assertCommandMatchesEndpoint(t *testing.T, filled bool, args []string, endpoint string) {
+	t.Helper()
+	r := newTGRig(t)
+	if filled {
+		r.seedFilled()
+	} else {
+		r.seed()
+	}
+	code, out, errOut := r.run(args...)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	got, want := decodeAny(t, "command", []byte(out)), r.endpointJSON(endpoint)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("command and endpoint differ\ncommand:  %s\nendpoint: %v", out, want)
 	}
 }
