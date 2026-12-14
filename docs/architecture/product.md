@@ -113,31 +113,28 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   visitor's platform; `docs/site/download.js` opens that block and fills the release label from
   the GitHub API.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
-  label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs` in
-  the same package reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` (or
-  `<area>/N<n>`) and `uitgangspunt <letter>` against those documents: an unknown ID, or a lapsed
-  tenet, is a finding; a direction path that is not set skips that kind of reference with a line
-  saying so. It checks that the ID exists, not whether the work fits it: that judgement is the
-  reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
-  files; `review-spec` and `review-plan` run it.
-- **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
-  `internal/redcause` asks: is the same check red on the default branch (`red_on_main`: it fails
-  every package the PR log fails and shows the same environment pattern; a red bucket alone, a main
-  check without a log or an extra failed package gives null), does the diff touch the failed
-  packages, and does the log match a known environment pattern. `omgeving` (environment) needs
-  `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red check that the diff
-  touches and that is green on the default branch; the rest is `onbekend` (unknown), and the skill
-  continues as for code. The pattern list lives in the table of `internal/redcause`; `timed out` is
-  not in it, because Go's `panic: test timed out` is a code failure. The output is a JSON array of
-  `check`, `red_on_main`, `diff_touches`, `env_pattern`, `conclusion` and `reasons`; exit 0 also for
-  environment and unknown, 1 on an error, 2 on a usage or config error. Rulings: a rename counts
-  old and new path; failed packages come only from `FAIL\t<importpath>` go test lines;
-  `diff_touches` is null (`onbekend`) when the diff touches `go.mod`, `go.sum` or a non-test `.go`
-  file outside the failed packages, or a failed package lies outside the module. `red_on_main: null` is
-  expected where `ci.yml` does not run (a push to the default branch).
-  `forge.Forge` serves it with `ChangeFiles` (every path of the diff; a failing page or GitHub's
-  3000-file cap is an error, so `diff_touches` is null) and `RefChecks` (the newest finished check
-  of a name on a ref, over the last 20 commits; `nil, nil` is none). Blind spots: `go.work`, `vendor/modules.txt`, cgo and assembly, CI configuration changes, CI-prefixed FAIL lines.
+  label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs` reads a
+  spec or plan and checks every `strategie/S<n>`, `<area> N<n>` (or `<area>/N<n>`) and
+  `uitgangspunt <letter>` against those documents: an unknown ID, or a lapsed tenet, is a finding.
+  It checks that the ID exists, not whether the work fits it: that judgement is the reviewer's. It is
+  not in CI or in `post-artefact`, because spec and plan are gitignored; `review-spec` and
+  `review-plan` run it.
+- **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red
+  check, `internal/redcause` asks: is the same check red on the default branch (`red_on_main`: it fails
+  every package the PR log fails with the same environment pattern; otherwise null), does the diff
+  touch the failed packages, and does the log match a known environment pattern. `omgeving`
+  (environment) needs `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red
+  check the diff touches that is green on the default branch; the rest is `onbekend` (unknown), and
+  the skill continues as for code. The pattern list lives in the table of `internal/redcause`
+  (`timed out` is not in it: Go's `panic: test timed out` is a code failure). The output is a JSON array
+  of `check`, `red_on_main`, `diff_touches`, `env_pattern`, `conclusion` and `reasons`; exit 0 also for
+  environment and unknown, 1 on an error, 2 on a usage or config error. A rename counts old and new
+  path; failed packages come only from `FAIL\t<importpath>` lines; `diff_touches` is null when the diff
+  touches `go.mod`, `go.sum` or a non-test `.go` file outside the failed packages, or a failed package
+  lies outside the module. `forge.Forge` serves it with `ChangeFiles` (every path of the diff; a
+  failing page or GitHub's 3000-file cap is an error, so `diff_touches` is null) and `RefChecks` (the
+  newest finished check of a name on a ref, over the last 20 commits; `nil, nil` is none). Blind spots:
+  `go.work`, `vendor/modules.txt`, cgo and assembly, CI configuration changes, CI-prefixed FAIL lines.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 
@@ -251,16 +248,13 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   the diff, or leaving the judgement to the agent: see [meta](meta.md).
 - `curl … | sh`, an `install.sh` on the site, or running anything before the checksum is
   checked: a script has to be verified before it runs, which in practice becomes `curl | sh`.
-- A bare binary download as the main install route: it arrives without exec bit and without
-  checksum check, and macOS quarantines it because it is not signed (N2). The copyable command is
-  the main route.
-- Baking the release version into the site at deploy time: more moving parts, and a missed
-  trigger leaves an old version on the page. The page links `releases/latest/download/` and reads
-  the label from the API at view time.
-- A site generator (MkDocs and the like) or any build step for the site: a new toolchain for a
-  bit of navigation.
-- Relative links from the site into the repo: they die as soon as only `docs/site/` is served.
-  Links out of the site are absolute GitHub URLs.
+- A bare binary download as the main install route: no exec bit, no checksum check, and macOS
+  quarantines it because it is not signed (N2). The copyable command is the main route.
+- Baking the release version into the site at deploy time: a missed trigger leaves an old version
+  on the page. The page links `releases/latest/download/` and reads the label from the API.
+- A site generator or any build step for the site: a new toolchain for a bit of navigation.
+- Relative links from the site into the repo: they die when only `docs/site/` is served; links out
+  of the site are absolute GitHub URLs.
 - On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend
   version of the repo map were rejected as unclear. The repo map is a plain tree with a switch,
   and it describes, it does not steer `init`.
@@ -268,22 +262,19 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   marked milestone (`Release: ja` in its description) after a seven day soak on the dev channel,
   and takes all of `main`, which has run on dev; a cherry-picked subset never did. A critical fix
   ships alone as a patch through a cherry-pick PR to the release branch.
-- A release candidate that becomes a release by itself after quiet days (quiet is not good), or a
-  manual dispatch with a refusal (it can be forgotten): the merge of the release PR is the
-  maintainer's judgement.
-- Release notes written by a model in CI: it needs an API key in a public repo and gives
-  different notes per run. Notes come from changelog fragments.
+- A release candidate that becomes a release by itself after quiet days, or a manual dispatch with a
+  refusal: the merge of the release PR is the maintainer's judgement.
+- Release notes written by a model in CI: it needs an API key in a public repo and differs per run.
 - The built UI in PRs or on `main`: parallel UI PRs would conflict on hashed file names, and
   `main`'s tracked `dist` would lag behind `web/`. Only the tag commit carries `dist`, so `@main`
   serves the placeholder.
 - Building the UI in the job that tags and pushes, or tagging by hand: npm install scripts would
-  run next to a write token, and a local build can differ from the build check. A failed `web`
-  check on a pushed tag is fixed by a new patch release, never by moving the tag.
+  run next to a write token. A failed `web` check on a pushed tag is fixed by a new patch release,
+  never by moving the tag.
 - A generated agent install guide: the questions and recommendations stay handwork. The guide is
   written by hand and tests pin its facts to the source.
-- `--yes` for the `init` diff in the agent guide: after the diff `init` also asks
-  `Write ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes
-  a single `y`.
+- `--yes` for the `init` diff in the agent guide: `init` also asks
+  `Write ~/.config/lighthouse/host.toml? [y/N]` after it. The guide pipes a single `y`.
 - A roadmap or "near goal" section in the direction documents: that is status; the milestones in
   their ranking are the roadmap, and direction documents carry direction only. Direction is not
   put in always-loaded context (`AGENTS.md`) either: it costs tokens for no gain.
@@ -291,9 +282,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 ## Known pitfalls
 
 - A browser rarely tells Apple silicon from Intel. `choosePlatform` defaults a Mac to
-  `darwin-arm64` with an "Intel Mac?" note, and only `userAgentData.architecture == "x86"`
-  switches. Android and iPhone must pick no tab: Android user agents contain "Linux", and a bare
-  `win` matches "Darwin" (`docs/site/test/download.test.mjs`).
+  `darwin-arm64` with an "Intel Mac?" note; only `userAgentData.architecture == "x86"` switches.
+  Android and iPhone pick no tab: Android agents contain "Linux", and a bare `win` matches "Darwin".
 - `~/.local/bin` is often not on `PATH` on a fresh machine until a new login, so the last install
   step calls the binary by its full path.
 - Editing any `docs/site/*.js` or `*.css` without `node docs/site/test/version.mjs` turns the
