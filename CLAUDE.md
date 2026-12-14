@@ -42,6 +42,9 @@ hook cannot check, it blocks with `COULD NOT CHECK`, or says so where it never b
   write into the main checkout on `main`.
 - `md-link-check` (`run.sh md-link-check`) — PostToolUse `Edit|Write`. Blocks a markdown link that is absolute
   or points nowhere.
+- `code-language-check` (`run.sh code-language-check`) — PostToolUse `Edit|Write`. Blocks a written file whose
+  code is not English (names, comments, docstrings under `[project] code_language`); also runs on what a Bash
+  call wrote, through `bash-write-check`. A notice alone never blocks.
 - `permission-check` (`run.sh permission-check`) — Notification `permission_prompt`. Notes the prompt in
   `<LIGHTHOUSE_STATE_DIR>/runs/<run>/permission.json`, only inside a controller run, so the dispatcher can
   tell a session waiting for a permission from a silent one. Never blocks; says `COULD NOT CHECK` when it
