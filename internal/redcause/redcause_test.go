@@ -514,3 +514,14 @@ func TestMissingFromAndPatternMatches(t *testing.T) {
 		t.Fatal("patternMatches wrong")
 	}
 }
+
+func TestParseModuleToleratesCommentAndQuotes(t *testing.T) {
+	for _, text := range []string{"module example.com/lh // the root\n", "module \"example.com/lh\"\n", "module `example.com/lh`\n", "\tmodule example.com/lh\r\n"} {
+		if got, err := parseModule(text); err != nil || got != testModule {
+			t.Errorf("parseModule(%q) = %q, %v", text, got, err)
+		}
+	}
+	if _, err := parseModule("module // nothing\n"); err == nil {
+		t.Error("a comment is not a module path")
+	}
+}

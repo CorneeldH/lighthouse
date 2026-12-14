@@ -374,8 +374,8 @@ func moduleDir(importPath, module string) (string, bool) {
 // parseModule reads the module path from go.mod text.
 func parseModule(goMod string) (string, error) {
 	for _, line := range strings.Split(goMod, "\n") {
-		if f := strings.Fields(line); len(f) == 2 && f[0] == "module" {
-			return strings.Trim(f[1], `"`), nil
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == "module" && !strings.HasPrefix(f[1], "//") {
+			return strings.Trim(f[1], "\"`"), nil
 		}
 	}
 	return "", errors.New("go.mod has no module line")
