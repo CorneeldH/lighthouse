@@ -43,7 +43,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 
 The expo pack has one component, the skill `refresh-expo-lockfiles`, and it is on at every level.
 The base components (`run.sh`, `blocking`, `usage-gate`, `permission-check`,
-`workflow-push-gate`, `level-check`, `no-verify-check`) are never switched.
+`workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) are never switched.
 
 ## Controller knobs per level
 
