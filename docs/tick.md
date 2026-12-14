@@ -651,7 +651,7 @@ werkplek leest en beslist of het werk veilig hervat kan worden.
 - de reden is niet `reason_needs_brainstorm`, `reason_interactive`, `reason_own_work` (de
   terugvaller van `apply`), `reason_start_failed` of `reason_pusher_no_after`, en er is **geen actieve
   blokkade**. Dat laatste geldt voor elke Teruggegeven, niet alleen die van regel 13 (zie
-  *Keuzes van de ontwerper* in de spec);
+  *Keuzes van de ontwerper* in de spec van #546);
 - `investigate:<comment-id van de Teruggegeven>` is nog niet gebruikt.
 
 Een Teruggegeven die dit haalt krijgt geen label en blijft op `Controller` (`apply` slaat label en
@@ -1689,7 +1689,7 @@ Elk uur vergelijkt de tick per repo van `[dispatch] repos` de pakketversie met d
 meldt een achterstand met een issue. Het moment van de laatste kijk staat in de state-map
 (`telemetry/last-pack-check`) en wordt ook na een mislukte kijk geschreven. De tick installeert niets en
 pusht niets: hij draait geen `init --upgrade`. Besluiten en afwijzingen staan in de
-spec.
+spec van #475.
 
 **De bron.** De pakketversie is het veld `version` van `.lighthouse/manifest.toml` zoals dat op de default
 branch van origin staat (`git fetch` en `git show`), niet de werkboom van de repo: na de merge van de

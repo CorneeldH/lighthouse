@@ -30,7 +30,7 @@ paths:
   - path: ci/
     summary: The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging).
   - path: docs/developer/
-    summary: "Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report."
+    summary: "Docs for who works on lighthouse: labels, direction, area docs and the process report."
     affects: false
   - path: changelog.d/
     summary: One changelog fragment per PR, assembled into the release notes.
@@ -61,7 +61,7 @@ paths:
 | [.github/workflows/lighthouse-go-complexity.yml](../../.github/workflows/lighthouse-go-complexity.yml) | The installed copy of the pack/go complexity workflow, running on this repo. |
 | [.github/workflows/lighthouse-node-complexity.yml](../../.github/workflows/lighthouse-node-complexity.yml) | The installed copy of the pack/node complexity workflow, running on this repo. |
 | [ci/](../../ci) | The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging). |
-| [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, planning (specs and plans) and the process report. |
+| [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, area docs and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
 **Depends on:** [core](core.md), [init](init.md)
@@ -114,8 +114,8 @@ that pin files of the repo against each other, and the architecture docs you are
   of a comment chain on the issue; the issue is the archive, the file the workplace, and
   `post-artefact fetch` restores the file from the chain. What stays true after the merge goes to
   `docs/architecture/<area>.md` in the same PR as the code, and `write-pr` checks that with
-  `lighthouse architecture affected`. The old planning map under `docs/developer/` is gone: its
-  specs and plans were processed into the area docs and then deleted (#835).
+  `lighthouse architecture affected`. The old planning map `docs/developer/planning/` is gone:
+  its specs and plans were processed into the area docs and then deleted (#835).
   The domain terms of lighthouse, each with its name in code, are defined once in the
   [glossary](../woordenlijst.md); the docs refer to it instead of redefining a term.
 - **Pins without a PATH tool.** A `kind = "tool"` pin with a `version_url` measures the local
@@ -261,8 +261,10 @@ that pin files of the repo against each other, and the architecture docs you are
   they have no fixed place for a description, so they sit in front matter `paths` entries, which
   are checked for existence only.
 - A separate roadmap document: the milestones in rank order on the forge are the roadmap.
-- Processing all 300+ old specs and plans in #622, or deleting the planning map without
-  processing (it was deleted in #835 only after the area docs held what stays): the first has no reviewer for the hand-over, the second loses the rejected approaches.
+- Processing all 300+ old specs and plans in #622, or deleting the planning map
+  `docs/developer/planning/` without processing (it was deleted in #835 only after the area docs
+  held what stays): the first has no reviewer for the hand-over, the second loses the rejected
+  approaches.
 
 ## Known pitfalls
 
