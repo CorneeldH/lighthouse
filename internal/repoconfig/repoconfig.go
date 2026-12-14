@@ -280,18 +280,18 @@ func LoadFile(path string) (Repo, error) {
 		}
 	}
 	if t := raw.Controller; t != nil && t.Triage != nil {
-		r.Triage, r.TriageErr = triageFrom(t.Triage, md)
+		r.Triage, r.TriageErr = triageFrom(t.Triage, md, path)
 	}
 	r.Report, r.ReportErr = Report{Sink: "stdout"}, nil
 	if md.IsDefined("report") {
 		r.Report, r.ReportErr = reportFrom(raw.Report, md)
 	}
-	schedules, err := schedulesFrom(raw.Schedule, md, r.Controller)
+	schedules, err := schedulesFrom(raw.Schedule, md, r.Controller, path)
 	if err != nil {
 		return Repo{}, fmt.Errorf("%s: %w", path, err)
 	}
 	r.Schedules = schedules
-	experiments, err := experimentsFrom(raw.Experiment, md)
+	experiments, err := experimentsFrom(raw.Experiment, md, path)
 	if err != nil {
 		return Repo{}, fmt.Errorf("%s: %w", path, err)
 	}
@@ -373,7 +373,7 @@ func LoadAll(paths []string) []Loaded {
 
 // triageFrom fills the defaults of [controller.triage] and reports an unknown key, a
 // value below 1 or an invalid regex, naming the key as written in lighthouse.toml.
-func triageFrom(t *rawTriage, md toml.MetaData) (*Triage, error) {
+func triageFrom(t *rawTriage, md toml.MetaData, path string) (*Triage, error) {
 	out := &Triage{
 		MilestonesOnly: t.MilestonesOnly == nil || *t.MilestonesOnly,
 		WaitForNight:   t.WaitForNight == nil || *t.WaitForNight,
@@ -383,7 +383,7 @@ func triageFrom(t *rawTriage, md toml.MetaData) (*Triage, error) {
 	var errs []error
 	for _, k := range md.Undecoded() {
 		if key := k.String(); strings.HasPrefix(key, "controller.triage") {
-			errs = append(errs, fmt.Errorf("unknown key %s", key))
+			errs = append(errs, config.UnknownKeyError(path, key))
 		}
 	}
 	for _, n := range []struct {

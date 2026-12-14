@@ -10,6 +10,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/cron"
 )
 
@@ -43,11 +44,11 @@ var scheduleName = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // schedulesFrom validates the [[schedule]] blocks and fills Profile. It reports every problem,
 // naming the block by its position and, when it has one, its name.
-func schedulesFrom(raws []rawSchedule, md toml.MetaData, c *Controller) ([]Schedule, error) {
+func schedulesFrom(raws []rawSchedule, md toml.MetaData, c *Controller, path string) ([]Schedule, error) {
 	var errs []error
 	for _, k := range md.Undecoded() {
 		if key := k.String(); key == "schedule" || strings.HasPrefix(key, "schedule.") {
-			errs = append(errs, fmt.Errorf("unknown key %s", key))
+			errs = append(errs, config.UnknownKeyError(path, key))
 		}
 	}
 	defaultProfile := "software"

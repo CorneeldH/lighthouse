@@ -1,6 +1,7 @@
 package complexity
 
 import (
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +32,7 @@ func TestLoadBaselineStrict(t *testing.T) {
 		content string
 		want    string
 	}{
-		{"unknown section", "[golang]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 1\n", "unknown section [golang]"},
+		{"unknown section", "[golang]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 1\n", "unknown key golang"},
 		{"unknown key", "[go]\ncyclomatic_over_10 = 1\ncognitive_over15 = 1\n", "unknown key go.cognitive_over15"},
 		{"missing key", "[node]\ncyclomatic_over_10 = 1\n", "missing key node.cognitive_over_15"},
 		{"negative", "[go]\ncyclomatic_over_10 = 1\ncognitive_over_15 = -1\n", "go.cognitive_over_15 is negative"},
@@ -48,7 +49,7 @@ func TestLoadBaselineStrict(t *testing.T) {
 			if ok {
 				t.Error("ok must be false on error")
 			}
-			if !strings.HasPrefix(err.Error(), "complexity-baseline.toml: ") {
+			if !strings.Contains(err.Error(), "complexity-baseline.toml: ") {
 				t.Errorf("error %q lacks file prefix", err)
 			}
 			if !strings.Contains(err.Error(), tt.want) {
@@ -102,8 +103,8 @@ func TestLoadBaselineRejectsInlineTableAndDottedKey(t *testing.T) {
 func TestLoadBaselineUnknownSectionsSorted(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		_, _, err := loadFrom(t, "[zeta]\na = 1\n[alpha]\nb = 1\n")
-		if err == nil || !strings.Contains(err.Error(), "unknown section [alpha]") {
-			t.Fatalf("run %d: err = %v, want unknown section [alpha]", i, err)
+		if err == nil || !strings.Contains(err.Error(), "unknown key alpha") {
+			t.Fatalf("run %d: err = %v, want unknown key alpha", i, err)
 		}
 	}
 }
@@ -296,5 +297,49 @@ func TestCountOverSumsRepeatedStrings(t *testing.T) {
 	}
 	if empty := CountOver(nil, LangGo); empty.RepeatedStrings != 0 || !empty.HasRepeatedStrings {
 		t.Errorf("CountOver(nil) = %+v, want 0 with Has set", empty)
+	}
+}
+
+func loadWithSkew(t *testing.T, content, repo string) error {
+	t.Helper()
+	old := config.BinaryVersion
+	config.BinaryVersion = func() string { return "v0.41.2" }
+	t.Cleanup(func() { config.BinaryVersion = old })
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".lighthouse"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := "version = \"" + repo + "\"\n"
+	if err := os.WriteFile(filepath.Join(root, ".lighthouse", "manifest.toml"), []byte(m), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, BaselineFile), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := LoadBaseline(root)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	return err
+}
+
+func TestLoadBaselineUnknownByVersion(t *testing.T) {
+	contents := map[string]string{
+		"section": "[golang]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 1\n",
+		"key":     "[go]\ncyclomatic_over_10 = 1\ncognitive_over15 = 1\n",
+	}
+	for name, content := range contents {
+		t.Run(name+" newer", func(t *testing.T) {
+			got := loadWithSkew(t, content, "v0.43.0").Error()
+			if !strings.Contains(got, "repo draait v0.43.0, deze binary is v0.41.2") || strings.Contains(got, "unknown") {
+				t.Errorf("error %q, want the version message", got)
+			}
+		})
+		t.Run(name+" equal", func(t *testing.T) {
+			got := loadWithSkew(t, content, "v0.41.2").Error()
+			if !strings.Contains(got, "/"+BaselineFile+": unknown ") {
+				t.Errorf("error %q, want <path>: unknown ...", got)
+			}
+		})
 	}
 }
