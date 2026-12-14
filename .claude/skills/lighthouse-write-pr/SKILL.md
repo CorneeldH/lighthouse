@@ -104,18 +104,23 @@ it in the answer and skip the rest of V2b; V4 still adds the `body-line` output.
    `<agent>` is `codex`, or `claude-code` when the Codex budget is in `fallback`; never pass a fixed agent.
 
    In the foreground, with Bash timeout `600000`: start no background work (controller run, if
-   present). Exit 124 is the timeout:
-   `lighthouse roborev-gate record --skip "review faalde: timeout na 9 min"`,
-   then V4, except when `<review_types>` was `default,security`: a failed security run (exit 124, or
-   a `classify` skip that is a real failure, not a clean run) does not skip the review. Judge the
-   raw first with `lighthouse roborev-gate classify <raw>`, which records no skip in the state; then
-   run the command once more with `--review-types default`, and at step 3 record
-   `--security` with the text `overgeslagen: security-run faalde (<reason>)`, passed as at step 3. `<reason>` is the `reason` of the
-   `classify` skip, or `timeout` for exit 124. A clean run is no failed run: `Review Passed` gives
-   `done` at `classify`, as does a review whose findings it reads; a `Combined Review` that
-   `classify` skips with `bevindingen onleesbaar` does count as failed. When that run fails too, skip as
-   above. Every other exit code goes to step 2: roborev exits 0 also with findings, so the exit
-   code alone is no failure signal.
+   present). What follows depends on `<review_types>`.
+
+   - `default`: exit 124 is the timeout:
+     `lighthouse roborev-gate record --skip "review faalde: timeout na 9 min"`, then V4. Every
+     other exit code goes to step 2: roborev exits 0 also with findings, so the exit code alone is
+     no failure signal.
+   - `default,security`: a failed security run must not cost the review. With `default,security`,
+     whatever the exit code, judge the raw first with `lighthouse roborev-gate classify <raw>`
+     (explicit path: it records no skip in the state), also after exit 124. Only when that gives
+     `done`, go on to step 2 (bare `classify`, as for `default`). A skip that is a real failure
+     means: run the command once more with `--review-types default`, and record at step 3
+     `--security` with the text `overgeslagen: security-run faalde (<reason>)`, passed as at
+     step 3. `<reason>` is the `reason` of the `classify` skip, or `timeout` for exit 124. A clean
+     run is no failed run: `Review Passed` gives `done` at `classify`, as does a review whose
+     findings it reads; a `Combined Review` that `classify` skips with `bevindingen onleesbaar`
+     does count as failed. When the rerun fails too, skip as with `default`: for exit 124 the
+     `record --skip` above, otherwise step 2, which records the skip.
 2. **Classify.**
 
    ```bash

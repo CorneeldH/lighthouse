@@ -561,6 +561,8 @@ func TestWritePRRoborevStepCarriesTheSecurityRules(t *testing.T) {
 				"--security \"$(cat <<'SECURITY_TEXT'",
 				"quoted heredoc: the shell never expands the text",
 				"Never edit it into the shell line",
+				"With `default,security`, whatever the exit code, judge the raw first with `lighthouse roborev-gate classify <raw>`",
+				"Only when that gives `done`, go on to step 2",
 				"A clean run is no failed run: `Review Passed` gives `done` at `classify`",
 				"`<reason>` is the `reason` of the `classify` skip, or `timeout` for exit 124")
 			v4 := flat(writePRSection(t, body, "## V4."))
