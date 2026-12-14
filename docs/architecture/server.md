@@ -53,6 +53,21 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Serving.** `internal/server` builds the handler (`server.go`): the API endpoints, the host
   and same-origin checks (`host.go`, `origin.go`), and the SPA (`spa.go`) that `internal/web`
   embeds, or a placeholder when the app is not built.
+- **UI stamp.** The UI build records where it came from; the binary says when that no longer matches.
+  - The Vite plugin `lighthouse-ui-stamp` (`web/vite.stamp.ts`) writes the build output
+    `ui-build.json` after the build: the last commit that touched `web/` (`webCommit`), `HEAD`
+    (`head`), the checkout (`root`) and whether `web/` was `dirty`. With `CI` truthy it writes
+    nothing, so a release build has no stamp.
+  - `web.Inspect` (`internal/web/stamp.go`) picks a status: `release` for a CI build; `unknown`
+    without a stamp or `webCommit`, for a `dirty` UI, a modified Go build (`vcs.modified`), no VCS
+    revision, an empty `root`, a git error, or a build from a `git worktree` (Go stamps no `vcs.*`
+    there); `ok` when `head` equals the revision; else `git -C <root> log -1 <revision> -- web/`
+    equal to `webCommit` is `ok`, different is `stale`.
+  - The result is in `/api/health` (`ui_commit`, `ui_status`), `lighthouse version` (`ui: <commit>
+    (<status>)`, only with a `webCommit`), a serve-log warning and the banner `StaleUiBanner`
+    (`web/src/components/Header.tsx`), all only on `stale`. Repair: [Build from a clone](../install.md#build-from-a-clone).
+  - `/ui-build.json` is served like any site file and exposes the checkout path to whoever can reach
+    the server. Accepted: the tailnet is the boundary.
 - **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
   the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
   seconds, closes the database and exits 0, also when the deadline cut connections short.
@@ -285,6 +300,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - `emptyOutDir` of the Vite build removes the tracked `internal/web/dist/.gitkeep`; `web/public/.gitkeep`
   puts it back. Without it `go:embed` fails on an empty folder (`all:dist`), and `git status`
   is dirty after a build.
+- `emptyOutDir` empties `internal/web/dist` each build: the plugin writes the stamp in `closeBundle`, never committed.
 - A GitHub issue list contains pull requests; `internal/forge/github.go` skips them, so a PR with a
   question header is no question.
 - The e2e fixture builds serve's environment itself: a `GH_TOKEN` in the CI process would turn the

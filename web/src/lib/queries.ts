@@ -22,7 +22,7 @@ import {
   fetchReturned,
   fetchRuns,
   fetchUsage,
-  fetchVersion,
+  fetchHealth,
   type PrioritiesData,
   saveMilestoneRanks,
 } from './api'
@@ -301,7 +301,16 @@ export function useUsage() {
 export function useVersion() {
   return useQuery({
     queryKey: queryKeys.health,
-    queryFn: ({ signal }) => fetchVersion(signal),
+    queryFn: ({ signal }) => fetchHealth(signal),
+    select: (h) => h.version,
+  })
+}
+
+export function useUiStatus() {
+  return useQuery({
+    queryKey: queryKeys.health,
+    queryFn: ({ signal }) => fetchHealth(signal),
+    select: (h) => ({ commit: h.ui_commit ?? '', status: h.ui_status ?? '' }),
   })
 }
 

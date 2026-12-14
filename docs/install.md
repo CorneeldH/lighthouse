@@ -67,6 +67,11 @@ cd web && npm ci && npm run build && cd ..
 GOBIN=~/.local/bin go install ./cmd/lighthouse
 ```
 
+If the UI embedded in a clone-built binary does not match `web/` of that build (you pulled or
+committed changes under `web/` and did not rebuild), `lighthouse serve` logs a warning and the
+UI shows a banner "Oude web-UI". Rebuild: `cd web && npm run build`, then
+`go install ./cmd/lighthouse`, then restart the service.
+
 A build from a clone reports version `dev`, and `lighthouse init` writes that version into
 `.lighthouse/manifest.toml`. For a repository you run `init` in, use a release binary or a
 tag instead.
@@ -191,17 +196,23 @@ curl -s http://127.0.0.1:8127/ | grep lighthouse-ui
 journalctl --user -u lighthouse
 ```
 
-The health endpoint answers `{"version":"…"}`. The page answers with
+The health endpoint answers `{"version":"…","ui_commit":"…","ui_status":"…"}`. The page answers with
 `<meta name="lighthouse-ui" content="spa" />`: the binary carries the built web UI.
 `content="placeholder"` means the binary was built without the UI (`go install …@main`, or a
 clone without `npm run build`). The log shows
 `lighthouse: listening on 127.0.0.1:8127`.
 
+To see whether the embedded UI is current, run `lighthouse version` (a clone build prints a line
+`ui: <commit> (<status>)`) or `curl -s http://127.0.0.1:8127/api/health | grep ui_status`. The
+status is `ok` (the UI matches the build commit), `stale` (`web/` changed after the UI was built:
+rebuild as above), `unknown` (it cannot be told, for example a build with uncommitted changes, without git, or from a
+`git worktree`, where Go records no VCS information) or `release` (a release build; CI builds its UI).
+
 The API is read-only. Its routes:
 
 | Route | What it reads |
 |---|---|
-| `GET /api/health` | the version of the binary |
+| `GET /api/health` | the version of the binary and the commit and status of its embedded UI |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |

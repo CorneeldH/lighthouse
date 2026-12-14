@@ -17,6 +17,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 	"github.com/CorneeldH/lighthouse/internal/version"
+	"github.com/CorneeldH/lighthouse/internal/web"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
@@ -24,12 +25,15 @@ type usageOutput struct{ Body usage.Report }
 
 type healthOutput struct {
 	Body struct {
-		Version string `json:"version"`
+		Version  string `json:"version"`
+		UICommit string `json:"ui_commit"` // last commit of web/ the embedded UI was built from; empty without a stamp
+		UIStatus string `json:"ui_status"` // ok, stale, unknown or release
 	}
 }
 
 // Deps are the sources the API reads from.
 type Deps struct {
+	UI         web.Info // the embedded UI's build commit and status, inspected once at start
 	Report     func(context.Context) usage.Report
 	Forge      []overview.RepoSource                            // the repos of the forge endpoints, in the order shown
 	Overview   func(context.Context) (overview.Overview, error) // the forge overview the questions and returned endpoints read
@@ -73,6 +77,8 @@ func New(site fs.FS, d Deps) http.Handler {
 	huma.Get(api, "/api/health", func(context.Context, *struct{}) (*healthOutput, error) {
 		out := &healthOutput{}
 		out.Body.Version = version.String()
+		out.Body.UICommit = d.UI.Commit
+		out.Body.UIStatus = string(d.UI.Status)
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-health" })
 

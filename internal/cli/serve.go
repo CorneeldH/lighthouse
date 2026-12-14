@@ -82,6 +82,20 @@ func newServeCommand() *cobra.Command {
 	return cmd
 }
 
+// uiLogLine is the warning for an embedded UI that does not match web/ of this build; empty
+// for every other status.
+func uiLogLine(i web.Info) string {
+	if i.Status != web.StatusStale {
+		return ""
+	}
+	return fmt.Sprintf("lighthouse: waarschuwing: de ingebouwde UI hoort niet bij web/ van deze build (UI-commit %s); bouw opnieuw, zie docs/install.md", shortCommit(i.Commit))
+}
+
+// shortCommit is the first 7 characters of a commit hash.
+func shortCommit(c string) string {
+	return c[:min(len(c), 7)]
+}
+
 func envOr(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -225,6 +239,10 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		return err
 	}
 	_, _ = fmt.Fprintf(errOut, "lighthouse: listening on %s\n", ln.Addr())
+	ui := web.Inspect()
+	if line := uiLogLine(ui); line != "" {
+		_, _ = fmt.Fprintln(errOut, line)
+	}
 
 	rep := usage.DefaultReporter()
 	refreshCtx, cancelRefresh := context.WithCancel(ctx)
@@ -233,6 +251,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	prioSrcs, prioForges := prioritySources(repos)
 	prioRead, prioPatch, prioStopped := startPriorities(refreshCtx, prioSrcs, read, prioInterval)
 	srv := &http.Server{Handler: server.New(web.FS(), server.Deps{
+		UI:         ui,
 		Report:     rep.Report,
 		Forge:      repos,
 		Overview:   read,

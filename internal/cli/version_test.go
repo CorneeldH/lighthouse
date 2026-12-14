@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 func runVersion(args ...string) (string, string, int) {
@@ -68,5 +70,27 @@ func TestRootHelpMentionsVersionFlag(t *testing.T) {
 	out, _, code := runVersion("--help")
 	if code != 0 || !strings.Contains(out, "--version") {
 		t.Errorf("--help: code=%d, want 0 and a mention of --version in %q", code, out)
+	}
+}
+
+func TestVersionPrintsUICommit(t *testing.T) {
+	cases := []struct {
+		name string
+		info web.Info
+		want string
+	}{
+		{"stamp", web.Info{Commit: "0123456789abcdef", Status: web.StatusStale}, "lighthouse dev\nui: 0123456 (stale)\n"},
+		{"no stamp", web.Info{Status: web.StatusUnknown}, "lighthouse dev\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			cmd := newVersionCommand(func() web.Info { return tc.info })
+			cmd.SetOut(&out)
+			cmd.SetArgs(nil)
+			if err := cmd.Execute(); err != nil || out.String() != tc.want {
+				t.Errorf("err=%v out=%q, want %q", err, out.String(), tc.want)
+			}
+		})
 	}
 }

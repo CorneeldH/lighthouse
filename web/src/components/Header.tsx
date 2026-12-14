@@ -4,7 +4,7 @@ import { type JSX, useState, useSyncExternalStore } from 'react'
 import { SERVER_DOWN_STEP } from '@/lib/api'
 import { formatAgo } from '@/lib/format'
 import { useNow } from '@/lib/now'
-import { useVersion } from '@/lib/queries'
+import { useUiStatus, useVersion } from '@/lib/queries'
 import { roleClass } from './role'
 import { ThemeToggle } from './ThemeToggle'
 
@@ -20,6 +20,17 @@ function useOldestUpdate(): number {
         .filter((t) => t > 0)
       return stamps.length === 0 ? 0 : Math.min(...stamps)
     },
+  )
+}
+
+// Shown only when the UI embedded in this binary does not match web/ of the build.
+function StaleUiBanner(): JSX.Element | null {
+  const { data } = useUiStatus()
+  if (data?.status !== 'stale') return null
+  return (
+    <p role="alert" className={`mt-1 rounded-md px-2 py-1 text-sm ${roleClass('wait')}`}>
+      Oude web-UI: de ingebouwde UI hoort niet bij web/ van deze build. Zie docs/install.md, Build from a clone.
+    </p>
   )
 }
 
@@ -50,6 +61,7 @@ export function Header(): JSX.Element {
           )}
         </div>
         {error && <p role="alert">API unreachable{SERVER_DOWN_STEP}</p>}
+        <StaleUiBanner />
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <span>

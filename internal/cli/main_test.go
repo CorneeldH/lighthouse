@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 // TestMain points the state directory at a temporary one: a forge opened with os.Getenv opens
@@ -15,7 +16,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("XDG_STATE_HOME", dir)
-	forge.RetryBackoff = 0 // a read that gets a 502 retries at once
+	inspectUI = func() web.Info { return web.Info{Status: web.StatusUnknown} } // no local dist stamp
+	forge.RetryBackoff = 0                                                     // a read that gets a 502 retries at once
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)

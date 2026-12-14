@@ -653,12 +653,20 @@
       "HealthOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "ui_commit": {
+            "type": "string"
+          },
+          "ui_status": {
+            "type": "string"
+          },
           "version": {
             "type": "string"
           }
         },
         "required": [
-          "version"
+          "version",
+          "ui_commit",
+          "ui_status"
         ],
         "type": "object"
       },
