@@ -83,6 +83,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newHeadingsCommand())
 	root.AddCommand(newMeasureStartIssueKPICommand())
 	root.AddCommand(newMeasureFixPRKPICommand())
+	root.AddCommand(newRedCauseCommand(defaultForgeEnv()))
 	root.AddCommand(newProtocolCommand())
 	root.AddCommand(newHookCommand())
 	root.AddCommand(newUsageCommand())
