@@ -52,3 +52,17 @@ func TestUpgradeRemovesPathsHistory(t *testing.T) {
 		t.Fatalf("lighthouse.toml:\n%s", got)
 	}
 }
+
+func TestUpgradeWarnsForDottedRemovedKey(t *testing.T) {
+	root := newRepo(t)
+	initYes(t, root)
+	body := "paths.history = \"old/history.md\"\n" + read(t, root, "lighthouse.toml")
+	write(t, root, "lighthouse.toml", body)
+	r := run(t, root, "", all(upgrade, yes))
+	if r.code != 0 || !strings.Contains(r.err, "paths.history") || !strings.Contains(r.err, "met de hand") {
+		t.Fatalf("rc %d err %q", r.code, r.err)
+	}
+	if !strings.Contains(read(t, root, "lighthouse.toml"), "paths.history = ") {
+		t.Fatal("the dotted key must stay")
+	}
+}

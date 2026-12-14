@@ -1138,7 +1138,23 @@ func removeRemovedKeys(w io.Writer, src []byte) ([]byte, error) {
 	for _, k := range removed {
 		_, _ = fmt.Fprintf(w, "lighthouse.toml: [%s] %s verwijderd (niet meer gelezen sinds %s)\n", k.Table, k.Key, k.Version)
 	}
+	warnRemainingRemoved(w, out)
 	return out, nil
+}
+
+// warnRemainingRemoved names the removed keys (without Hint) that src still defines after
+// RemoveKeys, in a form it does not handle (dotted or quoted): they stay, to be removed by hand.
+func warnRemainingRemoved(w io.Writer, src []byte) {
+	var v map[string]any
+	md, err := toml.Decode(string(src), &v)
+	if err != nil {
+		return
+	}
+	for _, k := range config.RemovedKeys {
+		if k.Hint == "" && md.IsDefined(k.Table, k.Key) {
+			_, _ = fmt.Fprintf(w, "warning: lighthouse.toml: sleutel %s.%s is verwijderd; haal hem met de hand weg, init --upgrade raakt hem in deze schrijfwijze niet aan\n", k.Table, k.Key)
+		}
+	}
 }
 
 func planConfig(o Options, load func(string) (*planned, error), desired []packs.Unit, tables []projectconfig.Table, haveRepo bool, writeLevel string) error {
