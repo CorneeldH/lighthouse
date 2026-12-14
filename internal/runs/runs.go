@@ -223,6 +223,17 @@ func insertRun(ctx context.Context, tx *sql.Tx, c Claim, issue, schedule, trajec
 // parked and returned only for an issue run. An outcome of the other kind is an error and the
 // run stays open.
 func Release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, now time.Time) error {
+	return release(ctx, db, id, o, reason, "", now)
+}
+
+// ReleasePermission closes an open issue run as returned, like Release, and keeps prompt in
+// permission_prompt: the resume prompt the next tick resumes its session with (#942).
+func ReleasePermission(ctx context.Context, db *sql.DB, id int64, reason, prompt string, now time.Time) error {
+	return release(ctx, db, id, Returned, reason, prompt, now)
+}
+
+// release is Release with the permission prompt; "" leaves permission_prompt NULL.
+func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason, prompt string, now time.Time) error {
 	var kind, want string // kind narrows the UPDATE; want names the run kind the outcome is for
 	switch o {
 	case Done:
@@ -233,8 +244,8 @@ func Release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string
 	default:
 		return fmt.Errorf("runs: unknown outcome %q", o)
 	}
-	res, err := db.ExecContext(ctx, `UPDATE runs SET outcome = ?, reason = ?, ended_at = ?
-		WHERE id = ? AND ended_at IS NULL`+kind, string(o), reason, stamp(now), id)
+	res, err := db.ExecContext(ctx, `UPDATE runs SET outcome = ?, reason = ?, ended_at = ?, permission_prompt = nullif(?, '')
+		WHERE id = ? AND ended_at IS NULL`+kind, string(o), reason, stamp(now), prompt, id)
 	if err != nil {
 		return fmt.Errorf("runs: release: %w", err)
 	}
