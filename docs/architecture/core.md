@@ -91,7 +91,7 @@ paths:
 | [internal/bashwrites](../../internal/bashwrites) | Package bashwrites is the Go port of the former pack/core/lib/bash_writes.py: what a Bash call wrote, found from the git state, and the gates that judge it. |
 | [internal/boardstart](../../internal/boardstart) | Package boardstart is `lighthouse board-start`: it moves a picked-up issue from board status `To do` or `On hold` to `In progress`, and with `--reopen` a reopened issue from `Done` back. |
 | [internal/canary](../../internal/canary) | Package canary proves that every blocking rule of the core and language-pack hooks has a canary case on which the real hook blocks, and that no canary exists without its rule; it has only test files. |
-| [internal/checkinstr](../../internal/checkinstr) | Package checkinstr is `lighthouse check-instructions`: the generic deterministic checks over the instruction layer of a repo, 1, 2, 3, 4, 5, 7, 8, 10, 11 and 14. |
+| [internal/checkinstr](../../internal/checkinstr) | Package checkinstr is `lighthouse check-instructions`: the generic deterministic checks over the instruction layer of a repo, 1, 2, 3, 4, 5, 7, 8, 10, 11, 14 and 15. |
 | [internal/checkpointscan](../../internal/checkpointscan) | Package checkpointscan is the secret scan of the checkpoint branches: it finds the blobs a push would send, scans them in batches under a resource ceiling and keeps a ledger of the blobs that came out clean. |
 | [internal/codelang](../../internal/codelang) | Package codelang detects code that is not written in English. |
 | [internal/commitgate](../../internal/commitgate) | Package commitgate holds the ports of the helpers of commit-test-gate and the gate itself. |
