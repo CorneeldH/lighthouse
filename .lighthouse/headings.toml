@@ -37,6 +37,10 @@ en = "Done"
 nl = "Teruggegeven"
 en = "Returned"
 
+[transcript_none]
+nl = "geen link beschikbaar voor deze node"
+en = "no link available for this node"
+
 [kind_rebased]
 nl = "Herbaseerd"
 en = "Rebased"
