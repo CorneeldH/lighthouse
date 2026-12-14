@@ -364,7 +364,7 @@ func doneLine(recorded *orderedjson.Object) string {
 	sha, _ := recorded.Get("sha")
 	agent, _ := recorded.Get("agent")
 	security, _ := recorded.Get("security")
-	return withSecurity(marker(pyStr(sha), agentName(agent)), agentName(security))
+	return withSecurity(marker(pyStr(sha), asString(agent)), asString(security))
 }
 
 // withSecurity appends the security-review line to line when there is a text. The text is folded
@@ -423,8 +423,8 @@ func marker(sha, agent string) string {
 	return fmt.Sprintf("<!-- roborev-lokaal: %s agent: %s -->", sha, agent)
 }
 
-// agentName is the agent of a state value, "" when absent or not a string.
-func agentName(v any) string {
+// asString is a state value as a string, "" when absent or not a string.
+func asString(v any) string {
 	s, _ := v.(string)
 	return s
 }
