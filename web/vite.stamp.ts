@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Plugin } from 'vite'
@@ -11,7 +11,8 @@ export interface UiStamp {
   dirty: boolean
 }
 
-type Run = (cmd: string) => string
+// Runs git with an argv array, so a path with spaces needs no quoting.
+type Run = (args: string[]) => string
 
 const out = (s: string): string => s.trim()
 
@@ -20,13 +21,13 @@ const out = (s: string): string => s.trim()
 // empty, dirty stamp, which the Go side reads as "unknown".
 export function buildStamp(run: Run): UiStamp {
   try {
-    const root = out(run('git rev-parse --show-toplevel'))
-    const git = `git -C ${root}`
+    const root = out(run(['rev-parse', '--show-toplevel']))
+    const git = (...args: string[]): string => run(['-C', root, ...args])
     return {
-      webCommit: out(run(`${git} log -1 --format=%H -- web/`)),
-      head: out(run(`${git} rev-parse HEAD`)),
+      webCommit: out(git('log', '-1', '--format=%H', '--', 'web/')),
+      head: out(git('rev-parse', 'HEAD')),
       root,
-      dirty: out(run(`${git} status --porcelain -- web/`)) !== '',
+      dirty: out(git('status', '--porcelain', '--', 'web/')) !== '',
     }
   } catch {
     return { webCommit: '', head: '', root: '', dirty: true }
@@ -36,7 +37,8 @@ export function buildStamp(run: Run): UiStamp {
 // Release builds run in CI, where dist is committed and rebuilt to check it is clean: a stamp
 // with head and root would differ between those builds, so CI writes none.
 export function shouldStamp(env: Record<string, string | undefined>): boolean {
-  return !env.CI
+  const ci = (env.CI ?? '').trim().toLowerCase()
+  return ci === '' || ci === '0' || ci === 'false'
 }
 
 // uiStamp writes ui-build.json into the output directory after the bundle is written,
@@ -51,7 +53,7 @@ export function uiStamp(): Plugin {
     },
     closeBundle() {
       if (!shouldStamp(process.env)) return
-      const run: Run = (cmd) => execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      const run: Run = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       const stamp = buildStamp(run)
       mkdirSync(outDir, { recursive: true })
       writeFileSync(resolve(outDir, 'ui-build.json'), `${JSON.stringify(stamp)}\n`)
