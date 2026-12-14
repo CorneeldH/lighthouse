@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
@@ -62,7 +61,7 @@ func newServeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			meta := server.RunsMeta{WorkspaceURL: strings.TrimRight(cfg.Forge.LinkURL(), "/"), Night: cfg.Night}
+			meta := runsMetaOf(cfg)
 			node, err := nodeRoutes(hostconfig.Path(), cfg, os.Getenv)
 			if err != nil {
 				return err

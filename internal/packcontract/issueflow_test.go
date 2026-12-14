@@ -309,6 +309,24 @@ func TestStartIssueDelegatesStep4(t *testing.T) {
 	}
 }
 
+// Classification: fails when step 2 loses the report line for an acceptance criterion that
+// describes an action (with its measurable form), or when that report starts blocking the start
+// (a question, a handoff) instead of letting the route go on.
+func TestStartIssueReportsAnActionCriterionWithoutBlocking(t *testing.T) {
+	for variant, body := range variants(t, startIssue) {
+		t.Run(variant, func(t *testing.T) {
+			step2 := section(t, body, "### 2.", "### 3.")
+			before, _, ok := strings.Cut(step2, "**Already done?**")
+			if !ok {
+				t.Fatal("step 2 has no **Already done?** paragraph")
+			}
+			para := flat(before)
+			wantAll(t, para, "`ac: ", "measurable", "does not block the start")
+			wantNone(t, para, "lighthouse ask", "/lighthouse-write-handoff")
+		})
+	}
+}
+
 // Classification: fails when the already-done check loses its one-call recipe, one of its three
 // report lines, its stop and choice, or starts closing the issue itself.
 func TestStartIssueAsksAlreadyDoneBeforeTheWorktree(t *testing.T) {

@@ -102,6 +102,20 @@ arrows to area labels and that every relative link exists. Exit codes:
 
 Once at least one key is set, a missing or unreadable document of the other two is a finding.
 
+## Check the references in a spec or plan
+
+```text
+lighthouse direction refs <file>
+```
+
+It checks the direction IDs a spec or plan cites: `strategie/S<n>`, `<area> N<n>` or
+`<area>/N<n>`, and `uitgangspunt <letter>`. An ID that does not exist, or a tenet that has lapsed,
+is a finding printed as `path:line: message`; a direction path that is not set is reported as
+skipped. It checks that the ID exists, never whether the work fits it: the reviewer judges that.
+`review-spec` and `review-plan` run it before every round. It is not part of CI, because a spec
+and a plan are gitignored work files. Exit codes: 0 no finding or skipped, 1 at least one finding,
+2 `COULD NOT CHECK`.
+
 ## The headings in your language
 
 The check accepts the heading in every language variant. The keys are `strategy_diagnosis`,

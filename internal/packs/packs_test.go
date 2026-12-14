@@ -446,6 +446,9 @@ func TestIsLighthouseRule(t *testing.T) {
 		"Bash(lighthouse:*)":                                      false,
 		"Bash(lighthousex foo:*)":                                 false,
 		"Bash(lighthouse Config:*)":                               false,
+		"Bash(lighthouse direction refs:*)":                       true,
+		"Bash(lighthouse direction refs extra:*)":                 false,
+		"Bash(lighthouse direction Refs:*)":                       false,
 	} {
 		if got := IsLighthouseRule(rule); got != want {
 			t.Errorf("IsLighthouseRule(%q) = %v", rule, got)
