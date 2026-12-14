@@ -197,7 +197,12 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
   `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
   holds the status model, `internal/protocol` renders the `🤖` comments, `internal/postartefact`
-  posts a spec or plan, `internal/unblock` releases waiting issues after a close.
+  posts a spec or plan, `internal/unblock` releases waiting issues after a close. For
+  `lighthouse red-cause` (see `product.md`) the `forge.Forge` contract has two reads next to
+  `Checks`: `ChangeFiles` lists every path of a PR diff (a rename gives old and new path; a failing
+  page or the 3000-file cap of GitHub is an error, never a shorter list) and `RefChecks` gives the
+  newest finished check of a name on a ref, walking back over the last 20 commits (pipelines on
+  GitLab); `nil, nil` means no finished check.
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
   chain of the issue (newest complete version, trusted authors only). A skipped author is named
