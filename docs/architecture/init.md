@@ -123,6 +123,18 @@ uses (`lighthouse.toml`, `host.toml`).
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
   answers. Uninstall leaves the seeded files, the host file and the labels on the forge in place
   and reports them.
+- **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
+  off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary` (default
+  `docs/glossary.md`; the key is in the `lighthouse.toml` of that run). The template is
+  `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once the
+  file is filled in. An existing file is the project's and is never overwritten, also not with
+  `--force`; init says so with one line on stderr. The sha256 of what init wrote goes to `seeds` in
+  `.lighthouse/created.toml`, and uninstall removes the file only while it still has that content
+  (line endings normalised), else it reports `kept:`. A repo that keeps its glossary at another
+  path than `[paths] glossary` also gets `docs/glossary.md` on `init --upgrade`, unless it sets
+  `[paths] glossary` or turns the component off; this is a deliberate choice. The core block of
+  `AGENTS.md` points agents at `lighthouse config paths.glossary`. This repo's own glossary is
+  [woordenlijst.md](../woordenlijst.md).
 - **Checks after writing.** Init runs the agent audit (first init or `--audit`),
   `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code.
 - **Security settings.** In a public GitHub repo init adds `lighthouse-dependency-review.yml` and
