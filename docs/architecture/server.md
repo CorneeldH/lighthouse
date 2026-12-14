@@ -90,9 +90,13 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   local ESLint plugin rule `ui/no-loose-style` at severity error (UI-01, UI-08 and UI-09 share
   it, no baseline of known violations is left); and the Playwright checks in
   [`web/e2e/design.e2e.ts`](../../web/e2e/design.e2e.ts) that measure the rendered page per tab,
-  theme and viewport (axe contrast, font, target size, clipped text) and must pass without
-  exceptions. UI work is shown in screenshots of both themes, `docs/images/ui-*-light.png` and
-  `-dark.png`, made with `web/e2e/screenshot.mjs --theme`.
+  theme and viewport (axe contrast, font, target size, clipped text) at 1280, 1366, 1440 and
+  1920 px, and must pass without exceptions. All tabs share one content width `W`
+  (`max-w-[1280px]` on `<main>`); [`web/e2e/width.e2e.ts`](../../web/e2e/width.e2e.ts) checks that
+  header and main are equally wide on every tab at 1280, 1440 and 1920 px and that Status does not
+  scroll sideways. Playwright runs chromium with `--hide-scrollbars`, so a shift caused by a classic
+  scrollbar is not seen. UI work is shown in screenshots of both themes, `docs/images/ui-*-light.png` and
+  `-dark.png`, made with `web/e2e/screenshot.mjs --theme` (`--width` sets the viewport width; they are shot at 1440).
   Those screenshots come from the e2e seed, which holds a run in every state (working, waiting,
   done, not measured, the progress runs 37 to 39, a scheduled run and a parked run) and, in the
   Priorities fixtures, issues 21 to 29 and 31 so that every issue state and label state is shown

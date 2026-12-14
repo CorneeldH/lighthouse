@@ -25,8 +25,12 @@ space on the 4/8 px grid, never by shadows (UI-09).
 
 A screen that fits none of these says why in its component comment.
 
-**Widths.** Pick a body width that suits the layout and keep text lines readable; no text may run
-out of its box or the viewport at the viewports of UI-20.
+**Widths.** All tabs share one content width `W` (`max-w-[1280px]`, 1232 px of content after the
+`p-6` padding), set once on `<main>` in `App.tsx`. The header must not jump when the reader
+switches tab, so no tab sets a `max-w-*` of its own on its outer element; inside `W` a layout
+picks its own columns and keeps text lines readable. No text may run out of its box or the
+viewport at the viewports of UI-20 (1280, 1366, 1440 and 1920 px); `web/e2e/width.e2e.ts`
+measures the shared width (UI-19).
 
 ## Example from lighthouse
 
@@ -35,7 +39,7 @@ out of its box or the viewport at the viewports of UI-20.
 - **Bij mij**, the personal tab of the milestone *Serve als werkblad*, is a supporting pane: the
   work that waits for the reader is the main area, and a pane beside it holds the context that
   helps decide what comes first. It is planned and not in `web/src` yet; build it on this layout.
-- The **Controller** tab is a feed of panels in one narrow column (`App.tsx`), ordered by urgency.
+- The **Controller** tab is a feed of panels in the shared width `W` (`App.tsx`), ordered by urgency.
 
 ## Rules touched
 
