@@ -2,10 +2,13 @@ package forge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/forge/gitlabtest"
 )
 
 func TestGitLabChecksBuckets(t *testing.T) {
@@ -85,20 +88,58 @@ func TestGitLabJobLog(t *testing.T) {
 	}
 }
 
+// glJob is a job in GitLab's REST shape.
+type glJob struct {
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	WebURL string `json:"web_url,omitempty"`
+}
+
+// addJob seeds job j in pipeline pid.
+func addJob(t *testing.T, srv *gitlabtest.Server, pid int, j glJob) {
+	t.Helper()
+	b, err := json.Marshal(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	srv.AddJob(pid, m)
+}
+
+// glDiff is one entry of a merge request's diffs.
+func glDiff(newPath, oldPath string) map[string]any {
+	b, err := json.Marshal(struct {
+		NewPath string `json:"new_path"`
+		OldPath string `json:"old_path"`
+	}{newPath, oldPath})
+	if err != nil {
+		panic(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		panic(err)
+	}
+	return m
+}
+
 // Pipelines of main come newest first; the head pipeline is still running and has no finished
 // job of that name, an older one has a red job: that older job is the answer.
 func TestGitLabRefChecksSkipsPendingAndMissing(t *testing.T) {
 	srv, g := glClient(t)
 	srv.AddRefPipeline("main", 50)
-	srv.AddJob(50, map[string]any{"id": 5, "name": "macos", "status": "running"})
+	addJob(t, srv, 50, glJob{5, "macos", "running", ""})
 	srv.AddRefPipeline("main", 49) // a docs-only pipeline: no macos job
-	srv.AddJob(49, map[string]any{"id": 4, "name": "linux", "status": "success"})
+	addJob(t, srv, 49, glJob{4, "linux", "success", ""})
 	srv.AddRefPipeline("main", 48)
-	srv.AddJob(48, map[string]any{"id": 3, "name": "macos", "status": "failed", "web_url": "https://gl/j/3"})
+	addJob(t, srv, 48, glJob{3, "macos", "failed", "https://gl/j/3"})
 	srv.AddRefPipeline("main", 47)
-	srv.AddJob(47, map[string]any{"id": 2, "name": "macos", "status": "success"})
+	addJob(t, srv, 47, glJob{2, "macos", "success", ""})
 	srv.AddRefPipeline("other", 60) // another ref never counts
-	srv.AddJob(60, map[string]any{"id": 6, "name": "macos", "status": "success"})
+	addJob(t, srv, 60, glJob{6, "macos", "success", ""})
 	got, err := g.RefChecks(context.Background(), "main", "macos")
 	want := &Check{Name: "macos", Bucket: "fail", Link: "https://gl/j/3", Job: 3}
 	if err != nil || got == nil || *got != *want {
@@ -113,7 +154,7 @@ func TestGitLabRefChecksNoFinishedJob(t *testing.T) {
 		t.Errorf("no pipelines: RefChecks = %+v, %v; want nil, nil", got, err)
 	}
 	srv.AddRefPipeline("main", 50)
-	srv.AddJob(50, map[string]any{"id": 5, "name": "macos", "status": "pending"})
+	addJob(t, srv, 50, glJob{5, "macos", "pending", ""})
 	got, err = g.RefChecks(context.Background(), "main", "macos")
 	if err != nil || got != nil {
 		t.Errorf("only pending: RefChecks = %+v, %v; want nil, nil", got, err)
@@ -133,15 +174,15 @@ func TestGitLabRefChecksReadFailure(t *testing.T) {
 // deleted file's counterpart, over every page; a failing page is an error.
 func TestGitLabChangeFiles(t *testing.T) {
 	srv, g := glClient(t)
-	srv.AddMR(map[string]any{"iid": 3, "state": "opened"})
 	var want []string
 	for i := range 101 { // one more than a page
 		p := fmt.Sprintf("f%03d.go", i)
-		srv.AddMRDiff(3, map[string]any{"new_path": p, "old_path": p})
+		srv.AddMRDiff(3, glDiff(p, p))
 		want = append(want, p)
 	}
-	srv.AddMRDiff(3, map[string]any{"new_path": "", "old_path": "gone.md", "deleted_file": true})
-	want = append(want, "gone.md")
+	srv.AddMRDiff(3, glDiff("", "gone.md"))
+	srv.AddMRDiff(3, glDiff("docs/x.md", "src/x.go")) // a rename counts under both paths
+	want = append(want, "gone.md", "docs/x.md", "src/x.go")
 	got, err := g.ChangeFiles(context.Background(), 3)
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("ChangeFiles = %v, %v; want %v", got, err, want)

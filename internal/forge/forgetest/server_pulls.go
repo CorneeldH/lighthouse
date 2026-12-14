@@ -227,7 +227,9 @@ func (s *Server) refCommits(w http.ResponseWriter, r *http.Request) {
 	shas, ok := s.RefCommits[r.URL.Query().Get("sha")]
 	var out []any
 	for _, sha := range shas {
-		out = append(out, map[string]any{"sha": sha})
+		out = append(out, struct {
+			SHA string `json:"sha"`
+		}{sha})
 	}
 	s.mu.Unlock()
 	if !ok {

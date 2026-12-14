@@ -1,7 +1,6 @@
 package forge
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -112,7 +111,7 @@ func (g *GitLab) RefChecks(ctx context.Context, ref, name string) (*Check, error
 }
 
 // ChangeFiles lists the paths of the diff of merge request number, every page. It reads /diffs,
-// not the truncated /changes.
+// not the truncated /changes. A renamed file counts under both its new and its old path.
 func (g *GitLab) ChangeFiles(ctx context.Context, number int) ([]string, error) {
 	if err := g.configured(); err != nil {
 		return nil, err
@@ -124,11 +123,11 @@ func (g *GitLab) ChangeFiles(ctx context.Context, number int) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	out := []string{}
+	out := newPathSet()
 	for _, d := range diffs {
-		out = append(out, cmp.Or(d.NewPath, d.OldPath))
+		out.add(d.NewPath, d.OldPath)
 	}
-	return out, nil
+	return out.paths, nil
 }
 
 // JobLog reads the trace of job.

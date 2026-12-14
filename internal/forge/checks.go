@@ -139,27 +139,48 @@ func (c *GitHub) RefChecks(ctx context.Context, ref, name string) (*Check, error
 	return nil, nil
 }
 
-// ChangeFiles lists the paths of the diff of pull request number, every page.
+// pathSet collects paths in order of first appearance; an empty path is skipped.
+type pathSet struct {
+	seen  map[string]bool
+	paths []string
+}
+
+func newPathSet() *pathSet { return &pathSet{seen: map[string]bool{}, paths: []string{}} }
+
+func (s *pathSet) add(paths ...string) {
+	for _, p := range paths {
+		if p != "" && !s.seen[p] {
+			s.seen[p] = true
+			s.paths = append(s.paths, p)
+		}
+	}
+}
+
+// ChangeFiles lists the paths of the diff of pull request number, every page. A renamed file
+// counts under both its new and its old path, so a move out of a code directory never looks like
+// a change of the new place only. GitHub lists at most 3000 files of a pull request; a larger
+// diff is cut off by the forge.
 func (c *GitHub) ChangeFiles(ctx context.Context, number int) ([]string, error) {
 	if err := c.configured(); err != nil {
 		return nil, err
 	}
-	out := []string{}
+	out := newPathSet()
 	url := c.repoURL("/pulls/"+strconv.Itoa(number)+"/files") + "?per_page=100"
 	for url != "" {
 		var page []struct {
-			Filename string `json:"filename"`
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
 		}
 		next, err := c.do(ctx, http.MethodGet, url, nil, &page)
 		if err != nil {
 			return nil, err
 		}
 		for _, f := range page {
-			out = append(out, f.Filename)
+			out.add(f.Filename, f.PreviousFilename)
 		}
 		url = next
 	}
-	return out, nil
+	return out.paths, nil
 }
 
 // pullHead is the head sha of pull request number.

@@ -87,10 +87,16 @@ type Server struct {
 	pipelines  map[int][]map[string]any // pipelines of a merge request, by its iid
 	jobs       map[int][]map[string]any // jobs of a pipeline, by pipeline id
 	traces     map[int64]string         // job log, by job id
-	refPipes   []map[string]any         // pipelines of a ref, each with "ref"
+	refPipes   []refPipeline            // pipelines of a ref
 	mrDiffs    map[int][]map[string]any // diffs of a merge request, by its iid
 	failDiffs2 map[int]bool             // merge requests whose diffs answer a 500 on page two
 	failJobs   map[int]bool             // pipelines whose jobs list answers a 500
+}
+
+// refPipeline is a pipeline seeded for a ref.
+type refPipeline struct {
+	ref  string
+	pipe map[string]any
 }
 
 // New starts a server that closes when the test ends.
@@ -879,7 +885,7 @@ func (s *Server) MRNotes(iid int) []string {
 func (s *Server) AddMRPipeline(iid, id int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pipelines[iid] = append(s.pipelines[iid], map[string]any{"id": id, "iid": id, "status": "success"})
+	s.pipelines[iid] = append(s.pipelines[iid], newPipeline(id, "success", ""))
 }
 
 // AddMRPipelineWith seeds a pipeline of merge request iid with the given status and web_url, as
@@ -887,7 +893,21 @@ func (s *Server) AddMRPipeline(iid, id int) {
 func (s *Server) AddMRPipelineWith(iid, id int, status, webURL string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pipelines[iid] = append(s.pipelines[iid], map[string]any{"id": id, "iid": id, "status": status, "web_url": webURL})
+	s.pipelines[iid] = append(s.pipelines[iid], newPipeline(id, status, webURL))
+}
+
+// newPipeline is a pipeline in GitLab's REST shape; web_url is left out when empty.
+func newPipeline(id int, status, webURL string) map[string]any {
+	p := map[string]any{"id": id, "iid": id, "status": status}
+	if webURL != "" {
+		p["web_url"] = webURL
+	}
+	return p
+}
+
+// newestFirst sorts pipelines by id, highest first.
+func newestFirst(ps []map[string]any) {
+	slices.SortFunc(ps, func(a, b map[string]any) int { return toInt(b["id"]) - toInt(a["id"]) })
 }
 
 // AddJob seeds a job of pipeline pid in GitLab's REST shape; "id" is required.
@@ -910,7 +930,7 @@ func (s *Server) listMRPipelines(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	ps := slices.Clone(s.pipelines[iid])
 	s.mu.Unlock()
-	slices.SortFunc(ps, func(a, b map[string]any) int { return toInt(b["id"]) - toInt(a["id"]) })
+	newestFirst(ps)
 	paginate(w, r, toAny(ps))
 }
 
@@ -919,7 +939,7 @@ func (s *Server) listPipelineJobs(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if s.failJobs[pid] {
 		s.mu.Unlock()
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "500 Internal Server Error"})
+		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	out := toAny(s.jobs[pid])
@@ -953,7 +973,8 @@ func (s *Server) getProject(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) AddRefPipeline(ref string, id int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refPipes = append(s.refPipes, map[string]any{"id": id, "iid": id, "ref": ref, "status": "success"})
+	p := newPipeline(id, "success", "")
+	s.refPipes = append(s.refPipes, refPipeline{ref, p})
 }
 
 // FailJobs makes the jobs list of pipeline pid answer a 500.
@@ -972,12 +993,12 @@ func (s *Server) listRefPipelines(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	var ps []map[string]any
 	for _, p := range s.refPipes {
-		if ref == "" || p["ref"] == ref {
-			ps = append(ps, p)
+		if ref == "" || p.ref == ref {
+			ps = append(ps, p.pipe)
 		}
 	}
 	s.mu.Unlock()
-	slices.SortFunc(ps, func(a, b map[string]any) int { return toInt(b["id"]) - toInt(a["id"]) })
+	newestFirst(ps)
 	paginate(w, r, toAny(ps))
 }
 

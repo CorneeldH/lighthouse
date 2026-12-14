@@ -161,9 +161,9 @@ func TestGitHubRefChecksSkipsPendingAndMissing(t *testing.T) {
 }
 
 func TestGitHubRefChecksNoFinishedCheck(t *testing.T) {
-	c, _ := refChecksServer(t, []string{"h1", "h2"}, map[string][]map[string]any{
-		"h1": {run(1, "macos", "queued", "")},
-		"h2": {run(2, "linux", "completed", "success")},
+	c, _ := refChecksServer(t, []string{"n1", "n2"}, map[string][]map[string]any{
+		"n1": {run(1, "macos", "queued", "")},
+		"n2": {run(2, "linux", "completed", "success")},
 	})
 	got, err := c.RefChecks(context.Background(), "main", "macos")
 	if err != nil || got != nil {
@@ -173,9 +173,9 @@ func TestGitHubRefChecksNoFinishedCheck(t *testing.T) {
 
 // A failing read is an error, also when an older commit would have answered.
 func TestGitHubRefChecksReadFailure(t *testing.T) {
-	c, _ := refChecksServer(t, []string{"h1", "h2"}, map[string][]map[string]any{
-		"h2": {run(2, "macos", "completed", "success")},
-	}, "h1")
+	c, _ := refChecksServer(t, []string{"e1", "e2"}, map[string][]map[string]any{
+		"e2": {run(2, "macos", "completed", "success")},
+	}, "e1")
 	if got, err := c.RefChecks(context.Background(), "main", "macos"); err == nil {
 		t.Errorf("RefChecks = %+v, nil; want an error", got)
 	}
@@ -183,6 +183,12 @@ func TestGitHubRefChecksReadFailure(t *testing.T) {
 	if got, err := c.RefChecks(context.Background(), "nobranch", "macos"); err == nil {
 		t.Errorf("unknown ref: RefChecks = %+v, nil; want an error", got)
 	}
+}
+
+// ghFile is a file of a pull request in GitHub's REST shape.
+type ghFile struct {
+	Filename         string `json:"filename"`
+	PreviousFilename string `json:"previous_filename,omitempty"`
 }
 
 // filesServer serves the files of pull request 5 in two pages; failPage2 makes the second fail.
@@ -196,11 +202,11 @@ func filesServer(t *testing.T, failPage2 bool) *GitHub {
 				http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
 				return
 			}
-			writeTestJSON(t, w, []map[string]any{{"filename": "c.go"}})
+			writeTestJSON(t, w, []ghFile{{Filename: "c.go"}})
 			return
 		}
 		w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/pulls/5/files?per_page=100&page=2>; rel="next"`, base))
-		writeTestJSON(t, w, []map[string]any{{"filename": "a.go"}, {"filename": "dir/b.md"}})
+		writeTestJSON(t, w, []ghFile{{Filename: "a.go"}, {Filename: "dir/b.md", PreviousFilename: "src/b.go"}})
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -212,7 +218,7 @@ func filesServer(t *testing.T, failPage2 bool) *GitHub {
 
 func TestGitHubChangeFilesFollowsEveryPage(t *testing.T) {
 	got, err := filesServer(t, false).ChangeFiles(context.Background(), 5)
-	if want := []string{"a.go", "dir/b.md", "c.go"}; err != nil || !slices.Equal(got, want) {
+	if want := []string{"a.go", "dir/b.md", "src/b.go", "c.go"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("ChangeFiles = %v, %v; want %v", got, err, want)
 	}
 }

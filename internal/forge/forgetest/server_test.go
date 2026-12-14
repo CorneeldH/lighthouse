@@ -299,7 +299,7 @@ func TestPullFilesAndRefCommitsServed(t *testing.T) {
 	}
 	srv.PullFiles = map[int][]string{5: paths}
 	srv.RefCommits = map[string][]string{"main": shas}
-	srv.Branches = map[string][]map[string]any{"b": {{"number": 6, "state": "OPEN", "headRefOid": "sha001",
+	srv.Branches = map[string][]map[string]any{"b": {{"state": "OPEN", "headRefOid": "sha001",
 		"statusCheckRollup": map[string]any{"state": "FAILURE"}}}}
 	c := client(srv)
 	got, err := c.ChangeFiles(context.Background(), 5)
