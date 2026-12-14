@@ -20,6 +20,8 @@ var parityCommands = map[string]string{
 	"post-brake-seen":        "brake seen",
 	"post-scheduled-seen":    "scheduled seen",
 	"get-usage":              "usage report",
+	"get-questions":          "questions",
+	"get-returned":           "returned",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception
@@ -36,8 +38,6 @@ var parityExceptions = map[string]parityException{
 
 	"get-runs":                   {Reason: "no CLI command yet", Issue: "#766"},
 	"get-cleanup":                {Reason: "no CLI command yet", Issue: "#766"},
-	"get-questions":              {Reason: "no CLI command yet", Issue: "#767"},
-	"get-returned":               {Reason: "no CLI command yet", Issue: "#767"},
 	"get-priorities":             {Reason: "no CLI command yet", Issue: "#768"},
 	"post-milestone-ranks":       {Reason: "no CLI command yet", Issue: "#768"},
 	"get-telemetry-components":   {Reason: "no CLI command yet", Issue: "#769"},
