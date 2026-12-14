@@ -244,11 +244,12 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/telemetry/record_test.go:TestEnsureTrajectorySetsStandard`,
   `internal/runs/runs_test.go:TestTakeAppliesToTelemetryCreatedTrajectory` and
   `internal/runs/runs_test.go:TestTakeKeepsTrajectoryAssignment`.
-- The reviewer comparison counts each reviewer by its own severity,
-  `internal/review/compare/tally_test.go:TestTally_CounterfactualUsesOwnSeverity`.
+- The reviewer comparison counts each reviewer by its own severity, `internal/review/compare/tally_test.go:TestTally_CounterfactualUsesOwnSeverity`.
 - A forge read (GET) that gets a 502, 503 or 504 is retried once after a backoff, a write never,
   `internal/forge/github_test.go:TestReadRetriesTransient5xxOnce` and
   `internal/forge/github_test.go:TestWriteIsNotRetried`.
+- The runs view is one `dispatch.RunsDoc`; empty lists marshal to `[]`, so the endpoint and
+  `lighthouse runs --json` print the same JSON, `internal/dispatch/view_test.go`.
 
 ## Where to start reading
 

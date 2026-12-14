@@ -257,6 +257,14 @@
  },
  {
   "args": [
+   "review.security_paths"
+  ],
+  "rc": 0,
+  "stdout": ".claude/hooks/**\n.github/workflows/**\n**/*auth*\n**/*token*\n**/*secret*\n**/*credential*\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "agent_audit.ignore"
   ],
   "rc": 0,

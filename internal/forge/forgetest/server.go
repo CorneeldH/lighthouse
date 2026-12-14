@@ -93,6 +93,12 @@ type Server struct {
 	LabelColors map[string]string
 	// Commits are the shas GET /repos/{owner}/{name}/commits/{sha} knows; any other answers 404.
 	Commits []string
+	// PullFiles are the file paths of the diff per pull request number, served by
+	// GET .../pulls/{number}/files in pages, as {"filename": path}.
+	PullFiles map[int][]string
+	// RefCommits are the shas per ref, newest first, served by GET .../commits?sha=<ref> in
+	// pages; a ref that is missing answers 404.
+	RefCommits map[string][]string
 	// Compares maps "<sha>...<branch>" to the status GET .../compare/{sha}...{branch} answers
 	// ("identical", "ahead", "behind", "diverged"); a pair that is missing answers 404.
 	Compares map[string]string

@@ -64,6 +64,13 @@ else
   echo "no fail check — red is then a conflict, a pending check or a run that did not start"
 fi
 
+echo "=== red cause ==="
+if printf '%s' "$CK" | jq -e 'any(.[]; .bucket == "fail")' >/dev/null; then
+  lighthouse red-cause "$N" || echo "red-cause: could not decide — read it as unknown"
+else
+  echo "no fail check — no red cause to read"
+fi
+
 echo "=== roborev ==="
 if test -e .roborev.toml; then
   RB=$(printf '%s' "$PR" | jq -r '.comments[] | select((.author == "github-actions[bot]" or .author == "github-actions") and (.body | contains("roborev-pr-comment"))) | .body | @json' 2>/dev/null) \
@@ -97,6 +104,12 @@ Four things in this block are measured, not taste (the `=== roborev ===` part fo
   four lines on that same log, with the cause in them.
 - **Every searching step has an `|| echo` branch.** A grep that finds nothing gives exit 1, and
   with `pipefail` "no output" then reads as "crashed".
+
+**Route on `=== red cause ===` before you go on.** If `lighthouse red-cause` returned at least one red
+check, and **every red check** is `environment`, and the `merge=` field of the diagnosis line is not
+`conflicting` (any case; `unknown` is not a conflict), go to section 4 (environment) and stop: no worktree, no fix.
+In every other case (a `code` or `unknown` check, an empty `[]`, a conflicting PR, or no red-cause
+output) continue with section 2; a conflict still goes through sections 2 and 3.
 
 ## 2. Work in the worktree of the head branch
 
@@ -156,6 +169,25 @@ report with which extras you measure.
 **A test that seems to contradict the specification: stop and report.** When the test and the issue's acceptance criteria disagree, change neither the test nor the code around it. A test that still pins behaviour the PR deliberately changed (per its issue) is not this case: update it. Name the test, the criterion it contradicts and what you saw in your answer (or in a PR comment), and stop.
 
 ## 4. A red job without a failed test
+
+First read `=== red cause ===` of the diagnosis: `lighthouse red-cause` prints per red check
+whether the cause is the environment (CI infrastructure, a registry, a runner) or the code of the
+PR. The JSON field `conclusion` is Dutch; read it so: `omgeving` is `environment`, `code` is `code`
+and `onbekend` is `unknown`. `reasons` says why, `--check <name>` limits it to one check.
+
+- **`environment`** (red on the default branch too, the diff touches none of the failed packages,
+  and the failure matches a known environment pattern): the code is not at fault. Look for an open
+  issue first with `lighthouse forge issue search "<check name>"`. Create an issue
+  with `lighthouse forge issue create`, or extend the open one about the same failure with
+  `lighthouse forge issue comment`: name the check, the failed package and the `reasons`. Do not
+  re-run the checks and push nothing. A push starts the same red round again. Report the issue and stop, **but only when every red check is `environment`**. With a mix
+  (one check `environment`, another `code` or `unknown`) file or extend the issue for the
+  environment checks, then continue with sections 2 and 3 for the rest.
+- **`unknown`** and **`code`**: continue as before, with sections 2 and 3. `unknown` is also the answer
+  when the default branch has no run of that check (`ci.yml` does not run on a push to it):
+  the tool does not guess, so judge the log yourself.
+
+Below: a red job where no test failed at all.
 
 If a host-wide OOM kills a self-hosted runner, the job fails without a single test failing.
 Recognition: in
