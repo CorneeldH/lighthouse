@@ -67,6 +67,11 @@ cd web && npm ci && npm run build && cd ..
 GOBIN=~/.local/bin go install ./cmd/lighthouse
 ```
 
+If the UI embedded in a clone-built binary does not match `web/` of that build (you pulled or
+committed changes under `web/` and did not rebuild), `lighthouse serve` logs a warning and the
+UI shows a banner "Oude web-UI". Rebuild: `cd web && npm run build`, then
+`go install ./cmd/lighthouse`, then restart the service.
+
 A build from a clone reports version `dev`, and `lighthouse init` writes that version into
 `.lighthouse/manifest.toml`. For a repository you run `init` in, use a release binary or a
 tag instead.
@@ -196,6 +201,12 @@ The health endpoint answers `{"version":"…"}`. The page answers with
 `content="placeholder"` means the binary was built without the UI (`go install …@main`, or a
 clone without `npm run build`). The log shows
 `lighthouse: listening on 127.0.0.1:8127`.
+
+To see whether the embedded UI is current, run `lighthouse version` (a clone build prints a line
+`ui: <commit> (<status>)`) or `curl -s http://127.0.0.1:8127/api/health | grep ui_status`. The
+status is `ok` (the UI matches the build commit), `stale` (`web/` changed after the UI was built:
+rebuild as above), `unknown` (it cannot be told, for example a build with uncommitted changes or
+without git) or `release` (a release build; CI builds its UI).
 
 The API is read-only. Its routes:
 

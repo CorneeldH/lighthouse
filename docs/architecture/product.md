@@ -103,6 +103,9 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   then moves the binary to `~/.local/bin`. `docs/site/platform.js` (pure functions) picks the
   visitor's platform; `docs/site/download.js` opens that block and fills the release label from
   the GitHub API.
+- **UI-status in `version`.** `lighthouse version` (`internal/cli/version.go`) drukt, als de
+  ingebouwde UI een stempel heeft, een regel `ui: <korte commit> (<status>)` af. Hoe de status
+  ontstaat staat in [server](server.md) onder *UI-stempel*.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
   label, with headings from `.lighthouse/headings.toml` in any language variant.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
