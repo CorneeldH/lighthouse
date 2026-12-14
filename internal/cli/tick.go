@@ -1012,10 +1012,11 @@ func (m *runProbe) permission(ctx context.Context, r runs.OpenRun) (*dispatch.Pe
 }
 
 // selfPermission reads the note from the state directory and, for a missing path on self, adds
-// the Candidates of the worktree.
+// the Candidates of the worktree. A note of an earlier run on the same session (OfRun) is not
+// searched: Decide does not count it, and the walk would run every tick the note stays.
 func (m *runProbe) selfPermission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
 	p, err := dispatch.ReadPermission(m.stateDir, r.SessionID)
-	if err != nil || p == nil || !p.Missing || p.Worktree == "" || r.Node != "" {
+	if err != nil || p == nil || r.Node != "" || !p.Searchable(r.StartedAt) {
 		return p, err
 	}
 	// A workspace the workplace no longer knows (or cannot look up) is not measured: the note

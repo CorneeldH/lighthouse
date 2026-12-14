@@ -1482,7 +1482,7 @@ func besideWorktree(path, worktree string) bool {
 // an earlier run on the same session (a resume): it does not count.
 func (c runCtx) pendingPermission() *Permission {
 	p := c.state.Permission
-	if p == nil || p.At.Before(c.row.StartedAt) || c.threadActivity(p.Thread).After(p.At) {
+	if p == nil || !p.OfRun(c.row.StartedAt) || c.threadActivity(p.Thread).After(p.At) {
 		return nil
 	}
 	return p

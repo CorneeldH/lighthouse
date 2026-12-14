@@ -1478,15 +1478,22 @@ func TestRunProbePermissionMeasuresCandidates(t *testing.T) {
 			t.Errorf("permission = %+v, %v; want Candidates [%s]", got, err, hit)
 		}
 	})
+	// A resume reuses the session and its note: a note from before the run's start is not
+	// searched, as Decide does not count it.
+	resumedLater := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	for name, c := range map[string]struct {
-		body []byte
+		body    []byte
+		started time.Time
 	}{
-		"self, no hit":                  {note(true, "/h/none/there.md", wt)},
-		"self, not missing":             {note(false, missingPath, wt)},
-		"self, no worktree in the note": {note(true, missingPath, "")},
+		"self, no hit":                  {note(true, "/h/none/there.md", wt), time.Time{}},
+		"self, not missing":             {note(false, missingPath, wt), time.Time{}},
+		"self, no worktree in the note": {note(true, missingPath, ""), time.Time{}},
+		"self, note of an earlier run":  {note(true, missingPath, wt), resumedLater},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := probe(t, c.body).permission(ctx, run)
+			r := run
+			r.StartedAt = c.started
+			got, err := probe(t, c.body).permission(ctx, r)
 			if err != nil || got == nil || got.Candidates != nil {
 				t.Errorf("permission = %+v, %v; want no Candidates", got, err)
 			}

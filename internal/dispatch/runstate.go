@@ -58,6 +58,18 @@ type Permission struct {
 	Candidates []string `json:"candidates,omitempty"`
 }
 
+// OfRun reports whether the note belongs to the run that started at started: a resume reuses the
+// session and its note, so a note from before the run's start is one of an earlier run.
+func (p *Permission) OfRun(started time.Time) bool {
+	return !p.At.Before(started)
+}
+
+// Searchable reports whether gather searches the run's worktree for the note's path: a missing
+// path, of a session with a worktree, in a note of the run that started at started.
+func (p *Permission) Searchable(started time.Time) bool {
+	return p.Missing && p.Worktree != "" && p.OfRun(started)
+}
+
 // Duration is a time.Duration that reads and writes as text ("1h").
 type Duration time.Duration
 
