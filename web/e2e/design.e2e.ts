@@ -14,10 +14,12 @@ import {
 } from './design-checks.ts'
 import type { Scenario } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
-import { expectRegions, type PrioritiesView, TAB_HASH, type TabName } from './regions.ts'
+import { expectRegions, openView, type PrioritiesView, TAB_HASH, type TabName } from './regions.ts'
 
 const VIEWPORTS = [
+  { width: 1280, height: 800 },
   { width: 1366, height: 768 },
+  { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
 ]
 const THEMES: Theme[] = ['light', 'dark']
@@ -54,16 +56,6 @@ const SCENARIOS: Array<{ tab: TabName; view?: PrioritiesView }> = [
   { tab: 'priorities', view: 'status' },
   { tab: 'priorities', view: 'milestones-priority' },
 ]
-
-// Opens the Priorities view of a scenario, which the toolbar keeps in the page.
-async function openView(page: Page, view: PrioritiesView | undefined): Promise<void> {
-  if (view === undefined) return
-  const views = page.getByRole('group', { name: 'View', exact: true })
-  await views.getByRole('button', { name: view === 'status' ? /^Status/ : /^Milestones/ }).click()
-  if (view === 'milestones-priority') {
-    await page.getByRole('group', { name: 'Order', exact: true }).getByRole('button', { name: 'Priority', exact: true }).click()
-  }
-}
 
 for (const { tab, view } of SCENARIOS) {
   for (const theme of THEMES) {

@@ -16,7 +16,7 @@ import { UsagePanel } from '@/components/UsagePanel'
 export default function App() {
   const [tab, setTab] = useHashTab()
   return (
-    <main className={`mx-auto space-y-6 p-6 ${tab !== 'controller' ? 'max-w-[1180px]' : 'max-w-3xl'}`}>
+    <main className="mx-auto max-w-[1280px] space-y-6 p-6">
       <Header />
       <UsagePanel />
       <Tabs active={tab} onChange={setTab} />
