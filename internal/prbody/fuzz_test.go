@@ -23,6 +23,9 @@ func FuzzCheckBody(f *testing.F) {
 	}
 	acCount := func(nr int) (int, bool, string) { return nr % 4, nr%2 == 0, "cause" }
 	f.Fuzz(func(t *testing.T, body string) {
+		if got := ClosesTargets("", Repo{Kind: "github"}); len(got) != 0 {
+			t.Fatalf("ClosesTargets(\"\") = %v, want none", got)
+		}
 		StripComments(body)
 		for _, repo := range repos {
 			ClosesTargets(body, repo)
@@ -42,12 +45,9 @@ func FuzzClosesTargetsFindsEmbedded(f *testing.F) {
 	f.Add("a\r", "\nb", uint16(7))
 	repo := Repo{Kind: "github"}
 	f.Fuzz(func(t *testing.T, prefix, suffix string, n uint16) {
-		for _, text := range []string{prefix, suffix} {
-			for _, marker := range []string{"<!--", "-->", "`", "~~~"} {
-				if strings.Contains(text, marker) {
-					t.Skip("comment, code span or fence: legitimately not counted")
-				}
-			}
+		// StripComments removes `<!-- … -->` and nothing else: code spans and fences are not excluded.
+		if strings.Contains(prefix, "<!--") || strings.Contains(suffix, "<!--") {
+			t.Skip("HTML comment: stripped before the targets are read")
 		}
 		body := prefix + "\nCloses #" + strconv.Itoa(int(n)) + "\n" + suffix
 		if got := ClosesTargets(body, repo); !slices.Contains(got, int(n)) {
