@@ -5,7 +5,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
 import type { TabName } from './regions.ts'
 
-export type Rule = 'UI-05' | 'UI-10' | 'UI-13' | 'UI-20'
+export type Rule = 'UI-05' | 'UI-10' | 'UI-13' | 'UI-20' | 'UI-23' | 'UI-25' | 'UI-26' | 'UI-28' | 'UI-29'
 export type Theme = 'light' | 'dark'
 
 export interface Finding {
@@ -98,9 +98,9 @@ export async function contrastFindings(page: Page): Promise<Finding[]> {
 
 // UI-20: text that runs out of its element, is clipped without its full text in a title or
 // accessible name, or lies outside the viewport.
-export async function detectOverflow(page: Page): Promise<Finding[]> {
+export async function detectOverflow(page: Page, rule: 'UI-20' | 'UI-28' | 'UI-29' = 'UI-20'): Promise<Finding[]> {
   await page.evaluate(installHelpers)
-  return page.evaluate(() => {
+  return page.evaluate((rule) => {
     const TOLERANCE = 1
     const style = (el: Element) => getComputedStyle(el)
     // The nearest ancestor that clips or scrolls on an axis; null is the viewport.
@@ -178,10 +178,10 @@ export async function detectOverflow(page: Page): Promise<Finding[]> {
       return null
     }
 
-    const out: { rule: 'UI-20'; selector: string; message: string }[] = []
+    const out: { rule: typeof rule; selector: string; message: string }[] = []
     const root = document.documentElement
     if (root.scrollWidth > root.clientWidth + TOLERANCE) {
-      out.push({ rule: 'UI-20', selector: 'html', message: `page scrolls sideways (${root.scrollWidth} > ${root.clientWidth})` })
+      out.push({ rule, selector: 'html', message: `page scrolls sideways (${root.scrollWidth} > ${root.clientWidth})` })
     }
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -189,10 +189,10 @@ export async function detectOverflow(page: Page): Promise<Finding[]> {
       if (!el || !(n.textContent ?? '').trim() || el.closest('svg, script, style')) continue
       if (!el.checkVisibility({ visibilityProperty: true }) || visuallyHidden(blockOf(el))) continue
       const why = problem(n as Text, el)
-      if (why) out.push({ rule: 'UI-20', selector: window.__lhDesign!.describe(el), message: why })
+      if (why) out.push({ rule, selector: window.__lhDesign!.describe(el), message: why })
     }
     return out
-  })
+  }, rule)
 }
 
 // UI-10: the first family of the body text, when that font face is loaded; else `not loaded: <family>`.
@@ -233,4 +233,136 @@ export async function clickTargets(page: Page, coarse: boolean): Promise<Finding
 export function expectClean(findings: Finding[], ctx: Context, label: string): void {
   const lines = [...new Set(findings.map((f) => `[${f.rule}] ${f.selector}: ${f.message}`))]
   expect.soft(lines, `${label} (${ctx.tab}${ctx.view ? ` ${ctx.view}` : ''}, ${ctx.theme}${ctx.coarse ? ', touch' : ''})`).toEqual([])
+}
+
+// UI-23: the WCAG 2.2 AA tags axe runs.
+export const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] as const
+
+// Measured elsewhere: color-contrast by UI-05, target-size by UI-13 (with its named exceptions).
+const AXE_SKIPPED = ['color-contrast', 'target-size']
+
+// UI-23: every axe violation of the WCAG 2.2 AA tags, except the rules UI-05 and UI-13 own.
+export async function axeFindings(page: Page): Promise<Finding[]> {
+  const result = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze()
+  await page.evaluate(installHelpers)
+  const out: Finding[] = []
+  for (const violation of result.violations) {
+    if (AXE_SKIPPED.includes(violation.id)) continue
+    for (const node of violation.nodes) {
+      const last = node.target.map(String).at(-1) ?? ''
+      const selector = await page.evaluate(
+        (sel) => {
+          const el = document.querySelector(sel)
+          return el ? window.__lhDesign!.describe(el) : sel
+        },
+        last,
+      )
+      out.push({ rule: 'UI-23', selector, message: `${violation.id}: ${(node.any[0]?.message ?? violation.help).replace(/\s+/g, ' ')}` })
+    }
+  }
+  return out
+}
+
+// UI-25 and UI-26: the keyboard round. Tab from the top of the page, at most this many steps.
+const MAX_TAB_STEPS = 200
+
+// What belongs in the tab order; disabled, inert, aria-hidden and aria-disabled things do not.
+const FOCUSABLE =
+  'a[href],button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),[role=button],[role=tab],[tabindex]:not([tabindex="-1"])'
+
+interface TabStop {
+  index: number
+  selector: string
+  visible: boolean
+  indicator: boolean
+  covered: boolean
+}
+
+// UI-25 (WCAG 2.1.1, 2.1.2) and UI-26 (2.4.7, 2.4.11): Tab through the page; every stop must be
+// visible, show a focus indicator and not lie under something else; the round must end; and every
+// visible control must be a stop.
+export async function keyboardFindings(page: Page): Promise<Finding[]> {
+  await page.evaluate(installHelpers)
+  // Start at the top: nothing focused, the next Tab enters the page.
+  await page.evaluate(() => {
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    window.scrollTo(0, 0)
+    // Index the stops by a data attribute, so a visited element is recognised on return.
+    document.querySelectorAll('[data-lh-tab]').forEach((e) => e.removeAttribute('data-lh-tab'))
+  })
+  const out: Finding[] = []
+  const visited = new Set<number>()
+  let ended = false
+  for (let step = 0; step < MAX_TAB_STEPS && !ended; step++) {
+    await page.keyboard.press('Tab')
+    const stop: TabStop | null = await page.evaluate((visitedIds) => {
+      const el = document.activeElement
+      if (!el || el === document.body || el === document.documentElement) return null
+      let id = Number(el.getAttribute('data-lh-tab') ?? NaN)
+      if (Number.isNaN(id)) {
+        id = document.querySelectorAll('[data-lh-tab]').length + 1
+        el.setAttribute('data-lh-tab', String(id))
+      }
+      if (visitedIds.includes(id)) return { index: -id, selector: '', visible: true, indicator: true, covered: false }
+      const s = getComputedStyle(el)
+      const r = el.getBoundingClientRect()
+      const indicator = (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== 'none'
+      const visible = el.checkVisibility({ visibilityProperty: true }) && r.width > 0 && r.height > 0
+      // The element must be the topmost thing at its own centre (or contain it).
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      const covered = visible && !(top && (top === el || el.contains(top)))
+      return { index: id, selector: window.__lhDesign!.describe(el), visible, indicator, covered }
+    }, [...visited])
+    if (!stop) {
+      ended = true
+      break
+    }
+    if (stop.index < 0) {
+      ended = true
+      break
+    }
+    visited.add(stop.index)
+    if (!stop.visible) {
+      out.push({ rule: 'UI-26', selector: stop.selector, message: 'focused element is not visible' })
+      continue
+    }
+    if (!stop.indicator) out.push({ rule: 'UI-26', selector: stop.selector, message: 'focused element has no focus indicator (outline or box-shadow)' })
+    if (stop.covered) out.push({ rule: 'UI-26', selector: stop.selector, message: 'focused element is covered by another element' })
+  }
+  if (!ended) {
+    out.push({ rule: 'UI-25', selector: 'page', message: `keyboard trap: Tab did not leave or loop the page within ${MAX_TAB_STEPS} steps (2.1.2)` })
+  }
+  // Every visible control must have been a stop (only meaningful when the round ended).
+  const unreached = await page.evaluate(
+    ({ focusable }) => {
+      const out: string[] = []
+      for (const el of document.querySelectorAll(focusable)) {
+        if (el.closest('[inert], [aria-hidden=true]') || el.matches('[aria-disabled=true], :disabled')) continue
+        if (!el.checkVisibility({ visibilityProperty: true })) continue
+        const r = el.getBoundingClientRect()
+        if (r.width === 0 || r.height === 0) continue
+        if (el.hasAttribute('data-lh-tab')) continue
+        out.push(window.__lhDesign!.describe(el))
+      }
+      return out
+    },
+    { focusable: FOCUSABLE },
+  )
+  if (ended) for (const selector of unreached) out.push({ rule: 'UI-25', selector, message: 'not reachable by Tab (2.1.1)' })
+  await page.evaluate(() => document.querySelectorAll('[data-lh-tab]').forEach((e) => e.removeAttribute('data-lh-tab')))
+  return out
+}
+
+// UI-29 (WCAG 1.4.12): the text spacing a user may set; nothing may be lost or clipped.
+export const TEXT_SPACING_CSS =
+  '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important } p { margin-bottom: 2em !important }'
+
+// Runs `fn` with the text spacing CSS applied, and removes it again.
+export async function withTextSpacing<T>(page: Page, fn: () => Promise<T>): Promise<T> {
+  const tag = await page.addStyleTag({ content: TEXT_SPACING_CSS })
+  try {
+    return await fn()
+  } finally {
+    await tag.evaluate((el) => (el as Element).remove())
+  }
 }
