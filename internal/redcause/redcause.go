@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -52,19 +54,37 @@ func conclude(redOnMain, diffTouches *bool, envPattern *string) string {
 }
 
 // Analyse answers the three questions for each red check of a PR. only, when
-// set, restricts it to that check name. The module path is read from go.mod in
-// the working directory.
+// set, restricts it to that check name; a named check that is not red gives an
+// empty result. The module path is read from the go.mod at the repository root
+// (diff paths are relative to that root), not from the working directory.
 func Analyse(ctx context.Context, src Source, pr int, only, defaultBranch string) ([]Result, error) {
-	module := ""
-	if b, err := os.ReadFile("go.mod"); err == nil {
-		module, _ = parseModule(string(b))
+	out, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return nil, fmt.Errorf("repository root: %w", err)
 	}
-	return AnalyseModule(ctx, src, pr, only, defaultBranch, module)
+	return AnalyseIn(ctx, src, pr, only, defaultBranch, strings.TrimSpace(string(out)))
+}
+
+// AnalyseIn is Analyse with the repository root given.
+func AnalyseIn(ctx context.Context, src Source, pr int, only, defaultBranch, root string) ([]Result, error) {
+	b, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return analyse(ctx, src, pr, only, defaultBranch, "", fmt.Sprintf("go.mod unreadable: %v", err))
+	}
+	module, err := parseModule(string(b))
+	if err != nil {
+		return analyse(ctx, src, pr, only, defaultBranch, "", err.Error())
+	}
+	return analyse(ctx, src, pr, only, defaultBranch, module, "")
 }
 
 // AnalyseModule is Analyse with the module path given; an empty module means
 // no failed package can be mapped to a directory.
 func AnalyseModule(ctx context.Context, src Source, pr int, only, defaultBranch, module string) ([]Result, error) {
+	return analyse(ctx, src, pr, only, defaultBranch, module, "module path unknown")
+}
+
+func analyse(ctx context.Context, src Source, pr int, only, defaultBranch, module, moduleReason string) ([]Result, error) {
 	checks, err := src.Checks(ctx, pr)
 	if err != nil {
 		return nil, fmt.Errorf("checks of PR %d: %w", pr, err)
@@ -78,7 +98,7 @@ func AnalyseModule(ctx context.Context, src Source, pr int, only, defaultBranch,
 		return results, nil
 	}
 	files, filesErr := src.ChangeFiles(ctx, pr)
-	a := analyser{src: src, branch: defaultBranch, module: module, files: files, filesErr: filesErr}
+	a := analyser{src: src, branch: defaultBranch, module: module, moduleReason: moduleReason, files: files, filesErr: filesErr}
 	for _, c := range red {
 		r, err := a.check(ctx, c)
 		if err != nil {
@@ -108,11 +128,12 @@ func selectRed(checks []forge.Check, only string) ([]forge.Check, error) {
 }
 
 type analyser struct {
-	src      Source
-	branch   string
-	module   string
-	files    []string
-	filesErr error
+	src          Source
+	branch       string
+	module       string
+	moduleReason string
+	files        []string
+	filesErr     error
 }
 
 func (a *analyser) check(ctx context.Context, c forge.Check) (Result, error) {
@@ -123,6 +144,9 @@ func (a *analyser) check(ctx context.Context, c forge.Check) (Result, error) {
 	log, ok, err := a.log(ctx, c, &r)
 	if err != nil {
 		return r, err
+	}
+	if !ok && a.filesErr != nil {
+		r.Reasons = append(r.Reasons, fmt.Sprintf("changed files unavailable: %v", a.filesErr))
 	}
 	if ok {
 		a.diffTouches(log, &r)
@@ -177,22 +201,44 @@ func (a *analyser) log(ctx context.Context, c forge.Check, r *Result) (string, b
 }
 
 // diffTouches is question 2: does the PR diff touch a package that failed?
+// A diff outside the failed packages that can still break them (go.mod,
+// go.sum, non-test Go code) leaves the answer open.
 func (a *analyser) diffTouches(log string, r *Result) {
 	if a.filesErr != nil {
 		r.Reasons = append(r.Reasons, fmt.Sprintf("changed files unavailable: %v", a.filesErr))
 		return
 	}
 	if a.module == "" {
-		r.Reasons = append(r.Reasons, "module path unknown (go.mod unreadable): cannot map failed packages to directories")
+		r.Reasons = append(r.Reasons, a.moduleReason+": cannot map failed packages to directories")
 		return
 	}
-	dirs := failedDirs(log, a.module)
+	dirs, unmapped := failedDirs(log, a.module)
+	if len(unmapped) > 0 {
+		r.Reasons = append(r.Reasons, "failed package outside the module: "+strings.Join(unmapped, ", "))
+		return
+	}
 	if len(dirs) == 0 {
 		r.Reasons = append(r.Reasons, "no failed Go package derivable from the log")
 		return
 	}
 	v := touches(a.files, dirs)
+	if !v && changesOutside(a.files) {
+		r.Reasons = append(r.Reasons, "diff changes code outside the failed packages")
+		return
+	}
 	r.DiffTouches = &v
+}
+
+// changesOutside reports a change that can break any package: go.mod, go.sum
+// or a non-test Go file.
+func changesOutside(files []string) bool {
+	for _, f := range files {
+		base := path.Base(f)
+		if base == "go.mod" || base == "go.sum" || (strings.HasSuffix(base, ".go") && !strings.HasSuffix(base, "_test.go")) {
+			return true
+		}
+	}
+	return false
 }
 
 func touches(files, dirs []string) bool {
@@ -215,8 +261,8 @@ var (
 // sorted, from "FAIL\t<importpath>" lines only: never from "ok" lines. A file
 // named in the log (foo_test.go:12:) belongs to the failed package whose FAIL
 // line follows it, so it adds no directory of its own. Import paths outside
-// the module are ignored.
-func failedDirs(log, module string) []string {
+// the module are returned as unmapped: the picture is then incomplete.
+func failedDirs(log, module string) (dirs, unmapped []string) {
 	seen := map[string]bool{}
 	for _, line := range strings.Split(log, "\n") {
 		line = stampPrefix.ReplaceAllString(strings.TrimRight(line, "\r"), "")
@@ -226,14 +272,16 @@ func failedDirs(log, module string) []string {
 		}
 		if dir, ok := moduleDir(m[1], module); ok {
 			seen[dir] = true
+		} else {
+			unmapped = append(unmapped, m[1])
 		}
 	}
-	dirs := make([]string, 0, len(seen))
+	dirs = make([]string, 0, len(seen))
 	for d := range seen {
 		dirs = append(dirs, d)
 	}
 	sort.Strings(dirs)
-	return dirs
+	return dirs, unmapped
 }
 
 // moduleDir strips the module path from an import path.
@@ -256,5 +304,5 @@ func parseModule(goMod string) (string, error) {
 			return strings.Trim(f[1], `"`), nil
 		}
 	}
-	return "", errors.New("no module line in go.mod")
+	return "", errors.New("go.mod has no module line")
 }

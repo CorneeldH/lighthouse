@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -22,7 +25,8 @@ const (
 	plainLog    = "FAIL\texample.com/lh/internal/beta\t0.010s"
 	netFailLog  = "FAIL\texample.com/lh/internal/beta\t0.010s\n" + netLog
 	betaFile    = "internal/beta/beta.go"
-	alphaFile   = "internal/alpha/alpha.go"
+	alphaFile   = "docs/alpha.md"
+	alphaCode   = "internal/alpha/alpha.go"
 	concEnv     = "omgeving"
 	concCode    = "code"
 	concUnknown = "onbekend"
@@ -231,16 +235,16 @@ const multiPackageLog = `2026-05-01T10:00:01.1234567Z ok  	example.com/lh/intern
 `
 
 func TestFailedDirsComeOnlyFromFailLines(t *testing.T) {
-	got := failedDirs(multiPackageLog, testModule)
+	got, unmapped := failedDirs(multiPackageLog, testModule)
 	want := []string{"cmd/tool", "internal/beta"}
-	if !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(got, want) || len(unmapped) != 0 {
 		t.Fatalf("failedDirs = %v, want %v", got, want)
 	}
 }
 
 func TestMultiPackageLogDiffTouchesOnlyFailedPackage(t *testing.T) {
 	// the diff touches alpha (ok) only: the failed packages are beta and tool.
-	r := analyseOne(t, scenario(bucketFail, multiPackageLog, alphaFile, "internal/gamma/g.go"))
+	r := analyseOne(t, scenario(bucketFail, multiPackageLog, alphaFile, "internal/gamma/g_test.go"))
 	if !boolIs(r.DiffTouches, false) {
 		t.Fatalf("ok packages must not count: %+v", r)
 	}
@@ -252,7 +256,7 @@ func TestMultiPackageLogDiffTouchesOnlyFailedPackage(t *testing.T) {
 }
 
 func TestDirPrefixIsNotSubstringMatch(t *testing.T) {
-	r := analyseOne(t, scenario(bucketFail, plainLog, "internal/beta2/x.go"))
+	r := analyseOne(t, scenario(bucketFail, plainLog, "internal/beta2/x_test.go"))
 	if !boolIs(r.DiffTouches, false) {
 		t.Fatalf("beta2 is not under beta: %+v", r)
 	}
@@ -298,5 +302,109 @@ func TestReadModule(t *testing.T) {
 	}
 	if _, err := parseModule("go 1.22\n"); err == nil {
 		t.Fatal("want error without module line")
+	}
+}
+
+func TestFailureOutsideModuleLeavesDiffUnknown(t *testing.T) {
+	log := plainLog + "\nFAIL\texample.com/other/gen\t0.1s\n" + netLog
+	r := analyseOne(t, scenario(bucketFail, log, "tools/gen/x_test.go"))
+	if r.DiffTouches != nil || r.Conclusion != concUnknown || !reasonsContain(r, "example.com/other/gen") {
+		t.Fatalf("unexpected: %+v", r)
+	}
+}
+
+func TestCodeOutsideFailedPackagesLeavesDiffUnknown(t *testing.T) {
+	for _, f := range []string{alphaCode, "go.mod", "go.sum", "sub/go.mod"} {
+		r := analyseOne(t, scenario(bucketFail, netFailLog, f))
+		if r.DiffTouches != nil || r.Conclusion != concUnknown || !reasonsContain(r, "outside the failed packages") {
+			t.Fatalf("%s: unexpected: %+v", f, r)
+		}
+	}
+}
+
+func TestHarmlessDiffOutsideFailedPackagesIsUntouched(t *testing.T) {
+	r := analyseOne(t, scenario(bucketFail, netFailLog, "docs/x.md", "internal/alpha/alpha_test.go", "web/a.ts"))
+	if !boolIs(r.DiffTouches, false) || r.Conclusion != concEnv {
+		t.Fatalf("unexpected: %+v", r)
+	}
+}
+
+func TestJobZeroAndChangeFilesErrorReportBoth(t *testing.T) {
+	s := scenario(bucketFail, netFailLog)
+	s.checks[0].Job = 0
+	s.filesErr = errors.New("boom changefiles")
+	r := analyseOne(t, s)
+	if !reasonsContain(r, "no job") || !reasonsContain(r, "boom changefiles") {
+		t.Fatalf("reasons = %v", r.Reasons)
+	}
+}
+
+func TestOnlyGreenCheckGivesEmptyResult(t *testing.T) {
+	s := scenario(bucketFail, plainLog)
+	s.checks = append(s.checks, forge.Check{Name: checkLint, Bucket: bucketPass})
+	res, err := AnalyseModule(context.Background(), s, 7, checkLint, testBranch, testModule)
+	if err != nil || res == nil || len(res) != 0 {
+		t.Fatalf("res=%#v err=%v", res, err)
+	}
+}
+
+func TestAnalyseInReadsModuleFromRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module "+testModule+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// nested module path under the root module: dir must stay root-relative.
+	log := "FAIL\t" + testModule + "/tools/gen\t0.1s"
+	res, err := AnalyseIn(context.Background(), scenario(bucketFail, log, "tools/gen/x_test.go"), 7, "", testBranch, root)
+	if err != nil || len(res) != 1 || !boolIs(res[0].DiffTouches, true) {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+func TestAnalyseInGoModProblemsAreReasons(t *testing.T) {
+	root := t.TempDir()
+	r := firstResult(t, root)
+	if r.DiffTouches != nil || !reasonsContain(r, "go.mod unreadable") {
+		t.Fatalf("unreadable: %+v", r)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("go 1.22\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r = firstResult(t, root)
+	if r.DiffTouches != nil || !reasonsContain(r, "no module line") {
+		t.Fatalf("no module line: %+v", r)
+	}
+}
+
+func firstResult(t *testing.T, root string) Result {
+	t.Helper()
+	res, err := AnalyseIn(context.Background(), scenario(bucketFail, netFailLog, alphaFile), 7, "", testBranch, root)
+	if err != nil || len(res) != 1 {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	return res[0]
+}
+
+// Analyse itself must use the repository root, also from a nested directory.
+func TestAnalyseUsesRepositoryRootFromNestedDir(t *testing.T) {
+	root := t.TempDir()
+	nested := filepath.Join(root, "tools")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module "+testModule+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "go.mod"), []byte("module "+testModule+"/tools\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git init: %v %s", err, out)
+	}
+	t.Chdir(nested)
+	log := "FAIL\t" + testModule + "/tools/gen\t0.1s"
+	res, err := Analyse(context.Background(), scenario(bucketFail, log, "tools/gen/x_test.go"), 7, "", testBranch)
+	if err != nil || len(res) != 1 || !boolIs(res[0].DiffTouches, true) {
+		t.Fatalf("res=%+v err=%v", res, err)
 	}
 }
