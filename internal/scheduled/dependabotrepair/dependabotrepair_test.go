@@ -38,6 +38,11 @@ type fakeForge struct {
 	closed    map[int]string // issue number to comment
 	edited    int
 	nextIssue int
+
+	failCreates int   // the first failCreates CreateIssue calls fail
+	labelErr    error // CreateLabel fails with it
+	branchErr   error // BranchPRs fails with it
+	branchCalls int
 }
 
 func newFake() *fakeForge {
@@ -50,8 +55,11 @@ func (f *fakeForge) Login(context.Context) (string, error) { return bot, nil }
 func (f *fakeForge) ListChanges(context.Context, string) ([]forge.Change, error) {
 	return f.changes, f.listErr
 }
-func (f *fakeForge) BranchPRs(_ context.Context, b string) ([]forge.PR, error) { return f.prs[b], nil }
-func (f *fakeForge) Checks(_ context.Context, n int) ([]forge.Check, error)    { return f.checks[n], nil }
+func (f *fakeForge) BranchPRs(_ context.Context, b string) ([]forge.PR, error) {
+	f.branchCalls++
+	return f.prs[b], f.branchErr
+}
+func (f *fakeForge) Checks(_ context.Context, n int) ([]forge.Check, error) { return f.checks[n], nil }
 func (f *fakeForge) ListIssues(_ context.Context, fl forge.IssueFilter) ([]forge.Issue, error) {
 	var out []forge.Issue
 	for _, is := range f.issues {
@@ -63,10 +71,17 @@ func (f *fakeForge) ListIssues(_ context.Context, fl forge.IssueFilter) ([]forge
 }
 func (f *fakeForge) Labels(context.Context) ([]string, error) { return f.labels, nil }
 func (f *fakeForge) CreateLabel(_ context.Context, name, _ string) error {
+	if f.labelErr != nil {
+		return f.labelErr
+	}
 	f.labels = append(f.labels, name)
 	return nil
 }
 func (f *fakeForge) CreateIssue(_ context.Context, in forge.NewIssue) (forge.Issue, error) {
+	if f.failCreates > 0 {
+		f.failCreates--
+		return forge.Issue{}, errors.New("create failed")
+	}
 	f.nextIssue++
 	f.created = append(f.created, in)
 	is := forge.Issue{Number: f.nextIssue, Title: in.Title, Body: in.Body, Labels: in.Labels, State: "open", Author: bot}
@@ -132,7 +147,7 @@ func env(f *fakeForge, locale string, history ...runs.Row) scheduled.Env {
 }
 
 func (f *fakeForge) addRed(n int, sha string) {
-	f.addPR(n, "dependabot[bot]", "dependabot/go_modules/foo-1.2", sha, "OPEN", "FAILURE", false)
+	f.addPR(n, "dependabot[bot]", ref7, sha, "OPEN", "FAILURE", false)
 	f.checks[n] = []forge.Check{{Name: "test", Bucket: "fail"}, {Name: "lint", Bucket: "pass"}}
 }
 
@@ -176,6 +191,30 @@ func TestGateRunsForRedPR(t *testing.T) {
 	}
 }
 
+const (
+	ref7    = "dependabot/go_modules/foo-1.2"
+	skipTag = "[dependabot skip]"
+)
+
+// checkIssue asserts what a created issue says for one language.
+func checkIssue(t *testing.T, locale string, in forge.NewIssue) {
+	t.Helper()
+	wantTitle := map[string]string{"nl": "Dependabot-PR #7 is rood", "en": "Dependabot PR #7 is red"}[locale]
+	if !strings.HasPrefix(in.Title, wantTitle) || !slices.Equal(in.Labels, []string{dependabotrepair.Label}) {
+		t.Errorf("%s: title %q labels %v", locale, in.Title, in.Labels)
+	}
+	m, ok := dependabotrepair.ParseMarker(in.Body)
+	if !ok || m.PR != 7 || m.SHA != "sha1" || m.Ref != ref7 {
+		t.Errorf("%s: marker %+v ok=%v", locale, m, ok)
+	}
+	wantRule := map[string]string{"nl": "Gebruik geen " + skipTag + " in een commit.", "en": "Do not use " + skipTag + " in a commit."}[locale]
+	for _, want := range []string{wantRule, "https://example.test/pull/7", "Bump foo", "`test`", "🤖"} {
+		if !strings.Contains(in.Body, want) {
+			t.Errorf("%s: body lacks %q:\n%s", locale, want, in.Body)
+		}
+	}
+}
+
 func TestRunCreatesIssueForRedPR(t *testing.T) {
 	for _, locale := range []string{"nl", "en"} {
 		f := newFake()
@@ -186,34 +225,59 @@ func TestRunCreatesIssueForRedPR(t *testing.T) {
 		if len(f.created) != 1 {
 			t.Fatalf("%s: created %d issues, want 1", locale, len(f.created))
 		}
-		in := f.created[0]
-		wantTitle := map[string]string{"nl": "Dependabot-PR #7 is rood", "en": "Dependabot PR #7 is red"}[locale]
-		if !strings.HasPrefix(in.Title, wantTitle) || !slices.Equal(in.Labels, []string{"dependabot-repair"}) {
-			t.Errorf("%s: title %q labels %v", locale, in.Title, in.Labels)
+		checkIssue(t, locale, f.created[0])
+		if f.board[101] != "Controller" || !slices.Contains(f.labels, dependabotrepair.Label) {
+			t.Errorf("%s: board status %q, labels %v", locale, f.board[101], f.labels)
 		}
-		m, ok := dependabotrepair.ParseMarker(in.Body)
-		if !ok || m.PR != 7 || m.SHA != "sha1" || m.Ref != "dependabot/go_modules/foo-1.2" {
-			t.Errorf("%s: marker %+v ok=%v", locale, m, ok)
-		}
-		if !strings.Contains(in.Body, "[dependabot skip]") || !strings.Contains(in.Body, "https://example.test/pull/7") ||
-			!strings.Contains(in.Body, "Bump foo") || !strings.Contains(in.Body, "test") {
-			t.Errorf("%s: body lacks link, title, failing check or the dependabot-skip rule:\n%s", locale, in.Body)
-		}
-		if locale == "nl" && !strings.Contains(in.Body, "Gebruik geen [dependabot skip] in een commit.") {
-			t.Errorf("nl body lacks the forbidding sentence:\n%s", in.Body)
-		}
-		if locale == "en" && !strings.Contains(in.Body, "Do not use [dependabot skip] in a commit.") {
-			t.Errorf("en body lacks the forbidding sentence:\n%s", in.Body)
-		}
-		if !strings.Contains(in.Body, "🤖") {
-			t.Errorf("%s: body lacks the question marker", locale)
-		}
-		if f.board[101] != "Controller" {
-			t.Errorf("%s: board status = %q, want Controller", locale, f.board[101])
-		}
-		if !slices.Contains(f.labels, "dependabot-repair") {
-			t.Errorf("%s: label not created", locale)
-		}
+	}
+}
+
+func TestRunContinuesAfterFailedCreate(t *testing.T) {
+	f := newFake()
+	f.addRed(7, "sha1")
+	f.addPR(8, "dependabot[bot]", "dependabot/npm/b", "sha8", "OPEN", "FAILURE", false)
+	f.failCreates = 1
+	err := job(t).Run(context.Background(), nil, env(f, "nl"))
+	if err == nil || len(f.created) != 1 {
+		t.Fatalf("Run = %v, created %d; want an error and PR 8 created", err, len(f.created))
+	}
+	if m, _ := dependabotrepair.ParseMarker(f.created[0].Body); m.PR != 8 {
+		t.Errorf("created issue is for PR %d, want 8", m.PR)
+	}
+}
+
+func TestRunCreatesNothingWhenLabelFails(t *testing.T) {
+	f := newFake()
+	f.addRed(7, "sha1")
+	f.addPR(8, "dependabot[bot]", "dependabot/npm/b", "sha8", "OPEN", "FAILURE", false)
+	f.labelErr = errors.New("no label")
+	if err := job(t).Run(context.Background(), nil, env(f, "nl")); err == nil || len(f.created) != 0 {
+		t.Errorf("Run = %v, created %d; want an error and no issue", err, len(f.created))
+	}
+}
+
+func TestGateErrorsWhenBranchPRsFails(t *testing.T) {
+	f := newFake()
+	f.addRed(7, "sha1")
+	f.branchErr = errors.New("boom")
+	if v, err := job(t).Gate(context.Background(), env(f, "nl")); err == nil || v.Skip != "" {
+		t.Errorf("Gate = %+v, %v; want an error and no skip", v, err)
+	}
+}
+
+// Fails if closing asks the forge for the PR a second time instead of using the survey's state.
+func TestRunClosesWithoutReadingThePRAgain(t *testing.T) {
+	f := settle(t, "MERGED", "SUCCESS")
+	if len(f.closed) != 1 {
+		t.Fatalf("closed %v, want one", f.closed)
+	}
+	f.issues[0].State = "open"
+	f.branchCalls = 0
+	if err := job(t).Run(context.Background(), nil, env(f, "nl")); err != nil {
+		t.Fatal(err)
+	}
+	if f.branchCalls != 2 { // one in the red scan, one in the settled scan
+		t.Errorf("BranchPRs calls = %d, want 2", f.branchCalls)
 	}
 }
 
@@ -248,7 +312,7 @@ func TestRunUpdatesMarkerOnNewSHA(t *testing.T) {
 	if err := job(t).Run(context.Background(), nil, env(f, "nl")); err != nil {
 		t.Fatal(err)
 	}
-	f.prs["dependabot/go_modules/foo-1.2"][0].HeadSHA = "sha2"
+	f.prs[ref7][0].HeadSHA = "sha2"
 	if err := job(t).Run(context.Background(), nil, env(f, "nl")); err != nil {
 		t.Fatal(err)
 	}
@@ -287,8 +351,8 @@ func settle(t *testing.T, state, checks string, history ...runs.Row) *fakeForge 
 	if err := job(t).Run(context.Background(), nil, env(f, "nl")); err != nil {
 		t.Fatal(err)
 	}
-	f.prs["dependabot/go_modules/foo-1.2"][0].State = state
-	f.prs["dependabot/go_modules/foo-1.2"][0].Checks = checks
+	f.prs[ref7][0].State = state
+	f.prs[ref7][0].Checks = checks
 	if err := job(t).Run(context.Background(), nil, env(f, "nl", history...)); err != nil {
 		t.Fatal(err)
 	}

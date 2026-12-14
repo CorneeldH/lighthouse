@@ -87,45 +87,56 @@ func (*Job) Run(ctx context.Context, _ *sql.DB, env scheduled.Env) error {
 	if err != nil {
 		return err
 	}
-	f := env.Forge
-	var errs []error
+	errs := repairReds(ctx, env, reds, open)
+	for _, st := range settled {
+		if !openRun(env, st.Issue.Number) {
+			errs = append(errs, closeSettled(ctx, env.Forge, env.Repo.Language, st))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// repairReds opens an issue per red PR without one and keeps the issues of the others current.
+// A failing label step skips every create, with one error.
+func repairReds(ctx context.Context, env scheduled.Env, reds []red, open []forge.Issue) []error {
 	byPR := map[int]forge.Issue{}
 	for _, is := range open {
 		if m, ok := ParseMarker(is.Body); ok {
 			byPR[m.PR] = is
 		}
 	}
-	labelChecked := false
+	var errs []error
+	labelErr, labelDone := error(nil), false
 	for _, r := range reds {
-		is, found := byPR[r.Number]
-		if !found {
-			if !labelChecked {
-				labelChecked = true
-				if err := ensureLabel(ctx, f); err != nil {
-					errs = append(errs, err)
-					continue
-				}
+		if is, found := byPR[r.Number]; found {
+			errs = append(errs, keepCurrent(ctx, env.Forge, is, r)...)
+			continue
+		}
+		if !labelDone {
+			labelDone = true
+			if labelErr = ensureLabel(ctx, env.Forge); labelErr != nil {
+				errs = append(errs, labelErr)
 			}
-			errs = append(errs, create(ctx, f, env.Repo.Language, r))
-			continue
 		}
-		m, _ := ParseMarker(is.Body)
-		if m.SHA != r.HeadSHA {
-			errs = append(errs, refreshMarker(ctx, f, is, m, r))
-		}
-		if _, ok, err := f.IssueItem(ctx, is.Number); err != nil {
-			errs = append(errs, fmt.Errorf("#%d: board item: %w", is.Number, err))
-		} else if !ok {
-			errs = append(errs, putOnBoard(ctx, f, is.Number))
+		if labelErr == nil {
+			errs = append(errs, create(ctx, env.Forge, env.Repo.Language, r))
 		}
 	}
-	for _, is := range settled {
-		if openRun(env, is.Number) {
-			continue
-		}
-		errs = append(errs, closeSettled(ctx, f, env.Repo.Language, is))
+	return errs
+}
+
+// keepCurrent moves the marker of issue is to the head of r and puts the issue back on the board.
+func keepCurrent(ctx context.Context, f forge.Forge, is forge.Issue, r red) []error {
+	var errs []error
+	if m, _ := ParseMarker(is.Body); m.SHA != r.HeadSHA {
+		errs = append(errs, refreshMarker(ctx, f, is, m, r))
 	}
-	return errors.Join(errs...)
+	if _, ok, err := f.IssueItem(ctx, is.Number); err != nil {
+		errs = append(errs, fmt.Errorf("#%d: board item: %w", is.Number, err))
+	} else if !ok {
+		errs = append(errs, putOnBoard(ctx, f, is.Number))
+	}
+	return errs
 }
 
 // openRun reports whether a run of issue number is still open in the history.
@@ -184,20 +195,10 @@ func refreshMarker(ctx context.Context, f forge.Forge, is forge.Issue, old Marke
 	return nil
 }
 
-func closeSettled(ctx context.Context, f forge.Forge, language string, is forge.Issue) error {
-	m, _ := ParseMarker(is.Body)
-	prs, err := f.BranchPRs(ctx, m.Ref)
-	if err != nil {
-		return fmt.Errorf("#%d: pull requests of %s: %w", is.Number, m.Ref, err)
-	}
-	state := ""
-	for _, p := range prs {
-		if p.Number == m.PR {
-			state = p.State
-		}
-	}
-	if err := f.CloseIssue(ctx, is.Number, closeComment(language, m.PR, state)); err != nil {
-		return fmt.Errorf("#%d: close: %w", is.Number, err)
+func closeSettled(ctx context.Context, f forge.Forge, language string, st settledIssue) error {
+	m, _ := ParseMarker(st.Issue.Body)
+	if err := f.CloseIssue(ctx, st.Issue.Number, closeComment(language, m.PR, st.State)); err != nil {
+		return fmt.Errorf("#%d: close: %w", st.Issue.Number, err)
 	}
 	return nil
 }
