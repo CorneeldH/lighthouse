@@ -280,7 +280,13 @@ const FOCUSABLE =
 export async function keyboardFindings(page: Page): Promise<Finding[]> {
   await page.evaluate(installHelpers)
   await page.evaluate(() => {
-    ;(document.activeElement as HTMLElement | null)?.blur()
+    // blur() leaves the sequential focus starting point on the last clicked element, so the round
+    // would start mid-page; focusing an anchor at the top of <body> moves it to the start.
+    const start = document.createElement('div')
+    start.id = 'lh-tab-start'
+    start.tabIndex = -1
+    document.body.prepend(start)
+    start.focus({ preventScroll: true })
     window.scrollTo(0, 0)
     window.__lhTab = { seen: new Set(), names: new Set() }
     // A transition would keep the unfocused box-shadow equal to the focused one for a moment.
@@ -326,7 +332,7 @@ export async function keyboardFindings(page: Page): Promise<Finding[]> {
   // Every visible control must have been a stop (only meaningful when the round ended).
   const unreached = await page.evaluate((focusable) => {
     const tab = window.__lhTab!
-    document.getElementById('lh-tab-style')?.remove()
+    ;['lh-tab-style', 'lh-tab-start'].forEach((id) => document.getElementById(id)?.remove())
     delete window.__lhTab
     return [...document.querySelectorAll(focusable)]
       .filter((el) => !el.closest('[inert], [aria-hidden=true]') && !el.matches('[aria-disabled=true], :disabled'))
