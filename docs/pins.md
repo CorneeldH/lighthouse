@@ -49,7 +49,7 @@ Het commando draait in een git-repository en leest `lighthouse.toml` en `pack/` 
 | Vlag | Betekenis |
 |---|---|
 | `--upstream` | meet tegen upstream (netwerk) |
-| `--local` | meet tegen wat hier is geïnstalleerd (geen netwerk) |
+| `--local` | meet tegen wat hier is geïnstalleerd; pins met een `version_url` doen daarvoor toch een GET |
 | `--json` | JSON in plaats van tekst |
 
 Zonder `--upstream` en `--local` lopen beide.
