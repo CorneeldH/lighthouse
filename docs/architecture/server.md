@@ -74,7 +74,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
     (`web/src/components/Header.tsx`). Only `stale` speaks up. The repair is in
     [Build from a clone](../install.md#build-from-a-clone).
   - `/ui-build.json` is served by the SPA handler like any file of the site; it exposes the
-    checkout path, on loopback only. Accepted.
+    checkout path, to everyone who can reach the server (loopback, and the tailnet through
+    `tailscale serve`). Accepted: the tailnet is the access boundary.
 - **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
   the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
   seconds, closes the database and exits 0, also when the deadline cut connections short.
