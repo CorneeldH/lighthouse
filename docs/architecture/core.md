@@ -197,12 +197,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
   `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
   holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
-  posts a spec or plan, `internal/unblock` releases waiting issues after a close. For
-  `lighthouse red-cause` (see `product.md`) the `forge.Forge` contract has two reads next to
-  `Checks`: `ChangeFiles` lists every path of a PR diff (a rename gives old and new path; a failing
-  page or the 3000-file cap of GitHub is an error, never a shorter list) and `RefChecks` gives the
-  newest finished check of a name on a ref, walking back over the last 20 commits (pipelines on
-  GitLab); `nil, nil` means no finished check.
+  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
   chain of the issue (newest complete version, trusted authors only). A skipped author is named
@@ -234,9 +229,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - Every blocking rule of a core hook has a canary case and every canary case has its rule,
   `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and
   `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
+- Every blocking message ends in a `Next:` paragraph (not `COULD NOT CHECK`, `usage-gate`, pack shell hooks; `memory-gate` does), `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext`, `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext`, `internal/hooks/memorygate_test.go:TestMemoryDeniedEndsInNext`.
 - A canary never skips, `internal/canary/lists_test.go:TestCanaryNeverSkips`.
-- A commit on `main` is blocked, also from a linked worktree,
-  `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
+- A commit on `main` is blocked, also from a linked worktree, `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
 - `--no-verify` is blocked on every branch, also when main-commit-gate is off,
   `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.
