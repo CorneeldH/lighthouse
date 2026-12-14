@@ -367,8 +367,10 @@ func doneLine(recorded *orderedjson.Object) string {
 	return withSecurity(marker(pyStr(sha), agentName(agent)), agentName(security))
 }
 
-// withSecurity appends the security-review line to line when there is a text.
+// withSecurity appends the security-review line to line when there is a text. The text is folded
+// to one line: a path from a `-z` numstat may hold a newline, and the body gets one extra line only.
 func withSecurity(line, security string) string {
+	security = strings.Join(strings.Fields(security), " ")
 	if security == "" {
 		return line
 	}

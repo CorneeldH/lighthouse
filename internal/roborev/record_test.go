@@ -260,3 +260,14 @@ func TestBodyLinePushCoveringRecordCarriesSecurity(t *testing.T) {
 		t.Errorf("BodyLinePush = %q, %v; want %q", got, err, want)
 	}
 }
+
+func TestWithSecurityKeepsOneExtraLine(t *testing.T) {
+	got := withSecurity("marker", "draait: a\nb\r\nc.go  +1 meer\r")
+	want := "marker\nRoborev security-review: draait: a b c.go +1 meer"
+	if got != want {
+		t.Errorf("withSecurity = %q, want %q", got, want)
+	}
+	if n := strings.Count(got, "\n"); n != 1 {
+		t.Errorf("%d newlines, want 1", n)
+	}
+}
