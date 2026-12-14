@@ -560,7 +560,7 @@ func TestWritePRRoborevStepCarriesTheSecurityRules(t *testing.T) {
 				"--security \"onbekend: herstart na de review\"",
 				"--security \"$(cat <<'SECURITY_TEXT'",
 				"quoted heredoc: the shell never expands the text",
-				"never edit it into the shell line",
+				"Never edit it into the shell line",
 				"A clean run is no failed run: `Review Passed` gives `done` at `classify`",
 				"`<reason>` is the `reason` of the `classify` skip, or `timeout` for exit 124")
 			v4 := flat(writePRSection(t, body, "## V4."))
