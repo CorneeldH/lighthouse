@@ -66,6 +66,10 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `internal/telemetry/report/e2efixture` seeds a database for
   the Playwright tests in `web/e2e`.
+  Its `report.*View` functions build each endpoint's JSON; the handlers in `internal/server/telemetry.go`
+  are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
+  (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
+  read-only connection without a running `serve`.
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between.
 - **Writing, second path.** `POST /api/scheduled/seen` (`scheduled.go`) writes to `lighthouse.db`,

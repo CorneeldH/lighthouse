@@ -91,6 +91,10 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   for the lighthouse repo only and keep working under their full name.
 - **Forge overview subcommands.** `internal/cli/overviewcmd.go`: `questions` and `returned`, the CLI
   side of `GET /api/questions` and `/api/returned` ([server.md](server.md)).
+- **Telemetry read commands.** `internal/cli/telemetry_read.go` adds `telemetry components|coverage|
+  timeline|trajectories [id]` next to `telemetry collect`: each opens `lighthouse.db` fresh, calls the
+  same `report.*View` function as its `/api/telemetry/` endpoint and prints that JSON, so no running
+  `serve` is needed. `internal/cli/api_parity_test.go` maps the five operations to these commands.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
   after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
