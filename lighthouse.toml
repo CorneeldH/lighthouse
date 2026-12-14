@@ -69,6 +69,22 @@ resume = true
 [review]
 # Local roborev review in /lighthouse-write-pr (#119); see .roborev.toml.
 roborev = "local"
+# Paths that make /lighthouse-write-pr also run roborev security (#834): exec of external commands,
+# tokens and auth, the serve HTTP API, hooks and workflows. Setting the key replaces the default list.
+security_paths = [
+  "internal/procrun/**",
+  "internal/shellcmd/**",
+  "internal/gitinvocations/**",
+  "internal/forge/**",
+  "internal/secretscan/**",
+  "internal/repoconfig/**",
+  "internal/server/**",
+  "internal/nodeapi/**",
+  "internal/nodeserve/**",
+  "pack/core/hooks/**",
+  ".claude/hooks/**",
+  ".github/workflows/**",
+]
 
 # `lighthouse tick` bedient deze repo alleen met deze tabel (docs/tick.md, *Vereisten per repo*). De
 # skills herkennen er ook de controller-modus aan.
