@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -340,10 +341,11 @@ func TestLoadRunsDocMatchesLoadView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Runs) != 1 || !slices.Equal(doc.Runs, wantRuns) || !slices.Equal(doc.Deferred, wantDeferred) || len(doc.Deferred) != 1 {
-		t.Errorf("doc = %+v, want runs %+v and deferred %+v", doc, wantRuns, wantDeferred)
+	if len(wantRuns) != 1 || len(wantDeferred) != 1 {
+		t.Fatalf("LoadView = %+v, %+v, want one run and one deferred", wantRuns, wantDeferred)
 	}
-	if doc.WorkspaceURL != "u" || doc.Night != "n" {
-		t.Errorf("WorkspaceURL, Night = %q, %q, want u, n", doc.WorkspaceURL, doc.Night)
+	want := RunsDoc{Runs: wantRuns, Deferred: wantDeferred, WorkspaceURL: "u", Night: "n"}
+	if !reflect.DeepEqual(doc, want) {
+		t.Errorf("doc = %+v, want %+v", doc, want)
 	}
 }
