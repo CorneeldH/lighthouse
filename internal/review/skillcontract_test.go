@@ -134,8 +134,40 @@ func TestSpecBlockerNeedsAFailureScenario(t *testing.T) {
 	if !strings.Contains(body, noScenarioRule) {
 		t.Errorf("the spec prompt lacks %q", noScenarioRule)
 	}
-	if strings.Contains(body, "{{CONTEXT_PATHS}}") {
-		t.Error("the spec prompt has {{CONTEXT_PATHS}}")
+	if !strings.Contains(body, "{{CONTEXT_PATHS}}") {
+		t.Error("the spec prompt lacks {{CONTEXT_PATHS}}: review-run --context would fail on it")
+	}
+}
+
+// directionSection is the "## Direction" section of a reviewer prompt, up to the next heading.
+func directionSection(t *testing.T, skill string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(promptBody(t, skill), "## Direction\n")
+	if !ok {
+		t.Fatalf("the %s prompt has no Direction section", skill)
+	}
+	got, _, _ := strings.Cut(rest, "\n## ")
+	return strings.Join(strings.Fields(got), " ")
+}
+
+// Classification: fails when a reviewer prompt stops telling the reviewer to check quotes of
+// the direction documents, to test decisions against them, or to carry the findings of
+// `lighthouse direction refs` into its report, or when the two prompts' sections drift apart.
+func TestPromptsAskForDirectionChecks(t *testing.T) {
+	spec := directionSection(t, "review-spec")
+	if plan := directionSection(t, "review-plan"); spec != plan {
+		t.Errorf("the Direction sections differ.\nspec:\n%s\nplan:\n%s", spec, plan)
+	}
+	for _, want := range []string{
+		"Every line in a refs file is a finding",
+		"COULD NOT CHECK",
+		"Check every quote of a tenet, strategy or area line",
+		"Test every decision and every non-goal",
+		"*Bewust niet*",
+	} {
+		if !strings.Contains(spec, want) {
+			t.Errorf("the Direction section lacks %q", want)
+		}
 	}
 }
 

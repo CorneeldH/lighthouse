@@ -528,7 +528,7 @@ func TestWritePRRoborevStepCarriesTheContract(t *testing.T) {
 			wantAll(t, s,
 				"git fetch origin <default branch>",
 				"lighthouse roborev-gate gate",
-				"timeout 540 roborev ci review --agent <agent> --ref <range> > <raw> 2>&1",
+				"timeout 540 roborev ci review --agent <agent> --ref <range> --review-types <review_types> > <raw> 2>&1",
 				"`<agent>` is `codex`, or `claude-code` when the Codex budget is in `fallback`; never pass a fixed agent.",
 				"In the foreground, with Bash timeout `600000`",
 				"(`dangerouslyDisableSandbox: true`)",
@@ -542,6 +542,31 @@ func TestWritePRRoborevStepCarriesTheContract(t *testing.T) {
 				"git push origin HEAD",
 				"Any other non-zero exit of `lighthouse roborev-gate` than exit 3 of `gate` (step 0) and exit 2 of `record` (step 3)")
 			wantNone(t, raw, "--comment", "run_in_background")
+		})
+	}
+}
+
+// Classification: fails when V2b loses the security-review rules: the rerun with `default` after a
+// failed security run, the `--security` texts on record, or the restart text.
+func TestWritePRRoborevStepCarriesTheSecurityRules(t *testing.T) {
+	for variant, body := range variants(t, writePR) {
+		t.Run(variant, func(t *testing.T) {
+			s := flat(writePRSection(t, body, "## V2b."))
+			wantAll(t, s,
+				"--review-types <review_types>",
+				"`classify <raw>`",
+				"--review-types default",
+				"overgeslagen: security-run faalde (<reason>)",
+				"--security \"onbekend: herstart na de review\"",
+				"--security \"$(cat <<'SECURITY_TEXT'",
+				"quoted heredoc: the shell never expands the text",
+				"Never edit it into the shell line",
+				"With `default,security`, whatever the exit code, judge the raw first with `lighthouse roborev-gate classify <raw>`",
+				"Only when that gives `done`, go on to step 2",
+				"A clean run is no failed run: `Review Passed` gives `done` at `classify`",
+				"`<reason>` is the `reason` of the `classify` skip, or `timeout` for exit 124")
+			v4 := flat(writePRSection(t, body, "## V4."))
+			wantAll(t, v4, "`Roborev security-review: <text>`")
 		})
 	}
 }

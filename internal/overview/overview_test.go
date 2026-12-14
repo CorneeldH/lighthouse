@@ -50,8 +50,13 @@ func question(url, at, text string) protocol.Comment {
 	return protocol.Comment{Body: "🤖 Question\n\n" + text, CreatedAt: at, URL: url}
 }
 
+const (
+	returnedBody = "🤖 Returned\nreason: too big"
+	commentURL   = "https://x/c"
+)
+
 func returnedComment(at string) []protocol.Comment {
-	return []protocol.Comment{{Body: "🤖 Returned\nreason: too big", CreatedAt: at, URL: "https://x/c"}}
+	return []protocol.Comment{{Body: returnedBody, CreatedAt: at, URL: commentURL}}
 }
 
 // answerBy is an answer comment of login, after a question of 2026-01-01.
@@ -685,5 +690,65 @@ func TestReturnedOfNilBecomesEmpty(t *testing.T) {
 	body := ReturnedOf(Overview{})
 	if body.Returned == nil || len(body.Returned) != 0 {
 		t.Errorf("returned = %#v, want empty non-nil", body.Returned)
+	}
+}
+
+func handledBy(login, at string) protocol.Comment {
+	return protocol.Comment{Author: login, Body: protocol.RenderHandled(commentURL, "", "", "nl"), CreatedAt: at}
+}
+
+func returnedAt(at string) protocol.Comment {
+	return protocol.Comment{Author: "bot", Body: returnedBody, CreatedAt: at, URL: commentURL}
+}
+
+// Classification: unit; guards that a Handled settles a return only when its author is trusted,
+// on both the question path (in) and the returned-only path (back), and that a newer Returned
+// counts again. A change that trusts any Handled, or drops the newer Returned, fails it.
+func TestBuildHandledTrust(t *testing.T) {
+	l := repoconfig.DefaultLabels()
+	const t1, t2, t3 = "2026-02-01T10:00:00Z", "2026-02-02T10:00:00Z", "2026-02-03T10:00:00Z"
+	const owner, stranger = "owner", "stranger"
+	handled := []protocol.Comment{returnedAt(t1), handledBy(owner, t2)}
+	strangerHandled := []protocol.Comment{returnedAt(t1), handledBy(stranger, t2)}
+	tests := []struct {
+		name     string
+		comments []protocol.Comment
+		in       map[int]bool
+		noTrust  bool // a nil Trusted trusts everyone
+		want     int
+		calls    int // trust lookups: one per Handled looked at
+	}{
+		{"trusted handled settles", handled, map[int]bool{}, false, 0, 1},
+		{"untrusted handled is ignored", strangerHandled, map[int]bool{}, false, 1, 1},
+		{"newer returned counts again", []protocol.Comment{returnedAt(t1), handledBy(owner, t2), returnedAt(t3)}, map[int]bool{}, false, 1, 0},
+		{"untrusted newer handled falls back to trusted one", []protocol.Comment{returnedAt(t1), handledBy(owner, t2), handledBy(stranger, t3)}, map[int]bool{}, false, 0, 2},
+		{"returned-only path, trusted", handled, map[int]bool{9: true}, false, 0, 1},
+		{"returned-only path, untrusted", strangerHandled, map[int]bool{9: true}, false, 1, 1},
+		{"question path, trusted", handled, map[int]bool{1: true}, false, 0, 1},
+		{"question path, untrusted", strangerHandled, map[int]bool{1: true}, false, 1, 1},
+		{"nil trusted keeps a handled in effect", strangerHandled, map[int]bool{}, true, 0, 0},
+		{"no handled asks no trust", returnedComment(t1), map[int]bool{}, false, 1, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			is := issue(1)
+			is.Labels = []string{l.NeedsSession}
+			src := &fakeSource{issues: []forge.Issue{is}, comments: map[int][]protocol.Comment{1: tt.comments}}
+			var calls []string
+			trusted := trustOnly(&calls, owner)
+			if tt.noTrust {
+				trusted = nil
+			}
+			got, err := Build(context.Background(), src, tt.in, map[int]bool{1: true}, l, trusted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Returned) != tt.want {
+				t.Errorf("returned = %+v, want %d", got.Returned, tt.want)
+			}
+			if len(calls) != tt.calls {
+				t.Errorf("trust asked %q, want %d lookups", calls, tt.calls)
+			}
+		})
 	}
 }

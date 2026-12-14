@@ -178,9 +178,10 @@ func IsLighthouseRule(rule string) bool {
 	return strings.Contains(rule, skillDirs[0]) || strings.Contains(rule, HookDir) || binaryRule.MatchString(rule)
 }
 
-// binaryRule is a permission for the lighthouse binary itself: one subcommand, never the
-// bare binary or another program whose name starts with "lighthouse".
-var binaryRule = regexp.MustCompile(`^Bash\(lighthouse [a-z-]+(:\*)?\)$`)
+// binaryRule is a permission for the lighthouse binary itself: one subcommand, or a
+// subcommand and its own subcommand (`direction refs`), never the bare binary or another
+// program whose name starts with "lighthouse".
+var binaryRule = regexp.MustCompile(`^Bash\(lighthouse [a-z-]+( [a-z-]+)?(:\*)?\)$`)
 
 // installDirs are the directories a file unit may live in; agents are files named
 // .claude/agents/lighthouse-<name>.md directly. No package installs into

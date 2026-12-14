@@ -415,6 +415,32 @@ until you set it up.
 
    Without `review_types`, roborev runs only the `security` review.
 
+### Security review
+
+Besides the default review, `/lighthouse-write-pr` runs the roborev review with type `security`
+when the range touches a sensitive path. The paths are globs in `review.security_paths` (a list
+of strings, advanced level). The default is:
+
+```toml
+[review]
+security_paths = [".claude/hooks/**", ".github/workflows/**", "**/*auth*", "**/*token*", "**/*secret*", "**/*credential*"]
+```
+
+Set your own list to match your repository; an empty list means the security review never runs.
+
+- A hit counts for any file type, documentation and `.md` files included.
+- The security review runs only with agent `codex`. When the budget fallback turned the review to
+  `claude-code`, only the default review runs, with the reason `Codex-budget: fallback`.
+- The size threshold still applies. A small change to a sensitive path (under the threshold of
+  code lines) gets no review at all, security included.
+- The PR body gets a second line, `Roborev security-review: <text>`, that says whether the
+  security review ran and why (up to three matched paths, then `+N meer`, or the reason it did
+  not run). After a restart (the `classify` verdict) it reads `onbekend: herstart na de review`.
+- A failed security run does not block the PR: the review runs again with the default type only,
+  and the body line says the security run failed.
+
+`.roborev.toml` keeps its own `review_types`; `/lighthouse-write-pr` passes the types of the run.
+
 How to see that it works: `/lighthouse-write-pr` reports the review instead of a skip line, and
 `lighthouse roborev-gate gate` is the direct check. Two skip reasons mean the setup is
 incomplete: `geen .roborev.toml` and `geen roborev of codex op PATH`. Other skips are normal: a
