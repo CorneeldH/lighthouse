@@ -542,7 +542,8 @@
                 "internal/projectconfig/projectconfig.go",
                 "internal/initcmd/initcmd.go",
                 "internal/initcmd/uninstall.go",
-                "internal/initcmd/glossary.go"
+                "internal/initcmd/glossary.go",
+                "pack/core/instructions/AGENTS.md"
               ]
             },
             {
