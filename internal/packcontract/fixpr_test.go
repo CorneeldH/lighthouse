@@ -379,3 +379,20 @@ func TestFixPRRoutesEnvironmentBeforeTheWorktree(t *testing.T) {
 		})
 	}
 }
+
+// Classification: fails when fix-pr stops asking for a cause sentence before the fix, stops requiring it in the fix commit or the PR comment, or loses the stop-and-report rule for a test that contradicts the specification.
+func TestFixPRAsksACauseSentenceBeforeTheFix(t *testing.T) {
+	for variant, body := range variants(t, fixPR) {
+		t.Run(variant, func(t *testing.T) {
+			s3 := flat(section(t, body, "## 3. The gates, and how to reproduce them locally", "\n## "))
+			wantAll(t, s3,
+				`**Name the cause before you fix.** Before the first edit, write one cause sentence: "red because X, because Y". It names the failing step or test, and why it fails. "Now green" is not a cause. Put the sentence in the commit message of the fix, or in the PR comment when the fix is not a commit. Without that sentence there is no fix yet.`,
+				`**A test that seems to contradict the specification: stop and report.** When the test and the issue's acceptance criteria disagree, change neither the test nor the code around it. A test that still pins behaviour the PR deliberately changed (per its issue) is not this case: update it. Name the test, the criterion it contradicts and what you saw in your answer (or in a PR comment), and stop.`)
+			nn := section(t, body, "## Non-negotiable", "\n## ")
+			wantAll(t, nn,
+				`- ✅ A cause sentence ("red because X, because Y") in the fix commit or PR comment, before the fix · ❌ "now green" as the reason`,
+				"- ✅ Stop and report a test that seems to contradict the specification · ❌ bend the test or the code around it to get green")
+			wantAll(t, flat(fixPRSection6(t, body)), "The commit body of each fix carries a cause sentence (the finding, and why it holds), as in section 3.")
+		})
+	}
+}

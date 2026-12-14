@@ -68,8 +68,7 @@ packages:
 The dispatcher is the controller of `lighthouse tick`: it starts, resumes, merges and gives back
 issue runs and scheduled runs without anyone watching. Each tick builds one snapshot per served
 repo from the forge and the run state, decides on it with pure rules, and applies the decisions
-in a workplace (a local git worktree with a detached `claude -p`, or a kenn-forge workspace). All
-starts pass the same brake: the usage window, the free memory of the host and the free slots. The
+in a workplace. All starts pass the same brake (see the [glossary](../woordenlijst.md)). The
 tick also merges a finished PR itself, on the SHA it measured, and hands workflow changes to the
 workflow pusher, so no session ever holds merge rights or a token with `workflow` scope.
 
@@ -82,8 +81,8 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `[controller]` table of each served repo.
 - **The claim.** `internal/runs` keeps the run rows in the shared SQLite database: an open row is
   the claim, a trigger counts its attempts, and a run without run state is given back.
-- **Workplaces.** `internal/workplace` is the one contract (prepare, start, sessions, stop,
-  remove), kept by `internal/workplace/workplacetest`; `internal/workplace/local` and
+- **Workplaces** (see the [glossary](../woordenlijst.md)). `internal/workplace` is the one
+  contract, kept by `internal/workplace/workplacetest`; `internal/workplace/local` and
   `internal/workplace/kennforge` are the adapters. On a kenn-forge node `internal/nodeserve`
   serves the node API that `internal/nodeapi` defines, so a tick can act on a remote node.
 - **Scheduled runs.** `internal/scheduled` plans jobs from the `[[schedule]]` entries with
@@ -106,6 +105,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   a Returned that names the path, the worktree and what to do, the issue to `To do` and off
   `Controller`, the run `returned`, the tick exit 0. A retry would find the same, so the consumed
   trigger never restarts it.
+- **A Returned settled by a human.** `idle` waits on a trusted last `🤖 Afgehandeld` (`handle-return`).
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards
   waiting issues to the tick.
 - **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs,

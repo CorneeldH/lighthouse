@@ -57,7 +57,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
   seconds, closes the database and exits 0, also when the deadline cut connections short.
 - **Forge blocks.** `internal/overview` builds the lists of open questions and returned issues
-  and `internal/priorities` the prioritisation view, ordered by the weight of
+  (a `🤖 Afgehandeld` from an untrusted author does not settle a Returned there) and `internal/priorities` the prioritisation view, ordered by the weight of
   `internal/prioweight`. `refresher.go` in `internal/server` rebuilds them on an interval and
   serves the stored result; `internal/forgecache` is the persistent store behind the ETag cache
   of the forge client.
