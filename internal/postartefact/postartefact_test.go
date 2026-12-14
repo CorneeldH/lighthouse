@@ -542,3 +542,19 @@ func oldDir(t *testing.T) string {
 	}
 	return fmt.Sprint(v)
 }
+
+// Classification: behaviour. Fails when a repo without paths.* stops accepting the default dir, or
+// when it accepts a directory beyond the default.
+func TestTrackedFileInDefaultDirWithoutPaths(t *testing.T) {
+	r := newArtefactRepo(t, false)
+	path := r.commit(oldDir(t)+"/2026-01-01-issue-1-x.md", "# Default\n")
+	fx := githubFixture(t)
+	fx.toml = "[project]\nlanguage = \"en\"\n[forge]\nrepo = \"o/r\"\n"
+	fx.addCommit(r.head())
+
+	line, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, path)
+
+	if err != nil || !strings.Contains(line, "spec version 1 posted") {
+		t.Fatalf("line = %q, err = %v, want the default dir accepted", line, err)
+	}
+}

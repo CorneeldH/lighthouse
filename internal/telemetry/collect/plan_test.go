@@ -67,3 +67,23 @@ func TestFindWrittenPlanIgnoresOldDefaultDir(t *testing.T) {
 		t.Fatalf("plan %+v, err %v: want no plan from the old default dir", f, err)
 	}
 }
+
+// Classification: fails when a repo with the default PlansDir (no paths.plans) no longer has its
+// plan found under that dir.
+func TestFindWrittenPlanDefaultDir(t *testing.T) {
+	v, _ := config.Default("paths.plans")
+	dir := strings.Trim(fmt.Sprint(v), "/")
+	repo := t.TempDir()
+	abs := filepath.Join(repo, filepath.FromSlash(dir), "2026-11-24-issue-7-plan.md")
+	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte("## Task 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opt := Options{PlansDir: dir, RepoDir: repo}
+	f, err := findWrittenPlan(context.Background(), opt, []transcript.WrittenFile{{Path: abs}}, trajectory{repo: "o/r", issue: 7})
+	if err != nil || f == nil || f.Rel != dir+"/2026-11-24-issue-7-plan.md" {
+		t.Fatalf("plan %+v, err %v: want the plan under the default dir", f, err)
+	}
+}
