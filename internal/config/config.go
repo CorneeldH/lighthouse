@@ -208,6 +208,10 @@ var baseKeys = []string{
 	"project.language",
 }
 
+// derivedKeys are the baseKeys that are computed from the repo key: IsKnownKey accepts them for
+// the CLI, the file does not carry them.
+var derivedKeys = []string{"forge.owner", "forge.name"}
+
 var optionPrefixes = []string{"forge.board.status_options.", "forge.board.priority_options."}
 
 // levelKey is the top-level key that names the install level; componentPrefix opens the free-form
@@ -681,24 +685,43 @@ func checkSchema(data map[string]any, path string) error {
 	return nil
 }
 
-// OldLabelKeys are the [labels] keys that were removed. lighthouse labels migrate rewrites
-// needs_mind and needs_hands; the three keys of #588 before them are replaced by hand.
-var OldLabelKeys = []string{"needs_shaping", "needs_decision", "needs_testing", "needs_mind", "needs_hands"}
-
-// replacedByHand maps the [labels] keys of #588, which labels migrate no longer rewrites, to the
-// key that replaces them.
-var replacedByHand = map[string]string{
-	"needs_shaping":  "needs_session",
-	"needs_decision": "needs_session",
-	"needs_testing":  "needs_action",
+// RemovedKey is a lighthouse.toml key that left the schema. Hint is its own cleanup route; an
+// empty Hint means lighthouse init --upgrade removes the key.
+type RemovedKey struct {
+	Table, Key string
+	// Version is the first release that no longer reads the key.
+	Version string
+	Hint    string
 }
 
-// OldLabelKeyError is the error for a removed [labels] key in the lighthouse.toml at path.
-func OldLabelKeyError(path, key string) error {
-	if repl, ok := replacedByHand[key]; ok {
-		return fmt.Errorf("%s: [labels] %s is obsolete; replace it by [labels] %s by hand", path, key, repl)
+// RemovedKeys lists every key that left the schema without a reader staying behind. A key that
+// was only renamed or moved is not in it. Versions are the first tag that contains the removal.
+var RemovedKeys = []RemovedKey{
+	{Table: "labels", Key: "needs_shaping", Version: "v0.29.0-dev.1", Hint: "replace it by [labels] needs_session by hand"},
+	{Table: "labels", Key: "needs_decision", Version: "v0.29.0-dev.1", Hint: "replace it by [labels] needs_session by hand"},
+	{Table: "labels", Key: "needs_testing", Version: "v0.29.0-dev.1", Hint: "replace it by [labels] needs_action by hand"},
+	{Table: "labels", Key: "needs_mind", Version: "v0.29.0-dev.94", Hint: "run lighthouse labels migrate"},
+	{Table: "labels", Key: "needs_hands", Version: "v0.29.0-dev.94", Hint: "run lighthouse labels migrate"},
+	{Table: "paths", Key: "history", Version: "v0.29.0-dev.90"},
+}
+
+// RemovedKeyError is the error for a removed key in the lighthouse.toml at path.
+func RemovedKeyError(path string, k RemovedKey) error {
+	hint := k.Hint
+	if hint == "" {
+		hint = "lighthouse init --upgrade"
 	}
-	return fmt.Errorf("%s: [labels] %s was removed; run lighthouse labels migrate", path, key)
+	return fmt.Errorf("%s: %s.%s: verwijderd in %s: %s", path, k.Table, k.Key, k.Version, hint)
+}
+
+// FindRemoved returns the first key of RemovedKeys that md defines.
+func FindRemoved(md toml.MetaData) (RemovedKey, bool) {
+	for _, k := range RemovedKeys {
+		if md.IsDefined(k.Table, k.Key) {
+			return k, true
+		}
+	}
+	return RemovedKey{}, false
 }
 
 // Load reads and validates one lighthouse.toml.
@@ -707,10 +730,11 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, key := range OldLabelKeys {
-		if md.IsDefined("labels", key) {
-			return nil, OldLabelKeyError(pyPath(path), key)
-		}
+	if k, ok := FindRemoved(md); ok {
+		return nil, RemovedKeyError(pyPath(path), k)
+	}
+	if err := checkUnknown(data, path); err != nil {
+		return nil, err
 	}
 	return build(data, md, path)
 }
@@ -719,6 +743,12 @@ func Load(path string) (*Config, error) {
 func Parse(data []byte, path string) (*Config, error) {
 	raw, md, err := decode(data, path)
 	if err != nil {
+		return nil, err
+	}
+	if k, ok := FindRemoved(md); ok {
+		return nil, RemovedKeyError(pyPath(path), k)
+	}
+	if err := checkUnknown(raw, path); err != nil {
 		return nil, err
 	}
 	return build(raw, md, path)
@@ -1044,6 +1074,9 @@ func Run(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// loadForRun is the loader of Run; the parity harness swaps it for LoadTolerant.
+var loadForRun = Load
+
 // lookupLines resolves key; a host.* key never loads lighthouse.toml.
 func lookupLines(key string) ([]string, error) {
 	var value any
@@ -1056,7 +1089,7 @@ func lookupLines(key string) ([]string, error) {
 			return nil, err
 		}
 		var c *Config
-		if c, err = Load(path); err != nil {
+		if c, err = loadForRun(path); err != nil {
 			return nil, err
 		}
 		value, err = Lookup(c, key)

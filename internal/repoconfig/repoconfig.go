@@ -222,6 +222,20 @@ func LenientTokenEnv(dir string) string {
 	return raw.Forge.TokenEnv
 }
 
+// checkForge refuses a removed key and an unusable [forge] table.
+func checkForge(path string, md toml.MetaData, repo, kind string) error {
+	if k, ok := config.FindRemoved(md); ok {
+		return config.RemovedKeyError(path, k)
+	}
+	if repo == "" {
+		return fmt.Errorf("%s: missing [forge] repo", path)
+	}
+	if k := kind; k != "" && k != "github" && k != "gitlab" {
+		return fmt.Errorf("%s: [forge] kind %q is not github or gitlab (forge.kind)", path, k)
+	}
+	return nil
+}
+
 // LoadFile reads the lighthouse.toml at path, whatever its file name (LIGHTHOUSE_TOML); Dir is
 // the directory it is in.
 func LoadFile(path string) (Repo, error) {
@@ -231,16 +245,8 @@ func LoadFile(path string) (Repo, error) {
 	if err != nil {
 		return Repo{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	for _, key := range config.OldLabelKeys {
-		if md.IsDefined("labels", key) {
-			return Repo{}, config.OldLabelKeyError(path, key)
-		}
-	}
-	if raw.Forge.Repo == "" {
-		return Repo{}, fmt.Errorf("%s: missing [forge] repo", path)
-	}
-	if k := raw.Forge.Kind; k != "" && k != "github" && k != "gitlab" {
-		return Repo{}, fmt.Errorf("%s: [forge] kind %q is not github or gitlab (forge.kind)", path, k)
+	if err := checkForge(path, md, raw.Forge.Repo, raw.Forge.Kind); err != nil {
+		return Repo{}, err
 	}
 	r := Repo{
 		Dir:                  dir,
@@ -274,20 +280,20 @@ func LoadFile(path string) (Repo, error) {
 		}
 	}
 	if t := raw.Controller; t != nil && t.Triage != nil {
-		r.Triage, r.TriageErr = triageFrom(t.Triage, md)
+		r.Triage, r.TriageErr = triageFrom(t.Triage, md, path)
 	}
 	r.Report, r.ReportErr = Report{Sink: "stdout"}, nil
 	if md.IsDefined("report") {
 		r.Report, r.ReportErr = reportFrom(raw.Report, md)
 	}
-	schedules, err := schedulesFrom(raw.Schedule, md, r.Controller)
+	schedules, err := schedulesFrom(raw.Schedule, md, r.Controller, path)
 	if err != nil {
-		return Repo{}, fmt.Errorf("%s: %w", path, err)
+		return Repo{}, err
 	}
 	r.Schedules = schedules
-	experiments, err := experimentsFrom(raw.Experiment, md)
+	experiments, err := experimentsFrom(raw.Experiment, md, path)
 	if err != nil {
-		return Repo{}, fmt.Errorf("%s: %w", path, err)
+		return Repo{}, err
 	}
 	r.Experiments = experiments
 	return r, nil
@@ -367,19 +373,14 @@ func LoadAll(paths []string) []Loaded {
 
 // triageFrom fills the defaults of [controller.triage] and reports an unknown key, a
 // value below 1 or an invalid regex, naming the key as written in lighthouse.toml.
-func triageFrom(t *rawTriage, md toml.MetaData) (*Triage, error) {
+func triageFrom(t *rawTriage, md toml.MetaData, path string) (*Triage, error) {
 	out := &Triage{
 		MilestonesOnly: t.MilestonesOnly == nil || *t.MilestonesOnly,
 		WaitForNight:   t.WaitForNight == nil || *t.WaitForNight,
 		MaxForwarded:   5,
 		MaxJudgments:   15,
 	}
-	var errs []error
-	for _, k := range md.Undecoded() {
-		if key := k.String(); strings.HasPrefix(key, "controller.triage") {
-			errs = append(errs, fmt.Errorf("unknown key %s", key))
-		}
-	}
+	errs := unknownKeyErrs(md, path, func(key string) bool { return strings.HasPrefix(key, "controller.triage") })
 	for _, n := range []struct {
 		key string
 		in  *int
@@ -536,4 +537,22 @@ func reportFrom(prim toml.Primitive, md toml.MetaData) (Report, error) {
 
 func hasErrAbout(errs []error, key string) bool {
 	return slices.ContainsFunc(errs, func(e error) bool { return strings.Contains(e.Error(), key) })
+}
+
+// unknownKeyErrs is the error for each undecoded key of md that match accepts. Identical
+// errors count once: a repo that is newer than the binary gets the one version message.
+func unknownKeyErrs(md toml.MetaData, path string, match func(key string) bool) []error {
+	var errs []error
+	seen := map[string]bool{}
+	for _, k := range md.Undecoded() {
+		if !match(k.String()) {
+			continue
+		}
+		err := config.UnknownKeyError(path, k.String())
+		if !seen[err.Error()] {
+			seen[err.Error()] = true
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }

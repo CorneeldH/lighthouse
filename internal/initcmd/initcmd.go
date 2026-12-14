@@ -30,6 +30,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/agentsmd"
 	"github.com/CorneeldH/lighthouse/internal/automemory"
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/created"
 	"github.com/CorneeldH/lighthouse/internal/deps"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -1135,6 +1136,35 @@ func proposeConfig(old []byte, tables []projectconfig.Table) (out []byte, manual
 	return out, manual, err
 }
 
+// removeRemovedKeys drops the keys of config.RemovedKeys that have no Hint from src and
+// reports each on w.
+func removeRemovedKeys(w io.Writer, src []byte) ([]byte, error) {
+	out, removed, err := projectconfig.RemoveKeys(src, config.RemovedKeys)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range removed {
+		_, _ = fmt.Fprintf(w, "lighthouse.toml: [%s] %s verwijderd (niet meer gelezen sinds %s)\n", k.Table, k.Key, k.Version)
+	}
+	warnRemainingRemoved(w, out)
+	return out, nil
+}
+
+// warnRemainingRemoved names the removed keys (without Hint) that src still defines after
+// RemoveKeys, in a form it does not handle (dotted or quoted): they stay, to be removed by hand.
+func warnRemainingRemoved(w io.Writer, src []byte) {
+	var v map[string]any
+	md, err := toml.Decode(string(src), &v)
+	if err != nil {
+		return
+	}
+	for _, k := range config.RemovedKeys {
+		if k.Hint == "" && md.IsDefined(k.Table, k.Key) {
+			_, _ = fmt.Fprintf(w, "warning: lighthouse.toml: sleutel %s.%s is verwijderd; haal hem met de hand weg, init --upgrade raakt hem in deze schrijfwijze niet aan\n", k.Table, k.Key)
+		}
+	}
+}
+
 func planConfig(o Options, load func(string) (*planned, error), desired []packs.Unit, tables []projectconfig.Table, haveRepo bool, writeLevel string) error {
 	p, err := load(configPath)
 	if err != nil {
@@ -1153,6 +1183,9 @@ func planConfig(o Options, load func(string) (*planned, error), desired []packs.
 		migrated, before, after, stale := migrateGateCommand(p.old, installed)
 		reportGateCommand(o.Err, before, after, stale)
 		base = migrated
+		if base, err = removeRemovedKeys(o.Err, base); err != nil {
+			return err
+		}
 	}
 	out, manual, err := proposeConfig(base, tables)
 	if err != nil {

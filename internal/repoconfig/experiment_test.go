@@ -15,7 +15,7 @@ func decodeExperiments(t *testing.T, src string) ([]Experiment, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return experimentsFrom(raw.Experiment, md)
+	return experimentsFrom(raw.Experiment, md, "lighthouse.toml")
 }
 
 const experimentValid = "[[experiment]]\nid = \"e1\"\ncomponent = \"plan_review\"\nchoice = \"opus\"\nshare = 0.1\nsample = 20\nstart = \"2026-12-01\"\n"

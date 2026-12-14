@@ -1223,7 +1223,7 @@ func TestTriageConfigError(t *testing.T) {
 			if exitCode(err) != 2 {
 				t.Fatalf("triage = %v, want exit code 2\n%s", err, errOut)
 			}
-			if want := "lighthouse: skip " + fx.dir + ": unknown key controller.triage.max_judgment\n"; errOut != want {
+			if want := "lighthouse: skip " + fx.dir + ": " + fx.dir + "/lighthouse.toml: unknown key controller.triage.max_judgment\n"; errOut != want {
 				t.Errorf("errOut = %q, want %q", errOut, want)
 			}
 			if c := fx.judge.called(); len(c) != 0 || out != "" {

@@ -17,6 +17,7 @@ packages:
   - internal/projectconfig
   - internal/reconcile
   - internal/settings
+  - internal/versionskew
   - pack
 skills:
   - pack/core/skills/upgrade
@@ -42,6 +43,7 @@ skills:
 | [internal/projectconfig](../../internal/projectconfig) | Package projectconfig fills in lighthouse.toml without rewriting it (spec, init punt 2). |
 | [internal/reconcile](../../internal/reconcile) | Package reconcile decides, per unit, what `lighthouse init` does with it: compare the desired content (the package), the current content (the repo) and the hash recorded in the manifest. |
 | [internal/settings](../../internal/settings) | Package settings merges the hook registrations of the lighthouse packages into .claude/settings.json (spec, init punt 5), and the "language" that follows from the language of the project. |
+| [internal/versionskew](../../internal/versionskew) | Package versionskew compares the lighthouse version a repository was last upgraded to with the version of the running binary. |
 | [pack](../../pack) | Package pack carries the lighthouse packages inside the binary (spec, decision 2). |
 | [pack/core/skills/upgrade](../../pack/core/skills/upgrade) | Use when this repo should move to the lighthouse version that is installed or newest — "upgrade lighthouse", "bring this repo to the new lighthouse", "update the lighthouse pack", /lighthouse-upgrade. |
 
@@ -87,6 +89,22 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` and `host.toml`;
   `internal/hostconfig` finds `host.toml` outside the repository.
+- **Unknown keys and version skew.** The strict readers (`config.Load` and `internal/repoconfig` for `lighthouse.toml`, the complexity
+  reader for `complexity-baseline.toml`, through `config.UnknownKeyError`) refuse a key the
+  binary does not know, with rc 2. `internal/versionskew` compares the version in
+  `.lighthouse/manifest.toml` with the binary version, and the error has four branches: equal, and
+  `dev` or any version that is not a release tag (not comparable), count as no skew, so the key is a
+  typo (`<file>: unknown key <key>`); a repo older than the binary is a typo too; only a repo
+  newer than the binary gives the one version message, `lighthouse self-update`. Tables that
+  another reader owns (`controller`, `experiment`, `pins`, `schedule`, `vuln_scan`) are skipped by
+  `config.Load`; of those only `controller.triage`, `schedule` and `experiment` are checked by their
+  own strict reader, so `controller` (the rest), `pins` and `vuln_scan` are not strictly checked yet
+  (known follow-up). The free-form tables (`components`, the option tables) are not checked.
+  `config.RemovedKeys` lists the keys that left the schema, with the first release that no longer
+  reads them; a key with a `Hint` names its own cleanup route, and a key without one is removed
+  from `lighthouse.toml` by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key
+  it drops. `init` itself reads with `config.LoadTolerant`, so a repo with a stale key can still
+  be upgraded.
 - **agentsview.** `internal/agentsview` recognises a running agentsview (`GET /api/ping`, marker
   `service":"agentsview"`). The first init offers the integration through `offerAgentsview` in
   `internal/initcmd` (default `http://127.0.0.1:8080`, or `--agentsview-url`) and writes

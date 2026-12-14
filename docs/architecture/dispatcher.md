@@ -77,8 +77,8 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - **Gather, decide, apply.** `internal/dispatch` turns forge reads into a snapshot
   (`gather.go`, `snapshot.go`), decides per repo (`decide.go` and its `decide_*` siblings) and
   applies the actions (`apply.go`). The brake lives in `brake.go`, fed by the usage alarm and the
-  PAUSE flag (usage area) and by `internal/meminfo`. `internal/repoconfig` reads the
-  `[controller]` table of each served repo.
+  PAUSE flag (usage area) and by `internal/meminfo`. `internal/repoconfig` strictly reads the
+  `[controller]` table of each served repo, with `config.UnknownKeyError` for an unknown key.
 - **The claim.** `internal/runs` keeps the run rows in the shared SQLite database: an open row is
   the claim, a trigger counts its attempts, and a run without run state is given back.
 - **Workplaces** (see the [glossary](../woordenlijst.md)). `internal/workplace` is the one
