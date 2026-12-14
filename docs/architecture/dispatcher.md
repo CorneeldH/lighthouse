@@ -40,6 +40,7 @@ packages:
 | [internal/runs](../../internal/runs) | Package runs keeps the run state of the dispatcher: which issue or schedule has an open run, and how often a trigger has been tried. |
 | [internal/scheduled](../../internal/scheduled) | Package scheduled plans and describes scheduled runs: jobs the controller starts on a cron schedule instead of on an issue. |
 | [internal/scheduled/archscan](../../internal/scheduled/archscan) | Package archscan is the scheduled job architecture-scan: a periodic, unattended scan of the architecture of a repository that leaves one decision issue. |
+| [internal/scheduled/dependabotrepair](../../internal/scheduled/dependabotrepair) | Package dependabotrepair is the scheduled job dependabot-repair: per served repo it opens one issue for every red Dependabot PR (marker on line 1, label dependabot-repair, board status Controller) so the controller starts a session that repairs it, keeps the marker on the PR's head SHA, and closes the issue when the PR is merged, closed or green. |
 | [internal/scheduled/mapplanned](../../internal/scheduled/mapplanned) | Package mapplanned holds the parts of the map-planned job. |
 | [internal/scheduled/maprefresh](../../internal/scheduled/maprefresh) | Package maprefresh is the scheduled job map-refresh: it keeps the codebase map (the documents a map command such as /gsd-map-codebase writes) fresh without a human deciding each period whether a refresh is worth it. |
 | [internal/scheduled/measurerecovery](../../internal/scheduled/measurerecovery) | Package measurerecovery is the scheduled job measure-recovery: per served repo it runs the recovery measurement of `lighthouse measure-recovery` (recovery.Measure) on the repo's clone, in the controller's process and without an agent (scheduled.Direct). |
@@ -87,8 +88,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   serves the node API that `internal/nodeapi` defines, so a tick can act on a remote node.
 - **Scheduled runs.** `internal/scheduled` plans jobs from the `[[schedule]]` entries with
   `internal/cron`, starts them through the same claim and brake, and checks what the agent left
-  behind; each job (`archscan`, `mapplanned`, `maprefresh`, `measurerecovery`, `reflect`) is a
-  subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree.
+  behind; each job (`archscan`, `dependabotrepair`, `mapplanned`, `maprefresh`, `measurerecovery`, `reflect`) is a subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree. `dependabotrepair` opens an issue per red Dependabot PR; the tick rule `dependabotStart` (in `next` before `newIssue`) starts `/lighthouse-fix-pr` on its `dependabot/*` branch, and rule 7 never merges it.
 - **Merging and pushing.** The tick merges a ready PR on the measured head; `internal/pusher`
   pushes workflow changes after its own checks (lint, intent review in a sandbox) on its own bare
   clone, because the run's worktree is untrusted input. Its intent review reads the spec and plan
