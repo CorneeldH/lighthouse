@@ -236,8 +236,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/cli/triage_test.go:TestTriageRecheckSkips`.
 - The tick rewrites every run view each tick, and `serve` reads only that,
   `internal/cli/tick_test.go:TestTickRunViewWhenNotDue`.
-- Waiting time has one cause per moment, and time without a source is `unexplained`,
-  `internal/telemetry/timeline_test.go:TestTimelineGapIsUnexplained`.
+- Waiting time has one cause per moment, and time without a source is `unexplained`, `internal/telemetry/timeline_test.go:TestTimelineGapIsUnexplained`.
 - A trajectory gets `standard` as soon as telemetry creates or links it; the first claim fixes the
   arm for good, and overrides that provisional one only while the trajectory has no run,
   `internal/telemetry/record_test.go:TestEnsureTrajectorySetsStandard`,
