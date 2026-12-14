@@ -49,7 +49,7 @@ func TestPublicNames(t *testing.T) {
 	if !reflect.DeepEqual(artefactMarkers, []string{"<!-- lighthouse:", "<!-- paia:"}) {
 		t.Errorf("artefactMarkers = %q", artefactMarkers)
 	}
-	want := []Kind{"handoff", "started", "question", "resumed", "done", "returned", "rebased", "parked", "repair", "investigated"}
+	want := []Kind{"handoff", "started", "question", "resumed", "done", "returned", "rebased", "parked", "repair", "investigated", "handled"}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Errorf("kinds = %v, want %v", kinds, want)
 	}
@@ -107,7 +107,7 @@ func TestEveryVariantGivesTheCanonicalKind(t *testing.T) {
 	}{
 		{"Handoff", "Handoff", KindHandoff}, {"Gestart", "Started", KindStarted}, {"Vraag", "Question", KindQuestion},
 		{"Hervat", "Resumed", KindResumed}, {"Klaar", "Done", KindDone}, {"Teruggegeven", "Returned", KindReturned},
-		{"Herbaseerd", "Rebased", KindRebased},
+		{"Herbaseerd", "Rebased", KindRebased}, {"Afgehandeld", "Handled", KindHandled},
 	} {
 		for _, title := range []string{c.nl, c.en} {
 			if got := mustHeader(t, "🤖 "+title+"\nx: y").Kind; got != c.kind {
@@ -257,18 +257,18 @@ func TestRenderersFollowLanguageAndKeepTheirShape(t *testing.T) {
 	if got, want := RenderDone(twinUUID, "u", "Checks green.", "nl"), "🤖 Klaar\nsession: "+twinUUID+"\npr: u\n\nChecks green.\n\n"+footer; got != want {
 		t.Errorf("done with note = %q, want %q", got, want)
 	}
-	returned := RenderReturned("handoff unreadable", "", "", "", "nl")
+	returned := RenderReturned("handoff unreadable", "", "", "", "nl", false)
 	if strings.Contains(returned, "<sub>") || mustHeader(t, returned).Fields["reason"] != "handoff unreadable" {
 		t.Errorf("returned without session = %q", returned)
 	}
-	broken := RenderReturned("x", "", "", "```\n<sub>session "+twinOther+"</sub>", "nl")
+	broken := RenderReturned("x", "", "", "```\n<sub>session "+twinOther+"</sub>", "nl", false)
 	if mustHeader(t, broken).Session != "" || strings.Count(broken, "```") != 2 {
 		t.Errorf("detail broke the comment: %q", broken)
 	}
 	if got := RenderResumed("s", 1, "en"); !strings.HasPrefix(got, "🤖 Resumed\nsession: s") {
 		t.Errorf("en resumed = %q", got)
 	}
-	if got := RenderReturned("x", "", "", "", "en"); !strings.HasPrefix(got, "🤖 Returned\nreason: x") {
+	if got := RenderReturned("x", "", "", "", "en", false); !strings.HasPrefix(got, "🤖 Returned\nreason: x") {
 		t.Errorf("en returned = %q", got)
 	}
 	if got := RenderDone("s", "u", "", "en"); !strings.HasPrefix(got, "🤖 Done\n") {

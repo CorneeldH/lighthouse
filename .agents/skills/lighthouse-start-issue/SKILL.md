@@ -67,6 +67,12 @@ you start. If the issue demonstrably touches an open question from the third (a 
 at gate 4. Only a question that demonstrably concerns the work of this issue counts. If the
 heading is missing or says "None.", no report.
 
+Read the acceptance criteria from the body of step 1 (no extra call). If a criterion describes an
+action (read, check, consider, verify, review) without naming the trace it leaves, report one line per
+such criterion: `ac: "<criterion>" describes an action; measurable form: "<proposal naming the file,
+PR-body line or command output>"`. A criterion that already names a result gets no line and no
+judgment. This report does not block the start: no question, no stop, the route goes on.
+
 **Already done?** Ask this before the worktree: an issue that is already done then costs no
 branch. It is a targeted search on *this* issue, not a bulk scan. Pick a core term from the issue
 (function, file, config key) and run this as **one Bash call** (not four separate ones; the KPI

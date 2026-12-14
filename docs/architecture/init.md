@@ -3,6 +3,7 @@ area: init
 summary: "lighthouse init and --upgrade: installs the packs into a repo against a manifest, and uninstall takes them out again."
 packages:
   - internal/agentaudit
+  - internal/agentsview
   - internal/agentsmd
   - internal/config
   - internal/created
@@ -28,6 +29,7 @@ skills:
 |---|---|
 | [internal/agentaudit](../../internal/agentaudit) | Package agentaudit inventories the agentic configuration of a repository, its user and its plugins, and reports conflicts, overlap with lighthouse hooks and the always-loaded skill surface. |
 | [internal/agentsmd](../../internal/agentsmd) | Package agentsmd edits the managed blocks in AGENTS.md (spec, init punt 4). |
+| [internal/agentsview](../../internal/agentsview) | Package agentsview knows the optional agentsview integration: how to recognise a running instance and the paths of its API and pages. |
 | [internal/config](../../internal/config) | Package config reads lighthouse.toml and host.toml. |
 | [internal/created](../../internal/created) | Package created records what `lighthouse init` created outside the manifest units, in .lighthouse/created.toml, so `lighthouse uninstall` can undo exactly that. |
 | [internal/deps](../../internal/deps) | Package deps checks the tools a package needs (spec, init punt 1). |
@@ -79,10 +81,18 @@ uses (`lighthouse.toml`, `host.toml`).
   defaults of the config readers stay the old docs folders, and a `paths.*` the repo already sets
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
+- **Headings.** `pack/core/headings.toml` carries the heading of each protocol kind in both languages,
+  among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` and `host.toml`;
   `internal/hostconfig` finds `host.toml` outside the repository.
+- **agentsview.** `internal/agentsview` recognises a running agentsview (`GET /api/ping`, marker
+  `service":"agentsview"`). The first init offers the integration through `offerAgentsview` in
+  `internal/initcmd` (default `http://127.0.0.1:8080`, or `--agentsview-url`) and writes
+  `[agentsview]` plus `[dispatch] transcript_url = "<url>/sessions/{session}"` into `host.toml`; a
+  no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives at
+  most one note that names the two lines to add to `host.toml` by hand.
 - **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
   repo, its user and its plugins, and reports overlap with what lighthouse installed; the first
   init runs it.
@@ -109,6 +119,10 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Invariants
 
+- `review.security_paths` is a known `lighthouse.toml` key (a list of globs, with a default that
+  covers hooks, workflows and auth, token, secret and credential files); a config without it still
+  resolves to that default, `tests/pack/fixtures/config/defaults/expect.json` and
+  `internal/config/parity_test.go:TestParityWithConfigPy`.
 - A second `--upgrade` right after the first changes nothing,
   `internal/initcmd/initcmd_test.go:TestUpgradeRightAfterInitIsEmpty` and
   `internal/initcmd/dependabot_test.go:TestSecondUpgradeNoChanges`.

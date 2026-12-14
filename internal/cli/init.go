@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/agentaudit"
+	"github.com/CorneeldH/lighthouse/internal/agentsview"
 	"github.com/CorneeldH/lighthouse/internal/initcmd"
 )
 
@@ -72,6 +73,7 @@ func newInitCommand() *cobra.Command {
 			o.Out = cmd.OutOrStdout()
 			o.Err = cmd.ErrOrStderr()
 			o.Audit = auditAfterInit
+			o.ProbeAgentsView = probeAgentsView
 			o.CheckHooks = checkHooksAfterInit
 			o.LintCheck = lintAfterInit
 			o.LabelForge = defaultLabelForge()
@@ -90,11 +92,15 @@ func newInitCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&o.Direction, "direction", false, "seed the missing direction documents (strategy, tenets, one file per area label) and their [paths] keys")
 	cmd.Flags().BoolVar(&o.CreateLabels, "create-labels", false, "with --labels: create the missing labels on the remote; this flag is the approval")
 	cmd.Flags().StringVar(&o.Level, "level", "", "set the entry level in lighthouse.toml (light, standard, strict); a first init picks light")
+	cmd.Flags().StringVar(&o.AgentsViewURL, "agentsview-url", "http://127.0.0.1:8080", "URL where init looks for the optional agentsview")
 	cmd.Flags().StringArrayVar(&o.AddPacks, "pack", nil, "add a package (repeatable)")
 	cmd.Flags().StringArrayVar(&o.DropPacks, "no-pack", nil, "leave a package out (repeatable)")
 	cmd.Flags().StringArrayVar(&o.ForgeHosts, "forge-host", nil, "host of a self-hosted GitLab (repeatable)")
 	return cmd
 }
+
+// probeAgentsView is a variable so the tests never touch the network.
+var probeAgentsView = agentsview.Probe
 
 // errSilent makes the command fail without printing again; initcmd already reported.
 var errSilent = errors.New("")

@@ -3,6 +3,8 @@ implements it. Your job is to find what will break. You write no code and you
 modify no files.
 
 Spec: docs/doc.md
+Context (direction documents, and the output of the direction check):
+(none)
 Repository root: @REPO@
 Review round: 2
 Previous review: `@OUT@/round-1.json`. The author's decisions are in `@OUT@/round-1.decisions.json`:
@@ -37,6 +39,18 @@ Adversarial, the part that matters:
 | Gaps | Error paths, empty/partial/duplicate input, concurrency, migration of existing data, backwards compatibility, rollback. What happens if step X fails halfway? |
 | Testability | Requirements with no observable acceptance criterion |
 | Assumptions | Unstated assumptions that collapse the design if false |
+
+## Direction
+
+The context above may hold the project's direction: the tenets, the strategy and the area
+docs, and a refs file (`*.refs.txt`) with the output of `lighthouse direction refs`. Every line
+in a refs file is a finding: put it in your report as written, unless you can show it is wrong;
+a refs file that starts with `COULD NOT CHECK` goes under `Could not verify`. Check every quote
+of a tenet, strategy or area line in the document against the context: a quote that is not
+there, or says something else, is a finding. Test every decision and every non-goal of the
+document against the tenets, the governing policy in the strategy and the *Bewust niet* section
+of the area it touches; a decision that contradicts one of them is a finding, with the passage
+it contradicts as evidence. Without direction documents in the context, skip this section.
 
 ## Every BLOCKER or MAJOR needs three things
 

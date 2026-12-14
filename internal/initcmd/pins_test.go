@@ -95,3 +95,27 @@ func TestInit_pinCheckIsLocalOnly(t *testing.T) {
 		t.Errorf("a current pin is reported: %q", r.err)
 	}
 }
+
+// Fails when reportPins calls HTTPGet for a version_url pin (init makes no network call) or panics.
+func TestInit_reportPinsSkipsVersionURLPin(t *testing.T) {
+	root := newRepo(t)
+	initYes(t, root)
+	f, err := os.OpenFile(filepath.Join(root, "lighthouse.toml"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString("\n[pins.svc]\nkind = \"tool\"\nrepo = \"o/svc\"\nversion = \"0.51.0\"\nversion_url = \"http://127.0.0.1:1/v\"\n")
+	_ = f.Close()
+	env := func(root string) pins.Env {
+		e := pinEnv(nil, filepath.Join(root, "none.json"))(root)
+		e.HTTPGet = func(context.Context, string) (string, error) {
+			t.Error("HTTPGet called by init")
+			return "", nil
+		}
+		return e
+	}
+	r := upgradeWith(t, root, env)
+	if strings.Contains(r.err, "svc") {
+		t.Errorf("stderr mentions svc: %q", r.err)
+	}
+}

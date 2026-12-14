@@ -43,6 +43,9 @@ If no such change comes to mind, the test protects nothing. Redesign it before y
   network, the clock, randomness), never the code under test.
 - **Investigate before you change an expectation.** A red test is information. Do not flip the
   expected value to turn it green; first establish whether the code change behind the red run was deliberate.
+  Write the cause in one sentence first ("red because X, because Y"); "now green" is not a cause.
+  If the cause is that the test contradicts the specification, stop and report it; do not change the
+  test or the code around it.
 - **No mirror assertions.** Do not compute the expected value with the logic under test. Use
   literal values, fixtures checked by hand, or an invariant.
 - **No upstream behaviour.** Test your own boundary, not that a library does what it promises.

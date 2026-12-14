@@ -277,6 +277,38 @@ func TestCheckTooLong(t *testing.T) {
 	}
 }
 
+func TestCheckTooLongCore(t *testing.T) {
+	const doc = "docs/architecture/core.md"
+	for name, tc := range map[string]struct {
+		extra int
+		clean bool
+	}{"400": {0, true}, "401": {1, false}} {
+		t.Run(name, func(t *testing.T) {
+			files := checkFiles()
+			for _, dir := range []string{"docs/areas/", "docs/architecture/"} {
+				files[dir+"core.md"] = files[dir+"x.md"]
+				delete(files, dir+"x.md")
+			}
+			files[doc] = strings.Replace(files[doc], "area: x\n", "area: core\n", 1)
+			root := cleanRoot(t, files)
+			content := readRel(t, root, doc)
+			pad := 400 - strings.Count(content, "\n") + tc.extra
+			edit(t, root, doc, content+strings.Repeat("filler\n", pad))
+			got := checkFindings(t, root)
+			if tc.clean {
+				if len(got) != 0 {
+					t.Fatalf("want none, got %v", got)
+				}
+				return
+			}
+			wantFindings(t, got, [2]string{"docs/architecture/core.md:1", "401"})
+			if !strings.Contains(got[0], "400") {
+				t.Errorf("limit missing: %q", got[0])
+			}
+		})
+	}
+}
+
 func TestCheckSorted(t *testing.T) {
 	files := checkFiles()
 	files["a/a.go"] = "package a\n"

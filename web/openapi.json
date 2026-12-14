@@ -1099,7 +1099,7 @@
         ],
         "type": "object"
       },
-      "QuestionsOutputBody": {
+      "QuestionsBody": {
         "additionalProperties": false,
         "properties": {
           "questions": {
@@ -1371,7 +1371,7 @@
         ],
         "type": "object"
       },
-      "ReturnedOutputBody": {
+      "ReturnedBody": {
         "additionalProperties": false,
         "properties": {
           "returned": {
@@ -2246,7 +2246,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuestionsOutputBody"
+                  "$ref": "#/components/schemas/QuestionsBody"
                 }
               }
             },
@@ -2274,7 +2274,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReturnedOutputBody"
+                  "$ref": "#/components/schemas/ReturnedBody"
                 }
               }
             },

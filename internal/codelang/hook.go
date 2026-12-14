@@ -78,7 +78,7 @@ func runHook(ctx context.Context, root, _ string, p hook.Payload) hook.Result {
 		if note != "" {
 			report += "\n\n" + note
 		}
-		return hook.Block(reasonNonEnglish, report+"\n")
+		return hook.Block(reasonNonEnglish, report+nonEnglishNext)
 	case note == "":
 		return hook.Result{}
 	case os.Getenv(underGatesEnv) != "":
@@ -207,3 +207,6 @@ func gitRoot(dir string) (root string, res hook.Result, done bool) {
 	}
 	return gitpath.Native(out), hook.Result{}, false
 }
+
+// nonEnglishNext is the closing paragraph of a refused non-English write.
+const nonEnglishNext = "\n\nNext: rewrite the flagged names, comments and docstrings in English, then write the file again.\n"

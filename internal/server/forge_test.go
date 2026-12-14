@@ -155,6 +155,21 @@ func TestEmptyListIsArray(t *testing.T) {
 	}
 }
 
+func TestQuestionsEmptyOverviewSerialisesEmptyArray(t *testing.T) {
+	d := testDeps(stubSource{}, nil)
+	d.Overview = func(context.Context) (overview.Overview, error) { return overview.Overview{}, nil }
+	h := New(testSite(), d)
+	for _, route := range listRoutes {
+		rec := get(h, route.path)
+		if rec.Code != 200 {
+			t.Fatalf("%s: status = %d", route.path, rec.Code)
+		}
+		if got := strings.TrimSpace(rec.Body.String()); got != `{"`+route.key+`":[]}` {
+			t.Errorf("%s: body = %s, want {%q:[]}", route.path, got, route.key)
+		}
+	}
+}
+
 func TestEndpointNotConfigured(t *testing.T) {
 	assertEndpointError(t, fmt.Errorf("forge: %w", forge.ErrNotConfigured), 503)
 }

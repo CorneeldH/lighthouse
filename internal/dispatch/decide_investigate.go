@@ -222,7 +222,7 @@ func investigatePrompt(issue int, r *parsed) string {
 	if s := r.Header.Session; s != "" {
 		lines = append(lines, "session: "+s)
 	}
-	if t := r.Header.Fields["transcript"]; t != "" {
+	if t := r.Header.Fields["transcript"]; t != "" && !slices.Contains(protocol.Variants("transcript_none"), t) {
 		lines = append(lines, "transcript: "+t)
 	}
 	return strings.Join(lines, "\n")
