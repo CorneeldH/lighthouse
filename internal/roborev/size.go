@@ -1,7 +1,7 @@
 // Package roborev is the gate of the local roborev review that `write-pr` runs before
 // `gh pr create`, the port of roborev_gate.py: the size rule, the per-branch state files, the
-// classification of raw review output, the record of decisions and the security review that runs
-// when the range touches a path of `review.security_paths`.
+// classification of raw review output, the record of decisions and the security review of
+// sensitive paths.
 package roborev
 
 import (
