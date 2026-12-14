@@ -65,6 +65,9 @@ func Check(s Stamp, haveStamp bool, vcs version.VCSInfo, released bool, git GitL
 		info.Status = StatusOK
 		return info
 	}
+	if s.Root == "" {
+		return info
+	}
 	last, err := git(s.Root, vcs.Revision)
 	switch {
 	case err != nil:

@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
@@ -105,5 +106,18 @@ func TestReadStamp(t *testing.T) {
 	}
 	if _, ok := ReadStamp(fstest.MapFS{"ui-build.json": {Data: []byte("{nope")}}); ok {
 		t.Fatal("broken JSON must report false")
+	}
+}
+
+func TestCheckEmptyRootUnknown(t *testing.T) {
+	got := Check(Stamp{WebCommit: "w", Head: "aaa"}, true, version.VCSInfo{Revision: "bbb"}, false, failGit(t))
+	if got.Status != StatusUnknown {
+		t.Fatalf("status = %q, want unknown", got.Status)
+	}
+}
+
+func TestGitLogMissingDirErrors(t *testing.T) {
+	if _, err := gitLog(filepath.Join(t.TempDir(), "absent"), "HEAD"); err == nil {
+		t.Fatal("want an error for a nonexistent directory")
 	}
 }
