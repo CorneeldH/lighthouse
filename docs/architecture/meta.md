@@ -131,7 +131,10 @@ that pin files of the repo against each other, and the architecture docs you are
 - No Go test reads `tests/` or a root `.md` file, also when the path is built in parts,
   `ci/domains/sources_test.go:TestGoSourcesDoNotReadTestsOrRootMD`. A doc-only change under
   `docs/architecture/` still starts the go job, because the check runs there (`goDocPrefixes` in
-  `ci/domains/domains.go`).
+  `ci/domains/domains.go`). The same holds for `docs/developer/planning/`: `architecture check`
+  refuses every tracked file there (the map is retired), so a PR that only adds one must start the
+  job too, `internal/architecture/check_test.go:TestCheckFileUnderRetiredPlanningDir`. That
+  check is CI-only like the rest of it, never in the commit-test-gate.
 - `ci.yml` stays pinned by Go tests: every domain job waits for `changes` and its `if`
   (`internal/repopins/workflows_test.go:TestCIDomainJobsWaitForChanges`), CI has no paths filter
   (`TestCINoPathsFilter`), every `go test` keeps the gate flags (`TestEveryCIGoTestHasGateFlags`)
