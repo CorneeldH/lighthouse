@@ -114,7 +114,7 @@ that pin files of the repo against each other, and the architecture docs you are
   of a comment chain on the issue; the issue is the archive, the file the workplace, and
   `post-artefact fetch` restores the file from the chain. What stays true after the merge goes to
   `docs/architecture/<area>.md` in the same PR as the code, and `write-pr` checks that with
-  `lighthouse architecture affected`. The old planning map `docs/developer/planning/` is gone:
+  `lighthouse architecture affected`. The old planning map `planning/` under `docs/developer/` is gone:
   its specs and plans were processed into the area docs and then deleted (#835).
   The domain terms of lighthouse, each with its name in code, are defined once in the
   [glossary](../woordenlijst.md); the docs refer to it instead of redefining a term.
@@ -262,7 +262,7 @@ that pin files of the repo against each other, and the architecture docs you are
   are checked for existence only.
 - A separate roadmap document: the milestones in rank order on the forge are the roadmap.
 - Processing all 300+ old specs and plans in #622, or deleting the planning map
-  `docs/developer/planning/` without processing (it was deleted in #835 only after the area docs
+  `planning/` under `docs/developer/` without processing (it was deleted in #835 only after the area docs
   held what stays): the first has no reviewer for the hand-over, the second loses the rejected
   approaches.
 

@@ -108,8 +108,8 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
 
 - **Actief.** Een issue is actief als er een open of geparkeerde run op staat, of als de
   bordstatus `Controller` is, of `In progress` zonder blokkade; met een blokkade is `In progress`
-  niet actief (zoals `issueState` en de
-  spec).
+  niet actief (zoals `issueState` en
+  [architecture/server.md](architecture/server.md)).
 - **Toestand van een issue.** `issueState` kiest de eerste passende regel: een gesloten issue is
   *done*; een open vraag geeft *needs action*; het label `needs_session` geeft *needs session*;
   `needs_action` zonder blokkade geeft *needs action*; een live run, bordstatus `Controller` of `In progress` zonder
@@ -141,7 +141,7 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   legenda heeft drie koppen: *Milestones*, *Progress* (to do, active, done) en *Labels* (needs session,
   blocked, needs action). De kleurstrook links is altijd effen in de kleur van de milestone.
   Een externe kaart (andere repo of buiten het filter) heeft geen statusblokje en een doorgetrokken
-  grijze rand. Zie de spec.
+  grijze rand. Zie [architecture/server.md](architecture/server.md).
 - **Blocked external.** Onder de graaf staat het blok *Blocked external (n)*: elk open issue in
   beeld (filter op repo) dat de markering `blocked_external` draagt en geen edge in de getoonde
   graaf heeft, als dezelfde kaart in een raster, in de volgorde van de gekozen sortering en daarna

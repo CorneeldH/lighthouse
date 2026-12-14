@@ -124,7 +124,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
   files; `review-spec` and `review-plan` run it (issue #774): the review round cannot be skipped,
   CI never sees the file. The judgement half was proven on the #475 spec from before its fix:
-  `review-spec` returned a BLOCKER that `dispatcher` N3 and tenet A contradict the spec.
+  `review-spec` returned a BLOCKER that `dispatcher` N3 and tenet A contradict "the controller never merges".
 - **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
   `internal/redcause` asks: is the same check red on the default branch (`red_on_main`; null when
   unsure), does the diff touch the failed packages, and does the log match a known environment pattern. `omgeving`
