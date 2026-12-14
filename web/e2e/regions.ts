@@ -54,3 +54,13 @@ export async function expectRegions(page: Page, tab: TabName, timeout = 5_000, v
   await expect(page.getByText('Loading…')).toHaveCount(0, { timeout })
   await expect(page.getByRole('alert'), ERROR_TEXT_FAILURE).toHaveCount(0, { timeout })
 }
+
+// Opens the Priorities view of a scenario, which the toolbar keeps in the page.
+export async function openView(page: Page, view: PrioritiesView | undefined): Promise<void> {
+  if (view === undefined) return
+  const views = page.getByRole('group', { name: 'View', exact: true })
+  await views.getByRole('button', { name: view === 'status' ? /^Status/ : /^Milestones/ }).click()
+  if (view === 'milestones-priority') {
+    await page.getByRole('group', { name: 'Order', exact: true }).getByRole('button', { name: 'Priority', exact: true }).click()
+  }
+}

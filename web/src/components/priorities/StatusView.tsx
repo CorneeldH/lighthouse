@@ -84,7 +84,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
           <section
             key={state}
             data-testid={`status-column-${state}`}
-            className="flex w-64 flex-none flex-col gap-2"
+            className="flex min-w-40 flex-1 basis-0 flex-col gap-2"
           >
             <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               <Block

@@ -126,8 +126,8 @@ combination of foreground and background.
 | UI-16 | Empty and error | never a blank area: empty says what belongs here and the next step; an error says what went wrong and the next step, never only "Something went wrong" | per panel and tab a vitest test (next to the existing `*.test.tsx`) that renders the empty and the error case and checks the text and the next step | error |
 | UI-17 | Cards | one card is one thing; no cards for a homogeneous list or a ranking (use a list or a table) | review | warning |
 | UI-18 | Navigation | the current place is always visible; no hamburger on desktop; tabs for 2–9 sections | review | warning |
-| UI-19 | Layout | a screen follows a canonical layout (list-detail, supporting pane, feed) or says why not | review | warning |
-| UI-20 | No clipped or overflowing text | at 1366×768 and 1920×1080, in both themes: no text runs horizontally or vertically out of its element or the viewport. Deliberate clipping only with `truncate` or `line-clamp` and the full text in `title` or the accessible name | Playwright | error |
+| UI-19 | Layout | a screen follows a canonical layout (list-detail, supporting pane, feed) or says why not; every tab shares one content width, so the header does not shift between tabs | review, Playwright | warning |
+| UI-20 | No clipped or overflowing text | at 1280×800, 1366×768, 1440×900 and 1920×1080, in both themes: no text runs horizontally or vertically out of its element or the viewport. Deliberate clipping only with `truncate` or `line-clamp` and the full text in `title` or the accessible name | Playwright | error |
 | UI-21 | Data colours | only in charts and series, always with a legend or label; ≥ 3:1 against the background | review, vitest | warning |
 | UI-22 | No decoration | no shape, illustration or colour field without a function | review | warning |
 
