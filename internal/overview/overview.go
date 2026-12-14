@@ -4,6 +4,7 @@ package overview
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -165,11 +166,14 @@ func Build(ctx context.Context, src forge.Forge, in, back map[int]bool, labels r
 		return Overview{}, err
 	}
 	issues, returnedOnly := keepIssues(issues, in, back, labels)
-	statuses, err := fetchStatuses(ctx, src, issues)
+	statuses, handled, err := fetchStatuses(ctx, src, issues)
 	if err != nil {
 		return Overview{}, err
 	}
 	// After the goroutines of fetchStatuses: a Trusted caches and is not concurrency-safe.
+	if err := dropUntrustedHandled(ctx, trusted, statuses, handled); err != nil {
+		return Overview{}, err
+	}
 	if err := reopenUntrusted(ctx, trusted, statuses, returnedOnly); err != nil {
 		return Overview{}, err
 	}
@@ -214,6 +218,30 @@ func reopenUntrusted(ctx context.Context, trusted Trusted, statuses []protocol.S
 		}
 		if !ok {
 			statuses[i].State = protocol.StateQuestion
+		}
+	}
+	return nil
+}
+
+// dropUntrustedHandled reclassifies every status whose last header is a Handled by an untrusted
+// author without that comment, until the last Handled is trusted or gone: only a trusted author
+// settles a return. comments holds the comments of the issues with a Handled, nil elsewhere; a
+// nil trusted trusts everyone.
+func dropUntrustedHandled(ctx context.Context, trusted Trusted, statuses []protocol.Status, comments [][]protocol.Comment) error {
+	if trusted == nil {
+		return nil
+	}
+	for i := range statuses {
+		for statuses[i].Header.Kind == protocol.KindHandled {
+			ok, err := trusted(ctx, statuses[i].Comment.Author)
+			if err != nil {
+				return err
+			}
+			if ok {
+				break
+			}
+			comments[i] = slices.DeleteFunc(slices.Clone(comments[i]), func(c protocol.Comment) bool { return c == statuses[i].Comment })
+			statuses[i] = protocol.Classify(comments[i])
 		}
 	}
 	return nil
@@ -287,12 +315,14 @@ func sorted[T any](entries []entry[T]) []T {
 }
 
 // fetchStatuses classifies the comments of every issue that has any, at most maxConcurrent
-// at a time. The first error cancels the rest and is the one returned.
-func fetchStatuses(ctx context.Context, src forge.Forge, issues []forge.Issue) ([]protocol.Status, error) {
+// at a time. The first error cancels the rest and is the one returned. handled holds the comments
+// of the issues whose last header is a Handled (nil for the others), for dropUntrustedHandled.
+func fetchStatuses(ctx context.Context, src forge.Forge, issues []forge.Issue) (statuses []protocol.Status, handled [][]protocol.Comment, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	statuses := make([]protocol.Status, len(issues))
+	statuses = make([]protocol.Status, len(issues))
+	handled = make([][]protocol.Comment, len(issues))
 	slots := make(chan struct{}, maxConcurrent)
 	var (
 		wg       sync.WaitGroup
@@ -321,17 +351,27 @@ loop:
 				mu.Unlock()
 				return
 			}
-			statuses[i] = protocol.Classify(comments)
+			statuses[i], handled[i] = classifyKeepHandled(comments)
 		})
 	}
 	wg.Wait()
 
 	if firstErr != nil {
-		return nil, firstErr
+		return nil, nil, firstErr
 	}
 	// The caller's context ended before every issue was fetched.
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return statuses, nil
+	return statuses, handled, nil
+}
+
+// classifyKeepHandled classifies comments and returns them again only when the last header is a
+// Handled, which dropUntrustedHandled may have to reclassify.
+func classifyKeepHandled(comments []protocol.Comment) (protocol.Status, []protocol.Comment) {
+	status := protocol.Classify(comments)
+	if status.Header.Kind != protocol.KindHandled {
+		return status, nil
+	}
+	return status, comments
 }

@@ -112,6 +112,8 @@ that pin files of the repo against each other, and the architecture docs you are
   `docs/architecture/<area>.md` in the same PR as the code, and `write-pr` checks that with
   `lighthouse architecture affected`. The old specs and plans in `docs/developer/planning/` stay
   until the eight area issues and the closing issue of milestone 24 have processed them.
+  The domain terms of lighthouse, each with its name in code, are defined once in the
+  [glossary](../woordenlijst.md); the docs refer to it instead of redefining a term.
 
 ## Invariants
 
@@ -158,8 +160,9 @@ that pin files of the repo against each other, and the architecture docs you are
   `CI` is set and skips only locally (no test yet).
 - Go packages are listed with `GOOS=linux go list -tags e2e`, so the output is the same on every
   platform and `e2e/` is seen, `internal/architecture/repo_test.go:TestLoadPackagesE2ETag`.
-- A doc is at most 100 lines (system doc) or 300 lines (area doc), and every Go package and skill
-  belongs to exactly one area, `internal/architecture/check_test.go:TestCheckTooLong` and
+- A doc is at most 100 lines (system doc) or 300 lines (area doc; `core` 400), and every Go
+  package and skill belongs to exactly one area,
+  `internal/architecture/check_test.go:TestCheckTooLong`, `TestCheckTooLongCore` and
   `TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
   missing file or a renamed test is a finding, and `architecture check` never stays silently

@@ -9,7 +9,8 @@ deterministic `lighthouse` subcommands instead of shell. On a host that runs the
 `lighthouse tick` runs on a timer and decides per served repo which issue runs and scheduled runs
 to start, resume, merge or give back, within the usage brake, while `lighthouse serve` shows the
 same state in a single-page app; both share one SQLite database. Start from the table below and
-zoom in to the doc of the area you work in.
+zoom in to the doc of the area you work in. The domain terms (run, workplace, stand, brake, …)
+are defined once in the [glossary](../woordenlijst.md).
 
 <!-- lighthouse:begin architecture -->
 | Area | Summary |

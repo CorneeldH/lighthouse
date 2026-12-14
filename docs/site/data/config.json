@@ -503,8 +503,11 @@
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/close-issue",
                 "pack/core/skills/write-issue",
+                "pack/core/skills/review-plan",
+                "pack/core/skills/review-spec",
                 "internal/architecture/repo.go",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
               ]
@@ -519,8 +522,11 @@
                 "internal/scheduled/mapplanned/mapplanned.go",
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/write-issue",
+                "pack/core/skills/review-plan",
+                "pack/core/skills/review-spec",
                 "internal/repoconfig/repoconfig.go",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
               ]
@@ -645,7 +651,10 @@
                 "internal/repoconfig/repoconfig.go",
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/write-issue",
+                "pack/core/skills/review-plan",
+                "pack/core/skills/review-spec",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
               ]

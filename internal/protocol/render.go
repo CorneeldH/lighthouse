@@ -138,6 +138,27 @@ func RenderInvestigated(label, cause, body, session, language string) string {
 	return text
 }
 
+// RenderHandled renders a `🤖 Handled`: a returned run that was settled without a label.
+// returnedURL is the URL of the return comment and note the one-line why; each is left out when
+// empty. An empty session leaves out the session line and the footer.
+func RenderHandled(returnedURL, note, session, language string) string {
+	lines := []string{Robot + " " + Heading("kind_handled", language)}
+	if returnedURL != "" {
+		lines = append(lines, "returned: "+returnedURL)
+	}
+	if n := strings.Join(strings.Fields(note), " "); n != "" {
+		lines = append(lines, "note: "+n)
+	}
+	if session != "" {
+		lines = append(lines, "session: "+session)
+	}
+	text := strings.Join(lines, "\n")
+	if session != "" {
+		text += "\n\n" + Footer(session)
+	}
+	return text
+}
+
 // RenderParked renders a `🤖 Parked`: the header and one `blocked_by:` line with the open
 // predecessors. It has no session and no footer. Only the tick posts one.
 func RenderParked(blockers []string, language string) string {

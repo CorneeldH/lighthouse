@@ -458,6 +458,13 @@ Parking is not a status of its own: the tick parks an issue as `To do` plus
 
 AC = WHAT this specific task must do. DoD = HOW we secure quality.
 
+The rule: an acceptance criterion describes a result that can be observed after the merge
+(a file, a line in the PR body, command output), not an action such as reading, checking, considering or verifying. An action leaves no trace and stays
+`not measurable from here` at `/lighthouse-close-issue`.
+
+- ❌ "Every file in the list has been read."
+- ✅ "The PR body names every file in the list, with where it was processed or the reason it yielded nothing."
+
 ## Issue Templates
 
 **IMPORTANT**: every template has fixed sections. Do not mix them. Write the plain headings in
