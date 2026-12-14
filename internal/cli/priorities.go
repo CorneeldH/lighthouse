@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -59,6 +61,7 @@ Exit: 0 done | 1 a forge, database or unknown-id error | 2 wrong usage`,
 	}
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the lists as one JSON object with repos and runs")
+	cmd.AddCommand(newPrioritiesSetRankCommand(env))
 	return cmd
 }
 
@@ -117,5 +120,150 @@ func writePriorities(out io.Writer, res priorities.Result, asJSON bool) error {
 		}
 	}
 	_, err := fmt.Fprintf(out, "%d runs\n", len(res.Runs))
+	return err
+}
+
+const (
+	maxRankChanges = 200
+	maxRankTo      = 1000000
+	rankNone       = "none"
+	rankNextStep   = "run lighthouse priorities"
+)
+
+func newPrioritiesSetRankCommand(env prioritiesEnv) *cobra.Command {
+	var repo string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "set-rank --repo <owner/name> <number>:<from>:<to>... [--json]",
+		Short: "Write the rank of milestones on the forge",
+		Long: `Write the rank (the "Priority: N" line) of milestones in one repo. Every argument is
+<number>:<from>:<to>: <from> is the rank the milestone has now (a number, or none when it has
+none) and <to> the rank it gets. Nothing is written when a rank on the forge differs from <from>.
+
+Exit: 0 done | 1 a forge, unknown-id or stale error | 2 wrong usage`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			_, err := parseRankChanges(args)
+			if err != nil {
+				return usageErr(fmt.Errorf("%s: %w", cmd.CommandPath(), err))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if repo == "" {
+				return usageErr(fmt.Errorf("%s: --repo is required", cmd.CommandPath()))
+			}
+			changes, _ := parseRankChanges(args) // checked by Args
+			res, err := setRanks(cmd.Context(), env, cmd.ErrOrStderr(), priorities.RanksRequest{Repo: repo, Changes: changes})
+			if err != nil {
+				return err
+			}
+			return writeRanks(cmd.OutOrStdout(), res, asJSON)
+		},
+	}
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })
+	cmd.Flags().StringVar(&repo, "repo", "", "the repo of the milestones, as owner/name (required)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the result as one JSON object")
+	return cmd
+}
+
+// parseRankChanges parses every argument and rejects none, a duplicate number or too many.
+func parseRankChanges(args []string) ([]priorities.RankChange, error) {
+	if len(args) == 0 {
+		return nil, errors.New("give at least one <number>:<from>:<to>")
+	}
+	if len(args) > maxRankChanges {
+		return nil, fmt.Errorf("at most %d changes, got %d", maxRankChanges, len(args))
+	}
+	seen := make(map[int]bool, len(args))
+	changes := make([]priorities.RankChange, 0, len(args))
+	for _, a := range args {
+		c, err := parseRankChange(a)
+		if err != nil {
+			return nil, err
+		}
+		if seen[c.Number] {
+			return nil, fmt.Errorf("milestone %d given twice", c.Number)
+		}
+		seen[c.Number] = true
+		changes = append(changes, c)
+	}
+	return changes, nil
+}
+
+// parseRankChange parses <number>:<from>:<to>; from is a number >= 1 or none.
+func parseRankChange(arg string) (priorities.RankChange, error) {
+	bad := func(why string) (priorities.RankChange, error) {
+		return priorities.RankChange{}, fmt.Errorf("invalid change %q: %s (want <number>:<from>:<to>)", arg, why)
+	}
+	parts := strings.Split(arg, ":")
+	if len(parts) != 3 {
+		return bad("expected three parts")
+	}
+	number, err := strconv.Atoi(parts[0])
+	if err != nil || number < 1 {
+		return bad("number must be 1 or more")
+	}
+	c := priorities.RankChange{Number: number}
+	if parts[1] != rankNone {
+		from, err := strconv.Atoi(parts[1])
+		if err != nil || from < 1 {
+			return bad("from must be 1 or more, or " + rankNone)
+		}
+		c.From = &from
+	}
+	to, err := strconv.Atoi(parts[2])
+	if err != nil || to < 1 || to > maxRankTo {
+		return bad("to must be in 1.." + strconv.Itoa(maxRankTo))
+	}
+	c.To = to
+	return c, nil
+}
+
+// setRanks writes req on the forges of the served repos; it opens no database. Every error is an
+// exit 1 whose message names the next step.
+func setRanks(ctx context.Context, env prioritiesEnv, errOut io.Writer, req priorities.RanksRequest) (priorities.RanksResult, error) {
+	sources, _, err := env.Repos(errOut)
+	if err != nil {
+		return priorities.RanksResult{}, &exitError{code: 1, err: fmt.Errorf("%w; check host.toml", err)}
+	}
+	if len(sources) == 0 {
+		return priorities.RanksResult{}, &exitError{code: 1, err: rankFailure(forge.ErrNotConfigured, req.Repo)}
+	}
+	_, forges := prioritySources(sources)
+	res, err := priorities.Rank(ctx, forges, req, nil)
+	if err != nil {
+		return priorities.RanksResult{}, &exitError{code: 1, err: rankFailure(err, req.Repo)}
+	}
+	return res, nil
+}
+
+// rankFailure words err with the next step.
+func rankFailure(err error, repo string) error {
+	var stale *priorities.StaleError
+	var write *priorities.WriteError
+	switch {
+	case errors.Is(err, forge.ErrNotConfigured):
+		return prioritiesFailure(err, "")
+	case errors.Is(err, priorities.ErrUnknownRepo):
+		return fmt.Errorf("unknown repo %q: the repos are those of serve; check host.toml or %s", repo, rankNextStep)
+	case errors.As(err, &stale):
+		return fmt.Errorf("%w: nothing written; %s for the current ranks and try again", err, rankNextStep)
+	case errors.As(err, &write):
+		return fmt.Errorf("%w; %s for the current ranks before trying again", err, rankNextStep)
+	default:
+		return fmt.Errorf("%w; nothing written; check the milestone number with lighthouse priorities", err)
+	}
+}
+
+// writeRanks prints res as JSON, or as one line naming the milestones written.
+func writeRanks(out io.Writer, res priorities.RanksResult, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(out).Encode(res)
+	}
+	nums := make([]string, len(res.Written))
+	for i, n := range res.Written {
+		nums[i] = strconv.Itoa(n)
+	}
+	_, err := fmt.Fprintf(out, "written: %s\n", strings.Join(nums, " "))
 	return err
 }
