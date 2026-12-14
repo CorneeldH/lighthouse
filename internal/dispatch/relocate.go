@@ -98,6 +98,7 @@ func (w *tailWalk) add(path string) {
 	rel := strings.Split(strings.TrimPrefix(path, w.root+string(filepath.Separator)), string(filepath.Separator))
 	n := commonTail(rel, w.want)
 	switch {
+	case n <= w.best && w.best == 1: // a tail of one component is no hit
 	case n < w.best:
 	case n > w.best:
 		w.best, w.hits = n, []string{path}
