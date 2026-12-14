@@ -28,6 +28,7 @@ type Env struct {
 	Run              Runner // nil means ExecRunner
 	InstalledPlugins string // "" means DefaultInstalledPlugins()
 	ToolTimeout      time.Duration
+	HTTPGet          HTTPGetter // nil: a pin with a version_url has no local measurement
 }
 
 // DefaultInstalledPlugins is Claude Code's installed_plugins.json of the current user.
@@ -87,7 +88,7 @@ func Check(ctx context.Context, env Env, opts CheckOptions) []PinResult {
 			res := measureUpstream(ctx, env, p)
 			r.Upstream = &res
 		}
-		if opts.Local {
+		if opts.Local && localApplies(env, p) {
 			res := measureLocal(ctx, env, p)
 			r.Local = &res
 		}
@@ -142,12 +143,20 @@ func measureUpstream(ctx context.Context, env Env, p Pin) Result {
 	return MeasureRelease(ctx, env.Releases, p)
 }
 
+// localApplies is false for a pin with a version_url when no HTTPGet is configured (init makes no
+// network call): that measurement is skipped, not reported.
+func localApplies(env Env, p Pin) bool {
+	return p.Err != nil || p.VersionURL == "" || env.HTTPGet != nil
+}
+
 func measureLocal(ctx context.Context, env Env, p Pin) Result {
 	switch {
 	case p.Err != nil:
 		return errResult("%v", p.Err)
 	case p.Kind == KindPlugin:
 		return MeasurePlugin(p, env.InstalledPlugins, env.Worktree)
+	case p.VersionURL != "":
+		return MeasureToolHTTP(ctx, env.HTTPGet, p, env.ToolTimeout)
 	default:
 		return MeasureTool(ctx, env.Run, p, env.ToolTimeout)
 	}

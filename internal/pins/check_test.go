@@ -216,3 +216,39 @@ func TestDrift_dropsCurrent(t *testing.T) {
 		t.Errorf("Drift = %+v", got)
 	}
 }
+
+const urlPinToml = `
+[pins.svc]
+kind = "tool"
+repo = "o/svc"
+version = "0.51.0"
+version_url = "http://127.0.0.1:1/v"
+`
+
+func TestMeasureLocalPicksHTTPWhenVersionURLSet(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	var asked string
+	env := Env{Root: root, Run: func(context.Context, string, ...string) (string, error) {
+		t.Error("command run for a version_url pin")
+		return "", errors.New("no")
+	}, HTTPGet: func(_ context.Context, url string) (string, error) {
+		asked = url
+		return `{"version":"v0.50.0"}`, nil
+	}}
+	got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), "svc")
+	if asked != "http://127.0.0.1:1/v" || got.Local == nil || got.Local.Status != StatusBehind {
+		t.Fatalf("asked %q, local %+v", asked, got.Local)
+	}
+}
+
+func TestMeasureLocalNilHTTPGetSkips(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	rs := Check(context.Background(), Env{Root: root}, CheckOptions{Local: true})
+	got := byKey(rs, "svc")
+	if got.Key != "svc" || got.Local != nil {
+		t.Fatalf("got %+v", got)
+	}
+	if len(Drift(rs)) != 0 {
+		t.Error("a skipped measurement must not drift")
+	}
+}

@@ -977,6 +977,11 @@ unit_prefix = "lighthouse-"
 [dispatch.profiles.software]             # every profile name the tick uses: mandatory
 ```
 
+To give a run on this node a transcript link, set `[dispatch] transcript_url` in the node's own
+`host.toml` (for example `http://127.0.0.1:8080/sessions/{session}`, the agentsview on the node):
+the node reports it in `GET /api/node/v1/info` and the tick uses it for the runs on that node.
+Without the key a run on the node gets no link.
+
 Without `[node]` the routes under `/api/node/v1/` answer 404. A profile the tick uses but the node does
 not list gets 400 on transcript, stop and kill. `lighthouse ask` must be on the `PATH` of the agent
 (the claude the node's forge starts), not only of the service. The `mcp_config` of a profile with `node`

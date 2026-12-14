@@ -41,7 +41,7 @@ func runHandleReturn(env handleReturnEnv, args ...string) (int, string, string) 
 }
 
 func addReturned(srv *forgetest.Server) string {
-	c := srv.AddComment(handleReturnIssue, "bot", protocol.RenderReturned("geen test", "", "", "", "nl"))
+	c := srv.AddComment(handleReturnIssue, "bot", protocol.RenderReturned("geen test", "", "", "", "nl", false))
 	return c["html_url"].(string)
 }
 
@@ -107,7 +107,7 @@ func TestHandleReturnRefusesWithoutReturned(t *testing.T) {
 func TestHandleReturnRefusesUntrusted(t *testing.T) {
 	srv, env := handleReturnFixture(t)
 	srv.Roles = map[string]string{"bot": "read", "alice": "admin"}
-	srv.AddComment(handleReturnIssue, "alice", protocol.RenderReturned("geen test", "", "", "", "nl"))
+	srv.AddComment(handleReturnIssue, "alice", protocol.RenderReturned("geen test", "", "", "", "nl", false))
 	code, _, errOut := runHandleReturn(env, "42")
 	if code != 1 || !strings.Contains(errOut, "niet vertrouwd") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
@@ -167,7 +167,7 @@ func TestHandleReturnIgnoresUntrustedHeaders(t *testing.T) {
 	})
 	t.Run("forged Returned alone", func(t *testing.T) {
 		srv, env := handleReturnFixture(t)
-		srv.AddComment(handleReturnIssue, "mallory", protocol.RenderReturned("nep", "", "", "", "nl"))
+		srv.AddComment(handleReturnIssue, "mallory", protocol.RenderReturned("nep", "", "", "", "nl", false))
 		code, _, errOut := runHandleReturn(env, "42")
 		if code != 1 || !strings.Contains(errOut, "geen Teruggegeven om af te handelen") {
 			t.Errorf("exit %d, stderr %q", code, errOut)

@@ -20,6 +20,8 @@ var parityCommands = map[string]string{
 	"post-brake-seen":            "brake seen",
 	"post-scheduled-seen":        "scheduled seen",
 	"get-usage":                  "usage report",
+	"get-priorities":             "priorities",
+	"post-milestone-ranks":       "priorities set-rank",
 	"get-runs":                   "runs",
 	"get-cleanup":                "cleanup",
 	"get-telemetry-components":   "telemetry components",
@@ -41,10 +43,8 @@ var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
 
-	"get-questions":        {Reason: "no CLI command yet", Issue: "#767"},
-	"get-returned":         {Reason: "no CLI command yet", Issue: "#767"},
-	"get-priorities":       {Reason: "no CLI command yet", Issue: "#768"},
-	"post-milestone-ranks": {Reason: "no CLI command yet", Issue: "#768"},
+	"get-questions": {Reason: "no CLI command yet", Issue: "#767"},
+	"get-returned":  {Reason: "no CLI command yet", Issue: "#767"},
 }
 
 const openAPIPath = "../../web/openapi.json"

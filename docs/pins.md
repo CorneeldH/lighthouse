@@ -49,7 +49,7 @@ Het commando draait in een git-repository en leest `lighthouse.toml` en `pack/` 
 | Vlag | Betekenis |
 |---|---|
 | `--upstream` | meet tegen upstream (netwerk) |
-| `--local` | meet tegen wat hier is geïnstalleerd (geen netwerk) |
+| `--local` | meet tegen wat hier is geïnstalleerd; pins met een `version_url` doen daarvoor toch een GET |
 | `--json` | JSON in plaats van tekst |
 
 Zonder `--upstream` en `--local` lopen beide.
@@ -64,6 +64,7 @@ Zonder `--upstream` en `--local` lopen beide.
   releases zonder draft en prerelease tellen, met een tag van `tag_prefix` plus een semver.
 - Plugin, `lokaal`: de versie in Claude Codes `installed_plugins.json`, voor deze werkmap.
 - Tool, `lokaal`: de uitvoer van `<command> <version_args>` (met een time-out van 10 seconden).
+- Tool met `version_url` (agentsview): `pins check` leest de versie uit een HTTP-antwoord op die URL (`/api/v1/version`) in plaats van uit een commando; init en de lane meten haar niet.
 
 **Statussen.** `current`, `behind` en `error`. Alleen de lokale meting kent ook `ahead`: hier
 is een nieuwere versie geïnstalleerd dan de pin. Een pin die niet te meten is, is altijd `error`,
