@@ -14,7 +14,7 @@ func TestSensitivePaths(t *testing.T) {
 		want    []string
 	}{
 		{"glob hit", row("internal/auth/x.go"), []string{"internal/auth/**"}, []string{"internal/auth/x.go"}},
-		{"non-ascii path", row("docs/café.md"), []string{"docs/*"}, []string{"docs/café.md"}},
+		{"non-ascii path", row("spec/café.md"), []string{"spec/*"}, []string{"spec/café.md"}},
 		{"empty globs", row("internal/auth/x.go"), nil, nil},
 		{"no hit", row("main.go"), []string{"internal/auth/**"}, nil},
 		{"order kept", row("b/x.go") + row("a/y.go") + row("c/z.go"), []string{"a/**", "b/**"}, []string{"b/x.go", "a/y.go"}},
