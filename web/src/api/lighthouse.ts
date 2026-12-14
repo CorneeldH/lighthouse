@@ -388,7 +388,7 @@ export interface Question {
   url: string;
 }
 
-export interface QuestionsOutputBody {
+export interface QuestionsBody {
   /** @nullable */
   questions: Question[] | null;
 }
@@ -463,7 +463,7 @@ export interface Returned {
   url: string;
 }
 
-export interface ReturnedOutputBody {
+export interface ReturnedBody {
   /** @nullable */
   returned: Returned[] | null;
 }
@@ -1017,7 +1017,7 @@ export const postMilestoneRanks = async (ranksRequest: RanksRequest, options?: R
 
 
 export type getQuestionsResponse200 = {
-  data: QuestionsOutputBody
+  data: QuestionsBody
   status: 200
 }
 
@@ -1067,7 +1067,7 @@ export const getQuestions = async ( options?: RequestInit): Promise<getQuestions
 
 
 export type getReturnedResponse200 = {
-  data: ReturnedOutputBody
+  data: ReturnedBody
   status: 200
 }
 

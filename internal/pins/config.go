@@ -2,6 +2,7 @@ package pins
 
 import (
 	"fmt"
+	"net/url"
 	"sort"
 
 	"github.com/BurntSushi/toml"
@@ -26,6 +27,8 @@ type Pin struct {
 	Command     string
 	VersionArgs []string
 	TagPrefix   string
+	// VersionURL, when set, is measured over HTTP instead of by running Command.
+	VersionURL string
 	// Err is set when the entry does not load; the measurement reports it as `error`.
 	Err error
 }
@@ -37,6 +40,7 @@ type rawPin struct {
 	Command     string   `toml:"command"`
 	VersionArgs []string `toml:"version_args"`
 	TagPrefix   string   `toml:"tag_prefix"`
+	VersionURL  string   `toml:"version_url"`
 }
 
 // LoadPins reads the `[pins.<name>]` sections of the lighthouse.toml at path, sorted by name.
@@ -71,6 +75,7 @@ func buildPin(name string, raw rawPin) Pin {
 	p := Pin{
 		Name: name, Kind: Kind(raw.Kind), Repo: raw.Repo, Version: raw.Version,
 		Command: raw.Command, VersionArgs: raw.VersionArgs, TagPrefix: raw.TagPrefix,
+		VersionURL: raw.VersionURL,
 	}
 	if p.Command == "" {
 		p.Command = name
@@ -82,6 +87,8 @@ func buildPin(name string, raw rawPin) Pin {
 		p.TagPrefix = "v"
 	}
 	switch {
+	case versionURLError(name, raw) != nil:
+		p.Err = versionURLError(name, raw)
 	case p.Kind != KindPlugin && p.Kind != KindTool:
 		p.Err = fmt.Errorf("pin %s: unknown kind %q (want %q or %q)", name, raw.Kind, KindPlugin, KindTool)
 	case p.Repo == "":
@@ -90,4 +97,20 @@ func buildPin(name string, raw rawPin) Pin {
 		p.Err = fmt.Errorf("pin %s: version is missing", name)
 	}
 	return p
+}
+
+// versionURLError checks `version_url` on the raw entry, before the defaults fill Command and
+// VersionArgs: it excludes command and version_args and must be an http(s) URL.
+func versionURLError(name string, raw rawPin) error {
+	if raw.VersionURL == "" {
+		return nil
+	}
+	if raw.Command != "" || len(raw.VersionArgs) > 0 {
+		return fmt.Errorf("pin %s: version_url excludes command and version_args", name)
+	}
+	u, err := url.Parse(raw.VersionURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("pin %s: version_url %q is not an http(s) URL", name, raw.VersionURL)
+	}
+	return nil
 }

@@ -755,3 +755,31 @@ func jsonInner(s string) string {
 	q := fixturesetup.JSONString(s)
 	return q[1 : len(q)-1]
 }
+
+// `record --done … --security <text>` reaches the state file as `beveiliging`, and `body-line`
+// shows it after the marker.
+func TestRoborevRecordSecurityFlag(t *testing.T) {
+	const text = "draait: internal/auth/x.go"
+	r := newGateRun(t, gateCase{})
+	head := gateGit(t, r.repo, "rev-parse", "HEAD")
+	decisions := filepath.Join(t.TempDir(), "decisions.json")
+	gateWrite(t, decisions, "[]")
+	t.Chdir(r.repo)
+	run := func(args ...string) string {
+		var out, errOut bytes.Buffer
+		cmd := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+		cmd.SetOut(&out)
+		cmd.SetErr(&errOut)
+		cmd.AddCommand(newRoborevGateCommand(func() (int, string) { return 0, "" }, noClaudeAlarm))
+		cmd.SetArgs(append([]string{"roborev-gate"}, args...))
+		if code := execute(cmd, &errOut); code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, code, errOut.String())
+		}
+		return out.String()
+	}
+	run("record", "--done", head, "--decisions", decisions, "--security", text)
+	want := "<!-- roborev-lokaal: " + head + " -->\nRoborev security-review: " + text + "\n"
+	if got := run("body-line"); got != want {
+		t.Errorf("body-line = %q, want %q", got, want)
+	}
+}

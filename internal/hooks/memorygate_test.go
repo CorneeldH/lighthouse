@@ -122,3 +122,14 @@ func TestMemoryGateOnStandLog(t *testing.T) {
 		t.Fatalf("logbook %v, want one line for memory-gate", counts)
 	}
 }
+
+// red if the deny reason of memory-gate stops ending in a Next paragraph: the last paragraph
+// says where the rule goes instead.
+func TestMemoryDeniedEndsInNext(t *testing.T) {
+	reason := memoryDenied("memory/a.md")
+	i := strings.LastIndex(reason, "\nNext: ")
+	if i < 0 || strings.Contains(reason[i+1:], "\n\n") ||
+		!strings.Contains(reason[i:], "/lighthouse-place-instruction") {
+		t.Fatalf("reason does not end in a Next paragraph:\n%s", reason)
+	}
+}

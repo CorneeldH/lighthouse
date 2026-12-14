@@ -253,7 +253,7 @@ func (ap applier) applyReturn(ctx context.Context, a Action) error {
 	// A Returned that awaits its investigation (decide judged it) sets neither label nor
 	// status: the issue stays in Controller until the investigation decides.
 	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
-		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language)
+		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language, a.TranscriptNone)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return fmt.Errorf("post: %w", err)
 	}
@@ -1082,7 +1082,7 @@ func (ap applier) recoverReturn(ctx context.Context, a Action, runID int64, reas
 	ra := a
 	ra.Reason, ra.ReasonArg = reason, arg
 	text := reasonText(ra)
-	body := protocol.RenderReturned(text, "", "", "", a.Language)
+	body := protocol.RenderReturned(text, "", "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.recoverPostFailed(ctx, runID, "post returned", err)
 	}
@@ -1202,7 +1202,7 @@ func (ap applier) returnFixPR(ctx context.Context, a Action, cause error) error 
 	}
 	ra := a
 	ra.Reason = cmp.Or(a.Reason, "reason_pr_red")
-	body := protocol.RenderReturned(reasonText(ra), "", "", "", a.Language)
+	body := protocol.RenderReturned(reasonText(ra), "", "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return errors.Join(cause, fmt.Errorf("post returned: %w", err))
 	}
@@ -1230,7 +1230,7 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 		ap.logf("%s#%d: run %d asks for hands: %s", a.Repo, a.Issue, runID, reason)
 		return ap.closeRun(ctx, runID, runs.Question, "")
 	}
-	body := protocol.RenderReturned(reason, session, "", "", a.Language)
+	body := protocol.RenderReturned(reason, session, "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.startFailed(ctx, runID, "post", err)
 	}
@@ -1262,7 +1262,7 @@ func (ap applier) returnOutsideHandoff(ctx context.Context, a Action, runID int6
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_handoff_outside", fmt.Sprintf("%s (worktree %s)", e.Path, e.Worktree)
 	reason := reasonText(ra)
-	body := protocol.RenderReturned(reason, session, "", "", a.Language)
+	body := protocol.RenderReturned(reason, session, "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.startFailed(ctx, runID, "post", err)
 	}
@@ -1282,7 +1282,7 @@ func (ap applier) returnOutsideHandoff(ctx context.Context, a Action, runID int6
 func (ap applier) returnStartFailed(ctx context.Context, a Action, runID int64, session, reason string) error {
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_start_failed", reason
-	body := protocol.RenderReturned(reasonText(ra), session, "", "", a.Language)
+	body := protocol.RenderReturned(reasonText(ra), session, "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		ap.logf("%s#%d: post Returned of run %d: %v", a.Repo, a.Issue, runID, err)
 		return nil

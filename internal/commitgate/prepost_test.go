@@ -262,7 +262,9 @@ func TestPreBlocksNoVerifyOnAnOlderPack(t *testing.T) {
 		"\n" +
 		"The test gate is a Claude Code PreToolUse hook, not a git hook, so the\n" +
 		"flag skips nothing today — but it will as soon as git hooks are added.\n" +
-		"If something fails: fix it. If it really has to be skipped, ask.\n"
+		"If something fails: fix it. If it really has to be skipped, ask.\n" +
+		"\n" +
+		"Next: drop --no-verify and run the commit again.\n"
 	for name, lines := range map[string]string{
 		"old blocking": "main-commit-gate\ncommit-test-gate\npr-create-gate\n",
 		"no blocking":  "",
