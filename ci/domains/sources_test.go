@@ -89,6 +89,8 @@ var exemptions = []exemption{
 	{exact: []string{"internal/cli/architecture_test.go"}, strip: []string{"docs/"}},
 	// TestInstallDocGitLabExampleParses reads docs/install.md; classify keeps that file in go.
 	{exact: []string{"internal/config/config_test.go"}, strip: []string{"docs/install.md"}},
+	// Check 15 reads docs/levels.md and docs/install.md; classify keeps both in go (goDocs).
+	{exact: []string{"internal/checkinstr/lists.go", "internal/checkinstr/lists_test.go"}, strip: []string{"docs/levels.md", "docs/install.md"}},
 	// They read docs/ and ci/literal-* files that classify keeps in go (goDocs, and the literal
 	// lists left out of notGo), as internal/config/config_test.go does.
 	{exact: []string{"e2e/literalgrep_test.go", "e2e/gettingstarted_test.go"}, prefix: "internal/repopins/", strip: []string{"docs/", "ci/literal-"}},

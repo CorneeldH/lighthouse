@@ -70,6 +70,7 @@ func TestClassify(t *testing.T) {
 		{[]string{"ci/literal-grep.sh"}, set("go")},
 		{[]string{"tests/pack/fixtures/a.json"}, set("go")},
 		{[]string{"docs/install.md"}, set("go")},
+		{[]string{"docs/levels.md"}, set("go")},
 		{[]string{"docs/other.md"}, set()},
 		{[]string{"docs/getting-started.md"}, set("go")},
 		{[]string{"docs/site/agents/install.md"}, set("go")},

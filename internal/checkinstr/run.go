@@ -1,5 +1,5 @@
 // Package checkinstr is `lighthouse check-instructions`: the generic deterministic checks over
-// the instruction layer of a repo, 1, 2, 3, 4, 5, 7, 8, 10, 11 and 14. The numbers come from
+// the instruction layer of a repo, 1, 2, 3, 4, 5, 7, 8, 10, 11, 14 and 15. The numbers come from
 // the source; 6, 9, 12 and 13 are project-specific and are not in here.
 //
 // Output contract, three outcomes and not two:
@@ -65,7 +65,7 @@ func (r *report) fail(msg string) {
 // line prints text as is: the detail under a FAIL.
 func (r *report) line(text string) { _, _ = io.WriteString(r.out, text) }
 
-// Run runs checks 1, 2, 3, 11, 4, 5, 7, 8, 14 and 10, in that order, on the repo at root.
+// Run runs checks 1, 2, 3, 11, 4, 5, 7, 8, 14, 15 and 10, in that order, on the repo at root.
 // personal is the directory of the personal skills (check 5). Exit 1 on at least one FAIL,
 // 2 when the repo cannot be measured at all.
 func Run(root, personal string, out, errOut io.Writer) int {
@@ -83,6 +83,7 @@ func Run(root, personal string, out, errOut io.Writer) int {
 	checkScoping(rp, r)
 	checkPairing(rp, r)
 	checkHookNames(rp, r)
+	checkLists(rp, r)
 	checkSize(rp, r)
 	if r.findings > 0 {
 		_, _ = fmt.Fprintf(out, "\n%d finding(s).\n", r.findings)
