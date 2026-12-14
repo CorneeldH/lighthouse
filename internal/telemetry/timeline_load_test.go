@@ -137,3 +137,30 @@ func TestFindTrajectoryIDMissing(t *testing.T) {
 		t.Errorf("FindTrajectoryID = %d, %v, %v; want 0, false, nil", id, ok, err)
 	}
 }
+
+func TestLoadTimelinePermissionStopIsNoTakeover(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	stop := takeRun(t, db, "o/r", 7, "start:7", "start")
+	if err := runs.ReleasePermission(ctx, db, stop, "permission", "resume prompt", mins(30)); err != nil {
+		t.Fatalf("ReleasePermission: %v", err)
+	}
+	back, err := runs.Take(ctx, db, takeAt(t, "o/r", 7, "answer", "answer:9", mins(40)))
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if err := runs.Release(ctx, db, back.ID, runs.Returned, "agent_gave_up", mins(50)); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	tid, ok, err := FindTrajectoryID(ctx, db, "o/r", 7)
+	if err != nil || !ok {
+		t.Fatalf("FindTrajectoryID = %d, %v, %v", tid, ok, err)
+	}
+	got, err := LoadTimeline(ctx, db, tid, time.Time{}, mins(200))
+	if err != nil {
+		t.Fatalf("LoadTimeline: %v", err)
+	}
+	if len(got.Takeovers) != 1 || got.Takeovers[0].RunID != back.ID {
+		t.Errorf("Takeovers = %+v; want only the returned run %d, not the permission stop %d", got.Takeovers, back.ID, stop)
+	}
+}
