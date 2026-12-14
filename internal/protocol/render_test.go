@@ -29,13 +29,13 @@ func TestRenderStartedFields(t *testing.T) {
 }
 
 func TestRenderReturnedDetail(t *testing.T) {
-	got := RenderReturned("two  words\nhere", testSession, "", "out ``` <sub>x</sub>\n", "en")
+	got := RenderReturned("two  words\nhere", testSession, "", "out ``` <sub>x</sub>\n", "en", false)
 	want := "🤖 Returned\nreason: two words here\nsession: " + testSession +
 		"\n\n```\nout ''' &lt;sub&gt;x</sub>\n```\n\n<sub>session " + testSession + "</sub>"
 	if got != want {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
-	bare := RenderReturned("why", "", "", "", "en")
+	bare := RenderReturned("why", "", "", "", "en", false)
 	if bare != "🤖 Returned\nreason: why" {
 		t.Errorf("without session and detail = %q", bare)
 	}
@@ -63,7 +63,7 @@ func TestParseHeaderOfRendered(t *testing.T) {
 			{KindStarted, RenderStarted(Started{Session: testSession, Worktree: "w", Command: "c", Start: "s"}, language)},
 			{KindResumed, RenderResumed(testSession, 7, language)},
 			{KindDone, RenderDone(testSession, "u", "n", language)},
-			{KindReturned, RenderReturned("r", testSession, "", "d", language)},
+			{KindReturned, RenderReturned("r", testSession, "", "d", language, false)},
 			{KindQuestion, RenderQuestion(meta, fields, language)},
 		} {
 			header, ok := ParseHeader(c.body)
@@ -100,7 +100,7 @@ func TestRenderParked(t *testing.T) {
 
 func TestRenderReturnedTranscript(t *testing.T) {
 	url := "http://av.test/sessions/" + testSession
-	got := RenderReturned("why", testSession, url, "d", "en")
+	got := RenderReturned("why", testSession, url, "d", "en", false)
 	want := "🤖 Returned\nreason: why\nsession: " + testSession + "\ntranscript: " + url +
 		"\n\n```\nd\n```\n\n<sub>session " + testSession + "</sub>"
 	if got != want {
@@ -125,6 +125,21 @@ func TestRenderInvestigatedParses(t *testing.T) {
 	}
 }
 
+func TestRenderReturnedNoTranscriptLine(t *testing.T) {
+	for language, line := range map[string]string{
+		"nl": "transcript: geen link beschikbaar voor deze node",
+		"en": "transcript: no link available for this node",
+	} {
+		got := RenderReturned("why", testSession, "", "", language, true)
+		if !strings.Contains(got, "\nsession: "+testSession+"\n"+line+"\n") {
+			t.Errorf("%s: got %q, want line %q", language, got, line)
+		}
+		if h, ok := ParseHeader(got); !ok || h.Session != testSession {
+			t.Errorf("%s: ParseHeader = %+v, %v", language, h, ok)
+		}
+	}
+}
+
 func TestRenderHandledParses(t *testing.T) {
 	for _, language := range []string{"nl", "en"} {
 		got := RenderHandled("https://x/1#c", "klaar", "", language)
@@ -135,6 +150,21 @@ func TestRenderHandledParses(t *testing.T) {
 		if strings.Contains(got, "session:") {
 			t.Errorf("%s: session line without session: %q", language, got)
 		}
+	}
+}
+
+func TestRenderReturnedURLWinsOverNone(t *testing.T) {
+	url := "http://av.test/sessions/" + testSession
+	if got, want := RenderReturned("why", testSession, url, "d", "en", true), RenderReturned("why", testSession, url, "d", "en", false); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestRenderReturnedUnchangedWithoutNone(t *testing.T) {
+	got := RenderReturned("why", testSession, "", "d", "en", false)
+	want := "🤖 Returned\nreason: why\nsession: " + testSession + "\n\n```\nd\n```\n\n<sub>session " + testSession + "</sub>"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

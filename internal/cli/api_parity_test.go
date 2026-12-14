@@ -15,13 +15,22 @@ import (
 // the cobra tree that gives the same data (principle H: every action has a CLI
 // command).
 var parityCommands = map[string]string{
-	"get-brake-faults":       "brake faults",
-	"get-scheduled-failures": "scheduled failures",
-	"post-brake-seen":        "brake seen",
-	"post-scheduled-seen":    "scheduled seen",
-	"get-usage":              "usage report",
-	"get-runs":               "runs",
-	"get-cleanup":            "cleanup",
+	"get-brake-faults":           "brake faults",
+	"get-scheduled-failures":     "scheduled failures",
+	"post-brake-seen":            "brake seen",
+	"post-scheduled-seen":        "scheduled seen",
+	"get-usage":                  "usage report",
+	"get-questions":              "questions",
+	"get-returned":               "returned",
+	"get-priorities":             "priorities",
+	"post-milestone-ranks":       "priorities set-rank",
+	"get-runs":                   "runs",
+	"get-cleanup":                "cleanup",
+	"get-telemetry-components":   "telemetry components",
+	"get-telemetry-coverage":     "telemetry coverage",
+	"get-telemetry-timeline":     "telemetry timeline",
+	"get-telemetry-trajectories": "telemetry trajectories",
+	"get-telemetry-trajectory":   "telemetry trajectories",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception
@@ -35,16 +44,6 @@ type parityException struct {
 var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
-
-	"get-questions":              {Reason: "no CLI command yet", Issue: "#767"},
-	"get-returned":               {Reason: "no CLI command yet", Issue: "#767"},
-	"get-priorities":             {Reason: "no CLI command yet", Issue: "#768"},
-	"post-milestone-ranks":       {Reason: "no CLI command yet", Issue: "#768"},
-	"get-telemetry-components":   {Reason: "no CLI command yet", Issue: "#769"},
-	"get-telemetry-coverage":     {Reason: "no CLI command yet", Issue: "#769"},
-	"get-telemetry-timeline":     {Reason: "no CLI command yet", Issue: "#769"},
-	"get-telemetry-trajectories": {Reason: "no CLI command yet", Issue: "#769"},
-	"get-telemetry-trajectory":   {Reason: "no CLI command yet", Issue: "#769"},
 }
 
 const openAPIPath = "../../web/openapi.json"

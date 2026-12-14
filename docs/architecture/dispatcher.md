@@ -77,9 +77,8 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - **Gather, decide, apply.** `internal/dispatch` turns forge reads into a snapshot
   (`gather.go`, `snapshot.go`), decides per repo (`decide.go` and its `decide_*` siblings) and
   applies the actions (`apply.go`). The brake lives in `brake.go`, fed by the usage alarm and the
-  PAUSE flag (usage area) and by `internal/meminfo`. `internal/repoconfig` reads the
-  `[controller]` table of each served repo; its strict reader gives an unknown key the
-  version-aware `config.UnknownKeyError` (typo: rc 2; newer repo: `lighthouse self-update`).
+  PAUSE flag (usage area) and by `internal/meminfo`. `internal/repoconfig` strictly reads the
+  `[controller]` table of each served repo, with `config.UnknownKeyError` for an unknown key.
 - **The claim.** `internal/runs` keeps the run rows in the shared SQLite database: an open row is
   the claim, a trigger counts its attempts, and a run without run state is given back.
 - **Workplaces** (see the [glossary](../woordenlijst.md)). `internal/workplace` is the one
@@ -107,8 +106,8 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `Controller`, the run `returned`, the tick exit 0. A retry would find the same, so the consumed
   trigger never restarts it.
 - **A Returned settled by a human.** `idle` waits on a trusted last `🤖 Afgehandeld` (`handle-return`).
-- **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards
-  waiting issues to the tick.
+- **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards waiting issues to the tick.
+- **Transcript link.** A node reports `[dispatch] transcript_url` in `GET /api/node/v1/info` (none: no link); `internal/agentsview` probes the optional agentsview behind it.
 - **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs,
   parse token usage, and measure the recovery after merge per PR; `internal/experiment` decides
   whether a trajectory takes part in an explore/exploit experiment, and `internal/review/compare`

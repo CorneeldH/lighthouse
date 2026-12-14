@@ -2,6 +2,7 @@ package overview
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -638,6 +639,57 @@ func TestBuildQuestionNeed(t *testing.T) {
 	want := map[int]string{1: "do", 2: "decide", 3: "decide"}
 	if !maps.Equal(need, want) {
 		t.Errorf("need per question = %v, want %v (no or unknown need: is decide)", need, want)
+	}
+}
+
+func TestReadQuestionsEmptyIsEmptySlice(t *testing.T) {
+	body, err := ReadQuestions(context.Background(), []RepoSource{{Slug: "o/a", Src: &fakeSource{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.Questions == nil || len(body.Questions) != 0 {
+		t.Fatalf("questions = %#v, want empty non-nil", body.Questions)
+	}
+	b, _ := json.Marshal(body)
+	if !strings.Contains(string(b), `"questions":[]`) {
+		t.Errorf("json = %s, want \"questions\":[]", b)
+	}
+}
+
+func TestReadReturnedEmptyIsEmptySlice(t *testing.T) {
+	body, err := ReadReturned(context.Background(), []RepoSource{{Slug: "o/a", Src: &fakeSource{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.Returned == nil || len(body.Returned) != 0 {
+		t.Fatalf("returned = %#v, want empty non-nil", body.Returned)
+	}
+	b, _ := json.Marshal(body)
+	if !strings.Contains(string(b), `"returned":[]`) {
+		t.Errorf("json = %s, want \"returned\":[]", b)
+	}
+}
+
+func TestReadQuestionsNoReposIsNotConfigured(t *testing.T) {
+	if _, err := ReadQuestions(context.Background(), nil); !errors.Is(err, forge.ErrNotConfigured) {
+		t.Errorf("err = %v, want forge.ErrNotConfigured", err)
+	}
+	if _, err := ReadReturned(context.Background(), nil); !errors.Is(err, forge.ErrNotConfigured) {
+		t.Errorf("err = %v, want forge.ErrNotConfigured", err)
+	}
+}
+
+func TestQuestionsOfNilBecomesEmpty(t *testing.T) {
+	body := QuestionsOf(Overview{})
+	if body.Questions == nil || len(body.Questions) != 0 {
+		t.Errorf("questions = %#v, want empty non-nil", body.Questions)
+	}
+}
+
+func TestReturnedOfNilBecomesEmpty(t *testing.T) {
+	body := ReturnedOf(Overview{})
+	if body.Returned == nil || len(body.Returned) != 0 {
+		t.Errorf("returned = %#v, want empty non-nil", body.Returned)
 	}
 }
 

@@ -204,8 +204,8 @@ The API is read-only. Its routes:
 | `GET /api/health` | the version of the binary |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
-| `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below) |
-| `GET /api/returned` | the returned issues, from the same overview |
+| `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
+| `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
 | `GET /api/cleanup` | the workspaces to clean up, from the database |
 | `GET /api/latest-comment?repo=owner/name&issue=N` | the comments of one issue, from the forge; redirects (302) to the newest comment, or to the issue page when it has none or the read fails. A repo `serve` does not serve gets 404 |
 | `GET /api/telemetry/components` | the comparison block per component, filtered by `repo`, `route`, `size`, `pr_size`, `area`, `model`, `harness`; from the database (see [`telemetry-ui.md`](telemetry-ui.md)) |
@@ -258,6 +258,15 @@ both endpoints answer 502 (503 without repositories or without a token) instead 
 a start waits for the first build. So `serve` reads GitHub also when nobody looks: 40 builds an
 hour per set of repositories. The page re-reads that overview every 15 s; that reads memory, not GitHub. Its Refresh button
 re-reads it too; it does not start a build.
+
+Without `serve`, `lighthouse questions` and `lighthouse returned` print the same two lists in the
+terminal (`--json` prints the body of the endpoint). They read the forge fresh on every call: a
+build of 16–20 s, no overview cache and no running `serve` (the HTTP requests still revalidate against the forge). They read the same repositories as `serve`
+(`[dispatch] repos` in `host.toml`, else `--repo owner/name` or `LIGHTHOUSE_FORGE_REPO`), and
+`--forge-url` (or `LIGHTHOUSE_FORGE_URL`) points them at another GitHub API. Exit code 0 when done,
+also for an empty list; 1 when the forge is not configured or a forge call fails; 2 for wrong usage.
+A repo of `[dispatch] repos` that cannot be opened (for example without a token) is skipped with a
+line on stderr, and the command still exits 0 with the remaining repos, as `serve` does.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
 worst case is 90 s until the next build starts, 60 s for that build and 15 s until the page polls:
@@ -687,6 +696,22 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   `(setup_id, at, field)`, behalve onder `assignment: variant:<kind>_review=opus`: daar is de
   Opus-only ronde de indeling en geen uitval van Codex, dus geen wissel. Een record zonder run schrijft niets; een pas zonder records of zonder
   `[controller]` laat de bestaande waarden staan.
+- **Lezen met de CLI.** `lighthouse telemetry components|coverage|timeline|trajectories [id]` print
+  dezelfde JSON als het endpoint met dezelfde naam (zie de API-tabel), uit dezelfde functies in
+  `internal/telemetry/report`. Ze lezen `lighthouse.db` live, alleen-lezen en zonder te migreren,
+  bij elke aanroep opnieuw: er hoeft geen `lighthouse serve` te draaien en de uitvoer is dus vers.
+  - `components` `[--route] [--size] [--pr-size] [--area] [--model] [--harness] [--repo]`: de
+    vergelijkingsblokken per component.
+  - `coverage [--repo owner/name]`: elk gat in de meting met zijn aantal of reden.
+  - `timeline [--repo owner/name]`: kosten, vragen en afgesloten en herstelde trajecten per week.
+  - `trajectories [id]` met dezelfde filtervlaggen als `components` plus `--component`: zonder `id`
+    de lijst, met `id` het detail van dat ene traject.
+  - Elk commando kent `--db <pad>` (standaard de `lighthouse.db` van de statusmap). Voorbeeld:
+    `lighthouse telemetry trajectories --route standard --area server | jq '.trajectories[0]'`.
+  - Exit 0 is geprint; 1 een databasefout, ook een database die ontbreekt (de melding verwijst naar
+    `lighthouse telemetry collect`), of een `id` zonder traject; 2 een verkeerd gebruik (een
+    argument bij `components`, `coverage` of `timeline`, een `id` die geen getal is, meer dan één
+    `id`, een filtervlag naast een `id`, een onbekende vlag).
 - **Vragen en antwoorden.** Van een afgesloten sessie (`ended_at` gezet) die aan een traject hangt,
   schrijft de collector per `AskUserQuestion` een `question`-gebeurtenis en, zodra het antwoord er
   is, een `answer`-gebeurtenis in `trajectory_events`, met alleen soort, `ref`
@@ -960,6 +985,11 @@ unit_prefix = "lighthouse-"
 
 [dispatch.profiles.software]             # every profile name the tick uses: mandatory
 ```
+
+To give a run on this node a transcript link, set `[dispatch] transcript_url` in the node's own
+`host.toml` (for example `http://127.0.0.1:8080/sessions/{session}`, the agentsview on the node):
+the node reports it in `GET /api/node/v1/info` and the tick uses it for the runs on that node.
+Without the key a run on the node gets no link.
 
 Without `[node]` the routes under `/api/node/v1/` answer 404. A profile the tick uses but the node does
 not list gets 400 on transcript, stop and kill. `lighthouse ask` must be on the `PATH` of the agent

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1189,7 +1190,7 @@ func TestDecideInputCarriesLimits(t *testing.T) {
 	cfg := hostconfig.Dispatch{Night: "21:00-08:00", MaxWait: 90 * time.Minute, MaxRuntime: 8 * time.Hour,
 		TranscriptURL: "http://av.test/sessions/{session}"}
 	brake := &dispatch.Brake{Paused: true}
-	got := decideInput(env, cfg, nil, brake)
+	got := decideInput(context.Background(), env, cfg, nil, brake, io.Discard)
 	want := dispatch.Input{Now: t0, Night: "21:00-08:00", Brake: brake,
 		MaxWait: dispatch.Duration(90 * time.Minute), MaxRuntime: dispatch.Duration(8 * time.Hour),
 		TranscriptURL: "http://av.test/sessions/{session}"}

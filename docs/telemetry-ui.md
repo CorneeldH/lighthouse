@@ -87,7 +87,9 @@ zijn:
 
 ## Wat het tabblad vult
 
-Drie opdrachten schrijven wat het tabblad leest; geen ervan draait vanuit het tabblad.
+Drie opdrachten schrijven wat het tabblad leest; geen ervan draait vanuit het tabblad. De
+vier leesopdrachten `lighthouse telemetry components|coverage|timeline|trajectories` geven
+dezelfde JSON als de endpoints hieronder, zonder draaiende `serve`.
 
 - **`lighthouse telemetry collect`** leest de Claude Code-transcripten van de repo: inzet
   (`setups`: model, harness, lane), tokens en kosten (`usage`), sessies en hun vragen. De
@@ -115,7 +117,8 @@ fout: Coverage meldt *database not migrated* met de ontbrekende tabellen.
 
 ## Endpoints
 
-Het tabblad leest vijf endpoints. De filterparameters zijn `repo`, `route`, `size`, `pr_size`,
+Het tabblad leest vijf endpoints; elk heeft een CLI-tegenhanger (zie [`install.md`](install.md),
+*Inzet, kosten en tokens*) die dezelfde JSON uit dezelfde functie print. De filterparameters zijn `repo`, `route`, `size`, `pr_size`,
 `area`, `model` en `harness`:
 
 - `GET /api/telemetry/components` (alle filterparameters) — de vergelijkingsblokken, met `label`,

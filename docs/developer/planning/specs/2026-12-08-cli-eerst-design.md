@@ -49,14 +49,14 @@ De operaties uit `web/openapi.json` tegenover de CLI:
 | `get-cleanup` | `GET /api/cleanup` | geen; `worktree-audit` leest een andere bron |
 | `get-priorities` | `GET /api/priorities` | geen |
 | `post-milestone-ranks` | `POST /api/priorities/milestone-ranks` | geen; `forge milestone` kent alleen create, edit, list en view |
-| `get-telemetry-components` | `GET /api/telemetry/components` | geen; alleen `telemetry collect` |
-| `get-telemetry-coverage` | `GET /api/telemetry/coverage` | geen |
-| `get-telemetry-timeline` | `GET /api/telemetry/timeline` | geen |
-| `get-telemetry-trajectories` | `GET /api/telemetry/trajectories` | geen |
-| `get-telemetry-trajectory` | `GET /api/telemetry/trajectories/{id}` | geen |
+| `get-telemetry-components` | `GET /api/telemetry/components` | `telemetry components` |
+| `get-telemetry-coverage` | `GET /api/telemetry/coverage` | `telemetry coverage` |
+| `get-telemetry-timeline` | `GET /api/telemetry/timeline` | `telemetry timeline` |
+| `get-telemetry-trajectories` | `GET /api/telemetry/trajectories` | `telemetry trajectories` |
+| `get-telemetry-trajectory` | `GET /api/telemetry/trajectories/{id}` | `telemetry trajectories <id>` |
 | `get-latest-comment` | `GET /api/latest-comment` | geen (uitzondering, zie onder) |
 
-Twaalf van de veertien operaties missen een volledige tegenhanger. Het ontwerp van #579 past het
+Zeven van de veertien operaties missen een volledige tegenhanger (de vijf telemetry-operaties kregen er een met #769). Het ontwerp van #579 past het
 principe al toe: `lighthouse scheduled seen` en `POST /api/scheduled/seen` delen één Go-functie.
 
 ## Benaderingen

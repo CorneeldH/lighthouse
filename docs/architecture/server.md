@@ -66,6 +66,10 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `internal/telemetry/report/e2efixture` seeds a database for
   the Playwright tests in `web/e2e`.
+  Its `report.*View` functions build each endpoint's JSON; the handlers in `internal/server/telemetry.go`
+  are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
+  (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
+  read-only connection without a running `serve`.
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between.
 - **Writing, second path.** `POST /api/scheduled/seen` (`scheduled.go`) writes to `lighthouse.db`,
@@ -132,6 +136,11 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - A path under `/api/` that does not exist is a 404, never `index.html`; any other unknown path is
   `index.html`, and a path with `..` never leaves the embedded folder,
   `internal/server/server_test.go:TestRoutes` and `internal/server/server_test.go:TestSPAEscapes`.
+- The endpoints apply `overview.QuestionsOf` and `overview.ReturnedOf` to the cached `BuildAll`
+  overview of the refresher; the CLI commands `lighthouse questions` and `lighthouse returned` call
+  `overview.ReadQuestions` and `overview.ReadReturned` (`BuildAll` plus the same two functions, no
+  cache, no running `serve`) over the same repos, and print the same body,
+  `internal/cli/overview_parity_test.go:TestOverviewCLIMatchesEndpoint`.
 - The questions and the returned list come from one forge build; a request makes no forge call,
   `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
 - No served repo or no token at all is a 503, a forge that fails is a 502, and neither carries a list,
@@ -230,6 +239,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   and switching away and back retries, `web/src/App.test.tsx`.
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
 - Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
+- `lighthouse priorities` and `lighthouse priorities set-rank` close the two exceptions of #768: they call the same Go functions as the endpoints, `priorities.Load` and `priorities.Rank`, and `internal/cli/priorities_parity_test.go:TestPrioritiesCommandMatchesEndpoint` and `internal/cli/priorities_parity_test.go:TestSetRankCommandMatchesEndpoint` test each pair.
 - `get-runs` and `get-cleanup` have the commands `lighthouse runs [--repo <owner/name>] [--json]` and `lighthouse cleanup [--json]`. Endpoint and command build the same document, `dispatch.RunsDoc` and `workplace.CleanupDoc`, so `--json` prints what the endpoint serves; exit 0 also for an empty list, 1 for a database error (for `runs` also a `host.toml` that does not load), 2 for wrong usage, `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
 
 ## Where to start reading
