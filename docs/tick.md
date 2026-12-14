@@ -1154,24 +1154,27 @@ rode PR is en geen open issue af te sluiten (`no red dependabot PR`), en op GitL
 `<!-- lighthouse: {"kind":"dependabot-repair","version":1,"pr":N,"sha":"…","ref":"dependabot/…"} -->`
 met het nummer van de PR, zijn head-SHA en zijn head-branch. De rest van de body noemt de PR, de
 falende checks en de grens (zie hieronder). Wordt de PR opnieuw rood op een nieuwe head, dan zet de
-job alleen `sha` in de marker om en zet het issue terug op het bord als het eraf viel; de volgende
-poging krijgt zo een eigen sleutel.
+job alleen `sha` in de marker om en zet het issue terug op het bord als het eraf viel. Een nieuwe `sha`
+telt alleen vóór de eerste start: dan start `dependabotStart` met de sleutel van de nieuwe head.
 
 **De start.** De tick-regel `dependabotStart` staat in `next` vóór `newIssue`. Hij start `/lighthouse-fix-pr <PR>`
-op de head-branch van de Dependabot-PR (`dependabot/…`), met de sleutel `fix-pr:<PR>:<sha>` uit de marker
+op de head-branch van de Dependabot-PR (`dependabot/…`), met de sleutel `fixpr:<PR>:<sha>` uit de marker
 en reden `reason_pr_red`, eenmalig: alleen voor een issue zonder protocolcomment, zonder open run en
-met een nog niet verbruikte sleutel. Elke latere rode toestand is bedoeld voor de bestaande regels voor een
-rode PR (regel 13); dat is het ontwerp, niet getest. `newIssue` laat zo'n issue met rust, ook als de sleutel verbruikt is; zonder
-leesbare marker valt het issue door naar een gewone `/lighthouse-start-issue`-run.
+met een nog niet verbruikte sleutel. Regel 13 vangt een rode PR alleen zolang de run open is. Wordt de
+PR na een afgesloten run opnieuw rood, ook op een nieuwe head, dan start de tick niets meer: dat is een
+bekende beperking. `newIssue` laat zo'n issue met rust, ook als de sleutel verbruikt is; zonder
+leesbare marker valt het issue door naar een gewone `/lighthouse-start-issue`-run. Ook `idle` laat het
+issue met rust (geen markering, geen Teruggegeven): de Run van de job sluit het.
 
 **Aanname over vertrouwen.** De tick leest de marker (pr, sha, ref) uit de body van een issue met het
-label `dependabot-repair`. De job schrijft die body zelf en het label leggen vraagt triagerechten;
-`ref` moet met `dependabot/` beginnen en een geldige branchnaam zijn. Een issue met het label maar
-zonder leesbare marker, of met een andere `ref`, krijgt geen fix-pr-start en valt door naar
-`newIssue`.
+label `dependabot-repair` dat de token-login schreef, net als de job (`FindDecisionIssue`). Het label
+leggen vraagt triagerechten; `ref` moet met `dependabot/` beginnen en een geldige branchnaam zijn. Een
+issue met het label maar van een andere auteur, zonder leesbare marker of met een andere `ref`, krijgt
+geen fix-pr-start en valt door naar `newIssue`.
 
 **Geen merge door tick.** Regel 7 slaat een issue met het label over: ook een Klaar-run met een groene
-PR eindigt als Klaar, en een mens merget de Dependabot-PR. Dit is tijdelijk, tot #813. Het issue
+PR eindigt als Klaar, en een mens merget de Dependabot-PR. Dit is tijdelijk, tot #813. Ook een groene
+PR met een open roborev-review eindigt zo als Klaar, zonder fix-pr-run: de tick merget deze PR's nooit. Het issue
 sluit door de Run van de job zelf (de PR is gemerged, gesloten of weer groen en er is geen open run),
 niet door `closeCheck`.
 
