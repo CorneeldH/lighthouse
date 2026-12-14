@@ -109,7 +109,7 @@ it in the answer and skip the rest of V2b; V4 still adds the `body-line` output.
    a `classify` skip that is a real failure, not a clean run) does not skip the review. Judge the
    raw first with `lighthouse roborev-gate classify <raw>`, which records no skip in the state; then
    run the command once more with `--review-types default`, and at step 3 record
-   `--security "overgeslagen: security-run faalde (<reason>)"`. `<reason>` is the `reason` of the
+   `--security` with the text `overgeslagen: security-run faalde (<reason>)`, passed as at step 3. `<reason>` is the `reason` of the
    `classify` skip, or `timeout` for exit 124. A clean run is no failed run: `Review Passed` gives
    `done` at `classify`, as does a review whose findings it reads; a `Combined Review` that
    `classify` skips with `bevindingen onleesbaar` does count as failed. When that run fails too, skip as
@@ -144,10 +144,16 @@ it in the answer and skip the rest of V2b; V4 still adds the `body-line` output.
    that `gate` printed at step 0, the reviewed range (the fix commits came after it):
 
    ```bash
-   lighthouse roborev-gate record --done <sha> --decisions <file> --range <range> --security "<security>"
+   lighthouse roborev-gate record --done <sha> --decisions <file> --range <range> --security "$(cat <<'SECURITY_TEXT'
+   <security>
+   SECURITY_TEXT
+   )"
    ```
 
-   `<security>` is the `security` of the `gate` output, or the text of the rerun above. After a
+   `<security>` is the `security` of the `gate` output, or the text of the rerun above. It can hold
+   file names, which are untrusted: it goes in verbatim between the lines of a heredoc with a quoted
+   delimiter. That is a quoted heredoc: the shell never expands the text, so `$(...)` and backticks
+   in a file name stay text. Never edit it into the shell line. Write the `<reason>` text of the rerun the same way. After a
    `classify` verdict at step 0 (a restart, no review in this run) there is no `range`: leave out
    `--range`, and pass `--security "onbekend: herstart na de review"`.
 

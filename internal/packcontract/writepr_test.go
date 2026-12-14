@@ -556,9 +556,11 @@ func TestWritePRRoborevStepCarriesTheSecurityRules(t *testing.T) {
 				"--review-types <review_types>",
 				"`classify <raw>`",
 				"--review-types default",
-				"--security \"overgeslagen: security-run faalde (<reason>)\"",
+				"overgeslagen: security-run faalde (<reason>)",
 				"--security \"onbekend: herstart na de review\"",
-				"--security \"<security>\"",
+				"--security \"$(cat <<'SECURITY_TEXT'",
+				"quoted heredoc: the shell never expands the text",
+				"never edit it into the shell line",
 				"A clean run is no failed run: `Review Passed` gives `done` at `classify`",
 				"`<reason>` is the `reason` of the `classify` skip, or `timeout` for exit 124")
 			v4 := flat(writePRSection(t, body, "## V4."))
