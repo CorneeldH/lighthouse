@@ -48,9 +48,14 @@ func TestComponentsViewNormalisesNil(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := rep.Options
-	if rep.Blocks == nil || o.Repos == nil || o.Routes == nil || o.Sizes == nil || o.PRSizes == nil ||
-		o.Areas == nil || o.Models == nil || o.Harnesses == nil {
-		t.Fatalf("nil list left: %+v", rep)
+	for name, isNil := range map[string]bool{
+		"Blocks": rep.Blocks == nil, "Repos": o.Repos == nil, "Routes": o.Routes == nil,
+		"Sizes": o.Sizes == nil, "PRSizes": o.PRSizes == nil, "Areas": o.Areas == nil,
+		"Models": o.Models == nil, "Harnesses": o.Harnesses == nil,
+	} {
+		if isNil {
+			t.Errorf("%s is nil", name)
+		}
 	}
 	noNull(t, rep)
 }
@@ -93,9 +98,14 @@ func TestTrajectoryViewNormalisesNilAndMapsNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Runs == nil || d.Sessions == nil || d.Reviews == nil || d.Findings == nil ||
-		d.Recoveries == nil || d.Events == nil || d.ByCause == nil {
-		t.Fatalf("nil left: %+v", d)
+	for name, isNil := range map[string]bool{
+		"Runs": d.Runs == nil, "Sessions": d.Sessions == nil, "Reviews": d.Reviews == nil,
+		"Findings": d.Findings == nil, "Recoveries": d.Recoveries == nil,
+		"Events": d.Events == nil, "ByCause": d.ByCause == nil,
+	} {
+		if isNil {
+			t.Errorf("%s is nil", name)
+		}
 	}
 	if b, _ := json.Marshal(d.ByCause); string(b) != "{}" {
 		t.Fatalf("ByCause = %s, want {}", b)
