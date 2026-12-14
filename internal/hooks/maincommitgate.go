@@ -147,25 +147,36 @@ func checkInvocation(ctx context.Context, inv gitinvocations.Invocation, protect
 	}
 
 	reason := "'" + root + "' is on branch '" + protected + "' (" + inv.Action + ")"
-	if toMain == "yes" && branch != protected {
+	explicitPush := toMain == "yes" && branch != protected
+	if explicitPush {
 		reason = "this push explicitly targets '" + protected + "' (" + inv.Action + " from branch '" + branch + "')"
 	}
 	r := reasonCommitToMain
 	if inv.Action == "push" {
 		r = reasonPushToMain
 	}
-	return hook.Block(r, "Main-commit gate: blocked — "+reason+".\n"+
-		"\n"+
-		"This repo has no branch protection on GitHub (free private repo),\n"+
-		"so the line is drawn here. Nothing lands directly on '"+protected+"'.\n"+
-		"\n"+
-		"What you can do:\n"+
-		"  1. Work in a worktree on its own branch:\n"+
-		"     "+worktreeAddHint()+"\n"+
-		"  2. Is the work already in the main checkout? Move it:\n"+
-		"     git -C '"+root+"' stash push -u -m move-<tag>\n"+
-		"  3. If it really has to go on '"+protected+"', deliberately and once:\n"+
-		"     touch '"+root+"/.claude/allow-main'   # and remove it afterwards\n"), true
+	body := mainBlockBody(reason, root, protected)
+	if explicitPush {
+		return hook.Block(r, body+"\nNext: push your own feature branch instead (git push origin HEAD), not to the protected branch, and open a PR.\n"), true
+	}
+	return hook.Block(r, body+"\nNext: pick one of the options above and run the command again.\n"), true
+}
+
+// mainBlockBody is the message of a main-commit-gate block up to its Next paragraph.
+func mainBlockBody(reason, root, protected string) string {
+	return strings.NewReplacer("{reason}", reason, "{root}", root, "{main}", protected, "{worktree}", worktreeAddHint()).Replace(`Main-commit gate: blocked — {reason}.
+
+This repo has no branch protection on GitHub (free private repo),
+so the line is drawn here. Nothing lands directly on '{main}'.
+
+Options:
+  1. Work in a worktree on its own branch:
+     {worktree}
+  2. Is the work already in the main checkout? Move it:
+     git -C '{root}' stash push -u -m move-<tag>
+  3. If it really has to go on '{main}', deliberately and once:
+     touch '{root}/.claude/allow-main'   # and remove it afterwards
+`)
 }
 
 // readGatePayload reads `.tool_input.command` and `.cwd` the way `jq -r '.x // empty'` does. ok is

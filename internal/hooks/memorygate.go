@@ -14,7 +14,9 @@ import (
 func memoryDenied(target string) string {
 	return "memory-gate: auto-memory write blocked (" + target + ").\n" +
 		"AGENTS.md forbids harness memory: it lives on one machine and nobody reviews it.\n" +
-		"Put a lasting rule in the repo with /lighthouse-place-instruction; move existing memory with /lighthouse-migrate-memory.\n"
+		"Put a lasting rule in the repo with /lighthouse-place-instruction; move existing memory with /lighthouse-migrate-memory.\n" +
+		"\n" +
+		"Next: put the rule in the repo instead (/lighthouse-place-instruction), not in harness memory.\n"
 }
 
 // MemoryGate denies a write into a Claude Code auto-memory directory: an Edit or Write of such a

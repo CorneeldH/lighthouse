@@ -59,7 +59,7 @@ func TestPrCreateGateMapsTheExitCodes(t *testing.T) {
 			},
 		}}},
 		{"pass without lines", 0, "", "", hook.Result{}},
-		{"block passes stderr unchanged", 2, "", "pr-create-gate: BLOCKED — x\n", hook.Result{Code: 2, Stderr: "[pr-create-gate/pr-body] pr-create-gate: BLOCKED — x\n"}},
+		{"block passes stderr and adds the Next paragraph", 2, "", "pr-create-gate: BLOCKED — x\n", hook.Result{Code: 2, Stderr: "[pr-create-gate/pr-body] pr-create-gate: BLOCKED — x\n" + prBodyNext}},
 		{"exit 2 that could not check carries no reason ID", 2, "", "pr-create-gate: COULD NOT CHECK: deadline reached\n",
 			hook.Result{Code: 2, Stderr: "pr-create-gate: COULD NOT CHECK: deadline reached\n"}},
 		{"open quote with gh and pr", 3, "", "", hook.Result{Code: 2,

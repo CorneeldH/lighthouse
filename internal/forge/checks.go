@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	neturl "net/url"
 	"strconv"
 )
+
+// refChecksDepth is how many of the newest commits (or pipelines) of a ref RefChecks looks back.
+const refChecksDepth = 20
 
 // Check is one CI check of a pull request. Bucket is pass, fail, pending, skipping or cancel.
 // Job is the ID JobLog reads, 0 when the check has no log (a commit status).
@@ -51,8 +55,13 @@ func (c *GitHub) Checks(ctx context.Context, number int) ([]Check, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.commitChecks(ctx, p)
+}
+
+// commitChecks reads the check-runs and the commit statuses of commit sha, every page.
+func (c *GitHub) commitChecks(ctx context.Context, sha string) ([]Check, error) {
 	out := []Check{}
-	url := c.repoURL("/commits/"+p+"/check-runs") + "?per_page=100"
+	url := c.repoURL("/commits/"+sha+"/check-runs") + "?per_page=100"
 	for url != "" {
 		var page struct {
 			Runs []struct {
@@ -72,7 +81,7 @@ func (c *GitHub) Checks(ctx context.Context, number int) ([]Check, error) {
 		}
 		url = next
 	}
-	url = c.repoURL("/commits/"+p+"/status") + "?per_page=100"
+	url = c.repoURL("/commits/"+sha+"/status") + "?per_page=100"
 	for url != "" {
 		var page struct {
 			Statuses []struct {
@@ -91,6 +100,95 @@ func (c *GitHub) Checks(ctx context.Context, number int) ([]Check, error) {
 		url = next
 	}
 	return out, nil
+}
+
+// finishedCheck is the first check named name that is not pending, nil when there is none.
+func finishedCheck(checks []Check, name string) *Check {
+	for _, ch := range checks {
+		if ch.Name == name && ch.Bucket != "pending" {
+			return &ch
+		}
+	}
+	return nil
+}
+
+// RefChecks reads the newest finished check named name on ref: it walks back over the last 20
+// commits of ref until one carries a check of that name in an end state. A pending check, or a
+// commit without that check, does not count; nil, nil when no commit has one. A failing read is
+// an error.
+func (c *GitHub) RefChecks(ctx context.Context, ref, name string) (*Check, error) {
+	if err := c.configured(); err != nil {
+		return nil, err
+	}
+	var commits []struct {
+		SHA string `json:"sha"`
+	}
+	q := "?per_page=" + strconv.Itoa(refChecksDepth) + "&sha=" + neturl.QueryEscape(ref)
+	if _, err := c.do(ctx, http.MethodGet, c.repoURL("/commits")+q, nil, &commits); err != nil {
+		return nil, err
+	}
+	for _, cm := range commits {
+		checks, err := c.commitChecks(ctx, cm.SHA)
+		if err != nil {
+			return nil, err
+		}
+		if ch := finishedCheck(checks, name); ch != nil {
+			return ch, nil
+		}
+	}
+	return nil, nil
+}
+
+// pathSet collects paths in order of first appearance; an empty path is skipped.
+type pathSet struct {
+	seen  map[string]bool
+	paths []string
+}
+
+func newPathSet() *pathSet { return &pathSet{seen: map[string]bool{}, paths: []string{}} }
+
+func (s *pathSet) add(paths ...string) {
+	for _, p := range paths {
+		if p != "" && !s.seen[p] {
+			s.seen[p] = true
+			s.paths = append(s.paths, p)
+		}
+	}
+}
+
+// ghMaxPRFiles is the number of files after which GitHub's file list of a pull request is cut off.
+const ghMaxPRFiles = 3000
+
+// ChangeFiles lists the paths of the diff of pull request number, every page. A renamed file
+// counts under both its new and its old path, so a move out of a code directory never looks like
+// a change of the new place only. GitHub lists at most 3000 files of a pull request and cuts a
+// larger diff off silently; a list that reaches that cap is an error, never a truncated answer.
+func (c *GitHub) ChangeFiles(ctx context.Context, number int) ([]string, error) {
+	if err := c.configured(); err != nil {
+		return nil, err
+	}
+	out := newPathSet()
+	listed := 0
+	url := c.repoURL("/pulls/"+strconv.Itoa(number)+"/files") + "?per_page=100"
+	for url != "" {
+		var page []struct {
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
+		}
+		next, err := c.do(ctx, http.MethodGet, url, nil, &page)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range page {
+			out.add(f.Filename, f.PreviousFilename)
+		}
+		listed += len(page)
+		url = next
+	}
+	if listed >= ghMaxPRFiles {
+		return nil, fmt.Errorf("forge: pull request #%d lists %d files, the cap of GitHub's file list: the diff may be cut off", number, listed)
+	}
+	return out.paths, nil
 }
 
 // pullHead is the head sha of pull request number.

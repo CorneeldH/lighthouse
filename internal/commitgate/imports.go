@@ -203,5 +203,5 @@ func (g *Gate) importsVerdict(root, stdout, stderr string, code int, err error) 
 		b.WriteString(f + "\n")
 	}
 	b.WriteString("\n[imports] check = false in lighthouse.toml turns this check off.\n")
-	return block(reasonUndeclaredImport, &b), true
+	return block(reasonUndeclaredImport, &b, "declare the imports above in a manifest and run the "+g.again()+" again, or set [imports] check = false."), true
 }

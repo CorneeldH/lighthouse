@@ -16,6 +16,7 @@ func newDirectionCommand() *cobra.Command {
 		Short: "Work with the direction documents of this repo",
 	}
 	cmd.AddCommand(newDirectionCheckCommand())
+	cmd.AddCommand(newDirectionRefsCommand())
 	return cmd
 }
 
@@ -50,4 +51,49 @@ func newDirectionCheckCommand() *cobra.Command {
 			return nil
 		},
 	})
+}
+
+func newDirectionRefsCommand() *cobra.Command {
+	cmd := scriptCommand(&cobra.Command{
+		Use:   "refs <file>",
+		Short: "Check the direction IDs a spec or plan cites",
+		Long: "Prints each finding as path:line: message, and each direction path that is not set as\n" +
+			"\"direction refs: overgeslagen — <reason>\". <file> is relative to the repo root or absolute\n" +
+			"inside it, and must exist.\n" +
+			"Exit: 0 no finding or skipped | 1 at least one finding | 2 COULD NOT CHECK (no repo root,\n" +
+			"unparsable lighthouse.toml or headings, unreadable file).",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+			couldNot := func(reason string) error {
+				_, _ = fmt.Fprintf(errOut, "direction refs: COULD NOT CHECK — %s\n", reason)
+				return &exitError{code: 2}
+			}
+			root, err := config.RepoRoot()
+			if err != nil {
+				return couldNot("no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed")
+			}
+			findings, skipped, err := direction.CheckRefs(root, args[0])
+			if err != nil {
+				return couldNot(err.Error())
+			}
+			for _, s := range skipped {
+				_, _ = fmt.Fprintf(out, "direction refs: overgeslagen — %s\n", s)
+			}
+			for _, f := range findings {
+				_, _ = fmt.Fprintln(out, f)
+			}
+			if len(findings) > 0 {
+				return &exitError{code: 1}
+			}
+			return nil
+		},
+	})
+	exactlyOne := cobra.ExactArgs(1)
+	cmd.Args = func(c *cobra.Command, args []string) error {
+		if err := exactlyOne(c, args); err != nil {
+			return usageErr(err)
+		}
+		return nil
+	}
+	return cmd
 }
