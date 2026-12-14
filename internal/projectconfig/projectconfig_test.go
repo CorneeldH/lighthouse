@@ -468,3 +468,14 @@ func TestAppendMissingShapes(t *testing.T) {
 		})
 	}
 }
+
+// Fails when GlossaryTables stops proposing [paths] glossary with the default path.
+func TestGlossaryTables(t *testing.T) {
+	got := GlossaryTables()
+	if len(got) != 1 || got[0].Name != "paths" || len(got[0].Keys) != 1 {
+		t.Fatalf("GlossaryTables() = %+v, want one paths table with one key", got)
+	}
+	if k := got[0].Keys[0]; k.Key != "glossary" || k.Value != `"docs/glossary.md"` {
+		t.Errorf("key = %+v, want glossary = \"docs/glossary.md\"", k)
+	}
+}

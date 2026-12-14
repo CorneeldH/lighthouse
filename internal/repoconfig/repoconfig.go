@@ -55,9 +55,9 @@ type Repo struct {
 }
 
 // Paths is the part of [paths] that lighthouse reads here: the labels document, the tenets
-// document, the areas directory and the strategy document, all relative to the repo.
+// document, the areas directory, the strategy document and the glossary, all relative to the repo.
 type Paths struct {
-	Labels, Tenets, Areas, Strategy string
+	Labels, Tenets, Areas, Strategy, Glossary string
 }
 
 // Report is [report]: whether lighthouse report runs, where it writes and, for sink "file", the
@@ -171,6 +171,7 @@ type rawFile struct {
 		Tenets   string `toml:"tenets"`
 		Areas    string `toml:"areas"`
 		Strategy string `toml:"strategy"`
+		Glossary string `toml:"glossary"`
 		Specs    string `toml:"specs"`
 		Plans    string `toml:"plans"`
 	} `toml:"paths"`
@@ -258,7 +259,7 @@ func LoadFile(path string) (Repo, error) {
 		Language:             cmp.Or(raw.Project.Language, "en"),
 		Board:                raw.Forge.Board,
 		UsageGuardController: raw.UsageGuard.Controller,
-		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy},
+		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy, Glossary: raw.Paths.Glossary},
 		SpecsDir:             cmp.Or(raw.Paths.Specs, defaultString("paths.specs")),
 		PlansDir:             cmp.Or(raw.Paths.Plans, defaultString("paths.plans")),
 		Labels: Labels{
