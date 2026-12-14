@@ -107,6 +107,9 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   label, with headings from `.lighthouse/headings.toml` in any language variant.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
+- **agentsview.** `lighthouse run`, `serve`, `tick` and `nodes` in `internal/cli` read the optional
+  `[agentsview]` of `host.toml`; `tick` and the host check warn when it is configured but
+  unreachable, and never stop a run.
 
 ## Invariants
 

@@ -272,6 +272,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A binary of another version than the manifest still checks and notes it once per session, not
   COULD NOT CHECK, `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
 
+- The heading `transcript_none` in `pack/core/headings.toml` is the line a 🤖 Teruggegeven carries when a run on a node has no transcript link; `internal/protocol/render.go` writes it.
+
 ## Where to start reading
 
 - `internal/hook/hook.go`: the runtime, the exit codes and the stands.
