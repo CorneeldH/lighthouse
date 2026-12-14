@@ -89,12 +89,13 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
   for the lighthouse repo only and keep working under their full name.
-- **Forge overview subcommands.** `internal/cli/overviewcmd.go`: `questions` and `returned`, the CLI
-  side of `GET /api/questions` and `/api/returned` ([server.md](server.md)).
-- **Telemetry read commands.** `internal/cli/telemetry_read.go` adds `telemetry components|coverage|
-  timeline|trajectories [id]` next to `telemetry collect`: each opens `lighthouse.db` fresh, calls the
-  same `report.*View` function as its `/api/telemetry/` endpoint and prints that JSON, so no running
-  `serve` is needed. `internal/cli/api_parity_test.go` maps the five operations to these commands.
+- **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
+  function and prints the same JSON, read fresh with no running `serve` and no shared cache:
+  `questions` and `returned` (forge, `internal/cli/overviewcmd.go`, [server.md](server.md)) and
+  `telemetry components|coverage|timeline|trajectories [id]` (`internal/cli/telemetry_read.go`).
+  Exceptions: `get-health` (`lighthouse version`) and `get-latest-comment` (a redirect, no data);
+  `internal/cli/api_parity_test.go` holds it. Rejected: `serve` calling the CLI per request (a
+  process each, no refresher cache) and the HTTP API as base with the CLI as client (needs `serve`).
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
   after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
@@ -121,10 +122,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   tenet, is a finding; a direction path that is not set skips that kind of reference with a line
   saying so. It checks that the ID exists, not whether the work fits it: that judgement is the
   reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
-  files; `review-spec` and `review-plan` run it. That is the chosen
-  place for the check (issue #774): the review round cannot be skipped, CI never sees the file. The
-  judgement half was proven on the #475 spec from before its fix: `review-spec` returned a BLOCKER
-  that `dispatcher` N3 and tenet A contradict "the controller never merges".
+  files; `review-spec` and `review-plan` run it (issue #774): the review round cannot be skipped,
+  CI never sees the file. The judgement half was proven on the #475 spec from before its fix:
+  `review-spec` returned a BLOCKER that `dispatcher` N3 and tenet A contradict the spec.
 - **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
   `internal/redcause` asks: is the same check red on the default branch (`red_on_main`; null when
   unsure), does the diff touch the failed packages, and does the log match a known environment pattern. `omgeving`
