@@ -558,7 +558,9 @@ func TestWritePRRoborevStepCarriesTheSecurityRules(t *testing.T) {
 				"--review-types default",
 				"--security \"overgeslagen: security-run faalde (<reason>)\"",
 				"--security \"onbekend: herstart na de review\"",
-				"--security \"<security>\"")
+				"--security \"<security>\"",
+				"A clean run is no failed run: `Review Passed` gives `done` at `classify`",
+				"`<reason>` is the `reason` of the `classify` skip, or `timeout` for exit 124")
 			v4 := flat(writePRSection(t, body, "## V4."))
 			wantAll(t, v4, "`Roborev security-review: <text>`")
 		})

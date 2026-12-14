@@ -110,7 +110,10 @@ it in the answer and skip the rest of V2b; V4 still adds the `body-line` output.
    a `classify` skip that is a real failure, not a clean run) does not skip the review. Judge the
    raw first with `lighthouse roborev-gate classify <raw>`, which records no skip in the state; then
    run the command once more with `--review-types default`, and at step 3 record
-   `--security "overgeslagen: security-run faalde (<reason>)"`. When that run fails too, skip as
+   `--security "overgeslagen: security-run faalde (<reason>)"`. `<reason>` is the `reason` of the
+   `classify` skip, or `timeout` for exit 124. A clean run is no failed run: `Review Passed` gives
+   `done` at `classify`, as does a review whose findings it reads; a `Combined Review` that
+   `classify` skips with `bevindingen onleesbaar` does count as failed. When that run fails too, skip as
    above. Every other exit code goes to step 2: roborev exits 0 also with findings, so the exit
    code alone is no failure signal.
 2. **Classify.**
