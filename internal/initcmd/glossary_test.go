@@ -216,3 +216,41 @@ func TestUninstallRoundTripRealPackGlossary(t *testing.T) {
 		t.Error("glossary left")
 	}
 }
+
+// Red when a seeds path outside the repository makes uninstall delete that file.
+func TestUninstallIgnoresSeedPathOutsideRepo(t *testing.T) {
+	root := newRepo(t)
+	glossaryRun(t, root, glossaryTmpl, level(standardLevel))
+	const outside = "outside.md"
+	outPath := filepath.Join(filepath.Dir(root), outside)
+	if err := os.WriteFile(outPath, []byte(glossaryTmpl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(outPath) })
+	rel := "../" + outside
+	f, err := os.OpenFile(filepath.Join(root, created.Path), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("\"" + rel + "\" = \"" + manifest.Sum([]byte(glossaryTmpl)) + "\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	uninstallGlossary(t, root)
+	if _, err := os.Stat(outPath); err != nil {
+		t.Errorf("outside file touched: %v", err)
+	}
+}
+
+// Red when the glossary path collides with a file this run plans and the template overwrites it.
+func TestInitGlossaryPathCollisionLeavesPlannedFile(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, configPath, "[paths]\nglossary = \"AGENTS.md\"\n")
+	r := glossaryRun(t, root, glossaryTmpl, level(standardLevel))
+	if strings.Contains(read(t, root, "AGENTS.md"), "# Glossary") {
+		t.Error("AGENTS.md overwritten by the template")
+	}
+	if len(seedsOf(t, root)) != 0 || !strings.Contains(r.err, "left as it is") {
+		t.Errorf("seeds %v stderr %q", seedsOf(t, root), r.err)
+	}
+}

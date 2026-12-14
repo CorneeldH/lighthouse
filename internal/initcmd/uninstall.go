@@ -391,11 +391,11 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 // the closing report: it is the project's now.
 func revertSeeds(root string, c created.Created, load func(string) (*planned, error)) error {
 	for rel, sum := range c.Seeds {
-		b, ok, err := readFile(root, rel)
+		untouched, err := seedUntouched(root, rel, sum)
 		if err != nil {
 			return err
 		}
-		if !ok || manifest.Sum(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))) != sum {
+		if !untouched {
 			continue
 		}
 		p, err := load(rel)
@@ -405,6 +405,20 @@ func revertSeeds(root string, c created.Created, load func(string) (*planned, er
 		p.delete = true
 	}
 	return nil
+}
+
+// seedUntouched is whether the seeded file rel is inside the repository, exists and still has
+// the content with hash sum, line endings aside. created.toml is data on disk, so a path that
+// leaves the repository is skipped.
+func seedUntouched(root, rel, sum string) (bool, error) {
+	if safeRel("seeds", rel) != nil {
+		return false, nil
+	}
+	b, ok, err := readFile(root, rel)
+	if err != nil || !ok {
+		return false, err
+	}
+	return manifest.Sum(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))) == sum, nil
 }
 
 // keptOther is the note for a file init created that holds other content now.

@@ -57,7 +57,8 @@ func glossaryPlan(o Options, tmpl []byte, load func(string) (*planned, error), a
 	if err != nil {
 		return err
 	}
-	if p.existed {
+	// A file another step of this run already plans (p.new set) is not ours to overwrite either.
+	if p.existed || p.new != nil {
 		_, _ = fmt.Fprintf(o.Err, "glossary: %s exists; left as it is\n", rel)
 		return nil
 	}
