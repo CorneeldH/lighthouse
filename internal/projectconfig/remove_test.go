@@ -57,3 +57,25 @@ func TestRemoveKeysSkipsHintKeys(t *testing.T) {
 		t.Fatalf("out %q removed %v", out, removed)
 	}
 }
+
+func TestRemoveKeysKeepsLineInsideMultilineValue(t *testing.T) {
+	src := "[paths]\nspecs = \"\"\"\nhistory = \"x\"\n\"\"\"\n"
+	out, removed, err := RemoveKeys([]byte(src), historyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != src || len(removed) != 0 {
+		t.Fatalf("out %q removed %v", out, removed)
+	}
+}
+
+func TestRemoveKeysNestedArrayLineIsNoTableHeader(t *testing.T) {
+	src := "[paths]\nspecs = [\n  [\"a\"],\n]\nhistory = \"x\"\n"
+	out, removed, err := RemoveKeys([]byte(src), historyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != "[paths]\nspecs = [\n  [\"a\"],\n]\n" || len(removed) != 1 {
+		t.Fatalf("out %q removed %v", out, removed)
+	}
+}

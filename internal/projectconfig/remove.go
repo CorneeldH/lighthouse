@@ -21,16 +21,23 @@ func RemoveKeys(src []byte, keys []config.RemovedKey) (out []byte, removed []con
 	table := ""
 	for i := 0; i < len(lines); i++ {
 		l := lines[i]
-		if m := tableLineRE.FindStringSubmatch(l); m != nil {
-			table = strings.TrimSpace(m[1])
-		} else if k, ok := removableKey(l, table, keys); ok {
-			i = valueEndLine(lines, i, keyLineRE.FindStringSubmatch(l)[2])
-			removed = append(removed, k)
+		m := keyLineRE.FindStringSubmatch(l)
+		if m == nil {
+			if t := tableLineRE.FindStringSubmatch(l); t != nil {
+				table = strings.TrimSpace(t[1])
+			} else if strings.HasPrefix(strings.TrimSpace(l), "[[") {
+				table = ""
+			}
+			kept = append(kept, l)
 			continue
-		} else if strings.HasPrefix(strings.TrimSpace(l), "[[") {
-			table = ""
 		}
-		kept = append(kept, l)
+		end := valueEndLine(lines, i, m[2])
+		if k, ok := removableKey(m[1], table, keys); ok {
+			removed = append(removed, k)
+		} else {
+			kept = append(kept, lines[i:end+1]...)
+		}
+		i = end
 	}
 	if len(removed) == 0 {
 		return src, nil, nil
@@ -38,14 +45,10 @@ func RemoveKeys(src []byte, keys []config.RemovedKey) (out []byte, removed []con
 	return []byte(strings.Join(kept, "\n")), removed, nil
 }
 
-// removableKey reports the entry of keys that line l (inside table) assigns, if it has no Hint.
-func removableKey(l, table string, keys []config.RemovedKey) (config.RemovedKey, bool) {
-	m := keyLineRE.FindStringSubmatch(l)
-	if m == nil {
-		return config.RemovedKey{}, false
-	}
+// removableKey reports the entry of keys that key name (inside table) is, if it has no Hint.
+func removableKey(name, table string, keys []config.RemovedKey) (config.RemovedKey, bool) {
 	for _, k := range keys {
-		if k.Hint == "" && k.Table == table && k.Key == m[1] {
+		if k.Hint == "" && k.Table == table && k.Key == name {
 			return k, true
 		}
 	}
