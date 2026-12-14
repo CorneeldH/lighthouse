@@ -94,7 +94,6 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
   the channel in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`, `dev` the
   release list (drafts skipped) and takes the highest semver, prereleases included.
-  `version` also prints a `ui:` line for a build with a UI stamp, see [server](server.md), *UI stamp*.
 - **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see
   `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
 - **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework

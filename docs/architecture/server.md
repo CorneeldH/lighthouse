@@ -53,29 +53,21 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Serving.** `internal/server` builds the handler (`server.go`): the API endpoints, the host
   and same-origin checks (`host.go`, `origin.go`), and the SPA (`spa.go`) that `internal/web`
   embeds, or a placeholder when the app is not built.
-- **UI stamp.** The UI build records where it came from, and the binary says when that no
-  longer matches.
-  - The Vite plugin `lighthouse-ui-stamp` (`web/vite.stamp.ts`) writes
-    `internal/web/dist/ui-build.json` after the build: the last commit that touched `web/`
-    (`webCommit`), `HEAD` (`head`), the checkout (`root`) and whether `web/` had uncommitted
-    changes (`dirty`). With `CI` set to a truthy value it writes nothing, so a release build has no stamp.
-  - `web.Inspect` (`internal/web/stamp.go`) reads the stamp from the embedded site and picks a
-    status in this order: `release` for a release build (CI builds the UI then); `unknown`
-    without a stamp, without `webCommit`, for a `dirty` UI build, for a modified Go build
-    (`vcs.modified`) or without a VCS revision; `ok` when `head` equals the binary's revision;
-    `unknown` when `root` is empty, because git cannot be asked without it; otherwise
-    `git -C <root> log -1 <revision> -- web/`: equal to `webCommit` is `ok`, different is `stale`,
-    a git error is `unknown`.
-  - Go stamps no `vcs.*` into a build from a `git worktree` (`.git` is a file there), so the status
-    is always `unknown` for such a build.
-  - The result is in `/api/health` (`ui_commit`, `ui_status`), in `lighthouse version` (a line
-    `ui: <short commit> (<status>)`, printed only when the stamp has a non-empty `webCommit`), in
-    a warning in the serve log on `stale`, and in the banner `StaleUiBanner` in the SPA header
-    (`web/src/components/Header.tsx`). Only `stale` speaks up. The repair is in
-    [Build from a clone](../install.md#build-from-a-clone).
-  - `/ui-build.json` is served by the SPA handler like any file of the site; it exposes the
-    checkout path, to everyone who can reach the server (loopback, and the tailnet through
-    `tailscale serve`). Accepted: the tailnet is the access boundary.
+- **UI stamp.** The UI build records where it came from; the binary says when that no longer matches.
+  - The Vite plugin `lighthouse-ui-stamp` (`web/vite.stamp.ts`) writes the build output
+    `ui-build.json` after the build: the last commit that touched `web/` (`webCommit`), `HEAD`
+    (`head`), the checkout (`root`) and whether `web/` was `dirty`. With `CI` truthy it writes
+    nothing, so a release build has no stamp.
+  - `web.Inspect` (`internal/web/stamp.go`) picks a status: `release` for a CI build; `unknown`
+    without a stamp or `webCommit`, for a `dirty` UI, a modified Go build (`vcs.modified`), no VCS
+    revision, an empty `root`, a git error, or a build from a `git worktree` (Go stamps no `vcs.*`
+    there); `ok` when `head` equals the revision; else `git -C <root> log -1 <revision> -- web/`
+    equal to `webCommit` is `ok`, different is `stale`.
+  - The result is in `/api/health` (`ui_commit`, `ui_status`), `lighthouse version` (`ui: <commit>
+    (<status>)`, only with a `webCommit`), a serve-log warning and the banner `StaleUiBanner`
+    (`web/src/components/Header.tsx`), all only on `stale`. Repair: [Build from a clone](../install.md#build-from-a-clone).
+  - `/ui-build.json` is served like any file of the site and exposes the checkout path to everyone
+    who can reach the server. Accepted: the tailnet is the boundary.
 - **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
   the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
   seconds, closes the database and exits 0, also when the deadline cut connections short.
@@ -298,10 +290,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - `emptyOutDir` of the Vite build removes the tracked `internal/web/dist/.gitkeep`; `web/public/.gitkeep`
   puts it back. Without it `go:embed` fails on an empty folder (`all:dist`), and `git status`
   is dirty after a build.
-- `emptyOutDir` empties `internal/web/dist` on every build and would remove `ui-build.json`, so
-  the plugin writes it in `closeBundle`, after the bundle is written. A stamp written in an
-  earlier hook is lost silently. The stamp is not committed (`internal/web/dist` is build
-  output).
+- `emptyOutDir` empties `internal/web/dist` on every build, so the plugin writes the stamp in
+  `closeBundle`; an earlier hook loses it silently. The stamp is build output, not committed.
 - A GitHub issue list contains pull requests; `internal/forge/github.go` skips them, so a PR with a
   question header is no question.
 - The e2e fixture builds serve's environment itself: a `GH_TOKEN` in the CI process would turn the
