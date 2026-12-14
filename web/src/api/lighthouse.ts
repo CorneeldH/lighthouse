@@ -321,6 +321,8 @@ export interface Failure {
 }
 
 export interface HealthOutputBody {
+  ui_commit: string;
+  ui_status: string;
   version: string;
 }
 

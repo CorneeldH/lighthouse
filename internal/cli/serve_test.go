@@ -30,6 +30,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 // syncBuf is a buffer the serve goroutine writes while the test reads (-race).
@@ -1343,4 +1344,17 @@ func TestServeStartSkipsRepoWithOldLabelKeyLoudly(t *testing.T) {
 		t.Errorf("sources = %q, slugs = %q, want none", slugs(got), served)
 	}
 	oldKeySkipLine(t, errOut.String(), old)
+}
+
+func TestUILogLine(t *testing.T) {
+	got := uiLogLine(web.Info{Commit: "0123456789abcdef", Status: web.StatusStale})
+	want := "lighthouse: waarschuwing: de ingebouwde UI hoort niet bij web/ van deze build (UI-commit 0123456); bouw opnieuw, zie docs/install.md"
+	if got != want {
+		t.Errorf("stale = %q, want %q", got, want)
+	}
+	for _, s := range []web.Status{web.StatusOK, web.StatusUnknown, web.StatusRelease} {
+		if got := uiLogLine(web.Info{Commit: "0123456789abcdef", Status: s}); got != "" {
+			t.Errorf("%s = %q, want empty", s, got)
+		}
+	}
 }

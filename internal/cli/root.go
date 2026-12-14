@@ -14,6 +14,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/roborev"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 	"github.com/CorneeldH/lighthouse/internal/version"
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 func init() {
@@ -137,6 +138,6 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newVulnScanCommand())
 	root.AddCommand(newMemoryCommand())
 	root.AddCommand(newHistoryCommand(defaultHistoryEnv()))
-	root.AddCommand(newVersionCommand())
+	root.AddCommand(newVersionCommand(web.Inspect))
 	return root
 }
