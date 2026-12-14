@@ -4,7 +4,7 @@
 werkt, verliest het overzicht: sessies en worktrees lopen door elkaar, PR's worden geopend en
 gemerged, issues gaan dicht. Het verslag zet dat uit de forge op een rij, elk item met link, en
 beantwoordt twee vragen: wat is er gedaan, en wat is er gaande. Het ontwerp staat in
-[de spec](developer/planning/specs/2026-11-16-issue-44-verslag-design.md).
+[architecture/server.md](architecture/server.md).
 
 ## Aanzetten
 

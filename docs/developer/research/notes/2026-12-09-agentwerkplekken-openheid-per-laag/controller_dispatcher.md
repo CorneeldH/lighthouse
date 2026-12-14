@@ -9,8 +9,8 @@ Method: earlier profiles in `../Agentwerkplekken en lighthouse strategie/` were 
 New facts come from source trees and in-repo docs read with `gh api` (read-only) on 2026-12-09. The
 lighthouse side comes from [tick.md](../../../../../docs/tick.md), [workplace.md](../../../../../docs/workplace.md) and
 the two controller specs
-([naam](../../../../../docs/developer/planning/specs/2026-11-08-ui-controller-naam-design.md),
-[knoppen](../../../../../docs/developer/planning/specs/2026-11-24-controller-knoppen-instapniveaus-design.md)).
+(naam,
+knoppen).
 Nothing was run against a live instance of any candidate. The local Kenn Forge daemon refused an
 unauthenticated OpenAPI read (401), so Kenn Forge facts come from its repo docs plus the earlier profile.
 
@@ -27,7 +27,7 @@ What lighthouse's dispatcher does today, as the yardstick:
 - The workplace seam has eight methods (`Prepare`, `Spawn`, `Sessions`, `Stop`, `Kill`, `Remove`,
   `Lookup`, `Discard`); adapters `kenn-forge` (default) and `local` — [workplace.md](../../../../../docs/workplace.md)
 - The Controller web section groups runs as Questions, Returned, Running, Parked, Queue, Night, To clean
-  up — [UI naam spec](../../../../../docs/developer/planning/specs/2026-11-08-ui-controller-naam-design.md)
+  up — UI naam spec
 
 ## 1. Controller view: overview of all active agents with status, grouped; can an external tool read and write that state?
 
