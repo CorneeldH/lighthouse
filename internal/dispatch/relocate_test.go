@@ -235,7 +235,7 @@ func TestFindInWorktreeLongestTailWins(t *testing.T) {
 
 func TestFindInWorktreeNoHit(t *testing.T) {
 	wt := t.TempDir()
-	writeEmpty(t, filepath.Join(wt, "docs/other.md"))
+	writeEmpty(t, filepath.Join(wt, "other/other.md"))
 	// a single-component tail is no hit, and a directory is no file
 	writeEmpty(t, filepath.Join(wt, "reviewer-prompt.md"))
 	if err := os.MkdirAll(filepath.Join(wt, "x/lighthouse-review-plan/reviewer-prompt.md"), 0o700); err != nil {
