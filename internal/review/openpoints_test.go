@@ -220,8 +220,8 @@ func TestPROpenPointsConfigErrors(t *testing.T) {
 	})
 }
 
-// With paths.* pointing at the work directories, documents in the old directories still count.
-func TestOpenPointsFallsBackToOldDir(t *testing.T) {
+// With paths.* pointing at the work directories, a spec in the old directory is not read.
+func TestOpenPointsIgnoresOldDir(t *testing.T) {
 	useHeadings(t, "en")
 	toml := filepath.Join(t.TempDir(), "lighthouse.toml")
 	writeFile(t, toml, "[project]\nlanguage = \"en\"\n[paths]\nspecs = \".lighthouse/work/specs\"\nplans = \".lighthouse/work/plans\"\n")
@@ -240,7 +240,7 @@ func TestOpenPointsFallsBackToOldDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "From "+oldSpecs+"s.md:") {
-		t.Errorf("PROpenPoints = %q, want the spec of the plan in the old directory", out)
+	if strings.Contains(out, oldSpecs+"s.md") {
+		t.Errorf("PROpenPoints = %q, want the spec in the old directory ignored", out)
 	}
 }

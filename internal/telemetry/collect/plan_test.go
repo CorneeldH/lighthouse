@@ -45,10 +45,9 @@ func TestFindWrittenPlanPrefersRecordCopy(t *testing.T) {
 	}
 }
 
-// Classification: fails when findWrittenPlan stops falling back to the old default of paths.plans:
-// after init --upgrade PlansDir is the work-file dir, but a session may still write the plan under
-// the old dir during the move.
-func TestFindWrittenPlanFallsBackToOldDefaultDir(t *testing.T) {
+// Classification: fails when findWrittenPlan still falls back to the old default of paths.plans
+// while PlansDir is set to another dir.
+func TestFindWrittenPlanIgnoresOldDefaultDir(t *testing.T) {
 	v, ok := config.Default("paths.plans")
 	if !ok {
 		t.Fatal("paths.plans has no default")
@@ -64,7 +63,7 @@ func TestFindWrittenPlanFallsBackToOldDefaultDir(t *testing.T) {
 	}
 	opt := Options{PlansDir: ".lighthouse/work/plans", RepoDir: repo}
 	f, err := findWrittenPlan(context.Background(), opt, []transcript.WrittenFile{{Path: abs}}, trajectory{repo: "o/r", issue: 7})
-	if err != nil || f == nil || f.Rel != rel || f.Text != "## Task 1\n" {
-		t.Fatalf("plan %+v, err %v: want the plan under the old default dir", f, err)
+	if err != nil || f != nil {
+		t.Fatalf("plan %+v, err %v: want no plan from the old default dir", f, err)
 	}
 }
