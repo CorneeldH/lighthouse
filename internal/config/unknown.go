@@ -76,22 +76,33 @@ func collectUnknown(m map[string]any, prefix string, out *[]string) {
 		if prefix == "" && contains(ownedTables, k) {
 			continue
 		}
-		sub, isTable := v.(map[string]any)
-		if !isTable {
-			// A known table holding a scalar is a type error that build reports.
-			if !knownTable(path) && (!IsKnownKey(path) || contains(hostKeys, path)) {
-				*out = append(*out, path)
-			}
-			continue
-		}
-		switch {
-		case isFreeTable(path):
-		case prefix == "" && !knownTable(path):
+		if unknownEntry(path, v, prefix == "", out) {
 			*out = append(*out, path)
-		default:
-			collectUnknown(sub, path+".", out)
 		}
 	}
+}
+
+// unknownEntry reports whether the entry at path is itself unknown; a table that is known
+// enough is walked, and what it holds lands in out.
+func unknownEntry(path string, v any, top bool, out *[]string) bool {
+	sub, isTable := v.(map[string]any)
+	if !isTable {
+		// A known table holding a scalar is a type error that build reports.
+		return !knownTable(path) && !isKnownLeaf(path)
+	}
+	if isFreeTable(path) {
+		return false
+	}
+	if top && !knownTable(path) {
+		return true
+	}
+	collectUnknown(sub, path+".", out)
+	return false
+}
+
+// isKnownLeaf is IsKnownKey without the host keys, which lighthouse.toml does not carry.
+func isKnownLeaf(path string) bool {
+	return IsKnownKey(path) && !contains(hostKeys, path)
 }
 
 // UnknownKeyError is the error for a key lighthouse.toml at path has and this binary does not

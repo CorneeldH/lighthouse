@@ -6,16 +6,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BurntSushi/toml"
 	"github.com/CorneeldH/lighthouse/internal/versionskew"
 )
 
 // writeRepo writes a lighthouse.toml and, when manifestVersion is not "-", a manifest with that
 // version; it returns the path of the lighthouse.toml.
-func writeRepo(t *testing.T, toml, manifestVersion string) string {
+func writeRepo(t *testing.T, body, manifestVersion string) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "lighthouse.toml")
-	if err := os.WriteFile(path, []byte(toml), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if manifestVersion != "-" {
@@ -101,6 +102,13 @@ func TestKnownKeysNotFlagged(t *testing.T) {
 	if _, err := Parse([]byte(body), "lighthouse.toml"); err != nil && strings.Contains(err.Error(), "unknown key") {
 		t.Fatalf("flagged: %v", err)
 	}
+	raw := map[string]any{}
+	if _, err := toml.Decode(body, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if got := unknownKeys(raw); len(got) != 0 {
+		t.Fatalf("unknownKeys = %v, want none", got)
+	}
 	for _, table := range ownedTables {
 		got := unknownKeys(map[string]any{table: map[string]any{"anything": int64(1)}})
 		if len(got) != 0 {
@@ -136,7 +144,7 @@ func TestRunRejectsUnknownKey(t *testing.T) {
 	path := writeRepo(t, "[test_gate]\ncomand = \"make test\"\n", "v0.41.2")
 	t.Setenv("LIGHTHOUSE_TOML", path)
 	var out, errOut strings.Builder
-	if rc := Run([]string{"test_gate.x"}, &out, &errOut); rc != 2 {
+	if rc := Run([]string{"test_gate.x"}, &out, &errOut); rc != 2 || !strings.Contains(errOut.String(), "unknown key test_gate.comand") {
 		t.Fatalf("rc = %d, stderr %q", rc, errOut.String())
 	}
 }
