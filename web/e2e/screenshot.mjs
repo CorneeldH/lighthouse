@@ -1,7 +1,7 @@
 // Screenshot of the running UI for the README and the DoD.
-// Usage: node e2e/screenshot.mjs [url] [out] [tab] [--theme light|dark]
+// Usage: node e2e/screenshot.mjs [url] [out] [tab] [--theme light|dark] [--width <px>]
 // Convention for out: ../docs/images/ui-<tab>-<theme>.png
-// tab is controller (the default), priorities or telemetry; --theme forces data-theme (default: the system's); telemetry opens #telemetry, waits for its regions and
+// tab is controller (the default), priorities or telemetry; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
 // keeps only the Components and Timeline regions in the picture.
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -16,6 +16,16 @@ if (t >= 0) {
   args.splice(t, 2)
   if (theme !== 'light' && theme !== 'dark') {
     console.error(`unknown theme ${theme}: want light or dark`)
+    process.exit(2)
+  }
+}
+let width = 1280
+const w = args.indexOf('--width')
+if (w >= 0) {
+  width = Number(args[w + 1])
+  args.splice(w, 2)
+  if (!Number.isInteger(width) || width < 320) {
+    console.error('bad --width: want a whole number of pixels, at least 320')
     process.exit(2)
   }
 }
@@ -39,7 +49,7 @@ const target = tab === 'controller' ? url : `${url.replace(/#.*$/, '')}#${tab}`
 
 const browser = await chromium.launch()
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const page = await browser.newPage({ viewport: { width, height: 800 } })
   if (theme) {
     await page.addInitScript((value) => {
       try { localStorage.setItem('lighthouse.theme', value) } catch {}
