@@ -247,6 +247,9 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - A forge read (GET) that gets a 502, 503 or 504 is retried once after a backoff, a write never,
   `internal/forge/github_test.go:TestReadRetriesTransient5xxOnce` and
   `internal/forge/github_test.go:TestWriteIsNotRetried`.
+- The runs view has one document type, `dispatch.RunsDoc`, built by `dispatch.LoadRunsDoc`; the
+  empty lists marshal to `[]`, never `null`, so the endpoint and `lighthouse runs --json` print the
+  same JSON, `internal/dispatch/view_test.go`.
 
 ## Where to start reading
 

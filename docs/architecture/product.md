@@ -196,6 +196,9 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   never whether the content is wise.
 - A PR that only edits a direction document still runs the Go checks, because those documents are
   Go domain input, `ci/domains/domains_test.go:TestClassify`.
+- `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
+  and with `--json` print the document of `/api/runs` and `/api/cleanup`,
+  `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
 
 ## Where to start reading
 
