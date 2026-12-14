@@ -875,7 +875,9 @@
                 "**/*credential*"
               ],
               "about": "Globs of sensitive paths: when the diff of a branch touches one, the local roborev review also runs a security-type review.",
-              "readers": []
+              "readers": [
+                "internal/roborev/gate.go"
+              ]
             }
           ]
         },

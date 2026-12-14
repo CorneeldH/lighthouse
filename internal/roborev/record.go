@@ -328,7 +328,7 @@ func classifyFile(raw, sha string) (Classification, error) {
 
 // BodyLine is the line the PR body carries: empty when off, never silent when `local`.
 func BodyLine(root string) (string, error) {
-	setting, _, err := settings(root)
+	setting, _, _, err := settings(root)
 	if err != nil {
 		return "", err
 	}
@@ -361,7 +361,7 @@ func BodyLine(root string) (string, error) {
 // ancestor of HEAD with every commit after it the commit of a fixed finding. A skip in
 // push-<head>.json repeats its reason; no covering record is a skip.
 func BodyLinePush(root string) (string, error) {
-	setting, _, err := settings(root)
+	setting, _, _, err := settings(root)
 	if err != nil {
 		return "", err
 	}

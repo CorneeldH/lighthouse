@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -76,7 +77,7 @@ func reviewAgent(budget Budget, alarm ClaudeAlarm) (agent, reason string) {
 		return "", withAlarm(unreadable, alarm)
 	}
 	if decision == "codex" && code == 0 {
-		return "codex", ""
+		return agentCodex, ""
 	}
 	skip := fmt.Sprintf("Codex-budget: %s - %s", pyStr(decision), pyStr(reasonV))
 	if decision != "fallback" || code != 6 {
@@ -127,25 +128,37 @@ func withAlarm(reason string, alarm ClaudeAlarm) string {
 	return reason
 }
 
-// settings are the two config values the gate reads.
-func settings(root string) (setting, defaultBranch string, err error) {
+// settings are the config values the gate reads.
+func settings(root string) (setting, defaultBranch string, securityPaths []string, err error) {
 	cfg, err := config.Load(filepath.Join(root, "lighthouse.toml"))
 	if err != nil {
-		return "", "", checkf("config: %v", err)
+		return "", "", nil, checkf("config: %v", err)
 	}
-	s, err := config.Lookup(cfg, "review.roborev")
-	if err != nil {
-		return "", "", checkf("config: %v", err)
+	values := make([]any, 0, 3)
+	for _, key := range []string{"review.roborev", "forge.default_branch", "review.security_paths"} {
+		v, err := config.Lookup(cfg, key)
+		if err != nil {
+			return "", "", nil, checkf("config: %v", err)
+		}
+		values = append(values, v)
 	}
-	b, err := config.Lookup(cfg, "forge.default_branch")
-	if err != nil {
-		return "", "", checkf("config: %v", err)
+	return pyStr(values[0]), pyStr(values[1]), anyStrings(values[2]), nil
+}
+
+// anyStrings is the strings of a config list value.
+func anyStrings(v any) []string {
+	var out []string
+	list, _ := v.([]any)
+	for _, item := range list {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
 	}
-	return pyStr(s), pyStr(b), nil
+	return out
 }
 
 func base(root string) (string, error) {
-	_, branch, err := settings(root)
+	_, branch, _, err := settings(root)
 	if err != nil {
 		return "", err
 	}
@@ -170,7 +183,7 @@ func GatePush(root string, budget Budget, alarm ClaudeAlarm) (*orderedjson.Objec
 }
 
 func gate(root string, budget Budget, alarm ClaudeAlarm, push bool) (*orderedjson.Object, error) {
-	setting, defaultBranch, err := settings(root)
+	setting, defaultBranch, securityPaths, err := settings(root)
 	if err != nil {
 		return nil, err
 	}
@@ -234,8 +247,41 @@ func gate(root string, budget Budget, alarm ClaudeAlarm, push bool) (*orderedjso
 	out.Set("lines", lines)
 	if agent != "" {
 		out.Set("agent", agent)
+		types, security := securityDecision(agent, numstat, securityPaths)
+		out.Set("review_types", types)
+		out.Set("security", security)
 	}
 	return withPaths(out), nil
+}
+
+// agentCodex is the review agent that runs the security review.
+const agentCodex = "codex"
+
+// typesDefault is the review_types of a run without a security review.
+const typesDefault = "default"
+
+// maxSecurityHits is how many sensitive paths the `security` field names before `+<n> meer`.
+const maxSecurityHits = 3
+
+// securityDecision is the review_types of the run and the one-line account of the security review:
+// it runs when a sensitive path is touched and the agent is codex; claude-code is the budget
+// fallback and runs the default review only.
+func securityDecision(agent, numstat string, globs []string) (types, security string) {
+	hits := SensitivePaths(numstat, globs)
+	switch {
+	case len(globs) == 0:
+		return typesDefault, "niet gedraaid: geen gevoelige paden geconfigureerd"
+	case len(hits) == 0:
+		return typesDefault, "niet gedraaid: geen gevoelig pad geraakt"
+	case agent != agentCodex:
+		return typesDefault, "niet gedraaid: Codex-budget: fallback"
+	}
+	shown := hits[:min(len(hits), maxSecurityHits)]
+	security = "draait: " + strings.Join(shown, ", ")
+	if rest := len(hits) - len(shown); rest > 0 {
+		security += fmt.Sprintf(" +%d meer", rest)
+	}
+	return "default,security", security
 }
 
 // gatePaths are the state file and raw review the gate uses, and head when the push gate needs
