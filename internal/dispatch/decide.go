@@ -226,6 +226,10 @@ type Action struct {
 	AwaitInvestigation bool `json:"await_investigation,omitempty"`
 	// Label is the blocking label key a finish_investigated sets: needs_action or needs_session.
 	Label string `json:"label,omitempty"`
+	// PermissionPrompt is of the close of a run stopped on its first permission prompt for a missing
+	// path (permissionStop): the resume prompt apply keeps on the closed row (runs.ReleasePermission),
+	// from which the next tick resumes the session (permissionResume).
+	PermissionPrompt string `json:"permission_prompt,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -1388,12 +1392,17 @@ func (c runCtx) uncertain() (Action, bool) {
 
 // permission asks a human for an allow rule for the prompt that has waited max_wait; the session
 // stops, so no second process runs on it. For a path that does not exist an allow rule does not
-// help: the question asks for the right path in the answer instead, and names the run's worktree
-// when the path lies beside it (#759).
+// help. The first such prompt of a run asks no one: permissionStop stops the session and the next
+// tick resumes it with the path, or the candidates, gather found (#942). Only a run that is itself
+// that resume asks the human for the right path in the answer, and names the run's worktree when
+// the path lies beside it (#759).
 func (c runCtx) permission() (Action, bool) {
 	p := c.pendingPermission()
 	if c.maxWait() <= 0 || p == nil || c.in.Now.Sub(p.At) < c.maxWait() {
 		return Action{}, false
+	}
+	if p.Missing && !c.permissionResumed() {
+		return c.permissionStop(p), true
 	}
 	// The human sets an allow rule and answers: the session must not wait at its prompt meanwhile.
 	a := c.handsQuestion("reason_permission", "`"+p.Tool+"` `"+p.Path+"`", "")
@@ -1405,6 +1414,47 @@ func (c runCtx) permission() (Action, bool) {
 		}
 	}
 	return a, true
+}
+
+// permissionResumed reports whether the run is itself the resume of a permission stop: its key is
+// permission:<id>. Its row keeps trigger answer (runs knows no trigger permission), so the key tells.
+func (c runCtx) permissionResumed() bool {
+	return strings.HasPrefix(c.row.TriggerKey, triggerPermission+":")
+}
+
+// permissionStop stops the session of a run on its first permission prompt for a missing path and
+// closes the run as returned, without a comment or label: the issue stays in Controller. The resume
+// cannot come in this tick: it is a new run on the same session, the history this tick decides on
+// still holds this run open (permissionResume, like every resume rule, waits while the issue has an
+// open run), and the stop must end the waiting session before the resume launches it again. Nor
+// can the next tick read the prompt from the run state: gather measures only open runs, so the
+// note and its Candidates are gone then. The ready resume prompt therefore rides on the closed row.
+func (c runCtx) permissionStop(p *Permission) Action {
+	a := c.closed(runs.Returned)
+	a.Stop = true
+	a.Reason, a.ReasonArg = "reason_permission", "`"+p.Tool+"` `"+p.Path+"`"
+	a.PermissionPrompt = permissionPrompt(p, c.base.Language)
+	return a
+}
+
+// permissionPrompt is the order of a permission resume, chosen on the measured Candidates: one
+// candidate is the path to go on with (prompt_permission_found), several are listed to choose from
+// (prompt_permission_several), and none gives the asked path with the order to search the worktree
+// (prompt_permission_none). None is also a run whose worktree gather could not search (a node run):
+// the prompt then says only that the asked path does not exist, never that no file matches.
+func permissionPrompt(p *Permission, language string) string {
+	key, paths := "prompt_permission_none", []string{p.Path}
+	switch {
+	case len(p.Candidates) == 1:
+		key, paths = "prompt_permission_found", p.Candidates
+	case len(p.Candidates) > 1:
+		key, paths = "prompt_permission_several", p.Candidates
+	}
+	lines := make([]string, len(paths))
+	for i, path := range paths {
+		lines[i] = "- `" + path + "`"
+	}
+	return protocol.Heading(key, language) + "\n\n" + strings.Join(lines, "\n")
 }
 
 // besideWorktree reports whether path lies in the directory that holds worktree, but not in
@@ -1631,6 +1681,9 @@ const (
 	maxFixPRRuns = 3
 	// maxRepairRuns caps the repair runs one red push step may cost before the issue goes back.
 	maxRepairRuns = 2
+	// triggerPermission resumes a run stopped on its first permission prompt for a missing path
+	// (permissionResume); its key is permission:<id of the stopped run>, its row takes answer.
+	triggerPermission = "permission"
 )
 
 // issueCtx is what the start rules of one item read.
@@ -1652,12 +1705,13 @@ type issueCtx struct {
 // tick: the first rule that gives an action wins. investigate comes right after retry: the first
 // refused launch of a trigger posts a Returned but waits for its second attempt, and an
 // investigation decides a Returned that meets §B1 before finishReturn could give it back.
-// pushedByHand comes right before answer and leaves an answered Vraag to it. repair
-// comes right after answer: a pusher's Herstel is a turn, like a Question. idle comes last: it
+// pushedByHand comes right before answer and leaves an answered Vraag to it. permissionResume and
+// repair come right after answer: a permission stop and a pusher's Herstel are each a turn, like a
+// Question. idle comes last: it
 // marks or gives back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
 	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
-		c.answer, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
+		c.answer, c.permissionResume, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
 		}
@@ -2283,6 +2337,33 @@ func (c issueCtx) answersTo(id int64) []Comment {
 		after = after || com.ID == id
 	}
 	return out
+}
+
+// permissionResume resumes, once, the session of the issue's last run when permissionStop closed it:
+// with the prompt that close kept on the row, under permission:<run id>. Only a closed row carries a
+// prompt, and only a run with a session waits on a permission. The resume row is then the issue's
+// last, so the rule does not fire again; a resume that failed to start is retry's.
+func (c issueCtx) permissionResume() (planned, bool) {
+	last, ok := lastIssueRow(c.repo.History, c.it.Issue)
+	if !ok || last.PermissionPrompt == "" {
+		return planned{}, false
+	}
+	a := c.base
+	a.Kind, a.Mode, a.Trigger, a.Attempt = KindResume, modeResume, triggerPermission, 1
+	a.TriggerKey = triggerPermission + ":" + strconv.FormatInt(last.ID, 10)
+	a.SessionID, a.Command, a.Branch, a.Cause = last.SessionID, last.Command, last.Branch, last.Cause
+	a.Prompt = last.PermissionPrompt
+	return c.planned(a, last.EndedAt), true
+}
+
+// lastIssueRow returns the last row of the history on issue.
+func lastIssueRow(history []runs.Row, issue int) (runs.Row, bool) {
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Issue == issue {
+			return history[i], true
+		}
+	}
+	return runs.Row{}, false
 }
 
 // repairResume resumes the run that wrote the push handoff when the last turn is the pusher's 🤖 Herstel

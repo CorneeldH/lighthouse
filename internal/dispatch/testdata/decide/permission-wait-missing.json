@@ -111,16 +111,16 @@
   },
   "want": [
     {
-      "kind": "hands_question",
+      "kind": "close",
       "repo": "o/r",
       "issue": 7,
       "run_id": 5,
-      "session_id": "11111111-2222-4333-8444-555555555555",
+      "outcome": "returned",
       "reason": "reason_permission",
       "reason_arg": "`Read` `/nergens/x.go`",
       "language": "nl",
       "stop": true,
-      "hands": "hands_permission_missing"
+      "permission_prompt": "Het pad hieronder, waarvoor je permissie vroeg, bestaat niet. Zoek het juiste pad zelf in je worktree en ga daarmee verder.\n\n- `/nergens/x.go`"
     }
   ]
 }

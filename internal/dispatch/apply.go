@@ -320,11 +320,26 @@ func (ap applier) applyClose(ctx context.Context, a Action) error {
 	if err := ap.release(ctx, a); err != nil {
 		return err
 	}
-	if err := ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a)); err != nil {
+	if err := ap.closeAs(ctx, a); err != nil {
 		return err
 	}
 	ap.recordQuestion(ctx, a)
 	return nil
+}
+
+// closeAs closes run a.RunID with a.Outcome; the close of a permission stop keeps its resume prompt
+// on the row, as returned, for the next tick's permissionResume. A run another process already
+// closed is no error.
+func (ap applier) closeAs(ctx context.Context, a Action) error {
+	if a.PermissionPrompt == "" {
+		return ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a))
+	}
+	err := runs.ReleasePermission(ctx, ap.env.DB, a.RunID, closeReason(a), a.PermissionPrompt, ap.env.Now())
+	if errors.Is(err, runs.ErrNotOpen) {
+		ap.logf("run %d: already closed", a.RunID)
+		return nil
+	}
+	return err
 }
 
 func (ap applier) applyPark(ctx context.Context, a Action) error {
@@ -719,14 +734,8 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 			a.Command = command
 		}
 	}
-	// runs knows no trigger repair (0008_runs_schedule.sql): its row takes answer, and its key
-	// repair:<id> tells it.
-	trigger := a.Trigger
-	if trigger == triggerRepair {
-		trigger = triggerAnswer
-	}
 	claim := runs.Claim{
-		Repo: a.Repo, Issue: a.Issue, SessionID: c.session, Mode: a.Mode, Trigger: trigger,
+		Repo: a.Repo, Issue: a.Issue, SessionID: c.session, Mode: a.Mode, Trigger: rowTrigger(a.Trigger),
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
 		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
@@ -746,6 +755,16 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 		return c, true, nil
 	}
 	return c, err != nil, err
+}
+
+// rowTrigger is the trigger the runs row of a start or resume takes. runs knows no trigger repair or
+// permission (0020_runs_investigate.sql): such a row takes answer, and its key repair:<id> or
+// permission:<id> tells it.
+func rowTrigger(trigger string) string {
+	if trigger == triggerRepair || trigger == triggerPermission {
+		return triggerAnswer
+	}
+	return trigger
 }
 
 // afterClaim closes the claimed run as start_failed or hands back own work, and ends the claudes

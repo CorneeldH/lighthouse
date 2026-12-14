@@ -111,17 +111,16 @@
   },
   "want": [
     {
-      "kind": "hands_question",
+      "kind": "close",
       "repo": "o/r",
       "issue": 7,
       "run_id": 5,
-      "session_id": "11111111-2222-4333-8444-555555555555",
+      "outcome": "returned",
       "reason": "reason_permission",
       "reason_arg": "`Read` `/home/u/wt/work-issue-660-pins-lane-opent-era-draft-pr-6f8d4745/internal/pins/lane/apply.go`",
       "language": "nl",
       "stop": true,
-      "hands": "hands_permission_missing",
-      "worktree": "/home/u/wt/work-issue-660-pins-lane-opent-een-draft-pr-6f8d4745"
+      "permission_prompt": "Het pad hieronder, waarvoor je permissie vroeg, bestaat niet. Zoek het juiste pad zelf in je worktree en ga daarmee verder.\n\n- `/home/u/wt/work-issue-660-pins-lane-opent-era-draft-pr-6f8d4745/internal/pins/lane/apply.go`"
     }
   ]
 }
