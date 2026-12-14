@@ -66,8 +66,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   - The result is in `/api/health` (`ui_commit`, `ui_status`), `lighthouse version` (`ui: <commit>
     (<status>)`, only with a `webCommit`), a serve-log warning and the banner `StaleUiBanner`
     (`web/src/components/Header.tsx`), all only on `stale`. Repair: [Build from a clone](../install.md#build-from-a-clone).
-  - `/ui-build.json` is served like any file of the site and exposes the checkout path to everyone
-    who can reach the server. Accepted: the tailnet is the boundary.
+  - `/ui-build.json` is served like any site file and exposes the checkout path to whoever can reach
+    the server. Accepted: the tailnet is the boundary.
 - **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
   the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
   seconds, closes the database and exits 0, also when the deadline cut connections short.
@@ -291,8 +291,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - `emptyOutDir` of the Vite build removes the tracked `internal/web/dist/.gitkeep`; `web/public/.gitkeep`
   puts it back. Without it `go:embed` fails on an empty folder (`all:dist`), and `git status`
   is dirty after a build.
-- `emptyOutDir` empties `internal/web/dist` on every build, so the plugin writes the stamp in
-  `closeBundle`; an earlier hook loses it silently. The stamp is build output, not committed.
+- `emptyOutDir` empties `internal/web/dist` each build: the plugin writes the stamp in `closeBundle`, never committed.
 - A GitHub issue list contains pull requests; `internal/forge/github.go` skips them, so a PR with a
   question header is no question.
 - The e2e fixture builds serve's environment itself: a `GH_TOKEN` in the CI process would turn the
