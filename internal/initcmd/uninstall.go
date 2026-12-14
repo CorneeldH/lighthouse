@@ -103,7 +103,7 @@ func uninstall(o Options) error {
 	return nil
 }
 
-// seededPaths reads the [paths] labels, strategy, tenets and areas of lighthouse.toml: the
+// seededPaths reads the [paths] labels, strategy, tenets, areas and glossary of lighthouse.toml: the
 // files init seeds and the project keeps. A missing or unreadable lighthouse.toml, or an
 // empty key, gives nothing.
 func seededPaths(root string) []string {
@@ -117,13 +117,14 @@ func seededPaths(root string) []string {
 			Strategy string `toml:"strategy"`
 			Tenets   string `toml:"tenets"`
 			Areas    string `toml:"areas"`
+			Glossary string `toml:"glossary"`
 		} `toml:"paths"`
 	}
 	if _, err := toml.Decode(string(b), &cfg); err != nil {
 		return nil
 	}
 	var out []string
-	for _, p := range []string{cfg.Paths.Labels, cfg.Paths.Strategy, cfg.Paths.Tenets, cfg.Paths.Areas} {
+	for _, p := range []string{cfg.Paths.Labels, cfg.Paths.Strategy, cfg.Paths.Tenets, cfg.Paths.Areas, cfg.Paths.Glossary} {
 		if p != "" {
 			out = append(out, p)
 		}
@@ -374,11 +375,36 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 		notes = append(notes, note...)
 	}
 
+	if err := revertSeeds(root, c, load); err != nil {
+		return nil, err
+	}
+
 	settingsNotes, err := revertSettings(c, inFiles(settingsPath), load)
 	if err != nil {
 		return nil, err
 	}
 	return append(notes, settingsNotes...), nil
+}
+
+// revertSeeds plans the removal of each seeded file that still has the content init wrote
+// (line endings aside, as in reconcile.decide). A file that is gone or was changed is left to
+// the closing report: it is the project's now.
+func revertSeeds(root string, c created.Created, load func(string) (*planned, error)) error {
+	for rel, sum := range c.Seeds {
+		b, ok, err := readFile(root, rel)
+		if err != nil {
+			return err
+		}
+		if !ok || manifest.Sum(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))) != sum {
+			continue
+		}
+		p, err := load(rel)
+		if err != nil {
+			return err
+		}
+		p.delete = true
+	}
+	return nil
 }
 
 // keptOther is the note for a file init created that holds other content now.

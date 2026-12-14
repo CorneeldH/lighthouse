@@ -539,7 +539,9 @@
               "example": "docs/glossary.md",
               "readers": [
                 "internal/repoconfig/repoconfig.go",
-                "internal/projectconfig/projectconfig.go"
+                "internal/projectconfig/projectconfig.go",
+                "internal/initcmd/initcmd.go",
+                "internal/initcmd/uninstall.go"
               ]
             },
             {
