@@ -28,9 +28,9 @@ Lighthouse baseline used for the comparison (internal sources, read-only):
 - The workflow pusher (#396) already runs each reviewer under `bwrap` and refuses with
   `COULD NOT CHECK: bwrap is not on PATH; no reviewer runs without a sandbox` — `internal/pusher/review.go:101-103`.
   The #396 spec lists "een harde grens tegen een run die het token bewust zoekt (mounts van de
-  devcontainer, een eigen Unix-gebruiker)" as a non-goal for a separate issue — [#396 spec](../../../../../docs/developer/planning/specs/2026-11-16-issue-396-workflow-pusher-design.md).
+  devcontainer, een eigen Unix-gebruiker)" as a non-goal for a separate issue — #396 spec.
 - The local-workplace spec rejected "een container per run" because one acceptance criterion was
-  "zonder `podman`" — [werkplek zonder kenn-forge](../../../../../docs/developer/planning/specs/2026-11-07-werkplek-zonder-kenn-forge-design.md).
+  "zonder `podman`" — werkplek zonder kenn-forge.
 
 Prior profiles of Kenn Forge, T3 Code, Orca and the alternatives are in
 [de eerdere notities](../2026-12-09-agentwerkplekken-en-lighthouse-strategie/); this file adds only the isolation and

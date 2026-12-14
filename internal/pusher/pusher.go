@@ -18,7 +18,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/postartefact"
@@ -395,9 +394,8 @@ func issueDocs(ctx context.Context, deps Deps, req Request) (docs []IntentDoc, d
 }
 
 // branchDocs are the files under req.SpecsDir and req.PlansDir at c.SHA that the branch adds or
-// changes (c.Files), read in the clone; during the move to work files the old default dirs of
-// paths.specs and paths.plans count as well. The dirs come from the repo config and the defaults
-// and are listed with ls-tree; a path from the branch never goes to git, and only a regular blob
+// changes (c.Files), read in the clone. The dirs come from the repo config and are listed with
+// ls-tree; a path from the branch never goes to git, and only a regular blob
 // of at most maxRead bytes is read, by its object id. Any other entry is named with the reason it
 // was not read.
 func branchDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error) {
@@ -428,16 +426,10 @@ func branchDocs(ctx context.Context, req Request, c Checked) ([]IntentDoc, error
 	return docs, nil
 }
 
-// docDirs are req.SpecsDir and req.PlansDir, then the config defaults of paths.specs and
-// paths.plans (the dirs before work files), without duplicates and without a dir that could leave
+// docDirs are req.SpecsDir and req.PlansDir, without duplicates and without a dir that could leave
 // the repo or read as a flag.
 func docDirs(req Request) []string {
 	candidates := []string{req.SpecsDir, req.PlansDir}
-	for _, key := range []string{"paths.specs", "paths.plans"} {
-		if v, ok := config.Default(key); ok {
-			candidates = append(candidates, fmt.Sprint(v))
-		}
-	}
 	var dirs []string
 	for _, d := range candidates {
 		d = path.Clean(strings.TrimSpace(d))
