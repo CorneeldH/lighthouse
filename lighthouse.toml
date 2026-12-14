@@ -112,6 +112,15 @@ repo = "openai/codex"
 version = "0.174.0"
 tag_prefix = "rust-v"
 
+# agentsview (optioneel) heeft geen command op het PATH nodig: de versie komt van de lokale server.
+# De URL is vast (loopback); wie agentsview elders draait, krijgt van `pins check` een foutregel.
+[pins.agentsview]
+kind = "tool"
+repo = "kenn-io/agentsview"
+version = "0.51.0"
+tag_prefix = "v"
+version_url = "http://127.0.0.1:8080/api/v1/version"
+
 # Het procesverslag van lighthouse zelf (docs/report.md, docs/developer/verslag/README.md).
 [report]
 enabled = true

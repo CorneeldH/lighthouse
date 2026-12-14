@@ -541,7 +541,7 @@ func reportPins(o Options, root string) {
 	if o.PinEnv != nil {
 		env = o.PinEnv(root)
 	}
-	env.Git, env.Releases = nil, nil
+	env.Git, env.Releases, env.HTTPGet = nil, nil, nil
 	drift := pins.Drift(pins.Check(context.Background(), env, pins.CheckOptions{Local: true}))
 	if len(drift) == 0 {
 		return

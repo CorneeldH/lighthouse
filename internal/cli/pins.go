@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -16,7 +20,27 @@ import (
 // the token of the environment (anonymous without one) and real commands.
 func defaultPinsEnv(root string) pins.Env {
 	token, _ := forge.Token("github", "", os.Getenv) // no token is allowed: anonymous requests
-	return pins.Env{Root: root, Git: pins.NewGitSource(), Releases: forge.New("", token), Run: pins.ExecRunner}
+	return pins.Env{Root: root, Git: pins.NewGitSource(), Releases: forge.New("", token), Run: pins.ExecRunner, HTTPGet: httpGet(&http.Client{Timeout: 10 * time.Second})}
+}
+
+// httpGet is the real pins.HTTPGetter: a GET with client, a non-2xx answer is an error.
+func httpGet(client *http.Client) pins.HTTPGetter {
+	return func(ctx context.Context, url string) (string, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return "", err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+			return "", fmt.Errorf("status %d", resp.StatusCode)
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		return string(b), err
+	}
 }
 
 func newPinsCommand(env func(root string) pins.Env, laneEnv laneSetup) *cobra.Command {
