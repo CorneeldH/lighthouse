@@ -159,7 +159,8 @@ is green.
   `internal/complexity/baseline_test.go:TestLoadBaselineStrict` and
   `internal/complexity/run_test.go:TestTightenRefusesWhenUnchecked`.
 - An unknown section or key in the baseline gives `config.UnknownKeyError`, so a baseline from a
-  newer repo version names `lighthouse self-update` instead of a bare `unknown key`.
+  newer repo version names `lighthouse self-update` instead of a bare `unknown key`,
+  `internal/config/unknown_test.go:TestUnknownKeyByVersion`.
 - Without the pinned `eslint-plugin-sonarjs` only the cognitive axis is unchecked,
   `internal/complexity/node_test.go:TestMeasureNodeWithoutPinnedPlugin`.
 - A counter drop is red only under `--require-tight`, and an unmeasured axis is never a drop,
