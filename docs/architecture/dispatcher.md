@@ -105,6 +105,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   a Returned that names the path, the worktree and what to do, the issue to `To do` and off
   `Controller`, the run `returned`, the tick exit 0. A retry would find the same, so the consumed
   trigger never restarts it.
+- **A Returned settled by a human.** `idle` waits on a trusted last `🤖 Afgehandeld` (`handle-return`).
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards
   waiting issues to the tick.
 - **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs,

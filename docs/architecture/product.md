@@ -71,7 +71,8 @@ website, installed with an agent and one guide, that updates itself. The binary'
 thin cobra command that reads flags and configuration and calls the package of its area. Releases
 are automatic, with binaries per platform and SHA-256 checksums, and come only from a commit on
 which the macOS tests were green. The area also owns `lighthouse direction check`, the shape
-check of the direction documents of a repo, and the CLA gate on contributions.
+check of the direction documents of a repo, `lighthouse direction refs <file>`, which checks the
+direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Main flows
 
@@ -82,6 +83,8 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`,
   which prints the areas a diff touches and exits 1 while one has no doc change.
+  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
+  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
   for the lighthouse repo only and keep working under their full name.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
@@ -104,7 +107,13 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   visitor's platform; `docs/site/download.js` opens that block and fills the release label from
   the GitHub API.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
-  label, with headings from `.lighthouse/headings.toml` in any language variant.
+  label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs` in
+  the same package reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` (or
+  `<area>/N<n>`) and `uitgangspunt <letter>` against those documents: an unknown ID, or a lapsed
+  tenet, is a finding; a direction path that is not set skips that kind of reference with a line
+  saying so. It checks that the ID exists, not whether the work fits it: that judgement is the
+  reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
+  files; `review-spec` and `review-plan` run it.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 

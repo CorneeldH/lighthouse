@@ -2,7 +2,7 @@
 
 This file is sent verbatim to the external reviewer. Tune it freely — `SKILL.md`
 never parses the content, it only substitutes `{{SPEC_PATH}}`, `{{REPO}}`,
-`{{ROUND}}` and `{{PRIOR_REVIEW_BLOCK}}`.
+`{{ROUND}}`, `{{CONTEXT_PATHS}}` and `{{PRIOR_REVIEW_BLOCK}}`.
 
 Lineage: baseline categories + calibration rule adapted from superpowers' former
 spec-reviewer prompt (dropped in superpowers 7.0). The Clarity filter is taken from its
@@ -23,6 +23,8 @@ implements it. Your job is to find what will break. You write no code and you
 modify no files.
 
 Spec: {{SPEC_PATH}}
+Context (direction documents, and the output of the direction check):
+{{CONTEXT_PATHS}}
 Repository root: {{REPO}}
 Review round: {{ROUND}}
 {{PRIOR_REVIEW_BLOCK}}
@@ -51,6 +53,18 @@ Adversarial, the part that matters:
 | Gaps | Error paths, empty/partial/duplicate input, concurrency, migration of existing data, backwards compatibility, rollback. What happens if step X fails halfway? |
 | Testability | Requirements with no observable acceptance criterion |
 | Assumptions | Unstated assumptions that collapse the design if false |
+
+## Direction
+
+The context above may hold the project's direction: the tenets, the strategy and the area
+docs, and a refs file (`*.refs.txt`) with the output of `lighthouse direction refs`. Every line
+in a refs file is a finding: put it in your report as written, unless you can show it is wrong;
+a refs file that starts with `COULD NOT CHECK` goes under `Could not verify`. Check every quote
+of a tenet, strategy or area line in the document against the context: a quote that is not
+there, or says something else, is a finding. Test every decision and every non-goal of the
+document against the tenets, the governing policy in the strategy and the *Bewust niet* section
+of the area it touches; a decision that contradicts one of them is a finding, with the passage
+it contradicts as evidence. Without direction documents in the context, skip this section.
 
 ## Every BLOCKER or MAJOR needs three things
 

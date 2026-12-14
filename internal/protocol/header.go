@@ -34,9 +34,12 @@ const (
 	// KindInvestigated is the 🤖 Investigated of an investigation run: the controller's verdict that
 	// a human has to act, with the fields label and cause.
 	KindInvestigated Kind = "investigated"
+	// KindHandled is the 🤖 Handled of `handle-return`: a returned run that was settled without a
+	// label, with the fields returned (the URL of the return) and note.
+	KindHandled Kind = "handled"
 )
 
-var kinds = []Kind{KindHandoff, KindStarted, KindQuestion, KindResumed, KindDone, KindReturned, KindRebased, KindParked, KindRepair, KindInvestigated}
+var kinds = []Kind{KindHandoff, KindStarted, KindQuestion, KindResumed, KindDone, KindReturned, KindRebased, KindParked, KindRepair, KindInvestigated, KindHandled}
 
 // Header is the kind and the fields of a protocol comment. Keys and values are canonical:
 // the legacy ones are translated.

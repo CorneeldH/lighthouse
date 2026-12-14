@@ -196,7 +196,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/forge` (GitHub over REST, GitLab, with the shared contract in
   `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
   `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
-  holds the status model, `internal/protocol` renders the `🤖` comments, `internal/postartefact`
+  holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
   posts a spec or plan, `internal/unblock` releases waiting issues after a close.
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
@@ -209,8 +209,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   body form that pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with
   `lighthouse architecture affected`: it derives the touched areas from the diff and exits 1 while
   an area has no doc change in it (`--except <area>` with a reason in the AC cell is the only way
-  out). `review-spec` and `review-plan` run one Codex round through
-  `internal/review`, whose records `internal/datadir` places.
+  out). `review-spec` and `review-plan` run one Codex round through `internal/review`, after
+  `direction refs <file>` and with the direction documents as `--context`; the reviewer judges fit.
 - **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
   the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
@@ -265,6 +265,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR
   or the session's own cwd gives none, `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
 - close-issue's after-merge check (B7) hands off to `start-issue` without a question only when every open criterion is code or docs, and once per PR, `internal/packcontract/closeissue_test.go:TestCloseIssueB7CodeOrDocsNeedsNoQuestion`.
+- write-issue writes an acceptance criterion as a result observable after the merge, never an action, and start-issue reports an action criterion with a measurable form without blocking the start, `internal/packcontract/writeissue_test.go:TestWriteIssueAcceptanceCriterionNamesAResultNotAnAction` and `internal/packcontract/issueflow_test.go:TestStartIssueReportsAnActionCriterionWithoutBlocking`.
 - The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses`
   and `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude,
