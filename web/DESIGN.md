@@ -104,7 +104,7 @@ combination of foreground and background.
 
 ## Rules
 
-**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are errors in lint: they are one rule (`ui/no-loose-style`) with one severity, so UI-09 is an error too.
+**error** blocks: lint or a test goes red. **warning** must be looked at in review. UI-01, UI-08 and UI-09 are errors in lint (UI-24 is one too, through `jsx-a11y`): they are one rule (`ui/no-loose-style`) with one severity, so UI-09 is an error too.
 
 | Id | Rule | Measurable criterion | Checked by | Severity |
 |---|---|---|---|---|
@@ -127,9 +127,17 @@ combination of foreground and background.
 | UI-17 | Cards | one card is one thing; no cards for a homogeneous list or a ranking (use a list or a table) | review | warning |
 | UI-18 | Navigation | the current place is always visible; no hamburger on desktop; tabs for 2–9 sections | review | warning |
 | UI-19 | Layout | a screen follows a canonical layout (list-detail, supporting pane, feed) or says why not; every tab shares one content width, so the header does not shift between tabs | review, Playwright | warning |
-| UI-20 | No clipped or overflowing text | at 1280×800, 1366×768, 1440×900 and 1920×1080, in both themes: no text runs horizontally or vertically out of its element or the viewport. Deliberate clipping only with `truncate` or `line-clamp` and the full text in `title` or the accessible name | Playwright | error |
+| UI-20 | No clipped or overflowing text | at 1280×800, 1366×768, 1440×900 and 1920×1080, in both themes: no text runs horizontally or vertically out of its element or the viewport. Deliberate clipping only with `truncate` or `line-clamp` and the full text in `title` or the accessible name; reflow at 320 px and text spacing are UI-28 and UI-29 | Playwright | error |
 | UI-21 | Data colours | only in charts and series, always with a legend or label; ≥ 3:1 against the background | review, vitest | warning |
 | UI-22 | No decoration | no shape, illustration or colour field without a function | review | warning |
+| UI-23 | Automated accessibility audit | axe with five tags (WCAG 4.1.2, 1.1.1, 1.3.1): zero violations per tab and theme; `color-contrast` (UI-05) and `target-size` (UI-13, with the named exceptions for the milestone blocks) are measured there and filtered by axe | Playwright | error |
+| UI-24 | Native or operable | every interactive element is a native element or has a role plus keyboard handling (2.1.1, 4.1.2); `img` has `alt` | lint (`jsx-a11y`) | error |
+| UI-25 | Keyboard reach | every visible, non-disabled interactive element is reachable with Tab and there is no keyboard trap (2.1.1, 2.1.2, 2.4.3); operability with Enter/Space follows from UI-24 (native element or role plus keyboard handling) and from the review step in `ui-standard` | Playwright | error |
+| UI-26 | Visible focus | a focused element has a visible focus indicator (no `outline: none` without a replacement) and is not covered by a fixed or sticky element or a popover (2.4.7, 2.4.11) | Playwright | error |
+| UI-27 | Live regions | a region that changes live has `aria-live` or `role="status"` (4.1.3); named regions: the refresh indicator in the header, the runs lists (the *Machine* strip follows with issue 869); a region that ticks every minute (age) does not | vitest | error |
+| UI-28 | Reflow at 320 px | no horizontal scrolling or clipped text at 320 CSS px wide (1.4.10) | Playwright (same detector as UI-20) | error |
+| UI-29 | Text spacing | with the text-spacing CSS of WCAG 1.4.12, no text runs out of its element or the viewport | Playwright | error |
+| UI-30 | Cognitive and semantic review | 1.3.1, 2.5.7, 3.2.6 and meaningful text: not automatically testable | review | warning |
 
 ### Type steps
 
@@ -174,4 +182,4 @@ Written in our own words; these sources shaped it and are not quoted:
   ids, one role per file), and onderwijsdata-chat (CSS tests on contrast in both themes).
 - The Npuls publication *Toekomstverkenning Leven Lang Leren Digitaal* (warm paper, a sans with a
   serif voice) and the pastel meaning colours.
-- [WCAG 2.2](https://www.w3.org/TR/WCAG22/): contrast (1.4.3, 1.4.11) and target size (2.5.8).
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/): contrast (1.4.3, 1.4.11) and target size (2.5.8), plus 1.1.1, 1.3.1, 2.1.1, 2.1.2, 2.4.3, 2.4.7, 2.4.11, 2.5.7, 3.2.6, 4.1.2, 4.1.3, 1.4.10 and 1.4.12 for UI-23 to UI-30.
