@@ -851,6 +851,7 @@ verdween.
   De telling `n` is het aantal mislukkingen sinds de laatste markering (of sinds het begin), niet
   alleen die van het laatste slot. Zonder `--repo` binnen een repo met `lighthouse.toml` geldt
   `forge.repo`; buiten een repo alle repo's. Een lege lijst geeft `no unseen failed scheduled runs`.
+- `lighthouse runs [--repo <owner/name>] [--json]` en `lighthouse cleanup [--json]` tonen wat het blok *Controller* van `lighthouse serve` toont: de lopende en geparkeerde runs met de uitgestelde starts, en de achtergebleven werkplekken. `--json` geeft hetzelfde document als `/api/runs` en `/api/cleanup`.
 - `lighthouse scheduled seen <job> [--repo <owner/name>] [--through <ended_at>]` markeert. Zonder
   `--through` gaat het tot de laatste mislukking op dat moment en drukt `marked through <slot> (<ended_at>)`
   af. Buiten een repo is `--repo` verplicht (anders een gebruiksfout, exitcode 2). Een ongeldige `--through` geeft exitcode 1; een job zonder onbekeken mislukking een melding op
