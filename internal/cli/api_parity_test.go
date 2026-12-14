@@ -22,6 +22,8 @@ var parityCommands = map[string]string{
 	"get-usage":              "usage report",
 	"get-questions":          "questions",
 	"get-returned":           "returned",
+	"get-priorities":         "priorities",
+	"post-milestone-ranks":   "priorities set-rank",
 	"get-runs":               "runs",
 	"get-cleanup":            "cleanup",
 }
@@ -38,8 +40,6 @@ var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
 
-	"get-priorities":             {Reason: "no CLI command yet", Issue: "#768"},
-	"post-milestone-ranks":       {Reason: "no CLI command yet", Issue: "#768"},
 	"get-telemetry-components":   {Reason: "no CLI command yet", Issue: "#769"},
 	"get-telemetry-coverage":     {Reason: "no CLI command yet", Issue: "#769"},
 	"get-telemetry-timeline":     {Reason: "no CLI command yet", Issue: "#769"},

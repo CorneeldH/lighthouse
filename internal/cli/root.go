@@ -107,6 +107,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newBrakeCommand(defaultBrakeEnv()))
 	root.AddCommand(newQuestionsCommand(defaultOverviewEnv()))
 	root.AddCommand(newReturnedCommand(defaultOverviewEnv()))
+	root.AddCommand(newPrioritiesCommand(defaultPrioritiesEnv()))
 	root.AddCommand(newGateCommand())
 	root.AddCommand(newImportsCommand())
 	root.AddCommand(newComplexityCommand())

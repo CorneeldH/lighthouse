@@ -28,10 +28,12 @@ type Deps struct {
 	TokenFile string                   // [node] token_file: the bearer token, read per request
 	Forge     hostconfig.DispatchForge // the node's own forge
 	Profiles  map[string]bool          // the names of [dispatch.profiles] on the node
-	Home      string                   // where ~/.claude/projects lives; "": os.UserHomeDir
-	Run       workplace.Runner         // nil: workplace.ExecRunner()
-	Now       func() time.Time         // nil: time.Now
-	Sleep     func(time.Duration)      // the wait between the checks of a kill; nil: time.Sleep
+	// TranscriptURL is the node's [dispatch] transcript_url, reported in info; "" is none.
+	TranscriptURL string
+	Home          string              // where ~/.claude/projects lives; "": os.UserHomeDir
+	Run           workplace.Runner    // nil: workplace.ExecRunner()
+	Now           func() time.Time    // nil: time.Now
+	Sleep         func(time.Duration) // the wait between the checks of a kill; nil: time.Sleep
 	// The usage guard on the node, where its hook reads them. "": from the environment of
 	// serve, as on self (park.PauseFile, usage.DefaultPaths().Mirror, park.MarkerDir).
 	PauseFile   string
@@ -77,9 +79,10 @@ func newHandler(d Deps) *handler {
 	}
 	huma.Get(h.api, nodeapi.PathInfo, func(context.Context, *struct{}) (*infoOutput, error) {
 		return &infoOutput{Body: nodeapi.Info{
-			Version:  nodeapi.Version,
-			Binary:   version.String(),
-			Platform: runtime.GOOS + "/" + runtime.GOARCH,
+			Version:       nodeapi.Version,
+			Binary:        version.String(),
+			Platform:      runtime.GOOS + "/" + runtime.GOARCH,
+			TranscriptURL: h.d.TranscriptURL,
 		}}, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-node-info" })
 	h.registerStatemap()

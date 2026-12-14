@@ -235,6 +235,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   and switching away and back retries, `web/src/App.test.tsx`.
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
 - Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
+- `lighthouse priorities` and `lighthouse priorities set-rank` close the two exceptions of #768: they call the same Go functions as the endpoints, `priorities.Load` and `priorities.Rank`, and `internal/cli/priorities_parity_test.go:TestPrioritiesCommandMatchesEndpoint` and `internal/cli/priorities_parity_test.go:TestSetRankCommandMatchesEndpoint` test each pair.
 - `get-runs` and `get-cleanup` have the commands `lighthouse runs [--repo <owner/name>] [--json]` and `lighthouse cleanup [--json]`. Endpoint and command build the same document, `dispatch.RunsDoc` and `workplace.CleanupDoc`, so `--json` prints what the endpoint serves; exit 0 also for an empty list, 1 for a database error (for `runs` also a `host.toml` that does not load), 2 for wrong usage, `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
 
 ## Where to start reading

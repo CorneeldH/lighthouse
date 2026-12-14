@@ -96,11 +96,11 @@ func TestInvestigateSkipsReturnsApplyPosts(t *testing.T) {
 		rows   []runs.Row
 		reason string
 	}{
-		{"own work", protocol.RenderReturned(text("reason_own_work", "x"), noAnswerSession, "", "", "nl"), nil, "reason_own_work"},
-		{"start failed", protocol.RenderReturned(text("reason_start_failed", "x"), noAnswerSession, "", "", "nl"), nil, "reason_start_failed"},
-		{"recover", protocol.RenderReturned(text("reason_pusher_no_after", "cd x && git push"), "", "", "", "nl"), nil, "reason_pusher_no_after"},
+		{"own work", protocol.RenderReturned(text("reason_own_work", "x"), noAnswerSession, "", "", "nl", false), nil, "reason_own_work"},
+		{"start failed", protocol.RenderReturned(text("reason_start_failed", "x"), noAnswerSession, "", "", "nl", false), nil, "reason_start_failed"},
+		{"recover", protocol.RenderReturned(text("reason_pusher_no_after", "cd x && git push"), "", "", "", "nl", false), nil, "reason_pusher_no_after"},
 		{"pusher red", "🤖 Teruggegeven\nreason: " + text("reason_pusher_red", "policy") + "\nbranch: issue-7-bouw-de-keten\nstep: policy", nil, "reason_pusher_red"},
-		{"fix-pr start never claimed", protocol.RenderReturned(text("reason_pr_red", ""), "", "", "", "nl"),
+		{"fix-pr start never claimed", protocol.RenderReturned(text("reason_pr_red", ""), "", "", "", "nl", false),
 			[]runs.Row{{ID: 5, Issue: 7, SessionID: noAnswerSession, Trigger: triggerHandoff, TriggerKey: "start:7",
 				Branch: "issue-7-bouw-de-keten", Outcome: runs.Handoff, Reason: "fixpr:12:abc123"}}, "reason_pr_red"},
 	}
@@ -120,7 +120,7 @@ func TestInvestigateSkipsReturnsApplyPosts(t *testing.T) {
 	in := loadInput(t, "answer-controller-giveback-b")
 	it := item7(&in)
 	it.Comments = append(it.Comments, Comment{ID: 99, Author: "lh-bot", CreatedAt: "2026-10-31T11:59:00Z",
-		Body: protocol.RenderReturned(text("reason_permission", ""), "", "", "", "nl")})
+		Body: protocol.RenderReturned(text("reason_permission", ""), "", "", "", "nl", false)})
 	got := Decide(in)
 	if len(got) != 1 || got[0].Kind != KindFinishReturn {
 		t.Errorf("give-back re-read: Decide = %+v, want one finish_return", got)

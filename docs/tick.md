@@ -576,7 +576,9 @@ elk op tekens met `…`. De andere regels blijven staan. De git-stand leest appl
 `git` in de werkplek, voor een run op een node via de `GitMeter` van zijn workplace (`GET
 workspaces/{id}/git`); een mislukte lezing geeft één logregel en `niet te lezen`, nooit een gestopte
 post. Met `[dispatch] transcript_url` staat er
-direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
+direct na `session:` een regel `transcript: <url>` (#624): voor een run op deze host uit zijn eigen
+sjabloon, voor een run op een node uit het sjabloon dat die node in `info` meldt (#792). Meldt de node
+er geen, dan staat er `transcript: geen link beschikbaar voor deze node`.
 Het commando van de laatste tool (Bash) en het pad van de permissie komen zo in een issue-comment, die
 publiek kan zijn: dat is een bekende blootstelling, en deze details redigeren niets.
 Stoppen gaat op
@@ -1486,12 +1488,26 @@ unit_prefix = "paia-forge-"    # prefix van de systemd-unit per run; verplicht m
 
 `transcript_url` zet een regel `transcript: <url>` in een 🤖 Teruggegeven, met `{session}` vervangen
 door de sessie van de run (#624). De link staat er alleen bij een teruggave uit een run met een
-gelezen transcript op deze host, niet op een node: een agentsview op deze host indexeert alleen het
-eigen volume. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
+gelezen transcript. Voor een run op een node geldt het sjabloon van die node: zet `[dispatch]
+transcript_url` in de `host.toml` van de node, die het als `transcript_url` meldt in `GET
+/api/node/v1/info`; een agentsview indexeert alleen het eigen volume. Zonder sjabloon krijgt een
+run op een node de regel `transcript: geen link beschikbaar voor deze node`. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
 bevat en geen witruimte heeft. Elke andere waarde stopt tick met een fout die
 `dispatch.transcript_url` noemt. Let op: een oudere
 binary kent de sleutel niet en stopt elke tick op `dispatch.transcript_url: unknown key`. Zet hem
 pas nadat de nieuwe binary er staat, en haal hem weg vóórdat je een oudere binary terugzet.
+
+`lighthouse init` biedt agentsview aan als optionele integratie (#792). Het zoekt een draaiende
+agentsview (`GET /api/ping`, standaard `http://127.0.0.1:8080`, of `--agentsview-url`) en schrijft
+dan in `host.toml` een tabel `[agentsview]` (`url`, `enabled`) en
+`[dispatch] transcript_url = "<url>/sessions/{session}"`. Bij een nee komt er `enabled = false` en
+vraagt init het nooit meer; `init --upgrade` vraagt niets en meldt hooguit één regel die de twee
+regels noemt om met de hand in `host.toml` te zetten (`[agentsview] url` en `[dispatch] transcript_url`).
+`host-check` waarschuwt op stderr als agentsview aan staat maar niet bereikbaar is, zonder de
+exitcode te wijzigen. `lighthouse pins check` meet de versie via `[pins.agentsview]` met
+`version_url` (`/api/v1/version`). Voor de sleutel `[dispatch] transcript_url` die init ook schrijft
+geldt de waarschuwing hierboven over een oudere binary (#624); de tabel `[agentsview]` zelf is
+onschadelijk voor een oudere binary.
 
 `fault_alert_after` is de duur (zoals `max_runtime`) die een storingsrem dicht moet staan voordat er een
 melding komt. Geldig is een positieve duur. Ook hier geldt: een oudere binary kent de sleutel niet en
