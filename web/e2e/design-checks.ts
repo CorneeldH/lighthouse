@@ -38,6 +38,7 @@ interface Helpers {
 declare global {
   interface Window {
     __lhDesign?: Helpers
+    __lhTab?: { seen: Set<Element>; names: Set<string> }
   }
 }
 
@@ -102,6 +103,7 @@ export async function detectOverflow(page: Page, rule: 'UI-20' | 'UI-28' | 'UI-2
   await page.evaluate(installHelpers)
   return page.evaluate((rule) => {
     const TOLERANCE = 1
+    const NONE = 'none'
     const style = (el: Element) => getComputedStyle(el)
     // The nearest ancestor that clips or scrolls on an axis; null is the viewport.
     const clipper = (el: Element, axis: 'overflowX' | 'overflowY'): Element | null => {
@@ -125,7 +127,7 @@ export async function detectOverflow(page: Page, rule: 'UI-20' | 'UI-28' | 'UI-2
     const clamped = (el: Element, stop: Element | null): boolean => {
       for (let a: Element | null = el; a && a !== stop?.parentElement; a = a.parentElement) {
         const s = style(a)
-        if (s.textOverflow === 'ellipsis' || s.getPropertyValue('-webkit-line-clamp') !== 'none') return true
+        if (s.textOverflow === 'ellipsis' || s.getPropertyValue('-webkit-line-clamp') !== NONE) return true
       }
       return false
     }
@@ -270,86 +272,69 @@ const MAX_TAB_STEPS = 200
 const FOCUSABLE =
   'a[href],button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),[role=button],[role=tab],[tabindex]:not([tabindex="-1"])'
 
-interface TabStop {
-  index: number
-  selector: string
-  visible: boolean
-  indicator: boolean
-  covered: boolean
-}
-
 // UI-25 (WCAG 2.1.1, 2.1.2) and UI-26 (2.4.7, 2.4.11): Tab through the page; every stop must be
-// visible, show a focus indicator and not lie under something else; the round must end; and every
-// visible control must be a stop.
+// visible, show a focus indicator (an outline, or a box-shadow that differs from the unfocused
+// one) and not lie under something else; the round must end; and every visible control must be a
+// stop. Stops are remembered in page scope, by element and by describe text, so a re-render that
+// replaces a node neither ends the round early nor makes a reached control look unreached.
 export async function keyboardFindings(page: Page): Promise<Finding[]> {
   await page.evaluate(installHelpers)
-  // Start at the top: nothing focused, the next Tab enters the page.
   await page.evaluate(() => {
     ;(document.activeElement as HTMLElement | null)?.blur()
     window.scrollTo(0, 0)
-    // Index the stops by a data attribute, so a visited element is recognised on return.
-    document.querySelectorAll('[data-lh-tab]').forEach((e) => e.removeAttribute('data-lh-tab'))
+    window.__lhTab = { seen: new Set(), names: new Set() }
+    // A transition would keep the unfocused box-shadow equal to the focused one for a moment.
+    const style = document.createElement('style')
+    style.id = 'lh-tab-style'
+    style.textContent = '* { transition: none !important }'
+    document.head.append(style)
   })
   const out: Finding[] = []
-  const visited = new Set<number>()
   let ended = false
   for (let step = 0; step < MAX_TAB_STEPS && !ended; step++) {
     await page.keyboard.press('Tab')
-    const stop: TabStop | null = await page.evaluate((visitedIds) => {
-      const el = document.activeElement
-      if (!el || el === document.body || el === document.documentElement) return null
-      let id = Number(el.getAttribute('data-lh-tab') ?? NaN)
-      if (Number.isNaN(id)) {
-        id = document.querySelectorAll('[data-lh-tab]').length + 1
-        el.setAttribute('data-lh-tab', String(id))
-      }
-      if (visitedIds.includes(id)) return { index: -id, selector: '', visible: true, indicator: true, covered: false }
-      const s = getComputedStyle(el)
+    const stop = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null
+      const tab = window.__lhTab!
+      if (!el || el === document.body || tab.seen.has(el)) return { done: true, name: '', problems: [] as string[] }
+      const name = window.__lhDesign!.describe(el)
+      tab.seen.add(el)
+      tab.names.add(name)
       const r = el.getBoundingClientRect()
-      const indicator = (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== 'none'
-      const visible = el.checkVisibility({ visibilityProperty: true }) && r.width > 0 && r.height > 0
-      // The element must be the topmost thing at its own centre (or contain it).
+      const s = getComputedStyle(el)
+      const focusedShadow = s.boxShadow
+      const outline = s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0
+      el.blur()
+      const restShadow = getComputedStyle(el).boxShadow
+      el.focus({ preventScroll: true })
+      if (!el.checkVisibility({ visibilityProperty: true }) || r.width * r.height === 0) {
+        return { done: false, name, problems: ['focused element is not visible'] }
+      }
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-      const covered = visible && !(top && (top === el || el.contains(top)))
-      return { index: id, selector: window.__lhDesign!.describe(el), visible, indicator, covered }
-    }, [...visited])
-    if (!stop) {
-      ended = true
-      break
-    }
-    if (stop.index < 0) {
-      ended = true
-      break
-    }
-    visited.add(stop.index)
-    if (!stop.visible) {
-      out.push({ rule: 'UI-26', selector: stop.selector, message: 'focused element is not visible' })
-      continue
-    }
-    if (!stop.indicator) out.push({ rule: 'UI-26', selector: stop.selector, message: 'focused element has no focus indicator (outline or box-shadow)' })
-    if (stop.covered) out.push({ rule: 'UI-26', selector: stop.selector, message: 'focused element is covered by another element' })
+      const checks: [boolean, string][] = [
+        [!outline && focusedShadow === restShadow, 'focused element has no focus indicator (outline or box-shadow change)'],
+        [!el.contains(top), 'focused element is covered by another element'],
+      ]
+      return { done: false, name, problems: checks.filter(([bad]) => bad).map(([, why]) => why) }
+    })
+    ended = stop.done
+    for (const message of stop.problems) out.push({ rule: 'UI-26', selector: stop.name, message })
   }
   if (!ended) {
     out.push({ rule: 'UI-25', selector: 'page', message: `keyboard trap: Tab did not leave or loop the page within ${MAX_TAB_STEPS} steps (2.1.2)` })
   }
   // Every visible control must have been a stop (only meaningful when the round ended).
-  const unreached = await page.evaluate(
-    ({ focusable }) => {
-      const out: string[] = []
-      for (const el of document.querySelectorAll(focusable)) {
-        if (el.closest('[inert], [aria-hidden=true]') || el.matches('[aria-disabled=true], :disabled')) continue
-        if (!el.checkVisibility({ visibilityProperty: true })) continue
-        const r = el.getBoundingClientRect()
-        if (r.width === 0 || r.height === 0) continue
-        if (el.hasAttribute('data-lh-tab')) continue
-        out.push(window.__lhDesign!.describe(el))
-      }
-      return out
-    },
-    { focusable: FOCUSABLE },
-  )
+  const unreached = await page.evaluate((focusable) => {
+    const tab = window.__lhTab!
+    document.getElementById('lh-tab-style')?.remove()
+    delete window.__lhTab
+    return [...document.querySelectorAll(focusable)]
+      .filter((el) => !el.closest('[inert], [aria-hidden=true]') && !el.matches('[aria-disabled=true], :disabled'))
+      .filter((el) => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0)
+      .filter((el) => !tab.seen.has(el) && !tab.names.has(window.__lhDesign!.describe(el)))
+      .map((el) => window.__lhDesign!.describe(el))
+  }, FOCUSABLE)
   if (ended) for (const selector of unreached) out.push({ rule: 'UI-25', selector, message: 'not reachable by Tab (2.1.1)' })
-  await page.evaluate(() => document.querySelectorAll('[data-lh-tab]').forEach((e) => e.removeAttribute('data-lh-tab')))
   return out
 }
 
