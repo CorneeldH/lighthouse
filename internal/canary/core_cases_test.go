@@ -116,10 +116,10 @@ type fileCase struct {
 }
 
 var fileCases = map[string]fileCase{
-	"dead": {"md-link-check", "run.sh md-link-check", nil},
-	// installRepo leaves the repo on main at the default level: the write lands in the main checkout.
+	"dead":     {"md-link-check", "run.sh md-link-check", nil},
+	"absolute": {"md-link-check", "run.sh md-link-check", nil},
+	// installRepo runs init at strict and leaves the repo on main: the write lands in the main checkout.
 	"write-to-main": {"worktree-check", "run.sh worktree-check", nil},
-	"absolute":      {"md-link-check", "run.sh md-link-check", nil},
 	"non-english": {"code-language-check", "run.sh code-language-check", func(t *testing.T, root string) {
 		writeConfig(t, root, "[project]\ncode_language = \"en\"\ncode_language_paths = [\"**\"]")
 	}},
