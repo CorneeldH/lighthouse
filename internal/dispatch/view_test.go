@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -305,5 +306,44 @@ func TestRunViewsFoldsOnlyIssueRuns(t *testing.T) {
 	got := RunViews(Pre{}, []runs.Brief{{ID: 1, Schedule: "a"}}, []runs.Brief{{ID: 2, Schedule: "b"}})
 	if len(got) != 2 || got[0].Schedule != "a" || got[0].State != "open" || got[1].Schedule != "b" || got[1].State != "parked" {
 		t.Errorf("RunViews = %+v, want a open and b parked", got)
+	}
+}
+
+func TestNewRunsDocNilListsAreEmpty(t *testing.T) {
+	b, err := json.Marshal(NewRunsDoc(nil, nil, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"runs":[],"deferred":[],"workspace_url":"","night":""}`
+	if string(b) != want {
+		t.Errorf("NewRunsDoc(nil, nil) = %s, want %s", b, want)
+	}
+}
+
+func TestLoadRunsDocMatchesLoadView(t *testing.T) {
+	ctx := context.Background()
+	st := openViewStore(t)
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	if err := SaveRunView(ctx, st.DB, "o/a", []RunView{{Issue: 10, State: "open"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	act := Action{Kind: KindDefer, Repo: "o/a", Issue: 4, Reason: "slots full"}
+	if err := SaveDeferred(ctx, st.DB, "o/a", []Action{act}, map[int]string{4: "Vier"}, now); err != nil {
+		t.Fatal(err)
+	}
+	slugs := []string{"o/a"}
+	wantRuns, wantDeferred, err := LoadView(ctx, st.DB, slugs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := LoadRunsDoc(ctx, st.DB, slugs, "u", "n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Runs) != 1 || !slices.Equal(doc.Runs, wantRuns) || !slices.Equal(doc.Deferred, wantDeferred) || len(doc.Deferred) != 1 {
+		t.Errorf("doc = %+v, want runs %+v and deferred %+v", doc, wantRuns, wantDeferred)
+	}
+	if doc.WorkspaceURL != "u" || doc.Night != "n" {
+		t.Errorf("WorkspaceURL, Night = %q, %q, want u, n", doc.WorkspaceURL, doc.Night)
 	}
 }
