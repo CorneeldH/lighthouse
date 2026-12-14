@@ -73,7 +73,7 @@ func TestBuildPromptByteIdentical(t *testing.T) {
 }
 
 func TestBuildPromptContextNeedsPlaceholder(t *testing.T) {
-	spec := readFile(t, skillsDir, "review-spec", "reviewer-prompt.md")
+	spec := []byte("x\n---BEGIN PROMPT---\nSpec: {{SPEC_PATH}}\n---END PROMPT---\n")
 	_, err := BuildPrompt(spec, docsDir+"doc.md", "/repo", "1", "none", []string{docsDir + "spec.md"})
 	if err == nil || err.Error() != "--context given, but the template has no {{CONTEXT_PATHS}}" {
 		t.Fatalf("err = %v", err)

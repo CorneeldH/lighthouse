@@ -49,7 +49,7 @@ func TestPublicNames(t *testing.T) {
 	if !reflect.DeepEqual(artefactMarkers, []string{"<!-- lighthouse:", "<!-- paia:"}) {
 		t.Errorf("artefactMarkers = %q", artefactMarkers)
 	}
-	want := []Kind{"handoff", "started", "question", "resumed", "done", "returned", "rebased", "parked", "repair", "investigated"}
+	want := []Kind{"handoff", "started", "question", "resumed", "done", "returned", "rebased", "parked", "repair", "investigated", "handled"}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Errorf("kinds = %v, want %v", kinds, want)
 	}
@@ -107,7 +107,7 @@ func TestEveryVariantGivesTheCanonicalKind(t *testing.T) {
 	}{
 		{"Handoff", "Handoff", KindHandoff}, {"Gestart", "Started", KindStarted}, {"Vraag", "Question", KindQuestion},
 		{"Hervat", "Resumed", KindResumed}, {"Klaar", "Done", KindDone}, {"Teruggegeven", "Returned", KindReturned},
-		{"Herbaseerd", "Rebased", KindRebased},
+		{"Herbaseerd", "Rebased", KindRebased}, {"Afgehandeld", "Handled", KindHandled},
 	} {
 		for _, title := range []string{c.nl, c.en} {
 			if got := mustHeader(t, "🤖 "+title+"\nx: y").Kind; got != c.kind {

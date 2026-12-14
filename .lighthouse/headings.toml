@@ -53,6 +53,10 @@ en = "Repair"
 nl = "Onderzocht"
 en = "Investigated"
 
+[kind_handled]
+nl = "Afgehandeld"
+en = "Handled"
+
 # Texts the dispatcher posts
 [reason_needs_brainstorm]
 nl = "heeft brainstorm nodig"
