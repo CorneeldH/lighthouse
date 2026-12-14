@@ -204,16 +204,13 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   by login in the output, also when a whole chain had no trusted version. The review records of
   `internal/review` keep a copy of the work file in the record directory, so a review can be
   replayed after the file is gone.
-- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`): the gate fields
-  `review_types` and `security` come from `SensitivePaths` against `review.security_paths`, the
-  outcome is the state field `beveiliging`. The Evidence rows of a body run through the allowlist
-  of `internal/evidence`, and `internal/prbody` checks the body form that pr-create-gate reads.
-  Every PR that refs an issue carries a `Docs` row with `lighthouse architecture affected`: it
-  derives the touched areas from the diff and exits 1 while an area has no doc change in it
-  (`--except <area>` with a reason in the AC cell is the only way out). `review-spec` and
-  `review-plan` run one Codex round through `internal/review`, after `direction refs <file>` and
-  with the direction documents as `--context`; the reviewer judges fit. Its records are placed by
-  `internal/datadir`.
+- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`; `SensitivePaths`
+  against `review.security_paths` sets `review_types` and `security`), the Evidence rows of a body
+  run through the allowlist of `internal/evidence`, and `internal/prbody` checks the body form that
+  pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with `lighthouse
+  architecture affected`: it derives the touched areas from the diff and exits 1 while an area has
+  no doc change in it (`--except <area>` with a reason in the AC cell is the only way out).
+  `review-spec`/`review-plan` run one Codex round (`internal/review`) after `direction refs <file>`.
 - **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
   the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
