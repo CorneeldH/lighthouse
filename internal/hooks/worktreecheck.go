@@ -191,7 +191,9 @@ func worktreeVerdict(ctx context.Context, co checkout, dir, abs, protected strin
 		"     "+worktreeAddHint()+"\n"+
 		"  2. Exception: read-only work, or an explicit 'on main' from the user. Then,\n"+
 		"     deliberately and once:\n"+
-		"     touch '"+top+"/.claude/allow-main'   # and remove it afterwards\n")
+		"     touch '"+top+"/.claude/allow-main'   # and remove it afterwards\n"+
+		"\n"+
+		"Next: move this write into a worktree on its own branch, then run the call again.\n")
 }
 
 // worktreeIgnored reports whether git ignores abs. Exit 1 is "not ignored"; any other failure
