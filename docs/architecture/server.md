@@ -96,7 +96,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Design system.** The look of the SPA has one source of values and one rulebook. The tokens
   live in [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles
   `act`, `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral container pair, which aliases surface tokens;
-  there is no other palette); the rules UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md),
+  there is no other palette); the rules UI-01 to UI-30 are in [`web/DESIGN.md`](../../web/DESIGN.md),
   with one pattern per task under [`web/design/patterns/`](../../web/design/patterns/). The skill
   `ui-standard` loads before work under `web/src` and points to both. A component picks a state
   colour through a role: [`roleClass`](../../web/src/components/role.ts) is the one place that maps
@@ -106,7 +106,13 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   it, no baseline of known violations is left); and the Playwright checks in
   [`web/e2e/design.e2e.ts`](../../web/e2e/design.e2e.ts) that measure the rendered page per tab,
   theme and viewport (axe contrast, font, target size, clipped text) at 1280, 1366, 1440 and
-  1920 px, and must pass without exceptions. All tabs share one content width `W`
+  1920 px, and must pass without exceptions. The accessibility gate (WCAG 2.2 AA, UI-23 to UI-30)
+  rides on the same checks: `eslint-plugin-jsx-a11y` in the lint run (UI-24); in `design.e2e.ts`
+  axe with the five WCAG tags, a keyboard round, a 320 px reflow check and a text-spacing CSS check
+  per tab and theme (axe and the keyboard round also at 320 px), proven by a fault-injection
+  self-test; and a vitest check that the live regions announce
+  ([`web/src/components/liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27).
+  Criteria 1.3.1, 2.5.7 and 3.2.6 stay review-only (UI-30). All tabs share one content width `W`
   (`max-w-[1280px]` on `<main>`); [`web/e2e/width.e2e.ts`](../../web/e2e/width.e2e.ts) checks that
   header and main are equally wide on every tab at 1280, 1440 and 1920 px and that Status does not
   scroll sideways. Playwright runs chromium with `--hide-scrollbars`, so a shift caused by a classic
