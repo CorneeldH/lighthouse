@@ -38,6 +38,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// The refresh indicator is covered in Header.test.tsx, the tick age in ControllerSection.test.tsx.
 // [UI-27] A list that is polled changes live, so its count is announced; the running time of a
 // run ticks every minute and must stay outside any live region.
 // Fails when: Panel drops role="status" from the count, a block stops passing liveCount, or the
@@ -64,8 +65,10 @@ describe('[UI-27] live regions announce, minute tickers do not', () => {
     for (const name of regions) {
       const region = screen.getByRole('region', { name })
       await waitFor(() => expect(within(region).queryByText('Loading…')).toBeNull())
-      const count = within(region).getByText('1')
-      expect(count.closest(LIVE), name).not.toBeNull()
+      const status = within(region).getByRole('status')
+      // The element itself carries the role and reads title plus count, so blocks are told apart.
+      expect(status.getAttribute('role'), name).toBe('status')
+      expect(status.textContent, name).toBe(`${name}: 1 item`)
     }
     const duration = within(screen.getByRole('region', { name: 'Running runs' })).getByTitle(/^running since/)
     expect(duration.closest(LIVE)).toBeNull()

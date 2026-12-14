@@ -10,8 +10,8 @@ interface PanelProps {
   title: string
   icon: LucideIcon
   count?: number
-  // The count changes with the polled list: announce it politely (UI-27). Never wrap a region that ticks by age.
-  liveCount?: boolean
+  // Announce title and count as a status (UI-27).
+  announceCount?: boolean
   error: unknown
   loading: boolean
   // Formats the error; defaults to the forge wording.
@@ -24,7 +24,7 @@ export function Panel({
   title,
   icon: Icon,
   count,
-  liveCount = false,
+  announceCount = false,
   error,
   loading,
   errorText = forgeErrorText,
@@ -40,7 +40,8 @@ export function Panel({
           </span>
           <CardTitle>{title}</CardTitle>
           {count !== undefined && (
-            <span role={liveCount ? 'status' : undefined} className={`rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-medium`} title={`${count} ${count === 1 ? 'item' : 'items'}`}>
+            <span role={announceCount ? 'status' : undefined} className={`rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-medium`} title={`${count} ${count === 1 ? 'item' : 'items'}`}>
+              {announceCount && <span className="sr-only">{title}: </span>}
               {count}
               <span className="sr-only"> {count === 1 ? 'item' : 'items'}</span>
             </span>
