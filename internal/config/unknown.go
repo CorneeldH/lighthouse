@@ -17,8 +17,8 @@ var BinaryVersion = version.String
 // ownedTables are the top-level tables of lighthouse.toml that another reader owns. unknownKeys
 // skips them. Only controller.triage, schedule and experiment are read strictly by their owner;
 // the rest of controller, pins and vuln_scan are not checked at all yet (follow-up). They are kept
-// apart from schema on purpose: schema
-// feeds SchemaDump and the pack fixtures, and checkSchema cannot hold arrays of tables.
+// apart from schema on purpose: schema feeds SchemaDump and the pack fixtures, and checkSchema
+// cannot hold arrays of tables.
 //
 //	controller, experiment, schedule: internal/repoconfig (rawFile)
 //	pins:                             internal/pins/config.go
