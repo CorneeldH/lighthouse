@@ -114,6 +114,50 @@ func BuildAll(ctx context.Context, repos []RepoSource) (Overview, error) {
 	return all, nil
 }
 
+// QuestionsBody is the JSON body of the open questions; an empty list is [], never null.
+type QuestionsBody struct {
+	Questions []Question `json:"questions"`
+}
+
+// ReturnedBody is the JSON body of the returned issues; an empty list is [], never null.
+type ReturnedBody struct {
+	Returned []Returned `json:"returned"`
+}
+
+// QuestionsOf takes the questions of o, with a nil list replaced by an empty one.
+func QuestionsOf(o Overview) QuestionsBody {
+	if o.Questions == nil {
+		return QuestionsBody{Questions: []Question{}}
+	}
+	return QuestionsBody{Questions: o.Questions}
+}
+
+// ReturnedOf takes the returned issues of o, with a nil list replaced by an empty one.
+func ReturnedOf(o Overview) ReturnedBody {
+	if o.Returned == nil {
+		return ReturnedBody{Returned: []Returned{}}
+	}
+	return ReturnedBody{Returned: o.Returned}
+}
+
+// ReadQuestions is BuildAll reduced to the questions; it returns BuildAll's errors unchanged.
+func ReadQuestions(ctx context.Context, repos []RepoSource) (QuestionsBody, error) {
+	o, err := BuildAll(ctx, repos)
+	if err != nil {
+		return QuestionsBody{}, err
+	}
+	return QuestionsOf(o), nil
+}
+
+// ReadReturned is BuildAll reduced to the returned issues; it returns BuildAll's errors unchanged.
+func ReadReturned(ctx context.Context, repos []RepoSource) (ReturnedBody, error) {
+	o, err := BuildAll(ctx, repos)
+	if err != nil {
+		return ReturnedBody{}, err
+	}
+	return ReturnedOf(o), nil
+}
+
 // readBoard reads the board of r once, if r has one, and returns the statuses of its issues
 // and, with Controller set, the issues in Status Controller (in) and on To do (back). A failing
 // read fails only with Controller set; otherwise the repo just has no statuses.
