@@ -56,6 +56,13 @@ describe('TrajectoryList', () => {
     expect(issues()).toEqual(['2', '3', '1'])
   })
 
+  it('scrolls the table in a named box the keyboard can focus', async () => {
+    mount(<TrajectoryList filter={{}} />, () => json({ trajectories: rows }))
+    const box = await screen.findByRole('region', { name: 'Trajectories table' })
+    expect(box.tabIndex).toBe(0)
+    expect(within(box).getByRole('table')).toBeTruthy()
+  })
+
   it('shows the cost with two decimals', async () => {
     mount(<TrajectoryList filter={{}} />, () => json({ trajectories: [row({ cost: 33.72249430000001, cost_kind: 'estimate' })] }))
     expect(await screen.findByText('33.72 (estimate)')).toBeTruthy()

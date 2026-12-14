@@ -59,11 +59,16 @@ export default defineConfig([
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     plugins: { 'jsx-a11y': jsxA11y },
-    rules: Object.fromEntries(
-      Object.entries(jsxA11y.flatConfigs.recommended.rules).map(([name, setting]) => [
-        name,
-        Array.isArray(setting) ? ['error', ...setting.slice(1)] : 'error',
-      ]),
-    ),
+    rules: {
+      ...Object.fromEntries(
+        Object.entries(jsxA11y.flatConfigs.recommended.rules).map(([name, setting]) => [
+          name,
+          Array.isArray(setting) ? ['error', ...setting.slice(1)] : 'error',
+        ]),
+      ),
+      // A named scroll region (role=region) takes tabIndex 0 so the keyboard can scroll it
+      // (WCAG 2.1.1, axe scrollable-region-focusable); the rest of the recommended setting stays.
+      'jsx-a11y/no-noninteractive-tabindex': ['error', { tags: [], roles: ['tabpanel', 'region'], allowExpressionValues: true }],
+    },
   },
 ])

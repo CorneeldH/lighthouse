@@ -504,7 +504,7 @@ describe('Summary', () => {
     const links = within(nav).getAllByRole('link')
     expect(links.map((l) => l.getAttribute('href'))).toEqual(expected.map((e) => e[2]))
     for (const [label, count, href] of expected) {
-      const link = within(nav).getByRole('link', { name: new RegExp(`${label}$`) })
+      const link = await within(nav).findByRole('link', { name: new RegExp(`^${count} ?${label}$`) })
       expect(link.getAttribute('href')).toBe(href)
       expect(link.getAttribute('target')).toBeNull()
       await waitFor(() => expect(link.textContent).toBe(`${count}${label}`))
@@ -520,7 +520,7 @@ describe('Summary', () => {
     renderWithClient(<Summary />)
     const nav = screen.getByRole('navigation', { name: 'Summary' })
     const clean = within(nav).getByRole('link', { name: /To clean up$/ })
-    await waitFor(() => expect(within(nav).getByRole('link', { name: /Questions$/ }).textContent).toBe('1Questions'))
+    await waitFor(() => expect(within(nav).getByRole('link', { name: /^1 ?Questions$/ }).textContent).toBe('1Questions'))
     await waitFor(() => expect(clean.querySelector('[aria-hidden=true]')?.textContent).toBe('–'))
     expect(within(nav).getByRole('link', { name: /^unavailable ?To clean up$/ })).toBe(clean)
   })
