@@ -2,6 +2,7 @@ package initcmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -78,6 +79,8 @@ func run(t *testing.T, dir string, in string, mod func(*Options)) result {
 		Err:         &errOut,
 		HostTOML:    hostTOMLFor(t),
 		TailscaleIP: func() (string, error) { return "", errors.New("no tailscale in tests") },
+		// No test touches the network or a local agentsview.
+		ProbeAgentsView: func(context.Context, string) (bool, error) { return false, nil },
 	}
 	if mod != nil {
 		mod(&o)
