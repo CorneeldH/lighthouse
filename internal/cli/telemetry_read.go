@@ -133,7 +133,7 @@ func runTelemetryRead(cmd *cobra.Command, env telemetryReadEnv, db string, read 
 	if db == "" {
 		p, err := env.DBPath()
 		if err != nil {
-			return &exitError{code: 1, err: err}
+			return &exitError{code: 1, err: fmt.Errorf("%w: run `lighthouse telemetry collect` first", err)}
 		}
 		db = p
 	}
@@ -152,5 +152,6 @@ func runTelemetryRead(cmd *cobra.Command, env telemetryReadEnv, db string, read 
 	}
 	enc := json.NewEncoder(cmd.OutOrStdout())
 	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false) // the bytes of the endpoint, which does not escape either
 	return enc.Encode(v)
 }

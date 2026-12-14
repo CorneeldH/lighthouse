@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -298,5 +299,31 @@ func assertCommandMatchesEndpoint(t *testing.T, filled bool, args []string, endp
 	got, want := decodeAny(t, "command", []byte(out)), r.endpointJSON(endpoint)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("command and endpoint differ\ncommand:  %s\nendpoint: %v", out, want)
+	}
+}
+
+func TestTelemetryReadDoesNotEscapeHTML(t *testing.T) {
+	r := newTGRig(t)
+	r.seed([2]any{"o/a<b&c", 1})
+	code, out, errOut := r.run("trajectories")
+	if code != 0 || !strings.Contains(out, `"o/a<b&c"`) || strings.Contains(out, `\u003c`) {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+func TestTelemetryReadDBPathErrorNamesNextStep(t *testing.T) {
+	var out, errOut bytes.Buffer
+	root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+	tel := &cobra.Command{Use: "telemetry"}
+	tel.AddCommand(newTelemetryReadCommands(telemetryReadEnv{
+		DBPath: func() (string, error) { return "", errors.New("no state dir") },
+		Now:    time.Now,
+	})...)
+	root.AddCommand(tel)
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs([]string{"telemetry", "components"})
+	if code := execute(root, &errOut); code != 1 || !strings.Contains(errOut.String(), "lighthouse telemetry collect") {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
 }
