@@ -136,3 +136,41 @@ func TestLoadPins_missingFileIsError(t *testing.T) {
 		t.Error("want an error for a missing file")
 	}
 }
+
+func TestLoadPinsVersionURL(t *testing.T) {
+	p := writeToml(t, `
+[pins.agentsview]
+kind = "tool"
+repo = "kenn-io/agentsview"
+version = "0.51.0"
+version_url = "http://127.0.0.1:8080/api/v1/version"
+`)
+	got, err := LoadPins(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Err != nil || got[0].VersionURL != "http://127.0.0.1:8080/api/v1/version" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestLoadPinsVersionURLAndCommandConflict(t *testing.T) {
+	for name, extra := range map[string]string{
+		"command": `command = "agentsview"`,
+		"args":    `version_args = ["version"]`,
+		"scheme":  ``,
+	} {
+		url := "http://127.0.0.1:8080/v"
+		if name == "scheme" {
+			url = "ftp://127.0.0.1/v"
+		}
+		p := writeToml(t, "[pins.x]\nkind = \"tool\"\nrepo = \"o/x\"\nversion = \"1.0.0\"\nversion_url = \""+url+"\"\n"+extra+"\n")
+		got, err := LoadPins(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].Err == nil {
+			t.Errorf("%s: want Err, got %+v", name, got)
+		}
+	}
+}

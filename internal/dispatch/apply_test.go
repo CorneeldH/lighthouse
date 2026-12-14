@@ -1069,6 +1069,12 @@ func TestApplyReturnTranslates(t *testing.T) {
 			"🤖 Returned\nreason: needs a brainstorm\nsession: " + oldSession + "\n\n<sub>session " + oldSession + "</sub>",
 		},
 		{
+			"nl without transcript template",
+			Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_needs_brainstorm", SessionID: oldSession, TranscriptNone: true, Language: "nl"},
+			"🤖 Teruggegeven\nreason: " + protocol.Heading("reason_needs_brainstorm", "nl") + "\nsession: " + oldSession +
+				"\ntranscript: geen link beschikbaar voor deze node\n\n<sub>session " + oldSession + "</sub>",
+		},
+		{
 			"nl with detail and transcript",
 			Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_no_handoff", SessionID: oldSession,
 				Detail: Detail{LastText: "a ``` b <sub>x"}, RunReturn: true, TranscriptURL: "http://av.test/sessions/" + oldSession, Language: "nl"},
@@ -2980,7 +2986,7 @@ func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
 	}{{"PR rood", KindStart}, {"start mislukt", KindFinishReturn}} {
 		h := newHarness(t)
 		p := h.poster(applyRepo)
-		p.bodies = []string{protocol.RenderReturned(c.reason, "", "", "", "nl")}
+		p.bodies = []string{protocol.RenderReturned(c.reason, "", "", "", "nl", false)}
 		in := h.tickInput(t)
 		if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{c.own}) {
 			t.Fatalf("%s: own Returned: Decide = %+v, want one %s", c.reason, got, c.own)
@@ -3001,7 +3007,7 @@ func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
 func TestDecideFinishReturnAddsNoHumanLabelToBlockedIssue(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
-	p.bodies = []string{protocol.RenderReturned(protocol.Heading("reason_interactive", "nl"), "", "", "", "nl")}
+	p.bodies = []string{protocol.RenderReturned(protocol.Heading("reason_interactive", "nl"), "", "", "", "nl", false)}
 	p.labels = []string{"blocked_issue"}
 	got, err := h.tick(t)
 	if err != nil || !reflect.DeepEqual(kinds(got), []Kind{KindFinishReturn}) {
@@ -3040,7 +3046,7 @@ func TestApplyToDoOnlySetsStatus(t *testing.T) {
 func TestDecideNeedsLabelOwnReturnedNoLoop(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
-	p.bodies = []string{protocol.RenderReturned("PR rood", "", "", "", "nl")}
+	p.bodies = []string{protocol.RenderReturned("PR rood", "", "", "", "nl", false)}
 	p.labels = []string{"needs_action"}
 	for i, want := range [][]Kind{{KindToDo}, {}, {}} {
 		got, err := h.tick(t)

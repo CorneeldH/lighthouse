@@ -580,6 +580,10 @@ func checkServeURL(key, raw string) error {
 	return fmt.Errorf("%s: %q must use https (or http to loopback)", key, raw)
 }
 
+// CheckTranscriptURL is checkTranscriptURL for a template that comes from outside host.toml,
+// such as the one a node reports in info.
+func CheckTranscriptURL(v string) error { return checkTranscriptURL(v) }
+
 // checkTranscriptURL accepts "" (off), or an http(s) template with {session} and no whitespace:
 // the link lands as one line in a public comment.
 func checkTranscriptURL(v string) error {
@@ -688,4 +692,87 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		t.ProposalsRepo = *p
 	}
 	return t, nil
+}
+
+// AgentsView is the [agentsview] table of host.toml: the optional agentsview integration.
+type AgentsView struct {
+	// URL is the base URL of the agentsview server; "" when none is set.
+	URL string
+	// Enabled is true when the integration is on: a url is set and enabled is not false.
+	Enabled bool
+	// Decided is true as soon as the table is in the file, yes or no.
+	Decided bool
+}
+
+// rawAgentsView is the [agentsview] table as decoded; nil fields are keys not in the file.
+type rawAgentsView struct {
+	URL     *string `toml:"url"`
+	Enabled *bool   `toml:"enabled"`
+}
+
+// LoadAgentsView reads the [agentsview] table of the host.toml at path. It is a table of its
+// own, not a field of Dispatch, so a malformed [agentsview] never stops a tick. A missing file,
+// an empty path or a missing table gives the zero value (Decided false). enabled defaults to
+// true once a url is set; enabled = true without a url, a url that is not http(s), has
+// whitespace or has {session}, and an unknown key under agentsview are errors naming the key.
+func LoadAgentsView(path string) (AgentsView, error) {
+	raw, err := decodeAgentsView(path)
+	if err != nil || raw == nil {
+		return AgentsView{}, err
+	}
+	return buildAgentsView(*raw)
+}
+
+// decodeAgentsView returns the [agentsview] table, or nil when path, file or table is absent.
+func decodeAgentsView(path string) (*rawAgentsView, error) {
+	if path == "" {
+		return nil, nil
+	}
+	var raw struct {
+		AgentsView *rawAgentsView `toml:"agentsview"`
+	}
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, key := range md.Undecoded() {
+		if key[0] == "agentsview" {
+			return nil, fmt.Errorf("%s: unknown key in %s", key, path)
+		}
+	}
+	return raw.AgentsView, nil
+}
+
+func buildAgentsView(raw rawAgentsView) (AgentsView, error) {
+	a := AgentsView{Decided: true}
+	if raw.URL != nil {
+		if err := checkAgentsViewURL(*raw.URL); err != nil {
+			return AgentsView{}, err
+		}
+		a.URL = *raw.URL
+	}
+	a.Enabled = a.URL != ""
+	if raw.Enabled != nil {
+		a.Enabled = *raw.Enabled
+		if a.Enabled && a.URL == "" {
+			return AgentsView{}, errors.New("agentsview.url: enabled = true needs a url")
+		}
+	}
+	return a, nil
+}
+
+func checkAgentsViewURL(v string) error {
+	const key = "agentsview.url"
+	switch {
+	case !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://"):
+		return fmt.Errorf("%s: %q does not start with http:// or https://", key, v)
+	case strings.IndexFunc(v, unicode.IsSpace) >= 0:
+		return fmt.Errorf("%s: %q contains whitespace", key, v)
+	case strings.Contains(v, "{session}"):
+		return fmt.Errorf("%s: %q must not contain {session}", key, v)
+	}
+	return nil
 }

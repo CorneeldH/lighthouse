@@ -117,7 +117,7 @@ func runIssue(ctx context.Context, env tickEnv, target, dbPath string, errOut io
 	in.Markers = slices.DeleteFunc(slices.Clone(in.Markers), func(m park.Marker) bool {
 		return lastIssueOfSession(in.History, m.SessionID) != issue
 	})
-	actions, pusher := runActions(dispatch.Decide(decideInput(env, cfg, []dispatch.RepoInput{in}, &facts.Brake)), issue)
+	actions, pusher := runActions(dispatch.Decide(decideInput(ctx, env, cfg, []dispatch.RepoInput{in}, &facts.Brake, errOut)), issue)
 	res, err := applyActions(ctx, env, st.DB, cfg, facts.MarkerNode, map[string]forge.Forge{repo.Slug: rf.Forge},
 		map[string]repoconfig.Repo{repo.Slug: repo}, actions, errOut)
 	if err != nil {
