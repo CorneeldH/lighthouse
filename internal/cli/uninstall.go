@@ -18,7 +18,8 @@ func newUninstallCommand() *cobra.Command {
 			"A unit you changed locally makes the whole run refuse, and nothing is removed, unless\n" +
 			"--force is given.\n\n" +
 			"What init created is undone: files it created and sections it added. Project files\n" +
-			"that were seeded (labels file, direction documents), .lighthouse/run, labels on the\n" +
+			"that were seeded (labels file, direction documents) stay, as does a glossary the project\n" +
+			"filled in; a glossary still as init wrote it goes. .lighthouse/run, labels on the\n" +
 			"forge, host.toml and the binary stay; the closing report names them on stderr.\n" +
 			"An install from before this version has no record of what init created: lighthouse.toml\n" +
 			"and the rest stay for you to remove.",

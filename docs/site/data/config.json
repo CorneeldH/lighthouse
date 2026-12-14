@@ -532,6 +532,21 @@
               ]
             },
             {
+              "key": "paths.glossary",
+              "level": "advanced",
+              "required": "no",
+              "about": "The file with the project's glossary, one place for the domain terms. `lighthouse init` seeds it when missing.",
+              "example": "docs/glossary.md",
+              "readers": [
+                "internal/repoconfig/repoconfig.go",
+                "internal/projectconfig/projectconfig.go",
+                "internal/initcmd/initcmd.go",
+                "internal/initcmd/uninstall.go",
+                "internal/initcmd/glossary.go",
+                "pack/core/instructions/AGENTS.md"
+              ]
+            },
+            {
               "key": "paths.architecture",
               "level": "advanced",
               "required": "no",
