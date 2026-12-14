@@ -294,7 +294,7 @@ slash-commando's.
   die de handoff schreef (trigger `repair`, sleutel `repair:<comment-id>`, bij de claim `answer`) met
   een prompt die de stap, de reden en de URL van de Herstel noemt. De volgorde van `next` is
   `retry, investigate, finishReturn, finishInvestigated, usageResume, parkMarkerGone, pushedByHand,
-  answer, repair, closeCheck, dependabotStart, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
+  answer, repairResume, closeCheck, dependabotStart, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
   twee rondes: de derde aaneengesloten Herstel geeft het issue terug met een Teruggegeven
   (`reason_pusher_red_ceiling`). De telling begint opnieuw bij een groene doorgang (een push of een
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
@@ -1160,8 +1160,8 @@ poging krijgt zo een eigen sleutel.
 **De start.** De tick-regel `dependabotStart` staat in `next` vóór `newIssue`. Hij start `/lighthouse-fix-pr <PR>`
 op de head-branch van de Dependabot-PR (`dependabot/…`), met de sleutel `fix-pr:<PR>:<sha>` uit de marker
 en reden `reason_pr_red`, eenmalig: alleen voor een issue zonder protocolcomment, zonder open run en
-met een nog niet verbruikte sleutel. Elke latere rode toestand is van de bestaande regels voor een
-rode PR (regel 13). `newIssue` laat zo'n issue met rust, ook als de sleutel verbruikt is; zonder
+met een nog niet verbruikte sleutel. Elke latere rode toestand is bedoeld voor de bestaande regels voor een
+rode PR (regel 13); dat is het ontwerp, niet getest. `newIssue` laat zo'n issue met rust, ook als de sleutel verbruikt is; zonder
 leesbare marker valt het issue door naar een gewone `/lighthouse-start-issue`-run.
 
 **Aanname over vertrouwen.** De tick leest de marker (pr, sha, ref) uit de body van een issue met het
@@ -1181,14 +1181,16 @@ afhankelijkheid die weg moet), dan pusht de agent niets, zet zijn bevindingen al
 issue en op de PR, en eindigt met een 🤖 Vraag. De grens wordt niet hard gemeten: er is geen
 controle op het aantal bestanden of regels van de push, alleen deze opdracht.
 
-**`[dependabot skip]` en wat Dependabot daarna doet.** Een commit met `[dependabot skip]` in het bericht
-laat Dependabot de branch niet meer rebasen of herschrijven; de body verbiedt het daarom. Pusht de
-agent zonder die tekst, dan blijft Dependabot de branch bijhouden: bij een nieuwe versie of een
-rebase herschrijft hij de branch en vervalt een niet-gemerge fix. Een bewerkte PR van een groep
-(`groups`) kan op een nieuwe update opnieuw worden opgebouwd. Drie punten zijn bewust open gelaten:
-de agent zet zijn voortgang in 🤖-comments op het issue, de grens is niet hard gemeten, en het gedrag
-van een bewerkte groep-PR volgt uit de check *Gedrag van Dependabot nagelopen* in #865 na de eerste
-rondes.
+**`[dependabot skip]` en wat Dependabot daarna doet.** Commits van de reparatie dragen geen
+`[dependabot skip]`: met die tag force-pusht Dependabot over de fix heen, en de body verbiedt de tag
+daarom. Zonder tag stopt Dependabot met rebasen; daarna is de PR van ons en lost fix-pr een conflict op
+met een merge van de standaardbranch. Voor een groep geldt: een bewerkte PR rebaset Dependabot niet
+meer, dus een gerepareerde groep-PR die open staat krijgt vermoedelijk geen nieuwe updates. Of de
+backend van GitHub zo'n PR bij een nieuwe update toch sluit en vervangt, is niet na te gaan (die is niet
+open source); een vervanger is een gewone kandidaat voor het volgende slot. Drie punten zijn bewust
+besloten: de agent zet zijn voortgang in 🤖-comments op het issue, de grens is niet hard gemeten, en het
+gedrag van een bewerkte groep-PR volgt uit de check *Gedrag van Dependabot nagelopen* in #865 na de
+eerste rondes.
 
 **Wat de pusher doet.** Een push naar `dependabot/*` is voor de workflow-pusher een gewone branch: de
 branchregel (`^[A-Za-z0-9._/-]+$`) laat hem toe; er is geen beperking. De start van fix-pr op een
