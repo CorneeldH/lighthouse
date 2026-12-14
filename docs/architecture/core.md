@@ -229,6 +229,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - Every blocking rule of a core hook has a canary case and every canary case has its rule,
   `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and
   `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
+- Every blocking message ends in a `Next:` paragraph, `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` and
+  `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext`. Outside it: `COULD NOT CHECK`, the `usage-gate`, the
+  `memory-gate` deny (exit 0) and the shell hooks of the packs; `docs/levels.md` has the problem each gate prevents.
 - A canary never skips, `internal/canary/lists_test.go:TestCanaryNeverSkips`.
 - A commit on `main` is blocked, also from a linked worktree,
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
@@ -262,13 +265,10 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR
   or the session's own cwd gives none, `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
 - close-issue's after-merge check (B7) hands off to `start-issue` without a question only when every open criterion is code or docs, and once per PR, `internal/packcontract/closeissue_test.go:TestCloseIssueB7CodeOrDocsNeedsNoQuestion`.
-- The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses`
-  and `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
-- An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude,
-  `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
-- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs
-  the previous binary meanwhile, `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and
-  `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
+- The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses` and `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
+- An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude, `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
+- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs the previous binary meanwhile,
+  `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
 - A binary of another version than the manifest still checks and notes it once per session, not
   COULD NOT CHECK, `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
 
