@@ -8,7 +8,6 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
@@ -162,10 +161,9 @@ func newRoborevRecord() *cobra.Command {
 		Short: "Write the state file: a skip with its reason, or done with one decision per finding",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return roborevRun(cmd, args, func(cmd *cobra.Command, root string, _ []string) (string, error) {
-				flags := cmd.Flags()
 				o := roborev.RecordOptions{Out: out, Raw: raw}
-				o.Skip, o.Sha = changedFlag(flags, "skip", &skip), changedFlag(flags, "done", &done)
-				o.Range, o.Security = changedFlag(flags, "range", &rng), changedFlag(flags, "security", &security)
+				o.Skip, o.Sha = changedFlag(cmd, "skip", &skip), changedFlag(cmd, "done", &done)
+				o.Range, o.Security = changedFlag(cmd, "range", &rng), changedFlag(cmd, "security", &security)
 				if (o.Skip == nil) == (o.Sha == nil) {
 					return "", &roborev.ValueError{Msg: "record needs --skip <reason> or --done <sha> --decisions <file>"}
 				}
@@ -195,8 +193,8 @@ func newRoborevRecord() *cobra.Command {
 }
 
 // changedFlag is v when the flag was given on the command line, else nil.
-func changedFlag(flags *pflag.FlagSet, name string, v *string) *string {
-	if flags.Changed(name) {
+func changedFlag(cmd *cobra.Command, name string, v *string) *string {
+	if cmd.Flags().Changed(name) {
 		return v
 	}
 	return nil
