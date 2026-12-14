@@ -61,10 +61,11 @@ type collectSummary struct {
 func newTelemetryCommand(env collectEnv) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "telemetry",
-		Short: "Collect telemetry into lighthouse.db",
+		Short: "Collect telemetry into lighthouse.db and read its reports",
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newTelemetryCollectCommand(env))
+	cmd.AddCommand(newTelemetryReadCommands(defaultTelemetryReadEnv())...)
 	return cmd
 }
 
