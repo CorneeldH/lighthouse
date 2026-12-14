@@ -63,7 +63,7 @@ func TestRedCauseEnvironmentConclusion(t *testing.T) {
 	f := &readForge{
 		checks:   []forge.Check{{Name: "test", Bucket: "fail", Job: 1}},
 		refCheck: &forge.Check{Name: "test", Bucket: "fail"},
-		files:    []string{"docs/alpha.md"},
+		files:    []string{"notes/alpha.md"},
 		logs: map[int64]string{1: "FAIL\t" + redCauseModule + "/internal/beta\t0.010s\n" +
 			"dial tcp: lookup proxy.golang.org: no such host"},
 	}
