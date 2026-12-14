@@ -149,7 +149,7 @@ func (g *Gate) noVerifyResult(command string) (res Result, blocked bool) {
 	}
 	var b strings.Builder
 	b.WriteString(noVerifyBlock)
-	return block(reasonNoVerify, &b), true
+	return block(reasonNoVerify, &b, "drop --no-verify and run the commit again."), true
 }
 
 // commitRoots are the repo roots of the commits, unique and in order. A target that is no

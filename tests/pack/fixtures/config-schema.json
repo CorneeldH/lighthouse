@@ -221,6 +221,10 @@
    "str"
   ],
   [
+   "review.security_paths",
+   "list[str]"
+  ],
+  [
    "report.enabled",
    "bool"
   ],
@@ -299,6 +303,14 @@
   "usage_guard.resume": false,
   "usage_guard.controller": false,
   "review.roborev": "off",
+  "review.security_paths": [
+   ".claude/hooks/**",
+   ".github/workflows/**",
+   "**/*auth*",
+   "**/*token*",
+   "**/*secret*",
+   "**/*credential*"
+  ],
   "report.enabled": false,
   "report.sink": "stdout",
   "agent_audit.ignore": [],

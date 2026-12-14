@@ -79,6 +79,8 @@ uses (`lighthouse.toml`, `host.toml`).
   defaults of the config readers stay the old docs folders, and a `paths.*` the repo already sets
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
+- **Headings.** `pack/core/headings.toml` carries the heading of each protocol kind in both languages,
+  among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` and `host.toml`;
@@ -109,6 +111,10 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Invariants
 
+- `review.security_paths` is a known `lighthouse.toml` key (a list of globs, with a default that
+  covers hooks, workflows and auth, token, secret and credential files); a config without it still
+  resolves to that default, `tests/pack/fixtures/config/defaults/expect.json` and
+  `internal/config/parity_test.go:TestParityWithConfigPy`.
 - A second `--upgrade` right after the first changes nothing,
   `internal/initcmd/initcmd_test.go:TestUpgradeRightAfterInitIsEmpty` and
   `internal/initcmd/dependabot_test.go:TestSecondUpgradeNoChanges`.

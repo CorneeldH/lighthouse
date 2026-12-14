@@ -15,12 +15,13 @@ import (
 // the cobra tree that gives the same data (principle H: every action has a CLI
 // command).
 var parityCommands = map[string]string{
-	"get-brake-faults":       "brake faults",
-	"get-scheduled-failures": "scheduled failures",
-	"post-brake-seen":        "brake seen",
-	"post-scheduled-seen":    "scheduled seen",
-	"get-usage":              "usage report",
-
+	"get-brake-faults":           "brake faults",
+	"get-scheduled-failures":     "scheduled failures",
+	"post-brake-seen":            "brake seen",
+	"post-scheduled-seen":        "scheduled seen",
+	"get-usage":                  "usage report",
+	"get-runs":                   "runs",
+	"get-cleanup":                "cleanup",
 	"get-telemetry-components":   "telemetry components",
 	"get-telemetry-coverage":     "telemetry coverage",
 	"get-telemetry-timeline":     "telemetry timeline",
@@ -40,8 +41,6 @@ var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
 
-	"get-runs":             {Reason: "no CLI command yet", Issue: "#766"},
-	"get-cleanup":          {Reason: "no CLI command yet", Issue: "#766"},
 	"get-questions":        {Reason: "no CLI command yet", Issue: "#767"},
 	"get-returned":         {Reason: "no CLI command yet", Issue: "#767"},
 	"get-priorities":       {Reason: "no CLI command yet", Issue: "#768"},
