@@ -64,6 +64,10 @@ func execute(root *cobra.Command, errOut io.Writer) int {
 	return code
 }
 
+// inspectUI is the source of the embedded UI's status for the root; tests replace it so they do
+// not depend on a ui-build.json in a local build.
+var inspectUI = web.Inspect
+
 // NewRoot builds the root command with its subcommands.
 func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root := &cobra.Command{
@@ -138,6 +142,6 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newVulnScanCommand())
 	root.AddCommand(newMemoryCommand())
 	root.AddCommand(newHistoryCommand(defaultHistoryEnv()))
-	root.AddCommand(newVersionCommand(web.Inspect))
+	root.AddCommand(newVersionCommand(inspectUI))
 	return root
 }
