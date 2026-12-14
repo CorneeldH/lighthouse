@@ -107,6 +107,8 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   trigger never restarts it.
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards
   waiting issues to the tick.
+- **Transcript link.** A node reports its `[dispatch] transcript_url` in `GET /api/node/v1/info`
+  (none: no link for that run); `internal/agentsview` probes the optional agentsview behind it.
 - **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs,
   parse token usage, and measure the recovery after merge per PR; `internal/experiment` decides
   whether a trajectory takes part in an explore/exploit experiment, and `internal/review/compare`
