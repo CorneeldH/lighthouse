@@ -3,9 +3,11 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -47,6 +49,58 @@ func Relocate(command, worktree string) (string, error) {
 		}
 	}
 	return "", &OutsideWorktreeError{Path: arg, Worktree: worktree}
+}
+
+// FindInWorktree lists the files in worktree whose path ends in a tail of missingPath: the
+// candidates for a path a session asked for and did not find. It walks worktree (never .git or
+// node_modules, only regular files) and keeps the files that share the longest tail of at least
+// two components, sorted. Relocate cannot give this: it joins every tail to the root and so finds
+// one file per length. nil is no hit, no worktree, or a missingPath already inside worktree.
+func FindInWorktree(missingPath, worktree string) []string {
+	if worktree == "" {
+		return nil
+	}
+	p, root := filepath.Clean(missingPath), filepath.Clean(worktree)
+	if strings.HasPrefix(p, root+string(filepath.Separator)) {
+		return nil
+	}
+	want := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	var hits []string
+	best := 1 // a tail of one component is no hit
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // an unreadable entry is skipped, the rest still counts
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		n := commonTail(strings.Split(strings.TrimPrefix(path, root+string(filepath.Separator)), string(filepath.Separator)), want)
+		switch {
+		case n < 2 || n < best:
+		case n > best:
+			best, hits = n, []string{path}
+		default:
+			hits = append(hits, path)
+		}
+		return nil
+	})
+	sort.Strings(hits)
+	return hits
+}
+
+// commonTail is the number of trailing components a and b share.
+func commonTail(a, b []string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[len(a)-1-n] == b[len(b)-1-n] {
+		n++
+	}
+	return n
 }
 
 // OutsideWorktreeError is a handoff path that Relocate cannot bring into the worktree: no tail of

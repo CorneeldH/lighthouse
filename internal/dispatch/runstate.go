@@ -51,6 +51,11 @@ type Permission struct {
 	// the session. A note from before these fields has neither: its path counts as existing.
 	Missing  bool   `json:"missing,omitempty"`
 	Worktree string `json:"worktree,omitempty"`
+	// Candidates are the files in the run's worktree that FindInWorktree gives for Path: measured
+	// by the controller (gather), never written by the hook. Empty is "no hit" on self, and also
+	// "not measured" for a run on a node (its worktree is on the node): Decide must not read an
+	// empty list as "the file does not exist".
+	Candidates []string `json:"candidates,omitempty"`
 }
 
 // Duration is a time.Duration that reads and writes as text ("1h").

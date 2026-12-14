@@ -992,10 +992,25 @@ func (m *runProbe) postFailed(ctx context.Context, r runs.OpenRun) (*dispatch.Po
 // reads the state directory. Every kenn-forge adapter is a PermissionReader, also on self, where
 // it is not measurable: hence the node first. A serve that does not answer is an error: the run
 // is not measurable this tick.
+//
+// A note of a missing path on self also gets Candidates (#942): the files in the run's worktree
+// that share a tail of the path, searched in the host path the workplace looks up. That path is
+// used, not the note's Worktree, which is the session's view of it and may differ (a devcontainer
+// mount); when they are equal nothing changes. A run on a node is not measured: its worktree is
+// on the node, so Candidates stays empty and means "not measured", never "no hit".
 func (m *runProbe) permission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
 	pr, ok := m.w.(workplace.PermissionReader)
 	if r.Node == "" || !ok {
-		return dispatch.ReadPermission(m.stateDir, r.SessionID)
+		p, err := dispatch.ReadPermission(m.stateDir, r.SessionID)
+		if err != nil || p == nil || !p.Missing || p.Worktree == "" || r.Node != "" {
+			return p, err
+		}
+		// A workspace the workplace no longer knows (or cannot look up) is not measured: the note
+		// still counts, without Candidates.
+		if ws, err := m.w.Lookup(ctx, r.WorkspaceID); err == nil {
+			p.Candidates = dispatch.FindInWorktree(p.Path, ws.Path)
+		}
+		return p, nil
 	}
 	data, err := pr.Permission(ctx, r.SessionID)
 	if err != nil || data == nil {
