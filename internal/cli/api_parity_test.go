@@ -22,6 +22,8 @@ var parityCommands = map[string]string{
 	"get-usage":              "usage report",
 	"get-questions":          "questions",
 	"get-returned":           "returned",
+	"get-runs":               "runs",
+	"get-cleanup":            "cleanup",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception
@@ -36,8 +38,6 @@ var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
 
-	"get-runs":                   {Reason: "no CLI command yet", Issue: "#766"},
-	"get-cleanup":                {Reason: "no CLI command yet", Issue: "#766"},
 	"get-priorities":             {Reason: "no CLI command yet", Issue: "#768"},
 	"post-milestone-ranks":       {Reason: "no CLI command yet", Issue: "#768"},
 	"get-telemetry-components":   {Reason: "no CLI command yet", Issue: "#769"},
