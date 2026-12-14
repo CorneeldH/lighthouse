@@ -111,29 +111,32 @@ export function TimelineView({ filter }: { filter: TelemetryFilter }): JSX.Eleme
             <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-data-2" />
             Line: questions per week (max {Math.round(qMax * 100) / 100}).
           </p>
-          <table className="sr-only">
-            <caption>Telemetry per week</caption>
-            <thead>
-              <tr>
-                <th scope="col">Week</th>
-                <th scope="col">Cost</th>
-                <th scope="col">Questions</th>
-                <th scope="col">Closed</th>
-                <th scope="col">Recovered</th>
-              </tr>
-            </thead>
-            <tbody>
-              {weeks.map((w) => (
-                <tr key={w.start}>
-                  <th scope="row">{w.start}</th>
-                  <td>{w.cost === null ? cell(null) : money(w.cost)}</td>
-                  <td>{cell(w.questions)}</td>
-                  <td>{cell(w.closed)}</td>
-                  <td>{cell(w.recovered)}</td>
+          {/* An sr-only table still grows to its content; the clipping box keeps it from widening the page at 320 px. */}
+          <div className="relative overflow-hidden">
+            <table className="sr-only">
+              <caption>Telemetry per week</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Week</th>
+                  <th scope="col">Cost</th>
+                  <th scope="col">Questions</th>
+                  <th scope="col">Closed</th>
+                  <th scope="col">Recovered</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {weeks.map((w) => (
+                  <tr key={w.start}>
+                    <th scope="row">{w.start}</th>
+                    <td>{w.cost === null ? cell(null) : money(w.cost)}</td>
+                    <td>{cell(w.questions)}</td>
+                    <td>{cell(w.closed)}</td>
+                    <td>{cell(w.recovered)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <table aria-label="Closed and recovered per week" className="text-sm">
             <caption className="text-left text-xs text-muted-foreground">Trajectories closed per week and how many of them needed recovery</caption>
             <thead>

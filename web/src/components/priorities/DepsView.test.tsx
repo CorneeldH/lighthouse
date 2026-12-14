@@ -276,6 +276,41 @@ describe('DepsView', () => {
     expect(fireEvent.click(a)).toBe(true)
   })
 
+  // Fails when: the document listener stops unpinning on a background click or Escape, or a node
+  // click reaches it (no stopPropagation) and drops the pin it just set.
+  describe('the touch pin', () => {
+    const pin = () => {
+      const a = node(`${A}#2`)
+      fireEvent.pointerDown(a, { pointerType: 'touch' })
+      fireEvent.click(a)
+      return a
+    }
+    const pinned = () => node(`${A}#3`).getAttribute('data-dimmed') === 'true'
+
+    it('drops on a click on the graph background', () => {
+      view(CHAIN, [A])
+      pin()
+      expect(pinned()).toBe(true)
+      fireEvent.click(screen.getByTestId('graph-scroll'))
+      expect(pinned()).toBe(false)
+    })
+
+    it('drops on Escape', () => {
+      view(CHAIN, [A])
+      pin()
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(pinned()).toBe(false)
+    })
+
+    it('stays on a node click', () => {
+      view(CHAIN, [A])
+      const a = pin()
+      fireEvent.pointerDown(a, { pointerType: 'touch' })
+      fireEvent.click(a)
+      expect(pinned()).toBe(true)
+    })
+  })
+
   it('lists the blocked_external issues without a relation under the graph, with their count', () => {
     view([repo(A, [...(CHAIN[0].issues ?? []), iss(6, [], BLOCKED_EXT), iss(8, [], BLOCKED_EXT)])], [A])
     expect(screen.getByText('Blocked external (2)')).toBeTruthy()

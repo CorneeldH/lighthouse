@@ -94,7 +94,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral
-  container pair, which aliases surface tokens; no other palette); the rules UI-01 to UI-22 are in
+  container pair, which aliases surface tokens; no other palette); the rules UI-01 to UI-30 are in
   [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
   [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work
   under `web/src`. A component picks a state colour through a role:
@@ -104,7 +104,13 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   [`web/e2e/design.e2e.ts`](../../web/e2e/design.e2e.ts) (axe contrast, font, target size, clipped
   text per tab, theme and viewport at 1280, 1366, 1440 and 1920 px, no exceptions) and
   [`web/e2e/width.e2e.ts`](../../web/e2e/width.e2e.ts) (all tabs share one content width, `max-w-[1280px]`
-  on `<main>`; Status does not scroll sideways). Playwright runs chromium with `--hide-scrollbars`,
+  on `<main>`; Status does not scroll sideways). The accessibility gate (WCAG 2.2 AA, UI-23 to UI-30) rides on the same checks:
+  `eslint-plugin-jsx-a11y` in the lint run (UI-24); in `design.e2e.ts` axe with the five WCAG tags, a
+  keyboard round, a 320 px reflow check and a text-spacing CSS check per tab and theme (axe and the
+  keyboard round also at 320 px), proven by a fault-injection self-test; and a vitest check that the
+  live regions announce
+  ([`web/src/components/liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27).
+  1.3.1 beyond what axe sees, 2.5.7 and 3.2.6 stay review-only (UI-30). Playwright runs chromium with `--hide-scrollbars`,
   so a shift from a classic scrollbar is not seen. UI work is shown in screenshots of both themes,
   `docs/images/ui-*-light.png` and `-dark.png`, made with `web/e2e/screenshot.mjs --theme` at 1440
   (`--width` sets the viewport). They come from the e2e seed, which holds a run in every state and, in

@@ -1,4 +1,4 @@
-import { type JSX, type MouseEvent, useMemo, useRef, useState } from 'react'
+import { type JSX, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { type NodeKey, depsInView } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
@@ -28,6 +28,21 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
   const [hover, setHover] = useState<NodeKey | null>(null)
   const [pinned, setPinned] = useState<NodeKey | null>(null)
   const pointer = useRef('mouse')
+  const scroll = useRef<HTMLDivElement>(null)
+
+  // A click on the graph background or Escape drops the touch pin. A node click stops
+  // propagation, so it never reaches this listener.
+  useEffect(() => {
+    const unpin = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : scroll.current?.contains(e.target as Node)) setPinned(null)
+    }
+    document.addEventListener('click', unpin)
+    document.addEventListener('keydown', unpin)
+    return () => {
+      document.removeEventListener('click', unpin)
+      document.removeEventListener('keydown', unpin)
+    }
+  }, [])
 
   const model = useMemo(() => {
     const all = [...graph.nodes.values()]
@@ -73,7 +88,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
       {model.nodes.length === 0 ? (
         <EmptyState what="No open dependencies between these issues." next="Mark an issue as blocked by another on the forge and the link appears here." />
       ) : (
-        <div data-testid="graph-scroll" className="overflow-x-auto pb-2" onClick={() => setPinned(null)}>
+        <div ref={scroll} data-testid="graph-scroll" className="overflow-x-auto pb-2">
           <div className="relative" style={{ width: model.laid.width, height: model.laid.height + 4 }}>
             {depths.map((d) => (
               <div

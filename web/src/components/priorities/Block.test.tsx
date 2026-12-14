@@ -42,8 +42,9 @@ describe('Block shapes', () => {
 
   it('draws needs_session with a 1.5px dashed foreground outline, kept next to a solid border', () => {
     render(<Block state="needs_session" color="#2f5bd8" title="t" borderColor="rgb(18, 52, 86)" />)
-    expect(block().style.outline).toBe('1.5px dashed var(--foreground)')
-    expect(block().style.outlineOffset).toBe('-1.5px')
+    expect(block().className).toContain('outline-[1.5px] outline-dashed outline-foreground outline-offset-[-1.5px]')
+    // The focus ring replaces the dashed line on focus (UI-26).
+    expect(block().className).toContain('focus-visible:outline-solid focus-visible:outline-focus-ring')
     expect(block().style.border).toBe('1.5px solid rgb(18, 52, 86)')
   })
 
@@ -83,7 +84,7 @@ describe('Block shapes', () => {
 
   it('keeps the dashed outline of needs_session under the cross', () => {
     render(<Block state="needs_session" blocked color="#2f5bd8" title="t" />)
-    expect(block().style.outline).toBe('1.5px dashed var(--foreground)')
+    expect(block().className).toContain('outline-dashed')
     expect(block().querySelector('svg')).not.toBeNull()
   })
 })

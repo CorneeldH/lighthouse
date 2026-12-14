@@ -19,17 +19,18 @@ interface BlockProps {
   className?: string
 }
 
+// The dashed line of needs_session is an outline, so a solid borderColor (outside blockers) cannot
+// replace it. It is a class, not an inline style, so the focus ring replaces it on focus (UI-26).
+const DASHED_OUTLINE =
+  'outline-[1.5px] outline-dashed outline-foreground outline-offset-[-1.5px] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-focus-ring focus-visible:outline-offset-2'
+
 const STRIPES = { className: 'stripe', style: (c: string): CSSProperties => ({ ['--ms-color' as string]: c }) }
 
 const SHAPE: Record<BlockState, { className: string; style: (color: string) => CSSProperties }> = {
   done: { className: '', style: (c) => ({ background: c }) },
   active: STRIPES,
   ready: { className: 'bg-surface-container-high', style: () => ({}) },
-  // The dashed line is an outline, so a solid borderColor (outside blockers) cannot replace it.
-  needs_session: {
-    className: 'bg-surface',
-    style: () => ({ outline: '1.5px dashed var(--foreground)', outlineOffset: '-1.5px' }),
-  },
+  needs_session: { className: `bg-surface ${DASHED_OUTLINE}`, style: () => ({}) },
   needs_action: {
     className: STRIPES.className,
     style: (c) => ({ ...STRIPES.style(c), boxShadow: 'inset 0 0 0 2px var(--foreground)' }),
