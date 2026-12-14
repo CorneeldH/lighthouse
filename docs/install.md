@@ -661,6 +661,22 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   `(setup_id, at, field)`, behalve onder `assignment: variant:<kind>_review=opus`: daar is de
   Opus-only ronde de indeling en geen uitval van Codex, dus geen wissel. Een record zonder run schrijft niets; een pas zonder records of zonder
   `[controller]` laat de bestaande waarden staan.
+- **Lezen met de CLI.** `lighthouse telemetry components|coverage|timeline|trajectories [id]` print
+  dezelfde JSON als het endpoint met dezelfde naam (zie de API-tabel), uit dezelfde functies in
+  `internal/telemetry/report`. Ze lezen `lighthouse.db` live, alleen-lezen en zonder te migreren,
+  bij elke aanroep opnieuw: er hoeft geen `lighthouse serve` te draaien en de uitvoer is dus vers.
+  - `components` `[--route] [--size] [--pr-size] [--area] [--model] [--harness] [--repo]`: de
+    vergelijkingsblokken per component.
+  - `coverage [--repo owner/name]`: elk gat in de meting met zijn aantal of reden.
+  - `timeline [--repo owner/name]`: kosten, vragen en afgesloten en herstelde trajecten per week.
+  - `trajectories [id]` met dezelfde filtervlaggen als `components` plus `--component`: zonder `id`
+    de lijst, met `id` het detail van dat ene traject.
+  - Elk commando kent `--db <pad>` (standaard de `lighthouse.db` van de statusmap). Voorbeeld:
+    `lighthouse telemetry trajectories --route standard --area server | jq '.[0]'`.
+  - Exit 0 is geprint; 1 een databasefout, ook een database die ontbreekt (de melding verwijst naar
+    `lighthouse telemetry collect`), of een `id` zonder traject; 2 een verkeerd gebruik (een
+    argument bij `components`, `coverage` of `timeline`, een `id` die geen getal is, meer dan één
+    `id`, een onbekende vlag).
 - **Vragen en antwoorden.** Van een afgesloten sessie (`ended_at` gezet) die aan een traject hangt,
   schrijft de collector per `AskUserQuestion` een `question`-gebeurtenis en, zodra het antwoord er
   is, een `answer`-gebeurtenis in `trajectory_events`, met alleen soort, `ref`
