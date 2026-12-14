@@ -29,7 +29,6 @@ import (
 	"github.com/pmezard/go-difflib/difflib"
 
 	"github.com/CorneeldH/lighthouse/internal/agentsmd"
-	"github.com/CorneeldH/lighthouse/internal/agentsview"
 	"github.com/CorneeldH/lighthouse/internal/automemory"
 	"github.com/CorneeldH/lighthouse/internal/created"
 	"github.com/CorneeldH/lighthouse/internal/deps"
@@ -88,7 +87,7 @@ type Options struct {
 	CountWords          func([]byte) (int, error)                                 // nil means wordcount.Count
 	HostTOML            string                                                    // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
 	AgentsViewURL       string                                                    // --agentsview-url; "" means http://127.0.0.1:8080
-	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)       // nil means agentsview.Probe
+	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)       // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
 	Hostname            func() (string, error)                                    // nil means os.Hostname
 	TailscaleIP         func() (string, error)                                    // nil runs `tailscale ip -4`
 	In                  io.Reader
@@ -137,9 +136,6 @@ func Run(o Options) int {
 	}
 	if o.AgentsViewURL == "" {
 		o.AgentsViewURL = defaultAgentsViewURL
-	}
-	if o.ProbeAgentsView == nil {
-		o.ProbeAgentsView = agentsview.Probe
 	}
 	if o.Hostname == nil {
 		o.Hostname = os.Hostname

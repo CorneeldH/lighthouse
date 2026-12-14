@@ -35,7 +35,11 @@ func offerAgentsview(o Options, in *bufio.Reader) error {
 		return nil
 	}
 	_, _ = fmt.Fprint(o.Out, unified(content, mergeAgentsView(content, o.AgentsViewURL), hostLabel(o.HostTOML), hostLabel(o.HostTOML)))
-	target := classifyAnswer(agentsViewAnswer(o, in), o.AgentsViewURL)
+	target, known := classifyAnswer(agentsViewAnswer(o, in), o.AgentsViewURL)
+	if !known {
+		_, _ = fmt.Fprintln(o.Err, "note: antwoord niet herkend; er is niets gewijzigd")
+		return nil
+	}
 	if target != "" && target != o.AgentsViewURL && !reachable(o, target) {
 		unreachableNote(o)
 		return nil
@@ -90,19 +94,26 @@ func askAgentsView(w io.Writer, in *bufio.Reader, url string) string {
 	return strings.TrimSpace(line)
 }
 
-// classifyAnswer returns the URL to link, or "" for no: empty, n, nee and anything unusable.
-func classifyAnswer(answer, def string) string {
+// classifyAnswer returns the URL to link ("" for no: empty, n, nee) and whether the answer was
+// understood at all; an unusable answer changes nothing.
+func classifyAnswer(answer, def string) (target string, known bool) {
 	switch strings.ToLower(answer) {
 	case "y", "yes":
-		return def
+		return def, true
+	case "", "n", "nee":
+		return "", true
 	}
-	if !strings.HasPrefix(answer, "http://") && !strings.HasPrefix(answer, "https://") {
-		return ""
+	if !usableURL(answer) {
+		return "", false
 	}
-	if strings.IndexFunc(answer, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\\' || r == '{' }) >= 0 {
-		return ""
+	return strings.TrimRight(answer, "/"), true
+}
+
+func usableURL(s string) bool {
+	if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+		return false
 	}
-	return strings.TrimRight(answer, "/")
+	return strings.IndexFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\\' || r == '{' }) < 0
 }
 
 // mergeAgentsView adds the [agentsview] table (url "" means enabled = false) and, with a url, the
@@ -147,16 +158,30 @@ func dispatchSpot(content []byte) (at int, has bool) {
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "["):
-			inDispatch = trimmed == "[dispatch]"
+			inDispatch = withoutComment(trimmed) == "[dispatch]"
 			if inDispatch && at < 0 {
 				at = pos + len(line)
 			}
-		case inDispatch && strings.HasPrefix(trimmed, "transcript_url"):
+		case inDispatch && keyName(trimmed) == "transcript_url":
 			has = true
 		}
 		pos += len(line)
 	}
 	return at, has
+}
+
+func withoutComment(s string) string {
+	before, _, _ := strings.Cut(s, "#")
+	return strings.TrimSpace(before)
+}
+
+// keyName is the key of a `key = value` line, "" for anything else.
+func keyName(line string) string {
+	key, _, found := strings.Cut(line, "=")
+	if !found {
+		return ""
+	}
+	return strings.TrimSpace(key)
 }
 
 // replaceFile writes content through a temporary file in the same directory and renames it over

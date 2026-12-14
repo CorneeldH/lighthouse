@@ -174,10 +174,10 @@ func TestOfferAgentsViewAnswerURL(t *testing.T) {
 	if r.file(t) != hostBase || !strings.Contains(r.err.String(), agentsview.InstallLink) {
 		t.Errorf("unreachable answer: file %q err %q", r.file(t), r.err.String())
 	}
-	for _, a := range []string{"\n", "nee\n", "n\n", "http://h with space\n"} {
+	for _, a := range []string{"\n", "nee\n", "n\n"} {
 		r = newAV(t, hostBase, "http://127.0.0.1:8080")
 		r.offer(t, a, nil)
-		if !strings.HasSuffix(r.file(t), "[agentsview]\nenabled = false\n") && a != "http://h with space\n" {
+		if !strings.HasSuffix(r.file(t), "[agentsview]\nenabled = false\n") {
 			t.Errorf("answer %q:\n%s", a, r.file(t))
 		}
 	}
@@ -195,4 +195,34 @@ func TestOfferAgentsViewYesFlagAndMissingFile(t *testing.T) {
 		t.Errorf("a missing host.toml must stay silent and untouched")
 	}
 	r.offer(t, "y\n", func(o *Options) { o.HostTOML = "" })
+	if len(r.probed) != 0 || r.out.Len() != 0 {
+		t.Errorf("an empty HostTOML must stay silent: probed %v, out %q", r.probed, r.out.String())
+	}
+}
+
+func TestOfferAgentsViewUnusableAnswerChangesNothing(t *testing.T) {
+	for _, a := range []string{"http://h with space\n", "maybe\n", "ftp://x\n"} {
+		r := newAV(t, hostBase, "http://127.0.0.1:8080")
+		r.offer(t, a, nil)
+		if r.file(t) != hostBase || !strings.Contains(r.err.String(), "niet herkend") || strings.Count(r.err.String(), "\n") != 1 {
+			t.Errorf("answer %q: file %q err %q", a, r.file(t), r.err.String())
+		}
+	}
+}
+
+func TestOfferAgentsViewDispatchHeaderWithComment(t *testing.T) {
+	r := newAV(t, "[dispatch] # slots\nslots = 2\n", "http://127.0.0.1:8080")
+	r.offer(t, "y\n", nil)
+	got := r.file(t)
+	if strings.Count(got, "[dispatch]") != 1 || !strings.HasPrefix(got, "[dispatch] # slots\ntranscript_url = ") {
+		t.Errorf("host.toml:\n%s", got)
+	}
+}
+
+func TestOfferAgentsViewSimilarKeyIsNotTranscriptURL(t *testing.T) {
+	r := newAV(t, "[dispatch]\ntranscript_url_x = \"a\"\n", "http://127.0.0.1:8080")
+	r.offer(t, "y\n", nil)
+	if !strings.HasPrefix(r.file(t), "[dispatch]\ntranscript_url = \"http://127.0.0.1:8080") {
+		t.Errorf("host.toml:\n%s", r.file(t))
+	}
 }
