@@ -59,6 +59,12 @@ func TestOverviewCLIMatchesEndpoint(t *testing.T) {
 				t.Fatalf("%s --json = %d, stderr %q", c.command, code, errOut)
 			}
 			api, cli := decodeMap(t, "API body", rec.Body.String()), decodeMap(t, "CLI output", out)
+			if c.body != "" {
+				// A filled fixture must show its item on the endpoint side: no vacuous both-empty pass.
+				if list, ok := api[c.command].([]any); !ok || len(list) != 1 {
+					t.Fatalf("endpoint %s list = %v, want exactly 1 item", c.command, api[c.command])
+				}
+			}
 			if !reflect.DeepEqual(api, cli) {
 				t.Errorf("CLI %v differs from endpoint %v", cli, api)
 			}

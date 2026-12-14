@@ -142,9 +142,12 @@ func TestQuestionsForgeErrorExit1(t *testing.T) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	}))
 	defer fake.Close()
-	_, errOut, code := runOverview(t, overviewTestEnv(t, "t"), "questions", "--repo", "o/r", "--forge-url", fake.URL)
+	out, errOut, code := runOverview(t, overviewTestEnv(t, "t"), "questions", "--repo", "o/r", "--forge-url", fake.URL)
 	if code != 1 || errOut == "" {
 		t.Errorf("questions on a failing forge = %d, %q; want 1 with a message", code, errOut)
+	}
+	if out != "" {
+		t.Errorf("questions on a failing forge wrote stdout %q; want none", out)
 	}
 }
 
