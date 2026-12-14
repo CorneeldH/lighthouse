@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
 const testWorkspaceURL = "http://127.0.0.1:8091"
@@ -127,5 +129,117 @@ func TestRunsSkipLinesGoToStderr(t *testing.T) {
 	out, errOut, code := runRuns(t, env, "runs", "--json")
 	if code != 0 || !strings.HasPrefix(out, "{") || strings.Contains(out, "skip") || !strings.Contains(errOut, "skip x") {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// seedParity fills a database with an open and a parked run of o/r, a deferred issue
+// start, a deferred scheduled start and a leftover workspace.
+func seedParity(t *testing.T, db string) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.OpenShared(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	views := []dispatch.RunView{
+		{Issue: 7, Title: "open one", State: "open", Phase: "build", Stand: "working"},
+		{Issue: 8, Title: "parked one", State: "parked", Phase: "plan"},
+	}
+	defers := []dispatch.Action{{Issue: 9, Reason: "budget"}, {Schedule: "nightly", Reason: "night"}}
+	left := workplace.Leftover{Repo: "o/r", Issue: 7, WorkspaceID: "w1", Path: "/tmp/w1", Reason: "dirty"}
+	for _, err := range []error{
+		dispatch.SaveRunView(ctx, st.DB, "o/r", views, at),
+		dispatch.SaveDeferred(ctx, st.DB, "o/r", defers, map[int]string{9: "nine"}, at),
+		workplace.RecordLeftover(ctx, st.DB, left, at),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// parityRound runs both commands with --json on db next to a serve on the same db and
+// compares each output with its endpoint body.
+func parityRound(t *testing.T, db string, seeded bool) {
+	t.Helper()
+	addr, stop := startServeCommand(t, "--db", db)
+	defer func() { _ = stop() }()
+	env := runsEnv{DBPath: func() (string, error) { return db, nil }, Host: hostMeta}
+	for _, c := range []struct{ cmd, path string }{{"runs", "/api/runs"}, {"cleanup", "/api/cleanup"}} {
+		code, body := getBody(t, addr, c.path)
+		if code != 200 {
+			t.Fatalf("%s = %d %s", c.path, code, body)
+		}
+		if seeded {
+			requireSeeded(t, c.cmd, body)
+		}
+		out, errOut, rc := runRuns(t, env, c.cmd, "--json")
+		if rc != 0 || strings.TrimSpace(out) != strings.TrimSpace(body) {
+			t.Errorf("%s: code %d, stderr %q\ncli      %s\nendpoint %s", c.cmd, rc, errOut, out, body)
+		}
+	}
+}
+
+// requireSeeded fails when body of the runs or cleanup endpoint holds nothing, so the pair is not two empty lists.
+func requireSeeded(t *testing.T, cmd, body string) {
+	t.Helper()
+	var doc struct {
+		Runs     []json.RawMessage `json:"runs"`
+		Deferred []json.RawMessage `json:"deferred"`
+		Cleanup  []json.RawMessage `json:"cleanup"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if cmd == "runs" && (len(doc.Runs) < 1 || len(doc.Deferred) < 1) || cmd == "cleanup" && len(doc.Cleanup) < 1 {
+		t.Fatalf("%s endpoint body %s is empty, the seed did not arrive", cmd, body)
+	}
+}
+
+func TestRunsAndCleanupMatchEndpoint(t *testing.T) {
+	t.Setenv("LIGHTHOUSE_HOST_TOML", hostToml(t, repoDir(t, completeRepo)))
+	t.Setenv("LIGHTHOUSE_FORGE_REPO", "")
+	db := filepath.Join(t.TempDir(), "l.db")
+	seedParity(t, db)
+	t.Run("seeded", func(t *testing.T) { parityRound(t, db, true) })
+	t.Run("empty", func(t *testing.T) { parityRound(t, filepath.Join(t.TempDir(), "e.db"), false) })
+}
+
+func TestRunsRepoDefaultsFromForgeRepoEnv(t *testing.T) {
+	noHostToml(t)
+	t.Setenv("LIGHTHOUSE_FORGE_REPO", "o/r")
+	db := filepath.Join(t.TempDir(), "l.db")
+	seedParity(t, db)
+	addr, stop := startServeCommand(t, "--db", db)
+	defer func() { _ = stop() }()
+	_, body := getBody(t, addr, "/api/runs")
+	env := runsEnv{DBPath: func() (string, error) { return db, nil }, Host: hostMeta}
+	out, _, rc := runRuns(t, env, "runs", "--json")
+	if rc != 0 || strings.TrimSpace(out) != strings.TrimSpace(body) || !strings.Contains(body, `"repo":"o/r"`) {
+		t.Fatalf("code %d\ncli      %s\nendpoint %s", rc, out, body)
+	}
+}
+
+func TestRunsHumanDeferredAndSchedule(t *testing.T) {
+	env := testRunsEnv(t)
+	env.Host = func(string, io.Writer) ([]string, string, string, error) { return []string{"o/r"}, "", "", nil }
+	path, _ := env.DBPath()
+	seedParity(t, path)
+	out, _, code := runRuns(t, env, "runs")
+	want := "o/r#7 open build open one\no/r#8 parked plan parked one\ndeferred o/r#nightly night\ndeferred o/r#9 budget\n"
+	if code != 0 || out != want {
+		t.Fatalf("code %d, stdout %q, want %q", code, out, want)
+	}
+}
+
+func TestCleanupHumanListsLeftover(t *testing.T) {
+	env := testRunsEnv(t)
+	path, _ := env.DBPath()
+	seedParity(t, path)
+	out, _, code := runRuns(t, env, "cleanup")
+	if code != 0 || out != "o/r w1 /tmp/w1: dirty\n" {
+		t.Fatalf("code %d, stdout %q", code, out)
 	}
 }
