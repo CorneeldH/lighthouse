@@ -75,10 +75,13 @@ de rang.
   op rang 1 met `lighthouse priorities set-rank --repo <owner/name> 3:none:1`.
   `lighthouse priorities` ziet dezelfde repo's als `serve` met zijn standaardwaarden (host.toml
   `[dispatch] repos`, anders `LIGHTHOUSE_FORGE_REPO` en `LIGHTHOUSE_FORGE_URL`); een
-  `serve --repo` die alleen als vlag is gezet ziet het commando niet. De termen (run, milestone)
-  staan in [de woordenlijst](woordenlijst.md).
-- **Het endpoint.** De CLI roept dezelfde Go-functie aan (`priorities.Rank`). `POST /api/priorities/milestone-ranks` met `{repo, changes: [{number, from,
-  to}]}`; de SPA berekent welke milestones een nieuwe rang krijgen, de server rekent geen
+  `serve --repo`, `serve --forge-url` of `serve --db` die alleen als vlag is gezet ziet het
+  commando niet: het leest host.toml en `LIGHTHOUSE_FORGE_*` en gebruikt het standaardpad van
+  de database. Het begrip run staat in [de woordenlijst](woordenlijst.md).
+- **Het endpoint.** De CLI roept dezelfde Go-functies aan als het endpoint (`priorities.Load`
+  voor het leescommando, `priorities.Rank` voor `set-rank`). `POST
+  /api/priorities/milestone-ranks` met `{repo, changes: [{number, from, to}]}`; de SPA berekent welke milestones een nieuwe rang
+  krijgen, de server rekent geen
   volgorde uit. Hij leest elke milestone vers van de forge en schrijft pas als elke `from`
   nog klopt, en werkt na elke schrijfactie de cache bij. Antwoorden: 200 met `{written}`; 403
   bij een ontbrekende of verkeerde `Origin`; 404 voor een onbekende repo; 409 als een rang op
