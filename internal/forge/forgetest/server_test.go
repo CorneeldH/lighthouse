@@ -289,3 +289,28 @@ func TestProjectItemsListArchived(t *testing.T) {
 		t.Fatalf("items = %v; want PVTI_a with archived_at", items)
 	}
 }
+
+func TestPullFilesAndRefCommitsServed(t *testing.T) {
+	srv := forgetest.New(t)
+	var paths, shas []string
+	for i := range 101 {
+		paths = append(paths, fmt.Sprintf("f%03d.go", i))
+		shas = append(shas, fmt.Sprintf("sha%03d", i))
+	}
+	srv.PullFiles = map[int][]string{5: paths}
+	srv.RefCommits = map[string][]string{"main": shas}
+	srv.Branches = map[string][]map[string]any{"b": {{"number": 6, "state": "OPEN", "headRefOid": "sha001",
+		"statusCheckRollup": map[string]any{"state": "FAILURE"}}}}
+	c := client(srv)
+	got, err := c.ChangeFiles(context.Background(), 5)
+	if err != nil || len(got) != 101 || got[100] != "f100.go" {
+		t.Errorf("ChangeFiles = %d paths, %v; want all 101 over two pages", len(got), err)
+	}
+	ch, err := c.RefChecks(context.Background(), "main", "ci")
+	if err != nil || ch == nil || ch.Bucket != "fail" {
+		t.Errorf("RefChecks = %+v, %v; want the fail check of sha001 behind the head without checks", ch, err)
+	}
+	if _, err := c.RefChecks(context.Background(), "nobranch", "ci"); err == nil {
+		t.Error("RefChecks on an unknown ref: want an error")
+	}
+}

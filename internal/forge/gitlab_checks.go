@@ -1,6 +1,7 @@
 package forge
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -44,34 +45,88 @@ func (g *GitLab) Checks(ctx context.Context, number int) ([]Check, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []Check{}
 	var latest pipeline
 	for _, p := range pipelines {
 		if p.ID > latest.ID {
 			latest = p
 		}
 	}
-	newest := latest.ID
-	if newest == 0 {
-		return out, nil
+	if latest.ID == 0 {
+		return []Check{}, nil
 	}
+	out, err := g.pipelineJobs(ctx, latest.ID)
+	if err != nil {
+		return nil, err
+	}
+	// A pipeline that fails before its jobs (an error in .gitlab-ci.yml) has no jobs; its own
+	// status is then the only signal. The reason lives only in GraphQL, so the link is the pointer.
+	if len(out) == 0 && latest.Status != "success" {
+		out = append(out, Check{Name: "pipeline", Bucket: glJobBucket(latest.Status, false), Link: latest.WebURL})
+	}
+	return out, nil
+}
+
+// pipelineJobs reads the jobs of pipeline id as checks, every page.
+func (g *GitLab) pipelineJobs(ctx context.Context, id int) ([]Check, error) {
 	jobs, err := getAll[struct {
 		ID           int64  `json:"id"`
 		Name         string `json:"name"`
 		Status       string `json:"status"`
 		AllowFailure bool   `json:"allow_failure"`
 		WebURL       string `json:"web_url"`
-	}](ctx, g, g.projectPath("/pipelines/"+strconv.Itoa(newest)+"/jobs"), nil)
+	}](ctx, g, g.projectPath("/pipelines/"+strconv.Itoa(id)+"/jobs"), nil)
 	if err != nil {
 		return nil, err
 	}
+	out := []Check{}
 	for _, j := range jobs {
 		out = append(out, Check{Name: j.Name, Bucket: glJobBucket(j.Status, j.AllowFailure), Link: j.WebURL, Job: j.ID})
 	}
-	// A pipeline that fails before its jobs (an error in .gitlab-ci.yml) has no jobs; its own
-	// status is then the only signal. The reason lives only in GraphQL, so the link is the pointer.
-	if len(out) == 0 && latest.Status != "success" {
-		out = append(out, Check{Name: "pipeline", Bucket: glJobBucket(latest.Status, false), Link: latest.WebURL})
+	return out, nil
+}
+
+// RefChecks reads the newest finished job named name on ref: the last 20 pipelines of ref,
+// newest first, until one has a job of that name in an end state. A pending job, or a pipeline
+// without that job, does not count; nil, nil when none has one. A failing read is an error.
+func (g *GitLab) RefChecks(ctx context.Context, ref, name string) (*Check, error) {
+	if err := g.configured(); err != nil {
+		return nil, err
+	}
+	var pipelines []struct {
+		ID int `json:"id"`
+	}
+	q := neturl.Values{"ref": {ref}, "order_by": {"id"}, "sort": {"desc"}, "per_page": {strconv.Itoa(refChecksDepth)}}
+	if _, err := g.get(ctx, g.projectPath("/pipelines"), q, &pipelines); err != nil {
+		return nil, err
+	}
+	for _, p := range pipelines {
+		jobs, err := g.pipelineJobs(ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ch := finishedCheck(jobs, name); ch != nil {
+			return ch, nil
+		}
+	}
+	return nil, nil
+}
+
+// ChangeFiles lists the paths of the diff of merge request number, every page. It reads /diffs,
+// not the truncated /changes.
+func (g *GitLab) ChangeFiles(ctx context.Context, number int) ([]string, error) {
+	if err := g.configured(); err != nil {
+		return nil, err
+	}
+	diffs, err := getAll[struct {
+		NewPath string `json:"new_path"`
+		OldPath string `json:"old_path"`
+	}](ctx, g, g.projectPath("/merge_requests/"+strconv.Itoa(number)+"/diffs"), nil)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, d := range diffs {
+		out = append(out, cmp.Or(d.NewPath, d.OldPath))
 	}
 	return out, nil
 }

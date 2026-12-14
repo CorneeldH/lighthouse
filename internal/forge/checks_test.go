@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -97,5 +98,127 @@ func writeTestJSON(t *testing.T, w http.ResponseWriter, v any) {
 	t.Helper()
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		t.Error(err)
+	}
+}
+
+// refChecksServer fakes the endpoints RefChecks reads: the commit list of "main" (newest first)
+// and the check-runs per sha. A sha in failing answers 500 on its check-runs; "commits" counts
+// the per_page of the commit list request.
+func refChecksServer(t *testing.T, shas []string, runs map[string][]map[string]any, failing ...string) (*GitHub, *string) {
+	t.Helper()
+	var query string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/o/r/commits", func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		if r.URL.Query().Get("sha") != "main" {
+			http.Error(w, "unknown ref", http.StatusNotFound)
+			return
+		}
+		var out []map[string]any
+		for _, s := range shas {
+			out = append(out, map[string]any{"sha": s})
+		}
+		writeTestJSON(t, w, out)
+	})
+	mux.HandleFunc("GET /repos/o/r/commits/{sha}/check-runs", func(w http.ResponseWriter, r *http.Request) {
+		if slices.Contains(failing, r.PathValue("sha")) {
+			http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+			return
+		}
+		writeTestJSON(t, w, map[string]any{"check_runs": runs[r.PathValue("sha")]})
+	})
+	mux.HandleFunc("GET /repos/o/r/commits/{sha}/status", func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(t, w, map[string]any{"statuses": []map[string]any{}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := New("o/r", "secret-token")
+	c.BaseURL = srv.URL
+	return c, &query
+}
+
+func run(id int, name, status, conclusion string) map[string]any {
+	return map[string]any{"id": id, "name": name, "status": status, "conclusion": conclusion, "html_url": fmt.Sprintf("https://x/run/%d", id)}
+}
+
+// The head of main is still running and an older commit is red: the older, finished check is the
+// answer, not the pending head and not the head without that check.
+func TestGitHubRefChecksSkipsPendingAndMissing(t *testing.T) {
+	c, query := refChecksServer(t, []string{"h1", "h2", "h3", "h4"}, map[string][]map[string]any{
+		"h1": {run(1, "macos", "in_progress", "")},
+		"h2": {run(2, "linux", "completed", "success")}, // a docs-only head: no macos check
+		"h3": {run(3, "macos", "completed", "failure")},
+		"h4": {run(4, "macos", "completed", "success")},
+	})
+	got, err := c.RefChecks(context.Background(), "main", "macos")
+	want := &Check{Name: "macos", Bucket: "fail", Link: "https://x/run/3", Job: 3}
+	if err != nil || got == nil || *got != *want {
+		t.Errorf("RefChecks = %+v, %v; want %+v", got, err, want)
+	}
+	if !strings.Contains(*query, "per_page=20") {
+		t.Errorf("commit list query = %q, want per_page=20", *query)
+	}
+}
+
+func TestGitHubRefChecksNoFinishedCheck(t *testing.T) {
+	c, _ := refChecksServer(t, []string{"h1", "h2"}, map[string][]map[string]any{
+		"h1": {run(1, "macos", "queued", "")},
+		"h2": {run(2, "linux", "completed", "success")},
+	})
+	got, err := c.RefChecks(context.Background(), "main", "macos")
+	if err != nil || got != nil {
+		t.Errorf("RefChecks = %+v, %v; want nil, nil", got, err)
+	}
+}
+
+// A failing read is an error, also when an older commit would have answered.
+func TestGitHubRefChecksReadFailure(t *testing.T) {
+	c, _ := refChecksServer(t, []string{"h1", "h2"}, map[string][]map[string]any{
+		"h2": {run(2, "macos", "completed", "success")},
+	}, "h1")
+	if got, err := c.RefChecks(context.Background(), "main", "macos"); err == nil {
+		t.Errorf("RefChecks = %+v, nil; want an error", got)
+	}
+	c, _ = refChecksServer(t, nil, nil)
+	if got, err := c.RefChecks(context.Background(), "nobranch", "macos"); err == nil {
+		t.Errorf("unknown ref: RefChecks = %+v, nil; want an error", got)
+	}
+}
+
+// filesServer serves the files of pull request 5 in two pages; failPage2 makes the second fail.
+func filesServer(t *testing.T, failPage2 bool) *GitHub {
+	t.Helper()
+	var base string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/o/r/pulls/5/files", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			if failPage2 {
+				http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+				return
+			}
+			writeTestJSON(t, w, []map[string]any{{"filename": "c.go"}})
+			return
+		}
+		w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/pulls/5/files?per_page=100&page=2>; rel="next"`, base))
+		writeTestJSON(t, w, []map[string]any{{"filename": "a.go"}, {"filename": "dir/b.md"}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	base = srv.URL
+	c := New("o/r", "secret-token")
+	c.BaseURL = srv.URL
+	return c
+}
+
+func TestGitHubChangeFilesFollowsEveryPage(t *testing.T) {
+	got, err := filesServer(t, false).ChangeFiles(context.Background(), 5)
+	if want := []string{"a.go", "dir/b.md", "c.go"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("ChangeFiles = %v, %v; want %v", got, err, want)
+	}
+}
+
+func TestGitHubChangeFilesFailingPageIsError(t *testing.T) {
+	if got, err := filesServer(t, true).ChangeFiles(context.Background(), 5); err == nil {
+		t.Errorf("ChangeFiles = %v, nil; want an error", got)
 	}
 }

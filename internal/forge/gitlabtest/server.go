@@ -87,6 +87,10 @@ type Server struct {
 	pipelines  map[int][]map[string]any // pipelines of a merge request, by its iid
 	jobs       map[int][]map[string]any // jobs of a pipeline, by pipeline id
 	traces     map[int64]string         // job log, by job id
+	refPipes   []map[string]any         // pipelines of a ref, each with "ref"
+	mrDiffs    map[int][]map[string]any // diffs of a merge request, by its iid
+	failDiffs2 map[int]bool             // merge requests whose diffs answer a 500 on page two
+	failJobs   map[int]bool             // pipelines whose jobs list answers a 500
 }
 
 // New starts a server that closes when the test ends.
@@ -127,6 +131,8 @@ func newServer(t reporter) *Server {
 	s.route(mux, "GET "+p+"/merge_requests/{iid}/notes", s.project(s.listMRNotes))
 	s.route(mux, "PUT "+p+"/merge_requests/{iid}/merge", s.project(s.mergeMR))
 	s.route(mux, "GET "+p+"/merge_requests/{iid}/pipelines", s.project(s.listMRPipelines))
+	s.route(mux, "GET "+p+"/merge_requests/{iid}/diffs", s.project(s.listMRDiffs))
+	s.route(mux, "GET "+p+"/pipelines", s.project(s.listRefPipelines))
 	s.route(mux, "GET "+p+"/pipelines/{pid}/jobs", s.project(s.listPipelineJobs))
 	s.route(mux, "GET "+p+"/jobs/{jid}/trace", s.project(s.jobTrace))
 	s.writeRoutes(mux, p)
@@ -911,6 +917,11 @@ func (s *Server) listMRPipelines(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listPipelineJobs(w http.ResponseWriter, r *http.Request) {
 	pid, _ := strconv.Atoi(r.PathValue("pid"))
 	s.mu.Lock()
+	if s.failJobs[pid] {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "500 Internal Server Error"})
+		return
+	}
 	out := toAny(s.jobs[pid])
 	s.mu.Unlock()
 	paginate(w, r, out)
@@ -936,4 +947,67 @@ func (s *Server) getProject(w http.ResponseWriter, _ *http.Request) {
 		out["visibility"] = s.Visibility
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// AddRefPipeline seeds a pipeline of ref with the given id and status "success".
+func (s *Server) AddRefPipeline(ref string, id int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refPipes = append(s.refPipes, map[string]any{"id": id, "iid": id, "ref": ref, "status": "success"})
+}
+
+// FailJobs makes the jobs list of pipeline pid answer a 500.
+func (s *Server) FailJobs(pid int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failJobs == nil {
+		s.failJobs = map[int]bool{}
+	}
+	s.failJobs[pid] = true
+}
+
+// listRefPipelines serves GET .../pipelines?ref=<ref>, newest (highest id) first, in pages.
+func (s *Server) listRefPipelines(w http.ResponseWriter, r *http.Request) {
+	ref := r.URL.Query().Get("ref")
+	s.mu.Lock()
+	var ps []map[string]any
+	for _, p := range s.refPipes {
+		if ref == "" || p["ref"] == ref {
+			ps = append(ps, p)
+		}
+	}
+	s.mu.Unlock()
+	slices.SortFunc(ps, func(a, b map[string]any) int { return toInt(b["id"]) - toInt(a["id"]) })
+	paginate(w, r, toAny(ps))
+}
+
+// AddMRDiff seeds one entry of the diffs of merge request iid, in GitLab's shape (new_path,
+// old_path, ...).
+func (s *Server) AddMRDiff(iid int, diff map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mrDiffs == nil {
+		s.mrDiffs = map[int][]map[string]any{}
+	}
+	s.mrDiffs[iid] = append(s.mrDiffs[iid], diff)
+}
+
+// FailMRDiffsPage2 makes the second page of the diffs of merge request iid answer a 500.
+func (s *Server) FailMRDiffsPage2(iid int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failDiffs2 == nil {
+		s.failDiffs2 = map[int]bool{}
+	}
+	s.failDiffs2[iid] = true
+}
+
+// listMRDiffs serves GET .../merge_requests/{iid}/diffs: a JSON array per page.
+func (s *Server) listMRDiffs(w http.ResponseWriter, r *http.Request) {
+	iid, _ := strconv.Atoi(r.PathValue("iid"))
+	s.mu.Lock()
+	out := toAny(s.mrDiffs[iid])
+	fail := s.failDiffs2[iid]
+	s.mu.Unlock()
+	paginateOrFail(w, r, out, fail)
 }

@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	neturl "net/url"
 	"strconv"
 )
+
+// refChecksDepth is how many of the newest commits (or pipelines) of a ref RefChecks looks back.
+const refChecksDepth = 20
 
 // Check is one CI check of a pull request. Bucket is pass, fail, pending, skipping or cancel.
 // Job is the ID JobLog reads, 0 when the check has no log (a commit status).
@@ -51,8 +55,13 @@ func (c *GitHub) Checks(ctx context.Context, number int) ([]Check, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.commitChecks(ctx, p)
+}
+
+// commitChecks reads the check-runs and the commit statuses of commit sha, every page.
+func (c *GitHub) commitChecks(ctx context.Context, sha string) ([]Check, error) {
 	out := []Check{}
-	url := c.repoURL("/commits/"+p+"/check-runs") + "?per_page=100"
+	url := c.repoURL("/commits/"+sha+"/check-runs") + "?per_page=100"
 	for url != "" {
 		var page struct {
 			Runs []struct {
@@ -72,7 +81,7 @@ func (c *GitHub) Checks(ctx context.Context, number int) ([]Check, error) {
 		}
 		url = next
 	}
-	url = c.repoURL("/commits/"+p+"/status") + "?per_page=100"
+	url = c.repoURL("/commits/"+sha+"/status") + "?per_page=100"
 	for url != "" {
 		var page struct {
 			Statuses []struct {
@@ -87,6 +96,66 @@ func (c *GitHub) Checks(ctx context.Context, number int) ([]Check, error) {
 		}
 		for _, s := range page.Statuses {
 			out = append(out, Check{Name: s.Context, Bucket: ghStatusBucket(s.State), Link: s.TargetURL})
+		}
+		url = next
+	}
+	return out, nil
+}
+
+// finishedCheck is the first check named name that is not pending, nil when there is none.
+func finishedCheck(checks []Check, name string) *Check {
+	for _, ch := range checks {
+		if ch.Name == name && ch.Bucket != "pending" {
+			return &ch
+		}
+	}
+	return nil
+}
+
+// RefChecks reads the newest finished check named name on ref: it walks back over the last 20
+// commits of ref until one carries a check of that name in an end state. A pending check, or a
+// commit without that check, does not count; nil, nil when no commit has one. A failing read is
+// an error.
+func (c *GitHub) RefChecks(ctx context.Context, ref, name string) (*Check, error) {
+	if err := c.configured(); err != nil {
+		return nil, err
+	}
+	var commits []struct {
+		SHA string `json:"sha"`
+	}
+	q := "?per_page=" + strconv.Itoa(refChecksDepth) + "&sha=" + neturl.QueryEscape(ref)
+	if _, err := c.do(ctx, http.MethodGet, c.repoURL("/commits")+q, nil, &commits); err != nil {
+		return nil, err
+	}
+	for _, cm := range commits {
+		checks, err := c.commitChecks(ctx, cm.SHA)
+		if err != nil {
+			return nil, err
+		}
+		if ch := finishedCheck(checks, name); ch != nil {
+			return ch, nil
+		}
+	}
+	return nil, nil
+}
+
+// ChangeFiles lists the paths of the diff of pull request number, every page.
+func (c *GitHub) ChangeFiles(ctx context.Context, number int) ([]string, error) {
+	if err := c.configured(); err != nil {
+		return nil, err
+	}
+	out := []string{}
+	url := c.repoURL("/pulls/"+strconv.Itoa(number)+"/files") + "?per_page=100"
+	for url != "" {
+		var page []struct {
+			Filename string `json:"filename"`
+		}
+		next, err := c.do(ctx, http.MethodGet, url, nil, &page)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range page {
+			out = append(out, f.Filename)
 		}
 		url = next
 	}

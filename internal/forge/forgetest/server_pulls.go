@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +16,8 @@ const placeholderMergedAt = "2000-01-01T00:00:00Z"
 // pullRoutes registers the routes that serve the PR nodes of Branches and BoardNodes as REST:
 // the checks of a commit. The list by head and one pull request go through pulls and pull.
 func (s *Server) pullRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}/files", s.pullFiles)
+	mux.HandleFunc("GET /repos/{owner}/{name}/commits", s.refCommits)
 	mux.HandleFunc("GET /repos/{owner}/{name}/commits/{sha}/check-runs", s.checkRuns)
 	mux.HandleFunc("GET /repos/{owner}/{name}/commits/{sha}/status", s.commitStatus)
 	mux.HandleFunc("GET /repos/{owner}/{name}/commits/{sha}/check-suites", s.checkSuites)
@@ -204,4 +207,32 @@ func (s *Server) commitStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) checkSuites(w http.ResponseWriter, r *http.Request) {
 	_, _, suites := s.checkLists(r.PathValue("sha"))
 	s.counted(w, r, "check_suites", suites, nil)
+}
+
+// pullFiles serves the paths of PullFiles for the pull request number, in pages.
+func (s *Server) pullFiles(w http.ResponseWriter, r *http.Request) {
+	n, _ := strconv.Atoi(r.PathValue("number"))
+	s.mu.Lock()
+	var out []any
+	for _, f := range s.PullFiles[n] {
+		out = append(out, map[string]any{"filename": f})
+	}
+	s.mu.Unlock()
+	s.page(w, r, out)
+}
+
+// refCommits serves the shas of RefCommits for the ref in ?sha=, in pages.
+func (s *Server) refCommits(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	shas, ok := s.RefCommits[r.URL.Query().Get("sha")]
+	var out []any
+	for _, sha := range shas {
+		out = append(out, map[string]any{"sha": sha})
+	}
+	s.mu.Unlock()
+	if !ok {
+		writeMessage(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	s.page(w, r, out)
 }

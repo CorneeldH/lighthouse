@@ -129,6 +129,13 @@ type Forge interface {
 	// Checks lists the CI checks of pull request number, newest pipeline only on GitLab. No checks
 	// is an empty list, not an error.
 	Checks(ctx context.Context, number int) ([]Check, error)
+	// ChangeFiles lists the paths of the diff of pull request number, every page; a failing page
+	// is an error, never a shorter list.
+	ChangeFiles(ctx context.Context, number int) ([]string, error)
+	// RefChecks is the newest finished check named name on ref: it walks back over the last 20
+	// commits (pipelines on GitLab) of ref until one has that check in an end state. Pending or
+	// missing does not count; nil, nil when none has one; a failing read is an error.
+	RefChecks(ctx context.Context, ref, name string) (*Check, error)
 	// JobLog is the raw log of a check's job; an error wrapping ErrNoJobLog when there is none.
 	JobLog(ctx context.Context, job int64) (string, error)
 	CreateChangeComment(ctx context.Context, number int, body string) (protocol.Comment, error)
