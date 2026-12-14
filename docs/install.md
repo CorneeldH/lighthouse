@@ -204,8 +204,8 @@ The API is read-only. Its routes:
 | `GET /api/health` | the version of the binary |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
-| `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below) |
-| `GET /api/returned` | the returned issues, from the same overview |
+| `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
+| `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
 | `GET /api/cleanup` | the workspaces to clean up, from the database |
 | `GET /api/latest-comment?repo=owner/name&issue=N` | the comments of one issue, from the forge; redirects (302) to the newest comment, or to the issue page when it has none or the read fails. A repo `serve` does not serve gets 404 |
 | `GET /api/telemetry/components` | the comparison block per component, filtered by `repo`, `route`, `size`, `pr_size`, `area`, `model`, `harness`; from the database (see [`telemetry-ui.md`](telemetry-ui.md)) |
@@ -258,6 +258,13 @@ both endpoints answer 502 (503 without repositories or without a token) instead 
 a start waits for the first build. So `serve` reads GitHub also when nobody looks: 40 builds an
 hour per set of repositories. The page re-reads that overview every 15 s; that reads memory, not GitHub. Its Refresh button
 re-reads it too; it does not start a build.
+
+Without `serve`, `lighthouse questions` and `lighthouse returned` print the same two lists in the
+terminal (`--json` prints the body of the endpoint). They read the forge fresh on every call: a
+build of 16–20 s, no cache, no running `serve`. They read the same repositories as `serve`
+(`[dispatch] repos` in `host.toml`, else `--repo owner/name` or `LIGHTHOUSE_FORGE_REPO`), and
+`--forge-url` (or `LIGHTHOUSE_FORGE_URL`) points them at another GitHub API. Exit code 0 when done,
+also for an empty list; 1 when the forge is not configured or a forge call fails; 2 for wrong usage.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
 worst case is 90 s until the next build starts, 60 s for that build and 15 s until the page polls:
