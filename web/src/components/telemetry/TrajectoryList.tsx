@@ -65,9 +65,9 @@ export function TrajectoryList({ filter }: { filter: TelemetryFilter }): JSX.Ele
       {(q.isPending || q.isPlaceholderData) && <p>Loading…</p>}
       {q.data && list.length === 0 && <EmptyState what="No trajectories" next="Trajectories appear here once a run has been recorded; clear the filters if you set any." />}
       {list.length > 0 && (
-        // A data table scrolls inside its own box at a narrow width (WCAG 1.4.10), not the page; the box
-        // is focusable and named, so the keyboard can scroll it (WCAG 2.1.1).
-        <div role="region" aria-label="Trajectories table" tabIndex={0} className="overflow-x-auto">
+        // A data table scrolls inside its own box at a narrow width (WCAG 1.4.10), not the page. The
+        // keyboard scrolls it through the sort buttons and row links inside, so the box takes no tab stop.
+        <div role="region" aria-label="Trajectories table" className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left">

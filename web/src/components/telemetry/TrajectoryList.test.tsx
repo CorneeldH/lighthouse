@@ -56,11 +56,12 @@ describe('TrajectoryList', () => {
     expect(issues()).toEqual(['2', '3', '1'])
   })
 
-  it('scrolls the table in a named box the keyboard can focus', async () => {
+  it('scrolls the table in a named box whose controls the keyboard reaches', async () => {
     mount(<TrajectoryList filter={{}} />, () => json({ trajectories: rows }))
     const box = await screen.findByRole('region', { name: 'Trajectories table' })
-    expect(box.tabIndex).toBe(0)
+    expect(box.hasAttribute('tabindex')).toBe(false)
     expect(within(box).getByRole('table')).toBeTruthy()
+    expect(within(box).getAllByRole('button').length).toBeGreaterThan(0)
   })
 
   it('shows the cost with two decimals', async () => {
