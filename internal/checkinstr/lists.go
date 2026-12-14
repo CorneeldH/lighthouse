@@ -94,27 +94,25 @@ func baseComponentList(text string) []string {
 
 // diffSets is what want has and got lacks, and what got has and want lacks. Both sorted.
 func diffSets(want, got []string) (missing, extra []string) {
-	in := func(list []string) map[string]bool {
-		m := map[string]bool{}
-		for _, s := range list {
-			m[s] = true
-		}
-		return m
-	}
-	haveWant, haveGot := in(want), in(got)
-	for _, s := range want {
-		if !haveGot[s] {
-			missing = append(missing, s)
-		}
-	}
-	for _, s := range got {
-		if !haveWant[s] {
-			extra = append(extra, s)
-		}
-	}
-	sort.Strings(missing)
-	sort.Strings(extra)
+	missing = subtract(want, got)
+	extra = subtract(got, want)
 	return missing, extra
+}
+
+// subtract is the sorted names of a that b lacks.
+func subtract(a, b []string) []string {
+	have := map[string]bool{}
+	for _, s := range b {
+		have[s] = true
+	}
+	var out []string
+	for _, s := range a {
+		if !have[s] {
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func sortedKeys(m map[string]bool) []string {
@@ -126,67 +124,77 @@ func sortedKeys(m map[string]bool) []string {
 	return keys
 }
 
+// listsSource reads and parses the pack: its hook names and its base components. ok is false
+// when it has already reported why not.
+func listsSource(rp *repo, r *report) (hooks, base []string, ok bool) {
+	hooksData, err := os.ReadFile(rp.root + "/" + hooksJSON)
+	if err != nil {
+		r.fail(fmt.Sprintf("lists: %s cannot be read: %v", hooksJSON, err))
+		return nil, nil, false
+	}
+	if hooks, err = packHooks(hooksData); err != nil {
+		r.fail(fmt.Sprintf("lists: %s is not valid: %v", hooksJSON, err))
+		return nil, nil, false
+	}
+	levelsData, err := os.ReadFile(rp.root + "/" + levelsTOML)
+	if err != nil {
+		r.fail(fmt.Sprintf("lists: %s cannot be read: %v", levelsTOML, err))
+		return nil, nil, false
+	}
+	file, err := levels.Parse(levelsData)
+	if err != nil {
+		r.fail(fmt.Sprintf("lists: %s is not valid: %v", levelsTOML, err))
+		return nil, nil, false
+	}
+	return hooks, dedupSorted(file.Base), true
+}
+
+// listedNames is what the document at path lists, by extract; nil after a FAIL when it cannot
+// be read or has no list.
+func listedNames(rp *repo, r *report, path string, extract func(string) []string) []string {
+	data, err := os.ReadFile(rp.root + "/" + path)
+	if err != nil {
+		r.fail(fmt.Sprintf("lists: '%s' cannot be read: %v", path, err))
+		return nil
+	}
+	names := extract(string(data))
+	if len(names) == 0 {
+		r.fail(fmt.Sprintf("lists: '%s' has no list to check", path))
+	}
+	return names
+}
+
+// compareList reports the difference between what the pack has and what the document lists.
+func compareList(r *report, path, kind, source string, want, got []string) {
+	if got == nil {
+		return
+	}
+	missing, extra := diffSets(want, got)
+	for _, n := range missing {
+		r.fail(fmt.Sprintf("lists: '%s' does not name %s '%s' (registered in %s)", path, kind, n, source))
+	}
+	for _, n := range extra {
+		r.fail(fmt.Sprintf("lists: '%s' names '%s', which is not registered in %s", path, n, source))
+	}
+	if len(missing) == 0 && len(extra) == 0 {
+		r.ok(fmt.Sprintf("lists: '%s' names the %ss of %s", path, kind, source))
+	}
+}
+
 func checkLists(rp *repo, r *report) {
-	hooksPath, levelsPath := rp.root+"/"+hooksJSON, rp.root+"/"+levelsTOML
 	for _, p := range []string{hooksJSON, levelsTOML} {
 		if !isFile(rp.root + "/" + p) {
 			r.skip(fmt.Sprintf("lists: %s does not exist, so the lists cannot be checked here", p))
 			return
 		}
 	}
-	hooksData, err := os.ReadFile(hooksPath)
-	if err != nil {
-		r.fail(fmt.Sprintf("lists: %s cannot be read: %v", hooksJSON, err))
+	hooks, base, ok := listsSource(rp, r)
+	if !ok {
 		return
 	}
-	hooks, err := packHooks(hooksData)
-	if err != nil {
-		r.fail(fmt.Sprintf("lists: %s is not valid: %v", hooksJSON, err))
-		return
-	}
-	levelsData, err := os.ReadFile(levelsPath)
-	if err != nil {
-		r.fail(fmt.Sprintf("lists: %s cannot be read: %v", levelsTOML, err))
-		return
-	}
-	file, err := levels.Parse(levelsData)
-	if err != nil {
-		r.fail(fmt.Sprintf("lists: %s is not valid: %v", levelsTOML, err))
-		return
-	}
-	base := dedupSorted(file.Base)
-
-	listed := func(path string, extract func(string) []string) []string {
-		data, err := os.ReadFile(rp.root + "/" + path)
-		if err != nil {
-			r.fail(fmt.Sprintf("lists: '%s' cannot be read: %v", path, err))
-			return nil
-		}
-		names := extract(string(data))
-		if len(names) == 0 {
-			r.fail(fmt.Sprintf("lists: '%s' has no list to check", path))
-			return nil
-		}
-		return names
-	}
-	compare := func(path, kind, source string, want, got []string) {
-		if got == nil {
-			return
-		}
-		missing, extra := diffSets(want, got)
-		for _, n := range missing {
-			r.fail(fmt.Sprintf("lists: '%s' does not name %s '%s' (registered in %s)", path, kind, n, source))
-		}
-		for _, n := range extra {
-			r.fail(fmt.Sprintf("lists: '%s' names '%s', which is not registered in %s", path, n, source))
-		}
-		if len(missing) == 0 && len(extra) == 0 {
-			r.ok(fmt.Sprintf("lists: '%s' names the %ss of %s", path, kind, source))
-		}
-	}
-	compare(claudeMDPath, "hook", hooksJSON, hooks, listed(claudeMDPath, claudeMDHooks))
+	compareList(r, claudeMDPath, "hook", hooksJSON, hooks, listedNames(rp, r, claudeMDPath, claudeMDHooks))
 	for _, doc := range baseListDocs {
-		compare(doc, "base component", levelsTOML, base, listed(doc, baseComponentList))
+		compareList(r, doc, "base component", levelsTOML, base, listedNames(rp, r, doc, baseComponentList))
 	}
 }
 

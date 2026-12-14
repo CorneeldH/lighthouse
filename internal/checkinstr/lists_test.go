@@ -48,8 +48,7 @@ var listsOpts = runOptions{toml: "[project]\ninstructions_word_ceiling = 100000\
 // Every list equals the pack: one ok line per list, exit 0.
 // Class: cli-output. At risk: a list that equals the pack reported as drifted, or the check not running.
 func TestListsGreen(t *testing.T) {
-	hooks := []string{"main-commit-gate"}
-	_ = 0
+	hooks := []string{"code-language-check", "main-commit-gate"}
 	base := []string{"run.sh", "blocking"}
 	r := check(t, listsTree(hooks, base, hooks, base, base), listsOpts)
 	if r.code != 0 || !strings.Contains(r.stdout, "ok    lists:") {
@@ -94,9 +93,8 @@ func TestListsDedupAndArgs(t *testing.T) {
 	base := []string{"run.sh"}
 	r := check(t, listsTree([]string{"commit-test-gate pre", "commit-test-gate post"}, base,
 		[]string{"commit-test-gate"}, base, base), listsOpts)
-	if r.code != 0 {
-		t.Errorf("code %d, want 0\n%s%s", r.code, r.stdout, r.stderr)
-	}
+	assertVerdict(t, r, verdict{code: 0, lines: []string{
+		"ok    lists: 'CLAUDE.md' names the hooks of pack/core/hooks/hooks.json"}})
 	got, err := packHooks([]byte(hooksJSONFor("commit-test-gate pre", "commit-test-gate post")))
 	if err != nil || !reflect.DeepEqual(got, []string{"commit-test-gate"}) {
 		t.Errorf("packHooks = %v, %v, want [commit-test-gate]", got, err)
@@ -111,9 +109,8 @@ func TestListsWrappedBaseList(t *testing.T) {
 	tr := listsTree(hooks, base, hooks, base, base)
 	tr["docs/levels.md"] = "The base components (`run.sh`,\n`blocking`,\n`usage-gate`) are never switched.\n"
 	r := check(t, tr, listsOpts)
-	if r.code != 0 {
-		t.Errorf("code %d, want 0\n%s%s", r.code, r.stdout, r.stderr)
-	}
+	assertVerdict(t, r, verdict{code: 0, lines: []string{
+		"ok    lists: 'docs/levels.md' names the base components of pack/core/levels.toml"}})
 }
 
 // Outside lighthouse itself there is no pack to compare with: SKIPPED, exit 0.
