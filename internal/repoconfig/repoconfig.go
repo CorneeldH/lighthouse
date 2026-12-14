@@ -222,6 +222,20 @@ func LenientTokenEnv(dir string) string {
 	return raw.Forge.TokenEnv
 }
 
+// checkForge refuses a removed key and an unusable [forge] table.
+func checkForge(path string, md toml.MetaData, repo, kind string) error {
+	if k, ok := config.FindRemoved(md); ok {
+		return config.RemovedKeyError(path, k)
+	}
+	if repo == "" {
+		return fmt.Errorf("%s: missing [forge] repo", path)
+	}
+	if k := kind; k != "" && k != "github" && k != "gitlab" {
+		return fmt.Errorf("%s: [forge] kind %q is not github or gitlab (forge.kind)", path, k)
+	}
+	return nil
+}
+
 // LoadFile reads the lighthouse.toml at path, whatever its file name (LIGHTHOUSE_TOML); Dir is
 // the directory it is in.
 func LoadFile(path string) (Repo, error) {
@@ -231,14 +245,8 @@ func LoadFile(path string) (Repo, error) {
 	if err != nil {
 		return Repo{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	if k, ok := config.FindRemoved(md); ok {
-		return Repo{}, config.RemovedKeyError(path, k)
-	}
-	if raw.Forge.Repo == "" {
-		return Repo{}, fmt.Errorf("%s: missing [forge] repo", path)
-	}
-	if k := raw.Forge.Kind; k != "" && k != "github" && k != "gitlab" {
-		return Repo{}, fmt.Errorf("%s: [forge] kind %q is not github or gitlab (forge.kind)", path, k)
+	if err := checkForge(path, md, raw.Forge.Repo, raw.Forge.Kind); err != nil {
+		return Repo{}, err
 	}
 	r := Repo{
 		Dir:                  dir,

@@ -761,6 +761,17 @@ func TestDefaultWorktreeRoot(t *testing.T) {
 	}
 }
 
+// removedLabelKeys counts the [labels] keys in RemovedKeys.
+func removedLabelKeys() int {
+	n := 0
+	for _, k := range RemovedKeys {
+		if k.Table == "labels" {
+			n++
+		}
+	}
+	return n
+}
+
 // TestLoadRefusesOldNeedsKeys pins the two refusals for a removed [labels] key: needs_mind and
 // needs_hands name the migration command, the three keys of #588 name their replacement.
 func TestLoadRefusesOldNeedsKeys(t *testing.T) {
@@ -773,14 +784,8 @@ func TestLoadRefusesOldNeedsKeys(t *testing.T) {
 		{"needs_decision", "[labels] needs_session", "labels migrate"},
 		{"needs_testing", "[labels] needs_action", "labels migrate"},
 	}
-	var labelKeys int
-	for _, k := range RemovedKeys {
-		if k.Table == "labels" {
-			labelKeys++
-		}
-	}
-	if len(cases) != labelKeys {
-		t.Fatalf("RemovedKeys has %d [labels] keys, want the %d keys of this table", labelKeys, len(cases))
+	if n := removedLabelKeys(); len(cases) != n {
+		t.Fatalf("RemovedKeys has %d [labels] keys, want the %d keys of this table", n, len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.key, func(t *testing.T) {

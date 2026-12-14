@@ -820,6 +820,17 @@ func TestLoadComponentsNotReadWhenNotNeeded(t *testing.T) {
 	}
 }
 
+// removedLabelKeys counts the [labels] keys in config.RemovedKeys.
+func removedLabelKeys() int {
+	n := 0
+	for _, k := range config.RemovedKeys {
+		if k.Table == "labels" {
+			n++
+		}
+	}
+	return n
+}
+
 // TestLoadRefusesOldNeedsKeys pins that LoadFile refuses a removed [labels] key as config.Load does.
 func TestLoadRefusesOldNeedsKeys(t *testing.T) {
 	cases := []struct {
@@ -831,14 +842,8 @@ func TestLoadRefusesOldNeedsKeys(t *testing.T) {
 		{"needs_decision", "[labels] needs_session", "labels migrate"},
 		{"needs_testing", "[labels] needs_action", "labels migrate"},
 	}
-	var labelKeys int
-	for _, k := range config.RemovedKeys {
-		if k.Table == "labels" {
-			labelKeys++
-		}
-	}
-	if len(cases) != labelKeys {
-		t.Fatalf("config.RemovedKeys has %d [labels] keys, want the %d keys of this table", labelKeys, len(cases))
+	if n := removedLabelKeys(); len(cases) != n {
+		t.Fatalf("config.RemovedKeys has %d [labels] keys, want the %d keys of this table", n, len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.key, func(t *testing.T) {
@@ -862,6 +867,16 @@ func TestLoadFileRefusesRemovedKey(t *testing.T) {
 	dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[test_gate]\nold_cmd = \"x\"\n")
 	path := filepath.Join(dir, "lighthouse.toml")
 	want := path + ": test_gate.old_cmd: verwijderd in v0.40.0: lighthouse init --upgrade"
+	if _, err := LoadFile(path); err == nil || err.Error() != want {
+		t.Fatalf("LoadFile error = %v, want %q", err, want)
+	}
+}
+
+// TestLoadFileRefusesPathsHistory pins the real list for LoadFile: paths.history is removed.
+func TestLoadFileRefusesPathsHistory(t *testing.T) {
+	dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[paths]\nhistory = \"h.md\"\n")
+	path := filepath.Join(dir, "lighthouse.toml")
+	want := path + ": paths.history: verwijderd in v0.29.0-dev.90: lighthouse init --upgrade"
 	if _, err := LoadFile(path); err == nil || err.Error() != want {
 		t.Fatalf("LoadFile error = %v, want %q", err, want)
 	}
