@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -226,5 +227,42 @@ func TestGitHubChangeFilesFollowsEveryPage(t *testing.T) {
 func TestGitHubChangeFilesFailingPageIsError(t *testing.T) {
 	if got, err := filesServer(t, true).ChangeFiles(context.Background(), 5); err == nil {
 		t.Errorf("ChangeFiles = %v, nil; want an error", got)
+	}
+}
+
+// capServer serves total files of pull request 5, a hundred per page.
+func capServer(t *testing.T, total int) *GitHub {
+	t.Helper()
+	var base string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/o/r/pulls/5/files", func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		page = max(page, 1)
+		var files []ghFile
+		for i := (page - 1) * 100; i < min(page*100, total); i++ {
+			files = append(files, ghFile{Filename: fmt.Sprintf("f%d.go", i)})
+		}
+		if page*100 < total {
+			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/pulls/5/files?per_page=100&page=%d>; rel="next"`, base, page+1))
+		}
+		writeTestJSON(t, w, files)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	base = srv.URL
+	c := New("o/r", "secret-token")
+	c.BaseURL = srv.URL
+	return c
+}
+
+func TestGitHubChangeFilesAtTheCapIsError(t *testing.T) {
+	if got, err := capServer(t, 3000).ChangeFiles(context.Background(), 5); err == nil {
+		t.Errorf("ChangeFiles = %d paths, nil; want an error at the 3000 cap", len(got))
+	}
+}
+
+func TestGitHubChangeFilesBelowTheCapIsComplete(t *testing.T) {
+	if got, err := capServer(t, 2999).ChangeFiles(context.Background(), 5); err != nil || len(got) != 2999 {
+		t.Errorf("ChangeFiles = %d paths, %v; want 2999", len(got), err)
 	}
 }

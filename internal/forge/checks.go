@@ -156,15 +156,19 @@ func (s *pathSet) add(paths ...string) {
 	}
 }
 
+// ghMaxPRFiles is the number of files after which GitHub's file list of a pull request is cut off.
+const ghMaxPRFiles = 3000
+
 // ChangeFiles lists the paths of the diff of pull request number, every page. A renamed file
 // counts under both its new and its old path, so a move out of a code directory never looks like
-// a change of the new place only. GitHub lists at most 3000 files of a pull request; a larger
-// diff is cut off by the forge.
+// a change of the new place only. GitHub lists at most 3000 files of a pull request and cuts a
+// larger diff off silently; a list that reaches that cap is an error, never a truncated answer.
 func (c *GitHub) ChangeFiles(ctx context.Context, number int) ([]string, error) {
 	if err := c.configured(); err != nil {
 		return nil, err
 	}
 	out := newPathSet()
+	listed := 0
 	url := c.repoURL("/pulls/"+strconv.Itoa(number)+"/files") + "?per_page=100"
 	for url != "" {
 		var page []struct {
@@ -178,7 +182,11 @@ func (c *GitHub) ChangeFiles(ctx context.Context, number int) ([]string, error) 
 		for _, f := range page {
 			out.add(f.Filename, f.PreviousFilename)
 		}
+		listed += len(page)
 		url = next
+	}
+	if listed >= ghMaxPRFiles {
+		return nil, fmt.Errorf("forge: pull request #%d lists %d files, the cap of GitHub's file list: the diff may be cut off", number, listed)
 	}
 	return out.paths, nil
 }

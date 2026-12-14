@@ -126,8 +126,8 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   non-test `.go` file outside the failed packages, or when a failed package lies outside the
   module. `ci.yml` does not run on a push to the default branch, so `red_on_main: null` and
   `onbekend` are expected there. Known blind spots: `go.work`, `vendor/modules.txt`, cgo and
-  assembly, changes to the CI configuration itself, FAIL lines with a CI prefix, and the 3000-file
-  cap of GitHub's file list.
+  assembly, changes to the CI configuration itself, and FAIL lines with a CI prefix. A GitHub file
+  list that reaches its 3000-file cap is an error of `ChangeFiles`, so `diff_touches` is null.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 
