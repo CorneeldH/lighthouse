@@ -89,6 +89,10 @@ that pin files of the repo against each other, and the architecture docs you are
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
   ratchet doc `docs/python-quality.md` in `python-standard`, needs its line there.
+- **Next paragraph.** Every blocking `hook.Block` message ends in a `Next:` paragraph, kept by two
+  tests: `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` reads the source
+  statically, and `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext` (build tag
+  `canary`) checks the real message of each blocking canary case.
 - **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map
   (`docs/site/data/loop.json`) matches the issues labelled `loop`.
 - **Pins.** `internal/pins` loads the `[pins.*]` of `lighthouse.toml` and measures each pin

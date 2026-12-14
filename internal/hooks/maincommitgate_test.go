@@ -411,3 +411,21 @@ func TestMainCommitGateBlockMessageHasTheNativeRoot(t *testing.T) {
 		t.Fatalf("got code %d, stderr %q; want 2 and %q in it", res.Code, res.Stderr, want)
 	}
 }
+
+func TestMainCommitGateNextPerCase(t *testing.T) {
+	const options = "\nNext: pick one of the options above and run the command again.\n"
+	const ownBranch = "\nNext: push your own feature branch instead (git push origin HEAD), not to the protected branch, and open a PR.\n"
+	cases := []struct {
+		branch, command, want string
+	}{
+		{"main", "git commit -m x", options},
+		{"main", "git push origin main", options},
+		{"issue-1-x", "git push origin HEAD:main", ownBranch},
+	}
+	for _, c := range cases {
+		res := gate(t, c.command, repo(t, c.branch))
+		if res.Code != 2 || !strings.HasSuffix(res.Stderr, c.want) {
+			t.Errorf("%s on %s: got code %d, stderr %q; want 2 and a stderr ending in %q", c.command, c.branch, res.Code, res.Stderr, c.want)
+		}
+	}
+}
