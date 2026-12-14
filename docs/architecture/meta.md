@@ -188,6 +188,16 @@ that pin files of the repo against each other, and the architecture docs you are
   `ci/domains/sources_test.go` (the `exemptions` list).
 - The installed copy of the pack equals what `init --upgrade` writes; a CI step in
   `.github/workflows/ci.yml` checks it, not a test (no test yet).
+- The parsers get a short fuzz run on every PR: job `go-fuzz` in `.github/workflows/ci.yml` (go
+  domain) runs four `go test -fuzz` calls of 15 seconds each. A call takes one package and one
+  target, so each target has its own line, and every `-fuzz` call carries a `-fuzztime`, because
+  without it a fuzz run never ends,
+  `internal/repopins/workflows_test.go:TestCIFuzzRunsAreBounded`. The targets sit next to
+  the code, in the file named fuzz: `internal/prbody` (`FuzzCheckBody`,
+  `FuzzClosesTargetsFindsEmbedded`), `internal/cron` (`FuzzParse`) and `internal/config`
+  (`FuzzParse`, only `lighthouse.toml`). In `go-test` the same tests run as plain tests over
+  their seed corpus. When to write a property or fuzz test is in the `test-standard` skill
+  (`pack/core/skills/test-standard/SKILL.md`, section *Property and fuzz tests*).
 
 ## Where to start reading
 

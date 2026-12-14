@@ -183,6 +183,15 @@ uses (`lighthouse.toml`, `host.toml`).
   (`docs/install.md`, section "Opt-in: the unblock lane"); any other missing key gets no pointer,
   `internal/initcmd/initcmd_test.go:TestInitNotInstalledNamesUnblockSection` and
   `internal/initcmd/initcmd_test.go:TestInitNotInstalledOtherKeyHasNoHint`.
+- For every level and every random set of component overrides (seed 856, ten sets per level),
+  `init` followed by `init --upgrade` says `No changes.`, and `init` followed by `uninstall`
+  restores the tree, with or without own project content. A `lighthouse.toml` that existed before
+  `init` stays outside this round trip: init adds keys to it and uninstall leaves it,
+  `internal/initcmd/roundtrip_property_test.go:TestPropertyInitRoundTrip`.
+- `config.Parse` never panics on any `lighthouse.toml` text and returns a non-nil `Config` when it
+  accepts one; `host.toml` and the host config loaders are outside this fuzz test,
+  `internal/config/fuzz_test.go:FuzzParse` (a short fuzz run in CI, job `go-fuzz`, see
+  [meta](meta.md)).
 
 ## Where to start reading
 

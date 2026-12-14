@@ -271,6 +271,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
 - A binary of another version than the manifest still checks and notes it once per session, not
   COULD NOT CHECK, `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
+- No PR body crashes `prbody`, and a `Closes #N` line is found in any text around it (fuzz in CI,
+  see [meta](meta.md)), `internal/prbody/fuzz_test.go:FuzzCheckBody`, `FuzzClosesTargetsFindsEmbedded`.
 
 ## Where to start reading
 
@@ -283,10 +285,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A model or external detector in a hook that runs on every write: too slow, costs money, does
   not work offline (direction doc, N1).
 - A merge command in `lighthouse forge`: only the tick merges, deterministically (N2).
-- The issue comment as the source of a spec or plan, and the comment id or a content hash as the
-  link between work file and records: see [meta](meta.md).
-- "The diff touches something under `docs/`" as the `Docs` check: a changelog fragment already
-  satisfies it.
+- The issue comment as the source of a spec or plan, a comment id or hash as the work-file key, and
+  "the diff touches `docs/`" as the `Docs` check: see [meta](meta.md).
 - A `lighthouse forge` command for what only one forge has (Projects v2, sub-issues, CI reruns):
   that stays `lighthouse forge api` plus the per-forge reference in `pack/core/skills/forge`.
 - A scheduled `security-sweep`: a published result is an attack map, so the skill stays manual.

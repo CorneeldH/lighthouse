@@ -248,6 +248,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - A forge read (GET) that gets a 502, 503 or 504 is retried once after a backoff, a write never,
   `internal/forge/github_test.go:TestReadRetriesTransient5xxOnce` and
   `internal/forge/github_test.go:TestWriteIsNotRetried`.
+- `cron.Parse` never panics and `Last` never passes now, `internal/cron/fuzz_test.go:FuzzParse` (fuzz in CI, see [meta](meta.md)).
 
 ## Where to start reading
 
