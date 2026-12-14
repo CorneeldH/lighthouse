@@ -76,7 +76,7 @@ func newScheduledFailuresCommand(env scheduledEnv) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return withScheduledDB(cmd.Context(), env, func(db *sql.DB) error {
+			return withSharedDB(cmd.Context(), env.DBPath, func(db *sql.DB) error {
 				list, err := runs.Unseen(cmd.Context(), db, failureRepos(env, repo))
 				if err != nil {
 					return err
@@ -142,7 +142,7 @@ func newScheduledSeenCommand(env scheduledEnv) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withScheduledDB(cmd.Context(), env, func(db *sql.DB) error {
+			return withSharedDB(cmd.Context(), env.DBPath, func(db *sql.DB) error {
 				return markSeen(cmd.Context(), env, db, repo, args[0], at, cmd.OutOrStdout(), cmd.ErrOrStderr(), cmd.CommandPath())
 			})
 		},
@@ -229,10 +229,10 @@ func failureEndedAt(ctx context.Context, db *sql.DB, repo, job string, at time.T
 	return last, nil
 }
 
-// withScheduledDB runs f on lighthouse.db, opened without the single-server lock so it works next
+// withSharedDB runs f on lighthouse.db, opened without the single-server lock so it works next
 // to a running serve. Any error is exit 1.
-func withScheduledDB(ctx context.Context, env scheduledEnv, f func(*sql.DB) error) error {
-	path, err := env.DBPath()
+func withSharedDB(ctx context.Context, dbPath func() (string, error), f func(*sql.DB) error) error {
+	path, err := dbPath()
 	if err != nil {
 		return &exitError{code: 1, err: err}
 	}
