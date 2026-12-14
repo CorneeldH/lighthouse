@@ -425,7 +425,8 @@ Set your own list to match your repository; an empty list means the security rev
 - The size threshold still applies. A small change to a sensitive path (under the threshold of
   code lines) gets no review at all, security included.
 - The PR body gets a second line, `Roborev security-review: <text>`, that says whether the
-  security review ran and why (the paths that matched, or the reason it did not run).
+  security review ran and why (up to three matched paths, then `+N meer`, or the reason it did
+  not run). After a restart (the `classify` verdict) it reads `onbekend: herstart na de review`.
 - A failed security run does not block the PR: the review runs again with the default type only,
   and the body line says the security run failed.
 
