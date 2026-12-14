@@ -98,6 +98,9 @@ for (const { tab, view } of SCENARIOS) {
       await resize(page, REFLOW_VIEWPORT)
       await expectRegions(page, tab, 10_000, view)
       expectClean(await detectOverflow(page, 'UI-28'), ctx, '[UI-28] reflow at 320 px')
+      // At 320 px wide content scrolls in its own box, which the wide viewports never show.
+      expectClean(await axeFindings(page), ctx, '[UI-23] axe at 320 px')
+      expectClean(await keyboardFindings(page), ctx, '[UI-25/26] keyboard at 320 px')
       // Last: the Tab round moves focus and scroll.
       expectClean(await atViewports(page, tab, () => keyboardFindings(page), view), ctx, '[UI-25/26] keyboard')
     })
@@ -133,6 +136,9 @@ for (const [system, forced] of [
   })
 }
 
+// Thirty words: enough text to wrap, clamp or scroll in the injected faults.
+const WORDS = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ')
+
 // Each detector finds a fault injected into the real page: an empty detector proves nothing.
 test('design: the detectors catch injected faults', async ({ page, github, lighthouse }, testInfo) => {
   test.skip(isTouch(testInfo), 'runs once')
@@ -146,7 +152,6 @@ test('design: the detectors catch injected faults', async ({ page, github, light
     touch: await clickTargets(page, true),
   }
   const LONG = 'Injected'.padEnd(200, 'x')
-  const WORDS = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ')
   await page.evaluate(([long, words]) => {
     const host = document.createElement('section')
     host.setAttribute('aria-label', 'Injected')
@@ -261,6 +266,12 @@ test('design: the accessibility detectors catch injected faults', async ({ page,
   const sideways = reflow.find((f) => f.selector === 'html')
   expect(sideways?.rule).toBe('UI-28')
   expect(Number(/\((\d+) > 320\)/.exec(sideways?.message ?? '')?.[1])).toBeGreaterThanOrEqual(2000)
+  // axe at 320 px: a box that scrolls sideways without anything the keyboard can focus.
+  // axe only counts a box whose text lies partly outside its visible part.
+  const scrollBox = { html: `<div data-testid="scroll-box" style="overflow-x:auto;width:200px"><p style="width:600px">${WORDS}</p></div>` }
+  expect(injected(await withFault(page, scrollBox, () => axeFindings(page), await axeFindings(page)))).toEqual([
+    'UI-23 scroll-box: scrollable-region-focusable: Element should have focusable content',
+  ])
 
   await resize(page, VIEWPORTS[0])
   const spacing = await withTextSpacing(page, () => detectOverflow(page, 'UI-29'))
