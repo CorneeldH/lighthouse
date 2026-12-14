@@ -231,10 +231,8 @@ func LoadFile(path string) (Repo, error) {
 	if err != nil {
 		return Repo{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	for _, key := range config.OldLabelKeys {
-		if md.IsDefined("labels", key) {
-			return Repo{}, config.OldLabelKeyError(path, key)
-		}
+	if k, ok := config.FindRemoved(md); ok {
+		return Repo{}, config.RemovedKeyError(path, k)
 	}
 	if raw.Forge.Repo == "" {
 		return Repo{}, fmt.Errorf("%s: missing [forge] repo", path)

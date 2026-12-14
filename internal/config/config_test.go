@@ -773,8 +773,14 @@ func TestLoadRefusesOldNeedsKeys(t *testing.T) {
 		{"needs_decision", "[labels] needs_session", "labels migrate"},
 		{"needs_testing", "[labels] needs_action", "labels migrate"},
 	}
-	if len(cases) != len(OldLabelKeys) {
-		t.Fatalf("OldLabelKeys = %v, want the %d keys of this table", OldLabelKeys, len(cases))
+	var labelKeys int
+	for _, k := range RemovedKeys {
+		if k.Table == "labels" {
+			labelKeys++
+		}
+	}
+	if len(cases) != labelKeys {
+		t.Fatalf("RemovedKeys has %d [labels] keys, want the %d keys of this table", labelKeys, len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.key, func(t *testing.T) {
@@ -791,6 +797,43 @@ func TestLoadRefusesOldNeedsKeys(t *testing.T) {
 				t.Errorf("Load error = %v, want it not to name %q", err, c.notWant)
 			}
 		})
+	}
+}
+
+// swapRemovedKeys replaces RemovedKeys for one test.
+func swapRemovedKeys(t *testing.T, keys []RemovedKey) {
+	t.Helper()
+	old := RemovedKeys
+	RemovedKeys = keys
+	t.Cleanup(func() { RemovedKeys = old })
+}
+
+// TestLoadRefusesRemovedKey pins the refusal of a key in RemovedKeys with an empty Hint: the
+// message names the key, the version and the upgrade command.
+func TestLoadRefusesRemovedKey(t *testing.T) {
+	swapRemovedKeys(t, []RemovedKey{{Table: "test_gate", Key: "old_cmd", Version: "v0.40.0"}})
+	path := filepath.Join(t.TempDir(), "lighthouse.toml")
+	if err := os.WriteFile(path, []byte("[test_gate]\nold_cmd = \"x\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := path + ": test_gate.old_cmd: verwijderd in v0.40.0: lighthouse init --upgrade"
+	if _, err := Load(path); err == nil || err.Error() != want {
+		t.Fatalf("Load error = %v, want %q", err, want)
+	}
+	if _, err := Parse([]byte("[test_gate]\nold_cmd = \"x\"\n"), path); err == nil || err.Error() != want {
+		t.Fatalf("Parse error = %v, want %q", err, want)
+	}
+}
+
+// TestRemovedKeysHasPathsHistory pins the real list: paths.history left the schema in #914.
+func TestRemovedKeysHasPathsHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lighthouse.toml")
+	if err := os.WriteFile(path, []byte("[paths]\nhistory = \"x\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := path + ": paths.history: verwijderd in v0.29.0-dev.90: lighthouse init --upgrade"
+	if _, err := Load(path); err == nil || err.Error() != want {
+		t.Fatalf("Load error = %v, want %q", err, want)
 	}
 }
 
