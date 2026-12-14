@@ -5,6 +5,7 @@ packages:
   - cmd/lighthouse
   - internal/cli
   - internal/direction
+  - internal/redcause
   - internal/selfupdate
   - internal/version
   - tools/check_cla
@@ -42,6 +43,7 @@ paths:
 | [cmd/lighthouse](../../cmd/lighthouse) | Command lighthouse installs the lighthouse packages into a repository. |
 | [internal/cli](../../internal/cli) | Package cli defines the lighthouse command line. |
 | [internal/direction](../../internal/direction) | Package direction checks the shape of the direction documents of a repo: the strategy, the tenets and one area file per area label. |
+| [internal/redcause](../../internal/redcause) | Package redcause separates red CI caused by the environment from red caused by code. |
 | [internal/selfupdate](../../internal/selfupdate) | Package selfupdate replaces the running lighthouse binary with the latest GitHub release, after verifying its SHA-256 checksum. |
 | [internal/version](../../internal/version) | Package version reports the version of the lighthouse binary. |
 | [tools/check_cla](../../tools/check_cla) | Command check_cla is the CLA gate: every identity in a pull request must be covered by the signature register. |
@@ -105,6 +107,24 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   the GitHub API.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
   label, with headings from `.lighthouse/headings.toml` in any language variant.
+- **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
+  `internal/redcause` answers three questions: is the same check red on the default branch, does
+  the diff of the PR touch the packages that failed, and does the failure log match a known
+  environment pattern. The conclusion rule is one line: `omgeving` (environment) needs
+  `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red check that the
+  diff touches or that is green on the default branch; everything else is `onbekend` (unknown),
+  and the skill then continues as for code. The pattern list lives in one place, the table of
+  `internal/redcause`; `timed out` is deliberately not in it, because Go's `panic: test timed out`
+  is a code failure. The output is a JSON array of `check`, `red_on_main`, `diff_touches`,
+  `env_pattern`, `conclusion` and `reasons`; the exit code is 0 also for environment and unknown, 1
+  on an error and 2 on a usage or config error. Rulings: a rename counts both the old and the new
+  path as in the diff; failed packages come only from `FAIL\t<importpath>` lines of the go test
+  log; `diff_touches` is null (so `onbekend`) when the diff touches `go.mod`, `go.sum` or a
+  non-test `.go` file outside the failed packages, or when a failed package lies outside the
+  module. `ci.yml` does not run on a push to the default branch, so `red_on_main: null` and
+  `onbekend` are expected there. Known blind spots: `go.work`, `vendor/modules.txt`, cgo and
+  assembly, changes to the CI configuration itself, FAIL lines with a CI prefix, and the 3000-file
+  cap of GitHub's file list.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 
