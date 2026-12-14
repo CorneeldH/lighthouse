@@ -1,5 +1,5 @@
 # CI for lighthouse: one job per domain (pack-python, go, web), each run only when ci/domains
-# finds a changed path in it. Go runs as three parallel jobs, `go`, `go-test` and `go-e2e`; `canary` runs on Go and on
+# finds a changed path in it. Go runs as three parallel jobs, `go`, `go-test`, `go-e2e` and `go-fuzz`; `canary` runs on Go and on
 # pack-python changes. `pack-python` is one pytest run over tests/pack/python/ (tests/pack/python/conftest.py). Everything runs on
 # Linux; macOS runs in macos.yml, as the gate before the release (#337). A `binary` job builds the
 # SPA itself, embeds it in the Go binary and smoke-tests it, next to web instead of after it.
@@ -267,6 +267,33 @@ jobs:
         run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
       # The tests that need uv (needUV) run in pack-python; with CI set they fail without uv.
       - run: go test -race -shuffle=on -tags e2e ./e2e/ -skip 'TestRedTestBlocksCommit|TestRedCommitComesBackAfter|TestDefaultCommandWithoutPytest' -v
+        env:
+          TMPDIR: '${{ runner.temp }}/lh link\x'
+          GOTMPDIR: '${{ runner.temp }}/lh link\x'
+
+  # A short fuzz run of the parsers on every PR (#856): 15 seconds per target, next to the other Go jobs. The fuzz tests
+  # also run as plain tests in go-test (seed corpus); this job lets the engine look for new inputs.
+  go-fuzz:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The name says it: see the same step in go-e2e.
+      - name: hostile TMPDIR
+        run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
+      - name: fuzz the parsers
+        run: |
+          go test ./internal/prbody/ -run '^$' -fuzz '^FuzzCheckBody$' -fuzztime=15s
+          go test ./internal/prbody/ -run '^$' -fuzz '^FuzzClosesTargetsFindsEmbedded$' -fuzztime=15s
+          go test ./internal/cron/ -run '^$' -fuzz '^FuzzParse$' -fuzztime=15s
+          go test ./internal/config/ -run '^$' -fuzz '^FuzzParse$' -fuzztime=15s
         env:
           TMPDIR: '${{ runner.temp }}/lh link\x'
           GOTMPDIR: '${{ runner.temp }}/lh link\x'
