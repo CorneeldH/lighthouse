@@ -31,7 +31,9 @@ const loopCheckAfter = 20
 
 // WorktreeCheck blocks a write into the main checkout while it is on the default branch:
 // `forge.default_branch`, `main` when it is not set. At light it only warns, as a systemMessage
-// with exit 0. It checks the target file of the write, not the cwd. Escape hatch:
+// with exit 0, and so it does at a main checkout of another repository than the session's: the
+// block covers the session repo only (same git-common-dir as root). It checks the target file of
+// the write, not the cwd. Escape hatch:
 // `.claude/allow-main` in the repo root. Not fail-open: a check it cannot make blocks with
 // COULD NOT CHECK (at light it warns). Only "not a git repository" and a payload without a file
 // stay silent. root is the repo root of the session: its components.toml tells the level, and
@@ -68,7 +70,23 @@ func WorktreeCheck(ctx context.Context, root, _ string, p hook.Payload) hook.Res
 	if co.branch != protected {
 		return hook.Result{}
 	}
-	return worktreeVerdict(ctx, co, dir, abs, protected, warns)
+	// A write outside the session repo stays free of a block: it only warns.
+	return worktreeVerdict(ctx, co, dir, abs, protected, warns || !inSessionRepo(ctx, root, co.common))
+}
+
+// inSessionRepo reports whether the repository with common git directory common is the one of
+// the session at root. It compares the git-common-dir, not the toplevel, so a session in a linked
+// worktree still owns its main checkout. A root git cannot read is no session repo.
+func inSessionRepo(ctx context.Context, root, common string) bool {
+	if root == "" {
+		return false
+	}
+	raw, err := gitCombined(ctx, root, true, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return false
+	}
+	sessionCommon, ok := physicalDir(root, gitpath.Native(raw))
+	return ok && sessionCommon == common
 }
 
 // worktreeTarget reads the payload and resolves the file of the write to an absolute path. stop
@@ -97,8 +115,8 @@ func worktreeTarget(raw []byte, warns bool) (abs string, res hook.Result, stop b
 	return canon, hook.Result{}, false
 }
 
-// checkout is the main checkout a write lands in: its branch, and its root.
-type checkout struct{ branch, root string }
+// checkout is the main checkout a write lands in: its branch, and its git-common-dir.
+type checkout struct{ branch, common string }
 
 // mainCheckout looks at the repository of dir. stop is true when res is the answer: silence for
 // no repository or a linked worktree (a linked worktree has its own --git-dir but shares
@@ -127,11 +145,7 @@ func mainCheckout(ctx context.Context, dir string, warns bool) (co checkout, res
 	if err != nil {
 		return co, worktreeCouldNot(warns, "git could not determine the branch of '"+dir+"': "+orNoMessage(branch)+"."), true
 	}
-	root := repoRoot(ctx, dir)
-	if root == "" {
-		root = filepath.Dir(gitCommon)
-	}
-	return checkout{branch: branch, root: root}, hook.Result{}, false
+	return checkout{branch: branch, common: gitCommon}, hook.Result{}, false
 }
 
 // gitReadFailure is the uncheckable answer to a git that could not read dir.
@@ -154,7 +168,11 @@ func worktreeVerdict(ctx context.Context, co checkout, dir, abs, protected strin
 			"Note: committing on '" + protected + "' is blocked (main-commit-gate). Move\n" +
 			"this work now, not later.")
 	}
-	if allowMain(co.root) {
+	top := repoRoot(ctx, dir)
+	if top == "" {
+		top = filepath.Dir(co.common)
+	}
+	if allowMain(top) {
 		return hook.Result{}
 	}
 	ignoredNote := ""
@@ -173,7 +191,7 @@ func worktreeVerdict(ctx context.Context, co checkout, dir, abs, protected strin
 		"     "+worktreeAddHint()+"\n"+
 		"  2. Exception: read-only work, or an explicit 'on main' from the user. Then,\n"+
 		"     deliberately and once:\n"+
-		"     touch '"+co.root+"/.claude/allow-main'   # and remove it afterwards\n")
+		"     touch '"+top+"/.claude/allow-main'   # and remove it afterwards\n")
 }
 
 // worktreeIgnored reports whether git ignores abs. Exit 1 is "not ignored"; any other failure

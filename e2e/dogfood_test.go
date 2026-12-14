@@ -114,6 +114,12 @@ func hookPath(t *testing.T, bin string) string {
 // CLAUDE_PROJECT_DIR the lighthouse checkout and the payload on stdin.
 func runRegistered(t *testing.T, command string, payload map[string]any, repo string) (int, string, string) {
 	t.Helper()
+	return runRegisteredEnv(t, command, payload, repo)
+}
+
+// runRegisteredEnv is runRegistered with extra environment variables for the hook.
+func runRegisteredEnv(t *testing.T, command string, payload map[string]any, repo string, extra ...string) (int, string, string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the registered hooks are POSIX shell commands")
 	}
@@ -130,6 +136,7 @@ func runRegistered(t *testing.T, command string, payload map[string]any, repo st
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = repo
 	cmd.Env = append(env, "PATH="+hookPath(t, buildLighthouse(t)), "CLAUDE_PROJECT_DIR="+repoRoot(t))
+	cmd.Env = append(cmd.Env, extra...)
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -183,7 +190,7 @@ func TestRegisteredBashHookAllowsACommitOnABranch(t *testing.T) {
 
 // A production change that fails this test: a wrong path or a missing registration of
 // worktree-check under the Edit|Write matcher, or a check that stops blocking a write into
-// the main checkout (a fresh repo has no components.toml, which counts as strict).
+// the main checkout of the session repo, or blocks one of another repo (a fresh repo has no components.toml, which counts as strict).
 func TestRegisteredEditHookBlocksInMainCheckout(t *testing.T) {
 	repo := freshRepo(t)
 	command := registeredOne(t, "PreToolUse", "Edit|Write", "run.sh worktree-check")
@@ -193,7 +200,14 @@ func TestRegisteredEditHookBlocksInMainCheckout(t *testing.T) {
 		"tool_input": map[string]string{"file_path": filepath.Join(repo, "README.md")},
 	}
 
-	code, _, stderr := runRegistered(t, command, payload, repo)
+	// The session is this repo, so the write into the fresh repo is outside it: a warning only.
+	if code, _, stderr := runRegistered(t, command, payload, repo); code != 0 {
+		t.Errorf("another repo: exit = %d, want 0; stderr: %s", code, stderr)
+	}
+
+	// The session is the fresh repo itself, with its own config.
+	writeFile(t, repo, "lighthouse.toml", "[project]\nlanguage = \"en\"\n")
+	code, _, stderr := runRegisteredEnv(t, command, payload, repo, "LIGHTHOUSE_REPO_ROOT="+repo)
 
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2; stderr: %s", code, stderr)

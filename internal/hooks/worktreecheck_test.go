@@ -23,15 +23,29 @@ const (
 	levelStrict   = "strict"
 )
 
+// checkAt runs worktree-check for a session in the repo of cwd (a temporary root when cwd is no
+// repo), whose components.toml says level.
 func checkAt(t *testing.T, level, filePath, cwd string) hook.Result {
 	t.Helper()
-	return checkIn(t, installedRoot(t, level), filePath, cwd)
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", cwd, "rev-parse", "--show-toplevel").Output(); err == nil {
+		root = strings.TrimSpace(string(out))
+	}
+	writeLevel(t, root, level)
+	return checkIn(t, root, filePath, cwd)
 }
 
-// installedRoot is a repo root with a components.toml at level.
+// installedRoot is a root, outside any repo, with a components.toml at level.
 func installedRoot(t *testing.T, level string) string {
 	t.Helper()
 	root := t.TempDir()
+	writeLevel(t, root, level)
+	return root
+}
+
+// writeLevel writes the components.toml of level into root.
+func writeLevel(t *testing.T, root, level string) {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Join(root, ".lighthouse"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +53,6 @@ func installedRoot(t *testing.T, level string) string {
 	if err := os.WriteFile(filepath.Join(root, ".lighthouse", "components.toml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return root
 }
 
 func checkIn(t *testing.T, root, filePath, cwd string) hook.Result {
@@ -456,7 +469,7 @@ func TestWorktreeCheckWarnsAtLight(t *testing.T) {
 func TestWorktreeCheckWithoutComponentsFileBlocks(t *testing.T) {
 	dir := physical(t, repo(t, "main"))
 
-	res := checkIn(t, t.TempDir(), "src/nieuw.py", dir)
+	res := checkIn(t, dir, "src/nieuw.py", dir)
 
 	if res.Code != 2 || !strings.HasPrefix(res.Stderr, reasonWriteToMain.Tag()) {
 		t.Fatalf("got %#v, want a block", res)
@@ -596,5 +609,45 @@ func TestWorktreeCheckUnreadableComponentsBlocks(t *testing.T) {
 
 	if res.Code != 2 || res.Output != nil || !strings.Contains(res.Stderr, "COULD NOT CHECK — components.toml cannot be read") {
 		t.Fatalf("got %#v, want COULD NOT CHECK", res)
+	}
+}
+
+// The block covers the session repo only: a main checkout of another repo on main keeps the warning.
+func TestWorktreeCheckOnlyWarnsForAnotherRepoOnMain(t *testing.T) {
+	session := physical(t, repo(t, "main"))
+	other := physical(t, repo(t, "main"))
+	writeLevel(t, session, levelStandard)
+
+	wantMessage(t, checkIn(t, session, other+"/src/x.py", session), mainWarning("main", filepath.Join(other, "src", "x.py")))
+}
+
+// A session in a linked worktree owns its main checkout: the common git dir decides, not the toplevel.
+func TestWorktreeCheckBlocksAWorktreeSessionWritingIntoItsOwnMainCheckout(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	wt := filepath.Join(dir, ".claude", "worktrees", "issue-1-iets")
+	gitIn(t, dir, "worktree", "add", "-q", "-b", "issue-1-iets", wt)
+	writeLevel(t, wt, levelStandard)
+
+	res := checkIn(t, wt, dir+"/README.md", wt)
+
+	if res.Code != 2 || !strings.HasPrefix(res.Stderr, reasonWriteToMain.Tag()) {
+		t.Fatalf("got %#v, want a block", res)
+	}
+}
+
+// When git cannot name the toplevel, the hint falls back to the parent of the common git dir.
+func TestWorktreeCheckHintFallsBackToTheCommonDirParent(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	writeLevel(t, dir, levelStandard)
+	shimGit(t, "case \"$*\" in\n  *show-toplevel*) exit 1;;\nesac\nexec "+real+" \"$@\"\n")
+
+	res := checkIn(t, dir, dir+"/x.py", dir)
+
+	if want := "touch '" + dir + "/.claude/allow-main'"; res.Code != 2 || !strings.Contains(res.Stderr, want) {
+		t.Fatalf("got %#v, want a block naming %q", res, want)
 	}
 }
