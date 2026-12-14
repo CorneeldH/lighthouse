@@ -362,7 +362,7 @@ func TestHostCheckAgentsView(t *testing.T) {
 		{"reachable silent", "[agentsview]\nurl = \"" + url + "\"\n", true, nil, 0, "", true},
 		{"disabled silent", "[agentsview]\nurl = \"" + url + "\"\nenabled = false\n", false, nil, 0, "", false},
 		{"absent silent", "", false, nil, 0, "", false},
-		{"malformed never breaks", "[agentsview]\nenabled = true\n", false, nil, 0, "", false},
+		{"malformed gives one line, rc unchanged", "[agentsview]\nenabled = true\n", false, nil, 0, "config: [agentsview] in host.toml wordt genegeerd: ", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

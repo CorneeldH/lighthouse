@@ -312,10 +312,14 @@ var probeAgentsView = agentsview.Probe
 
 // warnAgentsView prints one line on errOut when host.toml enables agentsview and it does not
 // answer. It never changes the return code of HostCheck: agentsview is optional, and a
-// malformed [agentsview] is reported by the tools that need it, not here.
+// malformed [agentsview] gives one line and is otherwise ignored.
 func warnAgentsView(path string, errOut io.Writer) {
 	av, err := hostconfig.LoadAgentsView(path)
-	if err != nil || !av.Enabled {
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "config: [agentsview] in host.toml wordt genegeerd: %v\n", err)
+		return
+	}
+	if !av.Enabled {
 		return
 	}
 	if ok, err := probeAgentsView(context.Background(), av.URL); err != nil || !ok {
