@@ -11,6 +11,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/hook"
+	"github.com/CorneeldH/lighthouse/internal/levels"
 )
 
 // The fixed messages of worktree-check, word for word those of the bash hook it replaces.
@@ -28,17 +29,27 @@ const (
 // loop, as gnulib's canonicalize does.
 const loopCheckAfter = 20
 
-// WorktreeCheck warns at a write into the main checkout while it is on the default branch:
-// `forge.default_branch`, `main` when it is not set. It checks the target file of the write, not
-// the cwd. It never blocks: a warning, and a check it cannot make, go out as a systemMessage with
-// exit 0. Only "not a git repository" stays silent.
-func WorktreeCheck(ctx context.Context, _, _ string, p hook.Payload) hook.Result {
+// WorktreeCheck blocks a write into the main checkout while it is on the default branch:
+// `forge.default_branch`, `main` when it is not set. At light it only warns, as a systemMessage
+// with exit 0. It checks the target file of the write, not the cwd. Escape hatch:
+// `.claude/allow-main` in the repo root. Not fail-open: a check it cannot make blocks with
+// COULD NOT CHECK (at light it warns). Only "not a git repository" and a payload without a file
+// stay silent. root is the repo root of the session: its components.toml tells the level, and
+// without that file the level is strict.
+func WorktreeCheck(ctx context.Context, root, _ string, p hook.Payload) hook.Result {
+	installed, _, err := levels.ReadInstalled(root)
+	if err != nil {
+		// The level is unknown, so whether this may only warn is too: fail closed.
+		return hook.CouldNotCheck("Worktree check: COULD NOT CHECK — components.toml cannot be read: " + err.Error() + ".\n" +
+			"Nothing was checked, so this is no sign that the write is in a worktree.\n")
+	}
+	warns := levels.WarnsOnly(installed.Level, "worktree-check")
 	if _, err := exec.LookPath("git"); err != nil {
-		return systemMessage(worktreeMissingGit)
+		return worktreeUncheckable(warns, "", true)
 	}
 	filePath, cwd, ok := readWritePayload(p.Raw)
 	if !ok {
-		return warnUncheckable("the payload is not valid JSON.")
+		return worktreeUncheckable(warns, "the payload is not valid JSON.", false)
 	}
 	if filePath == "" {
 		return hook.Result{}
@@ -54,7 +65,7 @@ func WorktreeCheck(ctx context.Context, _, _ string, p hook.Payload) hook.Result
 	}
 	canon, err := canonMissing(abs)
 	if err != nil {
-		return warnUncheckable("cannot resolve '" + abs + "': " + err.Error() + ".")
+		return worktreeUncheckable(warns, "cannot resolve '"+abs+"': "+err.Error()+".", false)
 	}
 	abs = canon
 
@@ -70,16 +81,16 @@ func WorktreeCheck(ctx context.Context, _, _ string, p hook.Payload) hook.Result
 		if strings.Contains(rawGitDir, "not a git repository") {
 			return hook.Result{}
 		}
-		return warnUncheckable("git could not read '" + dir + "': " + orNoMessage(rawGitDir) + ".")
+		return worktreeUncheckable(warns, "git could not read '"+dir+"': "+orNoMessage(rawGitDir)+".", false)
 	}
 	rawGitCommon, err := gitCombined(ctx, dir, true, "rev-parse", "--git-common-dir")
 	if err != nil {
-		return warnUncheckable("git could not read '" + dir + "': " + orNoMessage(rawGitCommon) + ".")
+		return worktreeUncheckable(warns, "git could not read '"+dir+"': "+orNoMessage(rawGitCommon)+".", false)
 	}
 	gitDir, okDir := physicalDir(dir, gitpath.Native(rawGitDir))
 	gitCommon, okCommon := physicalDir(dir, gitpath.Native(rawGitCommon))
 	if !okDir || !okCommon {
-		return warnUncheckable("cannot resolve the git directories of '" + dir + "'.")
+		return worktreeUncheckable(warns, "cannot resolve the git directories of '"+dir+"'.", false)
 	}
 	if gitDir != gitCommon {
 		return hook.Result{}
@@ -87,26 +98,56 @@ func WorktreeCheck(ctx context.Context, _, _ string, p hook.Payload) hook.Result
 
 	branch, err := gitCombined(ctx, dir, false, "branch", "--show-current")
 	if err != nil {
-		return warnUncheckable("git could not determine the branch of '" + dir + "': " + orNoMessage(branch) + ".")
+		return worktreeUncheckable(warns, "git could not determine the branch of '"+dir+"': "+orNoMessage(branch)+".", false)
 	}
 	protected, errText, ok := defaultBranch()
 	if !ok {
-		return warnUncheckable("the protected branch could not be read: " + orNoMessage(strings.TrimRight(errText, "\n")) + ".")
+		return worktreeUncheckable(warns, "the protected branch could not be read: "+orNoMessage(strings.TrimRight(errText, "\n"))+".", false)
 	}
 	if branch != protected {
 		return hook.Result{}
 	}
 
-	return systemMessage("Worktree check: this writes into the main checkout while it is on '" + protected + "'.\n" +
-		"\n" +
-		"  " + abs + "\n" +
-		"\n" +
-		"Convention: work that produces a commit starts in a worktree on its own\n" +
-		"branch (" + worktreeAddHint() + ").\n" +
-		"Exception: read-only work, or an explicit 'on main' from the user.\n" +
-		"\n" +
-		"Note: committing on '" + protected + "' is blocked (main-commit-gate). Move\n" +
-		"this work now, not later.")
+	if warns {
+		return systemMessage("Worktree check: this writes into the main checkout while it is on '" + protected + "'.\n" +
+			"\n" +
+			"  " + abs + "\n" +
+			"\n" +
+			"Convention: work that produces a commit starts in a worktree on its own\n" +
+			"branch (" + worktreeAddHint() + ").\n" +
+			"Exception: read-only work, or an explicit 'on main' from the user.\n" +
+			"\n" +
+			"Note: committing on '" + protected + "' is blocked (main-commit-gate). Move\n" +
+			"this work now, not later.")
+	}
+	top := repoRoot(ctx, dir)
+	if allowMain(top) {
+		return hook.Result{}
+	}
+	ignoredNote := ""
+	if worktreeIgnored(ctx, dir, abs) {
+		ignoredNote = "\n" +
+			"This path is ignored by git: it is never committed, and nothing on main cleans it up.\n" +
+			"It stays in the main checkout until someone deletes it.\n"
+	}
+	return hook.Block(reasonWriteToMain, "Worktree check: blocked — this writes into the main checkout while it is on '"+protected+"'.\n"+
+		"\n"+
+		"  "+abs+"\n"+
+		ignoredNote+
+		"\n"+
+		"What you can do:\n"+
+		"  1. Work in a worktree on its own branch:\n"+
+		"     "+worktreeAddHint()+"\n"+
+		"  2. Exception: read-only work, or an explicit 'on main' from the user. Then,\n"+
+		"     deliberately and once:\n"+
+		"     touch '"+top+"/.claude/allow-main'   # and remove it afterwards\n")
+}
+
+// worktreeIgnored reports whether git ignores abs. Exit 1 is "not ignored"; any other failure
+// gives no verdict, which is treated as "not ignored": the block stands, only its extra note goes.
+func worktreeIgnored(ctx context.Context, dir, abs string) bool {
+	_, err := gitCombined(ctx, dir, false, "check-ignore", "-q", "--", abs)
+	return err == nil
 }
 
 // readWritePayload reads `.tool_input.file_path` and `.cwd` the way `jq -r '.x // empty'` does.
@@ -235,8 +276,17 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func warnUncheckable(reason string) hook.Result {
-	return systemMessage("Worktree check: COULD NOT CHECK — " + reason + worktreeUncheckableHead + worktreeAddHint() + ").")
+// worktreeUncheckable is the answer to a check that could not be made: a systemMessage when the
+// hook only warns, a block otherwise. noGit is the missing-git message, which has its own text.
+func worktreeUncheckable(warns bool, reason string, noGit bool) hook.Result {
+	msg := worktreeMissingGit
+	if !noGit {
+		msg = "Worktree check: COULD NOT CHECK — " + reason + worktreeUncheckableHead + worktreeAddHint() + ")."
+	}
+	if warns {
+		return systemMessage(msg)
+	}
+	return hook.CouldNotCheck(msg)
 }
 
 func systemMessage(msg string) hook.Result {
@@ -255,3 +305,9 @@ func isAbsPath(p string) bool {
 	}
 	return filepath.IsAbs(p)
 }
+
+// Reason of worktree-check: a write into the main checkout while it is on the default branch.
+var (
+	worktreeCheckReasons = hook.Declare("worktree-check", "write-to-main")
+	reasonWriteToMain    = worktreeCheckReasons[0]
+)

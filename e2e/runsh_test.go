@@ -67,7 +67,7 @@ exit "${FAKE_LH_RC:-0}"
 
 const (
 	blockingHook    = "main-commit-gate"
-	nonBlockingHook = "worktree-check"
+	nonBlockingHook = "level-check"
 	releaseVersion  = "v0.12.1"
 )
 
@@ -576,13 +576,13 @@ func TestRunShBuildsOnceAndNeverWaits(t *testing.T) {
 			}
 			results := runShCallsConcurrently(t, r)
 			for i, got := range results {
-				if got.code != 0 || got.stdout != "path-binary hook worktree-check\n" {
+				if got.code != 0 || got.stdout != "path-binary hook level-check\n" {
 					t.Errorf("call %d = rc %d, stdout %q", i, got.code, got.stdout)
 				}
 			}
 			r.waitBuilt(1)
 			runShCheckBuiltOnce(t, r)
-			checkRunSh(t, r.call(callOpts{}, nonBlockingHook), 0, "built-binary hook worktree-check\n", "")
+			checkRunSh(t, r.call(callOpts{}, nonBlockingHook), 0, "built-binary hook level-check\n", "")
 			if n := len(r.goCalls()); n != 1 {
 				t.Errorf("go calls after the second run = %d, want 1: %q", n, r.goCalls())
 			}
@@ -596,9 +596,9 @@ func TestRunShRunsThePreviousBinaryDuringTheBuild(t *testing.T) {
 	gate := filepath.Join(r.tmp, "go-gate")
 	got := r.call(callOpts{env: map[string]string{"FAKE_GO_GATE": gate}}, nonBlockingHook)
 	writeFile(t, r.tmp, "go-gate", "")
-	checkRunSh(t, got, 0, "old-binary hook worktree-check\n", "")
+	checkRunSh(t, got, 0, "old-binary hook level-check\n", "")
 	r.waitBuilt(1)
-	checkRunSh(t, r.call(callOpts{}, nonBlockingHook), 0, "built-binary hook worktree-check\n", "")
+	checkRunSh(t, r.call(callOpts{}, nonBlockingHook), 0, "built-binary hook level-check\n", "")
 }
 
 func TestRunShStartsNoBuild(t *testing.T) {
@@ -611,20 +611,20 @@ func TestRunShStartsNoBuild(t *testing.T) {
 		{"the stamp is the current HEAD", runShOpts{}, func(r *runShRepo) {
 			r.oldCheckoutBinary()
 			writeFile(t, r.bin, "stamp", r.head()+"\n")
-		}, "old-binary hook worktree-check\n"},
+		}, "old-binary hook level-check\n"},
 		{"use-path exists", runShOpts{}, func(r *runShRepo) {
 			r.oldCheckoutBinary()
 			writeFile(t, r.bin, "use-path", "")
-		}, "path-binary hook worktree-check\n"},
+		}, "path-binary hook level-check\n"},
 		{"no go on the PATH", runShOpts{noGo: true}, func(r *runShRepo) {
 			r.oldCheckoutBinary()
-		}, "path-binary hook worktree-check\n"},
+		}, "path-binary hook level-check\n"},
 		{"a release version", runShOpts{version: releaseVersion}, func(r *runShRepo) {
 			r.oldCheckoutBinary()
-		}, "path-binary hook worktree-check\n"},
+		}, "path-binary hook level-check\n"},
 		{"dev without source", runShOpts{noSource: true}, func(r *runShRepo) {
 			r.oldCheckoutBinary()
-		}, "path-binary hook worktree-check\n"},
+		}, "path-binary hook level-check\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -673,7 +673,7 @@ func TestRunShBuildLock(t *testing.T) {
 			t.Fatal(err)
 		}
 		age(t, filepath.Join(r.bin, "build.lock"), 100*time.Second)
-		checkRunSh(t, r.call(callOpts{}, nonBlockingHook), 0, "path-binary hook worktree-check\n", "")
+		checkRunSh(t, r.call(callOpts{}, nonBlockingHook), 0, "path-binary hook level-check\n", "")
 		r.settle()
 		if calls := r.goCalls(); len(calls) != 0 {
 			t.Errorf("go was called: %q", calls)
@@ -733,12 +733,12 @@ func TestRunShRepoRootForTheBinary(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkRunSh(t, r.call(callOpts{cwd: elsewhere, env: show}, nonBlockingHook), 0,
-			"root="+r.root+"\npath-binary hook worktree-check\n", "")
+			"root="+r.root+"\npath-binary hook level-check\n", "")
 	})
 	t.Run("a set root is kept", func(t *testing.T) {
 		r := newRunShRepo(t, runShOpts{version: releaseVersion})
 		checkRunSh(t, r.call(callOpts{env: map[string]string{"FAKE_LH_SHOW_ROOT": "1", "LIGHTHOUSE_REPO_ROOT": "/given"}}, nonBlockingHook), 0,
-			"root=/given\npath-binary hook worktree-check\n", "")
+			"root=/given\npath-binary hook level-check\n", "")
 	})
 }
 
@@ -749,7 +749,7 @@ func TestRunShFromASubdirWithASpace(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := filepath.Join("..", ".claude", "hooks", "lighthouse", "run.sh")
-	checkRunSh(t, r.call(callOpts{cwd: sub, script: script}, nonBlockingHook), 0, "path-binary hook worktree-check\n", "")
+	checkRunSh(t, r.call(callOpts{cwd: sub, script: script}, nonBlockingHook), 0, "path-binary hook level-check\n", "")
 	r.waitBuilt(1)
 	cwd, args, _ := strings.Cut(r.goCalls()[0], "|")
 	if cwd != r.root {
@@ -758,7 +758,7 @@ func TestRunShFromASubdirWithASpace(t *testing.T) {
 	if want := "build -o " + r.bin + "/lighthouse.tmp."; !strings.HasPrefix(args, want) {
 		t.Errorf("go arguments %q do not start with %q", args, want)
 	}
-	checkRunSh(t, r.call(callOpts{cwd: sub, script: script}, nonBlockingHook), 0, "built-binary hook worktree-check\n", "")
+	checkRunSh(t, r.call(callOpts{cwd: sub, script: script}, nonBlockingHook), 0, "built-binary hook level-check\n", "")
 }
 
 // With CDPATH set, `cd` on a relative path prints the directory: `here` must not take it.
@@ -766,7 +766,7 @@ func TestRunShRelativePathWithCDPATH(t *testing.T) {
 	r := newRunShRepo(t, runShOpts{version: releaseVersion})
 	script := filepath.Join(".claude", "hooks", "lighthouse", "run.sh")
 	checkRunSh(t, r.call(callOpts{script: script, env: map[string]string{"CDPATH": r.root}}, nonBlockingHook),
-		0, "path-binary hook worktree-check\n", "")
+		0, "path-binary hook level-check\n", "")
 }
 
 // Without grep or without the list it cannot be read, without dirname run.sh used to lose itself, and

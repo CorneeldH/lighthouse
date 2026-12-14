@@ -182,9 +182,9 @@ func TestRegisteredBashHookAllowsACommitOnABranch(t *testing.T) {
 }
 
 // A production change that fails this test: a wrong path or a missing registration of
-// worktree-check under the Edit|Write matcher, or a check that stops warning at a write into
-// the main checkout.
-func TestRegisteredEditHookWarnsInMainCheckout(t *testing.T) {
+// worktree-check under the Edit|Write matcher, or a check that stops blocking a write into
+// the main checkout (a fresh repo has no components.toml, which counts as strict).
+func TestRegisteredEditHookBlocksInMainCheckout(t *testing.T) {
 	repo := freshRepo(t)
 	command := registeredOne(t, "PreToolUse", "Edit|Write", "run.sh worktree-check")
 	payload := map[string]any{
@@ -193,19 +193,13 @@ func TestRegisteredEditHookWarnsInMainCheckout(t *testing.T) {
 		"tool_input": map[string]string{"file_path": filepath.Join(repo, "README.md")},
 	}
 
-	code, stdout, stderr := runRegistered(t, command, payload, repo)
+	code, _, stderr := runRegistered(t, command, payload, repo)
 
-	if code != 0 {
-		t.Fatalf("exit = %d, want 0; stderr: %s", code, stderr)
+	if code != 2 {
+		t.Fatalf("exit = %d, want 2; stderr: %s", code, stderr)
 	}
-	var out struct {
-		SystemMessage string `json:"systemMessage"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
-		t.Fatalf("stdout is not JSON: %v\n%s", err, stdout)
-	}
-	if !strings.Contains(out.SystemMessage, "Worktree check:") {
-		t.Errorf("systemMessage = %q, want it to hold %q", out.SystemMessage, "Worktree check:")
+	if !strings.Contains(stderr, "[worktree-check/write-to-main]") {
+		t.Errorf("stderr = %q, want it to hold the tag %q", stderr, "[worktree-check/write-to-main]")
 	}
 }
 
