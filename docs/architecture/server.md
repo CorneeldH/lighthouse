@@ -132,7 +132,11 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - A path under `/api/` that does not exist is a 404, never `index.html`; any other unknown path is
   `index.html`, and a path with `..` never leaves the embedded folder,
   `internal/server/server_test.go:TestRoutes` and `internal/server/server_test.go:TestSPAEscapes`.
-- The endpoints and the CLI commands `lighthouse questions` and `lighthouse returned` are thin shells over one function in `internal/overview` (`ReadQuestions`, `ReadReturned`; `QuestionsOf` and `ReturnedOf` shape the body). The CLI builds fresh from the forge and does not use the refresher cache, so it needs no running `serve`; it reads the same repos (`internal/cli/overviewcmd.go`).
+- The endpoints apply `overview.QuestionsOf` and `overview.ReturnedOf` to the cached `BuildAll`
+  overview of the refresher; the CLI commands `lighthouse questions` and `lighthouse returned` call
+  `overview.ReadQuestions` and `overview.ReadReturned` (`BuildAll` plus the same two functions, no
+  cache, no running `serve`) over the same repos, and print the same body,
+  `internal/cli/overview_parity_test.go:TestOverviewCLIMatchesEndpoint`.
 - The questions and the returned list come from one forge build; a request makes no forge call,
   `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
 - No served repo or no token at all is a 503, a forge that fails is a 502, and neither carries a list,

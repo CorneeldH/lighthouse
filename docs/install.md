@@ -265,6 +265,8 @@ build of 16–20 s, no cache, no running `serve`. They read the same repositorie
 (`[dispatch] repos` in `host.toml`, else `--repo owner/name` or `LIGHTHOUSE_FORGE_REPO`), and
 `--forge-url` (or `LIGHTHOUSE_FORGE_URL`) points them at another GitHub API. Exit code 0 when done,
 also for an empty list; 1 when the forge is not configured or a forge call fails; 2 for wrong usage.
+A repo of `[dispatch] repos` that cannot be opened (for example without a token) is skipped with a
+line on stderr, and the command still exits 0 with the remaining repos, as `serve` does.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
 worst case is 90 s until the next build starts, 60 s for that build and 15 s until the page polls:
