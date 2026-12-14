@@ -13,15 +13,11 @@ import (
 )
 
 type questionsOutput struct {
-	Body struct {
-		Questions []overview.Question `json:"questions"`
-	}
+	Body overview.QuestionsBody
 }
 
 type returnedOutput struct {
-	Body struct {
-		Returned []overview.Returned `json:"returned"`
-	}
+	Body overview.ReturnedBody
 }
 
 type cleanupOutput struct {
@@ -92,7 +88,7 @@ func registerForge(api huma.API, read func(context.Context) (overview.Overview, 
 			return nil, forgeError(err)
 		}
 		out := &questionsOutput{}
-		out.Body.Questions = o.Questions
+		out.Body = overview.QuestionsOf(o)
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-questions" })
 
@@ -102,7 +98,7 @@ func registerForge(api huma.API, read func(context.Context) (overview.Overview, 
 			return nil, forgeError(err)
 		}
 		out := &returnedOutput{}
-		out.Body.Returned = o.Returned
+		out.Body = overview.ReturnedOf(o)
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-returned" })
 }
