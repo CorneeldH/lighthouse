@@ -248,6 +248,9 @@ func prepareItem(ctx context.Context, f forge.Forge, repo repoconfig.Repo, bi fo
 		it.PRs = mergePRs(bi.ClosingPRs, onBranch)
 	}
 	slices.SortFunc(it.PRs, func(x, y forge.PR) int { return x.Number - y.Number })
+	if it.Body, err = readRepairBody(ctx, f, bi); err != nil {
+		return it, false, err
+	}
 	if status == statusController && pushRows[it.Issue] {
 		id, err := pushedQuestion(ctx, f, it.Issue, probe.Trust)
 		if err != nil {
@@ -259,6 +262,19 @@ func prepareItem(ctx context.Context, f forge.Forge, repo repoconfig.Repo, bi fo
 		it.PushedQuestion = id
 	}
 	return it, incomplete, nil
+}
+
+// readRepairBody is the body of bi when it carries the dependabot-repair label, "" otherwise: only
+// such an issue needs its marker, and the snapshot stays small.
+func readRepairBody(ctx context.Context, f forge.Forge, bi forge.BoardItem) (string, error) {
+	if !repairLabeled(bi.Labels) {
+		return "", nil
+	}
+	is, err := f.Issue(ctx, bi.Issue)
+	if err != nil {
+		return "", err
+	}
+	return is.Body, nil
 }
 
 // PushQuestionRows is the set of issues whose last run in history (oldest first) is a push row

@@ -577,8 +577,7 @@ func (c issueCtx) fixPRStartPlanned(fix *fixPRStart, fixRow runs.Row) planned {
 	a.Cause = causeOf(fix.reason, fix.arg)
 	// A fix-pr start whose run row is still open in history (fixRow) shows there as the
 	// handoff that closes in this tick; a fixRow of another command drops out of the filter.
-	a.Prompt = fixPRPrompt(a.Command, c.it.Issue, c.repo.Language, a.Cause,
-		earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
+	a.Prompt = c.fixPRPrompt(a.Command, a.Cause, earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
 	p := c.planned(a, c.now)
 	// The start replaces fixRow, which closes in this tick and still counts in the
 	// brake: on its node and its profile the start takes no new slot. A push row
@@ -1084,8 +1083,7 @@ func (c runCtx) closedIssue() (Action, bool) {
 func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	pr, ok := c.ownOpenPR()
 	if !ok || !c.done() || pr.Draft || pr.Mergeable != "MERGEABLE" || pr.Checks != "SUCCESS" ||
-		pr.Roborev == forge.RoborevOpen || c.row.MergeSHA == pr.HeadSHA || c.it.Status != statusController ||
-		c.in.Brake != nil && c.in.Brake.Paused || len(activeBlockers(c.it)) > 0 {
+		pr.Roborev == forge.RoborevOpen || c.row.MergeSHA == pr.HeadSHA || c.it.Status != statusController || c.mergeHeld() {
 		return Action{}, false, nil
 	}
 	// A push row that recorded its push routes there too when its push note never reached the
@@ -1097,6 +1095,12 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	a.Kind, a.RunID, a.SessionID, a.PR, a.HeadSHA, a.PRURL, a.End =
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
 	return a, true, nil
+}
+
+// mergeHeld reports whether the tick holds every merge of the run back: the brake is paused, a
+// blocker is active, or the item is a dependabot-repair issue (noMerge).
+func (c runCtx) mergeHeld() bool {
+	return c.in.Brake != nil && c.in.Brake.Paused || len(activeBlockers(c.it)) > 0 || c.noMerge()
 }
 
 // mergeByPusher hands the merge of pr to the merge pusher, which merges with the workflow token
@@ -1133,10 +1137,11 @@ func (c runCtx) ownOpenPR() (forge.PR, bool) {
 }
 
 // green settles a Done run with a green PR that is not its own: the controller merges only its
-// own PR (mergeReady), so a run with an open own PR never ends here.
+// own PR (mergeReady), so a run with an open own PR never ends here. The own PR of an issue the
+// tick merges nothing of (noMerge) counts as not its own: the run ends done and a human merges.
 func (c runCtx) green() (Action, bool) {
 	pr, green := greenPR(c.it.PRs)
-	if _, own := c.ownOpenPR(); own || !green || !c.done() {
+	if _, own := c.ownOpenPR(); own && !c.noMerge() || !green || !c.done() {
 		return Action{}, false
 	}
 	a := c.base
@@ -1657,7 +1662,7 @@ type issueCtx struct {
 // marks or gives back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
 	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
-		c.answer, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
+		c.answer, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
 		}
@@ -2442,8 +2447,12 @@ func lastRunOf(history []runs.Row, issue int, session string) (runs.Row, bool) {
 }
 
 // closeCheck starts the end command after a PR merged that does not close the issue, once
-// per PR, when the issue was under the controller (a Started) before the merge.
+// per PR, when the issue was under the controller (a Started) before the merge. A
+// dependabot-repair issue gets none: the job's Run closes it.
 func (c issueCtx) closeCheck() (planned, bool) {
+	if c.noMerge() {
+		return planned{}, false
+	}
 	for _, pr := range c.it.PRs {
 		if pr.Closes || pr.State != "MERGED" || !c.startedBefore(pr.MergedAt) {
 			continue
@@ -2493,10 +2502,11 @@ func (c issueCtx) startedBefore(t time.Time) bool {
 	return false
 }
 
-// newIssue starts an issue without any protocol comment on its own branch.
+// newIssue starts an issue without any protocol comment on its own branch. A dependabot-repair
+// issue with a marker dependabotStart can read is that rule's, also once its key is spent.
 func (c issueCtx) newIssue() (planned, bool) {
 	key := "start:" + strconv.Itoa(c.it.Issue)
-	if len(c.hs) > 0 || c.spent(key) {
+	if _, claimed := c.repairMarker(); claimed || len(c.hs) > 0 || c.spent(key) {
 		return planned{}, false
 	}
 	a := c.fresh(triggerHandoff, key, cmdStartIssue+" "+strconv.Itoa(c.it.Issue), c.issueBranch())
