@@ -72,7 +72,7 @@ func trajectoryArgs(cmd *cobra.Command, args []string) error {
 		if _, err := strconv.ParseInt(args[0], 10, 64); err != nil {
 			return usageErr(fmt.Errorf("%s: the id must be a number, got %q", cmd.CommandPath(), args[0]))
 		}
-		return nil
+		return noFiltersWithID(cmd)
 	}
 	return nil
 }
