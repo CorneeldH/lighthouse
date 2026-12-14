@@ -111,7 +111,7 @@ func (g *goLookup) setup() (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return config.Parse(proposed, configPath)
+	return config.ParseTolerant(proposed, configPath)
 }
 
 func (g *goLookup) lookup(key string) (string, bool, error) {

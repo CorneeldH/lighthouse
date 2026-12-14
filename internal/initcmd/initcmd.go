@@ -30,6 +30,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/agentsmd"
 	"github.com/CorneeldH/lighthouse/internal/automemory"
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/created"
 	"github.com/CorneeldH/lighthouse/internal/deps"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -1127,6 +1128,19 @@ func proposeConfig(old []byte, tables []projectconfig.Table) (out []byte, manual
 	return out, manual, err
 }
 
+// removeRemovedKeys drops the keys of config.RemovedKeys that have no Hint from src and
+// reports each on w.
+func removeRemovedKeys(w io.Writer, src []byte) ([]byte, error) {
+	out, removed, err := projectconfig.RemoveKeys(src, config.RemovedKeys)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range removed {
+		_, _ = fmt.Fprintf(w, "lighthouse.toml: [%s] %s verwijderd (niet meer gelezen sinds %s)\n", k.Table, k.Key, k.Version)
+	}
+	return out, nil
+}
+
 func planConfig(o Options, load func(string) (*planned, error), desired []packs.Unit, tables []projectconfig.Table, haveRepo bool, writeLevel string) error {
 	p, err := load(configPath)
 	if err != nil {
@@ -1145,6 +1159,9 @@ func planConfig(o Options, load func(string) (*planned, error), desired []packs.
 		migrated, before, after, stale := migrateGateCommand(p.old, installed)
 		reportGateCommand(o.Err, before, after, stale)
 		base = migrated
+		if base, err = removeRemovedKeys(o.Err, base); err != nil {
+			return err
+		}
 	}
 	out, manual, err := proposeConfig(base, tables)
 	if err != nil {
