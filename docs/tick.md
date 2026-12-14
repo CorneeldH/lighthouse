@@ -3,7 +3,7 @@
 `lighthouse tick` is de dispatcher-tick: een eigen proces dat een timer of cron periodiek start.
 Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controller` zet, leest
 [triage.md](triage.md). Het ontwerp staat in
-[de dispatcher-spec](developer/planning/specs/2026-10-27-m2-dispatcher-design.md) (§2 *Configuratie*,
+de dispatcher-spec (§2 *Configuratie*,
 §3 *De tick*).
 
 ## Wat tick doet
@@ -431,7 +431,7 @@ Vraag aan de gebruiker vanuit de werkplek post `lighthouse ask`, zie [ask.md](as
 
 Per open run beslist decide elke tick wat er van de run wordt, op de metingen van stap 6. De
 volgorde is vast en de eerste treffer wint. Het ontwerp staat in
-[de dispatcher-spec](developer/planning/specs/2026-10-27-m2-dispatcher-design.md) (§7). "Klaar" is
+de dispatcher-spec (§7). "Klaar" is
 een forge-stand `done` zonder werk na de Stop in het transcript: geen lopend achtergrondwerk
 (`Background` is 0) en geen beurt na de laatste Stop (`TurnOpen` is onwaar), zie
 [workplace.md](workplace.md#transcripten). Forge zet een sessie op `done` bij de Stop-hook, ook
@@ -651,7 +651,7 @@ werkplek leest en beslist of het werk veilig hervat kan worden.
 - de reden is niet `reason_needs_brainstorm`, `reason_interactive`, `reason_own_work` (de
   terugvaller van `apply`), `reason_start_failed` of `reason_pusher_no_after`, en er is **geen actieve
   blokkade**. Dat laatste geldt voor elke Teruggegeven, niet alleen die van regel 13 (zie
-  *Keuzes van de ontwerper* in de [spec](developer/planning/specs/2026-12-06-issue-546-mens-nodig-en-teruggave-onderzoek-design.md));
+  *Keuzes van de ontwerper* in de spec);
 - `investigate:<comment-id van de Teruggegeven>` is nog niet gebruikt.
 
 Een Teruggegeven die dit haalt krijgt geen label en blijft op `Controller` (`apply` slaat label en
@@ -775,7 +775,7 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 ## Geplande runs
 
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
-ontwerp staat in [de spec](developer/planning/specs/2026-11-16-issue-121-geplande-runs-design.md).
+ontwerp staat in de spec.
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
 [Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
@@ -1689,7 +1689,7 @@ Elk uur vergelijkt de tick per repo van `[dispatch] repos` de pakketversie met d
 meldt een achterstand met een issue. Het moment van de laatste kijk staat in de state-map
 (`telemetry/last-pack-check`) en wordt ook na een mislukte kijk geschreven. De tick installeert niets en
 pusht niets: hij draait geen `init --upgrade`. Besluiten en afwijzingen staan in de
-[spec](developer/planning/specs/2026-12-07-issue-475-pakket-achterstand-design.md).
+spec.
 
 **De bron.** De pakketversie is het veld `version` van `.lighthouse/manifest.toml` zoals dat op de default
 branch van origin staat (`git fetch` en `git show`), niet de werkboom van de repo: na de merge van de
