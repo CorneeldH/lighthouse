@@ -139,30 +139,36 @@ type analyser struct {
 
 func (a *analyser) check(ctx context.Context, c forge.Check) (Result, error) {
 	r := Result{Check: c.Name}
-	if err := a.redOnMain(ctx, c, &r); err != nil {
-		return r, err
-	}
-	log, ok, err := a.log(ctx, c, &r)
+	log, ok, err := a.log(ctx, c, "check", &r)
 	if err != nil {
 		return r, err
 	}
-	if !ok && a.filesErr != nil {
+	if ok {
+		a.fromLog(log, &r)
+	} else if a.filesErr != nil {
 		r.Reasons = append(r.Reasons, fmt.Sprintf("changed files unavailable: %v", a.filesErr))
 	}
-	if ok {
-		a.diffTouches(log, &r)
-		if p := MatchPattern(log); p != "" {
-			r.EnvPattern = &p
-		} else {
-			r.Reasons = append(r.Reasons, "no known environment pattern in the log")
-		}
+	if err := a.redOnMain(ctx, c, log, ok, &r); err != nil {
+		return r, err
 	}
 	r.Conclusion = conclude(r.RedOnMain, r.DiffTouches, r.EnvPattern)
 	return r, nil
 }
 
-// redOnMain is question 1: is the same check red on the default branch?
-func (a *analyser) redOnMain(ctx context.Context, c forge.Check, r *Result) error {
+// fromLog answers questions 2 and 3 from the log of the red check.
+func (a *analyser) fromLog(log string, r *Result) {
+	a.diffTouches(log, r)
+	if p := MatchPattern(log); p != "" {
+		r.EnvPattern = &p
+	} else {
+		r.Reasons = append(r.Reasons, "no known environment pattern in the log")
+	}
+}
+
+// redOnMain is question 1: does the same check fail on the default branch in
+// the same way? A red bucket alone is not enough: main may be red for another
+// reason while the PR breaks something else.
+func (a *analyser) redOnMain(ctx context.Context, c forge.Check, prLog string, haveLog bool, r *Result) error {
 	m, err := a.src.RefChecks(ctx, a.branch, c.Name)
 	if err != nil {
 		return fmt.Errorf("check %q on %s: %w", c.Name, a.branch, err)
@@ -173,8 +179,7 @@ func (a *analyser) redOnMain(ctx context.Context, c forge.Check, r *Result) erro
 	}
 	switch m.Bucket {
 	case "fail":
-		v := true
-		r.RedOnMain = &v
+		return a.sameFailure(ctx, *m, prLog, haveLog, r)
 	case "pass":
 		v := false
 		r.RedOnMain = &v
@@ -184,15 +189,83 @@ func (a *analyser) redOnMain(ctx context.Context, c forge.Check, r *Result) erro
 	return nil
 }
 
-// log fetches the job log; ok is false, with a reason, when there is none.
-func (a *analyser) log(ctx context.Context, c forge.Check, r *Result) (string, bool, error) {
+// sameFailure sets red_on_main true only when the PR log fails no package that
+// main's log does not, and main's log shows the environment pattern of the PR.
+func (a *analyser) sameFailure(ctx context.Context, m forge.Check, prLog string, haveLog bool, r *Result) error {
+	if !haveLog {
+		r.Reasons = append(r.Reasons, "no log of the PR check: cannot compare with "+a.branch)
+		return nil
+	}
+	mainLog, ok, err := a.log(ctx, m, a.branch+" check", r)
+	if err != nil || !ok {
+		return err
+	}
+	if reason := a.compareFailures(prLog, mainLog); reason != "" {
+		r.Reasons = append(r.Reasons, reason)
+		return nil
+	}
+	v := true
+	r.RedOnMain = &v
+	return nil
+}
+
+// compareFailures returns why the PR failure is not main's failure, or "".
+func (a *analyser) compareFailures(prLog, mainLog string) string {
+	if a.module == "" {
+		return a.moduleReason + ": cannot compare failed packages with " + a.branch
+	}
+	pr, unmapped := failedDirs(prLog, a.module)
+	if len(unmapped) > 0 {
+		return "failed package outside the module: " + strings.Join(unmapped, ", ")
+	}
+	if len(pr) == 0 {
+		return "no failed Go package derivable from the log of the PR check"
+	}
+	onMain, _ := failedDirs(mainLog, a.module)
+	if extra := missingFrom(pr, onMain); len(extra) > 0 {
+		return "PR fails packages that " + a.branch + " does not: " + strings.Join(extra, ", ")
+	}
+	if p := MatchPattern(prLog); p != "" && !patternMatches(p, mainLog) {
+		return a.branch + " log shows no such environment pattern: " + p
+	}
+	return ""
+}
+
+// missingFrom returns the elements of want that are not in have.
+func missingFrom(want, have []string) []string {
+	in := map[string]bool{}
+	for _, h := range have {
+		in[h] = true
+	}
+	var out []string
+	for _, w := range want {
+		if !in[w] {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// patternMatches reports whether the named pattern matches log.
+func patternMatches(name, log string) bool {
+	for _, p := range Patterns {
+		if p.Name == name {
+			return p.Re.MatchString(log)
+		}
+	}
+	return false
+}
+
+// log fetches the job log of c, called who in reasons; ok is false, with a
+// reason, when there is none.
+func (a *analyser) log(ctx context.Context, c forge.Check, who string, r *Result) (string, bool, error) {
 	if c.Job == 0 {
-		r.Reasons = append(r.Reasons, "check has no job: no log to read")
+		r.Reasons = append(r.Reasons, who+" has no job: no log to read")
 		return "", false, nil
 	}
 	log, err := a.src.JobLog(ctx, c.Job)
 	if errors.Is(err, forge.ErrNoJobLog) {
-		r.Reasons = append(r.Reasons, fmt.Sprintf("no log for job %d", c.Job))
+		r.Reasons = append(r.Reasons, fmt.Sprintf("no log for job %d of the %s", c.Job, who))
 		return "", false, nil
 	}
 	if err != nil {

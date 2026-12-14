@@ -14,6 +14,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 )
 
+const mainJob = 2
+
 const (
 	testModule  = "example.com/lh"
 	testBranch  = "main"
@@ -38,6 +40,8 @@ type fakeSource struct {
 	checksErr error
 	logs      map[int64]string
 	logErr    error
+	noLogJobs map[int64]bool
+	failJobs  map[int64]error
 	files     []string
 	filesErr  error
 	main      map[string]*forge.Check
@@ -51,6 +55,12 @@ func (f *fakeSource) Checks(context.Context, int) ([]forge.Check, error) {
 func (f *fakeSource) JobLog(_ context.Context, job int64) (string, error) {
 	if f.logErr != nil {
 		return "", f.logErr
+	}
+	if f.noLogJobs[job] {
+		return "", forge.ErrNoJobLog
+	}
+	if err := f.failJobs[job]; err != nil {
+		return "", err
 	}
 	return f.logs[job], nil
 }
@@ -70,12 +80,12 @@ func (f *fakeSource) RefChecks(_ context.Context, ref, name string) (*forge.Chec
 func scenario(mainBucket, log string, files ...string) *fakeSource {
 	s := &fakeSource{
 		checks: []forge.Check{{Name: checkTest, Bucket: bucketFail, Job: 1}},
-		logs:   map[int64]string{1: log},
+		logs:   map[int64]string{1: log, mainJob: log},
 		files:  files,
 		main:   map[string]*forge.Check{},
 	}
 	if mainBucket != "" {
-		s.main[checkTest] = &forge.Check{Name: checkTest, Bucket: mainBucket}
+		s.main[checkTest] = &forge.Check{Name: checkTest, Bucket: mainBucket, Job: mainJob}
 	}
 	return s
 }
@@ -406,5 +416,101 @@ func TestAnalyseUsesRepositoryRootFromNestedDir(t *testing.T) {
 	res, err := Analyse(context.Background(), scenario(bucketFail, log, "tools/gen/x_test.go"), 7, "", testBranch)
 	if err != nil || len(res) != 1 || !boolIs(res[0].DiffTouches, true) {
 		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+// withMainLog gives the check on main a different log than the PR's.
+func withMainLog(s *fakeSource, log string) *fakeSource {
+	s.logs[mainJob] = log
+	return s
+}
+
+const (
+	tmpLog      = "want /private/var/folders/ab/T/x, got /var/folders/ab/T/x"
+	failX       = "FAIL\texample.com/lh/internal/x\t0.1s\n"
+	failPack    = "FAIL\texample.com/lh/internal/packcontract\t0.1s\n"
+	mainOnlyLog = failX + tmpLog
+	prBothLog   = failX + failPack + tmpLog
+)
+
+// The breakage of the PR hides behind a persistent red on main: a package that
+// main does not fail must keep the answer open.
+func TestPRFailingMorePackagesThanMainIsNotOnMain(t *testing.T) {
+	s := withMainLog(scenario(bucketFail, prBothLog, "pack/core/skills/x/SKILL.md"), mainOnlyLog)
+	r := analyseOne(t, s)
+	if r.RedOnMain != nil || r.Conclusion != concUnknown || !reasonsContain(r, "internal/packcontract") {
+		t.Fatalf("unexpected: %+v", r)
+	}
+}
+
+func TestSameFailureOnMainStillGivesEnvironment(t *testing.T) {
+	s := withMainLog(scenario(bucketFail, mainOnlyLog, "notes/x.md"), mainOnlyLog)
+	r := analyseOne(t, s)
+	if r.Conclusion != concEnv || !boolIs(r.RedOnMain, true) {
+		t.Fatalf("unexpected: %+v", r)
+	}
+}
+
+func TestPRFailingFewerPackagesThanMainIsOnMain(t *testing.T) {
+	s := withMainLog(scenario(bucketFail, mainOnlyLog, "notes/x.md"), prBothLog)
+	if r := analyseOne(t, s); !boolIs(r.RedOnMain, true) {
+		t.Fatalf("subset must count as red on main: %+v", r)
+	}
+}
+
+func TestMainLogWithoutThePatternIsNotOnMain(t *testing.T) {
+	s := withMainLog(scenario(bucketFail, mainOnlyLog, "notes/x.md"), failX+"assertion failed")
+	r := analyseOne(t, s)
+	if r.RedOnMain != nil || r.Conclusion != concUnknown || !reasonsContain(r, "no such environment pattern") {
+		t.Fatalf("unexpected: %+v", r)
+	}
+}
+
+func TestMainLogMatchingOtherPatternIsNotOnMain(t *testing.T) {
+	s := withMainLog(scenario(bucketFail, mainOnlyLog, "notes/x.md"), failX+netLog)
+	if r := analyseOne(t, s); r.RedOnMain != nil || r.Conclusion != concUnknown {
+		t.Fatalf("pattern of the PR must match on main: %+v", r)
+	}
+}
+
+func TestMainWithoutJobOrLogIsNull(t *testing.T) {
+	s := scenario(bucketFail, mainOnlyLog, "notes/x.md")
+	s.main[checkTest].Job = 0
+	r := analyseOne(t, s)
+	if r.RedOnMain != nil || r.Conclusion != concUnknown || !reasonsContain(r, "no job") {
+		t.Fatalf("job 0: %+v", r)
+	}
+	s = scenario(bucketFail, mainOnlyLog, "notes/x.md")
+	delete(s.logs, mainJob)
+	s.logErr = nil
+	s.noLogJobs = map[int64]bool{mainJob: true}
+	r = analyseOne(t, s)
+	if r.RedOnMain != nil || r.Conclusion != concUnknown || !reasonsContain(r, "no log for job") {
+		t.Fatalf("no log: %+v", r)
+	}
+}
+
+func TestMainLogWithoutFailedPackageIsNull(t *testing.T) {
+	s := withMainLog(scenario(bucketFail, mainOnlyLog, "notes/x.md"), tmpLog)
+	if r := analyseOne(t, s); r.RedOnMain != nil || r.Conclusion != concUnknown {
+		t.Fatalf("main without FAIL lines cannot cover the PR: %+v", r)
+	}
+}
+
+func TestMainJobLogFailureIsError(t *testing.T) {
+	s := scenario(bucketFail, mainOnlyLog, "notes/x.md")
+	s.failJobs = map[int64]error{mainJob: errors.New("boom mainlog")}
+	_, err := AnalyseModule(context.Background(), s, 7, "", testBranch, testModule)
+	if err == nil || !strings.Contains(err.Error(), "boom mainlog") {
+		t.Fatalf("want error, got %v", err)
+	}
+}
+
+func TestMissingFromAndPatternMatches(t *testing.T) {
+	if got := missingFrom([]string{"a", "b"}, []string{"b"}); !reflect.DeepEqual(got, []string{"a"}) {
+		t.Fatalf("missingFrom = %v", got)
+	}
+	if patternMatches("network", tmpLog) || !patternMatches("tmp-path", tmpLog) || patternMatches("nope", tmpLog) {
+		t.Fatal("patternMatches wrong")
 	}
 }
