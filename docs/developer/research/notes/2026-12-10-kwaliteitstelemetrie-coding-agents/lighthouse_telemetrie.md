@@ -43,7 +43,7 @@ transcripts times a price table, Recovered from git history and forge issues aft
 - Adopted = findings with `decision = 'adopted'` / findings with a decision (`adopted` +
   `rejected`). `left_open` and no decision (`undecided`) are counted separately and shown under the
   block, not as rejected — [components.go:339-359](../../../../../internal/telemetry/report/components.go);
-  [spec #379 §4](../../../../../docs/developer/planning/specs/2026-11-24-issue-379-telemetrie-ui-design.md)
+  spec #379 §4
 - Decision mapping from the record: `accept`, `spec`, `minor_yes` -> `adopted`; `reject`,
   `minor_no` -> `rejected`; `accepted_open`, `defer` -> `left_open`; none (only on `aborted`) ->
   empty — [docs/review-index.md:109-111](../../../../../docs/review-index.md)
@@ -60,7 +60,7 @@ transcripts times a price table, Recovered from git history and forge issues aft
 - Trajectory cost = sum of `usage.cost` over all runs and sessions; NULL if there are no usage rows
   or any row is unpriced ("a partly priced sum is too low") —
   [internal/telemetry/report/load.go:41-44, 266-280](../../../../../internal/telemetry/report/load.go);
-  [spec #379 §4](../../../../../docs/developer/planning/specs/2026-11-24-issue-379-telemetrie-ui-design.md)
+  spec #379 §4
 - Cost is always an *estimate*: tokens (input, output, cache read, cache write 5m/1h) times
   `internal/telemetry/prices.toml` (USD per million tokens, rows with `as_of` "valid from", source
   = Anthropic pricing page). An unpriced model id (e.g. alias `sonnet`) gives NULL, never a guess;
@@ -69,7 +69,7 @@ transcripts times a price table, Recovered from git history and forge issues aft
   [docs/install.md:513-526](../../../../../docs/install.md)
 - Review cost is fixed *not measured* ("review costs: not recorded"): Codex output has no tokens and
   the collector reads only Claude transcripts — [docs/telemetry-ui.md:79-80](../../../../../docs/telemetry-ui.md);
-  [spec #379 Niet-doelen](../../../../../docs/developer/planning/specs/2026-11-24-issue-379-telemetrie-ui-design.md)
+  spec #379 Niet-doelen
 - Timeline puts cost in the ISO week of `usage.recorded_at` (collection time), not of the work; a
   first collect over old transcripts puts all earlier cost into one week (known limitation) —
   [docs/telemetry-ui.md:37-42](../../../../../docs/telemetry-ui.md)
@@ -222,7 +222,7 @@ review_runs, recoveries, recovery_items, trajectory_events. Each telemetry row c
 - Provenance `(source, source_id, recorded_at)` unique on `(source, source_id)` on every telemetry
   row; writers idempotent (`INSERT … ON CONFLICT DO NOTHING`) —
   [docs/install.md:410-425](../../../../../docs/install.md);
-  [spec gegevensmodel](../../../../../docs/developer/planning/specs/2026-11-19-telemetrie-gegevensmodel-design.md)
+  spec gegevensmodel
 
 **How a trajectory is linked, issue -> merge -> recovery**
 - Dispatcher runs: `Take` links every issue run to its trajectory when it claims the run —
@@ -246,7 +246,7 @@ review_runs, recoveries, recovery_items, trajectory_events. Each telemetry row c
   `message.id`, derives setup and lane, writes questions/answers —
   [internal/cli/telemetry_collect.go:71-110](../../../../../internal/cli/telemetry_collect.go);
   [docs/install.md:488-526](../../../../../docs/install.md);
-  [spec #375](../../../../../docs/developer/planning/specs/2026-11-24-issue-375-inzet-kosten-tokens-design.md)
+  spec #375
 - SessionStart hook `telemetry-collect-check` writes a version observation sidecar and starts
   `lighthouse telemetry collect --since-last` detached; never blocks, never opens the DB —
   [internal/hooks/telemetrycollectcheck.go:23-44](../../../../../internal/hooks/telemetrycollectcheck.go)
@@ -258,7 +258,7 @@ review_runs, recoveries, recovery_items, trajectory_events. Each telemetry row c
 ### Inferences
 - The model is a normalised relational star around the trajectory, chosen over a single event table
   with JSON payloads (option B rejected: "every UI question becomes JSON parsing") —
-  [spec gegevensmodel, Aanpakken](../../../../../docs/developer/planning/specs/2026-11-19-telemetrie-gegevensmodel-design.md).
+  spec gegevensmodel, Aanpakken.
   That is the opposite of OTel's span/event shape; an exporter would have to flatten it.
 - The `trajectory` (repo+issue) corresponds to what trace tools call a session/thread at best, but
   it spans days, many processes, several harness sessions and post-merge activity by other people.
@@ -295,37 +295,37 @@ OpenCode out of scope.
 - Data model: single event table with JSON payload rejected (UI queries become JSON parsing, checks
   move to Go); wide columns on `runs` rejected (no room for multiple findings per run or usage per
   model); per-(cwd,branch) session segments rejected ("eenvoud weegt zwaarder") —
-  [spec gegevensmodel:75-99](../../../../../docs/developer/planning/specs/2026-11-19-telemetrie-gegevensmodel-design.md)
+  spec gegevensmodel:75-99
 - Cost source: tokens x price table (`estimate`) chosen over quota share of the 5h/week window
   (`quota`: "niet eerlijk toe te rekenen bij parallelle sessies") and over both. Actual billed cost
   not measured: user is on a subscription; `total_cost_usd` exists only in the `claude -p` JSON
   envelope. In-transcript `cost-state` lines rejected as source (in ~half of transcripts, not
   splittable per run window) —
-  [spec #375:30-40, 58-66, 96-104](../../../../../docs/developer/planning/specs/2026-11-24-issue-375-inzet-kosten-tokens-design.md)
+  spec #375:30-40, 58-66, 96-104
 - Collection trigger: SessionEnd hook rejected (does not fire on a killed session); chosen: collect
-  command + tick job + background catch-up at SessionStart — [spec #375:106-113](../../../../../docs/developer/planning/specs/2026-11-24-issue-375-inzet-kosten-tokens-design.md)
+  command + tick job + background catch-up at SessionStart — spec #375:106-113
 - UI architecture: aggregation in Go chosen over raw rows to React (harder to test, payload grows)
   and over CLI-first report (AC needed timeline and drilldown) —
-  [spec #379 Aanpak](../../../../../docs/developer/planning/specs/2026-11-24-issue-379-telemetrie-ui-design.md)
+  spec #379 Aanpak
 - Review cost: explicitly a non-goal, shown as not measured (Codex output has no tokens) —
-  [spec #379 Niet-doelen](../../../../../docs/developer/planning/specs/2026-11-24-issue-379-telemetrie-ui-design.md)
+  spec #379 Niet-doelen
 - `task_review` (SDD ledger) not compared: ledger reaches the DB only through manual `review-index
   --ledger`, is deleted at end of the SDD run, has no per-task review unit and no adopted decision;
   "a comparison would measure who indexed the ledger" —
   [components.go:134](../../../../../internal/telemetry/report/components.go)
 - Anti-goals: a comparison that looks causal; a missing measure shown as 0; transcript or review
   content in the UI; a UI that writes —
-  [spec #379 Anti-doelen](../../../../../docs/developer/planning/specs/2026-11-24-issue-379-telemetrie-ui-design.md)
+  spec #379 Anti-doelen
 - Version changes (#380) are derived from `setups`, not stored; a stored `version_changes` table and
   a separate `telemetry changes` command plus job were rejected —
-  [spec #380:41-56](../../../../../docs/developer/planning/specs/2026-11-24-issue-380-versiewissel-design.md)
+  spec #380:41-56
 - Follow-up milestone #14 "Explore/exploit: lighthouse stelt zichzelf bij" (3 open, 6 closed) adds
   deterministic assignment of trajectories to `variant:<component>=<choice>` arms (hash of repo+issue
   under `share`, `sample` cap, intention-to-treat on fallback) —
   [docs/install.md:589-640](../../../../../docs/install.md);
-  [spec #388 Uitkomstmaten:133-145](../../../../../docs/developer/planning/specs/2026-11-24-issue-388-explore-exploit-design.md)
+  spec #388 Uitkomstmaten:133-145
 - #388 No-go: "Geen tweede telemetrie-opslag of tweede dashboard: vergelijkingen leven in
-  `lighthouse.db` en in hun issue" — [spec #388:342-347](../../../../../docs/developer/planning/specs/2026-11-24-issue-388-explore-exploit-design.md)
+  `lighthouse.db` en in hun issue" — spec #388:342-347
 - #584 verification found real bugs: controller-run sidecars written to a read-only mount (all 148
   run setups had NULL versions), missing prices, no re-pricing of rows whose transcript was gone;
   all fixed in #652 — [issue #584](https://github.com/CorneeldH/lighthouse/issues/584)
@@ -357,7 +357,7 @@ have no request-level home.
 - Triage spec: lighthouse copies `env` from `~/.claude/settings.json` onto the judge process "Zo
   blijven de OTEL-telemetrie-variabelen gelden" — i.e. Claude Code's own OTel, configured by the
   user, keeps flowing to wherever the user sends it; lighthouse does not read it —
-  [spec triage-leesgrens:112-117](../../../../../docs/developer/planning/specs/2026-11-01-triage-leesgrens-design.md)
+  spec triage-leesgrens:112-117
 - Ingest is Claude Code only: `harnessName = "claude-code"`; transcripts found under
   `~/.claude/projects` — [internal/telemetry/collect/process.go:15-22](../../../../../internal/telemetry/collect/process.go);
   [internal/transcripts/transcripts.go](../../../../../internal/transcripts/transcripts.go)
@@ -439,7 +439,7 @@ an embedded React 19 + Vite + Tailwind/shadcn SPA from the same address; telemet
   `TelemetryTab`, `TimelineView`, `TrajectoryDetail`, `TrajectoryList` —
   [web/src/components/telemetry/](../../../../../web/src/components/telemetry/TelemetryTab.tsx)
 - Design principle: "De logica zit in Go en is daar getest; de UI is dun" —
-  [spec #379 Ontwerpprincipe](../../../../../docs/developer/planning/specs/2026-11-24-issue-379-telemetrie-ui-design.md)
+  spec #379 Ontwerpprincipe
 - Earlier research: serve is read-mostly, no auth (tailnet boundary) —
   [lighthouse_intern.md:153](../2026-12-09-agentwerkplekken-en-lighthouse-strategie/lighthouse_intern.md)
 

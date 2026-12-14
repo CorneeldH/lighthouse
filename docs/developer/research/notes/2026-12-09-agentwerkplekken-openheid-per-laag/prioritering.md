@@ -18,7 +18,7 @@ Method note. Primary sources only, where possible. I shallow-cloned each open-so
 
 Links below point to `main`. Closed products (GitHub, GitLab, Linear, Plane) come from vendor docs and changelogs. General tool profiles are in `../Agentwerkplekken en lighthouse strategie/` and are not repeated here.
 
-**Lighthouse baseline, for a like-for-like comparison** ([docs/priorities.md](../../../../../docs/priorities.md), [milestone priority spec](../../../../../docs/developer/planning/specs/2026-11-20-milestone-prioriteit-design.md)):
+**Lighthouse baseline, for a like-for-like comparison** ([docs/priorities.md](../../../../../docs/priorities.md), milestone priority spec):
 
 - Every input is forge state: open issues, open milestones, `blocked_by` (GitHub REST `issue_dependencies`; GitLab links), labels `needs_*`/`blocked_*`, and board status.
 - A human-chosen milestone rank lives *on the forge* as a line `Priority: N` in the milestone description. The UI writes it with optimistic concurrency (409 on a stale `from`).
