@@ -65,7 +65,19 @@ de rang.
   regel; staat hij er niet, dan komt hij onderaan, na een lege regel. De Go-code
   (`internal/priorities/rank.go`) en de SPA (`web/src/lib/priorities/rank.ts`) lezen en
   schrijven hem op dezelfde manier.
-- **Het endpoint.** `POST /api/priorities/milestone-ranks` met `{repo, changes: [{number, from,
+- **Het commando.** `lighthouse priorities [--json]` leest de prioriteringslijsten vers van de
+  forge, zonder dat `serve` draait, en `lighthouse priorities set-rank --repo <owner/name>
+  <number>:<from>:<to>...` schrijft de rang van een of meer milestones (`<from>` is de rang die
+  de milestone nu heeft, `none` als hij er geen heeft; `<to>` de nieuwe rang). Met `--json`
+  geven beide dezelfde JSON als het endpoint (de lijsten van `/api/priorities` en `{written}`).
+  Exit 0 is gelukt, 1 is een forge-, database-, onbekende-repo- of verouderde-rangfout (bij een
+  verouderde rang is niets geschreven), 2 is verkeerd gebruik. Een milestone zonder rang zet je
+  op rang 1 met `lighthouse priorities set-rank --repo <owner/name> 3:none:1`.
+  `lighthouse priorities` ziet dezelfde repo's als `serve` met zijn standaardwaarden (host.toml
+  `[dispatch] repos`, anders `LIGHTHOUSE_FORGE_REPO` en `LIGHTHOUSE_FORGE_URL`); een
+  `serve --repo` die alleen als vlag is gezet ziet het commando niet. De termen (run, milestone)
+  staan in [de woordenlijst](woordenlijst.md).
+- **Het endpoint.** De CLI roept dezelfde Go-functie aan (`priorities.Rank`). `POST /api/priorities/milestone-ranks` met `{repo, changes: [{number, from,
   to}]}`; de SPA berekent welke milestones een nieuwe rang krijgen, de server rekent geen
   volgorde uit. Hij leest elke milestone vers van de forge en schrijft pas als elke `from`
   nog klopt, en werkt na elke schrijfactie de cache bij. Antwoorden: 200 met `{written}`; 403
