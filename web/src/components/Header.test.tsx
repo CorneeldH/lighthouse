@@ -69,6 +69,33 @@ describe('Header', () => {
     release()
   })
 
+  it('warns about a stale embedded UI', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(json('{"version":"dev","ui_commit":"abc","ui_status":"stale"}')),
+      ),
+    )
+
+    renderHeader()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Oude web-UI')
+  })
+
+  it.each([
+    ['ok', '{"version":"dev","ui_commit":"abc","ui_status":"ok"}'],
+    ['unknown', '{"version":"dev","ui_commit":"","ui_status":"unknown"}'],
+    ['release', '{"version":"1.2.3","ui_commit":"","ui_status":"release"}'],
+    ['an old body', '{"version":"1.2.3"}'],
+  ])('shows no banner for %s', async (_name, body) => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(json(body))))
+
+    renderHeader()
+
+    await screen.findByText(/^(dev|1\.2\.3)$/)
+    expect(screen.queryByText(/Oude web-UI/)).toBeNull()
+  })
+
   it('shows an alert when fetch fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
 

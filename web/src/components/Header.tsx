@@ -4,7 +4,7 @@ import { type JSX, useState, useSyncExternalStore } from 'react'
 import { SERVER_DOWN_STEP } from '@/lib/api'
 import { formatAgo } from '@/lib/format'
 import { useNow } from '@/lib/now'
-import { useVersion } from '@/lib/queries'
+import { useUiStatus, useVersion } from '@/lib/queries'
 import { roleClass } from './role'
 import { ThemeToggle } from './ThemeToggle'
 
@@ -26,6 +26,7 @@ function useOldestUpdate(): number {
 export function Header(): JSX.Element {
   const queryClient = useQueryClient()
   const { data, error } = useVersion()
+  const ui = useUiStatus().data
   const now = useNow()
   const updatedAt = useOldestUpdate()
   // True from the click until every refetch has settled, failed ones included.
@@ -50,6 +51,11 @@ export function Header(): JSX.Element {
           )}
         </div>
         {error && <p role="alert">API unreachable{SERVER_DOWN_STEP}</p>}
+        {ui?.status === 'stale' && (
+          <p role="alert" className={`mt-1 rounded-md px-2 py-1 text-sm ${roleClass('wait')}`}>
+            Oude web-UI: de ingebouwde UI hoort niet bij web/ van deze build. Zie docs/install.md, Build from a clone.
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <span>

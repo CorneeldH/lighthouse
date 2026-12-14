@@ -148,9 +148,16 @@ export async function fetchUsage(signal?: AbortSignal): Promise<Report> {
   return res.data as Report
 }
 
-export async function fetchVersion(signal?: AbortSignal): Promise<string> {
+export interface Health {
+  version: string
+  // Absent when the server predates the UI stamp.
+  ui_commit?: string
+  ui_status?: string
+}
+
+export async function fetchHealth(signal?: AbortSignal): Promise<Health> {
   const res = await call(() => getHealth({ signal }))
-  return (res.data as { version: string }).version
+  return res.data as Health
 }
 
 export interface PriorityRepo {
