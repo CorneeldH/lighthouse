@@ -50,9 +50,9 @@ export function TrajectoryList({ filter }: { filter: TelemetryFilter }): JSX.Ele
 
   return (
     <div className="space-y-2">
-      <label className="flex items-center gap-2 text-sm">
+      <label htmlFor="trajectory-component" className="flex items-center gap-2 text-sm">
         Component
-        <select aria-label="Component" value={component} onChange={(e) => setComponent(e.target.value)} className="min-h-6 rounded border bg-background px-2 py-1 pointer-coarse:min-h-11">
+        <select id="trajectory-component" value={component} onChange={(e) => setComponent(e.target.value)} className="min-h-6 rounded border bg-background px-2 py-1 pointer-coarse:min-h-11">
           <option value="">All</option>
           {known.map((c) => (
             <option key={c} value={c}>
