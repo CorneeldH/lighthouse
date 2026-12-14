@@ -225,7 +225,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/blocking"
 package = "core"
 version = "dev"
-sha256 = "45ed545950f54b44cdd24a9d3c6d0b97df5f79e19720a70fbc57eccc03c78a35"
+sha256 = "a093d567f2ed47bfe3ab46f10dc2b208540ef249c81817203fd8f51d6124b75b"
 
 [[unit]]
 kind = "file"

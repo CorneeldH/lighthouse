@@ -5,7 +5,7 @@
   "hook_event_name": "PreToolUse",
   "tool_name": "Write",
   "tool_input": {
-    "file_path": "@REPO@/notes.txt",
+    "file_path": "@REPO@/../notes.txt",
     "content": "x"
   }
 }

@@ -779,13 +779,17 @@ func TestBlockingOnLightDropsLogAndOff(t *testing.T) {
 	}
 }
 
-// Red if filterBlocking generates lines instead of only removing them (worktree-check
-// never blocks, whatever its stand).
-func TestBlockingNeverGainsWorktreeCheck(t *testing.T) {
-	for _, level := range []string{"light", "standard", "strict"} {
-		r, u, _ := coreBlocking(t, level, nil)
-		if slices.Contains(strings.Fields(string(filterBlocking(u, r).Content)), "worktree-check") {
-			t.Errorf("worktree-check in blocking at %s", level)
+// Red if filterBlocking drops worktree-check at standard or strict, or keeps it at light:
+// worktree-check blocks from standard on; light only warns.
+func TestBlockingHoldsWorktreeCheckFromStandard(t *testing.T) {
+	for _, c := range []struct {
+		level string
+		want  bool
+	}{{"light", false}, {"standard", true}, {"strict", true}} {
+		r, u, _ := coreBlocking(t, c.level, nil)
+		got := slices.Contains(strings.Fields(string(filterBlocking(u, r).Content)), "worktree-check")
+		if got != c.want {
+			t.Errorf("worktree-check in blocking at %s = %v, want %v", c.level, got, c.want)
 		}
 	}
 }

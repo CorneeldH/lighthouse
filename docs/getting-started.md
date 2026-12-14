@@ -15,7 +15,7 @@ commit, PR bodies with evidence and, with `codex`, adversarial reviews.
 |---|---|---|---|
 | Claude Code | all | running the skills and the hooks | The hooks do not run. Codex and OpenCode read `AGENTS.md`, but nothing enforces it: run the test gate yourself. |
 | Python 3.11+ (`python3`, `tomllib`) | python | `ty-gate`, `gate_python` and the `python-standard` skill | Those hooks and that skill cannot run. The other packages need no Python. |
-| `git` | core, expo, go, powershell, shell | worktrees, the commit gates, every skill | Nothing works: the hooks report `COULD NOT CHECK`; the blocking ones block, `worktree-check` only warns. |
+| `git` | core, expo, go, powershell, shell | worktrees, the commit gates, every skill | Nothing works: the hooks report `COULD NOT CHECK`; the blocking ones block, `worktree-check` blocks from `standard` on and only warns on `light`. |
 | `jq` | core, go, powershell, python, shell | the helper commands of the skills | Those skill steps fail. Every hook runs in the `lighthouse` binary and needs no `jq`. |
 | `gh` | core, python | reading and writing issues and PRs in the skills that do not yet use `lighthouse forge` | Those skills cannot reach GitHub. `pr-create-gate` passes without counting the acceptance criteria, and says so. The chain skills `start-issue`, `route-issue`, `write-issue` and `write-pr` go through `lighthouse forge` and need `gh` only for the fallback `gh auth token`. |
 | `superpowers` (Claude Code plugin) | core, expo | the steps the skills hand off: worktrees, brainstorming, plans, debugging | The skills cannot hand off; `/lighthouse-start-issue` loses its worktree, spec and plan steps. |
@@ -376,8 +376,8 @@ What happens within one turn, which skill joins in and which hook steps in, is o
    session.
 3. **Build in the worktree.** `commit-test-gate` runs your `[test_gate] command` before every
    `git commit`; a red run blocks the commit. `main-commit-gate` blocks a commit or push on
-   `main`, also through `git -C <path>` or a preceding `cd`. `worktree-check` warns when you
-   write into the main checkout on `main`.
+   `main`, also through `git -C <path>` or a preceding `cd`. `worktree-check` blocks a write into
+   the main checkout on `main` from `standard` on (on `light` it warns).
 4. **Open the PR.** Type `/lighthouse-write-pr`. It checks each acceptance criterion on the
    branch and writes the PR body with `Refs #N` and an Evidence table of the proven criteria.
    `pr-create-gate` blocks a `gh pr create` whose body lacks `Closes #N` with evidence,

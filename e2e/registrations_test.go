@@ -212,6 +212,8 @@ func minimalPayload(t *testing.T, r registration, project, worktree string) map[
 	switch hook := r.hook(); hook {
 	case "worktree-check":
 		// A write in the main checkout on main: only there does the guard read forge.default_branch.
+		// The escape hatch is set so that the write passes, after that read.
+		writeFile(t, project, ".claude/allow-main", "")
 		writeFile(t, project, "doc.md", "# doc\n")
 		return editPayload(r.event, filepath.Join(project, "doc.md"), worktree)
 	case "memory-gate":

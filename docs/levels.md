@@ -9,7 +9,7 @@ for the commands. `lighthouse level` reads the level and the stand per component
 - `off`: the component is not installed.
 - `log`: the hook runs, never blocks, says nothing in the chat and counts what it would have
   reported; `lighthouse level` shows the count.
-- `on`: the full behaviour. A gate blocks; `worktree-check` warns.
+- `on`: the full behaviour. A gate blocks. `worktree-check` blocks on `standard` and `strict` and warns on `light`: its stand stays `on`, its behaviour follows the level.
 
 A skill is only `off` or `on`.
 
@@ -20,7 +20,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | Component | `light` | `standard` | `strict` | Why it is off or logged on `light` | Problem it prevents |
 |---|---|---|---|---|---|
 | `main-commit-gate` | on | on | on | Core rule: nothing lands on `main`. | Work landing on `main` without a PR when the repo has no branch protection. |
-| `worktree-check` | on | on | on | Core rule; it only warns. | Edits made in the main checkout, where they mix with other work and skip the worktree. |
+| `worktree-check` | on | on | on | Core rule: no writes in the main checkout. It blocks from `standard` on; on `light` it only warns. `.claude/allow-main` lets a write through. | Edits made in the main checkout, where they mix with other work and skip the worktree. |
 | `memory-gate` | log | on | on | Core rule: no harness memory; `log` counts the writes it would have blocked. | A rule that lives in one machine's harness memory and is lost for everyone else. |
 | `pr-create-gate` | on | on | on | Core rule: every PR names its issue. | A PR that cannot be traced to an issue or an explicit reason. |
 | `bash-write-check` | on | on | on | Carrier: it applies the stands of the write checks below. | A file written through Bash that escapes the write checks, such as the link and language checks. |

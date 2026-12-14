@@ -150,9 +150,10 @@ row "12. \`lighthouse check-hooks\`" "rc 0" "$RC" "$(mark ok 0)" "$ERR"
 
 # A worktree root outside the repo, in a path with spaces (#496): `[worktree] root` is absolute, the
 # worktree lives there, and the hooks must read both the main checkout and that worktree right. The
-# payload paths are in Windows form (`C:\...`), the way Claude Code sends them. worktree-check never
-# blocks, so the rows read its message: `Worktree check:` for a write in the main checkout on main,
-# none for a write in the external worktree.
+# payload paths are in Windows form (`C:\...`), the way Claude Code sends them. worktree-check blocks
+# from `standard` on (the measured repo is `strict`), so the rows read its exit code and message:
+# rc 2 and `Worktree check:` for a write in the main checkout on main, none for a write in the
+# external worktree.
 EXT=$(cygpath -m "$WORK/external root" 2>/dev/null || printf '%s' "$WORK/external root")
 git -C "$REPO" checkout -q main
 printf '\n[worktree]\nroot = "%s/worktrees"\n' "$EXT" >>"$REPO/lighthouse.toml"
@@ -172,7 +173,7 @@ no_text() { ! cat "$OUT" "$ERR" | grep -qF "$1"; }
 rc0_no_check() { ok 0 && no_text 'Worktree check:'; }
 
 HOOK_FILE="$REPO_WIN${SEP}new.txt" hook PreToolUse "run.sh worktree-check" ""
-row "14. worktree-check, write in the main checkout on \`main\`" "rc 0, \`Worktree check:\`" "$RC" "$(mark ok 0 'Worktree check:')" "$ERR"
+row "14. worktree-check, write in the main checkout on \`main\`" "rc 2, \`Worktree check:\`" "$RC" "$(mark ok 2 'Worktree check:')" "$ERR"
 HOOK_FILE="$WT_WIN${SEP}new.txt" HOOK_CWD="$WT_WIN" hook PreToolUse "run.sh worktree-check" ""
 row "15. worktree-check, write in the external worktree" "rc 0, no \`Worktree check:\`" "$RC" "$(mark rc0_no_check)" "$ERR"
 HOOK_CWD="$WT_WIN" hook PreToolUse "run.sh main-commit-gate" "git commit -m x"
