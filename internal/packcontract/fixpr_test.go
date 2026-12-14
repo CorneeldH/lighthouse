@@ -331,3 +331,33 @@ func TestFixPRDispatcherContract(t *testing.T) {
 		})
 	}
 }
+
+// Classification: fails when the diagnosis block stops running `lighthouse red-cause`, when it
+// moves out of the one block, or when the binary drops the subcommand or its `--check` flag.
+func TestFixPRDiagnosisRunsRedCause(t *testing.T) {
+	cliFlags(t, []string{"red-cause"}, "check")
+	for variant, body := range variants(t, fixPR) {
+		t.Run(variant, func(t *testing.T) {
+			wantAll(t, fixPRDiagnosis(t, body), `lighthouse red-cause "$N"`, "=== red cause ===")
+		})
+	}
+}
+
+// Classification: fails when section 4 loses the `environment` branch (an issue instead of a
+// rerun, nothing pushed), the `unknown` or `code` continuation, or the mapping from the Dutch
+// JSON values of `lighthouse red-cause` to the three English conclusions.
+func TestFixPREnvironmentBranch(t *testing.T) {
+	for variant, body := range variants(t, fixPR) {
+		t.Run(variant, func(t *testing.T) {
+			s4 := flat(section(t, body, "## 4. ", "\n## "))
+			wantAll(t, s4,
+				"`omgeving` is `environment`, `code` is `code` and `onbekend` is `unknown`",
+				"**`environment`**",
+				"`lighthouse forge issue create`",
+				"`lighthouse forge issue comment`",
+				"Do not re-run the checks and push nothing.",
+				"**`unknown`** and **`code`**",
+				"continue as before")
+		})
+	}
+}
