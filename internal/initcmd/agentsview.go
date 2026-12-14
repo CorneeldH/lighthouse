@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/CorneeldH/lighthouse/internal/agentsview"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
@@ -25,30 +28,66 @@ func offerAgentsview(o Options, in *bufio.Reader) error {
 		return nil
 	}
 	if o.Upgrade {
-		if reachable(o, o.AgentsViewURL) {
-			_, _ = fmt.Fprintf(o.Err, "note: agentsview bereikbaar op %s; stel de koppeling voor met lighthouse init\n", o.AgentsViewURL)
-		}
+		upgradeNote(o)
 		return nil
 	}
 	if !reachable(o, o.AgentsViewURL) {
 		unreachableNote(o)
 		return nil
 	}
-	_, _ = fmt.Fprint(o.Out, unified(content, mergeAgentsView(content, o.AgentsViewURL), hostLabel(o.HostTOML), hostLabel(o.HostTOML)))
+	proposed, ok := mergedOrNote(o, content, o.AgentsViewURL)
+	if !ok {
+		return nil
+	}
+	_, _ = fmt.Fprint(o.Out, unified(content, proposed, hostLabel(o.HostTOML), hostLabel(o.HostTOML)))
 	target, known := classifyAnswer(agentsViewAnswer(o, in), o.AgentsViewURL)
 	if !known {
 		_, _ = fmt.Fprintln(o.Err, "note: antwoord niet herkend; er is niets gewijzigd")
 		return nil
 	}
+	return writeAgentsView(o, content, target)
+}
+
+// writeAgentsView writes the answer (target "" is a no) after the target is checked and merged.
+func writeAgentsView(o Options, content []byte, target string) error {
 	if target != "" && target != o.AgentsViewURL && !reachable(o, target) {
 		unreachableNote(o)
 		return nil
 	}
-	if err := replaceFile(o.HostTOML, mergeAgentsView(content, target)); err != nil {
+	merged, ok := mergedOrNote(o, content, target)
+	if !ok {
+		return nil
+	}
+	if err := replaceFile(o.HostTOML, merged); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(o.Out, "Wrote %s.\n", hostLabel(o.HostTOML))
 	return nil
+}
+
+// upgradeNote is the one line --upgrade gives when agentsview runs and host.toml has no decision.
+func upgradeNote(o Options) {
+	if !reachable(o, o.AgentsViewURL) {
+		return
+	}
+	_, _ = fmt.Fprintf(o.Err, "note: agentsview bereikbaar op %s; zet in host.toml `[agentsview] url = %q` en `[dispatch] transcript_url = %q`\n",
+		o.AgentsViewURL, o.AgentsViewURL, o.AgentsViewURL+agentsview.SessionPath)
+}
+
+// mergedOrNote merges the answer into content and checks the result is valid TOML; when the
+// existing file has a shape the merge does not understand, it prints one note and reports false.
+func mergedOrNote(o Options, content []byte, url string) ([]byte, bool) {
+	merged := mergeAgentsView(content, url)
+	var probe map[string]any
+	_, err := toml.Decode(string(merged), &probe)
+	if err == nil && hasTopLevelDispatch(content) {
+		err = errors.New("dispatch.* keys at the top level")
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(o.Err, "note: %s is niet veilig aan te vullen (%v); er is niets gewijzigd\n", hostLabel(o.HostTOML), err)
+		return nil, false
+	}
+	return merged, true
 }
 
 // undecidedHost returns the content of host.toml when it exists and has no [agentsview] table.
@@ -184,9 +223,28 @@ func keyName(line string) string {
 	return strings.TrimSpace(key)
 }
 
+// hasTopLevelDispatch reports a dotted dispatch.* key before the first table header: a later
+// [dispatch] table would be accepted by a lenient reader but is not valid TOML.
+func hasTopLevelDispatch(content []byte) bool {
+	for _, line := range strings.Split(string(content), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[") {
+			return false
+		}
+		if key := keyName(trimmed); key == "dispatch" || strings.HasPrefix(key, "dispatch.") {
+			return true
+		}
+	}
+	return false
+}
+
 // replaceFile writes content through a temporary file in the same directory and renames it over
 // path, keeping the permissions of the old file.
 func replaceFile(path string, content []byte) error {
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		return err

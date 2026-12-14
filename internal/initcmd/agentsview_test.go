@@ -148,7 +148,7 @@ func TestOfferAgentsViewUpgradeAsksNothing(t *testing.T) {
 	if r.file(t) != hostBase || r.questions() != 0 || r.out.Len() != 0 {
 		t.Errorf("file = %q, out = %q", r.file(t), r.out.String())
 	}
-	if want := "note: agentsview bereikbaar op http://127.0.0.1:8080; stel de koppeling voor met lighthouse init\n"; r.err.String() != want {
+	if want := "note: agentsview bereikbaar op http://127.0.0.1:8080; zet in host.toml `[agentsview] url = \"http://127.0.0.1:8080\"` en `[dispatch] transcript_url = \"http://127.0.0.1:8080/sessions/{session}\"`\n"; r.err.String() != want {
 		t.Errorf("err = %q", r.err.String())
 	}
 	r = newAV(t, hostBase)
@@ -224,5 +224,53 @@ func TestOfferAgentsViewSimilarKeyIsNotTranscriptURL(t *testing.T) {
 	r.offer(t, "y\n", nil)
 	if !strings.HasPrefix(r.file(t), "[dispatch]\ntranscript_url = \"http://127.0.0.1:8080") {
 		t.Errorf("host.toml:\n%s", r.file(t))
+	}
+}
+
+func TestOfferAgentsViewUnsafeShapesWriteNothing(t *testing.T) {
+	for name, base := range map[string]string{
+		"quoted header": "[\"dispatch\"]\nslots = 2\n",
+		"spaced header": "[ dispatch ]\nslots = 2\n",
+		"dotted key":    "dispatch.slots = 2\n",
+		"inline table":  "dispatch = { slots = 2 }\n",
+	} {
+		r := newAV(t, base, "http://127.0.0.1:8080")
+		r.offer(t, "y\n", nil)
+		if r.file(t) != base || !strings.Contains(r.err.String(), "niet veilig") || r.questions() != 0 {
+			t.Errorf("%s: file %q err %q questions %d", name, r.file(t), r.err.String(), r.questions())
+		}
+	}
+}
+
+func TestOfferAgentsViewKeepsSymlink(t *testing.T) {
+	r := newAV(t, hostBase, "http://127.0.0.1:8080")
+	link := filepath.Join(t.TempDir(), "link.toml")
+	if err := os.Symlink(r.path, link); err != nil {
+		t.Skip("no symlinks")
+	}
+	r.offer(t, "y\n", func(o *Options) { o.HostTOML = link })
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v", err)
+	}
+	if !strings.Contains(r.file(t), "[agentsview]") {
+		t.Errorf("target not written:\n%s", r.file(t))
+	}
+}
+
+func TestRunTrimsAgentsViewURLSlash(t *testing.T) {
+	root := newRepo(t)
+	host := hostTOMLFor(t)
+	if err := os.WriteFile(host, []byte(hostBase), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var probed []string
+	r := run(t, root, "", func(o *Options) {
+		o.Yes = true
+		o.AgentsViewURL = "http://h:8080//"
+		o.ProbeAgentsView = func(_ context.Context, url string) (bool, error) { probed = append(probed, url); return true, nil }
+	})
+	b, _ := os.ReadFile(host)
+	if r.code != 0 || strings.Contains(string(b), "//sessions") || !strings.Contains(string(b), "transcript_url = \"http://h:8080/sessions/{session}\"") {
+		t.Errorf("rc %d host.toml:\n%s\n%s", r.code, b, r.err)
 	}
 }

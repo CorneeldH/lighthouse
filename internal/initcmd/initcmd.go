@@ -134,7 +134,7 @@ func Run(o Options) int {
 	if o.HostTOML == "" {
 		o.HostTOML = hostconfig.Path()
 	}
-	if o.AgentsViewURL == "" {
+	if o.AgentsViewURL = strings.TrimRight(o.AgentsViewURL, "/"); o.AgentsViewURL == "" {
 		o.AgentsViewURL = defaultAgentsViewURL
 	}
 	if o.Hostname == nil {
