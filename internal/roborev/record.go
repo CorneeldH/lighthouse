@@ -209,6 +209,7 @@ type RecordOptions struct {
 	Out       string
 	Raw       string
 	Range     *string
+	Security  *string // security-review outcome text; only a done record keeps it
 }
 
 // Record writes the state file: a skip with its reason, or done with one decision per finding,
@@ -307,6 +308,9 @@ func recordDone(o RecordOptions, raw string, data *orderedjson.Object) error {
 		data.Set("agent", agent)
 	}
 	data.Set("bevindingen", clean)
+	if o.Security != nil {
+		data.Set("beveiliging", *o.Security)
+	}
 	return nil
 }
 
@@ -347,12 +351,28 @@ func BodyLine(root string) (string, error) {
 		return "Roborev overgeslagen: geen reviewuitkomst vastgelegd", nil
 	}
 	if verdict, _ := recorded.Get("verdict"); verdict == "done" {
-		sha, _ := recorded.Get("sha")
-		agent, _ := recorded.Get("agent")
-		return marker(pyStr(sha), agentName(agent)), nil
+		return doneLine(recorded), nil
 	}
 	reason, _ := recorded.Get("reason")
 	return "Roborev overgeslagen: " + pyStr(reason), nil
+}
+
+// doneLine is the body line of a done state: the marker, then the security-review outcome on a
+// line of its own when the record has one. Nothing parses the marker out of a PR body, so the
+// second line breaks no reader; an older record without the field gives the marker alone.
+func doneLine(recorded *orderedjson.Object) string {
+	sha, _ := recorded.Get("sha")
+	agent, _ := recorded.Get("agent")
+	security, _ := recorded.Get("security")
+	return withSecurity(marker(pyStr(sha), agentName(agent)), agentName(security))
+}
+
+// withSecurity appends the security-review line to line when there is a text.
+func withSecurity(line, security string) string {
+	if security == "" {
+		return line
+	}
+	return line + "\nRoborev security-review: " + security
 }
 
 // BodyLinePush is BodyLine for the workflow route: it reads the push records, never the branch
@@ -382,15 +402,13 @@ func BodyLinePush(root string) (string, error) {
 	}
 	if recorded != nil {
 		if verdict, _ := recorded.Get("verdict"); verdict == "done" {
-			sha, _ := recorded.Get("sha")
-			agent, _ := recorded.Get("agent")
-			return marker(pyStr(sha), agentName(agent)), nil
+			return doneLine(recorded), nil
 		}
 		reason, _ := recorded.Get("reason")
 		return "Roborev overgeslagen: " + pyStr(reason), nil
 	}
-	if sha, agent := coveringPushRecord(root, filepath.Dir(own), head); sha != "" {
-		return marker(sha, agent), nil
+	if rec := coveringPushRecord(root, filepath.Dir(own), head); rec.SHA != "" {
+		return withSecurity(marker(rec.SHA, rec.Agent), rec.Security), nil
 	}
 	return "Roborev overgeslagen: geen reviewuitkomst vastgelegd", nil
 }
@@ -414,6 +432,7 @@ type pushRecord struct {
 	Outcome   string `json:"uitkomst"`
 	SHA       string `json:"sha"`
 	Agent     string `json:"agent"`
+	Security  string `json:"beveiliging"`
 	Decisions []struct {
 		Outcome string `json:"uitkomst"`
 		Commit  string `json:"commit"`
@@ -423,12 +442,12 @@ type pushRecord struct {
 // minFixPrefix is the shortest abbreviation of a fix commit that counts, as for the pusher.
 const minFixPrefix = 7
 
-// coveringPushRecord is the sha and agent of the newest done push-*.json in dir that covers head,
-// or "" for the sha.
-func coveringPushRecord(root, dir, head string) (sha, agent string) {
+// coveringPushRecord is the newest done push-*.json in dir that covers head, or a record with an
+// empty SHA.
+func coveringPushRecord(root, dir, head string) pushRecord {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", ""
+		return pushRecord{}
 	}
 	type candidate struct {
 		path string
@@ -455,10 +474,10 @@ func coveringPushRecord(root, dir, head string) (sha, agent string) {
 			continue
 		}
 		if covers(root, rec, head) {
-			return rec.SHA, rec.Agent
+			return rec
 		}
 	}
-	return "", ""
+	return pushRecord{}
 }
 
 // covers reports whether rec reviewed an ancestor of head after which every commit is a fix.

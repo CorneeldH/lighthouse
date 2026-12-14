@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
@@ -155,23 +156,16 @@ func newRoborevClassify() *cobra.Command {
 }
 
 func newRoborevRecord() *cobra.Command {
-	var skip, done, decisions, out, raw, rng string
+	var skip, done, decisions, out, raw, rng, security string
 	cmd := scriptCommand(&cobra.Command{
-		Use:   "record --skip <reason> | --done <sha> --decisions <file> [--out <file>] [--raw <file>] [--range <base>..<head>]",
+		Use:   "record --skip <reason> | --done <sha> --decisions <file> [--out <file>] [--raw <file>] [--range <base>..<head>] [--security <text>]",
 		Short: "Write the state file: a skip with its reason, or done with one decision per finding",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return roborevRun(cmd, args, func(cmd *cobra.Command, root string, _ []string) (string, error) {
 				flags := cmd.Flags()
 				o := roborev.RecordOptions{Out: out, Raw: raw}
-				if flags.Changed("skip") {
-					o.Skip = &skip
-				}
-				if flags.Changed("done") {
-					o.Sha = &done
-				}
-				if flags.Changed("range") {
-					o.Range = &rng
-				}
+				o.Skip, o.Sha = changedFlag(flags, "skip", &skip), changedFlag(flags, "done", &done)
+				o.Range, o.Security = changedFlag(flags, "range", &rng), changedFlag(flags, "security", &security)
 				if (o.Skip == nil) == (o.Sha == nil) {
 					return "", &roborev.ValueError{Msg: "record needs --skip <reason> or --done <sha> --decisions <file>"}
 				}
@@ -196,7 +190,16 @@ func newRoborevRecord() *cobra.Command {
 	f.StringVar(&out, "out", "", "write here instead of the state file of the branch")
 	f.StringVar(&raw, "raw", "", "raw review to check the decisions against")
 	f.StringVar(&rng, "range", "", "the reviewed range <base>..<head> as gate printed it")
+	f.StringVar(&security, "security", "", "the security-review outcome the body line shows (only with --done)")
 	return cmd
+}
+
+// changedFlag is v when the flag was given on the command line, else nil.
+func changedFlag(flags *pflag.FlagSet, name string, v *string) *string {
+	if flags.Changed(name) {
+		return v
+	}
+	return nil
 }
 
 func readDecisions(path string) ([]any, error) {
