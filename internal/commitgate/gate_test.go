@@ -148,7 +148,7 @@ func message(t *testing.T, res Result, event string) string {
 }
 
 // testsRedNext is the Next paragraph of every tests-red block.
-const testsRedNext = "fix what the output above shows in a new commit, then continue; do not skip the gate."
+const testsRedNext = "fix what the output above shows, then commit again; do not skip the gate."
 
 func blocked(t *testing.T, res Result, want string) {
 	t.Helper()

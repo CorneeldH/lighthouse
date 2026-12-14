@@ -313,4 +313,4 @@ func isDigits(w string) bool {
 }
 
 // workflowPushNext is the closing paragraph of a refused workflow push.
-const workflowPushNext = "\nNext: leave the .github/workflows/ change out of this push; the workflow pusher pushes it (next: push-workflows).\n"
+const workflowPushNext = "\nNext: do not push; take the two steps above (V2b, then the handoff with `next: push-workflows`).\n"

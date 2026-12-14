@@ -230,8 +230,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and
   `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
 - Every blocking message ends in a `Next:` paragraph, `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` and
-  `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext`. Outside it: `COULD NOT CHECK`, the `usage-gate`, the
-  `memory-gate` deny (exit 0) and the shell hooks of the packs; `docs/levels.md` has the problem each gate prevents.
+  `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext`. Outside it: `COULD NOT CHECK`, the `usage-gate`, the pack shell hooks; the `memory-gate` deny ends in `Next:`
+  too, kept by `internal/hooks/memorygate_test.go:TestMemoryDeniedEndsInNext`; the `commitgate.block` wrapper is skipped by `nextExempt` and covered only by the canary test.
 - A canary never skips, `internal/canary/lists_test.go:TestCanaryNeverSkips`.
 - A commit on `main` is blocked, also from a linked worktree,
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and

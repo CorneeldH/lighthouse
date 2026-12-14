@@ -59,10 +59,13 @@ switched. They have no stand, so they are not in the table above; what each one 
 
 ## The Next convention
 
-Every blocking message of a hook ends in a paragraph that starts with `Next:` and says what the
-agent does now, so a block is a way forward and not a dead end. `COULD NOT CHECK` is outside the
-convention: the hook checked nothing, so no single step fits every cause. The `usage-gate` is
-outside it too, because its reason is already the instruction to stop. Two tests keep the rule:
+Every blocking message of the Go core hooks ends in a paragraph that starts with `Next:` and says
+what the agent does now, so a block is a way forward and not a dead end. `COULD NOT CHECK` is
+outside the convention: the hook checked nothing, so no single step fits every cause. The
+`usage-gate` is outside it too, because its reason is already the instruction to stop. The shell
+hooks of the language packs are outside it for now: their findings are the action. The `memory-gate`
+deny ends in `Next:` as well, kept by `TestMemoryDeniedEndsInNext` in `internal/hooks/memorygate_test.go`
+and not by the two tests. Two tests keep the rule:
 [`nextparagraph_test.go`](../internal/hook/nextparagraph_test.go) reads the source and requires
 the `Next:` tail of every `hook.Block`, and [`next_test.go`](../internal/canary/next_test.go)
 runs each blocking canary case and requires the same tail on the real message.
