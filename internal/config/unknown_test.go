@@ -158,3 +158,35 @@ func TestTolerantSkipsUnknownKeys(t *testing.T) {
 		t.Errorf("ParseTolerant: %v", err)
 	}
 }
+
+func TestUnknownKeysEmptyNestedTable(t *testing.T) {
+	for _, body := range []string{"[test_gate.typo]\n", "[forge.bogus]\n"} {
+		raw := map[string]any{}
+		if _, err := toml.Decode(body, &raw); err != nil {
+			t.Fatal(err)
+		}
+		if got := unknownKeys(raw); len(got) != 1 {
+			t.Errorf("%q: unknownKeys = %v, want the empty table", body, got)
+		}
+	}
+	raw := map[string]any{}
+	if _, err := toml.Decode("[forge.board]\n[forge.board.status_options]\n", &raw); err != nil {
+		t.Fatal(err)
+	}
+	if got := unknownKeys(raw); len(got) != 0 {
+		t.Errorf("known empty tables flagged: %v", got)
+	}
+}
+
+func TestUnknownKeysDerivedForgeKeys(t *testing.T) {
+	raw := map[string]any{}
+	if _, err := toml.Decode("[forge]\nowner = \"o\"\nname = \"n\"\n", &raw); err != nil {
+		t.Fatal(err)
+	}
+	if got := unknownKeys(raw); len(got) != 2 {
+		t.Errorf("unknownKeys = %v, want forge.name and forge.owner", got)
+	}
+	if !IsKnownKey("forge.owner") {
+		t.Error("IsKnownKey must keep accepting the derived CLI key")
+	}
+}

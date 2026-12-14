@@ -98,13 +98,21 @@ func unknownEntry(path string, v any, top bool, out *[]string) bool {
 	if top && !knownTable(path) {
 		return true
 	}
+	if len(sub) == 0 && !top && !knownTable(path) {
+		return true
+	}
 	collectUnknown(sub, path+".", out)
 	return false
 }
 
-// isKnownLeaf is IsKnownKey without the host keys, which lighthouse.toml does not carry.
+// derivedKeys are keys IsKnownKey accepts for the CLI that are computed from forge.repo and are
+// not keys of the file.
+var derivedKeys = []string{"forge.owner", "forge.name"}
+
+// isKnownLeaf is IsKnownKey without the host keys and the derived keys, which lighthouse.toml
+// does not carry.
 func isKnownLeaf(path string) bool {
-	return IsKnownKey(path) && !contains(hostKeys, path)
+	return IsKnownKey(path) && !contains(hostKeys, path) && !contains(derivedKeys, path)
 }
 
 // UnknownKeyError is the error for a key lighthouse.toml at path has and this binary does not
