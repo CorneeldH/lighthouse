@@ -54,29 +54,35 @@ func ReadStamp(site fs.FS) (Stamp, bool) {
 // Check decides the status of the embedded UI. It does no I/O of its own:
 // git is the only thing it may call, and only when the heads differ.
 func Check(s Stamp, haveStamp bool, vcs version.VCSInfo, released bool, git GitLog) Info {
-	if released {
-		return Info{Commit: s.WebCommit, Status: StatusRelease}
-	}
 	info := Info{Commit: s.WebCommit, Status: StatusUnknown}
-	if !haveStamp || s.WebCommit == "" || s.Dirty || vcs.Modified || vcs.Revision == "" {
-		return info
-	}
-	if s.Head == vcs.Revision {
-		info.Status = StatusOK
-		return info
-	}
-	if s.Root == "" {
-		return info
-	}
-	last, err := git(s.Root, vcs.Revision)
 	switch {
-	case err != nil:
-	case last == s.WebCommit:
+	case released:
+		info.Status = StatusRelease
+	case !canCompare(s, haveStamp, vcs):
+	case s.Head == vcs.Revision:
 		info.Status = StatusOK
-	default:
-		info.Status = StatusStale
+	case s.Root != "":
+		info.Status = compareWithGit(s, vcs.Revision, git)
 	}
 	return info
+}
+
+// canCompare reports whether the stamp and the build allow a comparison at all.
+func canCompare(s Stamp, haveStamp bool, vcs version.VCSInfo) bool {
+	return haveStamp && s.WebCommit != "" && !s.Dirty && !vcs.Modified && vcs.Revision != ""
+}
+
+// compareWithGit asks git whether web/ changed between the UI build and rev.
+func compareWithGit(s Stamp, rev string, git GitLog) Status {
+	last, err := git(s.Root, rev)
+	switch {
+	case err != nil:
+		return StatusUnknown
+	case last == s.WebCommit:
+		return StatusOK
+	default:
+		return StatusStale
+	}
 }
 
 // Inspect checks the UI embedded in the running binary.
