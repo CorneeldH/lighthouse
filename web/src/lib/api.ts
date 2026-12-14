@@ -27,6 +27,7 @@ import {
   type ComponentsReport,
   type CoverageReport,
   type Detail,
+  type HealthOutputBody,
   type ListRow,
   type TimelineReport,
   type Milestone,
@@ -148,12 +149,8 @@ export async function fetchUsage(signal?: AbortSignal): Promise<Report> {
   return res.data as Report
 }
 
-export interface Health {
-  version: string
-  // Absent when the server predates the UI stamp.
-  ui_commit?: string
-  ui_status?: string
-}
+// An older server answers without the ui_* fields.
+export type Health = Pick<HealthOutputBody, 'version'> & Partial<Pick<HealthOutputBody, 'ui_commit' | 'ui_status'>>
 
 export async function fetchHealth(signal?: AbortSignal): Promise<Health> {
   const res = await call(() => getHealth({ signal }))
