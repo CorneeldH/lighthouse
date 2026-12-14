@@ -994,10 +994,11 @@ func (m *runProbe) postFailed(ctx context.Context, r runs.OpenRun) (*dispatch.Po
 // is not measurable this tick.
 //
 // A note of a missing path on self also gets Candidates (#942): the files in the run's worktree
-// that share a tail of the path, searched in the host path the workplace looks up. That path is
-// used, not the note's Worktree, which is the session's view of it and may differ (a devcontainer
-// mount); when they are equal nothing changes. A run on a node is not measured: its worktree is
-// on the node, so Candidates stays empty and means "not measured", never "no hit".
+// that share a tail of the path, searched in the path the workplace looks up. The session gets
+// those paths as they are, so this assumes the session sees the worktree at the same path as the
+// host, as Relocate does (#237); the note's Worktree only says the run had a worktree. A run on a
+// node is not measured: its worktree is on the node, so Candidates stays empty and means "not
+// measured", never "no hit".
 func (m *runProbe) permission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
 	pr, ok := m.w.(workplace.PermissionReader)
 	if r.Node == "" || !ok {

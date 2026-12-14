@@ -1470,7 +1470,8 @@ func TestRunProbePermissionMeasuresCandidates(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("self, missing", func(t *testing.T) {
-		// the note's Worktree differs from the looked-up path: the lookup decides
+		// the walk takes the looked-up path, not the note's Worktree; that the session sees the
+		// same path is assumed (as Relocate, #237), so the note's Worktree here is only a marker
 		m := probe(t, note(true, missingPath, "/container/view/of/wt"))
 		got, err := m.permission(ctx, run)
 		if err != nil || got == nil || !reflect.DeepEqual(got.Candidates, []string{hit}) {
