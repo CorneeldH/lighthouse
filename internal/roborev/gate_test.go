@@ -475,3 +475,103 @@ func TestRoborevGateStateErrors(t *testing.T) {
 		}
 	})
 }
+
+// bothGates are the plain gate and the push gate, run side by side.
+var bothGates = map[string]func(string, Budget, ClaudeAlarm) (*orderedjson.Object, error){"plain": Gate, "push": GatePush}
+
+// authPath is a path the default security_paths match.
+const authPath = "internal/auth/x.go"
+
+// securityFields are review_types and security of a verdict.
+func securityFields(t *testing.T, o *orderedjson.Object) (types, security string) {
+	t.Helper()
+	return gateField(t, o, "review_types").(string), gateField(t, o, "security").(string)
+}
+
+// gateBoth commits a file above the threshold and runs the plain gate and the push gate.
+func gateBoth(t *testing.T, r *pushGateRepo, path string, budget Budget) map[string]*orderedjson.Object {
+	t.Helper()
+	r.commitLines(path, Threshold+5)
+	outs := map[string]*orderedjson.Object{}
+	for name, fn := range bothGates {
+		out, err := fn(r.root, budget, noAlarm)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		outs[name] = out
+	}
+	return outs
+}
+
+func TestRoborevGateSecurityTypeOnSensitivePath(t *testing.T) {
+	for name, out := range gateBoth(t, newPushGateRepo(t), authPath, codexBudget) {
+		types, security := securityFields(t, out)
+		if types != typesSecurity || !strings.HasPrefix(security, "draait: internal/auth/x.go") {
+			t.Errorf("%s: review_types %q, security %q", name, types, security)
+		}
+	}
+}
+
+func TestRoborevGateSecurityTypeSkipReasons(t *testing.T) {
+	fallback := func() (int, string) { return 6, `{"decision":"fallback","reason":"5h 93%"}` }
+	cases := map[string]struct {
+		path, reason string
+		setup        func(*pushGateRepo)
+		budget       Budget
+	}{
+		"no hit": {"internal/foo/x.go", "geen gevoelig pad geraakt", func(*pushGateRepo) {}, codexBudget},
+		"no globs": {authPath, "geen gevoelige paden geconfigureerd", func(r *pushGateRepo) {
+			// [review] is the last table of the fixture: the key lands in it
+			text, err := os.ReadFile(filepath.Join(r.root, "lighthouse.toml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.write("lighthouse.toml", string(text)+"security_paths = []\n")
+			r.git(r.root, "commit", "-q", "-am", "config")
+		}, codexBudget},
+		"claude agent": {authPath, "Codex-budget: fallback", func(r *pushGateRepo) {
+			withClaudeSpec(r, stubbin.Spec{})
+		}, fallback},
+	}
+	for label, c := range cases {
+		t.Run(label, func(t *testing.T) {
+			r := newPushGateRepo(t)
+			c.setup(r)
+			for name, out := range gateBoth(t, r, c.path, c.budget) {
+				types, security := securityFields(t, out)
+				if types != "default" || security != "niet gedraaid: "+c.reason {
+					t.Errorf("%s: review_types %q, security %q", name, types, security)
+				}
+			}
+		})
+	}
+}
+
+func TestRoborevGateSecurityListsThreeHitsAndCountsRest(t *testing.T) {
+	r := newPushGateRepo(t)
+	for _, n := range []string{"a_auth.go", "b_auth.go", "c_auth.go", "d_auth.go", "e_auth.go"} {
+		r.commitLines(n, Threshold)
+	}
+	out, err := Gate(r.root, codexBudget, noAlarm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, security := securityFields(t, out); security != "draait: a_auth.go, b_auth.go, c_auth.go +2 meer" {
+		t.Errorf("security %q", security)
+	}
+}
+
+func TestRoborevGateSkipVerdictHasNoSecurityFields(t *testing.T) {
+	r := newPushGateRepo(t)
+	r.git(r.root, "reset", "-q", "--hard", "origin/main")
+	r.commitLines(authPath, 3)
+	out, err := Gate(r.root, codexBudget, noAlarm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"review_types", "security"} {
+		if _, ok := out.Get(key); ok {
+			t.Errorf("skip verdict has %q: %v", key, out)
+		}
+	}
+}

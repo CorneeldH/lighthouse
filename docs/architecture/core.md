@@ -127,7 +127,7 @@ paths:
 | [internal/pytext](../../internal/pytext) | Package pytext holds the few text rules of Python that the ported skill scripts depend on and that Go's standard library words differently: `str.strip`, `str.split`, `str.splitlines`, `html.escape`, `json.dumps` of a string and the universal newlines of `subprocess.run(text=True)`. |
 | [internal/repoidentity](../../internal/repoidentity) | Package repoidentity tells whether a tree is a checkout of this project's repo beyond `--git-common-dir`: the same `origin` host and path, whatever the form (https, ssh, scp), is the same repo. |
 | [internal/review](../../internal/review) | Package review runs one adversarial review round through an external Codex session. |
-| [internal/roborev](../../internal/roborev) | Package roborev is the gate of the local roborev review that `write-pr` runs before `gh pr create`, the port of roborev_gate.py: the size rule, the per-branch state files, the classification of raw review output and the record of decisions. |
+| [internal/roborev](../../internal/roborev) | Package roborev is the gate of the local roborev review that `write-pr` runs before `gh pr create`, the port of roborev_gate.py: the size rule, the per-branch state files, the classification of raw review output, the record of decisions and the security review of sensitive paths. |
 | [internal/routemark](../../internal/routemark) | Package routemark is `lighthouse route-mark`: it records the route start-issue chose as a triage marker comment. |
 | [internal/scriptcase](../../internal/scriptcase) | Package scriptcase replays the `gh` calls of a skill-command fixture (tests/pack/fixtures/scripts/<command>/cases.json). |
 | [internal/secretscan](../../internal/secretscan) | Package secretscan holds the pre-push secret scan of pack/core: the gitleaks pin and what runs around it. |
@@ -204,13 +204,13 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   by login in the output, also when a whole chain had no trusted version. The review records of
   `internal/review` keep a copy of the work file in the record directory, so a review can be
   replayed after the file is gone.
-- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`), the Evidence rows
-  of a body run through the allowlist of `internal/evidence`, and `internal/prbody` checks the
-  body form that pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with
-  `lighthouse architecture affected`: it derives the touched areas from the diff and exits 1 while
-  an area has no doc change in it (`--except <area>` with a reason in the AC cell is the only way
-  out). `review-spec` and `review-plan` run one Codex round through `internal/review`, after
-  `direction refs <file>` and with the direction documents as `--context`; the reviewer judges fit.
+- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`; `SensitivePaths`
+  against `review.security_paths` sets `review_types` and `security`), the Evidence rows of a body
+  run through the allowlist of `internal/evidence`, and `internal/prbody` checks the body form that
+  pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with `lighthouse
+  architecture affected`: it derives the touched areas from the diff and exits 1 while an area has
+  no doc change in it (`--except <area>` with a reason in the AC cell is the only way out).
+  `review-spec`/`review-plan` run one Codex round (`internal/review`) after `direction refs <file>`.
 - **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
   the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.

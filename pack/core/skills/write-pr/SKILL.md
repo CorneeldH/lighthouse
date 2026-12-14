@@ -68,7 +68,7 @@ reads the Codex budget, the review needs the network. Any other non-zero exit of
 of `record` (step 3), such as `gate` exit 1 or a failing `classify`, `fixed` or `record`: report
 it in the answer and skip the rest of V2b; V4 still adds the `body-line` output.
 
-**Workflow route** (a controller run, if present, whose unpushed range — `origin/<branch>..HEAD`, or from the merge-base with `origin/<default branch>` when the branch is not on origin — touches `.github/workflows/` itself; what a merge of `origin/<default branch>` brings in does not count): every step runs on the push record — `gate --push` (no line threshold; a skip blocks the workflow pusher), `classify <raw>`, and every `record` with `--out <state>` (with `--done` also `--raw <raw>`) from that gate output — and no `git push` follows: post the handoff with `next: push-workflows` (`/lighthouse-write-handoff`), the workflow pusher pushes. When the push record after V2b is not `done` (`gate --push` gave `skip`, or `record --skip`), post no handoff with `next: push-workflows`: run V2b again. When it cannot run (a Codex alarm, no `claude` on PATH), post a handoff to the human with the reason, never to the pusher. The write-pr run after that push reviews nothing: when `lighthouse roborev-gate body-line --push` prints a `roborev-lokaal` marker, skip V2b, and V4 takes that line instead of `body-line`.
+**Workflow route** (a controller run, if present, whose unpushed range — `origin/<branch>..HEAD`, or from the merge-base with `origin/<default branch>` when the branch is not on origin — touches `.github/workflows/` itself; what a merge of `origin/<default branch>` brings in does not count): every step runs on the push record — `gate --push` (no line threshold; a skip blocks the workflow pusher), `classify <raw>`, and every `record` with `--out <state>` (with `--done` also `--raw <raw>`, and `--security` as in step 3) from that gate output — and no `git push` follows: post the handoff with `next: push-workflows` (`/lighthouse-write-handoff`), the workflow pusher pushes. When the push record after V2b is not `done` (`gate --push` gave `skip`, or `record --skip`), post no handoff with `next: push-workflows`: run V2b again. When it cannot run (a Codex alarm, no `claude` on PATH), post a handoff to the human with the reason, never to the pusher. The write-pr run after that push reviews nothing: when `lighthouse roborev-gate body-line --push` prints a `roborev-lokaal` marker, skip V2b, and V4 takes that line instead of `body-line`.
 
 0. **Gate.**
 
@@ -93,19 +93,33 @@ it in the answer and skip the rest of V2b; V4 still adds the `body-line` output.
    to V4.
 
    Exit 3 (`COULD NOT CHECK`): no PR; report the message.
-1. **Review** (`run` only), with `<agent>`, `<range>` and `<raw>` from the gate output:
+1. **Review** (`run` only), with `<agent>`, `<range>`, `<raw>` and `<review_types>` (`default`, or
+   `default,security` when the diff touches a sensitive path) from the gate output:
 
    ```bash
-   timeout 540 roborev ci review --agent <agent> --ref <range> > <raw> 2>&1
+   timeout 540 roborev ci review --agent <agent> --ref <range> --review-types <review_types> > <raw> 2>&1
    ```
 
    `<agent>` is `codex`, or `claude-code` when the Codex budget is in `fallback`; never pass a fixed agent.
 
    In the foreground, with Bash timeout `600000`: start no background work (controller run, if
-   present). Exit 124 is the timeout:
-   `lighthouse roborev-gate record --skip "review faalde: timeout na 9 min"`,
-   then V4. Every other exit code goes to step 2: roborev exits 0 also with findings, so the exit
-   code alone is no failure signal.
+   present). What follows depends on `<review_types>`.
+
+   - `default`: exit 124 is the timeout:
+     `lighthouse roborev-gate record --skip "review faalde: timeout na 9 min"`, then V4. Every
+     other exit code goes to step 2: roborev exits 0 also with findings, so the exit code alone is
+     no failure signal.
+   - `default,security`: a failed security run must not cost the review. With `default,security`,
+     whatever the exit code, judge the raw first with `lighthouse roborev-gate classify <raw>`
+     (explicit path: it records no skip in the state), also after exit 124. Only when that gives
+     `done`, go on to step 2 (bare `classify`, as for `default`). A skip that is a real failure
+     means: run the command once more with `--review-types default`, and record at step 3
+     `--security` with the text `overgeslagen: security-run faalde (<reason>)`, passed as at
+     step 3. `<reason>` is the `reason` of the `classify` skip, or `timeout` for exit 124. A clean
+     run is no failed run: `Review Passed` gives `done` at `classify`, as does a review whose
+     findings it reads; a `Combined Review` that `classify` skips with `bevindingen onleesbaar`
+     does count as failed. When the rerun fails too, skip as with `default`: for exit 124 the
+     `record --skip` above, otherwise step 2, which records the skip.
 2. **Classify.**
 
    ```bash
@@ -135,11 +149,18 @@ it in the answer and skip the rest of V2b; V4 still adds the `body-line` output.
    that `gate` printed at step 0, the reviewed range (the fix commits came after it):
 
    ```bash
-   lighthouse roborev-gate record --done <sha> --decisions <file> --range <range>
+   lighthouse roborev-gate record --done <sha> --decisions <file> --range <range> --security "$(cat <<'SECURITY_TEXT'
+   <security>
+   SECURITY_TEXT
+   )"
    ```
 
-   After a `classify` verdict at step 0 (a restart, no review in this run) there is no `range`:
-   leave out `--range`.
+   `<security>` is the `security` of the `gate` output, or the text of the rerun above. It can hold
+   file names, which are untrusted: it goes in verbatim between the lines of a heredoc with a quoted
+   delimiter. That is a quoted heredoc: the shell never expands the text, so `$(...)` and backticks
+   in a file name stay text. Never edit it into the shell line. Write the `<reason>` text of the rerun the same way. After a
+   `classify` verdict at step 0 (a restart, no review in this run) there is no `range`: leave out
+   `--range`, and pass `--security "onbekend: herstart na de review"`.
 
    Exit 2: the decisions do not match the findings one to one, or one is inconsistent; the
    message says which. Fix the file and record again. No second review, also when a fix changed
@@ -398,7 +419,8 @@ starts with `## ` breaks the V4 section the tests cut out.
 Roborev line (V2b ran): add the output of `lighthouse roborev-gate body-line`
 to the body as a line of its own, outside the Evidence block. It is the marker
 `<!-- roborev-lokaal: <sha> agent: <agent> -->` after a review, `Roborev overgeslagen: <reason>` after a skip, and
-empty with `off` (then no line).
+empty with `off` (then no line). After a `done` review it has a second line,
+`Roborev security-review: <text>`; keep both lines.
 
 Then give the command. The branch is on origin first (`git push -u origin HEAD`):
 `lighthouse forge pr create` pushes nothing, and opens the PR (an MR on GitLab) from the current

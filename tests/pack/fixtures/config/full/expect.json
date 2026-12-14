@@ -425,6 +425,14 @@
  },
  {
   "args": [
+   "review.security_paths"
+  ],
+  "rc": 0,
+  "stdout": "secrets/**\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "agent_audit.ignore"
   ],
   "rc": 0,

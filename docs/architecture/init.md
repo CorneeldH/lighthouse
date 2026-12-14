@@ -111,6 +111,10 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Invariants
 
+- `review.security_paths` is a known `lighthouse.toml` key (a list of globs, with a default that
+  covers hooks, workflows and auth, token, secret and credential files); a config without it still
+  resolves to that default, `tests/pack/fixtures/config/defaults/expect.json` and
+  `internal/config/parity_test.go:TestParityWithConfigPy`.
 - A second `--upgrade` right after the first changes nothing,
   `internal/initcmd/initcmd_test.go:TestUpgradeRightAfterInitIsEmpty` and
   `internal/initcmd/dependabot_test.go:TestSecondUpgradeNoChanges`.

@@ -116,6 +116,9 @@ func readState(state string) (*orderedjson.Object, error) {
 		if agent, ok := data.Get("agent"); ok {
 			out.Set("agent", agent)
 		}
+		if security, ok := data.Get("beveiliging"); ok {
+			out.Set("security", security)
+		}
 	case "skip":
 		reason, _ := data.Get("reden")
 		out.Set("verdict", "skip")
