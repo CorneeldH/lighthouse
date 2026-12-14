@@ -47,7 +47,7 @@ describe('ControllerSection', () => {
     expect(within(region).getByRole('heading', { level: 2, name: 'Controller' })).toBeTruthy()
   })
 
-  it('shows the age of the newest tick over runs and deferred starts', async () => {
+  it('[UI-27] shows the age of the newest tick over runs and deferred starts, outside any live region', async () => {
     const ago = (ms: number) => new Date(Date.now() - ms - 30_000).toISOString()
     stubRuns(() =>
       json(

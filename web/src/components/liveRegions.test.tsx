@@ -41,7 +41,7 @@ afterEach(() => {
 // The refresh indicator is covered in Header.test.tsx, the tick age in ControllerSection.test.tsx.
 // [UI-27] A list that is polled changes live, so its count is announced; the running time of a
 // run ticks every minute and must stay outside any live region.
-// Fails when: Panel drops role="status" from the count, a block stops passing liveCount, or the
+// Fails when: Panel drops role="status" from the count, a block stops passing announceCount, or the
 // duration ends up inside an aria-live ancestor.
 describe('[UI-27] live regions announce, minute tickers do not', () => {
   it('announces the count of every runs list and keeps the running time silent', async () => {

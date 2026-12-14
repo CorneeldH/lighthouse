@@ -48,7 +48,7 @@ describe('Header', () => {
     expect((await screen.findByText('1.2.3')).textContent).toBe('version 1.2.3')
   })
 
-  it('announces refreshing, not the age that changes every minute', async () => {
+  it('[UI-27] announces refreshing, not the age that changes every minute', async () => {
     let release: () => void = () => {}
     let calls = 0
     vi.stubGlobal(

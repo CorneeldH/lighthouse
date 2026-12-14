@@ -112,7 +112,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   per tab and theme (axe and the keyboard round also at 320 px), proven by a fault-injection
   self-test; and a vitest check that the live regions announce
   ([`web/src/components/liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27).
-  Criteria 1.3.1, 2.5.7 and 3.2.6 stay review-only (UI-30). All tabs share one content width `W`
+  1.3.1 beyond what axe sees, 2.5.7 and 3.2.6 stay review-only (UI-30). All tabs share one content width `W`
   (`max-w-[1280px]` on `<main>`); [`web/e2e/width.e2e.ts`](../../web/e2e/width.e2e.ts) checks that
   header and main are equally wide on every tab at 1280, 1440 and 1920 px and that Status does not
   scroll sideways. Playwright runs chromium with `--hide-scrollbars`, so a shift caused by a classic
