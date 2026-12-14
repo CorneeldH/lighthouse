@@ -24,7 +24,7 @@ status_field_id = "PVTSSF_s"
 "In progress" = "a2"
 Done = "a3"
 "On hold" = "a4"
-[x]
+[experiment]
 when = 2026-01-02T03:04:05Z
 `
 
@@ -55,7 +55,7 @@ func TestConfigCommandExitCodes(t *testing.T) {
 		{"value", []string{"forge.repo"}, 0, "acme/widgets\n", ""},
 		{"not set", []string{"forge.board.priority_field_id"}, 1, "", "config: forge.board.priority_field_id is not set\n"},
 		{"table", []string{"forge.board"}, 2, "", "config: forge.board is a table, not a value\n"},
-		{"datetime", []string{"x.when"}, 2, "", "config: x.when is a table, not a value\n"},
+		{"datetime", []string{"experiment.when"}, 2, "", "config: experiment.when is a table, not a value\n"},
 		{"default list", []string{"paths.search_dirs"}, 0, ".\n", ""},
 	}
 	for _, tt := range tests {
@@ -102,7 +102,7 @@ func TestConfigJSON(t *testing.T) {
 		}
 	})
 	t.Run("datetime", func(t *testing.T) {
-		code, out, _ := runConfig(t, configTOML, "--json", "x.when")
+		code, out, _ := runConfig(t, configTOML, "--json", "experiment.when")
 		if code != 0 || out != "\"2026-01-02T03:04:05Z\"\n" {
 			t.Errorf("got (%d, %q)", code, out)
 		}

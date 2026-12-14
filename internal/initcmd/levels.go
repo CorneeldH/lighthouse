@@ -42,7 +42,7 @@ func levelInputs(o Options, root string, initialized bool) (level, fileLevel str
 	overrides = map[string]levels.Stand{}
 	cfgPath := filepath.Join(root, configPath)
 	if _, statErr := os.Stat(cfgPath); statErr == nil {
-		cfg, err := config.Load(cfgPath)
+		cfg, err := config.LoadTolerant(cfgPath)
 		if err != nil {
 			return "", "", nil, err
 		}

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1189,7 +1190,7 @@ func TestDecideInputCarriesLimits(t *testing.T) {
 	cfg := hostconfig.Dispatch{Night: "21:00-08:00", MaxWait: 90 * time.Minute, MaxRuntime: 8 * time.Hour,
 		TranscriptURL: "http://av.test/sessions/{session}"}
 	brake := &dispatch.Brake{Paused: true}
-	got := decideInput(env, cfg, nil, brake)
+	got := decideInput(context.Background(), env, cfg, nil, brake, io.Discard)
 	want := dispatch.Input{Now: t0, Night: "21:00-08:00", Brake: brake,
 		MaxWait: dispatch.Duration(90 * time.Minute), MaxRuntime: dispatch.Duration(8 * time.Hour),
 		TranscriptURL: "http://av.test/sessions/{session}"}
@@ -2326,6 +2327,18 @@ func TestTickPushedCheckFailureHoldsFingerprint(t *testing.T) {
 // oldKey is a removed [labels] key that labels migrate rewrites.
 const oldKey = "needs_mind"
 
+// removedKey returns the entry of config.RemovedKeys for table.key.
+func removedKey(t *testing.T, table, key string) config.RemovedKey {
+	t.Helper()
+	for _, k := range config.RemovedKeys {
+		if k.Table == table && k.Key == key {
+			return k
+		}
+	}
+	t.Fatalf("config.RemovedKeys has no %s.%s", table, key)
+	return config.RemovedKey{}
+}
+
 // oldKeyRepo is a complete repo whose lighthouse.toml still has the removed [labels] key.
 var oldKeyRepo = completeRepo + "\n[labels]\n" + oldKey + " = \"oldkey-value\"\n"
 
@@ -2333,7 +2346,7 @@ var oldKeyRepo = completeRepo + "\n[labels]\n" + oldKey + " = \"oldkey-value\"\n
 // error of the old key with its migrate command, no slug (it is unknown when the load fails).
 func oldKeySkipLine(t *testing.T, errOut, path string) string {
 	t.Helper()
-	want := config.OldLabelKeyError(filepath.Join(path, "lighthouse.toml"), oldKey).Error()
+	want := config.RemovedKeyError(filepath.Join(path, "lighthouse.toml"), removedKey(t, "labels", oldKey)).Error()
 	for _, l := range strings.Split(errOut, "\n") {
 		if strings.Contains(l, path+":") {
 			if !strings.Contains(l, want) {

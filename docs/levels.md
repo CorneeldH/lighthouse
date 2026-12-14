@@ -17,33 +17,58 @@ A skill is only `off` or `on`.
 
 The stands come from the `levels.toml` file of each package under `pack/`.
 
-| Component | `light` | `standard` | `strict` | Why it is off or logged on `light` |
-|---|---|---|---|---|
-| `main-commit-gate` | on | on | on | Core rule: nothing lands on `main`. |
-| `worktree-check` | on | on | on | Core rule: no writes in the main checkout. It blocks from `standard` on; on `light` it only warns. `.claude/allow-main` lets a write through. |
-| `memory-gate` | log | on | on | Core rule: no harness memory; `log` counts the writes it would have blocked. |
-| `pr-create-gate` | on | on | on | Core rule: every PR names its issue. |
-| `bash-write-check` | on | on | on | Carrier: it applies the stands of the write checks below. |
-| `commit-test-gate` | off | on | on | At first the PR and its CI carry the quality, not a test run after each commit. |
-| `md-link-check` | log | on | on | Many `.md` writes, so much noise in the first step; `log` counts what it would have blocked. |
-| `code-language-check` | log | on | on | Only acts with `[project] code_language` set; `log` counts what it would have reported. |
-| `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks. It has no `log` stand; see [secret-scan.md](secret-scan.md). |
-| `vuln-scan` | off | on | on | Runs from the same `pre-push` block as `secret-scan` and in the workflow `lighthouse-vuln-scan.yml`: it blocks a push or PR that adds a known vulnerable dependency, with the pinned osv-scanner, so a `light` repo does not have to install osv-scanner and gets no workflow. It has no `log` stand; see [vuln-scan.md](vuln-scan.md). |
-| Lint and format hooks of the language packs (`gofmt-check`, `go-lint-gate`, `ruff-format-check`, `ty-gate`, `shell-lint-check`, `powershell-lint-check`) | off | on | on | Lint and format come after the way of working. |
-| Imports gates of the language packs (`go-imports-gate`, `python-imports-gate`, `node-imports-gate`) | on | on | on | They guard the declared imports at every level. |
-| Complexity gates of the language packs (`go-complexity-gate`, `node-complexity-gate`) | off | on | on | The complexity limit comes after the way of working, like lint. |
-| Standard skills of the language packs (`go-standard`, `python-standard`, `shell-standard`) | off | on | on | They follow their hooks: their text describes lint and format hooks that are off on `light`. |
-| Skills `start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `upgrade`, `migrate-memory` | on | on | on | The chain from issue to PR to a closed issue, plus the way up. |
-| Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. |
-| Skill `map-planned` | off | on | on | Places planned issues on their map; part of issue management. |
-| Skill `architecture-scan` | off | on | on | Proposes deepening candidates; the scheduled job of the same name runs it. |
-| Skill `security-sweep` | off | on | on | Audits the standing state of the repo and the lighthouse host; started by hand. |
-| Skills `review-spec`, `review-plan` | off | off | on | They ask Codex for a review by a second model family. |
-| Flag `labels` | off | on | on | Labels belong to the issue management of `standard`. |
+| Component | `light` | `standard` | `strict` | Why it is off or logged on `light` | Problem it prevents |
+|---|---|---|---|---|---|
+| `main-commit-gate` | on | on | on | Core rule: nothing lands on `main`. | Work landing on `main` without a PR when the repo has no branch protection. |
+| `worktree-check` | on | on | on | Core rule: no writes in the main checkout. It blocks from `standard` on; on `light` it only warns. `.claude/allow-main` lets a write through. | Edits made in the main checkout, where they mix with other work and skip the worktree. |
+| `memory-gate` | log | on | on | Core rule: no harness memory; `log` counts the writes it would have blocked. | A rule that lives in one machine's harness memory and is lost for everyone else. |
+| `pr-create-gate` | on | on | on | Core rule: every PR names its issue. | A PR that cannot be traced to an issue or an explicit reason. |
+| `bash-write-check` | on | on | on | Carrier: it applies the stands of the write checks below. | A file written through Bash that escapes the write checks, such as the link and language checks. |
+| `commit-test-gate` | off | on | on | At first the PR and its CI carry the quality, not a test run after each commit. | A red commit that nobody notices until CI. |
+| `md-link-check` | log | on | on | Many `.md` writes, so much noise in the first step; `log` counts what it would have blocked. | Dead or absolute links in docs. |
+| `code-language-check` | log | on | on | Only acts with `[project] code_language` set; `log` counts what it would have reported. | Names and comments in the wrong language. |
+| `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks. It has no `log` stand; see [secret-scan.md](secret-scan.md). | A secret that reaches the remote in a push. |
+| `vuln-scan` | off | on | on | Runs from the same `pre-push` block as `secret-scan` and in the workflow `lighthouse-vuln-scan.yml`: it blocks a push or PR that adds a known vulnerable dependency, with the pinned osv-scanner, so a `light` repo does not have to install osv-scanner and gets no workflow. It has no `log` stand; see [vuln-scan.md](vuln-scan.md). | A known vulnerable dependency that enters the repo unnoticed. |
+| Lint and format hooks of the language packs (`gofmt-check`, `go-lint-gate`, `ruff-format-check`, `ty-gate`, `shell-lint-check`, `powershell-lint-check`) | off | on | on | Lint and format come after the way of working. | `gofmt-check`: unformatted Go. `go-lint-gate`: Go lint findings. `ruff-format-check`: unformatted or ruff-flagged Python. `ty-gate`: Python type errors and unresolved imports. `shell-lint-check`: shell scripts with shellcheck findings. `powershell-lint-check`: PowerShell scripts with analyzer findings. |
+| Imports gates of the language packs (`go-imports-gate`, `python-imports-gate`, `node-imports-gate`) | on | on | on | They guard the declared imports at every level. | `go-imports-gate`, `python-imports-gate`, `node-imports-gate`: an import that no manifest declares, found only when the build or CI fails. |
+| Complexity gates of the language packs (`go-complexity-gate`, `node-complexity-gate`) | off | on | on | The complexity limit comes after the way of working, like lint. | `go-complexity-gate`, `node-complexity-gate`: a function whose complexity grows past the limit without anyone deciding it. |
+| Standard skills of the language packs (`go-standard`, `python-standard`, `shell-standard`) | off | on | on | They follow their hooks: their text describes lint and format hooks that are off on `light`. | A language skill whose rules the agent has not read before it writes code. |
+| Skills `start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `upgrade`, `migrate-memory` | on | on | on | The chain from issue to PR to a closed issue, plus the way up. | Work that starts without the chain of issue, worktree, board status and PR. |
+| Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. | Issues, PRs and branches that rot, with no skill to repair or audit them. |
+| Skill `map-planned` | off | on | on | Places planned issues on their map; part of issue management. | Planned issues that are on no map. |
+| Skill `architecture-scan` | off | on | on | Proposes deepening candidates; the scheduled job of the same name runs it. | Shallow modules that nobody proposes to deepen. |
+| Skill `security-sweep` | off | on | on | Audits the standing state of the repo and the lighthouse host; started by hand. | A standing weakness in the repo or the host that nobody looks for. |
+| Skills `review-spec`, `review-plan` | off | off | on | They ask Codex for a review by a second model family. | A spec or plan that only the model that wrote it has checked. |
+| Flag `labels` | off | on | on | Labels belong to the issue management of `standard`. | Issues without the labels that issue management relies on. |
 
-The expo pack has one component, the skill `refresh-expo-lockfiles`, and it is on at every level.
+The expo pack has one component, the skill `refresh-expo-lockfiles`, and it is on at every level; it prevents a stale Expo lockfile.
 The base components (`run.sh`, `blocking`, `usage-gate`, `permission-check`,
-`workflow-push-gate`, `level-check`, `no-verify-check`) are never switched.
+`workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) are never
+switched. They have no stand, so they are not in the table above; what each one prevents:
+
+| Base component | Problem it prevents |
+|---|---|
+| `run.sh` | A hook that cannot run, or a gate that fails open when the dispatcher itself breaks. |
+| `blocking` | A hook that could not check and lets the call through anyway. |
+| `usage-gate` | A session that runs into the usage limit in the middle of a step and loses its state. |
+| `permission-check` | A controller run that waits on a permission prompt and looks silent. |
+| `workflow-push-gate` | A controller run pushing a change to `.github/workflows/`, which only the workflow pusher may push. |
+| `level-check` | A core gate that is switched off without anyone noticing. |
+| `telemetry-collect-check` | A session whose lighthouse and pack versions are never recorded. |
+| `no-verify-check` | A commit that skips the hooks and the test gate with `--no-verify`. |
+
+## The Next convention
+
+Every blocking message of the Go core hooks ends in a paragraph that starts with `Next:` and says
+what the agent does now, so a block is a way forward and not a dead end. `COULD NOT CHECK` is
+outside the convention: the hook checked nothing, so no single step fits every cause. The
+`usage-gate` is outside it too, because its reason is already the instruction to stop. The shell
+hooks of the language packs are outside it for now: their findings are the action. The `memory-gate`
+deny ends in `Next:` as well, kept by `TestMemoryDeniedEndsInNext` in `internal/hooks/memorygate_test.go`
+and not by the two tests. Two tests keep the rule:
+[`nextparagraph_test.go`](../internal/hook/nextparagraph_test.go) reads the source and requires
+the `Next:` tail of every `hook.Block`, and [`next_test.go`](../internal/canary/next_test.go)
+runs each blocking canary case and requires the same tail on the real message.
 
 ## Controller knobs per level
 

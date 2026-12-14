@@ -661,3 +661,11 @@ func TestNodeClientPostFailedOldNode(t *testing.T) {
 		t.Errorf("PostFailed on a 404 without code: %q %v, want nil nil", data, err)
 	}
 }
+
+func TestNodeClientInfoWithoutTranscriptURL(t *testing.T) {
+	n := newFakeNode(t)
+	info, err := n.client(t).Info(context.Background())
+	if err != nil || info.TranscriptURL != "" {
+		t.Errorf("Info = %+v, %v; want no template and no error", info, err)
+	}
+}

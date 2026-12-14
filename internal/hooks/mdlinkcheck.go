@@ -150,7 +150,7 @@ func blockProblems(trace, abs string, problems []mdlinks.Problem) hook.Result {
 		b.WriteString("  " + tag + pr.Target + " — " + reason + "\n")
 	}
 	b.WriteString("In: " + abs + "\n")
-	return hook.BlockTagged(b.String(), used...)
+	return hook.BlockTagged(b.String()+mdLinkNext, used...)
 }
 
 // linkTarget reads .tool_input.file_path and .cwd from the payload, as `jq -r '... // empty'`
@@ -181,3 +181,6 @@ func linkTarget(raw []byte) (filePath, cwd string, ok bool) {
 	}
 	return "", "", false
 }
+
+// mdLinkNext is the closing paragraph of a refused markdown link.
+const mdLinkNext = "\nNext: fix or remove each link above, then write the file again.\n"

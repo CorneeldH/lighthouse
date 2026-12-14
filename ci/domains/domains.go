@@ -26,6 +26,7 @@ var goToo = map[string]bool{"web/openapi.json": true, "web/go.mod": true}
 // without them a PR that only breaks one of those files would merge green, as no Go check ran.
 var goDocs = map[string]bool{
 	"docs/install.md":             true,
+	"docs/levels.md":              true, // check 15 of check-instructions reads its base-component list
 	"docs/getting-started.md":     true,
 	"docs/site/agents/install.md": true,
 	"docs/site/install.html":      true,

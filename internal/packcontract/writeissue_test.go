@@ -466,3 +466,17 @@ func TestWriteIssuePlaceCarriesTheFieldsOfTheTable(t *testing.T) {
 		})
 	}
 }
+
+// Classification: fails when the rule that an acceptance criterion describes an observable result
+// (not an action such as reading or checking), or its crossed-out/approved example pair, drops out
+// of the section on acceptance criteria versus definition of done.
+func TestWriteIssueAcceptanceCriterionNamesAResultNotAnAction(t *testing.T) {
+	for variant, body := range variants(t, writeIssue) {
+		t.Run(variant, func(t *testing.T) {
+			sec := flat(section(t, body, "## Acceptance Criteria vs Definition of Done", "## Issue Templates"))
+			wantAll(t, sec,
+				"an acceptance criterion describes a result that can be observed after the merge",
+				"reading", "checking", "❌", "✅")
+		})
+	}
+}

@@ -2,9 +2,11 @@ package pins
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -53,6 +55,48 @@ func MeasureTool(ctx context.Context, run Runner, p Pin, timeout time.Duration) 
 	if !ok {
 		return pluginError("no version found in the output of %s %v", p.Command, p.VersionArgs)
 	}
+	return compareInstalled(installed, pinned, p.Command)
+}
+
+// HTTPGetter fetches url and returns the response body; a non-2xx answer is an error.
+type HTTPGetter func(ctx context.Context, url string) (string, error)
+
+// MeasureToolHTTP asks p.VersionURL through get, within timeout, and compares the version in the
+// answer with the pin, with the same semantics as MeasureTool. The answer is JSON with a
+// `version` key (a leading `v` is dropped) or any text with a semantic version in it.
+func MeasureToolHTTP(ctx context.Context, get HTTPGetter, p Pin, timeout time.Duration) Result {
+	if p.Err != nil {
+		return pluginError("%v", p.Err)
+	}
+	pinned, err := ParseVersion(p.Version)
+	if err != nil {
+		return pluginError("pin %s: %v", p.Name, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	body, err := get(ctx, p.VersionURL)
+	if err != nil {
+		return pluginError("%s niet bereikbaar: %v", p.VersionURL, err)
+	}
+	installed, ok := versionInBody(body)
+	if !ok {
+		return pluginError("geen versie gevonden in het antwoord van %s", p.VersionURL)
+	}
+	return compareInstalled(installed, pinned, p.VersionURL)
+}
+
+func versionInBody(body string) (Version, bool) {
+	var doc struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal([]byte(body), &doc) == nil {
+		v, err := ParseVersion(strings.TrimPrefix(doc.Version, "v"))
+		return v, err == nil
+	}
+	return FirstVersionIn(body)
+}
+
+func compareInstalled(installed, pinned Version, source string) Result {
 	status := StatusCurrent
 	switch installed.Compare(pinned) {
 	case -1:
@@ -60,5 +104,5 @@ func MeasureTool(ctx context.Context, run Runner, p Pin, timeout time.Duration) 
 	case 1:
 		status = StatusAhead
 	}
-	return Result{Status: status, Detail: fmt.Sprintf("installed %s (%s), pinned %s", installed, p.Command, pinned)}
+	return Result{Status: status, Detail: fmt.Sprintf("installed %s (%s), pinned %s", installed, source, pinned)}
 }

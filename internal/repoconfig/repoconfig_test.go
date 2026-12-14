@@ -647,10 +647,10 @@ func TestLabelsNeedsName(t *testing.T) {
 }
 
 // Fails when Load stops filling Repo.Paths from [paths], or when other [paths] keys
-// (history, mirror_exceptions) make Load fail.
+// (mirror_exceptions) make Load fail.
 func TestLoadReadsPaths(t *testing.T) {
 	body := "[forge]\nrepo = \"o/r\"\n[paths]\nlabels = \"docs/developer/labels.md\"\n" +
-		"tenets = \"docs/t.md\"\nareas = \"docs/areas\"\nstrategy = \"docs/s.md\"\nhistory = \"h.md\"\nmirror_exceptions = [\"x\"]\n"
+		"tenets = \"docs/t.md\"\nareas = \"docs/areas\"\nstrategy = \"docs/s.md\"\nmirror_exceptions = [\"x\"]\n"
 	r, err := Load(write(t, body))
 	if err != nil {
 		t.Fatal(err)
@@ -820,6 +820,17 @@ func TestLoadComponentsNotReadWhenNotNeeded(t *testing.T) {
 	}
 }
 
+// removedLabelKeys counts the [labels] keys in config.RemovedKeys.
+func removedLabelKeys() int {
+	n := 0
+	for _, k := range config.RemovedKeys {
+		if k.Table == "labels" {
+			n++
+		}
+	}
+	return n
+}
+
 // TestLoadRefusesOldNeedsKeys pins that LoadFile refuses a removed [labels] key as config.Load does.
 func TestLoadRefusesOldNeedsKeys(t *testing.T) {
 	cases := []struct {
@@ -831,8 +842,8 @@ func TestLoadRefusesOldNeedsKeys(t *testing.T) {
 		{"needs_decision", "[labels] needs_session", "labels migrate"},
 		{"needs_testing", "[labels] needs_action", "labels migrate"},
 	}
-	if len(cases) != len(config.OldLabelKeys) {
-		t.Fatalf("config.OldLabelKeys = %v, want the %d keys of this table", config.OldLabelKeys, len(cases))
+	if n := removedLabelKeys(); len(cases) != n {
+		t.Fatalf("config.RemovedKeys has %d [labels] keys, want the %d keys of this table", n, len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.key, func(t *testing.T) {
@@ -845,6 +856,29 @@ func TestLoadRefusesOldNeedsKeys(t *testing.T) {
 				t.Errorf("LoadFile error = %v, want it not to name %q", err, c.notWant)
 			}
 		})
+	}
+}
+
+// TestLoadFileRefusesRemovedKey pins that LoadFile refuses a key of RemovedKeys as config.Load does.
+func TestLoadFileRefusesRemovedKey(t *testing.T) {
+	old := config.RemovedKeys
+	config.RemovedKeys = []config.RemovedKey{{Table: "test_gate", Key: "old_cmd", Version: "v0.40.0"}}
+	t.Cleanup(func() { config.RemovedKeys = old })
+	dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[test_gate]\nold_cmd = \"x\"\n")
+	path := filepath.Join(dir, "lighthouse.toml")
+	want := path + ": test_gate.old_cmd: verwijderd in v0.40.0: lighthouse init --upgrade"
+	if _, err := LoadFile(path); err == nil || err.Error() != want {
+		t.Fatalf("LoadFile error = %v, want %q", err, want)
+	}
+}
+
+// TestLoadFileRefusesPathsHistory pins the real list for LoadFile: paths.history is removed.
+func TestLoadFileRefusesPathsHistory(t *testing.T) {
+	dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[paths]\nhistory = \"h.md\"\n")
+	path := filepath.Join(dir, "lighthouse.toml")
+	want := path + ": paths.history: verwijderd in v0.29.0-dev.90: lighthouse init --upgrade"
+	if _, err := LoadFile(path); err == nil || err.Error() != want {
+		t.Fatalf("LoadFile error = %v, want %q", err, want)
 	}
 }
 

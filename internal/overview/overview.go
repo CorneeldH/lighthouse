@@ -4,6 +4,7 @@ package overview
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -114,6 +115,50 @@ func BuildAll(ctx context.Context, repos []RepoSource) (Overview, error) {
 	return all, nil
 }
 
+// QuestionsBody is the JSON body of the open questions; an empty list is [], never null.
+type QuestionsBody struct {
+	Questions []Question `json:"questions"`
+}
+
+// ReturnedBody is the JSON body of the returned issues; an empty list is [], never null.
+type ReturnedBody struct {
+	Returned []Returned `json:"returned"`
+}
+
+// QuestionsOf takes the questions of o, with a nil list replaced by an empty one.
+func QuestionsOf(o Overview) QuestionsBody {
+	if o.Questions == nil {
+		return QuestionsBody{Questions: []Question{}}
+	}
+	return QuestionsBody{Questions: o.Questions}
+}
+
+// ReturnedOf takes the returned issues of o, with a nil list replaced by an empty one.
+func ReturnedOf(o Overview) ReturnedBody {
+	if o.Returned == nil {
+		return ReturnedBody{Returned: []Returned{}}
+	}
+	return ReturnedBody{Returned: o.Returned}
+}
+
+// ReadQuestions is BuildAll reduced to the questions; it returns BuildAll's errors unchanged.
+func ReadQuestions(ctx context.Context, repos []RepoSource) (QuestionsBody, error) {
+	o, err := BuildAll(ctx, repos)
+	if err != nil {
+		return QuestionsBody{}, err
+	}
+	return QuestionsOf(o), nil
+}
+
+// ReadReturned is BuildAll reduced to the returned issues; it returns BuildAll's errors unchanged.
+func ReadReturned(ctx context.Context, repos []RepoSource) (ReturnedBody, error) {
+	o, err := BuildAll(ctx, repos)
+	if err != nil {
+		return ReturnedBody{}, err
+	}
+	return ReturnedOf(o), nil
+}
+
 // readBoard reads the board of r once, if r has one, and returns the statuses of its issues
 // and, with Controller set, the issues in Status Controller (in) and on To do (back). A failing
 // read fails only with Controller set; otherwise the repo just has no statuses.
@@ -165,11 +210,14 @@ func Build(ctx context.Context, src forge.Forge, in, back map[int]bool, labels r
 		return Overview{}, err
 	}
 	issues, returnedOnly := keepIssues(issues, in, back, labels)
-	statuses, err := fetchStatuses(ctx, src, issues)
+	statuses, handled, err := fetchStatuses(ctx, src, issues)
 	if err != nil {
 		return Overview{}, err
 	}
 	// After the goroutines of fetchStatuses: a Trusted caches and is not concurrency-safe.
+	if err := dropUntrustedHandled(ctx, trusted, statuses, handled); err != nil {
+		return Overview{}, err
+	}
 	if err := reopenUntrusted(ctx, trusted, statuses, returnedOnly); err != nil {
 		return Overview{}, err
 	}
@@ -214,6 +262,30 @@ func reopenUntrusted(ctx context.Context, trusted Trusted, statuses []protocol.S
 		}
 		if !ok {
 			statuses[i].State = protocol.StateQuestion
+		}
+	}
+	return nil
+}
+
+// dropUntrustedHandled reclassifies every status whose last header is a Handled by an untrusted
+// author without that comment, until the last Handled is trusted or gone: only a trusted author
+// settles a return. comments holds the comments of the issues with a Handled, nil elsewhere; a
+// nil trusted trusts everyone.
+func dropUntrustedHandled(ctx context.Context, trusted Trusted, statuses []protocol.Status, comments [][]protocol.Comment) error {
+	if trusted == nil {
+		return nil
+	}
+	for i := range statuses {
+		for statuses[i].Header.Kind == protocol.KindHandled {
+			ok, err := trusted(ctx, statuses[i].Comment.Author)
+			if err != nil {
+				return err
+			}
+			if ok {
+				break
+			}
+			comments[i] = slices.DeleteFunc(slices.Clone(comments[i]), func(c protocol.Comment) bool { return c == statuses[i].Comment })
+			statuses[i] = protocol.Classify(comments[i])
 		}
 	}
 	return nil
@@ -287,12 +359,14 @@ func sorted[T any](entries []entry[T]) []T {
 }
 
 // fetchStatuses classifies the comments of every issue that has any, at most maxConcurrent
-// at a time. The first error cancels the rest and is the one returned.
-func fetchStatuses(ctx context.Context, src forge.Forge, issues []forge.Issue) ([]protocol.Status, error) {
+// at a time. The first error cancels the rest and is the one returned. handled holds the comments
+// of the issues whose last header is a Handled (nil for the others), for dropUntrustedHandled.
+func fetchStatuses(ctx context.Context, src forge.Forge, issues []forge.Issue) (statuses []protocol.Status, handled [][]protocol.Comment, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	statuses := make([]protocol.Status, len(issues))
+	statuses = make([]protocol.Status, len(issues))
+	handled = make([][]protocol.Comment, len(issues))
 	slots := make(chan struct{}, maxConcurrent)
 	var (
 		wg       sync.WaitGroup
@@ -321,17 +395,27 @@ loop:
 				mu.Unlock()
 				return
 			}
-			statuses[i] = protocol.Classify(comments)
+			statuses[i], handled[i] = classifyKeepHandled(comments)
 		})
 	}
 	wg.Wait()
 
 	if firstErr != nil {
-		return nil, firstErr
+		return nil, nil, firstErr
 	}
 	// The caller's context ended before every issue was fetched.
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return statuses, nil
+	return statuses, handled, nil
+}
+
+// classifyKeepHandled classifies comments and returns them again only when the last header is a
+// Handled, which dropUntrustedHandled may have to reclassify.
+func classifyKeepHandled(comments []protocol.Comment) (protocol.Status, []protocol.Comment) {
+	status := protocol.Classify(comments)
+	if status.Header.Kind != protocol.KindHandled {
+		return status, nil
+	}
+	return status, comments
 }

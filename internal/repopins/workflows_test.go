@@ -2,6 +2,7 @@ package repopins
 
 import (
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -33,8 +34,25 @@ func gateGoFlags(t *testing.T) []string {
 	return flags
 }
 
-// goTestCommands returns every `go test` run of a workflow, over all its jobs.
+// goTestCommands returns every `go test` run of a workflow, over all its jobs, but not the fuzz runs: those are
+// no gate runs and are pinned by fuzzCommands.
 func goTestCommands(t *testing.T, workflow string) []string {
+	t.Helper()
+	return slices.DeleteFunc(goTestLines(t, workflow), isFuzzRun)
+}
+
+// fuzzCommands returns the `go test` runs of a workflow that carry `-fuzz`.
+func fuzzCommands(t *testing.T, workflow string) []string {
+	t.Helper()
+	return slices.DeleteFunc(goTestLines(t, workflow), func(line string) bool { return !isFuzzRun(line) })
+}
+
+func isFuzzRun(line string) bool {
+	return slices.Contains(strings.Fields(line), "-fuzz")
+}
+
+// goTestLines returns every line that starts a `go test` run, over all jobs of a workflow.
+func goTestLines(t *testing.T, workflow string) []string {
 	t.Helper()
 	var out []string
 	for _, body := range jobs(read(t, ".github", "workflows", workflow)) {
@@ -97,6 +115,42 @@ func TestGolangciPinMatchesCI(t *testing.T) {
 // A `go test` step without a flag of the gate runs a weaker test than the commit gate does.
 func TestEveryCIGoTestHasGateFlags(t *testing.T) {
 	assertGateFlags(t, "ci.yml", 8) // unit, e2e, the uv e2e of pack-python, the three canary steps, checkpointscan and the hook e2e with gitleaks
+}
+
+// A production change that fails this test: a `-fuzz` run in ci.yml loses its `-fuzztime=` (the engine then fuzzes
+// until the job times out), or the four fuzz runs of the parsers (#856) drop out of ci.yml.
+func TestCIFuzzRunsAreBounded(t *testing.T) {
+	runs := fuzzCommands(t, "ci.yml")
+	if len(runs) != 4 {
+		t.Fatalf("ci.yml has %d `-fuzz` runs, want 4: %q", len(runs), runs)
+	}
+	for _, run := range runs {
+		if !slices.ContainsFunc(strings.Fields(run), func(w string) bool { return strings.HasPrefix(w, "-fuzztime=") }) {
+			t.Errorf("ci.yml: %q has -fuzz but no -fuzztime=", run)
+		}
+		assertFuzzTargetExists(t, run)
+	}
+}
+
+var fuzzRunRe = regexp.MustCompile(`^go test \./(\S+?)/? .*-fuzz '\^(\w+)\$'`)
+
+// assertFuzzTargetExists fails when the package of a -fuzz run has no `func <Name>(f *testing.F)` in a _test.go file:
+// `go test -fuzz` matching no target only warns and exits 0, so CI would stay green fuzzing nothing.
+func assertFuzzTargetExists(t *testing.T, run string) {
+	t.Helper()
+	m := fuzzRunRe.FindStringSubmatch(run)
+	if m == nil {
+		t.Errorf("ci.yml: cannot read the package and target of %q", run)
+		return
+	}
+	decl := regexp.MustCompile(`(?m)^func ` + m[2] + `\(\w+ \*testing\.F\)`)
+	files, _ := filepath.Glob(filepath.Join(repoRoot(t), m[1], "*_test.go"))
+	for _, file := range files {
+		if b, err := os.ReadFile(file); err == nil && decl.Match(b) {
+			return
+		}
+	}
+	t.Errorf("ci.yml: %q fuzzes %s, which no _test.go file of %s declares", run, m[2], m[1])
 }
 
 // A production change that fails this test: macos.yml grows a second job, a matrix, a shard variable or -race again
@@ -574,8 +628,8 @@ func TestCILiteralGrepRunsTwiceInGoJob(t *testing.T) {
 // slipped in unnoticed. TestEveryWorkflowPinsActionsBySHA checks each one for its SHA.
 func TestCIPinsEveryActionCount(t *testing.T) {
 	uses := regexp.MustCompile(`(?m)^\s*(?:- )?uses: (\S+)`).FindAllStringSubmatch(ciText(t), -1)
-	if len(uses) != 35 {
-		t.Errorf("ci.yml has %d actions, want 35", len(uses))
+	if len(uses) != 37 {
+		t.Errorf("ci.yml has %d actions, want 37", len(uses))
 	}
 }
 

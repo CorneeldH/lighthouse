@@ -211,3 +211,32 @@ func LoadView(ctx context.Context, db *sql.DB, repos []string) ([]RunView, []Def
 	}
 	return runViews, deferred, nil
 }
+
+// RunsDoc is the document of runs and deferred starts that GET /api/runs and the runs command
+// share; both slices are never nil, so they marshal to [] and not null.
+type RunsDoc struct {
+	Runs         []RunView      `json:"runs"`
+	Deferred     []DeferredView `json:"deferred"`
+	WorkspaceURL string         `json:"workspace_url"`
+	Night        string         `json:"night"`
+}
+
+// NewRunsDoc builds a RunsDoc, replacing a nil runs or deferred by an empty slice.
+func NewRunsDoc(runs []RunView, deferred []DeferredView, workspaceURL, night string) RunsDoc {
+	if runs == nil {
+		runs = []RunView{}
+	}
+	if deferred == nil {
+		deferred = []DeferredView{}
+	}
+	return RunsDoc{Runs: runs, Deferred: deferred, WorkspaceURL: workspaceURL, Night: night}
+}
+
+// LoadRunsDoc is LoadView wrapped in a RunsDoc; a LoadView error is returned unchanged.
+func LoadRunsDoc(ctx context.Context, db *sql.DB, slugs []string, workspaceURL, night string) (RunsDoc, error) {
+	runs, deferred, err := LoadView(ctx, db, slugs)
+	if err != nil {
+		return RunsDoc{}, err
+	}
+	return NewRunsDoc(runs, deferred, workspaceURL, night), nil
+}

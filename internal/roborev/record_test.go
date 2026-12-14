@@ -188,3 +188,86 @@ func TestRecordReportsUnwritableState(t *testing.T) {
 	}
 	recordErr(t, r.root, RecordOptions{Skip: &skip, Range: &rng, Out: out}, "dir.json")
 }
+
+const (
+	securityText  = "draait: internal/auth/x.go"
+	securityLine  = "\nRoborev security-review: " + securityText
+	securityField = `"beveiliging": "` + securityText + `"`
+)
+
+func TestRecordDoneWritesSecurity(t *testing.T) {
+	r := newPushGateRepo(t)
+	sha, rng, sec := "abc", "aaaaaaa..bbbbbbb", securityText
+	out := recordTarget(t, r)
+	_, err := Record(r.root, RecordOptions{Sha: &sha, Out: out, Range: &rng, Security: &sec, Decisions: []any{decisionObj(t, decRefuted)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := os.ReadFile(out); !strings.Contains(string(text), securityField) {
+		t.Errorf("record lacks %s: %s", securityField, text)
+	}
+}
+
+func TestRecordSkipIgnoresSecurity(t *testing.T) {
+	r := newPushGateRepo(t)
+	skip, sec := "x", securityText
+	out := recordTarget(t, r)
+	if _, err := Record(r.root, RecordOptions{Skip: &skip, Out: out, Security: &sec}); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := os.ReadFile(out); strings.Contains(string(text), "beveiliging") {
+		t.Errorf("skip record carries the security text: %s", text)
+	}
+}
+
+// The security text is a second body line, after the marker: no parser reads the marker from a
+// PR body (the pusher reads the state file), so the marker line itself stays as it was.
+func TestBodyLinesCarrySecurityAfterMarker(t *testing.T) {
+	r := newPushGateRepo(t)
+	head := r.git(r.root, "rev-parse", "HEAD")
+	marker := "<!-- roborev-lokaal: " + head + " -->"
+	write := func(path, extra string) {
+		r.writeAbs(path, `{"range": "a..b", "uitkomst": "done", "sha": "`+head+`", `+extra+`"bevindingen": []}`)
+	}
+	push := filepath.Join(r.stateDir(), "push-"+head+".json")
+	branch := filepath.Join(r.stateDir(), "feat.json")
+	cases := []struct{ name, extra, want string }{
+		{"with security", securityField + ", ", marker + securityLine},
+		{"without security", "", marker},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			write(push, c.extra)
+			write(branch, c.extra)
+			for name, fn := range map[string]func(string) (string, error){"BodyLine": BodyLine, "BodyLinePush": BodyLinePush} {
+				if got, err := fn(r.root); err != nil || got != c.want {
+					t.Errorf("%s = %q, %v; want %q", name, got, err, c.want)
+				}
+			}
+		})
+	}
+}
+
+func TestBodyLinePushCoveringRecordCarriesSecurity(t *testing.T) {
+	r := newPushGateRepo(t)
+	old := r.git(r.root, "rev-parse", "HEAD")
+	r.commitLines("fix2.go", 2)
+	fix := r.git(r.root, "rev-parse", "HEAD")
+	r.writeAbs(filepath.Join(r.stateDir(), "push-"+old+".json"),
+		`{"range": "a..b", "uitkomst": "done", "sha": "`+old+`", `+securityField+`, "bevindingen": [{"uitkomst": "fixed", "commit": "`+fix[:10]+`"}]}`)
+	want := "<!-- roborev-lokaal: " + old + " -->" + securityLine
+	if got, err := BodyLinePush(r.root); err != nil || got != want {
+		t.Errorf("BodyLinePush = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestWithSecurityKeepsOneExtraLine(t *testing.T) {
+	got := withSecurity("marker", "draait: a\nb\r\nc.go  +1 meer\r")
+	want := "marker\nRoborev security-review: draait: a b c.go +1 meer"
+	if got != want {
+		t.Errorf("withSecurity = %q, want %q", got, want)
+	}
+	if n := strings.Count(got, "\n"); n != 1 {
+		t.Errorf("%d newlines, want 1", n)
+	}
+}

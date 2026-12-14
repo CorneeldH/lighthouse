@@ -122,6 +122,9 @@ type Info struct {
 	Version  int    `json:"version"`  // the node-API version, Version
 	Binary   string `json:"binary"`   // the lighthouse version of the binary on the node
 	Platform string `json:"platform"` // GOOS/GOARCH of the node
+	// TranscriptURL is the node's host.toml [dispatch] transcript_url: a template with {session}.
+	// An older node does not send it: no template.
+	TranscriptURL string `json:"transcript_url,omitempty"`
 }
 
 // FollowRequest is the body of POST follow: the branch Prepare asked for, and whether the

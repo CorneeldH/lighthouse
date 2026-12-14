@@ -66,6 +66,8 @@ type hubNode struct {
 	// that was not stopped; transcriptStatus, when set, answers GET transcript.
 	sessionState, sessionUpdated string
 	transcriptStatus             int
+	// transcriptURL, when set, is the transcript_url GET info reports.
+	transcriptURL string
 }
 
 // fleetHub is a kenn-forge hub as v0.7.0 serves it: /api/v1/fleet/hosts/{id}/... goes to
@@ -226,7 +228,8 @@ func (n *hubNode) serveNode(t *testing.T, w http.ResponseWriter, r *http.Request
 	route := r.Method + " " + rest
 	switch {
 	case route == "GET info":
-		_, _ = fmt.Fprintf(w, `{"version":%d,"binary":"test","platform":"linux/amd64"}`, nodeapi.Version)
+		out, _ := json.Marshal(nodeapi.Info{Version: nodeapi.Version, Binary: "test", Platform: "linux/amd64", TranscriptURL: n.transcriptURL})
+		_, _ = w.Write(out)
 	case route == "GET markers":
 		n.serveMarkers(w)
 	case r.Method == http.MethodDelete && len(parts) == 2 && parts[0] == "markers":
@@ -1405,5 +1408,28 @@ func assertTranscriptRunOutcome(t *testing.T, a *hubNode, id string, row runs.Ro
 	}
 	if !stopped && !strings.Contains(errOut, "lighthouse: measure o/r: run ") {
 		t.Errorf("errOut = %q, want a measure line: the run is not measurable", errOut)
+	}
+}
+
+// The hub reads the transcript template of each node from the cached info: a valid one is
+// kept, an invalid one or a node without one is left out, an invalid one with one line.
+func TestNodeTranscriptURLsFromInfo(t *testing.T) {
+	env, _, hub, _ := nodeTick(t, macIssue(7))
+	a, b := hub.ids[0], hub.ids[1]
+	hub.nodes[a].transcriptURL = "http://av.node/sessions/{session}"
+	hub.nodes[b].transcriptURL = "ftp://av.node/{session}"
+	cfg := nodeConfig(t, hub)
+	var errOut bytes.Buffer
+	env = env.withServes(cfg, &errOut)
+	got := nodeTranscriptURLs(context.Background(), env, &errOut)
+	want := map[string]string{a: "http://av.node/sessions/{session}"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("nodeTranscriptURLs = %v, want %v", got, want)
+	}
+	if n := strings.Count(errOut.String(), "\n"); n != 1 || !strings.Contains(errOut.String(), b) {
+		t.Errorf("errOut = %q, want one transcript_url line for %s", errOut.String(), b)
+	}
+	if n := len(hub.requests(a + " serve GET " + nodeapi.PathInfo)); n != 1 {
+		t.Errorf("GET info on %s = %d, want 1", a, n)
 	}
 }

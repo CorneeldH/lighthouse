@@ -257,7 +257,7 @@ func TestHookNoticeWithFindings(t *testing.T) {
 		path + ":1: name: lees_bestand [layer 1]\n" +
 		`The whole file must be English. A line that is deliberately not English gets "lighthouse: allow-language".` + "\n\n" +
 		"code-language-check: layer 2 did not answer (m1: HTTP 500); 1 doubtful units not checked:\n" +
-		path + ":2: name: legacy_processed_lijst_weg\n"}
+		path + ":2: name: legacy_processed_lijst_weg" + nonEnglishNext}
 	if got := hookOn(t, path); !reflect.DeepEqual(got, want) {
 		t.Errorf("got\n%+v\nwant\n%+v", got, want)
 	}

@@ -18,6 +18,7 @@ managed block at the end, which `lighthouse init` writes; never repeat one of th
 - **Atomic commits**, one logical change each, as Conventional Commits
   (`feat(scope): …`, `fix(scope): …`, `docs(scope): …`).
 - **Architecture.** Start at [`docs/architecture/README.md`](docs/architecture/README.md) and zoom into the area doc from there.
+- **Glossary.** Domain terms (run, workplace, stand, brake, …) are defined once in [docs/woordenlijst.md](docs/woordenlijst.md); link to it, never redefine a term.
 - **Links.** In a `.md` file, always a relative link to an existing target. In chat, the full
   absolute path: the IDE resolves chat links against the main checkout.
 - **Planning documents.** Spec and plan are work files in `.lighthouse/work/{specs,plans}/`
