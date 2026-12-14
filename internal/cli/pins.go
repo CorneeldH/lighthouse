@@ -90,7 +90,7 @@ func newPinsCheckCommand(env func(root string) pins.Env) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&opts.Upstream, "upstream", false, "measure against upstream (network)")
-	cmd.Flags().BoolVar(&opts.Local, "local", false, "measure against what is installed here (no network)")
+	cmd.Flags().BoolVar(&opts.Local, "local", false, "measure against what is installed here (pins with a version_url still make a GET)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON instead of text")
 	return cmd
 }

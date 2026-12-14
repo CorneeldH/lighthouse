@@ -1491,11 +1491,13 @@ pas nadat de nieuwe binary er staat, en haal hem weg vóórdat je een oudere bin
 agentsview (`GET /api/ping`, standaard `http://127.0.0.1:8080`, of `--agentsview-url`) en schrijft
 dan in `host.toml` een tabel `[agentsview]` (`url`, `enabled`) en
 `[dispatch] transcript_url = "<url>/sessions/{session}"`. Bij een nee komt er `enabled = false` en
-vraagt init het nooit meer; `init --upgrade` vraagt niets en meldt hooguit één keer iets.
+vraagt init het nooit meer; `init --upgrade` vraagt niets en meldt hooguit één regel die de twee
+regels noemt om met de hand in `host.toml` te zetten (`[agentsview] url` en `[dispatch] transcript_url`).
 `host-check` waarschuwt op stderr als agentsview aan staat maar niet bereikbaar is, zonder de
 exitcode te wijzigen. `lighthouse pins check` meet de versie via `[pins.agentsview]` met
-`version_url` (`/api/v1/version`). Een oudere binary kent `[agentsview]` niet en stopt elke tick op
-`agentsview: unknown key`.
+`version_url` (`/api/v1/version`). Voor de sleutel `[dispatch] transcript_url` die init ook schrijft
+geldt de waarschuwing hierboven over een oudere binary (#624); de tabel `[agentsview]` zelf is
+onschadelijk voor een oudere binary.
 
 `fault_alert_after` is de duur (zoals `max_runtime`) die een storingsrem dicht moet staan voordat er een
 melding komt. Geldig is een positieve duur. Ook hier geldt: een oudere binary kent de sleutel niet en

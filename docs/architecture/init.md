@@ -90,7 +90,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd` (default `http://127.0.0.1:8080`, or `--agentsview-url`) and writes
   `[agentsview]` plus `[dispatch] transcript_url = "<url>/sessions/{session}"` into `host.toml`; a
   no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives at
-  most one note.
+  most one note that names the two lines to add to `host.toml` by hand.
 - **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
   repo, its user and its plugins, and reports overlap with what lighthouse installed; the first
   init runs it.
