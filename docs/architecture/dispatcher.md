@@ -236,8 +236,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/cli/triage_test.go:TestTriageRecheckSkips`.
 - The tick rewrites every run view each tick, and `serve` reads only that,
   `internal/cli/tick_test.go:TestTickRunViewWhenNotDue`.
-- Waiting time has one cause per moment, and time without a source is `unexplained`,
-  `internal/telemetry/timeline_test.go:TestTimelineGapIsUnexplained`.
+- Waiting time has one cause per moment, and time without a source is `unexplained`, `internal/telemetry/timeline_test.go:TestTimelineGapIsUnexplained`.
 - A trajectory gets `standard` as soon as telemetry creates or links it; the first claim fixes the
   arm for good, and overrides that provisional one only while the trajectory has no run,
   `internal/telemetry/record_test.go:TestEnsureTrajectorySetsStandard`,
@@ -249,6 +248,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/forge/github_test.go:TestWriteIsNotRetried`.
 - The runs view is one `dispatch.RunsDoc`; empty lists marshal to `[]`, so the endpoint and
   `lighthouse runs --json` print the same JSON, `internal/dispatch/view_test.go`.
+- `cron.Parse` never panics and `Last` never passes now, `internal/cron/fuzz_test.go:FuzzParse` (fuzz in CI, see [meta](meta.md)).
 
 ## Where to start reading
 
