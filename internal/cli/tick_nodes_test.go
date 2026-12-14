@@ -1477,37 +1477,41 @@ func TestRunProbePermissionMeasuresCandidates(t *testing.T) {
 			t.Errorf("permission = %+v, %v; want Candidates [%s]", got, err, hit)
 		}
 	})
-	t.Run("self, no hit", func(t *testing.T) {
-		got, err := probe(t, note(true, "/h/none/there.md", wt)).permission(ctx, run)
-		if err != nil || got == nil || got.Candidates != nil {
-			t.Errorf("permission = %+v, %v; want no Candidates", got, err)
-		}
-	})
-	t.Run("self, not missing", func(t *testing.T) {
-		got, err := probe(t, note(false, missingPath, wt)).permission(ctx, run)
-		if err != nil || got == nil || got.Candidates != nil {
-			t.Errorf("permission = %+v, %v; want no Candidates", got, err)
-		}
-	})
-	t.Run("self, no worktree in the note", func(t *testing.T) {
-		got, err := probe(t, note(true, missingPath, "")).permission(ctx, run)
-		if err != nil || got == nil || got.Candidates != nil {
-			t.Errorf("permission = %+v, %v; want no Candidates", got, err)
-		}
-	})
-	t.Run("node run is not measured", func(t *testing.T) {
-		hub := newFleetHub(t, randomNode(), randomNode())
-		id := hub.ids[0]
-		node := hub.nodes[id]
-		node.set(func(n *hubNode) { n.permissions[sidMeasured] = note(true, missingPath, wt) })
-		w := &permWorkplace{measureWorkplace: measureWorkplace{}, reader: &kennforge.Adapter{Node: id,
-			Serve: kennforge.NewNodeClient(node.serveSrv.URL, node.tokenFile(t))}}
-		r := run
-		r.Node = id
-		m := runProbe{w: w, stateDir: t.TempDir()}
-		got, err := m.permission(ctx, r)
-		if err != nil || got == nil || got.Candidates != nil {
-			t.Errorf("permission = %+v, %v; want the note without Candidates", got, err)
-		}
-	})
+	for name, c := range map[string]struct {
+		body []byte
+	}{
+		"self, no hit":                  {note(true, "/h/none/there.md", wt)},
+		"self, not missing":             {note(false, missingPath, wt)},
+		"self, no worktree in the note": {note(true, missingPath, "")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := probe(t, c.body).permission(ctx, run)
+			if err != nil || got == nil || got.Candidates != nil {
+				t.Errorf("permission = %+v, %v; want no Candidates", got, err)
+			}
+		})
+	}
+}
+
+// A run on a node is not measured: its worktree is on the node, so Candidates stays empty.
+func TestRunProbePermissionNodeRunNotMeasured(t *testing.T) {
+	wt := t.TempDir()
+	writeTestFile(t, filepath.Join(wt, ".claude/skills/p/prompt.md"), "x")
+	body, err := json.Marshal(map[string]any{"version": 1, "at": "2026-10-31T11:00:00Z", "tool": "Read",
+		"path": "/home/u/.claude/skills/p/prompt.md", "missing": true, "worktree": wt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := newFleetHub(t, randomNode(), randomNode())
+	id := hub.ids[0]
+	node := hub.nodes[id]
+	node.set(func(n *hubNode) { n.permissions[sidMeasured] = body })
+	w := &permWorkplace{measureWorkplace: measureWorkplace{}, reader: &kennforge.Adapter{Node: id,
+		Serve: kennforge.NewNodeClient(node.serveSrv.URL, node.tokenFile(t))}}
+	run := runs.OpenRun{ID: 1, Issue: 7, SessionID: sidMeasured, WorkspaceID: "ws-1", WorkplaceSession: "k1", Node: id}
+	m := runProbe{w: w, stateDir: t.TempDir()}
+	got, err := m.permission(context.Background(), run)
+	if err != nil || got == nil || got.Candidates != nil {
+		t.Errorf("permission = %+v, %v; want the note without Candidates", got, err)
+	}
 }

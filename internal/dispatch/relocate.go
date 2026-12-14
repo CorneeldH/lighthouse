@@ -64,34 +64,46 @@ func FindInWorktree(missingPath, worktree string) []string {
 	if strings.HasPrefix(p, root+string(filepath.Separator)) {
 		return nil
 	}
-	want := strings.Split(strings.TrimPrefix(p, "/"), "/")
-	var hits []string
-	best := 1 // a tail of one component is no hit
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // an unreadable entry is skipped, the rest still counts
-		}
-		if d.IsDir() {
-			if d.Name() == ".git" || d.Name() == "node_modules" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		n := commonTail(strings.Split(strings.TrimPrefix(path, root+string(filepath.Separator)), string(filepath.Separator)), want)
-		switch {
-		case n < 2 || n < best:
-		case n > best:
-			best, hits = n, []string{path}
-		default:
-			hits = append(hits, path)
+	w := tailWalk{root: root, want: strings.Split(strings.TrimPrefix(p, "/"), "/"), best: 1} // a tail of one component is no hit
+	_ = filepath.WalkDir(root, w.visit)
+	sort.Strings(w.hits)
+	return w.hits
+}
+
+// tailWalk collects, during a walk of root, the files sharing the longest tail with want.
+type tailWalk struct {
+	root string
+	want []string
+	best int
+	hits []string
+}
+
+func (w *tailWalk) visit(path string, d fs.DirEntry, err error) error {
+	if err != nil {
+		return nil // an unreadable entry is skipped, the rest still counts
+	}
+	if d.IsDir() {
+		if d.Name() == ".git" || d.Name() == "node_modules" {
+			return filepath.SkipDir
 		}
 		return nil
-	})
-	sort.Strings(hits)
-	return hits
+	}
+	if d.Type().IsRegular() {
+		w.add(path)
+	}
+	return nil
+}
+
+func (w *tailWalk) add(path string) {
+	rel := strings.Split(strings.TrimPrefix(path, w.root+string(filepath.Separator)), string(filepath.Separator))
+	n := commonTail(rel, w.want)
+	switch {
+	case n < w.best:
+	case n > w.best:
+		w.best, w.hits = n, []string{path}
+	default:
+		w.hits = append(w.hits, path)
+	}
 }
 
 // commonTail is the number of trailing components a and b share.

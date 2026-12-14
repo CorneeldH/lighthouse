@@ -1001,22 +1001,28 @@ func (m *runProbe) postFailed(ctx context.Context, r runs.OpenRun) (*dispatch.Po
 func (m *runProbe) permission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
 	pr, ok := m.w.(workplace.PermissionReader)
 	if r.Node == "" || !ok {
-		p, err := dispatch.ReadPermission(m.stateDir, r.SessionID)
-		if err != nil || p == nil || !p.Missing || p.Worktree == "" || r.Node != "" {
-			return p, err
-		}
-		// A workspace the workplace no longer knows (or cannot look up) is not measured: the note
-		// still counts, without Candidates.
-		if ws, err := m.w.Lookup(ctx, r.WorkspaceID); err == nil {
-			p.Candidates = dispatch.FindInWorktree(p.Path, ws.Path)
-		}
-		return p, nil
+		return m.selfPermission(ctx, r)
 	}
 	data, err := pr.Permission(ctx, r.SessionID)
 	if err != nil || data == nil {
 		return nil, err
 	}
 	return dispatch.ParsePermission(data)
+}
+
+// selfPermission reads the note from the state directory and, for a missing path on self, adds
+// the Candidates of the worktree.
+func (m *runProbe) selfPermission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
+	p, err := dispatch.ReadPermission(m.stateDir, r.SessionID)
+	if err != nil || p == nil || !p.Missing || p.Worktree == "" || r.Node != "" {
+		return p, err
+	}
+	// A workspace the workplace no longer knows (or cannot look up) is not measured: the note
+	// still counts, without Candidates.
+	if ws, err := m.w.Lookup(ctx, r.WorkspaceID); err == nil {
+		p.Candidates = dispatch.FindInWorktree(p.Path, ws.Path)
+	}
+	return p, nil
 }
 
 // transcript is the transcript of the run's session, or nil when it is not measurable: a
