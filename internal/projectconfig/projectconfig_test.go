@@ -2,6 +2,7 @@ package projectconfig
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -475,7 +476,7 @@ func TestGlossaryTables(t *testing.T) {
 	if len(got) != 1 || got[0].Name != "paths" || len(got[0].Keys) != 1 {
 		t.Fatalf("GlossaryTables() = %+v, want one paths table with one key", got)
 	}
-	if k := got[0].Keys[0]; k.Key != "glossary" || k.Value != `"docs/glossary.md"` {
-		t.Errorf("key = %+v, want glossary = \"docs/glossary.md\"", k)
+	if k := got[0].Keys[0]; k.Key != "glossary" || k.Value != strconv.Quote(DefaultGlossaryPath) {
+		t.Errorf("key = %+v, want glossary = %q", k, DefaultGlossaryPath)
 	}
 }

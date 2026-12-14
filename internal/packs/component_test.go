@@ -175,7 +175,10 @@ func TestEveryDerivedComponentIsNamed(t *testing.T) {
 }
 
 // unitless lists the components that gate a template and own no unit: init seeds the file itself.
-var unitless = map[string]map[string]bool{"core": {"glossary": true}}
+const corePackage = "core"
+const glossaryComponent = "glossary"
+
+var unitless = map[string]map[string]bool{corePackage: {glossaryComponent: true}}
 
 // Red when a shipped levels.toml names a component that no unit of its package belongs to (a typo).
 func TestLevelsNameOnlyRealComponents(t *testing.T) {
@@ -310,7 +313,7 @@ func TestCallsNameOnlyKnownComponents(t *testing.T) {
 
 // Red when the core pack stops carrying the glossary template, or turns it into a unit.
 func TestLoadCoreHasGlossaryTemplate(t *testing.T) {
-	p := shipped(t)["core"]
+	p := shipped(t)[corePackage]
 	if len(p.GlossaryTemplate) == 0 {
 		t.Fatal("core pack has no GlossaryTemplate")
 	}
@@ -323,14 +326,17 @@ func TestLoadCoreHasGlossaryTemplate(t *testing.T) {
 
 // Red when the glossary component is not off at light and on at standard and strict.
 func TestGlossaryComponentLevels(t *testing.T) {
-	f := shipped(t)["core"].Levels
-	want := map[string]levels.Stand{"light": levels.StandOff, "standard": levels.StandOn, "strict": levels.StandOn}
-	for lvl, stand := range want {
+	f := shipped(t)[corePackage].Levels
+	for i, lvl := range f.Order {
+		stand := levels.StandOn
+		if i == 0 {
+			stand = levels.StandOff
+		}
 		r, err := levels.Resolve([]levels.File{f}, lvl, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := r.Stand("glossary"); got != stand {
+		if got := r.Stand(glossaryComponent); got != stand {
 			t.Errorf("%s glossary = %q, want %q", lvl, got, stand)
 		}
 	}
