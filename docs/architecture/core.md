@@ -395,6 +395,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
 - `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`, so
   `fix-pr` does not treat it as a conflict, `internal/forge/pr_test.go:TestMergeable`.
+- A skill names its own files (prompt, schema) with the path from the repo root of the harness copy
+  (`.claude/skills/lighthouse-<name>/...`, `.agents/skills/lighthouse-<name>/...`), never by bare
+  name: a session that guesses the path asks for one that does not exist (#906, #942).
 - gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
   endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
   empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.
