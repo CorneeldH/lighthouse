@@ -192,12 +192,24 @@ func TestUninstallRemovesCRLFGlossary(t *testing.T) {
 // Red when uninstall removes a glossary that was there before init.
 func TestUninstallKeepsPreexistingGlossary(t *testing.T) {
 	root := newRepo(t)
-	const own = "# Mine\n"
-	write(t, root, glossaryRel, own)
+	write(t, root, glossaryRel, glossaryTmpl)
 	glossaryRun(t, root, glossaryTmpl, level(standardLevel))
 	uninstallGlossary(t, root)
-	if got := read(t, root, glossaryRel); got != own {
+	if got := read(t, root, glossaryRel); got != glossaryTmpl {
 		t.Errorf("glossary = %q", got)
+	}
+}
+
+// Red when a changed seed whose path is no longer in [paths] glossary is skipped without a note,
+// or reported twice.
+func TestUninstallReportsChangedSeedOutsidePaths(t *testing.T) {
+	root := newRepo(t)
+	glossaryRun(t, root, glossaryTmpl, level(standardLevel))
+	write(t, root, glossaryRel, "# Filled in\n")
+	write(t, root, configPath, "[paths]\nglossary = \""+glossaryAlt+"\"\n")
+	r := uninstallGlossary(t, root)
+	if n := strings.Count(r.err, "kept: "+glossaryRel); n != 1 {
+		t.Errorf("kept notes = %d, want 1\n%s", n, r.err)
 	}
 }
 

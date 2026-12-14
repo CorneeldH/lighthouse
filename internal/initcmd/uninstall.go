@@ -375,9 +375,11 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 		notes = append(notes, note...)
 	}
 
-	if err := revertSeeds(root, c, load); err != nil {
+	seedNotes, err := revertSeeds(root, c, load)
+	if err != nil {
 		return nil, err
 	}
+	notes = append(notes, seedNotes...)
 
 	settingsNotes, err := revertSettings(c, inFiles(settingsPath), load)
 	if err != nil {
@@ -387,24 +389,30 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 }
 
 // revertSeeds plans the removal of each seeded file that still has the content init wrote
-// (line endings aside, as in reconcile.decide). A file that is gone or was changed is left to
-// the closing report: it is the project's now.
-func revertSeeds(root string, c created.Created, load func(string) (*planned, error)) error {
+// (line endings aside, as in reconcile.decide). A file that is gone is left alone; a file that
+// was changed is the project's now and gets a kept note, unless the closing report already
+// names it as a seeded path of lighthouse.toml.
+func revertSeeds(root string, c created.Created, load func(string) (*planned, error)) ([]string, error) {
+	var notes []string
+	reported := seededPaths(root)
 	for rel, sum := range c.Seeds {
 		untouched, err := seedUntouched(root, rel, sum)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !untouched {
+			if _, ok, _ := readFile(root, rel); ok && safeRel("seeds", rel) == nil && !slices.Contains(reported, rel) {
+				notes = append(notes, fmt.Sprintf("kept: %s (project file after seeding)", rel))
+			}
 			continue
 		}
 		p, err := load(rel)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		p.delete = true
 	}
-	return nil
+	return notes, nil
 }
 
 // seedUntouched is whether the seeded file rel is inside the repository, exists and still has

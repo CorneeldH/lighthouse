@@ -6,6 +6,4 @@ and link to it from elsewhere, never redefine it. Replace the example row with y
 
 | Term | Name in code | Definition | See |
 | --- | --- | --- | --- |
-<!-- example -->
 | Order | `Order` | A confirmed purchase by one customer; a basket becomes an order at checkout. | the checkout doc |
-<!-- example -->
