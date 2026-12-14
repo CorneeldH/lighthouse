@@ -1,4 +1,4 @@
 ---
 type: added
 ---
-`lighthouse check-instructions` toetst de opsommingen van hooks (`CLAUDE.md`) en basiscomponenten (`docs/levels.md`, `docs/install.md`) tegen `hooks.json` en `levels.toml`.
+`lighthouse check-instructions` now checks the lists of hooks (`CLAUDE.md`) and base components (`docs/levels.md`, `docs/install.md`) against `hooks.json` and `levels.toml`.
