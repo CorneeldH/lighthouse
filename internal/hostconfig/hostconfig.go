@@ -580,6 +580,10 @@ func checkServeURL(key, raw string) error {
 	return fmt.Errorf("%s: %q must use https (or http to loopback)", key, raw)
 }
 
+// CheckTranscriptURL is checkTranscriptURL for a template that comes from outside host.toml,
+// such as the one a node reports in info.
+func CheckTranscriptURL(v string) error { return checkTranscriptURL(v) }
+
 // checkTranscriptURL accepts "" (off), or an http(s) template with {session} and no whitespace:
 // the link lands as one line in a public comment.
 func checkTranscriptURL(v string) error {

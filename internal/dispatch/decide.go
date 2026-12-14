@@ -36,6 +36,9 @@ type Input struct {
 	// TranscriptURL is host.toml [dispatch] transcript_url: a template with {session} for the
 	// transcript link of a return; "" is off.
 	TranscriptURL string `json:"transcript_url,omitempty"`
+	// NodeTranscriptURLs maps a node_id to the transcript_url template its info reported; a node
+	// without an entry has no transcript link.
+	NodeTranscriptURLs map[string]string `json:"node_transcript_urls,omitempty"`
 }
 
 // RepoInput is what Decide knows about one repo.
@@ -212,6 +215,8 @@ type Action struct {
 	Detail        Detail `json:"detail,omitzero"`
 	RunReturn     bool   `json:"run_return,omitempty"`
 	TranscriptURL string `json:"transcript_url,omitempty"`
+	// TranscriptNone marks a return of a run on a node that has no transcript template.
+	TranscriptNone bool `json:"transcript_none,omitempty"`
 	// Cause is of a fix-pr start (and its resume): what made the PR red, as a headings key or
 	// "<key>: <argument>"; apply stores it on the run.
 	Cause string `json:"cause,omitempty"`
@@ -955,8 +960,8 @@ func (c runCtx) closed(o runs.Outcome) Action {
 // recognises the Returned as the run's own. A row with a session is a RunReturn and gets its
 // Detail parts from detailParts (last text, last tool and permission count only from row's start
 // on: a resumed run shares its session and transcript with an earlier run). A read transcript adds
-// its link as TranscriptURL, only for a run on this host: an agentsview here indexes only this
-// host's volume.
+// its link as TranscriptURL: for a run on this host with the hub's template, for a run on a node
+// with the template that node reported (an agentsview indexes only the volume of its own host).
 func (c runCtx) returned(reason, arg string) Action {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.Reason, a.ReasonArg = KindReturn, c.row.ID, c.row.SessionID, reason, arg
@@ -964,12 +969,25 @@ func (c runCtx) returned(reason, arg string) Action {
 	if a.RunReturn {
 		a.Detail = c.detailParts()
 	}
-	if t := c.state.Transcript; t != nil {
-		if c.in.TranscriptURL != "" && c.row.Node == "" && workplace.SafeSession.MatchString(c.row.SessionID) {
-			a.TranscriptURL = strings.ReplaceAll(c.in.TranscriptURL, "{session}", c.row.SessionID)
-		}
+	if c.state.Transcript != nil {
+		a.TranscriptURL, a.TranscriptNone = c.transcriptLink()
 	}
 	return a
+}
+
+// transcriptLink is the link of a read transcript: of a run on this host the template of the
+// hub, of a run on a node the template that node reported; none is true for a node run without
+// one. An unsafe session gives no link.
+func (c runCtx) transcriptLink() (link string, none bool) {
+	tmpl := c.in.TranscriptURL
+	if c.row.Node != "" {
+		tmpl = c.in.NodeTranscriptURLs[c.row.Node]
+		none = tmpl == ""
+	}
+	if tmpl == "" || !workplace.SafeSession.MatchString(c.row.SessionID) {
+		return "", none
+	}
+	return strings.ReplaceAll(tmpl, "{session}", c.row.SessionID), false
 }
 
 // detailParts is the structured detail of a return of a run with a session: the last text and
