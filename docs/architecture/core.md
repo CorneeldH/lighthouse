@@ -229,9 +229,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - Every blocking rule of a core hook has a canary case and every canary case has its rule,
   `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and
   `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
+- Every blocking message ends in a `Next:` paragraph (not `COULD NOT CHECK`, `usage-gate`, pack shell hooks; `memory-gate` does), `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext`, `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext`, `internal/hooks/memorygate_test.go:TestMemoryDeniedEndsInNext`.
 - A canary never skips, `internal/canary/lists_test.go:TestCanaryNeverSkips`.
-- A commit on `main` is blocked, also from a linked worktree,
-  `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
+- A commit on `main` is blocked, also from a linked worktree, `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
 - `--no-verify` is blocked on every branch, also when main-commit-gate is off,
   `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.

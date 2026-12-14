@@ -21,7 +21,8 @@ const (
 		"\n" +
 		"The test gate is a Claude Code PreToolUse hook, not a git hook, so the\n" +
 		"flag skips nothing today — but it will as soon as git hooks are added.\n" +
-		"If something fails: fix it. If it really has to be skipped, ask.\n"
+		"\n" +
+		"Next: remove --no-verify (or -n) and run the commit again; if the test gate fails, fix what it reports.\n"
 
 	noVerifyInvalidPayload = noVerifyName + ": COULD NOT CHECK — the payload is not valid JSON.\n" +
 		"\n" +
