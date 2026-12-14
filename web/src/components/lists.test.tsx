@@ -504,13 +504,14 @@ describe('Summary', () => {
     const links = within(nav).getAllByRole('link')
     expect(links.map((l) => l.getAttribute('href'))).toEqual(expected.map((e) => e[2]))
     for (const [label, count, href] of expected) {
-      const link = within(nav).getByRole('link', { name: new RegExp(`^${label}: `) })
+      const link = within(nav).getByRole('link', { name: new RegExp(`${label}$`) })
       expect(link.getAttribute('href')).toBe(href)
       expect(link.getAttribute('target')).toBeNull()
       await waitFor(() => expect(link.textContent).toBe(`${count}${label}`))
       // Every tile is a count, so every tile is neutral, Questions included.
       expect(link.querySelector('span')?.className).toContain(roleClass('neutral'))
-      expect(link.getAttribute('aria-label')).toBe(`${label}: ${count}`)
+      // The name is the visible text, so it contains it (WCAG 2.5.3, axe label-content-name-mismatch).
+      expect(link.getAttribute('aria-label')).toBeNull()
     }
   })
 
@@ -518,10 +519,10 @@ describe('Summary', () => {
     stubRoutes(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<Summary />)
     const nav = screen.getByRole('navigation', { name: 'Summary' })
-    const clean = within(nav).getByRole('link', { name: /^To clean up: / })
-    await waitFor(() => expect(within(nav).getByRole('link', { name: /^Questions: / }).textContent).toBe('1Questions'))
-    await waitFor(() => expect(clean.textContent).toBe('–To clean up'))
-    expect(clean.getAttribute('aria-label')).toBe('To clean up: unavailable')
+    const clean = within(nav).getByRole('link', { name: /To clean up$/ })
+    await waitFor(() => expect(within(nav).getByRole('link', { name: /Questions$/ }).textContent).toBe('1Questions'))
+    await waitFor(() => expect(clean.querySelector('[aria-hidden=true]')?.textContent).toBe('–'))
+    expect(within(nav).getByRole('link', { name: /^unavailable ?To clean up$/ })).toBe(clean)
   })
 })
 

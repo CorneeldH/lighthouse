@@ -103,7 +103,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
   return (
     <div
       data-testid={`ms-${row.repo}#m${row.number}`}
-      className="grid grid-cols-[240px_1fr_110px] items-center gap-4 rounded-lg border p-4"
+      className="grid grid-cols-1 items-center gap-4 rounded-lg border p-4 sm:grid-cols-[240px_1fr_110px]"
     >
       <div className="flex items-start gap-2.5 font-semibold">
         {moves && <MoveButtons moves={moves} title={row.title} />}
@@ -199,7 +199,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
           </div>
         )}
       </div>
-      <div className="text-right">
+      <div className="sm:text-right">
         <b className={`text-stat font-bold ${row.shaping ? 'text-muted-foreground' : ''}`}>
           {Math.round(row.percent * 100)}%
         </b>
