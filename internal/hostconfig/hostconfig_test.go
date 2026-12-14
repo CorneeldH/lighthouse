@@ -710,8 +710,24 @@ func TestLoadAgentsViewEnabledWithoutURL(t *testing.T) {
 }
 
 func TestLoadAgentsViewUnknownKey(t *testing.T) {
-	if _, err := LoadAgentsView(writeHost(t, "[agentsview]\nbogus = 1\n")); err == nil {
-		t.Error("unknown key accepted")
+	_, err := LoadAgentsView(writeHost(t, "[agentsview]\nbogus = 1\n"))
+	if err == nil || !strings.Contains(err.Error(), "bogus") {
+		t.Errorf("err = %v; want one naming bogus", err)
+	}
+}
+
+func TestLoadAgentsViewUrlAndDisabled(t *testing.T) {
+	got, err := LoadAgentsView(writeHost(t, "[agentsview]\nurl = \"http://h:1\"\nenabled = false\n"))
+	want := AgentsView{URL: "http://h:1", Enabled: false, Decided: true}
+	if err != nil || got != want {
+		t.Errorf("LoadAgentsView = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestLoadAgentsViewEmptyTable(t *testing.T) {
+	got, err := LoadAgentsView(writeHost(t, "[agentsview]\n"))
+	if err != nil || got != (AgentsView{Decided: true}) {
+		t.Errorf("LoadAgentsView = %+v, %v; want Decided only", got, err)
 	}
 }
 
