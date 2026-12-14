@@ -476,9 +476,10 @@ func TestRoborevGateStateErrors(t *testing.T) {
 	})
 }
 
-// authPath is a path the default security_paths match.
+// bothGates are the plain gate and the push gate, run side by side.
 var bothGates = map[string]func(string, Budget, ClaudeAlarm) (*orderedjson.Object, error){"plain": Gate, "push": GatePush}
 
+// authPath is a path the default security_paths match.
 const authPath = "internal/auth/x.go"
 
 // securityFields are review_types and security of a verdict.
@@ -505,7 +506,7 @@ func gateBoth(t *testing.T, r *pushGateRepo, path string, budget Budget) map[str
 func TestRoborevGateSecurityTypeOnSensitivePath(t *testing.T) {
 	for name, out := range gateBoth(t, newPushGateRepo(t), authPath, codexBudget) {
 		types, security := securityFields(t, out)
-		if types != "default,security" || !strings.HasPrefix(security, "draait: internal/auth/x.go") {
+		if types != typesSecurity || !strings.HasPrefix(security, "draait: internal/auth/x.go") {
 			t.Errorf("%s: review_types %q, security %q", name, types, security)
 		}
 	}

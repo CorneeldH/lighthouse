@@ -260,6 +260,9 @@ const agentCodex = "codex"
 // typesDefault is the review_types of a run without a security review.
 const typesDefault = "default"
 
+// typesSecurity is the review_types of a run with a security review.
+const typesSecurity = "default,security"
+
 // maxSecurityHits is how many sensitive paths the `security` field names before `+<n> meer`.
 const maxSecurityHits = 3
 
@@ -281,7 +284,7 @@ func securityDecision(agent, numstat string, globs []string) (types, security st
 	if rest := len(hits) - len(shown); rest > 0 {
 		security += fmt.Sprintf(" +%d meer", rest)
 	}
-	return "default,security", security
+	return typesSecurity, security
 }
 
 // gatePaths are the state file and raw review the gate uses, and head when the push gate needs
