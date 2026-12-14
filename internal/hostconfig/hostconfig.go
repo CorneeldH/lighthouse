@@ -689,3 +689,73 @@ func LoadTelemetry(path string) (Telemetry, error) {
 	}
 	return t, nil
 }
+
+// AgentsView is the [agentsview] table of host.toml: the optional agentsview integration.
+type AgentsView struct {
+	// URL is the base URL of the agentsview server; "" when none is set.
+	URL string
+	// Enabled is true when the integration is on: a url is set and enabled is not false.
+	Enabled bool
+	// Decided is true as soon as the table is in the file, yes or no.
+	Decided bool
+}
+
+// LoadAgentsView reads the [agentsview] table of the host.toml at path. It is a table of its
+// own, not a field of Dispatch, so a malformed [agentsview] never stops a tick. A missing file,
+// an empty path or a missing table gives the zero value (Decided false). enabled defaults to
+// true once a url is set; enabled = true without a url, a url that is not http(s), has
+// whitespace or has {session}, and an unknown key under agentsview are errors naming the key.
+func LoadAgentsView(path string) (AgentsView, error) {
+	if path == "" {
+		return AgentsView{}, nil
+	}
+	var raw struct {
+		AgentsView *struct {
+			URL     *string `toml:"url"`
+			Enabled *bool   `toml:"enabled"`
+		} `toml:"agentsview"`
+	}
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return AgentsView{}, nil
+		}
+		return AgentsView{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, key := range md.Undecoded() {
+		if key[0] == "agentsview" {
+			return AgentsView{}, fmt.Errorf("%s: unknown key in %s", key, path)
+		}
+	}
+	if raw.AgentsView == nil {
+		return AgentsView{}, nil
+	}
+	a := AgentsView{Decided: true}
+	if u := raw.AgentsView.URL; u != nil {
+		if err := checkAgentsViewURL(*u); err != nil {
+			return AgentsView{}, err
+		}
+		a.URL = *u
+	}
+	a.Enabled = a.URL != ""
+	if e := raw.AgentsView.Enabled; e != nil {
+		a.Enabled = *e
+		if *e && a.URL == "" {
+			return AgentsView{}, errors.New("agentsview.url: enabled = true needs a url")
+		}
+	}
+	return a, nil
+}
+
+func checkAgentsViewURL(v string) error {
+	const key = "agentsview.url"
+	switch {
+	case !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://"):
+		return fmt.Errorf("%s: %q does not start with http:// or https://", key, v)
+	case strings.IndexFunc(v, unicode.IsSpace) >= 0:
+		return fmt.Errorf("%s: %q contains whitespace", key, v)
+	case strings.Contains(v, "{session}"):
+		return fmt.Errorf("%s: %q must not contain {session}", key, v)
+	}
+	return nil
+}
