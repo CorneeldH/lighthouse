@@ -288,12 +288,12 @@ func LoadFile(path string) (Repo, error) {
 	}
 	schedules, err := schedulesFrom(raw.Schedule, md, r.Controller, path)
 	if err != nil {
-		return Repo{}, fmt.Errorf("%s: %w", path, err)
+		return Repo{}, err
 	}
 	r.Schedules = schedules
 	experiments, err := experimentsFrom(raw.Experiment, md, path)
 	if err != nil {
-		return Repo{}, fmt.Errorf("%s: %w", path, err)
+		return Repo{}, err
 	}
 	r.Experiments = experiments
 	return r, nil
@@ -380,12 +380,7 @@ func triageFrom(t *rawTriage, md toml.MetaData, path string) (*Triage, error) {
 		MaxForwarded:   5,
 		MaxJudgments:   15,
 	}
-	var errs []error
-	for _, k := range md.Undecoded() {
-		if key := k.String(); strings.HasPrefix(key, "controller.triage") {
-			errs = append(errs, config.UnknownKeyError(path, key))
-		}
-	}
+	errs := unknownKeyErrs(md, path, func(key string) bool { return strings.HasPrefix(key, "controller.triage") })
 	for _, n := range []struct {
 		key string
 		in  *int
@@ -542,4 +537,22 @@ func reportFrom(prim toml.Primitive, md toml.MetaData) (Report, error) {
 
 func hasErrAbout(errs []error, key string) bool {
 	return slices.ContainsFunc(errs, func(e error) bool { return strings.Contains(e.Error(), key) })
+}
+
+// unknownKeyErrs is the error for each undecoded key of md that match accepts. Identical
+// errors count once: a repo that is newer than the binary gets the one version message.
+func unknownKeyErrs(md toml.MetaData, path string, match func(key string) bool) []error {
+	var errs []error
+	seen := map[string]bool{}
+	for _, k := range md.Undecoded() {
+		if !match(k.String()) {
+			continue
+		}
+		err := config.UnknownKeyError(path, k.String())
+		if !seen[err.Error()] {
+			seen[err.Error()] = true
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }

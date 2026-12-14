@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/CorneeldH/lighthouse/internal/config"
 )
 
 // Experiment is one [[experiment]] block: a share of the trajectories gets Choice for Component.
@@ -61,12 +59,7 @@ func ParseAssignment(s string) (component, choice string, ok bool) {
 // experimentsFrom validates the [[experiment]] blocks. It reports every problem, naming the
 // block by its position and, when it has one, its id.
 func experimentsFrom(raws []rawExperiment, md toml.MetaData, path string) ([]Experiment, error) {
-	var errs []error
-	for _, k := range md.Undecoded() {
-		if key := k.String(); key == "experiment" || strings.HasPrefix(key, "experiment.") {
-			errs = append(errs, config.UnknownKeyError(path, key))
-		}
-	}
+	errs := unknownKeyErrs(md, path, func(key string) bool { return key == "experiment" || strings.HasPrefix(key, "experiment.") })
 	var out []Experiment
 	seen := map[string]bool{}
 	for i, r := range raws {
@@ -75,7 +68,7 @@ func experimentsFrom(raws []rawExperiment, md toml.MetaData, path string) ([]Exp
 			at = fmt.Sprintf("experiment[%d] %q", i, r.ID)
 		}
 		fail := func(format string, a ...any) {
-			errs = append(errs, fmt.Errorf("%s: %s", at, fmt.Sprintf(format, a...)))
+			errs = append(errs, fmt.Errorf("%s: %s: %s", path, at, fmt.Sprintf(format, a...)))
 		}
 		switch {
 		case r.ID == "":

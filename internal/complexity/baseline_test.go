@@ -1,11 +1,12 @@
 package complexity
 
 import (
-	"github.com/CorneeldH/lighthouse/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/config"
 )
 
 const validBaseline = `[go]
@@ -300,12 +301,12 @@ func TestCountOverSumsRepeatedStrings(t *testing.T) {
 	}
 }
 
-func loadWithSkew(t *testing.T, content, repo string) error {
+func loadWithSkew(t *testing.T, content, repo string) (root string, err error) {
 	t.Helper()
 	old := config.BinaryVersion
 	config.BinaryVersion = func() string { return "v0.41.2" }
 	t.Cleanup(func() { config.BinaryVersion = old })
-	root := t.TempDir()
+	root = t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".lighthouse"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -316,29 +317,31 @@ func loadWithSkew(t *testing.T, content, repo string) error {
 	if err := os.WriteFile(filepath.Join(root, BaselineFile), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := LoadBaseline(root)
+	_, _, err = LoadBaseline(root)
 	if err == nil {
 		t.Fatal("want an error")
 	}
-	return err
+	return root, err
 }
 
 func TestLoadBaselineUnknownByVersion(t *testing.T) {
-	contents := map[string]string{
-		"section": "[golang]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 1\n",
-		"key":     "[go]\ncyclomatic_over_10 = 1\ncognitive_over15 = 1\n",
+	contents := map[string][2]string{
+		"section": {"[golang]\ncyclomatic_over_10 = 1\ncognitive_over_15 = 1\n", "golang"},
+		"key":     {"[go]\ncyclomatic_over_10 = 1\ncognitive_over15 = 1\n", "go.cognitive_over15"},
 	}
-	for name, content := range contents {
+	for name, c := range contents {
+		content, key := c[0], c[1]
 		t.Run(name+" newer", func(t *testing.T) {
-			got := loadWithSkew(t, content, "v0.43.0").Error()
-			if !strings.Contains(got, "repo draait v0.43.0, deze binary is v0.41.2") || strings.Contains(got, "unknown") {
-				t.Errorf("error %q, want the version message", got)
+			_, err := loadWithSkew(t, content, "v0.43.0")
+			got := err.Error()
+			if want := "lighthouse.toml: repo draait v0.43.0, deze binary is v0.41.2: lighthouse self-update"; got != want {
+				t.Errorf("error %q, want exactly %q", got, want)
 			}
 		})
 		t.Run(name+" equal", func(t *testing.T) {
-			got := loadWithSkew(t, content, "v0.41.2").Error()
-			if !strings.Contains(got, "/"+BaselineFile+": unknown ") {
-				t.Errorf("error %q, want <path>: unknown ...", got)
+			root, err := loadWithSkew(t, content, "v0.41.2")
+			if want := filepath.Join(root, BaselineFile) + ": unknown key " + key; err.Error() != want {
+				t.Errorf("error %q, want exactly %q", err, want)
 			}
 		})
 	}

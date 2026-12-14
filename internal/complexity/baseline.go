@@ -112,8 +112,11 @@ func firstUnknownKey(keys map[string]any) string {
 			unknown = append(unknown, k)
 		}
 	}
+	if len(unknown) == 0 {
+		return ""
+	}
 	sort.Strings(unknown)
-	return append(unknown, "")[0]
+	return unknown[0]
 }
 
 // requireLines fails when a key of lang has no line, as with an inline table or a dotted key:

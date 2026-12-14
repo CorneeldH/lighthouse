@@ -3,7 +3,6 @@ package repoconfig
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -29,16 +28,16 @@ func writeManifest(t *testing.T, dir, version string) {
 
 type skewCase struct {
 	name, body string
-	viaErr     bool // the error comes from Load; otherwise from TriageErr
-	key        string
+	viaErr     bool   // the error comes from Load; otherwise from TriageErr
+	key, key2  string // the two unknown keys, in the order they are reported
 }
 
 func skewCases() []skewCase {
 	head := "[forge]\nrepo = \"o/r\"\n"
 	return []skewCase{
-		{"triage", head + "[controller]\n[controller.triage]\nmax_forward = 2\n", false, "controller.triage.max_forward"},
-		{"experiment", head + experimentValid + "bogus = 1\n", true, "experiment.bogus"},
-		{"schedule", head + "[[schedule]]\nname = \"a\"\njob = \"reflect\"\ncron = \"0 1 * * MON\"\nwekes = 2\n", true, "schedule.wekes"},
+		{"triage", head + "[controller]\n[controller.triage]\nmax_forward = 2\nmax_judgmentz = 1\n", false, "controller.triage.max_forward", "controller.triage.max_judgmentz"},
+		{"experiment", head + experimentValid + "bogus = 1\nbogus2 = 1\n", true, "experiment.bogus", "experiment.bogus2"},
+		{"schedule", head + "[[schedule]]\nname = \"a\"\njob = \"reflect\"\ncron = \"0 1 * * MON\"\nwekes = 2\nwekes2 = 1\n", true, "schedule.wekes", "schedule.wekes2"},
 	}
 }
 
@@ -63,15 +62,16 @@ func TestStrictReadersNameTheVersionSkew(t *testing.T) {
 	for _, tt := range skewCases() {
 		t.Run(tt.name+" newer", func(t *testing.T) {
 			_, got := loadWithRepoVersion(t, tt, "v0.43.0")
-			if !strings.Contains(got, "repo draait v0.43.0, deze binary is v0.41.2") || strings.Contains(got, "unknown key") {
-				t.Errorf("error %q, want the version message", got)
+			if want := "lighthouse.toml: repo draait v0.43.0, deze binary is v0.41.2: lighthouse self-update"; got != want {
+				t.Errorf("error %q, want exactly %q", got, want)
 			}
 		})
 		t.Run(tt.name+" equal", func(t *testing.T) {
 			dir, got := loadWithRepoVersion(t, tt, "v0.41.2")
-			want := filepath.Join(dir, "lighthouse.toml") + ": unknown key " + tt.key
-			if !strings.Contains(got, want) {
-				t.Errorf("error %q lacks %q", got, want)
+			p := filepath.Join(dir, "lighthouse.toml")
+			want := p + ": unknown key " + tt.key + "\n" + p + ": unknown key " + tt.key2
+			if got != want {
+				t.Errorf("error %q, want exactly %q", got, want)
 			}
 		})
 	}
