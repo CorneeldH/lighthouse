@@ -136,9 +136,6 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   of a name on a ref, over the last 20 commits; `nil, nil` is none). Blind spots: `go.work`, `vendor/modules.txt`, cgo and assembly, CI configuration changes, CI-prefixed FAIL lines.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
-- **agentsview.** `lighthouse run`, `serve`, `tick` and `nodes` in `internal/cli` read the optional
-  `[agentsview]` of `host.toml`; `tick` and the host check warn when it is configured but
-  unreachable, and never stop a run.
 
 ## Invariants
 
@@ -250,14 +247,11 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   the diff, or leaving the judgement to the agent: see [meta](meta.md).
 - `curl … | sh`, an `install.sh` on the site, or running anything before the checksum is
   checked: a script has to be verified before it runs, which in practice becomes `curl | sh`.
-- A bare binary download as the main install route: it arrives without exec bit and without
-  checksum check, and macOS quarantines it because it is not signed (N2). The copyable command is
-  the main route.
-- Baking the release version into the site at deploy time: more moving parts, and a missed
-  trigger leaves an old version on the page. The page links `releases/latest/download/` and reads
-  the label from the API at view time.
-- A site generator (MkDocs and the like) or any build step for the site: a new toolchain for a
-  bit of navigation.
+- A bare binary download as the main install route: it arrives without exec bit and checksum check, and
+  macOS quarantines it because it is not signed (N2). The copyable command is the main route.
+- Baking the release version into the site at deploy time: a missed trigger leaves an old version on
+  the page. The page links `releases/latest/download/` and reads the label from the API at view time.
+- A site generator (MkDocs and the like) or any build step for the site: a new toolchain for little navigation.
 - Relative links from the site into the repo: they die as soon as only `docs/site/` is served.
   Links out of the site are absolute GitHub URLs.
 - On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend
@@ -267,11 +261,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   marked milestone (`Release: ja` in its description) after a seven day soak on the dev channel,
   and takes all of `main`, which has run on dev; a cherry-picked subset never did. A critical fix
   ships alone as a patch through a cherry-pick PR to the release branch.
-- A release candidate that becomes a release by itself after quiet days (quiet is not good), or a
-  manual dispatch with a refusal (it can be forgotten): the merge of the release PR is the
-  maintainer's judgement.
-- Release notes written by a model in CI: it needs an API key in a public repo and gives
-  different notes per run. Notes come from changelog fragments.
+- A release candidate that becomes a release by itself after quiet days (quiet is not good), or a manual
+  dispatch with a refusal (it can be forgotten): the merge of the release PR is the maintainer's judgement.
+- Release notes written by a model in CI: it needs an API key in a public repo and differs per run. Notes come from changelog fragments.
 - The built UI in PRs or on `main`: parallel UI PRs would conflict on hashed file names, and
   `main`'s tracked `dist` would lag behind `web/`. Only the tag commit carries `dist`, so `@main`
   serves the placeholder.
@@ -281,8 +273,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - A generated agent install guide: the questions and recommendations stay handwork. The guide is
   written by hand and tests pin its facts to the source.
 - `--yes` for the `init` diff in the agent guide: after the diff `init` also asks
-  `Write ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes
-  a single `y`.
+  `Write ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes a single `y`.
 - A roadmap or "near goal" section in the direction documents: that is status; the milestones in
   their ranking are the roadmap, and direction documents carry direction only. Direction is not
   put in always-loaded context (`AGENTS.md`) either: it costs tokens for no gain.
