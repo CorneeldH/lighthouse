@@ -260,6 +260,17 @@ test('design: the accessibility detectors catch injected faults', async ({ page,
   expect(
     injected(await keyboard({ html: `<div style="position:fixed;top:0;left:0;width:100%;height:200px;z-index:1000;background:white"></div><button data-testid="covered" ${BUTTON}>d</button>` })),
   ).toEqual(['UI-26 covered: focused element is covered by another element'])
+  // A permanent outline does not change on focus: no indicator.
+  expect(injected(await keyboard({ html: '<button data-testid="steady-ring">g</button>', css: '[data-testid=steady-ring]{outline:2px solid red !important;outline-offset:0 !important}' }))).toEqual([
+    'UI-26 steady-ring: focused element has no focus indicator (outline or box-shadow change)',
+  ])
+  // Tab that does not move, and Tab that cycles back to an earlier stop.
+  const TRAP = 'keyboard trap: Tab stays on or returns to this element (N.N.N)'
+  expect(injected(await keyboard({ html: `<button data-testid="trap" onkeydown="if(event.key==='Tab')event.preventDefault()">t</button>` }))).toEqual([`UI-25 trap: ${TRAP}`])
+  // The injected section is the first thing in the tab order, and a return to the first stop is the
+  // wrap that ends a round; the lead button keeps the cycle after it.
+  const cycle = `<button data-testid="lead">l</button><button data-testid="cycle-a">e</button><button data-testid="cycle-b" onkeydown="if(event.key==='Tab'){event.preventDefault();this.previousElementSibling.focus()}">f</button>`
+  expect(injected(await keyboard({ html: cycle }))).toEqual([`UI-25 cycle-a: ${TRAP}`])
 
   await resize(page, REFLOW_VIEWPORT)
   const reflow = await withFault(page, { html: '', css: 'main{width:2000px;max-width:none !important}' }, () => detectOverflow(page, 'UI-28'), [])
