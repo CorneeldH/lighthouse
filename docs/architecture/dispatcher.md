@@ -105,6 +105,21 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   a Returned that names the path, the worktree and what to do, the issue to `To do` and off
   `Controller`, the run `returned`, the tick exit 0. A retry would find the same, so the consumed
   trigger never restarts it.
+- **A permission prompt for a missing path.** A run waiting on a permission prompt for a path that
+  does not exist is not a case for an allow rule (#759), and the first time it asks no one (#942).
+  The order: (1) gather searches the run's worktree for the note's path (`FindInWorktree`, the
+  files sharing the longest tail of at least two components) and keeps the result in
+  `Permission.Candidates`; (2) once the prompt has waited `max_wait`, `permissionStop` stops the
+  session and closes the run as returned, without a comment or label, and keeps the resume prompt
+  on the closed row (`runs.permission_prompt`, migration 0026), because the next tick no longer
+  measures that run's note; (3) the next tick `permissionResume` resumes the same session once,
+  under trigger `permission` (the row takes `answer`), with the one hit as the path to go on with,
+  the hits to choose from, or the asked path with the order to search the worktree yourself; (4) a
+  second such prompt in that resumed run is not stopped again: `permission` hands the human the
+  question `hands_permission_missing`. A node run does not measure candidates: an empty
+  `Candidates` means "not measured", so its resume says to search yourself and never claims that
+  no file matches. When another rule claims the issue in the tick of the stop, the resume is
+  skipped; the work of the stopped session then goes on through that other run.
 - **A Returned settled by a human.** `idle` waits on a trusted last `🤖 Afgehandeld` (`handle-return`).
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards waiting issues to the tick.
 - **Transcript link.** A node reports `[dispatch] transcript_url` in `GET /api/node/v1/info` (none: no link); `internal/agentsview` probes the optional agentsview behind it.
@@ -139,6 +154,11 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/pusher/intent_test.go:TestIntentDocsIgnoresUntrustedAuthor`.
 - A start without a trusted chain for its work file fails instead of starting blind,
   `internal/dispatch/apply_test.go:TestApplierStartWithoutTrustedChainFails`.
+- A first prompt for a missing path resumes the session with the worktree's own path, and a run
+  without a hit resumes once before the human is asked,
+  `internal/dispatch/decide_permission_path_test.go:TestPermissionMissingSkillFileResumesWithWorktreePath`
+  and `internal/dispatch/decide_permission_path_test.go:TestPermissionMissingNoHitResumesThenAsksHuman`
+  (fixtures `internal/dispatch/testdata/decide/permission-missing-*.json`).
 - Every workplace adapter keeps the one contract,
   `internal/workplace/local/contract_test.go:TestContract` and
   `internal/workplace/kennforge/contract_test.go:TestContract`.
