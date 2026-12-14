@@ -331,3 +331,68 @@ func TestFixPRDispatcherContract(t *testing.T) {
 		})
 	}
 }
+
+// Classification: fails when the diagnosis block stops running `lighthouse red-cause`, when it
+// moves out of the one block, or when the binary drops the subcommand or its `--check` flag.
+func TestFixPRDiagnosisRunsRedCause(t *testing.T) {
+	cliFlags(t, []string{"red-cause"}, "check")
+	for variant, body := range variants(t, fixPR) {
+		t.Run(variant, func(t *testing.T) {
+			wantAll(t, fixPRDiagnosis(t, body), `lighthouse red-cause "$N"`, "=== red cause ===")
+		})
+	}
+}
+
+// Classification: fails when section 4 loses the `environment` branch (an issue instead of a
+// rerun, nothing pushed), the `unknown` or `code` continuation, or the mapping from the Dutch
+// JSON values of `lighthouse red-cause` to the three English conclusions.
+func TestFixPREnvironmentBranch(t *testing.T) {
+	for variant, body := range variants(t, fixPR) {
+		t.Run(variant, func(t *testing.T) {
+			s4 := flat(section(t, body, "## 4. ", "\n## "))
+			wantAll(t, s4,
+				"`omgeving` is `environment`, `code` is `code` and `onbekend` is `unknown`",
+				"**`environment`**",
+				"`lighthouse forge issue create`",
+				"`lighthouse forge issue comment`",
+				"Do not re-run the checks and push nothing.",
+				"Report the issue and stop, **but only when every red check is `environment`**.",
+				"With a mix (one check `environment`, another `code` or `unknown`)",
+				"then continue with sections 2 and 3 for the rest.",
+				"`lighthouse forge issue search \"<check name>\"`",
+				"**`unknown`** and **`code`**",
+				"continue as before")
+		})
+	}
+}
+
+// Classification: fails when nothing routes from the diagnosis to the environment branch before
+// the worktree step, or the route stops requiring at least one red check, all of them `environment`, and a PR that
+// is not conflicting.
+func TestFixPRRoutesEnvironmentBeforeTheWorktree(t *testing.T) {
+	cliFlags(t, []string{"forge", "issue", "search"})
+	for variant, body := range variants(t, fixPR) {
+		t.Run(variant, func(t *testing.T) {
+			route := "returned at least one red\ncheck, and **every red check** is `environment`, and the `merge=` field of the diagnosis line is not\n`conflicting`"
+			wantOrder(t, body, "\n## 1. Diagnosis in one block", route, "go to section 4 (environment) and stop", "\n## 2. Work in the worktree")
+			wantAll(t, body, "an empty `[]`, a conflicting PR", "a conflict still goes through sections 2 and 3")
+		})
+	}
+}
+
+// Classification: fails when fix-pr stops asking for a cause sentence before the fix, stops requiring it in the fix commit or the PR comment, or loses the stop-and-report rule for a test that contradicts the specification.
+func TestFixPRAsksACauseSentenceBeforeTheFix(t *testing.T) {
+	for variant, body := range variants(t, fixPR) {
+		t.Run(variant, func(t *testing.T) {
+			s3 := flat(section(t, body, "## 3. The gates, and how to reproduce them locally", "\n## "))
+			wantAll(t, s3,
+				`**Name the cause before you fix.** Before the first edit, write one cause sentence: "red because X, because Y". It names the failing step or test, and why it fails. "Now green" is not a cause. Put the sentence in the commit message of the fix, or in the PR comment when the fix is not a commit. Without that sentence there is no fix yet.`,
+				`**A test that seems to contradict the specification: stop and report.** When the test and the issue's acceptance criteria disagree, change neither the test nor the code around it. A test that still pins behaviour the PR deliberately changed (per its issue) is not this case: update it. Name the test, the criterion it contradicts and what you saw in your answer (or in a PR comment), and stop.`)
+			nn := section(t, body, "## Non-negotiable", "\n## ")
+			wantAll(t, nn,
+				`- ✅ A cause sentence ("red because X, because Y") in the fix commit or PR comment, before the fix · ❌ "now green" as the reason`,
+				"- ✅ Stop and report a test that seems to contradict the specification · ❌ bend the test or the code around it to get green")
+			wantAll(t, flat(fixPRSection6(t, body)), "The commit body of each fix carries a cause sentence (the finding, and why it holds), as in section 3.")
+		})
+	}
+}

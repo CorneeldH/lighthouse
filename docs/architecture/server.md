@@ -57,7 +57,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
   seconds, closes the database and exits 0, also when the deadline cut connections short.
 - **Forge blocks.** `internal/overview` builds the lists of open questions and returned issues
-  and `internal/priorities` the prioritisation view, ordered by the weight of
+  (a `🤖 Afgehandeld` from an untrusted author does not settle a Returned there) and `internal/priorities` the prioritisation view, ordered by the weight of
   `internal/prioweight`. `refresher.go` in `internal/server` rebuilds them on an interval and
   serves the stored result; `internal/forgecache` is the persistent store behind the ETag cache
   of the forge client.
@@ -231,6 +231,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
 - Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
 - `lighthouse priorities` and `lighthouse priorities set-rank` close the two exceptions of #768: they call the same Go functions as the endpoints, `priorities.Load` and `priorities.Rank`, and `internal/cli/priorities_parity_test.go:TestPrioritiesCommandMatchesEndpoint` and `internal/cli/priorities_parity_test.go:TestSetRankCommandMatchesEndpoint` test each pair.
+- `get-runs` and `get-cleanup` have the commands `lighthouse runs [--repo <owner/name>] [--json]` and `lighthouse cleanup [--json]`. Endpoint and command build the same document, `dispatch.RunsDoc` and `workplace.CleanupDoc`, so `--json` prints what the endpoint serves; exit 0 also for an empty list, 1 for a database error (for `runs` also a `host.toml` that does not load), 2 for wrong usage, `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
 
 ## Where to start reading
 

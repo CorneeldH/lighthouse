@@ -119,3 +119,26 @@ func Leftovers(ctx context.Context, db *sql.DB) ([]Leftover, error) {
 	})
 	return list, nil
 }
+
+// CleanupDoc is the document of leftover workspaces that GET /api/cleanup and the cleanup command
+// share; the list is never nil, so it marshals to [] and not null.
+type CleanupDoc struct {
+	Cleanup []Leftover `json:"cleanup"`
+}
+
+// NewCleanupDoc builds a CleanupDoc, replacing a nil list by an empty slice.
+func NewCleanupDoc(list []Leftover) CleanupDoc {
+	if list == nil {
+		list = []Leftover{}
+	}
+	return CleanupDoc{Cleanup: list}
+}
+
+// LoadCleanupDoc is Leftovers wrapped in a CleanupDoc; a Leftovers error is returned unchanged.
+func LoadCleanupDoc(ctx context.Context, db *sql.DB) (CleanupDoc, error) {
+	list, err := Leftovers(ctx, db)
+	if err != nil {
+		return CleanupDoc{}, err
+	}
+	return NewCleanupDoc(list), nil
+}

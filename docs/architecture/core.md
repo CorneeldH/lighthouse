@@ -127,7 +127,7 @@ paths:
 | [internal/pytext](../../internal/pytext) | Package pytext holds the few text rules of Python that the ported skill scripts depend on and that Go's standard library words differently: `str.strip`, `str.split`, `str.splitlines`, `html.escape`, `json.dumps` of a string and the universal newlines of `subprocess.run(text=True)`. |
 | [internal/repoidentity](../../internal/repoidentity) | Package repoidentity tells whether a tree is a checkout of this project's repo beyond `--git-common-dir`: the same `origin` host and path, whatever the form (https, ssh, scp), is the same repo. |
 | [internal/review](../../internal/review) | Package review runs one adversarial review round through an external Codex session. |
-| [internal/roborev](../../internal/roborev) | Package roborev is the gate of the local roborev review that `write-pr` runs before `gh pr create`, the port of roborev_gate.py: the size rule, the per-branch state files, the classification of raw review output and the record of decisions. |
+| [internal/roborev](../../internal/roborev) | Package roborev is the gate of the local roborev review that `write-pr` runs before `gh pr create`, the port of roborev_gate.py: the size rule, the per-branch state files, the classification of raw review output, the record of decisions and the security review of sensitive paths. |
 | [internal/routemark](../../internal/routemark) | Package routemark is `lighthouse route-mark`: it records the route start-issue chose as a triage marker comment. |
 | [internal/scriptcase](../../internal/scriptcase) | Package scriptcase replays the `gh` calls of a skill-command fixture (tests/pack/fixtures/scripts/<command>/cases.json). |
 | [internal/secretscan](../../internal/secretscan) | Package secretscan holds the pre-push secret scan of pack/core: the gitleaks pin and what runs around it. |
@@ -196,21 +196,21 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/forge` (GitHub over REST, GitLab, with the shared contract in
   `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
   `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
-  holds the status model, `internal/protocol` renders the `🤖` comments, `internal/postartefact`
-  posts a spec or plan, `internal/unblock` releases waiting issues after a close.
+  holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
+  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
   chain of the issue (newest complete version, trusted authors only). A skipped author is named
   by login in the output, also when a whole chain had no trusted version. The review records of
   `internal/review` keep a copy of the work file in the record directory, so a review can be
   replayed after the file is gone.
-- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`), the Evidence rows
-  of a body run through the allowlist of `internal/evidence`, and `internal/prbody` checks the
-  body form that pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with
-  `lighthouse architecture affected`: it derives the touched areas from the diff and exits 1 while
-  an area has no doc change in it (`--except <area>` with a reason in the AC cell is the only way
-  out). `review-spec` and `review-plan` run one Codex round through
-  `internal/review`, whose records `internal/datadir` places.
+- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`; `SensitivePaths`
+  against `review.security_paths` sets `review_types` and `security`), the Evidence rows of a body
+  run through the allowlist of `internal/evidence`, and `internal/prbody` checks the body form that
+  pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with `lighthouse
+  architecture affected`: it derives the touched areas from the diff and exits 1 while an area has
+  no doc change in it (`--except <area>` with a reason in the AC cell is the only way out).
+  `review-spec`/`review-plan` run one Codex round (`internal/review`) after `direction refs <file>`.
 - **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
   the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
@@ -229,9 +229,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - Every blocking rule of a core hook has a canary case and every canary case has its rule,
   `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and
   `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
+- Every blocking message ends in a `Next:` paragraph (not `COULD NOT CHECK`, `usage-gate`, pack shell hooks; `memory-gate` does), `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext`, `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext`, `internal/hooks/memorygate_test.go:TestMemoryDeniedEndsInNext`.
 - A canary never skips, `internal/canary/lists_test.go:TestCanaryNeverSkips`.
-- A commit on `main` is blocked, also from a linked worktree,
-  `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
+- A commit on `main` is blocked, also from a linked worktree, `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
 - `--no-verify` is blocked on every branch, also when main-commit-gate is off,
   `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.
@@ -265,6 +265,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR
   or the session's own cwd gives none, `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
 - close-issue's after-merge check (B7) hands off to `start-issue` without a question only when every open criterion is code or docs, and once per PR, `internal/packcontract/closeissue_test.go:TestCloseIssueB7CodeOrDocsNeedsNoQuestion`.
+- write-issue writes an acceptance criterion as a result observable after the merge, never an action, and start-issue reports an action criterion with a measurable form without blocking the start, `internal/packcontract/writeissue_test.go:TestWriteIssueAcceptanceCriterionNamesAResultNotAnAction` and `internal/packcontract/issueflow_test.go:TestStartIssueReportsAnActionCriterionWithoutBlocking`.
 - The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses`
   and `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude,

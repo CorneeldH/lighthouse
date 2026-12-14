@@ -3,6 +3,7 @@ package workplace
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -153,5 +154,29 @@ func TestLeftoverPerNode(t *testing.T) {
 	}
 	if got, _ = Leftovers(ctx, db); len(got) != 0 {
 		t.Errorf("after clearing self: %+v, want none", got)
+	}
+}
+
+func TestNewCleanupDocNilIsEmpty(t *testing.T) {
+	b, err := json.Marshal(NewCleanupDoc(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != `{"cleanup":[]}` {
+		t.Errorf("NewCleanupDoc(nil) = %s, want {\"cleanup\":[]}", b)
+	}
+}
+
+func TestLoadCleanupDocEmptyDB(t *testing.T) {
+	doc, err := LoadCleanupDoc(context.Background(), openLeftoverDB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != `{"cleanup":[]}` {
+		t.Errorf("LoadCleanupDoc = %s, want {\"cleanup\":[]}", b)
 	}
 }

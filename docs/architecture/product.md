@@ -5,6 +5,7 @@ packages:
   - cmd/lighthouse
   - internal/cli
   - internal/direction
+  - internal/redcause
   - internal/selfupdate
   - internal/version
   - tools/check_cla
@@ -42,6 +43,7 @@ paths:
 | [cmd/lighthouse](../../cmd/lighthouse) | Command lighthouse installs the lighthouse packages into a repository. |
 | [internal/cli](../../internal/cli) | Package cli defines the lighthouse command line. |
 | [internal/direction](../../internal/direction) | Package direction checks the shape of the direction documents of a repo: the strategy, the tenets and one area file per area label. |
+| [internal/redcause](../../internal/redcause) | Package redcause separates red CI caused by the environment from red caused by code. |
 | [internal/selfupdate](../../internal/selfupdate) | Package selfupdate replaces the running lighthouse binary with the latest GitHub release, after verifying its SHA-256 checksum. |
 | [internal/version](../../internal/version) | Package version reports the version of the lighthouse binary. |
 | [tools/check_cla](../../tools/check_cla) | Command check_cla is the CLA gate: every identity in a pull request must be covered by the signature register. |
@@ -71,7 +73,8 @@ website, installed with an agent and one guide, that updates itself. The binary'
 thin cobra command that reads flags and configuration and calls the package of its area. Releases
 are automatic, with binaries per platform and SHA-256 checksums, and come only from a commit on
 which the macOS tests were green. The area also owns `lighthouse direction check`, the shape
-check of the direction documents of a repo, and the CLA gate on contributions.
+check of the direction documents of a repo, `lighthouse direction refs <file>`, which checks the
+direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Main flows
 
@@ -82,6 +85,8 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`,
   which prints the areas a diff touches and exits 1 while one has no doc change.
+  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
+  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
   for the lighthouse repo only and keep working under their full name.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
@@ -104,12 +109,39 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   visitor's platform; `docs/site/download.js` opens that block and fills the release label from
   the GitHub API.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
-  label, with headings from `.lighthouse/headings.toml` in any language variant.
+  label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs` in
+  the same package reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` (or
+  `<area>/N<n>`) and `uitgangspunt <letter>` against those documents: an unknown ID, or a lapsed
+  tenet, is a finding; a direction path that is not set skips that kind of reference with a line
+  saying so. It checks that the ID exists, not whether the work fits it: that judgement is the
+  reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
+  files; `review-spec` and `review-plan` run it.
+- **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
+  `internal/redcause` asks: is the same check red on the default branch (`red_on_main`: it fails
+  every package the PR log fails and shows the same environment pattern; a red bucket alone, a main
+  check without a log or an extra failed package gives null), does the diff touch the failed
+  packages, and does the log match a known environment pattern. `omgeving` (environment) needs
+  `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red check that the diff
+  touches and that is green on the default branch; the rest is `onbekend` (unknown), and the skill
+  continues as for code. The pattern list lives in the table of `internal/redcause`; `timed out` is
+  not in it, because Go's `panic: test timed out` is a code failure. The output is a JSON array of
+  `check`, `red_on_main`, `diff_touches`, `env_pattern`, `conclusion` and `reasons`; exit 0 also for
+  environment and unknown, 1 on an error, 2 on a usage or config error. Rulings: a rename counts
+  old and new path; failed packages come only from `FAIL\t<importpath>` go test lines;
+  `diff_touches` is null (`onbekend`) when the diff touches `go.mod`, `go.sum` or a non-test `.go`
+  file outside the failed packages, or a failed package lies outside the module. `red_on_main: null` is
+  expected where `ci.yml` does not run (a push to the default branch).
+  `forge.Forge` serves it with `ChangeFiles` (every path of the diff; a failing page or GitHub's
+  3000-file cap is an error, so `diff_touches` is null) and `RefChecks` (the newest finished check
+  of a name on a ref, over the last 20 commits; `nil, nil` is none). Blind spots: `go.work`, `vendor/modules.txt`, cgo and assembly, CI configuration changes, CI-prefixed FAIL lines.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
   by the signature register.
 
 ## Invariants
 
+- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the
+  body line shows it only after a `done` review,
+  `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
 - Self-update keeps the old binary on a bad checksum and never downgrades,
   `internal/selfupdate/selfupdate_test.go:TestRunKeepsBinaryOnBadChecksum` and
   `internal/selfupdate/selfupdate_test.go:TestRunNeverDowngrades`.
@@ -196,6 +228,9 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   never whether the content is wise.
 - A PR that only edits a direction document still runs the Go checks, because those documents are
   Go domain input, `ci/domains/domains_test.go:TestClassify`.
+- `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
+  and with `--json` print the document of `/api/runs` and `/api/cleanup`,
+  `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
 
 ## Where to start reading
 
