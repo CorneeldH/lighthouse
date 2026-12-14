@@ -84,6 +84,7 @@ check of the direction documents of a repo, and the CLA gate on contributions.
   which prints the areas a diff touches and exits 1 while one has no doc change.
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
   for the lighthouse repo only and keep working under their full name.
+- **Forge overview subcommands.** `internal/cli/overviewcmd.go` adds `questions` and `returned`, the CLI side of `GET /api/questions` and `GET /api/returned`: both call `internal/overview` (`ReadQuestions`, `ReadReturned`) and read the forge fresh; see [server.md](server.md).
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
   after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
