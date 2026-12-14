@@ -25,7 +25,7 @@ const (
 	plainLog    = "FAIL\texample.com/lh/internal/beta\t0.010s"
 	netFailLog  = "FAIL\texample.com/lh/internal/beta\t0.010s\n" + netLog
 	betaFile    = "internal/beta/beta.go"
-	alphaFile   = "docs/alpha.md"
+	alphaFile   = "notes/alpha.md"
 	alphaCode   = "internal/alpha/alpha.go"
 	concEnv     = "omgeving"
 	concCode    = "code"
@@ -323,7 +323,7 @@ func TestCodeOutsideFailedPackagesLeavesDiffUnknown(t *testing.T) {
 }
 
 func TestHarmlessDiffOutsideFailedPackagesIsUntouched(t *testing.T) {
-	r := analyseOne(t, scenario(bucketFail, netFailLog, "docs/x.md", "internal/alpha/alpha_test.go", "web/a.ts"))
+	r := analyseOne(t, scenario(bucketFail, netFailLog, "notes/x.md", "internal/alpha/alpha_test.go", "web/a.ts"))
 	if !boolIs(r.DiffTouches, false) || r.Conclusion != concEnv {
 		t.Fatalf("unexpected: %+v", r)
 	}

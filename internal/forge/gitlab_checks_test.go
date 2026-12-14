@@ -181,8 +181,8 @@ func TestGitLabChangeFiles(t *testing.T) {
 		want = append(want, p)
 	}
 	srv.AddMRDiff(3, glDiff("", "gone.md"))
-	srv.AddMRDiff(3, glDiff("docs/x.md", "src/x.go")) // a rename counts under both paths
-	want = append(want, "gone.md", "docs/x.md", "src/x.go")
+	srv.AddMRDiff(3, glDiff("notes/x.md", "src/x.go")) // a rename counts under both paths
+	want = append(want, "gone.md", "notes/x.md", "src/x.go")
 	got, err := g.ChangeFiles(context.Background(), 3)
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("ChangeFiles = %v, %v; want %v", got, err, want)

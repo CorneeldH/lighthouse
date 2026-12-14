@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/gitpath"
 )
 
 // Source is what the analysis needs from a forge.
@@ -62,7 +63,7 @@ func Analyse(ctx context.Context, src Source, pr int, only, defaultBranch string
 	if err != nil {
 		return nil, fmt.Errorf("repository root: %w", err)
 	}
-	return AnalyseIn(ctx, src, pr, only, defaultBranch, strings.TrimSpace(string(out)))
+	return AnalyseIn(ctx, src, pr, only, defaultBranch, gitpath.Native(strings.TrimSpace(string(out))))
 }
 
 // AnalyseIn is Analyse with the repository root given.
