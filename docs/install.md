@@ -676,7 +676,7 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   - Exit 0 is geprint; 1 een databasefout, ook een database die ontbreekt (de melding verwijst naar
     `lighthouse telemetry collect`), of een `id` zonder traject; 2 een verkeerd gebruik (een
     argument bij `components`, `coverage` of `timeline`, een `id` die geen getal is, meer dan één
-    `id`, een onbekende vlag).
+    `id`, een filtervlag naast een `id`, een onbekende vlag).
 - **Vragen en antwoorden.** Van een afgesloten sessie (`ended_at` gezet) die aan een traject hangt,
   schrijft de collector per `AskUserQuestion` een `question`-gebeurtenis en, zodra het antwoord er
   is, een `answer`-gebeurtenis in `trajectory_events`, met alleen soort, `ref`

@@ -327,3 +327,17 @@ func TestTelemetryReadDBPathErrorNamesNextStep(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
 }
+
+func TestTelemetryTrajectoryIDRefusesFilters(t *testing.T) {
+	r := newTGRig(t)
+	r.seed([2]any{"o/a", 1})
+	for _, flag := range [][]string{{"--repo", "x"}, {"--route", "x"}, {"--component", "lane"}} {
+		code, out, errOut := r.run(append([]string{"trajectories", "1"}, flag...)...)
+		if code != 2 || out != "" || !strings.Contains(errOut, "list only") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", flag, code, out, errOut)
+		}
+	}
+	if code, _, errOut := r.run("trajectories", "1", "--db", r.db); code != 0 {
+		t.Errorf("--db with an id: exit %d, stderr %q", code, errOut)
+	}
+}

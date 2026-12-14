@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -71,6 +72,21 @@ func trajectoryArgs(cmd *cobra.Command, args []string) error {
 		if _, err := strconv.ParseInt(args[0], 10, 64); err != nil {
 			return usageErr(fmt.Errorf("%s: the id must be a number, got %q", cmd.CommandPath(), args[0]))
 		}
+		return nil
+	}
+	return nil
+}
+
+// noFiltersWithID refuses a filter flag next to an id: the filters apply to the list only.
+func noFiltersWithID(cmd *cobra.Command) error {
+	var set []string
+	for _, name := range []string{"repo", "route", "size", "pr-size", "area", "model", "harness", "component"} {
+		if cmd.Flags().Changed(name) {
+			set = append(set, "--"+name)
+		}
+	}
+	if len(set) > 0 {
+		return usageErr(fmt.Errorf("%s: %s apply to the list only, not to one trajectory by id", cmd.CommandPath(), strings.Join(set, ", ")))
 	}
 	return nil
 }
