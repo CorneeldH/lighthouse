@@ -110,9 +110,12 @@ check of the direction documents of a repo, and the CLA gate on contributions.
 - **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
   `internal/redcause` answers three questions: is the same check red on the default branch, does
   the diff of the PR touch the packages that failed, and does the failure log match a known
-  environment pattern. The conclusion rule is one line: `omgeving` (environment) needs
-  `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red check that the
-  diff touches or that is green on the default branch; everything else is `onbekend` (unknown),
+  environment pattern. `red_on_main` means the default branch fails the same way: its log fails
+  every package the PR log fails and shows the same environment pattern; a red bucket alone, a
+  main check without a log, or an extra failed package gives null. The conclusion rule is one
+  line: `omgeving` (environment) needs `red_on_main` true, `diff_touches` false and a known
+  pattern; `code` is a red check that the diff touches and that is green on the default branch;
+  everything else is `onbekend` (unknown),
   and the skill then continues as for code. The pattern list lives in one place, the table of
   `internal/redcause`; `timed out` is deliberately not in it, because Go's `panic: test timed out`
   is a code failure. The output is a JSON array of `check`, `red_on_main`, `diff_touches`,
