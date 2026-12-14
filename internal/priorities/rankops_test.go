@@ -9,6 +9,12 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 )
 
+const (
+	testRepo  = "o/r"
+	descPrio1 = "Priority: 1"
+	errFmt    = "err = %v"
+)
+
 // fakeMilestones keeps milestone descriptions in memory. EditMilestone call number failAt
 // (1-based; 0 never) fails with failErr without writing; readErr fails every read.
 type fakeMilestones struct {
@@ -45,10 +51,10 @@ func (f *fakeMilestones) EditMilestone(_ context.Context, number int, _, descrip
 func intp(n int) *int { return &n }
 
 func TestRankWritesAndReturnsWritten(t *testing.T) {
-	f := &fakeMilestones{desc: map[int]string{3: "Priority: 1", 4: "no rank"}}
+	f := &fakeMilestones{desc: map[int]string{3: descPrio1, 4: "no rank"}}
 	patched := 0
-	req := RanksRequest{Repo: "o/r", Changes: []RankChange{{Number: 3, From: intp(1), To: 2}, {Number: 4, To: 1}}}
-	res, err := Rank(context.Background(), map[string]forge.Forge{"o/r": f}, req,
+	req := RanksRequest{Repo: testRepo, Changes: []RankChange{{Number: 3, From: intp(1), To: 2}, {Number: 4, To: 1}}}
+	res, err := Rank(context.Background(), map[string]forge.Forge{testRepo: f}, req,
 		func(func([]Repo) []Repo) bool { patched++; return true })
 	if err != nil {
 		t.Fatal(err)
@@ -66,10 +72,10 @@ func TestRankWritesAndReturnsWritten(t *testing.T) {
 
 func TestRankUnknownRepo(t *testing.T) {
 	f := &fakeMilestones{desc: map[int]string{}}
-	_, err := Rank(context.Background(), map[string]forge.Forge{"o/r": f},
+	_, err := Rank(context.Background(), map[string]forge.Forge{testRepo: f},
 		RanksRequest{Repo: "x/y", Changes: []RankChange{{Number: 1, To: 1}}}, nil)
 	if !errors.Is(err, ErrUnknownRepo) || err.Error() != `unknown repo "x/y"` {
-		t.Errorf("err = %v", err)
+		t.Errorf(errFmt, err)
 	}
 	if f.reads != 0 || f.edits != 0 {
 		t.Errorf("forge called: reads=%d edits=%d", f.reads, f.edits)
@@ -79,13 +85,13 @@ func TestRankUnknownRepo(t *testing.T) {
 func TestRankStaleWritesNothing(t *testing.T) {
 	f := &fakeMilestones{desc: map[int]string{3: "Priority: 5", 4: "Priority: 2", 5: "x"}}
 	patched := 0
-	req := RanksRequest{Repo: "o/r", Changes: []RankChange{
+	req := RanksRequest{Repo: testRepo, Changes: []RankChange{
 		{Number: 3, From: intp(1), To: 2}, {Number: 4, From: intp(2), To: 3}, {Number: 5, From: intp(7), To: 1}}}
-	_, err := Rank(context.Background(), map[string]forge.Forge{"o/r": f}, req,
+	_, err := Rank(context.Background(), map[string]forge.Forge{testRepo: f}, req,
 		func(func([]Repo) []Repo) bool { patched++; return true })
 	var se *StaleError
 	if !errors.As(err, &se) || fmt.Sprint(se.Numbers) != "[3 5]" {
-		t.Fatalf("err = %v", err)
+		t.Fatalf(errFmt, err)
 	}
 	if err.Error() != "rank changed on the forge for milestones [3 5]" {
 		t.Errorf("message = %q", err.Error())
@@ -96,12 +102,12 @@ func TestRankStaleWritesNothing(t *testing.T) {
 }
 
 func TestRankWriteFailureNamesWritten(t *testing.T) {
-	f := &fakeMilestones{desc: map[int]string{3: "Priority: 1", 4: "Priority: 2"}, failAt: 2, failErr: errors.New("boom")}
-	req := RanksRequest{Repo: "o/r", Changes: []RankChange{{Number: 3, From: intp(1), To: 2}, {Number: 4, From: intp(2), To: 1}}}
-	_, err := Rank(context.Background(), map[string]forge.Forge{"o/r": f}, req, nil)
+	f := &fakeMilestones{desc: map[int]string{3: descPrio1, 4: "Priority: 2"}, failAt: 2, failErr: errors.New("boom")}
+	req := RanksRequest{Repo: testRepo, Changes: []RankChange{{Number: 3, From: intp(1), To: 2}, {Number: 4, From: intp(2), To: 1}}}
+	_, err := Rank(context.Background(), map[string]forge.Forge{testRepo: f}, req, nil)
 	var we *WriteError
 	if !errors.As(err, &we) || we.Number != 4 || fmt.Sprint(we.Written) != "[3]" {
-		t.Fatalf("err = %v", err)
+		t.Fatalf(errFmt, err)
 	}
 	if err.Error() != "write milestone 4: boom; written=[3]" {
 		t.Errorf("message = %q", err.Error())
@@ -112,11 +118,11 @@ func TestRankWriteFailureNamesWritten(t *testing.T) {
 }
 
 func TestRankReadFailureWritesNothing(t *testing.T) {
-	f := &fakeMilestones{desc: map[int]string{3: "Priority: 1"}, readErr: errors.New("down")}
-	_, err := Rank(context.Background(), map[string]forge.Forge{"o/r": f},
-		RanksRequest{Repo: "o/r", Changes: []RankChange{{Number: 3, From: intp(1), To: 2}}}, nil)
+	f := &fakeMilestones{desc: map[int]string{3: descPrio1}, readErr: errors.New("down")}
+	_, err := Rank(context.Background(), map[string]forge.Forge{testRepo: f},
+		RanksRequest{Repo: testRepo, Changes: []RankChange{{Number: 3, From: intp(1), To: 2}}}, nil)
 	if err == nil || !errors.Is(err, f.readErr) || err.Error() != "read milestone 3: down" {
-		t.Errorf("err = %v", err)
+		t.Errorf(errFmt, err)
 	}
 	if f.edits != 0 {
 		t.Errorf("edits = %d", f.edits)
@@ -125,15 +131,15 @@ func TestRankReadFailureWritesNothing(t *testing.T) {
 
 func TestRankNilPatchIsFine(t *testing.T) {
 	f := &fakeMilestones{desc: map[int]string{3: "Priority: 5"}}
-	forges := map[string]forge.Forge{"o/r": f}
+	forges := map[string]forge.Forge{testRepo: f}
 	_, err := Rank(context.Background(), forges,
-		RanksRequest{Repo: "o/r", Changes: []RankChange{{Number: 3, From: intp(1), To: 2}}}, nil)
+		RanksRequest{Repo: testRepo, Changes: []RankChange{{Number: 3, From: intp(1), To: 2}}}, nil)
 	var se *StaleError
 	if !errors.As(err, &se) {
 		t.Fatalf("stale: %v", err)
 	}
 	res, err := Rank(context.Background(), forges,
-		RanksRequest{Repo: "o/r", Changes: []RankChange{{Number: 3, From: intp(5), To: 2}}}, nil)
+		RanksRequest{Repo: testRepo, Changes: []RankChange{{Number: 3, From: intp(5), To: 2}}}, nil)
 	if err != nil || fmt.Sprint(res.Written) != "[3]" {
 		t.Errorf("res=%v err=%v", res, err)
 	}
