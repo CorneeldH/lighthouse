@@ -12,8 +12,8 @@ managed block at the end, which `lighthouse init` writes; never repeat one of th
 - **Language.** Instructions (this file, skills, agents, hook messages) are in English.
   `[project] language` is `nl`: artefacts are Dutch, specs and plans included.
 - **Worktrees.** Branch `issue-<nr>-<slug>` or `fix-<slug>`. No worktree for read-only work,
-  or after an explicit "on main" from the user (then `touch .claude/allow-main`: `worktree-check`
-  blocks a write into the main checkout on `main` from `standard` on, and only warns on `light`). The cwd drifts back to the main checkout, so
+  or after an explicit "on main" from the user (`worktree-check` blocks a write into the main checkout
+  on `main` from `standard` on, and only warns on `light`; the way out is the allow-main file of the core block). The cwd drifts back to the main checkout, so
   prefix every shell command with `cd <worktree>` or use `git -C <worktree>`.
 - **`.claude/allow-main`** is never committed.
 - **Atomic commits**, one logical change each, as Conventional Commits

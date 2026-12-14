@@ -10,6 +10,15 @@ terms = [
   ["main", "master", "default branch", "allow-main"],
 ]
 
+[worktree-check]
+events = ["PreToolUse"]
+matcher = "Edit|Write"
+does = "Blocks an Edit or Write into the main checkout on the default branch."
+terms = [
+  ["worktree"],
+  ["main", "master", "default branch", "allow-main"],
+]
+
 [memory-gate]
 events = ["PreToolUse"]
 matcher = "Edit|Write|Bash"
