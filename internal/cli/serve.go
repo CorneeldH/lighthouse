@@ -230,12 +230,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	refreshCtx, cancelRefresh := context.WithCancel(ctx)
 	defer cancelRefresh()
 	read, _, stopped := startOverview(refreshCtx, repos, interval)
-	prioSrcs := make([]priorities.Source, 0, len(repos))
-	prioForges := make(map[string]forge.Forge, len(repos))
-	for _, r := range repos {
-		prioSrcs = append(prioSrcs, priorities.Source{Slug: r.Slug, Src: r.Src, Labels: r.Labels})
-		prioForges[r.Slug] = r.Src
-	}
+	prioSrcs, prioForges := prioritySources(repos)
 	prioRead, prioPatch, prioStopped := startPriorities(refreshCtx, prioSrcs, read, prioInterval)
 	srv := &http.Server{Handler: server.New(web.FS(), server.Deps{
 		Report:     rep.Report,
@@ -301,6 +296,32 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 func startOverview(ctx context.Context, repos []overview.RepoSource, interval time.Duration) (read func(context.Context) (overview.Overview, error), patch func(func(overview.Overview) overview.Overview) bool, stopped func()) {
 	build := func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) }
 	return startRefresher(ctx, len(repos) > 0, build, interval, server.RefreshRetry)
+}
+
+// prioritySources maps the overview sources to the prioritisation sources and to the forge of
+// each slug, which the rank endpoint writes through.
+func prioritySources(repos []overview.RepoSource) ([]priorities.Source, map[string]forge.Forge) {
+	srcs := make([]priorities.Source, 0, len(repos))
+	forges := make(map[string]forge.Forge, len(repos))
+	for _, r := range repos {
+		srcs = append(srcs, priorities.Source{Slug: r.Slug, Src: r.Src, Labels: r.Labels})
+		forges[r.Slug] = r.Src
+	}
+	return srcs, forges
+}
+
+// buildPriorities builds the prioritisation lists once, fresh from the forge: without sources
+// forge.ErrNotConfigured, otherwise overview.BuildAll and then priorities.Build. It has no cache.
+func buildPriorities(ctx context.Context, repos []overview.RepoSource) ([]priorities.Repo, error) {
+	srcs, _ := prioritySources(repos)
+	if len(srcs) == 0 {
+		return nil, forge.ErrNotConfigured
+	}
+	ov, err := overview.BuildAll(ctx, repos)
+	if err != nil {
+		return nil, err
+	}
+	return priorities.Build(ctx, srcs, ov)
 }
 
 // startPriorities returns the reader of the prioritisation lists, built by its own Refresher
