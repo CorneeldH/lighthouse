@@ -86,6 +86,8 @@ type Options struct {
 	Lookup              packs.Lookup                                              // config values for workflow placeholders; nil reads the proposed lighthouse.toml with internal/config
 	CountWords          func([]byte) (int, error)                                 // nil means wordcount.Count
 	HostTOML            string                                                    // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
+	AgentsViewURL       string                                                    // --agentsview-url; "" means http://127.0.0.1:8080
+	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)       // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
 	Hostname            func() (string, error)                                    // nil means os.Hostname
 	TailscaleIP         func() (string, error)                                    // nil runs `tailscale ip -4`
 	In                  io.Reader
@@ -131,6 +133,9 @@ func Run(o Options) int {
 	}
 	if o.HostTOML == "" {
 		o.HostTOML = hostconfig.Path()
+	}
+	if o.AgentsViewURL = strings.TrimRight(o.AgentsViewURL, "/"); o.AgentsViewURL == "" {
+		o.AgentsViewURL = defaultAgentsViewURL
 	}
 	if o.Hostname == nil {
 		o.Hostname = os.Hostname
@@ -252,7 +257,10 @@ func execute(o Options) error {
 	if o.Labels {
 		syncLabels(o, root)
 	}
-	return offerHost(o, in)
+	if err := offerHost(o, in); err != nil {
+		return err
+	}
+	return offerAgentsview(o, in)
 }
 
 // checkInitFlags rejects the flag combinations that make no sense.
@@ -533,7 +541,7 @@ func reportPins(o Options, root string) {
 	if o.PinEnv != nil {
 		env = o.PinEnv(root)
 	}
-	env.Git, env.Releases = nil, nil
+	env.Git, env.Releases, env.HTTPGet = nil, nil, nil
 	drift := pins.Drift(pins.Check(context.Background(), env, pins.CheckOptions{Local: true}))
 	if len(drift) == 0 {
 		return

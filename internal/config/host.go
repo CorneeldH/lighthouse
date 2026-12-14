@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/CorneeldH/lighthouse/internal/agentsview"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 )
 
@@ -305,6 +307,26 @@ func optFloat(key string, f *float64) (string, error) {
 	return FormatFloat(*f), nil
 }
 
+// probeAgentsView is the seam for tests, so no host-check test touches the network.
+var probeAgentsView = agentsview.Probe
+
+// warnAgentsView prints one line on errOut when host.toml enables agentsview and it does not
+// answer. It never changes the return code of HostCheck: agentsview is optional, and a
+// malformed [agentsview] gives one line and is otherwise ignored.
+func warnAgentsView(path string, errOut io.Writer) {
+	av, err := hostconfig.LoadAgentsView(path)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "config: [agentsview] in host.toml wordt genegeerd: %v\n", err)
+		return
+	}
+	if !av.Enabled {
+		return
+	}
+	if ok, err := probeAgentsView(context.Background(), av.URL); err != nil || !ok {
+		_, _ = fmt.Fprintf(errOut, "config: agentsview op %s niet bereikbaar; optioneel, zie %s\n", av.URL, agentsview.InstallLink)
+	}
+}
+
 // HostCheck reports whether this machine is the controller host that host.toml names: rc 0
 // and "host: <name>" on out; rc 1 when host.controller is false, or when it is absent and
 // host.toml has no tailscale_ip or the address is not on this machine; rc 2 on an error.
@@ -322,6 +344,7 @@ func HostCheck(out, errOut io.Writer) int {
 		_, _ = fmt.Fprintf(errOut, "config: %v\n", err)
 		return 2
 	}
+	warnAgentsView(path, errOut)
 	if !is {
 		switch {
 		case host.Controller != nil:

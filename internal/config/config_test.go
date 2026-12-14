@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/agentsview"
 )
 
 // TestSchemaMatchesSnapshot pins schema, defaults and key lists to config-schema.json, which a
@@ -337,6 +340,67 @@ func TestHostCheckController(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHostCheckAgentsView(t *testing.T) {
+	orig := probeAgentsView
+	t.Cleanup(func() { probeAgentsView = orig })
+	const url = "http://127.0.0.1:8080"
+	warn := "config: agentsview op " + url + " niet bereikbaar; optioneel, zie " + agentsview.InstallLink + "\n"
+	tests := []struct {
+		name      string
+		body      string
+		probeOK   bool
+		probeErr  error
+		wantRC    int
+		wantErr   string
+		wantProbe bool
+	}{
+		{"unreachable warns", "[agentsview]\nurl = \"" + url + "\"\n", false, nil, 0, warn, true},
+		{"probe error warns", "[agentsview]\nurl = \"" + url + "\"\n", false, errors.New("boom"), 0, warn, true},
+		{"unreachable on non-controller warns before rc 1", "[agentsview]\nurl = \"" + url + "\"\n", false, nil, 1, warn, true},
+		{"reachable silent", "[agentsview]\nurl = \"" + url + "\"\n", true, nil, 0, "", true},
+		{"disabled silent", "[agentsview]\nurl = \"" + url + "\"\nenabled = false\n", false, nil, 0, "", false},
+		{"absent silent", "", false, nil, 0, "", false},
+		{"malformed gives one line, rc unchanged", "[agentsview]\nenabled = true\n", false, nil, 0, "config: [agentsview] in host.toml wordt genegeerd: ", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			probed := false
+			probeAgentsView = func(_ context.Context, got string) (bool, error) {
+				probed = true
+				if got != url {
+					t.Errorf("probe url = %q, want %q", got, url)
+				}
+				return tt.probeOK, tt.probeErr
+			}
+			rc, stderr := runHostCheckWith(t, tt.wantRC, tt.body)
+			if rc != tt.wantRC || probed != tt.wantProbe {
+				t.Errorf("rc = %d, probed = %v; want %d, %v", rc, probed, tt.wantRC, tt.wantProbe)
+			}
+			if !strings.HasPrefix(stderr, tt.wantErr) || (tt.wantErr == "" && tt.wantRC == 0 && stderr != "") {
+				t.Errorf("stderr = %q, want prefix %q", stderr, tt.wantErr)
+			}
+		})
+	}
+}
+
+// runHostCheckWith runs HostCheck on a host.toml that is the controller (wantRC 0) or not
+// (wantRC 1), followed by body, and returns the return code and stderr.
+func runHostCheckWith(t *testing.T, wantRC int, body string) (int, string) {
+	t.Helper()
+	ctrl := "controller = true\n"
+	if wantRC == 1 {
+		ctrl = "controller = false\n"
+	}
+	path := t.TempDir() + "/host.toml"
+	if err := os.WriteFile(path, []byte("[host]\nname = \"box\"\n"+ctrl+body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", path)
+	var out, errOut bytes.Buffer
+	rc := HostCheck(&out, &errOut)
+	return rc, errOut.String()
 }
 
 func TestRunWithoutKey(t *testing.T) {

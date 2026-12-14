@@ -180,10 +180,11 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 		profiles[name] = true
 	}
 	return nodeserve.New(nodeserve.Deps{
-		StateDir:  stateDir,
-		TokenFile: n.TokenFile,
-		Forge:     cfg.Forge,
-		Profiles:  profiles,
+		StateDir:      stateDir,
+		TokenFile:     n.TokenFile,
+		Forge:         cfg.Forge,
+		Profiles:      profiles,
+		TranscriptURL: cfg.TranscriptURL,
 	}), nil
 }
 
