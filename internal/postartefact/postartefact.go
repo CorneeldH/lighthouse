@@ -26,7 +26,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -233,20 +232,7 @@ func (p *poster) dirs() ([]kindDir, *Error) {
 			out = append(out, kindDir{prefix, e.kind})
 		}
 	}
-	return appendOldDefaults(out), nil
-}
-
-// appendOldDefaults adds the default directories of `paths.specs` and `paths.plans`, which stay
-// valid next to a configured work directory, unless a directory is already listed.
-func appendOldDefaults(out []kindDir) []kindDir {
-	for _, e := range []struct{ key, kind string }{{"paths.specs", "spec"}, {"paths.plans", "plan"}} {
-		v, _ := config.Default(e.key)
-		prefix := strings.Trim(fmt.Sprint(v), "/") + "/"
-		if !slices.ContainsFunc(out, func(d kindDir) bool { return d.prefix == prefix }) {
-			out = append(out, kindDir{prefix, e.kind})
-		}
-	}
-	return out
+	return out, nil
 }
 
 // resolve is `Path(arg).resolve()`: absolute, with symlinks resolved. A path that does not exist

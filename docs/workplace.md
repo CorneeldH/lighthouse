@@ -5,8 +5,8 @@ een agent in starten, de sessies lezen, alles stoppen en de workspace opruimen. 
 gekozen met `[dispatch] workplace` in `host.toml` (zie [tick.md](tick.md)): `kenn-forge` (standaard)
 praat met kenn-forge, `local` werkt met een git worktree en een losgekoppelde `claude -p` op deze host.
 De code staat in `internal/workplace` (interface, regels, levenscyclus), `internal/workplace/kennforge`
-(de HTTP-adapter) en `internal/workplace/local` (de lokale adapter). Het ontwerp staat in de [dispatcher-spec](developer/planning/specs/2026-10-27-m2-dispatcher-design.md)
-(§6); de tick zelf staat in [tick.md](tick.md).
+(de HTTP-adapter) en `internal/workplace/local` (de lokale adapter). Het ontwerp staat in
+[architecture/dispatcher.md](architecture/dispatcher.md); de tick zelf staat in [tick.md](tick.md).
 
 ## De interface
 

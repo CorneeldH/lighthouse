@@ -52,7 +52,8 @@ export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
       {block.kind === 'unmeasured' ? (
         <p>{block.reason}</p>
       ) : (
-        <div className="overflow-x-auto">
+        // A scroll box at a narrow width: focusable and named, so the keyboard can scroll it (WCAG 2.1.1).
+        <div role="region" aria-label={`${block.name} table`} tabIndex={0} className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr>

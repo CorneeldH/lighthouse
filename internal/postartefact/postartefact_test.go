@@ -514,26 +514,26 @@ func TestTrackedFileStillPushesUnknownCommit(t *testing.T) {
 	}
 }
 
-// The old default directory stays valid when paths.specs points at the work directory.
-func TestTrackedFileInOldDirStillAccepted(t *testing.T) {
+// Classification: behaviour. Fails when the default directory of paths.specs is still accepted
+// after paths.specs is set to the work directory.
+func TestTrackedFileInOldDirRejectedWhenConfigured(t *testing.T) {
 	r := newArtefactRepo(t, false)
 	r.ignoreWork()
 	path := r.commit(oldDir(t)+"/2026-01-01-issue-1-x.md", "# Old\n")
 	fx := workFixture(t)
 	fx.addCommit(r.head())
 
-	line, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, path)
+	_, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, path)
 
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatal("a file in the old default dir was accepted while paths.specs is set")
 	}
-	posted := fx.posted()
-	if !strings.Contains(line, "spec version 1 posted") || len(posted) != 1 || !strings.Contains(posted[0], r.head()) {
-		t.Errorf("line = %q, posted %q, want a spec with its commit", line, posted)
+	if len(fx.posted()) != 0 {
+		t.Errorf("posted %d comments, want none", len(fx.posted()))
 	}
 }
 
-// oldDir is the default directory of paths.specs, which stays valid next to a work directory.
+// oldDir is the default directory of paths.specs, that a configured paths.specs replaces.
 func oldDir(t *testing.T) string {
 	t.Helper()
 	v, ok := config.Default("paths.specs")
@@ -541,4 +541,20 @@ func oldDir(t *testing.T) string {
 		t.Fatal("paths.specs has no default")
 	}
 	return fmt.Sprint(v)
+}
+
+// Classification: behaviour. Fails when a repo without paths.* stops accepting the default dir, or
+// when it accepts a directory beyond the default.
+func TestTrackedFileInDefaultDirWithoutPaths(t *testing.T) {
+	r := newArtefactRepo(t, false)
+	path := r.commit(oldDir(t)+"/2026-01-01-issue-1-x.md", "# Default\n")
+	fx := githubFixture(t)
+	fx.toml = "[project]\nlanguage = \"en\"\n[forge]\nrepo = \"o/r\"\n"
+	fx.addCommit(r.head())
+
+	line, err := Run(context.Background(), r.env(noRun, fx.toml, fx.open), 1, path)
+
+	if err != nil || !strings.Contains(line, "spec version 1 posted") {
+		t.Fatalf("line = %q, err = %v, want the default dir accepted", line, err)
+	}
 }

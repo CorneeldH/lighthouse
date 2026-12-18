@@ -818,7 +818,7 @@ path = "AGENTS.md"
 id = "core"
 package = "core"
 version = "dev"
-sha256 = "5387f77017784d80266aa26f6210b172e7b5eed16a75bd2cdf761d5180f42047"
+sha256 = "43faa1562db543999a46bb809fee89463653adfcda487f54bbebce887a76095f"
 
 [[unit]]
 kind = "block"

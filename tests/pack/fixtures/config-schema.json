@@ -29,6 +29,10 @@
    "str"
   ],
   [
+   "paths.glossary",
+   "str"
+  ],
+  [
    "paths.architecture",
    "str"
   ],

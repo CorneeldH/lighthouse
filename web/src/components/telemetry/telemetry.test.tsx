@@ -79,6 +79,10 @@ describe('ComparisonBlock', () => {
     expect(within(el).getByText(/Observed, not caused:/)).toBeTruthy()
     expect(within(el).getByText('Outside the comparison: 1 before cohort, 2 mixed lane, 3 running')).toBeTruthy()
     expect(within(el).getByRole('table')).toBeTruthy()
+    // The table scrolls in a named box the keyboard can focus (WCAG 2.1.1).
+    const box = within(el).getByRole('region', { name: 'route table' })
+    expect(box.tabIndex).toBe(0)
+    expect(within(box).getByRole('table')).toBeTruthy()
   })
 
   it('shows the assigned note', () => {

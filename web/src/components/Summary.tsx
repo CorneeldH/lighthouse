@@ -25,17 +25,22 @@ export function Summary(): JSX.Element {
     { id: 'night', label: 'Night', count: split?.night.length },
     { id: 'cleanup', label: 'To clean up', count: cleanup.data?.length },
   ]
+  // The name of a tile is its visible text, count first (WCAG 2.5.3): no aria-label that reorders it.
   return (
     <nav aria-label="Summary" className="grid grid-cols-4 gap-2 sm:grid-cols-7">
       {tiles.map((t) => (
         <a
           key={t.id}
           href={`#${t.id}`}
-          aria-label={`${t.label}: ${t.count ?? 'unavailable'}`}
           className="flex flex-col items-center gap-1 rounded-lg border border-border bg-card px-1 py-2 text-center text-xs"
         >
           <span className={`min-w-8 rounded-md px-2 py-0.5 text-base font-semibold ${roleClass('neutral')}`}>
-            {t.count === undefined ? '–' : t.count}
+            {t.count ?? (
+              <>
+                <span aria-hidden="true">–</span>
+                <span className="sr-only">unavailable</span>
+              </>
+            )}
           </span>
           <span>{t.label}</span>
         </a>

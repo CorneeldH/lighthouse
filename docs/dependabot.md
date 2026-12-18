@@ -70,3 +70,9 @@ In lighthouse zelf eist de `changelog`-job van CI een fragment in `changelog.d/`
 schrijft. Een Dependabot-PR is daarvan uitgezonderd: een branch `dependabot/*` van deze repo,
 geopend door `dependabot[bot]`. Zie [releasing.md](releasing.md#changelog-fragments). Een repo met
 een eigen fragmentcheck heeft zo'n uitzondering zelf nodig.
+
+## Een rode Dependabot-PR laten repareren
+
+Een rode Dependabot-PR hoeft niet te wachten op een mens: de geplande job `dependabot-repair` maakt er
+een issue voor en de controller laat een fix-pr-sessie op de branch van de PR draaien. Zie
+[tick.md](tick.md#job-dependabot-repair).

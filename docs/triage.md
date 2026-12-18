@@ -4,7 +4,7 @@
 read-only `claude -p`-oordeel, schrijft het een triage-comment met de routeregel, en zet het een
 issue dat de dispatcher zonder gebruiker kan dragen op board-Status `Controller`. Zo start de
 [tick](tick.md) het zonder dat iemand het eerst oppakt. Het ontwerp staat in
-[de triage-spec](developer/planning/specs/2026-11-01-triage-design.md).
+[architecture/dispatcher.md](architecture/dispatcher.md).
 
 ## Wat triage doet
 

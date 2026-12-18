@@ -3,8 +3,7 @@
 `lighthouse tick` is de dispatcher-tick: een eigen proces dat een timer of cron periodiek start.
 Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controller` zet, leest
 [triage.md](triage.md). Het ontwerp staat in
-[de dispatcher-spec](developer/planning/specs/2026-10-27-m2-dispatcher-design.md) (§2 *Configuratie*,
-§3 *De tick*).
+[architecture/dispatcher.md](architecture/dispatcher.md).
 
 ## Wat tick doet
 
@@ -133,7 +132,7 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    gebeuren: een run sluiten, een issue teruggeven, een 🚀 herstellen, een issue parkeren of
    terugzetten (zie *Blokkades*), en per issue hoogstens één start of hervatting. Decide is puur: het
    leest alleen de snapshots, de runhistorie, de standen, de metingen, de markers en de klok. De
-   regels staan in de spec (§4, §7); de afloop van een open run staat in *Afloop* hieronder.
+   regels staan in [architecture/dispatcher.md](architecture/dispatcher.md); de afloop van een open run staat in *Afloop* hieronder.
 9. **Apply.** Tick voert de acties in volgorde uit. Een mislukte actie houdt de rest niet tegen. Een
    uitgestelde start (buiten het `night`-venster, of een bezette werkplek)
    schrijft `lighthouse: deferred <repo>#<n>: <reden>` naar stderr. Een repo met een mislukte actie
@@ -294,7 +293,7 @@ slash-commando's.
   die de handoff schreef (trigger `repair`, sleutel `repair:<comment-id>`, bij de claim `answer`) met
   een prompt die de stap, de reden en de URL van de Herstel noemt. De volgorde van `next` is
   `retry, investigate, finishReturn, finishInvestigated, usageResume, parkMarkerGone, pushedByHand,
-  answer, permissionResume, repair, closeCheck, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
+  answer, permissionResume, repairResume, closeCheck, dependabotStart, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
   twee rondes: de derde aaneengesloten Herstel geeft het issue terug met een Teruggegeven
   (`reason_pusher_red_ceiling`). De telling begint opnieuw bij een groene doorgang (een push of een
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
@@ -366,7 +365,7 @@ slash-commando's.
   sleutel `merge:<pr>:<head>` al gebruikt, dan met *merge mislukt*.
 
 **De vingerafdruk na apply.** Tick bewaart de vingerafdruk van de precheck pas na apply, en alleen
-voor een repo zonder uitgestelde en zonder mislukte actie (spec §3 stap 2). Zo probeert de volgende
+voor een repo zonder uitgestelde en zonder mislukte actie ([architecture/dispatcher.md](architecture/dispatcher.md)). Zo probeert de volgende
 tick het opnieuw, ook als op het board niets veranderde: een start die op de nacht wacht, begint in
 de eerste tick binnen het venster.
 
@@ -431,7 +430,7 @@ Vraag aan de gebruiker vanuit de werkplek post `lighthouse ask`, zie [ask.md](as
 
 Per open run beslist decide elke tick wat er van de run wordt, op de metingen van stap 6. De
 volgorde is vast en de eerste treffer wint. Het ontwerp staat in
-[de dispatcher-spec](developer/planning/specs/2026-10-27-m2-dispatcher-design.md) (§7). "Klaar" is
+[architecture/dispatcher.md](architecture/dispatcher.md). "Klaar" is
 een forge-stand `done` zonder werk na de Stop in het transcript: geen lopend achtergrondwerk
 (`Background` is 0) en geen beurt na de laatste Stop (`TurnOpen` is onwaar), zie
 [workplace.md](workplace.md#transcripten). Forge zet een sessie op `done` bij de Stop-hook, ook
@@ -450,7 +449,7 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 | 5 | Resume-marker (`controller: true`) van deze sessie, geschreven op of na `started_at` van de run | rij `parked`, sessie blijft staan | |
 | 6 | PR van deze run gemerged | rij `done`, de claude van de run beëindigen | |
 | 6b | Klaar en het issue is `CLOSED` | rij `done`, geen post (een close-check-run die zijn issue sloot), de claude van de run beëindigen | |
-| 7 | Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen | |
+| 7 | (niet bij een issue met het label `dependabot-repair`, zie [Job `dependabot-repair`](#job-dependabot-repair)) Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen | |
 | 7b | Klaar en een groene vreemde PR, geen open eigen PR | 🤖 Klaar zoals voorheen, de claude van de run beëindigen | |
 | 8 | Werkplek verdwenen | Teruggegeven | werkplek verdwenen |
 | 9 | `Unknown command:` in het transcript | rij `start_failed`, sessie stoppen als ze niet klaar is | |
@@ -660,7 +659,7 @@ werkplek leest en beslist of het werk veilig hervat kan worden.
 - de reden is niet `reason_needs_brainstorm`, `reason_interactive`, `reason_own_work` (de
   terugvaller van `apply`), `reason_start_failed` of `reason_pusher_no_after`, en er is **geen actieve
   blokkade**. Dat laatste geldt voor elke Teruggegeven, niet alleen die van regel 13 (zie
-  *Keuzes van de ontwerper* in de [spec](developer/planning/specs/2026-12-06-issue-546-mens-nodig-en-teruggave-onderzoek-design.md));
+  *Keuzes van de ontwerper* in #546);
 - `investigate:<comment-id van de Teruggegeven>` is nog niet gebruikt.
 
 Een Teruggegeven die dit haalt krijgt geen label en blijft op `Controller` (`apply` slaat label en
@@ -784,9 +783,9 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 ## Geplande runs
 
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
-ontwerp staat in [de spec](developer/planning/specs/2026-11-16-issue-121-geplande-runs-design.md).
+ontwerp staat in [architecture/dispatcher.md](architecture/dispatcher.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -1133,6 +1132,81 @@ forge, database, of een GitLab-repo, waar `MergedPRs` nog niet bestaat), dan als
 `run: <oorzaak>` als reden, en de tick meldt de fout. `failed` sluit de beurt af: de volgende poging
 is de volgende beurt van de cron. De regels per PR en de `traits`-regels van de opdracht gaan in een
 tick nergens heen.
+
+## Job `dependabot-repair`
+
+De job maakt voor elke rode Dependabot-PR één issue en laat de controller daar een `/lighthouse-fix-pr`-sessie op de
+branch van die PR op starten (#865). Het `[[schedule]]`-blok noemt `job = "dependabot-repair"`; er zijn
+geen `params`.
+
+```toml
+[[schedule]]
+name = "dependabot-repair"
+job  = "dependabot-repair"
+cron = "0 7 * * *"
+```
+
+**Zonder agent.** Zoals `measure-recovery` draait de job in het proces van de controller
+(`scheduled.Direct`): geen werkplek, geen branch, geen PR van de job zelf. Het werk van de agent zit in
+de sessie die de tick-regel `dependabotStart` start.
+
+**De poort.** Een PR telt als rode Dependabot-PR als hij open is, door `dependabot[bot]` is geopend,
+een head-branch `dependabot/*` heeft, uit deze repo komt (geen fork) en een rode rollup heeft
+(`FAILURE` of `ERROR`; `PENDING` en een groene rollup tellen niet). De poort slaat over als er geen
+rode PR is en geen open issue af te sluiten (`no red dependabot PR`), en op GitLab altijd
+(`no dependabot on gitlab`). Een fout bij het lezen van de forge is een fout van de poort, geen skip.
+
+**Het issue per PR.** Voor elke rode PR zonder open issue maakt de job er één met het label
+`dependabot-repair` (de job maakt het label zelf aan als het ontbreekt), zet het op het bord met status
+`Controller` en schrijft op regel 1 van de body een marker
+`<!-- lighthouse: {"kind":"dependabot-repair","version":1,"pr":N,"sha":"…","ref":"dependabot/…"} -->`
+met het nummer van de PR, zijn head-SHA en zijn head-branch. De rest van de body noemt de PR, de
+falende checks en de grens (zie hieronder). Wordt de PR opnieuw rood op een nieuwe head, dan zet de
+job alleen `sha` in de marker om en zet het issue terug op het bord als het eraf viel. Een nieuwe `sha`
+telt alleen vóór de eerste start: dan start `dependabotStart` met de sleutel van de nieuwe head.
+
+**De start.** De tick-regel `dependabotStart` staat in `next` vóór `newIssue`. Hij start `/lighthouse-fix-pr <PR>`
+op de head-branch van de Dependabot-PR (`dependabot/…`), met de sleutel `fixpr:<PR>:<sha>` uit de marker
+en reden `reason_pr_red`, eenmalig: alleen voor een issue zonder protocolcomment, zonder open run en
+met een nog niet verbruikte sleutel. Regel 13 vangt een rode PR alleen zolang de run open is. Wordt de
+PR na een afgesloten run opnieuw rood, ook op een nieuwe head, dan start de tick niets meer: dat is een
+bekende beperking. `newIssue` laat zo'n issue met rust, ook als de sleutel verbruikt is; zonder
+leesbare marker valt het issue door naar een gewone `/lighthouse-start-issue`-run. Ook `idle` laat het
+issue met rust (geen markering, geen Teruggegeven): de Run van de job sluit het.
+
+**Aanname over vertrouwen.** De tick leest de marker (pr, sha, ref) uit de body van een issue met het
+label `dependabot-repair` dat de token-login schreef, net als de job (`FindDecisionIssue`). Het label
+leggen vraagt triagerechten; `ref` moet met `dependabot/` beginnen en een geldige branchnaam zijn. Een
+issue met het label maar van een andere auteur, zonder leesbare marker of met een andere `ref`, krijgt
+geen fix-pr-start en valt door naar `newIssue`.
+
+**Geen merge door tick.** Regel 7 slaat een issue met het label over: ook een Klaar-run met een groene
+PR eindigt als Klaar, en een mens merget de Dependabot-PR. Dit is tijdelijk, tot #813. Ook een groene
+PR met een open roborev-review eindigt zo als Klaar, zonder fix-pr-run: de tick merget deze PR's nooit. Het issue
+sluit door de Run van de job zelf (de PR is gemerged, gesloten of weer groen en er is geen open run),
+niet door `closeCheck`.
+
+**De grens.** De prompt van de fix-pr-run en de body van het issue zeggen allebei: repareer alleen wat
+de bump brak. Vraagt het meer (een API-wijziging die code herschrijft, een major-sprong, een
+afhankelijkheid die weg moet), dan pusht de agent niets, zet zijn bevindingen als comment op het
+issue en op de PR, en eindigt met een 🤖 Vraag. De grens wordt niet hard gemeten: er is geen
+controle op het aantal bestanden of regels van de push, alleen deze opdracht.
+
+**`[dependabot skip]` en wat Dependabot daarna doet.** Commits van de reparatie dragen geen
+`[dependabot skip]`: met die tag force-pusht Dependabot over de fix heen, en de body verbiedt de tag
+daarom. Zonder tag stopt Dependabot met rebasen; daarna is de PR van ons en lost fix-pr een conflict op
+met een merge van de standaardbranch. Voor een groep geldt: een bewerkte PR rebaset Dependabot niet
+meer, dus een gerepareerde groep-PR die open staat krijgt vermoedelijk geen nieuwe updates. Of de
+backend van GitHub zo'n PR bij een nieuwe update toch sluit en vervangt, is niet na te gaan (die is niet
+open source); een vervanger is een gewone kandidaat voor het volgende slot. Drie punten zijn bewust
+besloten: de agent zet zijn voortgang in 🤖-comments op het issue, de grens is niet hard gemeten, en het
+gedrag van een bewerkte groep-PR volgt uit de check *Gedrag van Dependabot nagelopen* in #865 na de
+eerste rondes.
+
+**Wat de pusher doet.** Een push naar `dependabot/*` is voor de workflow-pusher een gewone branch: de
+branchregel (`^[A-Za-z0-9._/-]+$`) laat hem toe; er is geen beperking. De start van fix-pr op een
+branch die alleen op origin staat gaat door de werkplek van de run (zie [workplace.md](workplace.md)). Het pad
+van de kennforge-werkplek (`internal/workplace/kennforge/adapter.go`) is niet lokaal getest.
 
 ## Exitcodes
 
@@ -1698,7 +1772,7 @@ Elk uur vergelijkt de tick per repo van `[dispatch] repos` de pakketversie met d
 meldt een achterstand met een issue. Het moment van de laatste kijk staat in de state-map
 (`telemetry/last-pack-check`) en wordt ook na een mislukte kijk geschreven. De tick installeert niets en
 pusht niets: hij draait geen `init --upgrade`. Besluiten en afwijzingen staan in de
-[spec](developer/planning/specs/2026-12-07-issue-475-pakket-achterstand-design.md).
+[architecture/dispatcher.md](architecture/dispatcher.md) (#475).
 
 **De bron.** De pakketversie is het veld `version` van `.lighthouse/manifest.toml` zoals dat op de default
 branch van origin staat (`git fetch` en `git show`), niet de werkboom van de repo: na de merge van de

@@ -63,6 +63,18 @@ func fixPRPrompt(command string, issue int, language, cause string, earlier []ea
 	return b.String()
 }
 
+// dependabotBoundary is the boundary line of a fix-pr prompt on a dependabot-repair issue
+// (spec §5.4): repair only what the bump broke; for more, push nothing, comment on the issue and
+// the PR and end with a 🤖 Question. language nl gets Dutch, anything else English.
+func dependabotBoundary(language string) string {
+	if language == "nl" {
+		return "Grens: repareer alleen wat de Dependabot-bump brak (lees de body van het issue). Vraagt het meer, " +
+			"push dan niets, zet je bevindingen als comment op het issue en op de PR, en eindig met een 🤖 Vraag."
+	}
+	return "Boundary: repair only what the Dependabot bump broke (read the issue body). When it takes more, " +
+		"push nothing, put your findings as a comment on the issue and on the PR, and end with a 🤖 Question."
+}
+
 // earlierFixPRRuns lists the fix-pr runs of issue on pr in history, in id order and with the
 // filter of fixPRRuns, at most maxFixPRRuns. An open run is the one that closes as a handoff in
 // this tick and starts the next, so it shows as a handoff. A run whose outcome has no heading is

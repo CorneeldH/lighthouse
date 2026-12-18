@@ -144,3 +144,19 @@ func TestScheduleJobMeasureRecovery(t *testing.T) {
 		t.Errorf("schedule = %+v", s)
 	}
 }
+
+func TestSchedulesAcceptDependabotRepair(t *testing.T) {
+	// Fails if dependabot-repair is missing from scheduleJobs: its schedule would not load.
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"dependabot-repair\"\njob = \"dependabot-repair\"\ncron = \"0 6 * * 2\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Schedules[0].Job != "dependabot-repair" {
+		t.Errorf("job = %q", r.Schedules[0].Job)
+	}
+	// A misspelled job is still refused.
+	_, err = Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"dependabot-repair\"\njob = \"dependabot-repiar\"\ncron = \"0 6 * * 2\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "is not one of") {
+		t.Errorf("err = %v, want \"is not one of\"", err)
+	}
+}

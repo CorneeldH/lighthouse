@@ -66,8 +66,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   - The result is in `/api/health` (`ui_commit`, `ui_status`), `lighthouse version` (`ui: <commit>
     (<status>)`, only with a `webCommit`), a serve-log warning and the banner `StaleUiBanner`
     (`web/src/components/Header.tsx`), all only on `stale`. Repair: [Build from a clone](../install.md#build-from-a-clone).
-  - `/ui-build.json` is served like any site file and exposes the checkout path to whoever can reach
-    the server. Accepted: the tailnet is the boundary.
+  - `/ui-build.json` exposes the checkout path to whoever can reach the server. Accepted: the tailnet is the boundary.
 - **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
   the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
   seconds, closes the database and exits 0, also when the deadline cut connections short.
@@ -86,37 +85,37 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`.
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
-  (`milestone_ranks.go`), refused when the ranks moved in between.
-- **Writing, second path.** `POST /api/scheduled/seen` (`scheduled.go`) writes to `lighthouse.db`,
-  not to the forge: it marks the failed runs of a scheduled job as seen (`runs.MarkSeen`).
-  `GET /api/scheduled/failures` reads the unseen ones over the same repositories as `/api/runs`.
-- **Writing, third path.** `POST /api/brake/seen` writes to `lighthouse.db` too: it marks a brake
-  fault (a brake closed by a missing measurement, `internal/brakefaults`) as seen.
-  `GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup.
-- **Design system.** The look of the SPA has one source of values and one rulebook. The tokens
-  live in [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles
-  `act`, `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral container pair, which aliases surface tokens;
-  there is no other palette); the rules UI-01 to UI-22 are in [`web/DESIGN.md`](../../web/DESIGN.md),
-  with one pattern per task under [`web/design/patterns/`](../../web/design/patterns/). The skill
-  `ui-standard` loads before work under `web/src` and points to both. A component picks a state
-  colour through a role: [`roleClass`](../../web/src/components/role.ts) is the one place that maps
-  a `Role` to Tailwind classes, written out in full so Tailwind generates them. Enforcement:
-  vitest on the tokens (contrast pairs, no literals, light and dark) and on DESIGN.md itself; the
-  local ESLint plugin rule `ui/no-loose-style` at severity error (UI-01, UI-08 and UI-09 share
-  it, no baseline of known violations is left); and the Playwright checks in
-  [`web/e2e/design.e2e.ts`](../../web/e2e/design.e2e.ts) that measure the rendered page per tab,
-  theme and viewport (axe contrast, font, target size, clipped text) at 1280, 1366, 1440 and
-  1920 px, and must pass without exceptions. All tabs share one content width `W`
-  (`max-w-[1280px]` on `<main>`); [`web/e2e/width.e2e.ts`](../../web/e2e/width.e2e.ts) checks that
-  header and main are equally wide on every tab at 1280, 1440 and 1920 px and that Status does not
-  scroll sideways. Playwright runs chromium with `--hide-scrollbars`, so a shift caused by a classic
-  scrollbar is not seen. UI work is shown in screenshots of both themes, `docs/images/ui-*-light.png` and
-  `-dark.png`, made with `web/e2e/screenshot.mjs --theme` (`--width` sets the viewport width; they are shot at 1440).
-  Those screenshots come from the e2e seed, which holds a run in every state (working, waiting,
-  done, not measured, the progress runs 37 to 39, a scheduled run and a parked run) and, in the
-  Priorities fixtures, issues 21 to 29 and 31 so that every issue state and label state is shown
-  (31 shares its number with the open seeded run, so it is `active` and carries telemetry). No
-  state of a run or an issue is unreachable in that seed.
+  (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,
+  not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled
+  job as seen (`runs.MarkSeen`; `GET /api/scheduled/failures` reads the unseen ones over the same
+  repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (a brake closed by a
+  missing measurement, `internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past
+  `dispatch.fault_alert_after`, read once at startup).
+- **Design system.** One source of values, one rulebook. The tokens live in
+  [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
+  `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral
+  container pair, which aliases surface tokens; no other palette); the rules UI-01 to UI-30 are in
+  [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
+  [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work
+  under `web/src`. A component picks a state colour through a role:
+  [`roleClass`](../../web/src/components/role.ts) is the one place that maps a `Role` to Tailwind classes.
+  Enforcement: vitest on the tokens and on DESIGN.md; the ESLint rule `ui/no-loose-style` at severity
+  error (UI-01, UI-08, UI-09); and the Playwright checks in
+  [`web/e2e/design.e2e.ts`](../../web/e2e/design.e2e.ts) (axe contrast, font, target size, clipped
+  text per tab, theme and viewport at 1280, 1366, 1440 and 1920 px, no exceptions) and
+  [`web/e2e/width.e2e.ts`](../../web/e2e/width.e2e.ts) (all tabs share one content width, `max-w-[1280px]`
+  on `<main>`; Status does not scroll sideways). The accessibility gate (WCAG 2.2 AA, UI-23 to UI-30) rides on the same checks:
+  `eslint-plugin-jsx-a11y` in the lint run (UI-24); in `design.e2e.ts` axe with the five WCAG tags, a
+  keyboard round, a 320 px reflow check and a text-spacing CSS check per tab and theme (axe and the
+  keyboard round also at 320 px), proven by a fault-injection self-test; and a vitest check that the
+  live regions announce
+  ([`web/src/components/liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27).
+  1.3.1 beyond what axe sees, 2.5.7 and 3.2.6 stay review-only (UI-30). Playwright runs chromium with `--hide-scrollbars`,
+  so a shift from a classic scrollbar is not seen. UI work is shown in screenshots of both themes,
+  `docs/images/ui-*-light.png` and `-dark.png`, made with `web/e2e/screenshot.mjs --theme` at 1440
+  (`--width` sets the viewport). They come from the e2e seed, which holds a run in every state and, in
+  the Priorities fixtures, issues 21 to 29 and 31 (31 shares its number with the open seeded run, so it
+  is `active` and carries telemetry): no state of a run or an issue is unreachable.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the
   forge.
 
@@ -271,33 +270,18 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 
 - A second database or Postgres next to SQLite (direction doc, N1).
 - Authentication: the tailnet is the access boundary, never `tailscale funnel` (N2).
-- Serve reading the questions and returned issues from `tick_state`, written by the tick: the tick
-  reads comments only when its precheck says due, so it would need a full build per tick, a
-  migration and its own freshness mark, and serve without a tick would show nothing (N3).
-- A combined endpoint with a TTL cache that refreshes on a request: the first reload after the
-  TTL takes a live build again (N4).
+- Serve reading the questions and returned issues from `tick_state`, written by the tick: the tick reads comments only when its precheck says due, so it would need a full build per tick, a migration and its own freshness mark, and serve without a tick would show nothing (N3).
+- A combined endpoint with a TTL cache that refreshes on a request: the first reload after the TTL takes a live build again (N4).
 - Pausing the refresher while nobody looks: the first reload after that costs a live build again (N5).
-- The CLI as a subprocess of `serve`, or `serve` as the base the CLI calls: a process per request
-  that shares no cache, and a CLI that needs a running server (N6).
-- A built frontend in git, or a `go build` that needs Node: hashed bundles in every diff and a
-  second drift check, and a fresh worktree must build without `npm` (N7).
-- The rank of a milestone in SQLite or in `lighthouse.toml`: the first exists on one machine and
-  the dispatcher on another does not see it, the second turns a click into a commit and a PR (N8).
-- Rebuilding after a rank write: a build reads every repo, on GitLab one call per open issue, so a
-  click waits seconds, and a failed build would turn the whole tab into an error (N9).
-- A status model that the page alone splits into more statuses than Go and the CLI know: board, CLI
-  and bar must say the same, so there is one rule and one case file (N10).
-- Your own layout or React Flow for the dependency graph: the first leaves crossings to us, the
-  second is heavy with its own look; `@dagrejs/dagre` only orders the columns and our SVG draws (N11).
-- Raw rows to the browser with the telemetry aggregation in React: the core logic would be in
-  TypeScript, hard to test against schema edge cases, and the payload grows with every trajectory;
-  Go aggregates on a fixture database and the page only draws and filters (N12).
-- The telemetry UI on `store.OpenReadOnly` (`immutable=1`) or on `store.Open`: the first shows old
-  data until a restart while `collect` keeps writing, the second migrates and takes the server lock
-  (N13).
-- One generic `Activity(since, until)` stream or a direct `gh` call for the report: the meaning
-  would sit in a per-forge event mapping that differs strongly, and `gh` is not forge-neutral; typed
-  period queries on `Forge` stay testable with a fake (N14).
+- The CLI as a subprocess of `serve`, or `serve` as the base the CLI calls: a process per request that shares no cache, and a CLI that needs a running server (N6).
+- A built frontend in git, or a `go build` that needs Node: hashed bundles in every diff and a second drift check, and a fresh worktree must build without `npm` (N7).
+- The rank of a milestone in SQLite or in `lighthouse.toml`: the first exists on one machine and the dispatcher on another does not see it, the second turns a click into a commit and a PR (N8).
+- Rebuilding after a rank write: a build reads every repo, on GitLab one call per open issue, so a click waits seconds, and a failed build would turn the whole tab into an error (N9).
+- A status model that the page alone splits into more statuses than Go and the CLI know: board, CLI and bar must say the same, so there is one rule and one case file (N10).
+- Your own layout or React Flow for the dependency graph: the first leaves crossings to us, the second is heavy with its own look; `@dagrejs/dagre` only orders the columns and our SVG draws (N11).
+- Raw rows to the browser with the telemetry aggregation in React: the core logic would be in TypeScript, hard to test against schema edge cases, and the payload grows with every trajectory; Go aggregates on a fixture database and the page only draws and filters (N12).
+- The telemetry UI on `store.OpenReadOnly` (`immutable=1`) or on `store.Open`: the first shows old data until a restart while `collect` keeps writing, the second migrates and takes the server lock (N13).
+- One generic `Activity(since, until)` stream or a direct `gh` call for the report: the meaning would sit in a per-forge event mapping that differs strongly, and `gh` is not forge-neutral; typed period queries on `Forge` stay testable with a fake (N14).
 
 ## Known pitfalls
 
