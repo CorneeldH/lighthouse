@@ -305,6 +305,14 @@
  },
  {
   "args": [
+   "paths.glossary"
+  ],
+  "rc": 1,
+  "stdout": "",
+  "stderr": "config: paths.glossary is not set\n"
+ },
+ {
+  "args": [
    "paths.architecture"
   ],
   "rc": 1,

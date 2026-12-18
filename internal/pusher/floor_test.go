@@ -593,6 +593,16 @@ func TestCovers(t *testing.T) {
 	}
 }
 
+// The push floor takes a Dependabot head branch: its name is a plain branch name, so no
+// branch rule of the pusher refuses a push of dependabot/*.
+func TestBranchNameAcceptsDependabotBranch(t *testing.T) {
+	for _, b := range []string{"dependabot/go_modules/x-1.2", "dependabot/npm_and_yarn/web/vite-5.4.1", "dependabot/github_actions/actions/checkout-4"} {
+		if !branchName(b) {
+			t.Errorf("branchName(%q) = false, want true", b)
+		}
+	}
+}
+
 func TestRemoteURL(t *testing.T) {
 	cases := []struct {
 		repo    repoconfig.Repo

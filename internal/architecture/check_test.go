@@ -320,3 +320,20 @@ func TestCheckSorted(t *testing.T) {
 		[2]string{"a/a.go:1", "no package comment"},
 		[2]string{"docs/architecture/README.md:1", "z"})
 }
+
+func TestCheckFileUnderRetiredPlanningDir(t *testing.T) {
+	root := cleanRoot(t, checkFiles())
+	edit(t, root, "docs/developer/planning/plans/2020-01-01-x.md", "old plan\n")
+	edit(t, root, "docs/developer/planning/specs/2020-01-01-x.md", "old spec\n")
+	wantFindings(t, checkFindings(t, root),
+		[2]string{"docs/developer/planning/plans/2020-01-01-x.md:1", "docs/developer/planning/"},
+		[2]string{"docs/developer/planning/specs/2020-01-01-x.md:1", "docs/developer/planning/"})
+}
+
+func TestCheckPlanningDirLookalikeIsFine(t *testing.T) {
+	root := cleanRoot(t, checkFiles())
+	edit(t, root, "docs/developer/planning-notes.md", "not under the directory\n")
+	if got := checkFindings(t, root); len(got) != 0 {
+		t.Fatalf("want none, got:\n%s", strings.Join(got, "\n"))
+	}
+}

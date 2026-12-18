@@ -39,6 +39,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | Skill `architecture-scan` | off | on | on | Proposes deepening candidates; the scheduled job of the same name runs it. | Shallow modules that nobody proposes to deepen. |
 | Skill `security-sweep` | off | on | on | Audits the standing state of the repo and the lighthouse host; started by hand. | A standing weakness in the repo or the host that nobody looks for. |
 | Skills `review-spec`, `review-plan` | off | off | on | They ask Codex for a review by a second model family. | A spec or plan that only the model that wrote it has checked. |
+| `glossary` | off | on | on | The glossary template comes after the way of working; init seeds it at `[paths] glossary` only when the component is on. An existing file is never overwritten. | A project whose agents have no glossary of the domain terms to read. |
 | Flag `labels` | off | on | on | Labels belong to the issue management of `standard`. | Issues without the labels that issue management relies on. |
 
 The expo pack has one component, the skill `refresh-expo-lockfiles`, and it is on at every level; it prevents a stale Expo lockfile.

@@ -94,3 +94,36 @@ func TestEmpty(t *testing.T) {
 		}
 	}
 }
+
+const seededPath = "notes/glossary.md"
+
+func TestSeedsRoundTrip(t *testing.T) {
+	c := Created{Seeds: map[string]string{seededPath: "abc", "notes/other.md": "def"}}
+	root := t.TempDir()
+	p := filepath.Join(root, ".lighthouse", "created.toml")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, Encode(c), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Read(root)
+	if err != nil || !reflect.DeepEqual(got, c) {
+		t.Errorf("round trip = %+v, %v", got, err)
+	}
+	if c.Empty() || !(Created{}).Empty() {
+		t.Error("Empty ignores Seeds")
+	}
+}
+
+func TestMergeSeedsReplacesHash(t *testing.T) {
+	c := Created{Seeds: map[string]string{seededPath: "old", "keep.md": "k"}}
+	got := c.Merge(Created{Seeds: map[string]string{seededPath: "new"}})
+	want := map[string]string{seededPath: "new", "keep.md": "k"}
+	if !reflect.DeepEqual(got.Seeds, want) {
+		t.Errorf("seeds = %v, want %v", got.Seeds, want)
+	}
+	if c.Seeds[seededPath] != "old" {
+		t.Error("receiver mutated")
+	}
+}
