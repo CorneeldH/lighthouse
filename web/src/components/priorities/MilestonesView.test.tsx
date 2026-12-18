@@ -127,7 +127,7 @@ describe('MilestonesView', () => {
     expect(hands.getAttribute('data-state')).toBe('needs_action')
     expect(hands.className).toContain('stripe')
     expect(mind.getAttribute('data-state')).toBe('needs_session')
-    expect(mind.style.outline).toBe('1.5px dashed var(--foreground)')
+    expect(mind.className).toContain('outline-dashed')
     expect(blocks(`${A}#m1`).every((x) => !x.hasAttribute('data-needs-human'))).toBe(true)
   })
 

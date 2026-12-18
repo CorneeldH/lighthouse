@@ -164,6 +164,16 @@
       "force": false
     },
     {
+      "id": "glossary",
+      "place": "docs/glossary.md",
+      "label": "glossary.md",
+      "dir": "root",
+      "kind": "config",
+      "act": "adds",
+      "upgrade": "left alone once it exists",
+      "force": false
+    },
+    {
       "id": "gitleaks",
       "place": ".gitleaks.toml",
       "label": ".gitleaks.toml",

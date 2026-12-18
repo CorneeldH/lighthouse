@@ -44,7 +44,7 @@ export function useHashTab(): [TabId, (t: TabId) => void] {
 
 export function Tabs({ active, onChange }: { active: TabId; onChange: (t: TabId) => void }): JSX.Element {
   return (
-    <div role="tablist" aria-label="Views" className="flex gap-1">
+    <div role="tablist" aria-label="Views" className="flex flex-wrap gap-1">
       {TABS.map((t) => {
         const on = t.id === active
         return (

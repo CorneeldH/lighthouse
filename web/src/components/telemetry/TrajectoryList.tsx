@@ -50,9 +50,9 @@ export function TrajectoryList({ filter }: { filter: TelemetryFilter }): JSX.Ele
 
   return (
     <div className="space-y-2">
-      <label className="flex items-center gap-2 text-sm">
+      <label htmlFor="trajectory-component" className="flex items-center gap-2 text-sm">
         Component
-        <select aria-label="Component" value={component} onChange={(e) => setComponent(e.target.value)} className="min-h-6 rounded border bg-background px-2 py-1 pointer-coarse:min-h-11">
+        <select id="trajectory-component" value={component} onChange={(e) => setComponent(e.target.value)} className="min-h-6 rounded border bg-background px-2 py-1 pointer-coarse:min-h-11">
           <option value="">All</option>
           {known.map((c) => (
             <option key={c} value={c}>
@@ -65,36 +65,40 @@ export function TrajectoryList({ filter }: { filter: TelemetryFilter }): JSX.Ele
       {(q.isPending || q.isPlaceholderData) && <p>Loading…</p>}
       {q.data && list.length === 0 && <EmptyState what="No trajectories" next="Trajectories appear here once a run has been recorded; clear the filters if you set any." />}
       {list.length > 0 && (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left">
-              {COLUMNS.map((k) => (
-                <th key={k} scope="col" aria-sort={sort?.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
-                  <button type="button" onClick={() => clickSort(k)} className="inline-flex min-h-6 min-w-6 items-center font-semibold capitalize pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-                    {k}
-                  </button>
-                </th>
-              ))}
-              <th scope="col">Components</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map((r) => (
-              <tr key={r.id}>
-                <td>
-                  <a href={`#telemetry/trajectory/${r.id}`} className="underline">
-                    {r.repo}
-                  </a>
-                </td>
-                <td>{r.issue}</td>
-                <td>{r.size === '' ? 'not measured' : r.size}</td>
-                <td>{r.cost === null ? 'not measured' : `${money(r.cost)} (${r.cost_kind})`}</td>
-                <td>{recoveryLabel(r.recovery)}</td>
-                <td>{(r.components ?? []).join(', ')}</td>
+        // A data table scrolls inside its own box at a narrow width (WCAG 1.4.10), not the page. The
+        // keyboard scrolls it through the sort buttons and row links inside, so the box takes no tab stop.
+        <div role="region" aria-label="Trajectories table" className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left">
+                {COLUMNS.map((k) => (
+                  <th key={k} scope="col" aria-sort={sort?.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                    <button type="button" onClick={() => clickSort(k)} className="inline-flex min-h-6 min-w-6 items-center font-semibold capitalize pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+                      {k}
+                    </button>
+                  </th>
+                ))}
+                <th scope="col">Components</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {sorted.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <a href={`#telemetry/trajectory/${r.id}`} className="underline">
+                      {r.repo}
+                    </a>
+                  </td>
+                  <td>{r.issue}</td>
+                  <td>{r.size === '' ? 'not measured' : r.size}</td>
+                  <td>{r.cost === null ? 'not measured' : `${money(r.cost)} (${r.cost_kind})`}</td>
+                  <td>{recoveryLabel(r.recovery)}</td>
+                  <td>{(r.components ?? []).join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )

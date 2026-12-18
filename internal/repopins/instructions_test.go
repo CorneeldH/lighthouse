@@ -86,15 +86,15 @@ func TestCoreBlockSaysHowToReadAHeading(t *testing.T) {
 // when `lighthouse config` fails with `unknown command`, so an old binary reads as an unset key.
 func TestCoreBlockSaysAnOldBinaryIsNoUnsetKey(t *testing.T) {
 	requireTokens(t, oneLine(coreBlock(t)),
-		"`lighthouse config` exits 1 with `unknown command` on stderr: the binary is too old. "+
-			`Stop and say so; that is not "not set".`)
+		"`lighthouse config` exits 1 with `unknown command`: binary too old. "+
+			`Stop and say so; not "not set".`)
 }
 
 // A production change that fails this test: the core block drops the rule that an agent
 // finishes what it is authorised to do instead of offering it.
 func TestCoreBlockSaysFinishWhatIsAuthorised(t *testing.T) {
 	requireTokens(t, oneLine(coreBlock(t)),
-		"Finish what you are already authorised to do; an offer to do it is not done.")
+		"Finish what you are authorised to do; an offer is not done.")
 }
 
 // A production change that fails this test: a rule of the core block is copied into the
