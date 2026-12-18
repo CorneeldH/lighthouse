@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +27,8 @@ type Created struct {
 	Gitignore        []string `toml:"gitignore"`
 	SettingsKeys     []string `toml:"settings_keys"`
 	SettingsLanguage string   `toml:"settings_language"`
+	// Seeds maps a seeded file (written once, the project's afterwards) to the sha256 of what init wrote.
+	Seeds map[string]string `toml:"seeds"`
 }
 
 // Read loads the file under root. A missing file is found=false with a nil error;
@@ -70,7 +73,21 @@ func Encode(c Created) []byte {
 	if c.SettingsLanguage != "" {
 		fmt.Fprintf(&b, "settings_language = %s\n", quote(c.SettingsLanguage))
 	}
+	b.WriteString(encodeSeeds(c.Seeds))
 	return []byte(b.String())
+}
+
+// encodeSeeds renders the [seeds] table, paths in sorted order; "" without seeds.
+func encodeSeeds(seeds map[string]string) string {
+	if len(seeds) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n[seeds]\n")
+	for _, k := range slices.Sorted(maps.Keys(seeds)) {
+		fmt.Fprintf(&b, "%s = %s\n", quote(k), quote(seeds[k]))
+	}
+	return b.String()
 }
 
 // quote renders s as a TOML basic string.
@@ -83,7 +100,8 @@ func quote(s string) string {
 }
 
 // Merge returns c grown with add: no duplicates, nothing removed. A non-empty
-// SettingsLanguage in add replaces c's.
+// SettingsLanguage in add replaces c's. Seeds is the exception to "nothing removed": a path in
+// add.Seeds replaces c's hash (init seeded it again); a path only in c stays.
 func (c Created) Merge(add Created) Created {
 	out := Created{
 		Files:            union(c.Files, add.Files),
@@ -91,6 +109,7 @@ func (c Created) Merge(add Created) Created {
 		Gitignore:        union(c.Gitignore, add.Gitignore),
 		SettingsKeys:     union(c.SettingsKeys, add.SettingsKeys),
 		SettingsLanguage: c.SettingsLanguage,
+		Seeds:            mergeSeeds(c.Seeds, add.Seeds),
 	}
 	if add.SettingsLanguage != "" {
 		out.SettingsLanguage = add.SettingsLanguage
@@ -101,7 +120,7 @@ func (c Created) Merge(add Created) Created {
 // Empty reports whether no field is filled.
 func (c Created) Empty() bool {
 	return len(c.Files) == 0 && len(c.Gitattributes) == 0 && len(c.Gitignore) == 0 &&
-		len(c.SettingsKeys) == 0 && c.SettingsLanguage == ""
+		len(c.SettingsKeys) == 0 && c.SettingsLanguage == "" && len(c.Seeds) == 0
 }
 
 func union(a, b []string) []string {
@@ -114,5 +133,17 @@ func union(a, b []string) []string {
 			out = append(out, s)
 		}
 	}
+	return out
+}
+
+func mergeSeeds(a, b map[string]string) map[string]string {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	out := maps.Clone(a)
+	if out == nil {
+		out = map[string]string{}
+	}
+	maps.Copy(out, b)
 	return out
 }

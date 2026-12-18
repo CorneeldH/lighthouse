@@ -107,7 +107,7 @@ export function Toolbar({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-4">
-        <div role="group" aria-label="View" className="inline-flex gap-1">
+        <div role="group" aria-label="View" className="flex flex-wrap gap-1">
           {VIEWS.map((v) => {
             const on = v.id === view
             return (
@@ -124,7 +124,7 @@ export function Toolbar({
           })}
         </div>
         {view === 'milestones' && (
-          <div role="group" aria-label="Order" className="inline-flex gap-1">
+          <div role="group" aria-label="Order" className="flex flex-wrap gap-1">
             {ORDERS.map((o) => {
               const on = o.id === msOrder
               return (
@@ -144,7 +144,7 @@ export function Toolbar({
           </div>
         )}
         {view === 'deps' && (
-          <div role="group" aria-label="Sort" className="inline-flex gap-1">
+          <div role="group" aria-label="Sort" className="flex flex-wrap gap-1">
             {SORTS.map((o) => {
               const on = o.id === depsOrder
               return (

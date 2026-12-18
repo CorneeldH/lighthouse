@@ -130,6 +130,7 @@ type Pack struct {
 	Guards             []Guard
 	Config             []projectconfig.Table
 	LabelsTemplate     []byte
+	GlossaryTemplate   []byte
 	DirectionTemplates map[string][]byte
 	Levels             levels.File   // zero (nil Levels) without levels.toml
 	VulnScan           *VulnScanDecl // nil without vuln-scan.toml
@@ -448,11 +449,15 @@ func (l *loader) target(top, rest, rel string, data []byte) (string, error) {
 	return "", fmt.Errorf("package %s: unknown file %s", l.name, rel)
 }
 
-// templateTarget collects labels.md and a direction template, and gives the install path
+// templateTarget collects labels.md, glossary.md and a direction template, and gives the install path
 // of the pull request template.
 func (l *loader) templateTarget(rest, rel string, data []byte) (string, error) {
 	if rest == "labels.md" {
 		l.p.LabelsTemplate = data
+		return "", nil
+	}
+	if rest == "glossary.md" {
+		l.p.GlossaryTemplate = data
 		return "", nil
 	}
 	if slices.Contains(DirectionTemplateNames, rest) {
@@ -463,7 +468,7 @@ func (l *loader) templateTarget(rest, rel string, data []byte) (string, error) {
 		return "", nil
 	}
 	if rest != "pull_request_template.md" {
-		return "", fmt.Errorf("package %s: templates/ holds only pull_request_template.md, labels.md, %s, not %s", l.name, strings.Join(DirectionTemplateNames, ", "), rel)
+		return "", fmt.Errorf("package %s: templates/ holds only pull_request_template.md, labels.md, glossary.md, %s, not %s", l.name, strings.Join(DirectionTemplateNames, ", "), rel)
 	}
 	return PRTemplatePath, nil
 }

@@ -888,3 +888,15 @@ func TestDefaultLabelsNeedsSession(t *testing.T) {
 		t.Errorf("DefaultLabels = %+v, want needs-session and needs-action", l)
 	}
 }
+
+// Fails when Load stops filling Paths.Glossary from [paths] glossary.
+func TestPathsGlossaryRead(t *testing.T) {
+	const want = "docs/woordenlijst.md"
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[paths]\nglossary = \""+want+"\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Paths.Glossary != want {
+		t.Errorf("Paths.Glossary = %q, want %q", r.Paths.Glossary, want)
+	}
+}

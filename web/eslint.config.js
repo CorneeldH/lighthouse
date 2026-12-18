@@ -1,4 +1,5 @@
 import js from '@eslint/js'
+import jsxA11y from 'eslint-plugin-jsx-a11y'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
@@ -52,5 +53,22 @@ export default defineConfig([
     ignores: ['**/*.test.{ts,tsx}'],
     plugins: { ui: uiDesign },
     rules: { 'ui/no-loose-style': UI_SEVERITY },
+  },
+  {
+    // UI-24: every jsx-a11y rule of the recommended set blocks, tests excepted.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    plugins: { 'jsx-a11y': jsxA11y },
+    rules: {
+      ...Object.fromEntries(
+        Object.entries(jsxA11y.flatConfigs.recommended.rules).map(([name, setting]) => [
+          name,
+          Array.isArray(setting) ? ['error', ...setting.slice(1)] : 'error',
+        ]),
+      ),
+      // A named scroll region (role=region) takes tabIndex 0 so the keyboard can scroll it
+      // (WCAG 2.1.1, axe scrollable-region-focusable); the rest of the recommended setting stays.
+      'jsx-a11y/no-noninteractive-tabindex': ['error', { tags: [], roles: ['tabpanel', 'region'], allowExpressionValues: true }],
+    },
   },
 ])

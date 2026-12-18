@@ -101,3 +101,19 @@ describe('classify', () => {
     expect(classify('bg-')).toEqual([])
   })
 })
+
+describe('jsx-a11y', () => {
+  it('a11y: flags a div with onClick and an img without alt [UI-24]', async () => {
+    const [result] = await eslint.lintText('const a = <div onClick={f} />\nconst b = <img src="x" />', {
+      filePath: 'src/x.tsx',
+    })
+    const errors = result.messages.filter((m) => m.severity === 2).map((m) => m.ruleId)
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        'jsx-a11y/click-events-have-key-events',
+        'jsx-a11y/no-static-element-interactions',
+        'jsx-a11y/alt-text',
+      ]),
+    )
+  })
+})

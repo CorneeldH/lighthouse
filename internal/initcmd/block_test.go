@@ -208,3 +208,27 @@ func TestBlockOnLightKeepsNoVerifyRule(t *testing.T) {
 		t.Errorf("the --no-verify rule is gone from the core block at light:\n%s", got)
 	}
 }
+
+// Red if the glossary pointer of pack/core's block survives at light (where the glossary
+// component is off) or is missing at standard.
+func TestBlockGlossaryLineDropsAtLight(t *testing.T) {
+	all, err := loadAll(pack.Files, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const corePkg = "core"
+	core := all[corePkg]
+	files := fileList(levelFiles([]packs.Pack{core}))
+	body := blockContent(t, core)
+	const line = "`lighthouse config paths.glossary`"
+	for level, want := range map[string]bool{"light": false, "standard": true} {
+		r, err := levels.Resolve(files, level, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := string(filterBlock(blockUnit(corePkg, string(body)), r).Content)
+		if has := strings.Contains(got, line); has != want {
+			t.Errorf("%s: glossary line present = %v, want %v", level, has, want)
+		}
+	}
+}

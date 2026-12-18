@@ -45,6 +45,7 @@ function RunsBlock({
       title={title}
       icon={icon}
       count={runs?.length}
+      announceCount
       error={error}
       errorText={primary ? runsErrorText : shortErrorText}
       loading={isPending && !error}
@@ -104,6 +105,7 @@ function DeferredBlock({
       title={title}
       icon={icon}
       count={items?.length}
+      announceCount
       error={error}
       errorText={shortErrorText}
       loading={isPending && !error}

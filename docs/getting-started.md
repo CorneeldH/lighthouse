@@ -322,7 +322,7 @@ command = "<your test command>"
 | `forge.host` | The hostname of a self-hosted GitLab. `lighthouse init --forge-host <host>` writes it. |
 | `forge.default_branch` | The branch nothing lands on directly; default `main`. |
 | `test_gate.command` | What `commit-test-gate` runs before every commit. An empty `command = ""` turns the gate off. The `python` package sets `uv run pytest -q`. |
-| `paths.specs`, `paths.plans` | Where specs and plans go; default `docs/developer/planning/specs` and `docs/developer/planning/plans`. |
+| `paths.specs`, `paths.plans` | Where specs and plans go. `lighthouse init` sets them to `.lighthouse/work/specs` and `.lighthouse/work/plans` (git-ignored work files); without the keys the built-in defaults `docs/developer/planning/specs` and `docs/developer/planning/plans` apply (a repo that never upgraded). |
 | `worktree.root` | The folder the worktrees live in; default `.claude/worktrees`. Relative, it is read from the main checkout; absolute (a leading `/`, a drive such as `C:/`), it may lie outside the repository, also in a path with spaces. See [Where the worktrees live](#where-the-worktrees-live). |
 | `forge.board` | Optional: a GitHub Project board the skills move issues on. |
 

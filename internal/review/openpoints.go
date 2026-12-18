@@ -350,20 +350,13 @@ func configString(key string) (string, error) {
 	return fmt.Sprint(v), nil
 }
 
-// configDirs are the directories of a paths.* key: the configured one first, then the default
-// (the old directory of a repo that has since moved to work files), each without slashes at
-// the ends and listed once.
+// configDirs are the directories of a paths.* key: the configured one, without slashes at the ends.
 func configDirs(key string) ([]string, error) {
 	configured, err := configString(key)
 	if err != nil {
 		return nil, err
 	}
 	dirs := []string{strings.Trim(configured, "/")}
-	if d, ok := config.Default(key); ok {
-		if old := strings.Trim(fmt.Sprint(d), "/"); old != dirs[0] {
-			dirs = append(dirs, old)
-		}
-	}
 	return dirs, nil
 }
 

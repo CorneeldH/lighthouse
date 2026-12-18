@@ -25,6 +25,14 @@
  },
  {
   "args": [
+   "paths.glossary"
+  ],
+  "rc": 0,
+  "stdout": "g\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "paths.plans"
   ],
   "rc": 0,

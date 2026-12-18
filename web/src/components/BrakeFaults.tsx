@@ -43,7 +43,7 @@ function FaultRow({
   const markable = recovered || f.stale
   const name = f.node_name === '' ? f.brake : `${f.brake} on ${f.node_name}`
   return (
-    <li className={`space-y-1 ${recovered ? 'text-muted-foreground' : 'text-destructive font-medium'}`}>
+    <li className={`space-y-1 break-words ${recovered ? 'text-muted-foreground' : 'text-destructive font-medium'}`}>
       <p>
         {!recovered && (
           <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium ${roleClass('error')}`}>Brake closed</span>

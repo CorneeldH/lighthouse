@@ -36,6 +36,7 @@ needs_action = "3-needs-action"
 area_prefix = "2-area:"
 
 [paths]
+glossary = "docs/woordenlijst.md"
 labels = "docs/developer/labels.md"
 tenets = "docs/developer/uitgangspunten.md"
 areas = "docs/developer/areas"

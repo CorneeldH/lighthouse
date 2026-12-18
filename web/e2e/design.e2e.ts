@@ -1,16 +1,20 @@
 // The rules of web/DESIGN.md a rendered page measures, per tab, theme and viewport:
-// UI-05 (axe color-contrast), UI-10 (rendered font), UI-13 (target size, mouse and touch) and
-// UI-20 (clipped or overflowing text).
+// UI-05 (axe color-contrast), UI-10 (rendered font), UI-13 (target size, mouse and touch),
+// UI-20 (clipped or overflowing text), UI-23 (axe WCAG 2.2 AA), UI-25 and UI-26 (keyboard round),
+// UI-28 (reflow at 320 px) and UI-29 (text spacing).
 import type { Page } from '@playwright/test'
 import {
+  axeFindings,
   clickTargets,
   contrastFindings,
   detectOverflow,
   expectClean,
   type Finding,
+  keyboardFindings,
   renderedFont,
   setTheme,
   type Theme,
+  withTextSpacing,
 } from './design-checks.ts'
 import type { Scenario } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
@@ -23,6 +27,8 @@ const VIEWPORTS = [
   { width: 1920, height: 1080 },
 ]
 const THEMES: Theme[] = ['light', 'dark']
+// UI-28: reflow at 320 CSS px; not in VIEWPORTS, which are the UI-20 sizes.
+const REFLOW_VIEWPORT = { width: 320, height: 800 }
 
 // The touch project runs the coarse-pointer target sizes.
 const isTouch = (testInfo: { project: { name: string } }) => testInfo.project.name === 'touch'
@@ -37,11 +43,18 @@ const SEEDED: Scenario = {
   ],
 }
 
+// Sets the viewport and waits two frames: a component that measures its width (ResizeObserver)
+// re-renders after the resize, and the checks measure the settled layout, not the frame between.
+async function resize(page: Page, viewport: { width: number; height: number }): Promise<void> {
+  await page.setViewportSize(viewport)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+}
+
 // The findings of one rule set at every viewport; the viewport goes into the message.
 async function atViewports(page: Page, tab: TabName, check: () => Promise<Finding[]>, view?: PrioritiesView): Promise<Finding[]> {
   const all: Finding[] = []
   for (const viewport of VIEWPORTS) {
-    await page.setViewportSize(viewport)
+    await resize(page, viewport)
     await expectRegions(page, tab, 10_000, view)
     const found = await check()
     all.push(...found.map((f) => ({ ...f, message: `${f.message} at ${viewport.width}×${viewport.height}` })))
@@ -60,6 +73,8 @@ const SCENARIOS: Array<{ tab: TabName; view?: PrioritiesView }> = [
 for (const { tab, view } of SCENARIOS) {
   for (const theme of THEMES) {
     test(`design: ${tab}${view ? ` ${view}` : ''} in ${theme}`, async ({ page, github, lighthouse }, testInfo) => {
+      // axe, the Tab round, 320 px and text spacing at every viewport take longer than the default.
+      test.setTimeout(120_000)
       const coarse = isTouch(testInfo)
       github.set(SEEDED)
       const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
@@ -78,6 +93,16 @@ for (const { tab, view } of SCENARIOS) {
       expect(await renderedFont(page), '[UI-10] the rendered font is Geist').toMatch(/^Geist/)
       expectClean(await atViewports(page, tab, () => contrastFindings(page), view), ctx, '[UI-05] text contrast')
       expectClean(await atViewports(page, tab, () => detectOverflow(page), view), ctx, '[UI-20] clipped text')
+      expectClean(await atViewports(page, tab, () => axeFindings(page), view), ctx, '[UI-23] axe')
+      expectClean(await atViewports(page, tab, () => withTextSpacing(page, () => detectOverflow(page, 'UI-29')), view), ctx, '[UI-29] text spacing')
+      await resize(page, REFLOW_VIEWPORT)
+      await expectRegions(page, tab, 10_000, view)
+      expectClean(await detectOverflow(page, 'UI-28'), ctx, '[UI-28] reflow at 320 px')
+      // At 320 px wide content scrolls in its own box, which the wide viewports never show.
+      expectClean(await axeFindings(page), ctx, '[UI-23] axe at 320 px')
+      expectClean(await keyboardFindings(page), ctx, '[UI-25/26] keyboard at 320 px')
+      // Last: the Tab round moves focus and scroll.
+      expectClean(await atViewports(page, tab, () => keyboardFindings(page), view), ctx, '[UI-25/26] keyboard')
     })
   }
 }
@@ -111,6 +136,9 @@ for (const [system, forced] of [
   })
 }
 
+// Thirty words: enough text to wrap, clamp or scroll in the injected faults.
+const WORDS = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ')
+
 // Each detector finds a fault injected into the real page: an empty detector proves nothing.
 test('design: the detectors catch injected faults', async ({ page, github, lighthouse }, testInfo) => {
   test.skip(isTouch(testInfo), 'runs once')
@@ -124,7 +152,6 @@ test('design: the detectors catch injected faults', async ({ page, github, light
     touch: await clickTargets(page, true),
   }
   const LONG = 'Injected'.padEnd(200, 'x')
-  const WORDS = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ')
   await page.evaluate(([long, words]) => {
     const host = document.createElement('section')
     host.setAttribute('aria-label', 'Injected')
@@ -165,4 +192,103 @@ test('design: the detectors catch injected faults', async ({ page, github, light
 
   await page.evaluate(() => (document.body.style.fontFamily = 'serif'))
   expect(await renderedFont(page)).toBe('not loaded: serif')
+})
+
+// Injects one fault (markup at the top of <main>, plus a style tag), runs `check`, and removes the
+// fault again; returns what `check` found that `before` did not.
+async function withFault(page: Page, fault: { html: string; css?: string }, check: () => Promise<Finding[]>, before: Finding[]): Promise<Finding[]> {
+  await page.evaluate(({ html, css }) => {
+    const host = document.createElement('section')
+    host.id = 'lh-fault'
+    host.setAttribute('aria-label', 'Injected')
+    host.innerHTML = html
+    const style = document.createElement('style')
+    style.id = 'lh-fault-style'
+    style.textContent = css ?? ''
+    document.head.append(style)
+    document.querySelector('main')!.prepend(host)
+  }, fault)
+  try {
+    const now = await check()
+    return now.filter((f) => !before.some((o) => o.selector === f.selector && o.message === f.message))
+  } finally {
+    await page.evaluate(() => ['lh-fault', 'lh-fault-style'].forEach((id) => document.getElementById(id)?.remove()))
+  }
+}
+
+// Rule, testid and message of the findings on injected elements, digits as N.
+const injected = (fs: Finding[]) =>
+  fs
+    .filter((f) => f.selector.includes('"Injected"'))
+    .map((f) => `${f.rule} ${/data-testid="([^"]+)"/.exec(f.selector)?.[1] ?? f.selector}: ${f.message.replace(/\d+/g, 'N')}`)
+    .sort()
+
+// Each accessibility detector (UI-23, UI-25, UI-26, UI-28, UI-29) finds a fault injected into the
+// real page, one fault at a time.
+test('design: the accessibility detectors catch injected faults', async ({ page, github, lighthouse }, testInfo) => {
+  test.skip(isTouch(testInfo), 'runs once')
+  test.setTimeout(120_000)
+  github.set(SEEDED)
+  await page.goto(await lighthouse.start({ token: true, cache: 'fresh', telemetry: true }))
+  await expectRegions(page, 'controller', 10_000)
+  const BUTTON = 'style="position:fixed;top:50px;left:50px;width:80px;height:40px"'
+
+  const axe = await axeFindings(page)
+  expect(
+    injected(
+      await withFault(
+        page,
+        { html: '<img data-testid="no-alt" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="40" height="40"><div data-testid="nameless" role="button" tabindex="0"></div>' },
+        () => axeFindings(page),
+        axe,
+      ),
+    ),
+  ).toEqual([
+    'UI-23 nameless: aria-command-name: Element does not have text that is visible to screen readers',
+    'UI-23 no-alt: image-alt: Element does not have an alt attribute',
+  ])
+
+  const keys = await keyboardFindings(page)
+  const keyboard = (fault: { html: string; css?: string }) => withFault(page, fault, () => keyboardFindings(page), keys)
+  // A disabled button is not in the tab order on purpose: no finding.
+  expect(injected(await keyboard({ html: '<button data-testid="untabbable" tabindex="-1">a</button><button data-testid="disabled" disabled>b</button>' }))).toEqual([
+    'UI-25 untabbable: not reachable by Tab (N.N.N)',
+  ])
+  expect(injected(await keyboard({ html: '<button data-testid="no-ring">c</button>', css: '*:focus{outline:none !important}' }))).toEqual([
+    'UI-26 no-ring: focused element has no focus indicator (outline or box-shadow change)',
+  ])
+  expect(
+    injected(await keyboard({ html: `<div style="position:fixed;top:0;left:0;width:100%;height:200px;z-index:1000;background:white"></div><button data-testid="covered" ${BUTTON}>d</button>` })),
+  ).toEqual(['UI-26 covered: focused element is covered by another element'])
+  // A permanent outline does not change on focus: no indicator.
+  expect(injected(await keyboard({ html: '<button data-testid="steady-ring">g</button>', css: '[data-testid=steady-ring]{outline:2px solid red !important;outline-offset:0 !important}' }))).toEqual([
+    'UI-26 steady-ring: focused element has no focus indicator (outline or box-shadow change)',
+  ])
+  // Tab that does not move, and Tab that cycles back to an earlier stop.
+  const TRAP = 'keyboard trap: Tab stays on or returns to this element (N.N.N)'
+  expect(injected(await keyboard({ html: `<button data-testid="trap" onkeydown="if(event.key==='Tab')event.preventDefault()">t</button>` }))).toEqual([`UI-25 trap: ${TRAP}`])
+  // The injected section is the first thing in the tab order, and a return to the first stop is the
+  // wrap that ends a round; the lead button keeps the cycle after it.
+  const cycle = `<button data-testid="lead">l</button><button data-testid="cycle-a">e</button><button data-testid="cycle-b" onkeydown="if(event.key==='Tab'){event.preventDefault();this.previousElementSibling.focus()}">f</button>`
+  expect(injected(await keyboard({ html: cycle }))).toEqual([`UI-25 cycle-a: ${TRAP}`])
+
+  await resize(page, REFLOW_VIEWPORT)
+  const reflow = await withFault(page, { html: '', css: 'main{width:2000px;max-width:none !important}' }, () => detectOverflow(page, 'UI-28'), [])
+  const sideways = reflow.find((f) => f.selector === 'html')
+  expect(sideways?.rule).toBe('UI-28')
+  expect(Number(/\((\d+) > 320\)/.exec(sideways?.message ?? '')?.[1])).toBeGreaterThanOrEqual(2000)
+  // axe at 320 px: a box that scrolls sideways without anything the keyboard can focus.
+  // axe only counts a box whose text lies partly outside its visible part.
+  const scrollBox = { html: `<div data-testid="scroll-box" style="overflow-x:auto;width:200px"><p style="width:600px">${WORDS}</p></div>` }
+  expect(injected(await withFault(page, scrollBox, () => axeFindings(page), await axeFindings(page)))).toEqual([
+    'UI-23 scroll-box: scrollable-region-focusable: Element should have focusable content',
+  ])
+
+  await resize(page, VIEWPORTS[0])
+  const spacing = await withTextSpacing(page, () => detectOverflow(page, 'UI-29'))
+  const SPACED = { html: '<div data-testid="spaced" style="width:400px;height:26px;overflow:hidden;font-size:20px;line-height:24px">spaced out</div>' }
+  expect(injected(await withFault(page, SPACED, () => detectOverflow(page, 'UI-29'), []))).toEqual([])
+  expect(injected(await withFault(page, SPACED, () => withTextSpacing(page, () => detectOverflow(page, 'UI-29')), spacing))).toEqual([
+    'UI-29 spaced: text is clipped without truncate or line-clamp',
+  ])
 })

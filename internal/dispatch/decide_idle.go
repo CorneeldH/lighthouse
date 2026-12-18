@@ -18,11 +18,12 @@ const idleTickLimit = 3
 // and that waits for nothing the tick knows of. It waits for something when it has an open run,
 // a needs_* label or an active blocker, a pause (pausedRun), an open PR, a Question without an answer (the pusher's too), or when the last protocol
 // comment is the tick's own Returned or Onderzocht or a Handled: that issue was given back already, and giving it back
-// again would loop. Otherwise it is a KindIdle mark, the tick counts it in RepoInput.IdleTicks,
+// again would loop. A dependabot-repair issue with a marker dependabotStart reads waits too: the
+// job's Run closes it once its PR is merged, closed or green again. Otherwise it is a KindIdle mark, the tick counts it in RepoInput.IdleTicks,
 // and the evaluation that reaches idleTickLimit gives it back naming the last protocol comment.
 func (c issueCtx) idle() (planned, bool) {
 	if hasOpenRun(c.repo.History, c.it.Issue) || c.needsHuman() || c.active() || c.pausedRun() ||
-		c.waitsForPR() || c.settledByLast() || c.openQuestion() {
+		c.waitsForPR() || c.settledByLast() || c.openQuestion() || c.waitsForRepairJob() {
 		return planned{}, false
 	}
 	if c.repo.IdleTicks[c.it.Issue]+1 >= idleTickLimit {
