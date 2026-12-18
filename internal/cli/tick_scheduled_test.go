@@ -105,7 +105,13 @@ type scheduledTick struct {
 
 func newScheduledTick(t *testing.T, hostExtra string, others ...string) *scheduledTick {
 	t.Helper()
-	repos := []string{repoDir(t, scheduledToml)}
+	return newScheduledTickWith(t, scheduledToml, hostExtra, others...)
+}
+
+// newScheduledTickWith is newScheduledTick with repoToml as the config of o/r.
+func newScheduledTickWith(t *testing.T, repoToml, hostExtra string, others ...string) *scheduledTick {
+	t.Helper()
+	repos := []string{repoDir(t, repoToml)}
 	for _, body := range others {
 		repos = append(repos, repoDir(t, body))
 	}
@@ -670,5 +676,32 @@ func TestScheduledRegistryHasMeasureRecovery(t *testing.T) {
 	}
 	if _, direct := j.(scheduled.Direct); !direct {
 		t.Errorf("job measure-recovery %T is no scheduled.Direct", j)
+	}
+}
+
+// Classification: wiring and io (real registry, fake forge). Fails if the blank import of
+// dependabotrepair is missing from the CLI, or if its gate stops skipping a slot when no
+// Dependabot PR is red: the tick then logs `no job dependabot-repair` or starts a session.
+func TestTickScheduledDependabotRepairSkipsWithoutRedPR(t *testing.T) {
+	toml := completeRepo + `
+[[schedule]]
+name = "dependabot-repair"
+job  = "dependabot-repair"
+cron = "0 4 * * *"
+`
+	s := newScheduledTickWith(t, toml, "")
+	s.env.Jobs = nil // the real registry
+	out := s.tick(t)
+	line := "lighthouse: o/r scheduled:dependabot-repair:" + tickSlot + ": skipped: no red dependabot PR\n"
+	if !strings.Contains(out, line) {
+		t.Errorf("errOut = %q, want the line %q", out, line)
+	}
+	for _, l := range s.w.attempts() {
+		if l.Issue == 0 { // the fixture starts its issue 7; a scheduled run has no issue
+			t.Errorf("scheduled spawn %+v, want none", l)
+		}
+	}
+	if rows := scheduledRows(t, openStore(t, s.db)); len(rows) != 0 {
+		t.Errorf("scheduled runs = %+v, want none", rows)
 	}
 }

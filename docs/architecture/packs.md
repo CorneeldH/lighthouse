@@ -71,6 +71,10 @@ is green.
   (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. Each maps the files of
   a commit to the packages, test files or web checks to run, and runs them; a selector that
   cannot decide exits 3, which `unchecked_exit_codes` reports as not tested.
+- **Templates.** `pack/core/templates/` holds the files init seeds once instead of installing them
+  as units: `labels.md`, the direction templates (`area.md`, `strategy.md`, `tenets.md`),
+  `pull_request_template.md` and `glossary.md`. The glossary template is kept as
+  `Pack.GlossaryTemplate` and seeded at `[paths] glossary`; see [init](init.md).
 - **Choosing packs.** `init` proposes a pack from `pack/<p>/detect.toml`; only tracked or
   not-ignored files count, so `.venv` and `node_modules` never trigger one. `--upgrade` never adds
   a pack silently: it prints a stderr note with the `--pack` command and stdout stays

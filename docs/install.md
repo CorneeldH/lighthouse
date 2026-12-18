@@ -776,7 +776,7 @@ Exit: 0 uitvoer geprint | 1 een config-, forge- of databasefout, of `no trajecto
 
 Een experiment deelt een aandeel van de trajecten in een variant in: voor één onderdeel krijgen die
 trajecten een andere keuze dan de standaard (#572, spec
-[explore/exploit](developer/planning/specs/2026-11-24-issue-388-explore-exploit-design.md)). Een mens
+explore/exploit). Een mens
 zet het aan en uit met een PR op de `lighthouse.toml` van elke meedoende repo:
 
 ```toml
@@ -945,7 +945,7 @@ A repository can have runs on a fixed schedule, without an issue (#121, see
 ```toml
 [[schedule]]
 name = "codebase-map"   # required; [a-z0-9-]+, unique per repository: it goes into a branch name
-job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan or measure-recovery
+job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery or dependabot-repair
 cron = "0 4 1 * *"      # required; five fields, in the local time of the host
 # profile = "software"  # the profile of the run; default [controller] profile
 
@@ -966,7 +966,7 @@ anchor = "2026-10-12"   # weeks-th week after it count (a week runs Monday to Su
 ```
 
 An invalid block makes the repository's config invalid, like any other config error. Jobs `map-refresh`,
-`reflect`, `map-planned`, `architecture-scan` and `measure-recovery` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
+`reflect`, `map-planned`, `architecture-scan`, `measure-recovery` and `dependabot-repair` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
 that names a job the binary does not know makes the tick report, at each gather of the repo,
 `lighthouse: <repo> scheduled:<name>:<slot>: no job <job>` (a line, not an error: the tick still exits 0 and
 saves its state) and start nothing.
