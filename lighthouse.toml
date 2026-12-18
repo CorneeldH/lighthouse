@@ -134,7 +134,7 @@ version_args = ["version"]
 [pins.roborev]
 kind = "tool"
 repo = "roborev-dev/roborev"
-version = "0.77.0"
+version = "0.79.0"
 version_args = ["version"]
 
 [pins.codex]
