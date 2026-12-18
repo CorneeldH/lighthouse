@@ -122,7 +122,7 @@ max_judgments = 15
 [pins.superpowers]
 kind = "plugin"
 repo = "obra/superpowers"
-version = "7.0.2"
+version = "7.1.0"
 
 [pins.kenn-forge]
 kind = "tool"
