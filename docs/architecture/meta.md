@@ -17,6 +17,8 @@ paths:
     summary: CI per domain (Go, web, pack-python), with the dogfood check that init --upgrade says No changes.
   - path: .github/workflows/loop-roadmap.yml
     summary: Keeps the roadmap layer of the loop map in step with the issues labelled loop.
+  - path: .github/workflows/factory-close.yml
+    summary: Turns a PR red that closes an issue still listed under on_the_way in factory.md.
   - path: .github/workflows/pins.yml
     summary: The upstream-pins lane, weekly and by hand.
   - path: .github/workflows/lighthouse-dependency-review.yml
@@ -55,6 +57,7 @@ paths:
 | [internal/testpath](../../internal/testpath) | Package testpath holds helpers for tests that need an absolute path or a home directory that behaves the same on every platform. |
 | [.github/workflows/ci.yml](../../.github/workflows/ci.yml) | CI per domain (Go, web, pack-python), with the dogfood check that init --upgrade says No changes. |
 | [.github/workflows/loop-roadmap.yml](../../.github/workflows/loop-roadmap.yml) | Keeps the roadmap layer of the loop map in step with the issues labelled loop. |
+| [.github/workflows/factory-close.yml](../../.github/workflows/factory-close.yml) | Turns a PR red that closes an issue still listed under on_the_way in factory.md. |
 | [.github/workflows/pins.yml](../../.github/workflows/pins.yml) | The upstream-pins lane, weekly and by hand. |
 | [.github/workflows/lighthouse-dependency-review.yml](../../.github/workflows/lighthouse-dependency-review.yml) | The installed copy of the pack/core dependency review, running on this repo. |
 | [.github/workflows/lighthouse-unblock-dependents.yml](../../.github/workflows/lighthouse-unblock-dependents.yml) | The installed copy of the pack/core unblock lane, running on this repo. |
@@ -78,6 +81,13 @@ own `pack/core`: a change to what `init` writes comes with the installed copy, a
 `init --upgrade` to say `No changes.`. The area also holds the tools that keep the repo honest
 about itself: changelog fragments, pins of what lighthouse took over from other projects, tests
 that pin files of the repo against each other, and the architecture docs you are reading.
+`factory.md` splits the repo into what is in the binary, what is this repo only and what is on
+its way in; a hand list in its front matter holds the last two, and `check` fails on a package
+or workflow it does not place or a path that is gone. `architecture closes` (workflow
+`factory-close.yml`) fails a PR with `Closes #N` while `N` is still under `on_the_way`. The tick
+merges only on `Checks == SUCCESS`, so that red job blocks the tick-merge; the remedy is to remove
+the line and push a new commit, as editing only the PR body leaves the red check on the same head
+SHA. A manual merge by a person bypasses it.
 
 ## Main flows
 

@@ -51,3 +51,19 @@ func fixtureRepo(t *testing.T, files map[string]string) string {
 	}
 	return root
 }
+
+const (
+	fixtureMainFile = "cmd/lighthouse/main.go"
+	fixtureMain     = "// Command lighthouse is the binary.\npackage main\n\nimport _ \"example.com/fx/a\"\n\nfunc main() {}\n"
+	fixtureFactory  = "# Factory\n"
+)
+
+// withFactory adds the binary, a factory doc and area zbin, which claims cmd/lighthouse, to files,
+// for the tests that build their own map. It changes files and returns it.
+func withFactory(files map[string]string) map[string]string {
+	files[fixtureMainFile] = fixtureMain
+	files[fxFactoryDoc] = fixtureFactory
+	files["docs/areas/zbin.md"] = "zbin\n"
+	files["docs/architecture/zbin.md"] = "---\narea: zbin\nsummary: The binary.\npackages: [cmd/lighthouse]\n---\n# Zbin\n" + sixHeadings()
+	return files
+}
