@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -121,5 +122,51 @@ func TestTickReopenedIssueAfterCleanupIsNotController(t *testing.T) {
 	}
 	if got := writes(srv); len(got) != 1 {
 		t.Errorf("writes = %q; want only the cleanup of the first tick", got)
+	}
+}
+
+// Classification: io (end-to-end tick against a fake forge in label mode). Fails when a repo
+// without [forge.board] and with status = "labels" is not served, or when an open issue with the
+// controller status label does not start a run.
+func TestTickLabelStatusPicksUpController(t *testing.T) {
+	env, db := tickFixture(t, repoDir(t, labelModeRepo))
+	srv, w := startable(t, &env)
+	updated := t0.Add(-time.Hour).UTC().Format(time.RFC3339)
+	srv.Issues = map[int]map[string]any{7: forgetest.RESTIssue(7, "open", updated, "controller")}
+	srv.BoardNodes = nil
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("tick = %v\n%s", err, errOut.String())
+	}
+	if want := "lighthouse: gathered o/r: 1 items (first)\n"; errOut.String() != want {
+		t.Errorf("errOut = %q; want %q", errOut.String(), want)
+	}
+	rows := history(t, openStore(t, db), "o/r")
+	if len(rows) != 1 || !rows[0].Open || rows[0].Issue != 7 || rows[0].TriggerKey != "start:7" {
+		t.Fatalf("runs = %+v; want one open start:7", rows)
+	}
+	if len(w.spawned()) != 1 {
+		t.Errorf("spawned = %d; want one carrier", len(w.spawned()))
+	}
+}
+
+// Classification: io (tick against a fake forge). Fails when a repo with both status = "labels"
+// and a [forge.board] table is served, or when the skip reason does not name both keys.
+func TestTickLabelStatusWithBoardTableIsConfigError(t *testing.T) {
+	both := labelModeRepo + "\n[forge.board]\nproject_number = 3\n"
+	path := repoDir(t, both)
+	env, db := tickFixture(t, path)
+	fakeForge(t, &env)
+	var errOut bytes.Buffer
+	err := tick(context.Background(), env, db, &errOut)
+	if !errors.Is(err, errSilent) {
+		t.Fatalf("err = %v; want errSilent", err)
+	}
+	out := errOut.String()
+	if !strings.Contains(out, "lighthouse: skip "+path+":") || !strings.Contains(out, "forge.status") || !strings.Contains(out, "forge.board") {
+		t.Errorf("errOut = %q; want a skip of the repo naming forge.status and forge.board", out)
+	}
+	if strings.Contains(out, "gathered o/r") {
+		t.Errorf("errOut = %q; want the repo not served", out)
 	}
 }

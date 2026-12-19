@@ -236,7 +236,7 @@ uses (`lighthouse.toml`, `host.toml`).
 - Labels on the forge are created only with `--create-labels`, and that flag is the approval,
   `internal/initcmd/labels_test.go:TestLabelsDefaultSyncUsesLabelsPackage`,
   `internal/initcmd/labels_test.go:TestCreateLabelsDefaultSyncCreates` and
-  `internal/initcmd/labels_test.go:TestCreateLabelsSkipsUpgradeDiffQuestion`.
+  `internal/initcmd/labels_test.go:TestCreateLabelsSkipsUpgradeDiffQuestion`; in label mode (`[forge] status = "labels"`) it adds the status labels, `internal/labels/labels_test.go:TestSyncCreatesMissingStatusLabels`.
 - The `upgrade` skill stops on `refused:` and never forces a conflict,
   `internal/packcontract/upgrade_test.go:TestUpgradeNeverForcesAConflict`.
 - A workflow that is not installed because a `ci.bot_*` key is missing says where to read about it

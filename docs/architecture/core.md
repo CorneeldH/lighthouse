@@ -195,7 +195,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - **The chain on a forge.** The skills talk to the forge through `lighthouse forge`, built on
   `internal/forge` (GitHub over REST, GitLab, with the shared contract in
   `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
-  `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
+  `internal/forge/gitlabtest`). With `[forge] status = "labels"` (see [labelstatus](../woordenlijst.md)) the four board methods of `forge.Forge` read and write one status label per issue instead of a board (`internal/repoconfig` `Labels.StatusEdit` computes the edit, `internal/config` holds `forge.status` and the `labels.status_*` keys), and a `[forge.board]` table beside it is a config error. `internal/boardstart` moves the board status, `internal/issuestate`
   holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
   posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`

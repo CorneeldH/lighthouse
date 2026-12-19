@@ -472,6 +472,11 @@ lighthouse forge issue reopen <nr> --body-file <scratch>/run.txt
 lighthouse board-start --reopen <nr>
 ```
 
+In label mode (`lighthouse config forge.status` gives `labels`) run
+`lighthouse forge issue status <nr> Done` first, before the `reopen`: a reopened issue must not
+come back with a status label it carried at the close. `board-start --reopen` then sets
+`In progress`.
+
 At `2` the comment (`run.txt`) starts with `heading:evidence_closes_without_block`; at
 `heading:evidence_invalid` rows the table says `Evidence outside the allowlist`. Never put a prefix
 in the comment yourself: what belongs to it is already in the file. A failed comment leaves the
@@ -560,6 +565,13 @@ EOF
 
 The command posts the comment first and closes only after it: a failed comment leaves the issue
 open.
+
+**Label status.** With `lighthouse config forge.status` giving `labels` (*labelstatus*, no board), a
+closed issue must not keep its status label: after a successful close, in entry A and in B, run
+`lighthouse forge issue status <number> Done` (`dangerouslyDisableSandbox: true`, Go TLS). In label
+mode `Done` removes every status label and closes nothing. A failure is reported
+(`status label not removed`) and does not undo the close: the tick cleans it up on its next run.
+In board mode the line is skipped; the board's own automation moves a closed item to `Done`.
 
 Write the comment in the project language (`lighthouse config project.language`); the headings come from
 `.lighthouse/headings.toml`.

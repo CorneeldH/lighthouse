@@ -494,6 +494,8 @@ permissions: see [pins.md](pins.md#eenmalig-de-rechten-van-de-github-app).
 
 ## Opt-in: the board
 
+No board and none wanted? Use [labelstatus](getting-started.md#labelstatus-instead-of-a-board) instead: `[forge] status = "labels"`, and none of the values below.
+
 A `[forge.board]` table lets `lighthouse board-start` move an issue on the GitHub project
 board when you pick it up. GitHub only; GitLab uses status labels and needs no IDs. Without the
 table, `board-start` prints `board: skipped` and changes nothing.

@@ -15,6 +15,13 @@ The board is a GitHub Projects v2 project, configured in `[forge.board]`: `proje
 `project_id`, `status_field_id` and per status name the option ID in `status_options`. Without
 `[forge.board]` there is no board: report `board: skipped — no [forge.board] configured`.
 
+With `[forge] status = "labels"` (*labelstatus*) there is no board table and the status is one
+label per issue (`labels.status_todo`, `labels.status_in_progress`, `labels.status_controller`):
+`lighthouse forge issue status <nr> "<status>"` accepts `To do`, `In progress`, `Controller` (if present) and
+`Done` (removes every status label, closes nothing). Setting a label replaces the whole label set
+in one `PUT` and fails on a label that does not exist: create them with
+`lighthouse init --create-labels`.
+
 - Set a status with `lighthouse forge issue status <nr> "<status>"`; it adds the issue to the
   board first. `<status>` is a key of `[forge.board.status_options]`; another name is exit 2 and
   lists the valid ones.
