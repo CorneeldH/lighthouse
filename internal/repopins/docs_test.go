@@ -161,9 +161,9 @@ func TestRequirementsMatchCodeSpansExactly(t *testing.T) {
 // A production change that fails this test: changing the question `lighthouse init` asks in
 // initcmd.go (`Apply these changes? [y/N]`) without updating the guide that quotes it.
 func TestInitPromptMatchesTheBinary(t *testing.T) {
-	m := regexp.MustCompile(`ask\(o\.Out, in, "([^"]+)"\)`).FindStringSubmatch(read(t, "internal", "initcmd", "initcmd.go"))
+	m := regexp.MustCompile(`in\.Confirm\(o\.Out, "([^"]+)"\)`).FindStringSubmatch(read(t, "internal", "initcmd", "initcmd.go"))
 	if m == nil {
-		t.Fatal("initcmd.go has no ask(o.Out, in, \"…\") call")
+		t.Fatal("initcmd.go has no in.Confirm(o.Out, \"…\") call")
 	}
 	prompt := strings.TrimSpace(m[1])
 	if !strings.Contains(section(t, gettingStarted(t), "Run lighthouse init"), prompt) {

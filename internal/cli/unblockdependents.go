@@ -39,8 +39,9 @@ func newUnblockCommand(o *forgeOpener) *cobra.Command {
 	var issue int
 	var dryRun bool
 	cmd := scriptCommand(&cobra.Command{
-		Use:   "unblock-dependents --issue <nr> [--dry-run]",
-		Short: "Release the issues that waited on a just-closed issue",
+		Annotations: agentNotes(annJSON, "it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY", annExample, todoExample, annExit, todoExit),
+		Use:         "unblock-dependents --issue <nr> [--dry-run]",
+		Short:       "Release the issues that waited on a just-closed issue",
 		Long: "Release the issues that waited on a just-closed issue, when it was their last open blocker.\n\n" +
 			"Only a close as `completed` releases (on GitLab every close). A dependent that carries\n" +
 			"`[labels] blocked_issue` and has no other open blocker gets a comment and loses the label; the\n" +

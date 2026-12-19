@@ -16,8 +16,9 @@ import (
 func newReviewRunCommand(read func(context.Context, time.Duration) (usage.CodexState, error)) *cobra.Command {
 	o := review.Options{}
 	cmd := scriptCommand(&cobra.Command{
-		Use:   "review-run [flags] <DOC> <ROUND> <OUT> [PRIOR] [LEVEL]",
-		Short: "Run one adversarial review round through an external Codex session",
+		Annotations: agentNotes(annJSON, "it writes the JSON result of the round to OUT", annExample, todoExample),
+		Use:         "review-run [flags] <DOC> <ROUND> <OUT> [PRIOR] [LEVEL]",
+		Short:       "Run one adversarial review round through an external Codex session",
 		Long: "Run one review (or, with --verify, one verification) round through Codex.\n\n" +
 			"  DOC    path to the document under review, relative to the repo root\n" +
 			"  ROUND  round number\n" +

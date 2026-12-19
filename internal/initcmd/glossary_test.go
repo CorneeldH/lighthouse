@@ -78,8 +78,8 @@ func TestInitLeavesExistingGlossary(t *testing.T) {
 	if got := read(t, root, glossaryRel); got != own {
 		t.Errorf("glossary = %q", got)
 	}
-	if !strings.Contains(r.err, "left as it is") {
-		t.Errorf("stderr = %q", r.err)
+	if want := "glossary: " + glossaryRel + " present\n"; !strings.Contains("\n"+r.err, "\n"+want) {
+		t.Errorf("stderr = %q, want %q", r.err, want)
 	}
 	if len(seedsOf(t, root)) != 0 {
 		t.Errorf("seeds = %v", seedsOf(t, root))
@@ -262,7 +262,7 @@ func TestInitGlossaryPathCollisionLeavesPlannedFile(t *testing.T) {
 	if strings.Contains(read(t, root, "AGENTS.md"), "# Glossary") {
 		t.Error("AGENTS.md overwritten by the template")
 	}
-	if len(seedsOf(t, root)) != 0 || !strings.Contains(r.err, "left as it is") {
+	if len(seedsOf(t, root)) != 0 || !strings.Contains("\n"+r.err, "\nglossary: AGENTS.md present\n") {
 		t.Errorf("seeds %v stderr %q", seedsOf(t, root), r.err)
 	}
 }

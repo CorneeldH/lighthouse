@@ -1,7 +1,6 @@
 package initcmd
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"os"
@@ -10,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/agentsview"
+	"github.com/CorneeldH/lighthouse/internal/prompt"
 )
 
 const hostBase = "# mine\n[host]\nname = \"box\"\n"
@@ -51,7 +51,7 @@ func (r *avRun) offer(t *testing.T, answers string, mod func(*Options)) {
 	if mod != nil {
 		mod(&o)
 	}
-	if err := offerAgentsview(o, bufio.NewReader(strings.NewReader(answers))); err != nil {
+	if err := offerAgentsview(o, prompt.NewReader(strings.NewReader(answers))); err != nil {
 		t.Fatal(err)
 	}
 }

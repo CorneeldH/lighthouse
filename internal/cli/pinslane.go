@@ -74,8 +74,9 @@ func botLogin(root string) (string, error) {
 
 func newPinsLaneCommand(setup laneSetup) *cobra.Command {
 	return &cobra.Command{
-		Use:   "lane",
-		Short: "Measure every pin upstream and write its issue or draft PR",
+		Annotations: agentNotes(annJSON, "it writes issues and draft PRs on the forge; they are the result", annExample, todoExample, annExit, todoExit),
+		Use:         "lane",
+		Short:       "Measure every pin upstream and write its issue or draft PR",
 		Long: "Measure every pin against upstream and write what it asks for, on the forge of [forge]:\n" +
 			"a draft PR on pins/<key> for a skill or file whose merge is clean, an issue for a conflict,\n" +
 			"for a plugin or tool behind its release and for a pin that cannot be measured. It never\n" +

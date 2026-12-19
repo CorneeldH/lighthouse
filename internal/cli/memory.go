@@ -28,9 +28,10 @@ func newMemoryCommand() *cobra.Command {
 func newMemoryScanCommand() *cobra.Command {
 	var format, configDir string
 	cmd := &cobra.Command{
-		Use:   "scan",
-		Short: "Propose a destination for each auto-memory file of this repository",
-		Args:  cobra.NoArgs,
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
+		Use:         "scan",
+		Short:       "Propose a destination for each auto-memory file of this repository",
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := runMemoryScan(cmd.OutOrStdout(), format, configDir); err != nil {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "memory scan: %v\n", err)

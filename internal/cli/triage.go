@@ -596,8 +596,9 @@ func newTriageCommand(env func() (triageEnv, error)) *cobra.Command {
 		dbPath string
 	)
 	cmd := &cobra.Command{
-		Use:   "triage",
-		Short: "Judge the open issues of the repos with [controller.triage]",
+		Annotations: agentNotes(annJSON, todoDispatchJSON, annExit, todoExit),
+		Use:         "triage",
+		Short:       "Judge the open issues of the repos with [controller.triage]",
 		Long: "Judge the open issues of the repos in host.toml [dispatch] repos that have\n" +
 			"[controller.triage]: per candidate one claude judgment, then the comment, the marker and,\n" +
 			"for a clear recommendation, the move to Controller. The pause flag and the usage window\n" +

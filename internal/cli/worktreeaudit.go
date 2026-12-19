@@ -183,8 +183,9 @@ func newWorktreeAuditCommand(env worktreeaudit.Env) *cobra.Command {
 	var cleanup, sessions, origin, kpi bool
 	var only, issue, repo string
 	cmd := scriptCommand(&cobra.Command{
-		Use:   "worktree-audit [--cleanup|--sessions|--origin|--kpi|--only <branch>|--issue <nr>] [--repo <path>]",
-		Short: "Audit worktrees, branches, PR state and sessions. Changes nothing.",
+		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample),
+		Use:         "worktree-audit [--cleanup|--sessions|--origin|--kpi|--only <branch>|--issue <nr>] [--repo <path>]",
+		Short:       "Audit worktrees, branches, PR state and sessions. Changes nothing.",
 		Long: "Audit worktrees, branches, PR state and sessions. Changes nothing.\n\n" +
 			"One row per branch (local or on origin), plus detached worktrees and orphan directories under\n" +
 			"the configured worktree root (default .claude/worktrees), each judged on a ladder whose first hit wins. Git runs read-only; the printed\n" +

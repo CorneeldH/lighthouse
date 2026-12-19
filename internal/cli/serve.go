@@ -42,8 +42,9 @@ func newServeCommand() *cobra.Command {
 	var addr, dbPath, repo, forgeURL string
 	var overviewInterval time.Duration
 	cmd := &cobra.Command{
-		Use:   "serve",
-		Short: "Run the lighthouse server",
+		Annotations: agentNotes(annJSON, "it runs the server, whose endpoints serve the JSON", annExample, todoExample, annExit, todoExit),
+		Use:         "serve",
+		Short:       "Run the lighthouse server",
 		Long: "Run the lighthouse server: the API and the web UI on one address. SIGINT and SIGTERM\n" +
 			"stop it cleanly; only one server runs per database.",
 		Args: cobra.NoArgs,

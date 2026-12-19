@@ -2,7 +2,7 @@
 
 `lighthouse init` zaait een `.github/dependabot.yml` met één blok per ecosysteem dat het in de repo
 vindt. Het bestand is daarna van de repo: `init` en `init --upgrade` laten een bestaand bestand
-staan (`dependabot: .github/dependabot.yml exists; left as it is`) en overschrijven het nooit, ook niet
+staan (`dependabot: .github/dependabot.yml present`) en overschrijven het nooit, ook niet
 met `--force`. Ook een bestaand `.github/dependabot.yaml` geldt als de config van de repo: daarnaast
 zaait `init` niets, en de regel noemt dan dat pad.
 

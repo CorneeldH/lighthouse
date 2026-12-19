@@ -93,15 +93,15 @@ func TestCheck_statusesNeverMerged(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, text.String())
 		}
 	}
-	var js bytes.Buffer
-	if err := RenderJSON(&js, rs); err != nil {
+	js, err := json.Marshal(JSONValue(rs))
+	if err != nil {
 		t.Fatal(err)
 	}
 	var got []struct {
 		Key             string
 		Upstream, Local *struct{ Status string }
 	}
-	if err := json.Unmarshal(js.Bytes(), &got); err != nil {
+	if err := json.Unmarshal(js, &got); err != nil {
 		t.Fatal(err)
 	}
 	found := false
@@ -114,7 +114,7 @@ func TestCheck_statusesNeverMerged(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("mytool missing from json:\n%s", js.String())
+		t.Errorf("mytool missing from json:\n%s", string(js))
 	}
 	if !tool.HasError() {
 		t.Error("HasError false with an upstream error")
@@ -170,17 +170,17 @@ func TestCheck_brokenPinIsError(t *testing.T) {
 	}
 }
 
-func TestRenderJSON_shape(t *testing.T) {
+func TestJSONValue_shape(t *testing.T) {
 	rs := []PinResult{
 		{Key: "a", Kind: "tool", Upstream: &Result{Status: StatusBehind, Detail: "d"}},
 		{Key: "b", Kind: "skill", Upstream: &Result{Status: StatusCurrent}, Local: &Result{Status: StatusAhead, Detail: "x"}},
 	}
-	var buf bytes.Buffer
-	if err := RenderJSON(&buf, rs); err != nil {
+	buf, err := json.Marshal(JSONValue(rs))
+	if err != nil {
 		t.Fatal(err)
 	}
 	var got []map[string]json.RawMessage
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+	if err := json.Unmarshal(buf, &got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 {
@@ -201,8 +201,8 @@ func TestRenderJSON_shape(t *testing.T) {
 			t.Errorf("%s missing", k)
 		}
 	}
-	if strings.Contains(buf.String(), "Commits") || strings.Contains(buf.String(), "Releases") {
-		t.Errorf("json leaks lane-only fields: %s", buf.String())
+	if strings.Contains(string(buf), "Commits") || strings.Contains(string(buf), "Releases") {
+		t.Errorf("json leaks lane-only fields: %s", string(buf))
 	}
 }
 

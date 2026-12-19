@@ -44,8 +44,9 @@ func newHubCommand(env collectEnv) *cobra.Command {
 func newHubSendCommand(env collectEnv) *cobra.Command {
 	var dbPath, repoDir string
 	cmd := &cobra.Command{
-		Use:   "send [--db <path>] [--repo-dir <path>]",
-		Short: "Send what changed since the last send to the hub",
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample),
+		Use:         "send [--db <path>] [--repo-dir <path>]",
+		Short:       "Send what changed since the last send to the hub",
 		Long: "Send the rows of lighthouse.db and the new level log lines of the repo that the hub has\n" +
 			"not confirmed yet, to [hub] url of host.toml. telemetry collect ends with the same send.\n" +
 			"Without [hub] url it prints one line and does nothing.\n\n" +

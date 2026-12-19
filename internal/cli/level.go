@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -26,7 +25,11 @@ func newLevelCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "level",
 		Short: "Show the setup level, the stand per component and what the log stands counted",
-		Args:  cobra.NoArgs,
+		Long: "Show the setup level, the stand per component and what the log stands counted.\n\n" +
+			"Exit: 0 printed | 1 any error: a bad --since, no git repository, an unreadable config or log,\n" +
+			"or wrong usage.",
+		Example: "  lighthouse level --since 2026-12-01 --json",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			from, err := levellog.ParseMoment(since, false)
 			if err != nil {
@@ -61,13 +64,6 @@ func newLevelCommand() *cobra.Command {
 	return cmd
 }
 
-// writeJSON prints v as one indented JSON document.
-func writeJSON(out io.Writer, v any) error {
-	enc := json.NewEncoder(out)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
-}
-
 // newLevelLogCommand is `lighthouse level log`: the logbook lines of the log stands, filtered.
 func newLevelLogCommand() *cobra.Command {
 	var f levellog.Filter
@@ -76,7 +72,11 @@ func newLevelLogCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "log",
 		Short: "Show what the components on stand log reported",
-		Args:  cobra.NoArgs,
+		Long: "Show what the components on stand log reported, newest last.\n\n" +
+			"Exit: 0 printed | 1 any error: a negative --limit, a bad --since or --until, no git\n" +
+			"repository, an unreadable log, or wrong usage.",
+		Example: "  lighthouse level log --component main-commit-gate --since 2026-12-01 --json",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if f.Limit < 0 {
 				return fmt.Errorf("--limit %d is negative: use 0 for all lines", f.Limit)

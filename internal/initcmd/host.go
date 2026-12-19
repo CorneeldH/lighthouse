@@ -1,7 +1,6 @@
 package initcmd
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/prompt"
 )
 
 // host.toml lives on the host, never in the repository (spec, init punt 3). init
@@ -40,7 +40,7 @@ func tailscaleIP() (string, error) {
 // own: a write into the home directory is never folded into the repository's approval.
 // --upgrade only reports a missing host.toml, so it stays "No changes." on a host
 // whose owner does not want one.
-func offerHost(o Options, in *bufio.Reader) error {
+func offerHost(o Options, in *prompt.Reader) error {
 	if o.Upgrade {
 		if o.HostTOML != "" {
 			if _, err := os.Stat(o.HostTOML); errors.Is(err, fs.ErrNotExist) {
@@ -54,7 +54,7 @@ func offerHost(o Options, in *bufio.Reader) error {
 		return nil
 	}
 	_, _ = fmt.Fprint(o.Out, unified(nil, host, "/dev/null", hostLabel(o.HostTOML)))
-	if !o.Yes && !ask(o.Out, in, "Write "+o.HostTOML+"? [y/N] ") {
+	if !o.Yes && !in.Confirm(o.Out, "Write "+o.HostTOML+"? [y/N] ") {
 		return nil
 	}
 	if err := writeHost(o.HostTOML, host); err != nil {

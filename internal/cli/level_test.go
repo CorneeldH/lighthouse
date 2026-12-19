@@ -429,6 +429,9 @@ func TestLevelJSONMatchesBuild(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("code %d stderr %q", code, errOut)
 	}
+	if strings.Count(out, "\n") != 1 {
+		t.Errorf("level --json = %q, want one compact line", out)
+	}
 	var got levelreport.LevelReport
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, out)
@@ -539,6 +542,9 @@ func TestLevelLogEmpty(t *testing.T) {
 func TestLevelLogLimitKeepsTotal(t *testing.T) {
 	logTwoComponents(t)
 	out, _, code := runLevelArgs(t, "log", "--limit", "1", flagJSON)
+	if strings.Count(out, "\n") != 1 {
+		t.Errorf("level log --json = %q, want one compact line", out)
+	}
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
