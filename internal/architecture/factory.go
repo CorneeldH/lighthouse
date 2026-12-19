@@ -385,8 +385,8 @@ func (pl *factoryPlan) issueLink(issue string) (string, error) {
 	if pl.r.Config.Repo == "" {
 		return "", errors.New("the hand list names an issue but the forge repository is not set in lighthouse.toml")
 	}
-	n := strings.TrimPrefix(strings.TrimSpace(issue), "#")
-	return fmt.Sprintf("[#%s](https://github.com/%s/issues/%s)", n, pl.r.Config.Repo, n), nil
+	n, _ := issueNumber(issue) // the check has already refused a value that is no number
+	return fmt.Sprintf("[#%d](https://github.com/%s/issues/%d)", n, pl.r.Config.Repo, n), nil
 }
 
 // FactoryBlock is the body between the markers of the factory doc f: what is in the binary, what

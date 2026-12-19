@@ -271,7 +271,7 @@ func TestArchitectureClosesHit(t *testing.T) {
 	closesRepo(t)
 	code, out, errOut := runCloses(t, "Closes #891")
 	want := "#891 is still on the way in: remove the line for b/ from docs/architecture/factory.md"
-	if code != 1 || !strings.HasPrefix(out, want) || !strings.Contains(out, "push a new commit") {
+	if code != 1 || !strings.HasPrefix(out, want) || !strings.Contains(out, "push a new commit") || !strings.Contains(out, "names the wrong issue") {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
 	}
 }

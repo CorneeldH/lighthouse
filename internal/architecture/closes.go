@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // closingRef is a closing keyword followed by #N, as the forge reads it: the keyword starts at a
@@ -26,6 +27,13 @@ func ClosingNumbers(body string) []int {
 	}
 	sort.Ints(out)
 	return out
+}
+
+// issueNumber reads an issue value of the hand list: spaces and one leading # are dropped, the
+// rest must be a positive number. The check, the issue link and the close check all read it so.
+func issueNumber(s string) (int, bool) {
+	n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(s), "#"))
+	return n, err == nil && n > 0
 }
 
 // CloseHit is an on_the_way line of factory.md whose issue a PR body closes.
@@ -51,7 +59,7 @@ func ClosesOnTheWay(root string, cfg Config, body string) ([]CloseHit, error) {
 	}
 	var hits []CloseHit
 	for _, e := range f.Front.OnTheWay {
-		if n, err := strconv.Atoi(e.Issue); err == nil && closes[n] {
+		if n, ok := issueNumber(e.Issue); ok && closes[n] {
 			hits = append(hits, CloseHit{Issue: n, Path: e.Path})
 		}
 	}

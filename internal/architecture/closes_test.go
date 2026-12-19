@@ -70,3 +70,16 @@ func TestClosesOnTheWay(t *testing.T) {
 		t.Error("a missing factory.md must be an error")
 	}
 }
+
+// Classification: file-read. Fails when closes reads an issue value less leniently than check and
+// the rendered link do: a quoted "#891" or " 891" must still hit.
+func TestClosesOnTheWayReadsIssueLikeCheck(t *testing.T) {
+	for _, issue := range []string{`"#891"`, `" 891"`, `" #891"`} {
+		files := factoryFiles()
+		files[fxFactoryDoc] = "---\non_the_way:\n  - path: b/\n    issue: " + issue + "\n    summary: B.\n---\n# Factory\n"
+		got, err := ClosesOnTheWay(fixtureRepo(t, files), Config{Dir: "docs/architecture"}, "Closes #891")
+		if err != nil || len(got) != 1 {
+			t.Errorf("issue %s: got %v, err %v, want one hit", issue, got, err)
+		}
+	}
+}

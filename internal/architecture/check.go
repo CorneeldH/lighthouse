@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -330,7 +329,7 @@ func checkFactoryItem(r *Repo, f *Doc, it factoryItem, add addFunc) {
 	case it.Issue == "" && it.needIssue:
 		missing("issue")
 	case it.Issue != "":
-		if n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(it.Issue), "#")); err != nil || n <= 0 {
+		if _, ok := issueNumber(it.Issue); !ok {
 			add(f.Path, it.Line, "%s entry has issue %q: want a positive number", it.key, it.Issue)
 		}
 	}

@@ -19,7 +19,11 @@ func factoryCloseText(t *testing.T) string {
 func TestFactoryCloseWorkflowTriggers(t *testing.T) {
 	text := factoryCloseText(t)
 	assertContains(t, "factory-close.yml", text, "pull_request:")
-	on := text[:strings.Index(text, "jobs:")]
+	end := strings.Index(text, "jobs:")
+	if end < 0 {
+		t.Fatal("factory-close.yml has no jobs: key")
+	}
+	on := text[:end]
 	for _, typ := range []string{"opened", "edited", "reopened", "synchronize"} {
 		if !regexp.MustCompile(`\b` + typ + `\b`).MatchString(on) {
 			t.Errorf("factory-close.yml does not trigger on type %q", typ)

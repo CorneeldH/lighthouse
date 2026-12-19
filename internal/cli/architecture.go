@@ -142,7 +142,7 @@ func newArchitectureClosesCommand() *cobra.Command {
 			}
 			for _, h := range hits {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "#%d is still on the way in: remove the line for %s from %s/factory.md; "+
-					"push a new commit with that change, because editing only the PR body does not clear this check on the tick\n",
+					"or correct the body when it names the wrong issue; push a new commit with that change, because editing only the PR body does not clear this check on the tick\n",
 					h.Issue, h.Path, cfg.Dir)
 			}
 			if len(hits) > 0 {
