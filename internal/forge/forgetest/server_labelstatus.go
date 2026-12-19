@@ -35,7 +35,8 @@ func (s *Server) AddIssueLabels(number int, names ...string) {
 }
 
 // setLabels serves PUT .../issues/{number}/labels: the whole label set of the issue is replaced
-// by the names in the body, as GitHub does. A label the repo does not have is created.
+// by the names in the body, as GitHub does. A label the repo does not have is created (a default
+// colour on real GitHub; the fake is stricter and keeps the label out of the repo's own list).
 func (s *Server) setLabels(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Labels []string `json:"labels"`
