@@ -2,6 +2,8 @@ package designmetrics
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +66,32 @@ func TestResolveTreeIgnoresLocalBranchNamedOrigin(t *testing.T) {
 	originSHA := sha(t, NewGit(workplace.ExecRunner(), rig.Origin), mainBranch)
 	if tree.SHA != originSHA {
 		t.Fatalf("tree = %+v, want the remote ref at %s, not the local branch origin/main", tree, originSHA)
+	}
+}
+
+func TestResolveTreeRunsNoCommandFromRepoConfig(t *testing.T) {
+	rig := designmetricstest.NewRig(t)
+	rig.Commit(day, msgOne, map[string]string{fileA: "a"})
+	g := NewGit(workplace.ExecRunner(), rig.Dir)
+	pwned := filepath.Join(t.TempDir(), "pwned")
+	for _, kv := range [][2]string{
+		{"remote.origin.url", "ext::sh -c touch% " + pwned},
+		{"protocol.ext.allow", "always"},
+	} {
+		if _, err := g.Do(context.Background(), "config", kv[0], kv[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tree, err := ResolveTree(context.Background(), g, mainBranch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tree.Fresh {
+		t.Errorf("tree = %+v, want stale: the ext:: transport must be refused", tree)
+	}
+	if _, err := os.Stat(pwned); err == nil {
+		t.Fatal("the fetch ran the command of remote.origin.url")
 	}
 }
 

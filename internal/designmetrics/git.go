@@ -53,6 +53,35 @@ type Tree struct {
 	Fresh bool // false when the fetch failed and SHA is the last known origin/<branch>
 }
 
+// fetchHardening goes before the fetch of ResolveTree. The fetch runs with the controller's rights
+// in a repository whose .git/config any agent of the repo may write, so every config key through
+// which a fetch runs a command is pinned on the command line, which wins over the repo config:
+// only the https, ssh and file transports are allowed (no ext:: or fd:: helper, whatever
+// protocol.<name>.allow the repo sets for them), ssh is plain ssh, and no proxy, credential
+// helper, askpass, upload-pack, alternate-refs command or auto gc runs. Limit: a repo config that
+// allows a custom transport whose git-remote-<name> helper is installed on the host, or that
+// points remote.origin.url somewhere else over an allowed transport, is not caught here.
+var fetchHardening = []string{
+	"-c", "protocol.allow=never",
+	"-c", "protocol.https.allow=always",
+	"-c", "protocol.ssh.allow=always",
+	"-c", "protocol.file.allow=always",
+	"-c", "protocol.ext.allow=never",
+	"-c", "protocol.fd.allow=never",
+	"-c", "protocol.git.allow=never",
+	"-c", "protocol.http.allow=never",
+	"-c", "core.sshCommand=ssh",
+	"-c", "core.gitProxy=",
+	"-c", "core.askPass=",
+	"-c", "core.alternateRefsCommand=",
+	"-c", "credential.helper=",
+	"-c", "remote.origin.uploadpack=git-upload-pack",
+	"-c", "remote.origin.proxy=",
+	"-c", "gc.auto=0",
+	"-c", "maintenance.auto=false",
+	"-c", "fetch.recurseSubmodules=false",
+}
+
 // ResolveTree fetches branch from origin and resolves origin/<branch>. A failed fetch is no error:
 // the last known ref is used and Fresh is false. No such ref at all is an error.
 func ResolveTree(ctx context.Context, g Git, branch string) (Tree, error) {
@@ -61,7 +90,9 @@ func ResolveTree(ctx context.Context, g Git, branch string) (Tree, error) {
 	}
 	ref := "origin/" + branch
 	// The explicit refspec updates origin/<branch> whatever remote.origin.fetch says.
-	_, fetchErr := g.Do(ctx, "fetch", "--quiet", "origin", "+refs/heads/"+branch+":refs/remotes/"+ref)
+	args := append(append([]string{}, fetchHardening...), "fetch", "--quiet", "--no-recurse-submodules",
+		"origin", "+refs/heads/"+branch+":refs/remotes/"+ref)
+	_, fetchErr := g.Do(ctx, args...)
 	// The full ref name: a local branch named origin/<branch> must never shadow the remote ref.
 	out, err := g.Do(ctx, "rev-parse", "--verify", "--quiet", "refs/remotes/"+ref+"^{commit}")
 	if err != nil {
