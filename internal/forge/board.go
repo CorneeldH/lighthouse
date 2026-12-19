@@ -167,7 +167,9 @@ func optionName(options map[string]string, id string) string {
 
 // BoardItems lists every item of the board of [forge.board], following every page, without
 // archived items. A list that cannot be read completely is an error and gives no items: a
-// missing blocker or Status value would change what the dispatcher decides.
+// missing blocker or Status value would change what the dispatcher decides. In label mode
+// (forge.status = "labels") the items are the open issues and those closed within a window, with
+// the Status of their status label; see labelBoardItems.
 func (c *GitHub) BoardItems(ctx context.Context) ([]BoardItem, error) {
 	if c.LabelStatus != nil {
 		return c.labelBoardItems(ctx)
@@ -435,7 +437,9 @@ func (c *GitHub) IssueClosingHeads(ctx context.Context, number int) ([]ClosingHe
 }
 
 // SetStatus moves item to status, an option name of [forge.board] status_options. A name it
-// does not list, or an item without an ItemID, is an error before any request.
+// does not list, or an item without an ItemID, is an error before any request. In label mode it
+// is one of "To do", "In progress", "Controller" or "Done" and rewrites the status labels of the
+// issue (item.Issue) instead; see labelSetStatus.
 func (c *GitHub) SetStatus(ctx context.Context, item BoardItem, status string) error {
 	if c.LabelStatus != nil {
 		return c.labelSetStatus(ctx, item, status)
@@ -491,7 +495,8 @@ func (c *GitHub) itemNumber(ctx context.Context, p project, nodeID string) (int6
 // IssueItem returns the item of issue number on the board of [forge.board], archived or not;
 // ok is false when the issue is not on that board. Status, StatusName, Priority and Labels are
 // filled as in BoardItems, blockers and closing PRs are not; an archived item has Archived set.
-// A deleted issue (404 or 410 on the issue read) is ErrIssueNotFound.
+// A deleted issue (404 or 410 on the issue read) is ErrIssueNotFound. In label mode every issue
+// is on the board, never archived, and its Status comes from its labels.
 //
 // The REST list of the board holds no archived item, so the numeric item ID comes from the
 // in-process table, else one list read, else the item table saved in the CacheStore, which
@@ -557,7 +562,8 @@ func (c *GitHub) IssueItem(ctx context.Context, number int) (item BoardItem, ok 
 }
 
 // AddToBoard adds issue number to the board of [forge.board] and returns the new item, without
-// a status. The item stays in the table of numeric IDs until the next complete list.
+// a status. The item stays in the table of numeric IDs until the next complete list. In label
+// mode it writes nothing: an issue is always on the board.
 func (c *GitHub) AddToBoard(ctx context.Context, number int) (BoardItem, error) {
 	if c.LabelStatus != nil {
 		return c.labelAddToBoard(ctx, number)
