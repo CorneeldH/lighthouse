@@ -151,9 +151,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   exits 0; any other error exits 1,
   `internal/cli/tick_test.go:TestTickTransientForgeErrorSkipsRepoWithExit0`.
 - `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is
-  untouched and 2 when it cannot measure,
+  untouched and 3 when it cannot measure,
   `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
-  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits2`.
+  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
 - `post-artefact fetch` writes only what a trusted author posted,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A command that fails exits with its own code, not a generic one,
