@@ -75,7 +75,7 @@ func newPinsCheckCommand(env func(root string) pins.Env) *cobra.Command {
 			}
 			rs := pins.Check(cmd.Context(), env(root), opts)
 			if asJSON {
-				if err := pins.RenderJSON(cmd.OutOrStdout(), rs); err != nil {
+				if err := writeJSON(cmd.OutOrStdout(), pins.JSONValue(rs)); err != nil {
 					return err
 				}
 			} else {

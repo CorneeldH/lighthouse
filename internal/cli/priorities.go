@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -109,17 +108,10 @@ func prioritiesFailure(err error, dbPath string) error {
 	}
 }
 
-// encodeJSON writes v as one JSON line, byte-equal to the endpoint: huma does not escape HTML.
-func encodeJSON(out io.Writer, v any) error {
-	enc := json.NewEncoder(out)
-	enc.SetEscapeHTML(false)
-	return enc.Encode(v)
-}
-
 // writePriorities prints res as JSON, or as one line per repo and one for the runs.
 func writePriorities(out io.Writer, res priorities.Result, asJSON bool) error {
 	if asJSON {
-		return encodeJSON(out, res)
+		return writeJSON(out, res)
 	}
 	for _, r := range res.Repos {
 		if _, err := fmt.Fprintf(out, "%s: %d issues, %d milestones\n", r.Slug, len(r.Issues), len(r.Milestones)); err != nil {
@@ -265,7 +257,7 @@ func rankFailure(err error, repo string) error {
 // writeRanks prints res as JSON, or as one line naming the milestones written.
 func writeRanks(out io.Writer, res priorities.RanksResult, asJSON bool) error {
 	if asJSON {
-		return encodeJSON(out, res)
+		return writeJSON(out, res)
 	}
 	nums := make([]string, len(res.Written))
 	for i, n := range res.Written {

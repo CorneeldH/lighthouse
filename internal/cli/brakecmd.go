@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -82,7 +81,7 @@ func newBrakeFaultsCommand(env brakeEnv) *cobra.Command {
 // writeBrakeFaults prints list as JSON, or as one line per fault.
 func writeBrakeFaults(out io.Writer, list []brakefaults.Fault, asJSON bool) error {
 	if asJSON {
-		return json.NewEncoder(out).Encode(list)
+		return writeJSON(out, list)
 	}
 	if len(list) == 0 {
 		_, err := fmt.Fprintln(out, "no brake faults")

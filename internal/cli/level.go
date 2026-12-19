@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -55,13 +54,6 @@ func newLevelCommand() *cobra.Command {
 	cmd.Flags().StringVar(&since, "since", "", "count the log stands from this moment (RFC3339 or YYYY-MM-DD)")
 	cmd.AddCommand(newLevelLogCommand())
 	return cmd
-}
-
-// writeJSON prints v as one indented JSON document.
-func writeJSON(out io.Writer, v any) error {
-	enc := json.NewEncoder(out)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
 }
 
 // newLevelLogCommand is `lighthouse level log`: the logbook lines of the log stands, filtered.

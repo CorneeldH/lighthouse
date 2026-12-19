@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,7 +52,7 @@ func newQuestionsCommand(env overviewEnv) *cobra.Command {
 				return err
 			}
 			if asJSON {
-				return json.NewEncoder(out).Encode(body)
+				return writeJSON(out, body)
 			}
 			if len(body.Questions) == 0 {
 				_, err = fmt.Fprintln(out, "no questions")
@@ -77,7 +76,7 @@ func newReturnedCommand(env overviewEnv) *cobra.Command {
 				return err
 			}
 			if asJSON {
-				return json.NewEncoder(out).Encode(body)
+				return writeJSON(out, body)
 			}
 			if len(body.Returned) == 0 {
 				_, err = fmt.Fprintln(out, "no returned issues")

@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -107,7 +106,7 @@ func failureRepos(env scheduledEnv, repo string) []string {
 // writeFailures prints list as JSON, or as one line per job.
 func writeFailures(out io.Writer, list []runs.Failure, asJSON bool) error {
 	if asJSON {
-		return json.NewEncoder(out).Encode(list)
+		return writeJSON(out, list)
 	}
 	if len(list) == 0 {
 		_, err := fmt.Fprintln(out, "no unseen failed scheduled runs")

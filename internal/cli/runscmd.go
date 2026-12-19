@@ -2,7 +2,6 @@ package cli
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -88,7 +87,7 @@ func newRunsCommand(env runsEnv) *cobra.Command {
 			return err
 		}
 		if asJSON {
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(doc)
+			return writeJSON(cmd.OutOrStdout(), doc)
 		}
 		return writeRuns(cmd.OutOrStdout(), doc)
 	}
@@ -135,7 +134,7 @@ func newCleanupCommand(env runsEnv) *cobra.Command {
 			return err
 		}
 		if asJSON {
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(doc)
+			return writeJSON(cmd.OutOrStdout(), doc)
 		}
 		return writeCleanup(cmd.OutOrStdout(), doc)
 	}

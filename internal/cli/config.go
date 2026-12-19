@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,21 +52,14 @@ func newConfigCommand() *cobra.Command {
 
 // writeSchema prints config.SchemaDump as one JSON document.
 func writeSchema(out io.Writer) error {
-	data, err := json.Marshal(config.SchemaDump())
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(out, "%s\n", data)
-	return err
+	return writeJSON(out, config.SchemaDump())
 }
 
 // runConfigJSON prints the value of key as one JSON document, with the exit codes of config.Run.
 func runConfigJSON(key string, out, errOut io.Writer) int {
 	value, err := lookupValue(key)
 	if err == nil {
-		var data []byte
-		if data, err = json.Marshal(value); err == nil {
-			_, _ = fmt.Fprintf(out, "%s\n", data)
+		if err = writeJSON(out, value); err == nil {
 			return 0
 		}
 	}
