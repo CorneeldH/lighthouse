@@ -507,7 +507,9 @@
               "readers": [
                 "internal/evidence/publish.go",
                 "internal/evidence/ui.go",
-                "internal/evidence/uirow.go"
+                "internal/evidence/uirow.go",
+                "pack/core/skills/close-issue",
+                "pack/core/skills/write-pr"
               ]
             },
             {
@@ -521,7 +523,8 @@
               ],
               "readers": [
                 "internal/evidence/ui.go",
-                "internal/evidence/uirow.go"
+                "internal/evidence/uirow.go",
+                "pack/core/skills/close-issue"
               ]
             },
             {
@@ -531,7 +534,8 @@
               "about": "The directory the paths of a UI test row must lie under; required when ui_command is set.",
               "example": "e2e/",
               "readers": [
-                "internal/evidence/ui.go"
+                "internal/evidence/ui.go",
+                "pack/core/skills/write-pr"
               ]
             }
           ]
