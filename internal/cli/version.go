@@ -8,17 +8,26 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/selfupdate"
 	"github.com/CorneeldH/lighthouse/internal/version"
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 // newVersionCommand prints the binary version; its child compare orders two tags.
-func newVersionCommand() *cobra.Command {
+// inspect reports the embedded UI; a stamp that is present adds a ui: line.
+func newVersionCommand(inspect func() web.Info) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "version",
 		Short: "Print the version of this binary",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "lighthouse %s\n", version.String())
-			return err
+			out := cmd.OutOrStdout()
+			if _, err := fmt.Fprintf(out, "lighthouse %s\n", version.String()); err != nil {
+				return err
+			}
+			if ui := inspect(); ui.Commit != "" {
+				_, err := fmt.Fprintf(out, "ui: %s (%s)\n", shortCommit(ui.Commit), ui.Status)
+				return err
+			}
+			return nil
 		},
 	}
 	cmd.AddCommand(&cobra.Command{

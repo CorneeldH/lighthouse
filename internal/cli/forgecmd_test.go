@@ -33,6 +33,8 @@ type readForge struct {
 	linked     []forge.IssueChange
 	closer     int
 	checks     []forge.Check
+	files      []string
+	refCheck   *forge.Check
 	logs       map[int64]string // a job without an entry has no log
 	err        error
 
@@ -40,6 +42,10 @@ type readForge struct {
 }
 
 func (r *readForge) Checks(context.Context, int) ([]forge.Check, error) { return r.checks, r.err }
+func (r *readForge) ChangeFiles(context.Context, int) ([]string, error) { return r.files, r.err }
+func (r *readForge) RefChecks(context.Context, string, string) (*forge.Check, error) {
+	return r.refCheck, r.err
+}
 func (r *readForge) JobLog(_ context.Context, job int64) (string, error) {
 	if log, ok := r.logs[job]; ok {
 		return log, nil
@@ -70,7 +76,8 @@ func (r *readForge) ListChanges(_ context.Context, state string) ([]forge.Change
 func (r *readForge) IssueChanges(context.Context, int) ([]forge.IssueChange, error) {
 	return r.linked, r.err
 }
-func (r *readForge) Closer(context.Context, int) (int, error) { return r.closer, r.err }
+func (r *readForge) Closer(context.Context, int) (int, error)             { return r.closer, r.err }
+func (r *readForge) Reopens(context.Context, int) ([]forge.Reopen, error) { return nil, r.err }
 func (r *readForge) Comments(context.Context, int) ([]protocol.Comment, error) {
 	return r.comments, r.err
 }

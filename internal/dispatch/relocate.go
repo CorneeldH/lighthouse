@@ -3,9 +3,11 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -46,7 +48,81 @@ func Relocate(command, worktree string) (string, error) {
 			return verb + " " + candidate, nil
 		}
 	}
-	return "", fmt.Errorf("%s is not in the worktree %s, and no file there has its tail", arg, worktree)
+	return "", &OutsideWorktreeError{Path: arg, Worktree: worktree}
+}
+
+// FindInWorktree lists the files in worktree whose path ends in a tail of missingPath: the
+// candidates for a path a session asked for and did not find. It walks worktree (never .git or
+// node_modules, only regular files) and keeps the files that share the longest tail of at least
+// two components, sorted. Relocate cannot give this: it joins every tail to the root and so finds
+// one file per length. nil is no hit, no worktree, or a missingPath already inside worktree.
+func FindInWorktree(missingPath, worktree string) []string {
+	if worktree == "" {
+		return nil
+	}
+	p, root := filepath.Clean(missingPath), filepath.Clean(worktree)
+	if strings.HasPrefix(p, root+string(filepath.Separator)) {
+		return nil
+	}
+	w := tailWalk{root: root, want: strings.Split(strings.TrimPrefix(p, "/"), "/"), best: 1} // a tail of one component is no hit
+	_ = filepath.WalkDir(root, w.visit)
+	sort.Strings(w.hits)
+	return w.hits
+}
+
+// tailWalk collects, during a walk of root, the files sharing the longest tail with want.
+type tailWalk struct {
+	root string
+	want []string
+	best int
+	hits []string
+}
+
+func (w *tailWalk) visit(path string, d fs.DirEntry, err error) error {
+	if err != nil {
+		return nil // an unreadable entry is skipped, the rest still counts
+	}
+	if d.IsDir() {
+		if d.Name() == ".git" || d.Name() == "node_modules" {
+			return filepath.SkipDir
+		}
+		return nil
+	}
+	if d.Type().IsRegular() {
+		w.add(path)
+	}
+	return nil
+}
+
+func (w *tailWalk) add(path string) {
+	rel := strings.Split(strings.TrimPrefix(path, w.root+string(filepath.Separator)), string(filepath.Separator))
+	n := commonTail(rel, w.want)
+	switch {
+	case n <= w.best && w.best == 1: // a tail of one component is no hit
+	case n < w.best:
+	case n > w.best:
+		w.best, w.hits = n, []string{path}
+	default:
+		w.hits = append(w.hits, path)
+	}
+}
+
+// commonTail is the number of trailing components a and b share.
+func commonTail(a, b []string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[len(a)-1-n] == b[len(b)-1-n] {
+		n++
+	}
+	return n
+}
+
+// OutsideWorktreeError is a handoff path that Relocate cannot bring into the worktree: no tail of
+// it is a file there. The run cannot go on without that file, and no retry makes it appear: a
+// human has to commit and push it, or write the handoff again (#898).
+type OutsideWorktreeError struct{ Path, Worktree string }
+
+func (e *OutsideWorktreeError) Error() string {
+	return fmt.Sprintf("%s is not in the worktree %s, and no file there has its tail", e.Path, e.Worktree)
 }
 
 // WorkPaths are paths.specs and paths.plans of a repo, relative to it.

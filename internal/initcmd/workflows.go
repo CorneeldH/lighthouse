@@ -76,9 +76,20 @@ func fillWorkflows(w io.Writer, desired []packs.Unit, lookup packs.Lookup, insta
 			out = append(out, u)
 			continue
 		}
-		_, _ = fmt.Fprintf(w, "workflow %s not installed: %s\n", name, reason)
+		_, _ = fmt.Fprintf(w, "workflow %s not installed: %s%s\n", name, reason, unblockHint(missing))
 	}
 	return out
+}
+
+// unblockHint points at the install section of the unblock lane when a missing key is one of
+// the bot keys that lane needs; any other missing key, or a lookup error, gets no hint.
+func unblockHint(missing []string) string {
+	for _, key := range missing {
+		if strings.HasPrefix(key, "ci.bot_") {
+			return `; see docs/install.md, section "Opt-in: the unblock lane"`
+		}
+	}
+	return ""
 }
 
 // goLookup answers config keys with internal/config, so the defaults have one source. It
@@ -100,7 +111,7 @@ func (g *goLookup) setup() (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return config.Parse(proposed, configPath)
+	return config.ParseTolerant(proposed, configPath)
 }
 
 func (g *goLookup) lookup(key string) (string, bool, error) {

@@ -30,6 +30,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/agentsmd"
 	"github.com/CorneeldH/lighthouse/internal/automemory"
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/created"
 	"github.com/CorneeldH/lighthouse/internal/deps"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -86,6 +87,8 @@ type Options struct {
 	Lookup              packs.Lookup                                              // config values for workflow placeholders; nil reads the proposed lighthouse.toml with internal/config
 	CountWords          func([]byte) (int, error)                                 // nil means wordcount.Count
 	HostTOML            string                                                    // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
+	AgentsViewURL       string                                                    // --agentsview-url; "" means http://127.0.0.1:8080
+	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)       // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
 	Hostname            func() (string, error)                                    // nil means os.Hostname
 	TailscaleIP         func() (string, error)                                    // nil runs `tailscale ip -4`
 	In                  io.Reader
@@ -131,6 +134,9 @@ func Run(o Options) int {
 	}
 	if o.HostTOML == "" {
 		o.HostTOML = hostconfig.Path()
+	}
+	if o.AgentsViewURL = strings.TrimRight(o.AgentsViewURL, "/"); o.AgentsViewURL == "" {
+		o.AgentsViewURL = defaultAgentsViewURL
 	}
 	if o.Hostname == nil {
 		o.Hostname = os.Hostname
@@ -186,6 +192,7 @@ func execute(o Options) error {
 		return err
 	}
 	names, desired, reqs, chosenPacks := collectChosen(all, chosen)
+	corePack := all["core"]
 	reportPacks(o, all, chosen, m, initialized, notes)
 	// A level with the labels flag acts as --labels on a first init or a switch;
 	// --create-labels is never implied.
@@ -198,7 +205,10 @@ func execute(o Options) error {
 		return err
 	}
 	direction := wantsDirection(root, o)
-	tables, haveRepo, kind, repo, err := configTables(root, chosenPacks, labelsPath, direction, o.ForgeHosts)
+	// Like the labels flag, the glossary stand is known before lighthouse.toml is planned: it
+	// decides whether the [paths] glossary key is proposed.
+	glossary := glossaryWanted(o, root, initialized, lvFiles, corePack.GlossaryTemplate)
+	tables, haveRepo, kind, repo, err := configTables(root, chosenPacks, labelsPath, direction, glossary, o.ForgeHosts)
 	if err != nil {
 		return err
 	}
@@ -229,7 +239,7 @@ func execute(o Options) error {
 	}
 
 	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: all["core"].LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: all["core"].DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand}
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -252,7 +262,10 @@ func execute(o Options) error {
 	if o.Labels {
 		syncLabels(o, root)
 	}
-	return offerHost(o, in)
+	if err := offerHost(o, in); err != nil {
+		return err
+	}
+	return offerAgentsview(o, in)
 }
 
 // checkInitFlags rejects the flag combinations that make no sense.
@@ -533,7 +546,7 @@ func reportPins(o Options, root string) {
 	if o.PinEnv != nil {
 		env = o.PinEnv(root)
 	}
-	env.Git, env.Releases = nil, nil
+	env.Git, env.Releases, env.HTTPGet = nil, nil, nil
 	drift := pins.Drift(pins.Check(context.Background(), env, pins.CheckOptions{Local: true}))
 	if len(drift) == 0 {
 		return
@@ -652,6 +665,8 @@ type seeding struct {
 	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
 	worktreeValue      string       // `[worktree] root` as configured, "" for the default
 	secretScanStand    levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
+	glossary           bool         // the glossary component is on and the core package ships the template
+	glossaryTemplate   []byte
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -686,7 +701,7 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	if err := planGitFiles(root, load, seeds.worktreeValue, &add); err != nil {
 		return nil, err
 	}
-	if err := planSeeds(root, o, desired, load, seeds); err != nil {
+	if err := planSeeds(root, o, desired, load, seeds, &add); err != nil {
 		return nil, err
 	}
 
@@ -898,8 +913,8 @@ func planIgnoreRules(root string, load func(string) (*planned, error), rules []s
 }
 
 // planSeeds plans the files that are the project's once written: the label taxonomy, the
-// direction documents and the dependabot configuration.
-func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (*planned, error), seeds seeding) error {
+// direction documents, the glossary and the dependabot configuration.
+func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (*planned, error), seeds seeding, add *created.Created) error {
 	if seeds.labelsPath != "" && seeds.labelsTemplate != nil {
 		// Seed once: the file is the project's after this, so it is not in the manifest.
 		p, err := load(seeds.labelsPath)
@@ -916,6 +931,9 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 		if err := directionPlan(root, o, seeds.directionTemplates, headingsOf(desired), load); err != nil {
 			return err
 		}
+	}
+	if err := seedGlossary(o, seeds, load, add); err != nil {
+		return err
 	}
 	if seeds.dependabot {
 		if err := dependabotPlan(root, o, load); err != nil {
@@ -1037,11 +1055,11 @@ type existingForge struct {
 // configTables are the tables lighthouse.toml should have: the core tables, then the
 // fragments of the chosen packages in their order (plan M0 (c), design choice 4). A
 // non-empty labelsPath adds the label tables, with that path in [paths] labels; direction adds
-// the [paths] keys of the direction documents. A GitLab
+// the [paths] keys of the direction documents; glossary adds [paths] glossary. A GitLab
 // host is known from extraHosts or from forge.host of an existing lighthouse.toml. kind
 // is the existing [forge] kind, else the kind of the remote, else "". repo is the existing
 // [forge] repo, else the repo of the remote, else "".
-func configTables(root string, chosen []packs.Pack, labelsPath string, direction bool, extraHosts []string) ([]projectconfig.Table, bool, string, string, error) {
+func configTables(root string, chosen []packs.Pack, labelsPath string, direction, glossary bool, extraHosts []string) ([]projectconfig.Table, bool, string, string, error) {
 	var ex existingForge
 	if b, err := os.ReadFile(filepath.Join(root, configPath)); err == nil {
 		if _, err := toml.Decode(string(b), &ex); err != nil {
@@ -1063,14 +1081,7 @@ func configTables(root string, chosen []packs.Pack, labelsPath string, direction
 	if ex.Forge.Kind != "" && ex.Forge.Kind != forge.Kind {
 		forge, haveRepo = projectconfig.Forge{}, false
 	}
-	core := projectconfig.CoreTables(forge, haveRepo)
-	if labelsPath != "" {
-		core = append(core, projectconfig.LabelTables(labelsPath)...)
-	}
-	if direction {
-		core = append(core, projectconfig.DirectionTables()...)
-	}
-	core = append(core, projectconfig.WorkTables()...)
+	core := coreTables(forge, haveRepo, labelsPath, direction, glossary)
 	// kind: the kind that lighthouse.toml has or gets; "" when neither is known.
 	kind := ex.Forge.Kind
 	if kind == "" {
@@ -1082,6 +1093,22 @@ func configTables(root string, chosen []packs.Pack, labelsPath string, direction
 	}
 	tables, err := mergeTables(core, chosen)
 	return tables, haveRepo, kind, repo, err
+}
+
+// coreTables are the tables of lighthouse itself: the core ones, then those of the optional
+// documents this run seeds.
+func coreTables(forge projectconfig.Forge, haveRepo bool, labelsPath string, direction, glossary bool) []projectconfig.Table {
+	core := projectconfig.CoreTables(forge, haveRepo)
+	if labelsPath != "" {
+		core = append(core, projectconfig.LabelTables(labelsPath)...)
+	}
+	if direction {
+		core = append(core, projectconfig.DirectionTables()...)
+	}
+	if glossary {
+		core = append(core, projectconfig.GlossaryTables()...)
+	}
+	return append(core, projectconfig.WorkTables()...)
 }
 
 // mergeTables joins core and the fragments of chosen per table name, in order. A key
@@ -1127,6 +1154,35 @@ func proposeConfig(old []byte, tables []projectconfig.Table) (out []byte, manual
 	return out, manual, err
 }
 
+// removeRemovedKeys drops the keys of config.RemovedKeys that have no Hint from src and
+// reports each on w.
+func removeRemovedKeys(w io.Writer, src []byte) ([]byte, error) {
+	out, removed, err := projectconfig.RemoveKeys(src, config.RemovedKeys)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range removed {
+		_, _ = fmt.Fprintf(w, "lighthouse.toml: [%s] %s verwijderd (niet meer gelezen sinds %s)\n", k.Table, k.Key, k.Version)
+	}
+	warnRemainingRemoved(w, out)
+	return out, nil
+}
+
+// warnRemainingRemoved names the removed keys (without Hint) that src still defines after
+// RemoveKeys, in a form it does not handle (dotted or quoted): they stay, to be removed by hand.
+func warnRemainingRemoved(w io.Writer, src []byte) {
+	var v map[string]any
+	md, err := toml.Decode(string(src), &v)
+	if err != nil {
+		return
+	}
+	for _, k := range config.RemovedKeys {
+		if k.Hint == "" && md.IsDefined(k.Table, k.Key) {
+			_, _ = fmt.Fprintf(w, "warning: lighthouse.toml: sleutel %s.%s is verwijderd; haal hem met de hand weg, init --upgrade raakt hem in deze schrijfwijze niet aan\n", k.Table, k.Key)
+		}
+	}
+}
+
 func planConfig(o Options, load func(string) (*planned, error), desired []packs.Unit, tables []projectconfig.Table, haveRepo bool, writeLevel string) error {
 	p, err := load(configPath)
 	if err != nil {
@@ -1145,6 +1201,9 @@ func planConfig(o Options, load func(string) (*planned, error), desired []packs.
 		migrated, before, after, stale := migrateGateCommand(p.old, installed)
 		reportGateCommand(o.Err, before, after, stale)
 		base = migrated
+		if base, err = removeRemovedKeys(o.Err, base); err != nil {
+			return err
+		}
 	}
 	out, manual, err := proposeConfig(base, tables)
 	if err != nil {

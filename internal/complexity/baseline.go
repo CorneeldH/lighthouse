@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/config"
 )
 
 // BaselineFile is the name of the baseline in the repo root.
@@ -50,7 +52,8 @@ func baselineError(format string, args ...any) error {
 // LoadBaseline reads and strictly validates the baseline in root. The bool is false when the
 // file does not exist, which is not an error.
 func LoadBaseline(root string) (Baseline, bool, error) {
-	data, err := os.ReadFile(filepath.Join(root, BaselineFile))
+	path := filepath.Join(root, BaselineFile)
+	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Baseline{}, false, nil
 	}
@@ -63,14 +66,14 @@ func LoadBaseline(root string) (Baseline, bool, error) {
 	}
 	b := Baseline{Sections: map[Lang]Counts{}, Lines: baselineLines(string(data))}
 	if name := firstUnknownSection(raw); name != "" {
-		return Baseline{}, false, baselineError("unknown section [%s]", name)
+		return Baseline{}, false, config.UnknownKeyError(path, name)
 	}
 	for _, lang := range baselineLangs { // lighthouse: allow-language
 		table, present := raw[string(lang)]
 		if !present {
 			continue
 		}
-		counts, err := parseSection(lang, table)
+		counts, err := parseSection(path, lang, table)
 		if err != nil {
 			return Baseline{}, false, err
 		}
@@ -101,6 +104,21 @@ func firstUnknownSection(raw map[string]any) string {
 	return unknown[0]
 }
 
+// firstUnknownKey returns the alphabetically first key of a section that is not a counter, or "".
+func firstUnknownKey(keys map[string]any) string {
+	var unknown []string
+	for k := range keys {
+		if k != keyCyclomatic && k != keyCognitive && k != keyRepeated {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) == 0 {
+		return ""
+	}
+	sort.Strings(unknown)
+	return unknown[0]
+}
+
 // requireLines fails when a key of lang has no line, as with an inline table or a dotted key:
 // the decoder accepts those, but a finding on them could not point at a line.
 func requireLines(lines map[string]int, lang Lang, keys ...string) error { // lighthouse: allow-language
@@ -112,15 +130,13 @@ func requireLines(lines map[string]int, lang Lang, keys ...string) error { // li
 	return nil
 }
 
-func parseSection(lang Lang, table any) (Counts, error) { // lighthouse: allow-language
+func parseSection(path string, lang Lang, table any) (Counts, error) { // lighthouse: allow-language
 	keys, ok := table.(map[string]any)
 	if !ok {
 		return Counts{}, baselineError("%s is not a section", lang)
 	}
-	for k := range keys {
-		if k != keyCyclomatic && k != keyCognitive && k != keyRepeated {
-			return Counts{}, baselineError("unknown key %s.%s", lang, k)
-		}
+	if k := firstUnknownKey(keys); k != "" {
+		return Counts{}, config.UnknownKeyError(path, string(lang)+"."+k)
 	}
 	var counts Counts
 	var err error

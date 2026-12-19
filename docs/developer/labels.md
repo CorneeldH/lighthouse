@@ -150,26 +150,26 @@ bereikt en gaat er weer af.
 De toets: **kan ik dit gewoon tegen de agent zeggen?** Zo ja → geen label, ongeacht hoeveel
 werk het is. Geen label betekent oppakbaar.
 
-Drie assen. `needs_mind` en `needs_hands` staan los van alles: elk kan naast elk ander label
+Drie assen. `needs_session` en `needs_action` staan los van alles: elk kan naast elk ander label
 staan. Op de wachtas staat hoogstens één label, en `blocked_issue` wint alleen van
 `blocked_external`.
 
 | As | Label | Kleur | Bindt wanneer |
 |---|---|---|---|
-| denken | `3-needs-mind` | `FBCA04` | Corneel moet denken: wat/waarom nog niet scherp, of één keuze van hem blokkeert |
+| denken | `3-needs-session` | `FBCA04` | Corneel moet denken: wat/waarom nog niet scherp, of één keuze van hem blokkeert |
 | wachten | `3-blocked-issue` | `D93F0B` | Wacht op een ander issue in deze repo |
 | wachten | `3-blocked-external` | `D93F0B` | Wacht op derde partij, API, vendor, levering |
-| doen | `3-needs-hands` | `FBCA04` | Hij moet instellen, invoeren, aansluiten, aanschaffen, draaien of testen, of oordelen of het doet wat bedoeld is |
+| doen | `3-needs-action` | `FBCA04` | Hij moet instellen, invoeren, aansluiten, aanschaffen, draaien of testen, of oordelen of het doet wat bedoeld is |
 
 Amber = de bal ligt bij Corneel, rood = buiten.
 
-`lighthouse state label <nr> <key>` past de regel per as toe: `needs_mind` zetten laat een
-blokkadelabel staan; `blocked_issue` zetten laat `needs_mind` en `needs_hands` staan en haalt alleen
-`blocked_external` weg. `<key>` is de sleutel uit `[labels]`, zoals `needs_hands`. De uitvoerregel
+`lighthouse state label <nr> <key>` past de regel per as toe: `needs_session` zetten laat een
+blokkadelabel staan; `blocked_issue` zetten laat `needs_session` en `needs_action` staan en haalt alleen
+`blocked_external` weg. `<key>` is de sleutel uit `[labels]`, zoals `needs_action`. De uitvoerregel
 `label: #<nr> …` noemt alle blokkade- en mens-labels die na de wijziging op het issue staan.
 `lighthouse state return <nr> <key>` doet hetzelfde en zet het issue daarna op `To do`.
 
-Een blokkade haalt `needs_hands` niet weg: het label blijft staan, zodat de handeling niet
+Een blokkade haalt `needs_action` niet weg: het label blijft staan, zodat de handeling niet
 vergeten wordt als de voorganger dicht gaat. De status laat de blokkade winnen, zie
 [priorities.md](../priorities.md#afgeleide-begrippen), *Toestand van een issue*.
 

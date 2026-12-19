@@ -27,7 +27,7 @@ func investigateKey(id int64) string {
 // cannot hand on (recoverReturn).
 var notInvestigated = []string{
 	"reason_needs_brainstorm", "reason_interactive",
-	"reason_own_work", "reason_start_failed", "reason_pusher_no_after",
+	"reason_own_work", "reason_handoff_outside", "reason_start_failed", "reason_pusher_no_after",
 }
 
 // investigation is where the investigation of a Returned runs: the run row that gave it back, or
@@ -222,7 +222,7 @@ func investigatePrompt(issue int, r *parsed) string {
 	if s := r.Header.Session; s != "" {
 		lines = append(lines, "session: "+s)
 	}
-	if t := r.Header.Fields["transcript"]; t != "" {
+	if t := r.Header.Fields["transcript"]; t != "" && !slices.Contains(protocol.Variants("transcript_none"), t) {
 		lines = append(lines, "transcript: "+t)
 	}
 	return strings.Join(lines, "\n")
@@ -323,13 +323,14 @@ func (c runCtx) unchanged() bool {
 		*r.MeasureDirty == m.Dirty && *r.MeasureUnpushed == m.Unpushed && r.MeasureRemoteSHA == m.RemoteSHA
 }
 
-// investigatedLabel is the label key the label field of a 🤖 Investigated asks for: needs_mind, or
-// needs_hands for needs_hands and anything the protocol does not know (a human has to act).
+// investigatedLabel is the label key the label field of a 🤖 Investigated asks for: needs_session for
+// needs_session and the old needs_mind (an Onderzocht on the forge keeps its meaning), else
+// needs_action, also for anything the protocol does not know (a human has to act).
 func investigatedLabel(field string) string {
-	if field == "needs_mind" {
-		return "needs_mind"
+	if field == "needs_session" || field == "needs_mind" {
+		return "needs_session"
 	}
-	return "needs_hands"
+	return "needs_action"
 }
 
 // finishInvestigated finishes the hand-over of an issue whose own 🤖 Investigated stands without

@@ -130,6 +130,7 @@ type Pack struct {
 	Guards             []Guard
 	Config             []projectconfig.Table
 	LabelsTemplate     []byte
+	GlossaryTemplate   []byte
 	DirectionTemplates map[string][]byte
 	Levels             levels.File   // zero (nil Levels) without levels.toml
 	VulnScan           *VulnScanDecl // nil without vuln-scan.toml
@@ -178,9 +179,10 @@ func IsLighthouseRule(rule string) bool {
 	return strings.Contains(rule, skillDirs[0]) || strings.Contains(rule, HookDir) || binaryRule.MatchString(rule)
 }
 
-// binaryRule is a permission for the lighthouse binary itself: one subcommand, never the
-// bare binary or another program whose name starts with "lighthouse".
-var binaryRule = regexp.MustCompile(`^Bash\(lighthouse [a-z-]+(:\*)?\)$`)
+// binaryRule is a permission for the lighthouse binary itself: one subcommand, or a
+// subcommand and its own subcommand (`direction refs`), never the bare binary or another
+// program whose name starts with "lighthouse".
+var binaryRule = regexp.MustCompile(`^Bash\(lighthouse [a-z-]+( [a-z-]+)?(:\*)?\)$`)
 
 // installDirs are the directories a file unit may live in; agents are files named
 // .claude/agents/lighthouse-<name>.md directly. No package installs into
@@ -447,11 +449,15 @@ func (l *loader) target(top, rest, rel string, data []byte) (string, error) {
 	return "", fmt.Errorf("package %s: unknown file %s", l.name, rel)
 }
 
-// templateTarget collects labels.md and a direction template, and gives the install path
+// templateTarget collects labels.md, glossary.md and a direction template, and gives the install path
 // of the pull request template.
 func (l *loader) templateTarget(rest, rel string, data []byte) (string, error) {
 	if rest == "labels.md" {
 		l.p.LabelsTemplate = data
+		return "", nil
+	}
+	if rest == "glossary.md" {
+		l.p.GlossaryTemplate = data
 		return "", nil
 	}
 	if slices.Contains(DirectionTemplateNames, rest) {
@@ -462,7 +468,7 @@ func (l *loader) templateTarget(rest, rel string, data []byte) (string, error) {
 		return "", nil
 	}
 	if rest != "pull_request_template.md" {
-		return "", fmt.Errorf("package %s: templates/ holds only pull_request_template.md, labels.md, %s, not %s", l.name, strings.Join(DirectionTemplateNames, ", "), rel)
+		return "", fmt.Errorf("package %s: templates/ holds only pull_request_template.md, labels.md, glossary.md, %s, not %s", l.name, strings.Join(DirectionTemplateNames, ", "), rel)
 	}
 	return PRTemplatePath, nil
 }

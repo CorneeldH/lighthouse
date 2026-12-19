@@ -31,11 +31,12 @@ P2 = "321d79fc"
 [labels]
 blocked_issue = "3-blocked-issue"
 blocked_external = "3-blocked-external"
-needs_mind = "3-needs-mind"
-needs_hands = "3-needs-hands"
+needs_session = "3-needs-session"
+needs_action = "3-needs-action"
 area_prefix = "2-area:"
 
 [paths]
+glossary = "docs/woordenlijst.md"
 labels = "docs/developer/labels.md"
 tenets = "docs/developer/uitgangspunten.md"
 areas = "docs/developer/areas"
@@ -69,6 +70,36 @@ resume = true
 [review]
 # Local roborev review in /lighthouse-write-pr (#119); see .roborev.toml.
 roborev = "local"
+# Paths that make /lighthouse-write-pr also run roborev security (#834): exec-heavy and token/auth
+# code, the serve HTTP API, hooks, workflows (and the pushed workflows), self-update. Setting the key
+# replaces the generic default, so its globs (the last six) are repeated here.
+security_paths = [
+  "internal/procrun/**",
+  "internal/shellcmd/**",
+  "internal/gitinvocations/**",
+  "internal/forge/**",
+  "internal/secretscan/**",
+  "internal/repoconfig/**",
+  "internal/server/**",
+  "internal/nodeapi/**",
+  "internal/nodeserve/**",
+  "pack/core/hooks/**",
+  ".claude/hooks/**",
+  ".github/workflows/**",
+  "pack/core/workflows/**",
+  "pack/core/scripts/**",
+  "internal/pusher/**",
+  "internal/workflowguard/**",
+  "internal/selfupdate/**",
+  "internal/hooks/**",
+  "internal/gate/**",
+  "internal/commitgate/**",
+  "internal/gitenvscrub/**",
+  "**/*auth*",
+  "**/*token*",
+  "**/*secret*",
+  "**/*credential*",
+]
 
 # `lighthouse tick` bedient deze repo alleen met deze tabel (docs/tick.md, *Vereisten per repo*). De
 # skills herkennen er ook de controller-modus aan.
@@ -91,26 +122,35 @@ max_judgments = 15
 [pins.superpowers]
 kind = "plugin"
 repo = "obra/superpowers"
-version = "7.0.2"
+version = "7.1.0"
 
 [pins.kenn-forge]
 kind = "tool"
 repo = "kenn-io/forge"
-version = "0.10.0"
+version = "0.12.0"
 command = "kenn-forge"
 version_args = ["version"]
 
 [pins.roborev]
 kind = "tool"
 repo = "roborev-dev/roborev"
-version = "0.77.0"
+version = "0.79.0"
 version_args = ["version"]
 
 [pins.codex]
 kind = "tool"
 repo = "openai/codex"
-version = "0.174.0"
+version = "0.177.4"
 tag_prefix = "rust-v"
+
+# agentsview (optioneel) heeft geen command op het PATH nodig: de versie komt van de lokale server.
+# De URL is vast (loopback); wie agentsview elders draait, krijgt van `pins check` een foutregel.
+[pins.agentsview]
+kind = "tool"
+repo = "kenn-io/agentsview"
+version = "0.51.0"
+tag_prefix = "v"
+version_url = "http://127.0.0.1:8080/api/v1/version"
 
 # Het procesverslag van lighthouse zelf (docs/report.md, docs/developer/verslag/README.md).
 [report]

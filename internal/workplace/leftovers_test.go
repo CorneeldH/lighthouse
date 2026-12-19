@@ -3,6 +3,7 @@ package workplace
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -114,6 +115,36 @@ func TestLeftoversIgnoresOtherKinds(t *testing.T) {
 	}
 }
 
+func TestLeftoverRecoveryRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	db := openLeftoverDB(t)
+	in := Leftover{Repo: "o/a", Issue: 3, WorkspaceID: "w1", Path: "/p", Reason: "unfinished merge", Recovery: "git -C /p merge --abort"}
+	if err := RecordLeftover(ctx, db, in, leftoverNow); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Leftovers(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Leftover{in}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Leftovers = %+v, want %+v", got, want)
+	}
+	raw, err := json.Marshal(Leftover{Repo: "o/a", WorkspaceID: "w1", Path: "/p", Reason: "dirty"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"repo":"o/a","issue":0,"workspace_id":"w1","path":"/p","reason":"dirty"}`; string(raw) != want {
+		t.Errorf("json = %s, want %s", raw, want)
+	}
+	stored, err := json.Marshal(leftoverValue{Issue: 3, Path: "/p", Reason: "dirty"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"issue":3,"path":"/p","reason":"dirty"}`; string(stored) != want {
+		t.Errorf("stored json = %s, want %s", stored, want)
+	}
+}
+
 func TestLeftoversEmptyNotNil(t *testing.T) {
 	got, err := Leftovers(context.Background(), openLeftoverDB(t))
 	if err != nil {
@@ -153,5 +184,29 @@ func TestLeftoverPerNode(t *testing.T) {
 	}
 	if got, _ = Leftovers(ctx, db); len(got) != 0 {
 		t.Errorf("after clearing self: %+v, want none", got)
+	}
+}
+
+func TestNewCleanupDocNilIsEmpty(t *testing.T) {
+	b, err := json.Marshal(NewCleanupDoc(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != `{"cleanup":[]}` {
+		t.Errorf("NewCleanupDoc(nil) = %s, want {\"cleanup\":[]}", b)
+	}
+}
+
+func TestLoadCleanupDocEmptyDB(t *testing.T) {
+	doc, err := LoadCleanupDoc(context.Background(), openLeftoverDB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != `{"cleanup":[]}` {
+		t.Errorf("LoadCleanupDoc = %s, want {\"cleanup\":[]}", b)
 	}
 }

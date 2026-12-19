@@ -49,7 +49,7 @@
                 {
                   "id": 65,
                   "author": "lh-bot",
-                  "body": "🤖 Onderzocht\nlabel: needs_hands\ncause: secret ontbreekt\nsession: 22222222-2222-4333-8444-555555555555\n\nZet het secret DEPLOY_KEY in de repo-instellingen.\n\n<sub>session 22222222-2222-4333-8444-555555555555</sub>",
+                  "body": "🤖 Onderzocht\nlabel: needs_action\ncause: secret ontbreekt\nsession: 22222222-2222-4333-8444-555555555555\n\nZet het secret DEPLOY_KEY in de repo-instellingen.\n\n<sub>session 22222222-2222-4333-8444-555555555555</sub>",
                   "created_at": "2026-10-31T11:00:00Z",
                   "url": "https://github.com/o/r/issues/7#issuecomment-65",
                   "rocket": false
@@ -82,8 +82,8 @@
         "labels": {
           "BlockedIssue": "blocked_issue",
           "BlockedExternal": "blocked_external",
-          "NeedsMind": "needs_mind",
-          "NeedsHands": "needs_hands",
+          "NeedsSession": "needs_session",
+          "NeedsAction": "needs_action",
           "LocationPrefix": "",
           "AreaPrefix": ""
         },
@@ -176,7 +176,7 @@
       "run_id": 6,
       "language": "nl",
       "end": true,
-      "label": "needs_hands",
+      "label": "needs_action",
       "outcome": "returned"
     }
   ]

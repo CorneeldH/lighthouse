@@ -66,6 +66,12 @@ you start. If the issue demonstrably touches an open question from the third (a 
 at gate 4. Only a question that demonstrably concerns the work of this issue counts. If the
 heading is missing or says "None.", no report.
 
+Read the acceptance criteria from the body of step 1 (no extra call). If a criterion describes an
+action (read, check, consider, verify, review) without naming the trace it leaves, report one line per
+such criterion: `ac: "<criterion>" describes an action; measurable form: "<proposal naming the file,
+PR-body line or command output>"`. A criterion that already names a result gets no line and no
+judgment. This report does not block the start: no question, no stop, the route goes on.
+
 **Already done?** Ask this before the worktree: an issue that is already done then costs no
 branch. It is a targeted search on *this* issue, not a bulk scan. Pick a core term from the issue
 (function, file, config key) and run this as **one Bash call** (not four separate ones; the KPI
@@ -96,7 +102,9 @@ Report exactly one line, of one of three kinds:
   text. Post `/lighthouse-write-handoff` (controller mode) with `next: /lighthouse-close-issue
   <nr>`, the evidence (the commit sha) under `Context:`, from the worktree of the issue, and
   stop. The controller then starts `/lighthouse-close-issue` (row `handoff`); its entry B verifies
-  the criteria and asks itself when some stay open. You never close yourself. When the evidence
+  the criteria. When some stay open it asks, or, when every open criterion is code or docs, it
+  hands back once to `/lighthouse-start-issue <nr>` with the open criteria under `Context:`. You
+  never close yourself. When the evidence
   is *in doubt* (only a commit with `(#<nr>)` in its subject that seems to deliver the work but
   covers the AC uncertainly; a mention in a commit body, spec or plan stays `no`, second form,
   and goes on to step 3), post one bundle with `lighthouse ask --issue <nr> --phase start`
@@ -136,11 +144,11 @@ Report the one `board:` line the command prints. Only `To do` (and a legacy `On 
 Without `[forge.board]` (`lighthouse config forge.board.project_number`
 gives rc 1) the command prints `board: skipped — no [forge.board] configured`. A `board: skipped`
 line is not a stop: picking up goes on. A `board: ERROR` line (rc 2, broken config) is reported
-and picking up goes on as well. Skip the step on every blockade, also with `labels.needs_mind`: a
+and picking up goes on as well. Skip the step on every blockade, also with `labels.needs_session`: a
 `labels.blocked_*` label from step 2, or an open `blocked_by` without a label (*label missing*). The issue may get a spec, but the plan and
 the execution wait, and the board would show `In progress` for work that stands still. It stays
 on `To do`, also with `labels.blocked_issue`: the controller parks a blocked issue there too.
-Skip it as well on `labels.needs_hands`: the next step is a human's, and the
+Skip it as well on `labels.needs_action`: the next step is a human's, and the
 board stays on `To do`.
 
 The status `Controller` (only if present, with a `[controller]` table) stays: the controller
@@ -191,11 +199,11 @@ Then execute the reported route:
 
 | Line | Execution |
 |---|---|
-| route `stop` (`labels.needs_hands`) | report what the human has to do first and stop; no execution, no spec, no plan; the stop comes before **Blocked?**, so also with `— blocker #<x> open` no handoff; on a stop at 4b no scout goes out, and the line `heading:scout_skipped — <label>: the next step is a human's, no plan follows.` is reported; in a controller run post no handoff (the controller sends such an issue to `RowInteractive`) |
+| route `stop` (`labels.needs_action`) | report what the human has to do first and stop; no execution, no spec, no plan; the stop comes before **Blocked?**, so also with `— blocker #<x> open` no handoff; on a stop at 4b no scout goes out, and the line `heading:scout_skipped — <label>: the next step is a human's, no plan follows.` is reported; in a controller run post no handoff (the controller sends such an issue to `RowInteractive`) |
 | gate `0` (**unknown**; in a controller run, if present, also **lapsed** or **unlinked**) | stop, with the reason from the line; no board, no route, no handoff: the human repairs the relation or the label |
 | gate `1` | call that skill, done |
 | gate `2` | `superpowers:systematic-debugging` |
-| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_mind` |
+| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_session` |
 | gate `4b` | `superpowers:writing-plans` |
 | gate `4a` | execute directly |
 
@@ -235,16 +243,16 @@ stop. The controller returns the issue with "needs a brainstorm".
 Report the choice in one line: `— stacked on #<x>`, `— waits for #<x>` or
 `— waits for #<x>, handoff posted`.
 
-**Gate 4c: needs_mind.** The spec shapes the issue. Once the user has approved the spec
+**Gate 4c: needs_session.** The spec shapes the issue. Once the user has approved the spec
 (an approved spec, written), remove the label so the issue is no longer held for thinking. Only
-`labels.needs_mind` comes off, never a swap to `labels.blocked_issue`: a blockade is a label of its own
+`labels.needs_session` comes off, never a swap to `labels.blocked_issue`: a blockade is a label of its own
 on its own axis and stays as it is.
 
 ```bash
-lighthouse forge issue edit <nr> --remove-label "$(lighthouse config labels.needs_mind)"
+lighthouse forge issue edit <nr> --remove-label "$(lighthouse config labels.needs_session)"
 ```
 
-Skip it when the issue does not carry `labels.needs_mind`. A spec the user has not approved
+Skip it when the issue does not carry `labels.needs_session`. A spec the user has not approved
 leaves the label on.
 
 #### Scout: reconnaissance at 4b and 4c
@@ -400,6 +408,6 @@ whether gates 1 and 2 fire at all or are dead wood.
 - **This skill sets exactly one transition on the board: `To do` → `In progress`** (a legacy `On hold` item too).
   Plus one comment by `route-mark`.
   No other status, and one label change: after an approved spec at gate `4c` it takes off
-  `labels.needs_mind` (see Gate 4c below).
+  `labels.needs_session` (see Gate 4c below).
   `Controller` (if present) stays: a handover to the controller. For the rest
   the same line as the board-sweep skill, if present.

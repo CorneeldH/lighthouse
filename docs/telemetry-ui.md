@@ -6,7 +6,9 @@ vaak moest werk na de merge hersteld worden. Het tabblad leest alleen de databas
 readonly-verbinding; het leest geen forge en schrijft niets. De UI-teksten zijn Engels, zoals de
 rest van de UI.
 
-![Het tabblad Telemetry](images/ui-telemetry.png)
+![Het tabblad Telemetry](images/ui-telemetry-light.png)
+
+In het donkere thema ziet het tabblad er zo uit: [ui-telemetry-dark.png](images/ui-telemetry-dark.png).
 
 ## De vier delen
 
@@ -85,7 +87,9 @@ zijn:
 
 ## Wat het tabblad vult
 
-Drie opdrachten schrijven wat het tabblad leest; geen ervan draait vanuit het tabblad.
+Drie opdrachten schrijven wat het tabblad leest; geen ervan draait vanuit het tabblad. De
+vier leesopdrachten `lighthouse telemetry components|coverage|timeline|trajectories` geven
+dezelfde JSON als de endpoints hieronder, zonder draaiende `serve`.
 
 - **`lighthouse telemetry collect`** leest de Claude Code-transcripten van de repo: inzet
   (`setups`: model, harness, lane), tokens en kosten (`usage`), sessies en hun vragen. De
@@ -100,7 +104,12 @@ Drie opdrachten schrijven wat het tabblad leest; geen ervan draait vanuit het ta
   `lighthouse route-mark` ook voor handwerk een route vastlegt), gebied (uit het gebiedslabel) en PR-grootte (coderegels). Een traject zonder
   triagemarker kost bij elke run twee forge-lezingen en een `traits #<issue>:`-regel, tot de
   marker er is. Een gebied zoekt hij alleen met `[labels] area_prefix`. Wat de forge niet kon
-  leveren (bijvoorbeeld een mislukte lezing van de comments) blijft leeg tot een volgende run. Zie
+  leveren (bijvoorbeeld een mislukte lezing van de comments) blijft leeg tot een volgende run.
+  Een herstel is van een van vier soorten: `fix`, `revert`, `bug_issue` of `reopen`. `reopen` is
+  een issue dat de PR met `Closes` sloot en dat in `(merged_at, merged_at + 7 dagen]` heropend
+  wordt, bijvoorbeeld door ingang C van `lighthouse-close-issue`. Een heropening buiten het venster
+  of van een issue dat de PR alleen met `Refs` noemt telt niet. Alleen het issue van de branch
+  (`issue-<n>-…`) wordt gecontroleerd, niet elk ander issue dat de PR met `Closes` sluit. Zie
   [`install.md`](install.md), *Herstel na merge*.
 
 Een database die nog niet gemigreerd is (zonder `review_runs` of een andere tabel) geeft geen
@@ -108,7 +117,8 @@ fout: Coverage meldt *database not migrated* met de ontbrekende tabellen.
 
 ## Endpoints
 
-Het tabblad leest vijf endpoints. De filterparameters zijn `repo`, `route`, `size`, `pr_size`,
+Het tabblad leest vijf endpoints; elk heeft een CLI-tegenhanger (zie [`install.md`](install.md),
+*Inzet, kosten en tokens*) die dezelfde JSON uit dezelfde functie print. De filterparameters zijn `repo`, `route`, `size`, `pr_size`,
 `area`, `model` en `harness`:
 
 - `GET /api/telemetry/components` (alle filterparameters) — de vergelijkingsblokken, met `label`,

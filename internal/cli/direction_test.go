@@ -101,3 +101,83 @@ func TestDirectionCheckCommand(t *testing.T) {
 		}
 	})
 }
+
+const (
+	refsSpecFile  = "spec.md"
+	refsCouldNot  = "COULD NOT CHECK"
+	refsStratName = "s.md"
+	refsTenetName = "t.md"
+	refsGot       = "code %d out %q err %q"
+	refsTOMLName  = "lighthouse.toml"
+	refsNLProj    = "[project]\nlanguage = \"nl\"\n"
+	refsNLTOML    = refsNLProj + "\n[labels]\narea_prefix = \"2-area:\"\n\n[paths]\nlabels = \"labels.md\"\n" +
+		"strategy = \"s.md\"\ntenets = \"t.md\"\nareas = \"areas\"\n"
+	refsNLLabels   = "| Label | Kleur | Betekenis |\n|---|---|---|\n| `2-area:dispatcher` | `4C1D95` | d |\n"
+	refsNLStrategy = "# S\n\n## Diagnose\n\nx\n\n## Voor wie\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **S1** x\n\n## Roadmap\n\nx\n"
+	refsNLTenets   = "# T\n\n## A. Een boven twee\n\n*Bewijs*: [a](s.md), [b](s.md)\n"
+	refsNLArea     = "# D\n\n## Crux\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **N1** x\n"
+)
+
+func refsRepo(t *testing.T, spec string) {
+	t.Helper()
+	directionRepo(t, map[string]string{refsTOMLName: refsNLTOML, "labels.md": refsNLLabels, refsStratName: refsNLStrategy,
+		refsTenetName: refsNLTenets, "areas/dispatcher.md": refsNLArea, refsSpecFile: spec})
+}
+
+func runDirectionRefs(t *testing.T, args ...string) (code int, out, errOut string) {
+	t.Helper()
+	var o, e bytes.Buffer
+	root := NewRoot(strings.NewReader(""), &o, &e)
+	root.SetArgs(append([]string{"direction", "refs"}, args...))
+	code = execute(root, &e)
+	return code, o.String(), e.String()
+}
+
+// Classification: cli-output. Fails when an unknown ID stops giving exit 1 with path:line:.
+func TestDirectionRefs_ErrorGivesExit1WithPathLine(t *testing.T) {
+	refsRepo(t, "x\n\nzie dispatcher N9\n")
+	code, out, _ := runDirectionRefs(t, refsSpecFile)
+	if code != 1 || !strings.Contains(out, "spec.md:3") {
+		t.Errorf("code %d out %q, want 1 and spec.md:3", code, out)
+	}
+}
+
+// Classification: cli-output. Fails when a clean spec stops giving silent exit 0.
+func TestDirectionRefs_NoFindingExit0(t *testing.T) {
+	refsRepo(t, "zie dispatcher N1\n")
+	if code, out, errOut := runDirectionRefs(t, refsSpecFile); code != 0 || len(out) > 0 || len(errOut) > 0 {
+		t.Errorf(refsGot, code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when a repo without direction paths stops saying it skipped.
+func TestDirectionRefs_WithoutPathsSaysSkipped(t *testing.T) {
+	directionRepo(t, map[string]string{refsTOMLName: refsNLProj, refsSpecFile: "dispatcher N9\n"})
+	code, out, _ := runDirectionRefs(t, refsSpecFile)
+	if code != 0 || !strings.Contains(out, "direction refs: overgeslagen — ") {
+		t.Errorf("code %d out %q, want 0 and overgeslagen", code, out)
+	}
+}
+
+// Classification: cli-output. Fails when a missing file stops giving exit 2 with COULD NOT CHECK.
+func TestDirectionRefs_MissingFileExit2(t *testing.T) {
+	refsRepo(t, "x\n")
+	code, out, errOut := runDirectionRefs(t, "nope.md")
+	if code != 2 || len(out) > 0 || !strings.Contains(errOut, refsCouldNot) {
+		t.Errorf(refsGot, code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when an absolute path in the repo stops giving the finding of the relative one.
+func TestDirectionRefs_AbsolutePathExit1(t *testing.T) {
+	refsRepo(t, "zie dispatcher N9\n")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, wantOut, _ := runDirectionRefs(t, refsSpecFile)
+	code, out, _ := runDirectionRefs(t, filepath.Join(cwd, refsSpecFile))
+	if code != 1 || out != wantOut || !strings.Contains(out, "spec.md:1") {
+		t.Errorf("code %d out %q, want 1 and %q", code, out, wantOut)
+	}
+}

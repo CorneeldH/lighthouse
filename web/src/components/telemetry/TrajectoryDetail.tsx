@@ -49,7 +49,7 @@ export function TrajectoryDetail({ id }: { id: number }): JSX.Element {
     return (
       <div className="space-y-2">
         {back}
-        <p role="alert">Trajectory not found</p>
+        <p role="alert">Trajectory not found — go back to the overview and pick another</p>
       </div>
     )
   }

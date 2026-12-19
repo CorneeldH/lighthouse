@@ -12,7 +12,17 @@ const (
 	maxSystemLines = 100
 	maxAreaLines   = 300
 	maxSummary     = 120
+	// maxCoreLines is the limit of the core area: core is the broad area (decision #836).
+	maxCoreLines = 400
 )
+
+// areaLimit is the line limit of the doc of one area.
+func areaLimit(name string) int {
+	if name == "core" {
+		return maxCoreLines
+	}
+	return maxAreaLines
+}
 
 // Result is what Check found.
 type Result struct {
@@ -46,6 +56,7 @@ func Check(root string, cfg Config) (Result, error) {
 	checkPackages(r, owners, readme, add)
 	checkSkills(r, owners, readme, add)
 	checkMultiOwned(owners, areas, add)
+	checkRetiredDir(r, add)
 
 	if system == nil {
 		add(readme, 1, "system doc is missing")
@@ -54,8 +65,14 @@ func Check(root string, cfg Config) (Result, error) {
 	}
 	for _, d := range areas {
 		checkArea(r, d, cfg, add)
-		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), maxAreaLines)...)
+		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), areaLimit(areaName(d)))...)
 	}
+
+	ff, err := checkFactoryDoc(root, cfg, r, areas, add)
+	if err != nil {
+		return Result{}, err
+	}
+	fs = append(fs, ff...)
 
 	notes, err := checkProse(r, system, areas, func(p string, line int, msg string) {
 		fs = append(fs, finding{p, line, msg})
@@ -98,6 +115,18 @@ func checkSkills(r *Repo, owners map[string][]string, readme string, add addFunc
 			add(s.Dir+"/SKILL.md", 1, "skill %s has neither SKILL.md nor both variants claude/SKILL.md and agents/SKILL.md", s.Dir)
 		case s.Doc == "":
 			add(s.Source, 1, "skill %s has no description", s.Dir)
+		}
+	}
+}
+
+// retiredDir is the map of old specs and plans, removed in #835: it must not come back.
+const retiredDir = "docs/developer/planning/"
+
+// checkRetiredDir reports each tracked file under the retired planning directory.
+func checkRetiredDir(r *Repo, add addFunc) {
+	for _, t := range r.Tracked {
+		if strings.HasPrefix(t, retiredDir) {
+			add(t, 1, "file under %s: the directory is retired, specs and plans live in .lighthouse/work/ and the issue", retiredDir)
 		}
 	}
 }
@@ -234,4 +263,85 @@ func anySkill(r *Repo, pattern string) bool {
 		}
 	}
 	return false
+}
+
+// checkFactoryDoc reads factory.md and checks it; a missing doc is one finding.
+func checkFactoryDoc(root string, cfg Config, r *Repo, areas []*Doc, add addFunc) ([]finding, error) {
+	f, err := ReadFactory(root, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if f == nil {
+		add(path.Join(cfg.Dir, factoryFile), 1, "factory doc is missing: write it by hand, generate never creates it")
+		return nil, nil
+	}
+	return checkFactory(r, f, areas, add)
+}
+
+// checkFactory reports what is wrong with the hand list of factory.md and with its block.
+func checkFactory(r *Repo, f *Doc, areas []*Doc, add addFunc) ([]finding, error) {
+	list := factoryList(f)
+	for _, it := range list {
+		checkFactoryItem(r, f, it, add)
+	}
+	checkFactoryOverlap(f, list, add)
+	block, err := FactoryBlock(r, areas, f)
+	if err != nil {
+		return nil, err
+	}
+	return checkBlock(f, block, maxAreaLines), nil
+}
+
+// factoryItem is one hand-list entry with the list it came from.
+type factoryItem struct {
+	FactoryEntry
+	key       string
+	wantText  string // the key of the required text: summary or reason
+	needIssue bool   // the issue is required
+}
+
+// factoryList is the on_the_way and repo_only entries in file order per list.
+func factoryList(f *Doc) []factoryItem {
+	var out []factoryItem
+	for _, e := range f.Front.OnTheWay {
+		out = append(out, factoryItem{e, "on_the_way", "summary", true})
+	}
+	for _, e := range f.Front.RepoOnly {
+		out = append(out, factoryItem{e, "repo_only", "reason", false})
+	}
+	return out
+}
+
+// checkFactoryItem reports a missing field, a bad issue number or a path git does not track.
+func checkFactoryItem(r *Repo, f *Doc, it factoryItem, add addFunc) {
+	missing := func(field string) {
+		add(f.Path, it.Line, "%s entry has no %s", it.key, field)
+	}
+	if it.Path == "" {
+		missing("path")
+	} else if !r.HasPath(it.Path) {
+		add(f.Path, it.Line, "path %s does not exist", it.Path)
+	}
+	if it.Text == "" {
+		missing(it.wantText)
+	}
+	switch {
+	case it.Issue == "" && it.needIssue:
+		missing("issue")
+	case it.Issue != "":
+		if _, ok := issueNumber(it.Issue); !ok {
+			add(f.Path, it.Line, "%s entry has issue %q: want a positive number", it.key, it.Issue)
+		}
+	}
+}
+
+// checkFactoryOverlap reports each entry whose path equals, or lies under or over, an earlier one.
+func checkFactoryOverlap(f *Doc, list []factoryItem, add addFunc) {
+	for i, a := range list {
+		for _, b := range list[:i] {
+			if a.Path != "" && b.Path != "" && (underPath(a.Path, b.Path) || underPath(b.Path, a.Path)) {
+				add(f.Path, a.Line, "path %s overlaps %s on line %d", a.Path, b.Path, b.Line)
+			}
+		}
+	}
 }

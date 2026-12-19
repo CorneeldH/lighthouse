@@ -145,6 +145,32 @@ func (e tickEnv) nodeMarkers(ctx context.Context) (markers []park.Marker, from m
 	return markers, from, unread
 }
 
+// nodeTranscriptURLs maps each node_id to the transcript_url its info reported. It reads the
+// info the client already keeps for this tick, so it adds no request. A node whose info does not
+// read, that sends none (an older node) or whose template is not valid has no entry; an invalid
+// template gets one line on errOut.
+func nodeTranscriptURLs(ctx context.Context, env tickEnv, errOut io.Writer) map[string]string {
+	if env.serves == nil {
+		return nil
+	}
+	var out map[string]string
+	for _, id := range env.serves.ids() {
+		info, err := env.serves.clients[id].Info(ctx)
+		if err != nil || info.TranscriptURL == "" {
+			continue
+		}
+		if err := hostconfig.CheckTranscriptURL(info.TranscriptURL); err != nil {
+			_, _ = fmt.Fprintf(errOut, "lighthouse: node %s (%s): transcript_url ignored: %s\n", env.serves.names[id], id, oneLine(err))
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[id] = info.TranscriptURL
+	}
+	return out
+}
+
 // pushUsage sends the tick's PAUSE and alarm mirror to every node (PUT usage), as they are, or
 // none for a file that is not there. A node that does not take it keeps what it had: one line on
 // errOut, no tick error. A file that does not read sends nothing, so a node never loses a pause

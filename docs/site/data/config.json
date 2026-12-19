@@ -157,6 +157,7 @@
               "about": "The repository as owner/name. With kind gitlab, group/name or group/subgroup/.../name.",
               "example": "owner/name",
               "readers": [
+                "internal/architecture/repo.go",
                 "internal/boardstart/boardstart.go",
                 "internal/cli/forge_label.go",
                 "internal/cli/level.go",
@@ -503,8 +504,11 @@
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/close-issue",
                 "pack/core/skills/write-issue",
+                "pack/core/skills/review-plan",
+                "pack/core/skills/review-spec",
                 "internal/architecture/repo.go",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
               ]
@@ -519,17 +523,35 @@
                 "internal/scheduled/mapplanned/mapplanned.go",
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/write-issue",
+                "pack/core/skills/review-plan",
+                "pack/core/skills/review-spec",
                 "internal/repoconfig/repoconfig.go",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
+              ]
+            },
+            {
+              "key": "paths.glossary",
+              "level": "advanced",
+              "required": "no",
+              "about": "The file with the project's glossary, one place for the domain terms. `lighthouse init` seeds it when missing.",
+              "example": "docs/glossary.md",
+              "readers": [
+                "internal/repoconfig/repoconfig.go",
+                "internal/projectconfig/projectconfig.go",
+                "internal/initcmd/initcmd.go",
+                "internal/initcmd/uninstall.go",
+                "internal/initcmd/glossary.go",
+                "pack/core/instructions/AGENTS.md"
               ]
             },
             {
               "key": "paths.architecture",
               "level": "advanced",
               "required": "no",
-              "about": "The folder with the architecture docs, one per area and one for the system; the binary checks it, and write-pr proves per affected area that its doc is in the PR.",
+              "about": "The folder with the architecture docs, one per area and one for the system; the binary checks it, and write-pr proves per affected area that its doc is in the PR. Only works in the lighthouse repo: without the key write-pr skips the docs row.",
               "example": "docs/architecture",
               "readers": [
                 "internal/architecture/repo.go",
@@ -537,14 +559,6 @@
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-pr"
               ]
-            },
-            {
-              "key": "paths.history",
-              "level": "advanced",
-              "required": "no",
-              "about": "The file with the project's history; only the lighthouse binary checks it for now.",
-              "example": "docs/history.md",
-              "readers": []
             },
             {
               "key": "paths.labels",
@@ -594,7 +608,6 @@
                 "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
                 "internal/pusher/floor.go",
-                "internal/pusher/pusher.go",
                 "internal/repoconfig/repoconfig.go",
                 "internal/review/openpoints.go",
                 "internal/telemetry/collect/plan.go",
@@ -633,7 +646,6 @@
                 "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
                 "internal/pusher/floor.go",
-                "internal/pusher/pusher.go",
                 "internal/repoconfig/repoconfig.go",
                 "internal/review/openpoints.go",
                 "pack/core/skills/review-spec",
@@ -653,7 +665,10 @@
                 "internal/repoconfig/repoconfig.go",
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/write-issue",
+                "pack/core/skills/review-plan",
+                "pack/core/skills/review-spec",
                 "internal/direction/direction.go",
+                "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
               ]
@@ -731,10 +746,10 @@
               ]
             },
             {
-              "key": "labels.needs_hands",
+              "key": "labels.needs_action",
               "level": "advanced",
               "required": "no",
-              "default": "needs-hands",
+              "default": "needs-action",
               "about": "The label for an issue that needs manual work.",
               "readers": [
                 "internal/repoconfig/repoconfig.go",
@@ -744,10 +759,10 @@
               ]
             },
             {
-              "key": "labels.needs_mind",
+              "key": "labels.needs_session",
               "level": "advanced",
               "required": "no",
-              "default": "needs-mind",
+              "default": "needs-session",
               "about": "The label for an issue that waits for a person's thinking: shaping or a decision.",
               "readers": [
                 "internal/repoconfig/repoconfig.go",
@@ -869,6 +884,23 @@
               "readers": [
                 "internal/roborev/gate.go",
                 "pack/core/skills/write-pr"
+              ]
+            },
+            {
+              "key": "review.security_paths",
+              "level": "advanced",
+              "required": "no",
+              "default": [
+                ".claude/hooks/**",
+                ".github/workflows/**",
+                "**/*auth*",
+                "**/*token*",
+                "**/*secret*",
+                "**/*credential*"
+              ],
+              "about": "Globs of sensitive paths: when the diff of a branch touches one, the local roborev review also runs a security-type review.",
+              "readers": [
+                "internal/roborev/gate.go"
               ]
             }
           ]
@@ -1183,7 +1215,7 @@
               "key": "python.nightly_workflow",
               "level": "advanced",
               "required": "no",
-              "about": "The workflow that runs the nightly coverage job.",
+              "about": "The workflow that runs the nightly coverage job; it is the watermark of ratchet.py nightly. Example and schema: https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md.",
               "example": "nightly.yml",
               "readers": [
                 "pack/python/scripts/quality/prcov_issues.py",

@@ -3,8 +3,7 @@
 `lighthouse tick` is de dispatcher-tick: een eigen proces dat een timer of cron periodiek start.
 Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controller` zet, leest
 [triage.md](triage.md). Het ontwerp staat in
-[de dispatcher-spec](developer/planning/specs/2026-10-27-m2-dispatcher-design.md) (§2 *Configuratie*,
-§3 *De tick*).
+[architecture/dispatcher.md](architecture/dispatcher.md).
 
 ## Wat tick doet
 
@@ -122,11 +121,18 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    limit. Elke andere fout van GitHub slaat de repo luid over met `lighthouse: skip <pad>: <fout>` en
    bewaart niets, zodat de volgende tick opnieuw kijkt.
 
+   **Tijdelijke fouten.** Een read (GET) die 502, 503 of 504 geeft, is een storing bij GitHub die
+   vanzelf overgaat. De forge-client doet dan één nieuwe poging na 2 seconden. Mislukt die ook, dan
+   slaat tick alleen die repo over met de gewone `lighthouse: skip <pad>: <fout>`-regel, gaat door met
+   de rest en eindigt met exitcode 0: de volgende tick leest de repo opnieuw. Een schrijfactie (POST,
+   PATCH, DELETE) wordt nooit opnieuw geprobeerd. Elke andere fout (een 4xx, een 500, een netwerkfout,
+   een fout in de eigen code of in de config van een repo) blijft een skip met exitcode 1.
+
 8. **Decide.** Eén keer per tick, over alle gegatherde repo's samen, beslist tick wat er moet
    gebeuren: een run sluiten, een issue teruggeven, een 🚀 herstellen, een issue parkeren of
    terugzetten (zie *Blokkades*), en per issue hoogstens één start of hervatting. Decide is puur: het
    leest alleen de snapshots, de runhistorie, de standen, de metingen, de markers en de klok. De
-   regels staan in de spec (§4, §7); de afloop van een open run staat in *Afloop* hieronder.
+   regels staan in [architecture/dispatcher.md](architecture/dispatcher.md); de afloop van een open run staat in *Afloop* hieronder.
 9. **Apply.** Tick voert de acties in volgorde uit. Een mislukte actie houdt de rest niet tegen. Een
    uitgestelde start (buiten het `night`-venster, of een bezette werkplek)
    schrijft `lighthouse: deferred <repo>#<n>: <reden>` naar stderr. Een repo met een mislukte actie
@@ -277,7 +283,7 @@ slash-commando's.
   zonder sessie, met `reason: workflow-pusher rood: <stap>` en de velden `worktree`, `branch`, `after`,
   `lane` en `step`. De tekst heeft de rode stap met zijn reden, de workflow-diff ingeklapt
   (`<details>`), wat je kunt doen en onder *Zelf pushen* het push-commando. De volgende tick geeft het
-  issue terug zoals elke Teruggegeven: label `needs_hands` en To do (`finishReturn`).
+  issue terug zoals elke Teruggegeven: label `needs_action` en To do (`finishReturn`).
 - **De Herstel.** Een rode `policy`, `lint` of `roborev` (niet `COULD NOT CHECK:`; een
   `RuleParse`-overtreding telt mee) is te repareren door de run zelf. Bij `roborev` zegt de
   hervattingsprompt de review V2b opnieuw te draaien met `lighthouse roborev-gate gate --push`: dat
@@ -287,7 +293,7 @@ slash-commando's.
   die de handoff schreef (trigger `repair`, sleutel `repair:<comment-id>`, bij de claim `answer`) met
   een prompt die de stap, de reden en de URL van de Herstel noemt. De volgorde van `next` is
   `retry, investigate, finishReturn, finishInvestigated, usageResume, parkMarkerGone, pushedByHand,
-  answer, repair, closeCheck, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
+  answer, permissionResume, repairResume, closeCheck, dependabotStart, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
   twee rondes: de derde aaneengesloten Herstel geeft het issue terug met een Teruggegeven
   (`reason_pusher_red_ceiling`). De telling begint opnieuw bij een groene doorgang (een push of een
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
@@ -334,7 +340,7 @@ slash-commando's.
   nieuwe Vraag met een nieuw id; tick start daarvoor pas weer als `BranchContains` waar is. Eén
   start per Vraag, dus geen lus. Een 🤖 Teruggegeven van de pusher geeft bewust **geen** start: hij
   draagt geen `sha` (hij komt van een rode stap vóór de vloer een SHA las) en het issue is al terug
-  bij een mens (`needs_hands`). Een rode roborev-stap is sinds #551 een Herstel, geen Teruggegeven.
+  bij een mens (`needs_action`). Een rode roborev-stap is sinds #551 een Herstel, geen Teruggegeven.
 - **Geen handoff naar de pusher boven een skip.** Is het push-record na V2b van
   `/lighthouse-write-pr` geen `done` (`gate --push` gaf `skip`, of `record --skip`), dan post de run
   geen handoff met `next: push-workflows` maar draait V2b opnieuw. Lukt dat niet (een
@@ -359,7 +365,7 @@ slash-commando's.
   sleutel `merge:<pr>:<head>` al gebruikt, dan met *merge mislukt*.
 
 **De vingerafdruk na apply.** Tick bewaart de vingerafdruk van de precheck pas na apply, en alleen
-voor een repo zonder uitgestelde en zonder mislukte actie (spec §3 stap 2). Zo probeert de volgende
+voor een repo zonder uitgestelde en zonder mislukte actie ([architecture/dispatcher.md](architecture/dispatcher.md)). Zo probeert de volgende
 tick het opnieuw, ook als op het board niets veranderde: een start die op de nacht wacht, begint in
 de eerste tick binnen het venster.
 
@@ -377,8 +383,12 @@ plan daar, bijvoorbeeld in een worktree onder de hoofdcheckout. De run kan dat p
 devcontainer mount alleen de forge-worktrees (#237). Ligt het pad-argument van een start buiten de
 worktree van de run, dan vervangt apply het door de langste staart van minstens twee delen die daar
 als bestand bestaat (`dispatch.Relocate`). Dat geldt voor de Gestart, de rij en de prompt. Bestaat
-geen staart, dan sluit apply de run na de claim als `start_failed`, met reden
-`handoff path: <pad> is not in the worktree …`, en start er niets.
+geen staart, dan geeft apply het issue één keer terug (#898): een 🤖 Teruggegeven met het pad, de
+worktree en wat de mens doet (het bestand committen en pushen, of de handoff opnieuw schrijven), het
+issue naar `To do` met `needs_hands` en niet meer op `Controller`, de run gesloten als `returned` en
+er start niets. De tick eindigt met exit 0, en de verbruikte trigger start het issue de volgende tick
+niet opnieuw. Alleen een pad op deze host krijgt zo een teruggave; een node die het verzoek weigert en
+een ontbrekende vertrouwde keten blijven `start_failed`.
 
 **Het werkbestand terug.** Valt het pad onder `paths.specs` of `paths.plans`, dan is het een
 gitignored werkbestand dat een verse worktree niet heeft (#622). Vóór de relocatie haalt apply de
@@ -400,6 +410,8 @@ merge van origin verwijderd, dan werkt de werkplek hem niet meer bij (#416). Elk
 dus ook een worktree die van een eerdere nacontrole bleef staan, houdt geen oude skills vast. Een
 hervatting na een antwoord loopt op dezelfde branch. De PR's van het issue blijven op de branch van
 de run vóór de nacontrole: de gather slaat een `closecheck/`-branch over (`dispatch.IssueBranches`).
+Een handoff vanuit die werkplek (`/lighthouse-write-handoff`) pusht de branch dus ook niet, en noemt
+`worktree:` de hoofdcheckout en `branch:` de standaardbranch, nooit de `closecheck/`-branch.
 
 **Een geweigerde of onzekere launch.** Weigert de werkplek de launch, dan meldt apply
 `<repo>#<n>: launch of run <id> not accepted: <reden>` op stderr, op één regel. Onder de 🤖 Gestart
@@ -418,7 +430,7 @@ Vraag aan de gebruiker vanuit de werkplek post `lighthouse ask`, zie [ask.md](as
 
 Per open run beslist decide elke tick wat er van de run wordt, op de metingen van stap 6. De
 volgorde is vast en de eerste treffer wint. Het ontwerp staat in
-[de dispatcher-spec](developer/planning/specs/2026-10-27-m2-dispatcher-design.md) (§7). "Klaar" is
+[architecture/dispatcher.md](architecture/dispatcher.md). "Klaar" is
 een forge-stand `done` zonder werk na de Stop in het transcript: geen lopend achtergrondwerk
 (`Background` is 0) en geen beurt na de laatste Stop (`TurnOpen` is onwaar), zie
 [workplace.md](workplace.md#transcripten). Forge zet een sessie op `done` bij de Stop-hook, ook
@@ -437,27 +449,27 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 | 5 | Resume-marker (`controller: true`) van deze sessie, geschreven op of na `started_at` van de run | rij `parked`, sessie blijft staan | |
 | 6 | PR van deze run gemerged | rij `done`, de claude van de run beëindigen | |
 | 6b | Klaar en het issue is `CLOSED` | rij `done`, geen post (een close-check-run die zijn issue sloot), de claude van de run beëindigen | |
-| 7 | Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen | |
+| 7 | (niet bij een issue met het label `dependabot-repair`, zie [Job `dependabot-repair`](#job-dependabot-repair)) Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen | |
 | 7b | Klaar en een groene vreemde PR, geen open eigen PR | 🤖 Klaar zoals voorheen, de claude van de run beëindigen | |
 | 8 | Werkplek verdwenen | Teruggegeven | werkplek verdwenen |
 | 9 | `Unknown command:` in het transcript | rij `start_failed`, sessie stoppen als ze niet klaar is | |
 | 10 | Klaar, maar nooit een assistent-beurt | rij `start_failed` | |
 | 11 | PR van deze run gesloten zonder merge, en geen open PR | Teruggegeven, sessie stoppen als ze niet klaar is | PR gesloten |
-| 12 | Open PR is draft | hands-Vraag (`reason_pr_draft`, zie *Mens nodig als Vraag*), sessie stoppen als ze niet klaar is; de run sluit als `question` | PR is draft |
+| 12 | Open PR is draft | do-Vraag (`reason_pr_draft`, zie *Mens nodig als Vraag*), sessie stoppen als ze niet klaar is; de run sluit als `question` | PR is draft |
 | 13 | Klaar en een eigen PR met een van vier oorzaken: rode checks, een merge-conflict, een onverwerkte roborev-review of een mislukte merge | fix-pr-start (sleutel `fixpr:<pr>:<sha>`, plafond 3 runs per PR); is het plafond bereikt, of is de sleutel al gebruikt, of is er een actieve blokkade, dan Teruggegeven; houdt de rem de start tegen, dan blijft de run open (zie hieronder) | per oorzaak *PR rood*, *PR heeft een merge-conflict*, *PR heeft een onverwerkte roborev-review* of *merge mislukt*; bij het plafond met ` na 3 fix-pr-runs` erachter (*onverwerkte roborev-review na 3 fix-pr-runs*) |
 | 13b | Klaar en alleen een vreemde PR die rood is of een merge-conflict heeft (geen eigen open PR met een oorzaak) | Teruggegeven, sessie stoppen als ze niet klaar is | *PR rood* resp. *PR heeft een merge-conflict* |
 | 13c | Klaar met een Handoff die de keten eindigt (`next: /lighthouse-close-issue`), en geen PR van deze run | rij `handoff`, de claude van de run beëindigen; dezelfde tick start `/lighthouse-close-issue <nr>` op die handoff (sleutel `handoff:<comment-id>`), tenzij er een open PR is of een PR die na de handoff mergede of sloot: dan wacht het einde op die PR (#285) | |
 | 14a | Klaar, geen PR, geen Handoff of Vraag, wel een `post-failed.json` van op of na `started_at` (bij een onleesbare: de wijzigingstijd van het bestand; onbekend telt) | leest de body als een 🤖 Handoff of 🤖 Vraag voor het issue van de run, hoorde de mislukte post bij dat issue (`issue` van de notitie) en is de run jonger dan `max_runtime` (of `max_runtime` is 0): `repost`, de controller post de body letterlijk en de run blijft open. Is de run `max_runtime` of ouder, of is de body leeg, een andere soort comment of van een ander issue, hoorde de mislukte post bij een ander issue, of is de notitie onleesbaar: Teruggegeven, zoals regel 14 | *post mislukt: <fout uit de notitie>*, resp. *post mislukt: notitie onleesbaar* |
 | 14 | Klaar, geen PR, geen Handoff of Vraag | Teruggegeven | geen handoff of vraag; bij een run met command `/lighthouse-close-issue` (trigger `closecheck` of `handoff`): *nacontrole: criteria open* |
 | 15 | `max_wait` > 0, run gemeten maar zonder sessie, ouder dan `max_wait` | Teruggegeven, launch vergeten | start onzeker: geen sessie gevonden |
-| 16 | `max_wait` > 0, permissie-prompt van deze run (niet van vóór `started_at`) waarna zijn draad `max_wait` lang niets deed | hands-Vraag (`reason_permission`, zie *Mens nodig als Vraag*), de sessie wordt gestopt; de run sluit als `question` | wacht op permissie (met tool en pad) |
+| 16 | `max_wait` > 0, permissie-prompt van deze run (niet van vóór `started_at`) waarna zijn draad `max_wait` lang niets deed | do-Vraag (`reason_permission`, zie *Mens nodig als Vraag*), de sessie wordt gestopt; de run sluit als `question`. Een prompt voor een pad dat niet bestaat vraagt de eerste keer niemand (#942): de sessie stopt, de run sluit als `returned` zonder comment of label en bewaart de hervattingsprompt in `permission_prompt`, en de volgende tick hervat dezelfde sessie (`permissionResume`, zie *Verschillen met de spec-tabel*). Pas een tweede zo'n prompt in die hervatte run wordt de do-Vraag, met `hands_permission_missing` | wacht op permissie (met tool en pad) |
 | 17 | `max_wait` > 0, niet klaar, geen openstaande permissie-prompt, geen activiteit in `max_wait` (geteld vanaf `started_at` op zijn vroegst) | Teruggegeven, sessie stoppen | geen activiteit in max_wait |
 | 18 | Idem, maar zonder transcript: stand `waiting` en de forge-sessie `max_wait` oud, ook geteld vanaf `started_at` op zijn vroegst (zonder forge-tijd niet) | Teruggegeven, sessie stoppen | geen activiteit in max_wait (forge-stand; transcript niet meetbaar) |
 | 19 | `max_runtime` > 0, run ouder dan `max_runtime` | Teruggegeven, sessie stoppen | time-out (max_runtime) |
 
 Een run met trigger `investigate` gaat niet door deze regels maar door een eigen afsluiting: zie *Het onderzoek van een Teruggegeven*.
 
-Regel 14: een nacontrole die op een ander issue wacht, eindigt in een Handoff naar zichzelf (`next: /lighthouse-close-issue <nr>`). Tick parkeert dat issue (zie *Blokkades*) en start de nacontrole opnieuw zodra de voorganger gesloten is. Eindigt een nacontrole zonder Handoff of Vraag, dan zijn de criteria open gebleven en geeft regel 14 die eigen reden. Ook een start-issue-run in een controller-run die vindt dat het werk al op de standaardbranch staat (`already done? likely`) eindigt in een Handoff `next: /lighthouse-close-issue <nr>` (rij 13c start die nacontrole), of in een Vraag bij twijfel of een mislukte fetch (`not measurable`). Eindigt ze zonder beide, dan geeft regel 14 *geen handoff of vraag*.
+Regel 14: een nacontrole die op een ander issue wacht, eindigt in een Handoff naar zichzelf (`next: /lighthouse-close-issue <nr>`). Tick parkeert dat issue (zie *Blokkades*) en start de nacontrole opnieuw zodra de voorganger gesloten is. Een nacontrole waarvan elk open criterium code of docs in deze repo is, vinkt de afgeronde criteria af en eindigt zonder vraag in een Handoff `next: /lighthouse-start-issue <nr>` (#889); ook die run sluit als `handoff`, niet via regel 14. Eindigt een nacontrole zonder Handoff of Vraag, dan zijn de criteria open gebleven en geeft regel 14 die eigen reden. Ook een start-issue-run in een controller-run die vindt dat het werk al op de standaardbranch staat (`already done? likely`) eindigt in een Handoff `next: /lighthouse-close-issue <nr>` (rij 13c start die nacontrole), of in een Vraag bij twijfel of een mislukte fetch (`not measurable`). Eindigt ze zonder beide, dan geeft regel 14 *geen handoff of vraag*.
 
 Regel 13: houdt de rem de fix-pr-start tegen (uitstel of weigering), dan vervalt de afsluiting van de run: ze blijft open en de volgende tick vindt dezelfde oorzaak opnieuw. Alleen een actieve blokkade (de issue-blokkade van de start), een al gebruikte sleutel of het plafond geeft Teruggegeven.
 
@@ -516,6 +528,15 @@ Verschillen met de spec-tabel, bewust:
   verder werkt houdt de hoofdthread niet in leven. De hook schrijft `at` in milliseconden, zoals het
   transcript: de `tool_use` achter de prompt valt meestal in dezelfde seconde. Zolang een prompt
   openstaat, gelden 17 en 18 niet: een wachtende sessie schrijft niets.
+- Een ontbrekend pad bij regel 16 (#942). De tick zoekt in de worktree van de run naar het pad van
+  de prompt (`FindInWorktree`: de bestanden met de langste gedeelde staart van minstens twee
+  componenten), alleen op self; een run op een node meet niets. Na `max_wait` stopt de eerste zo'n
+  prompt de sessie en sluit de run als `returned`, zonder comment of label; de hervattingsprompt
+  staat op de gesloten rij (`runs.permission_prompt`). De volgende tick hervat dezelfde sessie één
+  keer (trigger `permission`, sleutel `permission:<run-id>`, bij de claim `answer`) met de ene
+  treffer, de treffers om uit te kiezen, of het gevraagde pad met de opdracht zelf te zoeken. Een
+  tweede zo'n prompt in die hervatte run wordt de do-Vraag `reason_permission` met
+  `hands_permission_missing`. Zie [dispatcher.md](architecture/dispatcher.md).
 - Een resume hergebruikt de sessie, en daarmee haar transcript en `permission.json`. Wat van vóór
   `started_at` van de run is, telt daarom niet als prompt of als laatste activiteit. Zo ook de
   marker: een marker van vóór `started_at` hoort bij een eerdere parkering (de usage-hervatting die
@@ -563,7 +584,9 @@ elk op tekens met `…`. De andere regels blijven staan. De git-stand leest appl
 `git` in de werkplek, voor een run op een node via de `GitMeter` van zijn workplace (`GET
 workspaces/{id}/git`); een mislukte lezing geeft één logregel en `niet te lezen`, nooit een gestopte
 post. Met `[dispatch] transcript_url` staat er
-direct na `session:` een regel `transcript: <url>`, alleen voor een run op deze host (#624).
+direct na `session:` een regel `transcript: <url>` (#624): voor een run op deze host uit zijn eigen
+sjabloon, voor een run op een node uit het sjabloon dat die node in `info` meldt (#792). Meldt de node
+er geen, dan staat er `transcript: geen link beschikbaar voor deze node`.
 Het commando van de laatste tool (Bash) en het pad van de permissie komen zo in een issue-comment, die
 publiek kan zijn: dat is een bekende blootstelling, en deze details redigeren niets.
 Stoppen gaat op
@@ -589,12 +612,12 @@ die met *wacht op permissie* (16) is teruggegeven laat zo geen claude achter die
 ### Mens nodig als Vraag
 
 Een reden die alleen een handeling van een mens vraagt (en daarna kan hetzelfde werk door) post de
-controller als 🤖 Vraag met `need: hands`, niet als Teruggegeven. Het issue blijft op `Controller`,
-zonder label; de status volgt de Vraag (`needs_hands`, ook bij een blokkade). De redenen:
+controller als 🤖 Vraag met `need: do`, niet als Teruggegeven. Het issue blijft op `Controller`,
+zonder label; de status volgt de Vraag (`needs_action`, ook bij een blokkade). De redenen:
 
 | Reden | Waar | Wat de mens doet | Na "gedaan" |
 |---|---|---|---|
-| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten; bestond het pad niet, dan helpt een allow-regel niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
+| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten. Bestond het pad niet, dan komt deze Vraag pas bij de tweede prompt in de run die de eerste al hervatte (`hands_permission_missing`); een allow-regel helpt dan niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
 | `reason_pr_draft` | regel 12 | de PR uit draft halen | de sessie hervat |
 | `reason_own_work` | claim van de werkplek | het eigen werk pushen of opruimen | de geclaimde actie opnieuw (kan dat niet, zonder sleutel, dan de oude Teruggegeven) |
 | `reason_skill_missing` | beoordeling van een Handoff | de skill installeren in de repo-checkout van de controller | de Handoff opnieuw door `Judge` |
@@ -603,7 +626,7 @@ zonder label; de status volgt de Vraag (`needs_hands`, ook bij een blokkade). De
 Alle andere redenen (`reason_pusher_node`, `reason_pusher_silent`, `reason_merge_failed`, *PR rood*,
 *PR gesloten*, *start mislukt*, ...) blijven een Teruggegeven.
 
-De Vraag draagt de velden `need` (`hands`; zonder veld is een Vraag `mind`), `reason` (de redensleutel:
+De Vraag draagt de velden `need` (`do`; zonder veld is een Vraag `decide`), `reason` (de redensleutel:
 daaraan herkent `answer()` een Vraag van de controller, een Vraag van een agent heeft hem niet) en
 `restart`. `restart` is de triggersleutel van wat opnieuw begint (`handoff:<id>`, `pushanswer:<id>`,
 `merge:<pr>:<head>`, de sleutel van een push- of werkplekactie); hij staat er alleen als de Vraag geen
@@ -612,12 +635,12 @@ voldoet, wordt geweigerd. Er zijn twee opties, a *gedaan* (aanbevolen) en b *gee
 
 Het antwoord op een Vraag met `reason`: `b` of de tekst van optie b (hoofdletters en witruimte tellen
 niet) geeft het issue terug met een Teruggegeven met de oorspronkelijke reden, naar To do met
-`needs_hands`, zonder onderzoek: een mens koos dit. Elk ander antwoord telt als gedaan: met een sessie
+`needs_action`, zonder onderzoek: een mens koos dit. Elk ander antwoord telt als gedaan: met een sessie
 hervat de controller die onder de sleutel `answer:<antwoord-id>`; zonder sessie bouwt hij de actie van
 `restart` opnieuw (een commando gaat altijd opnieuw door `Judge`; een push-herstart houdt de
 pushsleutel). Is de rij of de comment van `restart` weg, dan volgt een Teruggegeven
 (`reason_answer_no_run`). Een Vraag van een agent (`lighthouse ask`) houdt zijn gedrag, ook met
-`need: hands`; zie [ask.md](ask.md).
+`need: do`; zie [ask.md](ask.md).
 
 ### Het onderzoek van een Teruggegeven
 
@@ -636,7 +659,7 @@ werkplek leest en beslist of het werk veilig hervat kan worden.
 - de reden is niet `reason_needs_brainstorm`, `reason_interactive`, `reason_own_work` (de
   terugvaller van `apply`), `reason_start_failed` of `reason_pusher_no_after`, en er is **geen actieve
   blokkade**. Dat laatste geldt voor elke Teruggegeven, niet alleen die van regel 13 (zie
-  *Keuzes van de ontwerper* in de [spec](developer/planning/specs/2026-12-06-issue-546-mens-nodig-en-teruggave-onderzoek-design.md));
+  *Keuzes van de ontwerper* in #546);
 - `investigate:<comment-id van de Teruggegeven>` is nog niet gebruikt.
 
 Een Teruggegeven die dit haalt krijgt geen label en blijft op `Controller` (`apply` slaat label en
@@ -645,7 +668,7 @@ slots of usage), dan wacht het onderzoek zonder label. Mislukt de start na `retr
 Teruggegeven de weg van nu.
 
 **Geen lus.** Geen onderzoek bij een Teruggegeven die een onderzoeksrun zelf veroorzaakte (de laatste
-runrij heeft trigger `investigate`), na een eigen Onderzocht, na een hands-Vraag die met "geef terug"
+runrij heeft trigger `investigate`), na een eigen Onderzocht, na een do-Vraag die met "geef terug"
 beantwoord is, of na een Handoff van een onderzoeksrun zonder dat er tussen die Handoff en de
 Teruggegeven een andere Handoff staat (een Handoff is "van een onderzoeksrun" als hij tussen start en
 einde van zo'n runrij is gepost). Dan gaat de Teruggegeven de weg van nu: label en To do.
@@ -665,19 +688,19 @@ node die de velden niet kent antwoordt 422, en de start sluit als `start_failed`
 
 **Eigen werk (naad).** Het onderzoek neemt een werkplek met eigen werk aan, maar zijn Handoff start
 een verse `KindStart` die door `returnOwnWork` gaat. Staat er dan niet-gepushed of vuil werk, dan is
-het resultaat een hands-Vraag met `reason_own_work`: geen lus, maar de vooronderstelling dat een
+het resultaat een do-Vraag met `reason_own_work`: geen lus, maar de vooronderstelling dat een
 Handoff het werk hervat geldt voor dat geval niet.
 
 **Uitkomsten, in volgorde.**
 
-1. Een 🤖 Onderzocht van de eigen sessie met `label` (`needs_mind` of `needs_hands`) en `cause`: de
-   controller zet het issue op To do met dat label; elk ander of ontbrekend label geeft `needs_hands`.
+1. Een 🤖 Onderzocht van de eigen sessie met `label` (`needs_session` of `needs_action`) en `cause`: de
+   controller zet het issue op To do met dat label; elk ander of ontbrekend label geeft `needs_action`.
    Een Onderzocht wint van een Handoff als de run beide postte. Eerst het label, dan de run sluiten:
    mislukt het label, dan blijft de run open en leest settle de Onderzocht opnieuw.
 2. Een 🤖 Handoff (kop van de vorige Handoff, of uit de runrij als die er niet is): de run sluit als
    `handoff` en de tick start de volgende fase.
 3. Elk einde zonder oordeel (klaar zonder beide, stilte, time-out, permissie-prompt, werkplek
-   verdwenen, onzekere start): Teruggegeven `reason_no_handoff` (met `needs_hands`), ook als het issue
+   verdwenen, onzekere start): Teruggegeven `reason_no_handoff` (met `needs_action`), ook als het issue
    een PR heeft: geen merge, geen fix-pr, geen draft-regel. Een door usage geparkeerde onderzoeksrun
    sluit zo ook (`heldByHuman` houdt hem uit een latere hervatting).
 
@@ -689,7 +712,7 @@ of de werkplek weg is: er valt niets te hervatten.
 meet de tick opnieuw, **na het lezen van de comments en vóór `decide`** (`gatherRepo` en `lighthouse
 run`): een schrijfactie vóór het oordeel telt zo altijd mee. Is één van de drie anders, is de meting
 na afloop mislukt of is een startkolom NULL (niet meetbaar), dan sluit de run niet op zijn Handoff of
-Onderzocht maar met een Teruggegeven `reason_investigate_wrote` naar To do met `needs_hands`. Een
+Onderzocht maar met een Teruggegeven `reason_investigate_wrote` naar To do met `needs_action`. Een
 branch die niet op origin staat telt als gemeten (lege sha aan beide kanten is gelijk). De meting
 geldt pas als er een uitkomst is: een hik terwijl de run werkt sluit niets.
 
@@ -760,9 +783,9 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 ## Geplande runs
 
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
-ontwerp staat in [de spec](developer/planning/specs/2026-11-16-issue-121-geplande-runs-design.md).
+ontwerp staat in [architecture/dispatcher.md](architecture/dispatcher.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `map-review` ook (zie [Job `map-review`](#job-map-review)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -842,6 +865,7 @@ verdween.
   `--through` gaat het tot de laatste mislukking op dat moment en drukt `marked through <slot> (<ended_at>)`
   af. Buiten een repo is `--repo` verplicht (anders een gebruiksfout, exitcode 2). Een ongeldige `--through` geeft exitcode 1; een job zonder onbekeken mislukking een melding op
   stderr, exitcode 0 en niets geschreven.
+- `lighthouse runs [--repo <owner/name>] [--json]` en `lighthouse cleanup [--json]` tonen wat het blok *Controller* van `lighthouse serve` toont: de lopende en geparkeerde runs met de uitgestelde starts, en de achtergebleven werkplekken. `--json` geeft hetzelfde document als `/api/runs` en `/api/cleanup`.
 - Op de pagina van `lighthouse serve` staat de lijst *Failed scheduled runs* met per job een knop
   *Mark seen*. De lijst blijft leeg (en dus onzichtbaar) zolang er niets openstaat.
 
@@ -996,7 +1020,7 @@ krijgt geen item). Toolset: `Read Write Edit Glob Grep`; `max_runtime` is `30m`.
 run en de forge en plaatst de vragen en beslissingen als comment met de kop `🗺 Kaart · map-planned`
 (`nl`; anders `🗺 Map · map-planned`) en de machineregel
 `<!-- lighthouse:map-planned kind=<question|decision> topic=<place|wish> off=<letter> -->`. Een vraag over
-een wens zet ook het label `needs_mind`. Een issue met al een open of afgehandelde vraag krijgt geen
+een wens zet ook het label `needs_session`. Een issue met al een open of afgehandelde vraag krijgt geen
 tweede comment, dus een herhaalde `Cleanup` post niets dubbel. Een antwoord telt alleen van een login met
 een rol uit `answer_permissions`; een andere heropent niets en sluit niets af. Daarna worden corpus en
 resultbestand verwijderd, zodat ze nooit op de branch komen.
@@ -1021,7 +1045,7 @@ schedule meedraait (zie [install.md](install.md)).
 |---|---|---|
 | `command` | `/lighthouse-architecture-scan` | Het slash-commando; de job voegt `--corpus` en `--out` toe |
 | `window` | `3 months` | Het venster waarover de hotspots worden geteld (`git log --since`) |
-| `labels` | geen | Extra labels op het scanissue, naast `needs_mind` |
+| `labels` | geen | Extra labels op het scanissue, naast `needs_session` |
 | `tools` | `Read Glob Grep Write` | De toolset van de agent; elke tool buiten die lijst (nooit `Bash` of `Agent`) is een configfout |
 | `max_runtime` | `60m` | De maximale looptijd van de sessie |
 
@@ -1029,7 +1053,7 @@ Een onbekende sleutel in `[schedule.params]` is een configfout.
 
 **De poort.** Na een fetch vergelijkt de poort `origin/<standaardbranch>` met de `base` in de marker van
 het open scanissue. Zijn ze gelijk, dan `skip` (er is niets nieuws om te scannen); anders start de run met
-een run-id `scan-<tijdstempel>`. Elke fout van de poort (fetch, forge, geen `labels.needs_mind`) is een
+een run-id `scan-<tijdstempel>`. Elke fout van de poort (fetch, forge, geen `labels.needs_session`) is een
 fout, nooit een skip: er komt geen run-rij, de tick eindigt met exitcode 1 en de volgende tick probeert het
 opnieuw, zoals bij `map-planned`.
 
@@ -1052,7 +1076,7 @@ referentie-issue zonder vinkje komt bijgewerkt terug onder dezelfde sleutel; een
 gezocht dan dat issue. Een afgewezen kandidaat die met nieuw bewijs terugkomt, krijgt een gewone regel (geen
 bullet) `eerder afgewezen, opnieuw omdat …`.
 
-**Het scanissue en de marker.** Een scanissue is een issue met het label `needs_mind`, de marker op
+**Het scanissue en de marker.** Een scanissue is een issue met het label `needs_session`, de marker op
 regel 1 van de body en als auteur de login van het token; zijn er meerdere open, dan telt het oudste. De
 marker is `<!-- lighthouse: {"kind":"architecture-scan","version":1,"run":"<run-id>","base":"<sha>","first":"<datum>","scans":<n>} -->`;
 regel 2 is een waarschuwing dat de kandidaten al `first` onbeslist zijn (kop `scan_unresolved`). Is er geen
@@ -1151,7 +1175,7 @@ nooit gevolgd.
 `what` en `why` weglaat (een ander veld, een nieuw of weggehaald item of een andere volgorde laat de
 run `failed` eindigen), `lighthouse map check` is schoon, en een notitiebestand is een gewoon bestand
 van hoogstens 50000 tekens zonder secret. `Finish` leest het notitiebestand, haalt het altijd weg (het
-wordt nooit gecommit) en opent, als het tekst bevat, een beslisissue met label `needs_mind`, of werkt
+wordt nooit gecommit) en opent, als het tekst bevat, een beslisissue met label `needs_session`, of werkt
 het open beslisissue bij zoals `architecture-scan` dat doet (de vorige tekst gaat in een comment). Dit
 wijkt af van de spec, die een regel in de PR-body vroeg: een job zet de PR-body niet, want de
 dispatcher maakt de PR pas na `Finish` met een vaste body. Daarna volgen de secret-scan, de commit, de
@@ -1159,6 +1183,81 @@ push en de PR zoals bij elke geplande run; is alleen het notitiebestand geschrev
 (`done` zonder PR). De PR van zo'n run heeft geen changelog-fragment nodig: de CI-job `changelog`
 slaat de controle over voor een branch `scheduled/map-review-*` van deze repo met de titel
 `chore: geplande run map-review (<slot>)`.
+
+## Job `dependabot-repair`
+
+De job maakt voor elke rode Dependabot-PR één issue en laat de controller daar een `/lighthouse-fix-pr`-sessie op de
+branch van die PR op starten (#865). Het `[[schedule]]`-blok noemt `job = "dependabot-repair"`; er zijn
+geen `params`.
+
+```toml
+[[schedule]]
+name = "dependabot-repair"
+job  = "dependabot-repair"
+cron = "0 7 * * *"
+```
+
+**Zonder agent.** Zoals `measure-recovery` draait de job in het proces van de controller
+(`scheduled.Direct`): geen werkplek, geen branch, geen PR van de job zelf. Het werk van de agent zit in
+de sessie die de tick-regel `dependabotStart` start.
+
+**De poort.** Een PR telt als rode Dependabot-PR als hij open is, door `dependabot[bot]` is geopend,
+een head-branch `dependabot/*` heeft, uit deze repo komt (geen fork) en een rode rollup heeft
+(`FAILURE` of `ERROR`; `PENDING` en een groene rollup tellen niet). De poort slaat over als er geen
+rode PR is en geen open issue af te sluiten (`no red dependabot PR`), en op GitLab altijd
+(`no dependabot on gitlab`). Een fout bij het lezen van de forge is een fout van de poort, geen skip.
+
+**Het issue per PR.** Voor elke rode PR zonder open issue maakt de job er één met het label
+`dependabot-repair` (de job maakt het label zelf aan als het ontbreekt), zet het op het bord met status
+`Controller` en schrijft op regel 1 van de body een marker
+`<!-- lighthouse: {"kind":"dependabot-repair","version":1,"pr":N,"sha":"…","ref":"dependabot/…"} -->`
+met het nummer van de PR, zijn head-SHA en zijn head-branch. De rest van de body noemt de PR, de
+falende checks en de grens (zie hieronder). Wordt de PR opnieuw rood op een nieuwe head, dan zet de
+job alleen `sha` in de marker om en zet het issue terug op het bord als het eraf viel. Een nieuwe `sha`
+telt alleen vóór de eerste start: dan start `dependabotStart` met de sleutel van de nieuwe head.
+
+**De start.** De tick-regel `dependabotStart` staat in `next` vóór `newIssue`. Hij start `/lighthouse-fix-pr <PR>`
+op de head-branch van de Dependabot-PR (`dependabot/…`), met de sleutel `fixpr:<PR>:<sha>` uit de marker
+en reden `reason_pr_red`, eenmalig: alleen voor een issue zonder protocolcomment, zonder open run en
+met een nog niet verbruikte sleutel. Regel 13 vangt een rode PR alleen zolang de run open is. Wordt de
+PR na een afgesloten run opnieuw rood, ook op een nieuwe head, dan start de tick niets meer: dat is een
+bekende beperking. `newIssue` laat zo'n issue met rust, ook als de sleutel verbruikt is; zonder
+leesbare marker valt het issue door naar een gewone `/lighthouse-start-issue`-run. Ook `idle` laat het
+issue met rust (geen markering, geen Teruggegeven): de Run van de job sluit het.
+
+**Aanname over vertrouwen.** De tick leest de marker (pr, sha, ref) uit de body van een issue met het
+label `dependabot-repair` dat de token-login schreef, net als de job (`FindDecisionIssue`). Het label
+leggen vraagt triagerechten; `ref` moet met `dependabot/` beginnen en een geldige branchnaam zijn. Een
+issue met het label maar van een andere auteur, zonder leesbare marker of met een andere `ref`, krijgt
+geen fix-pr-start en valt door naar `newIssue`.
+
+**Geen merge door tick.** Regel 7 slaat een issue met het label over: ook een Klaar-run met een groene
+PR eindigt als Klaar, en een mens merget de Dependabot-PR. Dit is tijdelijk, tot #813. Ook een groene
+PR met een open roborev-review eindigt zo als Klaar, zonder fix-pr-run: de tick merget deze PR's nooit. Het issue
+sluit door de Run van de job zelf (de PR is gemerged, gesloten of weer groen en er is geen open run),
+niet door `closeCheck`.
+
+**De grens.** De prompt van de fix-pr-run en de body van het issue zeggen allebei: repareer alleen wat
+de bump brak. Vraagt het meer (een API-wijziging die code herschrijft, een major-sprong, een
+afhankelijkheid die weg moet), dan pusht de agent niets, zet zijn bevindingen als comment op het
+issue en op de PR, en eindigt met een 🤖 Vraag. De grens wordt niet hard gemeten: er is geen
+controle op het aantal bestanden of regels van de push, alleen deze opdracht.
+
+**`[dependabot skip]` en wat Dependabot daarna doet.** Commits van de reparatie dragen geen
+`[dependabot skip]`: met die tag force-pusht Dependabot over de fix heen, en de body verbiedt de tag
+daarom. Zonder tag stopt Dependabot met rebasen; daarna is de PR van ons en lost fix-pr een conflict op
+met een merge van de standaardbranch. Voor een groep geldt: een bewerkte PR rebaset Dependabot niet
+meer, dus een gerepareerde groep-PR die open staat krijgt vermoedelijk geen nieuwe updates. Of de
+backend van GitHub zo'n PR bij een nieuwe update toch sluit en vervangt, is niet na te gaan (die is niet
+open source); een vervanger is een gewone kandidaat voor het volgende slot. Drie punten zijn bewust
+besloten: de agent zet zijn voortgang in 🤖-comments op het issue, de grens is niet hard gemeten, en het
+gedrag van een bewerkte groep-PR volgt uit de check *Gedrag van Dependabot nagelopen* in #865 na de
+eerste rondes.
+
+**Wat de pusher doet.** Een push naar `dependabot/*` is voor de workflow-pusher een gewone branch: de
+branchregel (`^[A-Za-z0-9._/-]+$`) laat hem toe; er is geen beperking. De start van fix-pr op een
+branch die alleen op origin staat gaat door de werkplek van de run (zie [workplace.md](workplace.md)). Het pad
+van de kennforge-werkplek (`internal/workplace/kennforge/adapter.go`) is niet lokaal getest.
 
 ## Exitcodes
 
@@ -1211,13 +1310,13 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
 
 | Reden op de Teruggegeven | Label |
 |---|---|
-| `reason_needs_brainstorm` | `needs_mind` |
-| `reason_interactive` | `needs_mind` |
+| `reason_needs_brainstorm` | `needs_session` |
+| `reason_interactive` | `needs_session` |
 | regel 13 met actieve blokkade | `blocked_issue` |
-| `reason_investigate_wrote` | `needs_hands` |
-| `reason_no_handoff` | `needs_hands` |
-| een 🤖 Onderzocht | het `label` van de comment (`needs_mind` of `needs_hands`; een onbekend label geeft `needs_hands`) |
-| alle andere redenen | `needs_hands` |
+| `reason_investigate_wrote` | `needs_action` |
+| `reason_no_handoff` | `needs_action` |
+| een 🤖 Onderzocht | het `label` van de comment (`needs_session` of `needs_action`; een onbekend label geeft `needs_action`) |
+| alle andere redenen | `needs_action` |
 
 - Een eigen Teruggegeven als laatste protocol-comment van een Controller-issue zonder open run en zonder
   blokkadelabel wordt opnieuw teruggegeven (label en To do), tenzij het een Teruggegeven is die op het
@@ -1225,9 +1324,18 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
   🤖 Onderzocht staat het issue met zijn label op To do: een mens hervat met een Handoff (een antwoord
   hervat niet: `answer()` vraagt een Vraag), een nieuw
   onderzoek komt er niet vanzelf.
+- **Afhandelen zonder label.** `lighthouse handle-return <nr> [--note <tekst>]` handelt de laatste
+  Teruggegeven van een issue af met een `🤖 Afgehandeld` (met `returned:` de URL van die Teruggegeven
+  en, met `--note`, een regel `note:`). Het commando werkt alleen als de laatste kop van het issue een
+  Teruggegeven is en de token-login vertrouwd is (`[dispatch] answer_permissions`); een Afgehandeld
+  van een onvertrouwde auteur telt niet. Label en `To do` blijven staan en de Teruggegeven wordt niet
+  aangeraakt. De lijst Returned van `lighthouse serve` toont het issue dan niet meer; `idle` wacht op een
+  vertrouwde Afgehandeld en geeft het issue niet opnieuw terug. Een nieuwe Teruggegeven vult de lijst
+  weer. Een Controller-issue zonder label met een Teruggegeven die op het onderzoek wacht
+  (`finishReturn`) blijft na `handle-return` op Controller staan en wordt niet onderzocht.
 - **Uitrol.** Na de upgrade gaan bestaande Controller-issues waarvan de laatste protocol-comment een
   eigen Teruggegeven is (geen blokkadelabel, geen open run) één keer naar To do met een label
-  (`needs_hands`, tenzij de redentekst anders afbeeldt). Is die Teruggegeven van de tick en zonder
+  (`needs_action`, tenzij de redentekst anders afbeeldt). Is die Teruggegeven van de tick en zonder
   `step`, met een reden die een onderzoek toelaat, dan gaat eerst het onderzoek: `investigate` loopt
   vóór `finishReturn` en kent geen tijdgrens, dus ook een oudere eigen Teruggegeven op Controller
   zonder label wordt onderzocht.
@@ -1514,12 +1622,26 @@ unit_prefix = "paia-forge-"    # prefix van de systemd-unit per run; verplicht m
 
 `transcript_url` zet een regel `transcript: <url>` in een 🤖 Teruggegeven, met `{session}` vervangen
 door de sessie van de run (#624). De link staat er alleen bij een teruggave uit een run met een
-gelezen transcript op deze host, niet op een node: een agentsview op deze host indexeert alleen het
-eigen volume. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
+gelezen transcript. Voor een run op een node geldt het sjabloon van die node: zet `[dispatch]
+transcript_url` in de `host.toml` van de node, die het als `transcript_url` meldt in `GET
+/api/node/v1/info`; een agentsview indexeert alleen het eigen volume. Zonder sjabloon krijgt een
+run op een node de regel `transcript: geen link beschikbaar voor deze node`. Geldig is leeg, of een sjabloon dat met `http://` of `https://` begint, `{session}`
 bevat en geen witruimte heeft. Elke andere waarde stopt tick met een fout die
 `dispatch.transcript_url` noemt. Let op: een oudere
 binary kent de sleutel niet en stopt elke tick op `dispatch.transcript_url: unknown key`. Zet hem
 pas nadat de nieuwe binary er staat, en haal hem weg vóórdat je een oudere binary terugzet.
+
+`lighthouse init` biedt agentsview aan als optionele integratie (#792). Het zoekt een draaiende
+agentsview (`GET /api/ping`, standaard `http://127.0.0.1:8080`, of `--agentsview-url`) en schrijft
+dan in `host.toml` een tabel `[agentsview]` (`url`, `enabled`) en
+`[dispatch] transcript_url = "<url>/sessions/{session}"`. Bij een nee komt er `enabled = false` en
+vraagt init het nooit meer; `init --upgrade` vraagt niets en meldt hooguit één regel die de twee
+regels noemt om met de hand in `host.toml` te zetten (`[agentsview] url` en `[dispatch] transcript_url`).
+`host-check` waarschuwt op stderr als agentsview aan staat maar niet bereikbaar is, zonder de
+exitcode te wijzigen. `lighthouse pins check` meet de versie via `[pins.agentsview]` met
+`version_url` (`/api/v1/version`). Voor de sleutel `[dispatch] transcript_url` die init ook schrijft
+geldt de waarschuwing hierboven over een oudere binary (#624); de tabel `[agentsview]` zelf is
+onschadelijk voor een oudere binary.
 
 `fault_alert_after` is de duur (zoals `max_runtime`) die een storingsrem dicht moet staan voordat er een
 melding komt. Geldig is een positieve duur. Ook hier geldt: een oudere binary kent de sleutel niet en
@@ -1701,7 +1823,7 @@ Elk uur vergelijkt de tick per repo van `[dispatch] repos` de pakketversie met d
 meldt een achterstand met een issue. Het moment van de laatste kijk staat in de state-map
 (`telemetry/last-pack-check`) en wordt ook na een mislukte kijk geschreven. De tick installeert niets en
 pusht niets: hij draait geen `init --upgrade`. Besluiten en afwijzingen staan in de
-[spec](developer/planning/specs/2026-12-07-issue-475-pakket-achterstand-design.md).
+[architecture/dispatcher.md](architecture/dispatcher.md) (#475).
 
 **De bron.** De pakketversie is het veld `version` van `.lighthouse/manifest.toml` zoals dat op de default
 branch van origin staat (`git fetch` en `git show`), niet de werkboom van de repo: na de merge van de

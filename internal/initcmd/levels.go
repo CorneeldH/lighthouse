@@ -42,7 +42,7 @@ func levelInputs(o Options, root string, initialized bool) (level, fileLevel str
 	overrides = map[string]levels.Stand{}
 	cfgPath := filepath.Join(root, configPath)
 	if _, statErr := os.Stat(cfgPath); statErr == nil {
-		cfg, err := config.Load(cfgPath)
+		cfg, err := config.LoadTolerant(cfgPath)
 		if err != nil {
 			return "", "", nil, err
 		}
@@ -278,14 +278,15 @@ func levelSummary(files map[string]levels.File, level string) string {
 }
 
 // filterBlocking removes from the hooks/blocking list every hook whose component is not
-// on, so run.sh no longer treats a log or off hook as blocking. It only removes: it never
+// on, and every hook that only warns at this level, so run.sh no longer treats a log, off or
+// warn-only hook as blocking. It only removes: it never
 // adds a line, and a base hook (not a component) is not subject to a stand. The content
 // was marked by packs.Load; a line that is not a hook name (a marker comment) stays.
 func filterBlocking(u packs.Unit, r levels.Resolved) packs.Unit {
 	var out strings.Builder
 	for _, line := range strings.SplitAfter(string(u.Content), "\n") {
 		name := strings.TrimSpace(line)
-		if name != "" && !strings.HasPrefix(name, "#") && r.Stand(name) != levels.StandOn {
+		if name != "" && !strings.HasPrefix(name, "#") && (r.Stand(name) != levels.StandOn || levels.WarnsOnly(r.Level, name)) {
 			continue
 		}
 		out.WriteString(line)

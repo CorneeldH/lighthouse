@@ -14,6 +14,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/roborev"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 	"github.com/CorneeldH/lighthouse/internal/version"
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 func init() {
@@ -63,6 +64,10 @@ func execute(root *cobra.Command, errOut io.Writer) int {
 	return code
 }
 
+// inspectUI is the source of the embedded UI's status for the root; tests replace it so they do
+// not depend on a ui-build.json in a local build.
+var inspectUI = web.Inspect
+
 // NewRoot builds the root command with its subcommands.
 func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root := &cobra.Command{
@@ -83,6 +88,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newHeadingsCommand())
 	root.AddCommand(newMeasureStartIssueKPICommand())
 	root.AddCommand(newMeasureFixPRKPICommand())
+	root.AddCommand(newRedCauseCommand(defaultForgeEnv()))
 	root.AddCommand(newProtocolCommand())
 	root.AddCommand(newHookCommand())
 	root.AddCommand(newUsageCommand())
@@ -102,12 +108,17 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newTriageCommand(defaultTriageEnv))
 	root.AddCommand(newPauseCommand())
 	root.AddCommand(newScheduledCommand(defaultScheduledEnv()))
+	root.AddCommand(newRunsCommand(defaultRunsEnv()), newCleanupCommand(defaultRunsEnv()))
 	root.AddCommand(newBrakeCommand(defaultBrakeEnv()))
+	root.AddCommand(newQuestionsCommand(defaultOverviewEnv()))
+	root.AddCommand(newReturnedCommand(defaultOverviewEnv()))
+	root.AddCommand(newPrioritiesCommand(defaultPrioritiesEnv()))
 	root.AddCommand(newGateCommand())
 	root.AddCommand(newImportsCommand())
 	root.AddCommand(newComplexityCommand())
 	root.AddCommand(newLintCommand())
 	root.AddCommand(newAskCommand(defaultAskEnv()))
+	root.AddCommand(newHandleReturnCommand(defaultHandleReturnEnv()))
 	root.AddCommand(newSelfUpdateCommand())
 	root.AddCommand(newChannelCommand())
 	root.AddCommand(newReleasesCommand())
@@ -138,6 +149,6 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newVulnScanCommand())
 	root.AddCommand(newMemoryCommand())
 	root.AddCommand(newHistoryCommand(defaultHistoryEnv()))
-	root.AddCommand(newVersionCommand())
+	root.AddCommand(newVersionCommand(inspectUI))
 	return root
 }

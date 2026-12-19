@@ -198,3 +198,63 @@ func TestEnsureWorkFileIgnoresNonPlanningPath(t *testing.T) {
 		t.Errorf("comment requests = %d, want 0", n)
 	}
 }
+
+func TestFindInWorktreeOneHit(t *testing.T) {
+	wt := t.TempDir()
+	hit := filepath.Join(wt, ".claude/skills/lighthouse-review-plan/reviewer-prompt.md")
+	writeEmpty(t, hit)
+	writeEmpty(t, filepath.Join(wt, "node_modules/x/.claude/skills/lighthouse-review-plan/reviewer-prompt.md"))
+	got := FindInWorktree("/home/u/.claude/skills/lighthouse-review-plan/reviewer-prompt.md", wt)
+	if len(got) != 1 || got[0] != hit {
+		t.Errorf("FindInWorktree = %v, want [%s]", got, hit)
+	}
+}
+
+func TestFindInWorktreeSeveralHits(t *testing.T) {
+	wt := t.TempDir()
+	a := filepath.Join(wt, ".agents/skills/lighthouse-review-plan/reviewer-prompt.md")
+	b := filepath.Join(wt, ".claude/skills/lighthouse-review-plan/reviewer-prompt.md")
+	writeEmpty(t, b)
+	writeEmpty(t, a)
+	got := FindInWorktree("/x/lighthouse-review-plan/reviewer-prompt.md", wt)
+	if len(got) != 2 || got[0] != a || got[1] != b {
+		t.Errorf("FindInWorktree = %v, want [%s %s]", got, a, b)
+	}
+}
+
+func TestFindInWorktreeLongestTailWins(t *testing.T) {
+	wt := t.TempDir()
+	long := filepath.Join(wt, "a/skills/p/r.md")
+	writeEmpty(t, long)
+	writeEmpty(t, filepath.Join(wt, "other/p/r.md"))
+	got := FindInWorktree("/h/skills/p/r.md", wt)
+	if len(got) != 1 || got[0] != long {
+		t.Errorf("FindInWorktree = %v, want only the longer tail [%s]", got, long)
+	}
+}
+
+func TestFindInWorktreeNoHit(t *testing.T) {
+	wt := t.TempDir()
+	writeEmpty(t, filepath.Join(wt, "other/other.md"))
+	// a single-component tail is no hit, and a directory is no file
+	writeEmpty(t, filepath.Join(wt, "reviewer-prompt.md"))
+	if err := os.MkdirAll(filepath.Join(wt, "x/lighthouse-review-plan/reviewer-prompt.md"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := FindInWorktree("/h/lighthouse-review-plan/reviewer-prompt.md", wt); got != nil {
+		t.Errorf("FindInWorktree = %v, want nil", got)
+	}
+	if got := FindInWorktree("/h/a/b.md", ""); got != nil {
+		t.Errorf("no worktree: %v, want nil", got)
+	}
+}
+
+func TestFindInWorktreeInsideWorktree(t *testing.T) {
+	wt := t.TempDir()
+	p := filepath.Join(wt, "a/b.md")
+	writeEmpty(t, p)
+	writeEmpty(t, filepath.Join(wt, "z/a/b.md"))
+	if got := FindInWorktree(p, wt); got != nil {
+		t.Errorf("FindInWorktree = %v, want nil for a path already in the worktree", got)
+	}
+}

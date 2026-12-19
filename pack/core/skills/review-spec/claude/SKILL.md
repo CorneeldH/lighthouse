@@ -137,7 +137,7 @@ Do not touch `config.toml` for that; the flag overrules the profile per call.
 
 ### Structured output
 
-`findings.schema.json` (next to this file) enforces the final answer through
+`.claude/skills/lighthouse-review-spec/findings.schema.json` (next to this file) enforces the final answer through
 `codex exec --output-schema`. The schema starts with a free `review_markdown` field and only
 then the validated fields — that order is functional, not cosmetic: structured generation
 follows the schema order, so the reviewer first writes its report freely and structures it afterwards.
@@ -216,12 +216,48 @@ Before *every* dispatch a snapshot of the spec:
 cp <spec> <ATTEMPT>/round-<n>.snapshot.md
 ```
 
-**Only round 1 is a review**, and it is always paired (*Round 1: Codex and Opus*, below). Only
-the retry from the table there runs Codex alone. Do it yourself, as a Bash call with
-`run_in_background: true` and `dangerouslyDisableSandbox: true`, on one line, without `--context`:
+#### Direction check (before every round)
+
+Every round also checks the direction: the references to tenets, strategy and area lines in the
+spec, and the decisions against them. Run it before the dispatch of round 1; a round n ≥ 2 reruns it on the fixed document (below):
 
 ```bash
-lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
+lighthouse direction refs <spec> > <ATTEMPT>/round-<n>.refs.txt 2>&1; echo "exit=$?"
+```
+
+Read the exit code and the file (stdout and stderr both went into it):
+
+- Exit 0 with an empty file, or only lines that start with `direction refs: overgeslagen`, means
+  nothing to report: leave the refs file out of the context.
+- Exit 1: the file is both context and findings. Pass it as `--context <ATTEMPT>/round-1.refs.txt`;
+  every line is a finding the reviewer must put in its report (its *Direction* section says so),
+  and at the gate you check that each line is there.
+- Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help):
+  write one line `COULD NOT CHECK: direction refs` followed by the reason into the file, pass it as
+  context all the same and report it in the gate message. That is never a silent green.
+
+The direction documents are more `--context` paths, from `lighthouse config`:
+
+- `lighthouse config paths.strategy` and `lighthouse config paths.tenets`: one file each;
+- every `.md` file in `lighthouse config paths.areas`, a directory: all of them, so the reviewer
+  sees the *Bewust niet* of the right area even when the spec names no area ID.
+
+A repo without those paths skips that context. Call these paths plus the refs file (if any) the
+`<direction context>`: every `--context` of round 1 and of its retry, and the context lines of
+the Opus dispatch. 
+
+Round n ≥ 2: before each verification round run the same command into
+`<ATTEMPT>/round-<n>.refs.txt` and read it the same way. The verifier prompt takes no refs file
+(it judges only the fix diff), so you carry the result yourself: every line is a direction finding
+of round n, put in the round's table next to the verifier's and judged at the gate, and a
+`COULD NOT CHECK` line goes in the gate message. A fix can bring a bad citation; this catches it.
+
+**Only round 1 is a review**, and it is always paired (*Round 1: Codex and Opus*, below). Only
+the retry from the table there runs Codex alone. Do it yourself, as a Bash call with
+`run_in_background: true` and `dangerouslyDisableSandbox: true`, on one line, with the `<direction context>` as `--context` (leave it out when there is none):
+
+```bash
+lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
 ```
 
 Read only the exit code, never `round-1.retry.log`. On success make the `ID` table with the jq
@@ -238,7 +274,7 @@ git diff --no-index <ATTEMPT>/round-<n-1>.snapshot.md <spec> > <ATTEMPT>/round-<
 `git diff --no-index` exits 1 when there is a difference; that is no error.
 
 Then dispatch the verifier: the subagent from *Opus dispatch* (at the bottom), with
-`verifier-prompt.md`, `PRIOR` = `<ATTEMPT>/round-<n-1>.json`, as context
+`.claude/skills/lighthouse-review-spec/verifier-prompt.md`, `PRIOR` = `<ATTEMPT>/round-<n-1>.json`, as context
 `<ATTEMPT>/round-<n>.fixes.diff`, and `OUT` = `<ATTEMPT>/round-<n>.json`. Always Opus, also when
 Codex still has budget: Codex is spared for round 1. No banner: this is the rule, no fallback.
 The verifier does not search for problems again; it only verifies whether the fixes of the
@@ -297,12 +333,12 @@ round is by assignment, not a failure. Change no model or harness by yourself.
 
 Only this differs here:
 
-- **Codex** (Bash, `run_in_background: true`, `dangerouslyDisableSandbox: true`), without
-  `--context`:
+- **Codex** (Bash, `run_in_background: true`, `dangerouslyDisableSandbox: true`), with the
+  `<direction context>` as `--context`:
 
   ```bash
   lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.codex.json \
-    none [max] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
+    none [max] [--context <direction context>] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
   ```
 
   `[max]` is the level slot: leave it out, or write `max` if you want it. Then the record in
@@ -526,12 +562,12 @@ One dispatch, three roles: the Opus side of the pair in round 1, the fallback wh
 not make round 1, and the verifier in every round ≥ 2.
 
 Dispatch a `general-purpose` subagent with `model: "opus"` and the text between
-`---BEGIN PROMPT---` and `---END PROMPT---` from `reviewer-prompt.md` (round 1) or
-`verifier-prompt.md` (round ≥ 2), placeholders filled in by hand: `{{CONTEXT_PATHS}}` as lines
-`- <path>`, and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph that
+`---BEGIN PROMPT---` and `---END PROMPT---` from `.claude/skills/lighthouse-review-spec/reviewer-prompt.md` (round 1) or
+`.claude/skills/lighthouse-review-spec/verifier-prompt.md` (round ≥ 2), placeholders filled in by hand: `{{CONTEXT_PATHS}}` as lines
+`- <path>` (in round 1 the `<direction context>`, from round 2 on the fixes diff), and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph that
 `lighthouse review-run` builds as `prior_block`, with `PRIOR` and its `.decisions.json` sidecar filled in.
-Instruct it to write the JSON answer following `findings.schema.json` or
-`verification.schema.json` to `OUT`. In a paired round 1 you skip the table below (step 2):
+Instruct it to write the JSON answer following `.claude/skills/lighthouse-review-spec/findings.schema.json` or
+`.claude/skills/lighthouse-review-spec/verification.schema.json` to `OUT`. In a paired round 1 you skip the table below (step 2):
 `blind` makes the table. Otherwise you make the `ID` column yourself, **before** sorting:
 
 ```bash
@@ -558,7 +594,7 @@ jq -r '.verified // empty | "VERIFIED: " + (if length == 0 then "none" else join
   through `--kind plan` (or `--prompt`/`--schema`) and the spec(s) through `--context` (see
   `lighthouse review-run --help`).
 - Verification: `lighthouse review-run --kind spec --verify <spec> <n> <OUT> <PRIOR> --context <ATTEMPT>/round-<n>.fixes.diff` is the same runner, with
-  `verifier-prompt.md` and `verification.schema.json` instead of the round-1 prompt and schema.
+  `.claude/skills/lighthouse-review-spec/verifier-prompt.md` and `.claude/skills/lighthouse-review-spec/verification.schema.json` instead of the round-1 prompt and schema.
   Only the `.agents` variant uses it; in Claude Code Opus verifies (step 2).
-- Tune the prompt in `reviewer-prompt.md` — this SKILL.md never reads the content, only the
+- Tune the prompt in `.claude/skills/lighthouse-review-spec/reviewer-prompt.md` — this SKILL.md never reads the content, only the
   placeholders.

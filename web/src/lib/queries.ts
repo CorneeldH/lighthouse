@@ -2,6 +2,8 @@ import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } 
 import { useCallback, useRef, useState } from 'react'
 import {
   ApiError,
+  RELOAD,
+  SERVER_DOWN_STEP,
   type BrakeFault,
   fetchBrakeFaults,
   fetchCleanup,
@@ -20,7 +22,11 @@ import {
   fetchReturned,
   fetchRuns,
   fetchUsage,
-  fetchVersion,
+  fetchHealth,
+  fetchLevelLog,
+  fetchLevelRepos,
+  fetchLevels,
+  type LevelLogQuery,
   type PrioritiesData,
   saveMilestoneRanks,
 } from './api'
@@ -40,6 +46,9 @@ export const queryKeys = {
   runs: ['runs'],
   priorities: ['priorities'],
   telemetry: (part: string, arg?: unknown) => ['telemetry', part, arg] as const,
+  levelRepos: ['levels', 'repos'],
+  levels: (repo: string, since: string) => ['levels', 'report', repo, since] as const,
+  levelLog: (q: LevelLogQuery) => ['levels', 'log', q.repo, q.component, q.since, q.until] as const,
   usage: ['usage'],
   health: ['health'],
 } as const
@@ -205,9 +214,9 @@ interface RankSnapshot {
 function rankErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 409) return RANK_CONFLICT_TEXT
-    return `Save failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Save failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Save failed: server unreachable'
+  return `Save failed: server unreachable${SERVER_DOWN_STEP}`
 }
 
 // Writes milestone ranks optimistically. The pending repos are tracked here, not through
@@ -299,11 +308,50 @@ export function useUsage() {
 export function useVersion() {
   return useQuery({
     queryKey: queryKeys.health,
-    queryFn: ({ signal }) => fetchVersion(signal),
+    queryFn: ({ signal }) => fetchHealth(signal),
+    select: (h) => h.version,
+  })
+}
+
+export function useUiStatus() {
+  return useQuery({
+    queryKey: queryKeys.health,
+    queryFn: ({ signal }) => fetchHealth(signal),
+    select: (h) => ({ commit: h.ui_commit ?? '', status: h.ui_status ?? '' }),
   })
 }
 
 // retry is off: the interval is the retry, and a retry delays the error message.
 export function newQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
+}
+
+export function useLevelRepos() {
+  return useQuery({
+    queryKey: queryKeys.levelRepos,
+    queryFn: ({ signal }) => fetchLevelRepos(signal),
+    refetchInterval: FORGE_INTERVAL_MS,
+    staleTime: FORGE_INTERVAL_MS,
+  })
+}
+
+export function useLevels(repo: string, since: string) {
+  return useQuery({
+    queryKey: queryKeys.levels(repo, since),
+    queryFn: ({ signal }) => fetchLevels(repo, since, signal),
+    enabled: repo !== '',
+    refetchInterval: USAGE_INTERVAL_MS,
+    staleTime: USAGE_INTERVAL_MS,
+  })
+}
+
+export function useLevelLog(repo: string, component: string, since: string, until: string) {
+  const q = { repo, component, since, until }
+  return useQuery({
+    queryKey: queryKeys.levelLog(q),
+    queryFn: ({ signal }) => fetchLevelLog(q, signal),
+    enabled: repo !== '' && component !== '',
+    refetchInterval: USAGE_INTERVAL_MS,
+    staleTime: USAGE_INTERVAL_MS,
+  })
 }

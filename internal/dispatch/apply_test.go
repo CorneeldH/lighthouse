@@ -37,7 +37,7 @@ const (
 
 // testLabels names every blocking label after its key.
 var testLabels = repoconfig.Labels{BlockedIssue: "blocked_issue", BlockedExternal: "blocked_external",
-	NeedsMind: "needs_mind", NeedsHands: "needs_hands"}
+	NeedsSession: "needs_session", NeedsAction: "needs_action"}
 
 var applyNow = time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
 
@@ -486,24 +486,52 @@ func TestApplyStartRelocatesAPlanFromAnotherCheckout(t *testing.T) {
 	}
 }
 
-// A plan the run's worktree does not hold closes the run as start_failed within the tick, with
-// the path in the reason, and launches nothing.
-func TestApplyStartPlanNotInTheWorktreeFails(t *testing.T) {
+// A plan the run's worktree does not hold gives the issue back once (#898): a Returned with the
+// path, the worktree and what the human does, the issue to To do with a label, the run closed as
+// returned, nothing launched, and no error, so the tick exits 0 and the spent trigger starts
+// nothing next tick.
+func TestApplyStartPlanNotInTheWorktreeReturns(t *testing.T) {
 	h := newHarness(t)
 	h.wp.root = t.TempDir()
 	a := startAction()
 	a.Command = "/lighthouse-review-plan /home/u/repo/design/plans/p.md"
 	a.Prompt = a.Command + " (issue #7, controller-run)"
-	if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
-		t.Fatal("Apply: want an error")
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
 	}
 	if len(h.wp.spawned) != 0 {
 		t.Errorf("spawned %+v, want none", h.wp.spawned)
 	}
+	assertOutsideReturned(t, h)
+	// The spent trigger: a second tick with the same action claims nothing and posts nothing.
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("second Apply: %v", err)
+	}
+	if got := len(h.poster(applyRepo).bodies); got != 1 {
+		t.Errorf("second tick posted again: %d bodies", got)
+	}
+}
+
+// assertOutsideReturned checks the single Returned, the label and To do, and the returned run of a
+// start whose plan is not in the worktree.
+func assertOutsideReturned(t *testing.T, h *harness) {
+	t.Helper()
+	bodies := h.poster(applyRepo).bodies
+	if len(bodies) != 1 {
+		t.Fatalf("posted %q, want one Returned", bodies)
+	}
+	for _, want := range []string{"🤖 Teruggegeven", "/home/u/repo/design/plans/p.md", h.wp.root, "commit en push het bestand", "schrijf de handoff opnieuw"} {
+		if !strings.Contains(bodies[0], want) {
+			t.Errorf("body lacks %q:\n%s", want, bodies[0])
+		}
+	}
+	if p := h.poster(applyRepo); len(p.labels) == 0 || len(p.sets) == 0 {
+		t.Errorf("labels = %q, sets = %q; want the issue given back with a label and To do", p.labels, p.sets)
+	}
 	rows := h.history(t)
-	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.StartFailed ||
-		!strings.HasPrefix(rows[0].Reason, "handoff path: /home/u/repo/design/plans/p.md ") {
-		t.Errorf("rows = %+v, want one closed start_failed with reason handoff path: /home/u/repo/design/plans/p.md …", rows)
+	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Returned ||
+		!strings.Contains(rows[0].Reason, "/home/u/repo/design/plans/p.md") {
+		t.Errorf("rows = %+v, want one closed returned run with the path in its reason", rows)
 	}
 }
 
@@ -550,7 +578,7 @@ func TestApplyOwnWorkReturns(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("posted %q, want one question", bodies)
 	}
-	for _, want := range []string{"🤖 Vraag", "\nneed: hands\n", "\nreason: reason_own_work\n", "\nrestart: handoff:55\n", reason,
+	for _, want := range []string{"🤖 Vraag", "\nneed: do\n", "\nreason: reason_own_work\n", "\nrestart: handoff:55\n", reason,
 		"- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug"} {
 		if !strings.Contains(bodies[0], want) {
 			t.Errorf("body lacks %q:\n%s", want, bodies[0])
@@ -601,7 +629,7 @@ func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("posted %q, want one question", bodies)
 	}
-	for _, want := range []string{"🤖 Vraag · #7 Bouw de keten", "\nneed: hands\n", "\nreason: reason_permission\n",
+	for _, want := range []string{"🤖 Vraag · #7 Bouw de keten", "\nneed: do\n", "\nreason: reason_permission\n",
 		"wacht op permissie: `Bash` `/home/u/x`", "- **a)** gedaan *(aanbevolen)*", "- **b)** geef terug",
 		"Zet de permissie hierboven als allow-regel in de settings van de repo. Is dat gedaan?",
 		"<sub>session " + oldSession + "</sub>"} {
@@ -613,7 +641,7 @@ func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
 		t.Errorf("a question with a session has no restart field:\n%s", bodies[0])
 	}
 	if f, ok := protocol.ParseQuestion(bodies[0]); !ok || len(f.Questions) != 1 || len(f.Questions[0].Options) != 2 ||
-		!f.Questions[0].Options[0].Recommended || f.Reason != "reason_permission" || protocol.NeedOf(f) != protocol.NeedHands {
+		!f.Questions[0].Options[0].Recommended || f.Reason != "reason_permission" || protocol.NeedOf(f) != protocol.NeedDo {
 		t.Errorf("ParseQuestion = %+v ok %v, want one question, two options, a recommended, hands, reason", f, ok)
 	}
 	wantNoLabel(t, h.poster(applyRepo))
@@ -680,7 +708,7 @@ func TestApplyHandsQuestionRestartKey(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("posted %q, want one question", bodies)
 	}
-	for _, want := range []string{"🤖 Question", "\nneed: hands\n", "\nreason: reason_skill_missing\n", "\nrestart: handoff:63\n",
+	for _, want := range []string{"🤖 Question", "\nneed: do\n", "\nreason: reason_skill_missing\n", "\nrestart: handoff:63\n",
 		"- **a)** done *(recommended)*", "- **b)** give back"} {
 		if !strings.Contains(bodies[0], want) {
 			t.Errorf("body lacks %q:\n%s", want, bodies[0])
@@ -694,7 +722,7 @@ func TestApplyHandsQuestionRestartKey(t *testing.T) {
 
 // restart is a trigger key, never a command: a value that is not one posts nothing.
 func TestApplyHandsQuestionRestartIsNeverACommand(t *testing.T) {
-	for _, restart := range []string{"/lighthouse-fix-pr 12", "handoff:63 rm -rf /", "push-workflows", "handoff:63\nneed: mind"} {
+	for _, restart := range []string{"/lighthouse-fix-pr 12", "handoff:63 rm -rf /", "push-workflows", "handoff:63\nneed: decide"} {
 		t.Run(restart, func(t *testing.T) {
 			h := newHarness(t)
 			a := Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, Reason: "reason_skill_missing",
@@ -1039,6 +1067,12 @@ func TestApplyReturnTranslates(t *testing.T) {
 			"en without argument, with session",
 			Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_needs_brainstorm", SessionID: oldSession, Language: "en"},
 			"🤖 Returned\nreason: needs a brainstorm\nsession: " + oldSession + "\n\n<sub>session " + oldSession + "</sub>",
+		},
+		{
+			"nl without transcript template",
+			Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_needs_brainstorm", SessionID: oldSession, TranscriptNone: true, Language: "nl"},
+			"🤖 Teruggegeven\nreason: " + protocol.Heading("reason_needs_brainstorm", "nl") + "\nsession: " + oldSession +
+				"\ntranscript: geen link beschikbaar voor deze node\n\n<sub>session " + oldSession + "</sub>",
 		},
 		{
 			"nl with detail and transcript",
@@ -2756,10 +2790,10 @@ func TestApplyReturnSetsToDoWithLabel(t *testing.T) {
 		blocked bool
 		label   string
 	}{
-		{"reason_needs_brainstorm", false, "needs_mind"},
-		{"reason_interactive", false, "needs_mind"},
+		{"reason_needs_brainstorm", false, "needs_session"},
+		{"reason_interactive", false, "needs_session"},
 		{"reason_pr_red", true, "blocked_issue"},
-		{"reason_silent", false, "needs_hands"},
+		{"reason_silent", false, "needs_action"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.label, func(t *testing.T) {
@@ -2787,7 +2821,7 @@ func TestApplyReturnWithoutRunStillLabels(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 }
 
 // The forge moved a closed issue to Done: the Returned still lands, the label and board do not.
@@ -2821,7 +2855,7 @@ func TestApplyReturnOwnWorkWithoutKeySetsToDo(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{start}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 	if rows := h.history(t); len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Returned {
 		t.Errorf("rows = %+v, want one closed returned run", rows)
 	}
@@ -2833,7 +2867,7 @@ func TestApplyReturnFixPRSetsToDo(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{fixPRAction(1)}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 }
 
 // The first refused launch keeps the issue on Controller without a label: retry plans the second
@@ -2859,7 +2893,7 @@ func TestApplyReturnStartFailedAttempt2SetsToDo(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	wantGivenBack(t, h.poster(applyRepo), "needs_hands")
+	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 }
 
 // tickInput is what the next tick gathers of issue 7: the item as the fake forge holds it, with
@@ -2916,14 +2950,14 @@ func TestApplyReturnHalfWrittenFinishes(t *testing.T) {
 			t.Fatalf("tick %d = %+v, %v; want %v", i+1, got, err, want)
 		}
 	}
-	wantGivenBack(t, p, "needs_hands")
+	wantGivenBack(t, p, "needs_action")
 	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Returned || len(p.bodies) != 1 {
 		t.Errorf("row = %+v, posts %d; want closed as returned under one Returned", rows[0], len(p.bodies))
 	}
 }
 
 // A Returned without a run (a handoff that wants a brainstorm) whose label edit failed is finished
-// by the next tick with the label its reason text names, needs_mind, not the default.
+// by the next tick with the label its reason text names, needs_session, not the default.
 func TestDecideFinishesReturnWithoutRun(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
@@ -2939,7 +2973,7 @@ func TestDecideFinishesReturnWithoutRun(t *testing.T) {
 			t.Fatalf("tick %d = %+v, %v; want %v", i+1, got, err, want)
 		}
 	}
-	wantGivenBack(t, p, "needs_mind")
+	wantGivenBack(t, p, "needs_session")
 }
 
 // Only the tick's own Returned is finished or investigated: a 🤖 Teruggegeven another author wrote
@@ -2952,7 +2986,7 @@ func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
 	}{{"PR rood", KindStart}, {"start mislukt", KindFinishReturn}} {
 		h := newHarness(t)
 		p := h.poster(applyRepo)
-		p.bodies = []string{protocol.RenderReturned(c.reason, "", "", "", "nl")}
+		p.bodies = []string{protocol.RenderReturned(c.reason, "", "", "", "nl", false)}
 		in := h.tickInput(t)
 		if got := Decide(in); !reflect.DeepEqual(kinds(got), []Kind{c.own}) {
 			t.Fatalf("%s: own Returned: Decide = %+v, want one %s", c.reason, got, c.own)
@@ -2968,12 +3002,12 @@ func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
 
 // A Controller issue that carries blocked_issue while its own Returned names reason_interactive
 // (the label write failed) is finished as blocked: blocked_issue stays and no human label
-// (needs_mind, needs_hands) is added next to it. Dropping the blocked mark in finishReturn
-// turns this red: ReturnLabelKey then gives needs_mind.
+// (needs_session, needs_action) is added next to it. Dropping the blocked mark in finishReturn
+// turns this red: ReturnLabelKey then gives needs_session.
 func TestDecideFinishReturnAddsNoHumanLabelToBlockedIssue(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
-	p.bodies = []string{protocol.RenderReturned(protocol.Heading("reason_interactive", "nl"), "", "", "", "nl")}
+	p.bodies = []string{protocol.RenderReturned(protocol.Heading("reason_interactive", "nl"), "", "", "", "nl", false)}
 	p.labels = []string{"blocked_issue"}
 	got, err := h.tick(t)
 	if err != nil || !reflect.DeepEqual(kinds(got), []Kind{KindFinishReturn}) {
@@ -3004,7 +3038,7 @@ func TestApplyToDoOnlySetsStatus(t *testing.T) {
 	}
 }
 
-// A Controller issue whose last comment is the tick's own Returned and that carries needs_hands
+// A Controller issue whose last comment is the tick's own Returned and that carries needs_action
 // gets exactly one todo and then nothing: it never reaches finishReturn (the needs_* rule of
 // decideIssue comes first), and once the board says To do neither rule fires. Dropping the
 // needs_* rule gives a start or a finish_return on tick 1; the blocking-label check inside
@@ -3012,8 +3046,8 @@ func TestApplyToDoOnlySetsStatus(t *testing.T) {
 func TestDecideNeedsLabelOwnReturnedNoLoop(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
-	p.bodies = []string{protocol.RenderReturned("PR rood", "", "", "", "nl")}
-	p.labels = []string{"needs_hands"}
+	p.bodies = []string{protocol.RenderReturned("PR rood", "", "", "", "nl", false)}
+	p.labels = []string{"needs_action"}
 	for i, want := range [][]Kind{{KindToDo}, {}, {}} {
 		got, err := h.tick(t)
 		if err != nil || !reflect.DeepEqual(kinds(got), want) {
@@ -3027,7 +3061,7 @@ func TestDecideNeedsLabelOwnReturnedNoLoop(t *testing.T) {
 
 // A rule-13 Returned with an active blocker whose label landed but whose To do did not stays on
 // Controller with blocked_issue; the next tick finishes it as blocked (label kept, To do), and
-// then nothing is left, with no needs_hands next to blocked_issue. Skipping every blocking label
+// then nothing is left, with no needs_action next to blocked_issue. Skipping every blocking label
 // in finishReturn turns tick 1 red.
 func TestDecideFinishesBlockedReturnStuckOnController(t *testing.T) {
 	h := newHarness(t)
@@ -3311,7 +3345,7 @@ func TestApplyPushRecoverOriginContainsWithoutAfter(t *testing.T) {
 	if b := h.poster(applyRepo).bodies; len(b) != 1 || !strings.HasPrefix(b[0], "🤖 Teruggegeven") {
 		t.Errorf("posted %q, want a Teruggegeven", b)
 	}
-	if !slices.Contains(h.poster(applyRepo).labels, testLabels.NeedsHands) {
+	if !slices.Contains(h.poster(applyRepo).labels, testLabels.NeedsAction) {
 		t.Errorf("labels = %q, want the issue given back", h.poster(applyRepo).labels)
 	}
 	if rows := h.history(t); len(rows) != 1 || rows[0].Outcome != runs.Returned {
@@ -4334,5 +4368,59 @@ func TestApplierStartWithoutTrustedChainFails(t *testing.T) {
 	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.StartFailed ||
 		!strings.HasPrefix(rows[0].Reason, "handoff path: ") || !strings.Contains(rows[0].Reason, workPlan) {
 		t.Errorf("rows = %+v, want one closed start_failed with a handoff path reason naming %s", rows, workPlan)
+	}
+}
+
+// The first permission prompt for a missing path (#942): the close stops the session, closes the
+// run as returned without a comment or label and keeps the resume prompt on the row; the resume of
+// the next tick is claimed as an answer (runs knows no trigger permission) under permission:<id>,
+// once, and launches the session with that prompt.
+func TestApplyPermissionStopThenResume(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	const prompt = "Zoek het pad zelf.\n\n- `/home/u/x`"
+	stop := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: id, Outcome: runs.Returned, Reason: "reason_permission",
+		ReasonArg: "`Read` `/home/u/x`", Stop: true, Language: "nl", PermissionPrompt: prompt}
+	if _, err := Apply(context.Background(), h.env, []Action{stop}); err != nil {
+		t.Fatalf("Apply stop: %v", err)
+	}
+	if want := []string{"ws-1 " + oldSession}; !reflect.DeepEqual(h.wp.stopped, want) {
+		t.Errorf("stopped = %q, want %q", h.wp.stopped, want)
+	}
+	if bodies := h.poster(applyRepo).bodies; len(bodies) != 0 {
+		t.Errorf("posted %q, want nothing", bodies)
+	}
+	wantNoLabel(t, h.poster(applyRepo))
+	if r := h.history(t)[0]; r.Open || r.Outcome != runs.Returned || r.PermissionPrompt != prompt {
+		t.Errorf("row = %+v, want closed as returned with the prompt", r)
+	}
+	resume := permissionResumeAction(id, prompt)
+	for range 2 {
+		if _, err := Apply(context.Background(), h.env, []Action{resume}); err != nil {
+			t.Fatalf("Apply resume: %v", err)
+		}
+	}
+	wantPermissionResumed(t, h, id, prompt)
+}
+
+func permissionResumeAction(id int64, prompt string) Action {
+	return Action{Kind: KindResume, Repo: applyRepo, Issue: 7, Mode: modeResume, Trigger: triggerPermission,
+		TriggerKey: "permission:" + strconv.FormatInt(id, 10), Attempt: 1, SessionID: oldSession,
+		Command: "/lighthouse-start-issue 7", Prompt: prompt, Branch: "issue-7-x", Language: "nl"}
+}
+
+// wantPermissionResumed checks one resume row of run id's key, claimed as an answer, and one launch
+// of the session with prompt.
+func wantPermissionResumed(t *testing.T, h *harness, id int64, prompt string) {
+	t.Helper()
+	rows := h.history(t)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v, want the stopped run and one resume", rows)
+	}
+	if r := rows[1]; r.Trigger != triggerAnswer || r.TriggerKey != "permission:"+strconv.FormatInt(id, 10) || r.SessionID != oldSession {
+		t.Errorf("resume row = %+v, want trigger answer, key permission:%d, the old session", r, id)
+	}
+	if len(h.wp.spawned) != 1 || h.wp.spawned[0].Prompt != prompt || h.wp.spawned[0].Mode != modeResume {
+		t.Errorf("spawned %+v, want one resume with the prompt", h.wp.spawned)
 	}
 }

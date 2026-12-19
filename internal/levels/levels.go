@@ -33,6 +33,16 @@ func (s *Stand) UnmarshalText(b []byte) error {
 // CoreGates are the gates no level may turn off.
 var CoreGates = []string{"main-commit-gate", "worktree-check", "pr-create-gate"}
 
+// WarnOnlyAtLight are the hooks that block from standard on but only warn at light: their stand
+// is on at every level, so the level is what decides.
+var WarnOnlyAtLight = []string{"worktree-check"}
+
+// WarnsOnly reports whether hook only warns at level: level is light and hook is in
+// WarnOnlyAtLight.
+func WarnsOnly(level, hook string) bool {
+	return level == "light" && slices.Contains(WarnOnlyAtLight, hook)
+}
+
 // CoreGateWarning is the line for a core gate whose stand is not on; init and `lighthouse level`
 // print the same words.
 func CoreGateWarning(gate string, st Stand) string {

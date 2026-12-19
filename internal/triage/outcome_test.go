@@ -17,7 +17,7 @@ import (
 
 var outcomeLabels = repoconfig.Labels{
 	BlockedIssue: "3-blocked-issue", BlockedExternal: "3-blocked-external",
-	NeedsMind: "3-needs-mind", NeedsHands: "3-needs-hands",
+	NeedsSession: "3-needs-session", NeedsAction: "3-needs-action",
 	AreaPrefix: "area:",
 }
 
@@ -63,12 +63,12 @@ func TestChooseRows(t *testing.T) {
 		{"gate 0", outcomeFacts(), nil, g0, judged(0, "", g0Line), RowStop,
 			protocol.TriageMarker{Gate: "0", Blockers: []int{5}, Label: "3-blocked-external", Stop: true}},
 		{"gate 1", outcomeFacts(), nil, nil, judged(1, "", "#7 Poort 1: stop — x"), RowStop, protocol.TriageMarker{Gate: "1"}},
-		{"4c with needs-mind", outcomeFacts("3-needs-mind"), nil, nil, design, RowDesign,
-			protocol.TriageMarker{Gate: "4c", Label: "3-needs-mind", Stop: true}},
+		{"4c with needs-session", outcomeFacts("3-needs-session"), nil, nil, design, RowDesign,
+			protocol.TriageMarker{Gate: "4c", Label: "3-needs-session", Stop: true}},
 		{"4c without label", outcomeFacts(), nil, nil, design, RowDesign, protocol.TriageMarker{Gate: "4c"}},
 		{"headless no", outcomeFacts(), nil, nil, interactive, RowInteractive, protocol.TriageMarker{Gate: "4b"}},
 		{"untrusted author", untrusted, nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), RowUntrusted, protocol.TriageMarker{Gate: "4b"}},
-		{"needs-hands is not forwarded", outcomeFacts("3-needs-hands"), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"),
+		{"needs-action is not forwarded", outcomeFacts("3-needs-action"), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"),
 			RowInteractive, protocol.TriageMarker{Gate: "4b"}},
 		{"gate 2", outcomeFacts(), nil, nil, judged(2, "", "#7 Poort 2: x — y"), RowForward, protocol.TriageMarker{Gate: "2"}},
 		{"4a", outcomeFacts(), nil, nil, judged(4, "a", "#7 Poort 4a: x — y"), RowForward, protocol.TriageMarker{Gate: "4a"}},
@@ -112,7 +112,7 @@ func allRows() map[string]Outcome {
 	inv := []Deviation{
 		{Kind: "missing", Prefix: "area:"},
 		{Kind: "many", Prefix: "loc:", Found: []string{"loc:a", "loc:b"}},
-		{Kind: "blocking", Found: []string{"3-needs-hands", "3-blocked-issue"}},
+		{Kind: "blocking", Found: []string{"3-needs-action", "3-blocked-issue"}},
 	}
 	night := outcomeTarget
 	now := outcomeTarget
@@ -123,7 +123,7 @@ func allRows() map[string]Outcome {
 		"done":        Choose(outcomeFacts(), nil, nil, done, outcomeLabels, outcomeTarget),
 		"stop0":       Choose(outcomeFacts(), nil, g0, judged(0, "", "#7 Poort 0: stop — #114, 3-blocked-issue"), outcomeLabels, outcomeTarget),
 		"stop1":       Choose(outcomeFacts(), nil, nil, judged(1, "", "#7 Poort 1: stop — x"), outcomeLabels, outcomeTarget),
-		"design":      Choose(outcomeFacts("3-needs-mind"), nil, nil, design, outcomeLabels, outcomeTarget),
+		"design":      Choose(outcomeFacts("3-needs-session"), nil, nil, design, outcomeLabels, outcomeTarget),
 		"interactive": Choose(outcomeFacts(), nil, nil, inter, outcomeLabels, outcomeTarget),
 		"untrusted":   Choose(untrusted, nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, outcomeTarget),
 		"forward":     Choose(outcomeFacts(), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, night),
@@ -276,7 +276,7 @@ func checkCommentShapeStop(t *testing.T) {
 func checkCommentShapeInvariant(t *testing.T) {
 	t.Helper()
 	inv := allRows()["invariant"].Comment
-	for _, want := range []string{"geen label met prefix `area:`", "meer dan één label met prefix `loc:`: loc:a, loc:b", "meer dan één blokkadelabel: 3-needs-hands, 3-blocked-issue", "Er is niets aangepast"} {
+	for _, want := range []string{"geen label met prefix `area:`", "meer dan één label met prefix `loc:`: loc:a, loc:b", "meer dan één blokkadelabel: 3-needs-action, 3-blocked-issue", "Er is niets aangepast"} {
 		if !strings.Contains(inv, want) {
 			t.Errorf("invariant lacks %q:\n%s", want, inv)
 		}
@@ -424,13 +424,13 @@ func TestJudgedRowNeedsLabel(t *testing.T) {
 		trusted bool
 		want    Row
 	}{
-		{"4b with needs_hands", judged(4, "b", "x"), nil, []string{"3-needs-hands"}, true, RowInteractive},
-		{"4a with needs_mind", judged(4, "a", "x"), nil, []string{"3-needs-mind"}, true, RowInteractive},
-		{"gate 2 with needs_mind", judged(2, "", "x"), nil, []string{"3-needs-mind"}, true, RowInteractive},
-		{"untrusted with needs label is still interactive", judged(4, "b", "x"), nil, []string{"3-needs-hands"}, false, RowInteractive},
-		{"4c keeps design", judged(4, "c", "x"), nil, []string{"3-needs-mind"}, true, RowDesign},
-		{"gate 1 keeps stop", judged(1, "", "x"), nil, []string{"3-needs-hands"}, true, RowStop},
-		{"gate 0 keeps stop", judged(4, "b", "x"), g0, []string{"3-needs-hands"}, true, RowStop},
+		{"4b with needs_action", judged(4, "b", "x"), nil, []string{"3-needs-action"}, true, RowInteractive},
+		{"4a with needs_session", judged(4, "a", "x"), nil, []string{"3-needs-session"}, true, RowInteractive},
+		{"gate 2 with needs_session", judged(2, "", "x"), nil, []string{"3-needs-session"}, true, RowInteractive},
+		{"untrusted with needs label is still interactive", judged(4, "b", "x"), nil, []string{"3-needs-action"}, false, RowInteractive},
+		{"4c keeps design", judged(4, "c", "x"), nil, []string{"3-needs-session"}, true, RowDesign},
+		{"gate 1 keeps stop", judged(1, "", "x"), nil, []string{"3-needs-action"}, true, RowStop},
+		{"gate 0 keeps stop", judged(4, "b", "x"), g0, []string{"3-needs-action"}, true, RowStop},
 		{"blocked_external is no needs label", judged(4, "b", "x"), nil, []string{"3-blocked-external"}, true, RowForward},
 		{"other label forwards", judged(4, "b", "x"), nil, []string{"area:x"}, true, RowForward},
 	}
@@ -445,25 +445,25 @@ func TestJudgedRowNeedsLabel(t *testing.T) {
 
 // Production change that turns it red: Choose without the needs_* branch posts the forwarded text.
 func TestChooseNeedsLabelNamesLabel(t *testing.T) {
-	o := Choose(outcomeFacts("3-needs-hands"), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, outcomeTarget)
+	o := Choose(outcomeFacts("3-needs-action"), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, outcomeTarget)
 	if o.Row != RowInteractive || o.Handoff != "" {
 		t.Fatalf("Row = %d, Handoff = %q, want RowInteractive without handoff", o.Row, o.Handoff)
 	}
-	if !strings.Contains(o.Comment, "3-needs-hands") {
+	if !strings.Contains(o.Comment, "3-needs-action") {
 		t.Errorf("comment does not name the label:\n%s", o.Comment)
 	}
 }
 
 // Production change that turns it red: Choose without Outcome.Label leaves it "".
-func TestChooseDesignSetsNeedsMindLabel(t *testing.T) {
+func TestChooseDesignSetsNeedsSessionLabel(t *testing.T) {
 	design := judged(4, "c", "#7 Poort 4c: x — y")
 	for _, tc := range []struct {
 		name   string
 		labels []string
 		want   string
 	}{
-		{"none present", nil, "needs_mind"},
-		{"already present", []string{"3-needs-mind"}, "needs_mind"},
+		{"none present", nil, "needs_session"},
+		{"already present", []string{"3-needs-session"}, "needs_session"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := Choose(outcomeFacts(tc.labels...), nil, nil, design, outcomeLabels, outcomeTarget).Label; got != tc.want {
@@ -476,11 +476,11 @@ func TestChooseDesignSetsNeedsMindLabel(t *testing.T) {
 	}
 }
 
-// A needs_mind issue with blocked_issue and an open blocker is no gate 0 stop: FixedGate0 finds
+// A needs_session issue with blocked_issue and an open blocker is no gate 0 stop: FixedGate0 finds
 // none, so Choose gives RowDesign (route 4c) and the comment carries the blocker line. Making
 // FixedGate0 stop on the block turns it red (RowStop).
-func TestChooseNeedsMindWithBlockerIsDesign(t *testing.T) {
-	f := outcomeFacts("3-needs-mind", "3-blocked-issue")
+func TestChooseNeedsSessionWithBlockerIsDesign(t *testing.T) {
+	f := outcomeFacts("3-needs-session", "3-blocked-issue")
 	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
 	if g0, stop := FixedGate0(f, outcomeLabels); stop {
 		t.Fatalf("FixedGate0 = %+v, want no stop", g0)

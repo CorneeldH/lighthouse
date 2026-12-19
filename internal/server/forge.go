@@ -13,15 +13,11 @@ import (
 )
 
 type questionsOutput struct {
-	Body struct {
-		Questions []overview.Question `json:"questions"`
-	}
+	Body overview.QuestionsBody
 }
 
 type returnedOutput struct {
-	Body struct {
-		Returned []overview.Returned `json:"returned"`
-	}
+	Body overview.ReturnedBody
 }
 
 type cleanupOutput struct {
@@ -37,11 +33,10 @@ func registerCleanup(api huma.API, leftovers func(context.Context) ([]workplace.
 		if err != nil {
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
-		if list == nil {
-			list = []workplace.Leftover{}
-		}
 		out := &cleanupOutput{}
-		out.Body.Cleanup = list
+		out.Body = struct {
+			Cleanup []workplace.Leftover `json:"cleanup"`
+		}(workplace.NewCleanupDoc(list))
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-cleanup" })
 }
@@ -69,17 +64,13 @@ func registerRuns(api huma.API, list func(context.Context) ([]dispatch.RunView, 
 		if err != nil {
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
-		if runViews == nil {
-			runViews = []dispatch.RunView{}
-		}
-		if deferred == nil {
-			deferred = []dispatch.DeferredView{}
-		}
 		out := &runsOutput{}
-		out.Body.Runs = runViews
-		out.Body.Deferred = deferred
-		out.Body.WorkspaceURL = meta.WorkspaceURL
-		out.Body.Night = meta.Night
+		out.Body = struct {
+			Runs         []dispatch.RunView      `json:"runs"`
+			Deferred     []dispatch.DeferredView `json:"deferred"`
+			WorkspaceURL string                  `json:"workspace_url"`
+			Night        string                  `json:"night"`
+		}(dispatch.NewRunsDoc(runViews, deferred, meta.WorkspaceURL, meta.Night))
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-runs" })
 }
@@ -92,7 +83,7 @@ func registerForge(api huma.API, read func(context.Context) (overview.Overview, 
 			return nil, forgeError(err)
 		}
 		out := &questionsOutput{}
-		out.Body.Questions = o.Questions
+		out.Body = overview.QuestionsOf(o)
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-questions" })
 
@@ -102,7 +93,7 @@ func registerForge(api huma.API, read func(context.Context) (overview.Overview, 
 			return nil, forgeError(err)
 		}
 		out := &returnedOutput{}
-		out.Body.Returned = o.Returned
+		out.Body = overview.ReturnedOf(o)
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-returned" })
 }

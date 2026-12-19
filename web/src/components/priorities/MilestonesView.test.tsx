@@ -94,14 +94,14 @@ describe('MilestonesView', () => {
     expect(within(row(`${A}#m1`)).getByText(/· 2 outside blockers$/)).toBeTruthy()
   })
 
-  it('draws one block per issue grouped by state: done, needs hands, active, ready, needs mind', () => {
+  it('draws one block per issue grouped by state: done, needs action, active, ready, needs session', () => {
     const r = repo(
       A,
       [
         iss(1, 1, [[A, 2]]),
-        iss(2, 1, [], { labels: ['needs_mind'] }),
+        iss(2, 1, [], { labels: ['needs_session'] }),
         iss(3, 1),
-        iss(4, 1, [], { status: 'In progress', labels: ['needs_hands'] }),
+        iss(4, 1, [], { status: 'In progress', labels: ['needs_action'] }),
         iss(5, 1, [], { status: 'In progress' }),
       ],
       [{ ...ms(1, 1, 5), closed: [{ number: 9, title: 'c9', url: 'u9' }] }],
@@ -111,23 +111,23 @@ describe('MilestonesView', () => {
       blocks(`${A}#m1`).map((b) => [b.getAttribute('data-state'), b.title]),
     ).toEqual([
       ['done', '9 c9'],
-      ['needs_hands', '4 title-4'],
+      ['needs_action', '4 title-4'],
       ['active', '5 title-5'],
       ['ready', '3 title-3'],
       ['ready', '1 title-1'],
-      ['needs_mind', '2 title-2'],
+      ['needs_session', '2 title-2'],
     ])
   })
 
-  it('draws a needs_mind block as a dashed shape and a needs_hands block as stripes', () => {
+  it('draws a needs_session block as a dashed shape and a needs_action block as stripes', () => {
     view([
-      repo(A, [iss(1, 1, [], { labels: ['needs_mind'] }), iss(2, 1, [], { status: 'In progress', labels: ['needs_hands'] })], [ms(1, 0, 2)]),
+      repo(A, [iss(1, 1, [], { labels: ['needs_session'] }), iss(2, 1, [], { status: 'In progress', labels: ['needs_action'] })], [ms(1, 0, 2)]),
     ])
     const [hands, mind] = blocks(`${A}#m1`)
-    expect(hands.getAttribute('data-state')).toBe('needs_hands')
-    expect(hands.className).toContain('lh-stripe')
-    expect(mind.getAttribute('data-state')).toBe('needs_mind')
-    expect(mind.style.outline).toBe('1.5px dashed var(--foreground)')
+    expect(hands.getAttribute('data-state')).toBe('needs_action')
+    expect(hands.className).toContain('stripe')
+    expect(mind.getAttribute('data-state')).toBe('needs_session')
+    expect(mind.className).toContain('outline-dashed')
     expect(blocks(`${A}#m1`).every((x) => !x.hasAttribute('data-needs-human'))).toBe(true)
   })
 

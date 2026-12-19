@@ -38,15 +38,24 @@ describe('Tabs', () => {
     expect(screen.getByRole('tab', { name: 'Priorities' }).getAttribute('aria-selected')).toBe('true')
   })
 
-  it('shows three tabs in the order Controller, Priorities, Telemetry', () => {
+  it('shows four tabs in the order Controller, Priorities, Telemetry, Levels', () => {
     render(<Harness />)
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Controller', 'Priorities', 'Telemetry'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Controller', 'Priorities', 'Telemetry', 'Levels'])
   })
 
   it.each(['#telemetry', '#telemetry/trajectory/7'])('%s opens the Telemetry tab', (hash) => {
     window.location.hash = hash
     render(<Harness />)
     expect(screen.getByRole('tab', { name: 'Telemetry' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('#levels opens the Levels tab and a click sets the hash', () => {
+    window.location.hash = '#levels'
+    render(<Harness />)
+    expect(screen.getByRole('tab', { name: 'Levels' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('tab', { name: 'Telemetry' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Levels' }))
+    expect(window.location.hash).toBe('#levels')
   })
 
   it('a click on Telemetry sets #telemetry', () => {
@@ -62,5 +71,16 @@ describe('Tabs', () => {
     expect(telemetryRoute()).toEqual({ view: 'trajectory', id: 7 })
     window.location.hash = '#telemetry/trajectory/x'
     expect(telemetryRoute()).toEqual({ view: 'overview' })
+  })
+
+  it('shows the tabs as pills with a tonal active tab', () => {
+    render(<Harness />)
+    const active = screen.getByRole('tab', { name: 'Controller' })
+    const idle = screen.getByRole('tab', { name: 'Priorities' })
+    expect(active.className).toContain('rounded-full')
+    expect(active.className).toContain('bg-surface-container-high')
+    expect(idle.className).not.toMatch(/(^|\s)bg-surface-container-high(\s|$)/)
+    expect(idle.className).toContain('hover:bg-surface-container')
+    expect(screen.getByRole('tablist').className).not.toMatch(/lh-navy|border-b/)
   })
 })

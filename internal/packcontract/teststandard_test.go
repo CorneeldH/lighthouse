@@ -165,6 +165,18 @@ func TestTestStandardCalledMockIsFineWhenTheCallIsTheContract(t *testing.T) {
 	}
 }
 
+// Classification: fails when the section on property and fuzz tests leaves the skill, or stops
+// saying that the property is the assertion and that a failing input becomes a regression test.
+func TestTestStandardSaysWhenAPropertyOrFuzzTestFits(t *testing.T) {
+	for variant, body := range variants(t, testStandard) {
+		t.Run(variant, func(t *testing.T) {
+			wantAll(t, testStandardSection(t, body, "## Property and fuzz tests"),
+				"The property is the assertion, so the rule \"red when …\" holds for it too",
+				"keep every failing input a run finds as a regression test")
+		})
+	}
+}
+
 // Classification: fails when the skill names one stack's tools, which it does not carry: it is
 // for every language and every repository.
 func TestTestStandardIsLanguageNeutral(t *testing.T) {
@@ -180,6 +192,16 @@ func TestTestStandardIsEnglish(t *testing.T) {
 	for variant, body := range variants(t, testStandard) {
 		t.Run(variant, func(t *testing.T) {
 			wantNone(t, strings.ToLower(body), append([]string{" dat "}, dutchWords...)...)
+		})
+	}
+}
+
+// Classification: fails when the skill loses the stop-and-report rule for a test that contradicts the specification, or the cause sentence that comes before an expectation changes.
+func TestTestStandardStopsOnATestThatContradictsTheSpecification(t *testing.T) {
+	for variant, body := range variants(t, testStandard) {
+		t.Run(variant, func(t *testing.T) {
+			wantAll(t, testStandardSection(t, body, "## Required checks"),
+				`- **Investigate before you change an expectation.** A red test is information. Do not flip the expected value to turn it green; first establish whether the code change behind the red run was deliberate. Write the cause in one sentence first ("red because X, because Y"); "now green" is not a cause. If the cause is that the test contradicts the specification, stop and report it; do not change the test or the code around it.`)
 		})
 	}
 }

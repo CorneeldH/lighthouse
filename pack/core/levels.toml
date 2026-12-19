@@ -62,6 +62,7 @@ code-language-check = "log"
 "skill:test-standard" = "off"
 "skill:review-spec" = "off"
 "skill:review-plan" = "off"
+glossary = "off"
 
 [light.flags]
 labels = false

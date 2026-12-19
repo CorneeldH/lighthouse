@@ -29,6 +29,7 @@ type Forge interface {
 	SearchIssues(ctx context.Context, text string) ([]forge.Issue, error)
 	Issue(ctx context.Context, number int) (forge.Issue, error)
 	Comments(ctx context.Context, number int) ([]protocol.Comment, error)
+	Reopens(ctx context.Context, number int) ([]forge.Reopen, error)
 }
 
 var issueHeadRe = regexp.MustCompile(`^issue-(\d+)(-|$)`)
@@ -47,8 +48,8 @@ type skip struct {
 }
 
 // Measure measures, for every PR of repo that merged in the last days and for every open
-// measurement outside that span, which fixes, reverts and bug issues followed it, and records the
-// result in db. The clone in repo.Dir is fetched first and measured as origin/<default branch>.
+// measurement outside that span, which fixes, reverts, bug issues and reopenings followed it, and
+// records the result in db. The clone in repo.Dir is fetched first and measured as origin/<default branch>.
 // A closed measurement (recovered or none) is not touched again. After that, per trajectory that
 // still lacks a route, an area or the size of a PR, or has a PR in that span, the route, area
 // and code lines are recorded. Out gets one line per measured or skipped PR and one
@@ -84,9 +85,9 @@ func Measure(ctx context.Context, db *sql.DB, f Forge, repo repoconfig.Repo, day
 	var recs []telemetry.RecoveryRecord
 	if len(jobs) > 0 {
 		since := slices.MinFunc(jobs, func(a, b job) int { return a.mergedAt.Compare(b.mergedAt) }).mergedAt
-		src := telemetry.GitSource{Dir: dir, Branch: "origin/" + repo.DefaultBranch, Issues: telemetry.ForgeIssues(f, since)}
+		src := telemetry.GitSource{Dir: dir, Branch: "origin/" + repo.DefaultBranch, Issues: telemetry.ForgeIssues(f, since), ReopenList: telemetry.ForgeReopens(f)}
 		for _, j := range jobs {
-			rec, err := telemetry.MeasureRecovery(ctx, src, j.pr, j.mergedAt, now)
+			rec, err := telemetry.MeasureRecovery(ctx, src, j.pr, j.issue, j.mergedAt, now)
 			if errors.Is(err, telemetry.ErrNoMergeCommit) {
 				skipped = append(skipped, skip{j.pr, "no_merge_commit"})
 				continue

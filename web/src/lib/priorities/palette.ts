@@ -1,20 +1,18 @@
-// Milestone palette: eight colours derived from --lh-blue, --lh-purple, --lh-green and --lh-orange
-// (pure, then a lighter mix). Yellow, grey and navy stay reserved for status.
-// Validation: niet gevalideerd — the dataviz skill validator is not available in this environment;
-// the PR notes this.
+// Milestone palette: the eight data colours of tokens.css (--data-1 … --data-8). The milestone name
+// next to each swatch is the legend (UI-21).
 export const PALETTE: readonly string[] = [
-  'var(--lh-blue)',
-  'var(--lh-purple)',
-  'var(--lh-green)',
-  'var(--lh-orange)',
-  'color-mix(in srgb, var(--lh-blue) 55%, white)',
-  'color-mix(in srgb, var(--lh-purple) 55%, white)',
-  'color-mix(in srgb, var(--lh-green) 55%, white)',
-  'color-mix(in srgb, var(--lh-orange) 55%, white)',
+  'var(--data-1)',
+  'var(--data-2)',
+  'var(--data-3)',
+  'var(--data-4)',
+  'var(--data-5)',
+  'var(--data-6)',
+  'var(--data-7)',
+  'var(--data-8)',
 ]
 
-// "No milestone" is always grey, and never one of the palette colours.
-export const NO_MILESTONE_COLOR = 'var(--lh-grey)'
+// "No milestone" is no series: it takes the neutral mark and is never one of the palette colours.
+export const NO_MILESTONE_COLOR = 'var(--neutral-mark)'
 
 // Colours go by (repo, number) order, not by input order; the palette repeats when exhausted.
 // Key: "<repo>#m<nr>".

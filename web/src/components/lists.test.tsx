@@ -6,6 +6,7 @@ import { newQueryClient, queryKeys } from '@/lib/queries'
 import { CleanupList } from './CleanupList'
 import { QuestionList } from './QuestionList'
 import { Summary } from './Summary'
+import { roleClass } from './role'
 import { ReturnedList } from './ReturnedList'
 import { ScheduledFailures } from './ScheduledFailures'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from './RunBlocks'
@@ -36,8 +37,8 @@ function renderWithClient(ui: React.ReactElement) {
 }
 
 const questions = [
-  { repo: 'o/a', number: 7, title: 'First', url: 'https://x/7', question: 'why?', answer_url: 'https://x/7#a', need: 'hands' },
-  { repo: 'o/b', number: 9, title: 'Second', url: 'https://x/9', question: 'how?', answer_url: 'https://x/9#a', need: 'mind' },
+  { repo: 'o/a', number: 7, title: 'First', url: 'https://x/7', question: 'why?', answer_url: 'https://x/7#a', need: 'do' },
+  { repo: 'o/b', number: 9, title: 'Second', url: 'https://x/9', question: 'how?', answer_url: 'https://x/9#a', need: 'decide' },
 ]
 
 describe('QuestionList', () => {
@@ -50,6 +51,8 @@ describe('QuestionList', () => {
     expect(region.id).toBe('questions')
     // The pill reads "2 items" to a screen reader, not a bare number.
     expect(within(region).getByText('2').textContent).toBe('2 items')
+    // A count is not a call: neutral, like the icon tile.
+    expect(within(region).getByText('2').className).toContain(roleClass('neutral'))
     expect(screen.getByText('o/b#9')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'First' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=7')
     expect(screen.getByRole('link', { name: 'o/a#7' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=7')
@@ -65,14 +68,18 @@ describe('QuestionList', () => {
     expect(screen.getByRole('link', { name: 'First' }).getAttribute('target')).toBe('_blank')
   })
 
-  it('shows the kind of each question, mind or hands', async () => {
+  it('shows the kind of each question, decide or do', async () => {
     stubFetch(() => json({ questions }))
     renderWithClient(<QuestionList />)
 
     const first = (await screen.findByText('why?')).closest('li') as HTMLElement
     const second = screen.getByText('how?').closest('li') as HTMLElement
-    expect(within(first).getByText('hands')).toBeTruthy()
-    expect(within(second).getByText('mind')).toBeTruthy()
+    expect(within(first).getByText('do')).toBeTruthy()
+    expect(within(second).getByText('decide')).toBeTruthy()
+    for (const label of [within(first).getByText('do'), within(second).getByText('decide')]) {
+      expect(label.className).toContain('bg-act-container')
+      expect(label.className).toContain('text-on-act-container')
+    }
   })
 
   it('renders question text as text, never as markup', async () => {
@@ -177,6 +184,22 @@ describe('CleanupList', () => {
     expect(screen.getByRole('region', { name: 'Workspaces to clean up' })).toBeTruthy()
   })
 
+  it('shows the recovery recipe only when the leftover has one', async () => {
+    stubFetch(() =>
+      json({
+        cleanup: [
+          { repo: 'o/r', issue: 7, workspace_id: 'ws-1', path: '/w/ws-1', reason: 'unfinished merge', recovery: 'git -C /w/ws-1 merge --abort' },
+          { repo: 'o/r', issue: 8, workspace_id: 'ws-2', path: '/w/ws-2', reason: 'dirty worktree' },
+        ],
+      }),
+    )
+    renderWithClient(<CleanupList />)
+
+    const recipe = await screen.findByText('git -C /w/ws-1 merge --abort')
+    expect(recipe.tagName).toBe('CODE')
+    expect(screen.getAllByText(/Recover:/)).toHaveLength(1)
+  })
+
   function stubCleanup(workspaceUrl: string, workspaceId: string) {
     vi.stubGlobal(
       'fetch',
@@ -229,7 +252,7 @@ describe('CleanupList', () => {
     stubFetch(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<CleanupList />)
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Cleanup list unavailable: db closed')
+    expect(alert.textContent).toBe('Cleanup list unavailable: db closed — reload the page to retry')
     expect(alert.textContent).not.toContain('Forge unreachable')
   })
 })
@@ -287,7 +310,7 @@ describe('RunningBlock', () => {
     expect(segmentKinds(within(region).getByLabelText('task 3 of 7 · build'))).toEqual([
       'done', 'done', 'build', 'pending', 'pending', 'pending', 'pending',
     ])
-    expect(within(region).getByText('working')).toBeTruthy()
+    expect(within(region).getByText('working').className).toContain(roleClass('neutral'))
     expect(within(region).getByText('2 h 5 min')).toBeTruthy()
     expect(within(region).getByText('2 h 5 min').closest('[title]')?.getAttribute('title')).toMatch(/^running since \d\d:\d\d$/)
   })
@@ -321,12 +344,24 @@ describe('RunningBlock', () => {
     expect(done.closest('[title]')?.getAttribute('title')).toBe(
       'Claude finished its turn; the next tick decides: handoff, done, question or returned',
     )
-    expect(within(region).getByText('not measured')).toBeTruthy()
+    expect(done.className).toContain(roleClass('done'))
+    expect(within(region).getByText('not measured').className).toContain(roleClass('neutral'))
+  })
+
+  it('draws progress as one meter: done-mark, on-surface-variant, track', async () => {
+    const region = await renderRunning()
+    const meter = within(region).getByLabelText('task 3 of 7 · build')
+    const cls = (s: string) => meter.querySelector(`[data-segment="${s}"]`)?.className ?? ''
+    expect(cls('done')).toContain('bg-done-mark')
+    expect(cls('build')).toContain('bg-on-surface-variant')
+    expect(cls('pending')).toContain('bg-surface-container-high')
+    expect(meter.getAttribute('title')).toBe('task 3 of 7 · build')
+    expect(meter.innerHTML).not.toMatch(/lh-|#[0-9a-f]{3,6}/i)
   })
 
   it('shows the waiting stand', async () => {
     const region = await renderRunning(body({ runs: [{ ...run, stand: 'waiting' }] }))
-    expect(within(region).getByText('waiting')).toBeTruthy()
+    expect(within(region).getByText('waiting').className).toContain(roleClass('wait'))
     expect(within(region).queryByText('working')).toBeNull()
   })
 
@@ -407,8 +442,8 @@ describe('RunningBlock', () => {
     )
     expect(await within(screen.getByRole('region', { name: 'Running runs' })).findByRole('alert')).toBeTruthy()
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
-      'Runs unavailable: db closed',
-      'Runs unavailable',
+      'Runs unavailable: db closed — reload the page to retry',
+      'Runs unavailable — reload the page to retry',
     ])
   })
 })
@@ -435,7 +470,7 @@ describe('Queue and Night', () => {
     expect(await within(queue).findAllByRole('listitem')).toHaveLength(2)
     expect(within(night).getAllByRole('listitem')).toHaveLength(1)
     expect(within(queue).getByText('slots: 4 of 4 in use')).toBeTruthy()
-    expect(within(queue).getByText('night window')).toBeTruthy()
+    expect(within(queue).getByText('night window').className).toContain(roleClass('wait'))
     expect(within(queue).getByText('Ready to start, held by a brake. The next tick with room starts it.')).toBeTruthy()
     expect(within(night).getByText('Deferred 4')).toBeTruthy()
     expect(within(night).getByText('Handed off for the night window. Starts from 21:00.')).toBeTruthy()
@@ -485,11 +520,14 @@ describe('Summary', () => {
     const links = within(nav).getAllByRole('link')
     expect(links.map((l) => l.getAttribute('href'))).toEqual(expected.map((e) => e[2]))
     for (const [label, count, href] of expected) {
-      const link = within(nav).getByRole('link', { name: new RegExp(`^${label}: `) })
+      const link = await within(nav).findByRole('link', { name: new RegExp(`^${count} ?${label}$`) })
       expect(link.getAttribute('href')).toBe(href)
       expect(link.getAttribute('target')).toBeNull()
       await waitFor(() => expect(link.textContent).toBe(`${count}${label}`))
-      expect(link.getAttribute('aria-label')).toBe(`${label}: ${count}`)
+      // Every tile is a count, so every tile is neutral, Questions included.
+      expect(link.querySelector('span')?.className).toContain(roleClass('neutral'))
+      // The name is the visible text, so it contains it (WCAG 2.5.3, axe label-content-name-mismatch).
+      expect(link.getAttribute('aria-label')).toBeNull()
     }
   })
 
@@ -497,10 +535,10 @@ describe('Summary', () => {
     stubRoutes(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<Summary />)
     const nav = screen.getByRole('navigation', { name: 'Summary' })
-    const clean = within(nav).getByRole('link', { name: /^To clean up: / })
-    await waitFor(() => expect(within(nav).getByRole('link', { name: /^Questions: / }).textContent).toBe('1Questions'))
-    await waitFor(() => expect(clean.textContent).toBe('–To clean up'))
-    expect(clean.getAttribute('aria-label')).toBe('To clean up: unavailable')
+    const clean = within(nav).getByRole('link', { name: /To clean up$/ })
+    await waitFor(() => expect(within(nav).getByRole('link', { name: /^1 ?Questions$/ }).textContent).toBe('1Questions'))
+    await waitFor(() => expect(clean.querySelector('[aria-hidden=true]')?.textContent).toBe('–'))
+    expect(within(nav).getByRole('link', { name: /^unavailable ?To clean up$/ })).toBe(clean)
   })
 })
 
@@ -652,7 +690,7 @@ describe('ScheduledFailures', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Mark seen' }))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Mark seen failed: origin mismatch')
+    expect(alert.textContent).toBe('Mark seen failed: origin mismatch — try again')
     expect(screen.getByText('o/r · scheduled nightly')).toBeTruthy()
   })
 
@@ -660,6 +698,6 @@ describe('ScheduledFailures', () => {
     stubFetch(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<ScheduledFailures />)
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Failed scheduled runs unavailable: db closed')
+    expect(alert.textContent).toBe('Failed scheduled runs unavailable: db closed — reload the page to retry')
   })
 })

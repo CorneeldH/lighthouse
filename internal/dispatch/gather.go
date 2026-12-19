@@ -248,6 +248,9 @@ func prepareItem(ctx context.Context, f forge.Forge, repo repoconfig.Repo, bi fo
 		it.PRs = mergePRs(bi.ClosingPRs, onBranch)
 	}
 	slices.SortFunc(it.PRs, func(x, y forge.PR) int { return x.Number - y.Number })
+	if it.Body, err = readRepairBody(ctx, f, bi, probe.TokenLogin); err != nil {
+		return it, false, err
+	}
 	if status == statusController && pushRows[it.Issue] {
 		id, err := pushedQuestion(ctx, f, it.Issue, probe.Trust)
 		if err != nil {
@@ -259,6 +262,28 @@ func prepareItem(ctx context.Context, f forge.Forge, repo repoconfig.Repo, bi fo
 		it.PushedQuestion = id
 	}
 	return it, incomplete, nil
+}
+
+// readRepairBody is the body of bi when it carries the dependabot-repair label and the token login
+// wrote it, "" otherwise: only such an issue needs its marker, and the snapshot stays small. The
+// job trusts only issues of the token login (scheduled.FindDecisionIssue); the tick trusts the
+// same ones, so an issue by another author falls through to newIssue.
+func readRepairBody(ctx context.Context, f forge.Forge, bi forge.BoardItem, tokenLogin func() (string, error)) (string, error) {
+	if !repairLabeled(bi.Labels) {
+		return "", nil
+	}
+	if tokenLogin == nil {
+		return "", fmt.Errorf("dispatch: #%d: no token login to read a dependabot-repair issue", bi.Issue)
+	}
+	login, err := tokenLogin()
+	if err != nil {
+		return "", err
+	}
+	is, err := f.Issue(ctx, bi.Issue)
+	if err != nil || is.Author != login {
+		return "", err
+	}
+	return is.Body, nil
 }
 
 // PushQuestionRows is the set of issues whose last run in history (oldest first) is a push row

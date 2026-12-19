@@ -1,20 +1,21 @@
 import { useState, type JSX } from 'react'
 import { milestoneKey, statusBoard, type IssueStateName, type StatusCard } from '@/lib/priorities/derive'
+import { roleClass } from '@/components/role'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { issueHref } from '@/lib/issueHref'
 import { Block } from './Block'
 import type { ViewProps } from './types'
 
 const HEADINGS: Record<IssueStateName, string> = {
-  needs_mind: 'needs mind',
+  needs_session: 'needs session',
   ready: 'to do',
   active: 'active',
-  needs_hands: 'needs hands',
+  needs_action: 'needs action',
   done: 'done',
 }
 
 // A human is at turn: the number is underlined.
-const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_mind', 'needs_hands'])
+const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
 const DONE_LIMIT = 5
 
 function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] }): JSX.Element {
@@ -43,7 +44,7 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
             href={issueHref(card.repo, card.number, card.url)}
             target="_blank"
             rel="noreferrer"
-            className={`shrink-0 font-semibold text-lh-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
+            className={`shrink-0 font-semibold text-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
           >
             {card.number}
           </a>
@@ -53,12 +54,11 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
             </span>
           )}
         </div>
-        <span className="min-w-0 truncate text-sm">{card.title}</span>
+        <span title={card.title} className="min-w-0 truncate text-sm">{card.title}</span>
         {card.waits !== null && (
           <span
             data-testid="status-waits"
-            className="self-start rounded-full px-2 py-0.5 text-xs font-semibold"
-            style={{ background: 'var(--lh-blue)', color: '#fff' }}
+            className={`self-start rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-semibold`}
           >
             {card.waits}
           </span>
@@ -84,7 +84,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
           <section
             key={state}
             data-testid={`status-column-${state}`}
-            className="flex w-64 flex-none flex-col gap-2"
+            className="flex min-w-40 flex-1 basis-0 flex-col gap-2"
           >
             <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               <Block
@@ -106,7 +106,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
             </h3>
             {cards.length === 0 ? (
               <p data-testid="status-empty" className="text-sm text-muted-foreground">
-                No issues.
+                No issues. Move one here by setting its status on the board.
               </p>
             ) : (
               <ul className="flex flex-col gap-2">
@@ -121,7 +121,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
                 data-testid="status-more"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((e) => !e)}
-                className="self-start text-xs text-lh-link hover:underline"
+                className="self-start text-xs text-link hover:underline"
               >
                 {expanded ? 'show less' : `+ ${cards.length - DONE_LIMIT} more`}
               </button>

@@ -16,7 +16,7 @@ export function ResetCredits({ credits }: ResetCreditsProps): JSX.Element | null
     <p className="text-sm sm:col-span-2">
       {credits.available} {credits.available === 1 ? 'reset' : 'resets'} available
       {first !== undefined && (
-        <span className="text-slate-500 dark:text-slate-400"> · first expires {formatDate(first)}</span>
+        <span className="text-on-surface-variant"> · first expires {formatDate(first)}</span>
       )}
     </p>
   )

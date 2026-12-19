@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -20,23 +21,18 @@ type prioritiesOutput struct {
 func registerPriorities(api huma.API, read func(context.Context) ([]priorities.Repo, error),
 	runs func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error)) {
 	huma.Get(api, "/api/priorities", func(ctx context.Context, _ *struct{}) (*prioritiesOutput, error) {
-		repos, err := read(ctx)
+		res, err := priorities.Load(ctx, read, func(ctx context.Context) ([]priorities.Run, error) {
+			views, _, err := runs(ctx)
+			return dispatch.PriorityRuns(views), err
+		})
+		var runsErr *priorities.RunsError
+		if errors.As(err, &runsErr) {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
 		if err != nil {
 			return nil, forgeError(err)
 		}
-		views, _, err := runs(ctx)
-		if err != nil {
-			return nil, huma.Error500InternalServerError(err.Error())
-		}
-		out := &prioritiesOutput{}
-		out.Body.Repos = repos
-		if out.Body.Repos == nil {
-			out.Body.Repos = []priorities.Repo{}
-		}
-		out.Body.Runs = make([]priorities.Run, 0, len(views))
-		for _, v := range views {
-			out.Body.Runs = append(out.Body.Runs, priorities.Run{Repo: v.Repo, Issue: v.Issue, State: v.State, Phase: v.Phase})
-		}
+		out := &prioritiesOutput{Body: res}
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-priorities" })
 }

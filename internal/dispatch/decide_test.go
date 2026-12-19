@@ -86,6 +86,7 @@ var idleFixtures = map[string]string{
 	"closecheck-started-after-merge": "the merged PR came before any Started, so no close-check",
 	"closecheck-closes-merged":       "the merged PR closes the issue, but the issue is still open",
 	"handoff-end-pr-merged-after":    "the PR merged after the end handoff and its close check ran done, the issue still open",
+	"permission-resume-spent":        "the permission resume of run 5 ran and ended Done without a next turn",
 }
 
 func TestDecideFixturesIdleOnlyWhereListed(t *testing.T) {
@@ -423,7 +424,7 @@ func TestDecidePushAnswerAfterReturned(t *testing.T) {
 		Comment{ID: 7172, Author: "lh-bot", CreatedAt: "2026-10-31T11:35:00Z", Body: "🤖 Teruggegeven\nreason: x"},
 		Comment{ID: 72, Author: "owner", CreatedAt: "2026-10-31T11:40:00Z", Body: "push"})
 	addRows(&in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows", Outcome: runs.Returned})
-	item7(&in).Labels, in.Repos[0].Labels, item7(&in).Status = []string{"needs_hands"}, testLabels, "To do"
+	item7(&in).Labels, in.Repos[0].Labels, item7(&in).Status = []string{"needs_action"}, testLabels, "To do"
 	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{}) {
 		t.Fatalf("summary = %q, want no action", s)
 	}
@@ -1205,7 +1206,7 @@ func TestPushStartFailedGetsOneRetryThenQuestion(t *testing.T) {
 	// board says To do (a needs_* label on Controller would get a todo).
 	given := func(in *Input, at string) {
 		item7(in).Comments = append(item7(in).Comments, returned(80, at))
-		item7(in).Labels, in.Repos[0].Labels = []string{"needs_hands"}, testLabels
+		item7(in).Labels, in.Repos[0].Labels = []string{"needs_action"}, testLabels
 		item7(in).Status = "To do"
 	}
 	tests := []struct {
@@ -1296,24 +1297,24 @@ func TestPushAnswerRowRetryKeepsWorktreeAndPermit(t *testing.T) {
 
 // Every reason_* heading has the label of the spec table; a reason added to headings.toml without
 // a row here turns the test red, so its label is a decision. A dynamic key such as a
-// cause+"_ceiling" that no heading names falls to needs_hands.
+// cause+"_ceiling" that no heading names falls to needs_action.
 func TestReturnLabelKeyTable(t *testing.T) {
 	want := map[string]string{
-		"reason_needs_brainstorm": "needs_mind", "reason_interactive": "needs_mind",
-		"reason_skill_missing": "needs_hands", "reason_not_allowed": "needs_hands", "reason_bad_handoff": "needs_hands",
-		"reason_state_lost": "needs_hands", "reason_start_failed": "needs_hands", "reason_own_work": "needs_hands",
-		"reason_workplace_gone": "needs_hands", "reason_pr_closed": "needs_hands", "reason_pr_draft": "needs_hands",
-		"reason_pr_red": "needs_hands", "reason_pr_red_ceiling": "needs_hands", "reason_pr_conflict": "needs_hands",
-		"reason_pr_conflict_ceiling": "needs_hands", "reason_pr_roborev": "needs_hands",
-		"reason_pr_roborev_ceiling": "needs_hands", "reason_merge_failed": "needs_hands",
-		"reason_merge_failed_ceiling": "needs_hands", "reason_no_handoff": "needs_hands", "reason_closecheck_open": "needs_hands",
-		"reason_park_marker_unreadable": "needs_hands", "reason_post_failed": "needs_hands", "reason_post_failed_unreadable": "needs_hands",
-		"reason_start_uncertain": "needs_hands", "reason_permission": "needs_hands", "reason_silent": "needs_hands",
-		"reason_silent_forge": "needs_hands", "reason_timeout": "needs_hands", "reason_pusher_off": "needs_hands",
-		"reason_pusher_answer_unknown": "needs_hands", "reason_pusher_answer_moved": "needs_hands", "reason_pusher_no_after": "needs_hands", "reason_pusher_git_failed": "needs_hands",
-		"reason_pusher_node": "needs_hands", "reason_pusher_silent": "needs_hands",
-		"reason_pusher_no_handoff": "needs_hands", "reason_pusher_red": "needs_hands", "reason_pusher_red_ceiling": "needs_hands", "reason_repeat_handoff": "needs_hands",
-		"reason_answer_no_session": "needs_hands", "reason_answer_no_run": "needs_hands", "reason_pr_closed_unmerged": "needs_hands", "reason_park_marker_gone": "needs_hands", "reason_no_rule": "needs_hands", "reason_investigate_wrote": "needs_hands",
+		"reason_needs_brainstorm": "needs_session", "reason_interactive": "needs_session",
+		"reason_skill_missing": "needs_action", "reason_not_allowed": "needs_action", "reason_bad_handoff": "needs_action",
+		"reason_state_lost": "needs_action", "reason_start_failed": "needs_action", "reason_own_work": "needs_action", "reason_handoff_outside": "needs_action",
+		"reason_workplace_gone": "needs_action", "reason_pr_closed": "needs_action", "reason_pr_draft": "needs_action",
+		"reason_pr_red": "needs_action", "reason_pr_red_ceiling": "needs_action", "reason_pr_conflict": "needs_action",
+		"reason_pr_conflict_ceiling": "needs_action", "reason_pr_roborev": "needs_action",
+		"reason_pr_roborev_ceiling": "needs_action", "reason_merge_failed": "needs_action",
+		"reason_merge_failed_ceiling": "needs_action", "reason_no_handoff": "needs_action", "reason_closecheck_open": "needs_action",
+		"reason_park_marker_unreadable": "needs_action", "reason_post_failed": "needs_action", "reason_post_failed_unreadable": "needs_action",
+		"reason_start_uncertain": "needs_action", "reason_permission": "needs_action", "reason_silent": "needs_action",
+		"reason_silent_forge": "needs_action", "reason_timeout": "needs_action", "reason_pusher_off": "needs_action",
+		"reason_pusher_answer_unknown": "needs_action", "reason_pusher_answer_moved": "needs_action", "reason_pusher_no_after": "needs_action", "reason_pusher_git_failed": "needs_action",
+		"reason_pusher_node": "needs_action", "reason_pusher_silent": "needs_action",
+		"reason_pusher_no_handoff": "needs_action", "reason_pusher_red": "needs_action", "reason_pusher_red_ceiling": "needs_action", "reason_repeat_handoff": "needs_action",
+		"reason_answer_no_session": "needs_action", "reason_answer_no_run": "needs_action", "reason_pr_closed_unmerged": "needs_action", "reason_park_marker_gone": "needs_action", "reason_no_rule": "needs_action", "reason_investigate_wrote": "needs_action",
 	}
 	var headings map[string]map[string]string
 	if _, err := toml.DecodeFile(filepath.Join("..", "..", "pack", "core", "headings.toml"), &headings); err != nil {
@@ -1340,8 +1341,8 @@ func TestReturnLabelKeyTable(t *testing.T) {
 	if got := ReturnLabelKey("reason_pr_red", true); got != "blocked_issue" {
 		t.Errorf("ReturnLabelKey(reason_pr_red, blocked) = %q, want blocked_issue", got)
 	}
-	if got := ReturnLabelKey("", false); got != "needs_hands" {
-		t.Errorf("ReturnLabelKey(\"\", false) = %q, want needs_hands", got)
+	if got := ReturnLabelKey("", false); got != "needs_action" {
+		t.Errorf("ReturnLabelKey(\"\", false) = %q, want needs_action", got)
 	}
 }
 
@@ -1356,16 +1357,16 @@ func TestSettleUnstartedFixPRMarksBlocked(t *testing.T) {
 	}
 }
 
-// needsHands marks item 7 of in with the needs_hands label and gives the repo its label names.
-func needsHands(in *Input) {
-	item7(in).Labels, in.Repos[0].Labels = []string{"needs_hands"}, testLabels
+// needsAction marks item 7 of in with the needs_action label and gives the repo its label names.
+func needsAction(in *Input) {
+	item7(in).Labels, in.Repos[0].Labels = []string{"needs_action"}, testLabels
 }
 
 // A Controller issue with a needs_* label and no open run goes to To do and starts nothing, not
 // even the start of a new issue or the fix-pr start of a red PR. Dropping the needs_* check in
 // decideIssue gives the start back; dropping KindToDo gives no action.
 func TestDecideNeedsLabelNoRunMovesToToDo(t *testing.T) {
-	for _, label := range []string{"needs_mind", "needs_hands"} {
+	for _, label := range []string{"needs_session", "needs_action"} {
 		t.Run(label, func(t *testing.T) {
 			in := loadInput(t, "new-issue-start")
 			item7(&in).Labels, in.Repos[0].Labels = []string{label}, testLabels
@@ -1382,10 +1383,10 @@ func TestDecideNeedsLabelNoRunMovesToToDo(t *testing.T) {
 // check before the fix-pr start in decideIssue is what turns this red (the start comes back).
 func TestDecideNeedsLabelNoFixPRStart(t *testing.T) {
 	in := loadInput(t, "settle-red-pr")
-	needsHands(&in)
+	needsAction(&in)
 	for _, a := range Decide(in) {
 		if a.Kind == KindStart || a.Kind == KindToDo {
-			t.Errorf("action %+v: a needs_hands issue must not start a fix-pr", a)
+			t.Errorf("action %+v: a needs_action issue must not start a fix-pr", a)
 		}
 	}
 }
@@ -1395,9 +1396,9 @@ func TestDecideNeedsLabelNoFixPRStart(t *testing.T) {
 func TestDecideNeedsLabelOpenRunKeepsRunning(t *testing.T) {
 	in := loadInput(t, "open-run-blocks-start")
 	want := summary(Decide(in))
-	needsHands(&in)
+	needsAction(&in)
 	if got := summary(Decide(in)); !reflect.DeepEqual(got, want) {
-		t.Errorf("with needs_hands: %q, want the unlabelled %q", got, want)
+		t.Errorf("with needs_action: %q, want the unlabelled %q", got, want)
 	}
 	for _, a := range Decide(in) {
 		if a.Kind == KindToDo {
@@ -1412,9 +1413,9 @@ func TestDecideNeedsLabelNoNewStart(t *testing.T) {
 	if got := kinds(Decide(in)); !reflect.DeepEqual(got, []Kind{KindStart}) {
 		t.Fatalf("unlabelled: %v, want a start (fixture premise)", got)
 	}
-	item7(&in).Labels, in.Repos[0].Labels = []string{"needs_mind"}, testLabels
+	item7(&in).Labels, in.Repos[0].Labels = []string{"needs_session"}, testLabels
 	if got := kinds(Decide(in)); !reflect.DeepEqual(got, []Kind{KindToDo}) {
-		t.Errorf("needs_mind: %v, want one todo and no start", got)
+		t.Errorf("needs_session: %v, want one todo and no start", got)
 	}
 }
 
@@ -1469,7 +1470,7 @@ func TestDecideUnparkWithoutLabel(t *testing.T) {
 // A To do item a human holds with a needs_* or blocked_external label is never unparked: the
 // todo of Task 4 would move it back, every tick. Dropping heldByHuman in unparkToDo turns this red.
 func TestDecideUnparkSkipsNeedsLabel(t *testing.T) {
-	for _, label := range []string{"needs_mind", "needs_hands", "blocked_external"} {
+	for _, label := range []string{"needs_session", "needs_action", "blocked_external"} {
 		in := unparkInput(t)
 		item7(&in).Labels = []string{"blocked_issue", label}
 		if got := Decide(in); len(got) != 0 {
@@ -1567,7 +1568,7 @@ func TestDecideAnswerNoRun(t *testing.T) {
 		t.Fatalf("first tick = %q, want %q", got, want)
 	}
 	item7(&in).Comments = append(item7(&in).Comments, returnedComment(65, "2026-10-31T11:40:00Z"))
-	item7(&in).Labels, in.Repos[0].Labels, item7(&in).Status = []string{"needs_hands"}, testLabels, "To do"
+	item7(&in).Labels, in.Repos[0].Labels, item7(&in).Status = []string{"needs_action"}, testLabels, "To do"
 	if got := summary(Decide(in)); len(got) != 0 {
 		t.Errorf("second tick = %q, want nothing", got)
 	}
@@ -1581,7 +1582,7 @@ func TestDecideAnswerNoSession(t *testing.T) {
 		t.Fatalf("first tick = %q, want %q", got, want)
 	}
 	item7(&in).Comments = append(item7(&in).Comments, returnedComment(65, "2026-10-31T11:40:00Z"))
-	item7(&in).Labels, in.Repos[0].Labels, item7(&in).Status = []string{"needs_hands"}, testLabels, "To do"
+	item7(&in).Labels, in.Repos[0].Labels, item7(&in).Status = []string{"needs_action"}, testLabels, "To do"
 	if got := summary(Decide(in)); len(got) != 0 {
 		t.Errorf("second tick = %q, want nothing", got)
 	}
@@ -1946,15 +1947,15 @@ func TestDecideNoNoteDoneForPushRow(t *testing.T) {
 	}
 }
 
-// heldByHuman looks at needs_mind, needs_hands and blocked_external; blocked_issue alone is the
+// heldByHuman looks at needs_session, needs_action and blocked_external; blocked_issue alone is the
 // tick's own label and no human holds it.
 func TestHeldByHuman(t *testing.T) {
 	for _, tt := range []struct {
 		labels []string
 		want   bool
 	}{
-		{[]string{"needs_mind"}, true},
-		{[]string{"needs_hands"}, true},
+		{[]string{"needs_session"}, true},
+		{[]string{"needs_action"}, true},
 		{[]string{"blocked_external"}, true},
 		{[]string{"blocked_issue"}, false},
 		{nil, false},
@@ -1999,7 +2000,7 @@ func TestDecideAnswerControllerRestartIsJudgedAgain(t *testing.T) {
 // handsAnswered appends a hands Question of the controller (no session, the given reason and
 // restart) as comment 80 and the answer as comment 81 to in.
 func handsAnswered(in *Input, reason, restart, answer string) {
-	body := "🤖 Vraag\nneed: hands\nreason: " + reason + "\nrestart: " + restart +
+	body := "🤖 Vraag\nneed: do\nreason: " + reason + "\nrestart: " + restart +
 		"\n\n**Vraag 1.** Gedaan?\n\n- a: gedaan\n- b: geef terug"
 	item7(in).Comments = append(item7(in).Comments,
 		Comment{ID: 80, Author: "lh-bot", CreatedAt: "2026-10-31T12:10:00Z", Body: body},

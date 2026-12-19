@@ -58,6 +58,10 @@ path = "pack/core/templates/labels.md"
 new = true
 
 [[file]]
+path = "pack/core/templates/glossary.md"
+new = true
+
+[[file]]
 path = "pack/core/templates/strategy.md"
 new = true
 

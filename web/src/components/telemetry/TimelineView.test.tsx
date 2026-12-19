@@ -43,6 +43,20 @@ describe('TimelineView', () => {
     expect(Number(container.querySelector('rect[data-week="2026-01-19"]')?.getAttribute('height'))).toBeGreaterThan(0)
   })
 
+  it('draws bars and line in data colours and names them in the legend', async () => {
+    const body: TimelineReport = { weeks: [week('2026-01-05', 3, 1), week('2026-01-12', 4, 2)], markers: [] }
+    const { container } = renderWith(body, <TimelineView filter={{}} />)
+    await screen.findByRole('img')
+    expect(container.querySelector('rect[data-week]')?.getAttribute('class')).toContain('fill-data-1')
+    expect(container.querySelector('polyline')?.getAttribute('class')).toContain('stroke-data-2')
+    expect(container.querySelector('circle[data-questions]')?.getAttribute('class')).toContain('fill-data-2')
+    expect(container.innerHTML).not.toMatch(/lh-|amber|sky-/)
+    const legend = screen.getByText(/Bars/).closest('p') as HTMLElement
+    expect(legend.textContent).toContain('Line')
+    expect(legend.querySelector('.bg-data-1')).not.toBeNull()
+    expect(legend.querySelector('.bg-data-2')).not.toBeNull()
+  })
+
   it('draws a marker line with its text', async () => {
     const body: TimelineReport = {
       weeks: [week('2026-01-05', 1), week('2026-01-12', 2)],

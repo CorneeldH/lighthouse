@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
@@ -62,12 +61,12 @@ func newServeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			meta := server.RunsMeta{WorkspaceURL: strings.TrimRight(cfg.Forge.LinkURL(), "/"), Night: cfg.Night}
+			meta := runsMetaOf(cfg)
 			node, err := nodeRoutes(hostconfig.Path(), cfg, os.Getenv)
 			if err != nil {
 				return err
 			}
-			return serve(ctx, addr, dbPath, repos, slugs, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
+			return serve(ctx, addr, dbPath, repos, slugs, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, newLevelReader(cfg, repo), overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
@@ -81,6 +80,20 @@ func newServeCommand() *cobra.Command {
 		"time from the start of one forge overview build to the next")
 	_ = cmd.Flags().MarkHidden("overview-interval")
 	return cmd
+}
+
+// uiLogLine is the warning for an embedded UI that does not match web/ of this build; empty
+// for every other status.
+func uiLogLine(i web.Info) string {
+	if i.Status != web.StatusStale {
+		return ""
+	}
+	return fmt.Sprintf("lighthouse: waarschuwing: de ingebouwde UI hoort niet bij web/ van deze build (UI-commit %s); bouw opnieuw, zie docs/install.md", shortCommit(i.Commit))
+}
+
+// shortCommit is the first 7 characters of a commit hash.
+func shortCommit(c string) string {
+	return c[:min(len(c), 7)]
 }
 
 func envOr(key, def string) string {
@@ -181,18 +194,19 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 		profiles[name] = true
 	}
 	return nodeserve.New(nodeserve.Deps{
-		StateDir:  stateDir,
-		TokenFile: n.TokenFile,
-		Forge:     cfg.Forge,
-		Profiles:  profiles,
+		StateDir:      stateDir,
+		TokenFile:     n.TokenFile,
+		Forge:         cfg.Forge,
+		Profiles:      profiles,
+		TranscriptURL: cfg.TranscriptURL,
 	}), nil
 }
 
 // serve opens the store, listens on addr and serves until ctx is done, then shuts down
 // within shutdownTimeout. An empty dbPath means the default path. repos feed the forge endpoints,
 // and slugs pick the rows of the tick state that /api/runs shows. node, when not nil, is the
-// node-API under /api/node/. brake is read at startup: a changed fault_alert_after needs a restart.
-func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, brake brakeSettings, node http.Handler,
+// node-API under /api/node/. levels, when not nil, serves the level endpoints. brake is read at startup: a changed fault_alert_after needs a restart.
+func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, brake brakeSettings, node http.Handler, levels server.LevelReader,
 	interval, prioInterval time.Duration, errOut io.Writer) error {
 	if dbPath == "" {
 		p, err := store.DefaultPath()
@@ -225,19 +239,19 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		return err
 	}
 	_, _ = fmt.Fprintf(errOut, "lighthouse: listening on %s\n", ln.Addr())
+	ui := web.Inspect()
+	if line := uiLogLine(ui); line != "" {
+		_, _ = fmt.Fprintln(errOut, line)
+	}
 
 	rep := usage.DefaultReporter()
 	refreshCtx, cancelRefresh := context.WithCancel(ctx)
 	defer cancelRefresh()
 	read, _, stopped := startOverview(refreshCtx, repos, interval)
-	prioSrcs := make([]priorities.Source, 0, len(repos))
-	prioForges := make(map[string]forge.Forge, len(repos))
-	for _, r := range repos {
-		prioSrcs = append(prioSrcs, priorities.Source{Slug: r.Slug, Src: r.Src, Labels: r.Labels})
-		prioForges[r.Slug] = r.Src
-	}
+	prioSrcs, prioForges := prioritySources(repos)
 	prioRead, prioPatch, prioStopped := startPriorities(refreshCtx, prioSrcs, read, prioInterval)
 	srv := &http.Server{Handler: server.New(web.FS(), server.Deps{
+		UI:         ui,
 		Report:     rep.Report,
 		Forge:      repos,
 		Overview:   read,
@@ -250,6 +264,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		},
 		RunsMeta:  meta,
 		Node:      node,
+		Levels:    levels,
 		Telemetry: telemetryReader,
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return dispatch.LoadView(ctx, st.DB, slugs)
@@ -301,6 +316,32 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 func startOverview(ctx context.Context, repos []overview.RepoSource, interval time.Duration) (read func(context.Context) (overview.Overview, error), patch func(func(overview.Overview) overview.Overview) bool, stopped func()) {
 	build := func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) }
 	return startRefresher(ctx, len(repos) > 0, build, interval, server.RefreshRetry)
+}
+
+// prioritySources maps the overview sources to the prioritisation sources and to the forge of
+// each slug, which the rank endpoint writes through.
+func prioritySources(repos []overview.RepoSource) ([]priorities.Source, map[string]forge.Forge) {
+	srcs := make([]priorities.Source, 0, len(repos))
+	forges := make(map[string]forge.Forge, len(repos))
+	for _, r := range repos {
+		srcs = append(srcs, priorities.Source{Slug: r.Slug, Src: r.Src, Labels: r.Labels})
+		forges[r.Slug] = r.Src
+	}
+	return srcs, forges
+}
+
+// buildPriorities builds the prioritisation lists once, fresh from the forge: without sources
+// forge.ErrNotConfigured, otherwise overview.BuildAll and then priorities.Build. It has no cache.
+func buildPriorities(ctx context.Context, repos []overview.RepoSource) ([]priorities.Repo, error) {
+	srcs, _ := prioritySources(repos)
+	if len(srcs) == 0 {
+		return nil, forge.ErrNotConfigured
+	}
+	ov, err := overview.BuildAll(ctx, repos)
+	if err != nil {
+		return nil, err
+	}
+	return priorities.Build(ctx, srcs, ov)
 }
 
 // startPriorities returns the reader of the prioritisation lists, built by its own Refresher

@@ -249,6 +249,18 @@ func DirectionTables() []Table {
 	}}}
 }
 
+// DefaultGlossaryPath is where `init` seeds the glossary when lighthouse.toml has no
+// [paths] glossary. It is a path in the target repository, not a file Go reads here.
+var DefaultGlossaryPath = path.Join("docs", "glossary.md")
+
+// GlossaryTables is the [paths] key of the glossary, with the default path; AppendMissing
+// adds it only when a lighthouse.toml lacks it.
+func GlossaryTables() []Table {
+	return []Table{{Name: "paths", Keys: []KV{
+		{Key: "glossary", Value: strconv.Quote(DefaultGlossaryPath)},
+	}}}
+}
+
 // WorkTables are the [paths] keys that move the specs and plans to the ignored work directory;
 // only init writes them, the defaults of the config readers stay the old docs folders, and
 // AppendMissing leaves a value the repo already sets.
@@ -269,8 +281,8 @@ func LabelTables(path string) []Table {
 		{Name: "labels", Keys: []KV{
 			{Key: "blocked_issue", Value: `"blocked-issue"`},
 			{Key: "blocked_external", Value: `"blocked-external"`},
-			{Key: "needs_mind", Value: `"needs-mind"`},
-			{Key: "needs_hands", Value: `"needs-hands"`},
+			{Key: "needs_session", Value: `"needs-session"`},
+			{Key: "needs_action", Value: `"needs-action"`},
 		}},
 	}
 }

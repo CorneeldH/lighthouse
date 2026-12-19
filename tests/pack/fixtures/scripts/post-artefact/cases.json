@@ -1390,7 +1390,7 @@
    {
     "method": "GET",
     "path": "/repos/Owner/repo/commits/{rev:work:HEAD}",
-    "status": 502,
+    "status": 500,
     "body": {
      "message": "connection refused"
     }
@@ -1401,7 +1401,7 @@
    "code": 1,
    "stderr_contains": [
     "artefact: forge failed: forge GET ",
-    "status 502: connection refused\n"
+    "status 500: connection refused\n"
    ]
   }
  },

@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import type { Block, Group, Outside } from '@/api/lighthouse'
 import { hours, money, percent } from './format'
 import { MeasureCell } from './MeasureCell'
+import { roleClass } from '@/components/role'
 
 const OUTSIDE_LABELS: [keyof Outside, string][] = [
   ['before_cohort', 'before cohort'],
@@ -42,7 +43,7 @@ export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium">{block.name}</h3>
         {block.label !== '' && (
-          <span title="Comparison label" className="rounded-full bg-lh-navy px-2 py-0.5 text-xs font-medium text-white ring-1 ring-border">
+          <span title="Comparison label" className={`rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-medium`}>
             {block.label}
           </span>
         )}
@@ -51,7 +52,8 @@ export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
       {block.kind === 'unmeasured' ? (
         <p>{block.reason}</p>
       ) : (
-        <div className="overflow-x-auto">
+        // A scroll box at a narrow width: focusable and named, so the keyboard can scroll it (WCAG 2.1.1).
+        <div role="region" aria-label={`${block.name} table`} tabIndex={0} className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr>
@@ -80,7 +82,7 @@ export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
                     <span className="block text-xs text-muted-foreground">
                       {g.cost_kind}
                       {g.cost_kind === 'mixed' && (
-                        <span role="img" aria-label="warning" title="Cost mixes measured and estimated values" className="ml-1 text-amber-600">
+                        <span role="img" aria-label="warning" title="Cost mixes measured and estimated values" className={`ml-1 rounded-full px-1 ${roleClass('wait')}`}>
                           ⚠
                         </span>
                       )}

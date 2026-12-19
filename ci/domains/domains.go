@@ -26,6 +26,7 @@ var goToo = map[string]bool{"web/openapi.json": true, "web/go.mod": true}
 // without them a PR that only breaks one of those files would merge green, as no Go check ran.
 var goDocs = map[string]bool{
 	"docs/install.md":             true,
+	"docs/levels.md":              true, // check 15 of check-instructions reads its base-component list
 	"docs/getting-started.md":     true,
 	"docs/site/agents/install.md": true,
 	"docs/site/install.html":      true,
@@ -38,7 +39,9 @@ var goDocs = map[string]bool{
 }
 
 // Directories inside docs/ that Go reads whole; a prefix, so areas-extra.md does not match.
-var goDocPrefixes = []string{"docs/developer/areas/", "docs/architecture/"}
+// docs/developer/planning/ is not read, but the architecture check (job go) refuses a file there
+// (retired map, #835): a PR that only adds one must still start that job.
+var goDocPrefixes = []string{"docs/developer/areas/", "docs/architecture/", "docs/developer/planning/"}
 
 func isGoDoc(path string) bool {
 	if goDocs[path] {

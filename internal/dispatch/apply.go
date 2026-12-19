@@ -253,7 +253,7 @@ func (ap applier) applyReturn(ctx context.Context, a Action) error {
 	// A Returned that awaits its investigation (decide judged it) sets neither label nor
 	// status: the issue stays in Controller until the investigation decides.
 	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
-		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language)
+		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language, a.TranscriptNone)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return fmt.Errorf("post: %w", err)
 	}
@@ -291,7 +291,7 @@ func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
 func (ap applier) applyFinishInvestigated(ctx context.Context, a Action) error {
 	// The label and To do first, then the run: a failed give-back leaves the run open and settle
 	// reads its 🤖 Investigated again; once the run is closed, finishInvestigated finishes it.
-	label := cmp.Or(a.Label, "needs_hands")
+	label := cmp.Or(a.Label, "needs_action")
 	if err := ap.giveBack(ctx, a, label); err != nil {
 		return err
 	}
@@ -320,11 +320,26 @@ func (ap applier) applyClose(ctx context.Context, a Action) error {
 	if err := ap.release(ctx, a); err != nil {
 		return err
 	}
-	if err := ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a)); err != nil {
+	if err := ap.closeAs(ctx, a); err != nil {
 		return err
 	}
 	ap.recordQuestion(ctx, a)
 	return nil
+}
+
+// closeAs closes run a.RunID with a.Outcome; the close of a permission stop keeps its resume prompt
+// on the row, as returned, for the next tick's permissionResume. A run another process already
+// closed is no error.
+func (ap applier) closeAs(ctx context.Context, a Action) error {
+	if a.PermissionPrompt == "" {
+		return ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a))
+	}
+	err := runs.ReleasePermission(ctx, ap.env.DB, a.RunID, closeReason(a), a.PermissionPrompt, ap.env.Now())
+	if errors.Is(err, runs.ErrNotOpen) {
+		ap.logf("run %d: already closed", a.RunID)
+		return nil
+	}
+	return err
 }
 
 func (ap applier) applyPark(ctx context.Context, a Action) error {
@@ -429,7 +444,7 @@ func (ap applier) giveBack(ctx context.Context, a Action, key string) error {
 // names, and a command goes through Judge again.
 var restartKey = regexp.MustCompile(`^[a-z]+(?::[0-9A-Za-z_-]+)+$`)
 
-// postHandsQuestion posts the 🤖 Question with need: hands for a: the reason and its argument, one
+// postHandsQuestion posts the 🤖 Question with need: do for a: the reason and its argument, one
 // question (handsText) with the options "done" (recommended) and "give back", the session of a in
 // the footer or else its Restart key in the header. It touches no label and no board status.
 func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
@@ -444,7 +459,7 @@ func (ap applier) postHandsQuestion(ctx context.Context, a Action) error {
 	h := func(key string) string { return protocol.Heading(key, a.Language) }
 	meta := protocol.QuestionMeta{
 		Issue: a.Issue, Title: is.Title, IssueURL: is.URL, Session: a.SessionID,
-		Need: protocol.NeedHands, Reason: a.Reason, Restart: a.Restart,
+		Need: protocol.NeedDo, Reason: a.Reason, Restart: a.Restart,
 	}
 	fields := protocol.QuestionFields{
 		Where: fmt.Sprintf("%s#%d", a.Repo, a.Issue),
@@ -589,8 +604,8 @@ func (ap applier) gitStand(ctx context.Context, a Action) *workplace.GitStand {
 
 // propose is the assignment proposed for the trajectory of a start: the merged experiment of all
 // served repos (standard for a repo that does not declare it), the variants it has used so far, and the draw of the trajectory. A note (a
-// conflict between declarations) is logged. Take decides: a trajectory that has an assignment
-// keeps it.
+// conflict between declarations) is logged. Take decides: a trajectory keeps its assignment
+// once it has a run.
 func (ap applier) propose(ctx context.Context, a Action, now time.Time) (assignment, experimentID string, err error) {
 	env := ap.env
 	exp, repos, note := experiment.Merge(env.Experiments)
@@ -719,18 +734,12 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 			a.Command = command
 		}
 	}
-	// runs knows no trigger repair (0008_runs_schedule.sql): its row takes answer, and its key
-	// repair:<id> tells it.
-	trigger := a.Trigger
-	if trigger == triggerRepair {
-		trigger = triggerAnswer
-	}
 	claim := runs.Claim{
-		Repo: a.Repo, Issue: a.Issue, SessionID: c.session, Mode: a.Mode, Trigger: trigger,
+		Repo: a.Repo, Issue: a.Issue, SessionID: c.session, Mode: a.Mode, Trigger: rowTrigger(a.Trigger),
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
 		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
 	}
-	// Only the start of an issue proposes an assignment; Take keeps the one the trajectory has.
+	// Only the start of an issue proposes an assignment; Take keeps the assignment of a trajectory that has a run.
 	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
 	if a.Kind == KindStart && !p.investigate {
 		if claim.Assignment, claim.ExperimentID, err = ap.propose(ctx, *a, now); err != nil {
@@ -748,6 +757,16 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 	return c, err != nil, err
 }
 
+// rowTrigger is the trigger the runs row of a start or resume takes. runs knows no trigger repair or
+// permission (0020_runs_investigate.sql): such a row takes answer, and its key repair:<id> or
+// permission:<id> tells it.
+func rowTrigger(trigger string) string {
+	if trigger == triggerRepair || trigger == triggerPermission {
+		return triggerAnswer
+	}
+	return trigger
+}
+
 // afterClaim closes the claimed run as start_failed or hands back own work, and ends the claudes
 // of earlier runs. done means start ends with err.
 func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c startClaim) (done bool, err error) {
@@ -757,7 +776,7 @@ func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c start
 	}
 	// After the claim, so the retry rule sees a start_failed run with the path in its reason.
 	if c.relocErr != nil {
-		return true, ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
+		return true, ap.relocFailed(ctx, a, c)
 	}
 	if p.own != nil {
 		return true, ap.returnOwnWork(ctx, a, c.run.ID, c.session, p.own)
@@ -1082,7 +1101,7 @@ func (ap applier) recoverReturn(ctx context.Context, a Action, runID int64, reas
 	ra := a
 	ra.Reason, ra.ReasonArg = reason, arg
 	text := reasonText(ra)
-	body := protocol.RenderReturned(text, "", "", "", a.Language)
+	body := protocol.RenderReturned(text, "", "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.recoverPostFailed(ctx, runID, "post returned", err)
 	}
@@ -1202,7 +1221,7 @@ func (ap applier) returnFixPR(ctx context.Context, a Action, cause error) error 
 	}
 	ra := a
 	ra.Reason = cmp.Or(a.Reason, "reason_pr_red")
-	body := protocol.RenderReturned(reasonText(ra), "", "", "", a.Language)
+	body := protocol.RenderReturned(reasonText(ra), "", "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return errors.Join(cause, fmt.Errorf("post returned: %w", err))
 	}
@@ -1230,13 +1249,43 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 		ap.logf("%s#%d: run %d asks for hands: %s", a.Repo, a.Issue, runID, reason)
 		return ap.closeRun(ctx, runID, runs.Question, "")
 	}
-	body := protocol.RenderReturned(reason, session, "", "", a.Language)
+	body := protocol.RenderReturned(reason, session, "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.startFailed(ctx, runID, "post", err)
 	}
 	ap.logf("%s#%d: run %d returned: %s", a.Repo, a.Issue, runID, reason)
 	// The run closes also when the give-back fails: it has no agent, and settle would discard
 	// the workspace that holds the own work. finishReturn finishes the give-back.
+	return errors.Join(ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)),
+		ap.closeRun(ctx, runID, runs.Returned, reason))
+}
+
+// relocFailed closes the claimed run of a start whose handoff path could not be relocated: a path
+// outside the worktree gives the issue back (returnOutsideHandoff), any other failure is
+// start_failed.
+func (ap applier) relocFailed(ctx context.Context, a Action, c startClaim) error {
+	var outside *OutsideWorktreeError
+	if errors.As(c.relocErr, &outside) {
+		return ap.returnOutsideHandoff(ctx, a, c.run.ID, c.session, outside)
+	}
+	return ap.startFailed(ctx, c.run.ID, "handoff path", c.relocErr)
+}
+
+// returnOutsideHandoff gives the issue back once when the handoff path of a start is outside the
+// worktree of the run and no tail of it is a file there (#898). The run cannot go on without that
+// file and a retry finds the same, so the Returned names the path and the worktree and what the
+// human does, the run closes as returned (its trigger is spent, so no next tick starts it again)
+// and the tick ends without an error. A failed post closes the run as start_failed, and retry
+// tries once more.
+func (ap applier) returnOutsideHandoff(ctx context.Context, a Action, runID int64, session string, e *OutsideWorktreeError) error {
+	ra := a
+	ra.Reason, ra.ReasonArg = "reason_handoff_outside", fmt.Sprintf("%s (worktree %s)", e.Path, e.Worktree)
+	reason := reasonText(ra)
+	body := protocol.RenderReturned(reason, session, "", "", a.Language, false)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return ap.startFailed(ctx, runID, "post", err)
+	}
+	ap.logf("%s#%d: run %d returned: %s", a.Repo, a.Issue, runID, reason)
 	return errors.Join(ap.giveBack(ctx, ra, ReturnLabelKey(ra.Reason, false)),
 		ap.closeRun(ctx, runID, runs.Returned, reason))
 }
@@ -1252,7 +1301,7 @@ func (ap applier) returnOwnWork(ctx context.Context, a Action, runID int64, sess
 func (ap applier) returnStartFailed(ctx context.Context, a Action, runID int64, session, reason string) error {
 	ra := a
 	ra.Reason, ra.ReasonArg = "reason_start_failed", reason
-	body := protocol.RenderReturned(reasonText(ra), session, "", "", a.Language)
+	body := protocol.RenderReturned(reasonText(ra), session, "", "", a.Language, false)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		ap.logf("%s#%d: post Returned of run %d: %v", a.Repo, a.Issue, runID, err)
 		return nil

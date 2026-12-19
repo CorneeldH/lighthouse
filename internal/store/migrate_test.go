@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 23 {
-		t.Errorf("user_version = %d, want 23", v2)
+	if v2 != 27 {
+		t.Errorf("user_version = %d, want 27", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "sessions", "setup_switches", "setups", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "brake_faults", "findings", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -116,7 +116,7 @@ func assertTwiceColumns(t *testing.T, db *sql.DB) {
 	t.Helper()
 	// column -> primary key position (0 = not part of the key)
 	wantCols := map[string]map[string]int{
-		"runs":            {"repo": 0, "issue": 0, "trigger_key": 0, "attempt": 0, "ended_at": 0, "outcome": 0},
+		"runs":            {"repo": 0, "issue": 0, "trigger_key": 0, "attempt": 0, "ended_at": 0, "outcome": 0, "permission_prompt": 0},
 		"action_failures": {"action_key": 1},
 		"tick_state":      {"repo": 1, "kind": 2, "key": 3},
 		"schedule_slots":  {"repo": 1, "schedule": 2, "slot": 3, "outcome": 0, "reason": 0, "at": 0},
@@ -1399,5 +1399,148 @@ func TestMigration0019KeepsRows(t *testing.T) {
 	var idx int
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'review_runs_trajectory'`).Scan(&idx); err != nil || idx != 1 {
 		t.Errorf("index review_runs_trajectory count = %d, %v", idx, err)
+	}
+}
+
+// 0024 widens the kind CHECK of recovery_items with reopen; existing rows keep their recovery_id.
+// seedRecoveryItem fills a database at version 23 with one trajectory, one recovery and one item.
+func seedRecoveryItem(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, q := range []string{
+		`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 1, 't0')`,
+		fmt.Sprintf(recoveryInsertSQL, "a", 5, "open"),
+		recoveryItemSQL,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("seed %q: %v", q, err)
+		}
+	}
+}
+
+// itemAccepted reports whether recovery 1 takes an item of kind and ref.
+func itemAccepted(db *sql.DB, kind, ref string) bool {
+	_, err := db.Exec(`INSERT INTO recovery_items (recovery_id, kind, ref, at) VALUES (1, ?, ?, 't0')`, kind, ref)
+	return err == nil
+}
+
+// migrationNamesBefore lists the embedded migrations that sort before limit, such as "0024".
+func migrationNamesBefore(t *testing.T, limit string) []string {
+	t.Helper()
+	names, err := fs.Glob(migrationFS, "00*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before []string
+	for _, n := range names {
+		if n < limit {
+			before = append(before, n)
+		}
+	}
+	return before
+}
+
+func TestMigration0024RecoveryReopen(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	upTo23 := migrationNamesBefore(t, "0024")
+	if err := migrate(ctx, db, embeddedUpTo(t, upTo23...)); err != nil {
+		t.Fatalf("migrate to 23: %v", err)
+	}
+	seedRecoveryItem(t, db)
+	if itemAccepted(db, "reopen", "x") {
+		t.Fatal("version 23 accepted kind reopen")
+	}
+	all := append(append([]string{}, upTo23...), "0024_recovery_reopen.sql")
+	if err := migrate(ctx, db, embeddedUpTo(t, all...)); err != nil {
+		t.Fatalf("migrate to 24: %v", err)
+	}
+	if v := userVersion(t, db); v != 24 {
+		t.Errorf("user_version = %d, want 24", v)
+	}
+	var rid int
+	var kind string
+	if err := db.QueryRow(`SELECT recovery_id, kind FROM recovery_items WHERE ref = 'abc'`).Scan(&rid, &kind); err != nil || rid != 1 || kind != "fix" {
+		t.Errorf("kept row = %d, %q, %v; want 1, fix", rid, kind, err)
+	}
+	for _, tc := range []struct {
+		kind, ref string
+		want      bool
+	}{
+		{"reopen", "x", true},  // the new kind is accepted
+		{"reopen", "x", false}, // a duplicate (recovery_id, kind, ref) is not
+		{"other", "y", false},  // an unknown kind is not
+	} {
+		if got := itemAccepted(db, tc.kind, tc.ref); got != tc.want {
+			t.Errorf("insert kind %q ref %q accepted = %v, want %v", tc.kind, tc.ref, got, tc.want)
+		}
+	}
+}
+
+func TestMigration0025BackfillsAssignment(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationNamesBefore(t, "0025")
+	if err := migrate(ctx, db, embeddedUpTo(t, before...)); err != nil {
+		t.Fatalf("migrate to 24: %v", err)
+	}
+	const variant = "variant:plan_review=opus"
+	seed0025(t, db, variant)
+	if err := migrate(ctx, db, embeddedUpTo(t, append(before, "0025_assignment_backfill.sql")...)); err != nil {
+		t.Fatalf("migrate to 25: %v", err)
+	}
+	for id, want := range map[int]string{1: "standard", 2: "standard", 3: variant} {
+		var got sql.NullString
+		if err := db.QueryRow(`SELECT assignment FROM trajectories WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatalf("read trajectory %d: %v", id, err)
+		}
+		if got != (sql.NullString{String: want, Valid: true}) {
+			t.Errorf("trajectory %d assignment = %v, want %q", id, got, want)
+		}
+	}
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 25 {
+		t.Errorf("user_version = %d (err %v), want 25", v, err)
+	}
+}
+
+// seed0025 inserts two trajectories without an assignment (one with a run) and one with a variant.
+func seed0025(t *testing.T, db *sql.DB, variant string) {
+	t.Helper()
+	for _, q := range []string{
+		`INSERT INTO trajectories (id, repo, issue, created_at, assignment) VALUES (1, 'o/r', 7, 't0', NULL), (2, 'o/r', 8, 't0', NULL), (3, 'o/r', 9, 't0', '` + variant + `')`,
+		`INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, command, started_at, trajectory_id)
+			VALUES (41, 'o/r', 8, 's1', 'start', 'handoff', 'start:8', 1, 'c', '2026-01-02T00:00:00Z', 2)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("insert at v24: %v", err)
+		}
+	}
+}
+
+// 0026 adds the nullable permission_prompt to runs: a run from before it keeps its row with
+// NULL there, and a prompt written after it reads back.
+func TestMigration0026PermissionPrompt(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationNamesBefore(t, "0026")
+	if err := migrate(ctx, db, embeddedUpTo(t, before...)); err != nil {
+		t.Fatalf("migrate to 25: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at)
+		VALUES (5, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 't0')`); err != nil {
+		t.Fatalf("insert at v25: %v", err)
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(before, "0026_runs_permission.sql")...)); err != nil {
+		t.Fatalf("migrate to 26: %v", err)
+	}
+	var got sql.NullString
+	if err := db.QueryRow(`SELECT permission_prompt FROM runs WHERE id = 5`).Scan(&got); err != nil || got.Valid {
+		t.Errorf("permission_prompt of an old run = %v (err %v), want NULL", got, err)
+	}
+	if _, err := db.Exec(`UPDATE runs SET permission_prompt = 'zoek zelf' WHERE id = 5`); err != nil {
+		t.Fatalf("write permission_prompt: %v", err)
+	}
+	if err := db.QueryRow(`SELECT permission_prompt FROM runs WHERE id = 5`).Scan(&got); err != nil || got.String != "zoek zelf" {
+		t.Errorf("permission_prompt = %v (err %v), want zoek zelf", got, err)
 	}
 }

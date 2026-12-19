@@ -23,6 +23,13 @@ var ErrReportUnsupported = errors.New("lighthouse report is not supported on thi
 // ErrNoJobLog means a job has no log (any more): JobLog wraps it, on every forge.
 var ErrNoJobLog = errors.New("no log for job")
 
+// Reopen is one reopening of an issue: when it happened and the pull or merge request
+// that closed the issue the last time before it; 0 for a close by hand or by a commit.
+type Reopen struct {
+	At     time.Time
+	Closer int
+}
+
 // Forge is one repository on a forge: its issues, comments, acknowledgements, pull requests
 // and board. A status is an option name of [forge.board] status_options, never an ID.
 type Forge interface {
@@ -113,12 +120,22 @@ type Forge interface {
 	// Closer is the number of the pull or merge request that closed issue number the last time;
 	// 0 when none did, also for an issue closed by hand or never closed.
 	Closer(ctx context.Context, number int) (int, error)
+	// Reopens lists every reopening of issue number, oldest first. Every page is followed;
+	// a failing page is an error, never a shorter list.
+	Reopens(ctx context.Context, number int) ([]Reopen, error)
 	// ChangeComments lists the comments of pull request number: on GitLab the notes of the merge
 	// request without system notes.
 	ChangeComments(ctx context.Context, number int) ([]protocol.Comment, error)
 	// Checks lists the CI checks of pull request number, newest pipeline only on GitLab. No checks
 	// is an empty list, not an error.
 	Checks(ctx context.Context, number int) ([]Check, error)
+	// ChangeFiles lists the paths of the diff of pull request number, every page; a failing page
+	// is an error, never a shorter list.
+	ChangeFiles(ctx context.Context, number int) ([]string, error)
+	// RefChecks is the newest finished check named name on ref: it walks back over the last 20
+	// commits (pipelines on GitLab) of ref until one has that check in an end state. Pending or
+	// missing does not count; nil, nil when none has one; a failing read is an error.
+	RefChecks(ctx context.Context, ref, name string) (*Check, error)
 	// JobLog is the raw log of a check's job; an error wrapping ErrNoJobLog when there is none.
 	JobLog(ctx context.Context, job int64) (string, error)
 	CreateChangeComment(ctx context.Context, number int, body string) (protocol.Comment, error)
@@ -134,6 +151,10 @@ type Forge interface {
 	// DeleteLabel deletes the label name from the repository, and so from every issue that carries
 	// it. A label that does not exist is no error.
 	DeleteLabel(ctx context.Context, name string) error
+	// RenameLabel renames the label old to new in place; every issue that carries it keeps it
+	// under the new name. A label old that does not exist, or a name new that is taken, is an
+	// error.
+	RenameLabel(ctx context.Context, old, new string) error
 	// CommitKnown reports whether the forge knows the commit sha; a 404 or 422 is false, nil,
 	// any other failure is returned.
 	CommitKnown(ctx context.Context, sha string) (bool, error)

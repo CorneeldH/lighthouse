@@ -20,3 +20,16 @@ pack/node/workflows/node-complexity.yml:              --repo CorneeldH/lighthous
 
 # The repository the vuln-scan workflow downloads the lighthouse binary from (#615).
 pack/core/workflows/vuln-scan.yml:              --repo CorneeldH/lighthouse \
+
+# Absolute links to the lighthouse docs: pack/ ships no docs/ directory, so a target repo needs the
+# full URL (#896). Pinned by internal/packcontract/packfiles_test.go::TestPackHasNoRelativeLighthouseDocsRefs.
+pack/core/skills/forge/gitlab.md:server. The token is `GITLAB_TOKEN` (or the variable in `lighthouse config forge.token_env`); without it (or the `token_env` variable), the interactive commands and hooks try the credential helper of glab (its `auth git-credential get` subcommand) and then `git credential fill` for `[forge] host` (gitlab.com when empty). Tick, serve and the workflow pusher do not try this. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find a token this way, as with `gh auth token` on GitHub (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/workplace.md`).
+pack/core/headings.toml:nl = "Er zijn geen reviewers ingesteld, dus buiten de intent-toets pusht de pusher een pre-merge wijziging nooit zelf. Zet ze in `host.toml` met `[[dispatch.workflow_push.reviewers]]` en `review = \"enforce\"`; zie `https://github.com/CorneeldH/lighthouse/blob/main/docs/tick.md`, *De review*."
+pack/core/headings.toml:en = "No reviewers are configured, so outside the intent check the pusher never pushes a pre-merge change itself. Set them in `host.toml` with `[[dispatch.workflow_push.reviewers]]` and `review = \"enforce\"`; see `https://github.com/CorneeldH/lighthouse/blob/main/docs/tick.md`, *De review*."
+pack/core/headings.toml:nl = "Er is geen intent-toets ingesteld. Met `[dispatch.workflow_push.intent]` in `host.toml` pusht de pusher een wijziging zonder nieuwe rechten die past bij issue, spec en plan zelf; zie `https://github.com/CorneeldH/lighthouse/blob/main/docs/tick.md`, *De review*."
+pack/core/headings.toml:en = "No intent check is configured. With `[dispatch.workflow_push.intent]` in `host.toml` the pusher itself pushes a change without new rights that fits the issue, spec and plan; see `https://github.com/CorneeldH/lighthouse/blob/main/docs/tick.md`, *De review*."
+pack/go/skills/go-standard/agents/SKILL.md:up (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere Stop-gates*): `golangci-lint` reports both the
+pack/go/skills/go-standard/claude/SKILL.md:up (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere Stop-gates*): `golangci-lint` reports both the
+pack/python/skills/python-standard/claude/SKILL.md:While a valid usage alarm is up it does not check at all (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere
+pack/python/skills/python-standard/agents/SKILL.md:<https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md>.
+pack/python/skills/python-standard/claude/SKILL.md:<https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md>.

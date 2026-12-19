@@ -13,7 +13,7 @@ import (
 
 var testLabels = repoconfig.Labels{
 	BlockedIssue: "3-blocked-issue", BlockedExternal: "3-blocked-external",
-	NeedsMind: "3-needs-mind", NeedsHands: "3-needs-hands",
+	NeedsSession: "3-needs-session", NeedsAction: "3-needs-action",
 }
 
 var testCfg = repoconfig.Triage{MilestonesOnly: true, WaitForNight: true, MaxForwarded: 5, MaxJudgments: 15}
@@ -72,8 +72,8 @@ func TestCandidate(t *testing.T) {
 			f.Comments = []Comment{trusted(`<!-- paia: {"soort":"triage","versie":1,"poort":"4b"} -->`)}
 		}, testCfg, SkipMarker},
 		{"paia-form lighthouse marker with a label3 stop", func(f *Facts) {
-			f.Comments = []Comment{trusted(`<!-- lighthouse: {"kind":"triage","version":1,"gate":"4c","label3":"3-needs-mind"} -->`)}
-			f.Labels = []string{"3-needs-mind"}
+			f.Comments = []Comment{trusted(`<!-- lighthouse: {"kind":"triage","version":1,"gate":"4c","label3":"3-needs-session"} -->`)}
+			f.Labels = []string{"3-needs-session"}
 		}, testCfg, SkipMarker},
 		{"stop marker with nothing left to hold", func(f *Facts) {
 			f.Comments = []Comment{trusted(`<!-- lighthouse: {"kind":"triage","version":1,"gate":"4b","blockers":[],"label3":null} -->`)}
@@ -117,7 +117,7 @@ func TestCandidateSkipsRouteMark(t *testing.T) {
 		{"open milestone", func(*Facts) {}},
 		{"open blocker and needs label", func(f *Facts) {
 			f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
-			f.Labels = []string{"3-needs-mind"}
+			f.Labels = []string{"3-needs-session"}
 		}},
 	}
 	for _, tt := range tests {
@@ -166,12 +166,12 @@ func TestMarkerHolds(t *testing.T) {
 			}, true},
 		{"invariant fixed", protocolMarker("invariant", nil, ""), func(f *Facts) { f.Labels = []string{"2-area:x"} }, false},
 		{"invariant still broken", protocolMarker("invariant", nil, ""), func(f *Facts) { f.Labels = nil }, true},
-		{"4c label stays", protocolMarker("4c", nil, "3-needs-mind"), func(f *Facts) { f.Labels = []string{"3-needs-mind"} }, true},
-		{"4c label removed", protocolMarker("4c", nil, "3-needs-mind"), func(f *Facts) { f.Labels = nil }, false},
-		{"needs-hands label stays", protocolMarker("4a", nil, "3-needs-hands"), func(f *Facts) { f.Labels = []string{"3-needs-hands"} }, true},
-		{"needs-hands label stays", protocolMarker("4a", nil, "3-needs-hands"), func(f *Facts) { f.Labels = []string{"3-needs-hands"} }, true},
-		{"needs-hands label removed", protocolMarker("4a", nil, "3-needs-hands"), func(f *Facts) { f.Labels = nil }, false},
-		{"needs-hands label removed", protocolMarker("4a", nil, "3-needs-hands"), func(f *Facts) { f.Labels = nil }, false},
+		{"4c label stays", protocolMarker("4c", nil, "3-needs-session"), func(f *Facts) { f.Labels = []string{"3-needs-session"} }, true},
+		{"4c label removed", protocolMarker("4c", nil, "3-needs-session"), func(f *Facts) { f.Labels = nil }, false},
+		{"needs-action label stays", protocolMarker("4a", nil, "3-needs-action"), func(f *Facts) { f.Labels = []string{"3-needs-action"} }, true},
+		{"needs-action label stays", protocolMarker("4a", nil, "3-needs-action"), func(f *Facts) { f.Labels = []string{"3-needs-action"} }, true},
+		{"needs-action label removed", protocolMarker("4a", nil, "3-needs-action"), func(f *Facts) { f.Labels = nil }, false},
+		{"needs-action label removed", protocolMarker("4a", nil, "3-needs-action"), func(f *Facts) { f.Labels = nil }, false},
 		{"no stop", markerCase{Gate: "4b"}, func(f *Facts) {}, true},
 	}
 	for _, tt := range tests {

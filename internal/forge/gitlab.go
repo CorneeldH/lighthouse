@@ -102,7 +102,7 @@ func (g *GitLab) send(ctx context.Context, method, url string, body, into any) (
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := g.sameHostClient().Do(req)
+	resp, err := doRetrying(ctx, g.sameHostClient(), req, nil)
 	if err != nil {
 		return "", fmt.Errorf("forge %s %s: %w", method, url, err)
 	}

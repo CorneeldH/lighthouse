@@ -20,6 +20,11 @@ type Dataset struct {
 	Trajectories []Trajectory
 	Now          time.Time
 	Missing      []string
+	// MissingOptional lists the absent optional tables (the score tables of
+	// a database before migration 27); the rest loads and Scores is empty.
+	MissingOptional []string
+	// Scores is every score record, oldest first.
+	Scores []Score
 }
 
 // Trajectory is one trajectory with what the UI measures of it. A nil pointer
@@ -55,6 +60,9 @@ type Trajectory struct {
 	// trajectory with at least one run or session.
 	Active, HumanWait *time.Duration
 	Runs, Sessions    int
+	// Scores are the records on this trajectory, on one of its runs,
+	// sessions or findings, or on a PR its recoveries name in its repo.
+	Scores []Score
 }
 
 // Review is one linked review_runs row.
@@ -150,33 +158,50 @@ var tables = []string{
 	"recoveries", "recovery_items", "trajectory_events", "review_runs",
 }
 
+// optionalTables are the tables Load reads when all are present; their
+// absence goes to MissingOptional and changes nothing else.
+var optionalTables = []string{"scores", "score_configs", "score_config_labels", "score_config_subjects"}
+
 // Load reads every trajectory at now. A missing table gives a Dataset with
-// Missing set and no error.
+// Missing set and no error; a missing optional table sets MissingOptional.
 func Load(ctx context.Context, db *sql.DB, now time.Time) (*Dataset, error) {
 	d := &Dataset{Now: now}
-	missing, err := missingTables(ctx, db)
+	have, err := tableSet(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	if len(missing) > 0 {
-		d.Missing = missing
+	if d.Missing = absent(have, tables); len(d.Missing) > 0 {
 		return d, nil
 	}
+	d.MissingOptional = absent(have, optionalTables)
 	l := loader{ctx: ctx, db: db, byID: map[int64]*acc{}}
 	steps := []func() error{
 		l.trajectories, l.runs, l.sessions, l.setups, l.usage, l.reviews,
 		l.findings, l.recoveries, l.questions,
+	}
+	if len(d.MissingOptional) == 0 {
+		steps = append(steps, l.loadScores)
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
 			return nil, err
 		}
 	}
-	d.Trajectories = make([]Trajectory, 0, len(l.order))
+	d.Scores = l.scores
+	if d.Trajectories, err = l.build(now); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// build finishes every trajectory, with its timeline when it is closed and
+// has a run or session.
+func (l *loader) build(now time.Time) ([]Trajectory, error) {
+	out := make([]Trajectory, 0, len(l.order))
 	for _, a := range l.order {
 		a.finish()
 		if a.t.Closed && a.t.Runs+a.t.Sessions > 0 {
-			tl, err := telemetry.LoadTimeline(ctx, db, a.t.ID, *a.t.ClosedAt, now)
+			tl, err := telemetry.LoadTimeline(l.ctx, l.db, a.t.ID, *a.t.ClosedAt, now)
 			if err != nil {
 				return nil, err
 			}
@@ -184,12 +209,32 @@ func Load(ctx context.Context, db *sql.DB, now time.Time) (*Dataset, error) {
 			human := tl.ByCause[telemetry.CauseHuman].Duration
 			a.t.Active, a.t.HumanWait = &active, &human
 		}
-		d.Trajectories = append(d.Trajectories, a.t)
+		out = append(out, a.t)
 	}
-	return d, nil
+	return out, nil
 }
 
 func missingTables(ctx context.Context, db *sql.DB) ([]string, error) {
+	have, err := tableSet(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	return absent(have, tables), nil
+}
+
+// absent returns the names that are not in have, in their order.
+func absent(have map[string]bool, names []string) []string {
+	var missing []string
+	for _, name := range names {
+		if !have[name] {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// tableSet returns the names of the tables of db.
+func tableSet(ctx context.Context, db *sql.DB) (map[string]bool, error) {
 	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table'`)
 	if err != nil {
 		return nil, fmt.Errorf("report: list tables: %w", err)
@@ -206,13 +251,7 @@ func missingTables(ctx context.Context, db *sql.DB) ([]string, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("report: list tables: %w", err)
 	}
-	var missing []string
-	for _, name := range tables {
-		if !have[name] {
-			missing = append(missing, name)
-		}
-	}
-	return missing, nil
+	return have, nil
 }
 
 // acc gathers the rows of one trajectory before finish folds them.
@@ -321,10 +360,11 @@ func prSize(recs []Recovery) string {
 }
 
 type loader struct {
-	ctx   context.Context
-	db    *sql.DB
-	byID  map[int64]*acc
-	order []*acc
+	ctx    context.Context
+	db     *sql.DB
+	byID   map[int64]*acc
+	order  []*acc
+	scores []Score
 }
 
 // each runs query and calls scan per row.
@@ -606,6 +646,39 @@ func (l *loader) questions() error {
 			} else {
 				a.t.Questions.Transcript++
 			}
+		}
+		return nil
+	})
+}
+
+// scoreOwners maps a subject to the trajectory it hangs on: a trajectory, or
+// the trajectory of a run, session or finding; a PR through the recoveries of
+// a trajectory in the same repo (repo is NULL where the id alone decides).
+const scoreOwners = `WITH owner (kind, sid, repo, tid) AS (
+		SELECT 'trajectory', CAST(id AS TEXT), NULL, id FROM trajectories
+		UNION ALL SELECT 'run', CAST(id AS TEXT), NULL, trajectory_id FROM runs WHERE trajectory_id IS NOT NULL
+		UNION ALL SELECT 'session', CAST(id AS TEXT), NULL, trajectory_id FROM sessions WHERE trajectory_id IS NOT NULL
+		UNION ALL SELECT 'finding', CAST(id AS TEXT), NULL, trajectory_id FROM findings WHERE trajectory_id IS NOT NULL
+		UNION ALL SELECT DISTINCT 'pr', CAST(r.pr AS TEXT), t.repo, r.trajectory_id
+			FROM recoveries r JOIN trajectories t ON t.id = r.trajectory_id)
+	`
+
+// loadScores reads every score record into l.scores and onto the trajectories
+// it hangs on. A record on several trajectories (a PR) gives one row each.
+func (l *loader) loadScores() error {
+	return l.each("scores", scoreOwners+`SELECT `+scoreColumns+`, o.tid`+scoreFrom+`
+		LEFT JOIN owner o ON o.kind = s.subject_kind AND o.sid = s.subject_id AND (o.repo IS NULL OR o.repo = s.repo)
+		ORDER BY s.recorded_at, s.id, o.tid`, func(rows *sql.Rows) error {
+		var tid sql.NullInt64
+		sc, err := scanScore(rows, &tid)
+		if err != nil {
+			return err
+		}
+		if n := len(l.scores); n == 0 || l.scores[n-1].ID != sc.ID {
+			l.scores = append(l.scores, sc)
+		}
+		if a := l.of(tid); a != nil {
+			a.t.Scores = append(a.t.Scores, sc)
 		}
 		return nil
 	})

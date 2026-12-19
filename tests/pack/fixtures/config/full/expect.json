@@ -25,6 +25,14 @@
  },
  {
   "args": [
+   "paths.glossary"
+  ],
+  "rc": 0,
+  "stdout": "g\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "paths.plans"
   ],
   "rc": 0,
@@ -53,14 +61,6 @@
   ],
   "rc": 0,
   "stdout": "s\n",
-  "stderr": ""
- },
- {
-  "args": [
-   "paths.history"
-  ],
-  "rc": 0,
-  "stdout": "h\n",
   "stderr": ""
  },
  {
@@ -105,7 +105,7 @@
  },
  {
   "args": [
-   "labels.needs_mind"
+   "labels.needs_session"
   ],
   "rc": 0,
   "stdout": "nm\n",
@@ -113,7 +113,7 @@
  },
  {
   "args": [
-   "labels.needs_hands"
+   "labels.needs_action"
   ],
   "rc": 0,
   "stdout": "nh\n",
@@ -429,6 +429,14 @@
   ],
   "rc": 0,
   "stdout": "local\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "review.security_paths"
+  ],
+  "rc": 0,
+  "stdout": "secrets/**\n",
   "stderr": ""
  },
  {

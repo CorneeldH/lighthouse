@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -484,9 +485,9 @@ func TestIntentDocsUntrustedOnlyChainNamesLoginOnly(t *testing.T) {
 	}
 }
 
-// Classification: behaviour. Fails when, after init --upgrade moved paths.specs to the work-file
-// dir, a spec the branch commits under the old default dir stops being an intent source.
-func TestIntentDocsOldDefaultDirAfterUpgrade(t *testing.T) {
+// Classification: behaviour. Fails when, with paths.specs set to the work-file dir, a spec the
+// branch commits under the old default dir is still an intent source.
+func TestIntentDocsOldDefaultDirIgnoredWhenConfigured(t *testing.T) {
 	v, ok := config.Default("paths.specs")
 	if !ok {
 		t.Fatal("paths.specs has no default")
@@ -496,7 +497,21 @@ func TestIntentDocsOldDefaultDirAfterUpgrade(t *testing.T) {
 	f.req.SpecsDir, f.req.PlansDir = ".lighthouse/work/specs", ".lighthouse/work/plans"
 	f.commit(old, "committed under the old dir\n")
 	docs := docsAfterFloor(t, f, &fakeForge{})
-	if d, ok := docByPath(docs, old); !ok || d.Text != "committed under the old dir\n" {
-		t.Fatalf("docs = %+v; want the spec under the old default dir", docs)
+	if _, ok := docByPath(docs, old); ok {
+		t.Fatalf("docs = %+v; the old default dir must not be read", docs)
+	}
+}
+
+// Classification: behaviour. Fails when docDirs adds a dir beyond req.SpecsDir and req.PlansDir,
+// for a repo with the default dirs and for one with configured dirs.
+func TestDocDirsAreOnlyTheRequestDirs(t *testing.T) {
+	sp, _ := config.Default("paths.specs")
+	pl, _ := config.Default("paths.plans")
+	def := []string{fmt.Sprint(sp), fmt.Sprint(pl)}
+	for name, want := range map[string][]string{"default": def, "configured": {".lighthouse/work/specs", ".lighthouse/work/plans"}} {
+		got := docDirs(Request{SpecsDir: want[0], PlansDir: want[1]})
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: docDirs = %v, want %v", name, got, want)
+		}
 	}
 }

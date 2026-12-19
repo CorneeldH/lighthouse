@@ -36,6 +36,9 @@ type Input struct {
 	// TranscriptURL is host.toml [dispatch] transcript_url: a template with {session} for the
 	// transcript link of a return; "" is off.
 	TranscriptURL string `json:"transcript_url,omitempty"`
+	// NodeTranscriptURLs maps a node_id to the transcript_url template its info reported; a node
+	// without an entry has no transcript link.
+	NodeTranscriptURLs map[string]string `json:"node_transcript_urls,omitempty"`
 }
 
 // RepoInput is what Decide knows about one repo.
@@ -80,7 +83,7 @@ const (
 	KindStart  Kind = "start"
 	KindResume Kind = "resume"
 	KindReturn Kind = "return"
-	// KindHandsQuestion posts a 🤖 Question with need: hands in place of a 🤖 Returned, for a reason
+	// KindHandsQuestion posts a 🤖 Question with need: do in place of a 🤖 Returned, for a reason
 	// that one human action cures (handsQuestion): the issue stays in Controller without a label. An
 	// action with RunID closes that run as a question; Stop ends its session first. SessionID is
 	// the session to resume after the answer, or "" with Restart, the trigger key of what begins
@@ -122,7 +125,7 @@ const (
 	// label ReturnLabelKey gives Reason, which decide read back from the Returned.
 	KindFinishReturn Kind = "finish_return"
 	// KindFinishInvestigated gives the issue to a human after its own 🤖 Investigated: the label
-	// Label (needs_hands or needs_mind) and the board status To do. With RunID it also closes that
+	// Label (needs_action or needs_session) and the board status To do. With RunID it also closes that
 	// investigation run as returned, after the label; without, it finishes an Investigated whose
 	// label or board write failed (finishInvestigated).
 	KindFinishInvestigated Kind = "finish_investigated"
@@ -212,6 +215,8 @@ type Action struct {
 	Detail        Detail `json:"detail,omitzero"`
 	RunReturn     bool   `json:"run_return,omitempty"`
 	TranscriptURL string `json:"transcript_url,omitempty"`
+	// TranscriptNone marks a return of a run on a node that has no transcript template.
+	TranscriptNone bool `json:"transcript_none,omitempty"`
 	// Cause is of a fix-pr start (and its resume): what made the PR red, as a headings key or
 	// "<key>: <argument>"; apply stores it on the run.
 	Cause string `json:"cause,omitempty"`
@@ -219,8 +224,12 @@ type Action struct {
 	// apply posts it and closes the run, but sets no label and no board status. The investigation
 	// run the next tick starts (investigate) decides who gets the issue.
 	AwaitInvestigation bool `json:"await_investigation,omitempty"`
-	// Label is the blocking label key a finish_investigated sets: needs_hands or needs_mind.
+	// Label is the blocking label key a finish_investigated sets: needs_action or needs_session.
 	Label string `json:"label,omitempty"`
+	// PermissionPrompt is of the close of a run stopped on its first permission prompt for a missing
+	// path (permissionStop): the resume prompt apply keeps on the closed row (runs.ReleasePermission),
+	// from which the next tick resumes the session (permissionResume).
+	PermissionPrompt string `json:"permission_prompt,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -325,15 +334,15 @@ func settleUnstartedFixPR(ps []planned, wanted map[issueKey]bool) []planned {
 
 // ReturnLabelKey is the blocking label key a 🤖 Returned with reason (a headings key) sets on
 // the issue it gives back: blocked_issue for the return of rule 13 while a blocker is active
-// (blocked), needs_mind for a handoff that wants a brainstorm or an interactive skill, and needs_hands for every other reason, a passing one included.
+// (blocked), needs_session for a handoff that wants a brainstorm or an interactive skill, and needs_action for every other reason, a passing one included.
 func ReturnLabelKey(reason string, blocked bool) string {
 	switch {
 	case blocked:
 		return "blocked_issue"
 	case reason == "reason_needs_brainstorm", reason == "reason_interactive":
-		return "needs_mind"
+		return "needs_session"
 	}
-	return "needs_hands"
+	return "needs_action"
 }
 
 // planned is an action with what orders it; band, weight and at count for a start or resume.
@@ -572,8 +581,7 @@ func (c issueCtx) fixPRStartPlanned(fix *fixPRStart, fixRow runs.Row) planned {
 	a.Cause = causeOf(fix.reason, fix.arg)
 	// A fix-pr start whose run row is still open in history (fixRow) shows there as the
 	// handoff that closes in this tick; a fixRow of another command drops out of the filter.
-	a.Prompt = fixPRPrompt(a.Command, c.it.Issue, c.repo.Language, a.Cause,
-		earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
+	a.Prompt = c.fixPRPrompt(a.Command, a.Cause, earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
 	p := c.planned(a, c.now)
 	// The start replaces fixRow, which closes in this tick and still counts in the
 	// brake: on its node and its profile the start takes no new slot. A push row
@@ -603,7 +611,7 @@ func hasOpenRun(history []runs.Row, issue int) bool {
 // heldByHuman reports whether labels hold a needs_* or the blocked_external label of l: a human
 // owns such an issue, so the tick neither unparks it nor reads it as parked.
 func heldByHuman(labels []string, l repoconfig.Labels) bool {
-	for _, name := range []string{l.NeedsMind, l.NeedsHands, l.BlockedExternal} {
+	for _, name := range []string{l.NeedsSession, l.NeedsAction, l.BlockedExternal} {
 		if name != "" && slices.Contains(labels, name) {
 			return true
 		}
@@ -955,8 +963,8 @@ func (c runCtx) closed(o runs.Outcome) Action {
 // recognises the Returned as the run's own. A row with a session is a RunReturn and gets its
 // Detail parts from detailParts (last text, last tool and permission count only from row's start
 // on: a resumed run shares its session and transcript with an earlier run). A read transcript adds
-// its link as TranscriptURL, only for a run on this host: an agentsview here indexes only this
-// host's volume.
+// its link as TranscriptURL: for a run on this host with the hub's template, for a run on a node
+// with the template that node reported (an agentsview indexes only the volume of its own host).
 func (c runCtx) returned(reason, arg string) Action {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.Reason, a.ReasonArg = KindReturn, c.row.ID, c.row.SessionID, reason, arg
@@ -964,12 +972,25 @@ func (c runCtx) returned(reason, arg string) Action {
 	if a.RunReturn {
 		a.Detail = c.detailParts()
 	}
-	if t := c.state.Transcript; t != nil {
-		if c.in.TranscriptURL != "" && c.row.Node == "" && workplace.SafeSession.MatchString(c.row.SessionID) {
-			a.TranscriptURL = strings.ReplaceAll(c.in.TranscriptURL, "{session}", c.row.SessionID)
-		}
+	if c.state.Transcript != nil {
+		a.TranscriptURL, a.TranscriptNone = c.transcriptLink()
 	}
 	return a
+}
+
+// transcriptLink is the link of a read transcript: of a run on this host the template of the
+// hub, of a run on a node the template that node reported; none is true for a node run without
+// one. An unsafe session gives no link.
+func (c runCtx) transcriptLink() (link string, none bool) {
+	tmpl := c.in.TranscriptURL
+	if c.row.Node != "" {
+		tmpl = c.in.NodeTranscriptURLs[c.row.Node]
+		none = tmpl == ""
+	}
+	if tmpl == "" || !workplace.SafeSession.MatchString(c.row.SessionID) {
+		return "", none
+	}
+	return strings.ReplaceAll(tmpl, "{session}", c.row.SessionID), false
 }
 
 // detailParts is the structured detail of a return of a run with a session: the last text and
@@ -1066,8 +1087,7 @@ func (c runCtx) closedIssue() (Action, bool) {
 func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	pr, ok := c.ownOpenPR()
 	if !ok || !c.done() || pr.Draft || pr.Mergeable != "MERGEABLE" || pr.Checks != "SUCCESS" ||
-		pr.Roborev == forge.RoborevOpen || c.row.MergeSHA == pr.HeadSHA || c.it.Status != statusController ||
-		c.in.Brake != nil && c.in.Brake.Paused || len(activeBlockers(c.it)) > 0 {
+		pr.Roborev == forge.RoborevOpen || c.row.MergeSHA == pr.HeadSHA || c.it.Status != statusController || c.mergeHeld() {
 		return Action{}, false, nil
 	}
 	// A push row that recorded its push routes there too when its push note never reached the
@@ -1079,6 +1099,12 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	a.Kind, a.RunID, a.SessionID, a.PR, a.HeadSHA, a.PRURL, a.End =
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
 	return a, true, nil
+}
+
+// mergeHeld reports whether the tick holds every merge of the run back: the brake is paused, a
+// blocker is active, or the item is a dependabot-repair issue (noMerge).
+func (c runCtx) mergeHeld() bool {
+	return c.in.Brake != nil && c.in.Brake.Paused || len(activeBlockers(c.it)) > 0 || c.noMerge()
 }
 
 // mergeByPusher hands the merge of pr to the merge pusher, which merges with the workflow token
@@ -1115,10 +1141,11 @@ func (c runCtx) ownOpenPR() (forge.PR, bool) {
 }
 
 // green settles a Done run with a green PR that is not its own: the controller merges only its
-// own PR (mergeReady), so a run with an open own PR never ends here.
+// own PR (mergeReady), so a run with an open own PR never ends here. The own PR of an issue the
+// tick merges nothing of (noMerge) counts as not its own: the run ends done and a human merges.
 func (c runCtx) green() (Action, bool) {
 	pr, green := greenPR(c.it.PRs)
-	if _, own := c.ownOpenPR(); own || !green || !c.done() {
+	if _, own := c.ownOpenPR(); own && !c.noMerge() || !green || !c.done() {
 		return Action{}, false
 	}
 	a := c.base
@@ -1370,12 +1397,17 @@ func (c runCtx) uncertain() (Action, bool) {
 
 // permission asks a human for an allow rule for the prompt that has waited max_wait; the session
 // stops, so no second process runs on it. For a path that does not exist an allow rule does not
-// help: the question asks for the right path in the answer instead, and names the run's worktree
-// when the path lies beside it (#759).
+// help. The first such prompt of a run asks no one: permissionStop stops the session and the next
+// tick resumes it with the path, or the candidates, gather found (#942). Only a run that is itself
+// that resume asks the human for the right path in the answer, and names the run's worktree when
+// the path lies beside it (#759).
 func (c runCtx) permission() (Action, bool) {
 	p := c.pendingPermission()
 	if c.maxWait() <= 0 || p == nil || c.in.Now.Sub(p.At) < c.maxWait() {
 		return Action{}, false
+	}
+	if p.Missing && !c.permissionResumed() {
+		return c.permissionStop(p), true
 	}
 	// The human sets an allow rule and answers: the session must not wait at its prompt meanwhile.
 	a := c.handsQuestion("reason_permission", "`"+p.Tool+"` `"+p.Path+"`", "")
@@ -1387,6 +1419,47 @@ func (c runCtx) permission() (Action, bool) {
 		}
 	}
 	return a, true
+}
+
+// permissionResumed reports whether the run is itself the resume of a permission stop: its key is
+// permission:<id>. Its row keeps trigger answer (runs knows no trigger permission), so the key tells.
+func (c runCtx) permissionResumed() bool {
+	return strings.HasPrefix(c.row.TriggerKey, triggerPermission+":")
+}
+
+// permissionStop stops the session of a run on its first permission prompt for a missing path and
+// closes the run as returned, without a comment or label: the issue stays in Controller. The resume
+// cannot come in this tick: it is a new run on the same session, the history this tick decides on
+// still holds this run open (permissionResume, like every resume rule, waits while the issue has an
+// open run), and the stop must end the waiting session before the resume launches it again. Nor
+// can the next tick read the prompt from the run state: gather measures only open runs, so the
+// note and its Candidates are gone then. The ready resume prompt therefore rides on the closed row.
+func (c runCtx) permissionStop(p *Permission) Action {
+	a := c.closed(runs.Returned)
+	a.Stop = true
+	a.Reason, a.ReasonArg = "reason_permission", "`"+p.Tool+"` `"+p.Path+"`"
+	a.PermissionPrompt = permissionPrompt(p, c.base.Language)
+	return a
+}
+
+// permissionPrompt is the order of a permission resume, chosen on the measured Candidates: one
+// candidate is the path to go on with (prompt_permission_found), several are listed to choose from
+// (prompt_permission_several), and none gives the asked path with the order to search the worktree
+// (prompt_permission_none). None is also a run whose worktree gather could not search (a node run):
+// the prompt then says only that the asked path does not exist, never that no file matches.
+func permissionPrompt(p *Permission, language string) string {
+	key, paths := "prompt_permission_none", []string{p.Path}
+	switch {
+	case len(p.Candidates) == 1:
+		key, paths = "prompt_permission_found", p.Candidates
+	case len(p.Candidates) > 1:
+		key, paths = "prompt_permission_several", p.Candidates
+	}
+	lines := make([]string, len(paths))
+	for i, path := range paths {
+		lines[i] = "- `" + path + "`"
+	}
+	return protocol.Heading(key, language) + "\n\n" + strings.Join(lines, "\n")
 }
 
 // besideWorktree reports whether path lies in the directory that holds worktree, but not in
@@ -1414,7 +1487,7 @@ func besideWorktree(path, worktree string) bool {
 // an earlier run on the same session (a resume): it does not count.
 func (c runCtx) pendingPermission() *Permission {
 	p := c.state.Permission
-	if p == nil || p.At.Before(c.row.StartedAt) || c.threadActivity(p.Thread).After(p.At) {
+	if p == nil || !p.OfRun(c.row.StartedAt) || c.threadActivity(p.Thread).After(p.At) {
 		return nil
 	}
 	return p
@@ -1613,6 +1686,9 @@ const (
 	maxFixPRRuns = 3
 	// maxRepairRuns caps the repair runs one red push step may cost before the issue goes back.
 	maxRepairRuns = 2
+	// triggerPermission resumes a run stopped on its first permission prompt for a missing path
+	// (permissionResume); its key is permission:<id of the stopped run>, its row takes answer.
+	triggerPermission = "permission"
 )
 
 // issueCtx is what the start rules of one item read.
@@ -1634,12 +1710,14 @@ type issueCtx struct {
 // tick: the first rule that gives an action wins. investigate comes right after retry: the first
 // refused launch of a trigger posts a Returned but waits for its second attempt, and an
 // investigation decides a Returned that meets §B1 before finishReturn could give it back.
-// pushedByHand comes right before answer and leaves an answered Vraag to it. repair
-// comes right after answer: a pusher's Herstel is a turn, like a Question. idle comes last: it
-// marks or gives back an issue no other rule moves.
+// pushedByHand comes right before answer and leaves an answered Vraag to it. permissionResume and
+// repair come right after answer: a permission stop and a pusher's Herstel are each a turn, like a
+// Question. dependabotStart comes right before newIssue: a dependabot-repair issue with a readable
+// marker starts fix-pr on the Dependabot branch, not start-issue. idle comes last: it marks or gives
+// back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
 	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
-		c.answer, c.repairResume, c.closeCheck, c.newIssue, c.handoff, c.idle} {
+		c.answer, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
 		}
@@ -1691,7 +1769,7 @@ func (c issueCtx) retry() (planned, bool) {
 // blocked_issue (a rule-13 Returned stuck on Controller; the label stays and the reason adds none), and retry
 // planned nothing before it in next: the first refused launch of a trigger keeps its Returned
 // without a label until retry starts the second attempt. The label comes from the reason the
-// Returned names (protocol.ReasonKey); an unreadable one gives needs_hands, and blocked_issue on the issue gives no human label.
+// Returned names (protocol.ReasonKey); an unreadable one gives needs_action, and blocked_issue on the issue gives no human label.
 func (c issueCtx) finishReturn() (planned, bool) {
 	last := lastProtocol(c.hs)
 	if last == nil || last.Header.Kind != protocol.KindReturned || last.Comment.Author != c.repo.Snapshot.TokenLogin {
@@ -2267,6 +2345,33 @@ func (c issueCtx) answersTo(id int64) []Comment {
 	return out
 }
 
+// permissionResume resumes, once, the session of the issue's last run when permissionStop closed it:
+// with the prompt that close kept on the row, under permission:<run id>. Only a closed row carries a
+// prompt, and only a run with a session waits on a permission. The resume row is then the issue's
+// last, so the rule does not fire again; a resume that failed to start is retry's.
+func (c issueCtx) permissionResume() (planned, bool) {
+	last, ok := lastIssueRow(c.repo.History, c.it.Issue)
+	if !ok || last.PermissionPrompt == "" {
+		return planned{}, false
+	}
+	a := c.base
+	a.Kind, a.Mode, a.Trigger, a.Attempt = KindResume, modeResume, triggerPermission, 1
+	a.TriggerKey = triggerPermission + ":" + strconv.FormatInt(last.ID, 10)
+	a.SessionID, a.Command, a.Branch, a.Cause = last.SessionID, last.Command, last.Branch, last.Cause
+	a.Prompt = last.PermissionPrompt
+	return c.planned(a, last.EndedAt), true
+}
+
+// lastIssueRow returns the last row of the history on issue.
+func lastIssueRow(history []runs.Row, issue int) (runs.Row, bool) {
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Issue == issue {
+			return history[i], true
+		}
+	}
+	return runs.Row{}, false
+}
+
 // repairResume resumes the run that wrote the push handoff when the last turn is the pusher's 🤖 Herstel
 // of the token login (a red policy or lint step of the branch), once per Herstel under
 // repair:<id>. It waits while the issue has an open run: settle closes the push row on the
@@ -2424,8 +2529,12 @@ func lastRunOf(history []runs.Row, issue int, session string) (runs.Row, bool) {
 }
 
 // closeCheck starts the end command after a PR merged that does not close the issue, once
-// per PR, when the issue was under the controller (a Started) before the merge.
+// per PR, when the issue was under the controller (a Started) before the merge. A
+// dependabot-repair issue gets none: the job's Run closes it.
 func (c issueCtx) closeCheck() (planned, bool) {
+	if c.noMerge() {
+		return planned{}, false
+	}
 	for _, pr := range c.it.PRs {
 		if pr.Closes || pr.State != "MERGED" || !c.startedBefore(pr.MergedAt) {
 			continue
@@ -2475,10 +2584,11 @@ func (c issueCtx) startedBefore(t time.Time) bool {
 	return false
 }
 
-// newIssue starts an issue without any protocol comment on its own branch.
+// newIssue starts an issue without any protocol comment on its own branch. A dependabot-repair
+// issue with a marker dependabotStart can read is that rule's, also once its key is spent.
 func (c issueCtx) newIssue() (planned, bool) {
 	key := "start:" + strconv.Itoa(c.it.Issue)
-	if len(c.hs) > 0 || c.spent(key) {
+	if _, claimed := c.repairMarker(); claimed || len(c.hs) > 0 || c.spent(key) {
 		return planned{}, false
 	}
 	a := c.fresh(triggerHandoff, key, cmdStartIssue+" "+strconv.Itoa(c.it.Issue), c.issueBranch())
@@ -2822,7 +2932,7 @@ func (c issueCtx) issueBranch() string {
 	return branch
 }
 
-// handsQuestion is a 🤖 Question with need: hands in place of a Returned, for an issue without an
+// handsQuestion is a 🤖 Question with need: do in place of a Returned, for an issue without an
 // open run: restart is the trigger key that begins again after the human's answer.
 func (c issueCtx) handsQuestion(reason, arg, restart string) planned {
 	a := c.base

@@ -168,7 +168,8 @@ func newTickCommand() *cobra.Command {
 			"repos, and apply posts, claims and launches what it decided. Every tick then removes the forge\n" +
 			"workspaces of issues that left Controller, when nothing is lost by it. A repo that cannot be\n" +
 			"dispatched or gathered is skipped loudly, as is a failed action or cleanup, and tick exits 1; a\n" +
-			"tick that is still running makes this one exit 0.",
+			"read that still gets a 502, 503 or 504 after one retry skips its repo loudly and tick exits 0;\n" +
+			"a tick that is still running makes this one exit 0.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env := tickEnv{Getenv: os.Getenv, HostToml: hostconfig.Path()}
@@ -321,7 +322,11 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 			g.viewed = append(g.viewed, checkedRepo{repo: repo, pre: *pre})
 		}
 		if err != nil {
-			g.skipped = true
+			// A passing outage of the forge (502, 503, 504 after the one retry) skips the repo
+			// loudly but does not turn the tick red: the next tick reads it again.
+			if !forge.IsTransient(err) {
+				g.skipped = true
+			}
 			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", path, oneLine(err))
 			continue
 		}
@@ -565,7 +570,7 @@ func decideAndApply(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig
 		inputs[i] = g.in
 		repos[g.repo.Slug] = g.repo
 	}
-	actions := dispatch.Decide(decideInput(env, cfg, inputs, &facts.Brake))
+	actions := dispatch.Decide(decideInput(ctx, env, cfg, inputs, &facts.Brake, errOut))
 	if saveIdle(ctx, env, db, gathered, actions, errOut) {
 		failed = true
 	}
@@ -987,16 +992,39 @@ func (m *runProbe) postFailed(ctx context.Context, r runs.OpenRun) (*dispatch.Po
 // reads the state directory. Every kenn-forge adapter is a PermissionReader, also on self, where
 // it is not measurable: hence the node first. A serve that does not answer is an error: the run
 // is not measurable this tick.
+//
+// A note of a missing path on self also gets Candidates (#942): the files in the run's worktree
+// that share a tail of the path, searched in the path the workplace looks up. The session gets
+// those paths as they are, so this assumes the session sees the worktree at the same path as the
+// host, as Relocate does (#237); the note's Worktree only says the run had a worktree. A run on a
+// node is not measured: its worktree is on the node, so Candidates stays empty and means "not
+// measured", never "no hit".
 func (m *runProbe) permission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
 	pr, ok := m.w.(workplace.PermissionReader)
 	if r.Node == "" || !ok {
-		return dispatch.ReadPermission(m.stateDir, r.SessionID)
+		return m.selfPermission(ctx, r)
 	}
 	data, err := pr.Permission(ctx, r.SessionID)
 	if err != nil || data == nil {
 		return nil, err
 	}
 	return dispatch.ParsePermission(data)
+}
+
+// selfPermission reads the note from the state directory and, for a missing path on self, adds
+// the Candidates of the worktree. A note of an earlier run on the same session (OfRun) is not
+// searched: Decide does not count it, and the walk would run every tick the note stays.
+func (m *runProbe) selfPermission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
+	p, err := dispatch.ReadPermission(m.stateDir, r.SessionID)
+	if err != nil || p == nil || r.Node != "" || !p.Searchable(r.StartedAt) {
+		return p, err
+	}
+	// A workspace the workplace no longer knows (or cannot look up) is not measured: the note
+	// still counts, without Candidates.
+	if ws, err := m.w.Lookup(ctx, r.WorkspaceID); err == nil {
+		p.Candidates = dispatch.FindInWorktree(p.Path, ws.Path)
+	}
+	return p, nil
 }
 
 // transcript is the transcript of the run's session, or nil when it is not measurable: a
@@ -1029,10 +1057,11 @@ func (m *runProbe) transcript(ctx context.Context, r runs.OpenRun) (t *workplace
 
 // decideInput is the Input of one decide over repos, with the limits of host.toml [dispatch],
 // the node of each profile, and brake; a nil brake is no brake.
-func decideInput(env tickEnv, cfg hostconfig.Dispatch, repos []dispatch.RepoInput, brake *dispatch.Brake) dispatch.Input {
+func decideInput(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, repos []dispatch.RepoInput, brake *dispatch.Brake, errOut io.Writer) dispatch.Input {
 	return dispatch.Input{Now: env.now(), Night: cfg.Night, Repos: repos, Brake: brake,
 		MaxWait: dispatch.Duration(cfg.MaxWait), MaxRuntime: dispatch.Duration(cfg.MaxRuntime),
-		ProfileNodes: profileNodes(cfg), TranscriptURL: cfg.TranscriptURL}
+		ProfileNodes: profileNodes(cfg), TranscriptURL: cfg.TranscriptURL,
+		NodeTranscriptURLs: nodeTranscriptURLs(ctx, env, errOut)}
 }
 
 // profileNodes maps each profile that names a node to that node's node_id; nil when none

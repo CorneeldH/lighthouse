@@ -109,6 +109,9 @@ func TestRoutes(t *testing.T) {
 		{"/api/usage", []int{200}, "", "placeholder"},
 		{"/api/runs", []int{200}, "runs", "placeholder"},
 		{"/api/docs", []int{200}, "", "placeholder"},
+		{"/api/levels/repos", []int{200}, "repos", "placeholder"},
+		{"/api/levels", []int{422}, "repo", "placeholder"},
+		{"/api/levels/log", []int{422}, "repo", "placeholder"},
 		{"/../../etc/passwd", []int{200, 301, 307, 404}, "", ""},
 	}
 	for _, tc := range tests {
@@ -125,8 +128,21 @@ func TestHealth(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(body) != 1 || body["version"] != version.String() {
-		t.Errorf("body = %v, want only version=%q", body, version.String())
+	if len(body) != 3 || body["version"] != version.String() || body["ui_commit"] != "" || body["ui_status"] != "" {
+		t.Errorf("body = %v, want version=%q and empty ui_commit and ui_status", body, version.String())
+	}
+}
+
+func TestHealthReportsUI(t *testing.T) {
+	d := testDeps(stubSource{}, nil)
+	d.UI = web.Info{Commit: "abc", Status: web.StatusStale}
+	rec := get(New(testSite(), d), "/api/health")
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["ui_commit"] != "abc" || body["ui_status"] != "stale" {
+		t.Errorf("body = %v, want ui_commit=abc ui_status=stale", body)
 	}
 }
 

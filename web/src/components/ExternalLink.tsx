@@ -9,7 +9,7 @@ export function ExternalLink({ href, label, children }: { href: string; label?: 
       target="_blank"
       rel="noopener noreferrer"
       aria-label={label}
-      className="inline-flex items-center gap-1 text-lh-link underline"
+      className="inline-flex items-center gap-1 text-link underline"
     >
       {children}
       <ExternalLinkIcon aria-hidden className="size-3.5 shrink-0" />

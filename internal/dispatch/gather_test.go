@@ -851,7 +851,7 @@ func probe(c forge.Forge, known map[int]ToDoMark) ToDoProbe {
 }
 
 // toDoBoard is a board of To do items: #1 with the tick's own Geparkeerd last, #2 with a human's
-// Handoff after it, #3 own Geparkeerd but needs_hands, #4 own Geparkeerd followed by a fake
+// Handoff after it, #3 own Geparkeerd but needs_action, #4 own Geparkeerd followed by a fake
 // 🤖-comment of an untrusted stranger, #5 with a Geparkeerd of the trusted owner, #6 an
 // unlabelled backlog item without any comment, #7 own Geparkeerd but closed.
 func toDoBoard(srv *forgetest.Server) {
@@ -859,7 +859,7 @@ func toDoBoard(srv *forgetest.Server) {
 	srv.BoardNodes = []map[string]any{
 		node("I1", todo, issue("o/r", 1, nil)),
 		node("I2", todo, issue("o/r", 2, nil)),
-		node("I3", todo, issue("o/r", 3, labelled("needs_hands"))),
+		node("I3", todo, issue("o/r", 3, labelled("needs_action"))),
 		node("I4", todo, issue("o/r", 4, nil)),
 		node("I5", todo, issue("o/r", 5, nil)),
 		node("I6", todo, issue("o/r", 6, nil)),

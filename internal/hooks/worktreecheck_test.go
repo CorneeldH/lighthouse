@@ -15,13 +15,53 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
-func check(t *testing.T, filePath, cwd string) hook.Result {
+// checkAt runs worktree-check in a repo root whose components.toml says level.
+// The levels worktree-check is tested at.
+const (
+	levelLight    = "light"
+	levelStandard = "standard"
+	levelStrict   = "strict"
+)
+
+// checkAt runs worktree-check for a session in the repo of cwd (a temporary root when cwd is no
+// repo), whose components.toml says level.
+func checkAt(t *testing.T, level, filePath, cwd string) hook.Result {
+	t.Helper()
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", cwd, "rev-parse", "--show-toplevel").Output(); err == nil {
+		root = strings.TrimSpace(string(out))
+	}
+	writeLevel(t, root, level)
+	return checkIn(t, root, filePath, cwd)
+}
+
+// installedRoot is a root, outside any repo, with a components.toml at level.
+func installedRoot(t *testing.T, level string) string {
+	t.Helper()
+	root := t.TempDir()
+	writeLevel(t, root, level)
+	return root
+}
+
+// writeLevel writes the components.toml of level into root.
+func writeLevel(t *testing.T, root, level string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, ".lighthouse"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	body := "level = \"" + level + "\"\nsince = \"2026-01-01T00:00:00Z\"\n"
+	if err := os.WriteFile(filepath.Join(root, ".lighthouse", "components.toml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkIn(t *testing.T, root, filePath, cwd string) hook.Result {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"tool_input": map[string]any{"file_path": filePath}, "cwd": cwd})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return WorktreeCheck(context.Background(), "", "", hook.Payload{Raw: raw})
+	return WorktreeCheck(context.Background(), root, "", hook.Payload{Raw: raw})
 }
 
 // physical is dir with its symbolic links resolved: t.TempDir may sit behind one.
@@ -37,7 +77,7 @@ func physical(t *testing.T, dir string) string {
 func TestWorktreeCheckWarnsOnTheMainCheckoutOnMain(t *testing.T) {
 	dir := physical(t, repo(t, "main"))
 
-	res := check(t, "src/nieuw.py", dir)
+	res := checkAt(t, levelLight, "src/nieuw.py", dir)
 
 	want := "Worktree check: this writes into the main checkout while it is on 'main'.\n" +
 		"\n" +
@@ -67,7 +107,7 @@ func TestWorktreeCheckIsSilentInALinkedWorktreeSubdirectory(t *testing.T) {
 	}
 
 	for _, target := range []string{wt + "/x.py", sub + "/missing/x.py"} {
-		if res := check(t, target, sub); res.Code != 0 || res.Output != nil {
+		if res := checkAt(t, levelLight, target, sub); res.Code != 0 || res.Output != nil {
 			t.Errorf("%s: got code %d, output %v; want silence", target, res.Code, res.Output)
 		}
 	}
@@ -94,7 +134,7 @@ func TestWorktreeCheckPayloadShapes(t *testing.T) {
 		{`{"tool_input": {"file_path": null}}`, nil},
 	}
 	for _, c := range cases {
-		res := WorktreeCheck(context.Background(), "", "", hook.Payload{Raw: []byte(c.raw)})
+		res := WorktreeCheck(context.Background(), installedRoot(t, levelLight), "", hook.Payload{Raw: []byte(c.raw)})
 		if res.Code != 0 || res.Output["systemMessage"] != c.want {
 			t.Errorf("%q: got code %d, output %q; want 0 and systemMessage %v", c.raw, res.Code, res.Output, c.want)
 		}
@@ -176,8 +216,8 @@ func TestCanonMissingKeepsALoopingLinkAsGNUDoes(t *testing.T) {
 	}
 }
 
-// worktreeUncheckable is the systemMessage of a check that could not be made.
-func worktreeUncheckable(reason string) string {
+// uncheckableMessage is the systemMessage of a check that could not be made.
+func uncheckableMessage(reason string) string {
 	return "Worktree check: COULD NOT CHECK — " + reason + "\n" +
 		"\n" +
 		"Nothing was checked, so this is no sign that the write is in a worktree.\n" +
@@ -228,7 +268,7 @@ func TestWorktreeCheckIsSilentOnAFeatureBranchInTheMainCheckout(t *testing.T) {
 	dir := physical(t, repo(t, "main"))
 	gitIn(t, dir, "checkout", "-q", "-b", "fix-iets")
 
-	wantSilence(t, check(t, dir+"/README.md", dir))
+	wantSilence(t, checkAt(t, levelLight, dir+"/README.md", dir))
 }
 
 func TestWorktreeCheckWarnsWhenTheCwdIsAWorktreeButTheTargetIsTheMainCheckout(t *testing.T) {
@@ -236,8 +276,8 @@ func TestWorktreeCheckWarnsWhenTheCwdIsAWorktreeButTheTargetIsTheMainCheckout(t 
 	wt := filepath.Join(dir, ".claude", "worktrees", "issue-1-iets")
 	gitIn(t, dir, "worktree", "add", "-q", "-b", "issue-1-iets", wt)
 
-	wantSilence(t, check(t, wt+"/src/nieuw.py", wt))
-	wantMessage(t, check(t, dir+"/README.md", wt), mainWarning("main", filepath.Join(dir, "README.md")))
+	wantSilence(t, checkAt(t, levelLight, wt+"/src/nieuw.py", wt))
+	wantMessage(t, checkAt(t, levelLight, dir+"/README.md", wt), mainWarning("main", filepath.Join(dir, "README.md")))
 }
 
 func TestWorktreeCheckIsSilentOutsideAGitRepository(t *testing.T) {
@@ -245,7 +285,7 @@ func TestWorktreeCheckIsSilentOutsideAGitRepository(t *testing.T) {
 	outside := physical(t, t.TempDir())
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(outside))
 
-	wantSilence(t, check(t, outside+"/x.txt", outside))
+	wantSilence(t, checkAt(t, levelLight, outside+"/x.txt", outside))
 }
 
 // git speaks its own language outside the repo: the hook asks for the C locale to recognise the
@@ -262,14 +302,14 @@ fi >&2
 exit 128
 `)
 
-	wantSilence(t, check(t, outside+"/x.txt", outside))
+	wantSilence(t, checkAt(t, levelLight, outside+"/x.txt", outside))
 }
 
 func TestWorktreeCheckWithoutGit(t *testing.T) {
 	dir := physical(t, repo(t, "main"))
 	emptyPath(t)
 
-	wantMessage(t, check(t, dir+"/x.py", dir),
+	wantMessage(t, checkAt(t, levelLight, dir+"/x.py", dir),
 		"Worktree check: COULD NOT CHECK — missing tooling: git. "+
 			"Nothing was checked, so this is no sign that the write is in a worktree.")
 }
@@ -278,8 +318,8 @@ func TestWorktreeCheckSpeaksWhenGitBreaks(t *testing.T) {
 	dir := physical(t, repo(t, "main"))
 	shimGit(t, "echo 'fatal: broken' >&2\nexit 128\n")
 
-	wantMessage(t, check(t, dir+"/src/nieuw.py", dir),
-		worktreeUncheckable("git could not read '"+dir+"': fatal: broken."))
+	wantMessage(t, checkAt(t, levelLight, dir+"/src/nieuw.py", dir),
+		uncheckableMessage("git could not read '"+dir+"': fatal: broken."))
 }
 
 func TestWorktreeCheckSpeaksWhenTheBranchCannotBeRead(t *testing.T) {
@@ -290,8 +330,8 @@ func TestWorktreeCheckSpeaksWhenTheBranchCannotBeRead(t *testing.T) {
 	}
 	shimGit(t, "case \"$*\" in\n  branch*) echo 'fatal: broken' >&2; exit 128;;\nesac\nexec "+real+" \"$@\"\n")
 
-	wantMessage(t, check(t, dir+"/src/nieuw.py", dir),
-		worktreeUncheckable("git could not determine the branch of '"+dir+"': fatal: broken."))
+	wantMessage(t, checkAt(t, levelLight, dir+"/src/nieuw.py", dir),
+		uncheckableMessage("git could not determine the branch of '"+dir+"': fatal: broken."))
 }
 
 func TestWorktreeCheckFollowsTheDefaultBranch(t *testing.T) {
@@ -303,8 +343,8 @@ func TestWorktreeCheckFollowsTheDefaultBranch(t *testing.T) {
 	}
 	t.Setenv("LIGHTHOUSE_TOML", toml)
 
-	wantMessage(t, check(t, trunk+"/src/nieuw.py", trunk), mainWarning("trunk", filepath.Join(trunk, "src", "nieuw.py")))
-	wantSilence(t, check(t, onMain+"/src/nieuw.py", onMain))
+	wantMessage(t, checkAt(t, levelLight, trunk+"/src/nieuw.py", trunk), mainWarning("trunk", filepath.Join(trunk, "src", "nieuw.py")))
+	wantSilence(t, checkAt(t, levelLight, onMain+"/src/nieuw.py", onMain))
 }
 
 func TestWorktreeCheckSpeaksWhenTheConfigIsBroken(t *testing.T) {
@@ -315,7 +355,7 @@ func TestWorktreeCheckSpeaksWhenTheConfigIsBroken(t *testing.T) {
 	}
 	t.Setenv("LIGHTHOUSE_TOML", toml)
 
-	res := check(t, dir+"/src/nieuw.py", dir)
+	res := checkAt(t, levelLight, dir+"/src/nieuw.py", dir)
 
 	// Only our own prefix is pinned: the tail is the TOML parser's wording, which is not ours.
 	head := "Worktree check: COULD NOT CHECK — the protected branch could not be read: config: " + toml +
@@ -342,10 +382,10 @@ func TestWorktreeCheckIsSilentInAWorktreeOutsideTheRepo(t *testing.T) {
 	dir := repo(t, "main")
 	wt := outsideWorktree(t, dir)
 
-	if res := check(t, filepath.Join(wt, "x.go"), dir); res.Output != nil || res.Code != 0 {
+	if res := checkAt(t, levelLight, filepath.Join(wt, "x.go"), dir); res.Output != nil || res.Code != 0 {
 		t.Fatalf("a write in a worktree outside the repo warned: %+v", res)
 	}
-	if res := check(t, filepath.Join(physical(t, dir), "x.go"), wt); res.Output == nil {
+	if res := checkAt(t, levelLight, filepath.Join(physical(t, dir), "x.go"), wt); res.Output == nil {
 		t.Fatal("a write in the main checkout on main did not warn")
 	}
 }
@@ -355,7 +395,7 @@ func TestWorktreeCheckNamesTheConfiguredRoot(t *testing.T) {
 	dir := repo(t, "main")
 	setConfig(t, "[project]\nlanguage = \"en\"\n[worktree]\nroot = \"/data/my wt\"\n")
 
-	msg, _ := check(t, "x.go", dir).Output["systemMessage"].(string)
+	msg, _ := checkAt(t, levelLight, "x.go", dir).Output["systemMessage"].(string)
 
 	if !strings.Contains(msg, "git worktree add '/data/my wt'/<name> -b") || strings.Contains(msg, ".claude/worktrees") {
 		t.Fatalf("the message does not name the configured root: %q", msg)
@@ -385,5 +425,229 @@ func TestCanonMissingKeepsTheVolume(t *testing.T) {
 	}
 	if want := `C:\Users\A B\wt\x.go`; got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// blockedAt fails unless a write at level is blocked with a stderr message.
+func blockedAt(t *testing.T, level, file, cwd string) hook.Result {
+	t.Helper()
+	res := checkAt(t, level, file, cwd)
+	if res.Code != 2 || res.Output != nil {
+		t.Fatalf("%s: got %#v, want a block", level, res)
+	}
+	return res
+}
+
+func TestWorktreeCheckBlocksOnTheMainCheckoutAtStandard(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	for _, level := range []string{levelStandard, levelStrict} {
+		res := blockedAt(t, level, "src/nieuw.py", dir)
+
+		for _, want := range []string{
+			"[worktree-check/write-to-main] ",
+			filepath.Join(dir, "src", "nieuw.py"),
+			"git worktree add .claude/worktrees/<name> -b issue-<nr>-<slug>",
+			"touch '" + dir + "/.claude/allow-main'",
+			"read-only work, or an explicit 'on main' from the user",
+		} {
+			if !strings.Contains(res.Stderr, want) {
+				t.Errorf("%s: stderr lacks %q:\n%s", level, want, res.Stderr)
+			}
+		}
+		if !strings.HasPrefix(res.Stderr, reasonWriteToMain.Tag()) {
+			t.Errorf("%s: stderr does not start with the tag: %q", level, res.Stderr)
+		}
+	}
+}
+
+func TestWorktreeCheckWarnsAtLight(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+
+	wantMessage(t, checkAt(t, levelLight, "src/nieuw.py", dir), mainWarning("main", filepath.Join(dir, "src", "nieuw.py")))
+}
+
+func TestWorktreeCheckWithoutComponentsFileBlocks(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+
+	res := checkIn(t, dir, "src/nieuw.py", dir)
+
+	if res.Code != 2 || !strings.HasPrefix(res.Stderr, reasonWriteToMain.Tag()) {
+		t.Fatalf("got %#v, want a block", res)
+	}
+}
+
+func TestWorktreeCheckAllowMainLetsTheWriteThrough(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".claude", "allow-main"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, level := range []string{levelStandard, levelStrict} {
+		wantSilence(t, checkAt(t, level, "src/nieuw.py", dir))
+	}
+}
+
+func TestWorktreeCheckBlockMessageForAnIgnoredPath(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".lighthouse/work/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const never, cleans = "never committed", "nothing on main cleans it up"
+
+	ignored := blockedAt(t, levelStandard, ".lighthouse/work/specs/x.md", dir).Stderr
+	plain := blockedAt(t, levelStandard, "src/x.md", dir).Stderr
+
+	if !strings.Contains(ignored, never) || !strings.Contains(ignored, cleans) {
+		t.Errorf("an ignored path lacks the ignore note:\n%s", ignored)
+	}
+	if strings.Contains(plain, never) || strings.Contains(plain, cleans) {
+		t.Errorf("a tracked path carries the ignore note:\n%s", plain)
+	}
+}
+
+func TestWorktreeCheckBlocksANewFileInAMissingDirectory(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+
+	blockedAt(t, levelStandard, "new/deeper/x.py", dir)
+}
+
+func TestWorktreeCheckStaysSilentInALinkedWorktreeAtStandard(t *testing.T) {
+	dir := physical(t, repo(t, "trunk"))
+	wt := filepath.Join(dir, "wt")
+	gitIn(t, dir, "worktree", "add", "-q", "-b", "main", wt)
+
+	for _, level := range []string{levelStandard, levelStrict} {
+		wantSilence(t, checkAt(t, level, wt+"/x.py", wt))
+	}
+}
+
+func TestWorktreeCheckStaysSilentOnAFeatureBranchAtStandard(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	gitIn(t, dir, "checkout", "-q", "-b", "fix-iets")
+
+	wantSilence(t, checkAt(t, levelStandard, dir+"/README.md", dir))
+}
+
+func TestWorktreeCheckStaysSilentOutsideAnyRepoAtStandard(t *testing.T) {
+	repo(t, "main")
+	outside := physical(t, t.TempDir())
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(outside))
+
+	wantSilence(t, checkAt(t, levelStandard, outside+"/x.txt", outside))
+}
+
+func TestWorktreeCheckPayloadShapesAtStandard(t *testing.T) {
+	for _, raw := range []string{"[]", `{"tool_input": "x"}`} {
+		res := WorktreeCheck(context.Background(), installedRoot(t, levelStandard), "", hook.Payload{Raw: []byte(raw)})
+		if res.Code != 2 || res.Output != nil || !strings.Contains(res.Stderr, "COULD NOT CHECK — the payload is not valid JSON.") {
+			t.Errorf("%q: got %#v, want COULD NOT CHECK", raw, res)
+		}
+	}
+	for _, raw := range []string{"null", "", `{"tool_input": {}}`, `{"tool_input": {"file_path": null}}`} {
+		wantSilence(t, WorktreeCheck(context.Background(), installedRoot(t, levelStandard), "", hook.Payload{Raw: []byte(raw)}))
+	}
+}
+
+func TestWorktreeCheckCouldNotCheckBlocksAtStandard(t *testing.T) {
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	cases := map[string]struct {
+		shim   string
+		config string
+		want   string
+	}{
+		"git breaks":  {shim: "echo 'fatal: broken' >&2\nexit 128\n", want: "git could not read"},
+		"branch":      {shim: "case \"$*\" in\n  branch*) echo 'fatal: broken' >&2; exit 128;;\nesac\nexec " + real + " \"$@\"\n", want: "git could not determine the branch"},
+		"broken toml": {config: "[forge\n", want: "the protected branch could not be read"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := physical(t, repo(t, "main"))
+			if c.config != "" {
+				setConfig(t, c.config)
+			}
+			if c.shim != "" {
+				shimGit(t, c.shim)
+			}
+
+			for _, level := range []string{levelStandard, levelStrict} {
+				res := checkAt(t, level, dir+"/src/x.py", dir)
+				if res.Code != 2 || res.Output != nil || !strings.Contains(res.Stderr, "COULD NOT CHECK — ") || !strings.Contains(res.Stderr, c.want) {
+					t.Errorf("%s: got %#v, want COULD NOT CHECK containing %q", level, res, c.want)
+				}
+			}
+		})
+	}
+}
+
+func TestWorktreeCheckWithoutGitBlocksAtStandard(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	emptyPath(t)
+
+	res := checkAt(t, levelStandard, dir+"/x.py", dir)
+
+	if res.Code != 2 || !strings.Contains(res.Stderr, "COULD NOT CHECK — missing tooling: git") {
+		t.Fatalf("got %#v, want COULD NOT CHECK", res)
+	}
+}
+
+func TestWorktreeCheckUnreadableComponentsBlocks(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".lighthouse"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".lighthouse", "components.toml"), []byte("level = [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := checkIn(t, root, dir+"/x.py", dir)
+
+	if res.Code != 2 || res.Output != nil || !strings.Contains(res.Stderr, "COULD NOT CHECK — components.toml cannot be read") {
+		t.Fatalf("got %#v, want COULD NOT CHECK", res)
+	}
+}
+
+// The block covers the session repo only: a main checkout of another repo on main keeps the warning.
+func TestWorktreeCheckOnlyWarnsForAnotherRepoOnMain(t *testing.T) {
+	session := physical(t, repo(t, "main"))
+	other := physical(t, repo(t, "main"))
+	writeLevel(t, session, levelStandard)
+
+	wantMessage(t, checkIn(t, session, other+"/src/x.py", session), mainWarning("main", filepath.Join(other, "src", "x.py")))
+}
+
+// A session in a linked worktree owns its main checkout: the common git dir decides, not the toplevel.
+func TestWorktreeCheckBlocksAWorktreeSessionWritingIntoItsOwnMainCheckout(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	wt := filepath.Join(dir, ".claude", "worktrees", "issue-1-iets")
+	gitIn(t, dir, "worktree", "add", "-q", "-b", "issue-1-iets", wt)
+	writeLevel(t, wt, levelStandard)
+
+	res := checkIn(t, wt, dir+"/README.md", wt)
+
+	if res.Code != 2 || !strings.HasPrefix(res.Stderr, reasonWriteToMain.Tag()) {
+		t.Fatalf("got %#v, want a block", res)
+	}
+}
+
+// When git cannot name the toplevel, the hint falls back to the parent of the common git dir.
+func TestWorktreeCheckHintFallsBackToTheCommonDirParent(t *testing.T) {
+	dir := physical(t, repo(t, "main"))
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	writeLevel(t, dir, levelStandard)
+	shimGit(t, "case \"$*\" in\n  *show-toplevel*) exit 1;;\nesac\nexec "+real+" \"$@\"\n")
+
+	res := checkIn(t, dir, dir+"/x.py", dir)
+
+	if want := "touch '" + dir + "/.claude/allow-main'"; res.Code != 2 || !strings.Contains(res.Stderr, want) {
+		t.Fatalf("got %#v, want a block naming %q", res, want)
 	}
 }

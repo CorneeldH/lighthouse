@@ -57,9 +57,9 @@ type Repo struct {
 }
 
 // Paths is the part of [paths] that lighthouse reads here: the labels document, the tenets
-// document, the areas directory and the strategy document, all relative to the repo.
+// document, the areas directory, the strategy document and the glossary, all relative to the repo.
 type Paths struct {
-	Labels, Tenets, Areas, Strategy string
+	Labels, Tenets, Areas, Strategy, Glossary string
 }
 
 // Report is [report]: whether lighthouse report runs, where it writes and, for sink "file", the
@@ -72,18 +72,18 @@ type Report struct {
 // Labels is [labels]: the label names, defaults filled by Load. The two prefixes have no
 // default and are "" when the repo has none.
 type Labels struct {
-	BlockedIssue, BlockedExternal, NeedsMind, NeedsHands string
-	LocationPrefix, AreaPrefix                           string
+	BlockedIssue, BlockedExternal, NeedsSession, NeedsAction string
+	LocationPrefix, AreaPrefix                               string
 }
 
 // Blocking returns the four blocked_* and needs_* label names, in that order.
 func (l Labels) Blocking() []string {
-	return []string{l.BlockedIssue, l.BlockedExternal, l.NeedsMind, l.NeedsHands}
+	return []string{l.BlockedIssue, l.BlockedExternal, l.NeedsSession, l.NeedsAction}
 }
 
 // NeedsName returns the first of the two needs_* label names that labels carries, "" when none.
 func (l Labels) NeedsName(labels []string) string {
-	for _, name := range []string{l.NeedsMind, l.NeedsHands} {
+	for _, name := range []string{l.NeedsSession, l.NeedsAction} {
 		if name != "" && slices.Contains(labels, name) {
 			return name
 		}
@@ -159,8 +159,8 @@ type rawFile struct {
 	Labels struct {
 		BlockedIssue    string `toml:"blocked_issue"`
 		BlockedExternal string `toml:"blocked_external"`
-		NeedsMind       string `toml:"needs_mind"`
-		NeedsHands      string `toml:"needs_hands"`
+		NeedsSession    string `toml:"needs_session"`
+		NeedsAction     string `toml:"needs_action"`
 		LocationPrefix  string `toml:"location_prefix"`
 		AreaPrefix      string `toml:"area_prefix"`
 	} `toml:"labels"`
@@ -173,6 +173,7 @@ type rawFile struct {
 		Tenets   string `toml:"tenets"`
 		Areas    string `toml:"areas"`
 		Strategy string `toml:"strategy"`
+		Glossary string `toml:"glossary"`
 		Specs    string `toml:"specs"`
 		Plans    string `toml:"plans"`
 	} `toml:"paths"`
@@ -188,8 +189,8 @@ func DefaultLabels() Labels {
 	return Labels{
 		BlockedIssue:    defaultString("labels.blocked_issue"),
 		BlockedExternal: defaultString("labels.blocked_external"),
-		NeedsMind:       defaultString("labels.needs_mind"),
-		NeedsHands:      defaultString("labels.needs_hands"),
+		NeedsSession:    defaultString("labels.needs_session"),
+		NeedsAction:     defaultString("labels.needs_action"),
 	}
 }
 
@@ -225,6 +226,20 @@ func LenientTokenEnv(dir string) string {
 	return raw.Forge.TokenEnv
 }
 
+// checkForge refuses a removed key and an unusable [forge] table.
+func checkForge(path string, md toml.MetaData, repo, kind string) error {
+	if k, ok := config.FindRemoved(md); ok {
+		return config.RemovedKeyError(path, k)
+	}
+	if repo == "" {
+		return fmt.Errorf("%s: missing [forge] repo", path)
+	}
+	if k := kind; k != "" && k != "github" && k != "gitlab" {
+		return fmt.Errorf("%s: [forge] kind %q is not github or gitlab (forge.kind)", path, k)
+	}
+	return nil
+}
+
 // LoadFile reads the lighthouse.toml at path, whatever its file name (LIGHTHOUSE_TOML); Dir is
 // the directory it is in.
 func LoadFile(path string) (Repo, error) {
@@ -234,16 +249,8 @@ func LoadFile(path string) (Repo, error) {
 	if err != nil {
 		return Repo{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	for _, key := range config.OldLabelKeys {
-		if md.IsDefined("labels", key) {
-			return Repo{}, config.OldLabelKeyError(path, key)
-		}
-	}
-	if raw.Forge.Repo == "" {
-		return Repo{}, fmt.Errorf("%s: missing [forge] repo", path)
-	}
-	if k := raw.Forge.Kind; k != "" && k != "github" && k != "gitlab" {
-		return Repo{}, fmt.Errorf("%s: [forge] kind %q is not github or gitlab (forge.kind)", path, k)
+	if err := checkForge(path, md, raw.Forge.Repo, raw.Forge.Kind); err != nil {
+		return Repo{}, err
 	}
 	r := Repo{
 		Dir:                  dir,
@@ -255,14 +262,14 @@ func LoadFile(path string) (Repo, error) {
 		Language:             cmp.Or(raw.Project.Language, "en"),
 		Board:                raw.Forge.Board,
 		UsageGuardController: raw.UsageGuard.Controller,
-		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy},
+		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy, Glossary: raw.Paths.Glossary},
 		SpecsDir:             cmp.Or(raw.Paths.Specs, defaultString("paths.specs")),
 		PlansDir:             cmp.Or(raw.Paths.Plans, defaultString("paths.plans")),
 		Labels: Labels{
 			BlockedIssue:    cmp.Or(raw.Labels.BlockedIssue, defaultString("labels.blocked_issue")),
 			BlockedExternal: cmp.Or(raw.Labels.BlockedExternal, defaultString("labels.blocked_external")),
-			NeedsMind:       cmp.Or(raw.Labels.NeedsMind, defaultString("labels.needs_mind")),
-			NeedsHands:      cmp.Or(raw.Labels.NeedsHands, defaultString("labels.needs_hands")),
+			NeedsSession:    cmp.Or(raw.Labels.NeedsSession, defaultString("labels.needs_session")),
+			NeedsAction:     cmp.Or(raw.Labels.NeedsAction, defaultString("labels.needs_action")),
 			LocationPrefix:  raw.Labels.LocationPrefix,
 			AreaPrefix:      raw.Labels.AreaPrefix,
 		},
@@ -277,20 +284,20 @@ func LoadFile(path string) (Repo, error) {
 		}
 	}
 	if t := raw.Controller; t != nil && t.Triage != nil {
-		r.Triage, r.TriageErr = triageFrom(t.Triage, md)
+		r.Triage, r.TriageErr = triageFrom(t.Triage, md, path)
 	}
 	r.Report, r.ReportErr = Report{Sink: "stdout"}, nil
 	if md.IsDefined("report") {
 		r.Report, r.ReportErr = reportFrom(raw.Report, md)
 	}
-	schedules, err := schedulesFrom(raw.Schedule, md, r.Controller)
+	schedules, err := schedulesFrom(raw.Schedule, md, r.Controller, path)
 	if err != nil {
-		return Repo{}, fmt.Errorf("%s: %w", path, err)
+		return Repo{}, err
 	}
 	r.Schedules = schedules
-	experiments, err := experimentsFrom(raw.Experiment, md)
+	experiments, err := experimentsFrom(raw.Experiment, md, path)
 	if err != nil {
-		return Repo{}, fmt.Errorf("%s: %w", path, err)
+		return Repo{}, err
 	}
 	r.Experiments = experiments
 	maps, err := mapsFrom(raw.Map, md)
@@ -375,19 +382,14 @@ func LoadAll(paths []string) []Loaded {
 
 // triageFrom fills the defaults of [controller.triage] and reports an unknown key, a
 // value below 1 or an invalid regex, naming the key as written in lighthouse.toml.
-func triageFrom(t *rawTriage, md toml.MetaData) (*Triage, error) {
+func triageFrom(t *rawTriage, md toml.MetaData, path string) (*Triage, error) {
 	out := &Triage{
 		MilestonesOnly: t.MilestonesOnly == nil || *t.MilestonesOnly,
 		WaitForNight:   t.WaitForNight == nil || *t.WaitForNight,
 		MaxForwarded:   5,
 		MaxJudgments:   15,
 	}
-	var errs []error
-	for _, k := range md.Undecoded() {
-		if key := k.String(); strings.HasPrefix(key, "controller.triage") {
-			errs = append(errs, fmt.Errorf("unknown key %s", key))
-		}
-	}
+	errs := unknownKeyErrs(md, path, func(key string) bool { return strings.HasPrefix(key, "controller.triage") })
 	for _, n := range []struct {
 		key string
 		in  *int
@@ -544,4 +546,22 @@ func reportFrom(prim toml.Primitive, md toml.MetaData) (Report, error) {
 
 func hasErrAbout(errs []error, key string) bool {
 	return slices.ContainsFunc(errs, func(e error) bool { return strings.Contains(e.Error(), key) })
+}
+
+// unknownKeyErrs is the error for each undecoded key of md that match accepts. Identical
+// errors count once: a repo that is newer than the binary gets the one version message.
+func unknownKeyErrs(md toml.MetaData, path string, match func(key string) bool) []error {
+	var errs []error
+	seen := map[string]bool{}
+	for _, k := range md.Undecoded() {
+		if !match(k.String()) {
+			continue
+		}
+		err := config.UnknownKeyError(path, k.String())
+		if !seen[err.Error()] {
+			seen[err.Error()] = true
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }

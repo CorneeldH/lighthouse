@@ -24,11 +24,11 @@ export function FilterBar({ options, value, onChange }: FilterBarProps): JSX.Ele
       {FIELDS.map((f) => {
         const id = `telemetry-filter-${f.key}`
         return (
-          <div key={f.key} className="flex flex-col text-sm">
-            <label htmlFor={id}>{f.label}</label>
+          <label key={f.key} htmlFor={id} className="flex flex-col text-sm">
+            {f.label}
             <select
               id={id}
-              className="rounded-md border bg-background px-2 py-1"
+              className="min-h-6 rounded-md border bg-background px-2 py-1 pointer-coarse:min-h-11"
               value={value[f.key] ?? ''}
               onChange={(e) => {
                 const next = { ...value }
@@ -44,7 +44,7 @@ export function FilterBar({ options, value, onChange }: FilterBarProps): JSX.Ele
                 </option>
               ))}
             </select>
-          </div>
+          </label>
         )
       })}
     </div>

@@ -166,7 +166,7 @@ func TestAnswerPromptTooLargeAnswerPointsToComment(t *testing.T) {
 func TestQuestionNeedRoundTrip(t *testing.T) {
 	meta := QuestionMeta{
 		Issue: 7, Title: "T", IssueURL: "https://x/7", Session: "3f2b8c1e-5d4a-4e7b-9c10-0a1b2c3d4e5f",
-		Worktree: "/w", Need: NeedHands, Reason: "reason_permission", Restart: "handoff:42",
+		Worktree: "/w", Need: NeedDo, Reason: "reason_permission", Restart: "handoff:42",
 	}
 	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
 		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
@@ -175,11 +175,11 @@ func TestQuestionNeedRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatal("not a question")
 	}
-	if got.Need != "hands" || got.Reason != "reason_permission" || got.Restart != "handoff:42" {
+	if got.Need != "do" || got.Reason != "reason_permission" || got.Restart != "handoff:42" {
 		t.Errorf("need/reason/restart = %q/%q/%q", got.Need, got.Reason, got.Restart)
 	}
-	if NeedOf(got) != NeedHands {
-		t.Errorf("NeedOf = %q, want hands", NeedOf(got))
+	if NeedOf(got) != NeedDo {
+		t.Errorf("NeedOf = %q, want do", NeedOf(got))
 	}
 }
 
@@ -193,16 +193,16 @@ func TestQuestionWithoutNeedIsMind(t *testing.T) {
 		t.Errorf("unset fields rendered:\n%s", body)
 	}
 	got, _ := ParseQuestion(body)
-	if NeedOf(got) != NeedMind {
-		t.Errorf("NeedOf = %q, want mind", NeedOf(got))
+	if NeedOf(got) != NeedDecide {
+		t.Errorf("NeedOf = %q, want decide", NeedOf(got))
 	}
-	meta.Need = NeedMind
+	meta.Need = NeedDecide
 	if RenderQuestion(meta, fields, "en") != body {
-		t.Error("an explicit mind must render like none")
+		t.Error("an explicit decide must render like none")
 	}
 	for _, v := range []string{"", "foo"} {
-		if NeedOf(QuestionFields{Need: v}) != NeedMind {
-			t.Errorf("NeedOf(%q) is not mind", v)
+		if NeedOf(QuestionFields{Need: v}) != NeedDecide {
+			t.Errorf("NeedOf(%q) is not decide", v)
 		}
 	}
 }
@@ -210,7 +210,7 @@ func TestQuestionWithoutNeedIsMind(t *testing.T) {
 // A question without a session (a hands question that restarts by key) has no session footer:
 // the header, not a footer, makes it the controller's, and decide tells it from a run's question.
 func TestQuestionWithoutSessionHasNoFooter(t *testing.T) {
-	meta := QuestionMeta{Issue: 7, Title: "T", IssueURL: "https://x/7", Need: NeedHands, Reason: "reason_pusher_off", Restart: "push:63"}
+	meta := QuestionMeta{Issue: 7, Title: "T", IssueURL: "https://x/7", Need: NeedDo, Reason: "reason_pusher_off", Restart: "push:63"}
 	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
 		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
 	}}
@@ -221,5 +221,44 @@ func TestQuestionWithoutSessionHasNoFooter(t *testing.T) {
 	h, ok := ParseHeader(body)
 	if !ok || h.Session != "" || h.Fields["restart"] != "push:63" {
 		t.Errorf("header = %+v ok %v, want no session and restart push:63", h, ok)
+	}
+}
+
+// An old Question on the forge keeps its meaning: need: mind reads as decide, need: hands as do.
+// A parser that passes the old value through, or maps it the wrong way, turns a case red.
+func TestParseQuestionLegacyNeed(t *testing.T) {
+	for _, c := range []struct{ need, want string }{
+		{"mind", NeedDecide}, {"hands", NeedDo}, {"decide", NeedDecide}, {"do", NeedDo}, {"", NeedDecide}, {"foo", NeedDecide},
+	} {
+		body := "🤖 Question · #7 T ([link](https://x/7)) · phase p\nneed: " + c.need + "\n\n**Where:** w\n\n**What:** x\n\n" +
+			"**Question 1:** Q\n- a) A (recommended)\n- b) B"
+		got, ok := ParseQuestion(body)
+		if !ok {
+			t.Fatalf("need %q: not a question", c.need)
+		}
+		if NeedOf(got) != c.want {
+			t.Errorf("need %q: NeedOf = %q, want %q", c.need, NeedOf(got), c.want)
+		}
+		if got.Need == "mind" || got.Need == "hands" {
+			t.Errorf("need %q: parsed Need = %q, an old value passed through", c.need, got.Need)
+		}
+	}
+}
+
+// Render writes only the new value: do as need: do, decide and an empty need nothing.
+func TestRenderQuestionNeed(t *testing.T) {
+	meta := QuestionMeta{Issue: 7, Title: "T", IssueURL: "https://x/7", Session: "3f2b8c1e-5d4a-4e7b-9c10-0a1b2c3d4e5f", Worktree: "/w"}
+	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
+		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
+	}}
+	meta.Need = NeedDo
+	if body := RenderQuestion(meta, fields, "en"); !strings.Contains(body, "\nneed: do\n") {
+		t.Errorf("do: no need: do line\n%s", body)
+	}
+	for _, need := range []string{NeedDecide, ""} {
+		meta.Need = need
+		if body := RenderQuestion(meta, fields, "en"); strings.Contains(body, "need:") {
+			t.Errorf("need %q rendered a need line\n%s", need, body)
+		}
 	}
 }

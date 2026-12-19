@@ -1,5 +1,6 @@
 import type { FakeIssue } from './fake-github.ts'
-import { expect, test } from './fixtures.ts'
+import { expect, PLANNED, test } from './fixtures.ts'
+import { ERROR_TEXT_FAILURE, expectPresent, expectRegions, TAB_HASH, type TabName } from './regions.ts'
 
 // Real protocol headers, so the test also exercises the classification in the server.
 const QUESTION_AB = '🤖 Vraag · fase plan\n\nKies A of B?'
@@ -141,52 +142,33 @@ test('old data stays when the forge fails on refresh', async ({ page, github, li
   await expect(questions.getByText('Kies A of B?')).toBeVisible()
 })
 
-test('the colour scheme of the system picks light or dark', async ({ page, github, lighthouse }) => {
-  github.set({ issues: [] })
-  const url = await lighthouse.start({ token: true, cache: 'fresh' })
-  const body = page.locator('body')
-  const heading = page.getByRole('heading', { level: 2, name: 'Controller' })
-
-  await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto(url)
-  await expect(body).toHaveCSS('background-color', 'oklch(1 0 0)')
-  await expect(heading).toHaveCSS('color', 'rgb(20, 33, 61)')
-
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(body).toHaveCSS('background-color', 'rgb(15, 20, 32)')
-  // The dark navy (#26335a) on the dark page is unreadable; the heading takes the foreground.
-  await expect(heading).toHaveCSS('color', 'rgb(232, 234, 240)')
-})
-
+// The colours of each theme are measured by design.e2e.ts and the token tests; here only the choice.
 test('the theme toggle forces dark or light and keeps the choice', async ({ page, github, lighthouse }) => {
   github.set({ issues: [] })
   const url = await lighthouse.start({ token: true, cache: 'fresh' })
-  const body = page.locator('body')
-  const heading = page.getByRole('heading', { level: 2, name: 'Controller' })
+  const html = page.locator('html')
   const theme = page.getByRole('group', { name: 'Theme' })
 
-  // Dark forced on a light system: tokens and the dark: variant both follow.
+  // Dark forced on a light system.
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto(url)
   await theme.getByRole('button', { name: 'Dark' }).click()
-  await expect(body).toHaveCSS('background-color', 'rgb(15, 20, 32)')
-  await expect(heading).toHaveCSS('color', 'rgb(232, 234, 240)')
+  await expect(html).toHaveAttribute('data-theme', 'dark')
   await page.reload()
   await expect(theme.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(body).toHaveCSS('background-color', 'rgb(15, 20, 32)')
+  await expect(html).toHaveAttribute('data-theme', 'dark')
 
   // Light forced on a dark system.
   await page.emulateMedia({ colorScheme: 'dark' })
   await theme.getByRole('button', { name: 'Light' }).click()
-  await expect(body).toHaveCSS('background-color', 'oklch(1 0 0)')
-  await expect(heading).toHaveCSS('color', 'rgb(20, 33, 61)')
+  await expect(html).toHaveAttribute('data-theme', 'light')
   await page.reload()
   await expect(theme.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(body).toHaveCSS('background-color', 'oklch(1 0 0)')
+  await expect(html).toHaveAttribute('data-theme', 'light')
 
-  // Back to System: the dark system wins again.
+  // Back to System: no forced theme.
   await theme.getByRole('button', { name: 'System' }).click()
-  await expect(body).toHaveCSS('background-color', 'rgb(15, 20, 32)')
+  await expect(html).not.toHaveAttribute('data-theme', /.+/)
 })
 
 // The trajectory internal/telemetry/report/e2efixture writes: one review, one finding, one recovery.
@@ -245,4 +227,71 @@ test('telemetry: a trajectory row opens its detail and back', async ({ page, git
   await page.getByRole('button', { name: 'Back to overview' }).click()
   await expect(page).toHaveURL(/#telemetry$/)
   await expect(page.getByRole('region', { name: 'plan_review', exact: true })).toContainText(CORRELATION)
+})
+
+// Every tab, with the forge and the database seeded, shows its regions and no error message.
+
+for (const tab of Object.keys(TAB_HASH) as TabName[]) {
+  test(`every tab shows its content: ${tab}`, async ({ page, github, lighthouse }) => {
+    github.set(PLANNED)
+    const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+    await page.goto(`${url}/${TAB_HASH[tab]}`)
+    await expectRegions(page, tab, 10_000)
+  })
+}
+
+// Every issue state of Priorities, scoped to the status card of each seeded issue (the legend always lists every state).
+test('priorities: shows every issue state', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(`${url}/#priorities`)
+  await page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: /^Status/ }).click()
+  const expected: Array<[number, string]> = [
+    [21, 'ready'],
+    [24, 'ready'],
+    [25, 'needs_session'],
+    [26, 'needs_action'],
+    [27, 'needs_session'],
+    [28, 'ready'],
+    [29, 'ready'],
+    [31, 'active'],
+    [23, 'done'],
+  ]
+  for (const [nr, state] of expected) {
+    const card = page.locator(`[data-testid="status-card"][data-number="${nr}"] [data-state]`)
+    await expect(card, `issue ${nr}`).toHaveAttribute('data-state', state)
+  }
+})
+
+// Every run state of the Controller, scoped to the seeded rows (the labels are also in other regions' vocabulary).
+test('controller: shows a run in every state', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(`${url}/#controller`)
+  const running = page.getByRole('region', { name: 'Running runs' })
+  const row = (nr: number) => running.getByRole('listitem').filter({ hasText: `test/repo#${nr}` })
+  await expect(row(31)).toContainText('working')
+  await expect(row(32)).toContainText('waiting')
+  await expect(row(33)).toContainText('done · next tick decides')
+  await expect(row(34)).toContainText('not measured')
+
+  const parked = page.getByRole('region', { name: 'Parked runs' })
+  await expect(parked.getByRole('listitem').filter({ hasText: 'test/repo#35' })).toContainText('Parked run')
+
+  await expect(row(37).getByRole('img', { name: 'task 2 of 5 · build' })).toBeVisible()
+  await expect(row(38).getByRole('img', { name: 'task 3 of 5 · review' })).toBeVisible()
+  await expect(row(39).getByRole('img', { name: 'final review' })).toBeVisible()
+
+  const scheduled = running.getByRole('listitem').filter({ hasText: 'scheduled architecture-scan' })
+  await expect(scheduled.getByText('test/repo · scheduled architecture-scan')).toBeVisible()
+})
+
+test('every tab shows its content: an error message fails the gate', async ({ page, github, lighthouse }) => {
+  github.set({ status: 500 })
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(url)
+  // Every region is there, so only the error text can fail the check.
+  await expectPresent(page, 'controller', 10_000)
+  await expect(page.getByRole('region', { name: 'Open questions' }).getByRole('alert')).toBeVisible()
+  await expect(expectRegions(page, 'controller', 1_000)).rejects.toThrow(ERROR_TEXT_FAILURE)
 })

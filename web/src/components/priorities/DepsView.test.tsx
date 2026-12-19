@@ -62,7 +62,7 @@ describe('DepsView', () => {
     view([repo(A, [iss(1, [], { status: 'Controller' }), iss(2, [[A, 1]])])], [A])
     expect(node(`${A}#1`).getAttribute('data-state')).toBe('active')
     expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('active')
-    expect(within(node(`${A}#1`)).getByTestId('card-strip').className).not.toContain('lh-stripe')
+    expect(within(node(`${A}#1`)).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
     expect(within(node(`${A}#1`)).queryByText('picked up')).toBeNull()
   })
 
@@ -70,7 +70,7 @@ describe('DepsView', () => {
     view([repo(A, [iss(1, [], { status: 'In progress' }), iss(2, [[A, 1]])])], [A])
     expect(node(`${A}#1`).getAttribute('data-state')).toBe('active')
     expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('active')
-    expect(within(node(`${A}#1`)).getByTestId('card-strip').className).not.toContain('lh-stripe')
+    expect(within(node(`${A}#1`)).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
   })
 
   it('draws every state as a 14px status block before the number, with a solid strip', () => {
@@ -79,35 +79,35 @@ describe('DepsView', () => {
         repo(A, [
           iss(1),
           iss(2, [[A, 1]]),
-          iss(3, [], { labels: ['needs_mind'] }),
-          iss(4, [], { labels: ['needs_hands'] }),
+          iss(3, [], { labels: ['needs_session'] }),
+          iss(4, [], { labels: ['needs_action'] }),
           iss(5, [], { status: 'In progress' }),
           iss(6, [[A, 3], [A, 4], [A, 5]]),
         ]),
       ],
       [A],
     )
-    const want: Record<number, string> = { 1: 'ready', 2: 'ready', 3: 'needs_mind', 4: 'needs_hands', 5: 'active' }
+    const want: Record<number, string> = { 1: 'ready', 2: 'ready', 3: 'needs_session', 4: 'needs_action', 5: 'active' }
     for (const [k, st] of Object.entries(want)) {
       const card = node(`${A}#${k}`)
       expect(card.getAttribute('data-state')).toBe(st)
       const b = within(card).getByTestId('card-status')
       expect(b.getAttribute('data-state')).toBe(st)
       expect(b.className).toContain('size-3.5')
-      expect(within(card).getByTestId('card-strip').className).not.toContain('lh-stripe')
+      expect(within(card).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
       expect(card.style.outline).toBe('')
       expect(card.hasAttribute('data-needs-human')).toBe(false)
       expect(within(card).queryByTestId('card-cross')).toBeNull()
     }
   })
 
-  it('underlines the number for needs mind and needs hands only, without a hash', () => {
+  it('underlines the number for needs session and needs action only, without a hash', () => {
     view(
       [
         repo(A, [
           iss(1),
-          iss(3, [], { labels: ['needs_mind'] }),
-          iss(4, [], { labels: ['needs_hands'] }),
+          iss(3, [], { labels: ['needs_session'] }),
+          iss(4, [], { labels: ['needs_action'] }),
           iss(5, [], { status: 'In progress', open_question: true }),
           iss(6, [[A, 3], [A, 4], [A, 5], [A, 1]]),
         ]),
@@ -119,7 +119,7 @@ describe('DepsView', () => {
       expect(n.getAttribute('data-underlined')).toBe('true')
       expect(n.className).toContain('underline')
     }
-    expect(node(`${A}#5`).getAttribute('data-state')).toBe('needs_mind')
+    expect(node(`${A}#5`).getAttribute('data-state')).toBe('needs_action')
     for (const k of [1, 6]) {
       const n = within(node(`${A}#${k}`)).getByText(String(k))
       expect(n.getAttribute('data-underlined')).toBeNull()
@@ -218,7 +218,7 @@ describe('DepsView', () => {
     view([repo(A, [iss(2, [['a/y', 9]]), iss(3, [[A, 2]])]), other], [A])
     const blocker = node('a/y#9')
     expect(blocker.getAttribute('data-external')).toBe('true')
-    expect(blocker.className).toContain('border-lh-grey')
+    expect(blocker.className).toContain('border-outline')
     expect(blocker.className).not.toContain('border-dashed')
     // the dependent waits 1 step in the full computation, so the heading exists and "can start" holds #9 only
     expect(screen.getByText('Waits on 1 step')).toBeTruthy()
@@ -228,9 +228,9 @@ describe('DepsView', () => {
   })
 
   it('gives an external card a solid grey border and never a needs-human outline', () => {
-    view([repo(A, [iss(2, [['a/y', 9]])]), repo('a/y', [iss(9, [], { labels: ['needs_hands'] })])], [A])
+    view([repo(A, [iss(2, [['a/y', 9]])]), repo('a/y', [iss(9, [], { labels: ['needs_action'] })])], [A])
     const ext = node('a/y#9')
-    expect(ext.className).toContain('border-lh-grey')
+    expect(ext.className).toContain('border-outline')
     expect(ext.className).not.toContain('border-dashed')
     expect(ext.getAttribute('data-external')).toBe('true')
     expect(within(ext).queryByTestId('card-status')).toBeNull()
@@ -274,6 +274,41 @@ describe('DepsView', () => {
     expect(node(`${A}#3`).getAttribute('data-dimmed')).toBe('true')
     fireEvent.pointerDown(a, { pointerType: 'touch' })
     expect(fireEvent.click(a)).toBe(true)
+  })
+
+  // Fails when: the document listener stops unpinning on a background click or Escape, or a node
+  // click reaches it (no stopPropagation) and drops the pin it just set.
+  describe('the touch pin', () => {
+    const pin = () => {
+      const a = node(`${A}#2`)
+      fireEvent.pointerDown(a, { pointerType: 'touch' })
+      fireEvent.click(a)
+      return a
+    }
+    const pinned = () => node(`${A}#3`).getAttribute('data-dimmed') === 'true'
+
+    it('drops on a click on the graph background', () => {
+      view(CHAIN, [A])
+      pin()
+      expect(pinned()).toBe(true)
+      fireEvent.click(screen.getByTestId('graph-scroll'))
+      expect(pinned()).toBe(false)
+    })
+
+    it('drops on Escape', () => {
+      view(CHAIN, [A])
+      pin()
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(pinned()).toBe(false)
+    })
+
+    it('stays on a node click', () => {
+      view(CHAIN, [A])
+      const a = pin()
+      fireEvent.pointerDown(a, { pointerType: 'touch' })
+      fireEvent.click(a)
+      expect(pinned()).toBe(true)
+    })
   })
 
   it('lists the blocked_external issues without a relation under the graph, with their count', () => {
@@ -340,8 +375,8 @@ describe('DepsView', () => {
     expect(within(card).getByTestId('card-status').getAttribute('data-state')).toBe('ready')
   })
 
-  it('draws the cross in the status block of a blocked card, also for needs_mind', () => {
-    view([repo(A, [iss(1, [], BLOCKED_EXT), iss(2, [], { labels: ['needs_mind', 'blocked_external'] }), iss(3), iss(4, [[A, 3]])])], [A])
+  it('draws the cross in the status block of a blocked card, also for needs_session', () => {
+    view([repo(A, [iss(1, [], BLOCKED_EXT), iss(2, [], { labels: ['needs_session', 'blocked_external'] }), iss(3), iss(4, [[A, 3]])])], [A])
     const cross = (el: HTMLElement) => within(el).getByTestId('card-status').querySelector('svg')
     expect(cross(ext(`${A}#1`))).not.toBeNull()
     expect(cross(ext(`${A}#2`))).not.toBeNull()

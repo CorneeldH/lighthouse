@@ -30,6 +30,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
 // syncBuf is a buffer the serve goroutine writes while the test reads (-race).
@@ -107,7 +108,7 @@ func startServeRepos(t *testing.T, repos []overview.RepoSource) (addr string, st
 	errOut := &syncBuf{}
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, "127.0.0.1:0", filepath.Join(t.TempDir(), "l.db"), repos, nil, server.RunsMeta{}, brakeSettings{}, nil, server.RefreshInterval, server.PrioritiesInterval, errOut)
+		done <- serve(ctx, "127.0.0.1:0", filepath.Join(t.TempDir(), "l.db"), repos, nil, server.RunsMeta{}, brakeSettings{}, nil, nil, server.RefreshInterval, server.PrioritiesInterval, errOut)
 	}()
 
 	addr = waitListening(t, errOut, done)
@@ -1158,23 +1159,23 @@ func TestServePrioritiesLabelKeyFromRepoConfig(t *testing.T) {
 	fake := forgetest.New(t)
 	fake.Issues = map[int]map[string]any{
 		1: {"number": 1, "title": "one", "html_url": "https://h/1", "state": "open", "labels": []any{map[string]any{"name": "shape-me"}}},
-		2: {"number": 2, "title": "two", "html_url": "https://h/2", "state": "open", "labels": []any{map[string]any{"name": "needs-mind"}}},
+		2: {"number": 2, "title": "two", "html_url": "https://h/2", "state": "open", "labels": []any{map[string]any{"name": "needs-session"}}},
 	}
-	repo := repoDir(t, "[forge]\nrepo = \"o/r\"\n\n[labels]\nneeds_mind = \"shape-me\"\n")
+	repo := repoDir(t, "[forge]\nrepo = \"o/r\"\n\n[labels]\nneeds_session = \"shape-me\"\n")
 	got := servePriorities(t, hostToml(t, repo), fake)
-	if !reflect.DeepEqual(got[1], []string{"needs_mind"}) || len(got[2]) != 0 {
-		t.Errorf("label keys = %v, want #1 needs_mind through the configured name and #2 none", got)
+	if !reflect.DeepEqual(got[1], []string{"needs_session"}) || len(got[2]) != 0 {
+		t.Errorf("label keys = %v, want #1 needs_session through the configured name and #2 none", got)
 	}
 }
 
 func TestServePrioritiesLabelKeyFromRepoFlagUsesDefaults(t *testing.T) {
 	fake := forgetest.New(t)
 	fake.Issues = map[int]map[string]any{
-		1: {"number": 1, "title": "one", "html_url": "https://h/1", "state": "open", "labels": []any{map[string]any{"name": "needs-mind"}}},
+		1: {"number": 1, "title": "one", "html_url": "https://h/1", "state": "open", "labels": []any{map[string]any{"name": "needs-session"}}},
 	}
 	got := servePriorities(t, filepath.Join(t.TempDir(), "host.toml"), fake)
-	if !reflect.DeepEqual(got[1], []string{"needs_mind"}) {
-		t.Errorf("label keys = %v, want #1 needs_mind through the default name", got)
+	if !reflect.DeepEqual(got[1], []string{"needs_session"}) {
+		t.Errorf("label keys = %v, want #1 needs_session through the default name", got)
 	}
 }
 
@@ -1327,5 +1328,33 @@ func TestMarkScheduledSeenRefuses(t *testing.T) {
 	}
 	if got := seenRows(t, db); len(got) != 0 {
 		t.Errorf("scheduled_seen = %v, want none", got)
+	}
+}
+
+// A served repo with an old [labels] key is skipped with one line naming its path and labels
+// migrate, and gets no forge source; its slug is unknown, so it is not among the served slugs.
+func TestServeStartSkipsRepoWithOldLabelKeyLoudly(t *testing.T) {
+	old := repoDir(t, oldKeyRepo)
+	var errOut bytes.Buffer
+	got, served, err := forgeRepos(hostToml(t, old), "", "", nil, &errOut)
+	if err != nil {
+		t.Fatalf("forgeRepos: %v", err)
+	}
+	if len(got) != 0 || len(served) != 0 {
+		t.Errorf("sources = %q, slugs = %q, want none", slugs(got), served)
+	}
+	oldKeySkipLine(t, errOut.String(), old)
+}
+
+func TestUILogLine(t *testing.T) {
+	got := uiLogLine(web.Info{Commit: "0123456789abcdef", Status: web.StatusStale})
+	want := "lighthouse: waarschuwing: de ingebouwde UI hoort niet bij web/ van deze build (UI-commit 0123456); bouw opnieuw, zie docs/install.md"
+	if got != want {
+		t.Errorf("stale = %q, want %q", got, want)
+	}
+	for _, s := range []web.Status{web.StatusOK, web.StatusUnknown, web.StatusRelease} {
+		if got := uiLogLine(web.Info{Commit: "0123456789abcdef", Status: s}); got != "" {
+			t.Errorf("%s = %q, want empty", s, got)
+		}
 	}
 }

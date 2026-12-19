@@ -29,11 +29,11 @@
    "str"
   ],
   [
-   "paths.architecture",
+   "paths.glossary",
    "str"
   ],
   [
-   "paths.history",
+   "paths.architecture",
    "str"
   ],
   [
@@ -57,11 +57,11 @@
    "str"
   ],
   [
-   "labels.needs_mind",
+   "labels.needs_session",
    "str"
   ],
   [
-   "labels.needs_hands",
+   "labels.needs_action",
    "str"
   ],
   [
@@ -225,6 +225,10 @@
    "str"
   ],
   [
+   "review.security_paths",
+   "list[str]"
+  ],
+  [
    "report.enabled",
    "bool"
   ],
@@ -270,8 +274,8 @@
   ],
   "labels.blocked_issue": "blocked-issue",
   "labels.blocked_external": "blocked-external",
-  "labels.needs_mind": "needs-mind",
-  "labels.needs_hands": "needs-hands",
+  "labels.needs_session": "needs-session",
+  "labels.needs_action": "needs-action",
   "test_gate.on": "commit",
   "test_gate.deadline_seconds": 270,
   "test_gate.slots": 2,
@@ -303,6 +307,14 @@
   "usage_guard.resume": false,
   "usage_guard.controller": false,
   "review.roborev": "off",
+  "review.security_paths": [
+   ".claude/hooks/**",
+   ".github/workflows/**",
+   "**/*auth*",
+   "**/*token*",
+   "**/*secret*",
+   "**/*credential*"
+  ],
   "report.enabled": false,
   "report.sink": "stdout",
   "agent_audit.ignore": [],

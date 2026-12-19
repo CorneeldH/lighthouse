@@ -44,6 +44,9 @@ type Forge struct {
 	IssueErr      map[int]error
 	IssueCalls    int
 	CommCalls     int
+	// ReopenList is served per issue by Reopens; ReopenCalls counts the calls.
+	ReopenList  map[int][]forge.Reopen
+	ReopenCalls int
 }
 
 // Issue serves issue n with IssueLabels, or its IssueErr.
@@ -59,6 +62,12 @@ func (f *Forge) Issue(_ context.Context, n int) (forge.Issue, error) {
 func (f *Forge) Comments(context.Context, int) ([]protocol.Comment, error) {
 	f.CommCalls++
 	return f.IssueComments, nil
+}
+
+// Reopens serves ReopenList[n].
+func (f *Forge) Reopens(_ context.Context, n int) ([]forge.Reopen, error) {
+	f.ReopenCalls++
+	return f.ReopenList[n], nil
 }
 
 // MergedPRs records the span and serves Merged.

@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { roleClass } from '@/components/role'
 import type { Issue, Repo } from '@/api/lighthouse'
 import { buildGraph } from '@/lib/priorities/derive'
 import { BacklogView } from './BacklogView'
@@ -65,15 +66,15 @@ describe('BacklogView', () => {
   })
 
   it('shows a status block per row, with the state of the node', () => {
-    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_mind'] })])])
+    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_session'] })])])
     const state = (n: number) =>
       within(rows().find((r) => within(r).queryByText(`title-${n}`))!).getByTestId('backlog-status').getAttribute('data-state')
     expect(state(5)).toBe('ready')
-    expect(state(6)).toBe('needs_mind')
+    expect(state(6)).toBe('needs_session')
   })
 
-  it('underlines the number only for needs_mind and needs_hands', () => {
-    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_mind'] }), iss(7, [], undefined, { labels: ['needs_hands'] })])])
+  it('underlines the number only for needs_session and needs_action', () => {
+    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_session'] }), iss(7, [], undefined, { labels: ['needs_action'] })])])
     const num = (n: number) => screen.getByRole('link', { name: String(n) })
     expect(num(5).getAttribute('data-underlined')).toBeNull()
     expect(num(6).getAttribute('data-underlined')).toBe('true')
@@ -89,11 +90,11 @@ describe('BacklogView', () => {
     expect(within(byNr(44)).getByText('blocks 3')).toBeTruthy()
   })
 
-  it('draws the relation pill blue, not yellow', () => {
+  it('draws the relation pill neutral, not as a meaning colour', () => {
     view([repo(A, [iss(1), iss(2, [[A, 1]])])])
     const pill = screen.getByText('waits on 1')
-    expect(pill.getAttribute('style')).toContain('--lh-blue')
-    expect(pill.getAttribute('style')).not.toContain('--lh-yellow')
+    expect(pill.className).toContain(roleClass('neutral'))
+    expect(pill.getAttribute('style')).toBeNull()
   })
 
   it('lists issues with a relation first, then number descending', () => {

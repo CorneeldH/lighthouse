@@ -19,18 +19,19 @@ interface BlockProps {
   className?: string
 }
 
-const STRIPES = { className: 'lh-stripe', style: (c: string): CSSProperties => ({ ['--ms-color' as string]: c }) }
+// The dashed line of needs_session is an outline, so a solid borderColor (outside blockers) cannot
+// replace it. It is a class, not an inline style, so the focus ring replaces it on focus (UI-26).
+const DASHED_OUTLINE =
+  'outline-[1.5px] outline-dashed outline-foreground outline-offset-[-1.5px] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-focus-ring focus-visible:outline-offset-2'
+
+const STRIPES = { className: 'stripe', style: (c: string): CSSProperties => ({ ['--ms-color' as string]: c }) }
 
 const SHAPE: Record<BlockState, { className: string; style: (color: string) => CSSProperties }> = {
   done: { className: '', style: (c) => ({ background: c }) },
   active: STRIPES,
-  ready: { className: 'bg-[var(--lh-seg-todo)]', style: () => ({}) },
-  // The dashed line is an outline, so a solid borderColor (outside blockers) cannot replace it.
-  needs_mind: {
-    className: 'bg-[var(--background)]',
-    style: () => ({ outline: '1.5px dashed var(--foreground)', outlineOffset: '-1.5px' }),
-  },
-  needs_hands: {
+  ready: { className: 'bg-surface-container-high', style: () => ({}) },
+  needs_session: { className: `bg-surface ${DASHED_OUTLINE}`, style: () => ({}) },
+  needs_action: {
     className: STRIPES.className,
     style: (c) => ({ ...STRIPES.style(c), boxShadow: 'inset 0 0 0 2px var(--foreground)' }),
   },
@@ -44,7 +45,7 @@ function Cross(): JSX.Element {
       viewBox="0 0 10 10"
       preserveAspectRatio="none"
       className="pointer-events-none absolute inset-0 size-full"
-      style={{ stroke: 'var(--lh-cross)' }}
+      style={{ stroke: 'var(--on-surface-variant)' }}
     >
       <line x1="0" y1="0" x2="10" y2="10" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
       <line x1="10" y1="0" x2="0" y2="10" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
@@ -69,13 +70,13 @@ export function Block({
     ...shape.style(color),
     ...(borderColor ? { border: `1.5px solid ${borderColor}` } : {}),
   }
-  const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-[9.5px] font-bold ${shape.className} ${className}`
-  const underlined = state === 'needs_mind' || state === 'needs_hands'
+  const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}`
+  const underlined = state === 'needs_session' || state === 'needs_action'
   const chip =
     label === undefined ? null : (
       <span
         data-underlined={underlined ? 'true' : undefined}
-        className={`relative rounded-sm bg-[var(--lh-chip-bg)] px-0.5 text-[var(--lh-chip-fg)]${
+        className={`relative rounded-sm bg-surface-raised px-0.5 text-on-surface${
           underlined ? ' underline underline-offset-2 decoration-2' : ''
         }`}
       >

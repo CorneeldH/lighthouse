@@ -17,12 +17,13 @@ const idleTickLimit = 3
 // idle is the safety net of next: an issue in Controller for which no other rule gave an action
 // and that waits for nothing the tick knows of. It waits for something when it has an open run,
 // a needs_* label or an active blocker, a pause (pausedRun), an open PR, a Question without an answer (the pusher's too), or when the last protocol
-// comment is the tick's own Returned or Onderzocht: that issue was given back already, and giving it back
-// again would loop. Otherwise it is a KindIdle mark, the tick counts it in RepoInput.IdleTicks,
+// comment is the tick's own Returned or Onderzocht or a Handled: that issue was given back already, and giving it back
+// again would loop. A dependabot-repair issue with a marker dependabotStart reads waits too: the
+// job's Run closes it once its PR is merged, closed or green again. Otherwise it is a KindIdle mark, the tick counts it in RepoInput.IdleTicks,
 // and the evaluation that reaches idleTickLimit gives it back naming the last protocol comment.
 func (c issueCtx) idle() (planned, bool) {
 	if hasOpenRun(c.repo.History, c.it.Issue) || c.needsHuman() || c.active() || c.pausedRun() ||
-		c.waitsForPR() || c.ownReturned() || c.ownInvestigated() || c.openQuestion() {
+		c.waitsForPR() || c.settledByLast() || c.openQuestion() || c.waitsForRepairJob() {
 		return planned{}, false
 	}
 	if c.repo.IdleTicks[c.it.Issue]+1 >= idleTickLimit {
@@ -57,6 +58,20 @@ func (c issueCtx) pausedRun() bool {
 // does not apply, and nothing else waits on it.
 func (c issueCtx) waitsForPR() bool {
 	return slices.ContainsFunc(c.it.PRs, func(pr forge.PR) bool { return pr.State == "OPEN" })
+}
+
+// settledByLast reports whether the last protocol comment says the issue was given back already: an
+// own Returned or Onderzocht, or a Handled, which a human posted (handle-return) to settle a
+// Returned without a label. Waiting on it keeps the idle count from giving the issue back again.
+func (c issueCtx) settledByLast() bool {
+	return c.ownReturned() || c.ownInvestigated() || c.lastHandled()
+}
+
+// lastHandled reports whether the last protocol comment is a Handled. gather drops comments of
+// untrusted authors (trustedComments), so a Handled in the snapshot is trusted.
+func (c issueCtx) lastHandled() bool {
+	p := lastProtocol(c.hs)
+	return p != nil && p.Header.Kind == protocol.KindHandled
 }
 
 // ownReturned reports whether the last protocol comment is a Returned of the token login.

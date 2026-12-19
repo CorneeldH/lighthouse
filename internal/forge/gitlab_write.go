@@ -460,6 +460,17 @@ func (g *GitLab) DeleteLabel(ctx context.Context, name string) error {
 	return err
 }
 
+// RenameLabel renames the label old to new with PUT /projects/:id/labels/:label_id and new_name
+// (label_id may be the title; GitLab API docs, "Update a project label"). GitLab keeps the label
+// on its issues. A missing label (404) is an error.
+func (g *GitLab) RenameLabel(ctx context.Context, old, new string) error {
+	if err := g.configured(); err != nil {
+		return err
+	}
+	_, err := g.do(ctx, http.MethodPut, g.projectPath("/labels/"+neturl.PathEscape(old)), nil, map[string]any{"new_name": new}, nil)
+	return err
+}
+
 // CommitKnown reports whether GitLab knows the commit sha. A 404 or 422 is false, nil.
 func (g *GitLab) CommitKnown(ctx context.Context, sha string) (bool, error) {
 	if err := g.configured(); err != nil {

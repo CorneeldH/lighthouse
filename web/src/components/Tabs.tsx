@@ -1,17 +1,19 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 
-export type TabId = 'controller' | 'priorities' | 'telemetry'
+export type TabId = 'controller' | 'priorities' | 'telemetry' | 'levels'
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'controller', label: 'Controller' },
   { id: 'priorities', label: 'Priorities' },
   { id: 'telemetry', label: 'Telemetry' },
+  { id: 'levels', label: 'Levels' },
 ]
 
 function fromHash(): TabId {
   const hash = window.location.hash
   if (hash === '#priorities') return 'priorities'
   if (hash === '#telemetry' || hash.startsWith('#telemetry/')) return 'telemetry'
+  if (hash === '#levels') return 'levels'
   return 'controller'
 }
 
@@ -44,7 +46,7 @@ export function useHashTab(): [TabId, (t: TabId) => void] {
 
 export function Tabs({ active, onChange }: { active: TabId; onChange: (t: TabId) => void }): JSX.Element {
   return (
-    <div role="tablist" aria-label="Views" className="flex gap-1 border-b-2 border-lh-navy">
+    <div role="tablist" aria-label="Views" className="flex flex-wrap gap-1">
       {TABS.map((t) => {
         const on = t.id === active
         return (
@@ -53,8 +55,10 @@ export function Tabs({ active, onChange }: { active: TabId; onChange: (t: TabId)
             type="button"
             role="tab"
             aria-selected={on}
-            className={`-mb-0.5 border-b-4 px-4 py-2 text-sm font-medium ${
-              on ? 'border-lh-yellow text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
+            className={`min-h-6 rounded-full px-4 py-2 text-sm font-medium pointer-coarse:min-h-11 ${
+              on
+                ? 'bg-surface-container-high text-on-surface'
+                : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
             }`}
             onClick={() => onChange(t.id)}
           >

@@ -226,3 +226,48 @@ func TestIdleAfterReturnNoLoop(t *testing.T) {
 		t.Errorf("Decide = %q, want []", got)
 	}
 }
+
+// Comments of the handled-return tests: the tick's own Teruggegeven, the Afgehandeld a human
+// settled it with, and the Handoff of a human that idle does not wait for.
+var (
+	ownReturnedComment = Comment{ID: 64, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z", Body: "🤖 Teruggegeven\nreason: x"}
+	handledComment     = Comment{ID: 65, Author: "owner", CreatedAt: "2026-10-31T11:10:00Z", Body: "🤖 Afgehandeld\nteruggave: x"}
+	secondReturned     = Comment{ID: 66, Author: "lh-bot", CreatedAt: "2026-10-31T11:20:00Z", Body: "🤖 Teruggegeven\nreason: y"}
+)
+
+// An Afgehandeld is the last protocol comment: the issue sits in Controller without a needs
+// label, but it was settled by a human, so idle gives it back no second time. The control case
+// proves the evaluation would give it back without that last comment.
+func TestIdleLeavesHandledReturnAlone(t *testing.T) {
+	tests := []struct {
+		name     string
+		comments []Comment
+		want     []string
+	}{
+		{"handled", []Comment{started, ownReturnedComment, handledComment}, []string{}},
+		{"control: no protocol comment", nil, []string{"return:reason_no_rule:geen"}},
+		{"returned again after handled behaves as a plain Teruggegeven", []Comment{started, ownReturnedComment, handledComment, secondReturned}, []string{"finish_return::"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := idleInput(t, idleTickLimit-1)
+			in.Repos[0].Labels = testLabels
+			item7(&in).Comments = tt.comments
+			if got := summary(Decide(in)); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Decide = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A To do issue with needs_session whose Teruggegeven is settled: no start, no new Teruggegeven,
+// no finishReturn or investigate.
+func TestDecideHandledReturnToDoNeedsSession(t *testing.T) {
+	in := idleInput(t, 0)
+	in.Repos[0].Labels = testLabels
+	item7(&in).Labels, item7(&in).Status = []string{"needs_session"}, "To do"
+	item7(&in).Comments = []Comment{started, ownReturnedComment, handledComment}
+	if got := summary(Decide(in)); !reflect.DeepEqual(got, []string{}) {
+		t.Errorf("Decide = %q, want no action", got)
+	}
+}

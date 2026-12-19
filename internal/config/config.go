@@ -84,15 +84,15 @@ var schema = []struct{ key, kind string }{
 	{"paths.tenets", kStr},
 	{"paths.areas", kStr},
 	{"paths.strategy", kStr},
+	{"paths.glossary", kStr},
 	{"paths.architecture", kStr},
-	{"paths.history", kStr},
 	{"paths.labels", kStr},
 	{"paths.search_dirs", kStrs},
 	{"paths.mirror_exceptions", kStr},
 	{"labels.blocked_issue", kStr},
 	{"labels.blocked_external", kStr},
-	{"labels.needs_mind", kStr},
-	{"labels.needs_hands", kStr},
+	{"labels.needs_session", kStr},
+	{"labels.needs_action", kStr},
 	{"labels.location_prefix", kStr},
 	{"labels.area_prefix", kStr},
 	{"test_gate.command", kStr},
@@ -133,6 +133,7 @@ var schema = []struct{ key, kind string }{
 	{"code_language_llm.key_env", kStr},
 	{"code_language_llm.env_file", kStr},
 	{"review.roborev", kStr},
+	{"review.security_paths", kStrs},
 	{"report.enabled", kBool},
 	{"report.sink", kStr},
 	{"report.dir", kStr},
@@ -153,8 +154,8 @@ var defaults = map[string]any{
 	"paths.search_dirs":                      []any{"."},
 	"labels.blocked_issue":                   "blocked-issue",
 	"labels.blocked_external":                "blocked-external",
-	"labels.needs_mind":                      "needs-mind",
-	"labels.needs_hands":                     "needs-hands",
+	"labels.needs_session":                   "needs-session",
+	"labels.needs_action":                    "needs-action",
 	"test_gate.on":                           "commit",
 	"test_gate.deadline_seconds":             int64(270),
 	"test_gate.slots":                        int64(2),
@@ -179,6 +180,7 @@ var defaults = map[string]any{
 	"usage_guard.resume":                     false,
 	"usage_guard.controller":                 false,
 	"review.roborev":                         "off",
+	"review.security_paths":                  []any{".claude/hooks/**", ".github/workflows/**", "**/*auth*", "**/*token*", "**/*secret*", "**/*credential*"},
 	"report.enabled":                         false,
 	"report.sink":                            "stdout",
 	"agent_audit.ignore":                     []any{},
@@ -206,6 +208,10 @@ var baseKeys = []string{
 	"forge.board.project_owner",
 	"project.language",
 }
+
+// derivedKeys are the baseKeys that are computed from the repo key: IsKnownKey accepts them for
+// the CLI, the file does not carry them.
+var derivedKeys = []string{"forge.owner", "forge.name"}
 
 var optionPrefixes = []string{"forge.board.status_options.", "forge.board.priority_options."}
 
@@ -680,12 +686,43 @@ func checkSchema(data map[string]any, path string) error {
 	return nil
 }
 
-// OldLabelKeys are the [labels] keys that were removed; lighthouse labels migrate rewrites them.
-var OldLabelKeys = []string{"needs_shaping", "needs_decision", "needs_testing"}
+// RemovedKey is a lighthouse.toml key that left the schema. Hint is its own cleanup route; an
+// empty Hint means lighthouse init --upgrade removes the key.
+type RemovedKey struct {
+	Table, Key string
+	// Version is the first release that no longer reads the key.
+	Version string
+	Hint    string
+}
 
-// OldLabelKeyError is the error for a removed [labels] key in the lighthouse.toml at path.
-func OldLabelKeyError(path, key string) error {
-	return fmt.Errorf("%s: [labels] %s was removed; run lighthouse labels migrate", path, key)
+// RemovedKeys lists every key that left the schema without a reader staying behind. A key that
+// was only renamed or moved is not in it. Versions are the first tag that contains the removal.
+var RemovedKeys = []RemovedKey{
+	{Table: "labels", Key: "needs_shaping", Version: "v0.29.0-dev.1", Hint: "replace it by [labels] needs_session by hand"},
+	{Table: "labels", Key: "needs_decision", Version: "v0.29.0-dev.1", Hint: "replace it by [labels] needs_session by hand"},
+	{Table: "labels", Key: "needs_testing", Version: "v0.29.0-dev.1", Hint: "replace it by [labels] needs_action by hand"},
+	{Table: "labels", Key: "needs_mind", Version: "v0.29.0-dev.94", Hint: "run lighthouse labels migrate"},
+	{Table: "labels", Key: "needs_hands", Version: "v0.29.0-dev.94", Hint: "run lighthouse labels migrate"},
+	{Table: "paths", Key: "history", Version: "v0.29.0-dev.90"},
+}
+
+// RemovedKeyError is the error for a removed key in the lighthouse.toml at path.
+func RemovedKeyError(path string, k RemovedKey) error {
+	hint := k.Hint
+	if hint == "" {
+		hint = "lighthouse init --upgrade"
+	}
+	return fmt.Errorf("%s: %s.%s: verwijderd in %s: %s", path, k.Table, k.Key, k.Version, hint)
+}
+
+// FindRemoved returns the first key of RemovedKeys that md defines.
+func FindRemoved(md toml.MetaData) (RemovedKey, bool) {
+	for _, k := range RemovedKeys {
+		if md.IsDefined(k.Table, k.Key) {
+			return k, true
+		}
+	}
+	return RemovedKey{}, false
 }
 
 // Load reads and validates one lighthouse.toml.
@@ -694,10 +731,11 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, key := range OldLabelKeys {
-		if md.IsDefined("labels", key) {
-			return nil, OldLabelKeyError(pyPath(path), key)
-		}
+	if k, ok := FindRemoved(md); ok {
+		return nil, RemovedKeyError(pyPath(path), k)
+	}
+	if err := checkUnknown(data, path); err != nil {
+		return nil, err
 	}
 	return build(data, md, path)
 }
@@ -706,6 +744,12 @@ func Load(path string) (*Config, error) {
 func Parse(data []byte, path string) (*Config, error) {
 	raw, md, err := decode(data, path)
 	if err != nil {
+		return nil, err
+	}
+	if k, ok := FindRemoved(md); ok {
+		return nil, RemovedKeyError(pyPath(path), k)
+	}
+	if err := checkUnknown(raw, path); err != nil {
 		return nil, err
 	}
 	return build(raw, md, path)
@@ -1031,6 +1075,9 @@ func Run(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// loadForRun is the loader of Run; the parity harness swaps it for LoadTolerant.
+var loadForRun = Load
+
 // lookupLines resolves key; a host.* key never loads lighthouse.toml.
 func lookupLines(key string) ([]string, error) {
 	var value any
@@ -1043,7 +1090,7 @@ func lookupLines(key string) ([]string, error) {
 			return nil, err
 		}
 		var c *Config
-		if c, err = Load(path); err != nil {
+		if c, err = loadForRun(path); err != nil {
 			return nil, err
 		}
 		value, err = Lookup(c, key)

@@ -52,11 +52,14 @@ LIGHTHOUSE_BIN=/tmp/lh npm run e2e
 
 ## Screenshot
 
-With `lighthouse serve` running, `npm run screenshot` writes `../docs/images/ui-m2.png` from
-`http://127.0.0.1:8127`. Pass another URL and output path as arguments:
+With `lighthouse serve` running, `npm run screenshot` writes `../docs/images/ui-controller-light.png`
+from `http://127.0.0.1:8127`. The arguments are `[url] [out] [tab] [--theme light|dark]`: `tab` is
+`controller` (the default), `priorities` or `telemetry`; `--theme` forces the colour scheme (without
+it the system's applies). Name the output `ui-<tab>-<theme>.png` in `../docs/images/`, and make
+every tab in both themes:
 
 ```bash
-npm run screenshot -- http://127.0.0.1:8137 ../docs/images/ui-m2.png
+npm run screenshot -- http://127.0.0.1:8137 ../docs/images/ui-priorities-dark.png priorities --theme dark
 ```
 
 ## API client

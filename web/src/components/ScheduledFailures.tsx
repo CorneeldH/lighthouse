@@ -1,22 +1,22 @@
 import { CircleExclamationPoint } from 'lucide-react'
 import type { JSX } from 'react'
-import { ApiError } from '@/lib/api'
+import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
 import { useMarkScheduledSeen, useScheduledFailures } from '@/lib/queries'
 import { Panel } from './Panel'
 import { RunSubject } from './RunSubject'
 
 function failuresErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Failed scheduled runs unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Failed scheduled runs unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Server unreachable'
+  return SERVER_DOWN
 }
 
 function markErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Mark seen failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Mark seen failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail} — try again`
   }
-  return 'Mark seen failed: server unreachable'
+  return 'Mark seen failed: server unreachable — try again'
 }
 
 const BUTTON =
@@ -33,7 +33,6 @@ export function ScheduledFailures(): JSX.Element | null {
       id="scheduled-failures"
       title="Failed scheduled runs"
       icon={CircleExclamationPoint}
-      tone="orange"
       count={data?.length}
       error={error}
       errorText={failuresErrorText}

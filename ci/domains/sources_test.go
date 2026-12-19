@@ -70,6 +70,9 @@ func (e exemption) covers(rel string) bool {
 
 // exemptions are replace-only, never a whole-file exemption (except selfFile, handled by the
 // caller). The order is the order of precedence.
+// docsPrefix is the path prefix the exemptions below strip from a Go source.
+const docsPrefix = "docs/"
+
 var exemptions = []exemption{
 	// The size rule of roborev-gate classifies a changed path as code or not; it reads no file.
 	{exact: []string{"internal/roborev/size.go"}, strip: []string{"docs/"}},
@@ -81,11 +84,13 @@ var exemptions = []exemption{
 	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
 	// the real documents are classified as go by goDocs and goDocPrefixes.
-	{exact: []string{"internal/direction/direction_test.go"}, strip: []string{"docs/"}},
+	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go"}, strip: []string{"docs/"}},
 	// The architecture CLI tests use docs/ paths of a fixture repo in t.TempDir().
 	{exact: []string{"internal/cli/architecture_test.go"}, strip: []string{"docs/"}},
 	// TestInstallDocGitLabExampleParses reads docs/install.md; classify keeps that file in go.
 	{exact: []string{"internal/config/config_test.go"}, strip: []string{"docs/install.md"}},
+	// Check 15 reads docs/levels.md and docs/install.md; classify keeps both in go (goDocs).
+	{exact: []string{"internal/checkinstr/lists.go", "internal/checkinstr/lists_test.go"}, strip: []string{"docs/levels.md", "docs/install.md"}},
 	// They read docs/ and ci/literal-* files that classify keeps in go (goDocs, and the literal
 	// lists left out of notGo), as internal/config/config_test.go does.
 	{exact: []string{"e2e/literalgrep_test.go", "e2e/gettingstarted_test.go"}, prefix: "internal/repopins/", strip: []string{"docs/", "ci/literal-"}},
@@ -133,8 +138,16 @@ var exemptions = []exemption{
 	// docs/p.md and docs/plan.md are doc paths inside test strings of RepoRelDoc, run against a temp
 	// repo, never read from this repo.
 	{exact: []string{"internal/review/record_test.go"}, strip: []string{"docs/"}},
+	// docs/<file>.md is the pattern and the message of the test that forbids it in pack/; the test reads pack/, never this repo's docs.
+	{exact: []string{"internal/packcontract/packfiles_test.go"}, strip: []string{docsPrefix}},
+	// docs/ is asserted absent from the version-change issue body: a negative check, never a read.
+	{exact: []string{"internal/cli/tick_versions_test.go"}, strip: []string{docsPrefix}},
 	// docs/... is the spec path printed in the proposal issue as a pointer, never read from this repo.
 	{exact: []string{"internal/cli/tick_versions.go"}, strip: []string{"docs/"}},
+	// docs/install.md is a pointer printed in the stale-UI warning of serve, and asserted in its test, never read from this repo.
+	{exact: []string{"internal/cli/serve.go", "internal/cli/serve_test.go"}, strip: []string{"docs/install.md"}},
+	// docs/install.md is a pointer printed in the "not installed" message, never read from this repo.
+	{exact: []string{"internal/initcmd/workflows.go", "internal/initcmd/initcmd_test.go"}, strip: []string{"docs/install.md"}},
 	// docs/architecture and docs/developer/areas are fixture paths and doc paths inside test strings
 	// of the tests. The production code does read this repo: it lists tracked files with git ls-files
 	// and checks the tests/ and docs/ paths that the architecture docs name. CI runs

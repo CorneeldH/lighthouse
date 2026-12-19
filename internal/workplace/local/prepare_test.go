@@ -164,6 +164,27 @@ func TestPrepareTracksRemoteBranch(t *testing.T) {
 	}
 }
 
+// A Dependabot branch exists only on origin: the clone has never seen it, and Prepare must
+// fetch it and check it out on origin's SHA, tracking origin (fix-pr of a red Dependabot PR).
+func TestPrepareChecksOutRemoteOnlyBranch(t *testing.T) {
+	const branch = "dependabot/go_modules/x-1.2"
+	repo, other := newRepo(t)
+	git(t, other, "checkout", "-b", branch)
+	b := commit(t, other, "dep")
+	git(t, other, "push", "origin", branch)
+	if !gitFails(t, repo, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+branch) {
+		t.Fatal("setup: the clone already knows the branch")
+	}
+	a, _, _ := newAdapter(t, repo)
+	ws := prepare(t, a, branch)
+	if got := git(t, ws.Path, "rev-parse", "--abbrev-ref", "HEAD"); got != branch {
+		t.Errorf("worktree on %s, want %s", got, branch)
+	}
+	if got := git(t, ws.Path, "rev-parse", "HEAD"); got != b {
+		t.Errorf("HEAD = %s, want origin's %s", got, b)
+	}
+}
+
 func TestPrepareKeepsLocalBranchCommits(t *testing.T) {
 	repo, _ := newRepo(t)
 	git(t, repo, "checkout", "-b", "issue-1-x")

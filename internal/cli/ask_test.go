@@ -457,7 +457,7 @@ func TestAskNeedFlag(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		want string
-	}{{[]string{"--need", "hands"}, "hands"}, {nil, "mind"}} {
+	}{{[]string{"--need", "do"}, "do"}, {[]string{"--need", "decide"}, "decide"}, {nil, "decide"}} {
 		srv, env, _ := askFixture(t)
 		code, _, errOut := runAsk(env, askArgs(append(tc.args, oneQuestion...)...)...)
 		if code != 0 {
@@ -467,8 +467,8 @@ func TestAskNeedFlag(t *testing.T) {
 		if protocol.NeedOf(got) != tc.want {
 			t.Errorf("%v: need %q, want %q", tc.args, protocol.NeedOf(got), tc.want)
 		}
-		if has := strings.Contains(bodies(srv, 42)[0], "need: hands"); has != (tc.want == "hands") {
-			t.Errorf("%v: need: hands line present = %v", tc.args, has)
+		if has := strings.Contains(bodies(srv, 42)[0], "need: do"); has != (tc.want == "do") {
+			t.Errorf("%v: need: do line present = %v", tc.args, has)
 		}
 	}
 	srv, env, _ := askFixture(t)
@@ -478,5 +478,20 @@ func TestAskNeedFlag(t *testing.T) {
 	}
 	if len(srv.Posts) != 0 {
 		t.Errorf("%d POSTs, want none", len(srv.Posts))
+	}
+}
+
+// The old values of --need are no alias: each fails with the new value in the error, before any
+// call on the forge, so nothing is posted.
+func TestAskNeedRejectsOld(t *testing.T) {
+	for _, c := range []struct{ old, want string }{{"mind", "decide"}, {"hands", "do"}} {
+		srv, env, _ := askFixture(t)
+		code, _, errOut := runAsk(env, askArgs(append([]string{"--need", c.old}, oneQuestion...)...)...)
+		if code != 1 || !strings.Contains(errOut, "--need "+c.want) || !strings.HasSuffix(strings.TrimSpace(errOut), "nothing posted") {
+			t.Errorf("--need %s: exit %d, stderr %q; want 1, --need %s and nothing posted", c.old, code, errOut, c.want)
+		}
+		if len(srv.Posts) != 0 || srv.Count("/repos/o/r/issues/42") != 0 {
+			t.Errorf("--need %s: %d POSTs, %d issue reads; want none", c.old, len(srv.Posts), srv.Count("/repos/o/r/issues/42"))
+		}
 	}
 }

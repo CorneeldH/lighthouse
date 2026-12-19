@@ -64,8 +64,8 @@ type ReviewRow struct {
 	Findings     []FindingRow `json:"findings"`
 }
 
-// RecoveryItemRow is one repair after a merge: fix, revert or bug_issue, with
-// its reference (a commit SHA or an issue number).
+// RecoveryItemRow is one repair after a merge: fix, revert, bug_issue or reopen,
+// with its reference (a commit SHA or an issue number).
 type RecoveryItemRow struct {
 	Kind string    `json:"kind"`
 	Ref  string    `json:"ref"`

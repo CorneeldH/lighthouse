@@ -1,23 +1,24 @@
 import { CircleExclamationPoint } from 'lucide-react'
 import type { JSX } from 'react'
-import { ApiError, type BrakeFault } from '@/lib/api'
+import { ApiError, RELOAD, SERVER_DOWN, type BrakeFault } from '@/lib/api'
 import { formatDuration } from '@/lib/duration'
 import { useNow } from '@/lib/now'
 import { useBrakeFaults, useMarkBrakeFaultSeen } from '@/lib/queries'
 import { Panel } from './Panel'
+import { roleClass } from './role'
 
 function faultsErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Brake faults unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Brake faults unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Server unreachable'
+  return SERVER_DOWN
 }
 
 function markErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Mark seen failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Mark seen failed: ${err.detail === '' ? `HTTP ${err.status}` : err.detail} — try again`
   }
-  return 'Mark seen failed: server unreachable'
+  return 'Mark seen failed: server unreachable — try again'
 }
 
 const BUTTON =
@@ -42,8 +43,11 @@ function FaultRow({
   const markable = recovered || f.stale
   const name = f.node_name === '' ? f.brake : `${f.brake} on ${f.node_name}`
   return (
-    <li className={`space-y-1 ${recovered ? 'text-muted-foreground' : 'text-destructive font-medium'}`}>
+    <li className={`space-y-1 break-words ${recovered ? 'text-muted-foreground' : 'text-destructive font-medium'}`}>
       <p>
+        {!recovered && (
+          <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium ${roleClass('error')}`}>Brake closed</span>
+        )}
         {recovered
           ? `${f.brake} recovered at ${f.ended_at} after ${span(f.started_at, Date.parse(f.ended_at))}`
           : `${name} closed since ${f.started_at} (${span(f.started_at, now)})`}
@@ -71,7 +75,6 @@ export function BrakeFaults(): JSX.Element | null {
       id="brake-faults"
       title="Brake faults"
       icon={CircleExclamationPoint}
-      tone="orange"
       count={data?.length}
       error={error}
       errorText={faultsErrorText}

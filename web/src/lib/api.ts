@@ -7,6 +7,9 @@ import {
   getBrakeFaults,
   getCleanup,
   getHealth,
+  getLevelLog,
+  getLevelRepos,
+  getLevels,
   getPriorities,
   getQuestions,
   getReturned,
@@ -27,6 +30,11 @@ import {
   type ComponentsReport,
   type CoverageReport,
   type Detail,
+  type HealthOutputBody,
+  type LevelLogOutputBody,
+  type LevelRepo,
+  type LevelReposOutputBody,
+  type LevelsOutputBody,
   type ListRow,
   type TimelineReport,
   type Milestone,
@@ -148,9 +156,12 @@ export async function fetchUsage(signal?: AbortSignal): Promise<Report> {
   return res.data as Report
 }
 
-export async function fetchVersion(signal?: AbortSignal): Promise<string> {
+// An older server answers without the ui_* fields.
+export type Health = Pick<HealthOutputBody, 'version'> & Partial<Pick<HealthOutputBody, 'ui_commit' | 'ui_status'>>
+
+export async function fetchHealth(signal?: AbortSignal): Promise<Health> {
   const res = await call(() => getHealth({ signal }))
-  return (res.data as { version: string }).version
+  return res.data as Health
 }
 
 export interface PriorityRepo {
@@ -183,12 +194,40 @@ export async function saveMilestoneRanks(repo: string, changes: RankChange[]): P
   await call(() => postMilestoneRanks({ repo, changes }))
 }
 
+export async function fetchLevelRepos(signal?: AbortSignal): Promise<LevelRepo[]> {
+  const res = await call(() => getLevelRepos({ signal }))
+  return (res.data as LevelReposOutputBody).repos ?? []
+}
+
+export async function fetchLevels(repo: string, since: string, signal?: AbortSignal): Promise<LevelsOutputBody> {
+  const res = await call(() => getLevels(since === '' ? { repo } : { repo, since }, { signal }))
+  return res.data as LevelsOutputBody
+}
+
+export interface LevelLogQuery {
+  repo: string
+  component: string
+  since: string
+  until: string
+}
+
+export async function fetchLevelLog(q: LevelLogQuery, signal?: AbortSignal): Promise<LevelLogOutputBody> {
+  const params = { repo: q.repo, component: q.component, ...(q.since === '' ? {} : { since: q.since }), ...(q.until === '' ? {} : { until: q.until }) }
+  const res = await call(() => getLevelLog(params, { signal }))
+  return res.data as LevelLogOutputBody
+}
+
+// The next step of an error (UI-16): what the reader does after the cause.
+export const RELOAD = ' — reload the page to retry'
+export const SERVER_DOWN_STEP = ' — start `lighthouse serve` again, then reload the page'
+export const SERVER_DOWN = `Server unreachable${SERVER_DOWN_STEP}`
+
 export function forgeErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 503) return 'Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in host.toml'
-    return `Forge unreachable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Forge unreachable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Server unreachable'
+  return SERVER_DOWN
 }
 
 export type TelemetryFilter = {

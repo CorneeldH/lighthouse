@@ -44,7 +44,7 @@ describe('fetchQuestions', () => {
     const err = await fetchQuestions().catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect((err as ApiError).detail).toBe('invalid response')
-    expect(forgeErrorText(err)).toBe('Forge unreachable: invalid response')
+    expect(forgeErrorText(err)).toBe('Forge unreachable: invalid response — reload the page to retry')
   })
 
   it('lets a network error through', async () => {
@@ -104,16 +104,16 @@ describe('forgeErrorText', () => {
 
   it('shows the detail for another status', () => {
     expect(forgeErrorText(new ApiError(502, 'github: 500'))).toBe(
-      'Forge unreachable: github: 500',
+      'Forge unreachable: github: 500 — reload the page to retry',
     )
   })
 
   it('falls back to the HTTP status when the detail is empty', () => {
-    expect(forgeErrorText(new ApiError(502, ''))).toBe('Forge unreachable: HTTP 502')
+    expect(forgeErrorText(new ApiError(502, ''))).toBe('Forge unreachable: HTTP 502 — reload the page to retry')
   })
 
   it('reports an unreachable server on a TypeError', () => {
-    expect(forgeErrorText(new TypeError('Failed to fetch'))).toBe('Server unreachable')
+    expect(forgeErrorText(new TypeError('Failed to fetch'))).toBe('Server unreachable — start `lighthouse serve` again, then reload the page')
   })
 })
 

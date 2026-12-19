@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -243,8 +245,8 @@ func TestTickNoRepos(t *testing.T) {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v != 23 {
-		t.Errorf("user_version = %d, want 23", v)
+	if v != 27 {
+		t.Errorf("user_version = %d, want 27", v)
 	}
 }
 
@@ -351,7 +353,7 @@ func TestTickForgeErrorSkipsLoudlyAndKeepsState(t *testing.T) {
 		want  string
 	}{
 		"board error": {func(s *forgetest.Server) {
-			s.Fail = map[string]int{"GET /users/o/projectsV2/3/items": 502}
+			s.Fail = map[string]int{"GET /users/o/projectsV2/3/items": 500}
 			s.FailMessage = map[string]string{"GET /users/o/projectsV2/3/items": "Could not resolve to a node"}
 		}, "Could not resolve to a node"},
 		"empty token login": {func(s *forgetest.Server) { s.Login = "" }, "token has no login"},
@@ -869,8 +871,8 @@ func TestTickJudgesInstalledSkills(t *testing.T) {
 			if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+tc.want+"\n") && !strings.HasPrefix(posted[1], "🤖 "+tc.want+" · ") {
 				t.Errorf("comments on #7 = %q, want the handoff and then a %s", posted, tc.want)
 			}
-			if tc.want == "Question" && (!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")) {
-				t.Errorf("question = %q, want need: hands and restart: handoff:30", posted[1])
+			if tc.want == "Question" && (!strings.Contains(posted[1], "\nneed: do\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")) {
+				t.Errorf("question = %q, want need: do and restart: handoff:30", posted[1])
 			}
 		})
 	}
@@ -1188,7 +1190,7 @@ func TestDecideInputCarriesLimits(t *testing.T) {
 	cfg := hostconfig.Dispatch{Night: "21:00-08:00", MaxWait: 90 * time.Minute, MaxRuntime: 8 * time.Hour,
 		TranscriptURL: "http://av.test/sessions/{session}"}
 	brake := &dispatch.Brake{Paused: true}
-	got := decideInput(env, cfg, nil, brake)
+	got := decideInput(context.Background(), env, cfg, nil, brake, io.Discard)
 	want := dispatch.Input{Now: t0, Night: "21:00-08:00", Brake: brake,
 		MaxWait: dispatch.Duration(90 * time.Minute), MaxRuntime: dispatch.Duration(8 * time.Hour),
 		TranscriptURL: "http://av.test/sessions/{session}"}
@@ -1694,7 +1696,7 @@ func (g *gitState) set(status, ahead string) {
 	g.status, g.ahead = status, ahead
 }
 
-// runner answers git status, rev-parse and rev-list on /work/ws945; any other command fails the test.
+// runner answers git status, rev-parse (MERGE_HEAD absent) and rev-list on /work/ws945; any other command fails the test.
 func (g *gitState) runner(t *testing.T) workplace.Runner {
 	return func(_ context.Context, _ time.Duration, name string, args ...string) (string, int, error) {
 		joined := strings.Join(args, " ")
@@ -1707,6 +1709,8 @@ func (g *gitState) runner(t *testing.T) workplace.Runner {
 		switch {
 		case strings.HasSuffix(joined, "status --porcelain"):
 			return g.status, 0, nil
+		case strings.HasSuffix(joined, "rev-parse -q --verify MERGE_HEAD"):
+			return "", 1, nil
 		case strings.HasSuffix(joined, "rev-parse HEAD"):
 			return "abc\n", 0, nil
 		case strings.Contains(joined, "rev-list --count"):
@@ -1800,7 +1804,8 @@ func TestTickSweepKeepsDirtyWorkspace(t *testing.T) {
 	if strings.Contains(errOut.String(), "workspace") {
 		t.Errorf("errOut = %q, want no line for a leftover", errOut.String())
 	}
-	want := []workplace.Leftover{{Repo: "o/r", Issue: 945, WorkspaceID: ws945, Path: "/work/" + ws945, Reason: "uncommitted changes"}}
+	want := []workplace.Leftover{{Repo: "o/r", Issue: 945, WorkspaceID: ws945, Path: "/work/" + ws945, Reason: "uncommitted changes",
+		Recovery: "git -C /work/" + ws945 + " status, then commit and push or discard the changes"}}
 	if got := leftovers(t, db); !reflect.DeepEqual(got, want) {
 		t.Errorf("leftovers = %+v, want %+v", got, want)
 	}
@@ -1910,7 +1915,7 @@ func TestTickSweepSkipsRepoWithoutBoard(t *testing.T) {
 	path := repo945(t)
 	env, db := tickFixture(t, path)
 	srv, w := sweepable(t, &env, "p1", &gitState{ahead: "0"})
-	srv.Fail = map[string]int{"GET /users/o/projectsV2/3/items": 502}
+	srv.Fail = map[string]int{"GET /users/o/projectsV2/3/items": 500}
 	doneRuns945(t, db)
 
 	var errOut bytes.Buffer
@@ -2149,7 +2154,7 @@ func assertPushHandoffPosted(t *testing.T, posted []string, wantPosted string) {
 		t.Errorf("comments on #7 = %q, want the handoff only", posted)
 	case wantPosted != "" && (len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 "+wantPosted+" · ") ||
 		!strings.Contains(posted[1], "cd /work/issue-7-issue && git push -u origin HEAD") ||
-		!strings.Contains(posted[1], "\nneed: hands\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")):
+		!strings.Contains(posted[1], "\nneed: do\n") || !strings.Contains(posted[1], "\nrestart: handoff:30\n")):
 		t.Errorf("comments on #7 = %q, want a hands %s with the push command and restart", posted, wantPosted)
 	}
 }
@@ -2162,8 +2167,8 @@ func TestTickNeedsLabelMovesToToDoWithoutRun(t *testing.T) {
 	env, db := tickFixture(t, repoDir(t, completeRepo))
 	srv, w := startable(t, &env)
 	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
-		"labels": map[string]any{"nodes": []any{map[string]any{"name": "needs-hands"}}}}))}
-	srv.Issues = map[int]map[string]any{7: {"number": 7, "title": "Issue", "state": "open", "labels": []any{map[string]any{"name": "needs-hands"}}}}
+		"labels": map[string]any{"nodes": []any{map[string]any{"name": "needs-action"}}}}))}
+	srv.Issues = map[int]map[string]any{7: {"number": 7, "title": "Issue", "state": "open", "labels": []any{map[string]any{"name": "needs-action"}}}}
 	var errOut bytes.Buffer
 	if err := tick(context.Background(), env, db, &errOut); err != nil {
 		t.Fatalf("tick = %v\n%s", err, errOut.String())
@@ -2317,6 +2322,89 @@ func TestTickPushedCheckFailureHoldsFingerprint(t *testing.T) {
 			}
 			if saved := tickState(t, conn, "o/r").Fingerprint != ""; saved == fail {
 				t.Errorf("fingerprint saved = %v, want %v\n%s", saved, !fail, errOut.String())
+			}
+		})
+	}
+}
+
+// oldKey is a removed [labels] key that labels migrate rewrites.
+const oldKey = "needs_mind"
+
+// removedKey returns the entry of config.RemovedKeys for table.key.
+func removedKey(t *testing.T, table, key string) config.RemovedKey {
+	t.Helper()
+	for _, k := range config.RemovedKeys {
+		if k.Table == table && k.Key == key {
+			return k
+		}
+	}
+	t.Fatalf("config.RemovedKeys has no %s.%s", table, key)
+	return config.RemovedKey{}
+}
+
+// oldKeyRepo is a complete repo whose lighthouse.toml still has the removed [labels] key.
+var oldKeyRepo = completeRepo + "\n[labels]\n" + oldKey + " = \"oldkey-value\"\n"
+
+// oldKeySkipLine is the one skip line a repo with an old label key gets: its config path and the
+// error of the old key with its migrate command, no slug (it is unknown when the load fails).
+func oldKeySkipLine(t *testing.T, errOut, path string) string {
+	t.Helper()
+	want := config.RemovedKeyError(filepath.Join(path, "lighthouse.toml"), removedKey(t, "labels", oldKey)).Error()
+	for _, l := range strings.Split(errOut, "\n") {
+		if strings.Contains(l, path+":") {
+			if !strings.Contains(l, want) {
+				t.Errorf("skip line %q lacks %q", l, want)
+			}
+			return l
+		}
+	}
+	t.Errorf("no skip line for %s:\n%s", path, errOut)
+	return ""
+}
+
+func TestTickSkipsRepoWithOldLabelKeyLoudly(t *testing.T) {
+	old := repoDir(t, oldKeyRepo)
+	env, db := tickFixture(t, old)
+	fakeForge(t, &env)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); !errors.Is(err, errSilent) {
+		t.Fatalf("err = %v, want errSilent", err)
+	}
+	oldKeySkipLine(t, errOut.String(), old)
+	if strings.Contains(errOut.String(), "gathered") {
+		t.Errorf("repo with an old label key was gathered:\n%s", errOut.String())
+	}
+}
+
+// A 502, 503 or 504 that stays after the one retry skips only that repo, loudly, and the tick
+// exits 0; any other error of the same read (500, 401) still ends the tick with exit 1.
+const boardItemsPath = "/users/o/projectsV2/3/items"
+
+func TestTickTransientForgeErrorSkipsRepoWithExit0(t *testing.T) {
+	for _, tc := range []struct {
+		status    int
+		wantErr   bool
+		wantReads int
+	}{
+		{502, false, 2}, {503, false, 2}, {504, false, 2}, {500, true, 1}, {401, true, 1},
+	} {
+		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+			path := repoDir(t, completeRepo)
+			env, db := tickFixture(t, path)
+			srv := fakeForge(t, &env)
+			srv.Fail = map[string]int{"GET " + boardItemsPath: tc.status}
+
+			var errOut bytes.Buffer
+			err := tick(context.Background(), env, db, &errOut)
+			if got := errors.Is(err, errSilent); got != tc.wantErr || (err != nil && !got) {
+				t.Fatalf("tick = %v, want errSilent=%v\n%s", err, tc.wantErr, errOut.String())
+			}
+			if want := "lighthouse: skip " + path + ": "; !strings.Contains(errOut.String(), want) ||
+				!strings.Contains(errOut.String(), fmt.Sprintf("status %d", tc.status)) {
+				t.Errorf("errOut = %q, want a skip line with status %d", errOut.String(), tc.status)
+			}
+			if n := srv.Count(boardItemsPath); n != tc.wantReads {
+				t.Errorf("board reads = %d, want %d", n, tc.wantReads)
 			}
 		})
 	}

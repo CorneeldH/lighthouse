@@ -44,6 +44,9 @@ If no such change comes to mind, the test protects nothing. Redesign it before y
   network, the clock, randomness), never the code under test.
 - **Investigate before you change an expectation.** A red test is information. Do not flip the
   expected value to turn it green; first establish whether the code change behind the red run was deliberate.
+  Write the cause in one sentence first ("red because X, because Y"); "now green" is not a cause.
+  If the cause is that the test contradicts the specification, stop and report it; do not change the
+  test or the code around it.
 - **No mirror assertions.** Do not compute the expected value with the logic under test. Use
   literal values, fixtures checked by hand, or an invariant.
 - **No upstream behaviour.** Test your own boundary, not that a library does what it promises.
@@ -90,6 +93,30 @@ Pick the class from the table, and let its minimal check set the floor for the t
 | `test-only` | Which production change does the test catch now, or no longer? | The mutation check below, on the tests you touched. |
 
 Touching more than one class? Each class brings its own minimal check; run all of them.
+
+## Property and fuzz tests
+
+A property test asserts one sentence that must hold for many inputs; a fuzz test feeds it
+generated or mutated input. The property is the assertion, so the rule "red when …" holds for it
+too: say which change to the code breaks the sentence.
+
+It fits when:
+
+- the code parses or decodes untrusted or free-form text: it must never crash, and what it accepts
+  must be found again;
+- a transformation has an inverse or is idempotent: a round trip returns the input, or a second
+  run changes nothing;
+- many input combinations are possible and the property fits in one sentence.
+
+It does not fit when:
+
+- the property is the implementation again: a mirror test that recomputes the answer proves
+  nothing;
+- the output depends on the network or on time;
+- the outcome is fixed and known: write an ordinary table test.
+
+Write the invariant as the assertion, seed the input with the known good and known bad cases, and
+keep every failing input a run finds as a regression test with a literal expected value.
 
 ## Mutation check
 

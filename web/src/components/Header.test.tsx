@@ -48,7 +48,7 @@ describe('Header', () => {
     expect((await screen.findByText('1.2.3')).textContent).toBe('version 1.2.3')
   })
 
-  it('announces refreshing, not the age that changes every minute', async () => {
+  it('[UI-27] announces refreshing, not the age that changes every minute', async () => {
     let release: () => void = () => {}
     let calls = 0
     vi.stubGlobal(
@@ -67,6 +67,33 @@ describe('Header', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect((await screen.findByText('refreshing…')).closest('[aria-live]')).not.toBeNull()
     release()
+  })
+
+  it('warns about a stale embedded UI', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(json('{"version":"dev","ui_commit":"abc","ui_status":"stale"}')),
+      ),
+    )
+
+    renderHeader()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Oude web-UI')
+  })
+
+  it.each([
+    ['ok', '{"version":"dev","ui_commit":"abc","ui_status":"ok"}'],
+    ['unknown', '{"version":"dev","ui_commit":"","ui_status":"unknown"}'],
+    ['release', '{"version":"1.2.3","ui_commit":"","ui_status":"release"}'],
+    ['an old body', '{"version":"1.2.3"}'],
+  ])('shows no banner for %s', async (_name, body) => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(json(body))))
+
+    renderHeader()
+
+    await screen.findByText(/^(dev|1\.2\.3)$/)
+    expect(screen.queryByText(/Oude web-UI/)).toBeNull()
   })
 
   it('shows an alert when fetch fails', async () => {
@@ -166,5 +193,27 @@ describe('Header', () => {
   it('contains the theme group', () => {
     renderHeader()
     expect(screen.getByRole('group', { name: 'Theme' })).toBeTruthy()
+  })
+
+  it('sits on surface-container-low without a bottom border or navy', () => {
+    renderHeader()
+    const header = screen.getByRole('banner')
+    expect(header.className).toContain('bg-surface-container-low')
+    expect(header.className).not.toMatch(/border-b|lh-navy|lh-yellow/)
+  })
+
+  it('has a brand-mark dot before the wordmark', () => {
+    renderHeader()
+    const dot = screen.getByRole('heading', { level: 1 }).querySelector('[data-testid="brand-dot"]')
+    expect(dot?.className).toContain('bg-brand-mark')
+    expect(dot?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('makes the refresh button tonal', () => {
+    renderHeader()
+    const cls = screen.getByRole('button', { name: 'Refresh' }).className
+    expect(cls).toContain('bg-surface-container-high')
+    expect(cls).toContain('hover:')
+    expect(cls).not.toContain('lh-yellow')
   })
 })

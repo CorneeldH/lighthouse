@@ -17,4 +17,5 @@
 AGENTS.md	block	core,go,node,python
 CLAUDE.md	init	
 docs/developer/labels.md	init	
+docs/glossary.md	init	
 lighthouse.toml	init	core,python

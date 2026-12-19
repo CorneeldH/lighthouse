@@ -2,6 +2,7 @@ package projectconfig
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -368,8 +369,8 @@ func TestLabelTablesUseNewKeys(t *testing.T) {
 	for _, kv := range labels {
 		got[kv.Key] = kv.Value
 	}
-	if got["needs_mind"] != `"needs-mind"` || got["needs_hands"] != `"needs-hands"` {
-		t.Errorf("labels = %v, want needs_mind and needs_hands", got)
+	if got["needs_session"] != `"needs-session"` || got["needs_action"] != `"needs-action"` {
+		t.Errorf("labels = %v, want needs_session and needs_action", got)
 	}
 	for _, old := range []string{"needs_shaping", "needs_decision", "needs_testing"} {
 		if _, ok := got[old]; ok {
@@ -466,5 +467,16 @@ func TestAppendMissingShapes(t *testing.T) {
 				t.Errorf("out %q added %v manual %v", out, added, manual)
 			}
 		})
+	}
+}
+
+// Fails when GlossaryTables stops proposing [paths] glossary with the default path.
+func TestGlossaryTables(t *testing.T) {
+	got := GlossaryTables()
+	if len(got) != 1 || got[0].Name != "paths" || len(got[0].Keys) != 1 {
+		t.Fatalf("GlossaryTables() = %+v, want one paths table with one key", got)
+	}
+	if k := got[0].Keys[0]; k.Key != "glossary" || k.Value != strconv.Quote(DefaultGlossaryPath) {
+		t.Errorf("key = %+v, want glossary = %q", k, DefaultGlossaryPath)
 	}
 }

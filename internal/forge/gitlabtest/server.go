@@ -87,6 +87,16 @@ type Server struct {
 	pipelines  map[int][]map[string]any // pipelines of a merge request, by its iid
 	jobs       map[int][]map[string]any // jobs of a pipeline, by pipeline id
 	traces     map[int64]string         // job log, by job id
+	refPipes   []refPipeline            // pipelines of a ref
+	mrDiffs    map[int][]map[string]any // diffs of a merge request, by its iid
+	failDiffs2 map[int]bool             // merge requests whose diffs answer a 500 on page two
+	failJobs   map[int]bool             // pipelines whose jobs list answers a 500
+}
+
+// refPipeline is a pipeline seeded for a ref.
+type refPipeline struct {
+	ref  string
+	pipe map[string]any
 }
 
 // New starts a server that closes when the test ends.
@@ -127,6 +137,8 @@ func newServer(t reporter) *Server {
 	s.route(mux, "GET "+p+"/merge_requests/{iid}/notes", s.project(s.listMRNotes))
 	s.route(mux, "PUT "+p+"/merge_requests/{iid}/merge", s.project(s.mergeMR))
 	s.route(mux, "GET "+p+"/merge_requests/{iid}/pipelines", s.project(s.listMRPipelines))
+	s.route(mux, "GET "+p+"/merge_requests/{iid}/diffs", s.project(s.listMRDiffs))
+	s.route(mux, "GET "+p+"/pipelines", s.project(s.listRefPipelines))
 	s.route(mux, "GET "+p+"/pipelines/{pid}/jobs", s.project(s.listPipelineJobs))
 	s.route(mux, "GET "+p+"/jobs/{jid}/trace", s.project(s.jobTrace))
 	s.writeRoutes(mux, p)
@@ -239,7 +251,7 @@ func (s *Server) member(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+	notFound(w)
 }
 
 // listIssues serves the issues by iid, filtered on state (opened, closed, all; default all),
@@ -308,7 +320,7 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
 	it, ok := s.issues[iid]
 	s.mu.Unlock()
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, it)
@@ -366,7 +378,7 @@ func (s *Server) createAward(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if !known || dup {
 		// GitLab answers 404 for an award the user already gave.
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	s.AddAward(iid, nid, name, s.Login)
@@ -400,8 +412,14 @@ func (s *Server) listStateEvents(w http.ResponseWriter, r *http.Request) {
 	iid, _ := strconv.Atoi(r.PathValue("iid"))
 	s.mu.Lock()
 	out := toAny(s.stateEvents[iid])
+	fail := r.PathValue("project") == s.Project && s.failIssueMRsPage2[iid]
+	_, known := s.issues[iid]
 	s.mu.Unlock()
-	paginate(w, r, out)
+	if !known {
+		notFound(w)
+		return
+	}
+	paginateOrFail(w, r, out, fail)
 }
 
 // paginateOrFail is paginate, but answers a 500 for page two when failPage2 is set.
@@ -526,7 +544,7 @@ func (s *Server) getMR(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if found == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, found)
@@ -571,7 +589,7 @@ func (s *Server) mergeMR(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, mr)
 		return
 	}
-	writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+	notFound(w)
 }
 
 // decode reads a JSON object body; a body that is none fails the test and answers 400.
@@ -679,7 +697,7 @@ func (s *Server) AddStateEvent(iid int, ev map[string]any) {
 }
 
 // FailIssueMRsPage2 makes page two of closed_by and related_merge_requests of issue iid of
-// Project answer a 500.
+// Project answer a 500, and page two of its resource_state_events (Reopens).
 func (s *Server) FailIssueMRsPage2(iid int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -838,7 +856,7 @@ func (s *Server) updateMR(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if cp == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, cp)
@@ -867,7 +885,7 @@ func (s *Server) MRNotes(iid int) []string {
 func (s *Server) AddMRPipeline(iid, id int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pipelines[iid] = append(s.pipelines[iid], map[string]any{"id": id, "iid": id, "status": "success"})
+	s.pipelines[iid] = append(s.pipelines[iid], newPipeline(id, "success", ""))
 }
 
 // AddMRPipelineWith seeds a pipeline of merge request iid with the given status and web_url, as
@@ -875,7 +893,21 @@ func (s *Server) AddMRPipeline(iid, id int) {
 func (s *Server) AddMRPipelineWith(iid, id int, status, webURL string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pipelines[iid] = append(s.pipelines[iid], map[string]any{"id": id, "iid": id, "status": status, "web_url": webURL})
+	s.pipelines[iid] = append(s.pipelines[iid], newPipeline(id, status, webURL))
+}
+
+// newPipeline is a pipeline in GitLab's REST shape; web_url is left out when empty.
+func newPipeline(id int, status, webURL string) map[string]any {
+	p := map[string]any{"id": id, "iid": id, "status": status}
+	if webURL != "" {
+		p["web_url"] = webURL
+	}
+	return p
+}
+
+// newestFirst sorts pipelines by id, highest first.
+func newestFirst(ps []map[string]any) {
+	slices.SortFunc(ps, func(a, b map[string]any) int { return toInt(b["id"]) - toInt(a["id"]) })
 }
 
 // AddJob seeds a job of pipeline pid in GitLab's REST shape; "id" is required.
@@ -898,13 +930,18 @@ func (s *Server) listMRPipelines(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	ps := slices.Clone(s.pipelines[iid])
 	s.mu.Unlock()
-	slices.SortFunc(ps, func(a, b map[string]any) int { return toInt(b["id"]) - toInt(a["id"]) })
+	newestFirst(ps)
 	paginate(w, r, toAny(ps))
 }
 
 func (s *Server) listPipelineJobs(w http.ResponseWriter, r *http.Request) {
 	pid, _ := strconv.Atoi(r.PathValue("pid"))
 	s.mu.Lock()
+	if s.failJobs[pid] {
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	out := toAny(s.jobs[pid])
 	s.mu.Unlock()
 	paginate(w, r, out)
@@ -916,7 +953,7 @@ func (s *Server) jobTrace(w http.ResponseWriter, r *http.Request) {
 	log, ok := s.traces[jid]
 	s.mu.Unlock()
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "404 Not found"})
+		notFound(w)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")
@@ -930,4 +967,68 @@ func (s *Server) getProject(w http.ResponseWriter, _ *http.Request) {
 		out["visibility"] = s.Visibility
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// AddRefPipeline seeds a pipeline of ref with the given id and status "success".
+func (s *Server) AddRefPipeline(ref string, id int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := newPipeline(id, "success", "")
+	s.refPipes = append(s.refPipes, refPipeline{ref, p})
+}
+
+// FailJobs makes the jobs list of pipeline pid answer a 500.
+func (s *Server) FailJobs(pid int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failJobs == nil {
+		s.failJobs = map[int]bool{}
+	}
+	s.failJobs[pid] = true
+}
+
+// listRefPipelines serves GET .../pipelines?ref=<ref>, newest (highest id) first, in pages.
+func (s *Server) listRefPipelines(w http.ResponseWriter, r *http.Request) {
+	ref := r.URL.Query().Get("ref")
+	s.mu.Lock()
+	var ps []map[string]any
+	for _, p := range s.refPipes {
+		if ref == "" || p.ref == ref {
+			ps = append(ps, p.pipe)
+		}
+	}
+	s.mu.Unlock()
+	newestFirst(ps)
+	paginate(w, r, toAny(ps))
+}
+
+// AddMRDiff seeds one entry of the diffs of merge request iid, in GitLab's shape (new_path,
+// old_path, ...).
+func (s *Server) AddMRDiff(iid int, diff map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mrDiffs == nil {
+		s.mrDiffs = map[int][]map[string]any{}
+	}
+	s.mrDiffs[iid] = append(s.mrDiffs[iid], diff)
+}
+
+// FailMRDiffsPage2 makes the second page of the diffs of merge request iid answer a 500.
+func (s *Server) FailMRDiffsPage2(iid int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failDiffs2 == nil {
+		s.failDiffs2 = map[int]bool{}
+	}
+	s.failDiffs2[iid] = true
+}
+
+// listMRDiffs serves GET .../merge_requests/{iid}/diffs: a JSON array per page.
+func (s *Server) listMRDiffs(w http.ResponseWriter, r *http.Request) {
+	iid, _ := strconv.Atoi(r.PathValue("iid"))
+	s.mu.Lock()
+	out := toAny(s.mrDiffs[iid])
+	fail := s.failDiffs2[iid]
+	s.mu.Unlock()
+	paginateOrFail(w, r, out, fail)
 }

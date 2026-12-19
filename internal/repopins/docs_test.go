@@ -646,3 +646,9 @@ func TestGettingStartedInstallCommandsPerOS(t *testing.T) {
 		}
 	}
 }
+
+// TestInstallHasUnblockLaneSection guards the heading that the "not installed" message of
+// internal/initcmd/workflows.go names as the place to read about the ci.bot_* keys.
+func TestInstallHasUnblockLaneSection(t *testing.T) {
+	section(t, read(t, "docs", "install.md"), "Opt-in: the unblock lane")
+}

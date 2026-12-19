@@ -7,5 +7,10 @@ export default defineConfig({
   testMatch: '**/*.e2e.ts',
   retries: 0,
   reporter: 'list',
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // UI-13 under a coarse pointer: touch on a desktop viewport, without isMobile (no mobile layout
+    // or zoom). Only the design checks run here; they measure the target size.
+    { name: 'touch', testMatch: '**/design.e2e.ts', use: { ...devices['Desktop Chrome'], hasTouch: true } },
+  ],
 })

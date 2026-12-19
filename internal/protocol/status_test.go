@@ -91,8 +91,20 @@ func TestQuestionText(t *testing.T) {
 }
 
 func TestClassifyInvestigatedIsOther(t *testing.T) {
-	got := Classify([]Comment{{Body: RenderInvestigated("needs_mind", "why", "body", testSession, "nl")}})
+	got := Classify([]Comment{{Body: RenderInvestigated("needs_session", "why", "body", testSession, "nl")}})
 	if got.State != StateOther || got.Header.Kind != KindInvestigated {
 		t.Errorf("Classify = state %v kind %v, want StateOther / KindInvestigated", got.State, got.Header.Kind)
+	}
+}
+
+func TestClassifyHandledIsOther(t *testing.T) {
+	returned := Comment{Body: "🤖 Teruggegeven\nreason: x"}
+	handled := Comment{Body: RenderHandled("https://x/1#c", "klaar", "", "nl")}
+	got := Classify([]Comment{returned, handled})
+	if got.State != StateOther || got.Header.Kind != KindHandled {
+		t.Errorf("Classify = state %v kind %v, want StateOther / KindHandled", got.State, got.Header.Kind)
+	}
+	if got := Classify([]Comment{returned, handled, returned}); got.State != StateReturned {
+		t.Errorf("Classify after a new return = %v, want StateReturned", got.State)
 	}
 }

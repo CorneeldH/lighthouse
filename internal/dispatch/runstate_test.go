@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -36,7 +37,7 @@ func TestReadPermission(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := Permission{At: time.Date(2026, 10, 24, 9, 5, 1, 0, time.UTC), Tool: "Write", Path: "/tmp/x", Thread: "agent-a"}
-		if got == nil || *got != want {
+		if got == nil || !reflect.DeepEqual(*got, want) {
 			t.Errorf("ReadPermission = %+v, want %+v", got, want)
 		}
 	})
@@ -154,7 +155,7 @@ func TestParsePermissionSameAsReadPermission(t *testing.T) {
 	const good = `{"version": 1, "at": "2026-10-24T09:05:01Z", "tool": "Write", "path": "/tmp/x", "thread": "agent-a"}`
 	got, err := ParsePermission([]byte(good))
 	want := Permission{At: time.Date(2026, 10, 24, 9, 5, 1, 0, time.UTC), Tool: "Write", Path: "/tmp/x", Thread: "agent-a"}
-	if err != nil || got == nil || *got != want {
+	if err != nil || got == nil || !reflect.DeepEqual(*got, want) {
 		t.Errorf("ParsePermission = %+v, %v; want %+v", got, err, want)
 	}
 	for name, body := range map[string]string{

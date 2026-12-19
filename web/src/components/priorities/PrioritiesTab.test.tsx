@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import App from '@/App'
 import { newQueryClient } from '@/lib/queries'
 import { PrioritiesTab } from './PrioritiesTab'
@@ -183,7 +184,7 @@ describe('PrioritiesTab', () => {
       runs: [],
     }
     const PROGRESS = ['to do', 'active', 'done']
-    const LABELS = ['needs mind', 'blocked', 'needs hands']
+    const LABELS = ['needs session', 'blocked', 'needs action']
     const milestones = () => within(screen.getByRole('list', { name: 'Milestones', hidden: false }))
     const progressList = () => screen.getByRole('list', { name: 'Progress' })
     const labelsList = () => screen.getByRole('list', { name: 'Labels' })
@@ -220,11 +221,11 @@ describe('PrioritiesTab', () => {
       stub(() => json(TWO))
       renderTab()
       const before = await screen.findByRole('button', { name: 'a/x' })
-      expect(swatches()[1][1]).toBe('var(--lh-purple)')
+      expect(swatches()[1][1]).toBe('var(--data-2)')
       fireEvent.click(before)
       expect(legend().queryByText(/Alpha/)).toBeNull()
       expect(legend().getByText('Beta')).toBeTruthy()
-      expect(swatches()[0]).toEqual(['Beta', 'var(--lh-blue)'])
+      expect(swatches()[0]).toEqual(['Beta', 'var(--data-1)'])
     })
 
     it('the milestones view shows the rows, empty milestones included', async () => {
@@ -262,7 +263,7 @@ describe('PrioritiesTab', () => {
       expect(text(labelsList())).toEqual(LABELS)
       const state = (l: HTMLElement) => Array.from(l.querySelectorAll('[data-testid="legend-block"]')).map((b) => b.getAttribute('data-state'))
       expect(state(progressList())).toEqual(['ready', 'active', 'done'])
-      expect(state(labelsList())).toEqual(['needs_mind', 'ready', 'needs_hands'])
+      expect(state(labelsList())).toEqual(['needs_session', 'ready', 'needs_action'])
       const blocks = labelsList().querySelectorAll('[data-testid="legend-block"]')
       expect(blocks[0].querySelector('svg')).toBeNull()
       expect(blocks[1].querySelector('svg')).not.toBeNull()
@@ -270,21 +271,21 @@ describe('PrioritiesTab', () => {
       expect(within(progressList()).queryByText('picked up')).toBeNull()
     })
 
-    it('underlines only the labels needs mind and needs hands', async () => {
+    it('underlines only the labels needs session and needs action', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
       const underlined = Array.from(document.querySelectorAll('li'))
         .filter((li) => li.querySelector('span[data-underlined="true"]') !== null)
         .map((li) => li.textContent)
-      expect(underlined).toEqual(['needs mind', 'needs hands'])
+      expect(underlined).toEqual(['needs session', 'needs action'])
     })
 
     it('adds a grey Without milestone item once issues without a milestone are in view', async () => {
       stub(() => json(WITH_EXT))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
-      expect(swatches().at(-1)).toEqual(['Without milestone', 'var(--lh-grey)'])
+      expect(swatches().at(-1)).toEqual(['Without milestone', NO_MILESTONE_COLOR])
       fireEvent.click(screen.getByRole('button', { name: /^Milestones/ }))
       expect(milestones().queryByText('Without milestone')).toBeNull()
     })

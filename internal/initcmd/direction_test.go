@@ -25,7 +25,7 @@ var (
 )
 
 // taxonomy has two area labels with the prefix of the config below, and one other label.
-const taxonomy = "# Labels\n\n| Label | Color |\n|---|---|\n| `needs-hands` | `FBCA04` |\n| `2-area:core` | `AAAAAA` |\n| `2-area:init` | `BBBBBB` |\n"
+const taxonomy = "# Labels\n\n| Label | Color |\n|---|---|\n| `needs-action` | `FBCA04` |\n| `2-area:core` | `AAAAAA` |\n| `2-area:init` | `BBBBBB` |\n"
 
 func configWithTaxonomy(language string) string {
 	return "[project]\nlanguage = \"" + language + "\"\n\n[paths]\nlabels = \"" + taxRel + "\"\n\n[labels]\narea_prefix = \"2-area:\"\n"
@@ -218,7 +218,7 @@ func TestDirectionWithoutTaxonomySeedsNoAreas(t *testing.T) {
 func TestDirectionWithoutAreaLabelsSeedsNoAreas(t *testing.T) {
 	root := newRepo(t)
 	write(t, root, "lighthouse.toml", configWithTaxonomy("en"))
-	write(t, root, taxRel, "| Label | Color |\n|---|---|\n| `needs-hands` | `FBCA04` |\n")
+	write(t, root, taxRel, "| Label | Color |\n|---|---|\n| `needs-action` | `FBCA04` |\n")
 	mustRun(t, root, all(withPacks(directionPacks(t)), yes, withDirection))
 	entries, err := os.ReadDir(filepath.Join(root, areasRel))
 	if err != nil {

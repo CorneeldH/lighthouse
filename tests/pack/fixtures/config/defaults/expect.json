@@ -49,18 +49,18 @@
  },
  {
   "args": [
-   "labels.needs_mind"
+   "labels.needs_session"
   ],
   "rc": 0,
-  "stdout": "needs-mind\n",
+  "stdout": "needs-session\n",
   "stderr": ""
  },
  {
   "args": [
-   "labels.needs_hands"
+   "labels.needs_action"
   ],
   "rc": 0,
-  "stdout": "needs-hands\n",
+  "stdout": "needs-action\n",
   "stderr": ""
  },
  {
@@ -257,6 +257,14 @@
  },
  {
   "args": [
+   "review.security_paths"
+  ],
+  "rc": 0,
+  "stdout": ".claude/hooks/**\n.github/workflows/**\n**/*auth*\n**/*token*\n**/*secret*\n**/*credential*\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "agent_audit.ignore"
   ],
   "rc": 0,
@@ -294,6 +302,14 @@
   "rc": 1,
   "stdout": "",
   "stderr": "config: paths.strategy is not set\n"
+ },
+ {
+  "args": [
+   "paths.glossary"
+  ],
+  "rc": 1,
+  "stdout": "",
+  "stderr": "config: paths.glossary is not set\n"
  },
  {
   "args": [

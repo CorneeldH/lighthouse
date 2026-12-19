@@ -76,9 +76,9 @@ func TestRoles(t *testing.T) {
 	if role, err := c.Role(context.Background(), "nobody"); err != nil || role != "" {
 		t.Fatalf("Role(nobody) = %q, %v; want \"\" and no error (404)", role, err)
 	}
-	srv.RoleStatus = 502
-	if _, err := c.Role(context.Background(), "ann"); err == nil || !strings.Contains(err.Error(), "502") {
-		t.Fatalf("Role with RoleStatus 502: err = %v, want a 502 error", err)
+	srv.RoleStatus = 500
+	if _, err := c.Role(context.Background(), "ann"); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("Role with RoleStatus 500: err = %v, want a 500 error", err)
 	}
 	if n := srv.Count("/repos/o/r/collaborators/ann/permission"); n != 2 {
 		t.Fatalf("permission requests for ann = %d, want 2", n)
@@ -287,5 +287,30 @@ func TestProjectItemsListArchived(t *testing.T) {
 	}
 	if len(items) != 1 || items[0]["node_id"] != "PVTI_a" || items[0]["archived_at"] == nil {
 		t.Fatalf("items = %v; want PVTI_a with archived_at", items)
+	}
+}
+
+func TestPullFilesAndRefCommitsServed(t *testing.T) {
+	srv := forgetest.New(t)
+	var paths, shas []string
+	for i := range 101 {
+		paths = append(paths, fmt.Sprintf("f%03d.go", i))
+		shas = append(shas, fmt.Sprintf("sha%03d", i))
+	}
+	srv.PullFiles = map[int][]string{5: paths}
+	srv.RefCommits = map[string][]string{"main": shas}
+	srv.Branches = map[string][]map[string]any{"b": {{"state": "OPEN", "headRefOid": "sha001",
+		"statusCheckRollup": map[string]any{"state": "FAILURE"}}}}
+	c := client(srv)
+	got, err := c.ChangeFiles(context.Background(), 5)
+	if err != nil || len(got) != 101 || got[100] != "f100.go" {
+		t.Errorf("ChangeFiles = %d paths, %v; want all 101 over two pages", len(got), err)
+	}
+	ch, err := c.RefChecks(context.Background(), "main", "ci")
+	if err != nil || ch == nil || ch.Bucket != "fail" {
+		t.Errorf("RefChecks = %+v, %v; want the fail check of sha001 behind the head without checks", ch, err)
+	}
+	if _, err := c.RefChecks(context.Background(), "nobranch", "ci"); err == nil {
+		t.Error("RefChecks on an unknown ref: want an error")
 	}
 }

@@ -49,7 +49,7 @@ Het commando draait in een git-repository en leest `lighthouse.toml` en `pack/` 
 | Vlag | Betekenis |
 |---|---|
 | `--upstream` | meet tegen upstream (netwerk) |
-| `--local` | meet tegen wat hier is geïnstalleerd (geen netwerk) |
+| `--local` | meet tegen wat hier is geïnstalleerd; pins met een `version_url` doen daarvoor toch een GET |
 | `--json` | JSON in plaats van tekst |
 
 Zonder `--upstream` en `--local` lopen beide.
@@ -64,6 +64,7 @@ Zonder `--upstream` en `--local` lopen beide.
   releases zonder draft en prerelease tellen, met een tag van `tag_prefix` plus een semver.
 - Plugin, `lokaal`: de versie in Claude Codes `installed_plugins.json`, voor deze werkmap.
 - Tool, `lokaal`: de uitvoer van `<command> <version_args>` (met een time-out van 10 seconden).
+- Tool met `version_url` (agentsview): `pins check` leest de versie uit een HTTP-antwoord op die URL (`/api/v1/version`) in plaats van uit een commando; init en de lane meten haar niet.
 
 **Statussen.** `current`, `behind` en `error`. Alleen de lokale meting kent ook `ahead`: hier
 is een nieuwere versie geïnstalleerd dan de pin. Een pin die niet te meten is, is altijd `error`,
@@ -162,12 +163,14 @@ release door verstommen. Zonder `bot_login` telt elke auteur.
 
 ### Eenmalig: de rechten van de GitHub App
 
-De lane schrijft met de GitHub App uit `[ci]` in `lighthouse.toml`. De workflow vraagt een token
-met `contents`, `pull-requests` en `issues` op write; `GITHUB_TOKEN` krijgt niets. Controleer
-vóór de eerste echte run met de hand, want de workflow kan dit niet voor zichzelf nagaan:
+De lane schrijft met de GitHub App uit `[ci]` in `lighthouse.toml`. Hoe je die App maakt, installeert
+en in `lighthouse.toml` noemt, staat in [install.md](install.md#opt-in-the-unblock-lane). De pins-lane
+vraagt meer rechten dan de unblock-lane: de workflow vraagt een token met `contents`,
+`pull-requests` en `issues` op write; `GITHUB_TOKEN` krijgt niets. Controleer vóór de eerste echte
+run met de hand, want de workflow kan dit niet voor zichzelf nagaan:
 
-1. De App heeft in de installatie voor deze repository `Contents`, `Pull requests` en `Issues`
-   op *Read and write*.
+1. De App heeft in de installatie voor deze repository `Contents` en `Pull requests` op *Read and
+   write*, naast `Issues` uit install.md.
 2. Een push naar `pins/*` mag: geen branch-ruleset of beveiligde-branchregel blokkeert de
    App voor `pins/*`.
 3. Start de workflow één keer met `workflow_dispatch` en lees het logboek: een weigering van de

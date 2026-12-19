@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/agentsview"
 )
 
 // TestSchemaMatchesSnapshot pins schema, defaults and key lists to config-schema.json, which a
@@ -337,6 +340,67 @@ func TestHostCheckController(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHostCheckAgentsView(t *testing.T) {
+	orig := probeAgentsView
+	t.Cleanup(func() { probeAgentsView = orig })
+	const url = "http://127.0.0.1:8080"
+	warn := "config: agentsview op " + url + " niet bereikbaar; optioneel, zie " + agentsview.InstallLink + "\n"
+	tests := []struct {
+		name      string
+		body      string
+		probeOK   bool
+		probeErr  error
+		wantRC    int
+		wantErr   string
+		wantProbe bool
+	}{
+		{"unreachable warns", "[agentsview]\nurl = \"" + url + "\"\n", false, nil, 0, warn, true},
+		{"probe error warns", "[agentsview]\nurl = \"" + url + "\"\n", false, errors.New("boom"), 0, warn, true},
+		{"unreachable on non-controller warns before rc 1", "[agentsview]\nurl = \"" + url + "\"\n", false, nil, 1, warn, true},
+		{"reachable silent", "[agentsview]\nurl = \"" + url + "\"\n", true, nil, 0, "", true},
+		{"disabled silent", "[agentsview]\nurl = \"" + url + "\"\nenabled = false\n", false, nil, 0, "", false},
+		{"absent silent", "", false, nil, 0, "", false},
+		{"malformed gives one line, rc unchanged", "[agentsview]\nenabled = true\n", false, nil, 0, "config: [agentsview] in host.toml wordt genegeerd: ", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			probed := false
+			probeAgentsView = func(_ context.Context, got string) (bool, error) {
+				probed = true
+				if got != url {
+					t.Errorf("probe url = %q, want %q", got, url)
+				}
+				return tt.probeOK, tt.probeErr
+			}
+			rc, stderr := runHostCheckWith(t, tt.wantRC, tt.body)
+			if rc != tt.wantRC || probed != tt.wantProbe {
+				t.Errorf("rc = %d, probed = %v; want %d, %v", rc, probed, tt.wantRC, tt.wantProbe)
+			}
+			if !strings.HasPrefix(stderr, tt.wantErr) || (tt.wantErr == "" && tt.wantRC == 0 && stderr != "") {
+				t.Errorf("stderr = %q, want prefix %q", stderr, tt.wantErr)
+			}
+		})
+	}
+}
+
+// runHostCheckWith runs HostCheck on a host.toml that is the controller (wantRC 0) or not
+// (wantRC 1), followed by body, and returns the return code and stderr.
+func runHostCheckWith(t *testing.T, wantRC int, body string) (int, string) {
+	t.Helper()
+	ctrl := "controller = true\n"
+	if wantRC == 1 {
+		ctrl = "controller = false\n"
+	}
+	path := t.TempDir() + "/host.toml"
+	if err := os.WriteFile(path, []byte("[host]\nname = \"box\"\n"+ctrl+body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", path)
+	var out, errOut bytes.Buffer
+	rc := HostCheck(&out, &errOut)
+	return rc, errOut.String()
 }
 
 func TestRunWithoutKey(t *testing.T) {
@@ -761,19 +825,84 @@ func TestDefaultWorktreeRoot(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsOldLabelKeys(t *testing.T) {
-	for _, key := range OldLabelKeys {
-		t.Run(key, func(t *testing.T) {
+// removedLabelKeys counts the [labels] keys in RemovedKeys.
+func removedLabelKeys() int {
+	n := 0
+	for _, k := range RemovedKeys {
+		if k.Table == "labels" {
+			n++
+		}
+	}
+	return n
+}
+
+// TestLoadRefusesOldNeedsKeys pins the two refusals for a removed [labels] key: needs_mind and
+// needs_hands name the migration command, the three keys of #588 name their replacement.
+func TestLoadRefusesOldNeedsKeys(t *testing.T) {
+	cases := []struct {
+		key, want, notWant string
+	}{
+		{"needs_mind", "lighthouse labels migrate", ""},
+		{"needs_hands", "lighthouse labels migrate", ""},
+		{"needs_shaping", "[labels] needs_session", "labels migrate"},
+		{"needs_decision", "[labels] needs_session", "labels migrate"},
+		{"needs_testing", "[labels] needs_action", "labels migrate"},
+	}
+	if n := removedLabelKeys(); len(cases) != n {
+		t.Fatalf("RemovedKeys has %d [labels] keys, want the %d keys of this table", n, len(cases))
+	}
+	for _, c := range cases {
+		t.Run(c.key, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "lighthouse.toml")
-			body := "[forge]\nrepo = \"o/r\"\n\n[labels]\n" + key + " = \"x\"\n"
+			body := "[forge]\nrepo = \"o/r\"\n\n[labels]\n" + c.key + " = \"x\"\n"
 			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			_, err := Load(path)
-			if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "lighthouse labels migrate") {
-				t.Errorf("Load error = %v, want it to name %s and lighthouse labels migrate", err, key)
+			if err == nil || !strings.Contains(err.Error(), c.key) || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Load error = %v, want it to name %s and %q", err, c.key, c.want)
+			}
+			if c.notWant != "" && strings.Contains(err.Error(), c.notWant) {
+				t.Errorf("Load error = %v, want it not to name %q", err, c.notWant)
 			}
 		})
+	}
+}
+
+// swapRemovedKeys replaces RemovedKeys for one test.
+func swapRemovedKeys(t *testing.T, keys []RemovedKey) {
+	t.Helper()
+	old := RemovedKeys
+	RemovedKeys = keys
+	t.Cleanup(func() { RemovedKeys = old })
+}
+
+// TestLoadRefusesRemovedKey pins the refusal of a key in RemovedKeys with an empty Hint: the
+// message names the key, the version and the upgrade command.
+func TestLoadRefusesRemovedKey(t *testing.T) {
+	swapRemovedKeys(t, []RemovedKey{{Table: "test_gate", Key: "old_cmd", Version: "v0.40.0"}})
+	path := filepath.Join(t.TempDir(), "lighthouse.toml")
+	if err := os.WriteFile(path, []byte("[test_gate]\nold_cmd = \"x\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := path + ": test_gate.old_cmd: verwijderd in v0.40.0: lighthouse init --upgrade"
+	if _, err := Load(path); err == nil || err.Error() != want {
+		t.Fatalf("Load error = %v, want %q", err, want)
+	}
+	if _, err := Parse([]byte("[test_gate]\nold_cmd = \"x\"\n"), path); err == nil || err.Error() != want {
+		t.Fatalf("Parse error = %v, want %q", err, want)
+	}
+}
+
+// TestRemovedKeysHasPathsHistory pins the real list: paths.history left the schema in #914.
+func TestRemovedKeysHasPathsHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lighthouse.toml")
+	if err := os.WriteFile(path, []byte("[paths]\nhistory = \"x\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := path + ": paths.history: verwijderd in v0.29.0-dev.90: lighthouse init --upgrade"
+	if _, err := Load(path); err == nil || err.Error() != want {
+		t.Fatalf("Load error = %v, want %q", err, want)
 	}
 }
 

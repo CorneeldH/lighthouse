@@ -1,29 +1,30 @@
 import { Hourglass, Moon, Play, PauseCircle } from 'lucide-react'
 import type { JSX } from 'react'
 import type { DeferredView } from '@/api/lighthouse'
-import { ApiError } from '@/lib/api'
+import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
 import { splitDeferred } from '@/lib/deferred'
 import { subjectKey } from '@/lib/subject'
 import { useRuns } from '@/lib/queries'
+import { EmptyState } from './EmptyState'
+import { roleClass } from './role'
 import { RunSubject } from './RunSubject'
 import { Panel } from './Panel'
 import { RunRow } from './RunRow'
 
 function runsErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Runs unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Runs unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Server unreachable'
+  return SERVER_DOWN
 }
 
-const shortErrorText = (): string => 'Runs unavailable'
+const shortErrorText = (): string => `Runs unavailable${RELOAD}`
 
 function RunsBlock({
   id,
   title,
   state,
   icon,
-  tone,
   empty,
   note,
   primary = false,
@@ -32,8 +33,7 @@ function RunsBlock({
   title: string
   state: 'open' | 'parked'
   icon: typeof Play
-  tone: 'blue' | 'grey'
-  empty: string
+  empty: { what: string; next: string }
   note?: string
   primary?: boolean
 }): JSX.Element {
@@ -44,14 +44,14 @@ function RunsBlock({
       id={id}
       title={title}
       icon={icon}
-      tone={tone}
       count={runs?.length}
+      announceCount
       error={error}
       errorText={primary ? runsErrorText : shortErrorText}
       loading={isPending && !error}
     >
       {note && <p className="text-muted-foreground">{note}</p>}
-      {runs && runs.length === 0 && <p>{empty}</p>}
+      {runs && runs.length === 0 && <EmptyState what={empty.what} next={empty.next} />}
       {runs && runs.length > 0 && (
         <ul className="space-y-4">
           {runs.map((r) => (
@@ -64,7 +64,7 @@ function RunsBlock({
 }
 
 export function RunningBlock(): JSX.Element {
-  return <RunsBlock id="running" title="Running runs" state="open" icon={Play} tone="blue" empty="No running runs" primary />
+  return <RunsBlock id="running" title="Running runs" state="open" icon={Play} empty={{ what: 'No running runs', next: 'A run appears here once the controller starts one.' }} primary />
 }
 
 export function ParkedBlock(): JSX.Element {
@@ -74,8 +74,7 @@ export function ParkedBlock(): JSX.Element {
       title="Parked runs"
       state="parked"
       icon={PauseCircle}
-      tone="grey"
-      empty="No parked runs"
+      empty={{ what: 'No parked runs', next: 'A run appears here when the usage brake or lighthouse pause stops it.' }}
       note="Stopped mid-run by the usage brake or lighthouse pause. Resumes by itself after the reset or the pause."
     />
   )
@@ -85,7 +84,6 @@ function DeferredBlock({
   id,
   title,
   icon,
-  tone,
   pick,
   empty,
   note,
@@ -94,9 +92,8 @@ function DeferredBlock({
   id: string
   title: string
   icon: typeof Play
-  tone: 'yellow' | 'navy'
   pick: (d: { queue: DeferredView[]; night: DeferredView[] }) => DeferredView[]
-  empty: string
+  empty: { what: string; next: string }
   note: (night: string) => string
   badges: boolean
 }): JSX.Element {
@@ -107,14 +104,14 @@ function DeferredBlock({
       id={id}
       title={title}
       icon={icon}
-      tone={tone}
       count={items?.length}
+      announceCount
       error={error}
       errorText={shortErrorText}
       loading={isPending && !error}
     >
       {data && <p className="text-muted-foreground">{note(data.night)}</p>}
-      {items && items.length === 0 && <p>{empty}</p>}
+      {items && items.length === 0 && <EmptyState what={empty.what} next={empty.next} />}
       {items && items.length > 0 && (
         <ul className="space-y-4">
           {items.map((d) => (
@@ -124,7 +121,7 @@ function DeferredBlock({
               </p>
               {badges && (
                 <p>
-                  <span className="rounded-full bg-lh-yellow px-2 py-0.5 text-xs font-medium text-[#14213d]">{d.reason}</span>
+                  <span className={`rounded-full ${roleClass('wait')} px-2 py-0.5 text-xs font-medium`}>{d.reason}</span>
                 </p>
               )}
             </li>
@@ -141,9 +138,8 @@ export function QueueBlock(): JSX.Element {
       id="queue"
       title="Queue"
       icon={Hourglass}
-      tone="yellow"
       pick={(s) => s.queue}
-      empty="Nothing in the queue"
+      empty={{ what: 'Nothing in the queue', next: 'An issue appears here when a brake holds it back.' }}
       note={() => 'Ready to start, held by a brake. The next tick with room starts it.'}
       badges
     />
@@ -156,9 +152,8 @@ export function NightBlock(): JSX.Element {
       id="night"
       title="Night"
       icon={Moon}
-      tone="navy"
       pick={(s) => s.night}
-      empty="Nothing waiting for the night"
+      empty={{ what: 'Nothing waiting for the night', next: 'An issue appears here when it is handed off to the night window.' }}
       note={(night) => {
         const begin = night.split('-')[0] ?? ''
         return begin === '' ? 'Handed off for the night window.' : `Handed off for the night window. Starts from ${begin}.`

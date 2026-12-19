@@ -1,16 +1,17 @@
 import { Trash2 } from 'lucide-react'
 import type { JSX } from 'react'
-import { ApiError } from '@/lib/api'
+import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
 import { useCleanup, useRuns } from '@/lib/queries'
+import { EmptyState } from './EmptyState'
 import { RunSubject } from './RunSubject'
 import { Panel } from './Panel'
 import { WorkspaceLink } from './WorkspaceLink'
 
 function cleanupErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Cleanup list unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}`
+    return `Cleanup list unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
-  return 'Server unreachable'
+  return SERVER_DOWN
 }
 
 export function CleanupList(): JSX.Element {
@@ -22,13 +23,12 @@ export function CleanupList(): JSX.Element {
       id="cleanup"
       title="Workspaces to clean up"
       icon={Trash2}
-      tone="green"
       count={data?.length}
       error={error}
       errorText={cleanupErrorText}
       loading={isPending && !error}
     >
-      {data && data.length === 0 && <p>No workspaces to clean up</p>}
+      {data && data.length === 0 && <EmptyState what="No workspaces to clean up" next="A finished run that leaves its workspace behind appears here." />}
       {data && data.length > 0 && (
         <ul className="space-y-4">
           {data.map((l) => (
@@ -41,6 +41,11 @@ export function CleanupList(): JSX.Element {
                 <code>{l.path}</code>
               </p>
               <p>{l.reason}</p>
+              {l.recovery && (
+                <p>
+                  Recover: <code>{l.recovery}</code>
+                </p>
+              )}
             </li>
           ))}
         </ul>

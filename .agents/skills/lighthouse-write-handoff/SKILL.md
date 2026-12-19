@@ -33,9 +33,10 @@ works as described below.
 1. Push the branch, never the default branch, with `dangerouslyDisableSandbox: true`:
    ```bash
    B=$(lighthouse config forge.default_branch) || exit 2
-   [ "$(git branch --show-current)" = "$B" ] || git push -u origin HEAD
+   case "$(git branch --show-current)" in "$B"|closecheck/*) ;; *) git push -u origin HEAD ;; esac
    ```
    The resumed run can land on another node, where commits that were not pushed are missing.
+   On a `closecheck/` branch (a close-check workspace) never push: nobody pushes that branch, and the next run reads the default branch.
    A failed push does not block the pause: its error line goes under `Watch out:`.
 2. Build the block as in *Output format*. Add what is uncommitted (from `git status --short`),
    the resume moment (when the session may continue: the reset time the guard names) and, if
@@ -246,6 +247,7 @@ tick starts the next phase itself. Two entries:
    `lighthouse-start-issue` (controller run, the route line carries `— blocker #<x> open`) —
    then `worktree:` and `branch:` are the own worktree and branch of the issue. From `main`
    the controller puts an executing handoff on hold and never stacks.
+   From a close-check workspace (branch `closecheck/…`), `worktree:` is the main checkout and `branch:` the default branch, also for `/lighthouse-close-issue`: never the `closecheck/` branch, which `IssueBranches` skips.
 4. **`when:`** is `now`, unless the user chooses or asks for `night`.
 5. **Post** the block, after a push. First push the branch, never the default branch, also when
    `lighthouse post-artefact` posted nothing (it pushes only as a side effect of a new
@@ -253,9 +255,10 @@ tick starts the next phase itself. Two entries:
    commits. With `dangerouslyDisableSandbox: true`:
    ```bash
    B=$(lighthouse config forge.default_branch) || exit 2
-   [ "$(git branch --show-current)" = "$B" ] || git push -u origin HEAD
+   case "$(git branch --show-current)" in "$B"|closecheck/*) ;; *) git push -u origin HEAD ;; esac
    ```
    A failed push does not block the post: its error line goes under `Watch out:` in the block.
+   On a `closecheck/` branch never push, as in step 1.
    Exception on the workflow route (a controller run, if present): when the unpushed range (`origin/<branch>..HEAD`, or from the merge-base with `origin/<default branch>` when the branch is not on origin) touches `.github/workflows/` itself (what a merge of `origin/<default branch>` brings in does not count), never push (`workflow-push-gate` blocks it): run V2b of `/lighthouse-write-pr` with `lighthouse roborev-gate gate --push` first, then post the block with `next: push-workflows`, `after: /lighthouse-write-pr <nr>` (only while there is no PR) and `roborev: <the output of lighthouse roborev-gate body-line --push>`; the workflow pusher pushes. When the push record after V2b is not `done` (`gate --push` gave `skip`, or `record --skip`), post no handoff with `next: push-workflows`: run V2b again. When it cannot run (a Codex alarm, no `claude` on PATH), post a handoff to the human with the reason, never to the pusher.
    Then post:
    ```bash

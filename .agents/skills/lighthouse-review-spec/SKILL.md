@@ -104,7 +104,7 @@ Do not touch `config.toml` for that; the flag overrules the profile per call.
 
 ### Structured output
 
-`findings.schema.json` (next to this file) enforces the final answer through
+`.agents/skills/lighthouse-review-spec/findings.schema.json` (next to this file) enforces the final answer through
 `codex exec --output-schema`. The schema starts with a free `review_markdown` field and only
 then the validated fields — that order is functional, not cosmetic: structured generation
 follows the schema order, so the reviewer first writes its report freely and structures it afterwards.
@@ -190,11 +190,48 @@ round a snapshot of the spec:
 cp <spec> <ATTEMPT>/round-<n>.snapshot.md
 ```
 
-**Only round 1 is a review:**
+#### Direction check (before every round)
+
+Every round also checks the direction: the references to tenets, strategy and area lines in the
+spec, and the decisions against them. Run it before the dispatch of round 1; a round n ≥ 2 reruns it on the fixed document (below):
+
+```bash
+lighthouse direction refs <spec> > <ATTEMPT>/round-<n>.refs.txt 2>&1; echo "exit=$?"
+```
+
+Read the exit code and the file (stdout and stderr both went into it):
+
+- Exit 0 with an empty file, or only lines that start with `direction refs: overgeslagen`, means
+  nothing to report: leave the refs file out of the context.
+- Exit 1: the file is both context and findings. Pass it as `--context <ATTEMPT>/round-1.refs.txt`;
+  every line is a finding the reviewer must put in its report (its *Direction* section says so),
+  and at the gate you check that each line is there.
+- Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help):
+  write one line `COULD NOT CHECK: direction refs` followed by the reason into the file, pass it as
+  context all the same and report it in the gate message. That is never a silent green.
+
+The direction documents are more `--context` paths, from `lighthouse config`:
+
+- `lighthouse config paths.strategy` and `lighthouse config paths.tenets`: one file each;
+- every `.md` file in `lighthouse config paths.areas`, a directory: all of them, so the reviewer
+  sees the *Bewust niet* of the right area even when the spec names no area ID.
+
+A repo without those paths skips that context. Call these paths plus the refs file (if any) the
+`<direction context>`: every `--context` of round 1 and of its retry, and the context lines of
+the Opus dispatch. 
+
+Round n ≥ 2: before each verification round run the same command into
+`<ATTEMPT>/round-<n>.refs.txt` and read it the same way. The verifier prompt takes no refs file
+(it judges only the fix diff), so you carry the result yourself: every line is a direction finding
+of round n, put in the round's table next to the verifier's and judged at the gate, and a
+`COULD NOT CHECK` line goes in the gate message. A fix can bring a bad citation; this catches it.
+
+**Only round 1 is a review**, with the `<direction context>` as `--context` (leave it out when
+there is none):
 
 ```bash
 lighthouse review-run --kind spec --skill-dir .agents/skills/lighthouse-review-spec \
-  <spec> 1 <ATTEMPT>/round-1.json none [max]
+  <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>]
 ```
 
 **Round n ≥ 2 runs only if round n-1 had a BLOCKER/MAJOR with `accept`.** `defer` does not
@@ -413,7 +450,7 @@ A clean context still helps; other blind spots you do not get for free.
   through `--kind plan` (or `--prompt`/`--schema`) and the spec(s) through `--context` (see
   `lighthouse review-run --help`).
 - Verification: `lighthouse review-run --kind spec --verify` is the same runner, with
-  `verifier-prompt.md` and `verification.schema.json` instead of the round-1 prompt and schema.
+  `.agents/skills/lighthouse-review-spec/verifier-prompt.md` and `.agents/skills/lighthouse-review-spec/verification.schema.json` instead of the round-1 prompt and schema.
   From round 2 on it runs instead of the round-1 call (step 2).
-- Tune the prompt in `reviewer-prompt.md` — this SKILL.md never reads the content, only the
+- Tune the prompt in `.agents/skills/lighthouse-review-spec/reviewer-prompt.md` — this SKILL.md never reads the content, only the
   placeholders.

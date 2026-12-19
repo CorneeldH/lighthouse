@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { EmptyState } from '@/components/EmptyState'
 import { forgeErrorText, type TelemetryFilter } from '@/lib/api'
 import { useTelemetryCoverage } from '@/lib/queries'
 
@@ -19,7 +20,7 @@ export function CoverageView({ filter }: { filter: TelemetryFilter }): JSX.Eleme
           {lines[0]?.note && <span className="ml-2 text-xs text-muted-foreground">{lines[0].note}</span>}
         </p>
       )}
-      {q.data && !q.data.not_migrated && lines.length === 0 && <p>No coverage lines</p>}
+      {q.data && !q.data.not_migrated && lines.length === 0 && <EmptyState what="No coverage lines" next="Lines appear here once telemetry is collected: run `lighthouse telemetry collect`." />}
       {q.data && !q.data.not_migrated && lines.length > 0 && (
         <ul className="space-y-1 text-sm">
           {lines.map((l) => (

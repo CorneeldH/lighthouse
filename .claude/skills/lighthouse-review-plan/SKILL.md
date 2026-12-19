@@ -71,13 +71,13 @@ answer, because that prompt does not carry the suffix. Then, above the steps bel
 ## What it shares with the spec review
 
 One runner: `lighthouse review-run --kind plan` is the runner of the spec review, with the plan
-prompt (`reviewer-prompt.md`) and the plan schema (`findings.schema.json`, with a required `cat` field). The clean
+prompt (`.claude/skills/lighthouse-review-plan/reviewer-prompt.md`) and the plan schema (`.claude/skills/lighthouse-review-plan/findings.schema.json`, with a required `cat` field). The clean
 `CODEX_HOME` (`~/.codex-specreview/`), `--sandbox read-only`, exit codes 2/3/4/5 and the choice
 of level (`high`; `max` per run when a missed blocker is expensive, never `xhigh`) are in
 `lighthouse-review-spec`, *Prerequisites*. Read that when Codex stalls.
 
 From round 2 on an Opus subagent verifies, with the verification prompt
-(`verifier-prompt.md`) and the verification schema (`verification.schema.json`). It does not
+(`.claude/skills/lighthouse-review-plan/verifier-prompt.md`) and the verification schema (`.claude/skills/lighthouse-review-plan/verification.schema.json`). It does not
 search for problems again; it only verifies whether the fixes of the previous round hold (see
 *Workflow*, step 5).
 
@@ -173,6 +173,43 @@ date -u +%Y-%m-%dT%H:%M:%SZ
 
 Before *every* dispatch a snapshot of the plan: `cp <plan> <ATTEMPT>/round-<n>.snapshot.md`.
 
+#### Direction check (before every round)
+
+Every round also checks the direction: the references to tenets, strategy and area lines in the
+plan, and the decisions against them. Run it before the dispatch of round 1; a round n ≥ 2 reruns it on the fixed document (below):
+
+```bash
+lighthouse direction refs <plan> > <ATTEMPT>/round-<n>.refs.txt 2>&1; echo "exit=$?"
+```
+
+Read the exit code and the file (stdout and stderr both went into it):
+
+- Exit 0 with an empty file, or only lines that start with `direction refs: overgeslagen`, means
+  nothing to report: leave the refs file out of the context.
+- Exit 1: the file is both context and findings. Pass it as `--context <ATTEMPT>/round-1.refs.txt`;
+  every line is a finding the reviewer must put in its report (its *Direction* section says so),
+  and at the gate you check that each line is there.
+- Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help):
+  write one line `COULD NOT CHECK: direction refs` followed by the reason into the file, pass it as
+  context all the same and report it in the gate message. That is never a silent green.
+
+The direction documents are more `--context` paths, from `lighthouse config`:
+
+- `lighthouse config paths.strategy` and `lighthouse config paths.tenets`: one file each;
+- every `.md` file in `lighthouse config paths.areas`, a directory: all of them, so the reviewer
+  sees the *Bewust niet* of the right area even when the plan names no area ID.
+
+A repo without those paths skips that context. Call these paths plus the refs file (if any) the
+`<direction context>`: every `--context` of round 1 and of its retry, and the context lines of
+the Opus dispatch. 
+
+Round n ≥ 2: before each verification round run the same command into
+`<ATTEMPT>/round-<n>.refs.txt` and read it the same way. The verifier prompt takes no refs file
+(it judges only the fix diff), so you carry the result yourself: every line is a direction finding
+of round n, put in the round's table next to the verifier's and judged at the gate, and a
+`COULD NOT CHECK` line goes in the gate message. A fix can bring a bad citation; this catches it.
+
+
 **Only round 1 is a review**, and it is always paired: Codex and Opus side by side (*Round 1:
 Codex and Opus*, below). Only the retry from the table there runs Codex alone. Do it yourself, as
 a Bash call with `run_in_background: true` and `dangerouslyDisableSandbox: true`; the command
@@ -180,11 +217,11 @@ stays on one line, and the runner is called in exactly this form, `lighthouse re
 rule `Bash(lighthouse review-run:*)` in `.claude/settings.json` (from `lighthouse init`) matches on that prefix:
 
 ```bash
-lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
+lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
 ```
 
 `[max]` is the level slot: leave it out, or write `max` if you want it. The `--context` paths are
-the spec(s) from step 4. Read only the exit code, never `round-1.retry.log`. On success make the
+the spec(s) from step 4, then the `<direction context>`. Read only the exit code, never `round-1.retry.log`. On success make the
 `ID` table with the jq fragment from *Opus dispatch*, on `round-1.json`, without a banner. On a
 non-zero exit:
 
@@ -213,7 +250,7 @@ dispatch (the same `lighthouse forge issue view` line as step 4) — otherwise t
 of the fix.
 
 Then dispatch the verifier: the subagent from *Opus dispatch* (at the bottom), with
-`verifier-prompt.md`, `PRIOR` = `<ATTEMPT>/round-<n-1>.json`, as context the spec(s) from step 4
+`.claude/skills/lighthouse-review-plan/verifier-prompt.md`, `PRIOR` = `<ATTEMPT>/round-<n-1>.json`, as context the spec(s) from step 4
 plus `<ATTEMPT>/round-<n>.fixes.diff`, and `OUT` = `<ATTEMPT>/round-<n>.json`. Always Opus, also
 when Codex still has budget: Codex is spared for round 1. No banner: this is the rule, no
 fallback.
@@ -259,7 +296,7 @@ round is by assignment, not a failure. Change no model or harness by yourself.
 
    ```bash
    lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.codex.json \
-     none [max] --context <spec path> [--context <spec path 2>] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
+     none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
    ```
 
    `[max]` is the level slot: leave it out, or write `max` if you want it, like in the retry
@@ -512,12 +549,12 @@ One dispatch, three roles: the Opus side of the pair in round 1, the fallback wh
 not make round 1, and the verifier in every round ≥ 2.
 
 Dispatch a `general-purpose` subagent with `model: "opus"` and the text between
-`---BEGIN PROMPT---` and `---END PROMPT---` from `reviewer-prompt.md` (round 1) or
-`verifier-prompt.md` (round ≥ 2), the placeholders filled in by hand: `{{CONTEXT_PATHS}}` as
-lines `- <path>`, and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph
+`---BEGIN PROMPT---` and `---END PROMPT---` from `.claude/skills/lighthouse-review-plan/reviewer-prompt.md` (round 1) or
+`.claude/skills/lighthouse-review-plan/verifier-prompt.md` (round ≥ 2), the placeholders filled in by hand: `{{CONTEXT_PATHS}}` as
+lines `- <path>` (in round 1 the spec(s) and the `<direction context>`), and `{{PRIOR_REVIEW_BLOCK}}` empty in round 1 and from round 2 on the paragraph
 that `lighthouse review-run` builds as `prior_block`, with `PRIOR` and its `.decisions.json` sidecar filled
-in. Instruct it to write the JSON answer following `findings.schema.json` or
-`verification.schema.json` to `OUT`. Compute the
+in. Instruct it to write the JSON answer following `.claude/skills/lighthouse-review-plan/findings.schema.json` or
+`.claude/skills/lighthouse-review-plan/verification.schema.json` to `OUT`. Compute the
 `ID` column yourself, **before** sorting. In a paired round 1 you skip this table
 (step 5): `blind` makes the table.
 
@@ -550,7 +587,7 @@ jq -r '.verified // empty | "VERIFIED: " + (if length == 0 then "none" else join
   an approval.
 - **Resuming an old attempt.** A new review is a new `start`; the measurement counts only the
   newest attempt per chain.
-- **Dispatching a verification round with `reviewer-prompt.md` or without `--verify`.** That starts
+- **Dispatching a verification round with `.claude/skills/lighthouse-review-plan/reviewer-prompt.md` or without `--verify`.** That starts
   discovery again, and that is exactly the loop the verification rounds closed.
 - **Sending a verification round to Codex.** Codex is for round 1; the verification runs on
   Opus, also when the Codex budget is still ample.

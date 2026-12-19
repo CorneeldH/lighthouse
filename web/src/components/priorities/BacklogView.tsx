@@ -1,5 +1,7 @@
 import type { JSX } from 'react'
+import { EmptyState } from '@/components/EmptyState'
 import { issueHref } from '@/lib/issueHref'
+import { roleClass } from '@/components/role'
 import { MilestoneTitle } from './MilestoneTitle'
 import { withoutMilestone, type UnassignedRow } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
@@ -14,7 +16,7 @@ function relationText(row: UnassignedRow): string | null {
 function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] }): JSX.Element {
   const { node } = row
   const relation = relationText(row)
-  const underlined = node.state === 'needs_mind' || node.state === 'needs_hands'
+  const underlined = node.state === 'needs_session' || node.state === 'needs_action'
   // A closed milestone keeps its colour; the rest is grey.
   const color = node.milestone ? (colors.get(`${node.repo}#m${node.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
   return (
@@ -36,7 +38,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
         href={issueHref(node.repo, node.number, node.url)}
         target="_blank"
         rel="noreferrer"
-        className={`shrink-0 font-semibold text-lh-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
+        className={`shrink-0 font-semibold text-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
       >
         {node.number}
       </a>
@@ -46,8 +48,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
       )}
       {relation !== null && (
         <span
-          className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold"
-          style={{ background: 'var(--lh-blue)', color: '#fff' }}
+          className={`shrink-0 rounded-full ${roleClass('neutral')} px-2 py-0.5 text-xs font-semibold`}
         >
           {relation}
         </span>
@@ -61,7 +62,7 @@ export function BacklogView({ graph, repos, selected, colors }: ViewProps): JSX.
   return (
     <div data-testid="view-backlog" className="w-full">
       {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No open issues in the backlog.</p>
+        <EmptyState what="No open issues in the backlog." next="An issue without a milestone appears here; clear the repo filter if you expected one." />
       ) : (
         <ul className="flex flex-col gap-2">
           {rows.map((row) => (

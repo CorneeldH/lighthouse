@@ -185,7 +185,7 @@ func TestLoadLabelsDefaults(t *testing.T) {
 	}
 	want := Labels{
 		BlockedIssue: "blocked-issue", BlockedExternal: "blocked-external",
-		NeedsMind: "needs-mind", NeedsHands: "needs-hands",
+		NeedsSession: "needs-session", NeedsAction: "needs-action",
 	}
 	if r.Labels != want {
 		t.Errorf("labels = %+v, want %+v", r.Labels, want)
@@ -199,8 +199,8 @@ repo = "o/r"
 [labels]
 blocked_issue = "3-blocked-issue"
 blocked_external = "3-blocked-external"
-needs_mind = "3-needs-mind"
-needs_hands = "3-needs-hands"
+needs_session = "3-needs-session"
+needs_action = "3-needs-action"
 location_prefix = "1-loc:"
 area_prefix = "2-area:"
 `
@@ -213,7 +213,7 @@ area_prefix = "2-area:"
 		t.Errorf("prefixes: %+v", l)
 	}
 	want := []string{
-		"3-blocked-issue", "3-blocked-external", "3-needs-mind", "3-needs-hands",
+		"3-blocked-issue", "3-blocked-external", "3-needs-session", "3-needs-action",
 	}
 	got := l.Blocking()
 	if len(got) != len(want) {
@@ -364,8 +364,8 @@ func TestLoadDefaultsFromConfig(t *testing.T) {
 		{"forge.default_branch", r.DefaultBranch, "main"},
 		{"labels.blocked_issue", r.Labels.BlockedIssue, "blocked-issue"},
 		{"labels.blocked_external", r.Labels.BlockedExternal, "blocked-external"},
-		{"labels.needs_mind", r.Labels.NeedsMind, "needs-mind"},
-		{"labels.needs_hands", r.Labels.NeedsHands, "needs-hands"},
+		{"labels.needs_session", r.Labels.NeedsSession, "needs-session"},
+		{"labels.needs_action", r.Labels.NeedsAction, "needs-action"},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s: Load %q, want %q", tt.key, tt.got, tt.want)
@@ -629,7 +629,7 @@ func TestLoadProjectOwner(t *testing.T) {
 // Production change that turns it red: NeedsName without one of the two keys, or with
 // blocked_*, returns the wrong name.
 func TestLabelsNeedsName(t *testing.T) {
-	l := Labels{BlockedIssue: "b-i", BlockedExternal: "b-e", NeedsMind: "n-m", NeedsHands: "n-h"}
+	l := Labels{BlockedIssue: "b-i", BlockedExternal: "b-e", NeedsSession: "n-m", NeedsAction: "n-h"}
 	for _, tc := range []struct {
 		labels []string
 		want   string
@@ -647,10 +647,10 @@ func TestLabelsNeedsName(t *testing.T) {
 }
 
 // Fails when Load stops filling Repo.Paths from [paths], or when other [paths] keys
-// (history, mirror_exceptions) make Load fail.
+// (mirror_exceptions) make Load fail.
 func TestLoadReadsPaths(t *testing.T) {
 	body := "[forge]\nrepo = \"o/r\"\n[paths]\nlabels = \"docs/developer/labels.md\"\n" +
-		"tenets = \"docs/t.md\"\nareas = \"docs/areas\"\nstrategy = \"docs/s.md\"\nhistory = \"h.md\"\nmirror_exceptions = [\"x\"]\n"
+		"tenets = \"docs/t.md\"\nareas = \"docs/areas\"\nstrategy = \"docs/s.md\"\nmirror_exceptions = [\"x\"]\n"
 	r, err := Load(write(t, body))
 	if err != nil {
 		t.Fatal(err)
@@ -820,21 +820,83 @@ func TestLoadComponentsNotReadWhenNotNeeded(t *testing.T) {
 	}
 }
 
-func TestLoadFileRejectsOldLabelKeys(t *testing.T) {
-	for _, key := range config.OldLabelKeys {
-		t.Run(key, func(t *testing.T) {
-			dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[labels]\n"+key+" = \"x\"\n")
+// removedLabelKeys counts the [labels] keys in config.RemovedKeys.
+func removedLabelKeys() int {
+	n := 0
+	for _, k := range config.RemovedKeys {
+		if k.Table == "labels" {
+			n++
+		}
+	}
+	return n
+}
+
+// TestLoadRefusesOldNeedsKeys pins that LoadFile refuses a removed [labels] key as config.Load does.
+func TestLoadRefusesOldNeedsKeys(t *testing.T) {
+	cases := []struct {
+		key, want, notWant string
+	}{
+		{"needs_mind", "lighthouse labels migrate", ""},
+		{"needs_hands", "lighthouse labels migrate", ""},
+		{"needs_shaping", "[labels] needs_session", "labels migrate"},
+		{"needs_decision", "[labels] needs_session", "labels migrate"},
+		{"needs_testing", "[labels] needs_action", "labels migrate"},
+	}
+	if n := removedLabelKeys(); len(cases) != n {
+		t.Fatalf("config.RemovedKeys has %d [labels] keys, want the %d keys of this table", n, len(cases))
+	}
+	for _, c := range cases {
+		t.Run(c.key, func(t *testing.T) {
+			dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[labels]\n"+c.key+" = \"x\"\n")
 			_, err := LoadFile(filepath.Join(dir, "lighthouse.toml"))
-			if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "lighthouse labels migrate") {
-				t.Errorf("LoadFile error = %v, want it to name %s and lighthouse labels migrate", err, key)
+			if err == nil || !strings.Contains(err.Error(), c.key) || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("LoadFile error = %v, want it to name %s and %q", err, c.key, c.want)
+			}
+			if c.notWant != "" && strings.Contains(err.Error(), c.notWant) {
+				t.Errorf("LoadFile error = %v, want it not to name %q", err, c.notWant)
 			}
 		})
 	}
 }
 
-func TestDefaultLabelsNeedsMind(t *testing.T) {
+// TestLoadFileRefusesRemovedKey pins that LoadFile refuses a key of RemovedKeys as config.Load does.
+func TestLoadFileRefusesRemovedKey(t *testing.T) {
+	old := config.RemovedKeys
+	config.RemovedKeys = []config.RemovedKey{{Table: "test_gate", Key: "old_cmd", Version: "v0.40.0"}}
+	t.Cleanup(func() { config.RemovedKeys = old })
+	dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[test_gate]\nold_cmd = \"x\"\n")
+	path := filepath.Join(dir, "lighthouse.toml")
+	want := path + ": test_gate.old_cmd: verwijderd in v0.40.0: lighthouse init --upgrade"
+	if _, err := LoadFile(path); err == nil || err.Error() != want {
+		t.Fatalf("LoadFile error = %v, want %q", err, want)
+	}
+}
+
+// TestLoadFileRefusesPathsHistory pins the real list for LoadFile: paths.history is removed.
+func TestLoadFileRefusesPathsHistory(t *testing.T) {
+	dir := write(t, "[forge]\nrepo = \"o/r\"\n\n[paths]\nhistory = \"h.md\"\n")
+	path := filepath.Join(dir, "lighthouse.toml")
+	want := path + ": paths.history: verwijderd in v0.29.0-dev.90: lighthouse init --upgrade"
+	if _, err := LoadFile(path); err == nil || err.Error() != want {
+		t.Fatalf("LoadFile error = %v, want %q", err, want)
+	}
+}
+
+func TestDefaultLabelsNeedsSession(t *testing.T) {
 	l := DefaultLabels()
-	if l.NeedsMind != "needs-mind" || l.NeedsHands != "needs-hands" {
-		t.Errorf("DefaultLabels = %+v, want needs-mind and needs-hands", l)
+	if l.NeedsSession != "needs-session" || l.NeedsAction != "needs-action" {
+		t.Errorf("DefaultLabels = %+v, want needs-session and needs-action", l)
+	}
+}
+
+// Fails when Load stops filling Paths.Glossary from [paths] glossary.
+func TestPathsGlossaryRead(t *testing.T) {
+	const want = "docs/woordenlijst.md"
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[paths]\nglossary = \""+want+"\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Paths.Glossary != want {
+		t.Errorf("Paths.Glossary = %q, want %q", r.Paths.Glossary, want)
 	}
 }

@@ -103,7 +103,7 @@ func uninstall(o Options) error {
 	return nil
 }
 
-// seededPaths reads the [paths] labels, strategy, tenets and areas of lighthouse.toml: the
+// seededPaths reads the [paths] labels, strategy, tenets, areas and glossary of lighthouse.toml: the
 // files init seeds and the project keeps. A missing or unreadable lighthouse.toml, or an
 // empty key, gives nothing.
 func seededPaths(root string) []string {
@@ -117,13 +117,14 @@ func seededPaths(root string) []string {
 			Strategy string `toml:"strategy"`
 			Tenets   string `toml:"tenets"`
 			Areas    string `toml:"areas"`
+			Glossary string `toml:"glossary"`
 		} `toml:"paths"`
 	}
 	if _, err := toml.Decode(string(b), &cfg); err != nil {
 		return nil
 	}
 	var out []string
-	for _, p := range []string{cfg.Paths.Labels, cfg.Paths.Strategy, cfg.Paths.Tenets, cfg.Paths.Areas} {
+	for _, p := range []string{cfg.Paths.Labels, cfg.Paths.Strategy, cfg.Paths.Tenets, cfg.Paths.Areas, cfg.Paths.Glossary} {
 		if p != "" {
 			out = append(out, p)
 		}
@@ -374,11 +375,58 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 		notes = append(notes, note...)
 	}
 
+	seedNotes, err := revertSeeds(root, c, load)
+	if err != nil {
+		return nil, err
+	}
+	notes = append(notes, seedNotes...)
+
 	settingsNotes, err := revertSettings(c, inFiles(settingsPath), load)
 	if err != nil {
 		return nil, err
 	}
 	return append(notes, settingsNotes...), nil
+}
+
+// revertSeeds plans the removal of each seeded file that still has the content init wrote
+// (line endings aside, as in reconcile.decide). A file that is gone is left alone; a file that
+// was changed is the project's now and gets a kept note, unless the closing report already
+// names it as a seeded path of lighthouse.toml.
+func revertSeeds(root string, c created.Created, load func(string) (*planned, error)) ([]string, error) {
+	var notes []string
+	reported := seededPaths(root)
+	for rel, sum := range c.Seeds {
+		untouched, err := seedUntouched(root, rel, sum)
+		if err != nil {
+			return nil, err
+		}
+		if !untouched {
+			if _, ok, _ := readFile(root, rel); ok && safeRel("seeds", rel) == nil && !slices.Contains(reported, rel) {
+				notes = append(notes, fmt.Sprintf("kept: %s (project file after seeding)", rel))
+			}
+			continue
+		}
+		p, err := load(rel)
+		if err != nil {
+			return nil, err
+		}
+		p.delete = true
+	}
+	return notes, nil
+}
+
+// seedUntouched is whether the seeded file rel is inside the repository, exists and still has
+// the content with hash sum, line endings aside. created.toml is data on disk, so a path that
+// leaves the repository is skipped.
+func seedUntouched(root, rel, sum string) (bool, error) {
+	if safeRel("seeds", rel) != nil {
+		return false, nil
+	}
+	b, ok, err := readFile(root, rel)
+	if err != nil || !ok {
+		return false, err
+	}
+	return manifest.Sum(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))) == sum, nil
 }
 
 // keptOther is the note for a file init created that holds other content now.
