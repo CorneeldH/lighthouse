@@ -1010,8 +1010,10 @@ terwijl `Check` haar afwijst.
 **De poort.** Eerst controleert de poort dat de skill van `command` op `origin/<standaardbranch>`
 staat (`.claude/skills/<naam>/SKILL.md`). Zo niet, dan is het een fout, geen skip:
 `COULD NOT CHECK: /lighthouse-reflect is not installed — run /lighthouse-upgrade`, de slot blijft
-staan en de tick eindigt met exitcode 1. Op `light` gebeurt dat dus bij elke tick. Een repo zonder
-forge of zonder `labels.needs_session` geeft ook een fout. Daarna de dubbele poort: de run start als
+staan en de tick eindigt met exitcode 1. Op `light` gebeurt dat dus bij elke tick. Kan git de ref
+niet lezen (geen `origin/<standaardbranch>`, geen repository), dan is het ook een fout, maar een
+andere: `COULD NOT CHECK: git ls-tree <ref> for <command>: …`, zonder het advies om te upgraden.
+Een repo zonder forge of zonder `labels.needs_session` geeft ook een fout. Daarna de dubbele poort: de run start als
 de nieuwe sessies minstens `min_sessions` zijn **of** de nieuwe bevindingen minstens `min_findings`.
 Anders `skip`, met beide tellingen in de regel
 (`N new sessions (min M), F new findings (min G) in the last D days`). Het run-id is
