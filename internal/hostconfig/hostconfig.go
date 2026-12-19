@@ -709,6 +709,13 @@ type HubMachine struct {
 	TokenFile string
 }
 
+// rawHubMachine is one [hub.machines.<name>] table as decoded.
+type rawHubMachine struct {
+	TokenFile *string `toml:"token_file"`
+}
+
+func (m rawHubMachine) tokenFile() *string { return m.TokenFile }
+
 var hubMachineName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // LoadHub reads the [hub] table of the host.toml at path. A missing file, an empty path or a
@@ -722,12 +729,10 @@ func LoadHub(path string) (Hub, error) {
 	}
 	var raw struct {
 		Hub struct {
-			URL       *string `toml:"url"`
-			TokenFile *string `toml:"token_file"`
-			Machine   *string `toml:"machine"`
-			Machines  map[string]struct {
-				TokenFile *string `toml:"token_file"`
-			} `toml:"machines"`
+			URL       *string                  `toml:"url"`
+			TokenFile *string                  `toml:"token_file"`
+			Machine   *string                  `toml:"machine"`
+			Machines  map[string]rawHubMachine `toml:"machines"`
 		} `toml:"hub"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
@@ -742,45 +747,74 @@ func LoadHub(path string) (Hub, error) {
 			return Hub{}, fmt.Errorf("%s: unknown key in %s", key, path)
 		}
 	}
+	return buildHub(raw.Hub.URL, raw.Hub.TokenFile, raw.Hub.Machine, hubTokenFiles(raw.Hub.Machines))
+}
+
+// hubTokenFiles flattens the decoded [hub.machines] entries to their token_file keys.
+func hubTokenFiles[V interface{ tokenFile() *string }](m map[string]V) map[string]*string {
+	out := make(map[string]*string, len(m))
+	for k, v := range m {
+		out[k] = v.tokenFile()
+	}
+	return out
+}
+
+// buildHub validates the decoded [hub] values.
+func buildHub(url, tokenFile, machine *string, machines map[string]*string) (Hub, error) {
 	var h Hub
-	r := raw.Hub
-	setString(&h.URL, r.URL)
-	setString(&h.TokenFile, r.TokenFile)
-	setString(&h.Machine, r.Machine)
-	if h.URL != "" {
-		if err := checkServeURL("hub.url", h.URL); err != nil {
+	setString(&h.URL, url)
+	setString(&h.TokenFile, tokenFile)
+	setString(&h.Machine, machine)
+	if err := checkHubSelf(h, machine != nil); err != nil {
+		return Hub{}, err
+	}
+	for _, name := range sortedKeys(machines) {
+		hm, err := checkHubMachine(name, h.Machine, machines[name])
+		if err != nil {
 			return Hub{}, err
-		}
-	}
-	if r.Machine != nil && !hubMachineName.MatchString(h.Machine) {
-		return Hub{}, fmt.Errorf("hub.machine: %q is not lowercase letters, digits, - or _", h.Machine)
-	}
-	if h.URL != "" {
-		if h.Machine == "" {
-			return Hub{}, errors.New("hub.machine: missing; a work machine with hub.url needs a machine name")
-		}
-		if h.TokenFile == "" {
-			return Hub{}, errors.New("hub.token_file: missing; a work machine with hub.url needs a token file")
-		}
-	}
-	for _, name := range sortedKeys(r.Machines) {
-		key := "hub.machines." + name
-		if !hubMachineName.MatchString(name) {
-			return Hub{}, fmt.Errorf("%s: the name is not lowercase letters, digits, - or _", key)
-		}
-		if name == h.Machine {
-			return Hub{}, fmt.Errorf("%s: the name is the machine of this host itself", key)
-		}
-		tf := r.Machines[name].TokenFile
-		if tf == nil || *tf == "" {
-			return Hub{}, fmt.Errorf("%s.token_file: missing", key)
 		}
 		if h.Machines == nil {
 			h.Machines = map[string]HubMachine{}
 		}
-		h.Machines[name] = HubMachine{TokenFile: *tf}
+		h.Machines[name] = hm
 	}
 	return h, nil
+}
+
+// checkHubSelf validates url, machine and token_file of this host; machineSet is true when the
+// machine key is in the file.
+func checkHubSelf(h Hub, machineSet bool) error {
+	if machineSet && !hubMachineName.MatchString(h.Machine) {
+		return fmt.Errorf("hub.machine: %q is not lowercase letters, digits, - or _", h.Machine)
+	}
+	if h.URL == "" {
+		return nil
+	}
+	if err := checkServeURL("hub.url", h.URL); err != nil {
+		return err
+	}
+	if h.Machine == "" {
+		return errors.New("hub.machine: missing; a work machine with hub.url needs a machine name")
+	}
+	if h.TokenFile == "" {
+		return errors.New("hub.token_file: missing; a work machine with hub.url needs a token file")
+	}
+	return nil
+}
+
+// checkHubMachine validates one [hub.machines.<name>] entry.
+func checkHubMachine(name, self string, tokenFile *string) (HubMachine, error) {
+	key := "hub.machines." + name
+	if !hubMachineName.MatchString(name) {
+		return HubMachine{}, fmt.Errorf("%s: the name is not lowercase letters, digits, - or _", key)
+	}
+	if name == self {
+		return HubMachine{}, fmt.Errorf("%s: the name is the machine of this host itself", key)
+	}
+	if tokenFile == nil || *tokenFile == "" {
+		return HubMachine{}, fmt.Errorf("%s.token_file: missing", key)
+	}
+	return HubMachine{TokenFile: *tokenFile}, nil
 }
 
 // AgentsView is the [agentsview] table of host.toml: the optional agentsview integration.

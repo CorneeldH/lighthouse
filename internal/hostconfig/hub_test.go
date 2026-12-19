@@ -70,19 +70,25 @@ func TestLoadHub(t *testing.T) {
 				path = writeHost(t, tc.body)
 			}
 			got, err := LoadHub(path)
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("LoadHub error = %v, want it to contain %q", err, tc.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("LoadHub: %v", err)
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("LoadHub = %+v, want %+v", got, tc.want)
-			}
+			checkHubResult(t, got, err, tc.want, tc.wantErr)
 		})
+	}
+}
+
+// checkHubResult compares the outcome of LoadHub with a wanted Hub or a wanted error text.
+func checkHubResult(t *testing.T, got Hub, err error, want Hub, wantErr string) {
+	t.Helper()
+	if wantErr != "" {
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Fatalf("LoadHub error = %v, want it to contain %q", err, wantErr)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("LoadHub: %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("LoadHub = %+v, want %+v", got, want)
 	}
 }
 
