@@ -79,17 +79,9 @@ func (rc *rowContext) prepare(row prbody.Row, argv []string) (string, string, er
 	if err != nil {
 		return "", "", err
 	}
-	isUI := builtIn != "" // inside the allowlist only through the UI form
-	if !isUI {
-		// The built-in forms allow the cell; it can still be a UI row (ui_test_dir under tests/).
-		// A config that cannot be read changes nothing here, except for an image part.
-		cfg, err := rc.ui()
-		switch {
-		case err != nil && hasImage:
-			return "", "", err
-		case err == nil && cfg != nil:
-			_, isUI = cfg.match(argv)
-		}
+	isUI, err := rc.isUIRow(argv, builtIn, hasImage)
+	if err != nil {
+		return "", "", err
 	}
 	if hasImage {
 		if outcome, detail, err := rc.checkImage(row, link, isUI); err != nil || outcome != "" {
@@ -100,6 +92,27 @@ func (rc *rowContext) prepare(row prbody.Row, argv []string) (string, string, er
 		return "", "", nil
 	}
 	return rc.ensureSetup()
+}
+
+// isUIRow is true for a row the UI form allows: builtIn is the refusal of the built-in forms
+// ("" when they allow the cell, which can still be a UI row, ui_test_dir under tests/). A config
+// that cannot be read changes nothing, except for an image part.
+func (rc *rowContext) isUIRow(argv []string, builtIn string, hasImage bool) (bool, error) {
+	if builtIn != "" {
+		return true, nil // inside the allowlist only through the UI form
+	}
+	cfg, err := rc.ui()
+	if err != nil {
+		if hasImage {
+			return false, err
+		}
+		return false, nil
+	}
+	if cfg == nil {
+		return false, nil
+	}
+	_, isUI := cfg.match(argv)
+	return isUI, nil
 }
 
 // checkImage is "" when the image part of a row has a valid link with provenance.

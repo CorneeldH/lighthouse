@@ -228,17 +228,23 @@ func (p publication) pushLoop() (string, *failure) {
 		if f != nil {
 			return "", f
 		}
-		if newTip == sha {
+		if p.landed(sha, newTip) {
 			return sha, nil // the push landed although it reported an error
-		}
-		if _, err := gitOutput(p.cwd, "merge-base", "--is-ancestor", sha, newTip); err == nil {
-			return sha, nil // it landed and another publication was pushed on top
 		}
 		if newTip == tip {
 			return "", refuse("cannot push to origin: %s", oneLine(pushErr.Error()))
 		}
 		tip = newTip
 	}
+}
+
+// landed is true when sha is origin's tip or lies under it (another publication came on top).
+func (p publication) landed(sha, tip string) bool {
+	if tip == sha {
+		return true
+	}
+	_, err := gitOutput(p.cwd, "merge-base", "--is-ancestor", sha, tip)
+	return err == nil
 }
 
 // originTip fetches origin's lighthouse-evidence into p.tipRef and returns its sha, or "" when
