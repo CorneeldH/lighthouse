@@ -80,41 +80,14 @@ func git(ctx context.Context, env scheduled.Env, dir string, args ...string) (st
 	return out, nil
 }
 
-// window is how many days back the round looks: from the newest document under output_dir at ref
-// up to now, but never below window_min_days or above window_max_days. Without a document it is
-// the minimum.
-func (j *Job) window(ctx context.Context, env scheduled.Env, dir, ref string) (int, error) {
-	out, err := git(ctx, env, dir, "ls-tree", "--name-only", ref, legacyOutputDir+"/")
-	if err != nil {
-		return 0, err
-	}
-	var last time.Time
-	for _, name := range strings.Split(out, "\n") {
-		m := docDate.FindStringSubmatch(filepath.Base(strings.TrimSpace(name)))
-		if m == nil {
-			continue
-		}
-		if d, err := time.Parse(time.DateOnly, m[1]); err == nil && d.After(last) {
-			last = d
-		}
-	}
-	if last.IsZero() {
-		return j.cfg.windowMin, nil
-	}
-	today, _ := time.Parse(time.DateOnly, env.Now.Format(time.DateOnly))
-	days := int(today.Sub(last).Hours() / 24)
-	return max(j.cfg.windowMin, min(j.cfg.windowMax, days)), nil
-}
-
-// recent are the sessions of the repo written within the window, without those of scheduled runs
-// (also the earlier rounds of this job), newest first.
-func (j *Job) recent(env scheduled.Env, days int) ([]sessionFile, error) {
+// recent are the sessions of the repo written since from, without those of scheduled runs (also
+// the earlier rounds of this job), newest first.
+func (j *Job) recent(env scheduled.Env, cutoff time.Time) ([]sessionFile, error) {
 	files, err := findSessions(env.Home, env.Repo)
 	if err != nil {
 		return nil, err
 	}
 	_, scheduledIDs := classify(env.History)
-	cutoff := env.Now.AddDate(0, 0, -days)
 	var out []sessionFile
 	for _, f := range files {
 		if !f.Mod.Before(cutoff) && !scheduledIDs[f.ID] {
@@ -125,7 +98,29 @@ func (j *Job) recent(env scheduled.Env, days int) ([]sessionFile, error) {
 	return out, nil
 }
 
-// Gate implements scheduled.Job: the sessions of both kinds since the last round decide.
+// resultRel is the one file the agent writes, in the root of the workplace.
+const resultRel = "reflect-result.md"
+
+// findingComponents are the components of the corpus; a task review is no part of it.
+const findingComponents = `('plan_review', 'spec_review', 'pr_review')`
+
+// countFindings counts the corpus findings of this repo recorded since from; 0 without a database.
+func countFindings(ctx context.Context, env scheduled.Env, from time.Time) (int, error) {
+	if env.DB == nil {
+		return 0, nil
+	}
+	var n int
+	err := env.DB.QueryRowContext(ctx, `SELECT count(*) FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
+		WHERE t.repo = ? AND f.component IN `+findingComponents+` AND f.recorded_at >= ?`,
+		env.Repo.Slug, from.UTC().Format(time.RFC3339)).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("%s: count findings: %w", Name, err)
+	}
+	return n, nil
+}
+
+// Gate implements scheduled.Job: the new sessions or the new findings decide, either enough. A
+// repo without the skill is an error, never a skip.
 func (j *Job) Gate(ctx context.Context, env scheduled.Env) (scheduled.Verdict, error) {
 	if !j.bound {
 		return scheduled.Verdict{}, errUnbound
@@ -134,66 +129,62 @@ func (j *Job) Gate(ctx context.Context, env scheduled.Env) (scheduled.Verdict, e
 	if branch == "" {
 		branch = "main"
 	}
-	days, err := j.window(ctx, env, env.Repo.Dir, "origin/"+branch)
+	if err := scheduled.SkillInstalled(ctx, env, "origin/"+branch, j.cfg.command); err != nil {
+		return scheduled.Verdict{}, err
+	}
+	newFrom, lookbackFrom, err := j.windows(ctx, env)
 	if err != nil {
 		return scheduled.Verdict{}, err
 	}
-	files, err := j.recent(env, days)
+	files, err := j.recent(env, newFrom)
 	if err != nil {
 		return scheduled.Verdict{}, err
 	}
-	controller, _ := classify(env.History)
-	var nCtl int
-	for _, f := range files {
-		if kind(f.ID, controller) == kindController {
-			nCtl++
-		}
+	found, err := countFindings(ctx, env, newFrom)
+	if err != nil {
+		return scheduled.Verdict{}, err
 	}
-	nInt := len(files) - nCtl
-	if len(files) < j.cfg.minSessions {
-		return scheduled.Verdict{Skip: fmt.Sprintf("%d new sessions in the last %d days (interactive %d, controller %d), below %d",
-			len(files), days, nInt, nCtl, j.cfg.minSessions), Score: len(files)}, nil
+	if len(files) < j.cfg.minSessions && found < j.cfg.minFindings {
+		days := int(env.Now.Sub(newFrom) / day)
+		return scheduled.Verdict{Skip: fmt.Sprintf("%d new sessions (min %d), %d new findings (min %d) in the last %d days",
+			len(files), j.cfg.minSessions, found, j.cfg.minFindings, days), Score: len(files) + found}, nil
 	}
-	return scheduled.Verdict{Score: len(files)}, nil
-}
-
-func (j *Job) outPath(env scheduled.Env) string {
-	return legacyOutputDir + "/" + env.Now.Format(time.DateOnly) + docSuffix
+	return scheduled.Verdict{Score: len(files) + found, RunID: runIDAt(env.Now), Window: &scheduled.Window{
+		NewFrom: newFrom.UTC().Format(time.RFC3339), LookbackFrom: lookbackFrom.UTC().Format(time.RFC3339),
+		Until: env.Now.UTC().Format(time.RFC3339)}}, nil
 }
 
 // Launch implements scheduled.Job.
-func (j *Job) Launch(_ scheduled.Verdict, env scheduled.Env) (scheduled.LaunchPlan, error) {
+func (j *Job) Launch(_ scheduled.Verdict, _ scheduled.Env) (scheduled.LaunchPlan, error) {
 	if !j.bound {
 		return scheduled.LaunchPlan{}, errUnbound
 	}
-	out := j.outPath(env)
 	return scheduled.LaunchPlan{
-		Command:      j.cfg.command + " --corpus " + corpusRel + " --out " + out,
-		Instructions: j.instructions(out),
+		Command:      j.cfg.command + " --corpus " + corpusRel + " --out " + resultRel,
+		Instructions: instructions,
 		Tools:        append([]string(nil), j.cfg.tools...),
 		MaxRuntime:   j.cfg.maxRuntime,
 	}, nil
 }
 
-func (j *Job) instructions(out string) string {
-	return "You are running unattended from a schedule. There is no human to answer questions: ask none.\n" +
-		"Read only the corpus file you get with --corpus; open nothing under ~/.claude/projects/. " +
-		"The corpus has two sections, Interactief and Controller: weigh them apart.\n" +
-		"Write exactly one file, at the path you get with --out (`" + out + "`). Create no issues and no skill files. " +
-		"Do NOT create a git commit and do NOT push: the controller checks and commits the result itself.\n" +
-		"A file anywhere else, or a symlink, fails the run.\n"
-}
+const instructions = "You are running unattended from a schedule. There is no human to answer questions: ask none.\n" +
+	"Read only the corpus file you get with --corpus; open nothing under ~/.claude/projects/. " +
+	"The corpus has two sections, Interactief and Controller: weigh them apart.\n" +
+	"Write exactly one file, at the path you get with --out: only `" + resultRel + "` in the root is written. " +
+	"Create no issues and no skill files. " +
+	"Do NOT create a git commit and do NOT push: the controller checks the result and publishes it itself.\n" +
+	"A file anywhere else, or a symlink, fails the run.\n"
 
 // Stage implements scheduled.Job: it writes the corpus into the work tree.
-func (j *Job) Stage(ctx context.Context, env scheduled.Env, _ scheduled.Verdict) error {
+func (j *Job) Stage(ctx context.Context, env scheduled.Env, v scheduled.Verdict) error {
 	if !j.bound {
 		return errUnbound
 	}
-	days, err := j.window(ctx, env, env.Dir, "HEAD")
+	newFrom, lookbackFrom, err := j.windowOf(ctx, env, v)
 	if err != nil {
 		return err
 	}
-	files, err := j.recent(env, days)
+	files, err := j.recent(env, newFrom)
 	if err != nil {
 		return err
 	}
@@ -222,7 +213,7 @@ func (j *Job) Stage(ctx context.Context, env scheduled.Env, _ scheduled.Verdict)
 			return err
 		}
 	}
-	in, err := j.findingsInput(ctx, env, days)
+	in, err := j.findingsInput(ctx, env, newFrom, lookbackFrom)
 	if err != nil {
 		return err
 	}
@@ -234,16 +225,15 @@ func (j *Job) Stage(ctx context.Context, env scheduled.Env, _ scheduled.Verdict)
 	return safefs.WriteFresh(filepath.Join(env.Dir, filepath.FromSlash(corpusRel)), corpusRel, corpus)
 }
 
-// findingsInput reads the review findings of the window into the corpus input, cut to
-// max_findings_bytes. Without a database (env.DB nil) the corpus has no findings. Every finding of
-// the window counts as new until the round marker (a later task) says what the last round saw.
-func (j *Job) findingsInput(ctx context.Context, env scheduled.Env, days int) (corpusInput, error) {
-	from := env.Now.AddDate(0, 0, -days)
-	in := corpusInput{MinTrajectories: j.cfg.minTrajectories, From: from, To: env.Now}
+// findingsInput reads the review findings since lookbackFrom into the corpus input, cut to
+// max_findings_bytes; those since newFrom are new. Without a database (env.DB nil) the corpus has
+// no findings.
+func (j *Job) findingsInput(ctx context.Context, env scheduled.Env, newFrom, lookbackFrom time.Time) (corpusInput, error) {
+	in := corpusInput{MinTrajectories: j.cfg.minTrajectories, From: lookbackFrom, To: env.Now}
 	if env.DB == nil {
 		return in, nil
 	}
-	fs, skipped, err := loadFindings(ctx, env.DB, env.Repo.Slug, from, from, nil, j.cfg.maxFindingChars)
+	fs, skipped, err := loadFindings(ctx, env.DB, env.Repo.Slug, lookbackFrom, newFrom, nil, j.cfg.maxFindingChars)
 	if err != nil {
 		return in, err
 	}
@@ -402,8 +392,8 @@ func (j *Job) Finish(_ context.Context, env scheduled.Env, dir string, _ schedul
 	return safefs.WriteFresh(filepath.Join(dir, filepath.FromSlash(idx)), idx, []byte(b.String()))
 }
 
-// Temporary constants until the rewrite on findings (tasks 6-8): output_dir and min_lines are no
-// longer params.
+// Temporary constants until Check, Finish, Cleanup and Allowed are rewritten on reflect-result.md
+// (tasks 7-8): output_dir and min_lines are no longer params; Gate, Launch and Stage do not use them.
 const (
 	legacyOutputDir = "docs/developer/reflect"
 	legacyMinLines  = 20

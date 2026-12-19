@@ -67,6 +67,9 @@ func (j *Job) Gate(ctx context.Context, env scheduled.Env) (scheduled.Verdict, e
 	if err != nil {
 		return scheduled.Verdict{}, err
 	}
+	if err := scheduled.SkillInstalled(ctx, env, "origin/"+branch, j.cfg.command); err != nil {
+		return scheduled.Verdict{}, err
+	}
 	since := "never mapped"
 	if d.Base != "" {
 		since = "since " + d.Base[:min(8, len(d.Base))]

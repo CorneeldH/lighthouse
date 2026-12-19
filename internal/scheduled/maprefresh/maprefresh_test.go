@@ -54,6 +54,8 @@ type rig struct {
 	seq          int
 }
 
+const mapSkill = ".claude/skills/gsd-map-codebase/SKILL.md"
+
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -67,6 +69,7 @@ func newRig(t *testing.T) *rig {
 	gitIn(t, root, "clone", "-q", r.origin, r.repo)
 	gitIn(t, r.repo, "checkout", "-q", "-b", "main")
 	put(t, r.repo, "src/main.go", "package main\n")
+	put(t, r.repo, mapSkill, "---\nname: gsd-map-codebase\n---\n")
 	r.commit("init", true)
 	return r
 }
@@ -661,4 +664,16 @@ func TestGitErrorsNameTheSubcommandNotTheOptions(t *testing.T) {
 	env := scheduled.Env{Run: failing}
 	err := bind(t, small).Finish(context.Background(), env, t.TempDir(), scheduled.Verdict{})
 	wantErr(t, err, "git status: exit code 7")
+}
+
+func TestGateMissingSkillIsErrorNotSkip(t *testing.T) {
+	// Review focus 7. Fails if a repo on an older pack, whose map skill is not installed, gets a
+	// skip or a run instead of an error that names the upgrade.
+	r := newRig(t)
+	gitIn(t, r.repo, "rm", "-q", mapSkill)
+	r.commit("older pack", true)
+	v, err := bind(t, small).Gate(context.Background(), r.env())
+	if err == nil || !strings.Contains(err.Error(), "COULD NOT CHECK: /gsd-map-codebase is not installed") || v.Skip != "" || v.Mode != "" {
+		t.Errorf("Gate = %+v, %v; want a COULD NOT CHECK error only", v, err)
+	}
 }
