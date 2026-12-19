@@ -2,6 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -12,15 +15,9 @@ import (
 
 // Inventory machinery: one row per runnable command, the checks on the agent checklist and the
 // renderer of docs/cli-inventory.md. Everything is in a test file on purpose: nothing of it is
-// production code. TestCLIInventory (which runs it on the real tree) comes later.
+// production code. TestCLIInventory runs it on the real tree.
 
 const (
-	annJSON    = "agent.json"
-	annOutput  = "agent.output"
-	annExample = "agent.example"
-	annExit    = "agent.exit"
-	annStdin   = "agent.stdin"
-
 	cellMissing = "MISSING"
 	cellGroup   = "group"
 )
@@ -34,9 +31,9 @@ type invRow struct {
 
 // knownDeviations are the deviations from the exit code convention, as generated English text.
 var knownDeviations = []string{
-	"`COULD NOT CHECK` exits 3 in `imports`, `complexity`, `lint`, `roborev` and `evidence`, but exits 2 in `architecture`, `agent-audit`, `check-instructions`, `direction check`, `direction refs`, `checkpoint-scan` and `check-hooks`.",
-	"`pr-body-gate` exits 64 for a usage error, the scan gates exit 0 or 10 and `triage` exits 2 for a panic.",
-	"Cobra usage errors exit 1, not 2.",
+	"`COULD NOT CHECK` exits 3 in `imports`, `complexity`, `lint`, `roborev-gate` and `evidence`, but exits 2 in `architecture`, `agent-audit`, `check-instructions`, `direction check`, `direction refs`, `checkpoint-scan` and `check-hooks`, and 1 in `pins lane` → #993.",
+	"`pr-body-gate` exits 64 for a usage error, the scan gates exit 0 or 10 and `triage` exits 2 for a panic: each follows the contract of its caller, so it stays.",
+	"Cobra usage errors (an unknown flag, a wrong number of arguments) exit 1, not 2, in every command that does not catch them itself → #994.",
 }
 
 // notTestable lists the checklist points the check cannot judge, each with its reason.
@@ -92,15 +89,6 @@ func jsonPoint(c *cobra.Command) string {
 	return ""
 }
 
-func hasExitLine(c *cobra.Command) bool {
-	for _, line := range strings.Split(c.Long, "\n") {
-		if strings.HasPrefix(line, "Exit:") {
-			return true
-		}
-	}
-	return false
-}
-
 // reasonCell is the cell of a point the command does not meet: its annotation, or MISSING.
 func reasonCell(c *cobra.Command, key string) string {
 	if v, ok := c.Annotations[key]; ok {
@@ -115,6 +103,15 @@ func pointCell(c *cobra.Command, holds, key string) string {
 		return holds
 	}
 	return reasonCell(c, key)
+}
+
+func hasExitLine(c *cobra.Command) bool {
+	for _, line := range strings.Split(c.Long, "\n") {
+		if strings.HasPrefix(line, "Exit:") {
+			return true
+		}
+	}
+	return false
 }
 
 func commandRow(root, c *cobra.Command) invRow {
@@ -526,5 +523,31 @@ func TestRenderInventorySections(t *testing.T) {
 	}
 	if strings.Index(out, "| `a` |") > strings.Index(out, "| `grp` |") {
 		t.Error("rows are not in the given order")
+	}
+}
+
+// inventoryDoc is the generated inventory; refresh it with
+// go test ./internal/cli -run TestCLIInventory -update.
+var inventoryDoc = filepath.Join("..", "..", "docs", "cli-inventory.md")
+
+func TestCLIInventory(t *testing.T) {
+	root := NewRoot(strings.NewReader(""), io.Discard, io.Discard)
+	if problems := inventoryProblems(root); len(problems) > 0 {
+		t.Fatalf("%d commands miss a checklist point without a reason:\n%s",
+			len(problems), strings.Join(problems, "\n"))
+	}
+	got := renderInventory(inventoryRows(root))
+	if *update {
+		if err := os.WriteFile(inventoryDoc, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(inventoryDoc)
+	if err != nil {
+		t.Fatalf("%v; generate it with go test ./internal/cli -run TestCLIInventory -update", err)
+	}
+	if string(want) != got {
+		t.Errorf("%s is stale; regenerate it with go test ./internal/cli -run TestCLIInventory -update", inventoryDoc)
 	}
 }

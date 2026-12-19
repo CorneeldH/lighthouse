@@ -135,8 +135,9 @@ func newForgeCommand() *cobra.Command { return newForgeCommandWith(defaultForgeE
 
 func newForgeCommandWith(env *forgeEnv) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "forge",
-		Short: "Read and write issues, pull requests and milestones of this repo's forge",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Use:         "forge",
+		Short:       "Read and write issues, pull requests and milestones of this repo's forge",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return forgeUsage(cmd, "a subcommand is required")
@@ -154,8 +155,9 @@ func newForgeCommandWith(env *forgeEnv) *cobra.Command {
 // exit 2.
 func forgeGroup(use, short string) *cobra.Command {
 	return &cobra.Command{
-		Use:   use,
-		Short: short,
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Use:         use,
+		Short:       short,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return forgeUsage(cmd, "a subcommand is required")

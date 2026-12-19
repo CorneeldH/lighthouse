@@ -22,8 +22,9 @@ func newDirectionCommand() *cobra.Command {
 
 func newDirectionCheckCommand() *cobra.Command {
 	return scriptCommand(&cobra.Command{
-		Use:   "check",
-		Short: "Check the shape of the strategy, the tenets and the area files",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Use:         "check",
+		Short:       "Check the shape of the strategy, the tenets and the area files",
 		Long: "Prints each finding as path:line: message. A repo that sets none of the strategy,\n" +
 			"tenets and areas paths of lighthouse.toml opted out: nothing is printed.\n" +
 			"Exit: 0 no finding or opted out | 1 at least one finding | 2 COULD NOT CHECK (no repo\n" +
@@ -55,8 +56,9 @@ func newDirectionCheckCommand() *cobra.Command {
 
 func newDirectionRefsCommand() *cobra.Command {
 	cmd := scriptCommand(&cobra.Command{
-		Use:   "refs <file>",
-		Short: "Check the direction IDs a spec or plan cites",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Use:         "refs <file>",
+		Short:       "Check the direction IDs a spec or plan cites",
 		Long: "Prints each finding as path:line: message, and each direction path that is not set as\n" +
 			"\"direction refs: overgeslagen — <reason>\". <file> is relative to the repo root or absolute\n" +
 			"inside it, and must exist.\n" +

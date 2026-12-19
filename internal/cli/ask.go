@@ -112,8 +112,9 @@ type askInput struct {
 func newAskCommand(env askEnv) *cobra.Command {
 	var in askInput
 	cmd := &cobra.Command{
-		Use:   "ask --issue N --phase T [--task T] --where T --what T (--question T (--option T){2,6} --recommended <a-f>){1,4} [--command T]... [--dry-run]",
-		Short: "Post a 🤖 Question on an issue from a controller run",
+		Annotations: agentNotes(annJSON, "it posts one comment and prints its URL, or with --dry-run the question for a person to read", annExample, todoExample, annExit, todoExit),
+		Use:         "ask --issue N --phase T [--task T] --where T --what T (--question T (--option T){2,6} --recommended <a-f>){1,4} [--command T]... [--dry-run]",
+		Short:       "Post a 🤖 Question on an issue from a controller run",
 		Long: "Post the question of a controller run on its issue, as one bundle of 1 to 4 questions. Every\n" +
 			"--question opens a question; the --option and --recommended flags after it belong to it. The\n" +
 			"session comes from LIGHTHOUSE_CONTROLLER_RUN, the repo and the language from lighthouse.toml at\n" +

@@ -42,7 +42,7 @@ func newInitCommand() *cobra.Command {
 	var o initcmd.Options
 	cmd := &cobra.Command{
 		Use:         "init",
-		Annotations: map[string]string{"agent.stdin": "prompt"},
+		Annotations: agentNotes(annStdin, "prompt", annJSON, "it writes files into the repository and shows a diff for a person to approve"),
 		Short:       "Install the lighthouse packages into this repository",
 		Long: "Install the lighthouse packages into this repository. Shows a diff per file and\n" +
 			"writes only after approval, or directly with --yes. --upgrade replaces what an\n" +
@@ -62,7 +62,11 @@ func newInitCommand() *cobra.Command {
 			"diff unwritten (rerun without it, or with --yes, to apply the diff).\n\n" +
 			"After the first init, and with --upgrade --audit, init shows a short agent-audit summary\n" +
 			"(see `lighthouse agent-audit`). It changes nothing and never fails init.\n\n" +
-			"A remote on a self-hosted GitLab is recognised with --forge-host <host>.",
+			"A remote on a self-hosted GitLab is recognised with --forge-host <host>.\n\n" +
+			"Exit: 0 written, or nothing to change | 1 refused at the question (also on EOF, as with\n" +
+			"</dev/null), a locally changed unit without --force, any other error, or wrong usage.",
+		Example: "  lighthouse init --upgrade </dev/null    # preview: shows the diff, writes nothing\n" +
+			"  lighthouse init --upgrade --yes",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := os.Getwd()

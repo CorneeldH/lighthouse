@@ -161,8 +161,9 @@ func (e tickEnv) place(cfg hostconfig.Dispatch, repo repoconfig.Repo, stateDir s
 func newTickCommand() *cobra.Command {
 	var dbPath string
 	cmd := &cobra.Command{
-		Use:   "tick",
-		Short: "Run one dispatcher tick",
+		Annotations: agentNotes(annJSON, todoDispatchJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "tick",
+		Short:       "Run one dispatcher tick",
 		Long: "Run one dispatcher tick over the repos in host.toml [dispatch]. Each dispatchable repo gets\n" +
 			"a precheck and, when something changed, a full gather. Decide then runs once over the gathered\n" +
 			"repos, and apply posts, claims and launches what it decided. Every tick then removes the forge\n" +

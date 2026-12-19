@@ -46,8 +46,9 @@ func repoSlugHere() (string, error) {
 // newScheduledCommand is `lighthouse scheduled failures|seen`.
 func newScheduledCommand(env scheduledEnv) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "scheduled failures|seen",
-		Short: "List the failed scheduled runs nobody has seen yet, or mark them seen",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
+		Use:         "scheduled failures|seen",
+		Short:       "List the failed scheduled runs nobody has seen yet, or mark them seen",
 		Long: "A failed scheduled run stays in the list until it is marked seen. The repo is --repo,\n" +
 			"else [forge] repo of the repo around the cwd; failures outside a repo lists every repo.\n\n" +
 			"Exit: 0 done, also when nothing is listed or marked | 1 an invalid --through or a\n" +
@@ -66,8 +67,10 @@ func newScheduledFailuresCommand(env scheduledEnv) *cobra.Command {
 	var repo string
 	var asJSON bool
 	cmd := &cobra.Command{
-		Use:   "failures [--repo <owner/name>] [--json]",
-		Short: "List the unseen failed scheduled runs, one line per job",
+		Use:     "failures [--repo <owner/name>] [--json]",
+		Short:   "List the unseen failed scheduled runs, one line per job",
+		Long:    "List the unseen failed scheduled runs, one line per job, or with --json as a JSON array.\n\nExit: 0 listed, also when nothing is listed | 1 a database error | 2 wrong usage.",
+		Example: "  lighthouse scheduled failures --repo CorneeldH/lighthouse --json",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageErr(fmt.Errorf("%s: unrecognized arguments: %v", cmd.CommandPath(), args))
@@ -128,8 +131,9 @@ func writeFailures(out io.Writer, list []runs.Failure, asJSON bool) error {
 func newScheduledSeenCommand(env scheduledEnv) *cobra.Command {
 	var repo, through string
 	cmd := &cobra.Command{
-		Use:   "seen <job> [--repo <owner/name>] [--through <ended_at>]",
-		Short: "Mark the failed scheduled runs of a job seen, through the last one or --through",
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, whyParentExit),
+		Use:         "seen <job> [--repo <owner/name>] [--through <ended_at>]",
+		Short:       "Mark the failed scheduled runs of a job seen, through the last one or --through",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return usageErr(fmt.Errorf("%s: expected one job, got %d arguments", cmd.CommandPath(), len(args)))

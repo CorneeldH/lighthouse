@@ -17,9 +17,14 @@ const prBodyGateUsage = "usage: lighthouse pr-body-gate <cwd>  (command on stdin
 // Every argument is the cwd, as in pr_body_gate.py: no flags, so `--help` is a cwd too.
 func newPrBodyGateCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:                "pr-body-gate <cwd>",
-		Annotations:        map[string]string{"agent.stdin": "payload"},
-		Short:              "Check the gh pr create in the command on stdin, as pr-create-gate does",
+		Use:         "pr-body-gate <cwd>",
+		Annotations: agentNotes(annStdin, "payload", annJSON, "the output follows the contract of pr-create-gate, which reads the exit code"),
+		Short:       "Check the gh pr create in the command on stdin, as pr-create-gate does",
+		Long: "Check the gh pr create in the command on stdin, as pr-create-gate does, for a harness\n" +
+			"without the hook. Every argument is the cwd: there are no flags.\n\n" +
+			"Exit: 0 pass (the pass lines on stdout) | 1 a configuration error | 2 blocked (the blocker\n" +
+			"on stderr) | 3 an open quote | 64 not exactly one argument, or stdin is a terminal.",
+		Example:            "  printf '%s' \"$COMMAND\" | lighthouse pr-body-gate \"$PWD\"",
 		DisableFlagParsing: true,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {

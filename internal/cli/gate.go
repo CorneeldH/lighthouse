@@ -28,9 +28,10 @@ func gateEnv(cmd *cobra.Command) (gate.Env, error) {
 // is off in a subcommand: `-race` and `--` after the name belong to CMD, not to cobra.
 func newGateCommand() *cobra.Command {
 	gateCmd := &cobra.Command{
-		Use:   "gate <name> [args]",
-		Short: "Run a test-gate selector",
-		Args:  cobra.ArbitraryArgs,
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Use:         "gate <name> [args]",
+		Short:       "Run a test-gate selector",
+		Args:        cobra.ArbitraryArgs,
 		// Without RunE cobra prints the help and returns 0: a silently green gate.
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := "(none)"
@@ -43,7 +44,7 @@ func newGateCommand() *cobra.Command {
 	}
 	gateCmd.AddCommand(&cobra.Command{
 		Use:                "go -- CMD...",
-		Annotations:        map[string]string{"agent.stdin": "passthrough"},
+		Annotations:        agentNotes(annStdin, "passthrough", annJSON, "it passes the output of the command it runs through unchanged", annExample, todoExample, annExit, todoExit),
 		Short:              "Run CMD on the Go packages the commit touches",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -60,7 +61,7 @@ func newGateCommand() *cobra.Command {
 	})
 	gateCmd.AddCommand(&cobra.Command{
 		Use:                "node [--dir DIR] [--also PATH]... [--drift SCRIPT=PATH]... -- SCRIPT...",
-		Annotations:        map[string]string{"agent.stdin": "passthrough"},
+		Annotations:        agentNotes(annStdin, "passthrough", annJSON, "it passes the output of the npm scripts it runs through unchanged", annExample, todoExample, annExit, todoExit),
 		Short:              "Run npm scripts when the commit touches a package directory",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

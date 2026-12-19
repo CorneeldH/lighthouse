@@ -35,8 +35,9 @@ func evidenceExit(code int) error {
 // newEvidenceCommand is `lighthouse evidence check|run`.
 func newEvidenceCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "evidence {check,run}",
-		Short: "Check a Command cell against the Evidence allowlist, or run the Evidence rows of a PR body",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Use:         "evidence {check,run}",
+		Short:       "Check a Command cell against the Evidence allowlist, or run the Evidence rows of a PR body",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return usageError(cmd, evidenceUsage, "the following arguments are required: cmd")
@@ -64,8 +65,9 @@ func newEvidenceCommand() *cobra.Command {
 // cannot be read.
 func newEvidenceCheckCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "check <cell>",
-		Short: "Check one Command cell against the allowlist",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "check <cell>",
+		Short:       "Check one Command cell against the allowlist",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:
@@ -87,8 +89,9 @@ func newEvidenceRunCommand() *cobra.Command {
 	var issue, bodyFile, cwd string
 	var beforePR bool
 	cmd := &cobra.Command{
-		Use:   "run --issue N --body-file PATH --cwd DIR [--before-pr]",
-		Short: "Run the Evidence rows of a PR body",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "run --issue N --body-file PATH --cwd DIR [--before-pr]",
+		Short:       "Run the Evidence rows of a PR body",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageError(cmd, evidenceRunUsage, "unrecognized arguments: "+strings.Join(args, " "))

@@ -78,7 +78,7 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 	var yes bool
 	migrate := &cobra.Command{
 		Use:         "migrate",
-		Annotations: map[string]string{"agent.stdin": "prompt"},
+		Annotations: agentNotes(annStdin, "prompt", annJSON, "it renames labels on the forge and rewrites config files after a confirmation"),
 		Short:       "Rename needs_mind and needs_hands to needs_session and needs_action",
 		Long: "One-off migration of a repo to needs_session and needs_action. Stage forge renames the two labels in place\n" +
 			"on the forge, so every issue keeps its label; it needs the tick paused (lighthouse pause), takes tick.lock,\n" +
@@ -90,7 +90,11 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 			"report the new labels as missing: do not follow that before the merge, the forge rename creates them.\n" +
 			"A run that finds nothing to rename, with no old key in [labels] and no --old, says so on stderr; name the\n" +
 			"old label with --old needs_mind=<name> (repeatable, also needs_hands=<name>). A pair with both names on the\n" +
-			"forge, or with neither, stops the run before any write. Exit 2 on a config error.",
+			"forge, or with neither, stops the run before any write.\n\n" +
+			"Exit: 0 migrated, or nothing to rename | 1 refused at the question, a running tick or open run,\n" +
+			"a forge or file error, or an unknown flag | 2 a config error, a bad --stage or --old.",
+		Example: "  lighthouse labels migrate --stage forge    # after lighthouse pause\n" +
+			"  lighthouse labels migrate --stage files --yes",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return runLabelsMigrate(c, env, stage, olds, yes)

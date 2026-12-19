@@ -23,8 +23,9 @@ import (
 func newHookCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:         "hook <name> [stand]",
-		Annotations: map[string]string{"agent.stdin": "payload"},
+		Annotations: agentNotes(annStdin, "payload", annJSON, "the output follows the hook contract of the harness, not a report", annExit, "hook contract: exit 2 blocks, see CLAUDE.md"),
 		Short:       "Run one hook of the harness",
+		Example:     "  printf '%s' \"$PAYLOAD\" | lighthouse hook main-commit-gate",
 		Args:        cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requirePayload(cmd, "hook", 2); err != nil {

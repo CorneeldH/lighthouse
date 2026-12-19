@@ -19,7 +19,12 @@ func newConfigCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config <key>|host-check",
 		Short: "Print one lighthouse.toml or host.toml value",
-		Args:  cobra.ArbitraryArgs,
+		Long: "Print one lighthouse.toml or host.toml value, one line per item; --json prints it as one JSON\n" +
+			"document, a table included. host-check tells whether this machine is the controller host.\n\n" +
+			"Exit: 0 the value, or host-check: this is the controller host | 1 the key is not set,\n" +
+			"host-check: another host, or an unknown flag | 2 not exactly one key, or a configuration error.",
+		Example: "  lighthouse config forge.default_branch\n  lighthouse config labels --json",
+		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var code int
 			switch {

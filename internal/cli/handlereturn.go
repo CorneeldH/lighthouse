@@ -26,8 +26,9 @@ func defaultHandleReturnEnv() handleReturnEnv { return handleReturnEnv(defaultAs
 func newHandleReturnCommand(env handleReturnEnv) *cobra.Command {
 	var note string
 	cmd := &cobra.Command{
-		Use:   "handle-return <nr> [--note <tekst>]",
-		Short: "Handel een Teruggegeven af met een 🤖 Afgehandeld, zonder label of status",
+		Annotations: agentNotes(annJSON, "it posts one comment and prints its URL", annExample, todoExample, annExit, todoExit),
+		Use:         "handle-return <nr> [--note <tekst>]",
+		Short:       "Handel een Teruggegeven af met een 🤖 Afgehandeld, zonder label of status",
 		Long: "Handel de laatste 🤖 Teruggegeven van een issue af: post een 🤖 Afgehandeld met de URL van die\n" +
 			"Teruggegeven en, met --note, een korte reden. Alleen als de laatste kop van het issue een\n" +
 			"Teruggegeven is en de token-login vertrouwd is ([dispatch] answer_permissions). Raakt label,\n" +

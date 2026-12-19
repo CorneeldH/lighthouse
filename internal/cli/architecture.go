@@ -48,8 +48,9 @@ func architectureConfig(cmd *cobra.Command, sub string) (root string, cfg archit
 
 func newArchitectureGenerateCommand() *cobra.Command {
 	return scriptCommand(&cobra.Command{
-		Use:   "generate",
-		Short: "Write the generated blocks of the architecture docs",
+		Annotations: agentNotes(annJSON, "it writes the generated blocks into the architecture docs; the files are the result", annExample, todoExample),
+		Use:         "generate",
+		Short:       "Write the generated blocks of the architecture docs",
 		Long: "Rewrites the block between the architecture markers of each doc under [paths] architecture\n" +
 			"and prints each changed path. Nothing outside the markers is touched.\n" +
 			"Exit: 0 done or off ([paths] architecture not set) | 2 COULD NOT CHECK (no repo root,\n" +
@@ -74,8 +75,9 @@ func newArchitectureGenerateCommand() *cobra.Command {
 
 func newArchitectureCheckCommand() *cobra.Command {
 	return scriptCommand(&cobra.Command{
-		Use:   "check",
-		Short: "Check the architecture docs against the repo",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Use:         "check",
+		Short:       "Check the architecture docs against the repo",
 		Long: "Prints each finding as path:line: message; notes (the (no test yet) counts) go to stderr.\n" +
 			"Exit: 0 no finding or off ([paths] architecture not set) | 1 at least one finding |\n" +
 			"2 COULD NOT CHECK (no repo root, unparsable lighthouse.toml or front matter, go list or\n" +
@@ -108,8 +110,9 @@ func newArchitectureAffectedCommand() *cobra.Command {
 	var commit string
 	var except []string
 	cmd := &cobra.Command{
-		Use:   "affected",
-		Short: "Show which areas the diff affects and whether their doc is in it",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Use:         "affected",
+		Short:       "Show which areas the diff affects and whether their doc is in it",
 		Long: "Prints one line per affected area: <area> <area doc> touched|untouched. The changed files are\n" +
 			"those of HEAD against its merge-base with origin/<[forge] default_branch>, or of --commit.\n" +
 			"A file belongs to an area through its packages, skills or paths (a path with affects: false\n" +

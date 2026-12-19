@@ -24,18 +24,23 @@ func newProtocolCommand() *cobra.Command {
 		Short: "Read and print parts of the lighthouse protocol",
 	}
 	cmd.AddCommand(&cobra.Command{
-		Use:   "robot",
-		Short: "Print the robot that opens every protocol comment",
-		Args:  cobra.NoArgs,
+		Annotations: agentNotes(annJSON, "it prints one fixed line, the robot that opens a protocol comment", annExample, todoExample, annExit, todoExit),
+		Use:         "robot",
+		Short:       "Print the robot that opens every protocol comment",
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), protocol.Robot)
 			return err
 		},
 	}, &cobra.Command{
 		Use:         "parse-header",
-		Annotations: map[string]string{"agent.stdin": "payload"},
+		Annotations: agentNotes(annStdin, "payload", annOutput, "json"),
 		Short:       "Read a comment body on stdin; print its kind, fields and session as JSON, or null",
-		Args:        cobra.NoArgs,
+		Long: "Read a comment body on stdin; print its kind, fields and session as JSON, or null for a\n" +
+			"body without a protocol header.\n\n" +
+			"Exit: 0 printed, also null | 1 stdin cannot be read, or wrong usage | 2 stdin is a terminal.",
+		Example: "  lighthouse forge issue view 771 --field body | lighthouse protocol parse-header",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requirePayload(cmd, "protocol parse-header", 2); err != nil {
 				return err

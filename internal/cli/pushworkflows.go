@@ -55,8 +55,9 @@ func newPushWorkflowsCommand() *cobra.Command {
 func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 	var o pushOptions
 	cmd := &cobra.Command{
-		Use:   "push-workflows",
-		Short: "Push a run's workflow changes after the floor, the policy and the review (tick starts it)",
+		Annotations: agentNotes(annJSON, "a step of a controller run that tick starts; it pushes and posts on the forge", annExample, todoExample, annExit, todoExit),
+		Use:         "push-workflows",
+		Short:       "Push a run's workflow changes after the floor, the policy and the review (tick starts it)",
 		Long: "Push the branch of a controller run whose range touches .github/workflows/. Tick starts it for a\n" +
 			"handoff `next: push-workflows`, or for the answer push to the pusher's question. The pusher\n" +
 			"reads the run's worktree as untrusted input and checks the SHA in its own clone: the floor\n" +

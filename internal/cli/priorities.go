@@ -44,6 +44,7 @@ func newPrioritiesCommand(env prioritiesEnv) *cobra.Command {
 fresh from the forge, without a running lighthouse serve.
 
 Exit: 0 done | 1 a forge, database or unknown-id error | 2 wrong usage`,
+		Example: "  lighthouse priorities --json",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageErr(fmt.Errorf("%s: unrecognized arguments: %v", cmd.CommandPath(), args))
@@ -140,6 +141,7 @@ func newPrioritiesSetRankCommand(env prioritiesEnv) *cobra.Command {
 none) and <to> the rank it gets. Nothing is written when a rank on the forge differs from <from>.
 
 Exit: 0 done | 1 a forge, unknown-id or stale error | 2 wrong usage`,
+		Example: "  lighthouse priorities set-rank --repo CorneeldH/lighthouse 25:none:1 12:1:2 --json",
 		Args: func(cmd *cobra.Command, args []string) error {
 			_, err := parseRankChanges(args)
 			if err != nil {
