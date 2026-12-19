@@ -516,12 +516,14 @@ func (l *loader) reviews() error {
 	})
 }
 
-// sameRecord joins finding f to review run rr of the same record: a non-empty path (a hub row
-// with a path outside the repo has none) from the same machine, since two machines can hold the
-// same relative path. A local row has no hub_origin row, so both machines are "".
-const sameRecord = `f.record_path <> '' AND rr.record_path = f.record_path
+// sameRecord joins finding f to review run rr of the same record, from the same machine (two
+// machines can hold the same relative path). A local row has no hub_origin row, so its machine
+// is "". An empty path joins only between two local rows, as it always did; a hub row with a
+// path outside the repo has an empty one and must not join other rows.
+const sameRecord = `rr.record_path = f.record_path
 	AND COALESCE((SELECT o.machine FROM hub_origin o WHERE o.tbl = 'review_runs' AND o.row_id = rr.id), '') =
-		COALESCE((SELECT o.machine FROM hub_origin o WHERE o.tbl = 'findings' AND o.row_id = f.id), '')`
+		COALESCE((SELECT o.machine FROM hub_origin o WHERE o.tbl = 'findings' AND o.row_id = f.id), '')
+	AND (f.record_path <> '' OR NOT EXISTS (SELECT 1 FROM hub_origin o WHERE o.tbl = 'findings' AND o.row_id = f.id))`
 
 func (l *loader) findings() error {
 	return l.each("findings", `SELECT f.trajectory_id, f.component, f.finding_key, f.severity, f.decision, f.record_path,

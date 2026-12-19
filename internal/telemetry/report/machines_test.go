@@ -126,7 +126,12 @@ func TestReadersCountOtherMachineRows(t *testing.T) {
 	s := f.addSession(own, "claude", "standard", at(0), at(10))
 	f.addUsage(ofSession(s), "opus", 1, fp(2), "estimate")
 	f.addReview(own, compPlan, at(5), 1)
-	ingestFrom(t, db, machineLaptop, foreignItems(7, "rec/record.json"))
+	items := foreignItems(7, "rec/record.json")
+	open := hubsync.Item{Seq: 6, Table: tabSessions, Source: srcTranscript, SourceID: "s-open",
+		Fields: map[string]any{colRecorded: stampOf(t0), "repo": repoOR, "harness": "claude", "session_key": "k2", "branch": "b",
+			"link_basis": "branch", "started_at": stampOf(t0), "ended_at": nil},
+		Refs: map[string]hubsync.Ref{refTraj: trajRef(7)}}
+	ingestFrom(t, db, machineLaptop, append(items, open))
 	src := NewReader(db, func() time.Time { return at(100000) })
 
 	t.Run("list", func(t *testing.T) { checkListCountsLaptop(t, src) })
@@ -134,9 +139,10 @@ func TestReadersCountOtherMachineRows(t *testing.T) {
 	t.Run("components", func(t *testing.T) { checkPlanReviews(t, src) })
 	t.Run("coverage", func(t *testing.T) {
 		cov, err := CoverageView(context.Background(), src, "")
-		if err != nil || cov.NotMigrated {
-			t.Fatalf("coverage: %+v, %v", cov, err)
+		if err != nil {
+			t.Fatal(err)
 		}
+		wantCount(t, cov, "questions_unlinked_or_open", 1) // the open session of laptop
 	})
 }
 
@@ -249,5 +255,22 @@ func TestFindingJoinsReviewOfItsOwnMachine(t *testing.T) {
 	}
 	if len(nested) != 1 || nested[0] != laptopRun {
 		t.Errorf("finding nested under reviews %v, want only the laptop review %d", nested, laptopRun)
+	}
+}
+
+// Local rows keep joining on an empty record path: a database without hub rows reads as before.
+func TestLocalEmptyRecordPathStillJoins(t *testing.T) {
+	db, f := newFixture(t)
+	tid := f.addTrajectory(repoOR, 1)
+	run := f.exec(`INSERT INTO review_runs (source, source_id, recorded_at, trajectory_id, component,
+		record_path, record_sum, ran_at, outcome, finding_count)
+		VALUES ('review-index', 'rr-empty', ?, ?, ?, '', 'sum', ?, 'converged', 1)`, stampOf(t0), tid, compPlan, stampOf(at(5)))
+	f.addFinding(tid, compPlan, "k", "low", "", "")
+	d, err := TrajectoryView(context.Background(), NewReader(db, func() time.Time { return at(100000) }), tid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Reviews) != 1 || d.Reviews[0].ID != run || len(d.Reviews[0].Findings) != 1 || len(d.Findings) != 0 {
+		t.Errorf("detail = %+v, want the local finding nested under the local review with an empty path", d)
 	}
 }
