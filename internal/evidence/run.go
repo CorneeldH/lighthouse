@@ -391,7 +391,7 @@ func rowArgv(row prbody.Row) ([]string, string, error) {
 	if reason != "" {
 		return nil, reason, nil
 	}
-	reason, err := check(argv, configTestDir)
+	reason, err := check(argv, configTestDir, loadUI)
 	if err != nil {
 		return nil, "", err
 	}
@@ -673,7 +673,7 @@ func CheckCell(cell string, stdout io.Writer) int {
 	argv, reason := SplitCommand(cell)
 	if reason == "" {
 		var err error
-		if reason, err = check(argv, configTestDir); err != nil {
+		if reason, err = check(argv, configTestDir, loadUI); err != nil {
 			return couldNotCheck(stdout, err)
 		}
 	}

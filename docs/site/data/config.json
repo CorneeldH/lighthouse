@@ -488,6 +488,46 @@
           ]
         },
         {
+          "table": "evidence",
+          "title": "Evidence",
+          "about": "How a UI Command cell in a PR body evidence table is allowed: the test command, the directory its test files live in, and the setup it needs.",
+          "keys": [
+            {
+              "key": "evidence.ui_command",
+              "level": "advanced",
+              "required": "no",
+              "about": "The command of a UI test row, such as `npx playwright test`; without it a UI row is not allowed.",
+              "example": "npx playwright test",
+              "readers": [
+                "internal/evidence/ui.go"
+              ]
+            },
+            {
+              "key": "evidence.ui_setup",
+              "level": "advanced",
+              "required": "no",
+              "about": "Commands that prepare the UI test run, such as installing dependencies and a browser.",
+              "example": [
+                "npm ci",
+                "npx playwright install chromium"
+              ],
+              "readers": [
+                "internal/evidence/ui.go"
+              ]
+            },
+            {
+              "key": "evidence.ui_test_dir",
+              "level": "advanced",
+              "required": "no",
+              "about": "The directory the paths of a UI test row must lie under; required when ui_command is set.",
+              "example": "e2e/",
+              "readers": [
+                "internal/evidence/ui.go"
+              ]
+            }
+          ]
+        },
+        {
           "table": "paths",
           "title": "Paths",
           "about": "Where specs and plans are written, and where the project keeps the documents that skills read, such as its tenets and its labels.",
