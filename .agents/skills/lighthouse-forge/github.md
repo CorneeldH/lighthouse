@@ -19,8 +19,8 @@ With `[forge] status = "labels"` (*labelstatus*) there is no board table and the
 label per issue (`labels.status_todo`, `labels.status_in_progress`, `labels.status_controller`):
 `lighthouse forge issue status <nr> "<status>"` accepts `To do`, `In progress`, `Controller` (if present) and
 `Done` (removes every status label, closes nothing). Setting a label replaces the whole label set
-in one `PUT` and fails on a label that does not exist: create them with
-`lighthouse init --create-labels`.
+in one `PUT`; GitHub creates a label that does not exist yet with a default colour, so create
+them with `lighthouse init --create-labels` to get the right colour.
 
 - Set a status with `lighthouse forge issue status <nr> "<status>"`; it adds the issue to the
   board first. `<status>` is a key of `[forge.board.status_options]`; another name is exit 2 and

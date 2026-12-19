@@ -50,7 +50,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-forge/github.md"
 package = "core"
 version = "dev"
-sha256 = "41551f2057a46eac0ef1ee225d7780a990e88f5f88eca465cb3a3bb95f8ba358"
+sha256 = "eec81f64525d0f99dc8e0e9d492cf1f56106077b67c44635769a4b90017cdffb"
 
 [[unit]]
 kind = "file"
@@ -579,7 +579,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-forge/github.md"
 package = "core"
 version = "dev"
-sha256 = "41551f2057a46eac0ef1ee225d7780a990e88f5f88eca465cb3a3bb95f8ba358"
+sha256 = "eec81f64525d0f99dc8e0e9d492cf1f56106077b67c44635769a4b90017cdffb"
 
 [[unit]]
 kind = "file"
