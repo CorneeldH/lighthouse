@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -692,6 +693,94 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		t.ProposalsRepo = *p
 	}
 	return t, nil
+}
+
+// Hub is the [hub] table of host.toml: how a work machine sends to the hub, or, on the hub, which
+// machines may send.
+type Hub struct {
+	URL       string // base URL of the hub's lighthouse serve; "" on the hub itself
+	TokenFile string // bearer token file of this machine toward URL
+	Machine   string // name of this machine
+	Machines  map[string]HubMachine
+}
+
+// HubMachine is one [hub.machines.<name>] entry on the hub: a machine that may send.
+type HubMachine struct {
+	TokenFile string
+}
+
+var hubMachineName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// LoadHub reads the [hub] table of the host.toml at path. A missing file, an empty path or a
+// missing table gives the zero value. An unknown key under hub, an invalid value, a machine
+// entry without token_file, an entry named like this machine, or a work machine (url set)
+// without machine or token_file is an error naming its key. It is a loader of its own, so a
+// broken [hub] never stops LoadDispatch or LoadTelemetry.
+func LoadHub(path string) (Hub, error) {
+	if path == "" {
+		return Hub{}, nil
+	}
+	var raw struct {
+		Hub struct {
+			URL       *string `toml:"url"`
+			TokenFile *string `toml:"token_file"`
+			Machine   *string `toml:"machine"`
+			Machines  map[string]struct {
+				TokenFile *string `toml:"token_file"`
+			} `toml:"machines"`
+		} `toml:"hub"`
+	}
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return Hub{}, nil
+		}
+		return Hub{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, key := range md.Undecoded() {
+		if key[0] == "hub" {
+			return Hub{}, fmt.Errorf("%s: unknown key in %s", key, path)
+		}
+	}
+	var h Hub
+	r := raw.Hub
+	setString(&h.URL, r.URL)
+	setString(&h.TokenFile, r.TokenFile)
+	setString(&h.Machine, r.Machine)
+	if h.URL != "" {
+		if err := checkServeURL("hub.url", h.URL); err != nil {
+			return Hub{}, err
+		}
+	}
+	if r.Machine != nil && !hubMachineName.MatchString(h.Machine) {
+		return Hub{}, fmt.Errorf("hub.machine: %q is not lowercase letters, digits, - or _", h.Machine)
+	}
+	if h.URL != "" {
+		if h.Machine == "" {
+			return Hub{}, errors.New("hub.machine: missing; a work machine with hub.url needs a machine name")
+		}
+		if h.TokenFile == "" {
+			return Hub{}, errors.New("hub.token_file: missing; a work machine with hub.url needs a token file")
+		}
+	}
+	for _, name := range sortedKeys(r.Machines) {
+		key := "hub.machines." + name
+		if !hubMachineName.MatchString(name) {
+			return Hub{}, fmt.Errorf("%s: the name is not lowercase letters, digits, - or _", key)
+		}
+		if name == h.Machine {
+			return Hub{}, fmt.Errorf("%s: the name is the machine of this host itself", key)
+		}
+		tf := r.Machines[name].TokenFile
+		if tf == nil || *tf == "" {
+			return Hub{}, fmt.Errorf("%s.token_file: missing", key)
+		}
+		if h.Machines == nil {
+			h.Machines = map[string]HubMachine{}
+		}
+		h.Machines[name] = HubMachine{TokenFile: *tf}
+	}
+	return h, nil
 }
 
 // AgentsView is the [agentsview] table of host.toml: the optional agentsview integration.
