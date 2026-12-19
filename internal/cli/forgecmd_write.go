@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"slices"
@@ -35,6 +36,20 @@ func (e *forgeEnv) writeNoting(cmd *cobra.Command, onErr func(error), do func(f 
 		return e.fail(cmd, translateWriteError(err))
 	}
 	return nil
+}
+
+// addJSONFlag registers --json on cmd and returns the value it will hold.
+func addJSONFlag(cmd *cobra.Command) *bool {
+	return cmd.Flags().Bool("json", false, "print the result as JSON")
+}
+
+// emit prints the result of a write command: as JSON when asJSON, else through text. Both go
+// through e.stdout, and the error of text is returned, so a failed write stays exit 1.
+func (e *forgeEnv) emit(cmd *cobra.Command, asJSON bool, text func(io.Writer) error, obj func() any) error {
+	if asJSON {
+		return writeJSON(e.stdout(cmd), obj())
+	}
+	return text(e.stdout(cmd))
 }
 
 // translateWriteError gives the milestone errors of the forge their exit code: an

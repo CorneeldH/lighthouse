@@ -68,6 +68,17 @@ func renderComments(cs []protocol.Comment) []any {
 	return out
 }
 
+// renderPostedComment is one comment as a write command prints it. renderComment is taken by
+// roborev.go, hence the name.
+func renderPostedComment(c protocol.Comment) map[string]any {
+	return map[string]any{"id": c.ID, "author": c.Author, "body": c.Body, "created_at": c.CreatedAt, "url": c.URL}
+}
+
+// renderAdvisory is a private report as a write command prints it.
+func renderAdvisory(a forge.Advisory) map[string]any {
+	return map[string]any{"id": a.ID, "url": a.URL}
+}
+
 // renderBlocker is one blocker of an issue: state is open or closed.
 func renderBlocker(b forge.Blocker) map[string]any {
 	return map[string]any{"number": b.Issue, "state": strings.ToLower(b.State), "repo": b.Repo, "merged_pr": b.MergedPR}
@@ -82,6 +93,14 @@ func renderIssueChange(c forge.IssueChange) map[string]any {
 func renderMilestone(m forge.Milestone) map[string]any {
 	return map[string]any{"number": m.Number, "title": m.Title, "description": m.Description, "state": m.State,
 		"open_issues": m.OpenIssues, "closed_issues": m.ClosedIssues}
+}
+
+// renderMilestoneWithURL is renderMilestone plus the web URL; only the write commands use it,
+// so the output of the read commands stays as it was.
+func renderMilestoneWithURL(m forge.Milestone) map[string]any {
+	out := renderMilestone(m)
+	out["url"] = m.URL
+	return out
 }
 
 // renderList renders every item of items with render.
