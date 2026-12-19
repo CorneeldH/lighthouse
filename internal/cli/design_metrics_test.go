@@ -121,10 +121,6 @@ func (r *dmRig) scheduled(at time.Time, head float64) {
 	}
 }
 
-func formatInt(n int64) string {
-	return strings.TrimSpace(strings.Join([]string{string(rune('0' + n%10))}, ""))
-}
-
 func TestDesignMetricsMeasureWritesManualRound(t *testing.T) {
 	r := newDMRig(t, "")
 	code, out, errOut := r.run("measure")
@@ -184,10 +180,15 @@ func TestDesignMetricsReportShowsScheduledAndManualApart(t *testing.T) {
 	r := newDMRig(t, "")
 	r.scheduled(dmT0.AddDate(0, 0, -14), 1000)
 	r.scheduled(dmT0.AddDate(0, 0, -7), 1100)
-	r.now = dmT0
-	r.axes = []designmetrics.Axis{dmAxis{name: dmHotspots, head: 5000}}
+	r.axes = []designmetrics.Axis{dmAxis{name: dmHotspots, head: 4000}}
+	r.now = dmT0.Add(-time.Hour)
 	if code, _, errOut := r.run("measure"); code != 0 {
-		t.Fatalf("measure: exit %d, stderr %q", code, errOut)
+		t.Fatalf("measure 1: exit %d, stderr %q", code, errOut)
+	}
+	r.axes = []designmetrics.Axis{dmAxis{name: dmHotspots, head: 5000}}
+	r.now = dmT0
+	if code, _, errOut := r.run("measure"); code != 0 {
+		t.Fatalf("measure 2: exit %d, stderr %q", code, errOut)
 	}
 	code, out, errOut := r.run("report")
 	if code != 0 {

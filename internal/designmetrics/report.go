@@ -89,6 +89,7 @@ func FormatReport(h History, rr *RoundResult, cfg Config) string {
 }
 
 // FormatReportAxis is FormatReport for one axis, or for all when axis is "".
+// cfg is reserved: a later axis may mark a difference above cfg.Threshold.
 func FormatReportAxis(h History, rr *RoundResult, _ Config, axis string) string {
 	rounds := h.Rounds
 	if rr != nil {

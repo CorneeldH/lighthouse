@@ -129,3 +129,16 @@ func TestDiffTextFromZeroIsAbsolute(t *testing.T) {
 		t.Errorf("diff = %q, want +3", got)
 	}
 }
+
+func TestFormatReportUnstoredRoundIsCurrent(t *testing.T) {
+	head, pairs := 20000.0, 9.0
+	rr := RoundResult{Tree: Tree{Fresh: false}, Results: []Result{{Axis: hotspotsAxis, Status: StatusMeasured, Head: &head,
+		Scores: []Score{{Name: namePairs, Value: &pairs}}}}}
+	got := FormatReport(reportHistory(), &rr, DefaultConfig())
+	for _, want := range []string{"laatste geplande ronde  huidige meting (verouderd)\n",
+		"top10 20 000 (vorige 18 440, +8,5 %) · 9 paren samen veranderend\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report = %q, want %q", got, want)
+		}
+	}
+}
