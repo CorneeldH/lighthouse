@@ -27,11 +27,10 @@ type dupFile struct {
 
 // cloneGroup is a maximal run of consecutive windows with the same set of locations.
 type cloneGroup struct {
-	first   dupLoc // the first location of the first window
-	second  dupLoc
-	lines   int
-	places  int
-	windows int
+	first  dupLoc // the first location of the first window
+	second dupLoc
+	lines  int
+	places int
 }
 
 // Name returns the axis name.
@@ -46,7 +45,18 @@ func (Duplication) Measure(ctx context.Context, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	window, minChars := max(o.Cfg.DupWindow, 1), o.Cfg.DupMinChars
+	window := max(o.Cfg.DupWindow, 1)
+	files, buckets := indexWindows(contents, window, o.Cfg.DupMinChars)
+	total := 0
+	for _, f := range files {
+		total += len(f.lines)
+	}
+	groups := cloneGroups(files, buckets, window)
+	return duplicationResult(files, groups, coveredLines(files, groups), total), nil
+}
+
+// indexWindows reads the files in path order and buckets every counting window by its hash.
+func indexWindows(contents map[string]string, window, minChars int) ([]dupFile, map[uint64][]dupLoc) {
 	paths := make([]string, 0, len(contents))
 	for p := range contents {
 		paths = append(paths, p)
@@ -54,10 +64,8 @@ func (Duplication) Measure(ctx context.Context, o Options) (Result, error) {
 	slices.Sort(paths)
 	files := make([]dupFile, len(paths))
 	buckets := make(map[uint64][]dupLoc)
-	total := 0
 	for i, p := range paths {
 		f := dupFile{path: p, lines: numberedLines(contents[p])}
-		total += len(f.lines)
 		n := max(len(f.lines)-window+1, 0)
 		f.hashes, f.valid = make([]uint64, n), make([]bool, n)
 		for s := range n {
@@ -68,32 +76,28 @@ func (Duplication) Measure(ctx context.Context, o Options) (Result, error) {
 		}
 		files[i] = f
 	}
+	return files, buckets
+}
+
+// coveredLines is the number of line positions in the line range of the first location of each
+// clone group, every position once. A block that occurs twice therefore counts once, in the unit of
+// the denominator (all normalized line positions), and a new clone adds lines even when the same line
+// texts were seen before.
+func coveredLines(files []dupFile, groups []cloneGroup) int {
 	covered := make([][]bool, len(files))
 	for i, f := range files {
 		covered[i] = make([]bool, len(f.lines))
 	}
-	for _, locs := range buckets {
-		if len(locs) < 2 {
-			continue
-		}
-		for _, l := range locs {
-			for k := range window {
-				covered[l.file][l.start+k] = true
+	n := 0
+	for _, g := range groups {
+		for p := g.first.start; p < g.first.start+g.lines; p++ {
+			if !covered[g.first.file][p] {
+				covered[g.first.file][p] = true
+				n++
 			}
 		}
 	}
-	// lines counts each distinct line text once, so a block that occurs twice adds its lines once.
-	unique := make(map[string]struct{})
-	for i, c := range covered {
-		for j, b := range c {
-			if b {
-				unique[files[i].lines[j].text] = struct{}{}
-			}
-		}
-	}
-	lines := len(unique)
-	groups := cloneGroups(files, buckets, window)
-	return duplicationResult(files, groups, lines, total), nil
+	return n
 }
 
 // windowHash hashes the lines and reports whether they hold enough characters outside brackets,
@@ -118,29 +122,37 @@ func windowHash(lines []numberedLine, minChars int) (uint64, bool) {
 // shifted by one line. Each group is counted from its smallest location only.
 func cloneGroups(files []dupFile, buckets map[uint64][]dupLoc, window int) []cloneGroup {
 	var groups []cloneGroup
-	locsAt := func(fi, s int) []dupLoc {
-		if s < 0 || s >= len(files[fi].valid) || !files[fi].valid[s] {
-			return nil
-		}
-		if locs := buckets[files[fi].hashes[s]]; len(locs) >= 2 {
-			return locs
-		}
-		return nil
-	}
 	for fi, f := range files {
 		for s := range f.valid {
-			locs := locsAt(fi, s)
-			if locs == nil || locs[0] != (dupLoc{fi, s}) || continuesRun(locs, locsAt(fi, s-1)) {
+			locs := cloneAt(files, buckets, fi, s)
+			if locs == nil || locs[0] != (dupLoc{fi, s}) || continuesRun(locs, cloneAt(files, buckets, fi, s-1)) {
 				continue
 			}
-			k := 1
-			for next := locsAt(fi, s+k); next != nil && continuesRun(next, locsAt(fi, s+k-1)); next = locsAt(fi, s+k) {
-				k++
-			}
-			groups = append(groups, cloneGroup{first: locs[0], second: locs[1], lines: k + window - 1, places: len(locs), windows: k})
+			k := runLength(files, buckets, fi, s)
+			groups = append(groups, cloneGroup{first: locs[0], second: locs[1], lines: k + window - 1, places: len(locs)})
 		}
 	}
 	return groups
+}
+
+// cloneAt returns the locations of the window at (fi, s), or nil when it is no clone.
+func cloneAt(files []dupFile, buckets map[uint64][]dupLoc, fi, s int) []dupLoc {
+	if s < 0 || s >= len(files[fi].valid) || !files[fi].valid[s] {
+		return nil
+	}
+	if locs := buckets[files[fi].hashes[s]]; len(locs) >= 2 {
+		return locs
+	}
+	return nil
+}
+
+// runLength counts the windows from (fi, s) on that continue the run.
+func runLength(files []dupFile, buckets map[uint64][]dupLoc, fi, s int) int {
+	k := 1
+	for next := cloneAt(files, buckets, fi, s+k); next != nil && continuesRun(next, cloneAt(files, buckets, fi, s+k-1)); next = cloneAt(files, buckets, fi, s+k) {
+		k++
+	}
+	return k
 }
 
 // continuesRun reports whether cur is prev with every location moved one line on.

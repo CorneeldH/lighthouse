@@ -3,6 +3,7 @@ package designmetrics
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ const (
 	scoreDupClones = "design.duplication.clones"
 	dupFileA       = "a.txt"
 	dupFileB       = "b.txt"
+	dupFileC       = "c.txt"
 )
 
 // dupBlock is n distinct, long lines: each one is more than dupMinChars characters on its own.
@@ -108,7 +110,7 @@ func TestDuplicationCommentOnlyLinesDropped(t *testing.T) {
 }
 
 func TestDuplicationEmptyTree(t *testing.T) {
-	res := measureDuplication(t, map[string]string{"bin.dat": "a\x00b", "c.txt": "// only comment\n"})
+	res := measureDuplication(t, map[string]string{"bin.dat": "a\x00b", dupFileC: "// only comment\n"})
 	if res.Status != StatusMeasured || res.Head == nil || *res.Head != 0 {
 		t.Errorf("status = %q, head = %v, want measured and 0", res.Status, res.Head)
 	}
@@ -139,5 +141,71 @@ func TestDuplicationDetailTopTenSorted(t *testing.T) {
 	}
 	if !strings.Contains(res.Detail[0], "17 regels") || !strings.Contains(res.Detail[9], "8 regels") {
 		t.Errorf("Detail not sorted by lines descending: first %q last %q", res.Detail[0], res.Detail[9])
+	}
+}
+
+func TestDuplicationIdenticalLinesCountPositionsNotTexts(t *testing.T) {
+	res := measureDuplication(t, map[string]string{
+		dupFileA: strings.Repeat("this one long line is repeated again and again\n", 10),
+	})
+	if got := scoreValue(t, res, scoreDupClones); got != 1 {
+		t.Errorf("clones = %v, want 1", got)
+	}
+	if got := scoreValue(t, res, scoreDupLines); got != 6 {
+		t.Errorf("lines = %v, want 6 line positions (the window), not 1 distinct text", got)
+	}
+}
+
+func TestDuplicationNewCloneWithSeenLineTextsRaisesLines(t *testing.T) {
+	rows := strings.Split(strings.TrimSuffix(dupBlock("shared", 6), "\n"), "\n")
+	slices.Reverse(rows)
+	reversed := strings.Join(rows, "\n") + "\n"
+	block := dupBlock("shared", 6)
+	res := measureDuplication(t, map[string]string{dupFileA: block, dupFileB: block, dupFileC: reversed, "d.txt": reversed})
+	if got := scoreValue(t, res, scoreDupClones); got != 2 {
+		t.Errorf("clones = %v, want 2", got)
+	}
+	if got := scoreValue(t, res, scoreDupLines); got != 12 {
+		t.Errorf("lines = %v, want 12: the second clone reuses line texts but adds positions", got)
+	}
+}
+
+func TestDuplicationThreePlaces(t *testing.T) {
+	block := dupBlock("shared", 7)
+	res := measureDuplication(t, map[string]string{dupFileA: block, dupFileB: block, dupFileC: block})
+	if got := scoreValue(t, res, scoreDupClones); got != 1 {
+		t.Errorf("clones = %v, want 1", got)
+	}
+	if len(res.Detail) != 1 || !strings.HasSuffix(res.Detail[0], "7 regels, 3 plekken") {
+		t.Errorf("Detail = %q, want one line ending in 3 plekken", res.Detail)
+	}
+}
+
+func TestDuplicationCloneInsideOneFile(t *testing.T) {
+	block := dupBlock("shared", 7)
+	res := measureDuplication(t, map[string]string{dupFileA: block + dupBlock("between", 3) + block})
+	if got := scoreValue(t, res, scoreDupClones); got != 1 {
+		t.Errorf("clones = %v, want 1", got)
+	}
+	if got := scoreValue(t, res, scoreDupLines); got != 7 {
+		t.Errorf("lines = %v, want 7", got)
+	}
+	if want := "a.txt:1 en a.txt:11  7 regels, 2 plekken"; len(res.Detail) != 1 || res.Detail[0] != want {
+		t.Errorf("Detail = %q, want [%q]", res.Detail, want)
+	}
+}
+
+func TestDuplicationLocationSetChangesMidway(t *testing.T) {
+	full := dupBlock("shared", 20)
+	head := strings.Join(strings.SplitAfter(full, "\n")[:8], "")
+	res := measureDuplication(t, map[string]string{dupFileA: full, dupFileB: full, dupFileC: head})
+	if got := scoreValue(t, res, scoreDupClones); got != 2 {
+		t.Errorf("clones = %v, want 2: the set {A,B,C} and the set {A,B} are two groups", got)
+	}
+	if got := scoreValue(t, res, scoreDupLines); got != 20 {
+		t.Errorf("lines = %v, want 20 (positions in A, each once)", got)
+	}
+	if len(res.Detail) != 2 || !strings.HasSuffix(res.Detail[0], "17 regels, 2 plekken") || !strings.HasSuffix(res.Detail[1], "8 regels, 3 plekken") {
+		t.Errorf("Detail = %q", res.Detail)
 	}
 }
