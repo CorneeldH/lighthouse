@@ -910,7 +910,7 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 			return err
 		}
 		if p.existed {
-			_, _ = fmt.Fprintf(o.Err, "labels: %s exists; left as it is\n", seeds.labelsPath)
+			_, _ = fmt.Fprintf(o.Err, "labels: %s present\n", seeds.labelsPath)
 		} else {
 			p.new, p.mode = seeds.labelsTemplate, 0o644
 		}

@@ -48,10 +48,10 @@ the core package, on the diff and under the same approval as the rest. Details:
 
 An existing file is never overwritten, and the seeded files are yours: they are not in the
 manifest, so `--upgrade` never touches them or reports them as changed. Once a repository has opted
-in, every `lighthouse init --upgrade` prints, on stderr, one line per document that already exists:
+in, every `lighthouse init --upgrade` prints, on stderr, one line for the documents that already exist:
 
 ```text
-direction: docs/developer/strategie.md exists; left as it is
+direction: 3 documents present
 ```
 
 That is expected, not a problem. A document you delete is seeded again at the next `--upgrade`.
