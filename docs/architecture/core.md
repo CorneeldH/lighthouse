@@ -217,14 +217,15 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   architecture affected`: it derives the touched areas from the diff and exits 1 while an area has
   no doc change in it (`--except <area>` with a reason in the AC cell is the only way out).
   `review-spec`/`review-plan` run one Codex round (`internal/review`) after `direction refs <file>`.
+- **UI evidence.** `lighthouse evidence publish` commits a UI row's screenshot to the orphan branch
+  `lighthouse-evidence`; `evidence run` checks its provenance ([details](../ui-evidence.md)).
 - **Review findings.** `roborev-gate record --done` writes a roborev record next to its state (`internal/roborev/reviewrecord.go`, `<data>/roborev-review/<chain>/<attempt>/record.json`, one chain per round), and `review-index` (`internal/review/index.go`) puts it in `findings` next to the plan and spec records, as `pr_review` with `reviewer_source = roborev` and no `review_runs` row; the text stays in the records, where the scheduled job `reflect` reads it ([dispatcher](dispatcher.md), [review-index.md](../review-index.md)).
 - **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
   the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
-- **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking
-  rule; `internal/packcontract` holds the contract tests on the skill text, and
-  `internal/scriptcase` with `internal/procrun` replays the `gh` and `git` calls of the skill
-  commands.
+- **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule;
+  `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
+  `internal/procrun` replays the `gh` and `git` calls of the skill commands.
 
 ## Invariants
 
@@ -352,8 +353,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Rejected approaches
 
-- A model or external detector in a hook that runs on every write: too slow, costs money, does
-  not work offline (direction doc, N1).
+- A model or external detector in a hook on every write: too slow, costs money, not offline (N1).
 - A merge command in `lighthouse forge`: only the tick merges, deterministically (N2).
 - The issue comment as the source of a spec or plan, a comment id or hash as the work-file key, and
   "the diff touches `docs/`" as the `Docs` check: see [meta](meta.md).

@@ -231,7 +231,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The race suite takes 9m26 to 9m54 here (internal/cli alone 340 s), so 10 minutes cancelled it with the last
+    # scheduled package (workplace.test) still running: no hang (#985). A real hang is stopped by go test's own
+    # per-package timeout of 10 minutes, with a goroutine dump, well before this limit.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

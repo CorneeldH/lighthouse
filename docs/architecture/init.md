@@ -72,11 +72,10 @@ uses (`lighthouse.toml`, `host.toml`).
   repo and the hash in the manifest (`internal/manifest`) and decides: write, keep, remove or
   conflict. A conflict refuses the whole run unless `--force` is given.
 - **Writing.** `internal/initcmd` shows a diff per file, asks, and writes. Shared files get a
-  surgical edit instead of a copy: `internal/agentsmd` edits only the managed block of
-  `AGENTS.md`, `internal/settings` merges the hook registrations into `.claude/settings.json`,
-  and `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting
-  it. `internal/created` records what init created outside the units, so that uninstall can undo
-  it.
+  surgical edit instead of a copy: `internal/agentsmd` edits only the managed block of `AGENTS.md`,
+  `internal/settings` merges the hook registrations into `.claude/settings.json`, and
+  `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting it.
+  `internal/created` records what init created outside the units, so that uninstall can undo it.
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
@@ -87,8 +86,9 @@ uses (`lighthouse.toml`, `host.toml`).
   among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
-- **Configuration.** `internal/config` reads `lighthouse.toml` and `host.toml`;
-  `internal/hostconfig` finds `host.toml` outside the repository.
+- **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
+  `evidence.ui_*`, [ui-evidence.md](../ui-evidence.md)) and `host.toml`; `internal/hostconfig`
+  finds `host.toml` outside the repository.
 - **Unknown keys and version skew.** The strict readers (`config.Load` and `internal/repoconfig` for `lighthouse.toml`, the complexity
   reader for `complexity-baseline.toml`, through `config.UnknownKeyError`) refuse a key the
   binary does not know, with rc 2. `internal/versionskew` compares the version in
