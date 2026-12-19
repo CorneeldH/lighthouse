@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -365,6 +367,8 @@ func gitRunner(status, head string, ahead string) Runner {
 		switch {
 		case strings.HasSuffix(joined, "status --porcelain"):
 			return status, 0, nil
+		case strings.HasSuffix(joined, "rev-parse -q --verify MERGE_HEAD"):
+			return "", 1, nil
 		case strings.HasSuffix(joined, "rev-parse HEAD"):
 			return head + "\n", 0, nil
 		case strings.Contains(joined, "rev-list --count"):
@@ -440,8 +444,10 @@ func TestCleanupLooksUpPath(t *testing.T) {
 	if err != nil || removed || w.removes != 0 {
 		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
 	}
-	if !reflect.DeepEqual(w.looked, []string{"w1"}) || !reflect.DeepEqual(paths, []string{testpath.Abs("p", "looked")}) {
-		t.Errorf("looked = %v, git paths = %v; want [w1], [%s]", w.looked, paths, testpath.Abs("p", "looked"))
+	// status, then the MERGE_HEAD check of the dirty step.
+	looked := testpath.Abs("p", "looked")
+	if !reflect.DeepEqual(w.looked, []string{"w1"}) || !reflect.DeepEqual(paths, []string{looked, looked}) {
+		t.Errorf("looked = %v, git paths = %v; want [w1], [%s %s]", w.looked, paths, looked, looked)
 	}
 	ls, err := Leftovers(context.Background(), db)
 	if err != nil {
@@ -743,6 +749,13 @@ func TestCleanup409Stays(t *testing.T) {
 	want := map[string]string{"wa": "uncommitted changes", "wb": "unpushed commits", "wc": "forge refused: dirty worktree (409)"}
 	if got := leftoverReasons(t, db); !reflect.DeepEqual(got, want) {
 		t.Errorf("leftovers = %v, want %v", got, want)
+	}
+	wantRecovery := "git -C " + testpath.Abs("p", "w1") + " status, then commit and push or discard the changes"
+	if got := leftoverOf(t, db, "wc").Recovery; got != wantRecovery {
+		t.Errorf("409 recovery = %q, want %q", got, wantRecovery)
+	}
+	if got := leftoverOf(t, db, "wb").Recovery; got != "" {
+		t.Errorf("unpushed recovery = %q, want none", got)
 	}
 }
 
@@ -1259,5 +1272,229 @@ func TestLaunchAcceptOwnWork(t *testing.T) {
 		if !accept && (out != NotAccepted || w.spawns != 0 || got.outcome != "start_failed") {
 			t.Errorf("no accept: out = %v, spawns = %d, row = %+v; want NotAccepted, start_failed", out, w.spawns, got)
 		}
+	}
+}
+
+// leftoverOf returns the leftover of workspace id, failing the test when there is none.
+func leftoverOf(t *testing.T, db *sql.DB, id string) Leftover {
+	t.Helper()
+	ls, err := Leftovers(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range ls {
+		if l.WorkspaceID == id {
+			return l
+		}
+	}
+	t.Fatalf("no leftover for %s in %+v", id, ls)
+	return Leftover{}
+}
+
+// mergeCand is a candidate for the worktree wt that stands in an unfinished merge.
+func mergeCand(wt, mergedHead string) Candidate {
+	return Candidate{Repo: lcRepo, Issue: 7, MergedHead: mergedHead, Workspace: Workspace{ID: "w1", Path: wt, Branch: "issue-1"}}
+}
+
+func requireMergeHead(t *testing.T, wt string) {
+	t.Helper()
+	if head, err := MergeHead(context.Background(), ExecRunner(), wt); err != nil || head == "" {
+		t.Errorf("MERGE_HEAD = %q %v, want the merge still there", head, err)
+	}
+}
+
+// #942: a merge of main that stopped on a conflict, in a worktree whose PR merged, costs
+// nothing; cleanup aborts it and removes the workspace.
+func TestCleanupAbortsMergeInMergedPR(t *testing.T) {
+	db := openLeftoverDB(t)
+	_, wt := conflictMerge(t)
+	w := &fakeWP{}
+	removed, err := Cleanup(context.Background(), db, w, ExecRunner(), mergeCand(wt, git(t, wt, "rev-parse", "HEAD")), lcNow)
+	if err != nil || !removed || w.removes != 1 {
+		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
+	}
+	if got := leftoverReasons(t, db); len(got) != 0 {
+		t.Errorf("leftovers = %v, want none", got)
+	}
+}
+
+func TestCleanupKeepsMergeNotMerged(t *testing.T) {
+	db := openLeftoverDB(t)
+	_, wt := conflictMerge(t)
+	w := &fakeWP{}
+	// HEAD (the branch commit) is no ancestor of origin/main.
+	removed, err := Cleanup(context.Background(), db, w, ExecRunner(), mergeCand(wt, git(t, wt, "rev-parse", "origin/main")), lcNow)
+	if err != nil || removed || w.removes != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
+	}
+	l := leftoverOf(t, db, "w1")
+	if l.Reason != "unfinished merge" || l.Recovery != "git -C "+wt+" merge --abort" {
+		t.Errorf("leftover = %+v, want unfinished merge with merge --abort", l)
+	}
+	requireMergeHead(t, wt)
+}
+
+func TestCleanupKeepsMergeWithOwnEdit(t *testing.T) {
+	db := openLeftoverDB(t)
+	_, wt := conflictMerge(t)
+	writeFile(t, wt, "x.txt", "mine")
+	w := &fakeWP{}
+	removed, err := Cleanup(context.Background(), db, w, ExecRunner(), mergeCand(wt, git(t, wt, "rev-parse", "HEAD")), lcNow)
+	if err != nil || removed || w.removes != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
+	}
+	l := leftoverOf(t, db, "w1")
+	if l.Reason != "uncommitted changes" || l.Recovery != "git -C "+wt+" status, then commit and push or discard the changes" {
+		t.Errorf("leftover = %+v", l)
+	}
+	requireMergeHead(t, wt)
+}
+
+// Review Focus 1: a staged edit of a file only the branch has must survive; merge --abort
+// would throw it away.
+func TestCleanupKeepsMergeWithStagedBranchEdit(t *testing.T) {
+	db := openLeftoverDB(t)
+	_, wt := conflictMerge(t)
+	writeFile(t, wt, "h.txt", "changed")
+	git(t, wt, "add", "h.txt")
+	w := &fakeWP{}
+	removed, err := Cleanup(context.Background(), db, w, ExecRunner(), mergeCand(wt, git(t, wt, "rev-parse", "HEAD")), lcNow)
+	if err != nil || removed || w.removes != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
+	}
+	l := leftoverOf(t, db, "w1")
+	if l.Reason != "uncommitted changes" || l.Recovery != "git -C "+wt+" status, then commit and push or discard the changes" {
+		t.Errorf("leftover = %+v", l)
+	}
+	requireMergeHead(t, wt)
+	if got, err := os.ReadFile(filepath.Join(wt, "h.txt")); err != nil || string(got) != "changed" {
+		t.Errorf("h.txt = %q %v, want changed", got, err)
+	}
+}
+
+// mergeRunner answers a worktree in an unfinished merge m1 of HEAD abc whose only dirt is
+// f.txt from the merge; m1 is ahead of origin by notOnOrigin commits. Status stays dirty after
+// merge --abort, which it counts.
+func mergeRunner(t *testing.T, notOnOrigin string, aborts *int) Runner {
+	return func(_ context.Context, _ time.Duration, name string, args ...string) (string, int, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case name != "git":
+		case strings.HasSuffix(joined, "status --porcelain"):
+			return "UU f.txt\n", 0, nil
+		case strings.HasSuffix(joined, "rev-parse -q --verify MERGE_HEAD"):
+			return "m1\n", 0, nil
+		case strings.HasSuffix(joined, "ls-files --others --exclude-standard"):
+			return "", 0, nil
+		case strings.HasSuffix(joined, "diff --name-only HEAD"), strings.HasSuffix(joined, "diff --name-only HEAD...m1"):
+			return "f.txt\n", 0, nil
+		case strings.HasSuffix(joined, "rev-list --count m1 --not --remotes=origin"):
+			return notOnOrigin + "\n", 0, nil
+		case strings.HasSuffix(joined, "rev-parse HEAD"):
+			return "abc\n", 0, nil
+		case strings.HasSuffix(joined, "merge --abort"):
+			*aborts++
+			return "", 0, nil
+		}
+		t.Errorf("unexpected command %s %s", name, joined)
+		return "", -1, errors.New("unexpected command")
+	}
+}
+
+func TestCleanupDirtyAfterAbortStays(t *testing.T) {
+	db := openLeftoverDB(t)
+	w := &fakeWP{}
+	c := cand(7)
+	c.MergedHead = "abc"
+	aborts := 0
+	removed, err := Cleanup(context.Background(), db, w, mergeRunner(t, "0", &aborts), c, lcNow)
+	if err != nil || removed || w.removes != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
+	}
+	if aborts != 1 {
+		t.Errorf("merge --abort ran %d times, want 1", aborts)
+	}
+	l := leftoverOf(t, db, "w1")
+	if l.Reason != "uncommitted changes" || l.Recovery != "git -C "+c.Workspace.Path+" status, then commit and push or discard the changes" {
+		t.Errorf("leftover = %+v", l)
+	}
+}
+
+func TestCleanupDirtyNamesRecovery(t *testing.T) {
+	db := openLeftoverDB(t)
+	c := cand(7)
+	removed, err := Cleanup(context.Background(), db, &fakeWP{}, gitRunner(" M x\n", "abc", "0"), c, lcNow)
+	if err != nil || removed {
+		t.Fatalf("Cleanup = %v, %v", removed, err)
+	}
+	l := leftoverOf(t, db, "w1")
+	if want := "git -C " + c.Workspace.Path + " status, then commit and push or discard the changes"; l.Reason != "uncommitted changes" || l.Recovery != want {
+		t.Errorf("leftover = %+v, want recovery %q", l, want)
+	}
+}
+
+// A merge of a commit that is only local would lose that commit on abort: the workspace stays.
+func TestCleanupKeepsMergeNotOnOrigin(t *testing.T) {
+	db := openLeftoverDB(t)
+	w := &fakeWP{}
+	c := cand(7)
+	c.MergedHead = "abc"
+	aborts := 0
+	removed, err := Cleanup(context.Background(), db, w, mergeRunner(t, "1", &aborts), c, lcNow)
+	if err != nil || removed || w.removes != 0 || aborts != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d, aborts %d", removed, err, w.removes, aborts)
+	}
+	l := leftoverOf(t, db, "w1")
+	if l.Reason != "uncommitted changes" || l.Recovery != "git -C "+c.Workspace.Path+" status, then commit and push or discard the changes" {
+		t.Errorf("leftover = %+v", l)
+	}
+}
+
+// Without a merged PR nothing says HEAD is safe: the merge stays, with its recovery.
+func TestCleanupKeepsMergeWithoutMergedHead(t *testing.T) {
+	db := openLeftoverDB(t)
+	_, wt := conflictMerge(t)
+	w := &fakeWP{}
+	removed, err := Cleanup(context.Background(), db, w, ExecRunner(), mergeCand(wt, ""), lcNow)
+	if err != nil || removed || w.removes != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
+	}
+	l := leftoverOf(t, db, "w1")
+	if l.Reason != "unfinished merge" || l.Recovery != "git -C "+wt+" merge --abort" {
+		t.Errorf("leftover = %+v, want unfinished merge with merge --abort", l)
+	}
+	requireMergeHead(t, wt)
+}
+
+// A git error in the merge step is never clean and never a plain dirty: it is not measurable.
+func TestCleanupMergeGitErrorNotMeasurable(t *testing.T) {
+	tests := []struct {
+		name, fail, want string
+	}{
+		{"merge head", "rev-parse -q --verify MERGE_HEAD", "not measurable: git rev-parse MERGE_HEAD: exit code 128"},
+		{"abort", "merge --abort", "not measurable: merge --abort: git -C " + testpath.Abs("p", "w1") + " merge --abort: exit code 128"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := openLeftoverDB(t)
+			w := &fakeWP{}
+			c := cand(7)
+			c.MergedHead = "abc"
+			aborts := 0
+			inner := mergeRunner(t, "0", &aborts)
+			run := func(ctx context.Context, d time.Duration, name string, args ...string) (string, int, error) {
+				if strings.HasSuffix(strings.Join(args, " "), tt.fail) {
+					return "", 128, nil
+				}
+				return inner(ctx, d, name, args...)
+			}
+			removed, err := Cleanup(context.Background(), db, w, run, c, lcNow)
+			if err != nil || removed || w.removes != 0 {
+				t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
+			}
+			if l := leftoverOf(t, db, "w1"); l.Reason != tt.want || l.Recovery != "" {
+				t.Errorf("leftover = %+v, want reason %q and no recovery", l, tt.want)
+			}
+		})
 	}
 }

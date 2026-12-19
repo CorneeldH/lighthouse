@@ -252,16 +252,33 @@ func end(removed bool, err error) cleanStep {
 	return cleanStep{stop: true, removed: removed, err: err}
 }
 
-// keep records the workspace as a leftover with reason; Cleanup removed nothing.
+// keep records the workspace as a leftover with reason and no recovery; Cleanup removed nothing.
 func (k *cleaner) keep(reason string) (bool, error) {
+	return k.keepWith(reason, "")
+}
+
+// keepWith records the workspace as a leftover with reason and recovery, the step that resolves
+// it by hand; Cleanup removed nothing.
+func (k *cleaner) keepWith(reason, recovery string) (bool, error) {
 	c := k.c
-	l := Leftover{Repo: c.Repo, Issue: c.Issue, Schedule: c.Schedule, Node: c.Node, WorkspaceID: c.Workspace.ID, Path: c.Workspace.Path, Reason: reason}
+	l := Leftover{Repo: c.Repo, Issue: c.Issue, Schedule: c.Schedule, Node: c.Node, WorkspaceID: c.Workspace.ID,
+		Path: c.Workspace.Path, Reason: reason, Recovery: recovery}
 	return false, RecordLeftover(k.ctx, k.db, l, k.now)
 }
 
 // keepStep is keep as a step that ends Cleanup.
 func (k *cleaner) keepStep(reason string) cleanStep {
 	return end(k.keep(reason))
+}
+
+// recoverMerge is the recovery of a workspace whose only dirt is an unfinished merge.
+func recoverMerge(path string) string {
+	return "git -C " + path + " merge --abort"
+}
+
+// recoverDirty is the recovery of a workspace with uncommitted changes.
+func recoverDirty(path string) string {
+	return "git -C " + path + " status, then commit and push or discard the changes"
 }
 
 // gone handles a workspace forge no longer knows: removed, as after a 404 on Remove.
@@ -369,7 +386,9 @@ func (k *cleaner) measureGit(force bool) (orphan bool, st cleanStep) {
 		return orphan, k.keepStep("not measurable: " + err.Error())
 	}
 	if dirty {
-		return orphan, k.keepStep("uncommitted changes")
+		if st := k.dirtyStep(); st.stop {
+			return orphan, st
+		}
 	}
 	unpushed, err := git.Unpushed(k.ctx, c.Workspace.ID, c.MergedHead)
 	if err != nil {
@@ -381,6 +400,72 @@ func (k *cleaner) measureGit(force bool) (orphan bool, st cleanStep) {
 	return orphan, cleanStep{}
 }
 
+// dirtyStep decides on a dirty workspace. Dirt that only an unfinished merge of a commit on
+// origin brings in costs nothing once HEAD is in the merged PR: the merge is aborted, and a
+// worktree that is clean then goes on to the next step. Anything else keeps the workspace, with
+// a recovery; a git error keeps it as not measurable. On a node git runs elsewhere, so the merge
+// is not measured there.
+func (k *cleaner) dirtyStep() cleanStep {
+	c := k.c
+	path := c.Workspace.Path
+	dirty := func() cleanStep { return end(k.keepWith("uncommitted changes", recoverDirty(path))) }
+	if c.Node != "" {
+		return dirty()
+	}
+	mergeHead, err := MergeHead(k.ctx, k.run, path)
+	if err != nil {
+		return k.keepStep("not measurable: " + err.Error())
+	}
+	if mergeHead == "" {
+		return dirty()
+	}
+	ok, st := k.mergeCostsNothing(path, mergeHead)
+	if st.stop {
+		return st
+	}
+	if !ok {
+		return dirty()
+	}
+	if c.MergedHead == "" {
+		return end(k.keepWith("unfinished merge", recoverMerge(path)))
+	}
+	merged, err := inMergedPR(k.ctx, k.run, path, c.MergedHead)
+	if err != nil {
+		return k.keepStep("not measurable: " + err.Error())
+	}
+	if !merged {
+		return end(k.keepWith("unfinished merge", recoverMerge(path)))
+	}
+	if _, err := runGit(k.ctx, k.run, "-C", path, "merge", "--abort"); err != nil {
+		return k.keepStep("not measurable: merge --abort: " + err.Error())
+	}
+	still, err := Dirty(k.ctx, k.run, path)
+	if err != nil {
+		return k.keepStep("not measurable: " + err.Error())
+	}
+	if still {
+		return dirty()
+	}
+	return cleanStep{}
+}
+
+// mergeCostsNothing reports whether everything dirty comes from the merge of mergeHead and
+// mergeHead is on origin, so aborting the merge loses nothing.
+func (k *cleaner) mergeCostsNothing(path, mergeHead string) (bool, cleanStep) {
+	only, err := MergeOnlyDirt(k.ctx, k.run, path, mergeHead)
+	if err != nil {
+		return false, k.keepStep("not measurable: " + err.Error())
+	}
+	if !only {
+		return false, cleanStep{}
+	}
+	onOrigin, err := OnOrigin(k.ctx, k.run, path, mergeHead)
+	if err != nil {
+		return false, k.keepStep("not measurable: " + err.Error())
+	}
+	return onOrigin, cleanStep{}
+}
+
 // remove removes the workspace and clears its leftover.
 func (k *cleaner) remove(force, orphan bool) (bool, error) {
 	c := k.c
@@ -389,7 +474,7 @@ func (k *cleaner) remove(force, orphan bool) (bool, error) {
 			return k.keep("forced remove refused: " + err.Error())
 		}
 		if errors.Is(err, ErrDirty) {
-			return k.keep("forge refused: dirty worktree (409)")
+			return k.keepWith("forge refused: dirty worktree (409)", recoverDirty(c.Workspace.Path))
 		}
 		if _, kerr := k.keep("not measurable: remove: " + err.Error()); kerr != nil {
 			return false, kerr
