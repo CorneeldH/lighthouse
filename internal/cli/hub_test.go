@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,7 +56,7 @@ func (r *tcRig) sendTo(url string) {
 	token := filepath.Join(r.t.TempDir(), "token")
 	r.write(token, hubToken+"\n")
 	r.hostToml = filepath.Join(r.t.TempDir(), "host.toml")
-	r.write(r.hostToml, "[hub]\nurl = \""+url+"\"\nmachine = \""+laptopName+"\"\ntoken_file = \""+token+"\"\n")
+	r.write(r.hostToml, fmt.Sprintf("[hub]\nurl = %q\nmachine = %q\ntoken_file = %q\n", url, laptopName, token))
 }
 
 // statusHub is a hub that answers every request with code and body, and counts the requests.
