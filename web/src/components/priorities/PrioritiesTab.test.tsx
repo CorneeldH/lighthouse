@@ -240,6 +240,20 @@ describe('PrioritiesTab', () => {
       expect(screen.queryByRole('tooltip')).toBeNull()
     })
 
+    it('names the milestone of a Blocked external card too, the only cards when no relation is in view', async () => {
+      stub(() => json(TWO))
+      renderTab()
+      const card = await screen.findByTestId('blocked-external-a/y#1')
+      fireEvent.mouseEnter(card)
+      expect(screen.getByRole('tooltip').textContent).toContain('a/y · Beta')
+      fireEvent.mouseLeave(card)
+      fireEvent.focus(card)
+      expect(screen.getByRole('tooltip').textContent).toContain('a/y · Beta')
+      expect(card.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
+      fireEvent.scroll(window)
+      expect(screen.queryByRole('tooltip')).toBeNull()
+    })
+
     it('the Progress and Labels lists hold the shapes in order, the cross for blocked, no picked-up pill', async () => {
       stub(() => json(TWO))
       renderTab()

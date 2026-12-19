@@ -3,7 +3,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { type GNode, type NodeKey, depsInView } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
-import { COL_GAP, NODE_H, NODE_W, edgePath, layoutGraph, orderKey } from './layout'
+import { COL_GAP, NODE_W, edgePath, layoutGraph, orderKey } from './layout'
 import { NodeCard } from './NodeCard'
 import type { ViewProps } from './types'
 
@@ -25,12 +25,34 @@ function reach(start: NodeKey, next: Map<NodeKey, NodeKey[]>): Set<NodeKey> {
   return seen
 }
 
-// Gap between a card and its tooltip, and the widest the tooltip gets.
+// Gap between a card and its tooltip, the widest the tooltip gets, the margin it keeps to the
+// viewport edge, and the height it is assumed to need when choosing between below and above.
 const TIP_GAP = 4
 const TIP_W = 320
+const TIP_MARGIN = 8
+const TIP_H = 96
+
+// The card a tooltip belongs to, with its colour and where the card is on screen.
+interface Tip {
+  node: GNode
+  color: string
+  rect: DOMRect
+}
+
+// The tooltip is fixed to the viewport, so the scrolling graph never clips it: below the card when
+// it fits, above it otherwise, and shifted left so it stays on screen.
+function tipStyle(rect: DOMRect): CSSProperties {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const maxWidth = Math.min(TIP_W, vw - 2 * TIP_MARGIN)
+  const left = Math.max(TIP_MARGIN, Math.min(rect.left, vw - maxWidth - TIP_MARGIN))
+  const below = rect.bottom + TIP_GAP + TIP_H <= vh || rect.top < vh - rect.bottom
+  return below ? { left, top: rect.bottom + TIP_GAP, maxWidth } : { left, bottom: vh - rect.top + TIP_GAP, maxWidth }
+}
 
 export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProps): JSX.Element {
   const [hover, setHover] = useState<NodeKey | null>(null)
+  const [tip, setTip] = useState<Tip | null>(null)
   const tipId = useId()
   const [pinned, setPinned] = useState<NodeKey | null>(null)
   const pointer = useRef('mouse')
@@ -42,14 +64,21 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
   useEffect(() => {
     const unpin = (e: Event) => {
       const escape = e instanceof KeyboardEvent && e.key === 'Escape'
-      if (escape) setHover(null)
+      if (escape) {
+        setHover(null)
+        setTip(null)
+      }
       if (escape || (!(e instanceof KeyboardEvent) && scroll.current?.contains(e.target as Node))) setPinned(null)
     }
+    // A fixed tooltip would stay behind while its card scrolls away.
+    const drop = () => setTip(null)
     document.addEventListener('click', unpin)
     document.addEventListener('keydown', unpin)
+    window.addEventListener('scroll', drop, true)
     return () => {
       document.removeEventListener('click', unpin)
       document.removeEventListener('keydown', unpin)
+      window.removeEventListener('scroll', drop, true)
     }
   }, [])
 
@@ -87,8 +116,9 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
     const grey = n.external || !selected.has(n.repo)
     return grey || !n.milestone ? NO_MILESTONE_COLOR : (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR)
   }
-  const tipNode = focus === null ? undefined : model.nodes.find((n) => n.key === focus)
-  const tipPos = focus === null ? undefined : pos.get(focus)
+  const showTip = (node: GNode, color: string) => (e: { currentTarget: Element }) =>
+    setTip({ node, color, rect: e.currentTarget.getBoundingClientRect() })
+  const hideTip = () => setTip(null)
 
   const onClick = (e: MouseEvent, key: NodeKey) => {
     e.stopPropagation()
@@ -174,34 +204,27 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
                     // A real mouse takes over from a touch pin, or the pin would shadow the hover.
                     if (e.pointerType !== 'touch') setPinned(null)
                   }}
-                  onMouseEnter={() => setHover(n.key)}
-                  onMouseLeave={() => setHover(null)}
-                  onFocus={() => setHover(n.key)}
-                  onBlur={() => setHover(null)}
-                  describedBy={focus === n.key ? tipId : undefined}
+                  onMouseEnter={(e) => {
+                    setHover(n.key)
+                    showTip(n, color)(e)
+                  }}
+                  onMouseLeave={() => {
+                    setHover(null)
+                    hideTip()
+                  }}
+                  onFocus={(e) => {
+                    setHover(n.key)
+                    showTip(n, color)(e)
+                  }}
+                  onBlur={() => {
+                    setHover(null)
+                    hideTip()
+                  }}
+                  describedBy={tip?.node.key === n.key ? tipId : undefined}
                   onClick={(e) => onClick(e, n.key)}
                 />
               )
             })}
-            {tipNode && tipPos && (
-              <NodeTip
-                id={tipId}
-                node={tipNode}
-                color={colorOf(tipNode)}
-                prefix={prefix}
-                // Below the card in the top half, above it in the bottom half; right-aligned when the
-                // card sits too far right, so the tooltip never widens the graph.
-                style={{
-                  ...(tipPos.y + NODE_H / 2 > model.laid.height / 2
-                    ? { bottom: model.laid.height + 4 - tipPos.y + TIP_GAP }
-                    : { top: tipPos.y + NODE_H + TIP_GAP }),
-                  ...(tipPos.x + TIP_W > model.laid.width
-                    ? { right: Math.max(0, model.laid.width - tipPos.x - NODE_W) }
-                    : { left: tipPos.x }),
-                  maxWidth: TIP_W,
-                }}
-              />
-            )}
           </div>
         </div>
       )}
@@ -222,12 +245,18 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
                   dimmed={false}
                   highlighted={false}
                   depsOrder={depsOrder}
+                  onMouseEnter={showTip(n, color)}
+                  onMouseLeave={hideTip}
+                  onFocus={showTip(n, color)}
+                  onBlur={hideTip}
+                  describedBy={tip?.node.key === n.key ? tipId : undefined}
                 />
               )
             })}
           </div>
         </div>
       )}
+      {tip && <NodeTip id={tipId} node={tip.node} color={tip.color} prefix={prefix} style={tipStyle(tip.rect)} />}
     </div>
   )
 }
@@ -253,7 +282,7 @@ function NodeTip({
       id={id}
       role="tooltip"
       data-testid="deps-tip"
-      className="pointer-events-none absolute z-10 w-max space-y-1 rounded-md border border-outline bg-surface-container-high p-2 text-xs text-on-surface"
+      className="pointer-events-none fixed z-10 w-max space-y-1 rounded-md border border-outline bg-surface-container-high p-2 text-xs text-on-surface"
       style={style}
     >
       <p className="font-semibold">
