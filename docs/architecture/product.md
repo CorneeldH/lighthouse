@@ -86,6 +86,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`
   (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md).
+  `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1, or 2 for
+  `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
   `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
   the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for
@@ -149,8 +151,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - Self-update keeps the old binary on a bad checksum and never downgrades,
   `internal/selfupdate/selfupdate_test.go:TestRunKeepsBinaryOnBadChecksum` and
   `internal/selfupdate/selfupdate_test.go:TestRunNeverDowngrades`.
-- A release waits for the macOS tests,
-  `internal/repopins/release_test.go:TestReleaseWaitsForMacOS`.
+- A release waits for the macOS tests, `internal/repopins/release_test.go:TestReleaseWaitsForMacOS`.
 - A release pushes its tag and branch atomically,
   `internal/repopins/release_test.go:TestReleasePushesAtomically`.
 - An unsigned identity in a pull request fails the CLA gate,
@@ -168,10 +169,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A command that fails exits with its own code, not a generic one,
   `internal/cli/root_test.go:TestExecuteExitError`.
-- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub
-  token to the API only (never to the asset and checksum downloads) and replaces the target of a
-  symlink, not the link,
-  `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
+- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token
+  to the API only (never to the asset and checksum downloads) and replaces the target of a symlink,
+  not the link, `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
   `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
   `internal/selfupdate/selfupdate_test.go:TestRunSendsTokenToAPIOnlyNotToDownloads` and
   `internal/selfupdate/selfupdate_test.go:TestRunReplacesSymlinkTarget`.

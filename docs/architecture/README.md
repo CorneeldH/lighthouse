@@ -50,6 +50,7 @@ graph LR
   init --> meta
   init --> product
   meta --> core
+  meta --> dispatcher
   meta --> init
   packs --> init
   product --> core
