@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,9 +130,10 @@ func (r *round) writeFinding(b *strings.Builder, f designmetrics.Finding) {
 	b.WriteString("\nWat doen we? onderzoeken / aanvaarden als nieuwe stand / ratel maken.\n")
 }
 
-// num formats v with a decimal comma and at most two decimals.
+// num formats v rounded to at most two decimals, with a decimal comma.
 func num(v float64) string {
-	return strings.Replace(strconv.FormatFloat(v, 'f', -1, 64), ".", ",", 1)
+	s := strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
+	return strings.Replace(s, ".", ",", 1)
 }
 
 func signed(v float64) string {

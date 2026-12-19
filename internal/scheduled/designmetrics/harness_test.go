@@ -23,6 +23,10 @@ import (
 const (
 	botLogin = "lh-bot"
 	slug     = "o/r"
+
+	month09 = "2026-09"
+	month10 = "2026-10"
+	month11 = "2026-11"
 )
 
 var t0 = time.Date(2026, 12, 7, 5, 0, 0, 0, time.UTC)

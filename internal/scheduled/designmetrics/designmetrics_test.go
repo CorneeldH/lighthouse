@@ -2,9 +2,11 @@ package designmetrics
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	lhconfig "github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/designmetrics"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
@@ -72,11 +74,11 @@ func TestSmallShiftsPublishNothing(t *testing.T) {
 
 func twoJumps(h *harness) {
 	h.hot.head = 1000
-	h.amp.months = map[string]float64{"2026-10": 10, "2026-09": 10}
+	h.amp.months = map[string]float64{month10: 10, month09: 10}
 	h.hot.detail = []string{"internal/a.go 900"}
 	h.mustRound()
 	h.hot.head = 2000
-	h.amp.months = map[string]float64{"2026-11": 30, "2026-10": 10}
+	h.amp.months = map[string]float64{month11: 30, month10: 10}
 	h.mustRound()
 }
 
@@ -88,7 +90,7 @@ func TestTwoNotableAxesOneIssue(t *testing.T) {
 	if h.creates() != 1 {
 		t.Fatalf("created %d issues, want 1", h.creates())
 	}
-	mustContain(t, h.issueBody(), "hotspots", "change_amp", "2000", "1000", "+1000", "2026-11", "internal/a.go 900",
+	mustContain(t, h.issueBody(), "hotspots", "change_amp", "2000", "1000", "+1000", month11, "internal/a.go 900",
 		"onderzoeken", "aanvaarden als nieuwe stand", "ratel maken")
 	if got := h.decision(2); got != designmetrics.DecisionPublished {
 		t.Errorf("decision = %q, want gepubliceerd", got)
@@ -186,13 +188,13 @@ func TestFailedPublicationFailsRun(t *testing.T) {
 // towards stable.
 func TestStaleTreeWritesNoMonthsAndIsNotStable(t *testing.T) {
 	h := newHarness(t, "")
-	h.amp.months = map[string]float64{"2026-10": 10, "2026-09": 10}
+	h.amp.months = map[string]float64{month10: 10, month09: 10}
 	for range 3 {
 		h.mustRound()
 	}
 	months, covered := h.count("design.change_amp.n"), h.count("design.change_amp.covered")
 	h.rig.BreakOrigin()
-	h.amp.months = map[string]float64{"2026-11": 10, "2026-10": 10}
+	h.amp.months = map[string]float64{month11: 10, month10: 10}
 	h.mustRound()
 	if h.count("design.change_amp.n") != months || h.count("design.change_amp.covered") != covered {
 		t.Error("a stale round wrote month or covered records")
@@ -238,6 +240,12 @@ func TestFailingAxisIsNotMeasuredAndRunStaysGreen(t *testing.T) {
 // repo load that other jobs share.
 func TestConfigTypoFailsRun(t *testing.T) {
 	h := newHarness(t, "\n[design_metrics]\nthreshhold = 0.3\n")
+	if _, err := repoconfig.Load(h.repo.Dir); err != nil {
+		t.Errorf("repoconfig.Load = %v, want it to ignore [design_metrics]", err)
+	}
+	if _, err := lhconfig.Load(filepath.Join(h.repo.Dir, "lighthouse.toml")); err != nil {
+		t.Errorf("config.Load = %v, want it to ignore [design_metrics]", err)
+	}
 	err := h.round()
 	if err == nil || !strings.Contains(err.Error(), "threshhold") {
 		t.Fatalf("Run = %v, want an error naming threshhold", err)
