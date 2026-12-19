@@ -19,6 +19,18 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
+// reasonUnreadable starts the skip reason of a record that cannot be read or parsed.
+const reasonUnreadable = "unreadable record: "
+
+// linkedByRecord is the linked_by of a finding whose record carries its trajectory.
+const linkedByRecord = "record"
+
+// reviewDir is the directory of the records of kind in dataRoot.
+func reviewDir(dataRoot, kind string) string { return filepath.Join(dataRoot, kind+"-review") }
+
+// chainPrefixOf is the source-id prefix of the chain of kind.
+func chainPrefixOf(kind, chain string) string { return kind + "/" + chain + "/" }
+
 // IndexSource is the telemetry source of findings indexed from review records.
 const IndexSource = "plan-review-record"
 
@@ -60,12 +72,12 @@ type IndexOptions struct{ WriteRoute bool }
 func IndexRecords(ctx context.Context, db *sql.DB, dataRoot string, _ func() time.Time, repos []ServedRepo, opts IndexOptions) (IndexResult, error) {
 	var res IndexResult
 	for _, kind := range []string{"plan", "spec"} {
-		chains, err := os.ReadDir(filepath.Join(dataRoot, kind+"-review"))
+		chains, err := os.ReadDir(reviewDir(dataRoot, kind))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			res.Skipped = append(res.Skipped, Skip{Path: filepath.Join(dataRoot, kind+"-review"), Reason: "unreadable directory: " + err.Error()})
+			res.Skipped = append(res.Skipped, Skip{Path: reviewDir(dataRoot, kind), Reason: "unreadable directory: " + err.Error()})
 			continue
 		}
 		for _, c := range chains {
@@ -181,8 +193,8 @@ var planFile = func(dir, finalSHA, defaultBranch, path string) (string, bool) {
 }
 
 func indexChain(ctx context.Context, db *sql.DB, dataRoot, kind, chain string, repos []ServedRepo, opts IndexOptions, res *IndexResult) error {
-	chainDir := filepath.Join(dataRoot, kind+"-review", chain)
-	chainPrefix := kind + "/" + chain + "/"
+	chainDir := filepath.Join(reviewDir(dataRoot, kind), chain)
+	chainPrefix := chainPrefixOf(kind, chain)
 	// Data and read errors of one chain are skips, so that one bad chain does not
 	// stop the others; only database errors are returned.
 	recordPath, keep, data, ok := chainRecord(chainDir, chainPrefix, res)
@@ -238,7 +250,7 @@ func chainRecord(chainDir, chainPrefix string, res *IndexResult) (recordPath, ke
 		return recordPath, chainPrefix + filepath.Base(filepath.Dir(recordPath)) + "/", data, true
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: "unreadable record: " + err.Error()})
+		res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: reasonUnreadable + err.Error()})
 		return "", "", nil, false
 	}
 	return recordPath, "", data, true
@@ -278,7 +290,7 @@ type indexDoc struct {
 // indexed (unparsable, a bad or zero written_at, a bad assignment), empty when it can.
 func parseChainRecord(data []byte) (doc indexDoc, at time.Time, reason string) {
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return doc, at, "unreadable record: " + err.Error()
+		return doc, at, reasonUnreadable + err.Error()
 	}
 	at, err := time.Parse(time.RFC3339, doc.WrittenAt)
 	if err == nil && at.IsZero() {
@@ -409,7 +421,7 @@ func (w *chainWrite) write(ctx context.Context, tx *telemetry.Tx) (removed int64
 			return removed, err
 		}
 	}
-	if w.linked && w.d.ran && w.d.LinkedBy != "record" && w.kind == "plan" {
+	if w.linked && w.d.ran && w.d.LinkedBy != linkedByRecord && w.kind == "plan" {
 		if err := fillPlan(ctx, tx, w.d, filepath.Dir(w.recordPath), w.doc.FinalSHA, w.doc.Plan); err != nil {
 			return removed, err
 		}
@@ -471,7 +483,7 @@ func linkOf(field *Trajectory, in deriveInput, stored telemetry.RunLink, found, 
 	keepStored := Derivation{Trajectory: Trajectory{Repo: stored.Repo, Issue: stored.Issue}, LinkedBy: stored.LinkedBy}
 	switch {
 	case field != nil && field.Repo != "" && field.Issue >= 1:
-		return Derivation{Trajectory: Trajectory{Repo: field.Repo, Issue: field.Issue}, LinkedBy: "record"}
+		return Derivation{Trajectory: Trajectory{Repo: field.Repo, Issue: field.Issue}, LinkedBy: linkedByRecord}
 	case storedLinked && sameHash && stored.LinkedBy != "":
 		return keepStored
 	case len(repos) == 0:
@@ -529,20 +541,26 @@ const roborevKind = "roborev"
 // roborevDoc is what the indexer reads from the record.json of a roborev review. Its chain_key is
 // an object, unlike the string of a plan or spec record, so it has its own shape.
 type roborevDoc struct {
-	SchemaVersion int         `json:"schema_version"`
-	Trajectory    *Trajectory `json:"trajectory"`
-	WrittenAt     string      `json:"written_at"`
-	Findings      []struct {
-		ID       string `json:"finding_id"`
-		Severity string `json:"severity"`
-		Decision string `json:"decision"`
-	} `json:"findings"`
+	SchemaVersion int              `json:"schema_version"`
+	Trajectory    *Trajectory      `json:"trajectory"`
+	WrittenAt     string           `json:"written_at"`
+	Findings      []roborevFinding `json:"findings"`
 }
+
+// roborevFinding is one finding of a roborev record.
+type roborevFinding struct {
+	ID       string `json:"finding_id"`
+	Severity string `json:"severity"`
+	Decision string `json:"decision"`
+}
+
+// roborevDecisions are the decisions a roborev record may carry.
+var roborevDecisions = map[string]bool{"adopted": true, "rejected": true, "left_open": true}
 
 // indexRoborev walks <dataRoot>/roborev-review/<chain>/. Same as for plan and spec, the newest
 // attempt of a chain counts, and a chain that is only staged loses its findings.
 func indexRoborev(ctx context.Context, db *sql.DB, dataRoot string, res *IndexResult) error {
-	dir := filepath.Join(dataRoot, roborevKind+"-review")
+	dir := reviewDir(dataRoot, roborevKind)
 	chains, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -555,60 +573,90 @@ func indexRoborev(ctx context.Context, db *sql.DB, dataRoot string, res *IndexRe
 		if !c.IsDir() {
 			continue
 		}
-		if err := indexRoborevChain(ctx, db, filepath.Join(dir, c.Name()), roborevKind+"/"+c.Name()+"/", res); err != nil {
+		if err := indexRoborevChain(ctx, db, filepath.Join(dir, c.Name()), chainPrefixOf(roborevKind, c.Name()), res); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// indexRoborevChain indexes the findings of the newest attempt of one roborev chain. A roborev
-// record writes no review_runs row and needs no derivation: it carries its trajectory itself,
-// and without one it is skipped with a reason.
-func indexRoborevChain(ctx context.Context, db *sql.DB, chainDir, chainPrefix string, res *IndexResult) error {
-	recordPath, keep, data, ok := chainRecord(chainDir, chainPrefix, res)
-	if !ok {
-		return nil
-	}
-	if keep == "" {
-		return deleteChain(ctx, db, chainPrefix, "", res)
-	}
-	var doc roborevDoc
-	at, reason := time.Time{}, ""
+// roborevComponent and roborevReviewer are the findings columns of a roborev finding.
+const (
+	roborevComponent = "pr_review"
+	roborevReviewer  = "roborev"
+	roborevLinkedBy  = linkedByRecord
+)
+
+// parseRoborevRecord parses and validates a roborev record; reason is why it cannot be indexed,
+// empty when it can. A bad record is a skip, never a database error.
+func parseRoborevRecord(data []byte) (doc roborevDoc, at time.Time, reason string) {
 	if err := json.Unmarshal(data, &doc); err != nil {
-		reason = "unreadable record: " + err.Error()
-	} else if at, err = time.Parse(time.RFC3339, doc.WrittenAt); err != nil {
-		reason = "bad written_at: " + err.Error()
-	} else if doc.Trajectory == nil || doc.Trajectory.Repo == "" || doc.Trajectory.Issue < 1 {
-		reason = fmt.Sprintf("no trajectory in the record (schema %d)", doc.SchemaVersion)
+		return doc, at, reasonUnreadable + err.Error()
 	}
-	if reason != "" {
-		res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: reason})
-		return deleteChain(ctx, db, chainPrefix, keep, res)
+	at, err := time.Parse(time.RFC3339, doc.WrittenAt)
+	if err != nil {
+		return doc, at, "bad written_at: " + err.Error()
 	}
-	sum := Sum(data)
+	if doc.Trajectory == nil || doc.Trajectory.Repo == "" || doc.Trajectory.Issue < 1 {
+		return doc, at, fmt.Sprintf("no trajectory in the record (schema %d)", doc.SchemaVersion)
+	}
+	return doc, at, roborevFindingsReason(doc.Findings)
+}
+
+// roborevFindingsReason is why the findings of a roborev record are bad (an empty or repeated
+// finding_id, a decision outside adopted, rejected and left_open), empty when they are good.
+func roborevFindingsReason(findings []roborevFinding) string {
+	seen := map[string]bool{}
+	for _, f := range findings {
+		switch {
+		case f.ID == "":
+			return "finding without finding_id"
+		case seen[f.ID]:
+			return fmt.Sprintf("duplicate finding_id %q", f.ID)
+		case !roborevDecisions[f.Decision]:
+			return fmt.Sprintf("finding %q has bad decision %q: want adopted, rejected or left_open", f.ID, f.Decision)
+		}
+		seen[f.ID] = true
+	}
+	return ""
+}
+
+// roborevPending is a finding of a roborev record that is new or changed.
+type roborevPending struct {
+	sourceID, id, severity, decision string
+	found                            bool
+}
+
+// roborevUnchanged says whether the stored finding link is the one this record would write.
+func roborevUnchanged(old telemetry.FindingLinkRow, sum string, tid int64) bool {
+	return old.Sum == sum && tid != 0 && old.TrajectoryID == tid && old.LinkedBy == roborevLinkedBy
+}
+
+// roborevTodo lists the findings of doc that are new or changed, and counts the unchanged ones.
+func roborevTodo(ctx context.Context, db *sql.DB, doc *roborevDoc, keep, sum string, res *IndexResult) ([]roborevPending, error) {
 	tid, _, err := telemetry.FindTrajectoryID(ctx, db, doc.Trajectory.Repo, doc.Trajectory.Issue)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	type pending struct {
-		sourceID, id, severity, decision string
-		found                            bool
-	}
-	var todo []pending
+	var todo []roborevPending
 	for _, f := range doc.Findings {
 		sourceID := keep + f.ID
 		old, found, err := telemetry.FindingLink(ctx, db, IndexSource, sourceID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if found && old.Sum == sum && tid != 0 && old.TrajectoryID == tid && old.LinkedBy == "record" {
+		if found && roborevUnchanged(old, sum, tid) {
 			res.Unchanged++
 			continue
 		}
-		todo = append(todo, pending{sourceID, f.ID, f.Severity, f.Decision, found})
+		todo = append(todo, roborevPending{sourceID, f.ID, f.Severity, f.Decision, found})
 	}
-	var removed int64
+	return todo, nil
+}
+
+// writeRoborev replaces the chain rows outside keep and records todo in one transaction; it
+// returns the number of findings removed.
+func writeRoborev(ctx context.Context, db *sql.DB, doc *roborevDoc, at time.Time, chainPrefix, keep, recordPath, sum string, todo []roborevPending) (removed int64, err error) {
 	err = telemetry.InTransaction(ctx, db, func(tx *telemetry.Tx) error {
 		var err error
 		if removed, _, err = tx.DeleteChain(ctx, IndexSource, chainPrefix, keep); err != nil {
@@ -618,14 +666,39 @@ func indexRoborevChain(ctx context.Context, db *sql.DB, chainDir, chainPrefix st
 			if _, _, err := tx.RecordFinding(ctx, telemetry.FindingRecord{
 				Origin: telemetry.Origin{Source: IndexSource, SourceID: f.sourceID, RecordedAt: at},
 				Repo:   doc.Trajectory.Repo, Issue: doc.Trajectory.Issue,
-				Component: "pr_review", FindingKey: f.id, Severity: f.severity, Decision: f.decision,
-				RecordPath: recordPath, RecordSum: sum, ReviewerSource: "roborev", LinkedBy: "record",
+				Component: roborevComponent, FindingKey: f.id, Severity: f.severity, Decision: f.decision,
+				RecordPath: recordPath, RecordSum: sum, ReviewerSource: roborevReviewer, LinkedBy: roborevLinkedBy,
 			}); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	return removed, err
+}
+
+// indexRoborevChain indexes the findings of the newest attempt of one roborev chain. A roborev
+// record writes no review_runs row and needs no derivation: it carries its trajectory itself,
+// and a record that cannot be indexed is skipped with a reason.
+func indexRoborevChain(ctx context.Context, db *sql.DB, chainDir, chainPrefix string, res *IndexResult) error {
+	recordPath, keep, data, ok := chainRecord(chainDir, chainPrefix, res)
+	if !ok {
+		return nil
+	}
+	if keep == "" {
+		return deleteChain(ctx, db, chainPrefix, "", res)
+	}
+	doc, at, reason := parseRoborevRecord(data)
+	if reason != "" {
+		res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: reason})
+		return deleteChain(ctx, db, chainPrefix, keep, res)
+	}
+	sum := Sum(data)
+	todo, err := roborevTodo(ctx, db, &doc, keep, sum, res)
+	if err != nil {
+		return err
+	}
+	removed, err := writeRoborev(ctx, db, &doc, at, chainPrefix, keep, recordPath, sum, todo)
 	if err != nil {
 		return err
 	}

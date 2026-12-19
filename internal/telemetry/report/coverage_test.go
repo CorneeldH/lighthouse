@@ -271,16 +271,16 @@ func TestCoveragePrReviewHasSource(t *testing.T) {
 	db, f := newFixture(t)
 	a := f.addTrajectory("o/a", 1)
 	b := f.addTrajectory("o/b", 1)
-	f.addFinding(a, "pr_review", "f1", "high", "adopted", "/p.json")
-	f.addFinding(a, "pr_review", "f2", "low", "", "/p.json")
-	f.addFinding(b, "pr_review", "f1", "high", "adopted", "/q.json")
-	f.addFinding(a, "plan_review", "k1", "low", "", "/r.json")
+	f.addFinding(a, prReviewName, "f1", sevHigh, decAdopted, prPath)
+	f.addFinding(a, prReviewName, "f2", sevHigh, "", prPath)
+	f.addFinding(b, prReviewName, "f1", sevHigh, decAdopted, prPath)
+	f.addFinding(a, "plan_review", "k1", sevHigh, "", "/r.json")
 
-	l := lineOf(t, coverage(t, db, ""), "pr_review")
+	l := lineOf(t, coverage(t, db, ""), prReviewName)
 	if l.Count == nil || *l.Count != 3 || strings.Contains(l.Reason, ReasonNoSource) {
 		t.Errorf("pr_review = %+v; want a count of 3 and no no-source reason", l)
 	}
-	wantCount(t, coverage(t, db, "o/a"), "pr_review", 2)
+	wantCount(t, coverage(t, db, "o/a"), prReviewName, 2)
 }
 
 func TestCoverageNotMigrated(t *testing.T) {

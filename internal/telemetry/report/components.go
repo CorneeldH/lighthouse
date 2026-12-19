@@ -167,21 +167,24 @@ func Components(d *Dataset, f Filter) ComponentsReport {
 	return r
 }
 
+// componentPRReview is the findings component of the roborev reviews.
+const componentPRReview = "pr_review"
+
 // prReviewBlock counts the findings of the roborev reviews and their decisions over the
 // trajectories that have any. It is no comparison: roborev writes no review_runs row, so no
 // cohort places a trajectory with or without it. One group, no label.
 func prReviewBlock(in []*Trajectory) Block {
-	b := Block{Name: "pr_review", Kind: KindValues, Groups: []Group{}}
+	b := Block{Name: componentPRReview, Kind: KindValues, Groups: []Group{}}
 	var with []*Trajectory
 	for _, t := range in {
 		for _, f := range t.Findings {
-			if f.Component == "pr_review" {
+			if f.Component == componentPRReview {
 				with = append(with, t)
 				break
 			}
 		}
 	}
-	b.Groups = append(b.Groups, group("roborev", with, "pr_review"))
+	b.Groups = append(b.Groups, group("roborev", with, componentPRReview))
 	return b
 }
 
