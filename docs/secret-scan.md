@@ -32,7 +32,7 @@ Het blok:
 Het blok is idempotent: een tweede `init` verandert niets. Het blok van het oude
 `tools/hooks/install.sh` vervangt `init` door het nieuwe. Het blok is niet getrackt en geen deel
 van het plan van `init`: `init` zet het na een bevestigde apply, ook bij `No changes.`, en meldt
-`secret-scan block installed|removed|unchanged` op stderr. `uninstall` haalt het blok weg en laat
+`secret-scan block installed|removed` op stderr; een ongewijzigd blok zegt niets. `uninstall` haalt het blok weg en laat
 de rest van `pre-push` staan.
 
 Met `core.hooksPath` gezet (husky, lefthook, pre-commit) leest git `.git/hooks/pre-push` niet.

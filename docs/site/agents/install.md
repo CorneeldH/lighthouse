@@ -329,7 +329,7 @@ lighthouse init --upgrade </dev/null
 
 Read stdout and stderr apart. Stdout must be exactly `No changes.`. Stderr can still carry notes
 on a healthy install: `missing dependency: …` for a tool the user skipped,
-`note: host.toml is missing …`, and `package <name> fits this repository …` for a package the
+`note: host.toml is missing …`, and `package <name> fits this repository …` (or, for several, one `packages: <a>, <b> fit this repository but are not installed; add one with: lighthouse init --upgrade --pack <name>` line) for a package the
 user left out. They are not failures; see [When something fails](#when-something-fails).
 
 If stdout shows a diff instead, the empty stdin declines it: `init` prints
@@ -389,3 +389,5 @@ here.
 - `package <name> fits this repository (found …); add it with: lighthouse init --upgrade --pack <name>`,
   on `--upgrade`: the user left this package out at choice 6. Do not add it; mention it in the
   final report.
+  With several such packages it is one line: `packages: <a>, <b> fit this repository but are not
+  installed; add one with: lighthouse init --upgrade --pack <name>`; treat it the same.
