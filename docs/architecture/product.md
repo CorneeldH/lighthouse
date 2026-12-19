@@ -82,17 +82,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   subcommand. To find where a command does its work, open its file in `internal/cli` (for
   example `internal/cli/tick.go` or `internal/cli/init.go`) and follow the call into its area.
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link (`packs.md`).
-- **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
-  (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
-  posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`
-  (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md).
-  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
-  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
-  With `forge.status = "labels"` the forge-opening code in `internal/cli/forges.go` runs without a
-  board, and `forge issue status`, `triage`, `serve` and `tick` read and write the status as a label
-  (see the dispatcher area doc).
-  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for
-  the lighthouse repo only; they keep working under their full name.
+- **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch` (restores a spec or plan work file from the chain on the issue, trusted authors only) next to posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]` (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md). `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone. With `forge.status = "labels"` the forge-opening code in `internal/cli/forges.go` runs without a board, and `forge issue status`, `triage`, `serve` and `tick` read and write the status as a label (see the dispatcher area doc). `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for the lighthouse repo only; they keep working under their full name.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve` and no shared cache:
   `questions`, `returned` (`internal/cli/overviewcmd.go`, [server.md](server.md)), `telemetry
