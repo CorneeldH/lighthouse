@@ -24,11 +24,12 @@ type Verdict struct {
 	CoverMonth string
 }
 
-// Notable reports whether cur stands out against base: an absolute shift of at least minDelta and,
-// unless base is 0, a relative shift of at least threshold. Both directions count.
+// Notable reports whether cur stands out against base: a nonzero absolute shift of at least
+// minDelta and, unless base is 0, a relative shift of at least threshold. Both directions count;
+// no shift never stands out, also with min_delta and threshold 0.
 func Notable(base, cur, threshold, minDelta float64) bool {
 	d := math.Abs(cur - base)
-	if d < minDelta {
+	if d == 0 || d < minDelta {
 		return false
 	}
 	return base == 0 || d/math.Abs(base) >= threshold

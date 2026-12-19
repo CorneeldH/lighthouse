@@ -19,7 +19,9 @@ func TestNotable(t *testing.T) {
 		{"base zero, under min_delta", 0, 499, 0.2, 500, false},
 		{"base zero, at min_delta", 0, 500, 0.2, 500, true},
 		{"decrease counts", 10000, 7000, 0.2, 500, true},
-		{"no change", 10, 10, 0, 0, true},
+		{"no change", 10, 10, 0, 0, false},
+		{"zero to zero without floors", 0, 0, 0, 0, false},
+		{"base zero, any shift without floors", 0, 1, 0, 0, true},
 		{"no change with a delta floor", 10, 10, 0, 1, false},
 	}
 	for _, c := range cases {
