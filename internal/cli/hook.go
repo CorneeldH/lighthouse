@@ -26,6 +26,9 @@ func newHookCommand() *cobra.Command {
 		Short: "Run one hook of the harness",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requirePayload(cmd, "hook", 2); err != nil {
+				return err
+			}
 			stand := ""
 			if len(args) == 2 {
 				stand = args[1]

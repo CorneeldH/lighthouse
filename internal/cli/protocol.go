@@ -36,6 +36,9 @@ func newProtocolCommand() *cobra.Command {
 		Short: "Read a comment body on stdin; print its kind, fields and session as JSON, or null",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requirePayload(cmd, "protocol parse-header", 2); err != nil {
+				return err
+			}
 			body, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
 				return err

@@ -25,6 +25,9 @@ func newTurnRootsCommand() *cobra.Command {
 		Short: "Print the checkouts the turn of a Stop payload wrote in",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requirePayload(cmd, "turn-roots", 2); err != nil {
+				return err
+			}
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
 				return err

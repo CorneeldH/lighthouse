@@ -28,6 +28,9 @@ func newPrBodyGateCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requirePayload(cmd, "pr-body-gate", 64); err != nil {
+				return err
+			}
 			code := prbody.Main(cmd.Context(), args[0], cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), prbody.DefaultEnv())
 			if code == 0 {
 				return nil
