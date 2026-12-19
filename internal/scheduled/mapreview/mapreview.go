@@ -280,9 +280,9 @@ func publish(ctx context.Context, env scheduled.Env, dir string, v scheduled.Ver
 	if env.Forge == nil {
 		return fmt.Errorf("%s: the repo has no forge", Name)
 	}
-	label := env.Repo.Labels.NeedsMind
+	label := env.Repo.Labels.NeedsSession
 	if label == "" {
-		return fmt.Errorf("%s: labels.needs_mind is not set", Name)
+		return fmt.Errorf("%s: labels.needs_session is not set", Name)
 	}
 	if v.RunID == "" {
 		return fmt.Errorf("%s: the verdict has no run id", Name)

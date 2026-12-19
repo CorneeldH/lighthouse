@@ -27,8 +27,8 @@ import (
 // holds text, and the file gone on every route. Each test names the production change it guards.
 
 const (
-	jobLogin  = "lh-bot"
-	mindLabel = "3-needs-mind"
+	jobLogin     = "lh-bot"
+	sessionLabel = "3-needs-session"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) string {
@@ -145,7 +145,7 @@ func (r *rig) env() scheduled.Env {
 	c.BaseURL = r.srv.URL()
 	return scheduled.Env{
 		Repo: repoconfig.Repo{Dir: r.repo, DefaultBranch: "main", Slug: "o/r", Kind: "github", Language: "nl",
-			Labels: repoconfig.Labels{NeedsMind: mindLabel},
+			Labels: repoconfig.Labels{NeedsSession: sessionLabel},
 			Maps: []repoconfig.Map{{Name: "catalog", Role: "catalog", File: catalogPath, Items: "items[]",
 				Text: []string{"what", "why"}}}},
 		Schedule: repoconfig.Schedule{Name: Name, Job: Name},
