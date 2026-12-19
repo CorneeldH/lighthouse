@@ -699,3 +699,14 @@ func TestKPIWithoutARootCountsNoWorktree(t *testing.T) {
 		t.Fatalf("got %q, want worktrees=0", got)
 	}
 }
+
+// The evidence branch holds screenshots and is protected even when no ProtectedRefs are configured.
+func TestEvidenceBranchAlwaysProtected(t *testing.T) {
+	p := Policy{DefaultBranch: "main"}
+	if !p.isProtected(Row{Name: "refs/heads/lighthouse-evidence"}) {
+		t.Error("refs/heads/lighthouse-evidence is not protected, want protected")
+	}
+	if p.isProtected(Row{Name: "refs/heads/lighthouse-evidence-x"}) {
+		t.Error("refs/heads/lighthouse-evidence-x is protected, want unprotected")
+	}
+}
