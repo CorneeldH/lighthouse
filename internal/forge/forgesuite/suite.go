@@ -121,8 +121,8 @@ type Fixture interface {
 	// NotPlannedCountsAsDone reports whether Planning counts an issue closed as not planned in
 	// Done. GitHub does not; GitLab has no such close reason, so every closed issue is done.
 	NotPlannedCountsAsDone() bool
-	// LabelMode reports whether the fixture runs the forge in label mode (forge.status =
-	// "labels"): the status of an issue is its status label and no board exists. PutOnBoard
+	// LabelMode reports whether the fixture runs the forge in label mode (the status of an
+	// issue is its status label and no board exists). PutOnBoard
 	// then adds the label of a status, PutOnBoardUnmapped gives the issue two status labels
 	// (so its Status is "unknown:") and returns their names together, and StatusOf reads the
 	// labels. Cases that need a board, a priority or "On hold" skip in this mode.
