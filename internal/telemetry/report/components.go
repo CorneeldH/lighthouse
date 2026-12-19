@@ -112,8 +112,9 @@ type Outside struct {
 
 // ComponentsReport is every block plus the filter values in the data.
 type ComponentsReport struct {
-	Blocks  []Block `json:"blocks"`
-	Options Options `json:"options"`
+	Blocks   []Block       `json:"blocks"`
+	Options  Options       `json:"options"`
+	Machines []MachineSeen `json:"machines"`
 }
 
 // Options are the values of each filter field that occur in the data, sorted.

@@ -34,7 +34,7 @@ const week = (start: string, cost: number | null, questions: number | null = nul
 
 describe('TimelineView', () => {
   it('draws no rect for a null cost and a zero-height rect for cost 0', async () => {
-    const body: TimelineReport = { weeks: [week('2026-01-05', null), week('2026-01-12', 0), week('2026-01-19', 4)], markers: [] }
+    const body: TimelineReport = { weeks: [week('2026-01-05', null), week('2026-01-12', 0), week('2026-01-19', 4)], markers: [] , machines: [] }
     const { container } = renderWith(body, <TimelineView filter={{}} />)
     await screen.findByRole('img')
     expect(container.querySelector('rect[data-week="2026-01-05"]')).toBeNull()
@@ -44,7 +44,7 @@ describe('TimelineView', () => {
   })
 
   it('draws bars and line in data colours and names them in the legend', async () => {
-    const body: TimelineReport = { weeks: [week('2026-01-05', 3, 1), week('2026-01-12', 4, 2)], markers: [] }
+    const body: TimelineReport = { weeks: [week('2026-01-05', 3, 1), week('2026-01-12', 4, 2)], markers: [] , machines: [] }
     const { container } = renderWith(body, <TimelineView filter={{}} />)
     await screen.findByRole('img')
     expect(container.querySelector('rect[data-week]')?.getAttribute('class')).toContain('fill-data-1')
@@ -61,6 +61,7 @@ describe('TimelineView', () => {
     const body: TimelineReport = {
       weeks: [week('2026-01-05', 1), week('2026-01-12', 2)],
       markers: [{ kind: 'release', text: 'v1.2 shipped', week: '2026-01-12' }],
+      machines: [],
     }
     const { container } = renderWith(body, <TimelineView filter={{}} />)
     await screen.findByRole('img')
@@ -69,19 +70,19 @@ describe('TimelineView', () => {
   })
 
   it('draws a circle for a single-week and an isolated questions point', async () => {
-    const body: TimelineReport = { weeks: [week('2026-01-05', 1, 2)], markers: [] }
+    const body: TimelineReport = { weeks: [week('2026-01-05', 1, 2)], markers: [] , machines: [] }
     const one = renderWith(body, <TimelineView filter={{}} />)
     await screen.findByRole('img')
     expect(one.container.querySelector('circle[data-questions="2026-01-05"]')).not.toBeNull()
     cleanup()
-    const gap: TimelineReport = { weeks: [week('2026-01-05', 1, 2), week('2026-01-12', 1, null), week('2026-01-19', 1, 3)], markers: [] }
+    const gap: TimelineReport = { weeks: [week('2026-01-05', 1, 2), week('2026-01-12', 1, null), week('2026-01-19', 1, 3)], markers: [], machines: [] }
     const two = renderWith(gap, <TimelineView filter={{}} />)
     await screen.findByRole('img')
     expect(two.container.querySelectorAll('circle[data-questions]').length).toBe(2)
   })
 
   it('shows the weekly cost with two decimals in the table', async () => {
-    const body: TimelineReport = { weeks: [week('2026-11-23', 1714.8993853000004)], markers: [] }
+    const body: TimelineReport = { weeks: [week('2026-11-23', 1714.8993853000004)], markers: [] , machines: [] }
     const { container } = renderWith(body, <TimelineView filter={{}} />)
     await screen.findByRole('img')
     expect(container.querySelector('table.sr-only')?.textContent).toContain('1714.90')
@@ -93,7 +94,7 @@ describe('TimelineView', () => {
   })
 
   it('offers the same numbers in an sr-only table', async () => {
-    const body: TimelineReport = { weeks: [week('2026-01-05', null, 3), week('2026-01-12', 0, 1)], markers: [] }
+    const body: TimelineReport = { weeks: [week('2026-01-05', null, 3), week('2026-01-12', 0, 1)], markers: [] , machines: [] }
     const { container } = renderWith(body, <TimelineView filter={{}} />)
     await screen.findByRole('img')
     const table = container.querySelector('table.sr-only')
@@ -111,6 +112,7 @@ describe('TimelineView closed and recovered', () => {
         { start: '2026-01-12', cost: 1, questions: null, closed: 3, recovered: 0 },
       ],
       markers: [],
+      machines: [],
     }
     renderWith(body, <TimelineView filter={{}} />)
     const table = await screen.findByRole('table', { name: 'Closed and recovered per week' })
@@ -124,6 +126,7 @@ describe('TimelineView closed and recovered', () => {
 describe('CoverageView', () => {
   it('does not repeat not measured from the note', async () => {
     const body: CoverageReport = {
+      machines: [],
       not_migrated: false,
       lines: [
         { key: 'task_review', reason: 'task_review: no ledger', count: null, note: 'not measured; 3 indexed ledger findings' },
@@ -141,6 +144,7 @@ describe('CoverageView', () => {
 
   it('shows the missing tables of a not-migrated database', async () => {
     const body: CoverageReport = {
+      machines: [],
       not_migrated: true,
       lines: [{ key: 'not_migrated', reason: 'database not migrated', count: null, note: 'missing tables: review_runs' }],
     }
@@ -151,6 +155,7 @@ describe('CoverageView', () => {
 
   it('shows not measured for a null count, never 0', async () => {
     const body: CoverageReport = {
+      machines: [],
       not_migrated: false,
       lines: [
         { key: 'cost', reason: 'Cost per run', count: null, note: 'no cost recorded' },

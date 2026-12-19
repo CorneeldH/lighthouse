@@ -34,7 +34,7 @@ repo_only:
 | [meta](meta.md) | 2 packages: internal/kpi, internal/maps |
 | [packs](packs.md) | 4 packages: internal/complexity, internal/gate, internal/importcheck, internal/lintcheck |
 | [product](product.md) | 6 packages: cmd/lighthouse, internal/cli, internal/direction, internal/redcause, internal/selfupdate, internal/version |
-| [server](server.md) | 9 packages: internal/forgecache, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/store, internal/telemetry/report, internal/web |
+| [server](server.md) | 10 packages: internal/forgecache, internal/hubsync, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/store, internal/telemetry/report, internal/web |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
 | [packs](packs.md) | 7 packs: core, expo, go, node, powershell, python, shell; 6 workflows |
 

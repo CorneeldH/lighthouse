@@ -207,6 +207,17 @@ func ensureTrajectory(ctx context.Context, tx *sql.Tx, repo string, issue int, a
 	return id, err
 }
 
+// EnsureTrajectoryTx returns the id of the trajectory (repo, issue) inside tx, creating it at
+// time at when it does not exist. repo is matched without case against the stored spelling, so
+// another spelling of the same repository finds the same trajectory.
+func EnsureTrajectoryTx(ctx context.Context, tx *sql.Tx, repo string, issue int, at time.Time) (int64, error) {
+	resolved, err := resolveRepo(ctx, tx, repo)
+	if err != nil {
+		return 0, err
+	}
+	return ensureTrajectory(ctx, tx, resolved, issue, at)
+}
+
 // insertOrFind runs an INSERT … ON CONFLICT DO NOTHING. When it inserted no
 // row, it looks up the existing row with each lookup in turn: (source,
 // source_id) first, then the object key.
