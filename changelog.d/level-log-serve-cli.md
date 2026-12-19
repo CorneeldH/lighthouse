@@ -1,4 +1,4 @@
 ---
 type: added
 ---
-`lighthouse level` kent `--json` en `--since`, `lighthouse level log` toont het logboek van de log-stand, en `lighthouse serve` laat stand, tellingen en logboek zien in een API en het tabblad Levels.
+`lighthouse level` gains `--json` and `--since`, `lighthouse level log` shows the log-mode logbook, and `lighthouse serve` shows the level, the per-component stands, the counts and the logbook through an API and a Levels tab.
