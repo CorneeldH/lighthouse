@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 // commentCut finds the start of a trailing comment: only a "#" after a space, so owner/repo#114 stays.
@@ -34,19 +33,13 @@ func exampleSegments(line string) [][]string {
 	return out
 }
 
-// lookupFlag finds the flag a token names: a long flag by name, a short flag by its shorthand.
-func lookupFlag(cmd *cobra.Command, tok string) *pflag.Flag {
+// hasFlag says whether a token names a flag of cmd: a long flag by name, a short flag by its shorthand.
+func hasFlag(cmd *cobra.Command, tok string) bool {
 	if strings.HasPrefix(tok, "--") {
 		name, _, _ := strings.Cut(tok[2:], "=")
-		if f := cmd.Flags().Lookup(name); f != nil {
-			return f
-		}
-		return cmd.InheritedFlags().Lookup(name)
+		return cmd.Flags().Lookup(name) != nil || cmd.InheritedFlags().Lookup(name) != nil
 	}
-	if f := cmd.Flags().ShorthandLookup(tok[1:2]); f != nil {
-		return f
-	}
-	return cmd.InheritedFlags().ShorthandLookup(tok[1:2])
+	return cmd.Flags().ShorthandLookup(tok[1:2]) != nil || cmd.InheritedFlags().ShorthandLookup(tok[1:2]) != nil
 }
 
 // isFlagToken says whether a token looks like a flag: "-" alone is a value.
@@ -65,7 +58,7 @@ func checkExampleRest(found *cobra.Command, root *cobra.Command, rest []string) 
 			}
 			continue
 		}
-		if lookupFlag(found, tok) == nil {
+		if !hasFlag(found, tok) {
 			return fmt.Errorf("unknown flag %q for %q", tok, found.CommandPath())
 		}
 	}
