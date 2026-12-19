@@ -45,7 +45,9 @@ function FaultRow({
   return (
     <li className={`space-y-1 break-words ${recovered ? 'text-muted-foreground' : 'text-destructive font-medium'}`}>
       <p>
-        {!recovered && (
+        {recovered ? (
+          <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium ${roleClass('done')}`}>Recovered</span>
+        ) : (
           <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium ${roleClass('error')}`}>Brake closed</span>
         )}
         {recovered
@@ -76,6 +78,8 @@ export function BrakeFaults(): JSX.Element | null {
       title="Brake faults"
       icon={CircleExclamationPoint}
       count={data?.length}
+      // Only a closed brake is an error; recovered faults that wait to be marked seen ask for nothing.
+      role={data?.some((f) => f.ended_at === '') ? 'error' : 'neutral'}
       error={error}
       errorText={faultsErrorText}
       loading={false}

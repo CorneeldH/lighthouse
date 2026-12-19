@@ -16,3 +16,21 @@ const ROLE_CLASS: Record<Role, string> = {
 export function roleClass(role: Role): string {
   return ROLE_CLASS[role]
 }
+
+// The meaning of a panel of the Controller once it holds something, by its anchor id: its icon
+// tile, its count and its tile in Summary take this role; an empty panel stays neutral. The list
+// itself says what is in it (UI-04).
+const PANEL_MEANING: Record<string, Role> = {
+  questions: 'act',
+  returned: 'act',
+  running: 'think',
+  parked: 'wait',
+  queue: 'wait',
+  cleanup: 'wait',
+  'brake-faults': 'error',
+  'scheduled-failures': 'error',
+}
+
+export function panelRole(id: string, count: number | undefined): Role {
+  return count === undefined || count === 0 ? 'neutral' : (PANEL_MEANING[id] ?? 'neutral')
+}
