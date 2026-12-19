@@ -160,8 +160,9 @@ func (e tickEnv) place(cfg hostconfig.Dispatch, repo repoconfig.Repo, stateDir s
 
 func newTickCommand() *cobra.Command {
 	var dbPath string
+	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoDispatchJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "tick",
 		Short:       "Run one dispatcher tick",
 		Long: "Run one dispatcher tick over the repos in host.toml [dispatch]. Each dispatchable repo gets\n" +
@@ -174,10 +175,11 @@ func newTickCommand() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env := tickEnv{Getenv: os.Getenv, HostToml: hostconfig.Path()}
-			return tick(cmd.Context(), env, dbPath, cmd.ErrOrStderr())
+			return tickWith(cmd.Context(), env, dbPath, cmd.OutOrStdout(), cmd.ErrOrStderr(), asJSON)
 		},
 	}
 	cmd.Flags().StringVar(&dbPath, "db", "", "path of the SQLite database (default: the lighthouse data directory)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "write the result as one JSON document on stdout")
 	return cmd
 }
 
@@ -206,6 +208,12 @@ func tickLockPath(getenv func(string) string) (string, error) {
 // not an error. At least one skip, failed action, unsaved run view or failed cleanup returns
 // errSilent: the reasons are already on errOut.
 func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) error {
+	return tickWith(ctx, env, dbPath, io.Discard, errOut, false)
+}
+
+// tickWith is tick; with asJSON it also writes a tickDoc to out, for a busy lock too, and before
+// errSilent returns. An error before the gather (host.toml, the lock, the database) writes none.
+func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Writer, asJSON bool) error {
 	lockPath, err := tickLockPath(env.Getenv)
 	if err != nil {
 		return err
@@ -213,7 +221,9 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	lock, err := flock.TryLock(lockPath)
 	if errors.Is(err, flock.ErrHeld) {
 		_, _ = fmt.Fprintln(errOut, "lighthouse: previous tick still running")
-		return nil
+		busy := newTickDoc(nil, dispatch.Result{})
+		busy.Busy = true
+		return writeTickDoc(out, asJSON, busy)
 	}
 	if err != nil {
 		return fmt.Errorf("tick: %w", err)
@@ -252,7 +262,7 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 
 	g := gatherRepos(ctx, env, st.DB, cfg, facts, loaded, forges, errOut)
 	planFailed := planSchedules(ctx, env, st.DB, cfg, g.ticked, g.gathered, errOut)
-	failed, err := decideAndApply(ctx, env, st.DB, cfg, facts, g.ticked, g.gathered, errOut)
+	res, failed, err := decideAndApply(ctx, env, st.DB, cfg, facts, g.ticked, g.gathered, errOut)
 	if err != nil {
 		return err
 	}
@@ -262,6 +272,9 @@ func tick(ctx context.Context, env tickEnv, dbPath string, errOut io.Writer) err
 	}
 	if runTickTail(ctx, env, st.DB, cfg, loaded, g, errOut) {
 		failed = true
+	}
+	if err := writeTickDoc(out, asJSON, newTickDoc(g.docs, res)); err != nil {
+		return err
 	}
 	if g.skipped || failed {
 		return errSilent
@@ -293,9 +306,10 @@ func warnNoRepos(env tickEnv, cfg hostconfig.Dispatch, errOut io.Writer) {
 }
 
 // tickGather is what the gather loop of a tick leaves: the gathered repos, the repos whose
-// precheck passed (checked) or ran (viewed), the forge of each repo that has one and whether a
-// repo was skipped.
+// precheck passed (checked) or ran (viewed), the forge of each repo that has one, whether a
+// repo was skipped and the state of each loaded repo for the tick document (docs).
 type tickGather struct {
+	docs     []tickRepoDoc
 	gathered []gatheredRepo
 	checked  []checkedRepo
 	viewed   []checkedRepo
@@ -329,9 +343,11 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 				g.skipped = true
 			}
 			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", path, oneLine(err))
+			g.docs = append(g.docs, newTickRepoDoc(l, false, err))
 			continue
 		}
 		g.checked = append(g.checked, checkedRepo{repo: repo, pre: *pre})
+		g.docs = append(g.docs, newTickRepoDoc(l, in != nil, nil))
 		if in != nil {
 			// A push by hand that could not be checked must be checked again: no saved fingerprint.
 			g.gathered = append(g.gathered, gatheredRepo{repo: repo, in: *in, fp: fp, hold: pre.PushedIncomplete})
@@ -559,11 +575,11 @@ func sweepOne(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispa
 // fingerprint of a repo only when none of its actions was deferred or failed and its planner did
 // not fail (gatheredRepo.hold), so the next tick tries again (spec §3 step 2), and replaces the deferred rows of each gathered repo with the
 // deferrals of Decide. forges holds the forge of each gathered repo. failed reports an apply
-// line or a state that was not saved.
+// line or a state that was not saved. res is the result of apply, empty without a gathered repo.
 func decideAndApply(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, facts hostFacts, forges map[string]forge.Forge,
-	gathered []gatheredRepo, errOut io.Writer) (failed bool, err error) {
+	gathered []gatheredRepo, errOut io.Writer) (res dispatch.Result, failed bool, err error) {
 	if len(gathered) == 0 {
-		return false, nil
+		return dispatch.Result{}, false, nil
 	}
 	inputs := make([]dispatch.RepoInput, len(gathered))
 	repos := make(map[string]repoconfig.Repo, len(gathered))
@@ -577,9 +593,9 @@ func decideAndApply(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig
 	}
 	// An idle mark has no effect: Apply does not know the kind.
 	actions = slices.DeleteFunc(actions, func(a dispatch.Action) bool { return a.Kind == dispatch.KindIdle })
-	res, err := applyActions(ctx, env, db, cfg, facts.MarkerNode, forges, repos, actions, errOut)
+	res, err = applyActions(ctx, env, db, cfg, facts.MarkerNode, forges, repos, actions, errOut)
 	if err != nil {
-		return false, fmt.Errorf("tick: %w", err)
+		return dispatch.Result{}, false, fmt.Errorf("tick: %w", err)
 	}
 	for _, g := range gathered {
 		// What Decide deferred plus what apply found out, such as a busy workplace; a key in both
@@ -617,7 +633,7 @@ func decideAndApply(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig
 			_, _ = fmt.Fprintf(errOut, "lighthouse: save tick state %s: %s\n", slug, oneLine(err))
 		}
 	}
-	return failed, nil
+	return res, failed, nil
 }
 
 // saveIdle saves per gathered repo the idle counts of this evaluation: an issue Decide marked
