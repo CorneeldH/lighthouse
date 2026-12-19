@@ -242,6 +242,13 @@ func TestUnknownKeyStillRejected(t *testing.T) {
 	}
 }
 
+const (
+	archDir     = "docs/architecture"
+	factoryPath = archDir + "/factory.md"
+	areaPath    = archDir + "/x.md"
+	readmePath  = archDir + "/README.md"
+)
+
 const factoryDoc = `---
 on_the_way:
   - path: internal/new/
@@ -255,7 +262,7 @@ repo_only:
 `
 
 func TestParseDocFactoryLists(t *testing.T) {
-	d, err := ParseDoc("docs/architecture/factory.md", []byte(factoryDoc))
+	d, err := ParseDoc(factoryPath, []byte(factoryDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,34 +291,46 @@ func TestParseDocFactoryUnknownKeys(t *testing.T) {
 	}
 }
 
-func TestReadDocsSkipsFactory(t *testing.T) {
+func writeFactoryFixture(t *testing.T, files map[string]string) string {
+	t.Helper()
 	root := t.TempDir()
-	write := func(p, s string) {
-		t.Helper()
+	for p, body := range files {
 		full := filepath.Join(root, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(full, []byte(s), 0o644); err != nil {
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cfg := Config{Dir: "docs/architecture"}
-	if f, err := ReadFactory(root, cfg); f != nil || err != nil {
-		t.Fatalf("no file: %v %v", f, err)
-	}
-	write("docs/architecture/README.md", "# S\n")
-	write("docs/architecture/x.md", "# X\n")
-	write("docs/architecture/factory.md", factoryDoc)
-	_, areas, err := ReadDocs(root, cfg)
-	if err != nil || len(areas) != 1 || areas[0].Path != "docs/architecture/x.md" {
+	return root
+}
+
+func TestReadDocsSkipsFactory(t *testing.T) {
+	root := writeFactoryFixture(t, map[string]string{
+		readmePath:  "# S\n",
+		areaPath:    "# X\n",
+		factoryPath: factoryDoc,
+	})
+	_, areas, err := ReadDocs(root, Config{Dir: archDir})
+	if err != nil || len(areas) != 1 || areas[0].Path != areaPath {
 		t.Fatalf("areas = %+v, %v", areas, err)
 	}
+}
+
+func TestReadFactory(t *testing.T) {
+	cfg := Config{Dir: archDir}
+	root := writeFactoryFixture(t, map[string]string{factoryPath: factoryDoc})
 	f, err := ReadFactory(root, cfg)
-	if err != nil || f == nil || f.Path != "docs/architecture/factory.md" || len(f.Front.OnTheWay) != 1 {
+	if err != nil || f == nil || f.Path != factoryPath || len(f.Front.OnTheWay) != 1 {
 		t.Fatalf("factory = %+v, %v", f, err)
 	}
-	if f, err := ReadFactory(root, Config{}); f != nil || err != nil {
-		t.Fatalf("Dir off: %v %v", f, err)
+	for name, c := range map[string]struct {
+		root string
+		cfg  Config
+	}{"no file": {t.TempDir(), cfg}, "dir off": {root, Config{}}} {
+		if f, err := ReadFactory(c.root, c.cfg); f != nil || err != nil {
+			t.Errorf("%s: %v %v", name, f, err)
+		}
 	}
 }
