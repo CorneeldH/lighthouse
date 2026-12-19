@@ -317,32 +317,42 @@ func TestRestartedLogbookReachesTheHub(t *testing.T) {
 		name  string
 		lines int
 	}{{"shorter", 1}, {"longer", 3}} {
-		t.Run(c.name, func(t *testing.T) {
-			w := newE2EWorld(t)
-			m := w.laptop
-			m.log(t, componentWT, "old-1", t0)
-			m.log(t, componentWT, "old-2", t0)
-			if _, err := m.send(t); err != nil {
-				t.Fatal(err)
-			}
-			dir, err := levellog.Dir()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Remove(filepath.Join(dir, fileKey(t, m.repo)+".jsonl")); err != nil {
-				t.Fatal(err)
-			}
-			for i := range c.lines {
-				m.log(t, componentWT, "new-"+string(rune('1'+i)), t0.Add(time.Hour))
-			}
-			res, err := m.send(t)
-			if err != nil || res.Log != c.lines {
-				t.Fatalf("send after the restart = %+v, %v; want %d log lines", res, err, c.lines)
-			}
-			want := 2 + c.lines
-			if n := countOf(t, w.hub.db, `SELECT count(*) FROM hub_levellog WHERE machine = ?`, machineLaptop); n != want {
-				t.Errorf("hub log lines of the laptop = %d, want %d", n, want)
-			}
-		})
+		t.Run(c.name, func(t *testing.T) { checkRestartedLogbook(t, c.lines) })
+	}
+}
+
+// checkRestartedLogbook sends two lines, restarts the logbook with the given number of new ones, sends again
+// and expects every line on the hub.
+func checkRestartedLogbook(t *testing.T, lines int) {
+	t.Helper()
+	w := newE2EWorld(t)
+	m := w.laptop
+	m.log(t, componentWT, "old-1", t0)
+	m.log(t, componentWT, "old-2", t0)
+	if _, err := m.send(t); err != nil {
+		t.Fatal(err)
+	}
+	removeLogbook(t, m.repo)
+	for i := range lines {
+		m.log(t, componentWT, "new-"+string(rune('1'+i)), t0.Add(time.Hour))
+	}
+	res, err := m.send(t)
+	if err != nil || res.Log != lines {
+		t.Fatalf("send after the restart = %+v, %v; want %d log lines", res, err, lines)
+	}
+	want := 2 + lines
+	if n := countOf(t, w.hub.db, `SELECT count(*) FROM hub_levellog WHERE machine = ?`, machineLaptop); n != want {
+		t.Errorf("hub log lines of the laptop = %d, want %d", n, want)
+	}
+}
+
+func removeLogbook(t *testing.T, repo string) {
+	t.Helper()
+	dir, err := levellog.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, fileKey(t, repo)+".jsonl")); err != nil {
+		t.Fatal(err)
 	}
 }
