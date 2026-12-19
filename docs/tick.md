@@ -896,8 +896,7 @@ vuil of niet gepusht is; zie *Geforceerd opruimen* in [workplace.md](workplace.m
 ## Job `map-refresh`
 
 De job ververst de codebase-kaart (de documenten die het map-commando schrijft), alleen als de code
-genoeg bewogen is. Gedrag: `scripts/codebase_map_refresh.py` in personal_ai_agent. Het standaardcommando
-is `/lighthouse-gsd-map-codebase`, uit `pack/core`: de skill `gsd-map-codebase` en zijn agent
+genoeg bewogen is. Het standaardcommando is `/lighthouse-gsd-map-codebase`, uit `pack/core`: de skill `gsd-map-codebase` en zijn agent
 `gsd-codebase-mapper` (geïnstalleerd als `lighthouse-gsd-map-codebase` en
 `lighthouse-gsd-codebase-mapper`) komen uit get-shit-done, met een pin volgens [pins.md](pins.md);
 de repo heeft geen eigen kopie meer nodig. `skill:gsd-map-codebase` staat uit op niveau `light` en aan
@@ -952,8 +951,8 @@ De job leert van twee bronnen: wat er in de sessies van de repo aan Claude gevra
 reviewbevindingen over meerdere trajecten terugkomen (#723). Per ronde laat hij één beslisissue
 achter met skill-kandidaten en lessen; een mens beslist. De job past zelf niets toe: geen issue per
 les, geen edit, geen label op een ander issue, en hij schrijft geen document meer onder
-`docs/developer/reflect/`. De skill is `/lighthouse-reflect`, uit `pack/core` (herkomst:
-`paia-reflect-skills` in personal_ai_agent, afgeleid van claude-reflect, MIT). `skill:reflect`
+`docs/developer/reflect/`. De skill is `/lighthouse-reflect`, uit `pack/core` (afgeleid
+van claude-reflect, MIT). `skill:reflect`
 staat uit op niveau `light` en aan vanaf `standard`, net als `skill:architecture-scan`.
 
 Alle `params` zijn optioneel. Een ongeldige waarde of een onbekende sleutel is een configfout, zoals
@@ -1023,7 +1022,7 @@ Anders `skip`, met beide tellingen in de regel
 
 - `prompts`: `interactive` en `controller`, elk Markdown met per sessie
   `### <datum> · sessie <id>`. Go haalt de gebruikersprompts uit de sessies (de extractie en de
-  `SKIP_PATTERNS` van paia, afgeleid van claude-reflect, MIT). Een regel die niet te lezen is of
+  `SKIP_PATTERNS`, afgeleid van claude-reflect, MIT). Een regel die niet te lezen is of
   groter dan `max_corpus_bytes`, wordt overgeslagen; een prompt wordt op `max_prompt_chars` tekens
   afgekapt. Binnen `controller` staat een prompt die vaker voorkomt één keer onder
   `### Herhaalde prompts`, met `×N`. Het budget gaat half om half over de twee soorten; wat de ene
