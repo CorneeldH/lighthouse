@@ -84,6 +84,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`.
+  `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,
   not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled

@@ -16,6 +16,8 @@ Een rij met "afwijkend" heeft twee namen of twee betekenissen voor één term; d
 | rem | afwijkend: `dispatch.Brake` (`internal/dispatch/brake.go:15`) en `commitgate.Brake` (`internal/commitgate/brake.go:15`) | Twee remmen. De dispatch-rem is de hostbrede toestand die een tick leest (gepauzeerd, usage-venster, slots, vrij hostgeheugen). De commitgate-rem meldt of de geheugenrem (een systemd-slice met `MemoryHigh`/`MemoryMax`) aanwezig is. | [architecture/dispatcher.md](architecture/dispatcher.md) |
 | teruggave | afwijkend: `issuestate.Returned` (`internal/issuestate/giveback.go:15`) en `overview.Returned` (`internal/overview/overview.go:36`) | Een issue dat naar een mens teruggaat. `issuestate.Returned` is het resultaat van `Return` (labelwijziging, bordstatus ervoor); `overview.Returned` is een teruggegeven issue met de reden uit de kop, voor het overzicht. | [architecture/dispatcher.md](architecture/dispatcher.md) |
 | handoff | `Handoff` (`internal/protocol/handoff.go:16`), parser `ParseHandoff` | De velden van een `🤖 Handoff`-kop in een issuecommentaar, waarmee een run de volgende stap en de baan (`Lane`) doorgeeft. | [architecture/dispatcher.md](architecture/dispatcher.md), [architecture/core.md](architecture/core.md) |
+| score-record | `telemetry.ScoreRecord` (`internal/telemetry/record_score.go`), gelezen als `report.Score` (`internal/telemetry/report/scores.go`) | Een getypeerd oordeel over één onderwerp (traject, sessie, run, PR, bevinding, maand), onder een geregistreerde naam met type en bereik. | [scores.md](scores.md) |
+| beoordelaarssoort | `telemetry.AnnotatorKind` (`CODE`, `HUMAN`, `LLM`, `AGENT`) | Wie een score-record gaf: een berekening, een mens, een taalmodel of een agent. | [scores.md](scores.md) |
 
 ## Consequent gebruik
 
