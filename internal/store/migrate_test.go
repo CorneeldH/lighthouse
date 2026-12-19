@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 26 {
-		t.Errorf("user_version = %d, want 26", v2)
+	if v2 != 27 {
+		t.Errorf("user_version = %d, want 27", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "sessions", "setup_switches", "setups", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "sessions", "setup_switches", "setups", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -903,13 +903,13 @@ func TestTelemetrySchemaHasNoContentColumns(t *testing.T) {
 	want := map[string][]string{
 		"findings": {"id", "source", "source_id", "recorded_at", "trajectory_id", "run_id", "session_id", "component",
 			"finding_key", "severity", "decision", "record_path", "record_sum",
-			"reviewer_source", "severity_codex", "severity_fallback", "linked_by"},
+			"reviewer_source", "severity_codex", "severity_fallback", "linked_by", "sync_seq"},
 		"setups": {"id", "source", "source_id", "recorded_at", "run_id", "session_id", "model", "effort",
 			"harness", "harness_version", "superpowers_version", "lighthouse_version", "pack_version", "skills_hash",
-			"lane", "prompt_hashes", "controller_settings"},
+			"lane", "prompt_hashes", "controller_settings", "sync_seq"},
 		"setup_switches": {"id", "setup_id", "at", "field", "from_value", "to_value"},
 		"sessions": {"id", "source", "source_id", "recorded_at", "repo", "harness", "session_key", "transcript_path",
-			"branch", "trajectory_id", "link_basis", "unlinked_reason", "assignment", "started_at", "ended_at"},
+			"branch", "trajectory_id", "link_basis", "unlinked_reason", "assignment", "started_at", "ended_at", "sync_seq"},
 	}
 	for table, cols := range want {
 		if got := tableColumns(t, db, table); !reflect.DeepEqual(got, cols) {
