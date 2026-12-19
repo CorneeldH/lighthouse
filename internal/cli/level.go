@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -19,44 +21,124 @@ import (
 // `log` would have reported, and which components of the next level are not measured yet. It
 // only reads, and it never judges whether the next level is within reach.
 func newLevelCommand() *cobra.Command {
-	return &cobra.Command{
+	var asJSON bool
+	var since string
+	cmd := &cobra.Command{
 		Use:   "level",
 		Short: "Show the setup level, the stand per component and what the log stands counted",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			out := cmd.OutOrStdout()
-			if err := showLevel(out); err != nil {
+			from, err := levellog.ParseMoment(since, false)
+			if err != nil {
 				return err
 			}
-			if root, err := config.RepoRoot(); err == nil {
-				for _, note := range pusherNotes(root, hostconfig.Path()) {
-					_, _ = fmt.Fprintln(out, note)
-				}
+			root, err := config.RepoRoot()
+			if err != nil {
+				return err
+			}
+			rep, err := levelreport.Build(root, from)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if asJSON {
+				return writeJSON(out, rep)
+			}
+			writeLevelText(out, rep)
+			for _, note := range pusherNotes(root, hostconfig.Path()) {
+				_, _ = fmt.Fprintln(out, note)
 			}
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as one JSON document")
+	cmd.Flags().StringVar(&since, "since", "", "count the log stands from this moment (RFC3339 or YYYY-MM-DD)")
+	cmd.AddCommand(newLevelLogCommand())
+	return cmd
 }
 
-func showLevel(out io.Writer) error {
-	root, err := config.RepoRoot()
-	if err != nil {
+// writeJSON prints v as one indented JSON document.
+func writeJSON(out io.Writer, v any) error {
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// newLevelLogCommand is `lighthouse level log`: the logbook lines of the log stands, filtered.
+func newLevelLogCommand() *cobra.Command {
+	var f levellog.Filter
+	var since, until string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "log",
+		Short: "Show what the components on stand log reported",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := parsePeriod(&f, since, until); err != nil {
+				return err
+			}
+			root, err := config.RepoRoot()
+			if err != nil {
+				return err
+			}
+			entries, total, err := levellog.Entries(root, f)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if asJSON {
+				return writeJSON(out, struct {
+					Entries []levellog.Entry `json:"entries"`
+					Total   int              `json:"total"`
+				}{entries, total})
+			}
+			writeEntries(out, entries)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&f.Component, "component", "", "only this component")
+	cmd.Flags().StringVar(&since, "since", "", "from this moment (RFC3339 or YYYY-MM-DD)")
+	cmd.Flags().StringVar(&until, "until", "", "until this moment (RFC3339, or YYYY-MM-DD including that day)")
+	cmd.Flags().IntVar(&f.Limit, "limit", 0, "only the newest N lines (0 is all)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the lines as one JSON document")
+	return cmd
+}
+
+// parsePeriod fills the period of f from the --since and --until values and rejects a period that
+// ends before it starts.
+func parsePeriod(f *levellog.Filter, since, until string) error {
+	var err error
+	if f.Since, err = levellog.ParseMoment(since, false); err != nil {
 		return err
 	}
-	rep, err := levelreport.Build(root, time.Time{})
-	if err != nil {
+	if f.Until, err = levellog.ParseMoment(until, true); err != nil {
 		return err
 	}
-	if !rep.Installed {
-		if rep.LevelSource == "toml" {
-			_, _ = fmt.Fprintf(out, "level: %s (not installed yet; run lighthouse init --upgrade)\n", rep.Level)
-		} else {
-			_, _ = fmt.Fprintln(out, "level: strict (no level set)")
-		}
-		return nil
+	if !f.Until.IsZero() && f.Since.After(f.Until) {
+		return fmt.Errorf("--since %s is after --until %s", since, until)
 	}
-	writeLevel(out, rep)
 	return nil
+}
+
+func writeEntries(out io.Writer, entries []levellog.Entry) {
+	if len(entries) == 0 {
+		_, _ = fmt.Fprintln(out, "no entries")
+		return
+	}
+	for _, e := range entries {
+		_, _ = fmt.Fprintf(out, "%s  %s  %s\n", e.At.Format(time.RFC3339), e.Component, e.Line)
+	}
+}
+
+// writeLevelText renders the report as text.
+func writeLevelText(out io.Writer, rep levelreport.LevelReport) {
+	if rep.Installed {
+		writeLevel(out, rep)
+	} else if rep.LevelSource == "toml" {
+		_, _ = fmt.Fprintf(out, "level: %s (not installed yet; run lighthouse init --upgrade)\n", rep.Level)
+	} else {
+		_, _ = fmt.Fprintln(out, "level: strict (no level set)")
+	}
 }
 
 // pusherNotes is zero or one line about [dispatch.workflow_push] of the host.toml at hostToml:
