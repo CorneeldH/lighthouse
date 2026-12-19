@@ -133,7 +133,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `AGENTS.md` points agents at `lighthouse config paths.glossary` (this repo:
   [woordenlijst.md](../woordenlijst.md)).
 - **Checks after writing.** Init runs the agent audit (first init or `--audit`),
-  `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code, also when `check-hooks` gives 3 for `COULD NOT CHECK`,
+  `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code, also when `check-hooks` gives 3,
   `internal/cli/checkhooks_test.go:TestCheckHooksFailureKeepsInitExit`.
 - **Security settings.** In a public GitHub repo init adds `lighthouse-dependency-review.yml` and
   proposes Dependabot alerts, security updates and CodeQL default setup in the same diff, under the

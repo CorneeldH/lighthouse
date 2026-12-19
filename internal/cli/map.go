@@ -20,14 +20,14 @@ func newMapCommand() *cobra.Command {
 	return cmd
 }
 
-// mapCouldNot prints the COULD NOT CHECK line of one subcommand and gives exit 2.
+// mapCouldNot prints the COULD NOT CHECK line of one subcommand and gives exit 3.
 func mapCouldNot(cmd *cobra.Command, sub, reason string) error {
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "map %s: COULD NOT CHECK — %s\n", sub, reason)
-	return &exitError{code: 2}
+	return &exitError{code: 3}
 }
 
 // mapConfig resolves the repo root and config of one subcommand. done is true when the command
-// is finished: opted out (nil error) or COULD NOT CHECK (exit 2).
+// is finished: opted out (nil error) or COULD NOT CHECK (exit 3).
 func mapConfig(cmd *cobra.Command, sub string) (root string, repo repoconfig.Repo, done bool, err error) {
 	root, rerr := config.RepoRoot()
 	if rerr != nil {
@@ -52,7 +52,7 @@ func newMapGenerateCommand() *cobra.Command {
 		Long: "Adds an item per part of the code that has none, overwrites the derived fields and repairs\n" +
 			"the source of view items; never removes an item or replaces text a human wrote.\n" +
 			"Prints each changed path.\n" +
-			"Exit: 0 done or off (no [[map]] in lighthouse.toml) | 2 COULD NOT CHECK (no repo root,\n" +
+			"Exit: 0 done or off (no [[map]] in lighthouse.toml) | 3 COULD NOT CHECK (no repo root,\n" +
 			"unparsable lighthouse.toml, a catalog that is not valid JSON).",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, repo, done, err := mapConfig(cmd, "generate")
@@ -78,7 +78,7 @@ func newMapCheckCommand() *cobra.Command {
 		Short:       "Check the catalog and its views against the code",
 		Long: "Prints each problem as <file>: <item id>: <problem>. Uses no network and no model.\n" +
 			"Exit: 0 no problem or off (no [[map]] in lighthouse.toml) | 1 at least one problem |\n" +
-			"2 COULD NOT CHECK (no repo root, unparsable lighthouse.toml, a catalog or view that is\n" +
+			"3 COULD NOT CHECK (no repo root, unparsable lighthouse.toml, a catalog or view that is\n" +
 			"not valid JSON or has a duplicate key).",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, repo, done, err := mapConfig(cmd, "check")

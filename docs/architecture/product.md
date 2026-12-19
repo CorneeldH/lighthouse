@@ -87,7 +87,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
   adds `architecture affected [--commit] [--except]` (areas a diff touches; exits 1 while one has no doc change) and
   `architecture closes` (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
-  or 2 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
+  or 3 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
   `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
   last `🤖 Teruggegeven`, for a trusted token login only. `architecture` and `compare-reviewers` are `Hidden: true`.
   With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
@@ -153,11 +153,12 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is
   untouched and 3 when it cannot measure,
   `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
-  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`. So do `architecture`,
-  `agent-audit`, `check-instructions`, `check-hooks`, `direction check|refs`, `pins lane` and
-  `checkpoint-scan`; the last keeps 2 for BLOCKED, a memory-ceiling abort and a failed `git push`
-  (outcomes, not tool errors), `internal/checkpointscan/push_test.go` and
-  `internal/cli/direction_test.go:TestDirectionCheckCommand`.
+  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
+- `COULD NOT CHECK` also exits 3 in `architecture`, `agent-audit`, `check-instructions`, `check-hooks`, `direction
+  check|refs`, `map check|generate`, `pins lane` and `checkpoint-scan`; the last keeps 2 for BLOCKED, a memory-ceiling
+  abort and a failed `git push` (outcomes, not tool errors),
+  `internal/checkpointscan/push_test.go:TestPushCouldNotCheckPushesNothing`,
+  `internal/cli/direction_test.go:TestDirectionCheckCommand` and `internal/cli/map_test.go:TestMapBrokenConfig`.
 - `post-artefact fetch` writes only what a trusted author posted,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A command that fails exits with its own code, not a generic one,

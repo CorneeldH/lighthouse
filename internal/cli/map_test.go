@@ -60,7 +60,7 @@ func TestMapCheckProblems(t *testing.T) {
 }
 
 // Classification: cli-output. Fails when a catalog that is not valid JSON, or has a duplicate
-// key, stops giving COULD NOT CHECK on stderr with exit 2.
+// key, stops giving COULD NOT CHECK on stderr with exit 3.
 func TestMapCheckBrokenJSON(t *testing.T) {
 	for name, catalog := range map[string]string{
 		"invalid":   `{"items":[`,
@@ -69,7 +69,7 @@ func TestMapCheckBrokenJSON(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mapRepo(t, mapTOML, catalog)
 			code, out, errOut := runMap(t, "check")
-			if code != 2 || out != "" || !strings.HasPrefix(errOut, "map check: COULD NOT CHECK — ") {
+			if code != 3 || out != "" || !strings.HasPrefix(errOut, "map check: COULD NOT CHECK — ") {
 				t.Errorf("code %d out %q err %q", code, out, errOut)
 			}
 		})
@@ -103,11 +103,11 @@ func TestMapGenerate(t *testing.T) {
 	}
 }
 
-// Classification: cli-output. Fails when an unparsable lighthouse.toml stops giving exit 2.
+// Classification: cli-output. Fails when an unparsable lighthouse.toml stops giving exit 3.
 func TestMapBrokenConfig(t *testing.T) {
 	mapRepo(t, mapBase+"[[map]\n", "")
 	code, _, errOut := runMap(t, "check")
-	if code != 2 || !strings.HasPrefix(errOut, "map check: COULD NOT CHECK — lighthouse.toml: ") {
+	if code != 3 || !strings.HasPrefix(errOut, "map check: COULD NOT CHECK — lighthouse.toml: ") {
 		t.Errorf("code %d err %q", code, errOut)
 	}
 }
