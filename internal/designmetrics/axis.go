@@ -73,8 +73,9 @@ func formatNL(v float64, decimals int) string {
 
 // Axis names, as Name returns them and as Round.Heads and Verdict.Stable key them.
 const (
-	changeAmpAxis = "change_amp"
-	hotspotsAxis  = "hotspots"
+	changeAmpAxis   = "change_amp"
+	hotspotsAxis    = "hotspots"
+	duplicationAxis = "duplication"
 )
 
 // RoundResult is one round: the tree it read and the result of every axis.
