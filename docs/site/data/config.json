@@ -267,8 +267,11 @@
                 "labels"
               ],
               "readers": [
+                "internal/boardstart/boardstart.go",
+                "internal/cli/forges.go",
                 "internal/forge/github.go",
                 "internal/forge/gitlab.go",
+                "internal/issuestate/cmd.go",
                 "internal/repoconfig/repoconfig.go"
               ]
             },
