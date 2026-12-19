@@ -35,6 +35,8 @@ func TestScrubHome(t *testing.T) {
 		{"longer name", "/home/user/x", "/home/u", "/home/user/x"},
 		{"trailing slash", "/home/u/x", "/home/u/", "~/x"},
 		{"at end", "in /home/u", "/home/u", "in ~"},
+		{"sentence end", "wrote /home/u.", "/home/u", "wrote ~."},
+		{"dotted sibling", "/home/u.bak", "/home/u", "~.bak"},
 		{"twice", "/home/u/a and /home/u/b", "/home/u", "~/a and ~/b"},
 	}
 	for _, c := range cases {
