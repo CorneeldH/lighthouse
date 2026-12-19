@@ -140,6 +140,7 @@ verdubbeld).
 ```text
 plan/<chain>/<attempt> schema=4 → CorneeldH/personal_ai_agent#1021 (chain_key+reviewed_sha)
 spec/<chain>/<attempt> schema=5 → ongekoppeld: no_issue
+roborev/<chain>/<attempt> schema=1 → CorneeldH/lighthouse#723 (record)
 ```
 
 en daarna een tabel met de aantallen per soort, `schema_version` en uitkomst (`linked_by` of
@@ -152,7 +153,10 @@ koppelingen toe, en bootst twee dingen van de indexer niet na: het behouden van 
 koppeling of precieze reden (zonder bediende repos houdt de indexer een al gekoppelde rij gekoppeld
 en een opgeslagen precieze reden staan; de inventaris toont dan `no_repos`), en het overslaan van
 een record met een foute `written_at` of indeling. Bij zulke records kan de inventaris dus méér
-koppelen dan de indexer doet.
+koppelen dan de indexer doet. Een roborev-record leest de inventaris met dezelfde parser als de
+indexer: het draagt zijn traject zelf, en een record dat de indexer zou overslaan (geen traject,
+foute `written_at`, foute bevindingen) staat er als `ongekoppeld: <reden>`, in de tabel als
+`roborev schema=<n> skipped`.
 
 ## SDD-ledger
 
