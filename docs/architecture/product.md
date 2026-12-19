@@ -232,11 +232,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - A PR that only edits a direction document still runs the Go checks, because those documents are
   Go domain input, `ci/domains/domains_test.go:TestClassify`.
 - `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
-  and with `--json` print the document of `/api/runs` and `/api/cleanup`,
-  `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
-  A leftover that has to stay carries a `recovery` next to its reason (`git -C <path> merge --abort` for
-  an unfinished merge); `lighthouse cleanup` prints it after `; recover: `,
-  `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
+  and with `--json` print the document of `/api/runs` and `/api/cleanup`, a leftover's `recovery` too,
+  `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint` `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
 
 ## Where to start reading
 
