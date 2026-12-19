@@ -70,3 +70,32 @@ func formatNL(v float64, decimals int) string {
 	}
 	return out
 }
+
+// Axis names, as Name returns them and as Round.Heads and Verdict.Stable key them.
+const (
+	changeAmpAxis = "change_amp"
+	hotspotsAxis  = "hotspots"
+)
+
+// RoundResult is one round: the tree it read and the result of every axis.
+type RoundResult struct {
+	Tree    Tree
+	Results []Result
+}
+
+// DefaultAxes returns the axes of a round in PR 1, in report order.
+func DefaultAxes() []Axis { return []Axis{ChangeAmp{}, Hotspots{}} }
+
+// RunRound measures every axis on o.Tree. An axis that fails is not measured, with the error as
+// its reason; the other axes go on, so a round never fails on one axis.
+func RunRound(ctx context.Context, o Options, axes []Axis) RoundResult {
+	rr := RoundResult{Tree: o.Tree, Results: make([]Result, 0, len(axes))}
+	for _, a := range axes {
+		res, err := a.Measure(ctx, o)
+		if err != nil {
+			res = Result{Axis: a.Name(), Status: StatusNotMeasured, Reason: err.Error()}
+		}
+		rr.Results = append(rr.Results, res)
+	}
+	return rr
+}

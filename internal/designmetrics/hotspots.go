@@ -39,7 +39,7 @@ type coupledPair struct {
 }
 
 // Name returns the axis name.
-func (Hotspots) Name() string { return "hotspots" }
+func (Hotspots) Name() string { return hotspotsAxis }
 
 // Measure reads the commits in the window up to o.Tree.SHA. Only files that exist at that commit
 // are read; a file that is binary or too large gets complexity 0.

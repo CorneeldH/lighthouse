@@ -29,7 +29,7 @@ type MonthStats struct {
 }
 
 // Name returns the axis name.
-func (ChangeAmp) Name() string { return "change_amp" }
+func (ChangeAmp) Name() string { return changeAmpAxis }
 
 // Measure reads the squash commits of o.Tree.SHA and groups their file counts per closed UTC month.
 // A repository without such a commit gives twelve months with n = 0 and no headline.
