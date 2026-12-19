@@ -322,8 +322,8 @@ stays a pipe and the row is invalid.
 row, no image in a Result cell. With it, a criterion about what a user sees may carry a UI row:
 
 - the Command cell is the UI test command from the allowlist below, with the test paths;
-- the Result cell is the fragment, then ` · ` and `IMG(<alt>, <link>)`: `<fragment>` + ` · ` +
-  `IMG(<alt>, <link>)`;
+- the Result cell is the fragment, then the image as markdown: `<fragment>` followed by
+  ` · ![<alt>](<link>)`; take a short alt, such as the criterion id;
 - to get the link: run the UI test so it writes the PNG, then run
   `lighthouse evidence publish <png> --issue <nr> --command '<cell>'` (`<cell>` is the Command cell
   of the row) and put the link it prints in Result. A link you did not get from that command is

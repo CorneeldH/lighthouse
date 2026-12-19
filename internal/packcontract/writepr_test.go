@@ -635,7 +635,7 @@ func TestWritePRNamesUIRow(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			wantAll(t, section(t, body, "## Evidence allowlist", "```"), "`<ui_command> <path>…`")
 			wantAll(t, flat(section(t, body, "## Evidence rules", "\n## ")),
-				"lighthouse evidence publish", "IMG(<alt>, <link>)", "nothing changes")
+				"lighthouse evidence publish", "` · ![<alt>](<link>)`", "nothing changes")
 		})
 	}
 }

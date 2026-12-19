@@ -209,7 +209,7 @@ An evidence line is exactly one of these four, never prose:
 
 **A criterion about what a user sees.** With `evidence.ui_command` set (`lighthouse config
 evidence.ui_command` prints it), such a criterion gets a UI row in the Evidence table of the PR, with
-a screenshot in its Result. If the agent finds none, the criterion stays `not measurable from here`.
+a screenshot in its Result. If the PR has no UI row, the criterion stays `not measurable from here`.
 Without `evidence.ui_command` nothing changes.
 
 ### B4. What does *not* count as evidence
