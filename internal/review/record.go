@@ -175,11 +175,18 @@ func setReviewedSums(meta *orderedjson.Object, repo, doc, kind string) error {
 	return nil
 }
 
-// Start reserves a new attempt directory under tmpRoot, atomically through mkdir, and writes
-// attempt.json with the commit that round 1 reads. A document that is missing or uncommitted
+// AttemptRoot is where Start puts the attempt directories, relative to the repository root:
+// inside the project, so reading a round file needs no permission rule, and below the work
+// directory that init already ignores.
+const AttemptRoot = ".lighthouse/work"
+
+// Start reserves a new attempt directory under <repo>/AttemptRoot/<kind>-review/, atomically
+// through mkdir, and writes attempt.json with the commit that round 1 reads. The
+// <kind>-review directory carries its own .gitignore, so the attempt never dirties the work
+// tree, also where the /.lighthouse/work/ rule is missing. A document that is missing or uncommitted
 // is an *InvalidError, unless git ignores it: a work file needs no commit, and attempt.json then
 // holds its sums.
-func Start(doc, repo, tmpRoot, kind string, deps Deps) (string, error) {
+func Start(doc, repo, kind string, deps Deps) (string, error) {
 	given := doc
 	doc, err := RepoRelDoc(repo, doc)
 	if err != nil {
@@ -195,7 +202,14 @@ func Start(doc, repo, tmpRoot, kind string, deps Deps) (string, error) {
 			return "", err
 		}
 	}
-	base := filepath.Join(tmpRoot, kind+"-review", ChainKey(doc))
+	kindDir := filepath.Join(repo, filepath.FromSlash(AttemptRoot), kind+"-review")
+	if err := os.MkdirAll(kindDir, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(kindDir, ".gitignore"), []byte("*\n"), 0o644); err != nil {
+		return "", err
+	}
+	base := filepath.Join(kindDir, ChainKey(doc))
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		return "", err
 	}
