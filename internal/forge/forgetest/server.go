@@ -1094,3 +1094,34 @@ func (s *Server) issueClosingHeads(vars map[string]any) any {
 		"timelineItems":                  map[string]any{"pageInfo": page, "nodes": timeline},
 	}}}
 }
+
+// restIssue is the shape of a REST issue as Server.Issues holds it.
+type restIssue struct {
+	Number    int         `json:"number"`
+	Title     string      `json:"title"`
+	State     string      `json:"state"`
+	UpdatedAt string      `json:"updated_at"`
+	Labels    []restLabel `json:"labels"`
+}
+
+type restLabel struct {
+	Name string `json:"name"`
+}
+
+// RESTIssue is the REST issue n in state ("open" or "closed"), updated at updated (RFC 3339),
+// with the labels names: a value for Server.Issues.
+func RESTIssue(n int, state, updated string, names ...string) map[string]any {
+	is := restIssue{Number: n, Title: "issue", State: state, UpdatedAt: updated, Labels: []restLabel{}}
+	for _, name := range names {
+		is.Labels = append(is.Labels, restLabel{name})
+	}
+	raw, err := json.Marshal(is)
+	if err != nil {
+		panic(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		panic(err)
+	}
+	return out
+}
