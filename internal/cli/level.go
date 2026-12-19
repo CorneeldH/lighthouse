@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -45,12 +44,10 @@ func newLevelCommand() *cobra.Command {
 			if asJSON {
 				return writeJSON(out, rep)
 			}
-			hub, hubErr := hostconfig.LoadHub(hostconfig.Path())
-			lc, hubNote, err := readLevelCounts(cmd.Context(), root, hub, rep)
+			lc, err := hubLevelCounts(cmd.Context(), root, rep)
 			if err != nil {
 				return err
 			}
-			lc.notes = slices.DeleteFunc([]string{hubNote, refusalNote(hub, hubErr)}, func(n string) bool { return n == "" })
 			writeLevelText(out, rep, lc)
 			for _, note := range pusherNotes(root, hostconfig.Path()) {
 				_, _ = fmt.Fprintln(out, note)
@@ -212,14 +209,7 @@ func writeLevel(out io.Writer, rep levelreport.LevelReport, lc levelCounts) {
 		}
 	}
 	_, _ = fmt.Fprintf(out, "%d components on\n", rep.ComponentsOn)
-	for _, c := range rep.Components {
-		if c.Count != nil {
-			_, _ = fmt.Fprintf(out, "%s  would have reported %d× since %s\n", c.Name, lc.total(c.Name, *c.Count), dayOf(rep.CountedSince))
-			if line := lc.machines(c.Name); line != "" {
-				_, _ = fmt.Fprintln(out, line)
-			}
-		}
-	}
+	writeCounts(out, rep, lc)
 	for _, note := range lc.notes {
 		_, _ = fmt.Fprintln(out, note)
 	}
@@ -241,4 +231,17 @@ func dayOf(rfc3339 string) string {
 		return rfc3339
 	}
 	return t.UTC().Format("2006-01-02")
+}
+
+// writeCounts writes what each log component would have reported, with the line per machine on a hub.
+func writeCounts(out io.Writer, rep levelreport.LevelReport, lc levelCounts) {
+	for _, c := range rep.Components {
+		if c.Count == nil {
+			continue
+		}
+		_, _ = fmt.Fprintf(out, "%s  would have reported %d× since %s\n", c.Name, lc.total(c.Name, *c.Count), dayOf(rep.CountedSince))
+		if line := lc.machines(c.Name); line != "" {
+			_, _ = fmt.Fprintln(out, line)
+		}
+	}
 }

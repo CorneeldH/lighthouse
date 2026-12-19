@@ -299,6 +299,9 @@ func TestParseMoment(t *testing.T) {
 	}
 }
 
+// firstComponent is the component the ReadFrom tests append their first line under.
+const firstComponent = "a"
+
 func logFile(t *testing.T, root string) string {
 	t.Helper()
 	p, err := logPath(root)
@@ -342,7 +345,7 @@ func TestReadFromFullLinesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(lines) != 1 || lines[0].Text != "one" || lines[0].Component != "a" || !lines[0].At.Equal(at) {
+	if len(lines) != 1 || lines[0].Text != "one" || lines[0].Component != firstComponent || !lines[0].At.Equal(at) {
 		t.Errorf("lines = %+v, want only the full line", lines)
 	}
 	if next != info.Size() {

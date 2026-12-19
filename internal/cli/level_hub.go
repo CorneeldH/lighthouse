@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
@@ -28,13 +29,25 @@ type levelCounts struct {
 	notes  []string                // lines after the counts: an unreadable hub database, a refusal
 }
 
+// hubLevelCounts is readLevelCounts plus the notes that follow the counts: an unreadable hub
+// database and a refusal of the hub.
+func hubLevelCounts(ctx context.Context, root string, rep levelreport.LevelReport) (levelCounts, error) {
+	hub, hubErr := hostconfig.LoadHub(hostconfig.Path())
+	lc, hubNote, err := readLevelCounts(ctx, root, hub, rep)
+	if err != nil {
+		return levelCounts{}, err
+	}
+	lc.notes = slices.DeleteFunc([]string{hubNote, refusalNote(hub, hubErr)}, func(n string) bool { return n == "" })
+	return lc, nil
+}
+
 // readLevelCounts reads, on the hub, the forwarded lines of the repo at root from the hub
 // database, read-only: serve may hold it. Without a hub, without an installed report, or with a
 // report counted from another moment than the installed one (--since) it is the zero value; a
 // missing hub database is no forwarded line; one that cannot be read leaves the own counts and
 // gives note, one line saying so.
 func readLevelCounts(ctx context.Context, root string, hub hostconfig.Hub, rep levelreport.LevelReport) (lc levelCounts, note string, err error) {
-	if !rep.Installed || rep.CountedSince != rep.Since || hub.URL != "" || len(hub.Machines) == 0 {
+	if !onHub(hub) || !rep.Installed || rep.CountedSince != rep.Since {
 		return levelCounts{}, "", nil
 	}
 	repo, err := repoconfig.Load(root)
@@ -50,6 +63,9 @@ func readLevelCounts(ctx context.Context, root string, hub hostconfig.Hub, rep l
 	}
 	return levelCounts{report: &hubRep, self: cmp.Or(hub.Machine, defaultHubName)}, "", nil
 }
+
+// onHub reports whether hub is the hub itself: no url to send to, and machines that send here.
+func onHub(hub hostconfig.Hub) bool { return hub.URL == "" && len(hub.Machines) > 0 }
 
 // readHubLevel is the hub level report of slug from the default database, opened read-only.
 func readHubLevel(ctx context.Context, hub hostconfig.Hub, root, slug string) (hubsync.HubLevelReport, error) {
