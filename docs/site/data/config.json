@@ -273,6 +273,7 @@
                 "internal/forge/github.go",
                 "internal/forge/gitlab.go",
                 "internal/issuestate/cmd.go",
+                "internal/labels/labels.go",
                 "internal/repoconfig/repoconfig.go"
               ]
             },
@@ -801,6 +802,7 @@
               "default": "to-do",
               "about": "In label mode (forge.status = labels), the label for an issue that is waiting to be picked up.",
               "readers": [
+                "internal/labels/labels.go",
                 "internal/repoconfig/repoconfig.go"
               ]
             },
@@ -811,6 +813,7 @@
               "default": "in-progress",
               "about": "In label mode (forge.status = labels), the label for an issue that is being worked on.",
               "readers": [
+                "internal/labels/labels.go",
                 "internal/repoconfig/repoconfig.go"
               ]
             },
@@ -821,6 +824,7 @@
               "default": "controller",
               "about": "In label mode (forge.status = labels), the label for an issue that the dispatcher is working on.",
               "readers": [
+                "internal/labels/labels.go",
                 "internal/repoconfig/repoconfig.go"
               ]
             }
