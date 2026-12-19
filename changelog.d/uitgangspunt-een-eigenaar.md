@@ -1,4 +1,4 @@
 ---
 type: internal
 ---
-De uitgangspunten kennen nu uitgangspunt I (één eigenaar per veranderlijke resource boven gedeelde toegang met afspraken), en uitgangspunt B, F en G zijn aangescherpt.
+The principles document gains principle I (one owner per mutable resource over shared access by convention), and principles B, F and G are sharpened.
