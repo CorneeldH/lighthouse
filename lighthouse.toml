@@ -110,11 +110,12 @@ plan_review = true
 bij_rondegrens = "doorgaan"
 
 # `lighthouse triage` triëert deze repo alleen met deze tabel (docs/triage.md, *[controller.triage]*).
-# De waarden zijn de standaarden.
+# De waarden zijn de standaarden, behalve max_forwarded: gelijk aan max_judgments, zodat alleen
+# het aantal oordelen de ronde begrenst.
 [controller.triage]
 milestones_only = true
 wait_for_night = true
-max_forwarded = 5
+max_forwarded = 15
 max_judgments = 15
 
 # What lighthouse took over from other projects; `lighthouse pins check` measures them upstream and
