@@ -252,16 +252,33 @@ func end(removed bool, err error) cleanStep {
 	return cleanStep{stop: true, removed: removed, err: err}
 }
 
-// keep records the workspace as a leftover with reason; Cleanup removed nothing.
+// keep records the workspace as a leftover with reason and no recovery; Cleanup removed nothing.
 func (k *cleaner) keep(reason string) (bool, error) {
+	return k.keepWith(reason, "")
+}
+
+// keepWith records the workspace as a leftover with reason and recovery, the step that resolves
+// it by hand; Cleanup removed nothing.
+func (k *cleaner) keepWith(reason, recovery string) (bool, error) {
 	c := k.c
-	l := Leftover{Repo: c.Repo, Issue: c.Issue, Schedule: c.Schedule, Node: c.Node, WorkspaceID: c.Workspace.ID, Path: c.Workspace.Path, Reason: reason}
+	l := Leftover{Repo: c.Repo, Issue: c.Issue, Schedule: c.Schedule, Node: c.Node, WorkspaceID: c.Workspace.ID,
+		Path: c.Workspace.Path, Reason: reason, Recovery: recovery}
 	return false, RecordLeftover(k.ctx, k.db, l, k.now)
 }
 
 // keepStep is keep as a step that ends Cleanup.
 func (k *cleaner) keepStep(reason string) cleanStep {
 	return end(k.keep(reason))
+}
+
+// recoverMerge is the recovery of a workspace whose only dirt is an unfinished merge.
+func recoverMerge(path string) string {
+	return "git -C " + path + " merge --abort"
+}
+
+// recoverDirty is the recovery of a workspace with uncommitted changes.
+func recoverDirty(path string) string {
+	return "git -C " + path + " status, then commit and push or discard the changes"
 }
 
 // gone handles a workspace forge no longer knows: removed, as after a 404 on Remove.
@@ -368,8 +385,8 @@ func (k *cleaner) measureGit(force bool) (orphan bool, st cleanStep) {
 	if err != nil {
 		return orphan, k.keepStep("not measurable: " + err.Error())
 	}
-	if dirty {
-		return orphan, k.keepStep("uncommitted changes")
+	if st := k.dirtyStep(dirty); st.stop {
+		return orphan, st
 	}
 	unpushed, err := git.Unpushed(k.ctx, c.Workspace.ID, c.MergedHead)
 	if err != nil {
@@ -381,6 +398,106 @@ func (k *cleaner) measureGit(force bool) (orphan bool, st cleanStep) {
 	return orphan, cleanStep{}
 }
 
+// dirtyStep decides on a workspace that may be dirty. Dirt that only an unfinished merge of a
+// commit on origin brings in costs nothing once HEAD is in the merged PR: the merge is aborted,
+// and a worktree that is clean then goes on to the next step. Anything else keeps the
+// workspace, with a recovery; a git error keeps it as not measurable. On a node git runs
+// elsewhere, so the merge is not measured there.
+func (k *cleaner) dirtyStep(dirty bool) cleanStep {
+	path := k.c.Workspace.Path
+	keepDirty := func() cleanStep { return end(k.keepWith("uncommitted changes", recoverDirty(path))) }
+	if !dirty {
+		return cleanStep{}
+	}
+	if k.c.Node != "" {
+		return keepDirty()
+	}
+	verdict, err := k.judgeMerge(path)
+	if err != nil {
+		return k.keepStep("not measurable: " + err.Error())
+	}
+	switch verdict {
+	case mergeKeepDirty:
+		return keepDirty()
+	case mergeKeepUnfinished:
+		return end(k.keepWith("unfinished merge", recoverMerge(path)))
+	}
+	if st := k.abortMerge(path); st.stop {
+		return st
+	}
+	still, err := Dirty(k.ctx, k.run, path)
+	if err != nil {
+		return k.keepStep("not measurable: " + err.Error())
+	}
+	if still {
+		return keepDirty()
+	}
+	return cleanStep{}
+}
+
+// abortMerge aborts the unfinished merge at path. A run claimed since the last open-run check
+// may be working in that merge, so the open runs are read once more right before.
+func (k *cleaner) abortMerge(path string) cleanStep {
+	if st := k.recheckOpenRun(); st.stop {
+		return st
+	}
+	if _, err := runGit(k.ctx, k.run, "-C", path, "merge", "--abort"); err != nil {
+		return k.keepStep("not measurable: merge --abort: " + err.Error())
+	}
+	return cleanStep{}
+}
+
+// mergeVerdict is what judgeMerge decides about a dirty worktree.
+type mergeVerdict int
+
+const (
+	mergeKeepDirty      mergeVerdict = iota // dirt of its own, or no merge at all
+	mergeKeepUnfinished                     // only a merge, but HEAD is not in a merged PR
+	mergeAbort                              // only a merge, and aborting it loses nothing
+)
+
+// judgeMerge measures the unfinished merge of the dirty worktree at path. A git error is an
+// error, never a verdict.
+func (k *cleaner) judgeMerge(path string) (mergeVerdict, error) {
+	mergeHead, err := MergeHead(k.ctx, k.run, path)
+	if err != nil || mergeHead == "" {
+		return mergeKeepDirty, err
+	}
+	// Before anything else measures or changes the merge: is it the merge of this worktree?
+	if err := requireToplevel(k.ctx, k.run, path); err != nil {
+		return mergeKeepDirty, err
+	}
+	free, err := k.mergeCostsNothing(path, mergeHead)
+	if err != nil || !free {
+		return mergeKeepDirty, err
+	}
+	if k.c.MergedHead == "" {
+		return mergeKeepUnfinished, nil
+	}
+	merged, err := inMergedPR(k.ctx, k.run, path, k.c.MergedHead)
+	if err != nil {
+		return mergeKeepDirty, err
+	}
+	if !merged {
+		return mergeKeepUnfinished, nil
+	}
+	return mergeAbort, nil
+}
+
+// mergeCostsNothing reports whether the merge has the one head mergeHead, everything dirty
+// comes from it and mergeHead is on origin, so aborting the merge loses nothing.
+func (k *cleaner) mergeCostsNothing(path, mergeHead string) (bool, error) {
+	octopus, err := octopusMerge(k.ctx, k.run, path)
+	if err != nil || octopus {
+		return false, err
+	}
+	only, err := MergeOnlyDirt(k.ctx, k.run, path, mergeHead)
+	if err != nil || !only {
+		return false, err
+	}
+	return OnOrigin(k.ctx, k.run, path, mergeHead)
+}
+
 // remove removes the workspace and clears its leftover.
 func (k *cleaner) remove(force, orphan bool) (bool, error) {
 	c := k.c
@@ -389,7 +506,7 @@ func (k *cleaner) remove(force, orphan bool) (bool, error) {
 			return k.keep("forced remove refused: " + err.Error())
 		}
 		if errors.Is(err, ErrDirty) {
-			return k.keep("forge refused: dirty worktree (409)")
+			return k.keepWith("forge refused: dirty worktree (409)", recoverDirty(c.Workspace.Path))
 		}
 		if _, kerr := k.keep("not measurable: remove: " + err.Error()); kerr != nil {
 			return false, kerr

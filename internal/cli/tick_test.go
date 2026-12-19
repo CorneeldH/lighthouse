@@ -245,8 +245,8 @@ func TestTickNoRepos(t *testing.T) {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v != 26 {
-		t.Errorf("user_version = %d, want 26", v)
+	if v != 27 {
+		t.Errorf("user_version = %d, want 27", v)
 	}
 }
 
@@ -1696,7 +1696,7 @@ func (g *gitState) set(status, ahead string) {
 	g.status, g.ahead = status, ahead
 }
 
-// runner answers git status, rev-parse and rev-list on /work/ws945; any other command fails the test.
+// runner answers git status, rev-parse (MERGE_HEAD absent) and rev-list on /work/ws945; any other command fails the test.
 func (g *gitState) runner(t *testing.T) workplace.Runner {
 	return func(_ context.Context, _ time.Duration, name string, args ...string) (string, int, error) {
 		joined := strings.Join(args, " ")
@@ -1709,6 +1709,8 @@ func (g *gitState) runner(t *testing.T) workplace.Runner {
 		switch {
 		case strings.HasSuffix(joined, "status --porcelain"):
 			return g.status, 0, nil
+		case strings.HasSuffix(joined, "rev-parse -q --verify MERGE_HEAD"):
+			return "", 1, nil
 		case strings.HasSuffix(joined, "rev-parse HEAD"):
 			return "abc\n", 0, nil
 		case strings.Contains(joined, "rev-list --count"):
@@ -1802,7 +1804,8 @@ func TestTickSweepKeepsDirtyWorkspace(t *testing.T) {
 	if strings.Contains(errOut.String(), "workspace") {
 		t.Errorf("errOut = %q, want no line for a leftover", errOut.String())
 	}
-	want := []workplace.Leftover{{Repo: "o/r", Issue: 945, WorkspaceID: ws945, Path: "/work/" + ws945, Reason: "uncommitted changes"}}
+	want := []workplace.Leftover{{Repo: "o/r", Issue: 945, WorkspaceID: ws945, Path: "/work/" + ws945, Reason: "uncommitted changes",
+		Recovery: "git -C /work/" + ws945 + " status, then commit and push or discard the changes"}}
 	if got := leftovers(t, db); !reflect.DeepEqual(got, want) {
 		t.Errorf("leftovers = %+v, want %+v", got, want)
 	}

@@ -28,6 +28,7 @@ packages:
   - internal/hooks
   - internal/issuestate
   - internal/levellog
+  - internal/levelreport
   - internal/levels
   - internal/mdlinks
   - internal/orderedjson
@@ -116,6 +117,7 @@ paths:
 | [internal/hooks](../../internal/hooks) | Package hooks holds the hooks that run as `lighthouse hook <name>`. |
 | [internal/issuestate](../../internal/issuestate) | Package issuestate holds the deterministic rules of the issue status model: the state of an issue, the rank rule for its blocking label and giving an issue back to `To do`. |
 | [internal/levellog](../../internal/levellog) | Package levellog is the logbook of the stand `log`: one JSON line per report a component would have made, in a file per shared repository, outside the tracked files. |
+| [internal/levelreport](../../internal/levelreport) | Package levelreport builds the report behind `lighthouse level`: the level of the repo, the stand of every component and how often the components on `log` would have reported. |
 | [internal/levels](../../internal/levels) | Package levels models the entry levels (instapniveaus): which component of a pack is off, logging or on at a level, and what a repo has installed. |
 | [internal/mdlinks](../../internal/mdlinks) | Package mdlinks extracts markdown links the way the former Python link parser of pack/core did: a link in a file is relative and points to an existing target, an absolute link is always a problem. |
 | [internal/orderedjson](../../internal/orderedjson) | Package orderedjson reads and writes JSON while keeping the key order of objects. |
@@ -180,33 +182,36 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Main flows
 
-- **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`. `internal/hook` reads the
-  stand of the component from the levels (`internal/levels`), skips an `off` hook, writes a `log` hook's verdict to
-  `internal/levellog`, and turns the verdict into an exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which
-  `run.sh` turns into a block for every hook in `pack/core/hooks/blocking`. The hooks themselves live in
-  `internal/hooks`, with the heavier gates in their own packages: `internal/commitgate` (main-commit-gate,
-  commit-test-gate), `internal/bashwrites` and `internal/turnroots` (what a Bash call wrote, in which checkout),
-  `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody` (pr-create-gate) and
-  `internal/workflowguard` (workflow-push-gate).
-- **Finding git commands.** `internal/gitinvocations` finds `git commit` and `git push` in an arbitrary shell command,
-  also behind `cd` and `git -C`; every git path that comes back from git goes through `internal/gitpath` so that Windows
-  output compares the same.
-- **The chain on a forge.** The skills talk to the forge through `lighthouse forge`, built on `internal/forge` (GitHub
-  over REST, GitLab, with the shared contract in `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
-  `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate` holds the status
-  model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled
-  by a human without a label), `internal/postartefact` posts a spec or plan, `internal/unblock` releases waiting issues
-  after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
-- **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>` posts it as a version
-  chain without a commit, and `post-artefact fetch` writes it back from the chain of the issue (newest complete version,
-  trusted authors only). A skipped author is named by login in the output, also when a whole chain had no trusted
-  version. The review records of `internal/review` keep a copy of the work file in the record directory, so a review can
-  be replayed after the file is gone.
-- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`; `SensitivePaths` against
-  `review.security_paths` sets `review_types` and `security`), the Evidence rows of a body run through the allowlist of
-  `internal/evidence`, and `internal/prbody` checks the body form that pr-create-gate reads. Every PR that refs an issue
-  carries a `Docs` row with `lighthouse architecture affected`: it derives the touched areas from the diff and exits 1
-  while an area has no doc change in it (`--except <area>` with a reason in the AC cell is the only way out).
+- **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`.
+  `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
+  `off` hook, writes a `log` hook's verdict to `internal/levellog` (`Entries`, `ParseMoment` read
+  it back) and turns the verdict into an exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
+  every hook in `pack/core/hooks/blocking`. The hooks themselves live in `internal/hooks`, with the
+  heavier gates in their own packages: `internal/commitgate` (main-commit-gate, commit-test-gate),
+  `internal/bashwrites` and `internal/turnroots` (what a Bash call wrote, in which checkout),
+  `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody`
+  (pr-create-gate) and `internal/workflowguard` (workflow-push-gate). `internal/levelreport` is the
+  only place the level report is built; `lighthouse level` and `serve` share it.
+- **Finding git commands.** `internal/gitinvocations` finds `git commit` and `git push` in an
+  arbitrary shell command, also behind `cd` and `git -C`; every git path that comes back from git
+  goes through `internal/gitpath` so that Windows output compares the same.
+- **The chain on a forge.** The skills talk to the forge through `lighthouse forge`, built on
+  `internal/forge` (GitHub over REST, GitLab, contract in `internal/forge/forgesuite`, fakes in
+  `internal/forge/forgetest` and `internal/forge/gitlabtest`). `internal/boardstart` moves the
+  board status, `internal/issuestate` holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
+  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
+- **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
+  posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
+  chain of the issue (newest complete version, trusted authors only). A skipped author is named
+  by login in the output, also when a whole chain had no trusted version. The review records of
+  `internal/review` keep a copy of the work file in the record directory, so a review can be
+  replayed after the file is gone.
+- **Before a PR.** `write-pr` runs the local roborev review (`internal/roborev`; `SensitivePaths`
+  against `review.security_paths` sets `review_types` and `security`), the Evidence rows of a body
+  run through the allowlist of `internal/evidence`, and `internal/prbody` checks the body form that
+  pr-create-gate reads. Every PR that refs an issue carries a `Docs` row with `lighthouse
+  architecture affected`: it derives the touched areas from the diff and exits 1 while an area has
+  no doc change in it (`--except <area>` with a reason in the AC cell is the only way out).
   `review-spec`/`review-plan` run one Codex round (`internal/review`) after `direction refs <file>`.
 - **UI evidence.** With `evidence.ui_command`, `ui_test_dir` and `ui_setup` set, a UI test row may end its Result in ` · ![alt](url)`.
   `lighthouse evidence publish` runs the test (exit 0, PNG written during the run) and commits the PNG to the orphan branch
@@ -358,43 +363,43 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A `lighthouse forge` command for what only one forge has (Projects v2, sub-issues, CI reruns): that stays `lighthouse
   forge api` plus the per-forge reference in `pack/core/skills/forge`.
 - A scheduled `security-sweep`: a published result is an attack map, so the skill stays manual.
-- Layer 1 of code-language-check comparing against German, French and Spanish too: four times the false alarms (96
-  against 23) and no extra Dutch caught. It compares English with Dutch only; the frequency table holds exactly those
-  two columns.
-- Keeping the hooks in bash with `python3 x.py` swapped for `lighthouse lib x`, or porting only the thin hooks: the
-  heavy gates stay in bash, which is the Git Bash problem on Windows, and two languages need two test suites. Every core
-  hook is Go behind `lighthouse hook <name>`.
-- Triggering the roborev review from the PR (a self-hosted runner or `lighthouse tick`): a runner on a public repo runs
-  fork code on the owner's machine, and either way the review lands in a cold second session after CI already ran. It
-  runs in `write-pr` before the PR opens.
-- Letting `write-pr` add missing map items to every PR, or `write-issue` open its own PR per issue: parallel runs add
-  the same item (conflicts, extra fix-pr runs) and a PR gets changes that do not belong to it. The scheduled
-  `map-planned` job adds them in one PR. A planned step carries place, `label` and `what` only: the issue rarely has
-  `how`, `when` or `without`, so the job would invent them.
-- Installing the pre-push secret scan through `core.hooksPath` or a hook manager (lefthook, pre-commit):
-  `core.hooksPath` is local config and absent from a clone, and entire writes its hook in `.git/hooks`, which would stop
-  counting. `init` writes an idempotent block at the top of `.git/hooks/pre-push`; with `core.hooksPath` set it writes
-  none and says `COULD NOT CHECK`.
-- Keeping the work file in the lighthouse data directory, outside the repo: a controller devcontainer mounts that
-  directory mostly read-only and a path outside the repo breaks `gitpath` and the pusher.
-- Running Evidence rows through `deadline.RunCapture`: it writes to a temp file without a cap, so `cat /dev/zero` would
-  fill the disk until the timeout. `internal/evidence` has its own runner (4 MiB for stdout and stderr together,
-  deadline, process group killed), proven by `internal/evidence/run_test.go:TestRunRowOutputCapped`.
+- Layer 1 of code-language-check comparing against German, French and Spanish too: four times the
+  false alarms (96 against 23) and no extra Dutch caught. It compares English with Dutch only; the
+  frequency table holds exactly those two columns.
+- Keeping the hooks in bash with `python3 x.py` swapped for `lighthouse lib x`, or porting only the
+  thin hooks: the heavy gates stay in bash, which is the Git Bash problem on Windows, and two
+  languages need two test suites. Every core hook is Go behind `lighthouse hook <name>`.
+- Triggering the roborev review from the PR (a self-hosted runner or `lighthouse tick`): a runner on
+  a public repo runs fork code on the owner's machine, and either way the review lands in a cold
+  second session after CI already ran. It runs in `write-pr` before the PR opens.
+- Letting `write-pr` add missing map items to every PR, or `write-issue` open its own PR per issue:
+  parallel runs add the same item (conflicts, extra fix-pr runs) and a PR gets changes that do not
+  belong to it. The scheduled `map-planned` job adds them in one PR. A planned step carries place,
+  `label` and `what` only: the issue rarely has `how`, `when` or `without`, so the job would invent
+  them.
+- Installing the pre-push secret scan through `core.hooksPath` or a hook manager (lefthook,
+  pre-commit): `core.hooksPath` is local config and absent from a clone, and entire writes its hook
+  in `.git/hooks`, which would stop counting. `init` writes an idempotent block at the top of
+  `.git/hooks/pre-push`; with `core.hooksPath` set it writes none and says `COULD NOT CHECK`.
+- Keeping the work file in the lighthouse data directory, outside the repo: a controller devcontainer
+  mounts that directory mostly read-only and a path outside the repo breaks `gitpath` and the pusher.
+- Running Evidence rows through `deadline.RunCapture`: it writes to a temp file without a cap, so
+  `cat /dev/zero` fills the disk until the timeout. `internal/evidence` has its own runner (4 MiB,
+  deadline, process group killed): `internal/evidence/run_test.go:TestRunRowOutputCapped`.
 - A screenshot as PR-comment attachment (no headless API), a commit in the PR (PNGs in `main`) or a CI artifact
   (expires, login): the orphan branch keeps `main` free and the sha link stays valid.
 
 ## Known pitfalls
 
-- `memory-gate` is not in `pack/core/hooks/blocking` on purpose: with an older binary it falls away silently instead of
-  blocking every write; `autoMemoryEnabled: false` from `init` comes first.
-- The gitpath guard checks one import per file: a second raw git-path read in a file that imports `internal/gitpath`
-  passes it. `internal/levellog` is allowlisted: it cleans `--git-common-dir` itself, so the hash key of the existing
-  logbooks stays put.
-- A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every grandchild, so a gate
-  that leaves `sleep 60 &` behind would hang `post` until its deadline,
-  `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
-- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`, so `fix-pr` does not treat it
-  as a conflict, `internal/forge/pr_test.go:TestMergeable`.
-- gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every endpoint itself (`git
-  cat-file -e`) and falls back to `origin/<default>..<after>`, never to an empty range,
-  `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.
+- `memory-gate` is not in `pack/core/hooks/blocking` on purpose: with an older binary it falls away
+  silently instead of blocking every write; `autoMemoryEnabled: false` from `init` comes first.
+- The gitpath guard checks one import per file: a second raw git-path read in a file that imports
+  `internal/gitpath` passes it. `internal/levellog` is allowlisted: it cleans `--git-common-dir`
+  itself, so the hash key of the existing logbooks stays put.
+- A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every
+  grandchild: `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
+- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`:
+  `internal/forge/pr_test.go:TestMergeable`.
+- gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
+  endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
+  empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.

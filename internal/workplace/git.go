@@ -3,9 +3,13 @@ package workplace
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/gitpath"
 )
 
 const gitTimeout = 30 * time.Second
@@ -130,4 +134,108 @@ func inMergedPR(ctx context.Context, run Runner, path, mergedHead string) (bool,
 	default:
 		return false, fmt.Errorf("git merge-base --is-ancestor: exit code %d", code)
 	}
+}
+
+// MergeHead returns the SHA of the merge the worktree is in the middle of, or "" when there is
+// none. Only exit code 1 of rev-parse means "no MERGE_HEAD"; any other failure is an error.
+func MergeHead(ctx context.Context, run Runner, path string) (string, error) {
+	out, code, err := run(ctx, gitTimeout, "git", "--no-optional-locks", "-C", path, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse MERGE_HEAD: %w", err)
+	}
+	switch code {
+	case 0:
+		return strings.TrimSpace(out), nil
+	case 1:
+		return "", nil
+	}
+	return "", fmt.Errorf("git rev-parse MERGE_HEAD: exit code %d", code)
+}
+
+// MergeOnlyDirt reports true when everything dirty in the worktree comes from the unfinished
+// merge of mergeHead: no untracked file, and every path that differs from HEAD is also a path
+// the merge brings in (merge base to mergeHead, three dots). A path changed only on the
+// branch is the user's own edit and makes it false. Without rename detection a rename counts
+// as both of its paths, so neither hides behind the other.
+func MergeOnlyDirt(ctx context.Context, run Runner, path, mergeHead string) (bool, error) {
+	untracked, err := runGit(ctx, run, "--no-optional-locks", "-C", path, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(untracked) != "" {
+		return false, nil
+	}
+	dirty, err := runGit(ctx, run, "--no-optional-locks", "-C", path, "diff", "--no-renames", "--name-only", "HEAD")
+	if err != nil {
+		return false, err
+	}
+	brought, err := runGit(ctx, run, "--no-optional-locks", "-C", path, "diff", "--no-renames", "--name-only", "HEAD..."+mergeHead)
+	if err != nil {
+		return false, err
+	}
+	inMerge := map[string]bool{}
+	for _, p := range strings.Split(brought, "\n") {
+		inMerge[p] = true
+	}
+	for _, p := range strings.Split(dirty, "\n") {
+		if p != "" && !inMerge[p] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// OnOrigin reports true when sha is reachable from a ref of origin, so nothing is lost when
+// the local copy goes.
+func OnOrigin(ctx context.Context, run Runner, path, sha string) (bool, error) {
+	out, err := runGit(ctx, run, "--no-optional-locks", "-C", path, "rev-list", "--count", sha, "--not", "--remotes=origin")
+	if err != nil {
+		return false, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return false, fmt.Errorf("git rev-list: unexpected output %q", out)
+	}
+	return n == 0, nil
+}
+
+// requireToplevel is an error unless path is the toplevel of its own worktree, compared after
+// filepath.EvalSymlinks. A directory whose .git link is gone lies in the worktree of an
+// enclosing repo, and git -C on it would act on that repo.
+func requireToplevel(ctx context.Context, run Runner, path string) error {
+	out, err := runGit(ctx, run, "-C", path, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	want, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("worktree %s: %w", path, err)
+	}
+	top, err := filepath.EvalSymlinks(gitpath.Native(out))
+	if err != nil {
+		return fmt.Errorf("toplevel of %s: %w", path, err)
+	}
+	if top != want {
+		return fmt.Errorf("%s is not a worktree toplevel", path)
+	}
+	return nil
+}
+
+// octopusMerge reports whether the unfinished merge at path has more than one head. The
+// MERGE_HEAD file of the worktree then holds one line per head, and rev-parse MERGE_HEAD
+// names only the first.
+func octopusMerge(ctx context.Context, run Runner, path string) (bool, error) {
+	out, err := runGit(ctx, run, "-C", path, "rev-parse", "--git-path", "MERGE_HEAD")
+	if err != nil {
+		return false, err
+	}
+	file := gitpath.Native(out)
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(path, file)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return false, fmt.Errorf("read MERGE_HEAD: %w", err)
+	}
+	return len(strings.Fields(string(data))) > 1, nil
 }

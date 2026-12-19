@@ -168,11 +168,133 @@ func TestAppendCapsALongLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, _, _ := strings.Cut(string(data), "\n")
-	var e entry
+	var e Entry
 	if err := json.Unmarshal([]byte(first), &e); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.Line) > 500 || !utf8.ValidString(e.Line) || e.Line == "" {
 		t.Errorf("logged line is %d bytes, valid utf8 %v; want a non-empty rune-clean cap of 500", len(e.Line), utf8.ValidString(e.Line))
+	}
+}
+
+func appendAll(t *testing.T, root string, entries []Entry) {
+	t.Helper()
+	for _, e := range entries {
+		if err := Append(root, e.Component, e.Line, e.At); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func day(h int) time.Time { return time.Date(2026, 12, 1, h, 0, 0, 0, time.UTC) }
+
+// Fails when Entries ignores the component or Since filter, or loses the entry's fields.
+func TestEntriesFiltersComponentAndPeriod(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	appendAll(t, main, []Entry{{"a", day(10), "one"}, {"b", day(11), "two"}, {"a", day(12), "three"}})
+	got, total, err := Entries(main, Filter{Component: "a", Since: day(10).Add(30 * time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(got) != 1 || !got[0].At.Equal(day(12)) || got[0].Line != "three" || got[0].Component != "a" {
+		t.Errorf("Entries = %v total %d, want only a@12:00 three", got, total)
+	}
+}
+
+// Fails when Until becomes inclusive.
+func TestEntriesUntilIsExclusive(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	appendAll(t, main, []Entry{{"a", day(10), "x"}, {"a", day(12), "y"}})
+	got, total, err := Entries(main, Filter{Until: day(12)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(got) != 1 || !got[0].At.Equal(day(10)) {
+		t.Errorf("Entries = %v total %d, want only a@10:00", got, total)
+	}
+}
+
+// Fails when Limit keeps the oldest lines, reorders them, or total counts after the cut.
+func TestEntriesLimitKeepsNewest(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	appendAll(t, main, []Entry{{"a", day(10), "1"}, {"a", day(11), "2"}, {"a", day(12), "3"}})
+	got, total, err := Entries(main, Filter{Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 || len(got) != 2 || got[0].Line != "2" || got[1].Line != "3" {
+		t.Errorf("Entries = %v total %d, want lines 2,3 and total 3", got, total)
+	}
+}
+
+// Fails when a missing logbook returns nil (JSON null) or an error.
+func TestEntriesWithoutLogIsEmpty(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	got, total, err := Entries(main, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || len(got) != 0 || total != 0 {
+		t.Errorf("Entries = %#v total %d, want empty non-nil and 0", got, total)
+	}
+}
+
+// Fails when a broken line, or a line without component, is returned or aborts the read.
+func TestEntriesSkipsBrokenLines(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	appendAll(t, main, []Entry{{"a", day(10), "good"}})
+	path, err := logPath(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("not json\n{}\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	appendAll(t, main, []Entry{{"a", day(11), "after"}})
+	got, total, err := Entries(main, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || len(got) != 2 || got[0].Line != "good" || got[1].Line != "after" {
+		t.Errorf("Entries = %v total %d, want good and after", got, total)
+	}
+}
+
+func TestParseMoment(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		end   bool
+		want  time.Time
+		zero  bool
+		fails bool
+	}{
+		{in: "2026-12-01", want: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
+		{in: "2026-12-01", end: true, want: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)},
+		{in: "2026-12-01T10:00:00+01:00", want: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)},
+		{in: "2026-12-01T10:00:00+01:00", end: true, want: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)},
+		{in: "", zero: true},
+		{in: "gisteren", fails: true},
+	} {
+		got, err := ParseMoment(c.in, c.end)
+		if c.fails {
+			if err == nil || !strings.Contains(err.Error(), "gisteren") {
+				t.Errorf("ParseMoment(%q) error = %v, want one naming the input", c.in, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("ParseMoment(%q, %v): %v", c.in, c.end, err)
+			continue
+		}
+		if c.zero && !got.IsZero() || !c.zero && !got.Equal(c.want) {
+			t.Errorf("ParseMoment(%q, %v) = %v, want %v", c.in, c.end, got, c.want)
+		}
 	}
 }
