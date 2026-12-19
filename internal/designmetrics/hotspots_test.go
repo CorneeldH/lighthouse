@@ -226,12 +226,12 @@ func TestHotspotsDeletedFileDropsOut(t *testing.T) {
 
 func TestHotspotsSearchDirsRestrictFiles(t *testing.T) {
 	rig := designmetricstest.NewRig(t)
-	changeTimes(rig, utc(2026, time.May, 1, 9, 0), 2, map[string]string{"src/in.go": deepCode, "docs/out.go": deepCode})
+	changeTimes(rig, utc(2026, time.May, 1, 9, 0), 2, map[string]string{"src/in.go": deepCode, "other/out.go": deepCode})
 	res := measureHotspots(t, rig, hotNow, "src")
 	if got := scoreValue(t, res, scoreTop10); got != 6 {
 		t.Errorf("top10 = %v, want 6 (src only)", got)
 	}
-	if strings.Contains(strings.Join(res.Detail, "\n"), "docs/out.go") {
+	if strings.Contains(strings.Join(res.Detail, "\n"), "other/out.go") {
 		t.Errorf("file outside SearchDirs in Detail: %q", res.Detail)
 	}
 	if got := scoreValue(t, measureHotspots(t, rig, hotNow), scoreTop10); got != 12 {
