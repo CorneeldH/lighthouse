@@ -274,7 +274,12 @@
                 "internal/forge/gitlab.go",
                 "internal/issuestate/cmd.go",
                 "internal/labels/labels.go",
-                "internal/repoconfig/repoconfig.go"
+                "internal/repoconfig/repoconfig.go",
+                "pack/core/skills/close-issue",
+                "pack/core/skills/forge",
+                "pack/core/skills/start-issue",
+                "pack/core/skills/write-handoff",
+                "pack/core/skills/write-issue"
               ]
             },
             {
@@ -803,7 +808,10 @@
               "about": "In label mode (forge.status = labels), the label for an issue that is waiting to be picked up.",
               "readers": [
                 "internal/labels/labels.go",
-                "internal/repoconfig/repoconfig.go"
+                "internal/repoconfig/repoconfig.go",
+                "pack/core/skills/forge",
+                "pack/core/skills/start-issue",
+                "pack/core/skills/write-issue"
               ]
             },
             {
@@ -814,7 +822,10 @@
               "about": "In label mode (forge.status = labels), the label for an issue that is being worked on.",
               "readers": [
                 "internal/labels/labels.go",
-                "internal/repoconfig/repoconfig.go"
+                "internal/repoconfig/repoconfig.go",
+                "pack/core/skills/forge",
+                "pack/core/skills/start-issue",
+                "pack/core/skills/write-issue"
               ]
             },
             {
@@ -825,7 +836,9 @@
               "about": "In label mode (forge.status = labels), the label for an issue that the dispatcher is working on.",
               "readers": [
                 "internal/labels/labels.go",
-                "internal/repoconfig/repoconfig.go"
+                "internal/repoconfig/repoconfig.go",
+                "pack/core/skills/forge",
+                "pack/core/skills/write-issue"
               ]
             }
           ]
