@@ -28,6 +28,7 @@ packages:
   - internal/hooks
   - internal/issuestate
   - internal/levellog
+  - internal/levelreport
   - internal/levels
   - internal/mdlinks
   - internal/orderedjson
@@ -116,6 +117,7 @@ paths:
 | [internal/hooks](../../internal/hooks) | Package hooks holds the hooks that run as `lighthouse hook <name>`. |
 | [internal/issuestate](../../internal/issuestate) | Package issuestate holds the deterministic rules of the issue status model: the state of an issue, the rank rule for its blocking label and giving an issue back to `To do`. |
 | [internal/levellog](../../internal/levellog) | Package levellog is the logbook of the stand `log`: one JSON line per report a component would have made, in a file per shared repository, outside the tracked files. |
+| [internal/levelreport](../../internal/levelreport) | Package levelreport builds the report behind `lighthouse level`: the level of the repo, the stand of every component and how often the components on `log` would have reported. |
 | [internal/levels](../../internal/levels) | Package levels models the entry levels (instapniveaus): which component of a pack is off, logging or on at a level, and what a repo has installed. |
 | [internal/mdlinks](../../internal/mdlinks) | Package mdlinks extracts markdown links the way the former Python link parser of pack/core did: a link in a file is relative and points to an existing target, an absolute link is always a problem. |
 | [internal/orderedjson](../../internal/orderedjson) | Package orderedjson reads and writes JSON while keeping the key order of objects. |
@@ -379,9 +381,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - Keeping the work file in the lighthouse data directory, outside the repo: a controller devcontainer
   mounts that directory mostly read-only and a path outside the repo breaks `gitpath` and the pusher.
 - Running Evidence rows through `deadline.RunCapture`: it writes to a temp file without a cap, so
-  `cat /dev/zero` would fill the disk until the timeout. `internal/evidence` has its own runner (4
-  MiB for stdout and stderr together, deadline, process group killed), proven by
-  `internal/evidence/run_test.go:TestRunRowOutputCapped`.
+  `cat /dev/zero` fills the disk until the timeout. `internal/evidence` has its own runner (4 MiB,
+  deadline, process group killed): `internal/evidence/run_test.go:TestRunRowOutputCapped`.
 
 ## Known pitfalls
 
@@ -391,10 +392,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/gitpath` passes it. `internal/levellog` is allowlisted: it cleans `--git-common-dir`
   itself, so the hash key of the existing logbooks stays put.
 - A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every
-  grandchild, so a gate that leaves `sleep 60 &` behind would hang `post` until its deadline,
-  `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
-- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`, so
-  `fix-pr` does not treat it as a conflict, `internal/forge/pr_test.go:TestMergeable`.
+  grandchild: `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
+- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`:
+  `internal/forge/pr_test.go:TestMergeable`.
 - gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
   endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
   empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.
