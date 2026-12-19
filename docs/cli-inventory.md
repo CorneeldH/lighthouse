@@ -52,6 +52,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `complexity show` | no | → #988 | → #991 | → #992 | none |
 | `complexity tighten` | no | it writes the baseline file; the file is the result | → #991 | → #992 | none |
 | `config` | no | flag | yes | yes | none |
+| `design-metrics` | no | group | group | group | group |
+| `design-metrics measure` | no | → #989 | yes | yes | none |
+| `design-metrics report` | no | → #989 | yes | yes | none |
 | `direction` | no | group | group | group | group |
 | `direction check` | no | → #988 | → #991 | yes | none |
 | `direction refs` | no | → #988 | → #991 | yes | none |

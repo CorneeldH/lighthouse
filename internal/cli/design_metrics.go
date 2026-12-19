@@ -76,6 +76,8 @@ func newDesignMetricsMeasureCommand(env designMetricsEnv) *cobra.Command {
 			"lines. It opens no decision issue.\n\n" +
 			"Exit: 0 measured, also when an axis could not measure (`niet gemeten: <reason>`) |\n" +
 			"1 a git error | 2 a config, database or usage error.",
+		Example:     "  lighthouse design-metrics measure --axis hotspots --repo-dir ~/src/myrepo",
+		Annotations: agentNotes(annJSON, todoReportJSON),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDesignMetrics(cmd, env, f, measureDesignMetrics)
 		},
@@ -94,6 +96,8 @@ func newDesignMetricsReportCommand(env designMetricsEnv) *cobra.Command {
 			"the last scheduled one has a line of its own. The detail lines are not stored: `measure`\n" +
 			"prints them.\n\n" +
 			"Exit: 0 | 2 a config, database or usage error.",
+		Example:     "  lighthouse design-metrics report --axis change_amp",
+		Annotations: agentNotes(annJSON, todoReportJSON),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDesignMetrics(cmd, env, f, reportDesignMetrics)
 		},
