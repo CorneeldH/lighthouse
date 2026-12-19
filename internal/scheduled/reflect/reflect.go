@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -34,7 +33,6 @@ func init() { scheduled.Register(New()) }
 const (
 	corpusRel = ".lighthouse/run/reflect-corpus.json"
 	docSuffix = "-skill-kandidaten.md"
-	indexName = "index.md"
 	gitLimit  = 2 * time.Minute
 )
 
@@ -244,8 +242,10 @@ func (j *Job) findingsInput(ctx context.Context, env scheduled.Env, newFrom, loo
 }
 
 // Cleanup implements scheduled.Job: the corpus goes before the containment, so it never reaches
-// the branch, and every symlink the agent left under .lighthouse/run is unlinked.
-func (j *Job) Cleanup(_ context.Context, _ scheduled.Env, dir string) error {
+// the branch, and every symlink the agent left under .lighthouse/run is unlinked. The result
+// stays for Check; Cleanup fails the run when git status does not show it (Postcheck would else
+// skip Check and end the run done), unless the open reflect issue already carries this run.
+func (j *Job) Cleanup(ctx context.Context, env scheduled.Env, dir string) error {
 	if !j.bound {
 		return errUnbound
 	}
@@ -258,7 +258,7 @@ func (j *Job) Cleanup(_ context.Context, _ scheduled.Env, dir string) error {
 	// Leave what Stage made no trace; a directory the repo tracks is not empty and stays.
 	_ = os.Remove(filepath.Join(dir, ".lighthouse", "run"))
 	_ = os.Remove(filepath.Join(dir, ".lighthouse"))
-	return nil
+	return resultOrPublished(ctx, env, dir)
 }
 
 // Allowed implements scheduled.Job: the run may write the result file and nothing else.
@@ -270,42 +270,6 @@ func (j *Job) Check(ctx context.Context, env scheduled.Env, dir string) error {
 	return err
 }
 
-// Finish implements scheduled.Job: it writes index.md, the list of rounds, newest first.
-func (j *Job) Finish(_ context.Context, env scheduled.Env, dir string, _ scheduled.Verdict) error {
-	if !j.bound {
-		return errUnbound
-	}
-	if _, err := safefs.Stat(dir, legacyOutputDir); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(legacyOutputDir)))
-	if err != nil {
-		return safefs.FileErr(legacyOutputDir, err)
-	}
-	var names []string
-	for _, e := range entries {
-		if e.Type().IsRegular() && docDate.MatchString(e.Name()) {
-			names = append(names, e.Name())
-		}
-	}
-	slices.Sort(names)
-	slices.Reverse(names)
-	var b strings.Builder
-	if env.Repo.Language == "nl" {
-		b.WriteString("# Skill-kandidaten\n\nMachinaal geschreven rondes: wat er in de sessies terugkomt en een skill kan worden. " +
-			"**Niet met de hand aanpassen**: de volgende ronde schrijft deze lijst opnieuw.\n\n")
-	} else {
-		b.WriteString("# Skill candidates\n\nMachine-written rounds: what recurs in the sessions and could become a skill. " +
-			"**Do not edit by hand**: the next round rewrites this list.\n\n")
-	}
-	for _, n := range names {
-		fmt.Fprintf(&b, "- [%s](%s)\n", docDate.FindStringSubmatch(n)[1], n)
-	}
-	idx := legacyOutputDir + "/" + indexName
-	return safefs.WriteFresh(filepath.Join(dir, filepath.FromSlash(idx)), idx, []byte(b.String()))
-}
-
 // legacyOutputDir is where the rounds before #723 wrote their dated document; the newest one
-// starts the first window once (legacyDocDate). Finish still writes its index there until it
-// publishes the decision issue (task 8).
+// starts the first window once (legacyDocDate). Nothing writes there any more.
 const legacyOutputDir = "docs/developer/reflect"

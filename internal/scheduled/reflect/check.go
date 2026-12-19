@@ -31,16 +31,8 @@ type round struct {
 // openRound reads the window of the open run row of this schedule. It is never recomputed: a
 // later Now would move the window under the ids the agent chose.
 func openRound(env scheduled.Env) (round, error) {
-	var w *scheduled.Window
-	run := ""
-	for _, row := range env.History {
-		if !row.Open || row.Schedule != env.Schedule.Name {
-			continue
-		}
-		if rec, err := scheduled.DecodeRecord(row.Verdict); err == nil {
-			w, run = rec.Verdict.Window, rec.Verdict.RunID
-		}
-	}
+	v, _ := openRecord(env)
+	w, run := v.Window, v.RunID
 	if w == nil {
 		return round{}, fmt.Errorf("%s: the open run row has no window", Name)
 	}
@@ -105,7 +97,7 @@ func (j *Job) readChecked(ctx context.Context, env scheduled.Env, dir string) (R
 		return Result{}, nil, errUnbound
 	}
 	if env.Forge == nil {
-		return Result{}, nil, fmt.Errorf("%s: the repo has no forge", Name)
+		return Result{}, nil, errNoForge
 	}
 	paths, err := changedPaths(ctx, env, dir)
 	if err != nil {
@@ -143,7 +135,7 @@ func liveReferences(ctx context.Context, env scheduled.Env, lb labels) (referenc
 	var refs references
 	label := env.Repo.Labels.NeedsSession
 	if label == "" {
-		return refs, fmt.Errorf("%s: labels.needs_session is not set", Name)
+		return refs, errNoLabel
 	}
 	open, err := liveIssue(ctx, env, label, "open", func(is []forge.Issue) forge.Issue { return is[0] })
 	if err != nil {
@@ -358,30 +350,39 @@ func (r Result) fitBody(refs references, rd round, base string, now time.Time) e
 	return nil
 }
 
+// settle reads the checked result of dir with the live reflect issues and the round, and holds
+// its lessons to their rules: a carried lesson gets the ids of the open issue and its notes. It
+// leaves the decisions of the live issues to verify, so Finish never fails on a box a human ticked
+// after Check.
+func (j *Job) settle(ctx context.Context, env scheduled.Env, dir string) (Result, references, round, error) {
+	res, h, err := j.readChecked(ctx, env, dir)
+	if err != nil {
+		return Result{}, references{}, round{}, err
+	}
+	rd, err := openRound(env)
+	if err != nil {
+		return Result{}, references{}, round{}, err
+	}
+	refs, err := liveReferences(ctx, env, res.labels)
+	if err != nil {
+		return Result{}, references{}, round{}, err
+	}
+	gone, err := h.Heading(keyGone, env.Repo.Language)
+	if err != nil {
+		return Result{}, references{}, round{}, err
+	}
+	return res, refs, rd, j.checkLessons(ctx, env, &res, refs, rd, gone)
+}
+
 // verify is Check with its outcome: the result with the ids and notes of carried lessons, and
 // the body the decision issue gets. Its authority is the work tree, the forge and the database,
 // never the corpus.
 func (j *Job) verify(ctx context.Context, env scheduled.Env, dir string) (Result, error) {
-	res, h, err := j.readChecked(ctx, env, dir)
-	if err != nil {
-		return Result{}, err
-	}
-	rd, err := openRound(env)
-	if err != nil {
-		return Result{}, err
-	}
-	refs, err := liveReferences(ctx, env, res.labels)
+	res, refs, rd, err := j.settle(ctx, env, dir)
 	if err != nil {
 		return Result{}, err
 	}
 	if err := errors.Join(append(keptDecisions(res, refs), reintroduced(res, refs)...)...); err != nil {
-		return Result{}, err
-	}
-	gone, err := h.Heading(keyGone, env.Repo.Language)
-	if err != nil {
-		return Result{}, err
-	}
-	if err := j.checkLessons(ctx, env, &res, refs, rd, gone); err != nil {
 		return Result{}, err
 	}
 	base, err := git(ctx, env, dir, "rev-parse", "HEAD")

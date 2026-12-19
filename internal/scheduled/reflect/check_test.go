@@ -43,7 +43,8 @@ func newCheckRig(t *testing.T) *checkRig {
 	r.headings()
 	j := bind(t, three)
 	env, v, _ := start(t, r, j)
-	must(t, j.Cleanup(context.Background(), env, env.Dir))
+	// Cleanup removes the corpus first, then misses the result the test writes later.
+	_ = j.Cleanup(context.Background(), env, env.Dir)
 	env.Repo.Language = "nl"
 	env.History = append(env.History, runs.Row{ID: 1, Schedule: Name, Open: true, Verdict: scheduled.Record{Verdict: v}.Encode()})
 	c := &checkRig{rig: r, j: j, env: env, trajOf: map[string]int64{}}

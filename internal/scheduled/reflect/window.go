@@ -72,11 +72,11 @@ func parseDay(s string) time.Time {
 // youngestIssue is the reflect decision issue created last, open or closed.
 func youngestIssue(ctx context.Context, env scheduled.Env) (forge.Issue, bool, error) {
 	if env.Forge == nil {
-		return forge.Issue{}, false, fmt.Errorf("%s: the repo has no forge", Name)
+		return forge.Issue{}, false, errNoForge
 	}
 	label := env.Repo.Labels.NeedsSession
 	if label == "" {
-		return forge.Issue{}, false, fmt.Errorf("%s: labels.needs_session is not set", Name)
+		return forge.Issue{}, false, errNoLabel
 	}
 	var best forge.Issue
 	found := false

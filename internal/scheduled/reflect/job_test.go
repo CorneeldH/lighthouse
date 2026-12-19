@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -222,7 +221,7 @@ func start(t *testing.T, r *rig, j *Job) (scheduled.Env, scheduled.Verdict, stri
 
 func TestStageWritesTheCorpusAndCleanupRemovesIt(t *testing.T) {
 	// Fails if the corpus is not where the command says, lacks the prompts, or survives Cleanup
-	// (it would then reach the containment).
+	// (it would then reach the containment), also when Cleanup fails on the missing result.
 	r := newRig(t)
 	j := bind(t, three)
 	env, _, _ := start(t, r, j)
@@ -230,8 +229,8 @@ func TestStageWritesTheCorpusAndCleanupRemovesIt(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), "prompt number 1") || !strings.Contains(string(b), `"interactive"`) {
 		t.Fatalf("corpus = %q, %v", b, err)
 	}
-	if err := j.Cleanup(context.Background(), env, env.Dir); err != nil {
-		t.Fatal(err)
+	if err := j.Cleanup(context.Background(), env, env.Dir); err == nil || !strings.Contains(err.Error(), resultRel) {
+		t.Fatalf("Cleanup = %v, want an error naming the missing %s", err, resultRel)
 	}
 	if _, err := os.Lstat(filepath.Join(env.Dir, ".lighthouse/run/reflect-corpus.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("corpus after Cleanup: %v, want gone", err)
@@ -270,30 +269,6 @@ func must(t *testing.T, err error) {
 	}
 }
 
-func TestARoundReachesTheBranchWithItsIndexAndWithoutTheCorpus(t *testing.T) {
-	t.Skip(skipRewritten)
-	r := newRig(t)
-	j := bind(t, three)
-	env, v, startSHA := start(t, r, j)
-	put(t, env.Dir, docPath, "# Candidates\n"+strings.Repeat("line\n", 5))
-	res, err := scheduled.Postcheck(context.Background(), env.Run, j, env, v, startSHA, e2eBranch, bareRemote{r.origin})
-	if err != nil || res.Failure != "" || !res.Changed {
-		t.Fatalf("Postcheck = %+v, %v; want a pushed commit", res, err)
-	}
-	files := strings.Fields(gitIn(t, r.origin, "ls-tree", "-r", "--name-only", res.Commit))
-	for _, p := range []string{docPath, "docs/developer/reflect/index.md"} {
-		if !slices.Contains(files, p) {
-			t.Errorf("%s is not in the pushed commit: %v", p, files)
-		}
-	}
-	if slices.Contains(files, ".lighthouse/run/reflect-corpus.json") {
-		t.Error("the corpus reached the branch")
-	}
-	if idx := gitIn(t, r.origin, "show", res.Commit+":docs/developer/reflect/index.md"); !strings.Contains(idx, "2026-11-18-skill-kandidaten.md") {
-		t.Errorf("index.md = %q, want the round listed", idx)
-	}
-}
-
 func TestAnInvalidResultFailsTheRun(t *testing.T) {
 	// Fails if Postcheck lets a second file or a result Check refuses reach the branch.
 	for name, tc := range map[string]struct {
@@ -304,8 +279,11 @@ func TestAnInvalidResultFailsTheRun(t *testing.T) {
 			put(t, dir, resultRel, doc("", ""))
 			put(t, dir, "docs/extra.md", "x\n")
 		}, "extra.md"},
-		"legacy document": {func(t *testing.T, dir string) { put(t, dir, docPath, "# a\n") }, "skill-kandidaten.md"},
-		"no destination":  {func(t *testing.T, dir string) { put(t, dir, resultRel, doc("", lesson("a", "", false, "rr:1"))) }, "no destination"},
+		"legacy document": {func(t *testing.T, dir string) {
+			put(t, dir, resultRel, doc("", ""))
+			put(t, dir, docPath, "# a\n")
+		}, "skill-kandidaten.md"},
+		"no destination": {func(t *testing.T, dir string) { put(t, dir, resultRel, doc("", lesson("a", "", false, "rr:1"))) }, "no destination"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
@@ -330,39 +308,3 @@ func TestAnUnboundJobRefuses(t *testing.T) {
 		t.Error("the registered, unconfigured job ran its gate")
 	}
 }
-
-func TestARunThatWroteNothingEndsWithoutACommit(t *testing.T) {
-	// Postcheck ends a run with an empty change set as done without a PR, before Check; the next
-	// gate then still sees the same sessions. Fails if Cleanup leaves the corpus, which would make
-	// the change set non-empty and the run fail on the containment.
-	r := newRig(t)
-	j := bind(t, three)
-	env, v, startSHA := start(t, r, j)
-	res, err := scheduled.Postcheck(context.Background(), env.Run, j, env, v, startSHA, e2eBranch, bareRemote{r.origin})
-	if err != nil || res.Failure != "" || res.Changed {
-		t.Fatalf("Postcheck = %+v, %v; want unchanged", res, err)
-	}
-}
-
-func TestAResumedRoundPassesCheckOnItsPushedCommit(t *testing.T) {
-	t.Skip(skipRewritten)
-	// After a push whose result was not recorded, the next tick finds the branch on origin and
-	// checks the pushed commit in a clean checkout, where `git status` shows nothing. Fails if
-	// Check finds the document only through the work tree status: the run would end failed with
-	// a correct commit on origin.
-	r := newRig(t)
-	j := bind(t, three)
-	env, v, startSHA := start(t, r, j)
-	put(t, env.Dir, docPath, "# Candidates\n"+strings.Repeat("line\n", 5))
-	remote := bareRemote{r.origin}
-	first, err := scheduled.Postcheck(context.Background(), env.Run, j, env, v, startSHA, e2eBranch, remote)
-	if err != nil || first.Failure != "" || !first.Changed {
-		t.Fatalf("first Postcheck = %+v, %v", first, err)
-	}
-	again, err := scheduled.Postcheck(context.Background(), env.Run, j, env, v, startSHA, e2eBranch, remote)
-	if err != nil || again.Failure != "" || !again.Changed || again.Commit != first.Commit {
-		t.Fatalf("resume Postcheck = %+v, %v; want the same pushed commit, no failure", again, err)
-	}
-}
-
-const skipRewritten = "herschreven in taak 6-8"
