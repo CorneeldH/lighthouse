@@ -89,14 +89,14 @@ func TestDirectionCheckCommand(t *testing.T) {
 		t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(plain))
 		t.Chdir(plain)
 		code, out, errOut := runDirectionCheck(t)
-		if code != 2 || out != "" || !strings.Contains(errOut, "COULD NOT CHECK") {
+		if code != exitCouldNotCheck || out != "" || !strings.Contains(errOut, "COULD NOT CHECK") {
 			t.Errorf("code %d out %q err %q", code, out, errOut)
 		}
 	})
 	t.Run("broken lighthouse.toml", func(t *testing.T) {
 		directionRepo(t, map[string]string{"lighthouse.toml": "[paths\n"})
 		code, out, errOut := runDirectionCheck(t)
-		if code != 2 || out != "" || !strings.Contains(errOut, "COULD NOT CHECK") {
+		if code != exitCouldNotCheck || out != "" || !strings.Contains(errOut, "COULD NOT CHECK") {
 			t.Errorf("code %d out %q err %q", code, out, errOut)
 		}
 	})
@@ -159,11 +159,11 @@ func TestDirectionRefs_WithoutPathsSaysSkipped(t *testing.T) {
 	}
 }
 
-// Classification: cli-output. Fails when a missing file stops giving exit 2 with COULD NOT CHECK.
-func TestDirectionRefs_MissingFileExit2(t *testing.T) {
+// Classification: cli-output. Fails when a missing file stops giving exit 3 with COULD NOT CHECK.
+func TestDirectionRefs_MissingFileExit3(t *testing.T) {
 	refsRepo(t, "x\n")
 	code, out, errOut := runDirectionRefs(t, "nope.md")
-	if code != 2 || len(out) > 0 || !strings.Contains(errOut, refsCouldNot) {
+	if code != exitCouldNotCheck || len(out) > 0 || !strings.Contains(errOut, refsCouldNot) {
 		t.Errorf(refsGot, code, out, errOut)
 	}
 }
