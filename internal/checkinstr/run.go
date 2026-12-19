@@ -10,7 +10,7 @@
 //	         not a negative result.
 //
 // If the command as a whole cannot measure (no repo root, broken lighthouse.toml), then
-// `check-instructions: COULD NOT CHECK — <reason>` on stderr and exit 2.
+// `check-instructions: COULD NOT CHECK — <reason>` on stderr and exit 3.
 package checkinstr
 
 import (

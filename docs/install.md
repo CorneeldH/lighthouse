@@ -235,7 +235,7 @@ lighthouse check-hooks
 Run it after `lighthouse init` (which runs it for you and prints the result on stderr), on a new
 machine, and whenever a hook seems to do nothing. It reads `.claude/settings.json` and starts each
 registered hook once in a smoketest. Every line is `ok` or `FAIL` with its remedy; the exit code is
-0 when every hook can run, 1 on a `FAIL`, 2 when it could not check. The common `FAIL` lines:
+0 when every hook can run, 1 on a `FAIL`, 2 on wrong usage, 3 when it could not check. The common `FAIL` lines:
 
 | `FAIL` | Meaning | Fix |
 |---|---|---|

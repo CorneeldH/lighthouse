@@ -49,7 +49,7 @@ type result struct {
 }
 
 // Run is `lighthouse agent-audit`: it measures env, writes the report to out and returns
-// the exit code. 2 when the audit as a whole cannot measure (then a COULD NOT CHECK line on
+// the exit code. 3 when the audit as a whole cannot measure (then a COULD NOT CHECK line on
 // errOut), or with Strict when a source or hook could not be checked (managed settings
 // excepted: they are never read); 1 with Strict when a shown conflict or overlap candidate
 // is not ignored; else 0. It writes nothing to disk.

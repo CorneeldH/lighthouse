@@ -23,7 +23,7 @@ func newMapCommand() *cobra.Command {
 // mapCouldNot prints the COULD NOT CHECK line of one subcommand and gives exit 3.
 func mapCouldNot(cmd *cobra.Command, sub, reason string) error {
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "map %s: COULD NOT CHECK — %s\n", sub, reason)
-	return &exitError{code: 3}
+	return &exitError{code: exitCouldNotCheck}
 }
 
 // mapConfig resolves the repo root and config of one subcommand. done is true when the command

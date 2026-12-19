@@ -106,8 +106,10 @@ func TestMapGenerate(t *testing.T) {
 // Classification: cli-output. Fails when an unparsable lighthouse.toml stops giving exit 3.
 func TestMapBrokenConfig(t *testing.T) {
 	mapRepo(t, mapBase+"[[map]\n", "")
-	code, _, errOut := runMap(t, "check")
-	if code != 3 || !strings.HasPrefix(errOut, "map check: COULD NOT CHECK — lighthouse.toml: ") {
-		t.Errorf("code %d err %q", code, errOut)
+	for _, sub := range []string{"check", "generate"} {
+		code, _, errOut := runMap(t, sub)
+		if code != 3 || !strings.HasPrefix(errOut, "map "+sub+": COULD NOT CHECK — lighthouse.toml: ") {
+			t.Errorf("%s: code %d err %q", sub, code, errOut)
+		}
 	}
 }

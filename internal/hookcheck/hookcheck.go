@@ -12,7 +12,7 @@
 // Output contract, as in internal/checkinstr: `ok    <text>` or `FAIL  <text>` with the remedy,
 // exit 1 on at least one FAIL. When the repository cannot be measured at all (no root, no
 // .claude/settings.json, one that does not read), `check-hooks: COULD NOT CHECK — <reason>` goes
-// to stderr and the exit is 2.
+// to stderr and the exit is 3.
 package hookcheck
 
 import (
