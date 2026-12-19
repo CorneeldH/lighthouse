@@ -148,19 +148,20 @@ func runForShot(argv []string, cwd, png string) *failure {
 	return otherFreshPNG(png, start)
 }
 
-// otherFreshPNG refuses when another *.png next to png was written since start: which one is the
+// otherFreshPNG refuses when another .png (any case) next to png was written since start: which one is the
 // screenshot is then a guess.
 func otherFreshPNG(png string, start time.Time) *failure {
-	matches, err := filepath.Glob(filepath.Join(filepath.Dir(png), "*.png"))
+	dir := filepath.Dir(png)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return refuse("cannot list %s: %v", filepath.Dir(png), err)
+		return refuse("cannot list %s: %v", dir, err)
 	}
-	for _, m := range matches {
-		if filepath.Base(m) == filepath.Base(png) {
+	for _, e := range entries {
+		if e.Name() == filepath.Base(png) || !strings.EqualFold(filepath.Ext(e.Name()), ".png") {
 			continue
 		}
-		if info, err := os.Stat(m); err == nil && !info.ModTime().Before(start) {
-			return refuse("the UI test wrote more than one PNG (%s and %s); nothing published", filepath.Base(png), filepath.Base(m))
+		if info, err := os.Stat(filepath.Join(dir, e.Name())); err == nil && info.Mode().IsRegular() && !info.ModTime().Before(start) {
+			return refuse("the UI test wrote more than one PNG (%s and %s); nothing published", filepath.Base(png), e.Name())
 		}
 	}
 	return nil
@@ -226,6 +227,12 @@ func (p publication) pushLoop() (string, *failure) {
 		newTip, f := p.originTip()
 		if f != nil {
 			return "", f
+		}
+		if newTip == sha {
+			return sha, nil // the push landed although it reported an error
+		}
+		if _, err := gitOutput(p.cwd, "merge-base", "--is-ancestor", sha, newTip); err == nil {
+			return sha, nil // it landed and another publication was pushed on top
 		}
 		if newTip == tip {
 			return "", refuse("cannot push to origin: %s", oneLine(pushErr.Error()))

@@ -175,6 +175,16 @@ func TestPublishRefusesSecondPNG(t *testing.T) {
 	}
 }
 
+// A fresh sibling with an upper-case extension is a second screenshot as well.
+func TestPublishRefusesSecondPNGUpperCase(t *testing.T) {
+	f := newPubFixture(t, shotScript(0, "scherm.png", "ander.PNG"))
+	rc, out, errOut := f.publish(t, "shots/scherm.png", publishCell)
+	f.wantNothingPublished(t, rc, out, errOut)
+	if !strings.Contains(errOut, "more than one PNG") {
+		t.Errorf("stderr %q, want the reason more than one PNG", errOut)
+	}
+}
+
 // An old PNG next to the fresh one is not a second screenshot of this run.
 func TestPublishAllowsOldPNGNextToIt(t *testing.T) {
 	f := newPubFixture(t, shotScript(0, "scherm.png"))
@@ -359,6 +369,27 @@ func TestPublishNoRetryWhenTipUnchanged(t *testing.T) {
 	f.wantNothingPublished(t, rc, out, errOut)
 	if n := hookCalls(t, log); n != 1 {
 		t.Errorf("%d push attempts, want 1", n)
+	}
+}
+
+// A push that lands on origin but reports an error (a lost answer) is a success: no second
+// commit with the same tree, and the printed link is the commit that is on origin.
+func TestPublishPushLandedButReportedAnError(t *testing.T) {
+	f := newPubFixture(t, shotScript(0, "scherm.png"))
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stubBin(t, "git wrapper that fails after pushing", map[string]string{
+		"git": "\"" + realGit + "\" \"$@\"\nrc=$?\ncase \" $* \" in *\" push \"*) exit 1;; esac\nexit $rc\n",
+	})
+	rc, out, errOut := f.publish(t, "shots/scherm.png", publishCell)
+	sha, _ := f.wantPublished(t, rc, out, errOut, publishCell, "scherm.png")
+	if p := parents(t, f.origin, sha); len(p) != 0 {
+		t.Errorf("parents %v, want the one commit that landed (a root commit)", p)
+	}
+	if tip := f.originTip(t); tip != sha {
+		t.Errorf("origin tip %s, want the printed commit %s", tip, sha)
 	}
 }
 
