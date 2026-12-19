@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/labelmigrate"
 	"github.com/CorneeldH/lighthouse/internal/park"
+	"github.com/CorneeldH/lighthouse/internal/prompt"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
@@ -288,7 +288,7 @@ func (m *labelMigration) confirmedPlan(f forge.Forge) ([]labelmigrate.Step, erro
 	for _, s := range plan {
 		_, _ = fmt.Fprintf(m.out, "  %s\n", s)
 	}
-	if !m.yes && !confirm(m.cmd.InOrStdin(), m.out) {
+	if !m.yes && !prompt.NewReader(m.cmd.InOrStdin()).Confirm(m.out, "Apply this plan? [y/N] ") {
 		return nil, errors.New("aborted: nothing was written")
 	}
 	// Read the forge again: it may have changed since the preview, and the lock holds from here.
@@ -304,16 +304,6 @@ func (m *labelMigration) warnBuiltInOldNames() {
 	// defaults; a repo with other names would see nothing to do although the old labels remain.
 	_, _ = fmt.Fprintf(m.cmd.ErrOrStderr(), "warning: [labels] names no old label and no --old was given, so the old names are the built-in %s and %s; if the forge still has the old labels under other names, run again with --old needs_mind=<name> (and needs_hands=<name>).\n",
 		m.old.Mind, m.old.Hands)
-}
-
-func confirm(in io.Reader, out io.Writer) bool {
-	_, _ = fmt.Fprint(out, "Apply this plan? [y/N] ")
-	line, _ := bufio.NewReader(in).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "y", "yes":
-		return true
-	}
-	return false
 }
 
 func applyOld(old *labelmigrate.OldNames, olds []string) error {

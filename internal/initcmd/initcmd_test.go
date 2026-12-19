@@ -2046,3 +2046,29 @@ func TestInitReportsMissingPowershellTools(t *testing.T) {
 		})
 	}
 }
+
+// A second prompt on the same input finds EOF, not a second buffered reader: the host
+// question is declined, the files of the first answer stay.
+func TestInitSecondPromptOnEOF(t *testing.T) {
+	root := newRepo(t)
+	host := hostTOMLFor(t)
+	r := run(t, root, "y\n", withTailscale("100.64.0.1"))
+	if r.code != 0 || !exists(root, ".claude/hooks/lighthouse/g.sh") {
+		t.Fatalf("rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if !strings.Contains(r.out, "Write "+host+"? [y/N] ") {
+		t.Fatalf("host question missing:\n%s", r.out)
+	}
+	if _, err := os.Stat(host); err == nil {
+		t.Fatal("host.toml was written without an answer")
+	}
+}
+
+func TestInitDeclinesOnDevNull(t *testing.T) {
+	root := newRepo(t)
+	before := snapshot(t, root)
+	r := run(t, root, "", nil)
+	if r.code != 1 || !sameSnapshot(before, snapshot(t, root)) {
+		t.Fatalf("rc %d, files changed\n%s%s", r.code, r.out, r.err)
+	}
+}
