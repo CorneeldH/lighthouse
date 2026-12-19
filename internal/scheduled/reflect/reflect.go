@@ -31,7 +31,7 @@ const Name = "reflect"
 func init() { scheduled.Register(New()) }
 
 const (
-	corpusRel = ".lighthouse/run/reflect-corpus.md"
+	corpusRel = ".lighthouse/run/reflect-corpus.json"
 	docSuffix = "-skill-kandidaten.md"
 	indexName = "index.md"
 	gitLimit  = 2 * time.Minute
@@ -222,7 +222,34 @@ func (j *Job) Stage(ctx context.Context, env scheduled.Env, _ scheduled.Verdict)
 			return err
 		}
 	}
-	return safefs.WriteFresh(filepath.Join(env.Dir, filepath.FromSlash(corpusRel)), corpusRel, buildCorpus(inter, ctrl, j.cfg.maxCorpus))
+	in, err := j.findingsInput(ctx, env, days)
+	if err != nil {
+		return err
+	}
+	in.Inter, in.Ctrl = inter, ctrl
+	corpus, err := buildCorpus(in, j.cfg.maxCorpus)
+	if err != nil {
+		return err
+	}
+	return safefs.WriteFresh(filepath.Join(env.Dir, filepath.FromSlash(corpusRel)), corpusRel, corpus)
+}
+
+// findingsInput reads the review findings of the window into the corpus input, cut to
+// max_findings_bytes. Without a database (env.DB nil) the corpus has no findings. Every finding of
+// the window counts as new until the round marker (a later task) says what the last round saw.
+func (j *Job) findingsInput(ctx context.Context, env scheduled.Env, days int) (corpusInput, error) {
+	from := env.Now.AddDate(0, 0, -days)
+	in := corpusInput{MinTrajectories: j.cfg.minTrajectories, From: from, To: env.Now}
+	if env.DB == nil {
+		return in, nil
+	}
+	fs, skipped, err := loadFindings(ctx, env.DB, env.Repo.Slug, from, from, nil, j.cfg.maxFindingChars)
+	if err != nil {
+		return in, err
+	}
+	in.Findings, in.Dropped = fillBudget(fs, j.cfg.maxFindingsBytes)
+	in.Skipped = skipped
+	return in, nil
 }
 
 // Cleanup implements scheduled.Job: the corpus goes before the containment, so it never reaches

@@ -175,7 +175,7 @@ func TestLaunchCarriesCorpusAndOutPathAndNoBash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "/lighthouse-reflect --corpus .lighthouse/run/reflect-corpus.md --out docs/developer/reflect/2026-11-18-skill-kandidaten.md"
+	want := "/lighthouse-reflect --corpus .lighthouse/run/reflect-corpus.json --out docs/developer/reflect/2026-11-18-skill-kandidaten.md"
 	if plan.Command != want {
 		t.Errorf("Command = %q, want %q", plan.Command, want)
 	}
@@ -194,7 +194,7 @@ func TestAllowedIsOneDocumentAndTheIndex(t *testing.T) {
 		"docs/developer/reflect/index.md":                           true,
 		"docs/developer/reflect/other.md":                           false,
 		"docs/developer/reflect/sub/2026-11-18-skill-kandidaten.md": false,
-		".lighthouse/run/reflect-corpus.md":                         false,
+		".lighthouse/run/reflect-corpus.json":                       false,
 		"README.md":                                                 false,
 	} {
 		if got := j.Allowed(p); got != want {
@@ -257,14 +257,14 @@ func TestStageWritesTheCorpusAndCleanupRemovesIt(t *testing.T) {
 	r := newRig(t)
 	j := bind(t, three)
 	env, _, _ := start(t, r, j)
-	b, err := os.ReadFile(filepath.Join(env.Dir, ".lighthouse/run/reflect-corpus.md"))
-	if err != nil || !strings.Contains(string(b), "prompt number 1") || !strings.Contains(string(b), "## Interactief") {
+	b, err := os.ReadFile(filepath.Join(env.Dir, ".lighthouse/run/reflect-corpus.json"))
+	if err != nil || !strings.Contains(string(b), "prompt number 1") || !strings.Contains(string(b), `"interactive"`) {
 		t.Fatalf("corpus = %q, %v", b, err)
 	}
 	if err := j.Cleanup(context.Background(), env, env.Dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(env.Dir, ".lighthouse/run/reflect-corpus.md")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(env.Dir, ".lighthouse/run/reflect-corpus.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("corpus after Cleanup: %v, want gone", err)
 	}
 	if out := gitIn(t, env.Dir, "status", "--porcelain", "-uall"); out != "" {
@@ -317,7 +317,7 @@ func TestARoundReachesTheBranchWithItsIndexAndWithoutTheCorpus(t *testing.T) {
 			t.Errorf("%s is not in the pushed commit: %v", p, files)
 		}
 	}
-	if slices.Contains(files, ".lighthouse/run/reflect-corpus.md") {
+	if slices.Contains(files, ".lighthouse/run/reflect-corpus.json") {
 		t.Error("the corpus reached the branch")
 	}
 	if idx := gitIn(t, r.origin, "show", res.Commit+":docs/developer/reflect/index.md"); !strings.Contains(idx, "2026-11-18-skill-kandidaten.md") {

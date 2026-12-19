@@ -73,17 +73,12 @@ func TestCorpusHasTwoSectionsAndStaysInBudget(t *testing.T) {
 	inter := sessions("i", 40, strings.Repeat("p", 200))
 	ctrl := sessions("c", 40, strings.Repeat("q", 200))
 	for _, max := range []int{3000, 6000, 20000} {
-		b := buildCorpus(inter, ctrl, max)
-		if len(b) > max {
-			t.Errorf("max %d: corpus is %d bytes", max, len(b))
-		}
-		s := string(b)
-		ii, ci := strings.Index(s, "## Interactief"), strings.Index(s, "## Controller")
-		if ii < 0 || ci < ii {
-			t.Fatalf("max %d: sections missing or out of order:\n%s", max, s[:min(len(s), 200)])
+		i, c := renderPrompts(inter, ctrl, max)
+		if len(i)+len(c) > max {
+			t.Errorf("max %d: prompts are %d bytes", max, len(i)+len(c))
 		}
 		// Each side gets about half: neither crowds the other out.
-		if !strings.Contains(s[ii:ci], "i 39 ") || !strings.Contains(s[ci:], "c 39 ") {
+		if !strings.Contains(i, "i 39 ") || !strings.Contains(c, "c 39 ") {
 			t.Errorf("max %d: the newest session of one kind is missing", max)
 		}
 	}
@@ -92,13 +87,13 @@ func TestCorpusHasTwoSectionsAndStaysInBudget(t *testing.T) {
 func TestCorpusGivesUnusedBudgetToTheOtherKind(t *testing.T) {
 	inter := sessions("i", 2, "short")
 	ctrl := sessions("c", 60, strings.Repeat("q", 200))
-	s := string(buildCorpus(inter, ctrl, 9000))
-	if strings.Count(s, "- c ") <= 15 { // half of 9000 would hold about 15 of them
-		t.Errorf("controller got %d prompts, want more than its half: interactive used little", strings.Count(s, "- c "))
+	_, c := renderPrompts(inter, ctrl, 9000)
+	if strings.Count(c, "- c ") <= 15 { // half of 9000 would hold about 15 of them
+		t.Errorf("controller got %d prompts, want more than its half: interactive used little", strings.Count(c, "- c "))
 	}
-	s = string(buildCorpus(nil, ctrl, 9000))
-	if !strings.Contains(s, "## Interactief") || !strings.Contains(s, "## Controller") {
-		t.Error("an empty section must still be there")
+	b, err := buildCorpus(corpusInput{Ctrl: ctrl}, 9000)
+	if err != nil || !strings.Contains(string(b), `"interactive": ""`) || !strings.Contains(string(b), `"controller"`) {
+		t.Errorf("an empty kind must still be there: %s, %v", b, err)
 	}
 }
 
@@ -108,15 +103,14 @@ func TestCorpusMergesIdenticalControllerPromptsWithACount(t *testing.T) {
 		ctrl = append(ctrl, corpusSession{Date: "2026-11-01", ID: fmt.Sprintf("c%d", i), Prompts: []string{"/lighthouse-start-issue 1", fmt.Sprintf("unique %d", i)}})
 	}
 	inter := []corpusSession{{Date: "2026-11-01", ID: "i1", Prompts: []string{"/lighthouse-start-issue 1", "/lighthouse-start-issue 1"}}}
-	s := string(buildCorpus(inter, ctrl, 100000))
-	c := s[strings.Index(s, "## Controller"):]
+	i, c := renderPrompts(inter, ctrl, 100000)
 	if strings.Count(c, "/lighthouse-start-issue 1") != 1 || !strings.Contains(c, "/lighthouse-start-issue 1 ×5") {
 		t.Errorf("controller section:\n%s\nwant the repeated prompt once with ×5", c)
 	}
 	if !strings.Contains(c, "unique 4") {
 		t.Error("a unique prompt must stay under its session")
 	}
-	if i := s[:strings.Index(s, "## Controller")]; strings.Count(i, "/lighthouse-start-issue 1") != 2 || strings.Contains(i, "×") {
+	if strings.Count(i, "/lighthouse-start-issue 1") != 2 || strings.Contains(i, "×") {
 		t.Errorf("interactive section is not merged:\n%s", i)
 	}
 }

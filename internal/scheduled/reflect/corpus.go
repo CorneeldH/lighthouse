@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // skipPatterns are lines that are no user prompt: system text, tool results, command expansions.
@@ -107,24 +108,63 @@ func (s corpusSession) render() string {
 func oneLine(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r", " "), "\n", " ") }
 
 const (
-	corpusTitle      = "# Sessiecorpus\n\n"
-	headInteractive  = "## Interactief\n\n"
-	headController   = "## Controller\n\n"
 	repeatedTitle    = "### Herhaalde prompts\n"
 	repeatedMinCount = 2
+	dateLayout       = time.DateOnly
 )
 
-// buildCorpus renders the corpus: two sections, Interactief and Controller, each session under its
-// kind. In Controller a prompt that occurs more than once (the fixed commands the controller
-// repeats) is listed once with its count, so the repetition does not take the budget of the rest.
-// The budget maxBytes is split half and half; what one section does not use goes to the other.
-// Inside a section the newest sessions fill first (inter and ctrl are newest first); a session
-// that no longer fits is skipped, a smaller and older one may still fit. The section is written
-// oldest first. The result never exceeds maxBytes, unless the two headings alone do.
-func buildCorpus(inter, ctrl []corpusSession, maxBytes int) []byte {
+// corpusInput is what buildCorpus renders: the sessions newest first, the findings in budget
+// order and the counters the skill needs to judge them.
+type corpusInput struct {
+	Inter, Ctrl      []corpusSession
+	Findings         []Finding
+	Dropped, Skipped int
+	MinTrajectories  int
+	From, To         time.Time
+	OpenIssue        int
+	LastClosedIssue  int
+}
+
+// corpusFile is the JSON of the corpus file; prompts holds the Markdown of each session kind.
+type corpusFile struct {
+	Prompts         map[string]string `json:"prompts"`
+	Findings        []Finding         `json:"findings"`
+	Dropped         int               `json:"findings_dropped"`
+	Skipped         int               `json:"findings_skipped"`
+	MinTrajectories int               `json:"min_trajectories"`
+	Window          map[string]string `json:"window"`
+	OpenIssue       int               `json:"open_issue"`
+	LastClosedIssue int               `json:"last_closed_issue"`
+}
+
+// buildCorpus renders the corpus JSON: the prompts of two kinds, interactive and controller, each
+// session under its kind, and the findings. In controller a prompt that occurs more than once (the
+// fixed commands the controller repeats) is listed once with its count, so the repetition does
+// not take the budget of the rest. The budget maxBytes of the prompts is split half and half;
+// what one kind does not use goes to the other. Inside a kind the newest sessions fill first; a
+// session that no longer fits is skipped, a smaller and older one may still fit. A kind is
+// written oldest first.
+func buildCorpus(in corpusInput, maxBytes int) ([]byte, error) {
+	interactive, controller := renderPrompts(in.Inter, in.Ctrl, maxBytes)
+	findings := in.Findings
+	if findings == nil {
+		findings = []Finding{}
+	}
+	return json.MarshalIndent(corpusFile{
+		Prompts:         map[string]string{"interactive": interactive, "controller": controller},
+		Findings:        findings,
+		Dropped:         in.Dropped,
+		Skipped:         in.Skipped,
+		MinTrajectories: in.MinTrajectories,
+		Window:          map[string]string{"from": in.From.Format(dateLayout), "to": in.To.Format(dateLayout)},
+		OpenIssue:       in.OpenIssue,
+		LastClosedIssue: in.LastClosedIssue,
+	}, "", "  ")
+}
+
+func renderPrompts(inter, ctrl []corpusSession, maxBytes int) (interactive, controller string) {
 	repeated, ctrl := mergeRepeated(ctrl)
-	base := len(corpusTitle) + len(headInteractive) + len(headController)
-	budget := max(maxBytes-base, 0)
+	budget := max(maxBytes, 0)
 	iAll, cAll := size(inter), size(ctrl)+len(repeated)
 	half := budget / 2
 	bI, bC := half, budget-half
@@ -134,18 +174,13 @@ func buildCorpus(inter, ctrl []corpusSession, maxBytes int) []byte {
 	case cAll <= half:
 		bC, bI = cAll, budget-cAll
 	}
-	var b strings.Builder
-	b.WriteString(corpusTitle)
-	b.WriteString(headInteractive)
-	b.WriteString(fill(inter, bI))
-	b.WriteString(headController)
 	rest := bC
 	if repeated != "" && len(repeated) <= rest {
 		rest -= len(repeated)
-		b.WriteString(repeated)
+	} else {
+		repeated = ""
 	}
-	b.WriteString(fill(ctrl, rest))
-	return []byte(b.String())
+	return fill(inter, bI), repeated + fill(ctrl, rest)
 }
 
 func size(ss []corpusSession) int {
