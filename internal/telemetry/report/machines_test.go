@@ -12,22 +12,29 @@ import (
 )
 
 const (
-	machineLaptop = "laptop"
-	machineDesk   = "desk"
-	repoOR        = "o/r"
-	tabSessions   = "sessions"
-	tabReviewRuns = "review_runs"
-	tabFindings   = "findings"
-	srcTranscript = "transcript"
-	compPlan      = "plan_review"
-	colRecorded   = "recorded_at"
-	colComponent  = "component"
-	colRecordPath = "record_path"
-	colRecordSum  = "record_sum"
-	refTraj       = "trajectory"
-	refSession    = "session"
-	sessionS1     = "s1"
-	ledgerFinding = "ledger"
+	linkBranch     = "branch"
+	colRepo        = "repo"
+	harnessClaude  = "claude"
+	viewTimeline   = "timeline"
+	viewList       = "list"
+	viewCoverage   = "coverage"
+	viewComponents = "components"
+	machineLaptop  = "laptop"
+	machineDesk    = "desk"
+	repoOR         = "o/r"
+	tabSessions    = "sessions"
+	tabReviewRuns  = "review_runs"
+	tabFindings    = "findings"
+	srcTranscript  = "transcript"
+	compPlan       = "plan_review"
+	colRecorded    = "recorded_at"
+	colComponent   = "component"
+	colRecordPath  = "record_path"
+	colRecordSum   = "record_sum"
+	refTraj        = "trajectory"
+	refSession     = "session"
+	sessionS1      = "s1"
+	ledgerFinding  = "ledger"
 )
 
 func trajRef(issue int) hubsync.Ref {
@@ -43,9 +50,9 @@ func sessionRef(id string) hubsync.Ref {
 func foreignItems(issue int, reviewPath string) []hubsync.Item {
 	stamp := stampOf(t0)
 	return []hubsync.Item{
-		{Seq: 1, Table: "trajectories", Fields: map[string]any{"repo": repoOR, "issue": issue, "plan_tasks": 2, "plan_path": nil, "route": nil, "area": nil}},
+		{Seq: 1, Table: "trajectories", Fields: map[string]any{colRepo: repoOR, "issue": issue, "plan_tasks": 2, "plan_path": nil, "route": nil, "area": nil}},
 		{Seq: 2, Table: tabSessions, Source: srcTranscript, SourceID: sessionS1,
-			Fields: map[string]any{colRecorded: stamp, "repo": repoOR, "harness": "claude", "session_key": "k", "branch": "b", "link_basis": "branch",
+			Fields: map[string]any{colRecorded: stamp, colRepo: repoOR, "harness": harnessClaude, "session_key": "k", linkBranch: "b", "link_basis": linkBranch,
 				"started_at": stamp, "ended_at": stampOf(at(10))},
 			Refs: map[string]hubsync.Ref{refTraj: trajRef(issue)}},
 		{Seq: 3, Table: "usage", Source: "fx", SourceID: "u1",
@@ -85,11 +92,11 @@ func TestViewsCarryMachinesBlock(t *testing.T) {
 	ctx := context.Background()
 	tid := f.addTrajectory(repoOR, 1)
 	views := map[string]func() ([]MachineSeen, error){
-		"components": func() ([]MachineSeen, error) { r, err := ComponentsView(ctx, src, Filter{}); return r.Machines, err },
-		"timeline":   func() ([]MachineSeen, error) { r, err := TimelineView(ctx, src, ""); return r.Machines, err },
-		"coverage":   func() ([]MachineSeen, error) { r, err := CoverageView(ctx, src, ""); return r.Machines, err },
-		"list":       func() ([]MachineSeen, error) { r, err := TrajectoriesView(ctx, src, Filter{}); return r.Machines, err },
-		"detail":     func() ([]MachineSeen, error) { r, err := TrajectoryView(ctx, src, tid); return r.Machines, err },
+		viewComponents: func() ([]MachineSeen, error) { r, err := ComponentsView(ctx, src, Filter{}); return r.Machines, err },
+		viewTimeline:   func() ([]MachineSeen, error) { r, err := TimelineView(ctx, src, ""); return r.Machines, err },
+		viewCoverage:   func() ([]MachineSeen, error) { r, err := CoverageView(ctx, src, ""); return r.Machines, err },
+		viewList:       func() ([]MachineSeen, error) { r, err := TrajectoriesView(ctx, src, Filter{}); return r.Machines, err },
+		"detail":       func() ([]MachineSeen, error) { r, err := TrajectoryView(ctx, src, tid); return r.Machines, err },
 	}
 	for name, view := range views {
 		got, err := view()
@@ -112,7 +119,7 @@ func TestMachinesEmptyWithoutHubRows(t *testing.T) {
 	cov, _ := CoverageView(ctx, src, "")
 	list, _ := TrajectoriesView(ctx, src, Filter{})
 	det, _ := TrajectoryView(ctx, src, tid)
-	for name, v := range map[string]any{"components": comp, "timeline": tl, "coverage": cov, "list": list, "detail": det} {
+	for name, v := range map[string]any{viewComponents: comp, viewTimeline: tl, viewCoverage: cov, viewList: list, "detail": det} {
 		b, _ := json.Marshal(v)
 		if !strings.Contains(string(b), `"machines":[]`) {
 			t.Errorf("%s: JSON lacks \"machines\":[]: %s", name, b)
@@ -123,21 +130,21 @@ func TestMachinesEmptyWithoutHubRows(t *testing.T) {
 func TestReadersCountOtherMachineRows(t *testing.T) {
 	db, f := newFixture(t)
 	own := f.addTrajectory(repoOR, 1, withPlan(2))
-	s := f.addSession(own, "claude", "standard", at(0), at(10))
+	s := f.addSession(own, harnessClaude, "standard", at(0), at(10))
 	f.addUsage(ofSession(s), "opus", 1, fp(2), "estimate")
 	f.addReview(own, compPlan, at(5), 1)
 	items := foreignItems(7, "rec/record.json")
 	open := hubsync.Item{Seq: 6, Table: tabSessions, Source: srcTranscript, SourceID: "s-open",
-		Fields: map[string]any{colRecorded: stampOf(t0), "repo": repoOR, "harness": "claude", "session_key": "k2", "branch": "b",
-			"link_basis": "branch", "started_at": stampOf(t0), "ended_at": nil},
+		Fields: map[string]any{colRecorded: stampOf(t0), colRepo: repoOR, "harness": harnessClaude, "session_key": "k2", linkBranch: "b",
+			"link_basis": linkBranch, "started_at": stampOf(t0), "ended_at": nil},
 		Refs: map[string]hubsync.Ref{refTraj: trajRef(7)}}
 	ingestFrom(t, db, machineLaptop, append(items, open))
 	src := NewReader(db, func() time.Time { return at(100000) })
 
-	t.Run("list", func(t *testing.T) { checkListCountsLaptop(t, src) })
-	t.Run("timeline", func(t *testing.T) { checkTimelineCost(t, src) })
-	t.Run("components", func(t *testing.T) { checkPlanReviews(t, src) })
-	t.Run("coverage", func(t *testing.T) {
+	t.Run(viewList, func(t *testing.T) { checkListCountsLaptop(t, src) })
+	t.Run(viewTimeline, func(t *testing.T) { checkTimelineCost(t, src) })
+	t.Run(viewComponents, func(t *testing.T) { checkPlanReviews(t, src) })
+	t.Run(viewCoverage, func(t *testing.T) {
 		cov, err := CoverageView(context.Background(), src, "")
 		if err != nil {
 			t.Fatal(err)
