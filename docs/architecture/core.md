@@ -247,8 +247,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `fetch`, the dispatcher and the pusher alike,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A work file is never read from the worktree by the pusher; its intent review gets the issue
-  chain and the branch commit only,
-  `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
+  chain and the branch commit only, `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
 - A record keeps a copy of the work file it reviewed, `internal/review/record_test.go:TestWriteCopiesWorkFileIntoRecordDir`.
 - `plan-review-record start` puts the attempt directory under `.lighthouse/work/<kind>-review/` in the repository, never under `TMPDIR`: a round file outside the project asks a controller run for a permission that no rule on one path ever answers again (#997). Its own `.gitignore` keeps the work tree clean for `review-pair`, `internal/cli/planreviewrecord_test.go:TestStartAttemptDirLeavesTheTreeClean`.
 - `review-plan` and `review-spec` name their prompts and schemas with the path from the repo root of the harness copy (`.claude/skills/lighthouse-<name>/...`, `.agents/skills/lighthouse-<name>/...`), never bare: a session that guesses the path asks for one that does not exist (#906, #942), `internal/packs/core_test.go:TestReviewSkillsNameOwnFilesFromRepoRoot`.
