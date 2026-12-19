@@ -13,7 +13,7 @@ func newHeadingsCommand() *cobra.Command {
 		Annotations: agentNotes(annJSON, "it prints one heading line for a skill to write as is", annExample, todoExample),
 		Use:         "headings <key>",
 		Short:       "Print one heading of headings.toml in the project language",
-		Long:        "Exit: 0 the heading printed | 2 wrong usage, an unknown key, or a headings file that cannot be read.",
+		Long:        "Exit: 0 the heading printed | 2 wrong usage, an unknown key, or a headings file that cannot be read | 1 wrong usage (cobra).",
 		Args:        cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if code := config.RunHeadings(args, cmd.OutOrStdout(), cmd.ErrOrStderr()); code != 0 {
