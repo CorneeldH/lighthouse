@@ -992,16 +992,39 @@ func (m *runProbe) postFailed(ctx context.Context, r runs.OpenRun) (*dispatch.Po
 // reads the state directory. Every kenn-forge adapter is a PermissionReader, also on self, where
 // it is not measurable: hence the node first. A serve that does not answer is an error: the run
 // is not measurable this tick.
+//
+// A note of a missing path on self also gets Candidates (#942): the files in the run's worktree
+// that share a tail of the path, searched in the path the workplace looks up. The session gets
+// those paths as they are, so this assumes the session sees the worktree at the same path as the
+// host, as Relocate does (#237); the note's Worktree only says the run had a worktree. A run on a
+// node is not measured: its worktree is on the node, so Candidates stays empty and means "not
+// measured", never "no hit".
 func (m *runProbe) permission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
 	pr, ok := m.w.(workplace.PermissionReader)
 	if r.Node == "" || !ok {
-		return dispatch.ReadPermission(m.stateDir, r.SessionID)
+		return m.selfPermission(ctx, r)
 	}
 	data, err := pr.Permission(ctx, r.SessionID)
 	if err != nil || data == nil {
 		return nil, err
 	}
 	return dispatch.ParsePermission(data)
+}
+
+// selfPermission reads the note from the state directory and, for a missing path on self, adds
+// the Candidates of the worktree. A note of an earlier run on the same session (OfRun) is not
+// searched: Decide does not count it, and the walk would run every tick the note stays.
+func (m *runProbe) selfPermission(ctx context.Context, r runs.OpenRun) (*dispatch.Permission, error) {
+	p, err := dispatch.ReadPermission(m.stateDir, r.SessionID)
+	if err != nil || p == nil || r.Node != "" || !p.Searchable(r.StartedAt) {
+		return p, err
+	}
+	// A workspace the workplace no longer knows (or cannot look up) is not measured: the note
+	// still counts, without Candidates.
+	if ws, err := m.w.Lookup(ctx, r.WorkspaceID); err == nil {
+		p.Candidates = dispatch.FindInWorktree(p.Path, ws.Path)
+	}
+	return p, nil
 }
 
 // transcript is the transcript of the run's session, or nil when it is not measurable: a

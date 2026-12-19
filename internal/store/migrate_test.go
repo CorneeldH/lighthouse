@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 25 {
-		t.Errorf("user_version = %d, want 25", v2)
+	if v2 != 26 {
+		t.Errorf("user_version = %d, want 26", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -116,7 +116,7 @@ func assertTwiceColumns(t *testing.T, db *sql.DB) {
 	t.Helper()
 	// column -> primary key position (0 = not part of the key)
 	wantCols := map[string]map[string]int{
-		"runs":            {"repo": 0, "issue": 0, "trigger_key": 0, "attempt": 0, "ended_at": 0, "outcome": 0},
+		"runs":            {"repo": 0, "issue": 0, "trigger_key": 0, "attempt": 0, "ended_at": 0, "outcome": 0, "permission_prompt": 0},
 		"action_failures": {"action_key": 1},
 		"tick_state":      {"repo": 1, "kind": 2, "key": 3},
 		"schedule_slots":  {"repo": 1, "schedule": 2, "slot": 3, "outcome": 0, "reason": 0, "at": 0},
@@ -1514,5 +1514,33 @@ func seed0025(t *testing.T, db *sql.DB, variant string) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("insert at v24: %v", err)
 		}
+	}
+}
+
+// 0026 adds the nullable permission_prompt to runs: a run from before it keeps its row with
+// NULL there, and a prompt written after it reads back.
+func TestMigration0026PermissionPrompt(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationNamesBefore(t, "0026")
+	if err := migrate(ctx, db, embeddedUpTo(t, before...)); err != nil {
+		t.Fatalf("migrate to 25: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at)
+		VALUES (5, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 't0')`); err != nil {
+		t.Fatalf("insert at v25: %v", err)
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(before, "0026_runs_permission.sql")...)); err != nil {
+		t.Fatalf("migrate to 26: %v", err)
+	}
+	var got sql.NullString
+	if err := db.QueryRow(`SELECT permission_prompt FROM runs WHERE id = 5`).Scan(&got); err != nil || got.Valid {
+		t.Errorf("permission_prompt of an old run = %v (err %v), want NULL", got, err)
+	}
+	if _, err := db.Exec(`UPDATE runs SET permission_prompt = 'zoek zelf' WHERE id = 5`); err != nil {
+		t.Fatalf("write permission_prompt: %v", err)
+	}
+	if err := db.QueryRow(`SELECT permission_prompt FROM runs WHERE id = 5`).Scan(&got); err != nil || got.String != "zoek zelf" {
+		t.Errorf("permission_prompt = %v (err %v), want zoek zelf", got, err)
 	}
 }

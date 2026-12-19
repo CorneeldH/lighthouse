@@ -38,7 +38,7 @@
               "id": 5,
               "issue": 7,
               "session_id": "11111111-2222-4333-8444-555555555555",
-              "trigger_key": "start:7",
+              "trigger_key": "permission:5",
               "profile": "",
               "branch": "issue-7-bouw-de-keten",
               "workspace_id": "ws-1",
@@ -67,9 +67,9 @@
             "ID": 5,
             "Issue": 7,
             "SessionID": "11111111-2222-4333-8444-555555555555",
-            "Mode": "start",
-            "Trigger": "handoff",
-            "TriggerKey": "start:7",
+            "Mode": "resume",
+            "Trigger": "answer",
+            "TriggerKey": "permission:5",
             "Attempt": 1,
             "Command": "/lighthouse-start-issue 7",
             "Prompt": "/lighthouse-start-issue 7 (issue #7, controller-run)",
@@ -97,7 +97,7 @@
             "permission": {
               "at": "2026-10-31T10:30:00Z",
               "tool": "Read",
-              "path": "/nergens/x.go",
+              "path": "/home/u/wt/work-issue-660-pins-lane-opent-era-draft-pr-6f8d4745/internal/pins/lane/apply.go",
               "thread": "",
               "missing": true,
               "worktree": "/home/u/wt/work-issue-660-pins-lane-opent-een-draft-pr-6f8d4745"
@@ -117,10 +117,11 @@
       "run_id": 5,
       "session_id": "11111111-2222-4333-8444-555555555555",
       "reason": "reason_permission",
-      "reason_arg": "`Read` `/nergens/x.go`",
+      "reason_arg": "`Read` `/home/u/wt/work-issue-660-pins-lane-opent-era-draft-pr-6f8d4745/internal/pins/lane/apply.go`",
       "language": "nl",
       "stop": true,
-      "hands": "hands_permission_missing"
+      "hands": "hands_permission_missing",
+      "worktree": "/home/u/wt/work-issue-660-pins-lane-opent-een-draft-pr-6f8d4745"
     }
   ]
 }

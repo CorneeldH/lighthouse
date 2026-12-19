@@ -440,6 +440,18 @@ func TestTimelineUnansweredQuestion(t *testing.T) {
 		}
 		check(t, Timeline(in, mins(200)), dur(30), false)
 	})
+	t.Run("permission stop runs on", func(t *testing.T) {
+		// A permission stop that ends after the question is no handover: the wait runs to the
+		// next run's start at 80, not to the stop's end at 60. The stop's own active time takes
+		// 30..60, so human is 60..80; ended at the stop, human would be zero.
+		in := TimelineInput{
+			Runs: []TimelineRun{questionRun,
+				{ID: 2, Trigger: "start", TriggerKey: "start:8", Outcome: "returned", Reason: "permission", StartedAt: mins(10), EndedAt: endAt(60), PermissionStop: true},
+				{ID: 3, Trigger: "retry", TriggerKey: "retry:7", Outcome: "merged", StartedAt: mins(80), EndedAt: endAt(90)}},
+			Events: []TimelineEvent{question},
+		}
+		check(t, Timeline(in, mins(200)), dur(20), false)
+	})
 	t.Run("closed issue", func(t *testing.T) {
 		in := TimelineInput{Runs: []TimelineRun{questionRun}, Events: []TimelineEvent{question}, ClosedAt: mins(70)}
 		got := Timeline(in, mins(200))
@@ -513,6 +525,12 @@ func TestTimelineTakeovers(t *testing.T) {
 		{"returned without session", TimelineInput{
 			Runs: []TimelineRun{{ID: 1, Trigger: "handoff", TriggerKey: "push:7", Command: "push-workflows", Outcome: "returned", Reason: "pusher_silent", StartedAt: mins(0), EndedAt: endAt(30)}},
 		}, []want{{30, "pusher_silent"}}},
+		{"permission stop is no handover", TimelineInput{
+			Runs: []TimelineRun{
+				{ID: 1, Trigger: "start", TriggerKey: "start:7", Outcome: "returned", Reason: "permission", StartedAt: mins(0), EndedAt: endAt(30), PermissionStop: true},
+				{ID: 2, Trigger: "answer", TriggerKey: "permission:1", Outcome: "merged", StartedAt: mins(40), EndedAt: endAt(60)},
+			},
+		}, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

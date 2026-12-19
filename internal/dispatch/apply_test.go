@@ -4370,3 +4370,57 @@ func TestApplierStartWithoutTrustedChainFails(t *testing.T) {
 		t.Errorf("rows = %+v, want one closed start_failed with a handoff path reason naming %s", rows, workPlan)
 	}
 }
+
+// The first permission prompt for a missing path (#942): the close stops the session, closes the
+// run as returned without a comment or label and keeps the resume prompt on the row; the resume of
+// the next tick is claimed as an answer (runs knows no trigger permission) under permission:<id>,
+// once, and launches the session with that prompt.
+func TestApplyPermissionStopThenResume(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	const prompt = "Zoek het pad zelf.\n\n- `/home/u/x`"
+	stop := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: id, Outcome: runs.Returned, Reason: "reason_permission",
+		ReasonArg: "`Read` `/home/u/x`", Stop: true, Language: "nl", PermissionPrompt: prompt}
+	if _, err := Apply(context.Background(), h.env, []Action{stop}); err != nil {
+		t.Fatalf("Apply stop: %v", err)
+	}
+	if want := []string{"ws-1 " + oldSession}; !reflect.DeepEqual(h.wp.stopped, want) {
+		t.Errorf("stopped = %q, want %q", h.wp.stopped, want)
+	}
+	if bodies := h.poster(applyRepo).bodies; len(bodies) != 0 {
+		t.Errorf("posted %q, want nothing", bodies)
+	}
+	wantNoLabel(t, h.poster(applyRepo))
+	if r := h.history(t)[0]; r.Open || r.Outcome != runs.Returned || r.PermissionPrompt != prompt {
+		t.Errorf("row = %+v, want closed as returned with the prompt", r)
+	}
+	resume := permissionResumeAction(id, prompt)
+	for range 2 {
+		if _, err := Apply(context.Background(), h.env, []Action{resume}); err != nil {
+			t.Fatalf("Apply resume: %v", err)
+		}
+	}
+	wantPermissionResumed(t, h, id, prompt)
+}
+
+func permissionResumeAction(id int64, prompt string) Action {
+	return Action{Kind: KindResume, Repo: applyRepo, Issue: 7, Mode: modeResume, Trigger: triggerPermission,
+		TriggerKey: "permission:" + strconv.FormatInt(id, 10), Attempt: 1, SessionID: oldSession,
+		Command: "/lighthouse-start-issue 7", Prompt: prompt, Branch: "issue-7-x", Language: "nl"}
+}
+
+// wantPermissionResumed checks one resume row of run id's key, claimed as an answer, and one launch
+// of the session with prompt.
+func wantPermissionResumed(t *testing.T, h *harness, id int64, prompt string) {
+	t.Helper()
+	rows := h.history(t)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v, want the stopped run and one resume", rows)
+	}
+	if r := rows[1]; r.Trigger != triggerAnswer || r.TriggerKey != "permission:"+strconv.FormatInt(id, 10) || r.SessionID != oldSession {
+		t.Errorf("resume row = %+v, want trigger answer, key permission:%d, the old session", r, id)
+	}
+	if len(h.wp.spawned) != 1 || h.wp.spawned[0].Prompt != prompt || h.wp.spawned[0].Mode != modeResume {
+		t.Errorf("spawned %+v, want one resume with the prompt", h.wp.spawned)
+	}
+}

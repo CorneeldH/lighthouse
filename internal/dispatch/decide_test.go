@@ -86,6 +86,7 @@ var idleFixtures = map[string]string{
 	"closecheck-started-after-merge": "the merged PR came before any Started, so no close-check",
 	"closecheck-closes-merged":       "the merged PR closes the issue, but the issue is still open",
 	"handoff-end-pr-merged-after":    "the PR merged after the end handoff and its close check ran done, the issue still open",
+	"permission-resume-spent":        "the permission resume of run 5 ran and ended Done without a next turn",
 }
 
 func TestDecideFixturesIdleOnlyWhereListed(t *testing.T) {

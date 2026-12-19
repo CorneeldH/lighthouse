@@ -103,7 +103,7 @@ Do not touch `config.toml` for that; the flag overrules the profile per call.
 
 ### Structured output
 
-`findings.schema.json` (next to this file) enforces the final answer through
+`.agents/skills/lighthouse-review-spec/findings.schema.json` (next to this file) enforces the final answer through
 `codex exec --output-schema`. The schema starts with a free `review_markdown` field and only
 then the validated fields — that order is functional, not cosmetic: structured generation
 follows the schema order, so the reviewer first writes its report freely and structures it afterwards.
@@ -449,7 +449,7 @@ A clean context still helps; other blind spots you do not get for free.
   through `--kind plan` (or `--prompt`/`--schema`) and the spec(s) through `--context` (see
   `lighthouse review-run --help`).
 - Verification: `lighthouse review-run --kind spec --verify` is the same runner, with
-  `verifier-prompt.md` and `verification.schema.json` instead of the round-1 prompt and schema.
+  `.agents/skills/lighthouse-review-spec/verifier-prompt.md` and `.agents/skills/lighthouse-review-spec/verification.schema.json` instead of the round-1 prompt and schema.
   From round 2 on it runs instead of the round-1 call (step 2).
-- Tune the prompt in `reviewer-prompt.md` — this SKILL.md never reads the content, only the
+- Tune the prompt in `.agents/skills/lighthouse-review-spec/reviewer-prompt.md` — this SKILL.md never reads the content, only the
   placeholders.

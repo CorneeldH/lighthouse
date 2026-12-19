@@ -65,8 +65,8 @@ func parseEnd(what string, s sql.NullString) (*time.Time, error) {
 }
 
 func loadRuns(ctx context.Context, db *sql.DB, tid int64) ([]TimelineRun, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id, trigger, trigger_key, command, outcome, reason, started_at, ended_at
-		FROM runs WHERE trajectory_id = ? ORDER BY started_at, id`, tid)
+	rows, err := db.QueryContext(ctx, `SELECT id, trigger, trigger_key, command, outcome, reason, started_at, ended_at,
+		COALESCE(permission_prompt, '') != '' FROM runs WHERE trajectory_id = ? ORDER BY started_at, id`, tid)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: read runs: %w", err)
 	}
@@ -76,7 +76,7 @@ func loadRuns(ctx context.Context, db *sql.DB, tid int64) ([]TimelineRun, error)
 		var r TimelineRun
 		var outcome, ended sql.NullString
 		var started string
-		if err := rows.Scan(&r.ID, &r.Trigger, &r.TriggerKey, &r.Command, &outcome, &r.Reason, &started, &ended); err != nil {
+		if err := rows.Scan(&r.ID, &r.Trigger, &r.TriggerKey, &r.Command, &outcome, &r.Reason, &started, &ended, &r.PermissionStop); err != nil {
 			return nil, fmt.Errorf("telemetry: scan run: %w", err)
 		}
 		r.Outcome = outcome.String

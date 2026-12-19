@@ -43,6 +43,15 @@ type TimelineRun struct {
 	Trigger, TriggerKey, Command, Outcome, Reason string
 	StartedAt                                     time.Time
 	EndedAt                                       *time.Time
+	// PermissionStop marks a run closed returned on its first permission prompt for a missing path
+	// (runs.permission_prompt set, #942): the next tick resumes it, so no human took over.
+	PermissionStop bool
+}
+
+// handedBack reports a run that ended returned to a human: a permission stop does not, the
+// dispatcher resumes it itself.
+func handedBack(r TimelineRun) bool {
+	return r.Outcome == "returned" && r.EndedAt != nil && !r.PermissionStop
 }
 
 // TimelineSession holds when one interactive session of the trajectory
@@ -432,7 +441,7 @@ func nextCandidate(cands []answerCandidate, from time.Time, limit *time.Time) *a
 
 // unansweredEnd ends the wait on question q without answer at the first of,
 // at or after q: the start of another run or session, the end of a returned
-// run, the close of the issue. Without any it runs to now.
+// run (not a permission stop), the close of the issue. Without any it runs to now.
 func unansweredEnd(in TimelineInput, q Moment, now time.Time) (time.Time, bool) {
 	var end time.Time
 	found := false
@@ -448,7 +457,7 @@ func unansweredEnd(in TimelineInput, q Moment, now time.Time) (time.Time, bool) 
 		if r.ID != q.RunID {
 			consider(r.StartedAt)
 		}
-		if r.Outcome == "returned" && r.EndedAt != nil {
+		if handedBack(r) {
 			consider(*r.EndedAt)
 		}
 	}
@@ -489,7 +498,7 @@ func usageSpans(in TimelineInput) []span {
 }
 
 // takeovers lists every handover from the dispatcher to a human in time
-// order: a run that ends returned, and a session that starts while a
+// order: a run that ends returned (not a permission stop), and a session that starts while a
 // dispatcher run ran since the last takeover.
 func takeovers(in TimelineInput) []Moment {
 	type step struct {
@@ -502,7 +511,7 @@ func takeovers(in TimelineInput) []Moment {
 	for i := range in.Runs {
 		r := &in.Runs[i]
 		steps = append(steps, step{at: r.StartedAt, order: 1, run: r})
-		if r.Outcome == "returned" && r.EndedAt != nil {
+		if handedBack(*r) {
 			steps = append(steps, step{at: *r.EndedAt, order: 0, run: r})
 		}
 	}

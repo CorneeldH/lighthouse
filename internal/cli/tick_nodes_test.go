@@ -1433,3 +1433,93 @@ func TestNodeTranscriptURLsFromInfo(t *testing.T) {
 		t.Errorf("GET info on %s = %d, want 1", a, n)
 	}
 }
+
+// lookupWorkplace answers Lookup with a real directory, as a host path of the worktree.
+type lookupWorkplace struct {
+	measureWorkplace
+	path string
+}
+
+func (w *lookupWorkplace) Lookup(_ context.Context, id string) (workplace.Workspace, error) {
+	return workplace.Workspace{ID: id, Path: w.path}, nil
+}
+
+// A missing path in the permission note is measured on self in the worktree the workplace
+// looks up: Candidates holds the files there that share a tail of the path. A note that is not
+// missing, a run on a node (its worktree is on the node: not measured) and a path with no hit
+// leave Candidates empty.
+func TestRunProbePermissionMeasuresCandidates(t *testing.T) {
+	wt := t.TempDir()
+	hit := filepath.Join(wt, ".claude/skills/p/prompt.md")
+	writeTestFile(t, hit, "x")
+	note := func(missing bool, path, worktree string) []byte {
+		b, err := json.Marshal(dispatch.Permission{At: time.Date(2026, 10, 31, 11, 0, 0, 0, time.UTC), Tool: "Read",
+			Path: path, Missing: missing, Worktree: worktree})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append([]byte(`{"version":1,`), b[1:]...)
+	}
+	missingPath := "/home/u/.claude/skills/p/prompt.md"
+	run := runs.OpenRun{ID: 1, Issue: 7, SessionID: sidMeasured, WorkspaceID: "ws-1", WorkplaceSession: "k1"}
+	probe := func(t *testing.T, body []byte) *runProbe {
+		dir := t.TempDir()
+		writeTestFile(t, dispatch.PermissionPath(dir, sidMeasured), string(body))
+		return &runProbe{w: &lookupWorkplace{path: wt}, stateDir: dir}
+	}
+	ctx := context.Background()
+
+	t.Run("self, missing", func(t *testing.T) {
+		// the walk takes the looked-up path, not the note's Worktree; that the session sees the
+		// same path is assumed (as Relocate, #237), so the note's Worktree here is only a marker
+		m := probe(t, note(true, missingPath, "/container/view/of/wt"))
+		got, err := m.permission(ctx, run)
+		if err != nil || got == nil || !reflect.DeepEqual(got.Candidates, []string{hit}) {
+			t.Errorf("permission = %+v, %v; want Candidates [%s]", got, err, hit)
+		}
+	})
+	// A resume reuses the session and its note: a note from before the run's start is not
+	// searched, as Decide does not count it.
+	resumedLater := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		body    []byte
+		started time.Time
+	}{
+		"self, no hit":                  {note(true, "/h/none/there.md", wt), time.Time{}},
+		"self, not missing":             {note(false, missingPath, wt), time.Time{}},
+		"self, no worktree in the note": {note(true, missingPath, ""), time.Time{}},
+		"self, note of an earlier run":  {note(true, missingPath, wt), resumedLater},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := run
+			r.StartedAt = c.started
+			got, err := probe(t, c.body).permission(ctx, r)
+			if err != nil || got == nil || got.Candidates != nil {
+				t.Errorf("permission = %+v, %v; want no Candidates", got, err)
+			}
+		})
+	}
+}
+
+// A run on a node is not measured: its worktree is on the node, so Candidates stays empty.
+func TestRunProbePermissionNodeRunNotMeasured(t *testing.T) {
+	wt := t.TempDir()
+	writeTestFile(t, filepath.Join(wt, ".claude/skills/p/prompt.md"), "x")
+	body, err := json.Marshal(map[string]any{"version": 1, "at": "2026-10-31T11:00:00Z", "tool": "Read",
+		"path": "/home/u/.claude/skills/p/prompt.md", "missing": true, "worktree": wt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := newFleetHub(t, randomNode(), randomNode())
+	id := hub.ids[0]
+	node := hub.nodes[id]
+	node.set(func(n *hubNode) { n.permissions[sidMeasured] = body })
+	w := &permWorkplace{measureWorkplace: measureWorkplace{}, reader: &kennforge.Adapter{Node: id,
+		Serve: kennforge.NewNodeClient(node.serveSrv.URL, node.tokenFile(t))}}
+	run := runs.OpenRun{ID: 1, Issue: 7, SessionID: sidMeasured, WorkspaceID: "ws-1", WorkplaceSession: "k1", Node: id}
+	m := runProbe{w: w, stateDir: t.TempDir()}
+	got, err := m.permission(context.Background(), run)
+	if err != nil || got == nil || got.Candidates != nil {
+		t.Errorf("permission = %+v, %v; want the note without Candidates", got, err)
+	}
+}

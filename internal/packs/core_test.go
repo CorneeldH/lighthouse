@@ -2,6 +2,7 @@ package packs
 
 import (
 	"io/fs"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -265,5 +266,28 @@ func (c languagePackCase) checkUnits(t *testing.T, p Pack) {
 	sort.Strings(files)
 	if strings.Join(files, "\n") != strings.Join(c.files, "\n") {
 		t.Fatalf("files:\n%s", strings.Join(files, "\n"))
+	}
+}
+
+// TestReviewSkillsNameOwnFilesFromRepoRoot: a review skill names its own files
+// (prompts, schemas) with the installed path from the repo root, never bare.
+func TestReviewSkillsNameOwnFilesFromRepoRoot(t *testing.T) {
+	names := regexp.MustCompile(`(reviewer-prompt\.md|verifier-prompt\.md|findings\.schema\.json|verification\.schema\.json)`)
+	for _, skill := range []string{"review-plan", "review-spec"} {
+		for variant, root := range map[string]string{"claude": ".claude", "agents": ".agents"} {
+			path := "core/skills/" + skill + "/" + variant + "/SKILL.md"
+			data, err := fs.ReadFile(pack.Files, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(data)
+			prefix := root + "/skills/lighthouse-" + skill + "/"
+			for _, m := range names.FindAllStringIndex(text, -1) {
+				if m[0] < len(prefix) || text[m[0]-len(prefix):m[0]] != prefix {
+					line := strings.Count(text[:m[0]], "\n") + 1
+					t.Errorf("%s:%d names %q without %q", path, line, text[m[0]:m[1]], prefix)
+				}
+			}
+		}
 	}
 }

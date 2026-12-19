@@ -2,6 +2,8 @@ package runs
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"testing"
 	"time"
 )
@@ -55,4 +57,42 @@ func checkHistorySecondRow(t *testing.T, b Row, r2 Run) {
 	if b.ID != r2.ID || !b.Open || b.Attempt != 2 || b.Outcome != "" {
 		t.Errorf("second row: %+v", b)
 	}
+}
+
+// ReleasePermission closes an issue run as returned and keeps the resume prompt of a permission
+// stop in permission_prompt, which History reads back; a plain Release leaves it empty.
+func TestReleasePermissionKeepsPrompt(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	const prompt = "Het pad bestaat niet.\n\n`/w/x.go`"
+	stopped := takeAndClose(t, db, "start:7", func(id int64) error {
+		return ReleasePermission(ctx, db, id, "wacht op permissie", prompt, time.Now())
+	})
+	takeAndClose(t, db, "answer:9", func(id int64) error { return Release(ctx, db, id, Returned, "x", time.Now()) })
+	got, err := History(ctx, db, "owner/a")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("History = %+v (err %v), want two rows", got, err)
+	}
+	if r := got[0]; r.Open || r.Outcome != Returned || r.Reason != "wacht op permissie" || r.PermissionPrompt != prompt {
+		t.Errorf("stopped row = %+v, want returned with the prompt %q", r, prompt)
+	}
+	if got[1].PermissionPrompt != "" {
+		t.Errorf("plain row PermissionPrompt = %q, want empty", got[1].PermissionPrompt)
+	}
+	if err := ReleasePermission(ctx, db, stopped, "again", "other", time.Now()); !errors.Is(err, ErrNotOpen) {
+		t.Errorf("second ReleasePermission = %v, want ErrNotOpen", err)
+	}
+}
+
+// takeAndClose claims a run of issue 7 in owner/a under key and closes it with release.
+func takeAndClose(t *testing.T, db *sql.DB, key string, release func(id int64) error) int64 {
+	t.Helper()
+	r, err := Take(context.Background(), db, claim("owner/a", 7, key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := release(r.ID); err != nil {
+		t.Fatalf("release %s: %v", key, err)
+	}
+	return r.ID
 }
