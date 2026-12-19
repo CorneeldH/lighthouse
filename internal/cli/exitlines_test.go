@@ -66,6 +66,33 @@ var exitPins = map[string]exitPin{
 	"forge pr list":          {[]string{"forge", "pr", "list", "--no-such-flag"}, 2, "wrong usage"},
 	"forge pr view":          {[]string{"forge", "pr", "view", "--no-such-flag"}, 2, "wrong usage"},
 	"forge visibility":       {[]string{"forge", "visibility", "--no-such-flag"}, 2, "wrong usage"},
+
+	// checks and gates. COULD NOT CHECK is 3 in complexity, evidence, gate, imports and lint, 2 in
+	// checkpoint-scan; headings and memory scan fail with 2, pins lane with 1.
+	"checkpoint-scan entire-remote":    {[]string{"checkpoint-scan", "entire-remote"}, 2, "COULD NOT CHECK"},
+	"checkpoint-scan push":             {[]string{"checkpoint-scan", "push", "--no-such-flag"}, 2, "COULD NOT CHECK"},
+	"checkpoint-scan remote-exclusion": {[]string{"checkpoint-scan", "remote-exclusion"}, 2, "COULD NOT CHECK"},
+	"checkpoint-scan run-bounded":      {[]string{"checkpoint-scan", "run-bounded"}, 2, "COULD NOT CHECK"},
+	"checkpoint-scan scan":             {[]string{"checkpoint-scan", "scan", "--no-such-flag"}, 2, "COULD NOT CHECK"},
+	"complexity":                       {[]string{"complexity"}, 3, "COULD NOT CHECK"},
+	"complexity check":                 {[]string{"complexity", "check", "--no-such-flag"}, 3, "COULD NOT CHECK"},
+	"complexity roots":                 {[]string{"complexity", "roots"}, 3, "COULD NOT CHECK"},
+	"complexity show":                  {[]string{"complexity", "show", "--no-such-flag"}, 3, "COULD NOT CHECK"},
+	"complexity tighten":               {[]string{"complexity", "tighten", "--no-such-flag"}, 3, "COULD NOT CHECK"},
+	"evidence":                         {[]string{"evidence"}, 2, "wrong usage"},
+	"evidence check":                   {[]string{"evidence", "check"}, 2, "wrong usage"},
+	"evidence publish":                 {[]string{"evidence", "publish"}, 2, "wrong usage"},
+	"evidence run":                     {[]string{"evidence", "run"}, 2, "wrong usage"},
+	"gate":                             {[]string{"gate"}, 3, "COULD NOT CHECK"},
+	"gate go":                          {[]string{"gate", "go"}, 3, "COULD NOT CHECK"},
+	"gate node":                        {[]string{"gate", "node"}, 3, "COULD NOT CHECK"},
+	"headings":                         {[]string{"headings"}, 2, "wrong usage"},
+	"imports":                          {[]string{"imports"}, 3, "COULD NOT CHECK"},
+	"imports check":                    {[]string{"imports", "check", "--no-such-flag"}, 3, "COULD NOT CHECK"},
+	"lint":                             {[]string{"lint"}, 3, "COULD NOT CHECK"},
+	"lint check":                       {[]string{"lint", "check", "--no-such-flag"}, 3, "COULD NOT CHECK"},
+	"memory scan":                      {[]string{"memory", "scan", "--format", "xml"}, 2, "error"},
+	"pins lane":                        {[]string{"pins", "lane", "extra"}, 1, "a pin failed"},
 }
 
 // runPin runs the pinned args through execute on a fresh root and returns the exit code.

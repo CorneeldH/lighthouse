@@ -74,14 +74,15 @@ func botLogin(root string) (string, error) {
 
 func newPinsLaneCommand(setup laneSetup) *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, "it writes issues and draft PRs on the forge; they are the result", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it writes issues and draft PRs on the forge; they are the result", annExample, todoExample),
 		Use:         "lane",
 		Short:       "Measure every pin upstream and write its issue or draft PR",
 		Long: "Measure every pin against upstream and write what it asks for, on the forge of [forge]:\n" +
 			"a draft PR on pins/<key> for a skill or file whose merge is clean, an issue for a conflict,\n" +
 			"for a plugin or tool behind its release and for a pin that cannot be measured. It never\n" +
 			"merges. Run it in a checkout of the default branch's head, with a token that may write\n" +
-			"contents, pull requests and issues. Exit 1 when a pin failed; the other pins still run.",
+			"contents, pull requests and issues. The other pins still run when one fails.\n\n" +
+			"Exit: 0 every pin handled | 1 a pin failed, COULD NOT CHECK (the setup) or wrong usage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := os.Getwd()

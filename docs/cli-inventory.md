@@ -36,29 +36,29 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `check-hooks` | no | → #988 | → #991 | yes | none |
 | `check-instructions` | no | → #988 | → #991 | yes | none |
 | `checkpoint-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `checkpoint-scan entire-remote` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | → #991 | → #992 | none |
-| `checkpoint-scan push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | → #991 | → #992 | none |
-| `checkpoint-scan remote-exclusion` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | → #991 | → #992 | none |
-| `checkpoint-scan run-bounded` | no | it runs another command and passes its output through | → #991 | → #992 | none |
-| `checkpoint-scan scan` | no | a step of the git pre-push hook: git shows its output to the person who pushes | → #991 | → #992 | none |
+| `checkpoint-scan entire-remote` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | → #991 | yes | none |
+| `checkpoint-scan push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | → #991 | yes | none |
+| `checkpoint-scan remote-exclusion` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | → #991 | yes | none |
+| `checkpoint-scan run-bounded` | no | it runs another command and passes its output through | → #991 | yes | none |
+| `checkpoint-scan scan` | no | a step of the git pre-push hook: git shows its output to the person who pushes | → #991 | yes | none |
 | `cleanup` | no | flag | yes | yes | none |
 | `codex-usage` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `codex-usage budget` | no | default | → #991 | → #992 | none |
 | `codex-usage read` | no | default | → #991 | → #992 | none |
 | `compare-reviewers` | yes | → #989 | → #991 | → #992 | none |
-| `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `complexity check` | no | → #988 | → #991 | → #992 | none |
-| `complexity roots` | no | it prints one Node root per line for the script that installs them | → #991 | → #992 | none |
-| `complexity show` | no | → #988 | → #991 | → #992 | none |
-| `complexity tighten` | no | it writes the baseline file; the file is the result | → #991 | → #992 | none |
+| `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `complexity check` | no | → #988 | → #991 | yes | none |
+| `complexity roots` | no | it prints one Node root per line for the script that installs them | → #991 | yes | none |
+| `complexity show` | no | → #988 | → #991 | yes | none |
+| `complexity tighten` | no | it writes the baseline file; the file is the result | → #991 | yes | none |
 | `config` | no | flag | yes | yes | none |
 | `direction` | no | group | group | group | group |
 | `direction check` | no | → #988 | → #991 | yes | none |
 | `direction refs` | no | → #988 | → #991 | yes | none |
-| `evidence` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `evidence check` | no | → #988 | → #991 | → #992 | none |
-| `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
-| `evidence run` | no | → #988 | → #991 | → #992 | none |
+| `evidence` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `evidence check` | no | → #988 | → #991 | yes | none |
+| `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
+| `evidence run` | no | → #988 | → #991 | yes | none |
 | `forge` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `forge advisory` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `forge advisory create` | no | → #987 | → #991 | yes | none |
@@ -92,25 +92,25 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge pr list` | no | default | → #991 | yes | none |
 | `forge pr view` | no | default | → #991 | yes | none |
 | `forge visibility` | no | → #987 | → #991 | yes | none |
-| `gate` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `gate go` | no | it passes the output of the command it runs through unchanged | → #991 | → #992 | passthrough |
-| `gate node` | no | it passes the output of the npm scripts it runs through unchanged | → #991 | → #992 | passthrough |
+| `gate` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `gate go` | no | it passes the output of the command it runs through unchanged | → #991 | yes | passthrough |
+| `gate node` | no | it passes the output of the npm scripts it runs through unchanged | → #991 | yes | passthrough |
 | `gather` | no | default | → #991 | → #992 | none |
 | `handle-return` | no | it posts one comment and prints its URL | → #991 | → #992 | none |
-| `headings` | no | it prints one heading line for a skill to write as is | → #991 | → #992 | none |
+| `headings` | no | it prints one heading line for a skill to write as is | → #991 | yes | none |
 | `history` | no | default | → #991 | yes | none |
 | `hook` | no | the output follows the hook contract of the harness, not a report | yes | hook contract: exit 2 blocks, see CLAUDE.md | payload |
 | `hub` | no | group | group | group | group |
 | `hub send` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
-| `imports` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `imports check` | no | → #988 | → #991 | → #992 | none |
+| `imports` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `imports check` | no | → #988 | → #991 | yes | none |
 | `init` | no | it writes files into the repository and shows a diff for a person to approve | yes | yes | prompt |
 | `labels` | no | group | group | group | group |
 | `labels migrate` | no | it renames labels on the forge and rewrites config files after a confirmation | yes | yes | prompt |
 | `level` | no | flag | yes | yes | none |
 | `level log` | no | flag | yes | yes | none |
-| `lint` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `lint check` | no | → #988 | → #991 | → #992 | none |
+| `lint` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `lint check` | no | → #988 | → #991 | yes | none |
 | `map` | no | group | group | group | group |
 | `map check` | no | → #988 | → #991 | yes | none |
 | `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
@@ -118,11 +118,11 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | → #991 | yes | none |
 | `measure-start-issue-kpi` | no | → #989 | → #991 | → #992 | none |
 | `memory` | no | group | group | group | group |
-| `memory scan` | no | format | → #991 | → #992 | none |
+| `memory scan` | no | format | → #991 | yes | none |
 | `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
 | `pins` | no | group | group | group | group |
 | `pins check` | no | flag | yes | yes | none |
-| `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | → #991 | → #992 | none |
+| `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | → #991 | yes | none |
 | `plan-review-record` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `plan-review-record accept-open` | no | it rewrites the round file in the attempt directory; the file is the result | → #991 | the exit codes are in the help of the parent command | none |
 | `plan-review-record pr-open-points` | no | it prints markdown blocks for the PR body | → #991 | the exit codes are in the help of the parent command | none |

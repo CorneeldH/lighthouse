@@ -36,9 +36,10 @@ func evidenceExit(code int) error {
 // newEvidenceCommand is `lighthouse evidence check|run|publish`.
 func newEvidenceCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
 		Use:         "evidence {check,run,publish}",
 		Short:       "Check a Command cell against the Evidence allowlist, run the Evidence rows of a PR body, or publish a screenshot",
+		Long:        "Exit: 2 wrong usage: it takes one of check, run and publish.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return usageError(cmd, evidenceUsage, "the following arguments are required: cmd")
@@ -68,9 +69,10 @@ func newEvidenceCommand() *cobra.Command {
 // cannot be read.
 func newEvidenceCheckCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
 		Use:         "check <cell>",
 		Short:       "Check one Command cell against the allowlist",
+		Long:        "Exit: 0 allowed | 1 not allowed, the reason on stdout | 2 wrong usage | 3 COULD NOT CHECK (the configuration cannot be read).",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:
@@ -92,9 +94,10 @@ func newEvidenceRunCommand() *cobra.Command {
 	var issue, bodyFile, cwd string
 	var beforePR bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
 		Use:         "run --issue N --body-file PATH --cwd DIR [--before-pr]",
 		Short:       "Run the Evidence rows of a PR body",
+		Long:        "Exit: 0 every row holds | 1 a row fails or is invalid | 2 wrong usage, or no Evidence block for the issue | 3 COULD NOT CHECK | 4 a row is not measurable.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageError(cmd, evidenceRunUsage, "unrecognized arguments: "+strings.Join(args, " "))
@@ -139,9 +142,10 @@ func missingFlags(cmd *cobra.Command, usage string, names ...string) error {
 func newEvidencePublishCommand() *cobra.Command {
 	var issue, command, cwd string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample),
 		Use:         "publish <png> --issue N --command CELL [--cwd DIR]",
 		Short:       "Run the UI test of a Command cell and publish the screenshot it wrote to lighthouse-evidence",
+		Long:        "Exit: 0 published, the link on stdout | 1 refused, nothing published | 2 wrong usage | 3 COULD NOT CHECK (the configuration cannot be read).",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:

@@ -129,9 +129,11 @@ func newCkScanCommand() *cobra.Command {
 	var remote, cfg string
 	var full, keepGoing bool
 	cmd := ckCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, whyPrePushJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyPrePushJSON, annExample, todoExample),
 		Use:         "scan --remote <remote> [--full] [--keep-going] [--config <file>] <ref>=<sha>...",
 		Short:       "Scan the blobs a remote misses, per unique blob",
+		Long: "Exit: 0 clean | 1 findings | 2 COULD NOT CHECK (an aborted scan, an error and a usage error included).\n\n" +
+			"The hook reads 1 as findings, so every failure to check is 2, never cobra's 1.",
 		Args: ckArgs(func(args []string) string {
 			if len(args) == 0 {
 				return "scan needs at least one <ref>=<sha>"
@@ -238,9 +240,10 @@ func runScan(remote, cfg string, full, keepGoing bool, refs map[string]string, o
 func newCkPushCommand() *cobra.Command {
 	var full, reportRSS bool
 	cmd := ckCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, whyPrePushJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyPrePushJSON, annExample, todoExample),
 		Use:         "push <remote> [--full] [--report-rss]",
 		Short:       "Scan the checkpoints a remote misses, push the clean ones",
+		Long:        "Exit: 0 clean, and pushed | 1 findings | 2 COULD NOT CHECK (an error and a usage error included).",
 		Args:        ckExactly(1, "one <remote>"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return ckRun(cmd, func(out, errOut io.Writer) (int, error) {
@@ -271,9 +274,10 @@ func newCkPushCommand() *cobra.Command {
 func newCkEntireRemoteCommand() *cobra.Command {
 	var toplevel string
 	cmd := ckCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "plumbing of the pre-push hook: it prints the lines the hook script reads", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "plumbing of the pre-push hook: it prints the lines the hook script reads", annExample, todoExample),
 		Use:         "entire-remote --toplevel <dir> <remote> <url>",
 		Short:       "For the hook: whether entire may push by itself, and whether <remote> is the checkpoint remote",
+		Long:        "Exit: 0 the two lines printed | 2 COULD NOT CHECK (an error and a usage error included).",
 		Args:        ckExactly(2, "<remote> <url>"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("toplevel") {
@@ -302,9 +306,10 @@ func newCkEntireRemoteCommand() *cobra.Command {
 
 func newCkRemoteExclusionCommand() *cobra.Command {
 	return ckCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "plumbing of the pre-push hook: it prints the lines the hook script reads", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "plumbing of the pre-push hook: it prints the lines the hook script reads", annExample, todoExample),
 		Use:         "remote-exclusion <remote>",
 		Short:       "For the hook: the rev-list arguments that leave out what <remote> already has",
+		Long:        "Exit: 0 the line printed | 2 COULD NOT CHECK (an error and a usage error included).",
 		Args:        ckExactly(1, "one <remote>"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return ckRun(cmd, func(out, _ io.Writer) (int, error) {
@@ -325,9 +330,11 @@ func newCkRemoteExclusionCommand() *cobra.Command {
 
 func newCkRunBoundedCommand() *cobra.Command {
 	return ckCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it runs another command and passes its output through", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it runs another command and passes its output through", annExample, todoExample),
 		Use:         "run-bounded -- <argv...>",
 		Short:       "Run one command bounded: a memory ceiling, a CPU quota, an OOM score and a nice level",
+		Long: "Exit: 0 or 1 the exit code of the command, passed through | 2 COULD NOT CHECK (the memory ceiling was\n" +
+			"hit, a usage error, or any other exit code of the command).",
 		// Everything after the first `--` is the command, untouched.
 		Args: func(cmd *cobra.Command, args []string) error {
 			dash := cmd.ArgsLenAtDash()
