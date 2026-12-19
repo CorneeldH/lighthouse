@@ -1,7 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import App from '@/App'
 import { newQueryClient } from '@/lib/queries'
 import { PrioritiesTab } from './PrioritiesTab'
@@ -185,73 +184,74 @@ describe('PrioritiesTab', () => {
     }
     const PROGRESS = ['to do', 'active', 'done']
     const LABELS = ['needs session', 'blocked', 'needs action']
-    const milestones = () => within(screen.getByRole('list', { name: 'Milestones', hidden: false }))
     const progressList = () => screen.getByRole('list', { name: 'Progress' })
     const labelsList = () => screen.getByRole('list', { name: 'Labels' })
-    const legend = milestones
-    const swatches = () =>
-      Array.from(screen.getByRole('list', { name: 'Milestones' }).querySelectorAll('li'))
-        .map((li) => [li.textContent, (li.querySelector('i') as HTMLElement).style.background])
+    const strip = (key: string) => (within(screen.getByTestId(key)).getByTestId('card-strip') as HTMLElement).style.background
 
-    it('makes the legend label a link to the milestone; Without milestone has no link', async () => {
+    it('colours each card by its milestone, Without milestone grey', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
-      const link = legend().getByRole('link', { name: 'a/x · Alpha' })
-      expect(link.getAttribute('href')).toBe('https://forge/m1')
-      expect(link.getAttribute('target')).toBe('_blank')
-      cleanup()
-      stub(() => json({ repos: [{ slug: 'a/x', issues: [iss(1, { number: 1, title: 'Alpha' }), { ...iss(2, null) }], milestones: [ms(1, 'Alpha')] }], runs: [] }))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      const none = legend().getByText('Without milestone').closest('li') as HTMLElement
-      expect(none.querySelector('a')).toBeNull()
+      expect(strip('blocked-external-a/x#1')).toBe('var(--data-1)')
+      expect(strip('blocked-external-a/y#1')).toBe('var(--data-2)')
     })
 
-    it('lists only milestones with a node in the deps view, with repo prefix for >1 repo', async () => {
+    it('dropping a repo drops its milestones and the colours restart', async () => {
+      stub(() => json(TWO))
+      renderTab()
+      fireEvent.click(await screen.findByRole('button', { name: 'a/x' }))
+      expect(screen.queryByTestId('blocked-external-a/x#1')).toBeNull()
+      expect(strip('blocked-external-a/y#1')).toBe('var(--data-1)')
+    })
+
+    it('shows no milestone legend on any view: the rows, the tooltip and the filter chips name them', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
-      expect(legend().getByText('a/x · Alpha')).toBeTruthy()
-      expect(legend().getByText('a/y · Beta')).toBeTruthy()
-      expect(legend().queryByText(/Empty/)).toBeNull()
-    })
-
-    it('dropping a repo drops its milestones, the prefix goes and the colours restart', async () => {
-      stub(() => json(TWO))
-      renderTab()
-      const before = await screen.findByRole('button', { name: 'a/x' })
-      expect(swatches()[1][1]).toBe('var(--data-2)')
-      fireEvent.click(before)
-      expect(legend().queryByText(/Alpha/)).toBeNull()
-      expect(legend().getByText('Beta')).toBeTruthy()
-      expect(swatches()[0]).toEqual(['Beta', 'var(--data-1)'])
-    })
-
-    it('the milestones view shows the rows, empty milestones included', async () => {
-      stub(() => json(TWO))
-      renderTab()
-      fireEvent.click(await screen.findByRole('button', { name: /^Milestones/ }))
-      expect(swatches().map((x) => x[0])).toEqual(['a/x · Alpha', 'a/x · Empty', 'a/y · Beta'])
-    })
-
-    it('has a Milestones, a Progress and a Labels list with headings on each tab', async () => {
-      stub(() => json(TWO))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      for (const name of [/^Dependencies/, /^Milestones/, /Backlog/]) {
+      for (const name of [/^Dependencies/, /^Milestones/, /^Backlog/, /^Status/]) {
         fireEvent.click(screen.getByRole('button', { name }))
-        expect(screen.getByRole('list', { name: 'Milestones' })).toBeTruthy()
+        expect(screen.queryByRole('list', { name: 'Milestones' })).toBeNull()
+        expect(screen.queryByText('Without milestone', { selector: 'li *' })).toBeNull()
         expect(progressList()).toBeTruthy()
         expect(labelsList()).toBeTruthy()
-        expect(screen.queryByRole('list', { name: 'Status' })).toBeNull()
-        expect(screen.getAllByText('Milestones', { selector: 'span,h3,p,div' }).length).toBeGreaterThan(0)
-        expect(screen.getAllByText('Progress').length).toBeGreaterThan(0)
-        expect(screen.getAllByText('Labels').length).toBeGreaterThan(0)
-        // The tab button is called Status; the legend has no Status heading.
-        expect(screen.queryByText('Status', { selector: 'span,h3,p,div' })).toBeNull()
         expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull()
       }
+    })
+
+    it('names the milestone of a dependency card in a tooltip on hover and on focus', async () => {
+      stub(() => json(PRIORITIES))
+      renderTab()
+      const card = await screen.findByTestId('node-a/x#2')
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      fireEvent.mouseEnter(card)
+      const tip = screen.getByRole('tooltip')
+      expect(tip.textContent).toContain('a/x 2 · t2')
+      expect(tip.textContent).toContain('a/x · Alpha')
+      expect(tip.textContent).toContain('to do')
+      expect(card.getAttribute('aria-describedby')).toBe(tip.id)
+      fireEvent.mouseLeave(card)
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      fireEvent.focus(card)
+      expect(screen.getByRole('tooltip').textContent).toContain('Alpha')
+      fireEvent.blur(card)
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      fireEvent.mouseEnter(card)
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByRole('tooltip')).toBeNull()
+    })
+
+    it('names the milestone of a Blocked external card too, the only cards when no relation is in view', async () => {
+      stub(() => json(TWO))
+      renderTab()
+      const card = await screen.findByTestId('blocked-external-a/y#1')
+      fireEvent.mouseEnter(card)
+      expect(screen.getByRole('tooltip').textContent).toContain('a/y · Beta')
+      fireEvent.mouseLeave(card)
+      fireEvent.focus(card)
+      expect(screen.getByRole('tooltip').textContent).toContain('a/y · Beta')
+      expect(card.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
+      fireEvent.scroll(window)
+      expect(screen.queryByRole('tooltip')).toBeNull()
     })
 
     it('the Progress and Labels lists hold the shapes in order, the cross for blocked, no picked-up pill', async () => {
@@ -281,23 +281,7 @@ describe('PrioritiesTab', () => {
       expect(underlined).toEqual(['needs session', 'needs action'])
     })
 
-    it('adds a grey Without milestone item once issues without a milestone are in view', async () => {
-      stub(() => json(WITH_EXT))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      expect(swatches().at(-1)).toEqual(['Without milestone', NO_MILESTONE_COLOR])
-      fireEvent.click(screen.getByRole('button', { name: /^Milestones/ }))
-      expect(milestones().queryByText('Without milestone')).toBeNull()
-    })
-
-    it('leaves Without milestone out of the Dependencies legend when only a hidden loose issue lacks one', async () => {
-      stub(() => json(PRIORITIES))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      expect(swatches().map(([label]) => label)).not.toContain('Without milestone')
-    })
-
-    it('a shaping milestone keeps its dotted bar border and gets no legend item', async () => {
+    it('a shaping milestone keeps its dotted bar border', async () => {
       const shaping = {
         repos: [{ slug: 'a/x', issues: [iss(1, { number: 1, title: 'Alpha' })], milestones: [{ ...ms(1, 'Alpha'), description: 'Status: shaping' }] }],
         runs: [],
@@ -307,15 +291,6 @@ describe('PrioritiesTab', () => {
       fireEvent.click(await screen.findByRole('button', { name: /^Milestones/ }))
       expect(screen.getByTestId('bar').getAttribute('data-shaping')).toBe('true')
       expect(screen.queryByTestId('legend-shaping')).toBeNull()
-      expect(screen.getByRole('list', { name: 'Milestones' }).querySelectorAll('li')).toHaveLength(1)
-    })
-
-    it('the without-milestone view has no milestone colours when no closed milestone is named', async () => {
-      stub(() => json(TWO))
-      renderTab()
-      fireEvent.click(await screen.findByRole('button', { name: /Backlog/ }))
-      expect(screen.getByRole('list', { name: 'Milestones' }).querySelectorAll('li')).toHaveLength(0)
-      expect(Array.from(labelsList().querySelectorAll('li')).map((li) => li.textContent)).toEqual(LABELS)
     })
 
     it('a stored selection of only stale slugs counts as all on', async () => {
