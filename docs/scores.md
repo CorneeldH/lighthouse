@@ -36,7 +36,7 @@ De records staan in `scores`:
 | `finding` | `findings.id`, decimaal | rij bestaat, traject heeft dezelfde `repo` |
 | `period` | kalendermaand `YYYY-MM` | alleen de vorm |
 
-Er is geen FK op het onderwerp: één vorm voor zeven soorten kan dat niet. Een naam onder `period` heeft dimensie `none`, want de maand staat al in `subject_id`.
+Er is geen FK op het onderwerp: één vorm voor zeven soorten kan dat niet. Afspraak, door schema noch schrijver afgedwongen: een naam onder `period` hoort dimensie `none` te hebben, want de maand staat al in `subject_id`.
 
 ## Beoordelaarssoorten
 
