@@ -20,9 +20,10 @@ func newAgentAuditCommand() *cobra.Command {
 	var repoOnly, strict bool
 	var only []string
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Annotations: agentNotes(annJSON, todoCheckJSON),
 		Use:         "agent-audit [--repo-only] [--only <part>]... [--strict]",
 		Short:       "Audit all agentic configuration: sources, conflicts, overlap, surface. Changes nothing.",
+		Example:     "  lighthouse agent-audit --repo-only --only conflicts\n  lighthouse agent-audit --strict",
 		Long: "Audit all agentic configuration of this repository, its user and its enabled plugins.\n" +
 			"Changes nothing.\n\n" +
 			"Sections, in this order: Sources (a status per source), Conflicts, Overlap candidates,\n" +

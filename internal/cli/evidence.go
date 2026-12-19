@@ -68,9 +68,10 @@ func newEvidenceCommand() *cobra.Command {
 // cannot be read.
 func newEvidenceCheckCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExit, todoExit),
 		Use:         "check <cell>",
 		Short:       "Check one Command cell against the allowlist",
+		Example:     "  lighthouse evidence check \"go test ./internal/cli\"",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:
@@ -92,9 +93,10 @@ func newEvidenceRunCommand() *cobra.Command {
 	var issue, bodyFile, cwd string
 	var beforePR bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExit, todoExit),
 		Use:         "run --issue N --body-file PATH --cwd DIR [--before-pr]",
 		Short:       "Run the Evidence rows of a PR body",
+		Example:     "  lighthouse evidence run --issue 123 --body-file pr-body.md --cwd .",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageError(cmd, evidenceRunUsage, "unrecognized arguments: "+strings.Join(args, " "))
@@ -139,9 +141,10 @@ func missingFlags(cmd *cobra.Command, usage string, names ...string) error {
 func newEvidencePublishCommand() *cobra.Command {
 	var issue, command, cwd string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, todoExit),
 		Use:         "publish <png> --issue N --command CELL [--cwd DIR]",
 		Short:       "Run the UI test of a Command cell and publish the screenshot it wrote to lighthouse-evidence",
+		Example:     "  lighthouse evidence publish shot.png --issue 123 --command \"npm run test:ui\"",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:

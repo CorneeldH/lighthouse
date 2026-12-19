@@ -21,20 +21,20 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 
 | command | hidden | json | example | exit | stdin |
 |---|---|---|---|---|---|
-| `agent-audit` | no | → #988 | → #991 | yes | none |
+| `agent-audit` | no | → #988 | yes | yes | none |
 | `architecture` | yes | group | group | group | group |
-| `architecture affected` | no | → #988 | → #991 | yes | none |
-| `architecture check` | no | → #988 | → #991 | yes | none |
-| `architecture closes` | no | → #988 | → #991 | yes | payload |
-| `architecture generate` | no | it writes the generated blocks into the architecture docs; the files are the result | → #991 | yes | none |
+| `architecture affected` | no | → #988 | yes | yes | none |
+| `architecture check` | no | → #988 | yes | yes | none |
+| `architecture closes` | no | → #988 | yes | yes | payload |
+| `architecture generate` | no | it writes the generated blocks into the architecture docs; the files are the result | yes | yes | none |
 | `ask` | no | it posts one comment and prints its URL, or with --dry-run the question for a person to read | → #991 | → #992 | none |
 | `board-start` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
 | `brake` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `brake faults` | no | flag | yes | yes | none |
 | `brake seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | the exit codes are in the help of the parent command | none |
 | `channel` | no | it prints one word, release or dev, that a script reads as is | → #991 | → #992 | none |
-| `check-hooks` | no | → #988 | → #991 | yes | none |
-| `check-instructions` | no | → #988 | → #991 | yes | none |
+| `check-hooks` | no | → #988 | yes | yes | none |
+| `check-instructions` | no | → #988 | yes | yes | none |
 | `checkpoint-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `checkpoint-scan entire-remote` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | → #991 | → #992 | none |
 | `checkpoint-scan push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | → #991 | → #992 | none |
@@ -47,18 +47,18 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `codex-usage read` | no | default | → #991 | → #992 | none |
 | `compare-reviewers` | yes | → #989 | → #991 | → #992 | none |
 | `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `complexity check` | no | → #988 | → #991 | → #992 | none |
-| `complexity roots` | no | it prints one Node root per line for the script that installs them | → #991 | → #992 | none |
-| `complexity show` | no | → #988 | → #991 | → #992 | none |
-| `complexity tighten` | no | it writes the baseline file; the file is the result | → #991 | → #992 | none |
+| `complexity check` | no | → #988 | yes | → #992 | none |
+| `complexity roots` | no | it prints one Node root per line for the script that installs them | yes | → #992 | none |
+| `complexity show` | no | → #988 | yes | → #992 | none |
+| `complexity tighten` | no | it writes the baseline file; the file is the result | yes | → #992 | none |
 | `config` | no | flag | yes | yes | none |
 | `direction` | no | group | group | group | group |
-| `direction check` | no | → #988 | → #991 | yes | none |
-| `direction refs` | no | → #988 | → #991 | yes | none |
+| `direction check` | no | → #988 | yes | yes | none |
+| `direction refs` | no | → #988 | yes | yes | none |
 | `evidence` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `evidence check` | no | → #988 | → #991 | → #992 | none |
-| `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
-| `evidence run` | no | → #988 | → #991 | → #992 | none |
+| `evidence check` | no | → #988 | yes | → #992 | none |
+| `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | → #992 | none |
+| `evidence run` | no | → #988 | yes | → #992 | none |
 | `forge` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `forge advisory` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `forge advisory create` | no | → #987 | yes | → #992 | none |
@@ -103,17 +103,17 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `hub` | no | group | group | group | group |
 | `hub send` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
 | `imports` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `imports check` | no | → #988 | → #991 | → #992 | none |
+| `imports check` | no | → #988 | yes | → #992 | none |
 | `init` | no | it writes files into the repository and shows a diff for a person to approve | yes | yes | prompt |
 | `labels` | no | group | group | group | group |
 | `labels migrate` | no | it renames labels on the forge and rewrites config files after a confirmation | yes | yes | prompt |
 | `level` | no | flag | yes | yes | none |
 | `level log` | no | flag | yes | yes | none |
 | `lint` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `lint check` | no | → #988 | → #991 | → #992 | none |
+| `lint check` | no | → #988 | yes | → #992 | none |
 | `map` | no | group | group | group | group |
-| `map check` | no | → #988 | → #991 | yes | none |
-| `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
+| `map check` | no | → #988 | yes | yes | none |
+| `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
 | `measure-fix-pr-kpi` | no | → #989 | → #991 | → #992 | none |
 | `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | → #991 | yes | none |
 | `measure-start-issue-kpi` | no | → #989 | → #991 | → #992 | none |

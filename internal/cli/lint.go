@@ -108,9 +108,10 @@ func newLintCommand() *cobra.Command {
 	}
 	var selected, dirs []string
 	check := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExit, todoExit),
 		Use:         "check [--lang python|go|node|shell]... [--dir PATH]...",
 		Short:       "Check that the linter of each installed language is pinned, configured and run in CI",
+		Example:     "  lighthouse lint check --lang go",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return lintUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))
