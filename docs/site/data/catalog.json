@@ -785,6 +785,36 @@
       },
       "what": "A scheduled job that has a model hold the what and why of each catalog item against the code its ref points at, for the items whose code changed since the last review, and rewrite only that text.",
       "why": "Without it the catalog describes what the code once did: map check keeps the links straight, but not the words."
+    },
+    {
+      "id": "glossary",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "internal/initcmd/glossary.go"
+      },
+      "what": "A component that seeds the glossary template once at paths.glossary when the file is missing; an existing glossary is the project's and stays as it is.",
+      "why": "Without it each repo defines its domain terms nowhere, or again in every document, and agents use one term for different things."
+    },
+    {
+      "id": "job:dependabot-repair",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/dependabotrepair"
+      },
+      "what": "A scheduled job that opens one issue per red Dependabot PR, so the controller starts a lighthouse-fix-pr session on its branch, and closes the issue when the PR is merged, closed or green.",
+      "why": "Without it a red Dependabot PR waits for a human, and the dependency stays behind until someone repairs the bump by hand."
+    },
+    {
+      "id": "area:factory",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/factory.md"
+      },
+      "what": "What is in the binary, what only this repo has and what is on its way into the binary for every repo.",
+      "why": "Without one area for it nobody can tell which part of lighthouse ships to other repos and which part is still only here."
     }
   ]
 }
