@@ -3,8 +3,9 @@
 // sessions since the last round and skips a round with too little new material; Go extracts the
 // user prompts into one corpus file, so the agent never reads a raw session. Interactive and
 // controller sessions are kept apart in the corpus, so the skill can weigh each kind by itself.
-// The agent may write one document and index.md under output_dir, nothing else. Behaviour follows
-// scripts/reflect_skills_run.py in personal_ai_agent.
+// The agent may write reflect-result.md in the root, nothing else; Check holds its lessons to the
+// database and to the live reflect issues. Behaviour follows scripts/reflect_skills_run.py in
+// personal_ai_agent.
 package reflect
 
 import (
@@ -243,15 +244,13 @@ func (j *Job) findingsInput(ctx context.Context, env scheduled.Env, newFrom, loo
 }
 
 // Cleanup implements scheduled.Job: the corpus goes before the containment, so it never reaches
-// the branch, and every symlink the agent left under output_dir is unlinked.
+// the branch, and every symlink the agent left under .lighthouse/run is unlinked.
 func (j *Job) Cleanup(_ context.Context, _ scheduled.Env, dir string) error {
 	if !j.bound {
 		return errUnbound
 	}
-	for _, d := range []string{".lighthouse/run", legacyOutputDir} {
-		if err := safefs.UnlinkSymlinks(dir, d); err != nil {
-			return err
-		}
+	if err := safefs.UnlinkSymlinks(dir, ".lighthouse/run"); err != nil {
+		return err
 	}
 	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(corpusRel))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return safefs.FileErr(corpusRel, err)
@@ -262,99 +261,13 @@ func (j *Job) Cleanup(_ context.Context, _ scheduled.Env, dir string) error {
 	return nil
 }
 
-// Allowed implements scheduled.Job: one dated document and index.md directly under output_dir.
-// Which date is not known here; Check requires that exactly one document changed.
-func (j *Job) Allowed(path string) bool {
-	if !j.bound {
-		return false
-	}
-	name, ok := strings.CutPrefix(path, legacyOutputDir+"/")
-	return ok && (name == indexName || docDate.MatchString(name))
-}
+// Allowed implements scheduled.Job: the run may write the result file and nothing else.
+func (j *Job) Allowed(path string) bool { return j.bound && path == resultRel }
 
-// changedDocs are the documents under output_dir the run added or changed, by git status.
-func (j *Job) changedDocs(ctx context.Context, env scheduled.Env, dir string) ([]string, error) {
-	out, err := git(ctx, env, dir, "status", "--porcelain", "-z", "--untracked-files=all", "--", legacyOutputDir)
-	if err != nil {
-		return nil, err
-	}
-	fields := strings.Split(out, "\x00")
-	if strings.Trim(out, "\x00") == "" {
-		// A clean checkout of an already committed result (a resumed run checks the pushed
-		// commit): the document is what that commit added over its parent.
-		diff, err := git(ctx, env, dir, "diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-status", "-z", "--root", "HEAD", "--", legacyOutputDir)
-		if err != nil {
-			return nil, err
-		}
-		fields = nil
-		parts := strings.Split(diff, "\x00")
-		for i := 0; i+1 < len(parts); i += 2 {
-			fields = append(fields, fmt.Sprintf("%-2s %s", parts[i], parts[i+1]))
-		}
-	}
-	var docs []string
-	for i := 0; i < len(fields); i++ {
-		f := fields[i]
-		if len(f) < 4 {
-			continue
-		}
-		status, p := f[:2], f[3:]
-		if strings.ContainsAny(status, "RC") {
-			i++ // the old name follows
-		}
-		if name, ok := strings.CutPrefix(p, legacyOutputDir+"/"); ok && docDate.MatchString(name) {
-			if strings.Contains(status, "D") {
-				return nil, fmt.Errorf("%s was deleted", scheduled.ShowPath(p))
-			}
-			docs = append(docs, p)
-		}
-	}
-	return docs, nil
-}
-
-// Check implements scheduled.Job: exactly one document is new or changed, a regular file of at
-// least min_lines lines.
+// Check implements scheduled.Job: see verify.
 func (j *Job) Check(ctx context.Context, env scheduled.Env, dir string) error {
-	if !j.bound {
-		return errUnbound
-	}
-	docs, err := j.changedDocs(ctx, env, dir)
-	if err != nil {
-		return err
-	}
-	switch len(docs) {
-	case 0:
-		return errors.New("no document written under " + scheduled.ShowPath(legacyOutputDir))
-	case 1:
-	default:
-		shown := make([]string, len(docs))
-		for i, d := range docs {
-			shown[i] = scheduled.ShowPath(d)
-		}
-		return fmt.Errorf("want exactly one document, found %d: %s", len(docs), strings.Join(shown, ", "))
-	}
-	info, err := safefs.Stat(dir, docs[0])
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s: not a regular file", scheduled.ShowPath(docs[0]))
-	}
-	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(docs[0])))
-	if err != nil {
-		return safefs.FileErr(docs[0], err)
-	}
-	if n := strings.Count(string(b), "\n") + btoi(len(b) > 0 && b[len(b)-1] != '\n'); n < legacyMinLines {
-		return fmt.Errorf("%s has %d lines, want at least %d", scheduled.ShowPath(docs[0]), n, legacyMinLines)
-	}
-	return nil
-}
-
-func btoi(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
+	_, err := j.verify(ctx, env, dir)
+	return err
 }
 
 // Finish implements scheduled.Job: it writes index.md, the list of rounds, newest first.
@@ -392,9 +305,7 @@ func (j *Job) Finish(_ context.Context, env scheduled.Env, dir string, _ schedul
 	return safefs.WriteFresh(filepath.Join(dir, filepath.FromSlash(idx)), idx, []byte(b.String()))
 }
 
-// Temporary constants until Check, Finish, Cleanup and Allowed are rewritten on reflect-result.md
-// (tasks 7-8): output_dir and min_lines are no longer params; Gate, Launch and Stage do not use them.
-const (
-	legacyOutputDir = "docs/developer/reflect"
-	legacyMinLines  = 20
-)
+// legacyOutputDir is where the rounds before #723 wrote their dated document; the newest one
+// starts the first window once (legacyDocDate). Finish still writes its index there until it
+// publishes the decision issue (task 8).
+const legacyOutputDir = "docs/developer/reflect"

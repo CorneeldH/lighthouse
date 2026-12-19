@@ -23,7 +23,7 @@ import (
 
 // Classification: io/filesystem (real git with a bare origin, real session files, the real
 // Postcheck). The regression surface is the gate (which sessions count, the window, the
-// threshold), what the containment lets through (one document and index.md, never the corpus),
+// threshold), what the containment lets through (reflect-result.md, never the corpus),
 // and what the agent is told. Each test names the production change that makes it fail.
 
 var now = time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC)
@@ -89,6 +89,17 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
+// headings commits the headings of the pack, which Check reads from the work tree.
+func (r *rig) headings() {
+	r.t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "pack", "core", "headings.toml"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	put(r.t, r.repo, ".lighthouse/headings.toml", string(b))
+	r.commit("headings")
+}
+
 // issue seeds a reflect decision issue by the token's login whose marker carries until.
 func (r *rig) issue(n int, state, created, until string) {
 	r.t.Helper()
@@ -143,15 +154,17 @@ func bind(t *testing.T, params map[string]any) *Job {
 
 var three = map[string]any{"min_sessions": int64(3)}
 
-func TestAllowedIsOneDocumentAndTheIndex(t *testing.T) {
+func TestAllowedIsOnlyTheResultFile(t *testing.T) {
+	// Fails if Allowed lets any path but reflect-result.md in the root through, or refuses it.
 	j := bind(t, nil)
 	for p, want := range map[string]bool{
-		"docs/developer/reflect/2026-11-18-skill-kandidaten.md":     true,
-		"docs/developer/reflect/index.md":                           true,
-		"docs/developer/reflect/other.md":                           false,
-		"docs/developer/reflect/sub/2026-11-18-skill-kandidaten.md": false,
-		".lighthouse/run/reflect-corpus.json":                       false,
-		"README.md":                                                 false,
+		resultRel:                             true,
+		"docs/" + resultRel:                   false,
+		resultRel + ".bak":                    false,
+		docPath:                               false,
+		"docs/developer/reflect/index.md":     false,
+		".lighthouse/run/reflect-corpus.json": false,
+		"README.md":                           false,
 	} {
 		if got := j.Allowed(p); got != want {
 			t.Errorf("Allowed(%q) = %v, want %v", p, got, want)
@@ -281,23 +294,22 @@ func TestARoundReachesTheBranchWithItsIndexAndWithoutTheCorpus(t *testing.T) {
 	}
 }
 
-func TestASecondDocumentOrAShortOneFailsTheRun(t *testing.T) {
+func TestAnInvalidResultFailsTheRun(t *testing.T) {
+	// Fails if Postcheck lets a second file or a result Check refuses reach the branch.
 	for name, tc := range map[string]struct {
 		write func(t *testing.T, dir string)
 		want  string
 	}{
-		"second document": {func(t *testing.T, dir string) {
-			put(t, dir, docPath, "# a\n"+strings.Repeat("l\n", 5))
-			put(t, dir, "docs/developer/reflect/2026-11-17-skill-kandidaten.md", "# b\n"+strings.Repeat("l\n", 5))
-		}, "one document"},
-		"too short": {func(t *testing.T, dir string) { put(t, dir, docPath, "# a\n") }, "lines"},
 		"other file": {func(t *testing.T, dir string) {
-			put(t, dir, docPath, "# a\n"+strings.Repeat("l\n", 5))
-			put(t, dir, "docs/developer/reflect/extra.md", "x\n")
+			put(t, dir, resultRel, doc("", ""))
+			put(t, dir, "docs/extra.md", "x\n")
 		}, "extra.md"},
+		"legacy document": {func(t *testing.T, dir string) { put(t, dir, docPath, "# a\n") }, "skill-kandidaten.md"},
+		"no destination":  {func(t *testing.T, dir string) { put(t, dir, resultRel, doc("", lesson("a", "", false, "rr:1"))) }, "no destination"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
+			r.headings()
 			j := bind(t, three)
 			env, v, startSHA := start(t, r, j)
 			tc.write(t, env.Dir)
@@ -329,15 +341,6 @@ func TestARunThatWroteNothingEndsWithoutACommit(t *testing.T) {
 	res, err := scheduled.Postcheck(context.Background(), env.Run, j, env, v, startSHA, e2eBranch, bareRemote{r.origin})
 	if err != nil || res.Failure != "" || res.Changed {
 		t.Fatalf("Postcheck = %+v, %v; want unchanged", res, err)
-	}
-}
-
-func TestCheckNamesAMissingDocument(t *testing.T) {
-	r := newRig(t)
-	j := bind(t, three)
-	env, _, _ := start(t, r, j)
-	if err := j.Check(context.Background(), env, env.Dir); err == nil || !strings.Contains(err.Error(), "no document") {
-		t.Errorf("Check = %v, want an error naming the missing document", err)
 	}
 }
 
