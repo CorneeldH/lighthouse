@@ -303,6 +303,19 @@ func TestCheckCarriedLessonMissingIDGetsNote(t *testing.T) {
 	}
 }
 
+func TestCheckCarriedLessonOtherRepoIDGetsNote(t *testing.T) {
+	// Fails if a carried id that exists only in another repo's findings counts as present: this
+	// repo has no such finding any more, so it gets the same note as one that is gone.
+	const elsewhere = "rr:elsewhere"
+	c := newCheckRig(t)
+	c.finding(elsewhere, otherRepo+"#1", tKnown)
+	c.decisionIssue(openNr, "open", doc("", lesson(lessonKey, destHook, false, "rr:1", elsewhere)))
+	c.write(doc("", lesson(lessonKey, destHook, false, "rr:1", elsewhere)))
+	if l := c.passes().Lessons[0]; l.Note != "(bevinding "+elsewhere+" niet meer in findings)" { // lighthouse: allow-language
+		t.Errorf("lesson = %+v, want the note for %s", l, elsewhere)
+	}
+}
+
 func TestCheckRejectedLessonNotReintroducedWithoutEvidence(t *testing.T) {
 	// Fails if a lesson that was rejected or became an issue (`→ #<nr>`) in the last closed
 	// reflect issue returns as a new lesson without new evidence, or if new evidence is refused.
