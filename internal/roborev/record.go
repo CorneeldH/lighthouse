@@ -210,6 +210,9 @@ type RecordOptions struct {
 	Raw       string
 	Range     *string
 	Security  *string // security-review outcome text; only a done record keeps it
+	// ReviewRecord asks for a review record next to the state of a done review that was checked
+	// against its raw review; nil writes none.
+	ReviewRecord *ReviewRecordTarget
 }
 
 // Record writes the state file: a skip with its reason, or done with one decision per finding,
@@ -243,16 +246,50 @@ func Record(root string, o RecordOptions) (string, error) {
 	if err := recordRange(root, o.Range, data); err != nil {
 		return "", err
 	}
+	var done *doneReview
 	if o.Skip != nil {
 		data.Set("uitkomst", "skip")
 		data.Set("reden", *o.Skip)
-	} else if err := recordDone(o, raw, data); err != nil {
+	} else if done, err = recordDone(o, raw, data); err != nil {
 		return "", err
 	}
 	if err := writeState(target, data); err != nil {
 		return "", err
 	}
+	if done != nil && done.checked && o.ReviewRecord != nil {
+		writeReviewRecordFor(root, o.ReviewRecord, *o.Sha, done.found, done.clean)
+	}
 	return target, nil
+}
+
+// doneReview is what a done record knows of its review: the findings of the raw review (when
+// there was one, then checked) and the clean decisions.
+type doneReview struct {
+	found   []Finding
+	checked bool
+	clean   []any
+}
+
+// decisionsOf turns the clean rows of validate into Decisions, in the same order.
+func decisionsOf(clean []any) []Decision {
+	out := make([]Decision, 0, len(clean))
+	for _, raw := range clean {
+		row, ok := raw.(*orderedjson.Object)
+		if !ok {
+			continue
+		}
+		get := func(k string) any { v, _ := row.Get(k); return v }
+		d := Decision{Severity: asString(get("severity")), Decision: asString(get("uitkomst"))}
+		if p, ok := get("path").(string); ok {
+			d.Path = &p
+		}
+		if get("line") != nil {
+			n := numberOf(get("line"))
+			d.Line = &n
+		}
+		out = append(out, d)
+	}
+	return out
 }
 
 // recordRaw is the raw review the decisions are checked against: Raw when given, else the local
@@ -288,19 +325,19 @@ func recordRange(root string, rng *string, data *orderedjson.Object) error {
 
 // recordDone validates the decisions, against the raw review when there is one, and sets the
 // done fields of data.
-func recordDone(o RecordOptions, raw string, data *orderedjson.Object) error {
+func recordDone(o RecordOptions, raw string, data *orderedjson.Object) (*doneReview, error) {
 	var found []Finding
 	checked, agent := false, ""
 	if raw != "" && isFile(raw) {
 		verdict, err := classifyFile(raw, *o.Sha)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		found, checked, agent = verdict.Findings, true, verdict.Agent
 	}
 	clean, err := validate(o.Decisions, found, checked)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	data.Set("uitkomst", "done")
 	data.Set("sha", *o.Sha)
@@ -311,7 +348,7 @@ func recordDone(o RecordOptions, raw string, data *orderedjson.Object) error {
 	if o.Security != nil {
 		data.Set("beveiliging", *o.Security)
 	}
-	return nil
+	return &doneReview{found: found, checked: checked, clean: clean}, nil
 }
 
 // classifyFile classifies the raw review in raw and requires a done for sha.

@@ -271,3 +271,86 @@ func TestWithSecurityKeepsOneExtraLine(t *testing.T) {
 		t.Errorf("%d newlines, want 1", n)
 	}
 }
+
+// reviewRecordRepo is a fixture repo on an issue branch with a raw review of one finding, and a
+// target that writes into a temp data root and collects its stderr.
+func reviewRecordRepo(t *testing.T) (r *pushGateRepo, raw string, target *ReviewRecordTarget, stderr *strings.Builder, dataRoot string) {
+	t.Helper()
+	r = newPushGateRepo(t)
+	r.git(r.root, "checkout", "-q", "-b", "issue-723-x")
+	raw = filepath.Join(r.stateDir(), "raw.md")
+	r.writeAbs(raw, "## roborev: Review Complete (`abc1234`)\n\n### Low\n\n- a.go:1: x\n")
+	dataRoot = t.TempDir()
+	stderr = &strings.Builder{}
+	target = &ReviewRecordTarget{
+		DataRoot: func() (string, error) { return dataRoot, nil },
+		Repo:     "acme/widget", Stderr: stderr,
+	}
+	return r, raw, target, stderr, dataRoot
+}
+
+func countReviewRecords(t *testing.T, dataRoot string) int {
+	t.Helper()
+	found, _ := filepath.Glob(filepath.Join(dataRoot, "roborev-review", "*", "*", "record.json"))
+	return len(found)
+}
+
+func TestRecordDoneWritesReviewRecord(t *testing.T) {
+	r, raw, target, stderr, dataRoot := reviewRecordRepo(t)
+	var written string
+	target.Written = func(p string) { written = p }
+	sha, rng := "abc1234", "aaaaaaa..bbbbbbb"
+	_, err := Record(r.root, RecordOptions{Sha: &sha, Out: recordTarget(t, r), Raw: raw, Range: &rng,
+		Decisions: []any{decisionObj(t, decRefuted)}, ReviewRecord: target})
+	if err != nil || stderr.Len() != 0 {
+		t.Fatalf("err %v, stderr %q", err, stderr)
+	}
+	if countReviewRecords(t, dataRoot) != 1 || written == "" {
+		t.Fatalf("records = %d, written %q", countReviewRecords(t, dataRoot), written)
+	}
+	f := readReviewRecord(t, written)["findings"].([]any)[0].(map[string]any)
+	if f["decision"] != "rejected" || f["problem"] != "x" {
+		t.Errorf("finding = %v", f)
+	}
+}
+
+func TestRecordDoneWithoutRawWritesNoReviewRecord(t *testing.T) {
+	r, _, target, stderr, dataRoot := reviewRecordRepo(t)
+	sha, rng := "abc1234", "aaaaaaa..bbbbbbb"
+	_, err := Record(r.root, RecordOptions{Sha: &sha, Out: recordTarget(t, r), Range: &rng,
+		Decisions: []any{decisionObj(t, decRefuted)}, ReviewRecord: target})
+	if err != nil || stderr.Len() != 0 || countReviewRecords(t, dataRoot) != 0 {
+		t.Errorf("err %v, stderr %q, records %d", err, stderr, countReviewRecords(t, dataRoot))
+	}
+}
+
+func TestRecordSkipWritesNoReviewRecord(t *testing.T) {
+	r, _, target, stderr, dataRoot := reviewRecordRepo(t)
+	skip := "te klein"
+	if _, err := Record(r.root, RecordOptions{Skip: &skip, Out: recordTarget(t, r), ReviewRecord: target}); err != nil {
+		t.Fatal(err)
+	}
+	if stderr.Len() != 0 || countReviewRecords(t, dataRoot) != 0 {
+		t.Errorf("stderr %q, records %d", stderr, countReviewRecords(t, dataRoot))
+	}
+}
+
+func TestRecordReviewRecordFailureIsWarning(t *testing.T) {
+	r, raw, target, stderr, _ := reviewRecordRepo(t)
+	file := filepath.Join(t.TempDir(), "plain")
+	r.writeAbs(file, "x")
+	target.DataRoot = func() (string, error) { return filepath.Join(file, "sub"), nil } // MkdirAll fails, also as root
+	out := recordTarget(t, r)
+	sha, rng := "abc1234", "aaaaaaa..bbbbbbb"
+	got, err := Record(r.root, RecordOptions{Sha: &sha, Out: out, Raw: raw, Range: &rng,
+		Decisions: []any{decisionObj(t, decRefuted)}, ReviewRecord: target})
+	if err != nil || got != out {
+		t.Fatalf("Record = %q, %v", got, err)
+	}
+	if !strings.Contains(stderr.String(), "roborev review record not written") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Errorf("state not written: %v", err)
+	}
+}
