@@ -151,7 +151,11 @@ func writeCleanup(out io.Writer, doc workplace.CleanupDoc) error {
 		return err
 	}
 	for _, l := range doc.Cleanup {
-		if _, err := fmt.Fprintf(out, "%s %s %s: %s\n", l.Repo, l.WorkspaceID, l.Path, l.Reason); err != nil {
+		line := fmt.Sprintf("%s %s %s: %s", l.Repo, l.WorkspaceID, l.Path, l.Reason)
+		if l.Recovery != "" {
+			line += "; recover: " + l.Recovery
+		}
+		if _, err := fmt.Fprintln(out, line); err != nil {
 			return err
 		}
 	}

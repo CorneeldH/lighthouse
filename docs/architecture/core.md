@@ -28,6 +28,7 @@ packages:
   - internal/hooks
   - internal/issuestate
   - internal/levellog
+  - internal/levelreport
   - internal/levels
   - internal/mdlinks
   - internal/orderedjson
@@ -116,6 +117,7 @@ paths:
 | [internal/hooks](../../internal/hooks) | Package hooks holds the hooks that run as `lighthouse hook <name>`. |
 | [internal/issuestate](../../internal/issuestate) | Package issuestate holds the deterministic rules of the issue status model: the state of an issue, the rank rule for its blocking label and giving an issue back to `To do`. |
 | [internal/levellog](../../internal/levellog) | Package levellog is the logbook of the stand `log`: one JSON line per report a component would have made, in a file per shared repository, outside the tracked files. |
+| [internal/levelreport](../../internal/levelreport) | Package levelreport builds the report behind `lighthouse level`: the level of the repo, the stand of every component and how often the components on `log` would have reported. |
 | [internal/levels](../../internal/levels) | Package levels models the entry levels (instapniveaus): which component of a pack is off, logging or on at a level, and what a repo has installed. |
 | [internal/mdlinks](../../internal/mdlinks) | Package mdlinks extracts markdown links the way the former Python link parser of pack/core did: a link in a file is relative and points to an existing target, an absolute link is always a problem. |
 | [internal/orderedjson](../../internal/orderedjson) | Package orderedjson reads and writes JSON while keeping the key order of objects. |
@@ -182,21 +184,21 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 - **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`.
   `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
-  `off` hook, writes a `log` hook's verdict to `internal/levellog`, and turns the verdict into an
-  exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
+  `off` hook, writes a `log` hook's verdict to `internal/levellog` (`Entries`, `ParseMoment` read
+  it back) and turns the verdict into an exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
   every hook in `pack/core/hooks/blocking`. The hooks themselves live in `internal/hooks`, with the
   heavier gates in their own packages: `internal/commitgate` (main-commit-gate, commit-test-gate),
   `internal/bashwrites` and `internal/turnroots` (what a Bash call wrote, in which checkout),
   `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody`
-  (pr-create-gate) and `internal/workflowguard` (workflow-push-gate).
+  (pr-create-gate) and `internal/workflowguard` (workflow-push-gate). `internal/levelreport` is the
+  only place the level report is built; `lighthouse level` and `serve` share it.
 - **Finding git commands.** `internal/gitinvocations` finds `git commit` and `git push` in an
   arbitrary shell command, also behind `cd` and `git -C`; every git path that comes back from git
   goes through `internal/gitpath` so that Windows output compares the same.
 - **The chain on a forge.** The skills talk to the forge through `lighthouse forge`, built on
-  `internal/forge` (GitHub over REST, GitLab, with the shared contract in
-  `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
-  `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
-  holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
+  `internal/forge` (GitHub over REST, GitLab, contract in `internal/forge/forgesuite`, fakes in
+  `internal/forge/forgetest` and `internal/forge/gitlabtest`). `internal/boardstart` moves the
+  board status, `internal/issuestate` holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
   posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
@@ -379,9 +381,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - Keeping the work file in the lighthouse data directory, outside the repo: a controller devcontainer
   mounts that directory mostly read-only and a path outside the repo breaks `gitpath` and the pusher.
 - Running Evidence rows through `deadline.RunCapture`: it writes to a temp file without a cap, so
-  `cat /dev/zero` would fill the disk until the timeout. `internal/evidence` has its own runner (4
-  MiB for stdout and stderr together, deadline, process group killed), proven by
-  `internal/evidence/run_test.go:TestRunRowOutputCapped`.
+  `cat /dev/zero` fills the disk until the timeout. `internal/evidence` has its own runner (4 MiB,
+  deadline, process group killed): `internal/evidence/run_test.go:TestRunRowOutputCapped`.
 
 ## Known pitfalls
 
@@ -391,10 +392,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/gitpath` passes it. `internal/levellog` is allowlisted: it cleans `--git-common-dir`
   itself, so the hash key of the existing logbooks stays put.
 - A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every
-  grandchild, so a gate that leaves `sleep 60 &` behind would hang `post` until its deadline,
-  `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
-- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`, so
-  `fix-pr` does not treat it as a conflict, `internal/forge/pr_test.go:TestMergeable`.
+  grandchild: `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
+- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`:
+  `internal/forge/pr_test.go:TestMergeable`.
 - gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
   endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
   empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.

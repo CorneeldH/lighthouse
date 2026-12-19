@@ -103,7 +103,8 @@ func TestSweepKeepsDirty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Leftover{{Repo: lcRepo, Issue: 945, WorkspaceID: ws945, Path: "/p/945", Reason: "uncommitted changes"}}
+	want := []Leftover{{Repo: lcRepo, Issue: 945, WorkspaceID: ws945, Path: "/p/945", Reason: "uncommitted changes",
+		Recovery: "git -C /p/945 status, then commit and push or discard the changes"}}
 	if !reflect.DeepEqual(ls, want) {
 		t.Errorf("leftovers = %+v, want %+v", ls, want)
 	}

@@ -1,7 +1,7 @@
 // Screenshot of the running UI for the README and the DoD.
 // Usage: node e2e/screenshot.mjs [url] [out] [tab] [--theme light|dark] [--width <px>]
 // Convention for out: ../docs/images/ui-<tab>-<theme>.png
-// tab is controller (the default), priorities or telemetry; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
+// tab is controller (the default), priorities, telemetry or levels; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
 // keeps only the Components and Timeline regions in the picture.
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -38,13 +38,14 @@ const REGIONS = {
   priorities: ['Priorities'],
   controller: ['Usage', 'Running runs', 'Open questions', 'Returned'],
   telemetry: ['Components', 'Timeline', 'Trajectories', 'Coverage'],
+  levels: ['Levels'],
 }
 if (!Object.hasOwn(REGIONS, tab)) {
-  console.error(`unknown tab ${tab}: want controller, priorities or telemetry`)
+  console.error(`unknown tab ${tab}: want controller, priorities, telemetry or levels`)
   process.exit(2)
 }
 // The regions a telemetry screenshot keeps; the long trajectory list and coverage stay out.
-const CROP = { telemetry: ['Components', 'Timeline'] }
+const CROP = { telemetry: ['Components', 'Timeline'], levels: ['Levels'] }
 const target = tab === 'controller' ? url : `${url.replace(/#.*$/, '')}#${tab}`
 
 const browser = await chromium.launch()
@@ -60,10 +61,17 @@ try {
   for (const name of REGIONS[tab]) {
     await page.getByRole('region', { name, exact: true }).waitFor({ state: 'visible', timeout: 30_000 })
   }
+  if (tab === 'levels') {
+    // Open the log of the first component on log, so the picture shows the lines too.
+    await page.getByRole('region', { name: 'Levels table', exact: true }).getByRole('button').first().click({ timeout: 30_000 })
+    await page.getByRole('region', { name: 'Log', exact: true }).waitFor({ state: 'visible', timeout: 30_000 })
+  }
   await page.getByText('Loading…').first().waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {})
   if ((await page.getByText('Loading…').count()) > 0) throw new Error('still loading')
   mkdirSync(dirname(out), { recursive: true })
   if (CROP[tab]) {
+    // A click above may have scrolled; the region boxes are viewport-relative.
+    await page.evaluate(() => window.scrollTo(0, 0))
     const boxes = []
     for (const name of CROP[tab]) {
       const box = await page.getByRole('region', { name, exact: true }).boundingBox()

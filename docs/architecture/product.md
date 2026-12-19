@@ -87,15 +87,16 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md).
   `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
   the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
-  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
-  for the lighthouse repo only and keep working under their full name.
+  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for
+  the lighthouse repo only; they keep working under their full name.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve` and no shared cache:
-  `questions` and `returned` (forge, `internal/cli/overviewcmd.go`, [server.md](server.md)) and
-  `telemetry components|coverage|timeline|trajectories [id]` (`internal/cli/telemetry_read.go`).
-  Exceptions: `get-health` (`lighthouse version`) and `get-latest-comment` (a redirect, no data);
-  `internal/cli/api_parity_test.go` holds it. Rejected: `serve` calling the CLI per request (a
-  process each, no refresher cache) and the HTTP API as base with the CLI as client (needs `serve`).
+  `questions`, `returned` (`internal/cli/overviewcmd.go`, [server.md](server.md)), `telemetry
+  components|coverage|timeline|trajectories [id]` (`internal/cli/telemetry_read.go`) and `level
+  [--json --since]` / `level log` (`internal/cli/level.go`; `serve` reads them through `newLevelReader`
+  in `serve_levels.go`). Exceptions: `get-health` (`lighthouse version`) and `get-latest-comment`
+  (no data); `internal/cli/api_parity_test.go` holds it. Rejected: `serve` calling the CLI per
+  request (a process each, no refresher cache) and the HTTP API as base (needs `serve`).
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel,
   after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
@@ -113,8 +114,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **The install page.** `docs/site/install.html` leads with a block per platform that downloads
   the binary and `SHA256SUMS` from `releases/latest/download/`, verifies the checksum and only
   then moves the binary to `~/.local/bin`. `docs/site/platform.js` (pure functions) picks the
-  visitor's platform; `docs/site/download.js` opens that block and fills the release label from
-  the GitHub API.
+  visitor's platform; `docs/site/download.js` opens that block and fills the release label (GitHub API).
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
   label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs` in
   the same package reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` (or
@@ -137,8 +137,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   path; `diff_touches` is null when the diff touches `go.mod`, `go.sum` or a non-test `.go` file outside
   the failed packages, or a failed package lies outside the module. `forge.Forge` serves it with
   `ChangeFiles` and `RefChecks`. Blind spots: `go.work`, `vendor/modules.txt`, cgo, CI config changes.
-- **Contributions.** `tools/check_cla` checks that every identity in a pull request is covered
-  by the signature register.
+- **Contributions.** `tools/check_cla` checks that every identity in a pull request is signed.
 
 ## Invariants
 
@@ -232,8 +231,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - A PR that only edits a direction document still runs the Go checks, because those documents are
   Go domain input, `ci/domains/domains_test.go:TestClassify`.
 - `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
-  and with `--json` print the document of `/api/runs` and `/api/cleanup`,
-  `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
+  and with `--json` print the document of `/api/runs` and `/api/cleanup`, a leftover's `recovery` too,
+  `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint` `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
 
 ## Where to start reading
 
