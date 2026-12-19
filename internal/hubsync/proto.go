@@ -42,7 +42,9 @@ type Ref struct {
 	SourceID string `json:"source_id,omitempty"`
 }
 
-// LogLine is one complete line of a hook log, identified by (FileKey, Offset).
+// LogLine is one complete line of a hook log, identified by (FileKey, Offset). FileKey names one
+// generation of the logbook, "<file key>-<head>" (levellog.Head), so a logbook written again from
+// the start never reuses the id of a line the hub already holds.
 type LogLine struct {
 	FileKey   string    `json:"file_key"`
 	Offset    int64     `json:"offset"`

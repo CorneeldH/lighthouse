@@ -190,6 +190,37 @@ func ReadFrom(root string, offset int64) (lines []Line, next int64, err error) {
 	return readLines(bufio.NewReader(f), start)
 }
 
+// headLen is the number of hex characters of Head.
+const headLen = 8
+
+// Head names the generation of the logbook of root: the first headLen hex characters of the
+// sha256 of its first full line, newline included. A logbook that is deleted or truncated and
+// written again starts with another line (each carries its time), so it gets another head. No
+// logbook, or no full line yet, is "".
+func Head(root string) (string, error) {
+	path, err := logPath(root)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	first, err := bufio.NewReader(f).ReadBytes('\n')
+	if errors.Is(err, io.EOF) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(first)
+	return hex.EncodeToString(sum[:])[:headLen], nil
+}
+
 // startOffset positions f at offset, or at 0 when the file is smaller than offset.
 func startOffset(f *os.File, offset int64) (int64, error) {
 	info, err := f.Stat()

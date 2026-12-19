@@ -205,9 +205,16 @@ func (s *sender) logUnits() ([]unit, error) {
 	return out, nil
 }
 
-// repoLog turns the new lines of one logbook into units. A file with nothing new to send but a
-// moved end (only lines that do not parse, or a file that shrank) moves its cursor right away.
-func (s *sender) repoLog(r LogRepo, key string) ([]unit, error) {
+// repoLog turns the new lines of one logbook into units. The lines travel under the file key of
+// the logbook's generation, logGeneration, which also keys the cursor: a logbook written again
+// from the start reads from 0 and never reuses an offset the hub already holds. A file with
+// nothing new to send but a moved end (only lines that do not parse) moves its cursor right away.
+func (s *sender) repoLog(r LogRepo, file string) ([]unit, error) {
+	head, err := levellog.Head(r.Root)
+	if err != nil || head == "" {
+		return nil, err
+	}
+	key := logGeneration(file, head)
 	off, err := s.env.State.LogCursor(key)
 	if err != nil {
 		return nil, err
@@ -232,6 +239,9 @@ func (s *sender) repoLog(r LogRepo, key string) ([]unit, error) {
 	}
 	return units, nil
 }
+
+// logGeneration is the file key of one generation of a logbook: its file key and its head.
+func logGeneration(file, head string) string { return file + "-" + head }
 
 // run sends the queue front to back; a batch the hub answers in part goes back to the front.
 func (s *sender) run(ctx context.Context) error {

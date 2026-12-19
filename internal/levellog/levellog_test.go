@@ -322,3 +322,35 @@ func TestFileKeyMatchesLogPath(t *testing.T) {
 		t.Errorf("logPath base %q, key %q", got, key)
 	}
 }
+
+// Fails when Head hashes something other than the first complete line: a part without a newline,
+// a later line, or nothing.
+func TestHeadIsTheFirstFullLine(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	head := func() string {
+		t.Helper()
+		h, err := Head(main)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if h := head(); h != "" {
+		t.Errorf("head without a logbook = %q, want empty", h)
+	}
+	path := logFile(t, main)
+	appendRaw(t, path, "garbage")
+	if h := head(); h != "" {
+		t.Errorf("head of a part without newline = %q, want empty", h)
+	}
+	appendRaw(t, path, "\nnext\n")
+	if h := head(); h != "233d4809" {
+		t.Errorf("head = %q, want 233d4809 (sha256 of \"garbage\\n\")", h)
+	}
+	if err := os.WriteFile(path, []byte("other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if h := head(); h != "7e4fa2eb" {
+		t.Errorf("head of the new file = %q, want 7e4fa2eb", h)
+	}
+}

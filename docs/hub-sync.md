@@ -27,6 +27,11 @@ tegelijk (`hub/send.lock` in de state-map); een tweede slaat over.
   `source_id` van een werkmachine op als `<machine>:<source_id>`, zodat machines elkaar niet botsen.
   Een absoluut planpad in de `source_id` van een ledger-finding gaat mee als de eerste 12
   hex-tekens van zijn sha256: hetzelfde vanuit elke map waarin `collect` of `hub send` draait.
+- Een logregel heet `(bestandssleutel, byte-offset)`. De bestandssleutel noemt één generatie van het
+  logboek: de sleutel van het bestand plus de hash van zijn eerste volledige regel
+  (`levellog.Head`). Een logboek dat verwijderd of geleegd wordt en opnieuw groeit, begint met een
+  andere regel, krijgt een nieuwe sleutel en een eigen cursor vanaf 0; zo overschrijft het geen
+  offset die de hub al heeft en slaat het geen regels over.
 - Paden gaan relatief aan hun wortel of leeg mee; de home-map in een logregel wordt `~`.
   `sessions.transcript_path` gaat niet mee.
 - Van een traject gaan alleen `plan_tasks`, `plan_path`, `route` en `area` mee; `assignment` en

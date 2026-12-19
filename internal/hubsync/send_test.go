@@ -479,6 +479,16 @@ func fileKey(t *testing.T, root string) string {
 	return k
 }
 
+// genKey is the file key of the current generation of root's logbook, as the lines travel.
+func genKey(t *testing.T, root string) string {
+	t.Helper()
+	head, err := levellog.Head(root)
+	if err != nil || head == "" {
+		t.Fatalf("Head = %q, %v", head, err)
+	}
+	return fileKey(t, root) + "-" + head
+}
+
 func logSize(t *testing.T, root string) int64 {
 	t.Helper()
 	dir, err := levellog.Dir()
@@ -514,7 +524,7 @@ func TestSendScrubsHomeInLogLines(t *testing.T) {
 		t.Fatalf("log lines = %+v (result %+v), want 1", lines, res)
 	}
 	got := lines[0]
-	want := LogLine{FileKey: fileKey(t, root), Offset: 0, Repo: repoName, Component: componentWT, At: t0,
+	want := LogLine{FileKey: genKey(t, root), Offset: 0, Repo: repoName, Component: componentWT, At: t0,
 		Line: "blocked a write in ~/repo/x.go"}
 	if got != want {
 		t.Errorf("log line = %+v, want %+v", got, want)
@@ -536,8 +546,8 @@ func TestSendLogCursorPerFile(t *testing.T) {
 	env.Repos = []LogRepo{{Root: a, Slug: "o/a"}, {Root: b, Slug: "o/b"}}
 	mustSend(t, env)
 	sizeA := logSize(t, a)
-	wantLog(t, env.State, fileKey(t, a), sizeA)
-	wantLog(t, env.State, fileKey(t, b), logSize(t, b))
+	wantLog(t, env.State, genKey(t, a), sizeA)
+	wantLog(t, env.State, genKey(t, b), logSize(t, b))
 
 	appendLog(t, a, "four")
 	before := len(hub.received())
@@ -546,7 +556,7 @@ func TestSendLogCursorPerFile(t *testing.T) {
 	if len(lines) != 1 || lines[0].Line != "four" || lines[0].Offset != sizeA || lines[0].Repo != "o/a" {
 		t.Errorf("second run log = %+v; want only line four at offset %d", lines, sizeA)
 	}
-	wantLog(t, env.State, fileKey(t, a), logSize(t, a))
+	wantLog(t, env.State, genKey(t, a), logSize(t, a))
 }
 
 func seedLedgerFinding(t *testing.T, db *sql.DB, sourceID string) {
