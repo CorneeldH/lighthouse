@@ -189,3 +189,35 @@ func TestCompareReviewers_RecoveryMeasuredVersusNot(t *testing.T) {
 		}
 	}
 }
+
+// TestCompareReviewers_NamesMachines: on the hub the counts include the rows of the work
+// machines, so the report names each machine and when it last sent, and says so when there are none.
+func TestCompareReviewers_NamesMachines(t *testing.T) {
+	compareEnv(t)
+	seedCompareDB(t, 0, func(int) string { return "" })
+	_, out, _ := runCompareReviewers(t)
+	if !strings.Contains(out, "## Machines\n\n- geen: alleen de rijen van deze machine.\n") {
+		t.Errorf("output without machines lacks the empty block:\n%s", out)
+	}
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.OpenShared(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`INSERT INTO hub_machines (machine, last_sent) VALUES ('laptop', '2026-12-18T09:12:00Z'), ('desk', '2026-12-17T08:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	code, out, errOut := runCompareReviewers(t)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %s", code, errOut)
+	}
+	want := "## Machines\n\nDe tellingen hierboven omvatten de rijen van deze machines.\n\n" +
+		"- desk: laatst gestuurd 2026-12-17 08:00\n- laptop: laatst gestuurd 2026-12-18 09:12\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("output lacks the machines block %q:\n%s", want, out)
+	}
+}
