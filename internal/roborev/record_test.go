@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 )
 
@@ -291,7 +292,7 @@ func reviewRecordRepo(t *testing.T) (r *pushGateRepo, raw string, target *Review
 
 func countReviewRecords(t *testing.T, dataRoot string) int {
 	t.Helper()
-	found, _ := filepath.Glob(filepath.Join(dataRoot, "roborev-review", "*", "*", "record.json"))
+	found, _ := dirglob.Glob(dataRoot, "roborev-review/*/*/record.json")
 	return len(found)
 }
 
