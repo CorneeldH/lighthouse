@@ -81,6 +81,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
   subcommand. To find where a command does its work, open its file in `internal/cli` (for
   example `internal/cli/tick.go` or `internal/cli/init.go`) and follow the call into its area.
+- **Evidence publish.** `internal/cli/evidence.go` adds `lighthouse evidence publish <png> --issue <nr> --command <cell>`,
+  which prints the screenshot link for a UI Evidence row (details in `core.md`, *UI evidence*).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`,
