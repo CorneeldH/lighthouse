@@ -341,3 +341,40 @@ func TestTelemetryTrajectoryIDRefusesFilters(t *testing.T) {
 		t.Errorf("--db with an id: exit %d, stderr %q", code, errOut)
 	}
 }
+
+// TestTelemetryComponentsWithoutScoresTable pins that a database at version 26, without the
+// optional score tables, still shows its telemetry: the read commands do not migrate.
+func TestTelemetryComponentsWithoutScoresTable(t *testing.T) {
+	r := newTGRig(t)
+	r.seedFilled()
+	st, err := store.OpenShared(context.Background(), r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`DROP TABLE scores`, `DROP TABLE score_config_subjects`,
+		`DROP TABLE score_config_labels`, `DROP TABLE score_configs`, `PRAGMA user_version = 26`} {
+		if _, err := st.DB.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = st.Close()
+
+	code, out, errOut := r.run("components")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	var got telreport.ComponentsReport
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("decode: %v\n%s", err, out)
+	}
+	if len(got.Blocks) == 0 {
+		t.Fatalf("no blocks on a version-26 database:\n%s", out)
+	}
+	_, out, _ = r.run("trajectories")
+	var list struct {
+		Trajectories []any `json:"trajectories"`
+	}
+	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Trajectories) != 2 {
+		t.Errorf("want the two trajectories on a version-26 database, got %s (%v)", out, err)
+	}
+}

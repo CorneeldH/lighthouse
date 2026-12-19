@@ -50,6 +50,8 @@ type Deps struct {
 	Node            http.Handler // the node-API under /api/node/; nil without [node] in host.toml
 	// Telemetry serves the telemetry endpoints; nil leaves them out.
 	Telemetry TelemetryReader
+	// Levels serves the level endpoints; nil leaves them out.
+	Levels LevelReader
 	// ScheduledFailures lists the unseen failed scheduled runs of the served repos; nil leaves
 	// the scheduled endpoints out.
 	ScheduledFailures func(context.Context) ([]runs.Failure, error)
@@ -96,6 +98,9 @@ func New(site fs.FS, d Deps) http.Handler {
 	}
 	if d.Telemetry != nil {
 		registerTelemetry(api, d.Telemetry)
+	}
+	if d.Levels != nil {
+		registerLevels(api, d.Levels)
 	}
 	if d.ScheduledFailures != nil && d.MarkScheduledSeen != nil {
 		registerScheduled(api, d.ScheduledFailures, d.MarkScheduledSeen)

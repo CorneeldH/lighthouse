@@ -68,22 +68,25 @@ own; it shows what the tick, triage and the board decide. The periodic report of
     (`web/src/components/Header.tsx`), all only on `stale`. Repair: [Build from a clone](../install.md#build-from-a-clone).
   - `/ui-build.json` exposes the checkout path to whoever can reach the server. Accepted: the tailnet is the boundary.
 - **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
-  the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
-  seconds, closes the database and exits 0, also when the deadline cut connections short.
+  the lock on its database and runs the migrations (numbered, atomic). On SIGINT or SIGTERM it
+  shuts down within 10 s, closes the database and exits 0, also when the deadline cut connections.
 - **Forge blocks.** `internal/overview` builds the lists of open questions and returned issues
-  (a `🤖 Afgehandeld` from an untrusted author does not settle a Returned there) and `internal/priorities` the prioritisation view, ordered by the weight of
-  `internal/prioweight`. `refresher.go` in `internal/server` rebuilds them on an interval and
-  serves the stored result; `internal/forgecache` is the persistent store behind the ETag cache
-  of the forge client.
-- **The database.** `internal/store` opens the SQLite database that serve, tick and run share,
-  with numbered migrations that run atomically.
+  (a `🤖 Afgehandeld` from an untrusted author does not settle a Returned there) and
+  `internal/priorities` the prioritisation view, ordered by `internal/prioweight`. `refresher.go`
+  in `internal/server` rebuilds them on an interval and serves the stored result;
+  `internal/forgecache` is the persistent store behind the forge client's ETag cache.
+- **The database.** `internal/store` opens the SQLite database that serve, tick and run share.
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
-  classification and labelling rules; `internal/telemetry/report/e2efixture` seeds a database for
-  the Playwright tests in `web/e2e`.
+  classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
   Its `report.*View` functions build each endpoint's JSON; the handlers in `internal/server/telemetry.go`
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
-  read-only connection without a running `serve`.
+  read-only connection without a running `serve`. `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
+- **Levels.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
+  (`server.LevelReader`, `internal/server/levels.go`); `newLevelReader` (`internal/cli/serve_levels.go`)
+  maps each slug of `[dispatch] repos` to its checkout. A repo with no path or no git repository is
+  `available: false` with a `reason`, status 200, not an error; unknown slug 404, bad moment 422.
+  The report is `internal/levelreport`, as in `lighthouse level --json`. Tab *Levels*; logbook per machine.
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,
   not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled
@@ -262,7 +265,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - The API matches its OpenAPI snapshot, `internal/server/openapi_snapshot_test.go:TestOpenAPISnapshot`.
 - Every operation of the OpenAPI description has a CLI command or an exception with a reason (temporary ones name the issue that closes them), `internal/cli/api_parity_test.go:TestAPIParity`.
 - `lighthouse priorities` and `lighthouse priorities set-rank` close the two exceptions of #768: they call the same Go functions as the endpoints, `priorities.Load` and `priorities.Rank`, and `internal/cli/priorities_parity_test.go:TestPrioritiesCommandMatchesEndpoint` and `internal/cli/priorities_parity_test.go:TestSetRankCommandMatchesEndpoint` test each pair.
-- `get-runs` and `get-cleanup` have the commands `lighthouse runs [--repo <owner/name>] [--json]` and `lighthouse cleanup [--json]`. Endpoint and command build the same document, `dispatch.RunsDoc` and `workplace.CleanupDoc`, so `--json` prints what the endpoint serves; exit 0 also for an empty list, 1 for a database error (for `runs` also a `host.toml` that does not load), 2 for wrong usage, `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
+- `get-runs` and `get-cleanup` have the commands `lighthouse runs [--repo <owner/name>] [--json]` and `lighthouse cleanup [--json]`. Endpoint and command build the same document, `dispatch.RunsDoc` and `workplace.CleanupDoc`, so `--json` prints what the endpoint serves; exit 0 also for an empty list, 1 for a database error (for `runs` also a `host.toml` that does not load), 2 for wrong usage, `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`. A `Leftover` of `/api/cleanup` carries an optional `recovery` string (a command to free the workspace) that the UI and `lighthouse cleanup` show next to the reason, `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
 
 ## Where to start reading
 

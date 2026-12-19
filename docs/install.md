@@ -117,7 +117,8 @@ and leaves the deleting to you.
 - **Overrides.** `[components]` in `lighthouse.toml` sets one component to `off`, `log` or `on`,
   whatever the level says. `log` exists only for the Go hooks of core: the hook runs, never blocks
   and never speaks, and writes what it would have reported to a logbook outside the repository,
-  which `lighthouse level` counts. The base components (`run.sh`, `blocking`, `usage-gate`,
+  which `lighthouse level` counts and `lighthouse level log` lists. The logbook is per machine:
+  `lighthouse serve` sees only what hooks on that machine wrote. The base components (`run.sh`, `blocking`, `usage-gate`,
   `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) cannot be overridden.
   A skill that is on cannot hand over to a skill that is off; `init` refuses that.
 - **Core gates.** `main-commit-gate`, `worktree-check` and `pr-create-gate` keep the repository
