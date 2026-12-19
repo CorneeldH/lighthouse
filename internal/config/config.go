@@ -46,6 +46,29 @@ var requiredStatusOptions = []string{"To do", "In progress", "Done"}
 
 var languages = []string{"nl", "en"}
 
+// Status modes: where an issue's status lives. Board is a forge board, Labels a single status
+// label per issue.
+const (
+	StatusModeBoard  = "board"
+	StatusModeLabels = "labels"
+)
+
+// StatusModes are the values forge.status may have.
+var statusModes = []string{StatusModeBoard, StatusModeLabels}
+
+// CheckStatusMode validates forge.status: an unknown value is an error, and so is labels next to
+// a [forge.board] table. The one check config.Load and repoconfig.LoadFile share. An empty
+// status is board mode.
+func CheckStatusMode(path, status string, hasBoard bool) error {
+	if status != "" && !contains(statusModes, status) {
+		return errf("%s: key forge.status must be 'board' or 'labels', not %s", path, pyStrRepr(status))
+	}
+	if status == StatusModeLabels && hasBoard {
+		return errf("%s: key forge.status = 'labels' cannot be combined with a [forge.board] table; remove one of the two", path)
+	}
+	return nil
+}
+
 // forgeKinds are the values forge.kind may have.
 var forgeKinds = []string{"github", "gitlab"}
 
@@ -79,6 +102,7 @@ const (
 var schema = []struct{ key, kind string }{
 	{"forge.default_branch", kStr},
 	{"forge.token_env", kStr},
+	{"forge.status", kStr},
 	{"paths.specs", kStr},
 	{"paths.plans", kStr},
 	{"paths.tenets", kStr},
@@ -95,6 +119,9 @@ var schema = []struct{ key, kind string }{
 	{"labels.needs_action", kStr},
 	{"labels.location_prefix", kStr},
 	{"labels.area_prefix", kStr},
+	{"labels.status_todo", kStr},
+	{"labels.status_in_progress", kStr},
+	{"labels.status_controller", kStr},
 	{"test_gate.command", kStr},
 	{"test_gate.on", kStr},
 	{"test_gate.deadline_seconds", kInt},
@@ -149,6 +176,7 @@ var schema = []struct{ key, kind string }{
 // set. Lists are []any; Default hands out a fresh copy.
 var defaults = map[string]any{
 	"forge.default_branch":                   "main",
+	"forge.status":                           "board",
 	"paths.specs":                            "docs/developer/planning/specs",
 	"paths.plans":                            "docs/developer/planning/plans",
 	"paths.search_dirs":                      []any{"."},
@@ -156,6 +184,9 @@ var defaults = map[string]any{
 	"labels.blocked_external":                "blocked-external",
 	"labels.needs_session":                   "needs-session",
 	"labels.needs_action":                    "needs-action",
+	"labels.status_todo":                     "to-do",
+	"labels.status_in_progress":              "in-progress",
+	"labels.status_controller":               "controller",
 	"test_gate.on":                           "commit",
 	"test_gate.deadline_seconds":             int64(270),
 	"test_gate.slots":                        int64(2),
@@ -322,6 +353,8 @@ type Config struct {
 	Host     string // "" when absent; set only with kind gitlab
 	Language string
 	Board    *Board
+	// StatusMode is forge.status: "board" (default) or "labels".
+	StatusMode string
 	// Level is the top-level `level`, "" when unset; Components holds the raw [components]
 	// stands (off, log or on) by component name. Neither name is checked against a pack here.
 	Level      string
@@ -757,7 +790,7 @@ func Parse(data []byte, path string) (*Config, error) {
 
 func build(data map[string]any, md toml.MetaData, rawPath string) (*Config, error) {
 	path := pyPath(rawPath)
-	c := &Config{Language: "en", Raw: data, Path: rawPath, order: documentOrder(md)}
+	c := &Config{Language: "en", StatusMode: StatusModeBoard, Raw: data, Path: rawPath, order: documentOrder(md)}
 
 	if _, ok := data["forge"]; ok {
 		if err := c.buildForge(data, path); err != nil {
@@ -797,7 +830,18 @@ func (c *Config) buildForge(data map[string]any, path string) error {
 	if err := c.forgeHost(forge, path); err != nil {
 		return err
 	}
-	if _, ok := forge["board"]; ok {
+	_, hasBoard := forge["board"]
+	if _, ok := forge["status"]; ok {
+		status, err := getString(forge, "status", "forge.", path)
+		if err != nil {
+			return err
+		}
+		if err := CheckStatusMode(path, status, hasBoard); err != nil {
+			return err
+		}
+		c.StatusMode = status
+	}
+	if hasBoard {
 		board, err := getTable(forge, "board", "forge.", path)
 		if err != nil {
 			return err
