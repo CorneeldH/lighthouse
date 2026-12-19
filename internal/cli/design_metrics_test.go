@@ -1,0 +1,209 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/CorneeldH/lighthouse/internal/designmetrics"
+	"github.com/CorneeldH/lighthouse/internal/designmetrics/designmetricstest"
+	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/workplace"
+)
+
+// Classification: cli-output (exit code, stdout) over git and SQLite. These tests fail if measure
+// stops writing under cli_run, writes a period record, turns a failing axis into a non-zero exit,
+// maps a config typo to another code than 2, or report mixes the manual round into the scheduled one.
+
+const (
+	dmSlug     = "o/r"
+	dmHotspots = "hotspots"
+	dmAmp      = "change_amp"
+)
+
+var dmT0 = time.Date(2026, 12, 7, 5, 0, 0, 0, time.UTC)
+
+// dmAxis is an axis with a fixed result or error.
+type dmAxis struct {
+	name string
+	head float64
+	err  error
+}
+
+func (a dmAxis) Name() string { return a.name }
+
+func (a dmAxis) Measure(context.Context, designmetrics.Options) (designmetrics.Result, error) {
+	if a.err != nil {
+		return designmetrics.Result{}, a.err
+	}
+	h, n := a.head, 5.0
+	res := designmetrics.Result{Axis: a.name, Status: designmetrics.StatusMeasured, Head: &h,
+		Detail: []string{"detail van " + a.name}}
+	res.Scores = []designmetrics.Score{{Name: "design.hotspots.top10", Value: &h},
+		{Name: "design.change_amp.n", Period: "2026-11", Value: &n}}
+	return res, nil
+}
+
+type dmRig struct {
+	*designmetricstest.Rig
+	t    *testing.T
+	db   string
+	now  time.Time
+	axes []designmetrics.Axis
+}
+
+func newDMRig(t *testing.T, extraToml string) *dmRig {
+	t.Helper()
+	rig := designmetricstest.NewRig(t)
+	rig.Commit(dmT0.AddDate(0, -1, 0), "config", map[string]string{
+		"lighthouse.toml": "[forge]\nrepo = \"" + dmSlug + "\"\n" + extraToml})
+	return &dmRig{Rig: rig, t: t, db: filepath.Join(t.TempDir(), "l.db"), now: dmT0,
+		axes: []designmetrics.Axis{dmAxis{name: dmAmp, head: 9}, dmAxis{name: dmHotspots, head: 1000}}}
+}
+
+func (r *dmRig) run(args ...string) (int, string, string) {
+	r.t.Helper()
+	env := designMetricsEnv{Run: workplace.ExecRunner(), Now: func() time.Time { return r.now },
+		Axes: func() []designmetrics.Axis { return r.axes }}
+	var out, errOut bytes.Buffer
+	root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+	root.AddCommand(newDesignMetricsCommand(env))
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs(append([]string{"design-metrics"}, append(args, "--repo-dir", r.Dir, "--db", r.db)...))
+	return execute(root, &errOut), out.String(), errOut.String()
+}
+
+func (r *dmRig) count(query string, args ...any) int {
+	r.t.Helper()
+	st, err := store.OpenShared(context.Background(), r.db)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	var n int
+	if err := st.DB.QueryRow(query, args...).Scan(&n); err != nil {
+		r.t.Fatal(err)
+	}
+	return n
+}
+
+// scheduled writes a scheduled round of the repo, as the job does.
+func (r *dmRig) scheduled(at time.Time, head float64) {
+	r.t.Helper()
+	st, err := store.OpenShared(context.Background(), r.db)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	res, err := st.DB.Exec(`INSERT INTO runs (repo, schedule, session_id, mode, trigger, trigger_key, attempt,
+		started_at, ended_at, outcome) VALUES (?, 'design-metrics', 'dm', 'start', 'scheduled', 'dm', 1, ?, ?, 'done')`,
+		dmSlug, at.Format(time.RFC3339), at.Format(time.RFC3339))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	rr := designmetrics.RunRound(context.Background(), designmetrics.Options{}, []designmetrics.Axis{dmAxis{name: dmHotspots, head: head}})
+	rr.Tree = designmetrics.Tree{SHA: "abc", Fresh: true}
+	sub := designmetrics.ScheduledSubject(strconv.FormatInt(id, 10))
+	if err := designmetrics.WriteRound(context.Background(), st.DB, dmSlug, sub, at, rr, false); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := designmetrics.WriteDecision(context.Background(), st.DB, dmSlug, sub, at, designmetrics.DecisionNothing); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func formatInt(n int64) string {
+	return strings.TrimSpace(strings.Join([]string{string(rune('0' + n%10))}, ""))
+}
+
+func TestDesignMetricsMeasureWritesManualRound(t *testing.T) {
+	r := newDMRig(t, "")
+	code, out, errOut := r.run("measure")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{"change amp.       p90 9", "detail van hotspots", "hotspots          top10 1 000"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("out = %q, want %q", out, want)
+		}
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE subject_kind = 'cli_run' AND subject_id LIKE 'cli-o/r-%'`); n == 0 {
+		t.Error("no cli_run records for the manual round")
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE subject_kind = 'period'`); n != 0 {
+		t.Errorf("period records = %d, want 0: a manual round writes no months", n)
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.round.decision'`); n != 0 {
+		t.Errorf("decision records = %d, want 0: measure decides nothing", n)
+	}
+}
+
+func TestDesignMetricsMeasureOneAxis(t *testing.T) {
+	r := newDMRig(t, "")
+	_, out, _ := r.run("measure", "--axis", dmHotspots)
+	if strings.Contains(out, "change amp.") || !strings.Contains(out, "hotspots") {
+		t.Errorf("out = %q, want only hotspots", out)
+	}
+	if code, _, _ := r.run("measure", "--axis", "nope"); code != 2 {
+		t.Errorf("unknown axis exit = %d, want 2", code)
+	}
+}
+
+func TestDesignMetricsMeasureFailingAxisIsExitZero(t *testing.T) {
+	r := newDMRig(t, "")
+	r.axes = []designmetrics.Axis{dmAxis{name: dmAmp, err: errors.New("git stuk")}, dmAxis{name: dmHotspots, head: 1000}}
+	code, out, errOut := r.run("measure")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if !strings.Contains(out, "niet gemeten: git stuk") || !strings.Contains(out, "top10 1 000") {
+		t.Errorf("out = %q, want the reason and the other axis", out)
+	}
+}
+
+func TestDesignMetricsConfigTypoIsExitTwo(t *testing.T) {
+	r := newDMRig(t, "[design_metrics]\nthreshhold = 0.3\n")
+	for _, sub := range []string{"measure", "report"} {
+		code, _, errOut := r.run(sub)
+		if code != 2 || !strings.Contains(errOut, "threshhold") {
+			t.Errorf("%s: exit %d, stderr %q, want 2 naming the key", sub, code, errOut)
+		}
+	}
+}
+
+func TestDesignMetricsReportShowsScheduledAndManualApart(t *testing.T) {
+	r := newDMRig(t, "")
+	r.scheduled(dmT0.AddDate(0, 0, -14), 1000)
+	r.scheduled(dmT0.AddDate(0, 0, -7), 1100)
+	r.now = dmT0
+	r.axes = []designmetrics.Axis{dmAxis{name: dmHotspots, head: 5000}}
+	if code, _, errOut := r.run("measure"); code != 0 {
+		t.Fatalf("measure: exit %d, stderr %q", code, errOut)
+	}
+	code, out, errOut := r.run("report")
+	if code != 0 {
+		t.Fatalf("report: exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{"top10 1 100 (vorige 1 000, +10,0 %)", "handmatig", "hotspots top10 5 000"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report = %q, want %q", out, want)
+		}
+	}
+}
+
+func TestDesignMetricsReportWithoutRounds(t *testing.T) {
+	r := newDMRig(t, "")
+	code, out, _ := r.run("report", "--axis", dmHotspots)
+	if code != 0 || !strings.Contains(out, "hotspots          niet gemeten") {
+		t.Errorf("exit %d, out %q", code, out)
+	}
+}
