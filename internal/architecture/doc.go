@@ -27,6 +27,17 @@ type PathEntry struct {
 	Affects       bool
 }
 
+// FactoryEntry is one item of the hand-written on_the_way or repo_only list of factory.md.
+// Issue is the raw value ("" when absent; validated by the check); Text is the summary of an
+// on_the_way item or the reason of a repo_only item.
+type FactoryEntry struct {
+	Path, Issue, Text string
+	Line              int
+}
+
+// factoryFile is the doc that holds the factory lists; it is no area doc.
+const factoryFile = "factory.md"
+
 // FrontMatter is the YAML header of a doc.
 type FrontMatter struct {
 	Area             string
@@ -35,6 +46,8 @@ type FrontMatter struct {
 	SummaryMultiline bool // literal/folded style, or the value takes more than its own line
 	Packages, Skills []Entry
 	Paths            []PathEntry
+	OnTheWay         []FactoryEntry
+	RepoOnly         []FactoryEntry
 }
 
 // Doc is one parsed architecture doc.
@@ -123,6 +136,18 @@ func (d *Doc) parseFront(end int) error {
 			if err := d.parsePaths(v); err != nil {
 				return err
 			}
+		case "on_the_way":
+			es, err := factoryEntries(v, k.Value, "summary")
+			if err != nil {
+				return err
+			}
+			d.Front.OnTheWay = es
+		case "repo_only":
+			es, err := factoryEntries(v, k.Value, "reason")
+			if err != nil {
+				return err
+			}
+			d.Front.RepoOnly = es
 		default:
 			return fmt.Errorf("front matter line %d: unknown key %q", k.Line+1, k.Value)
 		}
@@ -182,6 +207,36 @@ func pathEntry(item *yaml.Node) (PathEntry, error) {
 	return pe, nil
 }
 
+// factoryEntries decodes the list key of factory.md; textKey is the one key besides path and
+// issue that list takes (summary or reason).
+func factoryEntries(v *yaml.Node, key, textKey string) ([]FactoryEntry, error) {
+	if v.Kind != yaml.SequenceNode {
+		return nil, fmt.Errorf("front matter: %s is not a list", key)
+	}
+	var out []FactoryEntry
+	for _, item := range v.Content {
+		if item.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("front matter line %d: a %s entry is not a mapping", item.Line+1, key)
+		}
+		fe := FactoryEntry{Line: item.Line + 1}
+		for j := 0; j+1 < len(item.Content); j += 2 {
+			k, val := item.Content[j], item.Content[j+1]
+			switch k.Value {
+			case "path":
+				fe.Path = val.Value
+			case "issue":
+				fe.Issue = val.Value
+			case textKey:
+				fe.Text = val.Value
+			default:
+				return nil, fmt.Errorf("front matter line %d: unknown %s key %q", k.Line+1, key, k.Value)
+			}
+		}
+		out = append(out, fe)
+	}
+	return out, nil
+}
+
 func entries(v *yaml.Node, key string) ([]Entry, error) {
 	if v.Kind != yaml.SequenceNode {
 		return nil, fmt.Errorf("front matter: %s is not a list", key)
@@ -221,7 +276,22 @@ func (d *Doc) findMarkers() error {
 	return nil
 }
 
-// ReadDocs reads <Dir>/README.md (nil when absent) and every other <Dir>/*.md, sorted by Path.
+// ReadFactory reads <Dir>/factory.md; nil, nil when the file is absent or Dir is off.
+func ReadFactory(root string, cfg Config) (*Doc, error) {
+	if cfg.Dir == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(cfg.Dir), factoryFile))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ParseDoc(path.Join(cfg.Dir, factoryFile), b)
+}
+
+// ReadDocs reads <Dir>/README.md (nil when absent) and every other <Dir>/*.md except factory.md, sorted by Path.
 func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, err error) {
 	if cfg.Dir == "" {
 		return nil, nil, nil
@@ -235,7 +305,7 @@ func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, err error) {
 		return nil, nil, err
 	}
 	for _, e := range ents {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == factoryFile {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
