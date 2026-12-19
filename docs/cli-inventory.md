@@ -27,11 +27,11 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `architecture check` | no | → #988 | yes | yes | none |
 | `architecture closes` | no | → #988 | yes | yes | payload |
 | `architecture generate` | no | it writes the generated blocks into the architecture docs; the files are the result | yes | yes | none |
-| `ask` | no | it posts one comment and prints its URL, or with --dry-run the question for a person to read | → #991 | → #992 | none |
-| `board-start` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
+| `ask` | no | it posts one comment and prints its URL, or with --dry-run the question for a person to read | yes | → #992 | none |
+| `board-start` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | → #992 | none |
 | `brake` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `brake faults` | no | flag | yes | yes | none |
-| `brake seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | the exit codes are in the help of the parent command | none |
+| `brake seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `channel` | no | it prints one word, release or dev, that a script reads as is | → #991 | → #992 | none |
 | `check-hooks` | no | → #988 | yes | yes | none |
 | `check-instructions` | no | → #988 | yes | yes | none |
@@ -96,7 +96,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `gate go` | no | it passes the output of the command it runs through unchanged | yes | → #992 | passthrough |
 | `gate node` | no | it passes the output of the npm scripts it runs through unchanged | yes | → #992 | passthrough |
 | `gather` | no | default | yes | → #992 | none |
-| `handle-return` | no | it posts one comment and prints its URL | → #991 | → #992 | none |
+| `handle-return` | no | it posts one comment and prints its URL | yes | → #992 | none |
 | `headings` | no | it prints one heading line for a skill to write as is | → #991 | → #992 | none |
 | `history` | no | default | yes | yes | none |
 | `hook` | no | the output follows the hook contract of the harness, not a report | yes | hook contract: exit 2 blocks, see CLAUDE.md | payload |
@@ -119,7 +119,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `measure-start-issue-kpi` | no | → #989 | yes | → #992 | none |
 | `memory` | no | group | group | group | group |
 | `memory scan` | no | format | → #991 | → #992 | none |
-| `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
+| `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | → #992 | none |
 | `pins` | no | group | group | group | group |
 | `pins check` | no | flag | yes | yes | none |
 | `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | → #991 | → #992 | none |
@@ -136,7 +136,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `protocol` | no | group | group | group | group |
 | `protocol parse-header` | no | default | yes | yes | payload |
 | `protocol robot` | no | it prints one fixed line, the robot that opens a protocol comment | → #991 | → #992 | none |
-| `push-workflows` | no | a step of a controller run that tick starts; it pushes and posts on the forge | → #991 | → #992 | none |
+| `push-workflows` | no | a step of a controller run that tick starts; it pushes and posts on the forge | yes | → #992 | none |
 | `questions` | no | flag | yes | yes | none |
 | `red-cause` | no | default | yes | → #992 | none |
 | `releases` | no | default | → #991 | → #992 | none |
@@ -155,31 +155,31 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `roborev-gate fixed` | no | default | yes | the exit codes are in the help of the parent command | none |
 | `roborev-gate gate` | no | default | yes | the exit codes are in the help of the parent command | none |
 | `roborev-gate record` | no | it writes the state file of the review; the file is the result | yes | the exit codes are in the help of the parent command | none |
-| `route-mark` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
+| `route-mark` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | → #992 | none |
 | `run` | no | → #990 | yes | → #992 | none |
 | `runs` | no | flag | yes | yes | none |
 | `scheduled` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `scheduled failures` | no | flag | yes | yes | none |
-| `scheduled seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | the exit codes are in the help of the parent command | none |
+| `scheduled seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `secret-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `secret-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
 | `self-update` | no | it replaces the binary and prints one line per step | → #991 | → #992 | none |
 | `serve` | no | it runs the server, whose endpoints serve the JSON | → #991 | → #992 | none |
 | `state` | no | group | group | group | group |
-| `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | the exit codes are in the help of the parent command | none |
-| `state return` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | the exit codes are in the help of the parent command | none |
-| `state show` | no | → #990 | → #991 | the exit codes are in the help of the parent command | none |
+| `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
+| `state return` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
+| `state show` | no | → #990 | yes | the exit codes are in the help of the parent command | none |
 | `telemetry` | no | group | group | group | group |
 | `telemetry collect` | no | it writes to lighthouse.db and prints one line per transcript it skipped | yes | yes | none |
 | `telemetry components` | no | default | yes | yes | none |
 | `telemetry coverage` | no | default | yes | yes | none |
 | `telemetry timeline` | no | default | yes | yes | none |
 | `telemetry trajectories` | no | default | yes | yes | none |
-| `tick` | no | → #990 | → #991 | → #992 | none |
+| `tick` | no | → #990 | yes | → #992 | none |
 | `trajectory` | no | → #989 | yes | yes | none |
 | `triage` | no | → #990 | yes | → #992 | none |
 | `turn-roots` | no | it prints one checkout per line for the Stop hook that reads it | yes | yes | payload |
-| `unblock-dependents` | no | it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY | → #991 | → #992 | none |
+| `unblock-dependents` | no | it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY | yes | → #992 | none |
 | `uninstall` | no | it removes files from the repository after a confirmation | yes | yes | prompt |
 | `usage` | no | group | group | group | group |
 | `usage alarm` | no | it prints the alarm line the shell guard reads, or nothing | yes | → #992 | none |

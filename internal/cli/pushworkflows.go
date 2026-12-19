@@ -55,8 +55,9 @@ func newPushWorkflowsCommand() *cobra.Command {
 func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 	var o pushOptions
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "a step of a controller run that tick starts; it pushes and posts on the forge", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "a step of a controller run that tick starts; it pushes and posts on the forge", annExit, todoExit),
 		Use:         "push-workflows",
+		Example:     "  lighthouse push-workflows --repo owner/name --issue 42 --worktree /abs/worktree --run-id 7 --db /abs/state.db --pause-file /abs/pause --clone-dir /abs/pusher.git --state-dir /abs/state --host-toml /abs/host.toml\n  lighthouse push-workflows --merge --pr 57 --sha <head-sha> --repo owner/name --db /abs/state.db --pause-file /abs/pause --clone-dir /abs/pusher.git --state-dir /abs/state --host-toml /abs/host.toml",
 		Short:       "Push a run's workflow changes after the floor, the policy and the review (tick starts it)",
 		Long: "Push the branch of a controller run whose range touches .github/workflows/. Tick starts it for a\n" +
 			"handoff `next: push-workflows`, or for the answer push to the pusher's question. The pusher\n" +

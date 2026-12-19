@@ -18,8 +18,9 @@ func newBoardStartCommand() *cobra.Command { return newBoardStartCommandWith(new
 // tokenFallback when no variable holds one.
 func newBoardStartCommandWith(o *forgeOpener) *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, todoExit),
 		Use:         "board-start <nr> | --reopen <nr>",
+		Example:     "  lighthouse board-start 123\n  lighthouse board-start --reopen 123",
 		Short:       "Move a picked-up issue to In progress on the project board (--reopen: from Done)",
 		Long: "Without --reopen: To do and On hold become In progress; never fails hard, always exit 0.\n" +
 			"With --reopen: Done becomes In progress, fail-closed (exit 1 on any deviation).\n" +

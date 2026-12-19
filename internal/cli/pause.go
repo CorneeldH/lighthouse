@@ -24,8 +24,9 @@ type pauseEnv struct {
 func newPauseCommand() *cobra.Command {
 	var until string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, todoExit),
 		Use:         "pause [off]",
+		Example:     "  lighthouse pause --until 07:30\n  lighthouse pause off",
 		Short:       "Pause the dispatcher, or lift the pause",
 		Long: "Write the pause flag: the dispatcher starts nothing until the given time. Without --until the\n" +
 			"pause lasts until the start of [dispatch] night; at night --until is required. --until HH:MM is\n" +
