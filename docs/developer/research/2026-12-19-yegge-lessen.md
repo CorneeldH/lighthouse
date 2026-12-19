@@ -22,8 +22,8 @@ Het vak verandert snel. Daarom tellen bronnen vanaf september 2026 zwaar en is a
   - *Software Factories: Escape from Trash Mountain* (AI Engineer CODE, 2026-11-11);
   - *CSI Chat #57* (2026-11-24).
 
-  Dev Interrupted (2026-08-07) is een verslag door de hosts. Wat niet gevonden of gelezen is, staat onderaan de notitie.
-- [essays.md](notes/2026-12-19-yegge-lessen/essays.md) bevat alle essays van 2026, met een tijdlijn en een lijst tegenstrijdigheden. *The Counting House* (2026-10-27) is volledig gelezen, de 28 illustraties niet.
+  Dev Interrupted (2026-08-07) is een verslag door de hosts. Niet gelezen: het artikel van devops.com (HTTP 403), BrighterTech26, Genetec, de interne sessies (Snyk, Aristocrat, S&P 500) en *From Vibe Code to Fleet Mode*. Latent Space, Pragmatic Engineer, Changelog en vergelijkbare shows hadden geen aflevering met hem tussen juni en december.
+- [essays.md](notes/2026-12-19-yegge-lessen/essays.md) bevat de gelezen essays van 2026, met een tijdlijn en een lijst tegenstrijdigheden. *The Counting House* (2026-10-27) is volledig gelezen, de 28 illustraties niet. De strip *Wheelhouse #14* (2026-11-02) laat zien hoe een terloopse opmerking een te brede zelfregel in het agentgeheugen wordt; die past bij *Regels snoeien*.
 - [code.md](notes/2026-12-19-yegge-lessen/code.md) beschrijft de open repo's van `gastownhall`: Beads, Gas Town, Gas City en vier repo's eromheen. Ze zijn gelezen uit blobless clones van `main`, met commits per maand. Wheelhouse zelf is closed source.
 - [lighthouse_paia.md](notes/2026-12-19-yegge-lessen/lighthouse_paia.md) geeft de huidige stand van lighthouse en paia per thema, met paden en issues als bewijs.
 
@@ -36,14 +36,15 @@ Een kanttekening vooraf: **zijn cijfers zijn zelfrapportage en ze verschuiven.**
 | 2025 | Twee orchestrators gaan weg als "complete failure … I was fighting the bitter lesson": hij probeerde het model slimmer te maken. | AIE, 11 nov |
 | jan 2026 | Gas Town: rollen (Mayor, Polecats, Refinery, Witness), Beads als werkgraaf, de afspraak "If there is work on your hook, YOU MUST RUN IT." | essay *Welcome to Gas Town* |
 | feb–mrt 2026 | Beads haalt de daemon, de 3-way merge-engine, JSONL-sync en SQLite weg; alleen Dolt blijft. | code `gastownhall/beads` |
+| mrt 2026 | De Wasteland, een federatie van Gas Towns: "it is retired for now". Het idee leeft door als federatieprotocol met Matt Beane. | gastown.html, *Model Welfare* |
 | apr–mei 2026 | Gas City, Gas Town herschreven als declaratieve SDK door anderen; "As of May 2026, I have moved all my workflows off Gas Town". | essay *Welcome to Gas City* |
 | jun 2026 | "SaaS is Back, Baby": het de-SaaSen van april teruggedraaid. Routeer elke taak naar "the dumbest model that can handle it". | essay *The Flat Curve Society* |
 | jul 2026 | Beads bouwt pluggable backends en draait die terug, om het "as simple as possible" te houden. | code `gastownhall/beads` |
 | aug 2026 | Wheelhouse. "Gas Town effectively burned down", "I have given up on building reusable harnesses". Geen sandbox, Land Rush-megabatch in plaats van bisectie, "human code review is completely done and gone" volgend jaar. | essays *Shape of Things* 1 en 2 |
 | 24 aug 2026 | Fences en de levenscyclus van regels. "over 100" fences, factory-to-product ratio "approaching 1:1", 21 Max-accounts. | essay *Fences, not Sandboxes* |
 | sep 2026 | De fabriek "overfenced itself": "We only kept like 14 out of like 100 plus fences". 40% afgebrand, vijf dagen "dry dock". Daarna een governor, quota en pace gates, en 40% van het werk naar codekwaliteit. 40 tot 50 adversariële reviewrondes. | Rethink, 20 sep |
-| okt 2026 | *The Counting House*: "stateless one-shot sessions … no credentials of their own", autonomie in treden, evals tegen gold sets. Wheelhouse open-sourcen afgebroken: "I was hurting the system". | essay, NYC 3 nov |
-| nov 2026 | "any memory system has to have forgetting built into it". "the proof is always in human, human proof". Fable 5.2 meldt "18 times too much on inference"; hij zegt de helft van 22 accounts op en dunt zijn chiefs of staff uit. | NYC 3 nov, AIE 11 nov, CSI 24 nov |
+| okt 2026 | *The Counting House*: "stateless one-shot sessions … no credentials of their own", autonomie in treden, evals tegen gold sets. In het essay nog "I plan to open-source at least the skeleton of it"; een paar weken later breekt hij dat af: "I was hurting the system". | essay; NYC 3 nov |
+| nov 2026 | "any memory system has to have forgetting built into it". "the proof is always in human, human proof". Fable 5.2 meldt "18 times too much on inference"; hij gaat de helft van 22 accounts opzeggen en zijn chiefs of staff uitdunnen. | NYC 3 nov, AIE 11 nov, CSI 24 nov |
 | dec 2026 | Gas Town krijgt een README-melding (2026-12-17) die naar Gas City verwijst; sinds augustus komen er alleen nog security- en dependency-fixes. Beads 1.4.0 (2026-12-10) en Gas City 1.5.3 (2026-12-16) leven. | code |
 
 Twee patronen lopen erdoorheen. **Elke modelgeneratie bouwt iets dat net te groot is voor zichzelf:** "burn it down and rewrite it about every two months". **Wat hij radicaal afschafte, kwam terug:** menselijke review, mechanische remmen en kostenbewustzijn.
@@ -61,13 +62,13 @@ Twee patronen lopen erdoorheen. **Elke modelgeneratie bouwt iets dat net te groo
 | Isolatie en credentials | Wheelhouse: geen sandbox, eigen identiteit. Counting House: geen credentials, "write intents" via een orchestrator | gedeelde podman-devcontainer, tokens buiten de run, de tick merget, de workflow-pusher; milestone *Isolatie* in shaping | anders, bewust: lighthouse staat in de Counting House-kolom |
 | CI, review en merge | aug: Land Rush, einde review. sep: 40–50 reviewrondes. nov: "human proof" | test-gate, roborev, Codex op spec en plan, groen merget zichzelf ([#294](https://github.com/CorneeldH/lighthouse/issues/294)) | bevestiging; Land Rush niet |
 | Wie sluit het werk | Gas City: werkers verloren het recht om te sluiten, "only refinery closes work beads", na een geverifieerde merge-commit | de tick merget op de gemeten SHA; `/lighthouse-close-issue` controleert het bewijs na de merge | bevestiging |
-| Mechanische laag | "commodity … I don't think you should buy it"; de entourage is "not transplantable" | lighthouse is die laag; de repo past het vermogen toe | anders, bewust; zie hieronder |
+| Mechanische laag | "super mechanical", "I don't think you should buy it"; de entourage is "not transplantable" | lighthouse is die laag; de repo past het vermogen toe | anders, bewust; zie hieronder |
 | Rollen per model | Fable ontwerpt, Opus bouwt, Fable reviewt; "the dumbest model possible"; evals per categorie | lane `native` op Sonnet na keuze van de gebruiker; Codex reviewt; explore/exploit ([#643](https://github.com/CorneeldH/lighthouse/issues/643)) | aanvullend: evals per soort taak als bewijs voor een routekeuze |
 | Kosten | 12 tot 22 Max-accounts in rotatie, "almost certainly a violation" voor een bedrijf; nu "fuel efficiency" | één abonnement, rem bij 85% sessie of 95% week | anders, bewust; zie *Wat lighthouse niet overneemt* |
 | Meten | outputs zijn makkelijk, outcomes zijn "the new North Star"; "accuracy … is just a boast", kosten per cel van de confusion matrix | telemetrie Found, Adopted, Cost en Recovered; milestone *Scores* erkent dat Recovered ongevalideerd is | overnemen in *Scores*: kosten per soort fout |
 | Geheugen en handoffs | handoff als verzoek waarmee de agent instemt, afgedwongen rond 237K context; Beads als kennisgraaf | geen harness-geheugen; levende docs, issueketen, `/lighthouse-write-handoff`, de usage-gate | bevestiging |
 | Werkgraaf | Beads op Dolt, met getypeerde blokkades en een atomaire claim; "every bead closed … results in half a bead being reopened". Beads gooide zijn eigen synclaag weg | het issue op de forge, het board, `blocked_by`; geen tweede database (S3) | anders, bewust; zijn snoei van de synclaag bevestigt S3 |
-| Weigeren | "a fence is any mechanism that turns you away"; "a polite refusal"; "Remonstrance, not reprimands" | elke blokkade eindigt in `Next:`; `COULD NOT CHECK` laat niet door | bevestiging |
+| Weigeren | "a fence is any mechanism that turns you away", een beleefde weigering en geen muur; "Remonstrance, not reprimands" | elke blokkade eindigt in `Next:`; `COULD NOT CHECK` laat niet door | bevestiging |
 
 ### Regels snoeien: vergeten inbouwen
 
@@ -89,13 +90,13 @@ De uitkomst is een beslisissue om te schrappen. Dat past bij S6: de mens beslist
 
 "the whole game of managing a software factory is pacing." Yegge begrenst niet alleen tokens, maar ook e-mail, Slack, de last op de machine en de aandacht van mensen. Hij voegt eraan toe: "what you can't do is say just have common sense." Na zijn dry dock moest het overschot naar kwaliteit: "if you're not spending 40% of your work on code quality … then you're gonna spend 60% of your time on it."
 
-Het openbare dashboard van Gas City laat zien wat er gebeurt zonder zo'n rem. Op 2026-12-13 stonden er 854 PR's open, waarvan 511 stale, en was 0% van de agent-PR's door een mens gereviewd ([code.md](notes/2026-12-19-yegge-lessen/code.md)). Gas City meet kosten en begrenst het aantal sessies, maar heeft geen rem op verbruik.
+Het openbare dashboard van Gas City laat zien wat er gebeurt zonder zo'n rem. Op 2026-12-13 stonden er 854 PR's open, waarvan 511 stale, en was 0% van de agent-PR's door een mens gereviewd ([code.md](notes/2026-12-19-yegge-lessen/code.md)). Gas City meet kosten en begrenst het aantal sessies; een rem op verbruik staat niet in de gelezen docs.
 
-De rem van lighthouse kijkt naar het usagevenster, slots en `max_software`. Hoeveel er al op de mens wacht, telt niet mee: open `🤖 Vraag`-comments, PR's die een menselijk besluit vragen, beslisissues van `reflect`. *Aandacht* staat al in [de diagnose](../strategie.md), en [#852](https://github.com/CorneeldH/lighthouse/issues/852) wil drie klokken per issue meten. Voorstel: een aandachtsbudget als extra reden voor de rem. Dat houdt de starts tegen zodra er meer dan N besluiten op de mens wachten. Dit is een **voorstel voor een nieuw issue**. De 40%-regel neemt lighthouse niet letterlijk over. Wel past de vraag in [#643](https://github.com/CorneeldH/lighthouse/issues/643) en in *Scores*: welk deel van de runs gaat naar kwaliteit, en heeft dat effect? Yegge vond dat het oplossen van P3's "had actually zero impact on whether that file continued to be a hotspot".
+De rem van lighthouse kijkt naar het usagevenster, slots en `max_software`. Hoeveel er al op de mens wacht, telt niet mee: open `🤖 Vraag`-comments, PR's die een menselijk besluit vragen, beslisissues van `reflect`. De diagnose in [de strategie](../strategie.md) noemt *aandacht* als grens, al bedoelt die vooral hoofdpunten eerst. En [#852](https://github.com/CorneeldH/lighthouse/issues/852) wil drie klokken per issue meten. Voorstel: een aandachtsbudget als extra reden voor de rem. Dat houdt de starts tegen zodra er meer dan N besluiten op de mens wachten. Dit is een **voorstel voor een nieuw issue**. De 40%-regel neemt lighthouse niet letterlijk over. Wel past de vraag in [#643](https://github.com/CorneeldH/lighthouse/issues/643) en in *Scores*: welk deel van de runs gaat naar kwaliteit, en heeft dat effect? Yegge vond dat het oplossen van P3's "had actually zero impact on whether that file continued to be a hotspot".
 
 ### De mechanische laag: bewust wel kopen
 
-Hier spreekt Yegge lighthouse het duidelijkst tegen. In november noemt hij merge queue, CI/CD, reviews en loops "super mechanical": "Cloud [Claude] can build it for you in an afternoon. I don't think you should buy it." Wat een fabriek eigen maakt, is de entourage: rollen, charters en doctrine. Die is "very bespoke … not transplantable". Hij gaf ook zelf het hergebruik op: "I have given up on building reusable harnesses", en het open-sourcen van Wheelhouse brak hij af.
+Hier spreekt Yegge lighthouse het duidelijkst tegen. In november noemt hij merge queue, CI/CD, reviews en loops "super mechanical": "Cloud [Claude] can build it for you in an afternoon. I don't think you should buy it." Wat een fabriek eigen maakt, is de entourage: rollen, charters en doctrine. Die is "very bespoke … not transplantable". In augustus gaf hij het hergebruik op ("I have given up on building reusable harnesses"). In oktober wilde hij "at least the skeleton" open-sourcen, en begin november brak hij dat weer af.
 
 Lighthouse kiest bewust het tegendeel, om drie redenen uit zijn eigen verhaal.
 1. **Zijn mechanische laag was niet af in een middag.** Ze ontspoorde steeds: een merge queue die "without bound" groeide, een fabriek die zichzelf vastzette, en "Observability is always really hard".
@@ -106,7 +107,7 @@ Zijn scheiding van de lagen neemt lighthouse wel over. Lighthouse levert de mech
 
 ### Isolatie: lighthouse staat in de Counting House-kolom
 
-Yegge heeft twee werelden. In Wheelhouse werken agents "under my own identity", zonder sandbox. In *The Counting House* "the clerk will never see a credential". Daar geeft een model alleen een "write intent", en een mechanische orchestrator voert die uit volgens het Saga Pattern op Temporal. Zijn chief of staff mag zelfs alleen lezen: "don't even give them any write access … Let them observe. Let them report".
+Yegge heeft twee werelden. In Wheelhouse werken agents "under my own identity", zonder sandbox. In *The Counting House* hebben de klerken "no credentials of their own", en "they can never, ever write anything". Daar geeft een model alleen een "write intent", en een mechanische orchestrator voert die uit volgens het Saga Pattern op Temporal. Zijn chief of staff mag zelfs alleen lezen: "don't even give them any write access … Let them observe. Let them report".
 
 Lighthouse zit voor credentials al in de tweede wereld:
 - de drager van een run heeft geen token-veld;
@@ -114,7 +115,7 @@ Lighthouse zit voor credentials al in de tweede wereld:
 - een workflow-wijziging gaat via de workflow-pusher, die de worktree als onbetrouwbaar behandelt;
 - triage en het onderzoek van een Teruggegeven zijn read-only.
 
-S5 ("geen eigen sandbox: podman, systemd en Unix-rechten volstaan") is dicht bij "fences, not sandboxes". Wat de milestone *Isolatie* nog moet bewijzen, staat in de pitch daarvan: of een run het `gh`-keyring-token kan lezen, "weet niemand". Yegge's les hier is geen nieuwe richting. Het is een bevestiging dat *Isolatie* het gat sluit tussen wat lighthouse belooft en wat het bewijst.
+S5 (bewust niet: "Een eigen sandbox: podman, systemd en Unix-rechten volstaan") is dicht bij "fences, not sandboxes". Wat de milestone *Isolatie* nog moet bewijzen, staat in de pitch daarvan: of een run het `gh`-keyring-token kan lezen, "weet niemand". Yegge's les hier is geen nieuwe richting. Het is een bevestiging dat *Isolatie* het gat sluit tussen wat lighthouse belooft en wat het bewijst.
 
 ## Kenniswerk en paia
 
@@ -138,7 +139,7 @@ Paia heeft de stromen en de klerken al, maar niet de meetlatten:
 | autonomietreden | bestaan niet; het dichtst erbij zijn de stand `log` van lighthouse en de schaduwrun van Codex (paia#988) | per route een trede: bijvoorbeeld `entity_extraction` eerst in shadow |
 | klerk zonder credentials, write intent | de headless save-article-lane: geen Bash, geen WebFetch, een schrijfscope-hook, een systemd-sandbox | de "tweede-orde-lezing" door `entity_extraction`, die nog onomhuld is, ook laten schrijven via een intent |
 
-Het mooiste aanknopingspunt is het tweede: een door de mens gescoorde set per route. Zonder die set is elke judge, elke historische herscoring en elke promotie een mening. Dit is een **voorstel voor een paia-issue**. De vijf artikelen van Yegge staan inmiddels in de vault, in `atlas/articles/`.
+Het mooiste aanknopingspunt is het tweede: een door de mens gescoorde set per route. Zonder die set is elke judge, elke historische herscoring en elke promotie een mening. Dit is een **voorstel voor een paia-issue**. De vijf essays uit dit rapport (*The Counting House*, *Fences, not Sandboxes*, *Shape of Things* 1 en 2, *Welcome to Gas City*) zijn op 2026-12-19 met `/paia-save-article` in de vault gezet, in `atlas/articles/`.
 
 ## Wat lighthouse niet overneemt
 
@@ -146,7 +147,7 @@ Het mooiste aanknopingspunt is het tweede: een door de mens gescoorde set per ro
 - **De Land Rush.** Die megabatch zonder bisectie past bij één trunk met 230 commits per dag. Lighthouse merget per PR na groen, en de tick merget op de gemeten SHA.
 - **Geen sandbox en werken onder de eigen identiteit.** Yegge kiest zelf het tegendeel zodra er klanten of geld in het spel zijn.
 - **Het einde van menselijke review.** Hij kwam er zelf op terug: "the proof is always in human, human proof".
-- **Model welfare als claim over bewustzijn.** Zijn praktische kern gebruikt lighthouse al. Een blokkade is een beleefde weigering met een `Next:`, en een handoff is een overdracht met notities in plaats van een harde stop. Zijn uitspraken over gevoel en persoonlijkheid blijven buiten dit rapport. In *The Counting House* noemt hij dezelfde modellen "faceless clerks".
+- **Model welfare als claim over bewustzijn.** Zijn praktische kern gebruikt lighthouse al. Een blokkade is een beleefde weigering met een `Next:`, en een handoff is een overdracht met notities in plaats van een harde stop. Zijn uitspraken over gevoel en persoonlijkheid blijven buiten dit rapport, ook omdat hij zichzelf daarin tegenspreekt. In *Model Welfare* zijn agents "persons"; in *The Counting House* zijn ze "a stateless pool of faceless clerks", en is welzijn een middel tegen kosten en fouten: "model anxiety burns more tokens".
 - **Elke twee maanden afbranden als werkwijze.** Lighthouse wil juist dat regels een nieuwe modelgeneratie overleven.
 
 ## Vervolg
