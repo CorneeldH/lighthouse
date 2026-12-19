@@ -31,6 +31,8 @@ var parityCommands = map[string]string{
 	"get-telemetry-timeline":     "telemetry timeline",
 	"get-telemetry-trajectories": "telemetry trajectories",
 	"get-telemetry-trajectory":   "telemetry trajectories",
+	"get-levels":                 "level",
+	"get-level-log":              "level log",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception
@@ -44,6 +46,7 @@ type parityException struct {
 var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
+	"get-level-repos":    {Reason: "lists the repos of [dispatch] repos; the CLI reads the repo of its working directory"},
 }
 
 const openAPIPath = "../../web/openapi.json"

@@ -47,6 +47,8 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		PatchPriorities: func(func([]priorities.Repo) []priorities.Repo) bool { return true },
 		// Set so the OpenAPI snapshot includes the telemetry endpoints.
 		Telemetry: &fakeTelemetry{},
+		// Set so the OpenAPI snapshot includes the level endpoints.
+		Levels: newFakeLevels(),
 		// Set so the OpenAPI snapshot includes the scheduled endpoints.
 		ScheduledFailures: func(context.Context) ([]runs.Failure, error) { return nil, nil },
 		MarkScheduledSeen: func(context.Context, string, string, string) ([]runs.Failure, error) { return nil, nil },
