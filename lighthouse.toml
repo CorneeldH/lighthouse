@@ -110,11 +110,12 @@ plan_review = true
 bij_rondegrens = "doorgaan"
 
 # `lighthouse triage` triëert deze repo alleen met deze tabel (docs/triage.md, *[controller.triage]*).
-# De waarden zijn de standaarden.
+# De waarden zijn de standaarden, behalve max_forwarded: gelijk aan max_judgments, zodat alleen
+# het aantal oordelen de ronde begrenst.
 [controller.triage]
 milestones_only = true
 wait_for_night = true
-max_forwarded = 5
+max_forwarded = 15
 max_judgments = 15
 
 # What lighthouse took over from other projects; `lighthouse pins check` measures them upstream and
@@ -179,3 +180,115 @@ cron = "0 6 1 1,4,7,10 *"
 
 [schedule.params]
 labels = ["2-area:core"]
+
+# Geplande run (docs/tick.md, *Job `reflect`*): wekelijks; leert van prompts en terugkerende
+# reviewbevindingen, één beslisissue met lessen en skill-kandidaten. Alle params op hun standaard.
+[[schedule]]
+name = "reflect"
+job  = "reflect"
+cron = "0 7 * * 1"
+
+# Geplande run (docs/tick.md, *Job `map-review`*): legt wekelijks what en why van de catalogus tegen de code.
+[[schedule]]
+name = "map-review"
+job  = "map-review"
+cron = "0 4 * * 1"
+
+# De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
+[[map]]
+name = "catalog"
+role = "catalog"
+file = "docs/site/data/catalog.json"
+items = "items[]"
+text = ["what", "why"]
+
+  [[map.cover]]
+  kind = "skill"
+  each = "pack/*/skills/*"
+  id = "skill:{name}"
+
+  [[map.cover]]
+  kind = "agent"
+  each = "pack/*/agents/*.md"
+  id = "agent:{name}"
+
+  [[map.cover]]
+  kind = "workflow"
+  each = "pack/*/workflows/*.yml"
+  id = "workflow:{name}"
+
+  [[map.cover]]
+  kind = "hook"
+  registry = "hooks-json"
+  each = "pack/*/hooks/hooks.json"
+  id = "{name}"
+
+  [[map.cover]]
+  kind = "component"
+  registry = "levels-components"
+  each = "pack/*/levels.toml"
+  id = "{name}"
+
+  [[map.cover]]
+  kind = "job"
+  registry = "scheduled-jobs"
+  id = "job:{name}"
+
+  [[map.cover]]
+  kind = "area"
+  each = "docs/architecture/*.md"
+  except = ["docs/architecture/README.md"]
+  id = "area:{name}"
+
+  [[map.derive]]
+  kind = "skill"
+  field = "what"
+  from = "frontmatter:description"
+  files = ["SKILL.md", "claude/SKILL.md"]
+
+[[map]]
+name = "loop"
+role = "view"
+file = "docs/site/data/loop.json"
+items = "chips[]"
+catalog_id = "catalog"
+source = "source"
+match = { kind = ["lighthouse", "hook"] }
+
+[[map]]
+name = "session"
+role = "view"
+file = "docs/site/data/session.json"
+items = "chips[]"
+catalog_id = "catalog"
+source = "source"
+match = { kind = ["lighthouse", "hook"] }
+
+[[map]]
+name = "packs-skills"
+role = "view"
+file = "docs/site/data/packs.json"
+items = "[].skills[]"
+catalog_id = "skill:{value}"
+
+[[map]]
+name = "packs-agents"
+role = "view"
+file = "docs/site/data/packs.json"
+items = "[].agents[]"
+catalog_id = "agent:{value}"
+
+[[map]]
+name = "packs-workflows"
+role = "view"
+file = "docs/site/data/packs.json"
+items = "[].workflows[]"
+catalog_id = "workflow:{value}"
+
+[[map]]
+name = "packs-hooks"
+role = "view"
+file = "docs/site/data/packs.json"
+items = "[].hooks[]"
+catalog_id = "{name}"
+source = "source"

@@ -197,6 +197,8 @@ type Config struct {
 	BaseURL string
 	// Board is the [forge.board] of the repo; nil makes every board method fail.
 	Board *repoconfig.Board
+	// LabelStatus makes the status of an issue its status label; nil: board mode.
+	LabelStatus *repoconfig.Labels
 	// HTTP is the client for every request; nil is one with a 30 s timeout.
 	HTTP *http.Client
 	// Cache stores the answers of conditional GETs (GitHub only); nil: no cache.
@@ -216,7 +218,7 @@ func Open(cfg Config) (Forge, error) {
 		if cfg.HTTP != nil {
 			c.HTTP = cfg.HTTP
 		}
-		c.Board = cfg.Board
+		c.Board, c.LabelStatus = cfg.Board, cfg.LabelStatus
 		if cfg.Cache != nil {
 			c.cache = cfg.Cache
 			c.HTTP = &http.Client{Timeout: c.HTTP.Timeout, Transport: newCachingTransport(c.HTTP.Transport, cfg.Cache, cfg.CacheLog)}

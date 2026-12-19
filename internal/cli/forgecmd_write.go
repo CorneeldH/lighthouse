@@ -97,7 +97,8 @@ func newForgeIssueWriteCommands(env *forgeEnv) []*cobra.Command {
 // change after the optional comment.
 func newForgeIssueStateCommand(env *forgeEnv, name, short string, change func(forge.Forge, context.Context, int, string) error) *cobra.Command {
 	cmd := &cobra.Command{
-		Use: name + " <number> [--body-file F]", Short: short, Args: forgeArgs(1),
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         name + " <number> [--body-file F]", Short: short, Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
 			if err != nil {
@@ -119,7 +120,8 @@ func newForgeIssueStateCommand(env *forgeEnv, name, short string, change func(fo
 func newForgeIssueCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewIssue
 	cmd := &cobra.Command{
-		Use: "create --title T --body-file F [--label L]... [--milestone TITLE]", Short: "Create an issue; prints its number and URL",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "create --title T --body-file F [--label L]... [--milestone TITLE]", Short: "Create an issue; prints its number and URL",
 		Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requireTitle(cmd, in.Title); err != nil {
@@ -151,8 +153,9 @@ func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 	var title, milestone string
 	var addLabels, removeLabels []string
 	cmd := &cobra.Command{
-		Use:   "edit <number> [--title T] [--body-file F] [--milestone TITLE] [--add-label L]... [--remove-label L]...",
-		Short: "Edit an issue; an empty --milestone removes the milestone", Args: forgeArgs(1),
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "edit <number> [--title T] [--body-file F] [--milestone TITLE] [--add-label L]... [--remove-label L]...",
+		Short:       "Edit an issue; an empty --milestone removes the milestone", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
 			if err != nil {
@@ -199,7 +202,8 @@ func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 // never of a failure to print the URL.
 func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error), onFail func(cmd *cobra.Command, n int, body string, err error)) *cobra.Command {
 	cmd := &cobra.Command{
-		Use: "comment <number> --body-file F", Short: short, Args: forgeArgs(1),
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "comment <number> --body-file F", Short: short, Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
 			if err != nil {
@@ -244,7 +248,8 @@ func newForgeIssueCommentCommand(env *forgeEnv) *cobra.Command {
 func newForgeIssueBlockCommand(env *forgeEnv) *cobra.Command {
 	var by int
 	cmd := &cobra.Command{
-		Use: "block <number> --by <blocker>", Short: "Make issue <blocker> block issue <number>", Args: forgeArgs(1),
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "block <number> --by <blocker>", Short: "Make issue <blocker> block issue <number>", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
 			if err != nil {
@@ -260,14 +265,24 @@ func newForgeIssueBlockCommand(env *forgeEnv) *cobra.Command {
 	return cmd
 }
 
-// statusNames are the valid statuses: the keys of [forge.board] status_options, sorted. nil
-// when the repo has no board config or the seam is absent: the forge then reports itself.
+// labelStatusNames are the statuses a label mode repo can set, sorted.
+var labelStatusNames = []string{"Controller", "Done", "In progress", "To do"}
+
+// statusNames are the valid statuses: the keys of [forge.board] status_options, sorted, or the
+// four of label mode. nil when the repo has no board config or the seam is absent: the forge then
+// reports itself.
 func (e *forgeEnv) statusNames() []string {
 	if e.repo == nil {
 		return nil
 	}
 	r, err := e.repo()
-	if err != nil || r.Board == nil {
+	if err != nil {
+		return nil
+	}
+	if r.LabelStatus() {
+		return slices.Clone(labelStatusNames)
+	}
+	if r.Board == nil {
 		return nil
 	}
 	names := make([]string, 0, len(r.Board.StatusOptions))
@@ -280,7 +295,8 @@ func (e *forgeEnv) statusNames() []string {
 
 func newForgeIssueStatusCommand(env *forgeEnv) *cobra.Command {
 	return &cobra.Command{
-		Use: "status <number> [<status>]", Short: "Read an issue's board status, or move it to one (adding it to the board first)", Args: forgeArgsRange(1, 2),
+		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Use:         "status <number> [<status>]", Short: "Read an issue's board status, or move it to one (adding it to the board first)", Args: forgeArgsRange(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
 			if err != nil {
@@ -309,8 +325,8 @@ func newForgeIssueStatusCommand(env *forgeEnv) *cobra.Command {
 	}
 }
 
-// readIssueStatus prints {"board", "on_board", "status"}. Without [forge.board] there is no
-// board to read: it says so without opening the forge.
+// readIssueStatus prints {"board", "on_board", "status"}. Without [forge.board] (and outside label
+// mode) there is no board to read: it says so without opening the forge.
 func (e *forgeEnv) readIssueStatus(cmd *cobra.Command, n int) error {
 	noBoard := e.repo == nil
 	if !noBoard {
@@ -318,7 +334,7 @@ func (e *forgeEnv) readIssueStatus(cmd *cobra.Command, n int) error {
 		if err != nil {
 			return err
 		}
-		noBoard = r.Board == nil
+		noBoard = r.Board == nil && !r.LabelStatus()
 	}
 	if noBoard {
 		return e.printStatus(cmd, map[string]any{"board": false, "on_board": false, "status": nil})
@@ -357,7 +373,8 @@ func newForgePRWriteCommands(env *forgeEnv) []*cobra.Command {
 func newForgePRCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewPR
 	cmd := &cobra.Command{
-		Use: "create --title T --body-file F [--head BRANCH] [--base BRANCH] [--milestone TITLE]", Short: "Create a pull request (merge request); prints its number and URL",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "create --title T --body-file F [--head BRANCH] [--base BRANCH] [--milestone TITLE]", Short: "Create a pull request (merge request); prints its number and URL",
 		Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requireTitle(cmd, in.Title); err != nil {
@@ -429,7 +446,8 @@ func (e *forgeEnv) loadRepo(cmd *cobra.Command) (repoconfig.Repo, error) {
 func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 	var createTitle string
 	create := &cobra.Command{
-		Use: "create --title T [--description-file F]", Short: "Create a milestone; prints its number", Args: forgeArgs(0),
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "create --title T [--description-file F]", Short: "Create a milestone; prints its number", Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error { return runMilestoneCreate(env, cmd, createTitle) },
 	}
 	create.Flags().StringVar(&createTitle, "title", "", "the title (required)")
@@ -437,7 +455,8 @@ func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 
 	var newTitle, newState string
 	edit := &cobra.Command{
-		Use: "edit <title> [--title T] [--description-file F] [--state open|closed]", Short: "Edit the milestone with this title", Args: forgeArgs(1),
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "edit <title> [--title T] [--description-file F] [--state open|closed]", Short: "Edit the milestone with this title", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMilestoneEdit(env, cmd, args[0], newTitle, newState)
 		},
@@ -525,7 +544,8 @@ var labelColorRE = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
 func newForgeLabelCreateCommand(env *forgeEnv) *cobra.Command {
 	var color string
 	cmd := &cobra.Command{
-		Use: "create <name> --color <hex>", Short: "Create a label; a label that exists already is no error",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "create <name> --color <hex>", Short: "Create a label; a label that exists already is no error",
 		Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			hex := strings.TrimPrefix(color, "#")
@@ -554,9 +574,10 @@ func newForgeAdvisoryCommand(env *forgeEnv) *cobra.Command {
 func newForgeAdvisoryCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewAdvisory
 	cmd := &cobra.Command{
-		Use:   "create --title T --body-file F --severity critical|high|medium|low",
-		Short: "File a private report (a draft security advisory on GitHub, a confidential issue on GitLab); prints its id and URL",
-		Args:  forgeArgs(0),
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "create --title T --body-file F --severity critical|high|medium|low",
+		Short:       "File a private report (a draft security advisory on GitHub, a confidential issue on GitLab); prints its id and URL",
+		Args:        forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requireTitle(cmd, in.Title); err != nil {
 				return err

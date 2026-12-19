@@ -24,6 +24,24 @@ func spyOpener(vars map[string]string, githubURL string) (*forgeOpener, *[]forge
 	return o, &got
 }
 
+// Classification: logic. Fails when forRepo leaves out the labels of a label mode repo, or sets
+// them on a board repo.
+func TestOpenerPassesLabelStatusInLabelMode(t *testing.T) {
+	const tokenVar = "GH_TOKEN"
+	o, got := spyOpener(map[string]string{tokenVar: "gh-secret"}, "http://override")
+	labels := repoconfig.Labels{StatusToDo: "to-do"}
+	ctx := context.Background()
+	if _, err := o.forRepo(ctx, repoconfig.Repo{Slug: "o/r", Kind: "github", StatusMode: "labels", Labels: labels}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.forRepo(ctx, repoconfig.Repo{Slug: "o/r", Kind: "github", Labels: labels}); err != nil {
+		t.Fatal(err)
+	}
+	if (*got)[0].LabelStatus == nil || (*got)[0].LabelStatus.StatusToDo != labels.StatusToDo || (*got)[1].LabelStatus != nil {
+		t.Errorf("LabelStatus = %v, %v; want the labels in label mode and nil in board mode", (*got)[0].LabelStatus, (*got)[1].LabelStatus)
+	}
+}
+
 func TestOpenerOverrideOnlyForGitHub(t *testing.T) {
 	o, got := spyOpener(map[string]string{"GH_TOKEN": "gh-secret", "GITLAB_TOKEN": "gl-secret"}, "http://override")
 	board := &repoconfig.Board{ProjectID: "PVT_x"}

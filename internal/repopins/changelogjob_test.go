@@ -88,3 +88,33 @@ func TestCIChangelogRunExemptsTheBotReleasePR(t *testing.T) {
 		t.Errorf("release-bot/ branch with another title: err %v, output %q; want the fragment check", err, out)
 	}
 }
+
+// A production change that fails this test: the scheduled-run branch stops exempting the PR the
+// dispatcher opens for a map-review run (a branch of this repo, `scheduled/map-review-*`, titled
+// `chore: geplande run map-review (<slot>)`), or starts exempting a fork, another title or
+// another scheduled job.
+func TestCIChangelogExemptsTheMapReviewRunPR(t *testing.T) {
+	const (
+		branch = "scheduled/map-review-20261214T0400-1"
+		title  = "chore: geplande run map-review (20261214T0400)"
+	)
+	out, err := runChangelogScript(t, branch, "CorneeldH/lighthouse", "lh-bot", title)
+	if err != nil || strings.TrimSpace(out) != "changelog: scheduled map-review run, no new fragment needed" {
+		t.Errorf("map-review run PR: err %v, output %q; want exit 0 and the one-line notice", err, out)
+	}
+	needFragment := []struct {
+		name, headRef, headRepo, title string
+	}{
+		{"a fork", branch, "someone/lighthouse", title},
+		{"another title", branch, "CorneeldH/lighthouse", "feat: something"},
+		{"a title with a tail", branch, "CorneeldH/lighthouse", title + " and more"},
+		{"another job", "scheduled/map-planned-20261214T0500-1", "CorneeldH/lighthouse", "chore: geplande run map-planned (20261214T0500)"},
+		{"the title on another branch", "map-review-fix", "CorneeldH/lighthouse", title},
+	}
+	for _, c := range needFragment {
+		out, err := runChangelogScript(t, c.headRef, c.headRepo, "lh-bot", c.title)
+		if err == nil || !strings.Contains(out, "FRAGMENT CHECK RAN") {
+			t.Errorf("%s: err %v, output %q; want the fragment check to run and fail", c.name, err, out)
+		}
+	}
+}

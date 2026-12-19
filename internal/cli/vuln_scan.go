@@ -38,10 +38,11 @@ func newVulnScanCommand() *cobra.Command { return newVulnScanCommandWith(vulnsca
 func newVulnScanCommandWith(deps vulnscan.Deps) *cobra.Command {
 	usage := vsUsage("vuln-scan")
 	cmd := scanGateCommand(&cobra.Command{
-		Use:    "vuln-scan",
-		Short:  "Block a push or a CI run that adds a vulnerable dependency",
-		Hidden: true,
-		Long:   "Exit: 0 go on | 10 blocked (a new advisory, or COULD NOT CHECK).",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
+		Use:         "vuln-scan",
+		Short:       "Block a push or a CI run that adds a vulnerable dependency",
+		Hidden:      true,
+		Long:        "Exit: 0 go on | 10 blocked (a new advisory, or COULD NOT CHECK).",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usage(cmd, fmt.Sprintf("unknown subcommand %q", args[0]))
@@ -59,8 +60,14 @@ func newVulnScanCommandWith(deps vulnscan.Deps) *cobra.Command {
 func newVulnScanPrePushCommand(deps vulnscan.Deps) *cobra.Command {
 	usage := vsUsage("pre-push")
 	return scanGateCommand(&cobra.Command{
-		Use:   "pre-push <remote> <url>",
-		Short: "The pre-push hook: ref lines on stdin, as git gives them",
+		Use:         "pre-push <remote> <url>",
+		Annotations: agentNotes(annStdin, "payload", annJSON, whyPrePushJSON),
+		Short:       "The pre-push hook: ref lines on stdin, as git gives them",
+		Long: "The pre-push hook: ref lines on stdin, as git gives them.\n\n" +
+			"Exit: 0 go on, also when the gate is off | 10 blocked: a new advisory, wrong usage or COULD NOT\n" +
+			"CHECK.",
+		Example: "  printf 'refs/heads/b %s refs/heads/b %040d\\n' \"$(git rev-parse HEAD)\" 0 |\n" +
+			"    lighthouse vuln-scan pre-push origin \"$(git remote get-url origin)\"",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 2 {
 				return usage(cmd, fmt.Sprintf("pre-push expects <remote> <url>, got %d arguments", len(args)))
@@ -79,8 +86,9 @@ func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
 	usage := vsUsage("vuln-scan")
 	var acceptRef string
 	cmd := scanGateCommand(&cobra.Command{
-		Use:   "range <base> <head> --accept-ref <ref>",
-		Short: "CI: what <head> adds to <base>, with the accept list of <ref> (the default branch)",
+		Annotations: agentNotes(annJSON, "a CI step: the job reads the exit code and the report is for the log", annExample, todoExample, annExit, whyParentExit),
+		Use:         "range <base> <head> --accept-ref <ref>",
+		Short:       "CI: what <head> adds to <base>, with the accept list of <ref> (the default branch)",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 2 {
 				return usage(cmd, fmt.Sprintf("range expects <base> <head>, got %d arguments", len(args)))

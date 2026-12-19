@@ -68,8 +68,9 @@ func atLeastOneArg(cmd *cobra.Command, args []string) error {
 // plan_review_record.py: start, write, accept-open and pr-open-points.
 func newPlanReviewRecordCommand(deps review.Deps) *cobra.Command {
 	cmd := scriptCommand(&cobra.Command{
-		Use:   "plan-review-record",
-		Short: "Attempt directory and measurement record of the adversarial plan and spec review",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
+		Use:         "plan-review-record",
+		Short:       "Attempt directory and measurement record of the adversarial plan and spec review",
 		Long: "Exit: 0 ok | 2 wrong usage | 4 write or validation error (only the staging directory\n" +
 			"stays). On 4 the skill carries on with the handoff: the review is the product, the record\n" +
 			"measurement material.",
@@ -95,10 +96,12 @@ func recordRepoRoot(cmd *cobra.Command) (string, error) {
 func newRecordStartCommand(deps review.Deps) *cobra.Command {
 	kind := "plan"
 	cmd := withArgs(scriptCommand(&cobra.Command{
-		Use:   "start [--kind plan|spec] <DOC>",
-		Short: "Reserve the ephemeral attempt directory and record the commit that round 1 reads",
-		Long: "Reserves `${TMPDIR:-/tmp}/<kind>-review/<chain-key>/<attempt>/` and records the commit that\n" +
-			"round 1 reads. Prints the path. The document must be committed. On the host from host.toml\n" +
+		Annotations: agentNotes(annJSON, "it prints the path of the attempt directory it reserved, for the next step to use", annExample, todoExample, annExit, whyParentExit),
+		Use:         "start [--kind plan|spec] <DOC>",
+		Short:       "Reserve the ephemeral attempt directory and record the commit that round 1 reads",
+		Long: "Reserves `.lighthouse/work/<kind>-review/<chain-key>/<attempt>/` under the repository root\n" +
+			"(ignored by git, readable without a permission rule) and records the commit that round 1\n" +
+			"reads. Prints the path. The document must be committed. On the host from host.toml\n" +
 			"the attempt also appears at once as `.<attempt>.tmp/` in the data directory.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := oneOf("--kind", kind, review.Kinds); err != nil {
@@ -108,11 +111,7 @@ func newRecordStartCommand(deps review.Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			tmpRoot := os.Getenv("TMPDIR")
-			if tmpRoot == "" {
-				tmpRoot = "/tmp"
-			}
-			attempt, err := review.Start(args[0], repo, tmpRoot, kind, deps)
+			attempt, err := review.Start(args[0], repo, kind, deps)
 			if err != nil {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "start failed: %v\n", err)
 				var invalid *review.InvalidError
@@ -133,8 +132,9 @@ func newRecordStartCommand(deps review.Deps) *cobra.Command {
 func newAcceptOpenCommand() *cobra.Command {
 	var doc string
 	cmd := withArgs(scriptCommand(&cobra.Command{
-		Use:   "accept-open <ATTEMPT_DIR> --doc <DOCPATH>",
-		Short: "At the round limit, accept every open BLOCKER/MAJOR of the last round",
+		Annotations: agentNotes(annJSON, "it rewrites the round file in the attempt directory; the file is the result", annExample, todoExample, annExit, whyParentExit),
+		Use:         "accept-open <ATTEMPT_DIR> --doc <DOCPATH>",
+		Short:       "At the round limit, accept every open BLOCKER/MAJOR of the last round",
 		Long: "Sets every still-open BLOCKER/MAJOR of the last round to `accepted_open` in\n" +
 			"`round-<last>.decisions.json` and appends a block `heading:open_after_review` to DOCPATH\n" +
 			"(replaces an existing block; every variant counts). Prints the block, in `[project] language`.\n" +
@@ -166,8 +166,9 @@ func newAcceptOpenCommand() *cobra.Command {
 
 func newPROpenPointsCommand() *cobra.Command {
 	return withArgs(scriptCommand(&cobra.Command{
-		Use:   "pr-open-points <DOCPATH>...",
-		Short: "Print the open review points of documents for the PR body",
+		Annotations: agentNotes(annJSON, "it prints markdown blocks for the PR body", annExample, todoExample, annExit, whyParentExit),
+		Use:         "pr-open-points <DOCPATH>...",
+		Short:       "Print the open review points of documents for the PR body",
 		Long: "Prints the `heading:open_after_review` blocks of the documents (and of the specs that the\n" +
 			"`**Spec:**` line of a plan names) under `## Open review points`; no block, then nothing. A\n" +
 			"missing path is skipped. Runs on any host.\n\n" +
@@ -201,8 +202,9 @@ type recordFlags struct {
 func newRecordWriteCommand(deps review.Deps) *cobra.Command {
 	var f recordFlags
 	cmd := withArgs(scriptCommand(&cobra.Command{
-		Use:   "write <ATTEMPT_DIR> --outcome ... --review-mode ... [flags]",
-		Short: "Write the round JSONs, their decisions sidecars and one record.json to the data directory",
+		Annotations: agentNotes(annJSON, "it writes JSON files to the data directory; the files are the result", annExample, todoExample, annExit, whyParentExit),
+		Use:         "write <ATTEMPT_DIR> --outcome ... --review-mode ... [flags]",
+		Short:       "Write the round JSONs, their decisions sidecars and one record.json to the data directory",
 		Long: "Writes the round JSONs, their decisions sidecars and one `record.json` to\n" +
 			"`<data-dir>/<kind>-review/<chain-key>/<attempt>/`, through a staging directory and one\n" +
 			"rename. `kind` comes from `attempt.json` (if it is missing, it is `plan`). On every machine.",

@@ -75,8 +75,7 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 	if err != nil {
 		return repoForge{}, err
 	}
-	cfg := forge.Config{Kind: repo.Kind, Repo: repo.Slug, Host: repo.Host, Token: token,
-		Board: repo.Board, HTTP: o.http}
+	cfg := forgeConfig(repo, token, o.http)
 	switch cfg.Kind {
 	case "", "github":
 		cfg.BaseURL = o.githubURL
@@ -171,4 +170,14 @@ func (t openTally) err(getenv func(string) string) error {
 		}
 	}
 	return nil
+}
+
+// forgeConfig is the forge.Config of repo: the board, or in label mode (forge.status = "labels")
+// the labels of its status.
+func forgeConfig(repo repoconfig.Repo, token string, client *http.Client) forge.Config {
+	cfg := forge.Config{Kind: repo.Kind, Repo: repo.Slug, Host: repo.Host, Token: token, Board: repo.Board, HTTP: client}
+	if repo.LabelStatus() {
+		cfg.LabelStatus = &repo.Labels
+	}
+	return cfg
 }

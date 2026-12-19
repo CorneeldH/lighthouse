@@ -36,8 +36,11 @@ Any element the reader can act on: buttons, tabs, segments, links, inputs, selec
 
 The refresh button in `Header.tsx` is the main action of the header; in the new chrome it becomes
 tonal, because refreshing is not the main thing a reader does. `ThemeToggle.tsx` becomes a tonal
-icon button with `on-surface`. The segment buttons in `priorities/Toolbar.tsx` show the selected
-view with `primary`.
+icon button with `on-surface`. `priorities/Toolbar.tsx` gives each kind of control its own look,
+so a reader tells them apart without reading: the view is a tab with a `primary` underline, the
+sort order a filled `primary` segment in an outlined track, a repo or milestone a filter chip
+(`rounded-md`, outlined when off, tonal with a check when on). Each group carries its name as a
+visible heading.
 
 ## Rules touched
 

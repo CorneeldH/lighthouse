@@ -2,7 +2,6 @@ package cli
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -88,13 +87,14 @@ func newRunsCommand(env runsEnv) *cobra.Command {
 			return err
 		}
 		if asJSON {
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(doc)
+			return writeJSON(cmd.OutOrStdout(), doc)
 		}
 		return writeRuns(cmd.OutOrStdout(), doc)
 	}
 	cmd := docCommand("runs [--repo <owner/name>] [--json]", "List the open and parked runs and the deferred starts",
 		"The runs and deferred starts of the served repos, the same as /api/runs.",
 		"0 done, also when nothing is listed | 1 a host.toml or database error | 2 wrong usage.", run, env)
+	cmd.Example = "  lighthouse runs --repo CorneeldH/lighthouse --json"
 	cmd.Flags().StringVar(&repo, "repo", os.Getenv("LIGHTHOUSE_FORGE_REPO"),
 		"GitHub repository as owner/name (default: $LIGHTHOUSE_FORGE_REPO); ignored when host.toml has [dispatch] repos")
 	return cmd
@@ -135,13 +135,15 @@ func newCleanupCommand(env runsEnv) *cobra.Command {
 			return err
 		}
 		if asJSON {
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(doc)
+			return writeJSON(cmd.OutOrStdout(), doc)
 		}
 		return writeCleanup(cmd.OutOrStdout(), doc)
 	}
-	return docCommand("cleanup [--json]", "List the workspaces a finished run left behind",
+	cmd := docCommand("cleanup [--json]", "List the workspaces a finished run left behind",
 		"The leftover workspaces, the same as /api/cleanup.",
 		"0 done, also when nothing is listed | 1 a database error | 2 wrong usage.", run, env)
+	cmd.Example = "  lighthouse cleanup --json"
+	return cmd
 }
 
 // writeCleanup prints one line per leftover workspace, or "no leftover workspaces".

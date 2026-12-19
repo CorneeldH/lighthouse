@@ -31,8 +31,9 @@ func checkHooksAfterInit(root string, errOut io.Writer) {
 // newCheckHooksCommand is `lighthouse check-hooks`.
 func newCheckHooksCommand() *cobra.Command {
 	return scriptCommand(&cobra.Command{
-		Use:   "check-hooks",
-		Short: "Check that the hooks registered in .claude/settings.json can run on this machine",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Use:         "check-hooks",
+		Short:       "Check that the hooks registered in .claude/settings.json can run on this machine",
 		Long: "Checks the hooks registered in .claude/settings.json: that the interpreter and the\n" +
 			"scripts exist, that line endings are fit for the shell, and that each registered\n" +
 			"hook starts in a smoketest.\n" +

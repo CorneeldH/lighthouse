@@ -495,6 +495,8 @@ permissions: see [pins.md](pins.md#eenmalig-de-rechten-van-de-github-app).
 
 ## Opt-in: the board
 
+No board and none wanted? Use [labelstatus](getting-started.md#labelstatus-instead-of-a-board) instead: `[forge] status = "labels"`, and none of the values below.
+
 A `[forge.board]` table lets `lighthouse board-start` move an issue on the GitHub project
 board when you pick it up. GitHub only; GitLab uses status labels and needs no IDs. Without the
 table, `board-start` prints `board: skipped` and changes nothing.
@@ -882,6 +884,43 @@ Hoe de collector `setups.prompt_hashes`, `setups.controller_settings` en `setup_
 bij *Inzet, kosten en tokens*, de herleiding van het traject van een reviewrecord in
 [`review-index.md`](review-index.md). De indeling van trajecten die nog geen experiment kennen blijft
 `standard`; `runs.assignment` volgt het traject.
+
+## Send to a hub
+
+A work machine (the laptop where sessions run) can send its level log and its telemetry to the hub, the
+machine that runs `lighthouse serve`, so the UI there shows every machine. Without `[hub] url` nothing
+is sent and nothing changes. What is sent and how: [hub-sync.md](hub-sync.md).
+
+On the work machine, in `host.toml`:
+
+```toml
+[hub]
+url = "https://hub.example.ts.net"        # https, or http to loopback
+token_file = "/home/me/.config/lighthouse/hub.token"
+machine = "laptop"                         # lowercase letters, digits, - or _
+```
+
+On the hub, in `host.toml`: its own name and one entry per machine that may send, each with a token
+file. The hub has no `url`, so it never sends to itself, and a machine entry may not be named like the
+hub (`hub` when `machine` is unset). Every entry needs a token file of its own: two entries with the
+same file are refused.
+
+```toml
+[hub]
+machine = "hub"
+
+[hub.machines.laptop]
+token_file = "/home/me/.config/lighthouse/laptop.token"
+```
+
+The token file holds one secret string, the same on both machines; the hub reads it on every request,
+and the token names the machine. Without `[hub.machines]` the hub has no ingest route.
+
+`lighthouse hub send` sends by hand; `lighthouse telemetry collect` ends with the same send, under a
+deadline of 30 seconds. A refusal by the hub (`hub weigert: 401 ...`) shows in `hub send` and in
+`lighthouse level`. `serve` refuses every Host that is not an IP address, `localhost` or a `*.ts.net`
+name with 403 `forbidden host` (`internal/server/host.go`), so a `[hub] url` with another host name
+shows up as that refusal.
 
 ## Run the tick
 

@@ -7,7 +7,6 @@
 package initcmd
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -43,6 +42,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/packs"
 	"github.com/CorneeldH/lighthouse/internal/pins"
 	"github.com/CorneeldH/lighthouse/internal/projectconfig"
+	"github.com/CorneeldH/lighthouse/internal/prompt"
 	"github.com/CorneeldH/lighthouse/internal/reconcile"
 	"github.com/CorneeldH/lighthouse/internal/settings"
 	"github.com/CorneeldH/lighthouse/internal/version"
@@ -245,7 +245,7 @@ func execute(o Options) error {
 		return err
 	}
 	paths := changedPaths(plan)
-	in := bufio.NewReader(o.In)
+	in := prompt.NewReader(o.In)
 	levelLine := ""
 	if haveLevels {
 		levelLine = levelSummary(lvFiles, resolved.Level)
@@ -430,7 +430,7 @@ func changedPaths(plan map[string]*planned) []string {
 // writePlan shows the plan and the security settings and, after one confirmation, writes the
 // files and sets the settings. levelLine is the level summary to print after a write, "" without
 // levels.
-func writePlan(o Options, root string, in *bufio.Reader, plan map[string]*planned, paths []string, lookup packs.Lookup, labelsPath, levelLine string, sec securityRun) error {
+func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*planned, paths []string, lookup packs.Lookup, labelsPath, levelLine string, sec securityRun) error {
 	settings := sec.decision.Settings
 	if len(paths) == 0 && len(settings) == 0 {
 		_, _ = fmt.Fprintln(o.Out, "No changes.")
@@ -446,7 +446,7 @@ func writePlan(o Options, root string, in *bufio.Reader, plan map[string]*planne
 		_, _ = fmt.Fprintln(o.Out, "Diff not applied: --create-labels only creates the labels. Rerun without it (or with --yes) to apply the diff.")
 		return nil
 	}
-	if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
+	if !confirm(o, func() bool { return in.Confirm(o.Out, "Apply these changes? [y/N] ") }) {
 		return errDeclined
 	}
 	if err := writeFiles(o, root, plan, paths, levelLine); err != nil {
@@ -588,18 +588,6 @@ func reportPacks(o Options, all map[string]packs.Pack, chosen []choice, m manife
 	for _, n := range notes {
 		_, _ = fmt.Fprintln(o.Err, n)
 	}
-}
-
-// ask prints question and reports whether the answer is y or yes.
-func ask(w io.Writer, in *bufio.Reader, question string) bool {
-	_, _ = fmt.Fprint(w, question)
-	line, _ := in.ReadString('\n')
-	answer := strings.ToLower(strings.TrimSpace(line))
-	if answer != "y" && answer != "yes" {
-		_, _ = fmt.Fprintln(w)
-		return false
-	}
-	return true
 }
 
 func (p planned) changes() bool {
@@ -922,7 +910,7 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 			return err
 		}
 		if p.existed {
-			_, _ = fmt.Fprintf(o.Err, "labels: %s exists; left as it is\n", seeds.labelsPath)
+			_, _ = fmt.Fprintf(o.Err, "labels: %s present\n", seeds.labelsPath)
 		} else {
 			p.new, p.mode = seeds.labelsTemplate, 0o644
 		}

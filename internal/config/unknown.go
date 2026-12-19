@@ -15,16 +15,16 @@ import (
 var BinaryVersion = version.String
 
 // ownedTables are the top-level tables of lighthouse.toml that another reader owns. unknownKeys
-// skips them. Only controller.triage, schedule and experiment are read strictly by their owner;
+// skips them. Only controller.triage, schedule, experiment and map are read strictly by their owner;
 // the rest of controller, pins and vuln_scan are not checked at all yet (follow-up). They are kept
 // apart from schema on purpose: schema feeds SchemaDump and the pack fixtures, and checkSchema
 // cannot hold arrays of tables.
 //
-//	controller, experiment, schedule: internal/repoconfig (rawFile)
-//	design_metrics:                   internal/designmetrics
-//	pins:                             internal/pins/config.go
-//	vuln_scan:                        internal/vulnscan/config.go
-var ownedTables = []string{"controller", "design_metrics", "experiment", "pins", "schedule", "vuln_scan"}
+//	controller, experiment, map, schedule: internal/repoconfig (rawFile)
+//	design_metrics:                        internal/designmetrics
+//	pins:                                  internal/pins/config.go
+//	vuln_scan:                             internal/vulnscan/config.go
+var ownedTables = []string{"controller", "design_metrics", "experiment", "map", "pins", "schedule", "vuln_scan"}
 
 // knownTable reports whether table is the table part of a key IsKnownKey accepts, or a
 // free-form table (components, the option tables).

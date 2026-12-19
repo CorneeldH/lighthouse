@@ -3,7 +3,12 @@ package report
 import (
 	"context"
 	"errors"
+
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
+
+// MachineSeen is a work machine that sent to this hub and when it last did.
+type MachineSeen = store.MachineSeen
 
 // Source serves the telemetry reports; Reader is the production one.
 type Source interface {
@@ -13,11 +18,14 @@ type Source interface {
 	// Detail is false when trajectory id does not exist.
 	Detail(ctx context.Context, id int64) (Detail, bool, error)
 	Coverage(ctx context.Context, repo string) (CoverageReport, error)
+	// Machines lists the work machines that sent to this hub; never nil.
+	Machines(ctx context.Context) ([]MachineSeen, error)
 }
 
 // TrajectoriesReport is the list of trajectories as the endpoint and the CLI show it.
 type TrajectoriesReport struct {
-	Trajectories []ListRow `json:"trajectories"`
+	Trajectories []ListRow     `json:"trajectories"`
+	Machines     []MachineSeen `json:"machines"`
 }
 
 // ErrTrajectoryNotFound is returned by TrajectoryView when the id does not exist.
@@ -31,6 +39,12 @@ func orEmpty[T any](s []T) []T {
 	return s
 }
 
+// machinesOf reads the machines of s, never nil.
+func machinesOf(ctx context.Context, s Source) ([]MachineSeen, error) {
+	m, err := s.Machines(ctx)
+	return orEmpty(m), err
+}
+
 // ComponentsView reads the components report with every list non-nil.
 func ComponentsView(ctx context.Context, s Source, f Filter) (ComponentsReport, error) {
 	rep, err := s.Components(ctx, f)
@@ -38,6 +52,9 @@ func ComponentsView(ctx context.Context, s Source, f Filter) (ComponentsReport, 
 		return ComponentsReport{}, err
 	}
 	rep.Blocks = orEmpty(rep.Blocks)
+	if rep.Machines, err = machinesOf(ctx, s); err != nil {
+		return ComponentsReport{}, err
+	}
 	o := &rep.Options
 	o.Repos, o.Routes, o.Sizes, o.PRSizes = orEmpty(o.Repos), orEmpty(o.Routes), orEmpty(o.Sizes), orEmpty(o.PRSizes)
 	o.Areas, o.Models, o.Harnesses = orEmpty(o.Areas), orEmpty(o.Models), orEmpty(o.Harnesses)
@@ -51,6 +68,9 @@ func TimelineView(ctx context.Context, s Source, repo string) (TimelineReport, e
 		return TimelineReport{}, err
 	}
 	rep.Weeks, rep.Markers = orEmpty(rep.Weeks), orEmpty(rep.Markers)
+	if rep.Machines, err = machinesOf(ctx, s); err != nil {
+		return TimelineReport{}, err
+	}
 	return rep, nil
 }
 
@@ -61,6 +81,9 @@ func TrajectoriesView(ctx context.Context, s Source, f Filter) (TrajectoriesRepo
 		return TrajectoriesReport{}, err
 	}
 	out := TrajectoriesReport{Trajectories: orEmpty(rows)}
+	if out.Machines, err = machinesOf(ctx, s); err != nil {
+		return TrajectoriesReport{}, err
+	}
 	for i := range out.Trajectories {
 		out.Trajectories[i].Components = orEmpty(out.Trajectories[i].Components)
 	}
@@ -82,6 +105,9 @@ func TrajectoryView(ctx context.Context, s Source, id int64) (Detail, error) {
 	if d.ByCause == nil {
 		d.ByCause = map[string]*float64{}
 	}
+	if d.Machines, err = machinesOf(ctx, s); err != nil {
+		return Detail{}, err
+	}
 	return d, nil
 }
 
@@ -92,5 +118,8 @@ func CoverageView(ctx context.Context, s Source, repo string) (CoverageReport, e
 		return CoverageReport{}, err
 	}
 	rep.Lines = orEmpty(rep.Lines)
+	if rep.Machines, err = machinesOf(ctx, s); err != nil {
+		return CoverageReport{}, err
+	}
 	return rep, nil
 }

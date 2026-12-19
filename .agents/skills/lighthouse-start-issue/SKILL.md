@@ -142,7 +142,9 @@ lighthouse board-start <nr>
 ```
 
 Report the one `board:` line the command prints. Only `To do` (and a legacy `On hold`) becomes `In progress`.
-Without `[forge.board]` (`lighthouse config forge.board.project_number`
+In label mode (`lighthouse config forge.status` gives `labels`, see *labelstatus* in the glossary)
+the same command moves the status label `labels.status_todo` to `labels.status_in_progress`; there
+is no board. Without `[forge.board]` and without label mode (`lighthouse config forge.board.project_number`
 gives rc 1) the command prints `board: skipped — no [forge.board] configured`. A `board: skipped`
 line is not a stop: picking up goes on. A `board: ERROR` line (rc 2, broken config) is reported
 and picking up goes on as well. Skip the step on every blockade, also with `labels.needs_session`: a

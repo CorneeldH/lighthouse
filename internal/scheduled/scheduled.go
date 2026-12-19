@@ -18,12 +18,26 @@ import (
 // Verdict is the outcome of a job's Go gate. Skip is non-empty when the slot is not worth a run;
 // it is the reason. Mode and Args select the job's slash-command variant, Score is the gate's
 // measure (for logs and the run row). RunID is the id of the run, set by the gate of a job that
-// needs one in its output (the architecture scan puts it in its decision issue).
+// needs one in its output (the architecture scan puts it in its decision issue). Window is the
+// period a job looked at, for a job that carries its cursor from run to run (reflect).
 type Verdict struct {
 	Skip       string
 	Mode, Args string
 	Score      int
 	RunID      string
+	// Rest and Head serve a job that spreads its work over runs (map-review): Rest is the work
+	// the gate left for a later run, Head the commit of the default branch it measured. The run
+	// row keeps both in its Record, so the next gate reads them from the history; empty, they
+	// stay out of the JSON.
+	Rest   string  `json:",omitempty"`
+	Head   string  `json:",omitempty"`
+	Window *Window `json:"window,omitempty"`
+}
+
+// Window is the period of one round: findings and sessions from NewFrom are new, from
+// LookbackFrom they are context, and Until is where the round ended. All are RFC3339.
+type Window struct {
+	NewFrom, LookbackFrom, Until string
 }
 
 // LaunchPlan says how the agent of a scheduled run starts.
@@ -39,8 +53,11 @@ type Env struct {
 	Repo     repoconfig.Repo
 	Schedule repoconfig.Schedule
 	Dir      string
-	Now      time.Time
-	Run      workplace.Runner
+	// Base is the commit the run started from, set by Postcheck for Check and Finish. Check
+	// compares the result with it, never with HEAD: on the resume path HEAD is the result itself.
+	Base string
+	Now  time.Time
+	Run  workplace.Runner
 	// Home is the home directory of the host user, where Claude Code keeps its session files.
 	// History is every run of the repo, open and closed; a job that tells kinds of session apart
 	// reads it. Both are set wherever a job's Gate or Stage runs.
@@ -50,6 +67,9 @@ type Env struct {
 	Forge forge.Forge
 	// Trusted reports whether login may answer a question of a run ([dispatch] answer_permissions).
 	Trusted func(ctx context.Context, login string) (bool, error)
+	// DB is the review database, read only for Gate, Stage, Check and Finish; nil where the tick
+	// opens no database.
+	DB *sql.DB
 	// RunID is the id of the run row of a Direct job in Run; empty elsewhere.
 	RunID string
 }

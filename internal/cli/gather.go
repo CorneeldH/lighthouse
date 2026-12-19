@@ -18,8 +18,9 @@ import (
 func newGatherCommand() *cobra.Command {
 	var dbPath string
 	cmd := &cobra.Command{
-		Use:   "gather <repo-dir>",
-		Short: "Print the snapshot of one repo as JSON",
+		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Use:         "gather <repo-dir>",
+		Short:       "Print the snapshot of one repo as JSON",
 		Long: "Gather the snapshot of one repo, as tick would, and print it as JSON: the board items in\n" +
 			"Controller or On hold and the To do items the tick parked, with their PRs and trusted\n" +
 			"comments, and the open runs. It reads the same token, host.toml and database as tick, but\n" +

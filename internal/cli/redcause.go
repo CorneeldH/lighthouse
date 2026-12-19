@@ -17,9 +17,10 @@ import (
 func newRedCauseCommand(env *forgeEnv) *cobra.Command {
 	var check string
 	cmd := &cobra.Command{
-		Use:   "red-cause <pr> [--check <name>]",
-		Short: "Tell whether the red checks of a PR come from the environment or from the code",
-		Args:  forgeArgs(1),
+		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Use:         "red-cause <pr> [--check <name>]",
+		Short:       "Tell whether the red checks of a PR come from the environment or from the code",
+		Args:        forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			pr, err := forgeNumber(cmd, args[0])
 			if err != nil {

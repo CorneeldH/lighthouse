@@ -54,20 +54,26 @@ func LoadConfig() (*config.Config, error) {
 	return config.Load(path)
 }
 
-// hasBoard reports whether the config has a [forge.board]. Any error of the loader is a config
-// error, and so is a board without forge.repo.
-func hasBoard(env Env) (bool, error) {
+// hasBoard reports whether the config has a [forge.board], or runs in label mode (forge.status =
+// "labels"), where the status label plays the board. labels is true for the latter. Any error of
+// the loader is a config error, and so is a board without forge.repo.
+func hasBoard(env Env) (board, labels bool, err error) {
 	cfg, err := env.Config()
 	if err != nil {
-		return false, &procrun.ConfigError{Msg: err.Error()}
+		return false, false, &procrun.ConfigError{Msg: err.Error()}
 	}
-	if cfg.Board == nil {
-		return false, nil
+	labels = cfg.StatusMode == config.StatusModeLabels
+	if cfg.Board == nil && !labels {
+		return false, false, nil
 	}
 	if cfg.Repo == "" {
-		return false, &procrun.ConfigError{Msg: cfg.Path + ": [forge.board] needs forge.repo"}
+		what := "[forge.board]"
+		if labels {
+			what = `forge.status = "labels"`
+		}
+		return false, labels, &procrun.ConfigError{Msg: cfg.Path + ": " + what + " needs forge.repo"}
 	}
-	return true, nil
+	return true, labels, nil
 }
 
 // at is `at <status>`, or `without status` for an empty one.
@@ -84,7 +90,9 @@ func oneLine(err error) string {
 }
 
 // reopen sets `Done` to `In progress` and reads it back; any deviation is exit 1 (fail-closed).
-func reopen(ctx context.Context, f forge.Forge, nr int, out io.Writer) int {
+// In label mode the issue is open already (Done is a closed issue there): any other status label
+// is replaced by `In progress`, and a closed issue is an error.
+func reopen(ctx context.Context, f forge.Forge, nr int, labels bool, out io.Writer) int {
 	fail := func(format string, a ...any) int {
 		_, _ = fmt.Fprintf(out, "board: ERROR — "+format+"\n", a...)
 		return 1
@@ -96,13 +104,12 @@ func reopen(ctx context.Context, f forge.Forge, nr int, out io.Writer) int {
 	if !ok {
 		return fail("#%d is not on the board", nr)
 	}
-	switch status := it.EffectiveStatus(); status {
-	case inProgress:
+	if msg, done := reopenGuard(it.EffectiveStatus(), nr, labels); done {
+		if msg != "" {
+			return fail("%s", msg)
+		}
 		_, _ = fmt.Fprintf(out, "board: #%d is already In progress\n", nr)
 		return 0
-	case statusDone:
-	default:
-		return fail("#%d is %s, not at Done", nr, at(status))
 	}
 	if err := f.SetStatus(ctx, it, inProgress); err != nil {
 		return fail("%s", oneLine(err))
@@ -121,8 +128,33 @@ func reopen(ctx context.Context, f forge.Forge, nr int, out io.Writer) int {
 		}
 		return fail("#%d is at %s after the edit", nr, after)
 	}
-	_, _ = fmt.Fprintf(out, "board: #%d Done → In progress\n", nr)
+	_, _ = fmt.Fprintf(out, "board: #%d %s → In progress\n", nr, from(it, labels))
 	return 0
+}
+
+// reopenGuard decides whether reopen has nothing to set: done with an error message (fail-closed)
+// for a status it must not touch, done without one when the issue is In progress already.
+func reopenGuard(status string, nr int, labels bool) (msg string, done bool) {
+	switch {
+	case status == inProgress:
+		return "", true
+	case status == statusDone && labels:
+		return fmt.Sprintf("#%d is closed, not reopened", nr), true
+	case status != statusDone && !labels:
+		return fmt.Sprintf("#%d is %s, not at Done", nr, at(status)), true
+	}
+	return "", false
+}
+
+// from is the status a reopen leaves: Done on a board, the status label (or none) in label mode.
+func from(it forge.BoardItem, labels bool) string {
+	if !labels {
+		return statusDone
+	}
+	if s := it.EffectiveStatus(); s != "" {
+		return s
+	}
+	return "no status"
 }
 
 // pickUp moves an item at `To do` or `On hold` to `In progress`; never a failing exit code.
@@ -187,7 +219,7 @@ func Run(ctx context.Context, env Env, args []string, out io.Writer) int {
 			return 0
 		}
 	}
-	board, err := hasBoard(env)
+	board, labels, err := hasBoard(env)
 	if err != nil {
 		_, _ = fmt.Fprintf(out, "board: ERROR — %s\n", procrun.PyName(err))
 		return 2
@@ -206,7 +238,7 @@ func Run(ctx context.Context, env Env, args []string, out io.Writer) int {
 		return 0
 	}
 	if isReopen {
-		return reopen(ctx, f, nr, out)
+		return reopen(ctx, f, nr, labels, out)
 	}
 	return pickUp(ctx, f, nr, out)
 }

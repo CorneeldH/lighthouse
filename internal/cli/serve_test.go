@@ -108,7 +108,7 @@ func startServeRepos(t *testing.T, repos []overview.RepoSource) (addr string, st
 	errOut := &syncBuf{}
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, "127.0.0.1:0", filepath.Join(t.TempDir(), "l.db"), repos, nil, server.RunsMeta{}, brakeSettings{}, nil, nil, server.RefreshInterval, server.PrioritiesInterval, errOut)
+		done <- serve(ctx, "127.0.0.1:0", filepath.Join(t.TempDir(), "l.db"), repos, nil, server.RunsMeta{}, brakeSettings{}, nil, nil, hostconfig.Hub{}, nil, server.RefreshInterval, server.PrioritiesInterval, errOut)
 	}()
 
 	addr = waitListening(t, errOut, done)
@@ -301,6 +301,7 @@ func TestForgeReposFromHostToml(t *testing.T) {
 		{"served without --repo", hostToml(t, served), "", "o/r", true, ""},
 		{"no Controller option", hostToml(t, repoDir(t, noController)), "o/r", "o/r", false,
 			"lighthouse: " + "%s" + ": missing forge.board.status_options.Controller: overview shows every open issue\n"},
+		{"label mode", hostToml(t, repoDir(t, "[forge]\nrepo = \"o/r\"\nstatus = \"labels\"\n")), "o/r", "o/r", true, ""},
 		{"no board", hostToml(t, repoDir(t, "[forge]\nrepo = \"o/r\"\n")), "o/r", "o/r", false, ""},
 	}
 	for _, tt := range tests {
@@ -1187,7 +1188,7 @@ func TestServeTelemetryOnAFreshDatabase(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, `"not_migrated":false`) {
 		t.Errorf("coverage = %d %s, want 200 on a migrated database", code, body)
 	}
-	if code, body := getBody(t, addr, "/api/telemetry/trajectories"); code != http.StatusOK || strings.TrimSpace(body) != `{"trajectories":[]}` {
+	if code, body := getBody(t, addr, "/api/telemetry/trajectories"); code != http.StatusOK || strings.TrimSpace(body) != `{"trajectories":[],"machines":[]}` {
 		t.Errorf("trajectories = %d %s, want 200 with none", code, body)
 	}
 	if err := stop(); err != nil {

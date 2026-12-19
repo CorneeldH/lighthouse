@@ -81,6 +81,9 @@ jobs:
           # repo, `release-bot/*`, titled `chore(release): vX.Y.Z`) needs no new one.
           # A dependency bump is `internal` and never reaches the release notes: Dependabot's own PR
           # (a branch of this repo, `dependabot/*`, opened by `dependabot[bot]`) needs none either.
+          # The PR of a map-review run changes only what and why in the catalog: the one the dispatcher
+          # opens (a branch of this repo, `scheduled/map-review-*`, titled
+          # `chore: geplande run map-review (<slot>)`) needs none; see docs/tick.md, *Job `map-review`*.
           case "$HEAD_REF" in
             release-bot/*)
               if [ "$HEAD_REPO" = "$REPO" ] && printf '%s\n' "$TITLE" | grep -Eq '^chore\(release\): v[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -90,6 +93,11 @@ jobs:
             dependabot/*)
               if [ "$HEAD_REPO" = "$REPO" ] && [ "$AUTHOR" = 'dependabot[bot]' ]; then
                 echo "changelog: Dependabot PR, no new fragment needed"; exit 0
+              fi
+              ;;
+            scheduled/map-review-*)
+              if [ "$HEAD_REPO" = "$REPO" ] && printf '%s\n' "$TITLE" | grep -Eq '^chore: geplande run map-review \([0-9]{8}T[0-9]{4}\)$'; then
+                echo "changelog: scheduled map-review run, no new fragment needed"; exit 0
               fi
               ;;
           esac
@@ -231,7 +239,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The race suite takes 9m26 to 9m54 here (internal/cli alone 340 s), so 10 minutes cancelled it with the last
+    # scheduled package (workplace.test) still running: no hang (#985). A real hang is stopped by go test's own
+    # per-package timeout of 10 minutes, with a goroutine dump, well before this limit.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -386,6 +397,9 @@ jobs:
       - run: node --test "docs/site/test/*.test.mjs"
         env:
           LIGHTHOUSE_BIN: ${{ runner.temp }}/lighthouse
+      # The catalog and its views match the code (#867).
+      - name: catalog and views match the code
+        run: '"$RUNNER_TEMP/lighthouse" map check'
 
   web:
     needs: changes

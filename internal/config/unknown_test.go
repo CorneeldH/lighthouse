@@ -98,7 +98,7 @@ func TestKnownKeysNotFlagged(t *testing.T) {
 		"[forge]\nkind = \"github\"\nrepo = \"o/r\"\n\n[forge.board]\nproject_number = 1\nproject_id = \"p\"\nstatus_field_id = \"s\"\n\n" +
 		"[forge.board.status_options]\n\"In progress\" = \"x\"\n\n" +
 		"[controller]\nprofile = \"a\"\n\n[controller.triage]\nmax_forwarded = 1\n\n[controller.locations]\nx = \"y\"\n\n" +
-		"[pins.x]\nkind = \"git\"\n\n[[vuln_scan.accept]]\nid = \"a\"\n\n[[schedule]]\nname = \"n\"\n\n[schedule.params]\nk = 1\n\n[[experiment]]\nname = \"e\"\n\n[design_metrics]\nwhatever = 1\n"
+		"[pins.x]\nkind = \"git\"\n\n[[vuln_scan.accept]]\nid = \"a\"\n\n[[schedule]]\nname = \"n\"\n\n[schedule.params]\nk = 1\n\n[[experiment]]\nname = \"e\"\n\n[[map]]\nname = \"c\"\n\n[design_metrics]\nwhatever = 1\n"
 	if _, err := Parse([]byte(body), "lighthouse.toml"); err != nil && strings.Contains(err.Error(), "unknown key") {
 		t.Fatalf("flagged: %v", err)
 	}
@@ -188,5 +188,13 @@ func TestUnknownKeysDerivedForgeKeys(t *testing.T) {
 	}
 	if !IsKnownKey("forge.owner") {
 		t.Error("IsKnownKey must keep accepting the derived CLI key")
+	}
+}
+
+func TestStatusKeysAreKnown(t *testing.T) {
+	for _, key := range []string{"forge.status", "labels.status_todo", "labels.status_in_progress", "labels.status_controller"} {
+		if !IsKnownKey(key) {
+			t.Errorf("IsKnownKey(%s) = false, want true", key)
+		}
 	}
 }

@@ -9,6 +9,14 @@
  },
  {
   "args": [
+   "forge.status"
+  ],
+  "rc": 0,
+  "stdout": "board\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "paths.specs"
   ],
   "rc": 0,
@@ -61,6 +69,30 @@
   ],
   "rc": 0,
   "stdout": "needs-action\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "labels.status_todo"
+  ],
+  "rc": 0,
+  "stdout": "to-do\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "labels.status_in_progress"
+  ],
+  "rc": 0,
+  "stdout": "in-progress\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "labels.status_controller"
+  ],
+  "rc": 0,
+  "stdout": "controller\n",
   "stderr": ""
  },
  {

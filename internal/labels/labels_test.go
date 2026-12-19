@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/forge/gitlabtest"
@@ -565,5 +566,75 @@ func TestSyncMatchesCapitalsCaseInsensitively(t *testing.T) {
 	r := run(root, true, f)
 	if r.rc != nil || len(f.creates()) != 0 || !strings.Contains(r.out, "labels: all 1 present on Owner/repo") {
 		t.Errorf("rc %v creates %v\n%s", r.rc, f.creates(), r.out)
+	}
+}
+
+const tomlLabelMode = "[project]\nlanguage = \"en\"\n\n[forge]\nkind = \"github\"\nrepo = \"Owner/repo\"\nstatus = \"labels\"\n"
+
+func wantedNames(t *testing.T, root string) []string {
+	t.Helper()
+	cfg, err := config.Load(filepath.Join(root, "lighthouse.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := wantedLabels(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, l := range w {
+		out = append(out, l.Name+":"+l.Color)
+	}
+	return out
+}
+
+func TestWantedLabelsIncludesStatusLabelsInLabelMode(t *testing.T) {
+	root := setup(t, tomlLabelMode+"\n[labels]\nstatus_todo = \"te-doen\"\n", true)
+	got := wantedNames(t, root)
+	want := []string{"te-doen:5319e7", "in-progress:5319e7", "controller:5319e7"}
+	if !reflect.DeepEqual(got[len(got)-3:], want) {
+		t.Errorf("tail = %v, want %v", got[len(got)-3:], want)
+	}
+	root = setup(t, tomlForge, true)
+	if board := wantedNames(t, root); len(board) != len(got)-3 {
+		t.Errorf("board mode has %d labels, label mode %d", len(board), len(got))
+	}
+}
+
+// Classification: io. Fails when a status label that the taxonomy already names (in any case) is
+// wanted twice.
+func TestWantedLabelsStatusLabelInTaxonomyIsNotDuplicated(t *testing.T) {
+	root := setup(t, tomlLabelMode, true)
+	p := filepath.Join(root, projectconfig.DefaultLabelsPath)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("| Label | Color |\n|---|---|\n| `Controller` | `AABBCC` |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := wantedNames(t, root)
+	want := []string{"Controller:AABBCC", "to-do:5319e7", "in-progress:5319e7"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("wanted = %v, want %v", got, want)
+	}
+}
+
+func TestWantedLabelsBoardModeUnchanged(t *testing.T) {
+	for _, name := range wantedNames(t, setup(t, tomlForge, true)) {
+		if strings.HasSuffix(name, ":5319e7") {
+			t.Errorf("status label %s in board mode", name)
+		}
+	}
+}
+
+func TestSyncCreatesMissingStatusLabels(t *testing.T) {
+	f := &fakeForge{}
+	if r := run(setup(t, tomlLabelMode, true), true, f); r.rc != nil {
+		t.Fatal(r.rc, r.err)
+	}
+	got := f.creates()
+	want := []Label{{"to-do", "5319e7"}, {"in-progress", "5319e7"}, {"controller", "5319e7"}}
+	if !reflect.DeepEqual(got[len(got)-3:], want) {
+		t.Errorf("creates tail = %v, want %v", got[len(got)-3:], want)
 	}
 }

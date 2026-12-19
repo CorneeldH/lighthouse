@@ -8,6 +8,7 @@ packages:
   - e2e
   - internal/architecture
   - internal/kpi
+  - internal/maps
   - internal/pins/...
   - internal/repopins
   - internal/stubbin
@@ -17,6 +18,8 @@ paths:
     summary: CI per domain (Go, web, pack-python), with the dogfood check that init --upgrade says No changes.
   - path: .github/workflows/loop-roadmap.yml
     summary: Keeps the roadmap layer of the loop map in step with the issues labelled loop.
+  - path: .github/workflows/factory-close.yml
+    summary: Turns a PR red that closes an issue still listed under on_the_way in factory.md.
   - path: .github/workflows/pins.yml
     summary: The upstream-pins lane, weekly and by hand.
   - path: .github/workflows/lighthouse-dependency-review.yml
@@ -48,6 +51,7 @@ paths:
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
 | [internal/kpi](../../internal/kpi) | Package kpi measures how well the lighthouse-start-issue and lighthouse-fix-pr skills behave, from the Claude Code session transcripts on disk. |
+| [internal/maps](../../internal/maps) | Package maps checks and generates the catalog of a repo and the views that refer to it. |
 | [internal/pins](../../internal/pins) | Package pins holds what the pin checks share about SKILL.md files. |
 | [internal/pins/lane](../../internal/pins/lane) | Package lane renders and recognises the issues and draft pull requests the upstream-pins lane writes. |
 | [internal/repopins](../../internal/repopins) | Package repopins holds tests that pin files of this repository against each other: workflows, instruction files, the pack sources and the docs. |
@@ -55,6 +59,7 @@ paths:
 | [internal/testpath](../../internal/testpath) | Package testpath holds helpers for tests that need an absolute path or a home directory that behaves the same on every platform. |
 | [.github/workflows/ci.yml](../../.github/workflows/ci.yml) | CI per domain (Go, web, pack-python), with the dogfood check that init --upgrade says No changes. |
 | [.github/workflows/loop-roadmap.yml](../../.github/workflows/loop-roadmap.yml) | Keeps the roadmap layer of the loop map in step with the issues labelled loop. |
+| [.github/workflows/factory-close.yml](../../.github/workflows/factory-close.yml) | Turns a PR red that closes an issue still listed under on_the_way in factory.md. |
 | [.github/workflows/pins.yml](../../.github/workflows/pins.yml) | The upstream-pins lane, weekly and by hand. |
 | [.github/workflows/lighthouse-dependency-review.yml](../../.github/workflows/lighthouse-dependency-review.yml) | The installed copy of the pack/core dependency review, running on this repo. |
 | [.github/workflows/lighthouse-unblock-dependents.yml](../../.github/workflows/lighthouse-unblock-dependents.yml) | The installed copy of the pack/core unblock lane, running on this repo. |
@@ -64,7 +69,7 @@ paths:
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, area docs and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
-**Depends on:** [core](core.md), [init](init.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md)
 
 **Used by:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md)
 <!-- lighthouse:end architecture -->
@@ -78,6 +83,13 @@ own `pack/core`: a change to what `init` writes comes with the installed copy, a
 `init --upgrade` to say `No changes.`. The area also holds the tools that keep the repo honest
 about itself: changelog fragments, pins of what lighthouse took over from other projects, tests
 that pin files of the repo against each other, and the architecture docs you are reading.
+`factory.md` splits the repo into what is in the binary, what is this repo only and what is on
+its way in; a hand list in its front matter holds the last two, and `check` fails on a package
+or workflow it does not place or a path that is gone. `architecture closes` (workflow
+`factory-close.yml`) fails a PR with `Closes #N` while `N` is still under `on_the_way`. The tick
+merges only on `Checks == SUCCESS`, so that red job blocks the tick-merge; the remedy is to remove
+the line and push a new commit, as editing only the PR body leaves the red check on the same head
+SHA. A manual merge by a person bypasses it.
 
 ## Main flows
 
@@ -144,8 +156,7 @@ that pin files of the repo against each other, and the architecture docs you are
   every nonzero exit into 1, so a workflow cannot tell 1 from 2,
   `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
-  becomes a skip there and every other failure stays red,
-  `tests/pack/python/test_network.py`.
+  becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
 - The Go tests of `go-test`, `secret-scan` and `go-e2e` run in CI under a hostile `TMPDIR` and
   `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error that shows only
   on macOS or Windows turns red on Linux, on the PR that causes it,

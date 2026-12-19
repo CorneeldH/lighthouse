@@ -42,8 +42,9 @@ func newServeCommand() *cobra.Command {
 	var addr, dbPath, repo, forgeURL string
 	var overviewInterval time.Duration
 	cmd := &cobra.Command{
-		Use:   "serve",
-		Short: "Run the lighthouse server",
+		Annotations: agentNotes(annJSON, "it runs the server, whose endpoints serve the JSON", annExample, todoExample, annExit, todoExit),
+		Use:         "serve",
+		Short:       "Run the lighthouse server",
 		Long: "Run the lighthouse server: the API and the web UI on one address. SIGINT and SIGTERM\n" +
 			"stop it cleanly; only one server runs per database.",
 		Args: cobra.NoArgs,
@@ -66,7 +67,9 @@ func newServeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serve(ctx, addr, dbPath, repos, slugs, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, newLevelReader(cfg, repo), overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
+			hub := loadHub(cmd.ErrOrStderr())
+			roots := repoRoots(cfg.Repos, repo)
+			return serve(ctx, addr, dbPath, repos, slugs, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, newLevelReader(cfg, repo), hub, roots, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
@@ -80,6 +83,17 @@ func newServeCommand() *cobra.Command {
 		"time from the start of one forge overview build to the next")
 	_ = cmd.Flags().MarkHidden("overview-interval")
 	return cmd
+}
+
+// loadHub reads [hub] of host.toml; a table that does not load is one line on errOut and the hub
+// routes stay off.
+func loadHub(errOut io.Writer) hostconfig.Hub {
+	hub, err := hostconfig.LoadHub(hostconfig.Path())
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: hub routes off: %s\n", oneLine(err))
+		return hostconfig.Hub{}
+	}
+	return hub
 }
 
 // uiLogLine is the warning for an embedded UI that does not match web/ of this build; empty
@@ -159,9 +173,9 @@ func forgeReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (so
 			skip(path, err)
 			continue
 		}
-		src := overview.RepoSource{Slug: r.Slug, Src: rf.Forge, Labels: r.Labels, Board: r.Board != nil,
+		src := overview.RepoSource{Slug: r.Slug, Src: rf.Forge, Labels: r.Labels, Board: r.Board != nil || r.LabelStatus(),
 			NewTrusted: newTrusted(rf.Forge, cfg.AnswerPermissions),
-			Controller: r.Board != nil && r.Board.StatusOptions["Controller"] != ""}
+			Controller: r.LabelStatus() || r.Board != nil && r.Board.StatusOptions["Controller"] != ""}
 		if src.Board && !src.Controller {
 			_, _ = fmt.Fprintf(errOut, "lighthouse: %s: missing forge.board.status_options.Controller: overview shows every open issue\n", path)
 		}
@@ -206,7 +220,7 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 // within shutdownTimeout. An empty dbPath means the default path. repos feed the forge endpoints,
 // and slugs pick the rows of the tick state that /api/runs shows. node, when not nil, is the
 // node-API under /api/node/. levels, when not nil, serves the level endpoints. brake is read at startup: a changed fault_alert_after needs a restart.
-func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, brake brakeSettings, node http.Handler, levels server.LevelReader,
+func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, brake brakeSettings, node http.Handler, levels server.LevelReader, hub hostconfig.Hub, roots map[string]string,
 	interval, prioInterval time.Duration, errOut io.Writer) error {
 	if dbPath == "" {
 		p, err := store.DefaultPath()
@@ -266,6 +280,8 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		Node:      node,
 		Levels:    levels,
 		Telemetry: telemetryReader,
+		HubIngest: hubIngestHandler(st.DB, hub, errOut),
+		HubLevel:  hubLevelFunc(st.DB, hub, roots),
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return dispatch.LoadView(ctx, st.DB, slugs)
 		},

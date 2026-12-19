@@ -33,6 +33,7 @@ on = [
 
 [owners]
 "agents/issue-impact-scout.md" = "skill:start-issue"
+"agents/gsd-codebase-mapper.md" = "skill:gsd-map-codebase"
 "scripts/secret-scan-block.sh" = "secret-scan"
 "workflows/vuln-scan.yml" = "vuln-scan"
 
@@ -52,6 +53,8 @@ vuln-scan = "off"
 memory-gate = "log"
 "skill:map-planned" = "off"
 "skill:architecture-scan" = "off"
+"skill:reflect" = "off"
+"skill:gsd-map-codebase" = "off"
 "skill:security-sweep" = "off"
 md-link-check = "log"
 code-language-check = "log"

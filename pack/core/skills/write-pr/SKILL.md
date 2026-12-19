@@ -317,6 +317,18 @@ every row must be repeatable:
 A `|` inside a cell is written as `\|` (markdown); inside quotes that becomes a plain `|`, bare it
 stays a pipe and the row is invalid.
 
+**A UI row with a screenshot (only with `evidence.ui_command` set; check with
+`lighthouse config evidence.ui_command`).** Without `evidence.ui_command` nothing changes: no UI
+row, no image in a Result cell. With it, a criterion about what a user sees may carry a UI row:
+
+- the Command cell is the UI test command from the allowlist below, with the test paths;
+- the Result cell is the fragment, then the image as markdown: `<fragment>` followed by
+  ` · ![<alt>](<link>)`; take a short alt, such as the criterion id;
+- to get the link: run the UI test so it writes the PNG, then run
+  `lighthouse evidence publish <png> --issue <nr> --command '<cell>'` (`<cell>` is the Command cell
+  of the row) and put the link it prints in Result. A link you did not get from that command is
+  not accepted, and a picture without that provenance does not count.
+
 ## Evidence allowlist
 
 At argv level, complete; the same list as `lighthouse evidence` (the
@@ -337,6 +349,7 @@ option not on the list is refused, an option with `=` and an empty value too.
 | `lighthouse forge issue list`, `lighthouse forge milestone list`, `lighthouse forge label list` | no argument, `--field`; `issue list` also `--state`, `--label`, `--milestone`; `milestone list` also `--state` | any other option |
 | `lighthouse forge api <path>` | a GET: one path, at most one `-X GET` | `-f`/`-F` (a write, never in Evidence), any other `-X`, a URL, a `graphql` segment, a `..` segment, a `%` in the path |
 | `lighthouse architecture affected` | no argument, `--commit <sha>`, `--except <area>` (repeatable) | a positional argument, `--`, any other option |
+| `<ui_command> <path>…` (only with `evidence.ui_command` set) | the command of `lighthouse config evidence.ui_command`, then only paths under the test directory `lighthouse config evidence.ui_test_dir`, each with an optional `:<digits>` | any other option, any path outside that directory; without `evidence.ui_command` the row does not exist |
 
 The test directory is `lighthouse config test_gate.evidence_test_dir`.
 A `--jq` expression may not contain `env`, `$ENV` or `input`/`inputs`. Extending the list is a

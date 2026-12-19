@@ -96,8 +96,9 @@ func newTelemetryReadCommand(env telemetryReadEnv, use, short string, repoOnly, 
 	var db string
 	var f telreport.Filter
 	cmd := &cobra.Command{
-		Use:   use,
-		Short: short,
+		Annotations: agentNotes(annOutput, "json", annExample, todoExample),
+		Use:         use,
+		Short:       short,
 		Long: short + ".\n\nThe JSON is the one of the matching /api/telemetry endpoint. The database is read live and\n" +
 			"never written.\n\n" +
 			"Exit: 0 printed | 1 a database error, also a missing database, or an unknown id | 2 wrong usage.",

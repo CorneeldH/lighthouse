@@ -121,6 +121,12 @@ type Fixture interface {
 	// NotPlannedCountsAsDone reports whether Planning counts an issue closed as not planned in
 	// Done. GitHub does not; GitLab has no such close reason, so every closed issue is done.
 	NotPlannedCountsAsDone() bool
+	// LabelMode reports whether the fixture runs the forge in label mode (the status of an
+	// issue is its status label and no board exists). PutOnBoard
+	// then adds the label of a status, PutOnBoardUnmapped gives the issue two status labels
+	// (so its Status is "unknown:") and returns their names together, and StatusOf reads the
+	// labels. Cases that need a board, a priority or "On hold" skip in this mode.
+	LabelMode() bool
 }
 
 // Case is one contract case.
@@ -600,6 +606,9 @@ func itemOf(items []forge.BoardItem, number int) (forge.BoardItem, bool) {
 }
 
 func boardStatusAndPriority(t *testing.T, f Fixture) {
+	if f.LabelMode() {
+		t.Skip("label mode has no priority")
+	}
 	for n := 7; n <= 9; n++ {
 		f.AddIssue(t, openIssue(n))
 	}
@@ -632,6 +641,9 @@ func boardStatusAndPriority(t *testing.T, f Fixture) {
 }
 
 func issueItem(t *testing.T, f Fixture) {
+	if f.LabelMode() {
+		t.Skip(`label mode does not write "On hold"`)
+	}
 	f.AddIssue(t, openIssue(7))
 	f.PutOnBoard(t, 7, "On hold", "")
 	it, ok, err := f.Forge().IssueItem(t.Context(), 7)
@@ -850,10 +862,18 @@ func paginationOpenPRs(t *testing.T, f Fixture) {
 	once(t, "OpenPRs", nums, want)
 }
 
+// boardPriority is the priority the pagination case puts on its items; label mode has none.
+func boardPriority(f Fixture) string {
+	if f.LabelMode() {
+		return ""
+	}
+	return "P2"
+}
+
 func paginationBoardItems(t *testing.T, f Fixture, open []int) {
 	t.Helper()
 	for _, n := range open {
-		f.PutOnBoard(t, n, "To do", "P2")
+		f.PutOnBoard(t, n, "To do", boardPriority(f))
 	}
 	got, err := f.Forge().BoardItems(t.Context())
 	if err != nil {

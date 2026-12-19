@@ -50,6 +50,7 @@ graph LR
   init --> meta
   init --> product
   meta --> core
+  meta --> dispatcher
   meta --> init
   packs --> init
   product --> core
@@ -61,9 +62,12 @@ graph LR
   product --> usage
   server --> core
   server --> dispatcher
+  server --> init
   server --> product
   server --> usage
   usage --> core
   usage --> init
 ```
 <!-- lighthouse:end architecture -->
+
+What is in the binary, what only this repo has and what is on its way in is in [factory.md](factory.md).

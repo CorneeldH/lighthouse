@@ -36,6 +36,7 @@
   "chips": [
     {
       "id": "issue-impact-scout",
+      "catalog": "agent:issue-impact-scout",
       "phase": "tool-call",
       "row": 0,
       "kind": "lighthouse",
@@ -55,6 +56,7 @@
     },
     {
       "id": "test-standard",
+      "catalog": "skill:test-standard",
       "phase": "tool-call",
       "row": 2,
       "kind": "lighthouse",
@@ -74,6 +76,7 @@
     },
     {
       "id": "go-standard",
+      "catalog": "skill:go-standard",
       "phase": "tool-call",
       "row": 3,
       "kind": "lighthouse",
@@ -93,6 +96,7 @@
     },
     {
       "id": "python-standard",
+      "catalog": "skill:python-standard",
       "phase": "tool-call",
       "row": 5,
       "kind": "lighthouse",
@@ -112,6 +116,7 @@
     },
     {
       "id": "shell-standard",
+      "catalog": "skill:shell-standard",
       "phase": "tool-call",
       "row": 6,
       "kind": "lighthouse",
@@ -131,6 +136,7 @@
     },
     {
       "id": "usage-gate-prompt",
+      "catalog": "usage-gate",
       "phase": "prompt",
       "row": 7,
       "kind": "hook",
@@ -158,6 +164,7 @@
     },
     {
       "id": "worktree-check",
+      "catalog": "worktree-check",
       "phase": "pre-tool",
       "row": 0,
       "kind": "hook",
@@ -185,6 +192,7 @@
     },
     {
       "id": "memory-gate-edit",
+      "catalog": "memory-gate",
       "phase": "pre-tool",
       "row": 8,
       "kind": "hook",
@@ -211,6 +219,7 @@
     },
     {
       "id": "memory-gate-bash",
+      "catalog": "memory-gate",
       "phase": "pre-tool",
       "row": 9,
       "kind": "hook",
@@ -237,6 +246,7 @@
     },
     {
       "id": "main-commit-gate",
+      "catalog": "main-commit-gate",
       "phase": "pre-tool",
       "row": 1,
       "kind": "hook",
@@ -264,6 +274,7 @@
     },
     {
       "id": "no-verify-check",
+      "catalog": "no-verify-check",
       "phase": "pre-tool",
       "row": 7,
       "kind": "hook",
@@ -291,6 +302,7 @@
     },
     {
       "id": "commit-test-gate-pre",
+      "catalog": "commit-test-gate",
       "phase": "pre-tool",
       "row": 2,
       "kind": "hook",
@@ -319,6 +331,7 @@
     },
     {
       "id": "pr-create-gate",
+      "catalog": "pr-create-gate",
       "phase": "pre-tool",
       "row": 3,
       "kind": "hook",
@@ -346,6 +359,7 @@
     },
     {
       "id": "workflow-push-gate",
+      "catalog": "workflow-push-gate",
       "phase": "pre-tool",
       "row": 6,
       "kind": "hook",
@@ -375,6 +389,7 @@
     },
     {
       "id": "bash-write-check-pre",
+      "catalog": "bash-write-check",
       "phase": "pre-tool",
       "row": 4,
       "kind": "hook",
@@ -401,6 +416,7 @@
     },
     {
       "id": "md-link-check",
+      "catalog": "md-link-check",
       "phase": "post-tool",
       "row": 0,
       "kind": "hook",
@@ -428,6 +444,7 @@
     },
     {
       "id": "code-language-check",
+      "catalog": "code-language-check",
       "phase": "post-tool",
       "row": 1,
       "kind": "hook",
@@ -457,6 +474,7 @@
     },
     {
       "id": "commit-test-gate-post",
+      "catalog": "commit-test-gate",
       "phase": "post-tool",
       "row": 2,
       "kind": "hook",
@@ -486,6 +504,7 @@
     },
     {
       "id": "gofmt-check",
+      "catalog": "gofmt-check",
       "phase": "post-tool",
       "row": 3,
       "kind": "hook",
@@ -514,6 +533,7 @@
     },
     {
       "id": "bash-write-check-post",
+      "catalog": "bash-write-check",
       "phase": "post-tool",
       "row": 4,
       "kind": "hook",
@@ -543,6 +563,7 @@
     },
     {
       "id": "ruff-format-check",
+      "catalog": "ruff-format-check",
       "phase": "post-tool",
       "row": 5,
       "kind": "hook",
@@ -571,6 +592,7 @@
     },
     {
       "id": "shell-lint-check",
+      "catalog": "shell-lint-check",
       "phase": "post-tool",
       "row": 6,
       "kind": "hook",
@@ -598,6 +620,7 @@
     },
     {
       "id": "powershell-lint-check",
+      "catalog": "powershell-lint-check",
       "phase": "post-tool",
       "row": 7,
       "kind": "hook",
@@ -624,6 +647,7 @@
     },
     {
       "id": "usage-gate-tool",
+      "catalog": "usage-gate",
       "phase": "post-tool",
       "row": 8,
       "kind": "hook",
@@ -651,6 +675,7 @@
     },
     {
       "id": "usage-gate-subagent",
+      "catalog": "usage-gate",
       "phase": "subagent-stop",
       "row": 7,
       "kind": "hook",
@@ -678,6 +703,7 @@
     },
     {
       "id": "go-lint-gate",
+      "catalog": "go-lint-gate",
       "phase": "stop",
       "row": 3,
       "kind": "hook",
@@ -706,6 +732,7 @@
     },
     {
       "id": "ty-gate",
+      "catalog": "ty-gate",
       "phase": "stop",
       "row": 5,
       "kind": "hook",
@@ -734,6 +761,7 @@
     },
     {
       "id": "usage-gate-stop",
+      "catalog": "usage-gate",
       "phase": "stop",
       "row": 7,
       "kind": "hook",
@@ -761,6 +789,7 @@
     },
     {
       "id": "level-check",
+      "catalog": "level-check",
       "phase": "prompt",
       "row": 0,
       "kind": "hook",
@@ -788,6 +817,7 @@
     },
     {
       "id": "telemetry-collect-check",
+      "catalog": "telemetry-collect-check",
       "phase": "prompt",
       "row": 1,
       "kind": "hook",
@@ -814,6 +844,7 @@
     },
     {
       "id": "permission-check",
+      "catalog": "permission-check",
       "phase": "pre-tool",
       "row": 5,
       "kind": "hook",
@@ -841,6 +872,7 @@
     },
     {
       "id": "python-imports-gate",
+      "catalog": "python-imports-gate",
       "phase": "stop",
       "row": 9,
       "kind": "hook",
@@ -869,6 +901,7 @@
     },
     {
       "id": "go-imports-gate",
+      "catalog": "go-imports-gate",
       "phase": "stop",
       "row": 11,
       "kind": "hook",
@@ -897,6 +930,7 @@
     },
     {
       "id": "node-imports-gate",
+      "catalog": "node-imports-gate",
       "phase": "stop",
       "row": 13,
       "kind": "hook",
@@ -925,6 +959,7 @@
     },
     {
       "id": "go-complexity-gate",
+      "catalog": "go-complexity-gate",
       "phase": "stop",
       "row": 15,
       "kind": "hook",
@@ -954,6 +989,7 @@
     },
     {
       "id": "node-complexity-gate",
+      "catalog": "node-complexity-gate",
       "phase": "stop",
       "row": 17,
       "kind": "hook",

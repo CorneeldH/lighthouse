@@ -15,9 +15,10 @@ import (
 // inspect reports the embedded UI; a stamp that is present adds a ui: line.
 func newVersionCommand(inspect func() web.Info) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "version",
-		Short: "Print the version of this binary",
-		Args:  cobra.NoArgs,
+		Annotations: agentNotes(annJSON, "it prints the version line and the line of the embedded UI", annExample, todoExample, annExit, todoExit),
+		Use:         "version",
+		Short:       "Print the version of this binary",
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
 			if _, err := fmt.Fprintf(out, "lighthouse %s\n", version.String()); err != nil {
@@ -31,9 +32,10 @@ func newVersionCommand(inspect func() web.Info) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(&cobra.Command{
-		Use:   "compare <a> <b>",
-		Short: "Print -1, 0 or 1 when version a is older than, equal to or newer than b",
-		Args:  cobra.ExactArgs(2),
+		Annotations: agentNotes(annJSON, "it prints -1, 0 or 1, a value a script reads as is", annExample, todoExample, annExit, todoExit),
+		Use:         "compare <a> <b>",
+		Short:       "Print -1, 0 or 1 when version a is older than, equal to or newer than b",
+		Args:        cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := selfupdate.CompareTags(withV(args[0]), withV(args[1]))
 			if err != nil {
