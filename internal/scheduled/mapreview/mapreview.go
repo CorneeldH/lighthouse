@@ -175,7 +175,7 @@ func structure(b []byte) ([]byte, error) {
 	return orderedjson.Canonical(root)
 }
 
-// Check implements scheduled.Job: the catalog differs from HEAD at most in what and why, map
+// Check implements scheduled.Job: the catalog differs from env.Base at most in what and why, map
 // check is clean, and a notes file fits the decision issue and holds no secret.
 func (j *Job) Check(ctx context.Context, env scheduled.Env, dir string) error {
 	if !j.bound {
@@ -194,9 +194,13 @@ func (j *Job) Check(ctx context.Context, env scheduled.Env, dir string) error {
 	return checkNotes(dir)
 }
 
-// sameStructure compares the catalog in dir with the one HEAD holds, what and why left out.
+// sameStructure compares the catalog in dir with the one env.Base holds, what and why left out.
+// Not HEAD: on the resume path of Postcheck dir is a checkout of the pushed commit itself.
 func sameStructure(ctx context.Context, env scheduled.Env, dir string) error {
-	before, err := git(ctx, env, dir, gitLimit, "show", "HEAD:"+catalogPath)
+	if env.Base == "" {
+		return fmt.Errorf("%s: the run has no base commit to compare with", catalogPath)
+	}
+	before, err := git(ctx, env, dir, gitLimit, "show", env.Base+":"+catalogPath)
 	if err != nil {
 		return err
 	}
@@ -206,7 +210,7 @@ func sameStructure(ctx context.Context, env scheduled.Env, dir string) error {
 	}
 	want, err := structure([]byte(before))
 	if err != nil {
-		return fmt.Errorf("HEAD: %w", err)
+		return fmt.Errorf("base: %w", err)
 	}
 	got, err := structure(after)
 	if err != nil {

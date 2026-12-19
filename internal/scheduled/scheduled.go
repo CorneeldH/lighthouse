@@ -45,8 +45,11 @@ type Env struct {
 	Repo     repoconfig.Repo
 	Schedule repoconfig.Schedule
 	Dir      string
-	Now      time.Time
-	Run      workplace.Runner
+	// Base is the commit the run started from, set by Postcheck for Check and Finish. Check
+	// compares the result with it, never with HEAD: on the resume path HEAD is the result itself.
+	Base string
+	Now  time.Time
+	Run  workplace.Runner
 	// Home is the home directory of the host user, where Claude Code keeps its session files.
 	// History is every run of the repo, open and closed; a job that tells kinds of session apart
 	// reads it. Both are set wherever a job's Gate or Stage runs.

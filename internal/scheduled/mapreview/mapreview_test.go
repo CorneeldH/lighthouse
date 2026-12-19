@@ -150,6 +150,7 @@ func (r *rig) env() scheduled.Env {
 				Text: []string{"what", "why"}}}},
 		Schedule: repoconfig.Schedule{Name: Name, Job: Name},
 		Dir:      r.repo,
+		Base:     r.head(),
 		Now:      time.Date(2026, 12, 14, 4, 0, 0, 0, time.UTC),
 		Run:      workplace.ExecRunner(),
 		Forge:    c,
@@ -249,6 +250,24 @@ func TestCheckRejectsStructure(t *testing.T) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestCheckComparesWithBase(t *testing.T) {
+	// Fails if Check takes HEAD as its "before": on the resume path of Postcheck the checkout is
+	// the commit the agent pushed, so a changed ref there would pass. Also fails if Check runs
+	// without a base.
+	r := newRig(t)
+	r.catalog(item("job:a", "internal/a"), item("job:b", "internal/b"))
+	env := r.env()
+	r.edit(`"internal/a"`, `"internal/b"`)
+	r.commitMsg("agent commit")
+	if err := bind(t, nil).Check(context.Background(), env, r.repo); err == nil || !strings.Contains(err.Error(), "more than what and why") {
+		t.Errorf("committed ref change: err = %v", err)
+	}
+	env.Base = ""
+	if err := bind(t, nil).Check(context.Background(), env, r.repo); err == nil || !strings.Contains(err.Error(), "no base") {
+		t.Errorf("no base: err = %v", err)
 	}
 }
 
