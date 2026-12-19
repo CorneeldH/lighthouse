@@ -23,7 +23,7 @@ func newConfigCommand() *cobra.Command {
 			"document, a table included. host-check tells whether this machine is the controller host.\n\n" +
 			"Exit: 0 the value, or host-check: this is the controller host | 1 the key is not set,\n" +
 			"host-check: another host, or an unknown flag | 2 not exactly one key, or a configuration error.",
-		Example: "  lighthouse config forge.default_branch\n  lighthouse config labels --json",
+		Example: "  lighthouse config labels --json\n  lighthouse config host-check",
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var code int
