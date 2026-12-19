@@ -9,6 +9,10 @@
    "str"
   ],
   [
+   "forge.status",
+   "str"
+  ],
+  [
    "paths.specs",
    "str"
   ],
@@ -70,6 +74,18 @@
   ],
   [
    "labels.area_prefix",
+   "str"
+  ],
+  [
+   "labels.status_todo",
+   "str"
+  ],
+  [
+   "labels.status_in_progress",
+   "str"
+  ],
+  [
+   "labels.status_controller",
    "str"
   ],
   [
@@ -279,6 +295,7 @@
  ],
  "defaults": {
   "forge.default_branch": "main",
+  "forge.status": "board",
   "paths.specs": "docs/developer/planning/specs",
   "paths.plans": "docs/developer/planning/plans",
   "paths.search_dirs": [
@@ -288,6 +305,9 @@
   "labels.blocked_external": "blocked-external",
   "labels.needs_session": "needs-session",
   "labels.needs_action": "needs-action",
+  "labels.status_todo": "to-do",
+  "labels.status_in_progress": "in-progress",
+  "labels.status_controller": "controller",
   "test_gate.on": "commit",
   "test_gate.deadline_seconds": 270,
   "test_gate.slots": 2,

@@ -366,8 +366,11 @@ func (r *round) prepare(ctx context.Context, path string, repo repoconfig.Repo, 
 }
 
 // boardReady is what --dry-run still demands: a board the candidate filter can read, with the
-// To do option.
+// To do option. Label mode has no board and demands nothing.
 func boardReady(repo repoconfig.Repo) error {
+	if repo.LabelStatus() {
+		return nil
+	}
 	b := repo.Board
 	github := repo.Kind != "gitlab" // a GitLab board has no project or field IDs
 	switch {

@@ -84,13 +84,13 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
-  (restores a spec or plan work file from the chain on the issue, trusted authors only) and
-  `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`, which prints
-  the areas a diff touches and exits 1 while one has no doc change, and `architecture closes`
-  (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
+  (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
+  adds `architecture affected [--commit] [--except]` (areas a diff touches; exits 1 while one has no doc change) and
+  `architecture closes` (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
   or 2 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
   `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
   last `🤖 Teruggegeven`, for a trusted token login only. `architecture` and `compare-reviewers` are `Hidden: true`.
+  With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
   ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]` and `level`.

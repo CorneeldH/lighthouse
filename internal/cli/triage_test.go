@@ -1627,3 +1627,10 @@ func TestTriageOrdersByPrioWeight(t *testing.T) {
 		})
 	}
 }
+
+// Classification: logic. Fails when label mode still demands a board in --dry-run.
+func TestBoardReadyLabelMode(t *testing.T) {
+	if err := boardReady(repoconfig.Repo{Kind: "github", StatusMode: "labels"}); err != nil {
+		t.Errorf("boardReady in label mode = %v, want nil", err)
+	}
+}

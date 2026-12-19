@@ -928,6 +928,78 @@ func TestSecurityGithubRejectsNonStringList(t *testing.T) {
 	}
 }
 
+const statusBoardTable = `[forge.board]
+project_number = 7
+project_id = "PVT_x"
+status_field_id = "PVTSSF_s"
+[forge.board.status_options]
+"To do" = "a1"
+"In progress" = "a2"
+Done = "a3"
+`
+
+func TestForgeStatusLabelsWithBoardIsError(t *testing.T) {
+	src := "[forge]\nrepo = \"acme/widgets\"\nstatus = \"labels\"\n" + statusBoardTable
+	_, err := Parse([]byte(src), "lighthouse.toml")
+	if err == nil || !strings.Contains(err.Error(), "forge.status") || !strings.Contains(err.Error(), "forge.board") {
+		t.Fatalf("err = %v, want an error naming forge.status and forge.board", err)
+	}
+}
+
+func TestForgeStatusUnknownValueIsError(t *testing.T) {
+	_, err := Parse([]byte("[forge]\nrepo = \"acme/widgets\"\nstatus = \"kanban\"\n"), "lighthouse.toml")
+	if err == nil || !strings.Contains(err.Error(), "forge.status") || !strings.Contains(err.Error(), "kanban") {
+		t.Fatalf("err = %v, want an error naming forge.status and kanban", err)
+	}
+}
+
+func TestForgeStatusLabelsWithoutBoard(t *testing.T) {
+	c, err := Parse([]byte("[forge]\nrepo = \"acme/widgets\"\nstatus = \"labels\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.StatusMode != "labels" {
+		t.Errorf("StatusMode = %q, want labels", c.StatusMode)
+	}
+}
+
+func TestForgeStatusDefaultIsBoard(t *testing.T) {
+	for name, src := range map[string]string{
+		"without board": "[forge]\nrepo = \"acme/widgets\"\n",
+		"with board":    "[forge]\nrepo = \"acme/widgets\"\n" + statusBoardTable,
+		"no forge":      "[project]\nlanguage = \"en\"\n",
+	} {
+		c, err := Parse([]byte(src), "lighthouse.toml")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.StatusMode != "board" {
+			t.Errorf("%s: StatusMode = %q, want board", name, c.StatusMode)
+		}
+	}
+}
+
+func TestStatusLabelDefaults(t *testing.T) {
+	for key, want := range map[string]string{
+		"labels.status_todo":        "to-do",
+		"labels.status_in_progress": "in-progress",
+		"labels.status_controller":  "controller",
+		"forge.status":              "board",
+	} {
+		if got, ok := Default(key); !ok || got != want {
+			t.Errorf("Default(%s) = %v, %v, want %q", key, got, ok, want)
+		}
+	}
+}
+
+// An explicit empty forge.status is refused like every empty string key; StatusMode is never "".
+func TestForgeStatusEmptyIsError(t *testing.T) {
+	_, err := Parse([]byte("[forge]\nrepo = \"acme/widgets\"\nstatus = \"\"\n"), "lighthouse.toml")
+	if err == nil || !strings.Contains(err.Error(), "forge.status") {
+		t.Errorf("err = %v, want an error naming forge.status", err)
+	}
+}
+
 // TestEvidenceUIKeysAreKnown pins the three [evidence] keys of a UI Command cell: they load, they
 // have no default, and any other key of the table is still refused.
 func TestEvidenceUIKeysAreKnown(t *testing.T) {

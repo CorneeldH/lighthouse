@@ -301,6 +301,7 @@ func TestForgeReposFromHostToml(t *testing.T) {
 		{"served without --repo", hostToml(t, served), "", "o/r", true, ""},
 		{"no Controller option", hostToml(t, repoDir(t, noController)), "o/r", "o/r", false,
 			"lighthouse: " + "%s" + ": missing forge.board.status_options.Controller: overview shows every open issue\n"},
+		{"label mode", hostToml(t, repoDir(t, "[forge]\nrepo = \"o/r\"\nstatus = \"labels\"\n")), "o/r", "o/r", true, ""},
 		{"no board", hostToml(t, repoDir(t, "[forge]\nrepo = \"o/r\"\n")), "o/r", "o/r", false, ""},
 	}
 	for _, tt := range tests {
