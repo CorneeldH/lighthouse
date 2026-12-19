@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -107,20 +108,19 @@ func levelPeriod(since, until string) (s, u time.Time, err error) {
 }
 
 // levelState says whether err leaves the repo readable: nil means yes, an unavailable repo gives
-// its reason from Repos, any other error is the HTTP error to return.
-func levelState(r LevelReader, repo string, err error) (available bool, reason string, herr error) {
+// the reason the reader wrapped in the error, any other error is the HTTP error to return.
+func levelState(err error) (available bool, reason string, herr error) {
 	switch {
 	case err == nil:
 		return true, "", nil
 	case errors.Is(err, ErrUnknownLevelRepo):
 		return false, "", huma.Error404NotFound(err.Error())
 	case errors.Is(err, ErrLevelUnavailable):
-		for _, lr := range r.Repos() {
-			if lr.Repo == repo {
-				return false, lr.Reason, nil
-			}
+		reason = strings.TrimPrefix(err.Error(), ErrLevelUnavailable.Error()+": ")
+		if reason == "" {
+			reason = err.Error()
 		}
-		return false, err.Error(), nil
+		return false, reason, nil
 	}
 	return false, "", huma.Error500InternalServerError(err.Error())
 }
@@ -140,7 +140,7 @@ func registerLevels(api huma.API, r LevelReader) {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
 		rep, err := r.Report(in.Repo, since)
-		ok, reason, herr := levelState(r, in.Repo, err)
+		ok, reason, herr := levelState(err)
 		if herr != nil {
 			return nil, herr
 		}
@@ -158,7 +158,7 @@ func registerLevels(api huma.API, r LevelReader) {
 			return nil, err
 		}
 		entries, total, err := r.Log(in.Repo, levellog.Filter{Component: in.Component, Since: since, Until: until, Limit: in.Limit})
-		ok, reason, herr := levelState(r, in.Repo, err)
+		ok, reason, herr := levelState(err)
 		if herr != nil {
 			return nil, herr
 		}

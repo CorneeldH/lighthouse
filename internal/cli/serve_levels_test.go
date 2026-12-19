@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
+	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/server"
 )
 
@@ -101,5 +103,55 @@ func TestLevelReaderUnknownRepo(t *testing.T) {
 	}
 	if _, _, err := r.Log("x/y", levellog.Filter{}); !errors.Is(err, server.ErrUnknownLevelRepo) {
 		t.Errorf("Log err = %v, want ErrUnknownLevelRepo", err)
+	}
+}
+
+// Fails when a watched repo whose config is rejected, or whose components.toml is malformed,
+// turns into a plain error (HTTP 500) instead of ErrLevelUnavailable, or drops out of Repos().
+func TestLevelReaderRejectedConfigIsUnavailable(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	badLevel := repoDir(t, "level = \"bogus\"\n[forge]\nrepo = \"o/a\"\n")
+	badComponents := repoDir(t, "[forge]\nrepo = \"o/b\"\n")
+	for _, d := range []string{badLevel, badComponents} {
+		if out, err := exec.Command("git", "init", "-q", d).CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v: %s", err, out)
+		}
+	}
+	path := filepath.Join(badComponents, levels.InstalledPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("level = [broken\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{badLevel, badComponents}}, "")
+	for _, slug := range []string{"o/a", "o/b"} {
+		if _, err := r.Report(slug, time.Time{}); !errors.Is(err, server.ErrLevelUnavailable) {
+			t.Errorf("Report(%s) err = %v, want ErrLevelUnavailable", slug, err)
+		}
+	}
+	if got := r.Repos(); len(got) != 2 || !got[0].Available || !got[1].Available {
+		t.Errorf("Repos() = %+v, want both listed available: the checkout is fine", got)
+	}
+}
+
+// Fails when an unreadable logbook gives a plain error instead of ErrLevelUnavailable.
+func TestLevelReaderUnreadableLogIsUnavailable(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	dir := gitRepoDir(t, "o/a")
+	if err := levellog.Append(dir, "main-commit-gate", "blocked", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(state, "lighthouse", "level-log", "*.jsonl"))
+	if len(files) != 1 {
+		t.Fatalf("logbook files = %v", files)
+	}
+	if err := os.WriteFile(files[0], []byte(strings.Repeat("x", 70*1024)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{dir}}, "")
+	if _, _, err := r.Log("o/a", levellog.Filter{}); !errors.Is(err, server.ErrLevelUnavailable) {
+		t.Errorf("Log err = %v, want ErrLevelUnavailable", err)
 	}
 }

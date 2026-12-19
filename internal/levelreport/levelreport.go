@@ -35,7 +35,7 @@ type Component struct {
 type LevelReport struct {
 	Installed        bool        `json:"installed"`
 	Level            string      `json:"level"`
-	LevelSource      string      `json:"level_source"`  // "installed", "toml" or "default"
+	LevelSource      string      `json:"level_source"`  // "installed" for an installed repo (Level is the installed level), else "toml" or "default"
 	Since            string      `json:"since"`         // RFC3339 from components.toml; "" when not installed
 	CountedSince     string      `json:"counted_since"` // RFC3339 the counts start at; "" when not installed
 	Components       []Component `json:"components"`    // sorted by name; [] when not installed
@@ -69,15 +69,19 @@ func Build(root string, since time.Time) (LevelReport, error) {
 	return fill(rep, root, installed, files, since)
 }
 
-// pickLevel is the level lighthouse.toml sets, else the installed one, else strict.
+// pickLevel is the level to check: the one lighthouse.toml sets, else the installed one, else
+// strict. The source it reports is the one of a repo that is not installed; fill overrides it.
 func pickLevel(toml, installed string) (level, source string) {
-	switch {
-	case toml != "":
-		return toml, "toml"
-	case installed != "":
-		return installed, "installed"
+	source = "default"
+	if toml != "" {
+		source = "toml"
 	}
-	return "strict", "default"
+	for _, l := range []string{toml, installed, "strict"} {
+		if l != "" {
+			return l, source
+		}
+	}
+	return "", source
 }
 
 // fill completes rep for an installed repo.
@@ -89,9 +93,12 @@ func fill(rep LevelReport, root string, in levels.Installed, files []levels.File
 	if since.IsZero() {
 		since = installedAt
 	}
-	counts, err := levellog.Count(root, since)
-	if err != nil {
-		return LevelReport{}, err
+	counts := map[string]int{}
+	if anyLog(in) {
+		var err error
+		if counts, err = levellog.Count(root, since); err != nil {
+			return LevelReport{}, err
+		}
 	}
 	rep.Installed = true
 	rep.Level = in.Level
@@ -107,6 +114,16 @@ func fill(rep LevelReport, root string, in levels.Installed, files []levels.File
 		}
 	}
 	return rep, nil
+}
+
+// anyLog reports whether some component of in is on stand log: only then the logbook is read.
+func anyLog(in levels.Installed) bool {
+	for _, st := range in.Components {
+		if st == levels.StandLog {
+			return true
+		}
+	}
+	return false
 }
 
 // components is the union of what the level resolves to and what components.toml lists, by name.

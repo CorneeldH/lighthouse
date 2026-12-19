@@ -577,3 +577,13 @@ func TestLevelLogUntilCoversWholeDay(t *testing.T) {
 		t.Errorf("want both lines of 2026-03-02:\n%s", out)
 	}
 }
+
+// Classification: a cli-output change; the surface is the --limit validation. It fails when a
+// negative limit silently means "all".
+func TestLevelLogRejectsNegativeLimit(t *testing.T) {
+	logTwoComponents(t)
+	_, errOut, code := runLevelArgs(t, "log", "--limit", "-3")
+	if code == 0 || !strings.Contains(errOut, "-3") {
+		t.Errorf("code %d, stderr %q; want an error naming -3", code, errOut)
+	}
+}

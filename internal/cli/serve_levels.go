@@ -89,7 +89,8 @@ func (r *levelReader) Report(repo string, since time.Time) (levelreport.LevelRep
 	if err != nil {
 		return levelreport.LevelReport{}, err
 	}
-	return levelreport.Build(root, since)
+	rep, err := levelreport.Build(root, since)
+	return rep, unavailableOnError(root, err)
 }
 
 func (r *levelReader) Log(repo string, f levellog.Filter) ([]levellog.Entry, int, error) {
@@ -97,5 +98,16 @@ func (r *levelReader) Log(repo string, f levellog.Filter) ([]levellog.Entry, int
 	if err != nil {
 		return nil, 0, err
 	}
-	return levellog.Entries(root, f)
+	entries, total, err := levellog.Entries(root, f)
+	return entries, total, unavailableOnError(root, err)
+}
+
+// unavailableOnError turns a failure to read one repo (a rejected lighthouse.toml, a malformed
+// components.toml, an unreadable logbook) into ErrLevelUnavailable with the checkout and the
+// error text as reason: for serve that is an ordinary state of a watched repo, not a server fault.
+func unavailableOnError(root string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %s: %s", server.ErrLevelUnavailable, root, err)
 }

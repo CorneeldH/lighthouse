@@ -23,7 +23,7 @@ function json(body: unknown, status = 200): Response {
 const report = {
   installed: true,
   level: 'core',
-  level_source: 'lighthouse.toml',
+  level_source: 'installed',
   since: '2026-12-01T00:00:00Z',
   counted_since: '2026-12-01T00:00:00Z',
   components_on: 2,

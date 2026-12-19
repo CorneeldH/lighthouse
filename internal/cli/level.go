@@ -74,6 +74,9 @@ func newLevelLogCommand() *cobra.Command {
 		Short: "Show what the components on stand log reported",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if f.Limit < 0 {
+				return fmt.Errorf("--limit %d is negative: use 0 for all lines", f.Limit)
+			}
 			if err := parsePeriod(&f, since, until); err != nil {
 				return err
 			}

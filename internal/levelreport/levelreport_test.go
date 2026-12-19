@@ -198,3 +198,31 @@ func assertEmptyLists(t *testing.T, r LevelReport, extra ...string) {
 		}
 	}
 }
+
+// Class: io/filesystem. At risk: an unreadable logbook failing a report that counts no log
+// component, so plain `lighthouse level` breaks on a log it never reads.
+func TestBuildSkipsLogbookWithoutLogComponent(t *testing.T) {
+	in := lightInstalled()
+	in.Components = map[string]levels.Stand{"commit-test-gate": levels.StandOn}
+	root := repo(t, in, "")
+	appendAt(t, root, since.Add(time.Hour))
+	dir, err := levellog.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("logbook files = %v, %v", files, err)
+	}
+	f, err := os.OpenFile(files[0], os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(strings.Repeat("x", 70*1024) + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if _, err := Build(root, time.Time{}); err != nil {
+		t.Fatalf("Build with no log component: %v", err)
+	}
+}
