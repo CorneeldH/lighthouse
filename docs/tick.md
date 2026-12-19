@@ -45,7 +45,8 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    van item en issue, de voorgangers van een On hold-item, de voorgangers van een geparkeerd To do-item, de PR's van een item met een open run, en
    de open runs zelf met de stand van hun forge-sessie (`working`, `waiting` of `done`; een sessie die
    tick niet kan lezen telt als niet meetbaar), de resume-markers met `controller: true` waarvan de
-   laatste run van de sessie in deze repo staat, en het einde van de pauze (zie *De rem*). De markers
+   laatste run van de sessie in deze repo staat, het einde van de pauze (zie *De rem*), en in
+   labelmodus elk gesloten issue dat nog een statuslabel draagt. De markers
    leest tick één keer per tick voor alle repo's; een onleesbare markermap stopt de tick, want dan
    kan noch de rem noch de afloop (regel 5) kijken. Per open run met een werkplek meet tick ook de
    afloop: de laatste gebeurtenis in het transcript (subagents meegeteld, per draad), of de sessie
@@ -138,7 +139,10 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    schrijft `lighthouse: deferred <repo>#<n>: <reden>` naar stderr. Een repo met een mislukte actie
    krijgt `lighthouse: apply <repo>: <fouten>`, en tick eindigt dan met exitcode 1. Wat apply
    onderweg meldt (een claim die een ander proces al had, een onzekere launch) staat ook op stderr,
-   met `lighthouse: ` ervoor.
+   met `lighthouse: ` ervoor. In labelmodus haalt apply het statuslabel weg van een gesloten issue
+   dat er nog een draagt (`status_cleanup`); lukt dat niet, dan meldt tick
+   `lighthouse: <repo>#<n>: status label not removed: <fout>`, eindigt niet met 1, en bewaart geen
+   vingerafdruk, zodat de volgende tick het opnieuw plant.
 10. **Opruimen.** Na apply ruimt tick de forge-workspaces op van issues die niet meer op `Controller`
     of `On hold` staan en niet als geparkeerd op `To do` (zie *Blokkades*), zonder open run, zonder levende vreemde sessie, schoon en gepusht. Dat gebeurt
     elke tick, ook voor een repo die niet *due* was, maar alleen voor een repo waarvan de precheck

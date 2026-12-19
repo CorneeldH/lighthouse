@@ -74,6 +74,11 @@ type RepoInput struct {
 	// IdleTicks is per issue how many evaluations in a row before this one found it in
 	// Controller without a next step (LoadIdle); a missing issue has none.
 	IdleTicks map[int]int `json:"idle_ticks,omitempty"`
+	// LabelStatus is whether the repo keeps its status in labels (forge.status = "labels"), per
+	// repo: a status_cleanup is planned only there. Closed are its closed issues that still carry
+	// a status label (Pre.Closed).
+	LabelStatus bool         `json:"label_status,omitempty"`
+	Closed      []ClosedItem `json:"closed,omitempty"`
 }
 
 // Kind is what an action does.
@@ -142,6 +147,10 @@ const (
 	// run closes in this tick: apply stores the done event once per run. It closes nothing and
 	// starts nothing, so it is group 0 and passes a paused brake.
 	KindNoteDone Kind = "note_done"
+	// KindStatusCleanup removes every status label of a closed issue in label mode (SetStatus
+	// Done): a reopened issue must not come back in its old status. A failure is logged and planned
+	// again by the next tick; it is no action error.
+	KindStatusCleanup Kind = "status_cleanup"
 )
 
 // Action is one thing apply does. Reason and Skip are heading keys, never posted text; only a
@@ -252,6 +261,7 @@ func Decide(in Input) []Action {
 			ps = append(ps, planned{Action: a})
 		}
 		ps = append(ps, decideScheduled(in, repo)...)
+		ps = append(ps, decideStatusCleanup(repo)...)
 	}
 	slices.SortStableFunc(ps, comparePlanned)
 	wanted := fixPRStarts(ps)

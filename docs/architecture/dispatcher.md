@@ -106,6 +106,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `Controller`, the run `returned`, the tick exit 0. A retry would find the same, so the consumed
   trigger never restarts it.
 - **A permission prompt for a missing path.** An allow rule does not help (#759), and the first such prompt of a run asks no one (#942): gather searches the run's worktree on self (`FindInWorktree` into `Permission.Candidates`; empty on a node means "not measured", never "no hit"); after `max_wait` `permissionStop` stops the session and closes the run `returned`, without comment or label, keeping the resume prompt on the row (`runs.permission_prompt`, migration 0026); the next tick `permissionResume` resumes the session once (trigger `permission`, the row takes `answer`); a second such prompt in that run hands the human `hands_permission_missing`. When another rule claims the issue in the tick of the stop, that run carries the work on. The order in detail: [tick.md](../tick.md), rule 16.
+- **The status label of a closed issue.** In label mode (`forge.status = "labels"`) nothing removes a status label when an issue closes, and a reopened issue would be back in its old status. `Prepare` keeps every closed issue of the `BoardItems` window that still carries one in `Pre.Closed` (read only; it is in the fingerprint), the tick passes it on as `RepoInput.Closed` with `RepoInput.LabelStatus`, and `decide` plans a `status_cleanup` that apply runs as `SetStatus(Done)`. The tick's own merge does the same after the release. A failed cleanup is a log line, not an action error, and sets `Result.Retry`: the tick keeps no fingerprint for the repo, so the next tick plans it again.
 - **A Returned settled by a human.** `idle` waits on a trusted last `🤖 Afgehandeld` (`handle-return`).
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards waiting issues to the tick.
 - **Transcript link.** A node reports `[dispatch] transcript_url` in `GET /api/node/v1/info` (none: no link); `internal/agentsview` probes the optional agentsview behind it.
@@ -138,6 +139,10 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - A start without a trusted chain for its work file fails instead of starting blind,
   `internal/dispatch/apply_test.go:TestApplierStartWithoutTrustedChainFails`.
 - A first prompt for a missing path resumes the session with the worktree's own path, and a run without a hit resumes once before the human is asked, `internal/dispatch/decide_permission_path_test.go:TestPermissionMissingSkillFileResumesWithWorktreePath` and `internal/dispatch/decide_permission_path_test.go:TestPermissionMissingNoHitResumesThenAsksHuman` (fixtures `internal/dispatch/testdata/decide/permission-missing-*.json`).
+- A closed issue in label mode loses its status label in the tick, also when a human closed it, and a failed cleanup is planned again,
+  `internal/cli/tick_labelstatus_test.go:TestTickCleansStatusOfHandClosedIssue` and
+  `internal/cli/tick_labelstatus_test.go:TestTickFailedStatusCleanupPlansAgain`; `Prepare` writes nothing,
+  `internal/dispatch/statuscleanup_test.go:TestPrepareDoesNotWrite`.
 - Every workplace adapter keeps the one contract,
   `internal/workplace/local/contract_test.go:TestContract` and
   `internal/workplace/kennforge/contract_test.go:TestContract`.
