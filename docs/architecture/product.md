@@ -169,6 +169,22 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
   `internal/cli/jsonout_test.go:TestWriteJSON`.
+- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as
+  `forge issue view --json` does, `issue comment` and `pr comment` `id`, `author`, `body`,
+  `created_at` and `url`, `pr create` the change as `forge pr view --json` does (after a partial
+  failure the same object on stdout, `created …` on stderr, the exit code unchanged), `milestone
+  create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`. `issue close`, `issue
+  reopen`, `issue block`, `label create` and `visibility` give a minimal object (`number` and `state`,
+  `number` and `blocked_by`, `name`, `visibility`), because the forge returns nothing. Text output and
+  exit codes stay as they were,
+  `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestCommentJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONPartialFailure`,
+  `internal/cli/forgecmd_write_json_test.go:TestMilestoneWriteJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestMiscWriteJSONGolden` and the text checks
+  `internal/cli/forgecmd_write_json_test.go:TestIssueWriteTextUnchanged` and
+  `internal/cli/forgecmd_write_json_test.go:TestMiscWriteTextUnchanged`.
 - `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token
   to the API only (never to the asset and checksum downloads) and replaces the target of a symlink,
   not the link, `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
