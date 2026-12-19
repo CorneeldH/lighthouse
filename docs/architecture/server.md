@@ -248,6 +248,10 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/telemetry/report/label_test.go:TestComparisonLabel`,
   `internal/telemetry/report/components_test.go:TestComponentsLabelCorrelationAndAssigned` and
   `web/src/components/telemetry/telemetry.test.tsx`.
+- Roborev findings are indexed in `findings` with `reviewer_source` `roborev` and component
+  `pr_review`; the telemetry component block counts them in one group, not as a comparison, because
+  roborev writes no `review_runs` row,
+  `internal/telemetry/report/components_test.go`.
 - The trajectory detail shows keys, severity, decision and `record_path` of findings, never text of
   a review or transcript,
   `internal/telemetry/report/detail_test.go:TestLoadDetailListsFindingsWithoutContent`.

@@ -38,6 +38,7 @@
                 "pack/core/instructions/AGENTS.md",
                 "pack/core/skills/audit-agent-config",
                 "pack/core/skills/close-issue",
+                "pack/core/skills/reflect",
                 "pack/core/skills/upgrade",
                 "pack/core/skills/write-handoff",
                 "pack/core/skills/write-issue",
@@ -163,6 +164,7 @@
                 "internal/cli/planreviewrecord.go",
                 "internal/cli/pushworkflows.go",
                 "internal/cli/reviewindex.go",
+                "internal/cli/roborev.go",
                 "internal/cli/scheduled.go",
                 "internal/cli/worktreeaudit.go",
                 "internal/initcmd/initcmd.go",
@@ -555,6 +557,7 @@
               "readers": [
                 "internal/architecture/repo.go",
                 "internal/cli/architecture.go",
+                "pack/core/skills/reflect",
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-pr"
               ]
@@ -768,6 +771,7 @@
                 "internal/scheduled/archscan/archscan.go",
                 "internal/scheduled/mapplanned/corpus.go",
                 "internal/scheduled/mapplanned/mapplanned.go",
+                "internal/scheduled/reflect/finish.go",
                 "pack/core/skills/route-issue",
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-issue"

@@ -10,9 +10,11 @@
       "close-issue",
       "fix-pr",
       "forge",
+      "gsd-map-codebase",
       "map-planned",
       "migrate-memory",
       "place-instruction",
+      "reflect",
       "review-plan",
       "review-spec",
       "route-issue",
@@ -28,6 +30,7 @@
       "test-standard"
     ],
     "agents": [
+      "gsd-codebase-mapper",
       "issue-impact-scout"
     ],
     "workflows": [
