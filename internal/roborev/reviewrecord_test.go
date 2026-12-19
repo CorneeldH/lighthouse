@@ -61,12 +61,12 @@ func TestWriteReviewRecordShape(t *testing.T) {
 		t.Errorf("trajectory = %v", rec["trajectory"])
 	}
 	want := []any{
-		map[string]any{"finding_id": "f1", "path": "a.go", "line": float64(3), "severity": "high", "decision": "adopted", "problem": "nil deref"},
-		map[string]any{"finding_id": "f2", "path": "b.go", "line": float64(4), "severity": "low", "decision": "rejected", "problem": "naming"},
-		map[string]any{"finding_id": "f3", "path": nil, "line": nil, "severity": "medium", "decision": "left_open", "problem": "general"},
+		wantFinding("f1", "a.go", 3, "high", "adopted", "nil deref"),
+		wantFinding("f2", "b.go", 4, "low", "rejected", "naming"),
+		wantFinding("f3", nil, nil, "medium", "left_open", "general"),
 	}
-	if !jsonEqual(rec["findings"], want) {
-		t.Errorf("findings = %v, want %v", rec["findings"], want)
+	if got := findingsOf(rec); !jsonEqual(got, want) {
+		t.Errorf("findings = %v, want %v", got, want)
 	}
 }
 
@@ -99,10 +99,10 @@ func TestWriteReviewRecordDuplicateTriple(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := readReviewRecord(t, path)["findings"].([]any)
+	got := findingsOf(readReviewRecord(t, path)).([]any)
 	for i, want := range []string{"adopted", "rejected"} {
-		if f := got[i].(map[string]any); f["decision"] != want || f["finding_id"] != "f"+string(rune('1'+i)) {
-			t.Errorf("finding %d = %v, want decision %s", i, f, want)
+		if id, decision := idAndDecision(got[i]); decision != want || id != "f"+string(rune('1'+i)) {
+			t.Errorf("finding %d = %v, want decision %s", i, got[i], want)
 		}
 	}
 }
@@ -139,4 +139,21 @@ func TestStagingThenRename(t *testing.T) {
 			t.Errorf("staging left behind: %s", e.Name())
 		}
 	}
+}
+
+// wantFinding is a finding of a record as it reads back from JSON: numbers are float64.
+func wantFinding(id string, path, line any, severity, decision, problem string) map[string]any {
+	if n, ok := line.(int); ok {
+		line = float64(n)
+	}
+	return map[string]any{"finding_id": id, "path": path, "line": line, "severity": severity, "decision": decision, "problem": problem}
+}
+
+// findingsOf is the findings of a record read back from JSON.
+func findingsOf(rec map[string]any) any { return rec["findings"] }
+
+// idAndDecision is the finding_id and the decision of one finding read back from JSON.
+func idAndDecision(f any) (id, decision any) {
+	m := f.(map[string]any)
+	return m["finding_id"], m["decision"]
 }
