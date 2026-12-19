@@ -2,6 +2,7 @@ package maps
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,21 +80,15 @@ func globSources(root string, c repoconfig.Cover) ([]Source, error) {
 	return out, nil
 }
 
-// globFrom returns the matches of pattern under root, as slash paths relative to root.
+// globFrom returns the matches of pattern under root, as slash paths relative to root. The
+// pattern is matched inside root (fs.Glob on os.DirFS), never joined to it: a root that holds a
+// glob character (a backslash, `[`, `*`) would otherwise be read as part of the pattern.
 func globFrom(root, pattern string) ([]string, error) {
-	matches, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(pattern)))
+	matches, err := fs.Glob(os.DirFS(root), pattern)
 	if err != nil {
 		return nil, fmt.Errorf("cover each %q: %w", pattern, err)
 	}
-	var out []string
-	for _, m := range matches {
-		rel, err := filepath.Rel(root, m)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, filepath.ToSlash(rel))
-	}
-	return out, nil
+	return matches, nil
 }
 
 // fileRegistrySources reads each file c.Each matches and takes the names from it.

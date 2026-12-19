@@ -133,14 +133,16 @@ func goFiles(full string) ([]string, error) {
 	if !info.IsDir() {
 		return []string{full}, nil
 	}
-	all, err := filepath.Glob(filepath.Join(full, "*"+goExt))
+	// os.ReadDir, not filepath.Glob: a glob character in full (a backslash, `[`) breaks the pattern.
+	entries, err := os.ReadDir(full)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, f := range all {
-		if !strings.HasSuffix(f, "_test.go") {
-			out = append(out, f)
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() && strings.HasSuffix(name, goExt) && !strings.HasSuffix(name, "_test.go") {
+			out = append(out, filepath.Join(full, name))
 		}
 	}
 	return out, nil
