@@ -2,6 +2,7 @@
 package hostconfig
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -720,8 +721,9 @@ var hubMachineName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // LoadHub reads the [hub] table of the host.toml at path. A missing file, an empty path or a
 // missing table gives the zero value. An unknown key under hub, an invalid value, a machine
-// entry without token_file, an entry named like this machine, or a work machine (url set)
-// without machine or token_file is an error naming its key. It is a loader of its own, so a
+// entry without token_file, an entry named like this machine (DefaultHubMachine when unset), two
+// entries with one token file, or a work machine (url set) without machine or token_file is an
+// error naming its key. It is a loader of its own, so a
 // broken [hub] never stops LoadDispatch or LoadTelemetry.
 func LoadHub(path string) (Hub, error) {
 	if path == "" {
@@ -768,9 +770,13 @@ func buildHub(url, tokenFile, machine *string, machines map[string]*string) (Hub
 	if err := checkHubSelf(h, machine != nil); err != nil {
 		return Hub{}, err
 	}
+	tokens := map[string]string{}
 	for _, name := range sortedKeys(machines) {
-		hm, err := checkHubMachine(name, h.Machine, machines[name])
+		hm, err := checkHubMachine(name, cmp.Or(h.Machine, DefaultHubMachine), machines[name])
 		if err != nil {
+			return Hub{}, err
+		}
+		if err := checkSharedToken(tokens, name, hm.TokenFile); err != nil {
 			return Hub{}, err
 		}
 		if h.Machines == nil {
@@ -779,6 +785,21 @@ func buildHub(url, tokenFile, machine *string, machines map[string]*string) (Hub
 		h.Machines[name] = hm
 	}
 	return h, nil
+}
+
+// DefaultHubMachine is the name the hub goes by when [hub] machine is unset: it counts its own
+// logbook under it, so no [hub.machines] entry may take it.
+const DefaultHubMachine = "hub"
+
+// checkSharedToken refuses a token file that an earlier entry already has: the hub could not
+// tell the two machines apart. seen maps each cleaned token file to its entry.
+func checkSharedToken(seen map[string]string, name, tokenFile string) error {
+	clean := filepath.Clean(tokenFile)
+	if other, ok := seen[clean]; ok {
+		return fmt.Errorf("hub.machines.%s.token_file: the same file as hub.machines.%s; every machine needs a token of its own", name, other)
+	}
+	seen[clean] = name
+	return nil
 }
 
 // checkHubSelf validates url, machine and token_file of this host; machineSet is true when the
@@ -809,7 +830,7 @@ func checkHubMachine(name, self string, tokenFile *string) (HubMachine, error) {
 		return HubMachine{}, fmt.Errorf("%s: the name is not lowercase letters, digits, - or _", key)
 	}
 	if name == self {
-		return HubMachine{}, fmt.Errorf("%s: the name is the machine of this host itself", key)
+		return HubMachine{}, fmt.Errorf("%s: the name is the machine of this host itself (hub.machine, default %q)", key, DefaultHubMachine)
 	}
 	if tokenFile == nil || *tokenFile == "" {
 		return HubMachine{}, fmt.Errorf("%s.token_file: missing", key)

@@ -43,6 +43,16 @@ func TestLoadHub(t *testing.T) {
 			wantErr: "hub.machines.hub",
 		},
 		{
+			name:    "entry named like the default hub name",
+			body:    "[hub.machines.hub]\ntoken_file = \"/t\"\n",
+			wantErr: "hub.machines.hub",
+		},
+		{
+			name:    "two entries share a token file",
+			body:    "[hub.machines.desk]\ntoken_file = \"/t\"\n[hub.machines.laptop]\ntoken_file = \"/t/../t\"\n",
+			wantErr: "hub.machines.laptop.token_file",
+		},
+		{
 			name:    "machine entry without token_file",
 			body:    "[hub]\nmachine = \"hub\"\n[hub.machines.laptop]\n",
 			wantErr: "hub.machines.laptop.token_file",

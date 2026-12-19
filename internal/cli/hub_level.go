@@ -19,7 +19,7 @@ import (
 )
 
 // defaultHubName is the machine name the hub counts its own log under when [hub] machine is unset.
-const defaultHubName = "hub"
+const defaultHubName = hostconfig.DefaultHubMachine
 
 // installedSince is the moment the installed level counts from.
 func installedSince(in levels.Installed) (time.Time, error) {

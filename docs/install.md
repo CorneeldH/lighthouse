@@ -864,7 +864,8 @@ machine = "laptop"                         # lowercase letters, digits, - or _
 
 On the hub, in `host.toml`: its own name and one entry per machine that may send, each with a token
 file. The hub has no `url`, so it never sends to itself, and a machine entry may not be named like the
-hub.
+hub (`hub` when `machine` is unset). Every entry needs a token file of its own: two entries with the
+same file are refused.
 
 ```toml
 [hub]
