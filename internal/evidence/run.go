@@ -48,12 +48,21 @@ const (
 // maxOutput is MaxOutput; a test sets a smaller cap.
 var maxOutput = MaxOutput
 
+// setupTimeout is the time limit of one setup command of the UI form; a test sets a shorter one.
+var setupTimeout = 900 * time.Second
+
 // subEnv goes on top of the environment of every command this package runs (_SUB_ENV).
 var subEnv = []string{"GIT_PAGER=cat", "PAGER=cat", "GH_PAGER=cat", "GH_PROMPT_DISABLED=1", "NO_COLOR=1"}
 
+// withoutImage is the Result cell without its closing image part.
+func withoutImage(result string) string {
+	rest, _, _, _ := prbody.SplitImage(result)
+	return rest
+}
+
 // expected is Expected, with the error of a headings table that cannot be read.
 func expected(result string) (string, bool, error) {
-	s := strings.ReplaceAll(stripBackticks(result), `\|`, "|")
+	s := strings.ReplaceAll(stripBackticks(withoutImage(result)), `\|`, "|")
 	prefixes, err := config.Variants("evidence_after_pr")
 	if err != nil {
 		return "", false, err
@@ -66,13 +75,13 @@ func expected(result string) (string, bool, error) {
 	return s, false, nil
 }
 
-// Expected is the Result cell normalised: (expected fragment, was after PR). The prefix
-// `na PR: ` counts in every language of headings.toml. A headings table that cannot be read
-// gives (the cell, false).
+// Expected is the Result cell normalised: (expected fragment, was after PR). A closing image
+// part goes first; the prefix `na PR: ` counts in every language of headings.toml. A headings
+// table that cannot be read gives (the cell, false).
 func Expected(result string) (fragment string, afterPR bool) {
 	fragment, afterPR, err := expected(result)
 	if err != nil {
-		return strings.ReplaceAll(stripBackticks(result), `\|`, "|"), false
+		return strings.ReplaceAll(stripBackticks(withoutImage(result)), `\|`, "|"), false
 	}
 	return fragment, afterPR
 }
@@ -391,7 +400,7 @@ func rowArgv(row prbody.Row) ([]string, string, error) {
 	if reason != "" {
 		return nil, reason, nil
 	}
-	reason, err := check(argv, configTestDir)
+	reason, err := check(argv, configTestDir, loadUI)
 	if err != nil {
 		return nil, "", err
 	}
@@ -410,14 +419,18 @@ func rowArgv(row prbody.Row) ([]string, string, error) {
 	return argv, "", nil
 }
 
-// runRow is RunRow with the configuration error that Python raises out of run_row.
-func runRow(row prbody.Row, cwd string, ghOK bool, timeout time.Duration) (string, string, error) {
+// runRow is RunRow with the configuration error that Python raises out of run_row. rc is the
+// context of Run (nil for RunRow): the image part, its provenance and the UI setup.
+func runRow(row prbody.Row, cwd string, ghOK bool, timeout time.Duration, rc *rowContext) (string, string, error) {
 	argv, reason, err := rowArgv(row)
 	if err != nil {
 		return "", "", err
 	}
 	if reason != "" {
 		return Invalid, "Evidence outside the allowlist: " + reason, nil
+	}
+	if outcome, detail, err := rc.prepare(row, argv); err != nil || outcome != "" {
+		return outcome, detail, err
 	}
 	fragment, _, err := expected(row.Result)
 	if err != nil {
@@ -453,7 +466,7 @@ func runRow(row prbody.Row, cwd string, ghOK bool, timeout time.Duration) (strin
 // would turn a configuration error into exit 4 instead of exit 3. Run uses runRow, which returns
 // the error.
 func RunRow(row prbody.Row, cwd string, ghOK bool, timeout time.Duration) (outcome, detail string) {
-	outcome, detail, err := runRow(row, cwd, ghOK, timeout)
+	outcome, detail, err := runRow(row, cwd, ghOK, timeout, nil)
 	if err != nil {
 		return Unmeasurable, "COULD NOT CHECK: " + err.Error()
 	}
@@ -538,8 +551,8 @@ func anyGHReachable(rows []prbody.Row, beforePR bool) (bool, error) {
 	return false, nil
 }
 
-// runRows measures every row, in order.
-func runRows(rows []prbody.Row, cwd string, beforePR, ghOK bool) ([]result, error) {
+// runRows measures every row, in order, with one provenance check and one UI setup for the run.
+func runRows(rows []prbody.Row, cwd string, beforePR, ghOK bool, rc *rowContext) ([]result, error) {
 	var results []result
 	for _, row := range rows {
 		afterPR := false
@@ -557,7 +570,7 @@ func runRows(rows []prbody.Row, cwd string, beforePR, ghOK bool) ([]result, erro
 			results = append(results, res)
 			continue
 		}
-		outcome, detail, err := runRow(row, cwd, ghOK, rowTimeout)
+		outcome, detail, err := runRow(row, cwd, ghOK, rowTimeout, rc)
 		if err != nil {
 			return nil, err
 		}
@@ -633,7 +646,11 @@ func run(issue int, bodyFile, cwd string, beforePR bool, stdout io.Writer) (int,
 	if err != nil {
 		return 0, err
 	}
-	results, err := runRows(rows, cwd, beforePR, ghOK)
+	rc, err := newRowContext(c, issue, cwd, beforePR)
+	if err != nil {
+		return 0, err
+	}
+	results, err := runRows(rows, cwd, beforePR, ghOK, rc)
 	if err != nil {
 		return 0, err
 	}
@@ -673,7 +690,7 @@ func CheckCell(cell string, stdout io.Writer) int {
 	argv, reason := SplitCommand(cell)
 	if reason == "" {
 		var err error
-		if reason, err = check(argv, configTestDir); err != nil {
+		if reason, err = check(argv, configTestDir, loadUI); err != nil {
 			return couldNotCheck(stdout, err)
 		}
 	}

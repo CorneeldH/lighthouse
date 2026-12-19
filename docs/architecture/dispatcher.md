@@ -42,10 +42,10 @@ packages:
 | [internal/scheduled/archscan](../../internal/scheduled/archscan) | Package archscan is the scheduled job architecture-scan: a periodic, unattended scan of the architecture of a repository that leaves one decision issue. |
 | [internal/scheduled/dependabotrepair](../../internal/scheduled/dependabotrepair) | Package dependabotrepair is the scheduled job dependabot-repair: per served repo it opens one issue for every red Dependabot PR (marker on line 1, label dependabot-repair, board status Controller) so the controller starts a session that repairs it, keeps the marker on the PR's head SHA, and closes the issue when the PR is merged, closed or green. |
 | [internal/scheduled/mapplanned](../../internal/scheduled/mapplanned) | Package mapplanned holds the parts of the map-planned job. |
-| [internal/scheduled/maprefresh](../../internal/scheduled/maprefresh) | Package maprefresh is the scheduled job map-refresh: it keeps the codebase map (the documents a map command such as /gsd-map-codebase writes) fresh without a human deciding each period whether a refresh is worth it. |
+| [internal/scheduled/maprefresh](../../internal/scheduled/maprefresh) | Package maprefresh is the scheduled job map-refresh: it keeps the codebase map (the documents a map command such as /lighthouse-gsd-map-codebase writes) fresh without a human deciding each period whether a refresh is worth it. |
 | [internal/scheduled/mapreview](../../internal/scheduled/mapreview) | Package mapreview is the scheduled job map-review: it has a model hold the what and why of the catalog (docs/site/data/catalog.json) against the code each item's ref points at. |
 | [internal/scheduled/measurerecovery](../../internal/scheduled/measurerecovery) | Package measurerecovery is the scheduled job measure-recovery: per served repo it runs the recovery measurement of `lighthouse measure-recovery` (recovery.Measure) on the repo's clone, in the controller's process and without an agent (scheduled.Direct). |
-| [internal/scheduled/reflect](../../internal/scheduled/reflect) | Package reflect is the scheduled job reflect: it has a skill read what people asked of Claude in the sessions of a repository and write one document of candidate skills. |
+| [internal/scheduled/reflect](../../internal/scheduled/reflect) | Package reflect is the scheduled job reflect: it has a skill read what people asked of Claude in the sessions of a repository and which review findings keep coming back, and leaves one decision issue of candidate skills and lessons. |
 | [internal/scheduled/safefs](../../internal/scheduled/safefs) | Package safefs holds the file operations of scheduled jobs that never follow a symlink the agent may have left in the work tree. |
 | [internal/scheduled/scheduledtest](../../internal/scheduled/scheduledtest) | Package scheduledtest is test support for packages that exercise scheduled runs. |
 | [internal/telemetry](../../internal/telemetry) | Package telemetry holds the data model logic for run and session telemetry. |
@@ -90,6 +90,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - **Scheduled runs.** `internal/scheduled` plans jobs from the `[[schedule]]` entries with
   `internal/cron`, starts them through the same claim and brake, and checks what the agent left
   behind; each job (`archscan`, `dependabotrepair`, `mapplanned`, `maprefresh`, `mapreview`, `measurerecovery`, `reflect`) is a subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree. `dependabotrepair` opens an issue per red Dependabot PR; the tick rule `dependabotStart` (in `next` before `newIssue`) starts `/lighthouse-fix-pr` on its `dependabot/*` branch, and rule 7 never merges it.
+- **Reflect.** `reflect` reads the prompts of the repo's sessions and the plan, spec and roborev findings of its own repo in `findings` (read-only, `scheduled.Env.DB`; the text stays in the records, read through `record_path`); its gate runs on new sessions or new findings and records the window in the run row, Check holds each new lesson to `min_trajectories` trajectories, and Finish publishes one decision issue through `scheduled.PublishDecisionIssue`, as `archscan` does, with `until` in its marker and no commit. `reflect` and `maprefresh` refuse a slot whose skill is not on `origin/<default>` (`scheduled.SkillInstalled`). The rules: [tick.md](../tick.md#job-reflect).
 - **Merging and pushing.** The tick merges a ready PR on the measured head; `internal/pusher`
   pushes workflow changes after its own checks (lint, intent review in a sandbox) on its own bare
   clone, because the run's worktree is untrusted input. Its intent review reads the spec and plan
@@ -114,25 +115,19 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 
 ## Invariants
 
-- Two processes never take the same claim,
-  `internal/runs/process_test.go:TestClaimTwoProcesses`.
-- A failed start gets one more attempt, after which the trigger is spent,
-  `internal/runs/runs_test.go:TestSecondStartFailedSpendsTrigger`.
-- A scheduled start passes the same brake as an issue run,
-  `internal/dispatch/decide_scheduled_test.go:TestDecideScheduledStartUnderClosedBrake`.
-- A slot freed by a closing run is free in the same tick, and the brake never counts below zero,
-  `internal/dispatch/decide_freed_test.go:TestClosingRunFreesSlotSameTick` and
+- Two processes never take the same claim, `internal/runs/process_test.go:TestClaimTwoProcesses`.
+- A failed start gets one more attempt, after which the trigger is spent, `internal/runs/runs_test.go:TestSecondStartFailedSpendsTrigger`.
+- A scheduled start passes the same brake as an issue run, `internal/dispatch/decide_scheduled_test.go:TestDecideScheduledStartUnderClosedBrake`.
+- A slot freed by a closing run is free in the same tick, and the brake never counts below zero, `internal/dispatch/decide_freed_test.go:TestClosingRunFreesSlotSameTick` and
   `internal/dispatch/brake_test.go:TestBrakeFreedNeverBelowZero`.
 - The tick merges only the commit it measured, and refuses a moved or foreign head,
   `internal/dispatch/apply_scheduled_finish_test.go:TestApplyScheduledMergeOnlyThePushedCommit`
   and `internal/pusher/merge_test.go:TestMergeRefusesAMovedOrForeignHead`.
-- A workflow change after the push is never merged by the tick,
-  `internal/pusher/merge_test.go:TestMergeRefusesWorkflowChangeAfterPush`.
+- A workflow change after the push is never merged by the tick, `internal/pusher/merge_test.go:TestMergeRefusesWorkflowChangeAfterPush`.
 - The merge token goes only to the merge client, and a reviewer never sees a token,
   `internal/pusher/merge_test.go:TestMergeTokenOnlyToTheMergeClient` and
   `internal/pusher/review_test.go:TestReviewerEnvHasNoToken`.
-- The pusher never reads a spec or plan file in the worktree of a run,
-  `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
+- The pusher never reads a spec or plan file in the worktree of a run, `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
 - Only comments of trusted authors reach a run as spec or plan,
   `internal/dispatch/relocate_test.go:TestEnsureWorkFileUntrustedOnlyFails` and
   `internal/pusher/intent_test.go:TestIntentDocsIgnoresUntrustedAuthor`.
@@ -250,6 +245,9 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - The runs view is one `dispatch.RunsDoc`; empty lists marshal to `[]`, so the endpoint and
   `lighthouse runs --json` print the same JSON, `internal/dispatch/view_test.go`.
 - `cron.Parse` never panics and `Last` never passes now, `internal/cron/fuzz_test.go:FuzzParse` (fuzz in CI, see [meta](meta.md)).
+- A missing skill fails the gate of `reflect` and `map-refresh` with `COULD NOT CHECK`, never a skip, `internal/scheduled/reflect/window_test.go:TestGateMissingSkillIsErrorNotSkip` and `internal/scheduled/maprefresh/maprefresh_test.go:TestGateMissingSkillIsErrorNotSkip`; every schedule of this repo binds, `internal/cli/schedule_self_test.go:TestOwnSchedulesBind`.
+- A new reflect lesson needs findings of this repo from at least `min_trajectories` trajectories, and a finding of another repo never reaches the corpus, `internal/scheduled/reflect/check_test.go:TestCheckRejectsTooFewTrajectories`, `internal/scheduled/reflect/check_test.go:TestCheckRejectsOtherRepoID` and `internal/scheduled/reflect/findings_test.go:TestLoadFindingsOtherRepoExcluded`.
+- A reflect round with nothing to decide posts nothing, yet its window moves on, `internal/scheduled/reflect/finish_test.go:TestFinishEmptyResultNoIssueButWindowAdvances`.
 
 ## Where to start reading
 
@@ -276,6 +274,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - The ACP lane or a push channel for a remote run: a failed push looks like silence, and the
   argument contract would depend on forge.
 - A timer or process per scheduled job: it bypasses the workplace and the brake.
+- A second store for reflect lessons, or a fixed finding key Go counts: the decision issue is all a round keeps, and a key list would become a second taxonomy; the agent clusters, Go counts trajectories.
 - Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
 - Freeing a slot only after a successful stop: it couples every start to its closing run.
 - The pusher inline in the tick: a review takes minutes and the token would live in the tick.
@@ -299,3 +298,4 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - The `runs` table has no trigger `repair`: apply claims a repair resume as `answer`.
 - The idle count advances per full gather, so the idle backstop takes hours, not minutes.
 - A node that misses `PUT usage` keeps its last pause and alarm until it is reachable again.
+- A reflect lesson is its key, and a decision counts only in the open and the last closed reflect issue: a lesson rejected two rounds back, or one under a renamed key, comes back as new.

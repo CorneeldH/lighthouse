@@ -403,11 +403,11 @@ func CountACs(issueBody string) (int, bool) {
 func CheckBody(body string, repo Repo, acCount func(nr int) (int, bool, string)) Verdict {
 	var v Verdict
 	targets := ClosesTargets(body, repo)
-	checkCloses(&v, body, targets, acCount)
+	checkCloses(&v, body, repo, targets, acCount)
 
 	gate := repo.PRGate
 	refs := RefsIssues(body)
-	checkRefs(&v, body, gate, refs, targets)
+	checkRefs(&v, body, repo, gate, refs, targets)
 
 	if len(targets) == 0 && len(refs) == 0 {
 		checkNoForm(&v, body, gate)
@@ -416,13 +416,14 @@ func CheckBody(body string, repo Repo, acCount func(nr int) (int, bool, string))
 }
 
 // checkCloses checks the Evidence block of each Closes target against the acceptance criteria.
-func checkCloses(v *Verdict, body string, targets []int, acCount func(nr int) (int, bool, string)) {
+func checkCloses(v *Verdict, body string, repo Repo, targets []int, acCount func(nr int) (int, bool, string)) {
 	for _, nr := range targets {
 		rows, reason := EvidenceRows(body, nr)
 		if reason != "" {
 			v.Blockers = append(v.Blockers, fmt.Sprintf("Closes #%d: %s", nr, reason))
 			continue
 		}
+		v.Blockers = append(v.Blockers, imageBlockers(rows, repo, "Closes", nr)...)
 		count, ok, cause := acCount(nr)
 		switch {
 		case !ok:
@@ -436,23 +437,28 @@ func checkCloses(v *Verdict, body string, targets []int, acCount func(nr int) (i
 }
 
 // checkRefs checks the Refs issues that Closes does not already cover.
-func checkRefs(v *Verdict, body, gate string, refs, targets []int) {
+func checkRefs(v *Verdict, body string, repo Repo, gate string, refs, targets []int) {
 	for _, nr := range refs {
-		if slices.Contains(targets, nr) {
-			continue
-		}
-		if !HasEvidenceBlock(body, nr) {
-			if gate == "evidence" {
-				v.Blockers = append(v.Blockers, fmt.Sprintf(
-					"pr_gate.issue = evidence: Refs #%d has no `### Evidence #%d` table", nr, nr))
-			}
-			continue
-		}
-		// Form only: the rows are not counted, so the issue is not fetched.
-		if _, reason := EvidenceRows(body, nr); reason != "" {
-			v.Blockers = append(v.Blockers, fmt.Sprintf("Refs #%d: %s", nr, reason))
+		if !slices.Contains(targets, nr) {
+			v.Blockers = append(v.Blockers, refsBlockers(body, repo, gate, nr)...)
 		}
 	}
+}
+
+// refsBlockers is the blockers of one Refs issue: its Evidence table, if any, checked on form only
+// (the rows are not counted, so the issue is not fetched) and on its image links.
+func refsBlockers(body string, repo Repo, gate string, nr int) []string {
+	if !HasEvidenceBlock(body, nr) {
+		if gate == "evidence" {
+			return []string{fmt.Sprintf("pr_gate.issue = evidence: Refs #%d has no `### Evidence #%d` table", nr, nr)}
+		}
+		return nil
+	}
+	rows, reason := EvidenceRows(body, nr)
+	if reason != "" {
+		return []string{fmt.Sprintf("Refs #%d: %s", nr, reason)}
+	}
+	return imageBlockers(rows, repo, "Refs", nr)
 }
 
 // checkNoForm blocks a body that names no issue, unless the gate allows `No issue: <reason>`.

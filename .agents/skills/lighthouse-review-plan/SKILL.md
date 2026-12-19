@@ -98,8 +98,8 @@ Argument → that path, repo-relative. No argument → the newest file in the pl
 lighthouse plan-review-record start <plan>
 ```
 
-Prints the attempt directory `${TMPDIR:-/tmp}/plan-review/<chain-key>/<attempt>/` (below
-`<ATTEMPT>`) and records the commit round 1 reads; the
+Prints the attempt directory `<repo root>/.lighthouse/work/plan-review/<chain-key>/<attempt>/`
+(below `<ATTEMPT>`; git ignores it, and reading a round file needs no permission rule) and records the commit round 1 reads; the
 attempt is also in the data directory at once, so that a review that never reaches step 9 is
 still the newest. Every new review of the same plan, also after a return through `spec`, starts
 here again. You never reuse an old attempt directory.

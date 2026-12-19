@@ -81,6 +81,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
   subcommand. To find where a command does its work, open its file in `internal/cli` (for
   example `internal/cli/tick.go` or `internal/cli/init.go`) and follow the call into its area.
+- **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link (`packs.md`).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`
@@ -144,9 +145,10 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Invariants
 
-- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the
-  body line shows it only after a `done` review,
-  `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
+- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the body line shows it only after a `done` review, `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
+- A `done` `lighthouse roborev-gate record` also writes a review record under the data directory and
+  indexes it, keyed to the trajectory of `forge.repo`; without `forge.repo` it writes none,
+  `internal/roborev/reviewrecord_test.go`.
 - Self-update keeps the old binary on a bad checksum and never downgrades,
   `internal/selfupdate/selfupdate_test.go:TestRunKeepsBinaryOnBadChecksum` and
   `internal/selfupdate/selfupdate_test.go:TestRunNeverDowngrades`.

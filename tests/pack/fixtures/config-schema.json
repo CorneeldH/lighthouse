@@ -101,6 +101,18 @@
    "str"
   ],
   [
+   "evidence.ui_command",
+   "str"
+  ],
+  [
+   "evidence.ui_test_dir",
+   "str"
+  ],
+  [
+   "evidence.ui_setup",
+   "list[str]"
+  ],
+  [
    "ci.runs_on",
    "str"
   ],

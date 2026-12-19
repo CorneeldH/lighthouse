@@ -40,6 +40,8 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. | Issues, PRs and branches that rot, with no skill to repair or audit them. |
 | Skill `map-planned` | off | on | on | Places planned issues on their map; part of issue management. | Planned issues that are on no map. |
 | Skill `architecture-scan` | off | on | on | Proposes deepening candidates; the scheduled job of the same name runs it. | Shallow modules that nobody proposes to deepen. |
+| Skill `reflect` | off | on | on | Proposes skill candidates and lessons from recurring review findings; the scheduled job of the same name runs it. | A review finding that returns trajectory after trajectory without a test, hook, instruction or doc line that stops it. |
+| Skill `gsd-map-codebase` (with its agent `gsd-codebase-mapper`) | off | on | on | Writes the codebase map; the scheduled job `map-refresh` runs it. It needs the npm package `get-shit-done-cc`. | A codebase map that goes stale while the code moves. |
 | Skill `security-sweep` | off | on | on | Audits the standing state of the repo and the lighthouse host; started by hand. | A standing weakness in the repo or the host that nobody looks for. |
 | Skills `review-spec`, `review-plan` | off | off | on | They ask Codex for a review by a second model family. | A spec or plan that only the model that wrote it has checked. |
 | `glossary` | off | on | on | The glossary template comes after the way of working; init seeds it at `[paths] glossary` only when the component is on. An existing file is never overwritten. | A project whose agents have no glossary of the domain terms to read. |

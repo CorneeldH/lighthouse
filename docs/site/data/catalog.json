@@ -815,6 +815,36 @@
       },
       "what": "What is in the binary, what only this repo has and what is on its way into the binary for every repo.",
       "why": "Without one area for it nobody can tell which part of lighthouse ships to other repos and which part is still only here."
+    },
+    {
+      "id": "skill:gsd-map-codebase",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/gsd-map-codebase"
+      },
+      "what": "Analyze codebase with parallel mapper agents to produce .planning/codebase/ documents. NOTE — not for planned issues on the map documents: use lighthouse-map-planned instead.",
+      "why": "The scheduled job map-refresh needs a fresh, structured picture of the codebase without one session reading every file itself."
+    },
+    {
+      "id": "skill:reflect",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/reflect"
+      },
+      "what": "Use when the scheduled job reflect starts it: reads one corpus of session prompts and review findings, and writes one result file with skill candidates and lessons, each lesson with exactly one destination (test/lint, hook, instruction or area doc). NOTE — not for applying a lesson or creating issues: it changes nothing, and a lesson a human adopts becomes an issue through lighthouse-write-issue instead.",
+      "why": "Lessons from sessions and reviews are lost unless something reads them back on a schedule and names one place where each lesson should land."
+    },
+    {
+      "id": "agent:gsd-codebase-mapper",
+      "kind": "agent",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/agents/gsd-codebase-mapper.md"
+      },
+      "what": "Explores the codebase for one focus area (tech, arch, quality or concerns) and writes its analysis documents directly.",
+      "why": "Writing the documents itself keeps the orchestrating map-codebase session small, so several mappers can run in parallel."
     }
   ]
 }

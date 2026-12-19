@@ -613,8 +613,26 @@ func checkLighthouseForge(args []string) string {
 
 func flagsOnly(args []string, flags set) string { return reasonOnly(parse(args, flags, set{}, false)) }
 
-// check is Check with the pytest directory read lazily; an error only from testDir.
-func check(argv []string, testDir testDirFunc) (string, error) {
+// check is Check with the pytest directory and the UI form read lazily; an error only from
+// testDir or ui. The UI form can only turn a refusal of the built-in forms into an allowance, and
+// ui is not called for a row they allow.
+func check(argv []string, testDir testDirFunc, ui uiFunc) (string, error) {
+	reason, err := checkBuiltIn(argv, testDir)
+	if err != nil || reason == "" || ui == nil {
+		return reason, err
+	}
+	cfg, err := ui()
+	if err != nil || cfg == nil {
+		return reason, err
+	}
+	if _, isUI := cfg.match(argv); isUI {
+		return "", nil
+	}
+	return reason, nil
+}
+
+// checkBuiltIn is the allowlist without the UI form.
+func checkBuiltIn(argv []string, testDir testDirFunc) (string, error) {
 	if len(argv) == 0 {
 		return "empty command", nil
 	}
@@ -645,6 +663,6 @@ func check(argv []string, testDir testDirFunc) (string, error) {
 // Check is "" when argv is allowed, otherwise the reason. argv[0] is the bare name, no path or
 // assignment; testDir is `[test_gate] evidence_test_dir`.
 func Check(argv []string, testDir string) string {
-	reason, _ := check(argv, func() (string, error) { return testDir, nil })
+	reason, _ := check(argv, func() (string, error) { return testDir, nil }, nil)
 	return reason
 }
