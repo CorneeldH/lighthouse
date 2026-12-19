@@ -70,6 +70,24 @@ Een record in quarantaine (`hub/quarantine.json` in de state-map) is overgeslage
 en bewaart de lighthouse-versie van de hub bij de weigering. Het gaat opnieuw mee bij de eerste
 verzending waarin de hub een andere lighthouse-versie meldt.
 
+## Andere naam of andere hub
+
+De state van de zender (`hub/` in de state-map: cursors, quarantaine, weigering) hangt niet aan de
+URL van de hub of aan de naam van de machine. Een cursor zegt alleen tot waar de huidige database
+en het huidige logboek bevestigd zijn.
+
+- **Een nieuwe hub** (`[hub] url` naar een andere machine) krijgt alleen wat na de cursors veranderde;
+  de geschiedenis ontbreekt daar. Wie alles naar de nieuwe hub wil, verwijdert de map `hub/` in de
+  state-map vóór de eerste verzending: dan gaat de hele geschiedenis opnieuw mee. Eén
+  `lighthouse hub send` met de cursors op 0 stuurt in batches van hoogstens 1 MiB.
+- **Een andere naam** (`[hub] machine`) vraagt eerst een `[hub.machines.<nieuwe naam>]` op de hub.
+  De hub slaat rijen op onder `<machine>:<source_id>` en logregels per machine, dus de oude rijen
+  blijven onder de oude naam staan en nieuwe rijen komen onder de nieuwe. Met de cursors laten staan
+  gaat alleen het nieuwe mee: elke rij staat één keer op de hub, de geschiedenis onder de oude naam.
+  Met `hub/` verwijderd gaat alles opnieuw mee onder de nieuwe naam, en telt de hub de geschiedenis
+  dubbel zolang de rijen van de oude naam er staan; lighthouse heeft geen commando om die te wissen.
+  Hernoem dus liever niet, of laat de cursors staan.
+
 ## Op de hub
 
 `POST /api/hub/ingest` bestaat alleen als `host.toml` een tabel `[hub.machines.<naam>]` heeft. De hub
