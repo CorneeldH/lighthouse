@@ -60,23 +60,36 @@ func renderChange(c forge.Change) map[string]any {
 	}
 }
 
+// renderCommentBase is what a comment shows inside an issue or PR.
+func renderCommentBase(c protocol.Comment) map[string]any {
+	return map[string]any{"author": c.Author, "body": c.Body, "created_at": c.CreatedAt}
+}
+
 func renderComments(cs []protocol.Comment) []any {
 	out := make([]any, len(cs))
 	for i, c := range cs {
-		out[i] = map[string]any{"author": c.Author, "body": c.Body, "created_at": c.CreatedAt}
+		out[i] = renderCommentBase(c)
 	}
 	return out
 }
 
+// keyID and keyURL are the keys the write commands add to what a read command shows.
+const (
+	keyID  = "id"
+	keyURL = "url"
+)
+
 // renderPostedComment is one comment as a write command prints it. renderComment is taken by
 // roborev.go, hence the name.
 func renderPostedComment(c protocol.Comment) map[string]any {
-	return map[string]any{"id": c.ID, "author": c.Author, "body": c.Body, "created_at": c.CreatedAt, "url": c.URL}
+	out := renderCommentBase(c)
+	out[keyID], out[keyURL] = c.ID, c.URL
+	return out
 }
 
 // renderAdvisory is a private report as a write command prints it.
 func renderAdvisory(a forge.Advisory) map[string]any {
-	return map[string]any{"id": a.ID, "url": a.URL}
+	return map[string]any{keyID: a.ID, keyURL: a.URL}
 }
 
 // renderBlocker is one blocker of an issue: state is open or closed.
@@ -99,7 +112,7 @@ func renderMilestone(m forge.Milestone) map[string]any {
 // so the output of the read commands stays as it was.
 func renderMilestoneWithURL(m forge.Milestone) map[string]any {
 	out := renderMilestone(m)
-	out["url"] = m.URL
+	out[keyURL] = m.URL
 	return out
 }
 
