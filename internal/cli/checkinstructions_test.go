@@ -11,6 +11,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
+const ciCommand = "check-instructions"
+
 // checkInstructionsEnv blanks what a controller run or the host would leak into the command and
 // returns an empty lighthouse.toml outside any repo, so no config of the machine is read.
 func checkInstructionsEnv(t *testing.T) {
@@ -56,7 +58,7 @@ func TestCheckInstructionsRootFromGit(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	root := NewRoot(strings.NewReader(""), &out, &errOut)
-	root.SetArgs([]string{"check-instructions"})
+	root.SetArgs([]string{ciCommand})
 	if code := execute(root, &errOut); code != 0 {
 		t.Errorf("code %d, want 0; stderr %q", code, errOut.String())
 	}
@@ -76,7 +78,7 @@ func TestCheckInstructionsNoRootCouldNotCheck(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	root := NewRoot(strings.NewReader(""), &out, &errOut)
-	root.SetArgs([]string{"check-instructions"})
+	root.SetArgs([]string{ciCommand})
 	code := execute(root, &errOut)
 	want := "check-instructions: COULD NOT CHECK — no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed\n"
 	if code != 3 || errOut.String() != want || out.Len() != 0 {
@@ -111,15 +113,15 @@ func TestPersonalSkills(t *testing.T) {
 	})
 }
 
-// Classification: cli-output. Fails when a wrong flag on check-instructions is answered with exit 3:
+// Classification: cli-output. Fails when a wrong flag on check-instructions is answered with anything but the usage exit 2:
 // 3 is COULD NOT CHECK, a gate that reads it as "no measurement" would then wave a typo through.
 func TestCheckInstructionsUsageErrorIsNotCouldNotCheck(t *testing.T) {
 	checkInstructionsEnv(t)
 	var out, errOut bytes.Buffer
-	root := NewRoot(strings.NewReader(""), &out, &errOut)
-	root.SetArgs([]string{"check-instructions", "--bogus"})
-	if code := execute(root, &errOut); code == 0 || code == exitCouldNotCheck {
-		t.Errorf("code %d, want a usage exit that is neither 0 nor 3; stderr %q", code, errOut.String())
+	root := NewRoot(&bytes.Buffer{}, &out, &errOut)
+	root.SetArgs([]string{ciCommand, "--bogus"})
+	if code := execute(root, &errOut); code != 2 {
+		t.Errorf("code %d, want 2; stderr %q", code, errOut.String())
 	}
 }
 
@@ -146,8 +148,8 @@ func TestCheckInstructionsPrintMirrorExceptionsKeepsExit4(t *testing.T) {
 		t.Skip("directory is readable (running as root)")
 	}
 	var out, errOut bytes.Buffer
-	root := NewRoot(strings.NewReader(""), &out, &errOut)
-	root.SetArgs([]string{"check-instructions", "--print-mirror-exceptions"})
+	root := NewRoot(&bytes.Buffer{}, &out, &errOut)
+	root.SetArgs([]string{ciCommand, "--print-mirror-exceptions"})
 	if code := execute(root, &errOut); code != 4 {
 		t.Errorf("code %d, want 4; stderr %q", code, errOut.String())
 	}

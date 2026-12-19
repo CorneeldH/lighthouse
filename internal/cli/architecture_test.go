@@ -9,6 +9,11 @@ import (
 	"testing"
 )
 
+const (
+	archGenerate = "generate"
+	closesBody   = "Closes #891"
+)
+
 const architectureTOML = "[project]\nlanguage = \"en\"\n\n[paths]\narchitecture = \"docs/architecture\"\nareas = \"docs/areas\"\n"
 
 // architectureRepo is directionRepo with a Go module, one package and one area, all staged.
@@ -62,7 +67,7 @@ func TestArchitectureCheckOff(t *testing.T) {
 // Classification: cli-output. Fails when generate output stops satisfying check (exit 0).
 func TestArchitectureCheckClean(t *testing.T) {
 	architectureRepo(t, architectureTOML, architectureArea)
-	if code, out, errOut := runArchitecture(t, "generate"); code != 0 {
+	if code, out, errOut := runArchitecture(t, archGenerate); code != 0 {
 		t.Fatalf("generate: code %d out %q err %q", code, out, errOut)
 	}
 	if code, out, errOut := runArchitecture(t, "check"); code != 0 || out != "" {
@@ -95,7 +100,7 @@ func TestArchitectureGenerateMissingFactoryExitsOne(t *testing.T) {
 	if err := os.Remove(architectureFactory); err != nil {
 		t.Fatal(err)
 	}
-	code, _, errOut := runArchitecture(t, "generate")
+	code, _, errOut := runArchitecture(t, archGenerate)
 	if code != 1 || !strings.Contains(errOut, "factory.md") {
 		t.Errorf("code %d err %q", code, errOut)
 	}
@@ -107,8 +112,8 @@ func TestArchitectureGenerateMissingFactoryExitsOne(t *testing.T) {
 // Classification: cli-output. Fails when generate writes with [paths] architecture unset.
 func TestArchitectureGenerateOff(t *testing.T) {
 	architectureRepo(t, "[project]\nlanguage = \"en\"\n", architectureArea)
-	code, out, errOut := runArchitecture(t, "generate")
-	if code != 0 || out != "" || errOut != strings.Replace(architectureOff, "check", "generate", 1) {
+	code, out, errOut := runArchitecture(t, archGenerate)
+	if code != 0 || out != "" || errOut != strings.Replace(architectureOff, "check", archGenerate, 1) {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
 	}
 	if b, err := os.ReadFile("docs/architecture/x.md"); err != nil || string(b) != architectureArea {
@@ -237,7 +242,7 @@ func TestHiddenArchitectureStillRuns(t *testing.T) {
 	if err != nil || !cmd.Hidden {
 		t.Fatalf("architecture: err %v, hidden %v", err, cmd != nil && cmd.Hidden)
 	}
-	if code, out, errOut := runArchitecture(t, "generate"); code != 0 {
+	if code, out, errOut := runArchitecture(t, archGenerate); code != 0 {
 		t.Fatalf("generate: code %d out %q err %q", code, out, errOut)
 	}
 	if code, out, errOut := runArchitecture(t, "check"); code != 0 || out != "" {
@@ -269,7 +274,7 @@ func closesRepo(t *testing.T) {
 // with the line and its remedy.
 func TestArchitectureClosesHit(t *testing.T) {
 	closesRepo(t)
-	code, out, errOut := runCloses(t, "Closes #891")
+	code, out, errOut := runCloses(t, closesBody)
 	want := "#891 is still on the way in: remove the line for b/ from docs/architecture/factory.md"
 	if code != 1 || !strings.HasPrefix(out, want) || !strings.Contains(out, "push a new commit") || !strings.Contains(out, "names the wrong issue") {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
@@ -293,7 +298,7 @@ func TestArchitectureClosesCouldNot(t *testing.T) {
 	if err := os.Remove(architectureFactory); err != nil {
 		t.Fatal(err)
 	}
-	code, _, errOut := runCloses(t, "Closes #891")
+	code, _, errOut := runCloses(t, closesBody)
 	if code != 3 || !strings.Contains(errOut, "architecture closes: COULD NOT CHECK") {
 		t.Errorf("code %d err %q", code, errOut)
 	}
@@ -303,10 +308,10 @@ func TestArchitectureClosesCouldNot(t *testing.T) {
 // every architecture subcommand) stops giving exit 3 with COULD NOT CHECK on generate or closes.
 func TestArchitectureBrokenTOMLExits3(t *testing.T) {
 	architectureRepo(t, "[paths\n", architectureArea)
-	if code, _, errOut := runArchitecture(t, "generate"); code != 3 || !strings.Contains(errOut, "architecture generate: COULD NOT CHECK") {
+	if code, _, errOut := runArchitecture(t, archGenerate); code != 3 || !strings.Contains(errOut, "architecture generate: COULD NOT CHECK") {
 		t.Errorf("generate: code %d err %q", code, errOut)
 	}
-	if code, _, errOut := runCloses(t, "Closes #891"); code != 3 || !strings.Contains(errOut, "architecture closes: COULD NOT CHECK") {
+	if code, _, errOut := runCloses(t, closesBody); code != 3 || !strings.Contains(errOut, "architecture closes: COULD NOT CHECK") {
 		t.Errorf("closes: code %d err %q", code, errOut)
 	}
 }

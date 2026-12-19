@@ -12,6 +12,8 @@ import (
 	"testing"
 )
 
+const ckptRemote = "ckpt"
+
 // pushFixture is the fixture plus what Push needs: entire set up the way lighthouse is (no
 // automatic push, `ckpt` as the checkpoint push remote) and the held file's place.
 type pushFixture struct {
@@ -74,7 +76,7 @@ func TestPushSendsCleanAndHoldsDirty(t *testing.T) {
 	p := newPushFixture(t)
 	p.threeRefs()
 
-	rc := p.push("ckpt", PushOptions{})
+	rc := p.push(ckptRemote, PushOptions{})
 
 	eq(t, 1, rc, p.errOutBuf.String())
 	eq(t, []string{refOne, refTwo}, p.pushed())
@@ -101,7 +103,7 @@ func TestPushRefusesWhileEntirePushesByItself(t *testing.T) {
 	p.entire(`{"enabled": true, "strategy_options": {}}`, "")
 	p.threeRefs()
 
-	rc := p.push("ckpt", PushOptions{})
+	rc := p.push(ckptRemote, PushOptions{})
 
 	eq(t, 2, rc)
 	contains(t, p.errOutBuf.String(), "secret-scan: BLOCKED — entire may push checkpoints by itself here, past the scan; set strategy_options.push_sessions to false in .entire/settings.json")
@@ -131,7 +133,7 @@ func TestPushChunksTheRefspecsAndCountsAFailedChunk(t *testing.T) {
 	hook := filepath.Join(p.ckpt, "hooks", "update")
 	noErr(t, os.WriteFile(hook, []byte("#!/bin/sh\n[ \"$1\" != refs/entire/checkpoints/02/c ]\n"), 0o755))
 
-	rc := p.push("ckpt", PushOptions{Chunk: 2})
+	rc := p.push(ckptRemote, PushOptions{Chunk: 2})
 
 	eq(t, 2, rc)
 	eq(t, []string{"refs/entire/checkpoints/00/c", "refs/entire/checkpoints/01/c"}, p.pushed())
@@ -142,7 +144,7 @@ func TestPushReportRSSReportsPeakPerBatch(t *testing.T) {
 	p := newPushFixture(t)
 	p.threeRefs()
 
-	p.push("ckpt", PushOptions{ReportRSS: true})
+	p.push(ckptRemote, PushOptions{ReportRSS: true})
 
 	contains(t, p.errOutBuf.String(), "secret-scan: batch 1/1 peak RSS ")
 }
@@ -151,7 +153,7 @@ func TestPushWithoutReportRSSSaysNoRSS(t *testing.T) {
 	p := newPushFixture(t)
 	p.threeRefs()
 
-	p.push("ckpt", PushOptions{})
+	p.push(ckptRemote, PushOptions{})
 
 	isFalse(t, strings.Contains(p.errOutBuf.String(), "peak RSS"))
 }
@@ -164,11 +166,11 @@ func TestPushFullIgnoresTheLedger(t *testing.T) {
 	// The leaking blob is in the ledger: a ledger run trusts it, --full scans it again.
 	noErr(t, AddToLedger(ledger, []string{blobID("x " + fakeSecret + "\n")}))
 
-	eq(t, 0, p.push("ckpt", PushOptions{}), p.errOutBuf.String())
+	eq(t, 0, p.push(ckptRemote, PushOptions{}), p.errOutBuf.String())
 	eq(t, []string{refOne, refTwo, refLeak}, p.pushed())
 	gitOut(t, p.ckpt, "", "update-ref", "-d", refLeak)
 
-	rc := p.push("ckpt", PushOptions{Full: true})
+	rc := p.push(ckptRemote, PushOptions{Full: true})
 
 	eq(t, 1, rc, p.errOutBuf.String())
 	eq(t, []string{refOne, refTwo}, p.pushed())
@@ -185,7 +187,7 @@ func TestPushCapHoldsAndContinues(t *testing.T) {
 	}
 	p.checkpoints(trees)
 
-	rc := p.push("ckpt", PushOptions{})
+	rc := p.push(ckptRemote, PushOptions{})
 
 	eq(t, 1, rc, p.errOutBuf.String())
 	contains(t, p.errOutBuf.String(), "secret-scan: batch 2/2, ") // the batch after the cap still ran
@@ -206,7 +208,7 @@ func TestPushAbortedPushesNothingAndRemovesHeld(t *testing.T) {
 	noErr(t, os.WriteFile(p.held(), []byte("refs/entire/checkpoints/old/held\n"), 0o644))
 	t.Setenv("FAKE_GITLEAKS_KILL_AT", "1")
 
-	rc := p.push("ckpt", PushOptions{})
+	rc := p.push(ckptRemote, PushOptions{})
 
 	eq(t, 2, rc)
 	contains(t, p.errOutBuf.String(), "ABORTED at memory ceiling (2G) in batch 1")
@@ -223,7 +225,7 @@ func TestPushCouldNotCheckPushesNothing(t *testing.T) {
 	p.threeRefs()
 	t.Setenv("FAKE_GITLEAKS_REPORT", "none")
 
-	rc := p.push("ckpt", PushOptions{})
+	rc := p.push(ckptRemote, PushOptions{})
 
 	eq(t, 3, rc)
 	contains(t, p.errOutBuf.String(), "secret-scan: COULD NOT CHECK — ")
@@ -245,7 +247,7 @@ func TestPushLedgerWriteFailureIsCouldNotCheck(t *testing.T) {
 		t.Skip("directory permissions are not enforced (root)")
 	}
 
-	rc := p.push("ckpt", PushOptions{})
+	rc := p.push(ckptRemote, PushOptions{})
 
 	eq(t, 3, rc)
 	contains(t, p.errOutBuf.String(), "secret-scan: COULD NOT CHECK — cannot write the ledger ")
@@ -270,7 +272,7 @@ func TestPushSendsTheScannedCommit(t *testing.T) {
 	// The ref moves while gitleaks runs: what lands is the commit the scan read.
 	t.Setenv("FAKE_GITLEAKS_HOOK", "git -C '"+p.repo+"' update-ref "+refOne+" "+strings.TrimSpace(other))
 
-	rc := p.push("ckpt", PushOptions{})
+	rc := p.push(ckptRemote, PushOptions{})
 
 	eq(t, 1, rc, p.errOutBuf.String())
 	eq(t, refs[refOne], strings.TrimSpace(gitOut(t, p.ckpt, "", "rev-parse", refOne)))
