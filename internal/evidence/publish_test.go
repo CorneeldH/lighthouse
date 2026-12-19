@@ -372,6 +372,22 @@ func TestPublishNoRetryWhenTipUnchanged(t *testing.T) {
 	}
 }
 
+// A relative --cwd must not be applied twice to a relative PNG.
+func TestPublishRelativeCwd(t *testing.T) {
+	f := newPubFixture(t, shotScript(0, "scherm.png"))
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(filepath.Dir(f.work)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(old) })
+	var out, errOut bytes.Buffer
+	rc := Publish("shots/scherm.png", 621, publishCell, filepath.Base(f.work), &out, &errOut)
+	f.wantPublished(t, rc, out.String(), errOut.String(), publishCell, "scherm.png")
+}
+
 // A push that lands on origin but reports an error (a lost answer) is a success: no second
 // commit with the same tree, and the printed link is the commit that is on origin.
 func TestPublishPushLandedButReportedAnError(t *testing.T) {

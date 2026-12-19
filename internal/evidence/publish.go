@@ -57,6 +57,13 @@ func Publish(png string, issue int, command, cwd string, stdout, stderr io.Write
 }
 
 func publish(png string, issue int, command, cwd string) (string, *failure) {
+	cwd, err := filepath.Abs(cwd)
+	if err != nil {
+		return "", refuse("cannot resolve the working directory: %v", err)
+	}
+	if !filepath.IsAbs(png) {
+		png = filepath.Join(cwd, png)
+	}
 	repo, ui, f := publishConfig()
 	if f != nil {
 		return "", f
@@ -64,9 +71,6 @@ func publish(png string, issue int, command, cwd string) (string, *failure) {
 	argv, f := publishArgv(png, issue, command, ui)
 	if f != nil {
 		return "", f
-	}
-	if !filepath.IsAbs(png) {
-		png = filepath.Join(cwd, png)
 	}
 	if f := runForShot(argv, cwd, png); f != nil {
 		return "", f
