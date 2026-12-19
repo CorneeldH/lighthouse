@@ -40,6 +40,7 @@ type writeForge struct {
 	msEdits    []msEdit
 	closed     map[int]string // CloseIssue: number -> comment
 	reopened   map[int]string
+	issue      forge.Issue // answer of CreateIssue and EditIssue when its Number is set
 }
 
 type msEdit struct {
@@ -54,6 +55,9 @@ func (w *writeForge) CreateIssue(_ context.Context, in forge.NewIssue) (forge.Is
 		return forge.Issue{}, w.err
 	}
 	w.created = append(w.created, in)
+	if w.issue.Number != 0 {
+		return w.issue, nil
+	}
 	return forge.Issue{Number: 41, URL: "https://x/issues/41"}, nil
 }
 func (w *writeForge) EditIssue(_ context.Context, n int, e forge.IssueEdit) (forge.Issue, error) {
@@ -61,6 +65,9 @@ func (w *writeForge) EditIssue(_ context.Context, n int, e forge.IssueEdit) (for
 		w.edits = map[int]forge.IssueEdit{}
 	}
 	w.edits[n] = e
+	if w.issue.Number != 0 {
+		return w.issue, w.err
+	}
 	return forge.Issue{Number: n}, w.err
 }
 func (w *writeForge) CreateComment(_ context.Context, n int, body string) (protocol.Comment, error) {

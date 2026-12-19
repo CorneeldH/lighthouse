@@ -64,16 +64,16 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge advisory create` | no | → #987 | → #991 | → #992 | none |
 | `forge api` | no | it prints the response body of the forge API unchanged, which is JSON when the forge answers JSON | → #991 | → #992 | none |
 | `forge issue` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge issue block` | no | → #987 | → #991 | → #992 | none |
+| `forge issue block` | no | flag | → #991 | → #992 | none |
 | `forge issue blockers` | no | default | → #991 | → #992 | none |
 | `forge issue blocking` | no | default | → #991 | → #992 | none |
 | `forge issue changes` | no | default | → #991 | → #992 | none |
-| `forge issue close` | no | → #987 | → #991 | → #992 | none |
+| `forge issue close` | no | flag | → #991 | → #992 | none |
 | `forge issue comment` | no | → #987 | → #991 | → #992 | none |
-| `forge issue create` | no | → #987 | → #991 | → #992 | none |
-| `forge issue edit` | no | → #987 | → #991 | → #992 | none |
+| `forge issue create` | no | flag | → #991 | → #992 | none |
+| `forge issue edit` | no | flag | → #991 | → #992 | none |
 | `forge issue list` | no | default | → #991 | → #992 | none |
-| `forge issue reopen` | no | → #987 | → #991 | → #992 | none |
+| `forge issue reopen` | no | flag | → #991 | → #992 | none |
 | `forge issue search` | no | default | → #991 | → #992 | none |
 | `forge issue status` | no | default | → #991 | → #992 | none |
 | `forge issue view` | no | default | → #991 | → #992 | none |
