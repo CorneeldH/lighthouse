@@ -87,6 +87,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   which prints the areas a diff touches and exits 1 while one has no doc change.
   `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
   the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
+  With `forge.status = "labels"` the forge-opening code in `internal/cli/forges.go` runs without a
+  board, and `forge issue status`, `triage`, `serve` and `tick` read and write the status as a label
+  (see the dispatcher area doc).
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): they are
   for the lighthouse repo only and keep working under their full name.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
