@@ -50,7 +50,7 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 			return exit(issuestate.Show(c.Context(), env, args[0], c.OutOrStdout(), emit))
 		},
 	}
-	show.Flags().BoolVar(&asJSON, "json", false, "Print the state as one JSON object: issue, state, blocked")
+	show.Flags().BoolVar(&asJSON, "json", false, "print the state as one JSON object: issue, state, blocked")
 	cmd.AddCommand(
 		show,
 		&cobra.Command{

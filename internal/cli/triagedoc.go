@@ -70,8 +70,10 @@ func writeTriageDoc(out io.Writer, asJSON bool, doc *triageDoc, err error) error
 	if !asJSON || (err != nil && (!errors.As(err, &ee) || ee.err != nil)) {
 		return err
 	}
-	if werr := writeJSON(out, doc); err == nil {
-		return werr
+	werr := writeJSON(out, doc)
+	if err == nil && werr != nil {
+		// exit 1 means "skipped" for triage; a failed write must not look like that
+		return &exitError{code: 2, err: werr}
 	}
 	return err
 }

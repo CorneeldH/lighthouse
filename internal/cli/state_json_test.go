@@ -3,8 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
@@ -19,22 +17,7 @@ func TestStateShowJSON_Golden(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	golden := filepath.Join("testdata", "golden", "state_show.json")
-	if *update {
-		if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(golden, []byte(out), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatalf("%v (run with -update)", err)
-	}
-	if out != string(want) {
-		t.Errorf("output differs from %s (run with -update and review):\n%s", golden, out)
-	}
+	compareGolden(t, "state_show.json", out)
 }
 
 const (

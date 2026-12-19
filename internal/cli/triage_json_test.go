@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -206,5 +207,14 @@ func TestTriageDocCounters(t *testing.T) {
 		Forwarded: 3, Design: 4, Other: 5, Invalid: 6, RunningWork: 7, Skipped: 8, Errors: 9}
 	if len(doc.Repos) != 1 || doc.Repos[0] != want {
 		t.Errorf("repos = %+v, want [%+v]", doc.Repos, want)
+	}
+}
+
+// A failed write of the document is exit 2, not 1: for triage 1 means "skipped".
+func TestWriteTriageDocWriteFailureExits2(t *testing.T) {
+	err := writeTriageDoc(failWriter{}, true, &triageDoc{}, nil)
+	var ee *exitError
+	if !errors.As(err, &ee) || ee.code != 2 {
+		t.Fatalf("err = %v, want exitError code 2", err)
 	}
 }

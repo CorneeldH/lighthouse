@@ -23,7 +23,7 @@ type tickDoc struct {
 	Started     int           `json:"started"`
 	NotAccepted []string      `json:"not_accepted"` // "<repo>#<n>"
 	Deferred    []deferredDoc `json:"deferred"`
-	Failed      []failedDoc   `json:"failed"`
+	Failed      []failedDoc   `json:"failed"` // apply errors only; plan, fault and save failures that also exit 1 are not listed
 }
 
 // tickRepoDoc is one repo of host.toml in a tick document.

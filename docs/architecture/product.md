@@ -169,7 +169,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
   `internal/cli/jsonout_test.go:TestWriteJSON`.
-- `state show --json` prints `issue`, `state` and `blocked`,
+- `state show --json` prints `issue`, `state` and `blocked`; an error stays plain text on stdout with a non-zero exit code, so read the exit code first,
   `internal/cli/state_json_test.go:TestStateShowJSON_Golden`.
 - `run --json` prints `repo`, `issue`, `outcome` (`started`, `not_accepted`, `pusher_next_tick`,
   `paused`, `deferred`, `failed` or `nothing_to_start`), `deferred`, `paused_until` and `error`,

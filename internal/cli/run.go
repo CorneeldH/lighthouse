@@ -186,7 +186,7 @@ func runResult(res dispatch.Result, doc runDoc, out, errOut io.Writer, asJSON bo
 	for _, d := range res.Deferred {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: deferred %s\n", d)
 	}
-	if doc.Error != "" {
+	if res.Failed[doc.Repo] != nil {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: apply %s: %s\n", doc.Repo, doc.Error)
 	}
 	if line := runLine(doc); line != "" {
