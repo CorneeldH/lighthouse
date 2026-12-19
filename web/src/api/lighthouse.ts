@@ -401,7 +401,7 @@ export interface LevelsOutputBody {
   available: boolean;
   reason: string;
   repo: string;
-  report: LevelReport;
+  report: LevelReport | null;
 }
 
 export interface ListRow {

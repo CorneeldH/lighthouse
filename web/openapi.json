@@ -965,7 +965,14 @@
             "type": "string"
           },
           "report": {
-            "$ref": "#/components/schemas/LevelReport"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LevelReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

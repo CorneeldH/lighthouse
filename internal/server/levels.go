@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -34,12 +36,27 @@ type LevelReader interface {
 	Log(repo string, f levellog.Filter) ([]levellog.Entry, int, error)
 }
 
-const defaultLevelLogLimit = 200
-
 type levelReposOutput struct {
 	Body struct {
 		Repos []LevelRepo `json:"repos"`
 	}
+}
+
+// nullableLevelReport is the report of an available repo, or JSON null for one that is not.
+// huma cannot mark a referenced struct nullable, so it describes itself as the report or null.
+type nullableLevelReport struct{ *levelreport.LevelReport }
+
+// MarshalJSON writes null for a missing report, else the report itself.
+func (n nullableLevelReport) MarshalJSON() ([]byte, error) {
+	if n.LevelReport == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(n.LevelReport)
+}
+
+// Schema is the LevelReport schema or null.
+func (nullableLevelReport) Schema(r huma.Registry) *huma.Schema {
+	return &huma.Schema{OneOf: []*huma.Schema{r.Schema(reflect.TypeFor[levelreport.LevelReport](), true, "LevelReport"), {Type: "null"}}}
 }
 
 type levelsInput struct {
@@ -49,10 +66,10 @@ type levelsInput struct {
 
 type levelsOutput struct {
 	Body struct {
-		Repo      string                   `json:"repo"`
-		Available bool                     `json:"available"`
-		Reason    string                   `json:"reason"`
-		Report    *levelreport.LevelReport `json:"report"`
+		Repo      string              `json:"repo"`
+		Available bool                `json:"available"`
+		Reason    string              `json:"reason"`
+		Report    nullableLevelReport `json:"report"`
 	}
 }
 
@@ -130,7 +147,7 @@ func registerLevels(api huma.API, r LevelReader) {
 		out := &levelsOutput{}
 		out.Body.Repo, out.Body.Available, out.Body.Reason = in.Repo, ok, reason
 		if ok {
-			out.Body.Report = &rep
+			out.Body.Report = nullableLevelReport{&rep}
 		}
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-levels" })
