@@ -180,7 +180,7 @@ func newForgeIssueCreateCommand(env *forgeEnv) *cobra.Command {
 	return cmd
 }
 
-// editIssue applies e to issue n and prints the edited issue when asJSON.
+// editIssue applies edit to issue n and prints the edited issue when asJSON.
 func (e *forgeEnv) editIssue(cmd *cobra.Command, f forge.Forge, n int, edit forge.IssueEdit, asJSON bool) error {
 	is, err := f.EditIssue(cmd.Context(), n, edit)
 	if err != nil {

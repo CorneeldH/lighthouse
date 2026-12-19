@@ -174,8 +174,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `created_at` and `url`, `pr create` the change as `forge pr view --json` does (after a partial
   failure the same object on stdout, `created …` on stderr, the exit code unchanged), `milestone
   create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`. `issue close`, `issue
-  reopen`, `issue block`, `label create` and `visibility` give a minimal object (`number` and `state`,
-  `number` and `blocked_by`, `name`, `visibility`), because the forge returns nothing. Text output and
+  reopen`, `issue block` and `label create` give a minimal object (`number` and `state`,
+  `number` and `blocked_by`, `name`), because the forge returns nothing; `visibility` wraps its one
+  value as `visibility`. Text output and
   exit codes stay as they were,
   `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`,
   `internal/cli/forgecmd_write_json_test.go:TestCommentJSONGolden`,
