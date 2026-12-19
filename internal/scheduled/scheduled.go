@@ -50,6 +50,8 @@ type Env struct {
 	Forge forge.Forge
 	// Trusted reports whether login may answer a question of a run ([dispatch] answer_permissions).
 	Trusted func(ctx context.Context, login string) (bool, error)
+	// RunID is the id of the run row of a Direct job in Run; empty elsewhere.
+	RunID string
 }
 
 // Job is one kind of scheduled run. The controller calls Gate, then Launch; in the workplace
