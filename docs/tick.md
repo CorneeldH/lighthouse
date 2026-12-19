@@ -1285,11 +1285,12 @@ afgehandeld als haar beslisissue gepubliceerd is of niets opviel; de status staa
 `design.round.decision`). Een as valt op als de kopwaarde relatief minstens `threshold` en absoluut
 minstens `min_delta.<as>` verschuift, in beide richtingen. De eerste geplande ronde publiceert nooit.
 
-**Beslisissue.** Alle opvallende assen van een ronde gaan in één issue met het label `needs_session`
+**Beslisissue.** Alle opvallende assen van een ronde gaan in één issue met het label uit `labels.needs_session`
 (`Ontwerpmetingen: opvallende verschuivingen`); staat er al een open beslisissue, dan wordt dat
-bijgewerkt en gaat de vorige body als comment. Een as die `stable_rounds` rondes binnen de drempel bleef,
-komt met de vraag of hij een ratel wordt, één keer per as (machineregel `ratchet_proposed`). De ratel zelf
-maakt een mens, de job nooit. Zonder forge schrijft de job alleen de records en blijft de ronde open.
+bijgewerkt en gaat de vorige body als comment. Een as die `stable_rounds` rondes binnen de drempel bleef
+(change amplification telt maanden: `stable_rounds` maanden), komt met de vraag of hij een ratel wordt,
+één keer per as (machineregel `ratchet_proposed`). De ratel zelf maakt een mens, de job nooit.
+Zonder forge schrijft de job alleen de records en blijft de ronde open.
 
 ## Job `map-review`
 

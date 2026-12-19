@@ -266,3 +266,12 @@ func TestUpdateKeepsRatchetLine(t *testing.T) {
 	h.mustRound()
 	mustContain(t, h.issueBody(), `<!-- lighthouse: {"ratchet_proposed":"hotspots"} -->`, "3000")
 }
+
+func TestStableSpanCountsMonthsForChangeAmp(t *testing.T) {
+	if got := stableSpan((designmetrics.ChangeAmp{}).Name(), 4); got != "4 maanden" {
+		t.Errorf("change_amp: %q, want 4 maanden", got)
+	}
+	if got := stableSpan((designmetrics.Hotspots{}).Name(), 4); got != "4 ronden" {
+		t.Errorf("hotspots: %q, want 4 ronden", got)
+	}
+}

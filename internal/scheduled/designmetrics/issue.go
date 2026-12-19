@@ -108,10 +108,19 @@ func (r *round) body(proposals []string) string {
 		r.writeFinding(&b, f)
 	}
 	for _, axis := range proposals {
-		fmt.Fprintf(&b, "\n## %s: stabiel\n\n%s\nDe as bleef %d ronden binnen de drempel. Wat doen we? onderzoeken / aanvaarden als nieuwe stand / ratel maken.\n",
-			axis, ratchetLine(axis), r.cfg.StableRounds)
+		fmt.Fprintf(&b, "\n## %s: stabiel\n\n%s\nDe as bleef %s binnen de drempel. Wat doen we? onderzoeken / aanvaarden als nieuwe stand / ratel maken.\n",
+			axis, ratchetLine(axis), stableSpan(axis, r.cfg.StableRounds))
 	}
 	return b.String()
+}
+
+// stableSpan names what an axis stayed stable for: change amplification counts months, every
+// other axis counts rounds.
+func stableSpan(axis string, n int) string {
+	if axis == (designmetrics.ChangeAmp{}).Name() {
+		return fmt.Sprintf("%d maanden", n)
+	}
+	return fmt.Sprintf("%d ronden", n)
 }
 
 func (r *round) writeFinding(b *strings.Builder, f designmetrics.Finding) {

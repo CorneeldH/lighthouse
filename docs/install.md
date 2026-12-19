@@ -674,7 +674,7 @@ meting falen (CLI-exit 2), nooit het laden van de repo.
 ```toml
 [design_metrics]
 threshold     = 0.20   # relatieve verschuiving die opvalt
-stable_rounds = 4      # rondes binnen de drempel voor een ratelvoorstel
+stable_rounds = 4      # rondes (change_amp: maanden) binnen de drempel voor een ratelvoorstel
 
 [design_metrics.min_delta]   # absolute ondergrens per as, naast de drempel
 duplication = 0.005
