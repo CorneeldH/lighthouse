@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
 // labelIssuesQuery reads one page of 100 issues in the states $states. $since is left out for the
@@ -91,17 +93,22 @@ func (n labelPullQL) pull() restPull {
 	return p
 }
 
-// labelStatus is the Status and StatusName of an issue in label mode: a closed issue is Done
+// labelStatus is the Status and StatusName of an issue in label mode, see labelStatusOf.
+func (c *GitHub) labelStatus(state string, labels []string) (status, name string) {
+	return labelStatusOf(c.LabelStatus, state, labels)
+}
+
+// labelStatusOf is the Status and StatusName of an issue in label mode: a closed issue is Done
 // whatever its labels, one status label is that status, none is "", and two or more are
 // unknown with the label names together as StatusName.
-func (c *GitHub) labelStatus(state string, labels []string) (status, name string) {
+func labelStatusOf(names *repoconfig.Labels, state string, labels []string) (status, name string) {
 	if strings.EqualFold(state, "closed") {
 		return "Done", "Done"
 	}
-	var found, names []string
-	for i, l := range c.LabelStatus.Status() {
+	var found, have []string
+	for i, l := range names.Status() {
 		if l != "" && slices.Contains(labels, l) {
-			found, names = append(found, labelStatusNames[i]), append(names, l)
+			found, have = append(found, labelStatusNames[i]), append(have, l)
 		}
 	}
 	switch len(found) {
@@ -110,7 +117,7 @@ func (c *GitHub) labelStatus(state string, labels []string) (status, name string
 	case 1:
 		return found[0], found[0]
 	}
-	name = strings.Join(names, ", ")
+	name = strings.Join(have, ", ")
 	return UnknownStatusPrefix + name, name
 }
 
