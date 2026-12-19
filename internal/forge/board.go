@@ -169,6 +169,14 @@ func optionName(options map[string]string, id string) string {
 // archived items. A list that cannot be read completely is an error and gives no items: a
 // missing blocker or Status value would change what the dispatcher decides.
 func (c *GitHub) BoardItems(ctx context.Context) ([]BoardItem, error) {
+	if c.LabelStatus != nil {
+		return c.labelBoardItems(ctx)
+	}
+	return c.projectBoardItems(ctx)
+}
+
+// projectBoardItems is BoardItems for a Projects v2 board.
+func (c *GitHub) projectBoardItems(ctx context.Context) ([]BoardItem, error) {
 	if err := c.configured(); err != nil {
 		return nil, err
 	}
@@ -429,6 +437,9 @@ func (c *GitHub) IssueClosingHeads(ctx context.Context, number int) ([]ClosingHe
 // SetStatus moves item to status, an option name of [forge.board] status_options. A name it
 // does not list, or an item without an ItemID, is an error before any request.
 func (c *GitHub) SetStatus(ctx context.Context, item BoardItem, status string) error {
+	if c.LabelStatus != nil {
+		return c.labelSetStatus(ctx, item, status)
+	}
 	if err := c.configured(); err != nil {
 		return err
 	}
@@ -490,6 +501,9 @@ func (c *GitHub) itemNumber(ctx context.Context, p project, nodeID string) (int6
 // longer, reads as not on the board; a client without cache keeps that table only for its own
 // process.
 func (c *GitHub) IssueItem(ctx context.Context, number int) (item BoardItem, ok bool, err error) {
+	if c.LabelStatus != nil {
+		return c.labelIssueItem(ctx, number)
+	}
 	if err := c.configured(); err != nil {
 		return BoardItem{}, false, err
 	}
@@ -545,6 +559,9 @@ func (c *GitHub) IssueItem(ctx context.Context, number int) (item BoardItem, ok 
 // AddToBoard adds issue number to the board of [forge.board] and returns the new item, without
 // a status. The item stays in the table of numeric IDs until the next complete list.
 func (c *GitHub) AddToBoard(ctx context.Context, number int) (BoardItem, error) {
+	if c.LabelStatus != nil {
+		return c.labelAddToBoard(ctx, number)
+	}
 	if err := c.configured(); err != nil {
 		return BoardItem{}, err
 	}
