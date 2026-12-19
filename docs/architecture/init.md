@@ -96,8 +96,8 @@ uses (`lighthouse.toml`, `host.toml`).
   `dev` or any version that is not a release tag (not comparable), count as no skew, so the key is a
   typo (`<file>: unknown key <key>`); a repo older than the binary is a typo too; only a repo
   newer than the binary gives the one version message, `lighthouse self-update`. Tables that
-  another reader owns (`controller`, `experiment`, `pins`, `schedule`, `vuln_scan`) are skipped by
-  `config.Load`; of those only `controller.triage`, `schedule` and `experiment` are checked by their
+  another reader owns (`controller`, `experiment`, `map`, `pins`, `schedule`, `vuln_scan`) are skipped by
+  `config.Load`; of those only `controller.triage`, `schedule`, `experiment` and `map` are checked by their
   own strict reader, so `controller` (the rest), `pins` and `vuln_scan` are not strictly checked yet
   (known follow-up). The free-form tables (`components`, the option tables) are not checked.
   `config.RemovedKeys` lists the keys that left the schema, with the first release that no longer

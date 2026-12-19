@@ -85,6 +85,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`
   (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md).
+  `internal/cli/map.go` adds `map check` (catalog and views against the code, exit 1 on a problem,
+  2 for `COULD NOT CHECK`) and `map generate` (adds missing items and derived fields, never a
+  human's text); the work is in `internal/maps` ([meta.md](meta.md)).
   `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
   the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
   `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for
