@@ -234,6 +234,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
   and with `--json` print the document of `/api/runs` and `/api/cleanup`,
   `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint`.
+  A leftover that has to stay carries a `recovery` next to its reason (`git -C <path> merge --abort` for
+  an unfinished merge); `lighthouse cleanup` prints it after `; recover: `,
+  `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
 
 ## Where to start reading
 
