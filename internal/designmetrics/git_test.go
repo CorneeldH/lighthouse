@@ -48,6 +48,25 @@ func TestResolveTreeFreshUsesOrigin(t *testing.T) {
 	}
 }
 
+func TestResolveTreeIgnoresLocalBranchNamedOrigin(t *testing.T) {
+	rig := designmetricstest.NewRig(t)
+	rig.Commit(day, msgOne, map[string]string{fileA: "a"})
+	g := NewGit(workplace.ExecRunner(), rig.Dir)
+	if _, err := g.Do(context.Background(), "branch", "origin/main"); err != nil {
+		t.Fatal(err)
+	}
+	rig.CommitOnOrigin(day.Add(time.Hour), msgTwo, map[string]string{fileB: "b"})
+
+	tree, err := ResolveTree(context.Background(), g, mainBranch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originSHA := sha(t, NewGit(workplace.ExecRunner(), rig.Origin), mainBranch)
+	if tree.SHA != originSHA {
+		t.Fatalf("tree = %+v, want the remote ref at %s, not the local branch origin/main", tree, originSHA)
+	}
+}
+
 func TestResolveTreeBrokenOriginIsStale(t *testing.T) {
 	rig := designmetricstest.NewRig(t)
 	rig.Commit(day, msgOne, map[string]string{fileA: "a"})

@@ -62,7 +62,8 @@ func ResolveTree(ctx context.Context, g Git, branch string) (Tree, error) {
 	ref := "origin/" + branch
 	// The explicit refspec updates origin/<branch> whatever remote.origin.fetch says.
 	_, fetchErr := g.Do(ctx, "fetch", "--quiet", "origin", "+refs/heads/"+branch+":refs/remotes/"+ref)
-	out, err := g.Do(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	// The full ref name: a local branch named origin/<branch> must never shadow the remote ref.
+	out, err := g.Do(ctx, "rev-parse", "--verify", "--quiet", "refs/remotes/"+ref+"^{commit}")
 	if err != nil {
 		return Tree{}, fmt.Errorf("no ref %s: %w", ref, err)
 	}
