@@ -201,6 +201,7 @@ func TestRecordScoreRejects(t *testing.T) {
 		{"label on numeric", with(periodScore("test.range", "x", 1), func(s *ScoreRecord) { s.Value, s.Label = nil, "low" }), "label"},
 		{"value and label", with(cat("low"), func(s *ScoreRecord) { s.Value = f64(1) }), "both set"},
 		{"categorical without label or value", cat(""), "label"},
+		{"numeric without value", with(periodScore("test.range", "x", 1), func(s *ScoreRecord) { s.Value = nil }), "value missing"},
 		{"value NaN", periodScore("test.range", "x", math.NaN()), "value"},
 		{"value +Inf", periodScore("test.int", "x", math.Inf(1)), "value"},
 		{"subject kind not allowed", periodScore("test.cli", "x", 1), "subject"},
