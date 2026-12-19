@@ -3,6 +3,7 @@ package reflect
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -381,9 +382,57 @@ func TestStageCarriesTheLiveIssuesAndTheCitedFindings(t *testing.T) {
 	if got.LastClosedIssue == nil || got.LastClosedIssue.Number != closedNr {
 		t.Errorf("last_closed_issue = %+v, want #%d", got.LastClosedIssue, closedNr)
 	}
-	if len(got.Findings) == 0 || got.Findings[0].ID != "rr:old" {
-		t.Errorf("findings = %+v, want rr:old first", got.Findings)
-	}
+	wantOnlyFirstOutside(t, got.Findings, "rr:old")
 	c.write(doc("", ticked))
 	c.passes()
+}
+
+// wantOnlyFirstOutside asserts that fs starts with id, marked outside the window and not new, and
+// that no other finding carries that mark.
+func wantOnlyFirstOutside(t *testing.T, fs []Finding, id string) {
+	t.Helper()
+	if len(fs) == 0 || fs[0].ID != id || !fs[0].OutsideWindow || fs[0].New {
+		t.Fatalf("findings = %+v, want %s first, marked outside the window and not new", fs, id)
+	}
+	for _, f := range fs[1:] {
+		if f.OutsideWindow {
+			t.Errorf("finding %s is marked outside the window, want only %s", f.ID, id)
+		}
+	}
+}
+
+func TestStageBoundsTheFindingsByTheRecordedUntil(t *testing.T) {
+	// Fails if Stage reads findings past the until the gate recorded (one indexed between Gate and
+	// Stage would reach the corpus as new, and Check would fail the run that cites it), or ends the
+	// corpus window at Now instead of that until.
+	r := newRig(t)
+	j := bind(t, three)
+	for i := range 3 {
+		r.session(fmt.Sprintf("s%d", i), 1, "p")
+	}
+	env := r.env()
+	v, err := j.Gate(context.Background(), env)
+	if err != nil || v.Skip != "" {
+		t.Fatalf("Gate = %+v, %v", v, err)
+	}
+	v.Window.Until = "2026-11-10T00:00:00Z"
+	c := &checkRig{rig: r, trajOf: map[string]int64{}}
+	c.finding("rr:in", "o/r#1", "2026-11-09T10:00:00Z")
+	c.finding("rr:late", "o/r#2", "2026-11-12T10:00:00Z")
+	env.Dir = filepath.Join(r.root, "work")
+	gitIn(t, r.repo, "worktree", "add", "-q", "-b", e2eBranch, env.Dir, "origin/main")
+	if err := j.Stage(context.Background(), env, v); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(env.Dir, filepath.FromSlash(corpusRel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got corpusFile
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("corpus: %v\n%s", err, b)
+	}
+	if len(got.Findings) != 1 || got.Findings[0].ID != "rr:in" || got.Window["to"] != "2026-11-10" {
+		t.Errorf("findings = %+v, window = %v; want only rr:in and the window ending on 2026-11-10", got.Findings, got.Window)
+	}
 }

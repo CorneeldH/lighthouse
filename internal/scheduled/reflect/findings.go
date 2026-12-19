@@ -14,7 +14,9 @@ import (
 )
 
 // Finding is one review finding as the corpus shows it to the skill. ID is findings.source_id and
-// Trajectory is repo#issue; New marks a finding recorded since the last round.
+// Trajectory is repo#issue; New marks a finding recorded since the last round. OutsideWindow marks
+// a finding the open issue cites that was recorded outside the window: it may carry an existing
+// lesson, never back a new one (Check holds a new lesson to the window).
 type Finding struct {
 	ID             string `json:"id"`
 	Trajectory     string `json:"trajectory"`
@@ -24,7 +26,12 @@ type Finding struct {
 	Decision       string `json:"decision"`
 	Text           string `json:"text"`
 	New            bool   `json:"new"`
+	OutsideWindow  bool   `json:"outside_window,omitempty"`
 }
+
+// findingWindow is the window of the round as the corpus reads it: findings recorded from
+// lookback through until, those since newSince new.
+type findingWindow struct{ lookback, newSince, until time.Time }
 
 const componentPR = "pr_review"
 
@@ -32,13 +39,14 @@ const componentPR = "pr_review"
 // (findingID in internal/review/record.go).
 var roundKey = regexp.MustCompile(`^r(\d+)-f(\d+)$`)
 
-// loadFindings reads the pr_review, plan_review and spec_review findings of repo recorded since
-// lookback, plus those whose id is in extra whatever their age. A finding whose text cannot be
+// loadFindings reads the pr_review, plan_review and spec_review findings of repo recorded inside w
+// (lookback through until), plus those whose id is in extra whatever their age; an extra one
+// outside w is marked OutsideWindow. A finding whose text cannot be
 // read from its record file is counted in skipped, never an error. The result is ordered extra ids
 // first, then new findings, then older ones, each group newest first, so fillBudget only has to
 // cut at the end. Text is cut to maxChars runes.
-func loadFindings(ctx context.Context, db *sql.DB, repo string, lookback, newSince time.Time, extra []string, maxChars int) (fs []Finding, skipped int, err error) {
-	rows, err := queryFindings(ctx, db, repo, lookback, extra)
+func loadFindings(ctx context.Context, db *sql.DB, repo string, w findingWindow, extra []string, maxChars int) (fs []Finding, skipped int, err error) {
+	rows, err := queryFindings(ctx, db, repo, w, extra)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -46,6 +54,7 @@ func loadFindings(ctx context.Context, db *sql.DB, repo string, lookback, newSin
 	for _, id := range extra {
 		extraSet[id] = true
 	}
+	from, until, newSince := rfc3339(w.lookback), rfc3339(w.until), rfc3339(w.newSince)
 	rd := &recordReader{cache: map[string]recordDoc{}}
 	var groups [3][]Finding
 	for _, r := range rows {
@@ -55,7 +64,8 @@ func loadFindings(ctx context.Context, db *sql.DB, repo string, lookback, newSin
 			continue
 		}
 		r.Text = text
-		r.New = r.recorded >= newSince.UTC().Format(time.RFC3339)
+		r.OutsideWindow = r.recorded < from || r.recorded > until
+		r.New = !r.OutsideWindow && r.recorded >= newSince
 		g := 2
 		switch {
 		case extraSet[r.ID]:
@@ -76,14 +86,17 @@ type findingRow struct {
 	key, recordPath, recorded string
 }
 
-func queryFindings(ctx context.Context, db *sql.DB, repo string, lookback time.Time, extra []string) ([]findingRow, error) {
+// rfc3339 is t as findings.recorded_at stores it, so a string comparison orders it.
+func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func queryFindings(ctx context.Context, db *sql.DB, repo string, w findingWindow, extra []string) ([]findingRow, error) {
 	q := `SELECT f.source_id, t.repo, t.issue, f.component, COALESCE(f.reviewer_source, ''), f.severity,
 		COALESCE(f.decision, ''), f.finding_key, f.record_path, f.recorded_at
 		FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
 		WHERE t.repo = ? AND f.component IN ('pr_review', 'plan_review', 'spec_review')
-		AND (f.recorded_at >= ?` + strings.Repeat(" OR f.source_id = ?", len(extra)) + `)
+		AND ((f.recorded_at >= ? AND f.recorded_at <= ?)` + strings.Repeat(" OR f.source_id = ?", len(extra)) + `)
 		ORDER BY f.recorded_at DESC, f.id DESC`
-	args := []any{repo, lookback.UTC().Format(time.RFC3339)}
+	args := []any{repo, rfc3339(w.lookback), rfc3339(w.until)}
 	for _, id := range extra {
 		args = append(args, id)
 	}

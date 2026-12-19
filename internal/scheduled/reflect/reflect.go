@@ -181,11 +181,11 @@ func (j *Job) Stage(ctx context.Context, env scheduled.Env, v scheduled.Verdict)
 	if !j.bound {
 		return errUnbound
 	}
-	newFrom, lookbackFrom, err := j.windowOf(ctx, env, v)
+	w, err := j.windowOf(ctx, env, v)
 	if err != nil {
 		return err
 	}
-	files, err := j.recent(env, newFrom)
+	files, err := j.recent(env, w.newSince)
 	if err != nil {
 		return err
 	}
@@ -214,7 +214,7 @@ func (j *Job) Stage(ctx context.Context, env scheduled.Env, v scheduled.Verdict)
 			return err
 		}
 	}
-	in, err := j.findingsInput(ctx, env, newFrom, lookbackFrom)
+	in, err := j.findingsInput(ctx, env, w)
 	if err != nil {
 		return err
 	}
@@ -226,17 +226,17 @@ func (j *Job) Stage(ctx context.Context, env scheduled.Env, v scheduled.Verdict)
 	return safefs.WriteFresh(filepath.Join(env.Dir, filepath.FromSlash(corpusRel)), corpusRel, corpus)
 }
 
-// findingsInput reads the live reflect issues and the review findings since lookbackFrom into the
-// corpus input, cut to max_findings_bytes; those since newFrom are new, and those the lessons of
-// the open issue cite come first, whatever their age. Without a database (env.DB nil) the corpus
-// has no findings.
-func (j *Job) findingsInput(ctx context.Context, env scheduled.Env, newFrom, lookbackFrom time.Time) (corpusInput, error) {
-	in := corpusInput{MinTrajectories: j.cfg.minTrajectories, From: lookbackFrom, To: env.Now}
+// findingsInput reads the live reflect issues and the review findings of window w into the corpus
+// input, cut to max_findings_bytes; those since w.newSince are new, and those the lessons of the
+// open issue cite come first, whatever their age. Without a database (env.DB nil) the corpus has
+// no findings.
+func (j *Job) findingsInput(ctx context.Context, env scheduled.Env, w findingWindow) (corpusInput, error) {
+	in := corpusInput{MinTrajectories: j.cfg.minTrajectories, From: w.lookback, To: w.until}
 	extra, err := in.withIssues(ctx, env)
 	if err != nil || env.DB == nil {
 		return in, err
 	}
-	fs, skipped, err := loadFindings(ctx, env.DB, env.Repo.Slug, lookbackFrom, newFrom, extra, j.cfg.maxFindingChars)
+	fs, skipped, err := loadFindings(ctx, env.DB, env.Repo.Slug, w, extra, j.cfg.maxFindingChars)
 	if err != nil {
 		return in, err
 	}
@@ -280,6 +280,9 @@ func citedIDs(env scheduled.Env, body string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The errors are ignored on purpose: parseBody never stops on one, so a body that is not a
+	// clean result file still yields the lessons it could read, and their ids are all the corpus
+	// needs. Judging the result is Check's job, not Stage's.
 	res, _ := parseBody(body, lb)
 	var ids []string
 	for _, l := range res.Lessons {

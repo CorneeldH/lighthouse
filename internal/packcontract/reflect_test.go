@@ -15,10 +15,10 @@ const (
 	gsdMapperFile = "core/agents/gsd-codebase-mapper.md"
 )
 
-// Classification: fails when the reflect skill stops naming the two arguments, one of the heading
-// keys the parser reads, a destination or audience value the parser accepts, the checkbox, the
-// issue line or the again phrase, the destination ladder, or the place rules for an area doc and
-// an installed pack file.
+// Classification: fails when the reflect skill stops naming the two arguments, the window mark a
+// new lesson must not cite, one of the heading keys the parser reads, a destination or audience
+// value the parser accepts, the checkbox, the issue line or the again phrase, the destination
+// ladder, or the place rules for an area doc and an installed pack file.
 func TestReflectSkillContract(t *testing.T) {
 	for variant, body := range variants(t, reflectSkill) {
 		t.Run(variant, func(t *testing.T) {
@@ -26,7 +26,7 @@ func TestReflectSkillContract(t *testing.T) {
 				"upstream: https://github.com/BayramAnnakov/claude-reflect (MIT, © Bayram Annakov)",
 				`upstream-commit: "69056446e7d4fc877078cb2eb2dbac2d5e1c8845"`, "upstream-path: commands/reflect-skills.md")
 			f := flat(body)
-			wantAll(t, f, "`--corpus", "`--out", "reflect-result.md", "min_trajectories", "`new: true`",
+			wantAll(t, f, "`--corpus", "`--out", "reflect-result.md", "min_trajectories", "`new: true`", "`outside_window: true`",
 				"`heading:reflect_candidates`", "`heading:reflect_lessons`", "`heading:reflect_destination`",
 				"`heading:reflect_for`", "`heading:reflect_place`", "`heading:reflect_findings`",
 				"`heading:reflect_proposal`", "`heading:reflect_again_because`",

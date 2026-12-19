@@ -74,7 +74,9 @@ These are not negotiable.
   the id a lesson names, `trajectory` is the issue the finding belongs to, `component` is
   `plan_review`, `spec_review` or `pr_review`, `decision` is `adopted`, `rejected` or
   `left_open`, `text` is the problem as the reviewer wrote it (cut short), and `new` is `true`
-  for a finding since the last round.
+  for a finding since the last round. `outside_window: true` marks a finding a lesson of
+  `open_issue` cites that was recorded outside `window`; the key is absent on every other
+  finding.
 - `findings_dropped` counts the findings that did not fit the budget, `findings_skipped` the
   records that could not be read. Name both counts in a plain line of the result when they are
   not zero; draw no conclusion from what is absent.
@@ -83,7 +85,7 @@ These are not negotiable.
   and `body`, the live text with every `###` block, its key, its tick (`- [x] Afgewezen`) and
   its `→ #<nr>` line; either is `null` when there is none. Read the keys and the ticks of step 5
   from these bodies. The findings the lessons of `open_issue` cite are in `findings` first,
-  whatever their age.
+  whatever their age; those outside `window` carry `outside_window: true`.
 
 An empty or unreadable corpus still gets a full result: both sections, each with one line that
 says nothing was read. Invent no pattern and no lesson.
@@ -145,7 +147,9 @@ lesson; a lesson that needs two is two lessons.
 A lesson whose key is not in the open reflect issue is **new**. The job holds every new lesson to
 the database and fails the whole run on one that breaks a rule:
 
-- every id it names is the `id` of a finding in `findings` (copy it, never compose one);
+- every id it names is the `id` of a finding in `findings` (copy it, never compose one) that has
+  no `outside_window: true`: only a finding recorded inside `window` counts for a new lesson. A
+  cited finding from outside it only carries an existing lesson of the open issue (step 5);
 - its ids come from at least `min_trajectories` different `trajectory` values;
 - at least one of its ids has `new: true`.
 

@@ -997,13 +997,15 @@ job leest `lighthouse.db` alleen.
   het de vloer. Is er nog geen reflect-issue en geen `done`-run, dan telt de datum van het jongste
   `docs/developer/reflect/<datum>-skill-kandidaten.md` op `origin/<standaardbranch>` eenmalig als
   einde van de vorige ronde, zodat een repo van vóór #723 geen gat en geen dubbele ronde krijgt.
-- *Terugblik* loopt vanaf `window_max_days` dagen terug. De bevindingen in het corpus beslaan de hele
-  terugblik, gemarkeerd met `new`; zo bereikt een herhaling die over twee rondes verspreid ligt toch
+- *Terugblik* loopt vanaf `window_max_days` dagen terug tot `until`. De bevindingen in het corpus
+  beslaan de hele terugblik, gemarkeerd met `new`; zo bereikt een herhaling die over twee rondes verspreid ligt toch
   `min_trajectories`.
 
 De poort legt beide begins en `until` (nu) vast in het verdict van de run-rij. `Stage` en `Check`
 lezen het venster daar, nooit opnieuw berekend: een latere klok zou het venster onder de gekozen
-bevindingen verschuiven.
+bevindingen verschuiven. `Stage` leest dus geen bevinding die na `until` is vastgelegd: een
+bevinding die tussen poort en `Stage` geïndexeerd wordt, zou anders als nieuw in het corpus staan,
+terwijl `Check` haar afwijst.
 
 **De poort.** Eerst controleert de poort dat de skill van `command` op `origin/<standaardbranch>`
 staat (`.claude/skills/<naam>/SKILL.md`). Zo niet, dan is het een fout, geen skip:
@@ -1026,13 +1028,15 @@ Anders `skip`, met beide tellingen in de regel
   niet gebruikt, gaat naar de andere.
 - `findings`: per bevinding `id` (`findings.source_id`), `trajectory` (`<repo>#<issue>`),
   `component`, `reviewer_source`, `severity`, `decision`, `text` (het probleem uit het record, op
-  `max_finding_chars` tekens afgekapt) en `new` (vastgelegd sinds het begin van *nieuw*). De tekst
+  `max_finding_chars` tekens afgekapt), `new` (vastgelegd sinds het begin van *nieuw*) en, alleen
+  bij een bevinding die een les van het open reflect-issue noemt en die buiten het venster valt,
+  `outside_window: true`: die draagt een bestaande les, nooit een nieuwe. De tekst
   komt uit de records zelf, via `record_path`: bij plan en spec uit `round-<n>.json` van die poging,
   bij roborev uit `record.json`. Een bevinding waarvan het record niet te lezen is, telt in
   `findings_skipped`, nooit als fout. De vulvolgorde tot `max_findings_bytes` op is: de bevindingen
   die de lessen van het open reflect-issue noemen (ook van buiten de terugblik), dan de nieuwe, dan
   de oudere, binnen elke groep de jongste eerst. `findings_dropped` telt wat buiten het budget viel.
-- `min_trajectories`, `window` (`from`: begin van de terugblik, `to`: nu).
+- `min_trajectories`, `window` (`from`: begin van de terugblik, `to`: `until` van het venster).
 - `open_issue` en `last_closed_issue`: het oudste open en het laatst gesloten reflect-issue als
   `{"number": <nr>, "body": "<markdown>"}`, de body opnieuw gelezen en met de vinkjes en de
   `→ #<nr>`-regels; `null` als er geen is. De bodies worden nooit afgekapt; hun bytes gaan van het

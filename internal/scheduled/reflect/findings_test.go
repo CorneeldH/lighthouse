@@ -119,7 +119,7 @@ func planRecord(t *testing.T, problems ...string) string {
 
 func load(t *testing.T, db *sql.DB, repo string, extra []string, maxChars int) ([]Finding, int) {
 	t.Helper()
-	fs, skipped, err := loadFindings(context.Background(), db, repo, lookT, newSinT, extra, maxChars)
+	fs, skipped, err := loadFindings(context.Background(), db, repo, findingWindow{lookback: lookT, newSince: newSinT, until: nowT}, extra, maxChars)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,6 +212,33 @@ func TestLoadFindingsOrderExtraNewOld(t *testing.T) {
 	}
 	if want := []string{"ext", "new1", "old2", "old1"}; !slices.Equal(ids, want) {
 		t.Errorf("order = %v, want %v: extra ids, new, older newest first", ids, want)
+	}
+}
+
+func TestLoadFindingsBoundedByUntil(t *testing.T) {
+	// Fails if a finding recorded after until reaches the corpus, or a cited one outside the
+	// window is not marked so (or counts as new).
+	db := findingsDB(t)
+	tr := trajectory(t, db, repoA, 7)
+	p := roborevRecord(t, "x")
+	late := "2026-12-20T10:00:00Z"
+	for _, id := range []string{"late", "late-cited"} {
+		insertFinding(t, db, fRow{id: id, comp: compPR, key: "f1", recorded: late, path: p, traj: tr})
+	}
+	insertFinding(t, db, fRow{id: "in", comp: compPR, key: "f1", recorded: tRecent, path: p, traj: tr})
+	fs, _ := load(t, db, repoA, []string{"late-cited"}, 100)
+	got := map[string]Finding{}
+	for _, f := range fs {
+		got[f.ID] = f
+	}
+	if _, ok := got["late"]; ok || len(got) != 2 {
+		t.Fatalf("findings = %+v, want in and late-cited only: late is after until", fs)
+	}
+	if c := got["late-cited"]; !c.OutsideWindow || c.New {
+		t.Errorf("late-cited = %+v, want outside_window and not new", c)
+	}
+	if in := got["in"]; in.OutsideWindow || !in.New {
+		t.Errorf("in = %+v, want inside the window and new", in)
 	}
 }
 

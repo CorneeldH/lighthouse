@@ -131,15 +131,19 @@ func legacyDocDate(ctx context.Context, env scheduled.Env) (time.Time, error) {
 	return last, nil
 }
 
-// windowOf is the window of the round: the one the gate recorded in v, else computed anew.
-func (j *Job) windowOf(ctx context.Context, env scheduled.Env, v scheduled.Verdict) (newFrom, lookbackFrom time.Time, err error) {
+// windowOf is the window of the round: the one the gate recorded in v, else computed anew with
+// env.Now as its end. Stage reads findings up to the recorded until, the bound Check holds a new
+// lesson to, so a finding indexed between Gate and Stage never reaches the corpus.
+func (j *Job) windowOf(ctx context.Context, env scheduled.Env, v scheduled.Verdict) (findingWindow, error) {
 	if w := v.Window; w != nil {
 		n, errN := time.Parse(time.RFC3339, w.NewFrom)
 		l, errL := time.Parse(time.RFC3339, w.LookbackFrom)
-		if err := errors.Join(errN, errL); err != nil {
-			return time.Time{}, time.Time{}, fmt.Errorf("%s: window of the verdict: %w", Name, err)
+		u, errU := time.Parse(time.RFC3339, w.Until)
+		if err := errors.Join(errN, errL, errU); err != nil {
+			return findingWindow{}, fmt.Errorf("%s: window of the verdict: %w", Name, err)
 		}
-		return n, l, nil
+		return findingWindow{lookback: l, newSince: n, until: u}, nil
 	}
-	return j.windows(ctx, env)
+	n, l, err := j.windows(ctx, env)
+	return findingWindow{lookback: l, newSince: n, until: env.Now}, err
 }
