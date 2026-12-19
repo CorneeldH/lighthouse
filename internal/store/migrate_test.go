@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 27 {
-		t.Errorf("user_version = %d, want 27", v2)
+	if v2 != 28 {
+		t.Errorf("user_version = %d, want 28", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1564,8 +1564,8 @@ func TestFindingsReviewerSourceAcceptsRoborev(t *testing.T) {
 	}
 }
 
-// migrationsBefore27 is the embedded migration set up to and including 0026.
-func migrationsBefore27(t *testing.T) fstest.MapFS {
+// migrationsBefore28 is the embedded migration set up to and including 0027.
+func migrationsBefore28(t *testing.T) fstest.MapFS {
 	t.Helper()
 	entries, err := fs.ReadDir(migrationFS, ".")
 	if err != nil {
@@ -1573,7 +1573,7 @@ func migrationsBefore27(t *testing.T) fstest.MapFS {
 	}
 	old := fstest.MapFS{}
 	for _, e := range entries {
-		if e.Name() >= "0027" {
+		if e.Name() >= "0028" {
 			continue
 		}
 		b, err := fs.ReadFile(migrationFS, e.Name())
@@ -1648,14 +1648,14 @@ func assertFindingsIndexAndFK(t *testing.T, db *sql.DB) {
 	}
 }
 
-// Rows written before 0027 survive the rebuild of findings unchanged, with the index kept.
+// Rows written before 0028 survive the rebuild of findings unchanged, with the index kept.
 func TestRebuildFindingsKeepsRows(t *testing.T) {
 	db := bareDB(t)
 	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(context.Background(), db, migrationsBefore27(t)); err != nil {
-		t.Fatalf("migrate to 0026: %v", err)
+	if err := migrate(context.Background(), db, migrationsBefore28(t)); err != nil {
+		t.Fatalf("migrate to 0027: %v", err)
 	}
 	seedFindings(t, db)
 	want := dumpFindings(t, db)
@@ -1666,7 +1666,7 @@ func TestRebuildFindingsKeepsRows(t *testing.T) {
 		t.Fatalf("migrate to latest: %v", err)
 	}
 	if got := dumpFindings(t, db); !reflect.DeepEqual(got, want) {
-		t.Errorf("findings after 0027 =\n%q\nwant\n%q", got, want)
+		t.Errorf("findings after 0028 =\n%q\nwant\n%q", got, want)
 	}
 	assertFindingsIndexAndFK(t, db)
 }
