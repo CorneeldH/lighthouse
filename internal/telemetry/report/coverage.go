@@ -141,14 +141,16 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 
 	ledger := q.count(`SELECT count(*) FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
 		WHERE f.component = 'task_review' AND (? = '' OR t.repo = ?)`, repo, repo)
+	prReview := q.count(`SELECT count(*) FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
+		WHERE f.component = 'pr_review' AND (? = '' OR t.repo = ?)`, repo, repo)
 	if q.err != nil {
 		return CoverageReport{}, q.err
 	}
+	add("pr_review", "pr_review: roborev findings indexed", prReview)
 	unmeasured := []CoverageLine{
 		{Key: "task_review", Reason: "task_review: " + ReasonTaskReview,
 			Note: fmt.Sprintf("%s; %d indexed ledger findings", NoteNotMeasured, ledger)},
 		{Key: "final_review", Reason: "final_review: " + ReasonNoSource, Note: NoteNotMeasured},
-		{Key: "pr_review", Reason: "pr_review: " + ReasonNoSource, Note: NoteNotMeasured},
 		{Key: "test_gate", Reason: "test_gate: " + ReasonNoSource, Note: NoteNotMeasured},
 		{Key: "review_costs", Reason: "review costs: not recorded", Note: NoteNotMeasured},
 		{Key: "harness_codex", Reason: "Codex: no source", Note: NoteUntilExplore},

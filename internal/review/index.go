@@ -52,7 +52,7 @@ type IndexResult struct {
 // stored reason, so the write route costs no git calls for old records.
 type IndexOptions struct{ WriteRoute bool }
 
-// IndexRecords walks <dataRoot>/{plan,spec}-review/<chain>/ and indexes the
+// IndexRecords walks <dataRoot>/{plan,spec,roborev}-review/<chain>/ and indexes the
 // findings of the newest attempt of each chain. An attempt that is only
 // staged (no record.json) counts as not succeeded: the findings of older
 // attempts of that chain are removed and none are added. A record without trajectory is
@@ -77,7 +77,7 @@ func IndexRecords(ctx context.Context, db *sql.DB, dataRoot string, _ func() tim
 			}
 		}
 	}
-	return res, nil
+	return res, indexRoborev(ctx, db, dataRoot, &res)
 }
 
 // newestAttempt returns the greatest attempt name in chainDir and whether it
@@ -521,4 +521,121 @@ func fillPlan(ctx context.Context, tx *telemetry.Tx, d Derivation, recordDir, fi
 	}
 	n := telemetry.CountPlanTasks(text)
 	return tx.SetPlan(ctx, d.Trajectory.Repo, d.Trajectory.Issue, &n, plan)
+}
+
+// roborevKind is the record kind (directory prefix) of a roborev review record.
+const roborevKind = "roborev"
+
+// roborevDoc is what the indexer reads from the record.json of a roborev review. Its chain_key is
+// an object, unlike the string of a plan or spec record, so it has its own shape.
+type roborevDoc struct {
+	SchemaVersion int         `json:"schema_version"`
+	Trajectory    *Trajectory `json:"trajectory"`
+	WrittenAt     string      `json:"written_at"`
+	Findings      []struct {
+		ID       string `json:"finding_id"`
+		Severity string `json:"severity"`
+		Decision string `json:"decision"`
+	} `json:"findings"`
+}
+
+// indexRoborev walks <dataRoot>/roborev-review/<chain>/. Same as for plan and spec, the newest
+// attempt of a chain counts, and a chain that is only staged loses its findings.
+func indexRoborev(ctx context.Context, db *sql.DB, dataRoot string, res *IndexResult) error {
+	dir := filepath.Join(dataRoot, roborevKind+"-review")
+	chains, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		res.Skipped = append(res.Skipped, Skip{Path: dir, Reason: "unreadable directory: " + err.Error()})
+		return nil
+	}
+	for _, c := range chains {
+		if !c.IsDir() {
+			continue
+		}
+		if err := indexRoborevChain(ctx, db, filepath.Join(dir, c.Name()), roborevKind+"/"+c.Name()+"/", res); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// indexRoborevChain indexes the findings of the newest attempt of one roborev chain. A roborev
+// record writes no review_runs row and needs no derivation: it carries its trajectory itself,
+// and without one it is skipped with a reason.
+func indexRoborevChain(ctx context.Context, db *sql.DB, chainDir, chainPrefix string, res *IndexResult) error {
+	recordPath, keep, data, ok := chainRecord(chainDir, chainPrefix, res)
+	if !ok {
+		return nil
+	}
+	if keep == "" {
+		return deleteChain(ctx, db, chainPrefix, "", res)
+	}
+	var doc roborevDoc
+	at, reason := time.Time{}, ""
+	if err := json.Unmarshal(data, &doc); err != nil {
+		reason = "unreadable record: " + err.Error()
+	} else if at, err = time.Parse(time.RFC3339, doc.WrittenAt); err != nil {
+		reason = "bad written_at: " + err.Error()
+	} else if doc.Trajectory == nil || doc.Trajectory.Repo == "" || doc.Trajectory.Issue < 1 {
+		reason = fmt.Sprintf("no trajectory in the record (schema %d)", doc.SchemaVersion)
+	}
+	if reason != "" {
+		res.Skipped = append(res.Skipped, Skip{Path: recordPath, Reason: reason})
+		return deleteChain(ctx, db, chainPrefix, keep, res)
+	}
+	sum := Sum(data)
+	tid, _, err := telemetry.FindTrajectoryID(ctx, db, doc.Trajectory.Repo, doc.Trajectory.Issue)
+	if err != nil {
+		return err
+	}
+	type pending struct {
+		sourceID, id, severity, decision string
+		found                            bool
+	}
+	var todo []pending
+	for _, f := range doc.Findings {
+		sourceID := keep + f.ID
+		old, found, err := telemetry.FindingLink(ctx, db, IndexSource, sourceID)
+		if err != nil {
+			return err
+		}
+		if found && old.Sum == sum && tid != 0 && old.TrajectoryID == tid && old.LinkedBy == "record" {
+			res.Unchanged++
+			continue
+		}
+		todo = append(todo, pending{sourceID, f.ID, f.Severity, f.Decision, found})
+	}
+	var removed int64
+	err = telemetry.InTransaction(ctx, db, func(tx *telemetry.Tx) error {
+		var err error
+		if removed, _, err = tx.DeleteChain(ctx, IndexSource, chainPrefix, keep); err != nil {
+			return err
+		}
+		for _, f := range todo {
+			if _, _, err := tx.RecordFinding(ctx, telemetry.FindingRecord{
+				Origin: telemetry.Origin{Source: IndexSource, SourceID: f.sourceID, RecordedAt: at},
+				Repo:   doc.Trajectory.Repo, Issue: doc.Trajectory.Issue,
+				Component: "pr_review", FindingKey: f.id, Severity: f.severity, Decision: f.decision,
+				RecordPath: recordPath, RecordSum: sum, ReviewerSource: "roborev", LinkedBy: "record",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	res.Removed += int(removed)
+	for _, f := range todo {
+		if f.found {
+			res.Updated++
+		} else {
+			res.New++
+		}
+	}
+	return nil
 }

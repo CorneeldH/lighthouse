@@ -1277,3 +1277,110 @@ func TestPlanFileReadsRecordCopy(t *testing.T) {
 		t.Errorf("plan = %v %q, want 3 docs/plan.md", tasks, path.String)
 	}
 }
+
+// roborevRec is a roborev review record as WriteReviewRecord writes it.
+func roborevRec(issue int, findings ...[2]string) map[string]any {
+	fs := []any{}
+	for _, f := range findings {
+		fs = append(fs, map[string]any{
+			"finding_id": f[0], "path": "a.go", "line": 3, "severity": "high",
+			"decision": f[1], "problem": "something",
+		})
+	}
+	return map[string]any{
+		"schema_version": 1,
+		"chain_key":      map[string]any{"repo": "CorneeldH/lighthouse", "branch": "issue-1-x", "sha": "abc"},
+		"reviewed_sha":   "abc",
+		"trajectory":     map[string]any{"repo": "CorneeldH/lighthouse", "issue": issue},
+		"findings":       fs, "written_at": "2026-11-20T10:00:00Z",
+	}
+}
+
+func TestIndexRoborevRecord(t *testing.T) {
+	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
+	path := writeChain(t, root, "roborev", "o-r--issue-1--abc", "20261120T100000Z-1", roborevRec(723,
+		[2]string{"f1", "adopted"}, [2]string{"f2", "rejected"}, [2]string{"f3", "left_open"}))
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
+	if err != nil || res.New != 3 || len(res.Skipped) != 0 {
+		t.Fatalf("result = %+v, %v; want New 3", res, err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
+		WHERE t.repo = 'CorneeldH/lighthouse' AND t.issue = 723 AND f.component = 'pr_review'
+		AND f.reviewer_source = 'roborev' AND f.source = 'plan-review-record' AND f.record_path = ?
+		AND f.source_id = 'roborev/o-r--issue-1--abc/20261120T100000Z-1/' || f.finding_key
+		AND f.decision = CASE f.finding_key WHEN 'f1' THEN 'adopted' WHEN 'f2' THEN 'rejected' ELSE 'left_open' END`,
+		path).Scan(&n); err != nil || n != 3 {
+		t.Errorf("matching rows = %d (%v), want 3", n, err)
+	}
+	res, err = IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
+	if err != nil || res.Unchanged != 3 || res.New != 0 {
+		t.Errorf("second = %+v, %v; want Unchanged 3", res, err)
+	}
+}
+
+func TestIndexRoborevNoReviewRun(t *testing.T) {
+	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
+	writeChain(t, root, "roborev", "c1", "A1", roborevRec(723, [2]string{"f1", "adopted"}))
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := runRows(t, db, `1 = 1`); n != 0 {
+		t.Errorf("review_runs rows = %d, want 0", n)
+	}
+}
+
+func TestIndexRoborevOlderChainStays(t *testing.T) {
+	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
+	writeChain(t, root, "roborev", "o-r--b--sha1", "A1", roborevRec(723, [2]string{"f1", "adopted"}))
+	writeChain(t, root, "roborev", "o-r--b--sha2", "A1", roborevRec(723, [2]string{"f1", "rejected"}))
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := rows(t, db, `component = 'pr_review'`); n != 2 {
+		t.Errorf("rows = %d, want 2 (one per chain)", n)
+	}
+}
+
+func TestIndexRoborevBadRecordSkipped(t *testing.T) {
+	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
+	bad := writeChain(t, root, "roborev", "bad", "A1", roborevRec(723))
+	if err := os.WriteFile(bad, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeChain(t, root, "roborev", "good", "A1", roborevRec(723, [2]string{"f1", "adopted"}))
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].Path != bad || res.Skipped[0].Reason == "" || res.New != 1 {
+		t.Errorf("result = %+v; want the bad record skipped with a reason and the good one indexed", res)
+	}
+}
+
+func TestIndexRoborevWithoutTrajectorySkipped(t *testing.T) {
+	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
+	r := roborevRec(723, [2]string{"f1", "adopted"})
+	delete(r, "trajectory")
+	path := writeChain(t, root, "roborev", "c1", "A1", r)
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
+	if err != nil || len(res.Skipped) != 1 || res.Skipped[0].Path != path || res.New != 0 {
+		t.Errorf("result = %+v, %v; want a skip with a reason and no rows", res, err)
+	}
+}
+
+func TestIndexRoborevStagedOnly(t *testing.T) {
+	ctx, db, root := context.Background(), openIndexDB(t), t.TempDir()
+	writeChain(t, root, "roborev", "c1", "A1", roborevRec(723, [2]string{"f1", "adopted"}))
+	if _, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	writeChain(t, root, "roborev", "c1", "A2", nil) // only .A2.tmp
+	res, err := IndexRecords(ctx, db, root, fixedNow, nil, IndexOptions{})
+	if err != nil || res.Removed != 1 {
+		t.Fatalf("result = %+v, %v; want Removed 1", res, err)
+	}
+	if n := rows(t, db, `component = 'pr_review'`); n != 0 {
+		t.Errorf("rows = %d, want 0", n)
+	}
+}

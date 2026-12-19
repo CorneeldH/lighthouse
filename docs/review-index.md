@@ -106,6 +106,15 @@ verdubbeld).
 - **Nieuwste poging per keten.** Per keten telt de poging met de grootste naam. Heeft die alleen
   `attempt.json` (nog `.<attempt>.tmp/`, of een mislukte `write`), dan geldt de keten als niet
   geslaagd: de bevindingen van oudere pogingen verdwijnen en er komen er geen bij.
+- **Roborev-bevindingen.** Naast `plan-review` en `spec-review` loopt de index over
+  `<datamap>/roborev-review/<keten>/<poging>/record.json`, geschreven door `roborev record`. De
+  bevindingen komen in `findings` met `source = plan-review-record`,
+  `source_id = roborev/<keten>/<poging>/<finding_id>`, `component = pr_review`,
+  `reviewer_source = roborev` en `decision` rechtstreeks uit het record (`adopted`, `rejected`,
+  `left_open`). Het record draagt altijd zijn `trajectory`; zonder traject is het een
+  `skipped`-regel. Roborev schrijft geen `review_runs`-rij. Per keten telt de nieuwste poging; een
+  onleesbaar record is een `skipped`-regel met reden, en een keten met alleen een `.tmp`-poging
+  verliest de bevindingen van oudere pogingen.
 - **Besluit.** `accept`, `spec`, `minor_yes` worden `adopted`; `reject`, `minor_no` worden
   `rejected`; `accepted_open`, `defer` worden `left_open`; geen besluit (alleen `aborted`) blijft
   leeg.

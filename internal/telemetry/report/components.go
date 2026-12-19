@@ -162,10 +162,27 @@ func Components(d *Dataset, f Filter) ComponentsReport {
 			return t.Harness
 		}))
 	r.Blocks = append(r.Blocks, unmeasured("task_review", ReasonTaskReview))
-	for _, c := range []string{"final_review", "pr_review", "test_gate"} {
-		r.Blocks = append(r.Blocks, unmeasured(c, ReasonNoSource))
-	}
+	r.Blocks = append(r.Blocks, unmeasured("final_review", ReasonNoSource), prReviewBlock(in),
+		unmeasured("test_gate", ReasonNoSource))
 	return r
+}
+
+// prReviewBlock counts the findings of the roborev reviews and their decisions over the
+// trajectories that have any. It is no comparison: roborev writes no review_runs row, so no
+// cohort places a trajectory with or without it. One group, no label.
+func prReviewBlock(in []*Trajectory) Block {
+	b := Block{Name: "pr_review", Kind: KindValues, Groups: []Group{}}
+	var with []*Trajectory
+	for _, t := range in {
+		for _, f := range t.Findings {
+			if f.Component == "pr_review" {
+				with = append(with, t)
+				break
+			}
+		}
+	}
+	b.Groups = append(b.Groups, group("roborev", with, "pr_review"))
+	return b
 }
 
 func unmeasured(name, reason string) Block {
