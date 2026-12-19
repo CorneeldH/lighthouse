@@ -85,9 +85,10 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
   (restores a spec or plan work file from the chain on the issue, trusted authors only) and
   `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`, which prints
-  the areas a diff touches and exits 1 while one has no doc change. `handle-return <nr> [--note]`
-  (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the last `🤖 Teruggegeven`, for a
-  trusted token login only. `architecture` and `compare-reviewers` are `Hidden: true`.
+  the areas a diff touches and exits 1 while one has no doc change, and `architecture closes`
+  (factory.md). `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a
+  `🤖 Afgehandeld` under the last `🤖 Teruggegeven`, for a trusted token login only.
+  `architecture` and `compare-reviewers` are `Hidden: true`.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
   ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]` and `level`.

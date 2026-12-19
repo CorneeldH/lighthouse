@@ -25,6 +25,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `architecture` | yes | group | group | group | group |
 | `architecture affected` | no | → #988 | → #991 | yes | none |
 | `architecture check` | no | → #988 | → #991 | yes | none |
+| `architecture closes` | no | → #988 | → #991 | yes | payload |
 | `architecture generate` | no | it writes the generated blocks into the architecture docs; the files are the result | → #991 | yes | none |
 | `ask` | no | it posts one comment and prints its URL, or with --dry-run the question for a person to read | → #991 | → #992 | none |
 | `board-start` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -19,7 +20,7 @@ func newArchitectureCommand() *cobra.Command {
 		Short:  "Generate and check the architecture docs (lighthouse repo only)",
 		Hidden: true,
 	}
-	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand(), newArchitectureAffectedCommand())
+	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand(), newArchitectureAffectedCommand(), newArchitectureClosesCommand())
 	return cmd
 }
 
@@ -52,8 +53,10 @@ func newArchitectureGenerateCommand() *cobra.Command {
 		Use:         "generate",
 		Short:       "Write the generated blocks of the architecture docs",
 		Long: "Rewrites the block between the architecture markers of each doc under [paths] architecture\n" +
-			"and prints each changed path. Nothing outside the markers is touched.\n" +
-			"Exit: 0 done or off ([paths] architecture not set) | 2 COULD NOT CHECK (no repo root,\n" +
+			"and prints each changed path. Nothing outside the markers is touched. factory.md is written\n" +
+			"by hand: generate never creates it.\n" +
+			"Exit: 0 done or off ([paths] architecture not set) | 1 factory.md is missing (the other\n" +
+			"blocks are written) | 2 COULD NOT CHECK (no repo root,\n" +
 			"unparsable lighthouse.toml, go list or git ls-files failed, unparsable front matter).",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, cfg, done, err := architectureConfig(cmd, "generate")
@@ -61,16 +64,26 @@ func newArchitectureGenerateCommand() *cobra.Command {
 				return err
 			}
 			changed, gerr := architecture.Generate(root, cfg)
+			if errors.Is(gerr, architecture.ErrFactoryMissing) {
+				printLines(cmd.OutOrStdout(), changed)
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture generate: %s/factory.md is missing: write it by hand\n", cfg.Dir)
+				return &exitError{code: 1}
+			}
 			if gerr != nil {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture generate: COULD NOT CHECK — %v\n", gerr)
 				return &exitError{code: 2}
 			}
-			for _, p := range changed {
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), p)
-			}
+			printLines(cmd.OutOrStdout(), changed)
 			return nil
 		},
 	})
+}
+
+// printLines writes each line on its own line.
+func printLines(w io.Writer, lines []string) {
+	for _, l := range lines {
+		_, _ = fmt.Fprintln(w, l)
+	}
 }
 
 func newArchitectureCheckCommand() *cobra.Command {
@@ -99,6 +112,43 @@ func newArchitectureCheckCommand() *cobra.Command {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), n)
 			}
 			if len(res.Findings) > 0 {
+				return &exitError{code: 1}
+			}
+			return nil
+		},
+	})
+}
+
+func newArchitectureClosesCommand() *cobra.Command {
+	return scriptCommand(&cobra.Command{
+		Annotations: agentNotes(annStdin, "payload", annJSON, todoCheckJSON, annExample, todoExample),
+		Use:         "closes",
+		Short:       "Check that a PR body closes no issue that is still on the way in",
+		Long: "Reads the PR body from stdin. Prints one line per `<keyword> #N` that names the issue of an\n" +
+			"on_the_way line of factory.md, with what to do about it.\n" +
+			"Exit: 0 no hit or off ([paths] architecture not set) | 1 at least one hit | 2 COULD NOT CHECK\n" +
+			"(no repo root, unparsable lighthouse.toml or front matter, factory.md missing, stdin unreadable).",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, cfg, done, err := architectureConfig(cmd, "closes")
+			if done {
+				return err
+			}
+			body, rerr := io.ReadAll(cmd.InOrStdin())
+			if rerr != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture closes: COULD NOT CHECK — stdin: %v\n", rerr)
+				return &exitError{code: 2}
+			}
+			hits, cerr := architecture.ClosesOnTheWay(root, cfg, string(body))
+			if cerr != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture closes: COULD NOT CHECK — %v\n", cerr)
+				return &exitError{code: 2}
+			}
+			for _, h := range hits {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "#%d is still on the way in: remove the line for %s from %s/factory.md; "+
+					"or correct the body when it names the wrong issue; push a new commit with that change, because editing only the PR body does not clear this check on the tick\n",
+					h.Issue, h.Path, cfg.Dir)
+			}
+			if len(hits) > 0 {
 				return &exitError{code: 1}
 			}
 			return nil

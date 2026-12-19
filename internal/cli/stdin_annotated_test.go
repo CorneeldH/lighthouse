@@ -40,6 +40,7 @@ var stdinReaders = []stdinRow{
 	{Func: "cli/labels.go#confirmedPlan", Commands: []string{"labels migrate"}, Value: "prompt"},
 	{Func: "cli/init.go#newInitCommand", Commands: []string{"init"}, Value: "prompt"},
 	{Func: "cli/uninstall.go#newUninstallCommand", Commands: []string{"uninstall"}, Value: "prompt"},
+	{Func: "cli/architecture.go#newArchitectureClosesCommand", Commands: []string{"architecture closes"}, Value: "payload"},
 	{Func: "cli/hook.go#newHookCommand", Commands: []string{"hook"}, Value: "payload"},
 	{Func: "cli/protocol.go#newProtocolCommand", Commands: []string{"protocol parse-header"}, Value: "payload"},
 	{Func: "cli/turnroots.go#newTurnRootsCommand", Commands: []string{"turn-roots"}, Value: "payload"},

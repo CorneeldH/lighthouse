@@ -241,3 +241,96 @@ func TestUnknownKeyStillRejected(t *testing.T) {
 		t.Error("want error for unknown paths key next to affects")
 	}
 }
+
+const (
+	archDir     = "docs/architecture"
+	factoryPath = archDir + "/factory.md"
+	areaPath    = archDir + "/x.md"
+	readmePath  = archDir + "/README.md"
+)
+
+const factoryDoc = `---
+on_the_way:
+  - path: internal/new/
+    issue: 891
+    summary: A thing that is coming.
+repo_only:
+  - path: internal/own/
+    reason: Only for this repo.
+---
+# Factory
+`
+
+func TestParseDocFactoryLists(t *testing.T) {
+	d, err := ParseDoc(factoryPath, []byte(factoryDoc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (FactoryEntry{Path: "internal/new/", Issue: "891", Text: "A thing that is coming.", Line: 3}); len(d.Front.OnTheWay) != 1 || d.Front.OnTheWay[0] != want {
+		t.Errorf("OnTheWay = %+v, want [%+v]", d.Front.OnTheWay, want)
+	}
+	if want := (FactoryEntry{Path: "internal/own/", Text: "Only for this repo.", Line: 7}); len(d.Front.RepoOnly) != 1 || d.Front.RepoOnly[0] != want {
+		t.Errorf("RepoOnly = %+v, want [%+v]", d.Front.RepoOnly, want)
+	}
+	if d.Front.RepoOnly[0].Issue != "" {
+		t.Errorf("absent issue = %q, want empty", d.Front.RepoOnly[0].Issue)
+	}
+}
+
+func TestParseDocFactoryUnknownKeys(t *testing.T) {
+	for name, src := range map[string]string{
+		"on_the_way key": "---\non_the_way:\n  - path: a/\n    issue: 1\n    sumary: x\n---\n",
+		"repo_only key":  "---\nrepo_only:\n  - path: a/\n    isue: 1\n    reason: x\n---\n",
+		"top-level key":  "---\nunknown_list: []\n---\n",
+		"wrong text key": "---\non_the_way:\n  - path: a/\n    reason: x\n---\n",
+	} {
+		_, err := ParseDoc("x.md", []byte(src))
+		if err == nil || !strings.Contains(err.Error(), "unknown") {
+			t.Errorf("%s: err = %v, want an unknown-key error", name, err)
+		}
+	}
+}
+
+func writeFactoryFixture(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for p, body := range files {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func TestReadDocsSkipsFactory(t *testing.T) {
+	root := writeFactoryFixture(t, map[string]string{
+		readmePath:  "# S\n",
+		areaPath:    "# X\n",
+		factoryPath: factoryDoc,
+	})
+	_, areas, err := ReadDocs(root, Config{Dir: archDir})
+	if err != nil || len(areas) != 1 || areas[0].Path != areaPath {
+		t.Fatalf("areas = %+v, %v", areas, err)
+	}
+}
+
+func TestReadFactory(t *testing.T) {
+	cfg := Config{Dir: archDir}
+	root := writeFactoryFixture(t, map[string]string{factoryPath: factoryDoc})
+	f, err := ReadFactory(root, cfg)
+	if err != nil || f == nil || f.Path != factoryPath || len(f.Front.OnTheWay) != 1 {
+		t.Fatalf("factory = %+v, %v", f, err)
+	}
+	for name, c := range map[string]struct {
+		root string
+		cfg  Config
+	}{"no file": {t.TempDir(), cfg}, "dir off": {root, Config{}}} {
+		if f, err := ReadFactory(c.root, c.cfg); f != nil || err != nil {
+			t.Errorf("%s: %v %v", name, f, err)
+		}
+	}
+}
