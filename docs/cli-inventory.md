@@ -156,7 +156,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `roborev-gate gate` | no | default | → #991 | the exit codes are in the help of the parent command | none |
 | `roborev-gate record` | no | it writes the state file of the review; the file is the result | → #991 | the exit codes are in the help of the parent command | none |
 | `route-mark` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
-| `run` | no | → #990 | yes | → #992 | none |
+| `run` | no | flag | yes | → #992 | none |
 | `runs` | no | flag | yes | yes | none |
 | `scheduled` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `scheduled failures` | no | flag | yes | yes | none |
