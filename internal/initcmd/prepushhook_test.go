@@ -15,6 +15,7 @@ const (
 	entireHook        = "#!/bin/sh\nentire hooks git pre-push \"$1\"\n"
 	blockInstalled    = "secret-scan block installed\n"
 	blockRemoved      = "secret-scan block removed\n"
+	blockPrefix       = "secret-scan block"
 	hooksPathNotice   = "COULD NOT CHECK — core.hooksPath is set; the secret scan is not installed"
 	legacyHookContent = "#!/bin/sh\n" +
 		"# >>> lighthouse secret scan (tools/hooks/install.sh) >>>\n" +
@@ -80,7 +81,7 @@ func TestInitLightWritesNoBlock(t *testing.T) {
 	if exists(root, ".gitleaks.toml") {
 		t.Error(".gitleaks.toml seeded at light")
 	}
-	if strings.Contains(r.err, "secret-scan block") {
+	if strings.Contains(r.err, blockPrefix) {
 		t.Errorf("stderr = %q", r.err)
 	}
 }
@@ -115,16 +116,17 @@ func TestInitRemovesLegacyBlockWhenStandOff(t *testing.T) {
 	}
 }
 
-// Red when a no-op upgrade rewrites the hook, or prints anything but `No changes.` on stdout.
+// Red when a no-op upgrade says anything about the secret-scan block on stderr.
 func TestReconcilePrePushUnchangedIsSilent(t *testing.T) {
 	root := newRepo(t)
 	mustRun(t, root, all(yes, realPacks, level("standard")))
 	r := mustRun(t, root, all(realPacks, upgrade))
-	if strings.Contains(r.err, "secret-scan block") {
-		t.Errorf("stderr = %q", r.err)
+	if strings.Contains(r.err, blockPrefix) {
+		t.Errorf("unchanged upgrade wrote %q", r.err)
 	}
 }
 
+// Red when a no-op upgrade rewrites the hook, or prints anything but `No changes.` on stdout.
 func TestInitBlockIsIdempotentAndSilentOnStdout(t *testing.T) {
 	root := newRepo(t)
 	writeHook(t, root, legacyHookContent)
@@ -141,7 +143,7 @@ func TestInitBlockIsIdempotentAndSilentOnStdout(t *testing.T) {
 	if got := readHook(t, root); got != before {
 		t.Errorf("pre-push changed:\n%q\nwant\n%q", got, before)
 	}
-	if strings.Contains(r.err, "secret-scan block") {
+	if strings.Contains(r.err, blockPrefix) {
 		t.Errorf("stderr = %q", r.err)
 	}
 }
@@ -154,7 +156,7 @@ func TestInitDeclinedWritesNoBlock(t *testing.T) {
 		if r.code != 1 {
 			t.Fatalf("input %q: rc %d\n%s", in, r.code, r.err)
 		}
-		if exists(root, ".git/hooks/pre-push") || strings.Contains(r.err, "secret-scan block") {
+		if exists(root, ".git/hooks/pre-push") || strings.Contains(r.err, blockPrefix) {
 			t.Errorf("input %q: pre-push exists %v, stderr %q", in, exists(root, ".git/hooks/pre-push"), r.err)
 		}
 	}
@@ -254,7 +256,7 @@ func TestInitWithoutTemplateLeavesPrePushAlone(t *testing.T) {
 		if exists(root, ".gitleaks.toml") {
 			t.Errorf("%s: .gitleaks.toml seeded without the template", name)
 		}
-		if strings.Contains(r.err, "secret-scan block") {
+		if strings.Contains(r.err, blockPrefix) {
 			t.Errorf("%s: stderr = %q", name, r.err)
 		}
 	}

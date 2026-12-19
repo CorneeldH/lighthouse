@@ -183,7 +183,6 @@ func choosePacks(o Options, root string, all map[string]packs.Pack, m manifest.M
 		}
 	}
 	var notes []string
-	type fit struct{ name, match string }
 	var fits []fit
 	for _, n := range sortedNames(all) {
 		if _, chosen := reason[n]; chosen || slices.Contains(o.DropPacks, n) {
@@ -203,17 +202,7 @@ func choosePacks(o Options, root string, all map[string]packs.Pack, m manifest.M
 			reason[n] = "found " + match
 		}
 	}
-	switch len(fits) {
-	case 0:
-	case 1:
-		notes = append(notes, fmt.Sprintf("package %s fits this repository (found %s); add it with: lighthouse init --upgrade --pack %s", fits[0].name, fits[0].match, fits[0].name))
-	default:
-		names := make([]string, len(fits))
-		for i, f := range fits {
-			names[i] = f.name
-		}
-		notes = append(notes, fmt.Sprintf("packages: %s fit this repository but are not installed; add one with: lighthouse init --upgrade --pack <name>", strings.Join(names, ", ")))
-	}
+	notes = append(notes, fitHint(fits)...)
 	for _, n := range o.DropPacks {
 		delete(reason, n)
 	}
@@ -222,6 +211,25 @@ func choosePacks(o Options, root string, all map[string]packs.Pack, m manifest.M
 		chosen = append(chosen, choice{Name: n, Reason: reason[n]})
 	}
 	return chosen, notes, nil
+}
+
+// fit is a package that matches the repository, with the file that made it match.
+type fit struct{ name, match string }
+
+// fitHint turns the fitting packages that are not installed into the notes for stderr: none for
+// none, the line with the found path for one, one joint line for several.
+func fitHint(fits []fit) []string {
+	switch len(fits) {
+	case 0:
+		return nil
+	case 1:
+		return []string{fmt.Sprintf("package %s fits this repository (found %s); add it with: lighthouse init --upgrade --pack %s", fits[0].name, fits[0].match, fits[0].name)}
+	}
+	names := make([]string, len(fits))
+	for i, f := range fits {
+		names[i] = f.name
+	}
+	return []string{fmt.Sprintf("packages: %s fit this repository but are not installed; add one with: lighthouse init --upgrade --pack <name>", strings.Join(names, ", "))}
 }
 
 // sortedNames returns the keys of m with core first, then in alphabetical order.
