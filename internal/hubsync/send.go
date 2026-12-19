@@ -116,7 +116,7 @@ func newSender(ctx context.Context, env SendEnv) (*sender, error) {
 // A parent whose own Seq is in the export range is a unit too, so its change is delivered even
 // when every item that points at it drops out.
 func (s *sender) plan(items []Item) error {
-	scrubSourceIDs(items, s.env.Roots)
+	scrubSourceIDs(items)
 	quarantined, err := s.env.State.Quarantine()
 	if err != nil {
 		return err
@@ -177,9 +177,9 @@ func (s *sender) setAside(it Item) {
 }
 
 // scrubSourceIDs puts each item's source id in its wire form.
-func scrubSourceIDs(items []Item, roots PathRoots) {
+func scrubSourceIDs(items []Item) {
 	for i := range items {
-		items[i].SourceID = wireSourceID(items[i].Source, items[i].SourceID, roots.RepoDir, roots.DataDir)
+		items[i].SourceID = wireSourceID(items[i].Source, items[i].SourceID)
 	}
 }
 

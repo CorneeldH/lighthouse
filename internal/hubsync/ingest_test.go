@@ -36,7 +36,7 @@ var tNext = t0.Add(2 * time.Hour)
 func wire(t *testing.T, db *sql.DB, after int64) []Item {
 	t.Helper()
 	items := export(t, db, after, PathRoots{})
-	scrubSourceIDs(items, PathRoots{})
+	scrubSourceIDs(items)
 	return roundTrip(t, items)
 }
 

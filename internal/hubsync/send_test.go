@@ -591,7 +591,7 @@ func TestNoAbsolutePathsOrHomeInSourceIDs(t *testing.T) {
 			ids = append(ids, it.SourceID)
 		}
 	}
-	want := []string{".lighthouse/work/plans/p-issue-5.md#1#1", "d5619ade173e#2#1"}
+	want := []string{"e9ff1921d612#1#1", "d5619ade173e#2#1"}
 	if strings.Join(ids, " ") != strings.Join(want, " ") {
 		t.Errorf("finding source ids = %q, want %q", ids, want)
 	}
@@ -667,7 +667,7 @@ func TestSendReadsTokenPerCall(t *testing.T) {
 
 func TestWireSourceID(t *testing.T) {
 	cases := []struct{ source, id, want string }{
-		{ledgerSource, "/repo/plans/p.md#1#1", "plans/p.md#1#1"},
+		{ledgerSource, "/repo/plans/p.md#1#1", "1878baf516a0#1#1"},
 		{ledgerSource, "/elsewhere/plans/q.md#1#1", "d5619ade173e#1#1"},
 		{ledgerSource, "/elsewhere/plans/q.md#2#1", "d5619ade173e#2#1"},
 		{ledgerSource, "/elsewhere/plans/r.md#1#1", "db9fe036c354#1#1"},
@@ -675,9 +675,37 @@ func TestWireSourceID(t *testing.T) {
 		{"test", "/elsewhere/plans/q.md#1#1", "/elsewhere/plans/q.md#1#1"},
 	}
 	for _, c := range cases {
-		if got := wireSourceID(c.source, c.id, "/repo"); got != c.want {
+		if got := wireSourceID(c.source, c.id); got != c.want {
 			t.Errorf("wireSourceID(%q, %q) = %q, want %q", c.source, c.id, got, c.want)
 		}
+	}
+}
+
+// TestSendLedgerIDIndependentOfRepoDir: collect and hub send run from any directory, so the wire
+// id of a ledger finding must not depend on the RepoDir of the send, or the hub counts it twice.
+func TestSendLedgerIDIndependentOfRepoDir(t *testing.T) {
+	db := openDB(t)
+	_, _, err := telemetry.RecordFinding(context.Background(), db, telemetry.FindingRecord{
+		Origin: telemetry.Origin{Source: ledgerSource, SourceID: "/repo/plans/p.md#1#1", RecordedAt: t0},
+		Repo:   repoName, Issue: 5, Component: "task_review", FindingKey: "task-1-ruling-1", RecordSum: "sum",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, repoDir := range []string{"/repo", "/repo/sub"} {
+		hub, srv := newHub(t, accept(hubV1))
+		env := sendEnv(t, db, srv.URL)
+		env.Roots = PathRoots{DataDir: "/data", RepoDir: repoDir}
+		mustSend(t, env)
+		for _, it := range sentItems(hub.received(), func(call) bool { return true }) {
+			if it.Source == ledgerSource {
+				ids = append(ids, it.SourceID)
+			}
+		}
+	}
+	if len(ids) != 2 || ids[0] != ids[1] || ids[0] != "1878baf516a0#1#1" {
+		t.Errorf("ledger wire ids = %q; want 1878baf516a0#1#1 twice", ids)
 	}
 }
 

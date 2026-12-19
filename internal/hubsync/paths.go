@@ -85,27 +85,21 @@ const ledgerSource = "sdd-ledger"
 const planHashLen = 12
 
 // wireSourceID is the source id as it goes on the line. For a ledger finding an absolute plan path
-// in it is made relative to the roots; one under none of them becomes the first planHashLen hex
-// characters of its sha256, so it stays unique per plan without leaving the machine. A relative
-// plan path stays. Every other source id passes unchanged.
-func wireSourceID(source, id string, roots ...string) string {
+// in it becomes the first planHashLen hex characters of its sha256: unique per plan, the same from
+// whatever directory the send runs (a path relative to the repo of the send would not be), and no
+// absolute path leaves the machine. A relative plan path stays. Every other source id passes
+// unchanged.
+func wireSourceID(source, id string) string {
 	if source != ledgerSource {
 		return id
 	}
 	cut := ledgerSuffix(id)
 	plan := id[:cut]
 	if filepath.IsAbs(plan) {
-		plan = wirePlan(plan, roots)
+		sum := sha256.Sum256([]byte(plan))
+		plan = hex.EncodeToString(sum[:])[:planHashLen]
 	}
 	return plan + id[cut:]
-}
-
-func wirePlan(plan string, roots []string) string {
-	if rel := RelPath(plan, roots...); rel != "" {
-		return rel
-	}
-	sum := sha256.Sum256([]byte(plan))
-	return hex.EncodeToString(sum[:])[:planHashLen]
 }
 
 // ledgerSuffix is where "#<task>#<n>" starts in a ledger source id, or len(id) without it.
