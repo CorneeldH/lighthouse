@@ -69,7 +69,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge issue blocking` | no | default | → #991 | → #992 | none |
 | `forge issue changes` | no | default | → #991 | → #992 | none |
 | `forge issue close` | no | flag | → #991 | → #992 | none |
-| `forge issue comment` | no | → #987 | → #991 | → #992 | none |
+| `forge issue comment` | no | flag | → #991 | → #992 | none |
 | `forge issue create` | no | flag | → #991 | → #992 | none |
 | `forge issue edit` | no | flag | → #991 | → #992 | none |
 | `forge issue list` | no | default | → #991 | → #992 | none |
@@ -87,7 +87,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge milestone view` | no | default | → #991 | → #992 | none |
 | `forge pr` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `forge pr checks` | no | default | → #991 | → #992 | none |
-| `forge pr comment` | no | → #987 | → #991 | → #992 | none |
+| `forge pr comment` | no | flag | → #991 | → #992 | none |
 | `forge pr create` | no | → #987 | → #991 | → #992 | none |
 | `forge pr list` | no | default | → #991 | → #992 | none |
 | `forge pr view` | no | default | → #991 | → #992 | none |

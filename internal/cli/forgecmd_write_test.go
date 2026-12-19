@@ -40,7 +40,8 @@ type writeForge struct {
 	msEdits    []msEdit
 	closed     map[int]string // CloseIssue: number -> comment
 	reopened   map[int]string
-	issue      forge.Issue // answer of CreateIssue and EditIssue when its Number is set
+	issue      forge.Issue      // answer of CreateIssue and EditIssue when its Number is set
+	posted     protocol.Comment // answer of the comment calls when its URL is set
 }
 
 type msEdit struct {
@@ -75,6 +76,9 @@ func (w *writeForge) CreateComment(_ context.Context, n int, body string) (proto
 		w.comments = map[int]string{}
 	}
 	w.comments[n] = body
+	if w.posted.URL != "" {
+		return w.posted, w.err
+	}
 	return protocol.Comment{URL: "https://x/c/1"}, w.err
 }
 func (w *writeForge) CreateChangeComment(ctx context.Context, n int, body string) (protocol.Comment, error) {

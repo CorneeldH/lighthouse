@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -238,9 +239,10 @@ func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 // newForgeCommentCommand is `comment <number> --body-file F`; post sends it (issue or change).
 // onFail, when not nil, hears of a failure to open the forge or to post, with the raw error;
 // never of a failure to print the URL.
-func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error), onFail func(cmd *cobra.Command, n int, body string, err error)) *cobra.Command {
+func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge, cmd *cobra.Command, n int, body string) (protocol.Comment, error), onFail func(cmd *cobra.Command, n int, body string, err error)) *cobra.Command {
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "comment <number> --body-file F", Short: short, Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -256,27 +258,28 @@ func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge
 				onOpen = func(err error) { onFail(cmd, n, body, err) }
 			}
 			return env.writeNoting(cmd, onOpen, func(f forge.Forge) error {
-				url, err := post(f, cmd, n, body)
+				c, err := post(f, cmd, n, body)
 				if err != nil {
 					if onFail != nil {
 						onFail(cmd, n, body, err)
 					}
 					return err
 				}
-				_, err = fmt.Fprintln(env.stdout(cmd), url)
-				return err
+				return env.emit(cmd, *asJSON,
+					func(w io.Writer) error { _, err := fmt.Fprintln(w, c.URL); return err },
+					func() any { return renderPostedComment(c) })
 			})
 		},
 	}
 	cmd.Flags().String("body-file", "", "file with the comment (required)")
+	asJSON = addJSONFlag(cmd)
 	return cmd
 }
 
 func newForgeIssueCommentCommand(env *forgeEnv) *cobra.Command {
 	return newForgeCommentCommand(env, "Comment on an issue; prints the comment URL",
-		func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error) {
-			c, err := f.CreateComment(cmd.Context(), n, body)
-			return c.URL, err
+		func(f forge.Forge, cmd *cobra.Command, n int, body string) (protocol.Comment, error) {
+			return f.CreateComment(cmd.Context(), n, body)
 		},
 		func(cmd *cobra.Command, n int, body string, err error) {
 			notePostFailed(env.env, env.clock(), env.stderr(cmd), n, "forge issue comment", body, err)
@@ -410,9 +413,8 @@ func (e *forgeEnv) printStatus(cmd *cobra.Command, v map[string]any) error {
 func newForgePRWriteCommands(env *forgeEnv) []*cobra.Command {
 	return []*cobra.Command{newForgePRCreateCommand(env),
 		newForgeCommentCommand(env, "Comment on a pull request (merge request); prints the comment URL",
-			func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error) {
-				c, err := f.CreateChangeComment(cmd.Context(), n, body)
-				return c.URL, err
+			func(f forge.Forge, cmd *cobra.Command, n int, body string) (protocol.Comment, error) {
+				return f.CreateChangeComment(cmd.Context(), n, body)
 			}, nil)}
 }
 

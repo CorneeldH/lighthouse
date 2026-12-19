@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
 const (
@@ -85,5 +87,46 @@ func TestIssueWriteTextUnchanged(t *testing.T) {
 				t.Errorf("code %d out %q err %q, want out %q", code, out, errOut, c.text)
 			}
 		})
+	}
+}
+
+// postedComment is a comment with every field set to a distinguishable value.
+func postedComment() protocol.Comment {
+	return protocol.Comment{
+		ID: 55, Author: "someone", Body: "the body", URL: "https://x/c/55",
+		CreatedAt: "2026-05-04T03:02:01Z",
+	}
+}
+
+func TestCommentJSONGolden(t *testing.T) {
+	for _, verb := range []string{verbIssue, "pr"} {
+		t.Run(verb, func(t *testing.T) {
+			args := []string{verb, "comment", "7", flagBodyF, bodyFile(t, "the body\n"), flagJSON}
+			code, out, errOut := runForgeEnv(writeEnv(&writeForge{posted: postedComment()}), args...)
+			if code != 0 || errOut != "" {
+				t.Fatalf("code %d err %q", code, errOut)
+			}
+			checkGolden(t, "forge_"+verb+"_comment", out)
+		})
+	}
+}
+
+func TestCommentTextUnchanged(t *testing.T) {
+	for _, verb := range []string{verbIssue, "pr"} {
+		code, out, errOut := runForgeEnv(writeEnv(&writeForge{posted: postedComment()}), verb, "comment", "7", flagBodyF, bodyFile(t, "x\n"))
+		if code != 0 || errOut != "" || out != "https://x/c/55\n" {
+			t.Errorf("%s: code %d out %q err %q", verb, code, out, errOut)
+		}
+	}
+}
+
+// With --json a failed post keeps stdout empty and the error on stderr, as without it.
+func TestIssueCommentJSONPostFailed(t *testing.T) {
+	args := []string{verbIssue, "comment", "121", flagBodyF, bodyFile(t, "hand\n")}
+	dir := t.TempDir()
+	codeText, outText, errText := runForgeEnv(commentEnv(&writeForge{err: errors.New("rate limit")}, dir), args...)
+	codeJSON, outJSON, errJSON := runForgeEnv(commentEnv(&writeForge{err: errors.New("rate limit")}, t.TempDir()), append(args, flagJSON)...)
+	if codeJSON != 1 || codeJSON != codeText || outJSON != "" || outText != "" || errJSON != errText || errJSON == "" {
+		t.Errorf("json: code %d out %q err %q; text: code %d out %q err %q", codeJSON, outJSON, errJSON, codeText, outText, errText)
 	}
 }
