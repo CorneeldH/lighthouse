@@ -50,10 +50,12 @@ func newChannelCommand() *cobra.Command {
 func newSelfUpdateCommand() *cobra.Command {
 	var unit, channel string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it replaces the binary and prints one line per step", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it replaces the binary and prints one line per step", annExample, todoExample),
 		Use:         "self-update",
 		Short:       "Replace this binary with the latest release, after verifying its checksum",
-		Args:        cobra.NoArgs,
+		Long: "Replace this binary with the latest release of the channel, after verifying its checksum.\n\n" +
+			"Exit: 0 replaced, or already current | 1 wrong usage or failure (no channel, download, checksum or restart).",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return replaceBinary(cmd, channel, unit)
 		},

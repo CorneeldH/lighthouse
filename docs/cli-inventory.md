@@ -42,10 +42,10 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `checkpoint-scan run-bounded` | no | it runs another command and passes its output through | → #991 | yes | none |
 | `checkpoint-scan scan` | no | a step of the git pre-push hook: git shows its output to the person who pushes | → #991 | yes | none |
 | `cleanup` | no | flag | yes | yes | none |
-| `codex-usage` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `codex-usage budget` | no | default | → #991 | → #992 | none |
-| `codex-usage read` | no | default | → #991 | → #992 | none |
-| `compare-reviewers` | yes | → #989 | → #991 | → #992 | none |
+| `codex-usage` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `codex-usage budget` | no | default | → #991 | yes | none |
+| `codex-usage read` | no | default | → #991 | yes | none |
+| `compare-reviewers` | yes | → #989 | → #991 | yes | none |
 | `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `complexity check` | no | → #988 | → #991 | yes | none |
 | `complexity roots` | no | it prints one Node root per line for the script that installs them | → #991 | yes | none |
@@ -114,9 +114,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `map` | no | group | group | group | group |
 | `map check` | no | → #988 | → #991 | yes | none |
 | `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
-| `measure-fix-pr-kpi` | no | → #989 | → #991 | → #992 | none |
+| `measure-fix-pr-kpi` | no | → #989 | → #991 | yes | none |
 | `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | → #991 | yes | none |
-| `measure-start-issue-kpi` | no | → #989 | → #991 | → #992 | none |
+| `measure-start-issue-kpi` | no | → #989 | → #991 | yes | none |
 | `memory` | no | group | group | group | group |
 | `memory scan` | no | format | → #991 | yes | none |
 | `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
@@ -135,14 +135,14 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `priorities set-rank` | no | flag | yes | yes | none |
 | `protocol` | no | group | group | group | group |
 | `protocol parse-header` | no | default | yes | yes | payload |
-| `protocol robot` | no | it prints one fixed line, the robot that opens a protocol comment | → #991 | → #992 | none |
+| `protocol robot` | no | it prints one fixed line, the robot that opens a protocol comment | → #991 | yes | none |
 | `push-workflows` | no | a step of a controller run that tick starts; it pushes and posts on the forge | → #991 | yes | none |
 | `questions` | no | flag | yes | yes | none |
 | `red-cause` | no | default | → #991 | yes | none |
-| `releases` | no | default | → #991 | → #992 | none |
+| `releases` | no | default | → #991 | yes | none |
 | `report` | no | → #989 | → #991 | yes | none |
 | `returned` | no | flag | yes | yes | none |
-| `review-index` | no | it writes the index into lighthouse.db and prints a one-line summary | → #991 | → #992 | none |
+| `review-index` | no | it writes the index into lighthouse.db and prints a one-line summary | → #991 | yes | none |
 | `review-pair` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `review-pair blind` | no | it prints the blind A/B table for the reviewing session to read | → #991 | the exit codes are in the help of the parent command | none |
 | `review-pair merge` | no | it writes round-1.json with its sidecars and prints the unblinded table for the session to read | → #991 | the exit codes are in the help of the parent command | none |
@@ -163,7 +163,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `scheduled seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | the exit codes are in the help of the parent command | none |
 | `secret-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `secret-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
-| `self-update` | no | it replaces the binary and prints one line per step | → #991 | → #992 | none |
+| `self-update` | no | it replaces the binary and prints one line per step | → #991 | yes | none |
 | `serve` | no | it runs the server, whose endpoints serve the JSON | → #991 | yes | none |
 | `state` | no | group | group | group | group |
 | `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | the exit codes are in the help of the parent command | none |
@@ -182,13 +182,13 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `unblock-dependents` | no | it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY | → #991 | yes | none |
 | `uninstall` | no | it removes files from the repository after a confirmation | yes | yes | prompt |
 | `usage` | no | group | group | group | group |
-| `usage alarm` | no | it prints the alarm line the shell guard reads, or nothing | → #991 | → #992 | none |
+| `usage alarm` | no | it prints the alarm line the shell guard reads, or nothing | → #991 | yes | none |
 | `usage codex` | no | default | → #991 | the exit codes are in the help of the parent command | none |
 | `usage refresh` | no | it prints one outcome line; the cache and the alarm file are the result | → #991 | the exit codes are in the help of the parent command | none |
 | `usage report` | no | default | → #991 | the exit codes are in the help of the parent command | none |
 | `usage tick` | no | it prints one outcome line; the cache and the alarm file are the result | → #991 | the exit codes are in the help of the parent command | none |
-| `version` | no | it prints the version line and the line of the embedded UI | → #991 | → #992 | none |
-| `version compare` | no | it prints -1, 0 or 1, a value a script reads as is | → #991 | → #992 | none |
+| `version` | no | it prints the version line and the line of the embedded UI | → #991 | yes | none |
+| `version compare` | no | it prints -1, 0 or 1, a value a script reads as is | → #991 | yes | none |
 | `vuln-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `vuln-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
 | `vuln-scan range` | no | a CI step: the job reads the exit code and the report is for the log | → #991 | the exit codes are in the help of the parent command | none |

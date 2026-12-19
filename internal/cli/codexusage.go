@@ -17,20 +17,23 @@ import (
 // read gets the time per home from the config.
 func newCodexUsageCommand(read func(context.Context, time.Duration) (usage.CodexState, error)) *cobra.Command {
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
 		Use:         "codex-usage",
 		Short:       "Read the Codex usage window, or decide if Codex fits a review round",
+		Long: "Read the Codex usage window, or decide if Codex fits a review round: use `read` or `budget`.\n\n" +
+			"Exit: 0 help | 2 wrong usage (a subcommand is required); the subcommands have their own Exit: line.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return usageErr(fmt.Errorf("%s: a subcommand is required: read or budget", cmd.CommandPath()))
 		},
 	})
 	cmd.AddCommand(scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annOutput, "json", annExample, todoExample),
 		Use:         "read",
 		Short:       "Print the reading as JSON",
-		Long: "Print the reading as JSON, indented by two spaces (exit 0). Not measurable: one line\n" +
-			"`not measurable: <reason>` on stderr, nothing on stdout, exit 1. A reset_credits object\n" +
-			"that cannot be read fails that Codex home.",
+		Long: "Print the reading as JSON, indented by two spaces. Not measurable: one line\n" +
+			"`not measurable: <reason>` on stderr and nothing on stdout. A reset_credits object\n" +
+			"that cannot be read fails that Codex home.\n\n" +
+			"Exit: 0 printed | 1 not measurable | 2 wrong usage.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return printCodex(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(),
 				func(ctx context.Context) (usage.CodexState, error) {
@@ -43,12 +46,13 @@ func newCodexUsageCommand(read func(context.Context, time.Duration) (usage.Codex
 		},
 	}))
 	cmd.AddCommand(scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annOutput, "json", annExample, todoExample),
 		Use:         "budget",
 		Short:       "Decide before a review round: codex or fallback (exit 0/6)",
 		Long: "Print one JSON object (decision, reason, window, reset_at, session_pct, week_pct, source,\n" +
-			"lower_bound, thresholds, reset_credits) and exit 6 on `fallback`, else 0. It writes no marker and asks no\n" +
-			"question. A broken config is not_measurable, with a line on stderr.",
+			"lower_bound, thresholds, reset_credits). It writes no marker and asks no question. A broken config\n" +
+			"is not_measurable, with a line on stderr, and still exits 0.\n\n" +
+			"Exit: 0 codex, or not measurable | 2 wrong usage | 6 fallback.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			outcome, code, stderr := usage.ReadBudget(cmd.Context(), read)
 			if stderr != "" {

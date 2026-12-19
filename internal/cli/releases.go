@@ -33,10 +33,12 @@ func (lazyReleaseReader) Releases(ctx context.Context, repo string) ([]forge.Rel
 func newReleasesCommandWith(rr forge.ReleaseReader) *cobra.Command {
 	var repo, field string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annOutput, "json", annExample, todoExample),
 		Use:         "releases",
 		Short:       "List the releases of lighthouse (or another repo) as JSON, newest first",
-		Args:        cobra.NoArgs,
+		Long: "List the releases of lighthouse (or another repo) as JSON, newest first.\n\n" +
+			"Exit: 0 listed | 1 wrong usage or the forge failed.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rels, err := rr.Releases(cmd.Context(), repo)
 			var text string

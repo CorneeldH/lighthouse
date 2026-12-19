@@ -15,10 +15,12 @@ import (
 // inspect reports the embedded UI; a stamp that is present adds a ui: line.
 func newVersionCommand(inspect func() web.Info) *cobra.Command {
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints the version line and the line of the embedded UI", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints the version line and the line of the embedded UI", annExample, todoExample),
 		Use:         "version",
 		Short:       "Print the version of this binary",
-		Args:        cobra.NoArgs,
+		Long: "Print the version of this binary and, when the embedded UI has a stamp, its commit.\n\n" +
+			"Exit: 0 printed | 1 wrong usage.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
 			if _, err := fmt.Fprintf(out, "lighthouse %s\n", version.String()); err != nil {
@@ -32,10 +34,12 @@ func newVersionCommand(inspect func() web.Info) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints -1, 0 or 1, a value a script reads as is", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints -1, 0 or 1, a value a script reads as is", annExample, todoExample),
 		Use:         "compare <a> <b>",
 		Short:       "Print -1, 0 or 1 when version a is older than, equal to or newer than b",
-		Args:        cobra.ExactArgs(2),
+		Long: "Print -1, 0 or 1 when version a is older than, equal to or newer than b.\n\n" +
+			"Exit: 0 printed | 1 wrong usage or a tag that is not a version.",
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := selfupdate.CompareTags(withV(args[0]), withV(args[1]))
 			if err != nil {

@@ -59,11 +59,12 @@ func newUsageCommand() *cobra.Command {
 		},
 	}
 	alarm := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints the alarm line the shell guard reads, or nothing", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints the alarm line the shell guard reads, or nothing", annExample, todoExample),
 		Use:         "alarm",
 		Short:       "Print the alarm line when a usage window is over its threshold",
 		Long: "Print `<kind> <pct> <reset_local> <reset_at>` when the alarm file holds a valid,\n" +
-			"unexpired alarm and exit 0. Exit 1 without output in every other case.",
+			"unexpired alarm.\n\n" +
+			"Exit: 0 alarm printed | 1 wrong usage, or no valid alarm (no output).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return printAlarm(cmd.OutOrStdout(), cmd.ErrOrStderr(), time.Now())
