@@ -20,7 +20,7 @@ func newArchitectureCommand() *cobra.Command {
 		Short:  "Generate and check the architecture docs (lighthouse repo only)",
 		Hidden: true,
 	}
-	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand(), newArchitectureAffectedCommand())
+	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand(), newArchitectureAffectedCommand(), newArchitectureClosesCommand())
 	return cmd
 }
 
@@ -110,6 +110,42 @@ func newArchitectureCheckCommand() *cobra.Command {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), n)
 			}
 			if len(res.Findings) > 0 {
+				return &exitError{code: 1}
+			}
+			return nil
+		},
+	})
+}
+
+func newArchitectureClosesCommand() *cobra.Command {
+	return scriptCommand(&cobra.Command{
+		Use:   "closes",
+		Short: "Check that a PR body closes no issue that is still on the way in",
+		Long: "Reads the PR body from stdin. Prints one line per `<keyword> #N` that names the issue of an\n" +
+			"on_the_way line of factory.md, with what to do about it.\n" +
+			"Exit: 0 no hit or off ([paths] architecture not set) | 1 at least one hit | 2 COULD NOT CHECK\n" +
+			"(no repo root, unparsable lighthouse.toml or front matter, factory.md missing, stdin unreadable).",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, cfg, done, err := architectureConfig(cmd, "closes")
+			if done {
+				return err
+			}
+			body, rerr := io.ReadAll(cmd.InOrStdin())
+			if rerr != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture closes: COULD NOT CHECK — stdin: %v\n", rerr)
+				return &exitError{code: 2}
+			}
+			hits, cerr := architecture.ClosesOnTheWay(root, cfg, string(body))
+			if cerr != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture closes: COULD NOT CHECK — %v\n", cerr)
+				return &exitError{code: 2}
+			}
+			for _, h := range hits {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "#%d is still on the way in: remove the line for %s from %s/factory.md; "+
+					"push a new commit with that change, because editing only the PR body does not clear this check on the tick\n",
+					h.Issue, h.Path, cfg.Dir)
+			}
+			if len(hits) > 0 {
 				return &exitError{code: 1}
 			}
 			return nil

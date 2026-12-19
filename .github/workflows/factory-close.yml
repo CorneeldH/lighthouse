@@ -1,0 +1,35 @@
+# A PR that closes an issue must have removed its line from the on_the_way list of
+# docs/architecture/factory.md (#888). Own workflow, own trigger: a PR-body edit has to re-run the
+# check, and ci.yml does not run on `edited`. The body comes in through the environment, never
+# through the script text.
+name: factory-close
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-close-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  factory-closes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check that the PR body closes nothing that is still on the way in
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "$PR_BODY" | go run ./cmd/lighthouse architecture closes

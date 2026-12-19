@@ -244,3 +244,57 @@ func TestHiddenArchitectureStillRuns(t *testing.T) {
 		t.Errorf("check: code %d out %q err %q", code, out, errOut)
 	}
 }
+
+const closesFactory = "---\non_the_way:\n  - path: b/\n    issue: 891\n    summary: B is coming.\nrepo_only:\n  - path: c/\n    issue: 893\n    reason: C is local.\n---\n# Factory\n"
+
+func runCloses(t *testing.T, stdin string) (code int, out, errOut string) {
+	t.Helper()
+	var o, e bytes.Buffer
+	root := NewRoot(strings.NewReader(stdin), &o, &e)
+	root.SetArgs([]string{"architecture", "closes"})
+	code = execute(root, &e)
+	return code, o.String(), e.String()
+}
+
+// closesRepo is an architecture repo whose factory.md has one on_the_way and one repo_only line.
+func closesRepo(t *testing.T) {
+	t.Helper()
+	architectureRepo(t, architectureTOML, architectureArea)
+	if err := os.WriteFile(architectureFactory, []byte(closesFactory), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Classification: cli-output. Fails when a body that closes an on_the_way issue stops giving exit 1
+// with the line and its remedy.
+func TestArchitectureClosesHit(t *testing.T) {
+	closesRepo(t)
+	code, out, errOut := runCloses(t, "Closes #891")
+	want := "#891 is still on the way in: remove the line for b/ from docs/architecture/factory.md"
+	if code != 1 || !strings.HasPrefix(out, want) || !strings.Contains(out, "push a new commit") {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when repo_only, a longer number or an empty body stops giving
+// exit 0 with no output.
+func TestArchitectureClosesNoHit(t *testing.T) {
+	closesRepo(t)
+	for _, body := range []string{"Closes #893", "", "Closes #8910"} {
+		if code, out, errOut := runCloses(t, body); code != 0 || out != "" {
+			t.Errorf("%q: code %d out %q err %q", body, code, out, errOut)
+		}
+	}
+}
+
+// Classification: cli-output. Fails when a missing factory.md stops giving exit 2 with COULD NOT CHECK.
+func TestArchitectureClosesCouldNot(t *testing.T) {
+	closesRepo(t)
+	if err := os.Remove(architectureFactory); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runCloses(t, "Closes #891")
+	if code != 2 || !strings.Contains(errOut, "architecture closes: COULD NOT CHECK") {
+		t.Errorf("code %d err %q", code, errOut)
+	}
+}
