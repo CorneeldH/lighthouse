@@ -43,8 +43,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `checkpoint-scan scan` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | → #992 | none |
 | `cleanup` | no | flag | yes | yes | none |
 | `codex-usage` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `codex-usage budget` | no | default | → #991 | → #992 | none |
-| `codex-usage read` | no | default | → #991 | → #992 | none |
+| `codex-usage budget` | no | default | yes | → #992 | none |
+| `codex-usage read` | no | default | yes | → #992 | none |
 | `compare-reviewers` | yes | → #989 | yes | → #992 | none |
 | `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `complexity check` | no | → #988 | yes | → #992 | none |
@@ -170,11 +170,11 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `state return` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | the exit codes are in the help of the parent command | none |
 | `state show` | no | → #990 | → #991 | the exit codes are in the help of the parent command | none |
 | `telemetry` | no | group | group | group | group |
-| `telemetry collect` | no | it writes to lighthouse.db and prints one line per transcript it skipped | → #991 | yes | none |
-| `telemetry components` | no | default | → #991 | yes | none |
-| `telemetry coverage` | no | default | → #991 | yes | none |
-| `telemetry timeline` | no | default | → #991 | yes | none |
-| `telemetry trajectories` | no | default | → #991 | yes | none |
+| `telemetry collect` | no | it writes to lighthouse.db and prints one line per transcript it skipped | yes | yes | none |
+| `telemetry components` | no | default | yes | yes | none |
+| `telemetry coverage` | no | default | yes | yes | none |
+| `telemetry timeline` | no | default | yes | yes | none |
+| `telemetry trajectories` | no | default | yes | yes | none |
 | `tick` | no | → #990 | → #991 | → #992 | none |
 | `trajectory` | no | → #989 | → #991 | yes | none |
 | `triage` | no | → #990 | yes | → #992 | none |
@@ -182,11 +182,11 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `unblock-dependents` | no | it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY | → #991 | → #992 | none |
 | `uninstall` | no | it removes files from the repository after a confirmation | yes | yes | prompt |
 | `usage` | no | group | group | group | group |
-| `usage alarm` | no | it prints the alarm line the shell guard reads, or nothing | → #991 | → #992 | none |
-| `usage codex` | no | default | → #991 | the exit codes are in the help of the parent command | none |
-| `usage refresh` | no | it prints one outcome line; the cache and the alarm file are the result | → #991 | the exit codes are in the help of the parent command | none |
-| `usage report` | no | default | → #991 | the exit codes are in the help of the parent command | none |
-| `usage tick` | no | it prints one outcome line; the cache and the alarm file are the result | → #991 | the exit codes are in the help of the parent command | none |
+| `usage alarm` | no | it prints the alarm line the shell guard reads, or nothing | yes | → #992 | none |
+| `usage codex` | no | default | yes | the exit codes are in the help of the parent command | none |
+| `usage refresh` | no | it prints one outcome line; the cache and the alarm file are the result | yes | the exit codes are in the help of the parent command | none |
+| `usage report` | no | default | yes | the exit codes are in the help of the parent command | none |
+| `usage tick` | no | it prints one outcome line; the cache and the alarm file are the result | yes | the exit codes are in the help of the parent command | none |
 | `version` | no | it prints the version line and the line of the embedded UI | → #991 | → #992 | none |
 | `version compare` | no | it prints -1, 0 or 1, a value a script reads as is | → #991 | → #992 | none |
 | `vuln-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |

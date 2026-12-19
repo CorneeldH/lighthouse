@@ -25,7 +25,8 @@ func newCodexUsageCommand(read func(context.Context, time.Duration) (usage.Codex
 		},
 	})
 	cmd.AddCommand(scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse codex-usage read",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "read",
 		Short:       "Print the reading as JSON",
 		Long: "Print the reading as JSON, indented by two spaces (exit 0). Not measurable: one line\n" +
@@ -43,7 +44,8 @@ func newCodexUsageCommand(read func(context.Context, time.Duration) (usage.Codex
 		},
 	}))
 	cmd.AddCommand(scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse codex-usage budget",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "budget",
 		Short:       "Decide before a review round: codex or fallback (exit 0/6)",
 		Long: "Print one JSON object (decision, reason, window, reset_at, session_pct, week_pct, source,\n" +
