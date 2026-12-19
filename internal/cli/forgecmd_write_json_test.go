@@ -13,11 +13,12 @@ import (
 )
 
 const (
-	flagBodyF   = "--body-file"
-	verbIssue   = "issue"
-	verbPR      = "pr"
-	goldenDir   = "testdata/golden"
-	goldenIssue = 7
+	flagBodyF     = "--body-file"
+	verbIssue     = "issue"
+	verbPR        = "pr"
+	verbMilestone = "milestone"
+	goldenDir     = "testdata/golden"
+	goldenIssue   = 7
 )
 
 // fullIssue is an issue with every field set to a distinguishable value.
@@ -175,5 +176,63 @@ func TestPRCreateJSONNothingCreated(t *testing.T) {
 	code, out, errOut := runForgeEnv(writeEnv(&writeForge{err: errors.New("down"), change: forge.Change{}}), prCreateArgs(t, flagJSON)...)
 	if code != 1 || out != "" || errOut == "" {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// fullMilestone is a milestone with every field set to a distinguishable value.
+func fullMilestone() forge.Milestone {
+	return forge.Milestone{Number: 4, Title: "M4", Description: "fourth", State: "open",
+		OpenIssues: 2, ClosedIssues: 5, URL: "https://x/milestone/4"}
+}
+
+func TestMilestoneWriteJSONGolden(t *testing.T) {
+	cases := []struct {
+		golden string
+		args   []string
+	}{
+		{"forge_milestone_create", []string{verbMilestone, "create", "--title", "M4"}},
+		{"forge_milestone_edit", []string{verbMilestone, "edit", "M4", "--description-file", bodyFile(t, "new")}},
+	}
+	for _, c := range cases {
+		t.Run(c.golden, func(t *testing.T) {
+			w := &writeForge{milestone: fullMilestone(), milestones: []forge.Milestone{{Number: 4, Title: "M4"}}}
+			code, out, errOut := runForgeEnv(writeEnv(w), append(c.args, flagJSON)...)
+			if code != 0 || errOut != "" {
+				t.Fatalf("code %d err %q", code, errOut)
+			}
+			checkGolden(t, c.golden, out)
+		})
+	}
+}
+
+// Without --json the milestone commands print what they always did: create the number, edit nothing.
+func TestMilestoneWriteTextUnchanged(t *testing.T) {
+	w := &writeForge{milestone: fullMilestone(), milestones: []forge.Milestone{{Number: 4, Title: "M4"}}}
+	code, out, _ := runForgeEnv(writeEnv(w), verbMilestone, "create", "--title", "M4")
+	if code != 0 || out != "4\n" {
+		t.Errorf("create: code %d out %q", code, out)
+	}
+	code, out, _ = runForgeEnv(writeEnv(w), verbMilestone, "edit", "M4", "--state", "closed")
+	if code != 0 || out != "" {
+		t.Errorf("edit: code %d out %q", code, out)
+	}
+}
+
+func TestMilestoneEditJSONAmbiguous(t *testing.T) {
+	dup := &writeForge{milestones: []forge.Milestone{{Number: 3, Title: "M"}, {Number: 8, Title: "M"}}}
+	code, out, errOut := runForgeEnv(writeEnv(dup), verbMilestone, "edit", "M", "--title", "N", flagJSON)
+	if code != 2 || out != "" || !strings.Contains(errOut, "3 and 8") || len(dup.msEdits) != 0 {
+		t.Errorf("code %d out %q err %q edits %v", code, out, errOut, dup.msEdits)
+	}
+}
+
+// With --json a forge error keeps stdout empty and the error on stderr.
+func TestMilestoneWriteJSONForgeError(t *testing.T) {
+	w := &writeForge{err: errors.New("down"), milestones: []forge.Milestone{{Number: 4, Title: "M4"}}}
+	for _, args := range [][]string{{"create", "--title", "M4"}, {"edit", "M4", "--state", "closed"}} {
+		code, out, errOut := runForgeEnv(writeEnv(w), append([]string{verbMilestone}, append(args, flagJSON)...)...)
+		if code != 1 || out != "" || !strings.Contains(errOut, "down") {
+			t.Errorf("%v: code %d out %q err %q", args, code, out, errOut)
+		}
 	}
 }

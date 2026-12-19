@@ -43,6 +43,7 @@ type writeForge struct {
 	issue      forge.Issue      // answer of CreateIssue and EditIssue when its Number is set
 	posted     protocol.Comment // answer of the comment calls when its URL is set
 	change     forge.Change     // answer of CreateChange when its Number is set
+	milestone  forge.Milestone  // answer of CreateMilestone and EditMilestone when its Number is set
 }
 
 type msEdit struct {
@@ -120,10 +121,16 @@ func (w *writeForge) Milestones(context.Context, string) ([]forge.Milestone, err
 	return w.milestones, w.err
 }
 func (w *writeForge) CreateMilestone(_ context.Context, title, desc string) (forge.Milestone, error) {
+	if w.milestone.Number != 0 {
+		return w.milestone, w.err
+	}
 	return forge.Milestone{Number: 5, Title: title, Description: desc}, w.err
 }
 func (w *writeForge) EditMilestone(_ context.Context, n int, title, desc, state *string) (forge.Milestone, error) {
 	w.msEdits = append(w.msEdits, msEdit{n, title, desc, state})
+	if w.milestone.Number != 0 {
+		return w.milestone, w.err
+	}
 	return forge.Milestone{Number: n}, w.err
 }
 

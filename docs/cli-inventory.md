@@ -81,8 +81,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge label create` | no | → #987 | → #991 | → #992 | none |
 | `forge label list` | no | default | → #991 | → #992 | none |
 | `forge milestone` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge milestone create` | no | → #987 | → #991 | → #992 | none |
-| `forge milestone edit` | no | → #987 | → #991 | → #992 | none |
+| `forge milestone create` | no | flag | → #991 | → #992 | none |
+| `forge milestone edit` | no | flag | → #991 | → #992 | none |
 | `forge milestone list` | no | default | → #991 | → #992 | none |
 | `forge milestone view` | no | default | → #991 | → #992 | none |
 | `forge pr` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |

@@ -498,22 +498,28 @@ func (e *forgeEnv) loadRepo(cmd *cobra.Command) (repoconfig.Repo, error) {
 
 func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 	var createTitle string
+	var createJSON *bool
 	create := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create --title T [--description-file F]", Short: "Create a milestone; prints its number", Args: forgeArgs(0),
-		RunE: func(cmd *cobra.Command, _ []string) error { return runMilestoneCreate(env, cmd, createTitle) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runMilestoneCreate(env, cmd, createTitle, *createJSON)
+		},
 	}
+	createJSON = addJSONFlag(create)
 	create.Flags().StringVar(&createTitle, "title", "", "the title (required)")
 	create.Flags().String("description-file", "", "file with the description")
 
 	var newTitle, newState string
+	var editJSON *bool
 	edit := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "edit <title> [--title T] [--description-file F] [--state open|closed]", Short: "Edit the milestone with this title", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMilestoneEdit(env, cmd, args[0], newTitle, newState)
+			return runMilestoneEdit(env, cmd, args[0], newTitle, newState, *editJSON)
 		},
 	}
+	editJSON = addJSONFlag(edit)
 	edit.Flags().StringVar(&newTitle, "title", "", "the new title")
 	edit.Flags().String("description-file", "", "file with the new description")
 	edit.Flags().StringVar(&newState, "state", "", "open or closed")
@@ -521,7 +527,7 @@ func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 }
 
 // runMilestoneCreate is `milestone create`: the title is required, the description comes from the file.
-func runMilestoneCreate(env *forgeEnv, cmd *cobra.Command, title string) error {
+func runMilestoneCreate(env *forgeEnv, cmd *cobra.Command, title string, asJSON bool) error {
 	if err := requireTitle(cmd, title); err != nil {
 		return err
 	}
@@ -537,8 +543,10 @@ func runMilestoneCreate(env *forgeEnv, cmd *cobra.Command, title string) error {
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(env.stdout(cmd), "%d\n", m.Number)
-		return err
+		return env.emit(cmd, asJSON, func(w io.Writer) error {
+			_, err := fmt.Fprintf(w, "%d\n", m.Number)
+			return err
+		}, func() any { return renderMilestoneWithURL(m) })
 	})
 }
 
@@ -574,7 +582,7 @@ func readMilestoneEdits(cmd *cobra.Command, newTitle, newState string) (mileston
 }
 
 // runMilestoneEdit is `milestone edit <title>`: the flags are checked before the forge is touched.
-func runMilestoneEdit(env *forgeEnv, cmd *cobra.Command, name, newTitle, newState string) error {
+func runMilestoneEdit(env *forgeEnv, cmd *cobra.Command, name, newTitle, newState string, asJSON bool) error {
 	e, err := readMilestoneEdits(cmd, newTitle, newState)
 	if err != nil {
 		return err
@@ -584,8 +592,11 @@ func runMilestoneEdit(env *forgeEnv, cmd *cobra.Command, name, newTitle, newStat
 		if err != nil {
 			return err
 		}
-		_, err = f.EditMilestone(cmd.Context(), m.Number, e.title, e.desc, e.state)
-		return err
+		edited, err := f.EditMilestone(cmd.Context(), m.Number, e.title, e.desc, e.state)
+		if err != nil {
+			return err
+		}
+		return env.emit(cmd, asJSON, func(io.Writer) error { return nil }, func() any { return renderMilestoneWithURL(edited) })
 	})
 }
 
