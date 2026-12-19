@@ -32,7 +32,7 @@ written to `lighthouse.toml`. It reports and proposes; the human applies.
 lighthouse agent-audit
 ```
 
-Exit 0 is measured, also with findings. Exit 2 with `agent-audit: COULD NOT CHECK — <reason>` on
+Exit 0 is measured, also with findings. Exit 3 (2 with a binary from before #993) with `agent-audit: COULD NOT CHECK — <reason>` on
 stderr: report that line and stop. A source with `COULD NOT CHECK` under `Sources` was not
 measured; name it in the report, never read it as clean. `managed` is always `COULD NOT CHECK`:
 managed settings are not read.

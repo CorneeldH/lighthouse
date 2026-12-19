@@ -55,8 +55,8 @@ func TestAgentAuditNoRepoRoot(t *testing.T) {
 	testpath.SetHome(t, t.TempDir())
 	t.Chdir(dir)
 	code, out, errOut := runAgentAudit(t)
-	if code != 2 || out != "" {
-		t.Errorf("exit %d, stdout %q; want 2 and no stdout", code, out)
+	if code != 3 || out != "" {
+		t.Errorf("exit %d, stdout %q; want 3 and no stdout", code, out)
 	}
 	if !strings.HasPrefix(errOut, "agent-audit: COULD NOT CHECK — ") {
 		t.Errorf("stderr = %q, want agent-audit: COULD NOT CHECK — …", errOut)
@@ -66,8 +66,8 @@ func TestAgentAuditNoRepoRoot(t *testing.T) {
 func TestAgentAuditBrokenConfig(t *testing.T) {
 	agentAuditTree(t, map[string]string{"lighthouse.toml": "[agent_audit]\ntop = \"ten\"\n"})
 	code, out, errOut := runAgentAudit(t)
-	if code != 2 || out != "" {
-		t.Errorf("exit %d, stdout %q; want 2 and no stdout", code, out)
+	if code != 3 || out != "" {
+		t.Errorf("exit %d, stdout %q; want 3 and no stdout", code, out)
 	}
 	if !strings.HasPrefix(errOut, "agent-audit: COULD NOT CHECK — ") || !strings.Contains(errOut, "agent_audit.top") {
 		t.Errorf("stderr = %q, want the COULD NOT CHECK line naming agent_audit.top", errOut)
@@ -146,5 +146,15 @@ func TestAgentAuditKnowsHookNames(t *testing.T) {
 `
 	if !strings.Contains(out, want) {
 		t.Errorf("stdout lacks %q:\n%s", want, out)
+	}
+}
+
+// Classification: cli-output. Fails when a wrong --only value on agent-audit is answered with exit 3:
+// 3 is COULD NOT CHECK, so a typo would read as "the audit could not measure".
+func TestAgentAuditUsageErrorIsNotCouldNotCheck(t *testing.T) {
+	agentAuditTree(t, map[string]string{".claude/settings.json": `{}`})
+	code, _, errOut := runAgentAudit(t, "--only", "bogus")
+	if code == 0 || code == exitCouldNotCheck {
+		t.Errorf("exit %d, want a usage exit that is neither 0 nor 3; stderr %q", code, errOut)
 	}
 }
