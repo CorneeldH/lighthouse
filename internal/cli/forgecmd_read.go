@@ -57,7 +57,8 @@ func newForgeIssueViewCommand(env *forgeEnv) *cobra.Command {
 	var field string
 	var comments bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue view 123 --comments",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "view <number> [--comments] [--field PATH]", Short: "Show an issue as JSON", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -90,7 +91,8 @@ func newForgeIssueListCommand(env *forgeEnv) *cobra.Command {
 	var field string
 	var filter forge.IssueFilter
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue list --state all --label bug",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "list [--state S] [--label L] [--milestone TITLE] [--field PATH]", Short: "List issues as JSON", Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			switch filter.State {
@@ -121,7 +123,8 @@ func newForgeIssueListCommand(env *forgeEnv) *cobra.Command {
 func newForgeIssueSearchCommand(env *forgeEnv) *cobra.Command {
 	var field string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue search \"flaky test\"",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "search <text> [--field PATH]", Short: "Search issues as JSON", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return env.read(cmd, field, func(f forge.Forge) (any, error) {
@@ -153,7 +156,8 @@ func newForgeIssueBlockingCommand(env *forgeEnv) *cobra.Command {
 func newForgeBlockerListCommand(env *forgeEnv, name, short string, get func(forge.Forge, context.Context, int) ([]forge.Blocker, error)) *cobra.Command {
 	var field string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue " + name + " 123",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         name + " <number> [--field PATH]", Short: short, Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -178,7 +182,8 @@ func newForgeBlockerListCommand(env *forgeEnv, name, short string, get func(forg
 func newForgeIssueChangesCommand(env *forgeEnv) *cobra.Command {
 	var field string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue changes 123",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "changes <number> [--field PATH]", Short: "List the pull requests that close or mention an issue", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -215,7 +220,8 @@ func newForgePRCommand(env *forgeEnv) *cobra.Command {
 	var field string
 	var comments bool
 	view := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge pr view 45 --comments",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "view <number> [--comments] [--field PATH]", Short: "Show a pull request as JSON", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -249,7 +255,8 @@ func newForgePRCommand(env *forgeEnv) *cobra.Command {
 func newForgePRListCommand(env *forgeEnv) *cobra.Command {
 	var field, state string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge pr list --state merged",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "list [--state open|merged|closed|all] [--field PATH]", Short: "List pull requests as JSON", Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			switch state {
@@ -275,7 +282,8 @@ func newForgeMilestoneCommand(env *forgeEnv) *cobra.Command {
 	cmd := forgeGroup("milestone", "Read and write milestones")
 	var listField, listState, viewField string
 	list := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge milestone list --state all",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "list [--state S] [--field PATH]", Short: "List milestones as JSON", Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			switch listState {
@@ -299,7 +307,8 @@ func newForgeMilestoneCommand(env *forgeEnv) *cobra.Command {
 	list.Flags().StringVar(&listState, "state", "", "open (default), closed or all")
 	addFieldFlag(list, &listField)
 	view := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge milestone view \"v1.0\"",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "view <title> [--field PATH]", Short: "Show the milestone with this title as JSON", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return env.read(cmd, viewField, func(f forge.Forge) (any, error) {
@@ -348,7 +357,8 @@ func newForgeLabelCommand(env *forgeEnv) *cobra.Command {
 	cmd := forgeGroup("label", "Read labels")
 	var field string
 	list := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge label list",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "list [--field PATH]", Short: "List the label names as JSON", Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return env.read(cmd, field, func(f forge.Forge) (any, error) {
@@ -369,7 +379,8 @@ func newForgePRChecksCommand(env *forgeEnv) *cobra.Command {
 	var field string
 	var failedLog bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge pr checks 45 --failed-log",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "checks <number> [--failed-log] [--field PATH]", Short: "Show the CI checks of a pull request as JSON", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -436,7 +447,8 @@ func (e *forgeEnv) printFailedLogs(cmd *cobra.Command, number int) error {
 
 func newForgeVisibilityCommand(env *forgeEnv) *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge visibility",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "visibility", Short: "Print the visibility of the repository: public, internal or private", Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return env.write(cmd, func(f forge.Forge) error {

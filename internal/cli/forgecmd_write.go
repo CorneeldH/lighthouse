@@ -97,7 +97,8 @@ func newForgeIssueWriteCommands(env *forgeEnv) []*cobra.Command {
 // change after the optional comment.
 func newForgeIssueStateCommand(env *forgeEnv, name, short string, change func(forge.Forge, context.Context, int, string) error) *cobra.Command {
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue " + name + " 123 --body-file comment.md",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         name + " <number> [--body-file F]", Short: short, Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -120,7 +121,8 @@ func newForgeIssueStateCommand(env *forgeEnv, name, short string, change func(fo
 func newForgeIssueCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewIssue
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue create --title \"Fix the parser\" --body-file body.md --label bug",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "create --title T --body-file F [--label L]... [--milestone TITLE]", Short: "Create an issue; prints its number and URL",
 		Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -153,7 +155,8 @@ func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 	var title, milestone string
 	var addLabels, removeLabels []string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue edit 123 --add-label bug --remove-label triage",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "edit <number> [--title T] [--body-file F] [--milestone TITLE] [--add-label L]... [--remove-label L]...",
 		Short:       "Edit an issue; an empty --milestone removes the milestone", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -200,9 +203,10 @@ func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 // newForgeCommentCommand is `comment <number> --body-file F`; post sends it (issue or change).
 // onFail, when not nil, hears of a failure to open the forge or to post, with the raw error;
 // never of a failure to print the URL.
-func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error), onFail func(cmd *cobra.Command, n int, body string, err error)) *cobra.Command {
+func newForgeCommentCommand(env *forgeEnv, kind, short string, post func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error), onFail func(cmd *cobra.Command, n int, body string, err error)) *cobra.Command {
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge " + kind + " comment 123 --body-file comment.md",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "comment <number> --body-file F", Short: short, Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -235,7 +239,7 @@ func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge
 }
 
 func newForgeIssueCommentCommand(env *forgeEnv) *cobra.Command {
-	return newForgeCommentCommand(env, "Comment on an issue; prints the comment URL",
+	return newForgeCommentCommand(env, "issue", "Comment on an issue; prints the comment URL",
 		func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error) {
 			c, err := f.CreateComment(cmd.Context(), n, body)
 			return c.URL, err
@@ -248,7 +252,8 @@ func newForgeIssueCommentCommand(env *forgeEnv) *cobra.Command {
 func newForgeIssueBlockCommand(env *forgeEnv) *cobra.Command {
 	var by int
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue block 123 --by 120",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "block <number> --by <blocker>", Short: "Make issue <blocker> block issue <number>", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -295,7 +300,8 @@ func (e *forgeEnv) statusNames() []string {
 
 func newForgeIssueStatusCommand(env *forgeEnv) *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge issue status 123 \"In progress\"",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "status <number> [<status>]", Short: "Read an issue's board status, or move it to one (adding it to the board first)", Args: forgeArgsRange(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -363,7 +369,7 @@ func (e *forgeEnv) printStatus(cmd *cobra.Command, v map[string]any) error {
 
 func newForgePRWriteCommands(env *forgeEnv) []*cobra.Command {
 	return []*cobra.Command{newForgePRCreateCommand(env),
-		newForgeCommentCommand(env, "Comment on a pull request (merge request); prints the comment URL",
+		newForgeCommentCommand(env, "pr", "Comment on a pull request (merge request); prints the comment URL",
 			func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error) {
 				c, err := f.CreateChangeComment(cmd.Context(), n, body)
 				return c.URL, err
@@ -373,7 +379,8 @@ func newForgePRWriteCommands(env *forgeEnv) []*cobra.Command {
 func newForgePRCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewPR
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge pr create --title \"Fix the parser\" --body-file body.md",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "create --title T --body-file F [--head BRANCH] [--base BRANCH] [--milestone TITLE]", Short: "Create a pull request (merge request); prints its number and URL",
 		Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -446,7 +453,8 @@ func (e *forgeEnv) loadRepo(cmd *cobra.Command) (repoconfig.Repo, error) {
 func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 	var createTitle string
 	create := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge milestone create --title \"v1.0\" --description-file description.md",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "create --title T [--description-file F]", Short: "Create a milestone; prints its number", Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error { return runMilestoneCreate(env, cmd, createTitle) },
 	}
@@ -455,7 +463,8 @@ func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 
 	var newTitle, newState string
 	edit := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge milestone edit \"v1.0\" --state closed",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "edit <title> [--title T] [--description-file F] [--state open|closed]", Short: "Edit the milestone with this title", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMilestoneEdit(env, cmd, args[0], newTitle, newState)
@@ -544,7 +553,8 @@ var labelColorRE = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
 func newForgeLabelCreateCommand(env *forgeEnv) *cobra.Command {
 	var color string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge label create bug --color d73a4a",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "create <name> --color <hex>", Short: "Create a label; a label that exists already is no error",
 		Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -574,7 +584,8 @@ func newForgeAdvisoryCommand(env *forgeEnv) *cobra.Command {
 func newForgeAdvisoryCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewAdvisory
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse forge advisory create --title \"Token leak\" --body-file body.md --severity high",
+		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExit, todoExit),
 		Use:         "create --title T --body-file F --severity critical|high|medium|low",
 		Short:       "File a private report (a draft security advisory on GitHub, a confidential issue on GitLab); prints its id and URL",
 		Args:        forgeArgs(0),
