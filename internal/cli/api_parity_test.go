@@ -31,6 +31,7 @@ var parityCommands = map[string]string{
 	"get-telemetry-timeline":     "telemetry timeline",
 	"get-telemetry-trajectories": "telemetry trajectories",
 	"get-telemetry-trajectory":   "telemetry trajectories",
+	"get-hub-level":              "level",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception
@@ -44,6 +45,7 @@ type parityException struct {
 var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
+	"post-hub-ingest":    {Reason: "machine-tot-machine: de CLI-tegenhanger is de zendkant `lighthouse hub send`, niet een commando dat dit endpoint lokaal bedient"},
 }
 
 const openAPIPath = "../../web/openapi.json"

@@ -10,14 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/initcmd"
-	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -167,9 +165,9 @@ func levelConfig(root string) (string, map[string]levels.Stand, error) {
 }
 
 func writeLevel(out io.Writer, root string, in levels.Installed, files []levels.File) error {
-	since, err := time.Parse(time.RFC3339, in.Since)
+	since, err := installedSince(in)
 	if err != nil {
-		return fmt.Errorf("%s: since %q: %w", levels.InstalledPath, in.Since, err)
+		return err
 	}
 	day := since.UTC().Format("2006-01-02")
 	_, _ = fmt.Fprintf(out, "level: %s (since %s)\n", in.Level, day)
@@ -190,7 +188,7 @@ func writeLevel(out io.Writer, root string, in levels.Installed, files []levels.
 	_, _ = fmt.Fprintf(out, "%d components on\n", countOn(in, files))
 
 	if len(logged) > 0 {
-		counts, err := levellog.Count(root, since)
+		_, counts, err := ownLevelCounts(root)
 		if err != nil {
 			return err
 		}

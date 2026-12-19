@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/hubsync"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
@@ -53,6 +55,9 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		// Set so the OpenAPI snapshot includes the brake endpoints.
 		BrakeFaults:    func(context.Context) ([]brakefaults.Fault, error) { return nil, nil },
 		MarkBrakeFault: func(context.Context, int64) ([]brakefaults.Fault, error) { return nil, nil },
+		// Set so the OpenAPI snapshot includes the hub endpoints.
+		HubIngest: http.NotFoundHandler(),
+		HubLevel:  func(context.Context, string) (hubsync.LevelReport, error) { return hubsync.LevelReport{}, nil },
 	}
 }
 

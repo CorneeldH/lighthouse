@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,9 +13,11 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 // levelRepo is a git repository with the given components.toml and lighthouse.toml (either
@@ -394,3 +398,37 @@ func TestLevelBrokenHostTomlIsOneNote(t *testing.T) {
 		t.Errorf("want one note about host.toml, got %d:\n%s", n, stdout)
 	}
 }
+
+// Classification: a parity change; the surface is the hub level endpoint against `lighthouse
+// level`. It fails when the endpoint counts the own log differently from the command (another
+// since, another repo root, or no own count at all).
+func TestHubLevelEndpointMatchesCLI(t *testing.T) {
+	const logComponent = "md-link-check"
+	root := levelRepo(t, lightInstalled(), "")
+	since := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{since.Add(-time.Hour), since.Add(time.Hour), since.Add(2 * time.Hour)} {
+		if err := levellog.Append(root, logComponent, "broken link", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _, code := runLevel(t)
+	if code != 0 {
+		t.Fatalf("level exit %d", code)
+	}
+	st, err := store.OpenShared(context.Background(), filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	hub := hostconfig.Hub{Machine: hubName, Machines: map[string]hostconfig.HubMachine{"laptop": {TokenFile: "x"}}}
+	rep, err := hubLevelFunc(st.DB, hub)(context.Background(), "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("%s  would have reported %d× since", logComponent, rep.Counts[logComponent][hubName])
+	if rep.Counts[logComponent][hubName] != 2 || !strings.Contains(out, want) {
+		t.Errorf("endpoint counts %v, CLI output %q: want both 2", rep.Counts, out)
+	}
+}
+
+const hubName = "hub"

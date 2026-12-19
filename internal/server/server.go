@@ -12,6 +12,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/hubsync"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/runs"
@@ -62,6 +63,11 @@ type Deps struct {
 	// MarkBrakeFault marks fault id seen and returns the new list; brakefaults.ErrStillOpen or
 	// brakefaults.ErrUnknown refuses the mark. nil leaves the brake endpoints out.
 	MarkBrakeFault func(ctx context.Context, id int64) ([]brakefaults.Fault, error)
+	// HubIngest serves POST /api/hub/ingest; nil leaves the route out.
+	HubIngest http.Handler
+	// HubLevel reads the level log counts of one repo slug, since derived by the closure; nil
+	// leaves the endpoint out.
+	HubLevel func(context.Context, string) (hubsync.LevelReport, error)
 }
 
 // New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
@@ -103,6 +109,7 @@ func New(site fs.FS, d Deps) http.Handler {
 	if d.BrakeFaults != nil && d.MarkBrakeFault != nil {
 		registerBrake(api, d.BrakeFaults, d.MarkBrakeFault)
 	}
+	registerHub(api, d)
 
 	if d.Node != nil {
 		mux.Handle("/api/node/", d.Node)
