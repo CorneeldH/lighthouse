@@ -10,7 +10,7 @@ import (
 
 // exitPin pins one command's Exit: line to a measured behavior: running args must end with exit
 // code `code`, and the Exit: line of the command must name `code` with the meaning `word`
-// (for example "2 usage").
+// (for example "2 wrong usage").
 type exitPin struct {
 	args []string
 	code int
@@ -29,7 +29,44 @@ type exitPin struct {
 //   - DisableFlagParsing command: read the RunE and take the first validation that fails before
 //     a side effect (for example a missing argument); record the measured code.
 //   - Parent without subcommand: args = [<path...>]; measure.
-var exitPins = map[string]exitPin{}
+var exitPins = map[string]exitPin{
+	// forge: every row is 2, the forgeUsage exit (measured). A parent without subcommand and an
+	// unknown flag (SetFlagErrorFunc of the forge command) both end in forgeUsage; forge api
+	// parses its own flags by hand and rejects the unknown one the same way.
+	"forge":                  {[]string{"forge"}, 2, "wrong usage"},
+	"forge advisory":         {[]string{"forge", "advisory"}, 2, "wrong usage"},
+	"forge advisory create":  {[]string{"forge", "advisory", "create", "--no-such-flag"}, 2, "wrong usage"},
+	"forge api":              {[]string{"forge", "api", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue":            {[]string{"forge", "issue"}, 2, "wrong usage"},
+	"forge issue block":      {[]string{"forge", "issue", "block", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue blockers":   {[]string{"forge", "issue", "blockers", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue blocking":   {[]string{"forge", "issue", "blocking", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue changes":    {[]string{"forge", "issue", "changes", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue close":      {[]string{"forge", "issue", "close", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue comment":    {[]string{"forge", "issue", "comment", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue create":     {[]string{"forge", "issue", "create", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue edit":       {[]string{"forge", "issue", "edit", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue list":       {[]string{"forge", "issue", "list", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue reopen":     {[]string{"forge", "issue", "reopen", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue search":     {[]string{"forge", "issue", "search", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue status":     {[]string{"forge", "issue", "status", "--no-such-flag"}, 2, "wrong usage"},
+	"forge issue view":       {[]string{"forge", "issue", "view", "--no-such-flag"}, 2, "wrong usage"},
+	"forge label":            {[]string{"forge", "label"}, 2, "wrong usage"},
+	"forge label create":     {[]string{"forge", "label", "create", "--no-such-flag"}, 2, "wrong usage"},
+	"forge label list":       {[]string{"forge", "label", "list", "--no-such-flag"}, 2, "wrong usage"},
+	"forge milestone":        {[]string{"forge", "milestone"}, 2, "wrong usage"},
+	"forge milestone create": {[]string{"forge", "milestone", "create", "--no-such-flag"}, 2, "wrong usage"},
+	"forge milestone edit":   {[]string{"forge", "milestone", "edit", "--no-such-flag"}, 2, "wrong usage"},
+	"forge milestone list":   {[]string{"forge", "milestone", "list", "--no-such-flag"}, 2, "wrong usage"},
+	"forge milestone view":   {[]string{"forge", "milestone", "view", "--no-such-flag"}, 2, "wrong usage"},
+	"forge pr":               {[]string{"forge", "pr"}, 2, "wrong usage"},
+	"forge pr checks":        {[]string{"forge", "pr", "checks", "--no-such-flag"}, 2, "wrong usage"},
+	"forge pr comment":       {[]string{"forge", "pr", "comment", "--no-such-flag"}, 2, "wrong usage"},
+	"forge pr create":        {[]string{"forge", "pr", "create", "--no-such-flag"}, 2, "wrong usage"},
+	"forge pr list":          {[]string{"forge", "pr", "list", "--no-such-flag"}, 2, "wrong usage"},
+	"forge pr view":          {[]string{"forge", "pr", "view", "--no-such-flag"}, 2, "wrong usage"},
+	"forge visibility":       {[]string{"forge", "visibility", "--no-such-flag"}, 2, "wrong usage"},
+}
 
 // runPin runs the pinned args through execute on a fresh root and returns the exit code.
 func runPin(t *testing.T, p exitPin) int {

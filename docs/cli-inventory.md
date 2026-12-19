@@ -59,39 +59,39 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `evidence check` | no | → #988 | → #991 | → #992 | none |
 | `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
 | `evidence run` | no | → #988 | → #991 | → #992 | none |
-| `forge` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge advisory` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge advisory create` | no | → #987 | → #991 | → #992 | none |
-| `forge api` | no | it prints the response body of the forge API unchanged, which is JSON when the forge answers JSON | → #991 | → #992 | none |
-| `forge issue` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge issue block` | no | → #987 | → #991 | → #992 | none |
-| `forge issue blockers` | no | default | → #991 | → #992 | none |
-| `forge issue blocking` | no | default | → #991 | → #992 | none |
-| `forge issue changes` | no | default | → #991 | → #992 | none |
-| `forge issue close` | no | → #987 | → #991 | → #992 | none |
-| `forge issue comment` | no | → #987 | → #991 | → #992 | none |
-| `forge issue create` | no | → #987 | → #991 | → #992 | none |
-| `forge issue edit` | no | → #987 | → #991 | → #992 | none |
-| `forge issue list` | no | default | → #991 | → #992 | none |
-| `forge issue reopen` | no | → #987 | → #991 | → #992 | none |
-| `forge issue search` | no | default | → #991 | → #992 | none |
-| `forge issue status` | no | default | → #991 | → #992 | none |
-| `forge issue view` | no | default | → #991 | → #992 | none |
-| `forge label` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge label create` | no | → #987 | → #991 | → #992 | none |
-| `forge label list` | no | default | → #991 | → #992 | none |
-| `forge milestone` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge milestone create` | no | → #987 | → #991 | → #992 | none |
-| `forge milestone edit` | no | → #987 | → #991 | → #992 | none |
-| `forge milestone list` | no | default | → #991 | → #992 | none |
-| `forge milestone view` | no | default | → #991 | → #992 | none |
-| `forge pr` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge pr checks` | no | default | → #991 | → #992 | none |
-| `forge pr comment` | no | → #987 | → #991 | → #992 | none |
-| `forge pr create` | no | → #987 | → #991 | → #992 | none |
-| `forge pr list` | no | default | → #991 | → #992 | none |
-| `forge pr view` | no | default | → #991 | → #992 | none |
-| `forge visibility` | no | → #987 | → #991 | → #992 | none |
+| `forge` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `forge advisory` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `forge advisory create` | no | → #987 | → #991 | yes | none |
+| `forge api` | no | it prints the response body of the forge API unchanged, which is JSON when the forge answers JSON | → #991 | yes | none |
+| `forge issue` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `forge issue block` | no | → #987 | → #991 | yes | none |
+| `forge issue blockers` | no | default | → #991 | yes | none |
+| `forge issue blocking` | no | default | → #991 | yes | none |
+| `forge issue changes` | no | default | → #991 | yes | none |
+| `forge issue close` | no | → #987 | → #991 | yes | none |
+| `forge issue comment` | no | → #987 | → #991 | yes | none |
+| `forge issue create` | no | → #987 | → #991 | yes | none |
+| `forge issue edit` | no | → #987 | → #991 | yes | none |
+| `forge issue list` | no | default | → #991 | yes | none |
+| `forge issue reopen` | no | → #987 | → #991 | yes | none |
+| `forge issue search` | no | default | → #991 | yes | none |
+| `forge issue status` | no | default | → #991 | yes | none |
+| `forge issue view` | no | default | → #991 | yes | none |
+| `forge label` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `forge label create` | no | → #987 | → #991 | yes | none |
+| `forge label list` | no | default | → #991 | yes | none |
+| `forge milestone` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `forge milestone create` | no | → #987 | → #991 | yes | none |
+| `forge milestone edit` | no | → #987 | → #991 | yes | none |
+| `forge milestone list` | no | default | → #991 | yes | none |
+| `forge milestone view` | no | default | → #991 | yes | none |
+| `forge pr` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `forge pr checks` | no | default | → #991 | yes | none |
+| `forge pr comment` | no | → #987 | → #991 | yes | none |
+| `forge pr create` | no | → #987 | → #991 | yes | none |
+| `forge pr list` | no | default | → #991 | yes | none |
+| `forge pr view` | no | default | → #991 | yes | none |
+| `forge visibility` | no | → #987 | → #991 | yes | none |
 | `gate` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `gate go` | no | it passes the output of the command it runs through unchanged | → #991 | → #992 | passthrough |
 | `gate node` | no | it passes the output of the npm scripts it runs through unchanged | → #991 | → #992 | passthrough |
