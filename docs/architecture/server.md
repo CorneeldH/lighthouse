@@ -68,22 +68,25 @@ own; it shows what the tick, triage and the board decide. The periodic report of
     (`web/src/components/Header.tsx`), all only on `stale`. Repair: [Build from a clone](../install.md#build-from-a-clone).
   - `/ui-build.json` exposes the checkout path to whoever can reach the server. Accepted: the tailnet is the boundary.
 - **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
-  the lock on its database and runs the migrations. On SIGINT or SIGTERM it shuts down within 10
-  seconds, closes the database and exits 0, also when the deadline cut connections short.
+  the lock on its database and runs the migrations (numbered, atomic). On SIGINT or SIGTERM it
+  shuts down within 10 s, closes the database and exits 0, also when the deadline cut connections.
 - **Forge blocks.** `internal/overview` builds the lists of open questions and returned issues
-  (a `🤖 Afgehandeld` from an untrusted author does not settle a Returned there) and `internal/priorities` the prioritisation view, ordered by the weight of
-  `internal/prioweight`. `refresher.go` in `internal/server` rebuilds them on an interval and
-  serves the stored result; `internal/forgecache` is the persistent store behind the ETag cache
-  of the forge client.
-- **The database.** `internal/store` opens the SQLite database that serve, tick and run share,
-  with numbered migrations that run atomically.
+  (a `🤖 Afgehandeld` from an untrusted author does not settle a Returned there) and
+  `internal/priorities` the prioritisation view, ordered by `internal/prioweight`. `refresher.go`
+  in `internal/server` rebuilds them on an interval and serves the stored result;
+  `internal/forgecache` is the persistent store behind the forge client's ETag cache.
+- **The database.** `internal/store` opens the SQLite database that serve, tick and run share.
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
-  classification and labelling rules; `internal/telemetry/report/e2efixture` seeds a database for
-  the Playwright tests in `web/e2e`.
+  classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
   Its `report.*View` functions build each endpoint's JSON; the handlers in `internal/server/telemetry.go`
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`.
+- **Levels.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
+  (`server.LevelReader`, `internal/server/levels.go`); `newLevelReader` (`internal/cli/serve_levels.go`)
+  maps each slug of `[dispatch] repos` to its checkout. A repo with no path or no git repository is
+  `available: false` with a `reason`, status 200, not an error; unknown slug 404, bad moment 422.
+  The report is `internal/levelreport`, as in `lighthouse level --json`. Tab *Levels*; logbook per machine.
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,
   not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled

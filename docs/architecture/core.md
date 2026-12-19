@@ -184,21 +184,21 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 - **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`.
   `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
-  `off` hook, writes a `log` hook's verdict to `internal/levellog`, and turns the verdict into an
-  exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
+  `off` hook, writes a `log` hook's verdict to `internal/levellog` (`Entries`, `ParseMoment` read
+  it back) and turns the verdict into an exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
   every hook in `pack/core/hooks/blocking`. The hooks themselves live in `internal/hooks`, with the
   heavier gates in their own packages: `internal/commitgate` (main-commit-gate, commit-test-gate),
   `internal/bashwrites` and `internal/turnroots` (what a Bash call wrote, in which checkout),
   `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody`
-  (pr-create-gate) and `internal/workflowguard` (workflow-push-gate).
+  (pr-create-gate) and `internal/workflowguard` (workflow-push-gate). `internal/levelreport` is the
+  only place the level report is built; `lighthouse level` and `serve` share it.
 - **Finding git commands.** `internal/gitinvocations` finds `git commit` and `git push` in an
   arbitrary shell command, also behind `cd` and `git -C`; every git path that comes back from git
   goes through `internal/gitpath` so that Windows output compares the same.
 - **The chain on a forge.** The skills talk to the forge through `lighthouse forge`, built on
-  `internal/forge` (GitHub over REST, GitLab, with the shared contract in
-  `internal/forge/forgesuite` and fakes in `internal/forge/forgetest` and
-  `internal/forge/gitlabtest`). `internal/boardstart` moves the board status, `internal/issuestate`
-  holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
+  `internal/forge` (GitHub over REST, GitLab, contract in `internal/forge/forgesuite`, fakes in
+  `internal/forge/forgetest` and `internal/forge/gitlabtest`). `internal/boardstart` moves the
+  board status, `internal/issuestate` holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
   posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
