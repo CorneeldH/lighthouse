@@ -67,3 +67,5 @@ graph LR
   usage --> init
 ```
 <!-- lighthouse:end architecture -->
+
+What is in the binary, what only this repo has and what is on its way in is in [factory.md](factory.md).

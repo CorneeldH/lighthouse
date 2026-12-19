@@ -999,3 +999,33 @@ func TestForgeStatusEmptyIsError(t *testing.T) {
 		t.Errorf("err = %v, want an error naming forge.status", err)
 	}
 }
+
+// TestEvidenceUIKeysAreKnown pins the three [evidence] keys of a UI Command cell: they load, they
+// have no default, and any other key of the table is still refused.
+func TestEvidenceUIKeysAreKnown(t *testing.T) {
+	toml := "[evidence]\nui_command = \"npx playwright test\"\nui_test_dir = \"e2e/\"\n" +
+		"ui_setup = [\"npm ci\", \"npx playwright install chromium\"]\n"
+	c, err := Parse([]byte(toml), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"evidence.ui_command":  "npx playwright test",
+		"evidence.ui_test_dir": "e2e/",
+		"evidence.ui_setup":    []any{"npm ci", "npx playwright install chromium"},
+	} {
+		if got, err := Lookup(c, key); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Lookup(%s) = %v, %v; want %v", key, got, err, want)
+		}
+	}
+	if _, err := Parse([]byte("[evidence]\nbogus = 1\n"), "lighthouse.toml"); err == nil {
+		t.Error("[evidence] bogus = 1 was accepted")
+	}
+	empty, err := Parse([]byte("[project]\nlanguage = \"nl\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Lookup(empty, "evidence.ui_command"); !errors.Is(err, ErrNotSet) {
+		t.Errorf("Lookup without [evidence] = %v, want ErrNotSet", err)
+	}
+}

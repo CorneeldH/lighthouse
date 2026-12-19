@@ -12,7 +12,7 @@
       "bind": "a",
       "expect": {
         "stdout_contains": [
-          "/spec-review/2026-09-25-voorbeeld-design/"
+          "${repo}/.lighthouse/work/spec-review/2026-09-25-voorbeeld-design/"
         ]
       }
     },

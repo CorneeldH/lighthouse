@@ -181,3 +181,12 @@ func TestReadConfigRejectsPathsOutsideRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestReadConfigReadsForgeRepo(t *testing.T) {
+	const tomlFile = "lighthouse.toml"
+	root := fixtureRepo(t, map[string]string{tomlFile: "[forge]\nrepo = \"o/r\"\n"})
+	cfg, err := ReadConfig(root)
+	if err != nil || cfg.Repo != "o/r" {
+		t.Fatalf("got %+v, %v", cfg, err)
+	}
+}

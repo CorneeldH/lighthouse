@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 // checkFiles is a fixture that is clean after Generate: area x owns package a, the skill s and
 // the path web/index.html; area y has a direction doc and no architecture doc.
 func checkFiles() map[string]string {
-	return map[string]string{
+	return withFactory(map[string]string{
 		"go.mod":                      fixtureGoMod,
 		"a/a.go":                      "// Package a does A.\npackage a\n",
 		"web/index.html":              "<html></html>\n",
@@ -22,7 +23,7 @@ func checkFiles() map[string]string {
 		"docs/architecture/README.md": "# System\n",
 		"docs/architecture/x.md": "---\narea: x\nsummary: X does things.\npackages:\n  - a\nskills:\n  - pack/core/skills/s\npaths:\n" +
 			"  - path: web/index.html\n    summary: The page.\n---\n# X\n" + sixHeadings(),
-	}
+	})
 }
 
 func cleanRoot(t *testing.T, files map[string]string) string {
@@ -106,7 +107,8 @@ func TestCheckAreaWithoutDocIsFine(t *testing.T) {
 func TestCheckUnitWithoutArea(t *testing.T) {
 	root := cleanRoot(t, checkFiles())
 	edit(t, root, "b/b.go", "// Package b does B.\npackage b\n")
-	wantFindings(t, checkFindings(t, root), [2]string{"docs/architecture/README.md:1", "b"})
+	wantFindings(t, checkFindings(t, root), [2]string{"docs/architecture/README.md:1", "b"},
+		[2]string{fxFactoryDoc + ":3", staleMsg})
 }
 
 func TestCheckSkillWithoutArea(t *testing.T) {
@@ -249,7 +251,9 @@ func TestCheckBlockStale(t *testing.T) {
 		t.Fatal("no begin marker")
 	}
 	n := 1 + strings.Count(readRel(t, root, "docs/architecture/x.md")[:line], "\n")
-	wantFindings(t, got, [2]string{"docs/architecture/x.md:" + strconv.Itoa(n), "lighthouse architecture generate"})
+	wantFindings(t, got,
+		[2]string{fxFactoryDoc + ":3", staleMsg},
+		[2]string{"docs/architecture/x.md:" + strconv.Itoa(n), "lighthouse architecture generate"})
 }
 
 func TestCheckTooLong(t *testing.T) {
@@ -318,7 +322,8 @@ func TestCheckSorted(t *testing.T) {
 	// a/a.go (no package comment) sorts before docs/architecture/README.md (z has no area).
 	wantFindings(t, got,
 		[2]string{"a/a.go:1", "no package comment"},
-		[2]string{"docs/architecture/README.md:1", "z"})
+		[2]string{"docs/architecture/README.md:1", "z"},
+		[2]string{fxFactoryDoc + ":3", staleMsg})
 }
 
 func TestCheckFileUnderRetiredPlanningDir(t *testing.T) {
@@ -335,5 +340,181 @@ func TestCheckPlanningDirLookalikeIsFine(t *testing.T) {
 	edit(t, root, "docs/developer/planning-notes.md", "not under the directory\n")
 	if got := checkFindings(t, root); len(got) != 0 {
 		t.Fatalf("want none, got:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+const (
+	fxBFile     = "b/b.go"
+	fxBSource   = "// Package b does B.\npackage b\n"
+	fxWorkBody  = "a: 1\n"
+	staleMsg    = "generated block is out of date"
+	factoryHead = "---\n"
+	factoryTail = "---\n# Factory\n"
+	wayItem     = "on_the_way:\n  - path: b\n    issue: 7\n    summary: B is coming.\n"
+	repoItem    = "repo_only:\n  - path: b\n    reason: Kept.\n"
+)
+
+// factoryOnly is the findings about factory.md that are not about its generated block.
+func factoryOnly(t *testing.T, root string) []string {
+	t.Helper()
+	var out []string
+	for _, f := range checkFindings(t, root) {
+		if strings.HasPrefix(f, fxFactoryDoc+":") && !strings.Contains(f, staleMsg) && !strings.Contains(f, "no generated block") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// frontRoot is a fixture whose factory.md has the given hand-list front matter, not generated.
+func frontRoot(t *testing.T, front string) string {
+	t.Helper()
+	files := checkFiles()
+	files[fxBFile] = fxBSource
+	files[fxFactoryDoc] = factoryHead + front + factoryTail
+	return fixtureRepo(t, files)
+}
+
+func hasFinding(fs []string, part string) bool {
+	for _, f := range fs {
+		if strings.Contains(f, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// Classification: logic. Fails when a change that moves the factory block stops being reported.
+func TestCheckFactoryBlockOutOfDate(t *testing.T) {
+	base := checkFiles()
+	base["m/n/p1/p.go"] = "package p1\n"
+	base["m/n/p2/p.go"] = "package p2\n"
+	for name, edits := range map[string]map[string]string{
+		"new package":             {fxBFile: "// Package b.\npackage b\n"},
+		"package under prefix":    {"m/n/p3/p.go": "package p3\n"},
+		"pack workflow":           {fxPackWork: fxWorkBody},
+		"workflow without prefix": {fxCIWork: fxWorkBody},
+		"dogfood workflow":        {fxDogWork: fxWorkBody},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{}
+			for p, c := range base {
+				files[p] = c
+			}
+			root := cleanRoot(t, files)
+			if hasFinding(checkFindings(t, root), fxFactoryDoc+":") {
+				t.Fatalf("factory.md is not clean before the edit: %v", checkFindings(t, root))
+			}
+			for p, c := range edits {
+				edit(t, root, p, c)
+			}
+			if !hasFinding(checkFindings(t, root), fxFactoryDoc+":3: "+staleMsg) {
+				t.Errorf("no stale finding on factory.md: %v", checkFindings(t, root))
+			}
+		})
+	}
+}
+
+func TestCheckFactoryPathMissing(t *testing.T) {
+	root := frontRoot(t, "on_the_way:\n  - path: nope\n    issue: 7\n    summary: S.\n")
+	wantFindings(t, factoryOnly(t, root), [2]string{fxFactoryDoc + ":3", "path nope does not exist"})
+}
+
+func TestCheckFactoryRequiredFields(t *testing.T) {
+	for name, front := range map[string]string{
+		"way no path":    "on_the_way:\n  - issue: 7\n    summary: S.\n",
+		"way no issue":   "on_the_way:\n  - path: b\n    summary: S.\n",
+		"way no summary": "on_the_way:\n  - path: b\n    issue: 7\n",
+		"repo no path":   "repo_only:\n  - reason: R.\n",
+		"repo no reason": "repo_only:\n  - path: b\n",
+		"way issue abc":  "on_the_way:\n  - path: b\n    issue: abc\n    summary: S.\n",
+		"way issue 0":    "on_the_way:\n  - path: b\n    issue: 0\n    summary: S.\n",
+		"way issue -3":   "on_the_way:\n  - path: b\n    issue: -3\n    summary: S.\n",
+		"repo issue abc": "repo_only:\n  - path: b\n    reason: R.\n    issue: abc\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := factoryOnly(t, frontRoot(t, front)); len(got) == 0 {
+				t.Error("want a finding")
+			}
+		})
+	}
+	t.Run("repo without issue is fine", func(t *testing.T) {
+		wantFindings(t, factoryOnly(t, frontRoot(t, repoItem)))
+	})
+}
+
+func TestCheckFactoryOverlap(t *testing.T) {
+	way := "on_the_way:\n  - path: b\n    issue: 7\n    summary: S.\n"
+	for name, front := range map[string]string{
+		"equal":        way + "  - path: b\n    issue: 8\n    summary: S.\n",
+		"across lists": way + "repo_only:\n  - path: b\n    reason: R.\n",
+		"slash":        way + "  - path: b/\n    issue: 8\n    summary: S.\n",
+		"below":        way + "  - path: b/b.go\n    issue: 8\n    summary: S.\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := factoryOnly(t, frontRoot(t, front)); !hasFinding(got, "overlaps") {
+				t.Errorf("want an overlap finding, got %v", got)
+			}
+		})
+	}
+}
+
+func TestCheckFactoryMissingDoc(t *testing.T) {
+	files := checkFiles()
+	delete(files, fxFactoryDoc)
+	root := fixtureRepo(t, files)
+	if got := checkFindings(t, root); !hasFinding(got, fxFactoryDoc+":1: factory doc is missing") {
+		t.Errorf("no missing-doc finding: %v", got)
+	}
+	changed, err := Generate(root, genCfg)
+	if !errors.Is(err, ErrFactoryMissing) {
+		t.Fatalf("want ErrFactoryMissing, got %v", err)
+	}
+	if _, serr := os.Stat(filepath.Join(root, fxFactoryDoc)); !os.IsNotExist(serr) {
+		t.Errorf("generate created factory.md: %v", serr)
+	}
+	if !contains(changed, "docs/architecture/x.md") || !strings.Contains(readRel(t, root, "docs/architecture/x.md"), Begin()) {
+		t.Errorf("the other blocks were not written: %v", changed)
+	}
+}
+
+func TestCheckFactoryNoBinary(t *testing.T) {
+	files := checkFiles()
+	delete(files, fixtureMainFile)
+	root := fixtureRepo(t, files)
+	if _, err := Check(root, genCfg); err == nil {
+		t.Error("Check: want an error")
+	}
+	if _, err := Generate(root, genCfg); err == nil {
+		t.Error("Generate: want an error")
+	}
+}
+
+func TestCheckFactoryUnknownKey(t *testing.T) {
+	root := frontRoot(t, "bogus: 1\n")
+	if _, err := Check(root, genCfg); err == nil {
+		t.Error("want an error for an unknown key")
+	}
+}
+
+// Classification: logic. Fails when generate rewrites line endings or the hand list of factory.md.
+func TestGenerateKeepsCRLFOfFactory(t *testing.T) {
+	files := checkFiles()
+	files[fxBFile] = fxBSource
+	doc := strings.ReplaceAll(factoryHead+repoItem+factoryTail, "\n", "\r\n")
+	files[fxFactoryDoc] = doc
+	root := fixtureRepo(t, files)
+	if _, err := Generate(root, genCfg); err != nil {
+		t.Fatal(err)
+	}
+	got := readRel(t, root, fxFactoryDoc)
+	if strings.Contains(strings.ReplaceAll(got, "\r\n", ""), "\n") {
+		t.Errorf("CRLF not kept: %q", got)
+	}
+	if !strings.HasPrefix(got, strings.ReplaceAll(factoryHead+repoItem, "\n", "\r\n")) || !strings.Contains(got, Begin()) {
+		t.Errorf("hand list changed or block missing: %q", got)
+	}
+	if got := factoryOnly(t, root); len(got) != 0 {
+		t.Errorf("want none, got %v", got)
 	}
 }

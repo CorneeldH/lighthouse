@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
+	"github.com/CorneeldH/lighthouse/internal/levelreport"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 )
@@ -45,9 +49,14 @@ func levelRepo(t *testing.T, installed *levels.Installed, lighthouseTOML string)
 
 func runLevel(t *testing.T) (stdout, stderr string, code int) {
 	t.Helper()
+	return runLevelArgs(t)
+}
+
+func runLevelArgs(t *testing.T, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	root := NewRoot(bytes.NewReader(nil), &out, &errOut)
-	root.SetArgs([]string{"level"})
+	root.SetArgs(append([]string{"level"}, args...))
 	code = execute(root, &errOut)
 	return out.String(), errOut.String(), code
 }
@@ -223,12 +232,12 @@ func TestLevelCountsOnlyInstalledPackages(t *testing.T) {
 			in := lightInstalled()
 			in.Components = map[string]levels.Stand{"commit-test-gate": levels.StandOff, "md-link-check": levels.StandLog,
 				"code-language-check": levels.StandLog, "memory-gate": levels.StandLog, "secret-scan": levels.StandOff, "vuln-scan": levels.StandOff, "glossary": levels.StandOff}
-			for _, s := range []string{"write-issue", "fix-pr", "audit-worktrees", "audit-agent-config", "test-standard", "review-spec", "review-plan", "map-planned", "architecture-scan", "security-sweep"} {
+			for _, s := range []string{"write-issue", "fix-pr", "audit-worktrees", "audit-agent-config", "test-standard", "review-spec", "review-plan", "map-planned", "architecture-scan", "security-sweep", "reflect", "gsd-map-codebase"} {
 				in.Components["skill:"+s] = levels.StandOff
 			}
 			return in
 		}(), "13"},
-		{"strict", &levels.Installed{Level: "strict", Since: "2026-03-01T10:00:00Z", Components: map[string]levels.Stand{}}, "30"},
+		{"strict", &levels.Installed{Level: "strict", Since: "2026-03-01T10:00:00Z", Components: map[string]levels.Stand{}}, "32"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := levelRepo(t, tc.in, "")
@@ -392,5 +401,189 @@ func TestLevelBrokenHostTomlIsOneNote(t *testing.T) {
 	}
 	if n := strings.Count(stdout, "workflow pusher: cannot check"); n != 1 || !strings.Contains(stdout, "host.toml") {
 		t.Errorf("want one note about host.toml, got %d:\n%s", n, stdout)
+	}
+}
+
+const (
+	flagJSON      = "--json"
+	flagSince     = "--since"
+	compA         = "md-link-check"
+	compB         = "gofmt-check"
+	logLineBroken = "broken link"
+)
+
+// Classification: a cli-output change; the surface is the stdout of `level --json`. It fails when
+// the JSON differs from what levelreport.Build gives for the same repo.
+func TestLevelJSONMatchesBuild(t *testing.T) {
+	root := levelRepo(t, lightInstalled(), "")
+	if err := levellog.Append(root, compA, logLineBroken, time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := runLevelArgs(t, flagJSON)
+	if code != 0 || errOut != "" {
+		t.Fatalf("code %d stderr %q", code, errOut)
+	}
+	var got levelreport.LevelReport
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	want, err := levelreport.Build(root, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// Classification: a cli-output change; the surface is stdout in JSON mode. It fails when the
+// pusher note is written next to the JSON document.
+func TestLevelJSONHasNoPusherNote(t *testing.T) {
+	root, host := pusherRepo(t, "")
+	if err := os.WriteFile(host, []byte(hostWith(root, pusherBare)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if text, _, _ := runLevel(t); !strings.Contains(text, "workflow pusher:") {
+		t.Fatalf("text mode shows no pusher note, the test proves nothing:\n%s", text)
+	}
+	out, _, code := runLevelArgs(t, flagJSON)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	dec := json.NewDecoder(strings.NewReader(out))
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	rest, _ := io.ReadAll(dec.Buffered())
+	if strings.TrimSpace(string(rest)) != "" {
+		t.Errorf("trailing bytes after the document: %q", rest)
+	}
+}
+
+// Classification: a cli-output change; the surface is the count line. It fails when --since is
+// ignored by the count, or when it moves the since of the level line.
+func TestLevelSinceChangesCount(t *testing.T) {
+	root := levelRepo(t, lightInstalled(), "")
+	for _, h := range []int{1, 5} {
+		at := time.Date(2026, 3, 1, 10+h, 0, 0, 0, time.UTC)
+		if err := levellog.Append(root, compA, logLineBroken, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, errOut, code := runLevelArgs(t, flagSince, "2026-03-01T13:00:00Z")
+	if code != 0 || errOut != "" {
+		t.Fatalf("code %d stderr %q", code, errOut)
+	}
+	if !strings.Contains(out, "would have reported 1× since 2026-03-01") {
+		t.Errorf("count line missing:\n%s", out)
+	}
+	if !strings.HasPrefix(out, "level: light (since 2026-03-01)\n") {
+		t.Errorf("level line changed:\n%s", out)
+	}
+}
+
+func logTwoComponents(t *testing.T) {
+	t.Helper()
+	root := levelRepo(t, lightInstalled(), "")
+	at := time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)
+	if err := levellog.Append(root, compA, "line a", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := levellog.Append(root, compB, "line b", at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Classification: a cli-output change; the surface is the lines of `level log`. It fails when
+// --component is ignored, or when the line layout is not at, component, line.
+func TestLevelLogFiltersByComponent(t *testing.T) {
+	logTwoComponents(t)
+	out, errOut, code := runLevelArgs(t, "log", "--component", compA)
+	if code != 0 || errOut != "" {
+		t.Fatalf("code %d stderr %q", code, errOut)
+	}
+	if want := "2026-03-02T00:00:00Z  md-link-check  line a\n"; out != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+// Classification: a cli-output change; the surface is stdout of `level log --json` and of an empty
+// text run. It fails when an empty result is null instead of [], or the text stays silent.
+func TestLevelLogEmpty(t *testing.T) {
+	levelRepo(t, lightInstalled(), "")
+	out, _, code := runLevelArgs(t, "log", flagJSON)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := doc["entries"].([]any); !ok || len(got) != 0 || doc["total"] != float64(0) {
+		t.Errorf("got %s", out)
+	}
+	if text, _, _ := runLevelArgs(t, "log"); text != "no entries\n" {
+		t.Errorf("text = %q", text)
+	}
+}
+
+// Classification: a cli-output change; the surface is --limit and the total. It fails when the
+// limit does not cut or the total is the cut count.
+func TestLevelLogLimitKeepsTotal(t *testing.T) {
+	logTwoComponents(t)
+	out, _, code := runLevelArgs(t, "log", "--limit", "1", flagJSON)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var doc struct {
+		Entries []levellog.Entry `json:"entries"`
+		Total   int              `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Entries) != 1 || doc.Total != 2 || doc.Entries[0].Component != compB {
+		t.Errorf("got %+v", doc)
+	}
+}
+
+// Classification: a cli-output change; the surface is the exit code and stderr. It fails when a
+// period that ends before it starts is accepted, or the error omits a value.
+func TestLevelLogRejectsSinceAfterUntil(t *testing.T) {
+	levelRepo(t, lightInstalled(), "")
+	_, errOut, code := runLevelArgs(t, "log", flagSince, "2026-03-05", "--until", "2026-03-01")
+	if code == 0 || !strings.Contains(errOut, "2026-03-05") || !strings.Contains(errOut, "2026-03-01") {
+		t.Errorf("code %d stderr %q", code, errOut)
+	}
+}
+
+// Classification: a cli-output change; the surface is the exit code and stderr. It fails when a
+// non-moment is accepted or the error does not name it.
+func TestLevelLogRejectsBadMoment(t *testing.T) {
+	levelRepo(t, lightInstalled(), "")
+	_, errOut, code := runLevelArgs(t, "log", flagSince, "gisteren")
+	if code == 0 || !strings.Contains(errOut, "gisteren") {
+		t.Errorf("code %d stderr %q", code, errOut)
+	}
+}
+
+// Classification: a cli-output change; the surface is --until. It fails when a date --until
+// excludes its own day.
+func TestLevelLogUntilCoversWholeDay(t *testing.T) {
+	logTwoComponents(t)
+	out, _, _ := runLevelArgs(t, "log", "--until", "2026-03-02")
+	if strings.Count(out, "\n") != 2 {
+		t.Errorf("want both lines of 2026-03-02:\n%s", out)
+	}
+}
+
+// Classification: a cli-output change; the surface is the --limit validation. It fails when a
+// negative limit silently means "all".
+func TestLevelLogRejectsNegativeLimit(t *testing.T) {
+	logTwoComponents(t)
+	_, errOut, code := runLevelArgs(t, "log", "--limit", "-3")
+	if code == 0 || !strings.Contains(errOut, "-3") {
+		t.Errorf("code %d, stderr %q; want an error naming -3", code, errOut)
 	}
 }

@@ -18,12 +18,20 @@ import (
 // Verdict is the outcome of a job's Go gate. Skip is non-empty when the slot is not worth a run;
 // it is the reason. Mode and Args select the job's slash-command variant, Score is the gate's
 // measure (for logs and the run row). RunID is the id of the run, set by the gate of a job that
-// needs one in its output (the architecture scan puts it in its decision issue).
+// needs one in its output (the architecture scan puts it in its decision issue). Window is the
+// period a job looked at, for a job that carries its cursor from run to run (reflect).
 type Verdict struct {
 	Skip       string
 	Mode, Args string
 	Score      int
 	RunID      string
+	Window     *Window `json:"window,omitempty"`
+}
+
+// Window is the period of one round: findings and sessions from NewFrom are new, from
+// LookbackFrom they are context, and Until is where the round ended. All are RFC3339.
+type Window struct {
+	NewFrom, LookbackFrom, Until string
 }
 
 // LaunchPlan says how the agent of a scheduled run starts.
@@ -50,6 +58,9 @@ type Env struct {
 	Forge forge.Forge
 	// Trusted reports whether login may answer a question of a run ([dispatch] answer_permissions).
 	Trusted func(ctx context.Context, login string) (bool, error)
+	// DB is the review database, read only for Gate, Stage, Check and Finish; nil where the tick
+	// opens no database.
+	DB *sql.DB
 }
 
 // Job is one kind of scheduled run. The controller calls Gate, then Launch; in the workplace

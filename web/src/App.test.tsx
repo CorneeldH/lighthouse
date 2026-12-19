@@ -55,6 +55,20 @@ describe('App', () => {
     client.clear()
   })
 
+  it('renders LevelsTab and not TelemetryTab on the Levels tab', () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
+    window.location.hash = '#levels'
+    const client = newQueryClient()
+    const { getByRole, queryByRole } = render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    )
+    expect(getByRole('heading', { name: 'Levels' })).toBeTruthy()
+    expect(queryByRole('heading', { name: 'Telemetry' })).toBeNull()
+    client.clear()
+  })
+
   it('keeps the tab bar and other tabs when one tab throws', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))

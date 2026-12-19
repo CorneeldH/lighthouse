@@ -97,8 +97,9 @@ func newRecordStartCommand(deps review.Deps) *cobra.Command {
 	cmd := withArgs(scriptCommand(&cobra.Command{
 		Use:   "start [--kind plan|spec] <DOC>",
 		Short: "Reserve the ephemeral attempt directory and record the commit that round 1 reads",
-		Long: "Reserves `${TMPDIR:-/tmp}/<kind>-review/<chain-key>/<attempt>/` and records the commit that\n" +
-			"round 1 reads. Prints the path. The document must be committed. On the host from host.toml\n" +
+		Long: "Reserves `.lighthouse/work/<kind>-review/<chain-key>/<attempt>/` under the repository root\n" +
+			"(ignored by git, readable without a permission rule) and records the commit that round 1\n" +
+			"reads. Prints the path. The document must be committed. On the host from host.toml\n" +
 			"the attempt also appears at once as `.<attempt>.tmp/` in the data directory.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := oneOf("--kind", kind, review.Kinds); err != nil {
@@ -108,11 +109,7 @@ func newRecordStartCommand(deps review.Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			tmpRoot := os.Getenv("TMPDIR")
-			if tmpRoot == "" {
-				tmpRoot = "/tmp"
-			}
-			attempt, err := review.Start(args[0], repo, tmpRoot, kind, deps)
+			attempt, err := review.Start(args[0], repo, kind, deps)
 			if err != nil {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "start failed: %v\n", err)
 				var invalid *review.InvalidError

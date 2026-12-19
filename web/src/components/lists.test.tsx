@@ -6,7 +6,7 @@ import { newQueryClient, queryKeys } from '@/lib/queries'
 import { CleanupList } from './CleanupList'
 import { QuestionList } from './QuestionList'
 import { Summary } from './Summary'
-import { roleClass } from './role'
+import { roleClass, type Role } from './role'
 import { ReturnedList } from './ReturnedList'
 import { ScheduledFailures } from './ScheduledFailures'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from './RunBlocks'
@@ -51,8 +51,9 @@ describe('QuestionList', () => {
     expect(region.id).toBe('questions')
     // The pill reads "2 items" to a screen reader, not a bare number.
     expect(within(region).getByText('2').textContent).toBe('2 items')
-    // A count is not a call: neutral, like the icon tile.
-    expect(within(region).getByText('2').className).toContain(roleClass('neutral'))
+    // Open questions call for hands: the count and the icon tile take act once there is one.
+    expect(within(region).getByText('2').className).toContain(roleClass('act'))
+    expect(region.querySelector('[data-role]')?.getAttribute('data-role')).toBe('act')
     expect(screen.getByText('o/b#9')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'First' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=7')
     expect(screen.getByRole('link', { name: 'o/a#7' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=7')
@@ -184,6 +185,22 @@ describe('CleanupList', () => {
     expect(screen.getByRole('region', { name: 'Workspaces to clean up' })).toBeTruthy()
   })
 
+  it('shows the recovery recipe only when the leftover has one', async () => {
+    stubFetch(() =>
+      json({
+        cleanup: [
+          { repo: 'o/r', issue: 7, workspace_id: 'ws-1', path: '/w/ws-1', reason: 'unfinished merge', recovery: 'git -C /w/ws-1 merge --abort' },
+          { repo: 'o/r', issue: 8, workspace_id: 'ws-2', path: '/w/ws-2', reason: 'dirty worktree' },
+        ],
+      }),
+    )
+    renderWithClient(<CleanupList />)
+
+    const recipe = await screen.findByText('git -C /w/ws-1 merge --abort')
+    expect(recipe.tagName).toBe('CODE')
+    expect(screen.getAllByText(/Recover:/)).toHaveLength(1)
+  })
+
   function stubCleanup(workspaceUrl: string, workspaceId: string) {
     vi.stubGlobal(
       'fetch',
@@ -294,7 +311,7 @@ describe('RunningBlock', () => {
     expect(segmentKinds(within(region).getByLabelText('task 3 of 7 · build'))).toEqual([
       'done', 'done', 'build', 'pending', 'pending', 'pending', 'pending',
     ])
-    expect(within(region).getByText('working').className).toContain(roleClass('neutral'))
+    expect(within(region).getByText('working').className).toContain(roleClass('think'))
     expect(within(region).getByText('2 h 5 min')).toBeTruthy()
     expect(within(region).getByText('2 h 5 min').closest('[title]')?.getAttribute('title')).toMatch(/^running since \d\d:\d\d$/)
   })
@@ -492,24 +509,24 @@ describe('Summary', () => {
     stubRoutes(() => json({ cleanup: [] }))
     renderWithClient(<Summary />)
     const nav = screen.getByRole('navigation', { name: 'Summary' })
-    const expected: Array<[string, string, string]> = [
-      ['Questions', '1', '#questions'],
-      ['Returned', '0', '#returned'],
-      ['Running', '2', '#running'],
-      ['Parked', '1', '#parked'],
-      ['Queue', '1', '#queue'],
-      ['Night', '1', '#night'],
-      ['To clean up', '0', '#cleanup'],
+    // A tile with something in it takes the meaning of its panel; an empty tile and Night stay neutral.
+    const expected: Array<[string, string, string, Role]> = [
+      ['Questions', '1', '#questions', 'act'],
+      ['Returned', '0', '#returned', 'neutral'],
+      ['Running', '2', '#running', 'think'],
+      ['Parked', '1', '#parked', 'wait'],
+      ['Queue', '1', '#queue', 'wait'],
+      ['Night', '1', '#night', 'neutral'],
+      ['To clean up', '0', '#cleanup', 'neutral'],
     ]
     const links = within(nav).getAllByRole('link')
     expect(links.map((l) => l.getAttribute('href'))).toEqual(expected.map((e) => e[2]))
-    for (const [label, count, href] of expected) {
+    for (const [label, count, href, role] of expected) {
       const link = await within(nav).findByRole('link', { name: new RegExp(`^${count} ?${label}$`) })
       expect(link.getAttribute('href')).toBe(href)
       expect(link.getAttribute('target')).toBeNull()
       await waitFor(() => expect(link.textContent).toBe(`${count}${label}`))
-      // Every tile is a count, so every tile is neutral, Questions included.
-      expect(link.querySelector('span')?.className).toContain(roleClass('neutral'))
+      expect(link.querySelector('span')?.className).toContain(roleClass(role))
       // The name is the visible text, so it contains it (WCAG 2.5.3, axe label-content-name-mismatch).
       expect(link.getAttribute('aria-label')).toBeNull()
     }
@@ -621,6 +638,9 @@ describe('ScheduledFailures', () => {
     expect(within(first).getByText('exit 1')).toBeTruthy()
     expect(within(first).getByText('3× since 2026-11-16T03:10:00Z')).toBeTruthy()
     expect(within(first).getByRole('button', { name: 'Mark seen' })).toBeTruthy()
+    // A failed run carries an error label with words, and the panel takes error.
+    expect(within(first).getByText('Failed').className).toContain(roleClass('error'))
+    expect(region.querySelector('[data-role]')?.getAttribute('data-role')).toBe('error')
     expect(within(second).getByText('o/s · scheduled reflect')).toBeTruthy()
     expect(within(second).getByText('slot 2026-11-17T22:00:00Z')).toBeTruthy()
     expect(within(second).getByText('timeout')).toBeTruthy()

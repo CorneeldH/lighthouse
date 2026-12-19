@@ -234,11 +234,16 @@ func TestHeadingKeysKnown(t *testing.T) {
 	}
 }
 
-// allowedExternal are the skills outside lighthouse a unit may call: the Superpowers skills and
-// two Claude Code built-in commands.
+// allowedExternal are the skills outside lighthouse a unit may call: the Superpowers skills, two
+// Claude Code built-in commands, and the GSD commands of the npm package get-shit-done-cc that
+// gsd-map-codebase and its mapper agent name (the shim runs on that package).
 var allowedExternal = []string{
 	"clear",
 	"code-review",
+	"gsd:execute-phase",
+	"gsd:map-codebase",
+	"gsd:new-project",
+	"gsd:plan-phase",
 	"superpowers:brainstorming",
 	"superpowers:dispatching-parallel-agents",
 	"superpowers:executing-plans",
