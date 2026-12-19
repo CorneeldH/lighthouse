@@ -170,7 +170,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/workplace/lifecycle_test.go:TestCleanupStaleForeignSessionStays`.
 - An unfinished merge that costs nothing is aborted by `Cleanup` itself, on self only; on a node it
   stays a leftover with a recovery, because `GitMeter` carries no merge state,
-  `internal/workplace/lifecycle.go:dirtyStep`.
+  `internal/workplace/lifecycle_test.go:TestCleanupAbortsMergeInMergedPR`.
 - The sweep removes a dirty scheduled workspace but never an issue run's,
   `internal/workplace/sweep_test.go:TestSweepDirtyIssueStaysScheduledGoes`.
 - The local adapter signals only processes of the same user that carry the run's mark,

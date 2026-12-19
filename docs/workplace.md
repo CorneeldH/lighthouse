@@ -437,9 +437,18 @@ lopende run wordt nooit afgebroken. Daarna, in deze volgorde, en elke stap die d
    untracked bestanden. Eén uitzondering, alleen op self: is de enige vuilheid een onafgemaakte merge
    (`MERGE_HEAD`, geen untracked bestanden, geen gewijzigd pad buiten `HEAD...MERGE_HEAD`, dus de
    wijzigingen die de merge binnenbrengt), staat `MERGE_HEAD` op een `origin`-ref en zit `HEAD` in de
-   gemergede PR, dan doet `Cleanup` zelf `git merge --abort` en gaat door met stap 7. Zit `HEAD` niet in
-   de gemergede PR: `unfinished merge`, met recept `git -C <pad> merge --abort`. Op een node blijft elke
-   vuile worktree `uncommitted changes`, omdat `GitMeter` geen merge-staat draagt.
+   gemergede PR, dan doet `Cleanup` zelf `git merge --abort` en gaat door met stap 7. Vlak voor de abort
+   leest `Cleanup` de open runs opnieuw, zoals in stap 9: een run die intussen geclaimd werd, werkt
+   misschien in die merge, en dan blijft alles staan. Is de worktree na een geslaagde abort nog vuil,
+   dan blijft hij `uncommitted changes`. Zit `HEAD` niet in de gemergede PR, of is er geen gemergede PR
+   (`MergedHead` leeg): `unfinished merge`, met recept `git -C <pad> merge --abort`. Een handmatige
+   wijziging of conflictoplossing op een pad dat de merge binnenbrengt, telt als merge-vuilheid: bij een
+   gemergede PR gaat die met de abort verloren. Twee bewakers gaan aan de abort vooraf. Is het pad niet
+   de toplevel van zijn eigen worktree (na `filepath.EvalSymlinks`; een map zonder `.git`-link ligt in
+   een omsluitende repo, en `git -C` zou die merge afbreken), dan is dat `not measurable: <pad> is not a
+   worktree toplevel`. Een octopus-merge (meer dan één regel in het `MERGE_HEAD`-bestand van de
+   worktree) wordt nooit afgebroken: `uncommitted changes`. Op een node blijft elke vuile worktree
+   `uncommitted changes`, omdat `GitMeter` geen merge-staat draagt.
 7. Commits op geen enkele `origin`-ref: `unpushed commits`. Is `HEAD` gelijk aan de head-SHA van de
    gemergede PR (`MergedHead`), dan telt dat niet: elke PR wordt squash-merged en GitHub verwijdert de
    branch, dus zonder deze uitzondering bleef elke afgeronde workspace staan.
