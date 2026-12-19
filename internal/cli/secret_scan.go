@@ -97,8 +97,9 @@ func newSecretScanCommandWith(deps prePushDeps) *cobra.Command {
 
 func newSecretScanPrePushCommand(deps prePushDeps) *cobra.Command {
 	return scanGateCommand(&cobra.Command{
-		Use:   "pre-push <remote> <url>",
-		Short: "The pre-push hook: ref lines on stdin, as git gives them",
+		Use:         "pre-push <remote> <url>",
+		Annotations: map[string]string{"agent.stdin": "payload"},
+		Short:       "The pre-push hook: ref lines on stdin, as git gives them",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 2 {
 				return ssUsage(cmd, fmt.Sprintf("pre-push expects <remote> <url>, got %d arguments", len(args)))

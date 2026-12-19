@@ -43,6 +43,7 @@ func newGateCommand() *cobra.Command {
 	}
 	gateCmd.AddCommand(&cobra.Command{
 		Use:                "go -- CMD...",
+		Annotations:        map[string]string{"agent.stdin": "passthrough"},
 		Short:              "Run CMD on the Go packages the commit touches",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -59,6 +60,7 @@ func newGateCommand() *cobra.Command {
 	})
 	gateCmd.AddCommand(&cobra.Command{
 		Use:                "node [--dir DIR] [--also PATH]... [--drift SCRIPT=PATH]... -- SCRIPT...",
+		Annotations:        map[string]string{"agent.stdin": "passthrough"},
 		Short:              "Run npm scripts when the commit touches a package directory",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

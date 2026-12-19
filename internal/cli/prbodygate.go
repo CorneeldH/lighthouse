@@ -18,6 +18,7 @@ const prBodyGateUsage = "usage: lighthouse pr-body-gate <cwd>  (command on stdin
 func newPrBodyGateCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:                "pr-body-gate <cwd>",
+		Annotations:        map[string]string{"agent.stdin": "payload"},
 		Short:              "Check the gh pr create in the command on stdin, as pr-create-gate does",
 		DisableFlagParsing: true,
 		Args: func(cmd *cobra.Command, args []string) error {

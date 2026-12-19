@@ -11,8 +11,9 @@ import (
 func newUninstallCommand() *cobra.Command {
 	var o initcmd.Options
 	cmd := &cobra.Command{
-		Use:   "uninstall",
-		Short: "Remove what lighthouse init installed from this repository",
+		Use:         "uninstall",
+		Annotations: map[string]string{"agent.stdin": "prompt"},
+		Short:       "Remove what lighthouse init installed from this repository",
 		Long: "Remove what lighthouse init installed from this repository. Shows a diff per file and\n" +
 			"removes only after approval (Remove lighthouse? [y/N]), or directly with --yes.\n" +
 			"A unit you changed locally makes the whole run refuse, and nothing is removed, unless\n" +

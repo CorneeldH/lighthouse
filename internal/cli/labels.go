@@ -77,8 +77,9 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 	var olds []string
 	var yes bool
 	migrate := &cobra.Command{
-		Use:   "migrate",
-		Short: "Rename needs_mind and needs_hands to needs_session and needs_action",
+		Use:         "migrate",
+		Annotations: map[string]string{"agent.stdin": "prompt"},
+		Short:       "Rename needs_mind and needs_hands to needs_session and needs_action",
 		Long: "One-off migration of a repo to needs_session and needs_action. Stage forge renames the two labels in place\n" +
 			"on the forge, so every issue keeps its label; it needs the tick paused (lighthouse pause), takes tick.lock,\n" +
 			"refuses while a run is open, shows the plan, asks to confirm (--yes skips the question), reads the forge\n" +

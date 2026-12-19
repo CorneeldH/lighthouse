@@ -41,8 +41,9 @@ func auditAfterInit(root string, out, errOut io.Writer) {
 func newInitCommand() *cobra.Command {
 	var o initcmd.Options
 	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Install the lighthouse packages into this repository",
+		Use:         "init",
+		Annotations: map[string]string{"agent.stdin": "prompt"},
+		Short:       "Install the lighthouse packages into this repository",
 		Long: "Install the lighthouse packages into this repository. Shows a diff per file and\n" +
 			"writes only after approval, or directly with --yes. --upgrade replaces what an\n" +
 			"earlier init wrote; a locally changed unit is refused unless --force is given.\n\n" +

@@ -22,9 +22,10 @@ import (
 // exit code is returned silently.
 func newHookCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "hook <name> [stand]",
-		Short: "Run one hook of the harness",
-		Args:  cobra.RangeArgs(1, 2),
+		Use:         "hook <name> [stand]",
+		Annotations: map[string]string{"agent.stdin": "payload"},
+		Short:       "Run one hook of the harness",
+		Args:        cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requirePayload(cmd, "hook", 2); err != nil {
 				return err

@@ -32,9 +32,10 @@ func newProtocolCommand() *cobra.Command {
 			return err
 		},
 	}, &cobra.Command{
-		Use:   "parse-header",
-		Short: "Read a comment body on stdin; print its kind, fields and session as JSON, or null",
-		Args:  cobra.NoArgs,
+		Use:         "parse-header",
+		Annotations: map[string]string{"agent.stdin": "payload"},
+		Short:       "Read a comment body on stdin; print its kind, fields and session as JSON, or null",
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requirePayload(cmd, "protocol parse-header", 2); err != nil {
 				return err

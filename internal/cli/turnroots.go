@@ -21,9 +21,10 @@ func newTurnRootsCommand() *cobra.Command {
 	var patterns []string
 	var files bool
 	cmd := &cobra.Command{
-		Use:   "turn-roots",
-		Short: "Print the checkouts the turn of a Stop payload wrote in",
-		Args:  cobra.NoArgs,
+		Use:         "turn-roots",
+		Annotations: map[string]string{"agent.stdin": "payload"},
+		Short:       "Print the checkouts the turn of a Stop payload wrote in",
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requirePayload(cmd, "turn-roots", 2); err != nil {
 				return err

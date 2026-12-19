@@ -59,8 +59,9 @@ func newVulnScanCommandWith(deps vulnscan.Deps) *cobra.Command {
 func newVulnScanPrePushCommand(deps vulnscan.Deps) *cobra.Command {
 	usage := vsUsage("pre-push")
 	return scanGateCommand(&cobra.Command{
-		Use:   "pre-push <remote> <url>",
-		Short: "The pre-push hook: ref lines on stdin, as git gives them",
+		Use:         "pre-push <remote> <url>",
+		Annotations: map[string]string{"agent.stdin": "payload"},
+		Short:       "The pre-push hook: ref lines on stdin, as git gives them",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 2 {
 				return usage(cmd, fmt.Sprintf("pre-push expects <remote> <url>, got %d arguments", len(args)))
