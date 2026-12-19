@@ -13,6 +13,14 @@ import (
 
 var t0 = time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 
+const (
+	tabFindings = "findings"
+	tabSessions = "sessions"
+	tabUsage    = "usage"
+	modelOpus   = "opus"
+	repoName    = "o/r"
+)
+
 func openDB(t *testing.T) *sql.DB {
 	t.Helper()
 	s, err := store.OpenShared(context.Background(), filepath.Join(t.TempDir(), "l.db"))
@@ -30,7 +38,7 @@ func origin(id string) telemetry.Origin {
 func seedSession(t *testing.T, db *sql.DB, key string) int64 {
 	t.Helper()
 	id, _, err := telemetry.RecordSession(context.Background(), db, telemetry.SessionRecord{
-		Origin: origin("sess-" + key), Repo: "o/r", Harness: "claude-code", SessionKey: key,
+		Origin: origin("sess-" + key), Repo: repoName, Harness: "claude-code", SessionKey: key,
 		TranscriptPath: "/home/u/t/" + key + ".jsonl", DefaultBranch: "main",
 		Lines: []telemetry.Line{{Branch: "issue-5-x"}}, StartedAt: t0,
 	})
@@ -53,7 +61,7 @@ func seedUsage(t *testing.T, db *sql.DB, sessionID int64, id, model string) {
 func seedFinding(t *testing.T, db *sql.DB, id, severity, path string) {
 	t.Helper()
 	_, _, err := telemetry.RecordFinding(context.Background(), db, telemetry.FindingRecord{
-		Origin: origin(id), Repo: "o/r", Issue: 5, Component: "plan_review", FindingKey: id,
+		Origin: origin(id), Repo: repoName, Issue: 5, Component: "plan_review", FindingKey: id,
 		Severity: severity, RecordPath: path, RecordSum: "sum",
 	})
 	if err != nil {
@@ -91,7 +99,7 @@ func find(items []Item, table, sourceID string, parent bool) (int, *Item) {
 func TestExportOrdersBySeq(t *testing.T) {
 	db := openDB(t)
 	sid := seedSession(t, db, "a")
-	seedUsage(t, db, sid, "u1", "opus")
+	seedUsage(t, db, sid, "u1", modelOpus)
 	seedFinding(t, db, "f1", "high", "")
 	items := export(t, db, 0, PathRoots{})
 	if len(items) == 0 {
@@ -120,12 +128,12 @@ func TestExportSkipsRunRows(t *testing.T) {
 	}
 	runID, _ := res.LastInsertId()
 	if _, _, err := telemetry.RecordUsage(context.Background(), db, telemetry.UsageRecord{
-		Origin: origin("run-usage"), RunID: runID, Model: "opus", InputTokens: 1,
+		Origin: origin("run-usage"), RunID: runID, Model: modelOpus, InputTokens: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	for _, it := range export(t, db, 0, PathRoots{}) {
-		if it.Table == "usage" {
+		if it.Table == tabUsage {
 			t.Errorf("run usage exported: %+v", it)
 		}
 	}
@@ -135,10 +143,10 @@ func TestExportParentBeforeChild(t *testing.T) {
 	db := openDB(t)
 	sid := seedSession(t, db, "a")
 	after := maxSeq(t, db)
-	seedUsage(t, db, sid, "u1", "opus")
+	seedUsage(t, db, sid, "u1", modelOpus)
 	items := export(t, db, after, PathRoots{})
-	pi, parent := find(items, "sessions", "sess-a", true)
-	ci, child := find(items, "usage", "u1", false)
+	pi, parent := find(items, tabSessions, "sess-a", true)
+	ci, child := find(items, tabUsage, "u1", false)
 	if parent == nil || child == nil {
 		t.Fatalf("items = %+v; want parent session and usage", items)
 	}
@@ -146,7 +154,7 @@ func TestExportParentBeforeChild(t *testing.T) {
 		t.Errorf("parent at %d after child at %d", pi, ci)
 	}
 	ref := child.Refs["session"]
-	if ref.Table != "sessions" || ref.Source != "test" || ref.SourceID != "sess-a" {
+	if ref.Table != tabSessions || ref.Source != "test" || ref.SourceID != "sess-a" {
 		t.Errorf("session ref = %+v", ref)
 	}
 	if !hasTrajectoryParent(items) {
@@ -156,7 +164,7 @@ func TestExportParentBeforeChild(t *testing.T) {
 
 func hasTrajectoryParent(items []Item) bool {
 	for _, it := range items {
-		if it.Table == "trajectories" && it.Parent && it.Fields["repo"] == "o/r" && it.Fields["issue"] == int64(5) {
+		if it.Table == tableTrajectories && it.Parent && it.Fields["repo"] == repoName && it.Fields["issue"] == int64(5) {
 			return true
 		}
 	}
@@ -167,11 +175,11 @@ func TestExportParentOncePerBatch(t *testing.T) {
 	db := openDB(t)
 	sid := seedSession(t, db, "a")
 	after := maxSeq(t, db)
-	seedUsage(t, db, sid, "u1", "opus")
+	seedUsage(t, db, sid, "u1", modelOpus)
 	seedUsage(t, db, sid, "u2", "sonnet")
 	n := 0
 	for _, it := range export(t, db, after, PathRoots{}) {
-		if it.Table == "sessions" {
+		if it.Table == tabSessions {
 			n++
 		}
 	}
@@ -185,7 +193,7 @@ func TestExportUpdatedInPlaceReappears(t *testing.T) {
 	seedFinding(t, db, "f1", "low", "")
 	after := maxSeq(t, db)
 	seedFinding(t, db, "f1", "high", "")
-	_, f := find(export(t, db, after, PathRoots{}), "findings", "f1", false)
+	_, f := find(export(t, db, after, PathRoots{}), tabFindings, "f1", false)
 	if f == nil {
 		t.Fatal("updated finding missing")
 	}
@@ -210,7 +218,7 @@ func TestExportTombstone(t *testing.T) {
 		t.Fatalf("items = %+v, want one tombstone", items)
 	}
 	it := items[0]
-	if !it.Deleted || it.Table != "findings" || it.Source != "test" || it.SourceID != "chain-1" || it.Seq <= after {
+	if !it.Deleted || it.Table != tabFindings || it.Source != "test" || it.SourceID != "chain-1" || it.Seq <= after {
 		t.Errorf("tombstone = %+v", it)
 	}
 }
@@ -224,17 +232,17 @@ func TestExportRelativePaths(t *testing.T) {
 	}
 	seedSession(t, db, "a")
 	items := export(t, db, 0, PathRoots{DataDir: "/data", RepoDir: "/repo"})
-	if _, f := find(items, "findings", "in", false); f == nil || f.Fields["record_path"] != "records/a.json" {
+	if _, f := find(items, tabFindings, "in", false); f == nil || f.Fields["record_path"] != "records/a.json" {
 		t.Errorf("inside finding = %+v", f)
 	}
-	if _, f := find(items, "findings", "out", false); f == nil || f.Fields["record_path"] != "" {
+	if _, f := find(items, tabFindings, "out", false); f == nil || f.Fields["record_path"] != "" {
 		t.Errorf("outside finding = %+v", f)
 	}
 	for _, it := range items {
 		if _, ok := it.Fields["transcript_path"]; ok {
 			t.Errorf("transcript_path travels: %+v", it)
 		}
-		if it.Table == "trajectories" && it.Fields["plan_path"] != "plans/p.md" {
+		if it.Table == tableTrajectories && it.Fields["plan_path"] != "plans/p.md" {
 			t.Errorf("plan_path = %v", it.Fields["plan_path"])
 		}
 	}
@@ -246,7 +254,7 @@ func TestExportTrajectoryAttrsOnly(t *testing.T) {
 	var got *Item
 	items := export(t, db, 0, PathRoots{})
 	for i := range items {
-		if items[i].Table == "trajectories" && !items[i].Parent {
+		if items[i].Table == tableTrajectories && !items[i].Parent {
 			got = &items[i]
 		}
 	}
@@ -265,5 +273,51 @@ func TestExportTrajectoryAttrsOnly(t *testing.T) {
 	}
 	if len(got.Refs) != 0 {
 		t.Errorf("trajectory refs = %+v", got.Refs)
+	}
+}
+
+func TestExportParentThatIsBatchItemSentOnce(t *testing.T) {
+	db := openDB(t)
+	sid := seedSession(t, db, "a")
+	seedUsage(t, db, sid, "u1", modelOpus)
+	// The session is updated after the usage: both are in the batch, the session with the higher seq.
+	if _, err := db.Exec(`UPDATE sessions SET ended_at = '2026-05-01T11:00:00Z'`); err != nil {
+		t.Fatal(err)
+	}
+	items := export(t, db, 0, PathRoots{})
+	n := 0
+	for _, it := range items {
+		if it.Table == tabSessions {
+			n++
+			if !it.Parent || it.Fields["ended_at"] != "2026-05-01T11:00:00Z" {
+				t.Errorf("session = %+v; want Parent with the current row", it)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("session items = %d, want 1", n)
+	}
+	pi, _ := find(items, tabSessions, "sess-a", true)
+	ci, _ := find(items, tabUsage, "u1", false)
+	if pi < 0 || ci < 0 || pi > ci {
+		t.Errorf("session at %d, usage at %d; want session first", pi, ci)
+	}
+}
+
+func TestExportSharedTrajectorySentOnce(t *testing.T) {
+	db := openDB(t)
+	seedFinding(t, db, "f1", "low", "")
+	seedFinding(t, db, "f2", "low", "")
+	after := maxSeq(t, db)
+	seedFinding(t, db, "f1", "high", "")
+	seedFinding(t, db, "f2", "high", "")
+	n := 0
+	for _, it := range export(t, db, after, PathRoots{}) {
+		if it.Table == tableTrajectories {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("trajectory items = %d, want 1", n)
 	}
 }

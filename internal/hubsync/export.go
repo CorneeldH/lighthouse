@@ -9,6 +9,9 @@ import (
 	"strings"
 )
 
+// tableTrajectories is the name of the trajectories table.
+const tableTrajectories = "trajectories"
+
 // PathRoots are the directories a stored path is made relative to: DataDir for review and finding
 // records, RepoDir for a plan path.
 type PathRoots struct {
@@ -58,6 +61,8 @@ func specOf(name string) TableSpec {
 	panic("hubsync: unknown table " + name)
 }
 
+// hasRunID reports whether the table has a run_id column. Every such table lists run_id in
+// Excluded (the id never travels), so Excluded doubles as the marker; the rows of a run stay local.
 func hasRunID(spec TableSpec) bool { return slices.Contains(spec.Excluded, "run_id") }
 
 // selectSQL selects sync_seq, the key, the columns and the natural key of each ref's parent.
@@ -85,9 +90,17 @@ func selectSQL(spec TableSpec, where string) string {
 }
 
 func (q querier) rows(spec TableSpec, where string, args ...any) ([]Item, error) {
-	rs, err := q.tx.QueryContext(q.ctx, selectSQL(spec, where), args...)
+	items, err := q.scanRows(spec, where, args)
 	if err != nil {
 		return nil, fmt.Errorf("hubsync: export %s: %w", spec.Name, err)
+	}
+	return items, nil
+}
+
+func (q querier) scanRows(spec TableSpec, where string, args []any) ([]Item, error) {
+	rs, err := q.tx.QueryContext(q.ctx, selectSQL(spec, where), args...)
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = rs.Close() }()
 	width := 1 + len(spec.Key) + len(spec.Columns)
@@ -102,14 +115,11 @@ func (q querier) rows(spec TableSpec, where string, args ...any) ([]Item, error)
 			ptrs[i] = &vals[i]
 		}
 		if err := rs.Scan(ptrs...); err != nil {
-			return nil, fmt.Errorf("hubsync: export %s: %w", spec.Name, err)
+			return nil, err
 		}
 		items = append(items, q.item(spec, vals))
 	}
-	if err := rs.Err(); err != nil {
-		return nil, fmt.Errorf("hubsync: export %s: %w", spec.Name, err)
-	}
-	return items, nil
+	return items, rs.Err()
 }
 
 // item builds an Item from one scanned row laid out as selectSQL selects it.
@@ -150,7 +160,7 @@ func (q querier) item(spec TableSpec, vals []any) Item {
 }
 
 func (q querier) root(spec TableSpec) string {
-	if spec.Name == "trajectories" {
+	if spec.Name == tableTrajectories {
 		return q.roots.RepoDir
 	}
 	return q.roots.DataDir
@@ -174,23 +184,28 @@ func makeRef(table string, key []any) (Ref, bool) {
 }
 
 func (q querier) tombstones(after int64) ([]Item, error) {
-	rs, err := q.tx.QueryContext(q.ctx, `SELECT seq, tbl, source, source_id FROM sync_tombstones WHERE seq > ? ORDER BY seq`, after)
+	items, err := q.scanTombstones(after)
 	if err != nil {
 		return nil, fmt.Errorf("hubsync: export tombstones: %w", err)
+	}
+	return items, nil
+}
+
+func (q querier) scanTombstones(after int64) ([]Item, error) {
+	rs, err := q.tx.QueryContext(q.ctx, `SELECT seq, tbl, source, source_id FROM sync_tombstones WHERE seq > ? ORDER BY seq`, after)
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = rs.Close() }()
 	var items []Item
 	for rs.Next() {
 		it := Item{Deleted: true}
 		if err := rs.Scan(&it.Seq, &it.Table, &it.Source, &it.SourceID); err != nil {
-			return nil, fmt.Errorf("hubsync: export tombstones: %w", err)
+			return nil, err
 		}
 		items = append(items, it)
 	}
-	if err := rs.Err(); err != nil {
-		return nil, fmt.Errorf("hubsync: export tombstones: %w", err)
-	}
-	return items, nil
+	return items, rs.Err()
 }
 
 // itemKey identifies a row (or a tombstone) on the line by its natural key.
@@ -198,14 +213,14 @@ func itemKey(it Item) string {
 	if it.Deleted {
 		return "del|" + it.Table + "|" + it.Source + "|" + it.SourceID
 	}
-	if it.Table == "trajectories" {
+	if it.Table == tableTrajectories {
 		return fmt.Sprintf("%s|%v|%v", it.Table, it.Fields["repo"], it.Fields["issue"])
 	}
 	return it.Table + "|" + it.Source + "|" + it.SourceID
 }
 
 func refKey(r Ref) string {
-	if r.Table == "trajectories" {
+	if r.Table == tableTrajectories {
 		return fmt.Sprintf("%s|%v|%v", r.Table, r.Repo, int64(r.Issue))
 	}
 	return r.Table + "|" + r.Source + "|" + r.SourceID
@@ -213,7 +228,7 @@ func refKey(r Ref) string {
 
 // parentWhere finds the row a Ref names.
 func parentWhere(r Ref) (string, []any) {
-	if r.Table == "trajectories" {
+	if r.Table == tableTrajectories {
 		return "t.repo = ? AND t.issue = ?", []any{r.Repo, r.Issue}
 	}
 	return "t.source = ? AND t.source_id = ?", []any{r.Source, r.SourceID}
@@ -222,43 +237,52 @@ func parentWhere(r Ref) (string, []any) {
 // withParents places each item's parents (current state, Parent set) before it, once per batch.
 // A parent that is also a batch item is sent once, as the parent.
 func (q querier) withParents(items []Item) ([]Item, error) {
-	out := make([]Item, 0, len(items))
-	done := map[string]bool{}
-	var place func(it Item) error
-	place = func(it Item) error {
-		for _, name := range sortedRefNames(it.Refs) {
-			ref := it.Refs[name]
-			if done[refKey(ref)] {
-				continue
-			}
-			where, args := parentWhere(ref)
-			rows, err := q.rows(specOf(ref.Table), where, args...)
-			if err != nil {
-				return err
-			}
-			if len(rows) == 0 {
-				return fmt.Errorf("hubsync: export: %s %s has no row", ref.Table, refKey(ref))
-			}
-			parent := rows[0]
-			parent.Parent = true
-			done[refKey(ref)] = true
-			if err := place(parent); err != nil {
-				return err
-			}
-		}
-		out = append(out, it)
-		return nil
-	}
+	e := &expander{q: q, done: map[string]bool{}, out: make([]Item, 0, len(items))}
 	for _, it := range items {
-		if done[itemKey(it)] {
+		if e.done[itemKey(it)] {
 			continue
 		}
-		done[itemKey(it)] = true
-		if err := place(it); err != nil {
+		e.done[itemKey(it)] = true
+		if err := e.place(it); err != nil {
 			return nil, err
 		}
 	}
-	return out, nil
+	return e.out, nil
+}
+
+type expander struct {
+	q    querier
+	done map[string]bool
+	out  []Item
+}
+
+// place appends it after its not yet placed parents.
+func (e *expander) place(it Item) error {
+	for _, name := range sortedRefNames(it.Refs) {
+		if err := e.placeParent(it.Refs[name]); err != nil {
+			return err
+		}
+	}
+	e.out = append(e.out, it)
+	return nil
+}
+
+func (e *expander) placeParent(ref Ref) error {
+	if e.done[refKey(ref)] {
+		return nil
+	}
+	where, args := parentWhere(ref)
+	rows, err := e.q.rows(specOf(ref.Table), where, args...)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return fmt.Errorf("hubsync: export: %s %s has no row", ref.Table, refKey(ref))
+	}
+	parent := rows[0]
+	parent.Parent = true
+	e.done[refKey(ref)] = true
+	return e.place(parent)
 }
 
 func sortedRefNames(m map[string]Ref) []string {
