@@ -221,6 +221,7 @@ func New(t *testing.T) *Server {
 	mux.HandleFunc("POST /repos/{owner}/{name}/security-advisories", s.createAdvisory)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/issues/{number}", s.patchIssue)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues/{number}/labels", s.addLabels)
+	mux.HandleFunc("PUT /repos/{owner}/{name}/issues/{number}/labels", s.setLabels)
 	mux.HandleFunc("DELETE /repos/{owner}/{name}/issues/{number}/labels/{label}", s.removeLabel)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues/{number}/dependencies/blocked_by", s.addBlockedBy)
 	mux.HandleFunc("GET /search/issues", s.searchRoute)
@@ -914,6 +915,8 @@ func (s *Server) graphqlData(w http.ResponseWriter, op string, vars map[string]a
 	switch op {
 	case "OpenPRsWithStatus":
 		data = s.openPRsWithStatus(vars)
+	case "LabelIssues":
+		data = s.labelIssues(vars)
 	case "IssueChanges":
 		var err error
 		if data, err = s.issueChanges(vars); err != nil {
