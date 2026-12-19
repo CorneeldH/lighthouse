@@ -6,8 +6,7 @@ import (
 )
 
 // RelPath returns p relative to the first root that contains it (p equal to that root yields ""),
-// or "" when p is empty or lies
-// under none of them. No absolute path leaves the machine.
+// or "" when p is empty or lies under none of them. No absolute path leaves the machine.
 func RelPath(p string, roots ...string) string {
 	if p == "" {
 		return ""
@@ -56,5 +55,5 @@ func ScrubHome(line, home string) string {
 }
 
 func isNameByte(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+	return c == '_' || c == '-' || (c|0x20 >= 'a' && c|0x20 <= 'z') || (c >= '0' && c <= '9')
 }
