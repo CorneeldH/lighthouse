@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -245,9 +246,29 @@ func TestTickNoRepos(t *testing.T) {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v != 26 {
-		t.Errorf("user_version = %d, want 26", v)
+	if want := highestMigration(t); v != want {
+		t.Errorf("user_version = %d, want %d", v, want)
 	}
+}
+
+// highestMigration is the number of the last migration file in internal/store/migrations: the
+// user_version a freshly migrated database has.
+func highestMigration(t *testing.T) int {
+	t.Helper()
+	names, err := filepath.Glob(filepath.Join("..", "store", "migrations", "*.sql"))
+	if err != nil || len(names) == 0 {
+		t.Fatalf("migration files: %v, %v", names, err)
+	}
+	high := 0
+	for _, name := range names {
+		prefix, _, _ := strings.Cut(filepath.Base(name), "_")
+		n, err := strconv.Atoi(prefix)
+		if err != nil {
+			t.Fatalf("migration %s: no number prefix", name)
+		}
+		high = max(high, n)
+	}
+	return high
 }
 
 func TestTickNoRepos_NoHostToml(t *testing.T) {
