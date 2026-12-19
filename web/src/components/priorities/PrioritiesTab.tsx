@@ -20,7 +20,7 @@ import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
-import { Toolbar, type LegendItem } from './Toolbar'
+import { Toolbar } from './Toolbar'
 import { BacklogView } from './BacklogView'
 import { StatusView } from './StatusView'
 
@@ -60,13 +60,6 @@ export function PrioritiesTab(): JSX.Element {
     const { related, blockedExternal } = depsInView(inView, graph, selected)
     const nodes = [...related, ...blockedExternal]
     return {
-      // Issues without a milestone in view: nodes in the graph, every row of the backlog view.
-      hasUnassigned: {
-        deps: nodes.some((n) => !n.milestone),
-        milestones: false,
-        backlog: unassigned.length > 0,
-        status: false,
-      } satisfies Record<ViewId, boolean>,
       counts: {
         deps: nodes.length,
         milestones: rows.length,
@@ -117,12 +110,6 @@ export function PrioritiesTab(): JSX.Element {
     { key: MILESTONE_FILTER_BACKLOG, label: 'Without milestone', color: NO_MILESTONE_COLOR },
   ]
 
-  const legend: LegendItem[] = [...colors.keys()].map((key) => {
-    const m = shown.find((x) => `${x.repo}#m${x.number}` === key) as (typeof shown)[number]
-    return { key, label: prefix ? `${m.repo} · ${m.title}` : m.title, color: colors.get(key) as string, url: m.url }
-  })
-  if (derived.hasUnassigned[prefs.view]) legend.push({ key: 'none', label: 'Without milestone', color: NO_MILESTONE_COLOR })
-
   // planMove needs every milestone of the repo in its current priority order, so the rows are
   // built from the unfiltered repo, independent of what the view shows.
   const onMove = (row: MilestoneRow, dir: 'up' | 'down') => {
@@ -148,7 +135,6 @@ export function PrioritiesTab(): JSX.Element {
               repos={slugs}
               selected={selected}
               onToggleRepo={toggleRepo}
-              legend={legend}
               milestoneChips={milestoneChips}
               milestoneSelected={milestoneSelected}
               onToggleMilestone={toggleMilestone}

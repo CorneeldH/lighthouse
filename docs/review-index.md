@@ -1,8 +1,9 @@
 # review-index
 
-`lighthouse review-index` koppelt de bevindingen van de adversariële plan- en spec-reviews, en de
-uitspraken van de taakreviews van een SDD-run, aan het traject (repo en issue) waartoe ze horen. Het
-schrijft rijen naar `findings` en, per afgerond reviewrecord, één rij naar `review_runs` in `lighthouse.db`; de inhoud van een record of ledger wordt nooit
+`lighthouse review-index` koppelt de bevindingen van de adversariële plan- en spec-reviews, van de
+roborev-reviews en de uitspraken van de taakreviews van een SDD-run, aan het traject (repo en issue)
+waartoe ze horen. Het
+schrijft rijen naar `findings` en, per afgerond plan- of specrecord, één rij naar `review_runs` in `lighthouse.db`; de inhoud van een record of ledger wordt nooit
 gekopieerd (alleen pad, hash, component, sleutel, ernst en besluit).
 
 ```
@@ -14,7 +15,7 @@ Uitvoer: `indexed: new=<n> updated=<n> unchanged=<n> removed=<n> runs=<n>` (`run
 herschreven run-rijen; een tweede run op ongewijzigde data drukt `runs=0`), daarna één
 `skipped: <path>: <reason>` per item dat niet is geïndexeerd. Exit 0 (ook met overgeslagen items),
 1 bij een database- of leesfout, 2 bij verkeerd gebruik. Een ontbrekende
-`<data>/{plan,spec}-review` telt als leeg. Een keten of record die niet te lezen of ongeldig is
+`<data>/{plan,spec,roborev}-review` telt als leeg. Een keten of record die niet te lezen of ongeldig is
 (bijvoorbeeld een onleesbare map of een `written_at` van `0001-01-01T00:00:00Z`) wordt een
 `skipped`-regel; de andere ketens worden gewoon geïndexeerd.
 
@@ -87,7 +88,7 @@ verdubbeld).
     anders dan `record`; een bestaande `plan_tasks` (uit `telemetry collect`) wordt nooit
     overschreven, en een mislukte vulling wordt op de schrijfroute niet opnieuw geprobeerd.
     Specreviews vullen niets.
-- **Reviewer per bevinding.** `findings` draagt `reviewer_source` (`codex`, `fallback` of `both`) en de ernst per reviewer (`severity_codex`, `severity_fallback`), uit `source` en `severity_by_source` van de bevinding; een bevinding zonder `source` (verificatieronde) laat ze leeg. `findings.source` blijft de herkomst `plan-review-record`.
+- **Reviewer per bevinding.** `findings` draagt `reviewer_source` (`codex`, `fallback` of `both`; `roborev` bij een roborev-bevinding) en de ernst per reviewer (`severity_codex`, `severity_fallback`), uit `source` en `severity_by_source` van de bevinding; een bevinding zonder `source` (verificatieronde) laat ze leeg. `findings.source` blijft de herkomst `plan-review-record`.
 - **Reviewruns.** Per afgerond record één rij in `review_runs`: `source = plan-review-record`,
   `source_id = <kind>/<chain>/<attempt>/record.json`, component (`plan_review` of `spec_review`),
   pad en hash van het record, `ran_at` (`written_at`), `outcome` (`converged`, `round_limit` of
@@ -106,6 +107,27 @@ verdubbeld).
 - **Nieuwste poging per keten.** Per keten telt de poging met de grootste naam. Heeft die alleen
   `attempt.json` (nog `.<attempt>.tmp/`, of een mislukte `write`), dan geldt de keten als niet
   geslaagd: de bevindingen van oudere pogingen verdwijnen en er komen er geen bij.
+- **Roborev-record.** `lighthouse roborev-gate record --done …` schrijft naast zijn state een
+  reviewrecord naar `<datamap>/roborev-review/<keten>/<poging>/record.json`, langs beide routes
+  (`/lighthouse-write-pr` lokaal, `/lighthouse-fix-pr` met `--raw`). De keten is één padsegment
+  `<owner>-<name>--<branch>--<reviewed_sha>` (een `/` in de branch wordt `-`), dus elke roborev-ronde
+  is een eigen keten; de poging begint met een UTC-tijdstempel, zodat alleen een herhaalde `record` op
+  dezelfde sha de vorige vervangt. Per bevinding staan er `finding_id` (`f<n>` in de volgorde van de
+  ruwe review), `path`, `line`, `severity`, `decision` en `problem`. Geen record bij `skip`, bij een
+  `done` zonder ruwe review, of op een branch zonder `issue-<nr>-` (geen traject). Een schrijffout
+  is één regel `warning: roborev review record not written: …` op stderr, nooit een fout van
+  `record`. Ook in een controller-run gaat het record naar de datamap.
+- **Roborev-bevindingen.** Naast `plan-review` en `spec-review` loopt de index over
+  `roborev-review`. De
+  bevindingen komen in `findings` met `source = plan-review-record`,
+  `source_id = roborev/<keten>/<poging>/<finding_id>`, `component = pr_review`,
+  `reviewer_source = roborev` en `decision` rechtstreeks uit het record (`adopted`, `rejected`,
+  `left_open`). Het record draagt altijd zijn `trajectory`; zonder traject is het een
+  `skipped`-regel. Roborev schrijft geen `review_runs`-rij. Per keten telt de nieuwste poging; een
+  onleesbaar record is een `skipped`-regel met reden, en een keten met alleen een `.tmp`-poging
+  verliest de bevindingen van oudere pogingen. `findings` krijgt geen tekst: de job `reflect` leest
+  het probleem van een plan-, spec- of roborev-bevinding via `record_path` uit het record (zie
+  [tick.md](tick.md#job-reflect)).
 - **Besluit.** `accept`, `spec`, `minor_yes` worden `adopted`; `reject`, `minor_no` worden
   `rejected`; `accepted_open`, `defer` worden `left_open`; geen besluit (alleen `aborted`) blijft
   leeg.
@@ -118,6 +140,7 @@ verdubbeld).
 ```text
 plan/<chain>/<attempt> schema=4 → CorneeldH/personal_ai_agent#1021 (chain_key+reviewed_sha)
 spec/<chain>/<attempt> schema=5 → ongekoppeld: no_issue
+roborev/<chain>/<attempt> schema=1 → CorneeldH/lighthouse#723 (record)
 ```
 
 en daarna een tabel met de aantallen per soort, `schema_version` en uitkomst (`linked_by` of
@@ -130,7 +153,10 @@ koppelingen toe, en bootst twee dingen van de indexer niet na: het behouden van 
 koppeling of precieze reden (zonder bediende repos houdt de indexer een al gekoppelde rij gekoppeld
 en een opgeslagen precieze reden staan; de inventaris toont dan `no_repos`), en het overslaan van
 een record met een foute `written_at` of indeling. Bij zulke records kan de inventaris dus méér
-koppelen dan de indexer doet.
+koppelen dan de indexer doet. Een roborev-record leest de inventaris met dezelfde parser als de
+indexer: het draagt zijn traject zelf, en een record dat de indexer zou overslaan (geen traject,
+foute `written_at`, foute bevindingen) staat er als `ongekoppeld: <reden>`, in de tabel als
+`roborev schema=<n> skipped`.
 
 ## SDD-ledger
 

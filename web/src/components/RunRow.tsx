@@ -16,7 +16,7 @@ function StandBadge({ stand }: { stand: string }): JSX.Element {
   switch (stand) {
     case 'working':
       return (
-        <span className={`${badge} ${roleClass('neutral')}`}>
+        <span className={`${badge} ${roleClass('think')}`}>
           <Activity aria-hidden className="size-3" />
           working
         </span>

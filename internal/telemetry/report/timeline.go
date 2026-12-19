@@ -34,8 +34,9 @@ type Marker struct {
 
 // TimelineReport is the weekly timeline. Weeks and Markers are never nil.
 type TimelineReport struct {
-	Weeks   []Week   `json:"weeks"`
-	Markers []Marker `json:"markers"`
+	Weeks    []Week        `json:"weeks"`
+	Markers  []Marker      `json:"markers"`
+	Machines []MachineSeen `json:"machines"`
 }
 
 const weekLayout = "2006-01-02"

@@ -30,6 +30,8 @@ func (f fakeSource) Coverage(context.Context, string) (CoverageReport, error) {
 	return CoverageReport{}, f.err
 }
 
+func (f fakeSource) Machines(context.Context) ([]MachineSeen, error) { return nil, f.err }
+
 func noNull(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

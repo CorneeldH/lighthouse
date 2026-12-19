@@ -74,7 +74,12 @@ func newCompareReviewersCommand() *cobra.Command {
 			if len(ds.Missing) > 0 {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Let op: tabellen ontbreken in de database (%s); het herstel na merge is niet gemeten.\n\n", strings.Join(ds.Missing, ", "))
 			}
+			machines, err := telreport.NewReader(st.DB, time.Now).Machines(ctx)
+			if err != nil {
+				return err
+			}
 			printComparison(cmd.OutOrStdout(), kept, countMissingTrajectories(kept, ts), dropped, compare.Tally(kept), compare.ByClass(kept, ts))
+			printMachines(cmd.OutOrStdout(), machines)
 			return nil
 		},
 	}
@@ -180,6 +185,24 @@ func printComparison(w io.Writer, kept []compare.Record, missingTraj int, d comp
 	sort.Strings(names)
 	for _, n := range names {
 		_, _ = fmt.Fprintf(w, "- Niet-toegepaste indeling `%s` (assignment_applied: false): %d.\n", n, notApplied[n])
+	}
+}
+
+// printMachines is the machines block every telemetry answer carries: on the hub the counts above
+// include the rows of these work machines.
+func printMachines(w io.Writer, machines []telreport.MachineSeen) {
+	_, _ = fmt.Fprintf(w, "\n## Machines\n\n")
+	if len(machines) == 0 {
+		_, _ = fmt.Fprintf(w, "- geen: alleen de rijen van deze machine.\n")
+		return
+	}
+	_, _ = fmt.Fprintf(w, "De tellingen hierboven omvatten de rijen van deze machines.\n\n")
+	for _, m := range machines {
+		seen := "nog nooit gestuurd"
+		if m.LastSent != nil {
+			seen = "laatst gestuurd " + m.LastSent.UTC().Format(lastSentLayout)
+		}
+		_, _ = fmt.Fprintf(w, "- %s: %s\n", m.Machine, seen)
 	}
 }
 

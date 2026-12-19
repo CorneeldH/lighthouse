@@ -81,14 +81,19 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 ## Main flows
 
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
-  subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
+  subcommand. To find where a command does its work, open its file in `internal/cli` (for
+  example `internal/cli/tick.go` or `internal/cli/init.go`) and follow the call into its area.
+- **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
-  (restores a spec or plan work file from the chain on the issue, trusted authors only) and
-  `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`, which prints
-  the areas a diff touches and exits 1 while one has no doc change, and `architecture closes`
-  (factory.md). `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a
-  `🤖 Afgehandeld` under the last `🤖 Teruggegeven`, for a trusted token login only.
-  `architecture` and `compare-reviewers` are `Hidden: true`.
+  (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
+  posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`
+  (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md).
+  `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1, or 2 for
+  `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
+  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
+  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
+  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for
+  the lighthouse repo only; they keep working under their full name.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
   ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]` and `level`.
@@ -131,14 +136,14 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Invariants
 
-- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the
-  body line shows it only after a `done` review,
-  `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
+- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the body line shows it only after a `done` review, `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
+- A `done` `lighthouse roborev-gate record` also writes a review record under the data directory and
+  indexes it, keyed to the trajectory of `forge.repo`; without `forge.repo` it writes none,
+  `internal/roborev/reviewrecord_test.go`.
 - Self-update keeps the old binary on a bad checksum and never downgrades,
   `internal/selfupdate/selfupdate_test.go:TestRunKeepsBinaryOnBadChecksum` and
   `internal/selfupdate/selfupdate_test.go:TestRunNeverDowngrades`.
-- A release waits for the macOS tests,
-  `internal/repopins/release_test.go:TestReleaseWaitsForMacOS`.
+- A release waits for the macOS tests, `internal/repopins/release_test.go:TestReleaseWaitsForMacOS`.
 - A release pushes its tag and branch atomically,
   `internal/repopins/release_test.go:TestReleasePushesAtomically`.
 - An unsigned identity in a pull request fails the CLA gate,
@@ -167,10 +172,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
   `internal/cli/jsonout_test.go:TestWriteJSON`.
-- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub
-  token to the API only (never to the asset and checksum downloads) and replaces the target of a
-  symlink, not the link,
-  `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
+- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token
+  to the API only (never to the asset and checksum downloads) and replaces the target of a symlink,
+  not the link, `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
   `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
   `internal/selfupdate/selfupdate_test.go:TestRunSendsTokenToAPIOnlyNotToDownloads` and
   `internal/selfupdate/selfupdate_test.go:TestRunReplacesSymlinkTarget`.
@@ -294,7 +298,6 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   refuse. The chip marks rows that can cause the refusal, not rows that are protected.
 - A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly
   the tag, with the output outside the tree.
-- `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version
-  compare`.
+- `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version compare`.
 - Dogfood copies (`.claude/skills/…`) are not readers of a config key: readers on the config map
   live under `pack/`, `internal/` or `cmd/`.

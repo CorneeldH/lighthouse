@@ -12,9 +12,10 @@ import (
 
 // The usage lines of these commands.
 const (
-	evidenceUsage      = "lighthouse evidence [-h] {check,run} ..."
-	evidenceCheckUsage = "lighthouse evidence check [-h] cell"
-	evidenceRunUsage   = "lighthouse evidence run [-h] --issue ISSUE --body-file BODY_FILE --cwd CWD [--before-pr]"
+	evidenceUsage        = "lighthouse evidence [-h] {check,run,publish} ..."
+	evidenceCheckUsage   = "lighthouse evidence check [-h] cell"
+	evidenceRunUsage     = "lighthouse evidence run [-h] --issue ISSUE --body-file BODY_FILE --cwd CWD [--before-pr]"
+	evidencePublishUsage = "lighthouse evidence publish [-h] --issue ISSUE --command COMMAND [--cwd CWD] png"
 )
 
 // usageError reports a wrong command line as argparse does: the usage line and the error on
@@ -32,17 +33,17 @@ func evidenceExit(code int) error {
 	return &exitError{code: code, err: errSilent}
 }
 
-// newEvidenceCommand is `lighthouse evidence check|run`.
+// newEvidenceCommand is `lighthouse evidence check|run|publish`.
 func newEvidenceCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
-		Use:         "evidence {check,run}",
-		Short:       "Check a Command cell against the Evidence allowlist, or run the Evidence rows of a PR body",
+		Use:         "evidence {check,run,publish}",
+		Short:       "Check a Command cell against the Evidence allowlist, run the Evidence rows of a PR body, or publish a screenshot",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return usageError(cmd, evidenceUsage, "the following arguments are required: cmd")
 			}
-			return usageError(cmd, evidenceUsage, fmt.Sprintf("argument cmd: invalid choice: '%s' (choose from check, run)", args[0]))
+			return usageError(cmd, evidenceUsage, fmt.Sprintf("argument cmd: invalid choice: '%s' (choose from check, run, publish)", args[0]))
 		},
 		RunE: func(*cobra.Command, []string) error { return nil },
 	}
@@ -53,10 +54,12 @@ func newEvidenceCommand() *cobra.Command {
 			usage = evidenceCheckUsage
 		case "run":
 			usage = evidenceRunUsage
+		case "publish":
+			usage = evidencePublishUsage
 		}
 		return usageError(c, usage, err.Error())
 	})
-	cmd.AddCommand(newEvidenceCheckCommand(), newEvidenceRunCommand())
+	cmd.AddCommand(newEvidenceCheckCommand(), newEvidenceRunCommand(), newEvidencePublishCommand())
 	return cmd
 }
 
@@ -99,14 +102,8 @@ func newEvidenceRunCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var missing []string
-			for _, name := range []string{"issue", "body-file", "cwd"} {
-				if !cmd.Flags().Changed(name) {
-					missing = append(missing, "--"+name)
-				}
-			}
-			if len(missing) > 0 {
-				return usageError(cmd, evidenceRunUsage, "the following arguments are required: "+strings.Join(missing, ", "))
+			if err := missingFlags(cmd, evidenceRunUsage, "issue", "body-file", "cwd"); err != nil {
+				return err
 			}
 			nr, ok := pythonInt(issue)
 			if !ok {
@@ -120,6 +117,55 @@ func newEvidenceRunCommand() *cobra.Command {
 	flags.StringVar(&bodyFile, "body-file", "", "the PR body")
 	flags.StringVar(&cwd, "cwd", "", "the directory the rows run in")
 	flags.BoolVar(&beforePR, "before-pr", false, "do not run a row whose Result waits on the PR")
+	return cmd
+}
+
+// missingFlags is the usage error for the required flags of cmd that were not given, or nil.
+func missingFlags(cmd *cobra.Command, usage string, names ...string) error {
+	var missing []string
+	for _, name := range names {
+		if !cmd.Flags().Changed(name) {
+			missing = append(missing, "--"+name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return usageError(cmd, usage, "the following arguments are required: "+strings.Join(missing, ", "))
+}
+
+// newEvidencePublishCommand is `lighthouse evidence publish <png> --issue N --command CELL
+// [--cwd DIR]`: the image link on stdout, with the exit codes of evidence.Publish.
+func newEvidencePublishCommand() *cobra.Command {
+	var issue, command, cwd string
+	cmd := &cobra.Command{
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "publish <png> --issue N --command CELL [--cwd DIR]",
+		Short:       "Run the UI test of a Command cell and publish the screenshot it wrote to lighthouse-evidence",
+		Args: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case len(args) == 0:
+				return usageError(cmd, evidencePublishUsage, "the following arguments are required: png")
+			case len(args) > 1:
+				return usageError(cmd, evidencePublishUsage, "unrecognized arguments: "+strings.Join(args[1:], " "))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := missingFlags(cmd, evidencePublishUsage, "issue", "command"); err != nil {
+				return err
+			}
+			nr, ok := pythonInt(issue)
+			if !ok {
+				return usageError(cmd, evidencePublishUsage, fmt.Sprintf("argument --issue: invalid int value: '%s'", issue))
+			}
+			return evidenceExit(evidence.Publish(args[0], nr, command, cwd, cmd.OutOrStdout(), cmd.ErrOrStderr()))
+		},
+	}
+	flags := cmd.Flags()
+	flags.StringVar(&issue, "issue", "", "the issue number the screenshot belongs to")
+	flags.StringVar(&command, "command", "", "the Command cell of the Evidence row: the UI test that writes the PNG")
+	flags.StringVar(&cwd, "cwd", ".", "the directory the UI test runs in; png is relative to it")
 	return cmd
 }
 

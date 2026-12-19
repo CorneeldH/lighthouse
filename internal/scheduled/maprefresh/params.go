@@ -28,7 +28,7 @@ type config struct {
 
 func defaults() config {
 	return config{
-		command:      "/gsd-map-codebase",
+		command:      "/lighthouse-gsd-map-codebase",
 		fastArgs:     "--fast --focus tech+arch",
 		mapDir:       ".planning/codebase",
 		documents:    []string{"STACK", "INTEGRATIONS", "ARCHITECTURE", "STRUCTURE", "CONVENTIONS", "TESTING", "CONCERNS"},

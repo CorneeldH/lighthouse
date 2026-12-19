@@ -263,7 +263,7 @@ export async function fetchTelemetryComponents(filter: TelemetryFilter, signal?:
 export async function fetchTelemetryTimeline(filter: TelemetryFilter, signal?: AbortSignal): Promise<TimelineReport> {
   const res = await call(() => getTelemetryTimeline(clean(filter, ['repo'] as const), { signal }))
   const body = res.data as TimelineReport
-  return { markers: body.markers ?? [], weeks: body.weeks ?? [] }
+  return { markers: body.markers ?? [], weeks: body.weeks ?? [], machines: body.machines ?? [] }
 }
 
 export async function fetchTelemetryTrajectories(filter: TelemetryFilter, signal?: AbortSignal): Promise<ListRow[]> {

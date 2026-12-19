@@ -103,3 +103,21 @@ func TestRecordRoundTrip(t *testing.T) {
 		t.Errorf("DecodeRecord of broken JSON: error = %v, want a record error", err)
 	}
 }
+
+func TestVerdictWindowRoundTrip(t *testing.T) {
+	// Fails if Verdict loses its window in the record: a later run reads the end of the last round
+	// from runs.verdict.
+	win := &scheduled.Window{NewFrom: "2026-12-01T00:00:00Z", LookbackFrom: "2026-10-01T00:00:00Z", Until: "2026-12-19T04:00:00Z"}
+	in := scheduled.Record{Verdict: scheduled.Verdict{RunID: "reflect-1", Window: win}}
+	out, err := scheduled.DecodeRecord(in.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Verdict.Window == nil || *out.Verdict.Window != *win || out.Verdict.RunID != "reflect-1" {
+		t.Errorf("round trip = %+v, want window %+v", out.Verdict, win)
+	}
+	bare, _ := scheduled.DecodeRecord(scheduled.Record{}.Encode())
+	if bare.Verdict.Window != nil {
+		t.Errorf("an empty record decodes with window %+v", bare.Verdict.Window)
+	}
+}

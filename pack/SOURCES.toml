@@ -202,6 +202,29 @@ path = "pack/core/skills/security-sweep/SKILL.md"
 new = true
 
 [[file]]
+# Derived from BayramAnnakov/claude-reflect (MIT, © Bayram Annakov), commands/reflect-skills.md,
+# through paia-reflect-skills of personal_ai_agent, rewritten on the corpus and result of the job
+# reflect; the upstream pin is in the front matter.
+path = "pack/core/skills/reflect/SKILL.md"
+new = true
+
+[[file]]
+# From gsd-build/get-shit-done (MIT, (c) 2025 Lex Christopherson), commands/gsd/map-codebase.md at
+# d0f916728beaeee680cbd5f594e5c7d71a74baaf, through the copy in personal_ai_agent; renamed for the
+# pack (name, mapper agent) and the shim note rewritten. The upstream pin is in the front matter.
+path = "pack/core/skills/gsd-map-codebase/SKILL.md"
+new = true
+
+[[file]]
+# From gsd-build/get-shit-done (MIT, (c) 2025 Lex Christopherson), agents/gsd-codebase-mapper.md at
+# d0f916728beaeee680cbd5f594e5c7d71a74baaf (blob cc1eb1c825d0d237414255d937f102e5ce8ed716, equal to
+# the copy in personal_ai_agent), with only the name changed to lighthouse-gsd-codebase-mapper.
+# This path and sha are recorded here and in the front matter of the agent only: an entry has
+# exactly one of new, pin or source_*, so pins check does not measure them.
+path = "pack/core/agents/gsd-codebase-mapper.md"
+new = true
+
+[[file]]
 path = "pack/core/skills/audit-worktrees/SKILL.md"
 new = true
 

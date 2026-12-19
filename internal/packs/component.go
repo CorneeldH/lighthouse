@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 )
 
 // Component says which component a unit belongs to: a hook name or "skill:<name>", or
@@ -116,4 +117,72 @@ func fileComponent(u Unit, f levels.File) (name string, base bool, err error) {
 		return "", false, fmt.Errorf("%s has no owner in levels.toml [owners]", key)
 	}
 	return owner, false, nil
+}
+
+// RunShNames returns the hook component names a hooks.json registers, in file order and
+// without duplicates. It reads the commands themselves, so it needs no list of scripts:
+// core registers `run.sh <name>`, the other packs `<name>.sh`.
+func RunShNames(hooksJSON []byte) ([]string, error) {
+	v, err := orderedjson.Parse(hooksJSON)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, command := range hookCommands(v) {
+		script, ok := strings.CutPrefix(command, pluginHooks)
+		if !ok {
+			return nil, fmt.Errorf("hook command %q must start with %s", command, pluginHooks)
+		}
+		name, err := hookComponent(Unit{ID: HookID("", "", projectHooks+script)})
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// hookCommands lists the command strings of a parsed hooks.json in file order.
+func hookCommands(v any) []string {
+	root, _ := v.(*orderedjson.Object)
+	if root == nil {
+		return nil
+	}
+	hv, _ := root.Get("hooks")
+	events, _ := hv.(*orderedjson.Object)
+	if events == nil {
+		return nil
+	}
+	var out []string
+	for _, event := range events.Keys() {
+		groups, _ := events.Get(event)
+		list, _ := groups.([]any)
+		for _, group := range list {
+			out = append(out, commandsOf(group)...)
+		}
+	}
+	return out
+}
+
+// commandsOf returns the commands of the hooks array of one group.
+func commandsOf(group any) []string {
+	var out []string
+	obj, ok := group.(*orderedjson.Object)
+	if !ok {
+		return nil
+	}
+	hooks, _ := obj.Get("hooks")
+	list, _ := hooks.([]any)
+	for _, e := range list {
+		if eo, ok := e.(*orderedjson.Object); ok {
+			if c, ok := eo.Get("command"); ok {
+				if s, ok := c.(string); ok {
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	return out
 }

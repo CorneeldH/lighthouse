@@ -3,6 +3,7 @@ import type { JSX } from 'react'
 import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
 import { useMarkScheduledSeen, useScheduledFailures } from '@/lib/queries'
 import { Panel } from './Panel'
+import { roleClass } from './role'
 import { RunSubject } from './RunSubject'
 
 function failuresErrorText(err: unknown): string {
@@ -44,6 +45,7 @@ export function ScheduledFailures(): JSX.Element | null {
           {data.map((f) => (
             <li key={`${f.repo}/${f.schedule}`} className="space-y-1">
               <p>
+                <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium ${roleClass('error')}`}>Failed</span>
                 <RunSubject repo={f.repo} issue={0} schedule={f.schedule} />
               </p>
               <p>

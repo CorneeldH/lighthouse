@@ -250,7 +250,7 @@ func TestCoverageUnmeasuredLinesHaveNoCount(t *testing.T) {
 	db, f := newFixture(t)
 	f.addTrajectory("o/a", 1)
 	r := coverage(t, db, "")
-	for _, key := range []string{"task_review", "final_review", "pr_review", "test_gate",
+	for _, key := range []string{"task_review", "final_review", "test_gate",
 		"review_costs", "harness_codex", "harness_opencode"} {
 		l := lineOf(t, r, key)
 		if l.Count != nil {
@@ -265,6 +265,22 @@ func TestCoverageUnmeasuredLinesHaveNoCount(t *testing.T) {
 			t.Errorf("%s note = %q; want not measured until Explore/exploit", key, lineOf(t, r, key).Note)
 		}
 	}
+}
+
+func TestCoveragePrReviewHasSource(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/a", 1)
+	b := f.addTrajectory("o/b", 1)
+	f.addFinding(a, prReviewName, "f1", sevHigh, decAdopted, prPath)
+	f.addFinding(a, prReviewName, "f2", sevHigh, "", prPath)
+	f.addFinding(b, prReviewName, "f1", sevHigh, decAdopted, prPath)
+	f.addFinding(a, "plan_review", "k1", sevHigh, "", "/r.json")
+
+	l := lineOf(t, coverage(t, db, ""), prReviewName)
+	if l.Count == nil || *l.Count != 3 || strings.Contains(l.Reason, ReasonNoSource) {
+		t.Errorf("pr_review = %+v; want a count of 3 and no no-source reason", l)
+	}
+	wantCount(t, coverage(t, db, "o/a"), prReviewName, 2)
 }
 
 func TestCoverageNotMigrated(t *testing.T) {

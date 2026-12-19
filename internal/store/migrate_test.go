@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 27 {
-		t.Errorf("user_version = %d, want 27", v2)
+	if v2 != 29 {
+		t.Errorf("user_version = %d, want 29", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -903,13 +903,13 @@ func TestTelemetrySchemaHasNoContentColumns(t *testing.T) {
 	want := map[string][]string{
 		"findings": {"id", "source", "source_id", "recorded_at", "trajectory_id", "run_id", "session_id", "component",
 			"finding_key", "severity", "decision", "record_path", "record_sum",
-			"reviewer_source", "severity_codex", "severity_fallback", "linked_by"},
+			"reviewer_source", "severity_codex", "severity_fallback", "linked_by", "sync_seq"},
 		"setups": {"id", "source", "source_id", "recorded_at", "run_id", "session_id", "model", "effort",
 			"harness", "harness_version", "superpowers_version", "lighthouse_version", "pack_version", "skills_hash",
-			"lane", "prompt_hashes", "controller_settings"},
+			"lane", "prompt_hashes", "controller_settings", "sync_seq"},
 		"setup_switches": {"id", "setup_id", "at", "field", "from_value", "to_value"},
 		"sessions": {"id", "source", "source_id", "recorded_at", "repo", "harness", "session_key", "transcript_path",
-			"branch", "trajectory_id", "link_basis", "unlinked_reason", "assignment", "started_at", "ended_at"},
+			"branch", "trajectory_id", "link_basis", "unlinked_reason", "assignment", "started_at", "ended_at", "sync_seq"},
 	}
 	for table, cols := range want {
 		if got := tableColumns(t, db, table); !reflect.DeepEqual(got, cols) {
@@ -1543,4 +1543,130 @@ func TestMigration0026PermissionPrompt(t *testing.T) {
 	if err := db.QueryRow(`SELECT permission_prompt FROM runs WHERE id = 5`).Scan(&got); err != nil || got.String != "zoek zelf" {
 		t.Errorf("permission_prompt = %v (err %v), want zoek zelf", got, err)
 	}
+}
+
+const findingInsert = `INSERT INTO findings (source, source_id, recorded_at, trajectory_id, run_id, component, finding_key,
+	severity, decision, record_path, record_sum, reviewer_source, severity_codex, severity_fallback, linked_by)
+	VALUES (?, ?, 'r', 1, 1, 'plan_review', ?, 'high', 'adopted', '/p', 'sum', ?, 'major', 'minor', 'record')`
+
+func TestFindingsReviewerSourceAcceptsRoborev(t *testing.T) {
+	db := openTelemetryDB(t)
+	for i, src := range []string{"codex", "fallback", "both", "roborev"} {
+		if _, err := db.Exec(findingInsert, "w", fmt.Sprintf("a%d", i), "f1", src); err != nil {
+			t.Errorf("reviewer_source %q rejected: %v", src, err)
+		}
+	}
+	if _, err := db.Exec(findingInsert, "w", "b", "f1", nil); err != nil {
+		t.Errorf("NULL reviewer_source rejected: %v", err)
+	}
+	if _, err := db.Exec(findingInsert, "w", "c", "f1", "x"); err == nil {
+		t.Error("reviewer_source 'x' accepted")
+	}
+}
+
+// migrationsBefore28 is the embedded migration set up to and including 0027.
+func migrationsBefore28(t *testing.T) fstest.MapFS {
+	t.Helper()
+	entries, err := fs.ReadDir(migrationFS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := fstest.MapFS{}
+	for _, e := range entries {
+		if e.Name() >= "0028" {
+			continue
+		}
+		b, err := fs.ReadFile(migrationFS, e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		old[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	return old
+}
+
+func seedFindings(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, q := range []string{
+		`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't0')`,
+		telemetryRun,
+		`INSERT INTO findings (source, source_id, recorded_at, trajectory_id, run_id, component, finding_key, severity, decision,
+			record_path, record_sum, reviewer_source, severity_codex, severity_fallback, linked_by)
+			VALUES ('w', 'a', 'r', 1, 1, 'plan_review', 'f1', 'high', 'adopted', '/p', 'sum', 'both', 'major', 'minor', 'chain_key')`,
+		`INSERT INTO findings (source, source_id, recorded_at, trajectory_id, component, finding_key, record_path, record_sum)
+			VALUES ('w', 'b', 'r', 1, 'spec_review', 'f2', '/q', 'sum2')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+func dumpFindings(t *testing.T, db *sql.DB) [][]string {
+	t.Helper()
+	rows, err := db.Query(`SELECT id, source, source_id, recorded_at, trajectory_id, coalesce(run_id, -1), coalesce(session_id, -1),
+		component, finding_key, severity, coalesce(decision, '-'), record_path, record_sum, coalesce(reviewer_source, '-'),
+		coalesce(severity_codex, '-'), coalesce(severity_fallback, '-'), coalesce(linked_by, '-') FROM findings ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out [][]string
+	for rows.Next() {
+		v := make([]string, 17)
+		p := make([]any, 17)
+		for i := range v {
+			p[i] = &v[i]
+		}
+		if err := rows.Scan(p...); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func assertFindingsIndexAndFK(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='index' AND name='findings_trajectory'`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("index findings_trajectory: count %d, %v; want 1", n, err)
+	}
+	rows, err := db.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	if rows.Next() {
+		t.Error("foreign_key_check reports a violation")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Rows written before 0028 survive the rebuild of findings unchanged, with the index kept.
+func TestRebuildFindingsKeepsRows(t *testing.T) {
+	db := bareDB(t)
+	if _, err := db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(context.Background(), db, migrationsBefore28(t)); err != nil {
+		t.Fatalf("migrate to 0027: %v", err)
+	}
+	seedFindings(t, db)
+	want := dumpFindings(t, db)
+	if len(want) != 2 {
+		t.Fatalf("rows before = %d, want 2", len(want))
+	}
+	if err := migrate(context.Background(), db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	if got := dumpFindings(t, db); !reflect.DeepEqual(got, want) {
+		t.Errorf("findings after 0028 =\n%q\nwant\n%q", got, want)
+	}
+	assertFindingsIndexAndFK(t, db)
 }

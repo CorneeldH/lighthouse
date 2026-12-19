@@ -90,3 +90,30 @@ func TestInventoryWritesNothing(t *testing.T) {
 		t.Errorf("data root changed:\nbefore %s\nafter  %s", before, after)
 	}
 }
+
+// Fails if the dry-run listing leaves out the roborev records the indexer walks, or lists a record
+// the indexer would skip as linked.
+func TestInventoryRoborev(t *testing.T) {
+	fakeDerive(t, fixtureDerive)
+	const linked, unlinked = "o-r--issue-723--abc", "o-r--issue-2--def"
+	root := t.TempDir()
+	writeChain(t, root, rbKind, linked, attemptA1, rec(723, rbFinding(rbF1, rbAdopted)))
+	noTrajectory := rec(2)
+	delete(noTrajectory, "trajectory")
+	writeChain(t, root, rbKind, unlinked, attemptA1, noTrajectory)
+	var buf bytes.Buffer
+	if err := Inventory(root, servedA, &buf); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"roborev/" + linked + "/" + attemptA1 + " schema=6 → CorneeldH/lighthouse#723 (record)\n",
+		"roborev/" + unlinked + "/" + attemptA1 + " schema=6 → ongekoppeld: no trajectory in the record (schema 6)\n",
+		"roborev schema=6 record: 1\n",
+		"roborev schema=6 skipped: 1\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}

@@ -207,6 +207,11 @@ An evidence line is exactly one of these four, never prose:
 - file path with line number (`src/main.go:63`)
 - command output (the command **and** what it returned)
 
+**A criterion about what a user sees.** With `evidence.ui_command` set (`lighthouse config
+evidence.ui_command` prints it), such a criterion gets a UI row in the Evidence table of the PR, with
+a screenshot in its Result. If the PR has no UI row, the criterion stays `not measurable from here`.
+Without `evidence.ui_command` nothing changes.
+
 ### B4. What does *not* count as evidence
 
 The easiest mistake there is: something from the right period feels like evidence and is not.
@@ -220,6 +225,7 @@ this demand, written out.
 | a title that resembles the subject | a title is no implementation |
 | "this was surely taken along in that refactor" | a guess, no evidence line |
 | no evidence found | **no evidence = `not`** |
+| a picture without provenance | an image that `lighthouse evidence publish` did not publish for this issue; without provenance it proves nothing |
 
 Evidence must touch the **criterion**, not the **period**.
 
@@ -435,6 +441,11 @@ Stdout and stderr go to separate files, so that the start of `run.txt` is purely
 output. Without `--before-pr`: here an `after PR` row is measured for the first time. The
 block runs outside the sandbox (`dangerouslyDisableSandbox: true`); otherwise every row that
 reads the forge is `heading:evidence_unmeasurable` (exit 4).
+
+**A UI row.** First run `evidence.ui_setup` (`lighthouse config evidence.ui_setup`), if set, in the
+throwaway worktree; then measure the row again with the test on `origin/<default branch>`. There is
+no new screenshot: the picture of the PR stays as it was, only the test is run again. A failing setup
+or runner is `could not check`, never a reason to reopen the issue.
 
 **The runner output contains free text from the PR body** (the AC cell, command details with
 backticks or `$(…)`). So never paste runner output or body text into a quoted command line: in

@@ -57,6 +57,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `direction refs` | no | → #988 | → #991 | yes | none |
 | `evidence` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `evidence check` | no | → #988 | → #991 | → #992 | none |
+| `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
 | `evidence run` | no | → #988 | → #991 | → #992 | none |
 | `forge` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `forge advisory` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
@@ -99,6 +100,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `headings` | no | it prints one heading line for a skill to write as is | → #991 | → #992 | none |
 | `history` | no | default | → #991 | yes | none |
 | `hook` | no | the output follows the hook contract of the harness, not a report | yes | hook contract: exit 2 blocks, see CLAUDE.md | payload |
+| `hub` | no | group | group | group | group |
+| `hub send` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
 | `imports` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `imports check` | no | → #988 | → #991 | → #992 | none |
 | `init` | no | it writes files into the repository and shows a diff for a person to approve | yes | yes | prompt |
@@ -108,6 +111,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `level log` | no | flag | yes | yes | none |
 | `lint` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `lint check` | no | → #988 | → #991 | → #992 | none |
+| `map` | no | group | group | group | group |
+| `map check` | no | → #988 | → #991 | yes | none |
+| `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
 | `measure-fix-pr-kpi` | no | → #989 | → #991 | → #992 | none |
 | `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | → #991 | yes | none |
 | `measure-start-issue-kpi` | no | → #989 | → #991 | → #992 | none |

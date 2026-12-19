@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/datadir"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 	"github.com/CorneeldH/lighthouse/internal/roborev"
 )
@@ -179,6 +180,7 @@ func newRoborevRecord() *cobra.Command {
 						return "", err
 					}
 					o.Decisions = list
+					o.ReviewRecord = roborevReviewRecordTarget(cmd)
 				}
 				return roborev.Record(root, o)
 			})
@@ -193,6 +195,22 @@ func newRoborevRecord() *cobra.Command {
 	f.StringVar(&rng, "range", "", "the reviewed range <base>..<head> as gate printed it")
 	f.StringVar(&security, "security", "", "the security-review outcome the body line shows (only with --done)")
 	return cmd
+}
+
+// roborevReviewRecordTarget is where a done review writes its review record: the data directory,
+// the repo of forge.repo (as recordTrajectory does, so trajectories.repo equals that of plan and
+// spec records), and the same index route as after a plan or spec record. A lighthouse.toml that
+// does not load or has no forge.repo gives an empty repo: no trajectory, no record.
+func roborevReviewRecordTarget(cmd *cobra.Command) *roborev.ReviewRecordTarget {
+	target := &roborev.ReviewRecordTarget{
+		DataRoot: func() (string, error) { return datadir.Dir(os.Getenv) },
+		Written:  func(string) { indexAfterWrite(cmd) },
+		Stderr:   cmd.ErrOrStderr(),
+	}
+	if cfg, err := loadRepoAtConfigPath(); err == nil {
+		target.Repo = cfg.Slug
+	}
+	return target
 }
 
 // changedFlag is v when the flag was given on the command line, else nil.
