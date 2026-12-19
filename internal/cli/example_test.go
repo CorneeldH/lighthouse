@@ -13,6 +13,10 @@ import (
 // commentCut finds the start of a trailing comment: only a "#" after a space, so owner/repo#114 stays.
 var commentCut = regexp.MustCompile(`\s#`)
 
+// redirectCut finds the start of a redirect: a ">" after a space, with an optional fd digit, so
+// the ">" of a placeholder such as <sha> stays.
+var redirectCut = regexp.MustCompile(`\s\d?>`)
+
 // exampleSegments returns the "lighthouse ..." segments of one Example line, each cut at a
 // trailing comment or redirect, as token lists without the leading "lighthouse".
 func exampleSegments(line string) [][]string {
@@ -25,8 +29,8 @@ func exampleSegments(line string) [][]string {
 		if loc := commentCut.FindStringIndex(seg); loc != nil {
 			seg = seg[:loc[0]]
 		}
-		if i := strings.Index(seg, ">"); i >= 0 {
-			seg = seg[:i]
+		if loc := redirectCut.FindStringIndex(seg); loc != nil {
+			seg = seg[:loc[0]]
 		}
 		out = append(out, strings.Fields(seg)[1:])
 	}
@@ -139,6 +143,10 @@ func TestExampleChecker(t *testing.T) {
 		{"comment cut", []string{"brake", "faults"}, "  lighthouse brake faults # --nonexistent", false},
 		{"hash in an argument stays", []string{"brake", "faults"}, "  lighthouse brake faults owner/repo#114", false},
 		{"redirect cut", []string{"brake", "faults"}, "  lighthouse brake faults > --nonexistent.txt", false},
+		{"stderr redirect cut", []string{"brake", "faults"}, "  lighthouse brake faults 2>/dev/null", false},
+		{"stderr to stdout cut", []string{"brake", "faults"}, "  lighthouse brake faults 2>&1", false},
+		{"placeholder is no redirect", []string{"brake", "faults"}, "  lighthouse brake faults <sha> --nonexistent", true},
+		{"placeholder then redirect", []string{"brake", "faults"}, "  lighthouse brake faults <sha> > out.txt", false},
 		{"pipe into the command", []string{"brake", "faults"}, "  echo '{}' | lighthouse brake faults", false},
 		{"unknown subcommand under a group", []string{"forge", "issue", "view"}, "  lighthouse forge issue vieww 123", true},
 		{"unknown flag", []string{"brake", "faults"}, "  lighthouse brake faults --nonexistent", true},
