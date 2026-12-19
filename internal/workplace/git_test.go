@@ -299,3 +299,132 @@ func TestStandRealRepo(t *testing.T) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
+
+func writeFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// conflictMerge returns the clone and a linked worktree on branch issue-1 that stands in an
+// unfinished merge of origin/main: f.txt conflicts, g.txt comes in cleanly, h.txt was
+// committed on the branch only.
+func conflictMerge(t *testing.T) (clone, worktree string) {
+	t.Helper()
+	clone, _ = newRepo(t)
+	worktree = filepath.Join(t.TempDir(), "wt")
+	git(t, clone, "worktree", "add", worktree, "-b", "issue-1")
+	writeFile(t, worktree, "f.txt", "branch")
+	writeFile(t, worktree, "h.txt", "h")
+	git(t, worktree, "add", "f.txt", "h.txt")
+	git(t, worktree, "commit", "-m", "branch")
+	writeFile(t, clone, "f.txt", "main")
+	writeFile(t, clone, "g.txt", "g")
+	git(t, clone, "add", "f.txt", "g.txt")
+	git(t, clone, "commit", "-m", "main")
+	git(t, clone, "push", "origin", "main")
+	cmd := exec.Command("git", "-C", worktree, "merge", "origin/main")
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("merge did not conflict:\n%s", out)
+	}
+	return clone, worktree
+}
+
+func TestMergeHeadDuringConflict(t *testing.T) {
+	t.Parallel()
+	_, wt := conflictMerge(t)
+	got, err := MergeHead(context.Background(), ExecRunner(), wt)
+	want := git(t, wt, "rev-parse", "origin/main")
+	if err != nil || got != want {
+		t.Fatalf("got %q %v, want %q nil", got, err, want)
+	}
+}
+
+func TestMergeHeadNone(t *testing.T) {
+	t.Parallel()
+	repo, _ := newRepo(t)
+	got, err := MergeHead(context.Background(), ExecRunner(), repo)
+	if err != nil || got != "" {
+		t.Fatalf("got %q %v, want empty nil", got, err)
+	}
+}
+
+func TestMergeOnlyDirt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, wt string)
+		want  bool
+	}{
+		{"conflict only", func(*testing.T, string) {}, true},
+		{"untracked file", func(t *testing.T, wt string) { writeFile(t, wt, "x.txt", "x") }, false},
+		{"unstaged own edit", func(t *testing.T, wt string) { writeFile(t, wt, "h.txt", "changed") }, false},
+		{"staged own edit", func(t *testing.T, wt string) {
+			writeFile(t, wt, "h.txt", "changed")
+			git(t, wt, "add", "h.txt")
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, wt := conflictMerge(t)
+			tt.setup(t, wt)
+			head, err := MergeHead(context.Background(), ExecRunner(), wt)
+			if err != nil || head == "" {
+				t.Fatalf("MergeHead = %q %v", head, err)
+			}
+			got, err := MergeOnlyDirt(context.Background(), ExecRunner(), wt, head)
+			if err != nil || got != tt.want {
+				t.Fatalf("got %v %v, want %v nil", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestOnOriginMergeHead(t *testing.T) {
+	t.Parallel()
+	_, wt := conflictMerge(t)
+	head, err := MergeHead(context.Background(), ExecRunner(), wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := OnOrigin(context.Background(), ExecRunner(), wt, head)
+	if err != nil || !got {
+		t.Fatalf("MERGE_HEAD: got %v %v, want true nil", got, err)
+	}
+	local := git(t, wt, "rev-parse", "HEAD")
+	got, err = OnOrigin(context.Background(), ExecRunner(), wt, local)
+	if err != nil || got {
+		t.Fatalf("local commit: got %v %v, want false nil", got, err)
+	}
+}
+
+// octopusMerge finds the MERGE_HEAD file of a linked worktree (git names it by an absolute
+// path) and of a main checkout (a path relative to it); a merge of one head is no octopus.
+func TestOctopusMergeOneHead(t *testing.T) {
+	t.Parallel()
+	_, wt := conflictMerge(t)
+	main, _ := newRepo(t)
+	git(t, main, "checkout", "-b", "side")
+	writeFile(t, main, "a.txt", "side")
+	git(t, main, "commit", "-am", "side")
+	git(t, main, "checkout", "main")
+	writeFile(t, main, "a.txt", "main")
+	git(t, main, "commit", "-am", "main")
+	cmd := exec.Command("git", "-C", main, "merge", "side")
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("merge did not conflict:\n%s", out)
+	}
+	for _, dir := range []string{wt, main} {
+		got, err := octopusMerge(context.Background(), ExecRunner(), dir)
+		if err != nil || got {
+			t.Errorf("%s: octopusMerge = %v %v, want false nil", dir, got, err)
+		}
+	}
+}

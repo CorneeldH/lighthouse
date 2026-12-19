@@ -109,7 +109,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - **A Returned settled by a human.** `idle` waits on a trusted last `🤖 Afgehandeld` (`handle-return`).
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards waiting issues to the tick.
 - **Transcript link.** A node reports `[dispatch] transcript_url` in `GET /api/node/v1/info` (none: no link); `internal/agentsview` probes the optional agentsview behind it.
-- **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs, parse token usage, and measure the recovery after merge per PR; `internal/experiment` decides whether a trajectory takes part in an explore/exploit experiment, and `internal/review/compare` measures what a second reviewer adds.
+- **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs, parse token usage, and measure the recovery after merge per PR; `internal/experiment` decides whether a trajectory takes part in an explore/exploit experiment, and `internal/review/compare` measures what a second reviewer adds. `telemetry.RecordScore` writes a typed score record, idempotent on its origin and checked against the score registry; the shape and the recipe for a producer are in [scores.md](../scores.md).
 
 ## Invariants
 
@@ -166,8 +166,9 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - A reading that cannot be measured (`updated_at`, `pgrep`, a 404 the hub cannot confirm) is
   never "gone" or "stopped",
   `internal/workplace/kennforge/fleet_test.go:TestRemoteNotFoundUnreachableIsUncertain`.
-- A workplace is never cleaned up under an open run, a foreign session or unpushed work,
-  `internal/workplace/lifecycle_test.go:TestCleanupStaleForeignSessionStays`.
+- A workplace is never cleaned up under an open run, a foreign session or unpushed work; only a
+  costless unfinished merge is aborted, on self only, `internal/workplace/lifecycle_test.go:TestCleanupStaleForeignSessionStays`
+  and `internal/workplace/lifecycle_test.go:TestCleanupAbortsMergeInMergedPR`.
 - The sweep removes a dirty scheduled workspace but never an issue run's,
   `internal/workplace/sweep_test.go:TestSweepDirtyIssueStaysScheduledGoes`.
 - The local adapter signals only processes of the same user that carry the run's mark,

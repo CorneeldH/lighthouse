@@ -77,15 +77,15 @@ func slugLevelCounts(roots map[string]string, slug string) (time.Time, map[strin
 
 // hubLevelFunc returns the level reader of the hub endpoint, nil without [hub.machines]: the
 // counts of repo per machine, with the hub's own log of that repo's root under the hub's machine name.
-func hubLevelFunc(db *sql.DB, hub hostconfig.Hub, roots map[string]string) func(context.Context, string) (hubsync.LevelReport, error) {
+func hubLevelFunc(db *sql.DB, hub hostconfig.Hub, roots map[string]string) func(context.Context, string) (hubsync.HubLevelReport, error) {
 	if len(hub.Machines) == 0 {
 		return nil
 	}
 	name := cmp.Or(hub.Machine, defaultHubName)
-	return func(ctx context.Context, repo string) (hubsync.LevelReport, error) {
+	return func(ctx context.Context, repo string) (hubsync.HubLevelReport, error) {
 		since, own, err := slugLevelCounts(roots, repo)
 		if err != nil {
-			return hubsync.LevelReport{}, err
+			return hubsync.HubLevelReport{}, err
 		}
 		return hubsync.Level(ctx, db, repo, since, own, name)
 	}

@@ -7,6 +7,7 @@ import { ReturnedList } from '@/components/ReturnedList'
 import { ScheduledFailures } from '@/components/ScheduledFailures'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from '@/components/RunBlocks'
 import { Summary } from '@/components/Summary'
+import { LevelsTab } from '@/components/levels/LevelsTab'
 import { PrioritiesTab } from '@/components/priorities/PrioritiesTab'
 import { TelemetryTab } from '@/components/telemetry/TelemetryTab'
 import { TabErrorBoundary } from '@/components/TabErrorBoundary'
@@ -36,6 +37,8 @@ export default function App() {
           </ControllerSection>
         ) : tab === 'priorities' ? (
           <PrioritiesTab />
+        ) : tab === 'levels' ? (
+          <LevelsTab />
         ) : (
           <TelemetryTab />
         )}

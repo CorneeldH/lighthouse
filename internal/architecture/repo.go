@@ -26,6 +26,7 @@ import (
 type Config struct {
 	Dir      string // [paths] architecture, slash-separated, relative to root; "" means off
 	AreasDir string // [paths] areas
+	Repo     string // [forge] repo, "owner/name"; "" when unset
 }
 
 // Package is one Go package of the module.
@@ -53,7 +54,7 @@ type Repo struct {
 	Tracked  []string  // git ls-files, sorted
 }
 
-// ReadConfig reads [paths] architecture and areas; a missing lighthouse.toml is an empty
+// ReadConfig reads [paths] architecture and areas and [forge] repo; a missing lighthouse.toml is an empty
 // config, an unparsable one an error.
 func ReadConfig(root string) (Config, error) {
 	var raw struct {
@@ -61,11 +62,14 @@ func ReadConfig(root string) (Config, error) {
 			Architecture string `toml:"architecture"`
 			Areas        string `toml:"areas"`
 		} `toml:"paths"`
+		Forge struct {
+			Repo string `toml:"repo"`
+		} `toml:"forge"`
 	}
 	if _, err := toml.DecodeFile(filepath.Join(root, "lighthouse.toml"), &raw); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
-	cfg := Config{Dir: raw.Paths.Architecture, AreasDir: raw.Paths.Areas}
+	cfg := Config{Dir: raw.Paths.Architecture, AreasDir: raw.Paths.Areas, Repo: raw.Forge.Repo}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}

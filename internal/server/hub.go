@@ -18,7 +18,7 @@ type hubLevelInput struct {
 	Repo string `query:"repo" required:"true" doc:"slug of the repo, owner/name"`
 }
 
-type hubLevelOutput struct{ Body hubsync.LevelReport }
+type hubLevelOutput struct{ Body hubsync.HubLevelReport }
 
 // registerHub adds the hub endpoints whose Dep is set.
 func registerHub(api huma.API, d Deps) {
@@ -50,7 +50,7 @@ func registerHubIngest(api huma.API, ingest http.Handler) {
 }
 
 // registerHubLevel adds GET /api/hub/level?repo=: the level log counts of one repo per machine.
-func registerHubLevel(api huma.API, level func(context.Context, string) (hubsync.LevelReport, error)) {
+func registerHubLevel(api huma.API, level func(context.Context, string) (hubsync.HubLevelReport, error)) {
 	huma.Get(api, "/api/hub/level", func(ctx context.Context, in *hubLevelInput) (*hubLevelOutput, error) {
 		rep, err := level(ctx, in.Repo)
 		if err != nil {

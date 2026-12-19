@@ -53,7 +53,7 @@ func TestLevelEmptyWithoutRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(rep, LevelReport{Machines: []MachineSeen{}, Counts: map[string]map[string]int{}}) {
+	if !reflect.DeepEqual(rep, HubLevelReport{Machines: []MachineSeen{}, Counts: map[string]map[string]int{}}) {
 		t.Errorf("report = %+v, want empty non-nil collections", rep)
 	}
 }

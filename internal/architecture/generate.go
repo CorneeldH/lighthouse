@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -273,7 +274,12 @@ func Begin() string { return agentsmd.Begin("architecture") }
 // End is the end marker of the block.
 func End() string { return agentsmd.End("architecture") }
 
-// Generate writes every block that differs and returns the paths it changed, sorted.
+// ErrFactoryMissing is returned by Generate when factory.md is absent: it never creates the doc.
+var ErrFactoryMissing = errors.New("factory.md is missing")
+
+// Generate writes every block that differs and returns the paths it changed, sorted. It never
+// creates factory.md: when that is absent it writes the other blocks and returns ErrFactoryMissing
+// with the changed paths.
 func Generate(root string, cfg Config) ([]string, error) {
 	if cfg.Dir == "" {
 		return nil, nil
@@ -321,6 +327,26 @@ func Generate(root string, cfg Config) ([]string, error) {
 			return nil, err
 		}
 	}
+	missing, err := writeFactory(root, cfg, r, areas, write)
+	if err != nil {
+		return nil, err
+	}
 	sort.Strings(changed)
+	if missing {
+		return changed, ErrFactoryMissing
+	}
 	return changed, nil
+}
+
+// writeFactory writes the block of factory.md; missing is true when the doc is absent.
+func writeFactory(root string, cfg Config, r *Repo, areas []*Doc, write func(*Doc, string) error) (missing bool, err error) {
+	f, err := ReadFactory(root, cfg)
+	if err != nil || f == nil {
+		return f == nil && err == nil, err
+	}
+	body, err := FactoryBlock(r, areas, f)
+	if err != nil {
+		return false, err
+	}
+	return false, write(f, body)
 }

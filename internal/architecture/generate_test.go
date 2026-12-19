@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-var genCfg = Config{Dir: "docs/architecture", AreasDir: "docs/areas"}
+var genCfg = Config{Dir: "docs/architecture", AreasDir: "docs/areas", Repo: "o/r"}
 
 func genFiles() map[string]string {
-	return map[string]string{
+	return withFactory(map[string]string{
 		"go.mod":                      fixtureGoMod,
 		"a/a.go":                      "// Package a does A.\npackage a\n",
 		"b/b.go":                      "// Package b does B | more.\npackage b\n\nimport _ \"example.com/fx/a\"\n",
@@ -22,7 +22,7 @@ func genFiles() map[string]string {
 		"docs/architecture/x.md":      "---\narea: x\nsummary: X does things.\npackages: [a]\n---\n# X\n",
 		"docs/architecture/y.md":      "---\narea: y\nsummary: Y does things.\npackages: [b, c/...]\npaths:\n  - path: .github/workflows/w.yml\n    summary: Runs w.\n---\n# Y\n",
 		"docs/architecture/README.md": "# System\n",
-	}
+	})
 }
 
 func genDocs(t *testing.T, files map[string]string) (*Repo, *Doc, []*Doc) {
@@ -42,7 +42,7 @@ func genDocs(t *testing.T, files map[string]string) (*Repo, *Doc, []*Doc) {
 func TestOwnersSubtree(t *testing.T) {
 	r, _, areas := genDocs(t, genFiles())
 	got := Owners(r, areas)
-	want := map[string][]string{"a": {"x"}, "b": {"y"}, "c/d": {"y"}}
+	want := map[string][]string{"a": {"x"}, "b": {"y"}, "c/d": {"y"}, "cmd/lighthouse": {"zbin"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
@@ -67,7 +67,7 @@ func TestSystemBlock(t *testing.T) {
 	for _, w := range []string{
 		"| [x](x.md) | X does things. |",
 		"| [z](../areas/z.md) | no code of its own |",
-		"```mermaid\ngraph LR\n  x\n  y\n  z\n  y --> x\n```\n",
+		"```mermaid\ngraph LR\n  x\n  y\n  z\n  zbin\n  y --> x\n  zbin --> x\n```\n",
 	} {
 		if !strings.Contains(got, w) {
 			t.Errorf("missing %q in:\n%s", w, got)
@@ -117,7 +117,7 @@ func TestGenerateIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"docs/architecture/README.md", "docs/architecture/x.md", "docs/architecture/y.md"}
+	want := []string{"docs/architecture/README.md", fxFactoryDoc, "docs/architecture/x.md", "docs/architecture/y.md", "docs/architecture/zbin.md"}
 	if !reflect.DeepEqual(changed, want) {
 		t.Fatalf("first: %v", changed)
 	}

@@ -157,6 +157,7 @@
               "about": "The repository as owner/name. With kind gitlab, group/name or group/subgroup/.../name.",
               "example": "owner/name",
               "readers": [
+                "internal/architecture/repo.go",
                 "internal/boardstart/boardstart.go",
                 "internal/cli/forge_label.go",
                 "internal/cli/level.go",

@@ -43,7 +43,7 @@ tegelijk (`hub/send.lock` in de state-map); een tweede slaat over.
 
 ## Tabellen (migratie 0027)
 
-`0027_hub_sync.sql` geeft elke meegestuurde tabel een kolom `sync_seq` uit één teller
+`0028_hub_sync.sql` geeft elke meegestuurde tabel een kolom `sync_seq` uit één teller
 (`sync_counter`), gezet door triggers bij elke insert en update. Bestaande rijen krijgen in dezelfde
 migratie een volgnummer, dus de eerste verzending draagt de hele geschiedenis. Een delete van een
 finding of review-run laat een grafsteen achter in `sync_tombstones`. Aan de kant van de hub:

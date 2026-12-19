@@ -7,6 +7,9 @@ import {
   getBrakeFaults,
   getCleanup,
   getHealth,
+  getLevelLog,
+  getLevelRepos,
+  getLevels,
   getPriorities,
   getQuestions,
   getReturned,
@@ -28,6 +31,10 @@ import {
   type CoverageReport,
   type Detail,
   type HealthOutputBody,
+  type LevelLogOutputBody,
+  type LevelRepo,
+  type LevelReposOutputBody,
+  type LevelsOutputBody,
   type ListRow,
   type TimelineReport,
   type Milestone,
@@ -185,6 +192,29 @@ export async function fetchPriorities(signal?: AbortSignal): Promise<PrioritiesD
 // browser sets the Origin header the server checks; never set it here.
 export async function saveMilestoneRanks(repo: string, changes: RankChange[]): Promise<void> {
   await call(() => postMilestoneRanks({ repo, changes }))
+}
+
+export async function fetchLevelRepos(signal?: AbortSignal): Promise<LevelRepo[]> {
+  const res = await call(() => getLevelRepos({ signal }))
+  return (res.data as LevelReposOutputBody).repos ?? []
+}
+
+export async function fetchLevels(repo: string, since: string, signal?: AbortSignal): Promise<LevelsOutputBody> {
+  const res = await call(() => getLevels(since === '' ? { repo } : { repo, since }, { signal }))
+  return res.data as LevelsOutputBody
+}
+
+export interface LevelLogQuery {
+  repo: string
+  component: string
+  since: string
+  until: string
+}
+
+export async function fetchLevelLog(q: LevelLogQuery, signal?: AbortSignal): Promise<LevelLogOutputBody> {
+  const params = { repo: q.repo, component: q.component, ...(q.since === '' ? {} : { since: q.since }), ...(q.until === '' ? {} : { until: q.until }) }
+  const res = await call(() => getLevelLog(params, { signal }))
+  return res.data as LevelLogOutputBody
 }
 
 // The next step of an error (UI-16): what the reader does after the cause.

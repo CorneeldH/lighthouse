@@ -18,13 +18,6 @@ func syncDB(t *testing.T) *sql.DB {
 	return s.DB
 }
 
-func mustExec(t *testing.T, db *sql.DB, q string, args ...any) {
-	t.Helper()
-	if _, err := db.Exec(q, args...); err != nil {
-		t.Fatalf("exec %q: %v", q, err)
-	}
-}
-
 func queryInt(t *testing.T, db *sql.DB, q string, args ...any) int {
 	t.Helper()
 	var n int
@@ -149,16 +142,16 @@ func TestSyncTriggersPresentOnEveryTable(t *testing.T) {
 func TestMigrationBackfillsExistingRows(t *testing.T) {
 	ctx := context.Background()
 	db := bareDB(t)
-	before := migrationNamesBefore(t, "0027")
+	before := migrationNamesBefore(t, "0028")
 	if err := migrate(ctx, db, embeddedUpTo(t, before...)); err != nil {
-		t.Fatalf("migrate to 26: %v", err)
+		t.Fatalf("migrate to 27: %v", err)
 	}
 	seedTrajectory(t, db)
 	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path, unlinked_reason, started_at)
 		VALUES (1, 'claude', 's1', 't', 'o/r', 'claude', 'k1', '/p', 'main_only', 't'), (2, 'claude', 's2', 't', 'o/r', 'claude', 'k2', '/p', 'main_only', 't')`)
 	insertFinding(t, db, "f1")
 	if err := migrate(ctx, db, migrationFS); err != nil {
-		t.Fatalf("migrate to 27: %v", err)
+		t.Fatalf("migrate to 28: %v", err)
 	}
 	seen, max := collectSyncSeqs(t, db)
 	lo := queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 1`)

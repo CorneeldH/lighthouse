@@ -11,6 +11,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
+	"github.com/CorneeldH/lighthouse/internal/levelreport"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
@@ -20,57 +21,55 @@ const lastSentLayout = "2006-01-02 15:04"
 
 // levelCounts are the counts `lighthouse level` writes per log component: on the hub ([hub]
 // without url, with machines) its own log plus what the other machines forwarded, else its own
-// log alone.
+// log alone (the zero value).
 type levelCounts struct {
-	own    map[string]int
-	report *hubsync.LevelReport // nil when this is no hub
-	self   string               // the hub's machine name in report
+	report *hubsync.HubLevelReport // nil when this is no hub
+	self   string                  // the hub's machine name in report
+	notes  []string                // lines after the counts: an unreadable hub database, a refusal
 }
 
-// readLevelCounts counts the log of root and, on the hub, reads the forwarded lines of its repo
-// from the hub database, read-only: serve may hold it. A missing hub database is no forwarded
-// line; one that cannot be read leaves the own counts and gives note, one line saying so.
-func readLevelCounts(ctx context.Context, root string, hub hostconfig.Hub) (lc levelCounts, note string, err error) {
-	_, own, err := ownLevelCounts(root)
-	if err != nil {
-		return levelCounts{}, "", err
-	}
-	lc = levelCounts{own: own}
-	if hub.URL != "" || len(hub.Machines) == 0 {
-		return lc, "", nil
+// readLevelCounts reads, on the hub, the forwarded lines of the repo at root from the hub
+// database, read-only: serve may hold it. Without a hub, without an installed report, or with a
+// report counted from another moment than the installed one (--since) it is the zero value; a
+// missing hub database is no forwarded line; one that cannot be read leaves the own counts and
+// gives note, one line saying so.
+func readLevelCounts(ctx context.Context, root string, hub hostconfig.Hub, rep levelreport.LevelReport) (lc levelCounts, note string, err error) {
+	if !rep.Installed || rep.CountedSince != rep.Since || hub.URL != "" || len(hub.Machines) == 0 {
+		return levelCounts{}, "", nil
 	}
 	repo, err := repoconfig.Load(root)
 	if err != nil {
-		return lc, "", nil // a repo without a slug has no forwarded lines
+		return levelCounts{}, "", nil // a repo without a slug has no forwarded lines
 	}
-	rep, err := readHubLevel(ctx, hub, root, repo.Slug)
+	hubRep, err := readHubLevel(ctx, hub, root, repo.Slug)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return lc, "", nil
+		return levelCounts{}, "", nil
 	case err != nil:
-		return lc, "hub: hub-database niet leesbaar, alleen de eigen telling: " + err.Error(), nil
+		return levelCounts{}, "hub: hub-database niet leesbaar, alleen de eigen telling: " + err.Error(), nil
 	}
-	return levelCounts{own: own, report: &rep, self: cmp.Or(hub.Machine, defaultHubName)}, "", nil
+	return levelCounts{report: &hubRep, self: cmp.Or(hub.Machine, defaultHubName)}, "", nil
 }
 
 // readHubLevel is the hub level report of slug from the default database, opened read-only.
-func readHubLevel(ctx context.Context, hub hostconfig.Hub, root, slug string) (hubsync.LevelReport, error) {
+func readHubLevel(ctx context.Context, hub hostconfig.Hub, root, slug string) (hubsync.HubLevelReport, error) {
 	path, err := store.DefaultPath()
 	if err != nil {
-		return hubsync.LevelReport{}, err
+		return hubsync.HubLevelReport{}, err
 	}
 	st, err := store.OpenReadOnly(ctx, path)
 	if err != nil {
-		return hubsync.LevelReport{}, err
+		return hubsync.HubLevelReport{}, err
 	}
 	defer func() { _ = st.Close() }()
 	return hubLevelFunc(st.DB, hub, map[string]string{strings.ToLower(slug): root})(ctx, slug)
 }
 
-// total is the count of component over every machine.
-func (lc levelCounts) total(component string) int {
+// total is the count of component over every machine; own is the count of this machine's log
+// alone, used when there is no hub report.
+func (lc levelCounts) total(component string, own int) int {
 	if lc.report == nil {
-		return lc.own[component]
+		return own
 	}
 	n := 0
 	for _, c := range lc.report.Counts[component] {

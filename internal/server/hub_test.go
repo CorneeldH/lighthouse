@@ -38,7 +38,7 @@ func hubDeps(t *testing.T) (Deps, *store.Store) {
 	hub := hostconfig.Hub{Machine: "hub", Machines: map[string]hostconfig.HubMachine{hubMachine: {TokenFile: tok}}}
 	d := testDeps(stubSource{}, nil)
 	d.HubIngest = hubsync.NewHandler(hubsync.HandlerDeps{Hub: hub, DB: st.DB, Version: "test"})
-	d.HubLevel = func(ctx context.Context, repo string) (hubsync.LevelReport, error) {
+	d.HubLevel = func(ctx context.Context, repo string) (hubsync.HubLevelReport, error) {
 		return hubsync.Level(ctx, st.DB, repo, time.Time{}, nil, hub.Machine)
 	}
 	return d, st
@@ -118,7 +118,7 @@ func TestHubLevelEndpointJSON(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
-	var rep hubsync.LevelReport
+	var rep hubsync.HubLevelReport
 	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
 		t.Fatal(err)
 	}

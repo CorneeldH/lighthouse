@@ -20,8 +20,8 @@ import (
 	"unicode/utf8"
 )
 
-// entry is one line of the logbook.
-type entry struct {
+// Entry is one line of the logbook.
+type Entry struct {
 	Component string    `json:"component"`
 	At        time.Time `json:"at"`
 	Line      string    `json:"line"`
@@ -112,7 +112,7 @@ func Append(root, component, firstLine string, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(entry{Component: component, At: at, Line: truncate(firstLine)})
+	data, err := json.Marshal(Entry{Component: component, At: at, Line: truncate(firstLine)})
 	if err != nil {
 		return err
 	}
@@ -131,31 +131,103 @@ func Append(root, component, firstLine string, at time.Time) error {
 	return f.Close()
 }
 
-// Count is how often each component logged at or after since. No logbook yet is an empty map.
-// A line that does not parse is skipped: the logbook is only a measurement.
-func Count(root string, since time.Time) (map[string]int, error) {
-	counts := map[string]int{}
+// scanLog calls fn for every parseable line of the logbook of root that has a component, in file
+// order. No logbook yet is no calls. A line that does not parse is skipped: the logbook is only a
+// measurement.
+func scanLog(root string, fn func(Entry)) error {
 	path, err := logPath(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return counts, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		var e entry
-		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Component == "" || e.At.Before(since) {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Component == "" {
 			continue
 		}
-		counts[e.Component]++
+		fn(e)
 	}
-	return counts, sc.Err()
+	return sc.Err()
+}
+
+// Count is how often each component logged at or after since. No logbook yet is an empty map.
+func Count(root string, since time.Time) (map[string]int, error) {
+	counts := map[string]int{}
+	err := scanLog(root, func(e Entry) {
+		if !e.At.Before(since) {
+			counts[e.Component]++
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
+
+// Filter selects logbook lines. A zero field is open; Until is exclusive; Limit > 0 keeps only
+// the newest Limit lines.
+type Filter struct {
+	Component    string
+	Since, Until time.Time
+	Limit        int
+}
+
+// matches reports whether e passes the component and period of f (Limit is not part of it).
+func (f Filter) matches(e Entry) bool {
+	if f.Component != "" && e.Component != f.Component {
+		return false
+	}
+	if e.At.Before(f.Since) {
+		return false
+	}
+	return f.Until.IsZero() || e.At.Before(f.Until)
+}
+
+// Entries are the logbook lines that match f, in file (chronological) order, and total, how many
+// matched before Limit cut them. No logbook yet is an empty, non-nil slice.
+func Entries(root string, f Filter) (entries []Entry, total int, err error) {
+	entries = []Entry{}
+	err = scanLog(root, func(e Entry) {
+		if f.matches(e) {
+			entries = append(entries, e)
+			total++
+		}
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	if f.Limit > 0 && len(entries) > f.Limit {
+		entries = entries[len(entries)-f.Limit:]
+	}
+	return entries, total, nil
+}
+
+// ParseMoment reads an RFC3339 time, or a YYYY-MM-DD date as 00:00 UTC. With endOfDay a date
+// becomes 00:00 UTC of the next day, so an exclusive Until covers the whole day. An empty string
+// is the zero time.
+func ParseMoment(s string, endOfDay bool) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("moment %q: want RFC3339 or YYYY-MM-DD", s)
+	}
+	if endOfDay {
+		t = t.AddDate(0, 0, 1)
+	}
+	return t, nil
 }
 
 // Line is one parsed logbook line with the byte offset of its start in the file.
@@ -248,7 +320,7 @@ func readLines(r *bufio.Reader, start int64) ([]Line, int64, error) {
 		if err != nil {
 			return lines, next, err
 		}
-		var e entry
+		var e Entry
 		if json.Unmarshal(raw, &e) == nil && e.Component != "" {
 			lines = append(lines, Line{Offset: next, Component: e.Component, At: e.At, Text: e.Line})
 		}
