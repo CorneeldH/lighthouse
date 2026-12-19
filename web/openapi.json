@@ -151,6 +151,30 @@
         ],
         "type": "object"
       },
+      "Component": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "type": "boolean"
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "stand": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "stand",
+          "base"
+        ],
+        "type": "object"
+      },
       "ComponentsReport": {
         "additionalProperties": false,
         "properties": {
@@ -350,6 +374,27 @@
           "events",
           "questions",
           "by_cause"
+        ],
+        "type": "object"
+      },
+      "Entry": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "component",
+          "at",
+          "line"
         ],
         "type": "object"
       },
@@ -768,6 +813,166 @@
           "workspace_id",
           "path",
           "reason"
+        ],
+        "type": "object"
+      },
+      "LevelLogOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "repo",
+          "available",
+          "reason",
+          "entries",
+          "total"
+        ],
+        "type": "object"
+      },
+      "LevelRepo": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "available",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "LevelReport": {
+        "additionalProperties": false,
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/Component"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "components_on": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "core_gate_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "counted_since": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "level_source": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "unmeasured": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "installed",
+          "level",
+          "level_source",
+          "since",
+          "counted_since",
+          "components",
+          "components_on",
+          "unmeasured",
+          "core_gate_warnings"
+        ],
+        "type": "object"
+      },
+      "LevelReposOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/LevelRepo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "repos"
+        ],
+        "type": "object"
+      },
+      "LevelsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/LevelReport"
+          }
+        },
+        "required": [
+          "repo",
+          "available",
+          "reason",
+          "report"
         ],
         "type": "object"
       },
@@ -2109,6 +2314,170 @@
           }
         },
         "summary": "Get API latest comment"
+      }
+    },
+    "/api/levels": {
+      "get": {
+        "operationId": "get-levels",
+        "parameters": [
+          {
+            "description": "repository slug owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "description": "repository slug owner/name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "count from this moment (RFC3339 or YYYY-MM-DD); empty counts from the install",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "count from this moment (RFC3339 or YYYY-MM-DD); empty counts from the install",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API levels"
+      }
+    },
+    "/api/levels/log": {
+      "get": {
+        "operationId": "get-level-log",
+        "parameters": [
+          {
+            "description": "repository slug owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "description": "repository slug owner/name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "only this component",
+            "explode": false,
+            "in": "query",
+            "name": "component",
+            "schema": {
+              "description": "only this component",
+              "type": "string"
+            }
+          },
+          {
+            "description": "from this moment (RFC3339 or YYYY-MM-DD)",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "from this moment (RFC3339 or YYYY-MM-DD)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "until this moment (RFC3339, or YYYY-MM-DD including that day)",
+            "explode": false,
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "description": "until this moment (RFC3339, or YYYY-MM-DD including that day)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "only the newest N lines",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "description": "only the newest N lines",
+              "format": "int64",
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelLogOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API levels log"
+      }
+    },
+    "/api/levels/repos": {
+      "get": {
+        "operationId": "get-level-repos",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelReposOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API levels repos"
       }
     },
     "/api/priorities": {

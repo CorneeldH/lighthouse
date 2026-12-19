@@ -109,6 +109,9 @@ func TestRoutes(t *testing.T) {
 		{"/api/usage", []int{200}, "", "placeholder"},
 		{"/api/runs", []int{200}, "runs", "placeholder"},
 		{"/api/docs", []int{200}, "", "placeholder"},
+		{"/api/levels/repos", []int{200}, "repos", "placeholder"},
+		{"/api/levels", []int{422}, "repo", "placeholder"},
+		{"/api/levels/log", []int{422}, "repo", "placeholder"},
 		{"/../../etc/passwd", []int{200, 301, 307, 404}, "", ""},
 	}
 	for _, tc := range tests {

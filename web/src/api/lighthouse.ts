@@ -136,6 +136,13 @@ export interface CodexReport {
   week: WindowReport;
 }
 
+export interface Component {
+  base: boolean;
+  count?: number;
+  name: string;
+  stand: string;
+}
+
 export interface Options {
   /** @nullable */
   areas: string[] | null;
@@ -282,6 +289,12 @@ export interface Detail {
   sessions: SessionRow[] | null;
 }
 
+export interface Entry {
+  at: string;
+  component: string;
+  line: string;
+}
+
 export interface ErrorDetail {
   /** Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
   location?: string;
@@ -347,6 +360,48 @@ export interface Issue {
   status: string;
   title: string;
   url: string;
+}
+
+export interface LevelLogOutputBody {
+  available: boolean;
+  /** @nullable */
+  entries: Entry[] | null;
+  reason: string;
+  repo: string;
+  total: number;
+}
+
+export interface LevelRepo {
+  available: boolean;
+  reason: string;
+  repo: string;
+}
+
+export interface LevelReport {
+  /** @nullable */
+  components: Component[] | null;
+  components_on: number;
+  /** @nullable */
+  core_gate_warnings: string[] | null;
+  counted_since: string;
+  installed: boolean;
+  level: string;
+  level_source: string;
+  since: string;
+  /** @nullable */
+  unmeasured: string[] | null;
+}
+
+export interface LevelReposOutputBody {
+  /** @nullable */
+  repos: LevelRepo[] | null;
+}
+
+export interface LevelsOutputBody {
+  available: boolean;
+  reason: string;
+  repo: string;
+  report: LevelReport;
 }
 
 export interface ListRow {
@@ -542,6 +597,30 @@ export type GetLatestCommentParams = {
   repo: string;
   /** @minimum 1 */
   issue: number;
+};
+
+export type GetLevelsParams = {
+  /** repository slug owner/name */
+  repo: string;
+  /** count from this moment (RFC3339 or YYYY-MM-DD); empty counts from the install */
+  since?: string;
+};
+
+export type GetLevelLogParams = {
+  /** repository slug owner/name */
+  repo: string;
+  /** only this component */
+  component?: string;
+  /** from this moment (RFC3339 or YYYY-MM-DD) */
+  since?: string;
+  /** until this moment (RFC3339, or YYYY-MM-DD including that day) */
+  until?: string;
+  /**
+   * only the newest N lines
+   * @minimum 1
+   * @maximum 5000
+   */
+  limit?: number;
 };
 
 export type GetTelemetryComponentsParams = {
@@ -884,6 +963,170 @@ export const getLatestComment = async (params: GetLatestCommentParams, options?:
 
   const data: getLatestCommentResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getLatestCommentResponse
+}
+
+
+
+export type getLevelsResponse200 = {
+  data: LevelsOutputBody
+  status: 200
+}
+
+export type getLevelsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getLevelsResponseSuccess = (getLevelsResponse200) & {
+  headers: Headers;
+};
+export type getLevelsResponseError = (getLevelsResponseDefault) & {
+  headers: Headers;
+};
+
+export type getLevelsResponse = (getLevelsResponseSuccess | getLevelsResponseError)
+
+export const getGetLevelsUrl = (params: GetLevelsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/levels?${stringifiedParams}` : `/api/levels`
+}
+
+/**
+ * @summary Get API levels
+ */
+export const getLevels = async (params: GetLevelsParams, options?: RequestInit): Promise<getLevelsResponse> => {
+
+  const res = await fetch(getGetLevelsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getLevelsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getLevelsResponse
+}
+
+
+
+export type getLevelLogResponse200 = {
+  data: LevelLogOutputBody
+  status: 200
+}
+
+export type getLevelLogResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getLevelLogResponseSuccess = (getLevelLogResponse200) & {
+  headers: Headers;
+};
+export type getLevelLogResponseError = (getLevelLogResponseDefault) & {
+  headers: Headers;
+};
+
+export type getLevelLogResponse = (getLevelLogResponseSuccess | getLevelLogResponseError)
+
+export const getGetLevelLogUrl = (params: GetLevelLogParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/levels/log?${stringifiedParams}` : `/api/levels/log`
+}
+
+/**
+ * @summary Get API levels log
+ */
+export const getLevelLog = async (params: GetLevelLogParams, options?: RequestInit): Promise<getLevelLogResponse> => {
+
+  const res = await fetch(getGetLevelLogUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getLevelLogResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getLevelLogResponse
+}
+
+
+
+export type getLevelReposResponse200 = {
+  data: LevelReposOutputBody
+  status: 200
+}
+
+export type getLevelReposResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getLevelReposResponseSuccess = (getLevelReposResponse200) & {
+  headers: Headers;
+};
+export type getLevelReposResponseError = (getLevelReposResponseDefault) & {
+  headers: Headers;
+};
+
+export type getLevelReposResponse = (getLevelReposResponseSuccess | getLevelReposResponseError)
+
+export const getGetLevelReposUrl = () => {
+
+
+
+
+  return `/api/levels/repos`
+}
+
+/**
+ * @summary Get API levels repos
+ */
+export const getLevelRepos = async ( options?: RequestInit): Promise<getLevelReposResponse> => {
+
+  const res = await fetch(getGetLevelReposUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getLevelReposResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getLevelReposResponse
 }
 
 
