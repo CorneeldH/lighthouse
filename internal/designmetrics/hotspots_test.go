@@ -3,6 +3,7 @@ package designmetrics
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -140,7 +141,8 @@ func TestHotspotsLowCouplingIsNoPair(t *testing.T) {
 	rig := designmetricstest.NewRig(t)
 	changeTimes(rig, utc(2026, time.May, 1, 9, 0), 5, pairFiles())
 	changeTimes(rig, utc(2026, time.May, 10, 9, 0), 6, map[string]string{hsFileA: deepCode})
-	// a.go 11 changes, b.go 5, shared 5: 5/5 = 1.0 still a pair; make b.go rarer than half instead.
+	// a.go changed 11 times, b.go 5 times, 5 together: 5/min(11, 5) = 1,0, a pair. Then b.go
+	// changes 6 more times: 5/min(11, 11) is below 0,5.
 	res := measureHotspots(t, rig, hotNow)
 	if got := scoreValue(t, res, scorePairs); got != 1 {
 		t.Fatalf("pairs = %v, want 1 (coupling relative to the rarer file)", got)
@@ -234,5 +236,54 @@ func TestHotspotsSearchDirsRestrictFiles(t *testing.T) {
 	}
 	if got := scoreValue(t, measureHotspots(t, rig, hotNow), scoreTop10); got != 12 {
 		t.Errorf("without SearchDirs top10 = %v, want 12 (whole repo)", got)
+	}
+}
+
+func TestHotspotsCouplingBoundaryIsAPair(t *testing.T) {
+	rig := designmetricstest.NewRig(t)
+	changeTimes(rig, utc(2026, time.May, 1, 9, 0), 5, pairFiles())
+	changeTimes(rig, utc(2026, time.May, 10, 9, 0), 5, map[string]string{hsFileA: deepCode})
+	changeTimes(rig, utc(2026, time.June, 1, 9, 0), 5, map[string]string{hsFileB: deepCode})
+	// shared 5, both files changed 10 times: coupling exactly 0,5.
+	if got := scoreValue(t, measureHotspots(t, rig, hotNow), scorePairs); got != 1 {
+		t.Errorf("pairs = %v, want 1 (coupling 0,5 counts)", got)
+	}
+}
+
+func gitIn(t *testing.T, dir string, at time.Time, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=Rig", "-c", "user.email=rig@example.invalid",
+		"-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull)
+	if !at.IsZero() {
+		stamp := at.Format(time.RFC3339)
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+stamp, "GIT_COMMITTER_DATE="+stamp)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", args[0], err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestHotspotsSubmoduleDoesNotFailTheAxis(t *testing.T) {
+	rig := designmetricstest.NewRig(t)
+	changeTimes(rig, utc(2026, time.May, 1, 9, 0), 3, map[string]string{hsFileHot: deepCode})
+	sha := gitIn(t, rig.Dir, time.Time{}, "rev-parse", "HEAD")
+	// The gitlink commits bypass rig.Commit: its `add --all` would drop a gitlink without directory.
+	for day := 10; day <= 11; day++ {
+		at := utc(2026, time.May, day, 9, 0)
+		gitIn(t, rig.Dir, at, "update-index", "--add", "--cacheinfo", "160000,"+sha+",sub")
+		gitIn(t, rig.Dir, at, "commit", "--quiet", "--allow-empty", "-m", "submodule")
+		sha = gitIn(t, rig.Dir, time.Time{}, "rev-parse", "HEAD")
+	}
+	gitIn(t, rig.Dir, time.Time{}, "push", "--quiet", "origin", "HEAD:refs/heads/"+designmetricstest.Branch)
+	res := measureHotspots(t, rig, hotNow)
+	if got := scoreValue(t, res, scoreTop10); got != 9 {
+		t.Errorf("top10 = %v, want 9 (hot.go 3 changes x 3; the gitlink is no file)", got)
+	}
+	if strings.Contains(strings.Join(res.Detail, "\n"), "sub ") {
+		t.Errorf("gitlink in Detail: %q", res.Detail)
 	}
 }

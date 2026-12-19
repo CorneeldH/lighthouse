@@ -80,8 +80,8 @@ func treeSizes(ctx context.Context, o Options) (map[string]int, error) {
 			continue
 		}
 		fields := strings.Fields(meta)
-		if len(fields) != 4 {
-			continue
+		if len(fields) != 4 || fields[1] != "blob" {
+			continue // a submodule (commit) or other non-file entry has no text to read
 		}
 		size, err := strconv.Atoi(fields[3])
 		if err != nil {
@@ -135,11 +135,8 @@ func scoreHotspots(ctx context.Context, o Options, freq map[string]int, sizes ma
 	for path, f := range freq {
 		c := 0
 		if sizes[path] <= maxCountableBytes {
-			content, err := o.Git.Do(ctx, "show", o.Tree.SHA+":"+path)
-			if err != nil {
-				return nil, err
-			}
-			if isCountable(content) {
+			// A file that cannot be read keeps complexity 0: a value never fails the measurement.
+			if content, err := o.Git.Do(ctx, "show", o.Tree.SHA+":"+path); err == nil && isCountable(content) {
 				c = indentComplexity(content)
 			}
 		}
