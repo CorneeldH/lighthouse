@@ -14,7 +14,7 @@ import (
 )
 
 // Inventory machinery: one row per runnable command, the checks on the agent checklist and the
-// renderer of docs/cli-inventory.md. Everything is in a test file on purpose: nothing of it is
+// renderer of cli-inventory.md in the docs directory. Everything is in a test file on purpose: nothing of it is
 // production code. TestCLIInventory runs it on the real tree.
 
 const (

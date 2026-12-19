@@ -3,9 +3,9 @@ package cli
 import "github.com/spf13/cobra"
 
 // Agent annotations: the judgement of a command against the agent checklist, which
-// TestCLIInventory checks and renders into docs/cli-inventory.md. A command that misses a
+// TestCLIInventory checks and renders into the file cli-inventory.md in the docs directory. A command that misses a
 // testable point carries a reason (an English sentence) or a reference to the issue of
-// milestone 25 that adds the point. The convention is in docs/architecture/product.md.
+// milestone 25 that adds the point. The convention is in the product architecture document.
 const (
 	annJSON    = "agent.json"    // why there is no structured output, or → #N
 	annOutput  = "agent.output"  // only "json": the command always prints JSON, without a flag
