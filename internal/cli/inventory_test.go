@@ -109,35 +109,41 @@ func reasonCell(c *cobra.Command, key string) string {
 	return cellMissing
 }
 
+// pointCell is the cell of a point: the value it holds, else the annotation reason, else MISSING.
+func pointCell(c *cobra.Command, holds, key string) string {
+	if holds != "" {
+		return holds
+	}
+	return reasonCell(c, key)
+}
+
+func commandRow(root, c *cobra.Command) invRow {
+	row := invRow{Path: invPath(root, c), Hidden: c.Hidden}
+	if isGroup(c) {
+		row.JSON, row.Example, row.Exit, row.Stdin = cellGroup, cellGroup, cellGroup, cellGroup
+		return row
+	}
+	holdsExample, holdsExit := "", ""
+	if c.Example != "" {
+		holdsExample = "yes"
+	}
+	if hasExitLine(c) {
+		holdsExit = "yes"
+	}
+	row.JSON = pointCell(c, jsonPoint(c), annJSON)
+	row.Example = pointCell(c, holdsExample, annExample)
+	row.Exit = pointCell(c, holdsExit, annExit)
+	row.Stdin = "none"
+	if v, ok := c.Annotations[annStdin]; ok {
+		row.Stdin = v
+	}
+	return row
+}
+
 func inventoryRows(root *cobra.Command) []invRow {
 	var rows []invRow
 	for _, c := range inventoryCommands(root) {
-		row := invRow{Path: invPath(root, c), Hidden: c.Hidden}
-		if isGroup(c) {
-			row.JSON, row.Example, row.Exit, row.Stdin = cellGroup, cellGroup, cellGroup, cellGroup
-			rows = append(rows, row)
-			continue
-		}
-		if p := jsonPoint(c); p != "" {
-			row.JSON = p
-		} else {
-			row.JSON = reasonCell(c, annJSON)
-		}
-		if c.Example != "" {
-			row.Example = "yes"
-		} else {
-			row.Example = reasonCell(c, annExample)
-		}
-		if hasExitLine(c) {
-			row.Exit = "yes"
-		} else {
-			row.Exit = reasonCell(c, annExit)
-		}
-		row.Stdin = "none"
-		if v, ok := c.Annotations[annStdin]; ok {
-			row.Stdin = v
-		}
-		rows = append(rows, row)
+		rows = append(rows, commandRow(root, c))
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Path < rows[j].Path })
 	return rows
@@ -160,54 +166,89 @@ func reasonProblem(value string) string {
 	return ""
 }
 
+// annotationKeys are the agent.* keys a runnable command may carry.
+var annotationKeys = map[string]bool{annJSON: true, annOutput: true, annExample: true, annExit: true, annStdin: true}
+
+// problemFn records one problem on a command for a key.
+type problemFn func(key, msg string)
+
+// checkPoint holds one testable point: it takes no annotation when it holds, and a valid
+// reason when it does not.
+func checkPoint(c *cobra.Command, add problemFn, key string, holds bool) {
+	v, ok := c.Annotations[key]
+	switch {
+	case holds && ok:
+		add(key, "sits next to a point that already holds")
+	case !holds && !ok:
+		add(key, "is missing: add the point or a reason")
+	case !holds:
+		if why := reasonProblem(v); why != "" {
+			add(key, why)
+		}
+	}
+}
+
+func checkOutput(c *cobra.Command, add problemFn) {
+	v, ok := c.Annotations[annOutput]
+	switch {
+	case !ok:
+	case v != "json":
+		add(annOutput, fmt.Sprintf("is %q, only \"json\" is allowed", v))
+	case c.Flags().Lookup("json") != nil || jsonPoint(c) == "format":
+		add(annOutput, "sits next to a point that already holds")
+	}
+}
+
+func checkStdin(c *cobra.Command, add problemFn) {
+	v, ok := c.Annotations[annStdin]
+	if !ok {
+		return
+	}
+	switch v {
+	case "payload", "prompt", "passthrough":
+	default:
+		add(annStdin, fmt.Sprintf("is %q, want payload, prompt or passthrough", v))
+	}
+}
+
+// agentKeys returns the agent.* annotation keys of c in sorted order.
+func agentKeys(c *cobra.Command) []string {
+	var keys []string
+	for key := range c.Annotations {
+		if strings.HasPrefix(key, "agent.") {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func checkCommand(c *cobra.Command, add problemFn) {
+	for _, key := range agentKeys(c) {
+		switch {
+		case isGroup(c):
+			add(key, "is not allowed on a group command")
+		case !annotationKeys[key]:
+			add(key, "is not a known annotation key")
+		}
+	}
+	if isGroup(c) {
+		return
+	}
+	checkPoint(c, add, annJSON, jsonPoint(c) != "")
+	checkPoint(c, add, annExample, c.Example != "")
+	checkPoint(c, add, annExit, hasExitLine(c))
+	checkOutput(c, add)
+	checkStdin(c, add)
+}
+
 func inventoryProblems(root *cobra.Command) []string {
 	var problems []string
 	for _, c := range inventoryCommands(root) {
 		path := invPath(root, c)
-		add := func(key, msg string) {
+		checkCommand(c, func(key, msg string) {
 			problems = append(problems, fmt.Sprintf("%s: %s %s", path, key, msg))
-		}
-		if isGroup(c) {
-			for key := range c.Annotations {
-				if strings.HasPrefix(key, "agent.") {
-					add(key, "is not allowed on a group command")
-				}
-			}
-			continue
-		}
-		// A point that holds takes no annotation; one that does not needs a reason.
-		point := func(key string, holds bool) {
-			v, ok := c.Annotations[key]
-			switch {
-			case holds && ok:
-				add(key, "sits next to a point that already holds")
-			case !holds && !ok:
-				add(key, "is missing: add the point or a reason")
-			case !holds:
-				if why := reasonProblem(v); why != "" {
-					add(key, why)
-				}
-			}
-		}
-		point(annJSON, jsonPoint(c) != "")
-		point(annExample, c.Example != "")
-		point(annExit, hasExitLine(c))
-
-		if v, ok := c.Annotations[annOutput]; ok {
-			switch {
-			case v != "json":
-				add(annOutput, fmt.Sprintf("is %q, only \"json\" is allowed", v))
-			case c.Flags().Lookup("json") != nil || jsonPoint(c) == "format":
-				add(annOutput, "sits next to a point that already holds")
-			}
-		}
-		if v, ok := c.Annotations[annStdin]; ok {
-			switch v {
-			case "payload", "prompt", "passthrough":
-			default:
-				add(annStdin, fmt.Sprintf("is %q, want payload, prompt or passthrough", v))
-			}
-		}
+		})
 	}
 	return problems
 }
@@ -261,29 +302,44 @@ func synthRoot() *cobra.Command {
 
 	exits := &cobra.Command{Use: "exits", RunE: run, Long: "Does things.\nExit: 0 ok"}
 
+	reasons := &cobra.Command{Use: "reasons", RunE: run, Annotations: map[string]string{
+		annJSON: "writes files only", annExample: "→ #12", annExit: "hook contract: exit 2 blocks"}}
+
 	group := &cobra.Command{Use: "grp"}
 	child := &cobra.Command{Use: "child", RunE: run, Hidden: true,
 		Annotations: map[string]string{annStdin: "payload"}}
 	group.AddCommand(child)
 
-	root.AddCommand(withFlag, withFormat, always, exits, group)
+	root.AddCommand(withFlag, withFormat, always, exits, reasons, group)
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	return root
 }
 
+func hasTopCommand(root *cobra.Command, name string) bool {
+	for _, c := range root.Commands() {
+		if c.Name() == name {
+			return true
+		}
+	}
+	return false
+}
+
+func isOutsideInventory(path string) bool {
+	for _, p := range []string{"help", "completion", "lighthouse"} {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestInventoryRowsCells(t *testing.T) {
 	root := synthRoot()
-	if root.Commands() == nil {
-		t.Fatal("no commands")
-	}
-	var sawHelp, sawCompletion bool
-	for _, c := range root.Commands() {
-		sawHelp = sawHelp || c.Name() == "help"
-		sawCompletion = sawCompletion || c.Name() == "completion"
-	}
-	if !sawHelp || !sawCompletion {
-		t.Fatalf("synthetic tree lacks help (%v) or completion (%v)", sawHelp, sawCompletion)
+	for _, name := range []string{"help", "completion"} {
+		if !hasTopCommand(root, name) {
+			t.Fatalf("synthetic tree lacks %s", name)
+		}
 	}
 
 	rows := inventoryRows(root)
@@ -297,7 +353,7 @@ func TestInventoryRowsCells(t *testing.T) {
 		t.Errorf("rows are not sorted: %v", paths)
 	}
 	for _, p := range paths {
-		if strings.HasPrefix(p, "help") || strings.HasPrefix(p, "completion") || strings.HasPrefix(p, "lighthouse") {
+		if isOutsideInventory(p) {
 			t.Errorf("row %q must not be in the inventory", p)
 		}
 	}
@@ -307,8 +363,10 @@ func TestInventoryRowsCells(t *testing.T) {
 		"withformat": {Path: "withformat", JSON: "format", Example: cellMissing, Exit: cellMissing, Stdin: "none"},
 		"always":     {Path: "always", JSON: "default", Example: cellMissing, Exit: cellMissing, Stdin: "none"},
 		"exits":      {Path: "exits", JSON: cellMissing, Example: cellMissing, Exit: "yes", Stdin: "none"},
-		"grp":        {Path: "grp", JSON: cellGroup, Example: cellGroup, Exit: cellGroup, Stdin: cellGroup},
-		"grp child":  {Path: "grp child", Hidden: true, JSON: cellMissing, Example: cellMissing, Exit: cellMissing, Stdin: "payload"},
+		"reasons": {Path: "reasons", JSON: "writes files only", Example: "→ #12",
+			Exit: "hook contract: exit 2 blocks", Stdin: "none"},
+		"grp":       {Path: "grp", JSON: cellGroup, Example: cellGroup, Exit: cellGroup, Stdin: cellGroup},
+		"grp child": {Path: "grp child", Hidden: true, JSON: cellMissing, Example: cellMissing, Exit: cellMissing, Stdin: "payload"},
 	}
 	if len(got) != len(want) {
 		t.Errorf("got %d rows %v, want %d", len(got), paths, len(want))
@@ -316,6 +374,25 @@ func TestInventoryRowsCells(t *testing.T) {
 	for p, w := range want {
 		if got[p] != w {
 			t.Errorf("row %q = %+v, want %+v", p, got[p], w)
+		}
+	}
+}
+
+// assertProblems wants no problem when want is nil, otherwise exactly one that holds every substring.
+func assertProblems(t *testing.T, got, want []string) {
+	t.Helper()
+	if want == nil {
+		if len(got) != 0 {
+			t.Fatalf("want no problems, got %v", got)
+		}
+		return
+	}
+	if len(got) != 1 {
+		t.Fatalf("want one problem, got %v", got)
+	}
+	for _, sub := range want {
+		if !strings.Contains(got[0], sub) {
+			t.Errorf("problem %q lacks %q", got[0], sub)
 		}
 	}
 }
@@ -367,6 +444,8 @@ func TestInventoryProblems(t *testing.T) {
 		{"output next to flag", func(c *cobra.Command) { c.Annotations[annOutput] = "json" },
 			[]string{"x: agent.output sits next to"}},
 		{"output json", func(c *cobra.Command) { drop(c); c.Annotations[annOutput] = "json" }, nil},
+		{"unknown agent key", func(c *cobra.Command) { c.Annotations["agent.jsno"] = "typo in the key" },
+			[]string{"x: agent.jsno", "not a known annotation key"}},
 		{"stdin payload", func(c *cobra.Command) { c.Annotations[annStdin] = "payload" }, nil},
 		{"stdin prompt", func(c *cobra.Command) { c.Annotations[annStdin] = "prompt" }, nil},
 		{"stdin passthrough", func(c *cobra.Command) { c.Annotations[annStdin] = "passthrough" }, nil},
@@ -376,23 +455,7 @@ func TestInventoryProblems(t *testing.T) {
 			[]string{"x: agent.stdin"}},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := inventoryProblems(build(tc.mutate))
-			if tc.want == nil {
-				if len(got) != 0 {
-					t.Fatalf("want no problems, got %v", got)
-				}
-				return
-			}
-			if len(got) != 1 {
-				t.Fatalf("want one problem, got %v", got)
-			}
-			for _, sub := range tc.want {
-				if !strings.Contains(got[0], sub) {
-					t.Errorf("problem %q lacks %q", got[0], sub)
-				}
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { assertProblems(t, inventoryProblems(build(tc.mutate)), tc.want) })
 	}
 
 	t.Run("group with annotation", func(t *testing.T) {
@@ -413,6 +476,22 @@ func TestInventoryProblems(t *testing.T) {
 	})
 }
 
+// assertInOrder wants every mark in out, each after the one before it.
+func assertInOrder(t *testing.T, out string, marks []string) {
+	t.Helper()
+	last := -1
+	for _, m := range marks {
+		i := strings.Index(out, m)
+		if i < 0 {
+			t.Fatalf("output lacks %q:\n%s", m, out)
+		}
+		if i <= last {
+			t.Errorf("%q is out of order", m)
+		}
+		last = i
+	}
+}
+
 func TestRenderInventorySections(t *testing.T) {
 	rows := []invRow{
 		{Path: "a", JSON: "flag", Example: "yes", Exit: "yes", Stdin: "none"},
@@ -430,17 +509,7 @@ func TestRenderInventorySections(t *testing.T) {
 		"| command | hidden | json | example | exit | stdin |",
 		"| `a` |",
 	}
-	last := -1
-	for _, m := range marks {
-		i := strings.Index(out, m)
-		if i < 0 {
-			t.Fatalf("output lacks %q:\n%s", m, out)
-		}
-		if i <= last {
-			t.Errorf("%q is out of order", m)
-		}
-		last = i
-	}
+	assertInOrder(t, out, marks)
 	for _, d := range knownDeviations {
 		if !strings.Contains(out, d) {
 			t.Errorf("known deviation missing: %q", d)
