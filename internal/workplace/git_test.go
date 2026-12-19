@@ -402,3 +402,29 @@ func TestOnOriginMergeHead(t *testing.T) {
 		t.Fatalf("local commit: got %v %v, want false nil", got, err)
 	}
 }
+
+// octopusMerge finds the MERGE_HEAD file of a linked worktree (git names it by an absolute
+// path) and of a main checkout (a path relative to it); a merge of one head is no octopus.
+func TestOctopusMergeOneHead(t *testing.T) {
+	t.Parallel()
+	_, wt := conflictMerge(t)
+	main, _ := newRepo(t)
+	git(t, main, "checkout", "-b", "side")
+	writeFile(t, main, "a.txt", "side")
+	git(t, main, "commit", "-am", "side")
+	git(t, main, "checkout", "main")
+	writeFile(t, main, "a.txt", "main")
+	git(t, main, "commit", "-am", "main")
+	cmd := exec.Command("git", "-C", main, "merge", "side")
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("merge did not conflict:\n%s", out)
+	}
+	for _, dir := range []string{wt, main} {
+		got, err := octopusMerge(context.Background(), ExecRunner(), dir)
+		if err != nil || got {
+			t.Errorf("%s: octopusMerge = %v %v, want false nil", dir, got, err)
+		}
+	}
+}

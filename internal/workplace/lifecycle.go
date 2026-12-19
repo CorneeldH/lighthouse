@@ -422,8 +422,8 @@ func (k *cleaner) dirtyStep(dirty bool) cleanStep {
 	case mergeKeepUnfinished:
 		return end(k.keepWith("unfinished merge", recoverMerge(path)))
 	}
-	if _, err := runGit(k.ctx, k.run, "-C", path, "merge", "--abort"); err != nil {
-		return k.keepStep("not measurable: merge --abort: " + err.Error())
+	if st := k.abortMerge(path); st.stop {
+		return st
 	}
 	still, err := Dirty(k.ctx, k.run, path)
 	if err != nil {
@@ -431,6 +431,18 @@ func (k *cleaner) dirtyStep(dirty bool) cleanStep {
 	}
 	if still {
 		return keepDirty()
+	}
+	return cleanStep{}
+}
+
+// abortMerge aborts the unfinished merge at path. A run claimed since the last open-run check
+// may be working in that merge, so the open runs are read once more right before.
+func (k *cleaner) abortMerge(path string) cleanStep {
+	if st := k.recheckOpenRun(); st.stop {
+		return st
+	}
+	if _, err := runGit(k.ctx, k.run, "-C", path, "merge", "--abort"); err != nil {
+		return k.keepStep("not measurable: merge --abort: " + err.Error())
 	}
 	return cleanStep{}
 }
@@ -451,6 +463,10 @@ func (k *cleaner) judgeMerge(path string) (mergeVerdict, error) {
 	if err != nil || mergeHead == "" {
 		return mergeKeepDirty, err
 	}
+	// Before anything else measures or changes the merge: is it the merge of this worktree?
+	if err := requireToplevel(k.ctx, k.run, path); err != nil {
+		return mergeKeepDirty, err
+	}
 	free, err := k.mergeCostsNothing(path, mergeHead)
 	if err != nil || !free {
 		return mergeKeepDirty, err
@@ -468,9 +484,13 @@ func (k *cleaner) judgeMerge(path string) (mergeVerdict, error) {
 	return mergeAbort, nil
 }
 
-// mergeCostsNothing reports whether everything dirty comes from the merge of mergeHead and
-// mergeHead is on origin, so aborting the merge loses nothing.
+// mergeCostsNothing reports whether the merge has the one head mergeHead, everything dirty
+// comes from it and mergeHead is on origin, so aborting the merge loses nothing.
 func (k *cleaner) mergeCostsNothing(path, mergeHead string) (bool, error) {
+	octopus, err := octopusMerge(k.ctx, k.run, path)
+	if err != nil || octopus {
+		return false, err
+	}
 	only, err := MergeOnlyDirt(k.ctx, k.run, path, mergeHead)
 	if err != nil || !only {
 		return false, err

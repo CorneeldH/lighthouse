@@ -1371,29 +1371,60 @@ func TestCleanupKeepsMergeWithStagedBranchEdit(t *testing.T) {
 	}
 }
 
-// mergeRunner answers a worktree in an unfinished merge m1 of HEAD abc whose only dirt is
-// f.txt from the merge; m1 is ahead of origin by notOnOrigin commits. Status stays dirty after
-// merge --abort, which it counts.
-func mergeRunner(t *testing.T, notOnOrigin string, aborts *int) Runner {
+// mergeFake is a worktree in an unfinished merge m1 of HEAD abc whose only dirt is f.txt from
+// the merge. It answers only the exact git calls of the merge step, flags included, and its
+// status stays dirty after merge --abort.
+type mergeFake struct {
+	dir         string // the worktree, a real directory so its toplevel resolves
+	mergeHeads  string // what the MERGE_HEAD file holds
+	notOnOrigin string // the commits of m1 on no origin ref
+	onOrigin    func() // runs when OnOrigin asks, before the answer
+	aborts      int
+}
+
+func newMergeFake(t *testing.T) *mergeFake {
+	return &mergeFake{dir: t.TempDir(), mergeHeads: "m1\n", notOnOrigin: "0"}
+}
+
+// cand is a candidate on the fake worktree whose merged PR ends at HEAD.
+func (f *mergeFake) cand() Candidate {
+	c := cand(7)
+	c.Workspace.Path = f.dir
+	c.MergedHead = "abc"
+	return c
+}
+
+func (f *mergeFake) runner(t *testing.T) Runner {
+	mergeHeadFile := filepath.Join(t.TempDir(), "MERGE_HEAD")
+	plain, lock := "-C "+f.dir+" ", "--no-optional-locks -C "+f.dir+" "
 	return func(_ context.Context, _ time.Duration, name string, args ...string) (string, int, error) {
 		joined := strings.Join(args, " ")
-		switch {
-		case name != "git":
-		case strings.HasSuffix(joined, "status --porcelain"):
-			return "UU f.txt\n", 0, nil
-		case strings.HasSuffix(joined, "rev-parse -q --verify MERGE_HEAD"):
-			return "m1\n", 0, nil
-		case strings.HasSuffix(joined, "ls-files --others --exclude-standard"):
-			return "", 0, nil
-		case strings.HasSuffix(joined, "diff --name-only HEAD"), strings.HasSuffix(joined, "diff --name-only HEAD...m1"):
-			return "f.txt\n", 0, nil
-		case strings.HasSuffix(joined, "rev-list --count m1 --not --remotes=origin"):
-			return notOnOrigin + "\n", 0, nil
-		case strings.HasSuffix(joined, "rev-parse HEAD"):
-			return "abc\n", 0, nil
-		case strings.HasSuffix(joined, "merge --abort"):
-			*aborts++
-			return "", 0, nil
+		answers := map[string]string{
+			lock + "status --porcelain":                         "UU f.txt\n",
+			lock + "rev-parse -q --verify MERGE_HEAD":           "m1\n",
+			plain + "rev-parse --show-toplevel":                 f.dir + "\n",
+			plain + "rev-parse --git-path MERGE_HEAD":           mergeHeadFile + "\n",
+			lock + "ls-files --others --exclude-standard":       "",
+			lock + "diff --no-renames --name-only HEAD":         "f.txt\n",
+			lock + "diff --no-renames --name-only HEAD...m1":    "f.txt\n",
+			lock + "rev-list --count m1 --not --remotes=origin": f.notOnOrigin + "\n",
+			plain + "rev-parse HEAD":                            "abc\n",
+			plain + "merge --abort":                             "",
+		}
+		switch joined {
+		case plain + "merge --abort":
+			f.aborts++
+		case plain + "rev-parse --git-path MERGE_HEAD":
+			if err := os.WriteFile(mergeHeadFile, []byte(f.mergeHeads), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		case lock + "rev-list --count m1 --not --remotes=origin":
+			if f.onOrigin != nil {
+				f.onOrigin()
+			}
+		}
+		if out, ok := answers[joined]; ok && name == "git" {
+			return out, 0, nil
 		}
 		t.Errorf("unexpected command %s %s", name, joined)
 		return "", -1, errors.New("unexpected command")
@@ -1403,17 +1434,63 @@ func mergeRunner(t *testing.T, notOnOrigin string, aborts *int) Runner {
 func TestCleanupDirtyAfterAbortStays(t *testing.T) {
 	db := openLeftoverDB(t)
 	w := &fakeWP{}
-	c := cand(7)
-	c.MergedHead = "abc"
-	aborts := 0
-	removed, err := Cleanup(context.Background(), db, w, mergeRunner(t, "0", &aborts), c, lcNow)
+	f := newMergeFake(t)
+	removed, err := Cleanup(context.Background(), db, w, f.runner(t), f.cand(), lcNow)
 	if err != nil || removed || w.removes != 0 {
 		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
 	}
-	if aborts != 1 {
-		t.Errorf("merge --abort ran %d times, want 1", aborts)
+	if f.aborts != 1 {
+		t.Errorf("merge --abort ran %d times, want 1", f.aborts)
 	}
-	wantLeftover(t, db, "w1", "uncommitted changes", "git -C "+c.Workspace.Path+" status, then commit and push or discard the changes")
+	wantLeftover(t, db, "w1", "uncommitted changes", "git -C "+f.dir+" status, then commit and push or discard the changes")
+}
+
+// An octopus merge has more heads than rev-parse MERGE_HEAD names: it is never aborted.
+func TestCleanupKeepsOctopusMerge(t *testing.T) {
+	db := openLeftoverDB(t)
+	w := &fakeWP{}
+	f := newMergeFake(t)
+	f.mergeHeads = "m1\nm2\n"
+	removed, err := Cleanup(context.Background(), db, w, f.runner(t), f.cand(), lcNow)
+	if err != nil || removed || w.removes != 0 || f.aborts != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d, aborts %d", removed, err, w.removes, f.aborts)
+	}
+	wantLeftover(t, db, "w1", "uncommitted changes", "git -C "+f.dir+" status, then commit and push or discard the changes")
+}
+
+// A run claimed while the merge is measured may work in that merge: it is not aborted.
+func TestCleanupRunClaimedBeforeAbort(t *testing.T) {
+	db := openLeftoverDB(t)
+	w := &fakeWP{}
+	f := newMergeFake(t)
+	f.onOrigin = func() {
+		r, _ := takeRun(t, db, 7, lcNow)
+		if err := runs.SetWorkplace(context.Background(), db, r.ID, "w1", "issue-7"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed, err := Cleanup(context.Background(), db, w, f.runner(t), f.cand(), lcNow)
+	if err != nil || removed || w.removes != 0 || f.aborts != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d, aborts %d; want the merge left alone", removed, err, w.removes, f.aborts)
+	}
+}
+
+// #979 review: a workspace directory whose .git link is gone lies inside an enclosing repo, and
+// git -C on it acts on that repo. The merge of the enclosing repo must survive.
+func TestCleanupLeavesMergeOfEnclosingRepo(t *testing.T) {
+	db := openLeftoverDB(t)
+	_, wt := conflictMerge(t)
+	sub := filepath.Join(wt, "sub")
+	if err := os.Mkdir(sub, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	w := &fakeWP{}
+	removed, err := Cleanup(context.Background(), db, w, ExecRunner(), mergeCand(sub, git(t, wt, "rev-parse", "HEAD")), lcNow)
+	if err != nil || removed || w.removes != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
+	}
+	wantLeftover(t, db, "w1", "not measurable: "+sub+" is not a worktree toplevel", "")
+	requireMergeHead(t, wt)
 }
 
 func TestCleanupDirtyNamesRecovery(t *testing.T) {
@@ -1430,14 +1507,13 @@ func TestCleanupDirtyNamesRecovery(t *testing.T) {
 func TestCleanupKeepsMergeNotOnOrigin(t *testing.T) {
 	db := openLeftoverDB(t)
 	w := &fakeWP{}
-	c := cand(7)
-	c.MergedHead = "abc"
-	aborts := 0
-	removed, err := Cleanup(context.Background(), db, w, mergeRunner(t, "1", &aborts), c, lcNow)
-	if err != nil || removed || w.removes != 0 || aborts != 0 {
-		t.Fatalf("Cleanup = %v, %v, removes %d, aborts %d", removed, err, w.removes, aborts)
+	f := newMergeFake(t)
+	f.notOnOrigin = "1"
+	removed, err := Cleanup(context.Background(), db, w, f.runner(t), f.cand(), lcNow)
+	if err != nil || removed || w.removes != 0 || f.aborts != 0 {
+		t.Fatalf("Cleanup = %v, %v, removes %d, aborts %d", removed, err, w.removes, f.aborts)
 	}
-	wantLeftover(t, db, "w1", "uncommitted changes", "git -C "+c.Workspace.Path+" status, then commit and push or discard the changes")
+	wantLeftover(t, db, "w1", "uncommitted changes", "git -C "+f.dir+" status, then commit and push or discard the changes")
 }
 
 // Without a merged PR nothing says HEAD is safe: the merge stays, with its recovery.
@@ -1455,30 +1531,30 @@ func TestCleanupKeepsMergeWithoutMergedHead(t *testing.T) {
 
 // A git error in the merge step is never clean and never a plain dirty: it is not measurable.
 func TestCleanupMergeGitErrorNotMeasurable(t *testing.T) {
-	p := testpath.Abs("p", "w1")
 	tests := []struct {
 		name, fail string
-		nth        int // the call to fail: status runs once before and once after the abort
-		want       string
+		nth        int    // the call to fail: status runs once before and once after the abort
+		want       string // <p> stands for the worktree path
 	}{
 		{"merge head", "rev-parse -q --verify MERGE_HEAD", 1, "not measurable: git rev-parse MERGE_HEAD: exit code 128"},
+		{"toplevel", "rev-parse --show-toplevel", 1, "not measurable: git -C <p> rev-parse --show-toplevel: exit code 128"},
+		{"octopus", "rev-parse --git-path MERGE_HEAD", 1, "not measurable: git -C <p> rev-parse --git-path MERGE_HEAD: exit code 128"},
 		{"merge only dirt", "ls-files --others --exclude-standard", 1,
-			"not measurable: git --no-optional-locks -C " + p + " ls-files --others --exclude-standard: exit code 128"},
+			"not measurable: git --no-optional-locks -C <p> ls-files --others --exclude-standard: exit code 128"},
 		{"on origin", "rev-list --count m1 --not --remotes=origin", 1,
-			"not measurable: git -C " + p + " rev-list --count m1 --not --remotes=origin: exit code 128"},
-		{"in merged pr", "rev-parse HEAD", 1, "not measurable: git -C " + p + " rev-parse HEAD: exit code 128"},
-		{"abort", "merge --abort", 1, "not measurable: merge --abort: git -C " + p + " merge --abort: exit code 128"},
+			"not measurable: git --no-optional-locks -C <p> rev-list --count m1 --not --remotes=origin: exit code 128"},
+		{"in merged pr", "rev-parse HEAD", 1, "not measurable: git -C <p> rev-parse HEAD: exit code 128"},
+		{"abort", "merge --abort", 1, "not measurable: merge --abort: git -C <p> merge --abort: exit code 128"},
 		{"dirty after abort", "status --porcelain", 2,
-			"not measurable: git --no-optional-locks -C " + p + " status --porcelain: exit code 128"},
+			"not measurable: git --no-optional-locks -C <p> status --porcelain: exit code 128"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := openLeftoverDB(t)
 			w := &fakeWP{}
-			c := cand(7)
-			c.MergedHead = "abc"
-			aborts, seen := 0, 0
-			inner := mergeRunner(t, "0", &aborts)
+			f := newMergeFake(t)
+			seen := 0
+			inner := f.runner(t)
 			run := func(ctx context.Context, d time.Duration, name string, args ...string) (string, int, error) {
 				if strings.HasSuffix(strings.Join(args, " "), tt.fail) {
 					if seen++; seen == tt.nth {
@@ -1487,11 +1563,11 @@ func TestCleanupMergeGitErrorNotMeasurable(t *testing.T) {
 				}
 				return inner(ctx, d, name, args...)
 			}
-			removed, err := Cleanup(context.Background(), db, w, run, c, lcNow)
+			removed, err := Cleanup(context.Background(), db, w, run, f.cand(), lcNow)
 			if err != nil || removed || w.removes != 0 {
 				t.Fatalf("Cleanup = %v, %v, removes %d", removed, err, w.removes)
 			}
-			wantLeftover(t, db, "w1", tt.want, "")
+			wantLeftover(t, db, "w1", strings.ReplaceAll(tt.want, "<p>", f.dir), "")
 		})
 	}
 }
