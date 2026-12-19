@@ -143,10 +143,13 @@ func TestLevelReaderUnreadableLogIsUnavailable(t *testing.T) {
 	if err := levellog.Append(dir, "main-commit-gate", "blocked", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	files, _ := filepath.Glob(filepath.Join(state, "lighthouse", "level-log", "*.jsonl"))
-	if len(files) != 1 {
-		t.Fatalf("logbook files = %v", files)
+	// ReadDir, not Glob: a TMPDIR with a backslash is an escape to Glob and matches nothing.
+	logDir := filepath.Join(state, "lighthouse", "level-log")
+	entries, _ := os.ReadDir(logDir)
+	if len(entries) != 1 {
+		t.Fatalf("logbook files = %v", entries)
 	}
+	files := []string{filepath.Join(logDir, entries[0].Name())}
 	if err := os.WriteFile(files[0], []byte(strings.Repeat("x", 70*1024)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

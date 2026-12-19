@@ -210,10 +210,12 @@ func TestBuildSkipsLogbookWithoutLogComponent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("logbook files = %v, %v", files, err)
+	// ReadDir, not Glob: a TMPDIR with a backslash is an escape to Glob and matches nothing.
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("logbook files = %v, %v", entries, err)
 	}
+	files := []string{filepath.Join(dir, entries[0].Name())}
 	f, err := os.OpenFile(files[0], os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
