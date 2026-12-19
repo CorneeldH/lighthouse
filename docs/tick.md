@@ -1171,7 +1171,7 @@ Een mislukte run verschuift niets; de volgende neemt zijn items opnieuw.
 `map-review-notes.md` in de root van de werkplek. `Cleanup` maakt een symlink op die paden los,
 nooit gevolgd.
 
-**Volledigheid en afronden.** `Check`: de catalogus is gelijk aan die van HEAD als je in elk item
+**Volledigheid en afronden.** `Check`: de catalogus is gelijk aan die van de start van de run (`Env.Base`, nooit HEAD: bij een hervatte run is HEAD de uitkomst zelf) als je in elk item
 `what` en `why` weglaat (een ander veld, een nieuw of weggehaald item of een andere volgorde laat de
 run `failed` eindigen), `lighthouse map check` is schoon, en een notitiebestand is een gewoon bestand
 van hoogstens 50000 tekens zonder secret. `Finish` leest het notitiebestand, haalt het altijd weg (het
