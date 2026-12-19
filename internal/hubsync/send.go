@@ -86,6 +86,7 @@ type sender struct {
 	queue    []batch
 	res      SendResult
 	rows     int64
+	tracker  *rowsTracker
 	released bool // the quarantine was checked against the hub's version
 	overhead int
 }
@@ -112,6 +113,8 @@ func newSender(ctx context.Context, env SendEnv) (*sender, error) {
 }
 
 // plan fills the queue: exported items minus what is in the quarantine, then the log lines.
+// A parent whose own Seq is in the export range is a unit too, so its change is delivered even
+// when every item that points at it drops out.
 func (s *sender) plan(items []Item) error {
 	scrubSourceIDs(items, s.env.Roots)
 	quarantined, err := s.env.State.Quarantine()
@@ -123,6 +126,7 @@ func (s *sender) plan(items []Item) error {
 		held[entryKey(q.Item)] = true
 	}
 	s.o = newOutbox(items)
+	s.tracker = newRowsTracker(s.inRange(items))
 	p := newPacker(s.o, s.overhead)
 	for _, it := range items {
 		s.place(p, it, held[entryKey(it)])
@@ -138,19 +142,38 @@ func (s *sender) plan(items []Item) error {
 	if len(s.queue) == 0 && len(quarantined) > 0 {
 		s.queue = []batch{{probe: true}}
 	}
-	return nil
+	return s.moveRows()
 }
 
+// inRange lists the Seqs above the rows cursor: what the cursor may only pass once settled.
+func (s *sender) inRange(items []Item) []int64 {
+	var seqs []int64
+	for _, it := range items {
+		if it.Seq > s.rows {
+			seqs = append(seqs, it.Seq)
+		}
+	}
+	return seqs
+}
+
+// place queues one exported item. One held in the quarantine is settled without being sent (and,
+// as a parent, left out of every request); a parent at or below the cursor is only context.
 func (s *sender) place(p *packer, it Item, held bool) {
 	switch {
-	case it.Parent && held:
-		s.o.skip[itemKey(it)] = true
-	case it.Parent:
 	case held:
-		p.setAside(it.Seq)
+		s.setAside(it)
+	case it.Parent && it.Seq <= s.rows:
 	default:
 		p.add(itemUnit(it, nil))
 	}
+}
+
+// setAside settles an exported item that is not sent; a parent is no longer placed as context.
+func (s *sender) setAside(it Item) {
+	if it.Parent {
+		s.o.skip[itemKey(it)] = true
+	}
+	s.tracker.settle(it.Seq)
 }
 
 // scrubSourceIDs puts each item's source id in its wire form.
@@ -215,13 +238,7 @@ func (s *sender) run(ctx context.Context) error {
 	for len(s.queue) > 0 {
 		b := s.queue[0]
 		s.queue = s.queue[1:]
-		var err error
-		if len(b.units) == 0 && !b.probe {
-			err = s.confirm(b)
-		} else {
-			err = s.exchange(ctx, b)
-		}
-		if err != nil {
+		if err := s.exchange(ctx, b); err != nil {
 			return err
 		}
 	}
@@ -293,20 +310,22 @@ func (s *sender) accepted(b batch) error {
 // confirm moves the cursors over b, counts it, and takes its released entries out of the
 // quarantine.
 func (s *sender) confirm(b batch) error {
-	seq := b.handled
 	ends := map[string]int64{}
 	var released []Quarantined
 	for _, u := range b.units {
 		switch {
 		case u.exported():
-			seq = max(seq, u.item.Seq)
+			s.tracker.settle(u.item.Seq)
 		case u.isItem:
 			released = append(released, *u.released)
 		default:
 			ends[u.line.FileKey] = max(ends[u.line.FileKey], u.end)
 		}
+		if u.isItem && !u.item.Parent {
+			s.res.Items++
+		}
 	}
-	if err := s.moveRows(seq); err != nil {
+	if err := s.moveRows(); err != nil {
 		return err
 	}
 	for key, end := range ends {
@@ -315,14 +334,15 @@ func (s *sender) confirm(b batch) error {
 		}
 	}
 	s.res.Log += len(logLines(b))
-	s.res.Items += len(b.units) - len(logLines(b))
 	if len(released) == 0 {
 		return nil
 	}
 	return s.env.State.Remove(released)
 }
 
-func (s *sender) moveRows(seq int64) error {
+// moveRows stores the cursor the tracker allows, when it is higher.
+func (s *sender) moveRows() error {
+	seq := s.tracker.cursor()
 	if seq <= s.rows {
 		return nil
 	}
@@ -333,16 +353,16 @@ func (s *sender) moveRows(seq int64) error {
 	return nil
 }
 
-// rejected quarantines the items a 400 names and puts the rest of b back at the front. A
-// rejected parent is quarantined and left out of every later request of this Send.
+// rejected quarantines the items a 400 names (each index once) and puts the rest of b back at the
+// front. A rejected parent is quarantined and left out of every later request of this Send.
 func (s *sender) rejected(b batch, items []Item, from []int, resp Response, detail string) error {
 	drop := map[int]bool{}
-	named := 0
+	named := map[int]bool{}
 	for _, r := range resp.Rejected {
-		if r.Index < 0 || r.Index >= len(items) {
+		if r.Index < 0 || r.Index >= len(items) || named[r.Index] {
 			continue
 		}
-		named++
+		named[r.Index] = true
 		if err := s.quarantine(items[r.Index], resp.Version, r.Reason); err != nil {
 			return err
 		}
@@ -352,23 +372,23 @@ func (s *sender) rejected(b batch, items []Item, from []int, resp Response, deta
 		}
 		drop[from[r.Index]] = true
 	}
-	if named == 0 {
+	if len(named) == 0 {
 		return fmt.Errorf("hub: status 400 without a rejected item: %s", detail)
 	}
 	return s.requeue(b, drop)
 }
 
-// requeue puts b without the dropped units back at the front; dropped exported items count as
-// handled, dropped released entries leave the quarantine for their new entry.
+// requeue puts b without the dropped units back at the front. A dropped exported item is set
+// aside; a dropped released entry leaves the quarantine for its new entry.
 func (s *sender) requeue(b batch, drop map[int]bool) error {
-	rest := batch{handled: b.handled}
+	var rest batch
 	var replaced []Quarantined
 	for i, u := range b.units {
 		switch {
 		case !drop[i]:
 			rest.units = append(rest.units, u)
 		case u.exported():
-			rest.handled = max(rest.handled, u.item.Seq)
+			s.setAside(u.item)
 		default:
 			replaced = append(replaced, *u.released)
 		}
@@ -378,8 +398,10 @@ func (s *sender) requeue(b batch, drop map[int]bool) error {
 			return err
 		}
 	}
-	s.queue = append([]batch{rest}, s.queue...)
-	return nil
+	if len(rest.units) > 0 {
+		s.queue = append([]batch{rest}, s.queue...)
+	}
+	return s.moveRows()
 }
 
 // tooLarge halves b for a 413; a single item that is still too large goes into the quarantine.

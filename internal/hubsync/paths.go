@@ -1,6 +1,8 @@
 package hubsync
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"path/filepath"
 	"strings"
 )
@@ -61,9 +63,13 @@ func isNameByte(c byte) bool {
 // ledgerSource is review.LedgerSource: a ledger finding's source id is "<plan path>#<task>#<n>".
 const ledgerSource = "sdd-ledger"
 
-// wireSourceID is the source id as it goes on the line. For a ledger finding the plan path in it
-// is made relative to the roots, or empty when it is absolute and lies under none; a relative plan
-// path stays. Every other source id passes unchanged.
+// planHashLen is the number of hex characters of the hash that stands in for a plan path.
+const planHashLen = 12
+
+// wireSourceID is the source id as it goes on the line. For a ledger finding an absolute plan path
+// in it is made relative to the roots; one under none of them becomes the first planHashLen hex
+// characters of its sha256, so it stays unique per plan without leaving the machine. A relative
+// plan path stays. Every other source id passes unchanged.
 func wireSourceID(source, id string, roots ...string) string {
 	if source != ledgerSource {
 		return id
@@ -71,9 +77,17 @@ func wireSourceID(source, id string, roots ...string) string {
 	cut := ledgerSuffix(id)
 	plan := id[:cut]
 	if filepath.IsAbs(plan) {
-		plan = RelPath(plan, roots...)
+		plan = wirePlan(plan, roots)
 	}
 	return plan + id[cut:]
+}
+
+func wirePlan(plan string, roots []string) string {
+	if rel := RelPath(plan, roots...); rel != "" {
+		return rel
+	}
+	sum := sha256.Sum256([]byte(plan))
+	return hex.EncodeToString(sum[:])[:planHashLen]
 }
 
 // ledgerSuffix is where "#<task>#<n>" starts in a ledger source id, or len(id) without it.

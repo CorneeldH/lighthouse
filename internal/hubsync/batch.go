@@ -34,19 +34,44 @@ func encodedSize(v any) int {
 // cursor.
 func (u unit) exported() bool { return u.isItem && u.released == nil }
 
-// batch is the units of one request, in Seq order. handled is the highest Seq of exported items
-// set aside (quarantined) in its range: once the batch is confirmed the rows cursor may pass them.
-// A probe is sent even without units, to hear the hub's version.
+// batch is the units of one request, in export order. A probe is sent even without units, to hear
+// the hub's version.
 type batch struct {
-	units   []unit
-	handled int64
-	probe   bool
+	units []unit
+	probe bool
 }
 
-// halves splits b for a 413; the second half carries handled, so it only counts after both.
+// halves splits b for a 413.
 func (b batch) halves() (batch, batch) {
 	m := len(b.units) / 2
-	return batch{units: slices.Clone(b.units[:m])}, batch{units: slices.Clone(b.units[m:]), handled: b.handled}
+	return batch{units: slices.Clone(b.units[:m])}, batch{units: slices.Clone(b.units[m:])}
+}
+
+// rowsTracker holds the rows cursor below every exported Seq that is neither confirmed nor set
+// aside (quarantined). Parents are not in Seq order, so the cursor is the end of the settled
+// prefix, not the highest confirmed Seq.
+type rowsTracker struct {
+	seqs    []int64 // every Seq of the export range, ascending
+	settled map[int64]bool
+	next    int // seqs[:next] are all settled
+}
+
+func newRowsTracker(seqs []int64) *rowsTracker {
+	slices.Sort(seqs)
+	return &rowsTracker{seqs: seqs, settled: map[int64]bool{}}
+}
+
+func (t *rowsTracker) settle(seq int64) { t.settled[seq] = true }
+
+// cursor is the highest Seq with every Seq up to it settled, or 0 when the first is not.
+func (t *rowsTracker) cursor() int64 {
+	for t.next < len(t.seqs) && t.settled[t.seqs[t.next]] {
+		t.next++
+	}
+	if t.next == 0 {
+		return 0
+	}
+	return t.seqs[t.next-1]
 }
 
 // entryKey identifies one version of a row: its natural key and its Seq.
@@ -92,7 +117,7 @@ func (o *outbox) collect(it Item, done, local map[string]bool, out *[]Item) {
 }
 
 // expand lays out the items of b with their parents. from[i] is the unit index of items[i], or
-// -1 for a parent.
+// -1 for a parent placed as context. A parent that is a unit itself is placed once, as the unit.
 func (o *outbox) expand(b batch) (items []Item, from []int) {
 	items, from = []Item{}, []int{}
 	done := map[string]bool{}
@@ -104,6 +129,7 @@ func (o *outbox) expand(b batch) (items []Item, from []int) {
 			done[itemKey(p)] = true
 			items, from = append(items, p), append(from, -1)
 		}
+		done[itemKey(u.item)] = true
 		items, from = append(items, u.item), append(from, i)
 	}
 	return items, from
@@ -145,15 +171,15 @@ func (p *packer) add(u unit) {
 	for _, it := range parents {
 		p.done[itemKey(it)] = true
 	}
+	if u.isItem {
+		p.done[itemKey(u.item)] = true
+	}
 	p.cur.units = append(p.cur.units, u)
 	p.size += u.size + sizeOf(parents)
 }
 
-// setAside records an exported item that is not sent (it is in the quarantine).
-func (p *packer) setAside(seq int64) { p.cur.handled = max(p.cur.handled, seq) }
-
 func (p *packer) flush() {
-	if len(p.cur.units) > 0 || p.cur.handled > 0 {
+	if len(p.cur.units) > 0 {
 		p.out = append(p.out, p.cur)
 	}
 	p.cur, p.size, p.done = batch{}, p.overhead, map[string]bool{}

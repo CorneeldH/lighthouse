@@ -326,12 +326,19 @@ func assertParentsFirst(t *testing.T, items []Item) {
 }
 
 // rejectBad answers 400 for the request that holds finding "bad", naming it, and 200 otherwise.
-func rejectBad(v string) func(int, call) (int, Response) {
+func rejectBad(v string) func(int, call) (int, Response) { return rejectItem(v, findingBad, 1) }
+
+// rejectItem answers 400 for the request that holds the item with source id id, naming its index
+// times times, and 200 otherwise.
+func rejectItem(v, id string, times int) func(int, call) (int, Response) {
 	return func(_ int, c call) (int, Response) {
 		for i, it := range c.req.Items {
-			if it.SourceID == findingBad && !it.Parent {
-				return http.StatusBadRequest, Response{Protocol: ProtocolVersion, Version: v,
-					Rejected: []Rejected{{Index: i, Reason: "broken"}}}
+			if it.SourceID == id && !it.Parent {
+				rejected := make([]Rejected, times)
+				for k := range rejected {
+					rejected[k] = Rejected{Index: i, Reason: "broken"}
+				}
+				return http.StatusBadRequest, Response{Protocol: ProtocolVersion, Version: v, Rejected: rejected}
 			}
 		}
 		return http.StatusOK, Response{Protocol: ProtocolVersion, Version: v}
@@ -584,19 +591,26 @@ func TestNoAbsolutePathsOrHomeInSourceIDs(t *testing.T) {
 			ids = append(ids, it.SourceID)
 		}
 	}
-	want := []string{".lighthouse/work/plans/p-issue-5.md#1#1", "#2#1"}
+	want := []string{".lighthouse/work/plans/p-issue-5.md#1#1", "d5619ade173e#2#1"}
 	if strings.Join(ids, " ") != strings.Join(want, " ") {
 		t.Errorf("finding source ids = %q, want %q", ids, want)
 	}
 }
 
 // tooLargeWithBad answers 413 for every request that holds finding "bad", and 200 otherwise.
-func tooLargeWithBad(_ int, c call) (int, Response) {
-	if strings.Contains(string(c.body), `"`+findingBad+`"`) {
-		return http.StatusRequestEntityTooLarge, Response{}
+func tooLargeWithBad(n int, c call) (int, Response) { return tooLargeWith(findingBad)(n, c) }
+
+// tooLargeWith answers 413 for every request that holds the string id, and 200 otherwise.
+func tooLargeWith(id string) func(int, call) (int, Response) {
+	return func(_ int, c call) (int, Response) {
+		if holds(c, id) {
+			return http.StatusRequestEntityTooLarge, Response{}
+		}
+		return http.StatusOK, Response{Protocol: ProtocolVersion, Version: hubV1}
 	}
-	return http.StatusOK, Response{Protocol: ProtocolVersion, Version: hubV1}
 }
+
+func holds(c call, id string) bool { return strings.Contains(string(c.body), `"`+id+`"`) }
 
 func TestSend413OnOneItemQuarantinesIt(t *testing.T) {
 	db := openDB(t)
@@ -648,5 +662,77 @@ func TestSendReadsTokenPerCall(t *testing.T) {
 	calls := hub.received()
 	if len(calls) != 2 || calls[0].auth != "Bearer "+tokenValue || calls[1].auth != "Bearer tok-2" {
 		t.Errorf("auth headers = %+v; want tok-1 then tok-2", calls)
+	}
+}
+
+func TestWireSourceID(t *testing.T) {
+	cases := []struct{ source, id, want string }{
+		{ledgerSource, "/repo/plans/p.md#1#1", "plans/p.md#1#1"},
+		{ledgerSource, "/elsewhere/plans/q.md#1#1", "d5619ade173e#1#1"},
+		{ledgerSource, "/elsewhere/plans/q.md#2#1", "d5619ade173e#2#1"},
+		{ledgerSource, "/elsewhere/plans/r.md#1#1", "db9fe036c354#1#1"},
+		{ledgerSource, ".lighthouse/plans/p.md#1#1", ".lighthouse/plans/p.md#1#1"},
+		{"test", "/elsewhere/plans/q.md#1#1", "/elsewhere/plans/q.md#1#1"},
+	}
+	for _, c := range cases {
+		if got := wireSourceID(c.source, c.id, "/repo"); got != c.want {
+			t.Errorf("wireSourceID(%q, %q) = %q, want %q", c.source, c.id, got, c.want)
+		}
+	}
+}
+
+// TestSendDeliversParentWhoseReferrerDrops: a session that changed after its usage travels only as
+// that usage's parent. When the hub drops the usage, the session's change must still arrive before
+// the cursor passes it.
+func TestSendDeliversParentWhoseReferrerDrops(t *testing.T) {
+	answers := map[string]func(int, call) (int, Response){
+		"400": rejectItem(hubV1, "u1", 1),
+		"413": tooLargeWith("u1"),
+	}
+	for name, respond := range answers {
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t)
+			sid := seedSession(t, db, keyA)
+			seedUsage(t, db, sid, "u1", modelOpus)
+			if _, err := db.Exec(`UPDATE sessions SET ended_at = '2026-05-01T11:00:00Z'`); err != nil {
+				t.Fatal(err)
+			}
+			seedFinding(t, db, "f1", "low", "")
+			hub, srv := newHub(t, respond)
+			env := sendEnv(t, db, srv.URL)
+			mustSend(t, env)
+			if !sessionDelivered(hub.received(), "2026-05-01T11:00:00Z") {
+				t.Errorf("updated session never accepted: %+v", hub.received())
+			}
+			if got, want := rowsCursor(t, env.State), maxSeq(t, db); got != want {
+				t.Errorf("rows cursor = %d, want %d", got, want)
+			}
+		})
+	}
+}
+
+// sessionDelivered reports whether an accepted request (one without u1) carried session sess-a
+// with endedAt.
+func sessionDelivered(calls []call, endedAt string) bool {
+	for _, c := range calls {
+		if holds(c, "u1") {
+			continue
+		}
+		if _, it := find(c.req.Items, tabSessions, "sess-a", true); it != nil && it.Fields["ended_at"] == endedAt {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSend400NamesAnItemTwiceQuarantinesOnce(t *testing.T) {
+	db := openDB(t)
+	seedWithBad(t, db)
+	_, srv := newHub(t, rejectItem(hubV1, findingBad, 2))
+	env := sendEnv(t, db, srv.URL)
+	res := mustSend(t, env)
+	wantQuarantined(t, env.State, [3]string{findingBad, hubV1, "broken"})
+	if res.Quarantined != 1 {
+		t.Errorf("Quarantined = %d, want 1", res.Quarantined)
 	}
 }
