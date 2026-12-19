@@ -71,7 +71,7 @@ func newEvidenceCheckCommand() *cobra.Command {
 		Annotations: agentNotes(annJSON, todoCheckJSON, annExit, todoExit),
 		Use:         "check <cell>",
 		Short:       "Check one Command cell against the allowlist",
-		Example:     "  lighthouse evidence check \"go test ./internal/cli\"",
+		Example:     "  lighthouse evidence check \"uv run pytest tests/test_x.py\"",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:
@@ -144,7 +144,7 @@ func newEvidencePublishCommand() *cobra.Command {
 		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, todoExit),
 		Use:         "publish <png> --issue N --command CELL [--cwd DIR]",
 		Short:       "Run the UI test of a Command cell and publish the screenshot it wrote to lighthouse-evidence",
-		Example:     "  lighthouse evidence publish shot.png --issue 123 --command \"npm run test:ui\"",
+		Example:     "  lighthouse evidence publish shot.png --issue 123 --command \"npx playwright test tests/ui/shot.spec.ts\"",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:
