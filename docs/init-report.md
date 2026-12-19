@@ -23,7 +23,8 @@ Een `init --upgrade` op een repo die al bij is, is kort: wat afwijkt blijft zich
   stderr, `internal/initcmd/prepushhook_test.go:TestReconcilePrePushUnchangedIsSilent`. Zie
   [secret-scan.md](secret-scan.md).
 - **`No changes.`** komt als laatste regel van de gecombineerde uitvoer en ontbreekt zodra
-  bestanden veranderen,
+  het plan bestanden schrijft (het secret-scan-blok staat buiten het plan en laat `No changes.`
+  bestaan),
   `internal/initcmd/initcmd_test.go:TestNoChangesIsLastLineOfCombinedOutput` en
   `internal/initcmd/initcmd_test.go:TestNoChangesAbsentWhenFilesChange`.
 
