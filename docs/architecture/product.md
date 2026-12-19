@@ -88,10 +88,10 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md).
   `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1, or 2 for
   `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
-  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
-  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
-  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for
-  the lighthouse repo only; they keep working under their full name.
+  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under the last
+  `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone. With
+  `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board and `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
+  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`, for the lighthouse repo only) but keep working under their full name.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve` and no shared cache:
   `questions`, `returned` (`internal/cli/overviewcmd.go`, [server.md](server.md)), `telemetry

@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -162,7 +163,35 @@ func wantedLabels(root string, cfg *config.Config) ([]Label, error) {
 	if len(wanted) == 0 {
 		return nil, fmt.Errorf("no labels found in %s", taxonomy)
 	}
+	for _, sl := range statusLabels(cfg) {
+		if !slices.ContainsFunc(wanted, func(l Label) bool { return strings.EqualFold(l.Name, sl.Name) }) {
+			wanted = append(wanted, sl)
+		}
+	}
 	return wanted, nil
+}
+
+// statusLabelColor is the one colour of the status labels (label mode); it is not configurable.
+const statusLabelColor = "5319e7"
+
+// statusLabelKeys are the [labels] keys of the status labels.
+var statusLabelKeys = []string{"labels.status_todo", "labels.status_in_progress", "labels.status_controller"}
+
+// statusLabels are the three status labels in label mode (forge.status = "labels"), named as in
+// [labels]; none in board mode.
+func statusLabels(cfg *config.Config) []Label {
+	if cfg.StatusMode != config.StatusModeLabels {
+		return nil
+	}
+	var out []Label
+	for _, key := range statusLabelKeys {
+		if v, err := config.Lookup(cfg, key); err == nil {
+			if name, ok := v.(string); ok && name != "" {
+				out = append(out, Label{Name: name, Color: statusLabelColor})
+			}
+		}
+	}
+	return out
 }
 
 // unreadableReason says why the labels of the forge could not be read. listErr is the error of

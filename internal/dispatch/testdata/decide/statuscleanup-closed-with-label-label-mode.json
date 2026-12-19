@@ -1,0 +1,53 @@
+{
+  "input": {
+    "now": "2026-10-31T12:00:00Z",
+    "night": "",
+    "repos": [
+      {
+        "snapshot": {
+          "version": 1,
+          "repo": "o/r",
+          "token_login": "lh-bot",
+          "gathered_at": "2026-10-31T12:00:00Z",
+          "items": [],
+          "open_runs": []
+        },
+        "controller": {
+          "Profile": "",
+          "SpecReview": true,
+          "PlanReview": true,
+          "AtRoundLimit": ""
+        },
+        "language": "nl",
+        "default_branch": "main",
+        "installed": {
+          "lighthouse-start-issue": true,
+          "lighthouse-review-spec": true,
+          "lighthouse-review-plan": true,
+          "lighthouse-fix-pr": true,
+          "lighthouse-close-issue": true
+        },
+        "history": [],
+        "stands": {},
+        "label_status": true,
+        "closed": [
+          {
+            "issue": 9,
+            "item_id": "9",
+            "labels": [
+              "controller"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "want": [
+    {
+      "kind": "status_cleanup",
+      "repo": "o/r",
+      "issue": 9,
+      "item_id": "9"
+    }
+  ]
+}

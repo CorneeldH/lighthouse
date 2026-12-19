@@ -108,6 +108,12 @@ func Show(ctx context.Context, env Env, nrArg string, out io.Writer) int {
 	return 0
 }
 
+// hasStatus reports whether the repo has a status to read and set: a board, or label mode
+// (forge.status = "labels").
+func (t target) hasStatus() bool {
+	return t.cfg.Board != nil || t.cfg.StatusMode == config.StatusModeLabels
+}
+
 // input reads the Input of issue nr from the forge, the board (when configured) and the runs.
 func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
 	is, err := t.f.Issue(ctx, nr)
@@ -118,7 +124,7 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
 	if in.Blockers, err = t.f.BlockedBy(ctx, nr); err != nil {
 		return Input{}, err
 	}
-	if t.cfg.Board != nil {
+	if t.hasStatus() {
 		it, ok, err := t.f.IssueItem(ctx, nr)
 		if err != nil {
 			return Input{}, err
@@ -237,7 +243,7 @@ func GiveBack(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer)
 	if code != 0 {
 		return code
 	}
-	r, err := Return(ctx, t.f, nr, keyArg, t.labels, t.cfg.Board != nil)
+	r, err := Return(ctx, t.f, nr, keyArg, t.labels, t.hasStatus())
 	if !r.Labeled {
 		return labelFailure(out, r.Label, err)
 	}
@@ -245,7 +251,7 @@ func GiveBack(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer)
 	switch {
 	case err != nil:
 		return fail(out, err, "")
-	case t.cfg.Board == nil:
+	case !t.hasStatus():
 		_, _ = fmt.Fprintln(out, boardSkipped)
 	case !r.OnBoard:
 		_, _ = fmt.Fprintf(out, "board: #%d is not on the board\n", nr)

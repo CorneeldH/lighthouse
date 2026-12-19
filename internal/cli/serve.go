@@ -172,9 +172,9 @@ func forgeReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (so
 			skip(path, err)
 			continue
 		}
-		src := overview.RepoSource{Slug: r.Slug, Src: rf.Forge, Labels: r.Labels, Board: r.Board != nil,
+		src := overview.RepoSource{Slug: r.Slug, Src: rf.Forge, Labels: r.Labels, Board: r.Board != nil || r.LabelStatus(),
 			NewTrusted: newTrusted(rf.Forge, cfg.AnswerPermissions),
-			Controller: r.Board != nil && r.Board.StatusOptions["Controller"] != ""}
+			Controller: r.LabelStatus() || r.Board != nil && r.Board.StatusOptions["Controller"] != ""}
 		if src.Board && !src.Controller {
 			_, _ = fmt.Fprintf(errOut, "lighthouse: %s: missing forge.board.status_options.Controller: overview shows every open issue\n", path)
 		}

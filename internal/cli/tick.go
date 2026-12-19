@@ -603,8 +603,9 @@ func decideAndApply(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig
 			_, _ = fmt.Fprintf(errOut, "lighthouse: apply %s: %s\n", slug, oneLine(err))
 			continue
 		}
-		// A deferral of an issue ("<slug>#<n>: ") or of a scheduled run ("<slug> scheduled:...").
-		if g.hold || slices.ContainsFunc(res.Deferred, func(d string) bool {
+		// A deferral of an issue ("<slug>#<n>: ") or of a scheduled run ("<slug> scheduled:..."),
+		// or an action apply logged for the next tick (Result.Retry): no fingerprint, so it is due.
+		if g.hold || res.Retry[slug] || slices.ContainsFunc(res.Deferred, func(d string) bool {
 			return strings.HasPrefix(d, slug+"#") || strings.HasPrefix(d, slug+" ")
 		}) {
 			continue
@@ -1110,6 +1111,7 @@ func repoInput(ctx context.Context, db *sql.DB, cfg hostconfig.Dispatch, f forge
 		DefaultBranch: pre.Repo.DefaultBranch, Installed: installed, History: history, Stands: pre.Stands, Runs: pre.Runs,
 		Markers: pre.Markers, Unreadable: pre.Unreadable, MarkersIncomplete: pre.MarkersIncomplete,
 		WorkflowPush: cfg.WorkflowPush != nil, PushTimeout: dispatch.PushTimeout(cfg),
+		LabelStatus: pre.Repo.LabelStatus(), Closed: pre.Closed,
 	}, nil
 }
 

@@ -260,14 +260,24 @@ func newForgeIssueBlockCommand(env *forgeEnv) *cobra.Command {
 	return cmd
 }
 
-// statusNames are the valid statuses: the keys of [forge.board] status_options, sorted. nil
-// when the repo has no board config or the seam is absent: the forge then reports itself.
+// labelStatusNames are the statuses a label mode repo can set, sorted.
+var labelStatusNames = []string{"Controller", "Done", "In progress", "To do"}
+
+// statusNames are the valid statuses: the keys of [forge.board] status_options, sorted, or the
+// four of label mode. nil when the repo has no board config or the seam is absent: the forge then
+// reports itself.
 func (e *forgeEnv) statusNames() []string {
 	if e.repo == nil {
 		return nil
 	}
 	r, err := e.repo()
-	if err != nil || r.Board == nil {
+	if err != nil {
+		return nil
+	}
+	if r.LabelStatus() {
+		return slices.Clone(labelStatusNames)
+	}
+	if r.Board == nil {
 		return nil
 	}
 	names := make([]string, 0, len(r.Board.StatusOptions))
@@ -309,8 +319,8 @@ func newForgeIssueStatusCommand(env *forgeEnv) *cobra.Command {
 	}
 }
 
-// readIssueStatus prints {"board", "on_board", "status"}. Without [forge.board] there is no
-// board to read: it says so without opening the forge.
+// readIssueStatus prints {"board", "on_board", "status"}. Without [forge.board] (and outside label
+// mode) there is no board to read: it says so without opening the forge.
 func (e *forgeEnv) readIssueStatus(cmd *cobra.Command, n int) error {
 	noBoard := e.repo == nil
 	if !noBoard {
@@ -318,7 +328,7 @@ func (e *forgeEnv) readIssueStatus(cmd *cobra.Command, n int) error {
 		if err != nil {
 			return err
 		}
-		noBoard = r.Board == nil
+		noBoard = r.Board == nil && !r.LabelStatus()
 	}
 	if noBoard {
 		return e.printStatus(cmd, map[string]any{"board": false, "on_board": false, "status": nil})

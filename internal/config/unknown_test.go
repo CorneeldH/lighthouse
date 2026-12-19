@@ -190,3 +190,11 @@ func TestUnknownKeysDerivedForgeKeys(t *testing.T) {
 		t.Error("IsKnownKey must keep accepting the derived CLI key")
 	}
 }
+
+func TestStatusKeysAreKnown(t *testing.T) {
+	for _, key := range []string{"forge.status", "labels.status_todo", "labels.status_in_progress", "labels.status_controller"} {
+		if !IsKnownKey(key) {
+			t.Errorf("IsKnownKey(%s) = false, want true", key)
+		}
+	}
+}

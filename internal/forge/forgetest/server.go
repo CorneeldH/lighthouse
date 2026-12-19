@@ -221,6 +221,7 @@ func New(t *testing.T) *Server {
 	mux.HandleFunc("POST /repos/{owner}/{name}/security-advisories", s.createAdvisory)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/issues/{number}", s.patchIssue)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues/{number}/labels", s.addLabels)
+	mux.HandleFunc("PUT /repos/{owner}/{name}/issues/{number}/labels", s.setLabels)
 	mux.HandleFunc("DELETE /repos/{owner}/{name}/issues/{number}/labels/{label}", s.removeLabel)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues/{number}/dependencies/blocked_by", s.addBlockedBy)
 	mux.HandleFunc("GET /search/issues", s.searchRoute)
@@ -914,6 +915,8 @@ func (s *Server) graphqlData(w http.ResponseWriter, op string, vars map[string]a
 	switch op {
 	case "OpenPRsWithStatus":
 		data = s.openPRsWithStatus(vars)
+	case "LabelIssues":
+		data = s.labelIssues(vars)
 	case "IssueChanges":
 		var err error
 		if data, err = s.issueChanges(vars); err != nil {
@@ -1090,4 +1093,35 @@ func (s *Server) issueClosingHeads(vars map[string]any) any {
 		"closedByPullRequestsReferences": map[string]any{"pageInfo": page, "nodes": closing},
 		"timelineItems":                  map[string]any{"pageInfo": page, "nodes": timeline},
 	}}}
+}
+
+// restIssue is the shape of a REST issue as Server.Issues holds it.
+type restIssue struct {
+	Number    int         `json:"number"`
+	Title     string      `json:"title"`
+	State     string      `json:"state"`
+	UpdatedAt string      `json:"updated_at"`
+	Labels    []restLabel `json:"labels"`
+}
+
+type restLabel struct {
+	Name string `json:"name"`
+}
+
+// RESTIssue is the REST issue n in state ("open" or "closed"), updated at updated (RFC 3339),
+// with the labels names: a value for Server.Issues.
+func RESTIssue(n int, state, updated string, names ...string) map[string]any {
+	is := restIssue{Number: n, Title: "issue", State: state, UpdatedAt: updated, Labels: []restLabel{}}
+	for _, name := range names {
+		is.Labels = append(is.Labels, restLabel{name})
+	}
+	raw, err := json.Marshal(is)
+	if err != nil {
+		panic(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		panic(err)
+	}
+	return out
 }

@@ -54,6 +54,11 @@ type fpRun struct {
 	PRs  []fpPR    `json:"prs,omitempty"`
 }
 
+type fpClosed struct {
+	Issue  int      `json:"issue"`
+	Labels []string `json:"labels"`
+}
+
 type fpMarker struct {
 	Key string `json:"key"` // session, created_at and reset_at: a new parking is a new key
 }
@@ -63,7 +68,8 @@ type fpMarker struct {
 // 🤖 Parked or an open run, and the On hold remnant), the PRs of items with an open run, and the
 // open runs with the stand of their session, the open pusher Vraag whose SHA origin holds
 // (Item.PushedQuestion), the resume markers, the unreadable marker files,
-// whether a node's markers could not be read, and the end of the pause.
+// whether a node's markers could not be read, the end of the pause, and the closed issues that
+// still carry a status label (label mode).
 // Comments are left out: a new comment moves IssueUpdatedAt. Activity and permission prompts
 // are left out too: they change every tick, and Boundaries makes the tick look when their
 // max_wait runs out. Lists are sorted and an empty list hashes like a nil one, so order and
@@ -118,6 +124,9 @@ func Fingerprint(pre Pre) string {
 	// Both hold a parked run and the idle net, so a file or node that reads again wakes the tick.
 	// Without either the hash is as before they counted.
 	unreadable := slices.Sorted(slices.Values(pre.Unreadable))
+	// A closed issue with a status label (label mode); without one the hash is as before they
+	// counted.
+	closed := fpClosedItems(pre.Closed)
 
 	data, err := json.Marshal(struct {
 		Items             []fpItem   `json:"items"`
@@ -126,13 +135,25 @@ func Fingerprint(pre Pre) string {
 		PauseUntil        time.Time  `json:"pause_until"`
 		Unreadable        []string   `json:"unreadable,omitempty"`
 		MarkersIncomplete bool       `json:"markers_incomplete,omitempty"`
-	}{items, runsIn, markers, pre.PauseUntil.UTC(), unreadable, pre.MarkersIncomplete})
+		Closed            []fpClosed `json:"closed,omitempty"`
+	}{items, runsIn, markers, pre.PauseUntil.UTC(), unreadable, pre.MarkersIncomplete, closed})
 	if err != nil {
 		// Plain structs of strings, ints, bools and times cannot fail to marshal.
 		panic("dispatch: fingerprint: " + err.Error())
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// fpClosedItems is closed as the fingerprint keeps them: issue and status labels, sorted; nil for
+// none.
+func fpClosedItems(closed []ClosedItem) []fpClosed {
+	var out []fpClosed
+	for _, c := range closed {
+		out = append(out, fpClosed{c.Issue, slices.Sorted(slices.Values(c.Labels))})
+	}
+	slices.SortFunc(out, func(a, b fpClosed) int { return cmp.Compare(a.Issue, b.Issue) })
+	return out
 }
 
 // fpPRs is prs as the fingerprint keeps them, sorted by number; nil for none.

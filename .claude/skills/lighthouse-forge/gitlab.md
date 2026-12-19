@@ -26,6 +26,11 @@ deleted. It never falls back to an ordinary issue.
 GitLab's built-in work item status, the one the issue list and the boards show. There is no board
 project and no status label; every issue is on the board.
 
+- With `[forge] status = "labels"` (*labelstatus*) the status is a label per issue
+  (`labels.status_todo`, `labels.status_in_progress`, `labels.status_controller`), not the work
+  item status; there is no priority and `[forge.board]` must be absent. The status command accepts
+  `To do`, `In progress`, `Controller` (if present) and `Done`. It writes with one update (`add_labels` plus
+  `remove_labels`); GitLab creates a label that does not exist yet.
 - `[forge.board] status_options` maps each lighthouse status name to a GitLab status name. GitLab
   matches that name case-insensitively against the status lifecycle of the top-level group.
   `project_number`, `project_id` and `status_field_id` do not apply.
