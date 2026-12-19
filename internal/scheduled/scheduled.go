@@ -50,6 +50,9 @@ type Env struct {
 	Forge forge.Forge
 	// Trusted reports whether login may answer a question of a run ([dispatch] answer_permissions).
 	Trusted func(ctx context.Context, login string) (bool, error)
+	// DB is the review database, read only for Gate, Stage, Check and Finish; nil where the tick
+	// opens no database.
+	DB *sql.DB
 }
 
 // Job is one kind of scheduled run. The controller calls Gate, then Launch; in the workplace

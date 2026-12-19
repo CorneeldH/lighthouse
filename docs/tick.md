@@ -944,16 +944,17 @@ secret-scan, de commit, de push en de PR zoals bij elke geplande run.
 De job laat een skill (standaard `/paia-reflect-skills`) lezen wat er in de sessies van de repo aan
 Claude gevraagd is, en één document met skill-kandidaten schrijven. Gedrag: `scripts/reflect_skills_run.py`
 in personal_ai_agent. Alle `params` zijn optioneel; een ongeldige waarde of een onbekende sleutel is een
-configfout, zoals bij `map-refresh`.
+configfout, zoals bij `map-refresh`. `output_dir` en `min_lines` bestaan niet meer (de job wordt herschreven
+op reviewbevindingen, #723): ze geven een configfout.
 
 | Param | Standaard |
 |---|---|
-| `command` | `/paia-reflect-skills` |
-| `output_dir` | `docs/developer/reflect` |
-| `min_sessions` | `20` |
+| `command` | `/lighthouse-reflect` |
+| `min_sessions`, `min_findings`, `min_trajectories` | `20`, `30`, `3` |
 | `window_min_days`, `window_max_days` | `14`, `90` |
-| `min_lines` | `20` |
 | `max_corpus_bytes`, `max_prompt_chars` | `400000`, `400` |
+| `max_findings_bytes`, `max_finding_chars` | `600000`, `400` |
+| `labels` | leeg (lijst met extra labels) |
 | `tools` | `Read Glob Grep Write` (geen Bash; een string of een lijst) |
 | `max_runtime` | `60m` |
 

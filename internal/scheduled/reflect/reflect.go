@@ -84,7 +84,7 @@ func git(ctx context.Context, env scheduled.Env, dir string, args ...string) (st
 // up to now, but never below window_min_days or above window_max_days. Without a document it is
 // the minimum.
 func (j *Job) window(ctx context.Context, env scheduled.Env, dir, ref string) (int, error) {
-	out, err := git(ctx, env, dir, "ls-tree", "--name-only", ref, j.cfg.outputDir+"/")
+	out, err := git(ctx, env, dir, "ls-tree", "--name-only", ref, legacyOutputDir+"/")
 	if err != nil {
 		return 0, err
 	}
@@ -158,7 +158,7 @@ func (j *Job) Gate(ctx context.Context, env scheduled.Env) (scheduled.Verdict, e
 }
 
 func (j *Job) outPath(env scheduled.Env) string {
-	return j.cfg.outputDir + "/" + env.Now.Format(time.DateOnly) + docSuffix
+	return legacyOutputDir + "/" + env.Now.Format(time.DateOnly) + docSuffix
 }
 
 // Launch implements scheduled.Job.
@@ -231,7 +231,7 @@ func (j *Job) Cleanup(_ context.Context, _ scheduled.Env, dir string) error {
 	if !j.bound {
 		return errUnbound
 	}
-	for _, d := range []string{".lighthouse/run", j.cfg.outputDir} {
+	for _, d := range []string{".lighthouse/run", legacyOutputDir} {
 		if err := safefs.UnlinkSymlinks(dir, d); err != nil {
 			return err
 		}
@@ -251,13 +251,13 @@ func (j *Job) Allowed(path string) bool {
 	if !j.bound {
 		return false
 	}
-	name, ok := strings.CutPrefix(path, j.cfg.outputDir+"/")
+	name, ok := strings.CutPrefix(path, legacyOutputDir+"/")
 	return ok && (name == indexName || docDate.MatchString(name))
 }
 
 // changedDocs are the documents under output_dir the run added or changed, by git status.
 func (j *Job) changedDocs(ctx context.Context, env scheduled.Env, dir string) ([]string, error) {
-	out, err := git(ctx, env, dir, "status", "--porcelain", "-z", "--untracked-files=all", "--", j.cfg.outputDir)
+	out, err := git(ctx, env, dir, "status", "--porcelain", "-z", "--untracked-files=all", "--", legacyOutputDir)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func (j *Job) changedDocs(ctx context.Context, env scheduled.Env, dir string) ([
 	if strings.Trim(out, "\x00") == "" {
 		// A clean checkout of an already committed result (a resumed run checks the pushed
 		// commit): the document is what that commit added over its parent.
-		diff, err := git(ctx, env, dir, "diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-status", "-z", "--root", "HEAD", "--", j.cfg.outputDir)
+		diff, err := git(ctx, env, dir, "diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-status", "-z", "--root", "HEAD", "--", legacyOutputDir)
 		if err != nil {
 			return nil, err
 		}
@@ -285,7 +285,7 @@ func (j *Job) changedDocs(ctx context.Context, env scheduled.Env, dir string) ([
 		if strings.ContainsAny(status, "RC") {
 			i++ // the old name follows
 		}
-		if name, ok := strings.CutPrefix(p, j.cfg.outputDir+"/"); ok && docDate.MatchString(name) {
+		if name, ok := strings.CutPrefix(p, legacyOutputDir+"/"); ok && docDate.MatchString(name) {
 			if strings.Contains(status, "D") {
 				return nil, fmt.Errorf("%s was deleted", scheduled.ShowPath(p))
 			}
@@ -307,7 +307,7 @@ func (j *Job) Check(ctx context.Context, env scheduled.Env, dir string) error {
 	}
 	switch len(docs) {
 	case 0:
-		return errors.New("no document written under " + scheduled.ShowPath(j.cfg.outputDir))
+		return errors.New("no document written under " + scheduled.ShowPath(legacyOutputDir))
 	case 1:
 	default:
 		shown := make([]string, len(docs))
@@ -327,8 +327,8 @@ func (j *Job) Check(ctx context.Context, env scheduled.Env, dir string) error {
 	if err != nil {
 		return safefs.FileErr(docs[0], err)
 	}
-	if n := strings.Count(string(b), "\n") + btoi(len(b) > 0 && b[len(b)-1] != '\n'); n < j.cfg.minLines {
-		return fmt.Errorf("%s has %d lines, want at least %d", scheduled.ShowPath(docs[0]), n, j.cfg.minLines)
+	if n := strings.Count(string(b), "\n") + btoi(len(b) > 0 && b[len(b)-1] != '\n'); n < legacyMinLines {
+		return fmt.Errorf("%s has %d lines, want at least %d", scheduled.ShowPath(docs[0]), n, legacyMinLines)
 	}
 	return nil
 }
@@ -345,12 +345,12 @@ func (j *Job) Finish(_ context.Context, env scheduled.Env, dir string, _ schedul
 	if !j.bound {
 		return errUnbound
 	}
-	if _, err := safefs.Stat(dir, j.cfg.outputDir); err != nil {
+	if _, err := safefs.Stat(dir, legacyOutputDir); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(j.cfg.outputDir)))
+	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(legacyOutputDir)))
 	if err != nil {
-		return safefs.FileErr(j.cfg.outputDir, err)
+		return safefs.FileErr(legacyOutputDir, err)
 	}
 	var names []string
 	for _, e := range entries {
@@ -371,6 +371,13 @@ func (j *Job) Finish(_ context.Context, env scheduled.Env, dir string, _ schedul
 	for _, n := range names {
 		fmt.Fprintf(&b, "- [%s](%s)\n", docDate.FindStringSubmatch(n)[1], n)
 	}
-	idx := j.cfg.outputDir + "/" + indexName
+	idx := legacyOutputDir + "/" + indexName
 	return safefs.WriteFresh(filepath.Join(dir, filepath.FromSlash(idx)), idx, []byte(b.String()))
 }
+
+// Temporary constants until the rewrite on findings (tasks 6-8): output_dir and min_lines are no
+// longer params.
+const (
+	legacyOutputDir = "docs/developer/reflect"
+	legacyMinLines  = 20
+)

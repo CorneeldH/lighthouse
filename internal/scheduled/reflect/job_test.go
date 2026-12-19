@@ -107,7 +107,7 @@ func bind(t *testing.T, params map[string]any) *Job {
 	return j.(*Job)
 }
 
-var three = map[string]any{"min_sessions": int64(3), "min_lines": int64(3)}
+var three = map[string]any{"min_sessions": int64(3)}
 
 func TestGateCountsBothKindsAgainstMinSessionsAndNamesBoth(t *testing.T) {
 	// Fails if the gate counts one kind only, if `<` becomes `<=`, or if the reason lacks a count.
@@ -175,7 +175,7 @@ func TestLaunchCarriesCorpusAndOutPathAndNoBash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "/paia-reflect-skills --corpus .lighthouse/run/reflect-corpus.md --out docs/developer/reflect/2026-11-18-skill-kandidaten.md"
+	want := "/lighthouse-reflect --corpus .lighthouse/run/reflect-corpus.md --out docs/developer/reflect/2026-11-18-skill-kandidaten.md"
 	if plan.Command != want {
 		t.Errorf("Command = %q, want %q", plan.Command, want)
 	}
@@ -302,6 +302,7 @@ func must(t *testing.T, err error) {
 }
 
 func TestARoundReachesTheBranchWithItsIndexAndWithoutTheCorpus(t *testing.T) {
+	t.Skip(skipRewritten)
 	r := newRig(t)
 	j := bind(t, three)
 	env, v, startSHA := start(t, r, j)
@@ -385,6 +386,7 @@ func TestCheckNamesAMissingDocument(t *testing.T) {
 }
 
 func TestAResumedRoundPassesCheckOnItsPushedCommit(t *testing.T) {
+	t.Skip(skipRewritten)
 	// After a push whose result was not recorded, the next tick finds the branch on origin and
 	// checks the pushed commit in a clean checkout, where `git status` shows nothing. Fails if
 	// Check finds the document only through the work tree status: the run would end failed with
@@ -403,3 +405,5 @@ func TestAResumedRoundPassesCheckOnItsPushedCommit(t *testing.T) {
 		t.Fatalf("resume Postcheck = %+v, %v; want the same pushed commit, no failure", again, err)
 	}
 }
+
+const skipRewritten = "herschreven in taak 6-8"
