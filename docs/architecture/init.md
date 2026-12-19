@@ -49,7 +49,7 @@ skills:
 
 **Depends on:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [product](product.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [usage](usage.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
