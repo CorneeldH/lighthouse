@@ -432,7 +432,7 @@ func TestHubLevelEndpointMatchesCLI(t *testing.T) {
 }
 
 func hubWithMachines() hostconfig.Hub {
-	return hostconfig.Hub{Machine: defaultHubName, Machines: map[string]hostconfig.HubMachine{"laptop": {TokenFile: "x"}}}
+	return hostconfig.Hub{Machine: defaultHubName, Machines: map[string]hostconfig.HubMachine{laptopName: {TokenFile: "x"}}}
 }
 
 func openHubDB(t *testing.T) *store.Store {
@@ -465,11 +465,11 @@ func TestHubLevelPerRepoRoot(t *testing.T) {
 	}
 	st := openHubDB(t)
 	if _, err := st.DB.Exec(`INSERT INTO hub_levellog (machine, repo, file_key, byte_offset, component, at, line)
-		VALUES ('laptop', 'o/unknown', 'k', 1, ?, ?, 'x')`, component, at(1).Format(time.RFC3339)); err != nil {
+		VALUES (?, ?, 'k', 1, ?, ?, 'x')`, laptopName, unknownSlug, component, at(1).Format(time.RFC3339)); err != nil {
 		t.Fatal(err)
 	}
 	read := hubLevelFunc(st.DB, hubWithMachines(), map[string]string{"o/a": rootA, "o/b": rootB})
-	for slug, want := range map[string]int{"o/a": 3, "O/B": 1, "o/unknown": 0} {
+	for slug, want := range map[string]int{"o/a": 3, "O/B": 1, unknownSlug: 0} {
 		rep, err := read(context.Background(), slug)
 		if err != nil {
 			t.Fatal(err)
@@ -478,8 +478,13 @@ func TestHubLevelPerRepoRoot(t *testing.T) {
 			t.Errorf("%s: own count = %d, want %d", slug, got, want)
 		}
 	}
-	rep, _ := read(context.Background(), "o/unknown")
-	if got := rep.Counts[component]["laptop"]; got != 1 {
+	rep, _ := read(context.Background(), unknownSlug)
+	if got := rep.Counts[component][laptopName]; got != 1 {
 		t.Errorf("unknown slug: forwarded count = %d, want 1 (since is the zero time)", got)
 	}
 }
+
+const (
+	laptopName  = "laptop"
+	unknownSlug = "o/unknown"
+)
