@@ -256,6 +256,21 @@
               ]
             },
             {
+              "key": "forge.status",
+              "level": "advanced",
+              "required": "no",
+              "default": "board",
+              "about": "Where the status of an issue lives: board (a forge board) or labels (one status label per issue, no board). labels cannot be combined with a [forge.board] table.",
+              "example": "labels",
+              "options": [
+                "board",
+                "labels"
+              ],
+              "readers": [
+                "internal/repoconfig/repoconfig.go"
+              ]
+            },
+            {
               "key": "forge.name",
               "level": "advanced",
               "required": "derived",
@@ -771,6 +786,36 @@
                 "pack/core/skills/route-issue",
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-issue"
+              ]
+            },
+            {
+              "key": "labels.status_todo",
+              "level": "advanced",
+              "required": "no",
+              "default": "to-do",
+              "about": "In label mode (forge.status = labels), the label for an issue that is waiting to be picked up.",
+              "readers": [
+                "internal/repoconfig/repoconfig.go"
+              ]
+            },
+            {
+              "key": "labels.status_in_progress",
+              "level": "advanced",
+              "required": "no",
+              "default": "in-progress",
+              "about": "In label mode (forge.status = labels), the label for an issue that is being worked on.",
+              "readers": [
+                "internal/repoconfig/repoconfig.go"
+              ]
+            },
+            {
+              "key": "labels.status_controller",
+              "level": "advanced",
+              "required": "no",
+              "default": "controller",
+              "about": "In label mode (forge.status = labels), the label for an issue that the dispatcher is working on.",
+              "readers": [
+                "internal/repoconfig/repoconfig.go"
               ]
             }
           ]
