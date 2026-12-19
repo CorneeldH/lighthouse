@@ -20,7 +20,7 @@ found, and proposes two things: **skill candidates** (patterns in the prompts) a
 it would stop the finding next time. A human decides; this skill applies nothing.
 
 Derived from `commands/reflect-skills.md` of BayramAnnakov/claude-reflect (MIT), through
-`paia-reflect-skills` of personal_ai_agent, rewritten on the JSON corpus and the result file of
+a private downstream copy, rewritten on the JSON corpus and the result file of
 the job `reflect`.
 
 ## Arguments
