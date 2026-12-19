@@ -193,3 +193,24 @@ func TestRefusalClear(t *testing.T) {
 		t.Errorf("second ClearRefusal: %v", err)
 	}
 }
+
+func TestQuarantineCorruptFileIsKeptOnAdd(t *testing.T) {
+	s := State{Dir: t.TempDir()}
+	junk := []byte("[{broken")
+	if err := os.WriteFile(filepath.Join(s.Dir, "quarantine.json"), junk, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddQuarantine(quarantined(hubV1)); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(filepath.Join(s.Dir, "quarantine.json.corrupt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(kept) != string(junk) {
+		t.Errorf("corrupt copy = %q, want %q", kept, junk)
+	}
+	if list, _ := s.Quarantine(); len(list) != 1 {
+		t.Errorf("after add %d entries, want 1", len(list))
+	}
+}

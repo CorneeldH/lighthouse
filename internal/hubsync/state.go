@@ -26,7 +26,8 @@ const (
 type State struct {
 	Dir string
 	// DBKey keys the rows cursor to one database, so `hub send --db` never shares a cursor with
-	// another DB. Empty means the default database.
+	// another DB. Empty means the default database. Like every file key it is a hex string
+	// without path separators: it goes into a file name unchanged.
 	DBKey string
 }
 
@@ -58,7 +59,7 @@ func (s State) RowsCursor() (int64, error) { return s.readCursor(s.rowsCursorFil
 // SetRowsCursor stores the rows cursor atomically.
 func (s State) SetRowsCursor(seq int64) error { return s.writeJSON(s.rowsCursorFile(), seq) }
 
-// LogCursor is the offset up to which the log file with this key was sent; missing or corrupt is 0.
+// LogCursor is the offset (fileKey: hex, no path separators) up to which the log file with this key was sent; missing or corrupt is 0.
 func (s State) LogCursor(fileKey string) (int64, error) {
 	return s.readCursor("log-" + fileKey + ".cursor")
 }
@@ -83,9 +84,10 @@ func (s State) Quarantine() ([]Quarantined, error) {
 	return list, err
 }
 
-// AddQuarantine appends an item to the quarantine.
+// AddQuarantine appends an item to the quarantine. It reads, changes and writes the file, so the
+// caller holds the send lock (TryLock). A corrupt file is first moved to quarantine.json.corrupt.
 func (s State) AddQuarantine(q Quarantined) error {
-	list, err := s.Quarantine()
+	list, err := s.quarantineForUpdate()
 	if err != nil {
 		return err
 	}
@@ -108,9 +110,11 @@ func (s State) ReleaseOn(hubVersion string) ([]Quarantined, error) {
 	return released, nil
 }
 
-// Remove takes the given entries out of the quarantine.
+// Remove takes the given entries out of the quarantine. It matches entries by their JSON bytes, so
+// pass them as ReleaseOn or Quarantine returned them. Like AddQuarantine it needs the send lock
+// and sets a corrupt file aside first.
 func (s State) Remove(items []Quarantined) error {
-	list, err := s.Quarantine()
+	list, err := s.quarantineForUpdate()
 	if err != nil {
 		return err
 	}
@@ -125,6 +129,24 @@ func (s State) Remove(items []Quarantined) error {
 		}
 	}
 	return s.writeJSON(quarantineFile, kept)
+}
+
+// quarantineForUpdate reads the quarantine before a rewrite. A file that exists but does not
+// decode is renamed to quarantine.json.corrupt, so the rewrite does not drop its data silently.
+func (s State) quarantineForUpdate() ([]Quarantined, error) {
+	var list []Quarantined
+	found, err := s.readJSON(quarantineFile, &list)
+	if err != nil || found {
+		return list, err
+	}
+	path := filepath.Join(s.Dir, quarantineFile)
+	if _, statErr := os.Stat(path); statErr != nil {
+		return nil, nil
+	}
+	if err := os.Rename(path, path+".corrupt"); err != nil {
+		return nil, fmt.Errorf("set corrupt quarantine aside: %w", err)
+	}
+	return nil, nil
 }
 
 func mustMarshal(q Quarantined) []byte {
