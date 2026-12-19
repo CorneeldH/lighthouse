@@ -1,11 +1,11 @@
 // Package reflect is the scheduled job reflect: it has a skill read what people asked of Claude in
-// the sessions of a repository and write one document of candidate skills. A Go gate counts the
-// sessions since the last round and skips a round with too little new material; Go extracts the
-// user prompts into one corpus file, so the agent never reads a raw session. Interactive and
-// controller sessions are kept apart in the corpus, so the skill can weigh each kind by itself.
-// The agent may write reflect-result.md in the root, nothing else; Check holds its lessons to the
-// database and to the live reflect issues. Behaviour follows scripts/reflect_skills_run.py in
-// personal_ai_agent.
+// the sessions of a repository and which review findings keep coming back, and leaves one
+// decision issue of candidate skills and lessons. A Go gate counts the new sessions and the new
+// findings since the last round and skips a round with too little of both; Go extracts the user
+// prompts and the finding texts into one corpus file, so the agent never reads a raw session or
+// record. Interactive and controller sessions are kept apart in the corpus, so the skill can weigh
+// each kind by itself. The agent may write reflect-result.md in the root, nothing else; Check
+// holds its lessons to the database and to the live reflect issues, and Finish publishes it.
 package reflect
 
 import (
