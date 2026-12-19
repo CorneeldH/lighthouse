@@ -157,8 +157,8 @@ tick starts the next phase itself. Two entries:
 2. **Offer** (only interactive, and only if the Controller column in Workflow step 4
    does not say `no`). At `no` you do not read the board status; if the issue is on `Controller` anyway, it stays there until the user moves it. Read the board status
    with `lighthouse forge issue status <nr>` (`dangerouslyDisableSandbox: true`, Go TLS). Exit 2: stop. Exit 1 (forge error): report `board: unknown — forge error` and post without a status change.
-   `board: false` means no board: report `board: skipped — no [forge.board] configured` and post
-   without a status change. No item ID is needed.
+   `board: false` means no board and no label mode: report `board: skipped — no [forge.board] configured` and post
+   without a status change. In label mode (`[forge] status = "labels"`) the command reads and sets the status label and `board: true` holds. No item ID is needed.
 
    **`default`: a spec, just finished (posted as a work file, or committed when tracked).** At `default` you ask no question: read the
    board status (`lighthouse forge issue status <nr>`), post with
@@ -287,7 +287,7 @@ tick starts the next phase itself. Two entries:
    The field names are fixed tokens (`lighthouse protocol`); the prose of the block follows
    `[project] language`.
 6. **Status on `Controller`** (only interactive, also at `default`, after the comment; only with a
-   board, otherwise skipped). `lighthouse forge issue status <nr> Controller`, with
+   board or in label mode, otherwise skipped). `lighthouse forge issue status <nr> Controller`, with
    `dangerouslyDisableSandbox: true` (Go TLS); it puts the issue on the board first when needed.
    Then report in one line that the controller picks it up within ten minutes; the
    `/clear` suggestion lapses then.
