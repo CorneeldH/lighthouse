@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -51,8 +52,10 @@ func newArchitectureGenerateCommand() *cobra.Command {
 		Use:   "generate",
 		Short: "Write the generated blocks of the architecture docs",
 		Long: "Rewrites the block between the architecture markers of each doc under [paths] architecture\n" +
-			"and prints each changed path. Nothing outside the markers is touched.\n" +
-			"Exit: 0 done or off ([paths] architecture not set) | 2 COULD NOT CHECK (no repo root,\n" +
+			"and prints each changed path. Nothing outside the markers is touched. factory.md is written\n" +
+			"by hand: generate never creates it.\n" +
+			"Exit: 0 done or off ([paths] architecture not set) | 1 factory.md is missing (the other\n" +
+			"blocks are written) | 2 COULD NOT CHECK (no repo root,\n" +
 			"unparsable lighthouse.toml, go list or git ls-files failed, unparsable front matter).",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, cfg, done, err := architectureConfig(cmd, "generate")
@@ -60,16 +63,26 @@ func newArchitectureGenerateCommand() *cobra.Command {
 				return err
 			}
 			changed, gerr := architecture.Generate(root, cfg)
+			if errors.Is(gerr, architecture.ErrFactoryMissing) {
+				printLines(cmd.OutOrStdout(), changed)
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture generate: %s/factory.md is missing: write it by hand\n", cfg.Dir)
+				return &exitError{code: 1}
+			}
 			if gerr != nil {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture generate: COULD NOT CHECK — %v\n", gerr)
 				return &exitError{code: 2}
 			}
-			for _, p := range changed {
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), p)
-			}
+			printLines(cmd.OutOrStdout(), changed)
 			return nil
 		},
 	})
+}
+
+// printLines writes each line on its own line.
+func printLines(w io.Writer, lines []string) {
+	for _, l := range lines {
+		_, _ = fmt.Fprintln(w, l)
+	}
 }
 
 func newArchitectureCheckCommand() *cobra.Command {

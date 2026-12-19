@@ -216,12 +216,17 @@ func TestFactoryBlockRepoOnly(t *testing.T) {
 }
 
 func TestFactoryBlockLinks(t *testing.T) {
-	r, areas, f := factoryFixture(t, map[string]string{fxPackWork: "a: 1\n"}, "")
+	extra := map[string]string{
+		fxPackWork:                   "a: 1\n",
+		"docs/areas/packs.md":        "packs\n",
+		"docs/architecture/packs.md": "---\narea: packs\nsummary: P.\npaths:\n  - path: pack\n    summary: Packs.\n---\n# Packs\n",
+	}
+	r, areas, f := factoryFixture(t, extra, "")
 	got := mustBlock(t, r, areas, f)
 	if !strings.Contains(got, "[x](x.md) | 1 packages: a") || !strings.Contains(got, "| — | 1 packages: b") {
 		t.Errorf("area links wrong:\n%s", got)
 	}
-	if !strings.Contains(got, "[packs](") {
+	if !strings.Contains(got, "| [packs](packs.md) |") {
 		t.Errorf("pack line does not link packs:\n%s", got)
 	}
 }
@@ -229,6 +234,7 @@ func TestFactoryBlockLinks(t *testing.T) {
 func TestFactoryBlockNeedsRepoForIssues(t *testing.T) {
 	front := "on_the_way:\n  - path: b\n    issue: 7\n    summary: S.\n"
 	r, areas, f := factoryFixture(t, nil, front)
+	r.Config.Repo = ""
 	if _, err := FactoryBlock(r, areas, f); err == nil {
 		t.Fatal("want an error when [forge] repo is unset")
 	}

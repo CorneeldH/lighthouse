@@ -18,8 +18,10 @@ func architectureRepo(t *testing.T, toml, areaDoc string) {
 		"lighthouse.toml":             toml,
 		"go.mod":                      "module example.com/fx\n\ngo 1.21\n",
 		"a/a.go":                      "// Package a does A.\npackage a\n",
+		"cmd/lighthouse/main.go":      "// Command lighthouse is the binary.\npackage main\n\nimport _ \"example.com/fx/a\"\n\nfunc main() {}\n",
 		"docs/areas/x.md":             "x\n",
 		"docs/architecture/README.md": "# System\n",
+		architectureFactory:           "# Factory\n",
 		"docs/architecture/x.md":      areaDoc,
 	})
 	t.Setenv("GOWORK", "off")
@@ -31,7 +33,9 @@ func architectureRepo(t *testing.T, toml, areaDoc string) {
 	}
 }
 
-const architectureArea = "---\narea: x\nsummary: X does things.\npackages: [a]\n---\n# X\n" +
+const architectureFactory = "docs/architecture/factory.md"
+
+const architectureArea = "---\narea: x\nsummary: X does things.\npackages: [a, cmd/lighthouse]\n---\n# X\n" +
 	"\n## What it does\n\n## Main flows\n\n## Invariants\n\n## Where to start reading\n\n## Rejected approaches\n\n## Known pitfalls\n"
 
 func runArchitecture(t *testing.T, sub string) (code int, out, errOut string) {
@@ -81,6 +85,22 @@ func TestArchitectureCheckCouldNot(t *testing.T) {
 	code, out, errOut := runArchitecture(t, "check")
 	if code != 2 || out != "" || !strings.Contains(errOut, "architecture check: COULD NOT CHECK") {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when a missing factory.md stops giving exit 1 with a message that
+// names the doc, or when generate creates it.
+func TestArchitectureGenerateMissingFactoryExitsOne(t *testing.T) {
+	architectureRepo(t, architectureTOML, architectureArea)
+	if err := os.Remove(architectureFactory); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runArchitecture(t, "generate")
+	if code != 1 || !strings.Contains(errOut, "factory.md") {
+		t.Errorf("code %d err %q", code, errOut)
+	}
+	if _, err := os.Stat(architectureFactory); !os.IsNotExist(err) {
+		t.Errorf("generate created factory.md: %v", err)
 	}
 }
 
