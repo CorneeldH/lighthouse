@@ -137,6 +137,7 @@
               "readers": [
                 "internal/cli/lint.go",
                 "internal/evidence/run.go",
+                "internal/evidence/uirow.go",
                 "internal/initcmd/initcmd.go",
                 "internal/repoconfig/repoconfig.go",
                 "internal/workplace/kennforge/adapter.go",
@@ -165,6 +166,7 @@
                 "internal/cli/reviewindex.go",
                 "internal/cli/scheduled.go",
                 "internal/cli/worktreeaudit.go",
+                "internal/evidence/uirow.go",
                 "internal/initcmd/initcmd.go",
                 "internal/issuestate/cmd.go",
                 "internal/labels/labels.go",
@@ -198,6 +200,7 @@
               "example": "git.example.org",
               "readers": [
                 "internal/cli/serve.go",
+                "internal/evidence/uirow.go",
                 "internal/forge/gitlab.go",
                 "internal/initcmd/initcmd.go",
                 "internal/prbody/form.go",
@@ -499,7 +502,8 @@
               "about": "The command of a UI test row, such as `npx playwright test`; without it a UI row is not allowed.",
               "example": "npx playwright test",
               "readers": [
-                "internal/evidence/ui.go"
+                "internal/evidence/ui.go",
+                "internal/evidence/uirow.go"
               ]
             },
             {
@@ -512,7 +516,8 @@
                 "npx playwright install chromium"
               ],
               "readers": [
-                "internal/evidence/ui.go"
+                "internal/evidence/ui.go",
+                "internal/evidence/uirow.go"
               ]
             },
             {
