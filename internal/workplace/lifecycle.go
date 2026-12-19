@@ -385,10 +385,8 @@ func (k *cleaner) measureGit(force bool) (orphan bool, st cleanStep) {
 	if err != nil {
 		return orphan, k.keepStep("not measurable: " + err.Error())
 	}
-	if dirty {
-		if st := k.dirtyStep(); st.stop {
-			return orphan, st
-		}
+	if st := k.dirtyStep(dirty); st.stop {
+		return orphan, st
 	}
 	unpushed, err := git.Unpushed(k.ctx, c.Workspace.ID, c.MergedHead)
 	if err != nil {
@@ -400,40 +398,28 @@ func (k *cleaner) measureGit(force bool) (orphan bool, st cleanStep) {
 	return orphan, cleanStep{}
 }
 
-// dirtyStep decides on a dirty workspace. Dirt that only an unfinished merge of a commit on
-// origin brings in costs nothing once HEAD is in the merged PR: the merge is aborted, and a
-// worktree that is clean then goes on to the next step. Anything else keeps the workspace, with
-// a recovery; a git error keeps it as not measurable. On a node git runs elsewhere, so the merge
-// is not measured there.
-func (k *cleaner) dirtyStep() cleanStep {
-	c := k.c
-	path := c.Workspace.Path
-	dirty := func() cleanStep { return end(k.keepWith("uncommitted changes", recoverDirty(path))) }
-	if c.Node != "" {
-		return dirty()
+// dirtyStep decides on a workspace that may be dirty. Dirt that only an unfinished merge of a
+// commit on origin brings in costs nothing once HEAD is in the merged PR: the merge is aborted,
+// and a worktree that is clean then goes on to the next step. Anything else keeps the
+// workspace, with a recovery; a git error keeps it as not measurable. On a node git runs
+// elsewhere, so the merge is not measured there.
+func (k *cleaner) dirtyStep(dirty bool) cleanStep {
+	path := k.c.Workspace.Path
+	keepDirty := func() cleanStep { return end(k.keepWith("uncommitted changes", recoverDirty(path))) }
+	if !dirty {
+		return cleanStep{}
 	}
-	mergeHead, err := MergeHead(k.ctx, k.run, path)
+	if k.c.Node != "" {
+		return keepDirty()
+	}
+	verdict, err := k.judgeMerge(path)
 	if err != nil {
 		return k.keepStep("not measurable: " + err.Error())
 	}
-	if mergeHead == "" {
-		return dirty()
-	}
-	ok, st := k.mergeCostsNothing(path, mergeHead)
-	if st.stop {
-		return st
-	}
-	if !ok {
-		return dirty()
-	}
-	if c.MergedHead == "" {
-		return end(k.keepWith("unfinished merge", recoverMerge(path)))
-	}
-	merged, err := inMergedPR(k.ctx, k.run, path, c.MergedHead)
-	if err != nil {
-		return k.keepStep("not measurable: " + err.Error())
-	}
-	if !merged {
+	switch verdict {
+	case mergeKeepDirty:
+		return keepDirty()
+	case mergeKeepUnfinished:
 		return end(k.keepWith("unfinished merge", recoverMerge(path)))
 	}
 	if _, err := runGit(k.ctx, k.run, "-C", path, "merge", "--abort"); err != nil {
@@ -444,26 +430,52 @@ func (k *cleaner) dirtyStep() cleanStep {
 		return k.keepStep("not measurable: " + err.Error())
 	}
 	if still {
-		return dirty()
+		return keepDirty()
 	}
 	return cleanStep{}
 }
 
+// mergeVerdict is what judgeMerge decides about a dirty worktree.
+type mergeVerdict int
+
+const (
+	mergeKeepDirty      mergeVerdict = iota // dirt of its own, or no merge at all
+	mergeKeepUnfinished                     // only a merge, but HEAD is not in a merged PR
+	mergeAbort                              // only a merge, and aborting it loses nothing
+)
+
+// judgeMerge measures the unfinished merge of the dirty worktree at path. A git error is an
+// error, never a verdict.
+func (k *cleaner) judgeMerge(path string) (mergeVerdict, error) {
+	mergeHead, err := MergeHead(k.ctx, k.run, path)
+	if err != nil || mergeHead == "" {
+		return mergeKeepDirty, err
+	}
+	free, err := k.mergeCostsNothing(path, mergeHead)
+	if err != nil || !free {
+		return mergeKeepDirty, err
+	}
+	if k.c.MergedHead == "" {
+		return mergeKeepUnfinished, nil
+	}
+	merged, err := inMergedPR(k.ctx, k.run, path, k.c.MergedHead)
+	if err != nil {
+		return mergeKeepDirty, err
+	}
+	if !merged {
+		return mergeKeepUnfinished, nil
+	}
+	return mergeAbort, nil
+}
+
 // mergeCostsNothing reports whether everything dirty comes from the merge of mergeHead and
 // mergeHead is on origin, so aborting the merge loses nothing.
-func (k *cleaner) mergeCostsNothing(path, mergeHead string) (bool, cleanStep) {
+func (k *cleaner) mergeCostsNothing(path, mergeHead string) (bool, error) {
 	only, err := MergeOnlyDirt(k.ctx, k.run, path, mergeHead)
-	if err != nil {
-		return false, k.keepStep("not measurable: " + err.Error())
+	if err != nil || !only {
+		return false, err
 	}
-	if !only {
-		return false, cleanStep{}
-	}
-	onOrigin, err := OnOrigin(k.ctx, k.run, path, mergeHead)
-	if err != nil {
-		return false, k.keepStep("not measurable: " + err.Error())
-	}
-	return onOrigin, cleanStep{}
+	return OnOrigin(k.ctx, k.run, path, mergeHead)
 }
 
 // remove removes the workspace and clears its leftover.

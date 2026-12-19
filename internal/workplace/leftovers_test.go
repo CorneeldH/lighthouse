@@ -136,6 +136,13 @@ func TestLeftoverRecoveryRoundTrip(t *testing.T) {
 	if want := `{"repo":"o/a","issue":0,"workspace_id":"w1","path":"/p","reason":"dirty"}`; string(raw) != want {
 		t.Errorf("json = %s, want %s", raw, want)
 	}
+	stored, err := json.Marshal(leftoverValue{Issue: 3, Path: "/p", Reason: "dirty"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"issue":3,"path":"/p","reason":"dirty"}`; string(stored) != want {
+		t.Errorf("stored json = %s, want %s", stored, want)
+	}
 }
 
 func TestLeftoversEmptyNotNil(t *testing.T) {
