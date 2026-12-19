@@ -14,7 +14,7 @@ import (
 // only -X, -f and -F exist, with no long form, which cobra cannot express.
 func newForgeAPICommand(env *forgeEnv) *cobra.Command {
 	return &cobra.Command{
-		Example:            "  lighthouse forge api repos/{owner}/{repo}/issues/123\n  lighthouse forge api repos/{owner}/{repo}/issues/123/labels -X POST -f name=bug",
+		Example:            "  lighthouse forge api repos/{owner}/{repo}/issues/123\n  lighthouse forge api repos/{owner}/{repo}/issues/123/reactions -X POST -f content=+1",
 		Annotations:        agentNotes(annJSON, "it prints the response body of the forge API unchanged, which is JSON when the forge answers JSON", annExit, todoExit),
 		Use:                "api <path> [-X method] [-f name=text]... [-F name=value]...",
 		Short:              "Call the forge API; prints the response body as it came",
