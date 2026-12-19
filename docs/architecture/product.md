@@ -81,7 +81,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
   subcommand. To find where a command does its work, open its file in `internal/cli` (for
   example `internal/cli/tick.go` or `internal/cli/init.go`) and follow the call into its area.
-- **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link (`packs.md`).
+- **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
   (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
   posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`
@@ -295,7 +295,6 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   refuse. The chip marks rows that can cause the refusal, not rows that are protected.
 - A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly
   the tag, with the output outside the tree.
-- `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version
-  compare`.
+- `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version compare`.
 - Dogfood copies (`.claude/skills/…`) are not readers of a config key: readers on the config map
   live under `pack/`, `internal/` or `cmd/`.
