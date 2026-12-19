@@ -420,15 +420,66 @@ func TestHubLevelEndpointMatchesCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	hub := hostconfig.Hub{Machine: hubName, Machines: map[string]hostconfig.HubMachine{"laptop": {TokenFile: "x"}}}
-	rep, err := hubLevelFunc(st.DB, hub)(context.Background(), "o/r")
+	hub := hostconfig.Hub{Machine: defaultHubName, Machines: map[string]hostconfig.HubMachine{"laptop": {TokenFile: "x"}}}
+	rep, err := hubLevelFunc(st.DB, hub, map[string]string{"o/r": root})(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("%s  would have reported %d× since", logComponent, rep.Counts[logComponent][hubName])
-	if rep.Counts[logComponent][hubName] != 2 || !strings.Contains(out, want) {
+	want := fmt.Sprintf("%s  would have reported %d× since", logComponent, rep.Counts[logComponent][defaultHubName])
+	if rep.Counts[logComponent][defaultHubName] != 2 || !strings.Contains(out, want) {
 		t.Errorf("endpoint counts %v, CLI output %q: want both 2", rep.Counts, out)
 	}
 }
 
-const hubName = "hub"
+func hubWithMachines() hostconfig.Hub {
+	return hostconfig.Hub{Machine: defaultHubName, Machines: map[string]hostconfig.HubMachine{"laptop": {TokenFile: "x"}}}
+}
+
+func openHubDB(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.OpenShared(context.Background(), filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+// Classification: a data-selection change; the surface is the hub level reader per slug. It fails
+// when the reader takes the own log or since of another repo than the one asked for, or when an
+// unknown slug is given the since or the log of the working directory.
+func TestHubLevelPerRepoRoot(t *testing.T) {
+	const component = "md-link-check"
+	rootA := levelRepo(t, lightInstalled(), "")
+	later := lightInstalled()
+	later.Since = "2026-03-05T10:00:00Z"
+	rootB := levelRepo(t, later, "") // the state directory of this call serves both roots
+	at := func(day int) time.Time { return time.Date(2026, 3, day, 12, 0, 0, 0, time.UTC) }
+	for _, e := range []struct {
+		root string
+		day  int
+	}{{rootA, 2}, {rootA, 3}, {rootA, 6}, {rootB, 2}, {rootB, 6}} {
+		if err := levellog.Append(e.root, component, "x", at(e.day)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := openHubDB(t)
+	if _, err := st.DB.Exec(`INSERT INTO hub_levellog (machine, repo, file_key, byte_offset, component, at, line)
+		VALUES ('laptop', 'o/unknown', 'k', 1, ?, ?, 'x')`, component, at(1).Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	read := hubLevelFunc(st.DB, hubWithMachines(), map[string]string{"o/a": rootA, "o/b": rootB})
+	for slug, want := range map[string]int{"o/a": 3, "O/B": 1, "o/unknown": 0} {
+		rep, err := read(context.Background(), slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rep.Counts[component][defaultHubName]; got != want {
+			t.Errorf("%s: own count = %d, want %d", slug, got, want)
+		}
+	}
+	rep, _ := read(context.Background(), "o/unknown")
+	if got := rep.Counts[component]["laptop"]; got != 1 {
+		t.Errorf("unknown slug: forwarded count = %d, want 1 (since is the zero time)", got)
+	}
+}

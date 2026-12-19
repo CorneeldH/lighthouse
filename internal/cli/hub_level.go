@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -13,6 +14,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/version"
 )
 
@@ -45,25 +47,42 @@ func ownLevelCounts(root string) (since time.Time, counts map[string]int, err er
 	return since, counts, err
 }
 
-// serverLevelCounts is ownLevelCounts of the repo root serve runs in; without a repo root there
-// is no own log, so no counts and no since.
-func serverLevelCounts() (time.Time, map[string]int, error) {
-	root, err := config.RepoRoot()
-	if err != nil {
+// repoRoots maps the lowercased slug of every served repo to its root: the repos of [dispatch]
+// that load, or, without them, repo as the repo root of the current directory.
+func repoRoots(dirs []string, repo string) map[string]string {
+	roots := map[string]string{}
+	for _, l := range repoconfig.LoadAll(dirs) {
+		if l.Err == nil {
+			roots[strings.ToLower(l.Repo.Slug)] = l.Path
+		}
+	}
+	if len(dirs) == 0 && repo != "" {
+		if root, err := config.RepoRoot(); err == nil {
+			roots[strings.ToLower(repo)] = root
+		}
+	}
+	return roots
+}
+
+// slugLevelCounts is ownLevelCounts of the root of slug. A slug without a known root has no own
+// log: no counts, and since is the zero time, so every forwarded line of that repo counts.
+func slugLevelCounts(roots map[string]string, slug string) (time.Time, map[string]int, error) {
+	root, ok := roots[strings.ToLower(slug)]
+	if !ok {
 		return time.Time{}, nil, nil
 	}
 	return ownLevelCounts(root)
 }
 
 // hubLevelFunc returns the level reader of the hub endpoint, nil without [hub.machines]: the
-// counts of repo per machine, with the hub's own log under the hub's machine name.
-func hubLevelFunc(db *sql.DB, hub hostconfig.Hub) func(context.Context, string) (hubsync.LevelReport, error) {
+// counts of repo per machine, with the hub's own log of that repo's root under the hub's machine name.
+func hubLevelFunc(db *sql.DB, hub hostconfig.Hub, roots map[string]string) func(context.Context, string) (hubsync.LevelReport, error) {
 	if len(hub.Machines) == 0 {
 		return nil
 	}
 	name := cmp.Or(hub.Machine, defaultHubName)
 	return func(ctx context.Context, repo string) (hubsync.LevelReport, error) {
-		since, own, err := serverLevelCounts()
+		since, own, err := slugLevelCounts(roots, repo)
 		if err != nil {
 			return hubsync.LevelReport{}, err
 		}

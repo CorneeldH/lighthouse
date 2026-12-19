@@ -54,7 +54,7 @@ func registerHubLevel(api huma.API, level func(context.Context, string) (hubsync
 	huma.Get(api, "/api/hub/level", func(ctx context.Context, in *hubLevelInput) (*hubLevelOutput, error) {
 		rep, err := level(ctx, in.Repo)
 		if err != nil {
-			return nil, huma.Error500InternalServerError(err.Error())
+			return nil, huma.Error500InternalServerError("cannot read the level log")
 		}
 		return &hubLevelOutput{Body: rep}, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-hub-level" })

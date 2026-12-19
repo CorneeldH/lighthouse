@@ -67,7 +67,8 @@ func newServeCommand() *cobra.Command {
 				return err
 			}
 			hub := loadHub(cmd.ErrOrStderr())
-			return serve(ctx, addr, dbPath, repos, slugs, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, hub, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
+			roots := repoRoots(cfg.Repos, repo)
+			return serve(ctx, addr, dbPath, repos, slugs, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, hub, roots, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
@@ -218,7 +219,7 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 // within shutdownTimeout. An empty dbPath means the default path. repos feed the forge endpoints,
 // and slugs pick the rows of the tick state that /api/runs shows. node, when not nil, is the
 // node-API under /api/node/. brake is read at startup: a changed fault_alert_after needs a restart.
-func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, brake brakeSettings, node http.Handler, hub hostconfig.Hub,
+func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, brake brakeSettings, node http.Handler, hub hostconfig.Hub, roots map[string]string,
 	interval, prioInterval time.Duration, errOut io.Writer) error {
 	if dbPath == "" {
 		p, err := store.DefaultPath()
@@ -278,7 +279,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		Node:      node,
 		Telemetry: telemetryReader,
 		HubIngest: hubIngestHandler(st.DB, hub),
-		HubLevel:  hubLevelFunc(st.DB, hub),
+		HubLevel:  hubLevelFunc(st.DB, hub, roots),
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return dispatch.LoadView(ctx, st.DB, slugs)
 		},
