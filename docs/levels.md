@@ -8,7 +8,10 @@ for the commands. `lighthouse level` reads the level and the stand per component
 
 - `off`: the component is not installed.
 - `log`: the hook runs, never blocks, says nothing in the chat and counts what it would have
-  reported; `lighthouse level` shows the count.
+  reported; `lighthouse level` shows the count (`--json` for a machine, `--since <moment>` for a
+  period) and `lighthouse level log` lists the entries (`--component`, `--since`, `--until`,
+  `--limit`, `--json`). The logbook is per machine: `lighthouse serve` (tab *Levels*) sees only
+  what hooks on that machine wrote.
 - `on`: the full behaviour. A gate blocks. `worktree-check` blocks on `standard` and `strict` and warns on `light`: its stand stays `on`, its behaviour follows the level.
 
 A skill is only `off` or `on`.

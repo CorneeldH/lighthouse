@@ -8,8 +8,8 @@ er een als `uitgangspunt C`; de strategie staat in [strategie.md](strategie.md).
 een conflict tussen uitgangspunten wint de hogere: de volgorde in dit bestand is de voorrang. De
 letters liggen vast; een vervallen uitgangspunt houdt zijn letter, met `(vervallen)` in de kop.
 
-A en B zeggen wat lighthouse is, C tot en met H hoe de keten dat waarmaakt. C staat niet in conflict
-met A: zonder bewijs geldt A niet. H staat na E en boven F en G: een CLI-commando mag erbij, ook als
+A en B zeggen wat lighthouse is, C tot en met I hoe de keten dat waarmaakt. I staat direct na E, als runtime-tegenhanger van één bron. C staat niet in conflict
+met A: zonder bewijs geldt A niet. H staat na I en boven F en G: een CLI-commando mag erbij, ook als
 dat een onderdeel meer is. F staat boven G: een overzichtslaag mag erbij, ook als dat een onderdeel
 meer is.
 
@@ -22,6 +22,8 @@ Vertrouwen geldt per soort wijziging en is intrekbaar.
 *Bewijs*: [#294](https://github.com/CorneeldH/lighthouse/issues/294), [#121](https://github.com/CorneeldH/lighthouse/issues/121), [pins](https://github.com/CorneeldH/lighthouse/issues/325)
 
 ## B. Het doel van een praktijk boven zijn menselijke vorm
+
+Een praktijk blijft alleen als hij zijn waarde aantoont; G is daarvan de meetregel.
 
 *Waarom*: lighthouse is AI-native: een praktijk blijft om wat hij bereikt, niet omdat mensen hem zo
 deden.
@@ -50,6 +52,14 @@ Wat te controleren is, wordt een check, en een fout wordt er een.
 
 *Bewijs*: [forge via REST](https://github.com/CorneeldH/lighthouse/pull/421), [werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/pull/291), [milestoneprioriteit](https://github.com/CorneeldH/lighthouse/pull/468)
 
+## I. Eén eigenaar per veranderlijke resource boven gedeelde toegang met afspraken
+
+Wat een run of stap schrijft (een bare clone, een worktree, de database), heeft één eigenaar of een afdwingende grens (slot, transactie); de rest vraagt het hem of werkt binnen die grens.
+
+*Waarom*: een afspraak werkt alleen als iedereen hem volgt; een eigenaar of een afdwingende grens hoeft niemand te vertrouwen.
+
+*Bewijs*: [workflow-pusher](https://github.com/CorneeldH/lighthouse/pull/410), [één database](https://github.com/CorneeldH/lighthouse/pull/76)
+
 ## H. Elke handeling als CLI-commando boven een handeling die alleen de UI kent
 
 De UI van `lighthouse serve` draait op de API; API en CLI delen één Go-functie per handeling.
@@ -60,13 +70,15 @@ De UI van `lighthouse serve` draait op de API; API en CLI delen één Go-functie
 
 ## F. Overzicht eerst, inzoomen waar nodig, boven alles tegelijk
 
+Stil bij succes; wat twijfel meldt, valt onder C.
+
 *Waarom*: aandacht is schaars.
 
 *Bewijs*: [systeemkaart](https://github.com/CorneeldH/lighthouse/pull/157), [plattegrond na init](https://github.com/CorneeldH/lighthouse/pull/188), [prioritering](https://github.com/CorneeldH/lighthouse/pull/405)
 
 ## G. Weinig onderdelen die bewezen iets toevoegen boven meer machinerie
 
-Dit geldt voor *wat* we bouwen, niet voor hoe grondig een gate controleert.
+Dit geldt voor *wat* we bouwen, niet voor hoe grondig een gate controleert. Dit geldt ook voor configuratiesleutels. Wat blijft, houdt zijn vervanging goedkoop: bij twijfel kies wat later makkelijker te veranderen is (*Easier to Change*).
 
 *Waarom*: elk onderdeel kost context, tokens en uitleg.
 
