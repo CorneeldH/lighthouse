@@ -42,6 +42,7 @@ type writeForge struct {
 	reopened   map[int]string
 	issue      forge.Issue      // answer of CreateIssue and EditIssue when its Number is set
 	posted     protocol.Comment // answer of the comment calls when its URL is set
+	change     forge.Change     // answer of CreateChange when its Number is set
 }
 
 type msEdit struct {
@@ -103,10 +104,17 @@ func (w *writeForge) SetStatus(_ context.Context, it forge.BoardItem, status str
 }
 func (w *writeForge) CreateChange(_ context.Context, in forge.NewPR) (forge.Change, error) {
 	w.changes = append(w.changes, in)
-	if w.changeErr != nil {
-		return forge.Change{Number: 12, URL: "https://x/pull/12"}, w.changeErr
+	c := forge.Change{Number: 12, URL: "https://x/pull/12"}
+	if w.change.Number != 0 {
+		c = w.change
 	}
-	return forge.Change{Number: 12, URL: "https://x/pull/12"}, w.err
+	if w.changeErr != nil {
+		return c, w.changeErr
+	}
+	if w.err != nil {
+		return forge.Change{}, w.err // a plain write error created nothing
+	}
+	return c, nil
 }
 func (w *writeForge) Milestones(context.Context, string) ([]forge.Milestone, error) {
 	return w.milestones, w.err

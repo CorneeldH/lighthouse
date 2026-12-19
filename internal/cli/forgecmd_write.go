@@ -420,8 +420,9 @@ func newForgePRWriteCommands(env *forgeEnv) []*cobra.Command {
 
 func newForgePRCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewPR
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create --title T --body-file F [--head BRANCH] [--base BRANCH] [--milestone TITLE]", Short: "Create a pull request (merge request); prints its number and URL",
 		Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -452,7 +453,10 @@ func newForgePRCreateCommand(env *forgeEnv) *cobra.Command {
 				}
 				// A change that exists is reported even when a later step failed.
 				_, _ = fmt.Fprintf(env.stderr(cmd), "created %s #%d: %s -> %s\n", changeWord(f), c.Number, in.Head, in.Base)
-				if _, err := fmt.Fprintf(env.stdout(cmd), "%d\n%s\n", c.Number, c.URL); err != nil {
+				if err := env.emit(cmd, *asJSON, func(w io.Writer) error {
+					_, err := fmt.Fprintf(w, "%d\n%s\n", c.Number, c.URL)
+					return err
+				}, func() any { return renderChange(c) }); err != nil {
 					return err
 				}
 				return createErr
@@ -464,6 +468,7 @@ func newForgePRCreateCommand(env *forgeEnv) *cobra.Command {
 	cmd.Flags().StringVar(&in.Head, "head", "", "the source branch (default: the current branch)")
 	cmd.Flags().StringVar(&in.Base, "base", "", "the target branch (default: the forge's default branch)")
 	cmd.Flags().StringVar(&in.Milestone, "milestone", "", "the title of the milestone")
+	asJSON = addJSONFlag(cmd)
 	return cmd
 }
 

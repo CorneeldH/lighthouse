@@ -88,7 +88,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge pr` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `forge pr checks` | no | default | → #991 | → #992 | none |
 | `forge pr comment` | no | flag | → #991 | → #992 | none |
-| `forge pr create` | no | → #987 | → #991 | → #992 | none |
+| `forge pr create` | no | flag | → #991 | → #992 | none |
 | `forge pr list` | no | default | → #991 | → #992 | none |
 | `forge pr view` | no | default | → #991 | → #992 | none |
 | `forge visibility` | no | → #987 | → #991 | → #992 | none |

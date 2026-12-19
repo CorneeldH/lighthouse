@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 const (
 	flagBodyF   = "--body-file"
 	verbIssue   = "issue"
+	verbPR      = "pr"
 	goldenDir   = "testdata/golden"
 	goldenIssue = 7
 )
@@ -99,7 +101,7 @@ func postedComment() protocol.Comment {
 }
 
 func TestCommentJSONGolden(t *testing.T) {
-	for _, verb := range []string{verbIssue, "pr"} {
+	for _, verb := range []string{verbIssue, verbPR} {
 		t.Run(verb, func(t *testing.T) {
 			args := []string{verb, "comment", "7", flagBodyF, bodyFile(t, "the body\n"), flagJSON}
 			code, out, errOut := runForgeEnv(writeEnv(&writeForge{posted: postedComment()}), args...)
@@ -112,7 +114,7 @@ func TestCommentJSONGolden(t *testing.T) {
 }
 
 func TestCommentTextUnchanged(t *testing.T) {
-	for _, verb := range []string{verbIssue, "pr"} {
+	for _, verb := range []string{verbIssue, verbPR} {
 		code, out, errOut := runForgeEnv(writeEnv(&writeForge{posted: postedComment()}), verb, "comment", "7", flagBodyF, bodyFile(t, "x\n"))
 		if code != 0 || errOut != "" || out != "https://x/c/55\n" {
 			t.Errorf("%s: code %d out %q err %q", verb, code, out, errOut)
@@ -128,5 +130,50 @@ func TestIssueCommentJSONPostFailed(t *testing.T) {
 	codeJSON, outJSON, errJSON := runForgeEnv(commentEnv(&writeForge{err: errors.New("rate limit")}, t.TempDir()), append(args, flagJSON)...)
 	if codeJSON != 1 || codeJSON != codeText || outJSON != "" || outText != "" || errJSON != errText || errJSON == "" {
 		t.Errorf("json: code %d out %q err %q; text: code %d out %q err %q", codeJSON, outJSON, errJSON, codeText, outText, errText)
+	}
+}
+
+// fullChange is a change with every field set to a distinguishable value.
+func fullChange() forge.Change {
+	at := time.Date(2026, 5, 4, 3, 2, 1, 0, time.UTC)
+	return forge.Change{
+		Number: 12, Title: "the title", Body: "the body", State: "open", Labels: []string{"bug"},
+		Milestone: &forge.Milestone{Number: 3, Title: "M3"}, URL: "https://x/pull/12", CreatedAt: at,
+		Author: "someone", Draft: true, Mergeable: "mergeable", HeadRef: "issue-9-x", BaseRef: "main",
+	}
+}
+
+func prCreateArgs(t *testing.T, extra ...string) []string {
+	return append([]string{verbPR, "create", "--title", "T", flagBodyF, bodyFile(t, "pb")}, extra...)
+}
+
+func TestPRCreateJSONGolden(t *testing.T) {
+	code, out, errOut := runForgeEnv(writeEnv(&writeForge{change: fullChange()}), prCreateArgs(t, flagJSON)...)
+	if code != 0 || !strings.Contains(errOut, "created PR #12") {
+		t.Fatalf("code %d err %q", code, errOut)
+	}
+	checkGolden(t, "forge_pr_create", out)
+}
+
+// After a partial failure the created change is still the object on stdout, and the exit stays 1.
+func TestPRCreateJSONPartialFailure(t *testing.T) {
+	failure := errors.New("PR #12 created, but setting the milestone failed: boom")
+	newForge := func() *writeForge { return &writeForge{change: fullChange(), changeErr: failure} }
+	codeText, _, errText := runForgeEnv(writeEnv(newForge()), prCreateArgs(t)...)
+	code, out, errOut := runForgeEnv(writeEnv(newForge()), prCreateArgs(t, flagJSON)...)
+	_, want, _ := runForgeEnv(writeEnv(&writeForge{change: fullChange()}), prCreateArgs(t, flagJSON)...)
+	if code != 1 || code != codeText || out != want {
+		t.Errorf("code %d (text %d), out %q, want %q", code, codeText, out, want)
+	}
+	if errOut != errText || !strings.Contains(errOut, "created PR #12") || !strings.Contains(errOut, "boom") {
+		t.Errorf("stderr %q, text mode %q", errOut, errText)
+	}
+}
+
+// With --json a forge error before anything exists keeps stdout empty.
+func TestPRCreateJSONNothingCreated(t *testing.T) {
+	code, out, errOut := runForgeEnv(writeEnv(&writeForge{err: errors.New("down"), change: forge.Change{}}), prCreateArgs(t, flagJSON)...)
+	if code != 1 || out != "" || errOut == "" {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
 	}
 }
