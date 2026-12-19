@@ -107,8 +107,8 @@ func labelStatusOf(names *repoconfig.Labels, state string, labels []string) (sta
 	}
 	var found, have []string
 	for i, l := range names.Status() {
-		if l != "" && slices.Contains(labels, l) {
-			found, have = append(found, labelStatusNames[i]), append(have, l)
+		if spelled, ok := repoconfig.FoldIndex(labels, l); ok {
+			found, have = append(found, labelStatusNames[i]), append(have, spelled)
 		}
 	}
 	switch len(found) {

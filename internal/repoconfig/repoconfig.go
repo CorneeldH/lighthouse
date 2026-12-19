@@ -90,7 +90,8 @@ func (l Labels) Status() []string {
 // StatusEdit is the one rule for a status change in label mode. current are the labels the issue
 // has, status is "To do", "In progress", "Controller" or "Done". It returns the labels to add (the
 // status label when it is missing) and to remove (every other status label that is present); Done
-// removes them all and is never a label. Any other status is an error.
+// removes them all and is never a label. Names compare case-insensitively; remove holds the
+// spelling of current. Any other status is an error.
 func (l Labels) StatusEdit(current []string, status string) (add, remove []string, err error) {
 	var want string
 	switch status {
@@ -104,15 +105,30 @@ func (l Labels) StatusEdit(current []string, status string) (add, remove []strin
 	default:
 		return nil, nil, fmt.Errorf("status %q has no label: want To do, In progress, Controller or Done", status)
 	}
-	if want != "" && !slices.Contains(current, want) {
+	if _, have := FoldIndex(current, want); want != "" && !have {
 		add = append(add, want)
 	}
 	for _, name := range l.Status() {
-		if name != want && slices.Contains(current, name) {
-			remove = append(remove, name)
+		if have, ok := FoldIndex(current, name); ok && !strings.EqualFold(name, want) {
+			remove = append(remove, have)
 		}
 	}
 	return add, remove, nil
+}
+
+// FoldIndex returns the spelling in names of the first one that equals name case-insensitively
+// (GitHub and GitLab resolve a label name that way), and whether there is one. An empty name
+// never matches.
+func FoldIndex(names []string, name string) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+	for _, n := range names {
+		if strings.EqualFold(n, name) {
+			return n, true
+		}
+	}
+	return "", false
 }
 
 // Blocking returns the four blocked_* and needs_* label names, in that order.

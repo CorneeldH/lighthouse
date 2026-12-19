@@ -96,3 +96,18 @@ func TestStatusNameAndBoardStatus(t *testing.T) {
 		t.Error("unknown key must give empty")
 	}
 }
+
+// Classification: pure. Fails when the match is case-sensitive: the existing spelling would be
+// removed and re-added.
+func TestSetStatusEditIsCaseInsensitive(t *testing.T) {
+	e, err := SetStatusEdit([]string{"3-Controller", "3-TO-DO"}, "Controller", statusLabels())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Add) != 0 || !slices.Equal(e.Remove, []string{"3-TO-DO"}) {
+		t.Errorf("edit = %+v, want only 3-TO-DO removed", e)
+	}
+	if got := StatusLabels([]string{"3-CONTROLLER"}, statusLabels()); !slices.Equal(got, []string{"3-CONTROLLER"}) {
+		t.Errorf("StatusLabels = %v", got)
+	}
+}

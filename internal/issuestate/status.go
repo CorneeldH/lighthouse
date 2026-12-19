@@ -1,8 +1,6 @@
 package issuestate
 
 import (
-	"slices"
-
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -37,12 +35,15 @@ func BoardStatus(key string) string {
 	return ""
 }
 
-// StatusLabels is the status label names that are in names, in StatusKeys order.
+// StatusLabels is the status label names that are in names (case-insensitively, in the spelling
+// of names), in StatusKeys order.
 func StatusLabels(names []string, l repoconfig.Labels) []string {
 	var out []string
 	for _, k := range StatusKeys {
-		if n, ok := StatusName(k, l); ok && slices.Contains(names, n) {
-			out = append(out, n)
+		if n, ok := StatusName(k, l); ok {
+			if have, found := repoconfig.FoldIndex(names, n); found {
+				out = append(out, have)
+			}
 		}
 	}
 	return out

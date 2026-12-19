@@ -392,3 +392,28 @@ func TestLabelSetStatusNothingToChangeWritesNothing(t *testing.T) {
 		t.Errorf("writes = %v, want none", w)
 	}
 }
+
+// Classification: io. Fails when a label that differs only in case is not the status label, or is
+// added again.
+func TestLabelStatusMatchesCaseInsensitively(t *testing.T) {
+	f, c := newLabelFake(t)
+	c.LabelStatus = &repoconfig.Labels{StatusToDo: "to-do", StatusInProgress: "in-progress", StatusController: "controller"}
+	if s, n := c.labelStatus("open", []string{"Controller"}); s != "Controller" || n != "Controller" {
+		t.Errorf("labelStatus = %q, %q, want Controller", s, n)
+	}
+	f.issues[7] = restLabelIssue(7, "open", "Controller", "To-Do")
+	if err := c.SetStatus(context.Background(), labelItem(7), "Controller"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.puts) != 1 || !slices.Equal(f.puts[0].Labels, []string{"Controller"}) {
+		t.Errorf("puts = %v, want one PUT with Controller only", f.puts)
+	}
+	f.issues[8] = restLabelIssue(8, "open", "Controller")
+	before := len(f.writes())
+	if err := c.SetStatus(context.Background(), labelItem(8), "Controller"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.writes()) != before {
+		t.Errorf("SetStatus to the present status wrote %v", f.writes())
+	}
+}
