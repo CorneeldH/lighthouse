@@ -25,15 +25,12 @@ controller.
   [UI in go install](https://github.com/CorneeldH/lighthouse/issues/349)).
 - De milestone-titel linkt naar de URL die de forge-lezer levert (`forge.Milestone.URL`), nooit naar een
   in de SPA gebouwde URL; bij een lege URL blijft de titel platte tekst.
-
-## Machine-sync
-
-Een werkmachine stuurt logboek en telemetrie naar de hub met `POST /api/hub/ingest`
-(`internal/server/hub.go`, handler in `internal/hubsync`). De route staat op de uitzonderingenlijst
-van `TestAPIParity` met reden *machine-tot-machine*: de CLI-tegenhanger is de zendkant
-`lighthouse hub send`. Alleen een hub met `[hub.machines]` serveert hem. De telling per machine van
-`lighthouse level` heeft wel een eigen leesroute, `GET /api/hub/level`, die dezelfde Go-functie
-gebruikt. Ontwerp en protocol: [architectuur van server](../../architecture/server.md).
+- Machine-sync: een werkmachine stuurt logboek en telemetrie naar de hub met `POST /api/hub/ingest`
+  (`internal/server/hub.go`, handler in `internal/hubsync`). De route staat op de uitzonderingenlijst
+  van `TestAPIParity` met reden *machine-tot-machine*: de CLI-tegenhanger is de zendkant
+  `lighthouse hub send`. Alleen een hub met `[hub.machines]` serveert hem. De telling per machine van
+  `lighthouse level` heeft wel een eigen leesroute, `GET /api/hub/level`, die dezelfde Go-functie
+  gebruikt. Ontwerp en protocol: [architectuur van server](../../architecture/server.md).
 
 ## Bewust niet
 
