@@ -52,6 +52,10 @@ slots = 3
 slot_wait_seconds = 12
 unchecked_exit_codes = [3, 4]
 evidence_test_dir = "t/"
+[evidence]
+ui_command = "npx playwright test"
+ui_test_dir = "e2e/"
+ui_setup = ["npm ci", "npx playwright install chromium"]
 [ci]
 runs_on = "macos-latest"
 bot_client_id_var = "ID"

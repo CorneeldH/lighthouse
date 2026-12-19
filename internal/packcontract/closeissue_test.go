@@ -697,3 +697,18 @@ func TestAreaNearGoalHeading(t *testing.T) {
 		}
 	}
 }
+
+// Classification: fails when B3 stops asking a UI criterion for a UI row (with `evidence.ui_command`
+// set), when B4 accepts a picture without provenance, or when C2 stops running `evidence.ui_setup`
+// and measuring again without a new screenshot.
+func TestCloseIssueB3NamesUIEvidence(t *testing.T) {
+	for variant, body := range variants(t, closeIssue) {
+		t.Run(variant, func(t *testing.T) {
+			b3 := section(t, body, "### B3.", "\n### ")
+			wantAll(t, flat(b3), "evidence.ui_command", "lighthouse config evidence.ui_command", "nothing changes")
+			wantAll(t, flat(section(t, body, "### B4.", "\n### ")), "without provenance")
+			c2 := section(t, body, "### C2.", "\n### ")
+			wantAll(t, flat(c2), "evidence.ui_setup", "no new screenshot")
+		})
+	}
+}

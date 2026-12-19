@@ -18,8 +18,15 @@ type Policy struct {
 	ProtectedPaths []string
 }
 
-// refs is PROTECTED_REFS of the Python: the default branch first.
-func (p Policy) refs() []string { return append([]string{p.DefaultBranch}, p.ProtectedRefs...) }
+// evidenceBranch holds the screenshots of `lighthouse evidence`; it is always protected, also
+// without `[worktree_audit]` configuration.
+const evidenceBranch = "lighthouse-evidence"
+
+// refs is PROTECTED_REFS of the Python: the default branch first, then the evidence branch (a
+// Go addition, the Python has none), then the configured ProtectedRefs.
+func (p Policy) refs() []string {
+	return append([]string{p.DefaultBranch, evidenceBranch}, p.ProtectedRefs...)
+}
 
 // protectsRef reports whether name matches a protected ref pattern, without stripping anything.
 func (p Policy) protectsRef(name string) bool {

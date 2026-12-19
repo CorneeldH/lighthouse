@@ -193,6 +193,30 @@
  },
  {
   "args": [
+   "evidence.ui_command"
+  ],
+  "rc": 0,
+  "stdout": "npx playwright test\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "evidence.ui_test_dir"
+  ],
+  "rc": 0,
+  "stdout": "e2e/\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "evidence.ui_setup"
+  ],
+  "rc": 0,
+  "stdout": "npm ci\nnpx playwright install chromium\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "ci.runs_on"
   ],
   "rc": 0,

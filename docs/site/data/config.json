@@ -137,7 +137,9 @@
               "example": "github",
               "readers": [
                 "internal/cli/lint.go",
+                "internal/evidence/publish.go",
                 "internal/evidence/run.go",
+                "internal/evidence/uirow.go",
                 "internal/initcmd/initcmd.go",
                 "internal/repoconfig/repoconfig.go",
                 "internal/workplace/kennforge/adapter.go",
@@ -168,6 +170,8 @@
                 "internal/cli/roborev.go",
                 "internal/cli/scheduled.go",
                 "internal/cli/worktreeaudit.go",
+                "internal/evidence/publish.go",
+                "internal/evidence/uirow.go",
                 "internal/initcmd/initcmd.go",
                 "internal/issuestate/cmd.go",
                 "internal/labels/labels.go",
@@ -175,6 +179,7 @@
                 "internal/prbody/find.go",
                 "internal/prbody/form.go",
                 "internal/prbody/gate.go",
+                "internal/prbody/image.go",
                 "internal/prbody/scope.go",
                 "internal/protocol/artefact.go",
                 "internal/pusher/git.go",
@@ -200,6 +205,8 @@
               "example": "git.example.org",
               "readers": [
                 "internal/cli/serve.go",
+                "internal/evidence/publish.go",
+                "internal/evidence/uirow.go",
                 "internal/forge/gitlab.go",
                 "internal/initcmd/initcmd.go",
                 "internal/prbody/form.go",
@@ -485,6 +492,53 @@
                 "pack/go/skills/go-standard",
                 "pack/python/scripts/gate_python.py",
                 "pack/python/skills/python-standard"
+              ]
+            }
+          ]
+        },
+        {
+          "table": "evidence",
+          "title": "Evidence",
+          "about": "How a UI Command cell in a PR body evidence table is allowed: the test command, the directory its test files live in, and the setup it needs.",
+          "keys": [
+            {
+              "key": "evidence.ui_command",
+              "level": "advanced",
+              "required": "no",
+              "about": "The command of a UI test row, such as `npx playwright test`; without it a UI row is not allowed.",
+              "example": "npx playwright test",
+              "readers": [
+                "internal/evidence/publish.go",
+                "internal/evidence/ui.go",
+                "internal/evidence/uirow.go",
+                "pack/core/skills/close-issue",
+                "pack/core/skills/write-pr"
+              ]
+            },
+            {
+              "key": "evidence.ui_setup",
+              "level": "advanced",
+              "required": "no",
+              "about": "Commands that prepare the UI test run, such as installing dependencies and a browser.",
+              "example": [
+                "npm ci",
+                "npx playwright install chromium"
+              ],
+              "readers": [
+                "internal/evidence/ui.go",
+                "internal/evidence/uirow.go",
+                "pack/core/skills/close-issue"
+              ]
+            },
+            {
+              "key": "evidence.ui_test_dir",
+              "level": "advanced",
+              "required": "no",
+              "about": "The directory the paths of a UI test row must lie under; required when ui_command is set.",
+              "example": "e2e/",
+              "readers": [
+                "internal/evidence/ui.go",
+                "pack/core/skills/write-pr"
               ]
             }
           ]
