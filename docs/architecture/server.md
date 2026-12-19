@@ -124,13 +124,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 
 ## Invariants
 
-- A failed build wins over an older overview: the API answers with the error, not stale data,
-  `internal/server/refresher_test.go:TestRefresherFailureWinsOverOlderOverview`.
-- An empty list is an array, never null,
-  `internal/server/forge_test.go:TestEmptyListIsArray` and
-  `internal/server/priorities_test.go:TestPrioritiesEmptyListsAreArrays`.
-- One failing build does not take the other endpoints down,
-  `internal/server/priorities_test.go:TestPrioritiesBuildFailureIs502AndOthersStillServe`.
+- A failed build wins over an older overview: the API answers with the error, not stale data, `internal/server/refresher_test.go:TestRefresherFailureWinsOverOlderOverview`.
+- An empty list is an array, never null, `internal/server/forge_test.go:TestEmptyListIsArray` and `internal/server/priorities_test.go:TestPrioritiesEmptyListsAreArrays`.
+- One failing build does not take the other endpoints down, `internal/server/priorities_test.go:TestPrioritiesBuildFailureIs502AndOthersStillServe`.
 - Only allowed hosts reach the API,
   `internal/server/host_test.go:TestHostRefused`.
 - The seen-write refuses a body that is not `application/json` (415), an `Origin` that differs from

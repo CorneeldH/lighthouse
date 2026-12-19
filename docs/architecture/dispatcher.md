@@ -117,8 +117,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - Two processes never take the same claim, `internal/runs/process_test.go:TestClaimTwoProcesses`.
 - A failed start gets one more attempt, after which the trigger is spent, `internal/runs/runs_test.go:TestSecondStartFailedSpendsTrigger`.
 - A scheduled start passes the same brake as an issue run, `internal/dispatch/decide_scheduled_test.go:TestDecideScheduledStartUnderClosedBrake`.
-- A slot freed by a closing run is free in the same tick, and the brake never counts below zero,
-  `internal/dispatch/decide_freed_test.go:TestClosingRunFreesSlotSameTick` and
+- A slot freed by a closing run is free in the same tick, and the brake never counts below zero, `internal/dispatch/decide_freed_test.go:TestClosingRunFreesSlotSameTick` and
   `internal/dispatch/brake_test.go:TestBrakeFreedNeverBelowZero`.
 - The tick merges only the commit it measured, and refuses a moved or foreign head,
   `internal/dispatch/apply_scheduled_finish_test.go:TestApplyScheduledMergeOnlyThePushedCommit`

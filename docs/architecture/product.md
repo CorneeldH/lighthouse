@@ -141,9 +141,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Invariants
 
-- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the
-  body line shows it only after a `done` review,
-  `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
+- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the body line shows it only after a `done` review, `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
 - A `done` `lighthouse roborev-gate record` also writes a review record under the data directory and
   indexes it, keyed to the trajectory of `forge.repo`; without `forge.repo` it writes none,
   `internal/roborev/reviewrecord_test.go`.
