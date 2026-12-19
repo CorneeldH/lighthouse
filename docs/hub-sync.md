@@ -27,6 +27,10 @@ tegelijk (`hub/send.lock` in de state-map); een tweede slaat over.
   `source_id` van een werkmachine op als `<machine>:<source_id>`, zodat machines elkaar niet botsen.
   Een absoluut planpad in de `source_id` van een ledger-finding gaat mee als de eerste 12
   hex-tekens van zijn sha256: hetzelfde vanuit elke map waarin `collect` of `hub send` draait.
+- Een sessie of review-run waar een record naar wijst, gaat als ouder mee vóór dat record, in zijn
+  huidige staat met zijn eigen volgnummer. Op de hub overschrijft een rij, ook als ouder, alleen een
+  rij van dezelfde machine met een lager volgnummer; een oude ouder uit de quarantaine verdringt dus
+  geen nieuwere staat.
 - Een logregel heet `(bestandssleutel, byte-offset)`. De bestandssleutel noemt één generatie van het
   logboek: de sleutel van het bestand plus de hash van zijn eerste volledige regel
   (`levellog.Head`). Een logboek dat verwijderd of geleegd wordt en opnieuw groeit, begint met een

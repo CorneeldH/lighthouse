@@ -311,17 +311,30 @@ func TestIngestParentBeforeChild(t *testing.T) {
 	}
 }
 
-func TestIngestParentAlwaysUpserted(t *testing.T) {
+// TestIngestParentFollowsSeqRule: a parent carries its state at its Seq. A stale parent (one
+// released from the quarantine later) never overwrites a newer row; a newer one updates it and
+// records its origin, so a later item with a Seq in between does not win.
+func TestIngestParentFollowsSeqRule(t *testing.T) {
 	hub := openDB(t)
 	ingest(t, hub, machineLaptop, findingItem(9, findingF1, severityLow))
-	parent := findingItem(3, findingF1, severityHigh)
-	parent.Parent = true
-	ingest(t, hub, machineLaptop, parent)
-	if got := severityOf(t, hub, laptopF1); got != severityHigh {
-		t.Errorf("severity = %q, want high: a parent is upserted without a seq comparison", got)
+	stale := findingItem(3, findingF1, severityHigh)
+	stale.Parent = true
+	ingest(t, hub, machineLaptop, stale)
+	if got := severityOf(t, hub, laptopF1); got != severityLow {
+		t.Errorf("severity = %q, want low: a stale parent must not overwrite", got)
 	}
-	if n := countOf(t, hub, `SELECT seq FROM hub_origin WHERE tbl = 'findings'`); n != 9 {
-		t.Errorf("origin seq = %d, want 9: a parent advances nothing", n)
+	newer := findingItem(12, findingF1, severityHigh)
+	newer.Parent = true
+	ingest(t, hub, machineLaptop, newer)
+	if got := severityOf(t, hub, laptopF1); got != severityHigh {
+		t.Errorf("severity = %q, want high from the newer parent", got)
+	}
+	if n := countOf(t, hub, `SELECT seq FROM hub_origin WHERE tbl = 'findings'`); n != 12 {
+		t.Errorf("origin seq = %d, want 12 from the newer parent", n)
+	}
+	ingest(t, hub, machineLaptop, findingItem(10, findingF1, severityLow))
+	if got := severityOf(t, hub, laptopF1); got != severityHigh {
+		t.Errorf("severity = %q, want high: seq 10 is older than the parent's 12", got)
 	}
 }
 

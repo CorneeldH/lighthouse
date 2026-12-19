@@ -39,8 +39,8 @@ func rejectf(format string, args ...any) error { return recordError{fmt.Sprintf(
 
 // Ingest stores one request of machine in one transaction (BEGIN IMMEDIATE). Each item's source
 // id, and every reference to a session or review run, gets the prefix "<machine>:", so two
-// machines never collide. A row is only overwritten by an item of the same machine with a higher
-// Seq than the one it came with; a Parent item is always upserted and changes no origin.
+// machines never collide. A row, also as a Parent, is only overwritten by an item of the same
+// machine with a higher Seq than the one it came with, and keeps that machine and Seq as its origin.
 // Trajectories are found or created by (repo, issue) and their attributes follow the rule of
 // takesAttr. Log lines are kept once per (machine, file key, offset), and the machine's last_sent
 // becomes now. The first item the hub cannot store is named in Response.Rejected, the whole
@@ -176,13 +176,13 @@ func (in ingestRun) tombstone(spec TableSpec, key sourceKey, seq int64) error {
 	return err
 }
 
-// upsert writes the item's row; a non-parent item that is not newer than the row is ignored.
+// upsert writes the item's row and its origin; an item that is not newer than the row is ignored.
+// A parent follows the same rule: it carries its state at its Seq, and one released from the
+// quarantine later may be older than what the hub holds.
 func (in ingestRun) upsert(spec TableSpec, key sourceKey, it Item) error {
-	if !it.Parent {
-		row, err := in.existing(spec.Name, key)
-		if err != nil || row.holds(in.machine, it.Seq) {
-			return err
-		}
+	row, err := in.existing(spec.Name, key)
+	if err != nil || row.holds(in.machine, it.Seq) {
+		return err
 	}
 	args, err := in.values(spec, it)
 	if err != nil {
@@ -192,9 +192,6 @@ func (in ingestRun) upsert(spec TableSpec, key sourceKey, it Item) error {
 	args = append([]any{key.source, key.id}, args...)
 	if err := in.tx.QueryRowContext(in.ctx, upsertSQL(spec), args...).Scan(&id); err != nil {
 		return fmt.Errorf("hubsync: upsert %s: %w", spec.Name, err)
-	}
-	if it.Parent {
-		return nil
 	}
 	_, err = in.tx.ExecContext(in.ctx, `INSERT INTO hub_origin (tbl, row_id, machine, seq) VALUES (?, ?, ?, ?)
 		ON CONFLICT (tbl, row_id) DO UPDATE SET machine = excluded.machine, seq = excluded.seq`,
