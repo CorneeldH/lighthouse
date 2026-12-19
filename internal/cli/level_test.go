@@ -14,6 +14,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/hubsync"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
@@ -30,6 +31,7 @@ func levelRepo(t *testing.T, installed *levels.Installed, lighthouseTOML string)
 	}
 	t.Setenv("LIGHTHOUSE_REPO_ROOT", root)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(t.TempDir(), "absent.toml")) // never the host's own
 	if installed != nil {
 		p := filepath.Join(root, levels.InstalledPath)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -400,34 +402,37 @@ func TestLevelBrokenHostTomlIsOneNote(t *testing.T) {
 }
 
 // Classification: a parity change; the surface is the hub level endpoint against `lighthouse
-// level`. It fails when the endpoint counts the own log differently from the command (another
-// since, another repo root, or no own count at all).
+// level`, with lines forwarded by another machine. It fails when the endpoint counts the own log
+// differently from the command (another since, another repo root, or no own count at all), or
+// when the command does not merge the forwarded lines the endpoint reports.
 func TestHubLevelEndpointMatchesCLI(t *testing.T) {
-	const logComponent = "md-link-check"
-	root := levelRepo(t, lightInstalled(), "")
-	since := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
-	for _, at := range []time.Time{since.Add(-time.Hour), since.Add(time.Hour), since.Add(2 * time.Hour)} {
-		if err := levellog.Append(root, logComponent, "broken link", at); err != nil {
-			t.Fatal(err)
-		}
+	root := hubLevelRepo(t, 2)
+	if err := levellog.Append(root, logComponent, "before since", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
 	}
+	forwardLevel(t, hubRepoSlug, logComponent, 5)
 	out, _, code := runLevel(t)
 	if code != 0 {
 		t.Fatalf("level exit %d", code)
 	}
-	st, err := store.OpenShared(context.Background(), filepath.Join(t.TempDir(), "l.db"))
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.OpenReadOnly(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	hub := hostconfig.Hub{Machine: defaultHubName, Machines: map[string]hostconfig.HubMachine{"laptop": {TokenFile: "x"}}}
-	rep, err := hubLevelFunc(st.DB, hub, map[string]string{"o/r": root})(context.Background(), "o/r")
+	rep, err := hubLevelFunc(st.DB, hubWithMachines(), map[string]string{hubRepoSlug: root})(context.Background(), hubRepoSlug)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("%s  would have reported %d× since", logComponent, rep.Counts[logComponent][defaultHubName])
-	if rep.Counts[logComponent][defaultHubName] != 2 || !strings.Contains(out, want) {
-		t.Errorf("endpoint counts %v, CLI output %q: want both 2", rep.Counts, out)
+	got := rep.Counts[logComponent]
+	want := fmt.Sprintf("%s  would have reported %d× since 2026-03-01\n  hub %d · laptop %d (last sent",
+		logComponent, got[defaultHubName]+got[laptopName], got[defaultHubName], got[laptopName])
+	if got[defaultHubName] != 2 || got[laptopName] != 5 || !strings.Contains(out, want) {
+		t.Errorf("endpoint counts %v, CLI output %q: want hub 2 and laptop 5 in both", rep.Counts, out)
 	}
 }
 
@@ -488,3 +493,110 @@ const (
 	laptopName  = "laptop"
 	unknownSlug = "o/unknown"
 )
+
+const (
+	logComponent = "md-link-check"
+	hubRepoTOML  = "[forge]\nrepo = \"" + hubRepoSlug + "\"\n"
+)
+
+// lastSent is the moment the laptop of the level tests last sent to the hub.
+var lastSent = time.Date(2026, 12, 18, 9, 12, 0, 0, time.UTC)
+
+// hubLevelRepo is a level repo on the hub: logged own lines of logComponent after since, and a
+// host.toml whose [hub] has no url but lists the laptop.
+func hubLevelRepo(t *testing.T, own int) string {
+	t.Helper()
+	root := levelRepo(t, lightInstalled(), hubRepoTOML)
+	since := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	for i := range own {
+		if err := levellog.Append(root, logComponent, "broken link", since.Add(time.Duration(i+1)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := filepath.Join(t.TempDir(), "host.toml")
+	body := "[hub]\nmachine = \"" + defaultHubName + "\"\n[hub.machines." + laptopName + "]\ntoken_file = \"/run/t\"\n"
+	if err := os.WriteFile(host, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", host)
+	return root
+}
+
+// forwardLevel stores n log lines of component in repo as the laptop sent them, in the hub database
+// of the state directory, at lastSent.
+func forwardLevel(t *testing.T, repo, component string, n int) {
+	t.Helper()
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.OpenShared(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	req := hubsync.Request{Protocol: hubsync.ProtocolVersion, Machine: laptopName}
+	for i := range n {
+		req.Log = append(req.Log, hubsync.LogLine{FileKey: "k", Offset: int64(i), Repo: repo, Component: component,
+			At: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), Line: "x"})
+	}
+	if _, err := hubsync.Ingest(context.Background(), st.DB, laptopName, req, lastSent); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Classification: cli-output; the surface is the count of a log component in `lighthouse level`
+// on the hub. It fails when the forwarded lines are not added, the breakdown per machine is
+// missing or wrong, or last sent is not the laptop's.
+func TestLevelShowsPerMachine(t *testing.T) {
+	hubLevelRepo(t, 2)
+	forwardLevel(t, hubRepoSlug, logComponent, 5)
+	out, _, code := runLevel(t)
+	want := logComponent + "  would have reported 7× since 2026-03-01\n  hub 2 · laptop 5 (last sent 2026-12-18 09:12)\n"
+	if code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d, want %q in:\n%s", code, want, out)
+	}
+}
+
+// Classification: cli-output; the surface is the whole output of `lighthouse level` on the hub.
+// It fails when a hub without forwarded lines of this repo prints anything else than a host
+// without [hub].
+func TestLevelUnchangedWithoutOtherMachines(t *testing.T) {
+	root := hubLevelRepo(t, 2)
+	forwardLevel(t, unknownSlug, logComponent, 3) // another repo's lines do not count here
+	with, _, code := runLevel(t)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(root, "absent.toml"))
+	without, _, _ := runLevel(t)
+	if with != without {
+		t.Errorf("with the hub:\n%s\nwant as without:\n%s", with, without)
+	}
+}
+
+// Classification: cli-output; the surface is the line after the count on a work machine. It
+// fails when a recorded refusal is not shown, or shown without status, detail or the pointer.
+func TestLevelReportsRefusal(t *testing.T) {
+	levelRepo(t, lightInstalled(), hubRepoTOML)
+	state := t.TempDir()
+	t.Setenv("LIGHTHOUSE_STATE_DIR", state)
+	host := filepath.Join(t.TempDir(), "host.toml")
+	body := "[hub]\nurl = \"https://hub.test\"\nmachine = \"" + laptopName + "\"\ntoken_file = \"/run/t\"\n"
+	if err := os.WriteFile(host, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", host)
+	out, _, _ := runLevel(t)
+	if strings.Contains(out, "hub weigert") {
+		t.Fatalf("a refusal without refused.json:\n%s", out)
+	}
+	if err := (hubsync.State{Dir: filepath.Join(state, "hub")}).SetRefusal(hubsync.Refusal{Status: 403, Detail: hubRefusal, At: lastSent}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code := runLevel(t)
+	want := logComponent + "  would have reported 0× since 2026-03-01\nhub weigert: 403 " + hubRefusal + " (zie lighthouse hub send)\n"
+	if code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d, want %q in:\n%s", code, want, out)
+	}
+}

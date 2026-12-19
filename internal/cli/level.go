@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -187,14 +188,21 @@ func writeLevel(out io.Writer, root string, in levels.Installed, files []levels.
 	}
 	_, _ = fmt.Fprintf(out, "%d components on\n", countOn(in, files))
 
+	hub, hubErr := hostconfig.LoadHub(hostconfig.Path())
 	if len(logged) > 0 {
-		_, counts, err := ownLevelCounts(root)
+		counts, err := readLevelCounts(context.Background(), root, hub)
 		if err != nil {
 			return err
 		}
 		for _, name := range logged {
-			_, _ = fmt.Fprintf(out, "%s  would have reported %d× since %s\n", name, counts[name], day)
+			_, _ = fmt.Fprintf(out, "%s  would have reported %d× since %s\n", name, counts.total(name), day)
+			if line := counts.machines(name); line != "" {
+				_, _ = fmt.Fprintln(out, line)
+			}
 		}
+	}
+	if note := refusalNote(hub, hubErr); note != "" {
+		_, _ = fmt.Fprintln(out, note)
 	}
 
 	if next := unmeasured(in, files); len(next) > 0 {

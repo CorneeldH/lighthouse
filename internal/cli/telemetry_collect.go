@@ -83,6 +83,8 @@ func newTelemetryCollectCommand(env collectEnv) *cobra.Command {
 			"--since-last leaves a transcript that did not change since the last pass. --dry-run opens\n" +
 			"the database read-only without migrating it, writes nothing (no sidecar either) and\n" +
 			"prints what it would do; a database that does not exist is reported.\n\n" +
+			"With [hub] url in host.toml the pass ends with lighthouse hub send, except with --dry-run;\n" +
+			"a failed send is one line and never changes the exit code.\n\n" +
 			"Exit: 0 collected, also when transcripts were skipped | 1 a processing, config, git or\n" +
 			"database error, also a pass that failed in part | 2 wrong usage.",
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -163,6 +165,9 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 		if err := repriceUsage(ctx, st, &sum); err != nil {
 			return sum, err
 		}
+	}
+	if line := sendToHub(ctx, env, st, opts, repoDir); line != "" {
+		sum.Lines = append(sum.Lines, line)
 	}
 	if sum.Failed > 0 {
 		return sum, fmt.Errorf("%d of %d transcripts failed", sum.Failed, sum.Found)
