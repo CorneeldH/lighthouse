@@ -56,8 +56,12 @@ func TestLine(t *testing.T) {
 	if out.String() != "url? \n" {
 		t.Errorf("out = %q, want question and newline", out.String())
 	}
-	if got := NewReader(strings.NewReader("")).Line(&out, "url? "); got != "" {
+	var eofOut bytes.Buffer
+	if got := NewReader(strings.NewReader("")).Line(&eofOut, "url? "); got != "" {
 		t.Errorf("Line at EOF = %q, want empty", got)
+	}
+	if eofOut.String() != "url? \n" {
+		t.Errorf("out at EOF = %q, want question and newline", eofOut.String())
 	}
 }
 
@@ -69,7 +73,7 @@ func TestPayloadNonTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer null.Close()
+	defer func() { _ = null.Close() }()
 	if err := Payload(null); err != nil {
 		t.Errorf("devnull: %v", err)
 	}
@@ -77,8 +81,8 @@ func TestPayloadNonTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pr.Close()
-	defer pw.Close()
+	defer func() { _ = pr.Close() }()
+	defer func() { _ = pw.Close() }()
 	if err := Payload(pr); err != nil {
 		t.Errorf("pipe: %v", err)
 	}
@@ -91,7 +95,7 @@ func TestPayloadTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	err = Payload(f)
 	if err == nil || !strings.Contains(err.Error(), "expects a payload on stdin, not a terminal") {
 		t.Errorf("err = %v", err)

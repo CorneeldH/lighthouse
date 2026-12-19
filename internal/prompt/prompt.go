@@ -16,6 +16,7 @@ import (
 var isTerminal = term.IsTerminal
 
 // SetTerminalCheck replaces the terminal check and returns a function that restores it.
+// Test only; not for parallel tests.
 func SetTerminalCheck(f func(fd int) bool) (restore func()) {
 	old := isTerminal
 	isTerminal = f
@@ -34,6 +35,7 @@ func NewReader(in io.Reader) *Reader {
 }
 
 func (r *Reader) readLine() string {
+	// A read error other than EOF is treated like EOF: the answer is what was read so far.
 	line, _ := r.br.ReadString('\n')
 	return strings.TrimSpace(line)
 }
@@ -42,21 +44,22 @@ func (r *Reader) readLine() string {
 // (case-insensitive) is true; anything else, EOF included, is false and is
 // followed by a newline on out.
 func (r *Reader) Confirm(out io.Writer, question string) bool {
-	fmt.Fprint(out, question)
+	// A failed prompt write is not actionable, so write errors are ignored here.
+	_, _ = fmt.Fprint(out, question)
 	switch strings.ToLower(r.readLine()) {
 	case "y", "yes":
 		return true
 	}
-	fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out)
 	return false
 }
 
 // Line writes question to out, reads one line, writes a newline and returns the
 // trimmed line with its case intact. EOF gives "".
 func (r *Reader) Line(out io.Writer, question string) string {
-	fmt.Fprint(out, question)
+	_, _ = fmt.Fprint(out, question)
 	answer := r.readLine()
-	fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out)
 	return answer
 }
 
