@@ -1,5 +1,5 @@
 {
-  "description": "start twice: two distinct attempt dirs under TMPDIR, attempt.json content, and a reservation in the data directory at once.",
+  "description": "start twice: two distinct attempt dirs under the repo's .lighthouse/work/, also with TMPDIR set, attempt.json content, and a reservation in the data directory at once.",
   "steps": [
     {
       "op": "run",
@@ -10,7 +10,7 @@
       "bind": "a",
       "save_stdout": "first",
       "expect": {
-        "stdout_matches": "^${tmpdir}/plan-review/2026-09-25-voorbeeld/\\d{8}T\\d{6}Z-[0-9a-f]{6}\\n$"
+        "stdout_matches": "^${repo}/\\.lighthouse/work/plan-review/2026-09-25-voorbeeld/\\d{8}T\\d{6}Z-[0-9a-f]{6}\\n$"
       }
     },
     {
@@ -21,7 +21,7 @@
       ],
       "bind": "b",
       "expect": {
-        "stdout_matches": "^${tmpdir}/plan-review/2026-09-25-voorbeeld/\\d{8}T\\d{6}Z-[0-9a-f]{6}\\n$",
+        "stdout_matches": "^${repo}/\\.lighthouse/work/plan-review/2026-09-25-voorbeeld/\\d{8}T\\d{6}Z-[0-9a-f]{6}\\n$",
         "stdout_differs_from_saved": "first"
       }
     },

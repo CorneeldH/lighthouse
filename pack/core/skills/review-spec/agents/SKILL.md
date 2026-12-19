@@ -146,13 +146,14 @@ Argument given → that path. No argument → the newest file in the spec direct
 take.
 
 Then start an attempt, outside the sandbox of your harness (or ask for escalation): the script
-writes outside the working directory.
+also writes in the data directory, outside the working directory.
 
 ```bash
 lighthouse plan-review-record start --kind spec <spec>
 ```
 
-It prints the attempt directory (below `<ATTEMPT>`) and records the commit that round 1 reads.
+It prints the attempt directory `<repo root>/.lighthouse/work/spec-review/<chain-key>/<attempt>/`
+(below `<ATTEMPT>`; git ignores it, and reading a round file needs no permission rule) and records the commit that round 1 reads.
 
 **Work file or tracked spec.** `git check-ignore -q <spec>` decides, not the directory: exit 0
 means git ignores the spec, so it is a work file; any other exit means it is tracked. A work file
