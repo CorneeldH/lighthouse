@@ -3,10 +3,17 @@ package issuestate
 import (
 	"bytes"
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
+)
+
+const (
+	showNr    = "7"
+	showReady = "ready"
 )
 
 // blockedForge is an inputForge whose issue has the given blockers.
@@ -24,7 +31,7 @@ func (blockedForge) Comments(context.Context, int) ([]protocol.Comment, error) {
 func showEnv(t *testing.T, blockers []forge.Blocker) Env {
 	t.Helper()
 	f := blockedForge{inputForge{&fakeForge{}}, blockers}
-	env := closedEnv(t, f.inputForge.fakeForge)
+	env := closedEnv(t, f.fakeForge)
 	env.Forge = func(context.Context) (forge.Forge, error) { return f, nil }
 	env.Run = func(context.Context, string, int) (string, error) { return "", nil }
 	return env
@@ -38,13 +45,13 @@ func TestShowJSON(t *testing.T) {
 		blockers []forge.Blocker
 		want     ShowDoc
 	}{
-		{"not blocked", nil, ShowDoc{Issue: 7, State: "ready", Blocked: false}},
-		{"blocked", []forge.Blocker{{Issue: 5, State: "OPEN"}}, ShowDoc{Issue: 7, State: "ready", Blocked: true}},
+		{"not blocked", nil, ShowDoc{Issue: 7, State: showReady, Blocked: false}},
+		{"blocked", []forge.Blocker{{Issue: 5, State: "OPEN"}}, ShowDoc{Issue: 7, State: showReady, Blocked: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
 			var got []ShowDoc
-			code := Show(context.Background(), showEnv(t, tc.blockers), "7", &out, func(d ShowDoc) error {
+			code := Show(context.Background(), showEnv(t, tc.blockers), showNr, &out, func(d ShowDoc) error {
 				got = append(got, d)
 				return nil
 			})
@@ -71,8 +78,17 @@ func TestShowJSONKeepsUsageText(t *testing.T) {
 // Classification: logic. Red when the text line changes without emit.
 func TestShowTextUnchanged(t *testing.T) {
 	var out bytes.Buffer
-	code := Show(context.Background(), showEnv(t, []forge.Blocker{{Issue: 5, State: "OPEN"}}), "7", &out, nil)
-	if code != 0 || out.String() != "state: #7 ready, blocked\n" {
+	code := Show(context.Background(), showEnv(t, []forge.Blocker{{Issue: 5, State: "OPEN"}}), showNr, &out, nil)
+	if code != 0 || out.String() != "state: #7 "+showReady+", blocked\n" {
 		t.Errorf("Show = %d, %q", code, out.String())
+	}
+}
+
+// Classification: logic. Red when an error of emit stops being an error line with exit 1.
+func TestShowEmitErrorFails(t *testing.T) {
+	var out bytes.Buffer
+	code := Show(context.Background(), showEnv(t, nil), showNr, &out, func(ShowDoc) error { return errors.New("pipe closed") })
+	if code != 1 || !strings.Contains(out.String(), "pipe closed") {
+		t.Errorf("Show = %d, %q; want 1 and an error line with pipe closed", code, out.String())
 	}
 }

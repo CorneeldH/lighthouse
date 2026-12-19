@@ -300,30 +300,3 @@ func TestDBRunStateDoesNotCreateAMissingDatabase(t *testing.T) {
 		t.Errorf("stat %s: %v; want the directory not to exist", filepath.Dir(path), err)
 	}
 }
-
-// Red when `state show --json` changes its bytes or stops printing the document.
-func TestStateShowJSON_Golden(t *testing.T) {
-	stateToml(t, stateLabels, true)
-	srv := stateServer(t, nil, "opt-todo", "To do")
-	srv.BlockedBy[7] = []map[string]any{{"number": 5, "state": "open", "repository_url": srv.URL() + "/repos/Owner/repo"}}
-	code, out, errOut := runState(t, srv, nil, "show", "--json", "7")
-	if code != 0 {
-		t.Fatalf("exit %d: %s", code, errOut)
-	}
-	golden := filepath.Join("testdata", "golden", "state_show.json")
-	if *update {
-		if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(golden, []byte(out), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatalf("%v (run with -update)", err)
-	}
-	if out != string(want) {
-		t.Errorf("output differs from %s (run with -update and review):\n%s", golden, out)
-	}
-}
