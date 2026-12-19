@@ -17,6 +17,10 @@ import (
 // reviewRecordSchema is the schema_version of record.json.
 const reviewRecordSchema = 1
 
+// reviewedSHARe is a commit sha as git prints it, abbreviated or full (SHA-1 or SHA-256): it is
+// one path segment of the chain, so nothing else may pass.
+var reviewedSHARe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
 // issueBranchRe is the branch name of an issue: issue-<nr> or issue-<nr>-<slug>. It mirrors
 // telemetry.IssueFromBranch, which this package cannot import (telemetry imports roborev).
 var issueBranchRe = regexp.MustCompile(`^issue-(\d+)(-|$)`)
@@ -76,7 +80,8 @@ type reviewRecordJSON struct {
 // WriteReviewRecord writes the review record of a done roborev review to
 // `<dataRoot>/roborev-review/<chain>/<attempt>/record.json` and returns that path. A branch
 // without an issue number or an empty Repo has no trajectory: then it writes nothing and returns
-// an empty path and no error. The attempt starts with a UTC timestamp, so the newest sorts last;
+// an empty path and no error. A ReviewedSHA that is not 7 to 64 lowercase hex digits is an error,
+// and nothing is written. The attempt starts with a UTC timestamp, so the newest sorts last;
 // the file is staged in `.<attempt>.tmp` and renamed, as plan and spec records are.
 //
 // Route in a controller run (task 4 of #723): plan-review-record and spec-review-record write to
@@ -87,6 +92,9 @@ func WriteReviewRecord(dataRoot string, in ReviewRecordInput) (string, error) {
 	issue, ok := reviewIssue(in)
 	if !ok {
 		return "", nil
+	}
+	if !reviewedSHARe.MatchString(in.ReviewedSHA) {
+		return "", fmt.Errorf("reviewed sha %q is not a lowercase hex commit sha", in.ReviewedSHA)
 	}
 	rec := buildReviewRecord(in, issue)
 	data, err := json.MarshalIndent(rec, "", "  ")
@@ -146,15 +154,19 @@ func pairFindings(findings []Finding, decisions []Decision) []reviewFindingJSON 
 	return out
 }
 
+// sameTriple compares the triple as matchFindings does: a nil path is "" and a nil line 0, so a
+// decision that validation paired with a finding without a location is paired here too.
 func sameTriple(f Finding, d Decision) bool {
-	return f.Severity == d.Severity && equalPtr(f.Path, d.Path) && equalPtr(f.Line, d.Line)
+	return f.Severity == d.Severity && valueOf(f.Path) == valueOf(d.Path) && valueOf(f.Line) == valueOf(d.Line)
 }
 
-func equalPtr[T comparable](a, b *T) bool {
-	if a == nil || b == nil {
-		return a == b
+// valueOf is *p, or the zero value for nil.
+func valueOf[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	return *a == *b
+	return *p
 }
 
 // commitReviewRecord writes data to `<chainDir>/.<attempt>.tmp/record.json` and renames the

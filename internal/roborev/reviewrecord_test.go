@@ -157,3 +157,36 @@ func idAndDecision(f any) (id, decision any) {
 	m := f.(map[string]any)
 	return m["finding_id"], m["decision"]
 }
+
+// Fails if a decision with path "" and line 0, which validation pairs with a finding that has no
+// location, is left unpaired here: the finding would have no decision and review-index would skip
+// the whole record.
+func TestWriteReviewRecordEmptyLocationPairs(t *testing.T) {
+	path, err := WriteReviewRecord(t.TempDir(), ReviewRecordInput{
+		Repo: "a/b", Branch: "issue-1-x", ReviewedSHA: "abc1234", Now: testNow,
+		Findings:  []Finding{{Severity: "low", Text: "general"}},
+		Decisions: []Decision{{Path: strp(""), Line: intp(0), Severity: "low", Decision: "fixed"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := findingsOf(readReviewRecord(t, path)).([]any)
+	if _, decision := idAndDecision(got[0]); decision != "adopted" {
+		t.Errorf("finding = %v, want decision adopted", got[0])
+	}
+}
+
+// Fails if a reviewed sha that is no lowercase hex commit sha reaches the chain path: `../x` or a
+// slash would leave the chain directory.
+func TestWriteReviewRecordRejectsBadSHA(t *testing.T) {
+	for _, sha := range []string{"../x", "abc1234/x", "ABC1234", "abc12", ""} {
+		root := t.TempDir()
+		path, err := WriteReviewRecord(root, ReviewRecordInput{Repo: "a/b", Branch: "issue-1-x", ReviewedSHA: sha, Now: testNow})
+		if err == nil || path != "" {
+			t.Errorf("sha %q: path %q, err %v; want an error", sha, path, err)
+		}
+		if entries, _ := os.ReadDir(root); len(entries) != 0 {
+			t.Errorf("sha %q: data root not empty: %v", sha, entries)
+		}
+	}
+}
