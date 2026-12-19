@@ -97,15 +97,21 @@ var exitPins = map[string]exitPin{
 	// dispatch and sessions. Every pin fails before a side effect: serve on a non-positive
 	// overview interval, push-workflows on its missing flags, board-start and route-mark (raw
 	// arguments) on a wrong argument list, tick and the rest on cobra or argument validation.
-	"ask":            {[]string{"ask", "--no-such-flag"}, 1, "wrong usage"},
-	"board-start":    {[]string{"board-start", "--reopen"}, 1, "--reopen failed"},
-	"channel":        {[]string{"channel", "--no-such-flag"}, 1, "wrong usage"},
-	"gather":         {[]string{"gather", "--no-such-flag"}, 1, "wrong usage"},
-	"handle-return":  {[]string{"handle-return", "abc"}, 1, "wrong usage"},
-	"pause":          {[]string{"pause", "bogus"}, 1, "wrong usage"},
-	"push-workflows": {[]string{"push-workflows"}, 1, "wrong usage"},
-	"red-cause":      {[]string{"red-cause", "abc"}, 2, "wrong usage"},
-	"route-mark":     {[]string{"route-mark"}, 1, "wrong usage"},
+	"ask":                {[]string{"ask", "--no-such-flag"}, 1, "wrong usage"},
+	"board-start":        {[]string{"board-start", "--reopen"}, 1, "--reopen failed"},
+	"channel":            {[]string{"channel", "--no-such-flag"}, 1, "wrong usage"},
+	"gather":             {[]string{"gather", "--no-such-flag"}, 1, "wrong usage"},
+	"handle-return":      {[]string{"handle-return", "abc"}, 1, "wrong usage"},
+	"pause":              {[]string{"pause", "bogus"}, 1, "wrong usage"},
+	"push-workflows":     {[]string{"push-workflows"}, 1, "wrong usage"},
+	"red-cause":          {[]string{"red-cause", "abc"}, 2, "wrong usage"},
+	"route-mark":         {[]string{"route-mark"}, 1, "wrong usage"},
+	"run":                {[]string{"run", "--no-such-flag"}, 1, "wrong usage"},
+	"serve":              {[]string{"serve", "--overview-interval", "0s"}, 1, "wrong usage"},
+	"tick":               {[]string{"tick", "--no-such-flag"}, 1, "wrong usage"},
+	"triage":             {[]string{"triage", "--no-such-flag"}, 2, "wrong usage"},
+	"unblock-dependents": {[]string{"unblock-dependents", "--no-such-flag"}, 2, "wrong usage"},
+
 	// report and meta. Every pin fails before a side effect: unknown flags and extra arguments.
 	"codex-usage":             {[]string{"codex-usage"}, 2, "wrong usage"},
 	"codex-usage budget":      {[]string{"codex-usage", "budget", "--no-such-flag"}, 2, "wrong usage"},
@@ -120,11 +126,95 @@ var exitPins = map[string]exitPin{
 	"usage alarm":             {[]string{"usage", "alarm", "extra"}, 1, "wrong usage"},
 	"version":                 {[]string{"version", "extra"}, 1, "wrong usage"},
 	"version compare":         {[]string{"version", "compare", "a"}, 1, "wrong usage"},
-	"run":                     {[]string{"run", "--no-such-flag"}, 1, "wrong usage"},
-	"serve":                   {[]string{"serve", "--overview-interval", "0s"}, 1, "wrong usage"},
-	"tick":                    {[]string{"tick", "--no-such-flag"}, 1, "wrong usage"},
-	"triage":                  {[]string{"triage", "--no-such-flag"}, 2, "wrong usage"},
-	"unblock-dependents":      {[]string{"unblock-dependents", "--no-such-flag"}, 2, "wrong usage"},
+}
+
+// issue992Commands are the commands that carried "→ #992" in the exit column of
+// docs/cli-inventory.md before this issue; each one must keep a pin.
+var issue992Commands = []string{
+	"ask",
+	"board-start",
+	"channel",
+	"checkpoint-scan entire-remote",
+	"checkpoint-scan push",
+	"checkpoint-scan remote-exclusion",
+	"checkpoint-scan run-bounded",
+	"checkpoint-scan scan",
+	"codex-usage",
+	"codex-usage budget",
+	"codex-usage read",
+	"compare-reviewers",
+	"complexity",
+	"complexity check",
+	"complexity roots",
+	"complexity show",
+	"complexity tighten",
+	"evidence",
+	"evidence check",
+	"evidence publish",
+	"evidence run",
+	"forge",
+	"forge advisory",
+	"forge advisory create",
+	"forge api",
+	"forge issue",
+	"forge issue block",
+	"forge issue blockers",
+	"forge issue blocking",
+	"forge issue changes",
+	"forge issue close",
+	"forge issue comment",
+	"forge issue create",
+	"forge issue edit",
+	"forge issue list",
+	"forge issue reopen",
+	"forge issue search",
+	"forge issue status",
+	"forge issue view",
+	"forge label",
+	"forge label create",
+	"forge label list",
+	"forge milestone",
+	"forge milestone create",
+	"forge milestone edit",
+	"forge milestone list",
+	"forge milestone view",
+	"forge pr",
+	"forge pr checks",
+	"forge pr comment",
+	"forge pr create",
+	"forge pr list",
+	"forge pr view",
+	"forge visibility",
+	"gate",
+	"gate go",
+	"gate node",
+	"gather",
+	"handle-return",
+	"headings",
+	"imports",
+	"imports check",
+	"lint",
+	"lint check",
+	"measure-fix-pr-kpi",
+	"measure-start-issue-kpi",
+	"memory scan",
+	"pause",
+	"pins lane",
+	"protocol robot",
+	"push-workflows",
+	"red-cause",
+	"releases",
+	"review-index",
+	"route-mark",
+	"run",
+	"self-update",
+	"serve",
+	"tick",
+	"triage",
+	"unblock-dependents",
+	"usage alarm",
+	"version",
+	"version compare",
 }
 
 // runPin runs the pinned args through execute on a fresh root and returns the exit code.
@@ -175,5 +265,16 @@ func TestExitLinesPinned(t *testing.T) {
 			}
 			checkExitPin(t, c, path, p)
 		})
+	}
+}
+
+func TestExitPinsCoverEveryExitRow(t *testing.T) {
+	for _, path := range issue992Commands {
+		if _, ok := exitPins[path]; !ok {
+			t.Errorf("no exit pin for %q", path)
+		}
+	}
+	if len(exitPins) != len(issue992Commands) {
+		t.Errorf("%d pins for %d commands", len(exitPins), len(issue992Commands))
 	}
 }
