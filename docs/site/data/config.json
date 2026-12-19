@@ -267,6 +267,7 @@
                 "labels"
               ],
               "readers": [
+                "internal/forge/github.go",
                 "internal/repoconfig/repoconfig.go"
               ]
             },
