@@ -380,10 +380,10 @@ func (pl *factoryPlan) onTheWaySection() (string, error) {
 	return sb.String(), nil
 }
 
-// issueLink is "[#N](URL)" with the URL on the forge of [forge] repo.
+// issueLink is "[#N](URL)" with the URL on the configured forge repository.
 func (pl *factoryPlan) issueLink(issue string) (string, error) {
 	if pl.r.Config.Repo == "" {
-		return "", errors.New("the hand list names an issue but [forge] repo is not set")
+		return "", errors.New("the hand list names an issue but the forge repository is not set in lighthouse.toml")
 	}
 	n := strings.TrimPrefix(strings.TrimSpace(issue), "#")
 	return fmt.Sprintf("[#%s](https://github.com/%s/issues/%s)", n, pl.r.Config.Repo, n), nil
