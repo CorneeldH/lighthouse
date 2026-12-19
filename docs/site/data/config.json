@@ -625,6 +625,7 @@
               ],
               "about": "The directories searched when starting an issue, and where the architecture scan counts its hotspots.",
               "readers": [
+                "internal/designmetrics/searchdirs.go",
                 "internal/scheduled/archscan/corpus.go",
                 "pack/core/skills/architecture-scan",
                 "pack/core/skills/start-issue"
