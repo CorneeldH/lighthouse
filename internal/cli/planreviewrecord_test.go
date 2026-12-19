@@ -602,19 +602,25 @@ func TestRecordWriteAssignmentFlags(t *testing.T) {
 // repository yet never dirties it, also in a repository without the /.lighthouse/work/ rule
 // (the test world has no .gitignore): review-pair refuses a work tree that is not clean.
 func TestStartAttemptDirLeavesTheTreeClean(t *testing.T) {
-	for _, kind := range []string{"plan", "spec"} {
+	w := loadWorld(t)
+	for _, c := range []struct{ kind, doc string }{{"plan", w.PlanPath}, {"spec", w.SpecPath}} {
 		s := newScenario(t, map[string]any{})
-		doc := "${PLAN}"
-		if kind == "spec" {
-			doc = "${SPEC}"
+		var out, errOut bytes.Buffer
+		root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+		root.SetOut(&out)
+		root.SetErr(&errOut)
+		root.AddCommand(newPlanReviewRecordCommand(s.deps))
+		root.SetArgs([]string{"plan-review-record", "start", "--kind", c.kind, c.doc})
+		if code := execute(root, &errOut); code != 0 {
+			t.Fatalf("%s: start exit %d\nstderr: %s", c.kind, code, errOut.String())
 		}
-		s.runStep(step{"op": "run", "args": []any{"start", "--kind", kind, doc}, "bind": "a"})
-		want := filepath.Join(s.vars["repo"], ".lighthouse", "work", kind+"-review") + string(filepath.Separator)
-		if !strings.HasPrefix(s.vars["a"], want) {
-			t.Errorf("%s: attempt dir %q, want it under %q", kind, s.vars["a"], want)
+		attempt := strings.TrimSpace(out.String())
+		want := filepath.Join(s.git("rev-parse", "--show-toplevel"), ".lighthouse", "work", c.kind+"-review") + string(filepath.Separator)
+		if !strings.HasPrefix(attempt, want) {
+			t.Errorf("%s: attempt dir %q, want it under %q", c.kind, attempt, want)
 		}
 		if status := s.git("status", "--porcelain", "--untracked-files=all"); status != "" {
-			t.Errorf("%s: git status after start = %q, want empty", kind, status)
+			t.Errorf("%s: git status after start = %q, want empty", c.kind, status)
 		}
 	}
 }
