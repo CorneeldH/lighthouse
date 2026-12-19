@@ -95,10 +95,10 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `gate` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `gate go` | no | it passes the output of the command it runs through unchanged | yes | → #992 | passthrough |
 | `gate node` | no | it passes the output of the npm scripts it runs through unchanged | yes | → #992 | passthrough |
-| `gather` | no | default | → #991 | → #992 | none |
+| `gather` | no | default | yes | → #992 | none |
 | `handle-return` | no | it posts one comment and prints its URL | → #991 | → #992 | none |
 | `headings` | no | it prints one heading line for a skill to write as is | → #991 | → #992 | none |
-| `history` | no | default | → #991 | yes | none |
+| `history` | no | default | yes | yes | none |
 | `hook` | no | the output follows the hook contract of the harness, not a report | yes | hook contract: exit 2 blocks, see CLAUDE.md | payload |
 | `hub` | no | group | group | group | group |
 | `hub send` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
@@ -114,9 +114,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `map` | no | group | group | group | group |
 | `map check` | no | → #988 | yes | yes | none |
 | `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
-| `measure-fix-pr-kpi` | no | → #989 | → #991 | → #992 | none |
-| `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | → #991 | yes | none |
-| `measure-start-issue-kpi` | no | → #989 | → #991 | → #992 | none |
+| `measure-fix-pr-kpi` | no | → #989 | yes | → #992 | none |
+| `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | yes | yes | none |
+| `measure-start-issue-kpi` | no | → #989 | yes | → #992 | none |
 | `memory` | no | group | group | group | group |
 | `memory scan` | no | format | → #991 | → #992 | none |
 | `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
@@ -138,9 +138,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `protocol robot` | no | it prints one fixed line, the robot that opens a protocol comment | → #991 | → #992 | none |
 | `push-workflows` | no | a step of a controller run that tick starts; it pushes and posts on the forge | → #991 | → #992 | none |
 | `questions` | no | flag | yes | yes | none |
-| `red-cause` | no | default | → #991 | → #992 | none |
+| `red-cause` | no | default | yes | → #992 | none |
 | `releases` | no | default | → #991 | → #992 | none |
-| `report` | no | → #989 | → #991 | yes | none |
+| `report` | no | → #989 | yes | yes | none |
 | `returned` | no | flag | yes | yes | none |
 | `review-index` | no | it writes the index into lighthouse.db and prints a one-line summary | yes | → #992 | none |
 | `review-pair` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
@@ -176,7 +176,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `telemetry timeline` | no | default | yes | yes | none |
 | `telemetry trajectories` | no | default | yes | yes | none |
 | `tick` | no | → #990 | → #991 | → #992 | none |
-| `trajectory` | no | → #989 | → #991 | yes | none |
+| `trajectory` | no | → #989 | yes | yes | none |
 | `triage` | no | → #990 | yes | → #992 | none |
 | `turn-roots` | no | it prints one checkout per line for the Stop hook that reads it | yes | yes | payload |
 | `unblock-dependents` | no | it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY | → #991 | → #992 | none |
@@ -192,4 +192,4 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `vuln-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `vuln-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
 | `vuln-scan range` | no | a CI step: the job reads the exit code and the report is for the log | → #991 | the exit codes are in the help of the parent command | none |
-| `worktree-audit` | no | → #989 | → #991 | yes | none |
+| `worktree-audit` | no | → #989 | yes | yes | none |
