@@ -278,7 +278,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		RunsMeta:  meta,
 		Node:      node,
 		Telemetry: telemetryReader,
-		HubIngest: hubIngestHandler(st.DB, hub),
+		HubIngest: hubIngestHandler(st.DB, hub, errOut),
 		HubLevel:  hubLevelFunc(st.DB, hub, roots),
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return dispatch.LoadView(ctx, st.DB, slugs)

@@ -73,7 +73,9 @@ verzending waarin de hub een andere lighthouse-versie meldt.
 ## Op de hub
 
 `POST /api/hub/ingest` bestaat alleen als `host.toml` een tabel `[hub.machines.<naam>]` heeft. De hub
-leest elk tokenbestand bij elk verzoek en vergelijkt in constante tijd. De route vraagt een token
+leest elk tokenbestand bij elk verzoek en vergelijkt in constante tijd. Een token dat in de bestanden
+van twee machines staat, weigert hij met 500. Bij een 500 zegt het antwoord alleen wat er misging
+(`ingest failed`); de oorzaak schrijft de hub naar de stderr van `lighthouse serve`. De route vraagt een token
 terwijl de UI zonder authenticatie blijft: een richtingsbesluit over *Bewust niet* N2, door de
 gebruiker goedgekeurd met de spec van #870, zie [server](developer/areas/server.md).
 Ingest en `GET /api/hub/level?repo=` staan in de API; de eerste staat op de uitzonderingenlijst van

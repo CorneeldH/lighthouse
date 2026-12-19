@@ -15,23 +15,28 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 )
 
-// HandlerDeps are what the hub's ingest handler reads from. Now defaults to time.Now.
+// HandlerDeps are what the hub's ingest handler reads from. Now defaults to time.Now, Log (where
+// the cause of a 500 goes; the answer never carries it) to io.Discard.
 type HandlerDeps struct {
 	Hub     hostconfig.Hub
 	DB      *sql.DB
 	Version string // lighthouse version of the hub
 	Now     func() time.Time
+	Log     io.Writer
 }
 
 // NewHandler returns the hub's ingest handler. It reads every [hub.machines] token file on each
 // request and compares the bearer with each of them in constant time, which names the machine.
 // No bearer is 401; an unknown token, or a request for another machine, 403; a token file that is
-// unreadable or empty 500 (an empty bearer never gets in); another protocol 409; a body above
+// unreadable or empty, or a token two machines hold, 500 (an empty bearer never gets in); another protocol 409; a body above
 // MaxRequestBytes 413; broken JSON or a rejected record 400. Every answer carries Protocol and
 // Version, and a refusal a detail.
 func NewHandler(d HandlerDeps) http.Handler {
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.Log == nil {
+		d.Log = io.Discard
 	}
 	return &ingestHandler{d: d}
 }
@@ -86,10 +91,16 @@ func (h *ingestHandler) serve(r *http.Request) outcome {
 	case errors.Is(err, ErrRejected):
 		return outcome{status: http.StatusBadRequest, resp: resp, detail: "records rejected"}
 	case err != nil:
+		h.logf("machine %s: %v", machine, err)
 		return refusal(http.StatusInternalServerError, "ingest failed")
 	default:
 		return outcome{status: http.StatusOK, resp: resp}
 	}
+}
+
+// logf writes one line about a failure of the hub itself to its log.
+func (h *ingestHandler) logf(format string, args ...any) {
+	_, _ = fmt.Fprintf(h.d.Log, "lighthouse: hub ingest: "+format+"\n", args...)
 }
 
 // authenticate names the machine of the bearer token, or the refusal.
@@ -101,7 +112,8 @@ func (h *ingestHandler) authenticate(r *http.Request) (string, *outcome) {
 	}
 	machine, err := h.machineOf(strings.TrimSpace(got))
 	if err != nil {
-		o := refusal(http.StatusInternalServerError, "machine token file unreadable or empty")
+		h.logf("%v", err)
+		o := refusal(http.StatusInternalServerError, "machine token file unreadable, empty or shared")
 		return "", &o
 	}
 	if machine == "" {
@@ -112,6 +124,7 @@ func (h *ingestHandler) authenticate(r *http.Request) (string, *outcome) {
 }
 
 // machineOf compares token with every machine's token, read now, without stopping at a match.
+// A token that more than one machine holds is an error: the hub cannot tell which one sends.
 func (h *ingestHandler) machineOf(token string) (string, error) {
 	names := make([]string, 0, len(h.d.Hub.Machines))
 	for n := range h.d.Hub.Machines {
@@ -124,9 +137,13 @@ func (h *ingestHandler) machineOf(token string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("machine %s: %w", n, err)
 		}
-		if subtle.ConstantTimeCompare([]byte(token), []byte(want)) == 1 {
-			match = n
+		if subtle.ConstantTimeCompare([]byte(token), []byte(want)) != 1 {
+			continue
 		}
+		if match != "" {
+			return "", fmt.Errorf("machines %s and %s hold the same token", match, n)
+		}
+		match = n
 	}
 	return match, nil
 }

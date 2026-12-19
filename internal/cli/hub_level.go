@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -90,10 +91,11 @@ func hubLevelFunc(db *sql.DB, hub hostconfig.Hub, roots map[string]string) func(
 	}
 }
 
-// hubIngestHandler is the hub's ingest handler, or nil when host.toml lists no machines.
-func hubIngestHandler(db *sql.DB, hub hostconfig.Hub) http.Handler {
+// hubIngestHandler is the hub's ingest handler, or nil when host.toml lists no machines. The cause
+// of a failure of the hub goes to errOut.
+func hubIngestHandler(db *sql.DB, hub hostconfig.Hub, errOut io.Writer) http.Handler {
 	if len(hub.Machines) == 0 {
 		return nil
 	}
-	return hubsync.NewHandler(hubsync.HandlerDeps{Hub: hub, DB: db, Version: version.String()})
+	return hubsync.NewHandler(hubsync.HandlerDeps{Hub: hub, DB: db, Version: version.String(), Log: errOut})
 }

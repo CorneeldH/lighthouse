@@ -233,3 +233,41 @@ func TestHandlerAcceptsSend(t *testing.T) {
 		t.Errorf("findings = %d, want 1", n)
 	}
 }
+
+// TestHandler500LogsCauseNotInAnswer: a failure of the hub itself answers a generic 500, and
+// the cause goes to the hub's log, never into the answer.
+func TestHandler500LogsCauseNotInAnswer(t *testing.T) {
+	f := newHubFixture(t)
+	var log bytes.Buffer
+	f.h = NewHandler(HandlerDeps{
+		Hub: hostconfig.Hub{Machines: map[string]hostconfig.HubMachine{machineLaptop: {TokenFile: f.tokens[machineLaptop]}}},
+		DB:  f.db, Version: hubVersion, Log: &log,
+	})
+	if err := f.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, ingestPath, bytes.NewReader(body(t, laptopReq())))
+	r.Header.Set("Authorization", "Bearer "+tokenValue)
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, r)
+	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "closed") {
+		t.Errorf("answer = %d %q; want 500 without the cause", w.Code, w.Body.String())
+	}
+	if got := log.String(); !strings.Contains(got, "laptop") || !strings.Contains(got, "database is closed") {
+		t.Errorf("hub log = %q; want the machine and the cause", got)
+	}
+}
+
+// TestHandlerTokenOfTwoMachines500: two machines whose token files hold the same token cannot be
+// told apart; the hub refuses rather than pick one, and names no machine in the answer.
+func TestHandlerTokenOfTwoMachines500(t *testing.T) {
+	f := newHubFixture(t)
+	f.writeToken(t, machineDesk, tokenValue+"\n")
+	code, _ := f.post(t, tokenValue, body(t, laptopReq()))
+	if code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500 for a token two machines share", code)
+	}
+	if n := countOf(t, f.db, `SELECT count(*) FROM hub_machines`); n != 0 {
+		t.Errorf("hub_machines = %d, want 0: nothing ingested", n)
+	}
+}
