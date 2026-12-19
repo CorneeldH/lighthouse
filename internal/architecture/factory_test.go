@@ -239,3 +239,57 @@ func TestFactoryBlockNeedsRepoForIssues(t *testing.T) {
 		t.Fatal("want an error when [forge] repo is unset")
 	}
 }
+
+const (
+	realRoot        = "../.."
+	maxSectionLines = 40
+)
+
+// realFactory loads the real repo and its factory doc.
+func realFactory(t *testing.T) (Config, *Repo, []*Doc, *Doc) {
+	t.Helper()
+	cfg, err := ReadConfig(realRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Load(realRoot, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, areas, err := ReadDocs(realRoot, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := ReadFactory(realRoot, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f == nil {
+		t.Fatal("docs/architecture/factory.md is missing")
+	}
+	return cfg, r, areas, f
+}
+
+func TestFactoryBlockSectionsFitOneScreen(t *testing.T) {
+	_, r, areas, f := realFactory(t)
+	block := mustBlock(t, r, areas, f)
+	for _, head := range []string{fxHeadFactory, fxHeadRepo, fxHeadWay} {
+		body := strings.TrimRight(sectionOf(block, head), "\n")
+		if n := len(strings.Split(body, "\n")) + 1; n > maxSectionLines {
+			t.Errorf("section %q has %d lines, want at most %d", head, n, maxSectionLines)
+		}
+	}
+}
+
+func TestRealRepoFactoryHasNoFindings(t *testing.T) {
+	cfg, _, _, _ := realFactory(t)
+	res, err := Check(realRoot, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if strings.Contains(f, "factory.md") {
+			t.Errorf("finding on factory.md: %s", f)
+		}
+	}
+}
