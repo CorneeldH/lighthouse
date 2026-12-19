@@ -183,6 +183,8 @@ func choosePacks(o Options, root string, all map[string]packs.Pack, m manifest.M
 		}
 	}
 	var notes []string
+	type fit struct{ name, match string }
+	var fits []fit
 	for _, n := range sortedNames(all) {
 		if _, chosen := reason[n]; chosen || slices.Contains(o.DropPacks, n) {
 			continue
@@ -196,10 +198,21 @@ func choosePacks(o Options, root string, all map[string]packs.Pack, m manifest.M
 			return nil, nil, fmt.Errorf("package %s: cannot check whether it fits: %w", n, err)
 		case !ok:
 		case initialized:
-			notes = append(notes, fmt.Sprintf("package %s fits this repository (found %s); add it with: lighthouse init --upgrade --pack %s", n, match, n))
+			fits = append(fits, fit{n, match})
 		default:
 			reason[n] = "found " + match
 		}
+	}
+	switch len(fits) {
+	case 0:
+	case 1:
+		notes = append(notes, fmt.Sprintf("package %s fits this repository (found %s); add it with: lighthouse init --upgrade --pack %s", fits[0].name, fits[0].match, fits[0].name))
+	default:
+		names := make([]string, len(fits))
+		for i, f := range fits {
+			names[i] = f.name
+		}
+		notes = append(notes, fmt.Sprintf("packages: %s fit this repository but are not installed; add one with: lighthouse init --upgrade --pack <name>", strings.Join(names, ", ")))
 	}
 	for _, n := range o.DropPacks {
 		delete(reason, n)

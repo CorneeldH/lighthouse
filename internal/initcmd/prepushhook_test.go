@@ -15,7 +15,6 @@ const (
 	entireHook        = "#!/bin/sh\nentire hooks git pre-push \"$1\"\n"
 	blockInstalled    = "secret-scan block installed\n"
 	blockRemoved      = "secret-scan block removed\n"
-	blockUnchanged    = "secret-scan block unchanged\n"
 	hooksPathNotice   = "COULD NOT CHECK — core.hooksPath is set; the secret scan is not installed"
 	legacyHookContent = "#!/bin/sh\n" +
 		"# >>> lighthouse secret scan (tools/hooks/install.sh) >>>\n" +
@@ -117,6 +116,15 @@ func TestInitRemovesLegacyBlockWhenStandOff(t *testing.T) {
 }
 
 // Red when a no-op upgrade rewrites the hook, or prints anything but `No changes.` on stdout.
+func TestReconcilePrePushUnchangedIsSilent(t *testing.T) {
+	root := newRepo(t)
+	mustRun(t, root, all(yes, realPacks, level("standard")))
+	r := mustRun(t, root, all(realPacks, upgrade))
+	if strings.Contains(r.err, "secret-scan block") {
+		t.Errorf("stderr = %q", r.err)
+	}
+}
+
 func TestInitBlockIsIdempotentAndSilentOnStdout(t *testing.T) {
 	root := newRepo(t)
 	writeHook(t, root, legacyHookContent)
@@ -133,7 +141,7 @@ func TestInitBlockIsIdempotentAndSilentOnStdout(t *testing.T) {
 	if got := readHook(t, root); got != before {
 		t.Errorf("pre-push changed:\n%q\nwant\n%q", got, before)
 	}
-	if !strings.Contains(r.err, blockUnchanged) {
+	if strings.Contains(r.err, "secret-scan block") {
 		t.Errorf("stderr = %q", r.err)
 	}
 }

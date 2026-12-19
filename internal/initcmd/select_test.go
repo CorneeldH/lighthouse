@@ -218,6 +218,32 @@ func TestUpgradeSuggestsFittingPack(t *testing.T) {
 	}
 }
 
+func TestUpgradeFitHintsCollapseToOneLine(t *testing.T) {
+	root := newRepo(t)
+	if r := run(t, root, "", all(yes, withPython, withShell)); r.code != 0 {
+		t.Fatalf("init: %s", r.err)
+	}
+	write(t, root, "pyproject.toml", "")
+	write(t, root, "x.sh", "#!/bin/sh\n")
+	r := run(t, root, "", all(upgrade, withPython, withShell))
+	want := "packages: python, shell fit this repository but are not installed; add one with: lighthouse init --upgrade --pack <name>\n"
+	if r.code != 0 || r.out != "No changes.\n" || strings.Count(r.err, want) != 1 || strings.Contains(r.err, "package python fits") || strings.Contains(r.err, "package shell fits") {
+		t.Fatalf("rc %d out %q err %q", r.code, r.out, r.err)
+	}
+}
+
+func TestUpgradeSingleFitHintKeepsFoundPath(t *testing.T) {
+	root := newRepo(t)
+	if r := run(t, root, "", all(yes, withPython, withShell)); r.code != 0 {
+		t.Fatalf("init: %s", r.err)
+	}
+	write(t, root, "pyproject.toml", "")
+	r := run(t, root, "", all(upgrade, withPython, withShell))
+	if !strings.Contains(r.err, "package python fits this repository (found pyproject.toml); add it with: lighthouse init --upgrade --pack python\n") || strings.Contains(r.err, "packages:") {
+		t.Fatalf("err %q", r.err)
+	}
+}
+
 func TestUpgradeAddsPack(t *testing.T) {
 	root := newRepo(t)
 	if r := run(t, root, "", all(yes, withPython)); r.code != 0 {
