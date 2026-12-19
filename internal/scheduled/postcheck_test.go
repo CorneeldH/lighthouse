@@ -538,6 +538,33 @@ func TestPostcheckResumeVerifiesTheAgentsPushedCommit(t *testing.T) {
 	}
 }
 
+// Fails if Check does not get the start of the run as env.Base, on the normal path and on the
+// resume path, where the checkout Check sees is the pushed commit itself and HEAD is no base.
+func TestPostcheckGivesCheckTheStart(t *testing.T) {
+	for name, pushed := range map[string]bool{"normal": false, "resume": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.write("out/a.md", "new\n")
+			if pushed {
+				f.git("add", "out/a.md")
+				f.git("commit", "-q", "-m", "agent commit")
+				f.git("push", "-q", "origin", "HEAD:refs/heads/"+testBranch)
+			}
+			var base string
+			job := &scheduledtest.Job{AllowedPre: []string{"out/"}, CheckFn: func(_ context.Context, env scheduled.Env, _ string) error {
+				base = env.Base
+				return nil
+			}}
+			if res, err := f.postcheck(job); err != nil || res.Failure != "" {
+				t.Fatalf("Postcheck = %+v, %v", res, err)
+			}
+			if base != f.start {
+				t.Errorf("env.Base = %q, want the start %s", base, f.start)
+			}
+		})
+	}
+}
+
 // Fails if the branch already on origin at another commit than HEAD is overwritten or reused.
 func TestPostcheckResumeRefusesAnotherCommitOnOrigin(t *testing.T) {
 	f := newFixture(t)

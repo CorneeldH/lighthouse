@@ -267,9 +267,3 @@ is green.
 - The pre-push block of the vulnerability scan lives in the shared git dir and the binary per
   checkout; a checkout whose binary does not know `vuln-scan` ends in `COULD NOT CHECK`. Details:
   [vuln-scan.md](../vuln-scan.md).
-- UI evidence: with `[evidence]` `ui_command`, `ui_test_dir` and `ui_setup` set (unset: no UI row), a UI test row may
-  end its Result in ` · ![alt](url)`. `lighthouse evidence publish` runs the test (exit 0, PNG written during the run)
-  and commits the PNG to the orphan branch `lighthouse-evidence` as `<issue>/<id>-<name>` with trailer
-  `Evidence-Command`; the link pins the sha (GitHub `https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true`,
-  GitLab `https://<host>/<project>/-/raw/<sha>/<path>`). `evidence run` checks provenance and, without `--before-pr`,
-  runs `ui_setup` first (900 s each).

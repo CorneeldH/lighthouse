@@ -25,7 +25,13 @@ type Verdict struct {
 	Mode, Args string
 	Score      int
 	RunID      string
-	Window     *Window `json:"window,omitempty"`
+	// Rest and Head serve a job that spreads its work over runs (map-review): Rest is the work
+	// the gate left for a later run, Head the commit of the default branch it measured. The run
+	// row keeps both in its Record, so the next gate reads them from the history; empty, they
+	// stay out of the JSON.
+	Rest   string  `json:",omitempty"`
+	Head   string  `json:",omitempty"`
+	Window *Window `json:"window,omitempty"`
 }
 
 // Window is the period of one round: findings and sessions from NewFrom are new, from
@@ -47,8 +53,11 @@ type Env struct {
 	Repo     repoconfig.Repo
 	Schedule repoconfig.Schedule
 	Dir      string
-	Now      time.Time
-	Run      workplace.Runner
+	// Base is the commit the run started from, set by Postcheck for Check and Finish. Check
+	// compares the result with it, never with HEAD: on the resume path HEAD is the result itself.
+	Base string
+	Now  time.Time
+	Run  workplace.Runner
 	// Home is the home directory of the host user, where Claude Code keeps its session files.
 	// History is every run of the repo, open and closed; a job that tells kinds of session apart
 	// reads it. Both are set wherever a job's Gate or Stage runs.
