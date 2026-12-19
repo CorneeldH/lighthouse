@@ -3,16 +3,11 @@ import { milestoneKey, statusBoard, type IssueStateName, type StatusCard } from 
 import { roleClass } from '@/components/role'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { issueHref } from '@/lib/issueHref'
+import { STATE_LABEL } from '@/lib/priorities/stateLabel'
 import { Block } from './Block'
 import type { ViewProps } from './types'
 
-const HEADINGS: Record<IssueStateName, string> = {
-  needs_session: 'needs session',
-  ready: 'to do',
-  active: 'active',
-  needs_action: 'needs action',
-  done: 'done',
-}
+const HEADINGS = STATE_LABEL
 
 // A human is at turn: the number is underlined.
 const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
