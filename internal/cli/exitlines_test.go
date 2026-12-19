@@ -92,7 +92,7 @@ var exitPins = map[string]exitPin{
 	"lint":                             {[]string{"lint"}, 3, "COULD NOT CHECK"},
 	"lint check":                       {[]string{"lint", "check", "--no-such-flag"}, 3, "COULD NOT CHECK"},
 	"memory scan":                      {[]string{"memory", "scan", "--format", "xml"}, 2, "error"},
-	"pins lane":                        {[]string{"pins", "lane", "extra"}, 1, "a pin failed"},
+	"pins lane":                        {[]string{"pins", "lane", "extra"}, 1, "wrong usage"},
 }
 
 // runPin runs the pinned args through execute on a fresh root and returns the exit code.
