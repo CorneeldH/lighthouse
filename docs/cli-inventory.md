@@ -36,16 +36,16 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `check-hooks` | no | → #988 | yes | yes | none |
 | `check-instructions` | no | → #988 | yes | yes | none |
 | `checkpoint-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `checkpoint-scan entire-remote` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | → #991 | → #992 | none |
-| `checkpoint-scan push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | → #991 | → #992 | none |
-| `checkpoint-scan remote-exclusion` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | → #991 | → #992 | none |
-| `checkpoint-scan run-bounded` | no | it runs another command and passes its output through | → #991 | → #992 | none |
-| `checkpoint-scan scan` | no | a step of the git pre-push hook: git shows its output to the person who pushes | → #991 | → #992 | none |
+| `checkpoint-scan entire-remote` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | yes | → #992 | none |
+| `checkpoint-scan push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | → #992 | none |
+| `checkpoint-scan remote-exclusion` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | yes | → #992 | none |
+| `checkpoint-scan run-bounded` | no | it runs another command and passes its output through | yes | → #992 | none |
+| `checkpoint-scan scan` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | → #992 | none |
 | `cleanup` | no | flag | yes | yes | none |
 | `codex-usage` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `codex-usage budget` | no | default | → #991 | → #992 | none |
 | `codex-usage read` | no | default | → #991 | → #992 | none |
-| `compare-reviewers` | yes | → #989 | → #991 | → #992 | none |
+| `compare-reviewers` | yes | → #989 | yes | → #992 | none |
 | `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `complexity check` | no | → #988 | yes | → #992 | none |
 | `complexity roots` | no | it prints one Node root per line for the script that installs them | yes | → #992 | none |
@@ -93,8 +93,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge pr view` | no | default | yes | → #992 | none |
 | `forge visibility` | no | → #987 | yes | → #992 | none |
 | `gate` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `gate go` | no | it passes the output of the command it runs through unchanged | → #991 | → #992 | passthrough |
-| `gate node` | no | it passes the output of the npm scripts it runs through unchanged | → #991 | → #992 | passthrough |
+| `gate go` | no | it passes the output of the command it runs through unchanged | yes | → #992 | passthrough |
+| `gate node` | no | it passes the output of the npm scripts it runs through unchanged | yes | → #992 | passthrough |
 | `gather` | no | default | → #991 | → #992 | none |
 | `handle-return` | no | it posts one comment and prints its URL | → #991 | → #992 | none |
 | `headings` | no | it prints one heading line for a skill to write as is | → #991 | → #992 | none |
@@ -124,12 +124,12 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `pins check` | no | flag | yes | yes | none |
 | `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | → #991 | → #992 | none |
 | `plan-review-record` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `plan-review-record accept-open` | no | it rewrites the round file in the attempt directory; the file is the result | → #991 | the exit codes are in the help of the parent command | none |
-| `plan-review-record pr-open-points` | no | it prints markdown blocks for the PR body | → #991 | the exit codes are in the help of the parent command | none |
-| `plan-review-record start` | no | it prints the path of the attempt directory it reserved, for the next step to use | → #991 | the exit codes are in the help of the parent command | none |
-| `plan-review-record write` | no | it writes JSON files to the data directory; the files are the result | → #991 | the exit codes are in the help of the parent command | none |
-| `post-artefact` | no | it posts comments on the issue; the comments are the result | → #991 | yes | none |
-| `post-artefact fetch` | no | it writes the work file; the file is the result | → #991 | yes | none |
+| `plan-review-record accept-open` | no | it rewrites the round file in the attempt directory; the file is the result | yes | the exit codes are in the help of the parent command | none |
+| `plan-review-record pr-open-points` | no | it prints markdown blocks for the PR body | yes | the exit codes are in the help of the parent command | none |
+| `plan-review-record start` | no | it prints the path of the attempt directory it reserved, for the next step to use | yes | the exit codes are in the help of the parent command | none |
+| `plan-review-record write` | no | it writes JSON files to the data directory; the files are the result | yes | the exit codes are in the help of the parent command | none |
+| `post-artefact` | no | it posts comments on the issue; the comments are the result | yes | yes | none |
+| `post-artefact fetch` | no | it writes the work file; the file is the result | yes | yes | none |
 | `pr-body-gate` | no | the output follows the contract of pr-create-gate, which reads the exit code | yes | yes | payload |
 | `priorities` | no | flag | yes | yes | none |
 | `priorities set-rank` | no | flag | yes | yes | none |
@@ -142,19 +142,19 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `releases` | no | default | → #991 | → #992 | none |
 | `report` | no | → #989 | → #991 | yes | none |
 | `returned` | no | flag | yes | yes | none |
-| `review-index` | no | it writes the index into lighthouse.db and prints a one-line summary | → #991 | → #992 | none |
+| `review-index` | no | it writes the index into lighthouse.db and prints a one-line summary | yes | → #992 | none |
 | `review-pair` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `review-pair blind` | no | it prints the blind A/B table for the reviewing session to read | → #991 | the exit codes are in the help of the parent command | none |
-| `review-pair merge` | no | it writes round-1.json with its sidecars and prints the unblinded table for the session to read | → #991 | the exit codes are in the help of the parent command | none |
-| `review-run` | no | it writes the JSON result of the round to OUT | → #991 | yes | none |
+| `review-pair blind` | no | it prints the blind A/B table for the reviewing session to read | yes | the exit codes are in the help of the parent command | none |
+| `review-pair merge` | no | it writes round-1.json with its sidecars and prints the unblinded table for the session to read | yes | the exit codes are in the help of the parent command | none |
+| `review-run` | no | it writes the JSON result of the round to OUT | yes | yes | none |
 | `roborev-comment` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `roborev-comment render` | no | it prints a markdown comment for the PR | → #991 | the exit codes are in the help of the parent command | none |
+| `roborev-comment render` | no | it prints a markdown comment for the PR | yes | the exit codes are in the help of the parent command | none |
 | `roborev-gate` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `roborev-gate body-line` | no | it prints one line for the PR body | → #991 | the exit codes are in the help of the parent command | none |
-| `roborev-gate classify` | no | default | → #991 | the exit codes are in the help of the parent command | none |
-| `roborev-gate fixed` | no | default | → #991 | the exit codes are in the help of the parent command | none |
-| `roborev-gate gate` | no | default | → #991 | the exit codes are in the help of the parent command | none |
-| `roborev-gate record` | no | it writes the state file of the review; the file is the result | → #991 | the exit codes are in the help of the parent command | none |
+| `roborev-gate body-line` | no | it prints one line for the PR body | yes | the exit codes are in the help of the parent command | none |
+| `roborev-gate classify` | no | default | yes | the exit codes are in the help of the parent command | none |
+| `roborev-gate fixed` | no | default | yes | the exit codes are in the help of the parent command | none |
+| `roborev-gate gate` | no | default | yes | the exit codes are in the help of the parent command | none |
+| `roborev-gate record` | no | it writes the state file of the review; the file is the result | yes | the exit codes are in the help of the parent command | none |
 | `route-mark` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
 | `run` | no | → #990 | yes | → #992 | none |
 | `runs` | no | flag | yes | yes | none |

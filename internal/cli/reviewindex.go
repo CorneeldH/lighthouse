@@ -53,8 +53,9 @@ func newReviewIndexCommand() *cobra.Command {
 	var issue int
 	var dryRun bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it writes the index into lighthouse.db and prints a one-line summary", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it writes the index into lighthouse.db and prints a one-line summary", annExit, todoExit),
 		Use:         "review-index [--ledger <path>]... [--issue <n>] | --dry-run",
+		Example:     "  lighthouse review-index\n  lighthouse review-index --dry-run\n  lighthouse review-index --ledger <ledger-path> --issue 123",
 		Short:       "Index review records and SDD ledgers as findings of their trajectory",
 		Long: "Walks every plan and spec review chain in the data directory and indexes the findings of\n" +
 			"the newest attempt of each chain into lighthouse.db; a changed record.json updates its rows.\n" +
