@@ -1,0 +1,70 @@
+# Score-records
+
+Een score-record is een getypeerd oordeel over één onderwerp: een getal, een label of een ja/nee, met de naam van de meting, de soort beoordelaar en de herkomst. Alle signalen die geen eigen tabel verdienen (ontwerpmetingen, mutatiescores, het gezondheidscijfer van agentsview) gebruiken deze ene vorm in `lighthouse.db`. Een naam bestaat pas als hij geregistreerd is; de registratie legt type, bereik, labels en toegestane onderwerpsoorten vast. De termen staan in de [woordenlijst](woordenlijst.md).
+
+Een score laat niets falen: geen run, commit of PR leest er een om te blokkeren. Geen waarde betekent geen record; er is geen standaardwaarde.
+
+## Tabellen
+
+Migratie `0027_scores.sql` maakt vier tabellen. De registratie:
+
+- `score_configs`: `name`, `data_type` (`numeric`, `categorical`, `boolean`), `integer_only`, `min_value`, `max_value` (inclusief, alleen bij `numeric`), `dimension` (`none` of `required`) en `description`.
+- `score_config_labels`: de toegestane labels van een `categorical` naam, minstens één.
+- `score_config_subjects`: de onderwerpsoorten waaraan een naam mag hangen, minstens één.
+
+De records staan in `scores`:
+
+| Kolom | Betekenis |
+| --- | --- |
+| `source`, `source_id`, `recorded_at` | Herkomst zoals elders in de db; `UNIQUE (source, source_id)`, tijd in UTC. |
+| `repo` | De repo van het record; de db deelt alle repo's. |
+| `name` | Geregistreerde naam (FK op `score_configs`). |
+| `dimension` | Leeg bij `none`, verplicht bij `required` (contractnaam, asnaam). |
+| `subject_kind`, `subject_id` | Het onderwerp, zie hieronder. |
+| `value`, `label` | Precies één van beide: `numeric` en `boolean` (0 of 1) in `value`, `categorical` in `label`. |
+| `annotator_kind` | De beoordelaarssoort. |
+
+## Onderwerpsoorten
+
+| Soort | `subject_id` | Toetsing door `RecordScore` |
+| --- | --- | --- |
+| `trajectory` | `trajectories.id`, decimaal | rij bestaat, zelfde `repo` |
+| `session` | `sessions.id`, decimaal | rij bestaat, zelfde `repo` |
+| `run` | `runs.id`, decimaal (agentrun of geplande ronde) | rij bestaat, zelfde `repo` |
+| `cli_run` | vrije tekst van de producent, bijvoorbeeld `cli-<repo-slug>-<RFC3339>` | niet getoetst |
+| `pr` | PR-nummer, decimaal, binnen `repo` | alleen de vorm |
+| `finding` | `findings.id`, decimaal | rij bestaat, traject heeft dezelfde `repo` |
+| `period` | kalendermaand `YYYY-MM` | alleen de vorm |
+
+Er is geen FK op het onderwerp: één vorm voor zeven soorten kan dat niet. Afspraak, door schema noch schrijver afgedwongen: een naam onder `period` hoort dimensie `none` te hebben, want de maand staat al in `subject_id`.
+
+## Beoordelaarssoorten
+
+`CODE` (een berekening), `HUMAN` (een mens), `LLM` (een taalmodel) en `AGENT` (een agent). Een tweede beoordelaar van hetzelfde onderwerp is een tweede record met een eigen `source_id`, en dat is gewild.
+
+## Schrijven en lezen
+
+`telemetry.RecordScore` (en `RecordScores`, alles of niets in één transactie) toetst naam, type, bereik, label, onderwerpsoort, dimensie en onderwerp, en schrijft idempotent op `(source, source_id)`: een tweede schrijf met dezelfde sleutel doet niets, ook met een andere waarde. Een correctie krijgt een nieuwe `source_id`.
+
+Lezen gaat via `internal/telemetry/report`: `Dataset.Scores` en `Trajectory.Scores` in `Load`, en los `ScoresFor`, `RecentSubjects` en `ScoreSeries`. Een db zonder tabel `scores` (versie 26) toont zijn telemetrie gewoon; de tabel staat dan in `Dataset.MissingOptional`, niet in `Missing`.
+
+## Recept voor een producent
+
+Een producent registreert zijn namen in een eigen migratie; de registratie is zo versiebeheerd en onafhankelijk van welke binary de db het laatst opende.
+
+1. Kies een naam met een voorvoegsel per producent (`design.`, `test.`, `recovered.`, `agentsview.`): kleine letters, cijfers, punt en underscore, beginnend met een letter.
+2. Schrijf een migratie `NNNN_naam.sql` die per naam een rij in `score_configs` zet, plus de rijen in `score_config_labels` (bij `categorical`) en `score_config_subjects`.
+3. Kies een `source_id` die een onderwerp, naam en dimensie één keer laat schrijven, bijvoorbeeld `<repo-slug>:<run>:<naam>:<dimensie>`.
+4. Schrijf via `telemetry.RecordScore`, nooit met een directe `INSERT`.
+
+Regels voor wijzigen, omdat oude records geldig moeten blijven:
+
+- Een latere migratie mag een bereik verruimen, een label of een onderwerpsoort toevoegen en de beschrijving aanpassen.
+- Ze verwijdert of vernauwt niets waarvoor records bestaan. Een naam met records verwijderen weigert de FK.
+- Een andere betekenis krijgt een nieuwe naam.
+- Een CHECK verruimen (een nieuwe `subject_kind` of `data_type`) vraagt een tabelherbouw. De lijst van `subject_kind` staat in `scores` en in `score_config_subjects`, en `score_configs` is ouder van een FK. Volg daarvoor het recept van `0020_runs_investigate.sql` (`PRAGMA defer_foreign_keys = ON`), niet dat van 0008.
+
+## Besluit over #385 en #620
+
+- **#385 schrijft score-records.** Zijn metingen zijn kengetallen per onderwerp met een vast type: een geplande ronde als `run`, een handmatige als `cli_run`, een maand als `period`. Een trendtabel ernaast is de eigen tabel die deze vorm wil voorkomen. Detailregels (top-tien klonen, hotspots, paren) zijn geen score en blijven buiten de db. #385 brengt een migratie met zijn namen mee.
+- **#620 schrijft score-records, als het een meting wordt.** Een mutatiescore is een getal tussen 0 en 1, berekend door code, over een `pr` of een `run`. Valt #620 af, dan vervalt dit. De naam en het bereik besluit #620 zelf.
