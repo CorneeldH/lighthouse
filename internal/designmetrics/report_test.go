@@ -34,6 +34,7 @@ func TestFormatReportExact(t *testing.T) {
 		"                  2026-10  n 38 · gem. 4,1 · med. 3 · p90 9 · >5: 20 %",
 		"                  2026-09  geen PR's",
 		"hotspots          top10 18 440 (vorige 17 900, +3,0 %) · 12 paren samen veranderend",
+		"duplicatie        niet gemeten",
 		"",
 	}, "\n")
 	if got := FormatReport(reportHistory(), nil, DefaultConfig()); got != want {
@@ -100,7 +101,7 @@ func TestFormatReportOneAxis(t *testing.T) {
 
 func TestFormatReportEmptyHistoryIsNotMeasured(t *testing.T) {
 	got := FormatReport(History{}, nil, DefaultConfig())
-	if got != "change amp.       niet gemeten\nhotspots          niet gemeten\n" {
+	if got != "change amp.       niet gemeten\nhotspots          niet gemeten\nduplicatie        niet gemeten\n" {
 		t.Errorf("report = %q", got)
 	}
 }
@@ -140,5 +141,46 @@ func TestFormatReportUnstoredRoundIsCurrent(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("report = %q, want %q", got, want)
 		}
+	}
+}
+
+func dupRound(subject string, ratio float64, d *DupCounts) Round {
+	return Round{Subject: subject, At: reportAt, Fresh: true, Decision: DecisionNothing,
+		Heads: map[string]float64{duplicationAxis: ratio}, Dup: d, Pairs: pairsNotMeasured}
+}
+
+func TestReportDuplicationLine(t *testing.T) {
+	h := History{Rounds: []Round{dupRound("2", 0.041, &DupCounts{Lines: 1912, Clones: 147}), dupRound("1", 0.038, nil)}}
+	want := "duplicatie        ratio 0,041  (vorige 0,038, +7,9 %)   1 912 regels in 147 klonen\n"
+	if got := FormatReportAxis(h, nil, DefaultConfig(), duplicationAxis); !strings.HasSuffix(got, want) {
+		t.Errorf("report = %q, want suffix %q", got, want)
+	}
+	h.Rounds = h.Rounds[:1]
+	want = "duplicatie        ratio 0,041  (nog geen vorige ronde)   1 912 regels in 147 klonen\n"
+	if got := FormatReportAxis(h, nil, DefaultConfig(), duplicationAxis); !strings.HasSuffix(got, want) {
+		t.Errorf("report = %q, want suffix %q", got, want)
+	}
+	if got := FormatReportAxis(History{}, nil, DefaultConfig(), duplicationAxis); got != "duplicatie        niet gemeten\n" {
+		t.Errorf("report = %q", got)
+	}
+}
+
+func TestReportDuplicationOrderAndManual(t *testing.T) {
+	h := reportHistory()
+	h.Rounds[0].Heads[duplicationAxis] = 0.041
+	got := FormatReport(h, nil, DefaultConfig())
+	if i, j := strings.Index(got, "hotspots "), strings.Index(got, "duplicatie "); i < 0 || j < i {
+		t.Errorf("report = %q, want duplicatie after hotspots", got)
+	}
+	h.Manual = &Round{At: reportAt.AddDate(0, 0, 1), Fresh: true, Heads: map[string]float64{duplicationAxis: 0.05}, Pairs: pairsNotMeasured}
+	if got := FormatReport(h, nil, DefaultConfig()); !strings.Contains(got, "handmatig         2026-12-15 (open)  duplicatie ratio 0,050\n") {
+		t.Errorf("report = %q, want manual duplication", got)
+	}
+}
+
+func TestFormatRoundDuplicationHeadKeepsDecimals(t *testing.T) {
+	rr := RoundResult{Results: []Result{duplicationMeasured(0.041, 1912, 147)}}
+	if got := FormatRound(rr); !strings.HasPrefix(got, "duplicatie        ratio 0,041\n") {
+		t.Errorf("round = %q", got)
 	}
 }

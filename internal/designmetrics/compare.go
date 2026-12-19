@@ -76,7 +76,7 @@ func minDeltaFor(cfg Config, axis string) float64 {
 		return cfg.MinDelta.ChangeAmp
 	case hotspotsAxis:
 		return cfg.MinDelta.Hotspots
-	case "duplication":
+	case duplicationAxis:
 		return cfg.MinDelta.Duplication
 	case "imports":
 		return cfg.MinDelta.Imports

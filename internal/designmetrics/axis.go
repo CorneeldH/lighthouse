@@ -84,8 +84,8 @@ type RoundResult struct {
 	Results []Result
 }
 
-// DefaultAxes returns the axes of a round in PR 1, in report order.
-func DefaultAxes() []Axis { return []Axis{ChangeAmp{}, Hotspots{}} }
+// DefaultAxes returns the axes of a round, in report order.
+func DefaultAxes() []Axis { return []Axis{ChangeAmp{}, Hotspots{}, Duplication{}} }
 
 // RunRound measures every axis on o.Tree. An axis that fails is not measured, with the error as
 // its reason; the other axes go on, so a round never fails on one axis.

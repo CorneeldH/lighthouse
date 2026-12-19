@@ -416,7 +416,36 @@ func TestDefaultAxes(t *testing.T) {
 	for _, a := range DefaultAxes() {
 		names = append(names, a.Name())
 	}
-	if want := []string{"change_amp", "hotspots"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"change_amp", "hotspots", "duplication"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("DefaultAxes = %v, want %v", names, want)
+	}
+}
+
+func duplicationMeasured(ratio, lines, clones float64) Result {
+	return Result{Axis: duplicationAxis, Status: StatusMeasured, Head: fp(ratio), Scores: []Score{
+		{Name: "design.duplication.ratio", Value: fp(ratio)},
+		{Name: "design.duplication.lines", Value: fp(lines)},
+		{Name: "design.duplication.clones", Value: fp(clones)},
+	}}
+}
+
+func TestWriteReadRoundDuplication(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	id := addScheduledRun(t, db, repoA)
+	rr := RoundResult{Tree: Tree{SHA: treeSHA, Fresh: true}, Results: []Result{duplicationMeasured(0.041, 1912, 147)}}
+	mustNil(t, WriteRound(ctx, db, repoA, ScheduledSubject(id), storeNow, rr, false))
+	manual := RoundResult{Tree: Tree{SHA: treeSHA, Fresh: true}, Results: []Result{duplicationMeasured(0.05, 10, 2)}}
+	mustNil(t, WriteRound(ctx, db, repoA, ManualSubject(repoA, storeNow), storeNow, manual, false))
+	h, err := ReadHistory(ctx, db, repoA, 10)
+	mustNil(t, err)
+	if len(h.Rounds) != 1 || h.Rounds[0].Heads[duplicationAxis] != 0.041 {
+		t.Fatalf("Rounds = %+v, want head duplication 0.041", h.Rounds)
+	}
+	if want := (&DupCounts{Lines: 1912, Clones: 147}); !reflect.DeepEqual(h.Rounds[0].Dup, want) {
+		t.Errorf("Dup = %+v, want %+v", h.Rounds[0].Dup, want)
+	}
+	if h.Manual == nil || h.Manual.Heads[duplicationAxis] != 0.05 || h.Manual.Dup == nil || h.Manual.Dup.Clones != 2 {
+		t.Errorf("Manual = %+v, want duplication 0.05 with 2 clones", h.Manual)
 	}
 }
