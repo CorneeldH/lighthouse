@@ -184,6 +184,10 @@ func TestTwoMachinesOneHubOfflineDayTwiceSent(t *testing.T) {
 	w := newE2EWorld(t)
 	w.seedAndSend(t)
 	held := rowsCursor(t, w.laptop.env.State)
+	w.laptop.use(t)
+	logKey := genKey(t, w.laptop.repo)
+	logHeld := logSize(t, w.laptop.repo)
+	wantLog(t, w.laptop.env.State, logKey, logHeld)
 
 	w.hub.offline.Store(true)
 	w.laptop.offlineDay(t)
@@ -193,6 +197,7 @@ func TestTwoMachinesOneHubOfflineDayTwiceSent(t *testing.T) {
 	if got := rowsCursor(t, w.laptop.env.State); got != held {
 		t.Errorf("rows cursor = %d after the failed send, want it held at %d", got, held)
 	}
+	wantLog(t, w.laptop.env.State, logKey, logHeld)
 
 	w.hub.offline.Store(false)
 	res, err := w.laptop.send(t)
@@ -233,9 +238,12 @@ func assertHubLog(t *testing.T, hub *sql.DB) {
 	if n := countOf(t, hub, `SELECT count(*) FROM hub_machines WHERE last_sent IS NOT NULL`); n != 2 {
 		t.Errorf("machines with last_sent = %d, want 2", n)
 	}
-	dup := `SELECT count(*) FROM (SELECT 1 FROM hub_levellog GROUP BY machine, file_key, byte_offset HAVING count(*) > 1)`
-	if n := countOf(t, hub, dup); n != 0 {
-		t.Errorf("%d log lines stored more than once", n)
+	lines := `SELECT count(*) FROM hub_levellog WHERE machine = ?`
+	if n := countOf(t, hub, lines, machineLaptop); n != 3 {
+		t.Errorf("log lines of the laptop = %d, want 3: two of the first day, one offline", n)
+	}
+	if n := countOf(t, hub, lines, machineDesk); n != 2 {
+		t.Errorf("log lines of the desk = %d, want 2", n)
 	}
 	rep, err := Level(context.Background(), hub, repoName, t0.Add(-time.Hour), nil, e2eHubName)
 	if err != nil {
