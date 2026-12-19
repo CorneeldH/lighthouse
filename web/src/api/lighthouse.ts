@@ -86,6 +86,7 @@ export interface Leftover {
   node?: string;
   path: string;
   reason: string;
+  recovery?: string;
   repo: string;
   schedule?: string;
   workspace_id: string;

@@ -23,6 +23,8 @@ type Leftover struct {
 	WorkspaceID string `json:"workspace_id"`
 	Path        string `json:"path"`
 	Reason      string `json:"reason"`
+	// Recovery is the command or step that resolves the leftover by hand; "" when there is none.
+	Recovery string `json:"recovery,omitempty"`
 }
 
 type leftoverValue struct {
@@ -30,6 +32,7 @@ type leftoverValue struct {
 	Schedule string `json:"schedule,omitempty"`
 	Path     string `json:"path"`
 	Reason   string `json:"reason"`
+	Recovery string `json:"recovery,omitempty"`
 }
 
 // leftoverKey is the tick_state key of a workspace on node.
@@ -50,7 +53,7 @@ func splitLeftoverKey(key string) (node, workspaceID string) {
 
 // RecordLeftover stores l, replacing an earlier record of the same workspace.
 func RecordLeftover(ctx context.Context, db *sql.DB, l Leftover, now time.Time) error {
-	value, err := json.Marshal(leftoverValue{Issue: l.Issue, Schedule: l.Schedule, Path: l.Path, Reason: l.Reason})
+	value, err := json.Marshal(leftoverValue{Issue: l.Issue, Schedule: l.Schedule, Path: l.Path, Reason: l.Reason, Recovery: l.Recovery})
 	if err != nil {
 		return fmt.Errorf("encode leftover %s: %w", l.WorkspaceID, err)
 	}
@@ -95,7 +98,7 @@ func Leftovers(ctx context.Context, db *sql.DB) ([]Leftover, error) {
 		if err := json.Unmarshal([]byte(raw), &v); err != nil {
 			return nil, fmt.Errorf("decode leftover %s: %w", l.WorkspaceID, err)
 		}
-		l.Issue, l.Schedule, l.Path, l.Reason = v.Issue, v.Schedule, v.Path, v.Reason
+		l.Issue, l.Schedule, l.Path, l.Reason, l.Recovery = v.Issue, v.Schedule, v.Path, v.Reason, v.Recovery
 		list = append(list, l)
 	}
 	if err := rows.Err(); err != nil {

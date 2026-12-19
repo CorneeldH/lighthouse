@@ -184,6 +184,22 @@ describe('CleanupList', () => {
     expect(screen.getByRole('region', { name: 'Workspaces to clean up' })).toBeTruthy()
   })
 
+  it('shows the recovery recipe only when the leftover has one', async () => {
+    stubFetch(() =>
+      json({
+        cleanup: [
+          { repo: 'o/r', issue: 7, workspace_id: 'ws-1', path: '/w/ws-1', reason: 'unfinished merge', recovery: 'git -C /w/ws-1 merge --abort' },
+          { repo: 'o/r', issue: 8, workspace_id: 'ws-2', path: '/w/ws-2', reason: 'dirty worktree' },
+        ],
+      }),
+    )
+    renderWithClient(<CleanupList />)
+
+    const recipe = await screen.findByText('git -C /w/ws-1 merge --abort')
+    expect(recipe.tagName).toBe('CODE')
+    expect(screen.getAllByText(/Recover:/)).toHaveLength(1)
+  })
+
   function stubCleanup(workspaceUrl: string, workspaceId: string) {
     vi.stubGlobal(
       'fetch',
