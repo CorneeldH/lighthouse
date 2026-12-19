@@ -597,3 +597,24 @@ func TestRecordWriteAssignmentFlags(t *testing.T) {
 		"--review-mode", "codex", "--spec", "${SPEC}", "--assignment", "variant:plan_review=codex"},
 		"expect": map[string]any{"code": float64(2)}})
 }
+
+// TestStartAttemptDirLeavesTheTreeClean pins that the attempt directory lives inside the
+// repository yet never dirties it, also in a repository without the /.lighthouse/work/ rule
+// (the test world has no .gitignore): review-pair refuses a work tree that is not clean.
+func TestStartAttemptDirLeavesTheTreeClean(t *testing.T) {
+	for _, kind := range []string{"plan", "spec"} {
+		s := newScenario(t, map[string]any{})
+		doc := "${PLAN}"
+		if kind == "spec" {
+			doc = "${SPEC}"
+		}
+		s.runStep(step{"op": "run", "args": []any{"start", "--kind", kind, doc}, "bind": "a"})
+		want := filepath.Join(s.vars["repo"], ".lighthouse", "work", kind+"-review") + string(filepath.Separator)
+		if !strings.HasPrefix(s.vars["a"], want) {
+			t.Errorf("%s: attempt dir %q, want it under %q", kind, s.vars["a"], want)
+		}
+		if status := s.git("status", "--porcelain", "--untracked-files=all"); status != "" {
+			t.Errorf("%s: git status after start = %q, want empty", kind, status)
+		}
+	}
+}

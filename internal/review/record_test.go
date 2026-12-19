@@ -133,8 +133,7 @@ func TestStartReservesAnAttemptWithTheReviewedCommit(t *testing.T) {
 	run("commit", "-qm", "init")
 	deps := Deps{Now: func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) }}
 
-	tmp := t.TempDir()
-	attempt, err := Start(docsDir+"plan.md", repo, tmp, planKind, deps)
+	attempt, err := Start(docsDir+"plan.md", repo, planKind, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +149,7 @@ func TestStartReservesAnAttemptWithTheReviewedCommit(t *testing.T) {
 	}
 
 	writeFile(t, filepath.Join(repo, "docs", "plan.md"), "# changed\n")
-	_, err = Start(docsDir+"plan.md", repo, tmp, planKind, deps)
+	_, err = Start(docsDir+"plan.md", repo, planKind, deps)
 	var invalid *InvalidError
 	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "commit first") {
 		t.Errorf("Start on an uncommitted plan: error = %v, want an InvalidError with 'commit first'", err)
@@ -177,7 +176,7 @@ func TestBuildRecordTrajectory(t *testing.T) {
 		CodexVersion: func() *string { v := "codex 1"; return &v },
 		Now:          func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) },
 	}
-	attempt, err := Start(docsDir+"plan.md", repo, t.TempDir(), "plan", deps)
+	attempt, err := Start(docsDir+"plan.md", repo, "plan", deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +235,7 @@ func TestRecordAssignmentFields(t *testing.T) {
 		CodexVersion: func() *string { v := "codex 1"; return &v },
 		Now:          func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) },
 	}
-	attempt, err := Start(docsDir+"plan.md", repo, t.TempDir(), "plan", deps)
+	attempt, err := Start(docsDir+"plan.md", repo, "plan", deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +319,7 @@ func recordFixture(t *testing.T) (attempt string, in RecordInput, deps Deps) {
 		CodexVersion: func() *string { v := "codex 1"; return &v },
 		Now:          func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) },
 	}
-	attempt, err := Start(docsDir+"plan.md", repo, t.TempDir(), "plan", deps)
+	attempt, err := Start(docsDir+"plan.md", repo, "plan", deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +477,7 @@ func TestStartAcceptsAnAbsoluteDocInsideTheRepo(t *testing.T) {
 	run("add", "-A")
 	run("commit", "-qm", "init")
 	deps := Deps{Now: func() time.Time { return time.Date(2026, 11, 8, 12, 30, 45, 0, time.UTC) }}
-	attempt, err := Start(filepath.Join(repo, "docs", "plan.md"), repo, t.TempDir(), "plan", deps)
+	attempt, err := Start(filepath.Join(repo, "docs", "plan.md"), repo, "plan", deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +521,7 @@ var workDeps = Deps{
 
 func TestStartIgnoredDocNeedsNoCommit(t *testing.T) {
 	repo, doc, head := workRepo(t, "# v1\n")
-	attempt, err := Start(doc, repo, t.TempDir(), "plan", workDeps)
+	attempt, err := Start(doc, repo, "plan", workDeps)
 	if err != nil {
 		t.Fatalf("Start on an ignored, uncommitted doc: %v", err)
 	}
@@ -544,7 +543,7 @@ func TestStartIgnoredDocNeedsNoCommit(t *testing.T) {
 func TestStartTrackedDocStillNeedsCommit(t *testing.T) {
 	repo, _, _ := workRepo(t, "")
 	writeFile(t, filepath.Join(repo, "docs", "plan.md"), "# plan\n")
-	_, err := Start(docsDir+"plan.md", repo, t.TempDir(), "plan", workDeps)
+	_, err := Start(docsDir+"plan.md", repo, "plan", workDeps)
 	var invalid *InvalidError
 	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "commit first") {
 		t.Errorf("Start on an untracked, not ignored doc: error = %v, want 'commit first'", err)
@@ -554,7 +553,7 @@ func TestStartTrackedDocStillNeedsCommit(t *testing.T) {
 // buildWork starts an attempt on the work file, writes round 1 and builds the record.
 func buildWork(t *testing.T, repo, doc, head string) (attempt string, rec *orderedjson.Object) {
 	t.Helper()
-	attempt, err := Start(doc, repo, t.TempDir(), "plan", workDeps)
+	attempt, err := Start(doc, repo, "plan", workDeps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +580,7 @@ func TestRoundRecordsSnapshotArtefactHash(t *testing.T) {
 
 func TestFinalSumDiffersWhenTextChangedAfterRound1(t *testing.T) {
 	repo, doc, head := workRepo(t, "# v1\n")
-	attempt, err := Start(doc, repo, t.TempDir(), "plan", workDeps)
+	attempt, err := Start(doc, repo, "plan", workDeps)
 	if err != nil {
 		t.Fatal(err)
 	}
