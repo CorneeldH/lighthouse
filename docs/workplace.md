@@ -432,7 +432,14 @@ lopende run wordt nooit afgebroken. Daarna, in deze volgorde, en elke stap die d
    een eigen agent die nog werkt, kan na de check niets meer committen. Een eigen sessie zonder
    `session_id` die niet `done` is, is niet te stoppen: `not measurable: own session <key> has no
    session id`. Mislukt `Stop`: `not measurable: stop: …`.
-6. Een vuile worktree: `uncommitted changes`. Onder git-status vallen ook untracked bestanden.
+6. Een vuile worktree: `uncommitted changes`, met als recept `git -C <pad> status`, gevolgd door de
+   keuze om te committen en te pushen of de wijzigingen weg te gooien. Onder git-status vallen ook
+   untracked bestanden. Eén uitzondering, alleen op self: is de enige vuilheid een onafgemaakte merge
+   (`MERGE_HEAD`, geen untracked bestanden, geen gewijzigd pad buiten `HEAD...MERGE_HEAD`, dus de
+   wijzigingen die de merge binnenbrengt), staat `MERGE_HEAD` op een `origin`-ref en zit `HEAD` in de
+   gemergede PR, dan doet `Cleanup` zelf `git merge --abort` en gaat door met stap 7. Zit `HEAD` niet in
+   de gemergede PR: `unfinished merge`, met recept `git -C <pad> merge --abort`. Op een node blijft elke
+   vuile worktree `uncommitted changes`, omdat `GitMeter` geen merge-staat draagt.
 7. Commits op geen enkele `origin`-ref: `unpushed commits`. Is `HEAD` gelijk aan de head-SHA van de
    gemergede PR (`MergedHead`), dan telt dat niet: elke PR wordt squash-merged en GitHub verwijdert de
    branch, dus zonder deze uitzondering bleef elke afgeronde workspace staan.
@@ -448,8 +455,9 @@ lopende run wordt nooit afgebroken. Daarna, in deze volgorde, en elke stap die d
    Na een geslaagde `DELETE` of een 404 wist de adapter de drager; lukt dat niet, dan is dat een fout van
    `Remove`.
 
-Een vuile of niet-gepushte workspace heeft dus zijn eigen sessies gestopt en blijft staan. Is de
-workspace verwijderd, dan verdwijnt ook zijn achterblijver-record.
+Een vuile of niet-gepushte workspace heeft dus zijn eigen sessies gestopt en blijft staan;
+`lighthouse cleanup` en `/api/cleanup` tonen bij een vuile leftover het recept naast de reden
+(`recovery`). Is de workspace verwijderd, dan verdwijnt ook zijn achterblijver-record.
 
 ## Lokaal
 
