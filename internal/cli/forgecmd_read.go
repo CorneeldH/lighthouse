@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -435,8 +436,9 @@ func (e *forgeEnv) printFailedLogs(cmd *cobra.Command, number int) error {
 }
 
 func newForgeVisibilityCommand(env *forgeEnv) *cobra.Command {
-	return &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+	var asJSON *bool
+	cmd := &cobra.Command{
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "visibility", Short: "Print the visibility of the repository: public, internal or private", Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return env.write(cmd, func(f forge.Forge) error {
@@ -444,9 +446,13 @@ func newForgeVisibilityCommand(env *forgeEnv) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprintln(env.stdout(cmd), v)
-				return err
+				return env.emit(cmd, *asJSON, func(w io.Writer) error {
+					_, err := fmt.Fprintln(w, v)
+					return err
+				}, func() any { return renderVisibility(v) })
 			})
 		},
 	}
+	asJSON = addJSONFlag(cmd)
+	return cmd
 }

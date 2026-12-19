@@ -134,77 +134,75 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 ## Invariants
 
 - `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the body line shows it only after a `done` review, `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
-- A `done` `lighthouse roborev-gate record` also writes a review record under the data directory and
-  indexes it, keyed to the trajectory of `forge.repo`; without `forge.repo` it writes none,
-  `internal/roborev/reviewrecord_test.go`.
+- A `done` `lighthouse roborev-gate record` also writes a review record under the data directory and indexes it, keyed to
+  the trajectory of `forge.repo`; without `forge.repo` it writes none, `internal/roborev/reviewrecord_test.go`.
 - Self-update keeps the old binary on a bad checksum and never downgrades,
   `internal/selfupdate/selfupdate_test.go:TestRunKeepsBinaryOnBadChecksum` and
   `internal/selfupdate/selfupdate_test.go:TestRunNeverDowngrades`.
-- A release waits for the macOS tests, `internal/repopins/release_test.go:TestReleaseWaitsForMacOS`.
-- A release pushes its tag and branch atomically,
-  `internal/repopins/release_test.go:TestReleasePushesAtomically`.
+- A release waits for the macOS tests, `internal/repopins/release_test.go:TestReleaseWaitsForMacOS`, and pushes its tag and
+  branch atomically, `internal/repopins/release_test.go:TestReleasePushesAtomically`.
 - An unsigned identity in a pull request fails the CLA gate,
   `tools/check_cla/main_test.go:TestRunUnsignedIdentityExits1WithReport`.
-- The direction documents of this repo have their shape,
-  `internal/direction/direction_test.go:TestDirectionDocumentsHaveTheirShape`.
-- `lighthouse tick` skips a repo whose forge read still gives a 502, 503 or 504 after its retry and
-  exits 0; any other error exits 1,
-  `internal/cli/tick_test.go:TestTickTransientForgeErrorSkipsRepoWithExit0`.
-- `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is
-  untouched and 2 when it cannot measure,
-  `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
+- The direction documents of this repo have their shape, `internal/direction/direction_test.go:TestDirectionDocumentsHaveTheirShape`.
+- `lighthouse tick` skips a repo whose forge read still gives a 502, 503 or 504 after its retry and exits 0; any other
+  error exits 1, `internal/cli/tick_test.go:TestTickTransientForgeErrorSkipsRepoWithExit0`.
+- `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is untouched and 2 when it
+  cannot measure, `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
   `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits2`.
 - `post-artefact fetch` writes only what a trusted author posted,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
-- A command that fails exits with its own code, not a generic one,
-  `internal/cli/root_test.go:TestExecuteExitError`.
+- A command that fails exits with its own code, not a generic one, `internal/cli/root_test.go:TestExecuteExitError`.
 - Every command meets the agent checklist of [`docs/cli-inventory.md`](../cli-inventory.md), which the
   cobra tree generates (`-update`): `--json` or a reason, `Example:`, an `Exit:` line (0 ok, 1
   failure, 2 usage, 3 `COULD NOT CHECK`; the deviations are listed with an issue) and `agent.stdin`,
   `internal/cli/inventory_test.go:TestCLIInventory` and
   `internal/cli/stdin_annotated_test.go:TestStdinAnnotated`.
-- A prompt goes through `internal/prompt`: only `y` or `yes` confirms, EOF is a no,
-  `internal/prompt/prompt_test.go:TestConfirm`.
+- A prompt goes through `internal/prompt`: only `y` or `yes` confirms, EOF is a no, `internal/prompt/prompt_test.go:TestConfirm`.
 - A payload command exits 2 (64 for `pr-body-gate`) with `expects a payload on stdin, not a terminal` on a terminal,
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
   `internal/cli/jsonout_test.go:TestWriteJSON`.
-- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token
-  to the API only (never to the asset and checksum downloads) and replaces the target of a symlink,
-  not the link, `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
-  `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
+- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view
+  --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge
+  pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged),
+  `milestone create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`. `issue close`, `issue reopen`,
+  `issue block` and `label create` give a minimal object because the forge returns nothing; `visibility` wraps its value.
+  Text output and exit codes stay as they were, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestCommentJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONPartialFailure`, `internal/cli/forgecmd_write_json_test.go:TestMilestoneWriteJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestMiscWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteTextUnchanged`
+  and `internal/cli/forgecmd_write_json_test.go:TestMiscWriteTextUnchanged`.
+- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token to the API only
+  (never to the asset and checksum downloads) and replaces the target of a symlink, not the link,
+  `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`, `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
   `internal/selfupdate/selfupdate_test.go:TestRunSendsTokenToAPIOnlyNotToDownloads` and
   `internal/selfupdate/selfupdate_test.go:TestRunReplacesSymlinkTarget`.
-- Only a workflow makes a tag, and only the train decides when: `release.yml` has no `push` or
-  `schedule` trigger, so a release comes from a merged release PR on a `release/vX.Y` branch,
+- Only a workflow makes a tag, and only the train decides when: `release.yml` has no `push` or `schedule` trigger, so a
+  release comes from a merged release PR on a `release/vX.Y` branch,
   `internal/repopins/releasetrain_test.go:TestReleaseHasNoPushOrScheduleTrigger`.
-- The release logic always comes from `main`, also for what happens on a release branch,
-  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`.
-- A milestone release is refused when something was merged after the soak,
-  `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
-- A fragment an earlier release shipped is never released again, whatever the merge order; the
-  source is git, not `CHANGELOG.md`,
-  `ci/changelog/released_test.go:TestReleasedFragmentIsNotRereleased`.
+- The release logic always comes from `main`, also on a release branch,
+  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a milestone release is refused when something
+  was merged after the soak, `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
+- A fragment an earlier release shipped is never released again, whatever the merge order; the source is git, not
+  `CHANGELOG.md`, `ci/changelog/released_test.go:TestReleasedFragmentIsNotRereleased`.
 - The tag carries the built UI (`internal/web/dist`), built in a read-only job: no job that holds
   a write token runs `npm`, and a retry never rebuilds,
   `internal/repopins/release_test.go:TestWritingJobsRunNoNPM` and
   `internal/repopins/release_test.go:TestReleaseRetryDoesNotRebuild`; publishing needs the
   `go-install` job, `internal/repopins/release_test.go:TestPublishNeedsGoInstall`.
-- `contents: write` sits only in the jobs that tag or publish, and no workflow interpolates an
-  expression in a `run:` script,
-  `internal/repopins/release_test.go:TestWritePermissionOnlyWhereNeeded` and
+- `contents: write` sits only in the jobs that tag or publish, and no workflow interpolates an expression in a `run:`
+  script, `internal/repopins/release_test.go:TestWritePermissionOnlyWhereNeeded` and
   `internal/repopins/release_test.go:TestNoInputsInRunScripts`.
-- A manual `prerelease.yml` run makes `-test.N` tags only, so it never touches the dev and rc
-  numbering, `internal/repopins/release_test.go:TestPrereleaseManualRunMakesTestTagsOnly`.
-- The binary lives in `~/.local/bin` in every unit and guide, and the upgrade unit names that
-  directory where it runs, `internal/repopins/binarydir_test.go:TestUpgradeUnitWritesWhereItRuns`.
+- A manual `prerelease.yml` run makes `-test.N` tags only, so it never touches the dev and rc numbering,
+  `internal/repopins/release_test.go:TestPrereleaseManualRunMakesTestTagsOnly`.
+- The binary lives in `~/.local/bin` in every unit and guide, and the upgrade unit names that directory where it runs,
+  `internal/repopins/binarydir_test.go:TestUpgradeUnitWritesWhereItRuns`.
 - The agent install guide (`docs/site/agents/install.md`) is held to the code: every `--flag`
   exists in `init`, and the failure messages and `No changes.` are the ones `init` prints,
   `internal/repopins/docs_test.go:TestAgentGuideInitFlagsExist` and
   `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
-- `docs/install.md` has a section for each opt-in (roborev, the unblock lane, the board), and the
-  "not installed" message of `init` names the unblock section, so its heading is held,
-  `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`.
+- `docs/install.md` has a section for each opt-in (roborev, the unblock lane, the board), and the "not installed" message
+  of `init` names the unblock section, so its heading is held, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with
@@ -230,8 +228,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/direction/direction_test.go:TestCheckSkipsRepoWithoutDirectionKeys` and
   `internal/direction/direction_test.go:TestCheckStillFailsOnPartialKeys`. It checks form only,
   never whether the content is wise.
-- A PR that only edits a direction document still runs the Go checks, because those documents are
-  Go domain input, `ci/domains/domains_test.go:TestClassify`.
+- A PR that only edits a direction document still runs the Go checks, because those documents are Go domain input,
+  `ci/domains/domains_test.go:TestClassify`.
 - `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
   and with `--json` print the document of `/api/runs` and `/api/cleanup`, a leftover's `recovery` too,
   `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint` `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.

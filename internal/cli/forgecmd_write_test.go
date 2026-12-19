@@ -40,6 +40,10 @@ type writeForge struct {
 	msEdits    []msEdit
 	closed     map[int]string // CloseIssue: number -> comment
 	reopened   map[int]string
+	issue      forge.Issue      // answer of CreateIssue and EditIssue when its Number is set
+	posted     protocol.Comment // answer of the comment calls when its URL is set
+	change     forge.Change     // answer of CreateChange when its Number is set
+	milestone  forge.Milestone  // answer of CreateMilestone and EditMilestone when its Number is set
 }
 
 type msEdit struct {
@@ -54,6 +58,9 @@ func (w *writeForge) CreateIssue(_ context.Context, in forge.NewIssue) (forge.Is
 		return forge.Issue{}, w.err
 	}
 	w.created = append(w.created, in)
+	if w.issue.Number != 0 {
+		return w.issue, nil
+	}
 	return forge.Issue{Number: 41, URL: "https://x/issues/41"}, nil
 }
 func (w *writeForge) EditIssue(_ context.Context, n int, e forge.IssueEdit) (forge.Issue, error) {
@@ -61,6 +68,9 @@ func (w *writeForge) EditIssue(_ context.Context, n int, e forge.IssueEdit) (for
 		w.edits = map[int]forge.IssueEdit{}
 	}
 	w.edits[n] = e
+	if w.issue.Number != 0 {
+		return w.issue, w.err
+	}
 	return forge.Issue{Number: n}, w.err
 }
 func (w *writeForge) CreateComment(_ context.Context, n int, body string) (protocol.Comment, error) {
@@ -68,6 +78,9 @@ func (w *writeForge) CreateComment(_ context.Context, n int, body string) (proto
 		w.comments = map[int]string{}
 	}
 	w.comments[n] = body
+	if w.posted.URL != "" {
+		return w.posted, w.err
+	}
 	return protocol.Comment{URL: "https://x/c/1"}, w.err
 }
 func (w *writeForge) CreateChangeComment(ctx context.Context, n int, body string) (protocol.Comment, error) {
@@ -92,19 +105,32 @@ func (w *writeForge) SetStatus(_ context.Context, it forge.BoardItem, status str
 }
 func (w *writeForge) CreateChange(_ context.Context, in forge.NewPR) (forge.Change, error) {
 	w.changes = append(w.changes, in)
-	if w.changeErr != nil {
-		return forge.Change{Number: 12, URL: "https://x/pull/12"}, w.changeErr
+	c := forge.Change{Number: 12, URL: "https://x/pull/12"}
+	if w.change.Number != 0 {
+		c = w.change
 	}
-	return forge.Change{Number: 12, URL: "https://x/pull/12"}, w.err
+	if w.changeErr != nil {
+		return c, w.changeErr
+	}
+	if w.err != nil {
+		return forge.Change{}, w.err // a plain write error created nothing
+	}
+	return c, nil
 }
 func (w *writeForge) Milestones(context.Context, string) ([]forge.Milestone, error) {
 	return w.milestones, w.err
 }
 func (w *writeForge) CreateMilestone(_ context.Context, title, desc string) (forge.Milestone, error) {
+	if w.milestone.Number != 0 {
+		return w.milestone, w.err
+	}
 	return forge.Milestone{Number: 5, Title: title, Description: desc}, w.err
 }
 func (w *writeForge) EditMilestone(_ context.Context, n int, title, desc, state *string) (forge.Milestone, error) {
 	w.msEdits = append(w.msEdits, msEdit{n, title, desc, state})
+	if w.milestone.Number != 0 {
+		return w.milestone, w.err
+	}
 	return forge.Milestone{Number: n}, w.err
 }
 
