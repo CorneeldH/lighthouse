@@ -51,6 +51,9 @@ type Env struct {
 	LookPath         func(string) (string, error)
 	// Exists says whether a regular file is at the path.
 	Exists func(string) bool
+	// Quiet prints only deviations (FAIL, SKIPPED) and, when all is well, one summary line
+	// instead of every ok line; init runs the check this way.
+	Quiet bool
 }
 
 // DefaultEnv is the real host, for the repository at root.
@@ -79,12 +82,25 @@ func CouldNotCheck(errOut io.Writer, reason string) int {
 type report struct {
 	out      io.Writer
 	findings int
+	// quiet keeps ok lines off out; they are only counted in oks.
+	quiet bool
+	oks   int
+	// skipped says the smoke test did not run, so the summary must not claim hooks passed.
+	skipped bool
 }
 
-func (r *report) ok(msg string) { _, _ = fmt.Fprintf(r.out, "ok    %s\n", msg) }
+func (r *report) ok(msg string) {
+	r.oks++
+	if !r.quiet {
+		_, _ = fmt.Fprintf(r.out, "ok    %s\n", msg)
+	}
+}
 
 // skip says a step did not run here; it is no finding.
-func (r *report) skip(msg string) { _, _ = fmt.Fprintf(r.out, "SKIPPED  %s\n", msg) }
+func (r *report) skip(msg string) {
+	r.skipped = true
+	_, _ = fmt.Fprintf(r.out, "SKIPPED  %s\n", msg)
+}
 
 func (r *report) fail(msg string) {
 	_, _ = fmt.Fprintf(r.out, "FAIL  %s\n", msg)
@@ -119,7 +135,7 @@ func Run(env Env, out, errOut io.Writer) int {
 		all = append(all, toRegistration(reg))
 	}
 
-	r := &report{out: out}
+	r := &report{out: out, quiet: env.Quiet}
 	bash := ""
 	if env.GOOS == "windows" {
 		bash = checkGitBash(env, r)
@@ -131,6 +147,13 @@ func Run(env Env, out, errOut io.Writer) int {
 	if r.findings > 0 {
 		_, _ = fmt.Fprintf(out, "\n%d finding(s).\n", r.findings)
 		return 1
+	}
+	if env.Quiet {
+		what := "hooks, registration, line endings"
+		if r.skipped {
+			what = "registration, line endings"
+		}
+		_, _ = fmt.Fprintf(out, "ok    %d checks passed (%s)\n", r.oks, what)
 	}
 	return 0
 }
