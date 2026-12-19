@@ -16,7 +16,8 @@ import (
 // stdinRow couples one function that reads stdin to the commands that reach it. Func is the
 // path below internal/, a '#' and the name of the enclosing top-level function. Commands are
 // command paths without "lighthouse"; Value is the agent.stdin they must carry. A row without
-// commands is a function that only hands stdin on from the process (no command reads it).
+// commands (and without Value) is a function that uses stdin or a stdin helper but that no
+// command reads through: no command.
 type stdinRow struct {
 	Func     string
 	Commands []string
@@ -24,11 +25,15 @@ type stdinRow struct {
 }
 
 // stdinReaders is the coupling between the go/ast findings (every InOrStdin and os.Stdin in
-// non-test code under internal/) and the commands. It is handwork on purpose: a new reader has
-// no row and fails TestStdinAnnotated.
+// non-test code under internal/, plus every call of the helpers requirePayload and scanGateRun,
+// found at the caller) and the commands. It is handwork on purpose: a new reader, or a new caller
+// of one of the two helpers, in a function without a row fails TestStdinAnnotated.
 //
-// vuln-scan range reaches scanGateRun but ignores the reader (its fn takes `_ io.Reader`), so
-// it stays `none` and has no row. The helper requirePayload is shared by the four payload
+// Residual risk: the granularity is the top-level function. A second reader inside a function
+// that already has a row is invisible to the check; a row stands for the whole function.
+//
+// vuln-scan range calls scanGateRun but ignores the reader (its fn takes `_ io.Reader`), so it
+// stays `none`: its row has no command. The helper requirePayload is shared by the four payload
 // commands; the scan pre-push commands refuse no terminal (git always gives them a pipe).
 var stdinReaders = []stdinRow{
 	{Func: "cli/labels.go#confirmedPlan", Commands: []string{"labels migrate"}, Value: "prompt"},
@@ -39,8 +44,11 @@ var stdinReaders = []stdinRow{
 	{Func: "cli/turnroots.go#newTurnRootsCommand", Commands: []string{"turn-roots"}, Value: "payload"},
 	{Func: "cli/prbodygate.go#newPrBodyGateCommand", Commands: []string{"pr-body-gate"}, Value: "payload"},
 	{Func: "cli/payload_stdin.go#requirePayload", Commands: []string{"hook", "protocol parse-header", "turn-roots", "pr-body-gate"}, Value: "payload"},
+	{Func: "cli/secret_scan.go#newSecretScanPrePushCommand", Commands: []string{"secret-scan pre-push"}, Value: "payload"},
+	{Func: "cli/vuln_scan.go#newVulnScanPrePushCommand", Commands: []string{"vuln-scan pre-push"}, Value: "payload"},
+	{Func: "cli/vuln_scan.go#newVulnScanRangeCommand"}, // calls scanGateRun, ignores the reader: none
 	{Func: "cli/secret_scan.go#scanGateRun", Commands: []string{"secret-scan pre-push", "vuln-scan pre-push"}, Value: "payload"},
-	{Func: "cli/root.go#Execute", Commands: nil, Value: ""},
+	{Func: "cli/root.go#Execute"}, // the source of the streams: no command
 	{Func: "gate/gate.go#run", Commands: []string{"gate go", "gate node"}, Value: "passthrough"},
 }
 
@@ -48,6 +56,17 @@ var stdinReaders = []stdinRow{
 type stdinFinding struct {
 	Func string
 	Pos  token.Position
+}
+
+// stdinHelpers are the functions whose call counts as a stdin use at the caller.
+var stdinHelpers = map[string]bool{"requirePayload": true, "scanGateRun": true}
+
+func isStdinUse(n ast.Node) bool {
+	if call, ok := n.(*ast.CallExpr); ok {
+		id, isIdent := call.Fun.(*ast.Ident)
+		return isIdent && stdinHelpers[id.Name]
+	}
+	return isStdinSelector(n)
 }
 
 func isStdinSelector(n ast.Node) bool {
@@ -71,7 +90,7 @@ func findingsInFile(fset *token.FileSet, file *ast.File, rel string) []stdinFind
 			continue
 		}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			if isStdinSelector(n) {
+			if isStdinUse(n) {
 				out = append(out, stdinFinding{Func: rel + "#" + fn.Name.Name, Pos: fset.Position(n.Pos())})
 			}
 			return true
