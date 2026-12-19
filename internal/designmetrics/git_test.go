@@ -10,6 +10,14 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
+const (
+	mainBranch = "main"
+	fileA      = "a.txt"
+	fileB      = "b.txt"
+	msgOne     = "one"
+	msgTwo     = "two"
+)
+
 var day = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 
 func sha(t *testing.T, g Git, ref string) string {
@@ -23,15 +31,15 @@ func sha(t *testing.T, g Git, ref string) string {
 
 func TestResolveTreeFreshUsesOrigin(t *testing.T) {
 	rig := designmetricstest.NewRig(t)
-	rig.Commit(day, "one", map[string]string{"a.txt": "a"})
-	rig.CommitOnOrigin(day.Add(time.Hour), "two", map[string]string{"b.txt": "b"})
+	rig.Commit(day, msgOne, map[string]string{fileA: "a"})
+	rig.CommitOnOrigin(day.Add(time.Hour), msgTwo, map[string]string{fileB: "b"})
 	g := NewGit(workplace.ExecRunner(), rig.Dir)
 
-	tree, err := ResolveTree(context.Background(), g, "main")
+	tree, err := ResolveTree(context.Background(), g, mainBranch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	originSHA := sha(t, NewGit(workplace.ExecRunner(), rig.Origin), "main")
+	originSHA := sha(t, NewGit(workplace.ExecRunner(), rig.Origin), mainBranch)
 	if !tree.Fresh || tree.SHA != originSHA || tree.Ref != "origin/main" {
 		t.Fatalf("tree = %+v, want fresh origin/main at %s", tree, originSHA)
 	}
@@ -42,12 +50,12 @@ func TestResolveTreeFreshUsesOrigin(t *testing.T) {
 
 func TestResolveTreeBrokenOriginIsStale(t *testing.T) {
 	rig := designmetricstest.NewRig(t)
-	rig.Commit(day, "one", map[string]string{"a.txt": "a"})
+	rig.Commit(day, msgOne, map[string]string{fileA: "a"})
 	g := NewGit(workplace.ExecRunner(), rig.Dir)
 	known := sha(t, g, "origin/main")
 	rig.BreakOrigin()
 
-	tree, err := ResolveTree(context.Background(), g, "main")
+	tree, err := ResolveTree(context.Background(), g, mainBranch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +67,7 @@ func TestResolveTreeBrokenOriginIsStale(t *testing.T) {
 func TestResolveTreeWithoutRemoteRefFails(t *testing.T) {
 	rig := designmetricstest.NewRig(t)
 	g := NewGit(workplace.ExecRunner(), rig.Dir)
-	if _, err := ResolveTree(context.Background(), g, "main"); err == nil {
+	if _, err := ResolveTree(context.Background(), g, mainBranch); err == nil {
 		t.Fatal("want an error without origin/main")
 	}
 }
@@ -90,3 +98,49 @@ func TestGitDoRunnerErrorHidesPath(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+func TestResolveTreeNarrowedRefspecIsStillFresh(t *testing.T) {
+	rig := designmetricstest.NewRig(t)
+	rig.Commit(day, msgOne, map[string]string{fileA: "a"})
+	g := NewGit(workplace.ExecRunner(), rig.Dir)
+	if _, err := g.Do(context.Background(), "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other"); err != nil {
+		t.Fatal(err)
+	}
+	rig.CommitOnOrigin(day.Add(time.Hour), msgTwo, map[string]string{fileB: "b"})
+
+	tree, err := ResolveTree(context.Background(), g, mainBranch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originSHA := sha(t, NewGit(workplace.ExecRunner(), rig.Origin), mainBranch)
+	if !tree.Fresh || tree.SHA != originSHA {
+		t.Fatalf("tree = %+v, want fresh at %s", tree, originSHA)
+	}
+}
+
+func TestResolveTreeRejectsBadBranchBeforeFetch(t *testing.T) {
+	for _, branch := range []string{"", "-x", "--upload-pack=x", "a..b"} {
+		var calls []string
+		run := func(_ context.Context, _ time.Duration, _ string, args ...string) (string, int, error) {
+			calls = append(calls, strings.Join(args, " "))
+			if strings.Contains(strings.Join(args, " "), "check-ref-format") {
+				return "", 128, nil
+			}
+			return "", 0, nil
+		}
+		if _, err := ResolveTree(context.Background(), NewGit(run, "/r"), branch); err == nil {
+			t.Fatalf("branch %q: want an error", branch)
+		}
+		for _, c := range calls {
+			if strings.Contains(c, " fetch ") {
+				t.Fatalf("branch %q ran a fetch: %s", branch, c)
+			}
+		}
+	}
+}
+
+func TestGitDoWithoutArgsIsAnError(t *testing.T) {
+	if _, err := NewGit(workplace.ExecRunner(), t.TempDir()).Do(context.Background()); err == nil {
+		t.Fatal("want an error")
+	}
+}
