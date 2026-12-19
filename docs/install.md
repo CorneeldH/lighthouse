@@ -658,6 +658,41 @@ wordt niets geschreven) en meet op die ref.
   doel: elke run leest zijn issue en comments opnieuw (twee forge-lezingen) en print de regel
   opnieuw.
 
+### Ontwerpmetingen
+
+`lighthouse design-metrics measure [--axis <naam>] [--repo-dir <pad>] [--db <pad>]` doet één meetronde op
+de repo (nu de assen `change_amp` en `hotspots`), schrijft de kengetallen als score-records `design.*`
+([scores.md](scores.md)) onder een run-id `cli-<repo>-<tijd>` en print de detailregels. Een handmatige
+ronde telt niet mee voor *opvallend* en *stabiel*. `lighthouse design-metrics report` toont per as de
+kopwaarde, de vorige geplande ronde en het verschil. De geplande job `design-metrics` (zie
+[tick.md](tick.md#job-design-metrics)) draait dezelfde meting en opent zo nodig een beslisissue.
+
+De instellingen staan in `[design_metrics]` in `lighthouse.toml`; elke sleutel heeft een standaard, een
+repo zonder die tabel meet dus gewoon. Een onbekende sleutel of ongeldige waarde laat alleen die ene
+meting falen (CLI-exit 2), nooit het laden van de repo.
+
+```toml
+[design_metrics]
+threshold     = 0.20   # relatieve verschuiving die opvalt
+stable_rounds = 4      # rondes (change_amp: maanden) binnen de drempel voor een ratelvoorstel
+
+[design_metrics.min_delta]   # absolute ondergrens per as, naast de drempel
+duplication = 0.005
+imports     = 2
+change_amp  = 2
+hotspots    = 500
+
+[design_metrics.duplication]
+window    = 6
+min_chars = 40
+
+[design_metrics.hotspots]
+window_days = 90
+min_shared  = 5
+```
+
+De standaarden van `min_delta` zijn een eerste schatting, bij te stellen na de eerste rondes.
+
 ### Inzet, kosten en tokens
 
 `lighthouse telemetry collect [--repo-dir <pad>] [--db <pad>] [--since-last] [--dry-run]` leest de
@@ -985,7 +1020,7 @@ A repository can have runs on a fixed schedule, without an issue (#121, see
 ```toml
 [[schedule]]
 name = "codebase-map"   # required; [a-z0-9-]+, unique per repository: it goes into a branch name
-job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery or dependabot-repair
+job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery, design-metrics or dependabot-repair
 cron = "0 4 1 * *"      # required; five fields, in the local time of the host
 # profile = "software"  # the profile of the run; default [controller] profile
 
@@ -1006,7 +1041,7 @@ anchor = "2026-10-12"   # weeks-th week after it count (a week runs Monday to Su
 ```
 
 An invalid block makes the repository's config invalid, like any other config error. Jobs `map-refresh`,
-`reflect`, `map-planned`, `architecture-scan`, `measure-recovery` and `dependabot-repair` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
+`reflect`, `map-planned`, `architecture-scan`, `measure-recovery`, `design-metrics` and `dependabot-repair` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `design-metrics` takes none, see [tick.md](tick.md#job-design-metrics); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
 that names a job the binary does not know makes the tick report, at each gather of the repo,
 `lighthouse: <repo> scheduled:<name>:<slot>: no job <job>` (a line, not an error: the tick still exits 0 and
 saves its state) and start nothing.
