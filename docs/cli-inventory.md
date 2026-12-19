@@ -61,7 +61,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `evidence run` | no | → #988 | → #991 | → #992 | none |
 | `forge` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `forge advisory` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge advisory create` | no | → #987 | → #991 | → #992 | none |
+| `forge advisory create` | no | flag | → #991 | → #992 | none |
 | `forge api` | no | it prints the response body of the forge API unchanged, which is JSON when the forge answers JSON | → #991 | → #992 | none |
 | `forge issue` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `forge issue block` | no | flag | → #991 | → #992 | none |
@@ -78,7 +78,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge issue status` | no | default | → #991 | → #992 | none |
 | `forge issue view` | no | default | → #991 | → #992 | none |
 | `forge label` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
-| `forge label create` | no | → #987 | → #991 | → #992 | none |
+| `forge label create` | no | flag | → #991 | → #992 | none |
 | `forge label list` | no | default | → #991 | → #992 | none |
 | `forge milestone` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `forge milestone create` | no | flag | → #991 | → #992 | none |
@@ -91,7 +91,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `forge pr create` | no | flag | → #991 | → #992 | none |
 | `forge pr list` | no | default | → #991 | → #992 | none |
 | `forge pr view` | no | default | → #991 | → #992 | none |
-| `forge visibility` | no | → #987 | → #991 | → #992 | none |
+| `forge visibility` | no | flag | → #991 | → #992 | none |
 | `gate` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `gate go` | no | it passes the output of the command it runs through unchanged | → #991 | → #992 | passthrough |
 | `gate node` | no | it passes the output of the npm scripts it runs through unchanged | → #991 | → #992 | passthrough |

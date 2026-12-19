@@ -236,3 +236,67 @@ func TestMilestoneWriteJSONForgeError(t *testing.T) {
 		}
 	}
 }
+
+// miscWriteCases are label create, advisory create and visibility: text is their stdout without --json.
+func miscWriteCases(t *testing.T) []struct {
+	golden, text string
+	args         []string
+	forge        func() forge.Forge
+} {
+	adv := func() forge.Forge {
+		return &advisoryForge{advisory: forge.Advisory{ID: "GHSA-1", URL: "https://x/advisories/GHSA-1"}, visibility: "internal"}
+	}
+	return []struct {
+		golden, text string
+		args         []string
+		forge        func() forge.Forge
+	}{
+		{"forge_label_create", "created ready\n", []string{"label", "create", "ready", "--color", "0E8A16"},
+			func() forge.Forge { return &labelCreateForge{} }},
+		{"forge_advisory_create", "GHSA-1\nhttps://x/advisories/GHSA-1\n",
+			[]string{"advisory", "create", "--title", "T", flagBodyF, bodyFile(t, "b\n"), "--severity", "high"}, adv},
+		{"forge_visibility", "internal\n", []string{"visibility"}, adv},
+	}
+}
+
+func TestMiscWriteJSONGolden(t *testing.T) {
+	for _, c := range miscWriteCases(t) {
+		t.Run(c.golden, func(t *testing.T) {
+			code, out, errOut := runForgeEnv(writeEnv(c.forge()), append(c.args, flagJSON)...)
+			if code != 0 || errOut != "" {
+				t.Fatalf("code %d err %q", code, errOut)
+			}
+			checkGolden(t, c.golden, out)
+		})
+	}
+}
+
+func TestMiscWriteTextUnchanged(t *testing.T) {
+	for _, c := range miscWriteCases(t) {
+		t.Run(c.golden, func(t *testing.T) {
+			code, out, errOut := runForgeEnv(writeEnv(c.forge()), c.args...)
+			if code != 0 || errOut != "" || out != c.text {
+				t.Errorf("code %d out %q err %q, want out %q", code, out, errOut, c.text)
+			}
+		})
+	}
+}
+
+// With --json a forge error keeps stdout empty and the error on stderr.
+func TestMiscWriteJSONForgeError(t *testing.T) {
+	for _, c := range miscWriteCases(t) {
+		t.Run(c.golden, func(t *testing.T) {
+			f := c.forge()
+			switch v := f.(type) {
+			case *labelCreateForge:
+				v.err = errors.New("down")
+			case *advisoryForge:
+				v.err = errors.New("down")
+			}
+			code, out, errOut := runForgeEnv(writeEnv(f), append(c.args, flagJSON)...)
+			if code != 1 || out != "" || !strings.Contains(errOut, "down") {
+				t.Errorf("code %d out %q err %q", code, out, errOut)
+			}
+		})
+	}
+}

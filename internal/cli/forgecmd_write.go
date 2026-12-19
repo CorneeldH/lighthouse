@@ -607,8 +607,9 @@ var labelColorRE = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
 // A label that exists already is no error. It is also the command `init --labels` prints.
 func newForgeLabelCreateCommand(env *forgeEnv) *cobra.Command {
 	var color string
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create <name> --color <hex>", Short: "Create a label; a label that exists already is no error",
 		Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -620,11 +621,14 @@ func newForgeLabelCreateCommand(env *forgeEnv) *cobra.Command {
 				if err := f.CreateLabel(cmd.Context(), args[0], hex); err != nil {
 					return err
 				}
-				_, err := fmt.Fprintf(env.stdout(cmd), "created %s\n", args[0])
-				return err
+				return env.emit(cmd, *asJSON, func(w io.Writer) error {
+					_, err := fmt.Fprintf(w, "created %s\n", args[0])
+					return err
+				}, func() any { return renderLabel(args[0]) })
 			})
 		},
 	}
+	asJSON = addJSONFlag(cmd)
 	cmd.Flags().StringVar(&color, "color", "", "the colour, six hex digits (required)")
 	return cmd
 }
@@ -637,8 +641,9 @@ func newForgeAdvisoryCommand(env *forgeEnv) *cobra.Command {
 
 func newForgeAdvisoryCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewAdvisory
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create --title T --body-file F --severity critical|high|medium|low",
 		Short:       "File a private report (a draft security advisory on GitHub, a confidential issue on GitLab); prints its id and URL",
 		Args:        forgeArgs(0),
@@ -659,11 +664,14 @@ func newForgeAdvisoryCreateCommand(env *forgeEnv) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(env.stdout(cmd), "%s\n%s\n", adv.ID, adv.URL)
-				return err
+				return env.emit(cmd, *asJSON, func(w io.Writer) error {
+					_, err := fmt.Fprintf(w, "%s\n%s\n", adv.ID, adv.URL)
+					return err
+				}, func() any { return renderAdvisory(adv) })
 			})
 		},
 	}
+	asJSON = addJSONFlag(cmd)
 	cmd.Flags().StringVar(&in.Title, "title", "", "the title (required)")
 	cmd.Flags().String("body-file", "", "file with the body (required)")
 	cmd.Flags().StringVar(&in.Severity, "severity", "", "critical, high, medium or low (required)")

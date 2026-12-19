@@ -92,6 +92,16 @@ func renderAdvisory(a forge.Advisory) map[string]any {
 	return map[string]any{keyID: a.ID, keyURL: a.URL}
 }
 
+// renderLabel is a created label as a write command prints it.
+func renderLabel(name string) map[string]any {
+	return map[string]any{"name": name}
+}
+
+// renderVisibility is the visibility of the repository as `visibility --json` prints it.
+func renderVisibility(v string) map[string]any {
+	return map[string]any{"visibility": v}
+}
+
 // renderBlocker is one blocker of an issue: state is open or closed.
 func renderBlocker(b forge.Blocker) map[string]any {
 	return map[string]any{"number": b.Issue, "state": strings.ToLower(b.State), "repo": b.Repo, "merged_pr": b.MergedPR}
