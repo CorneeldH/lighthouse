@@ -17,6 +17,10 @@ func TestRelPath(t *testing.T) {
 		{"prefix sibling", "/a/bc", []string{"/a/b"}, ""},
 		{"root itself", "/d", []string{"/d"}, ""},
 		{"no roots", "/d/a", nil, ""},
+		{"stored relative", ".lighthouse/work/plans/p.md", []string{"/r"}, ".lighthouse/work/plans/p.md"},
+		{"relative unclean", "plans/../plans/./p.md", []string{"/r"}, "plans/p.md"},
+		{"relative escape to parent", "../p.md", []string{"/r"}, ""},
+		{"relative dot", ".", []string{"/r"}, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

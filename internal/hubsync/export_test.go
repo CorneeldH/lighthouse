@@ -227,7 +227,8 @@ func TestExportRelativePaths(t *testing.T) {
 	db := openDB(t)
 	seedFinding(t, db, "in", "low", "/data/records/a.json")
 	seedFinding(t, db, "out", "low", "/elsewhere/a.json")
-	if _, err := db.Exec(`UPDATE trajectories SET plan_path = '/repo/plans/p.md', plan_tasks = 3`); err != nil {
+	// collect and the review index store plan_path relative to the repository.
+	if _, err := db.Exec(`UPDATE trajectories SET plan_path = '.lighthouse/work/plans/p.md', plan_tasks = 3`); err != nil {
 		t.Fatal(err)
 	}
 	seedSession(t, db, "a")
@@ -242,7 +243,7 @@ func TestExportRelativePaths(t *testing.T) {
 		if _, ok := it.Fields["transcript_path"]; ok {
 			t.Errorf("transcript_path travels: %+v", it)
 		}
-		if it.Table == tableTrajectories && it.Fields["plan_path"] != "plans/p.md" {
+		if it.Table == tableTrajectories && it.Fields["plan_path"] != ".lighthouse/work/plans/p.md" {
 			t.Errorf("plan_path = %v", it.Fields["plan_path"])
 		}
 	}
