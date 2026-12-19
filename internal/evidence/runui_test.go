@@ -208,9 +208,9 @@ func TestRunSetupTimeout(t *testing.T) {
 func TestExpectedDropsTheImagePart(t *testing.T) {
 	useHeadings(t)
 	for result, want := range map[string]string{
-		"`x` · ![a](u)":          "x",
-		"`na PR: x` · ![a b](u)": "x",
-		"![logo](docs/logo.png)": "![logo](docs/logo.png)",
+		"`x` · ![a](u)":            "x",
+		"`na PR: x` · ![a b](u)":   "x",
+		"![logo](assets/logo.png)": "![logo](assets/logo.png)",
 	} {
 		if got, _ := Expected(result); got != want {
 			t.Errorf("Expected(%q) = %q, want %q", result, got, want)
