@@ -81,19 +81,16 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 ## Main flows
 
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
-  subcommand. To find where a command does its work, open its file in `internal/cli` (for
-  example `internal/cli/tick.go` or `internal/cli/init.go`) and follow the call into its area.
+  subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
-  (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
-  posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`
-  (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md).
-  `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1, or 2 for
-  `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
-  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
-  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
-  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for
-  the lighthouse repo only; they keep working under their full name.
+  (restores a spec or plan work file from the chain on the issue, trusted authors only) and
+  `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`, which prints
+  the areas a diff touches and exits 1 while one has no doc change, and `architecture closes`
+  (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
+  or 2 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
+  `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
+  last `🤖 Teruggegeven`, for a trusted token login only. `architecture` and `compare-reviewers` are `Hidden: true`.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
   ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]` and `level`.
