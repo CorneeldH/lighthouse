@@ -30,7 +30,8 @@ type stdinRow struct {
 // of one of the two helpers, in a function without a row fails TestStdinAnnotated.
 //
 // Residual risk: the granularity is the top-level function. A second reader inside a function
-// that already has a row is invisible to the check; a row stands for the whole function.
+// that already has a row is invisible to the check; a row stands for the whole function. A package-level `var f = func() { os.Stdin }` is not
+// walked either: only *ast.FuncDecl bodies are.
 //
 // vuln-scan range calls scanGateRun but ignores the reader (its fn takes `_ io.Reader`), so it
 // stays `none`: its row has no command. The helper requirePayload is shared by the four payload

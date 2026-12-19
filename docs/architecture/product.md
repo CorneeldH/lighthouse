@@ -162,9 +162,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/stdin_annotated_test.go:TestStdinAnnotated`.
 - A prompt goes through `internal/prompt`: only `y` or `yes` confirms, EOF is a no,
   `internal/prompt/prompt_test.go:TestConfirm`.
-- A payload command exits 2 with `expects a payload on stdin, not a terminal` on a terminal,
+- A payload command exits 2 (64 for `pr-body-gate`) with `expects a payload on stdin, not a terminal` on a terminal,
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
-- `--json` output goes through one `writeJSON`: indented, no HTML escaping,
+- `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
   `internal/cli/jsonout_test.go:TestWriteJSON`.
 - `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub
   token to the API only (never to the asset and checksum downloads) and replaces the target of a
