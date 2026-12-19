@@ -41,6 +41,11 @@ export function CleanupList(): JSX.Element {
                 <code>{l.path}</code>
               </p>
               <p>{l.reason}</p>
+              {l.recovery && (
+                <p>
+                  Recover: <code>{l.recovery}</code>
+                </p>
+              )}
             </li>
           ))}
         </ul>

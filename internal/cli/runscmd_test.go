@@ -245,6 +245,21 @@ func TestCleanupHumanListsLeftover(t *testing.T) {
 	}
 }
 
+func TestCleanupHumanNamesRecovery(t *testing.T) {
+	doc := workplace.CleanupDoc{Cleanup: []workplace.Leftover{{
+		Repo: "o/r", WorkspaceID: "w1", Path: "/tmp/w1",
+		Reason: "unfinished merge", Recovery: "git -C /tmp/w1 merge --abort",
+	}}}
+	var out strings.Builder
+	if err := writeCleanup(&out, doc); err != nil {
+		t.Fatal(err)
+	}
+	want := "o/r w1 /tmp/w1: unfinished merge; recover: git -C /tmp/w1 merge --abort\n"
+	if out.String() != want {
+		t.Fatalf("stdout %q, want %q", out.String(), want)
+	}
+}
+
 func TestRunsBrokenHostTomlNamesNextStep(t *testing.T) {
 	bad := filepath.Join(t.TempDir(), "host.toml")
 	if err := os.WriteFile(bad, []byte("[dispatch\n"), 0o600); err != nil {
