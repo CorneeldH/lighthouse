@@ -131,3 +131,65 @@ func inMergedPR(ctx context.Context, run Runner, path, mergedHead string) (bool,
 		return false, fmt.Errorf("git merge-base --is-ancestor: exit code %d", code)
 	}
 }
+
+// MergeHead returns the SHA of the merge the worktree is in the middle of, or "" when there is
+// none. Only exit code 1 of rev-parse means "no MERGE_HEAD"; any other failure is an error.
+func MergeHead(ctx context.Context, run Runner, path string) (string, error) {
+	out, code, err := run(ctx, gitTimeout, "git", "--no-optional-locks", "-C", path, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse MERGE_HEAD: %w", err)
+	}
+	switch code {
+	case 0:
+		return strings.TrimSpace(out), nil
+	case 1:
+		return "", nil
+	}
+	return "", fmt.Errorf("git rev-parse MERGE_HEAD: exit code %d", code)
+}
+
+// MergeOnlyDirt reports true when everything dirty in the worktree comes from the unfinished
+// merge of mergeHead: no untracked file, and every path that differs from HEAD is also a path
+// the merge brings in (merge base to mergeHead, three dots). A path changed only on the
+// branch is the user's own edit and makes it false.
+func MergeOnlyDirt(ctx context.Context, run Runner, path, mergeHead string) (bool, error) {
+	untracked, err := runGit(ctx, run, "--no-optional-locks", "-C", path, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(untracked) != "" {
+		return false, nil
+	}
+	dirty, err := runGit(ctx, run, "--no-optional-locks", "-C", path, "diff", "--name-only", "HEAD")
+	if err != nil {
+		return false, err
+	}
+	brought, err := runGit(ctx, run, "--no-optional-locks", "-C", path, "diff", "--name-only", "HEAD..."+mergeHead)
+	if err != nil {
+		return false, err
+	}
+	inMerge := map[string]bool{}
+	for _, p := range strings.Split(brought, "\n") {
+		inMerge[p] = true
+	}
+	for _, p := range strings.Split(dirty, "\n") {
+		if p != "" && !inMerge[p] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// OnOrigin reports true when sha is reachable from a ref of origin, so nothing is lost when
+// the local copy goes.
+func OnOrigin(ctx context.Context, run Runner, path, sha string) (bool, error) {
+	out, err := runGit(ctx, run, "-C", path, "rev-list", "--count", sha, "--not", "--remotes=origin")
+	if err != nil {
+		return false, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return false, fmt.Errorf("git rev-list: unexpected output %q", out)
+	}
+	return n == 0, nil
+}
