@@ -19,8 +19,8 @@ import (
 	"unicode/utf8"
 )
 
-// entry is one line of the logbook.
-type entry struct {
+// Entry is one line of the logbook.
+type Entry struct {
 	Component string    `json:"component"`
 	At        time.Time `json:"at"`
 	Line      string    `json:"line"`
@@ -101,7 +101,7 @@ func Append(root, component, firstLine string, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(entry{Component: component, At: at, Line: truncate(firstLine)})
+	data, err := json.Marshal(Entry{Component: component, At: at, Line: truncate(firstLine)})
 	if err != nil {
 		return err
 	}
@@ -138,11 +138,78 @@ func Count(root string, since time.Time) (map[string]int, error) {
 	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		var e entry
+		var e Entry
 		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Component == "" || e.At.Before(since) {
 			continue
 		}
 		counts[e.Component]++
 	}
 	return counts, sc.Err()
+}
+
+// Filter selects logbook lines. A zero field is open; Until is exclusive; Limit > 0 keeps only
+// the newest Limit lines.
+type Filter struct {
+	Component    string
+	Since, Until time.Time
+	Limit        int
+}
+
+// Entries are the logbook lines that match f, in file (chronological) order, and total, how many
+// matched before Limit cut them. No logbook yet is an empty, non-nil slice. A line that does not
+// parse, or has no component, is skipped, as in Count.
+func Entries(root string, f Filter) (entries []Entry, total int, err error) {
+	entries = []Entry{}
+	path, err := logPath(root)
+	if err != nil {
+		return nil, 0, err
+	}
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return entries, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = file.Close() }()
+	sc := bufio.NewScanner(file)
+	for sc.Scan() {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Component == "" {
+			continue
+		}
+		if f.Component != "" && e.Component != f.Component ||
+			e.At.Before(f.Since) || !f.Until.IsZero() && !e.At.Before(f.Until) {
+			continue
+		}
+		entries = append(entries, e)
+		total++
+	}
+	if err := sc.Err(); err != nil {
+		return nil, 0, err
+	}
+	if f.Limit > 0 && len(entries) > f.Limit {
+		entries = entries[len(entries)-f.Limit:]
+	}
+	return entries, total, nil
+}
+
+// ParseMoment reads an RFC3339 time, or a YYYY-MM-DD date as 00:00 UTC. With endOfDay a date
+// becomes 00:00 UTC of the next day, so an exclusive Until covers the whole day. An empty string
+// is the zero time.
+func ParseMoment(s string, endOfDay bool) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("moment %q: want RFC3339 or YYYY-MM-DD", s)
+	}
+	if endOfDay {
+		t = t.AddDate(0, 0, 1)
+	}
+	return t, nil
 }
