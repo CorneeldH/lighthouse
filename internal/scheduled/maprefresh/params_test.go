@@ -1,9 +1,12 @@
 package maprefresh
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/pack"
 )
 
 // Classification: pure logic. These tests fail if a param loses its default, a typo in a key is
@@ -14,7 +17,7 @@ func TestParseDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.command != "/gsd-map-codebase" || c.fastArgs != "--fast --focus tech+arch" || c.mapDir != ".planning/codebase" ||
+	if c.command != "/lighthouse-gsd-map-codebase" || c.fastArgs != "--fast --focus tech+arch" || c.mapDir != ".planning/codebase" ||
 		c.publishDir != "" || c.minLines != 20 || c.driftLow != 25 || c.driftHigh != 150 || c.newDirWeight != 10 ||
 		c.maxFast != 45*time.Minute || c.maxFull != 120*time.Minute {
 		t.Errorf("defaults = %+v", c)
@@ -100,5 +103,25 @@ func TestParseJoinsAllErrors(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, missing %q", err, want)
 		}
+	}
+}
+
+// Classification: a contract between the job and the pack. Fails when the default command names
+// a skill that pack/core does not ship, so a repo on the current pack gets COULD NOT CHECK at
+// every gate instead of a run.
+func TestMapRefreshDefaultCommand(t *testing.T) {
+	c, err := parse(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.command != "/lighthouse-gsd-map-codebase" {
+		t.Fatalf("command = %q, want /lighthouse-gsd-map-codebase", c.command)
+	}
+	body, err := fs.ReadFile(pack.Files, "core/skills/gsd-map-codebase/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "\nname: "+strings.TrimPrefix(c.command, "/")+"\n") {
+		t.Errorf("pack/core/skills/gsd-map-codebase/SKILL.md does not carry name: %s", strings.TrimPrefix(c.command, "/"))
 	}
 }

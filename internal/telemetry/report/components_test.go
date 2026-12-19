@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -275,7 +276,7 @@ func TestComponentsFilterAppliesToEveryBlock(t *testing.T) {
 func TestComponentsUnmeasuredBlocksHaveReason(t *testing.T) {
 	db, _ := newFixture(t)
 	r := Components(load(t, db), Filter{})
-	for _, name := range []string{"task_review", "final_review", "pr_review", "test_gate"} {
+	for _, name := range []string{"task_review", "final_review", "test_gate"} {
 		b := blockOf(t, r, name)
 		if b.Kind != "unmeasured" || b.Reason == "" || len(b.Groups) != 0 {
 			t.Errorf("block %s: Kind %q, Reason %q, groups %d; want unmeasured with reason, no groups",
@@ -491,4 +492,38 @@ func TestComponentsOptionsOrderAndShownValues(t *testing.T) {
 	eq("Routes", o.Routes, []string{"0", "2", "4a", "4c"})
 	eq("Harnesses", o.Harnesses, []string{"claude-code"})
 	eq("Models", o.Models, []string{})
+}
+
+const (
+	prReviewName = "pr_review"
+	prPath       = "/p.json"
+	sevHigh      = "high"
+	decAdopted   = "adopted"
+	decRejected  = "rejected"
+	decLeftOpen  = "left_open"
+)
+
+func TestPrReviewBlockCountsDecisions(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/r", 1)
+	b := f.addTrajectory("o/r", 2)
+	f.addFinding(a, prReviewName, "f1", sevHigh, decAdopted, prPath)
+	f.addFinding(a, prReviewName, "f2", sevHigh, decRejected, prPath)
+	f.addFinding(a, prReviewName, "f3", sevHigh, decLeftOpen, prPath)
+	f.addFinding(b, prReviewName, "f1", sevHigh, decAdopted, prPath)
+	f.addFinding(b, "plan_review", "k9", sevHigh, decAdopted, "/r.json") // another component
+
+	blk := blockOf(t, Components(load(t, db), Filter{}), prReviewName)
+	if blk.Kind == KindUnmeasured || len(blk.Groups) != 1 {
+		t.Fatalf("block = %+v; want a measured block with one group", blk)
+	}
+	g := blk.Groups[0]
+	got := []int{g.Trajectories, g.Findings, g.LeftOpen, g.Undecided, g.BySeverity[sevHigh], g.Adopted.N}
+	if want := []int{2, 4, 1, 0, 4, 3}; !slices.Equal(got, want) {
+		t.Errorf("trajectories, findings, left open, undecided, high, decided = %v; want %v", got, want)
+	}
+	// adopted 2 of 3 decided (left_open is not decided)
+	if g.Adopted.Value == nil || *g.Adopted.Value != 2.0/3.0 {
+		t.Errorf("adopted = %s; want 2 of 3", fmtMeasure(g.Adopted))
+	}
 }

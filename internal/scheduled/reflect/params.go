@@ -3,8 +3,6 @@ package reflect
 import (
 	"errors"
 	"fmt"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -15,28 +13,33 @@ import (
 // config is the validated params of one schedule of job reflect.
 type config struct {
 	command              string
-	outputDir            string // slash form, relative to the work tree
 	minSessions          int
+	minFindings          int
+	minTrajectories      int
 	windowMin, windowMax int // days
-	minLines             int
 	maxCorpus            int // bytes
 	maxPrompt            int // runes
+	maxFindingsBytes     int
+	maxFindingChars      int // runes
+	labels               []string
 	tools                []string
 	maxRuntime           time.Duration
 }
 
 func defaults() config {
 	return config{
-		command:     "/paia-reflect-skills",
-		outputDir:   "docs/developer/reflect",
-		minSessions: 20,
-		windowMin:   14,
-		windowMax:   90,
-		minLines:    20,
-		maxCorpus:   400000,
-		maxPrompt:   400,
-		tools:       []string{"Read", "Glob", "Grep", "Write"},
-		maxRuntime:  60 * time.Minute,
+		command:          "/lighthouse-reflect",
+		minSessions:      20,
+		minFindings:      30,
+		minTrajectories:  3,
+		windowMin:        14,
+		windowMax:        90,
+		maxCorpus:        400000,
+		maxPrompt:        400,
+		maxFindingsBytes: 600000,
+		maxFindingChars:  400,
+		tools:            []string{"Read", "Glob", "Grep", "Write"},
+		maxRuntime:       60 * time.Minute,
 	}
 }
 
@@ -46,8 +49,8 @@ type paramReader struct {
 	errs   []error
 }
 
-var knownKeys = []string{"command", "output_dir", "min_sessions", "window_min_days", "window_max_days", "min_lines",
-	"max_corpus_bytes", "max_prompt_chars", "tools", "max_runtime"}
+var knownKeys = []string{"command", "min_sessions", "min_findings", "min_trajectories", "window_min_days",
+	"window_max_days", "max_corpus_bytes", "max_prompt_chars", "max_findings_bytes", "max_finding_chars", "labels", "tools", "max_runtime"}
 
 func (r *paramReader) bad(key, format string, a ...any) {
 	r.errs = append(r.errs, fmt.Errorf("params %s: %s", key, fmt.Sprintf(format, a...)))
@@ -117,7 +120,9 @@ func (r *paramReader) maxRuntime(dst *time.Duration) {
 
 // toolList reads a list of strings from a TOML list or one space-separated string; a wrong
 // shape is reported and gives no tools.
-func (r *paramReader) toolList(v any) []string {
+func (r *paramReader) toolList(v any) []string { return r.toolListOf("tools", v) }
+
+func (r *paramReader) toolListOf(key string, v any) []string {
 	switch x := v.(type) {
 	case string:
 		return strings.Fields(x)
@@ -128,15 +133,31 @@ func (r *paramReader) toolList(v any) []string {
 		for _, e := range x {
 			s, isStr := e.(string)
 			if !isStr {
-				r.bad("tools", "must be a list of strings")
+				r.bad(key, "must be a list of strings")
 				return nil
 			}
 			tools = append(tools, s)
 		}
 		return tools
 	}
-	r.bad("tools", "must be a list of strings or one string")
+	r.bad(key, "must be a list of strings or one string")
 	return nil
+}
+
+func (r *paramReader) labels(dst *[]string) {
+	v, ok := r.params["labels"]
+	if !ok {
+		return
+	}
+	labels := r.toolListOf("labels", v)
+	if labels == nil {
+		return
+	}
+	if slices.ContainsFunc(labels, func(l string) bool { return strings.TrimSpace(l) == "" || strings.ContainsAny(l, "\r\n") }) {
+		r.bad("labels", "must hold non-empty one-line labels")
+		return
+	}
+	*dst = labels
 }
 
 func (r *paramReader) tools(dst *[]string) {
@@ -157,9 +178,6 @@ func (r *paramReader) validate(c config) {
 	if c.windowMin > c.windowMax {
 		r.errs = append(r.errs, fmt.Errorf("params: window_min_days %d is above window_max_days %d", c.windowMin, c.windowMax))
 	}
-	if !cleanDir(c.outputDir) {
-		r.errs = append(r.errs, fmt.Errorf("params: output_dir %s must be a clean relative path inside the repository, outside .git", scheduled.ShowPath(c.outputDir)))
-	}
 }
 
 // parse validates params over the defaults. It reports every problem; an unknown key is a
@@ -169,21 +187,18 @@ func parse(params map[string]any) (config, error) {
 	r := &paramReader{params: params}
 	r.unknownKeys()
 	r.str("command", &c.command)
-	r.str("output_dir", &c.outputDir)
 	r.num("min_sessions", &c.minSessions, 1)
+	r.num("min_findings", &c.minFindings, 1)
+	r.num("min_trajectories", &c.minTrajectories, 1)
 	r.num("window_min_days", &c.windowMin, 1)
 	r.num("window_max_days", &c.windowMax, 1)
-	r.num("min_lines", &c.minLines, 1)
 	r.num("max_corpus_bytes", &c.maxCorpus, 1000)
 	r.num("max_prompt_chars", &c.maxPrompt, 1)
+	r.num("max_findings_bytes", &c.maxFindingsBytes, 1000)
+	r.num("max_finding_chars", &c.maxFindingChars, 1)
+	r.labels(&c.labels)
 	r.maxRuntime(&c.maxRuntime)
 	r.tools(&c.tools)
 	r.validate(c)
 	return c, errors.Join(r.errs...)
-}
-
-// cleanDir reports whether p is a clean, local, slash-separated path that is not .git.
-func cleanDir(p string) bool {
-	return p != "" && p != "." && filepath.IsLocal(p) && path.Clean(p) == p && !strings.Contains(p, `\`) &&
-		p != ".git" && !strings.HasPrefix(p, ".git/")
 }

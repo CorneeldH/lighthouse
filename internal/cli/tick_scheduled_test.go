@@ -654,6 +654,9 @@ func TestScheduledJobGivesForgeAndTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if jenv.DB == nil {
+		t.Error("env DB is nil, want the tick database")
+	}
 	if jenv.Forge != forge.Forge(f) || jenv.Trusted == nil {
 		t.Errorf("env forge %v, trusted nil %v; want the repo forge and a Trusted", jenv.Forge, jenv.Trusted == nil)
 	}
