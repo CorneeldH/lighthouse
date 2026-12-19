@@ -1,0 +1,105 @@
+package cli
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/levellog"
+	"github.com/CorneeldH/lighthouse/internal/server"
+)
+
+// gitRepoDir is a git repository whose lighthouse.toml names slug.
+func gitRepoDir(t *testing.T, slug string) string {
+	t.Helper()
+	dir := repoDir(t, "[forge]\nrepo = \""+slug+"\"\n")
+	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	return dir
+}
+
+// Fails when the reader drops a repo of [dispatch] repos, or reads another repo's log.
+func TestLevelReaderFromDispatchRepos(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	first, second := gitRepoDir(t, "o/a"), gitRepoDir(t, "o/b")
+	if err := levellog.Append(first, "main-commit-gate", "blocked", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{first, second}}, "")
+	want := []server.LevelRepo{{Repo: "o/a", Available: true}, {Repo: "o/b", Available: true}}
+	if got := r.Repos(); !slices.Equal(got, want) {
+		t.Fatalf("Repos() = %+v, want %+v", got, want)
+	}
+	entries, total, err := r.Log("o/a", levellog.Filter{})
+	if lines := entryLines(entries); err != nil || total != 1 || !slices.Equal(lines, []string{"blocked"}) {
+		t.Errorf("Log(o/a) = %v, %d, %v; want the one blocked line", lines, total, err)
+	}
+	if _, total, err = r.Log("o/b", levellog.Filter{}); err != nil || total != 0 {
+		t.Errorf("Log(o/b) total = %d, err = %v; want 0 lines", total, err)
+	}
+}
+
+func entryLines(entries []levellog.Entry) []string {
+	var lines []string
+	for _, e := range entries {
+		lines = append(lines, e.Line)
+	}
+	return lines
+}
+
+// Fails when a repo that does not load is listed, or one that loads twice stays in.
+func TestLevelReaderSkipsBrokenRepos(t *testing.T) {
+	good := gitRepoDir(t, "o/a")
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{good, t.TempDir(), good}}, "")
+	if got := r.Repos(); len(got) != 0 {
+		t.Errorf("Repos() = %+v, want none: the slug is twice in [dispatch] repos", got)
+	}
+}
+
+// Fails when serve without [dispatch] repos pretends to have a checkout.
+func TestLevelReaderBareRepoUnavailable(t *testing.T) {
+	r := newLevelReader(hostconfig.Dispatch{}, "o/r")
+	got := r.Repos()
+	if len(got) != 1 || got[0].Repo != "o/r" || got[0].Available || !strings.Contains(got[0].Reason, "[dispatch] repos") {
+		t.Fatalf("Repos() = %+v, want o/r unavailable naming [dispatch] repos", got)
+	}
+	if _, err := r.Report("o/r", time.Time{}); !errors.Is(err, server.ErrLevelUnavailable) {
+		t.Errorf("Report err = %v, want ErrLevelUnavailable", err)
+	}
+	if _, _, err := r.Log("o/r", levellog.Filter{}); !errors.Is(err, server.ErrLevelUnavailable) {
+		t.Errorf("Log err = %v, want ErrLevelUnavailable", err)
+	}
+}
+
+// Fails when a checkout that disappeared after loading stays available or gives a plain error.
+func TestLevelReaderMissingCheckout(t *testing.T) {
+	dir := gitRepoDir(t, "o/a")
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{dir}}, "")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.Report("o/a", time.Time{})
+	if !errors.Is(err, server.ErrLevelUnavailable) || !strings.Contains(err.Error(), dir+": no git repository") {
+		t.Errorf("Report err = %v, want ErrLevelUnavailable with %q", err, dir+": no git repository")
+	}
+	if got := r.Repos(); len(got) != 1 || got[0].Available || got[0].Reason != dir+": no git repository" {
+		t.Errorf("Repos() = %+v, want o/a unavailable with the reason", got)
+	}
+}
+
+// Fails when a slug outside Repos is treated as unavailable instead of unknown.
+func TestLevelReaderUnknownRepo(t *testing.T) {
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{gitRepoDir(t, "o/a")}}, "")
+	if _, err := r.Report("x/y", time.Time{}); !errors.Is(err, server.ErrUnknownLevelRepo) {
+		t.Errorf("Report err = %v, want ErrUnknownLevelRepo", err)
+	}
+	if _, _, err := r.Log("x/y", levellog.Filter{}); !errors.Is(err, server.ErrUnknownLevelRepo) {
+		t.Errorf("Log err = %v, want ErrUnknownLevelRepo", err)
+	}
+}
