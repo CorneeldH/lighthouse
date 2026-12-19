@@ -601,6 +601,24 @@ func TestWantedLabelsIncludesStatusLabelsInLabelMode(t *testing.T) {
 	}
 }
 
+// Classification: io. Fails when a status label that the taxonomy already names (in any case) is
+// wanted twice.
+func TestWantedLabelsStatusLabelInTaxonomyIsNotDuplicated(t *testing.T) {
+	root := setup(t, tomlLabelMode, true)
+	p := filepath.Join(root, projectconfig.DefaultLabelsPath)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("| Label | Color |\n|---|---|\n| `Controller` | `AABBCC` |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := wantedNames(t, root)
+	want := []string{"Controller:AABBCC", "to-do:5319e7", "in-progress:5319e7"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("wanted = %v, want %v", got, want)
+	}
+}
+
 func TestWantedLabelsBoardModeUnchanged(t *testing.T) {
 	for _, name := range wantedNames(t, setup(t, tomlForge, true)) {
 		if strings.HasSuffix(name, ":5319e7") {

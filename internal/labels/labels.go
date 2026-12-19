@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -162,7 +163,12 @@ func wantedLabels(root string, cfg *config.Config) ([]Label, error) {
 	if len(wanted) == 0 {
 		return nil, fmt.Errorf("no labels found in %s", taxonomy)
 	}
-	return append(wanted, statusLabels(cfg)...), nil
+	for _, sl := range statusLabels(cfg) {
+		if !slices.ContainsFunc(wanted, func(l Label) bool { return strings.EqualFold(l.Name, sl.Name) }) {
+			wanted = append(wanted, sl)
+		}
+	}
+	return wanted, nil
 }
 
 // statusLabelColor is the one colour of the status labels (label mode); it is not configurable.
