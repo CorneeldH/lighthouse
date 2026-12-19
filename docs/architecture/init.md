@@ -102,18 +102,15 @@ uses (`lighthouse.toml`, `host.toml`).
   (known follow-up). The free-form tables (`components`, the option tables) are not checked.
   `config.RemovedKeys` lists the keys that left the schema, with the first release that no longer
   reads them; a key with a `Hint` names its own cleanup route, and a key without one is removed
-  from `lighthouse.toml` by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key
-  it drops. `init` itself reads with `config.LoadTolerant`, so a repo with a stale key can still
-  be upgraded.
-- **agentsview.** `internal/agentsview` recognises a running agentsview (`GET /api/ping`, marker
-  `service":"agentsview"`). The first init offers the integration through `offerAgentsview` in
-  `internal/initcmd` (default `http://127.0.0.1:8080`, or `--agentsview-url`) and writes
-  `[agentsview]` plus `[dispatch] transcript_url = "<url>/sessions/{session}"` into `host.toml`; a
-  no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives at
-  most one note that names the two lines to add to `host.toml` by hand.
+  from `lighthouse.toml` by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
+  `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
+- **agentsview.** `internal/agentsview` recognises a running agentsview (`GET /api/ping`). The
+  first init offers the integration through `offerAgentsview` (default `http://127.0.0.1:8080`, or
+  `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
+  a no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives
+  at most one note naming the two lines to add by hand.
 - **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
-  repo, its user and its plugins, and reports overlap with what lighthouse installed; the first
-  init runs it.
+  repo, its user and its plugins and reports overlap; the first init runs it.
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
   `.lighthouse/components.toml`, a file unit of the `core` pack. A component set to `off` is not
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
@@ -122,14 +119,17 @@ uses (`lighthouse.toml`, `host.toml`).
   finds), the labels file (`--labels`) and the direction documents (`--direction`) once, adds the
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
   answers. Uninstall leaves the seeded files, the host file and the labels on the forge in place
-  and reports them.
+  and reports them. An existing seeded file is reported as `<kind>: <path> present`, the direction
+  documents as one line (`direction: 3 documents present`),
+  `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template
   is `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once
   the file is filled in. An existing file is the project's, never overwritten, also not with
   `--force`. The sha256 of what init wrote goes to `seeds` in `.lighthouse/created.toml`;
-  uninstall removes the file only while it still has that content, else it reports `kept:`. A repo with its glossary elsewhere also gets the default file on
-  `init --upgrade`, unless it sets `[paths] glossary` or turns the component off. The core block of
+  uninstall removes the file only while it still has that content, else it reports `kept:`. A repo
+  with its glossary elsewhere also gets the default file on `init --upgrade`, unless it sets
+  `[paths] glossary` or turns the component off. The core block of
   `AGENTS.md` points agents at `lighthouse config paths.glossary` (this repo:
   [woordenlijst.md](../woordenlijst.md)).
 - **Checks after writing.** Init runs the agent audit (first init or `--audit`),
