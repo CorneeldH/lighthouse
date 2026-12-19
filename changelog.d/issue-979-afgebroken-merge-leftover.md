@@ -1,4 +1,4 @@
 ---
 type: fixed
 ---
-Het opruimen ruimt een workspace op die alleen een afgebroken merge overhoudt, en een vuile achterblijver toont nu een herstelrecept.
+Cleanup now removes a workspace whose only leftover is an unfinished merge, and a dirty leftover shows a recovery recipe in `lighthouse cleanup`, `/api/cleanup` and the UI.
