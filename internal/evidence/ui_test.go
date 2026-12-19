@@ -115,3 +115,17 @@ func TestLoadUIWithoutCommandIsNil(t *testing.T) {
 		t.Fatalf("loadUI = %v, %v", u, err)
 	}
 }
+
+// A backslash is a separator on some systems: `e2e/foo\..\..\outside.ts` must not pass the prefix.
+func TestUnderDirRefusesBackslash(t *testing.T) {
+	for _, arg := range []string{`e2e/foo\..\..\outside.ts`, `e2e\a.ts`, `e2e/a\.ts:3`} {
+		if underDir(arg, "e2e/") {
+			t.Errorf("underDir(%q) accepted a backslash", arg)
+		}
+	}
+	for _, arg := range []string{"e2e/a.ts", "e2e/sub/b.ts:12"} {
+		if !underDir(arg, "e2e/") {
+			t.Errorf("underDir(%q) refused a normal path", arg)
+		}
+	}
+}

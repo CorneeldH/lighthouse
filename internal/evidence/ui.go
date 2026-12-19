@@ -100,7 +100,7 @@ func underDir(arg, dir string) bool {
 	if i := strings.LastIndex(arg, ":"); i >= 0 && i < len(arg)-1 && allDigits(arg[i+1:]) {
 		file = arg[:i]
 	}
-	if strings.HasPrefix(file, "/") {
+	if strings.HasPrefix(file, "/") || strings.Contains(file, `\`) {
 		return false
 	}
 	n := pyNormpath(file)
