@@ -24,12 +24,13 @@ type pauseEnv struct {
 func newPauseCommand() *cobra.Command {
 	var until string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample),
 		Use:         "pause [off]",
 		Short:       "Pause the dispatcher, or lift the pause",
 		Long: "Write the pause flag: the dispatcher starts nothing until the given time. Without --until the\n" +
 			"pause lasts until the start of [dispatch] night; at night --until is required. --until HH:MM is\n" +
-			"the next such wall-clock time, within 24 hours. \"pause off\" removes the flag.",
+			"the next such wall-clock time, within 24 hours. \"pause off\" removes the flag.\n\n" +
+			"Exit: 0 ok | 1 wrong usage or failure.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			off := false

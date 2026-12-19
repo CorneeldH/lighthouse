@@ -26,10 +26,12 @@ var selfupdateRun = selfupdate.Run
 
 func newChannelCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints one word, release or dev, that a script reads as is", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints one word, release or dev, that a script reads as is", annExample, todoExample),
 		Use:         "channel",
 		Short:       "Print the stored self-update channel (release or dev)",
-		Args:        cobra.NoArgs,
+		Long: "Print the stored self-update channel, release or dev.\n\n" +
+			"Exit: 0 ok | 1 wrong usage or failure.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path := selfupdate.ChannelPath()
 			if path == "" {

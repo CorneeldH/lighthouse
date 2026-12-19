@@ -42,11 +42,12 @@ func newServeCommand() *cobra.Command {
 	var addr, dbPath, repo, forgeURL string
 	var overviewInterval time.Duration
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it runs the server, whose endpoints serve the JSON", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it runs the server, whose endpoints serve the JSON", annExample, todoExample),
 		Use:         "serve",
 		Short:       "Run the lighthouse server",
 		Long: "Run the lighthouse server: the API and the web UI on one address. SIGINT and SIGTERM\n" +
-			"stop it cleanly; only one server runs per database.",
+			"stop it cleanly; only one server runs per database.\n\n" +
+			"Exit: 0 stopped by SIGINT or SIGTERM | 1 wrong usage or failure.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if overviewInterval <= 0 {

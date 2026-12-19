@@ -93,6 +93,24 @@ var exitPins = map[string]exitPin{
 	"lint check":                       {[]string{"lint", "check", "--no-such-flag"}, 3, "COULD NOT CHECK"},
 	"memory scan":                      {[]string{"memory", "scan", "--format", "xml"}, 2, "error"},
 	"pins lane":                        {[]string{"pins", "lane", "extra"}, 1, "wrong usage"},
+
+	// dispatch and sessions. Every pin fails before a side effect: serve on a non-positive
+	// overview interval, push-workflows on its missing flags, board-start and route-mark (raw
+	// arguments) on a wrong argument list, tick and the rest on cobra or argument validation.
+	"ask":                {[]string{"ask", "--no-such-flag"}, 1, "wrong usage"},
+	"board-start":        {[]string{"board-start", "--reopen"}, 1, "--reopen failed"},
+	"channel":            {[]string{"channel", "--no-such-flag"}, 1, "wrong usage"},
+	"gather":             {[]string{"gather", "--no-such-flag"}, 1, "wrong usage"},
+	"handle-return":      {[]string{"handle-return", "abc"}, 1, "wrong usage"},
+	"pause":              {[]string{"pause", "bogus"}, 1, "wrong usage"},
+	"push-workflows":     {[]string{"push-workflows"}, 1, "wrong usage"},
+	"red-cause":          {[]string{"red-cause", "abc"}, 2, "wrong usage"},
+	"route-mark":         {[]string{"route-mark"}, 1, "wrong usage"},
+	"run":                {[]string{"run", "--no-such-flag"}, 1, "wrong usage"},
+	"serve":              {[]string{"serve", "--overview-interval", "0s"}, 1, "wrong usage"},
+	"tick":               {[]string{"tick", "--no-such-flag"}, 1, "wrong usage"},
+	"triage":             {[]string{"triage", "--no-such-flag"}, 2, "wrong usage"},
+	"unblock-dependents": {[]string{"unblock-dependents", "--no-such-flag"}, 2, "wrong usage"},
 }
 
 // runPin runs the pinned args through execute on a fresh root and returns the exit code.

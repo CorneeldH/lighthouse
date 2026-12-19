@@ -55,7 +55,7 @@ func newPushWorkflowsCommand() *cobra.Command {
 func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 	var o pushOptions
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "a step of a controller run that tick starts; it pushes and posts on the forge", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "a step of a controller run that tick starts; it pushes and posts on the forge", annExample, todoExample),
 		Use:         "push-workflows",
 		Short:       "Push a run's workflow changes after the floor, the policy and the review (tick starts it)",
 		Long: "Push the branch of a controller run whose range touches .github/workflows/. Tick starts it for a\n" +
@@ -66,7 +66,8 @@ func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 			"token and push exactly that SHA. A red step posts a question and closes the push row.\n\n" +
 			"With --merge --pr <n> --sha <head> it merges that PR with the workflow token instead, only\n" +
 			"when the SHA it pushed last on the PR's branch is an ancestor of the head and nothing under\n" +
-			".github/workflows/ changed after it. Tick starts it for a green PR the pusher pushed to.",
+			".github/workflows/ changed after it. Tick starts it for a green PR the pusher pushed to.\n\n" +
+			"Exit: 0 ok | 1 wrong usage or failure.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := o.check(); err != nil {

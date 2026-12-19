@@ -18,12 +18,14 @@ func newBoardStartCommand() *cobra.Command { return newBoardStartCommandWith(new
 // tokenFallback when no variable holds one.
 func newBoardStartCommandWith(o *forgeOpener) *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample),
 		Use:         "board-start <nr> | --reopen <nr>",
 		Short:       "Move a picked-up issue to In progress on the project board (--reopen: from Done)",
-		Long: "Without --reopen: To do and On hold become In progress; never fails hard, always exit 0.\n" +
-			"With --reopen: Done becomes In progress, fail-closed (exit 1 on any deviation).\n" +
-			"Without [forge.board] both print `board: skipped` and exit 0; a broken config exits 2.",
+		Long: "Without --reopen: To do and On hold become In progress; a forge error or a wrong argument\n" +
+			"prints one line and still exits 0.\n" +
+			"With --reopen: Done becomes In progress, fail-closed (any deviation is a failure).\n" +
+			"Without [forge.board] both print `board: skipped` and exit 0.\n\n" +
+			"Exit: 0 ok or skipped | 1 --reopen failed (wrong usage or any deviation) | 2 broken config.",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env := boardstart.Env{Config: boardstart.LoadConfig, Forge: forgeOpenWith(o, loadRepoAtConfigPath)}
