@@ -100,16 +100,17 @@ func TestEvidenceRunCommand(t *testing.T) {
 func TestEvidenceCommandUsageErrors(t *testing.T) {
 	gateProject(t)
 	const (
-		top = "usage: lighthouse evidence [-h] {check,run} ...\n"
+		top = "usage: lighthouse evidence [-h] {check,run,publish} ...\n"
 		chk = "usage: lighthouse evidence check [-h] cell\n"
 		run = "usage: lighthouse evidence run [-h] --issue ISSUE --body-file BODY_FILE --cwd CWD [--before-pr]\n"
+		pub = "usage: lighthouse evidence publish [-h] --issue ISSUE --command COMMAND [--cwd CWD] png\n"
 	)
 	tests := []struct {
 		args    []string
 		wantErr string
 	}{
 		{nil, top + "lighthouse evidence: error: the following arguments are required: cmd\n"},
-		{[]string{"foo"}, top + "lighthouse evidence: error: argument cmd: invalid choice: 'foo' (choose from check, run)\n"},
+		{[]string{"foo"}, top + "lighthouse evidence: error: argument cmd: invalid choice: 'foo' (choose from check, run, publish)\n"},
 		{[]string{"--bogus"}, top + "lighthouse evidence: error: unknown flag: --bogus\n"},
 		{[]string{"check"}, chk + "lighthouse evidence check: error: the following arguments are required: cell\n"},
 		{[]string{"check", "a", "b"}, chk + "lighthouse evidence check: error: unrecognized arguments: b\n"},
@@ -118,12 +119,30 @@ func TestEvidenceCommandUsageErrors(t *testing.T) {
 		{[]string{"run", "--issue", "5"}, run + "lighthouse evidence run: error: the following arguments are required: --body-file, --cwd\n"},
 		{[]string{"run", "--issue", "5", "--body-file", "b", "--cwd", "c", "extra"}, run + "lighthouse evidence run: error: unrecognized arguments: extra\n"},
 		{[]string{"run", "--bogus"}, run + "lighthouse evidence run: error: unknown flag: --bogus\n"},
+		{[]string{"publish"}, pub + "lighthouse evidence publish: error: the following arguments are required: png\n"},
+		{[]string{"publish", "a.png"}, pub + "lighthouse evidence publish: error: the following arguments are required: --issue, --command\n"},
+		{[]string{"publish", "a.png", "--issue", "5"}, pub + "lighthouse evidence publish: error: the following arguments are required: --command\n"},
+		{[]string{"publish", "a.png", "b.png", "--issue", "5", "--command", "c"}, pub + "lighthouse evidence publish: error: unrecognized arguments: b.png\n"},
+		{[]string{"publish", "a.png", "--issue", "x", "--command", "c"}, pub + "lighthouse evidence publish: error: argument --issue: invalid int value: 'x'\n"},
+		{[]string{"publish", "--bogus"}, pub + "lighthouse evidence publish: error: unknown flag: --bogus\n"},
 	}
 	for _, tt := range tests {
 		code, out, errOut := runCommand("", append([]string{"evidence"}, tt.args...)...)
 		if code != 2 || out != "" || errOut != tt.wantErr {
 			t.Errorf("%q: code %d out %q err %q, want 2 \"\" %q", tt.args, code, out, errOut, tt.wantErr)
 		}
+	}
+}
+
+// publish passes png, --issue, --command and --cwd to evidence.Publish: without
+// evidence.ui_command it refuses with the reason on stderr, exit 1, and runs nothing.
+func TestEvidencePublishCommandRefuses(t *testing.T) {
+	gateProject(t)
+	dir := t.TempDir()
+	code, out, errOut := runCommand("", "evidence", "publish", "shot.png", "--issue", "5",
+		"--command", "`sh e2e/make.sh`", "--cwd", dir)
+	if code != 1 || out != "" || errOut != "evidence publish needs evidence.ui_command\n" {
+		t.Errorf("code %d out %q err %q, want 1 \"\" and the reason", code, out, errOut)
 	}
 }
 

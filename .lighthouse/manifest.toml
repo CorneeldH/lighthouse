@@ -29,7 +29,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-close-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "db20ceeca4b8112a9276c0299ad92ebae7f7e0fc59b65f5676ca99abb3c923cc"
+sha256 = "a16a3b11d6f246363493ec132c0e6a045063f4b195d9c5fed1f9b1765faeffbe"
 
 [[unit]]
 kind = "file"
@@ -68,6 +68,13 @@ sha256 = "cbc4a1a6755140435468131fb128eaffc28a9dbbadca3e1466ffa435ea9d3948"
 
 [[unit]]
 kind = "file"
+path = ".agents/skills/lighthouse-gsd-map-codebase/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "c4d72cfc9cdbe1f6bde47bc47746856794cc62feda8f17b49fad65307725eba0"
+
+[[unit]]
+kind = "file"
 path = ".agents/skills/lighthouse-map-planned/SKILL.md"
 package = "core"
 version = "dev"
@@ -86,6 +93,13 @@ path = ".agents/skills/lighthouse-place-instruction/SKILL.md"
 package = "core"
 version = "dev"
 sha256 = "49f7b155c89369861be1d85e03f055aecd842cd1f8840e7426cfc18a4d51fb26"
+
+[[unit]]
+kind = "file"
+path = ".agents/skills/lighthouse-reflect/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "1337c5f2c6d614f215628db8d2b8176f95dd14816af672581f45f61b862b97d5"
 
 [[unit]]
 kind = "file"
@@ -211,7 +225,14 @@ kind = "file"
 path = ".agents/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "f860961965166adb5ff53c10f2bbf18e9627585fae310709b4d24348779709d4"
+sha256 = "580c8a9abc3457008b6db3ba11cad610196ae28fa1b86f91ffc42c7ab16ebec2"
+
+[[unit]]
+kind = "file"
+path = ".claude/agents/lighthouse-gsd-codebase-mapper.md"
+package = "core"
+version = "dev"
+sha256 = "e0a52fa5aab0623c09c069ecbf75c2713c473260b4fe30d35dcd27339871aa2e"
 
 [[unit]]
 kind = "file"
@@ -558,7 +579,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-close-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "4e56a220bfdf45cd4d09217e506bb7c14cbfa2fe09723469be73a61f4b21373b"
+sha256 = "ab3714a5a6524a5f15ae95ae1ba2f4ba8aaed8b05f950d89bbba366ded813a8f"
 
 [[unit]]
 kind = "file"
@@ -597,6 +618,13 @@ sha256 = "27cf52592ff6c00b69a27439ae9b5e697637f27bbee2d575e30d7f70986a698e"
 
 [[unit]]
 kind = "file"
+path = ".claude/skills/lighthouse-gsd-map-codebase/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "c4d72cfc9cdbe1f6bde47bc47746856794cc62feda8f17b49fad65307725eba0"
+
+[[unit]]
+kind = "file"
 path = ".claude/skills/lighthouse-map-planned/SKILL.md"
 package = "core"
 version = "dev"
@@ -615,6 +643,13 @@ path = ".claude/skills/lighthouse-place-instruction/SKILL.md"
 package = "core"
 version = "dev"
 sha256 = "49f7b155c89369861be1d85e03f055aecd842cd1f8840e7426cfc18a4d51fb26"
+
+[[unit]]
+kind = "file"
+path = ".claude/skills/lighthouse-reflect/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "1337c5f2c6d614f215628db8d2b8176f95dd14816af672581f45f61b862b97d5"
 
 [[unit]]
 kind = "file"
@@ -740,7 +775,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "f860961965166adb5ff53c10f2bbf18e9627585fae310709b4d24348779709d4"
+sha256 = "580c8a9abc3457008b6db3ba11cad610196ae28fa1b86f91ffc42c7ab16ebec2"
 
 [[unit]]
 kind = "file"
@@ -803,7 +838,7 @@ kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "35a7de9ba1405624c97b7c6b199ecf2744107b05ccc4c40bcf2f0b3afe78572b"
+sha256 = "38d8e8fc3ac613f22d696f88b50b645c75558b1da9b96befce844da25758884d"
 
 [[unit]]
 kind = "file"

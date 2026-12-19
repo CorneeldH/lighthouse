@@ -127,13 +127,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 
 ## Invariants
 
-- A failed build wins over an older overview: the API answers with the error, not stale data,
-  `internal/server/refresher_test.go:TestRefresherFailureWinsOverOlderOverview`.
-- An empty list is an array, never null,
-  `internal/server/forge_test.go:TestEmptyListIsArray` and
-  `internal/server/priorities_test.go:TestPrioritiesEmptyListsAreArrays`.
-- One failing build does not take the other endpoints down,
-  `internal/server/priorities_test.go:TestPrioritiesBuildFailureIs502AndOthersStillServe`.
+- A failed build wins over an older overview: the API answers with the error, not stale data, `internal/server/refresher_test.go:TestRefresherFailureWinsOverOlderOverview`.
+- An empty list is an array, never null, `internal/server/forge_test.go:TestEmptyListIsArray` and `internal/server/priorities_test.go:TestPrioritiesEmptyListsAreArrays`.
+- One failing build does not take the other endpoints down, `internal/server/priorities_test.go:TestPrioritiesBuildFailureIs502AndOthersStillServe`.
 - Only allowed hosts reach the API,
   `internal/server/host_test.go:TestHostRefused`.
 - The seen-write refuses a body that is not `application/json` (415), an `Origin` that differs from
@@ -251,6 +247,10 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/telemetry/report/label_test.go:TestComparisonLabel`,
   `internal/telemetry/report/components_test.go:TestComponentsLabelCorrelationAndAssigned` and
   `web/src/components/telemetry/telemetry.test.tsx`.
+- Roborev findings are indexed in `findings` with `reviewer_source` `roborev` and component
+  `pr_review`; the telemetry component block counts them in one group, not as a comparison, because
+  roborev writes no `review_runs` row,
+  `internal/telemetry/report/components_test.go`.
 - The trajectory detail shows keys, severity, decision and `record_path` of findings, never text of
   a review or transcript,
   `internal/telemetry/report/detail_test.go:TestLoadDetailListsFindingsWithoutContent`.

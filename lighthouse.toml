@@ -179,3 +179,10 @@ cron = "0 6 1 1,4,7,10 *"
 
 [schedule.params]
 labels = ["2-area:core"]
+
+# Geplande run (docs/tick.md, *Job `reflect`*): wekelijks; leert van prompts en terugkerende
+# reviewbevindingen, één beslisissue met lessen en skill-kandidaten. Alle params op hun standaard.
+[[schedule]]
+name = "reflect"
+job  = "reflect"
+cron = "0 7 * * 1"

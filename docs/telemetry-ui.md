@@ -34,8 +34,12 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   voor zover het blok dat telt: buiten het cohort bij de reviewblokken, geen of gemengde lane bij
   `lane`, en lopend of zonder herstelmeting bij elk blok. Trajecten zonder model of met meer dan
   één harness staan in geen blok en ook niet in die regel; Coverage telt ze (`no_model`,
-  `harness_mixed`). `task_review`, `final_review`, `pr_review` en `test_gate` hebben (nog) geen
-  bron: zij staan er zonder label, alleen met hun reden.
+  `harness_mixed`). `task_review`, `final_review` en `test_gate` hebben (nog) geen bron: zij staan
+  er zonder label, alleen met hun reden. `pr_review` is geen vergelijking: roborev schrijft geen
+  `review_runs`-rij, dus geen cohort plaatst een traject met of zonder. Het blok heeft één groep
+  `roborev` over de trajecten met bevindingen van `component = 'pr_review'`: het aantal
+  bevindingen, de verdeling naar ernst, hoeveel `left_open` of zonder besluit zijn, en Adopted over
+  de bevindingen met een besluit. Het blok draagt geen label.
 - **Timeline.** Per ISO-week de kosten (staven) en de mensvragen (lijn), en daaronder een tabel met
   per week de afgeronde trajecten en hoeveel daarvan hersteld moesten worden. Een week vóór de
   eerste meting van een reeks is *not measured*, niet 0. De kosten vallen in de week van
@@ -82,7 +86,9 @@ zijn:
   specreview kost is niet te scheiden van de rest van het traject (`review costs: not recorded`);
 - `task_review`: een SDD-ledger komt alleen met een handmatige `review-index --ledger` in de
   database en heeft geen besluit per bevinding;
-- `final_review`, `pr_review` en `test_gate`: geen bron in deze milestone;
+- `final_review` en `test_gate`: geen bron in deze milestone; `pr_review` heeft er een (de
+  roborev-bevindingen, zie [`review-index.md`](review-index.md)) en staat in Coverage met het
+  aantal geïndexeerde bevindingen;
 - Codex en OpenCode als harness: geen bron tot Explore/exploit.
 
 ## Wat het tabblad vult

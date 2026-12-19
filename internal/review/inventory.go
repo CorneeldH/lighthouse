@@ -12,14 +12,25 @@ import (
 	"strings"
 )
 
+// The line formats of the listing: label, schema, then the reason or the trajectory.
+const (
+	lineUnlinked = "%s %s → ongekoppeld: %s\n"
+	lineRecord   = "%s %s → %s#%d (record)\n"
+)
+
+// schemaOf is the schema column of the listing.
+func schemaOf(v int) string { return fmt.Sprintf("schema=%d", v) }
+
 // Inventory prints, without writing anything and without a database, what the indexer would make
 // of every review record in dataRoot: one line per newest attempt, then a table of counts per
-// kind, schema_version and outcome, then what the indexer does not read. It calls derive exactly
-// as the indexer does for a record without trajectory, but applies no cost rules and no stored links.
+// kind, schema_version and outcome, then what the indexer does not read. It walks plan, spec and
+// roborev records, as the indexer does. It calls derive exactly as the indexer does for a plan or
+// spec record without trajectory, but applies no cost rules and no stored links; a roborev record
+// is read with the indexer's own parser, since it always carries its trajectory.
 func Inventory(dataRoot string, repos []ServedRepo, w io.Writer) error {
 	counts := map[string]int{}
 	older, noRecord := 0, 0
-	for _, kind := range []string{"plan", "spec"} {
+	for _, kind := range []string{"plan", "spec", roborevKind} {
 		chains, err := os.ReadDir(filepath.Join(dataRoot, kind+"-review"))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -89,6 +100,30 @@ func inventoryChain(w io.Writer, kind, chainDir string, repos []ServedRepo, coun
 		return older, noRecord, nil // no record.json: counted above
 	}
 	label := kind + "/" + filepath.Base(chainDir) + "/" + filepath.Base(filepath.Dir(recordPath))
+	if kind == roborevKind {
+		inventoryRoborev(w, label, data, counts)
+	} else {
+		inventoryRecord(w, kind, label, data, repos, counts)
+	}
+	return older, noRecord, nil
+}
+
+// inventoryRoborev prints the line of one roborev record and adds it to counts: its trajectory, or
+// why the indexer would skip it (parseRoborevRecord).
+func inventoryRoborev(w io.Writer, label string, data []byte, counts map[string]int) {
+	doc, _, reason := parseRoborevRecord(data)
+	schema := schemaOf(doc.SchemaVersion)
+	if reason != "" {
+		_, _ = fmt.Fprintf(w, lineUnlinked, label, schema, reason)
+		counts[roborevKind+" "+schema+" skipped"]++
+		return
+	}
+	_, _ = fmt.Fprintf(w, lineRecord, label, schema, doc.Trajectory.Repo, doc.Trajectory.Issue)
+	counts[roborevKind+" "+schema+" record"]++
+}
+
+// inventoryRecord prints the line of one plan or spec record and adds it to counts.
+func inventoryRecord(w io.Writer, kind, label string, data []byte, repos []ServedRepo, counts map[string]int) {
 	var doc struct {
 		SchemaVersion int    `json:"schema_version"`
 		ChainKey      string `json:"chain_key"`
@@ -103,13 +138,13 @@ func inventoryChain(w io.Writer, kind, chainDir string, repos []ServedRepo, coun
 	if err := json.Unmarshal(data, &doc); err != nil {
 		_, _ = fmt.Fprintf(w, "%s → ongekoppeld: unreadable record\n", label)
 		counts[kind+" schema=? unreadable record"]++
-		return older, noRecord, nil
+		return
 	}
-	schema := fmt.Sprintf("schema=%d", doc.SchemaVersion)
+	schema := schemaOf(doc.SchemaVersion)
 	if doc.Trajectory != nil && doc.Trajectory.Repo != "" && doc.Trajectory.Issue >= 1 {
-		_, _ = fmt.Fprintf(w, "%s %s → %s#%d (record)\n", label, schema, doc.Trajectory.Repo, doc.Trajectory.Issue)
+		_, _ = fmt.Fprintf(w, lineRecord, label, schema, doc.Trajectory.Repo, doc.Trajectory.Issue)
 		counts[kind+" "+schema+" record"]++
-		return older, noRecord, nil
+		return
 	}
 	in := deriveInput{Kind: kind, ChainKey: doc.ChainKey, ReviewedSHA: doc.ReviewedSHA, DocPath: doc.Plan}
 	if kind == "spec" {
@@ -120,11 +155,10 @@ func inventoryChain(w io.Writer, kind, chainDir string, repos []ServedRepo, coun
 	}
 	d := derive(in, repos)
 	if d.Reason != "" {
-		_, _ = fmt.Fprintf(w, "%s %s → ongekoppeld: %s\n", label, schema, d.Reason)
+		_, _ = fmt.Fprintf(w, lineUnlinked, label, schema, d.Reason)
 		counts[kind+" "+schema+" "+d.Reason]++
 	} else {
 		_, _ = fmt.Fprintf(w, "%s %s → %s#%d (%s)\n", label, schema, d.Trajectory.Repo, d.Trajectory.Issue, d.LinkedBy)
 		counts[kind+" "+schema+" "+d.LinkedBy]++
 	}
-	return older, noRecord, nil
 }
