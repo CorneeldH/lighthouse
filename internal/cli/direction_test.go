@@ -60,7 +60,7 @@ const directionArea = "# A\n\n## Crux\n\nx\n\n## Guiding policy\n\n- x\n\n## Del
 
 // Classification: cli-output. Fails when a repo without direction keys stops being silent with
 // exit 0, or a broken area heading stops giving exit 1 with path:line:, or a missing root or an
-// unparsable lighthouse.toml stops giving exit 2.
+// unparsable lighthouse.toml stops giving exit 3.
 func TestDirectionCheckCommand(t *testing.T) {
 	t.Run("no keys is silent", func(t *testing.T) {
 		directionRepo(t, map[string]string{"lighthouse.toml": "[project]\nlanguage = \"nl\"\n"})

@@ -31,7 +31,7 @@ type invRow struct {
 
 // knownDeviations are the deviations from the exit code convention, as generated English text.
 var knownDeviations = []string{
-	"`COULD NOT CHECK` exits 3 in `imports`, `complexity`, `lint`, `roborev-gate` and `evidence`, but exits 2 in `architecture`, `agent-audit`, `check-instructions`, `direction check`, `direction refs`, `checkpoint-scan` and `check-hooks`, and 1 in `pins lane` → #993.",
+	"`COULD NOT CHECK` exits 3 everywhere except `map` (exit 2, not yet moved) and the limit outcomes of `checkpoint-scan`, which keeps exit 2 for limit outcomes only: BLOCKED (volume or remote rule), an abort at the memory ceiling and a chunk whose `git push` failed, which are outcomes of the scan or push, not tool errors → #993.",
 	"`pr-body-gate` exits 64 for a usage error, the scan gates exit 0 or 10 and `triage` exits 2 for a panic: each follows the contract of its caller, so it stays.",
 	"Cobra usage errors (an unknown flag, a wrong number of arguments) exit 1, not 2, in every command that does not catch them itself → #994.",
 }

@@ -153,7 +153,11 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is
   untouched and 3 when it cannot measure,
   `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
-  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
+  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`. So do `architecture`,
+  `agent-audit`, `check-instructions`, `check-hooks`, `direction check|refs`, `pins lane` and
+  `checkpoint-scan`; the last keeps 2 for BLOCKED, a memory-ceiling abort and a failed `git push`
+  (outcomes, not tool errors), `internal/checkpointscan/push_test.go` and
+  `internal/cli/direction_test.go:TestDirectionCheckCommand`.
 - `post-artefact fetch` writes only what a trusted author posted,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A command that fails exits with its own code, not a generic one,
@@ -224,12 +228,11 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `docs/site/test/repo.test.mjs` (test "the map matches the places init writes").
 - Every key of `config.py` is on the config map, and no controller or dispatch option is,
   `docs/site/test/config.test.mjs` (test "every key is on the map").
-- `direction check` stays silent when none of `paths.strategy`, `paths.tenets` and `paths.areas`
-  is set; one key set opts the repo in and the unset ones are errors naming the key. It reuses
-  `labels.ParseTaxonomy`, with no second parser for the area table,
-  `internal/direction/direction_test.go:TestCheckSkipsRepoWithoutDirectionKeys` and
-  `internal/direction/direction_test.go:TestCheckStillFailsOnPartialKeys`. It checks form only,
-  never whether the content is wise.
+- `direction check` stays silent when none of `paths.strategy`, `paths.tenets` and `paths.areas` is set; one key set
+  opts the repo in and the unset ones are errors naming the key. It reuses `labels.ParseTaxonomy`, with no second
+  parser for the area table, `internal/direction/direction_test.go:TestCheckSkipsRepoWithoutDirectionKeys` and
+  `internal/direction/direction_test.go:TestCheckStillFailsOnPartialKeys`. It checks form only, never whether the
+  content is wise.
 - A PR that only edits a direction document still runs the Go checks, because those documents are
   Go domain input, `ci/domains/domains_test.go:TestClassify`.
 - `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
@@ -244,40 +247,36 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Rejected approaches
 
-- An installer that installs Claude Code or plugins without consent; the agent asks first
-  (direction doc, N1).
+- An installer that installs Claude Code or plugins without consent; the agent asks first (direction doc, N1).
 - Signing or notarising, Homebrew and Scoop (N2).
-- `architecture affected` asking for a change "under `docs/`" instead of deriving the areas from
-  the diff, or leaving the judgement to the agent: see [meta](meta.md).
-- `curl … | sh`, an `install.sh` on the site, or running anything before the checksum is
-  checked: a script has to be verified before it runs, which in practice becomes `curl | sh`.
-- A bare binary download as the main install route: no exec bit, no checksum check, and macOS
-  quarantines it (N2). The copyable command is the main route.
-- Baking the release version into the site at deploy time: a missed trigger leaves an old version.
-  The page links `releases/latest/download/` and reads the label from the API.
-- A site generator or any build step for the site, and relative links from the site into the repo
-  (they die when only `docs/site/` is served; links out are absolute GitHub URLs).
-- On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend
-  version of the repo map were rejected as unclear. The repo map is a plain tree with a switch,
-  and it describes, it does not steer `init`.
-- Releasing on every merge plus a weekly cron: users got half milestones. A release is made per
-  marked milestone (`Release: ja`) after a seven day soak on dev and takes all of `main`; a
-  cherry-picked subset never ran on dev. A critical fix ships alone as a patch via a cherry-pick PR.
-- A release candidate that becomes a release by itself after quiet days, or a manual dispatch with
-  a refusal: the merge of the release PR is the maintainer's judgement.
+- `architecture affected` asking for a change "under `docs/`" instead of deriving the areas from the diff, or leaving
+  the judgement to the agent: see [meta](meta.md).
+- `curl … | sh`, an `install.sh` on the site, or running anything before the checksum is checked: a script has to be
+  verified before it runs, which in practice becomes `curl | sh`.
+- A bare binary download as the main install route: no exec bit, no checksum check, and macOS quarantines it (N2). The
+  copyable command is the main route.
+- Baking the release version into the site at deploy time: a missed trigger leaves an old version. The page links
+  `releases/latest/download/` and reads the label from the API.
+- A site generator or any build step for the site, and relative links from the site into the repo (they die when only
+  `docs/site/` is served; links out are absolute GitHub URLs).
+- On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend version of the repo map
+  were rejected as unclear. The repo map is a plain tree with a switch, and it describes, it does not steer `init`.
+- Releasing on every merge plus a weekly cron: users got half milestones. A release is made per marked milestone
+  (`Release: ja`) after a seven day soak on dev and takes all of `main`; a cherry-picked subset never ran on dev. A
+  critical fix ships alone as a patch via a cherry-pick PR.
+- A release candidate that becomes a release by itself after quiet days, or a manual dispatch with a refusal: the
+  merge of the release PR is the maintainer's judgement.
 - Release notes written by a model in CI: an API key in a public repo, different notes per run.
-- The built UI in PRs or on `main`: parallel UI PRs would conflict on hashed file names, and
-  `main`'s tracked `dist` would lag behind `web/`. Only the tag commit carries `dist`, so `@main`
-  serves the placeholder.
-- Building the UI in the job that tags and pushes, or tagging by hand: npm install scripts would
-  run next to a write token. A failed `web` check on a pushed tag is fixed by a new patch release,
-  never by moving the tag.
+- The built UI in PRs or on `main`: parallel UI PRs would conflict on hashed file names, and `main`'s tracked `dist`
+  would lag behind `web/`. Only the tag commit carries `dist`, so `@main` serves the placeholder.
+- Building the UI in the job that tags and pushes, or tagging by hand: npm install scripts would run next to a write
+  token. A failed `web` check on a pushed tag is fixed by a new patch release, never by moving the tag.
 - A generated agent install guide: it is handwork; tests pin its facts to the source.
-- `--yes` for the `init` diff in the agent guide: after the diff `init` also asks
-  `Write ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes a single `y`.
-- A roadmap or "near goal" section in the direction documents: that is status; the milestones in
-  their ranking are the roadmap, and direction documents carry direction only. Direction is not
-  put in always-loaded context (`AGENTS.md`) either: it costs tokens for no gain.
+- `--yes` for the `init` diff in the agent guide: after the diff `init` also asks `Write
+  ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes a single `y`.
+- A roadmap or "near goal" section in the direction documents: that is status; the milestones in their ranking are the
+  roadmap, and direction documents carry direction only. Direction is not put in always-loaded context (`AGENTS.md`)
+  either: it costs tokens for no gain.
 
 ## Known pitfalls
 
