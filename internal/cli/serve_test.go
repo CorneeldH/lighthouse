@@ -1187,7 +1187,7 @@ func TestServeTelemetryOnAFreshDatabase(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, `"not_migrated":false`) {
 		t.Errorf("coverage = %d %s, want 200 on a migrated database", code, body)
 	}
-	if code, body := getBody(t, addr, "/api/telemetry/trajectories"); code != http.StatusOK || strings.TrimSpace(body) != `{"trajectories":[]}` {
+	if code, body := getBody(t, addr, "/api/telemetry/trajectories"); code != http.StatusOK || strings.TrimSpace(body) != `{"trajectories":[],"machines":[]}` {
 		t.Errorf("trajectories = %d %s, want 200 with none", code, body)
 	}
 	if err := stop(); err != nil {

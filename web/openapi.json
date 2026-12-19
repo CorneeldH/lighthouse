@@ -163,13 +163,23 @@
               "null"
             ]
           },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "options": {
             "$ref": "#/components/schemas/Options"
           }
         },
         "required": [
           "blocks",
-          "options"
+          "options",
+          "machines"
         ],
         "type": "object"
       },
@@ -213,13 +223,23 @@
               "null"
             ]
           },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "not_migrated": {
             "type": "boolean"
           }
         },
         "required": [
           "lines",
-          "not_migrated"
+          "not_migrated",
+          "machines"
         ],
         "type": "object"
       },
@@ -295,6 +315,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "questions": {
             "$ref": "#/components/schemas/QuestionCounts"
           },
@@ -349,7 +378,8 @@
           "recoveries",
           "events",
           "questions",
-          "by_cause"
+          "by_cause",
+          "machines"
         ],
         "type": "object"
       },
@@ -1829,27 +1859,18 @@
         ],
         "type": "object"
       },
-      "TelemetryTrajectoriesOutputBody": {
+      "TimelineReport": {
         "additionalProperties": false,
         "properties": {
-          "trajectories": {
+          "machines": {
             "items": {
-              "$ref": "#/components/schemas/ListRow"
+              "$ref": "#/components/schemas/MachineSeen"
             },
             "type": [
               "array",
               "null"
             ]
-          }
-        },
-        "required": [
-          "trajectories"
-        ],
-        "type": "object"
-      },
-      "TimelineReport": {
-        "additionalProperties": false,
-        "properties": {
+          },
           "markers": {
             "items": {
               "$ref": "#/components/schemas/Marker"
@@ -1871,7 +1892,36 @@
         },
         "required": [
           "weeks",
-          "markers"
+          "markers",
+          "machines"
+        ],
+        "type": "object"
+      },
+      "TrajectoriesReport": {
+        "additionalProperties": false,
+        "properties": {
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "trajectories": {
+            "items": {
+              "$ref": "#/components/schemas/ListRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "trajectories",
+          "machines"
         ],
         "type": "object"
       },
@@ -2856,7 +2906,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TelemetryTrajectoriesOutputBody"
+                  "$ref": "#/components/schemas/TrajectoriesReport"
                 }
               }
             },

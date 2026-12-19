@@ -136,6 +136,12 @@ export interface CodexReport {
   week: WindowReport;
 }
 
+export interface MachineSeen {
+  /** @nullable */
+  last_sent: string | null;
+  machine: string;
+}
+
 export interface Options {
   /** @nullable */
   areas: string[] | null;
@@ -156,6 +162,8 @@ export interface Options {
 export interface ComponentsReport {
   /** @nullable */
   blocks: Block[] | null;
+  /** @nullable */
+  machines: MachineSeen[] | null;
   options: Options;
 }
 
@@ -170,6 +178,8 @@ export interface CoverageLine {
 export interface CoverageReport {
   /** @nullable */
   lines: CoverageLine[] | null;
+  /** @nullable */
+  machines: MachineSeen[] | null;
   not_migrated: boolean;
 }
 
@@ -270,6 +280,8 @@ export interface Detail {
   findings: FindingRow[] | null;
   id: number;
   issue: number;
+  /** @nullable */
+  machines: MachineSeen[] | null;
   questions: QuestionCounts;
   /** @nullable */
   recoveries: RecoveryRow[] | null;
@@ -350,12 +362,6 @@ export interface Issue {
 }
 
 export type LevelReportCounts = {[key: string]: {[key: string]: number}};
-
-export interface MachineSeen {
-  /** @nullable */
-  last_sent: string | null;
-  machine: string;
-}
 
 export interface LevelReport {
   counts: LevelReportCounts;
@@ -539,11 +545,6 @@ export interface ScheduledSeenRequest {
   through: string;
 }
 
-export interface TelemetryTrajectoriesOutputBody {
-  /** @nullable */
-  trajectories: ListRow[] | null;
-}
-
 export interface Week {
   /** @nullable */
   closed: number | null;
@@ -558,9 +559,18 @@ export interface Week {
 
 export interface TimelineReport {
   /** @nullable */
+  machines: MachineSeen[] | null;
+  /** @nullable */
   markers: Marker[] | null;
   /** @nullable */
   weeks: Week[] | null;
+}
+
+export interface TrajectoriesReport {
+  /** @nullable */
+  machines: MachineSeen[] | null;
+  /** @nullable */
+  trajectories: ListRow[] | null;
 }
 
 export type GetHubLevelParams = {
@@ -1588,7 +1598,7 @@ export const getTelemetryTimeline = async (params?: GetTelemetryTimelineParams, 
 
 
 export type getTelemetryTrajectoriesResponse200 = {
-  data: TelemetryTrajectoriesOutputBody
+  data: TrajectoriesReport
   status: 200
 }
 

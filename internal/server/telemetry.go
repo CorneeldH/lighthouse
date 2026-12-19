@@ -53,11 +53,7 @@ type telemetryComponentsOutput struct{ Body report.ComponentsReport }
 
 type telemetryTimelineOutput struct{ Body report.TimelineReport }
 
-type telemetryTrajectoriesOutput struct {
-	Body struct {
-		Trajectories []report.ListRow `json:"trajectories"`
-	}
-}
+type telemetryTrajectoriesOutput struct{ Body report.TrajectoriesReport }
 
 type telemetryDetailOutput struct{ Body report.Detail }
 
@@ -96,9 +92,7 @@ func registerTelemetry(api huma.API, r TelemetryReader) {
 		if err != nil {
 			return nil, readErr(err)
 		}
-		out := &telemetryTrajectoriesOutput{}
-		out.Body.Trajectories = v.Trajectories
-		return out, nil
+		return &telemetryTrajectoriesOutput{Body: v}, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-telemetry-trajectories" })
 
 	huma.Get(api, "/api/telemetry/trajectories/{id}", func(ctx context.Context, in *telemetryDetailInput) (*telemetryDetailOutput, error) {

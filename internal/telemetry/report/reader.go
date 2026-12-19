@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 // Reader serves the telemetry reports of the UI from db, loading a fresh
@@ -66,6 +68,16 @@ func (r *Reader) Detail(ctx context.Context, id int64) (Detail, bool, error) {
 		return Detail{}, false, nil
 	}
 	return LoadDetail(ctx, r.db, id, r.now())
+}
+
+// Machines lists the machines that sent to this database; none when it has no hub_machines table.
+func (r *Reader) Machines(ctx context.Context) ([]MachineSeen, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'hub_machines'`).Scan(&n)
+	if err != nil || n == 0 {
+		return []MachineSeen{}, err
+	}
+	return store.ListMachines(ctx, r.db)
 }
 
 // Coverage lists the gaps for repo ("" is every repo).
