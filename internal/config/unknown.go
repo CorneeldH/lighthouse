@@ -21,9 +21,10 @@ var BinaryVersion = version.String
 // cannot hold arrays of tables.
 //
 //	controller, experiment, schedule: internal/repoconfig (rawFile)
+//	design_metrics:                   internal/designmetrics
 //	pins:                             internal/pins/config.go
 //	vuln_scan:                        internal/vulnscan/config.go
-var ownedTables = []string{"controller", "experiment", "pins", "schedule", "vuln_scan"}
+var ownedTables = []string{"controller", "design_metrics", "experiment", "pins", "schedule", "vuln_scan"}
 
 // knownTable reports whether table is the table part of a key IsKnownKey accepts, or a
 // free-form table (components, the option tables).

@@ -49,7 +49,7 @@ func TestScoreConfigChecks(t *testing.T) {
 	wantFail(t, db, "dash in name", insertConfig, "a-b", "numeric", 0, nil, nil)
 	wantFail(t, db, "bad dimension",
 		`INSERT INTO score_configs (name, data_type, dimension, description) VALUES ('a.w', 'numeric', 'maybe', 'd')`)
-	mustExec(t, db, insertConfig, "design.change_amp.p90", "numeric", 0, nil, nil)
+	mustExec(t, db, insertConfig, "test.change_amp.p90", "numeric", 0, nil, nil)
 }
 
 func TestScoresRejectsUnknownName(t *testing.T) {
@@ -149,4 +149,62 @@ func registryViolations(t *testing.T, db *sql.DB) []string {
 		WHERE NOT EXISTS (SELECT 1 FROM score_config_subjects s WHERE s.name = c.name) ORDER BY name`,
 		"%s: no subject kind")
 	return out
+}
+
+func TestDesignMetricsNamesRegistered(t *testing.T) {
+	db := openScoreDB(t)
+	type want struct {
+		name, dataType, dimension string
+		integer                   bool
+		min, max                  any
+		subjects, labels          string
+	}
+	zero := 0.0
+	one := 1.0
+	wants := []want{
+		{"design.change_amp.n", "numeric", "none", true, zero, nil, "period", ""},
+		{"design.change_amp.mean", "numeric", "none", false, zero, nil, "period", ""},
+		{"design.change_amp.median", "numeric", "none", false, zero, nil, "period", ""},
+		{"design.change_amp.p90", "numeric", "none", false, zero, nil, "period", ""},
+		{"design.change_amp.share_over_5", "numeric", "none", false, zero, one, "period", ""},
+		{"design.change_amp.covered", "boolean", "required", false, nil, nil, "run", ""},
+		{"design.hotspots.top10", "numeric", "none", false, zero, nil, "cli_run,run", ""},
+		{"design.hotspots.pairs", "numeric", "none", true, zero, nil, "cli_run,run", ""},
+		{"design.axis.status", "categorical", "required", false, nil, nil, "cli_run,run", "geen contracten,gemeten,niet gemeten"},
+		{"design.round.tree", "categorical", "required", false, nil, nil, "cli_run,run", "verouderd,vers"},
+		{"design.round.decision", "categorical", "none", false, nil, nil, "run", "gepubliceerd,niets,open"},
+	}
+	for _, w := range wants {
+		var dt, dim string
+		var integer int
+		var mn, mx sql.NullFloat64
+		err := db.QueryRow(`SELECT data_type, dimension, integer_only, min_value, max_value FROM score_configs WHERE name = ?`, w.name).
+			Scan(&dt, &dim, &integer, &mn, &mx)
+		if err != nil {
+			t.Errorf("%s: %v", w.name, err)
+			continue
+		}
+		if dt != w.dataType || dim != w.dimension || (integer == 1) != w.integer {
+			t.Errorf("%s: got %s/%s/int=%d, want %s/%s/int=%v", w.name, dt, dim, integer, w.dataType, w.dimension, w.integer)
+		}
+		if mn.Valid != (w.min != nil) || (mn.Valid && mn.Float64 != w.min.(float64)) {
+			t.Errorf("%s: min = %v, want %v", w.name, mn, w.min)
+		}
+		if mx.Valid != (w.max != nil) || (mx.Valid && mx.Float64 != w.max.(float64)) {
+			t.Errorf("%s: max = %v, want %v", w.name, mx, w.max)
+		}
+		var subjects, labels sql.NullString
+		if err := db.QueryRow(`SELECT group_concat(subject_kind, ',') FROM (SELECT subject_kind FROM score_config_subjects WHERE name = ? ORDER BY 1)`, w.name).Scan(&subjects); err != nil {
+			t.Fatal(err)
+		}
+		if subjects.String != w.subjects {
+			t.Errorf("%s: subjects = %q, want %q", w.name, subjects.String, w.subjects)
+		}
+		if err := db.QueryRow(`SELECT group_concat(label, ',') FROM (SELECT label FROM score_config_labels WHERE name = ? ORDER BY 1)`, w.name).Scan(&labels); err != nil {
+			t.Fatal(err)
+		}
+		if labels.String != w.labels {
+			t.Errorf("%s: labels = %q, want %q", w.name, labels.String, w.labels)
+		}
+	}
 }
