@@ -99,8 +99,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - **The work file at a start.** A spec or plan is a work file that git ignores, so a fresh
   worktree lacks it. Before a start `internal/dispatch` restores it from the chain in the issue
   comments (`EnsureWorkFile`, trusted authors only); on a kenn-forge node the file travels in the
-  optional `file` field of the relocate request. A node older than this change answers 422 and the
-  start becomes `start_failed`.
+  optional `file` field of the relocate request; an older node answers 422 (`start_failed`).
 - **A handoff path outside the workspace.** `dispatch.Relocate` replaces a path outside the
   worktree by its longest tail that exists there. When no tail exists, apply gives the issue back
   once (`relocFailed`, `returnOutsideHandoff`, #898) instead of closing the run as `start_failed`:

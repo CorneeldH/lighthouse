@@ -156,8 +156,7 @@ SHA. A manual merge by a person bypasses it.
   every nonzero exit into 1, so a workflow cannot tell 1 from 2,
   `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
-  becomes a skip there and every other failure stays red,
-  `tests/pack/python/test_network.py`.
+  becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
 - The Go tests of `go-test`, `secret-scan` and `go-e2e` run in CI under a hostile `TMPDIR` and
   `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error that shows only
   on macOS or Windows turns red on Linux, on the PR that causes it,
