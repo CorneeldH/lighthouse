@@ -830,16 +830,12 @@ func (c *Config) buildForge(data map[string]any, path string) error {
 	if err := c.forgeHost(forge, path); err != nil {
 		return err
 	}
-	_, hasBoard := forge["board"]
-	if _, ok := forge["status"]; ok {
-		status, err := getString(forge, "status", "forge.", path)
-		if err != nil {
-			return err
-		}
-		if err := CheckStatusMode(path, status, hasBoard); err != nil {
-			return err
-		}
-		c.StatusMode = status
+	hasBoard := false
+	if _, ok := forge["board"]; ok {
+		hasBoard = true
+	}
+	if err := c.forgeStatus(forge, hasBoard, path); err != nil {
+		return err
 	}
 	if hasBoard {
 		board, err := getTable(forge, "board", "forge.", path)
@@ -850,6 +846,24 @@ func (c *Config) buildForge(data map[string]any, path string) error {
 		if c.Board, err = c.board(board, needsController, path); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// forgeStatus reads forge.status; an absent or empty value is board mode.
+func (c *Config) forgeStatus(forge map[string]any, hasBoard bool, path string) error {
+	if _, ok := forge["status"]; !ok {
+		return nil
+	}
+	status, err := getString(forge, "status", "forge.", path)
+	if err != nil {
+		return err
+	}
+	if err := CheckStatusMode(path, status, hasBoard); err != nil {
+		return err
+	}
+	if status != "" {
+		c.StatusMode = status
 	}
 	return nil
 }

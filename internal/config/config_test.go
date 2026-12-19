@@ -991,3 +991,11 @@ func TestStatusLabelDefaults(t *testing.T) {
 		}
 	}
 }
+
+// An explicit empty forge.status is refused like every empty string key; StatusMode is never "".
+func TestForgeStatusEmptyIsError(t *testing.T) {
+	_, err := Parse([]byte("[forge]\nrepo = \"acme/widgets\"\nstatus = \"\"\n"), "lighthouse.toml")
+	if err == nil || !strings.Contains(err.Error(), "forge.status") {
+		t.Errorf("err = %v, want an error naming forge.status", err)
+	}
+}
