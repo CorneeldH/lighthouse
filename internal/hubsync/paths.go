@@ -57,3 +57,33 @@ func ScrubHome(line, home string) string {
 func isNameByte(c byte) bool {
 	return c == '_' || c == '-' || (c|0x20 >= 'a' && c|0x20 <= 'z') || (c >= '0' && c <= '9')
 }
+
+// ledgerSource is review.LedgerSource: a ledger finding's source id is "<plan path>#<task>#<n>".
+const ledgerSource = "sdd-ledger"
+
+// wireSourceID is the source id as it goes on the line. For a ledger finding the plan path in it
+// is made relative to the roots, or empty when it is absolute and lies under none; a relative plan
+// path stays. Every other source id passes unchanged.
+func wireSourceID(source, id string, roots ...string) string {
+	if source != ledgerSource {
+		return id
+	}
+	cut := ledgerSuffix(id)
+	plan := id[:cut]
+	if filepath.IsAbs(plan) {
+		plan = RelPath(plan, roots...)
+	}
+	return plan + id[cut:]
+}
+
+// ledgerSuffix is where "#<task>#<n>" starts in a ledger source id, or len(id) without it.
+func ledgerSuffix(id string) int {
+	i := strings.LastIndex(id, "#")
+	if i < 0 {
+		return len(id)
+	}
+	if j := strings.LastIndex(id[:i], "#"); j >= 0 {
+		return j
+	}
+	return i
+}
