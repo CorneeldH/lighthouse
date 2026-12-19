@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,6 +34,8 @@ type tcRig struct {
 	after func()
 	// hostToml is the host config of the pass; "" is none.
 	hostToml string
+	// hubTimeout caps the send at the end of the pass; 0 is the default.
+	hubTimeout time.Duration
 }
 
 func newTCRig(t *testing.T) *tcRig {
@@ -90,8 +93,9 @@ func (r *tcRig) env() collectEnv {
 			}
 			return ""
 		},
-		HostToml: r.hostToml,
-		Now:      func() time.Time { return r.now },
+		HostToml:   r.hostToml,
+		HubTimeout: r.hubTimeout,
+		Now:        func() time.Time { return r.now },
 		AfterMeasure: func() {
 			if r.after != nil {
 				r.after()
@@ -535,8 +539,40 @@ func TestCollectWithoutHubUnchanged(t *testing.T) {
 		return strings.ReplaceAll(out, filepath.Dir(r.repo), "<rig>")
 	}
 	without := pass("")
-	with := pass("[hub]\nmachine = \"hub\"\n[hub.machines." + laptopName + "]\ntoken_file = \"/run/t\"\n")
-	if with != without {
-		t.Errorf("output with a hub-side [hub]:\n%s\nwant as without:\n%s", with, without)
+	for name, body := range map[string]string{
+		"hub-side [hub]":             "[hub]\nmachine = \"hub\"\n[hub.machines." + laptopName + "]\ntoken_file = \"/run/t\"\n",
+		"host.toml that won't parse": "[dispatch\nrepos = ",
+	} {
+		if with := pass(body); with != without {
+			t.Errorf("output with a %s:\n%s\nwant as without:\n%s", name, with, without)
+		}
+	}
+}
+
+// Classification: cli-output; the surface is collect against a hub that never answers. It fails
+// when the send has no deadline (the pass hangs), turns collect red, or says nothing about it.
+func TestCollectHubTimeout(t *testing.T) {
+	r := hubCollectRig(t)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		select {
+		case <-req.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) }) // runs first: the handler returns before Close waits on it
+	r.sendTo(srv.URL)
+	r.hubTimeout = 50 * time.Millisecond
+	start := time.Now()
+	code, out, errOut := r.run(r.base()...)
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q; want 0", code, errOut)
+	}
+	if want := "hub: time-out na 50ms, de volgende keer gaat alles mee\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("output does not end in %q:\n%s", want, out)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("collect took %s against a hub that hangs", took)
 	}
 }

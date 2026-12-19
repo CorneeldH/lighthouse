@@ -190,7 +190,7 @@ func writeLevel(out io.Writer, root string, in levels.Installed, files []levels.
 
 	hub, hubErr := hostconfig.LoadHub(hostconfig.Path())
 	if len(logged) > 0 {
-		counts, err := readLevelCounts(context.Background(), root, hub)
+		counts, note, err := readLevelCounts(context.Background(), root, hub)
 		if err != nil {
 			return err
 		}
@@ -199,6 +199,9 @@ func writeLevel(out io.Writer, root string, in levels.Installed, files []levels.
 			if line := counts.machines(name); line != "" {
 				_, _ = fmt.Fprintln(out, line)
 			}
+		}
+		if note != "" {
+			_, _ = fmt.Fprintln(out, note)
 		}
 	}
 	if note := refusalNote(hub, hubErr); note != "" {

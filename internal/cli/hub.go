@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -8,7 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"time"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/spf13/cobra"
 
@@ -80,9 +85,7 @@ func runHubSend(ctx context.Context, env collectEnv, dbPath, repoDir string) (st
 	if err != nil {
 		return "", err
 	}
-	if dbPath == "" {
-		dbPath = def
-	}
+	dbPath = cmp.Or(dbPath, def)
 	st, err := store.OpenShared(ctx, dbPath)
 	if err != nil {
 		return "", err
@@ -95,15 +98,20 @@ func runHubSend(ctx context.Context, env collectEnv, dbPath, repoDir string) (st
 	return sentLine(res), nil
 }
 
+// hubSendTimeout caps the send at the end of telemetry collect, so a hub that hangs never stalls
+// a hook or a cron run.
+const hubSendTimeout = 30 * time.Second
+
 // sendToHub is the send at the end of telemetry collect: the one line for its report, "" when
-// there is nothing to say (a dry run or no [hub] url). A failure is that line, never an error.
+// there is nothing to say (a dry run, no [hub] url, or a host.toml that does not parse at all).
+// A failure is that line, never an error; the send gives up after env.HubTimeout.
 func sendToHub(ctx context.Context, env collectEnv, st *store.Store, opts collectOpts, repoDir string) string {
 	if opts.DryRun {
 		return ""
 	}
 	hub, err := hostconfig.LoadHub(env.HostToml)
 	if err != nil {
-		return "hub: " + err.Error()
+		return hubConfigNote(env.HostToml, err)
 	}
 	if hub.URL == "" {
 		return ""
@@ -112,15 +120,28 @@ func sendToHub(ctx context.Context, env collectEnv, st *store.Store, opts collec
 	if err != nil {
 		return "hub: " + err.Error()
 	}
-	dbPath := opts.DB
-	if dbPath == "" {
-		dbPath = def
-	}
+	dbPath := cmp.Or(opts.DB, def)
+	timeout := cmp.Or(env.HubTimeout, hubSendTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	res, err := sendHub(ctx, env, hub, st.DB, hubDBKey(dbPath, def), repoDir)
-	if err != nil {
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Sprintf("hub: time-out na %s, de volgende keer gaat alles mee", timeout)
+	case err != nil:
 		return err.Error()
 	}
 	return sentLine(res)
+}
+
+// hubConfigNote is the line for a [hub] that does not load, "" when host.toml as a whole does not
+// parse: that file is not this feature's to report, and the output stays as without [hub].
+func hubConfigNote(path string, err error) string {
+	var anyTOML map[string]any
+	if _, perr := toml.DecodeFile(path, &anyTOML); perr != nil {
+		return ""
+	}
+	return "hub: [hub] in host.toml is onbruikbaar: " + err.Error()
 }
 
 // sentLine is the one line of a Send that went through.
@@ -153,9 +174,13 @@ func sendHub(ctx context.Context, env collectEnv, hub hostconfig.Hub, db *sql.DB
 	if err != nil {
 		return hubsync.SendResult{}, err
 	}
+	home := sendHome(env.Getenv, env.HomeLookups)
+	if home == "" {
+		return hubsync.SendResult{}, errHomeUnknown
+	}
 	state := hubsync.State{Dir: dir, DBKey: dbKey}
 	res, err := hubsync.Send(ctx, hubsync.SendEnv{
-		Hub: hub, DB: db, State: state, Repos: repos, Home: sendHome(env.Getenv), Version: version.String(),
+		Hub: hub, DB: db, State: state, Repos: repos, Home: home, Version: version.String(),
 		Roots: hubsync.PathRoots{DataDir: reviewDataDir(env.Getenv), RepoDir: repoDir},
 	})
 	if errors.Is(err, hubsync.ErrRefused) {
@@ -182,14 +207,34 @@ func hubStateDir(getenv func(string) string) (string, error) {
 	return filepath.Join(dir, "hub"), nil
 }
 
-// sendHome is the home directory scrubbed from log lines: HOME of the environment, else the
-// process's.
-func sendHome(getenv func(string) string) string {
+// errHomeUnknown is a send without a home directory: home paths would go out unscrubbed.
+var errHomeUnknown = errors.New("hub: home-map onbekend, niet gestuurd")
+
+// defaultHomeLookups are where sendHome looks after HOME: the process's home, then the user
+// database.
+var defaultHomeLookups = []func() (string, error){os.UserHomeDir, func() (string, error) {
+	u, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	return u.HomeDir, nil
+}}
+
+// sendHome is the home directory scrubbed from log lines: an absolute HOME of the environment,
+// else the first absolute answer of lookups (nil is defaultHomeLookups), else "".
+func sendHome(getenv func(string) string, lookups []func() (string, error)) string {
 	if home := getenv("HOME"); filepath.IsAbs(home) {
 		return home
 	}
-	home, _ := os.UserHomeDir() // without a home there is nothing to scrub
-	return home
+	if lookups == nil {
+		lookups = defaultHomeLookups
+	}
+	for _, look := range lookups {
+		if home, err := look(); err == nil && filepath.IsAbs(home) {
+			return home
+		}
+	}
+	return ""
 }
 
 // hubLogRepos are repoDir and its git worktrees under slug, one per logbook file: every worktree

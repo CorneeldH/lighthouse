@@ -38,6 +38,10 @@ type collectEnv struct {
 	// AfterMeasure, when set, runs after the size of a transcript is measured and before it is
 	// read: the moment a growing file is cut off.
 	AfterMeasure func()
+	// HubTimeout caps the send to the hub at the end of the pass; 0 is hubSendTimeout.
+	HubTimeout time.Duration
+	// HomeLookups are where the send looks for the home directory after HOME; nil is the defaults.
+	HomeLookups []func() (string, error)
 }
 
 func defaultCollectEnv() collectEnv {

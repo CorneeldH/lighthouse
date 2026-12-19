@@ -600,3 +600,44 @@ func TestLevelReportsRefusal(t *testing.T) {
 		t.Errorf("exit %d, want %q in:\n%s", code, want, out)
 	}
 }
+
+// Classification: cli-output; the surface is `lighthouse level` with a host.toml that does not
+// load. It fails when a file that does not parse at all gets a hub line (the output must stay as
+// before [hub] existed), or when a broken [hub] is passed over or takes more than one line.
+func TestLevelBrokenHostToml(t *testing.T) {
+	_, host := pusherRepo(t, "[dispatch\nrepos = ")
+	out, _, code := runLevel(t)
+	if code != 0 || strings.Contains("\n"+out, "\nhub") {
+		t.Errorf("exit %d, a hub line for a host.toml that does not parse:\n%s", code, out)
+	}
+	if err := os.WriteFile(host, []byte("[hub]\nbogus = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code = runLevel(t)
+	want := "\nhub: [hub] in host.toml is onbruikbaar: hub.bogus: unknown key in " + host + "\n"
+	if code != 0 || !strings.Contains(out, want) || strings.Count("\n"+out, "\nhub") != 1 {
+		t.Errorf("exit %d, want the one line %q in:\n%s", code, want, out)
+	}
+}
+
+// Classification: cli-output; the surface is `lighthouse level` on the hub with a hub database
+// that exists but cannot be read. It fails when level exits non-zero, drops the own count, or
+// says nothing about the database.
+func TestLevelUnreadableHubDB(t *testing.T) {
+	hubLevelRepo(t, 2)
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("not a database, just text that is long enough to read"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code := runLevel(t)
+	want := logComponent + "  would have reported 2× since 2026-03-01\nhub: hub-database niet leesbaar, alleen de eigen telling: "
+	if code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d (stderr %q), want %q in:\n%s", code, stderr, want, out)
+	}
+}

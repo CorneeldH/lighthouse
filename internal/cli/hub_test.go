@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,9 +32,15 @@ const (
 // runHub runs `lighthouse hub send` with the rig's environment.
 func (r *tcRig) runHub(args ...string) (int, string, string) {
 	r.t.Helper()
+	return r.runHubWith(r.env(), args...)
+}
+
+// runHubWith runs `lighthouse hub send` with env.
+func (r *tcRig) runHubWith(env collectEnv, args ...string) (int, string, string) {
+	r.t.Helper()
 	var out, errOut bytes.Buffer
 	root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
-	root.AddCommand(newHubCommand(r.env()))
+	root.AddCommand(newHubCommand(env))
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(append([]string{"hub", "send"}, args...))
@@ -160,5 +169,76 @@ func TestHubDBKey(t *testing.T) {
 	}
 	if other == hubDBKey(filepath.Join(t.TempDir(), "y.db"), def) {
 		t.Error("two databases share a key")
+	}
+}
+
+func homeAt(dir string) func() (string, error) { return func() (string, error) { return dir, nil } }
+
+func homeFails() (string, error) { return "", errors.New("no home") }
+
+// Classification: pure-logic; the surface is the home directory scrubbed from what is sent. It
+// fails when a relative or empty HOME is used, when a lookup's relative or failed answer is taken,
+// or when the order of the lookups is not kept.
+func TestSendHome(t *testing.T) {
+	for name, tc := range map[string]struct {
+		home    string
+		lookups []func() (string, error)
+		want    string
+	}{
+		"absolute HOME":  {"/home/a", []func() (string, error){homeAt("/home/b")}, "/home/a"},
+		"relative HOME":  {"rel/home", []func() (string, error){homeFails, homeAt("/home/b")}, "/home/b"},
+		"unset HOME":     {"", []func() (string, error){homeAt("rel"), homeAt("/home/c"), homeAt("/home/d")}, "/home/c"},
+		"nothing usable": {"", []func() (string, error){homeFails, homeAt("")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			getenv := func(k string) string {
+				if k == "HOME" {
+					return tc.home
+				}
+				return ""
+			}
+			if got := sendHome(getenv, tc.lookups); got != tc.want {
+				t.Errorf("sendHome = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Classification: cli-output; the surface is `hub send` without any home directory. It fails when
+// it sends anyway (home paths would go out unscrubbed), or exits 0.
+func TestHubSendWithoutHome(t *testing.T) {
+	r := newTCRig(t)
+	srv, calls := statusHub(t, http.StatusOK, "{}")
+	r.sendTo(srv.URL)
+	if err := levellog.Append(r.repo, "md-link-check", "broken link", tcBase); err != nil {
+		t.Fatal(err)
+	}
+	env := r.env()
+	getenv := env.Getenv
+	env.Getenv = func(k string) string {
+		if k == "HOME" {
+			return ""
+		}
+		return getenv(k)
+	}
+	env.HomeLookups = []func() (string, error){homeFails}
+	code, _, errOut := r.runHubWith(env, r.base()...)
+	if want := "lighthouse: hub: home-map onbekend, niet gestuurd\n"; code != 1 || errOut != want || calls.Load() != 0 {
+		t.Errorf("exit %d, stderr %q, %d requests; want 1, %q and none", code, errOut, calls.Load(), want)
+	}
+}
+
+// Classification: pure-logic over git; the surface is the logbooks a send reads. It fails when a
+// worktree that shares the main checkout's logbook is listed a second time.
+func TestHubLogReposDedupesWorktrees(t *testing.T) {
+	r := newTCRig(t)
+	mrGit(t, r.repo, nil, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init")
+	mrGit(t, r.repo, nil, "worktree", "add", "-q", "-b", "fix-x", filepath.Join(filepath.Dir(r.repo), "wt"))
+	got, err := hubLogRepos(context.Background(), r.repo, hubRepoSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []hubsync.LogRepo{{Root: r.repo, Slug: hubRepoSlug}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("hubLogRepos = %+v, want %+v", got, want)
 	}
 }

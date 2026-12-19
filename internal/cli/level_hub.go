@@ -28,37 +28,43 @@ type levelCounts struct {
 }
 
 // readLevelCounts counts the log of root and, on the hub, reads the forwarded lines of its repo
-// from the hub database, read-only: serve may hold it. A missing hub database is no forwarded line.
-func readLevelCounts(ctx context.Context, root string, hub hostconfig.Hub) (levelCounts, error) {
+// from the hub database, read-only: serve may hold it. A missing hub database is no forwarded
+// line; one that cannot be read leaves the own counts and gives note, one line saying so.
+func readLevelCounts(ctx context.Context, root string, hub hostconfig.Hub) (lc levelCounts, note string, err error) {
 	_, own, err := ownLevelCounts(root)
 	if err != nil {
-		return levelCounts{}, err
+		return levelCounts{}, "", err
 	}
-	lc := levelCounts{own: own}
+	lc = levelCounts{own: own}
 	if hub.URL != "" || len(hub.Machines) == 0 {
-		return lc, nil
+		return lc, "", nil
 	}
 	repo, err := repoconfig.Load(root)
 	if err != nil {
-		return lc, nil // a repo without a slug has no forwarded lines
+		return lc, "", nil // a repo without a slug has no forwarded lines
 	}
+	rep, err := readHubLevel(ctx, hub, root, repo.Slug)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return lc, "", nil
+	case err != nil:
+		return lc, "hub: hub-database niet leesbaar, alleen de eigen telling: " + err.Error(), nil
+	}
+	return levelCounts{own: own, report: &rep, self: cmp.Or(hub.Machine, defaultHubName)}, "", nil
+}
+
+// readHubLevel is the hub level report of slug from the default database, opened read-only.
+func readHubLevel(ctx context.Context, hub hostconfig.Hub, root, slug string) (hubsync.LevelReport, error) {
 	path, err := store.DefaultPath()
 	if err != nil {
-		return levelCounts{}, err
+		return hubsync.LevelReport{}, err
 	}
 	st, err := store.OpenReadOnly(ctx, path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return lc, nil
-	}
 	if err != nil {
-		return levelCounts{}, err
+		return hubsync.LevelReport{}, err
 	}
 	defer func() { _ = st.Close() }()
-	rep, err := hubLevelFunc(st.DB, hub, map[string]string{strings.ToLower(repo.Slug): root})(ctx, repo.Slug)
-	if err != nil {
-		return levelCounts{}, err
-	}
-	return levelCounts{own: own, report: &rep, self: cmp.Or(hub.Machine, defaultHubName)}, nil
+	return hubLevelFunc(st.DB, hub, map[string]string{strings.ToLower(slug): root})(ctx, slug)
 }
 
 // total is the count of component over every machine.
@@ -98,10 +104,10 @@ func (lc levelCounts) machines(component string) string {
 }
 
 // refusalNote is the line after the count on a work machine whose last send the hub refused; ""
-// without one. A [hub] that does not load is a note of its own.
+// without one. A [hub] that does not load is a note of its own (hubConfigNote).
 func refusalNote(hub hostconfig.Hub, hubErr error) string {
 	if hubErr != nil {
-		return fmt.Sprintf("hub: cannot check host.toml: %v", hubErr)
+		return hubConfigNote(hostconfig.Path(), hubErr)
 	}
 	if hub.URL == "" {
 		return ""
