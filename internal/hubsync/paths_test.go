@@ -14,6 +14,8 @@ func TestRelPath(t *testing.T) {
 		{"relative escape", "../x", []string{"."}, ""},
 		{"empty", "", []string{"/d"}, ""},
 		{"second root", "/r/plan.md", []string{"/d", "/r"}, "plan.md"},
+		{"prefix sibling", "/a/bc", []string{"/a/b"}, ""},
+		{"root itself", "/d", []string{"/d"}, ""},
 		{"no roots", "/d/a", nil, ""},
 	}
 	for _, c := range cases {
@@ -30,6 +32,9 @@ func TestScrubHome(t *testing.T) {
 		{"one", "/home/u/.claude/x", "/home/u", "~/.claude/x"},
 		{"empty home", "/home/u/x", "", "/home/u/x"},
 		{"root home", "/a/b", "/", "/a/b"},
+		{"longer name", "/home/user/x", "/home/u", "/home/user/x"},
+		{"trailing slash", "/home/u/x", "/home/u/", "~/x"},
+		{"at end", "in /home/u", "/home/u", "in ~"},
 		{"twice", "/home/u/a and /home/u/b", "/home/u", "~/a and ~/b"},
 	}
 	for _, c := range cases {

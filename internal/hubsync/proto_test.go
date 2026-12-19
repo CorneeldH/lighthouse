@@ -24,7 +24,11 @@ func tableInfo(t *testing.T, db *sql.DB, table string) []string {
 	if err != nil {
 		t.Fatalf("table_info %s: %v", table, err)
 	}
-	defer rows.Close()
+	t.Cleanup(func() {
+		if err := rows.Close(); err != nil {
+			t.Errorf("close rows: %v", err)
+		}
+	})
 	var cols []string
 	for rows.Next() {
 		var n string
@@ -61,7 +65,7 @@ func TestTablesCoverTableInfo(t *testing.T) {
 }
 
 func TestTablesExcludeForbiddenColumns(t *testing.T) {
-	forbidden := []string{"transcript_path", "run_id", "assignment", "experiment_id", "sync_seq"}
+	forbidden := []string{"id", "transcript_path", "run_id", "assignment", "experiment_id", "sync_seq"}
 	for _, spec := range Tables {
 		sent := slices.Concat(spec.Key, spec.Columns)
 		for _, r := range spec.Refs {
@@ -71,6 +75,25 @@ func TestTablesExcludeForbiddenColumns(t *testing.T) {
 			if slices.Contains(sent, f) {
 				t.Errorf("%s sends forbidden column %s", spec.Name, f)
 			}
+		}
+	}
+}
+
+func TestPathsAreSentColumns(t *testing.T) {
+	for _, spec := range Tables {
+		for _, p := range spec.Paths {
+			if !slices.Contains(spec.Columns, p) {
+				t.Errorf("%s: path column %s is not in Columns", spec.Name, p)
+			}
+		}
+	}
+}
+
+func TestPathColumnsAreMarked(t *testing.T) {
+	want := map[string]string{"findings": "record_path", "review_runs": "record_path", "trajectories": "plan_path"}
+	for _, spec := range Tables {
+		if col, ok := want[spec.Name]; ok && !slices.Contains(spec.Paths, col) {
+			t.Errorf("%s: %s missing from Paths", spec.Name, col)
 		}
 	}
 }
