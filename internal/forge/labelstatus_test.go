@@ -380,3 +380,15 @@ func TestLabelSetStatusPutFailureIsError(t *testing.T) {
 		t.Error("SetStatus = nil, want the PUT error")
 	}
 }
+
+// Classification: io. Fails when a status that is already set still writes the label set.
+func TestLabelSetStatusNothingToChangeWritesNothing(t *testing.T) {
+	f, c := newLabelFake(t)
+	f.issues[7] = restLabelIssue(7, "open", labelNames().StatusController)
+	if err := c.SetStatus(context.Background(), labelItem(7), "Controller"); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.writes(); len(w) != 0 {
+		t.Errorf("writes = %v, want none", w)
+	}
+}
