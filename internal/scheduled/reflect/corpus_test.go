@@ -1,6 +1,7 @@
 package reflect
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,5 +113,26 @@ func TestCorpusMergesIdenticalControllerPromptsWithACount(t *testing.T) {
 	}
 	if strings.Count(i, "/lighthouse-start-issue 1") != 2 || strings.Contains(i, "×") {
 		t.Errorf("interactive section is not merged:\n%s", i)
+	}
+}
+
+func TestCorpusIssueBodiesComeOutOfThePromptBudget(t *testing.T) {
+	// Fails if the bodies of the live reflect issues are added on top of max_corpus_bytes, or cut.
+	inter := sessions("i", 40, strings.Repeat("p", 200))
+	body := strings.Repeat("b", 4000)
+	in := corpusInput{Inter: inter, OpenIssue: &corpusIssue{Number: 7, Body: body}, LastClosedIssue: &corpusIssue{Number: 5, Body: body}}
+	b, err := buildCorpus(in, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got corpusFile
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(got.Prompts["interactive"]); n > 10000-2*len(body) {
+		t.Errorf("prompts are %d bytes, want at most %d next to the two bodies", n, 10000-2*len(body))
+	}
+	if got.OpenIssue.Body != body || got.LastClosedIssue.Body != body {
+		t.Error("an issue body was cut")
 	}
 }

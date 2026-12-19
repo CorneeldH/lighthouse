@@ -231,7 +231,7 @@ func TestFillBudgetKeepsOrderAndCountsDropped(t *testing.T) {
 func TestCorpusHasFindingsSection(t *testing.T) {
 	in := corpusInput{
 		Findings: []Finding{{ID: "rr:f1", Trajectory: "o/a#7", Text: "the problem"}}, Dropped: 2, Skipped: 1,
-		MinTrajectories: 3, From: lookT, To: nowT, OpenIssue: 12,
+		MinTrajectories: 3, From: lookT, To: nowT, OpenIssue: &corpusIssue{Number: 12, Body: "- [x] Afgewezen"}, // lighthouse: allow-language
 	}
 	b, err := buildCorpus(in, 1000)
 	if err != nil {
@@ -244,15 +244,18 @@ func TestCorpusHasFindingsSection(t *testing.T) {
 		Skipped         int               `json:"findings_skipped"`
 		MinTrajectories int               `json:"min_trajectories"`
 		Window          map[string]string `json:"window"`
-		OpenIssue       int               `json:"open_issue"`
-		LastClosed      int               `json:"last_closed_issue"`
+		OpenIssue       *corpusIssue      `json:"open_issue"`
+		LastClosed      *corpusIssue      `json:"last_closed_issue"`
 	}
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatalf("corpus is no JSON: %v\n%s", err, b)
 	}
 	if len(got.Findings) != 1 || got.Findings[0]["text"] != "the problem" || got.MinTrajectories != 3 ||
-		got.Dropped != 2 || got.Skipped != 1 || got.OpenIssue != 12 || got.Window["from"] != "2026-11-20" || got.Window["to"] != "2026-12-19" {
+		got.Dropped != 2 || got.Skipped != 1 || got.Window["from"] != "2026-11-20" || got.Window["to"] != "2026-12-19" {
 		t.Errorf("corpus = %+v", got)
+	}
+	if got.OpenIssue == nil || *got.OpenIssue != *in.OpenIssue || got.LastClosed != nil {
+		t.Errorf("open_issue = %+v, last_closed_issue = %+v; want #12 with its body, and null", got.OpenIssue, got.LastClosed)
 	}
 	if _, ok := got.Prompts["interactive"]; !ok {
 		t.Errorf("prompts = %v, want the interactive and controller keys", got.Prompts)

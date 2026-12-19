@@ -62,7 +62,8 @@ These are not negotiable.
                "text": "…", "new": true}],
  "findings_dropped": 0, "findings_skipped": 0, "min_trajectories": 3,
  "window": {"from": "2026-09-20", "to": "2026-12-19"},
- "open_issue": 0, "last_closed_issue": 0}
+ "open_issue": {"number": 40, "body": "<markdown>"},
+ "last_closed_issue": {"number": 31, "body": "<markdown>"}}
 ```
 
 - `prompts.interactive` and `prompts.controller` are the prompts of the two kinds of session,
@@ -78,8 +79,11 @@ These are not negotiable.
   records that could not be read. Name both counts in a plain line of the result when they are
   not zero; draw no conclusion from what is absent.
 - `min_trajectories` is the threshold the job enforces for a new lesson (step 4).
-- `open_issue` and `last_closed_issue` are the numbers of the open and the last closed reflect
-  issue, `0` when there is none. Their decisions bind the result (step 5).
+- `open_issue` and `last_closed_issue` are the open and the last closed reflect issue: `number`
+  and `body`, the live text with every `###` block, its key, its tick (`- [x] Afgewezen`) and
+  its `→ #<nr>` line; either is `null` when there is none. Read the keys and the ticks of step 5
+  from these bodies. The findings the lessons of `open_issue` cite are in `findings` first,
+  whatever their age.
 
 An empty or unreadable corpus still gets a full result: both sections, each with one line that
 says nothing was read. Invent no pattern and no lesson.
@@ -163,14 +167,14 @@ copy is overwritten by the next upgrade.
 
 ## 5. Earlier rounds
 
-- A lesson or candidate of the open reflect issue keeps its key. Carry it under the same key;
-  the job keeps the ids the open issue gave it and its tick.
+- A lesson or candidate of the open reflect issue (the body of `open_issue`) keeps its key.
+  Carry it under the same key; the job keeps the ids the open issue gave it and its tick.
 - A ticked one (`- [x] Afgewezen`) in the open issue stays in the result, under the same key and
   with its tick. A lesson with a `→ #<nr>` line keeps that line. A result that drops a tick or a
   `→ #<nr>` of the open issue fails the run.
-- A lesson that was decided in the last closed reflect issue (ticked, or with `→ #<nr>`) does
-  not come back as a new lesson. Only with new evidence: then write it under the same key, with
-  one plain line (not a list item) `eerder afgewezen, opnieuw omdat …` in the repo language
+- A lesson that was decided in the last closed reflect issue (the body of `last_closed_issue`:
+  ticked, or with `→ #<nr>`) does not come back as a new lesson. Only with new evidence: then
+  write it under the same key, with one plain line (not a list item) `eerder afgewezen, opnieuw omdat …` in the repo language
   (the variant of `heading:reflect_again_because`) that names the new evidence. Without new
   evidence, never raise the same cluster again under another key.
 

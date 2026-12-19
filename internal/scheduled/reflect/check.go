@@ -133,17 +133,7 @@ type references struct {
 
 func liveReferences(ctx context.Context, env scheduled.Env, lb labels) (references, error) {
 	var refs references
-	label := env.Repo.Labels.NeedsSession
-	if label == "" {
-		return refs, errNoLabel
-	}
-	open, err := liveIssue(ctx, env, label, "open", func(is []forge.Issue) forge.Issue { return is[0] })
-	if err != nil {
-		return refs, err
-	}
-	closed, err := liveIssue(ctx, env, label, "closed", func(is []forge.Issue) forge.Issue {
-		return slices.MaxFunc(is, func(a, b forge.Issue) int { return a.ClosedAt.Compare(b.ClosedAt) })
-	})
+	open, closed, err := liveIssues(ctx, env)
 	if err != nil {
 		return refs, err
 	}
@@ -152,6 +142,23 @@ func liveReferences(ctx context.Context, env scheduled.Env, lb labels) (referenc
 	refs.openNr, refs.closedNr = open.Number, closed.Number
 	refs.openMarker, _ = scheduled.ParseMarker(open.Body)
 	return refs, nil
+}
+
+// liveIssues are the oldest open reflect issue and the one closed last, each with its body
+// fetched again; the zero issue for one that does not exist. Check and Stage read the same pair.
+func liveIssues(ctx context.Context, env scheduled.Env) (open, closed forge.Issue, err error) {
+	label := env.Repo.Labels.NeedsSession
+	if label == "" {
+		return open, closed, errNoLabel
+	}
+	open, err = liveIssue(ctx, env, label, "open", func(is []forge.Issue) forge.Issue { return is[0] })
+	if err != nil {
+		return open, closed, err
+	}
+	closed, err = liveIssue(ctx, env, label, "closed", func(is []forge.Issue) forge.Issue {
+		return slices.MaxFunc(is, func(a, b forge.Issue) int { return a.ClosedAt.Compare(b.ClosedAt) })
+	})
+	return open, closed, err
 }
 
 // liveIssue is the reflect issue pick chooses among those in state, its body fetched again; the

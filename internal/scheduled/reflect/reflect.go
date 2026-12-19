@@ -16,10 +16,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
 	"github.com/CorneeldH/lighthouse/internal/scheduled/safefs"
@@ -168,7 +170,7 @@ func (j *Job) Launch(_ scheduled.Verdict, _ scheduled.Env) (scheduled.LaunchPlan
 
 const instructions = "You are running unattended from a schedule. There is no human to answer questions: ask none.\n" +
 	"Read only the corpus file you get with --corpus; open nothing under ~/.claude/projects/. " +
-	"The corpus has two sections, Interactief and Controller: weigh them apart.\n" +
+	"The corpus has two kinds of prompts, `prompts.interactive` and `prompts.controller`: weigh them apart.\n" +
 	"Write exactly one file, at the path you get with --out: only `" + resultRel + "` in the root is written. " +
 	"Create no issues and no skill files. " +
 	"Do NOT create a git commit and do NOT push: the controller checks the result and publishes it itself.\n" +
@@ -224,21 +226,70 @@ func (j *Job) Stage(ctx context.Context, env scheduled.Env, v scheduled.Verdict)
 	return safefs.WriteFresh(filepath.Join(env.Dir, filepath.FromSlash(corpusRel)), corpusRel, corpus)
 }
 
-// findingsInput reads the review findings since lookbackFrom into the corpus input, cut to
-// max_findings_bytes; those since newFrom are new. Without a database (env.DB nil) the corpus has
-// no findings.
+// findingsInput reads the live reflect issues and the review findings since lookbackFrom into the
+// corpus input, cut to max_findings_bytes; those since newFrom are new, and those the lessons of
+// the open issue cite come first, whatever their age. Without a database (env.DB nil) the corpus
+// has no findings.
 func (j *Job) findingsInput(ctx context.Context, env scheduled.Env, newFrom, lookbackFrom time.Time) (corpusInput, error) {
 	in := corpusInput{MinTrajectories: j.cfg.minTrajectories, From: lookbackFrom, To: env.Now}
-	if env.DB == nil {
-		return in, nil
+	extra, err := in.withIssues(ctx, env)
+	if err != nil || env.DB == nil {
+		return in, err
 	}
-	fs, skipped, err := loadFindings(ctx, env.DB, env.Repo.Slug, lookbackFrom, newFrom, nil, j.cfg.maxFindingChars)
+	fs, skipped, err := loadFindings(ctx, env.DB, env.Repo.Slug, lookbackFrom, newFrom, extra, j.cfg.maxFindingChars)
 	if err != nil {
 		return in, err
 	}
 	in.Findings, in.Dropped = fillBudget(fs, j.cfg.maxFindingsBytes)
 	in.Skipped = skipped
 	return in, nil
+}
+
+// withIssues sets the open and the last closed reflect issue of the corpus, and returns the
+// finding ids the lessons of the open one cite, in order and once each.
+func (in *corpusInput) withIssues(ctx context.Context, env scheduled.Env) ([]string, error) {
+	if env.Forge == nil {
+		return nil, errNoForge
+	}
+	open, closed, err := liveIssues(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	in.OpenIssue, in.LastClosedIssue = issueOf(open), issueOf(closed)
+	if in.OpenIssue == nil {
+		return nil, nil
+	}
+	return citedIDs(env, open.Body)
+}
+
+// issueOf is the corpus form of a live issue; nil for the zero issue (none exists).
+func issueOf(is forge.Issue) *corpusIssue {
+	if is.Number == 0 {
+		return nil
+	}
+	return &corpusIssue{Number: is.Number, Body: is.Body}
+}
+
+// citedIDs are the finding ids the lessons of body cite, read with the headings of the work tree.
+func citedIDs(env scheduled.Env, body string) ([]string, error) {
+	h, err := loadHeadings(env)
+	if err != nil {
+		return nil, err
+	}
+	lb, err := loadLabels(h)
+	if err != nil {
+		return nil, err
+	}
+	res, _ := parseBody(body, lb)
+	var ids []string
+	for _, l := range res.Lessons {
+		for _, id := range l.IDs {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, nil
 }
 
 // Cleanup implements scheduled.Job: the corpus goes before the containment, so it never reaches

@@ -121,8 +121,15 @@ type corpusInput struct {
 	Dropped, Skipped int
 	MinTrajectories  int
 	From, To         time.Time
-	OpenIssue        int
-	LastClosedIssue  int
+	OpenIssue        *corpusIssue
+	LastClosedIssue  *corpusIssue
+}
+
+// corpusIssue is a live reflect issue as the corpus shows it: its number and its body, with the
+// ticks and the `→ #<nr>` lines of its lessons. The corpus has null for one that does not exist.
+type corpusIssue struct {
+	Number int    `json:"number"`
+	Body   string `json:"body"`
 }
 
 // corpusFile is the JSON of the corpus file; prompts holds the Markdown of each session kind.
@@ -133,8 +140,16 @@ type corpusFile struct {
 	Skipped         int               `json:"findings_skipped"`
 	MinTrajectories int               `json:"min_trajectories"`
 	Window          map[string]string `json:"window"`
-	OpenIssue       int               `json:"open_issue"`
-	LastClosedIssue int               `json:"last_closed_issue"`
+	OpenIssue       *corpusIssue      `json:"open_issue"`
+	LastClosedIssue *corpusIssue      `json:"last_closed_issue"`
+}
+
+// size is the bytes of the body; 0 for an issue that does not exist.
+func (c *corpusIssue) size() int {
+	if c == nil {
+		return 0
+	}
+	return len(c.Body)
 }
 
 // buildCorpus renders the corpus JSON: the prompts of two kinds, interactive and controller, each
@@ -143,9 +158,10 @@ type corpusFile struct {
 // not take the budget of the rest. The budget maxBytes of the prompts is split half and half;
 // what one kind does not use goes to the other. Inside a kind the newest sessions fill first; a
 // session that no longer fits is skipped, a smaller and older one may still fit. A kind is
-// written oldest first.
+// written oldest first. The bodies of the live reflect issues are never cut: they come out of the
+// budget of the prompts.
 func buildCorpus(in corpusInput, maxBytes int) ([]byte, error) {
-	interactive, controller := renderPrompts(in.Inter, in.Ctrl, maxBytes)
+	interactive, controller := renderPrompts(in.Inter, in.Ctrl, maxBytes-in.OpenIssue.size()-in.LastClosedIssue.size())
 	findings := in.Findings
 	if findings == nil {
 		findings = []Finding{}

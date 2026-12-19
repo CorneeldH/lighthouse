@@ -2,6 +2,9 @@ package reflect
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -35,26 +38,38 @@ type checkRig struct {
 	j      *Job
 	env    scheduled.Env
 	trajOf map[string]int64
+	corpus []byte
 }
 
-func newCheckRig(t *testing.T) *checkRig {
+func newCheckRig(t *testing.T) *checkRig { return seededCheckRig(t, func(*checkRig) {}) }
+
+// seededCheckRig is a checkRig whose seed runs before Gate and Stage, so the corpus sees what it
+// adds; the corpus Stage wrote is kept in corpus.
+func seededCheckRig(t *testing.T, seed func(*checkRig)) *checkRig {
 	t.Helper()
 	r := newRig(t)
 	r.headings()
 	j := bind(t, three)
+	c := &checkRig{rig: r, j: j, trajOf: map[string]int64{}}
+	c.finding("rr:1", "o/r#1", tNew)
+	c.finding("rr:2", "o/r#2", tKnown)
+	c.finding("rr:3", "o/r#3", tKnown)
+	seed(c)
 	env, v, _ := start(t, r, j)
+	b, err := os.ReadFile(filepath.Join(env.Dir, filepath.FromSlash(corpusRel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.corpus = b
 	// Cleanup removes the corpus first, then misses the result the test writes later.
 	_ = j.Cleanup(context.Background(), env, env.Dir)
 	env.Repo.Language = "nl"
 	env.History = append(env.History, runs.Row{ID: 1, Schedule: Name, Open: true, Verdict: scheduled.Record{Verdict: v}.Encode()})
-	c := &checkRig{rig: r, j: j, env: env, trajOf: map[string]int64{}}
-	c.finding("rr:1", "o/r#1", tNew)
-	c.finding("rr:2", "o/r#2", tKnown)
-	c.finding("rr:3", "o/r#3", tKnown)
+	c.env = env
 	return c
 }
 
-// finding inserts a finding of trajectory repo#issue recorded at.
+// finding inserts a finding of trajectory repo#issue recorded at, with a readable record.
 func (c *checkRig) finding(id, traj, at string) {
 	c.t.Helper()
 	tid, ok := c.trajOf[traj]
@@ -67,7 +82,7 @@ func (c *checkRig) finding(id, traj, at string) {
 		tid = trajectory(c.t, c.db, repo, n)
 		c.trajOf[traj] = tid
 	}
-	insertFinding(c.t, c.db, fRow{id: id, comp: compPR, key: "f1", recorded: at, path: "record.json", traj: tid})
+	insertFinding(c.t, c.db, fRow{id: id, comp: compPR, key: "f1", recorded: at, path: roborevRecord(c.t, "problem of "+id), traj: tid})
 }
 
 func (c *checkRig) write(body string) { put(c.t, c.env.Dir, resultRel, body) }
@@ -344,4 +359,31 @@ func TestCheckRejectsEmptyNewEvidence(t *testing.T) {
 	c.decisionIssue(closedNr, stateClosed, doc("", lesson(lessonKey, destHook, true, "rr:2")))
 	c.write(doc("", strings.Replace(valid(lessonKey), "Voor:", "Eerder afgewezen, opnieuw omdat …\nVoor:", 1))) // lighthouse: allow-language
 	c.fails("rejected in #5")
+}
+
+func TestStageCarriesTheLiveIssuesAndTheCitedFindings(t *testing.T) {
+	// Fails if the corpus lacks the open or the last closed reflect issue with its body (the
+	// skill would not see the tick it must keep), or loses a finding a lesson of the open issue
+	// cites because it is older than the lookback; and if a result that keeps that tick fails.
+	ticked := lesson(lessonKey, destHook, true, "rr:old")
+	c := seededCheckRig(t, func(c *checkRig) {
+		c.finding("rr:old", "o/r#8", tTooOld)
+		c.decisionIssue(openNr, "open", doc("", ticked))
+		c.decisionIssue(closedNr, stateClosed, doc("", ""))
+	})
+	var got corpusFile
+	if err := json.Unmarshal(c.corpus, &got); err != nil {
+		t.Fatalf("corpus: %v\n%s", err, c.corpus)
+	}
+	if got.OpenIssue == nil || got.OpenIssue.Number != openNr || !strings.Contains(got.OpenIssue.Body, ticked) {
+		t.Errorf("open_issue = %+v, want #%d with the ticked lesson", got.OpenIssue, openNr)
+	}
+	if got.LastClosedIssue == nil || got.LastClosedIssue.Number != closedNr {
+		t.Errorf("last_closed_issue = %+v, want #%d", got.LastClosedIssue, closedNr)
+	}
+	if len(got.Findings) == 0 || got.Findings[0].ID != "rr:old" {
+		t.Errorf("findings = %+v, want rr:old first", got.Findings)
+	}
+	c.write(doc("", ticked))
+	c.passes()
 }
