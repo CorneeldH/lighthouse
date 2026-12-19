@@ -80,6 +80,17 @@ func (rc *rowContext) prepare(row prbody.Row, argv []string) (string, string, er
 		return "", "", err
 	}
 	isUI := builtIn != "" // inside the allowlist only through the UI form
+	if !isUI {
+		// The built-in forms allow the cell; it can still be a UI row (ui_test_dir under tests/).
+		// A config that cannot be read changes nothing here, except for an image part.
+		cfg, err := rc.ui()
+		switch {
+		case err != nil && hasImage:
+			return "", "", err
+		case err == nil && cfg != nil:
+			_, isUI = cfg.match(argv)
+		}
+	}
 	if hasImage {
 		if outcome, detail, err := rc.checkImage(row, link, isUI); err != nil || outcome != "" {
 			return outcome, detail, err

@@ -84,6 +84,32 @@ func TestRunUIRowWithScreenshotHolds(t *testing.T) {
 	wantRun(t, rc, out, 0, "| 1. een | holds | exit code 0, `1 passed` found |")
 }
 
+// A UI row that the built-in pytest form also allows (ui_test_dir under the default tests/) is
+// still a UI row: its screenshot counts and ui_setup runs.
+func TestRunUIRowOverlappingBuiltInPytestIsUI(t *testing.T) {
+	withConfig(t, "[project]\nlanguage = \"en\"\n[evidence]\nui_command = \"uv run pytest\"\nui_test_dir = \"tests/e2e/\"\n"+setupAB)
+	repo := newEvidenceRepo(t)
+	cell := "`uv run pytest tests/e2e/a.py`"
+	sha := repo.commit(t, shotPath, "png", trailer(cell))
+	repo.push(t)
+	link := "https://github.com/Acme/widgets/blob/" + sha + "/5/" + url.PathEscape(strings.TrimPrefix(shotPath, "5/")) + "?raw=true"
+	setLog := filepath.Join(t.TempDir(), "setup.log")
+	t.Setenv("SETUP_LOG", setLog)
+	stubBin(t, "stub uv and setup commands", map[string]string{
+		"uv":      "echo 1 passed\n",
+		"setup-a": "echo a >> \"$SETUP_LOG\"\n",
+		"setup-b": "echo b >> \"$SETUP_LOG\"\n",
+	})
+	bodyFile := filepath.Join(t.TempDir(), "body.md")
+	writeFile(t, bodyFile, body(5, []row3{{"1. een", cell, "`1 passed` · ![AC 2 één](" + link + ")"}}), 0o644)
+	var out bytes.Buffer
+	rc := Run(5, bodyFile, repo.work, false, &out)
+	wantRun(t, rc, out.String(), 0, "| 1. een | holds |")
+	if raw, _ := os.ReadFile(setLog); string(raw) != "a\nb\n" {
+		t.Errorf("setup log %q, want ui_setup to run for the overlapping UI row", raw)
+	}
+}
+
 func TestRunImagePartOnANonUIRowIsInvalid(t *testing.T) {
 	f := newUIFixture(t, setupAB)
 	rc, out := f.run(t, []row3{{"1. een", "`grep -F png " + shotPath + "`", "png · " + f.image()}}, false)
