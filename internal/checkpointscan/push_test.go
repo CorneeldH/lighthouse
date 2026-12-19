@@ -216,8 +216,8 @@ func TestPushAbortedPushesNothingAndRemovesHeld(t *testing.T) {
 	eq(t, 0, len(p.pushed()))
 }
 
-// Classification: a batch that cannot be scanned aborts the push: an outcome of the scan, exit 2
-// (decision #993, the Aborted path of push), never 1 and nothing is pushed.
+// Classification: a batch that gitleaks cannot scan is a tool error, COULD NOT CHECK, exit 3 and
+// not the limit-outcome 2; fails against code that exits 2 for any Aborted. Nothing is pushed.
 func TestPushCouldNotCheckPushesNothing(t *testing.T) {
 	p := newPushFixture(t)
 	p.threeRefs()
@@ -225,8 +225,30 @@ func TestPushCouldNotCheckPushesNothing(t *testing.T) {
 
 	rc := p.push("ckpt", PushOptions{})
 
-	eq(t, 2, rc)
+	eq(t, 3, rc)
 	contains(t, p.errOutBuf.String(), "secret-scan: COULD NOT CHECK — ")
+	eq(t, 0, len(p.pushed()))
+}
+
+// Classification: a ledger that cannot be written is a tool error, exit 3; fails against code
+// that exits 2 for any Aborted. Nothing is pushed.
+func TestPushLedgerWriteFailureIsCouldNotCheck(t *testing.T) {
+	p := newPushFixture(t)
+	p.threeRefs()
+	// The ledger's directory exists but cannot be written: reading the ledger works, adding fails.
+	dir := filepath.Join(p.repo, ".git", "lighthouse", "secret-scan")
+	noErr(t, os.MkdirAll(dir, 0o755))
+	noErr(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if f, err := os.Create(filepath.Join(dir, "probe")); err == nil {
+		_ = f.Close()
+		t.Skip("directory permissions are not enforced (root)")
+	}
+
+	rc := p.push("ckpt", PushOptions{})
+
+	eq(t, 3, rc)
+	contains(t, p.errOutBuf.String(), "secret-scan: COULD NOT CHECK — cannot write the ledger ")
 	eq(t, 0, len(p.pushed()))
 }
 

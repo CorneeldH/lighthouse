@@ -362,7 +362,9 @@ func TestCkRunPassesTheExitCodeThrough(t *testing.T) {
 	}
 }
 
-func TestScanAbortedBatchIsExit2NotFindings(t *testing.T) {
+// Classification: a batch gitleaks cannot scan is a tool error, exit 3 (never 1, never the
+// limit-outcome 2); fails against code that exits 2 for any aborted scan.
+func TestScanFailedBatchIsExit3NotFindings(t *testing.T) {
 	ckGitleaksConfig(t) // skips without gitleaks
 	repo := ckRepo(t)
 	ref := "refs/entire/checkpoints/01/leak"
@@ -374,7 +376,7 @@ func TestScanAbortedBatchIsExit2NotFindings(t *testing.T) {
 
 	code, out, errOut := runCK(t, "checkpoint-scan", "scan", "--remote", "ckpt", "--config", broken, ref+"="+sha)
 
-	if code != 2 || out != "" || !strings.Contains(errOut, "secret-scan: COULD NOT CHECK — ") {
-		t.Errorf("code %d, stdout %q, stderr %q; a batch that could not be scanned is 2", code, out, errOut)
+	if code != exitCouldNotCheck || out != "" || !strings.Contains(errOut, "secret-scan: COULD NOT CHECK — ") {
+		t.Errorf("code %d, stdout %q, stderr %q; a batch that could not be scanned is 3", code, out, errOut)
 	}
 }

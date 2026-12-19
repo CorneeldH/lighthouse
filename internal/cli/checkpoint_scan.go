@@ -75,16 +75,17 @@ func ckCommand(cmd *cobra.Command) *cobra.Command {
 }
 
 // newCheckpointScanCommand is the hidden `lighthouse checkpoint-scan`, the Go port of the
-// former Python checkpoint scan of the pre-push hook. Exit 0 clean, 1 findings (or held refs), 2 usage or blocked/aborted by a limit, 3 COULD NOT CHECK.
+// former Python checkpoint scan of the pre-push hook. Exit 0 clean, 1 findings (or held refs),
+// 2 usage error or a limit (BLOCKED, memory ceiling), 3 COULD NOT CHECK.
 func newCheckpointScanCommand() *cobra.Command {
 	cmd := ckCommand(&cobra.Command{
 		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
 		Use:         "checkpoint-scan",
 		Short:       "Scan the checkpoint blobs a remote misses (for the pre-push hook)",
 		Hidden:      true,
-		Long: "Exit: 0 clean | 1 findings or held refs | 2 usage error, or BLOCKED or aborted by a limit\n" +
-			"(an outcome of the scan, not a tool error: nothing was measured wrong) | 3 COULD NOT CHECK (every\n" +
-			"error, an unexpected one included). Never 1 for an error: the hook reads 1 as findings.",
+		Long: "Exit: 0 clean | 1 findings or held refs | 2 usage error, or BLOCKED or aborted at the memory\n" +
+			"ceiling (a limit: an outcome of the scan, not a tool error) | 3 COULD NOT CHECK (every error, a\n" +
+			"batch gitleaks cannot scan and a ledger that cannot be written included). Never 1 for an error: the hook reads 1 as findings.",
 		Args: ckArgs(func(args []string) string {
 			if len(args) > 0 {
 				return fmt.Sprintf("unknown subcommand %q", args[0])
@@ -228,6 +229,9 @@ func runScan(remote, cfg string, full, keepGoing bool, refs map[string]string, o
 		_, _ = fmt.Fprintln(out, line)
 	}
 	// An aborted scan holds the findings of earlier batches only: never exit 1 for it.
+	if result.Failed {
+		return exitCouldNotCheck, nil
+	}
 	if result.Aborted != "" {
 		return 2, nil
 	}
