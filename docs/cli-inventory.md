@@ -122,7 +122,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |
 | `pins` | no | group | group | group | group |
 | `pins check` | no | flag | yes | yes | none |
-| `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | → #991 | → #992 | none |
+| `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | → #991 | yes | none |
 | `plan-review-record` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `plan-review-record accept-open` | no | it rewrites the round file in the attempt directory; the file is the result | → #991 | the exit codes are in the help of the parent command | none |
 | `plan-review-record pr-open-points` | no | it prints markdown blocks for the PR body | → #991 | the exit codes are in the help of the parent command | none |

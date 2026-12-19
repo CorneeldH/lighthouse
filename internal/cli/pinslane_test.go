@@ -28,14 +28,15 @@ func runLane(t *testing.T, setup laneSetup) (code int, stdout, stderr string) {
 
 func noEnv(string) string { return "" }
 
+// Classification: behaviour of the exit code of a COULD NOT CHECK.
 // Fails when the lane runs without a token (it would write anonymously and fail per pin), says
-// nothing clear about it, exits 0, or reaches the forge at all.
+// nothing clear about it, exits other than exitCouldNotCheck, or reaches the forge at all.
 func TestPinsLaneCommand_requiresToken(t *testing.T) {
 	pinsRepo(t, laneToml)
 	srv := forgetest.New(t)
 	code, _, stderr := runLane(t, laneEnvFrom(noEnv, srv.URL()))
-	if code == 0 {
-		t.Fatalf("exit 0 without a token")
+	if code != exitCouldNotCheck {
+		t.Fatalf("exit %d without a token, want %d", code, exitCouldNotCheck)
 	}
 	if !strings.Contains(stderr, "COULD NOT CHECK") || !strings.Contains(stderr, "GH_TOKEN") {
 		t.Fatalf("stderr %q: want COULD NOT CHECK naming the token variable", stderr)
