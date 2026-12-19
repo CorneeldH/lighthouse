@@ -785,7 +785,7 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
 ontwerp staat in [architecture/dispatcher.md](architecture/dispatcher.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -896,8 +896,7 @@ vuil of niet gepusht is; zie *Geforceerd opruimen* in [workplace.md](workplace.m
 ## Job `map-refresh`
 
 De job ververst de codebase-kaart (de documenten die het map-commando schrijft), alleen als de code
-genoeg bewogen is. Gedrag: `scripts/codebase_map_refresh.py` in personal_ai_agent. Het standaardcommando
-is `/lighthouse-gsd-map-codebase`, uit `pack/core`: de skill `gsd-map-codebase` en zijn agent
+genoeg bewogen is. Het standaardcommando is `/lighthouse-gsd-map-codebase`, uit `pack/core`: de skill `gsd-map-codebase` en zijn agent
 `gsd-codebase-mapper` (geïnstalleerd als `lighthouse-gsd-map-codebase` en
 `lighthouse-gsd-codebase-mapper`) komen uit get-shit-done, met een pin volgens [pins.md](pins.md);
 de repo heeft geen eigen kopie meer nodig. `skill:gsd-map-codebase` staat uit op niveau `light` en aan
@@ -952,8 +951,8 @@ De job leert van twee bronnen: wat er in de sessies van de repo aan Claude gevra
 reviewbevindingen over meerdere trajecten terugkomen (#723). Per ronde laat hij één beslisissue
 achter met skill-kandidaten en lessen; een mens beslist. De job past zelf niets toe: geen issue per
 les, geen edit, geen label op een ander issue, en hij schrijft geen document meer onder
-`docs/developer/reflect/`. De skill is `/lighthouse-reflect`, uit `pack/core` (herkomst:
-`paia-reflect-skills` in personal_ai_agent, afgeleid van claude-reflect, MIT). `skill:reflect`
+`docs/developer/reflect/`. De skill is `/lighthouse-reflect`, uit `pack/core` (afgeleid
+van claude-reflect, MIT). `skill:reflect`
 staat uit op niveau `light` en aan vanaf `standard`, net als `skill:architecture-scan`.
 
 Alle `params` zijn optioneel. Een ongeldige waarde of een onbekende sleutel is een configfout, zoals
@@ -1023,7 +1022,7 @@ Anders `skip`, met beide tellingen in de regel
 
 - `prompts`: `interactive` en `controller`, elk Markdown met per sessie
   `### <datum> · sessie <id>`. Go haalt de gebruikersprompts uit de sessies (de extractie en de
-  `SKIP_PATTERNS` van paia, afgeleid van claude-reflect, MIT). Een regel die niet te lezen is of
+  `SKIP_PATTERNS`, afgeleid van claude-reflect, MIT). Een regel die niet te lezen is of
   groter dan `max_corpus_bytes`, wordt overgeslagen; een prompt wordt op `max_prompt_chars` tekens
   afgekapt. Binnen `controller` staat een prompt die vaker voorkomt één keer onder
   `### Herhaalde prompts`, met `×N`. Het budget gaat half om half over de twee soorten; wat de ene
@@ -1253,6 +1252,57 @@ forge, database, of een GitLab-repo, waar `MergedPRs` nog niet bestaat), dan als
 `run: <oorzaak>` als reden, en de tick meldt de fout. `failed` sluit de beurt af: de volgende poging
 is de volgende beurt van de cron. De regels per PR en de `traits`-regels van de opdracht gaan in een
 tick nergens heen.
+
+## Job `map-review`
+
+De job legt `what` en `why` van de catalogus (`docs/site/data/catalog.json`, zie
+[architecture/meta.md](architecture/meta.md)) tegen de code waar de `ref` van elk item naar wijst, voor
+de items waarvan die code veranderde sinds de vorige review (#867). `map check` houdt de verwijzingen
+recht, deze job de woorden. Het `[[schedule]]`-blok noemt `job = "map-review"`; alle `params` zijn
+optioneel. Een ongeldige waarde of een onbekende sleutel is een configfout:
+`lighthouse: <repo> scheduled:<naam>:<slot>: config: <fout>` bij elke tick, exitcode 1, geen run. De
+instructies staan in de job zelf (geen skill); de sessie krijgt de ID's van de items en draait
+`lighthouse map check`.
+
+| Param | Standaard |
+|---|---|
+| `max_runtime` | `30m` |
+| `max_items` | `20` (1 tot en met 1000 items per run) |
+| `tools` | `Read Edit Glob Grep Bash` (een string of een lijst) |
+
+**De poort.** Na een `git fetch origin <standaardbranch>` leest de poort de catalogus op
+`origin/<standaardbranch>` en meet welke paden veranderden sinds een vertrekpunt: de commit van
+`origin/<standaardbranch>` die de laatste `done`-run van dit schema mat, en zonder die (of als origin
+hem niet meer heeft) de laatste squash-commit van een eigen PR (`chore: geplande run <naam> (…)`). Een
+item is aan de beurt als een `ref`-pad gelijk is aan een gewijzigd pad of een map is die er een
+bevat; zonder vertrekpunt is elk item met een `ref` aan de beurt. Daarbij komt de rest van de laatste
+`done`-run, los van het vertrekpunt. De poort sorteert de ID's, geeft de eerste `max_items` aan de run
+en bewaart de rest voor de volgende. Niets aan de beurt is `skip` (`no ref changed since <sha>`).
+
+Vertrekpunt en rest staan in het runrecord: `scheduled.Verdict` kreeg daarvoor twee optionele velden,
+`Head` (de gemeten commit) en `Rest` (de ID's die wachten, komma-gescheiden), die de rij van de run in
+zijn `Record` bewaart; de poort leest ze met `scheduled.DecodeRecord`, en een rij die niet te
+decoderen is telt niet mee. Zo gaat een rest niet verloren als een run de catalogus wijzigt en zijn
+merge een nieuwe marker-commit zet, en herhaalt een run zonder wijziging (die geen commit en geen PR
+maakt, dus geen marker) zich de week erna niet: de volgende poort meet vanaf de commit die hij zag.
+Een mislukte run verschuift niets; de volgende neemt zijn items opnieuw.
+
+**Insluiting.** De run schrijft alleen `docs/site/data/catalog.json` en het notitiebestand
+`map-review-notes.md` in de root van de werkplek. `Cleanup` maakt een symlink op die paden los,
+nooit gevolgd.
+
+**Volledigheid en afronden.** `Check`: de catalogus is gelijk aan die van de start van de run (`Env.Base`, nooit HEAD: bij een hervatte run is HEAD de uitkomst zelf) als je in elk item
+`what` en `why` weglaat (een ander veld, een nieuw of weggehaald item of een andere volgorde laat de
+run `failed` eindigen), `lighthouse map check` is schoon, en een notitiebestand is een gewoon bestand
+van hoogstens 50000 tekens zonder secret. `Finish` leest het notitiebestand, haalt het altijd weg (het
+wordt nooit gecommit) en opent, als het tekst bevat, een beslisissue met label `needs_session`, of werkt
+het open beslisissue bij zoals `architecture-scan` dat doet (de vorige tekst gaat in een comment). Dit
+wijkt af van de spec, die een regel in de PR-body vroeg: een job zet de PR-body niet, want de
+dispatcher maakt de PR pas na `Finish` met een vaste body. Daarna volgen de secret-scan, de commit, de
+push en de PR zoals bij elke geplande run; is alleen het notitiebestand geschreven, dan volgt geen PR
+(`done` zonder PR). De PR van zo'n run heeft geen changelog-fragment nodig: de CI-job `changelog`
+slaat de controle over voor een branch `scheduled/map-review-*` van deze repo met de titel
+`chore: geplande run map-review (<slot>)`.
 
 ## Job `dependabot-repair`
 

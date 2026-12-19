@@ -43,6 +43,7 @@ packages:
 | [internal/scheduled/dependabotrepair](../../internal/scheduled/dependabotrepair) | Package dependabotrepair is the scheduled job dependabot-repair: per served repo it opens one issue for every red Dependabot PR (marker on line 1, label dependabot-repair, board status Controller) so the controller starts a session that repairs it, keeps the marker on the PR's head SHA, and closes the issue when the PR is merged, closed or green. |
 | [internal/scheduled/mapplanned](../../internal/scheduled/mapplanned) | Package mapplanned holds the parts of the map-planned job. |
 | [internal/scheduled/maprefresh](../../internal/scheduled/maprefresh) | Package maprefresh is the scheduled job map-refresh: it keeps the codebase map (the documents a map command such as /lighthouse-gsd-map-codebase writes) fresh without a human deciding each period whether a refresh is worth it. |
+| [internal/scheduled/mapreview](../../internal/scheduled/mapreview) | Package mapreview is the scheduled job map-review: it has a model hold the what and why of the catalog (docs/site/data/catalog.json) against the code each item's ref points at. |
 | [internal/scheduled/measurerecovery](../../internal/scheduled/measurerecovery) | Package measurerecovery is the scheduled job measure-recovery: per served repo it runs the recovery measurement of `lighthouse measure-recovery` (recovery.Measure) on the repo's clone, in the controller's process and without an agent (scheduled.Direct). |
 | [internal/scheduled/reflect](../../internal/scheduled/reflect) | Package reflect is the scheduled job reflect: it has a skill read what people asked of Claude in the sessions of a repository and which review findings keep coming back, and leaves one decision issue of candidate skills and lessons. |
 | [internal/scheduled/safefs](../../internal/scheduled/safefs) | Package safefs holds the file operations of scheduled jobs that never follow a symlink the agent may have left in the work tree. |
@@ -61,7 +62,7 @@ packages:
 
 **Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [init](init.md), [product](product.md), [server](server.md)
+**Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -88,7 +89,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   serves the node API that `internal/nodeapi` defines, so a tick can act on a remote node.
 - **Scheduled runs.** `internal/scheduled` plans jobs from the `[[schedule]]` entries with
   `internal/cron`, starts them through the same claim and brake, and checks what the agent left
-  behind; each job (`archscan`, `dependabotrepair`, `mapplanned`, `maprefresh`, `measurerecovery`, `reflect`) is a subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree. `dependabotrepair` opens an issue per red Dependabot PR; the tick rule `dependabotStart` (in `next` before `newIssue`) starts `/lighthouse-fix-pr` on its `dependabot/*` branch, and rule 7 never merges it.
+  behind; each job (`archscan`, `dependabotrepair`, `mapplanned`, `maprefresh`, `mapreview`, `measurerecovery`, `reflect`) is a subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree. `dependabotrepair` opens an issue per red Dependabot PR; the tick rule `dependabotStart` (in `next` before `newIssue`) starts `/lighthouse-fix-pr` on its `dependabot/*` branch, and rule 7 never merges it.
 - **Reflect.** `reflect` reads the prompts of the repo's sessions and the plan, spec and roborev findings of its own repo in `findings` (read-only, `scheduled.Env.DB`; the text stays in the records, read through `record_path`); its gate runs on new sessions or new findings and records the window in the run row, Check holds each new lesson to `min_trajectories` trajectories, and Finish publishes one decision issue through `scheduled.PublishDecisionIssue`, as `archscan` does, with `until` in its marker and no commit. `reflect` and `maprefresh` refuse a slot whose skill is not on `origin/<default>` (`scheduled.SkillInstalled`). The rules: [tick.md](../tick.md#job-reflect).
 - **Merging and pushing.** The tick merges a ready PR on the measured head; `internal/pusher`
   pushes workflow changes after its own checks (lint, intent review in a sandbox) on its own bare
@@ -98,8 +99,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - **The work file at a start.** A spec or plan is a work file that git ignores, so a fresh
   worktree lacks it. Before a start `internal/dispatch` restores it from the chain in the issue
   comments (`EnsureWorkFile`, trusted authors only); on a kenn-forge node the file travels in the
-  optional `file` field of the relocate request. A node older than this change answers 422 and the
-  start becomes `start_failed`.
+  optional `file` field of the relocate request; an older node answers 422 (`start_failed`).
 - **A handoff path outside the workspace.** `dispatch.Relocate` replaces a path outside the
   worktree by its longest tail that exists there. When no tail exists, apply gives the issue back
   once (`relocFailed`, `returnOutsideHandoff`, #898) instead of closing the run as `start_failed`:
