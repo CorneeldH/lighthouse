@@ -172,6 +172,7 @@
                 "internal/prbody/find.go",
                 "internal/prbody/form.go",
                 "internal/prbody/gate.go",
+                "internal/prbody/image.go",
                 "internal/prbody/scope.go",
                 "internal/protocol/artefact.go",
                 "internal/pusher/git.go",
