@@ -279,7 +279,7 @@ func TestLabelsSyncRunsOnUpgradeWithoutChanges(t *testing.T) {
 		t.Fatalf("init: rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
 	r := run(t, root, "", all(upgrade, labels, recordSync(&calls, nil)))
-	if r.code != 0 || !strings.HasPrefix(r.out, "No changes.\n") || len(calls) != 2 {
+	if r.code != 0 || !strings.HasSuffix(r.out, "No changes.\n") || len(calls) != 2 {
 		t.Fatalf("rc %d, calls %d\n%s", r.code, len(calls), r.out)
 	}
 }
@@ -318,7 +318,7 @@ func TestLabelsDefaultSyncUsesLabelsPackage(t *testing.T) {
 		t.Fatalf("rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
 	r = run(t, root, "", all(realCore, upgrade, labels))
-	if r.code != 0 || !strings.HasPrefix(r.out, "No changes.\n") || !strings.Contains(r.out, "lighthouse forge label create blocked-issue") {
+	if r.code != 0 || !strings.HasSuffix(r.out, "No changes.\n") || !strings.Contains(r.out, "lighthouse forge label create blocked-issue") {
 		t.Fatalf("upgrade: rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
 }
