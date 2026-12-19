@@ -169,6 +169,18 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
   `internal/cli/jsonout_test.go:TestWriteJSON`.
+- `state show --json` prints `issue`, `state` and `blocked`,
+  `internal/cli/state_json_test.go:TestStateShowJSON_Golden`.
+- `run --json` prints `repo`, `issue`, `outcome` (`started`, `not_accepted`, `pusher_next_tick`,
+  `paused`, `deferred`, `failed` or `nothing_to_start`), `deferred`, `paused_until` and `error`,
+  `internal/cli/run_json_test.go:TestRunJSON_Golden`.
+- `tick --json` prints `busy`, `repos` (per repo `state` gathered, checked or skipped), `started`,
+  `not_accepted`, `deferred` and `failed`; `failed` lists apply failures only,
+  `internal/cli/tick_json_test.go:TestTickJSON_Golden`.
+- `triage --json` prints `dry_run`, `stopped`, `repos` (per repo the counters) and `issues`; with
+  `--dry-run` the route lines go into `issues`; exit codes are the same as without `--json`,
+  `internal/cli/triage_json_test.go:TestTriageJSON_Golden` and
+  `internal/cli/triage_json_test.go:TestTriageExitCodesUnchangedWithJSON`.
 - `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token
   to the API only (never to the asset and checksum downloads) and replaces the target of a symlink,
   not the link, `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
