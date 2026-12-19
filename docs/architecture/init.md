@@ -89,8 +89,6 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` and `host.toml`;
   `internal/hostconfig` finds `host.toml` outside the repository.
-  The `[evidence]` keys `ui_command`, `ui_test_dir` and `ui_setup` are in its schema: unset, a repo has no UI row
-  (see `core.md`, *UI evidence*).
 - **Unknown keys and version skew.** The strict readers (`config.Load` and `internal/repoconfig` for `lighthouse.toml`, the complexity
   reader for `complexity-baseline.toml`, through `config.UnknownKeyError`) refuse a key the
   binary does not know, with rc 2. `internal/versionskew` compares the version in
