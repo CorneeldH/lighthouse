@@ -136,6 +136,7 @@
               "example": "github",
               "readers": [
                 "internal/cli/lint.go",
+                "internal/evidence/publish.go",
                 "internal/evidence/run.go",
                 "internal/evidence/uirow.go",
                 "internal/initcmd/initcmd.go",
@@ -166,6 +167,7 @@
                 "internal/cli/reviewindex.go",
                 "internal/cli/scheduled.go",
                 "internal/cli/worktreeaudit.go",
+                "internal/evidence/publish.go",
                 "internal/evidence/uirow.go",
                 "internal/initcmd/initcmd.go",
                 "internal/issuestate/cmd.go",
@@ -200,6 +202,7 @@
               "example": "git.example.org",
               "readers": [
                 "internal/cli/serve.go",
+                "internal/evidence/publish.go",
                 "internal/evidence/uirow.go",
                 "internal/forge/gitlab.go",
                 "internal/initcmd/initcmd.go",
@@ -502,6 +505,7 @@
               "about": "The command of a UI test row, such as `npx playwright test`; without it a UI row is not allowed.",
               "example": "npx playwright test",
               "readers": [
+                "internal/evidence/publish.go",
                 "internal/evidence/ui.go",
                 "internal/evidence/uirow.go"
               ]

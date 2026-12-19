@@ -35,10 +35,15 @@ type provenance struct {
 
 // gitOutput runs git in cwd without a prompt and returns stdout, or an error with stderr.
 func gitOutput(cwd string, args ...string) ([]byte, error) {
+	return gitEnvOutput(cwd, nil, args...)
+}
+
+// gitEnvOutput is gitOutput with env on top of the environment.
+func gitEnvOutput(cwd string, env []string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", cwd}, args...)...)
-	cmd.Env = append(append(os.Environ(), subEnv...), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(append(append(os.Environ(), subEnv...), "GIT_TERMINAL_PROMPT=0"), env...)
 	deadline.InOwnGroup(cmd)
 	cmd.Cancel = func() error { deadline.KillGroup(cmd); return nil }
 	cmd.WaitDelay = probeWaitDelay
