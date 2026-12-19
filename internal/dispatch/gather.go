@@ -123,7 +123,7 @@ type Pre struct {
 // and Pre.PushedIncomplete is set.
 func Prepare(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []runs.OpenRun, branches map[int]string,
 	pushRows map[int]bool, probe ToDoProbe) (Pre, error) {
-	if repo.Board == nil {
+	if repo.Board == nil && !repo.LabelStatus() {
 		return Pre{}, fmt.Errorf("dispatch: %s: missing [forge.board]", repo.Slug)
 	}
 	board, err := f.BoardItems(ctx)

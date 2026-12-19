@@ -357,6 +357,26 @@ func TestPrepareWithoutBoardFails(t *testing.T) {
 	}
 }
 
+// Classification: io. Fails when Prepare demands [forge.board] in label mode; Prepare only reads:
+// the fake server has no write route for it to use.
+func TestPrepareLabelModeNeedsNoBoard(t *testing.T) {
+	srv := forgetest.New(t)
+	srv.Issues = map[int]map[string]any{1: forgetest.RESTIssue(1, "open", "2026-10-30T10:00:00Z", "controller"),
+		2: forgetest.RESTIssue(2, "open", "2026-10-30T10:00:00Z", "in-progress")}
+	c := forge.New("o/r", "secret-token")
+	c.BaseURL = srv.URL()
+	repo := repoconfig.Repo{Slug: "o/r", StatusMode: "labels",
+		Labels: repoconfig.Labels{StatusToDo: "to-do", StatusInProgress: "in-progress", StatusController: "controller"}}
+	c.LabelStatus = &repo.Labels
+	pre, err := Prepare(context.Background(), c, repo, nil, nil, nil, ToDoProbe{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pre.Items) != 1 || pre.Items[0].Issue != 1 || pre.Items[0].Status != statusController {
+		t.Errorf("Items = %+v; want issue 1 in Controller", pre.Items)
+	}
+}
+
 // comment is a REST issue comment by login; "" gives user: null, as for a deleted user.
 func comment(id int64, login, body string) map[string]any {
 	var user any
