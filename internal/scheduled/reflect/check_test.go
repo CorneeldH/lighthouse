@@ -314,3 +314,33 @@ func TestCheckKeepsTicksOfTheOpenIssue(t *testing.T) {
 	c.write(doc(candidateBlock("k", true), moved))
 	c.passes()
 }
+
+func TestCheckRejectsUnknownFor(t *testing.T) {
+	// Fails if a lesson for anyone but the builder or the reviewer passes.
+	c := newCheckRig(t)
+	c.write(doc("", strings.Replace(valid(lessonKey), "Voor: bouwer", "Voor: mens", 1))) // lighthouse: allow-language
+	c.fails("is not one of")
+}
+
+func TestCheckRejectsMissingFor(t *testing.T) {
+	// Fails if a lesson without a `Voor:` line passes.
+	c := newCheckRig(t)
+	c.write(doc("", strings.Replace(valid(lessonKey), "Voor: bouwer\n", "", 1))) // lighthouse: allow-language
+	c.fails("no audience")
+}
+
+func TestCheckRejectsAfterUntil(t *testing.T) {
+	// Fails if Check lets a finding recorded after the end of the recorded window count.
+	c := newCheckRig(t)
+	c.finding("rr:late", "o/r#4", "2026-11-20T10:00:00Z")
+	c.write(doc("", lesson(lessonKey, destHook, false, "rr:1", "rr:2", "rr:late")))
+	c.fails("rr:late is outside the lookback")
+}
+
+func TestCheckRejectsEmptyNewEvidence(t *testing.T) {
+	// Fails if the evidence phrase without a reason lets a decided lesson return.
+	c := newCheckRig(t)
+	c.decisionIssue(closedNr, stateClosed, doc("", lesson(lessonKey, destHook, true, "rr:2")))
+	c.write(doc("", strings.Replace(valid(lessonKey), "Voor:", "Eerder afgewezen, opnieuw omdat …\nVoor:", 1))) // lighthouse: allow-language
+	c.fails("rejected in #5")
+}

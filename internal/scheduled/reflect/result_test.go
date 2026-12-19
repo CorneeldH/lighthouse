@@ -44,7 +44,7 @@ func TestParseResultReadsTheFieldsOfALesson(t *testing.T) {
 
 func TestParseResultReadsEnglishHeadings(t *testing.T) {
 	// Fails if only the Dutch variants of the headings and labels are read.
-	body := "## Skill candidates\n\n## Lessons\n\n### A (`a`)\n\nDestination: hook\nFindings: rr:1\n\n" + box(false) + "\n"
+	body := "## Skill candidates\n\n## Lessons\n\n### A (`a`)\n\nDestination: hook\nFor: reviewer\nFindings: rr:1\n\n" + box(false) + "\n"
 	res, err := parseResult([]byte(body), packHeadings(t))
 	if err != nil || len(res.Lessons) != 1 || res.Lessons[0].Destination != destHook {
 		t.Fatalf("result = %+v, %v", res, err)
@@ -94,5 +94,15 @@ func TestWithCheckboxesTicksPerSection(t *testing.T) {
 	cand, less, _ := strings.Cut(got, "## Lessen") // lighthouse: allow-language
 	if !strings.Contains(cand, box(true)) || strings.Contains(less, box(true)) {
 		t.Errorf("body = %q, want only the candidate ticked", got)
+	}
+}
+
+func TestParseResultReadsTheIssueOnlyAtTheStartOfALine(t *testing.T) {
+	// Fails if an issue reference inside the proposal text counts as the decision of the lesson.
+	h := packHeadings(t)
+	inline := strings.Replace(valid(lessonKey), "een regel.", "zoals → #9 al deed.", 1) // lighthouse: allow-language
+	res, err := parseResult([]byte(doc("", inline)), h)
+	if err != nil || res.Lessons[0].Issue != 0 {
+		t.Fatalf("lesson = %+v, %v; want no issue", res.Lessons, err)
 	}
 }

@@ -33,6 +33,9 @@ var (
 	fieldKeys   = []string{keyDestination, keyFor, keyPlace, keyFindings, keyProposal}
 	// destinations are the four a lesson may go to, cheapest first.
 	destinations = []string{"test/lint", "hook", "instructie", "area-doc"} // lighthouse: allow-language
+	// audiences are who a lesson is for: the builder (mostly adopted findings) or the reviewer
+	// (mostly rejected ones).
+	audiences = []string{"bouwer", "reviewer"} // lighthouse: allow-language
 )
 
 const (
@@ -46,8 +49,8 @@ const (
 var (
 	// blockRE reads `### <name> (`<key>`)`.
 	blockRE = regexp.MustCompile("^### (.+?) \\(`([^`]+)`\\)\\s*$")
-	// issueRE reads the `→ #<nr>` a human sets on a lesson that became an issue.
-	issueRE = regexp.MustCompile(`→ #(\d+)\b`)
+	// issueRE reads the `→ #<nr>` line a human sets on a lesson that became an issue.
+	issueRE = regexp.MustCompile(`^\s*(?:[-*]\s+)?→ #(\d+)\b`)
 )
 
 // Candidate is one `###` block of the skill candidates.
@@ -132,10 +135,14 @@ func (lb labels) field(line string) (key, value string, ok bool) {
 	return "", "", false
 }
 
-// again reports whether line gives new evidence for a lesson decided before.
+// again reports whether line gives new evidence for a lesson decided before: the phrase with a
+// reason after it.
 func (lb labels) again(line string) bool {
 	lower := strings.ToLower(line)
-	return slices.ContainsFunc(lb[keyAgain], func(v string) bool { return strings.Contains(lower, strings.ToLower(v)) })
+	return slices.ContainsFunc(lb[keyAgain], func(v string) bool {
+		_, reason, ok := strings.Cut(lower, strings.ToLower(v))
+		return ok && strings.Trim(reason, " \t.…:") != ""
+	})
 }
 
 // block is the `###` block being read.
@@ -233,15 +240,32 @@ func (p *resultParser) flush() {
 		p.res.Candidates = append(p.res.Candidates, Candidate{Name: b.name, Key: b.key, Rejected: b.rejected})
 		return
 	}
-	l := Lesson{Name: b.name, Key: b.key, Rejected: b.rejected, Issue: b.issue, Again: b.again,
-		For: first(b.fields[keyFor]), Place: first(b.fields[keyPlace]), Proposal: first(b.fields[keyProposal]),
-		IDs: splitIDs(b.fields[keyFindings])}
-	dest, err := destination(b.fields[keyDestination])
+	l, err := lessonOf(b)
 	if err != nil {
 		p.fail("line %d: lesson %s: %w", b.line, b.key, err)
 	}
-	l.Destination = dest
 	p.res.Lessons = append(p.res.Lessons, l)
+}
+
+// lessonOf is the lesson of a block, with what is wrong with its destination and audience.
+func lessonOf(b *block) (Lesson, error) {
+	l := Lesson{Name: b.name, Key: b.key, Rejected: b.rejected, Issue: b.issue, Again: b.again,
+		For: strings.Trim(first(b.fields[keyFor]), " `."), Place: first(b.fields[keyPlace]),
+		Proposal: first(b.fields[keyProposal]), IDs: splitIDs(b.fields[keyFindings])}
+	dest, errDest := destination(b.fields[keyDestination])
+	l.Destination = dest
+	return l, errors.Join(errDest, audience(l.For))
+}
+
+// audience reports what is wrong with the audience of a lesson, nil when it is one of audiences.
+func audience(v string) error {
+	switch {
+	case v == "":
+		return fmt.Errorf("no audience, want one of %s", strings.Join(audiences, ", "))
+	case !slices.Contains(audiences, v):
+		return fmt.Errorf("audience %q is not one of %s", v, strings.Join(audiences, ", "))
+	}
+	return nil
 }
 
 func first(vs []string) string {
