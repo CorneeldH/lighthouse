@@ -3,9 +3,11 @@
 Een `init --upgrade` op een repo die al bij is, is kort: wat afwijkt blijft zichtbaar, de rest is
 één regel. De laatste regel van de uitvoer is `No changes.`
 
-- **Hookcheck.** Na init draait de hookcheck stil: een afwijking blijft een eigen regel (`fail`,
+- **Hookcheck.** Na init draait de hookcheck stil: een afwijking blijft een eigen regel (`FAIL`,
   met het aantal bevindingen), de rest wordt één regel
-  `ok    N checks passed (hooks, registration, line endings)`. `lighthouse hookcheck` zelf toont
+  `ok    N checks passed (hooks, registration, line endings)`. Is de smoke-stap overgeslagen, dan
+  staat er `ok    N checks passed (registration, line endings)`. N telt onder meer
+  deze checks, maar ook andere. `lighthouse check-hooks` zelf toont
   nog elke check,
   `internal/hookcheck/hookcheck_test.go:TestRunQuietPrintsOneSummaryLine`,
   `internal/hookcheck/hookcheck_test.go:TestRunQuietKeepsFailAndFindingCount`,

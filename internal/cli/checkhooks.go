@@ -17,9 +17,9 @@ var hooksCheck = func(root string, quiet bool, out, errOut io.Writer) int {
 	return hookcheck.Run(env, out, errOut)
 }
 
-// checkHooksAfterInit runs the hook check on root quietly (deviations and one summary line only) with all output on errOut. It never changes
-// the exit code of init: a finding (1) or a check that could not run (2) ends as one hint line
-// that says which of the two it was.
+// checkHooksAfterInit runs the hook check on root quietly (deviations and one summary line only)
+// with all output on errOut. It never changes the exit code of init: a finding (1) or a check
+// that could not run (2) ends as one hint line that says which of the two it was.
 func checkHooksAfterInit(root string, errOut io.Writer) {
 	switch hooksCheck(root, true, errOut, errOut) {
 	case 0:

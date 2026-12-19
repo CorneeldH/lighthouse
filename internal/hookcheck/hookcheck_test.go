@@ -333,7 +333,7 @@ func TestRunCouldNotCheck(t *testing.T) {
 	})
 }
 
-// quietFixture is a fixture a fixture whose every hook is one stub run.sh.
+// quietFixture is a fixture whose every hook is one stub run.sh.
 func quietFixture(t *testing.T, runSh string) (string, Env) {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
