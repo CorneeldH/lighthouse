@@ -1,0 +1,152 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func openScoreDB(t *testing.T) *sql.DB {
+	t.Helper()
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "lh.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	var fk int
+	if err := s.DB.QueryRow(`PRAGMA foreign_keys`).Scan(&fk); err != nil || fk != 1 {
+		t.Fatalf("foreign_keys = %d, err %v; want 1", fk, err)
+	}
+	return s.DB
+}
+
+func mustExec(t *testing.T, db *sql.DB, q string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(q, args...); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+}
+
+func wantFail(t *testing.T, db *sql.DB, what, q string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(q, args...); err == nil {
+		t.Errorf("%s: statement succeeded, want an error", what)
+	}
+}
+
+const insertConfig = `INSERT INTO score_configs (name, data_type, integer_only, min_value, max_value, dimension, description)
+	VALUES (?, ?, ?, ?, ?, 'none', 'd')`
+
+func TestScoreConfigChecks(t *testing.T) {
+	db := openScoreDB(t)
+	wantFail(t, db, "categorical integer_only", insertConfig, "a.x", "categorical", 1, nil, nil)
+	wantFail(t, db, "boolean with min", insertConfig, "a.y", "boolean", 0, 0.0, nil)
+	wantFail(t, db, "min > max", insertConfig, "a.z", "numeric", 0, 5.0, 1.0)
+	wantFail(t, db, "uppercase name", insertConfig, "Design.X", "numeric", 0, nil, nil)
+	wantFail(t, db, "digit-first name", insertConfig, "1abc", "numeric", 0, nil, nil)
+	wantFail(t, db, "dash in name", insertConfig, "a-b", "numeric", 0, nil, nil)
+	wantFail(t, db, "bad dimension",
+		`INSERT INTO score_configs (name, data_type, dimension, description) VALUES ('a.w', 'numeric', 'maybe', 'd')`)
+	mustExec(t, db, insertConfig, "design.change_amp.p90", "numeric", 0, nil, nil)
+}
+
+func TestScoresRejectsUnknownName(t *testing.T) {
+	db := openScoreDB(t)
+	wantFail(t, db, "unregistered name", insertScore, "s", "1", "r", "no.such", "period", "2026-01", 1.0, nil, "CODE")
+}
+
+const insertScore = `INSERT INTO scores (source, source_id, recorded_at, repo, name, subject_kind, subject_id, value, label, annotator_kind)
+	VALUES (?, ?, '2026-01-01T00:00:00Z', ?, ?, ?, ?, ?, ?, ?)`
+
+func TestScoresChecks(t *testing.T) {
+	db := openScoreDB(t)
+	mustExec(t, db, insertConfig, "test.n", "numeric", 0, nil, nil)
+	mustExec(t, db, `INSERT INTO score_config_subjects (name, subject_kind) VALUES ('test.n', 'period')`)
+	mustExec(t, db, insertScore, "s", "ok", "r", "test.n", "period", "2026-01", 1.0, nil, "CODE")
+
+	wantFail(t, db, "value and label NULL", insertScore, "s", "a", "r", "test.n", "period", "2026-01", nil, nil, "CODE")
+	wantFail(t, db, "value and label set", insertScore, "s", "b", "r", "test.n", "period", "2026-01", 1.0, "x", "CODE")
+	wantFail(t, db, "empty subject_id", insertScore, "s", "c", "r", "test.n", "period", "", 1.0, nil, "CODE")
+	wantFail(t, db, "bad subject_kind", insertScore, "s", "d", "r", "test.n", "x", "1", 1.0, nil, "CODE")
+	wantFail(t, db, "bad annotator_kind", insertScore, "s", "e", "r", "test.n", "period", "2026-01", 1.0, nil, "ROBOT")
+	wantFail(t, db, "duplicate (source, source_id)", insertScore, "s", "ok", "r", "test.n", "period", "2026-01", 2.0, nil, "CODE")
+
+	mustExec(t, db, `DELETE FROM score_config_subjects WHERE name = 'test.n'`)
+	wantFail(t, db, "delete a name that has records", `DELETE FROM score_configs WHERE name = 'test.n'`)
+}
+
+func TestRegistryInvariants(t *testing.T) {
+	db := openScoreDB(t)
+	if got := registryViolations(t, db); got != nil {
+		t.Fatalf("empty registry: %v, want nil", got)
+	}
+
+	mustExec(t, db, insertConfig, "good.num", "numeric", 0, nil, nil)
+	mustExec(t, db, `INSERT INTO score_config_subjects VALUES ('good.num', 'run')`)
+	mustExec(t, db, insertConfig, "good.cat", "categorical", 0, nil, nil)
+	mustExec(t, db, `INSERT INTO score_config_labels VALUES ('good.cat', 'high')`)
+	mustExec(t, db, `INSERT INTO score_config_subjects VALUES ('good.cat', 'run')`)
+	if got := registryViolations(t, db); got != nil {
+		t.Fatalf("good registry: %v, want nil", got)
+	}
+
+	mustExec(t, db, insertConfig, "bad.cat", "categorical", 0, nil, nil)
+	mustExec(t, db, `INSERT INTO score_config_subjects VALUES ('bad.cat', 'run')`)
+	mustExec(t, db, insertConfig, "bad.num", "numeric", 0, nil, nil)
+	mustExec(t, db, `INSERT INTO score_config_labels VALUES ('bad.num', 'x')`)
+	mustExec(t, db, `INSERT INTO score_config_subjects VALUES ('bad.num', 'run')`)
+	mustExec(t, db, insertConfig, "bad.nosubject", "numeric", 0, nil, nil)
+
+	got := registryViolations(t, db)
+	if len(got) != 3 {
+		t.Fatalf("violations = %v, want 3", got)
+	}
+	for _, name := range []string{"bad.cat", "bad.num", "bad.nosubject"} {
+		found := 0
+		for _, line := range got {
+			if strings.Contains(line, name) {
+				found++
+			}
+		}
+		if found != 1 {
+			t.Errorf("name %s appears in %d violation lines (%v), want 1", name, found, got)
+		}
+	}
+}
+
+// registryViolations returns one line per registry invariant that the schema cannot
+// express: a categorical name without a label, a non-categorical name with a label, and a
+// name without a subject kind. It returns nil when the registry holds.
+func registryViolations(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	var out []string
+	collect := func(q, format string) {
+		rows, err := db.Query(q)
+		if err != nil {
+			t.Fatalf("registry query: %v", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+			out = append(out, strings.Replace(format, "%s", name, 1))
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("rows: %v", err)
+		}
+	}
+	collect(`SELECT name FROM score_configs c WHERE data_type = 'categorical'
+		AND NOT EXISTS (SELECT 1 FROM score_config_labels l WHERE l.name = c.name) ORDER BY name`,
+		"%s: categorical without a label")
+	collect(`SELECT name FROM score_configs c WHERE data_type <> 'categorical'
+		AND EXISTS (SELECT 1 FROM score_config_labels l WHERE l.name = c.name) ORDER BY name`,
+		"%s: non-categorical with a label")
+	collect(`SELECT name FROM score_configs c
+		WHERE NOT EXISTS (SELECT 1 FROM score_config_subjects s WHERE s.name = c.name) ORDER BY name`,
+		"%s: no subject kind")
+	return out
+}
