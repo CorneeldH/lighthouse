@@ -1,5 +1,5 @@
 // Package maprefresh is the scheduled job map-refresh: it keeps the codebase map (the documents a
-// map command such as /gsd-map-codebase writes) fresh without a human deciding each period
+// map command such as /lighthouse-gsd-map-codebase writes) fresh without a human deciding each period
 // whether a refresh is worth it. A Go gate measures how far the code drifted since the map was
 // last committed and routes the run: nothing, a fast map or a full map. The documents are checked
 // for completeness and mirrored into a publish directory with an index.md. Behaviour follows

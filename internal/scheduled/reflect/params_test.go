@@ -1,11 +1,14 @@
 package reflect
 
 import (
+	"io/fs"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/pack"
 )
 
 // Classification: pure logic. These tests fail if a param loses its default, a typo in a key is
@@ -78,5 +81,25 @@ func TestParseNewParams(t *testing.T) {
 	if c.minFindings != 5 || c.minTrajectories != 2 || c.maxFindingsBytes != 9000 || c.maxFindingChars != 50 ||
 		!slices.Equal(c.labels, []string{"reflect", "x"}) || c.minSessions != 3 || len(c.tools) != 2 || c.maxRuntime != 10*time.Minute {
 		t.Errorf("config = %+v", c)
+	}
+}
+
+// Classification: a contract between the job and the pack. Fails when the default command names
+// a skill that pack/core does not ship, so a repo on the current pack gets COULD NOT CHECK at
+// every gate instead of a run.
+func TestReflectDefaultCommand(t *testing.T) {
+	c, err := parse(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.command != "/lighthouse-reflect" {
+		t.Fatalf("command = %q, want /lighthouse-reflect", c.command)
+	}
+	body, err := fs.ReadFile(pack.Files, "core/skills/reflect/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "\nname: "+strings.TrimPrefix(c.command, "/")+"\n") {
+		t.Errorf("pack/core/skills/reflect/SKILL.md does not carry name: %s", strings.TrimPrefix(c.command, "/"))
 	}
 }

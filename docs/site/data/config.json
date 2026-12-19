@@ -38,6 +38,7 @@
                 "pack/core/instructions/AGENTS.md",
                 "pack/core/skills/audit-agent-config",
                 "pack/core/skills/close-issue",
+                "pack/core/skills/reflect",
                 "pack/core/skills/upgrade",
                 "pack/core/skills/write-handoff",
                 "pack/core/skills/write-issue",
@@ -556,6 +557,7 @@
               "readers": [
                 "internal/architecture/repo.go",
                 "internal/cli/architecture.go",
+                "pack/core/skills/reflect",
                 "pack/core/skills/start-issue",
                 "pack/core/skills/write-pr"
               ]

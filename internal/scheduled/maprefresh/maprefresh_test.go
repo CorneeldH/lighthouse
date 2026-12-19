@@ -54,7 +54,7 @@ type rig struct {
 	seq          int
 }
 
-const mapSkill = ".claude/skills/gsd-map-codebase/SKILL.md"
+const mapSkill = ".claude/skills/lighthouse-gsd-map-codebase/SKILL.md"
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
@@ -69,7 +69,7 @@ func newRig(t *testing.T) *rig {
 	gitIn(t, root, "clone", "-q", r.origin, r.repo)
 	gitIn(t, r.repo, "checkout", "-q", "-b", "main")
 	put(t, r.repo, "src/main.go", "package main\n")
-	put(t, r.repo, mapSkill, "---\nname: gsd-map-codebase\n---\n")
+	put(t, r.repo, mapSkill, "---\nname: lighthouse-gsd-map-codebase\n---\n")
 	r.commit("init", true)
 	return r
 }
@@ -254,10 +254,10 @@ func TestLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fast.Command != "/gsd-map-codebase --fast --focus tech+arch" || fast.MaxRuntime != 45*time.Minute {
+	if fast.Command != "/lighthouse-gsd-map-codebase --fast --focus tech+arch" || fast.MaxRuntime != 45*time.Minute {
 		t.Errorf("fast plan = %q, %v", fast.Command, fast.MaxRuntime)
 	}
-	if full.Command != "/gsd-map-codebase" || full.MaxRuntime != 120*time.Minute {
+	if full.Command != "/lighthouse-gsd-map-codebase" || full.MaxRuntime != 120*time.Minute {
 		t.Errorf("full plan = %q, %v", full.Command, full.MaxRuntime)
 	}
 	if want := []string{"Read", "Write", "Glob", "Grep", "Bash", "Agent"}; !slices.Equal(full.Tools, want) {
@@ -270,7 +270,7 @@ func TestLaunch(t *testing.T) {
 	}
 	custom := bind(t, map[string]any{"tools": "Read Write", "max_runtime_fast": "10m", "max_runtime_full": "20m", "fast_args": "--x"})
 	p, _ := custom.Launch(scheduled.Verdict{Mode: "fast", Args: "--x"}, scheduled.Env{})
-	if !slices.Equal(p.Tools, []string{"Read", "Write"}) || p.MaxRuntime != 10*time.Minute || p.Command != "/gsd-map-codebase --x" {
+	if !slices.Equal(p.Tools, []string{"Read", "Write"}) || p.MaxRuntime != 10*time.Minute || p.Command != "/lighthouse-gsd-map-codebase --x" {
 		t.Errorf("custom plan = %+v", p)
 	}
 }
@@ -673,7 +673,7 @@ func TestGateMissingSkillIsErrorNotSkip(t *testing.T) {
 	gitIn(t, r.repo, "rm", "-q", mapSkill)
 	r.commit("older pack", true)
 	v, err := bind(t, small).Gate(context.Background(), r.env())
-	if err == nil || !strings.Contains(err.Error(), "COULD NOT CHECK: /gsd-map-codebase is not installed") || v.Skip != "" || v.Mode != "" {
+	if err == nil || !strings.Contains(err.Error(), "COULD NOT CHECK: /lighthouse-gsd-map-codebase is not installed") || v.Skip != "" || v.Mode != "" {
 		t.Errorf("Gate = %+v, %v; want a COULD NOT CHECK error only", v, err)
 	}
 }

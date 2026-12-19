@@ -895,15 +895,17 @@ vuil of niet gepusht is; zie *Geforceerd opruimen* in [workplace.md](workplace.m
 
 ## Job `map-refresh`
 
-De job ververst de codebase-kaart (de documenten die een map-commando als `/gsd-map-codebase`
+De job ververst de codebase-kaart (de documenten die een map-commando als `/lighthouse-gsd-map-codebase`
 schrijft), alleen als de code genoeg bewogen is. Gedrag: `scripts/codebase_map_refresh.py` in
-personal_ai_agent. Het `[[schedule]]`-blok noemt `job = "map-refresh"`; alle `params` zijn optioneel.
+personal_ai_agent. De skill `gsd-map-codebase` en zijn agent `gsd-codebase-mapper` staan in
+`pack/core`; `skill:gsd-map-codebase` staat uit op niveau `light` en aan vanaf `standard`, net als
+`skill:architecture-scan`. Op `light` vindt de poort de skill dus niet en meldt `COULD NOT CHECK`. Het `[[schedule]]`-blok noemt `job = "map-refresh"`; alle `params` zijn optioneel.
 Een ongeldige waarde, een onbekende sleutel of een lege `documents` is een configfout:
 `lighthouse: <repo> scheduled:<naam>:<slot>: config: <fout>` bij elke tick, exitcode 1, geen run.
 
 | Param | Standaard |
 |---|---|
-| `command` | `/gsd-map-codebase` |
+| `command` | `/lighthouse-gsd-map-codebase` |
 | `fast_args` | `--fast --focus tech+arch` |
 | `map_dir` | `.planning/codebase` |
 | `publish_dir` | leeg (geen spiegel) |
@@ -941,11 +943,12 @@ secret-scan, de commit, de push en de PR zoals bij elke geplande run.
 
 ## Job `reflect`
 
-De job laat een skill (standaard `/paia-reflect-skills`) lezen wat er in de sessies van de repo aan
+De job laat een skill (standaard `/lighthouse-reflect`, uit `pack/core`) lezen wat er in de sessies van de repo aan
 Claude gevraagd is, en één document met skill-kandidaten schrijven. Gedrag: `scripts/reflect_skills_run.py`
 in personal_ai_agent. Alle `params` zijn optioneel; een ongeldige waarde of een onbekende sleutel is een
 configfout, zoals bij `map-refresh`. `output_dir` en `min_lines` bestaan niet meer (de job wordt herschreven
-op reviewbevindingen, #723): ze geven een configfout.
+op reviewbevindingen, #723): ze geven een configfout. `skill:reflect` staat uit op niveau `light` en aan
+vanaf `standard`, net als `skill:architecture-scan`; op `light` meldt de poort dus `COULD NOT CHECK`.
 
 | Param | Standaard |
 |---|---|

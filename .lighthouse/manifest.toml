@@ -68,6 +68,13 @@ sha256 = "cbc4a1a6755140435468131fb128eaffc28a9dbbadca3e1466ffa435ea9d3948"
 
 [[unit]]
 kind = "file"
+path = ".agents/skills/lighthouse-gsd-map-codebase/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "c4d72cfc9cdbe1f6bde47bc47746856794cc62feda8f17b49fad65307725eba0"
+
+[[unit]]
+kind = "file"
 path = ".agents/skills/lighthouse-map-planned/SKILL.md"
 package = "core"
 version = "dev"
@@ -86,6 +93,13 @@ path = ".agents/skills/lighthouse-place-instruction/SKILL.md"
 package = "core"
 version = "dev"
 sha256 = "49f7b155c89369861be1d85e03f055aecd842cd1f8840e7426cfc18a4d51fb26"
+
+[[unit]]
+kind = "file"
+path = ".agents/skills/lighthouse-reflect/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "a47d2d49d4693d15c042ea37211418ad699656f21db592eb4e55c098524c5b17"
 
 [[unit]]
 kind = "file"
@@ -212,6 +226,13 @@ path = ".agents/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
 sha256 = "f860961965166adb5ff53c10f2bbf18e9627585fae310709b4d24348779709d4"
+
+[[unit]]
+kind = "file"
+path = ".claude/agents/lighthouse-gsd-codebase-mapper.md"
+package = "core"
+version = "dev"
+sha256 = "e0a52fa5aab0623c09c069ecbf75c2713c473260b4fe30d35dcd27339871aa2e"
 
 [[unit]]
 kind = "file"
@@ -597,6 +618,13 @@ sha256 = "27cf52592ff6c00b69a27439ae9b5e697637f27bbee2d575e30d7f70986a698e"
 
 [[unit]]
 kind = "file"
+path = ".claude/skills/lighthouse-gsd-map-codebase/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "c4d72cfc9cdbe1f6bde47bc47746856794cc62feda8f17b49fad65307725eba0"
+
+[[unit]]
+kind = "file"
 path = ".claude/skills/lighthouse-map-planned/SKILL.md"
 package = "core"
 version = "dev"
@@ -615,6 +643,13 @@ path = ".claude/skills/lighthouse-place-instruction/SKILL.md"
 package = "core"
 version = "dev"
 sha256 = "49f7b155c89369861be1d85e03f055aecd842cd1f8840e7426cfc18a4d51fb26"
+
+[[unit]]
+kind = "file"
+path = ".claude/skills/lighthouse-reflect/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "a47d2d49d4693d15c042ea37211418ad699656f21db592eb4e55c098524c5b17"
 
 [[unit]]
 kind = "file"
