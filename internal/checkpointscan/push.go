@@ -116,12 +116,13 @@ func firstErr(errs ...error) error {
 // Push scans the checkpoints remote misses and pushes the clean refs through the pre-push
 // hook; the dirty ones are held and written to held.txt next to the ledger. out is the
 // overview, errOut gets the progress and `git push`' own output. Exit 0 all pushed, 1 something
-// held, 2 could not check (every error, also a failed push of a chunk).
+// held, 2 blocked, aborted by a limit or a chunk whose push failed (outcomes of the push, not tool
+// errors), 3 COULD NOT CHECK (every error).
 func Push(repo, remote string, opts PushOptions, out, errOut io.Writer) int {
 	code, err := push(repo, remote, opts, out, errOut)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "%s: COULD NOT CHECK — %v\n", Prefix, err)
-		return 2
+		return 3 // COULD NOT CHECK
 	}
 	return code
 }

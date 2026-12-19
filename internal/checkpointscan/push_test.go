@@ -216,6 +216,8 @@ func TestPushAbortedPushesNothingAndRemovesHeld(t *testing.T) {
 	eq(t, 0, len(p.pushed()))
 }
 
+// Classification: a batch that cannot be scanned aborts the push: an outcome of the scan, exit 2
+// (decision #993, the Aborted path of push), never 1 and nothing is pushed.
 func TestPushCouldNotCheckPushesNothing(t *testing.T) {
 	p := newPushFixture(t)
 	p.threeRefs()
@@ -228,13 +230,14 @@ func TestPushCouldNotCheckPushesNothing(t *testing.T) {
 	eq(t, 0, len(p.pushed()))
 }
 
+// Classification: a missing config is a tool error, exit 3; fails against code that exits 2.
 func TestPushWithoutTheConfigIsCouldNotCheck(t *testing.T) {
 	p := newPushFixture(t)
 	p.threeRefs()
 
 	rc := Push(p.repo, "ckpt", PushOptions{Config: filepath.Join(p.repo, "nope.toml")}, &p.out, &p.errOutBuf)
 
-	eq(t, 2, rc)
+	eq(t, 3, rc)
 	contains(t, p.errOutBuf.String(), "secret-scan: COULD NOT CHECK — cannot find "+filepath.Join(p.repo, "nope.toml")+"; scans must use the same config as CI")
 }
 

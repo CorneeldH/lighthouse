@@ -219,6 +219,8 @@ func TestScanVolumeLimitRefusesWithExit2(t *testing.T) {
 	}
 }
 
+// Classification: a tool error (the config cannot be found) is a COULD NOT CHECK, exit 3 and not
+// the outcome-exit 2; fails against code that exits 2 for it.
 func TestScanMissingConfigIsCouldNotCheck(t *testing.T) {
 	repo := ckRepo(t)
 	sha := ckCheckpoint(t, repo, "refs/entire/checkpoints/01/ok", "x\n")
@@ -227,7 +229,7 @@ func TestScanMissingConfigIsCouldNotCheck(t *testing.T) {
 	code, _, errOut := runCK(t, "checkpoint-scan", "scan", "--remote", "ckpt", "--config", missing, "refs/entire/checkpoints/01/ok="+sha)
 
 	want := "secret-scan: COULD NOT CHECK — cannot find " + missing + "; scans must use the same config as CI\n"
-	if code != 2 || errOut != want {
+	if code != exitCouldNotCheck || errOut != want {
 		t.Errorf("code %d, stderr %q, want %q", code, errOut, want)
 	}
 }
@@ -299,17 +301,21 @@ func TestRunBoundedLeavesTheCommandAlone(t *testing.T) {
 	}
 }
 
+// Classification: a bounded command that exits with something else than 0 or 1 is a tool error
+// (COULD NOT CHECK), exit 3; fails against code that exits 2 for it.
 func TestRunBoundedOtherExitIsCouldNotCheck(t *testing.T) {
 	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(t.TempDir(), "absent.toml"))
 
 	code, _, errOut := runCK(t, "checkpoint-scan", "run-bounded", "--", "sh", "-c", "exit 3")
 
-	if code != 2 || !strings.Contains(errOut, "secret-scan: COULD NOT CHECK — sh exited 3\n") {
+	if code != exitCouldNotCheck || !strings.Contains(errOut, "secret-scan: COULD NOT CHECK — sh exited 3\n") {
 		t.Errorf("code %d, stderr %q", code, errOut)
 	}
 }
 
-func TestUnknownErrorIsCouldNotCheckExit2(t *testing.T) {
+// Classification: every error of fn and a panic is a COULD NOT CHECK, exit 3 (never 1, which the
+// hook reads as findings, and not the usage/outcome 2); fails against code that exits 2 for it.
+func TestUnknownErrorIsCouldNotCheckExit3(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
 		fn         func(out, errOut io.Writer) (int, error)
@@ -332,13 +338,15 @@ func TestUnknownErrorIsCouldNotCheckExit2(t *testing.T) {
 
 			code := execute(root, &errOut)
 
-			if code != 2 || errOut.String() != tc.want {
-				t.Errorf("code %d, stderr %q, want 2 and %q", code, errOut.String(), tc.want)
+			if code != exitCouldNotCheck || errOut.String() != tc.want {
+				t.Errorf("code %d, stderr %q, want 3 and %q", code, errOut.String(), tc.want)
 			}
 		})
 	}
 }
 
+// Classification: the exit codes fn returns as an outcome (1 findings, 2 blocked or aborted by a limit)
+// pass through ckRun unchanged; only an error becomes 3.
 func TestCkRunPassesTheExitCodeThrough(t *testing.T) {
 	for _, want := range []int{0, 1, 2} {
 		root := &cobra.Command{Use: "x", SilenceUsage: true, SilenceErrors: true}
