@@ -142,7 +142,11 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    met `lighthouse: ` ervoor. In labelmodus haalt apply het statuslabel weg van een gesloten issue
    dat er nog een draagt (`status_cleanup`); lukt dat niet, dan meldt tick
    `lighthouse: <repo>#<n>: status label not removed: <fout>`, eindigt niet met 1, en bewaart geen
-   vingerafdruk, zodat de volgende tick het opnieuw plant.
+   vingerafdruk, zodat de volgende tick het opnieuw plant; blijft de opruiming mislukken, dan is de
+   repo elke tick aan de beurt. Na een eigen merge haalt apply het label alleen weg als de PR het
+   issue sluit; na een `Refs #N`-merge blijft het open issue op Controller voor zijn close-issue-run.
+   Alleen het venster van gesloten issues telt: een issue dat meer dan 14 dagen voor het aanzetten
+   van labelmodus sloot, houdt zijn statuslabel.
 10. **Opruimen.** Na apply ruimt tick de forge-workspaces op van issues die niet meer op `Controller`
     of `On hold` staan en niet als geparkeerd op `To do` (zie *Blokkades*), zonder open run, zonder levende vreemde sessie, schoon en gepusht. Dat gebeurt
     elke tick, ook voor een repo die niet *due* was, maar alleen voor een repo waarvan de precheck

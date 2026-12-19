@@ -196,11 +196,11 @@ func TestApplyStatusCleanupErrorDoesNotFailTick(t *testing.T) {
 	})
 }
 
-// mergeCase is one case of TestApplyMergeLabelModeSetsDone: the mode of the repo, the error of
-// SetStatus, and the calls, status sets and Retry the merge must give.
+// mergeCase is one case of TestApplyMergeLabelModeSetsDone: whether the merge cleans the status
+// (Action.CleanStatus), the error of SetStatus, and the calls, status sets and Retry it must give.
 type mergeCase struct {
 	name      string
-	labels    bool
+	clean     bool
 	setErr    error
 	calls     []string
 	wantSets  []string
@@ -210,10 +210,11 @@ type mergeCase struct {
 // run applies a merge of an open run under c and checks what it did.
 func (c mergeCase) run(t *testing.T) {
 	h := newHarness(t)
-	h.env.LabelStatus = func(repo string) bool { return c.labels && repo == applyRepo }
 	h.poster(applyRepo).setErr = c.setErr
 	id := h.seed(t, 7, oldSession, "start:7", "")
-	res, err := Apply(context.Background(), h.env, []Action{mergeAction(id)})
+	a := mergeAction(id)
+	a.CleanStatus = c.clean
+	res, err := Apply(context.Background(), h.env, []Action{a})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -231,16 +232,46 @@ func (c mergeCase) run(t *testing.T) {
 	}
 }
 
-// Classification: io (fake forge). Fails when a merge in label mode does not move the issue to
-// Done (exactly one SetStatus, after the release and before the run closes), or when a merge in
-// board mode sets a status, or when that SetStatus failing fails the merge.
+// Classification: io (fake forge). Fails when a merge that cleans the status does not move the
+// issue to Done (exactly one SetStatus, after the release and before the run closes), when one
+// that does not clean sets a status, or when that SetStatus failing fails the merge.
 func TestApplyMergeLabelModeSetsDone(t *testing.T) {
 	for _, c := range []mergeCase{
-		{"board", false, nil, []string{"MergePR", "CreateComment", "Kill"}, nil, false},
-		{"labels", true, nil, []string{"MergePR", "CreateComment", "Kill", "SetStatus"}, []string{" Done"}, false},
-		{"labels failing", true, errors.New("boom"), []string{"MergePR", "CreateComment", "Kill", "SetStatus"}, nil, true},
+		{"no clean", false, nil, []string{"MergePR", "CreateComment", "Kill"}, nil, false},
+		{"clean", true, nil, []string{"MergePR", "CreateComment", "Kill", "SetStatus"}, []string{" Done"}, false},
+		{"clean failing", true, errors.New("boom"), []string{"MergePR", "CreateComment", "Kill", "SetStatus"}, nil, true},
 	} {
 		t.Run(c.name, c.run)
+	}
+}
+
+// Classification: logic. Fails when decide marks a merge to clean the status of an issue the PR
+// does not close (Refs #N: the issue stays open and close-issue must still find it), or in board
+// mode, or leaves the mark off a closing merge in label mode.
+func TestDecideMergeCleansStatusOnlyWhenClosing(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		labels, close bool
+		want          bool
+	}{
+		{"labels closes", true, true, true},
+		{"labels refs", true, false, false},
+		{"board closes", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := decideFixtures(t)["settle-green-pr-done"].Input
+			in.Repos[0].LabelStatus = tc.labels
+			in.Repos[0].Snapshot.Items[0].PRs[0].Closes = tc.close
+			var got []bool
+			for _, a := range Decide(in) {
+				if a.Kind == KindMerge {
+					got = append(got, a.CleanStatus)
+				}
+			}
+			if want := []bool{tc.want}; !reflect.DeepEqual(got, want) {
+				t.Errorf("CleanStatus of the merges = %v; want %v", got, want)
+			}
+		})
 	}
 }
 

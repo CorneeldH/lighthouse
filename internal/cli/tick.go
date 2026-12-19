@@ -670,7 +670,6 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		Remote:       scheduledRemote(env, dir, repos),
 		RoundLimit:   func(slug string) string { return repos[slug].Controller.AtRoundLimit },
 		Labels:       func(slug string) repoconfig.Labels { return repos[slug].Labels },
-		LabelStatus:  func(slug string) bool { return repos[slug].LabelStatus() },
 		Experiments:  declaredExperiments(repos),
 		StateDir:     dir,
 		MarkerDir:    markerDirs[0],

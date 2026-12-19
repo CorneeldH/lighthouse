@@ -239,6 +239,10 @@ type Action struct {
 	// path (permissionStop): the resume prompt apply keeps on the closed row (runs.ReleasePermission),
 	// from which the next tick resumes the session (permissionResume).
 	PermissionPrompt string `json:"permission_prompt,omitempty"`
+	// CleanStatus marks a merge in label mode of a PR that closes the issue: apply removes the
+	// status label after the merge. A PR that does not close it (Refs #N) leaves the label, so the
+	// open issue stays in Controller for its close-issue run.
+	CleanStatus bool `json:"clean_status,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -824,11 +828,13 @@ type runCtx struct {
 	pushTimeout time.Duration
 	// workflowPush is RepoInput.WorkflowPush: the pusher, also the merge pusher, is configured.
 	workflowPush bool
+	// labelStatus is RepoInput.LabelStatus: the status of the repo is a label.
+	labelStatus bool
 }
 
 func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) runCtx {
 	c := runCtx{in: in, it: it, row: row, base: base, markers: repo.Markers, unreadable: repo.Unreadable, history: repo.History,
-		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush}
+		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus}
 	for _, o := range repo.Snapshot.OpenRuns {
 		if o.ID == row.ID {
 			c.open = o
@@ -1108,6 +1114,7 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.PR, a.HeadSHA, a.PRURL, a.End =
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
+	a.CleanStatus = c.labelStatus && pr.Closes
 	return a, true, nil
 }
 

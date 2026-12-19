@@ -42,9 +42,6 @@ type Env struct {
 	RoundLimit func(repo string) string // what a run does at an adversarial round limit
 	// Labels are the [labels] names of a repo: a 🤖 Returned sets one of them (giveBack).
 	Labels func(repo string) repoconfig.Labels
-	// LabelStatus reports whether a repo keeps its status in labels (forge.status = "labels"): a
-	// merge there removes the status label itself. nil is board mode for every repo.
-	LabelStatus func(repo string) bool
 	// Experiments are the [[experiment]] declarations of every served repo; a start proposes an
 	// assignment from them. nil is none.
 	Experiments []experiment.Declared
@@ -370,7 +367,8 @@ func (ap applier) applyPark(ctx context.Context, a Action) error {
 }
 
 // merge squash-merges PR a.PR on head a.HeadSHA, posts the 🤖 Done and ends the run as done; in
-// label mode it removes the status label of the issue before the run closes (cleanStatus).
+// label mode, for a PR that closes the issue (CleanStatus), it removes the status label of the
+// issue before the run closes (cleanStatus).
 // A head that moved since the measurement is deferred, so the next tick gathers and measures
 // again. A merge GitHub refuses is noted on the open run, so decide plans a fix-pr for that
 // head instead of merging again; the run stays open. Any other failure is an action error.
@@ -398,7 +396,7 @@ func (ap applier) merge(ctx context.Context, a Action, res *Result) error {
 	if err := ap.release(ctx, a); err != nil {
 		return err
 	}
-	if ap.env.LabelStatus != nil && ap.env.LabelStatus(a.Repo) {
+	if a.CleanStatus {
 		// Nothing removes the status label when the merge closes the issue (spec decision 3).
 		ap.cleanStatus(ctx, a, res)
 	}
