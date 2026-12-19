@@ -728,7 +728,7 @@ func TestCheckBodyImagePart(t *testing.T) {
 		{"short sha", "ok · ![AC1](" + link(sha[:39], "621/ab12-ac1.png") + ")", acmeRepo, "row 1"},
 		{"outside issue dir", "ok · ![AC1](" + link(sha, "622/ab12-ac1.png") + ")", acmeRepo, "row 1"},
 		{"no slug", "ok · ![AC1](" + link(sha, "621/ab12-ac1.png") + ")", Repo{Kind: "github"}, "cannot check the link"},
-		{"image without separator", "![logo](docs/logo.png)", acmeRepo, ""},
+		{"image without separator", "![logo](assets/logo.png)", acmeRepo, ""},
 		{"no image", "ok", acmeRepo, ""},
 	}
 	for _, tt := range tests {

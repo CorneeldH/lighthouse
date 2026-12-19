@@ -8,7 +8,7 @@ func TestSplitImage(t *testing.T) {
 		ok                       bool
 	}{
 		{"trailing image", "`1 passed` · ![AC2](https://x/y)", "`1 passed`", "AC2", "https://x/y", true},
-		{"no separator", "![logo](docs/logo.png)", "![logo](docs/logo.png)", "", "", false},
+		{"no separator", "![logo](assets/logo.png)", "![logo](assets/logo.png)", "", "", false},
 		{"text after", "a · ![x](u) tail", "a · ![x](u) tail", "", "", false},
 		{"image in the middle", "a ![x](u) b · c", "a ![x](u) b · c", "", "", false},
 	}
