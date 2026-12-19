@@ -34,7 +34,7 @@ func newReleasesCommandWith(rr forge.ReleaseReader) *cobra.Command {
 	var repo, field string
 	cmd := &cobra.Command{
 		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
-		Example:     "  lighthouse releases --field tag_name",
+		Example:     "  lighthouse releases --field tag",
 		Use:         "releases",
 		Short:       "List the releases of lighthouse (or another repo) as JSON, newest first",
 		Args:        cobra.NoArgs,
