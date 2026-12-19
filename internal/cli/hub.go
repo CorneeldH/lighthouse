@@ -44,7 +44,8 @@ func newHubCommand(env collectEnv) *cobra.Command {
 func newHubSendCommand(env collectEnv) *cobra.Command {
 	var dbPath, repoDir string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample),
+		Annotations: agentNotes(annJSON, whyWritesJSON),
+		Example:     "  lighthouse hub send --repo-dir .",
 		Use:         "send [--db <path>] [--repo-dir <path>]",
 		Short:       "Send what changed since the last send to the hub",
 		Long: "Send the rows of lighthouse.db and the new level log lines of the repo that the hub has\n" +

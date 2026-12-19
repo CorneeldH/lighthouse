@@ -32,7 +32,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `brake` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `brake faults` | no | flag | yes | yes | none |
 | `brake seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
-| `channel` | no | it prints one word, release or dev, that a script reads as is | → #991 | → #992 | none |
+| `channel` | no | it prints one word, release or dev, that a script reads as is | yes | → #992 | none |
 | `check-hooks` | no | → #988 | yes | yes | none |
 | `check-instructions` | no | → #988 | yes | yes | none |
 | `checkpoint-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
@@ -97,11 +97,11 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `gate node` | no | it passes the output of the npm scripts it runs through unchanged | yes | → #992 | passthrough |
 | `gather` | no | default | yes | → #992 | none |
 | `handle-return` | no | it posts one comment and prints its URL | yes | → #992 | none |
-| `headings` | no | it prints one heading line for a skill to write as is | → #991 | → #992 | none |
+| `headings` | no | it prints one heading line for a skill to write as is | yes | → #992 | none |
 | `history` | no | default | yes | yes | none |
 | `hook` | no | the output follows the hook contract of the harness, not a report | yes | hook contract: exit 2 blocks, see CLAUDE.md | payload |
 | `hub` | no | group | group | group | group |
-| `hub send` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
+| `hub send` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
 | `imports` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `imports check` | no | → #988 | yes | → #992 | none |
 | `init` | no | it writes files into the repository and shows a diff for a person to approve | yes | yes | prompt |
@@ -118,11 +118,11 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | yes | yes | none |
 | `measure-start-issue-kpi` | no | → #989 | yes | → #992 | none |
 | `memory` | no | group | group | group | group |
-| `memory scan` | no | format | → #991 | → #992 | none |
+| `memory scan` | no | format | yes | → #992 | none |
 | `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | → #992 | none |
 | `pins` | no | group | group | group | group |
 | `pins check` | no | flag | yes | yes | none |
-| `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | → #991 | → #992 | none |
+| `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | yes | → #992 | none |
 | `plan-review-record` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `plan-review-record accept-open` | no | it rewrites the round file in the attempt directory; the file is the result | yes | the exit codes are in the help of the parent command | none |
 | `plan-review-record pr-open-points` | no | it prints markdown blocks for the PR body | yes | the exit codes are in the help of the parent command | none |
@@ -135,11 +135,11 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `priorities set-rank` | no | flag | yes | yes | none |
 | `protocol` | no | group | group | group | group |
 | `protocol parse-header` | no | default | yes | yes | payload |
-| `protocol robot` | no | it prints one fixed line, the robot that opens a protocol comment | → #991 | → #992 | none |
+| `protocol robot` | no | it prints one fixed line, the robot that opens a protocol comment | yes | → #992 | none |
 | `push-workflows` | no | a step of a controller run that tick starts; it pushes and posts on the forge | yes | → #992 | none |
 | `questions` | no | flag | yes | yes | none |
 | `red-cause` | no | default | yes | → #992 | none |
-| `releases` | no | default | → #991 | → #992 | none |
+| `releases` | no | default | yes | → #992 | none |
 | `report` | no | → #989 | yes | yes | none |
 | `returned` | no | flag | yes | yes | none |
 | `review-index` | no | it writes the index into lighthouse.db and prints a one-line summary | yes | → #992 | none |
@@ -163,8 +163,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `scheduled seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `secret-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `secret-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
-| `self-update` | no | it replaces the binary and prints one line per step | → #991 | → #992 | none |
-| `serve` | no | it runs the server, whose endpoints serve the JSON | → #991 | → #992 | none |
+| `self-update` | no | it replaces the binary and prints one line per step | yes | → #992 | none |
+| `serve` | no | it runs the server, whose endpoints serve the JSON | yes | → #992 | none |
 | `state` | no | group | group | group | group |
 | `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state return` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
@@ -187,9 +187,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `usage refresh` | no | it prints one outcome line; the cache and the alarm file are the result | yes | the exit codes are in the help of the parent command | none |
 | `usage report` | no | default | yes | the exit codes are in the help of the parent command | none |
 | `usage tick` | no | it prints one outcome line; the cache and the alarm file are the result | yes | the exit codes are in the help of the parent command | none |
-| `version` | no | it prints the version line and the line of the embedded UI | → #991 | → #992 | none |
-| `version compare` | no | it prints -1, 0 or 1, a value a script reads as is | → #991 | → #992 | none |
+| `version` | no | it prints the version line and the line of the embedded UI | yes | → #992 | none |
+| `version compare` | no | it prints -1, 0 or 1, a value a script reads as is | yes | → #992 | none |
 | `vuln-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `vuln-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
-| `vuln-scan range` | no | a CI step: the job reads the exit code and the report is for the log | → #991 | the exit codes are in the help of the parent command | none |
+| `vuln-scan range` | no | a CI step: the job reads the exit code and the report is for the log | yes | the exit codes are in the help of the parent command | none |
 | `worktree-audit` | no | → #989 | yes | yes | none |

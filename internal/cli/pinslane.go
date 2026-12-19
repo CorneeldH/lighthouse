@@ -74,7 +74,8 @@ func botLogin(root string) (string, error) {
 
 func newPinsLaneCommand(setup laneSetup) *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, "it writes issues and draft PRs on the forge; they are the result", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it writes issues and draft PRs on the forge; they are the result", annExit, todoExit),
+		Example:     "  lighthouse pins lane",
 		Use:         "lane",
 		Short:       "Measure every pin upstream and write its issue or draft PR",
 		Long: "Measure every pin against upstream and write what it asks for, on the forge of [forge]:\n" +

@@ -24,7 +24,8 @@ func newProtocolCommand() *cobra.Command {
 		Short: "Read and print parts of the lighthouse protocol",
 	}
 	cmd.AddCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints one fixed line, the robot that opens a protocol comment", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints one fixed line, the robot that opens a protocol comment", annExit, todoExit),
+		Example:     "  lighthouse protocol robot",
 		Use:         "robot",
 		Short:       "Print the robot that opens every protocol comment",
 		Args:        cobra.NoArgs,

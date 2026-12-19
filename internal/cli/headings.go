@@ -10,7 +10,8 @@ import (
 // Messages are written by config.RunHeadings and the exit code is returned silently.
 func newHeadingsCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints one heading line for a skill to write as is", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints one heading line for a skill to write as is", annExit, todoExit),
+		Example:     "  lighthouse headings acceptance_criteria",
 		Use:         "headings <key>",
 		Short:       "Print one heading of headings.toml in the project language",
 		Args:        cobra.ArbitraryArgs,

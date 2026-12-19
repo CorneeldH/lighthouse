@@ -33,7 +33,8 @@ func (lazyReleaseReader) Releases(ctx context.Context, repo string) ([]forge.Rel
 func newReleasesCommandWith(rr forge.ReleaseReader) *cobra.Command {
 	var repo, field string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
+		Example:     "  lighthouse releases --field tag_name",
 		Use:         "releases",
 		Short:       "List the releases of lighthouse (or another repo) as JSON, newest first",
 		Args:        cobra.NoArgs,
