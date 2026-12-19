@@ -15,19 +15,26 @@ ALTER TABLE review_runs ADD COLUMN sync_seq INTEGER;
 ALTER TABLE trajectories ADD COLUMN sync_seq INTEGER;
 
 -- Backfill: contiguous unique numbers per table in id order; the counter ends at the highest.
-UPDATE sessions SET sync_seq = (SELECT n FROM sync_counter) + (SELECT x.rn FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM sessions) x WHERE x.id = sessions.id);
+UPDATE sessions SET sync_seq = (SELECT n FROM sync_counter) + x.rn
+  FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM sessions) x WHERE sessions.id = x.id;
 UPDATE sync_counter SET n = n + (SELECT count(*) FROM sessions);
-UPDATE setups SET sync_seq = (SELECT n FROM sync_counter) + (SELECT x.rn FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM setups) x WHERE x.id = setups.id);
+UPDATE setups SET sync_seq = (SELECT n FROM sync_counter) + x.rn
+  FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM setups) x WHERE setups.id = x.id;
 UPDATE sync_counter SET n = n + (SELECT count(*) FROM setups);
-UPDATE usage SET sync_seq = (SELECT n FROM sync_counter) + (SELECT x.rn FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM usage) x WHERE x.id = usage.id);
+UPDATE usage SET sync_seq = (SELECT n FROM sync_counter) + x.rn
+  FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM usage) x WHERE usage.id = x.id;
 UPDATE sync_counter SET n = n + (SELECT count(*) FROM usage);
-UPDATE trajectory_events SET sync_seq = (SELECT n FROM sync_counter) + (SELECT x.rn FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM trajectory_events) x WHERE x.id = trajectory_events.id);
+UPDATE trajectory_events SET sync_seq = (SELECT n FROM sync_counter) + x.rn
+  FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM trajectory_events) x WHERE trajectory_events.id = x.id;
 UPDATE sync_counter SET n = n + (SELECT count(*) FROM trajectory_events);
-UPDATE findings SET sync_seq = (SELECT n FROM sync_counter) + (SELECT x.rn FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM findings) x WHERE x.id = findings.id);
+UPDATE findings SET sync_seq = (SELECT n FROM sync_counter) + x.rn
+  FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM findings) x WHERE findings.id = x.id;
 UPDATE sync_counter SET n = n + (SELECT count(*) FROM findings);
-UPDATE review_runs SET sync_seq = (SELECT n FROM sync_counter) + (SELECT x.rn FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM review_runs) x WHERE x.id = review_runs.id);
+UPDATE review_runs SET sync_seq = (SELECT n FROM sync_counter) + x.rn
+  FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM review_runs) x WHERE review_runs.id = x.id;
 UPDATE sync_counter SET n = n + (SELECT count(*) FROM review_runs);
-UPDATE trajectories SET sync_seq = (SELECT n FROM sync_counter) + (SELECT x.rn FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM trajectories) x WHERE x.id = trajectories.id);
+UPDATE trajectories SET sync_seq = (SELECT n FROM sync_counter) + x.rn
+  FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM trajectories) x WHERE trajectories.id = x.id;
 UPDATE sync_counter SET n = n + (SELECT count(*) FROM trajectories);
 
 CREATE TABLE sync_tombstones (
@@ -134,7 +141,7 @@ END;
 -- trajectory attribute, and the log lines a machine forwarded.
 CREATE TABLE hub_machines (
   machine TEXT PRIMARY KEY,
-  last_sent_at TEXT NOT NULL
+  last_sent TEXT NOT NULL
 );
 
 CREATE TABLE hub_origin (
@@ -158,6 +165,8 @@ CREATE TABLE hub_levellog (
   repo TEXT NOT NULL,
   file_key TEXT NOT NULL,
   byte_offset INTEGER NOT NULL,
+  component TEXT NOT NULL,
+  at TEXT NOT NULL,
   line TEXT NOT NULL,
   PRIMARY KEY (machine, file_key, byte_offset)
 );

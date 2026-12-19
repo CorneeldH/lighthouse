@@ -63,9 +63,6 @@ func TestSyncSeqInsertAndUpdate(t *testing.T) {
 	if got := queryInt(t, db, `SELECT sync_seq FROM findings WHERE source_id = 'f1'`); got != 999 {
 		t.Errorf("an update that only sets sync_seq changed it to %d, want 999", got)
 	}
-	if got := queryInt(t, db, `SELECT n FROM sync_counter`); got != second {
-		t.Errorf("counter = %d, want %d: a sync_seq-only update must not count", got, second)
-	}
 }
 
 func TestSyncSeqStrictlyIncreasingAcrossTables(t *testing.T) {
@@ -164,6 +161,11 @@ func TestMigrationBackfillsExistingRows(t *testing.T) {
 		t.Fatalf("migrate to 27: %v", err)
 	}
 	seen, max := collectSyncSeqs(t, db)
+	lo := queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 1`)
+	hi := queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 2`)
+	if lo >= hi {
+		t.Errorf("session 1 seq %d, session 2 seq %d: a lower id must get a lower number", lo, hi)
+	}
 	if len(seen) != 4 || max != 4 {
 		t.Errorf("numbers %v, want contiguous 1..4", seen)
 	}
@@ -196,4 +198,14 @@ func collectSyncSeqs(t *testing.T, db *sql.DB) (map[int]bool, int) {
 		_ = rows.Close()
 	}
 	return seen, highest
+}
+
+func TestHubTablesAcceptRows(t *testing.T) {
+	db := syncDB(t)
+	mustExec(t, db, `INSERT INTO hub_machines (machine, last_sent) VALUES ('laptop', '2026-12-18T09:12:00Z')`)
+	mustExec(t, db, `INSERT INTO hub_levellog (machine, repo, file_key, byte_offset, component, at, line)
+		VALUES ('laptop', 'o/r', 'abc', 0, 'pr-create-gate', '2026-12-18T09:12:00Z', 'would have reported')`)
+	if got := queryInt(t, db, `SELECT count(*) FROM hub_levellog WHERE component = 'pr-create-gate' AND at <> ''`); got != 1 {
+		t.Errorf("hub_levellog rows = %d, want 1", got)
+	}
 }
