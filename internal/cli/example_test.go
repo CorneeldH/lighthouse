@@ -85,8 +85,13 @@ func checkExampleSegment(root *cobra.Command, args []string) (*cobra.Command, er
 // subcommand, without error).
 func checkExample(root, cmd *cobra.Command, example string) error {
 	own := false
-	for _, line := range strings.Split(example, "\n") {
-		for _, args := range exampleSegments(line) {
+	lines := strings.Split(example, "\n")
+	for i, line := range lines {
+		segs := exampleSegments(line)
+		if len(segs) == 0 && lineNeedsSegment(lines, i) {
+			return fmt.Errorf("%q: no lighthouse command on this line", strings.TrimSpace(line))
+		}
+		for _, args := range segs {
 			found, err := checkExampleSegment(root, args)
 			if err != nil {
 				return fmt.Errorf("%q: %w", strings.TrimSpace(line), err)
@@ -100,6 +105,16 @@ func checkExample(root, cmd *cobra.Command, example string) error {
 		return fmt.Errorf("no segment resolves to %q", cmd.CommandPath())
 	}
 	return nil
+}
+
+// lineNeedsSegment says whether line i of an Example must hold a lighthouse segment: not when it
+// is empty, a comment, the start of a pipe that the next line continues, or itself a continuation.
+func lineNeedsSegment(lines []string, i int) bool {
+	t := strings.TrimSpace(lines[i])
+	if t == "" || strings.HasPrefix(t, "#") || strings.HasSuffix(t, "|") {
+		return false
+	}
+	return i+1 >= len(lines) || !strings.HasPrefix(strings.TrimSpace(lines[i+1]), "|")
 }
 
 func TestExampleChecker(t *testing.T) {
@@ -130,6 +145,11 @@ func TestExampleChecker(t *testing.T) {
 		{"unknown top command", []string{"brake", "faults"}, "  lighthouse nonexistent", true},
 		{"typo in subcommand", []string{"brake", "faults"}, "  lighthouse brake faultz", true},
 		{"example points at another command", []string{"brake", "faults"}, "  lighthouse config", true},
+		{"typo in the command word on the second line", []string{"brake", "faults"}, "  lighthouse brake faults\n  lighthose brake faults", true},
+		{"env prefix is not checked and so not allowed", []string{"brake", "faults"}, "  lighthouse brake faults\n  FOO=1 lighthouse brake faults", true},
+		{"and-chain is not allowed", []string{"brake", "faults"}, "  lighthouse brake faults\n  true && lighthouse brake faults", true},
+		{"pipe continued on the next line", []string{"brake", "faults"}, "  echo '{}' |\n  lighthouse brake faults", false},
+		{"comment line is skipped", []string{"brake", "faults"}, "  # note\n  lighthouse brake faults", false},
 		{"unknown flag on the second line", []string{"brake", "faults"}, "  lighthouse brake faults\n  lighthouse brake faults --nonexistent", true},
 	}
 	for _, tc := range cases {
