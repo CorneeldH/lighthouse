@@ -35,6 +35,8 @@ func TestParseImageLink(t *testing.T) {
 		{"github", "https://github.com/o/r/blob/" + sha + "/621/ab12-ac2.png?raw=true", gh, "621/ab12-ac2.png", true},
 		{"github encoded", "https://github.com/o/r/blob/" + sha + "/621/ab12-ac%202.png?raw=true", gh, "621/ab12-ac 2.png", true},
 		{"gitlab", "https://git.example/grp/proj/-/raw/" + sha + "/621/ab12-ac2.png", gl, "621/ab12-ac2.png", true},
+		{"empty file name", "https://github.com/o/r/blob/" + sha + "/621/?raw=true", gh, "", false},
+		{"encoded non-ascii", "https://github.com/o/r/blob/" + sha + "/621/ab12-%C3%A9.png?raw=true", gh, "621/ab12-é.png", true},
 		{"other repo", "https://github.com/o/x/blob/" + sha + "/621/a.png?raw=true", gh, "", false},
 		{"short sha", "https://github.com/o/r/blob/" + sha[:39] + "/621/a.png?raw=true", gh, "", false},
 		{"other issue", "https://github.com/o/r/blob/" + sha + "/622/a.png?raw=true", gh, "", false},

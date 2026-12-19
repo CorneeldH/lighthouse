@@ -728,6 +728,9 @@ func TestCheckBodyImagePart(t *testing.T) {
 		{"short sha", "ok · ![AC1](" + link(sha[:39], "621/ab12-ac1.png") + ")", acmeRepo, "row 1"},
 		{"outside issue dir", "ok · ![AC1](" + link(sha, "622/ab12-ac1.png") + ")", acmeRepo, "row 1"},
 		{"no slug", "ok · ![AC1](" + link(sha, "621/ab12-ac1.png") + ")", Repo{Kind: "github"}, "cannot check the link"},
+		{"parentheses", "ok · ![AC1](" + link(sha, "621/ab12-ac(1).png") + ")", acmeRepo, "malformed image part"},
+		{"unencoded space", "ok · ![AC1](" + link(sha, "621/ab12 ac1.png") + ")", acmeRepo, "malformed image part"},
+		{"non-ascii alt, encoded file", "ok · ![ÀC1 ü](" + link(sha, "621/ab12-%C3%BC.png") + ")", acmeRepo, ""},
 		{"image without separator", "![logo](assets/logo.png)", acmeRepo, ""},
 		{"no image", "ok", acmeRepo, ""},
 	}
@@ -735,7 +738,11 @@ func TestCheckBodyImagePart(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			v := CheckBody(imageBody(tt.result), tt.repo, one)
 			got := strings.Join(v.Blockers, "\n")
-			if tt.want == "" && got != "" || tt.want != "" && !strings.Contains(got, tt.want) {
+			if tt.want == "" {
+				if got != "" {
+					t.Errorf("blockers = %q, want none", got)
+				}
+			} else if !strings.Contains(got, tt.want) {
 				t.Errorf("blockers = %q, want %q", got, tt.want)
 			}
 		})

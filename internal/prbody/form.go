@@ -423,7 +423,7 @@ func checkCloses(v *Verdict, body string, repo Repo, targets []int, acCount func
 			v.Blockers = append(v.Blockers, fmt.Sprintf("Closes #%d: %s", nr, reason))
 			continue
 		}
-		v.Blockers = append(v.Blockers, imageBlockers(rows, repo, nr)...)
+		v.Blockers = append(v.Blockers, imageBlockers(rows, repo, "Closes", nr)...)
 		count, ok, cause := acCount(nr)
 		switch {
 		case !ok:
@@ -439,26 +439,26 @@ func checkCloses(v *Verdict, body string, repo Repo, targets []int, acCount func
 // checkRefs checks the Refs issues that Closes does not already cover.
 func checkRefs(v *Verdict, body string, repo Repo, gate string, refs, targets []int) {
 	for _, nr := range refs {
-		if slices.Contains(targets, nr) {
-			continue
-		}
-		if !HasEvidenceBlock(body, nr) {
-			if gate == "evidence" {
-				v.Blockers = append(v.Blockers, fmt.Sprintf(
-					"pr_gate.issue = evidence: Refs #%d has no `### Evidence #%d` table", nr, nr))
-			}
-			continue
-		}
-		// Form only: the rows are not counted, so the issue is not fetched.
-		rows, reason := EvidenceRows(body, nr)
-		if reason != "" {
-			v.Blockers = append(v.Blockers, fmt.Sprintf("Refs #%d: %s", nr, reason))
-			continue
-		}
-		for _, b := range imageBlockers(rows, repo, nr) {
-			v.Blockers = append(v.Blockers, strings.Replace(b, "Closes #", "Refs #", 1))
+		if !slices.Contains(targets, nr) {
+			v.Blockers = append(v.Blockers, refsBlockers(body, repo, gate, nr)...)
 		}
 	}
+}
+
+// refsBlockers is the blockers of one Refs issue: its Evidence table, if any, checked on form only
+// (the rows are not counted, so the issue is not fetched) and on its image links.
+func refsBlockers(body string, repo Repo, gate string, nr int) []string {
+	if !HasEvidenceBlock(body, nr) {
+		if gate == "evidence" {
+			return []string{fmt.Sprintf("pr_gate.issue = evidence: Refs #%d has no `### Evidence #%d` table", nr, nr)}
+		}
+		return nil
+	}
+	rows, reason := EvidenceRows(body, nr)
+	if reason != "" {
+		return []string{fmt.Sprintf("Refs #%d: %s", nr, reason)}
+	}
+	return imageBlockers(rows, repo, "Refs", nr)
 }
 
 // checkNoForm blocks a body that names no issue, unless the gate allows `No issue: <reason>`.
