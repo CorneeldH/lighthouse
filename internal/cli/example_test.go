@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // commentCut finds the start of a trailing comment: only a "#" after a space, so owner/repo#114 stays.
@@ -33,6 +34,44 @@ func exampleSegments(line string) [][]string {
 	return out
 }
 
+// lookupFlag finds the flag a token names: a long flag by name, a short flag by its shorthand.
+func lookupFlag(cmd *cobra.Command, tok string) *pflag.Flag {
+	if strings.HasPrefix(tok, "--") {
+		name, _, _ := strings.Cut(tok[2:], "=")
+		if f := cmd.Flags().Lookup(name); f != nil {
+			return f
+		}
+		return cmd.InheritedFlags().Lookup(name)
+	}
+	if f := cmd.Flags().ShorthandLookup(tok[1:2]); f != nil {
+		return f
+	}
+	return cmd.InheritedFlags().ShorthandLookup(tok[1:2])
+}
+
+// isFlagToken says whether a token looks like a flag: "-" alone is a value.
+func isFlagToken(tok string) bool { return strings.HasPrefix(tok, "-") && tok != "-" }
+
+// checkExampleRest checks the tokens Find left over: flags must exist, and a group must not
+// get a positional token (Find returns the group for an unknown subcommand, without error).
+func checkExampleRest(found *cobra.Command, root *cobra.Command, rest []string) error {
+	for _, tok := range rest {
+		if tok == "--" {
+			return nil
+		}
+		if !isFlagToken(tok) {
+			if isGroup(found) && found != root {
+				return fmt.Errorf("unknown subcommand %q under %q", tok, found.CommandPath())
+			}
+			continue
+		}
+		if lookupFlag(found, tok) == nil {
+			return fmt.Errorf("unknown flag %q for %q", tok, found.CommandPath())
+		}
+	}
+	return nil
+}
+
 // checkExampleSegment resolves one segment and returns the command it addresses.
 func checkExampleSegment(root *cobra.Command, args []string) (*cobra.Command, error) {
 	found, rest, err := root.Find(args)
@@ -45,38 +84,7 @@ func checkExampleSegment(root *cobra.Command, args []string) (*cobra.Command, er
 	if found.DisableFlagParsing {
 		return found, nil
 	}
-	for _, tok := range rest {
-		if tok == "--" {
-			break
-		}
-		if !strings.HasPrefix(tok, "-") || tok == "-" {
-			if isGroup(found) && found != root {
-				return nil, fmt.Errorf("unknown subcommand %q under %q", tok, found.CommandPath())
-			}
-			continue
-		}
-		var name string
-		short := !strings.HasPrefix(tok, "--")
-		if short {
-			name = tok[1:2]
-		} else {
-			name, _, _ = strings.Cut(tok[2:], "=")
-		}
-		look := found.Flags().Lookup(name)
-		if look == nil {
-			look = found.InheritedFlags().Lookup(name)
-		}
-		if look == nil && short {
-			look = found.Flags().ShorthandLookup(name)
-			if look == nil {
-				look = found.InheritedFlags().ShorthandLookup(name)
-			}
-		}
-		if look == nil {
-			return nil, fmt.Errorf("unknown flag %q for %q", tok, found.CommandPath())
-		}
-	}
-	return found, nil
+	return found, checkExampleRest(found, root, rest)
 }
 
 // checkExample checks every line of an Example: each segment must resolve and carry known flags,
