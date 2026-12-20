@@ -54,7 +54,7 @@ paths:
 
 **Depends on:** [init](init.md)
 
-**Used by:** [product](product.md)
+**Used by:** [dispatcher](dispatcher.md), [product](product.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -90,7 +90,9 @@ is green.
   environment is `COULD NOT CHECK`. The commit gate runs `lighthouse imports check --files <commit
   files>` itself, also without a `[test_gate] command`; `[imports] check = false` is the only
   opt-out. The pins of deptry and knip live in `internal/importcheck/pins.go`. Details:
-  [test-gate.md](../test-gate.md).
+  [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
+  by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
+  imports from one source.
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
