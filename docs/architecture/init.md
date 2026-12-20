@@ -282,6 +282,8 @@ uses (`lighthouse.toml`, `host.toml`).
   with the admin token of the user; init cannot tell a terminal from a pipe.
 - Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for
   Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
-  `.gitattributes` rules.
+  `.gitattributes` rules. `lighthouse check-hooks` checks that step 2 only on text files: a file with
+  a NUL byte or one that `git check-ignore` names (such as `__pycache__/*.pyc`) is skipped, because
+  `\r\n` is plain data there.
 - On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks`
   is the check for that (see [core](core.md)).
