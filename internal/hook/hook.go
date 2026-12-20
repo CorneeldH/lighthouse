@@ -180,13 +180,22 @@ func runLogged(ctx context.Context, name string, f Func, stand string, in io.Rea
 		appendLog(env, name, firstLine(note.String()))
 		return
 	}
+	for _, line := range logbookLines(res) {
+		appendLog(env, name, line)
+	}
+}
+
+// logbookLines are the logbook lines of a finished hook: its LogLines (blank ones skipped), or
+// else the one line derived from what it would have said. A silent success has none.
+func logbookLines(res Result) []string {
 	if len(res.LogLines) > 0 {
+		var lines []string
 		for _, l := range res.LogLines {
 			if l = strings.TrimSpace(l); l != "" {
-				appendLog(env, name, l)
+				lines = append(lines, l)
 			}
 		}
-		return
+		return lines
 	}
 	msg, _ := res.Output["systemMessage"].(string)
 	// A deny of a PreToolUse hook says why in permissionDecisionReason.
@@ -199,13 +208,13 @@ func runLogged(ctx context.Context, name string, f Func, stand string, in io.Rea
 		}
 	}
 	if res.Code == 0 && firstLine(msg) == "" && len(res.Output) == 0 {
-		return
+		return nil
 	}
 	line := firstLine(msg)
 	if line == "" {
 		line = fmt.Sprintf("exit %d", res.Code)
 	}
-	appendLog(env, name, line)
+	return []string{line}
 }
 
 func appendLog(env Env, name, line string) {
