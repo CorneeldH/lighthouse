@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
@@ -20,6 +21,7 @@ const (
 	RowRedundant                  // duplicate or done
 	RowStop                       // gate 0 or 1
 	RowDesign                     // gate 4c
+	RowBlocked                    // gate 1 to 4 judged, an open blocker keeps it off Controller
 	RowInteractive                // headless no
 	RowUntrusted                  // the author is not in answer_permissions
 	RowForward                    // 2, 4a or 4b
@@ -46,7 +48,7 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 	h := func(key string) string { return protocol.Heading(key, language) }
 	row := RowInvariant
 	if len(devs) == 0 {
-		row = judgedRow(j, g0, f.AuthorTrusted, f.Labels, l)
+		row = judgedRow(j, g0, f, l)
 	}
 	o, route, body := chooseRow(row, f, devs, g0, j, l, t, h)
 	if o.Marker.Stop && o.Row != RowInvariant {
@@ -105,8 +107,16 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 				break
 			}
 		}
+		if open := issuestate.OpenBlockers(f.Blockers); len(open) > 0 {
+			o.Marker.Blockers, o.Marker.Stop = open, true
+		}
 		route = routeLine(j, g0)
 		body = append(body, h("triage_stop_note"), questionLines(j.Questions, h("triage_design_questions"), h("question_recommended")))
+	case RowBlocked:
+		o.Row = RowBlocked
+		o.Marker = protocol.TriageMarker{Gate: gateOf(j, g0), Blockers: issuestate.OpenBlockers(f.Blockers), Stop: true}
+		route = routeLine(j, g0)
+		body = append(body, h("triage_blocked_note"))
 	case RowInteractive:
 		o.Row = RowInteractive
 		o.Marker = protocol.TriageMarker{Gate: gateOf(j, g0)}
@@ -136,9 +146,10 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 }
 
 // judgedRow is the row of a valid judgment, never RowInvariant: the first that fits wins.
+// An open blocker keeps an issue off Controller, before the headless and author checks.
 // An issue that carries a needs_* label is never forwarded: a human owns it, so it ends as
 // RowInteractive, before the author check.
-func judgedRow(j *Judgment, g0 *Gate0, authorTrusted bool, labels []string, l repoconfig.Labels) Row {
+func judgedRow(j *Judgment, g0 *Gate0, f Facts, l repoconfig.Labels) Row {
 	switch {
 	case j.Redundancy == "duplicate" || j.Redundancy == "done":
 		return RowRedundant
@@ -146,9 +157,11 @@ func judgedRow(j *Judgment, g0 *Gate0, authorTrusted bool, labels []string, l re
 		return RowStop
 	case j.Gate == 4 && j.Sub == "c":
 		return RowDesign
-	case !j.Headless, l.NeedsName(labels) != "":
+	case len(issuestate.OpenBlockers(f.Blockers)) > 0:
+		return RowBlocked
+	case !j.Headless, l.NeedsName(f.Labels) != "":
 		return RowInteractive
-	case !authorTrusted:
+	case !f.AuthorTrusted:
 		return RowUntrusted
 	}
 	return RowForward
