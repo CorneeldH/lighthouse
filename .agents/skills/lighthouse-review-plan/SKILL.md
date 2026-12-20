@@ -169,7 +169,7 @@ Read the exit code and the file (stdout and stderr both went into it):
 - Exit 1: the file is both context and findings. Pass it as `--context <ATTEMPT>/round-1.refs.txt`;
   every line is a finding the reviewer must put in its report (its *Direction* section says so),
   and at the gate you check that each line is there.
-- Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help):
+- Exit 3 (2 with an older binary), or a file that holds the help text of `direction` (an older binary exits 0 with help):
   write one line `COULD NOT CHECK: direction refs` followed by the reason into the file, pass it as
   context all the same and report it in the gate message. That is never a silent green.
 
