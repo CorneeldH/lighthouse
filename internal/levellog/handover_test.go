@@ -225,3 +225,37 @@ func TestHandoverBadLineSurvivesFailedAppend(t *testing.T) {
 		t.Errorf("run dir holds %v, want only the kept .unreadable file", names)
 	}
 }
+
+// A component longer than the logbook allows would make scanLog fail for the repo for good, so it
+// is a bad line: reported, kept as .unreadable, never appended.
+func TestHandoverLongComponentIsBadLine(t *testing.T) {
+	dir := runDirWith(t, "long-component.jsonl", RunFileName)
+	r := &recorder{}
+	moved, err := Handover(dir, r.appendTo)
+	if err == nil || moved != 2 || !strings.Contains(err.Error(), "line 2") {
+		t.Fatalf("Handover = %d, %v; want 2 and an error naming line 2", moved, err)
+	}
+	if !slices.Equal(r.lines, []string{"first", "third"}) {
+		t.Errorf("lines = %q, want first and third", r.lines)
+	}
+	if names := dirNames(t, dir); len(names) != 1 || !strings.HasSuffix(names[0], ".unreadable") {
+		t.Fatalf("run dir holds %v, want only the kept .unreadable file", names)
+	}
+}
+
+// A claim that fails (here: level-log.jsonl is a symlink to itself, so Stat fails) must not strand
+// the leftovers of earlier calls.
+func TestHandoverFinishesLeftoversWhenClaimFails(t *testing.T) {
+	dir := runDirWith(t, "three.jsonl", claimedName)
+	if err := os.Symlink(RunFileName, filepath.Join(dir, RunFileName)); err != nil {
+		t.Skip("symlinks are not available")
+	}
+	r := &recorder{}
+	moved, err := Handover(dir, r.appendTo)
+	if moved != 3 || !slices.Equal(r.lines, threeLines) {
+		t.Fatalf("moved %d %q, want the three leftover lines (err %v)", moved, r.lines, err)
+	}
+	if err == nil {
+		t.Fatal("the failed claim is not reported")
+	}
+}

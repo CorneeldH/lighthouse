@@ -43,14 +43,13 @@ func Handover(runDir string, appendTo func(Entry) error) (moved int, err error) 
 	if err != nil {
 		return 0, err
 	}
-	fresh, err := claim(runDir)
-	if err != nil {
-		return 0, err
-	}
+	fresh, claimErr := claim(runDir)
 	if fresh != "" {
 		claimed = append(claimed, fresh)
 	}
-	var errs []error
+	// A failed claim does not strand the leftovers: they are finished first and the claim error
+	// is reported with theirs.
+	errs := []error{claimErr}
 	for _, path := range claimed {
 		n, err := finishClaimed(path, appendTo)
 		moved += n
@@ -201,11 +200,15 @@ func readLines(path string) ([][]byte, error) {
 	return bytes.Split(raw, []byte("\n")), nil
 }
 
-// parseEntry reads one logbook line; ok is false for a line that does not parse or has no
-// component.
+// maxComponent caps the component of a handed-over line: the first line is cut to maxLine, the
+// component is not, and one line past the scanner's limit makes scanLog fail for the repo for good.
+const maxComponent = 100
+
+// parseEntry reads one logbook line; ok is false for a line that does not parse, has no component
+// or has a component longer than maxComponent.
 func parseEntry(line []byte) (Entry, bool) {
 	var e Entry
-	if json.Unmarshal(line, &e) != nil || e.Component == "" {
+	if json.Unmarshal(line, &e) != nil || e.Component == "" || len(e.Component) > maxComponent {
 		return Entry{}, false
 	}
 	return e, true
