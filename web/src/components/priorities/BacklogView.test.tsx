@@ -50,7 +50,7 @@ describe('BacklogView', () => {
   it('separates a row by surface, not by border', () => {
     view([repo(A, [iss(5, [])])])
     const cls = rows()[0].className.split(/\s+/)
-    expect(cls).toContain('bg-surface')
+    expect(cls).toContain('bg-surface-raised')
     expect(cls).not.toContain('border')
   })
 
