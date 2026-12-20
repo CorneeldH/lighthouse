@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -68,9 +69,12 @@ func Handover(runDir string, appendTo func(Entry) error) (moved int, err error) 
 // when there is nothing to claim.
 func claim(runDir string) (string, error) {
 	path := filepath.Join(runDir, RunFileName)
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && info.Size() == 0) {
 		return "", nil
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		err = errNotRegular(path)
 	}
 	if err != nil {
 		return "", err
@@ -163,7 +167,7 @@ func closeClaimed(path, checkpoint string, bad []error) error {
 
 // readCheckpoint is the number of lines handled; 0 without a checkpoint.
 func readCheckpoint(path string) (int, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readRegular(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -180,16 +184,58 @@ func readCheckpoint(path string) (int, error) {
 // writeCheckpoint replaces the checkpoint at path with n, through a rename so a crash never
 // leaves half a number.
 func writeCheckpoint(path string, n int) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(strconv.Itoa(n)+"\n"), 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.WriteString(strconv.Itoa(n) + "\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
+
+// errNotRegular is the error for a path in a run directory that is not a regular file. The run
+// directory is written by a container, so a symlink there must never be followed by the host.
+func errNotRegular(path string) error {
+	return fmt.Errorf("%s: not a regular file, left in place", path)
+}
+
+// readRegular reads the file at path, but refuses anything that is not a regular file, a symlink
+// above all. It opens first and compares the handle with the Lstat of the path, so a swap between
+// the check and the read is caught too.
+func readRegular(path string) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, errNotRegular(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	after, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !after.Mode().IsRegular() || !os.SameFile(before, after) {
+		return nil, errNotRegular(path)
+	}
+	return io.ReadAll(f)
 }
 
 // readLines are the lines of the file at path; a last line without a newline counts.
 func readLines(path string) ([][]byte, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readRegular(path)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +266,7 @@ func Pending(runDir string) bool {
 	if claimed, _ := claimedFiles(runDir); len(claimed) > 0 {
 		return true
 	}
-	info, err := os.Stat(filepath.Join(runDir, RunFileName))
+	info, err := os.Lstat(filepath.Join(runDir, RunFileName))
 	return err == nil && info.Size() > 0
 }
 

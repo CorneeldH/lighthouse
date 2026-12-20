@@ -2,6 +2,7 @@ package levellog
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -257,5 +258,71 @@ func TestHandoverFinishesLeftoversWhenClaimFails(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("the failed claim is not reported")
+	}
+}
+
+// outsideTarget is a fixture file outside the run directory, and a fresh run directory.
+func outsideTarget(t *testing.T) (target, dir string) {
+	t.Helper()
+	outDir := runDirWith(t, "three.jsonl", "secret.jsonl")
+	return filepath.Join(outDir, "secret.jsonl"), t.TempDir()
+}
+
+// Fails when the checkpoint is written through a predictable temp name that a container can
+// pre-place as a symlink: the host would then overwrite the target.
+func TestHandoverDoesNotWriteThroughASymlinkedTempFile(t *testing.T) {
+	dir := runDirWith(t, "three.jsonl", claimedName)
+	target, _ := outsideTarget(t)
+	before, _ := os.ReadFile(target)
+	for _, name := range []string{claimedName + ".checkpoint.tmp", claimedName + ".checkpoint"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = Handover(dir, (&recorder{}).appendTo)
+		if after, _ := os.ReadFile(target); string(after) != string(before) {
+			t.Fatalf("target through %s now holds %q, want it untouched", name, after)
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+		_ = os.Remove(filepath.Join(dir, claimedName+".unreadable"))
+	}
+}
+
+// Fails when the host reads a symlinked logbook or claimed file, or drops the link.
+func TestHandoverRefusesSymlinkedLogbookFiles(t *testing.T) {
+	for _, name := range []string{RunFileName, claimedName} {
+		t.Run(name, func(t *testing.T) {
+			target, dir := outsideTarget(t)
+			link := filepath.Join(dir, name)
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			r := &recorder{}
+			moved, err := Handover(dir, r.appendTo)
+			if moved != 0 || len(r.lines) != 0 {
+				t.Fatalf("Handover = %d, lines %q; want nothing read", moved, r.lines)
+			}
+			if got := fmt.Sprint(err); !strings.Contains(got, link+": not a regular file") {
+				t.Errorf("err = %q, want it to name %s", got, link)
+			}
+			if _, err := os.Readlink(link); err != nil {
+				t.Errorf("link %s was changed: %v", link, err)
+			}
+		})
+	}
+}
+
+// Fails when a symlinked checkpoint is read as a line count: the claimed file must be kept.
+func TestHandoverRefusesSymlinkedCheckpoint(t *testing.T) {
+	dir := runDirWith(t, "three.jsonl", claimedName)
+	target, _ := outsideTarget(t)
+	if err := os.Symlink(target, filepath.Join(dir, claimedName+".checkpoint")); err != nil {
+		t.Fatal(err)
+	}
+	r := &recorder{}
+	if _, err := Handover(dir, r.appendTo); err == nil || !strings.Contains(err.Error(), "not a regular file") || len(r.lines) != 0 {
+		t.Fatalf("Handover err = %v, lines %q; want a refusal and nothing moved", err, r.lines)
+	}
+	if _, err := os.Stat(filepath.Join(dir, claimedName)); err != nil {
+		t.Errorf("claimed file gone: %v", err)
 	}
 }
