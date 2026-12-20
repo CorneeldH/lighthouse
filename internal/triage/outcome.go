@@ -51,10 +51,7 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 	h := func(key string) string { return protocol.Heading(key, language) }
 	row := RowInvariant
 	if len(devs) == 0 {
-		row = judgedRow(j, g0, f, l)
-		if row == RowBlocked && blockedForwardOK(j, f, l, t) {
-			row = RowForward
-		}
+		row = forwardedRow(j, g0, f, l, t)
 	}
 	o, route, body := chooseRow(row, f, devs, g0, j, l, t, h)
 	if o.Marker.Stop && o.Row != RowInvariant {
@@ -78,7 +75,7 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labels, t Target, h func(string) string) (Outcome, string, []string) {
 	var o Outcome
 	var body []string // paragraphs between the head line and the fix line
-	var route string
+	var route, text string
 
 	switch row {
 	case RowInvariant:
@@ -141,20 +138,25 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 		o.Row = RowForward
 		o.Marker = protocol.TriageMarker{Gate: gateOf(j, g0)}
 		route = routeLine(j, g0)
-		blocked := len(issuestate.OpenBlockers(f.Blockers)) > 0
-		if t.WaitForNight || blocked {
-			o.Handoff = RenderHandoff(f.Number, t.Worktree, t.DefaultBranch, t.WaitForNight)
-		}
-		switch {
-		case blocked:
-			body = append(body, h("triage_forwarded_blocked"))
-		case t.WaitForNight:
-			body = append(body, h("triage_forwarded_night"))
-		default:
-			body = append(body, h("triage_forwarded_now"))
-		}
+		o.Handoff, text = forwardText(f, t, h)
+		body = append(body, text)
 	}
 	return o, route, body
+}
+
+// forwardText is the handoff (when there is one) and the paragraph of a forwarded issue.
+func forwardText(f Facts, t Target, h func(string) string) (handoff, text string) {
+	blocked := len(issuestate.OpenBlockers(f.Blockers)) > 0
+	if t.WaitForNight || blocked {
+		handoff = RenderHandoff(f.Number, t.Worktree, t.DefaultBranch, t.WaitForNight)
+	}
+	switch {
+	case blocked:
+		return handoff, h("triage_forwarded_blocked")
+	case t.WaitForNight:
+		return handoff, h("triage_forwarded_night")
+	}
+	return handoff, h("triage_forwarded_now")
 }
 
 // judgedRow is the row of a valid judgment, never RowInvariant: the first that fits wins.
@@ -186,20 +188,33 @@ func blockedForwardOK(j *Judgment, f Facts, l repoconfig.Labels, t Target) bool 
 	if !j.Headless || !f.AuthorTrusted || l.NeedsName(f.Labels) != "" || f.PrioWeight <= 0 {
 		return false
 	}
-	if !(j.Gate == 2 || (j.Gate == 4 && (j.Sub == "a" || j.Sub == "b"))) {
-		return false
-	}
+	return forwardableGate(j) && activeSoleBlocker(f.Blockers, t)
+}
+
+// forwardableGate is true for gate 2, 4a and 4b.
+func forwardableGate(j *Judgment) bool {
+	return j.Gate == 2 || (j.Gate == 4 && (j.Sub == "a" || j.Sub == "b"))
+}
+
+// activeSoleBlocker is true when exactly one blocker is open and it is on Controller or has an
+// open run in this repo.
+func activeSoleBlocker(bs []forge.Blocker, t Target) bool {
 	var open []forge.Blocker
-	for _, b := range f.Blockers {
+	for _, b := range bs {
 		if b.State == "OPEN" {
 			open = append(open, b)
 		}
 	}
-	if len(open) != 1 {
-		return false
+	return len(open) == 1 && (open[0].Status == "Controller" || (open[0].Repo == t.Repo && t.OpenRunIssues[open[0].Issue]))
+}
+
+// forwardedRow is judgedRow, except that a blocked issue whose only blocker is already active goes on.
+func forwardedRow(j *Judgment, g0 *Gate0, f Facts, l repoconfig.Labels, t Target) Row {
+	row := judgedRow(j, g0, f, l)
+	if row == RowBlocked && blockedForwardOK(j, f, l, t) {
+		return RowForward
 	}
-	b := open[0]
-	return b.Status == "Controller" || (b.Repo == t.Repo && t.OpenRunIssues[b.Issue])
+	return row
 }
 
 // isStop is true for the fixed gate 0 stop and for a judged gate 0 or 1.
