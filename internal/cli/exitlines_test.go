@@ -20,10 +20,11 @@ type exitPin struct {
 // exitPins is keyed by invPath ("forge issue view"). Pins must never touch the network, GitHub
 // or the worktree. Failing input per command class, chosen so
 // the run fails deterministically before any side effect:
-//   - Flag-parsing command: args = [<path...>, "--no-such-flag"] gives code 1 (cobra usage error,
-//     #994), except where a SetFlagErrorFunc converts the error: forgeUsage (all forge rows,
-//     code 2), complexityUnchecked, imports.go, lint.go, checkpoint_scan.go, evidence.go, ask.go,
-//     redcause.go and triage.go. The pin records the measured code, not the class rule.
+//   - Flag-parsing command: args = [<path...>, "--no-such-flag"] gives the code of its family: 2 where
+//     usageExit applies (see usageerrors.go), and the own code where a SetFlagErrorFunc says so:
+//     forgeUsage (all forge rows, code 2), complexityUnchecked, imports.go, lint.go,
+//     checkpoint_scan.go, evidence.go, ask.go, redcause.go and triage.go. The pin records the
+//     measured code, not the class rule.
 //   - gate go / gate node: ["gate","go"] and ["gate","node"] without "--" give 3
 //     (internal/gate/gate.go); never with "--" and a child command, that starts a real process.
 //   - DisableFlagParsing command: read the RunE and take the first validation that fails before
@@ -97,18 +98,18 @@ var exitPins = map[string]exitPin{
 	// dispatch and sessions. Every pin fails before a side effect: serve on a non-positive
 	// overview interval, push-workflows on its missing flags, board-start and route-mark (raw
 	// arguments) on a wrong argument list, tick and the rest on cobra or argument validation.
-	"ask":                {[]string{"ask", "--no-such-flag"}, 1, "wrong usage"},
+	"ask":                {[]string{"ask", "--no-such-flag"}, 2, "wrong usage"},
 	"board-start":        {[]string{"board-start", "--reopen"}, 1, "--reopen failed"},
-	"channel":            {[]string{"channel", "--no-such-flag"}, 1, "wrong usage"},
-	"gather":             {[]string{"gather", "--no-such-flag"}, 1, "wrong usage"},
+	"channel":            {[]string{"channel", "--no-such-flag"}, 2, "wrong usage"},
+	"gather":             {[]string{"gather", "--no-such-flag"}, 2, "wrong usage"},
 	"handle-return":      {[]string{"handle-return", "abc"}, 1, "wrong usage"},
 	"pause":              {[]string{"pause", "bogus"}, 1, "wrong usage"},
 	"push-workflows":     {[]string{"push-workflows"}, 1, "wrong usage"},
 	"red-cause":          {[]string{"red-cause", "abc"}, 2, "wrong usage"},
 	"route-mark":         {[]string{"route-mark"}, 1, "wrong usage"},
-	"run":                {[]string{"run", "--no-such-flag"}, 1, "wrong usage"},
+	"run":                {[]string{"run", "--no-such-flag"}, 2, "wrong usage"},
 	"serve":              {[]string{"serve", "--overview-interval", "0s"}, 1, "wrong usage"},
-	"tick":               {[]string{"tick", "--no-such-flag"}, 1, "wrong usage"},
+	"tick":               {[]string{"tick", "--no-such-flag"}, 2, "wrong usage"},
 	"triage":             {[]string{"triage", "--no-such-flag"}, 2, "wrong usage"},
 	"unblock-dependents": {[]string{"unblock-dependents", "--no-such-flag"}, 2, "wrong usage"},
 
@@ -122,7 +123,7 @@ var exitPins = map[string]exitPin{
 	"protocol robot":          {[]string{"protocol", "robot", "extra"}, 1, "wrong usage"},
 	"releases":                {[]string{"releases", "extra"}, 1, "wrong usage"},
 	"review-index":            {[]string{"review-index", "extra"}, 2, "wrong usage"},
-	"self-update":             {[]string{"self-update", "--no-such-flag"}, 1, "wrong usage"},
+	"self-update":             {[]string{"self-update", "--no-such-flag"}, 2, "wrong usage"},
 	"usage alarm":             {[]string{"usage", "alarm", "extra"}, 1, "wrong usage"},
 	"version":                 {[]string{"version", "extra"}, 1, "wrong usage"},
 	"version compare":         {[]string{"version", "compare", "a"}, 1, "wrong usage"},

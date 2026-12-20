@@ -33,7 +33,7 @@ func newRunCommand() *cobra.Command {
 			"or a workflow pusher stays with the tick. It ends in one line: started, deferred with its\n" +
 			"reason, not accepted (the workplace refused the launch), the pusher the next tick starts, or\n" +
 			"nothing to start, each with exit 0.\n\n" +
-			"Exit: 0 ok | 1 wrong usage or failure (a failed action included).",
+			"Exit: 0 ok | 1 failure (a failed action included) | 2 wrong usage (an unknown flag or argument count).",
 		Example: "  lighthouse run CorneeldH/lighthouse#114",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -43,7 +43,7 @@ func newRunCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&dbPath, "db", "", "path of the SQLite database (default: the lighthouse data directory)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "write the result as one JSON document on stdout")
-	return cmd
+	return usageExit(cmd)
 }
 
 // runTarget is <owner/name>#<issue>, with an issue number from 1. The repo has at least one

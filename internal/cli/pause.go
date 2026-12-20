@@ -31,7 +31,7 @@ func newPauseCommand() *cobra.Command {
 		Long: "Write the pause flag: the dispatcher starts nothing until the given time. Without --until the\n" +
 			"pause lasts until the start of [dispatch] night; at night --until is required. --until HH:MM is\n" +
 			"the next such wall-clock time, within 24 hours. \"pause off\" removes the flag.\n\n" +
-			"Exit: 0 ok | 1 wrong usage or failure.",
+			"Exit: 0 ok | 1 wrong usage or failure | 2 unknown flag or argument count.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			off := false
@@ -46,7 +46,7 @@ func newPauseCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&until, "until", "", "end of the pause as HH:MM (default: the start of night)")
-	return cmd
+	return usageExit(cmd)
 }
 
 // pause writes the pause flag until the time that until names, or removes it when off.
