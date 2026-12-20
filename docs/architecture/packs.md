@@ -93,6 +93,14 @@ is green.
   [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
   by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
   imports from one source.
+- **Imports baseline.** `internal/importcheck/baseline.go` reads `.lighthouse/imports-baseline.toml`:
+  one `[[finding]]` per language, file, rule and import, without a line number. With the file
+  present every finding of `lighthouse imports check` ends in `[baseline]` or `[new]` and only a
+  `[new]` one gives exit 1; without it nothing is labelled and every finding blocks. The imports
+  gates stay `on` at every level (they have no stand, so not in `components.toml`); the baseline
+  is what keeps `light` soft. A broken file is `COULD NOT CHECK`, never an empty baseline.
+  `lighthouse imports baseline` writes it and keeps the entries of the languages it did not
+  record. Details: [levels.md](../levels.md#the-imports-gate-and-its-baseline).
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
