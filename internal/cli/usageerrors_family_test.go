@@ -99,7 +99,6 @@ func TestHookUsageErrorStaysExit1(t *testing.T) {
 var usageKept = map[string]string{
 	"hook":       "exit 2 blocks the tool call in the harness; a mistyped flag in a hook command must never block",
 	"route-mark": "DisableFlagParsing, own parser: usage is 1 and 2 already means a config or token error",
-	"steer":      "documented contract: exit 1 for any error, wrong usage included",
 }
 
 func flagExit(path string) int {
