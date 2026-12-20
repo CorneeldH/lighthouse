@@ -405,12 +405,14 @@ func TestPreWritesRecordInOwnSubdirectory(t *testing.T) {
 	r := seeded(t)
 	id := r.nextID()
 	r.call("pre", "git -C \""+r.dir+"\" commit -m x", id)
-	matches, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "lighthouse-commit-test-gate", "s1", "test-weakening-check", "*.json"))
-	if len(matches) != 1 {
-		t.Fatalf("records: %v", matches)
+	// ReadDir, not Glob: a TMPDIR with a backslash is an escape to Glob (the hostile TMPDIR of CI).
+	recordDir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "lighthouse-commit-test-gate", "s1", "test-weakening-check")
+	entries, _ := os.ReadDir(recordDir)
+	if len(entries) != 1 || !strings.HasSuffix(entries[0].Name(), ".json") {
+		t.Fatalf("records: %v", entries)
 	}
 	var rec map[string]string
-	data, _ := os.ReadFile(matches[0])
+	data, _ := os.ReadFile(filepath.Join(recordDir, entries[0].Name()))
 	if err := json.Unmarshal(data, &rec); err != nil || rec[r.dir] != r.git("rev-parse", "HEAD") {
 		t.Fatalf("record %s (%v)", data, err)
 	}
