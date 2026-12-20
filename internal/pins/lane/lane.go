@@ -1,6 +1,7 @@
 package lane
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -190,29 +191,15 @@ func (r *runner) toolPRBody(p pins.Pin, res pins.Result, issueNr int) string {
 // The issue follows the target of the PR: res.Target, or the PR's own target when the PR step
 // held it, in which case the PR body is never written either.
 func (r *runner) checkTrack(ctx context.Context, p pins.Pin, res pins.Result, found, checkFound []forge.Item, issueNr int, step prStep) error {
-	pr, ok := openPR(found)
-	if step.created != nil && step.created.IsPR {
-		pr, ok = *step.created, true
-	}
+	pr, ok := step.pr(found)
 	if !ok {
 		return nil
 	}
 	target := res.Target
 	if step.held {
-		_, _, t, _ := ParseMarker(pr.Body)
-		target = t
+		_, _, target, _ = ParseMarker(pr.Body)
 	}
-	actions, from := DecideCheck(p.Name, target, checkFound)
-	if from == "" {
-		from = p.Version
-	}
-	compare := fmt.Sprintf("https://github.com/%s/compare/%s%s...%s%s", p.Repo, p.TagPrefix, from, p.TagPrefix, target)
-	content := ItemContent{
-		Title: CheckTitle(p.Name, from, target),
-		Body:  RenderCheckBody(CheckMarker(p.Name, from, target), p.Name, from, target, pr.Number, res.Releases, compare),
-	}
-	_, _ = fmt.Fprintf(r.env.Log, "%s: %s, %s\n", p.Name, "check", describe(actions))
-	created, err := Applier{F: r.env.Forge}.ApplyCreated(ctx, p.Name, actions, content)
+	created, err := r.applyCheck(ctx, p, res, target, pr.Number, checkFound)
 	if created != nil {
 		issueNr = created.Number
 	}
@@ -220,18 +207,55 @@ func (r *runner) checkTrack(ctx context.Context, p pins.Pin, res pins.Result, fo
 		// A PR step that failed is retried next run, with the backlink in its body.
 		return err
 	}
-	body := pr.Body
-	if step.body != "" {
-		body = step.body
+	return errors.Join(err, r.backlink(ctx, p, res, pr, step.body, issueNr))
+}
+
+// pr is the open PR after the PR step: the one it created, or the open one in found.
+func (s prStep) pr(found []forge.Item) (forge.Item, bool) {
+	if s.created != nil && s.created.IsPR {
+		return *s.created, true
 	}
-	if strings.Contains(body, fmt.Sprintf("Refs #%d ", issueNr)) {
-		return err
+	return openPR(found)
+}
+
+// applyCheck decides and applies the check issue of p for target, naming PR prNumber, and returns
+// the issue it created, if any.
+func (r *runner) applyCheck(ctx context.Context, p pins.Pin, res pins.Result, target string, prNumber int, checkFound []forge.Item) (*forge.Item, error) {
+	actions, from := DecideCheck(p.Name, target, checkFound)
+	if from == "" {
+		from = p.Version
+	}
+	compare := fmt.Sprintf("https://github.com/%s/compare/%s%s...%s%s", p.Repo, p.TagPrefix, from, p.TagPrefix, target)
+	content := ItemContent{
+		Title: CheckTitle(p.Name, from, target),
+		Body:  RenderCheckBody(CheckMarker(p.Name, from, target), p.Name, from, target, prNumber, res.Releases, compare),
+	}
+	_, _ = fmt.Fprintf(r.env.Log, "%s: check, %s\n", p.Name, describe(actions))
+	return Applier{F: r.env.Forge}.ApplyCreated(ctx, p.Name, actions, content)
+}
+
+// backlink makes the body of pr begin with `Refs #<issueNr>`; written is the body this run gave
+// pr, "" when it wrote none. A body that already refers to the issue stays, and so does the PR of
+// a branch with commits not by the lane: no new body there, also when its target did not move.
+func (r *runner) backlink(ctx context.Context, p pins.Pin, res pins.Result, pr forge.Item, written string, issueNr int) error {
+	body := cmp.Or(written, pr.Body)
+	if strings.HasPrefix(body, fmt.Sprintf("Refs #%d ", issueNr)) {
+		return nil
+	}
+	foreign, err := foreignCommits(ctx, r.env.Root, BranchName(p.Name))
+	if err != nil {
+		return fmt.Errorf("pin %s: %w", p.Name, err)
+	}
+	if len(foreign) > 0 {
+		_, _ = fmt.Fprintf(r.env.Log, "%s: check, #%d left alone: %s holds commits not by the lane (%s)\n",
+			p.Name, pr.Number, BranchName(p.Name), strings.Join(foreign, ", "))
+		return nil
 	}
 	_, _ = fmt.Fprintf(r.env.Log, "%s: check, refer to #%d in #%d\n", p.Name, issueNr, pr.Number)
-	if werr := r.env.Forge.UpdatePRBody(ctx, pr.Number, r.toolPRBody(p, res, issueNr)); werr != nil {
-		err = errors.Join(err, fmt.Errorf("pin %s: %w", p.Name, werr))
+	if err := r.env.Forge.UpdatePRBody(ctx, pr.Number, r.toolPRBody(p, res, issueNr)); err != nil {
+		return fmt.Errorf("pin %s: %w", p.Name, err)
 	}
-	return err
+	return nil
 }
 
 // openCheckIssue is the number of the open check issue of key in found, 0 when there is none;

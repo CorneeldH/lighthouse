@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 )
 
 // checkItems returns the integration check issues of key on the forge, any author.
@@ -79,6 +80,42 @@ func runOK(t *testing.T, env Env) {
 	}
 }
 
+// stateOpen is the State of an open item.
+const stateOpen = "open"
+
+// The versions of the mytool pin in these tests: lighthouse.toml, toolReleases, toolReleasesTo12.
+const (
+	v100 = "1.0.0"
+	v110 = "1.1.0"
+	v120 = "1.2.0"
+)
+
+// wantRange fails unless a check marker runs from wantFrom to wantTo.
+func wantRange(t *testing.T, from, to, wantFrom, wantTo string) {
+	t.Helper()
+	if from != wantFrom || to != wantTo {
+		t.Errorf("check marker from %s to %s, want %s to %s", from, to, wantFrom, wantTo)
+	}
+}
+
+// wantBodyHas fails for every part body lacks.
+func wantBodyHas(t *testing.T, body string, parts ...string) {
+	t.Helper()
+	for _, want := range parts {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q: %s", want, body)
+		}
+	}
+}
+
+// wantCheckTitle fails unless issue n has the check title of mytool from to.
+func wantCheckTitle(t *testing.T, srv *forgetest.Server, n int, from, to string) {
+	t.Helper()
+	if title, want := issueTitle(t, srv, n), CheckTitle("mytool", from, to); title != want {
+		t.Errorf("check title %q, want %q", title, want)
+	}
+}
+
 func wantRefs(t *testing.T, pr forge.Item, issue int) {
 	t.Helper()
 	if want := fmt.Sprintf("Refs #%d — ", issue); !strings.HasPrefix(pr.Body, want) {
@@ -98,22 +135,15 @@ func TestToolCheckIssueCreatedBesideDraftPR(t *testing.T) {
 	runOK(t, env)
 
 	pr, target := toolPR(t, f)
-	if target != "1.1.0" || pr.State != "open" {
-		t.Fatalf("PR %+v target %s, want an open PR on 1.1.0", pr, target)
-	}
+	wantRange(t, v100, target, v100, v110)
 	is, from, to := onlyCheck(t, f, "mytool")
-	if from != "1.0.0" || to != "1.1.0" || is.State != "open" || is.Author != laneBot {
-		t.Fatalf("check issue %+v from %s to %s, want an open lane issue from 1.0.0 to 1.1.0", is, from, to)
+	wantRange(t, from, to, v100, v110)
+	if is.State != stateOpen || is.Author != laneBot {
+		t.Errorf("check issue %+v, want an open issue by the lane", is)
 	}
-	if title := issueTitle(t, srv, is.Number); title != "pins: mytool 1.0.0 naar 1.1.0 nalopen" {
-		t.Errorf("check title %q", title)
-	}
-	for _, want := range []string{fmt.Sprintf("Pull request #%d ", pr.Number), "Vorige controle: 1.0.0", "Naar: 1.1.0",
-		"https://github.com/o/mytool/compare/v1.0.0...v1.1.0", "Een pin-integratie nalopen"} {
-		if !strings.Contains(is.Body, want) {
-			t.Errorf("check body lacks %q: %s", want, is.Body)
-		}
-	}
+	wantCheckTitle(t, srv, is.Number, v100, v110)
+	wantBodyHas(t, is.Body, fmt.Sprintf("Pull request #%d ", pr.Number), "Vorige controle: 1.0.0", "Naar: 1.1.0",
+		"https://github.com/o/mytool/compare/v1.0.0...v1.1.0", "Een pin-integratie nalopen")
 	wantRefs(t, pr, is.Number)
 	if !strings.Contains(log.String(), "mytool: check, create check") {
 		t.Errorf("log does not name the check track: %q", log.String())
@@ -148,19 +178,14 @@ func TestToolCheckNewerTargetUpdatesOpenIssue(t *testing.T) {
 
 	runOK(t, runEnv(r.root, r.up, f, toolReleasesTo12))
 	is, from, to := onlyCheck(t, f, "mytool")
-	if is.Number != first.Number || from != "1.0.0" || to != "1.2.0" {
-		t.Fatalf("check issue #%d from %s to %s, want #%d from 1.0.0 to 1.2.0", is.Number, from, to, first.Number)
+	if is.Number != first.Number {
+		t.Fatalf("check issue #%d, want the open #%d updated", is.Number, first.Number)
 	}
-	if title := issueTitle(t, srv, is.Number); title != "pins: mytool 1.0.0 naar 1.2.0 nalopen" {
-		t.Errorf("check title %q, want it to follow the target 1.2.0", title)
-	}
-	if !strings.Contains(is.Body, "compare/v1.0.0...v1.2.0") || !strings.Contains(is.Body, "Naar: 1.2.0") {
-		t.Errorf("check body keeps the old target: %s", is.Body)
-	}
+	wantRange(t, from, to, v100, v120)
+	wantCheckTitle(t, srv, is.Number, v100, v120)
+	wantBodyHas(t, is.Body, "compare/v1.0.0...v1.2.0", "Naar: 1.2.0")
 	pr, target := toolPR(t, f)
-	if target != "1.2.0" {
-		t.Fatalf("PR target %s, want 1.2.0", target)
-	}
+	wantRange(t, v100, target, v100, v120)
 	wantRefs(t, pr, is.Number)
 }
 
@@ -190,23 +215,22 @@ func TestToolCheckHumanClosedIssueDoesNotReturn(t *testing.T) {
 	}
 
 	runOK(t, runEnv(r.root, r.up, f, toolReleases))
-	if got := checkItems(t, f, "mytool"); len(got) != 1 || got[0].State != "closed" {
+	if got := checkItems(t, f, "mytool"); len(got) != 1 || got[0].State == stateOpen {
 		t.Fatalf("after a human close: %+v, want only the closed issue", got)
 	}
 
 	runOK(t, runEnv(r.root, r.up, f, toolReleasesTo12))
 	var open []forge.Item
 	for _, it := range checkItems(t, f, "mytool") {
-		if it.State == "open" {
+		if it.State == stateOpen {
 			open = append(open, it)
 		}
 	}
 	if len(open) != 1 {
 		t.Fatalf("after a newer release: open check issues %+v, want one", open)
 	}
-	if _, from, to, _ := ParseCheckMarker(open[0].Body); from != "1.0.0" || to != "1.2.0" {
-		t.Errorf("new check issue from %s to %s, want 1.0.0 to 1.2.0", from, to)
-	}
+	_, from, to, _ := ParseCheckMarker(open[0].Body)
+	wantRange(t, from, to, v100, v120)
 	pr, _ := toolPR(t, f)
 	wantRefs(t, pr, open[0].Number)
 }
@@ -283,13 +307,8 @@ func TestToolCheckIgnoresMarkerOfOtherAuthor(t *testing.T) {
 	body := srv.Issues[forged]["body"]
 
 	runOK(t, runEnv(r.root, r.up, f, toolReleases))
-	if srv.Issues[forged]["body"] != body || srv.Issues[forged]["state"] != "open" || srv.Issues[forged]["title"] != "forged" {
-		t.Errorf("the lane changed the forged issue: %+v", srv.Issues[forged])
-	}
-	for _, p := range srv.Posts {
-		if strings.Contains(p.Path, fmt.Sprintf("/%d", forged)) {
-			t.Errorf("the lane wrote to the forged issue: %s %s", p.Method, p.Path)
-		}
+	if srv.Issues[forged]["body"] != body || writesTo(srv, forged) != 0 {
+		t.Errorf("the lane wrote to the forged issue: %+v", srv.Issues[forged])
 	}
 	var own []forge.Item
 	for _, it := range checkItems(t, f, "mytool") {
@@ -300,17 +319,25 @@ func TestToolCheckIgnoresMarkerOfOtherAuthor(t *testing.T) {
 	if len(own) != 1 {
 		t.Fatalf("own check issues %+v, want one next to the forged one", own)
 	}
-	if _, from, to, _ := ParseCheckMarker(own[0].Body); from != "1.0.0" || to != "1.1.0" {
-		t.Errorf("own check issue from %s to %s: the forged marker leaked in", from, to)
-	}
+	_, from, to, _ := ParseCheckMarker(own[0].Body)
+	wantRange(t, from, to, v100, v110)
 	pr, _ := toolPR(t, f)
 	wantRefs(t, pr, own[0].Number)
 }
 
 // Fails when a PR the lane leaves alone (its branch holds a foreign commit) drops the check track,
-// when the issue names the newer upstream target instead of the PR's own, when the lane writes the
-// PR body (no push, no new body) or when a later run writes anything.
+// when the issue names a newer upstream target instead of the PR's own, when the lane writes the
+// PR body (no push, no new body; also not for the backlink when the target did not move) or when
+// a later run writes anything.
 func TestToolCheckPRHeldByForeignCommitsStillChecked(t *testing.T) {
+	for name, rels := range map[string]releaseStub{"newer target": toolReleasesTo12, "same target": toolReleases} {
+		t.Run(name, func(t *testing.T) { wantHeldPRChecked(t, rels) })
+	}
+}
+
+// wantHeldPRChecked runs the held-PR scenario of TestToolCheckPRHeldByForeignCommitsStillChecked
+// with rels on the second run.
+func wantHeldPRChecked(t *testing.T, rels releaseStub) {
 	r := toolRepo(t)
 	srv, f := newFake(t)
 	runOK(t, runEnv(r.root, r.up, f, toolReleases))
@@ -324,29 +351,22 @@ func TestToolCheckPRHeldByForeignCommitsStillChecked(t *testing.T) {
 	withIntegrationCheck(t, r)
 	before := writesTo(srv, pr.Number)
 
-	runOK(t, runEnv(r.root, r.up, f, toolReleasesTo12)) // newer target: the PR stays on 1.1.0
+	runOK(t, runEnv(r.root, r.up, f, rels))
 	if n := writesTo(srv, pr.Number) - before; n != 0 {
 		t.Errorf("the PR was written %d times although its branch was left alone", n)
 	}
 	got, target := toolPR(t, f)
-	if target != "1.1.0" || got.Body != pr.Body {
-		t.Errorf("PR changed: target %s", target)
+	if got.Body != pr.Body {
+		t.Errorf("PR body changed: %.120q", got.Body)
 	}
+	wantRange(t, v100, target, v100, v110)
 	is, from, to := onlyCheck(t, f, "mytool")
-	if from != "1.0.0" || to != "1.1.0" {
-		t.Errorf("check issue from %s to %s, want the PR's own target 1.1.0", from, to)
-	}
-	if title := issueTitle(t, srv, is.Number); title != "pins: mytool 1.0.0 naar 1.1.0 nalopen" {
-		t.Errorf("check title %q, want the PR's own target", title)
-	}
-	for _, want := range []string{fmt.Sprintf("Pull request #%d ", pr.Number), "compare/v1.0.0...v1.1.0"} {
-		if !strings.Contains(is.Body, want) {
-			t.Errorf("check body lacks %q: %s", want, is.Body)
-		}
-	}
+	wantRange(t, from, to, v100, v110)
+	wantCheckTitle(t, srv, is.Number, v100, v110)
+	wantBodyHas(t, is.Body, fmt.Sprintf("Pull request #%d ", pr.Number), "compare/v1.0.0...v1.1.0")
 
 	writes := len(srv.Posts)
-	runOK(t, runEnv(r.root, r.up, f, toolReleasesTo12))
+	runOK(t, runEnv(r.root, r.up, f, rels))
 	if extra := srv.Posts[writes:]; len(extra) != 0 {
 		t.Errorf("a later run wrote %d times: %+v", len(extra), extra)
 	}
