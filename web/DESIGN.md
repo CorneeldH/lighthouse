@@ -138,6 +138,7 @@ combination of foreground and background.
 | UI-28 | Reflow at 320 px | no horizontal scrolling or clipped text at 320 CSS px wide, measured at 320×800 (1.4.10) | Playwright (same detector as UI-20) | error |
 | UI-29 | Text spacing | with the text-spacing CSS of WCAG 1.4.12, no text runs out of its element or the viewport | Playwright | error |
 | UI-30 | Cognitive and semantic review | 1.3.1 beyond what axe sees, 2.5.7, 3.2.6 and meaningful text: not automatically testable | review | warning |
+| UI-31 | Many filter options: a dropdown | a multi-select filter with more than 5 options is a dropdown: a trigger that names the filter and says how much is on (`All (n)`, `k of n`, `None`), and a menu with *Select all*, *Select none* and a checkbox item per option. Up to 5 options it is a row of filter chips. Every multi-select filter goes through `MultiFilter` in [`src/components/filter.tsx`](src/components/filter.tsx), which makes the switch | vitest | error |
 
 ### Type steps
 

@@ -92,14 +92,19 @@ export function PrioritiesTab(): JSX.Element {
     else set.add(slug)
     update({ ...prefs, repos: slugs.filter((s) => set.has(s)) })
   }
+  // All on is stored as null, as on first load; none is an empty list.
+  const allRepos = (on: boolean) => update({ ...prefs, repos: on ? null : [] })
 
+  const storeMilestones = (set: ReadonlySet<string>) => {
+    const next = msKeys.filter((k) => set.has(k))
+    // All on is stored as null so milestones that appear later start on.
+    update({ ...prefs, milestones: next.length === msKeys.length ? null : next })
+  }
   const toggleMilestone = (key: string) => {
     const set = new Set(milestoneSelected)
     if (set.has(key)) set.delete(key)
     else set.add(key)
-    const next = msKeys.filter((k) => set.has(k))
-    // All on is stored as null so milestones that appear later start on.
-    update({ ...prefs, milestones: next.length === msKeys.length ? null : next })
+    storeMilestones(set)
   }
   const milestoneChips = [
     ...derived.inViewMilestones.status.map((m) => ({
@@ -109,6 +114,15 @@ export function PrioritiesTab(): JSX.Element {
     })),
     { key: MILESTONE_FILTER_BACKLOG, label: 'Without milestone', color: NO_MILESTONE_COLOR },
   ]
+  // Select all and Select none change only the options in view: a hidden repo keeps its choices.
+  const allMilestones = (on: boolean) => {
+    const set = new Set(milestoneSelected)
+    for (const c of milestoneChips) {
+      if (on) set.add(c.key)
+      else set.delete(c.key)
+    }
+    storeMilestones(set)
+  }
 
   // planMove needs every milestone of the repo in its current priority order, so the rows are
   // built from the unfiltered repo, independent of what the view shows.
@@ -135,9 +149,11 @@ export function PrioritiesTab(): JSX.Element {
               repos={slugs}
               selected={selected}
               onToggleRepo={toggleRepo}
+              onAllRepos={allRepos}
               milestoneChips={milestoneChips}
               milestoneSelected={milestoneSelected}
               onToggleMilestone={toggleMilestone}
+              onAllMilestones={allMilestones}
               msOrder={prefs.msOrder}
               onMsOrder={(msOrder) => update({ ...prefs, msOrder })}
               depsOrder={prefs.depsOrder}
