@@ -125,6 +125,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   files; `review-spec` and `review-plan` run it (issue #774): the review round cannot be skipped,
   CI never sees the file. The judgement half was proven on the #475 spec from before its fix:
   `review-spec` returned a BLOCKER that `dispatcher` N3 and tenet A contradict "the controller never merges".
+- **Triage and blockers.** `lighthouse triage` (`internal/cli/triage.go`) no longer stops an issue with
+  an open blocker at gate 0: it judges the issue and writes the comment, and the issue stays off `Controller`.
 - **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
   `internal/redcause` asks: is the same check red on the default branch (`red_on_main`; null when
   unsure), does the diff touch the failed packages, and does the log match a known environment pattern. `omgeving`
