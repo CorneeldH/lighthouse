@@ -135,6 +135,8 @@ is green.
 
 ## Invariants
 
+- The Python scripts that `init` vendors stay out of the repo's own ruff: `pack/python/scripts/ruff.toml` (an adopter gets it next to the scripts, in `.lighthouse/scripts/`) is the nearest config for them, so `select = ["ALL"]` or `fix = true` of the repo never
+  reaches them, `tests/pack/python/test_vendored_lint.py`.
 - A file under `pack/` refers to a lighthouse-only doc by an absolute URL, never by a relative `docs/<file>.md` path,
   `internal/packcontract/packfiles_test.go:TestPackHasNoRelativeLighthouseDocsRefs`.
 - Every rule of the import gates has a canary and every canary its rule,

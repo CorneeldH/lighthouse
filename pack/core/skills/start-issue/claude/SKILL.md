@@ -157,6 +157,23 @@ The status `Controller` (only if present, with a `[controller]` table) stays: th
 selects on it and runs this skill itself. In a controller run the board stays `Controller`, also
 with a block, so there is nothing to skip.
 
+**A Returned picked up by hand.** Outside a controller run (only if present, with a
+`[controller]` table), when the last protocol header in the comments of step 1 is a
+`heading:kind_returned`, the human who picks the issue up now settles it. From the worktree and
+with `dangerouslyDisableSandbox: true`:
+
+```bash
+lighthouse handle-return <nr> --note "<picked up in an interactive session, in the language of the artefacts>"
+```
+
+It posts a `heading:kind_handled` under that return: the issue leaves the Returned list of
+`lighthouse serve`, and the controller does not give it back again. Label and status stay; the
+board step above and gate 4c handle those. Report the comment URL it prints. Exit 1 (no return as
+the last header, an untrusted token, a forge error) is reported as one line, and
+picking up goes on. Also on a blockade or `labels.needs_action`: the human has taken the issue,
+whatever the route says next. The step is skipped in a controller run: the controller settles
+its own returns.
+
 **A work file back from the issue.** A spec or plan can live only in the issue, as a version
 chain of comments whose first line is `<!-- lighthouse: {"kind":"spec"` or `"kind":"plan"` (in
 the comments of step 1). A fresh worktree does not hold it. For each such chain whose file (the
