@@ -78,14 +78,14 @@
 
   /* Data: series in charts and the milestone bar, never UI surfaces. Blue, orange, green, pink,
      full and then lighter; after eight the series repeats. Ratio on surface. */
-  --data-1: light-dark(#2F54C8, #7F9EF5); /* 6.15 / 7.09 */
-  --data-2: light-dark(#C2541F, #F08A5D); /* 4.33 / 7.43 */
-  --data-3: light-dark(#12795E, #3FBF98); /* 5.05 / 7.97 */
-  --data-4: light-dark(#C2336F, #F07AAE); /* 4.96 / 7.08 */
-  --data-5: light-dark(#5B76D4, #B4C6FA); /* 3.98 / 10.84 */
-  --data-6: light-dark(#C9683A, #F7B79A); /* 3.59 / 10.67 */
-  --data-7: light-dark(#2E8F74, #8ED9BF); /* 3.74 / 11.22 */
-  --data-8: light-dark(#CB5A88, #F6B0CF); /* 3.70 / 10.52 */
+  --data-1: light-dark(#2F54C8, #7F9EF5); /* 5.25 / 7.09 */
+  --data-2: light-dark(#C2541F, #F08A5D); /* 3.70 / 7.43 */
+  --data-3: light-dark(#12795E, #3FBF98); /* 4.32 / 7.97 */
+  --data-4: light-dark(#C2336F, #F07AAE); /* 4.24 / 7.08 */
+  --data-5: light-dark(#5B76D4, #B4C6FA); /* 3.40 / 10.84 */
+  --data-6: light-dark(#C9683A, #F7B79A); /* 3.06 / 10.67 */
+  --data-7: light-dark(#2E8F74, #8ED9BF); /* 3.20 / 11.22 */
+  --data-8: light-dark(#CB5A88, #F6B0CF); /* 3.16 / 10.52 */
 
   /* Shape and motion. */
   --radius: 0.625rem;
