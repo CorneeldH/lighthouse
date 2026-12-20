@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/hook"
 	"github.com/CorneeldH/lighthouse/internal/levels"
@@ -380,12 +381,23 @@ func TestUnreadableConfigIsOneCouldNotCheckLine(t *testing.T) {
 }
 
 func TestUnknownModeIsCouldNotCheck(t *testing.T) {
+	const want = weakeningName + ": COULD NOT CHECK — unknown mode, expected pre or post"
 	for _, stand := range []string{"", "bogus"} {
 		res := call(t, TestWeakeningCheck, stand, map[string]any{"tool_input": map[string]any{"command": "git commit -m x"}})
-		want := "test-weakening-check: COULD NOT CHECK — unknown mode, expected pre or post\n"
-		if res.Code != 2 || res.Stderr != want {
-			t.Fatalf("got %d %q", res.Code, res.Stderr)
+		// Exit 0: the hook runs on PreToolUse Bash too and never blocks, on any stand.
+		if res.Code != 0 || res.Stderr != "" || len(res.LogLines) != 1 || res.LogLines[0] != want {
+			t.Fatalf("got %d %q %q", res.Code, res.Stderr, res.LogLines)
 		}
+		if msg, _ := res.Output[messageKey].(string); msg != want {
+			t.Fatalf("systemMessage %q, want %q", msg, want)
+		}
+	}
+}
+
+func TestWeakeningDeadlineIsBelowTheTimeout(t *testing.T) {
+	// The timeouts of pack/core/hooks/hooks.json: pre 15 s, post 30 s.
+	if weakeningPreDeadline > 15*time.Second-5*time.Second || weakeningPostDeadline > 30*time.Second-5*time.Second {
+		t.Errorf("deadlines %v and %v are not well below the hook timeouts", weakeningPreDeadline, weakeningPostDeadline)
 	}
 }
 

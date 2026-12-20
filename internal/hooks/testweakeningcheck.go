@@ -20,19 +20,26 @@ import (
 )
 
 const (
-	weakeningName     = "test-weakening-check"
-	weakeningCNC      = weakeningName + ": COULD NOT CHECK — "
-	weakeningUnknown  = weakeningCNC + "unknown mode, expected pre or post\n"
-	weakeningRecords  = weakeningName
-	weakeningDeadline = 30 * time.Second
-	reflogGapPrefix   = "reflog gap:"
+	weakeningName    = "test-weakening-check"
+	weakeningCNC     = weakeningName + ": COULD NOT CHECK — "
+	weakeningUnknown = weakeningCNC + "unknown mode, expected pre or post"
+	weakeningRecords = weakeningName
+	reflogGapPrefix  = "reflog gap:"
+)
+
+// The time the git reads of the pre and post mode may take, clearly below the timeouts of the hook
+// in hooks.json (pre 15 s, post 30 s), so the hook answers before Claude Code kills it.
+const (
+	weakeningPreDeadline  = 10 * time.Second
+	weakeningPostDeadline = 20 * time.Second
 )
 
 // TestWeakeningCheck counts the ways a commit weakens a test. It never blocks: a finding is a log
 // line on the log stand (Result.LogLines) and a system message on on. pre (PreToolUse `Bash`)
 // records the HEAD of every repo a `git commit` of the command runs in, post (PostToolUse and
 // PostToolUseFailure `Bash`) reads the reflog from that HEAD and analyses each commit made since.
-// A mode other than pre or post is COULD NOT CHECK, and so is a diff the hook cannot read.
+// A mode other than pre or post is COULD NOT CHECK as a line and a system message, exit 0, and so
+// is a diff the hook cannot read.
 func TestWeakeningCheck(_ context.Context, _, stand string, p hook.Payload) hook.Result {
 	switch stand {
 	case "pre":
@@ -41,7 +48,7 @@ func TestWeakeningCheck(_ context.Context, _, stand string, p hook.Payload) hook
 	case "post":
 		return weakeningPost(p.Raw)
 	}
-	return hook.CouldNotCheck(weakeningUnknown)
+	return weakeningResult(nil, []string{weakeningUnknown})
 }
 
 // weakeningRecordPath is the record of this Bash call, in its own directory of the state dir.
@@ -85,8 +92,8 @@ func recordWeakeningHeads(raw []byte) {
 		cwd, _ = os.Getwd()
 	}
 	heads := map[string]string{}
-	deadline := time.Now().Add(weakeningDeadline)
-	for _, root := range commitRoots(command, cwd) {
+	deadline := time.Now().Add(weakeningPreDeadline)
+	for _, root := range commitRoots(command, cwd, deadline) {
 		if head, err := bashwrites.HeadOf(root, deadline); err == nil {
 			heads[root] = head
 		}
@@ -104,8 +111,8 @@ func recordWeakeningHeads(raw []byte) {
 }
 
 // commitRoots are the repo roots of the `git commit` invocations of command, in order; a target
-// that is unresolved, does not exist yet or is no repo has none.
-func commitRoots(command, cwd string) []string {
+// that is unresolved, does not exist yet or is no repo has none. The git reads stop at deadline.
+func commitRoots(command, cwd string, deadline time.Time) []string {
 	found, err := gitinvocations.Find(command, cwd, gitinvocations.Options{})
 	if err != nil {
 		return nil
@@ -115,7 +122,7 @@ func commitRoots(command, cwd string) []string {
 		if inv.Action != "commit" || inv.Target == gitinvocations.Unresolved || inv.Target == gitinvocations.NewDir {
 			continue
 		}
-		out, _, err := hook.RunGit(context.Background(), inv.Target, true, "rev-parse", "--show-toplevel")
+		out, err := bashwrites.Git(inv.Target, deadline, "rev-parse", "--show-toplevel")
 		if root := gitpath.Native(string(out)); err == nil && root != "" {
 			roots = append(roots, root)
 		}
@@ -156,7 +163,7 @@ func weakeningPost(raw []byte) hook.Result {
 		roots = append(roots, root)
 	}
 	sort.Strings(roots)
-	deadline := time.Now().Add(weakeningDeadline)
+	deadline := time.Now().Add(weakeningPostDeadline)
 	var findings []weakeningFinding
 	var cnc []string
 	for _, root := range roots {
