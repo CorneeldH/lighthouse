@@ -24,11 +24,13 @@ func newProtocolCommand() *cobra.Command {
 		Short: "Read and print parts of the lighthouse protocol",
 	}
 	cmd.AddCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints one fixed line, the robot that opens a protocol comment", annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints one fixed line, the robot that opens a protocol comment"),
 		Example:     "  lighthouse protocol robot",
 		Use:         "robot",
 		Short:       "Print the robot that opens every protocol comment",
-		Args:        cobra.NoArgs,
+		Long: "Print the robot that opens every protocol comment, as one fixed line.\n\n" +
+			"Exit: 0 printed | 1 wrong usage.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), protocol.Robot)
 			return err

@@ -26,9 +26,10 @@ func complexityUnchecked(cmd *cobra.Command, err error) error {
 // complexity. Every failure to check, flag errors included, is exit 3, never cobra's 1.
 func newComplexityCommand() *cobra.Command {
 	parent := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
 		Use:         "complexity check|show|tighten|roots",
 		Short:       "Gate on function complexity against a hard limit and a counter baseline",
+		Long:        "Exit: 0 within the limits | 1 a finding | 3 COULD NOT CHECK (a usage error, an unknown subcommand and a flag error included).",
 		Args:        cobra.ArbitraryArgs,
 		// Without RunE cobra prints the help and returns 0: a silently green gate.
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -43,20 +44,23 @@ func newComplexityCommand() *cobra.Command {
 	parent.SetFlagErrorFunc(flagErr)
 	parent.AddCommand(
 		annotate(newComplexitySub("check", "Fail on a function above the hard limit or a counter above the baseline; --require-tight also fails on a counter below it",
+			"Exit: 0 within the limits | 1 a function above the hard limit, a counter above the baseline, or with --require-tight below it | 3 COULD NOT CHECK (a usage error included).",
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Run(o, env) }, false, true),
-			annJSON, todoCheckJSON, annExit, todoExit),
+			annJSON, todoCheckJSON),
 		annotate(newComplexitySub("show", "Print the counters and the functions above the hard limit",
+			"Exit: 0 printed | 3 COULD NOT CHECK (a usage error included). It never judges, so never 1.",
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false, false),
-			annJSON, todoCheckJSON, annExit, todoExit),
+			annJSON, todoCheckJSON),
 		annotate(newComplexitySub("tighten", "Lower the baseline to the measured counters; --init writes it from the measurement",
+			"Exit: 0 the baseline lowered, or nothing to lower | 1 a counter above the baseline, so nothing is written | 3 COULD NOT CHECK (a usage error included).",
 			func(o complexity.Options, env complexity.Env, init bool) int { return complexity.Tighten(o, env, init) }, true, false),
-			annJSON, "it writes the baseline file; the file is the result", annExit, todoExit),
+			annJSON, "it writes the baseline file; the file is the result"),
 		newComplexityRootsCommand(),
 	)
 	return parent
 }
 
-func newComplexitySub(name, short string, run func(complexity.Options, complexity.Env, bool) int, hasInit, hasTight bool) *cobra.Command {
+func newComplexitySub(name, short, long string, run func(complexity.Options, complexity.Env, bool) int, hasInit, hasTight bool) *cobra.Command {
 	var selected []string
 	var initFlag, tightFlag bool
 	use := name + " [--lang go|node]..."
@@ -72,6 +76,7 @@ func newComplexitySub(name, short string, run func(complexity.Options, complexit
 	c := &cobra.Command{
 		Use:     use,
 		Short:   short,
+		Long:    long,
 		Example: example,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
@@ -100,9 +105,10 @@ func newComplexitySub(name, short string, run func(complexity.Options, complexit
 func newComplexityRootsCommand() *cobra.Command {
 	var lang string // lighthouse: allow-language
 	c := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints one Node root per line for the script that installs them", annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints one Node root per line for the script that installs them"),
 		Use:         "roots --lang node",
 		Short:       "Print the Node roots to install before the complexity check, one per line",
+		Long:        "Exit: 0 printed | 3 COULD NOT CHECK (a missing or other --lang, an error and a usage error included).",
 		Example:     "  lighthouse complexity roots --lang node",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
