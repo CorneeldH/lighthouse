@@ -162,8 +162,9 @@ func newTickCommand() *cobra.Command {
 	var dbPath string
 	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExit, todoExit),
 		Use:         "tick",
+		Example:     "  lighthouse tick",
 		Short:       "Run one dispatcher tick",
 		Long: "Run one dispatcher tick over the repos in host.toml [dispatch]. Each dispatchable repo gets\n" +
 			"a precheck and, when something changed, a full gather. Decide then runs once over the gathered\n" +

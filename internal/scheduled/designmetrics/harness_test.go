@@ -52,6 +52,11 @@ func (a *fakeAxis) Measure(context.Context, designmetrics.Options) (designmetric
 		res.Head = &h
 		res.Scores = []designmetrics.Score{{Name: "design.hotspots.top10", Value: &h}}
 	}
+	if a.name == "duplication" {
+		h := a.head
+		res.Head = &h
+		res.Scores = []designmetrics.Score{{Name: "design.duplication.ratio", Value: &h}}
+	}
 	for month, p90 := range a.months {
 		n, p := 5.0, p90
 		res.Scores = append(res.Scores,
@@ -70,6 +75,7 @@ type harness struct {
 	fg   forge.Forge // nil: a repo without forge
 	repo repoconfig.Repo
 	hot  *fakeAxis
+	dup  *fakeAxis // not in axes until withDuplication
 	amp  *fakeAxis
 	n    int
 }
@@ -93,11 +99,16 @@ func newHarness(t *testing.T, extraToml string) *harness {
 	c := forge.New(slug, "secret-token")
 	c.BaseURL = srv.URL()
 	h := &harness{t: t, rig: rig, db: st.DB, srv: srv, fg: c, repo: repo,
-		hot: &fakeAxis{name: "hotspots", head: 1000}, amp: &fakeAxis{name: "change_amp"}}
+		hot: &fakeAxis{name: "hotspots", head: 1000}, dup: &fakeAxis{name: "duplication", head: 0.05}, amp: &fakeAxis{name: "change_amp"}}
 	old := axes
 	axes = func() []designmetrics.Axis { return []designmetrics.Axis{h.amp, h.hot} }
 	t.Cleanup(func() { axes = old })
 	return h
+}
+
+// withDuplication adds the duplication axis to the axes the job measures.
+func (h *harness) withDuplication() {
+	axes = func() []designmetrics.Axis { return []designmetrics.Axis{h.amp, h.hot, h.dup} }
 }
 
 // round runs the job once, as the next scheduled run of a week later.

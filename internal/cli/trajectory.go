@@ -53,7 +53,8 @@ func (e trajectoryEnv) open(ctx context.Context, repo repoconfig.Repo) (trajecto
 func newTrajectoryCommand(env trajectoryEnv) *cobra.Command {
 	var repoDir, dbPath string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample),
+		Example:     "  lighthouse trajectory 123",
+		Annotations: agentNotes(annJSON, todoReportJSON),
 		Use:         "trajectory <issue> [--repo-dir <path>] [--db <path>]",
 		Short:       "Show the questions, answers, takeovers and wait time of one trajectory",
 		Long: "Show, for the trajectory of an issue, when each question, answer and takeover was and how\n" +

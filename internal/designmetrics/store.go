@@ -28,6 +28,9 @@ const (
 	nameAxisStatus   = "design.axis.status"
 	nameCovered      = "design.change_amp.covered"
 	nameTop10        = "design.hotspots.top10"
+	nameDupRatio     = "design.duplication.ratio"
+	nameDupLines     = "design.duplication.lines"
+	nameDupClones    = "design.duplication.clones"
 	namePairs        = "design.hotspots.pairs"
 	nameMonthN       = "design.change_amp.n"
 	nameMonthMean    = "design.change_amp.mean"
@@ -134,9 +137,13 @@ type Round struct {
 	At       time.Time
 	Fresh    bool
 	Decision string             // "" = open: no decision record
-	Heads    map[string]float64 // per axis with a stored run-level headline (hotspots: top10)
+	Heads    map[string]float64 // per axis with a stored run-level headline (hotspots: top10, duplication: ratio)
+	Dup      *DupCounts         // design.duplication.lines and .clones, nil = not stored
 	Pairs    float64            // design.hotspots.pairs, -1 = not measured
 }
+
+// DupCounts is what a duplication round stores next to its ratio.
+type DupCounts struct{ Lines, Clones float64 }
 
 // Month is the stored change amplification of one calendar month. Only N is set when N is 0.
 type Month struct {
@@ -200,6 +207,9 @@ func readRounds(r *seriesReader, kind telemetry.SubjectKind, limit int) []Round 
 	trees := r.read(nameTree, kind, limit)
 	top := valuesBySubject(r.read(nameTop10, kind, limit))
 	pairs := valuesBySubject(r.read(namePairs, kind, limit))
+	ratio := valuesBySubject(r.read(nameDupRatio, kind, limit))
+	dupLines := valuesBySubject(r.read(nameDupLines, kind, limit))
+	dupClones := valuesBySubject(r.read(nameDupClones, kind, limit))
 	rounds := make([]Round, 0, len(trees))
 	for _, t := range trees {
 		rd := Round{Subject: t.SubjectID, At: t.RecordedAt, Fresh: t.Label == treeFresh,
@@ -210,9 +220,23 @@ func readRounds(r *seriesReader, kind telemetry.SubjectKind, limit int) []Round 
 		if v, ok := pairs[t.SubjectID]; ok {
 			rd.Pairs = v
 		}
+		if v, ok := ratio[t.SubjectID]; ok {
+			rd.Heads[duplicationAxis] = v
+		}
+		rd.Dup = dupCounts(dupLines, dupClones, t.SubjectID)
 		rounds = append(rounds, rd)
 	}
 	return rounds
+}
+
+// dupCounts joins the stored lines and clones of one subject; nil when either is missing.
+func dupCounts(lines, clones map[string]float64, subject string) *DupCounts {
+	l, okL := lines[subject]
+	c, okC := clones[subject]
+	if !okL || !okC {
+		return nil
+	}
+	return &DupCounts{Lines: l, Clones: c}
 }
 
 // valuesBySubject maps each subject to the value of its newest record in the series.

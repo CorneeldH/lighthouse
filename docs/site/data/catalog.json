@@ -853,7 +853,7 @@
       "ref": {
         "path": "internal/scheduled/designmetrics"
       },
-      "what": "A scheduled job that measures change amplification and hotspots of the repo every month and leaves one decision issue when a measurement crosses its threshold; it changes no code.",
+      "what": "A scheduled job that measures change amplification, hotspots and duplication of the repo every month and leaves one decision issue when a measurement crosses its threshold; it changes no code.",
       "why": "Without it design erosion is only noticed when a change already touches too many files."
     }
   ]

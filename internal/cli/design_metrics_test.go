@@ -208,3 +208,50 @@ func TestDesignMetricsReportWithoutRounds(t *testing.T) {
 		t.Errorf("exit %d, out %q", code, out)
 	}
 }
+
+// dmDupAxis is a duplication axis with a fixed ratio.
+type dmDupAxis struct{ ratio float64 }
+
+func (dmDupAxis) Name() string { return "duplication" }
+
+func (a dmDupAxis) Measure(context.Context, designmetrics.Options) (designmetrics.Result, error) {
+	r := a.ratio
+	return designmetrics.Result{Axis: "duplication", Status: designmetrics.StatusMeasured, Head: &r,
+		Detail: []string{"a.go:1 en b.go:1  6 regels, 2 plekken"},
+		Scores: []designmetrics.Score{{Name: "design.duplication.ratio", Value: &r}}}, nil
+}
+
+func TestDesignMetricsMeasureShowsDuplication(t *testing.T) {
+	r := newDMRig(t, "")
+	r.axes = []designmetrics.Axis{dmDupAxis{ratio: 0.041}, dmAxis{name: dmHotspots, head: 1000}}
+	code, out, errOut := r.run("measure")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{"duplicatie        ratio 0,041", "a.go:1 en b.go:1  6 regels, 2 plekken"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("out = %q, want %q", out, want)
+		}
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.duplication.ratio' AND subject_kind = 'cli_run' AND subject_id LIKE 'cli-o/r-%'`); n != 1 {
+		t.Errorf("duplication ratio records under cli_run = %d, want 1", n)
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE subject_kind = 'period'`); n != 0 {
+		t.Errorf("period records = %d, want 0", n)
+	}
+}
+
+func TestDesignMetricsReportOneDuplicationAxis(t *testing.T) {
+	r := newDMRig(t, "")
+	r.axes = []designmetrics.Axis{dmDupAxis{ratio: 0.041}, dmAxis{name: dmHotspots, head: 1000}}
+	if code, _, errOut := r.run("measure"); code != 0 {
+		t.Fatalf("measure: exit %d, stderr %q", code, errOut)
+	}
+	code, out, errOut := r.run("report", "--axis", "duplication")
+	if code != 0 {
+		t.Fatalf("report: exit %d, stderr %q", code, errOut)
+	}
+	if !strings.Contains(out, "duplicatie") || !strings.Contains(out, "0,041") || strings.Contains(out, "hotspots  ") {
+		t.Errorf("report = %q, want only the duplication line with 0,041", out)
+	}
+}

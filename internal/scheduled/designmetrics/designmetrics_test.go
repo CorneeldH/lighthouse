@@ -275,3 +275,92 @@ func TestStableSpanCountsMonthsForChangeAmp(t *testing.T) {
 		t.Errorf("hotspots: %q, want 4 ronden", got)
 	}
 }
+
+// Classification: forge write. Fails if a ratio jump is printed without decimals (0,041 as 0), or
+// if duplication and hotspots jumping in one round give two issues or lose a heading.
+func TestDuplicationJumpMakesOneIssueWithOtherAxis(t *testing.T) {
+	h := newHarness(t, "")
+	h.withDuplication()
+	h.dup.head = 0.05
+	h.mustRound()
+	h.dup.head = 0.091
+	h.hot.head = 2000
+	h.mustRound()
+	if h.creates() != 1 {
+		t.Fatalf("created %d issues, want 1", h.creates())
+	}
+	body := h.issueBody()
+	mustContain(t, body, "## duplication", "## hotspots", "- Kopwaarde: 0,091", "- Basis: 0,05", "- Verschil: +0,041")
+	if strings.Contains(body, "- Verschil: 0\n") || strings.Contains(body, "- Verschil: +0\n") {
+		t.Errorf("a ratio difference lost its decimals: %q", body)
+	}
+}
+
+// Classification: forge write. Fails if a stable duplication axis gets no ratchet line, gets it
+// twice, or gets it again after the issue closed; or if it counts months instead of rounds.
+func TestDuplicationStableGetsRatchetProposalOnce(t *testing.T) {
+	h := newHarness(t, "")
+	h.withDuplication()
+	for range 4 {
+		h.mustRound()
+	}
+	marker := `<!-- lighthouse: {"ratchet_proposed":"duplication"} -->`
+	if h.creates() != 1 {
+		t.Fatalf("created %d issues after four stable rounds, want 1", h.creates())
+	}
+	if n := strings.Count(h.issueBody(), marker); n != 1 {
+		t.Errorf("duplication ratchet lines = %d, want 1", n)
+	}
+	mustContain(t, h.issueBody(), "## duplication: stabiel", "4 ronden")
+	h.mustRound()
+	if h.creates() != 1 {
+		t.Errorf("round 5 created %d issues, want 1", h.creates())
+	}
+	for _, it := range h.srv.Issues {
+		it["state"], it["closed_at"] = "closed", "2027-01-05T05:00:00Z"
+	}
+	h.mustRound()
+	if h.creates() != 1 || h.decision(6) != designmetrics.DecisionNothing {
+		t.Errorf("round 6: creates %d, decision %q; want no proposal after the issue closed", h.creates(), h.decision(6))
+	}
+}
+
+// Classification: failing axis. Fails if a failing duplication axis fails the run, is recorded as
+// measured, or takes the other axes down with it.
+func TestDuplicationFailureIsNotMeasured(t *testing.T) {
+	h := newHarness(t, "")
+	h.withDuplication()
+	h.dup.err = errBoom
+	h.mustRound()
+	status := func(axis string) string {
+		var label string
+		if err := h.db.QueryRow(`SELECT label FROM scores WHERE name = 'design.axis.status' AND dimension = ?`, axis).Scan(&label); err != nil {
+			t.Fatal(err)
+		}
+		return label
+	}
+	if got := status("duplication"); got != string(designmetrics.StatusNotMeasured) {
+		t.Errorf("duplication status = %q, want niet gemeten", got)
+	}
+	if got := status("hotspots"); got != string(designmetrics.StatusMeasured) {
+		t.Errorf("hotspots status = %q, want gemeten", got)
+	}
+	if h.count("design.duplication.ratio") != 0 || h.count("design.hotspots.top10") != 1 {
+		t.Error("records of the failing or the other axis are wrong")
+	}
+}
+
+// Classification: storage. Fails if a job round does not store the duplication ratio under a
+// scheduled subject with a date.
+func TestDuplicationRoundStoredWithDate(t *testing.T) {
+	h := newHarness(t, "")
+	h.withDuplication()
+	h.mustRound()
+	var kind, at string
+	if err := h.db.QueryRow(`SELECT subject_kind, recorded_at FROM scores WHERE name = 'design.duplication.ratio'`).Scan(&kind, &at); err != nil {
+		t.Fatal(err)
+	}
+	if kind == "cli_run" || at == "" {
+		t.Errorf("kind %q, recorded_at %q; want a scheduled subject with a date", kind, at)
+	}
+}

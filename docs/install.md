@@ -661,7 +661,7 @@ wordt niets geschreven) en meet op die ref.
 ### Ontwerpmetingen
 
 `lighthouse design-metrics measure [--axis <naam>] [--repo-dir <pad>] [--db <pad>]` doet één meetronde op
-de repo (nu de assen `change_amp` en `hotspots`), schrijft de kengetallen als score-records `design.*`
+de repo (nu de assen `change_amp`, `hotspots` en `duplication`), schrijft de kengetallen als score-records `design.*`
 ([scores.md](scores.md)) onder een run-id `cli-<repo>-<tijd>` en print de detailregels. Een handmatige
 ronde telt niet mee voor *opvallend* en *stabiel*. `lighthouse design-metrics report` toont per as de
 kopwaarde, de vorige geplande ronde en het verschil. De geplande job `design-metrics` (zie
