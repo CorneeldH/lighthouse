@@ -15,7 +15,7 @@ import (
 // Row is the row of the spec ("Toepassen") that decides what a round writes for an issue.
 type Row int
 
-// The rows 1 to 7 of the spec, in order; the first that fits wins.
+// The rows of the spec, in order; the first that fits wins.
 const (
 	RowInvariant   Row = iota + 1 // the labels break the invariant
 	RowRedundant                  // duplicate or done
@@ -146,25 +146,35 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 }
 
 // judgedRow is the row of a valid judgment, never RowInvariant: the first that fits wins.
-// An open blocker keeps an issue off Controller, before the headless and author checks.
-// An issue that carries a needs_* label is never forwarded: a human owns it, so it ends as
-// RowInteractive, before the author check.
+// An open blocker keeps an issue off Controller as RowBlocked, after RowDesign (gate 4c keeps
+// its questions) and before the headless and author checks. An issue that carries a needs_*
+// label is never forwarded: a human owns it, so it ends as RowInteractive, before the author check.
 func judgedRow(j *Judgment, g0 *Gate0, f Facts, l repoconfig.Labels) Row {
 	switch {
 	case j.Redundancy == "duplicate" || j.Redundancy == "done":
 		return RowRedundant
-	case g0 != nil || j.Gate == 0 || j.Gate == 1:
+	case isStop(j, g0):
 		return RowStop
 	case j.Gate == 4 && j.Sub == "c":
 		return RowDesign
 	case len(issuestate.OpenBlockers(f.Blockers)) > 0:
 		return RowBlocked
-	case !j.Headless, l.NeedsName(f.Labels) != "":
+	case needsHuman(j, f, l):
 		return RowInteractive
 	case !f.AuthorTrusted:
 		return RowUntrusted
 	}
 	return RowForward
+}
+
+// isStop is true for the fixed gate 0 stop and for a judged gate 0 or 1.
+func isStop(j *Judgment, g0 *Gate0) bool {
+	return g0 != nil || j.Gate == 0 || j.Gate == 1
+}
+
+// needsHuman is true when the issue is not headless or carries a needs_* label.
+func needsHuman(j *Judgment, f Facts, l repoconfig.Labels) bool {
+	return !j.Headless || l.NeedsName(f.Labels) != ""
 }
 
 // RenderHandoff writes the handoff comment that /lighthouse-start-issue starts from in the night.
