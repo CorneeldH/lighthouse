@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -104,4 +105,21 @@ func TestFreshFromTemplateLeavesExistingDatabase(t *testing.T) {
 	if value != "yes" {
 		t.Errorf("kept = %q, want %q", value, "yes")
 	}
+}
+
+// A cancelled context of the first open does not break the template for every later open.
+func TestFreshFromTemplateIgnoresCancelOfFirstOpen(t *testing.T) {
+	templateOnce, templateBytes, templateErr = sync.Once{}, nil, nil
+	t.Cleanup(func() { templateOnce, templateBytes, templateErr = sync.Once{}, nil, nil })
+	useTemplate(t)
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := migratedTemplate(cancelled); err != nil {
+		t.Fatalf("template with a cancelled context: %v", err)
+	}
+	s, err := OpenShared(context.Background(), filepath.Join(t.TempDir(), "lighthouse.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
 }

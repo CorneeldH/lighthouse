@@ -34,7 +34,9 @@ func migratedTemplate(ctx context.Context) ([]byte, error) {
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		path := filepath.Join(dir, "template.db")
-		s, err := open(ctx, path, false, false)
+		// Detached from ctx: a cancelled first caller must not leave a cached error for every
+		// later open of the process.
+		s, err := open(context.WithoutCancel(ctx), path, false, false)
 		if err != nil {
 			templateErr = fmt.Errorf("build template database: %w", err)
 			return
