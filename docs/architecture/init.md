@@ -149,6 +149,9 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Invariants
 
+- A script that a pack installs under `.lighthouse/scripts/` is lighthouse's, replaced by `init --upgrade`; it is no code of
+  the repo. `pack/python` therefore ships `scripts/ruff.toml` next to it, tracked in the manifest like any file unit, so
+  `uninstall` removes it, `internal/packs/core_test.go`.
 - `review.security_paths` is a known `lighthouse.toml` key (a list of globs, with a default that
   covers hooks, workflows and auth, token, secret and credential files); a config without it still
   resolves to that default, `tests/pack/fixtures/config/defaults/expect.json` and
