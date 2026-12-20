@@ -158,7 +158,9 @@ release door verstommen. Zonder `bot_login` telt elke auteur.
   weer een. Zo is "dit nemen we bewust niet over" een geldig antwoord.
 - Een open item blijft staan als de pin intussen weer `current` is: dat sluit jij.
 - Een open draft-PR waarvan de branch een commit van iemand anders bevat, werkt de lane niet
-  bij: geen push, geen nieuwe body. De run blijft groen en het logboek noemt de PR.
+  bij: geen push, geen nieuwe body. De run blijft groen en het logboek noemt de PR. Heeft de pin
+  `integration_check`, dan krijgt die PR toch zijn integratiecontrole-issue, voor de doelversie
+  van de PR zelf; het issue noemt de PR, maar de PR-body krijgt geen `Refs` naar het issue.
 - Een pin die faalt stopt de andere pins niet. Het commando eindigt met exit 1 en noemt per
   mislukte pin de oorzaak.
 
