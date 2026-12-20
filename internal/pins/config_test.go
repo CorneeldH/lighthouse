@@ -174,3 +174,49 @@ func TestLoadPinsVersionURLAndCommandConflict(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadPins_integrationCheck(t *testing.T) {
+	p := writeToml(t, `
+[pins.on]
+kind = "plugin"
+repo = "o/on"
+version = "1.0.0"
+integration_check = true
+
+[pins.off]
+kind = "plugin"
+repo = "o/off"
+version = "1.0.0"
+`)
+	got, err := LoadPins(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]Pin{}
+	for _, pin := range got {
+		byName[pin.Name] = pin
+	}
+	if !byName["on"].IntegrationCheck {
+		t.Errorf("on: IntegrationCheck = false, want true")
+	}
+	if byName["off"].IntegrationCheck {
+		t.Errorf("off: IntegrationCheck = true, want false")
+	}
+}
+
+func TestLoadPins_integrationCheckWrongType(t *testing.T) {
+	p := writeToml(t, `
+[pins.bad]
+kind = "plugin"
+repo = "o/bad"
+version = "1.0.0"
+integration_check = "ja"
+`)
+	got, err := LoadPins(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Err == nil || got[0].Name != "bad" {
+		t.Errorf("got %+v, want one pin bad with Err", got)
+	}
+}

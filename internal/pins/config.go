@@ -29,6 +29,8 @@ type Pin struct {
 	TagPrefix   string
 	// VersionURL, when set, is measured over HTTP instead of by running Command.
 	VersionURL string
+	// IntegrationCheck opts the pin into the pack-integration check issue of the lane.
+	IntegrationCheck bool
 	// Err is set when the entry does not load; the measurement reports it as `error`.
 	Err error
 }
@@ -41,6 +43,8 @@ type rawPin struct {
 	VersionArgs []string `toml:"version_args"`
 	TagPrefix   string   `toml:"tag_prefix"`
 	VersionURL  string   `toml:"version_url"`
+
+	IntegrationCheck bool `toml:"integration_check"`
 }
 
 // LoadPins reads the `[pins.<name>]` sections of the lighthouse.toml at path, sorted by name.
@@ -75,7 +79,7 @@ func buildPin(name string, raw rawPin) Pin {
 	p := Pin{
 		Name: name, Kind: Kind(raw.Kind), Repo: raw.Repo, Version: raw.Version,
 		Command: raw.Command, VersionArgs: raw.VersionArgs, TagPrefix: raw.TagPrefix,
-		VersionURL: raw.VersionURL,
+		VersionURL: raw.VersionURL, IntegrationCheck: raw.IntegrationCheck,
 	}
 	if p.Command == "" {
 		p.Command = name
