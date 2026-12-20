@@ -78,6 +78,7 @@ type Options struct {
 	ForgeHosts          []string                                                  // --forge-host: hosts of self-hosted GitLab instances
 	Audit               func(root string, out, errOut io.Writer)                  // read-only agent audit, run after the files are written; nil means none
 	CheckHooks          func(root string, errOut io.Writer)                       // hook check, run after the files are written and also on No changes.; nil means none
+	ImportsBaseline     func(root string, out, errOut io.Writer)                  // records the undeclared imports of a first init as the imports baseline; nil means none
 	LintCheck           func(root string, out, errOut io.Writer)                  // lint check, run right after CheckHooks and also on No changes.; nil means none
 	AuditOnUpgrade      bool                                                      // --audit: also run Audit after --upgrade, not only after the first init
 	Version             string                                                    // "" means version.String()
@@ -260,6 +261,9 @@ func execute(o Options) error {
 	}
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))
+	if o.ImportsBaseline != nil && !initialized && len(paths) > 0 {
+		o.ImportsBaseline(root, o.Out, o.Err)
+	}
 	if o.Labels {
 		syncLabels(o, root)
 	}

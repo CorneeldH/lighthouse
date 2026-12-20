@@ -224,3 +224,78 @@ func TestImportsCheckPythonFallsBackToMainCheckoutVenv(t *testing.T) {
 		t.Errorf("without fallback: code=%d calls=%d stderr=%q", code, calls, errOut)
 	}
 }
+
+// Classification: these tests fail when a repository with an imports baseline still blocks on a
+// finding of the baseline, stops blocking on a new one, drops the [new] or [baseline] label,
+// writes a baseline after an unchecked run, or keys the baseline on the line number.
+
+type namedFinding struct{ f []importcheck.Finding }
+
+func (n namedFinding) Check(importcheck.Project, importcheck.Env) ([]importcheck.Finding, error) {
+	return n.f, nil
+}
+
+type uncheckedChecker struct{}
+
+func (uncheckedChecker) Check(importcheck.Project, importcheck.Env) ([]importcheck.Finding, error) {
+	return nil, importcheck.UncheckedError("no venv")
+}
+
+func tuneGo(c importcheck.Checker) func(*importcheck.Env, map[importcheck.Lang]importcheck.Checker) {
+	return func(_ *importcheck.Env, cs map[importcheck.Lang]importcheck.Checker) { cs["go"] = c }
+}
+
+var (
+	oldFinding = importcheck.Finding{File: "old.go", Line: 3, ID: "GO1", Import: "foo", Reason: "undeclared"}
+	newFinding = importcheck.Finding{File: "new.go", Line: 1, ID: "GO1", Import: "bar", Reason: "undeclared"}
+)
+
+func TestImportsBaselineMakesOldDebtNonBlocking(t *testing.T) {
+	repo := newImportsRepo(t, "", map[string]string{"go.mod": "module x\n"})
+	if code, out, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), "baseline", "--lang", "go"); code != 0 || !strings.Contains(out, "1 finding(s) recorded") {
+		t.Fatalf("baseline: code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(repo.root, importcheck.BaselinePath)); err != nil {
+		t.Fatal(err)
+	}
+	// The same finding on another line is still the baseline one.
+	moved := oldFinding
+	moved.Line = 40
+	code, out, _ := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{moved}}), "check", "--lang", "go")
+	if code != 0 || out != "old.go:40: GO1 foo — undeclared [baseline]\n" {
+		t.Errorf("baseline only: code=%d stdout=%q", code, out)
+	}
+	// A finding the baseline does not hold blocks, and says it is new.
+	code, out, _ = runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding, newFinding}}), "check", "--lang", "go")
+	want := "new.go:1: GO1 bar — undeclared [new]\nold.go:3: GO1 foo — undeclared [baseline]\n"
+	if code != 1 || out != want {
+		t.Errorf("new finding: code=%d stdout=%q want %q", code, out, want)
+	}
+}
+
+func TestImportsCheckWithoutBaselineLabelsNothing(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{"go.mod": "module x\n"})
+	code, out, _ := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), "check", "--lang", "go")
+	if code != 1 || out != "old.go:3: GO1 foo — undeclared\n" {
+		t.Errorf("code=%d stdout=%q", code, out)
+	}
+}
+
+func TestImportsBaselineWritesNothingWhenUnchecked(t *testing.T) {
+	repo := newImportsRepo(t, "", map[string]string{"go.mod": "module x\n"})
+	code, _, errOut := runImports(t, tuneGo(uncheckedChecker{}), "baseline", "--lang", "go")
+	if code != 3 || !strings.Contains(errOut, "COULD NOT CHECK — no venv") {
+		t.Errorf("code=%d stderr=%q", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(repo.root, importcheck.BaselinePath)); err == nil {
+		t.Error("a partial baseline was written")
+	}
+}
+
+func TestImportsCheckBrokenBaselineIsUnchecked(t *testing.T) {
+	newImportsRepo(t, "", map[string]string{"go.mod": "module x\n", importcheck.BaselinePath: "not = [toml"})
+	code, _, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), "check", "--lang", "go")
+	if code != 3 || !strings.Contains(errOut, "COULD NOT CHECK") {
+		t.Errorf("code=%d stderr=%q", code, errOut)
+	}
+}

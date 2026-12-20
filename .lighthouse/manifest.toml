@@ -260,7 +260,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/go-imports-gate.sh"
 package = "go"
 version = "dev"
-sha256 = "890f35bcd71517cb4d5f56769cbb6235a25d492082f030eb531a54b50f029588"
+sha256 = "3c9e3165bf30e9f8b4ed2a0be1a955c6a2a02adb1bb415a24159349c1cec11fe"
 
 [[unit]]
 kind = "file"
@@ -288,7 +288,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/node-imports-gate.sh"
 package = "node"
 version = "dev"
-sha256 = "65e9b6a7d96f10f8ac3d23ac3ff767ab1abe01b5b6b9d7fbb4f66e9dc7e46d58"
+sha256 = "40cbd17c66154276877a4c4274b9d9d092a8eea125ceca7b628bc392a12cb156"
 
 [[unit]]
 kind = "file"

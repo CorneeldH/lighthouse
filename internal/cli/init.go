@@ -81,6 +81,7 @@ func newInitCommand() *cobra.Command {
 			o.ProbeAgentsView = probeAgentsView
 			o.CheckHooks = checkHooksAfterInit
 			o.LintCheck = lintAfterInit
+			o.ImportsBaseline = importsBaselineAfterInit
 			o.LabelForge = defaultLabelForge()
 			o.SecurityForge = defaultSecurityForge()
 			if initcmd.Run(o) != 0 {

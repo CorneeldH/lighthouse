@@ -66,15 +66,26 @@ type Options struct {
 	Files []string
 	// Checkers has a checker per language; a language without one is unchecked, never a pass.
 	Checkers map[Lang]Checker
+
+	// record, set by Record, collects every finding instead of printing it.
+	record *[]Finding
 }
+
+// Labels of a finding when the repository has a baseline.
+const (
+	LabelNew      = "[new]"
+	LabelBaseline = "[baseline]"
+)
 
 // FormatFinding is the stdout line of a finding.
 func FormatFinding(f Finding) string {
 	return fmt.Sprintf("%s:%d: %s %s — %s", f.File, f.Line, f.ID, f.Import, f.Reason)
 }
 
-// Run checks every project in scope. It returns 0 (clean), 1 (a finding) or gate.Unchecked
-// (something could not be checked and nothing was found); findings win over unchecked.
+// Run checks every project in scope. It returns 0 (clean, or only findings of the baseline),
+// 1 (a new finding) or gate.Unchecked (something could not be checked and nothing new was found);
+// new findings win over unchecked. With a baseline file every printed finding ends in [new] or
+// [baseline]; a finding of the baseline is reported and never blocks.
 func Run(o Options, env Env) int {
 	env = withDefaults(env, o.Root)
 	languages := o.Langs
@@ -85,6 +96,14 @@ func Run(o Options, env Env) int {
 			return gate.Unchecked
 		}
 	}
+	baseline, err := LoadBaseline(o.Root)
+	if err != nil {
+		_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
+		return gate.Unchecked
+	}
+	if o.record != nil {
+		baseline = nil
+	}
 	found, unchecked := false, false
 	for _, l := range languages {
 		projects, err := Discover(o.Root, l)
@@ -94,7 +113,7 @@ func Run(o Options, env Env) int {
 			continue
 		}
 		for _, p := range projects {
-			projectFound, projectUnchecked := runProject(o, l, p, projects, env)
+			projectFound, projectUnchecked := runProject(o, l, p, projects, env, baseline)
 			found = found || projectFound
 			unchecked = unchecked || projectUnchecked
 		}
@@ -110,7 +129,7 @@ func Run(o Options, env Env) int {
 
 // runProject checks one project in scope and prints its findings; it reports whether it found
 // anything and whether the project could not be checked.
-func runProject(o Options, l Lang, p Project, projects []Project, env Env) (found, unchecked bool) {
+func runProject(o Options, l Lang, p Project, projects []Project, env Env, baseline Baseline) (found, unchecked bool) {
 	all, touched := InScope(p, ownFiles(p, projects, o.Files))
 	if len(o.Files) > 0 && !all && !touched {
 		return false, false
@@ -130,8 +149,21 @@ func runProject(o Options, l Lang, p Project, projects []Project, env Env) (foun
 		return findings[i].Line < findings[j].Line
 	})
 	for _, f := range findings {
-		_, _ = fmt.Fprintln(env.Stdout, FormatFinding(f))
-		found = true
+		if o.record != nil {
+			*o.record = append(*o.record, f)
+			continue
+		}
+		line := FormatFinding(f)
+		switch {
+		case baseline == nil:
+			found = true
+		case baseline.Has(f):
+			line += " " + LabelBaseline
+		default:
+			line += " " + LabelNew
+			found = true
+		}
+		_, _ = fmt.Fprintln(env.Stdout, line)
 	}
 	return found, false
 }
@@ -165,6 +197,9 @@ func onlyFiles(findings []Finding, files []string) []Finding {
 	}
 	return out
 }
+
+// ManifestLanguages are the languages of the packs of root's manifest that the gate checks.
+func ManifestLanguages(root string) ([]Lang, error) { return manifestLanguages(root) } // lighthouse: allow-language
 
 func manifestLanguages(root string) ([]Lang, error) {
 	m, err := manifest.Read(root)
