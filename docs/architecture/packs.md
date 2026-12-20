@@ -93,7 +93,7 @@ is green.
   [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
   by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
   imports from one source.
-- **Imports baseline.** `internal/importcheck/baseline.go` reads `.lighthouse/imports-baseline.toml`:
+- **Imports baseline.** `internal/importcheck/baseline.go` reads the `imports-baseline.toml` file in `.lighthouse`:
   one `[[finding]]` per language, file, rule and import, without a line number. With the file
   present every finding of `lighthouse imports check` ends in `[baseline]` or `[new]` and only a
   `[new]` one gives exit 1; without it nothing is labelled and every finding blocks. The imports
