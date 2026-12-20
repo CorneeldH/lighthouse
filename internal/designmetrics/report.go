@@ -176,7 +176,12 @@ func dupOfScores(scores []Score) *DupCounts {
 			vals[s.Name] = *s.Value
 		}
 	}
-	return dupCounts(map[string]float64{"": vals[nameDupLines]}, map[string]float64{"": vals[nameDupClones]}, "")
+	l, okL := vals[nameDupLines]
+	c, okC := vals[nameDupClones]
+	if !okL || !okC {
+		return nil
+	}
+	return &DupCounts{Lines: l, Clones: c}
 }
 
 // roundTitle is the date of a round and what is wrong with it: verouderd (frozen tree) and open

@@ -29,11 +29,20 @@ func readTreeFiles(ctx context.Context, o Options, keep func(path string) bool) 
 		}
 	}
 	slices.Sort(paths)
+	return showFiles(ctx, o, paths)
+}
+
+// showFiles reads each path at o.Tree.SHA; an unreadable or uncountable file is skipped, but a
+// cancelled context is an error, never a partial tree.
+func showFiles(ctx context.Context, o Options, paths []string) (map[string]string, error) {
 	files := make(map[string]string, len(paths))
 	for _, p := range paths {
 		if content, err := o.Git.Do(ctx, "show", o.Tree.SHA+":"+p); err == nil && isCountable(content) {
 			files[p] = content
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return files, nil
 }

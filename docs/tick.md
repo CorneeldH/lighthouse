@@ -1283,7 +1283,7 @@ controller draait de meting synchroon in zijn eigen proces, zonder werkplek, bra
 **Assen.** `change_amp` (per maand), `hotspots` en `duplication`. Duplicatie meet op genormaliseerde
 regels: `lines` zijn de regelposities van de eerste plek van elke kloongroep, `ratio` is `lines` gedeeld
 door alle genormaliseerde regels. Een kloon is een groep opeenvolgende vensters van `window` regels
-(standaard 6) met minstens `min_chars` tekens (standaard 40), in `[design_metrics.duplication]`
+(standaard 6) met minstens `min_chars` tekens (standaard 40) die op twee of meer plekken voorkomen, in `[design_metrics.duplication]`
 ([install.md](install.md#ontwerpmetingen)).
 
 **Vergelijken.** Een ronde vergelijkt met de laatste afgehandelde, verse, geplande ronde (een ronde is

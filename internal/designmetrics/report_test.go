@@ -192,3 +192,21 @@ func TestFormatRoundDuplicationHeadKeepsDecimals(t *testing.T) {
 		t.Errorf("round = %q", got)
 	}
 }
+
+func TestDupOfScoresNeedsLinesAndClones(t *testing.T) {
+	v := 5.0
+	for name, scores := range map[string][]Score{
+		"geen scores":         nil,
+		"alleen lines":        {{Name: nameDupLines, Value: &v}},
+		"alleen clones":       {{Name: nameDupClones, Value: &v}},
+		"lines zonder waarde": {{Name: nameDupLines}, {Name: nameDupClones, Value: &v}},
+	} {
+		if got := dupOfScores(scores); got != nil {
+			t.Errorf("%s: dupOfScores = %+v, want nil", name, got)
+		}
+	}
+	got := dupOfScores([]Score{{Name: nameDupLines, Value: &v}, {Name: nameDupClones, Value: &v}})
+	if got == nil || got.Lines != 5 || got.Clones != 5 {
+		t.Errorf("dupOfScores = %+v", got)
+	}
+}

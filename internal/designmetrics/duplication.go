@@ -12,7 +12,8 @@ import (
 // duplicationTop is the number of clone groups in the detail.
 const duplicationTop = 10
 
-// Duplication measures how much of the code lies in a block that occurs in more than one place.
+// Duplication measures the share of the code that is duplicated: the lines of the first location of each
+// clone group (a clone with two copies counts once), divided by all normalized lines.
 type Duplication struct{}
 
 // dupLoc is a window start: a file index and the index of the first line among the file's normalized lines.

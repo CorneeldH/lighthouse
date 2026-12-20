@@ -76,3 +76,25 @@ func TestNumberedLinesKeepsSourceLineNumbers(t *testing.T) {
 		t.Errorf("numberedLines = %v, want %v", got, want)
 	}
 }
+
+func TestReadTreeFilesCancelledReadIsAnError(t *testing.T) {
+	o, err := treeRig(t, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	inner := workplace.ExecRunner()
+	o.Git = NewGit(func(c context.Context, d time.Duration, name string, args ...string) (string, int, error) {
+		for _, a := range args {
+			if a == "show" {
+				cancel()
+				return "", 1, nil
+			}
+		}
+		return inner(c, d, name, args...)
+	}, o.Git.dir)
+	got, err := readTreeFiles(ctx, o, nil)
+	if err == nil || got != nil {
+		t.Fatalf("readTreeFiles = %v, %v; want nil and an error", got, err)
+	}
+}
