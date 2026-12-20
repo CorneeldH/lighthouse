@@ -27,6 +27,12 @@ var (
 // migratedTemplate returns the bytes of a database that ran every migration, built once.
 func migratedTemplate(ctx context.Context) ([]byte, error) {
 	templateOnce.Do(func() {
+		// A caller may point TMPDIR at a directory that does not exist yet (a test scenario);
+		// the Once would cache that failure for every later open of the process.
+		if err := os.MkdirAll(os.TempDir(), 0o700); err != nil {
+			templateErr = fmt.Errorf("create template directory: %w", err)
+			return
+		}
 		dir, err := os.MkdirTemp("", "lighthouse-store-template-")
 		if err != nil {
 			templateErr = fmt.Errorf("create template directory: %w", err)

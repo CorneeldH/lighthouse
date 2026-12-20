@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,12 +30,19 @@ type repoGather struct {
 	now   time.Time
 
 	board  map[int]forge.BoardItem // the board items of repo.Slug, by issue
+	status map[blockerRef]string   // the status of every board item of any repo, for the blockers
 	open   []forge.Issue           // the open issues
 	work   workLists
 	closed map[int][]tri.Ref // closed issues per milestone number, read once
 
 	export string      // the export of origin/<default_branch>: the cwd of each judgment
 	judge  judgeConfig // what each judgment takes from the user's settings
+}
+
+// blockerRef names an issue by repo and number.
+type blockerRef struct {
+	repo  string
+	issue int
 }
 
 // readRepo fetches the default branch and reads the lists of step 4: the board, the open
@@ -49,7 +57,11 @@ func readRepo(ctx context.Context, g *repoGather) error {
 		return err
 	}
 	g.board = map[int]forge.BoardItem{}
+	g.status = map[blockerRef]string{}
 	for _, it := range items {
+		if it.Repo != "" && it.Issue > 0 {
+			g.status[blockerRef{it.Repo, it.Issue}] = it.EffectiveStatus()
+		}
 		if it.Repo == r.Slug && it.Issue > 0 {
 			g.board[it.Issue] = it
 		}
@@ -147,12 +159,21 @@ func (g *repoGather) readComments(ctx context.Context, n int) ([]tri.Comment, er
 }
 
 // readBlockers is decision 10: the board's blockers for an item of the board, else always the
-// REST read. An item read on its own (IssueItem) carries no blockers.
+// REST read. An item read on its own (IssueItem) carries no blockers. Each blocker gets the
+// board status of its issue, "" when it is not on the board; the list read is left as it is.
 func (g *repoGather) readBlockers(ctx context.Context, n int, it forge.BoardItem) ([]forge.Blocker, error) {
-	if _, listed := g.board[n]; listed {
-		return it.BlockedBy, nil
+	bs, err := it.BlockedBy, error(nil)
+	if _, listed := g.board[n]; !listed {
+		bs, err = g.c.BlockedBy(ctx, n)
 	}
-	return g.c.BlockedBy(ctx, n)
+	if err != nil || bs == nil {
+		return bs, err
+	}
+	out := slices.Clone(bs)
+	for i := range out {
+		out[i].Status = g.status[blockerRef{out[i].Repo, out[i].Issue}]
+	}
+	return out, nil
 }
 
 // readHistory fills the git log and shas of the issue on the default branch, then its milestone.

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -32,7 +33,7 @@ type Outcome struct {
 	Row     Row
 	Marker  protocol.TriageMarker
 	Comment string // starts with the marker line
-	Handoff string // "" unless Row is RowForward and wait_for_night
+	Handoff string // "" unless Row is RowForward with wait_for_night or an open blocker
 	Label   string // key of the label to set ("needs_session" for RowDesign); "" is none
 }
 
@@ -40,6 +41,8 @@ type Outcome struct {
 type Target struct {
 	Language, Worktree, DefaultBranch string // the main checkout and its default branch, for the handoff
 	WaitForNight                      bool
+	Repo                              string       // owner/name of this repo, to tell its blockers from those elsewhere
+	OpenRunIssues                     map[int]bool // issues of this repo with an open run
 }
 
 // Choose picks the first row that fits; j is nil only when devs is not empty.
@@ -48,7 +51,7 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 	h := func(key string) string { return protocol.Heading(key, language) }
 	row := RowInvariant
 	if len(devs) == 0 {
-		row = judgedRow(j, g0, f, l)
+		row = forwardedRow(j, g0, f, l, t)
 	}
 	o, route, body := chooseRow(row, f, devs, g0, j, l, t, h)
 	if o.Marker.Stop && o.Row != RowInvariant {
@@ -57,7 +60,7 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 
 	fix := h("triage_fix_other")
 	switch {
-	case o.Row == RowForward && t.WaitForNight:
+	case o.Row == RowForward && o.Handoff != "":
 		fix = h("triage_fix_forwarded")
 	case o.Row == RowForward:
 		fix = h("triage_fix_forwarded_now") // no handoff to delete
@@ -72,7 +75,7 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labels, t Target, h func(string) string) (Outcome, string, []string) {
 	var o Outcome
 	var body []string // paragraphs between the head line and the fix line
-	var route string
+	var route, text string
 
 	switch row {
 	case RowInvariant:
@@ -135,14 +138,25 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 		o.Row = RowForward
 		o.Marker = protocol.TriageMarker{Gate: gateOf(j, g0)}
 		route = routeLine(j, g0)
-		if t.WaitForNight {
-			o.Handoff = RenderHandoff(f.Number, t.Worktree, t.DefaultBranch)
-			body = append(body, h("triage_forwarded_night"))
-		} else {
-			body = append(body, h("triage_forwarded_now"))
-		}
+		o.Handoff, text = forwardText(f, t, h)
+		body = append(body, text)
 	}
 	return o, route, body
+}
+
+// forwardText is the handoff (when there is one) and the paragraph of a forwarded issue.
+func forwardText(f Facts, t Target, h func(string) string) (handoff, text string) {
+	blocked := len(issuestate.OpenBlockers(f.Blockers)) > 0
+	if t.WaitForNight || blocked {
+		handoff = RenderHandoff(f.Number, t.Worktree, t.DefaultBranch, t.WaitForNight)
+	}
+	switch {
+	case blocked:
+		return handoff, h("triage_forwarded_blocked")
+	case t.WaitForNight:
+		return handoff, h("triage_forwarded_night")
+	}
+	return handoff, h("triage_forwarded_now")
 }
 
 // judgedRow is the row of a valid judgment, never RowInvariant: the first that fits wins.
@@ -167,6 +181,42 @@ func judgedRow(j *Judgment, g0 *Gate0, f Facts, l repoconfig.Labels) Row {
 	return RowForward
 }
 
+// blockedForwardOK is true when an issue that RowBlocked holds back may go to Controller anyway:
+// it is headless, trusted, without a needs_* label, at gate 2, 4a or 4b with a priority, and its
+// only open blocker is already active (on Controller, or with an open run in this repo).
+func blockedForwardOK(j *Judgment, f Facts, l repoconfig.Labels, t Target) bool {
+	if !j.Headless || !f.AuthorTrusted || l.NeedsName(f.Labels) != "" || f.PrioWeight <= 0 {
+		return false
+	}
+	return forwardableGate(j) && activeSoleBlocker(f.Blockers, t)
+}
+
+// forwardableGate is true for gate 2, 4a and 4b.
+func forwardableGate(j *Judgment) bool {
+	return j.Gate == 2 || (j.Gate == 4 && (j.Sub == "a" || j.Sub == "b"))
+}
+
+// activeSoleBlocker is true when exactly one blocker is open and it is on Controller or has an
+// open run in this repo.
+func activeSoleBlocker(bs []forge.Blocker, t Target) bool {
+	var open []forge.Blocker
+	for _, b := range bs {
+		if b.State == "OPEN" {
+			open = append(open, b)
+		}
+	}
+	return len(open) == 1 && (open[0].Status == "Controller" || (open[0].Repo == t.Repo && t.OpenRunIssues[open[0].Issue]))
+}
+
+// forwardedRow is judgedRow, except that a blocked issue whose only blocker is already active goes on.
+func forwardedRow(j *Judgment, g0 *Gate0, f Facts, l repoconfig.Labels, t Target) Row {
+	row := judgedRow(j, g0, f, l)
+	if row == RowBlocked && blockedForwardOK(j, f, l, t) {
+		return RowForward
+	}
+	return row
+}
+
 // isStop is true for the fixed gate 0 stop and for a judged gate 0 or 1.
 func isStop(j *Judgment, g0 *Gate0) bool {
 	return g0 != nil || j.Gate == 0 || j.Gate == 1
@@ -177,16 +227,20 @@ func needsHuman(j *Judgment, f Facts, l repoconfig.Labels) bool {
 	return !j.Headless || l.NeedsName(f.Labels) != ""
 }
 
-// RenderHandoff writes the handoff comment that /lighthouse-start-issue starts from in the night.
-func RenderHandoff(issue int, worktree, branch string) string {
-	return strings.Join([]string{
+// RenderHandoff writes the handoff comment that /lighthouse-start-issue starts from; "when: night"
+// only when night is set.
+func RenderHandoff(issue int, worktree, branch string, night bool) string {
+	lines := []string{
 		protocol.Robot + " " + protocol.Heading("kind_handoff", "en"),
 		"issue: #" + strconv.Itoa(issue),
 		"worktree: " + worktree,
 		"branch: " + branch,
 		"next: /lighthouse-start-issue " + strconv.Itoa(issue),
-		"when: night",
-	}, "\n")
+	}
+	if night {
+		lines = append(lines, "when: night")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // gateOf is the marker gate: "0" for a fixed stop, else the gate of the judgment.
