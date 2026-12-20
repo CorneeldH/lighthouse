@@ -30,39 +30,52 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 		}
 		return &exitError{code: code, err: errSilent}
 	}
+	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "state",
 		Short: "Show the state of an issue, set its blocking label, or give it back to To do",
 		Long: "Keys: needs_session, blocked_issue, blocked_external, needs_action (blocked_issue outranks blocked_external; the session and action labels stand apart).\n" +
-			"Exit 1 on a wrong number or key (no forge call) and on a forge error; exit 2 on a config error or a missing token.",
+			"Exit 1 on a wrong issue number or key (no forge call) and on a forge error; exit 2 on wrong usage (an unknown flag, a wrong number of arguments), a config error or a missing token.",
 	}
-	cmd.AddCommand(
-		&cobra.Command{
-			Use:   "show <nr>",
-			Short: "Print the state of issue <nr>",
-			Args:  cobra.ExactArgs(1),
-			RunE: func(c *cobra.Command, args []string) error {
-				return exit(issuestate.Show(c.Context(), env, args[0], c.OutOrStdout()))
-			},
+	show := &cobra.Command{
+		Annotations: agentNotes(annExit, whyParentExit),
+		Use:         "show <nr>",
+		Example:     "  lighthouse state show 123",
+		Short:       "Print the state of issue <nr>",
+		Args:        cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			var emit func(issuestate.ShowDoc) error
+			if asJSON {
+				emit = func(d issuestate.ShowDoc) error { return writeJSON(c.OutOrStdout(), d) }
+			}
+			return exit(issuestate.Show(c.Context(), env, args[0], c.OutOrStdout(), emit))
 		},
+	}
+	show.Flags().BoolVar(&asJSON, "json", false, "print the state as one JSON object: issue, state, blocked")
+	cmd.AddCommand(
+		show,
 		&cobra.Command{
-			Use:   "label <nr> <key>",
-			Short: "Set label <key> on issue <nr>; blocked_issue also removes blocked_external, the rest stay",
-			Args:  cobra.ExactArgs(2),
+			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
+			Use:         "label <nr> <key>",
+			Example:     "  lighthouse state label 123 needs_session",
+			Short:       "Set label <key> on issue <nr>; blocked_issue also removes blocked_external, the rest stay",
+			Args:        cobra.ExactArgs(2),
 			RunE: func(c *cobra.Command, args []string) error {
 				return exit(issuestate.Label(c.Context(), env, args[0], args[1], c.OutOrStdout()))
 			},
 		},
 		&cobra.Command{
-			Use:   "return <nr> <key>",
-			Short: "Give issue <nr> back: blocking label <key> and board status To do; Priority stays",
-			Args:  cobra.ExactArgs(2),
+			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
+			Use:         "return <nr> <key>",
+			Example:     "  lighthouse state return 123 blocked_external",
+			Short:       "Give issue <nr> back: blocking label <key> and board status To do; Priority stays",
+			Args:        cobra.ExactArgs(2),
 			RunE: func(c *cobra.Command, args []string) error {
 				return exit(issuestate.GiveBack(c.Context(), env, args[0], args[1], c.OutOrStdout()))
 			},
 		},
 	)
-	return cmd
+	return usageExit(cmd)
 }
 
 // dbRunState reads the state of the run of an issue from the database at path ("" is

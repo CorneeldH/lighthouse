@@ -592,6 +592,10 @@ en = "The issue does not go to the dispatcher."
 nl = "Deze triage vervalt vanzelf zodra de stop weg is."
 en = "This triage lapses by itself as soon as the stop is gone."
 
+[triage_blocked_note]
+nl = "Het issue gaat niet naar de dispatcher zolang een blokkeerder open is; de route hierboven ligt al vast."
+en = "The issue does not go to the dispatcher while a blocker is open; the route above is already settled."
+
 [triage_design_questions]
 nl = "Ontwerpvragen"
 en = "Design questions"
@@ -615,6 +619,10 @@ en = "Forwarded to the dispatcher. The handoff starts the run only in the night 
 [triage_forwarded_now]
 nl = "Doorgezet naar de dispatcher; de eerstvolgende tick start het."
 en = "Forwarded to the dispatcher; the next tick starts it."
+
+[triage_forwarded_blocked]
+nl = "Doorgezet naar de dispatcher; de blocker loopt al. De tick houdt het issue geparkeerd tot de blocker klaar is."
+en = "Forwarded to the dispatcher; the blocker is already running. The tick keeps the issue parked until the blocker is done."
 
 [triage_fix_forwarded]
 nl = "Corrigeren: niet naar de dispatcher: zet de status terug naar To do en verwijder de 🤖 Handoff. Opnieuw triëren: zet eerst de status terug naar To do, verwijder dan deze comment en de 🤖 Handoff. Zelf oppakken: zet eerst de status terug naar To do, start dan /lighthouse-start-issue."

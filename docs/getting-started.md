@@ -325,11 +325,33 @@ command = "<your test command>"
 | `paths.specs`, `paths.plans` | Where specs and plans go. `lighthouse init` sets them to `.lighthouse/work/specs` and `.lighthouse/work/plans` (git-ignored work files); without the keys the built-in defaults `docs/developer/planning/specs` and `docs/developer/planning/plans` apply (a repo that never upgraded). |
 | `worktree.root` | The folder the worktrees live in; default `.claude/worktrees`. Relative, it is read from the main checkout; absolute (a leading `/`, a drive such as `C:/`), it may lie outside the repository, also in a path with spaces. See [Where the worktrees live](#where-the-worktrees-live). |
 | `forge.board` | Optional: a GitHub Project board the skills move issues on. |
+| `forge.status` | `board` (default) or `labels`. With `labels` the status of an issue is a label and there is no board: see [Labelstatus instead of a board](#labelstatus-instead-of-a-board). |
 
 `[forge.board]` is not in the example. When you add it, it needs `project_number`, `project_id`,
 `status_field_id`, and `status_options` with an option ID for each of `To do`, `In progress`
 and `Done`. `On hold` is no longer needed: parking is `To do` plus the `blocked_issue` label.
 See [Opt-in: the board](install.md#opt-in-the-board) for how to look up the IDs.
+
+### Labelstatus instead of a board
+
+If you have no GitHub Project board and want none, set `status = "labels"` under `[forge]`. The
+status of an issue is then a *labelstatus* (see the [glossary](woordenlijst.md)): one label per
+issue, never two. `lighthouse tick` runs without `[forge.board]`.
+
+```toml
+[forge]
+kind = "github"
+repo = "your-name/your-repo"
+status = "labels"
+```
+
+The names default to `to-do`, `in-progress` and `controller`, from `labels.status_todo`,
+`labels.status_in_progress` and `labels.status_controller` in `[labels]`; they map to the board
+statuses `To do`, `In progress` and `Controller`. An issue that is closed counts as `Done`, and
+the tick removes its status label. A repo with both `status = "labels"` and a `[forge.board]` table
+is a configuration error, and the tick does not serve it. Create the labels once with
+`lighthouse init --create-labels`. In label mode there is no priority band: the order comes from
+the milestone rank and the blockers.
 
 ### Where the worktrees live
 

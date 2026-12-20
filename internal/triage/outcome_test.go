@@ -21,7 +21,7 @@ var outcomeLabels = repoconfig.Labels{
 	AreaPrefix: "area:",
 }
 
-var outcomeTarget = Target{Language: "nl", Worktree: "/r", DefaultBranch: "main", WaitForNight: true}
+var outcomeTarget = Target{Language: "nl", Repo: "o/r", Worktree: "/r", DefaultBranch: "main", WaitForNight: true}
 
 func outcomeFacts(labels ...string) Facts {
 	return Facts{Number: 7, AuthorTrusted: true, Labels: append([]string{"area:x"}, labels...)}
@@ -114,6 +114,8 @@ func allRows() map[string]Outcome {
 		{Kind: "many", Prefix: "loc:", Found: []string{"loc:a", "loc:b"}},
 		{Kind: "blocking", Found: []string{"3-needs-action", "3-blocked-issue"}},
 	}
+	blocked := outcomeFacts("3-blocked-issue")
+	blocked.Blockers = []forge.Blocker{{Issue: 114, State: "OPEN"}}
 	night := outcomeTarget
 	now := outcomeTarget
 	now.WaitForNight = false
@@ -124,6 +126,7 @@ func allRows() map[string]Outcome {
 		"stop0":       Choose(outcomeFacts(), nil, g0, judged(0, "", "#7 Poort 0: stop — #114, 3-blocked-issue"), outcomeLabels, outcomeTarget),
 		"stop1":       Choose(outcomeFacts(), nil, nil, judged(1, "", "#7 Poort 1: stop — x"), outcomeLabels, outcomeTarget),
 		"design":      Choose(outcomeFacts("3-needs-session"), nil, nil, design, outcomeLabels, outcomeTarget),
+		"blocked":     Choose(blocked, nil, nil, judged(4, "b", "#7 Poort 4b: x — y blocker #114 open"), outcomeLabels, outcomeTarget),
 		"interactive": Choose(outcomeFacts(), nil, nil, inter, outcomeLabels, outcomeTarget),
 		"untrusted":   Choose(untrusted, nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, outcomeTarget),
 		"forward":     Choose(outcomeFacts(), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, night),
@@ -131,35 +134,49 @@ func allRows() map[string]Outcome {
 	}
 }
 
+// Production change that turns it red: dropping the open-blocker case from judgedRow turns each blocked row into RowForward, RowInteractive or RowUntrusted.
 func TestJudgedRow(t *testing.T) {
 	g0 := &Gate0{Blockers: []int{5}, Label: "3-blocked-external"}
+	open5 := []forge.Blocker{{Issue: 5, State: "OPEN"}}
 	with := func(j *Judgment, mut func(*Judgment)) *Judgment { mut(j); return j }
 	tests := []struct {
-		name    string
-		j       *Judgment
-		g0      *Gate0
-		trusted bool
-		want    Row
+		name     string
+		j        *Judgment
+		g0       *Gate0
+		trusted  bool
+		blockers []forge.Blocker
+		want     Row
 	}{
-		{"duplicate", with(judged(4, "b", "x"), func(j *Judgment) { j.Redundancy = "duplicate" }), nil, true, RowRedundant},
-		{"done", with(judged(4, "b", "x"), func(j *Judgment) { j.Redundancy = "done" }), nil, true, RowRedundant},
-		{"gate 0 judgment", judged(0, "", "x"), nil, true, RowStop},
-		{"gate 1", judged(1, "", "x"), nil, true, RowStop},
-		{"gate 4c", judged(4, "c", "x"), nil, true, RowDesign},
-		{"not headless", with(judged(4, "b", "x"), func(j *Judgment) { j.Headless = false }), nil, true, RowInteractive},
-		{"untrusted author", judged(4, "b", "x"), nil, false, RowUntrusted},
-		{"forward", judged(4, "b", "x"), nil, true, RowForward},
-		{"done beats 4c", with(judged(4, "c", "x"), func(j *Judgment) { j.Redundancy = "done" }), nil, true, RowRedundant},
-		{"gate 1 beats not headless", with(judged(1, "", "x"), func(j *Judgment) { j.Headless = false }), nil, true, RowStop},
-		{"4c beats not headless", with(judged(4, "c", "x"), func(j *Judgment) { j.Headless = false }), nil, true, RowDesign},
-		{"not headless beats untrusted", with(judged(4, "b", "x"), func(j *Judgment) { j.Headless = false }), nil, false, RowInteractive},
-		{"gate 0 with redundancy none", judged(4, "b", "x"), g0, true, RowStop},
-		{"gate 0 with done keeps redundant", with(judged(4, "b", "x"), func(j *Judgment) { j.Redundancy = "done" }), g0, true, RowRedundant},
-		{"gate 0 beats 4c", judged(4, "c", "x"), g0, true, RowStop},
+		{"duplicate", with(judged(4, "b", "x"), func(j *Judgment) { j.Redundancy = "duplicate" }), nil, true, nil, RowRedundant},
+		{"done", with(judged(4, "b", "x"), func(j *Judgment) { j.Redundancy = "done" }), nil, true, nil, RowRedundant},
+		{"gate 0 judgment", judged(0, "", "x"), nil, true, nil, RowStop},
+		{"gate 1", judged(1, "", "x"), nil, true, nil, RowStop},
+		{"gate 4c", judged(4, "c", "x"), nil, true, nil, RowDesign},
+		{"not headless", with(judged(4, "b", "x"), func(j *Judgment) { j.Headless = false }), nil, true, nil, RowInteractive},
+		{"untrusted author", judged(4, "b", "x"), nil, false, nil, RowUntrusted},
+		{"forward", judged(4, "b", "x"), nil, true, nil, RowForward},
+		{"done beats 4c", with(judged(4, "c", "x"), func(j *Judgment) { j.Redundancy = "done" }), nil, true, nil, RowRedundant},
+		{"gate 1 beats not headless", with(judged(1, "", "x"), func(j *Judgment) { j.Headless = false }), nil, true, nil, RowStop},
+		{"4c beats not headless", with(judged(4, "c", "x"), func(j *Judgment) { j.Headless = false }), nil, true, nil, RowDesign},
+		{"not headless beats untrusted", with(judged(4, "b", "x"), func(j *Judgment) { j.Headless = false }), nil, false, nil, RowInteractive},
+		{"gate 0 with redundancy none", judged(4, "b", "x"), g0, true, nil, RowStop},
+		{"gate 0 with done keeps redundant", with(judged(4, "b", "x"), func(j *Judgment) { j.Redundancy = "done" }), g0, true, nil, RowRedundant},
+		{"gate 0 beats 4c", judged(4, "c", "x"), g0, true, nil, RowStop},
+		{"blocked 4b", judged(4, "b", "x"), nil, true, open5, RowBlocked},
+		{"blocked 4a", judged(4, "a", "x"), nil, true, open5, RowBlocked},
+		{"blocked 2", judged(2, "", "x"), nil, true, open5, RowBlocked},
+		{"blocked 4c stays design", judged(4, "c", "x"), nil, true, open5, RowDesign},
+		{"blocked gate 1 stays stop", judged(1, "", "x"), nil, true, open5, RowStop},
+		{"blocked done stays redundant", with(judged(4, "b", "x"), func(j *Judgment) { j.Redundancy = "done" }), nil, true, open5, RowRedundant},
+		{"blocked beats not headless", with(judged(4, "b", "x"), func(j *Judgment) { j.Headless = false }), nil, true, open5, RowBlocked},
+		{"blocked beats untrusted", judged(4, "b", "x"), nil, false, open5, RowBlocked},
+		{"closed blocker forwards", judged(4, "b", "x"), nil, true, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, RowForward},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := judgedRow(tt.j, tt.g0, tt.trusted, nil, outcomeLabels); got != tt.want {
+			f := outcomeFacts()
+			f.AuthorTrusted, f.Blockers = tt.trusted, tt.blockers
+			if got := judgedRow(tt.j, tt.g0, f, outcomeLabels); got != tt.want {
 				t.Errorf("judgedRow = %d, want %d", got, tt.want)
 			}
 		})
@@ -350,8 +367,11 @@ func TestCommentNotProtocol(t *testing.T) {
 
 func TestHandoffForward(t *testing.T) {
 	want := "🤖 Handoff\nissue: #7\nworktree: /r\nbranch: main\nnext: /lighthouse-start-issue 7\nwhen: night"
-	if got := RenderHandoff(7, "/r", "main"); got != want {
+	if got := RenderHandoff(7, "/r", "main", true); got != want {
 		t.Errorf("RenderHandoff = %q, want %q", got, want)
+	}
+	if got, wantNow := RenderHandoff(7, "/r", "main", false), strings.TrimSuffix(want, "\nwhen: night"); got != wantNow {
+		t.Errorf("RenderHandoff without night = %q, want %q", got, wantNow)
 	}
 	rows := allRows()
 	if rows["forward"].Handoff != want {
@@ -436,7 +456,9 @@ func TestJudgedRowNeedsLabel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := judgedRow(tt.j, tt.g0, tt.trusted, tt.labels, outcomeLabels); got != tt.want {
+			f := outcomeFacts()
+			f.AuthorTrusted, f.Labels = tt.trusted, tt.labels
+			if got := judgedRow(tt.j, tt.g0, f, outcomeLabels); got != tt.want {
 				t.Errorf("judgedRow = %d, want %d", got, tt.want)
 			}
 		})
@@ -491,5 +513,154 @@ func TestChooseNeedsSessionWithBlockerIsDesign(t *testing.T) {
 	// modelText puts a zero-width joiner inside a reference; drop it to read the line.
 	if o.Row != RowDesign || !strings.Contains(strings.ReplaceAll(o.Comment, "\u200d", ""), "blocker #5 open") {
 		t.Errorf("Row = %d, comment:\n%s\nwant RowDesign naming blocker #5", o.Row, o.Comment)
+	}
+	want := protocol.TriageMarker{Gate: "4c", Blockers: []int{5}, Label: "3-needs-session", Stop: true}
+	if !reflect.DeepEqual(o.Marker, want) {
+		t.Errorf("Marker = %+v, want %+v", o.Marker, want)
+	}
+}
+
+// Production change that turns it red: dropping the RowBlocked case from chooseRow (or its
+// Blockers/Stop in the marker) gives a forward with handoff, or a marker without the blockers.
+func TestChooseBlockedMarker(t *testing.T) {
+	f := outcomeFacts("3-blocked-issue")
+	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}, {Issue: 6, State: "CLOSED"}, {Issue: 8, State: "OPEN"}}
+	target := outcomeTarget
+	target.WaitForNight = true
+	for _, tt := range []struct {
+		gate int
+		sub  string
+		want string
+	}{{4, "a", "4a"}, {4, "b", "4b"}, {2, "", "2"}} {
+		t.Run(tt.want, func(t *testing.T) {
+			j := judged(tt.gate, tt.sub, "#7 Poort "+tt.want+": x — y — blocker #5, #8 open")
+			o := Choose(f, nil, nil, j, outcomeLabels, target)
+			want := protocol.TriageMarker{Gate: tt.want, Blockers: []int{5, 8}, Stop: true}
+			if o.Row != RowBlocked || !reflect.DeepEqual(o.Marker, want) || o.Handoff != "" || o.Label != "" {
+				t.Fatalf("Row = %d, Marker = %+v, Handoff = %q, Label = %q; want RowBlocked, %+v, no handoff, no label", o.Row, o.Marker, o.Handoff, o.Label, want)
+			}
+			first := strings.SplitN(o.Comment, "\n", 2)[0]
+			wantLine := `<!-- lighthouse: {"kind":"triage","version":1,"gate":"` + tt.want + `","blockers":[5,8],"label":null} -->`
+			if first != wantLine {
+				t.Errorf("marker line = %s, want %s", first, wantLine)
+			}
+			text := strings.ReplaceAll(o.Comment, "\u200d", "")
+			if !strings.Contains(text, "blocker #5, #8 open") || !strings.Contains(text, protocol.Heading("triage_blocked_note", "nl")) {
+				t.Errorf("comment lacks the route or the blocked note:\n%s", o.Comment)
+			}
+		})
+	}
+}
+
+// Production change that turns it red: dropping the Blockers/Stop addition in the RowDesign case
+// leaves the marker of a blocked 4c without its blockers, dropping the needs_session label from it
+// lets the marker lapse when the blocker closes (a second 4c comment), and putting the blocked
+// label in it breaks the marker's stop.
+func TestChooseBlockedDesign(t *testing.T) {
+	f := outcomeFacts("3-blocked-issue")
+	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
+	j := judged(4, "c", "#7 Poort 4c: brainstorming — x")
+	j.Questions = []Question{{Text: "Hoe nu?", Options: []string{"een", "twee"}, Recommended: 1}}
+	o := Choose(f, nil, nil, j, outcomeLabels, outcomeTarget)
+	want := protocol.TriageMarker{Gate: "4c", Blockers: []int{5}, Label: "3-needs-session", Stop: true}
+	if o.Row != RowDesign || o.Label != "needs_session" || !reflect.DeepEqual(o.Marker, want) || !strings.Contains(o.Comment, "Hoe nu?") {
+		t.Errorf("Row = %d, Label = %q, Marker = %+v, comment:\n%s\nwant RowDesign, needs_session, %+v, the question", o.Row, o.Label, o.Marker, o.Comment, want)
+	}
+}
+
+// blockedFacts is an issue of priority weight 3 that carries the blocked label and the blockers.
+func blockedFacts(blockers ...forge.Blocker) Facts {
+	f := outcomeFacts("3-blocked-issue")
+	f.PrioWeight = 3
+	f.Blockers = blockers
+	return f
+}
+
+func TestChooseBlockedForward(t *testing.T) {
+	controller := forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "Controller"}
+	todo := forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "To do"}
+	b4 := judged(4, "b", "#7 Poort 4b: x — y")
+	needs := blockedFacts(controller)
+	needs.Labels = append(needs.Labels, "3-needs-action")
+	untrusted := blockedFacts(controller)
+	untrusted.AuthorTrusted = false
+	zero := blockedFacts(controller)
+	zero.PrioWeight = 0
+	interactive := judged(4, "b", "#7 Poort 4b: x — y")
+	interactive.Headless = false
+	done := judged(4, "b", "#7 Poort 4b: x — y")
+	done.Redundancy = "done"
+	withRun := outcomeTarget
+	withRun.OpenRunIssues = map[int]bool{114: true}
+
+	tests := []struct {
+		name string
+		f    Facts
+		j    *Judgment
+		t    Target
+		row  Row
+	}{
+		{"controller blocker, 4b", blockedFacts(controller), b4, outcomeTarget, RowForward},
+		{"controller blocker, gate 2", blockedFacts(controller), judged(2, "", "#7 Poort 2: x — y"), outcomeTarget, RowForward},
+		{"controller blocker, 4a", blockedFacts(controller), judged(4, "a", "#7 Poort 4a: x — y"), outcomeTarget, RowForward},
+		{"open run of the blocker", blockedFacts(todo), b4, withRun, RowForward},
+		{"to do without run", blockedFacts(todo), b4, outcomeTarget, RowBlocked},
+		{"in progress", blockedFacts(forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "In progress"}), b4, outcomeTarget, RowBlocked},
+		{"priority weight 0", zero, b4, outcomeTarget, RowBlocked},
+		{"two open blockers", blockedFacts(controller, forge.Blocker{Repo: "o/r", Issue: 115, State: "OPEN", Status: "Controller"}), b4, outcomeTarget, RowBlocked},
+		{"one open, one closed", blockedFacts(controller, forge.Blocker{Repo: "o/r", Issue: 115, State: "CLOSED"}), b4, outcomeTarget, RowForward},
+		{"needs label", needs, b4, outcomeTarget, RowBlocked},
+		{"untrusted author", untrusted, b4, outcomeTarget, RowBlocked},
+		{"headless no", blockedFacts(controller), interactive, outcomeTarget, RowBlocked},
+		{"gate 3", blockedFacts(controller), judged(3, "", "#7 Poort 3: x — y"), outcomeTarget, RowBlocked},
+		{"gate 4c", blockedFacts(controller), judged(4, "c", "#7 Poort 4c: x — y"), outcomeTarget, RowDesign},
+		{"redundant", blockedFacts(controller), done, outcomeTarget, RowRedundant},
+		{"number clash across repos", blockedFacts(forge.Blocker{Repo: "o/other", Issue: 114, State: "OPEN"}), b4, withRun, RowBlocked},
+	}
+	for _, c := range tests {
+		t.Run(c.name, func(t *testing.T) {
+			got := Choose(c.f, nil, nil, c.j, outcomeLabels, c.t)
+			if got.Row != c.row {
+				t.Fatalf("Row = %d, want %d", got.Row, c.row)
+			}
+			if c.row == RowForward {
+				if !strings.Contains(got.Handoff, "next: /lighthouse-start-issue 7") {
+					t.Errorf("Handoff = %q", got.Handoff)
+				}
+				if got.Label != "" {
+					t.Errorf("Label = %q", got.Label)
+				}
+				if !strings.Contains(got.Comment, protocol.Heading("triage_forwarded_blocked", "nl")) {
+					t.Error("comment lacks triage_forwarded_blocked")
+				}
+			} else if c.row == RowBlocked && (got.Handoff != "" || got.Label != "") {
+				t.Errorf("blocked row has Handoff %q, Label %q", got.Handoff, got.Label)
+			}
+		})
+	}
+}
+
+func TestChooseBlockedForwardHandoffNight(t *testing.T) {
+	f := blockedFacts(forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "Controller"})
+	j := judged(4, "b", "#7 Poort 4b: x — y")
+	for _, night := range []bool{true, false} {
+		tg := outcomeTarget
+		tg.WaitForNight = night
+		got := Choose(f, nil, nil, j, outcomeLabels, tg)
+		if got.Row != RowForward || got.Handoff == "" {
+			t.Fatalf("night=%v: Row %d, Handoff %q", night, got.Row, got.Handoff)
+		}
+		if has := strings.Contains(got.Handoff, "when: night"); has != night {
+			t.Errorf("night=%v: handoff has when: night = %v", night, has)
+		}
+		if !strings.Contains(got.Comment, protocol.Heading("triage_fix_forwarded", "nl")) {
+			t.Errorf("night=%v: comment lacks triage_fix_forwarded", night)
+		}
+		if strings.Contains(got.Comment, protocol.Heading("triage_fix_forwarded_now", "nl")) {
+			t.Errorf("night=%v: comment has triage_fix_forwarded_now", night)
+		}
+		if strings.Contains(got.Comment, protocol.Heading("triage_forwarded_night", "nl")) {
+			t.Errorf("night=%v: comment has the night window sentence", night)
+		}
 	}
 }

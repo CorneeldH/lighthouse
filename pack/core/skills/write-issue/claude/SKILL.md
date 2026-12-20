@@ -426,8 +426,12 @@ under the issue on GitLab): `../lighthouse-forge/<kind>.md §sub-issues`.
 
 ## The board (only if configured)
 
-A board exists for this skill only when `lighthouse.toml` has a `[forge.board]` table. Without
-it there is no board: report `board: skipped — no [forge.board] configured` and set nothing. What the board is per forge (a
+A board exists for this skill only when `lighthouse.toml` has a `[forge.board]` table. In label
+mode (`[forge] status = "labels"`, *labelstatus*) there is no board but the status lives in the
+labels `labels.status_todo`, `labels.status_in_progress` and `labels.status_controller` (at most one
+per issue); `lighthouse forge issue status <nr> "<status>"` sets it with the names `To do`,
+`In progress`, `Controller` and `Done`, and priority does not exist. With neither, there is no board:
+report `board: skipped — no [forge.board] configured` and set nothing. What the board is per forge (a
 GitHub Projects v2 project, GitLab's work item status) is `../lighthouse-forge/<kind>.md §board`. Labels and milestones are
 the source of truth about *what* an issue is; the board shows them. The Status is the one place
 where the board itself means something; the status names are in `[forge.board.status_options]`.

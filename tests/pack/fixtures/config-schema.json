@@ -9,6 +9,10 @@
    "str"
   ],
   [
+   "forge.status",
+   "str"
+  ],
+  [
    "paths.specs",
    "str"
   ],
@@ -73,6 +77,18 @@
    "str"
   ],
   [
+   "labels.status_todo",
+   "str"
+  ],
+  [
+   "labels.status_in_progress",
+   "str"
+  ],
+  [
+   "labels.status_controller",
+   "str"
+  ],
+  [
    "test_gate.command",
    "str"
   ],
@@ -99,6 +115,18 @@
   [
    "test_gate.evidence_test_dir",
    "str"
+  ],
+  [
+   "evidence.ui_command",
+   "str"
+  ],
+  [
+   "evidence.ui_test_dir",
+   "str"
+  ],
+  [
+   "evidence.ui_setup",
+   "list[str]"
   ],
   [
    "ci.runs_on",
@@ -267,6 +295,7 @@
  ],
  "defaults": {
   "forge.default_branch": "main",
+  "forge.status": "board",
   "paths.specs": "docs/developer/planning/specs",
   "paths.plans": "docs/developer/planning/plans",
   "paths.search_dirs": [
@@ -276,6 +305,9 @@
   "labels.blocked_external": "blocked-external",
   "labels.needs_session": "needs-session",
   "labels.needs_action": "needs-action",
+  "labels.status_todo": "to-do",
+  "labels.status_in_progress": "in-progress",
+  "labels.status_controller": "controller",
   "test_gate.on": "commit",
   "test_gate.deadline_seconds": 270,
   "test_gate.slots": 2,

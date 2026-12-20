@@ -12,6 +12,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
 func TestReturn(t *testing.T) {
@@ -129,7 +130,61 @@ func TestOpenMapsATokenErrorToExit2(t *testing.T) {
 		return nil, &forge.TokenError{Kind: "github", Vars: []string{"GH_TOKEN"}}
 	}
 	var out bytes.Buffer
-	if code := Show(context.Background(), env, "7", &out); code != 2 || !strings.Contains(out.String(), "token") {
+	if code := Show(context.Background(), env, "7", &out, nil); code != 2 || !strings.Contains(out.String(), "token") {
 		t.Errorf("Show = %d, %q; want 2 and a token line", code, out.String())
+	}
+}
+
+// labelModeEnv is an Env of a repo in label mode: no board, forge.status = "labels".
+func labelModeEnv(t *testing.T, f forge.Forge) Env {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "lighthouse.toml")
+	if err := os.WriteFile(path, []byte("[forge]\nrepo = \"Owner/repo\"\nstatus = \"labels\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Env{
+		Config: func() (*config.Config, error) {
+			return &config.Config{Path: path, Repo: "Owner/repo", StatusMode: config.StatusModeLabels}, nil
+		},
+		Forge: func(context.Context) (forge.Forge, error) { return f, nil },
+		Run:   func(context.Context, string, int) (string, error) { return "", nil },
+	}
+}
+
+// inputForge adds the reads input makes besides Issue and IssueItem.
+type inputForge struct{ *fakeForge }
+
+func (inputForge) BlockedBy(context.Context, int) ([]forge.Blocker, error)   { return nil, nil }
+func (inputForge) Comments(context.Context, int) ([]protocol.Comment, error) { return nil, nil }
+
+// Classification: logic. Fails when input reads no status in label mode: the state is then
+// computed without the status label.
+func TestInputLabelModeReadsStatusFromLabel(t *testing.T) {
+	f := inputForge{&fakeForge{item: forge.BoardItem{Status: "In progress", StatusName: "In progress"}, onBoard: true}}
+	env := labelModeEnv(t, f)
+	var out bytes.Buffer
+	tg, code := open(context.Background(), env, &out)
+	if code != 0 {
+		t.Fatalf("open = %d, %q", code, out.String())
+	}
+	in, err := tg.input(context.Background(), env, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Status != "In progress" || f.itemCalls != 1 {
+		t.Errorf("Status = %q after %d IssueItem calls; want In progress after 1", in.Status, f.itemCalls)
+	}
+}
+
+// Classification: logic. Fails when GiveBack skips the status in label mode.
+func TestGiveBackLabelMode(t *testing.T) {
+	f := &fakeForge{labels: []string{"needs_action"}, onBoard: true, item: forge.BoardItem{ItemID: "I1", Status: "Controller", StatusName: "Controller"}}
+	var out bytes.Buffer
+	code := GiveBack(context.Background(), labelModeEnv(t, f), "7", "needs_session", &out)
+	if code != 0 || !strings.Contains(out.String(), "board: #7 Controller → To do") {
+		t.Errorf("GiveBack = %d, %q", code, out.String())
+	}
+	if !reflect.DeepEqual(f.statuses, []string{"To do"}) {
+		t.Errorf("SetStatus calls = %v; want [To do]", f.statuses)
 	}
 }

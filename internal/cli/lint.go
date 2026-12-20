@@ -93,9 +93,11 @@ func lintAfterInit(root string, _, errOut io.Writer) {
 // failure to check, flag errors included, is exit 3, never cobra's 1 (a finding).
 func newLintCommand() *cobra.Command {
 	lint := &cobra.Command{
-		Use:   "lint check",
-		Short: "Gate on a linter that is not wired",
-		Args:  cobra.ArbitraryArgs,
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
+		Use:         "lint check",
+		Short:       "Gate on a linter that is not wired",
+		Long:        "Exit: 0 every linter is wired | 1 a linter is not wired | 3 COULD NOT CHECK (a usage error, an unknown subcommand and a flag error included).",
+		Args:        cobra.ArbitraryArgs,
 		// Without RunE cobra prints the help and returns 0: a silently green gate.
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := "(none)"
@@ -107,8 +109,11 @@ func newLintCommand() *cobra.Command {
 	}
 	var selected, dirs []string
 	check := &cobra.Command{
-		Use:   "check [--lang python|go|node|shell]... [--dir PATH]...",
-		Short: "Check that the linter of each installed language is pinned, configured and run in CI",
+		Annotations: agentNotes(annJSON, todoCheckJSON),
+		Use:         "check [--lang python|go|node|shell]... [--dir PATH]...",
+		Short:       "Check that the linter of each installed language is pinned, configured and run in CI",
+		Long:        "Exit: 0 every linter is wired | 1 a linter is not wired | 3 COULD NOT CHECK (a usage error and a flag error included).",
+		Example:     "  lighthouse lint check --lang go",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return lintUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))

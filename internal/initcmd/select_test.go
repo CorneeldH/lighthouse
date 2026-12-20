@@ -218,6 +218,40 @@ func TestUpgradeSuggestsFittingPack(t *testing.T) {
 	}
 }
 
+// fitScript is a shell file that makes the shell package fit; noChanges is the stdout of a no-op upgrade.
+const (
+	fitScript = "fit.sh"
+	noChanges = "No changes.\n"
+)
+
+// upgradeWithFits installs core, then adds the named files so their packages fit, and upgrades.
+func upgradeWithFits(t *testing.T, files ...string) result {
+	t.Helper()
+	root := newRepo(t)
+	if r := run(t, root, "", all(yes, withPython, withShell)); r.code != 0 {
+		t.Fatalf("core init: %s", r.err)
+	}
+	for _, f := range files {
+		write(t, root, f, "")
+	}
+	return run(t, root, "", all(upgrade, withPython, withShell))
+}
+
+func TestUpgradeFitHintsCollapseToOneLine(t *testing.T) {
+	r := upgradeWithFits(t, "setup.cfg", fitScript)
+	want := "packages: python, shell fit this repository but are not installed; add one with: lighthouse init --upgrade --pack <name>\n"
+	if r.code != 0 || r.out != noChanges || strings.Count(r.err, want) != 1 || strings.Contains(r.err, "package python fits") || strings.Contains(r.err, "package shell fits") {
+		t.Fatalf("collapse: rc %d out %q err %q", r.code, r.out, r.err)
+	}
+}
+
+func TestUpgradeSingleFitHintKeepsFoundPath(t *testing.T) {
+	r := upgradeWithFits(t, fitScript)
+	if !strings.Contains(r.err, "package shell fits this repository (found "+fitScript+"); add it with: lighthouse init --upgrade --pack shell\n") || strings.Contains(r.err, "packages:") {
+		t.Fatalf("single: err %q", r.err)
+	}
+}
+
 func TestUpgradeAddsPack(t *testing.T) {
 	root := newRepo(t)
 	if r := run(t, root, "", all(yes, withPython)); r.code != 0 {

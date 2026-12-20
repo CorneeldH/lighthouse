@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/labelmigrate"
 	"github.com/CorneeldH/lighthouse/internal/park"
+	"github.com/CorneeldH/lighthouse/internal/prompt"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
@@ -77,8 +77,9 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 	var olds []string
 	var yes bool
 	migrate := &cobra.Command{
-		Use:   "migrate",
-		Short: "Rename needs_mind and needs_hands to needs_session and needs_action",
+		Use:         "migrate",
+		Annotations: agentNotes(annStdin, "prompt", annJSON, "it renames labels on the forge and rewrites config files after a confirmation"),
+		Short:       "Rename needs_mind and needs_hands to needs_session and needs_action",
 		Long: "One-off migration of a repo to needs_session and needs_action. Stage forge renames the two labels in place\n" +
 			"on the forge, so every issue keeps its label; it needs the tick paused (lighthouse pause), takes tick.lock,\n" +
 			"refuses while a run is open, shows the plan, asks to confirm (--yes skips the question), reads the forge\n" +
@@ -89,7 +90,11 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 			"report the new labels as missing: do not follow that before the merge, the forge rename creates them.\n" +
 			"A run that finds nothing to rename, with no old key in [labels] and no --old, says so on stderr; name the\n" +
 			"old label with --old needs_mind=<name> (repeatable, also needs_hands=<name>). A pair with both names on the\n" +
-			"forge, or with neither, stops the run before any write. Exit 2 on a config error.",
+			"forge, or with neither, stops the run before any write.\n\n" +
+			"Exit: 0 migrated, or nothing to rename | 1 refused at the question, a running tick or open run,\n" +
+			"or a forge or file error | 2 an unknown flag, a config error, a bad --stage or --old.",
+		Example: "  lighthouse labels migrate --stage forge    # after lighthouse pause\n" +
+			"  lighthouse labels migrate --stage files --yes",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return runLabelsMigrate(c, env, stage, olds, yes)
@@ -99,7 +104,7 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 	migrate.Flags().StringArrayVar(&olds, "old", nil, "old label name as key=name, key needs_mind or needs_hands")
 	migrate.Flags().BoolVar(&yes, "yes", false, "skip the confirmation question, not the preview")
 	cmd.AddCommand(migrate)
-	return cmd
+	return usageExit(cmd)
 }
 
 func configErr(err error) error { return &exitError{code: forgeExitUsage, err: err} }
@@ -288,7 +293,7 @@ func (m *labelMigration) confirmedPlan(f forge.Forge) ([]labelmigrate.Step, erro
 	for _, s := range plan {
 		_, _ = fmt.Fprintf(m.out, "  %s\n", s)
 	}
-	if !m.yes && !confirm(m.cmd.InOrStdin(), m.out) {
+	if !m.yes && !prompt.NewReader(m.cmd.InOrStdin()).Confirm(m.out, "Apply this plan? [y/N] ") {
 		return nil, errors.New("aborted: nothing was written")
 	}
 	// Read the forge again: it may have changed since the preview, and the lock holds from here.
@@ -304,16 +309,6 @@ func (m *labelMigration) warnBuiltInOldNames() {
 	// defaults; a repo with other names would see nothing to do although the old labels remain.
 	_, _ = fmt.Fprintf(m.cmd.ErrOrStderr(), "warning: [labels] names no old label and no --old was given, so the old names are the built-in %s and %s; if the forge still has the old labels under other names, run again with --old needs_mind=<name> (and needs_hands=<name>).\n",
 		m.old.Mind, m.old.Hands)
-}
-
-func confirm(in io.Reader, out io.Writer) bool {
-	_, _ = fmt.Fprint(out, "Apply this plan? [y/N] ")
-	line, _ := bufio.NewReader(in).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "y", "yes":
-		return true
-	}
-	return false
 }
 
 func applyOld(old *labelmigrate.OldNames, olds []string) error {

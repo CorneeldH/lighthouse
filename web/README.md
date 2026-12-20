@@ -54,7 +54,7 @@ LIGHTHOUSE_BIN=/tmp/lh npm run e2e
 
 With `lighthouse serve` running, `npm run screenshot` writes `../docs/images/ui-controller-light.png`
 from `http://127.0.0.1:8127`. The arguments are `[url] [out] [tab] [--theme light|dark]`: `tab` is
-`controller` (the default), `priorities` or `telemetry`; `--theme` forces the colour scheme (without
+`controller` (the default), `priorities`, `telemetry` or `steer`; `--theme` forces the colour scheme (without
 it the system's applies). Name the output `ui-<tab>-<theme>.png` in `../docs/images/`, and make
 every tab in both themes:
 

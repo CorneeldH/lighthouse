@@ -141,7 +141,9 @@ lighthouse board-start <nr>
 ```
 
 Report the one `board:` line the command prints. Only `To do` (and a legacy `On hold`) becomes `In progress`.
-Without `[forge.board]` (`lighthouse config forge.board.project_number`
+In label mode (`lighthouse config forge.status` gives `labels`, see *labelstatus* in the glossary)
+the same command moves the status label `labels.status_todo` to `labels.status_in_progress`; there
+is no board. Without `[forge.board]` and without label mode (`lighthouse config forge.board.project_number`
 gives rc 1) the command prints `board: skipped — no [forge.board] configured`. A `board: skipped`
 line is not a stop: picking up goes on. A `board: ERROR` line (rc 2, broken config) is reported
 and picking up goes on as well. Skip the step on every blockade, also with `labels.needs_session`: a
@@ -203,7 +205,7 @@ Then execute the reported route:
 | gate `0` (**unknown**; in a controller run, if present, also **lapsed** or **unlinked**) | stop, with the reason from the line; no board, no route, no handoff: the human repairs the relation or the label |
 | gate `1` | call that skill, done |
 | gate `2` | `superpowers:systematic-debugging` |
-| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_session` |
+| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_session` and run `/lighthouse-review-spec` if installed (*Gate 4c: from spec to plan*) |
 | gate `4b` | `superpowers:writing-plans` |
 | gate `4a` | execute directly |
 
@@ -254,6 +256,15 @@ lighthouse forge issue edit <nr> --remove-label "$(lighthouse config labels.need
 
 Skip it when the issue does not carry `labels.needs_session`. A spec the user has not approved
 leaves the label on.
+
+**Gate 4c: from spec to plan.** Once the user has approved the spec, call
+`/lighthouse-review-spec <absolute spec path>` (if installed) in this session, without a question:
+the user does not have to ask for the review. Without that skill `/lighthouse-write-handoff`
+follows at once. The review's close hands on to `/lighthouse-write-handoff`, which gives
+advice and asks one question for the reviewed spec: *interactive* (`superpowers:writing-plans` in
+a fresh window) or *controller* (`next: /superpowers:writing-plans`, Status `Controller`). With a
+block (*Blocked?*) the review runs too, and its close ends at `wait for #<x>`. In a controller
+run (if present) brainstorming is a handoff (above) and nothing changes.
 
 #### Scout: reconnaissance at 4b and 4c
 
@@ -348,7 +359,16 @@ plans to `lighthouse config paths.plans` — not the superpowers
 plugin's own folder. Name the file form too, `<date>-issue-<nr>-<slug>.md` for a plan and
 `<date>-issue-<nr>-<slug>-design.md` for a spec, instead of the superpowers default
 `<date>-<topic>-design.md`: `/lighthouse-write-pr` finds a work file only by `-issue-<nr>-` in its
-name. Hand `superpowers:writing-plans` one more instruction: the plan has a task
+name.
+
+Hand `superpowers:brainstorming` three more instructions. It ends at the approved spec and does
+not call `superpowers:writing-plans`: the spec review comes first (*Gate 4c: from spec to plan*).
+Every claim the spec makes about existing code (a count, the callers, what a function does or
+does not do, that a command exists) names the file and line it comes from, and is checked with
+Grep or Read before the spec goes to review. Everything the spec prescribes under
+`[project] code_language_paths` (names, protocol keys, sample texts in code, changelog
+fragments) is English, also when the spec itself is in the project language. Hand
+`superpowers:writing-plans` that last instruction too, for the plan. Hand `superpowers:writing-plans` one more instruction: the plan has a task
 *Update docs*, which names per area the plan touches what changes in its area doc
 (`docs/architecture/<area>.md`, under `[paths] architecture`), or why nothing does.
 `/lighthouse-write-pr` checks it with `lighthouse architecture affected`.
@@ -361,6 +381,7 @@ name. Hand `superpowers:writing-plans` one more instruction: the plan has a task
 - ✅ Get the route from `lighthouse-route-issue` and copy its line literally before the next
   `Skill` call · ❌ route yourself, summarise the line, or name it only after handing on
 - ✅ After b: write the plan (commit it only when it is tracked), then `/lighthouse-write-handoff` with the choice review, controller (if present) or interactive · ❌ SDD in the same session, or skip the plan review without a decision of the user
+- ✅ After an approved spec at 4c: `/lighthouse-review-spec` (if installed) in the same session, then the choice interactive or controller · ❌ ask whether to review, or start `superpowers:writing-plans` before the review
 - ✅ `lighthouse route-mark` after the route line, when the route runs · ❌ a hand-built marker, or a marker on a stop
 - ✅ Name the project path when handing on · ❌ let superpowers choose its own default folder
 - ✅ At 4b/4c call the scout or skip it with a concrete reason · ❌ skip it silently

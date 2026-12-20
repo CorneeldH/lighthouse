@@ -46,8 +46,10 @@ func newMeasureRecoveryCommand(env measureRecoveryEnv) *cobra.Command {
 	var repoDir, dbPath string
 	var days int
 	cmd := &cobra.Command{
-		Use:   "measure-recovery --repo-dir <path> [--days N] [--db <path>]",
-		Short: "Measure the recovery after merge of the PRs of a repo and store it",
+		Example:     "  lighthouse measure-recovery --repo-dir . --days 14",
+		Annotations: agentNotes(annJSON, "it stores the measurement in lighthouse.db and prints only the traits it could not record"),
+		Use:         "measure-recovery --repo-dir <path> [--days N] [--db <path>]",
+		Short:       "Measure the recovery after merge of the PRs of a repo and store it",
 		Long: "Measure, for every PR that merged in the last N days and for every open measurement\n" +
 			"outside that span, which fixes, reverts, bug issues and reopenings (of the issue of the PR,\n" +
 			"closed by that PR) followed it within 7 days, and store\n" +

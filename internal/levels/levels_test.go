@@ -168,3 +168,47 @@ func TestBaseHooksMatchPack(t *testing.T) {
 		t.Fatalf("BaseHooks %v, pack base hooks %v", got, want)
 	}
 }
+
+func TestParsePrevents(t *testing.T) {
+	f, err := Parse([]byte("[prevents]\nmd-link-check = \"A broken link.\"\n\n[light.components]\nmd-link-check = \"off\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Prevents["md-link-check"] != "A broken link." {
+		t.Fatalf("Prevents = %v", f.Prevents)
+	}
+	if _, ok := f.Levels["prevents"]; ok {
+		t.Fatal("prevents parsed as a level")
+	}
+}
+
+func TestFileNames(t *testing.T) {
+	f, err := Parse([]byte(`base = ["run.sh"]
+on = ["a"]
+
+[prevents]
+unknown = "x"
+
+[owners]
+"x.sh" = "b"
+"y.sh" = "base"
+"z.sh" = "a"
+
+[light.components]
+c = "off"
+"run.sh" = "on"
+
+[light.flags]
+labels = false
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	comps, flags := f.Names()
+	if want := []string{"a", "b", "c", "run.sh"}; !slices.Equal(comps, want) {
+		t.Fatalf("components = %v, want %v", comps, want)
+	}
+	if want := []string{"labels"}; !slices.Equal(flags, want) {
+		t.Fatalf("flags = %v, want %v", flags, want)
+	}
+}

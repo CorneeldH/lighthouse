@@ -180,7 +180,7 @@ func TestUpgradeNeverOverwritesLocalEdits(t *testing.T) {
 		if got := read(t, root, strategyRel); got != mine {
 			t.Fatalf("strategie.md = %q", got)
 		}
-		if !strings.Contains(r.err, "direction: "+strategyRel+" exists; left as it is") {
+		if !regexp.MustCompile(`direction: \d+ documents present\n`).MatchString(r.err) {
 			t.Errorf("stderr lacks the exists line:\n%s", r.err)
 		}
 	}
@@ -282,5 +282,24 @@ func TestSafeRelRejectsBackslashAndVolume(t *testing.T) {
 		if safeRel("paths.strategy", p) == nil {
 			t.Errorf("safeRel accepted %q", p)
 		}
+	}
+}
+
+// An upgrade without change says the files that exist once per kind, not once per file.
+func TestUpgradeNoChangesIsQuiet(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "lighthouse.toml", "[project]\nlanguage = \"en\"\n\n[paths]\nlabels = \""+taxRel+"\"\nstrategy = \""+strategyRel+"\"\ntenets = \""+tenetsRel+"\"\nareas = \""+areasRel+"\"\n\n[labels]\narea_prefix = \"2-area:\"\n")
+	write(t, root, taxRel, taxonomy)
+	dp := withPacks(directionPacks(t))
+	mustRun(t, root, all(dp, yes))
+	r := mustRun(t, root, all(dp, yes, upgrade))
+	if r.out != "No changes.\n" {
+		t.Errorf("stdout = %q", r.out)
+	}
+	if strings.Contains(r.err, "exists; left as it is") {
+		t.Errorf("stderr has a per-file line:\n%s", r.err)
+	}
+	if n := strings.Count(r.err, "direction:"); n != 1 {
+		t.Errorf("stderr has %d direction lines:\n%s", n, r.err)
 	}
 }

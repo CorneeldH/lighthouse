@@ -47,6 +47,9 @@ type GitHub struct {
 	HTTP                 *http.Client
 	// Board is the [forge.board] of the repo; nil makes every board method fail.
 	Board *repoconfig.Board
+	// LabelStatus makes the status of an issue its status label (forge.status = "labels"): the
+	// four board methods then read and write labels, not a board. nil: board mode.
+	LabelStatus *repoconfig.Labels
 	// EnrichMemo makes enrich remember the Mergeable and Checks of an open pull request per
 	// (repo, number, head) for the life of the client, so a tick asks each once. Only a client
 	// that lives one tick sets it; a long-lived one (serve, the pusher) must read them fresh.

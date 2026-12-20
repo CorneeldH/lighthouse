@@ -198,7 +198,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody`
   (pr-create-gate), `internal/workflowguard` (workflow-push-gate) and `internal/weakening`
   (test-weakening-check). `internal/levelreport` is the
-  only place the level report is built; `lighthouse level` and `serve` share it.
+  only place the level report is built; `lighthouse level`, `lighthouse steer` and `serve` share it.
+  Each `levels.toml` has a `[prevents]` table (the problem a component stops), read by `internal/levels`.
 - **Weakened tests.** `test-weakening-check` (PostToolUse `Bash`, `log` on every level) reads the
   commits a `git commit` call added, counted from the reflog of `HEAD` against a pre-record kept in
   its own subdirectory of `commitgate.StateDir`, and reports five cases: `deleted-test`,
@@ -215,8 +216,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   goes through `internal/gitpath` so that Windows output compares the same.
 - **The chain on a forge.** The skills talk to the forge through `lighthouse forge`, built on
   `internal/forge` (GitHub over REST, GitLab, contract in `internal/forge/forgesuite`, fakes in
-  `internal/forge/forgetest` and `internal/forge/gitlabtest`). `internal/boardstart` moves the
-  board status, `internal/issuestate` holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
+  `internal/forge/forgetest` and `internal/forge/gitlabtest`). With `[forge] status = "labels"` (see [labelstatus](../woordenlijst.md)) the four board methods of `forge.Forge` read and write one status label per issue instead of a board (`internal/repoconfig` `Labels.StatusEdit` computes the edit, `internal/config` holds `forge.status` and the `labels.status_*` keys), and a `[forge.board]` table beside it is a config error. `internal/boardstart` moves the board status, `internal/issuestate`
+  holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
   posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
@@ -231,29 +232,30 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   architecture affected`: it derives the touched areas from the diff and exits 1 while an area has
   no doc change in it (`--except <area>` with a reason in the AC cell is the only way out).
   `review-spec`/`review-plan` run one Codex round (`internal/review`) after `direction refs <file>`.
+- **UI evidence.** `lighthouse evidence publish` commits a UI row's screenshot to the orphan branch
+  `lighthouse-evidence`; `evidence run` checks its provenance ([details](../ui-evidence.md)).
 - **Review findings.** `roborev-gate record --done` writes a roborev record next to its state (`internal/roborev/reviewrecord.go`, `<data>/roborev-review/<chain>/<attempt>/record.json`, one chain per round), and `review-index` (`internal/review/index.go`) puts it in `findings` next to the plan and spec records, as `pr_review` with `reviewer_source = roborev` and no `review_runs` row; the text stays in the records, where the scheduled job `reflect` reads it ([dispatcher](dispatcher.md), [review-index.md](../review-index.md)).
-- **Audits.** `internal/worktreeaudit` judges worktrees and branches, `internal/checkinstr` checks
-  the instruction layer, `internal/hookcheck` checks that every installed hook runs, and
+- **Audits.** `internal/worktreeaudit` judges worktrees and branches (rows as data: `RowDoc`), `internal/checkinstr` checks the
+  instruction layer, `internal/hookcheck` checks every installed hook runs (with `Env.Quiet`, as `init` runs it: only deviations and one summary line; its CRLF step skips binary files and files `git check-ignore` names, such as `__pycache__/*.pyc`), and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
-- **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking
-  rule; `internal/packcontract` holds the contract tests on the skill text, and
-  `internal/scriptcase` with `internal/procrun` replays the `gh` and `git` calls of the skill
-  commands.
+- **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule;
+  `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
+  `internal/procrun` replays the `gh` and `git` calls of the skill commands.
 
 ## Invariants
 
 - A gate that cannot check says `COULD NOT CHECK` (exit 3) instead of passing: an unknown or
-  panicking hook exits 3, `internal/hook/hook_test.go:TestUnknownHookExits3` and
-  `internal/hook/hook_test.go:TestPanickingHookExits3`.
+  panicking hook exits 3, `internal/hook/hook_test.go:TestUnknownHookExits3` and `internal/hook/hook_test.go:TestPanickingHookExits3`.
 - No core hook blocks with a bare exit code; every block goes through a declared reason, `internal/hook/static_test.go:TestNoBareBlockCodeInCoreHooks`.
 - Every blocking rule of a core hook has a canary case and every canary case has its rule,
-  `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and
-  `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
+  `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
 - Every blocking message ends in a `Next:` paragraph (not `COULD NOT CHECK`, `usage-gate`, pack shell hooks; `memory-gate` does), `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext`, `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext`, `internal/hooks/memorygate_test.go:TestMemoryDeniedEndsInNext`.
 - A canary never skips, `internal/canary/lists_test.go:TestCanaryNeverSkips`.
 - A commit on `main` is blocked, also from a linked worktree, `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
 - `--no-verify` is blocked on every branch, also when main-commit-gate is off, `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.
+- `worktree-check` blocks an `Edit` or `Write` into the main checkout of the session's repo on the default branch from `standard` on and only warns at `light`; the allow-main escape file lets the write through, a path git ignores is told it is never committed and nothing on main cleans it up, and a check that cannot run blocks with `COULD NOT CHECK`, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckBlocksOnTheMainCheckoutAtStandard`, `TestWorktreeCheckWarnsAtLight`, `TestWorktreeCheckAllowMainLetsTheWriteThrough`, `TestWorktreeCheckBlockMessageForAnIgnoredPath` and `TestWorktreeCheckCouldNotCheckBlocksAtStandard`.
+- `worktree-check` leaves a linked worktree, another branch and a path outside any repo free and only warns for the main checkout of another repo, so a controller run notices nothing; a session in a worktree is still blocked at its own main checkout. `bash-write-check` does not carry the check, so a Bash write or a write by a tool's own process (such as the superpowers companion) is not caught, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentInALinkedWorktreeAtStandard`, `TestWorktreeCheckStaysSilentOnAFeatureBranchAtStandard`, `TestWorktreeCheckStaysSilentOutsideAnyRepoAtStandard`, `TestWorktreeCheckOnlyWarnsForAnotherRepoOnMain` and `TestWorktreeCheckBlocksAWorktreeSessionWritingIntoItsOwnMainCheckout`.
 - Every file that reads a git path imports `internal/gitpath`, `internal/gitpath/guard_test.go:TestEveryGitPathReadUsesGitpath`.
 - `ParseArtefactMeta` keeps unknown metadata keys in `Extra` in line order, also past a renamed legacy key, `internal/protocol/artefact_extra_order_test.go:TestParseArtefactMetaKeepsExtraOrder`.
 - The forge clients keep one contract, GitHub and GitLab alike, `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`.
@@ -265,9 +267,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A record keeps a copy of the work file it reviewed, `internal/review/record_test.go:TestWriteCopiesWorkFileIntoRecordDir`.
 - `plan-review-record start` puts the attempt directory under `.lighthouse/work/<kind>-review/` in the repository, never under `TMPDIR`: a round file outside the project asks a controller run for a permission that no rule on one path ever answers again (#997). Its own `.gitignore` keeps the work tree clean for `review-pair`, `internal/cli/planreviewrecord_test.go:TestStartAttemptDirLeavesTheTreeClean`.
 - `review-plan` and `review-spec` name their prompts and schemas with the path from the repo root of the harness copy (`.claude/skills/lighthouse-<name>/...`, `.agents/skills/lighthouse-<name>/...`), never bare: a session that guesses the path asks for one that does not exist (#906, #942), `internal/packs/core_test.go:TestReviewSkillsNameOwnFilesFromRepoRoot`.
-- `architecture affected` exits 1 for an untouched area, and 2 when it cannot measure,
-  `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and
-  `internal/architecture/affected_test.go:TestAffectedEmptyDiffExits2`.
+- `architecture affected` exits 1 for an untouched area, and 3 when it cannot measure, `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with
   `lighthouse config worktree.root`, not through an `init` placeholder, because `init --upgrade`
   would rewrite every skill whenever `[worktree] root` changes,
@@ -281,6 +281,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR
   or the session's own cwd gives none, `internal/worktreeaudit/fixtures_test.go:TestRenderCases`.
 - close-issue's after-merge check (B7) hands off to `start-issue` without a question only when every open criterion is code or docs, and once per PR, `internal/packcontract/closeissue_test.go:TestCloseIssueB7CodeOrDocsNeedsNoQuestion`.
+- After an approved spec at gate 4c, start-issue runs review-spec in the same session, and write-handoff then gives advice and asks interactive or controller for the reviewed spec; an unreviewed spec is never posted to the controller without a question, `internal/packcontract/issueflow_test.go:TestStartIssueReviewsTheApprovedSpecBeforeThePlanChoice` and `internal/packcontract/issueflow_test.go:TestHandoffSpecSeamAsksInteractiveOrController`. write-pr's watch treats a `cancel` check as no `fail`, `internal/packcontract/writepr_test.go:TestWritePRV5HandsOffToCloseIssue`.
 - write-issue writes an acceptance criterion as a result observable after the merge, never an action, and start-issue reports an action criterion with a measurable form without blocking the start, `internal/packcontract/writeissue_test.go:TestWriteIssueAcceptanceCriterionNamesAResultNotAnAction` and `internal/packcontract/issueflow_test.go:TestStartIssueReportsAnActionCriterionWithoutBlocking`.
 - The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses`
   and `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
@@ -343,9 +344,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/unblock/unblock_test.go:TestNotCompletedReleasesNothing` and
   `internal/unblock/unblock_test.go:TestFailingCommentLeavesTheLabel`.
 - `lighthouse route-mark <nr> <gate>` is telemetry, not a gate: it marks only a route that runs
-  and skips a repeat of the newest marker's gate; `start-issue` goes on whatever it prints. A marker
-  without a stop makes `triage` skip the issue, so it never lands on `Controller`,
+  and skips a repeat of the newest marker's gate; `start-issue` goes on whatever it prints. A marker without a stop makes `triage` skip the issue, so it never lands on `Controller`,
   `internal/routemark/routemark_test.go:TestRunSkipsSameGate` and `internal/triage/facts_test.go:TestCandidateSkipsRouteMark`.
+- `issuestate.GateZero` stops only on `blocked_external` (also next to a `blocked_issue` with an open blocker) and on `blocked_issue` without an open blocker; an open blocker alone is no gate 0 stop, `triage` judges the issue and keeps it off `Controller` (unless its only open blocker is already active), `internal/issuestate/state_test.go:TestGateZero`.
 - `write-issue` and `map-planned` name no label, path or field of one repo's map; they come from
   the taxonomy table of the repo they run in, and without a table or row nothing changes,
   `internal/packcontract/mapplanned_test.go:TestMapPlannedSkillNamesNoLabelOrPath` and
@@ -366,8 +367,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Rejected approaches
 
-- A model or external detector in a hook that runs on every write: too slow, costs money, does
-  not work offline (direction doc, N1).
+- A model or external detector in a hook on every write: too slow, costs money, not offline (N1).
 - A merge command in `lighthouse forge`: only the tick merges, deterministically (N2).
 - The issue comment as the source of a spec or plan, a comment id or hash as the work-file key, and
   "the diff touches `docs/`" as the `Docs` check: see [meta](meta.md).

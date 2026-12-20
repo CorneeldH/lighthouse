@@ -93,15 +93,15 @@ func TestCheck_statusesNeverMerged(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, text.String())
 		}
 	}
-	var js bytes.Buffer
-	if err := RenderJSON(&js, rs); err != nil {
+	js, err := json.Marshal(JSONValue(rs))
+	if err != nil {
 		t.Fatal(err)
 	}
 	var got []struct {
 		Key             string
 		Upstream, Local *struct{ Status string }
 	}
-	if err := json.Unmarshal(js.Bytes(), &got); err != nil {
+	if err := json.Unmarshal(js, &got); err != nil {
 		t.Fatal(err)
 	}
 	found := false
@@ -114,7 +114,7 @@ func TestCheck_statusesNeverMerged(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("mytool missing from json:\n%s", js.String())
+		t.Errorf("mytool missing from json:\n%s", string(js))
 	}
 	if !tool.HasError() {
 		t.Error("HasError false with an upstream error")
@@ -170,17 +170,17 @@ func TestCheck_brokenPinIsError(t *testing.T) {
 	}
 }
 
-func TestRenderJSON_shape(t *testing.T) {
+func TestJSONValue_shape(t *testing.T) {
 	rs := []PinResult{
 		{Key: "a", Kind: "tool", Upstream: &Result{Status: StatusBehind, Detail: "d"}},
 		{Key: "b", Kind: "skill", Upstream: &Result{Status: StatusCurrent}, Local: &Result{Status: StatusAhead, Detail: "x"}},
 	}
-	var buf bytes.Buffer
-	if err := RenderJSON(&buf, rs); err != nil {
+	buf, err := json.Marshal(JSONValue(rs))
+	if err != nil {
 		t.Fatal(err)
 	}
 	var got []map[string]json.RawMessage
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+	if err := json.Unmarshal(buf, &got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 {
@@ -201,8 +201,8 @@ func TestRenderJSON_shape(t *testing.T) {
 			t.Errorf("%s missing", k)
 		}
 	}
-	if strings.Contains(buf.String(), "Commits") || strings.Contains(buf.String(), "Releases") {
-		t.Errorf("json leaks lane-only fields: %s", buf.String())
+	if strings.Contains(string(buf), "Commits") || strings.Contains(string(buf), "Releases") {
+		t.Errorf("json leaks lane-only fields: %s", string(buf))
 	}
 }
 
@@ -250,5 +250,86 @@ func TestMeasureLocalNilHTTPGetSkips(t *testing.T) {
 	}
 	if len(Drift(rs)) != 0 {
 		t.Error("a skipped measurement must not drift")
+	}
+}
+
+const (
+	svcPin           = "svc"
+	versionURLOfToml = "http://127.0.0.1:1/v"
+	askedFmt         = "asked %q, local %+v"
+)
+
+func hostToolEnv(root string, h HostTool, asked *string, getErr error) Env {
+	return Env{Root: root, HostTools: map[string]HostTool{svcPin: h},
+		HTTPGet: func(_ context.Context, url string) (string, error) {
+			*asked = url
+			return `{"version":"v0.51.0"}`, getErr
+		}}
+}
+
+func TestMeasureLocalHostURLBeatsVersionURL(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	var asked string
+	env := hostToolEnv(root, HostTool{BaseURL: "http://100.64.0.1:8080/"}, &asked, nil)
+	got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), svcPin)
+	if asked != "http://100.64.0.1:8080/v" || got.Local == nil || got.Local.Status != StatusCurrent {
+		t.Fatalf(askedFmt, asked, got.Local)
+	}
+}
+
+func TestMeasureLocalWithoutHostToolKeepsVersionURL(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	var asked string
+	env := hostToolEnv(root, HostTool{}, &asked, nil)
+	env.HostTools = nil
+	got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), svcPin)
+	if asked != versionURLOfToml || got.Local == nil || got.Local.Status != StatusCurrent {
+		t.Fatalf(askedFmt, asked, got.Local)
+	}
+}
+
+func TestMeasureLocalHostDisabledIsNoError(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	var asked string
+	env := hostToolEnv(root, HostTool{Disabled: true}, &asked, nil)
+	got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), svcPin)
+	if asked != "" || got.Local == nil || got.Local.Status == StatusError || !strings.Contains(got.Local.Detail, "uit") {
+		t.Fatalf(askedFmt, asked, got.Local)
+	}
+	if got.HasError() {
+		t.Error("a tool that is off on this host must not be an error")
+	}
+}
+
+func TestMeasureLocalErrorNamesURLAndSource(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	for name, tc := range map[string]struct {
+		host        HostTool
+		url, source string
+	}{
+		"host.toml":       {HostTool{BaseURL: "http://100.64.0.1:8080"}, "http://100.64.0.1:8080/v", "host.toml"},
+		"lighthouse.toml": {HostTool{}, versionURLOfToml, "lighthouse.toml"},
+	} {
+		var asked string
+		env := hostToolEnv(root, tc.host, &asked, errors.New("refused"))
+		got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), svcPin)
+		if got.Local == nil || got.Local.Status != StatusError ||
+			!strings.Contains(got.Local.Detail, tc.url) || !strings.Contains(got.Local.Detail, tc.source) {
+			t.Errorf("%s: local %+v", name, got.Local)
+		}
+	}
+}
+
+func TestHostVersionURL(t *testing.T) {
+	for base, want := range map[string]string{
+		"http://h:8080":         "http://h:8080/v",
+		"http://h:8080/":        "http://h:8080/v",
+		"http://h/base/":        "http://h/base/v",
+		"http://h/base?token=x": "http://h/base/v?token=x",
+		"http://h/base#frag":    "http://h/base/v",
+	} {
+		if got := hostVersionURL(base, versionURLOfToml); got != want {
+			t.Errorf("hostVersionURL(%q) = %q, want %q", base, got, want)
+		}
 	}
 }

@@ -99,6 +99,9 @@ var exemptions = []exemption{
 	{exact: []string{"internal/cli/level.go", "internal/pusher/pusher_test.go"}, strip: []string{"docs/tick.md"}},
 	// A doc comment points at docs/workplace.md; Go reads no file there.
 	{exact: []string{"internal/dispatch/apply_scheduled.go"}, strip: []string{"docs/workplace.md"}},
+	// The map tests name docs/site/data/... as paths in a fixture repo in t.TempDir(), or as text in a
+	// [[map]] block; Go reads no file there.
+	{exact: []string{"internal/cli/map_test.go", "internal/maps/ref_test.go", "internal/repoconfig/maps_test.go"}, strip: []string{"docs/"}},
 	// docs/map is the publish_dir of the map-refresh job: a path in a temp repo, never this repo.
 	{exact: []string{"internal/scheduled/maprefresh/e2e_test.go", "internal/scheduled/maprefresh/maprefresh_test.go"}, strip: []string{"docs/"}},
 	// ci/changelog reads changelog.d/ of the checkout only during check and release, in jobs
@@ -154,6 +157,12 @@ var exemptions = []exemption{
 	// docs/... are map documents and changelog.d is the fragment directory of the target repo of
 	// the job (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapplanned/", strip: []string{"docs/", "changelog.d"}},
+	// docs/install.md#send-to-a-hub is a pointer printed in the no-hub note of `lighthouse steer`; its
+	// test only checks that the target exists, which goDocs already covers.
+	{exact: []string{"internal/cli/steer.go", "internal/cli/steer_test.go"}, strip: []string{"docs/install.md"}},
+	// docs/site/data/catalog.json is the catalog the map-review job reviews in the work tree of its
+	// run (a temp repo in tests), never this repo's.
+	{prefix: "internal/scheduled/mapreview/", strip: []string{"docs/"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

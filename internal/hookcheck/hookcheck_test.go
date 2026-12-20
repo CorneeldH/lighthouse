@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -233,6 +234,32 @@ func TestRunCRLFIsFail(t *testing.T) {
 	}
 }
 
+func TestRunCRLFSkipsIgnoredAndBinaryFiles(t *testing.T) {
+	withoutSmoke(t)
+	cases := []struct {
+		name, rel, body string
+		ignore          string
+	}{
+		{"ignored pyc under __pycache__", ".claude/hooks/lighthouse/x/__pycache__/y.pyc", "a\r\nb", "__pycache__/\n"},
+		{"ignored pyc in a directory that left the pack", ".claude/hooks/lighthouse/usage-guard/__pycache__/resume.cpython-312.pyc", "\x00\r\n", "__pycache__/\n"},
+		{"ignored text file", ".claude/hooks/lighthouse/x/notes.txt", "a\r\nb\n", "notes.txt\n"},
+		{"untracked binary with a NUL byte", ".claude/hooks/lighthouse/x/blob.bin", "\x00\r\n\x01", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := newFixture(t, "v1.0.0")
+			if c.ignore != "" {
+				writeFile(t, root, ".gitignore", c.ignore)
+			}
+			writeFile(t, root, c.rel, c.body)
+			code, out, _ := run(testEnv(t, root))
+			if code != 0 || strings.Contains(out, "CRLF line endings,") || strings.Contains(out, "FAIL") {
+				t.Fatalf("exit %d, want 0 and no FAIL:\n%s", code, out)
+			}
+		})
+	}
+}
+
 func TestRunUnregisteredHookIsFail(t *testing.T) {
 	withoutSmoke(t)
 	root := newFixture(t, "v1.0.0")
@@ -317,8 +344,8 @@ func TestRunCouldNotCheck(t *testing.T) {
 			root := newFixture(t, "v1.0.0")
 			c.setup(t, root)
 			code, out, errOut := run(testEnv(t, root))
-			if code != 2 || !strings.HasPrefix(errOut, "check-hooks: COULD NOT CHECK — ") || !strings.Contains(errOut, c.want) || out != "" {
-				t.Fatalf("exit %d, stdout %q, stderr %q; want 2, no stdout and COULD NOT CHECK naming %q", code, out, errOut, c.want)
+			if code != 3 || !strings.HasPrefix(errOut, "check-hooks: COULD NOT CHECK — ") || !strings.Contains(errOut, c.want) || out != "" {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want 3, no stdout and COULD NOT CHECK naming %q", code, out, errOut, c.want)
 			}
 		})
 	}
@@ -326,8 +353,74 @@ func TestRunCouldNotCheck(t *testing.T) {
 	t.Run("root is no directory", func(t *testing.T) {
 		env := testEnv(t, filepath.Join(t.TempDir(), "absent"))
 		code, _, errOut := run(env)
-		if code != 2 || !strings.HasPrefix(errOut, "check-hooks: COULD NOT CHECK — ") {
-			t.Fatalf("exit %d, stderr %q; want 2 and COULD NOT CHECK", code, errOut)
+		if code != 3 || !strings.HasPrefix(errOut, "check-hooks: COULD NOT CHECK — ") {
+			t.Fatalf("exit %d, stderr %q; want 3 and COULD NOT CHECK", code, errOut)
 		}
 	})
+}
+
+// quietFixture is a fixture whose every hook is one stub run.sh.
+func quietFixture(t *testing.T, runSh string) (string, Env) {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is not on the PATH")
+	}
+	root := newFixture(t, "v1.0.0")
+	writeFile(t, root, ".claude/hooks/lighthouse/run.sh", "#!/bin/sh\n"+runSh)
+	return root, testEnv(t, root)
+}
+
+// Classification: cli-output. Fails when quiet mode prints the ok lines or no summary line.
+func TestRunQuietPrintsOneSummaryLine(t *testing.T) {
+	_, env := quietFixture(t, "exit 0\n")
+	env.Quiet = true
+	code, out, _ := run(env)
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	re := regexp.MustCompile(`^ok    \d+ checks passed \(hooks, registration, line endings\)\n$`)
+	if !re.MatchString(out) || strings.Contains(out, "ok    hook") {
+		t.Fatalf("want exactly one summary line, got:\n%s", out)
+	}
+}
+
+// Classification: cli-output. Fails when quiet mode hides a FAIL or the finding count, or prints
+// ok lines or a summary next to a finding.
+func TestRunQuietKeepsFailAndFindingCount(t *testing.T) {
+	_, env := quietFixture(t, "exit 1\n")
+	env.Quiet = true
+	code, out, _ := run(env)
+	if code != 1 || !strings.Contains(out, "FAIL  hook ") || !strings.Contains(out, "finding(s).") {
+		t.Fatalf("exit %d, want 1 with FAIL lines and the finding count:\n%s", code, out)
+	}
+	if strings.Contains(out, "ok    ") || strings.Contains(out, "checks passed") {
+		t.Fatalf("no ok line or summary next to a finding:\n%s", out)
+	}
+}
+
+// Classification: cli-output. Fails when a normal run stops printing the full ok list.
+func TestRunNotQuietUnchanged(t *testing.T) {
+	_, env := quietFixture(t, "exit 0\n")
+	code, out, _ := run(env)
+	if code != 0 || !strings.Contains(out, "ok    hook ") || !strings.Contains(out, "ok    no CRLF line endings") || strings.Contains(out, "checks passed") {
+		t.Fatalf("exit %d, want the full ok list without a summary:\n%s", code, out)
+	}
+}
+
+// Classification: cli-output. Fails when the summary claims hooks passed that did not run.
+func TestRunQuietSkippedSmokeOmitsHooksFromSummary(t *testing.T) {
+	root := newFixture(t, "v1.0.0")
+	env := testEnv(t, root)
+	env.Quiet = true
+	// A SKIPPED smoke without a Git Bash FAIL: replace step 3 by one that skips.
+	saved := smokeStep
+	smokeStep = func(_ Env, _ []registration, _ string, r *report) { r.skip("hooks not run") }
+	t.Cleanup(func() { smokeStep = saved })
+	code, out, _ := run(env)
+	if code != 0 || !strings.Contains(out, "SKIPPED  hooks not run") {
+		t.Fatalf("exit %d, want the SKIPPED line:\n%s", code, out)
+	}
+	if !strings.Contains(out, "checks passed (registration, line endings)") || strings.Contains(out, "hooks,") {
+		t.Fatalf("summary must not name hooks:\n%s", out)
+	}
 }

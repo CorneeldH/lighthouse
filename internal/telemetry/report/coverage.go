@@ -26,6 +26,7 @@ type CoverageLine struct {
 type CoverageReport struct {
 	Lines       []CoverageLine `json:"lines"`
 	NotMigrated bool           `json:"not_migrated"`
+	Machines    []MachineSeen  `json:"machines"`
 }
 
 // Notes of the lines that are not measured.

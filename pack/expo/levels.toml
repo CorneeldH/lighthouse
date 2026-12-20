@@ -1,2 +1,5 @@
 # The expo package has one component and no level switches it.
 on = ["skill:refresh-expo-lockfiles"]
+
+[prevents]
+"skill:refresh-expo-lockfiles" = "A stale Expo lockfile."

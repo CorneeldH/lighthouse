@@ -2,11 +2,11 @@ package pins
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -29,6 +29,18 @@ type Env struct {
 	InstalledPlugins string // "" means DefaultInstalledPlugins()
 	ToolTimeout      time.Duration
 	HTTPGet          HTTPGetter // nil: a pin with a version_url has no local measurement
+	// HostTools is what host.toml says about a pin with a version_url, by pin name. A pin that is
+	// not in it keeps the version_url of lighthouse.toml.
+	HostTools map[string]HostTool
+}
+
+// HostTool is the machine-local setting of one tool pin: where its version endpoint lives on this
+// host, or that the tool is off here.
+type HostTool struct {
+	// BaseURL is the base URL of the tool; the version path of the pin's version_url is appended.
+	BaseURL string
+	// Disabled is true when the host switched the tool off: the pin is not measured here.
+	Disabled bool
 }
 
 // DefaultInstalledPlugins is Claude Code's installed_plugins.json of the current user.
@@ -156,10 +168,44 @@ func measureLocal(ctx context.Context, env Env, p Pin) Result {
 	case p.Kind == KindPlugin:
 		return MeasurePlugin(p, env.InstalledPlugins, env.Worktree)
 	case p.VersionURL != "":
-		return MeasureToolHTTP(ctx, env.HTTPGet, p, env.ToolTimeout)
+		return measureHTTP(ctx, env, p)
 	default:
 		return MeasureTool(ctx, env.Run, p, env.ToolTimeout)
 	}
+}
+
+// measureHTTP measures a pin with a version_url. host.toml comes first: its base URL plus the
+// path of version_url, or a note that the tool is off on this host. Otherwise version_url holds.
+func measureHTTP(ctx context.Context, env Env, p Pin) Result {
+	h, ok := env.HostTools[p.Name]
+	switch {
+	case ok && h.Disabled:
+		return Result{Status: StatusCurrent, Detail: p.Name + " staat op deze host uit (host.toml, enabled = false); niet gemeten"}
+	case ok && h.BaseURL != "":
+		return measureHTTPAt(ctx, env.HTTPGet, p, hostVersionURL(h.BaseURL, p.VersionURL), "host.toml", env.ToolTimeout)
+	}
+	return measureHTTPAt(ctx, env.HTTPGet, p, p.VersionURL, "lighthouse.toml", env.ToolTimeout)
+}
+
+// hostVersionURL puts the path of the pin's version_url behind the path of the base URL of the
+// host. A query or fragment of the base never ends up inside the path; the query of version_url
+// wins over the one of the base.
+func hostVersionURL(base, versionURL string) string {
+	b, err := url.Parse(base)
+	if err != nil {
+		return strings.TrimRight(base, "/")
+	}
+	b.Fragment, b.RawFragment = "", ""
+	v, err := url.Parse(versionURL)
+	if err != nil {
+		return b.String()
+	}
+	b.Path = strings.TrimRight(b.Path, "/") + v.Path
+	b.RawPath = ""
+	if v.RawQuery != "" {
+		b.RawQuery = v.RawQuery
+	}
+	return b.String()
 }
 
 // Drift keeps the pins that have a measurement which is not current.
@@ -211,13 +257,11 @@ func toJSONResult(r *Result) *jsonResult {
 	return &jsonResult{Status: r.Status, Detail: r.Detail}
 }
 
-// RenderJSON writes the results as one JSON array; a measurement that did not run is absent.
-func RenderJSON(w io.Writer, rs []PinResult) error {
+// JSONValue is the machine form of the results, one array; a measurement that did not run is absent.
+func JSONValue(rs []PinResult) any {
 	out := make([]jsonPin, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, jsonPin{Key: r.Key, Kind: r.Kind, Upstream: toJSONResult(r.Upstream), Local: toJSONResult(r.Local)})
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	return out
 }

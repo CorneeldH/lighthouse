@@ -3,11 +3,13 @@ area: server
 summary: "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows questions, runs and usage."
 packages:
   - internal/forgecache
+  - internal/hubsync
   - internal/overview
   - internal/priorities
   - internal/prioweight
   - internal/report
   - internal/server
+  - internal/steer
   - internal/store
   - internal/telemetry/report/...
   - internal/web
@@ -22,18 +24,20 @@ paths:
 | Unit | Description |
 |---|---|
 | [internal/forgecache](../../internal/forgecache) | Package forgecache is the persistent store behind the forge's ETag cache: one SQLite file next to the state database, shared by every lighthouse process. |
+| [internal/hubsync](../../internal/hubsync) | Package hubsync is the wire protocol between a work machine and the hub: what a record looks like on the line, which columns travel, and how paths and log lines are made safe to send. |
 | [internal/overview](../../internal/overview) | Package overview builds the lists of open questions and returned issues from the forge. |
 | [internal/priorities](../../internal/priorities) | Package priorities builds the data of the prioritisation view: per repository the open issues with milestone, open blockers and board Status, and the open milestones with counts. |
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps. |
 | [internal/report](../../internal/report) | Package report builds the periodic report of a repository. |
 | [internal/server](../../internal/server) | Package server builds the HTTP handler of lighthouse serve. |
+| [internal/steer](../../internal/steer) | Package steer builds the Steer report: per component the stand, the log of every machine and what it prevents. |
 | [internal/store](../../internal/store) | Package store opens the SQLite database that serve, tick and run share. |
 | [internal/telemetry/report](../../internal/telemetry/report) | Package report holds the classification and labelling rules of the telemetry UI and loads its dataset. |
 | [internal/telemetry/report/e2efixture](../../internal/telemetry/report/e2efixture) | Command e2efixture seeds a lighthouse.db for the Playwright tests of the Telemetry and Controller tabs (web/e2e): it migrates the database at the given path and writes one closed trajectory with a run, its setup and usage, a plan review with one adopted finding, a question and a recovered PR. |
 | [internal/web](../../internal/web) | Package web embeds the built single-page app, or a placeholder when it is not built. |
 | [web/](../../web) | The single-page app (React, Vite) that the binary embeds once it is built. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [usage](usage.md)
 
 **Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md)
 <!-- lighthouse:end architecture -->
@@ -67,26 +71,25 @@ own; it shows what the tick, triage and the board decide. The periodic report of
     (<status>)`, only with a `webCommit`), a serve-log warning and the banner `StaleUiBanner`
     (`web/src/components/Header.tsx`), all only on `stale`. Repair: [Build from a clone](../install.md#build-from-a-clone).
   - `/ui-build.json` exposes the checkout path to whoever can reach the server. Accepted: the tailnet is the boundary.
-- **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), takes
-  the lock on its database and runs the migrations (numbered, atomic). On SIGINT or SIGTERM it
-  shuts down within 10 s, closes the database and exits 0, also when the deadline cut connections.
+- **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), locks
+  its database and runs the migrations (numbered, atomic). On SIGINT or SIGTERM it shuts down within
+  10 s, closes the database and exits 0, also when the deadline cut connections.
 - **Forge blocks.** `internal/overview` builds the lists of open questions and returned issues
   (a `🤖 Afgehandeld` from an untrusted author does not settle a Returned there) and
-  `internal/priorities` the prioritisation view, ordered by `internal/prioweight`. `refresher.go`
-  in `internal/server` rebuilds them on an interval and serves the stored result;
-  `internal/forgecache` is the persistent store behind the forge client's ETag cache.
-- **The database.** `internal/store` opens the SQLite database that serve, tick and run share.
+  `internal/priorities` the prioritisation view, ordered by `internal/prioweight`. `refresher.go` in
+  `internal/server` rebuilds them on an interval and serves the stored result; `internal/forgecache`
+  is the store behind the forge client's ETag cache.
+- **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
   Its `report.*View` functions build each endpoint's JSON; the handlers in `internal/server/telemetry.go`
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`. `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
-- **Levels.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
-  (`server.LevelReader`, `internal/server/levels.go`); `newLevelReader` (`internal/cli/serve_levels.go`)
-  maps each slug of `[dispatch] repos` to its checkout. A repo with no path or no git repository is
-  `available: false` with a `reason`, status 200, not an error; unknown slug 404, bad moment 422.
-  The report is `internal/levelreport`, as in `lighthouse level --json`. Tab *Levels*; logbook per machine.
+- **Levels and Steer.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
+  (`server.LevelReader`); `newLevelReader` (`internal/cli/serve_levels.go`) maps each slug of
+  `[dispatch] repos` to its checkout. No path or git repo: `available: false` plus `reason`, 200; unknown slug 404, bad moment 422. Tab *Steer* (`#levels` redirects): `GET /api/steer`, `internal/steer`.
+- **Machine sync.** A work machine sends its records to the hub: *source → `collect` → local `lighthouse.db` → `hub send` → hub* and *hook → level log → `hub send` → hub*; route, tables, protocol and quarantine in [hub-sync](../hub-sync.md).
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,
   not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled
@@ -97,30 +100,27 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral
-  container pair, which aliases surface tokens; no other palette); the rules UI-01 to UI-30 are in
+  container pair, which aliases surface tokens; no other palette); the rules UI-01 to UI-31 are in
   [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
-  [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work
-  under `web/src`. A component picks a state colour through a role:
+  [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work under
+  `web/src`. A component picks a state colour through a role:
   [`roleClass`](../../web/src/components/role.ts) is the one place that maps a `Role` to Tailwind classes.
   Enforcement: vitest on the tokens and on DESIGN.md; the ESLint rule `ui/no-loose-style` at severity
   error (UI-01, UI-08, UI-09); and the Playwright checks in
   [`web/e2e/design.e2e.ts`](../../web/e2e/design.e2e.ts) (axe contrast, font, target size, clipped
   text per tab, theme and viewport at 1280, 1366, 1440 and 1920 px, no exceptions) and
   [`web/e2e/width.e2e.ts`](../../web/e2e/width.e2e.ts) (all tabs share one content width, `max-w-[1280px]`
-  on `<main>`; Status does not scroll sideways). The accessibility gate (WCAG 2.2 AA, UI-23 to UI-30) rides on the same checks:
-  `eslint-plugin-jsx-a11y` in the lint run (UI-24); in `design.e2e.ts` axe with the five WCAG tags, a
-  keyboard round, a 320 px reflow check and a text-spacing CSS check per tab and theme (axe and the
-  keyboard round also at 320 px), proven by a fault-injection self-test; and a vitest check that the
-  live regions announce
-  ([`web/src/components/liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27).
-  1.3.1 beyond what axe sees, 2.5.7 and 3.2.6 stay review-only (UI-30). Playwright runs chromium with `--hide-scrollbars`,
-  so a shift from a classic scrollbar is not seen. UI work is shown in screenshots of both themes,
-  `docs/images/ui-*-light.png` and `-dark.png`, made with `web/e2e/screenshot.mjs --theme` at 1440
-  (`--width` sets the viewport). They come from the e2e seed, which holds a run in every state and, in
-  the Priorities fixtures, issues 21 to 29 and 31 (31 shares its number with the open seeded run, so it
-  is `active` and carries telemetry): no state of a run or an issue is unreachable.
-- **The report.** `internal/report` builds the day, week or month report of a repository from the
-  forge.
+  on `<main>`; Status does not scroll sideways). The accessibility gate (WCAG 2.2 AA, UI-23 to UI-30) rides
+  on the same checks: `eslint-plugin-jsx-a11y` in the lint run (UI-24); in `design.e2e.ts` axe with the
+  five WCAG tags, a keyboard round, a 320 px reflow check and a text-spacing CSS check per tab and theme
+  (axe and the keyboard round also at 320 px), proven by a fault-injection self-test; and a vitest check
+  that the live regions announce ([`liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27). 1.3.1 beyond what axe sees, 2.5.7 and 3.2.6 stay review-only (UI-30). Playwright runs chromium
+  with `--hide-scrollbars`, so a shift from a classic scrollbar is not seen. UI work is shown in
+  screenshots of both themes, `docs/images/ui-*-light.png` and `-dark.png`, made with
+  `web/e2e/screenshot.mjs --theme` at 1440 (`--width` sets the viewport). They come from the e2e seed,
+  which holds a run in every state and, in the Priorities fixtures, issues 21 to 29 and 31 (31 is
+  `active` and carries telemetry): no state of a run or an issue is unreachable.
+- **The report.** `internal/report` builds the day, week or month report of a repository from the forge, and returns it as a `Doc` (`Report.Doc()`) for `report --json`.
 
 ## Invariants
 

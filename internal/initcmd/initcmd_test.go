@@ -2046,3 +2046,84 @@ func TestInitReportsMissingPowershellTools(t *testing.T) {
 		})
 	}
 }
+
+const noChangesText = "No changes."
+
+// Classification: cli-output. Fails when an upgrade without changes prints `No changes.` before
+// the hook check, the label sync or the host.toml note instead of as the very last line.
+func TestNoChangesIsLastLineOfCombinedOutput(t *testing.T) {
+	root := newRepo(t)
+	var calls []syncCall
+	if r := run(t, root, "", all(labels, yes, recordSync(&calls, nil))); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	var buf bytes.Buffer
+	o := Options{
+		Dir:             root,
+		Version:         "dev",
+		Packs:           testPacks(),
+		Deps:            allPresent(),
+		In:              strings.NewReader(""),
+		Out:             &buf,
+		Err:             &buf,
+		Yes:             true,
+		Upgrade:         true,
+		Labels:          true,
+		HostTOML:        hostTOMLFor(t),
+		TailscaleIP:     func() (string, error) { return "", errors.New("no tailscale in tests") },
+		ProbeAgentsView: func(context.Context, string) (bool, error) { return false, nil },
+		CheckHooks:      func(_ string, w io.Writer) { _, _ = io.WriteString(w, "HOOKS\n") },
+		SyncLabels: func(_ string, _ bool, out, _ io.Writer) error {
+			_, _ = io.WriteString(out, "LABELS\n")
+			return nil
+		},
+	}
+	if code := Run(o); code != 0 {
+		t.Fatalf("rc %d\n%s", code, buf.String())
+	}
+	got := buf.String()
+	if !strings.HasSuffix(got, "\n"+noChangesText+"\n") && got != noChangesText+"\n" {
+		t.Fatalf("No changes. is not the last line:\n%s", got)
+	}
+	for _, want := range []string{"HOOKS", "LABELS", "host.toml"} {
+		i := strings.Index(got, want)
+		if i < 0 || i > strings.LastIndex(got, noChangesText) {
+			t.Errorf("%q missing or after the last line:\n%s", want, got)
+		}
+	}
+}
+
+// Classification: cli-output. Fails when `No changes.` is printed although files were written.
+func TestNoChangesAbsentWhenFilesChange(t *testing.T) {
+	root := newRepo(t)
+	r := run(t, root, "", yes)
+	if r.code != 0 || strings.Contains(r.out, noChangesText) || strings.Contains(r.err, noChangesText) {
+		t.Fatalf("rc %d\n%s\n%s", r.code, r.out, r.err)
+	}
+}
+
+// A second prompt on the same input finds EOF, not a second buffered reader: the host
+// question is declined, the files of the first answer stay.
+func TestInitSecondPromptOnEOF(t *testing.T) {
+	root := newRepo(t)
+	host := hostTOMLFor(t)
+	r := run(t, root, "y\n", withTailscale("100.64.0.1"))
+	if r.code != 0 || !exists(root, ".claude/hooks/lighthouse/g.sh") {
+		t.Fatalf("rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if !strings.Contains(r.out, "Write "+host+"? [y/N] ") {
+		t.Fatalf("host question missing:\n%s", r.out)
+	}
+	if _, err := os.Stat(host); err == nil {
+		t.Fatal("host.toml was written without an answer")
+	}
+}
+
+func TestInitDeclinesOnDevNull(t *testing.T) {
+	root := newRepo(t)
+	before := snapshot(t, root)
+	r := run(t, root, "", nil)
+	if r.code != 1 || !sameSnapshot(before, snapshot(t, root)) {
+		t.Fatalf("rc %d, files changed\n%s%s", r.code, r.out, r.err)
+	}
+}

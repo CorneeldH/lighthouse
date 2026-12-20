@@ -7,9 +7,7 @@ import {
   getBrakeFaults,
   getCleanup,
   getHealth,
-  getLevelLog,
   getLevelRepos,
-  getLevels,
   getPriorities,
   getQuestions,
   getReturned,
@@ -20,6 +18,7 @@ import {
   getTelemetryTrajectory,
   getRuns,
   getScheduledFailures,
+  getSteer,
   getUsage,
   postBrakeSeen,
   postMilestoneRanks,
@@ -31,10 +30,9 @@ import {
   type CoverageReport,
   type Detail,
   type HealthOutputBody,
-  type LevelLogOutputBody,
   type LevelRepo,
   type LevelReposOutputBody,
-  type LevelsOutputBody,
+  type SteerOutputBody,
   type ListRow,
   type TimelineReport,
   type Milestone,
@@ -199,22 +197,9 @@ export async function fetchLevelRepos(signal?: AbortSignal): Promise<LevelRepo[]
   return (res.data as LevelReposOutputBody).repos ?? []
 }
 
-export async function fetchLevels(repo: string, since: string, signal?: AbortSignal): Promise<LevelsOutputBody> {
-  const res = await call(() => getLevels(since === '' ? { repo } : { repo, since }, { signal }))
-  return res.data as LevelsOutputBody
-}
-
-export interface LevelLogQuery {
-  repo: string
-  component: string
-  since: string
-  until: string
-}
-
-export async function fetchLevelLog(q: LevelLogQuery, signal?: AbortSignal): Promise<LevelLogOutputBody> {
-  const params = { repo: q.repo, component: q.component, ...(q.since === '' ? {} : { since: q.since }), ...(q.until === '' ? {} : { until: q.until }) }
-  const res = await call(() => getLevelLog(params, { signal }))
-  return res.data as LevelLogOutputBody
+export async function fetchSteer(repo: string, signal?: AbortSignal): Promise<SteerOutputBody> {
+  const res = await call(() => getSteer({ repo }, { signal }))
+  return res.data as SteerOutputBody
 }
 
 // The next step of an error (UI-16): what the reader does after the cause.
@@ -263,7 +248,7 @@ export async function fetchTelemetryComponents(filter: TelemetryFilter, signal?:
 export async function fetchTelemetryTimeline(filter: TelemetryFilter, signal?: AbortSignal): Promise<TimelineReport> {
   const res = await call(() => getTelemetryTimeline(clean(filter, ['repo'] as const), { signal }))
   const body = res.data as TimelineReport
-  return { markers: body.markers ?? [], weeks: body.weeks ?? [] }
+  return { markers: body.markers ?? [], weeks: body.weeks ?? [], machines: body.machines ?? [] }
 }
 
 export async function fetchTelemetryTrajectories(filter: TelemetryFilter, signal?: AbortSignal): Promise<ListRow[]> {

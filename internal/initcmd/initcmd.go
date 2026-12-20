@@ -7,7 +7,6 @@
 package initcmd
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -43,6 +42,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/packs"
 	"github.com/CorneeldH/lighthouse/internal/pins"
 	"github.com/CorneeldH/lighthouse/internal/projectconfig"
+	"github.com/CorneeldH/lighthouse/internal/prompt"
 	"github.com/CorneeldH/lighthouse/internal/reconcile"
 	"github.com/CorneeldH/lighthouse/internal/settings"
 	"github.com/CorneeldH/lighthouse/internal/version"
@@ -245,12 +245,13 @@ func execute(o Options) error {
 		return err
 	}
 	paths := changedPaths(plan)
-	in := bufio.NewReader(o.In)
+	in := prompt.NewReader(o.In)
 	levelLine := ""
 	if haveLevels {
 		levelLine = levelSummary(lvFiles, resolved.Level)
 	}
-	if err := writePlan(o, root, in, plan, paths, lookup, labelsPath, levelLine, sec); err != nil {
+	noChanges, err := writePlan(o, root, in, plan, paths, lookup, labelsPath, levelLine, sec)
+	if err != nil {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
@@ -262,10 +263,22 @@ func execute(o Options) error {
 	if o.Labels {
 		syncLabels(o, root)
 	}
+	return finishOffers(o, in, noChanges)
+}
+
+// finishOffers asks the host and agentsview questions and, when nothing changed and nothing
+// failed, ends the output with `No changes.`: the reports and notes above it come first.
+func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
 	if err := offerHost(o, in); err != nil {
 		return err
 	}
-	return offerAgentsview(o, in)
+	if err := offerAgentsview(o, in); err != nil {
+		return err
+	}
+	if noChanges {
+		_, _ = fmt.Fprintln(o.Out, "No changes.")
+	}
+	return nil
 }
 
 // checkInitFlags rejects the flag combinations that make no sense.
@@ -430,12 +443,11 @@ func changedPaths(plan map[string]*planned) []string {
 // writePlan shows the plan and the security settings and, after one confirmation, writes the
 // files and sets the settings. levelLine is the level summary to print after a write, "" without
 // levels.
-func writePlan(o Options, root string, in *bufio.Reader, plan map[string]*planned, paths []string, lookup packs.Lookup, labelsPath, levelLine string, sec securityRun) error {
+func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*planned, paths []string, lookup packs.Lookup, labelsPath, levelLine string, sec securityRun) (noChanges bool, err error) {
 	settings := sec.decision.Settings
 	if len(paths) == 0 && len(settings) == 0 {
-		_, _ = fmt.Fprintln(o.Out, "No changes.")
 		reportBudget(o, plan, lookup)
-		return nil
+		return true, nil
 	}
 	showDiffs(o, plan, paths)
 	reportBudget(o, plan, lookup)
@@ -444,18 +456,18 @@ func writePlan(o Options, root string, in *bufio.Reader, plan map[string]*planne
 		// --create-labels is the approval for the labels, not for this diff, and the taxonomy is
 		// already on disk: ask nothing and leave the diff unwritten; the caller creates the labels.
 		_, _ = fmt.Fprintln(o.Out, "Diff not applied: --create-labels only creates the labels. Rerun without it (or with --yes) to apply the diff.")
-		return nil
+		return false, nil
 	}
-	if !confirm(o, func() bool { return ask(o.Out, in, "Apply these changes? [y/N] ") }) {
-		return errDeclined
+	if !confirm(o, func() bool { return in.Confirm(o.Out, "Apply these changes? [y/N] ") }) {
+		return false, errDeclined
 	}
 	if err := writeFiles(o, root, plan, paths, levelLine); err != nil {
-		return err
+		return false, err
 	}
 	if set := applySecurity(o, sec.forge, settings); set > 0 {
 		_, _ = fmt.Fprintf(o.Out, "Set %d setting(s).\n", set)
 	}
-	return nil
+	return false, nil
 }
 
 // writeFiles applies the changed paths of the plan and reports them; no paths writes nothing.
@@ -588,18 +600,6 @@ func reportPacks(o Options, all map[string]packs.Pack, chosen []choice, m manife
 	for _, n := range notes {
 		_, _ = fmt.Fprintln(o.Err, n)
 	}
-}
-
-// ask prints question and reports whether the answer is y or yes.
-func ask(w io.Writer, in *bufio.Reader, question string) bool {
-	_, _ = fmt.Fprint(w, question)
-	line, _ := in.ReadString('\n')
-	answer := strings.ToLower(strings.TrimSpace(line))
-	if answer != "y" && answer != "yes" {
-		_, _ = fmt.Fprintln(w)
-		return false
-	}
-	return true
 }
 
 func (p planned) changes() bool {
@@ -922,7 +922,7 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 			return err
 		}
 		if p.existed {
-			_, _ = fmt.Fprintf(o.Err, "labels: %s exists; left as it is\n", seeds.labelsPath)
+			_, _ = fmt.Fprintf(o.Err, "labels: %s present\n", seeds.labelsPath)
 		} else {
 			p.new, p.mode = seeds.labelsTemplate, 0o644
 		}

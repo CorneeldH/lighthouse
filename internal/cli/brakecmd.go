@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,8 +30,9 @@ func defaultBrakeEnv() brakeEnv {
 // newBrakeCommand is `lighthouse brake faults|seen`.
 func newBrakeCommand(env brakeEnv) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "brake faults|seen",
-		Short: "List the brake faults nobody has seen yet, or mark one seen",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
+		Use:         "brake faults|seen",
+		Short:       "List the brake faults nobody has seen yet, or mark one seen",
 		Long: "A brake closes when a measurement fails (usage, memory, node markers). A fault that lasted\n" +
 			"at least [dispatch] fault_alert_after is listed until it is marked seen.\n\n" +
 			"Exit: 0 done, also when nothing is listed | 1 a fault that cannot be marked or a\n" +
@@ -51,8 +51,10 @@ func newBrakeFaultsCommand(env brakeEnv) *cobra.Command {
 	var db string
 	var asJSON bool
 	cmd := &cobra.Command{
-		Use:   "faults [--db <path>] [--json]",
-		Short: "List the brake faults to look at, one line each",
+		Use:     "faults [--db <path>] [--json]",
+		Short:   "List the brake faults to look at, one line each",
+		Long:    "List the brake faults to look at, one line each, or with --json as a JSON array.\n\nExit: 0 listed, also when nothing is listed | 1 a host.toml or database error | 2 wrong usage.",
+		Example: "  lighthouse brake faults --json",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageErr(fmt.Errorf("%s: unrecognized arguments: %v", cmd.CommandPath(), args))
@@ -82,7 +84,7 @@ func newBrakeFaultsCommand(env brakeEnv) *cobra.Command {
 // writeBrakeFaults prints list as JSON, or as one line per fault.
 func writeBrakeFaults(out io.Writer, list []brakefaults.Fault, asJSON bool) error {
 	if asJSON {
-		return json.NewEncoder(out).Encode(list)
+		return writeJSON(out, list)
 	}
 	if len(list) == 0 {
 		_, err := fmt.Fprintln(out, "no brake faults")
@@ -127,8 +129,10 @@ func brakeFaultLine(f brakefaults.Fault) (string, error) {
 func newBrakeSeenCommand(env brakeEnv) *cobra.Command {
 	var db string
 	cmd := &cobra.Command{
-		Use:   "seen [--db <path>] <id>",
-		Short: "Mark a brake fault seen",
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
+		Use:         "seen [--db <path>] <id>",
+		Example:     "  lighthouse brake seen 5",
+		Short:       "Mark a brake fault seen",
 		Long: "A recovered fault is marked seen. An open fault is marked only when its tick stalled; it\n" +
 			"is then closed at its last check. An open fault of a running tick, or an unknown or\n" +
 			"already seen one, is refused with exit 1 and nothing is written.",

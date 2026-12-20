@@ -25,10 +25,14 @@ const selfUpdateTimeout = 5 * time.Minute
 var selfupdateRun = selfupdate.Run
 
 func newChannelCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "channel",
-		Short: "Print the stored self-update channel (release or dev)",
-		Args:  cobra.NoArgs,
+	cmd := &cobra.Command{
+		Annotations: agentNotes(annJSON, "it prints one word, release or dev, that a script reads as is"),
+		Example:     "  lighthouse channel",
+		Use:         "channel",
+		Short:       "Print the stored self-update channel (release or dev)",
+		Long: "Print the stored self-update channel, release or dev.\n\n" +
+			"Exit: 0 ok | 1 failure | 2 wrong usage (an unknown flag or argument count).",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path := selfupdate.ChannelPath()
 			if path == "" {
@@ -42,21 +46,26 @@ func newChannelCommand() *cobra.Command {
 			return nil
 		},
 	}
+	return usageExit(cmd)
 }
 
 func newSelfUpdateCommand() *cobra.Command {
 	var unit, channel string
 	cmd := &cobra.Command{
-		Use:   "self-update",
-		Short: "Replace this binary with the latest release, after verifying its checksum",
-		Args:  cobra.NoArgs,
+		Annotations: agentNotes(annJSON, "it replaces the binary and prints one line per step"),
+		Example:     "  lighthouse self-update --channel release",
+		Use:         "self-update",
+		Short:       "Replace this binary with the latest release, after verifying its checksum",
+		Long: "Replace this binary with the latest release of the channel, after verifying its checksum.\n\n" +
+			"Exit: 0 replaced, or already current | 1 failure (no channel, download, checksum or restart) | 2 wrong usage (an unknown flag or argument count).",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return replaceBinary(cmd, channel, unit)
 		},
 	}
 	cmd.Flags().StringVar(&channel, "channel", "", "channel to follow and store: release or dev (not given: the stored one)")
 	cmd.Flags().StringVar(&unit, "restart", "", "systemd user unit to try-restart after a replace (empty: no restart)")
-	return cmd
+	return usageExit(cmd)
 }
 
 // resolveSelfUpdateChannel is the channel to follow: --channel is parsed and stored, else the stored one is read.

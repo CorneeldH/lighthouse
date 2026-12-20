@@ -77,10 +77,11 @@ func newSecretScanCommand() *cobra.Command { return newSecretScanCommandWith(def
 
 func newSecretScanCommandWith(deps prePushDeps) *cobra.Command {
 	cmd := scanGateCommand(&cobra.Command{
-		Use:    "secret-scan",
-		Short:  "Scan what a push sends for secrets (for the pre-push hook)",
-		Hidden: true,
-		Long:   "Exit: 0 go on | 10 blocked (a finding, an entire rule, or COULD NOT CHECK).",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
+		Use:         "secret-scan",
+		Short:       "Scan what a push sends for secrets (for the pre-push hook)",
+		Hidden:      true,
+		Long:        "Exit: 0 go on | 10 blocked (a finding, an entire rule, or COULD NOT CHECK).",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return ssUsage(cmd, fmt.Sprintf("unknown subcommand %q", args[0]))
@@ -97,8 +98,14 @@ func newSecretScanCommandWith(deps prePushDeps) *cobra.Command {
 
 func newSecretScanPrePushCommand(deps prePushDeps) *cobra.Command {
 	return scanGateCommand(&cobra.Command{
-		Use:   "pre-push <remote> <url>",
-		Short: "The pre-push hook: ref lines on stdin, as git gives them",
+		Use:         "pre-push <remote> <url>",
+		Annotations: agentNotes(annStdin, "payload", annJSON, whyPrePushJSON),
+		Short:       "The pre-push hook: ref lines on stdin, as git gives them",
+		Long: "The pre-push hook: ref lines on stdin, as git gives them.\n\n" +
+			"Exit: 0 go on, also when the gate is off | 10 blocked: a finding, an entire rule, wrong usage or\n" +
+			"COULD NOT CHECK.",
+		Example: "  printf 'refs/heads/b %s refs/heads/b %040d\\n' \"$(git rev-parse HEAD)\" 0 |\n" +
+			"    lighthouse secret-scan pre-push origin \"$(git remote get-url origin)\"",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 2 {
 				return ssUsage(cmd, fmt.Sprintf("pre-push expects <remote> <url>, got %d arguments", len(args)))

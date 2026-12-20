@@ -31,10 +31,21 @@ niets: het heeft alleen `Read`, `Grep` en `Glob`.
    veranderd, dan slaat ze het over zonder één schrijfactie. Anders schrijft ze de triage-comment,
    dan eventueel de `🤖 Handoff`, dan het label (poort 4c) of de status.
 
-Een issue op poort 4a, 4b of 2 gaat naar `Controller`, tenzij het een `needs_*`-label draagt: een
-issue met een `needs_*`-label gaat nooit via triage naar `Controller` (de rij is *interactief*,
-alleen de comment). Poort 0 en 1 houden hun status en krijgen alleen de comment. Poort 4c krijgt de
-comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label `needs_session`.
+Een issue op poort 4a, 4b of 2 gaat naar `Controller`, tenzij het een `needs_*`-label draagt of een
+open blokkeerder heeft. Een issue met een `needs_*`-label gaat nooit via triage naar `Controller`
+(de rij is *interactief*, alleen de comment). Een open blokkeerder stopt de triage niet: het issue
+krijgt een oordeel over poort 1 t/m 4, en alleen de comment met `— blocker #<x> open` volgt, de
+status blijft `To do`. Eén uitzondering: zo'n geblokkeerd issue gaat toch naar `Controller` als het
+poort 2, 4a of 4b haalt, headless is, een prioriteit heeft (`PrioWeight > 0`), geen `needs_*`-label
+draagt, een vertrouwde auteur heeft, en precies één open blokkeerder heeft die al *actief* is. Actief
+is een blokkeerder met de boardstatus `Controller`, of met een open run in dezelfde repo; de boardstatus `In
+progress` telt op zichzelf niet (een open run van de blokkeerder in deze repo wel). Het blokkadelabel blijft staan, er volgt altijd een `🤖 Handoff` (ook bij
+`wait_for_night = false`), en het issue telt mee in `max_forwarded`. De tick parkeert zo'n
+doorzetting zolang de blokkeerder actief is en zet het issue terug naar `Controller` zodra die
+klaar is. Poort 0 is alleen nog `blocked_external` of een blokkadelabel zonder open
+relatie (lapsed, unlinked); die houden hun status en krijgen alleen de comment, net als poort 1.
+Poort 4c krijgt de comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label
+`needs_session`; een blokkadelabel blijft daarbij staan.
 `/lighthouse-start-issue` haalt dat label weg zodra de spec goedgekeurd is. Een vermoedelijk dubbel of al afgerond
 issue wordt gemeld, nooit gesloten of doorgezet. Al afgerond is ook werk dat een commit onder een
 ander issuenummer leverde, zonder dit issue te noemen: het model weegt de code die het zelf leest,
@@ -57,7 +68,9 @@ ongeldig: geen actie, een foutregel `invalid judgment`, en het issue komt terug.
 Na de `@` of `#` van een mention of
 issueverwijzing in die tekst staat een zero-width joiner. Zo notificeert `@naam` niemand, en maken
 `#N` en `owner/repo#N` geen kruisverwijzing. De verwijzingen die Go zelf schrijft, de
-blokkeerders van poort 0 en het issue achter `Mogelijk dubbel van`, blijven klikbaar.
+blokkeerders van een poort-0-stop en het issue achter `Mogelijk dubbel van`, blijven klikbaar. De
+staart `— blocker #N open` van de routeregel loopt door dezelfde behandeling als de rest van de
+modeltekst en krijgt dus wel een zero-width joiner.
 
 ## Het commando
 
@@ -114,7 +127,7 @@ milestone_title_exclude = "(ON-HOLD|TO-?DO|DONE)$"
 | Sleutel | Standaard | Doel |
 |---|---|---|
 | `milestones_only` | `true` | Alleen issues met een open milestone zijn kandidaat. Met `false` doet elk open issue mee. |
-| `wait_for_night` | `true` | Het correctievenster. Met `true` schrijft de ronde bij een doorgezet issue een `🤖 Handoff` met `when: night`, zodat de tick het pas start als het `night`-venster van `[dispatch]` begint. Met `false` zet ze alleen de status, en start de eerstvolgende tick het issue meteen. |
+| `wait_for_night` | `true` | Het correctievenster. Met `true` schrijft de ronde bij een doorgezet issue een `🤖 Handoff` met `when: night`, zodat de tick het pas start als het `night`-venster van `[dispatch]` begint. Met `false` zet ze alleen de status, en start de eerstvolgende tick het issue meteen, behalve bij een doorgezet geblokkeerd issue: dat krijgt altijd een `🤖 Handoff` (zonder `when: night`). |
 | `max_forwarded` | `5` | Na zoveel doorgezette issues stopt de ronde voor die repo. De rest krijgt geen marker en komt de volgende ronde aan de beurt. |
 | `max_judgments` | `15` | Hoogstens zoveel oordelen per ronde en per repo, om de usage te begrenzen. Een issue met een gebroken invariant kost geen oordeel en krijgt ook na die grens zijn comment. |
 | `milestone_title_exclude` | leeg | Een Go-RE2-regex, getoetst tegen de titel van de milestone. Past hij, dan is het issue geen kandidaat, ook met `milestones_only = false`. Hoofdlettergevoelig; `(?i)` vooraan maakt hem ongevoelig. Leeg of afwezig: geen filter. |
@@ -162,9 +175,11 @@ kent: het onthoudt de item-id's van elke boardlijst (tot 30 dagen na het laatste
 al gearchiveerd was voordat een lijstlezing het ooit zag, of dat langer dan 30 dagen weg is, wordt
 niet gevonden: de ronde leest het issue dan als "niet op het board".
 
-Een marker met een vaste stop (een open blokkeerder, een blokkadelabel of een gebroken invariant)
-vervalt zodra de stop is weggevallen; dan is het issue weer kandidaat. Een marker zonder vaste
-stop vervalt nooit vanzelf.
+Een marker met een vaste stop (een blokkadelabel, een gebroken invariant of een open blokkeerder)
+vervalt zodra de stop is weggevallen; dan is het issue weer kandidaat. De marker van een
+geblokkeerd issue noemt de echte gate en de open blokkeerders en vervalt zodra die dicht zijn. Een
+oude poort-0-marker van een open blokkeerder vervalt meteen; de volgende ronde oordeelt dan binnen
+`max_judgments`. Een marker zonder vaste stop vervalt nooit vanzelf.
 
 Ook `/lighthouse-start-issue` schrijft met `lighthouse route-mark` zo'n marker (zonder stop) zodra
 het een route uitvoert; triage slaat zo'n issue daarna over (bij een marker van een vertrouwde auteur, zie hierboven).
@@ -173,15 +188,15 @@ het een route uitvoert; triage slaat zo'n issue daarna over (bij een marker van 
 
 De ronde laat een correctievenster: de triage-comment staat er, en bij `wait_for_night = true`
 start de tick pas in het nachtvenster. De herstelregel onderaan de comment zegt per uitkomst welke
-van deze drie geldt. Bij `wait_for_night = false` noemt die regel geen `🤖 Handoff`: die is er dan
-niet.
+van deze drie geldt. Wat er te corrigeren valt hangt af van de aanwezigheid van een `🤖 Handoff`:
+die staat er bij `wait_for_night = true` en bij een doorgezet geblokkeerd issue (altijd), en
+ontbreekt anders.
 
 - **Niet naar de dispatcher:** zet de status terug naar `To do`. Staat er een `🤖 Handoff`,
   verwijder die dan ook, of zet de status terug vóór het nachtvenster begint.
 - **Opnieuw triëren:** pas eerst zo nodig de labels of de body aan. Zet een doorgezet issue
   eerst terug op `To do`: zonder 🤖-comment start de volgende tick het anders meteen, ook buiten
-  het nachtvenster. Verwijder daarna de triage-comment, en bij `wait_for_night = true` ook de
-  `🤖 Handoff`.
+  het nachtvenster. Verwijder daarna de triage-comment, en ook de `🤖 Handoff` als die er staat.
 - **Zelf oppakken:** zet eerst de status terug naar `To do`, en start dan
   `/lighthouse-start-issue`. Anders start de dispatcher er 's nachts een run naast.
 

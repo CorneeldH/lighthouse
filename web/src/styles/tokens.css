@@ -50,9 +50,10 @@
   /* Meanings: -container is a label background, on-…-container its text, -mark a dot or ink title.
      A -mark is text (an inked title), so it is measured at 4.5:1 on surface, surface-raised and
      surface-container-low. --brand-mark is the logo dot, not text, and is not measured. */
-  --act-container: light-dark(#FFE4D8, #4A2A1C);
-  --on-act-container: light-dark(#8A3510, #FFC6AC); /* 6.68 / 8.50 */
-  --act-mark: light-dark(#B84B18, #F08A5D); /* 4.89 / 7.43 on surface, 5.18 / 6.71 on raised, 4.56 / 7.01 on container-low */
+  /* act is a clear orange (no pink), so it never reads as error red or as wait yellow. */
+  --act-container: light-dark(#FFE0B8, #4A2F10);
+  --on-act-container: light-dark(#844000, #FFC98A); /* 6.12 / 8.19 */
+  --act-mark: light-dark(#A85600, #F29A3A); /* 4.96 / 8.27 on surface, 5.26 / 7.47 on raised, 4.63 / 7.80 on container-low */
 
   --think-container: light-dark(#D6E2FD, #243150);
   --on-think-container: light-dark(#24409E, #C4D4FF); /* 7.02 / 8.72 */

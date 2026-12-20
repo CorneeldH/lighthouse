@@ -55,16 +55,16 @@ describe('App', () => {
     client.clear()
   })
 
-  it('renders LevelsTab and not TelemetryTab on the Levels tab', () => {
+  it('renders SteerTab and not TelemetryTab on the Steer tab', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
-    window.location.hash = '#levels'
+    window.location.hash = '#steer'
     const client = newQueryClient()
     const { getByRole, queryByRole } = render(
       <QueryClientProvider client={client}>
         <App />
       </QueryClientProvider>,
     )
-    expect(getByRole('heading', { name: 'Levels' })).toBeTruthy()
+    expect(getByRole('heading', { name: 'Steer' })).toBeTruthy()
     expect(queryByRole('heading', { name: 'Telemetry' })).toBeNull()
     client.clear()
   })

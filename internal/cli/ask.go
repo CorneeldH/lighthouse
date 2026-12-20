@@ -112,15 +112,18 @@ type askInput struct {
 func newAskCommand(env askEnv) *cobra.Command {
 	var in askInput
 	cmd := &cobra.Command{
-		Use:   "ask --issue N --phase T [--task T] --where T --what T (--question T (--option T){2,6} --recommended <a-f>){1,4} [--command T]... [--dry-run]",
-		Short: "Post a 🤖 Question on an issue from a controller run",
+		Annotations: agentNotes(annJSON, "it posts one comment and prints its URL, or with --dry-run the question for a person to read"),
+		Use:         "ask --issue N --phase T [--task T] --where T --what T (--question T (--option T){2,6} --recommended <a-f>){1,4} [--command T]... [--dry-run]",
+		Example:     "  lighthouse ask --issue 42 --phase execution --where \"Task 2 done, tests green\" --what \"One choice I cannot make myself\" --question \"Which approach do we take?\" --option \"approach A\" --option \"approach B\" --recommended b --dry-run",
+		Short:       "Post a 🤖 Question on an issue from a controller run",
 		Long: "Post the question of a controller run on its issue, as one bundle of 1 to 4 questions. Every\n" +
 			"--question opens a question; the --option and --recommended flags after it belong to it. The\n" +
 			"session comes from LIGHTHOUSE_CONTROLLER_RUN, the repo and the language from lighthouse.toml at\n" +
 			"the top of the git repository around the current directory. Write the text of --task, --where,\n" +
 			"--what, --question and --option in that language; --command stays literal. Prints the comment\n" +
-			"URL; with --dry-run, the question instead of posting it.",
-		Args: cobra.NoArgs,
+			"URL; with --dry-run, the question instead of posting it.\n\n" +
+			"Exit: 0 posted, or printed with --dry-run | 1 failure (nothing posted, or the post failed) | 2 wrong usage (an unknown flag or argument count).",
+		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			err := ask(cmd.Context(), env, in, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			if err == nil {
@@ -132,7 +135,7 @@ func newAskCommand(env askEnv) *cobra.Command {
 	}
 	cmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "lighthouse ask: %v; nothing posted\n", err)
-		return errSilent
+		return &exitError{code: 2, err: errSilent}
 	})
 	fl := cmd.Flags()
 	fl.IntVar(&in.issue, "issue", 0, "the issue number <N> from the prompt (issue #<N>, controller-run); required")

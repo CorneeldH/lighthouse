@@ -5,6 +5,7 @@ packages:
   - cmd/lighthouse
   - internal/cli
   - internal/direction
+  - internal/prompt
   - internal/redcause
   - internal/selfupdate
   - internal/version
@@ -43,6 +44,7 @@ paths:
 | [cmd/lighthouse](../../cmd/lighthouse) | Command lighthouse installs the lighthouse packages into a repository. |
 | [internal/cli](../../internal/cli) | Package cli defines the lighthouse command line. |
 | [internal/direction](../../internal/direction) | Package direction checks the shape of the direction documents of a repo: the strategy, the tenets and one area file per area label. |
+| [internal/prompt](../../internal/prompt) | Package prompt reads answers and payloads from a shared input stream. |
 | [internal/redcause](../../internal/redcause) | Package redcause separates red CI caused by the environment from red caused by code. |
 | [internal/selfupdate](../../internal/selfupdate) | Package selfupdate replaces the running lighthouse binary with the latest GitHub release, after verifying its SHA-256 checksum. |
 | [internal/version](../../internal/version) | Package version reports the version of the lighthouse binary. |
@@ -79,131 +81,134 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 ## Main flows
 
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
-  subcommand. To find where a command does its work, open its file in `internal/cli` (for
-  example `internal/cli/tick.go` or `internal/cli/init.go`) and follow the call into its area.
+  subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
+- **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
-  (restores a spec or plan work file from the chain on the issue, trusted authors only) next to
-  posting, and `internal/cli/architecture.go` adds `architecture affected [--commit] [--except]`
-  (areas a diff touches; exits 1 while one has no doc change) and `architecture closes` (factory.md).
-  `internal/cli/handlereturn.go` adds `handle-return <nr> [--note]`: it posts a `🤖 Afgehandeld` under
-  the last `🤖 Teruggegeven` of an issue, for a trusted token login only, and leaves label and status alone.
-  `architecture` and `compare-reviewers` are hidden in `lighthouse --help` (`Hidden: true`): for
-  the lighthouse repo only; they keep working under their full name.
+  (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
+  adds `architecture affected [--commit] [--except]` (areas a diff touches; exits 1 while one has no doc change) and
+  `architecture closes` (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
+  or 3 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
+  `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
+  last `🤖 Teruggegeven`, for a trusted token login only. `architecture` and `compare-reviewers` are `Hidden: true`.
+  With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
-  function and prints the same JSON, read fresh with no running `serve` and no shared cache:
-  `questions`, `returned` (`internal/cli/overviewcmd.go`, [server.md](server.md)), `telemetry
-  components|coverage|timeline|trajectories [id]` (`internal/cli/telemetry_read.go`) and `level
-  [--json --since]` / `level log` (`internal/cli/level.go`; `serve` reads them through `newLevelReader`
-  in `serve_levels.go`). Exceptions: `get-health` (`lighthouse version`) and `get-latest-comment`
-  (no data); `internal/cli/api_parity_test.go` holds it. Rejected: `serve` calling the CLI per
-  request (a process each, no refresher cache) and the HTTP API as base (needs `serve`).
+  function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
+  ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
+  Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
-  `internal/selfupdate` replaces the running binary with the newest release of its channel,
-  after verifying the checksum, and never downgrades. `self-update --channel release|dev` stores
-  the channel in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`, `dev` the
-  release list (drafts skipped) and takes the highest semver, prereleases included.
+  `internal/selfupdate` replaces the running binary with the newest release of its channel after
+  verifying the checksum, and never downgrades. `self-update --channel release|dev` stores the
+  channel in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`, `dev` the release
+  list (drafts skipped) and takes the highest semver, prereleases included.
 - **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see
   `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
 - **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework
-  or external library), published as it is by `pages.yml`. The maps (loop, session, system,
-  reference, config, repo) are drawn by one component, `docs/site/map.js`, from hand-written JSON
-  in `docs/site/data/`. The node tests (`node --test "docs/site/test/*.test.mjs"`) compare that
-  JSON with `pack/`, `hooks.json`, `config.py`, `build.yml` and
-  `internal/initcmd/testdata/places.golden`, so a map cannot go stale silently; run them after
-  touching `docs/site/`. `tools/servedir` serves it locally.
+  or external library), published as it is by `pages.yml`. One component, `docs/site/map.js`,
+  draws the maps from hand-written JSON in `docs/site/data/`. The node tests
+  (`node --test "docs/site/test/*.test.mjs"`) compare that JSON with `pack/`, `hooks.json`,
+  `config.py`, `build.yml` and `internal/initcmd/testdata/places.golden`, so a map cannot go stale
+  silently; run them after touching `docs/site/`. `tools/servedir` serves it locally.
 - **The install page.** `docs/site/install.html` leads with a block per platform that downloads
   the binary and `SHA256SUMS` from `releases/latest/download/`, verifies the checksum and only
-  then moves the binary to `~/.local/bin`. `docs/site/platform.js` (pure functions) picks the
-  visitor's platform; `docs/site/download.js` opens that block and fills the release label (GitHub API).
+  then moves the binary to `~/.local/bin`. `docs/site/platform.js` picks the platform;
+  `docs/site/download.js` opens that block and fills the release label.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
-  label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs` in
-  the same package reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` (or
-  `<area>/N<n>`) and `uitgangspunt <letter>` against those documents: an unknown ID, or a lapsed
-  tenet, is a finding; a direction path that is not set skips that kind of reference with a line
-  saying so. It checks that the ID exists, not whether the work fits it: that judgement is the
-  reviewer's. It is not in CI or in `post-artefact`, because spec and plan are gitignored work
-  files; `review-spec` and `review-plan` run it (issue #774): the review round cannot be skipped,
-  CI never sees the file. The judgement half was proven on the #475 spec from before its fix:
-  `review-spec` returned a BLOCKER that `dispatcher` N3 and tenet A contradict "the controller never merges".
-- **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>` in its diagnosis block. Per red check,
-  `internal/redcause` asks: is the same check red on the default branch (`red_on_main`; null when
-  unsure), does the diff touch the failed packages, and does the log match a known environment pattern. `omgeving`
-  (environment) needs `red_on_main` true, `diff_touches` false and a known pattern; `code` is a red
-  check the diff touches that is green on the default branch; the rest is `onbekend` (unknown), and
-  the skill continues as for code. The pattern list lives in the table of `internal/redcause`; `timed out`
-  is not in it, because Go's `panic: test timed out` is a code failure. Output: a JSON array of
+  label, with headings from `.lighthouse/headings.toml` in any language variant. `CheckRefs`
+  reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` and `uitgangspunt <letter>`
+  against those documents: an unknown ID or a lapsed tenet is a finding; an unset direction path
+  skips that kind with a line saying so. It checks that the ID exists, not whether the work fits
+  it: that is the reviewer's judgement. It is not in CI, because spec and plan are gitignored work files; `review-spec` and `review-plan` run it (issue #774).
+- **Triage and blockers.** `lighthouse triage` (`internal/cli/triage.go`) no longer stops an issue with an open blocker at gate 0: it judges the issue and writes the comment, and the issue stays off `Controller`, unless its only open blocker is already active (on `Controller`, or with an open run in the repo).
+- **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>`. Per red check,
+  `internal/redcause` asks: is it also red on the default branch (`red_on_main`; null when
+  unsure), does the diff touch the failed packages, and does the log match a known environment
+  pattern. `omgeving` (environment) needs `red_on_main` true, `diff_touches` false and a known
+  pattern; `code` is a red check the diff touches that is green on the default branch; the rest is
+  `onbekend` (unknown). The pattern list lives in the table of `internal/redcause`; `timed out` is
+  not in it, because Go's `panic: test timed out` is a code failure. Output: a JSON array of
   `check`, `red_on_main`, `diff_touches`, `env_pattern`, `conclusion` and `reasons`; exit 0 also for
-  environment and unknown, 1 on an error, 2 on a usage or config error. A rename counts old and new
-  path; `diff_touches` is null when the diff touches `go.mod`, `go.sum` or a non-test `.go` file outside
-  the failed packages, or a failed package lies outside the module. `forge.Forge` serves it with
-  `ChangeFiles` and `RefChecks`. Blind spots: `go.work`, `vendor/modules.txt`, cgo, CI config changes.
+  environment and unknown, 1 on an error, 2 on a usage or config error. Blind spots: `go.work`,
+  `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is signed.
 
 ## Invariants
 
 - `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the body line shows it only after a `done` review, `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
-- A `done` `lighthouse roborev-gate record` also writes a review record under the data directory and
-  indexes it, keyed to the trajectory of `forge.repo`; without `forge.repo` it writes none,
-  `internal/roborev/reviewrecord_test.go`.
+- A `done` `lighthouse roborev-gate record` also writes a review record under the data directory and indexes it, keyed to
+  the trajectory of `forge.repo`; without `forge.repo` it writes none, `internal/roborev/reviewrecord_test.go`.
 - Self-update keeps the old binary on a bad checksum and never downgrades,
   `internal/selfupdate/selfupdate_test.go:TestRunKeepsBinaryOnBadChecksum` and
   `internal/selfupdate/selfupdate_test.go:TestRunNeverDowngrades`.
-- A release waits for the macOS tests,
-  `internal/repopins/release_test.go:TestReleaseWaitsForMacOS`.
-- A release pushes its tag and branch atomically,
-  `internal/repopins/release_test.go:TestReleasePushesAtomically`.
+- A release waits for the macOS tests, `internal/repopins/release_test.go:TestReleaseWaitsForMacOS`, and pushes its tag and
+  branch atomically, `internal/repopins/release_test.go:TestReleasePushesAtomically`.
 - An unsigned identity in a pull request fails the CLA gate,
   `tools/check_cla/main_test.go:TestRunUnsignedIdentityExits1WithReport`.
-- The direction documents of this repo have their shape,
-  `internal/direction/direction_test.go:TestDirectionDocumentsHaveTheirShape`.
-- `lighthouse tick` skips a repo whose forge read still gives a 502, 503 or 504 after its retry and
-  exits 0; any other error exits 1,
-  `internal/cli/tick_test.go:TestTickTransientForgeErrorSkipsRepoWithExit0`.
-- `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is
-  untouched and 2 when it cannot measure,
-  `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
-  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits2`.
+- The direction documents of this repo have their shape, `internal/direction/direction_test.go:TestDirectionDocumentsHaveTheirShape`.
+- `lighthouse tick` skips a repo whose forge read still gives a 502, 503 or 504 after its retry and exits 0; any other
+  error exits 1, `internal/cli/tick_test.go:TestTickTransientForgeErrorSkipsRepoWithExit0`.
+- `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is untouched and 3 when it
+  cannot measure, `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
+  `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
+- `COULD NOT CHECK` also exits 3 in `architecture`, `agent-audit`, `check-instructions`, `check-hooks`, `direction
+  check|refs`, `map check|generate`, `pins lane` and `checkpoint-scan`; the last keeps 2 for BLOCKED, a memory-ceiling
+  abort and a failed `git push` (outcomes, not tool errors),
+  `internal/checkpointscan/push_test.go:TestPushCouldNotCheckPushesNothing`,
+  `internal/cli/direction_test.go:TestDirectionCheckCommand` and `internal/cli/map_test.go:TestMapBrokenConfig`.
 - `post-artefact fetch` writes only what a trusted author posted,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
-- A command that fails exits with its own code, not a generic one,
-  `internal/cli/root_test.go:TestExecuteExitError`.
-- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub
-  token to the API only (never to the asset and checksum downloads) and replaces the target of a
-  symlink, not the link,
-  `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
-  `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
+- A command that fails exits with its own code, not a generic one, `internal/cli/root_test.go:TestExecuteExitError`. A usage error cobra finds itself (an unknown flag, a wrong argument count) exits 2 via `usageExit`/`usageSelf`/`usageArgs` in `internal/cli/usageerrors.go`; `execute()` keeps 1 as its default. Only `hook` and `route-mark` keep 1; `TestEveryFlagCommandIsExit2OrKept` in `internal/cli/usageerrors_family_test.go` catches a new command without it.
+- Every command meets the agent checklist of [`docs/cli-inventory.md`](../cli-inventory.md), which the
+  cobra tree generates (`-update`): `--json` or a reason, `Example:`, an `Exit:` line (0 ok, 1
+  failure, 2 usage, 3 `COULD NOT CHECK`; the deviations are listed with an issue) and `agent.stdin`,
+  `internal/cli/inventory_test.go:TestCLIInventory`, `internal/cli/stdin_annotated_test.go:TestStdinAnnotated`
+  and `internal/cli/example_test.go:TestExamplesResolve`; the 84 commands of #992 have one pinned non-zero code each that
+  the `Exit:` line names, `internal/cli/exitlines_test.go:TestExitLinesPinned` (with `TestExitPinsCoverEveryExitRow`).
+- A prompt goes through `internal/prompt`: only `y` or `yes` confirms, EOF is a no, `internal/prompt/prompt_test.go:TestConfirm`.
+- A payload command exits 2 (64 for `pr-body-gate`) with `expects a payload on stdin, not a terminal` on a terminal,
+  `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
+- `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
+  `internal/cli/jsonout_test.go:TestWriteJSON`; shapes: `Test{MeasureStartIssue,MeasureFixPR,CompareReviewers,Trajectory,WorktreeAudit,Report}JSON` in `internal/cli`.
+- `state show`, `run`, `tick` and `triage` have `--json` with the fields of their golden tests (`run` outcome: `started`, `not_accepted`, `pusher_next_tick`, `paused`, `deferred`, `failed` or `nothing_to_start`); exit codes are as without `--json`, a `state show` error stays plain text,
+  `internal/cli/state_json_test.go:TestStateShowJSON_Golden`, `internal/cli/run_json_test.go:TestRunJSON_Golden`, `internal/cli/tick_json_test.go:TestTickJSON_Golden`, `internal/cli/triage_json_test.go:TestTriageJSON_Golden` and `internal/cli/triage_json_test.go:TestTriageExitCodesUnchangedWithJSON`.
+- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged),
+  `milestone create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`. `issue close`, `issue reopen`,
+  `issue block` and `label create` give a minimal object because the forge returns nothing; `visibility` wraps its value.
+  Text output and exit codes stay as they were, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestCommentJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONPartialFailure`, `internal/cli/forgecmd_write_json_test.go:TestMilestoneWriteJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestMiscWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteTextUnchanged`
+  and `internal/cli/forgecmd_write_json_test.go:TestMiscWriteTextUnchanged`.
+- `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token to the API only
+  (never to the asset and checksum downloads) and replaces the target of a symlink, not the link,
+  `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`, `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
   `internal/selfupdate/selfupdate_test.go:TestRunSendsTokenToAPIOnlyNotToDownloads` and
   `internal/selfupdate/selfupdate_test.go:TestRunReplacesSymlinkTarget`.
-- Only a workflow makes a tag, and only the train decides when: `release.yml` has no `push` or
-  `schedule` trigger, so a release comes from a merged release PR on a `release/vX.Y` branch,
+- Only a workflow makes a tag, and only the train decides when: `release.yml` has no `push` or `schedule` trigger, so a
+  release comes from a merged release PR on a `release/vX.Y` branch,
   `internal/repopins/releasetrain_test.go:TestReleaseHasNoPushOrScheduleTrigger`.
-- The release logic always comes from `main`, also for what happens on a release branch,
-  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`.
-- A milestone release is refused when something was merged after the soak,
-  `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
-- A fragment an earlier release shipped is never released again, whatever the merge order; the
-  source is git, not `CHANGELOG.md`,
-  `ci/changelog/released_test.go:TestReleasedFragmentIsNotRereleased`.
+- The release logic always comes from `main`, also on a release branch,
+  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a milestone release is refused when something
+  was merged after the soak, `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
+- A fragment an earlier release shipped is never released again, whatever the merge order; the source is git, not
+  `CHANGELOG.md`, `ci/changelog/released_test.go:TestReleasedFragmentIsNotRereleased`.
 - The tag carries the built UI (`internal/web/dist`), built in a read-only job: no job that holds
   a write token runs `npm`, and a retry never rebuilds,
   `internal/repopins/release_test.go:TestWritingJobsRunNoNPM` and
   `internal/repopins/release_test.go:TestReleaseRetryDoesNotRebuild`; publishing needs the
   `go-install` job, `internal/repopins/release_test.go:TestPublishNeedsGoInstall`.
-- `contents: write` sits only in the jobs that tag or publish, and no workflow interpolates an
-  expression in a `run:` script,
-  `internal/repopins/release_test.go:TestWritePermissionOnlyWhereNeeded` and
+- `contents: write` sits only in the jobs that tag or publish, and no workflow interpolates an expression in a `run:`
+  script, `internal/repopins/release_test.go:TestWritePermissionOnlyWhereNeeded` and
   `internal/repopins/release_test.go:TestNoInputsInRunScripts`.
-- A manual `prerelease.yml` run makes `-test.N` tags only, so it never touches the dev and rc
-  numbering, `internal/repopins/release_test.go:TestPrereleaseManualRunMakesTestTagsOnly`.
-- The binary lives in `~/.local/bin` in every unit and guide, and the upgrade unit names that
-  directory where it runs, `internal/repopins/binarydir_test.go:TestUpgradeUnitWritesWhereItRuns`.
+- A manual `prerelease.yml` run makes `-test.N` tags only, so it never touches the dev and rc numbering,
+  `internal/repopins/release_test.go:TestPrereleaseManualRunMakesTestTagsOnly`.
+- The binary lives in `~/.local/bin` in every unit and guide, and the upgrade unit names that directory where it runs,
+  `internal/repopins/binarydir_test.go:TestUpgradeUnitWritesWhereItRuns`.
 - The agent install guide (`docs/site/agents/install.md`) is held to the code: every `--flag`
   exists in `init`, and the failure messages and `No changes.` are the ones `init` prints,
   `internal/repopins/docs_test.go:TestAgentGuideInitFlagsExist` and
   `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
-- `docs/install.md` has a section for each opt-in (roborev, the unblock lane, the board), and the
-  "not installed" message of `init` names the unblock section, so its heading is held,
-  `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`.
+- `docs/install.md` has a section for each opt-in (roborev, the unblock lane, the board), and the "not installed" message
+  of `init` names the unblock section, so its heading is held, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with
@@ -229,8 +234,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/direction/direction_test.go:TestCheckSkipsRepoWithoutDirectionKeys` and
   `internal/direction/direction_test.go:TestCheckStillFailsOnPartialKeys`. It checks form only,
   never whether the content is wise.
-- A PR that only edits a direction document still runs the Go checks, because those documents are
-  Go domain input, `ci/domains/domains_test.go:TestClassify`.
+- A PR that only edits a direction document still runs the Go checks, because those documents are Go domain input,
+  `ci/domains/domains_test.go:TestClassify`.
 - `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
   and with `--json` print the document of `/api/runs` and `/api/cleanup`, a leftover's `recovery` too,
   `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint` `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
@@ -243,40 +248,36 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Rejected approaches
 
-- An installer that installs Claude Code or plugins without consent; the agent asks first
-  (direction doc, N1).
+- An installer that installs Claude Code or plugins without consent; the agent asks first (direction doc, N1).
 - Signing or notarising, Homebrew and Scoop (N2).
-- `architecture affected` asking for a change "under `docs/`" instead of deriving the areas from
-  the diff, or leaving the judgement to the agent: see [meta](meta.md).
-- `curl … | sh`, an `install.sh` on the site, or running anything before the checksum is
-  checked: a script has to be verified before it runs, which in practice becomes `curl | sh`.
-- A bare binary download as the main install route: no exec bit, no checksum check, and macOS
-  quarantines it (N2). The copyable command is the main route.
-- Baking the release version into the site at deploy time: a missed trigger leaves an old version.
-  The page links `releases/latest/download/` and reads the label from the API.
-- A site generator or any build step for the site, and relative links from the site into the repo
-  (they die when only `docs/site/` is served; links out are absolute GitHub URLs).
-- On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend
-  version of the repo map were rejected as unclear. The repo map is a plain tree with a switch,
-  and it describes, it does not steer `init`.
-- Releasing on every merge plus a weekly cron: users got half milestones. A release is made per
-  marked milestone (`Release: ja`) after a seven day soak on dev and takes all of `main`; a
-  cherry-picked subset never ran on dev. A critical fix ships alone as a patch via a cherry-pick PR.
-- A release candidate that becomes a release by itself after quiet days, or a manual dispatch with
-  a refusal: the merge of the release PR is the maintainer's judgement.
+- `architecture affected` asking for a change "under `docs/`" instead of deriving the areas from the diff, or leaving
+  the judgement to the agent: see [meta](meta.md).
+- `curl … | sh`, an `install.sh` on the site, or running anything before the checksum is checked: a script has to be
+  verified before it runs, which in practice becomes `curl | sh`.
+- A bare binary download as the main install route: no exec bit, no checksum check, and macOS quarantines it (N2). The
+  copyable command is the main route.
+- Baking the release version into the site at deploy time: a missed trigger leaves an old version. The page links
+  `releases/latest/download/` and reads the label from the API.
+- A site generator or any build step for the site, and relative links from the site into the repo (they die when only
+  `docs/site/` is served; links out are absolute GitHub URLs).
+- On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend version of the repo map
+  were rejected as unclear. The repo map is a plain tree with a switch, and it describes, it does not steer `init`.
+- Releasing on every merge plus a weekly cron: users got half milestones. A release is made per marked milestone
+  (`Release: ja`) after a seven day soak on dev and takes all of `main`; a cherry-picked subset never ran on dev. A
+  critical fix ships alone as a patch via a cherry-pick PR.
+- A release candidate that becomes a release by itself after quiet days, or a manual dispatch with a refusal: the
+  merge of the release PR is the maintainer's judgement.
 - Release notes written by a model in CI: an API key in a public repo, different notes per run.
-- The built UI in PRs or on `main`: parallel UI PRs would conflict on hashed file names, and
-  `main`'s tracked `dist` would lag behind `web/`. Only the tag commit carries `dist`, so `@main`
-  serves the placeholder.
-- Building the UI in the job that tags and pushes, or tagging by hand: npm install scripts would
-  run next to a write token. A failed `web` check on a pushed tag is fixed by a new patch release,
-  never by moving the tag.
+- The built UI in PRs or on `main`: parallel UI PRs would conflict on hashed file names, and `main`'s tracked `dist`
+  would lag behind `web/`. Only the tag commit carries `dist`, so `@main` serves the placeholder.
+- Building the UI in the job that tags and pushes, or tagging by hand: npm install scripts would run next to a write
+  token. A failed `web` check on a pushed tag is fixed by a new patch release, never by moving the tag.
 - A generated agent install guide: it is handwork; tests pin its facts to the source.
-- `--yes` for the `init` diff in the agent guide: after the diff `init` also asks
-  `Write ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes a single `y`.
-- A roadmap or "near goal" section in the direction documents: that is status; the milestones in
-  their ranking are the roadmap, and direction documents carry direction only. Direction is not
-  put in always-loaded context (`AGENTS.md`) either: it costs tokens for no gain.
+- `--yes` for the `init` diff in the agent guide: after the diff `init` also asks `Write
+  ~/.config/lighthouse/host.toml? [y/N]`, which the dry run never reaches. The guide pipes a single `y`.
+- A roadmap or "near goal" section in the direction documents: that is status; the milestones in their ranking are the
+  roadmap, and direction documents carry direction only. Direction is not put in always-loaded context (`AGENTS.md`)
+  either: it costs tokens for no gain.
 
 ## Known pitfalls
 
@@ -294,7 +295,6 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   refuse. The chip marks rows that can cause the refusal, not rows that are protected.
 - A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly
   the tag, with the output outside the tree.
-- `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version
-  compare`.
+- `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version compare`.
 - Dogfood copies (`.claude/skills/…`) are not readers of a config key: readers on the config map
   live under `pack/`, `internal/` or `cmd/`.

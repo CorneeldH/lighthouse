@@ -105,7 +105,7 @@ func finishClaimed(path string, appendTo func(Entry) error) (moved int, err erro
 		return 0, err
 	}
 	for {
-		lines, err := readLines(path)
+		lines, err := readFileLines(path)
 		if err != nil {
 			return p.moved, err
 		}
@@ -233,8 +233,8 @@ func readRegular(path string) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-// readLines are the lines of the file at path; a last line without a newline counts.
-func readLines(path string) ([][]byte, error) {
+// readFileLines are the lines of the file at path; a last line without a newline counts.
+func readFileLines(path string) ([][]byte, error) {
 	raw, err := readRegular(path)
 	if err != nil {
 		return nil, err

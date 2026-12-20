@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toolbar } from './Toolbar'
 
@@ -13,10 +13,11 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
       repos={['o/a']}
       selected={new Set(['o/a'])}
       onToggleRepo={vi.fn()}
-      legend={[]}
+      onAllRepos={vi.fn()}
       milestoneChips={[]}
       milestoneSelected={new Set()}
       onToggleMilestone={vi.fn()}
+      onAllMilestones={vi.fn()}
       msOrder="computed"
       onMsOrder={vi.fn()}
       depsOrder="prio"
@@ -25,23 +26,35 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
   )
 }
 
-describe('Toolbar segments', () => {
-  it('shows the active option as primary and the others tonal', () => {
+describe('Toolbar groups', () => {
+  // Three kinds of control, three looks: the reader tells them apart without reading.
+  it('shows the view as a tab with an underline, not as a filled pill', () => {
     renderToolbar('deps')
     const on = screen.getByRole('button', { name: /Dependencies/ })
     const off = screen.getByRole('button', { name: /Backlog/ })
-    expect(on.className).toContain('bg-primary')
-    expect(on.className).toContain('text-on-primary')
-    expect(off.className).toContain('bg-surface-container-high')
+    expect(on.className).toContain('border-primary')
+    expect(on.className).toContain('font-semibold')
+    expect(on.className).not.toContain('bg-primary')
+    expect(off.className).toContain('border-transparent')
     expect(off.className).toContain('hover:')
-    expect(off.className).not.toContain('bg-primary')
-    expect(on.parentElement?.className).not.toMatch(/lh-navy/)
   })
 
-  it('does the same in the sort group and the repo chips', () => {
+  it('shows the sort order as a filled segment in an outlined track, under a visible name', () => {
     renderToolbar('deps')
-    expect(screen.getByRole('button', { name: 'Prio-weight' }).className).toContain('bg-primary')
-    expect(screen.getByRole('button', { name: 'Weight' }).className).toContain('bg-surface-container-high')
-    expect(screen.getByRole('button', { name: 'o/a' }).className).toContain('bg-primary')
+    const group = screen.getByRole('group', { name: 'Sort' })
+    expect(group.className).toContain('border-outline')
+    expect(screen.getByText('Sort').id).toBe(group.getAttribute('aria-labelledby'))
+    expect(within(group).getByRole('button', { name: 'Prio-weight' }).className).toContain('bg-primary')
+    expect(within(group).getByRole('button', { name: 'Weight' }).className).not.toContain('bg-primary')
+  })
+
+  it('shows a repo as a filter chip with a check, not as a filled pill', () => {
+    renderToolbar('deps')
+    const group = screen.getByRole('group', { name: 'Repos' })
+    const chip = within(group).getByRole('button', { name: 'o/a' })
+    expect(chip.getAttribute('aria-pressed')).toBe('true')
+    expect(chip.className).toContain('rounded-md')
+    expect(chip.className).not.toContain('bg-primary')
+    expect(chip.querySelector('svg')).not.toBeNull()
   })
 })

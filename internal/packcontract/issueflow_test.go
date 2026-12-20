@@ -595,12 +595,12 @@ var planSeam = []string{
 	"end the turn",
 	"A controller run does not ask this",
 	"skipped on a decision of the user",
-	"`/lighthouse-review-spec` on that spec | `default` |",
-	"`/superpowers:writing-plans` on that spec | `no` |",
+	"`/lighthouse-review-spec` on that spec | `no` |",
+	"`/superpowers:writing-plans` on that spec | `choice` |",
 	"`/lighthouse-review-plan` on that plan | `choice` |",
 	"`/superpowers:executing-plans` | `offer` |",
 	"`/lighthouse-fix-pr <pr>` | `offer` |",
-	"At `choice` you print two blocks in step 6 before the question: first *review*, then *interactive*.",
+	"At `choice` for a plan you print two blocks in step 6 before the question: first *review*, then *interactive*; for a spec only *interactive*.",
 	"Without an issue number (step 1) there is nothing to post: then ask the question only with *review* or *interactive*, without *controller*",
 	"At `no` you do not read the board status; if the issue is on `Controller` anyway, it stays there until the user moves it.",
 	"If the user wants the plan review itself through the controller: `next: /lighthouse-review-plan <plan>` and steps 5 and 6.",
@@ -640,7 +640,7 @@ func TestHandoffPlanSeamExceptionBeforeControllerPost(t *testing.T) {
 	for variant, body := range variants(t, writeHandoff) {
 		t.Run(variant, func(t *testing.T) {
 			wantOrder(t, body, "**Exception: a plan, not reviewed.**",
-				"Only at `offer` (never at `default` above): if it is already on `Controller`, post at once")
+				"Only at `offer` (never at `choice` above): if it is already on `Controller`, post at once")
 		})
 	}
 }
@@ -852,5 +852,60 @@ func TestPackNamesNoRemovedLabelKeys(t *testing.T) {
 	for _, unit := range []string{"core/skills", "core/templates"} {
 		wantNone(t, joinedText(t, unit), "needs_shaping", "needs_decision", "needs_testing",
 			"needs-shaping", "needs-decision", "needs-testing")
+	}
+}
+
+// Classification: fails when the reviewed-spec seam stops printing the interactive block before
+// the spec link, the advice and the question, loses the controller answer with its writing-plans
+// handoff, the advice default or the host rule, or when an unreviewed spec goes back to being
+// posted to the controller without a question (the old `default`).
+func TestHandoffSpecSeamAsksInteractiveOrController(t *testing.T) {
+	for variant, body := range variants(t, writeHandoff) {
+		t.Run(variant, func(t *testing.T) {
+			para := section(t, body, "**Exception: a spec, reviewed.**", "**Exception: a plan, not reviewed.**")
+			wantOrder(t, para,
+				"`First step: /superpowers:writing-plans <spec>`",
+				"Spec is in",
+				"My advice:",
+				"Interactive or controller?")
+			wantAll(t, flat(para),
+				"When in doubt: **controller**.",
+				"Answer *controller*: `next: /superpowers:writing-plans <spec>`, then step 5 (post) and step 6 (Status `Controller`).",
+				"the close is `wait for #<x>`",
+				"advise **interactive** and say why")
+			wantNone(t, body, "`default`")
+		})
+	}
+}
+
+// Classification: fails when start-issue stops running the spec review in the same session after
+// an approved spec at gate 4c, asks before it, or lets brainstorming call writing-plans before the
+// review; or when the review stops ending in write-handoff's choice interactive or controller.
+func TestStartIssueReviewsTheApprovedSpecBeforeThePlanChoice(t *testing.T) {
+	for variant, body := range variants(t, startIssue) {
+		t.Run(variant, func(t *testing.T) {
+			f := flat(body)
+			wantAll(t, f,
+				"| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_session` and run `/lighthouse-review-spec` if installed",
+				"**Gate 4c: from spec to plan.** Once the user has approved the spec, call `/lighthouse-review-spec <absolute spec path>` (if installed) in this session, without a question",
+				"*interactive* (`superpowers:writing-plans` in a fresh window) or *controller* (`next: /superpowers:writing-plans`, Status `Controller`)",
+				"It ends at the approved spec and does not call `superpowers:writing-plans`: the spec review comes first")
+			wantOrder(t, body, "**Gate 4c: needs_session.**", "**Gate 4c: from spec to plan.**", "#### Scout")
+		})
+	}
+}
+
+// Classification: fails when start-issue stops handing brainstorming the two lessons of reflect
+// #1011: every claim about existing code names its file and line and is checked before review,
+// and what a spec or plan prescribes under code_language_paths is English.
+func TestStartIssueHandsBrainstormingTheReflectLessons(t *testing.T) {
+	for variant, body := range variants(t, startIssue) {
+		t.Run(variant, func(t *testing.T) {
+			wantAll(t, flat(body),
+				"names the file and line it comes from, and is checked with Grep or Read before the spec goes to review",
+				"Everything the spec prescribes under `[project] code_language_paths`",
+				"is English, also when the spec itself is in the project language",
+				"Hand `superpowers:writing-plans` that last instruction too, for the plan.")
+		})
 	}
 }

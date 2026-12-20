@@ -8,6 +8,7 @@ packages:
   - e2e
   - internal/architecture
   - internal/kpi
+  - internal/maps
   - internal/pins/...
   - internal/repopins
   - internal/stubbin
@@ -50,6 +51,7 @@ paths:
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
 | [internal/kpi](../../internal/kpi) | Package kpi measures how well the lighthouse-start-issue and lighthouse-fix-pr skills behave, from the Claude Code session transcripts on disk. |
+| [internal/maps](../../internal/maps) | Package maps checks and generates the catalog of a repo and the views that refer to it. |
 | [internal/pins](../../internal/pins) | Package pins holds what the pin checks share about SKILL.md files. |
 | [internal/pins/lane](../../internal/pins/lane) | Package lane renders and recognises the issues and draft pull requests the upstream-pins lane writes. |
 | [internal/repopins](../../internal/repopins) | Package repopins holds tests that pin files of this repository against each other: workflows, instruction files, the pack sources and the docs. |
@@ -67,7 +69,7 @@ paths:
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, area docs and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
-**Depends on:** [core](core.md), [init](init.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md)
 
 **Used by:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md)
 <!-- lighthouse:end architecture -->
@@ -115,8 +117,8 @@ SHA. A manual merge by a person bypasses it.
 - **Test support.** `internal/stubbin` writes fake executables for the PATH of a test,
   `internal/testpath` gives absolute paths and home directories that behave the same on every
   platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
-- **Measuring the skills.** `internal/kpi` measures how `start-issue` and `fix-pr` behave, from
-  the session transcripts on disk.
+- **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
+  transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order.
 
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
   (git ignores it, `init --upgrade` writes the rule and `paths.specs`/`paths.plans`) and never
@@ -129,9 +131,9 @@ SHA. A manual merge by a person bypasses it.
   The domain terms of lighthouse, each with its name in code, are defined once in the
   [glossary](../woordenlijst.md); the docs refer to it instead of redefining a term.
 - **Pins without a PATH tool.** A `kind = "tool"` pin with a `version_url` measures the local
-  version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`; this is
-  how `[pins.agentsview]` follows an agentsview that runs as a container. `init` passes no HTTP
-  getter, so it makes no network call and skips that measurement.
+  version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`, as
+  `[pins.agentsview]` does for a containerised agentsview. `[agentsview] url` in `host.toml`
+  (`hostconfig.LoadAgentsView`) outranks `version_url`; `enabled = false` skips it; `init` skips it.
 
 ## Invariants
 
@@ -154,8 +156,7 @@ SHA. A manual merge by a person bypasses it.
   every nonzero exit into 1, so a workflow cannot tell 1 from 2,
   `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
-  becomes a skip there and every other failure stays red,
-  `tests/pack/python/test_network.py`.
+  becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
 - The Go tests of `go-test`, `secret-scan` and `go-e2e` run in CI under a hostile `TMPDIR` and
   `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error that shows only
   on macOS or Windows turns red on Linux, on the PR that causes it,
@@ -187,7 +188,7 @@ SHA. A manual merge by a person bypasses it.
   `TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
   missing file or a renamed test is a finding, and `architecture check` never stays silently
-  green (exit 2 when it cannot check),
+  green (exit 3 when it cannot check),
   `internal/architecture/prose_test.go:TestCheckTestRefRenamed` and
   `internal/architecture/repo_test.go:TestLoadGoListFails`.
 - This repo's own `lighthouse.toml` enables the daily report, because a typo in `[report]` stays

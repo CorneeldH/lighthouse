@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -14,10 +16,13 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/hubsync"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 // levelRepo is a git repository with the given components.toml and lighthouse.toml (either
@@ -30,6 +35,7 @@ func levelRepo(t *testing.T, installed *levels.Installed, lighthouseTOML string)
 	}
 	t.Setenv("LIGHTHOUSE_REPO_ROOT", root)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(t.TempDir(), "absent.toml")) // never the host's own
 	if installed != nil {
 		p := filepath.Join(root, levels.InstalledPath)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -423,6 +429,9 @@ func TestLevelJSONMatchesBuild(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("code %d stderr %q", code, errOut)
 	}
+	if strings.Count(out, "\n") != 1 {
+		t.Errorf("level --json = %q, want one compact line", out)
+	}
 	var got levelreport.LevelReport
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, out)
@@ -431,6 +440,7 @@ func TestLevelJSONMatchesBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want.Prevents = nil // no part of the JSON
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -533,6 +543,9 @@ func TestLevelLogEmpty(t *testing.T) {
 func TestLevelLogLimitKeepsTotal(t *testing.T) {
 	logTwoComponents(t)
 	out, _, code := runLevelArgs(t, "log", "--limit", "1", flagJSON)
+	if strings.Count(out, "\n") != 1 {
+		t.Errorf("level log --json = %q, want one compact line", out)
+	}
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
@@ -585,5 +598,246 @@ func TestLevelLogRejectsNegativeLimit(t *testing.T) {
 	_, errOut, code := runLevelArgs(t, "log", "--limit", "-3")
 	if code == 0 || !strings.Contains(errOut, "-3") {
 		t.Errorf("code %d, stderr %q; want an error naming -3", code, errOut)
+	}
+}
+
+// Classification: a parity change; the surface is the hub level endpoint against `lighthouse
+// level`, with lines forwarded by another machine. It fails when the endpoint counts the own log
+// differently from the command (another since, another repo root, or no own count at all), or
+// when the command does not merge the forwarded lines the endpoint reports.
+func TestHubLevelEndpointMatchesCLI(t *testing.T) {
+	root := hubLevelRepo(t, 2)
+	if err := levellog.Append(root, logComponent, "before since", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	forwardLevel(t, hubRepoSlug, logComponent, 5)
+	out, _, code := runLevel(t)
+	if code != 0 {
+		t.Fatalf("level exit %d", code)
+	}
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.OpenReadOnly(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	rep, err := hubLevelFunc(st.DB, hubWithMachines(), map[string]string{hubRepoSlug: root})(context.Background(), hubRepoSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rep.Counts[logComponent]
+	want := fmt.Sprintf("%s  would have reported %d× since 2026-03-01\n  hub %d · laptop %d (last sent",
+		logComponent, got[defaultHubName]+got[laptopName], got[defaultHubName], got[laptopName])
+	if got[defaultHubName] != 2 || got[laptopName] != 5 || !strings.Contains(out, want) {
+		t.Errorf("endpoint counts %v, CLI output %q: want hub 2 and laptop 5 in both", rep.Counts, out)
+	}
+}
+
+func hubWithMachines() hostconfig.Hub {
+	return hostconfig.Hub{Machine: defaultHubName, Machines: map[string]hostconfig.HubMachine{laptopName: {TokenFile: "x"}}}
+}
+
+func openHubDB(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.OpenShared(context.Background(), filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+// Classification: a data-selection change; the surface is the hub level reader per slug. It fails
+// when the reader takes the own log or since of another repo than the one asked for, or when an
+// unknown slug is given the since or the log of the working directory.
+func TestHubLevelPerRepoRoot(t *testing.T) {
+	const component = "md-link-check"
+	rootA := levelRepo(t, lightInstalled(), "")
+	later := lightInstalled()
+	later.Since = "2026-03-05T10:00:00Z"
+	rootB := levelRepo(t, later, "") // the state directory of this call serves both roots
+	at := func(day int) time.Time { return time.Date(2026, 3, day, 12, 0, 0, 0, time.UTC) }
+	for _, e := range []struct {
+		root string
+		day  int
+	}{{rootA, 2}, {rootA, 3}, {rootA, 6}, {rootB, 2}, {rootB, 6}} {
+		if err := levellog.Append(e.root, component, "x", at(e.day)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := openHubDB(t)
+	if _, err := st.DB.Exec(`INSERT INTO hub_levellog (machine, repo, file_key, byte_offset, component, at, line)
+		VALUES (?, ?, 'k', 1, ?, ?, 'x')`, laptopName, unknownSlug, component, at(1).Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	read := hubLevelFunc(st.DB, hubWithMachines(), map[string]string{"o/a": rootA, "o/b": rootB})
+	for slug, want := range map[string]int{"o/a": 3, "O/B": 1, unknownSlug: 0} {
+		rep, err := read(context.Background(), slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rep.Counts[component][defaultHubName]; got != want {
+			t.Errorf("%s: own count = %d, want %d", slug, got, want)
+		}
+	}
+	rep, _ := read(context.Background(), unknownSlug)
+	if got := rep.Counts[component][laptopName]; got != 1 {
+		t.Errorf("unknown slug: forwarded count = %d, want 1 (since is the zero time)", got)
+	}
+}
+
+const (
+	laptopName  = "laptop"
+	unknownSlug = "o/unknown"
+)
+
+const (
+	logComponent = "md-link-check"
+	hubRepoTOML  = "[forge]\nrepo = \"" + hubRepoSlug + "\"\n"
+)
+
+// lastSent is the moment the laptop of the level tests last sent to the hub.
+var lastSent = time.Date(2026, 12, 18, 9, 12, 0, 0, time.UTC)
+
+// hubLevelRepo is a level repo on the hub: logged own lines of logComponent after since, and a
+// host.toml whose [hub] has no url but lists the laptop.
+func hubLevelRepo(t *testing.T, own int) string {
+	t.Helper()
+	root := levelRepo(t, lightInstalled(), hubRepoTOML)
+	since := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	for i := range own {
+		if err := levellog.Append(root, logComponent, "broken link", since.Add(time.Duration(i+1)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := filepath.Join(t.TempDir(), "host.toml")
+	body := "[hub]\nmachine = \"" + defaultHubName + "\"\n[hub.machines." + laptopName + "]\ntoken_file = \"/run/t\"\n"
+	if err := os.WriteFile(host, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", host)
+	return root
+}
+
+// forwardLevel stores n log lines of component in repo as the laptop sent them, in the hub database
+// of the state directory, at lastSent.
+func forwardLevel(t *testing.T, repo, component string, n int) {
+	t.Helper()
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.OpenShared(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	req := hubsync.Request{Protocol: hubsync.ProtocolVersion, Machine: laptopName}
+	for i := range n {
+		req.Log = append(req.Log, hubsync.LogLine{FileKey: "k", Offset: int64(i), Repo: repo, Component: component,
+			At: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), Line: "x"})
+	}
+	if _, err := hubsync.Ingest(context.Background(), st.DB, laptopName, req, lastSent); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Classification: cli-output; the surface is the count of a log component in `lighthouse level`
+// on the hub. It fails when the forwarded lines are not added, the breakdown per machine is
+// missing or wrong, or last sent is not the laptop's.
+func TestLevelShowsPerMachine(t *testing.T) {
+	hubLevelRepo(t, 2)
+	forwardLevel(t, hubRepoSlug, logComponent, 5)
+	out, _, code := runLevel(t)
+	want := logComponent + "  would have reported 7× since 2026-03-01\n  hub 2 · laptop 5 (last sent 2026-12-18 09:12)\n"
+	if code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d, want %q in:\n%s", code, want, out)
+	}
+}
+
+// Classification: cli-output; the surface is the whole output of `lighthouse level` on the hub.
+// It fails when a hub without forwarded lines of this repo prints anything else than a host
+// without [hub].
+func TestLevelUnchangedWithoutOtherMachines(t *testing.T) {
+	root := hubLevelRepo(t, 2)
+	forwardLevel(t, unknownSlug, logComponent, 3) // another repo's lines do not count here
+	with, _, code := runLevel(t)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(root, "absent.toml"))
+	without, _, _ := runLevel(t)
+	if with != without {
+		t.Errorf("with the hub:\n%s\nwant as without:\n%s", with, without)
+	}
+}
+
+// Classification: cli-output; the surface is the line after the count on a work machine. It
+// fails when a recorded refusal is not shown, or shown without status, detail or the pointer.
+func TestLevelReportsRefusal(t *testing.T) {
+	levelRepo(t, lightInstalled(), hubRepoTOML)
+	state := t.TempDir()
+	t.Setenv("LIGHTHOUSE_STATE_DIR", state)
+	host := filepath.Join(t.TempDir(), "host.toml")
+	body := "[hub]\nurl = \"https://hub.test\"\nmachine = \"" + laptopName + "\"\ntoken_file = \"/run/t\"\n"
+	if err := os.WriteFile(host, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", host)
+	out, _, _ := runLevel(t)
+	if strings.Contains(out, "hub weigert") {
+		t.Fatalf("a refusal without refused.json:\n%s", out)
+	}
+	if err := (hubsync.State{Dir: filepath.Join(state, "hub")}).SetRefusal(hubsync.Refusal{Status: 403, Detail: hubRefusal, At: lastSent}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code := runLevel(t)
+	want := logComponent + "  would have reported 0× since 2026-03-01\nhub weigert: 403 " + hubRefusal + " (zie lighthouse hub send)\n"
+	if code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d, want %q in:\n%s", code, want, out)
+	}
+}
+
+// Classification: cli-output; the surface is `lighthouse level` with a host.toml that does not
+// load. It fails when a file that does not parse at all gets a hub line (the output must stay as
+// before [hub] existed), or when a broken [hub] is passed over or takes more than one line.
+func TestLevelBrokenHostToml(t *testing.T) {
+	_, host := pusherRepo(t, "[dispatch\nrepos = ")
+	out, _, code := runLevel(t)
+	if code != 0 || strings.Contains("\n"+out, "\nhub") {
+		t.Errorf("exit %d, a hub line for a host.toml that does not parse:\n%s", code, out)
+	}
+	if err := os.WriteFile(host, []byte("[hub]\nbogus = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code = runLevel(t)
+	want := "\nhub: [hub] in host.toml is onbruikbaar: hub.bogus: unknown key in " + host + "\n"
+	if code != 0 || !strings.Contains(out, want) || strings.Count("\n"+out, "\nhub") != 1 {
+		t.Errorf("exit %d, want the one line %q in:\n%s", code, want, out)
+	}
+}
+
+// Classification: cli-output; the surface is `lighthouse level` on the hub with a hub database
+// that exists but cannot be read. It fails when level exits non-zero, drops the own count, or
+// says nothing about the database.
+func TestLevelUnreadableHubDB(t *testing.T) {
+	hubLevelRepo(t, 2)
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("not a database, just text that is long enough to read"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code := runLevel(t)
+	want := logComponent + "  would have reported 2× since 2026-03-01\nhub: hub database unreadable, own count only: "
+	if code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d (stderr %q), want %q in:\n%s", code, stderr, want, out)
 	}
 }

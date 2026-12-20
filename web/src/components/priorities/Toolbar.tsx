@@ -1,15 +1,16 @@
 import type { JSX } from 'react'
-import { MilestoneTitle } from './MilestoneTitle'
+import { HEADING, Labeled, MultiFilter } from '@/components/filter'
+import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
 import type { IssueStateName } from '@/lib/priorities/derive'
 import { Block } from './Block'
 
-export interface LegendItem {
+// A filter chip of the Status view; its colour swatch is the legend of the milestone colours there.
+export interface MilestoneChip {
   key: string
   label: string
   color: string
-  url?: string
 }
 
 interface ToolbarProps {
@@ -19,10 +20,12 @@ interface ToolbarProps {
   repos: string[]
   selected: Set<string>
   onToggleRepo: (slug: string) => void
-  legend: LegendItem[]
-  milestoneChips: LegendItem[]
+  // Every option of a filter on (true) or off (false): Select all and Select none of its dropdown.
+  onAllRepos: (on: boolean) => void
+  milestoneChips: MilestoneChip[]
   milestoneSelected: ReadonlySet<string>
   onToggleMilestone: (key: string) => void
+  onAllMilestones: (on: boolean) => void
   msOrder: 'computed' | 'priority'
   onMsOrder: (o: 'computed' | 'priority') => void
   depsOrder: DepsOrder
@@ -51,8 +54,6 @@ const LABELS: LegendShape[] = [
 
 const UNDERLINED: ReadonlySet<string> = new Set(['needs_session', 'needs_action'])
 
-const HEADING = 'text-2xs font-semibold uppercase tracking-wider text-muted-foreground'
-
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
   { id: 'milestones', label: 'Milestones' },
@@ -73,19 +74,56 @@ const SORTS: Array<{ id: DepsOrder; label: string }> = [
 ]
 
 // Written out in full: Tailwind only generates classes it finds whole in the source (UI-11: hover,
-// selected and focus-visible come from the global ring).
-function segmentClass(on: boolean): string {
+// selected and focus-visible come from the global ring). Each group has its own look, so the
+// reader sees three kinds of control: the view is a tab with an underline, the order a filled
+// segment in an outlined track, a repo or milestone a filter (chips, or a dropdown past UI-31).
+function viewClass(on: boolean): string {
   return on
-    ? 'min-h-6 rounded-full bg-primary px-3 py-1 text-sm font-medium text-on-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11'
-    : 'min-h-6 rounded-full bg-surface-container-high px-3 py-1 text-sm font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+    ? '-mb-px inline-flex min-h-9 items-center gap-2 border-b-2 border-primary px-3 text-sm font-semibold text-on-surface pointer-coarse:min-h-11'
+    : '-mb-px inline-flex min-h-9 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-medium text-on-surface-variant hover:border-outline hover:text-on-surface pointer-coarse:min-h-11'
 }
 
-function chipClass(on: boolean, extra: string): string {
-  const base = 'min-h-6 rounded-full px-3 py-0.5 text-xs font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11'
-  const tone = on
-    ? 'bg-primary text-on-primary'
-    : 'bg-surface-container-high text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
-  return extra === '' ? `${base} ${tone}` : `${extra} ${base} ${tone}`
+function segmentClass(on: boolean): string {
+  return on
+    ? 'min-h-6 rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-on-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+    : 'min-h-6 rounded-full px-3 py-0.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+}
+
+function Segments<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: Array<{ id: T; label: string; name?: string }>
+  value: T
+  onChange: (v: T) => void
+}): JSX.Element {
+  return (
+    <Labeled label={label}>
+      {(id) => (
+        <div role="group" aria-labelledby={id} className="inline-flex flex-wrap gap-0.5 rounded-full border border-outline p-0.5">
+          {options.map((o) => {
+            const on = o.id === value
+            return (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={on}
+                aria-label={o.name}
+                title={o.name}
+                className={segmentClass(on)}
+                onClick={() => onChange(o.id)}
+              >
+                {o.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </Labeled>
+  )
 }
 
 export function Toolbar({
@@ -95,10 +133,11 @@ export function Toolbar({
   repos,
   selected,
   onToggleRepo,
-  legend,
+  onAllRepos,
   milestoneChips,
   milestoneSelected,
   onToggleMilestone,
+  onAllMilestones,
   msOrder,
   onMsOrder,
   depsOrder,
@@ -106,109 +145,39 @@ export function Toolbar({
 }: ToolbarProps): JSX.Element {
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-4">
-        <div role="group" aria-label="View" className="flex flex-wrap gap-1">
-          {VIEWS.map((v) => {
-            const on = v.id === view
-            return (
-              <button
-                key={v.id}
-                type="button"
-                aria-pressed={on}
-                className={segmentClass(on)}
-                onClick={() => onView(v.id)}
-              >
-                {v.label} <span>{counts[v.id]}</span>
-              </button>
-            )
-          })}
-        </div>
-        {view === 'milestones' && (
-          <div role="group" aria-label="Order" className="flex flex-wrap gap-1">
-            {ORDERS.map((o) => {
-              const on = o.id === msOrder
-              return (
-                <button
-                  key={o.id}
-                  type="button"
-                  aria-pressed={on}
-                  aria-label={o.name}
-                  title={o.name}
-                  className={segmentClass(on)}
-                  onClick={() => onMsOrder(o.id)}
-                >
-                  {o.label}
-                </button>
-              )
-            })}
-          </div>
-        )}
-        {view === 'deps' && (
-          <div role="group" aria-label="Sort" className="flex flex-wrap gap-1">
-            {SORTS.map((o) => {
-              const on = o.id === depsOrder
-              return (
-                <button
-                  key={o.id}
-                  type="button"
-                  aria-pressed={on}
-                  className={segmentClass(on)}
-                  onClick={() => onDepsOrder(o.id)}
-                >
-                  {o.label}
-                </button>
-              )
-            })}
-          </div>
-        )}
-        <div role="group" aria-label="Repos" className="flex flex-wrap gap-2">
-          {repos.map((slug) => {
-            const on = selected.has(slug)
-            return (
-              <button
-                key={slug}
-                type="button"
-                aria-pressed={on}
-                className={chipClass(on, '')}
-                onClick={() => onToggleRepo(slug)}
-              >
-                {slug}
-              </button>
-            )
-          })}
-        </div>
+      <div role="group" aria-label="View" className="flex flex-wrap gap-1 border-b border-outline-variant">
+        {VIEWS.map((v) => {
+          const on = v.id === view
+          return (
+            <button key={v.id} type="button" aria-pressed={on} className={viewClass(on)} onClick={() => onView(v.id)}>
+              {v.label} <span className={`rounded-full ${roleClass('neutral')} px-1.5 text-xs font-medium`}>{counts[v.id]}</span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}
+        {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
+        <MultiFilter
+          label="Repos"
+          options={repos.map((slug) => ({ key: slug, label: slug }))}
+          selected={selected}
+          onToggle={onToggleRepo}
+          onSelectAll={() => onAllRepos(true)}
+          onSelectNone={() => onAllRepos(false)}
+        />
       </div>
       {view === 'status' && (
-        <div role="group" aria-label="Milestone filter" className="flex flex-wrap gap-2">
-          {milestoneChips.map((c) => {
-            const on = milestoneSelected.has(c.key)
-            return (
-              <button
-                key={c.key}
-                type="button"
-                aria-pressed={on}
-                className={chipClass(on, 'inline-flex items-center gap-1.5')}
-                onClick={() => onToggleMilestone(c.key)}
-              >
-                <i aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: c.color }} />
-                {c.label}
-              </button>
-            )
-          })}
-        </div>
+        <MultiFilter
+          label="Milestone filter"
+          options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
+          selected={milestoneSelected}
+          onToggle={onToggleMilestone}
+          onSelectAll={() => onAllMilestones(true)}
+          onSelectNone={() => onAllMilestones(false)}
+        />
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className={HEADING}>Milestones</span>
-          <ul aria-label="Milestones" className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {legend.map((l) => (
-              <li key={l.key} className="inline-flex items-center gap-1.5">
-                <i aria-hidden className="inline-block size-3 rounded-sm" style={{ background: l.color }} />
-                <MilestoneTitle title={l.label} url={l.url} />
-              </li>
-            ))}
-          </ul>
-        </div>
         <ShapeLegend heading="Progress" items={PROGRESS} />
         <ShapeLegend heading="Labels" items={LABELS} />
       </div>

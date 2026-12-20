@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,6 +53,20 @@ func Dir() (string, error) {
 // The read stays raw on purpose, not gitpath.Native: the filepath.Clean below already makes the
 // path native, and the existing hash key must not be touched, or the logs that exist are orphaned.
 func logPath(root string) (string, error) {
+	key, err := FileKey(root)
+	if err != nil {
+		return "", err
+	}
+	dir, err := Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, key+".jsonl"), nil
+}
+
+// FileKey is the file name of the logbook of root without `.jsonl`: the 16-character hash that
+// logPath uses, so a worktree and the main checkout share a key.
+func FileKey(root string) (string, error) {
 	out, err := exec.Command("git", "--no-optional-locks", "-C", root, "rev-parse", "--git-common-dir").Output()
 	if err != nil {
 		return "", fmt.Errorf("git common dir of %s: %w", root, err)
@@ -72,11 +87,7 @@ func logPath(root string) (string, error) {
 		common = resolved
 	}
 	sum := sha256.Sum256([]byte(common))
-	dir, err := Dir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, hex.EncodeToString(sum[:])[:16]+".jsonl"), nil
+	return hex.EncodeToString(sum[:])[:16], nil
 }
 
 // maxLine caps the logged first line, so one long line never passes the scanner's limit in Count.
@@ -226,4 +237,102 @@ func ParseMoment(s string, endOfDay bool) (time.Time, error) {
 		t = t.AddDate(0, 0, 1)
 	}
 	return t, nil
+}
+
+// Line is one parsed logbook line with the byte offset of its start in the file.
+type Line struct {
+	Offset    int64
+	Component string
+	At        time.Time
+	Text      string
+}
+
+// ReadFrom reads the full lines of the logbook from offset on. next is the offset after the last
+// full line; a trailing part without a newline is left for the next call. A file smaller than
+// offset is read from 0. A line that does not parse moves next but is not returned. No logbook
+// yet is nil, 0, nil.
+func ReadFrom(root string, offset int64) (lines []Line, next int64, err error) {
+	path, err := logPath(root)
+	if err != nil {
+		return nil, 0, err
+	}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = f.Close() }()
+	start, err := startOffset(f, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	return readLines(bufio.NewReader(f), start)
+}
+
+// headLen is the number of hex characters of Head.
+const headLen = 8
+
+// Head names the generation of the logbook of root: the first headLen hex characters of the
+// sha256 of its first full line, newline included. A logbook that is deleted or truncated and
+// written again starts with another line (each carries its time), so it gets another head. No
+// logbook, or no full line yet, is "".
+func Head(root string) (string, error) {
+	path, err := logPath(root)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	first, err := bufio.NewReader(f).ReadBytes('\n')
+	if errors.Is(err, io.EOF) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(first)
+	return hex.EncodeToString(sum[:])[:headLen], nil
+}
+
+// startOffset positions f at offset, or at 0 when the file is smaller than offset.
+func startOffset(f *os.File, offset int64) (int64, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if offset < 0 || offset > info.Size() {
+		offset = 0
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return 0, err
+	}
+	return offset, nil
+}
+
+// readLines reads full lines from r, whose first byte lies at start in the file.
+func readLines(r *bufio.Reader, start int64) ([]Line, int64, error) {
+	var lines []Line
+	next := start
+	for {
+		raw, err := r.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			return lines, next, nil
+		}
+		if err != nil {
+			return lines, next, err
+		}
+		var e Entry
+		if json.Unmarshal(raw, &e) == nil && e.Component != "" {
+			lines = append(lines, Line{Offset: next, Component: e.Component, At: e.At, Text: e.Line})
+		}
+		next += int64(len(raw))
+	}
 }

@@ -15,6 +15,12 @@ import (
 // overviewFake is a GitHub with one issue (7) whose only comment is body; "" means no issues.
 func overviewFake(t *testing.T, body string) *httptest.Server {
 	t.Helper()
+	return overviewFakeTitled(t, body, "T")
+}
+
+// overviewFakeTitled is overviewFake with the title of issue 7 set.
+func overviewFakeTitled(t *testing.T, body, title string) *httptest.Server {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/o/r/issues":
@@ -22,7 +28,7 @@ func overviewFake(t *testing.T, body string) *httptest.Server {
 				_, _ = io.WriteString(w, `[]`)
 				return
 			}
-			_, _ = io.WriteString(w, `[{"number":7,"title":"T","html_url":"https://h/7","comments":1}]`)
+			_, _ = io.WriteString(w, `[{"number":7,"title":`+jsonString(title)+`,"html_url":"https://h/7","comments":1}]`)
 		case "/repos/o/r/issues/7/comments":
 			_, _ = io.WriteString(w, `[{"body":`+jsonString(body)+`,"created_at":"2026-10-27T10:00:00Z","html_url":"https://h/7#c1","reactions":{"rocket":0}}]`)
 		default:

@@ -187,13 +187,23 @@
               "null"
             ]
           },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "options": {
             "$ref": "#/components/schemas/Options"
           }
         },
         "required": [
           "blocks",
-          "options"
+          "options",
+          "machines"
         ],
         "type": "object"
       },
@@ -237,13 +247,23 @@
               "null"
             ]
           },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "not_migrated": {
             "type": "boolean"
           }
         },
         "required": [
           "lines",
-          "not_migrated"
+          "not_migrated",
+          "machines"
         ],
         "type": "object"
       },
@@ -319,6 +339,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "questions": {
             "$ref": "#/components/schemas/QuestionCounts"
           },
@@ -373,7 +402,8 @@
           "recoveries",
           "events",
           "questions",
-          "by_cause"
+          "by_cause",
+          "machines"
         ],
         "type": "object"
       },
@@ -614,6 +644,22 @@
         ],
         "type": "object"
       },
+      "Flag": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -712,6 +758,35 @@
           "version",
           "ui_commit",
           "ui_status"
+        ],
+        "type": "object"
+      },
+      "HubLevelReport": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "machines",
+          "counts"
         ],
         "type": "object"
       },
@@ -902,6 +977,15 @@
           "counted_since": {
             "type": "string"
           },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "installed": {
             "type": "boolean"
           },
@@ -933,7 +1017,8 @@
           "components",
           "components_on",
           "unmeasured",
-          "core_gate_warnings"
+          "core_gate_warnings",
+          "flags"
         ],
         "type": "object"
       },
@@ -1039,6 +1124,26 @@
           "cost_kind",
           "recovery",
           "closed"
+        ],
+        "type": "object"
+      },
+      "MachineSeen": {
+        "additionalProperties": false,
+        "properties": {
+          "last_sent": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "machine": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "last_sent"
         ],
         "type": "object"
       },
@@ -1466,6 +1571,23 @@
         ],
         "type": "object"
       },
+      "Rejected": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "reason"
+        ],
+        "type": "object"
+      },
       "Repo": {
         "additionalProperties": false,
         "properties": {
@@ -1536,6 +1658,32 @@
           "object",
           "null"
         ]
+      },
+      "Response": {
+        "additionalProperties": false,
+        "properties": {
+          "protocol": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/Rejected"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocol",
+          "version"
+        ],
+        "type": "object"
       },
       "Result": {
         "additionalProperties": false,
@@ -1952,27 +2100,241 @@
         ],
         "type": "object"
       },
-      "TelemetryTrajectoriesOutputBody": {
+      "SteerEntry": {
         "additionalProperties": false,
         "properties": {
-          "trajectories": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "component",
+          "at",
+          "line"
+        ],
+        "type": "object"
+      },
+      "SteerMachine": {
+        "additionalProperties": false,
+        "properties": {
+          "last_sent": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "own": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "own",
+          "last_sent",
+          "stale"
+        ],
+        "type": "object"
+      },
+      "SteerMachineCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "machine": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "count"
+        ],
+        "type": "object"
+      },
+      "SteerOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "report": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SteerReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "repo",
+          "available",
+          "reason",
+          "report"
+        ],
+        "type": "object"
+      },
+      "SteerReport": {
+        "additionalProperties": false,
+        "properties": {
+          "hub": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "level_source": {
+            "type": "string"
+          },
+          "machines": {
             "items": {
-              "$ref": "#/components/schemas/ListRow"
+              "$ref": "#/components/schemas/SteerMachine"
             },
             "type": [
               "array",
               "null"
             ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "repo": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SteerRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": "string"
           }
         },
         "required": [
-          "trajectories"
+          "repo",
+          "level",
+          "level_source",
+          "installed",
+          "scope",
+          "hub",
+          "machines",
+          "notes",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "SteerRow": {
+        "additionalProperties": false,
+        "properties": {
+          "catches": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SteerEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "entries_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "log": {
+            "items": {
+              "$ref": "#/components/schemas/SteerMachineCount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "prevents": {
+            "type": "string"
+          },
+          "stand": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "stand",
+          "log",
+          "catches",
+          "prevents",
+          "entries",
+          "entries_total"
         ],
         "type": "object"
       },
       "TimelineReport": {
         "additionalProperties": false,
         "properties": {
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "markers": {
             "items": {
               "$ref": "#/components/schemas/Marker"
@@ -1994,7 +2356,36 @@
         },
         "required": [
           "weeks",
-          "markers"
+          "markers",
+          "machines"
+        ],
+        "type": "object"
+      },
+      "TrajectoriesReport": {
+        "additionalProperties": false,
+        "properties": {
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineSeen"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "trajectories": {
+            "items": {
+              "$ref": "#/components/schemas/ListRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "trajectories",
+          "machines"
         ],
         "type": "object"
       },
@@ -2272,6 +2663,75 @@
           }
         },
         "summary": "Get API health"
+      }
+    },
+    "/api/hub/ingest": {
+      "post": {
+        "operationId": "post-hub-ingest",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Receive the records of a work machine (machine to machine, bearer token)"
+      }
+    },
+    "/api/hub/level": {
+      "get": {
+        "operationId": "get-hub-level",
+        "parameters": [
+          {
+            "description": "slug of the repo, owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "description": "slug of the repo, owner/name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubLevelReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API hub level"
       }
     },
     "/api/latest-comment": {
@@ -2804,6 +3264,47 @@
         }
       }
     },
+    "/api/steer": {
+      "get": {
+        "operationId": "get-steer",
+        "parameters": [
+          {
+            "description": "repository slug owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "description": "repository slug owner/name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SteerOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API steer"
+      }
+    },
     "/api/telemetry/components": {
       "get": {
         "operationId": "get-telemetry-components",
@@ -3074,7 +3575,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TelemetryTrajectoriesOutputBody"
+                  "$ref": "#/components/schemas/TrajectoriesReport"
                 }
               }
             },

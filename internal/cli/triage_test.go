@@ -433,19 +433,53 @@ func TestTriageDesignAndStops(t *testing.T) {
 	}
 }
 
-func TestTriageGate0FromGo(t *testing.T) {
+// openBlockedBy gives issue n an open blocked_by relation to issue blocker.
+func (fx *triageFix) openBlockedBy(n, blocker int) {
+	fx.srv.BlockedBy = map[int][]map[string]any{n: {{"number": blocker, "state": "open", "repository_url": fx.srv.URL() + "/repos/o/r"}}}
+}
+
+// An open blocker without a label is no stop: the judge sees gates 1 to 4, and the route lands
+// as a plain comment, with no status Controller and no handoff.
+//
+// Production change that turns it red: GateZero stopping on an open blocker makes the prompt
+// say "Gate 0 is already decided by Go" and writes the gate-0 marker; judgedRow without
+// RowBlocked adds SetStatus Controller and a handoff comment.
+func TestTriageFixedBlockIsJudged(t *testing.T) {
 	fx := triageFixture(t, triageToml)
 	fx.issue(11, "2-area:cli")
-	fx.srv.BlockedBy = map[int][]map[string]any{11: {{"number": 5, "state": "open", "repository_url": fx.srv.URL() + "/repos/o/r"}}}
-	fx.judge.answers[11] = answer("", 0, "")
+	fx.openBlockedBy(11, 5)
+	fx.judge.answers[11] = answer("#11 Poort 4b: writing-plans — volgorde ligt vast", 4, "b")
 
 	if _, errOut, err := fx.run(triageOpts{}); err != nil {
 		t.Fatalf("triage = %v\n%s", err, errOut)
 	}
-	if p := fx.judge.prompts[11]; !strings.Contains(p, "Gate 0 is already decided by Go") || !strings.Contains(p, "blocked_by: #5 (open)") {
-		t.Errorf("prompt lacks the fixed gate 0 and its blocker:\n%s", p)
+	p := fx.judge.prompts[11]
+	if !strings.Contains(p, "judge gates 1 to 4") || !strings.Contains(p, "blocked_by: #5 (open)") || strings.Contains(p, "Gate 0 is already decided by Go") {
+		t.Errorf("prompt does not hand the open blocker to the judge:\n%s", p)
 	}
-	assertWrites(t, fx.srv, `comment 11: <!-- lighthouse: {"kind":"triage","version":1,"gate":"0","blockers":[5],"label":null} -->`)
+	assertWrites(t, fx.srv, `comment 11: <!-- lighthouse: {"kind":"triage","version":1,"gate":"4b","blockers":[5],"label":null} -->`)
+	if b := bodies(fx.srv, 11); len(b) != 1 || !strings.Contains(strings.ReplaceAll(b[0], "\u200d", ""), "blocker #5 open") {
+		t.Errorf("comment = %q, want the reason to end with blocker #5 open", b)
+	}
+}
+
+// A blocked_external label stays a fixed gate-0 stop, also with an open blocker.
+//
+// Production change that turns it red: GateZero without the blocked_external stop, or without
+// its Blockers, changes the prompt, the marker or the blockers in it.
+func TestTriageExternalBlockStaysGate0(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(12, "2-area:cli", "3-blocked-external")
+	fx.openBlockedBy(12, 5)
+	fx.judge.answers[12] = answer("", 0, "")
+
+	if _, errOut, err := fx.run(triageOpts{}); err != nil {
+		t.Fatalf("triage = %v\n%s", err, errOut)
+	}
+	if p := fx.judge.prompts[12]; !strings.Contains(p, "Gate 0 is already decided by Go") {
+		t.Errorf("prompt lacks the fixed gate 0:\n%s", p)
+	}
+	assertWrites(t, fx.srv, `comment 12: <!-- lighthouse: {"kind":"triage","version":1,"gate":"0","blockers":[5],"label":"3-blocked-external"} -->`)
 }
 
 // The judgment sees the git log of origin after the fetch, and the other issues of the milestone.
@@ -548,12 +582,12 @@ func TestTriageBoardBlocker(t *testing.T) {
 	fx.onBoard(17, "t1", map[string]any{"blockedBy": map[string]any{"nodes": []any{map[string]any{
 		"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
 	}}}})
-	fx.judge.answers[17] = answer("", 0, "")
+	fx.judge.answers[17] = answer("#17 Poort 4b: writing-plans — x", 4, "b")
 
 	if _, errOut, err := fx.run(triageOpts{}); err != nil {
 		t.Fatalf("triage = %v\n%s", err, errOut)
 	}
-	assertWrites(t, fx.srv, `comment 17: <!-- lighthouse: {"kind":"triage","version":1,"gate":"0","blockers":[5],"label":null} -->`)
+	assertWrites(t, fx.srv, `comment 17: <!-- lighthouse: {"kind":"triage","version":1,"gate":"4b","blockers":[5],"label":null} -->`)
 	// The one read is BoardItems' own; triage adds none for an issue on the board.
 	if n := fx.srv.Count("/repos/o/r/issues/17/dependencies/blocked_by"); n != 1 {
 		t.Errorf("blocked_by REST reads = %d, want 1 (the board's) for an issue on the board", n)
@@ -773,8 +807,8 @@ func TestTriageArchivedItem(t *testing.T) {
 func TestTriageItemOffBoardListReadsBlockers(t *testing.T) {
 	fx := triageFixture(t, triageToml)
 	fx.issue(11, "2-area:cli")
-	fx.srv.BlockedBy = map[int][]map[string]any{11: {{"number": 5, "state": "open", "repository_url": fx.srv.URL() + "/repos/o/r"}}}
-	fx.judge.answers[11] = answer("", 0, "")
+	fx.openBlockedBy(11, 5)
+	fx.judge.answers[11] = answer("#11 Poort 4b: writing-plans — x", 4, "b")
 	var once sync.Once
 	fx.srv.BeforeComments = func(n int) {
 		if n == 11 {
@@ -785,7 +819,7 @@ func TestTriageItemOffBoardListReadsBlockers(t *testing.T) {
 	if _, errOut, err := fx.run(triageOpts{}); err != nil {
 		t.Fatalf("triage = %v\n%s", err, errOut)
 	}
-	assertWrites(t, fx.srv, `comment 11: <!-- lighthouse: {"kind":"triage","version":1,"gate":"0","blockers":[5],"label":null} -->`)
+	assertWrites(t, fx.srv, `comment 11: <!-- lighthouse: {"kind":"triage","version":1,"gate":"4b","blockers":[5],"label":null} -->`)
 	if n := fx.srv.Count("/repos/o/r/issues/11/dependencies/blocked_by"); n != 1 {
 		t.Errorf("blocked_by REST reads = %d, want 1", n)
 	}
@@ -1625,5 +1659,12 @@ func TestTriageOrdersByPrioWeight(t *testing.T) {
 				t.Errorf("judged %v, want [%d]", got, tc.first)
 			}
 		})
+	}
+}
+
+// Classification: logic. Fails when label mode still demands a board in --dry-run.
+func TestBoardReadyLabelMode(t *testing.T) {
+	if err := boardReady(repoconfig.Repo{Kind: "github", StatusMode: "labels"}); err != nil {
+		t.Errorf("boardReady in label mode = %v, want nil", err)
 	}
 }

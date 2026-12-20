@@ -20,7 +20,7 @@ import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
-import { Toolbar, type LegendItem } from './Toolbar'
+import { Toolbar } from './Toolbar'
 import { BacklogView } from './BacklogView'
 import { StatusView } from './StatusView'
 
@@ -60,13 +60,6 @@ export function PrioritiesTab(): JSX.Element {
     const { related, blockedExternal } = depsInView(inView, graph, selected)
     const nodes = [...related, ...blockedExternal]
     return {
-      // Issues without a milestone in view: nodes in the graph, every row of the backlog view.
-      hasUnassigned: {
-        deps: nodes.some((n) => !n.milestone),
-        milestones: false,
-        backlog: unassigned.length > 0,
-        status: false,
-      } satisfies Record<ViewId, boolean>,
       counts: {
         deps: nodes.length,
         milestones: rows.length,
@@ -99,14 +92,19 @@ export function PrioritiesTab(): JSX.Element {
     else set.add(slug)
     update({ ...prefs, repos: slugs.filter((s) => set.has(s)) })
   }
+  // All on is stored as null, as on first load; none is an empty list.
+  const allRepos = (on: boolean) => update({ ...prefs, repos: on ? null : [] })
 
+  const storeMilestones = (set: ReadonlySet<string>) => {
+    const next = msKeys.filter((k) => set.has(k))
+    // All on is stored as null so milestones that appear later start on.
+    update({ ...prefs, milestones: next.length === msKeys.length ? null : next })
+  }
   const toggleMilestone = (key: string) => {
     const set = new Set(milestoneSelected)
     if (set.has(key)) set.delete(key)
     else set.add(key)
-    const next = msKeys.filter((k) => set.has(k))
-    // All on is stored as null so milestones that appear later start on.
-    update({ ...prefs, milestones: next.length === msKeys.length ? null : next })
+    storeMilestones(set)
   }
   const milestoneChips = [
     ...derived.inViewMilestones.status.map((m) => ({
@@ -116,12 +114,15 @@ export function PrioritiesTab(): JSX.Element {
     })),
     { key: MILESTONE_FILTER_BACKLOG, label: 'Without milestone', color: NO_MILESTONE_COLOR },
   ]
-
-  const legend: LegendItem[] = [...colors.keys()].map((key) => {
-    const m = shown.find((x) => `${x.repo}#m${x.number}` === key) as (typeof shown)[number]
-    return { key, label: prefix ? `${m.repo} · ${m.title}` : m.title, color: colors.get(key) as string, url: m.url }
-  })
-  if (derived.hasUnassigned[prefs.view]) legend.push({ key: 'none', label: 'Without milestone', color: NO_MILESTONE_COLOR })
+  // Select all and Select none change only the options in view: a hidden repo keeps its choices.
+  const allMilestones = (on: boolean) => {
+    const set = new Set(milestoneSelected)
+    for (const c of milestoneChips) {
+      if (on) set.add(c.key)
+      else set.delete(c.key)
+    }
+    storeMilestones(set)
+  }
 
   // planMove needs every milestone of the repo in its current priority order, so the rows are
   // built from the unfiltered repo, independent of what the view shows.
@@ -148,10 +149,11 @@ export function PrioritiesTab(): JSX.Element {
               repos={slugs}
               selected={selected}
               onToggleRepo={toggleRepo}
-              legend={legend}
+              onAllRepos={allRepos}
               milestoneChips={milestoneChips}
               milestoneSelected={milestoneSelected}
               onToggleMilestone={toggleMilestone}
+              onAllMilestones={allMilestones}
               msOrder={prefs.msOrder}
               onMsOrder={(msOrder) => update({ ...prefs, msOrder })}
               depsOrder={prefs.depsOrder}

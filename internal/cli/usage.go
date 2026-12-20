@@ -27,8 +27,10 @@ func newUsageCommand() *cobra.Command {
 	}
 	var force bool
 	refresh := &cobra.Command{
-		Use:   "refresh",
-		Short: "Measure now, unless the cache is younger than the TTL",
+		Example:     "  lighthouse usage refresh --force",
+		Annotations: agentNotes(annJSON, "it prints one outcome line; the cache and the alarm file are the result", annExit, whyParentExit),
+		Use:         "refresh",
+		Short:       "Measure now, unless the cache is younger than the TTL",
 		Long: "Run `claude -p /usage`, write the alarm file and the cache. Without --force a\n" +
 			"cache younger than cache_ttl_seconds is kept and claude is not started.",
 		Args: cobra.NoArgs,
@@ -39,42 +41,51 @@ func newUsageCommand() *cobra.Command {
 	}
 	refresh.Flags().BoolVar(&force, "force", false, "measure even when the cache is fresh")
 	tick := &cobra.Command{
-		Use:   "tick",
-		Short: "Prune an expired alarm; refresh only while claude runs",
-		Args:  cobra.NoArgs,
+		Example:     "  lighthouse usage tick",
+		Annotations: agentNotes(annJSON, "it prints one outcome line; the cache and the alarm file are the result", annExit, whyParentExit),
+		Use:         "tick",
+		Short:       "Prune an expired alarm; refresh only while claude runs",
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			runMeter(cmd, func(m usage.Meter) (usage.Outcome, error) { return m.Tick() })
 			return nil
 		},
 	}
 	codex := &cobra.Command{
-		Use:   "codex",
-		Short: "Print the Codex usage windows as JSON",
-		Args:  cobra.NoArgs,
+		Example:     "  lighthouse usage codex",
+		Annotations: agentNotes(annOutput, "json", annExit, whyParentExit),
+		Use:         "codex",
+		Short:       "Print the Codex usage windows as JSON",
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return printCodex(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), usage.ReadCodex)
 		},
 	}
 	alarm := &cobra.Command{
-		Use:   "alarm",
-		Short: "Print the alarm line when a usage window is over its threshold",
+		Annotations: agentNotes(annJSON, "it prints the alarm line the shell guard reads, or nothing"),
+		Example:     "  # the shell guard of a gate hook: exit 0 and one line while an alarm is up\n  lighthouse usage alarm 2>/dev/null",
+		Use:         "alarm",
+		Short:       "Print the alarm line when a usage window is over its threshold",
 		Long: "Print `<kind> <pct> <reset_local> <reset_at>` when the alarm file holds a valid,\n" +
-			"unexpired alarm and exit 0. Exit 1 without output in every other case.",
+			"unexpired alarm.\n\n" +
+			"Exit: 0 alarm printed | 1 no valid alarm (no output) | 2 wrong usage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return printAlarm(cmd.OutOrStdout(), cmd.ErrOrStderr(), time.Now())
 		},
 	}
 	reportCmd := &cobra.Command{
-		Use:   "report",
-		Short: "Print the Claude and Codex usage report as JSON",
-		Args:  cobra.NoArgs,
+		Example:     "  lighthouse usage report",
+		Annotations: agentNotes(annOutput, "json", annExit, whyParentExit),
+		Use:         "report",
+		Short:       "Print the Claude and Codex usage report as JSON",
+		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return printReport(cmd.Context(), cmd.OutOrStdout(), usage.DefaultReporter().Report)
 		},
 	}
 	cmd.AddCommand(refresh, tick, codex, alarm, reportCmd)
-	return cmd
+	return usageExit(cmd)
 }
 
 // runMeter builds the meter from the environment and host.toml and reports op's outcome.

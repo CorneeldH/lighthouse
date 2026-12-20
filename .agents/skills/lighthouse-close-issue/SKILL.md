@@ -207,6 +207,11 @@ An evidence line is exactly one of these four, never prose:
 - file path with line number (`src/main.go:63`)
 - command output (the command **and** what it returned)
 
+**A criterion about what a user sees.** With `evidence.ui_command` set (`lighthouse config
+evidence.ui_command` prints it), such a criterion gets a UI row in the Evidence table of the PR, with
+a screenshot in its Result. If the PR has no UI row, the criterion stays `not measurable from here`.
+Without `evidence.ui_command` nothing changes.
+
 ### B4. What does *not* count as evidence
 
 The easiest mistake there is: something from the right period feels like evidence and is not.
@@ -220,6 +225,7 @@ this demand, written out.
 | a title that resembles the subject | a title is no implementation |
 | "this was surely taken along in that refactor" | a guess, no evidence line |
 | no evidence found | **no evidence = `not`** |
+| a picture without provenance | an image that `lighthouse evidence publish` did not publish for this issue; without provenance it proves nothing |
 
 Evidence must touch the **criterion**, not the **period**.
 
@@ -436,6 +442,11 @@ output. Without `--before-pr`: here an `after PR` row is measured for the first 
 block runs outside the sandbox (`dangerouslyDisableSandbox: true`); otherwise every row that
 reads the forge is `heading:evidence_unmeasurable` (exit 4).
 
+**A UI row.** First run `evidence.ui_setup` (`lighthouse config evidence.ui_setup`), if set, in the
+throwaway worktree; then measure the row again with the test on `origin/<default branch>`. There is
+no new screenshot: the picture of the PR stays as it was, only the test is run again. A failing setup
+or runner is `could not check`, never a reason to reopen the issue.
+
 **The runner output contains free text from the PR body** (the AC cell, command details with
 backticks or `$(…)`). So never paste runner output or body text into a quoted command line: in
 `"..."` the shell executes it. Every comment with runner output goes through the file:
@@ -472,6 +483,11 @@ lighthouse forge issue comment <nr> --body-file <scratch>/comment.md
 lighthouse forge issue reopen <nr> --body-file <scratch>/run.txt
 lighthouse board-start --reopen <nr>
 ```
+
+In label mode (`lighthouse config forge.status` gives `labels`) run
+`lighthouse forge issue status <nr> Done` first, before the `reopen`: a reopened issue must not
+come back with a status label it carried at the close. `board-start --reopen` then sets
+`In progress`.
 
 At `2` the comment (`run.txt`) starts with `heading:evidence_closes_without_block`; at
 `heading:evidence_invalid` rows the table says `Evidence outside the allowlist`. Never put a prefix
@@ -561,6 +577,13 @@ EOF
 
 The command posts the comment first and closes only after it: a failed comment leaves the issue
 open.
+
+**Label status.** With `lighthouse config forge.status` giving `labels` (*labelstatus*, no board), a
+closed issue must not keep its status label: after a successful close, in entry A and in B, run
+`lighthouse forge issue status <number> Done` (`dangerouslyDisableSandbox: true`, Go TLS). In label
+mode `Done` removes every status label and closes nothing. A failure is reported
+(`status label not removed`) and does not undo the close: the tick cleans it up on its next run.
+In board mode the line is skipped; the board's own automation moves a closed item to `Done`.
 
 Write the comment in the project language (`lighthouse config project.language`); the headings come from
 `.lighthouse/headings.toml`.

@@ -17,22 +17,24 @@ func newDirectionCommand() *cobra.Command {
 	}
 	cmd.AddCommand(newDirectionCheckCommand())
 	cmd.AddCommand(newDirectionRefsCommand())
-	return cmd
+	return usageSelf(cmd)
 }
 
 func newDirectionCheckCommand() *cobra.Command {
 	return scriptCommand(&cobra.Command{
-		Use:   "check",
-		Short: "Check the shape of the strategy, the tenets and the area files",
+		Annotations: agentNotes(annJSON, todoCheckJSON),
+		Use:         "check",
+		Short:       "Check the shape of the strategy, the tenets and the area files",
+		Example:     "  lighthouse direction check",
 		Long: "Prints each finding as path:line: message. A repo that sets none of the strategy,\n" +
 			"tenets and areas paths of lighthouse.toml opted out: nothing is printed.\n" +
-			"Exit: 0 no finding or opted out | 1 at least one finding | 2 COULD NOT CHECK (no repo\n" +
+			"Exit: 0 no finding or opted out | 1 at least one finding | 3 COULD NOT CHECK (no repo\n" +
 			"root, unparsable lighthouse.toml).",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 			couldNot := func(reason string) error {
 				_, _ = fmt.Fprintf(errOut, "direction check: COULD NOT CHECK — %s\n", reason)
-				return &exitError{code: 2}
+				return &exitError{code: exitCouldNotCheck}
 			}
 			root, err := config.RepoRoot()
 			if err != nil {
@@ -55,18 +57,20 @@ func newDirectionCheckCommand() *cobra.Command {
 
 func newDirectionRefsCommand() *cobra.Command {
 	cmd := scriptCommand(&cobra.Command{
-		Use:   "refs <file>",
-		Short: "Check the direction IDs a spec or plan cites",
+		Annotations: agentNotes(annJSON, todoCheckJSON),
+		Use:         "refs <file>",
+		Short:       "Check the direction IDs a spec or plan cites",
+		Example:     "  lighthouse direction refs .lighthouse/work/specs/my-spec.md",
 		Long: "Prints each finding as path:line: message, and each direction path that is not set as\n" +
 			"\"direction refs: overgeslagen — <reason>\". <file> is relative to the repo root or absolute\n" +
 			"inside it, and must exist.\n" +
-			"Exit: 0 no finding or skipped | 1 at least one finding | 2 COULD NOT CHECK (no repo root,\n" +
+			"Exit: 0 no finding or skipped | 1 at least one finding | 3 COULD NOT CHECK (no repo root,\n" +
 			"unparsable lighthouse.toml or headings, unreadable file).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 			couldNot := func(reason string) error {
 				_, _ = fmt.Fprintf(errOut, "direction refs: COULD NOT CHECK — %s\n", reason)
-				return &exitError{code: 2}
+				return &exitError{code: exitCouldNotCheck}
 			}
 			root, err := config.RepoRoot()
 			if err != nil {

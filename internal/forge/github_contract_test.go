@@ -15,6 +15,8 @@ import (
 
 func TestGitHubConformance(t *testing.T) { forgesuite.Run(t, newGitHubFixture) }
 
+func TestGitHubLabelConformance(t *testing.T) { forgesuite.Run(t, newGitHubLabelFixture) }
+
 // githubBoard is the [forge.board] of the GitHub fixture.
 var githubBoard = repoconfig.Board{
 	ProjectNumber:   1,
@@ -35,6 +37,8 @@ type githubFixture struct {
 	// blockers are the blockers per issue number in the board's GraphQL shape.
 	blockers map[int][]any
 	nextPR   int // numbers the pull requests of AddClosingPR
+	// labelMode runs the forge with its status in labels and no board.
+	labelMode bool
 }
 
 func newGitHubFixture(t *testing.T) forgesuite.Fixture {
@@ -48,6 +52,21 @@ func newGitHubFixture(t *testing.T) forgesuite.Fixture {
 	}
 	return &githubFixture{srv: srv, f: f, board: board, nodes: map[int]map[string]any{}, blockers: map[int][]any{}}
 }
+
+// newGitHubLabelFixture is the GitHub client in label mode against the same fake: no board, the
+// status in the labels of the issue.
+func newGitHubLabelFixture(t *testing.T) forgesuite.Fixture {
+	srv := forgetest.New(t)
+	srv.Login = "lh-bot"
+	names := contractLabels
+	f, err := forge.Open(forge.Config{Repo: "o/r", Token: "secret-token", BaseURL: srv.URL(), LabelStatus: &names})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return &githubFixture{srv: srv, f: f, nodes: map[int]map[string]any{}, blockers: map[int][]any{}, labelMode: true}
+}
+
+func (g *githubFixture) LabelMode() bool { return g.labelMode }
 
 func (g *githubFixture) Forge() forge.Forge { return g.f }
 func (g *githubFixture) Repo() string       { return "o/r" }
@@ -66,8 +85,9 @@ func (g *githubFixture) PRCommentBodies(t *testing.T, number int) []string {
 	return out
 }
 
-// ListsClosedIssues: BoardItems lists only the items of the project.
-func (g *githubFixture) ListsClosedIssues() bool { return false }
+// ListsClosedIssues: BoardItems lists only the items of the project, except in label mode,
+// where it lists every open issue and the closed ones within the window.
+func (g *githubFixture) ListsClosedIssues() bool { return g.labelMode }
 
 // UniqueMilestoneTitles: GitHub refuses a second milestone with the title of one that exists.
 func (g *githubFixture) UniqueMilestoneTitles() bool { return true }
@@ -364,11 +384,25 @@ func timeOrNil(t time.Time) any {
 
 func (g *githubFixture) PutOnBoard(t *testing.T, number int, status, priority string) {
 	t.Helper()
+	if g.labelMode {
+		if priority != "" {
+			t.Fatalf("githubFixture: label mode has no priority, got %q", priority)
+		}
+		if status != "" {
+			g.srv.AddIssueLabels(number, labelOfStatus(t, status))
+		}
+		return
+	}
 	g.putOnBoard(t, number, g.option(t, g.board.StatusOptions, status), g.option(t, g.board.PriorityOptions, priority))
 }
 
 func (g *githubFixture) PutOnBoardUnmapped(t *testing.T, number int) string {
 	t.Helper()
+	if g.labelMode {
+		labels, name := unmappedLabels()
+		g.srv.AddIssueLabels(number, labels...)
+		return name
+	}
 	g.putOnBoard(t, number, "opt-unmapped", "")
 	return "In review"
 }
@@ -430,6 +464,9 @@ func (g *githubFixture) putOnBoard(t *testing.T, number int, status, priority st
 // "item-I_<n>" from AddToBoard, and names its option.
 func (g *githubFixture) StatusOf(t *testing.T, number int) string {
 	t.Helper()
+	if g.labelMode {
+		return statusOfLabels(t, g.f, number)
+	}
 	items := []string{fmt.Sprintf("item-%d", number), fmt.Sprintf("item-I_%d", number)}
 	for i := len(g.srv.StatusSets) - 1; i >= 0; i-- {
 		set := g.srv.StatusSets[i]

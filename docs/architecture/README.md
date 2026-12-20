@@ -42,6 +42,7 @@ graph LR
   dispatcher --> core
   dispatcher --> init
   dispatcher --> meta
+  dispatcher --> packs
   dispatcher --> product
   dispatcher --> server
   dispatcher --> usage
@@ -50,6 +51,7 @@ graph LR
   init --> meta
   init --> product
   meta --> core
+  meta --> dispatcher
   meta --> init
   packs --> init
   product --> core
@@ -61,6 +63,7 @@ graph LR
   product --> usage
   server --> core
   server --> dispatcher
+  server --> init
   server --> product
   server --> usage
   usage --> core

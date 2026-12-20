@@ -718,7 +718,7 @@ func TestLoadAgentsViewUnknownKey(t *testing.T) {
 
 func TestLoadAgentsViewUrlAndDisabled(t *testing.T) {
 	got, err := LoadAgentsView(writeHost(t, "[agentsview]\nurl = \"http://h:1\"\nenabled = false\n"))
-	want := AgentsView{URL: "http://h:1", Enabled: false, Decided: true}
+	want := AgentsView{URL: "http://h:1", Enabled: false, Decided: true, Off: true}
 	if err != nil || got != want {
 		t.Errorf("LoadAgentsView = %+v, %v; want %+v", got, err, want)
 	}

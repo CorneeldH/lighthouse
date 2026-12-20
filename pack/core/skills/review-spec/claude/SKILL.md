@@ -233,7 +233,7 @@ Read the exit code and the file (stdout and stderr both went into it):
 - Exit 1: the file is both context and findings. Pass it as `--context <ATTEMPT>/round-1.refs.txt`;
   every line is a finding the reviewer must put in its report (its *Direction* section says so),
   and at the gate you check that each line is there.
-- Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help):
+- Exit 3 (2 with an older binary), or a file that holds the help text of `direction` (an older binary exits 0 with help):
   write one line `COULD NOT CHECK: direction refs` followed by the reason into the file, pass it as
   context all the same and report it in the gate message. That is never a silent green.
 
@@ -531,7 +531,9 @@ Close with: spec path, number of rounds, accepted/rejected/deferred, the final v
 last round, `outcome`, and the record path or the message of `write`. End with
 `/lighthouse-write-handoff` with `next: /superpowers:writing-plans <absolute spec path>`.
 Interactively, `superpowers:writing-plans` runs only in the next window (a fixed seam); for a
-controller run (if present) see *Controller run*. With an active predecessor (an open blocker in
+controller run (if present) see *Controller run*. Interactively, write-handoff then gives advice
+and asks *interactive or controller?* for the reviewed spec (its *Exception: a spec, reviewed*);
+you post nothing and set no Status before that answer. With an active predecessor (an open blocker in
 this repo without a merged PR) the interactive close ends instead with `wait for #<x>`: no
 `next: /superpowers:writing-plans`, the plan waits for a merged PR of the predecessor. Read it as `lighthouse-close-issue` does for *waits on an issue*:
 `lighthouse forge issue blockers <issue>` for the open blockers, and `lighthouse forge pr list

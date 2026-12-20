@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -128,7 +129,7 @@ func TestRunDoesNotRecord(t *testing.T) {
 	startable(t, &env)
 	breakMeter(t, env)
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if rows := faultRows(t, openStore(t, db)); len(rows) != 0 {

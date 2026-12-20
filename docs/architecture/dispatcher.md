@@ -4,6 +4,7 @@ summary: "The tick: gathers, decides and applies runs per repo, in workplaces, w
 packages:
   - internal/brakefaults
   - internal/cron
+  - internal/designmetrics/...
   - internal/dispatch
   - internal/experiment
   - internal/meminfo
@@ -29,6 +30,8 @@ packages:
 |---|---|
 | [internal/brakefaults](../../internal/brakefaults) | Package brakefaults records the periods in which a brake stayed closed because a measurement failed, and tells a human which of them to look at. |
 | [internal/cron](../../internal/cron) | Package cron parses five-field cron expressions and finds the most recent scheduled slot at or before a moment, optionally thinned to every n-th week. |
+| [internal/designmetrics](../../internal/designmetrics) | Package designmetrics measures design axes of a repository over time (duplication, imports, change amplification, hotspots) and writes the scores to lighthouse.db. |
+| [internal/designmetrics/designmetricstest](../../internal/designmetrics/designmetricstest) | Package designmetricstest builds git fixtures for the design-metrics tests: a bare origin and a clone of it, with commits at fixed dates. |
 | [internal/dispatch](../../internal/dispatch) | Package dispatch turns forge reads into the per-repo snapshot a tick decides on. |
 | [internal/experiment](../../internal/experiment) | Package experiment decides whether a trajectory (repo + issue) takes part in an explore/exploit experiment. |
 | [internal/meminfo](../../internal/meminfo) | Package meminfo reads available memory from a /proc/meminfo-shaped file. |
@@ -41,8 +44,10 @@ packages:
 | [internal/scheduled](../../internal/scheduled) | Package scheduled plans and describes scheduled runs: jobs the controller starts on a cron schedule instead of on an issue. |
 | [internal/scheduled/archscan](../../internal/scheduled/archscan) | Package archscan is the scheduled job architecture-scan: a periodic, unattended scan of the architecture of a repository that leaves one decision issue. |
 | [internal/scheduled/dependabotrepair](../../internal/scheduled/dependabotrepair) | Package dependabotrepair is the scheduled job dependabot-repair: per served repo it opens one issue for every red Dependabot PR (marker on line 1, label dependabot-repair, board status Controller) so the controller starts a session that repairs it, keeps the marker on the PR's head SHA, and closes the issue when the PR is merged, closed or green. |
+| [internal/scheduled/designmetrics](../../internal/scheduled/designmetrics) | Package designmetrics is the scheduled job design-metrics: per served repo it measures the design axes on origin/<default branch> (internal/designmetrics), stores the round in lighthouse.db, compares it with the basis round and, when an axis stands out or is stable, opens or updates one decision issue. |
 | [internal/scheduled/mapplanned](../../internal/scheduled/mapplanned) | Package mapplanned holds the parts of the map-planned job. |
 | [internal/scheduled/maprefresh](../../internal/scheduled/maprefresh) | Package maprefresh is the scheduled job map-refresh: it keeps the codebase map (the documents a map command such as /lighthouse-gsd-map-codebase writes) fresh without a human deciding each period whether a refresh is worth it. |
+| [internal/scheduled/mapreview](../../internal/scheduled/mapreview) | Package mapreview is the scheduled job map-review: it has a model hold the what and why of the catalog (docs/site/data/catalog.json) against the code each item's ref points at. |
 | [internal/scheduled/measurerecovery](../../internal/scheduled/measurerecovery) | Package measurerecovery is the scheduled job measure-recovery: per served repo it runs the recovery measurement of `lighthouse measure-recovery` (recovery.Measure) on the repo's clone, in the controller's process and without an agent (scheduled.Direct). |
 | [internal/scheduled/reflect](../../internal/scheduled/reflect) | Package reflect is the scheduled job reflect: it has a skill read what people asked of Claude in the sessions of a repository and which review findings keep coming back, and leaves one decision issue of candidate skills and lessons. |
 | [internal/scheduled/safefs](../../internal/scheduled/safefs) | Package safefs holds the file operations of scheduled jobs that never follow a symlink the agent may have left in the work tree. |
@@ -59,9 +64,9 @@ packages:
 | [internal/workplace/local](../../internal/workplace/local) | Package local is the Workplace adapter that needs no Kenn-Forge: a git worktree and a detached `claude -p`. |
 | [internal/workplace/workplacetest](../../internal/workplace/workplacetest) | Package workplacetest is the contract every workplace.Workplace adapter keeps. |
 
-**Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [init](init.md), [product](product.md), [server](server.md)
+**Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -88,7 +93,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   serves the node API that `internal/nodeapi` defines, so a tick can act on a remote node.
 - **Scheduled runs.** `internal/scheduled` plans jobs from the `[[schedule]]` entries with
   `internal/cron`, starts them through the same claim and brake, and checks what the agent left
-  behind; each job (`archscan`, `dependabotrepair`, `mapplanned`, `maprefresh`, `measurerecovery`, `reflect`) is a subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree. `dependabotrepair` opens an issue per red Dependabot PR; the tick rule `dependabotStart` (in `next` before `newIssue`) starts `/lighthouse-fix-pr` on its `dependabot/*` branch, and rule 7 never merges it.
+  behind; each job (`archscan`, `dependabotrepair`, `designmetrics`, `mapplanned`, `maprefresh`, `mapreview`, `measurerecovery`, `reflect`) is a subpackage, and `internal/scheduled/safefs` never follows a symlink from the work tree. `dependabotrepair` opens an issue per red Dependabot PR; the tick rule `dependabotStart` (in `next` before `newIssue`) starts `/lighthouse-fix-pr` on its `dependabot/*` branch, and rule 7 never merges it.
 - **Reflect.** `reflect` reads the prompts of the repo's sessions and the plan, spec and roborev findings of its own repo in `findings` (read-only, `scheduled.Env.DB`; the text stays in the records, read through `record_path`); its gate runs on new sessions or new findings and records the window in the run row, Check holds each new lesson to `min_trajectories` trajectories, and Finish publishes one decision issue through `scheduled.PublishDecisionIssue`, as `archscan` does, with `until` in its marker and no commit. `reflect` and `maprefresh` refuse a slot whose skill is not on `origin/<default>` (`scheduled.SkillInstalled`). The rules: [tick.md](../tick.md#job-reflect).
 - **Merging and pushing.** The tick merges a ready PR on the measured head; `internal/pusher`
   pushes workflow changes after its own checks (lint, intent review in a sandbox) on its own bare
@@ -98,8 +103,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - **The work file at a start.** A spec or plan is a work file that git ignores, so a fresh
   worktree lacks it. Before a start `internal/dispatch` restores it from the chain in the issue
   comments (`EnsureWorkFile`, trusted authors only); on a kenn-forge node the file travels in the
-  optional `file` field of the relocate request. A node older than this change answers 422 and the
-  start becomes `start_failed`.
+  optional `file` field of the relocate request; an older node answers 422 (`start_failed`).
 - **A handoff path outside the workspace.** `dispatch.Relocate` replaces a path outside the
   worktree by its longest tail that exists there. When no tail exists, apply gives the issue back
   once (`relocFailed`, `returnOutsideHandoff`, #898) instead of closing the run as `start_failed`:
@@ -107,10 +111,12 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `Controller`, the run `returned`, the tick exit 0. A retry would find the same, so the consumed
   trigger never restarts it.
 - **A permission prompt for a missing path.** An allow rule does not help (#759), and the first such prompt of a run asks no one (#942): gather searches the run's worktree on self (`FindInWorktree` into `Permission.Candidates`; empty on a node means "not measured", never "no hit"); after `max_wait` `permissionStop` stops the session and closes the run `returned`, without comment or label, keeping the resume prompt on the row (`runs.permission_prompt`, migration 0026); the next tick `permissionResume` resumes the session once (trigger `permission`, the row takes `answer`); a second such prompt in that run hands the human `hands_permission_missing`. When another rule claims the issue in the tick of the stop, that run carries the work on. The order in detail: [tick.md](../tick.md), rule 16.
+- **The status label of a closed issue.** In label mode (`forge.status = "labels"`) nothing removes a status label when an issue closes, and a reopened issue would be back in its old status. `Prepare` keeps every closed issue of the `BoardItems` window that still carries one in `Pre.Closed` (read only; it is in the fingerprint), the tick passes it on as `RepoInput.Closed` with `RepoInput.LabelStatus`, and `decide` plans a `status_cleanup` that apply runs as `SetStatus(Done)`. The tick's own merge does the same after the release, but only for a PR that closes the issue (`Action.CleanStatus`); after a `Refs #N` merge the open issue keeps its label, so it stays in Controller for its close-issue run. Only the `BoardItems` window counts: an issue closed more than 14 days (`closedWindow`) before label mode was turned on keeps its label. A failed cleanup is a log line, not an action error, and sets `Result.Retry`: the tick keeps no fingerprint for the repo, so the next tick plans it again; a cleanup that keeps failing makes the repo due on every tick.
+- **Label mode writes.** Each `SetStatus` in label mode is one write: on GitHub one `PUT /repos/{repo}/issues/{n}/labels` with the whole label set (read just before), on GitLab one update with `add_labels` and `remove_labels`. A label that is missing is created on first use with a default colour on both forges; `init --create-labels` creates the status labels with the right colour (and labels match case-insensitively). It is read-modify-write on the label set, so a label edit by someone else between the GET and the PUT can be lost on GitHub (accepted risk: the next tick plans the status again). Mode and names: [labelstatus](../woordenlijst.md).
 - **A Returned settled by a human.** `idle` waits on a trusted last `🤖 Afgehandeld` (`handle-return`).
-- **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards waiting issues to the tick.
+- **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards waiting issues to the tick. An open blocker does not stop the triage: the issue gets a judgment over gates 1 to 4 and `RowBlocked` keeps it off `Controller`; only `blocked_external` and a blocked label without an open relation stop at gate 0. A blocked issue whose only open blocker is already active (on `Controller`, or with an open run in the repo) is forwarded anyway, with a `🤖 Handoff` always; the tick then parks that forwarding (`handoffGuards`) and puts it back on `Controller` (`unparkToDo`) once the blocker is done, with no dispatch code change.
 - **Transcript link.** A node reports `[dispatch] transcript_url` in `GET /api/node/v1/info` (none: no link); `internal/agentsview` probes the optional agentsview behind it.
-- **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs, parse token usage, and measure the recovery after merge per PR; `internal/experiment` decides whether a trajectory takes part in an explore/exploit experiment, and `internal/review/compare` measures what a second reviewer adds. `telemetry.RecordScore` writes a typed score record, idempotent on its origin and checked against the score registry; the shape and the recipe for a producer are in [scores.md](../scores.md).
+- **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs, parse token usage, and measure the recovery after merge per PR; `internal/experiment` decides whether a trajectory takes part in an explore/exploit experiment, and `internal/review/compare` measures what a second reviewer adds. `telemetry.RecordScore` writes a typed score record, idempotent on its origin and checked against the score registry; the shape and the recipe for a producer are in [scores.md](../scores.md). `internal/designmetrics` measures the design axes (duplication, import layers, change amplification and hotspots) and the `design-metrics` job and `lighthouse design-metrics` write them as score records under `design.*`.
 
 ## Invariants
 
@@ -133,11 +139,9 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - A start without a trusted chain for its work file fails instead of starting blind,
   `internal/dispatch/apply_test.go:TestApplierStartWithoutTrustedChainFails`.
 - A first prompt for a missing path resumes the session with the worktree's own path, and a run without a hit resumes once before the human is asked, `internal/dispatch/decide_permission_path_test.go:TestPermissionMissingSkillFileResumesWithWorktreePath` and `internal/dispatch/decide_permission_path_test.go:TestPermissionMissingNoHitResumesThenAsksHuman` (fixtures `internal/dispatch/testdata/decide/permission-missing-*.json`).
-- Every workplace adapter keeps the one contract,
-  `internal/workplace/local/contract_test.go:TestContract` and
-  `internal/workplace/kennforge/contract_test.go:TestContract`.
-- Only one tick runs at a time, and a tick runs beside a `serve` on the same database,
-  `internal/cli/tick_test.go:TestTickLockBusy` and `internal/cli/tick_test.go:TestTickBesideServe`.
+- A closed issue in label mode loses its status label in the tick, also when a human closed it, and a failed cleanup is planned again, `internal/cli/tick_labelstatus_test.go:TestTickCleansStatusOfHandClosedIssue` and `internal/cli/tick_labelstatus_test.go:TestTickFailedStatusCleanupPlansAgain`; `Prepare` writes nothing, `internal/dispatch/statuscleanup_test.go:TestPrepareDoesNotWrite`. A label-mode repo without `[forge.board]` starts a run for an open issue with the controller status label, and `status = "labels"` beside a `[forge.board]` table skips the repo, `internal/cli/tick_labelstatus_test.go:TestTickLabelStatusPicksUpController` and `internal/cli/tick_labelstatus_test.go:TestTickLabelStatusWithBoardTableIsConfigError`.
+- Every workplace adapter keeps the one contract, `internal/workplace/local/contract_test.go:TestContract` and `internal/workplace/kennforge/contract_test.go:TestContract`.
+- Only one tick runs at a time, and a tick runs beside a `serve` on the same database, `internal/cli/tick_test.go:TestTickLockBusy` and `internal/cli/tick_test.go:TestTickBesideServe`.
 - A rocket and a Herstel count only from the token's own login,
   `internal/dispatch/gather_test.go:TestRocketOnlyFromTokenLogin`.
 - A start claims before it posts, and a failure before the launch releases the claim as
@@ -258,20 +262,16 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 
 - A second harness for runs; Codex stays the reviewer (direction doc, N1).
 - A merge of a PR that is not the run's own, or a switch that turns merging off per repo (N3).
-- The pusher reading the spec and plan from the worktree: the worktree is untrusted input, so the
-  issue chain is the source.
+- The pusher reading the spec and plan from the worktree: the worktree is untrusted input, so the issue chain is the source.
 - The comment id or a content hash as the key between work file and run: see [meta](meta.md).
 - The tick inside `serve`: nothing would start without `serve`, and it needs a writing endpoint.
 - A reaction as the dedup key of a trigger: anyone can set one; only the `runs` table dedups.
 - Triage inside the tick or as a kenn-forge run: it would hold `tick.lock` or a slot for minutes.
-- Deny rules or a git worktree as the triage read boundary: a denylist is never complete and a
-  worktree reads as running work; a throwaway export is the boundary.
-- An interactive claude in tmux for the local adapter: it needs a pty, a state hook and a trust
-  edit; a detached `claude -p` is `working` while alive.
+- Deny rules or a git worktree as the triage read boundary: a denylist is never complete and a worktree reads as running work; a throwaway export is the boundary.
+- An interactive claude in tmux for the local adapter: it needs a pty, a state hook and a trust edit; a detached `claude -p` is `working` while alive.
 - PR comments in the GraphQL board query: the cost multiplies by every PR of every item.
 - A memory brake on another node: forge reports no memory per node, so `slots` is the rule.
-- The ACP lane or a push channel for a remote run: a failed push looks like silence, and the
-  argument contract would depend on forge.
+- The ACP lane or a push channel for a remote run: a failed push looks like silence, and the argument contract would depend on forge.
 - A timer or process per scheduled job: it bypasses the workplace and the brake.
 - A second store for reflect lessons, or a fixed finding key Go counts: the decision issue is all a round keeps, and a key list would become a second taxonomy; the agent clusters, Go counts trajectories.
 - Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -26,7 +25,11 @@ func newLevelCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "level",
 		Short: "Show the setup level, the stand per component and what the log stands counted",
-		Args:  cobra.NoArgs,
+		Long: "Show the setup level, the stand per component and what the log stands counted.\n\n" +
+			"Exit: 0 printed | 1 any error: a bad --since, no git repository, or an unreadable config or log |\n" +
+			"2 wrong usage (cobra).",
+		Example: "  lighthouse level --since 2026-12-01 --json",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			from, err := levellog.ParseMoment(since, false)
 			if err != nil {
@@ -44,7 +47,11 @@ func newLevelCommand() *cobra.Command {
 			if asJSON {
 				return writeJSON(out, rep)
 			}
-			writeLevelText(out, rep)
+			lc, err := hubLevelCounts(cmd.Context(), root, rep)
+			if err != nil {
+				return err
+			}
+			writeLevelText(out, rep, lc)
 			for _, note := range pusherNotes(root, hostconfig.Path()) {
 				_, _ = fmt.Fprintln(out, note)
 			}
@@ -54,14 +61,7 @@ func newLevelCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as one JSON document")
 	cmd.Flags().StringVar(&since, "since", "", "count the log stands from this moment (RFC3339 or YYYY-MM-DD)")
 	cmd.AddCommand(newLevelLogCommand())
-	return cmd
-}
-
-// writeJSON prints v as one indented JSON document.
-func writeJSON(out io.Writer, v any) error {
-	enc := json.NewEncoder(out)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	return usageExit(cmd)
 }
 
 // newLevelLogCommand is `lighthouse level log`: the logbook lines of the log stands, filtered.
@@ -72,7 +72,11 @@ func newLevelLogCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "log",
 		Short: "Show what the components on stand log reported",
-		Args:  cobra.NoArgs,
+		Long: "Show what the components on stand log reported, newest last.\n\n" +
+			"Exit: 0 printed | 1 any error: a negative --limit, a bad --since or --until, no git\n" +
+			"repository, or an unreadable log | 2 wrong usage (cobra).",
+		Example: "  lighthouse level log --component main-commit-gate --since 2026-12-01 --json",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if f.Limit < 0 {
 				return fmt.Errorf("--limit %d is negative: use 0 for all lines", f.Limit)
@@ -134,9 +138,9 @@ func writeEntries(out io.Writer, entries []levellog.Entry) {
 }
 
 // writeLevelText renders the report as text.
-func writeLevelText(out io.Writer, rep levelreport.LevelReport) {
+func writeLevelText(out io.Writer, rep levelreport.LevelReport, lc levelCounts) {
 	if rep.Installed {
-		writeLevel(out, rep)
+		writeLevel(out, rep, lc)
 	} else if rep.LevelSource == "toml" {
 		_, _ = fmt.Fprintf(out, "level: %s (not installed yet; run lighthouse init --upgrade)\n", rep.Level)
 	} else {
@@ -196,7 +200,7 @@ func pusherNotes(root, hostToml string) []string {
 // writeLevel renders an installed report: the off and log rows, the count of the components that
 // are on, what the log components would have reported, what is not measured and the core gate
 // warnings.
-func writeLevel(out io.Writer, rep levelreport.LevelReport) {
+func writeLevel(out io.Writer, rep levelreport.LevelReport, lc levelCounts) {
 	day := dayOf(rep.Since)
 	_, _ = fmt.Fprintf(out, "level: %s (since %s)\n", rep.Level, day)
 	for _, c := range rep.Components {
@@ -205,10 +209,9 @@ func writeLevel(out io.Writer, rep levelreport.LevelReport) {
 		}
 	}
 	_, _ = fmt.Fprintf(out, "%d components on\n", rep.ComponentsOn)
-	for _, c := range rep.Components {
-		if c.Count != nil {
-			_, _ = fmt.Fprintf(out, "%s  would have reported %d× since %s\n", c.Name, *c.Count, dayOf(rep.CountedSince))
-		}
+	writeCounts(out, rep, lc)
+	for _, note := range lc.notes {
+		_, _ = fmt.Fprintln(out, note)
 	}
 	if len(rep.Unmeasured) > 0 {
 		_, _ = fmt.Fprintln(out, "not measured at this level")
@@ -228,4 +231,17 @@ func dayOf(rfc3339 string) string {
 		return rfc3339
 	}
 	return t.UTC().Format("2006-01-02")
+}
+
+// writeCounts writes what each log component would have reported, with the line per machine on a hub.
+func writeCounts(out io.Writer, rep levelreport.LevelReport, lc levelCounts) {
+	for _, c := range rep.Components {
+		if c.Count == nil {
+			continue
+		}
+		_, _ = fmt.Fprintf(out, "%s  would have reported %d× since %s\n", c.Name, lc.total(c.Name, *c.Count), dayOf(rep.CountedSince))
+		if line := lc.machines(c.Name); line != "" {
+			_, _ = fmt.Fprintln(out, line)
+		}
+	}
 }

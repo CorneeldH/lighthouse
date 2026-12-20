@@ -26,6 +26,7 @@ type fakeTelemetry struct {
 	rows       []report.ListRow
 	detail     map[int64]report.Detail
 	coverage   report.CoverageReport
+	machines   []report.MachineSeen
 	err        error
 }
 
@@ -66,6 +67,10 @@ func (f *fakeTelemetry) Coverage(_ context.Context, repo string) (report.Coverag
 	f.repo = repo
 	f.mu.Unlock()
 	return f.coverage, f.err
+}
+
+func (f *fakeTelemetry) Machines(context.Context) ([]report.MachineSeen, error) {
+	return f.machines, f.err
 }
 
 func telemetryHandler(r TelemetryReader) http.Handler {
@@ -144,6 +149,18 @@ func TestTelemetryEmptyTrajectoriesAreArray(t *testing.T) {
 	rec = getURL(telemetryHandler(&fakeTelemetry{}), "/api/telemetry/components")
 	if body := decode(t, rec.Body.Bytes()); string(body["blocks"]) != "[]" {
 		t.Errorf("blocks = %s, want []", body["blocks"])
+	}
+}
+
+func TestTelemetryEndpointsCarryMachines(t *testing.T) {
+	const machinesJSON = `[{"machine":"laptop","last_sent":null}]`
+	fake := &fakeTelemetry{machines: []report.MachineSeen{{Machine: "laptop"}}, detail: map[int64]report.Detail{1: {ID: 1}}}
+	h := telemetryHandler(fake)
+	for _, path := range []string{"components", "timeline", "coverage", "trajectories", "trajectories/1"} {
+		rec := getURL(h, "/api/telemetry/"+path)
+		if body := decode(t, rec.Body.Bytes()); string(body["machines"]) != machinesJSON {
+			t.Errorf("%s: machines = %s, want %s", path, body["machines"], machinesJSON)
+		}
 	}
 }
 

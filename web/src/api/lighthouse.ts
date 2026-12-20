@@ -144,6 +144,12 @@ export interface Component {
   stand: string;
 }
 
+export interface MachineSeen {
+  /** @nullable */
+  last_sent: string | null;
+  machine: string;
+}
+
 export interface Options {
   /** @nullable */
   areas: string[] | null;
@@ -164,6 +170,8 @@ export interface Options {
 export interface ComponentsReport {
   /** @nullable */
   blocks: Block[] | null;
+  /** @nullable */
+  machines: MachineSeen[] | null;
   options: Options;
 }
 
@@ -178,6 +186,8 @@ export interface CoverageLine {
 export interface CoverageReport {
   /** @nullable */
   lines: CoverageLine[] | null;
+  /** @nullable */
+  machines: MachineSeen[] | null;
   not_migrated: boolean;
 }
 
@@ -278,6 +288,8 @@ export interface Detail {
   findings: FindingRow[] | null;
   id: number;
   issue: number;
+  /** @nullable */
+  machines: MachineSeen[] | null;
   questions: QuestionCounts;
   /** @nullable */
   recoveries: RecoveryRow[] | null;
@@ -334,10 +346,23 @@ export interface Failure {
   slot: string;
 }
 
+export interface Flag {
+  name: string;
+  value: boolean;
+}
+
 export interface HealthOutputBody {
   ui_commit: string;
   ui_status: string;
   version: string;
+}
+
+export type HubLevelReportCounts = {[key: string]: {[key: string]: number}};
+
+export interface HubLevelReport {
+  counts: HubLevelReportCounts;
+  /** @nullable */
+  machines: MachineSeen[] | null;
 }
 
 export interface MilestoneRef {
@@ -385,6 +410,8 @@ export interface LevelReport {
   /** @nullable */
   core_gate_warnings: string[] | null;
   counted_since: string;
+  /** @nullable */
+  flags: Flag[] | null;
   installed: boolean;
   level: string;
   level_source: string;
@@ -481,6 +508,11 @@ export interface RanksResult {
   written: number[] | null;
 }
 
+export interface Rejected {
+  index: number;
+  reason: string;
+}
+
 export interface Repo {
   /** @nullable */
   issues: Issue[] | null;
@@ -497,6 +529,13 @@ export interface SourceReport {
 export interface Report {
   claude: SourceReport;
   codex: CodexReport;
+}
+
+export interface Response {
+  protocol: number;
+  /** @nullable */
+  rejected?: Rejected[] | null;
+  version: string;
 }
 
 export interface Run {
@@ -569,9 +608,61 @@ export interface ScheduledSeenRequest {
   through: string;
 }
 
-export interface TelemetryTrajectoriesOutputBody {
+export interface SteerEntry {
+  at: string;
+  component: string;
+  line: string;
+  machine: string;
+}
+
+export interface SteerMachine {
   /** @nullable */
-  trajectories: ListRow[] | null;
+  last_sent: string | null;
+  name: string;
+  own: boolean;
+  stale: boolean;
+}
+
+export interface SteerMachineCount {
+  /** @nullable */
+  count: number | null;
+  machine: string;
+}
+
+export interface SteerRow {
+  /** @nullable */
+  catches: number | null;
+  /** @nullable */
+  entries: SteerEntry[] | null;
+  entries_total: number;
+  kind: string;
+  /** @nullable */
+  log: SteerMachineCount[] | null;
+  name: string;
+  prevents: string;
+  stand: string;
+}
+
+export interface SteerReport {
+  hub: string;
+  installed: boolean;
+  level: string;
+  level_source: string;
+  /** @nullable */
+  machines: SteerMachine[] | null;
+  /** @nullable */
+  notes: string[] | null;
+  repo: string;
+  /** @nullable */
+  rows: SteerRow[] | null;
+  scope: string;
+}
+
+export interface SteerOutputBody {
+  available: boolean;
+  reason: string;
+  repo: string;
+  report: SteerReport | null;
 }
 
 export interface Week {
@@ -588,10 +679,24 @@ export interface Week {
 
 export interface TimelineReport {
   /** @nullable */
+  machines: MachineSeen[] | null;
+  /** @nullable */
   markers: Marker[] | null;
   /** @nullable */
   weeks: Week[] | null;
 }
+
+export interface TrajectoriesReport {
+  /** @nullable */
+  machines: MachineSeen[] | null;
+  /** @nullable */
+  trajectories: ListRow[] | null;
+}
+
+export type GetHubLevelParams = {
+  /** slug of the repo, owner/name */
+  repo: string;
+};
 
 export type GetLatestCommentParams = {
   /** Slug of a served repo, owner/name */
@@ -622,6 +727,11 @@ export type GetLevelLogParams = {
    * @maximum 5000
    */
   limit?: number;
+};
+
+export type GetSteerParams = {
+  /** repository slug owner/name */
+  repo: string;
 };
 
 export type GetTelemetryComponentsParams = {
@@ -909,6 +1019,113 @@ export const getHealth = async ( options?: RequestInit): Promise<getHealthRespon
 
   const data: getHealthResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getHealthResponse
+}
+
+
+
+export type postHubIngestResponse200 = {
+  data: Response
+  status: 200
+}
+
+export type postHubIngestResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type postHubIngestResponseSuccess = (postHubIngestResponse200) & {
+  headers: Headers;
+};
+export type postHubIngestResponseError = (postHubIngestResponseDefault) & {
+  headers: Headers;
+};
+
+export type postHubIngestResponse = (postHubIngestResponseSuccess | postHubIngestResponseError)
+
+export const getPostHubIngestUrl = () => {
+
+
+
+
+  return `/api/hub/ingest`
+}
+
+/**
+ * @summary Receive the records of a work machine (machine to machine, bearer token)
+ */
+export const postHubIngest = async ( options?: RequestInit): Promise<postHubIngestResponse> => {
+
+  const res = await fetch(getPostHubIngestUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postHubIngestResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postHubIngestResponse
+}
+
+
+
+export type getHubLevelResponse200 = {
+  data: HubLevelReport
+  status: 200
+}
+
+export type getHubLevelResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getHubLevelResponseSuccess = (getHubLevelResponse200) & {
+  headers: Headers;
+};
+export type getHubLevelResponseError = (getHubLevelResponseDefault) & {
+  headers: Headers;
+};
+
+export type getHubLevelResponse = (getHubLevelResponseSuccess | getHubLevelResponseError)
+
+export const getGetHubLevelUrl = (params: GetHubLevelParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/hub/level?${stringifiedParams}` : `/api/hub/level`
+}
+
+/**
+ * @summary Get API hub level
+ */
+export const getHubLevel = async (params: GetHubLevelParams, options?: RequestInit): Promise<getHubLevelResponse> => {
+
+  const res = await fetch(getGetHubLevelUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getHubLevelResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getHubLevelResponse
 }
 
 
@@ -1522,6 +1739,63 @@ export const postScheduledSeen = async (scheduledSeenRequest: ScheduledSeenReque
 
 
 
+export type getSteerResponse200 = {
+  data: SteerOutputBody
+  status: 200
+}
+
+export type getSteerResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSteerResponseSuccess = (getSteerResponse200) & {
+  headers: Headers;
+};
+export type getSteerResponseError = (getSteerResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSteerResponse = (getSteerResponseSuccess | getSteerResponseError)
+
+export const getGetSteerUrl = (params: GetSteerParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/steer?${stringifiedParams}` : `/api/steer`
+}
+
+/**
+ * @summary Get API steer
+ */
+export const getSteer = async (params: GetSteerParams, options?: RequestInit): Promise<getSteerResponse> => {
+
+  const res = await fetch(getGetSteerUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getSteerResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getSteerResponse
+}
+
+
+
 export type getTelemetryComponentsResponse200 = {
   data: ComponentsReport
   status: 200
@@ -1694,7 +1968,7 @@ export const getTelemetryTimeline = async (params?: GetTelemetryTimelineParams, 
 
 
 export type getTelemetryTrajectoriesResponse200 = {
-  data: TelemetryTrajectoriesOutputBody
+  data: TrajectoriesReport
   status: 200
 }
 

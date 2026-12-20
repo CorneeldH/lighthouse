@@ -1,6 +1,7 @@
 import type { FakeIssue } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
 import { ERROR_TEXT_FAILURE, expectPresent, expectRegions, TAB_HASH, type TabName } from './regions.ts'
+import { mockSteer, openSteerEntries } from './steer-fixture.ts'
 
 // Real protocol headers, so the test also exercises the classification in the server.
 const QUESTION_AB = '🤖 Vraag · fase plan\n\nKies A of B?'
@@ -235,10 +236,34 @@ for (const tab of Object.keys(TAB_HASH) as TabName[]) {
   test(`every tab shows its content: ${tab}`, async ({ page, github, lighthouse }) => {
     github.set(PLANNED)
     const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+    await mockSteer(page)
     await page.goto(`${url}/${TAB_HASH[tab]}`)
     await expectRegions(page, tab, 10_000)
   })
 }
+
+// Steer from a filled report (steer-fixture.ts): every state of the log column and the entries.
+test('steer: shows the log of every machine and opens the entries', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh' })
+  await mockSteer(page)
+  await page.goto(`${url}/${TAB_HASH.steer}`)
+  await expectRegions(page, 'steer', 10_000)
+  const machines = page.getByRole('list', { name: 'Machines' })
+  await expect(machines).toContainText('ghost · never sent')
+  await expect(machines).toContainText('mac · last sent 9 days ago ⚠')
+  const table = page.getByRole('table', { name: 'Components' })
+  const row = (name: string) => table.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+  await expect(row('commit-test-gate')).toContainText('on (here)')
+  await expect(row('commit-test-gate')).toContainText('laptop 7 · last sent 2h ago')
+  await expect(row('md-link-check')).toContainText('laptop no lines')
+  await expect(row('md-link-check')).toContainText('mac 5 · last sent 9 days ago ⚠')
+  await expect(row('labels')).toContainText('not measured')
+  await expect(row('run.sh').getByRole('cell').nth(2)).toHaveText('—')
+  await openSteerEntries(page)
+  await expect(page.getByRole('button', { name: '▾ hide 14 entries' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('table', { name: 'Entries of md-link-check' })).toContainText('dead link in docs/guide.md')
+})
 
 // Every issue state of Priorities, scoped to the status card of each seeded issue (the legend always lists every state).
 test('priorities: shows every issue state', async ({ page, github, lighthouse }) => {

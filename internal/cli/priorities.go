@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -45,6 +44,7 @@ func newPrioritiesCommand(env prioritiesEnv) *cobra.Command {
 fresh from the forge, without a running lighthouse serve.
 
 Exit: 0 done | 1 a forge, database or unknown-id error | 2 wrong usage`,
+		Example: "  lighthouse priorities --json",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageErr(fmt.Errorf("%s: unrecognized arguments: %v", cmd.CommandPath(), args))
@@ -109,17 +109,10 @@ func prioritiesFailure(err error, dbPath string) error {
 	}
 }
 
-// encodeJSON writes v as one JSON line, byte-equal to the endpoint: huma does not escape HTML.
-func encodeJSON(out io.Writer, v any) error {
-	enc := json.NewEncoder(out)
-	enc.SetEscapeHTML(false)
-	return enc.Encode(v)
-}
-
 // writePriorities prints res as JSON, or as one line per repo and one for the runs.
 func writePriorities(out io.Writer, res priorities.Result, asJSON bool) error {
 	if asJSON {
-		return encodeJSON(out, res)
+		return writeJSON(out, res)
 	}
 	for _, r := range res.Repos {
 		if _, err := fmt.Fprintf(out, "%s: %d issues, %d milestones\n", r.Slug, len(r.Issues), len(r.Milestones)); err != nil {
@@ -148,6 +141,7 @@ func newPrioritiesSetRankCommand(env prioritiesEnv) *cobra.Command {
 none) and <to> the rank it gets. Nothing is written when a rank on the forge differs from <from>.
 
 Exit: 0 done | 1 a forge, unknown-id or stale error | 2 wrong usage`,
+		Example: "  lighthouse priorities set-rank --repo CorneeldH/lighthouse 25:none:1 12:1:2 --json",
 		Args: func(cmd *cobra.Command, args []string) error {
 			_, err := parseRankChanges(args)
 			if err != nil {
@@ -265,7 +259,7 @@ func rankFailure(err error, repo string) error {
 // writeRanks prints res as JSON, or as one line naming the milestones written.
 func writeRanks(out io.Writer, res priorities.RanksResult, asJSON bool) error {
 	if asJSON {
-		return encodeJSON(out, res)
+		return writeJSON(out, res)
 	}
 	nums := make([]string, len(res.Written))
 	for i, n := range res.Written {

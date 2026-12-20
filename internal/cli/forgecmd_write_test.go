@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
@@ -39,6 +40,10 @@ type writeForge struct {
 	msEdits    []msEdit
 	closed     map[int]string // CloseIssue: number -> comment
 	reopened   map[int]string
+	issue      forge.Issue      // answer of CreateIssue and EditIssue when its Number is set
+	posted     protocol.Comment // answer of the comment calls when its URL is set
+	change     forge.Change     // answer of CreateChange when its Number is set
+	milestone  forge.Milestone  // answer of CreateMilestone and EditMilestone when its Number is set
 }
 
 type msEdit struct {
@@ -53,6 +58,9 @@ func (w *writeForge) CreateIssue(_ context.Context, in forge.NewIssue) (forge.Is
 		return forge.Issue{}, w.err
 	}
 	w.created = append(w.created, in)
+	if w.issue.Number != 0 {
+		return w.issue, nil
+	}
 	return forge.Issue{Number: 41, URL: "https://x/issues/41"}, nil
 }
 func (w *writeForge) EditIssue(_ context.Context, n int, e forge.IssueEdit) (forge.Issue, error) {
@@ -60,6 +68,9 @@ func (w *writeForge) EditIssue(_ context.Context, n int, e forge.IssueEdit) (for
 		w.edits = map[int]forge.IssueEdit{}
 	}
 	w.edits[n] = e
+	if w.issue.Number != 0 {
+		return w.issue, w.err
+	}
 	return forge.Issue{Number: n}, w.err
 }
 func (w *writeForge) CreateComment(_ context.Context, n int, body string) (protocol.Comment, error) {
@@ -67,6 +78,9 @@ func (w *writeForge) CreateComment(_ context.Context, n int, body string) (proto
 		w.comments = map[int]string{}
 	}
 	w.comments[n] = body
+	if w.posted.URL != "" {
+		return w.posted, w.err
+	}
 	return protocol.Comment{URL: "https://x/c/1"}, w.err
 }
 func (w *writeForge) CreateChangeComment(ctx context.Context, n int, body string) (protocol.Comment, error) {
@@ -91,19 +105,32 @@ func (w *writeForge) SetStatus(_ context.Context, it forge.BoardItem, status str
 }
 func (w *writeForge) CreateChange(_ context.Context, in forge.NewPR) (forge.Change, error) {
 	w.changes = append(w.changes, in)
-	if w.changeErr != nil {
-		return forge.Change{Number: 12, URL: "https://x/pull/12"}, w.changeErr
+	c := forge.Change{Number: 12, URL: "https://x/pull/12"}
+	if w.change.Number != 0 {
+		c = w.change
 	}
-	return forge.Change{Number: 12, URL: "https://x/pull/12"}, w.err
+	if w.changeErr != nil {
+		return c, w.changeErr
+	}
+	if w.err != nil {
+		return forge.Change{}, w.err // a plain write error created nothing
+	}
+	return c, nil
 }
 func (w *writeForge) Milestones(context.Context, string) ([]forge.Milestone, error) {
 	return w.milestones, w.err
 }
 func (w *writeForge) CreateMilestone(_ context.Context, title, desc string) (forge.Milestone, error) {
+	if w.milestone.Number != 0 {
+		return w.milestone, w.err
+	}
 	return forge.Milestone{Number: 5, Title: title, Description: desc}, w.err
 }
 func (w *writeForge) EditMilestone(_ context.Context, n int, title, desc, state *string) (forge.Milestone, error) {
 	w.msEdits = append(w.msEdits, msEdit{n, title, desc, state})
+	if w.milestone.Number != 0 {
+		return w.milestone, w.err
+	}
 	return forge.Milestone{Number: n}, w.err
 }
 
@@ -525,5 +552,75 @@ func TestForgeVisibility(t *testing.T) {
 	code, out, errOut := runForgeEnv(writeEnv(&advisoryForge{err: errors.New("boom")}), "visibility")
 	if code == 0 || out != "" || errOut == "" {
 		t.Errorf("error: code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// labelEnv is writeEnv for a repo in label mode: no [forge.board], forge.status = "labels".
+func labelEnv(f forge.Forge) *forgeEnv {
+	e := writeEnv(f)
+	e.repo = func() (repoconfig.Repo, error) {
+		return repoconfig.Repo{DefaultBranch: "trunk", StatusMode: "labels"}, nil
+	}
+	return e
+}
+
+// statusCmd runs `issue status <args>` on env.
+func statusCmd(e *forgeEnv, args ...string) (int, string, string) {
+	return runForgeEnv(e, append([]string{"issue", "status"}, args...)...)
+}
+
+// Classification: logic. Fails when label mode keeps the board's names or rejects its own.
+func TestIssueStatusLabelModeValidNames(t *testing.T) {
+	w := &writeForge{}
+	code, _, errOut := statusCmd(labelEnv(w), "7", "Doing")
+	if code != 2 || !strings.Contains(errOut, "Controller, Done, In progress, To do") {
+		t.Errorf("code %d err %q", code, errOut)
+	}
+	if code, _, _ = statusCmd(labelEnv(w), "7", "Controller"); code != 0 {
+		t.Errorf("Controller: code %d", code)
+	}
+}
+
+// Classification: logic. Fails when label mode reports no board.
+func TestIssueStatusLabelModeReadShape(t *testing.T) {
+	w := &writeForge{onBoard: true, item: forge.BoardItem{Status: "Controller"}}
+	code, out, errOut := statusCmd(labelEnv(w), "7")
+	if code != 0 || errOut != "" {
+		t.Fatalf("code %d err %q", code, errOut)
+	}
+	var got, want map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"board": true, "on_board": true, "status": "Controller"}`), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// Classification: io. Fails when SetStatus adds the new label next to the old one (the
+// GitHub client PUTs the whole set), or when two status labels are not read as unknown.
+func TestIssueStatusLabelModeSetReplacesLabel(t *testing.T) {
+	srv := forgetest.New(t)
+	srv.Issues = map[int]map[string]any{3: forgetest.RESTIssue(3, "open", "2026-10-30T10:00:00Z", "to-do", "controller")}
+	labels := repoconfig.Labels{StatusToDo: "to-do", StatusInProgress: "in-progress", StatusController: "controller"}
+	c := forge.New("o/r", "t")
+	c.BaseURL = srv.URL()
+	c.LabelStatus = &labels
+	code, out, errOut := statusCmd(labelEnv(c), "3")
+	if code != 0 || errOut != "" || !strings.Contains(out, "unknown:") {
+		t.Fatalf("read: code %d out %q err %q; want an unknown: status", code, out, errOut)
+	}
+	if code, _, errOut = statusCmd(labelEnv(c), "3", "In progress"); code != 0 {
+		t.Fatalf("set: code %d err %q", code, errOut)
+	}
+	is, err := c.Issue(context.Background(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(is.Labels, []string{"in-progress"}) {
+		t.Errorf("labels = %v; want only in-progress", is.Labels)
 	}
 }

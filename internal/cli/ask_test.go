@@ -363,8 +363,9 @@ func TestAskFromSubdirectoryReadsRepoRoot(t *testing.T) {
 	}
 }
 
-// A flag cobra cannot parse ends like every other refusal before the post. The reason in the
-// middle is pflag's own wording (v1.1 says "must be an integer"), so only ask's frame is pinned.
+// A flag cobra cannot parse ends like every other refusal before the post, with exit 2
+// (wrong usage). The reason in the middle is pflag's own wording (v1.1 says "must be an
+// integer"), so only ask's frame is pinned.
 func TestAskFlagErrorNothingPosted(t *testing.T) {
 	const suffix = "; nothing posted\n"
 	cases := []struct {
@@ -380,9 +381,9 @@ func TestAskFlagErrorNothingPosted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, env, _ := askFixture(t)
 			code, out, errOut := runAsk(env, append(tc.args, oneQuestion...)...)
-			if code != 1 || out != "" || !strings.HasPrefix(errOut, tc.prefix) ||
+			if code != 2 || out != "" || !strings.HasPrefix(errOut, tc.prefix) ||
 				!strings.HasSuffix(errOut, suffix) || strings.Count(errOut, "\n") != 1 {
-				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and one line %q…%q", code, out, errOut, tc.prefix, suffix)
+				t.Errorf("exit %d, stdout %q, stderr %q; want 2, nothing and one line %q…%q", code, out, errOut, tc.prefix, suffix)
 			}
 			if len(srv.Posts) != 0 {
 				t.Errorf("%d POSTs, want none", len(srv.Posts))

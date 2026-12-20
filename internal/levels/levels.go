@@ -63,6 +63,8 @@ type File struct {
 	On     []string            // components that are `on` at every level
 	Owners map[string]string   // [owners]: package-relative path -> component or "base"
 	Calls  map[string][]string // [calls]: "skill:x" -> skills it hands over to
+	// Prevents is [prevents]: component or flag name -> what it prevents.
+	Prevents map[string]string
 }
 
 type rawTable struct {
@@ -71,14 +73,15 @@ type rawTable struct {
 }
 
 type rawFile struct {
-	Order  []string            `toml:"order"`
-	Base   []string            `toml:"base"`
-	On     []string            `toml:"on"`
-	Owners map[string]string   `toml:"owners"`
-	Calls  map[string][]string `toml:"calls"`
+	Order    []string            `toml:"order"`
+	Base     []string            `toml:"base"`
+	On       []string            `toml:"on"`
+	Owners   map[string]string   `toml:"owners"`
+	Calls    map[string][]string `toml:"calls"`
+	Prevents map[string]string   `toml:"prevents"`
 }
 
-var reservedKeys = []string{"order", "base", "on", "owners", "calls"}
+var reservedKeys = []string{"order", "base", "on", "owners", "calls", "prevents"}
 
 // Parse reads one levels.toml. Every top-level table that is not reserved is
 // a level.
@@ -92,7 +95,7 @@ func Parse(data []byte) (File, error) {
 	if _, err := toml.Decode(string(data), &all); err != nil {
 		return File{}, fmt.Errorf("levels.toml: %w", err)
 	}
-	f := File{Order: rf.Order, Base: rf.Base, On: rf.On, Owners: rf.Owners, Calls: rf.Calls, Levels: map[string]Table{}}
+	f := File{Order: rf.Order, Base: rf.Base, On: rf.On, Owners: rf.Owners, Calls: rf.Calls, Prevents: rf.Prevents, Levels: map[string]Table{}}
 	for name, prim := range all {
 		if slices.Contains(reservedKeys, name) {
 			continue
@@ -172,3 +175,44 @@ func (r Resolved) Stand(component string) Stand {
 
 // Names lists every component any pack names, sorted.
 func (r Resolved) Names() []string { return slices.Clone(r.names) }
+
+// Names lists the sorted, deduplicated components and flags this pack knows: base, on, the
+// components of every level, and the owners that are not "base".
+func (f File) Names() (components, flags []string) {
+	cs := map[string]bool{}
+	fs := map[string]bool{}
+	addAll(cs, f.Base)
+	addAll(cs, f.On)
+	for _, o := range f.Owners {
+		if o != "base" {
+			addAll(cs, []string{o})
+		}
+	}
+	for _, t := range f.Levels {
+		for c := range t.Components {
+			addAll(cs, []string{c})
+		}
+		for k := range t.Flags {
+			addAll(fs, []string{k})
+		}
+	}
+	return sortedKeys(cs), sortedKeys(fs)
+}
+
+// addAll puts every non-empty name into set.
+func addAll(set map[string]bool, names []string) {
+	for _, n := range names {
+		if n != "" {
+			set[n] = true
+		}
+	}
+}
+
+func sortedKeys(set map[string]bool) []string {
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

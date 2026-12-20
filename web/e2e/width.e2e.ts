@@ -2,6 +2,7 @@
 // view shows every status column without sideways scroll.
 import { expect, PLANNED, test } from './fixtures.ts'
 import { expectRegions, openView, TAB_HASH, type TabName } from './regions.ts'
+import { mockSteer } from './steer-fixture.ts'
 
 const VIEWPORTS = [
   { width: 1280, height: 800 },
@@ -14,6 +15,7 @@ for (const { width, height } of VIEWPORTS) {
     github.set(PLANNED)
     const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
     await page.setViewportSize({ width, height })
+    await mockSteer(page)
     const widths: Record<string, { main: number; header: number }> = {}
     for (const tab of Object.keys(TAB_HASH) as TabName[]) {
       await page.goto(`${url}/${TAB_HASH[tab]}`)

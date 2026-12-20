@@ -71,12 +71,28 @@ func resolveDir(opts Options, errOut io.Writer) (string, int) {
 
 // RunStartIssue prints the start-issue KPI table (or one row) and returns the exit code.
 func RunStartIssue(opts Options, out, errOut io.Writer) int {
+	return printTable(out)(BuildStartIssue(opts, errOut))
+}
+
+// printTable writes a built table as text, or passes on the exit code of the failed build.
+func printTable(out io.Writer) func(Table, int) int {
+	return func(table Table, rc int) int {
+		if rc == 0 {
+			_, _ = fmt.Fprintln(out, encode(table))
+		}
+		return rc
+	}
+}
+
+// BuildStartIssue measures the start-issue KPI table (or one row) without writing it. A
+// non-zero code means the message is already on errOut.
+func BuildStartIssue(opts Options, errOut io.Writer) (Table, int) {
 	if opts.Metric != "" && !slices.Contains(StartIssueMetrics, opts.Metric) {
-		return RejectMetric(opts.Metric, StartIssueMetrics, errOut)
+		return nil, RejectMetric(opts.Metric, StartIssueMetrics, errOut)
 	}
 	dir, rc := resolveDir(opts, errOut)
 	if rc != 0 {
-		return rc
+		return nil, rc
 	}
 	m := &measurer{dir: dir, since: opts.Since}
 	rows := map[string]func() (object, error){
@@ -92,10 +108,9 @@ func RunStartIssue(opts Options, out, errOut io.Writer) int {
 		row, err := rows[name]()
 		if err != nil {
 			_, _ = fmt.Fprintf(errOut, "measure: %v\n", err)
-			return 2
+			return nil, 2
 		}
 		table = append(table, field{name, row})
 	}
-	_, _ = fmt.Fprintln(out, encode(table))
-	return 0
+	return table, 0
 }

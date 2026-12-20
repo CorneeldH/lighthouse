@@ -21,10 +21,20 @@ func newTurnRootsCommand() *cobra.Command {
 	var patterns []string
 	var files bool
 	cmd := &cobra.Command{
-		Use:   "turn-roots",
-		Short: "Print the checkouts the turn of a Stop payload wrote in",
-		Args:  cobra.NoArgs,
+		Use:         "turn-roots",
+		Annotations: agentNotes(annStdin, "payload", annJSON, "it prints one checkout per line for the Stop hook that reads it"),
+		Short:       "Print the checkouts the turn of a Stop payload wrote in",
+		Long: "Print the checkouts the turn of the Stop payload on stdin wrote in, sorted, one per line. With\n" +
+			"--match, `touched\\t<root>` or `untouched\\t<root>` per root; with --files after those a\n" +
+			"`file\\t<root>\\t<path>` line per touched path.\n\n" +
+			"Exit: 0 the roots or verdicts | 1 the checkout cannot be determined (the reason on stdout),\n" +
+			"or stdin cannot be read | 2 stdin is a terminal, or wrong usage (cobra).",
+		Example: "  lighthouse turn-roots --match 'internal/**' --files <payload.json",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requirePayload(cmd, "turn-roots", 2); err != nil {
+				return err
+			}
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
 				return err
@@ -46,7 +56,7 @@ func newTurnRootsCommand() *cobra.Command {
 	}
 	cmd.Flags().StringArrayVar(&patterns, "match", nil, "judge each root on this pattern")
 	cmd.Flags().BoolVar(&files, "files", false, "with --match: after the verdicts, a `file\\t<root>\\t<path>` line per touched path")
-	return cmd
+	return usageExit(cmd)
 }
 
 // turnRootsLines are the output lines: the roots, or with patterns one verdict per root.

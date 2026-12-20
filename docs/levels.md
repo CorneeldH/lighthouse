@@ -10,8 +10,12 @@ for the commands. `lighthouse level` reads the level and the stand per component
 - `log`: the hook runs, never blocks, says nothing in the chat and counts what it would have
   reported; `lighthouse level` shows the count (`--json` for a machine, `--since <moment>` for a
   period) and `lighthouse level log` lists the entries (`--component`, `--since`, `--until`,
-  `--limit`, `--json`). The logbook is per machine: `lighthouse serve` (tab *Levels*) sees only
-  what hooks on that machine wrote.
+  `--limit`, `--json`). The logbook is per machine: `lighthouse serve` (tab *Steer*, or `lighthouse steer`) sees only
+  what hooks on that machine wrote, unless it is a hub.
+  On a hub (see [hub-sync.md](hub-sync.md)) `lighthouse level` adds a line per component with the
+  count per machine and when each machine last sent, for example
+  `hub 2 · laptop 5 (last sent 2026-12-18 09:12)`; without lines from other machines the output is
+  as before.
 - `on`: the full behaviour. A gate blocks. `worktree-check` blocks on `standard` and `strict` and warns on `light`: its stand stays `on`, its behaviour follows the level.
 
 A skill is only `off` or `on`.
@@ -33,12 +37,13 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | `code-language-check` | log | on | on | Only acts with `[project] code_language` set; `log` counts what it would have reported. | Names and comments in the wrong language. |
 | `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks. It has no `log` stand; see [secret-scan.md](secret-scan.md). | A secret that reaches the remote in a push. |
 | `vuln-scan` | off | on | on | Runs from the same `pre-push` block as `secret-scan` and in the workflow `lighthouse-vuln-scan.yml`: it blocks a push or PR that adds a known vulnerable dependency, with the pinned osv-scanner, so a `light` repo does not have to install osv-scanner and gets no workflow. It has no `log` stand; see [vuln-scan.md](vuln-scan.md). | A known vulnerable dependency that enters the repo unnoticed. |
-| Lint and format hooks of the language packs (`gofmt-check`, `go-lint-gate`, `ruff-format-check`, `ty-gate`, `shell-lint-check`, `powershell-lint-check`) | off | on | on | Lint and format come after the way of working. | `gofmt-check`: unformatted Go. `go-lint-gate`: Go lint findings. `ruff-format-check`: unformatted or ruff-flagged Python. `ty-gate`: Python type errors and unresolved imports. `shell-lint-check`: shell scripts with shellcheck findings. `powershell-lint-check`: PowerShell scripts with analyzer findings. |
-| Imports gates of the language packs (`go-imports-gate`, `python-imports-gate`, `node-imports-gate`) | on | on | on | They guard the declared imports at every level. | `go-imports-gate`, `python-imports-gate`, `node-imports-gate`: an import that no manifest declares, found only when the build or CI fails. |
-| Complexity gates of the language packs (`go-complexity-gate`, `node-complexity-gate`) | off | on | on | The complexity limit comes after the way of working, like lint. | `go-complexity-gate`, `node-complexity-gate`: a function whose complexity grows past the limit without anyone deciding it. |
+| Lint and format hooks of the language packs (`gofmt-check`, `go-lint-gate`, `ruff-format-check`, `ty-gate`, `shell-lint-check`, `powershell-lint-check`) | off | on | on | Lint and format come after the way of working. | `gofmt-check`: Unformatted Go. `go-lint-gate`: Go lint findings. `ruff-format-check`: Unformatted or ruff-flagged Python. `ty-gate`: Python type errors and unresolved imports. `shell-lint-check`: Shell scripts with shellcheck findings. `powershell-lint-check`: PowerShell scripts with analyzer findings. |
+| Imports gates of the language packs (`go-imports-gate`, `python-imports-gate`, `node-imports-gate`) | on | on | on | They guard the declared imports at every level. | An import that no manifest declares, found only when the build or CI fails. |
+| Complexity gates of the language packs (`go-complexity-gate`, `node-complexity-gate`) | off | on | on | The complexity limit comes after the way of working, like lint. | A function whose complexity grows past the limit without anyone deciding it. |
 | Standard skills of the language packs (`go-standard`, `python-standard`, `shell-standard`) | off | on | on | They follow their hooks: their text describes lint and format hooks that are off on `light`. | A language skill whose rules the agent has not read before it writes code. |
 | Skills `start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `upgrade`, `migrate-memory` | on | on | on | The chain from issue to PR to a closed issue, plus the way up. | Work that starts without the chain of issue, worktree, board status and PR. |
 | Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. | Issues, PRs and branches that rot, with no skill to repair or audit them. |
+| Skill `refresh-expo-lockfiles` (expo pack) | on | on | on | The one component of the expo pack; no level switches it. | A stale Expo lockfile. |
 | Skill `map-planned` | off | on | on | Places planned issues on their map; part of issue management. | Planned issues that are on no map. |
 | Skill `architecture-scan` | off | on | on | Proposes deepening candidates; the scheduled job of the same name runs it. | Shallow modules that nobody proposes to deepen. |
 | Skill `reflect` | off | on | on | Proposes skill candidates and lessons from recurring review findings; the scheduled job of the same name runs it. | A review finding that returns trajectory after trajectory without a test, hook, instruction or doc line that stops it. |
@@ -48,7 +53,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | `glossary` | off | on | on | The glossary template comes after the way of working; init seeds it at `[paths] glossary` only when the component is on. An existing file is never overwritten. | A project whose agents have no glossary of the domain terms to read. |
 | Flag `labels` | off | on | on | Labels belong to the issue management of `standard`. | Issues without the labels that issue management relies on. |
 
-The expo pack has one component, the skill `refresh-expo-lockfiles`, and it is on at every level; it prevents a stale Expo lockfile.
+The expo pack has one component, the skill `refresh-expo-lockfiles`, and it is on at every level.
 The base components (`run.sh`, `blocking`, `usage-gate`, `permission-check`,
 `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) are never
 switched. They have no stand, so they are not in the table above; what each one prevents:

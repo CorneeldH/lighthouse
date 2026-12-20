@@ -12,6 +12,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
+	"github.com/CorneeldH/lighthouse/internal/steer"
 )
 
 // ErrUnknownLevelRepo is returned for a repo slug that is not in LevelReader.Repos.
@@ -35,6 +36,8 @@ type LevelReader interface {
 	// ErrLevelUnavailable (wrapped, with the reason) for one that is not available.
 	Report(repo string, since time.Time) (levelreport.LevelReport, error)
 	Log(repo string, f levellog.Filter) ([]levellog.Entry, int, error)
+	// Steer returns the report of `lighthouse steer` for the repo, with the errors of Report.
+	Steer(ctx context.Context, repo string) (steer.SteerReport, error)
 }
 
 type levelReposOutput struct {
@@ -128,6 +131,7 @@ func levelState(err error) (available bool, reason string, herr error) {
 // registerLevels adds the read-only level endpoints. An unknown repo is 404, an unavailable one
 // 200 with available false and its reason, a bad moment or period 422.
 func registerLevels(api huma.API, r LevelReader) {
+	registerSteer(api, r)
 	huma.Get(api, "/api/levels/repos", func(context.Context, *struct{}) (*levelReposOutput, error) {
 		out := &levelReposOutput{}
 		out.Body.Repos = append([]LevelRepo{}, r.Repos()...)

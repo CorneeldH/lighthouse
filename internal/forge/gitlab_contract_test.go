@@ -15,6 +15,8 @@ import (
 
 func TestGitLabConformance(t *testing.T) { forgesuite.Run(t, newGitLabFixture) }
 
+func TestGitLabLabelConformance(t *testing.T) { forgesuite.Run(t, newGitLabLabelFixture) }
+
 // gitlabFixture is the GitLab client against gitlabtest.Server, which serves GitLab's shapes.
 type gitlabFixture struct {
 	srv *gitlabtest.Server
@@ -22,7 +24,25 @@ type gitlabFixture struct {
 	// milestones counts the seeded milestones, for their ids.
 	milestones int
 	nextMR     int // numbers the merge requests of AddClosingPR
+	// labelMode runs the forge with its status in labels and no board.
+	labelMode bool
 }
+
+// newGitLabLabelFixture is the GitLab client in label mode against the same fake: no board, the
+// status in the labels of the issue.
+func newGitLabLabelFixture(t *testing.T) forgesuite.Fixture {
+	srv := gitlabtest.New(t)
+	srv.Login = "lh-bot"
+	srv.Project = "g/sub/p"
+	names := contractLabels
+	f, err := forge.Open(forge.Config{Kind: "gitlab", Repo: srv.Project, Token: "secret-token", BaseURL: srv.URL(), LabelStatus: &names})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return &gitlabFixture{srv: srv, f: f, labelMode: true}
+}
+
+func (g *gitlabFixture) LabelMode() bool { return g.labelMode }
 
 func newGitLabFixture(t *testing.T) forgesuite.Fixture {
 	srv := gitlabtest.New(t)
@@ -294,6 +314,15 @@ func (g *gitlabFixture) AddClosingPR(_ *testing.T, number int, h forge.ClosingHe
 // issue is on the GitLab board; "" leaves the status or label unset.
 func (g *gitlabFixture) PutOnBoard(t *testing.T, number int, status, priority string) {
 	t.Helper()
+	if g.labelMode {
+		if priority != "" {
+			t.Fatalf("gitlabFixture: label mode has no priority, got %q", priority)
+		}
+		if status != "" {
+			g.srv.AddLabel(number, labelOfStatus(t, status))
+		}
+		return
+	}
 	if status != "" {
 		name, ok := gitlabBoard.StatusOptions[status]
 		if !ok {
@@ -312,6 +341,13 @@ func (g *gitlabFixture) PutOnBoard(t *testing.T, number int, status, priority st
 
 // PutOnBoardUnmapped gives issue number a lifecycle status the board config does not map.
 func (g *gitlabFixture) PutOnBoardUnmapped(_ *testing.T, number int) string {
+	if g.labelMode {
+		labels, name := unmappedLabels()
+		for _, l := range labels {
+			g.srv.AddLabel(number, l)
+		}
+		return name
+	}
 	g.srv.SetWorkItemStatus(number, "Won't do")
 	return "Won't do"
 }
@@ -320,6 +356,9 @@ func (g *gitlabFixture) PutOnBoardUnmapped(_ *testing.T, number int) string {
 // as GitLab matches it; "" without a status.
 func (g *gitlabFixture) StatusOf(t *testing.T, number int) string {
 	t.Helper()
+	if g.labelMode {
+		return statusOfLabels(t, g.f, number)
+	}
 	raw := g.srv.WorkItemStatus(number)
 	if raw == "" {
 		return ""

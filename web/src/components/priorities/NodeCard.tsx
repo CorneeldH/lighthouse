@@ -1,4 +1,4 @@
-import type { CSSProperties, JSX, MouseEventHandler, PointerEventHandler } from 'react'
+import type { CSSProperties, FocusEventHandler, JSX, MouseEventHandler, PointerEventHandler } from 'react'
 import { issueHref } from '@/lib/issueHref'
 import { roleClass } from '@/components/role'
 import type { GNode } from '@/lib/priorities/derive'
@@ -24,6 +24,10 @@ interface Props {
   onMouseEnter?: MouseEventHandler<HTMLAnchorElement>
   onMouseLeave?: MouseEventHandler<HTMLAnchorElement>
   onClick?: MouseEventHandler<HTMLAnchorElement>
+  onFocus?: FocusEventHandler<HTMLAnchorElement>
+  onBlur?: FocusEventHandler<HTMLAnchorElement>
+  // The id of the tooltip that describes this card while it is shown.
+  describedBy?: string
 }
 
 // The number the pill shows for a sort order; 0 means no pill.
@@ -50,6 +54,9 @@ export function NodeCard({
   onMouseEnter,
   onMouseLeave,
   onClick,
+  onFocus,
+  onBlur,
+  describedBy,
 }: Props): JSX.Element {
   const pill = pillValue(node, depsOrder ?? 'crossings')
   const underlined = node.state === 'needs_session' || node.state === 'needs_action'
@@ -80,6 +87,9 @@ export function NodeCard({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onClick={onClick}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      aria-describedby={describedBy}
     >
       <span data-testid="card-strip" className="w-1.5 flex-none self-stretch" style={{ background: color }} />
       {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={node.title} />}

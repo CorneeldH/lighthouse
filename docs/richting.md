@@ -48,10 +48,10 @@ the core package, on the diff and under the same approval as the rest. Details:
 
 An existing file is never overwritten, and the seeded files are yours: they are not in the
 manifest, so `--upgrade` never touches them or reports them as changed. Once a repository has opted
-in, every `lighthouse init --upgrade` prints, on stderr, one line per document that already exists:
+in, every `lighthouse init --upgrade` prints, on stderr, one line for the documents that already exist:
 
 ```text
-direction: docs/developer/strategie.md exists; left as it is
+direction: 3 documents present
 ```
 
 That is expected, not a problem. A document you delete is seeded again at the next `--upgrade`.
@@ -98,7 +98,7 @@ arrows to area labels and that every relative link exists. Exit codes:
 | ---- | ------- |
 | 0 | No finding, or the repository opted out (none of the three keys is set) |
 | 1 | At least one finding |
-| 2 | `COULD NOT CHECK`: no repository root, or an unparsable `lighthouse.toml` |
+| 3 | `COULD NOT CHECK`: no repository root, or an unparsable `lighthouse.toml` |
 
 Once at least one key is set, a missing or unreadable document of the other two is a finding.
 
@@ -114,7 +114,7 @@ is a finding printed as `path:line: message`; a direction path that is not set i
 skipped. It checks that the ID exists, never whether the work fits it: the reviewer judges that.
 `review-spec` and `review-plan` run it before every round. It is not part of CI, because a spec
 and a plan are gitignored work files. Exit codes: 0 no finding or skipped, 1 at least one finding,
-2 `COULD NOT CHECK`.
+3 `COULD NOT CHECK`.
 
 ## The headings in your language
 
