@@ -78,12 +78,36 @@ describe('StatusView', () => {
     expect(within(cardOf(2)).getByTestId('status-stripe').getAttribute('style')).toContain(NO_MILESTONE_COLOR)
   })
 
+  it('separates a card by surface, not by border', () => {
+    view([repo(A, [iss(1)])])
+    const cls = cardOf(1).className.split(/\s+/)
+    expect(cls).toContain('bg-surface')
+    expect(cls).not.toContain('border')
+  })
+
   it('underlines the number only for needs_session and needs_action', () => {
     view([repo(A, [iss(5), iss(6, { labels: ['needs_session'] }), iss(7, { labels: ['needs_action'] })])])
     const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })
     expect(num(5).getAttribute('data-underlined')).toBeNull()
     expect(num(6).getAttribute('data-underlined')).toBe('true')
     expect(num(7).getAttribute('data-underlined')).toBe('true')
+  })
+
+  it('underlines every number as a link and marks a human turn in the act colour', () => {
+    view([repo(A, [iss(5), iss(6, { labels: ['needs_session'] })])])
+    const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })
+    expect(num(5).className).toContain('underline')
+    expect(num(5).className).toContain('text-link')
+    expect(num(5).className).not.toContain('decoration-act-mark')
+    expect(num(6).className).toContain('decoration-act-mark')
+    expect(num(6).className).toContain('decoration-2')
+    expect(num(6).className).not.toContain('decoration-1')
+  })
+
+  it('marks the column heading of a human turn in the act colour', () => {
+    view([repo(A, [iss(6, { labels: ['needs_session'] })])])
+    const heading = screen.getByText('needs session')
+    expect(heading.className).toContain('decoration-act-mark')
   })
 
   it('shows a blocked card in its own column with a cross and what it waits on', () => {
@@ -120,6 +144,8 @@ describe('StatusView', () => {
     fireEvent.click(more)
     expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(7)
     expect(screen.getByTestId('status-more').getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('status-more').className).toContain('underline-offset-2')
+    expect(screen.getByTestId('status-more').className).toContain('self-start text-xs')
     expect(screen.getByTestId('status-more').textContent).toBe('show less')
     fireEvent.click(screen.getByTestId('status-more'))
     expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(5)

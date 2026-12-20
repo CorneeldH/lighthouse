@@ -140,6 +140,15 @@
     --sidebar-ring: var(--focus-ring);
 }
 
+/* A link inside a panel takes the colour of the panel's meaning. Error and neutral panels get no
+   rule on purpose: their links stay ink (--link = --on-surface), since an error-coloured link
+   would read as a second error and a neutral one has no meaning to carry. Tailwind's text-link
+   reads --color-link: var(--link) (@theme inline), so redefining --link here reaches it. */
+[data-panel-role="act"] { --link: var(--act-mark); }
+[data-panel-role="think"] { --link: var(--think-mark); }
+[data-panel-role="done"] { --link: var(--done-mark); }
+[data-panel-role="wait"] { --link: var(--wait-mark); }
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

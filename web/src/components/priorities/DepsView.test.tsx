@@ -118,6 +118,7 @@ describe('DepsView', () => {
       const n = within(node(`${A}#${k}`)).getByText(String(k))
       expect(n.getAttribute('data-underlined')).toBe('true')
       expect(n.className).toContain('underline')
+      expect(n.className).toContain('decoration-act-mark')
     }
     expect(node(`${A}#5`).getAttribute('data-state')).toBe('needs_action')
     for (const k of [1, 6]) {
@@ -225,6 +226,24 @@ describe('DepsView', () => {
     expect(screen.getByText('Waits on 2 steps')).toBeTruthy()
     expect(node(`${A}#2`).getAttribute('data-depth')).toBe('1')
     expect(node('a/y#9').getAttribute('data-depth')).toBe('0')
+  })
+
+  it('gives a non-external card the surface and no border', () => {
+    view([repo(A, [iss(1), iss(2, [[A, 1]])])], [A])
+    const cls = node(`${A}#1`).className.split(/\s+/)
+    expect(cls).toContain('bg-surface')
+    expect(cls).not.toContain('border')
+    expect(cls).not.toContain('border-border')
+  })
+
+  it('keeps a card anchor free of the text-link style', () => {
+    view([repo(A, [iss(1), iss(3, [], { labels: ['needs_session'] }), iss(6, [[A, 3], [A, 1]])])], [A])
+    for (const k of [1, 3]) {
+      const a = node(`${A}#${k}`)
+      expect(a.className).not.toContain('text-link')
+      expect(a.className).toContain('no-underline')
+      expect(a.className).not.toContain('decoration-1')
+    }
   })
 
   it('gives an external card a solid grey border and never a needs-human outline', () => {

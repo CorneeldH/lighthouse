@@ -1,6 +1,8 @@
 import type { JSX } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { issueHref } from '@/lib/issueHref'
+import { cn } from '@/lib/utils'
+import { HUMAN_TURN_CLASS, LINK_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import { MilestoneTitle } from './MilestoneTitle'
 import { withoutMilestone, type UnassignedRow } from '@/lib/priorities/derive'
@@ -23,7 +25,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
     <li
       data-testid="backlog-row"
       data-number={node.number}
-      className="flex items-center gap-3 rounded-lg border px-4 py-2.5"
+      className="flex items-center gap-3 rounded-lg bg-surface px-4 py-2.5"
     >
       <Block
         testId="backlog-status"
@@ -38,7 +40,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
         href={issueHref(node.repo, node.number, node.url)}
         target="_blank"
         rel="noreferrer"
-        className={`shrink-0 font-semibold text-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
+        className={cn('shrink-0 font-semibold', LINK_CLASS, underlined && HUMAN_TURN_CLASS)}
       >
         {node.number}
       </a>
