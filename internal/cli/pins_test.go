@@ -131,6 +131,13 @@ func TestHostPinTools(t *testing.T) {
 	if !got["agentsview"].Disabled {
 		t.Errorf("enabled = false: got %+v", got)
 	}
+	if got := hostPinTools(write("[agentsview]\n")); got != nil {
+		t.Errorf("empty table: got %+v", got)
+	}
+	got = hostPinTools(write("[agentsview]\nenabled = false\n"))
+	if !got["agentsview"].Disabled {
+		t.Errorf("enabled = false without url: got %+v", got)
+	}
 	if got := hostPinTools(write("[agentsview]\nurl = \"nope\"\n")); got != nil {
 		t.Errorf("malformed: got %+v", got)
 	}

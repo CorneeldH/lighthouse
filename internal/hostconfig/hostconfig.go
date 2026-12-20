@@ -846,6 +846,8 @@ type AgentsView struct {
 	Enabled bool
 	// Decided is true as soon as the table is in the file, yes or no.
 	Decided bool
+	// Off is true when the file says `enabled = false` itself, as opposed to an empty table.
+	Off bool
 }
 
 // rawAgentsView is the [agentsview] table as decoded; nil fields are keys not in the file.
@@ -901,6 +903,7 @@ func buildAgentsView(raw rawAgentsView) (AgentsView, error) {
 	a.Enabled = a.URL != ""
 	if raw.Enabled != nil {
 		a.Enabled = *raw.Enabled
+		a.Off = !a.Enabled
 		if a.Enabled && a.URL == "" {
 			return AgentsView{}, errors.New("agentsview.url: enabled = true needs a url")
 		}

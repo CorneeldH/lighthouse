@@ -32,10 +32,13 @@ func hostPinTools(path string) map[string]pins.HostTool {
 	if err != nil || !av.Decided {
 		return nil
 	}
-	if !av.Enabled {
+	switch {
+	case av.Off:
 		return map[string]pins.HostTool{"agentsview": {Disabled: true}}
+	case av.Enabled:
+		return map[string]pins.HostTool{"agentsview": {BaseURL: av.URL}}
 	}
-	return map[string]pins.HostTool{"agentsview": {BaseURL: av.URL}}
+	return nil // an empty table decides nothing: the version_url of lighthouse.toml holds
 }
 
 // httpGet is the real pins.HTTPGetter: a GET with client, a non-2xx answer is an error.
