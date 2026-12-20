@@ -77,7 +77,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/priorities` the prioritisation view, ordered by `internal/prioweight`. `refresher.go` in
   `internal/server` rebuilds them on an interval and serves the stored result; `internal/forgecache`
   is the store behind the forge client's ETag cache.
-- **The database.** `internal/store` opens the SQLite database that serve, tick and run share.
+- **The database.** `internal/store` opens the SQLite database that serve, tick and run share. A test
+  package that opens many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli`
+  does): the process migrates once and every new database file is a linked copy of that template.
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
   Its `report.*View` functions build each endpoint's JSON; the handlers in `internal/server/telemetry.go`
@@ -146,6 +148,10 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `e2e/serve_test.go:TestServeSecondInstanceRefused`.
 - Every connection of the pool has WAL, `busy_timeout` and foreign keys, also for a database path
   with a space, `internal/store/store_test.go:TestOpenSetsPragmas`.
+- A database seeded from the template has the schema and `user_version` of a migrated one, and an
+  existing file is never overwritten,
+  `internal/store/template_test.go:TestFreshFromTemplateMatchesMigratedDatabase` and
+  `internal/store/template_test.go:TestFreshFromTemplateLeavesExistingDatabase`.
 - Migration numbers run from 0001 without a gap or a duplicate, or the runner refuses to start,
   `internal/store/migrate_test.go:TestMigrationNumbering`.
 - After migration 0025 no trajectory is without an assignment: one without gets `standard`, one that
@@ -288,6 +294,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 
 ## Known pitfalls
 
+- Under `-race` one full migration of a fresh database costs about 0.3 s (modernc-sqlite parses every
+  migration with `checkptr` on); a test package without `store.FreshFromTemplate` that opens hundreds
+  of fresh databases runs into the 10-minute test timeout in CI (#1031).
 - `emptyOutDir` of the Vite build removes the tracked `internal/web/dist/.gitkeep`; `web/public/.gitkeep`
   puts it back. Without it `go:embed` fails on an empty folder (`all:dist`), and `git status`
   is dirty after a build.
