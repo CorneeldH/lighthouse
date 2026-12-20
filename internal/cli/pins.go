@@ -50,7 +50,7 @@ func newPinsCommand(env func(root string) pins.Env, laneEnv laneSetup) *cobra.Co
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newPinsCheckCommand(env), newPinsLaneCommand(laneEnv))
-	return cmd
+	return usageExit(cmd)
 }
 
 func newPinsCheckCommand(env func(root string) pins.Env) *cobra.Command {
@@ -63,7 +63,7 @@ func newPinsCheckCommand(env func(root string) pins.Env) *cobra.Command {
 			"against their latest release and against what is installed here. Each measurement has its own\n" +
 			"status (current, behind, ahead, error); they are never merged.\n" +
 			"Without --upstream and --local both run.\n\n" +
-			"Exit: 0 every pin measured | 1 a measurement is an error, no git repository, or wrong usage.",
+			"Exit: 0 every pin measured | 1 a measurement is an error, or no git repository | 2 wrong usage.",
 		Example: "  lighthouse pins check --upstream --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

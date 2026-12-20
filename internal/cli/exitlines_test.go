@@ -93,7 +93,7 @@ var exitPins = map[string]exitPin{
 	"lint":                             {[]string{"lint"}, 3, "COULD NOT CHECK"},
 	"lint check":                       {[]string{"lint", "check", "--no-such-flag"}, 3, "COULD NOT CHECK"},
 	"memory scan":                      {[]string{"memory", "scan", "--format", "xml"}, 2, "error"},
-	"pins lane":                        {[]string{"pins", "lane", "extra"}, 1, "wrong usage"},
+	"pins lane":                        {[]string{"pins", "lane", "extra"}, 2, "wrong usage"},
 
 	// dispatch and sessions. Every pin fails before a side effect: serve on a non-positive
 	// overview interval, push-workflows on its missing flags, board-start and route-mark (raw
@@ -119,14 +119,14 @@ var exitPins = map[string]exitPin{
 	"codex-usage read":        {[]string{"codex-usage", "read", "--no-such-flag"}, 2, "wrong usage"},
 	"compare-reviewers":       {[]string{"compare-reviewers", "extra"}, 2, "wrong usage"},
 	"measure-fix-pr-kpi":      {[]string{"measure-fix-pr-kpi", "a", "b"}, 2, "unknown metric"},
-	"measure-start-issue-kpi": {[]string{"measure-start-issue-kpi", "--no-such-flag"}, 1, "wrong flag"},
-	"protocol robot":          {[]string{"protocol", "robot", "extra"}, 1, "wrong usage"},
-	"releases":                {[]string{"releases", "extra"}, 1, "wrong usage"},
+	"measure-start-issue-kpi": {[]string{"measure-start-issue-kpi", "--no-such-flag"}, 2, "wrong flag"},
+	"protocol robot":          {[]string{"protocol", "robot", "extra"}, 2, "wrong usage"},
+	"releases":                {[]string{"releases", "extra"}, 2, "wrong usage"},
 	"review-index":            {[]string{"review-index", "extra"}, 2, "wrong usage"},
 	"self-update":             {[]string{"self-update", "--no-such-flag"}, 2, "wrong usage"},
-	"usage alarm":             {[]string{"usage", "alarm", "extra"}, 1, "wrong usage"},
-	"version":                 {[]string{"version", "extra"}, 1, "wrong usage"},
-	"version compare":         {[]string{"version", "compare", "a"}, 1, "wrong usage"},
+	"usage alarm":             {[]string{"usage", "alarm", "extra"}, 2, "wrong usage"},
+	"version":                 {[]string{"version", "extra"}, 2, "wrong usage"},
+	"version compare":         {[]string{"version", "compare", "a"}, 2, "wrong usage"},
 }
 
 // issue992Commands are the commands that carried "→ #992" in the exit column of

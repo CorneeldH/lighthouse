@@ -70,7 +70,7 @@ func newTelemetryCommand(env collectEnv) *cobra.Command {
 	}
 	cmd.AddCommand(newTelemetryCollectCommand(env))
 	cmd.AddCommand(newTelemetryReadCommands(defaultTelemetryReadEnv())...)
-	return cmd
+	return usageSelf(cmd)
 }
 
 // newTelemetryCollectCommand is `lighthouse telemetry collect [--repo-dir <path>] [--db <path>] [--since-last] [--dry-run]`.

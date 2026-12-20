@@ -20,6 +20,14 @@ var usageFamilies = map[string][][]string{
 		{"level"}, {"level", "log"}, {"memory"}, {"memory", "scan"}, {"state"},
 		{"state", "label"}, {"state", "return"}, {"state", "show"}, {"turn-roots"},
 	},
+	"reports and meta": {
+		{"architecture"}, {"compare-reviewers"}, {"design-metrics"}, {"direction"}, {"gate"}, {"hub"},
+		{"map"}, {"measure-fix-pr-kpi"}, {"measure-start-issue-kpi"}, {"pins"}, {"pins", "check"},
+		{"pins", "lane"}, {"protocol"}, {"protocol", "parse-header"}, {"protocol", "robot"},
+		{"releases"}, {"review-index"}, {"telemetry"}, {"usage"}, {"usage", "alarm"},
+		{"usage", "codex"}, {"usage", "refresh"}, {"usage", "report"}, {"usage", "tick"},
+		{"version"}, {"version", "compare"},
+	},
 }
 
 func findCommand(root *cobra.Command, path []string) *cobra.Command {
@@ -30,10 +38,13 @@ func findCommand(root *cobra.Command, path []string) *cobra.Command {
 	return c
 }
 
-// usageInputs returns the argument lists that must give a usage error for the command at path.
+// usageInputs returns the argument lists that must give a usage error for the command at path:
+// an unknown flag, and extra arguments for a runnable command with Args. A group never validates
+// its arguments (cobra prints its help), and `gate <name>` takes any name and answers an unknown
+// one with its own contract, COULD NOT CHECK (3).
 func usageInputs(cmd *cobra.Command, path []string) [][]string {
 	inputs := [][]string{append(append([]string{}, path...), "--no-such-flag")}
-	if cmd.Args != nil {
+	if cmd.Args != nil && (cmd.Run != nil || cmd.RunE != nil) && !strings.HasPrefix(cmd.Use, "gate ") {
 		inputs = append(inputs, append(append([]string{}, path...), "extra-1", "extra-2", "extra-3"))
 	}
 	return inputs
@@ -78,5 +89,48 @@ func TestHookUsageErrorStaysExit1(t *testing.T) {
 	root.SetArgs([]string{"hook", "--no-such-flag"})
 	if code := execute(root, &errOut); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
+	}
+}
+
+// usageKept lists the commands that answer an unknown flag with exit 1 on purpose, with the
+// reason. Every other command must give something other than 1 (TestEveryFlagCommandIsExit2OrKept).
+// The commands with an own contract that never gives 1 for an unknown flag need no entry: board-start
+// (0), pr-body-gate (0), gate go and gate node (3), forge api (2), secret-scan and vuln-scan (10).
+var usageKept = map[string]string{
+	"hook":       "exit 2 blocks the tool call in the harness; a mistyped flag in a hook command must never block",
+	"route-mark": "DisableFlagParsing, own parser: usage is 1 and 2 already means a config or token error",
+}
+
+func flagExit(path string) int {
+	var out, errOut strings.Builder
+	root := NewRoot(strings.NewReader(""), &out, &errOut)
+	root.SetArgs(append(strings.Fields(path), "--no-such-flag"))
+	return execute(root, &errOut)
+}
+
+// TestEveryFlagCommandIsExit2OrKept catches a future command without a usage-error exit: an unknown
+// flag must never end in cobra's default exit 1, unless the command is in usageKept with a reason,
+// and a usageKept entry must still give 1, so the list cannot go stale.
+func TestEveryFlagCommandIsExit2OrKept(t *testing.T) {
+	probe := NewRoot(strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
+	seen := map[string]bool{}
+	for _, c := range inventoryCommands(probe) {
+		path := invPath(probe, c)
+		seen[path] = true
+		_, kept := usageKept[path]
+		t.Run(path, func(t *testing.T) {
+			code := flagExit(path)
+			if kept && code != 1 {
+				t.Errorf("%s is in usageKept but gives exit %d: remove the entry", path, code)
+			}
+			if !kept && code == 1 {
+				t.Errorf("%s --no-such-flag: exit code 1, want a usage exit (2, or the command's own contract)", path)
+			}
+		})
+	}
+	for path := range usageKept {
+		if !seen[path] {
+			t.Errorf("usageKept has %q, which is no command", path)
+		}
 	}
 }

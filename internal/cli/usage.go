@@ -68,7 +68,7 @@ func newUsageCommand() *cobra.Command {
 		Short:       "Print the alarm line when a usage window is over its threshold",
 		Long: "Print `<kind> <pct> <reset_local> <reset_at>` when the alarm file holds a valid,\n" +
 			"unexpired alarm.\n\n" +
-			"Exit: 0 alarm printed | 1 wrong usage, or no valid alarm (no output).",
+			"Exit: 0 alarm printed | 1 no valid alarm (no output) | 2 wrong usage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return printAlarm(cmd.OutOrStdout(), cmd.ErrOrStderr(), time.Now())
@@ -85,7 +85,7 @@ func newUsageCommand() *cobra.Command {
 		},
 	}
 	cmd.AddCommand(refresh, tick, codex, alarm, reportCmd)
-	return cmd
+	return usageExit(cmd)
 }
 
 // runMeter builds the meter from the environment and host.toml and reports op's outcome.

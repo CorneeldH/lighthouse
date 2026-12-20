@@ -84,7 +84,7 @@ func newReviewIndexCommand() *cobra.Command {
 	cmd.Flags().StringArrayVar(&ledgers, "ledger", nil, "an SDD ledger to index, repeatable")
 	cmd.Flags().IntVar(&issue, "issue", 0, "the issue of the ledgers (default: from the plan path in the ledger)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what each record would be linked to, and change nothing")
-	return cmd
+	return usageExit(cmd)
 }
 
 // indexReviews is `review-index`: the dry run only lists, else the data root and each ledger are indexed.

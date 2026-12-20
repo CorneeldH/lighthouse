@@ -28,12 +28,20 @@ func usageArgs(v cobra.PositionalArgs) cobra.PositionalArgs {
 // it is overwritten on every descendant unconditionally. A command that has its own (or whose
 // subtree has) must not call usageExit on itself, nor on a parent of it.
 func usageExit(cmd *cobra.Command) *cobra.Command {
+	usageSelf(cmd)
+	for _, sub := range cmd.Commands() {
+		usageExit(sub)
+	}
+	return cmd
+}
+
+// usageSelf makes cmd alone, without its descendants, report a bad flag and an Args error as exit 2.
+// It is for a parent whose subcommands carry a FlagErrorFunc of their own, which usageExit would
+// overwrite; a descendant without its own FlagErrorFunc inherits this one from cobra.
+func usageSelf(cmd *cobra.Command) *cobra.Command {
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })
 	if args := cmd.Args; args != nil {
 		cmd.Args = usageArgs(args)
-	}
-	for _, sub := range cmd.Commands() {
-		usageExit(sub)
 	}
 	return cmd
 }

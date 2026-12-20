@@ -17,7 +17,7 @@ func newDirectionCommand() *cobra.Command {
 	}
 	cmd.AddCommand(newDirectionCheckCommand())
 	cmd.AddCommand(newDirectionRefsCommand())
-	return cmd
+	return usageSelf(cmd)
 }
 
 func newDirectionCheckCommand() *cobra.Command {

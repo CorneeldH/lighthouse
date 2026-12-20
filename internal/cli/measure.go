@@ -28,7 +28,7 @@ func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Option
 		Use:     name + " [" + strings.Join(metrics, "|") + "]",
 		Short:   "Measure the " + skill + " skill from the Claude Code transcripts",
 		Long: "Measure the " + skill + " skill from the Claude Code transcripts, as a JSON table or one row.\n\n" +
-			"Exit: 0 measured | 1 wrong flag | 2 unknown metric, too many arguments, a missing transcript directory or a measuring error.",
+			"Exit: 0 measured | 2 wrong flag | 2 unknown metric, too many arguments, a missing transcript directory or a measuring error.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			errOut := cmd.ErrOrStderr()
@@ -51,7 +51,7 @@ func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Option
 	cmd.Flags().StringVar(&dir, "dir", "", "transcript directory (default: this repo's Claude Code projects directory)")
 	cmd.Flags().StringVar(&since, "since", "", "YYYY-MM-DD; only records from this day on")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the table as one line of JSON")
-	return cmd
+	return usageExit(cmd)
 }
 
 // runMeasure prints the table as text, or as one JSON line with asJSON. A non-zero exit code
