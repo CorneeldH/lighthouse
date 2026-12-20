@@ -292,3 +292,51 @@ test('design: the accessibility detectors catch injected faults', async ({ page,
     'UI-29 spaced: text is clipped without truncate or line-clamp',
   ])
 })
+
+// UI-31: past five options the milestone filter is a dropdown. Its open menu floats above the page,
+// so the per-tab scenarios never see it: open it here and measure it in both themes.
+const MANY_MILESTONES: Scenario = {
+  ...PLANNED,
+  milestones: [1, 2, 3, 4, 5, 6].map((number) => ({ number, title: number === 1 ? 'First milestone' : `Milestone ${number}`, description: '' })),
+}
+
+for (const theme of THEMES) {
+  test(`design: priorities status milestone dropdown in ${theme}`, async ({ page, github, lighthouse }, testInfo) => {
+    test.setTimeout(60_000)
+    const coarse = isTouch(testInfo)
+    github.set(MANY_MILESTONES)
+    const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+    await setTheme(page, theme)
+    await page.goto(`${url}/${TAB_HASH.priorities}`)
+    await openView(page, 'status')
+    const ctx = { tab: 'priorities' as TabName, theme, coarse, view: 'status' as PrioritiesView }
+
+    // Six milestones plus Without milestone: seven options, so one trigger and no chip row.
+    await expect(page.getByRole('group', { name: 'Milestone filter', exact: true })).toHaveCount(0)
+    const trigger = page.getByRole('button', { name: 'Milestone filter All (7)' })
+    await trigger.click()
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(7)
+
+    expectClean(await clickTargets(page, coarse), ctx, '[UI-13] target size, menu open')
+    if (coarse) return
+    expectClean(await contrastFindings(page), ctx, '[UI-05] text contrast, menu open')
+    expectClean(await axeFindings(page), ctx, '[UI-23] axe, menu open')
+
+    // [UI-31] Select none empties the board and keeps the menu open; Esc closes it and focus returns.
+    await menu.getByRole('menuitem', { name: 'Select none' }).click()
+    await expect(page.getByTestId('status-card')).toHaveCount(0)
+    await expect(menu).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Milestone filter None' })).toBeFocused()
+    // [UI-25] the keyboard opens it again and Space ticks the highlighted item.
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('menu')).toBeVisible()
+    const first = page.getByRole('menuitemcheckbox', { name: 'First milestone' })
+    for (let step = 0; step < 5 && !(await first.evaluate((el) => el === document.activeElement)); step++) await page.keyboard.press('ArrowDown')
+    await expect(first).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(first).toHaveAttribute('aria-checked', 'true')
+  })
+}

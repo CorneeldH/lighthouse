@@ -92,6 +92,8 @@ export function PrioritiesTab(): JSX.Element {
     else set.add(slug)
     update({ ...prefs, repos: slugs.filter((s) => set.has(s)) })
   }
+  // All on is stored as null, as on first load; none is an empty list.
+  const allRepos = (on: boolean) => update({ ...prefs, repos: on ? null : [] })
 
   const toggleMilestone = (key: string) => {
     const set = new Set(milestoneSelected)
@@ -101,6 +103,7 @@ export function PrioritiesTab(): JSX.Element {
     // All on is stored as null so milestones that appear later start on.
     update({ ...prefs, milestones: next.length === msKeys.length ? null : next })
   }
+  const allMilestones = (on: boolean) => update({ ...prefs, milestones: on ? null : [] })
   const milestoneChips = [
     ...derived.inViewMilestones.status.map((m) => ({
       key: milestoneKey(m.repo, m.number),
@@ -135,9 +138,11 @@ export function PrioritiesTab(): JSX.Element {
               repos={slugs}
               selected={selected}
               onToggleRepo={toggleRepo}
+              onAllRepos={allRepos}
               milestoneChips={milestoneChips}
               milestoneSelected={milestoneSelected}
               onToggleMilestone={toggleMilestone}
+              onAllMilestones={allMilestones}
               msOrder={prefs.msOrder}
               onMsOrder={(msOrder) => update({ ...prefs, msOrder })}
               depsOrder={prefs.depsOrder}

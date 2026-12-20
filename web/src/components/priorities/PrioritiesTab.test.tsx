@@ -539,6 +539,52 @@ describe('PrioritiesTab', () => {
       expect(stored().milestones).toBeNull()
     })
 
+    // Six milestones plus Without milestone: past the UI-31 limit, so the filter is a dropdown.
+    const MANY = {
+      repos: [
+        {
+          slug: 'a/x',
+          issues: [mk(1, M), mk(2, B), mk(3)],
+          milestones: [1, 2, 3, 4, 5, 6].map((n) => ({ number: n, title: `M${n}`, url: `u-m${n}`, description: '', done: 0, open: 1 })),
+        },
+      ],
+      runs: [],
+    }
+
+    async function openMenu() {
+      stub(() => json(MANY))
+      renderTab()
+      await screen.findByTestId('view-deps')
+      fireEvent.click(tab())
+      await screen.findByTestId('view-status')
+      fireEvent.click(screen.getByRole('button', { name: 'Milestone filter All (7)' }))
+      return screen.findByRole('menu')
+    }
+
+    it('Select none in the milestone dropdown hides every card and stores an empty filter', async () => {
+      const menu = await openMenu()
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select none' }))
+      expect(cards()).toEqual([])
+      expect(tabCount()).toBe('0')
+      expect(stored().milestones).toEqual([])
+      expect(screen.getByRole('button', { name: 'Milestone filter None' })).toBeTruthy()
+    })
+
+    it('Select all after Select none shows every card again and stores null', async () => {
+      const menu = await openMenu()
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select none' }))
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select all' }))
+      expect(cards()).toEqual(['1', '2', '3'])
+      expect(stored().milestones).toBeNull()
+    })
+
+    it('a checkbox in the milestone dropdown hides only that milestone', async () => {
+      const menu = await openMenu()
+      fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'M2' }))
+      expect(cards()).toEqual(['1', '3'])
+      expect(stored().milestones).toEqual(['a/x#m1', 'a/x#m3', 'a/x#m4', 'a/x#m5', 'a/x#m6', 'backlog'])
+    })
+
     it('shows the milestone chips only on the Status tab', async () => {
       await open()
       for (const name of [/^Dependencies/, /^Milestones/, /^Backlog/]) {
