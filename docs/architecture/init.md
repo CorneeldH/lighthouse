@@ -122,11 +122,8 @@ uses (`lighthouse.toml`, `host.toml`).
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
   answers. Uninstall leaves the seeded files, the host file and the labels on the forge in place
   and reports them. An existing seeded file is reported as `<kind>: <path> present`, the direction
-  documents as one line (`direction: 3 documents present`). `[init] dependabot = false` in
-  `lighthouse.toml` declines the dependabot seeding, also when the file exists: init then reports
-  `dependabot: skipped by lighthouse.toml` and writes nothing,
-  `internal/initcmd/dependabot_test.go:TestInitDependabotOffSeedsNothing` and
-  `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
+  documents as one line (`direction: 3 documents present`); `[init] dependabot = false` declines
+  the seeding, also over an existing file, `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
   `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template
@@ -231,9 +228,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/config/config_test.go:TestUnknownLevelNameIsNotAnError` and
   `internal/initcmd/levels_test.go:TestUnknownLevelNamesTheValidOnes`.
 - Files init seeds once (`.github/dependabot.yml`, the labels file, the direction documents) are
-  never overwritten, also not with `--force`; `[init] dependabot = false` stops the dependabot
-  seeding altogether,
-  `internal/initcmd/dependabot_test.go:TestInitDependabotOffSeedsNothing`,
+  never overwritten, also not with `--force`,
   `internal/initcmd/dependabot_test.go:TestUpgradeLeavesExistingDependabot` and
   `internal/initcmd/direction_test.go:TestUpgradeNeverOverwritesLocalEdits`.
 - Labels on the forge are created only with `--create-labels`, and that flag is the approval,
