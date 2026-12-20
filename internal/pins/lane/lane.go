@@ -1,6 +1,7 @@
 package lane
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,42 +112,172 @@ func (r *runner) fail(ctx context.Context, key, detail string) error {
 // release raises a plugin or tool pin that is behind: a draft PR on pins/<name> that sets its
 // version in lighthouse.toml, pushed only when Decide asks for a new or updated PR. A branch that
 // cannot be made (also one that reaches .github/workflows/) is an error issue. Decide closes a
-// behind issue an earlier lane version left, naming the PR.
+// behind issue an earlier lane version left, naming the PR. A pin with integration_check then
+// gets its check issue next to the open PR (checkTrack).
 func (r *runner) release(ctx context.Context, p pins.Pin, res pins.Result) error {
 	found, err := r.find(ctx, p.Name)
 	if err != nil {
 		return err
 	}
+	var checkFound []forge.Item
+	if p.IntegrationCheck {
+		if checkFound, err = r.findCheck(ctx, p.Name); err != nil {
+			return err
+		}
+	}
+	issueNr := openCheckIssue(p.Name, checkFound)
+	step := r.releasePR(ctx, p, res, found, issueNr)
+	if !p.IntegrationCheck {
+		return step.err
+	}
+	return errors.Join(step.err, r.checkTrack(ctx, p, res, found, checkFound, issueNr, step))
+}
+
+// prStep is what the PR step of release left for the check track.
+type prStep struct {
+	err     error
+	created *forge.Item // the PR this run created, if any
+	// held is set when the open PR stays as it was although Decide asked to update it (foreign
+	// commits on its branch, or a branch that could not be made): its body is not written, and
+	// its check issue follows the PR's own target.
+	held bool
+	// body is the PR body this run wrote, "" when it wrote none.
+	body string
+}
+
+// releasePR applies the PR actions of a tool pin; the PR body refers to check issue issueNr.
+func (r *runner) releasePR(ctx context.Context, p pins.Pin, res pins.Result, found []forge.Item, issueNr int) prStep {
 	out := Outcome{Kind: KindPR, Target: res.Target, Measurable: true}
 	actions := Decide(p.Name, out, found)
 	if !writesPR(actions) {
-		return r.applyActions(ctx, p.Name, actions, ItemContent{}, "pr")
+		return prStep{err: r.applyActions(ctx, p.Name, actions, ItemContent{}, "pr")}
 	}
 	if done, err := r.leaveForeign(ctx, p.Name, actions); done {
-		return err
+		return prStep{err: err, held: true}
 	}
 	branch, err := PrepareToolBranch(ctx, r.env.Root, p, res.Target)
 	if err != nil {
 		// Most causes recur every week (a lighthouse.toml the lane cannot edit, a ruleset that
 		// refuses pins/*, a change that reaches the workflows): a red run alone goes unseen.
-		return r.fail(ctx, p.Name, err.Error())
+		return prStep{err: r.fail(ctx, p.Name, err.Error()), held: true}
 	}
 	// Only verifies that the push landed: the tool PR body carries no diffstat.
 	if _, err := r.diffStat(ctx, branch); err != nil {
-		return fmt.Errorf("pin %s: %w", p.Name, err)
+		return prStep{err: fmt.Errorf("pin %s: %w", p.Name, err), held: true}
 	}
 	base, err := r.defaultBranch(ctx)
 	if err != nil {
-		return fmt.Errorf("pin %s: %w", p.Name, err)
+		return prStep{err: fmt.Errorf("pin %s: %w", p.Name, err), held: true}
 	}
-	compare := fmt.Sprintf("https://github.com/%s/compare/%s%s...%s%s", p.Repo, p.TagPrefix, p.Version, p.TagPrefix, res.Target)
 	content := ItemContent{
 		Title:  fmt.Sprintf("pins: %s %s naar %s", p.Name, p.Version, res.Target),
-		Body:   RenderToolPRBody(Marker(p.Name, KindPR, res.Target), p.Name, p.Version, res.Target, res.Releases, compare),
+		Body:   r.toolPRBody(p, res, issueNr),
 		Branch: branch,
 		Base:   base,
 	}
-	return r.applyActions(ctx, p.Name, actions, content, "pr")
+	_, _ = fmt.Fprintf(r.env.Log, "%s: %s, %s\n", p.Name, "pr", describe(actions))
+	created, err := Applier{F: r.env.Forge}.ApplyCreated(ctx, p.Name, actions, content)
+	return prStep{err: err, created: created, body: content.Body}
+}
+
+// toolPRBody renders the body of the tool PR that raises p to res.Target.
+func (r *runner) toolPRBody(p pins.Pin, res pins.Result, issueNr int) string {
+	compare := fmt.Sprintf("https://github.com/%s/compare/%s%s...%s%s", p.Repo, p.TagPrefix, p.Version, p.TagPrefix, res.Target)
+	return RenderToolPRBody(Marker(p.Name, KindPR, res.Target), p.Name, p.Version, res.Target, res.Releases, compare, issueNr)
+}
+
+// checkTrack creates or updates the integration check issue of p next to its open PR, and makes
+// the PR body refer to it. Without an open PR (none made, or one a human closed) it does nothing.
+// The issue follows the target of the PR: res.Target, or the PR's own target when the PR step
+// held it, in which case the PR body is never written either.
+func (r *runner) checkTrack(ctx context.Context, p pins.Pin, res pins.Result, found, checkFound []forge.Item, issueNr int, step prStep) error {
+	pr, ok := step.pr(found)
+	if !ok {
+		return nil
+	}
+	target := res.Target
+	if step.held {
+		_, _, target, _ = ParseMarker(pr.Body)
+	}
+	created, err := r.applyCheck(ctx, p, res, target, pr, checkFound)
+	if created != nil {
+		issueNr = created.Number
+	}
+	if step.held || step.err != nil || issueNr == 0 {
+		// A PR step that failed is retried next run, with the backlink in its body.
+		return err
+	}
+	return errors.Join(err, r.backlink(ctx, p, res, pr, step.body, issueNr))
+}
+
+// pr is the open PR after the PR step: the one it created, or the open one in found.
+func (s prStep) pr(found []forge.Item) (forge.Item, bool) {
+	if s.created != nil && s.created.IsPR {
+		return *s.created, true
+	}
+	return openPR(found)
+}
+
+// applyCheck decides and applies the check issue of p for target, naming pr, and returns the
+// issue it created, if any.
+func (r *runner) applyCheck(ctx context.Context, p pins.Pin, res pins.Result, target string, pr forge.Item, checkFound []forge.Item) (*forge.Item, error) {
+	actions, from := DecideCheck(p.Name, target, checkFound)
+	if from == "" {
+		from = p.Version
+	}
+	compare := fmt.Sprintf("https://github.com/%s/compare/%s%s...%s%s", p.Repo, p.TagPrefix, from, p.TagPrefix, target)
+	a := Applier{F: r.env.Forge}
+	content := ItemContent{
+		Title: CheckTitle(p.Name, from, target),
+		Body:  RenderCheckBody(CheckMarker(p.Name, from, target), p.Name, from, target, a.ref(pr), res.Releases, compare),
+	}
+	_, _ = fmt.Fprintf(r.env.Log, "%s: check, %s\n", p.Name, describe(actions))
+	return a.ApplyCreated(ctx, p.Name, actions, content)
+}
+
+// backlink makes the body of pr begin with `Refs #<issueNr>`; written is the body this run gave
+// pr, "" when it wrote none. A body that already refers to the issue stays, and so does the PR of
+// a branch with commits not by the lane: no new body there, also when its target did not move.
+func (r *runner) backlink(ctx context.Context, p pins.Pin, res pins.Result, pr forge.Item, written string, issueNr int) error {
+	body := cmp.Or(written, pr.Body)
+	if strings.HasPrefix(body, fmt.Sprintf("Refs #%d ", issueNr)) {
+		return nil
+	}
+	foreign, err := foreignCommits(ctx, r.env.Root, BranchName(p.Name))
+	if err != nil {
+		return fmt.Errorf("pin %s: %w", p.Name, err)
+	}
+	if len(foreign) > 0 {
+		_, _ = fmt.Fprintf(r.env.Log, "%s: check, #%d left alone: %s holds commits not by the lane (%s)\n",
+			p.Name, pr.Number, BranchName(p.Name), strings.Join(foreign, ", "))
+		return nil
+	}
+	_, _ = fmt.Fprintf(r.env.Log, "%s: check, refer to #%d in #%d\n", p.Name, issueNr, pr.Number)
+	if err := r.env.Forge.UpdatePRBody(ctx, pr.Number, r.toolPRBody(p, res, issueNr)); err != nil {
+		return fmt.Errorf("pin %s: %w", p.Name, err)
+	}
+	return nil
+}
+
+// openCheckIssue is the number of the open check issue of key in found, 0 when there is none;
+// the first one, as DecideCheck takes it.
+func openCheckIssue(key string, found []forge.Item) int {
+	for _, it := range found {
+		if k, _, _, ok := ParseCheckMarker(it.Body); ok && k == key && it.State == "open" {
+			return it.Number
+		}
+	}
+	return 0
+}
+
+// openPR is the open pull request in found whose pin marker is of kind pr.
+func openPR(found []forge.Item) (forge.Item, bool) {
+	for _, it := range found {
+		if _, kind, _, ok := ParseMarker(it.Body); ok && kind == KindPR && it.IsPR && it.State == "open" {
+			return it, true
+		}
+	}
+	return forge.Item{}, false
 }
 
 // source merges a skill or file pin that is behind. A clean merge becomes a draft PR on
@@ -354,8 +485,23 @@ func (r *runner) find(ctx context.Context, key string) ([]forge.Item, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pin %s: find items: %w", key, err)
 	}
+	return r.ownItems(found), nil
+}
+
+// findCheck lists the integration check issues of key, open and closed, that the lane itself
+// wrote, like find.
+func (r *runner) findCheck(ctx context.Context, key string) ([]forge.Item, error) {
+	found, err := r.env.Forge.FindByMarker(ctx, checkFindPrefix(key))
+	if err != nil {
+		return nil, fmt.Errorf("pin %s: find check issues: %w", key, err)
+	}
+	return r.ownItems(found), nil
+}
+
+// ownItems keeps the items BotLogin authored; with BotLogin "" it trusts every author.
+func (r *runner) ownItems(found []forge.Item) []forge.Item {
 	if r.env.BotLogin == "" {
-		return found, nil
+		return found
 	}
 	own := found[:0:0]
 	for _, it := range found {
@@ -363,7 +509,7 @@ func (r *runner) find(ctx context.Context, key string) ([]forge.Item, error) {
 			own = append(own, it)
 		}
 	}
-	return own, nil
+	return own
 }
 
 // apply finds the items of key, decides and applies with content.

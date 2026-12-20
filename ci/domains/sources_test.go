@@ -80,6 +80,8 @@ var exemptions = []exemption{
 	{exact: []string{"internal/pins/lane/branch.go", "internal/pins/lane/branch_test.go"}, strip: []string{"changelog.d"}},
 	// docs/pins.md is text in an issue or PR body; Go reads no file there.
 	{exact: []string{"internal/pins/lane/body.go", "internal/pins/lane/body_test.go"}, strip: []string{"docs/pins.md"}},
+	// check_test.go reads docs/pins.md; classify keeps it in go (goDocs). check.go names it as a pointer in text.
+	{exact: []string{"internal/pins/lane/check.go", "internal/pins/lane/check_test.go"}, strip: []string{"docs/pins.md"}},
 	// docs/tasks/*.md is a pattern matched against paths in transcript commands; Go reads no file there.
 	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
