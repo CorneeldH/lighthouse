@@ -8,15 +8,17 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
-// Gate0 is a fixed stop of route-issue gate 0.
+// Gate0 is a fixed stop of route-issue gate 0: a blocked_external label, or a blocked_issue
+// without an open relation. An open blocker alone is no stop; it only keeps the issue off
+// Controller.
 type Gate0 struct {
-	Blockers []int  // open blocked_by numbers
-	Label    string // labels.blocked_issue or labels.blocked_external when present
+	Blockers []int  // open blocked_by numbers (only with blocked_external)
+	Label    string // labels.blocked_issue or labels.blocked_external
 }
 
-// FixedGate0 reports the gate 0 stop: the issue carries a blocked label, or has an open
-// blocked_by. An issue with needs_session never stops here: it routes on to 4c. The rule is
-// issuestate.GateZero.
+// FixedGate0 reports the fixed gate 0 stop: blocked_external, or blocked_issue without an open
+// blocked_by. An open blocker alone does not stop, and an issue with needs_session never stops
+// here: it routes on to 4c. The rule is issuestate.GateZero.
 func FixedGate0(f Facts, l repoconfig.Labels) (Gate0, bool) {
 	s, ok := issuestate.GateZero(f.Labels, f.Blockers, l)
 	if !ok {

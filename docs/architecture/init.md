@@ -83,7 +83,8 @@ uses (`lighthouse.toml`, `host.toml`).
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
 - **Headings.** `pack/core/headings.toml` carries the heading of each protocol kind in both languages,
-  among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts.
+  among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts,
+  and `triage_blocked_note` for the triage comment of an issue that an open blocker keeps off `Controller`.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
