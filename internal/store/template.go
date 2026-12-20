@@ -48,9 +48,11 @@ func migratedTemplate(ctx context.Context) ([]byte, error) {
 	return templateBytes, templateErr
 }
 
-// prepareFile creates the directory of path (0700) and, with seed, writes the migrated template
-// to path when path does not exist yet. O_EXCL keeps a file another open created first; that also
-// makes seeding before the single-server lock safe: a lock holder has its file already.
+// prepareFile creates the directory of path (0700) and, with seed, puts the migrated template at
+// path when path does not exist yet. The template is written to a temporary file next to path and
+// linked into place: another open never sees a file that is created but not filled, and a file
+// another open put there first stays. That also makes seeding before the single-server lock safe:
+// a lock holder has its file already.
 func prepareFile(ctx context.Context, path string, seed bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create database directory: %w", err)
@@ -65,16 +67,20 @@ func prepareFile(ctx context.Context, path string, seed bool) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if errors.Is(err, fs.ErrExist) {
-		return nil // another open created it first
-	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".template-*")
 	if err != nil {
 		return fmt.Errorf("seed database from template: %w", err)
 	}
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	_, err = tmp.Write(b)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Link(tmp.Name(), path)
+	}
+	if err != nil && !errors.Is(err, fs.ErrExist) { // ErrExist: another open put it there first
 		return fmt.Errorf("seed database from template: %w", err)
 	}
-	return f.Close()
+	return nil
 }
