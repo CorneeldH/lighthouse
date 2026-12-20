@@ -112,6 +112,11 @@ Ingest en `GET /api/hub/level?repo=` staan in de API; de eerste staat op de uitz
 
   Zonder rijen van andere machines blijft de uitvoer zoals voorheen. Op een werkmachine meldt
   `level` een weigering van de hub (`hub weigert: <status> <detail>`).
+- `lighthouse steer` en het tabblad *Steer* (`GET /api/steer`) tonen per component de stand, het
+  logboek per machine en de zin uit `[prevents]`. Op een hub komen de regels uit
+  `hubsync.LevelEntries` (de nieuwste per component over alle machines, `internal/hubsync/level_entries.go`),
+  anders uit het eigen logboek; `check-instructions` toetst dat elke `[prevents]`-zin in
+  [levels.md](levels.md) staat.
 - `GET /api/hub/level` telt de eigen regels van een repo alleen als de hub de wortel van die repo
   kent (een repo van `[dispatch]`, of de repo van de huidige map). Zonder wortel meldt het geen eigen
   tellingen, alleen wat de machines stuurden.

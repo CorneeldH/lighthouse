@@ -9,6 +9,7 @@ packages:
   - internal/prioweight
   - internal/report
   - internal/server
+  - internal/steer
   - internal/store
   - internal/telemetry/report/...
   - internal/web
@@ -29,6 +30,7 @@ paths:
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps. |
 | [internal/report](../../internal/report) | Package report builds the periodic report of a repository. |
 | [internal/server](../../internal/server) | Package server builds the HTTP handler of lighthouse serve. |
+| [internal/steer](../../internal/steer) | Package steer builds the Steer report: per component the stand, the log of every machine and what it prevents. |
 | [internal/store](../../internal/store) | Package store opens the SQLite database that serve, tick and run share. |
 | [internal/telemetry/report](../../internal/telemetry/report) | Package report holds the classification and labelling rules of the telemetry UI and loads its dataset. |
 | [internal/telemetry/report/e2efixture](../../internal/telemetry/report/e2efixture) | Command e2efixture seeds a lighthouse.db for the Playwright tests of the Telemetry and Controller tabs (web/e2e): it migrates the database at the given path and writes one closed trajectory with a run, its setup and usage, a plan review with one adopted finding, a question and a recovered PR. |
@@ -85,18 +87,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`. `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
 - **Levels and Steer.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
-  (`server.LevelReader`, `internal/server/levels.go`); `newLevelReader` (`internal/cli/serve_levels.go`)
-  maps each slug of `[dispatch] repos` to its checkout. A repo with no path or git repository is
-  `available: false` with a `reason`, status 200; unknown slug 404, bad moment 422. The report is
-  `internal/levelreport`, as in `lighthouse level --json`. The tab *Steer* (`#steer`; `#levels`
-  redirects to it) reads `GET /api/steer` (operation `get-steer`, `internal/server/steer.go`) from the
-  same reader: per component the stand, the log of every machine and the sentence of `[prevents]`
-  from the `levels.toml` of the packs. `internal/steer` builds that report and is pure; the caller
-  reads the files and passes them in. On a hub the entries come from `hubsync.LevelEntries`
-  (`internal/hubsync/level_entries.go`, the newest lines per component over all machines), otherwise
-  from this machine's logbook. `lighthouse steer [--json]` (`internal/cli/steer.go`) prints the same
-  report. `lighthouse check-instructions` checks that each `[prevents]` sentence is kept literally in
-  *Problem it prevents* of [levels.md](../levels.md).
+  (`server.LevelReader`); `newLevelReader` (`internal/cli/serve_levels.go`) maps each slug of
+  `[dispatch] repos` to its checkout. No path or git repo: `available: false` plus `reason`, 200; unknown slug 404, bad moment 422. Tab *Steer* (`#levels` redirects): `GET /api/steer`, `internal/steer`.
 - **Machine sync.** A work machine sends its records to the hub: *source → `collect` → local `lighthouse.db` → `hub send` → hub* and *hook → level log → `hub send` → hub*; route, tables, protocol and quarantine in [hub-sync](../hub-sync.md).
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -176,5 +177,18 @@ func TestSteerCommandJSON(t *testing.T) {
 	}
 	if out.String() != want.String() {
 		t.Errorf("steer --json = %s\nwant %s", out.String(), want.String())
+	}
+}
+
+// Classification: data-selection; the surface is steerReport with a broken [hub]. It fails when
+// the no-hub note comes next to the note that the hub config is unusable.
+func TestSteerReportBrokenHubHasNoNoHubNote(t *testing.T) {
+	root := hubLevelRepo(t, 1)
+	rep, err := steerReport(context.Background(), root, hubRepoSlug, hostconfig.Hub{}, errors.New("bad [hub]"), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasNote(rep, "no hub set") {
+		t.Errorf("notes %q: no-hub note next to a broken hub config", rep.Notes)
 	}
 }

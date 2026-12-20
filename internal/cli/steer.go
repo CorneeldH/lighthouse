@@ -186,6 +186,10 @@ func steerReport(ctx context.Context, root, slug string, hub hostconfig.Hub, hub
 	if err != nil {
 		return steer.SteerReport{}, err
 	}
+	if hubErr != nil {
+		// A broken [hub] is not "no hub": the config note says it, the no-hub note would contradict it.
+		rep.Notes = slices.DeleteFunc(rep.Notes, func(n string) bool { return n == steerNoHubNote })
+	}
 	for _, n := range []string{openNote, refusalNote(hub, hubErr)} {
 		if n != "" {
 			rep.Notes = append(rep.Notes, n)
@@ -213,7 +217,7 @@ func openSteerDB(ctx context.Context) (db *sql.DB, closeDB func(), note string) 
 // writeSteerText renders the report as a compact table and its notes.
 func writeSteerText(out io.Writer, rep steer.SteerReport) {
 	if !rep.Installed {
-		_, _ = fmt.Fprintln(out, "not installed: run lighthouse init --upgrade")
+		_, _ = fmt.Fprintln(out, "not installed: run lighthouse init")
 	}
 	for _, r := range rep.Rows {
 		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s\n", r.Name, r.Stand, steerLogText(r), r.Prevents)
