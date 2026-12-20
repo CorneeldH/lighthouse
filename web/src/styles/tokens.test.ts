@@ -188,6 +188,13 @@ describe('tokens.css and index.css', () => {
     expect(realTokens.get('--link')?.light).toBe('var(--on-surface)')
     expect(resolve(realTokens, '--link', 'dark')).toBe(resolve(realTokens, '--on-surface', 'dark'))
   })
+  it('[UI-11] index.css redefines --link inside a panel of act, think, done and wait only', () => {
+    for (const r of ['act', 'think', 'done', 'wait']) {
+      expect(indexCss).toMatch(new RegExp(`\\[data-panel-role="${r}"\\]\\s*\\{[^}]*--link:\\s*var\\(--${r}-mark\\)`))
+    }
+    expect(indexCss).not.toContain('data-panel-role="error"')
+    expect(indexCss).not.toContain('data-panel-role="neutral"')
+  })
   it('warm paper: page and panel differ per theme', () => {
     expect(resolve(realTokens, '--surface', 'light')).toBe('#EDE6DA')
     expect(resolve(realTokens, '--surface-raised', 'light')).toBe('#FAF7F1')

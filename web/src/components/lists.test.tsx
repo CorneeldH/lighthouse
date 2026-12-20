@@ -532,6 +532,15 @@ describe('Summary', () => {
     }
   })
 
+  it('draws a tile without a border', async () => {
+    stubRoutes(() => json({ cleanup: [] }))
+    renderWithClient(<Summary />)
+    const nav = screen.getByRole('navigation', { name: 'Summary' })
+    const links = within(nav).getAllByRole('link')
+    expect(links.length).toBeGreaterThan(0)
+    for (const link of links) expect(link.className).not.toMatch(/\bborder\b/)
+  })
+
   it('shows a dash instead of the number when a query fails', async () => {
     stubRoutes(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<Summary />)
