@@ -458,6 +458,10 @@ jobs:
         run: npm run build
       - run: CGO_ENABLED=0 go build ./cmd/lighthouse
       - run: ci/spa-smoke.sh ./lighthouse
+      # The runner image ships the Microsoft apt repo, which answers 403 on
+      # `apt-get update` and makes `--with-deps` fail. Playwright needs none of it.
+      - name: Remove the Microsoft apt source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
       - working-directory: web
         run: npx playwright install --with-deps chromium
       - working-directory: web
