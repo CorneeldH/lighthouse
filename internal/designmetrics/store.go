@@ -2,7 +2,7 @@ package designmetrics
 
 // This file writes the scores of a round to lighthouse.db through telemetry.RecordScores and reads
 // them back as a History for Compare and the report. The names, types and subject kinds are
-// registered by migration 0028; nothing here writes the scores table directly.
+// registered by migrations 0030, 0031 and 0032; nothing here writes the scores table directly.
 
 import (
 	"context"
@@ -22,24 +22,25 @@ const (
 )
 
 const (
-	scoreSource      = "design-metrics"
-	nameTree         = "design.round.tree"
-	nameDecision     = "design.round.decision"
-	nameAxisStatus   = "design.axis.status"
-	nameCovered      = "design.change_amp.covered"
-	nameTop10        = "design.hotspots.top10"
-	nameDupRatio     = "design.duplication.ratio"
-	nameDupLines     = "design.duplication.lines"
-	nameDupClones    = "design.duplication.clones"
-	namePairs        = "design.hotspots.pairs"
-	nameMonthN       = "design.change_amp.n"
-	nameMonthMean    = "design.change_amp.mean"
-	nameMonthMedian  = "design.change_amp.median"
-	nameMonthP90     = "design.change_amp.p90"
-	nameMonthShare   = "design.change_amp.share_over_5"
-	treeFresh        = "vers"
-	treeStale        = "verouderd"
-	pairsNotMeasured = -1
+	scoreSource          = "design-metrics"
+	nameTree             = "design.round.tree"
+	nameDecision         = "design.round.decision"
+	nameAxisStatus       = "design.axis.status"
+	nameCovered          = "design.change_amp.covered"
+	nameTop10            = "design.hotspots.top10"
+	nameDupRatio         = "design.duplication.ratio"
+	nameDupLines         = "design.duplication.lines"
+	nameDupClones        = "design.duplication.clones"
+	nameImportViolations = "design.imports.violations"
+	namePairs            = "design.hotspots.pairs"
+	nameMonthN           = "design.change_amp.n"
+	nameMonthMean        = "design.change_amp.mean"
+	nameMonthMedian      = "design.change_amp.median"
+	nameMonthP90         = "design.change_amp.p90"
+	nameMonthShare       = "design.change_amp.share_over_5"
+	treeFresh            = "vers"
+	treeStale            = "verouderd"
+	pairsNotMeasured     = -1
 )
 
 // Subject is the run a round writes its run-level scores under.
@@ -140,6 +141,16 @@ type Round struct {
 	Heads    map[string]float64 // per axis with a stored run-level headline (hotspots: top10, duplication: ratio)
 	Dup      *DupCounts         // design.duplication.lines and .clones, nil = not stored
 	Pairs    float64            // design.hotspots.pairs, -1 = not measured
+	// Contracts is design.imports.violations per contract, in the order the round wrote them.
+	Contracts []ContractCount
+	// Statuses is design.axis.status per axis; an axis without a record is absent.
+	Statuses map[string]Status
+}
+
+// ContractCount is the number of imports that break one contract.
+type ContractCount struct {
+	Name       string
+	Violations float64
 }
 
 // DupCounts is what a duplication round stores next to its ratio.
@@ -175,6 +186,19 @@ func (r *seriesReader) read(name string, kind telemetry.SubjectKind, limit int) 
 	s, err := report.ScoreSeries(r.ctx, r.db, r.repo, name, kind, limit)
 	if err != nil {
 		r.err = fmt.Errorf("designmetrics: read %s: %w", name, err)
+	}
+	return s
+}
+
+// subject reads every record of one subject. Names with a dimension per contract or axis read per
+// subject, so that a record limit never cuts off a round with many contracts.
+func (r *seriesReader) subject(kind telemetry.SubjectKind, id string) []report.Score {
+	if r.err != nil {
+		return nil
+	}
+	s, err := report.ScoresFor(r.ctx, r.db, r.repo, kind, id)
+	if err != nil {
+		r.err = fmt.Errorf("designmetrics: read subject %s: %w", id, err)
 	}
 	return s
 }
@@ -224,9 +248,42 @@ func readRounds(r *seriesReader, kind telemetry.SubjectKind, limit int) []Round 
 			rd.Heads[duplicationAxis] = v
 		}
 		rd.Dup = dupCounts(dupLines, dupClones, t.SubjectID)
+		addSubjectScores(&rd, r.subject(kind, t.SubjectID))
 		rounds = append(rounds, rd)
 	}
 	return rounds
+}
+
+// addSubjectScores sets the axis statuses, the contracts and the imports headline of rd from the
+// records of its subject (oldest first, so a later record of the same dimension wins). The imports
+// headline is the sum over the contracts; a round without a violations record has none.
+func addSubjectScores(rd *Round, scores []report.Score) {
+	rd.Statuses = map[string]Status{}
+	byName := map[string]int{}
+	for _, s := range scores {
+		switch {
+		case s.Name == nameAxisStatus:
+			rd.Statuses[s.Dimension] = Status(s.Label)
+		case s.Name == nameImportViolations && s.Value != nil:
+			if i, seen := byName[s.Dimension]; seen {
+				rd.Contracts[i].Violations = *s.Value
+				continue
+			}
+			byName[s.Dimension] = len(rd.Contracts)
+			rd.Contracts = append(rd.Contracts, ContractCount{Name: s.Dimension, Violations: *s.Value})
+		}
+	}
+	if len(rd.Contracts) > 0 {
+		rd.Heads[importsAxis] = sumViolations(rd.Contracts)
+	}
+}
+
+func sumViolations(contracts []ContractCount) float64 {
+	total := 0.0
+	for _, c := range contracts {
+		total += c.Violations
+	}
+	return total
 }
 
 // dupCounts joins the stored lines and clones of one subject; nil when either is missing.

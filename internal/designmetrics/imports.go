@@ -300,7 +300,7 @@ func importsResult(contracts []Contract, edges []importEdge) Result {
 		}
 		n := float64(len(broken))
 		total += n
-		res.Scores = append(res.Scores, Score{Name: "design.imports.violations", Dimension: c.Name, Value: &n})
+		res.Scores = append(res.Scores, Score{Name: nameImportViolations, Dimension: c.Name, Value: &n})
 		res.Detail = append(res.Detail, fmt.Sprintf("%s: %d", c.Name, len(broken)))
 		for _, e := range broken[:min(importsTop, len(broken))] {
 			res.Detail = append(res.Detail, fmt.Sprintf("%s:%d → %s", e.file, e.line, e.target))

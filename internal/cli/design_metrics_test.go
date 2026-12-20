@@ -255,3 +255,27 @@ func TestDesignMetricsReportOneDuplicationAxis(t *testing.T) {
 		t.Errorf("report = %q, want only the duplication line with 0,041", out)
 	}
 }
+
+// Classification: cli-output. Fails if --axis imports is unknown to the CLI, or a repo without
+// contracts prints or stores a count of 0 instead of the status geen contracten.
+func TestDesignMetricsMeasureImportsWithoutContracts(t *testing.T) {
+	r := newDMRig(t, "")
+	r.axes = designmetrics.DefaultAxes()
+	code, out, errOut := r.run("measure", "--axis", "imports")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if out != "importlagen       geen contracten\n" {
+		t.Errorf("out = %q, want only importlagen geen contracten", out)
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.axis.status' AND dimension = 'imports' AND label = 'geen contracten' AND subject_kind = 'cli_run'`); n != 1 {
+		t.Errorf("imports status records = %d, want 1", n)
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.imports.violations'`); n != 0 {
+		t.Errorf("violations records = %d, want 0", n)
+	}
+	code, out, errOut = r.run("report", "--axis", "imports")
+	if want := "importlagen       niet gemeten\nhandmatig         2026-12-07 (open)  importlagen geen contracten\n"; code != 0 || out != want {
+		t.Errorf("report: exit %d, out %q, stderr %q", code, out, errOut)
+	}
+}

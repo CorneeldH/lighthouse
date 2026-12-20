@@ -29,12 +29,13 @@ func reportHistory() History {
 func TestFormatReportExact(t *testing.T) {
 	want := strings.Join([]string{
 		"laatste geplande ronde  2026-12-14",
+		"duplicatie        niet gemeten",
+		"importlagen       niet gemeten",
 		"change amp.       p90 11 (2026-11; vorige 9, +22,2 %)",
 		"                  2026-11  n 41 · gem. 4,8 · med. 3 · p90 11 · >5: 24 %",
 		"                  2026-10  n 38 · gem. 4,1 · med. 3 · p90 9 · >5: 20 %",
 		"                  2026-09  geen PR's",
 		"hotspots          top10 18 440 (vorige 17 900, +3,0 %) · 12 paren samen veranderend",
-		"duplicatie        niet gemeten",
 		"",
 	}, "\n")
 	if got := FormatReport(reportHistory(), nil, DefaultConfig()); got != want {
@@ -101,7 +102,7 @@ func TestFormatReportOneAxis(t *testing.T) {
 
 func TestFormatReportEmptyHistoryIsNotMeasured(t *testing.T) {
 	got := FormatReport(History{}, nil, DefaultConfig())
-	if got != "change amp.       niet gemeten\nhotspots          niet gemeten\nduplicatie        niet gemeten\n" {
+	if got != "duplicatie        niet gemeten\nimportlagen       niet gemeten\nchange amp.       niet gemeten\nhotspots          niet gemeten\n" {
 		t.Errorf("report = %q", got)
 	}
 }
@@ -177,8 +178,8 @@ func TestReportDuplicationOrderAndManual(t *testing.T) {
 	h := reportHistory()
 	h.Rounds[0].Heads[duplicationAxis] = 0.041
 	got := FormatReport(h, nil, DefaultConfig())
-	if i, j := strings.Index(got, "hotspots "), strings.Index(got, "duplicatie "); i < 0 || j < i {
-		t.Errorf("report = %q, want duplicatie after hotspots", got)
+	if i, j := strings.Index(got, "hotspots "), strings.Index(got, "duplicatie "); j < 0 || i < j {
+		t.Errorf("report = %q, want duplicatie before hotspots", got)
 	}
 	h.Manual = &Round{At: reportAt.AddDate(0, 0, 1), Fresh: true, Heads: map[string]float64{duplicationAxis: 0.05}, Pairs: pairsNotMeasured}
 	if got := FormatReport(h, nil, DefaultConfig()); !strings.Contains(got, "handmatig         2026-12-15 (open)  duplicatie ratio 0,050\n") {
@@ -208,5 +209,60 @@ func TestDupOfScoresNeedsLinesAndClones(t *testing.T) {
 	got := dupOfScores([]Score{{Name: nameDupLines, Value: &v}, {Name: nameDupClones, Value: &v}})
 	if got == nil || got.Lines != 5 || got.Clones != 5 {
 		t.Errorf("dupOfScores = %+v", got)
+	}
+}
+
+func importsReportRound(subject string, counts ...ContractCount) Round {
+	rd := Round{Subject: subject, At: reportAt, Fresh: true, Decision: DecisionNothing, Heads: map[string]float64{}, Pairs: pairsNotMeasured}
+	addResult(&rd, importsMeasured(counts...))
+	return rd
+}
+
+// Classification: formatting. Fails if the imports line loses its contract summary, prints the
+// difference as a percentage, or shows a round without contracts as 0.
+func TestReportImportsLine(t *testing.T) {
+	cur := importsReportRound("2", ContractCount{Name: contractCLI, Violations: 3}, ContractCount{Name: contractStore, Violations: 0})
+	h := History{Rounds: []Round{cur, importsReportRound("1", ContractCount{Name: contractCLI, Violations: 3})}}
+	want := "importlagen       3 overtredingen (vorige 3, 0)   cli boven de kern: 3 · store kent de forge niet: 0\n"
+	if got := FormatReportAxis(h, nil, DefaultConfig(), importsAxis); !strings.HasSuffix(got, want) {
+		t.Errorf("report = %q, want suffix %q", got, want)
+	}
+	h.Rounds[1] = importsReportRound("1", ContractCount{Name: contractCLI, Violations: 2})
+	want = "importlagen       3 overtredingen (vorige 2, +1)   cli boven de kern: 3 · store kent de forge niet: 0\n"
+	if got := FormatReportAxis(h, nil, DefaultConfig(), importsAxis); !strings.HasSuffix(got, want) {
+		t.Errorf("report = %q, want suffix %q", got, want)
+	}
+	h.Rounds = []Round{noContractsRound("3"), cur}
+	if got := FormatReportAxis(h, nil, DefaultConfig(), importsAxis); !strings.HasSuffix(got, "importlagen       geen contracten\n") {
+		t.Errorf("report = %q, want geen contracten", got)
+	}
+}
+
+func TestReportImportsCurrentRoundWithoutContracts(t *testing.T) {
+	rr := RoundResult{Tree: Tree{Fresh: true}, Results: []Result{{Axis: importsAxis, Status: StatusNoContracts}}}
+	got := FormatReportAxis(History{}, &rr, DefaultConfig(), importsAxis)
+	if !strings.HasSuffix(got, "importlagen       geen contracten\n") || strings.Contains(got, "0 overtredingen") {
+		t.Errorf("report = %q, want geen contracten", got)
+	}
+	if got := FormatRound(rr); got != "importlagen       geen contracten\n" {
+		t.Errorf("round = %q", got)
+	}
+}
+
+func TestReportImportsManual(t *testing.T) {
+	h := History{Manual: &Round{At: reportAt, Fresh: true, Heads: map[string]float64{importsAxis: 3},
+		Contracts: []ContractCount{{Name: contractCLI, Violations: 3}}, Pairs: pairsNotMeasured}}
+	want := "handmatig         2026-12-14 (open)  importlagen 3 overtredingen   cli boven de kern: 3\n"
+	if got := FormatReport(h, nil, DefaultConfig()); !strings.HasSuffix(got, want) {
+		t.Errorf("report = %q, want suffix %q", got, want)
+	}
+}
+
+func TestReportManualWithoutContracts(t *testing.T) {
+	r := noContractsRound("m")
+	r.At, r.Decision = reportAt, ""
+	want := "handmatig         2026-12-14 (open)  importlagen geen contracten\n"
+	if got := FormatReport(History{Manual: &r}, nil, DefaultConfig()); !strings.HasSuffix(got, want) {
+		t.Errorf("report = %q, want suffix %q", got, want)
 	}
 }
