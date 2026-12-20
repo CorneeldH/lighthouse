@@ -682,6 +682,18 @@ func TestScheduledRegistryHasMeasureRecovery(t *testing.T) {
 	}
 }
 
+// Classification: wiring. Fails if the blank import of designmetrics is missing from the CLI: the
+// tick then logs `no job design-metrics`, or would start an agent for it.
+func TestScheduledRegistryHasDesignMetrics(t *testing.T) {
+	j, ok := scheduled.Lookup("design-metrics")
+	if !ok || j.Name() != "design-metrics" {
+		t.Fatal("job design-metrics is not registered")
+	}
+	if _, direct := j.(scheduled.Direct); !direct {
+		t.Errorf("job design-metrics %T is no scheduled.Direct", j)
+	}
+}
+
 // Classification: wiring and io (real registry, fake forge). Fails if the blank import of
 // dependabotrepair is missing from the CLI, or if its gate stops skipping a slot when no
 // Dependabot PR is red: the tick then logs `no job dependabot-repair` or starts a session.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -35,6 +37,23 @@ func (e *forgeEnv) writeNoting(cmd *cobra.Command, onErr func(error), do func(f 
 		return e.fail(cmd, translateWriteError(err))
 	}
 	return nil
+}
+
+// keyNumber is the key of the issue number in the small objects the write commands print.
+const keyNumber = "number"
+
+// addJSONFlag registers --json on cmd and returns the value it will hold.
+func addJSONFlag(cmd *cobra.Command) *bool {
+	return cmd.Flags().Bool("json", false, "print the result as JSON")
+}
+
+// emit prints the result of a write command: as JSON when asJSON, else through text. Both go
+// through e.stdout, and the error of text is returned, so a failed write stays exit 1.
+func (e *forgeEnv) emit(cmd *cobra.Command, asJSON bool, text func(io.Writer) error, obj func() any) error {
+	if asJSON {
+		return writeJSON(e.stdout(cmd), obj())
+	}
+	return text(e.stdout(cmd))
 }
 
 // translateWriteError gives the milestone errors of the forge their exit code: an
@@ -88,16 +107,17 @@ func newForgeIssueWriteCommands(env *forgeEnv) []*cobra.Command {
 	return []*cobra.Command{
 		newForgeIssueCreateCommand(env), newForgeIssueEditCommand(env), newForgeIssueCommentCommand(env),
 		newForgeIssueBlockCommand(env), newForgeIssueStatusCommand(env),
-		newForgeIssueStateCommand(env, "close", "Close an issue, after the comment in --body-file when given", forge.Forge.CloseIssue),
-		newForgeIssueStateCommand(env, "reopen", "Reopen an issue, after the comment in --body-file when given", forge.Forge.ReopenIssue),
+		newForgeIssueStateCommand(env, "close", "Close an issue, after the comment in --body-file when given", "closed", forge.Forge.CloseIssue),
+		newForgeIssueStateCommand(env, "reopen", "Reopen an issue, after the comment in --body-file when given", "open", forge.Forge.ReopenIssue),
 	}
 }
 
 // newForgeIssueStateCommand is `<name> <number> [--body-file F]`: change applies the state
 // change after the optional comment.
-func newForgeIssueStateCommand(env *forgeEnv, name, short string, change func(forge.Forge, context.Context, int, string) error) *cobra.Command {
+func newForgeIssueStateCommand(env *forgeEnv, name, short, state string, change func(forge.Forge, context.Context, int, string) error) *cobra.Command {
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         name + " <number> [--body-file F]", Short: short, Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -110,17 +130,25 @@ func newForgeIssueStateCommand(env *forgeEnv, name, short string, change func(fo
 					return err
 				}
 			}
-			return env.write(cmd, func(f forge.Forge) error { return change(f, cmd.Context(), n, comment) })
+			return env.write(cmd, func(f forge.Forge) error {
+				if err := change(f, cmd.Context(), n, comment); err != nil {
+					return err
+				}
+				return env.emit(cmd, *asJSON, func(io.Writer) error { return nil },
+					func() any { return map[string]any{keyNumber: n, "state": state} })
+			})
 		},
 	}
 	cmd.Flags().String("body-file", "", "file with the comment to post first")
+	asJSON = addJSONFlag(cmd)
 	return cmd
 }
 
 func newForgeIssueCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewIssue
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create --title T --body-file F [--label L]... [--milestone TITLE]", Short: "Create an issue; prints its number and URL",
 		Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -137,8 +165,10 @@ func newForgeIssueCreateCommand(env *forgeEnv) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(env.stdout(cmd), "%d\n%s\n", is.Number, is.URL)
-				return err
+				return env.emit(cmd, *asJSON, func(w io.Writer) error {
+					_, err := fmt.Fprintf(w, "%d\n%s\n", is.Number, is.URL)
+					return err
+				}, func() any { return renderIssue(is) })
 			})
 		},
 	}
@@ -146,14 +176,25 @@ func newForgeIssueCreateCommand(env *forgeEnv) *cobra.Command {
 	cmd.Flags().String("body-file", "", "file with the body (required)")
 	cmd.Flags().StringArrayVar(&in.Labels, "label", nil, "a label; repeatable")
 	cmd.Flags().StringVar(&in.Milestone, "milestone", "", "the title of the milestone")
+	asJSON = addJSONFlag(cmd)
 	return cmd
+}
+
+// editIssue applies edit to issue n and prints the edited issue when asJSON.
+func (e *forgeEnv) editIssue(cmd *cobra.Command, f forge.Forge, n int, edit forge.IssueEdit, asJSON bool) error {
+	is, err := f.EditIssue(cmd.Context(), n, edit)
+	if err != nil {
+		return err
+	}
+	return e.emit(cmd, asJSON, func(io.Writer) error { return nil }, func() any { return renderIssue(is) })
 }
 
 func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 	var title, milestone string
 	var addLabels, removeLabels []string
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "edit <number> [--title T] [--body-file F] [--milestone TITLE] [--add-label L]... [--remove-label L]...",
 		Short:       "Edit an issue; an empty --milestone removes the milestone", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -183,10 +224,7 @@ func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 			if e.Title == nil && e.Body == nil && e.Milestone == nil && len(addLabels) == 0 && len(removeLabels) == 0 {
 				return forgeUsage(cmd, "nothing to change: give --title, --body-file, --milestone, --add-label or --remove-label")
 			}
-			return env.write(cmd, func(f forge.Forge) error {
-				_, err := f.EditIssue(cmd.Context(), n, e)
-				return err
-			})
+			return env.write(cmd, func(f forge.Forge) error { return env.editIssue(cmd, f, n, e, *asJSON) })
 		},
 	}
 	cmd.Flags().StringVar(&title, "title", "", "the new title")
@@ -194,15 +232,17 @@ func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 	cmd.Flags().StringVar(&milestone, "milestone", "", "the title of the milestone; empty removes it")
 	cmd.Flags().StringArrayVar(&addLabels, "add-label", nil, "a label to add; repeatable")
 	cmd.Flags().StringArrayVar(&removeLabels, "remove-label", nil, "a label to remove; repeatable")
+	asJSON = addJSONFlag(cmd)
 	return cmd
 }
 
 // newForgeCommentCommand is `comment <number> --body-file F`; post sends it (issue or change).
 // onFail, when not nil, hears of a failure to open the forge or to post, with the raw error;
 // never of a failure to print the URL.
-func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error), onFail func(cmd *cobra.Command, n int, body string, err error)) *cobra.Command {
+func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge, cmd *cobra.Command, n int, body string) (protocol.Comment, error), onFail func(cmd *cobra.Command, n int, body string, err error)) *cobra.Command {
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "comment <number> --body-file F", Short: short, Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -218,27 +258,28 @@ func newForgeCommentCommand(env *forgeEnv, short string, post func(f forge.Forge
 				onOpen = func(err error) { onFail(cmd, n, body, err) }
 			}
 			return env.writeNoting(cmd, onOpen, func(f forge.Forge) error {
-				url, err := post(f, cmd, n, body)
+				c, err := post(f, cmd, n, body)
 				if err != nil {
 					if onFail != nil {
 						onFail(cmd, n, body, err)
 					}
 					return err
 				}
-				_, err = fmt.Fprintln(env.stdout(cmd), url)
-				return err
+				return env.emit(cmd, *asJSON,
+					func(w io.Writer) error { _, err := fmt.Fprintln(w, c.URL); return err },
+					func() any { return renderPostedComment(c) })
 			})
 		},
 	}
 	cmd.Flags().String("body-file", "", "file with the comment (required)")
+	asJSON = addJSONFlag(cmd)
 	return cmd
 }
 
 func newForgeIssueCommentCommand(env *forgeEnv) *cobra.Command {
 	return newForgeCommentCommand(env, "Comment on an issue; prints the comment URL",
-		func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error) {
-			c, err := f.CreateComment(cmd.Context(), n, body)
-			return c.URL, err
+		func(f forge.Forge, cmd *cobra.Command, n int, body string) (protocol.Comment, error) {
+			return f.CreateComment(cmd.Context(), n, body)
 		},
 		func(cmd *cobra.Command, n int, body string, err error) {
 			notePostFailed(env.env, env.clock(), env.stderr(cmd), n, "forge issue comment", body, err)
@@ -247,8 +288,9 @@ func newForgeIssueCommentCommand(env *forgeEnv) *cobra.Command {
 
 func newForgeIssueBlockCommand(env *forgeEnv) *cobra.Command {
 	var by int
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "block <number> --by <blocker>", Short: "Make issue <blocker> block issue <number>", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
@@ -258,10 +300,17 @@ func newForgeIssueBlockCommand(env *forgeEnv) *cobra.Command {
 			if by < 1 {
 				return forgeUsage(cmd, "--by <blocker number> is required")
 			}
-			return env.write(cmd, func(f forge.Forge) error { return f.AddBlocker(cmd.Context(), n, by) })
+			return env.write(cmd, func(f forge.Forge) error {
+				if err := f.AddBlocker(cmd.Context(), n, by); err != nil {
+					return err
+				}
+				return env.emit(cmd, *asJSON, func(io.Writer) error { return nil },
+					func() any { return map[string]any{keyNumber: n, "blocked_by": by} })
+			})
 		},
 	}
 	cmd.Flags().IntVar(&by, "by", 0, "the number of the blocking issue (required)")
+	asJSON = addJSONFlag(cmd)
 	return cmd
 }
 
@@ -364,16 +413,16 @@ func (e *forgeEnv) printStatus(cmd *cobra.Command, v map[string]any) error {
 func newForgePRWriteCommands(env *forgeEnv) []*cobra.Command {
 	return []*cobra.Command{newForgePRCreateCommand(env),
 		newForgeCommentCommand(env, "Comment on a pull request (merge request); prints the comment URL",
-			func(f forge.Forge, cmd *cobra.Command, n int, body string) (string, error) {
-				c, err := f.CreateChangeComment(cmd.Context(), n, body)
-				return c.URL, err
+			func(f forge.Forge, cmd *cobra.Command, n int, body string) (protocol.Comment, error) {
+				return f.CreateChangeComment(cmd.Context(), n, body)
 			}, nil)}
 }
 
 func newForgePRCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewPR
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create --title T --body-file F [--head BRANCH] [--base BRANCH] [--milestone TITLE]", Short: "Create a pull request (merge request); prints its number and URL",
 		Args: forgeArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -404,7 +453,10 @@ func newForgePRCreateCommand(env *forgeEnv) *cobra.Command {
 				}
 				// A change that exists is reported even when a later step failed.
 				_, _ = fmt.Fprintf(env.stderr(cmd), "created %s #%d: %s -> %s\n", changeWord(f), c.Number, in.Head, in.Base)
-				if _, err := fmt.Fprintf(env.stdout(cmd), "%d\n%s\n", c.Number, c.URL); err != nil {
+				if err := env.emit(cmd, *asJSON, func(w io.Writer) error {
+					_, err := fmt.Fprintf(w, "%d\n%s\n", c.Number, c.URL)
+					return err
+				}, func() any { return renderChange(c) }); err != nil {
 					return err
 				}
 				return createErr
@@ -416,6 +468,7 @@ func newForgePRCreateCommand(env *forgeEnv) *cobra.Command {
 	cmd.Flags().StringVar(&in.Head, "head", "", "the source branch (default: the current branch)")
 	cmd.Flags().StringVar(&in.Base, "base", "", "the target branch (default: the forge's default branch)")
 	cmd.Flags().StringVar(&in.Milestone, "milestone", "", "the title of the milestone")
+	asJSON = addJSONFlag(cmd)
 	return cmd
 }
 
@@ -445,22 +498,28 @@ func (e *forgeEnv) loadRepo(cmd *cobra.Command) (repoconfig.Repo, error) {
 
 func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 	var createTitle string
+	var createJSON *bool
 	create := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create --title T [--description-file F]", Short: "Create a milestone; prints its number", Args: forgeArgs(0),
-		RunE: func(cmd *cobra.Command, _ []string) error { return runMilestoneCreate(env, cmd, createTitle) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runMilestoneCreate(env, cmd, createTitle, *createJSON)
+		},
 	}
+	createJSON = addJSONFlag(create)
 	create.Flags().StringVar(&createTitle, "title", "", "the title (required)")
 	create.Flags().String("description-file", "", "file with the description")
 
 	var newTitle, newState string
+	var editJSON *bool
 	edit := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "edit <title> [--title T] [--description-file F] [--state open|closed]", Short: "Edit the milestone with this title", Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMilestoneEdit(env, cmd, args[0], newTitle, newState)
+			return runMilestoneEdit(env, cmd, args[0], newTitle, newState, *editJSON)
 		},
 	}
+	editJSON = addJSONFlag(edit)
 	edit.Flags().StringVar(&newTitle, "title", "", "the new title")
 	edit.Flags().String("description-file", "", "file with the new description")
 	edit.Flags().StringVar(&newState, "state", "", "open or closed")
@@ -468,7 +527,7 @@ func newForgeMilestoneWriteCommands(env *forgeEnv) []*cobra.Command {
 }
 
 // runMilestoneCreate is `milestone create`: the title is required, the description comes from the file.
-func runMilestoneCreate(env *forgeEnv, cmd *cobra.Command, title string) error {
+func runMilestoneCreate(env *forgeEnv, cmd *cobra.Command, title string, asJSON bool) error {
 	if err := requireTitle(cmd, title); err != nil {
 		return err
 	}
@@ -484,8 +543,10 @@ func runMilestoneCreate(env *forgeEnv, cmd *cobra.Command, title string) error {
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(env.stdout(cmd), "%d\n", m.Number)
-		return err
+		return env.emit(cmd, asJSON, func(w io.Writer) error {
+			_, err := fmt.Fprintf(w, "%d\n", m.Number)
+			return err
+		}, func() any { return renderMilestoneWithURL(m) })
 	})
 }
 
@@ -521,7 +582,7 @@ func readMilestoneEdits(cmd *cobra.Command, newTitle, newState string) (mileston
 }
 
 // runMilestoneEdit is `milestone edit <title>`: the flags are checked before the forge is touched.
-func runMilestoneEdit(env *forgeEnv, cmd *cobra.Command, name, newTitle, newState string) error {
+func runMilestoneEdit(env *forgeEnv, cmd *cobra.Command, name, newTitle, newState string, asJSON bool) error {
 	e, err := readMilestoneEdits(cmd, newTitle, newState)
 	if err != nil {
 		return err
@@ -531,8 +592,11 @@ func runMilestoneEdit(env *forgeEnv, cmd *cobra.Command, name, newTitle, newStat
 		if err != nil {
 			return err
 		}
-		_, err = f.EditMilestone(cmd.Context(), m.Number, e.title, e.desc, e.state)
-		return err
+		edited, err := f.EditMilestone(cmd.Context(), m.Number, e.title, e.desc, e.state)
+		if err != nil {
+			return err
+		}
+		return env.emit(cmd, asJSON, func(io.Writer) error { return nil }, func() any { return renderMilestoneWithURL(edited) })
 	})
 }
 
@@ -543,8 +607,9 @@ var labelColorRE = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
 // A label that exists already is no error. It is also the command `init --labels` prints.
 func newForgeLabelCreateCommand(env *forgeEnv) *cobra.Command {
 	var color string
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create <name> --color <hex>", Short: "Create a label; a label that exists already is no error",
 		Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -556,11 +621,14 @@ func newForgeLabelCreateCommand(env *forgeEnv) *cobra.Command {
 				if err := f.CreateLabel(cmd.Context(), args[0], hex); err != nil {
 					return err
 				}
-				_, err := fmt.Fprintf(env.stdout(cmd), "created %s\n", args[0])
-				return err
+				return env.emit(cmd, *asJSON, func(w io.Writer) error {
+					_, err := fmt.Fprintf(w, "created %s\n", args[0])
+					return err
+				}, func() any { return renderLabel(args[0]) })
 			})
 		},
 	}
+	asJSON = addJSONFlag(cmd)
 	cmd.Flags().StringVar(&color, "color", "", "the colour, six hex digits (required)")
 	return cmd
 }
@@ -573,8 +641,9 @@ func newForgeAdvisoryCommand(env *forgeEnv) *cobra.Command {
 
 func newForgeAdvisoryCreateCommand(env *forgeEnv) *cobra.Command {
 	var in forge.NewAdvisory
+	var asJSON *bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoForgeWriteJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         "create --title T --body-file F --severity critical|high|medium|low",
 		Short:       "File a private report (a draft security advisory on GitHub, a confidential issue on GitLab); prints its id and URL",
 		Args:        forgeArgs(0),
@@ -595,11 +664,14 @@ func newForgeAdvisoryCreateCommand(env *forgeEnv) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(env.stdout(cmd), "%s\n%s\n", adv.ID, adv.URL)
-				return err
+				return env.emit(cmd, *asJSON, func(w io.Writer) error {
+					_, err := fmt.Fprintf(w, "%s\n%s\n", adv.ID, adv.URL)
+					return err
+				}, func() any { return renderAdvisory(adv) })
 			})
 		},
 	}
+	asJSON = addJSONFlag(cmd)
 	cmd.Flags().StringVar(&in.Title, "title", "", "the title (required)")
 	cmd.Flags().String("body-file", "", "file with the body (required)")
 	cmd.Flags().StringVar(&in.Severity, "severity", "", "critical, high, medium or low (required)")

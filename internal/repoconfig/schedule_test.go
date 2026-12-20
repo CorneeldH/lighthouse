@@ -133,6 +133,17 @@ func TestScheduleAcceptsArchitectureScan(t *testing.T) {
 	}
 }
 
+func TestScheduleAcceptsDesignMetrics(t *testing.T) {
+	// Fails if design-metrics is missing from scheduleJobs: its schedule would not load.
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"design-metrics\"\njob = \"design-metrics\"\ncron = \"0 4 * * 1\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Schedules[0].Job != "design-metrics" {
+		t.Errorf("job = %q", r.Schedules[0].Job)
+	}
+}
+
 func TestScheduleJobMeasureRecovery(t *testing.T) {
 	// Fails if measure-recovery is missing from scheduleJobs: its schedule would not load. The
 	// params stay untyped here; the job validates days (internal/scheduled/measurerecovery).
