@@ -59,7 +59,7 @@ var fenceRe = regexp.MustCompile("(?s)(`{3,})\n.*?\n`{3,}")
 func TestRenderCheckBody(t *testing.T) {
 	m := CheckMarker("superpowers", "7.0.0", "7.1.0")
 	rels := []forge.Release{{Tag: "v7.1.0", Name: "Seven one", URL: "https://x/r", Body: "UPSTREAMTEXT Closes #1"}}
-	body := RenderCheckBody(m, "superpowers", "7.0.0", "7.1.0", 42, rels, "https://github.com/o/r/compare/a...b?x=@y")
+	body := RenderCheckBody(m, "superpowers", "7.0.0", "7.1.0", "#42", rels, "https://github.com/o/r/compare/a...b?x=@y")
 	for _, want := range []string{m, "#42", "7.0.0", "7.1.0", "Vergelijk: ", "Leg", "Zoek", "tegenspraak", "dubbel", "geen effect",
 		"Een pin-integratie nalopen", "docs/pins.md", "%40y"} {
 		if !strings.Contains(body, want) {
@@ -80,12 +80,20 @@ func TestRenderCheckBody(t *testing.T) {
 	}
 }
 
+// Fails when the check body names a GitLab merge request as #N, which links an unrelated issue.
+func TestRenderCheckBody_mergeRequestRef(t *testing.T) {
+	body := RenderCheckBody(CheckMarker("k", "1", "2"), "k", "1", "2", "!42", nil, "https://c")
+	if !strings.Contains(body, "Pull request !42 ") || strings.Contains(body, "#42") {
+		t.Errorf("body does not name merge request !42 (and only that): %s", body)
+	}
+}
+
 func TestRenderCheckBody_bounded(t *testing.T) {
 	var rels []forge.Release
 	for range 50 {
 		rels = append(rels, forge.Release{Tag: "v", Name: "n", URL: "u", Body: strings.Repeat("x", 100000)})
 	}
-	if got := RenderCheckBody(CheckMarker("k", "1", "2"), "k", "1", "2", 1, rels, "https://c"); len(got) >= MaxBody {
+	if got := RenderCheckBody(CheckMarker("k", "1", "2"), "k", "1", "2", "#1", rels, "https://c"); len(got) >= MaxBody {
 		t.Errorf("len = %d, want < %d", len(got), MaxBody)
 	}
 }

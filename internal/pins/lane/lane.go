@@ -199,7 +199,7 @@ func (r *runner) checkTrack(ctx context.Context, p pins.Pin, res pins.Result, fo
 	if step.held {
 		_, _, target, _ = ParseMarker(pr.Body)
 	}
-	created, err := r.applyCheck(ctx, p, res, target, pr.Number, checkFound)
+	created, err := r.applyCheck(ctx, p, res, target, pr, checkFound)
 	if created != nil {
 		issueNr = created.Number
 	}
@@ -218,20 +218,21 @@ func (s prStep) pr(found []forge.Item) (forge.Item, bool) {
 	return openPR(found)
 }
 
-// applyCheck decides and applies the check issue of p for target, naming PR prNumber, and returns
-// the issue it created, if any.
-func (r *runner) applyCheck(ctx context.Context, p pins.Pin, res pins.Result, target string, prNumber int, checkFound []forge.Item) (*forge.Item, error) {
+// applyCheck decides and applies the check issue of p for target, naming pr, and returns the
+// issue it created, if any.
+func (r *runner) applyCheck(ctx context.Context, p pins.Pin, res pins.Result, target string, pr forge.Item, checkFound []forge.Item) (*forge.Item, error) {
 	actions, from := DecideCheck(p.Name, target, checkFound)
 	if from == "" {
 		from = p.Version
 	}
 	compare := fmt.Sprintf("https://github.com/%s/compare/%s%s...%s%s", p.Repo, p.TagPrefix, from, p.TagPrefix, target)
+	a := Applier{F: r.env.Forge}
 	content := ItemContent{
 		Title: CheckTitle(p.Name, from, target),
-		Body:  RenderCheckBody(CheckMarker(p.Name, from, target), p.Name, from, target, prNumber, res.Releases, compare),
+		Body:  RenderCheckBody(CheckMarker(p.Name, from, target), p.Name, from, target, a.ref(pr), res.Releases, compare),
 	}
 	_, _ = fmt.Fprintf(r.env.Log, "%s: check, %s\n", p.Name, describe(actions))
-	return Applier{F: r.env.Forge}.ApplyCreated(ctx, p.Name, actions, content)
+	return a.ApplyCreated(ctx, p.Name, actions, content)
 }
 
 // backlink makes the body of pr begin with `Refs #<issueNr>`; written is the body this run gave

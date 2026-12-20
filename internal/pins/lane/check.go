@@ -62,13 +62,13 @@ const checkSteps = `Zo loop je deze integratie na (uitleg: docs/pins.md, sectie 
 `
 
 // RenderCheckBody is the body of the integration check issue for a pin raised from from to to by
-// pull request prNumber. It never carries a closing keyword and shows the releases only inside
+// the pull request prRef names: #N, or !N for a merge request on GitLab (Applier.ref). It never carries a closing keyword and shows the releases only inside
 // fences, cut to MaxExcerpt and MaxBody.
-func RenderCheckBody(marker, name, from, to string, prNumber int, rels []forge.Release, compareURL string) string {
+func RenderCheckBody(marker, name, from, to string, prRef string, rels []forge.Release, compareURL string) string {
 	var b strings.Builder
 	link := safeURL(compareURL)
 	b.WriteString(marker + "\n\n")
-	fmt.Fprintf(&b, "Pull request #%d hoogt een pin op; dit issue vraagt het pack na te lopen op wat de nieuwe versie raakt. ", prNumber)
+	fmt.Fprintf(&b, "Pull request %s hoogt een pin op; dit issue vraagt het pack na te lopen op wat de nieuwe versie raakt. ", prRef)
 	b.WriteString("Doe dat bij voorkeur vóór de merge; dit issue blokkeert de merge niet.\n\n")
 	b.WriteString(checkSteps + "\n")
 	b.WriteString(Fence(fmt.Sprintf("Pin: %s\nVorige controle: %s\nNaar: %s", cut(name, 200), cut(from, 200), cut(to, 200))) + "\n\n")

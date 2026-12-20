@@ -371,3 +371,45 @@ func wantHeldPRChecked(t *testing.T, rels releaseStub) {
 		t.Errorf("a later run wrote %d times: %+v", len(extra), extra)
 	}
 }
+
+// Fails when the lane touches an open check issue after a human closed its PR for the same
+// target: the issue stays for the human, the lane neither rewrites nor closes it.
+func TestToolCheckHumanClosedPRLeavesOpenIssueAlone(t *testing.T) {
+	r := checkRepo(t)
+	srv, f := newFake(t)
+	runOK(t, runEnv(r.root, r.up, f, toolReleases))
+	pr, _ := toolPR(t, f)
+	is, _, _ := onlyCheck(t, f, "mytool")
+	title := issueTitle(t, srv, is.Number)
+	if err := f.ClosePR(context.Background(), pr.Number, "niet nu"); err != nil {
+		t.Fatal(err)
+	}
+	before := writesTo(srv, is.Number)
+
+	runOK(t, runEnv(r.root, r.up, f, toolReleases))
+	if n := writesTo(srv, is.Number) - before; n != 0 {
+		t.Errorf("the check issue was written %d times after its PR was closed", n)
+	}
+	got, _, _ := onlyCheck(t, f, "mytool")
+	if got.State != stateOpen || got.Body != is.Body || issueTitle(t, srv, is.Number) != title {
+		t.Errorf("check issue changed: %+v", got)
+	}
+}
+
+// gitlabKind reports its forge as GitLab, where a merge request is !N and #N is an issue.
+type gitlabKind struct{ forge.Forge }
+
+func (gitlabKind) Kind() string { return "gitlab" }
+
+// Fails when the check issue names a GitLab merge request as #N, which links an unrelated issue.
+func TestToolCheckNamesMergeRequestOnGitLab(t *testing.T) {
+	r := checkRepo(t)
+	_, f := newFake(t)
+	runOK(t, runEnv(r.root, r.up, gitlabKind{f}, toolReleases))
+	pr, _ := toolPR(t, f)
+	is, _, _ := onlyCheck(t, f, "mytool")
+	wantBodyHas(t, is.Body, fmt.Sprintf("Pull request !%d ", pr.Number))
+	if strings.Contains(is.Body, fmt.Sprintf("Pull request #%d", pr.Number)) {
+		t.Errorf("check body names the merge request as an issue: %s", is.Body)
+	}
+}
