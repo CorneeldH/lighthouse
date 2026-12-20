@@ -186,12 +186,17 @@ func TestFileNames(t *testing.T) {
 	f, err := Parse([]byte(`base = ["run.sh"]
 on = ["a"]
 
+[prevents]
+unknown = "x"
+
 [owners]
 "x.sh" = "b"
 "y.sh" = "base"
+"z.sh" = "a"
 
 [light.components]
 c = "off"
+"run.sh" = "on"
 
 [light.flags]
 labels = false

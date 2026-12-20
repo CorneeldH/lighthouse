@@ -181,32 +181,38 @@ func (r Resolved) Names() []string { return slices.Clone(r.names) }
 func (f File) Names() (components, flags []string) {
 	cs := map[string]bool{}
 	fs := map[string]bool{}
-	for _, c := range f.Base {
-		cs[c] = true
-	}
-	for _, c := range f.On {
-		cs[c] = true
-	}
+	addAll(cs, f.Base)
+	addAll(cs, f.On)
 	for _, o := range f.Owners {
-		if o != "" && o != "base" {
-			cs[o] = true
+		if o != "base" {
+			addAll(cs, []string{o})
 		}
 	}
 	for _, t := range f.Levels {
 		for c := range t.Components {
-			cs[c] = true
+			addAll(cs, []string{c})
 		}
 		for k := range t.Flags {
-			fs[k] = true
+			addAll(fs, []string{k})
 		}
 	}
-	for c := range cs {
-		components = append(components, c)
+	return sortedKeys(cs), sortedKeys(fs)
+}
+
+// addAll puts every non-empty name into set.
+func addAll(set map[string]bool, names []string) {
+	for _, n := range names {
+		if n != "" {
+			set[n] = true
+		}
 	}
-	for k := range fs {
-		flags = append(flags, k)
+}
+
+func sortedKeys(set map[string]bool) []string {
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
 	}
-	sort.Strings(components)
-	sort.Strings(flags)
-	return components, flags
+	sort.Strings(keys)
+	return keys
 }
