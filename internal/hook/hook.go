@@ -53,6 +53,9 @@ type Result struct {
 	Stderr string
 	// Text is dropped when Run adds notices to Output, so only a nested hook may rely on it.
 	Text string
+	// LogLines, when not empty, are what a hook on stand log writes to the logbook, one line
+	// each (blank ones skipped), instead of the one line derived from Output, Stderr and Text.
+	LogLines []string
 }
 
 // Func is one hook. stand is the optional second argument (for example pre or post).
@@ -175,6 +178,14 @@ func runLogged(ctx context.Context, name string, f Func, stand string, in io.Rea
 	res, ok := invoke(ctx, name, f, env.Root, stand, p, &note)
 	if !ok {
 		appendLog(env, name, firstLine(note.String()))
+		return
+	}
+	if len(res.LogLines) > 0 {
+		for _, l := range res.LogLines {
+			if l = strings.TrimSpace(l); l != "" {
+				appendLog(env, name, l)
+			}
+		}
 		return
 	}
 	msg, _ := res.Output["systemMessage"].(string)

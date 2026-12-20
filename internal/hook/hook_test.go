@@ -545,3 +545,44 @@ func TestAbsentComponentsFileMeansOn(t *testing.T) {
 		t.Fatalf("code=%d ran=%v, want the hook to run normally", code, ran)
 	}
 }
+
+// red if a hook's LogLines are not each written as their own logbook line.
+func TestRunLoggedWritesEveryLogLine(t *testing.T) {
+	env := logEnv(t)
+	env.Level = installedWith("multi", levels.StandLog)
+	register(t, "multi", func(context.Context, string, string, Payload) Result {
+		return Result{LogLines: []string{"a: x", "", "b: y"}}
+	})
+	code, out, errOut := call(t, "multi", "s", env)
+	if code != 0 || out != "" || errOut != "" {
+		t.Fatalf("code=%d out=%q err=%q, want 0 and silent", code, out, errOut)
+	}
+	entries, _, err := levellog.Entries(env.Root, levellog.Filter{Component: "multi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, e := range entries {
+		lines = append(lines, e.Line)
+	}
+	sort.Strings(lines)
+	if len(lines) != 2 || lines[0] != "a: x" || lines[1] != "b: y" {
+		t.Fatalf("logged lines = %q, want [a: x b: y]", lines)
+	}
+}
+
+// red if a hook without LogLines stops writing exactly one line.
+func TestRunLoggedWithoutLogLinesUnchanged(t *testing.T) {
+	env := logEnv(t)
+	env.Level = installedWith("blk", levels.StandLog)
+	var ran bool
+	register(t, "blk", blocker(&ran))
+	call(t, "blk", "s", env)
+	entries, _, err := levellog.Entries(env.Root, levellog.Filter{Component: "blk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Line != "first line" {
+		t.Fatalf("entries = %+v, want one line %q", entries, "first line")
+	}
+}
