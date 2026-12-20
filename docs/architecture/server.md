@@ -120,7 +120,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `web/e2e/screenshot.mjs --theme` at 1440 (`--width` sets the viewport). They come from the e2e seed,
   which holds a run in every state and, in the Priorities fixtures, issues 21 to 29 and 31 (31 is
   `active` and carries telemetry): no state of a run or an issue is unreachable.
-- **The report.** `internal/report` builds the day, week or month report of a repository from the forge.
+- **The report.** `internal/report` builds the day, week or month report of a repository from the forge, and returns the same `Report` as JSON for `report --json`.
 
 ## Invariants
 

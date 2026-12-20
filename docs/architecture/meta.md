@@ -118,7 +118,8 @@ SHA. A manual merge by a person bypasses it.
   `internal/testpath` gives absolute paths and home directories that behave the same on every
   platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
 - **Measuring the skills.** `internal/kpi` measures how `start-issue` and `fix-pr` behave, from
-  the session transcripts on disk.
+  the session transcripts on disk. `kpi` returns a typed `Table` that `cli` writes with
+  `writeJSON` for `--json`; the package has no encoder of its own.
 
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
   (git ignores it, `init --upgrade` writes the rule and `paths.specs`/`paths.plans`) and never
