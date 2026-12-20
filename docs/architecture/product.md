@@ -167,7 +167,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - A payload command exits 2 (64 for `pr-body-gate`) with `expects a payload on stdin, not a terminal` on a terminal,
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
-  `internal/cli/jsonout_test.go:TestWriteJSON`.
+  `internal/cli/jsonout_test.go:TestWriteJSON`; shapes: `Test{MeasureStartIssue,MeasureFixPR,CompareReviewers,Trajectory,WorktreeAudit,Report}JSON` in `internal/cli`.
 - The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view
   --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge
   pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged),

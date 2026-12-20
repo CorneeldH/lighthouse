@@ -45,7 +45,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `codex-usage` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `codex-usage budget` | no | default | yes | yes | none |
 | `codex-usage read` | no | default | yes | yes | none |
-| `compare-reviewers` | yes | → #989 | yes | yes | none |
+| `compare-reviewers` | yes | flag | yes | yes | none |
 | `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `complexity check` | no | → #988 | yes | yes | none |
 | `complexity roots` | no | it prints one Node root per line for the script that installs them | yes | yes | none |
@@ -117,9 +117,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `map` | no | group | group | group | group |
 | `map check` | no | → #988 | yes | yes | none |
 | `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
-| `measure-fix-pr-kpi` | no | → #989 | yes | yes | none |
+| `measure-fix-pr-kpi` | no | flag | yes | yes | none |
 | `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | yes | yes | none |
-| `measure-start-issue-kpi` | no | → #989 | yes | yes | none |
+| `measure-start-issue-kpi` | no | flag | yes | yes | none |
 | `memory` | no | group | group | group | group |
 | `memory scan` | no | format | yes | yes | none |
 | `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
@@ -143,7 +143,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `questions` | no | flag | yes | yes | none |
 | `red-cause` | no | default | yes | yes | none |
 | `releases` | no | default | yes | yes | none |
-| `report` | no | → #989 | yes | yes | none |
+| `report` | no | flag | yes | yes | none |
 | `returned` | no | flag | yes | yes | none |
 | `review-index` | no | it writes the index into lighthouse.db and prints a one-line summary | yes | yes | none |
 | `review-pair` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
@@ -179,7 +179,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `telemetry timeline` | no | default | yes | yes | none |
 | `telemetry trajectories` | no | default | yes | yes | none |
 | `tick` | no | → #990 | yes | yes | none |
-| `trajectory` | no | → #989 | yes | yes | none |
+| `trajectory` | no | flag | yes | yes | none |
 | `triage` | no | → #990 | yes | yes | none |
 | `turn-roots` | no | it prints one checkout per line for the Stop hook that reads it | yes | yes | payload |
 | `unblock-dependents` | no | it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY | yes | yes | none |
@@ -195,4 +195,4 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `vuln-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `vuln-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
 | `vuln-scan range` | no | a CI step: the job reads the exit code and the report is for the log | yes | the exit codes are in the help of the parent command | none |
-| `worktree-audit` | no | → #989 | yes | yes | none |
+| `worktree-audit` | no | flag | yes | yes | none |
