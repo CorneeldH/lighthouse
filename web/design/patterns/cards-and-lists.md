@@ -8,7 +8,7 @@ Showing more than one item. The choice is between a card per thing, a list, and 
 
 - **A card is one thing** (UI-17): a panel with its own title and its own content, such as one
   run, one question, or one panel of the controller. Use the shadcn `Card` from
-  `src/components/ui/card.tsx`, on `surface-raised`, outlined with `outline-variant`, no shadow.
+  `src/components/ui/card.tsx`, on `surface-raised`, without a border or a shadow: the card separates from the page by its surface.
 - **A list** for many items of the same kind: rows inside one card, separated by
   `outline-variant` or by space. Do not wrap each row in its own card.
 - **A table** when the items share columns the reader compares (see [`data.md`](data.md)), and for
