@@ -59,7 +59,7 @@ func readLevelCounts(ctx context.Context, root string, hub hostconfig.Hub, rep l
 	case errors.Is(err, fs.ErrNotExist):
 		return levelCounts{}, "", nil
 	case err != nil:
-		return levelCounts{}, "hub: hub-database niet leesbaar, alleen de eigen telling: " + err.Error(), nil
+		return levelCounts{}, hubUnreadableNote + err.Error(), nil
 	}
 	return levelCounts{report: &hubRep, self: cmp.Or(hub.Machine, defaultHubName)}, "", nil
 }
