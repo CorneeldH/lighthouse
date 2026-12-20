@@ -35,8 +35,6 @@ func level() levelreport.LevelReport {
 	}
 }
 
-func ip(n int) *int { return &n }
-
 func row(t *testing.T, r SteerReport, name string) SteerRow {
 	t.Helper()
 	for _, x := range r.Rows {
@@ -179,5 +177,50 @@ func TestBuildOwnMachineInHubScope(t *testing.T) {
 	a := row(t, r, compA)
 	if len(a.Log) != 2 || a.Log[0].Machine != own || a.EntriesTotal != 4 || len(a.Entries) != 1 {
 		t.Fatalf("%+v", a)
+	}
+}
+
+func TestBuildEntriesInterleaveAcrossMachines(t *testing.T) {
+	at := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) }
+	r := Build(Input{Repo: repo, Level: level(), Scope: ScopeHub, Now: now, OwnName: own,
+		OwnCounts: map[string]int{compA: 2}, HubCounts: map[string]map[string]int{compA: {"x": 2}},
+		OwnEntries: map[string][]levellog.Entry{compA: {{At: at(1), Line: "o1"}, {At: at(3), Line: "o3"}}},
+		HubEntries: map[string][]hubsync.HubEntry{compA: {{Machine: "x", At: at(2), Line: "x2"}, {Machine: "x", At: at(4), Line: "x4"}}}})
+	var got []string
+	for _, e := range row(t, r, compA).Entries {
+		got = append(got, e.Line)
+	}
+	if fmt.Sprint(got) != "[o1 x2 o3 x4]" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestBuildZeroCountIsNotASender(t *testing.T) {
+	r := Build(Input{Repo: repo, Level: level(), Scope: ScopeHub, Now: now, OwnName: own,
+		OwnCounts: map[string]int{compA: 0}, HubCounts: map[string]map[string]int{compA: {"z": 0, "y": 1}}})
+	a := row(t, r, compA)
+	if len(a.Log) != 1 || a.Log[0].Machine != "y" {
+		t.Fatalf("%+v", a.Log)
+	}
+	if len(row(t, r, compB).Log) != 1 || row(t, r, compB).Log[0].Count != nil {
+		t.Fatal("count must be nil")
+	}
+}
+
+func TestBuildCountOnlyMachineIsNeverSent(t *testing.T) {
+	in := Input{Repo: repo, Level: level(), Scope: ScopeHub, Now: now, OwnName: own,
+		HubCounts: map[string]map[string]int{compA: {"w": 1}}}
+	var w *SteerMachine
+	for _, m := range Build(in).Machines {
+		if m.Name == "w" {
+			w = &m
+		}
+	}
+	if w == nil || w.LastSent != nil || w.Own {
+		t.Fatalf("%+v", w)
+	}
+	in.Scope = ScopeWork
+	if n := len(Build(in).Machines); n != 1 {
+		t.Fatalf("work scope machines %d", n)
 	}
 }

@@ -3,8 +3,8 @@
 package steer
 
 import (
+	"cmp"
 	"slices"
-	"sort"
 	"strconv"
 	"time"
 
@@ -132,7 +132,7 @@ func rowDefs(l levelreport.LevelReport) []rowDef {
 	}
 	var out []rowDef
 	for _, g := range [][]rowDef{comps, flags, base} {
-		sort.Slice(g, func(i, j int) bool { return g[i].name < g[j].name })
+		slices.SortFunc(g, func(a, b rowDef) int { return cmp.Compare(a.name, b.name) })
 		out = append(out, g...)
 	}
 	return out
@@ -189,7 +189,7 @@ func senderNames(counts map[string]map[string]int) []string {
 	for m := range set {
 		out = append(out, m)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -204,7 +204,7 @@ func entries(in Input, comp string) []SteerEntry {
 			out = append(out, SteerEntry{Machine: e.Machine, Component: comp, At: e.At, Line: e.Line})
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	slices.SortStableFunc(out, func(a, b SteerEntry) int { return b.At.Compare(a.At) })
 	if len(out) > MaxEntries {
 		out = out[:MaxEntries]
 	}
@@ -223,6 +223,13 @@ func machines(in Input) []SteerMachine {
 	}
 	for _, m := range in.HubMachines {
 		seen[m.Machine] = m.LastSent
+	}
+	for _, byMachine := range in.HubCounts {
+		for n := range byMachine {
+			if _, ok := seen[n]; !ok {
+				seen[n] = nil
+			}
+		}
 	}
 	delete(seen, in.OwnName)
 	names := make([]string, 0, len(seen))
