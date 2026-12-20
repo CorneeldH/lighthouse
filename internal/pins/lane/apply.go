@@ -116,13 +116,14 @@ func (a Applier) create(ctx context.Context, act Action, c ItemContent) (forge.I
 	return forge.Item{Number: is.Number}, err
 }
 
-// update rewrites the body and, for an item with a rendered title that differs from the forge's,
-// the title first. A failed title leaves the body (and so the marker's target) untouched, so the
-// next run plans the Update again instead of keeping a stale title for good. An issue gets title
-// and body in one EditIssue.
+// update rewrites the body and, for a PR or a check issue with a rendered title that differs from
+// the forge's, the title first. A failed title leaves the body (and so the marker's target)
+// untouched, so the next run plans the Update again instead of keeping a stale title for good. A
+// check issue gets title and body in one EditIssue; the other issues keep their title, as before
+// the check track.
 func (a Applier) update(ctx context.Context, act Action, c ItemContent) error {
 	if !act.Item.IsPR {
-		if c.Title != "" && c.Title != act.Item.Title {
+		if act.Kind == KindCheck && c.Title != "" && c.Title != act.Item.Title {
 			_, err := a.F.EditIssue(ctx, act.Item.Number, forge.IssueEdit{Title: &c.Title, Body: &c.Body})
 			return err
 		}
