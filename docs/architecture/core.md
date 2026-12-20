@@ -49,6 +49,7 @@ packages:
   - internal/turnroots
   - internal/unblock
   - internal/vulnscan
+  - internal/weakening
   - internal/wordcount
   - internal/workflowguard
   - internal/worktreeaudit
@@ -140,6 +141,7 @@ paths:
 | [internal/turnroots](../../internal/turnroots) | Package turnroots is the Go port of pack/core/lib/turn_roots.py (#54, #80; the Python is gone since #278): in which checkouts of this project did the turn write, and did it touch a path that matches a pattern there? |
 | [internal/unblock](../../internal/unblock) | Package unblock is `lighthouse unblock-dependents`: it releases the issues that waited on a just-closed issue, on the forge of the repo (GitHub or GitLab). |
 | [internal/vulnscan](../../internal/vulnscan) | Package vulnscan holds the vulnerable-dependency scan: the osv-scanner pin and what runs around it. |
+| [internal/weakening](../../internal/weakening) | Package weakening finds changes that weaken a repository's safety net: deleted tests, added skips, loosened lint or complexity configuration and inline suppressions. |
 | [internal/wordcount](../../internal/wordcount) | Package wordcount counts words the way check 10 of `lighthouse check-instructions` does: with `wc -w`. |
 | [internal/workflowguard](../../internal/workflowguard) | Package workflowguard measures whether a push touches .github/workflows/, the one change a controller run never pushes itself: the workflow pusher does, after its checks. |
 | [internal/worktreeaudit](../../internal/worktreeaudit) | Package worktreeaudit is `lighthouse worktree-audit`: one join over worktrees, PR state, branches and sessions, judged on a ladder whose first hit wins and whose top is safety. |
@@ -194,8 +196,19 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   heavier gates in their own packages: `internal/commitgate` (main-commit-gate, commit-test-gate),
   `internal/bashwrites` and `internal/turnroots` (what a Bash call wrote, in which checkout),
   `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody`
-  (pr-create-gate) and `internal/workflowguard` (workflow-push-gate). `internal/levelreport` is the
+  (pr-create-gate), `internal/workflowguard` (workflow-push-gate) and `internal/weakening`
+  (test-weakening-check). `internal/levelreport` is the
   only place the level report is built; `lighthouse level` and `serve` share it.
+- **Weakened tests.** `test-weakening-check` (PostToolUse `Bash`, `log` on every level) reads the
+  commits a `git commit` call added, counted from the reflog of `HEAD` against a pre-record kept in
+  its own subdirectory of `commitgate.StateDir`, and reports five cases: `deleted-test`,
+  `added-skip`, `loosened-config`, `inline-suppress` and `fix-without-test`. It never blocks; on
+  `on` it answers with a `systemMessage` (one line per case) and exit 0, an exception to the
+  `Next:` convention below because nothing is blocked. `levellog.LogLines` writes one log line per
+  case. A controller run (`LIGHTHOUSE_CONTROLLER_RUN` set to the session id) writes to
+  `level-log.jsonl` in its run directory instead of the repo logbook; `lighthouse tick` moves
+  those lines to the logbook of the repo (`levellog.Handover`, `handoverRunLogs` in
+  `internal/tick`), so they appear after the next tick, at most once an hour for an open run.
 - **Finding git commands.** `internal/gitinvocations` finds `git commit` and `git push` in an
   arbitrary shell command, also behind `cd` and `git -C`; every git path that comes back from git
   goes through `internal/gitpath` so that Windows output compares the same.
@@ -386,6 +399,13 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Known pitfalls
 
+- A run directory with an unknown session or a corrupt checkpoint keeps the tick red until someone
+  acts: `handoverRunLogs` keeps the file and adds one report line per tick. A bad line in the
+  claimed file makes the file stay as `level-log.<n>.unreadable`, also after a resume.
+- `test-weakening-check` counts commits from the reflog, so two parallel Bash calls in the same
+  repo and session can count each other's commits. It does not see `git commit --amend` (the
+  reflog entry replaces the commit) and a run on another node writes to the run directory of that
+  node, which this node's tick does not read.
 - `memory-gate` is not in `pack/core/hooks/blocking` on purpose: with an older binary it falls away
   silently instead of blocking every write; `autoMemoryEnabled: false` from `init` comes first.
 - The gitpath guard checks one import per file: a second raw git-path read in a file that imports
