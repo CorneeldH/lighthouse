@@ -152,9 +152,9 @@ func readDependabotKey(lookup packs.Lookup, kind string) dependabotSetting {
 }
 
 // dependabotPlan seeds .github/dependabot.yml into the plan, once, unless `[init] dependabot =
-// false` (off) or the key is unreadable: an existing file is the
-// project's and is never written, also with --force. Detection reads the disk before
-// apply, so workflows that this run installs are not counted yet.
+// false` (off) or the key is unreadable. An existing file is the project's and is never
+// written, also with --force. Detection reads the disk before apply, so workflows that this
+// run installs are not counted yet.
 func dependabotPlan(root string, o Options, off bool, unreadable string, load func(string) (*planned, error)) error {
 	if unreadable != "" {
 		_, _ = fmt.Fprintf(o.Err, "dependabot: %s not readable (%s); nothing seeded\n", dependabotKey, unreadable)
