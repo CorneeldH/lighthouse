@@ -98,9 +98,9 @@ for an external event, such as red CI or a merge. Workflow step 4 applies this r
    | What there is | First step | Controller (if present) |
    |---|---|---|
    | a plan in the plans folder, not yet adversarially reviewed (review skill, if installed) | `/lighthouse-review-plan` on that plan | `choice` |
-   | a plan, review converged, open points accepted, or skipped on a decision of the user | `/superpowers:subagent-driven-development` on that plan; at *Yes, native* (controller mode step 2, only a plan that meets the native criterion) `/superpowers:executing-plans` with `lane: native`; at the answer *interactive* (controller mode step 2, *Exception*) `/superpowers:executing-plans` | `offer` |
-   | a spec, not yet adversarially reviewed (review skill, if installed) | `/lighthouse-review-spec` on that spec | `default` |
-   | a spec, review converged or round limit with open points recorded, no plan yet | `/superpowers:writing-plans` on that spec | `no` |
+   | a plan, review converged, open points accepted, or skipped on a decision of the user | `/superpowers:subagent-driven-development` on that plan; at *Yes, native* (controller mode step 2, only a plan that meets the native criterion) `/superpowers:executing-plans` with `lane: native`; at the answer *interactive* (controller mode step 2, *Exception: a plan, not reviewed*) `/superpowers:executing-plans` | `offer` |
+   | a spec, not yet adversarially reviewed (review skill, if installed) | `/lighthouse-review-spec` on that spec | `no` |
+   | a spec, review converged or round limit with open points recorded, no plan yet | `/superpowers:writing-plans` on that spec | `choice` |
    | an issue, no spec yet, several designs possible | `/superpowers:brainstorming` | `no` |
    | an issue that already settles the HOW | `/lighthouse-start-issue <nr>` | `no` |
    | a bug or failing test | `/superpowers:systematic-debugging` | `no` |
@@ -109,13 +109,15 @@ for an external event, such as red CI or a merge. Workflow step 4 applies this r
    | PR open, review needed | `/code-review` | `no` |
    | PR red (fix-pr skill, if installed) | `/lighthouse-fix-pr <pr>` | `offer` |
    | the next task waits for another issue or PR that is still open | no handoff with the same `next:`. Lay the relation first (`lighthouse-write-issue` 3e, if installed: `lighthouse forge issue edit <nr> --add-label <labels.blocked_issue>` and the `blocked_by` relation); then hand off with the same command as this phase: the tick parks an executing handoff while a blocker is open and starts it when that merges. A handoff that only says "wait for #N, else hand off again" restarts every tick; the tick returns the issue on the second identical one |
-   | context full, same phase | the same command as this phase; if the previous handoff carries `lane: native`, the new one carries it too | as that phase, but `default` becomes `no` (during a running plan review: `offer`) |
+   | context full, same phase | the same command as this phase; if the previous handoff carries `lane: native`, the new one carries it too | as that phase (during a running plan review: `offer`) |
 
    The Controller column says what controller mode step 2 does (only if present; without a
    controller every row is `no`): `no` is only the plain
-   block, without a question; `choice` is the choice in chat text (step 2, *Exception*);
-   `offer` is the `AskUserQuestion` from step 2; `default` is posting and Status `Controller` without a question (step 2, *`default`*). A controller run does not look at the
-   column: it always posts. At `choice` you print two blocks in step 6 before the question: first *review*, then *interactive*.
+   block, without a question; `choice` is the choice in chat text (step 2, the two *Exception* paragraphs);
+   `offer` is the `AskUserQuestion` from step 2. An unreviewed spec is `no`: the window that wrote
+   it runs `/lighthouse-review-spec` itself if installed (`lighthouse-start-issue`, gate 4c), so this row is for
+   another window (pause, context full). A controller run does not look at the
+   column: it always posts. At `choice` for a plan you print two blocks in step 6 before the question: first *review*, then *interactive*; for a spec only *interactive*.
 
    The row "build done, last commit green, no PR yet" has a precondition: an interactive session
    never read `run.md`, and the write-pr run sees only what is on origin. So before you post or
@@ -160,21 +162,35 @@ tick starts the next phase itself. Two entries:
    `board: false` means no board and no label mode: report `board: skipped — no [forge.board] configured` and post
    without a status change. In label mode (`[forge] status = "labels"`) the command reads and sets the status label and `board: true` holds. No item ID is needed.
 
-   **`default`: a spec, just finished (posted as a work file, or committed when tracked).** At `default` you ask no question: read the
-   board status (`lighthouse forge issue status <nr>`), post with
-   `next: /lighthouse-review-spec <absolute spec path>` (step 5; if installed) and set the Status to
-   `Controller` (step 6). Report in one line: the worktree now belongs to the controller, an edit there
-   breaks the paired round 1 (`blind` refuses a work tree that is not clean). This holds only
-   in the window that just finished the spec (the brainstorm); another window that hands over an unreviewed
-   spec (pause, context full) falls under `no`. If the user gave an opt-out in this conversation before the
-   spec was finished ("interactive", "review myself"), it is `no`: only the plain block, no post,
-   no Status change. It also holds only on the always-on host (`host.toml`)
-   (`lighthouse config host-check`, exit 0: `host.controller = true`, or without that key a
-   `tailscale_ip` bound on this machine). Elsewhere: the plain block plus one
-   line why: the worktree does not exist there for the controller, and the controller would
-   return the issue. Back afterwards: the user moves the Status off `Controller`. That
-   only stops the next phase; a running run finishes its phase
-   (the controller stops no active unit).
+   **Exception: a spec, reviewed.** A spec whose review converged, or reached the round limit with
+   its open points recorded, and no plan yet: usually the window that just ran
+   `/lighthouse-review-spec` (if installed). No `AskUserQuestion` here either. You write in plain chat text, in
+   this order, and end the turn after it:
+
+   1. The block for **interactive** (format of step 6), with
+      `First step: /superpowers:writing-plans <spec>`.
+   2. Spec link, advice and question. The spec link is clickable: `[<file name>](<absolute path>)`.
+      Form: `Spec is in [<file name>](<absolute path>). My advice: <option>, because <one criterion>.`
+      `Interactive or controller?`
+
+   Criteria for the advice, name one: **controller** when the review converged and writing the
+   plan asks no decision of the user. **Interactive** when open points stayed after the review
+   (`round_limit`, a block `heading:open_after_review` in the spec), or the plan needs a choice of
+   the user. When in doubt: **controller**. Off the always-on host (`host.toml`): when
+   `lighthouse config host-check` exits non-zero (exit 0: `host.controller = true`, or without
+   that key a `tailscale_ip` bound on this machine), advise **interactive** and say why: the
+   worktree does not exist there for the controller, and the controller would return the issue.
+
+   - Answer *controller*: `next: /superpowers:writing-plans <spec>`, then step 5 (post) and
+     step 6 (Status `Controller`).
+   - Answer *interactive*: the block is already there; writing-plans runs in a fresh window. No
+     comment, no status change.
+
+   With an active predecessor (an open blocker in this repo without a merged PR) there is no
+   question: the close is `wait for #<x>`, as in `/lighthouse-review-spec` if installed. Without an issue number
+   (step 1) there is nothing to post: only the block for interactive, no question. A controller
+   run does not ask this either: `/lighthouse-review-spec` (if installed) posts `next: /superpowers:writing-plans`
+   itself.
 
    **Exception: a plan, not reviewed.** Here you ask no `AskUserQuestion`. You write
    in plain chat text, in this order, and end the turn after it:
@@ -212,7 +228,7 @@ tick starts the next phase itself. Two entries:
    A controller run does not ask this: there (if installed) `next: /lighthouse-review-plan
    <plan>` stays, because skipping needs a decision of the user. Without an issue number (step 1) there is nothing to post: then ask the question only with *review* or *interactive*, without *controller*.
 
-   Only at `offer` (never at `default` above): if it is already on `Controller`, post at once (step 5), except for the route *interactive*
+   Only at `offer` (never at `choice` above): if it is already on `Controller`, post at once (step 5), except for the route *interactive*
    (above). Otherwise ask with
    `AskUserQuestion`: "Shall I add the handoff to #<nr> and put the issue on
    Controller?", with the options **Yes, now** (`when: now`), **Yes, at night** (`when: night`) and
@@ -286,7 +302,7 @@ tick starts the next phase itself. Two entries:
    `next: /superpowers:executing-plans <absolute plan path>`; elsewhere the controller returns it.
    The field names are fixed tokens (`lighthouse protocol`); the prose of the block follows
    `[project] language`.
-6. **Status on `Controller`** (only interactive, also at `default`, after the comment; only with a
+6. **Status on `Controller`** (only interactive, after the comment; only with a
    board or in label mode, otherwise skipped). `lighthouse forge issue status <nr> Controller`, with
    `dangerouslyDisableSandbox: true` (Go TLS); it puts the issue on the board first when needed.
    Then report in one line that the controller picks it up within ten minutes; the
