@@ -19,3 +19,9 @@ on = ["python-imports-gate"]
 ruff-format-check = "off"
 ty-gate = "off"
 "skill:python-standard" = "off"
+
+[prevents]
+python-imports-gate = "An import that no manifest declares, found only when the build or CI fails."
+ruff-format-check = "Unformatted or ruff-flagged Python."
+ty-gate = "Python type errors and unresolved imports."
+"skill:python-standard" = "A language skill whose rules the agent has not read before it writes code."

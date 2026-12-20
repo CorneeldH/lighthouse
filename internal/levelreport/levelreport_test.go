@@ -228,3 +228,54 @@ func TestBuildSkipsLogbookWithoutLogComponent(t *testing.T) {
 		t.Fatalf("Build with no log component: %v", err)
 	}
 }
+
+func flagValue(t *testing.T, r LevelReport, name string) bool {
+	t.Helper()
+	for _, f := range r.Flags {
+		if f.Name == name {
+			return f.Value
+		}
+	}
+	t.Fatalf("flag %q not in %+v", name, r.Flags)
+	return false
+}
+
+// Class: pure. At risk: flags taken from the wrong level.
+func TestBuildFlags(t *testing.T) {
+	for level, want := range map[string]bool{"standard": true, lightName: false} {
+		in := lightInstalled()
+		in.Level = level
+		r, err := Build(repo(t, in, ""), time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := flagValue(t, r, "labels"); got != want {
+			t.Errorf("level %s: labels = %v, want %v", level, got, want)
+		}
+		for i := 1; i < len(r.Flags); i++ {
+			if r.Flags[i-1].Name >= r.Flags[i].Name {
+				t.Fatalf("flags not sorted: %+v", r.Flags)
+			}
+		}
+	}
+}
+
+func TestBuildPrevents(t *testing.T) {
+	r, err := Build(repo(t, lightInstalled(), ""), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Prevents["main-commit-gate"] == "" {
+		t.Errorf("Prevents = %v", r.Prevents)
+	}
+}
+
+func TestBuildNotInstalledHasEmptyFlags(t *testing.T) {
+	r, err := Build(repo(t, nil, ""), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Flags == nil || len(r.Flags) != 0 {
+		t.Errorf("Flags = %#v, want []", r.Flags)
+	}
+}

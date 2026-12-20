@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +14,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/server"
+	"github.com/CorneeldH/lighthouse/internal/steer"
 )
 
 // noCheckoutReason is why a --repo without [dispatch] repos has no level to show.
@@ -24,11 +27,15 @@ type checkout struct {
 }
 
 // levelReader implements server.LevelReader over the checkouts of [dispatch] repos.
-type levelReader struct{ repos []checkout }
+type levelReader struct {
+	repos []checkout
+	hub   hostconfig.Hub // [hub] of host.toml, for Steer
+	db    *sql.DB        // the hub database, nil until withHub
+}
 
 // newLevelReader lists the repos of cfg.Repos that load, in order, each with its checkout. Without
 // cfg.Repos, repo alone is listed, unavailable: serve knows no checkout path for it.
-func newLevelReader(cfg hostconfig.Dispatch, repo string) server.LevelReader {
+func newLevelReader(cfg hostconfig.Dispatch, repo string) *levelReader {
 	r := &levelReader{}
 	if len(cfg.Repos) == 0 {
 		if repo != "" {
@@ -41,6 +48,13 @@ func newLevelReader(cfg hostconfig.Dispatch, repo string) server.LevelReader {
 			r.repos = append(r.repos, checkout{slug: l.Repo.Slug, root: l.Path})
 		}
 	}
+	return r
+}
+
+// withHub sets the hub config and the hub database Steer reads; serve calls it once the database
+// is open, which is after newLevelReader.
+func (r *levelReader) withHub(hub hostconfig.Hub, db *sql.DB) *levelReader {
+	r.hub, r.db = hub, db
 	return r
 }
 
@@ -100,6 +114,18 @@ func (r *levelReader) Log(repo string, f levellog.Filter) ([]levellog.Entry, int
 	}
 	entries, total, err := levellog.Entries(root, f)
 	return entries, total, unavailableOnError(root, err)
+}
+
+// Steer is the report of `lighthouse steer` for repo: the same steerReport, on the hub database of
+// serve. The hub config of serve loaded without error (a table that does not load turns the hub
+// off), so there is no config note.
+func (r *levelReader) Steer(ctx context.Context, repo string) (steer.SteerReport, error) {
+	root, err := r.readable(repo)
+	if err != nil {
+		return steer.SteerReport{}, err
+	}
+	rep, err := steerReport(ctx, root, repo, r.hub, nil, r.db, "")
+	return rep, unavailableOnError(root, err)
 }
 
 // unavailableOnError turns a failure to read one repo (a rejected lighthouse.toml, a malformed

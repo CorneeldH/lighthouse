@@ -23,10 +23,8 @@ import {
   fetchRuns,
   fetchUsage,
   fetchHealth,
-  fetchLevelLog,
   fetchLevelRepos,
-  fetchLevels,
-  type LevelLogQuery,
+  fetchSteer,
   type PrioritiesData,
   saveMilestoneRanks,
 } from './api'
@@ -47,8 +45,7 @@ export const queryKeys = {
   priorities: ['priorities'],
   telemetry: (part: string, arg?: unknown) => ['telemetry', part, arg] as const,
   levelRepos: ['levels', 'repos'],
-  levels: (repo: string, since: string) => ['levels', 'report', repo, since] as const,
-  levelLog: (q: LevelLogQuery) => ['levels', 'log', q.repo, q.component, q.since, q.until] as const,
+  steer: (repo: string) => ['steer', repo] as const,
   usage: ['usage'],
   health: ['health'],
 } as const
@@ -335,22 +332,11 @@ export function useLevelRepos() {
   })
 }
 
-export function useLevels(repo: string, since: string) {
+export function useSteer(repo: string) {
   return useQuery({
-    queryKey: queryKeys.levels(repo, since),
-    queryFn: ({ signal }) => fetchLevels(repo, since, signal),
+    queryKey: queryKeys.steer(repo),
+    queryFn: ({ signal }) => fetchSteer(repo, signal),
     enabled: repo !== '',
-    refetchInterval: USAGE_INTERVAL_MS,
-    staleTime: USAGE_INTERVAL_MS,
-  })
-}
-
-export function useLevelLog(repo: string, component: string, since: string, until: string) {
-  const q = { repo, component, since, until }
-  return useQuery({
-    queryKey: queryKeys.levelLog(q),
-    queryFn: ({ signal }) => fetchLevelLog(q, signal),
-    enabled: repo !== '' && component !== '',
     refetchInterval: USAGE_INTERVAL_MS,
     staleTime: USAGE_INTERVAL_MS,
   })

@@ -7,3 +7,7 @@
 [light.components]
 shell-lint-check = "off"
 "skill:shell-standard" = "off"
+
+[prevents]
+shell-lint-check = "Shell scripts with shellcheck findings."
+"skill:shell-standard" = "A language skill whose rules the agent has not read before it writes code."

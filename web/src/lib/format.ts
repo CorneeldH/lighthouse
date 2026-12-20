@@ -41,3 +41,13 @@ export function formatClock(iso: string): string {
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
+
+// The age of a machine's last sent, short: "<1m", "45m", "2h", "1 day", "9 days". A future time
+// reads as "<1m".
+export function formatSentAge(ageS: number): string {
+  if (ageS < 60) return '<1m'
+  if (ageS < 3600) return `${Math.floor(ageS / 60)}m`
+  if (ageS < 24 * 3600) return `${Math.floor(ageS / 3600)}h`
+  const d = Math.floor(ageS / (24 * 3600))
+  return d === 1 ? '1 day' : `${d} days`
+}

@@ -1,19 +1,20 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 
-export type TabId = 'controller' | 'priorities' | 'telemetry' | 'levels'
+export type TabId = 'controller' | 'priorities' | 'telemetry' | 'steer'
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'controller', label: 'Controller' },
   { id: 'priorities', label: 'Priorities' },
   { id: 'telemetry', label: 'Telemetry' },
-  { id: 'levels', label: 'Levels' },
+  { id: 'steer', label: 'Steer' },
 ]
 
 function fromHash(): TabId {
   const hash = window.location.hash
   if (hash === '#priorities') return 'priorities'
   if (hash === '#telemetry' || hash.startsWith('#telemetry/')) return 'telemetry'
-  if (hash === '#levels') return 'levels'
+  // #levels is the old name of the Steer tab; a saved link still lands there.
+  if (hash === '#steer' || hash === '#levels') return 'steer'
   return 'controller'
 }
 
