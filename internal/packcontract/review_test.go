@@ -423,7 +423,8 @@ func TestReviewControllerRunSectionIsGuarded(t *testing.T) {
 	})
 	t.Run("review-spec/next-window", func(t *testing.T) {
 		wantAll(t, flat(reviewVariant(t, "review-spec", "claude")),
-			"Interactively, `superpowers:writing-plans` runs only in the next window (a fixed seam); for a controller run (if present) see *Controller run*.")
+			"Interactively, `superpowers:writing-plans` runs only in the next window (a fixed seam); for a controller run (if present) see *Controller run*.",
+			"asks *interactive or controller?* for the reviewed spec")
 	})
 	for _, name := range []string{"review-spec", "review-plan"} {
 		t.Run(name+"/agents", func(t *testing.T) {

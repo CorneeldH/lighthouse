@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestRunStartsOnlyThatIssue(t *testing.T) {
 	srv, w := startable(t, &env)
 	srv.BoardNodes = append(srv.BoardNodes, boardNode("I8", "c1", issueContent(8, "Ander", nil)))
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#8", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#8", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if want := "lighthouse: started o/r#8\n"; errOut.String() != want {
@@ -54,7 +55,7 @@ func TestRunLeavesReturnToTick(t *testing.T) {
 	srv, w := startable(t, &env)
 	srv.Comments = map[int][]map[string]any{7: {handoffComment("/superpowers:brainstorming /work/plans/idea.md", "now")}}
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if want := "lighthouse: nothing to start for o/r#7\n"; errOut.String() != want {
@@ -73,7 +74,7 @@ func TestRunNightDefers(t *testing.T) {
 	srv, w := startable(t, &env)
 	srv.Comments = map[int][]map[string]any{7: {handoffComment("/superpowers:subagent-driven-development /work/issue-7-issue/plans/plan.md", "night")}}
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if want := "lighthouse: deferred o/r#7: night\n"; errOut.String() != want {
@@ -113,7 +114,7 @@ func TestRunClosesThenResumes(t *testing.T) {
 		comment(63, "owner", "2026-10-31T11:30:00Z", "Links."),
 	}}
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if want := "lighthouse: started o/r#7\n"; errOut.String() != want {
@@ -149,7 +150,7 @@ func TestRunClosesThenResumes(t *testing.T) {
 func TestRunUnknownRepo(t *testing.T) {
 	env, db := tickFixture(t, repoDir(t, completeRepo))
 	fakeForge(t, &env)
-	err := runIssue(context.Background(), env, "o/x#7", db, &bytes.Buffer{})
+	err := runIssue(context.Background(), env, "o/x#7", db, io.Discard, &bytes.Buffer{}, false)
 	if want := "run: o/x is not in [dispatch] repos of " + env.HostToml; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
@@ -161,7 +162,7 @@ func TestRunRefusesDuplicateSlug(t *testing.T) {
 	env, db := tickFixture(t, first, second)
 	srv := fakeForge(t, &env)
 	var errOut bytes.Buffer
-	err := runIssue(context.Background(), env, "o/r#7", db, &errOut)
+	err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false)
 	if err == nil || !strings.HasPrefix(err.Error(), "run: ") || !strings.Contains(err.Error(), first) || !strings.Contains(err.Error(), second) {
 		t.Fatalf("err = %v, want a run error naming %s and %s", err, first, second)
 	}
@@ -176,7 +177,7 @@ func TestRunRefusesDuplicateSlug(t *testing.T) {
 func TestRunBadTarget(t *testing.T) {
 	for _, target := range []string{"o/r", "o/r#", "o/r#0", "o/r#-1", "o/r#x", "#7", "r#7", "o/r#7#8"} {
 		env, db := tickFixture(t, repoDir(t, completeRepo))
-		err := runIssue(context.Background(), env, target, db, &bytes.Buffer{})
+		err := runIssue(context.Background(), env, target, db, io.Discard, &bytes.Buffer{}, false)
 		if want := "run: " + target + " is not <owner/name>#<issue>"; err == nil || err.Error() != want {
 			t.Errorf("target %q: err = %v, want %q", target, err, want)
 		}
@@ -195,7 +196,7 @@ func TestRunTargetSubgroup(t *testing.T) {
 	}
 	for _, target := range []string{"g/sub/p", "g/sub/p#", "g//p#5", "/g/p#5", "g/sub/p#0"} {
 		env, db := tickFixture(t, repoDir(t, completeRepo))
-		err := runIssue(context.Background(), env, target, db, &bytes.Buffer{})
+		err := runIssue(context.Background(), env, target, db, io.Discard, &bytes.Buffer{}, false)
 		if want := "run: " + target + " is not <owner/name>#<issue>"; err == nil || err.Error() != want {
 			t.Errorf("target %q: err = %v, want %q", target, err, want)
 		}
@@ -229,7 +230,7 @@ func TestRunIgnoresTickLock(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = held.Close() })
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if want := "lighthouse: started o/r#7\n"; errOut.String() != want {
@@ -264,7 +265,7 @@ func TestRunClaimLostPostsNothing(t *testing.T) {
 	}}
 	env.Workplace = func(repoconfig.Repo, string, string) workplace.Workplace { return cw }
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if !strings.HasSuffix(errOut.String(), "\nlighthouse: nothing to start for o/r#7\n") ||
@@ -285,7 +286,7 @@ func TestRunFailedApply(t *testing.T) {
 	srv, w := startable(t, &env)
 	srv.Fail = map[string]int{"POST /repos/o/r/issues/7/comments": 500}
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); !errors.Is(err, errSilent) {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); !errors.Is(err, errSilent) {
 		t.Fatalf("run = %v, want errSilent\n%s", err, errOut.String())
 	}
 	got := errOut.String()
@@ -314,7 +315,7 @@ func TestRunNotAccepted(t *testing.T) {
 	srv, w := startable(t, &env)
 	env.Workplace = func(repoconfig.Repo, string, string) workplace.Workplace { return refusingWorkplace{w} }
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if !strings.HasSuffix(errOut.String(), "\nlighthouse: not accepted o/r#7\n") ||
@@ -348,7 +349,7 @@ func TestRunIgnoresSlots(t *testing.T) {
 		_, w := startable(t, &env)
 		full(t, env, db)
 		var errOut bytes.Buffer
-		if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+		if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 			t.Fatalf("run = %v\n%s", err, errOut.String())
 		}
 		if want := "lighthouse: started o/r#7\n"; errOut.String() != want {
@@ -369,7 +370,7 @@ func TestRunIgnoresSlots(t *testing.T) {
 			t.Fatal(err)
 		}
 		var errOut bytes.Buffer
-		if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+		if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 			t.Fatalf("run = %v\n%s", err, errOut.String())
 		}
 		raw, err := os.ReadFile(flag)
@@ -418,7 +419,7 @@ func TestRunLeavesMergePusherToTick(t *testing.T) {
 		return nil
 	}
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if want := "lighthouse: the pusher of o/r#7 starts at the next tick\n"; errOut.String() != want {
@@ -454,7 +455,7 @@ func TestRunSettlesParked(t *testing.T) {
 		t.Fatal(err)
 	}
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	rows := history(t, conn, "o/r")
@@ -470,7 +471,7 @@ func TestRunNodeMarkersUnreadableNoStart(t *testing.T) {
 	a := hub.nodes[hub.ids[0]]
 	a.set(func(n *hubNode) { n.markersStatus = http.StatusBadGateway })
 	var errOut bytes.Buffer
-	if err := runIssue(context.Background(), env, "o/r#7", db, &errOut); err != nil {
+	if err := runIssue(context.Background(), env, "o/r#7", db, io.Discard, &errOut, false); err != nil {
 		t.Fatalf("run = %v\n%s", err, errOut.String())
 	}
 	if !strings.Contains(errOut.String(), "lighthouse: deferred o/r#7") || !strings.Contains(errOut.String(), "markers not readable") {

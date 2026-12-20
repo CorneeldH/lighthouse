@@ -48,7 +48,7 @@ func newServeCommand() *cobra.Command {
 		Short:       "Run the lighthouse server",
 		Long: "Run the lighthouse server: the API and the web UI on one address. SIGINT and SIGTERM\n" +
 			"stop it cleanly; only one server runs per database.\n\n" +
-			"Exit: 0 stopped by SIGINT or SIGTERM | 1 wrong usage or failure.",
+			"Exit: 0 stopped by SIGINT or SIGTERM | 1 wrong usage or failure | 2 unknown flag or argument count.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if overviewInterval <= 0 {
@@ -84,7 +84,7 @@ func newServeCommand() *cobra.Command {
 	cmd.Flags().DurationVar(&overviewInterval, "overview-interval", server.RefreshInterval,
 		"time from the start of one forge overview build to the next")
 	_ = cmd.Flags().MarkHidden("overview-interval")
-	return cmd
+	return usageExit(cmd)
 }
 
 // loadHub reads [hub] of host.toml; a table that does not load is one line on errOut and the hub

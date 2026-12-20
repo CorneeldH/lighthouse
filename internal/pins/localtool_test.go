@@ -169,7 +169,7 @@ func TestMeasureToolHTTPStatuses(t *testing.T) {
 
 func TestMeasureToolHTTPUnreachableIsError(t *testing.T) {
 	got := MeasureToolHTTP(context.Background(), fakeGet("", errors.New("refused")), urlPin("0.51.0"), time.Second)
-	if got.Status != StatusError || !strings.Contains(got.Detail, "http://127.0.0.1:1/api/v1/version niet bereikbaar") {
+	if got.Status != StatusError || !strings.Contains(got.Detail, "http://127.0.0.1:1/api/v1/version (uit lighthouse.toml) niet bereikbaar") {
 		t.Fatalf("got %s %q", got.Status, got.Detail)
 	}
 }

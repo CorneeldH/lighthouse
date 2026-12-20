@@ -1,5 +1,5 @@
-import { Check } from 'lucide-react'
-import { type JSX, type ReactNode, useId } from 'react'
+import type { JSX } from 'react'
+import { HEADING, Labeled, MultiFilter } from '@/components/filter'
 import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
@@ -21,9 +21,12 @@ interface ToolbarProps {
   repos: string[]
   selected: Set<string>
   onToggleRepo: (slug: string) => void
+  // Every option of a filter on (true) or off (false): Select all and Select none of its dropdown.
+  onAllRepos: (on: boolean) => void
   milestoneChips: MilestoneChip[]
   milestoneSelected: ReadonlySet<string>
   onToggleMilestone: (key: string) => void
+  onAllMilestones: (on: boolean) => void
   msOrder: 'computed' | 'priority'
   onMsOrder: (o: 'computed' | 'priority') => void
   depsOrder: DepsOrder
@@ -52,8 +55,6 @@ const LABELS: LegendShape[] = [
 
 const UNDERLINED: ReadonlySet<string> = new Set(['needs_session', 'needs_action'])
 
-const HEADING = 'text-2xs font-semibold uppercase tracking-wider text-muted-foreground'
-
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
   { id: 'milestones', label: 'Milestones' },
@@ -76,7 +77,7 @@ const SORTS: Array<{ id: DepsOrder; label: string }> = [
 // Written out in full: Tailwind only generates classes it finds whole in the source (UI-11: hover,
 // selected and focus-visible come from the global ring). Each group has its own look, so the
 // reader sees three kinds of control: the view is a tab with an underline, the order a filled
-// segment in an outlined track, a repo or milestone a filter chip with a check.
+// segment in an outlined track, a repo or milestone a filter (chips, or a dropdown past UI-31).
 function viewClass(on: boolean): string {
   return on
     ? '-mb-px inline-flex min-h-9 items-center gap-2 border-b-2 border-primary px-3 text-sm font-semibold text-on-surface pointer-coarse:min-h-11'
@@ -87,25 +88,6 @@ function segmentClass(on: boolean): string {
   return on
     ? 'min-h-6 rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-on-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11'
     : 'min-h-6 rounded-full px-3 py-0.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
-}
-
-function chipClass(on: boolean): string {
-  return on
-    ? 'inline-flex min-h-6 items-center gap-1.5 rounded-md border border-transparent bg-surface-container-high px-2 py-0.5 text-xs font-medium text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
-    : 'inline-flex min-h-6 items-center gap-1.5 rounded-md border border-outline px-2 py-0.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
-}
-
-// A control group with its visible name; the name is also the accessible name of the group.
-function Labeled({ label, children }: { label: string; children: (id: string) => ReactNode }): JSX.Element {
-  const id = useId()
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span id={id} className={HEADING}>
-        {label}
-      </span>
-      {children(id)}
-    </div>
-  )
 }
 
 function Segments<T extends string>({
@@ -145,15 +127,6 @@ function Segments<T extends string>({
   )
 }
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }): JSX.Element {
-  return (
-    <button type="button" aria-pressed={on} className={chipClass(on)} onClick={onClick}>
-      {on ? <Check aria-hidden className="size-3" /> : <span aria-hidden className="inline-block size-3" />}
-      {children}
-    </button>
-  )
-}
-
 export function Toolbar({
   view,
   onView,
@@ -161,9 +134,11 @@ export function Toolbar({
   repos,
   selected,
   onToggleRepo,
+  onAllRepos,
   milestoneChips,
   milestoneSelected,
   onToggleMilestone,
+  onAllMilestones,
   msOrder,
   onMsOrder,
   depsOrder,
@@ -184,31 +159,24 @@ export function Toolbar({
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}
         {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
-        <Labeled label="Repos">
-          {(id) => (
-            <div role="group" aria-labelledby={id} className="flex flex-wrap gap-1.5">
-              {repos.map((slug) => (
-                <Chip key={slug} on={selected.has(slug)} onClick={() => onToggleRepo(slug)}>
-                  {slug}
-                </Chip>
-              ))}
-            </div>
-          )}
-        </Labeled>
+        <MultiFilter
+          label="Repos"
+          options={repos.map((slug) => ({ key: slug, label: slug }))}
+          selected={selected}
+          onToggle={onToggleRepo}
+          onSelectAll={() => onAllRepos(true)}
+          onSelectNone={() => onAllRepos(false)}
+        />
       </div>
       {view === 'status' && (
-        <Labeled label="Milestone filter">
-          {(id) => (
-            <div role="group" aria-labelledby={id} className="flex flex-wrap gap-1.5">
-              {milestoneChips.map((c) => (
-                <Chip key={c.key} on={milestoneSelected.has(c.key)} onClick={() => onToggleMilestone(c.key)}>
-                  <i aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: c.color }} />
-                  {c.label}
-                </Chip>
-              ))}
-            </div>
-          )}
-        </Labeled>
+        <MultiFilter
+          label="Milestone filter"
+          options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
+          selected={milestoneSelected}
+          onToggle={onToggleMilestone}
+          onSelectAll={() => onAllMilestones(true)}
+          onSelectNone={() => onAllMilestones(false)}
+        />
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
         <ShapeLegend heading="Progress" items={PROGRESS} />

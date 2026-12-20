@@ -329,14 +329,16 @@ func TestReadHistoryRounds(t *testing.T) {
 		t.Fatalf("ReadHistory: %v", err)
 	}
 	want := []Round{
-		{Subject: second, At: storeNow.Add(time.Hour), Fresh: false, Decision: "", Heads: map[string]float64{}, Pairs: -1},
-		{Subject: first, At: storeNow, Fresh: true, Decision: "niets", Heads: map[string]float64{hotspotsAxis: 1000}, Pairs: 4},
+		{Subject: second, At: storeNow.Add(time.Hour), Fresh: false, Decision: "", Heads: map[string]float64{}, Pairs: -1,
+			Statuses: map[string]Status{hotspotsAxis: StatusNotMeasured}},
+		{Subject: first, At: storeNow, Fresh: true, Decision: "niets", Heads: map[string]float64{hotspotsAxis: 1000}, Pairs: 4,
+			Statuses: map[string]Status{changeAmpAxis: StatusMeasured, hotspotsAxis: StatusMeasured}},
 	}
 	if !reflect.DeepEqual(h.Rounds, want) {
 		t.Errorf("Rounds\n got %+v\nwant %+v", h.Rounds, want)
 	}
 	wantManual := &Round{Subject: "cli-o/r-2026-12-03T12:00:00Z", At: storeNow.Add(2 * time.Hour), Fresh: true,
-		Heads: map[string]float64{hotspotsAxis: 1100}, Pairs: 5}
+		Heads: map[string]float64{hotspotsAxis: 1100}, Pairs: 5, Statuses: map[string]Status{hotspotsAxis: StatusMeasured}}
 	if !reflect.DeepEqual(h.Manual, wantManual) {
 		t.Errorf("Manual\n got %+v\nwant %+v", h.Manual, wantManual)
 	}
@@ -416,7 +418,7 @@ func TestDefaultAxes(t *testing.T) {
 	for _, a := range DefaultAxes() {
 		names = append(names, a.Name())
 	}
-	if want := []string{"change_amp", "hotspots", "duplication"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"duplication", "imports", "change_amp", "hotspots"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("DefaultAxes = %v, want %v", names, want)
 	}
 }
@@ -447,5 +449,92 @@ func TestWriteReadRoundDuplication(t *testing.T) {
 	}
 	if h.Manual == nil || h.Manual.Heads[duplicationAxis] != 0.05 || h.Manual.Dup == nil || h.Manual.Dup.Clones != 2 {
 		t.Errorf("Manual = %+v, want duplication 0.05 with 2 clones", h.Manual)
+	}
+}
+
+const (
+	contractCLI   = "cli boven de kern"
+	contractStore = "store kent de forge niet"
+)
+
+// importsMeasured is a measured imports result with one violations score per contract.
+func importsMeasured(counts ...ContractCount) Result {
+	total := 0.0
+	res := Result{Axis: importsAxis, Status: StatusMeasured}
+	for _, c := range counts {
+		total += c.Violations
+		res.Scores = append(res.Scores, Score{Name: nameImportViolations, Dimension: c.Name, Value: fp(c.Violations)})
+	}
+	res.Head = fp(total)
+	return res
+}
+
+// Classification: storage round trip. Fails if readRounds does not sum the violations of a subject
+// over its contracts, or drops the contracts with their names and order.
+func TestWriteReadRoundImports(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	id := addScheduledRun(t, db, repoA)
+	counts := []ContractCount{{Name: contractCLI, Violations: 3}, {Name: contractStore, Violations: 0}}
+	rr := RoundResult{Tree: Tree{SHA: treeSHA, Fresh: true}, Results: []Result{importsMeasured(counts...)}}
+	mustNil(t, WriteRound(ctx, db, repoA, ScheduledSubject(id), storeNow, rr, false))
+	h, err := ReadHistory(ctx, db, repoA, 10)
+	mustNil(t, err)
+	if len(h.Rounds) != 1 {
+		t.Fatalf("Rounds = %+v, want 1", h.Rounds)
+	}
+	if got, ok := h.Rounds[0].Heads[importsAxis]; !ok || got != 3 {
+		t.Errorf("Heads[imports] = %v (%v), want 3", got, ok)
+	}
+	if !reflect.DeepEqual(h.Rounds[0].Contracts, counts) {
+		t.Errorf("Contracts = %+v, want %+v", h.Rounds[0].Contracts, counts)
+	}
+}
+
+// Classification: storage, the no-contracts status. Fails if a round without contracts reads back
+// with an imports head of 0, or loses its status.
+func TestWriteReadRoundImportsNoContracts(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	id := addScheduledRun(t, db, repoA)
+	rr := RoundResult{Tree: Tree{SHA: treeSHA, Fresh: true}, Results: []Result{{Axis: importsAxis, Status: StatusNoContracts}}}
+	mustNil(t, WriteRound(ctx, db, repoA, ScheduledSubject(id), storeNow, rr, false))
+	h, err := ReadHistory(ctx, db, repoA, 10)
+	mustNil(t, err)
+	if len(h.Rounds) != 1 {
+		t.Fatalf("Rounds = %+v, want 1", h.Rounds)
+	}
+	if v, ok := h.Rounds[0].Heads[importsAxis]; ok {
+		t.Errorf("Heads[imports] = %v, want none", v)
+	}
+	if got := h.Rounds[0].Statuses[importsAxis]; got != StatusNoContracts {
+		t.Errorf("Statuses[imports] = %q, want %q", got, StatusNoContracts)
+	}
+}
+
+// Classification: storage, read limit. Fails if the limit of ReadHistory counts score records rather
+// than rounds, so that many contracts per round cut off the older rounds' violations.
+func TestReadRoundsManyContractsNotTruncated(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	const rounds, contracts = 3, 7
+	for i := range rounds {
+		id := addScheduledRun(t, db, repoA)
+		var counts []ContractCount
+		for c := range contracts {
+			counts = append(counts, ContractCount{Name: "c" + strconv.Itoa(c), Violations: 1})
+		}
+		rr := RoundResult{Tree: Tree{SHA: treeSHA, Fresh: true}, Results: []Result{importsMeasured(counts...)}}
+		mustNil(t, WriteRound(ctx, db, repoA, ScheduledSubject(id), storeNow.Add(time.Duration(i)*time.Hour), rr, false))
+	}
+	h, err := ReadHistory(ctx, db, repoA, rounds)
+	mustNil(t, err)
+	if len(h.Rounds) != rounds {
+		t.Fatalf("Rounds = %d, want %d", len(h.Rounds), rounds)
+	}
+	for i, r := range h.Rounds {
+		if r.Heads[importsAxis] != contracts || len(r.Contracts) != contracts {
+			t.Errorf("round %d: head %v with %d contracts, want %d", i, r.Heads[importsAxis], len(r.Contracts), contracts)
+		}
 	}
 }

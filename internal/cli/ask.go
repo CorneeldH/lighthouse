@@ -122,8 +122,8 @@ func newAskCommand(env askEnv) *cobra.Command {
 			"the top of the git repository around the current directory. Write the text of --task, --where,\n" +
 			"--what, --question and --option in that language; --command stays literal. Prints the comment\n" +
 			"URL; with --dry-run, the question instead of posting it.\n\n" +
-			"Exit: 0 posted, or printed with --dry-run | 1 wrong usage or failure (nothing posted, or the post failed).",
-		Args: cobra.NoArgs,
+			"Exit: 0 posted, or printed with --dry-run | 1 failure (nothing posted, or the post failed) | 2 wrong usage (an unknown flag or argument count).",
+		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			err := ask(cmd.Context(), env, in, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			if err == nil {
@@ -135,7 +135,7 @@ func newAskCommand(env askEnv) *cobra.Command {
 	}
 	cmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "lighthouse ask: %v; nothing posted\n", err)
-		return errSilent
+		return &exitError{code: 2, err: errSilent}
 	})
 	fl := cmd.Flags()
 	fl.IntVar(&in.issue, "issue", 0, "the issue number <N> from the prompt (issue #<N>, controller-run); required")

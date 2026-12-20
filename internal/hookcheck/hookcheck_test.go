@@ -234,6 +234,32 @@ func TestRunCRLFIsFail(t *testing.T) {
 	}
 }
 
+func TestRunCRLFSkipsIgnoredAndBinaryFiles(t *testing.T) {
+	withoutSmoke(t)
+	cases := []struct {
+		name, rel, body string
+		ignore          string
+	}{
+		{"ignored pyc under __pycache__", ".claude/hooks/lighthouse/x/__pycache__/y.pyc", "a\r\nb", "__pycache__/\n"},
+		{"ignored pyc in a directory that left the pack", ".claude/hooks/lighthouse/usage-guard/__pycache__/resume.cpython-312.pyc", "\x00\r\n", "__pycache__/\n"},
+		{"ignored text file", ".claude/hooks/lighthouse/x/notes.txt", "a\r\nb\n", "notes.txt\n"},
+		{"untracked binary with a NUL byte", ".claude/hooks/lighthouse/x/blob.bin", "\x00\r\n\x01", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := newFixture(t, "v1.0.0")
+			if c.ignore != "" {
+				writeFile(t, root, ".gitignore", c.ignore)
+			}
+			writeFile(t, root, c.rel, c.body)
+			code, out, _ := run(testEnv(t, root))
+			if code != 0 || strings.Contains(out, "CRLF line endings,") || strings.Contains(out, "FAIL") {
+				t.Fatalf("exit %d, want 0 and no FAIL:\n%s", code, out)
+			}
+		})
+	}
+}
+
 func TestRunUnregisteredHookIsFail(t *testing.T) {
 	withoutSmoke(t)
 	root := newFixture(t, "v1.0.0")

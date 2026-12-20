@@ -6,7 +6,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 
 - `COULD NOT CHECK` exits 3 everywhere, except that `checkpoint-scan` keeps exit 2 for a usage error (printed with a `COULD NOT CHECK` line, because its hook reads 1 as findings) and for limit outcomes, which print no such line: BLOCKED (volume or remote rule), an abort at the memory ceiling and a chunk whose `git push` failed → #993.
 - `pr-body-gate` exits 64 for a usage error, the scan gates exit 0 or 10 and `triage` exits 2 for a panic: each follows the contract of its caller, so it stays.
-- Cobra usage errors (an unknown flag, a wrong number of arguments) exit 1, not 2, in every command that does not catch them itself → #994.
+- Cobra usage errors (an unknown flag, a wrong number of arguments) exit 2 in every command except `hook` (the harness reads 2 as a block) and `route-mark` (own flag parser, where 2 already means a config or token error); `board-start` and `pr-body-gate` have their own parser.
 
 ## Points that cannot be tested
 
@@ -159,7 +159,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `roborev-gate gate` | no | default | yes | the exit codes are in the help of the parent command | none |
 | `roborev-gate record` | no | it writes the state file of the review; the file is the result | yes | the exit codes are in the help of the parent command | none |
 | `route-mark` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
-| `run` | no | → #990 | yes | yes | none |
+| `run` | no | flag | yes | yes | none |
 | `runs` | no | flag | yes | yes | none |
 | `scheduled` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `scheduled failures` | no | flag | yes | yes | none |
@@ -171,16 +171,16 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `state` | no | group | group | group | group |
 | `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state return` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
-| `state show` | no | → #990 | yes | the exit codes are in the help of the parent command | none |
+| `state show` | no | flag | yes | the exit codes are in the help of the parent command | none |
 | `telemetry` | no | group | group | group | group |
 | `telemetry collect` | no | it writes to lighthouse.db and prints one line per transcript it skipped | yes | yes | none |
 | `telemetry components` | no | default | yes | yes | none |
 | `telemetry coverage` | no | default | yes | yes | none |
 | `telemetry timeline` | no | default | yes | yes | none |
 | `telemetry trajectories` | no | default | yes | yes | none |
-| `tick` | no | → #990 | yes | yes | none |
+| `tick` | no | flag | yes | yes | none |
 | `trajectory` | no | flag | yes | yes | none |
-| `triage` | no | → #990 | yes | yes | none |
+| `triage` | no | flag | yes | yes | none |
 | `turn-roots` | no | it prints one checkout per line for the Stop hook that reads it | yes | yes | payload |
 | `unblock-dependents` | no | it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY | yes | yes | none |
 | `uninstall` | no | it removes files from the repository after a confirmation | yes | yes | prompt |

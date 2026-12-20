@@ -38,7 +38,7 @@ func newReleasesCommandWith(rr forge.ReleaseReader) *cobra.Command {
 		Use:         "releases",
 		Short:       "List the releases of lighthouse (or another repo) as JSON, newest first",
 		Long: "List the releases of lighthouse (or another repo) as JSON, newest first.\n\n" +
-			"Exit: 0 listed | 1 wrong usage or the forge failed.",
+			"Exit: 0 listed | 1 the forge failed | 2 wrong usage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rels, err := rr.Releases(cmd.Context(), repo)
@@ -63,5 +63,5 @@ func newReleasesCommandWith(rr forge.ReleaseReader) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&repo, "repo", defaultReleasesRepo, "repository as owner/name")
 	addFieldFlag(cmd, &field)
-	return cmd
+	return usageExit(cmd)
 }

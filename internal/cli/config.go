@@ -22,7 +22,7 @@ func newConfigCommand() *cobra.Command {
 		Long: "Print one lighthouse.toml or host.toml value, one line per item; --json prints it as one JSON\n" +
 			"document, a table included. host-check tells whether this machine is the controller host.\n\n" +
 			"Exit: 0 the value, or host-check: this is the controller host | 1 the key is not set,\n" +
-			"host-check: another host, or an unknown flag | 2 not exactly one key, or a configuration error.",
+			"host-check: another host | 2 not exactly one key, an unknown flag, or a configuration error.",
 		Example: "  lighthouse config labels --json\n  lighthouse config host-check",
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -52,7 +52,7 @@ func newConfigCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&schema, "schema", false, "print the config schema as JSON; reads no lighthouse.toml")
 	_ = cmd.Flags().MarkHidden("kind")
 	_ = cmd.Flags().MarkHidden("schema")
-	return cmd
+	return usageExit(cmd)
 }
 
 // writeSchema prints config.SchemaDump as one JSON document.

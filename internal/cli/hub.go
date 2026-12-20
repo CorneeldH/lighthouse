@@ -37,7 +37,7 @@ func newHubCommand(env collectEnv) *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newHubSendCommand(env))
-	return cmd
+	return usageSelf(cmd)
 }
 
 // newHubSendCommand is `lighthouse hub send [--db <path>] [--repo-dir <path>]`.

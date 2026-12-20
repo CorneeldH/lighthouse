@@ -25,7 +25,7 @@ func newUninstallCommand() *cobra.Command {
 			"An install from before this version has no record of what init created: lighthouse.toml\n" +
 			"and the rest stay for you to remove.\n\n" +
 			"Exit: 0 removed | 1 refused at the question (also on EOF), a locally changed unit without\n" +
-			"--force, any other error, or wrong usage.",
+			"--force, or any other error | 2 wrong usage (cobra).",
 		Example: "  lighthouse uninstall </dev/null    # preview: shows the diff, removes nothing\n" +
 			"  lighthouse uninstall --yes",
 		Args: cobra.NoArgs,
@@ -46,5 +46,5 @@ func newUninstallCommand() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&o.Yes, "yes", false, "approve the removal without asking")
 	cmd.Flags().BoolVar(&o.Force, "force", false, "remove locally changed units too")
-	return cmd
+	return usageExit(cmd)
 }

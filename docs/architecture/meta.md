@@ -131,9 +131,9 @@ SHA. A manual merge by a person bypasses it.
   The domain terms of lighthouse, each with its name in code, are defined once in the
   [glossary](../woordenlijst.md); the docs refer to it instead of redefining a term.
 - **Pins without a PATH tool.** A `kind = "tool"` pin with a `version_url` measures the local
-  version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`; this is
-  how `[pins.agentsview]` follows an agentsview that runs as a container. `init` passes no HTTP
-  getter, so it makes no network call and skips that measurement.
+  version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`, as
+  `[pins.agentsview]` does for a containerised agentsview. `[agentsview] url` in `host.toml`
+  (`hostconfig.LoadAgentsView`) outranks `version_url`; `enabled = false` skips it; `init` skips it.
 
 ## Invariants
 

@@ -198,3 +198,12 @@ func TestStatusKeysAreKnown(t *testing.T) {
 		}
 	}
 }
+
+func TestDesignMetricsContractsNotFlagged(t *testing.T) {
+	setBinary(t, "v0.41.2")
+	body := "[[design_metrics.contracts]]\nname = \"a\"\nkind = \"forbidden\"\nfrom = [\"internal/store\"]\nto = [\"internal/forge\"]\n"
+	path := writeRepo(t, body, "v0.41.2")
+	if _, err := Load(path); err != nil {
+		t.Fatalf("Load rejected a valid [[design_metrics.contracts]]: %v", err)
+	}
+}

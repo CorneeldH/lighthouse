@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -26,6 +28,14 @@ type Config struct {
 	DupMinChars       int // minimum characters of a window
 	HotspotWindowDays int
 	HotspotMinShared  int
+	Contracts         []Contract // [[design_metrics.contracts]]; paths are repo-relative, without trailing slash
+}
+
+// Contract is one import rule. Kind "layers": a layer imports only layers below it (Layers, top
+// first). Kind "forbidden": nothing under a From directory imports anything under a To directory.
+type Contract struct {
+	Name, Kind       string
+	Layers, From, To []string
 }
 
 // DefaultConfig returns the defaults of a repo without [design_metrics].
@@ -58,6 +68,15 @@ type rawConfig struct {
 		WindowDays *int `toml:"window_days"`
 		MinShared  *int `toml:"min_shared"`
 	} `toml:"hotspots"`
+	Contracts []rawContract `toml:"contracts"`
+}
+
+type rawContract struct {
+	Name   string   `toml:"name"`
+	Kind   string   `toml:"kind"`
+	Layers []string `toml:"layers"`
+	From   []string `toml:"from"`
+	To     []string `toml:"to"`
 }
 
 // LoadConfig reads [design_metrics] from dir/lighthouse.toml. A missing file or table gives the
@@ -118,7 +137,28 @@ func (r *rawConfig) apply(c Config) Config {
 	setI(&c.DupMinChars, r.Duplication.MinChars)
 	setI(&c.HotspotWindowDays, r.Hotspots.WindowDays)
 	setI(&c.HotspotMinShared, r.Hotspots.MinShared)
+	for _, rc := range r.Contracts {
+		c.Contracts = append(c.Contracts, Contract{
+			Name: rc.Name, Kind: rc.Kind,
+			Layers: cleanPaths(rc.Layers), From: cleanPaths(rc.From), To: cleanPaths(rc.To),
+		})
+	}
 	return c
+}
+
+// cleanPaths cleans each path (path.Clean, so no trailing slash); an empty entry stays empty so
+// validation sees it.
+func cleanPaths(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, len(in))
+	for i, p := range in {
+		if p != "" {
+			out[i] = path.Clean(p)
+		}
+	}
+	return out
 }
 
 func (m MinDelta) hasNegative() bool {
@@ -149,5 +189,71 @@ func (c Config) validate() []error {
 	if c.HotspotMinShared < 1 {
 		bad("hotspots.min_shared", "must be at least 1")
 	}
+	return append(errs, validateContracts(c.Contracts)...)
+}
+
+// validateContracts checks every contract and reports all problems, each naming its key.
+func validateContracts(contracts []Contract) []error {
+	var errs []error
+	seen := map[string]bool{}
+	for i, ct := range contracts {
+		at := func(key, rule string) {
+			errs = append(errs, fmt.Errorf("design_metrics.contracts[%d].%s %s", i, key, rule))
+		}
+		switch {
+		case ct.Name == "":
+			at("name", "is required")
+		case seen[ct.Name]:
+			at("name", fmt.Sprintf("is a duplicate: %q", ct.Name))
+		}
+		seen[ct.Name] = true
+		switch ct.Kind {
+		case "layers":
+			requirePaths(at, "layers", ct.Layers, true)
+			requirePaths(at, "from", ct.From, false)
+			requirePaths(at, "to", ct.To, false)
+		case "forbidden":
+			requirePaths(at, "from", ct.From, true)
+			requirePaths(at, "to", ct.To, true)
+			requirePaths(at, "layers", ct.Layers, false)
+			disjoint(at, ct.From, ct.To)
+		default:
+			at("kind", fmt.Sprintf("must be \"layers\" or \"forbidden\", got %q", ct.Kind))
+		}
+	}
 	return errs
+}
+
+// requirePaths reports a missing or empty list when need is set, or a list that does not belong
+// to the kind when it is not; an empty entry is always an error.
+func requirePaths(at func(key, rule string), key string, paths []string, need bool) {
+	switch {
+	case need && len(paths) == 0:
+		at(key, "must list at least one directory")
+	case !need && len(paths) > 0:
+		at(key, "is not allowed for this kind")
+	}
+	if slices.Contains(paths, "") {
+		at(key, "must not contain an empty path")
+	}
+	for _, p := range paths {
+		if outsideRepo(p) {
+			at(key, fmt.Sprintf("must be a directory inside the repo, got %q", p))
+		}
+	}
+}
+
+// outsideRepo reports whether the cleaned path p is the repo root itself, absolute, or above the root.
+func outsideRepo(p string) bool {
+	return p == "." || path.IsAbs(p) || p == ".." || strings.HasPrefix(p, "../")
+}
+
+// disjoint reports each directory of to that is also in from: such a contract forbids a directory
+// to import itself.
+func disjoint(at func(key, rule string), from, to []string) {
+	for _, p := range to {
+		if p != "" && slices.Contains(from, p) {
+			at("to", fmt.Sprintf("shares a directory with from: %q", p))
+		}
+	}
 }

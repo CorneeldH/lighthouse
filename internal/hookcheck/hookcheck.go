@@ -3,7 +3,8 @@
 //
 //	1   Git Bash (Windows only): Claude Code runs a shell-form hook in Git Bash, and in
 //	    PowerShell without it, where a `sh` hook blocks nothing.
-//	2   CRLF: no file under .claude/hooks/lighthouse/ has `\r\n` line endings.
+//	2   CRLF: no text file under .claude/hooks/lighthouse/ that git tracks has `\r\n` line
+//	    endings; binary files (a NUL byte) and files git ignores, such as __pycache__, are skipped.
 //	2b  registrations: every hook unit of the manifest is registered, and no settings file
 //	    sets disableAllHooks.
 //	3   smoke test: every registration under .claude/hooks/lighthouse/ runs once, the way
@@ -269,6 +270,13 @@ func winDir(p string) string {
 	return p[:i]
 }
 
+// gitIgnored says whether git ignores the file. Only called for a file that has CRLF, so the
+// git call is rare. Without git, or outside a repository, nothing counts as ignored: the check
+// then stays strict.
+func gitIgnored(root, path string) bool {
+	return exec.Command("git", "-C", root, "check-ignore", "-q", "--", path).Run() == nil
+}
+
 // checkCRLF is step 2: every file under the hook directory, not only *.sh. A `blocking` with
 // CRLF matches no line in run.sh, and then every hook lets everything through.
 func checkCRLF(root string, r *report) {
@@ -285,7 +293,9 @@ func checkCRLF(root string, r *report) {
 		if err != nil {
 			return err
 		}
-		if bytes.Contains(data, []byte("\r\n")) {
+		// A binary file (Python bytecode has `\r\n` as plain bytes) is no script, and a file
+		// git ignores is no part of the install: neither can make a hook fail open.
+		if bytes.Contains(data, []byte("\r\n")) && !bytes.Contains(data, []byte{0}) && !gitIgnored(root, path) {
 			rel, _ := filepath.Rel(root, path)
 			crlf = append(crlf, filepath.ToSlash(rel))
 		}

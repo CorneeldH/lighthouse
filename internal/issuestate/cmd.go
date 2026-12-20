@@ -85,8 +85,16 @@ func parse(nrArg, keyArg string, key bool, out io.Writer) (int, bool) {
 	return nr, true
 }
 
-// Show writes the state of issue nrArg: `state: #<nr> <state>`.
-func Show(ctx context.Context, env Env, nrArg string, out io.Writer) int {
+// ShowDoc is the state of one issue as `state show --json` prints it.
+type ShowDoc struct {
+	Issue   int    `json:"issue"`
+	State   string `json:"state"`
+	Blocked bool   `json:"blocked"`
+}
+
+// Show writes the state of issue nrArg: `state: #<nr> <state>`. With emit set it hands the
+// ShowDoc to emit on success instead of writing that line; error lines stay text on out.
+func Show(ctx context.Context, env Env, nrArg string, out io.Writer, emit func(ShowDoc) error) int {
 	nr, ok := parse(nrArg, "", false, out)
 	if !ok {
 		return 1
@@ -100,6 +108,12 @@ func Show(ctx context.Context, env Env, nrArg string, out io.Writer) int {
 		return fail(out, err, "")
 	}
 	r := Of(in, t.labels)
+	if emit != nil {
+		if err := emit(ShowDoc{Issue: nr, State: string(r.State), Blocked: r.Blocked}); err != nil {
+			return fail(out, err, "")
+		}
+		return 0
+	}
 	suffix := ""
 	if r.Blocked {
 		suffix = ", blocked"

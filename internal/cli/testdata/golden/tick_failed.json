@@ -1,0 +1,1 @@
+{"busy":false,"repos":[{"repo":"o/r","path":"<repo0>","state":"gathered"}],"started":0,"not_accepted":[],"deferred":[],"failed":[{"repo":"o/r","error":"o/r#7 start: post: forge POST http://forge/repos/o/r/issues/7/comments: status 500: Internal Server Error"}]}

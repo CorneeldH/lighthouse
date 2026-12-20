@@ -125,11 +125,11 @@ func TestDesignMetricsMeasureWritesManualRound(t *testing.T) {
 	r := newDMRig(t, "")
 	code, out, errOut := r.run("measure")
 	if code != 0 {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
+		t.Fatalf(dmExitFmt, code, errOut)
 	}
 	for _, want := range []string{"change amp.       p90 9", "detail van hotspots", "hotspots          top10 1 000"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("out = %q, want %q", out, want)
+			t.Errorf(dmOutFmt, out, want)
 		}
 	}
 	if n := r.count(`SELECT count(*) FROM scores WHERE subject_kind = 'cli_run' AND subject_id LIKE 'cli-o/r-%'`); n == 0 {
@@ -159,7 +159,7 @@ func TestDesignMetricsMeasureFailingAxisIsExitZero(t *testing.T) {
 	r.axes = []designmetrics.Axis{dmAxis{name: dmAmp, err: errors.New("git stuk")}, dmAxis{name: dmHotspots, head: 1000}}
 	code, out, errOut := r.run("measure")
 	if code != 0 {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
+		t.Fatalf(dmExitFmt, code, errOut)
 	}
 	if !strings.Contains(out, "niet gemeten: git stuk") || !strings.Contains(out, "top10 1 000") {
 		t.Errorf("out = %q, want the reason and the other axis", out)
@@ -226,11 +226,11 @@ func TestDesignMetricsMeasureShowsDuplication(t *testing.T) {
 	r.axes = []designmetrics.Axis{dmDupAxis{ratio: 0.041}, dmAxis{name: dmHotspots, head: 1000}}
 	code, out, errOut := r.run("measure")
 	if code != 0 {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
+		t.Fatalf(dmExitFmt, code, errOut)
 	}
 	for _, want := range []string{"duplicatie        ratio 0,041", "a.go:1 en b.go:1  6 regels, 2 plekken"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("out = %q, want %q", out, want)
+			t.Errorf(dmOutFmt, out, want)
 		}
 	}
 	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.duplication.ratio' AND subject_kind = 'cli_run' AND subject_id LIKE 'cli-o/r-%'`); n != 1 {
@@ -253,5 +253,78 @@ func TestDesignMetricsReportOneDuplicationAxis(t *testing.T) {
 	}
 	if !strings.Contains(out, "duplicatie") || !strings.Contains(out, "0,041") || strings.Contains(out, "hotspots  ") {
 		t.Errorf("report = %q, want only the duplication line with 0,041", out)
+	}
+}
+
+// Classification: cli-output. Fails if --axis imports is unknown to the CLI, or a repo without
+// contracts prints or stores a count of 0 instead of the status geen contracten.
+func TestDesignMetricsMeasureImportsWithoutContracts(t *testing.T) {
+	r := newDMRig(t, "")
+	r.axes = designmetrics.DefaultAxes()
+	code, out, errOut := r.run("measure", "--axis", dmImports)
+	if code != 0 {
+		t.Fatalf(dmExitFmt, code, errOut)
+	}
+	if out != "importlagen       geen contracten\n" {
+		t.Errorf("out = %q, want only importlagen geen contracten", out)
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.axis.status' AND dimension = 'imports' AND label = 'geen contracten' AND subject_kind = 'cli_run'`); n != 1 {
+		t.Errorf("imports status records = %d, want 1", n)
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.imports.violations'`); n != 0 {
+		t.Errorf("violations records = %d, want 0", n)
+	}
+	code, out, errOut = r.run("report", "--axis", dmImports)
+	if want := "importlagen       niet gemeten\nhandmatig         2026-12-07 (open)  importlagen geen contracten\n"; code != 0 || out != want {
+		t.Errorf("report: exit %d, out %q, stderr %q", code, out, errOut)
+	}
+}
+
+const (
+	dmImports = "imports"
+	dmExitFmt = "exit %d, stderr %q"
+	dmOutFmt  = "out = %q, want %q"
+)
+
+// Classification: cli-output over the real imports axis. Fails if measure does not count the
+// violations per contract, drops the violation lines, does not store the count under the contract
+// name, or report does not show the count of the manual round.
+func TestDesignMetricsMeasureImportsCountsViolations(t *testing.T) {
+	r := newDMRig(t, designmetricstest.ContractToml)
+	r.Commit(dmT0.AddDate(0, -1, 0), dmImports, designmetricstest.StoreImports(2, 3))
+	r.axes = designmetrics.DefaultAxes()
+	code, out, errOut := r.run("measure", "--axis", dmImports)
+	if code != 0 {
+		t.Fatalf(dmExitFmt, code, errOut)
+	}
+	for _, want := range []string{"importlagen       2 overtredingen\n", designmetricstest.StoreForgeContract + ": 2\n",
+		"internal/store/s0.go:3 → internal/forge\n", "internal/store/s1.go:3 → internal/forge\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf(dmOutFmt, out, want)
+		}
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.imports.violations' AND dimension = ? AND value = 2 AND subject_kind = 'cli_run'`,
+		designmetricstest.StoreForgeContract); n != 1 {
+		t.Errorf("violations records under the contract name = %d, want 1", n)
+	}
+	code, out, errOut = r.run("report", "--axis", dmImports)
+	if code != 0 || !strings.Contains(out, "importlagen 2 overtredingen   "+designmetricstest.StoreForgeContract+": 2") {
+		t.Errorf("report: exit %d, out %q, stderr %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output (exit code). Fails if a broken contract is not exit 2 naming the key
+// in measure and report, or if measure still writes records.
+func TestDesignMetricsBrokenContractIsExitTwo(t *testing.T) {
+	r := newDMRig(t, "\n[[design_metrics.contracts]]\nname = \"x\"\nkind = \"layered\"\nlayers = [\"a\"]\n")
+	r.axes = designmetrics.DefaultAxes()
+	for _, sub := range []string{"measure", "report"} {
+		code, _, errOut := r.run(sub)
+		if code != 2 || !strings.Contains(errOut, "contracts[0].kind") {
+			t.Errorf("%s: exit %d, stderr %q, want 2 naming contracts[0].kind", sub, code, errOut)
+		}
+	}
+	if n := r.count(`SELECT count(*) FROM scores WHERE name = 'design.round.tree'`); n != 0 {
+		t.Errorf("round records = %d, want 0", n)
 	}
 }

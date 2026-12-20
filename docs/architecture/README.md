@@ -42,6 +42,7 @@ graph LR
   dispatcher --> core
   dispatcher --> init
   dispatcher --> meta
+  dispatcher --> packs
   dispatcher --> product
   dispatcher --> server
   dispatcher --> usage

@@ -480,6 +480,10 @@ Only if `lighthouse forge pr create` opened a PR for an issue (`Refs #N`); with 
     watch again.
   - No `fail` or `pending` check and `mergeable: mergeable`: squash-merge it as
     `../lighthouse-forge/<kind>.md §merge` says, with `<kind>` from `lighthouse config forge.kind`.
+  - A `cancel` check is no `fail`: it was cut off (a time-out, or a run a newer one superseded),
+    not red, and it does not stop the merge. When the forge refuses the merge on it (a required
+    check), rerun that run once as `../lighthouse-forge/<kind>.md §ci` says and watch again; when
+    it is cut off a second time, or §ci names no rerun, report it and stop watching.
 - Controller run, if present (the prompt ends in `(issue #<nr>, controller-run)` or
   `LIGHTHOUSE_CONTROLLER_RUN` is in the environment): `/lighthouse-write-handoff` posts
   `next: /lighthouse-close-issue <nr>`. Then stop.

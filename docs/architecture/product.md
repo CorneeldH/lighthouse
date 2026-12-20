@@ -118,7 +118,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   against those documents: an unknown ID or a lapsed tenet is a finding; an unset direction path
   skips that kind with a line saying so. It checks that the ID exists, not whether the work fits
   it: that is the reviewer's judgement. It is not in CI, because spec and plan are gitignored work files; `review-spec` and `review-plan` run it (issue #774).
-- **Triage and blockers.** `lighthouse triage` (`internal/cli/triage.go`) no longer stops an issue with an open blocker at gate 0: it judges the issue and writes the comment, and the issue stays off `Controller`.
+- **Triage and blockers.** `lighthouse triage` (`internal/cli/triage.go`) no longer stops an issue with an open blocker at gate 0: it judges the issue and writes the comment, and the issue stays off `Controller`, unless its only open blocker is already active (on `Controller`, or with an open run in the repo).
 - **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>`. Per red check,
   `internal/redcause` asks: is it also red on the default branch (`red_on_main`; null when
   unsure), does the diff touch the failed packages, and does the log match a known environment
@@ -156,7 +156,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/direction_test.go:TestDirectionCheckCommand` and `internal/cli/map_test.go:TestMapBrokenConfig`.
 - `post-artefact fetch` writes only what a trusted author posted,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
-- A command that fails exits with its own code, not a generic one, `internal/cli/root_test.go:TestExecuteExitError`.
+- A command that fails exits with its own code, not a generic one, `internal/cli/root_test.go:TestExecuteExitError`. A usage error cobra finds itself (an unknown flag, a wrong argument count) exits 2 via `usageExit`/`usageSelf`/`usageArgs` in `internal/cli/usageerrors.go`; `execute()` keeps 1 as its default. Only `hook` and `route-mark` keep 1; `TestEveryFlagCommandIsExit2OrKept` in `internal/cli/usageerrors_family_test.go` catches a new command without it.
 - Every command meets the agent checklist of [`docs/cli-inventory.md`](../cli-inventory.md), which the
   cobra tree generates (`-update`): `--json` or a reason, `Example:`, an `Exit:` line (0 ok, 1
   failure, 2 usage, 3 `COULD NOT CHECK`; the deviations are listed with an issue) and `agent.stdin`,
@@ -168,9 +168,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
   `internal/cli/jsonout_test.go:TestWriteJSON`; shapes: `Test{MeasureStartIssue,MeasureFixPR,CompareReviewers,Trajectory,WorktreeAudit,Report}JSON` in `internal/cli`.
-- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view
-  --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge
-  pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged),
+- `state show`, `run`, `tick` and `triage` have `--json` with the fields of their golden tests (`run` outcome: `started`, `not_accepted`, `pusher_next_tick`, `paused`, `deferred`, `failed` or `nothing_to_start`); exit codes are as without `--json`, a `state show` error stays plain text,
+  `internal/cli/state_json_test.go:TestStateShowJSON_Golden`, `internal/cli/run_json_test.go:TestRunJSON_Golden`, `internal/cli/tick_json_test.go:TestTickJSON_Golden`, `internal/cli/triage_json_test.go:TestTriageJSON_Golden` and `internal/cli/triage_json_test.go:TestTriageExitCodesUnchangedWithJSON`.
+- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged),
   `milestone create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`. `issue close`, `issue reopen`,
   `issue block` and `label create` give a minimal object because the forge returns nothing; `visibility` wraps its value.
   Text output and exit codes stay as they were, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`,

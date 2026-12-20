@@ -235,3 +235,45 @@ func TestMinDeltaForDuplication(t *testing.T) {
 		t.Errorf("0,05 -> 0,08 must stand out")
 	}
 }
+
+// importsRound is a fresh settled round with an imports head.
+func importsRound(id string, violations float64) Round {
+	return Round{Subject: id, Fresh: true, Decision: DecisionNothing, Heads: map[string]float64{importsAxis: violations}, Pairs: pairsNotMeasured}
+}
+
+// noContractsRound is a fresh settled round whose imports axis had no contracts.
+func noContractsRound(id string) Round {
+	return Round{Subject: id, Fresh: true, Decision: DecisionNothing, Heads: map[string]float64{},
+		Statuses: map[string]Status{importsAxis: StatusNoContracts}, Pairs: pairsNotMeasured}
+}
+
+// Classification: comparison. Fails if a round without contracts is read as 0 violations: then the
+// drop from 10 stands out, or four such rounds count as stable.
+func TestImportsNoContractsNeverNotable(t *testing.T) {
+	noContracts := RoundResult{Tree: Tree{SHA: treeSHA, Fresh: true}, Results: []Result{{Axis: importsAxis, Status: StatusNoContracts}}}
+	h := History{Rounds: []Round{importsRound("3", 10), importsRound("2", 10), importsRound("1", 10)}}
+	if got := Compare(h, noContracts, DefaultConfig(), true); !reflect.DeepEqual(got, Verdict{}) {
+		t.Errorf("Compare without contracts = %+v, want an empty verdict", got)
+	}
+	h = History{Rounds: []Round{noContractsRound("3"), noContractsRound("2"), noContractsRound("1")}}
+	if got := Compare(h, noContracts, DefaultConfig(), true); !reflect.DeepEqual(got, Verdict{}) {
+		t.Errorf("Compare of rounds without contracts = %+v, want an empty verdict", got)
+	}
+	measured := RoundResult{Tree: Tree{SHA: treeSHA, Fresh: true}, Results: []Result{importsMeasured(ContractCount{Name: contractCLI, Violations: 0})}}
+	if got := Compare(h, measured, DefaultConfig(), true); len(got.Stable) != 0 || len(got.Notable) != 0 {
+		t.Errorf("Compare after rounds without contracts = %+v, want nothing stable or notable", got)
+	}
+}
+
+func TestCompareImports(t *testing.T) {
+	cfg := DefaultConfig()
+	if got := minDeltaFor(cfg, importsAxis); got != cfg.MinDelta.Imports {
+		t.Fatalf("minDeltaFor = %v, want %v", got, cfg.MinDelta.Imports)
+	}
+	h := History{Rounds: []Round{importsRound("1", 3)}}
+	jump := RoundResult{Tree: Tree{SHA: treeSHA, Fresh: true}, Results: []Result{importsMeasured(ContractCount{Name: contractCLI, Violations: 6})}}
+	want := []Finding{{Axis: importsAxis, Base: 3, Current: 6}}
+	if got := Compare(h, jump, cfg, true); !reflect.DeepEqual(got.Notable, want) {
+		t.Errorf("Notable = %+v, want %+v", got.Notable, want)
+	}
+}
