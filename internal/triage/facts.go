@@ -115,6 +115,12 @@ func MarkerHolds(m protocol.TriageMarker, f Facts, l repoconfig.Labels) bool {
 	if m.Gate == "invariant" {
 		return len(Invariant(f.Labels, l)) > 0
 	}
+	if m.Gate == "0" {
+		// A gate 0 marker holds while Go still stops at gate 0; an old marker of an open blocker
+		// lapses, and the issue gets a judgment.
+		_, stop := FixedGate0(f, l)
+		return stop
+	}
 	for _, n := range m.Blockers {
 		for _, b := range f.Blockers {
 			if b.Issue == n && b.State == "OPEN" {

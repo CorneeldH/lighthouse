@@ -26,6 +26,8 @@ func promptFacts() Facts {
 	}
 }
 
+// Production change that turns it red: keeping the "Gate 0 was checked by Go: there is no open
+// block" line, or dropping the open-blocker sentences, or printing them with a fixed Gate0.
 func TestPrompt(t *testing.T) {
 	c := ctxNL()
 	c.Labels.LocationPrefix = "1-loc:"
@@ -50,13 +52,26 @@ func TestPrompt(t *testing.T) {
 			t.Errorf("prompt lacks %q", want)
 		}
 	}
-	if strings.Contains(p, "already decided") {
+	if strings.Contains(p, "Gate 0 is already decided by Go") {
 		t.Error("gate 0 note without Gate0")
+	}
+	for _, want := range []string{"judge gates 1 to 4", "the open blockers below hold the issue off Controller"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt with an open blocker lacks %q", want)
+		}
+	}
+	noBlock := promptFacts()
+	noBlock.Blockers = []forge.Blocker{{Issue: 4, State: "CLOSED"}}
+	if p := Prompt(noBlock, c); strings.Contains(p, "the open blockers below hold the issue off Controller") {
+		t.Error("open blocker sentence without an open blocker")
 	}
 	c.Gate0 = &Gate0{Blockers: []int{5}}
 	p = Prompt(promptFacts(), c)
-	if !strings.Contains(p, "Gate 0 is already decided") {
+	if !strings.Contains(p, "Gate 0 is already decided by Go") {
 		t.Error("gate 0 note missing")
+	}
+	if strings.Contains(p, "judge gates 1 to 4") {
+		t.Error("judge-all-gates sentence with a fixed Gate0")
 	}
 }
 

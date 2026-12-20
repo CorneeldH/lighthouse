@@ -69,6 +69,10 @@ func TestOfIgnoresKeysTheRepoLacks(t *testing.T) {
 	}
 }
 
+// Production change that turns it red: stopping on an open blocker without a label (or on a
+// blocked_issue with an open blocker) turns those rows into a stop; dropping the blocked_external
+// Blockers, or the blocked_issue stop without an open blocker, loses that stop; checking
+// blocked_issue before needs_session stops a needs_session issue.
 func TestGateZero(t *testing.T) {
 	l := repoconfig.Labels{
 		BlockedIssue: "3-blocked-issue", BlockedExternal: "3-blocked-external",
@@ -83,11 +87,14 @@ func TestGateZero(t *testing.T) {
 		stop     bool
 	}{
 		{"external label", []string{"3-blocked-external"}, nil, Stop{Label: "3-blocked-external"}, true},
-		{"open blocker no label", nil, open5, Stop{Blockers: []int{5}}, true},
+		{"external label with open blocker keeps the blockers", []string{"3-blocked-external"}, open5, Stop{Label: "3-blocked-external", Blockers: []int{5}}, true},
+		{"open blocker no label", nil, open5, Stop{}, false},
 		{"open blocker with needs-session", []string{"3-needs-session"}, open5, Stop{}, false},
 		{"blocked-issue with needs-session routes on", []string{"3-needs-session", "3-blocked-issue"}, nil, Stop{}, false},
 		{"blocked-external with needs-session routes on", []string{"3-needs-session", "3-blocked-external"}, open5, Stop{}, false},
-		{"open blocker with blocked-issue", []string{"3-blocked-issue"}, open5, Stop{Blockers: []int{5}, Label: "3-blocked-issue"}, true},
+		{"blocked-issue with open blocker", []string{"3-blocked-issue"}, open5, Stop{}, false},
+		{"blocked-issue closed blocker only (lapsed)", []string{"3-blocked-issue"}, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Stop{Label: "3-blocked-issue"}, true},
+		{"blocked-issue no relation (unlinked)", []string{"3-blocked-issue"}, nil, Stop{Label: "3-blocked-issue"}, true},
 		{"closed blockers only", nil, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Stop{}, false},
 		{"nothing", nil, nil, Stop{}, false},
 		{"blocked-issue before blocked-external", []string{"3-blocked-external", "3-blocked-issue"}, nil, Stop{Label: "3-blocked-issue"}, true},

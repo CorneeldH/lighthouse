@@ -133,6 +133,20 @@ func TestCandidateSkipsRouteMark(t *testing.T) {
 	}
 }
 
+// An old gate-0 marker written for an open blocker no longer holds: the issue is a candidate again.
+//
+// Production change that turns it red: MarkerHolds without the gate-0 early return keeps the
+// marker alive on the open blocker, so Candidate returns SkipMarker.
+func TestCandidateOldGate0MarkerWithOpenBlocker(t *testing.T) {
+	f := facts()
+	f.Status = "To do"
+	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
+	f.Comments = []Comment{trusted(`<!-- lighthouse: {"kind":"triage","version":1,"gate":"0","blockers":[5],"label":null} -->`)}
+	if got := Candidate(f, testCfg, testLabels); got != SkipNone {
+		t.Errorf("Candidate = %q, want %q", got, SkipNone)
+	}
+}
+
 func TestLastMarkerNewestTrustedWins(t *testing.T) {
 	cs := []Comment{
 		trusted(`<!-- lighthouse: {"kind":"triage","version":1,"gate":"4b"} -->`),
@@ -149,7 +163,17 @@ func TestLastMarkerNewestTrustedWins(t *testing.T) {
 	}
 }
 
+// Production change that turns it red: MarkerHolds without the gate-0 early return keeps an old
+// gate-0 marker alive on its open blocker (rows 1 and 2) or drops the lapsed/external label stops.
 func TestMarkerHolds(t *testing.T) {
+	const labelIssue, labelExternal = "3-blocked-issue", "3-blocked-external"
+	withLabels := func(ls ...string) func(*Facts) { return func(f *Facts) { f.Labels = ls } }
+	withBlockers := func(n int, state string, ls ...string) func(*Facts) {
+		return func(f *Facts) {
+			f.Blockers = []forge.Blocker{{Issue: n, State: state}}
+			f.Labels = ls
+		}
+	}
 	g0 := protocolMarker("0", []int{114}, "")
 	tests := []struct {
 		name string
@@ -157,12 +181,24 @@ func TestMarkerHolds(t *testing.T) {
 		mod  func(*Facts)
 		want bool
 	}{
-		{"gate 0 blocker open", g0, func(f *Facts) { f.Blockers = []forge.Blocker{{Issue: 114, State: "OPEN"}} }, true},
-		{"gate 0 blocker closed, no label", g0, func(f *Facts) { f.Blockers = []forge.Blocker{{Issue: 114, State: "CLOSED"}} }, false},
-		{"gate 0 closed but label stays", protocolMarker("0", []int{114}, "3-blocked-external"),
+		{"old gate 0, blocker still open, now a fixed block", g0, withBlockers(114, "OPEN"), false},
+		{"old gate 0 with blocked-issue, blocker still open", protocolMarker("0", []int{114}, labelIssue),
+			withBlockers(114, "OPEN", labelIssue), false},
+		{"gate 0 external label stays", protocolMarker("0", nil, labelExternal), withLabels(labelExternal), true},
+		{"gate 0 lapsed: blocked-issue, blocker closed", protocolMarker("0", nil, labelIssue),
+			withBlockers(114, "CLOSED", labelIssue), true},
+		{"blocked 4b, blocker open", protocolMarker("4b", []int{114}, ""), withBlockers(114, "OPEN"), true},
+		{"blocked 4b, blocker closed, blocked-issue stays", protocolMarker("4b", []int{114}, ""),
+			withBlockers(114, "CLOSED", labelIssue), false},
+		{"blocked 4a, one of two open", protocolMarker("4a", []int{114, 115}, ""),
+			func(f *Facts) {
+				f.Blockers = []forge.Blocker{{Issue: 114, State: "CLOSED"}, {Issue: 115, State: "OPEN"}}
+			}, true},
+		{"gate 0 blocker closed, no label", g0, withBlockers(114, "CLOSED"), false},
+		{"gate 0 closed but label stays", protocolMarker("0", []int{114}, labelExternal),
 			func(f *Facts) {
 				f.Blockers = []forge.Blocker{{Issue: 114, State: "CLOSED"}}
-				f.Labels = []string{"3-blocked-external"}
+				f.Labels = []string{labelExternal}
 			}, true},
 		{"invariant fixed", protocolMarker("invariant", nil, ""), func(f *Facts) { f.Labels = []string{"2-area:x"} }, false},
 		{"invariant still broken", protocolMarker("invariant", nil, ""), func(f *Facts) { f.Labels = nil }, true},

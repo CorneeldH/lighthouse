@@ -22,10 +22,13 @@ func protocolMarker(gate string, blockers []int, label string) markerCase {
 func (m markerCase) marker() protocol.TriageMarker {
 	return protocol.TriageMarker{
 		Gate: m.Gate, Blockers: m.Blockers, Label: m.Label,
-		Stop: m.Gate == "0" || m.Gate == "invariant" || m.Label != "",
+		Stop: m.Gate == "0" || m.Gate == "invariant" || m.Label != "" || len(m.Blockers) > 0,
 	}
 }
 
+// Production change that turns it red: FixedGate0 stopping on an open blocker (without a label or
+// next to blocked-issue), or dropping the stop for a lapsed or unlinked blocked-issue, or the
+// Blockers of a blocked-external stop.
 func TestFixedGate0(t *testing.T) {
 	open5 := []forge.Blocker{{Issue: 5, State: "OPEN"}}
 	tests := []struct {
@@ -36,9 +39,12 @@ func TestFixedGate0(t *testing.T) {
 		stop     bool
 	}{
 		{"external label", []string{"3-blocked-external"}, nil, Gate0{Label: "3-blocked-external"}, true},
-		{"open blocker no label", nil, open5, Gate0{Blockers: []int{5}}, true},
+		{"open blocker no label", nil, open5, Gate0{}, false},
 		{"open blocker with needs-session", []string{"3-needs-session"}, open5, Gate0{}, false},
-		{"open blocker with blocked-issue", []string{"3-blocked-issue"}, open5, Gate0{Blockers: []int{5}, Label: "3-blocked-issue"}, true},
+		{"open blocker with blocked-issue", []string{"3-blocked-issue"}, open5, Gate0{}, false},
+		{"blocked-issue closed blocker", []string{"3-blocked-issue"}, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Gate0{Label: "3-blocked-issue"}, true},
+		{"blocked-issue no relation", []string{"3-blocked-issue"}, nil, Gate0{Label: "3-blocked-issue"}, true},
+		{"external with open blocker", []string{"3-blocked-external"}, open5, Gate0{Blockers: []int{5}, Label: "3-blocked-external"}, true},
 		{"closed blockers only", nil, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Gate0{}, false},
 		{"nothing", nil, nil, Gate0{}, false},
 	}
