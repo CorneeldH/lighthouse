@@ -230,3 +230,7 @@ go run ./cmd/lighthouse pins check
 ```
 
 Alles op `current` (en lokaal `current` of `ahead`) betekent dat de pin klopt.
+
+## Een pin-integratie nalopen
+
+(wordt in dezelfde PR uitgewerkt)
