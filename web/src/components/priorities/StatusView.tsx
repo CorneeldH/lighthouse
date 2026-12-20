@@ -1,5 +1,7 @@
 import { useState, type JSX } from 'react'
 import { milestoneKey, statusBoard, type IssueStateName, type StatusCard } from '@/lib/priorities/derive'
+import { cn } from '@/lib/utils'
+import { HUMAN_TURN_CLASS, LINK_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { issueHref } from '@/lib/issueHref'
@@ -39,7 +41,7 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
             href={issueHref(card.repo, card.number, card.url)}
             target="_blank"
             rel="noreferrer"
-            className={`shrink-0 font-semibold text-link hover:underline${underlined ? ' underline underline-offset-2 decoration-2' : ''}`}
+            className={cn('shrink-0 font-semibold', LINK_CLASS, underlined && HUMAN_TURN_CLASS)}
           >
             {card.number}
           </a>
@@ -91,7 +93,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
               />
               <span
                 data-underlined={UNDERLINED.has(state) ? 'true' : undefined}
-                className={UNDERLINED.has(state) ? 'underline underline-offset-2 decoration-2' : undefined}
+                className={UNDERLINED.has(state) ? HUMAN_TURN_CLASS : undefined}
               >
                 {HEADINGS[state]}
               </span>
@@ -116,7 +118,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
                 data-testid="status-more"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((e) => !e)}
-                className="self-start text-xs text-link hover:underline"
+                className={`self-start text-xs ${LINK_CLASS}`}
               >
                 {expanded ? 'show less' : `+ ${cards.length - DONE_LIMIT} more`}
               </button>

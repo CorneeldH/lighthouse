@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react'
 import { type JSX, type ReactNode, useId } from 'react'
+import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
@@ -234,7 +235,7 @@ function ShapeLegend({ heading, items }: { heading: string; items: LegendShape[]
             />
             <span
               data-underlined={UNDERLINED.has(it.key) ? 'true' : undefined}
-              className={UNDERLINED.has(it.key) ? 'underline underline-offset-2 decoration-2' : undefined}
+              className={UNDERLINED.has(it.key) ? HUMAN_TURN_CLASS : undefined}
             >
               {it.label}
             </span>

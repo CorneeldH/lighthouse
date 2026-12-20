@@ -1,5 +1,6 @@
 import type { CSSProperties, FocusEventHandler, JSX, MouseEventHandler, PointerEventHandler } from 'react'
 import { issueHref } from '@/lib/issueHref'
+import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { GNode } from '@/lib/priorities/derive'
 import { Block } from './Block'
@@ -95,7 +96,7 @@ export function NodeCard({
       {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={node.title} />}
       <span
         data-underlined={underlined && !grey ? 'true' : undefined}
-        className={`flex-none text-compact font-semibold${underlined && !grey ? ' underline underline-offset-2 decoration-2' : ''}`}
+        className={`flex-none text-compact font-semibold${underlined && !grey ? ` ${HUMAN_TURN_CLASS}` : ''}`}
       >
         {label}
       </span>

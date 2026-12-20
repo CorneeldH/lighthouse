@@ -86,6 +86,23 @@ describe('StatusView', () => {
     expect(num(7).getAttribute('data-underlined')).toBe('true')
   })
 
+  it('underlines every number as a link and marks a human turn in the act colour', () => {
+    view([repo(A, [iss(5), iss(6, { labels: ['needs_session'] })])])
+    const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })
+    expect(num(5).className).toContain('underline')
+    expect(num(5).className).toContain('text-link')
+    expect(num(5).className).not.toContain('decoration-act-mark')
+    expect(num(6).className).toContain('decoration-act-mark')
+    expect(num(6).className).toContain('decoration-2')
+    expect(num(6).className).not.toContain('decoration-1')
+  })
+
+  it('marks the column heading of a human turn in the act colour', () => {
+    view([repo(A, [iss(6, { labels: ['needs_session'] })])])
+    const heading = screen.getByText('needs session')
+    expect(heading.className).toContain('decoration-act-mark')
+  })
+
   it('shows a blocked card in its own column with a cross and what it waits on', () => {
     view([
       repo(A, [
@@ -120,6 +137,8 @@ describe('StatusView', () => {
     fireEvent.click(more)
     expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(7)
     expect(screen.getByTestId('status-more').getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('status-more').className).toContain('underline-offset-2')
+    expect(screen.getByTestId('status-more').className).toContain('self-start text-xs')
     expect(screen.getByTestId('status-more').textContent).toBe('show less')
     fireEvent.click(screen.getByTestId('status-more'))
     expect(within(col('done')).getAllByTestId('status-card')).toHaveLength(5)

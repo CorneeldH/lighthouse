@@ -34,6 +34,7 @@ describe('Block shapes', () => {
     if (UNDERLINED.includes(state)) {
       expect(num.getAttribute('data-underlined')).toBe('true')
       expect(num.className).toContain('underline underline-offset-2 decoration-2')
+      expect(num.className).toContain('decoration-act-mark')
     } else {
       expect(num.hasAttribute('data-underlined')).toBe(false)
       expect(num.className).not.toContain('underline')

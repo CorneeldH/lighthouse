@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import type { ListRow } from '@/api/lighthouse'
+import { LINK_CLASS } from '@/components/linkClass'
 import { EmptyState } from '@/components/EmptyState'
 import { forgeErrorText, type TelemetryFilter } from '@/lib/api'
 import { useTelemetryTrajectories } from '@/lib/queries'
@@ -85,7 +86,7 @@ export function TrajectoryList({ filter }: { filter: TelemetryFilter }): JSX.Ele
               {sorted.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    <a href={`#telemetry/trajectory/${r.id}`} className="underline">
+                    <a href={`#telemetry/trajectory/${r.id}`} className={LINK_CLASS}>
                       {r.repo}
                     </a>
                   </td>

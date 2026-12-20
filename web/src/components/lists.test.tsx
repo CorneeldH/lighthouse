@@ -6,6 +6,7 @@ import { newQueryClient, queryKeys } from '@/lib/queries'
 import { CleanupList } from './CleanupList'
 import { QuestionList } from './QuestionList'
 import { Summary } from './Summary'
+import { LINK_CLASS } from './linkClass'
 import { roleClass, type Role } from './role'
 import { ReturnedList } from './ReturnedList'
 import { ScheduledFailures } from './ScheduledFailures'
@@ -67,6 +68,7 @@ describe('QuestionList', () => {
       expect(a.getAttribute('rel')).toBe('noopener noreferrer')
     }
     expect(screen.getByRole('link', { name: 'First' }).getAttribute('target')).toBe('_blank')
+    expect(screen.getByRole('link', { name: 'First' }).className).toContain(LINK_CLASS)
   })
 
   it('shows the kind of each question, decide or do', async () => {
@@ -525,6 +527,7 @@ describe('Summary', () => {
       const link = await within(nav).findByRole('link', { name: new RegExp(`^${count} ?${label}$`) })
       expect(link.getAttribute('href')).toBe(href)
       expect(link.getAttribute('target')).toBeNull()
+      expect(link.className).not.toContain('decoration-1')
       await waitFor(() => expect(link.textContent).toBe(`${count}${label}`))
       expect(link.querySelector('span')?.className).toContain(roleClass(role))
       // The name is the visible text, so it contains it (WCAG 2.5.3, axe label-content-name-mismatch).

@@ -24,6 +24,15 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
   )
 }
 
+describe('Toolbar legend', () => {
+  it('marks the human-turn states in the act colour', () => {
+    renderToolbar('deps')
+    const marked = document.querySelectorAll('[data-underlined]')
+    expect(marked.length).toBeGreaterThan(0)
+    for (const m of Array.from(marked)) expect(m.className).toContain('decoration-act-mark')
+  })
+})
+
 describe('Toolbar groups', () => {
   // Three kinds of control, three looks: the reader tells them apart without reading.
   it('shows the view as a tab with an underline, not as a filled pill', () => {
