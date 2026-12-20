@@ -18,7 +18,8 @@ import (
 func newGatherCommand() *cobra.Command {
 	var dbPath string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample),
+		Annotations: agentNotes(annOutput, "json"),
+		Example:     "  lighthouse gather .\n  lighthouse gather ../other-repo --db ./lighthouse.db",
 		Use:         "gather <repo-dir>",
 		Short:       "Print the snapshot of one repo as JSON",
 		Long: "Gather the snapshot of one repo, as tick would, and print it as JSON: the board items in\n" +

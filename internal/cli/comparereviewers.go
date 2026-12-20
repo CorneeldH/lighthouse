@@ -22,8 +22,9 @@ import (
 
 func newCompareReviewersCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample),
+		Annotations: agentNotes(annJSON, todoReportJSON),
 		Use:         "compare-reviewers",
+		Example:     "  lighthouse compare-reviewers",
 		Short:       "Measure what the second reviewer adds to the first (comparison 1 of #573; lighthouse repo only)",
 		Hidden:      true,
 		Long: "Reads the paired Codex review records of the data directory and the recovery after merge\n" +

@@ -15,7 +15,8 @@ import (
 // inspect reports the embedded UI; a stamp that is present adds a ui: line.
 func newVersionCommand(inspect func() web.Info) *cobra.Command {
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints the version line and the line of the embedded UI", annExample, todoExample),
+		Annotations: agentNotes(annJSON, "it prints the version line and the line of the embedded UI"),
+		Example:     "  lighthouse version",
 		Use:         "version",
 		Short:       "Print the version of this binary",
 		Long: "Print the version of this binary and, when the embedded UI has a stamp, its commit.\n\n" +
@@ -34,7 +35,8 @@ func newVersionCommand(inspect func() web.Info) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints -1, 0 or 1, a value a script reads as is", annExample, todoExample),
+		Annotations: agentNotes(annJSON, "it prints -1, 0 or 1, a value a script reads as is"),
+		Example:     "  lighthouse version compare v1.2.0 v1.10.0",
 		Use:         "compare <a> <b>",
 		Short:       "Print -1, 0 or 1 when version a is older than, equal to or newer than b",
 		Long: "Print -1, 0 or 1 when version a is older than, equal to or newer than b.\n\n" +

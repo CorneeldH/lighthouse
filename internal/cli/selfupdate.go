@@ -26,7 +26,8 @@ var selfupdateRun = selfupdate.Run
 
 func newChannelCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints one word, release or dev, that a script reads as is", annExample, todoExample),
+		Annotations: agentNotes(annJSON, "it prints one word, release or dev, that a script reads as is"),
+		Example:     "  lighthouse channel",
 		Use:         "channel",
 		Short:       "Print the stored self-update channel (release or dev)",
 		Long: "Print the stored self-update channel, release or dev.\n\n" +
@@ -50,7 +51,8 @@ func newChannelCommand() *cobra.Command {
 func newSelfUpdateCommand() *cobra.Command {
 	var unit, channel string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it replaces the binary and prints one line per step", annExample, todoExample),
+		Annotations: agentNotes(annJSON, "it replaces the binary and prints one line per step"),
+		Example:     "  lighthouse self-update --channel release",
 		Use:         "self-update",
 		Short:       "Replace this binary with the latest release, after verifying its checksum",
 		Long: "Replace this binary with the latest release of the channel, after verifying its checksum.\n\n" +

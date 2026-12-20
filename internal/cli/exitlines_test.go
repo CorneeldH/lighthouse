@@ -129,7 +129,7 @@ var exitPins = map[string]exitPin{
 }
 
 // issue992Commands are the commands that carried "→ #992" in the exit column of
-// docs/cli-inventory.md before this issue; each one must keep a pin.
+// the CLI inventory before this issue; each one must keep a pin.
 var issue992Commands = []string{
 	"ask",
 	"board-start",

@@ -46,15 +46,15 @@ func newComplexityCommand() *cobra.Command {
 		annotate(newComplexitySub("check", "Fail on a function above the hard limit or a counter above the baseline; --require-tight also fails on a counter below it",
 			"Exit: 0 within the limits | 1 a function above the hard limit, a counter above the baseline, or with --require-tight below it | 3 COULD NOT CHECK (a usage error included).",
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Run(o, env) }, false, true),
-			annJSON, todoCheckJSON, annExample, todoExample),
+			annJSON, todoCheckJSON),
 		annotate(newComplexitySub("show", "Print the counters and the functions above the hard limit",
 			"Exit: 0 printed | 3 COULD NOT CHECK (a usage error included). It never judges, so never 1.",
 			func(o complexity.Options, env complexity.Env, _ bool) int { return complexity.Show(o, env) }, false, false),
-			annJSON, todoCheckJSON, annExample, todoExample),
+			annJSON, todoCheckJSON),
 		annotate(newComplexitySub("tighten", "Lower the baseline to the measured counters; --init writes it from the measurement",
 			"Exit: 0 the baseline lowered, or nothing to lower | 1 a counter above the baseline, so nothing is written | 3 COULD NOT CHECK (a usage error included).",
 			func(o complexity.Options, env complexity.Env, init bool) int { return complexity.Tighten(o, env, init) }, true, false),
-			annJSON, "it writes the baseline file; the file is the result", annExample, todoExample),
+			annJSON, "it writes the baseline file; the file is the result"),
 		newComplexityRootsCommand(),
 	)
 	return parent
@@ -64,16 +64,20 @@ func newComplexitySub(name, short, long string, run func(complexity.Options, com
 	var selected []string
 	var initFlag, tightFlag bool
 	use := name + " [--lang go|node]..."
+	example := "  lighthouse complexity " + name + " --lang go"
 	if hasInit {
 		use += " [--init]"
+		example += "\n  lighthouse complexity " + name + " --init"
 	}
 	if hasTight {
 		use += " [--require-tight]"
+		example += "\n  lighthouse complexity " + name + " --require-tight"
 	}
 	c := &cobra.Command{
-		Use:   use,
-		Short: short,
-		Long:  long,
+		Use:     use,
+		Short:   short,
+		Long:    long,
+		Example: example,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return complexityUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))
@@ -101,10 +105,11 @@ func newComplexitySub(name, short, long string, run func(complexity.Options, com
 func newComplexityRootsCommand() *cobra.Command {
 	var lang string // lighthouse: allow-language
 	c := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints one Node root per line for the script that installs them", annExample, todoExample),
+		Annotations: agentNotes(annJSON, "it prints one Node root per line for the script that installs them"),
 		Use:         "roots --lang node",
 		Short:       "Print the Node roots to install before the complexity check, one per line",
 		Long:        "Exit: 0 printed | 3 COULD NOT CHECK (a missing or other --lang, an error and a usage error included).",
+		Example:     "  lighthouse complexity roots --lang node",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return complexityUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))

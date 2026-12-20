@@ -20,7 +20,7 @@ const (
 )
 
 // axisLabels is the report label of each axis.
-var axisLabels = map[string]string{changeAmpAxis: "change amp.", hotspotsAxis: "hotspots"}
+var axisLabels = map[string]string{changeAmpAxis: "change amp.", hotspotsAxis: "hotspots", duplicationAxis: "duplicatie"}
 
 func axisLabel(axis string) string {
 	if l, ok := axisLabels[axis]; ok {
@@ -36,8 +36,27 @@ func headText(axis string, v float64) string {
 		return "p90 " + formatNL(v, 0)
 	case hotspotsAxis:
 		return "top10 " + formatNL(v, 0)
+	case duplicationAxis:
+		return "ratio " + formatNL(v, headDecimals(axis))
 	}
 	return formatNL(v, 0)
+}
+
+// headDecimals is the number of decimals of the headline of axis: a ratio below 1 needs three,
+// formatting it with 0 would print 0.
+func headDecimals(axis string) int {
+	if axis == duplicationAxis {
+		return 3
+	}
+	return 0
+}
+
+// headGap is the text between the headline and the parenthesis with the previous value.
+func headGap(axis string) string {
+	if axis == duplicationAxis {
+		return "  "
+	}
+	return " "
 }
 
 // FormatRound prints one measured round: per axis its headline and detail lines, or
@@ -66,9 +85,12 @@ func resultLine(res Result) string {
 }
 
 // diffText is the difference of cur against base: `+7,9 %`, or the absolute difference when base is 0.
-func diffText(base, cur float64) string {
+func diffText(base, cur float64) string { return diffDecimals(base, cur, 0) }
+
+// diffDecimals is diffText with the decimals of an absolute difference.
+func diffDecimals(base, cur float64, decimals int) string {
 	if base == 0 {
-		return signed(cur-base, 0)
+		return signed(cur-base, decimals)
 	}
 	return signed((cur-base)/base*100, 1) + " %"
 }
@@ -99,14 +121,25 @@ func FormatReportAxis(h History, rr *RoundResult, _ Config, axis string) string 
 	if len(rounds) > 0 {
 		b.WriteString("laatste geplande ronde  " + roundTitle(rounds[0]) + "\n")
 	}
-	if axis == "" || axis == changeAmpAxis {
-		b.WriteString(changeAmpReport(h.Months))
-	}
-	if axis == "" || axis == hotspotsAxis {
-		b.WriteString(hotspotsReport(rounds))
-	}
+	b.WriteString(axisReports(h, rounds, axis))
 	if h.Manual != nil && (len(h.Rounds) == 0 || h.Manual.At.After(h.Rounds[0].At)) {
 		b.WriteString(manualLine(*h.Manual, axis))
+	}
+	return b.String()
+}
+
+// axisReports is the report of each axis in report order, or of axis alone when it is set.
+func axisReports(h History, rounds []Round, axis string) string {
+	var b strings.Builder
+	want := func(name string) bool { return axis == "" || axis == name }
+	if want(changeAmpAxis) {
+		b.WriteString(changeAmpReport(h.Months))
+	}
+	if want(hotspotsAxis) {
+		b.WriteString(headReport(hotspotsAxis, rounds, func(r Round) string { return pairsText(r.Pairs) }))
+	}
+	if want(duplicationAxis) {
+		b.WriteString(headReport(duplicationAxis, rounds, dupText))
 	}
 	return b.String()
 }
@@ -115,16 +148,40 @@ func FormatReportAxis(h History, rr *RoundResult, _ Config, axis string) string 
 func roundOf(rr RoundResult) Round {
 	rd := Round{Fresh: rr.Tree.Fresh, Decision: DecisionNothing, Heads: map[string]float64{}, Pairs: pairsNotMeasured}
 	for _, res := range rr.Results {
-		if res.Axis == hotspotsAxis && res.Head != nil {
-			rd.Heads[hotspotsAxis] = *res.Head
-		}
-		for _, s := range res.Scores {
-			if s.Name == namePairs && s.Value != nil {
-				rd.Pairs = *s.Value
-			}
-		}
+		addResult(&rd, res)
 	}
 	return rd
+}
+
+// addResult copies the stored-round fields of one axis result into rd.
+func addResult(rd *Round, res Result) {
+	if res.Head != nil && (res.Axis == hotspotsAxis || res.Axis == duplicationAxis) {
+		rd.Heads[res.Axis] = *res.Head
+	}
+	if res.Axis == duplicationAxis {
+		rd.Dup = dupOfScores(res.Scores)
+	}
+	for _, s := range res.Scores {
+		if s.Name == namePairs && s.Value != nil {
+			rd.Pairs = *s.Value
+		}
+	}
+}
+
+// dupOfScores reads lines and clones from the scores of a duplication result; nil when either is missing.
+func dupOfScores(scores []Score) *DupCounts {
+	vals := map[string]float64{}
+	for _, s := range scores {
+		if s.Value != nil {
+			vals[s.Name] = *s.Value
+		}
+	}
+	l, okL := vals[nameDupLines]
+	c, okC := vals[nameDupClones]
+	if !okL || !okC {
+		return nil
+	}
+	return &DupCounts{Lines: l, Clones: c}
 }
 
 // roundTitle is the date of a round and what is wrong with it: verouderd (frozen tree) and open
@@ -152,7 +209,18 @@ func manualLine(r Round, axis string) string {
 	if v, ok := r.Heads[hotspotsAxis]; ok && (axis == "" || axis == hotspotsAxis) {
 		line += "  " + axisLabel(hotspotsAxis) + " " + headText(hotspotsAxis, v) + pairsText(r.Pairs)
 	}
+	if v, ok := r.Heads[duplicationAxis]; ok && (axis == "" || axis == duplicationAxis) {
+		line += "  " + axisLabel(duplicationAxis) + " " + headText(duplicationAxis, v) + dupText(r)
+	}
 	return line + "\n"
+}
+
+// dupText is the counts behind the duplication ratio, or nothing when the round stored none.
+func dupText(r Round) string {
+	if r.Dup == nil {
+		return ""
+	}
+	return "   " + formatNL(r.Dup.Lines, 0) + " regels in " + formatNL(r.Dup.Clones, 0) + " klonen"
 }
 
 func pairsText(pairs float64) string {
@@ -195,24 +263,24 @@ func monthLines(months []Month) string {
 	return b.String()
 }
 
-// hotspotsReport is the headline of the newest round against the round before it that measured it.
-func hotspotsReport(rounds []Round) string {
-	label := fmt.Sprintf("%-*s", labelWidth, axisLabel(hotspotsAxis))
+// headReport is the headline of axis in the newest round against the round before it that measured
+// it; extra adds the text after it.
+func headReport(axis string, rounds []Round, extra func(Round) string) string {
+	label := fmt.Sprintf("%-*s", labelWidth, axisLabel(axis))
 	if len(rounds) == 0 {
 		return label + textNotMeasure + "\n"
 	}
-	cur, ok := rounds[0].Heads[hotspotsAxis]
+	cur, ok := rounds[0].Heads[axis]
 	if !ok {
 		return label + textNotMeasure + "\n"
 	}
-	line := label + headText(hotspotsAxis, cur)
-	prev, found := previousHead(rounds[1:], hotspotsAxis)
-	if found {
-		line += " (vorige " + formatNL(prev, 0) + ", " + diffText(prev, cur) + ")"
+	line := label + headText(axis, cur) + headGap(axis)
+	if prev, found := previousHead(rounds[1:], axis); found {
+		line += "(vorige " + formatNL(prev, headDecimals(axis)) + ", " + diffDecimals(prev, cur, headDecimals(axis)) + ")"
 	} else {
-		line += " (" + textNoPrevious + ")"
+		line += "(" + textNoPrevious + ")"
 	}
-	return line + pairsText(rounds[0].Pairs) + "\n"
+	return line + extra(rounds[0]) + "\n"
 }
 
 func previousHead(rounds []Round, axis string) (float64, bool) {

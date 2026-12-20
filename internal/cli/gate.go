@@ -45,7 +45,8 @@ func newGateCommand() *cobra.Command {
 	}
 	gateCmd.AddCommand(&cobra.Command{
 		Use:                "go -- CMD...",
-		Annotations:        agentNotes(annStdin, "passthrough", annJSON, "it passes the output of the command it runs through unchanged", annExample, todoExample),
+		Annotations:        agentNotes(annStdin, "passthrough", annJSON, "it passes the output of the command it runs through unchanged"),
+		Example:            "  lighthouse gate go -- go test -race",
 		Short:              "Run CMD on the Go packages the commit touches",
 		Long:               "Exit: the exit code of CMD, passed through (0 when it passes) | 3 COULD NOT CHECK (no command after --, or nothing could be tested).",
 		DisableFlagParsing: true,
@@ -63,7 +64,8 @@ func newGateCommand() *cobra.Command {
 	})
 	gateCmd.AddCommand(&cobra.Command{
 		Use:                "node [--dir DIR] [--also PATH]... [--drift SCRIPT=PATH]... -- SCRIPT...",
-		Annotations:        agentNotes(annStdin, "passthrough", annJSON, "it passes the output of the npm scripts it runs through unchanged", annExample, todoExample),
+		Annotations:        agentNotes(annStdin, "passthrough", annJSON, "it passes the output of the npm scripts it runs through unchanged"),
+		Example:            "  lighthouse gate node --dir web --also .github/workflows/ci.yml -- lint typecheck test",
 		Short:              "Run npm scripts when the commit touches a package directory",
 		Long:               "Exit: the exit code of the first failing npm script, passed through (0 when they pass) | 3 COULD NOT CHECK (a usage error, or nothing could be tested).",
 		DisableFlagParsing: true,

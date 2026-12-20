@@ -23,7 +23,8 @@ func newMeasureFixPRKPICommand() *cobra.Command {
 func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Options, io.Writer, io.Writer) int) *cobra.Command {
 	var dir, since string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample),
+		Annotations: agentNotes(annJSON, todoReportJSON),
+		Example:     "  lighthouse " + name + "\n  lighthouse " + name + " " + metrics[0] + " --since 2026-12-01",
 		Use:         name + " [" + strings.Join(metrics, "|") + "]",
 		Short:       "Measure the " + skill + " skill from the Claude Code transcripts",
 		Long: "Measure the " + skill + " skill from the Claude Code transcripts, as a JSON table or one row.\n\n" +
