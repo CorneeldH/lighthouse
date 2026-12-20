@@ -222,7 +222,7 @@ Then execute the reported route:
 | gate `0` (**unknown**; in a controller run, if present, also **lapsed** or **unlinked**) | stop, with the reason from the line; no board, no route, no handoff: the human repairs the relation or the label |
 | gate `1` | call that skill, done |
 | gate `2` | `superpowers:systematic-debugging` |
-| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_session` and run `/lighthouse-review-spec` if installed (*Gate 4c: from spec to plan*) |
+| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_session` and run `/lighthouse-review-spec` if installed (*Gate 4c: from spec to plan*); brainstorming always writes a spec in `lighthouse config paths.specs`, even if the change would fit in one message; if it does fit in one message the issue belonged to route 4a: report that and stop |
 | gate `4b` | `superpowers:writing-plans` |
 | gate `4a` | execute directly |
 
@@ -273,6 +273,13 @@ lighthouse forge issue edit <nr> --remove-label "$(lighthouse config labels.need
 
 Skip it when the issue does not carry `labels.needs_session`. A spec the user has not approved
 leaves the label on.
+
+At gate 4c, tell `superpowers:brainstorming` that it ALWAYS writes a spec in
+`lighthouse config paths.specs`, even when superpowers 7.1 offers the short path ("the whole change
+fits in a message"). If it takes that path anyway, or the change fits in one message, the issue is
+route 4a: report that (`#<nr> … 4a: <reason>`) and stop, with no build in the spec session. The
+report also says that the human removes `labels.needs_session` (or approves that), so that the next
+pickup routes 4a instead of 4c again.
 
 **Gate 4c: from spec to plan.** Once the user has approved the spec, call
 `/lighthouse-review-spec <absolute spec path>` (if installed) in this session, without a question:
@@ -377,6 +384,10 @@ plugin's own folder. Name the file form too, `<date>-issue-<nr>-<slug>.md` for a
 `<date>-issue-<nr>-<slug>-design.md` for a spec, instead of the superpowers default
 `<date>-<topic>-design.md`: `/lighthouse-write-pr` finds a work file only by `-issue-<nr>-` in its
 name.
+
+The spec is committed only when it is tracked (`git check-ignore -q <spec>` exits non-zero), never
+with `git add -f`; the brainstorming instruction `git add -- "<path>" && git commit …` therefore does
+not apply to an ignored path: the spec stays a work file.
 
 Hand `superpowers:brainstorming` three more instructions. It ends at the approved spec and does
 not call `superpowers:writing-plans`: the spec review comes first (*Gate 4c: from spec to plan*).

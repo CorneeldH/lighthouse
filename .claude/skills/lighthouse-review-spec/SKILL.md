@@ -13,21 +13,24 @@ reviewer delivers findings, *you* decide what is real.
 
 ## Why this skill exists
 
-Superpowers' `brainstorming` (7.0) dispatches a **builder check** before the handover
+Superpowers' `brainstorming` (7.1) dispatches a **builder check** before the handover
 (`skills/brainstorming/builder-check-prompt.md`): a fresh subagent reads the design as the one
 who has to build it and reports only the questions where a wrong guess matters. It asks *where
 do I have to guess?*, while the user is still there, and gets only the document: it checks
 nothing against the codebase.
+It runs only for a full spec; for a small change the short design goes straight to the human
+partner without it.
 
 A first sieve, no check against the code. This skill is the second sieve: it asks *does this
 match the real code?*, and runs on the written spec.
 
 | Layer | Who | Catches |
 |---|---|---|
-| 1 | superpowers builder check, fresh subagent, before the handover | spots to guess that only the user can decide |
+| 1 | superpowers builder check (full spec only), fresh subagent, before the handover | spots to guess that only the user can decide |
 | 2 | this skill: Codex and Opus side by side in round 1, clean context, read-only | does the spec match the real code, what breaks on implementation |
 
-We do not replace layer 1: it runs in brainstorming anyway and catches something else.
+We do not replace layer 1: it catches something else. It runs only for a full spec, so a short
+spec has no layer 1 and this skill is then the only sieve.
 
 Discovery and verification long shared one mechanism: every round was a full review, so every
 round also found new criticism instead of converging. Since then only round 1 is discovery;
