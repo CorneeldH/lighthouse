@@ -15,7 +15,7 @@ type Finding struct {
 
 // Analyse returns the weakening findings of a commit: per file, per case in
 // the order deleted-test, added-skip, inline-suppress, followed by the
-// loosened-config findings.
+// loosened-config findings and fix-without-test.
 func Analyse(c Commit) ([]Finding, error) {
 	addedNames := addedTestNames(c.Diff)
 	removed := lineSet(c.Diff, func(f FileDiff) []string { return f.Removed })
@@ -38,7 +38,36 @@ func Analyse(c Commit) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(out, cfg...), nil
+	out = append(out, cfg...)
+	if fd := fixWithoutTest(c); fd != nil {
+		out = append(out, *fd)
+	}
+	return out, nil
+}
+
+// fixSubject matches the subject of a conventional fix commit.
+var fixSubject = regexp.MustCompile(`^fix(\([^)]*\))?!?:`)
+
+// fixWithoutTest returns the fix-without-test finding of a commit, or nil: a
+// fix commit that touches no test file and nothing under testdata/. Manifest
+// paths do not count; when none remains the commit logs nothing.
+func fixWithoutTest(c Commit) *Finding {
+	if !fixSubject.MatchString(c.Subject) {
+		return nil
+	}
+	left := 0
+	for _, f := range c.Diff {
+		if IsTestFile(f.Path) || underTestdata(f.Path) {
+			return nil
+		}
+		if !c.Manifest[f.Path] {
+			left++
+		}
+	}
+	if left == 0 {
+		return nil
+	}
+	return &Finding{Case: "fix-without-test", Subject: c.Subject}
 }
 
 // lineSet collects the trimmed lines that pick selects over all files.

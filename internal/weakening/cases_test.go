@@ -149,3 +149,49 @@ func TestFindingsOrderPerFileThenCase(t *testing.T) {
 		t.Errorf("order %v, want %v", order, want)
 	}
 }
+
+func fixCommit(t *testing.T, subject, fixture string, manifest ...string) Commit {
+	t.Helper()
+	c := caseCommit(t, "fix/"+fixture, manifest...)
+	c.Subject = subject
+	return c
+}
+
+func TestFixWithoutTest(t *testing.T) {
+	for _, subject := range []string{"fix: a bug", "fix(cli): a bug", "fix(cli)!: a bug", "fix!: a bug"} {
+		t.Run(subject, func(t *testing.T) {
+			got, err := Analyse(fixCommit(t, subject, "code"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []Finding{{Case: "fix-without-test", Subject: subject}}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestFixWithoutTestNegatives(t *testing.T) {
+	for _, tc := range []struct {
+		name, subject, fixture string
+		manifest               []string
+	}{
+		{"feat", "feat: new", "code", nil},
+		{"fixup", "fixup! fix: a bug", "code", nil},
+		{"prefix word", "fixes: a bug", "code", nil},
+		{"with test file", "fix: a bug", "withtest", nil},
+		{"golden file only", "fix: a bug", "golden", nil},
+		{"all in manifest", "fix: a bug", "code", []string{"internal/x/x.go"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Analyse(fixCommit(t, tc.subject, tc.fixture, tc.manifest...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 0 {
+				t.Errorf("got %+v, want none", got)
+			}
+		})
+	}
+}

@@ -66,6 +66,11 @@ func Excluded(p string, manifest map[string]bool) bool {
 	if manifest[p] {
 		return true
 	}
+	return underTestdata(p)
+}
+
+// underTestdata reports whether the path lies in a directory named testdata.
+func underTestdata(p string) bool {
 	dir, _ := path.Split(p)
 	for _, part := range strings.Split(dir, "/") {
 		if part == "testdata" {
