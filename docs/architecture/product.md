@@ -226,8 +226,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   adds/edits matches `places.golden`: a new `init` target without a row fails the site test,
   `internal/initcmd/places_test.go:TestPlacesGolden` and
   `docs/site/test/repo.test.mjs` (test "the map matches the places init writes").
-- Every key of `config.py` is on the config map, and no controller or dispatch option is,
-  `docs/site/test/config.test.mjs` (test "every key is on the map").
+- Every key of `config.py`, also an init-only one like `init.dependabot`, is on the config map, and
+  no controller or dispatch option is, `docs/site/test/config.test.mjs` (test "every key is on the map").
 - `direction check` stays silent when none of `paths.strategy`, `paths.tenets` and `paths.areas`
   is set; one key set opts the repo in and the unset ones are errors naming the key. It reuses
   `labels.ParseTaxonomy`, with no second parser for the area table,

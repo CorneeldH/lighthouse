@@ -710,5 +710,13 @@
   "rc": 0,
   "stdout": "evidence\n",
   "stderr": ""
+ },
+ {
+  "args": [
+   "init.dependabot"
+  ],
+  "rc": 0,
+  "stdout": "false\n",
+  "stderr": ""
  }
 ]

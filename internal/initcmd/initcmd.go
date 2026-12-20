@@ -239,7 +239,8 @@ func execute(o Options) error {
 	}
 
 	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
+	dep := readDependabotKey(lookup, kind)
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -686,17 +687,19 @@ func writes(a reconcile.Action, force bool) bool {
 
 // seeding is what buildPlan seeds besides the units: files that are the project's once written.
 type seeding struct {
-	labelsPath         string // "" without --labels
-	labelsTemplate     []byte
-	direction          bool // wantsDirection
-	dependabot         bool // the forge is github
-	directionTemplates map[string][]byte
-	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
-	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
-	worktreeValue      string       // `[worktree] root` as configured, "" for the default
-	secretScanStand    levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
-	glossary           bool         // the glossary component is on and the core package ships the template
-	glossaryTemplate   []byte
+	labelsPath           string // "" without --labels
+	labelsTemplate       []byte
+	direction            bool   // wantsDirection
+	dependabot           bool   // the forge is github
+	dependabotOff        bool   // [init] dependabot = false
+	dependabotUnreadable string // why init.dependabot could not be read, "" when it could
+	directionTemplates   map[string][]byte
+	writeLevel           string       // the level to write into lighthouse.toml, "" when it stays
+	memoryStand          levels.Stand // the stand of memory-gate; on when no level names it
+	worktreeValue        string       // `[worktree] root` as configured, "" for the default
+	secretScanStand      levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
+	glossary             bool         // the glossary component is on and the core package ships the template
+	glossaryTemplate     []byte
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -966,7 +969,7 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 		return err
 	}
 	if seeds.dependabot {
-		if err := dependabotPlan(root, o, load); err != nil {
+		if err := dependabotPlan(root, o, seeds.dependabotOff, seeds.dependabotUnreadable, load); err != nil {
 			return err
 		}
 	}

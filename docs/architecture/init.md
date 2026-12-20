@@ -122,7 +122,8 @@ uses (`lighthouse.toml`, `host.toml`).
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
   answers. Uninstall leaves the seeded files, the host file and the labels on the forge in place
   and reports them. An existing seeded file is reported as `<kind>: <path> present`, the direction
-  documents as one line (`direction: 3 documents present`),
+  documents as one line (`direction: 3 documents present`); `[init] dependabot = false` declines
+  the seeding, also over an existing file, `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
   `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template

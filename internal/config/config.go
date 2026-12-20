@@ -173,6 +173,7 @@ var schema = []struct{ key, kind string }{
 	{"imports.check", kBool},
 	{"pr_gate.issue", kStr},
 	{"security.github", kStrs},
+	{"init.dependabot", kBool},
 }
 
 // defaults is the value of an absent key. A key in schema without a default is optional: not

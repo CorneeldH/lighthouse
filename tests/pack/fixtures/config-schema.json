@@ -291,6 +291,10 @@
   [
    "security.github",
    "list[str]"
+  ],
+  [
+   "init.dependabot",
+   "bool"
   ]
  ],
  "defaults": {

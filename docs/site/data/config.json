@@ -1246,6 +1246,28 @@
           ]
         },
         {
+          "table": "init",
+          "title": "Init",
+          "about": "What `lighthouse init` seeds besides the pack files.",
+          "keys": [
+            {
+              "key": "init.dependabot",
+              "level": "advanced",
+              "required": "no",
+              "about": "Whether `init` seeds .github/dependabot.yml. With false, init skips it and reports `dependabot: skipped by lighthouse.toml`; an existing file stays.",
+              "example": false,
+              "options": [
+                true,
+                false
+              ],
+              "readers": [
+                "internal/initcmd/initcmd.go",
+                "internal/initcmd/dependabot.go"
+              ]
+            }
+          ]
+        },
+        {
           "table": "worktree_audit",
           "title": "Worktree audit",
           "about": "Worktrees and branches that the worktree audit never proposes to remove.",

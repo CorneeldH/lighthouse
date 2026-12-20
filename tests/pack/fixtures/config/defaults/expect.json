@@ -406,5 +406,13 @@
   "rc": 0,
   "stdout": "dependabot\ndependency-review\ncodeql\n",
   "stderr": ""
+ },
+ {
+  "args": [
+   "init.dependabot"
+  ],
+  "rc": 1,
+  "stdout": "",
+  "stderr": "config: init.dependabot is not set\n"
  }
 ]

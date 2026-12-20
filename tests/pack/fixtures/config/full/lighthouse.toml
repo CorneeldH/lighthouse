@@ -104,3 +104,6 @@ check = false
 
 [pr_gate]
 issue = "evidence"
+
+[init]
+dependabot = false
