@@ -114,9 +114,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `map` | no | group | group | group | group |
 | `map check` | no | → #988 | → #991 | yes | none |
 | `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | yes | none |
-| `measure-fix-pr-kpi` | no | → #989 | → #991 | → #992 | none |
+| `measure-fix-pr-kpi` | no | flag | → #991 | → #992 | none |
 | `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | → #991 | yes | none |
-| `measure-start-issue-kpi` | no | → #989 | → #991 | → #992 | none |
+| `measure-start-issue-kpi` | no | flag | → #991 | → #992 | none |
 | `memory` | no | group | group | group | group |
 | `memory scan` | no | format | → #991 | → #992 | none |
 | `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | → #991 | → #992 | none |

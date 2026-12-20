@@ -12,18 +12,19 @@ import (
 // newMeasureStartIssueKPICommand is `lighthouse measure-start-issue-kpi [metric]`. The package
 // kpi writes the table and the messages; the exit code is returned silently.
 func newMeasureStartIssueKPICommand() *cobra.Command {
-	return newMeasureCommand("measure-start-issue-kpi", "lighthouse-start-issue", kpi.StartIssueMetrics, kpi.RunStartIssue)
+	return newMeasureCommand("measure-start-issue-kpi", "lighthouse-start-issue", kpi.StartIssueMetrics, kpi.RunStartIssue, kpi.BuildStartIssue)
 }
 
 // newMeasureFixPRKPICommand is `lighthouse measure-fix-pr-kpi [metric]`.
 func newMeasureFixPRKPICommand() *cobra.Command {
-	return newMeasureCommand("measure-fix-pr-kpi", "lighthouse-fix-pr", kpi.FixPRMetrics, kpi.RunFixPR)
+	return newMeasureCommand("measure-fix-pr-kpi", "lighthouse-fix-pr", kpi.FixPRMetrics, kpi.RunFixPR, kpi.BuildFixPR)
 }
 
-func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Options, io.Writer, io.Writer) int) *cobra.Command {
+func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Options, io.Writer, io.Writer) int, build func(kpi.Options, io.Writer) (kpi.Table, int)) *cobra.Command {
 	var dir, since string
+	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
 		Use:         name + " [" + strings.Join(metrics, "|") + "]",
 		Short:       "Measure the " + skill + " skill from the Claude Code transcripts",
 		Args:        cobra.ArbitraryArgs,
@@ -42,6 +43,13 @@ func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Option
 			if cmd.Flags().Changed("since") {
 				opts.Since = &since
 			}
+			if asJSON {
+				table, code := build(opts, errOut)
+				if code != 0 {
+					return &exitError{code: code, err: errSilent}
+				}
+				return writeJSON(cmd.OutOrStdout(), table)
+			}
 			if code := run(opts, cmd.OutOrStdout(), errOut); code != 0 {
 				return &exitError{code: code, err: errSilent}
 			}
@@ -50,5 +58,6 @@ func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Option
 	}
 	cmd.Flags().StringVar(&dir, "dir", "", "transcript directory (default: this repo's Claude Code projects directory)")
 	cmd.Flags().StringVar(&since, "since", "", "YYYY-MM-DD; only records from this day on")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the table as one line of JSON")
 	return cmd
 }
