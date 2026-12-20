@@ -235,22 +235,29 @@ func TestCoreLevelsTable(t *testing.T) {
 	if _, ok := f.Levels["strict"].Components["vuln-scan"]; ok {
 		t.Error("strict names vuln-scan: it must be on")
 	}
-	// Strict names only the log-only hooks that count what happens, never a switched-off component.
-	if got := f.Levels["strict"].Components; len(got) != 1 || got["test-weakening-check"] != levels.StandLog {
-		t.Errorf("strict components = %v, want only test-weakening-check at log", got)
-	}
-	for _, level := range []string{"light", "standard", "strict"} {
-		if got := f.Levels[level].Components["test-weakening-check"]; got != levels.StandLog {
-			t.Errorf("%s test-weakening-check = %q, want log", level, got)
-		}
-	}
-	if slices.Contains(levels.CoreGates, "test-weakening-check") {
-		t.Error("test-weakening-check is a core gate: it never blocks")
-	}
 	for _, c := range []string{"skill:review-spec", "skill:review-plan"} {
 		if f.Levels["standard"].Components[c] != levels.StandOff || f.Levels["strict"].Components[c] == levels.StandOff {
 			t.Errorf("%s should be off at standard and on at strict", c)
 		}
+	}
+}
+
+// weakeningCheck is the log-only hook that counts weakened tests; it is the one component strict names.
+const weakeningCheck = "test-weakening-check"
+
+// Red when test-weakening-check is not at log in every level, is a core gate, or strict names more than it.
+func TestWeakeningCheckIsLogInEveryLevel(t *testing.T) {
+	f := shipped(t)["core"].Levels
+	if got := f.Levels["strict"].Components; len(got) != 1 || got[weakeningCheck] != levels.StandLog {
+		t.Errorf("strict components = %v, want only %s at log", got, weakeningCheck)
+	}
+	for _, level := range f.Order {
+		if got := f.Levels[level].Components[weakeningCheck]; got != levels.StandLog {
+			t.Errorf("%s %s = %q, want log", level, weakeningCheck, got)
+		}
+	}
+	if slices.Contains(levels.CoreGates, weakeningCheck) {
+		t.Errorf("%s is a core gate: it never blocks", weakeningCheck)
 	}
 }
 

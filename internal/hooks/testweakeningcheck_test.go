@@ -90,10 +90,15 @@ func (r *weakRepo) commit(tree, subject string) string {
 // call runs the hook as the Bash call number id of the session.
 func (r *weakRepo) call(stand, command, id string) hook.Result {
 	r.t.Helper()
-	return call(r.t, TestWeakeningCheck, stand, map[string]any{
+	return call(r.t, TestWeakeningCheck, stand, r.payload(command, id))
+}
+
+// payload is the hook payload of the Bash call number id of the session.
+func (r *weakRepo) payload(command, id string) map[string]any {
+	return map[string]any{
 		"session_id": "s1", "tool_use_id": id, "cwd": r.dir,
 		"tool_input": map[string]any{"command": command},
-	})
+	}
 }
 
 func (r *weakRepo) nextID() string {
@@ -301,29 +306,41 @@ func TestOnStandGivesSystemMessageNoBlock(t *testing.T) {
 	}
 }
 
-// red if hook.Run on stand on blocks, drops the systemMessage line, or the hook is not found by
+const (
+	commitCommand = "git commit -m x"
+	skipTree      = "skip"
+	skipSubject   = "test: skip"
+	messageKey    = "systemMessage"
+	skipCase      = "added-skip: "
+	preMode       = "pre"
+	postMode      = "post"
+)
+
+// runThroughHook runs the registered hook as the Bash call id of the session, at the given
+// component stand, and returns the exit code, stdout and stderr.
+func (r *weakRepo) runThroughHook(stand levels.Stand, mode, command, id string) (int, string, string) {
+	r.t.Helper()
+	const name = "test-weakening-check"
+	env := hook.Env{Root: r.dir, Level: levels.Installed{Components: map[string]levels.Stand{name: stand}}}
+	raw, err := json.Marshal(r.payload(command, id))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code := hook.Run(context.Background(), name, mode, bytes.NewReader(raw), &out, &errOut, env)
+	return code, out.String(), errOut.String()
+}
+
+// red if hook.Run on stand on blocks, drops the systemMessage line, or does not find the hook by
 // its registered name.
 func TestOnStandThroughHookRunPrintsSystemMessageExitZero(t *testing.T) {
 	r := seeded(t)
-	env := hook.Env{Root: r.dir, Level: levels.Installed{Level: "strict", Components: map[string]levels.Stand{"test-weakening-check": levels.StandOn}}}
 	id := r.nextID()
-	run := func(mode string) (int, string, string) {
-		raw, err := json.Marshal(map[string]any{
-			"session_id": "s1", "tool_use_id": id, "cwd": r.dir,
-			"tool_input": map[string]any{"command": "git commit -m x"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var out, errOut bytes.Buffer
-		code := hook.Run(context.Background(), "test-weakening-check", mode, bytes.NewReader(raw), &out, &errOut, env)
-		return code, out.String(), errOut.String()
-	}
-	if code, out, errOut := run("pre"); code != 0 || errOut != "" {
+	if code, out, errOut := r.runThroughHook(levels.StandOn, preMode, commitCommand, id); code != 0 || errOut != "" {
 		t.Fatalf("pre: code %d, out %q, err %q", code, out, errOut)
 	}
-	r.commit("skip", "test: skip")
-	code, out, errOut := run("post")
+	r.commit(skipTree, skipSubject)
+	code, out, errOut := r.runThroughHook(levels.StandOn, postMode, commitCommand, id)
 	if code != 0 || errOut != "" {
 		t.Fatalf("post: code %d, err %q, want exit 0 and no stderr", code, errOut)
 	}
@@ -331,7 +348,7 @@ func TestOnStandThroughHookRunPrintsSystemMessageExitZero(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &printed); err != nil {
 		t.Fatalf("stdout %q is not one JSON object: %v", out, err)
 	}
-	if msg, _ := printed["systemMessage"].(string); !strings.Contains(msg, "added-skip: ") {
+	if msg, _ := printed[messageKey].(string); !strings.Contains(msg, skipCase) {
 		t.Fatalf("systemMessage %q, want an added-skip line", msg)
 	}
 }
