@@ -27,6 +27,9 @@ func defaultPinsEnv(root string) pins.Env {
 // hostPinTools is what host.toml says about the pins that have a version_url: today the
 // [agentsview] table, for the pin of that name. A missing file or table, and a malformed table
 // (host-check reports that one), give no entry: the version_url of lighthouse.toml then holds.
+// agentsviewPin is the name of the pin that host.toml [agentsview] speaks for.
+const agentsviewPin = "agentsview"
+
 func hostPinTools(path string) map[string]pins.HostTool {
 	av, err := hostconfig.LoadAgentsView(path)
 	if err != nil || !av.Decided {
@@ -34,9 +37,9 @@ func hostPinTools(path string) map[string]pins.HostTool {
 	}
 	switch {
 	case av.Off:
-		return map[string]pins.HostTool{"agentsview": {Disabled: true}}
+		return map[string]pins.HostTool{agentsviewPin: {Disabled: true}}
 	case av.Enabled:
-		return map[string]pins.HostTool{"agentsview": {BaseURL: av.URL}}
+		return map[string]pins.HostTool{agentsviewPin: {BaseURL: av.URL}}
 	}
 	return nil // an empty table decides nothing: the version_url of lighthouse.toml holds
 }

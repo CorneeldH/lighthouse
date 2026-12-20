@@ -109,6 +109,8 @@ func TestPinsCheckCommand_jsonAndFlags(t *testing.T) {
 	}
 }
 
+const agentsviewTable = "[agentsview]\n"
+
 func TestHostPinTools(t *testing.T) {
 	write := func(body string) string {
 		path := filepath.Join(t.TempDir(), "host.toml")
@@ -123,22 +125,22 @@ func TestHostPinTools(t *testing.T) {
 	if got := hostPinTools(filepath.Join(t.TempDir(), "missing.toml")); got != nil {
 		t.Errorf("no file: got %+v", got)
 	}
-	got := hostPinTools(write("[agentsview]\nurl = \"http://100.76.126.126:8080\"\n"))
-	if got["agentsview"].BaseURL != "http://100.76.126.126:8080" || got["agentsview"].Disabled {
+	got := hostPinTools(write(agentsviewTable + "url = \"http://100.76.126.126:8080\"\n"))
+	if got[agentsviewPin].BaseURL != "http://100.76.126.126:8080" || got[agentsviewPin].Disabled {
 		t.Errorf("url: got %+v", got)
 	}
-	got = hostPinTools(write("[agentsview]\nurl = \"http://100.76.126.126:8080\"\nenabled = false\n"))
-	if !got["agentsview"].Disabled {
+	got = hostPinTools(write(agentsviewTable + "url = \"http://100.76.126.126:8080\"\nenabled = false\n"))
+	if !got[agentsviewPin].Disabled {
 		t.Errorf("enabled = false: got %+v", got)
 	}
-	if got := hostPinTools(write("[agentsview]\n")); got != nil {
+	if got := hostPinTools(write(agentsviewTable)); got != nil {
 		t.Errorf("empty table: got %+v", got)
 	}
-	got = hostPinTools(write("[agentsview]\nenabled = false\n"))
-	if !got["agentsview"].Disabled {
+	got = hostPinTools(write(agentsviewTable + "enabled = false\n"))
+	if !got[agentsviewPin].Disabled {
 		t.Errorf("enabled = false without url: got %+v", got)
 	}
-	if got := hostPinTools(write("[agentsview]\nurl = \"nope\"\n")); got != nil {
+	if got := hostPinTools(write(agentsviewTable + "url = \"nope\"\n")); got != nil {
 		t.Errorf("malformed: got %+v", got)
 	}
 }
