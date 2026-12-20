@@ -192,4 +192,4 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `vuln-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `vuln-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
 | `vuln-scan range` | no | a CI step: the job reads the exit code and the report is for the log | → #991 | the exit codes are in the help of the parent command | none |
-| `worktree-audit` | no | → #989 | → #991 | yes | none |
+| `worktree-audit` | no | flag | → #991 | yes | none |
