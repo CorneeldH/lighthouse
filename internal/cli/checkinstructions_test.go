@@ -11,6 +11,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
+const ciCommand = "check-instructions"
+
 // checkInstructionsEnv blanks what a controller run or the host would leak into the command and
 // returns an empty lighthouse.toml outside any repo, so no config of the machine is read.
 func checkInstructionsEnv(t *testing.T) {
@@ -56,7 +58,7 @@ func TestCheckInstructionsRootFromGit(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	root := NewRoot(strings.NewReader(""), &out, &errOut)
-	root.SetArgs([]string{"check-instructions"})
+	root.SetArgs([]string{ciCommand})
 	if code := execute(root, &errOut); code != 0 {
 		t.Errorf("code %d, want 0; stderr %q", code, errOut.String())
 	}
@@ -66,7 +68,7 @@ func TestCheckInstructionsRootFromGit(t *testing.T) {
 }
 
 // Classification: cli-output. Fails when a cwd outside any repository, without
-// LIGHTHOUSE_REPO_ROOT, stops giving exit 2 with COULD NOT CHECK on stderr: it would then check
+// LIGHTHOUSE_REPO_ROOT, stops giving exit 3 with COULD NOT CHECK on stderr: it would then check
 // the wrong tree or pass.
 func TestCheckInstructionsNoRootCouldNotCheck(t *testing.T) {
 	checkInstructionsEnv(t)
@@ -76,11 +78,11 @@ func TestCheckInstructionsNoRootCouldNotCheck(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	root := NewRoot(strings.NewReader(""), &out, &errOut)
-	root.SetArgs([]string{"check-instructions"})
+	root.SetArgs([]string{ciCommand})
 	code := execute(root, &errOut)
 	want := "check-instructions: COULD NOT CHECK — no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed\n"
-	if code != 2 || errOut.String() != want || out.Len() != 0 {
-		t.Errorf("code %d stderr %q stdout %q, want 2 %q \"\"", code, errOut.String(), out.String(), want)
+	if code != 3 || errOut.String() != want || out.Len() != 0 {
+		t.Errorf("code %d stderr %q stdout %q, want 3 %q \"\"", code, errOut.String(), out.String(), want)
 	}
 }
 
@@ -109,4 +111,46 @@ func TestPersonalSkills(t *testing.T) {
 			t.Errorf("got %q", got)
 		}
 	})
+}
+
+// Classification: cli-output. Fails when a wrong flag on check-instructions is answered with anything but the usage exit 2:
+// 3 is COULD NOT CHECK, a gate that reads it as "no measurement" would then wave a typo through.
+func TestCheckInstructionsUsageErrorIsNotCouldNotCheck(t *testing.T) {
+	checkInstructionsEnv(t)
+	var out, errOut bytes.Buffer
+	root := NewRoot(&bytes.Buffer{}, &out, &errOut)
+	root.SetArgs([]string{ciCommand, "--bogus"})
+	if code := execute(root, &errOut); code != 2 {
+		t.Errorf("code %d, want 2; stderr %q", code, errOut.String())
+	}
+}
+
+// Classification: cli-output. Fails when --print-mirror-exceptions, which could not compare a skill
+// pair, stops giving its own exit 4 and folds into 3 (COULD NOT CHECK of the whole command).
+func TestCheckInstructionsPrintMirrorExceptionsKeepsExit4(t *testing.T) {
+	checkInstructionsEnv(t)
+	repo := t.TempDir()
+	t.Setenv("LIGHTHOUSE_REPO_ROOT", repo)
+	for _, dir := range []string{repo + "/.claude/skills/demo", repo + "/.agents/skills/demo"} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+"/SKILL.md", []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closed := repo + "/.claude/skills/demo"
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
+	if _, err := os.ReadDir(closed); err == nil {
+		t.Skip("directory is readable (running as root)")
+	}
+	var out, errOut bytes.Buffer
+	root := NewRoot(&bytes.Buffer{}, &out, &errOut)
+	root.SetArgs([]string{ciCommand, "--print-mirror-exceptions"})
+	if code := execute(root, &errOut); code != 4 {
+		t.Errorf("code %d, want 4; stderr %q", code, errOut.String())
+	}
 }

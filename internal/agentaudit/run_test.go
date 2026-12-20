@@ -190,12 +190,12 @@ func TestRunExitCodes(t *testing.T) {
 		{name: "no finding, strict", repo: map[string]string{".claude/settings.json": `{}`}, repoOnly: true, strict: true, want: 0},
 		{name: "finding without strict", repo: withFinding, want: 0},
 		{name: "finding with strict", repo: withFinding, repoOnly: true, strict: true, want: 1},
-		{name: "source COULD NOT CHECK with strict", repo: map[string]string{".claude/settings.json": `{}`}, home: brokenUser, strict: true, want: 2},
-		{name: "source COULD NOT CHECK and a finding with strict", repo: withFinding, home: brokenUser, strict: true, want: 2},
+		{name: "source COULD NOT CHECK with strict", repo: map[string]string{".claude/settings.json": `{}`}, home: brokenUser, strict: true, want: 3},
+		{name: "source COULD NOT CHECK and a finding with strict", repo: withFinding, home: brokenUser, strict: true, want: 3},
 		{name: "source COULD NOT CHECK without strict", repo: withFinding, home: brokenUser, want: 0},
 		{name: "only managed COULD NOT CHECK, a finding, strict", repo: withFinding, strict: true, want: 1},
 		{name: "only managed COULD NOT CHECK, no finding, strict", repo: map[string]string{".claude/settings.json": `{}`}, strict: true, want: 0},
-		{name: "hook COULD NOT CHECK with strict", repo: unreadableHook, repoOnly: true, strict: true, unreadable: ".claude/hooks/secret.sh", want: 2},
+		{name: "hook COULD NOT CHECK with strict", repo: unreadableHook, repoOnly: true, strict: true, unreadable: ".claude/hooks/secret.sh", want: 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -341,15 +341,15 @@ func TestRunCollectFails(t *testing.T) {
 	hostless(t)
 	env := Env{Root: filepath.Join(t.TempDir(), "gone")}
 	code, out, errOut := run(t, env, Options{})
-	if code != 2 || out != "" {
-		t.Errorf("Run = %d, stdout %q; want 2 and no stdout", code, out)
+	if code != 3 || out != "" {
+		t.Errorf("Run = %d, stdout %q; want 3 and no stdout", code, out)
 	}
 	if !strings.HasPrefix(errOut, "agent-audit: COULD NOT CHECK — ") {
 		t.Errorf("stderr = %q, want the COULD NOT CHECK line", errOut)
 	}
 	var sout, serr bytes.Buffer
-	if code := Summary(env, Options{}, &sout, &serr); code != 2 || !strings.HasPrefix(serr.String(), "agent-audit: COULD NOT CHECK — ") {
-		t.Errorf("Summary = %d, stderr %q; want 2 and the COULD NOT CHECK line", code, serr.String())
+	if code := Summary(env, Options{}, &sout, &serr); code != 3 || !strings.HasPrefix(serr.String(), "agent-audit: COULD NOT CHECK — ") {
+		t.Errorf("Summary = %d, stderr %q; want 3 and the COULD NOT CHECK line", code, serr.String())
 	}
 }
 

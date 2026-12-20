@@ -183,7 +183,8 @@ func newWorktreeAuditCommand(env worktreeaudit.Env) *cobra.Command {
 	var cleanup, sessions, origin, kpi bool
 	var only, issue, repo string
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample),
+		Example:     "  lighthouse worktree-audit --kpi\n  lighthouse worktree-audit --only issue-123-my-slug",
+		Annotations: agentNotes(annJSON, todoReportJSON),
 		Use:         "worktree-audit [--cleanup|--sessions|--origin|--kpi|--only <branch>|--issue <nr>] [--repo <path>]",
 		Short:       "Audit worktrees, branches, PR state and sessions. Changes nothing.",
 		Long: "Audit worktrees, branches, PR state and sessions. Changes nothing.\n\n" +

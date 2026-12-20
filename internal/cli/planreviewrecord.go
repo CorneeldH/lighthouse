@@ -96,8 +96,9 @@ func recordRepoRoot(cmd *cobra.Command) (string, error) {
 func newRecordStartCommand(deps review.Deps) *cobra.Command {
 	kind := "plan"
 	cmd := withArgs(scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints the path of the attempt directory it reserved, for the next step to use", annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, "it prints the path of the attempt directory it reserved, for the next step to use", annExit, whyParentExit),
 		Use:         "start [--kind plan|spec] <DOC>",
+		Example:     "  lighthouse plan-review-record start .lighthouse/work/plans/<plan>.md\n  lighthouse plan-review-record start --kind spec .lighthouse/work/specs/<spec>.md",
 		Short:       "Reserve the ephemeral attempt directory and record the commit that round 1 reads",
 		Long: "Reserves `.lighthouse/work/<kind>-review/<chain-key>/<attempt>/` under the repository root\n" +
 			"(ignored by git, readable without a permission rule) and records the commit that round 1\n" +
@@ -132,8 +133,9 @@ func newRecordStartCommand(deps review.Deps) *cobra.Command {
 func newAcceptOpenCommand() *cobra.Command {
 	var doc string
 	cmd := withArgs(scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it rewrites the round file in the attempt directory; the file is the result", annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, "it rewrites the round file in the attempt directory; the file is the result", annExit, whyParentExit),
 		Use:         "accept-open <ATTEMPT_DIR> --doc <DOCPATH>",
+		Example:     "  lighthouse plan-review-record accept-open \"$ATTEMPT\" --doc .lighthouse/work/plans/<plan>.md",
 		Short:       "At the round limit, accept every open BLOCKER/MAJOR of the last round",
 		Long: "Sets every still-open BLOCKER/MAJOR of the last round to `accepted_open` in\n" +
 			"`round-<last>.decisions.json` and appends a block `heading:open_after_review` to DOCPATH\n" +
@@ -166,8 +168,9 @@ func newAcceptOpenCommand() *cobra.Command {
 
 func newPROpenPointsCommand() *cobra.Command {
 	return withArgs(scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints markdown blocks for the PR body", annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, "it prints markdown blocks for the PR body", annExit, whyParentExit),
 		Use:         "pr-open-points <DOCPATH>...",
+		Example:     "  lighthouse plan-review-record pr-open-points .lighthouse/work/plans/<plan>.md",
 		Short:       "Print the open review points of documents for the PR body",
 		Long: "Prints the `heading:open_after_review` blocks of the documents (and of the specs that the\n" +
 			"`**Spec:**` line of a plan names) under `## Open review points`; no block, then nothing. A\n" +
@@ -202,8 +205,9 @@ type recordFlags struct {
 func newRecordWriteCommand(deps review.Deps) *cobra.Command {
 	var f recordFlags
 	cmd := withArgs(scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it writes JSON files to the data directory; the files are the result", annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, "it writes JSON files to the data directory; the files are the result", annExit, whyParentExit),
 		Use:         "write <ATTEMPT_DIR> --outcome ... --review-mode ... [flags]",
+		Example:     "  lighthouse plan-review-record write \"$ATTEMPT\" --outcome converged --review-mode codex --issue 123 --issue-body \"$SCRATCH/issue-body.md\" --issue-fetched-at 2026-12-19T10:00:00Z",
 		Short:       "Write the round JSONs, their decisions sidecars and one record.json to the data directory",
 		Long: "Writes the round JSONs, their decisions sidecars and one `record.json` to\n" +
 			"`<data-dir>/<kind>-review/<chain-key>/<attempt>/`, through a staging directory and one\n" +

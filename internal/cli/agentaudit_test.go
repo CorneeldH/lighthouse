@@ -12,6 +12,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
+const auditSettings = ".claude/settings.json"
+
 // agentAuditTree writes files (slash paths) under a new repository root, points
 // LIGHTHOUSE_REPO_ROOT at it and HOME and CLAUDE_CONFIG_DIR at a temporary home, and
 // returns the root.
@@ -55,8 +57,8 @@ func TestAgentAuditNoRepoRoot(t *testing.T) {
 	testpath.SetHome(t, t.TempDir())
 	t.Chdir(dir)
 	code, out, errOut := runAgentAudit(t)
-	if code != 2 || out != "" {
-		t.Errorf("exit %d, stdout %q; want 2 and no stdout", code, out)
+	if code != 3 || out != "" {
+		t.Errorf("exit %d, stdout %q; want 3 and no stdout", code, out)
 	}
 	if !strings.HasPrefix(errOut, "agent-audit: COULD NOT CHECK — ") {
 		t.Errorf("stderr = %q, want agent-audit: COULD NOT CHECK — …", errOut)
@@ -66,8 +68,8 @@ func TestAgentAuditNoRepoRoot(t *testing.T) {
 func TestAgentAuditBrokenConfig(t *testing.T) {
 	agentAuditTree(t, map[string]string{"lighthouse.toml": "[agent_audit]\ntop = \"ten\"\n"})
 	code, out, errOut := runAgentAudit(t)
-	if code != 2 || out != "" {
-		t.Errorf("exit %d, stdout %q; want 2 and no stdout", code, out)
+	if code != 3 || out != "" {
+		t.Errorf("exit %d, stdout %q; want 3 and no stdout", code, out)
 	}
 	if !strings.HasPrefix(errOut, "agent-audit: COULD NOT CHECK — ") || !strings.Contains(errOut, "agent_audit.top") {
 		t.Errorf("stderr = %q, want the COULD NOT CHECK line naming agent_audit.top", errOut)
@@ -78,7 +80,7 @@ const auditOldKey = "unregistered-script:project/.claude/hooks/oud.sh"
 
 func TestAgentAuditFlags(t *testing.T) {
 	repo := map[string]string{
-		".claude/settings.json":     `{}`,
+		auditSettings:               `{}`,
 		".claude/hooks/oud.sh":      "#!/bin/sh\nexit 0\n",
 		".claude/skills/a/SKILL.md": "---\nname: a\ndescription: aaaa\n---\n",
 		".claude/skills/b/SKILL.md": "---\nname: b\ndescription: bb\n---\n",
@@ -135,7 +137,7 @@ func TestAgentAuditFlags(t *testing.T) {
 // run.sh with a known hook is no missing-script and one with an unknown name is.
 func TestAgentAuditKnowsHookNames(t *testing.T) {
 	agentAuditTree(t, map[string]string{
-		".claude/settings.json": `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [` +
+		auditSettings: `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [` +
 			`{"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh main-commit-gate"},` +
 			`{"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh onbekend"}]}]}}`,
 		".claude/hooks/lighthouse/run.sh": "#!/bin/sh\nexec lighthouse hook \"$1\"\n",
@@ -146,5 +148,15 @@ func TestAgentAuditKnowsHookNames(t *testing.T) {
 `
 	if !strings.Contains(out, want) {
 		t.Errorf("stdout lacks %q:\n%s", want, out)
+	}
+}
+
+// Classification: cli-output. Fails when a wrong --only value on agent-audit is answered with anything but the usage exit 2:
+// 3 is COULD NOT CHECK, so a typo would read as "the audit could not measure".
+func TestAgentAuditUsageErrorIsNotCouldNotCheck(t *testing.T) {
+	agentAuditTree(t, map[string]string{auditSettings: `{}`})
+	code, _, errOut := runAgentAudit(t, "--only=bogus")
+	if code != 2 {
+		t.Errorf("exit %d, want 2; stderr %q", code, errOut)
 	}
 }

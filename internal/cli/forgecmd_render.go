@@ -60,12 +60,46 @@ func renderChange(c forge.Change) map[string]any {
 	}
 }
 
+// renderCommentBase is what a comment shows inside an issue or PR.
+func renderCommentBase(c protocol.Comment) map[string]any {
+	return map[string]any{"author": c.Author, "body": c.Body, "created_at": c.CreatedAt}
+}
+
 func renderComments(cs []protocol.Comment) []any {
 	out := make([]any, len(cs))
 	for i, c := range cs {
-		out[i] = map[string]any{"author": c.Author, "body": c.Body, "created_at": c.CreatedAt}
+		out[i] = renderCommentBase(c)
 	}
 	return out
+}
+
+// keyID and keyURL are the keys the write commands add to what a read command shows.
+const (
+	keyID  = "id"
+	keyURL = "url"
+)
+
+// renderPostedComment is one comment as a write command prints it. renderComment is taken by
+// roborev.go, hence the name.
+func renderPostedComment(c protocol.Comment) map[string]any {
+	out := renderCommentBase(c)
+	out[keyID], out[keyURL] = c.ID, c.URL
+	return out
+}
+
+// renderAdvisory is a private report as a write command prints it.
+func renderAdvisory(a forge.Advisory) map[string]any {
+	return map[string]any{keyID: a.ID, keyURL: a.URL}
+}
+
+// renderLabel is a created label as a write command prints it.
+func renderLabel(name string) map[string]any {
+	return map[string]any{"name": name}
+}
+
+// renderVisibility is the visibility of the repository as `visibility --json` prints it.
+func renderVisibility(v string) map[string]any {
+	return map[string]any{"visibility": v}
 }
 
 // renderBlocker is one blocker of an issue: state is open or closed.
@@ -82,6 +116,14 @@ func renderIssueChange(c forge.IssueChange) map[string]any {
 func renderMilestone(m forge.Milestone) map[string]any {
 	return map[string]any{"number": m.Number, "title": m.Title, "description": m.Description, "state": m.State,
 		"open_issues": m.OpenIssues, "closed_issues": m.ClosedIssues}
+}
+
+// renderMilestoneWithURL is renderMilestone plus the web URL; only the write commands use it,
+// so the output of the read commands stays as it was.
+func renderMilestoneWithURL(m forge.Milestone) map[string]any {
+	out := renderMilestone(m)
+	out[keyURL] = m.URL
+	return out
 }
 
 // renderList renders every item of items with render.

@@ -26,13 +26,15 @@ func defaultHandleReturnEnv() handleReturnEnv { return handleReturnEnv(defaultAs
 func newHandleReturnCommand(env handleReturnEnv) *cobra.Command {
 	var note string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it posts one comment and prints its URL", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it posts one comment and prints its URL"),
 		Use:         "handle-return <nr> [--note <tekst>]",
+		Example:     "  lighthouse handle-return 123 --note \"fixed in the next run\"",
 		Short:       "Handel een Teruggegeven af met een 🤖 Afgehandeld, zonder label of status",
 		Long: "Handel de laatste 🤖 Teruggegeven van een issue af: post een 🤖 Afgehandeld met de URL van die\n" +
 			"Teruggegeven en, met --note, een korte reden. Alleen als de laatste kop van het issue een\n" +
 			"Teruggegeven is en de token-login vertrouwd is ([dispatch] answer_permissions). Raakt label,\n" +
-			"status en de Teruggegeven zelf niet. Schrijft de comment-URL.",
+			"status en de Teruggegeven zelf niet. Schrijft de comment-URL.\n\n" +
+			"Exit: 0 posted | 1 wrong usage or failure (nothing posted).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			err := handleReturn(cmd.Context(), env, args[0], note, cmd.OutOrStdout())
