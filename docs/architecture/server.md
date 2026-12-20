@@ -84,11 +84,19 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`. `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
-- **Levels.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
+- **Levels and Steer.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
   (`server.LevelReader`, `internal/server/levels.go`); `newLevelReader` (`internal/cli/serve_levels.go`)
   maps each slug of `[dispatch] repos` to its checkout. A repo with no path or git repository is
   `available: false` with a `reason`, status 200; unknown slug 404, bad moment 422. The report is
-  `internal/levelreport`, as in `lighthouse level --json`. Tab *Levels*; logbook per machine.
+  `internal/levelreport`, as in `lighthouse level --json`. The tab *Steer* (`#steer`; `#levels`
+  redirects to it) reads `GET /api/steer` (operation `get-steer`, `internal/server/steer.go`) from the
+  same reader: per component the stand, the log of every machine and the sentence of `[prevents]`
+  from the `levels.toml` of the packs. `internal/steer` builds that report and is pure; the caller
+  reads the files and passes them in. On a hub the entries come from `hubsync.LevelEntries`
+  (`internal/hubsync/level_entries.go`, the newest lines per component over all machines), otherwise
+  from this machine's logbook. `lighthouse steer [--json]` (`internal/cli/steer.go`) prints the same
+  report. `lighthouse check-instructions` checks that each `[prevents]` sentence is kept literally in
+  *Problem it prevents* of [levels.md](../levels.md).
 - **Machine sync.** A work machine sends its records to the hub: *source → `collect` → local `lighthouse.db` → `hub send` → hub* and *hook → level log → `hub send` → hub*; route, tables, protocol and quarantine in [hub-sync](../hub-sync.md).
 - **Writing.** The only write to the forge from the UI is the rank of a milestone
   (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,

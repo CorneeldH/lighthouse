@@ -157,6 +157,8 @@ var exemptions = []exemption{
 	// docs/... are map documents and changelog.d is the fragment directory of the target repo of
 	// the job (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapplanned/", strip: []string{"docs/", "changelog.d"}},
+	// The no-hub note of `lighthouse steer` names docs/install.md in its text; Go reads nothing there.
+	{prefix: "internal/cli/steer", strip: []string{"docs/"}},
 	// docs/site/data/catalog.json is the catalog the map-review job reviews in the work tree of its
 	// run (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapreview/", strip: []string{"docs/"}},

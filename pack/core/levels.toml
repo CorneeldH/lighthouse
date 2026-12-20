@@ -83,7 +83,7 @@ labels = true
 labels = true
 
 # What each component and flag prevents: one English sentence, kept literally in the
-# "Problem it prevents" column of docs/levels.md (checked by `lighthouse check-instructions`).
+# "Problem it prevents" column of the setup-levels page of the lighthouse docs (checked by `lighthouse check-instructions`).
 [prevents]
 "run.sh" = "A hook that cannot run, or a gate that fails open when the dispatcher itself breaks."
 blocking = "A hook that could not check and lets the call through anyway."

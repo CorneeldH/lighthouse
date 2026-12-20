@@ -36,6 +36,7 @@ repo_only:
 | [product](product.md) | 7 packages: cmd/lighthouse, internal/cli, internal/direction, internal/prompt, internal/redcause, internal/selfupdate, internal/version |
 | [server](server.md) | 10 packages: internal/forgecache, internal/hubsync, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/store, internal/telemetry/report, internal/web |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
+| — | 1 packages: internal/steer |
 | [packs](packs.md) | 7 packs: core, expo, go, node, powershell, python, shell; 6 workflows |
 
 ## This repo only
