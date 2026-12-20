@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatAge, formatAgo, formatDate, formatDuration, formatPct, formatReset } from './format'
+import { formatAge, formatAgo, formatDate, formatDuration, formatPct, formatReset, formatSentAge } from './format'
 
 describe('formatAge', () => {
   it('rounds down to the unit', () => {
@@ -59,5 +59,21 @@ describe('formatDuration', () => {
 describe('formatDate', () => {
   it('gives the day and month without a time or weekday', () => {
     expect(formatDate('2026-12-09T12:00:00Z')).toBe('Dec 9')
+  })
+})
+
+describe('formatSentAge', () => {
+  it.each([
+    [-5, '<1m'],
+    [30, '<1m'],
+    [60, '1m'],
+    [59 * 60, '59m'],
+    [3600, '1h'],
+    [2 * 3600 + 59 * 60, '2h'],
+    [24 * 3600 - 1, '23h'],
+    [24 * 3600, '1 day'],
+    [9 * 24 * 3600 + 3600, '9 days'],
+  ])('%i s is %s', (ageS, want) => {
+    expect(formatSentAge(ageS)).toBe(want)
   })
 })
