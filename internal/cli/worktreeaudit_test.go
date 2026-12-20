@@ -205,3 +205,123 @@ func nativeRootPaths(text, root string) string {
 		return root + filepath.FromSlash(strings.TrimPrefix(m, slash))
 	})
 }
+
+// runAuditJSON replays the case of cases.json with the given name, with --json added to its argv,
+// and returns the exit code, stdout with the root replaced by {root}, and stderr.
+func runAuditJSON(t *testing.T, name string) (code int, stdout, stderr string) {
+	t.Helper()
+	return runAuditJSONWith(t, name, func(*scriptcase.Case) {})
+}
+
+// runAuditJSONWith is runAuditJSON with tweak applied to the case first.
+func runAuditJSONWith(t *testing.T, name string, tweak func(*scriptcase.Case)) (code int, stdout, stderr string) {
+	t.Helper()
+	for _, c := range scriptcase.Load(t, worktreeAuditFixtures) {
+		if c.Name != name {
+			continue
+		}
+		tweak(&c)
+		root := prepareWorktreeAuditCase(t, c)
+		c.Argv = append(append([]string(nil), c.Argv...), "--json")
+		code, out, errOut := runWorktreeAuditCase(t, c, root)
+		return code, strings.ReplaceAll(out, root, "{root}"), errOut
+	}
+	t.Fatalf("no case %q in %s", name, worktreeAuditFixtures)
+	return 0, "", ""
+}
+
+const (
+	auditRowMain = `{"name":"main","local":true,"remote":false,"worktree":"{root}","orphan_dir":null,"pr_number":null,"pr_state":null,` +
+		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":null,` +
+		`"verdict":{"rank":1,"icon":"🔒","text":"never touch","modifiers":[],"safe":false,"label":"🔒 never touch"}}`
+	auditRowWorktrees = `{"name":"worktrees","local":false,"remote":false,"worktree":null,"orphan_dir":"{root}/.claude/worktrees/worktrees","pr_number":null,"pr_state":null,` +
+		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":null,` +
+		`"verdict":{"rank":1,"icon":"🔒","text":"never touch","modifiers":[],"safe":false,"label":"🔒 never touch"}}`
+	auditRowOpen = `{"name":"feat-open","local":true,"remote":false,"worktree":"{root}/.claude/worktrees/feat-open","orphan_dir":null,"pr_number":12,"pr_state":"open",` +
+		`"unpushed":1,"dirty":true,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":null,` +
+		`"verdict":{"rank":3,"icon":"⛔","text":"save first","modifiers":[],"safe":false,"label":"⛔ save first"}}`
+	auditRowMerged = `{"name":"issue-9-x","local":true,"remote":false,"worktree":"{root}/.claude/worktrees/issue-9-x","orphan_dir":null,"pr_number":9,"pr_state":"merged",` +
+		`"unpushed":1,"dirty":false,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":"20009",` +
+		`"verdict":{"rank":6,"icon":"✅","text":"safe to remove","modifiers":["squash-merge"],"safe":true,"label":"✅ safe to remove [squash-merge]"}}`
+	auditRowOrphan = `{"name":"stale-leftover","local":false,"remote":false,"worktree":null,"orphan_dir":"{root}/.claude/worktrees/stale-leftover","pr_number":null,"pr_state":null,` +
+		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":null,` +
+		`"verdict":{"rank":9,"icon":"❓","text":"orphan — manual","modifiers":[],"safe":false,"label":"❓ orphan — manual"}}`
+)
+
+// The default view: the cleanup rows with their verdict, in the order of the text table. Every
+// field of a row is pinned by a non-zero value in at least one row.
+func TestWorktreeAuditJSON(t *testing.T) {
+	code, out, errOut := runAuditJSON(t, "test_cleanup_on_a_real_repo")
+
+	want := `{"cleanup":[` + strings.Join([]string{auditRowMain, auditRowWorktrees, auditRowOpen, auditRowMerged, auditRowOrphan}, ",") + "]}\n"
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if out != want {
+		t.Errorf("stdout\n got %s\nwant %s", out, want)
+	}
+}
+
+// Every view flag gives the data of its own view under its own key, and the exit contracts that
+// lighthouse-close-issue reads stay as they are with --json.
+func TestWorktreeAuditJSONViews(t *testing.T) {
+	for _, tc := range []struct {
+		name, caseName string
+		code           int
+		prefix         string
+	}{
+		{"cleanup", "test_cleanup_on_a_real_repo", 0, `{"cleanup":[`},
+		{"sessions empty", "test_missing_sessions_dir_is_no_sessions[command]", 0, `{"sessions":[]}` + "\n"},
+		{"origin empty", "test_origin_and_kpi_on_a_real_repo[origin]", 0, `{"origin":[]}` + "\n"},
+		{"kpi", "test_origin_and_kpi_on_a_real_repo[kpi]", 0, `{"kpi":{"worktrees":1,"safe":1,"remote_branches":0,"warn":0}}` + "\n"},
+		{"only cleanable", "test_main_exitcode[merged pr exits 0]", 0, `{"only":{"branch":"issue-9-x","cleanable":true,"reason":"",`},
+		{"only open pr", "test_main_exitcode[open pr exits 1]", 1, `{"only":{"branch":"issue-9-x","cleanable":false,"reason":"`},
+		{"only unknown", "test_main_exitcode[unknown branch exits 1]", 1, `{"only":{"branch":"gone","cleanable":false,"reason":"branch gone not found","rows":[],"commands":[]}}` + "\n"},
+		{"issue", "test_main_exit_0_with_blocks", 0, `{"issue":{"number":9,"lookup_ok":true,"reason":"","branches":[{"branch":"issue-9-x","cleanable":true,`},
+		{"issue lookup failed", "test_main_exit_2_on_failed_lookup", 2, `{"issue":{"number":9,"lookup_ok":false,"reason":"PR lookup for issue #9 failed","branches":[]}}` + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out, errOut := runAuditJSON(t, tc.caseName)
+
+			if code != tc.code {
+				t.Errorf("exit code = %d, want %d; stdout %q stderr %q", code, tc.code, out, errOut)
+			}
+			if !strings.HasPrefix(out, tc.prefix) {
+				t.Errorf("stdout %q lacks the prefix %q", out, tc.prefix)
+			}
+			if strings.Count(out, "\n") != 1 || !strings.HasSuffix(out, "\n") {
+				t.Errorf("stdout %q is not one line", out)
+			}
+		})
+	}
+}
+
+// The commands of a cleanable --only are in the JSON, as in the text, and the own-cwd reason is
+// kept: the exit code of --only does not depend on --json.
+func TestWorktreeAuditJSONOnlyCarriesRowAndCommands(t *testing.T) {
+	code, out, _ := runAuditJSON(t, "test_main_exitcode[merged pr exits 0]")
+
+	want := `{"only":{"branch":"issue-9-x","cleanable":true,"reason":"","rows":[` + strings.ReplaceAll(auditRowMerged, `"port_block":"20009"`, `"port_block":null`) +
+		`],"commands":["git worktree remove \"{root}/.claude/worktrees/issue-9-x\"","git branch -D issue-9-x"]}}` + "\n"
+	if code != 0 || out != want {
+		t.Errorf("exit %d, stdout\n got %s\nwant %s", code, out, want)
+	}
+}
+
+// Wrong combinations stay an error with --json, and print no JSON.
+func TestWorktreeAuditJSONKeepsFlagErrors(t *testing.T) {
+	for _, argv := range [][]string{{"--json", "--cleanup", "--sessions"}, {"--json", "--issue", "x"}} {
+		top := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+		top.AddCommand(newWorktreeAuditCommand(worktreeAuditEnvWith(newForgeOpener(func(string) string { return "" }, ""))))
+		var out, errOut bytes.Buffer
+		top.SetOut(&out)
+		top.SetErr(&errOut)
+		top.SetArgs(append([]string{"worktree-audit"}, argv...))
+
+		code := execute(top, &errOut)
+
+		if code != 2 || out.Len() != 0 {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want exit 2 and no stdout", argv, code, out.String(), errOut.String())
+		}
+	}
+}

@@ -41,16 +41,17 @@ const reportDisabled = "lighthouse report: the report is off for this repo; set 
 // newReportCommand is `lighthouse report day|week|month [--date YYYY-MM-DD] [--repo <path>]`.
 func newReportCommand(env reportEnv) *cobra.Command {
 	var date, repoFlag string
+	var asJSON bool
 	cmd := &cobra.Command{
-		Example:     "  lighthouse report week\n  lighthouse report day --date 2026-12-18",
-		Annotations: agentNotes(annJSON, todoReportJSON),
-		Use:         "report day|week|month [--date YYYY-MM-DD] [--repo <path>]",
-		Short:       "Print or write the report of one day, week or month of a repo",
+		Example: "  lighthouse report week\n  lighthouse report day --date 2026-12-18",
+		Use:     "report day|week|month [--date YYYY-MM-DD] [--repo <path>] [--json]",
+		Short:   "Print or write the report of one day, week or month of a repo",
 		Long: "Print or write the report of one day, week or month: merged PRs, closed issues, open PRs\n" +
 			"with their state, and issues new on the roadmap. --date picks the period that holds that day,\n" +
 			"in local time; without it the current one. The repo is --repo, else the repo root.\n" +
 			"[report] in its lighthouse.toml turns it on and picks the sink: stdout, or a file\n" +
-			"<dir>/<period>/<label>.md that is overwritten and never committed.\n\n" +
+			"<dir>/<period>/<label>.md that is overwritten and never committed.\n" +
+			"--json prints the report as one line of JSON instead, whatever the sink, and writes no file.\n\n" +
 			"Exit: 0 written, or the report is off | 1 a config or forge error | 2 wrong usage.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
@@ -75,7 +76,7 @@ func newReportCommand(env reportEnv) *cobra.Command {
 					return &exitError{code: 1, err: err}
 				}
 			}
-			if err := runReportCmd(cmd.Context(), env, root, periodreport.NewPeriod(kind, at), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+			if err := runReportCmd(cmd.Context(), env, root, periodreport.NewPeriod(kind, at), asJSON, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 				return &exitError{code: 1, err: err}
 			}
 			return nil
@@ -84,12 +85,14 @@ func newReportCommand(env reportEnv) *cobra.Command {
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })
 	cmd.Flags().StringVar(&date, "date", "", "a day YYYY-MM-DD in the period; default today")
 	cmd.Flags().StringVar(&repoFlag, "repo", "", "the path of the repo; default the repo root")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as one line of JSON on stdout; the sink is ignored and no file is written")
 	return cmd
 }
 
 // runReportCmd reports period of the repo at root, or says on errOut that the report is off.
-// Nothing reaches the sink unless Build succeeds.
-func runReportCmd(ctx context.Context, env reportEnv, root string, period periodreport.Period, out, errOut io.Writer) error {
+// Nothing reaches the sink unless Build succeeds. With asJSON the report goes to out as JSON,
+// whatever the sink, and no file is written.
+func runReportCmd(ctx context.Context, env reportEnv, root string, period periodreport.Period, asJSON bool, out, errOut io.Writer) error {
 	cfg, err := config.Load(filepath.Join(root, "lighthouse.toml"))
 	if err != nil {
 		return err
@@ -123,6 +126,15 @@ func runReportCmd(ctx context.Context, env reportEnv, root string, period period
 		return err
 	}
 	r.Scheduled = scheduledSection(ctx, env.DBPath, repo.Slug, period)
+	return emitReport(r, repo, root, period, asJSON, out)
+}
+
+// emitReport sends r to its destination: JSON on out with asJSON, whatever the sink; else the
+// markdown, to out for sink stdout and to its file for sink file.
+func emitReport(r periodreport.Report, repo repoconfig.Repo, root string, period periodreport.Period, asJSON bool, out io.Writer) error {
+	if asJSON {
+		return writeJSON(out, r.Doc())
+	}
 	md := periodreport.Render(r, repo.Language)
 	if repo.Report.Sink != "file" {
 		_, err := io.WriteString(out, md)

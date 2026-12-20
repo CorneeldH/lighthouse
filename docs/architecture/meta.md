@@ -117,8 +117,8 @@ SHA. A manual merge by a person bypasses it.
 - **Test support.** `internal/stubbin` writes fake executables for the PATH of a test,
   `internal/testpath` gives absolute paths and home directories that behave the same on every
   platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
-- **Measuring the skills.** `internal/kpi` measures how `start-issue` and `fix-pr` behave, from
-  the session transcripts on disk.
+- **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
+  transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order.
 
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
   (git ignores it, `init --upgrade` writes the rule and `paths.specs`/`paths.plans`) and never

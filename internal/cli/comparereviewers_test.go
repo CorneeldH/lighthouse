@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -219,5 +220,97 @@ func TestCompareReviewers_NamesMachines(t *testing.T) {
 		"- desk: laatst gestuurd 2026-12-17 08:00\n- laptop: laatst gestuurd 2026-12-18 09:12\n"
 	if !strings.Contains(out, want) {
 		t.Errorf("output lacks the machines block %q:\n%s", want, out)
+	}
+}
+
+const compareJSONFixtureGolden = `{"selected":13,"dropped":{"fallback":1,"other_mode":0,"not_paired":0,"no_codex_version":1,"not_finished":0,"unreadable":0,"total":2},` +
+	`"missing_trajectories":0,` +
+	`"sources":[{"source":"codex","findings":0,"blocker":0,"major":0,"minor":0,"adopted":0,"rejected":0,"open":0},` +
+	`{"source":"fallback","findings":0,"blocker":0,"major":0,"minor":0,"adopted":0,"rejected":0,"open":0},` +
+	`{"source":"both","findings":13,"blocker":0,"major":13,"minor":0,"adopted":10,"rejected":3,"open":0}],` +
+	`"codex_only":{"defined":true,"caught":10,"adopted":10,"share":1,"low":0.7224671969739421,"high":0.9999999999999999,"verdict":"90% niet uitgesloten, niet bevestigd"},` +
+	`"opus_only":{"defined":true,"caught":10,"adopted":10,"share":1,"low":0.7224671969739421,"high":0.9999999999999999,"verdict":"90% niet uitgesloten, niet bevestigd"},` +
+	`"classes":[{"key":"gebied","value":"onbekend","trajectories":13,"findings":13,"codex_only_defined":true,"codex_only_caught":10,"codex_only_adopted":10,"measured":0,"recovered":0,"open":0,"conclusion":false},` +
+	`{"key":"plangrootte","value":"onbekend","trajectories":13,"findings":13,"codex_only_defined":true,"codex_only_caught":10,"codex_only_adopted":10,"measured":0,"recovered":0,"open":0,"conclusion":false},` +
+	`{"key":"repo","value":"o/r","trajectories":13,"findings":13,"codex_only_defined":true,"codex_only_caught":10,"codex_only_adopted":10,"measured":0,"recovered":0,"open":0,"conclusion":true},` +
+	`{"key":"route","value":"big","trajectories":10,"findings":10,"codex_only_defined":true,"codex_only_caught":10,"codex_only_adopted":10,"measured":0,"recovered":0,"open":0,"conclusion":true},` +
+	`{"key":"route","value":"small","trajectories":3,"findings":3,"codex_only_defined":false,"codex_only_caught":0,"codex_only_adopted":0,"measured":0,"recovered":0,"open":0,"conclusion":false}],` +
+	`"not_applied":[{"assignment":"x","count":1}],` +
+	`"machines":[{"machine":"desk","last_sent":"2026-12-17T08:00:00Z"},{"machine":"laptop","last_sent":"2026-12-18T09:12:00Z"}],` +
+	`"missing":[]}` + "\n"
+
+func TestCompareReviewersJSON(t *testing.T) {
+	data := compareEnv(t)
+	seedCompareDB(t, 13, func(i int) string {
+		if i <= 10 {
+			return "big"
+		}
+		return "small"
+	})
+	for i := 1; i <= 13; i++ {
+		d, extra := "accept", ""
+		if i > 10 {
+			d = "reject"
+		}
+		if i == 13 {
+			extra = `"assignment":"x","assignment_applied":false,`
+		}
+		writeCompareRecord(t, data, fmt.Sprintf("c%d", i), chainRecord(i, d, extra))
+	}
+	writeCompareRecord(t, data, "fb", `{"review_mode":"fallback","paired":true}`)
+	writeCompareRecord(t, data, "nover", `{"review_mode":"codex","paired":true,"reviewer":{"codex_version":null}}`)
+	path, _ := store.DefaultPath()
+	st, err := store.OpenShared(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`INSERT INTO hub_machines (machine, last_sent) VALUES ('laptop', '2026-12-18T09:12:00Z'), ('desk', '2026-12-17T08:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+
+	code, out, errOut := runCompareReviewers(t, "--json")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %s", code, errOut)
+	}
+	if out != compareJSONFixtureGolden {
+		t.Errorf("JSON differs from the golden:\ngot  %q\nwant %q", out, compareJSONFixtureGolden)
+	}
+}
+
+func TestCompareReviewersJSON_MissingTablesIsOneLine(t *testing.T) {
+	compareEnv(t)
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedCompareDB(t, 0, nil)
+	st, err := store.OpenShared(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`DROP TABLE recoveries`); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	code, out, errOut := runCompareReviewers(t, "--json")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %s", code, errOut)
+	}
+	if strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "{") || strings.Contains(out, "Let op") {
+		t.Fatalf("stdout must be one JSON line:\n%s", out)
+	}
+	var doc struct {
+		Missing []string `json:"missing"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Missing) == 0 {
+		t.Errorf("missing must name the absent tables:\n%s", out)
+	}
+	_, text, _ := runCompareReviewers(t)
+	if !strings.HasPrefix(text, "Let op: tabellen ontbreken") {
+		t.Errorf("text mode keeps the warning line first:\n%s", text)
 	}
 }
