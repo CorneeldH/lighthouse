@@ -6,6 +6,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// usageArgs wraps an Args validator so that its error is a usage error (exit 2); nil and an error
+// that is already an *exitError pass unchanged.
+func usageArgs(v cobra.PositionalArgs) cobra.PositionalArgs {
+	return func(c *cobra.Command, a []string) error {
+		err := v(c, a)
+		var ee *exitError
+		if err == nil || errors.As(err, &ee) {
+			return err
+		}
+		return usageErr(err)
+	}
+}
+
 // usageExit makes cmd and every descendant report cobra's own usage errors as exit 2, as argparse
 // does (cobra's default is 1): a bad flag, and an argument error from a non-nil Args. An error
 // that is already an *exitError keeps its code; a nil Args stays nil. Errors from RunE are not
@@ -17,14 +30,7 @@ import (
 func usageExit(cmd *cobra.Command) *cobra.Command {
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })
 	if args := cmd.Args; args != nil {
-		cmd.Args = func(c *cobra.Command, a []string) error {
-			err := args(c, a)
-			var ee *exitError
-			if err == nil || errors.As(err, &ee) {
-				return err
-			}
-			return usageErr(err)
-		}
+		cmd.Args = usageArgs(args)
 	}
 	for _, sub := range cmd.Commands() {
 		usageExit(sub)

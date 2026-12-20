@@ -123,12 +123,7 @@ func newAskCommand(env askEnv) *cobra.Command {
 			"--what, --question and --option in that language; --command stays literal. Prints the comment\n" +
 			"URL; with --dry-run, the question instead of posting it.\n\n" +
 			"Exit: 0 posted, or printed with --dry-run | 1 failure (nothing posted, or the post failed) | 2 wrong usage (an unknown flag or argument count).",
-		Args: func(c *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(c, args); err != nil {
-				return usageErr(err)
-			}
-			return nil
-		},
+		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			err := ask(cmd.Context(), env, in, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			if err == nil {

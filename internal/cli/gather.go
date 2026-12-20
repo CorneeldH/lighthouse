@@ -26,7 +26,7 @@ func newGatherCommand() *cobra.Command {
 			"Controller or On hold and the To do items the tick parked, with their PRs and trusted\n" +
 			"comments, and the open runs. It reads the same token, host.toml and database as tick, but\n" +
 			"takes no tick.lock, runs no precheck and saves no tick state.\n\n" +
-			"Exit: 0 ok | 1 wrong usage or failure | 2 wrong usage (an unknown flag or argument count).",
+			"Exit: 0 ok | 1 failure | 2 wrong usage (an unknown flag or argument count).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env := tickEnv{Getenv: os.Getenv, HostToml: hostconfig.Path()}

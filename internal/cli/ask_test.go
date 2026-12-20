@@ -364,8 +364,8 @@ func TestAskFromSubdirectoryReadsRepoRoot(t *testing.T) {
 }
 
 // A flag cobra cannot parse ends like every other refusal before the post, with exit 2
-// (wrong usage). The reason in the
-// middle is pflag's own wording (v1.1 says "must be an integer"), so only ask's frame is pinned.
+// (wrong usage). The reason in the middle is pflag's own wording (v1.1 says "must be an
+// integer"), so only ask's frame is pinned.
 func TestAskFlagErrorNothingPosted(t *testing.T) {
 	const suffix = "; nothing posted\n"
 	cases := []struct {
