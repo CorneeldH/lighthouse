@@ -83,15 +83,30 @@ func maskJS(src string) (string, map[int]string) {
 		case strings.HasPrefix(src[i:], "/*"):
 			i = blank(b, i, blockEnd(src, i+2, "*/"))
 		case b[i] == '"' || b[i] == '\'' || b[i] == '`':
-			end := quotedEnd(src, i+1, src[i:i+1])
-			literals[i] = src[i+1 : max(end-1, i+1)]
-			blank(b, i+1, end-1)
+			end, closed := jsLiteralEnd(src, i)
+			if closed {
+				literals[i] = src[i+1 : end-1]
+				blank(b, i+1, end-1)
+			} else {
+				blank(b, i+1, end)
+			}
 			i = end
 		default:
 			i++
 		}
 	}
 	return string(b), literals
+}
+
+// jsLiteralEnd is the offset just past the literal opened at i and whether it is closed. A ' or "
+// literal ends at its line (a stray quote, as in JSX text, then blanks only the rest of that line); a
+// template literal may span lines.
+func jsLiteralEnd(src string, i int) (int, bool) {
+	end := quotedEnd(src, i+1, src[i:i+1])
+	if src[i] != '`' && end > lineEnd(src, i) {
+		return lineEnd(src, i), false
+	}
+	return end, end > i+1 && src[end-1] == src[i]
 }
 
 // maskPython blanks comments and string literals, newlines kept.

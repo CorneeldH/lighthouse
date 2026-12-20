@@ -11,6 +11,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/importparse"
 )
 
+// rootDir is the repo root as path.Dir gives it.
+const rootDir = "."
+
 // importsTop is the number of violations per contract in the detail.
 const importsTop = 5
 
@@ -73,7 +76,7 @@ func newTreeIndex(sizes map[string]int) treeIndex {
 	idx := treeIndex{files: map[string]bool{}, dirs: map[string]bool{}}
 	for p := range sizes {
 		idx.files[p] = true
-		for d := path.Dir(p); d != "."; d = path.Dir(d) {
+		for d := path.Dir(p); d != rootDir; d = path.Dir(d) {
 			idx.dirs[d] = true
 		}
 	}
@@ -98,6 +101,12 @@ func goModules(ctx context.Context, o Options, sizes map[string]int) ([]goModule
 			mods = append(mods, goModule{path: m[1], dir: path.Dir(p)})
 		}
 	}
+	slices.SortFunc(mods, func(a, b goModule) int {
+		if c := strings.Compare(a.path, b.path); c != 0 {
+			return c
+		}
+		return strings.Compare(a.dir, b.dir)
+	})
 	return mods, nil
 }
 
@@ -137,7 +146,7 @@ func fileImports(file, src string, modules []goModule, idx treeIndex) []importEd
 	switch path.Ext(file) {
 	case ".go":
 		for _, imp := range importparse.GoFile(file, []byte(src)) {
-			out = append(out, importEdge{file, imp.Line, goTarget(imp.Path, modules, idx)})
+			out = append(out, importEdge{file, imp.Line, goTarget(file, imp.Path, modules, idx)})
 		}
 	case ".py":
 		for _, imp := range pyImports(src) {
@@ -151,12 +160,13 @@ func fileImports(file, src string, modules []goModule, idx treeIndex) []importEd
 	return out
 }
 
-// goTarget maps an import path to the repo-relative directory of the module whose path is its
-// longest prefix; an import outside every module, or of a directory not in the tree, gives "".
-func goTarget(importPath string, modules []goModule, idx treeIndex) string {
+// goTarget maps an import path of file to the repo-relative directory of the module whose path is
+// its longest prefix; of modules with the same path, the one that holds file wins, then the smallest
+// directory. An import outside every module, or of a directory not in the tree, gives "".
+func goTarget(file, importPath string, modules []goModule, idx treeIndex) string {
 	best := -1
 	for i, m := range modules {
-		if (importPath == m.path || strings.HasPrefix(importPath, m.path+"/")) && (best < 0 || len(m.path) > len(modules[best].path)) {
+		if (importPath == m.path || strings.HasPrefix(importPath, m.path+"/")) && (best < 0 || betterModule(file, m, modules[best])) {
 			best = i
 		}
 	}
@@ -166,6 +176,21 @@ func goTarget(importPath string, modules []goModule, idx treeIndex) string {
 	rest := strings.TrimPrefix(strings.TrimPrefix(importPath, modules[best].path), "/")
 	return existing(path.Join(modules[best].dir, rest), idx)
 }
+
+// betterModule reports whether a beats b for file: a longer module path, else a module directory
+// that holds file, else the smaller directory.
+func betterModule(file string, a, b goModule) bool {
+	if len(a.path) != len(b.path) {
+		return len(a.path) > len(b.path)
+	}
+	if ina, inb := holds(a.dir, file), holds(b.dir, file); ina != inb {
+		return ina
+	}
+	return a.dir < b.dir
+}
+
+// holds reports whether directory dir (the repo root is ".") holds file.
+func holds(dir, file string) bool { return dir == rootDir || inDir(file, dir) }
 
 // jsTarget resolves a relative specifier against the directory of file: the file itself, the file
 // with a JS/TS extension, or a directory.
@@ -186,21 +211,21 @@ func jsTarget(file, spec string, idx treeIndex) string {
 }
 
 // pyTarget resolves a module: a relative one against the package of file (one dot is its own
-// directory, each further dot one up), an absolute one under the directory of its first segment,
-// looked up from the repo root and from src/.
+// directory, each further dot one up; a path above the repo root is never in the tree, so it drops), an absolute one under the
+// directory of its first segment, looked up from the repo root and then from src/.
 func pyTarget(file string, imp rawImport, idx treeIndex) string {
 	if imp.Relative {
 		rest := strings.TrimLeft(imp.Spec, ".")
-		base := path.Dir(file)
-		for range len(imp.Spec) - len(rest) - 1 {
-			base = path.Dir(base)
-		}
-		return pyModule(path.Join(base, strings.ReplaceAll(rest, ".", "/")), idx)
+		up := strings.Repeat("../", len(imp.Spec)-len(rest)-1)
+		return pyModule(path.Join(path.Dir(file), up, strings.ReplaceAll(rest, ".", "/")), idx)
 	}
 	first, _, _ := strings.Cut(imp.Spec, ".")
 	for _, root := range pyRootPrefix {
-		if existing(path.Join(root, first), idx) != "" || idx.files[path.Join(root, first+".py")] {
-			return pyModule(path.Join(root, strings.ReplaceAll(imp.Spec, ".", "/")), idx)
+		if existing(path.Join(root, first), idx) == "" && !idx.files[path.Join(root, first+".py")] {
+			continue
+		}
+		if t := pyModule(path.Join(root, strings.ReplaceAll(imp.Spec, ".", "/")), idx); t != "" {
+			return t
 		}
 	}
 	return ""
@@ -216,7 +241,7 @@ func pyModule(p string, idx treeIndex) string {
 
 // existing is p when it is a directory or file of the tree, else "". The repo root is "".
 func existing(p string, idx treeIndex) string {
-	if p != "." && (idx.dirs[p] || idx.files[p]) {
+	if p != rootDir && (idx.dirs[p] || idx.files[p]) {
 		return p
 	}
 	return ""

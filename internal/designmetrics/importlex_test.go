@@ -25,6 +25,8 @@ func TestLexJSImports(t *testing.T) {
 		{"inside a string", `const s = "import x from './a'"` + "\n", nil},
 		{"inside a template", "const s = `require('./a')`\n", nil},
 		{"line after multi-line template", "const s = `a\nb`\nimport y from './y'\n", []rawImport{{3, "./y", true}}},
+		{"stray quote in JSX text ends at the line", "const p = <p>Don't</p>\nconst d = require('./d')\n", []rawImport{{2, "./d", true}}},
+		{"stray double quote ends at the line", "const p = <p>5\" wide</p>\nimport e from \"./e\"\n", []rawImport{{2, "./e", true}}},
 		{"escaped quote", `const s = 'it\'s'; import z from './z'` + "\n", []rawImport{{1, "./z", true}}},
 	}
 	for _, tt := range tests {
