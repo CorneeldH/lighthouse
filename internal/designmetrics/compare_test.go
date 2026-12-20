@@ -222,3 +222,16 @@ func TestCompareChangeAmpStable(t *testing.T) {
 		}
 	}
 }
+
+func TestMinDeltaForDuplication(t *testing.T) {
+	cfg := DefaultConfig()
+	if got := minDeltaFor(cfg, duplicationAxis); got != cfg.MinDelta.Duplication {
+		t.Fatalf("minDeltaFor = %v, want %v", got, cfg.MinDelta.Duplication)
+	}
+	if Notable(0.038, 0.041, cfg.Threshold, minDeltaFor(cfg, duplicationAxis)) {
+		t.Errorf("0,038 -> 0,041 must not stand out")
+	}
+	if !Notable(0.05, 0.08, cfg.Threshold, minDeltaFor(cfg, duplicationAxis)) {
+		t.Errorf("0,05 -> 0,08 must stand out")
+	}
+}

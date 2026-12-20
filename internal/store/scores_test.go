@@ -173,6 +173,9 @@ func TestDesignMetricsNamesRegistered(t *testing.T) {
 		{"design.axis.status", "categorical", "required", false, nil, nil, "cli_run,run", "geen contracten,gemeten,niet gemeten"},
 		{"design.round.tree", "categorical", "required", false, nil, nil, "cli_run,run", "verouderd,vers"},
 		{"design.round.decision", "categorical", "none", false, nil, nil, "run", "gepubliceerd,niets,open"},
+		{"design.duplication.ratio", "numeric", "none", false, &zero, &one, "cli_run,run", ""},
+		{"design.duplication.lines", "numeric", "none", true, &zero, nil, "cli_run,run", ""},
+		{"design.duplication.clones", "numeric", "none", true, &zero, nil, "cli_run,run", ""},
 	}
 	for _, w := range wants {
 		checkDesignConfig(t, db, w)
