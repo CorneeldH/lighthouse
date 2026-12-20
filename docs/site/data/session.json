@@ -1019,6 +1019,7 @@
     },
     {
       "id": "test-weakening-check-pre",
+      "catalog": "test-weakening-check",
       "phase": "pre-tool",
       "row": 10,
       "kind": "hook",
@@ -1045,6 +1046,7 @@
     },
     {
       "id": "test-weakening-check-post",
+      "catalog": "test-weakening-check",
       "phase": "post-tool",
       "row": 9,
       "kind": "hook",

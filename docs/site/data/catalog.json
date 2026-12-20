@@ -855,6 +855,16 @@
       },
       "what": "A scheduled job that measures change amplification, hotspots, duplication and import-layer violations of the repo every month and leaves one decision issue when a measurement crosses its threshold; it changes no code.",
       "why": "Without it design erosion is only noticed when a change already touches too many files."
+    },
+    {
+      "id": "test-weakening-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/testweakeningcheck.go"
+      },
+      "what": "A hook that never blocks: after a git commit it counts the tests the commit weakens (deleted test, added skip, loosened config, inline suppress, fix without test) in the level log.",
+      "why": "Without it a commit that makes a test pass by weakening it goes unnoticed."
     }
   ]
 }
