@@ -1,9 +1,9 @@
 import { expect, type Page } from '@playwright/test'
 
-export type TabName = 'controller' | 'priorities' | 'telemetry' | 'levels'
+export type TabName = 'controller' | 'priorities' | 'telemetry' | 'steer'
 
 // The URL hash that opens each tab.
-export const TAB_HASH: Record<TabName, string> = { controller: '', priorities: '#priorities', telemetry: '#telemetry', levels: '#levels' }
+export const TAB_HASH: Record<TabName, string> = { controller: '', priorities: '#priorities', telemetry: '#telemetry', steer: '#steer' }
 
 // What must be visible per tab, once the fixtures are in: `region:<name>` and `group:<name>` are
 // accessible roles, `testid:<id>` a data-testid.
@@ -21,7 +21,7 @@ export const REGIONS: Record<TabName, string[]> = {
   ],
   priorities: ['region:Priorities', 'group:View', 'testid:view-deps', 'testid:node-test/repo#21', 'testid:node-test/repo#22'],
   telemetry: ['region:Components', 'region:Timeline', 'region:Trajectories', 'region:Coverage'],
-  levels: ['region:Levels'],
+  steer: ['region:Steer', 'region:Steer table'],
 }
 
 // The Priorities views beyond the default Dependencies one, which the design suite also visits:

@@ -86,6 +86,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newUninstallCommand())
 	root.AddCommand(newConfigCommand())
 	root.AddCommand(newLevelCommand())
+	root.AddCommand(newSteerCommand())
 	root.AddCommand(newHeadingsCommand())
 	root.AddCommand(newMeasureStartIssueKPICommand())
 	root.AddCommand(newMeasureFixPRKPICommand())

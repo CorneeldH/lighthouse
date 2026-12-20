@@ -115,7 +115,8 @@ uses (`lighthouse.toml`, `host.toml`).
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
   `.lighthouse/components.toml`, a file unit of the `core` pack. A component set to `off` is not
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
-  runtime side of the stands is in [core](core.md).
+  runtime side of the stands is in [core](core.md). The `[prevents]` table of a `levels.toml` is
+  read at runtime only; init writes nothing of it to `components.toml`.
 - **Files outside the units.** Init seeds `.github/dependabot.yml` (one block per ecosystem it
   finds), the labels file (`--labels`) and the direction documents (`--direction`) once, adds the
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`

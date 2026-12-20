@@ -440,6 +440,7 @@ func TestLevelJSONMatchesBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want.Prevents = nil // no part of the JSON
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -835,7 +836,7 @@ func TestLevelUnreadableHubDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, stderr, code := runLevel(t)
-	want := logComponent + "  would have reported 2× since 2026-03-01\nhub: hub-database niet leesbaar, alleen de eigen telling: "
+	want := logComponent + "  would have reported 2× since 2026-03-01\nhub: hub database unreadable, own count only: "
 	if code != 0 || !strings.Contains(out, want) {
 		t.Errorf("exit %d (stderr %q), want %q in:\n%s", code, stderr, want, out)
 	}

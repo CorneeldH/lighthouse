@@ -7,3 +7,10 @@ gofmt-check = "off"
 go-lint-gate = "off"
 go-complexity-gate = "off"
 "skill:go-standard" = "off"
+
+[prevents]
+go-imports-gate = "An import that no manifest declares, found only when the build or CI fails."
+gofmt-check = "Unformatted Go."
+go-lint-gate = "Go lint findings."
+go-complexity-gate = "A function whose complexity grows past the limit without anyone deciding it."
+"skill:go-standard" = "A language skill whose rules the agent has not read before it writes code."

@@ -24,6 +24,7 @@ var parityCommands = map[string]string{
 	"get-returned":               "returned",
 	"get-priorities":             "priorities",
 	"post-milestone-ranks":       "priorities set-rank",
+	"get-steer":                  "steer",
 	"get-runs":                   "runs",
 	"get-cleanup":                "cleanup",
 	"get-telemetry-components":   "telemetry components",

@@ -38,9 +38,9 @@ describe('Tabs', () => {
     expect(screen.getByRole('tab', { name: 'Priorities' }).getAttribute('aria-selected')).toBe('true')
   })
 
-  it('shows four tabs in the order Controller, Priorities, Telemetry, Levels', () => {
+  it('shows four tabs in the order Controller, Priorities, Telemetry, Steer', () => {
     render(<Harness />)
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Controller', 'Priorities', 'Telemetry', 'Levels'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Controller', 'Priorities', 'Telemetry', 'Steer'])
   })
 
   it.each(['#telemetry', '#telemetry/trajectory/7'])('%s opens the Telemetry tab', (hash) => {
@@ -49,13 +49,19 @@ describe('Tabs', () => {
     expect(screen.getByRole('tab', { name: 'Telemetry' }).getAttribute('aria-selected')).toBe('true')
   })
 
-  it('#levels opens the Levels tab and a click sets the hash', () => {
+  it('#steer opens the Steer tab and a click sets the hash', () => {
+    window.location.hash = '#steer'
+    render(<Harness />)
+    expect(screen.getByRole('tab', { name: 'Steer' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('tab', { name: 'Telemetry' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Steer' }))
+    expect(window.location.hash).toBe('#steer')
+  })
+
+  it('#levels points to the Steer tab', () => {
     window.location.hash = '#levels'
     render(<Harness />)
-    expect(screen.getByRole('tab', { name: 'Levels' }).getAttribute('aria-selected')).toBe('true')
-    fireEvent.click(screen.getByRole('tab', { name: 'Telemetry' }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Levels' }))
-    expect(window.location.hash).toBe('#levels')
+    expect(screen.getByRole('tab', { name: 'Steer' }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('a click on Telemetry sets #telemetry', () => {

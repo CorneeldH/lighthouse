@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -156,5 +157,67 @@ func TestLevelReaderUnreadableLogIsUnavailable(t *testing.T) {
 	r := newLevelReader(hostconfig.Dispatch{Repos: []string{dir}}, "")
 	if _, _, err := r.Log("o/a", levellog.Filter{}); !errors.Is(err, server.ErrLevelUnavailable) {
 		t.Errorf("Log err = %v, want ErrLevelUnavailable", err)
+	}
+}
+
+// Classification: parity; the surface is levelReader.Steer, the report behind GET /api/steer. It
+// fails when the route stops reading the own log and the forwarded counts of the hub database, is
+// not the report `lighthouse steer` gives for that repo, or an unlisted or unreadable repo is not
+// told apart.
+func TestLevelReaderSteer(t *testing.T) {
+	root := hubLevelRepo(t, 2)
+	forwardLevel(t, hubRepoSlug, logComponent, 5)
+	hub := hubWithMachines()
+	db := hubSteerDB(t)
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{root}}, "").withHub(hub, db)
+
+	rep, err := r.Steer(context.Background(), hubRepoSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkSteerCount(t, rep, defaultHubName, 2)
+	checkSteerCount(t, rep, laptopName, 5)
+	want, err := steerReport(context.Background(), root, hubRepoSlug, hub, nil, db, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Scope != want.Scope || len(rep.Rows) != len(want.Rows) || !slices.Equal(rep.Notes, want.Notes) {
+		t.Errorf("route report differs from the CLI one: scope %q/%q rows %d/%d notes %q/%q",
+			rep.Scope, want.Scope, len(rep.Rows), len(want.Rows), rep.Notes, want.Notes)
+	}
+
+	if _, err := r.Steer(context.Background(), "o/none"); !errors.Is(err, server.ErrUnknownLevelRepo) {
+		t.Errorf("unlisted repo: err = %v, want ErrUnknownLevelRepo", err)
+	}
+	bare := newLevelReader(hostconfig.Dispatch{}, "o/r")
+	if _, err := bare.Steer(context.Background(), "o/r"); !errors.Is(err, server.ErrLevelUnavailable) {
+		t.Errorf("repo without checkout: err = %v, want ErrLevelUnavailable", err)
+	}
+}
+
+// Classification: parity; the surface is levelReader.Steer on a checkout lighthouse cannot read.
+// It fails when a rejected config or a malformed installed.toml is a server fault instead of
+// ErrLevelUnavailable.
+func TestLevelReaderSteerRejectedConfigIsUnavailable(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	badLevel := repoDir(t, "level = \"bogus\"\n[forge]\nrepo = \"o/a\"\n")
+	badComponents := repoDir(t, "[forge]\nrepo = \"o/b\"\n")
+	for _, d := range []string{badLevel, badComponents} {
+		if out, err := exec.Command("git", "init", "-q", d).CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v: %s", err, out)
+		}
+	}
+	path := filepath.Join(badComponents, levels.InstalledPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("level = [broken\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{badLevel, badComponents}}, "")
+	for _, slug := range []string{"o/a", "o/b"} {
+		if _, err := r.Steer(context.Background(), slug); !errors.Is(err, server.ErrLevelUnavailable) {
+			t.Errorf("Steer(%s) err = %v, want ErrLevelUnavailable", slug, err)
+		}
 	}
 }

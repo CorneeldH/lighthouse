@@ -172,6 +172,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state return` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state show` | no | flag | yes | the exit codes are in the help of the parent command | none |
+| `steer` | no | flag | yes | yes | none |
 | `telemetry` | no | group | group | group | group |
 | `telemetry collect` | no | it writes to lighthouse.db and prints one line per transcript it skipped | yes | yes | none |
 | `telemetry components` | no | default | yes | yes | none |

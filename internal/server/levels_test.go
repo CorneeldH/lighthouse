@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
+	"github.com/CorneeldH/lighthouse/internal/steer"
 )
 
 // Classification: cli-output (status and body of the level endpoints). These tests fail when an
@@ -49,6 +51,13 @@ func (f *fakeLevels) Report(repo string, since time.Time) (levelreport.LevelRepo
 		return levelreport.LevelReport{}, err
 	}
 	return levelreport.LevelReport{Installed: true, Level: "strict"}, nil
+}
+
+func (f *fakeLevels) Steer(_ context.Context, repo string) (steer.SteerReport, error) {
+	if err := f.check(repo); err != nil {
+		return steer.SteerReport{}, err
+	}
+	return steer.SteerReport{Repo: repo, Installed: true, Scope: steer.ScopeLocal}, nil
 }
 
 func (f *fakeLevels) Log(repo string, fl levellog.Filter) ([]levellog.Entry, int, error) {

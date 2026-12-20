@@ -644,6 +644,22 @@
         ],
         "type": "object"
       },
+      "Flag": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -961,6 +977,15 @@
           "counted_since": {
             "type": "string"
           },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "installed": {
             "type": "boolean"
           },
@@ -992,7 +1017,8 @@
           "components",
           "components_on",
           "unmeasured",
-          "core_gate_warnings"
+          "core_gate_warnings",
+          "flags"
         ],
         "type": "object"
       },
@@ -2074,6 +2100,229 @@
         ],
         "type": "object"
       },
+      "SteerEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "component",
+          "at",
+          "line"
+        ],
+        "type": "object"
+      },
+      "SteerMachine": {
+        "additionalProperties": false,
+        "properties": {
+          "last_sent": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "own": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "own",
+          "last_sent",
+          "stale"
+        ],
+        "type": "object"
+      },
+      "SteerMachineCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "machine": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "count"
+        ],
+        "type": "object"
+      },
+      "SteerOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "report": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SteerReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "repo",
+          "available",
+          "reason",
+          "report"
+        ],
+        "type": "object"
+      },
+      "SteerReport": {
+        "additionalProperties": false,
+        "properties": {
+          "hub": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "level_source": {
+            "type": "string"
+          },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/SteerMachine"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "repo": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SteerRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "level",
+          "level_source",
+          "installed",
+          "scope",
+          "hub",
+          "machines",
+          "notes",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "SteerRow": {
+        "additionalProperties": false,
+        "properties": {
+          "catches": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SteerEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "entries_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "log": {
+            "items": {
+              "$ref": "#/components/schemas/SteerMachineCount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "prevents": {
+            "type": "string"
+          },
+          "stand": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "stand",
+          "log",
+          "catches",
+          "prevents",
+          "entries",
+          "entries_total"
+        ],
+        "type": "object"
+      },
       "TimelineReport": {
         "additionalProperties": false,
         "properties": {
@@ -3013,6 +3262,47 @@
             "description": "Internal Server Error"
           }
         }
+      }
+    },
+    "/api/steer": {
+      "get": {
+        "operationId": "get-steer",
+        "parameters": [
+          {
+            "description": "repository slug owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "description": "repository slug owner/name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SteerOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API steer"
       }
     },
     "/api/telemetry/components": {

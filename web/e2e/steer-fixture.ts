@@ -1,0 +1,88 @@
+import type { Page } from '@playwright/test'
+
+// The e2e serve runs with --repo and no [dispatch] repos, so it has no checkout with an installed
+// level. These routes answer the two Steer requests with a filled report instead, so the design
+// suite measures the table in every state: this machine, a fresh machine, a stale machine (the
+// wait label with ⚠), a machine that never sent, no lines, not measured, a base row and entries.
+export const STEER_REPO = 'test/repo'
+
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+
+function ago(ms: number): string {
+  return new Date(Date.now() - ms).toISOString()
+}
+
+function steerBody(): unknown {
+  const entries = [
+    { machine: 'mac', component: 'md-link-check', at: ago(9 * DAY + 2 * HOUR), line: 'dead link in docs/guide.md' },
+    { machine: 'beelink', component: 'md-link-check', at: ago(3 * HOUR), line: 'absolute link in README.md' },
+  ]
+  return {
+    available: true,
+    reason: '',
+    repo: STEER_REPO,
+    report: {
+      repo: STEER_REPO,
+      level: 'standard',
+      level_source: 'installed',
+      installed: true,
+      scope: 'hub',
+      hub: '',
+      machines: [
+        { name: 'beelink', own: true, last_sent: null, stale: false },
+        { name: 'ghost', own: false, last_sent: null, stale: false },
+        { name: 'laptop', own: false, last_sent: ago(2 * HOUR), stale: false },
+        { name: 'mac', own: false, last_sent: ago(9 * DAY), stale: true },
+      ],
+      notes: ['hub: hub database unreadable, own count only: e2e note'],
+      rows: [
+        {
+          name: 'commit-test-gate',
+          kind: 'component',
+          stand: 'on',
+          log: [
+            { machine: 'beelink', count: null },
+            { machine: 'laptop', count: 7 },
+            { machine: 'mac', count: null },
+          ],
+          catches: null,
+          prevents: 'A red commit that nobody notices until CI.',
+          entries: [],
+          entries_total: 7,
+        },
+        {
+          name: 'md-link-check',
+          kind: 'component',
+          stand: 'log',
+          log: [
+            { machine: 'beelink', count: 9 },
+            { machine: 'laptop', count: null },
+            { machine: 'mac', count: 5 },
+          ],
+          catches: null,
+          prevents: 'Dead or absolute links in docs.',
+          entries,
+          entries_total: 14,
+        },
+        { name: 'labels', kind: 'flag', stand: 'true', log: [], catches: null, prevents: 'Issues without labels.', entries: [], entries_total: 0 },
+        { name: 'run.sh', kind: 'base', stand: 'base', log: [], catches: null, prevents: 'A hook that cannot run.', entries: [], entries_total: 0 },
+      ],
+    },
+  }
+}
+
+// Routes /api/levels/repos and /api/steer of page to the filled report.
+export async function mockSteer(page: Page): Promise<void> {
+  await page.route('**/api/levels/repos', (route) =>
+    route.fulfill({ json: { repos: [{ repo: STEER_REPO, available: true, reason: '' }] } }),
+  )
+  await page.route('**/api/steer?*', (route) => route.fulfill({ json: steerBody() }))
+}
+
+// Opens the entries of md-link-check, so the checks also see the entries table.
+export async function openSteerEntries(page: Page): Promise<void> {
+  const show = page.getByRole('region', { name: 'Steer table', exact: true }).getByRole('button', { name: '▸ show 14 entries' })
+  await show.click()
+  await page.getByRole('table', { name: 'Entries of md-link-check' }).waitFor({ state: 'visible' })
+}

@@ -264,6 +264,8 @@ is green.
   older interpreter makes the duplication measurement red. A new `scripts/quality` module is
   registered in `pack/SOURCES.toml`, `pack/python/levels.toml` and the file lists in
   `internal/packs/component_test.go` and `core_test.go`.
+- Every `pack/<pack>/levels.toml` has a `[prevents]` table with one line per component: the problem it
+  stops. `docs/levels.md` is checked against it and the *Steer* tab shows it ([core](core.md)).
 - PowerShell: the helper `psscriptanalyzer-repo.ps1` needs `#!/usr/bin/env pwsh` or it installs
   as 0644, the hook normalises Windows backslash paths to find the repo of the edited file, and
   the canary harness strips every `LIGHTHOUSE_*` variable, so a test passes
