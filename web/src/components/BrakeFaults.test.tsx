@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newQueryClient, queryKeys } from '@/lib/queries'
 import { formatDuration } from '@/lib/duration'
 import { BrakeFaults } from './BrakeFaults'
+import { roleClass } from './role'
 
 let client: QueryClient | undefined
 
@@ -83,6 +84,7 @@ describe('BrakeFaults', () => {
     expect(label.className).toContain('bg-error-container')
     expect(label.className).toContain('text-on-error-container')
     expect(row.className).not.toContain('text-muted-foreground')
+    expect(region.querySelector('[data-role]')?.getAttribute('data-role')).toBe('error')
   })
 
   it('stale open row shows "tick stalled" and a Mark seen button', async () => {
@@ -105,6 +107,10 @@ describe('BrakeFaults', () => {
     expect(row.className).toContain('text-muted-foreground')
     expect(within(row).queryByText('Brake closed')).toBeNull()
     expect(row.className).not.toContain('text-destructive')
+    // A recovered brake is a success: a done label with words; the panel asks for nothing.
+    expect(within(row).getByText('Recovered').className).toContain(roleClass('done'))
+    const region = screen.getByRole('region', { name: 'Brake faults' })
+    expect(region.querySelector('[data-role]')?.getAttribute('data-role')).toBe('neutral')
   })
 
   it('empty list renders nothing', async () => {

@@ -317,8 +317,8 @@ func TestRunCouldNotCheck(t *testing.T) {
 			root := newFixture(t, "v1.0.0")
 			c.setup(t, root)
 			code, out, errOut := run(testEnv(t, root))
-			if code != 2 || !strings.HasPrefix(errOut, "check-hooks: COULD NOT CHECK — ") || !strings.Contains(errOut, c.want) || out != "" {
-				t.Fatalf("exit %d, stdout %q, stderr %q; want 2, no stdout and COULD NOT CHECK naming %q", code, out, errOut, c.want)
+			if code != 3 || !strings.HasPrefix(errOut, "check-hooks: COULD NOT CHECK — ") || !strings.Contains(errOut, c.want) || out != "" {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want 3, no stdout and COULD NOT CHECK naming %q", code, out, errOut, c.want)
 			}
 		})
 	}
@@ -326,8 +326,8 @@ func TestRunCouldNotCheck(t *testing.T) {
 	t.Run("root is no directory", func(t *testing.T) {
 		env := testEnv(t, filepath.Join(t.TempDir(), "absent"))
 		code, _, errOut := run(env)
-		if code != 2 || !strings.HasPrefix(errOut, "check-hooks: COULD NOT CHECK — ") {
-			t.Fatalf("exit %d, stderr %q; want 2 and COULD NOT CHECK", code, errOut)
+		if code != 3 || !strings.HasPrefix(errOut, "check-hooks: COULD NOT CHECK — ") {
+			t.Fatalf("exit %d, stderr %q; want 3 and COULD NOT CHECK", code, errOut)
 		}
 	})
 }

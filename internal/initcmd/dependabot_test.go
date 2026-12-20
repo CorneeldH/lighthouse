@@ -164,7 +164,7 @@ func TestUpgradeLeavesExistingDependabot(t *testing.T) {
 		if got := read(t, root, dependabotPath); got != "# mijn\n" {
 			t.Errorf("dependabot.yml = %q", got)
 		}
-		if n := strings.Count(r.err, "dependabot: .github/dependabot.yml exists; left as it is\n"); n != 1 {
+		if n := strings.Count(r.err, "dependabot: .github/dependabot.yml present\n"); n != 1 {
 			t.Errorf("stderr has the line %d times: %q", n, r.err)
 		}
 	}
@@ -270,7 +270,7 @@ func TestUpgradeLeavesExistingDependabotYaml(t *testing.T) {
 	if exists(root, dependabotPath) {
 		t.Error("dependabot.yml seeded next to dependabot.yaml")
 	}
-	if !strings.Contains(r.err, "dependabot: .github/dependabot.yaml exists; left as it is\n") {
+	if !strings.Contains(r.err, "dependabot: .github/dependabot.yaml present\n") {
 		t.Errorf("stderr = %q", r.err)
 	}
 }

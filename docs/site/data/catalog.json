@@ -1,0 +1,860 @@
+{
+  "items": [
+    {
+      "id": "skill:architecture-scan",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/architecture-scan"
+      },
+      "what": "Use when the scheduled job architecture-scan starts it, or by hand to scan the codebase for shallow modules and propose deepening candidates, ranked. Finds hotspots over the search paths, asks five questions of them, and writes each candidate with marked claims; headless it writes one result file for the job to publish. NOTE — it changes no code and creates no issues: a chosen candidate becomes an issue through lighthouse-write-issue.",
+      "why": "Without it shallow modules pile up unseen, and deepening a module only happens when someone happens to notice one."
+    },
+    {
+      "id": "skill:audit-agent-config",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/audit-agent-config"
+      },
+      "what": "Audits the agentic configuration of this repo, its user and its plugins with `lighthouse agent-audit`, and judges each project hook that may overlap a lighthouse hook. Changes nothing. NOTE — for the instruction files, use `lighthouse check-instructions`.",
+      "why": "Without it a project hook, a user setting or a plugin can overlap or undo a lighthouse hook and nobody notices."
+    },
+    {
+      "id": "skill:audit-worktrees",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/audit-worktrees"
+      },
+      "what": "Audits worktrees, local and remote branches, PR state and sessions of this repo in one table with a verdict per row. Use at \"which worktrees can go\", \"clean up the worktrees\", \"which branches on origin are merged\", \"was a session still open on a worktree\", \"where did I leave off on X\", \"how many worktrees are there\", or /lighthouse-audit-worktrees. Reports and delivers commands; changes nothing itself. NOTE — for milestones, labels or the board status this is the wrong skill; for creating a new worktree instead of cleaning one up, use the skill using-git-worktrees.",
+      "why": "Without it worktrees and branches of merged work pile up, and removing one by hand risks losing unpushed commits or an open session."
+    },
+    {
+      "id": "skill:close-issue",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/close-issue"
+      },
+      "what": "Close issues with proper verification of Acceptance Criteria and Definition of Done. Links commits correctly with full URLs. After the merge of a `Closes` PR — check the evidence afterwards, and reopen if it does not hold (entry C). After the merge of a `Refs` PR — run its Evidence table first (entry B).",
+      "why": "Without it an issue closes without evidence that its acceptance criteria hold, and nothing checks afterwards."
+    },
+    {
+      "id": "skill:fix-pr",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/fix-pr"
+      },
+      "what": "Use when an existing pull request in this repo is red or has merge conflicts, or when a green PR carries an unprocessed roborev review comment (findings without a `roborev-verwerkt` marker) — \"fix pr 596\", \"fix 595\", \"612 has conflicts, fix it\", \"627 pr has errors\", \"PR 585 is red\". Opens with one fixed diagnosis (status, checks, failure log, worktree) and works in the worktree of the head branch. NOTE — this skill stops as soon as the PR is green (and a roborev review is processed): closing the issue is lighthouse-close-issue, a review of the diff on content is caveman-review, and starting new work on an issue is lighthouse-start-issue. Not for a PR that only needs merging.",
+      "why": "Without it a red PR is fixed without a fixed diagnosis first, and a roborev review comment stays unprocessed."
+    },
+    {
+      "id": "skill:forge",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/forge"
+      },
+      "what": "Reference of what differs per forge (GitHub, GitLab): board status, blockers, sub-issues, closing keywords, the proxy quirk, what closing an issue needs and CI actions, one file per forge with the same sections. Read only via another skill that names a section (lighthouse-start-issue, lighthouse-route-issue, lighthouse-write-issue, lighthouse-write-pr, lighthouse-close-issue, lighthouse-fix-pr); never a starting point of its own. NOTE — not for the operations both forges share: those are `lighthouse forge` subcommands, named in the calling skill.",
+      "why": "Without it each skill guesses how GitHub and GitLab differ, and board, blocker and closing steps break on the other forge."
+    },
+    {
+      "id": "skill:go-standard",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/go/skills/go-standard"
+      },
+      "what": "Use when writing or changing Go in this repository — packages, `_test.go` files, and the gofmt/vet/golangci-lint/race checks on them — and when planning a refactor, merging packages or choosing a test strategy, before a file is open. Carries a KPI table whose every row is a command that runs in this repository, plus the measurement rules (a zero without its GOOS, build tags, -race and GOWORK is not a zero). NOT for Python (use lighthouse-python-standard if present), shell that guards something (lighthouse-shell-standard if present), workflow YAML, or files outside the repository.",
+      "why": "Without it Go code is written without the repo's checks in view, and a zero is reported without the GOOS, build tags or -race behind it."
+    },
+    {
+      "id": "skill:map-planned",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/map-planned"
+      },
+      "what": "Use when the scheduled job map-planned starts it, or by hand to put planned issues on their map. Reads the corpus of open issues that carry the label of a planned document, puts each one on its map document as a planned item, asks a question when the place is unclear, and decides when an issue gets no item. NOTE — not for creating issues (lighthouse-write-issue) and not for refreshing a map from merged work.",
+      "why": "Without it planned issues stay off their map, and a map shows only what exists, not what is coming."
+    },
+    {
+      "id": "skill:migrate-memory",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/migrate-memory"
+      },
+      "what": "Moves the Claude Code auto-memory files of this repo to where they belong — an instruction, an issue, a doc, host.toml — or drops them, one group at a time with your agreement. Use at \"migrate memory\", \"auto-memory\", \"what do I do with my memory files\", or /lighthouse-migrate-memory. NOTE — not for a new rule: use /lighthouse-place-instruction for that.",
+      "why": "Without it lessons stay in one-machine auto-memory that nobody reviews, instead of in the repo where every session and harness reads them."
+    },
+    {
+      "id": "skill:place-instruction",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/place-instruction"
+      },
+      "what": "Decides on which layer a new instruction belongs — CLAUDE.md or AGENTS.md, a path-scoped .claude/rules/ rule, a skill or a hook — and enforces the pairing rule (no hook without a counterpart). Call with /lighthouse-place-instruction. NOTE — not for the craft of writing a skill itself (frontmatter syntax, examples, structure): use superpowers:writing-skills instead.",
+      "why": "Without it a new rule lands on whatever layer the session picks, and a hook without an instruction or an instruction without enforcement slips in."
+    },
+    {
+      "id": "skill:python-standard",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/python/skills/python-standard"
+      },
+      "what": "Use when writing or changing Python in this repository's source or test directories — modules, pytest tests, and the ruff/ty checks on them — and when planning a refactor, merging modules or choosing a test strategy, before a file is open. Carries a KPI table whose every row is a command that runs in this repository, plus the measurement rules (a ty zero without its extras is not a zero). NOT for shell that guards something (use lighthouse-shell-standard if present), workflow YAML, or files outside the repository.",
+      "why": "Without it Python code is written without the repo's ruff, ty and pytest checks in view."
+    },
+    {
+      "id": "skill:refresh-expo-lockfiles",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/expo/skills/refresh-expo-lockfiles"
+      },
+      "what": "Refresh the dependencies of the Expo apps in this repository so the CI check on them goes green again. Use when `npx expo-doctor` fails with \"Check that packages match versions required by installed Expo SDK\", or when patch-level Expo drift blocks an unrelated PR. Stays on the pinned SDK; never upgrades it.",
+      "why": "Without it the Expo lockfiles are refreshed by hand, and a refresh can upgrade the pinned SDK by accident."
+    },
+    {
+      "id": "skill:review-plan",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/review-plan"
+      },
+      "what": "Has an implementation plan reviewed adversarially by an agent from a different model family (Codex, read-only, clean context) against the spec and the repo — round 1 an executability review, after that only scoped verification of the fixes. Use after writing a plan and before subagent-driven-development. Triggers - /lighthouse-review-plan, \"review this plan\", \"second pair of eyes on the plan\". NOTE — not for a spec (use lighthouse-review-spec instead) or a diff (code-review).",
+      "why": "Without it the plan is only checked by the model that wrote it, so its blind spots reach the implementation."
+    },
+    {
+      "id": "skill:review-spec",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/review-spec"
+      },
+      "what": "Has a spec reviewed adversarially by an agent from a different model family (Codex, read-only, clean context) against the repo — round 1 a review, after that only scoped verification of the fixes. Use after writing a spec and before writing-plans. Triggers - /lighthouse-review-spec, \"review this spec\", \"second pair of eyes on the spec\", \"adversarial review\". NOTE — not for a plan (use lighthouse-review-plan instead) or a diff (code-review).",
+      "why": "Without it the spec is only checked by the model that wrote it, so its blind spots reach the plan."
+    },
+    {
+      "id": "skill:route-issue",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/route-issue"
+      },
+      "what": "Read-only triage of one or more issues in this repo — five gates (blocker, known recipe, bug, instruction layer, design depth), first hit wins, and per issue exactly one line with the route. Use for \"which route for #610\", \"how would you pick this up\", and when lighthouse-start-issue calls it. Never runs the route. NOTE — actually starting on an issue (worktree, board, execution) is lighthouse-start-issue.",
+      "why": "Without it the route of an issue is a guess, not the result of fixed gates."
+    },
+    {
+      "id": "skill:security-sweep",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/security-sweep"
+      },
+      "what": "Periodic audit of the standing state of this repo and its lighthouse host, whether or not anything changed this week: refs on origin that never passed a gate, chains of defensible choices that fail open together, tokens and permissions on the forge, data in the wrong place. Started by hand with /lighthouse-security-sweep; reports in the chat with evidence per finding and one outcome per phase, and routes each confirmed finding privately. NOTE — a diff or a PR is /security-review, credential patterns in a push are the secret scan of pack/core, and the sweep fixes nothing.",
+      "why": "Without it weaknesses in the standing state of a repo and its host, such as refs that never passed a gate or tokens with too much scope, are found only when a diff happens to touch them."
+    },
+    {
+      "id": "skill:shell-standard",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/shell/skills/shell-standard"
+      },
+      "what": "Use when writing or changing shell that guards something — hooks in .claude/hooks/, pre-commit, pre-push or CI gate scripts, and the tests that assert on them. Carries the norm \"the absence of a signal is treated as a negative result\" plus a KPI table with commands that run in this repo. NOTE — for plain Python or pytest this is not the skill; for workflow YAML neither.",
+      "why": "Without it a gate script can pass because it could not check."
+    },
+    {
+      "id": "skill:start-issue",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/start-issue"
+      },
+      "what": "Use when starting work on a GitHub issue in this repo — \"pick up 610\", \"start on issue 526\", \"look at 623\". NOTE — for writing an issue, use lighthouse-write-issue; for closing an issue, lighthouse-close-issue; when a number is only mentioned without the intent to pick it up, do not use this skill.",
+      "why": "Without it you pick the route and set up the worktree by hand, and work can start on main."
+    },
+    {
+      "id": "skill:test-standard",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/test-standard"
+      },
+      "what": "Use when writing, changing, fixing or reviewing a test, a mock, a fake or an assert; when adjusting a test after a red run; and when planning a test strategy, before any file is open. Carries what a good test is: the production change that should make it fail, the classification sentence before the first edit, and the mutation check before reporting done. Triggers on the work, not on the language. Use it alongside superpowers:test-driven-development, which carries when to write the test. NOTE — not for the tooling of one language: that is lighthouse-python-standard, lighthouse-go-standard or lighthouse-shell-standard, if present.",
+      "why": "Without it a test can pass without ever being able to fail."
+    },
+    {
+      "id": "skill:upgrade",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/upgrade"
+      },
+      "what": "Use when this repo should move to the lighthouse version that is installed or newest — \"upgrade lighthouse\", \"bring this repo to the new lighthouse\", \"update the lighthouse pack\", /lighthouse-upgrade. Reads the repo version and the binary version, shows the changelog between them, runs `lighthouse init --upgrade` in a worktree, proves the result and commits it. NOTE — not for the binary itself (that is `lighthouse self-update`) and not for the lighthouse checkout itself, whose version is `dev`.",
+      "why": "Without it a repo stays on an old pack, or is upgraded without the changelog read and without proof that the result works."
+    },
+    {
+      "id": "skill:write-handoff",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/write-handoff"
+      },
+      "what": "Write the start command for the next session. Use at the end of a phase, or when the user asks for \"a command for a new session\", \"how do I start this in a new window\", \"give me the command\", \"hand-off\", or /lighthouse-write-handoff. With an absolute path ending in `.handoff.md` (`/lighthouse-write-handoff <path>`) it writes the block to that file as a pause, as the usage gate asks. Produces one copy-paste-ready block with worktree, branch, goal, relevant background information (or a reference to it) and the first step with the slash command that session starts with.",
+      "why": "Without it the next session starts without the worktree, the goal and the first step, and rebuilds that context from scratch."
+    },
+    {
+      "id": "skill:write-issue",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/write-issue"
+      },
+      "what": "Writing and maintaining GitHub issues and milestones of this repo. Use when creating new issues, editing issue titles or bodies, setting a block between issues, or cleaning up issue metadata. NOTE — not for a PR body: that follows .github/pull_request_template.md and lighthouse-write-pr.",
+      "why": "Without it issues come out in whatever shape the session picks, and the block between issues is set by hand."
+    },
+    {
+      "id": "skill:write-pr",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/write-pr"
+      },
+      "what": "Use before every `lighthouse forge pr create` in this repo (a PR, an MR on GitLab; the gate also stops `gh pr create` and `glab mr create`) — \"make a PR\", the push + PR choice in finishing-a-development-branch, or when pr-create-gate blocks. Verifies each acceptance criterion of the issue on the branch and writes the PR body itself — `Refs #N — <reason>` with an Evidence table of the proven criteria, or `No issue: <reason>` — without asking a question, interactive and headless alike. NOTE — not for closing an issue or checking after the merge: use lighthouse-close-issue instead; repairing a red PR is lighthouse-fix-pr.",
+      "why": "Without it the PR body is written without checking the acceptance criteria, and pr-create-gate blocks the PR."
+    },
+    {
+      "id": "agent:issue-impact-scout",
+      "kind": "agent",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/agents/issue-impact-scout.md"
+      },
+      "what": "A narrow, read-only agent that start-issue sends to scout the codebase before design or planning; it returns one IMPACT PACK of facts and evidence.",
+      "why": "Without it the design or plan starts without a fact sheet of what the issue touches."
+    },
+    {
+      "id": "workflow:dependency-review",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/dependency-review.yml"
+      },
+      "what": "A CI workflow that reviews the dependencies a pull request adds or changes and fails the check on a known vulnerability. Installed only in a public repository, where the dependency graph is on.",
+      "why": "Without it a pull request can add a dependency with a known vulnerability without any check noticing."
+    },
+    {
+      "id": "workflow:go-complexity",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/go/workflows/go-complexity.yml"
+      },
+      "what": "A CI workflow that measures the cyclomatic complexity per Go function with lighthouse complexity check --lang go and blocks the PR on a function over the limit; a failed measurement is red too.",
+      "why": "Without it a Go function above the complexity limit merges when the local gate did not run."
+    },
+    {
+      "id": "workflow:node-complexity",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/node/workflows/node-complexity.yml"
+      },
+      "what": "A CI workflow that measures the cyclomatic complexity per JavaScript and TypeScript function with lighthouse complexity check --lang node and blocks the PR on a function over the limit; a failed measurement is red too.",
+      "why": "Without it a JavaScript or TypeScript function above the complexity limit merges when the local gate did not run."
+    },
+    {
+      "id": "workflow:secret-scan",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/secret-scan.yml"
+      },
+      "what": "A CI workflow that scans the commits of every PR and every push with gitleaks and the .gitleaks.toml of the repo.",
+      "why": "Without it a secret that bypassed the pre-push scan, for example a push from another machine, reaches the forge unnoticed."
+    },
+    {
+      "id": "workflow:unblock-dependents",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/unblock-dependents.yml"
+      },
+      "what": "A CI workflow that, when an issue closes as completed, removes the blocked label from every open issue that waited on it and has no other open blocker, with a comment on both issues.",
+      "why": "Without it a dependent issue stays labelled blocked after its blocker closes, and waits until someone releases it by hand."
+    },
+    {
+      "id": "workflow:vuln-scan",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/vuln-scan.yml"
+      },
+      "what": "A CI workflow that scans what a PR or a push adds for known vulnerable dependencies, with osv-scanner and lighthouse vuln-scan range.",
+      "why": "Without it a known vulnerable dependency reaches the default branch when the pre-push scan did not run."
+    },
+    {
+      "id": "bash-write-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/bashwritecheck.go"
+      },
+      "what": "Records a baseline of the files before a Bash call and afterwards runs the Edit and Write checks on the files the call wrote.",
+      "why": "Without it a file written through Bash skips the gates that an Edit or Write passes."
+    },
+    {
+      "id": "code-language-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": [
+        {
+          "path": "pack/core/hooks/run.sh"
+        },
+        {
+          "path": "internal/codelang/hook.go"
+        }
+      ],
+      "what": "Checks that code is written in English: Dutch comments, docstrings and names are findings; string literals are not read. It acts only with [project] code_language set and blocks with exit 2.",
+      "why": "Without it Dutch comments, docstrings and names drift into code that must be English."
+    },
+    {
+      "id": "commit-test-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/committestgate.go"
+      },
+      "what": "Tests a commit to the default branch before it happens, and after every commit runs [test_gate] command on the files of the commit and reports red.",
+      "why": "Without it a commit with red tests goes unnoticed."
+    },
+    {
+      "id": "go-complexity-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/go/hooks/go-complexity-gate.sh"
+      },
+      "what": "Runs lighthouse complexity check --lang go at the end of a turn that touched Go, to catch a function above the complexity limit or a rise of a counter in complexity-baseline.toml.",
+      "why": "Without it a Go function above the complexity limit is found only later, in CI."
+    },
+    {
+      "id": "go-imports-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/go/hooks/go-imports-gate.sh"
+      },
+      "what": "Runs lighthouse imports check --lang go at the end of a turn that touched Go, to catch an import of a module that no manifest declares.",
+      "why": "Without it an import of an undeclared module is found only later, in CI or on another machine."
+    },
+    {
+      "id": "go-lint-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/go/hooks/go-lint-gate.sh"
+      },
+      "what": "Runs golangci-lint at the end of a turn that touched Go.",
+      "why": "Without it lint findings in Go code are left for the next turn or for CI."
+    },
+    {
+      "id": "gofmt-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/go/hooks/gofmt-check.sh"
+      },
+      "what": "Runs gofmt -w on a Go file after each Edit or Write.",
+      "why": "Without it Go files are left unformatted, and a file that does not parse goes unnoticed."
+    },
+    {
+      "id": "level-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/levelcheck.go"
+      },
+      "what": "At the start of a session, warns for each core gate (main-commit-gate, worktree-check, pr-create-gate) whose stand is not on. Never blocks.",
+      "why": "Without it a repo that has switched off a core gate looks like one that works in the chain."
+    },
+    {
+      "id": "main-commit-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/maincommitgate.go"
+      },
+      "what": "Blocks a commit or push on main, also through git -C <path> and a preceding cd.",
+      "why": "Without it a commit or push lands directly on main, past review and CI."
+    },
+    {
+      "id": "md-link-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/mdlinkcheck.go"
+      },
+      "what": "Blocks a markdown link that is absolute or points nowhere, after each Edit or Write of a .md file.",
+      "why": "Without it a broken or absolute link in a .md file is committed."
+    },
+    {
+      "id": "memory-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/memorygate.go"
+      },
+      "what": "Blocks a write into a Claude Code auto-memory directory, through Edit, Write or Bash; reading stays free.",
+      "why": "Without it the harness writes lessons into one-machine memory that nobody reviews, next to the rules in the repo."
+    },
+    {
+      "id": "no-verify-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/noverifycheck.go"
+      },
+      "what": "A base hook that blocks git commit --no-verify and -n, on every branch and at every level.",
+      "why": "Without it a commit skips the git hooks with --no-verify as soon as they are in the way."
+    },
+    {
+      "id": "node-complexity-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/node/hooks/node-complexity-gate.sh"
+      },
+      "what": "Runs lighthouse complexity check --lang node at the end of a turn that touched Node, to catch a function above the complexity limit or a rise of a counter in complexity-baseline.toml.",
+      "why": "Without it a JavaScript or TypeScript function above the complexity limit is found only later, in CI."
+    },
+    {
+      "id": "node-imports-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/node/hooks/node-imports-gate.sh"
+      },
+      "what": "Runs lighthouse imports check --lang node at the end of a turn that touched Node, to catch an import of a package that no manifest declares.",
+      "why": "Without it an import of an undeclared package is found only later, in CI or on another machine."
+    },
+    {
+      "id": "permission-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/permissioncheck.go"
+      },
+      "what": "In a controller run, notes the permission prompt the session is waiting on in permission.json of the run. Never blocks.",
+      "why": "Without it the dispatcher cannot tell a session waiting for a permission from a silent one."
+    },
+    {
+      "id": "powershell-lint-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/powershell/hooks/powershell-lint-check.sh"
+      },
+      "what": "Runs PSScriptAnalyzer on a PowerShell script after each Edit or Write.",
+      "why": "Without it a PowerShell script with a PSScriptAnalyzer finding is committed."
+    },
+    {
+      "id": "pr-create-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/prcreategate.go"
+      },
+      "what": "Blocks a gh pr create whose body lacks Closes #N with evidence, Refs #N with a reason or No issue with a reason.",
+      "why": "Without it a PR opens without a traceable issue or evidence."
+    },
+    {
+      "id": "python-imports-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/python/hooks/python-imports-gate.sh"
+      },
+      "what": "Runs lighthouse imports check --lang python at the end of a turn that touched Python, to catch an import of a third-party package that no manifest declares.",
+      "why": "Without it an import of an undeclared package is found only later, in CI or on another machine."
+    },
+    {
+      "id": "ruff-format-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/python/hooks/ruff-format-check.sh"
+      },
+      "what": "Runs ruff format and ruff check --fix on a Python file after each Edit or Write.",
+      "why": "Without it Python files are left unformatted, and a blocking ruff rule goes unnoticed."
+    },
+    {
+      "id": "shell-lint-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/shell/hooks/shell-lint-check.sh"
+      },
+      "what": "Runs shellcheck on a shell script after each Edit or Write.",
+      "why": "Without it a shell script with a shellcheck finding is committed."
+    },
+    {
+      "id": "telemetry-collect-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/telemetrycollectcheck.go"
+      },
+      "what": "At the start of a session, notes the lighthouse and pack versions of the session and starts lighthouse telemetry collect in the background. Never blocks.",
+      "why": "Without it telemetry only fills when someone runs the collector by hand, and the versions behind a session stay unknown."
+    },
+    {
+      "id": "ty-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "pack/python/hooks/ty-gate.sh"
+      },
+      "what": "Runs ty check on the Python source directories at the end of a turn that touched Python.",
+      "why": "Without it type errors in Python code are left for the next turn or for CI."
+    },
+    {
+      "id": "usage-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/usagegate.go"
+      },
+      "what": "Reads the usage alarm of lighthouse usage: at a prompt it adds a note, and with the alarm up it blocks once per window at a tool call and at the end of a turn, and once per subagent, so the session wraps up.",
+      "why": "Without it a session or subagent runs into the usage limit instead of wrapping up, and the next one starts without a handoff."
+    },
+    {
+      "id": "workflow-push-gate",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/workflowpushgate.go"
+      },
+      "what": "In a controller run, blocks a git push whose range touches .github/workflows/; the workflow pusher pushes that instead.",
+      "why": "Without it a run pushes a workflow change past the workflow pusher and its checks."
+    },
+    {
+      "id": "worktree-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/worktreecheck.go"
+      },
+      "what": "Warns, and never blocks, at a write into the main checkout on main.",
+      "why": "Without it a write into the main checkout on main passes without a warning, and work mixes with other sessions."
+    },
+    {
+      "id": "blocking",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/hooks/blocking"
+      },
+      "what": "The list of core hooks that run.sh blocks (exit 2) when no binary can run them; the other hooks pass with a message.",
+      "why": "Without it a gate such as main-commit-gate would pass silently on a host where the lighthouse binary is missing or too old."
+    },
+    {
+      "id": "run.sh",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/hooks/run.sh"
+      },
+      "what": "The one entry point of every core hook: it runs lighthouse hook <name> with the payload on stdin, preferring the checkout binary in lighthouse's own dev checkout. Without a binary that knows the hook, the hooks in blocking block and the others pass with a message.",
+      "why": "Without it every hook would carry its own shell logic and binary lookup, and a missing binary would let a gate pass silently."
+    },
+    {
+      "id": "secret-scan",
+      "kind": "component",
+      "status": "works",
+      "ref": [
+        {
+          "path": "pack/core/scripts/secret-scan-block.sh"
+        },
+        {
+          "path": "internal/secretscan"
+        }
+      ],
+      "what": "A git hook, not a Claude hook: init writes a block at the top of .git/hooks/pre-push that scans every push with the pinned gitleaks before it leaves the machine, Entire checkpoints included. Every case where the scan cannot run refuses the push.",
+      "why": "Without it a credential in a commit or checkpoint reaches the remote before any CI scan sees it."
+    },
+    {
+      "id": "vuln-scan",
+      "kind": "component",
+      "status": "works",
+      "ref": [
+        {
+          "path": "internal/vulnscan"
+        },
+        {
+          "path": "pack/core/workflows/vuln-scan.yml"
+        }
+      ],
+      "what": "Runs from the same pre-push block as secret-scan and in the vuln-scan workflow: it blocks a push or PR that adds a known vulnerable dependency, with the pinned osv-scanner.",
+      "why": "Without it a dependency with a known vulnerability is added without anyone being told."
+    },
+    {
+      "id": "job:architecture-scan",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/archscan"
+      },
+      "what": "A scheduled job that scans the architecture of the repo every quarter for shallow modules and leaves one decision issue with ranked deepening candidates; it changes no code.",
+      "why": "Without it architecture debt is only looked at when it already hurts."
+    },
+    {
+      "id": "job:map-planned",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/mapplanned"
+      },
+      "what": "A scheduled job that puts open issues carrying the label of a planned map on that map document as planned items, through the skill map-planned.",
+      "why": "Without it a map shows only what exists, and planned work stays out of view until it lands."
+    },
+    {
+      "id": "job:map-refresh",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/maprefresh"
+      },
+      "what": "A scheduled job that refreshes the codebase map documents with a map command, only when the code has moved enough.",
+      "why": "Without it the codebase map goes stale, or is refreshed on every tick at the cost of usage."
+    },
+    {
+      "id": "job:measure-recovery",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/measurerecovery"
+      },
+      "what": "A scheduled job that runs lighthouse measure-recovery per served repo: recovery after merge, and route, area and size per trajectory, for the Telemetry tab.",
+      "why": "Without it recovery after merge is not measured, and the Telemetry tab has no data on what a merge cost afterwards."
+    },
+    {
+      "id": "job:reflect",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/reflect"
+      },
+      "what": "A scheduled job that has a skill read what people asked of Claude in the sessions of the repo and write one document of candidate skills.",
+      "why": "Without it repeated requests in sessions never turn into a skill, because nobody reads the sessions back."
+    },
+    {
+      "id": "area:core",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/core.md"
+      },
+      "what": "The hooks, gates and chain skills of pack/core that hold an unattended run to the rules in every repo.",
+      "why": "Without one area for them the rules of the chain are spread over packages with no doc that says how they fit."
+    },
+    {
+      "id": "area:dispatcher",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/dispatcher.md"
+      },
+      "what": "The tick: gathers, decides and applies runs per repo, in workplaces, within the brake, and merges deterministically.",
+      "why": "Without one area for it the controller logic has no single map, and a change to one step can break another unseen."
+    },
+    {
+      "id": "area:init",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/init.md"
+      },
+      "what": "lighthouse init and --upgrade: installs the packs into a repo against a manifest, and uninstall takes them out again.",
+      "why": "Without one area for it the install path has no map, and a change can leave repos with files that upgrade or uninstall no longer know."
+    },
+    {
+      "id": "area:meta",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/meta.md"
+      },
+      "what": "This repo as a fast loop for agents: CI and its domains, the dogfood checks, test helpers and docs for contributors.",
+      "why": "Without one area for it the checks that keep this repo fast and honest have no owner and no map."
+    },
+    {
+      "id": "area:packs",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/packs.md"
+      },
+      "what": "The language packs (Go, Python, Shell, Node, PowerShell, Expo) and their gates: lint, imports, complexity, tests.",
+      "why": "Without one area for them each language pack grows its own way of gating, and the shared gate code has no map."
+    },
+    {
+      "id": "area:product",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/product.md"
+      },
+      "what": "The lighthouse binary and its command line, self-update, releases, the website and the documentation for users.",
+      "why": "Without one area for it the user-facing surface has no map, and a command or a page can drift from what the code does."
+    },
+    {
+      "id": "area:server",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/server.md"
+      },
+      "what": "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows questions, runs and usage.",
+      "why": "Without one area for it the server and its SPA have no map, and the API can drift from what the SPA expects."
+    },
+    {
+      "id": "area:usage",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/usage.md"
+      },
+      "what": "Measures the subscription usage windows, writes the one alarm, and has the usage-gate wrap sessions up in time.",
+      "why": "Without one area for it the measuring, the alarm and the gate drift apart, and a session runs into the limit."
+    },
+    {
+      "id": "triage",
+      "kind": "component",
+      "status": "works",
+      "manual": true,
+      "ref": {
+        "path": "internal/triage"
+      },
+      "what": "The dispatcher sorts an incoming issue before any session picks it up: it gathers the facts (board, blockers, running work, git log), asks for a verdict and applies it as a label, a comment or a handoff.",
+      "why": "Without it every incoming issue waits for you before any run can start on it."
+    },
+    {
+      "id": "roborev",
+      "kind": "component",
+      "status": "works",
+      "manual": true,
+      "ref": {
+        "path": "internal/cli/roborev.go"
+      },
+      "what": "The gate of the local roborev review that write-pr runs before gh pr create, above a threshold of changed lines and with Codex budget; the session fixes or rejects each finding, and the review goes on the PR with a roborev-verwerkt marker.",
+      "why": "Without it the review of the finished branch runs in CI only, after the PR is open, and costs a second CI run."
+    },
+    {
+      "id": "push-workflows",
+      "kind": "component",
+      "status": "works",
+      "manual": true,
+      "ref": {
+        "path": "internal/pusher"
+      },
+      "what": "A deterministic step of the dispatcher that pushes a branch which touches .github/workflows/ after its own checks and reviewers agree, because a run never gets a token with workflow scope.",
+      "why": "Without it a workflow change ends on an improvised question that advises widening a token scope."
+    },
+    {
+      "id": "auto-answer",
+      "kind": "component",
+      "status": "planned",
+      "issue": 168,
+      "what": "The dispatcher would answer a question with a clear recommendation itself, per allowed question category, and post each answer it took over on the issue.",
+      "why": "Without it every recommended answer waits for you, and a run stands still on a question whose answer is already known."
+    },
+    {
+      "id": "job:map-review",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/mapreview"
+      },
+      "what": "A scheduled job that has a model hold the what and why of each catalog item against the code its ref points at, for the items whose code changed since the last review, and rewrite only that text.",
+      "why": "Without it the catalog describes what the code once did: map check keeps the links straight, but not the words."
+    },
+    {
+      "id": "glossary",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "internal/initcmd/glossary.go"
+      },
+      "what": "A component that seeds the glossary template once at paths.glossary when the file is missing; an existing glossary is the project's and stays as it is.",
+      "why": "Without it each repo defines its domain terms nowhere, or again in every document, and agents use one term for different things."
+    },
+    {
+      "id": "job:dependabot-repair",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/dependabotrepair"
+      },
+      "what": "A scheduled job that opens one issue per red Dependabot PR, so the controller starts a lighthouse-fix-pr session on its branch, and closes the issue when the PR is merged, closed or green.",
+      "why": "Without it a red Dependabot PR waits for a human, and the dependency stays behind until someone repairs the bump by hand."
+    },
+    {
+      "id": "area:factory",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/factory.md"
+      },
+      "what": "What is in the binary, what only this repo has and what is on its way into the binary for every repo.",
+      "why": "Without one area for it nobody can tell which part of lighthouse ships to other repos and which part is still only here."
+    },
+    {
+      "id": "skill:gsd-map-codebase",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/gsd-map-codebase"
+      },
+      "what": "Analyze codebase with parallel mapper agents to produce .planning/codebase/ documents. NOTE — not for planned issues on the map documents: use lighthouse-map-planned instead.",
+      "why": "The scheduled job map-refresh needs a fresh, structured picture of the codebase without one session reading every file itself."
+    },
+    {
+      "id": "skill:reflect",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/reflect"
+      },
+      "what": "Use when the scheduled job reflect starts it: reads one corpus of session prompts and review findings, and writes one result file with skill candidates and lessons, each lesson with exactly one destination (test/lint, hook, instruction or area doc). NOTE — not for applying a lesson or creating issues: it changes nothing, and a lesson a human adopts becomes an issue through lighthouse-write-issue instead.",
+      "why": "Lessons from sessions and reviews are lost unless something reads them back on a schedule and names one place where each lesson should land."
+    },
+    {
+      "id": "agent:gsd-codebase-mapper",
+      "kind": "agent",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/agents/gsd-codebase-mapper.md"
+      },
+      "what": "Explores the codebase for one focus area (tech, arch, quality or concerns) and writes its analysis documents directly.",
+      "why": "Writing the documents itself keeps the orchestrating map-codebase session small, so several mappers can run in parallel."
+    },
+    {
+      "id": "job:design-metrics",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/designmetrics"
+      },
+      "what": "A scheduled job that measures change amplification, hotspots and duplication of the repo every month and leaves one decision issue when a measurement crosses its threshold; it changes no code.",
+      "why": "Without it design erosion is only noticed when a change already touches too many files."
+    }
+  ]
+}

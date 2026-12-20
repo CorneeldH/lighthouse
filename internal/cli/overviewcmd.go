@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,7 +52,7 @@ func newQuestionsCommand(env overviewEnv) *cobra.Command {
 				return err
 			}
 			if asJSON {
-				return json.NewEncoder(out).Encode(body)
+				return writeJSON(out, body)
 			}
 			if len(body.Questions) == 0 {
 				_, err = fmt.Fprintln(out, "no questions")
@@ -77,7 +76,7 @@ func newReturnedCommand(env overviewEnv) *cobra.Command {
 				return err
 			}
 			if asJSON {
-				return json.NewEncoder(out).Encode(body)
+				return writeJSON(out, body)
 			}
 			if len(body.Returned) == 0 {
 				_, err = fmt.Fprintln(out, "no returned issues")
@@ -101,6 +100,7 @@ func newOverviewCommand(env overviewEnv, name, short, long string,
 		Short: short,
 		Long: long + "\n\nExit: 0 done, also when the list is empty | 1 forge not configured or a forge error |\n" +
 			"2 wrong usage.",
+		Example: "  lighthouse " + name + " --repo CorneeldH/lighthouse --json",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageErr(fmt.Errorf("%s: unrecognized arguments: %v", cmd.CommandPath(), args))

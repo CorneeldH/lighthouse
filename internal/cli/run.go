@@ -24,14 +24,16 @@ import (
 func newRunCommand() *cobra.Command {
 	var dbPath string
 	cmd := &cobra.Command{
-		Use:   "run <owner/name>#<issue>",
-		Short: "Start or resume one issue now",
+		Annotations: agentNotes(annJSON, todoDispatchJSON),
+		Use:         "run <owner/name>#<issue>",
+		Short:       "Start or resume one issue now",
 		Long: "Start or resume one issue now, as the next tick would. The repo must be in host.toml\n" +
 			"[dispatch] repos. run takes no tick.lock and runs no precheck: it gathers the repo, decides,\n" +
 			"and applies only the close, defer, start or resume of that issue. A Returned, a Done, a 🚀\n" +
 			"or a workflow pusher stays with the tick. It ends in one line: started, deferred with its\n" +
 			"reason, not accepted (the workplace refused the launch), the pusher the next tick starts, or\n" +
-			"nothing to start, each with exit 0.",
+			"nothing to start, each with exit 0.\n\n" +
+			"Exit: 0 ok | 1 wrong usage or failure (a failed action included).",
 		Example: "  lighthouse run CorneeldH/lighthouse#114",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

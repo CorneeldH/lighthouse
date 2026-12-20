@@ -298,3 +298,184 @@ func TestParseMoment(t *testing.T) {
 		}
 	}
 }
+
+// firstComponent is the component the ReadFrom tests append their first line under.
+const firstComponent = "a"
+
+func logFile(t *testing.T, root string) string {
+	t.Helper()
+	p, err := logPath(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func appendRaw(t *testing.T, path, s string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Fails when ReadFrom hands out a line that has no newline yet, or lets next pass it.
+func TestReadFromFullLinesOnly(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := Append(main, "a", "one", at); err != nil {
+		t.Fatal(err)
+	}
+	path := logFile(t, main)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendRaw(t, path, `{"component":"b","at":"2026-01-02T03:04:05Z","line":"partial"}`)
+	lines, next, err := ReadFrom(main, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0].Text != "one" || lines[0].Component != firstComponent || !lines[0].At.Equal(at) {
+		t.Errorf("lines = %+v, want only the full line", lines)
+	}
+	if next != info.Size() {
+		t.Errorf("next = %d, want %d", next, info.Size())
+	}
+}
+
+// Fails when Offset is not the byte offset of the start of each line, or next is not kept.
+func TestReadFromResumes(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, s := range []string{"one", "two"} {
+		if err := Append(main, "a", s, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, next := mustReadFrom(t, main, 0)
+	assertTwoOffsets(t, first, next)
+	if err := Append(main, "a", "three", at); err != nil {
+		t.Fatal(err)
+	}
+	more, next2 := mustReadFrom(t, main, next)
+	if len(more) != 1 || more[0].Text != "three" || more[0].Offset != next {
+		t.Errorf("more = %+v, want three at %d", more, next)
+	}
+	assertNothingNew(t, main, next2)
+}
+
+func assertTwoOffsets(t *testing.T, lines []Line, next int64) {
+	t.Helper()
+	if len(lines) != 2 || lines[0].Offset != 0 || lines[1].Offset <= 0 || lines[1].Offset >= next {
+		t.Fatalf("lines = %+v, next %d", lines, next)
+	}
+}
+
+func assertNothingNew(t *testing.T, root string, offset int64) {
+	t.Helper()
+	lines, next := mustReadFrom(t, root, offset)
+	if len(lines) != 0 || next != offset {
+		t.Errorf("lines = %+v, next %d, want none and %d", lines, next, offset)
+	}
+}
+
+func mustReadFrom(t *testing.T, root string, offset int64) ([]Line, int64) {
+	t.Helper()
+	lines, next, err := ReadFrom(root, offset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lines, next
+}
+
+// Fails when an offset beyond the end of the file is trusted instead of restarting at 0.
+func TestReadFromShrunkFileRestarts(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	if err := Append(main, "a", "one", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	lines, _, err := ReadFrom(main, 10000)
+	if err != nil || len(lines) != 1 || lines[0].Offset != 0 {
+		t.Errorf("lines = %+v, %v, want one line from 0", lines, err)
+	}
+}
+
+// Fails when a garbage line is returned, or when it blocks next from moving past it.
+func TestReadFromSkipsGarbageButAdvances(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	path := logFile(t, main)
+	appendRaw(t, path, "garbage\n")
+	if err := Append(main, "a", "ok", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	lines, next, err := ReadFrom(main, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(path)
+	if len(lines) != 1 || lines[0].Text != "ok" || lines[0].Offset != int64(len("garbage\n")) || next != info.Size() {
+		t.Errorf("lines = %+v, next %d", lines, next)
+	}
+}
+
+func TestReadFromNoFile(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	lines, next, err := ReadFrom(main, 5)
+	if err != nil || lines != nil || next != 0 {
+		t.Errorf("= %+v, %d, %v", lines, next, err)
+	}
+}
+
+// Fails when FileKey and logPath derive the name differently.
+func TestFileKeyMatchesLogPath(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	key, err := FileKey(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := filepath.Base(logFile(t, main)); got != key+".jsonl" {
+		t.Errorf("logPath base %q, key %q", got, key)
+	}
+}
+
+// Fails when Head hashes something other than the first complete line: a part without a newline,
+// a later line, or nothing.
+func TestHeadIsTheFirstFullLine(t *testing.T) {
+	main, _ := repoWithWorktree(t)
+	head := func() string {
+		t.Helper()
+		h, err := Head(main)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if h := head(); h != "" {
+		t.Errorf("head without a logbook = %q, want empty", h)
+	}
+	path := logFile(t, main)
+	appendRaw(t, path, "garbage")
+	if h := head(); h != "" {
+		t.Errorf("head of a part without newline = %q, want empty", h)
+	}
+	appendRaw(t, path, "\nnext\n")
+	if h := head(); h != "233d4809" {
+		t.Errorf("head = %q, want 233d4809 (sha256 of \"garbage\\n\")", h)
+	}
+	if err := os.WriteFile(path, []byte("other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if h := head(); h != "7e4fa2eb" {
+		t.Errorf("head of the new file = %q, want 7e4fa2eb", h)
+	}
+}

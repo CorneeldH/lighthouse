@@ -49,7 +49,7 @@ skills:
 
 **Depends on:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [product](product.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [usage](usage.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -72,11 +72,10 @@ uses (`lighthouse.toml`, `host.toml`).
   repo and the hash in the manifest (`internal/manifest`) and decides: write, keep, remove or
   conflict. A conflict refuses the whole run unless `--force` is given.
 - **Writing.** `internal/initcmd` shows a diff per file, asks, and writes. Shared files get a
-  surgical edit instead of a copy: `internal/agentsmd` edits only the managed block of
-  `AGENTS.md`, `internal/settings` merges the hook registrations into `.claude/settings.json`,
-  and `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting
-  it. `internal/created` records what init created outside the units, so that uninstall can undo
-  it.
+  surgical edit instead of a copy: `internal/agentsmd` edits only the managed block of `AGENTS.md`,
+  `internal/settings` merges the hook registrations into `.claude/settings.json`, and
+  `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting it.
+  `internal/created` records what init created outside the units, so that uninstall can undo it.
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
@@ -88,8 +87,9 @@ uses (`lighthouse.toml`, `host.toml`).
   and `triage_blocked_note` for the triage comment of an issue that an open blocker keeps off `Controller`.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
-- **Configuration.** `internal/config` reads `lighthouse.toml` and `host.toml`;
-  `internal/hostconfig` finds `host.toml` outside the repository.
+- **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
+  `evidence.ui_*`, [ui-evidence.md](../ui-evidence.md)) and `host.toml`; `internal/hostconfig`
+  finds `host.toml` outside the repository.
 - **Unknown keys and version skew.** The strict readers (`config.Load` and `internal/repoconfig` for `lighthouse.toml`, the complexity
   reader for `complexity-baseline.toml`, through `config.UnknownKeyError`) refuse a key the
   binary does not know, with rc 2. `internal/versionskew` compares the version in
@@ -97,24 +97,21 @@ uses (`lighthouse.toml`, `host.toml`).
   `dev` or any version that is not a release tag (not comparable), count as no skew, so the key is a
   typo (`<file>: unknown key <key>`); a repo older than the binary is a typo too; only a repo
   newer than the binary gives the one version message, `lighthouse self-update`. Tables that
-  another reader owns (`controller`, `experiment`, `pins`, `schedule`, `vuln_scan`) are skipped by
-  `config.Load`; of those only `controller.triage`, `schedule` and `experiment` are checked by their
+  another reader owns (`controller`, `experiment`, `map`, `pins`, `schedule`, `vuln_scan`) are skipped by
+  `config.Load`; of those only `controller.triage`, `schedule`, `experiment` and `map` are checked by their
   own strict reader, so `controller` (the rest), `pins` and `vuln_scan` are not strictly checked yet
   (known follow-up). The free-form tables (`components`, the option tables) are not checked.
   `config.RemovedKeys` lists the keys that left the schema, with the first release that no longer
   reads them; a key with a `Hint` names its own cleanup route, and a key without one is removed
-  from `lighthouse.toml` by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key
-  it drops. `init` itself reads with `config.LoadTolerant`, so a repo with a stale key can still
-  be upgraded.
-- **agentsview.** `internal/agentsview` recognises a running agentsview (`GET /api/ping`, marker
-  `service":"agentsview"`). The first init offers the integration through `offerAgentsview` in
-  `internal/initcmd` (default `http://127.0.0.1:8080`, or `--agentsview-url`) and writes
-  `[agentsview]` plus `[dispatch] transcript_url = "<url>/sessions/{session}"` into `host.toml`; a
-  no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives at
-  most one note that names the two lines to add to `host.toml` by hand.
+  from `lighthouse.toml` by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
+  `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
+- **agentsview.** `internal/agentsview` recognises a running agentsview (`GET /api/ping`). The
+  first init offers the integration through `offerAgentsview` (default `http://127.0.0.1:8080`, or
+  `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
+  a no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives
+  at most one note naming the two lines to add by hand.
 - **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
-  repo, its user and its plugins, and reports overlap with what lighthouse installed; the first
-  init runs it.
+  repo, its user and its plugins and reports overlap; the first init runs it.
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
   `.lighthouse/components.toml`, a file unit of the `core` pack. A component set to `off` is not
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
@@ -123,18 +120,22 @@ uses (`lighthouse.toml`, `host.toml`).
   finds), the labels file (`--labels`) and the direction documents (`--direction`) once, adds the
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
   answers. Uninstall leaves the seeded files, the host file and the labels on the forge in place
-  and reports them.
+  and reports them. An existing seeded file is reported as `<kind>: <path> present`, the direction
+  documents as one line (`direction: 3 documents present`),
+  `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template
   is `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once
   the file is filled in. An existing file is the project's, never overwritten, also not with
   `--force`. The sha256 of what init wrote goes to `seeds` in `.lighthouse/created.toml`;
-  uninstall removes the file only while it still has that content, else it reports `kept:`. A repo with its glossary elsewhere also gets the default file on
-  `init --upgrade`, unless it sets `[paths] glossary` or turns the component off. The core block of
+  uninstall removes the file only while it still has that content, else it reports `kept:`. A repo
+  with its glossary elsewhere also gets the default file on `init --upgrade`, unless it sets
+  `[paths] glossary` or turns the component off. The core block of
   `AGENTS.md` points agents at `lighthouse config paths.glossary` (this repo:
   [woordenlijst.md](../woordenlijst.md)).
 - **Checks after writing.** Init runs the agent audit (first init or `--audit`),
-  `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code.
+  `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code, also when `check-hooks` gives 3,
+  `internal/cli/checkhooks_test.go:TestCheckHooksFailureKeepsInitExit`.
 - **Security settings.** In a public GitHub repo init adds `lighthouse-dependency-review.yml` and
   proposes Dependabot alerts, security updates and CodeQL default setup in the same diff, under the
   same approval. `[security] github` in `lighthouse.toml` lists what a repo wants; an empty list
@@ -208,24 +209,9 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/levels_test.go:TestLevelsNeverChangePermissions`.
 - `worktree-check` is on the `blocking` list at `standard` and `strict`, not at `light`,
   `internal/initcmd/levels_test.go:TestBlockingHoldsWorktreeCheckFromStandard`.
-- `worktree-check` blocks an `Edit` or `Write` into the main checkout on the default branch
-  without the allow-main escape file, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckBlocksOnTheMainCheckoutAtStandard`
-  and `internal/hooks/worktreecheck_test.go:TestWorktreeCheckAllowMainLetsTheWriteThrough`. At
-  `light` it only warns, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckWarnsAtLight`. The
-  block applies to the main checkout of the session's repo (the same git-common-dir as the repo
-  root of the session, so a worktree session is caught too), on the default branch the session's
-  config names; the level comes from the session's `components.toml`, and a missing one counts as
-  strict, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckWithoutComponentsFileBlocks`. The
-  main checkout of another repo on its default branch only warns, at every level,
-  `internal/hooks/worktreecheck_test.go:TestWorktreeCheckOnlyWarnsForAnotherRepoOnMain`; a session in
-  a worktree is still blocked at its own main checkout,
-  `internal/hooks/worktreecheck_test.go:TestWorktreeCheckBlocksAWorktreeSessionWritingIntoItsOwnMainCheckout`.
-  A write into a linked worktree, onto another branch or outside any repo stays free, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentInALinkedWorktreeAtStandard`,
-  `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentOnAFeatureBranchAtStandard` and
-  `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentOutsideAnyRepoAtStandard`.
-  A controller run always works in a worktree and notices nothing. `bash-write-check` does not
-  carry the check, so a Bash write, or a write by a process of its own (such as the superpowers
-  companion), is not caught.
+- `worktree-check` reads its level from the session's `components.toml`, and a missing one counts
+  as strict, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckWithoutComponentsFileBlocks`;
+  what the hook blocks and leaves free is a [core](core.md) invariant.
 - `config.Load` checks only the shape of `level` and `[components]`; an unknown name is an error
   only in init, so a gate never fails on a name,
   `internal/config/config_test.go:TestUnknownLevelNameIsNotAnError` and
@@ -237,7 +223,7 @@ uses (`lighthouse.toml`, `host.toml`).
 - Labels on the forge are created only with `--create-labels`, and that flag is the approval,
   `internal/initcmd/labels_test.go:TestLabelsDefaultSyncUsesLabelsPackage`,
   `internal/initcmd/labels_test.go:TestCreateLabelsDefaultSyncCreates` and
-  `internal/initcmd/labels_test.go:TestCreateLabelsSkipsUpgradeDiffQuestion`.
+  `internal/initcmd/labels_test.go:TestCreateLabelsSkipsUpgradeDiffQuestion`; in label mode (`[forge] status = "labels"`) it adds the status labels, `internal/labels/labels_test.go:TestSyncCreatesMissingStatusLabels`.
 - The `upgrade` skill stops on `refused:` and never forces a conflict,
   `internal/packcontract/upgrade_test.go:TestUpgradeNeverForcesAConflict`.
 - A workflow that is not installed because a `ci.bot_*` key is missing says where to read about it

@@ -22,15 +22,17 @@ import (
 
 func newCompareReviewersCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:    "compare-reviewers",
-		Short:  "Measure what the second reviewer adds to the first (comparison 1 of #573; lighthouse repo only)",
-		Hidden: true,
+		Annotations: agentNotes(annJSON, todoReportJSON),
+		Use:         "compare-reviewers",
+		Example:     "  lighthouse compare-reviewers",
+		Short:       "Measure what the second reviewer adds to the first (comparison 1 of #573; lighthouse repo only)",
+		Hidden:      true,
 		Long: "Reads the paired Codex review records of the data directory and the recovery after merge\n" +
 			"of their trajectories in lighthouse.db, and prints a markdown report: records kept and\n" +
 			"dropped, findings per source, the 90% test with its Wilson interval, and a table per\n" +
 			"feature class. A class with fewer than 10 trajectories per group gets `geen conclusie`.\n" +
 			"Opens the database read-only (no migration, no file is created); it changes no record and no model, skill or harness.\n\n" +
-			"Exit 0 measured | 1 read or database error | 2 wrong usage.",
+			"Exit: 0 measured | 1 read or database error | 2 wrong usage.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 0 {
 				return usageErr(fmt.Errorf("%s: takes no arguments, got %d", cmd.CommandPath(), len(args)))
@@ -73,7 +75,12 @@ func newCompareReviewersCommand() *cobra.Command {
 			if len(ds.Missing) > 0 {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Let op: tabellen ontbreken in de database (%s); het herstel na merge is niet gemeten.\n\n", strings.Join(ds.Missing, ", "))
 			}
+			machines, err := telreport.NewReader(st.DB, time.Now).Machines(ctx)
+			if err != nil {
+				return err
+			}
 			printComparison(cmd.OutOrStdout(), kept, countMissingTrajectories(kept, ts), dropped, compare.Tally(kept), compare.ByClass(kept, ts))
+			printMachines(cmd.OutOrStdout(), machines)
 			return nil
 		},
 	}
@@ -179,6 +186,24 @@ func printComparison(w io.Writer, kept []compare.Record, missingTraj int, d comp
 	sort.Strings(names)
 	for _, n := range names {
 		_, _ = fmt.Fprintf(w, "- Niet-toegepaste indeling `%s` (assignment_applied: false): %d.\n", n, notApplied[n])
+	}
+}
+
+// printMachines is the machines block every telemetry answer carries: on the hub the counts above
+// include the rows of these work machines.
+func printMachines(w io.Writer, machines []telreport.MachineSeen) {
+	_, _ = fmt.Fprintf(w, "\n## Machines\n\n")
+	if len(machines) == 0 {
+		_, _ = fmt.Fprintf(w, "- geen: alleen de rijen van deze machine.\n")
+		return
+	}
+	_, _ = fmt.Fprintf(w, "De tellingen hierboven omvatten de rijen van deze machines.\n\n")
+	for _, m := range machines {
+		seen := "nog nooit gestuurd"
+		if m.LastSent != nil {
+			seen = "laatst gestuurd " + m.LastSent.UTC().Format(lastSentLayout)
+		}
+		_, _ = fmt.Fprintf(w, "- %s: %s\n", m.Machine, seen)
 	}
 }
 

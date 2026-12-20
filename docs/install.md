@@ -235,7 +235,7 @@ lighthouse check-hooks
 Run it after `lighthouse init` (which runs it for you and prints the result on stderr), on a new
 machine, and whenever a hook seems to do nothing. It reads `.claude/settings.json` and starts each
 registered hook once in a smoketest. Every line is `ok` or `FAIL` with its remedy; the exit code is
-0 when every hook can run, 1 on a `FAIL`, 2 when it could not check. The common `FAIL` lines:
+0 when every hook can run, 1 on a `FAIL`, 2 on wrong usage, 3 when it could not check. The common `FAIL` lines:
 
 | `FAIL` | Meaning | Fix |
 |---|---|---|
@@ -495,6 +495,8 @@ permissions: see [pins.md](pins.md#eenmalig-de-rechten-van-de-github-app).
 
 ## Opt-in: the board
 
+No board and none wanted? Use [labelstatus](getting-started.md#labelstatus-instead-of-a-board) instead: `[forge] status = "labels"`, and none of the values below.
+
 A `[forge.board]` table lets `lighthouse board-start` move an issue on the GitHub project
 board when you pick it up. GitHub only; GitLab uses status labels and needs no IDs. Without the
 table, `board-start` prints `board: skipped` and changes nothing.
@@ -655,6 +657,41 @@ wordt niets geschreven) en meet op die ref.
   `traits #<issue>: <reden>`; de exitcode blijft 0. Een traject zonder triagemarker blijft een
   doel: elke run leest zijn issue en comments opnieuw (twee forge-lezingen) en print de regel
   opnieuw.
+
+### Ontwerpmetingen
+
+`lighthouse design-metrics measure [--axis <naam>] [--repo-dir <pad>] [--db <pad>]` doet één meetronde op
+de repo (nu de assen `change_amp`, `hotspots` en `duplication`), schrijft de kengetallen als score-records `design.*`
+([scores.md](scores.md)) onder een run-id `cli-<repo>-<tijd>` en print de detailregels. Een handmatige
+ronde telt niet mee voor *opvallend* en *stabiel*. `lighthouse design-metrics report` toont per as de
+kopwaarde, de vorige geplande ronde en het verschil. De geplande job `design-metrics` (zie
+[tick.md](tick.md#job-design-metrics)) draait dezelfde meting en opent zo nodig een beslisissue.
+
+De instellingen staan in `[design_metrics]` in `lighthouse.toml`; elke sleutel heeft een standaard, een
+repo zonder die tabel meet dus gewoon. Een onbekende sleutel of ongeldige waarde laat alleen die ene
+meting falen (CLI-exit 2), nooit het laden van de repo.
+
+```toml
+[design_metrics]
+threshold     = 0.20   # relatieve verschuiving die opvalt
+stable_rounds = 4      # rondes (change_amp: maanden) binnen de drempel voor een ratelvoorstel
+
+[design_metrics.min_delta]   # absolute ondergrens per as, naast de drempel
+duplication = 0.005
+imports     = 2
+change_amp  = 2
+hotspots    = 500
+
+[design_metrics.duplication]
+window    = 6
+min_chars = 40
+
+[design_metrics.hotspots]
+window_days = 90
+min_shared  = 5
+```
+
+De standaarden van `min_delta` zijn een eerste schatting, bij te stellen na de eerste rondes.
 
 ### Inzet, kosten en tokens
 
@@ -848,6 +885,43 @@ bij *Inzet, kosten en tokens*, de herleiding van het traject van een reviewrecor
 [`review-index.md`](review-index.md). De indeling van trajecten die nog geen experiment kennen blijft
 `standard`; `runs.assignment` volgt het traject.
 
+## Send to a hub
+
+A work machine (the laptop where sessions run) can send its level log and its telemetry to the hub, the
+machine that runs `lighthouse serve`, so the UI there shows every machine. Without `[hub] url` nothing
+is sent and nothing changes. What is sent and how: [hub-sync.md](hub-sync.md).
+
+On the work machine, in `host.toml`:
+
+```toml
+[hub]
+url = "https://hub.example.ts.net"        # https, or http to loopback
+token_file = "/home/me/.config/lighthouse/hub.token"
+machine = "laptop"                         # lowercase letters, digits, - or _
+```
+
+On the hub, in `host.toml`: its own name and one entry per machine that may send, each with a token
+file. The hub has no `url`, so it never sends to itself, and a machine entry may not be named like the
+hub (`hub` when `machine` is unset). Every entry needs a token file of its own: two entries with the
+same file are refused.
+
+```toml
+[hub]
+machine = "hub"
+
+[hub.machines.laptop]
+token_file = "/home/me/.config/lighthouse/laptop.token"
+```
+
+The token file holds one secret string, the same on both machines; the hub reads it on every request,
+and the token names the machine. Without `[hub.machines]` the hub has no ingest route.
+
+`lighthouse hub send` sends by hand; `lighthouse telemetry collect` ends with the same send, under a
+deadline of 30 seconds. A refusal by the hub (`hub weigert: 401 ...`) shows in `hub send` and in
+`lighthouse level`. `serve` refuses every Host that is not an IP address, `localhost` or a `*.ts.net`
+name with 403 `forbidden host` (`internal/server/host.go`), so a `[hub] url` with another host name
+shows up as that refusal.
+
 ## Run the tick
 
 `lighthouse tick` is the dispatcher. With `[dispatch] workplace = "local"` in `host.toml` it needs no
@@ -946,7 +1020,7 @@ A repository can have runs on a fixed schedule, without an issue (#121, see
 ```toml
 [[schedule]]
 name = "codebase-map"   # required; [a-z0-9-]+, unique per repository: it goes into a branch name
-job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery or dependabot-repair
+job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery, design-metrics or dependabot-repair
 cron = "0 4 1 * *"      # required; five fields, in the local time of the host
 # profile = "software"  # the profile of the run; default [controller] profile
 
@@ -967,7 +1041,7 @@ anchor = "2026-10-12"   # weeks-th week after it count (a week runs Monday to Su
 ```
 
 An invalid block makes the repository's config invalid, like any other config error. Jobs `map-refresh`,
-`reflect`, `map-planned`, `architecture-scan`, `measure-recovery` and `dependabot-repair` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
+`reflect`, `map-planned`, `architecture-scan`, `measure-recovery`, `design-metrics` and `dependabot-repair` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `design-metrics` takes none, see [tick.md](tick.md#job-design-metrics); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
 that names a job the binary does not know makes the tick report, at each gather of the repo,
 `lighthouse: <repo> scheduled:<name>:<slot>: no job <job>` (a line, not an error: the tick still exits 0 and
 saves its state) and start nothing.

@@ -696,6 +696,49 @@ en = "Undecided since"
 nl = "Scan van"
 en = "Scan of"
 
+# Reflect: the result file and the decision issue of a round
+[reflect_title]
+nl = "Lessen en kandidaten"
+en = "Lessons and candidates"
+
+[reflect_candidates]
+nl = "Skill-kandidaten"
+en = "Skill candidates"
+
+[reflect_lessons]
+nl = "Lessen"
+en = "Lessons"
+
+[reflect_destination]
+nl = "Bestemming"
+en = "Destination"
+
+[reflect_for]
+nl = "Voor"
+en = "For"
+
+[reflect_place]
+nl = "Plek"
+en = "Place"
+
+[reflect_findings]
+nl = "Bevindingen"
+en = "Findings"
+
+[reflect_proposal]
+nl = "Voorstel"
+en = "Proposal"
+
+# Written in a lesson that returns after a decision, followed by the new evidence.
+[reflect_again_because]
+nl = "eerder afgewezen, opnieuw omdat"
+en = "rejected before, again because"
+
+# %s is the id of the finding.
+[reflect_finding_gone]
+nl = "(bevinding %s niet meer in findings)"
+en = "(finding %s no longer in findings)"
+
 # Architecture docs
 [arch_what_it_does]
 nl = "Wat het doet"

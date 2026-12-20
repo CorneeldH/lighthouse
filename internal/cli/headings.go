@@ -10,9 +10,12 @@ import (
 // Messages are written by config.RunHeadings and the exit code is returned silently.
 func newHeadingsCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "headings <key>",
-		Short: "Print one heading of headings.toml in the project language",
-		Args:  cobra.ArbitraryArgs,
+		Annotations: agentNotes(annJSON, "it prints one heading line for a skill to write as is"),
+		Example:     "  lighthouse headings acceptance_criteria",
+		Use:         "headings <key>",
+		Short:       "Print one heading of headings.toml in the project language",
+		Long:        "Exit: 0 the heading printed | 2 wrong usage, an unknown key, or a headings file that cannot be read | 1 wrong usage (cobra).",
+		Args:        cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if code := config.RunHeadings(args, cmd.OutOrStdout(), cmd.ErrOrStderr()); code != 0 {
 				return &exitError{code: code, err: errSilent}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -136,11 +137,14 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newWorktreeAuditCommand(defaultWorktreeAuditEnv()))
 	root.AddCommand(newReportCommand(defaultReportEnv()))
 	root.AddCommand(newMeasureRecoveryCommand(defaultMeasureRecoveryEnv()))
+	root.AddCommand(newDesignMetricsCommand(defaultDesignMetricsEnv()))
 	root.AddCommand(newTelemetryCommand(defaultCollectEnv()))
+	root.AddCommand(newHubCommand(defaultCollectEnv()))
 	root.AddCommand(newTrajectoryCommand(defaultTrajectoryEnv()))
 	root.AddCommand(newCheckInstructionsCommand())
 	root.AddCommand(newDirectionCommand())
 	root.AddCommand(newArchitectureCommand())
+	root.AddCommand(newMapCommand())
 	root.AddCommand(newCheckHooksCommand())
 	root.AddCommand(newAgentAuditCommand())
 	root.AddCommand(newCheckpointScanCommand())
@@ -149,5 +153,17 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newMemoryCommand())
 	root.AddCommand(newHistoryCommand(defaultHistoryEnv()))
 	root.AddCommand(newVersionCommand(inspectUI))
+	keepShortInLong(root)
 	return root
+}
+
+// keepShortInLong puts the Short text before a Long that is only an Exit: line: cobra prints Long
+// instead of Short in --help, so the description would be lost.
+func keepShortInLong(cmd *cobra.Command) {
+	if strings.HasPrefix(cmd.Long, "Exit:") && cmd.Short != "" {
+		cmd.Long = cmd.Short + "\n\n" + cmd.Long
+	}
+	for _, c := range cmd.Commands() {
+		keepShortInLong(c)
+	}
 }

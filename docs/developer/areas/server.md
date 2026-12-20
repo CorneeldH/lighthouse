@@ -25,6 +25,12 @@ controller.
   [UI in go install](https://github.com/CorneeldH/lighthouse/issues/349)).
 - De milestone-titel linkt naar de URL die de forge-lezer levert (`forge.Milestone.URL`), nooit naar een
   in de SPA gebouwde URL; bij een lege URL blijft de titel platte tekst.
+- Machine-sync: een werkmachine stuurt logboek en telemetrie naar de hub met `POST /api/hub/ingest`
+  (`internal/server/hub.go`, handler in `internal/hubsync`). De route staat op de uitzonderingenlijst
+  van `TestAPIParity` met reden *machine-tot-machine*: de CLI-tegenhanger is de zendkant
+  `lighthouse hub send`. Alleen een hub met `[hub.machines]` serveert hem. De telling per machine van
+  `lighthouse level` heeft wel een eigen leesroute, `GET /api/hub/level`, die dezelfde Go-functie
+  gebruikt. Ontwerp en protocol: [architectuur van server](../../architecture/server.md).
 
 ## Bewust niet
 
@@ -33,6 +39,10 @@ controller.
   [M1](https://github.com/CorneeldH/lighthouse/milestone/2)).
 - **N2** Authenticatie: de tailnet is de toegangsgrens, nooit `tailscale funnel`
   ([romp van serve](https://github.com/CorneeldH/lighthouse/pull/76)).
+  Richtingsbesluit (#870, door de gebruiker goedgekeurd met de spec): de ingest-route
+  `POST /api/hub/ingest` vraagt wel een bearer-token, omdat een werkmachine er schrijft. Dat is
+  machine-tot-machine; de UI en de overige API-routes blijven zonder authenticatie, en de tailnet
+  blijft hun toegangsgrens. Zonder `[hub.machines]` in `host.toml` bestaat de route niet.
 - **N3** Schrijven naar de forge vanuit de UI, op de rang van een milestone na; ook die heeft een
   CLI-tegenhanger
   ([statusmodel](https://github.com/CorneeldH/lighthouse/pull/441),

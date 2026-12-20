@@ -186,6 +186,7 @@ func TestLoadLabelsDefaults(t *testing.T) {
 	want := Labels{
 		BlockedIssue: "blocked-issue", BlockedExternal: "blocked-external",
 		NeedsSession: "needs-session", NeedsAction: "needs-action",
+		StatusToDo: "to-do", StatusInProgress: "in-progress", StatusController: "controller",
 	}
 	if r.Labels != want {
 		t.Errorf("labels = %+v, want %+v", r.Labels, want)
@@ -898,5 +899,141 @@ func TestPathsGlossaryRead(t *testing.T) {
 	}
 	if r.Paths.Glossary != want {
 		t.Errorf("Paths.Glossary = %q, want %q", r.Paths.Glossary, want)
+	}
+}
+
+const labelModeBody = `[forge]
+repo = "o/r"
+status = "labels"
+
+[controller]
+
+[usage_guard]
+controller = true
+`
+
+func loadLabelMode(t *testing.T, extra string) Repo {
+	t.Helper()
+	r, err := Load(write(t, labelModeBody+extra))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestDispatchableLabelModeNeedsNoBoard(t *testing.T) {
+	r := loadLabelMode(t, "")
+	if r.StatusMode != "labels" || !r.LabelStatus() || r.Board != nil {
+		t.Fatalf("StatusMode = %q, Board = %v", r.StatusMode, r.Board)
+	}
+	if err := Dispatchable(r); err != nil {
+		t.Errorf("Dispatchable = %v, want nil", err)
+	}
+}
+
+func TestDispatchableLabelModeRejectsDuplicateStatusNames(t *testing.T) {
+	r := loadLabelMode(t, "\n[labels]\nstatus_todo = \"x\"\nstatus_in_progress = \"x\"\n")
+	err := Dispatchable(r)
+	if err == nil || !strings.Contains(err.Error(), "labels.status_todo") || !strings.Contains(err.Error(), "labels.status_in_progress") {
+		t.Errorf("Dispatchable = %v, want an error naming both keys", err)
+	}
+}
+
+func TestDispatchableLabelModeRejectsStatusNameEqualToBlockingLabel(t *testing.T) {
+	r := loadLabelMode(t, "\n[labels]\nstatus_todo = \"blocked-issue\"\n")
+	err := Dispatchable(r)
+	if err == nil || !strings.Contains(err.Error(), "labels.status_todo") {
+		t.Errorf("Dispatchable = %v, want an error naming labels.status_todo", err)
+	}
+}
+
+func TestDispatchableLabelModeRejectsEmptyStatusName(t *testing.T) {
+	r := loadLabelMode(t, "")
+	r.Labels.StatusController = ""
+	err := Dispatchable(r)
+	if err == nil || !strings.Contains(err.Error(), "labels.status_controller") {
+		t.Errorf("Dispatchable = %v, want an error naming labels.status_controller", err)
+	}
+}
+
+func TestDispatchableBoardModeUnchanged(t *testing.T) {
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n\n[controller]\n\n[usage_guard]\ncontroller = true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.StatusMode != "board" {
+		t.Fatalf("StatusMode = %q, want board", r.StatusMode)
+	}
+	err = Dispatchable(r)
+	if err == nil || !strings.Contains(err.Error(), "missing [forge.board]") {
+		t.Errorf("Dispatchable = %v, want missing [forge.board]", err)
+	}
+}
+
+func TestTriageableLabelModeSkipsToDoOption(t *testing.T) {
+	r := loadLabelMode(t, "\n[controller.triage]\n")
+	if err := Triageable(r); err != nil {
+		t.Errorf("Triageable = %v, want nil", err)
+	}
+}
+
+func TestLoadFileStatusUnknownValueIsError(t *testing.T) {
+	_, err := Load(write(t, "[forge]\nrepo = \"o/r\"\nstatus = \"kanban\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "forge.status") {
+		t.Errorf("Load = %v, want an error naming forge.status", err)
+	}
+}
+
+func TestLoadFileStatusLabelsWithBoardIsError(t *testing.T) {
+	_, err := Load(write(t, strings.Replace(full, `repo = "o/r"`, "repo = \"o/r\"\nstatus = \"labels\"", 1)))
+	if err == nil || !strings.Contains(err.Error(), "forge.status") || !strings.Contains(err.Error(), "forge.board") {
+		t.Errorf("Load = %v, want an error naming forge.status and forge.board", err)
+	}
+}
+
+func TestLoadStatusLabelNamesDefaultAndOverride(t *testing.T) {
+	r := loadLabelMode(t, "\n[labels]\nstatus_controller = \"ctl\"\n")
+	if r.Labels.StatusToDo != "to-do" || r.Labels.StatusInProgress != "in-progress" || r.Labels.StatusController != "ctl" {
+		t.Errorf("Labels = %+v", r.Labels)
+	}
+	if got := r.Labels.Status(); strings.Join(got, ",") != "to-do,in-progress,ctl" {
+		t.Errorf("Status() = %v", got)
+	}
+	if b, _ := Load(write(t, full)); b.StatusMode != "board" || b.LabelStatus() {
+		t.Errorf("default StatusMode = %q", b.StatusMode)
+	}
+}
+
+func TestStatusEdit(t *testing.T) {
+	l := DefaultLabels()
+	rows := []struct {
+		name            string
+		current         []string
+		status          string
+		wantAdd, wantRm string
+		wantErr         bool
+	}{
+		{"add to empty", []string{"bug"}, "To do", "to-do", "", false},
+		{"already present", []string{"to-do", "bug"}, "To do", "", "", false},
+		{"replace", []string{"to-do", "bug"}, "In progress", "in-progress", "to-do", false},
+		{"controller", []string{"in-progress"}, "Controller", "controller", "in-progress", false},
+		{"two present, keep one", []string{"to-do", "in-progress"}, "In progress", "", "to-do", false},
+		{"done removes all", []string{"to-do", "controller", "bug"}, "Done", "", "to-do,controller", false},
+		{"done on none", []string{"bug"}, "Done", "", "", false},
+		{"unknown", nil, "On hold", "", "", true},
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			add, rm, err := l.StatusEdit(tc.current, tc.status)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got := strings.Join(add, ","); got != tc.wantAdd {
+				t.Errorf("add = %q, want %q", got, tc.wantAdd)
+			}
+			if got := strings.Join(rm, ","); got != tc.wantRm {
+				t.Errorf("remove = %q, want %q", got, tc.wantRm)
+			}
+		})
 	}
 }

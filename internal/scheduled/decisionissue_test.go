@@ -313,3 +313,33 @@ func TestPublishBodyUpdateFailsAfterComment(t *testing.T) {
 		t.Errorf("%d comments, want exactly 1", n)
 	}
 }
+
+// Classification: pure function. Fails if a marker without Until changes its text, which would
+// change every architecture-scan marker.
+func TestMarkerWithoutUntilUnchanged(t *testing.T) {
+	if strings.Contains(testMarker("r", 1).String(), "until") {
+		t.Error("a marker without Until must not mention it")
+	}
+}
+
+func TestMarkerUntilRoundTrip(t *testing.T) {
+	m := testMarker("r", 1)
+	m.Until = "2026-12-01"
+	got, ok := ParseMarker(m.String() + "\n")
+	if !ok || got != m || !strings.Contains(m.String(), `"until":"2026-12-01"`) {
+		t.Errorf("ParseMarker = %+v, %v; want %+v", got, ok, m)
+	}
+}
+
+func TestPublishWritesUntilToTheMarker(t *testing.T) {
+	r := newDIRig(t)
+	p := basePublish("run1", "content")
+	p.Until = "2026-12-01"
+	if _, err := PublishDecisionIssue(context.Background(), r.f, p); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := ParseMarker(fmt.Sprint(r.posts("POST", "/repos/o/r/issues")[0].Body["body"]))
+	if m.Until != p.Until {
+		t.Errorf("Until = %q, want %q", m.Until, p.Until)
+	}
+}

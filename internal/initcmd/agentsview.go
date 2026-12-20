@@ -1,12 +1,10 @@
 package initcmd
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,13 +15,14 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/agentsview"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/prompt"
 )
 
 const defaultAgentsViewURL = "http://127.0.0.1:8080"
 
 // offerAgentsview proposes the optional agentsview integration in host.toml, after offerHost.
 // It never fails init for an unreachable agentsview, and --upgrade asks nothing.
-func offerAgentsview(o Options, in *bufio.Reader) error {
+func offerAgentsview(o Options, in *prompt.Reader) error {
 	content, ok := undecidedHost(o)
 	if !ok {
 		return nil
@@ -117,19 +116,11 @@ func unreachableNote(o Options) {
 }
 
 // agentsViewAnswer asks the one question; --yes counts as y.
-func agentsViewAnswer(o Options, in *bufio.Reader) string {
+func agentsViewAnswer(o Options, in *prompt.Reader) string {
 	if o.Yes {
 		return "y"
 	}
-	return askAgentsView(o.Out, in, o.AgentsViewURL)
-}
-
-// askAgentsView prints the question and returns the trimmed answer, case kept (a URL is case sensitive).
-func askAgentsView(w io.Writer, in *bufio.Reader, url string) string {
-	_, _ = fmt.Fprintf(w, "Koppel agentsview op %s? [y/N, of een andere URL] ", url)
-	line, _ := in.ReadString('\n')
-	_, _ = fmt.Fprintln(w)
-	return strings.TrimSpace(line)
+	return in.Line(o.Out, "Koppel agentsview op "+o.AgentsViewURL+"? [y/N, of een andere URL] ")
 }
 
 // classifyAnswer returns the URL to link ("" for no: empty, n, nee) and whether the answer was

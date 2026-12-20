@@ -1,7 +1,6 @@
 package initcmd
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 	"github.com/CorneeldH/lighthouse/internal/packs"
+	"github.com/CorneeldH/lighthouse/internal/prompt"
 	"github.com/CorneeldH/lighthouse/internal/reconcile"
 	"github.com/CorneeldH/lighthouse/internal/settings"
 )
@@ -82,8 +82,8 @@ func uninstall(o Options) error {
 	}
 	paths := uninstallOrder(plan)
 	showDiffs(o, plan, paths)
-	in := bufio.NewReader(o.In)
-	if !confirm(o, func() bool { return ask(o.Out, in, "Remove lighthouse? [y/N] ") }) {
+	in := prompt.NewReader(o.In)
+	if !confirm(o, func() bool { return in.Confirm(o.Out, "Remove lighthouse? [y/N] ") }) {
 		return errDeclined
 	}
 	if err := applyAll(root, plan, paths, uninstallApply); err != nil {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -126,5 +127,24 @@ func TestStartScheduledDirectClaimedRunsNothing(t *testing.T) {
 	}
 	if got := job.Calls(); len(got) != 0 {
 		t.Errorf("job calls = %q, want none: another process holds the claim", got)
+	}
+}
+
+func TestRunDirectPassesRunID(t *testing.T) {
+	h, job := directHarness(t)
+	var got string
+	job.RunFn = func(ctx context.Context, db *sql.DB, env scheduled.Env) error {
+		got = env.RunID
+		return nil
+	}
+	if _, err := Apply(context.Background(), h.env, []Action{directStart(applyRepo)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v, want one run", rows)
+	}
+	if want := strconv.FormatInt(rows[0].ID, 10); got != want {
+		t.Errorf("env.RunID = %q, want %q: the id of the run row", got, want)
 	}
 }

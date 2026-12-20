@@ -155,7 +155,7 @@ func (t *Trajectory) HasReview(component string) bool {
 // tables are the tables Load reads.
 var tables = []string{
 	"trajectories", "runs", "sessions", "setups", "usage", "findings",
-	"recoveries", "recovery_items", "trajectory_events", "review_runs",
+	"recoveries", "recovery_items", "trajectory_events", "review_runs", "hub_origin",
 }
 
 // optionalTables are the tables Load reads when all are present; their
@@ -556,10 +556,19 @@ func (l *loader) reviews() error {
 	})
 }
 
+// sameRecord joins finding f to review run rr of the same record, from the same machine (two
+// machines can hold the same relative path). A local row has no hub_origin row, so its machine
+// is "". An empty path joins only between two local rows, as it always did; a hub row with a
+// path outside the repo has an empty one and must not join other rows.
+const sameRecord = `rr.record_path = f.record_path
+	AND COALESCE((SELECT o.machine FROM hub_origin o WHERE o.tbl = 'review_runs' AND o.row_id = rr.id), '') =
+		COALESCE((SELECT o.machine FROM hub_origin o WHERE o.tbl = 'findings' AND o.row_id = f.id), '')
+	AND (f.record_path <> '' OR NOT EXISTS (SELECT 1 FROM hub_origin o WHERE o.tbl = 'findings' AND o.row_id = f.id))`
+
 func (l *loader) findings() error {
 	return l.each("findings", `SELECT f.trajectory_id, f.component, f.finding_key, f.severity, f.decision, f.record_path,
 		(SELECT min(rr.id) FROM review_runs rr WHERE rr.trajectory_id = f.trajectory_id
-			AND rr.component = f.component AND rr.record_path = f.record_path)
+			AND rr.component = f.component AND `+sameRecord+`)
 		FROM findings f ORDER BY f.id`, func(rows *sql.Rows) error {
 		var tid, run sql.NullInt64
 		var f Finding

@@ -107,6 +107,10 @@ type Pre struct {
 	// a push by hand in this tick, and the caller does not save the fingerprint, so the next tick
 	// reads it again.
 	PushedIncomplete bool
+	// Closed are the closed issues of a repo in label mode that still carry a status label
+	// (closedLabelled), only read: the tick's status_cleanup removes the label. The fingerprint
+	// reads them, so a repo where only such an issue changes is due.
+	Closed []ClosedItem
 }
 
 // Prepare reads the board of repo and keeps the issues of repo.Slug whose Status is
@@ -123,7 +127,7 @@ type Pre struct {
 // and Pre.PushedIncomplete is set.
 func Prepare(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []runs.OpenRun, branches map[int]string,
 	pushRows map[int]bool, probe ToDoProbe) (Pre, error) {
-	if repo.Board == nil {
+	if repo.Board == nil && !repo.LabelStatus() {
 		return Pre{}, fmt.Errorf("dispatch: %s: missing [forge.board]", repo.Slug)
 	}
 	board, err := f.BoardItems(ctx)
@@ -168,7 +172,7 @@ func Prepare(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []ru
 		return Pre{}, err
 	}
 	return Pre{Repo: repo, Items: items, Statuses: statuses, OpenRuns: open, ScheduledPRs: scheduledPRs, ToDo: toDo,
-		Blockers: BlockerGraph(board, repo.Slug), PushedIncomplete: pushedIncomplete}, nil
+		Blockers: BlockerGraph(board, repo.Slug), PushedIncomplete: pushedIncomplete, Closed: closedLabelled(board, repo)}, nil
 }
 
 // addRunItems adds to board the issue of each open run that is not on it.

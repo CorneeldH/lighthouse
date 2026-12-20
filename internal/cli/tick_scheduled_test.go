@@ -654,6 +654,9 @@ func TestScheduledJobGivesForgeAndTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if jenv.DB == nil {
+		t.Error("env DB is nil, want the tick database")
+	}
 	if jenv.Forge != forge.Forge(f) || jenv.Trusted == nil {
 		t.Errorf("env forge %v, trusted nil %v; want the repo forge and a Trusted", jenv.Forge, jenv.Trusted == nil)
 	}
@@ -676,6 +679,18 @@ func TestScheduledRegistryHasMeasureRecovery(t *testing.T) {
 	}
 	if _, direct := j.(scheduled.Direct); !direct {
 		t.Errorf("job measure-recovery %T is no scheduled.Direct", j)
+	}
+}
+
+// Classification: wiring. Fails if the blank import of designmetrics is missing from the CLI: the
+// tick then logs `no job design-metrics`, or would start an agent for it.
+func TestScheduledRegistryHasDesignMetrics(t *testing.T) {
+	j, ok := scheduled.Lookup("design-metrics")
+	if !ok || j.Name() != "design-metrics" {
+		t.Fatal("job design-metrics is not registered")
+	}
+	if _, direct := j.(scheduled.Direct); !direct {
+		t.Errorf("job design-metrics %T is no scheduled.Direct", j)
 	}
 }
 

@@ -206,6 +206,7 @@ func areaFileSeeds(root string, o Options, cfg directionConfig, load func(string
 
 // seedDirectionFiles plans every seed whose file is missing; an existing file is left as it is.
 func seedDirectionFiles(o Options, seeds []directionSeed, render func(string) ([]byte, error), load func(string) (*planned, error)) error {
+	present := 0
 	for _, s := range seeds {
 		body, err := render(s.template)
 		if err != nil {
@@ -216,10 +217,13 @@ func seedDirectionFiles(o Options, seeds []directionSeed, render func(string) ([
 			return err
 		}
 		if p.existed {
-			_, _ = fmt.Fprintf(o.Err, "direction: %s exists; left as it is\n", s.rel)
+			present++
 			continue
 		}
 		p.new, p.mode = body, 0o644
+	}
+	if present > 0 {
+		_, _ = fmt.Fprintf(o.Err, "direction: %d documents present\n", present)
 	}
 	return nil
 }

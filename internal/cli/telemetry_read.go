@@ -91,13 +91,29 @@ func noFiltersWithID(cmd *cobra.Command) error {
 	return nil
 }
 
+// telemetryReadExample is the Example of one read command, derived from its Use.
+func telemetryReadExample(use string) string {
+	name, _, _ := strings.Cut(use, " ")
+	switch name {
+	case "components":
+		return "  lighthouse telemetry components --repo owner/name --harness claude"
+	case "coverage", "timeline":
+		return "  lighthouse telemetry " + name + " --repo owner/name"
+	case "trajectories":
+		return "  lighthouse telemetry trajectories --repo owner/name --route plan\n  lighthouse telemetry trajectories 12"
+	}
+	return "  lighthouse telemetry " + name
+}
+
 func newTelemetryReadCommand(env telemetryReadEnv, use, short string, repoOnly, withID bool,
 	read func(context.Context, telreport.Source, telreport.Filter, []string) (any, error)) *cobra.Command {
 	var db string
 	var f telreport.Filter
 	cmd := &cobra.Command{
-		Use:   use,
-		Short: short,
+		Example:     telemetryReadExample(use),
+		Annotations: agentNotes(annOutput, "json"),
+		Use:         use,
+		Short:       short,
 		Long: short + ".\n\nThe JSON is the one of the matching /api/telemetry endpoint. The database is read live and\n" +
 			"never written.\n\n" +
 			"Exit: 0 printed | 1 a database error, also a missing database, or an unknown id | 2 wrong usage.",

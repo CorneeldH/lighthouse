@@ -135,8 +135,9 @@ func newForgeCommand() *cobra.Command { return newForgeCommandWith(defaultForgeE
 
 func newForgeCommandWith(env *forgeEnv) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "forge",
-		Short: "Read and write issues, pull requests and milestones of this repo's forge",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
+		Use:         "forge",
+		Short:       "Read and write issues, pull requests and milestones of this repo's forge",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return forgeUsage(cmd, "a subcommand is required")
@@ -147,15 +148,32 @@ func newForgeCommandWith(env *forgeEnv) *cobra.Command {
 	}
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return forgeUsage(c, err.Error()) })
 	cmd.AddCommand(newForgeIssueCommand(env), newForgePRCommand(env), newForgeMilestoneCommand(env), newForgeLabelCommand(env), newForgeAPICommand(env), newForgeAdvisoryCommand(env), newForgeVisibilityCommand(env))
+	addForgeExitLines(cmd)
 	return cmd
+}
+
+// forgeExitLine is the Exit: line of every `lighthouse forge` command: a forge error is 1
+// (fail), a wrong command line, a missing configuration and a missing token are 2.
+const forgeExitLine = "Exit: 0 ok | 1 the forge refused or failed | 2 wrong usage, or missing configuration or token."
+
+// addForgeExitLines gives cmd and every command below it a Long with the Exit: line, after
+// its Short.
+func addForgeExitLines(cmd *cobra.Command) {
+	if cmd.Long == "" {
+		cmd.Long = cmd.Short + "\n\n" + forgeExitLine
+	}
+	for _, c := range cmd.Commands() {
+		addForgeExitLines(c)
+	}
 }
 
 // forgeGroup is a parent command that only holds subcommands; with no or an unknown one it is
 // exit 2.
 func forgeGroup(use, short string) *cobra.Command {
 	return &cobra.Command{
-		Use:   use,
-		Short: short,
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
+		Use:         use,
+		Short:       short,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return forgeUsage(cmd, "a subcommand is required")

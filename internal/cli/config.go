@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,7 +19,12 @@ func newConfigCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config <key>|host-check",
 		Short: "Print one lighthouse.toml or host.toml value",
-		Args:  cobra.ArbitraryArgs,
+		Long: "Print one lighthouse.toml or host.toml value, one line per item; --json prints it as one JSON\n" +
+			"document, a table included. host-check tells whether this machine is the controller host.\n\n" +
+			"Exit: 0 the value, or host-check: this is the controller host | 1 the key is not set,\n" +
+			"host-check: another host, or an unknown flag | 2 not exactly one key, or a configuration error.",
+		Example: "  lighthouse config labels --json\n  lighthouse config host-check",
+		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var code int
 			switch {
@@ -53,21 +57,14 @@ func newConfigCommand() *cobra.Command {
 
 // writeSchema prints config.SchemaDump as one JSON document.
 func writeSchema(out io.Writer) error {
-	data, err := json.Marshal(config.SchemaDump())
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(out, "%s\n", data)
-	return err
+	return writeJSON(out, config.SchemaDump())
 }
 
 // runConfigJSON prints the value of key as one JSON document, with the exit codes of config.Run.
 func runConfigJSON(key string, out, errOut io.Writer) int {
 	value, err := lookupValue(key)
 	if err == nil {
-		var data []byte
-		if data, err = json.Marshal(value); err == nil {
-			_, _ = fmt.Fprintf(out, "%s\n", data)
+		if err = writeJSON(out, value); err == nil {
 			return 0
 		}
 	}

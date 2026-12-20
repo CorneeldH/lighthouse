@@ -88,6 +88,7 @@ func postcheck(ctx context.Context, run workplace.Runner, job Job, env Env, v Ve
 	if !shaPattern.MatchString(startSHA) {
 		return failed("invalid start SHA %q", startSHA), nil
 	}
+	env.Base = startSHA
 	g := gitIn{run: run, dir: env.Dir}
 	if code, err := g.code(ctx, "check-ref-format", "--branch", branch); err != nil {
 		return PostcheckResult{}, err

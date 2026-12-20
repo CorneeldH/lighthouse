@@ -74,13 +74,16 @@ func botLogin(root string) (string, error) {
 
 func newPinsLaneCommand(setup laneSetup) *cobra.Command {
 	return &cobra.Command{
-		Use:   "lane",
-		Short: "Measure every pin upstream and write its issue or draft PR",
+		Annotations: agentNotes(annJSON, "it writes issues and draft PRs on the forge; they are the result"),
+		Example:     "  lighthouse pins lane",
+		Use:         "lane",
+		Short:       "Measure every pin upstream and write its issue or draft PR",
 		Long: "Measure every pin against upstream and write what it asks for, on the forge of [forge]:\n" +
 			"a draft PR on pins/<key> for a skill or file whose merge is clean, an issue for a conflict,\n" +
 			"for a plugin or tool behind its release and for a pin that cannot be measured. It never\n" +
 			"merges. Run it in a checkout of the default branch's head, with a token that may write\n" +
-			"contents, pull requests and issues. Exit 1 when a pin failed; the other pins still run.",
+			"contents, pull requests and issues. The other pins still run when one fails.\n\n" +
+			"Exit: 0 every pin handled | 1 wrong usage (cobra) or a pin failed | 3 COULD NOT CHECK (no token or setup failed).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := os.Getwd()
@@ -94,7 +97,7 @@ func newPinsLaneCommand(setup laneSetup) *cobra.Command {
 			env, err := setup(root)
 			if err != nil {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "pins lane: COULD NOT CHECK — %s\n", err)
-				return &exitError{code: 1, err: errSilent}
+				return &exitError{code: exitCouldNotCheck, err: errSilent}
 			}
 			env.Log = cmd.OutOrStdout()
 			if err := lane.Run(cmd.Context(), env); err != nil {

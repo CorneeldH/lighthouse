@@ -706,3 +706,45 @@ func TestRepoReprInBlocker(t *testing.T) {
 		eq(t, value, reason, want)
 	}
 }
+
+// imageBody is a Closes body for #621 with one UI row whose Result is result.
+func imageBody(result string) string {
+	return "Closes #621\n\n### Evidence #621\n\n| AC | Command | Result |\n|---|---|---|\n" +
+		"| 1. ui | `grep -n '![' README.md` | " + result + " |\n"
+}
+
+func TestCheckBodyImagePart(t *testing.T) {
+	sha := "0123456789abcdef0123456789abcdef01234567"
+	link := func(sha, path string) string {
+		return "https://github.com/Acme/widgets/blob/" + sha + "/" + path + "?raw=true"
+	}
+	one := func(int) (int, bool, string) { return 1, true, "" }
+	tests := []struct {
+		name, result string
+		repo         Repo
+		want         string
+	}{
+		{"valid", "ok · ![AC1](" + link(sha, "621/ab12-ac1.png") + ")", acmeRepo, ""},
+		{"short sha", "ok · ![AC1](" + link(sha[:39], "621/ab12-ac1.png") + ")", acmeRepo, "row 1"},
+		{"outside issue dir", "ok · ![AC1](" + link(sha, "622/ab12-ac1.png") + ")", acmeRepo, "row 1"},
+		{"no slug", "ok · ![AC1](" + link(sha, "621/ab12-ac1.png") + ")", Repo{Kind: "github"}, "cannot check the link"},
+		{"parentheses", "ok · ![AC1](" + link(sha, "621/ab12-ac(1).png") + ")", acmeRepo, "malformed image part"},
+		{"unencoded space", "ok · ![AC1](" + link(sha, "621/ab12 ac1.png") + ")", acmeRepo, "malformed image part"},
+		{"non-ascii alt, encoded file", "ok · ![ÀC1 ü](" + link(sha, "621/ab12-%C3%BC.png") + ")", acmeRepo, ""},
+		{"image without separator", "![logo](assets/logo.png)", acmeRepo, ""},
+		{"no image", "ok", acmeRepo, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := CheckBody(imageBody(tt.result), tt.repo, one)
+			got := strings.Join(v.Blockers, "\n")
+			if tt.want == "" {
+				if got != "" {
+					t.Errorf("blockers = %q, want none", got)
+				}
+			} else if !strings.Contains(got, tt.want) {
+				t.Errorf("blockers = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

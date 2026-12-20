@@ -208,7 +208,7 @@ func TestWritePRAllowlistTableCoversTheCode(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			table := section(t, body, "## Evidence allowlist", "```")
 			wantAll(t, table, "`grep`", "`git grep`", "`git log`", "`uv run pytest`", "`gh api <path>`",
-				"`gh api graphql`", "`gh pr view`", "`lighthouse forge api <path>`")
+				"`gh api graphql`", "`gh pr view`", "`lighthouse forge api <path>`", "`<ui_command> <path>…`")
 			// The read forms that forgeRead in internal/evidence accepts; every write form stays off.
 			for _, form := range []string{"issue view", "issue list", "issue search", "issue blockers",
 				"pr view", "milestone list", "milestone view", "label list"} {
@@ -624,6 +624,18 @@ func TestWritePRReadsPrGateIssue(t *testing.T) {
 			if !strings.Contains(when, "No issue") || !strings.Contains(when, "required") {
 				t.Error("## When does not tie `No issue` to the value `required`")
 			}
+		})
+	}
+}
+
+// Classification: fails when the allowlist loses the UI row or the publish step, or the Result
+// shape of a UI row.
+func TestWritePRNamesUIRow(t *testing.T) {
+	for variant, body := range variants(t, writePR) {
+		t.Run(variant, func(t *testing.T) {
+			wantAll(t, section(t, body, "## Evidence allowlist", "```"), "`<ui_command> <path>…`")
+			wantAll(t, flat(section(t, body, "## Evidence rules", "\n## ")),
+				"lighthouse evidence publish", "` · ![<alt>](<link>)`", "nothing changes")
 		})
 	}
 }

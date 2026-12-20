@@ -541,6 +541,7 @@ test("options are the values lighthouse accepts", () => {
     "project.language": s.languages,
     "project.code_language": ["en"],
     "forge.kind": ["github", "gitlab"],
+    "forge.status": ["board", "labels"],
     "review.roborev": ["local", "off"],
     "report.sink": ["stdout", "file"],
     "pr_gate.issue": ["optional", "required", "evidence"],

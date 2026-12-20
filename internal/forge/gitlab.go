@@ -26,6 +26,9 @@ type GitLab struct {
 	HTTP                 *http.Client
 	// Board is the [forge.board] of the repo; nil makes every board method fail.
 	Board *repoconfig.Board
+	// LabelStatus makes the status of an issue its status label (forge.status = "labels"): the
+	// four board methods then read and write labels, not the built-in status. nil: board mode.
+	LabelStatus *repoconfig.Labels
 
 	mu      sync.Mutex
 	userIDs map[string]int64 // username → user ID, filled by Role
@@ -44,7 +47,7 @@ func newGitLab(cfg Config) *GitLab {
 		}
 		base = "https://" + host + "/api/v4"
 	}
-	g := &GitLab{Repo: cfg.Repo, Token: cfg.Token, BaseURL: base, Board: cfg.Board,
+	g := &GitLab{Repo: cfg.Repo, Token: cfg.Token, BaseURL: base, Board: cfg.Board, LabelStatus: cfg.LabelStatus,
 		HTTP: &http.Client{Timeout: 30 * time.Second}}
 	if cfg.HTTP != nil {
 		g.HTTP = cfg.HTTP
