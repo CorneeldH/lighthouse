@@ -158,6 +158,12 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/dependabot_test.go:TestSecondUpgradeNoChanges`.
 - A locally edited unit refuses the upgrade instead of being overwritten,
   `internal/initcmd/initcmd_test.go:TestUpgradeRefusesLocalEdit`.
+- A missing file that git ignores is no local change: an ignored file never reaches a commit, so a
+  fresh worktree lacks it (such as `.agents/skills/` when the repo ignores `.agents`). `--upgrade`
+  writes it again instead of refusing; a missing file git does not ignore stays a conflict (deleted
+  on purpose). The ignore warning names the way out: remove the rule or add a `!` exception,
+  `internal/initcmd/initcmd_test.go:TestUpgradeRewritesMissingIgnoredUnit` and
+  `internal/initcmd/initcmd_test.go:TestUpgradeRefusesMissingTrackedUnit`.
 - A file that differs from what lighthouse wrote only in `\r\n` counts as untouched, so `--upgrade`
   rewrites it with LF without `--force`; a lone `\r` still conflicts,
   `internal/reconcile/reconcile_test.go:TestDecideCRLFOnlyIsUntouched`,
