@@ -32,7 +32,7 @@ repo_only:
 | [dispatcher](dispatcher.md) | 28 packages: internal/brakefaults, internal/cron, internal/designmetrics, internal/dispatch, internal/experiment, internal/meminfo, internal/nodeapi, internal/nodeserve, internal/pusher, internal/repoconfig, internal/review/compare, internal/runs, internal/scheduled (8), internal/telemetry (4), internal/triage, internal/workplace (3) |
 | [init](init.md) | 17 packages: internal/agentaudit, internal/agentsmd, internal/agentsview, internal/config, internal/created, internal/deps, internal/hostconfig, internal/initcmd, internal/labelmigrate, internal/labels, internal/manifest, internal/packs, internal/projectconfig, internal/reconcile, internal/settings, internal/versionskew, pack |
 | [meta](meta.md) | 2 packages: internal/kpi, internal/maps |
-| [packs](packs.md) | 4 packages: internal/complexity, internal/gate, internal/importcheck, internal/lintcheck |
+| [packs](packs.md) | 5 packages: internal/complexity, internal/gate, internal/importcheck, internal/importparse, internal/lintcheck |
 | [product](product.md) | 7 packages: cmd/lighthouse, internal/cli, internal/direction, internal/prompt, internal/redcause, internal/selfupdate, internal/version |
 | [server](server.md) | 10 packages: internal/forgecache, internal/hubsync, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/store, internal/telemetry/report, internal/web |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
