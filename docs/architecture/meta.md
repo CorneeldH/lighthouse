@@ -107,9 +107,9 @@ SHA. A manual merge by a person bypasses it.
   `canary`) checks the real message of each blocking canary case.
 - **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map
   (`docs/site/data/loop.json`) matches the issues labelled `loop`.
-- **Pins.** `internal/pins` loads the `[pins.*]` of `lighthouse.toml` and measures each pin
-  upstream and locally; `internal/pins/lane` writes what the weekly lane asks for: a draft PR (behind), an issue (conflict, error), and a third track
-  (`DecideCheck`, marker `lighthouse-pin-check`) with one check issue next to the PR of a pin with `integration_check`.
+- **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane`
+  writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
+  for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
 - **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction
   files, pack sources and docs of this repo against each other.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and

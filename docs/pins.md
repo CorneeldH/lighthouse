@@ -184,7 +184,10 @@ release door verstommen. Zonder `bot_login` telt elke auteur.
   ongemoeid als de PR wegvalt. Een issue met onze marker van een ander account dan `bot_login`
   bestaat voor de lane niet. De PR-body begint met `Refs #<issue>`; zet je `integration_check`
   aan voor een pin met al een open PR, dan herschrijft de lane die PR-body eenmalig om die regel
-  toe te voegen (behalve bij een PR met vreemde commits, zie hieronder).
+  toe te voegen (behalve bij een PR met vreemde commits, zie hieronder). Begint de eerste regel
+  van de PR-body niet meer met `Refs #<issue>`, ook nadat iemand die regel met de hand wijzigde,
+  dan herschrijft de lane de hele body; wat iemand in de body veranderde, zoals een aangevinkt
+  vakje, gaat daarbij verloren.
 - Sluit jij een item voor een bepaalde doelversie (PR of issue; voor een plugin of tool de PR, of een behind-issue uit een eerdere laneversie),
   zonder dat de lane het deed,
   dan maakt de lane voor die doelversie geen nieuw item. Pas bij een nieuwere versie komt er
