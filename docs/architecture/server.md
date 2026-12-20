@@ -77,7 +77,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/priorities` the prioritisation view, ordered by `internal/prioweight`. `refresher.go` in
   `internal/server` rebuilds them on an interval and serves the stored result; `internal/forgecache`
   is the store behind the forge client's ETag cache.
-- **The database.** `internal/store` opens the SQLite database that serve, tick and run share.
+- **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
   Its `report.*View` functions build each endpoint's JSON; the handlers in `internal/server/telemetry.go`

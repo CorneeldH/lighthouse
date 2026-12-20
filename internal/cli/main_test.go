@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/web"
 )
 
@@ -17,7 +18,8 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("XDG_STATE_HOME", dir)
 	inspectUI = func() web.Info { return web.Info{Status: web.StatusUnknown} } // no local dist stamp
-	forge.RetryBackoff = 0                                                     // a read that gets a 502 retries at once
+	store.FreshFromTemplate = true
+	forge.RetryBackoff = 0 // a read that gets a 502 retries at once
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
