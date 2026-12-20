@@ -45,7 +45,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `codex-usage` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `codex-usage budget` | no | default | → #991 | → #992 | none |
 | `codex-usage read` | no | default | → #991 | → #992 | none |
-| `compare-reviewers` | yes | → #989 | → #991 | → #992 | none |
+| `compare-reviewers` | yes | flag | → #991 | → #992 | none |
 | `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | → #992 | none |
 | `complexity check` | no | → #988 | → #991 | → #992 | none |
 | `complexity roots` | no | it prints one Node root per line for the script that installs them | → #991 | → #992 | none |
