@@ -26,19 +26,20 @@ func ckUsage(cmd *cobra.Command, msg string) error {
 }
 
 // ckRun runs fn and makes its result the exit code of cmd: any error, a panic included, is a
-// COULD NOT CHECK line and exit 2, since the hook reads 1 as findings.
+// COULD NOT CHECK line and exit 3, never 1 (the hook reads 1 as findings) and not 2 (a usage
+// error or an outcome fn returns itself).
 func ckRun(cmd *cobra.Command, fn func(out, errOut io.Writer) (int, error)) (err error) {
 	errOut := cmd.ErrOrStderr()
 	defer func() {
 		if r := recover(); r != nil {
 			_, _ = fmt.Fprintf(errOut, "%s: COULD NOT CHECK — panic: %v\n", ckPrefix, r)
-			err = &exitError{code: 2, err: errSilent}
+			err = &exitError{code: exitCouldNotCheck, err: errSilent}
 		}
 	}()
 	code, ferr := fn(cmd.OutOrStdout(), errOut)
 	if ferr != nil {
 		_, _ = fmt.Fprintf(errOut, "%s: COULD NOT CHECK — %v\n", ckPrefix, ferr)
-		return &exitError{code: 2, err: errSilent}
+		return &exitError{code: exitCouldNotCheck, err: errSilent}
 	}
 	if code != 0 {
 		return &exitError{code: code}
@@ -74,15 +75,17 @@ func ckCommand(cmd *cobra.Command) *cobra.Command {
 }
 
 // newCheckpointScanCommand is the hidden `lighthouse checkpoint-scan`, the Go port of the
-// former Python checkpoint scan of the pre-push hook. Exit 0 clean, 1 findings (or held refs), 2 COULD NOT CHECK.
+// former Python checkpoint scan of the pre-push hook. Exit 0 clean, 1 findings (or held refs),
+// 2 usage error or a limit (BLOCKED, memory ceiling), 3 COULD NOT CHECK.
 func newCheckpointScanCommand() *cobra.Command {
 	cmd := ckCommand(&cobra.Command{
 		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
 		Use:         "checkpoint-scan",
 		Short:       "Scan the checkpoint blobs a remote misses (for the pre-push hook)",
 		Hidden:      true,
-		Long: "Exit: 0 clean | 1 findings or held refs | 2 COULD NOT CHECK (every error, an\n" +
-			"unexpected one and a usage error included: the hook reads 1 as findings).",
+		Long: "Exit: 0 clean | 1 findings or held refs | 2 usage error, or BLOCKED or aborted at the memory\n" +
+			"ceiling (a limit: an outcome of the scan, not a tool error) | 3 COULD NOT CHECK (every error, a\n" +
+			"batch gitleaks cannot scan and a ledger that cannot be written included). Never 1 for an error: the hook reads 1 as findings.",
 		Args: ckArgs(func(args []string) string {
 			if len(args) > 0 {
 				return fmt.Sprintf("unknown subcommand %q", args[0])
@@ -228,6 +231,9 @@ func runScan(remote, cfg string, full, keepGoing bool, refs map[string]string, o
 		_, _ = fmt.Fprintln(out, line)
 	}
 	// An aborted scan holds the findings of earlier batches only: never exit 1 for it.
+	if result.Failed {
+		return exitCouldNotCheck, nil
+	}
 	if result.Aborted != "" {
 		return 2, nil
 	}

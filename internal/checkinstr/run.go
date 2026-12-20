@@ -10,7 +10,7 @@
 //	         not a negative result.
 //
 // If the command as a whole cannot measure (no repo root, broken lighthouse.toml), then
-// `check-instructions: COULD NOT CHECK — <reason>` on stderr and exit 2.
+// `check-instructions: COULD NOT CHECK — <reason>` on stderr and exit 3.
 package checkinstr
 
 import (
@@ -30,10 +30,10 @@ const (
 	mirrorKey  = "paths.mirror_exceptions"
 )
 
-// CouldNotCheck prints why the command as a whole cannot measure and returns its exit code, 2.
+// CouldNotCheck prints why the command as a whole cannot measure and returns its exit code, 3.
 func CouldNotCheck(errOut io.Writer, reason string) int {
 	_, _ = fmt.Fprintf(errOut, "check-instructions: COULD NOT CHECK — %s\n", reason)
-	return 2
+	return 3 // COULD NOT CHECK
 }
 
 // repo is what every check reads: the paths and the two config values.

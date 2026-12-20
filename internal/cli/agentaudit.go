@@ -34,9 +34,10 @@ func newAgentAuditCommand() *cobra.Command {
 			"Exit:\n" +
 			"  0  measured; without --strict also with findings or a source that could not be checked\n" +
 			"  1  --strict and a shown conflict or overlap candidate that is not in ignore\n" +
-			"  2  the audit as a whole could not measure (no repository root, a broken lighthouse.toml;\n" +
-			"     `agent-audit: COULD NOT CHECK — <reason>` on stderr), --strict and a source or hook\n" +
-			"     that could not be checked (managed settings excepted: they are never read), or wrong usage",
+			"  2  wrong usage\n" +
+			"  3  COULD NOT CHECK: the audit as a whole could not measure (no repository root, a broken\n" +
+			"     lighthouse.toml; `agent-audit: COULD NOT CHECK — <reason>` on stderr), or --strict and a\n" +
+			"     source or hook that could not be checked (managed settings excepted: they are never read)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			for _, part := range only {
 				if !slices.Contains(agentaudit.Parts, part) {
@@ -67,7 +68,7 @@ func newAgentAuditCommand() *cobra.Command {
 	})
 	cmd.Flags().BoolVar(&repoOnly, "repo-only", false, "read only the repository: no user config, no plugins")
 	cmd.Flags().StringArrayVar(&only, "only", nil, "show only this part: inventory, conflicts, overlap or surface (repeatable)")
-	cmd.Flags().BoolVar(&strict, "strict", false, "exit 1 on a finding outside ignore, 2 on a source or hook that could not be checked")
+	cmd.Flags().BoolVar(&strict, "strict", false, "exit 1 on a finding outside ignore, 3 on a source or hook that could not be checked")
 	return cmd
 }
 

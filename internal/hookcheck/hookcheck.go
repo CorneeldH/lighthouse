@@ -12,7 +12,7 @@
 // Output contract, as in internal/checkinstr: `ok    <text>` or `FAIL  <text>` with the remedy,
 // exit 1 on at least one FAIL. When the repository cannot be measured at all (no root, no
 // .claude/settings.json, one that does not read), `check-hooks: COULD NOT CHECK — <reason>` goes
-// to stderr and the exit is 2.
+// to stderr and the exit is 3.
 package hookcheck
 
 import (
@@ -69,10 +69,10 @@ func DefaultEnv(root string) Env {
 	}
 }
 
-// CouldNotCheck prints why the command as a whole cannot measure and returns its exit code, 2.
+// CouldNotCheck prints why the command as a whole cannot measure and returns its exit code, 3.
 func CouldNotCheck(errOut io.Writer, reason string) int {
 	_, _ = fmt.Fprintf(errOut, "check-hooks: COULD NOT CHECK — %s\n", reason)
-	return 2
+	return 3 // COULD NOT CHECK
 }
 
 // report prints the outcome lines and counts the findings.
