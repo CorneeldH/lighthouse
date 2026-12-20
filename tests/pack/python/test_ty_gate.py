@@ -313,6 +313,38 @@ def test_ty_unchecked_when_tool_unresolvable(tmp_path):
     assert _message(result).startswith(UNCHECKED + "ty@0.0.72 does not start")
 
 
+def _offline_run(tmp_path, root):
+    empty_cache = tmp_path / "empty-uv-cache"
+    empty_cache.mkdir()
+    return _run(root, env={"UV_OFFLINE": "1", "UV_CACHE_DIR": str(empty_cache)})
+
+
+@pytest.mark.parametrize("content", ["0.0.99\n", "  0.0.99\r\n"])
+def test_ty_reads_the_pin_from_ty_version(tmp_path, content):
+    root = _fake_repo(tmp_path)
+    (root / "src" / "fine.py").write_text("X: int = 1\n")
+    (root / ".ty-version").write_text(content)
+    result = _offline_run(tmp_path, root)
+    assert _message(result).startswith(UNCHECKED + "ty@0.0.99 does not start")
+
+
+@pytest.mark.parametrize("content", ["", "\n", "v0.0.99", "0.0.99rc1", "latest"])
+def test_ty_rejects_an_invalid_ty_version(tmp_path, content):
+    root = _fake_repo(tmp_path)
+    (root / "src" / "fine.py").write_text("X: int = 1\n")
+    (root / ".ty-version").write_text(content)
+    message = _message(_offline_run(tmp_path, root))
+    assert message.startswith(UNCHECKED + ".ty-version holds no version: '"), message
+    assert f"'{content.strip()}'" in message
+
+
+def test_ty_invalid_ty_version_is_silent_when_the_check_is_off(tmp_path):
+    root = _fake_repo(tmp_path, "source_dirs = []", src=False, venv=False)
+    (root / ".ty-version").write_text("junk")
+    result = _run(root)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
 def test_ty_unchecked_without_venv(tmp_path):
     root = _fake_repo(tmp_path, venv=False)
     other = tmp_path / "elsewhere"
@@ -397,13 +429,14 @@ def test_ty_passes_when_the_turn_edited_only_the_clean_checkout(tmp_path):
 
 
 def test_skill_uses_the_hook_pin():
-    pin = re.search(r'^TY_VERSION="([^"]+)"', (PACK / "hooks/ty-gate.sh").read_text(), re.M)
-    assert pin, "TY_VERSION not found in ty-gate.sh"
+    pin = re.search(r'^TY_PACK_VERSION="([^"]+)"', (PACK / "hooks/ty-gate.sh").read_text(), re.M)
+    assert pin, "TY_PACK_VERSION not found in ty-gate.sh"
+    form = r"ty@\"\$\(tr -d '\[:space:\]' < \.ty-version 2>/dev/null \|\| echo ([\d.]+)\)\""
     for variant in ("claude", "agents"):
         text = (PACK / f"skills/python-standard/{variant}/SKILL.md").read_text()
-        assert re.findall(r"ty@([\d.]+)", text) and set(re.findall(r"ty@([\d.]+)", text)) == {
-            pin.group(1)
-        }, variant
+        found = set(re.findall(form, text))
+        assert found == {pin.group(1)}, variant
+        assert re.findall(r"ty@\d", text) == [], variant
 
 
 def test_registered_at_stop():
