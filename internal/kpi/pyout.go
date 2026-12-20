@@ -1,6 +1,8 @@
 package kpi
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -226,4 +228,49 @@ func comparePaths(a, b string) int {
 
 func sortPaths(paths []string) {
 	sort.SliceStable(paths, func(i, j int) bool { return comparePaths(paths[i], paths[j]) < 0 })
+}
+
+// Table is a measure table: metric name to row, in output order.
+type Table = object
+
+// MarshalJSON writes the object as a compact JSON object in key order, so the typed table
+// reaches the CLI's JSON writer with the same values the text form prints. A nil string slice
+// is an empty list, as in the text form.
+func (o object) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	for i, f := range o {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		key, err := marshalNoEscape(f.Key)
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(key)
+		buf.WriteByte(':')
+		v := f.Value
+		if s, ok := v.([]string); ok && s == nil {
+			v = []string{}
+		}
+		val, err := marshalNoEscape(v)
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(val)
+	}
+	buf.WriteByte('}')
+	return buf.Bytes(), nil
+}
+
+// marshalNoEscape is json.Marshal without HTML escaping: a Marshaler's output is not escaped
+// again by the outer writeJSON, so escaping here would turn < and & into \u003c and \u0026.
+func marshalNoEscape(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
