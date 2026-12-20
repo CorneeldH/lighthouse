@@ -1,0 +1,6 @@
+[project]
+name = "x"
+version = "1"
+
+[tool.other]
+a = 1

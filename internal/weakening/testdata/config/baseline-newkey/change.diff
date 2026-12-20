@@ -1,0 +1,10 @@
+diff --git a/complexity-baseline.toml b/complexity-baseline.toml
+index 2bd0a2b68..8d9e5d1f5 100644
+--- a/complexity-baseline.toml
++++ b/complexity-baseline.toml
+@@ -4,0 +5 @@ repeated_strings = 4896
++brand_new = 1
+@@ -8,0 +10,3 @@ cognitive_over_15 = 4
++
++[python]
++cognitive_over_15 = 9

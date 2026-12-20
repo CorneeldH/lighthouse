@@ -69,7 +69,7 @@ func TestParseDiffBinary(t *testing.T) {
 
 func TestParseDiffDeletedFile(t *testing.T) {
 	got := parseFixture(t, "c7.diff")
-	want := []FileDiff{{Path: "b.txt", Removed: []string{"x", "y", "z"}, RemovedAt: []int{1, 2, 3}}}
+	want := []FileDiff{{Path: "b.txt", Deleted: true, Removed: []string{"x", "y", "z"}, RemovedAt: []int{1, 2, 3}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -137,5 +137,13 @@ func TestParseDiffEmpty(t *testing.T) {
 	got, err := ParseDiff(strings.NewReader(""))
 	if err != nil || len(got) != 0 {
 		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+func TestParseDiffCreatedFile(t *testing.T) {
+	for _, d := range parseFixture(t, "c1.diff") {
+		if !d.Created || d.Deleted {
+			t.Errorf("%s: Created=%v Deleted=%v, want a created file", d.Path, d.Created, d.Deleted)
+		}
 	}
 }

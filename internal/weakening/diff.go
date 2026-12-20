@@ -21,6 +21,8 @@ type FileDiff struct {
 	Added, Removed     []string
 	AddedAt, RemovedAt []int
 	Binary             bool
+	// Created and Deleted mark a file that has no old or no new version.
+	Created, Deleted bool
 }
 
 // Commit is one commit under analysis.
@@ -106,6 +108,10 @@ func headerLine(f *FileDiff, line string) {
 		f.OldPath = unquote(strings.TrimPrefix(line, "rename from "))
 	case strings.HasPrefix(line, "rename to "):
 		f.Path = unquote(strings.TrimPrefix(line, "rename to "))
+	case strings.HasPrefix(line, "new file mode "):
+		f.Created = true
+	case strings.HasPrefix(line, "deleted file mode "):
+		f.Deleted = true
 	case strings.HasPrefix(line, "Binary files "), strings.HasPrefix(line, "GIT binary patch"):
 		f.Binary = true
 	}

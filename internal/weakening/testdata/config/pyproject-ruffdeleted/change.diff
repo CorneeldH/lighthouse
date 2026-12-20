@@ -1,0 +1,9 @@
+diff --git a/pyproject.toml b/pyproject.toml
+index fc7cc51ab..dec931cd6 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -5,4 +4,0 @@ version = "1"
+-[tool.ruff.lint]
+-select = ["E"]
+-ignore = ["E501"]
+-

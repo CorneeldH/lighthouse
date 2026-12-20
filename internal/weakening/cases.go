@@ -14,7 +14,8 @@ type Finding struct {
 }
 
 // Analyse returns the weakening findings of a commit: per file, per case in
-// the order deleted-test, added-skip, inline-suppress.
+// the order deleted-test, added-skip, inline-suppress, followed by the
+// loosened-config findings.
 func Analyse(c Commit) ([]Finding, error) {
 	addedNames := addedTestNames(c.Diff)
 	removed := lineSet(c.Diff, func(f FileDiff) []string { return f.Removed })
@@ -33,7 +34,11 @@ func Analyse(c Commit) ([]Finding, error) {
 			out = appendCount(out, "inline-suppress", f.Path, suppressMarker, f.Added, removed)
 		}
 	}
-	return out, nil
+	cfg, err := looseningsOf(c)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, cfg...), nil
 }
 
 // lineSet collects the trimmed lines that pick selects over all files.

@@ -1,0 +1,7 @@
+diff --git a/complexity-baseline.toml b/complexity-baseline.toml
+index 2bd0a2b68..1ca714304 100644
+--- a/complexity-baseline.toml
++++ b/complexity-baseline.toml
+@@ -3 +3 @@ cyclomatic_over_10 = 974
+-cognitive_over_15 = 549
++cognitive_over_15 = 500
