@@ -148,3 +148,34 @@ func TestMeasureFixPRJSON(t *testing.T) {
 		t.Errorf("stdout %q, want %q", out.String(), want)
 	}
 }
+
+// Classification: fails when measure-fix-pr-kpi --json drops a metric or changes their order.
+func TestMeasureFixPRJSONAll(t *testing.T) {
+	var out, errOut bytes.Buffer
+	root := NewRoot(bytes.NewReader(nil), &out, &errOut)
+	root.SetArgs([]string{"measure-fix-pr-kpi", "--json", "--dir", t.TempDir()})
+	if code := execute(root, &errOut); code != 0 {
+		t.Fatalf("code %d stderr %q", code, errOut.String())
+	}
+	want := `{"leadin":{"n":0,"without_mutation":0},"diagnose":{"n":0},` +
+		`"mistrigger":{"loaded":0,"without_fix_request":0,"examples":[]},` +
+		`"scope":{"loaded":0,"past_the_boundary":0}}` + "\n"
+	if out.String() != want {
+		t.Errorf("stdout %q, want %q", out.String(), want)
+	}
+}
+
+// Classification: fails when --json changes the exit code, the message or the empty stdout of
+// a missing transcript directory.
+func TestMeasureJSONMissingDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "absent")
+	for _, name := range []string{"measure-start-issue-kpi", "measure-fix-pr-kpi"} {
+		var out, errOut bytes.Buffer
+		root := NewRoot(bytes.NewReader(nil), &out, &errOut)
+		root.SetArgs([]string{name, "--json", "--dir", dir})
+		code := execute(root, &errOut)
+		if want := "transcript directory does not exist: " + dir + "\n"; code != 2 || errOut.String() != want || out.Len() != 0 {
+			t.Errorf("%s: code %d stderr %q stdout %q", name, code, errOut.String(), out.String())
+		}
+	}
+}

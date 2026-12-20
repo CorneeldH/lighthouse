@@ -43,21 +43,27 @@ func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Option
 			if cmd.Flags().Changed("since") {
 				opts.Since = &since
 			}
-			if asJSON {
-				table, code := build(opts, errOut)
-				if code != 0 {
-					return &exitError{code: code, err: errSilent}
-				}
-				return writeJSON(cmd.OutOrStdout(), table)
-			}
-			if code := run(opts, cmd.OutOrStdout(), errOut); code != 0 {
-				return &exitError{code: code, err: errSilent}
-			}
-			return nil
+			return runMeasure(asJSON, opts, cmd.OutOrStdout(), errOut, run, build)
 		},
 	}
 	cmd.Flags().StringVar(&dir, "dir", "", "transcript directory (default: this repo's Claude Code projects directory)")
 	cmd.Flags().StringVar(&since, "since", "", "YYYY-MM-DD; only records from this day on")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the table as one line of JSON")
 	return cmd
+}
+
+// runMeasure prints the table as text, or as one JSON line with asJSON. A non-zero exit code
+// comes back as a silent exitError: the message is already on errOut.
+func runMeasure(asJSON bool, opts kpi.Options, out, errOut io.Writer, run func(kpi.Options, io.Writer, io.Writer) int, build func(kpi.Options, io.Writer) (kpi.Table, int)) error {
+	if !asJSON {
+		if code := run(opts, out, errOut); code != 0 {
+			return &exitError{code: code, err: errSilent}
+		}
+		return nil
+	}
+	table, code := build(opts, errOut)
+	if code != 0 {
+		return &exitError{code: code, err: errSilent}
+	}
+	return writeJSON(out, table)
 }

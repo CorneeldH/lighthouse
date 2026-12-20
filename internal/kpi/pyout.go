@@ -263,6 +263,8 @@ func (o object) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// marshalNoEscape is json.Marshal without HTML escaping: a Marshaler's output is not escaped
+// again by the outer writeJSON, so escaping here would turn < and & into \u003c and \u0026.
 func marshalNoEscape(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
