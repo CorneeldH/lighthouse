@@ -187,16 +187,25 @@ func measureHTTP(ctx context.Context, env Env, p Pin) Result {
 	return measureHTTPAt(ctx, env.HTTPGet, p, p.VersionURL, "lighthouse.toml", env.ToolTimeout)
 }
 
-// hostVersionURL puts the path of the pin's version_url behind the base URL of the host.
+// hostVersionURL puts the path of the pin's version_url behind the path of the base URL of the
+// host. A query or fragment of the base never ends up inside the path; the query of version_url
+// wins over the one of the base.
 func hostVersionURL(base, versionURL string) string {
-	path := ""
-	if u, err := url.Parse(versionURL); err == nil {
-		path = u.EscapedPath()
-		if u.RawQuery != "" {
-			path += "?" + u.RawQuery
-		}
+	b, err := url.Parse(base)
+	if err != nil {
+		return strings.TrimRight(base, "/")
 	}
-	return strings.TrimRight(base, "/") + path
+	b.Fragment, b.RawFragment = "", ""
+	v, err := url.Parse(versionURL)
+	if err != nil {
+		return b.String()
+	}
+	b.Path = strings.TrimRight(b.Path, "/") + v.Path
+	b.RawPath = ""
+	if v.RawQuery != "" {
+		b.RawQuery = v.RawQuery
+	}
+	return b.String()
 }
 
 // Drift keeps the pins that have a measurement which is not current.

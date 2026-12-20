@@ -313,3 +313,17 @@ func TestMeasureLocalErrorNamesURLAndSource(t *testing.T) {
 		}
 	}
 }
+
+func TestHostVersionURL(t *testing.T) {
+	for base, want := range map[string]string{
+		"http://h:8080":         "http://h:8080/v",
+		"http://h:8080/":        "http://h:8080/v",
+		"http://h/base/":        "http://h/base/v",
+		"http://h/base?token=x": "http://h/base/v?token=x",
+		"http://h/base#frag":    "http://h/base/v",
+	} {
+		if got := hostVersionURL(base, "http://127.0.0.1:1/v"); got != want {
+			t.Errorf("hostVersionURL(%q) = %q, want %q", base, got, want)
+		}
+	}
+}
