@@ -30,23 +30,30 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 		}
 		return &exitError{code: code, err: errSilent}
 	}
+	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "state",
 		Short: "Show the state of an issue, set its blocking label, or give it back to To do",
 		Long: "Keys: needs_session, blocked_issue, blocked_external, needs_action (blocked_issue outranks blocked_external; the session and action labels stand apart).\n" +
 			"Exit 1 on a wrong number or key (no forge call) and on a forge error; exit 2 on a config error or a missing token.",
 	}
-	cmd.AddCommand(
-		&cobra.Command{
-			Annotations: agentNotes(annJSON, todoDispatchJSON, annExit, whyParentExit),
-			Use:         "show <nr>",
-			Example:     "  lighthouse state show 123",
-			Short:       "Print the state of issue <nr>",
-			Args:        cobra.ExactArgs(1),
-			RunE: func(c *cobra.Command, args []string) error {
-				return exit(issuestate.Show(c.Context(), env, args[0], c.OutOrStdout()))
-			},
+	show := &cobra.Command{
+		Annotations: agentNotes(annExit, whyParentExit),
+		Use:         "show <nr>",
+		Example:     "  lighthouse state show 123",
+		Short:       "Print the state of issue <nr>",
+		Args:        cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			var emit func(issuestate.ShowDoc) error
+			if asJSON {
+				emit = func(d issuestate.ShowDoc) error { return writeJSON(c.OutOrStdout(), d) }
+			}
+			return exit(issuestate.Show(c.Context(), env, args[0], c.OutOrStdout(), emit))
 		},
+	}
+	show.Flags().BoolVar(&asJSON, "json", false, "print the state as one JSON object: issue, state, blocked")
+	cmd.AddCommand(
+		show,
 		&cobra.Command{
 			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 			Use:         "label <nr> <key>",

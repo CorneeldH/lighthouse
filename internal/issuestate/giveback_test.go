@@ -130,7 +130,7 @@ func TestOpenMapsATokenErrorToExit2(t *testing.T) {
 		return nil, &forge.TokenError{Kind: "github", Vars: []string{"GH_TOKEN"}}
 	}
 	var out bytes.Buffer
-	if code := Show(context.Background(), env, "7", &out); code != 2 || !strings.Contains(out.String(), "token") {
+	if code := Show(context.Background(), env, "7", &out, nil); code != 2 || !strings.Contains(out.String(), "token") {
 		t.Errorf("Show = %d, %q; want 2 and a token line", code, out.String())
 	}
 }
