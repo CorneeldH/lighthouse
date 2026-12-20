@@ -24,7 +24,7 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
     <li
       data-testid="status-card"
       data-number={card.number}
-      className="flex items-stretch overflow-hidden rounded-lg bg-surface"
+      className="flex items-stretch overflow-hidden rounded-lg bg-surface-raised"
     >
       <span data-testid="status-stripe" className="w-1.5 flex-none" style={{ background: color }} />
       <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2">

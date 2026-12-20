@@ -81,7 +81,7 @@ describe('StatusView', () => {
   it('separates a card by surface, not by border', () => {
     view([repo(A, [iss(1)])])
     const cls = cardOf(1).className.split(/\s+/)
-    expect(cls).toContain('bg-surface')
+    expect(cls).toContain('bg-surface-raised')
     expect(cls).not.toContain('border')
   })
 
