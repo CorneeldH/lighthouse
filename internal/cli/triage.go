@@ -543,7 +543,7 @@ func (r *round) dryLine(slug string, number int, j *tri.Judgment) {
 	_, _ = fmt.Fprintf(r.out, "%s %s\n", slug, j.RouteLine)
 }
 
-// openRunIssues are the issues of the repo with an open run, read fresh for the doorzetting of
+// openRunIssues are the issues of the repo with an open run, read fresh for the forwarding of
 // a blocked issue whose blocker is at work.
 func openRunIssues(ctx context.Context, g *repoGather) (map[int]bool, error) {
 	open, err := runs.Open(ctx, g.db, g.repo.Slug)

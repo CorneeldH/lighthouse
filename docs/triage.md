@@ -38,8 +38,8 @@ krijgt een oordeel over poort 1 t/m 4, en alleen de comment met `— blocker #<x
 status blijft `To do`. Eén uitzondering: zo'n geblokkeerd issue gaat toch naar `Controller` als het
 poort 2, 4a of 4b haalt, headless is, een prioriteit heeft (`PrioWeight > 0`), geen `needs_*`-label
 draagt, een vertrouwde auteur heeft, en precies één open blokkeerder heeft die al *actief* is. Actief
-is een blokkeerder met de boardstatus `Controller`, of met een open run in dezelfde repo; `In
-progress` telt niet. Het blokkadelabel blijft staan, er volgt altijd een `🤖 Handoff` (ook bij
+is een blokkeerder met de boardstatus `Controller`, of met een open run in dezelfde repo; de boardstatus `In
+progress` telt op zichzelf niet (een open run van de blokkeerder in deze repo wel). Het blokkadelabel blijft staan, er volgt altijd een `🤖 Handoff` (ook bij
 `wait_for_night = false`), en het issue telt mee in `max_forwarded`. De tick parkeert zo'n
 doorzetting zolang de blokkeerder actief is en zet het issue terug naar `Controller` zodra die
 klaar is. Poort 0 is alleen nog `blocked_external` of een blokkadelabel zonder open
@@ -127,7 +127,7 @@ milestone_title_exclude = "(ON-HOLD|TO-?DO|DONE)$"
 | Sleutel | Standaard | Doel |
 |---|---|---|
 | `milestones_only` | `true` | Alleen issues met een open milestone zijn kandidaat. Met `false` doet elk open issue mee. |
-| `wait_for_night` | `true` | Het correctievenster. Met `true` schrijft de ronde bij een doorgezet issue een `🤖 Handoff` met `when: night`, zodat de tick het pas start als het `night`-venster van `[dispatch]` begint. Met `false` zet ze alleen de status, en start de eerstvolgende tick het issue meteen. |
+| `wait_for_night` | `true` | Het correctievenster. Met `true` schrijft de ronde bij een doorgezet issue een `🤖 Handoff` met `when: night`, zodat de tick het pas start als het `night`-venster van `[dispatch]` begint. Met `false` zet ze alleen de status, en start de eerstvolgende tick het issue meteen, behalve bij een doorgezet geblokkeerd issue: dat krijgt altijd een `🤖 Handoff` (zonder `when: night`). |
 | `max_forwarded` | `5` | Na zoveel doorgezette issues stopt de ronde voor die repo. De rest krijgt geen marker en komt de volgende ronde aan de beurt. |
 | `max_judgments` | `15` | Hoogstens zoveel oordelen per ronde en per repo, om de usage te begrenzen. Een issue met een gebroken invariant kost geen oordeel en krijgt ook na die grens zijn comment. |
 | `milestone_title_exclude` | leeg | Een Go-RE2-regex, getoetst tegen de titel van de milestone. Past hij, dan is het issue geen kandidaat, ook met `milestones_only = false`. Hoofdlettergevoelig; `(?i)` vooraan maakt hem ongevoelig. Leeg of afwezig: geen filter. |
