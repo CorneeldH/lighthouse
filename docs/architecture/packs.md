@@ -5,6 +5,7 @@ packages:
   - internal/complexity
   - internal/gate
   - internal/importcheck
+  - internal/importparse
   - internal/lintcheck
 skills:
   - pack/expo/skills/...
@@ -37,6 +38,7 @@ paths:
 | [internal/complexity](../../internal/complexity) | Package complexity measures the per-function complexity of the code in a repository. |
 | [internal/gate](../../internal/gate) | Package gate holds the test-gate selectors: they map the files of a commit to what a test command should run, and run it. |
 | [internal/importcheck](../../internal/importcheck) | Package importcheck is the gate on undeclared direct imports: it finds the projects of a repository per language, hands each to a Checker and combines the results into one exit code. |
+| [internal/importparse](../../internal/importparse) | Package importparse reads the imports of source files, shared by the checks that need them. |
 | [internal/lintcheck](../../internal/lintcheck) | Package lintcheck is the gate on a repository whose linter is not wired: per language it asks a Checker whether the linter, its pin and the CI step are in place, and combines the answers into one exit code. |
 | [pack/expo/skills/refresh-expo-lockfiles](../../pack/expo/skills/refresh-expo-lockfiles) | Refresh the dependencies of the Expo apps in this repository so the CI check on them goes green again. |
 | [pack/go/skills/go-standard](../../pack/go/skills/go-standard) | Use when writing or changing Go in this repository — packages, `_test.go` files, and the gofmt/vet/golangci-lint/race checks on them — and when planning a refactor, merging packages or choosing a test strategy, before a file is open. |
@@ -52,7 +54,7 @@ paths:
 
 **Depends on:** [init](init.md)
 
-**Used by:** [product](product.md)
+**Used by:** [dispatcher](dispatcher.md), [product](product.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -88,7 +90,9 @@ is green.
   environment is `COULD NOT CHECK`. The commit gate runs `lighthouse imports check --files <commit
   files>` itself, also without a `[test_gate] command`; `[imports] check = false` is the only
   opt-out. The pins of deptry and knip live in `internal/importcheck/pins.go`. Details:
-  [test-gate.md](../test-gate.md).
+  [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
+  by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
+  imports from one source.
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not

@@ -64,7 +64,7 @@ packages:
 | [internal/workplace/local](../../internal/workplace/local) | Package local is the Workplace adapter that needs no Kenn-Forge: a git worktree and a detached `claude -p`. |
 | [internal/workplace/workplacetest](../../internal/workplace/workplacetest) | Package workplacetest is the contract every workplace.Workplace adapter keeps. |
 
-**Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
 
 **Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md)
 <!-- lighthouse:end architecture -->
@@ -116,7 +116,7 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
 - **A Returned settled by a human.** `idle` waits on a trusted last `🤖 Afgehandeld` (`handle-return`).
 - **Triage.** `internal/triage` holds the pure rules of `lighthouse triage`, which forwards waiting issues to the tick. An open blocker does not stop the triage: the issue gets a judgment over gates 1 to 4 and `RowBlocked` keeps it off `Controller`; only `blocked_external` and a blocked label without an open relation stop at gate 0.
 - **Transcript link.** A node reports `[dispatch] transcript_url` in `GET /api/node/v1/info` (none: no link); `internal/agentsview` probes the optional agentsview behind it.
-- **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs, parse token usage, and measure the recovery after merge per PR; `internal/experiment` decides whether a trajectory takes part in an explore/exploit experiment, and `internal/review/compare` measures what a second reviewer adds. `telemetry.RecordScore` writes a typed score record, idempotent on its origin and checked against the score registry; the shape and the recipe for a producer are in [scores.md](../scores.md). `internal/designmetrics` measures the design axes (change amplification, hotspots and duplication so far) and the `design-metrics` job and `lighthouse design-metrics` write them as score records under `design.*`.
+- **Measuring.** `internal/telemetry` and its subpackages assign transcript lines to runs, parse token usage, and measure the recovery after merge per PR; `internal/experiment` decides whether a trajectory takes part in an explore/exploit experiment, and `internal/review/compare` measures what a second reviewer adds. `telemetry.RecordScore` writes a typed score record, idempotent on its origin and checked against the score registry; the shape and the recipe for a producer are in [scores.md](../scores.md). `internal/designmetrics` measures the design axes (duplication, import layers, change amplification and hotspots) and the `design-metrics` job and `lighthouse design-metrics` write them as score records under `design.*`.
 
 ## Invariants
 

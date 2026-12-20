@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -47,6 +48,29 @@ func (r *Rig) CommitOnOrigin(at time.Time, subject string, files map[string]stri
 	r.git(filepath.Dir(scratch), time.Time{}, "clone", "--quiet", r.Origin, scratch)
 	r.commitIn(scratch, at, subject, files)
 	r.git(scratch, time.Time{}, "push", "--quiet", "origin", "HEAD:refs/heads/"+Branch)
+}
+
+// StoreForgeContract is the name of the contract that ContractToml declares.
+const StoreForgeContract = "store kent de forge niet"
+
+// ContractToml is a [[design_metrics.contracts]] block: nothing under internal/store imports
+// internal/forge.
+const ContractToml = "\n[[design_metrics.contracts]]\nname = \"" + StoreForgeContract + "\"\nkind = \"forbidden\"\n" +
+	"from = [\"internal/store\"]\nto = [\"internal/forge\"]\n"
+
+// StoreImports is a Go module ex with internal/forge and the files internal/store/s0.go up to
+// s<of-1>.go, of which the first n import ex/internal/forge on line 3: n violations of the contract
+// of ContractToml. Committing it with a smaller n removes the extra imports again.
+func StoreImports(n, of int) map[string]string {
+	files := map[string]string{"go.mod": "module ex\n\ngo 1.22\n", "internal/forge/f.go": "package forge\n"}
+	for i := range of {
+		src := "package store\n"
+		if i < n {
+			src += "\nimport _ \"ex/internal/forge\"\n"
+		}
+		files["internal/store/s"+strconv.Itoa(i)+".go"] = src
+	}
+	return files
 }
 
 // BreakOrigin removes the origin directory, so every fetch fails.

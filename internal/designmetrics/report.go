@@ -9,6 +9,7 @@ import (
 
 const (
 	labelWidth     = 18
+	textNoContract = "geen contracten"
 	textNotMeasure = "niet gemeten"
 	textNoPRs      = "geen PR's"
 	textNoPrevious = "nog geen vorige ronde"
@@ -20,7 +21,8 @@ const (
 )
 
 // axisLabels is the report label of each axis.
-var axisLabels = map[string]string{changeAmpAxis: "change amp.", hotspotsAxis: "hotspots", duplicationAxis: "duplicatie"}
+var axisLabels = map[string]string{changeAmpAxis: "change amp.", hotspotsAxis: "hotspots", duplicationAxis: "duplicatie",
+	importsAxis: "importlagen"}
 
 func axisLabel(axis string) string {
 	if l, ok := axisLabels[axis]; ok {
@@ -38,6 +40,8 @@ func headText(axis string, v float64) string {
 		return "top10 " + formatNL(v, 0)
 	case duplicationAxis:
 		return "ratio " + formatNL(v, headDecimals(axis))
+	case importsAxis:
+		return formatNL(v, 0) + " overtredingen"
 	}
 	return formatNL(v, 0)
 }
@@ -49,6 +53,15 @@ func headDecimals(axis string) int {
 		return 3
 	}
 	return 0
+}
+
+// headDiff is the difference of cur against prev for the report of axis. Imports is a count of
+// violations: its difference is an absolute whole number, never a percentage.
+func headDiff(axis string, prev, cur float64) string {
+	if axis == importsAxis {
+		return signed(cur-prev, 0)
+	}
+	return diffDecimals(prev, cur, headDecimals(axis))
 }
 
 // headGap is the text between the headline and the parenthesis with the previous value.
@@ -132,21 +145,25 @@ func FormatReportAxis(h History, rr *RoundResult, _ Config, axis string) string 
 func axisReports(h History, rounds []Round, axis string) string {
 	var b strings.Builder
 	want := func(name string) bool { return axis == "" || axis == name }
+	if want(duplicationAxis) {
+		b.WriteString(headReport(duplicationAxis, rounds, dupText))
+	}
+	if want(importsAxis) {
+		b.WriteString(headReport(importsAxis, rounds, contractsText))
+	}
 	if want(changeAmpAxis) {
 		b.WriteString(changeAmpReport(h.Months))
 	}
 	if want(hotspotsAxis) {
 		b.WriteString(headReport(hotspotsAxis, rounds, func(r Round) string { return pairsText(r.Pairs) }))
 	}
-	if want(duplicationAxis) {
-		b.WriteString(headReport(duplicationAxis, rounds, dupText))
-	}
 	return b.String()
 }
 
 // roundOf turns a measured round into a Round without a time; the report calls it the current measurement.
 func roundOf(rr RoundResult) Round {
-	rd := Round{Fresh: rr.Tree.Fresh, Decision: DecisionNothing, Heads: map[string]float64{}, Pairs: pairsNotMeasured}
+	rd := Round{Fresh: rr.Tree.Fresh, Decision: DecisionNothing, Heads: map[string]float64{},
+		Statuses: map[string]Status{}, Pairs: pairsNotMeasured}
 	for _, res := range rr.Results {
 		addResult(&rd, res)
 	}
@@ -155,15 +172,22 @@ func roundOf(rr RoundResult) Round {
 
 // addResult copies the stored-round fields of one axis result into rd.
 func addResult(rd *Round, res Result) {
-	if res.Head != nil && (res.Axis == hotspotsAxis || res.Axis == duplicationAxis) {
+	if rd.Statuses != nil {
+		rd.Statuses[res.Axis] = res.Status
+	}
+	if res.Head != nil && res.Axis != changeAmpAxis {
 		rd.Heads[res.Axis] = *res.Head
 	}
 	if res.Axis == duplicationAxis {
 		rd.Dup = dupOfScores(res.Scores)
 	}
 	for _, s := range res.Scores {
-		if s.Name == namePairs && s.Value != nil {
+		switch {
+		case s.Value == nil:
+		case s.Name == namePairs:
 			rd.Pairs = *s.Value
+		case s.Name == nameImportViolations:
+			rd.Contracts = append(rd.Contracts, ContractCount{Name: s.Dimension, Violations: *s.Value})
 		}
 	}
 }
@@ -206,11 +230,22 @@ func roundTitle(r Round) string {
 
 func manualLine(r Round, axis string) string {
 	line := fmt.Sprintf("%-*s%s", labelWidth, textManual, roundTitle(r))
-	if v, ok := r.Heads[hotspotsAxis]; ok && (axis == "" || axis == hotspotsAxis) {
-		line += "  " + axisLabel(hotspotsAxis) + " " + headText(hotspotsAxis, v) + pairsText(r.Pairs)
-	}
-	if v, ok := r.Heads[duplicationAxis]; ok && (axis == "" || axis == duplicationAxis) {
-		line += "  " + axisLabel(duplicationAxis) + " " + headText(duplicationAxis, v) + dupText(r)
+	for _, m := range []struct {
+		axis  string
+		extra func(Round) string
+	}{
+		{duplicationAxis, dupText},
+		{importsAxis, contractsText},
+		{hotspotsAxis, func(r Round) string { return pairsText(r.Pairs) }},
+	} {
+		if axis != "" && axis != m.axis {
+			continue
+		}
+		if v, ok := r.Heads[m.axis]; ok {
+			line += "  " + axisLabel(m.axis) + " " + headText(m.axis, v) + m.extra(r)
+		} else if r.Statuses[m.axis] == StatusNoContracts {
+			line += "  " + axisLabel(m.axis) + " " + textNoContract
+		}
 	}
 	return line + "\n"
 }
@@ -221,6 +256,18 @@ func dupText(r Round) string {
 		return ""
 	}
 	return "   " + formatNL(r.Dup.Lines, 0) + " regels in " + formatNL(r.Dup.Clones, 0) + " klonen"
+}
+
+// contractsText is the violations per contract behind the imports headline.
+func contractsText(r Round) string {
+	if len(r.Contracts) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(r.Contracts))
+	for _, c := range r.Contracts {
+		parts = append(parts, c.Name+": "+formatNL(c.Violations, 0))
+	}
+	return "   " + strings.Join(parts, " · ")
 }
 
 func pairsText(pairs float64) string {
@@ -271,12 +318,15 @@ func headReport(axis string, rounds []Round, extra func(Round) string) string {
 		return label + textNotMeasure + "\n"
 	}
 	cur, ok := rounds[0].Heads[axis]
+	if !ok && rounds[0].Statuses[axis] == StatusNoContracts {
+		return label + textNoContract + "\n"
+	}
 	if !ok {
 		return label + textNotMeasure + "\n"
 	}
 	line := label + headText(axis, cur) + headGap(axis)
 	if prev, found := previousHead(rounds[1:], axis); found {
-		line += "(vorige " + formatNL(prev, headDecimals(axis)) + ", " + diffDecimals(prev, cur, headDecimals(axis)) + ")"
+		line += "(vorige " + formatNL(prev, headDecimals(axis)) + ", " + headDiff(axis, prev, cur) + ")"
 	} else {
 		line += "(" + textNoPrevious + ")"
 	}

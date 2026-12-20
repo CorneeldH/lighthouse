@@ -78,7 +78,7 @@ func minDeltaFor(cfg Config, axis string) float64 {
 		return cfg.MinDelta.Hotspots
 	case duplicationAxis:
 		return cfg.MinDelta.Duplication
-	case "imports":
+	case importsAxis:
 		return cfg.MinDelta.Imports
 	}
 	return 0
