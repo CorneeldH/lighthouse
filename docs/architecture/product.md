@@ -163,8 +163,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/inventory_test.go:TestCLIInventory`, `internal/cli/stdin_annotated_test.go:TestStdinAnnotated`
   and, for the 84 commands of #992, one pinned non-zero code each that the `Exit:` line names,
   `internal/cli/exitlines_test.go:TestExitLinesPinned` (with `TestExitPinsCoverEveryExitRow`).
-- A prompt goes through `internal/prompt`: only `y` or `yes` confirms, EOF is a no,
-  `internal/prompt/prompt_test.go:TestConfirm`.
+- A prompt goes through `internal/prompt`: only `y` or `yes` confirms, EOF is a no, `internal/prompt/prompt_test.go:TestConfirm`.
 - A payload command exits 2 (64 for `pr-body-gate`) with `expects a payload on stdin, not a terminal` on a terminal,
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
