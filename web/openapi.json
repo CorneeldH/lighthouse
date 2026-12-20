@@ -644,6 +644,22 @@
         ],
         "type": "object"
       },
+      "Flag": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -961,6 +977,15 @@
           "counted_since": {
             "type": "string"
           },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "installed": {
             "type": "boolean"
           },
@@ -992,7 +1017,8 @@
           "components",
           "components_on",
           "unmeasured",
-          "core_gate_warnings"
+          "core_gate_warnings",
+          "flags"
         ],
         "type": "object"
       },

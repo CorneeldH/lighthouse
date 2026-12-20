@@ -31,6 +31,12 @@ type Component struct {
 	Count *int         `json:"count,omitempty"` // only for stand log
 }
 
+// Flag is one flag of the level with its value.
+type Flag struct {
+	Name  string `json:"name"`
+	Value bool   `json:"value"`
+}
+
 // LevelReport is what a repo installed and what the log stands counted.
 type LevelReport struct {
 	Installed        bool        `json:"installed"`
@@ -42,6 +48,10 @@ type LevelReport struct {
 	ComponentsOn     int         `json:"components_on"`
 	Unmeasured       []string    `json:"unmeasured"`
 	CoreGateWarnings []string    `json:"core_gate_warnings"`
+	Flags            []Flag      `json:"flags"` // sorted by name; [] when not installed
+
+	// Prevents is what each component prevents, merged over the files; no part of the JSON.
+	Prevents map[string]string `json:"-"`
 }
 
 // Build reads the repo at root. A zero since counts from the Since of components.toml.
@@ -61,7 +71,7 @@ func Build(root string, since time.Time) (LevelReport, error) {
 	}
 	rep := LevelReport{
 		Level: level, LevelSource: source,
-		Components: []Component{}, Unmeasured: []string{}, CoreGateWarnings: []string{},
+		Components: []Component{}, Unmeasured: []string{}, CoreGateWarnings: []string{}, Flags: []Flag{},
 	}
 	if !found {
 		return rep, nil
@@ -108,6 +118,8 @@ func fill(rep LevelReport, root string, in levels.Installed, files []levels.File
 	rep.Components = components(in, files, counts)
 	rep.ComponentsOn = countOn(in, files)
 	rep.Unmeasured = unmeasured(in, files)
+	rep.Flags = flags(in, files)
+	rep.Prevents = prevents(files)
 	for _, g := range levels.CoreGates {
 		if st := in.Stand(g); st != levels.StandOn {
 			rep.CoreGateWarnings = append(rep.CoreGateWarnings, levels.CoreGateWarning(g, st))
@@ -232,4 +244,26 @@ func unmeasured(in levels.Installed, files []levels.File) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// flags are the flags the installed level resolves to, sorted by name. Never nil.
+func flags(in levels.Installed, files []levels.File) []Flag {
+	out := []Flag{}
+	r, err := levels.Resolve(files, in.Level, nil)
+	if err != nil {
+		return out
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Flags)) {
+		out = append(out, Flag{Name: name, Value: r.Flags[name]})
+	}
+	return out
+}
+
+// prevents merges the [prevents] tables of all files.
+func prevents(files []levels.File) map[string]string {
+	out := map[string]string{}
+	for _, f := range files {
+		maps.Copy(out, f.Prevents)
+	}
+	return out
 }

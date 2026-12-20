@@ -346,6 +346,11 @@ export interface Failure {
   slot: string;
 }
 
+export interface Flag {
+  name: string;
+  value: boolean;
+}
+
 export interface HealthOutputBody {
   ui_commit: string;
   ui_status: string;
@@ -405,6 +410,8 @@ export interface LevelReport {
   /** @nullable */
   core_gate_warnings: string[] | null;
   counted_since: string;
+  /** @nullable */
+  flags: Flag[] | null;
   installed: boolean;
   level: string;
   level_source: string;

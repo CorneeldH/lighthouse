@@ -440,6 +440,7 @@ func TestLevelJSONMatchesBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want.Prevents = nil // no part of the JSON
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
