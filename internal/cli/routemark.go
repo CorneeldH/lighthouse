@@ -14,8 +14,9 @@ func newRouteMarkCommand() *cobra.Command { return newRouteMarkCommandWith(newDe
 // newRouteMarkCommandWith opens the forge with o, as board-start does.
 func newRouteMarkCommandWith(o *forgeOpener) *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, todoExit),
 		Use:         "route-mark <nr> <1|2|4a|4b|4c>",
+		Example:     "  lighthouse route-mark 123 4a",
 		Short:       "Record the chosen route of an issue as a triage marker comment",
 		Long: "Writes a comment with a triage marker for the gate; skips when the newest marker of the forge login\n" +
 			"already has that gate. Exit 0 written or skipped, 1 usage or forge error, 2 config or token error.",

@@ -44,7 +44,8 @@ func newHistoryCommand(env historyEnv) *cobra.Command {
 	var sources bool
 	var since, projectsDir string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample),
+		Example:     "  lighthouse history --since 2026-01-01\n  lighthouse history --sources",
+		Annotations: agentNotes(annOutput, "json"),
 		Use:         "history [--sources] [--since <date>] [--projects-dir <dir>]",
 		Short:       "Analyse the Claude Code transcripts of this repo and print a JSON report",
 		Long: "Read the Claude Code transcripts that belong to the repo in the current directory and print\n" +

@@ -28,7 +28,8 @@ func newMemoryCommand() *cobra.Command {
 func newMemoryScanCommand() *cobra.Command {
 	var format, configDir string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annExit, todoExit),
+		Example:     "  lighthouse memory scan --format text",
 		Use:         "scan",
 		Short:       "Propose a destination for each auto-memory file of this repository",
 		Args:        cobra.NoArgs,

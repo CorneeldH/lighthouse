@@ -46,9 +46,10 @@ func mapConfig(cmd *cobra.Command, sub string) (root string, repo repoconfig.Rep
 
 func newMapGenerateCommand() *cobra.Command {
 	return scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample),
+		Annotations: agentNotes(annJSON, whyWritesJSON),
 		Use:         "generate",
 		Short:       "Fill the catalog with the parts it lacks and the fields derived from the code",
+		Example:     "  lighthouse map generate",
 		Long: "Adds an item per part of the code that has none, overwrites the derived fields and repairs\n" +
 			"the source of view items; never removes an item or replaces text a human wrote.\n" +
 			"Prints each changed path.\n" +
@@ -73,9 +74,10 @@ func newMapGenerateCommand() *cobra.Command {
 
 func newMapCheckCommand() *cobra.Command {
 	return scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Annotations: agentNotes(annJSON, todoCheckJSON),
 		Use:         "check",
 		Short:       "Check the catalog and its views against the code",
+		Example:     "  lighthouse map check",
 		Long: "Prints each problem as <file>: <item id>: <problem>. Uses no network and no model.\n" +
 			"Exit: 0 no problem or off (no [[map]] in lighthouse.toml) | 1 at least one problem |\n" +
 			"3 COULD NOT CHECK (no repo root, unparsable lighthouse.toml, a catalog or view that is\n" +

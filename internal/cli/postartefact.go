@@ -74,8 +74,9 @@ func postArtefactEnvWith(o *forgeOpener) postartefact.Env {
 // env starts `git`, opens the forge and reads the configuration; a test hands in a replay.
 func newPostArtefactCommand(env postartefact.Env) *cobra.Command {
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it posts comments on the issue; the comments are the result", annExample, todoExample),
+		Annotations: agentNotes(annJSON, "it posts comments on the issue; the comments are the result"),
 		Use:         "post-artefact <nr> <file>",
+		Example:     "  lighthouse post-artefact 123 .lighthouse/work/plans/<plan>.md",
 		Short:       "Post a spec or plan file as a version chain of issue comments",
 		Long: "Post a spec or plan file as a version chain of issue comments.\n\n" +
 			"  nr    issue number\n  file  spec or plan file\n\n" +
@@ -132,8 +133,9 @@ func fetchTrust(env postartefact.Env) func(string) (bool, error) {
 func newPostArtefactFetchCommand(env postartefact.Env) *cobra.Command {
 	var kind, file string
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it writes the work file; the file is the result", annExample, todoExample),
+		Annotations: agentNotes(annJSON, "it writes the work file; the file is the result"),
 		Use:         "fetch <nr> --kind spec|plan [--file <name>]",
+		Example:     "  lighthouse post-artefact fetch 123 --kind plan\n  lighthouse post-artefact fetch 123 --kind spec --file <name>.md",
 		Short:       "Write the newest chain of a spec or plan from an issue as a work file",
 		Long: "Write the newest complete version of a spec or plan chain from the comments of an issue to\n" +
 			"paths.specs or paths.plans. Only comments of authors in [dispatch] answer_permissions count;\n" +

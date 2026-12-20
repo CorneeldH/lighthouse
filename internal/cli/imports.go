@@ -44,9 +44,10 @@ func newImportsCommand() *cobra.Command {
 	}
 	var selected, files []string
 	check := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExit, todoExit),
 		Use:         "check [--lang python|go|node]... [--files PATH]...",
 		Short:       "Check that every direct import is declared in a manifest",
+		Example:     "  lighthouse imports check --lang go\n  lighthouse imports check --files internal/cli/imports.go",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return importsUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))

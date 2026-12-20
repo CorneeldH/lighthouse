@@ -17,7 +17,8 @@ import (
 func newRedCauseCommand(env *forgeEnv) *cobra.Command {
 	var check string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, todoExit),
+		Example:     "  lighthouse red-cause 123\n  lighthouse red-cause 123 --check test",
+		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "red-cause <pr> [--check <name>]",
 		Short:       "Tell whether the red checks of a PR come from the environment or from the code",
 		Args:        forgeArgs(1),
