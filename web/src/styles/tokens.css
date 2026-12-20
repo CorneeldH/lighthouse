@@ -33,7 +33,7 @@
   --on-surface-variant: light-dark(#5F574C, #A89E90); /* 4.75 / 5.22 on surface-container-high */
 
   /* Lines. */
-  --outline-variant: light-dark(#E9E2D7, #2E281F); /* separator, no contrast requirement */
+  --outline-variant: light-dark(#D6CCBB, #2E281F); /* separator, no contrast requirement; light 1.28 on surface, 1.49 on surface-raised, so it shows on the beige page */
   --outline: light-dark(#7A7062, #7D7365); /* input border: 3.92 / 3.95 on surface, 4.54 / 3.48 on surface-raised */
 
   /* Action. */
