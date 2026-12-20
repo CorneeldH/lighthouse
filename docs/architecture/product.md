@@ -162,28 +162,18 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
   `internal/cli/jsonout_test.go:TestWriteJSON`.
-- `state show --json` prints `issue`, `state` and `blocked`; an error stays plain text on stdout with a non-zero exit code, so read the exit code first,
-  `internal/cli/state_json_test.go:TestStateShowJSON_Golden`.
-- `run --json` prints `repo`, `issue`, `outcome` (`started`, `not_accepted`, `pusher_next_tick`,
-  `paused`, `deferred`, `failed` or `nothing_to_start`), `deferred`, `paused_until` and `error`,
-  `internal/cli/run_json_test.go:TestRunJSON_Golden`.
-- `tick --json` prints `busy`, `repos` (per repo `state` gathered, checked or skipped), `started`,
-  `not_accepted`, `deferred` and `failed`; `failed` lists apply failures only,
-  `internal/cli/tick_json_test.go:TestTickJSON_Golden`.
-- `triage --json` prints `dry_run`, `stopped`, `repos` (per repo the counters) and `issues`; with
-  `--dry-run` the route lines go into `issues`; exit codes are the same as without `--json`,
-  `internal/cli/triage_json_test.go:TestTriageJSON_Golden` and
+- `state show`, `run`, `tick` and `triage` have `--json` with the fields of their golden tests (`run` outcome: `started`, `not_accepted`,
+  `pusher_next_tick`, `paused`, `deferred`, `failed` or `nothing_to_start`); exit codes are as without `--json`, a `state show` error stays plain text,
+  `internal/cli/state_json_test.go:TestStateShowJSON_Golden`, `internal/cli/run_json_test.go:TestRunJSON_Golden`,
+  `internal/cli/tick_json_test.go:TestTickJSON_Golden`, `internal/cli/triage_json_test.go:TestTriageJSON_Golden` and
   `internal/cli/triage_json_test.go:TestTriageExitCodesUnchangedWithJSON`.
-- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view
-  --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge
-  pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged),
-  `milestone create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`. `issue close`, `issue reopen`,
-  `issue block` and `label create` give a minimal object because the forge returns nothing; `visibility` wraps its value.
-  Text output and exit codes stay as they were, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`,
-  `internal/cli/forgecmd_write_json_test.go:TestCommentJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONGolden`,
-  `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONPartialFailure`, `internal/cli/forgecmd_write_json_test.go:TestMilestoneWriteJSONGolden`,
-  `internal/cli/forgecmd_write_json_test.go:TestMiscWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteTextUnchanged`
-  and `internal/cli/forgecmd_write_json_test.go:TestMiscWriteTextUnchanged`.
+- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view --json`, `issue comment` and
+  `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge pr view --json` (after a partial failure the same
+  object on stdout, `created …` on stderr, exit code unchanged), `milestone create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`.
+  `issue close`, `issue reopen`, `issue block` and `label create` give a minimal object because the forge returns nothing; `visibility` wraps its
+  value. Text output and exit codes stay as they were, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestCommentJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONPartialFailure`, `internal/cli/forgecmd_write_json_test.go:TestMilestoneWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestMiscWriteJSONGolden`,
+  `internal/cli/forgecmd_write_json_test.go:TestIssueWriteTextUnchanged` and `internal/cli/forgecmd_write_json_test.go:TestMiscWriteTextUnchanged`.
 - `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token to the API only
   (never to the asset and checksum downloads) and replaces the target of a symlink, not the link,
   `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`, `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
