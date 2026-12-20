@@ -2,12 +2,14 @@ package designmetrics
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	lhconfig "github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/designmetrics"
+	"github.com/CorneeldH/lighthouse/internal/designmetrics/designmetricstest"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
 )
@@ -47,7 +49,7 @@ func TestFirstRoundPublishesNothing(t *testing.T) {
 	if got := h.decision(1); got != designmetrics.DecisionNothing {
 		t.Errorf("decision = %q, want niets", got)
 	}
-	if h.count("design.hotspots.top10") != 1 || h.count("design.round.tree") != 1 {
+	if h.count("design.hotspots.top10") != 1 || h.count(nameRoundTree) != 1 {
 		t.Error("the round records are missing")
 	}
 }
@@ -66,7 +68,7 @@ func TestSmallShiftsPublishNothing(t *testing.T) {
 			h.hot.head = tt.cur
 			h.mustRound()
 			if h.creates() != 0 || h.decision(2) != designmetrics.DecisionNothing {
-				t.Errorf("creates %d, decision %q; want none and niets", h.creates(), h.decision(2))
+				t.Errorf(fmtWantNothing, h.creates(), h.decision(2))
 			}
 		})
 	}
@@ -88,10 +90,10 @@ func TestTwoNotableAxesOneIssue(t *testing.T) {
 	h := newHarness(t, "")
 	twoJumps(h)
 	if h.creates() != 1 {
-		t.Fatalf("created %d issues, want 1", h.creates())
+		t.Fatalf(fmtCreatedOne, h.creates())
 	}
 	mustContain(t, h.issueBody(), "hotspots", "change_amp", "2000", "1000", "+1000", month11, "internal/a.go 900",
-		"onderzoeken", "aanvaarden als nieuwe stand", "ratel maken")
+		"onderzoeken", "aanvaarden als nieuwe stand", textRatchet)
 	if got := h.decision(2); got != designmetrics.DecisionPublished {
 		t.Errorf("decision = %q, want gepubliceerd", got)
 	}
@@ -108,7 +110,7 @@ func TestSecondRoundUpdatesOpenIssue(t *testing.T) {
 	h.hot.head = 4000
 	h.mustRound()
 	if h.creates() != 1 {
-		t.Errorf("created %d issues, want 1", h.creates())
+		t.Errorf(fmtCreatedOne, h.creates())
 	}
 	if len(h.srv.Issues) != 1 {
 		t.Fatalf("%d issues, want 1", len(h.srv.Issues))
@@ -129,21 +131,15 @@ func TestRatchetProposedOnce(t *testing.T) {
 		h.mustRound()
 	}
 	if h.creates() != 1 {
-		t.Fatalf("created %d issues after four stable rounds, want 1", h.creates())
+		t.Fatalf(fmtCreatedAfterFour, h.creates())
 	}
 	marker := `<!-- lighthouse: {"ratchet_proposed":"hotspots"} -->`
-	mustContain(t, h.issueBody(), marker, "ratel maken")
+	mustContain(t, h.issueBody(), marker, textRatchet)
 	h.mustRound()
 	if h.creates() != 1 || h.decision(5) != designmetrics.DecisionNothing {
 		t.Errorf("round 5: creates %d, decision %q; want no new proposal", h.creates(), h.decision(5))
 	}
-	for _, it := range h.srv.Issues {
-		it["state"], it["closed_at"] = "closed", "2027-01-05T05:00:00Z"
-	}
-	h.mustRound()
-	if h.creates() != 1 || h.decision(6) != designmetrics.DecisionNothing {
-		t.Errorf("round 6: creates %d, decision %q; want no proposal after the issue closed", h.creates(), h.decision(6))
-	}
+	noProposalAfterClose(t, h)
 }
 
 // Classification: forge absent. Fails if a nil forge panics, fails the run, or hides the jump:
@@ -250,7 +246,7 @@ func TestConfigTypoFailsRun(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "threshhold") {
 		t.Fatalf("Run = %v, want an error naming threshhold", err)
 	}
-	if h.count("design.round.tree") != 0 {
+	if h.count(nameRoundTree) != 0 {
 		t.Error("a round with a bad config wrote records")
 	}
 }
@@ -271,7 +267,7 @@ func TestStableSpanCountsMonthsForChangeAmp(t *testing.T) {
 	if got := stableSpan((designmetrics.ChangeAmp{}).Name(), 4); got != "4 maanden" {
 		t.Errorf("change_amp: %q, want 4 maanden", got)
 	}
-	if got := stableSpan((designmetrics.Hotspots{}).Name(), 4); got != "4 ronden" {
+	if got := stableSpan((designmetrics.Hotspots{}).Name(), 4); got != textFourRounds {
 		t.Errorf("hotspots: %q, want 4 ronden", got)
 	}
 }
@@ -287,7 +283,7 @@ func TestDuplicationJumpMakesOneIssueWithOtherAxis(t *testing.T) {
 	h.hot.head = 2000
 	h.mustRound()
 	if h.creates() != 1 {
-		t.Fatalf("created %d issues, want 1", h.creates())
+		t.Fatalf(fmtCreatedOne, h.creates())
 	}
 	body := h.issueBody()
 	mustContain(t, body, "## duplication", "## hotspots", "- Kopwaarde: 0,091", "- Basis: 0,05", "- Verschil: +0,041")
@@ -306,23 +302,17 @@ func TestDuplicationStableGetsRatchetProposalOnce(t *testing.T) {
 	}
 	marker := `<!-- lighthouse: {"ratchet_proposed":"duplication"} -->`
 	if h.creates() != 1 {
-		t.Fatalf("created %d issues after four stable rounds, want 1", h.creates())
+		t.Fatalf(fmtCreatedAfterFour, h.creates())
 	}
 	if n := strings.Count(h.issueBody(), marker); n != 1 {
 		t.Errorf("duplication ratchet lines = %d, want 1", n)
 	}
-	mustContain(t, h.issueBody(), "## duplication: stabiel", "4 ronden")
+	mustContain(t, h.issueBody(), "## duplication: stabiel", textFourRounds)
 	h.mustRound()
 	if h.creates() != 1 {
 		t.Errorf("round 5 created %d issues, want 1", h.creates())
 	}
-	for _, it := range h.srv.Issues {
-		it["state"], it["closed_at"] = "closed", "2027-01-05T05:00:00Z"
-	}
-	h.mustRound()
-	if h.creates() != 1 || h.decision(6) != designmetrics.DecisionNothing {
-		t.Errorf("round 6: creates %d, decision %q; want no proposal after the issue closed", h.creates(), h.decision(6))
-	}
+	noProposalAfterClose(t, h)
 }
 
 // Classification: failing axis. Fails if a failing duplication axis fails the run, is recorded as
@@ -362,5 +352,198 @@ func TestDuplicationRoundStoredWithDate(t *testing.T) {
 	}
 	if kind == "cli_run" || at == "" {
 		t.Errorf("kind %q, recorded_at %q; want a scheduled subject with a date", kind, at)
+	}
+}
+
+const (
+	importsMarker       = `<!-- lighthouse: {"ratchet_proposed":"imports"} -->`
+	importsHeading      = "## imports"
+	importsSection      = importsHeading + "\n"
+	textRatchet         = "ratel maken"
+	textFourRounds      = "4 ronden"
+	nameViolations      = "design.imports.violations"
+	nameRoundTree       = "design.round.tree"
+	fmtWantNothing      = "creates %d, decision %q; want none and niets"
+	fmtCreatedOne       = "created %d issues, want 1"
+	fmtCreatedAfterFour = "created %d issues after four stable rounds, want 1"
+	importsMinDelta2    = "\n[design_metrics.min_delta]\nimports = 2\n"
+)
+
+// Classification: forge write over the real imports axis. Fails if a jump of at least min_delta
+// in either direction gives no issue or two, if a base of 0 is held to the relative threshold, or
+// if the body lacks the counts, the difference or the violation lines.
+func TestImportsJumpMakesOneIssue(t *testing.T) {
+	for name, tt := range map[string]struct {
+		base, cur, of int
+		diff          string
+	}{
+		"up from zero": {0, 2, 2, "- Verschil: +2\n"},
+		"down":         {5, 2, 5, "- Verschil: -3\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, designmetricstest.ContractToml+importsMinDelta2)
+			h.withImports()
+			h.violations(tt.base, tt.of)
+			h.mustRound()
+			h.violations(tt.cur, tt.of)
+			h.mustRound()
+			if h.creates() != 1 || h.decision(2) != designmetrics.DecisionPublished {
+				t.Fatalf("creates %d, decision %q; want one published issue", h.creates(), h.decision(2))
+			}
+			mustContain(t, h.issueBody(), importsSection, fmt.Sprintf("- Kopwaarde: %d\n- Basis: %d\n%s", tt.cur, tt.base, tt.diff),
+				designmetricstest.StoreForgeContract+": "+itoa(tt.cur),
+				"internal/store/s0.go:3 → internal/forge", "onderzoeken")
+		})
+	}
+}
+
+// Classification: threshold over the real imports axis. Fails if a change of fewer violations
+// than min_delta.imports stands out, also when the relative shift is large or the base is 0.
+func TestImportsBelowMinDeltaNoIssue(t *testing.T) {
+	for name, tt := range map[string]struct{ base, cur int }{
+		"one extra":                       {3, 4},
+		"one from zero":                   {0, 1},
+		"over min_delta, under threshold": {20, 23},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, designmetricstest.ContractToml+importsMinDelta2)
+			h.withImports()
+			h.violations(tt.base, 23)
+			h.mustRound()
+			h.violations(tt.cur, 23)
+			h.mustRound()
+			if h.creates() != 0 || h.decision(2) != designmetrics.DecisionNothing {
+				t.Errorf(fmtWantNothing, h.creates(), h.decision(2))
+			}
+			if h.count(nameViolations) != 2 {
+				t.Errorf("violations records = %d, want one per round", h.count(nameViolations))
+			}
+		})
+	}
+}
+
+// Classification: no contracts. Fails if a repo without contracts stores a count of 0, gets an
+// issue or a ratchet proposal for imports, or the report shows a number instead of geen contracten.
+func TestImportsNoContractsNoIssueNoZeroRecord(t *testing.T) {
+	h := newHarness(t, "")
+	h.withImports()
+	h.violations(3, 3)
+	h.mustRound()
+	h.mustRound()
+	if h.creates() != 0 || h.decision(2) != designmetrics.DecisionNothing {
+		t.Errorf(fmtWantNothing, h.creates(), h.decision(2))
+	}
+	if n := h.count(nameViolations); n != 0 {
+		t.Errorf("violations records = %d, want 0", n)
+	}
+	var n int
+	if err := h.db.QueryRow(`SELECT count(*) FROM scores WHERE name = 'design.axis.status' AND dimension = 'imports' AND label = ?`,
+		string(designmetrics.StatusNoContracts)).Scan(&n); err != nil || n != 2 {
+		t.Errorf("geen contracten status records = %d (%v), want 2", n, err)
+	}
+	hist, err := designmetrics.ReadHistory(context.Background(), h.db, slug, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := designmetrics.FormatReportAxis(hist, nil, designmetrics.Config{}, "imports"); !strings.HasSuffix(got, "importlagen       geen contracten\n") {
+		t.Errorf("report = %q, want importlagen geen contracten", got)
+	}
+	h.mustRound()
+	h.mustRound()
+	if strings.Contains(h.issueBody(), importsMarker) {
+		t.Errorf("an axis without contracts got a ratchet proposal: %q", h.issueBody())
+	}
+}
+
+// Classification: forge write. Fails if four axes standing out in one round give more than one
+// issue, or the issue loses one of their headings (AC 5).
+func TestAllFourAxesOneIssue(t *testing.T) {
+	h := newHarness(t, designmetricstest.ContractToml)
+	h.withAllAxes()
+	h.violations(0, 3)
+	h.dup.head = 0.05
+	twoJumpsWith(h, func() {
+		h.violations(3, 3)
+		h.dup.head = 0.09
+	})
+	if h.creates() != 1 {
+		t.Fatalf(fmtCreatedOne, h.creates())
+	}
+	mustContain(t, h.issueBody(), "## duplication\n", importsSection, "## change_amp ("+month11+")\n", "## hotspots\n")
+}
+
+// twoJumpsWith runs twoJumps with between the two rounds also change.
+func twoJumpsWith(h *harness, change func()) {
+	h.hot.head = 1000
+	h.amp.months = map[string]float64{month10: 10, month09: 10}
+	h.mustRound()
+	change()
+	h.hot.head = 2000
+	h.amp.months = map[string]float64{month11: 30, month10: 10}
+	h.mustRound()
+}
+
+// Classification: config. Fails if a broken contract does not fail the run, writes records, or
+// breaks the repo and config load that the tick shares with other jobs.
+func TestImportsContractConfigErrorFailsOnlyThisRun(t *testing.T) {
+	for name, tt := range map[string]struct{ toml, key string }{
+		"unknown kind":   {"\n[[design_metrics.contracts]]\nname = \"x\"\nkind = \"layered\"\nlayers = [\"a\"]\n", "contracts[0].kind"},
+		"duplicate name": {designmetricstest.ContractToml + designmetricstest.ContractToml, "contracts[1].name"},
+		"empty list":     {"\n[[design_metrics.contracts]]\nname = \"x\"\nkind = \"forbidden\"\nfrom = []\nto = [\"b\"]\n", "contracts[0].from"},
+		"unknown key":    {"\n[[design_metrics.contracts]]\nname = \"x\"\nkind = \"layers\"\nlayers = [\"a\"]\nlagen = [\"b\"]\n", "lagen"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tt.toml)
+			h.withImports()
+			if _, err := repoconfig.Load(h.repo.Dir); err != nil {
+				t.Errorf("repoconfig.Load = %v, want it to ignore [design_metrics]", err)
+			}
+			if _, err := lhconfig.Load(filepath.Join(h.repo.Dir, "lighthouse.toml")); err != nil {
+				t.Errorf("config.Load = %v, want it to ignore [design_metrics]", err)
+			}
+			err := h.round()
+			if err == nil || !strings.Contains(err.Error(), tt.key) {
+				t.Fatalf("Run = %v, want an error naming %s", err, tt.key)
+			}
+			if h.count(nameRoundTree) != 0 || h.creates() != 0 {
+				t.Error("a round with a broken contract wrote records or an issue")
+			}
+		})
+	}
+}
+
+// Classification: forge write over the real imports axis. Fails if a stable violation count gets
+// no ratchet proposal, gets it twice, or gets it again after the issue closed.
+func TestImportsStableRatchetOnce(t *testing.T) {
+	h := newHarness(t, designmetricstest.ContractToml)
+	h.withImports()
+	h.violations(2, 2)
+	for range 4 {
+		h.mustRound()
+	}
+	if h.creates() != 1 {
+		t.Fatalf(fmtCreatedAfterFour, h.creates())
+	}
+	if n := strings.Count(h.issueBody(), importsMarker); n != 1 {
+		t.Errorf("imports ratchet lines = %d, want 1", n)
+	}
+	mustContain(t, h.issueBody(), importsHeading+": stabiel", textFourRounds, textRatchet)
+	h.mustRound()
+	if n := strings.Count(h.issueBody(), importsMarker); h.creates() != 1 || n != 1 {
+		t.Errorf("round 5: creates %d, ratchet lines %d; want no new proposal", h.creates(), n)
+	}
+	noProposalAfterClose(t, h)
+}
+
+// noProposalAfterClose closes every issue on the fake forge and runs round 6, which must propose
+// nothing again.
+func noProposalAfterClose(t *testing.T, h *harness) {
+	t.Helper()
+	for _, it := range h.srv.Issues {
+		it["state"], it["closed_at"] = "closed", "2027-01-05T05:00:00Z"
+	}
+	h.mustRound()
+	if h.creates() != 1 || h.decision(6) != designmetrics.DecisionNothing {
+		t.Errorf("round 6: creates %d, decision %q; want no proposal after the issue closed", h.creates(), h.decision(6))
 	}
 }

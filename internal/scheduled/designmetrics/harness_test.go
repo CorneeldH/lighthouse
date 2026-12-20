@@ -111,6 +111,22 @@ func (h *harness) withDuplication() {
 	axes = func() []designmetrics.Axis { return []designmetrics.Axis{h.amp, h.hot, h.dup} }
 }
 
+// withImports adds the real imports axis to the axes the job measures.
+func (h *harness) withImports() {
+	axes = func() []designmetrics.Axis { return []designmetrics.Axis{designmetrics.Imports{}, h.amp, h.hot} }
+}
+
+// withAllAxes measures fake duplication, change amplification and hotspots and the real imports axis.
+func (h *harness) withAllAxes() {
+	axes = func() []designmetrics.Axis { return []designmetrics.Axis{h.dup, designmetrics.Imports{}, h.amp, h.hot} }
+}
+
+// violations pushes a tree with n violations of designmetricstest.ContractToml among of store files.
+func (h *harness) violations(n, of int) {
+	h.t.Helper()
+	h.rig.Commit(t0.AddDate(0, -1, 0), "imports "+strconv.Itoa(n), designmetricstest.StoreImports(n, of))
+}
+
 // round runs the job once, as the next scheduled run of a week later.
 func (h *harness) round() error {
 	h.t.Helper()
