@@ -6,3 +6,6 @@
 
 [light.components]
 powershell-lint-check = "off"
+
+[prevents]
+powershell-lint-check = "PowerShell scripts with analyzer findings."

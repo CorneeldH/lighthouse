@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -196,6 +198,81 @@ func checkLists(rp *repo, r *report) {
 	for _, doc := range baseListDocs {
 		compareList(r, doc, "base component", levelsTOML, base, listedNames(rp, r, doc, baseComponentList))
 	}
+	checkPrevents(rp, r)
+}
+
+// levelsDoc is the document that carries the prevents texts of the packs.
+const levelsDoc = "docs/levels.md"
+
+// checkPrevents checks every pack/*/levels.toml: each component and flag has a [prevents]
+// sentence, [prevents] names nothing the pack lacks, and docs/levels.md carries each sentence
+// literally.
+func checkPrevents(rp *repo, r *report) {
+	files, _ := filepath.Glob(rp.root + "/pack/*/levels.toml")
+	if len(files) == 0 {
+		r.skip("lists: there is no pack/*/levels.toml, so the prevents texts cannot be checked here")
+		return
+	}
+	doc, err := os.ReadFile(rp.root + "/" + levelsDoc)
+	if err != nil {
+		r.fail(fmt.Sprintf("lists: '%s' cannot be read: %v", levelsDoc, err))
+		return
+	}
+	sort.Strings(files)
+	for _, path := range files {
+		rel := strings.TrimPrefix(path, rp.root+string(filepath.Separator))
+		file, err := parseLevels(path)
+		if err != nil {
+			r.fail(fmt.Sprintf("lists: %s cannot be parsed: %v", rel, err))
+			continue
+		}
+		problems := preventsProblems(rel, file, string(doc))
+		for _, p := range problems {
+			r.fail(p)
+		}
+		if len(problems) == 0 {
+			r.ok(fmt.Sprintf("lists: '%s' carries the prevents text of %s", levelsDoc, rel))
+		}
+	}
+}
+
+func parseLevels(path string) (levels.File, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return levels.File{}, err
+	}
+	return levels.Parse(data)
+}
+
+// preventsProblems is what is wrong between the [prevents] of one pack file and the document.
+func preventsProblems(rel string, file levels.File, doc string) []string {
+	components, flags := file.Names()
+	known := append(components, flags...)
+	var out []string
+	for _, name := range known {
+		text, has := file.Prevents[name]
+		switch {
+		case !has || text == "":
+			out = append(out, fmt.Sprintf("lists: '%s' has no prevents for '%s'", rel, name))
+		case !strings.Contains(doc, text):
+			out = append(out, fmt.Sprintf("lists: '%s' does not contain the prevents text of '%s' (%s)", levelsDoc, name, rel))
+		}
+	}
+	for _, name := range sortedKeysOf(file.Prevents) {
+		if !slices.Contains(known, name) {
+			out = append(out, fmt.Sprintf("lists: '%s' has prevents for '%s', which the pack does not have", rel, name))
+		}
+	}
+	return out
+}
+
+func sortedKeysOf(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func dedupSorted(list []string) []string {

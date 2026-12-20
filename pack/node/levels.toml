@@ -4,3 +4,7 @@ on = ["node-imports-gate"]
 
 [light.components]
 node-complexity-gate = "off"
+
+[prevents]
+node-imports-gate = "An import that no manifest declares, found only when the build or CI fails."
+node-complexity-gate = "A function whose complexity grows past the limit without anyone deciding it."
