@@ -261,9 +261,7 @@ func execute(o Options) error {
 	}
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))
-	if o.ImportsBaseline != nil && !initialized && len(paths) > 0 {
-		o.ImportsBaseline(root, o.Out, o.Err)
-	}
+	runImportsBaseline(o, root, initialized, len(paths))
 	if o.Labels {
 		syncLabels(o, root)
 	}
@@ -401,6 +399,13 @@ func lookupOf(o Options, root string, tables []projectconfig.Table) packs.Lookup
 		return o.Lookup
 	}
 	return (&goLookup{root: root, tables: tables}).lookup
+}
+
+// runImportsBaseline records the imports baseline after a first init that wrote files.
+func runImportsBaseline(o Options, root string, initialized bool, written int) {
+	if o.ImportsBaseline != nil && !initialized && written > 0 {
+		o.ImportsBaseline(root, o.Out, o.Err)
+	}
 }
 
 // runAudit runs the audit after a first init that wrote files, or after --upgrade --audit.

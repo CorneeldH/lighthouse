@@ -102,7 +102,7 @@ func importsLangs(selected []string) ([]importcheck.Lang, error) { // lighthouse
 	var languages []importcheck.Lang // lighthouse: allow-language
 	for _, l := range selected {
 		switch l {
-		case "python", "go", "node":
+		case "python", "go", nodeKind:
 			languages = append(languages, importcheck.Lang(l))
 		default:
 			return nil, fmt.Errorf("unknown --lang %q: use python, go or node", l)
@@ -124,11 +124,7 @@ func runImportsBaseline(cmd *cobra.Command, selected []string) error {
 	if err != nil {
 		return importsUnchecked(cmd, err)
 	}
-	checkers := map[importcheck.Lang]importcheck.Checker{ // lighthouse: allow-language
-		"go":     importcheck.GoChecker{},
-		"python": importcheck.PythonChecker{SourceDirs: sourceDirs, MainCheckout: os.Getenv("CLAUDE_PROJECT_DIR")},
-		"node":   importcheck.NodeChecker{},
-	}
+	checkers := importsCheckers(sourceDirs)
 	env := importcheck.Env{Root: root, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()}
 	if importsTune != nil {
 		importsTune(&env, checkers)
@@ -168,11 +164,7 @@ func runImportsCheck(cmd *cobra.Command, selected, files []string) error {
 	if err != nil {
 		return importsUnchecked(cmd, err)
 	}
-	checkers := map[importcheck.Lang]importcheck.Checker{ // lighthouse: allow-language
-		"go":     importcheck.GoChecker{},
-		"python": importcheck.PythonChecker{SourceDirs: sourceDirs, MainCheckout: os.Getenv("CLAUDE_PROJECT_DIR")},
-		"node":   importcheck.NodeChecker{},
-	}
+	checkers := importsCheckers(sourceDirs)
 	env := importcheck.Env{Root: root, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()}
 	if importsTune != nil {
 		importsTune(&env, checkers)
@@ -181,6 +173,18 @@ func runImportsCheck(cmd *cobra.Command, selected, files []string) error {
 		return &exitError{code: rc, err: errSilent}
 	}
 	return nil
+}
+
+// nodeKind is the language key of the node checker.
+const nodeKind = "node"
+
+// importsCheckers is the checker of each language.
+func importsCheckers(sourceDirs []string) map[importcheck.Lang]importcheck.Checker { // lighthouse: allow-language
+	return map[importcheck.Lang]importcheck.Checker{ // lighthouse: allow-language
+		"go":     importcheck.GoChecker{},
+		"python": importcheck.PythonChecker{SourceDirs: sourceDirs, MainCheckout: os.Getenv("CLAUDE_PROJECT_DIR")},
+		nodeKind: importcheck.NodeChecker{},
+	}
 }
 
 // importsConfig reads one key through the config reader; set is false when the key is not set.
@@ -252,6 +256,17 @@ func escapes(rel string) bool {
 	return c == ".." || strings.HasPrefix(c, ".."+string(filepath.Separator))
 }
 
+// withoutNode drops node from the languages.
+func withoutNode(langs []importcheck.Lang) []importcheck.Lang { // lighthouse: allow-language
+	var kept []importcheck.Lang // lighthouse: allow-language
+	for _, l := range langs {
+		if l != nodeKind {
+			kept = append(kept, l)
+		}
+	}
+	return kept
+}
+
 // importsBaselineAfterInit records what a first init finds as the baseline of the imports gate, so
 // a repository does not start with a blocking gate on debt it already had (#1042). It never
 // fails init: a repository that cannot be checked yet (no uv, no .venv) gets one line saying how
@@ -266,12 +281,7 @@ func importsBaselineAfterInit(root string, out, errOut io.Writer) {
 	}
 	// Node is left out on purpose: its checker (knip) can run the project's own JavaScript
 	// configuration, and init must not execute code of a repository nobody has reviewed yet.
-	var checked []importcheck.Lang // lighthouse: allow-language
-	for _, l := range packLanguages {
-		if l != "node" {
-			checked = append(checked, l)
-		}
-	}
+	checked := withoutNode(packLanguages)
 	if len(checked) == 0 {
 		return
 	}
@@ -280,11 +290,7 @@ func importsBaselineAfterInit(root string, out, errOut io.Writer) {
 		_, _ = fmt.Fprintf(errOut, "imports baseline: COULD NOT CHECK — %v\n", err)
 		return
 	}
-	checkers := map[importcheck.Lang]importcheck.Checker{ // lighthouse: allow-language
-		"go":     importcheck.GoChecker{},
-		"python": importcheck.PythonChecker{SourceDirs: sourceDirs, MainCheckout: os.Getenv("CLAUDE_PROJECT_DIR")},
-		"node":   importcheck.NodeChecker{},
-	}
+	checkers := importsCheckers(sourceDirs)
 	env := importcheck.Env{Root: root, Stdout: io.Discard, Stderr: errOut}
 	if importsTune != nil {
 		importsTune(&env, checkers)

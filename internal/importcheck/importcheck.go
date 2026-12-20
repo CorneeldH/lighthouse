@@ -71,6 +71,9 @@ type Options struct {
 	record *[]Recorded
 }
 
+// couldNotCheckFormat is the stderr line of a run that could not check.
+const couldNotCheckFormat = "COULD NOT CHECK — %v\n"
+
 // Labels of a finding when the repository has a baseline.
 const (
 	LabelNew      = "[new]"
@@ -92,7 +95,7 @@ func Run(o Options, env Env) int {
 	if len(languages) == 0 {
 		var err error
 		if languages, err = manifestLanguages(o.Root); err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
+			_, _ = fmt.Fprintf(env.Stderr, couldNotCheckFormat, err)
 			return gate.Unchecked
 		}
 	}
@@ -101,23 +104,15 @@ func Run(o Options, env Env) int {
 	if o.record == nil {
 		var err error
 		if baseline, err = LoadBaseline(o.Root); err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
+			_, _ = fmt.Fprintf(env.Stderr, couldNotCheckFormat, err)
 			return gate.Unchecked
 		}
 	}
 	found, unchecked := false, false
 	for _, l := range languages {
-		projects, err := Discover(o.Root, l)
-		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
-			unchecked = true
-			continue
-		}
-		for _, p := range projects {
-			projectFound, projectUnchecked := runProject(o, l, p, projects, env, baseline)
-			found = found || projectFound
-			unchecked = unchecked || projectUnchecked
-		}
+		langFound, langUnchecked := runLanguage(o, l, env, baseline)
+		found = found || langFound
+		unchecked = unchecked || langUnchecked
 	}
 	switch {
 	case found:
@@ -126,6 +121,22 @@ func Run(o Options, env Env) int {
 		return gate.Unchecked
 	}
 	return 0
+}
+
+// runLanguage checks every project of one language; it reports whether it found anything and
+// whether something could not be checked.
+func runLanguage(o Options, l Lang, env Env, baseline Baseline) (found, unchecked bool) {
+	projects, err := Discover(o.Root, l)
+	if err != nil {
+		_, _ = fmt.Fprintf(env.Stderr, couldNotCheckFormat, err)
+		return false, true
+	}
+	for _, p := range projects {
+		projectFound, projectUnchecked := runProject(o, l, p, projects, env, baseline)
+		found = found || projectFound
+		unchecked = unchecked || projectUnchecked
+	}
+	return found, unchecked
 }
 
 // runProject checks one project in scope and prints its findings; it reports whether it found
@@ -137,7 +148,7 @@ func runProject(o Options, l Lang, p Project, projects []Project, env Env, basel
 	}
 	findings, err := checkOne(o.Checkers[l], l, p, env)
 	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
+		_, _ = fmt.Fprintf(env.Stderr, couldNotCheckFormat, err)
 		return false, true
 	}
 	if len(o.Files) > 0 && !all {
@@ -149,6 +160,11 @@ func runProject(o Options, l Lang, p Project, projects []Project, env Env, basel
 		}
 		return findings[i].Line < findings[j].Line
 	})
+	return report(o, l, findings, env, baseline), false
+}
+
+// report prints the findings of one project, or records them, and says whether one of them is new.
+func report(o Options, l Lang, findings []Finding, env Env, baseline Baseline) (found bool) {
 	for _, f := range findings {
 		if o.record != nil {
 			*o.record = append(*o.record, Recorded{Lang: l, Finding: f})
@@ -166,7 +182,7 @@ func runProject(o Options, l Lang, p Project, projects []Project, env Env, basel
 		}
 		_, _ = fmt.Fprintln(env.Stdout, line)
 	}
-	return found, false
+	return found
 }
 
 func checkOne(c Checker, l Lang, p Project, env Env) ([]Finding, error) {

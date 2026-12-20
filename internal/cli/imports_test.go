@@ -98,12 +98,12 @@ func TestImportsWithoutCheckIsNotAGate(t *testing.T) {
 }
 
 func TestImportsCheckDisabledByConfig(t *testing.T) {
-	newImportsRepo(t, "[imports]\ncheck = false\n", map[string]string{"go.mod": "module x\n"})
+	newImportsRepo(t, "[imports]\ncheck = false\n", map[string]string{goModFile: modX})
 	called := false
 	tune := func(_ *importcheck.Env, cs map[importcheck.Lang]importcheck.Checker) {
-		cs["go"] = recordingChecker{func(importcheck.Project) { called = true }}
+		cs[goKind] = recordingChecker{func(importcheck.Project) { called = true }}
 	}
-	code, out, errOut := runImports(t, tune, "check", "--lang", "go")
+	code, out, errOut := runImports(t, tune, checkCmd, langFlag, goKind)
 	if code != 0 || out != "" || errOut != "" || called {
 		t.Errorf("code=%d stdout=%q stderr=%q called=%v", code, out, errOut, called)
 	}
@@ -127,9 +127,9 @@ func TestImportsCheckPassesFlagsThrough(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"lang only", []string{"--lang", "go"}, []string{"a", "b"}},
-		{"files relative", []string{"--lang", "go", "--files", "a/x.go"}, []string{"a"}},
-		{"files absolute", []string{"--lang", "go", "--files", filepath.Join(repo.root, "b", "y.go")}, []string{"b"}},
+		{"lang only", []string{langFlag, goKind}, []string{"a", "b"}},
+		{"files relative", []string{langFlag, goKind, "--files", "a/x.go"}, []string{"a"}},
+		{"files absolute", []string{langFlag, goKind, "--files", filepath.Join(repo.root, "b", "y.go")}, []string{"b"}},
 	}
 	// A backslash separates only on Windows; on Linux it is a letter of a file name, so the path
 	// `b\y.go` is a file in the repository root and lies in no project here.
@@ -138,20 +138,20 @@ func TestImportsCheckPassesFlagsThrough(t *testing.T) {
 			name string
 			args []string
 			want []string
-		}{"files backslash", []string{"--lang", "go", "--files", `b\y.go`}, []string{"b"}})
+		}{"files backslash", []string{langFlag, goKind, "--files", `b\y.go`}, []string{"b"}})
 	} else {
 		tests = append(tests, struct {
 			name string
 			args []string
 			want []string
-		}{"files backslash is a file name", []string{"--lang", "go", "--files", `b\y.go`}, nil})
+		}{"files backslash is a file name", []string{langFlag, goKind, "--files", `b\y.go`}, nil})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var mu sync.Mutex
 			var got []string
 			tune := func(_ *importcheck.Env, cs map[importcheck.Lang]importcheck.Checker) {
-				cs["go"] = recordingChecker{func(p importcheck.Project) { mu.Lock(); got = append(got, p.Dir); mu.Unlock() }}
+				cs[goKind] = recordingChecker{func(p importcheck.Project) { mu.Lock(); got = append(got, p.Dir); mu.Unlock() }}
 				cs["python"] = recordingChecker{func(p importcheck.Project) { t.Errorf("python checked %s despite --lang go", p.Dir) }}
 			}
 			code, _, errOut := runImports(t, tune, append([]string{"check"}, tt.args...)...)
@@ -163,10 +163,10 @@ func TestImportsCheckPassesFlagsThrough(t *testing.T) {
 }
 
 func TestImportsCheckFileOutsideRootIsUnchecked(t *testing.T) {
-	newImportsRepo(t, "", map[string]string{"go.mod": "module x\n"})
+	newImportsRepo(t, "", map[string]string{goModFile: modX})
 	outside := filepath.Join(t.TempDir(), "z.go")
 	for _, f := range []string{outside, "../z.go"} {
-		code, out, errOut := runImports(t, nil, "check", "--lang", "go", "--files", f)
+		code, out, errOut := runImports(t, nil, checkCmd, langFlag, goKind, "--files", f)
 		if code != 3 || out != "" || !strings.Contains(errOut, "COULD NOT CHECK — --files "+f+" is outside the repository root") {
 			t.Errorf("%s: code=%d stdout=%q stderr=%q", f, code, out, errOut)
 		}
@@ -174,11 +174,11 @@ func TestImportsCheckFileOutsideRootIsUnchecked(t *testing.T) {
 }
 
 func TestImportsCheckFindingIsExit1(t *testing.T) {
-	newImportsRepo(t, "", map[string]string{"go.mod": "module x\n"})
+	newImportsRepo(t, "", map[string]string{goModFile: modX})
 	tune := func(_ *importcheck.Env, cs map[importcheck.Lang]importcheck.Checker) {
-		cs["go"] = findingChecker{}
+		cs[goKind] = findingChecker{}
 	}
-	code, out, _ := runImports(t, tune, "check", "--lang", "go")
+	code, out, _ := runImports(t, tune, checkCmd, langFlag, goKind)
 	if code != 1 || out != "x.go:3: GO1 foo — undeclared\n" {
 		t.Errorf("code=%d stdout=%q", code, out)
 	}
@@ -242,8 +242,18 @@ func (uncheckedChecker) Check(importcheck.Project, importcheck.Env) ([]importche
 }
 
 func tuneGo(c importcheck.Checker) func(*importcheck.Env, map[importcheck.Lang]importcheck.Checker) {
-	return func(_ *importcheck.Env, cs map[importcheck.Lang]importcheck.Checker) { cs["go"] = c }
+	return func(_ *importcheck.Env, cs map[importcheck.Lang]importcheck.Checker) { cs[goKind] = c }
 }
+
+const (
+	modX          = "module x\n"
+	goModFile     = "go.mod"
+	langFlag      = "--lang"
+	baselineCmd   = "baseline"
+	checkCmd      = "check"
+	couldNotCheck = "COULD NOT CHECK"
+	goKind        = "go"
+)
 
 var (
 	oldFinding = importcheck.Finding{File: "old.go", Line: 3, ID: "GO1", Import: "foo", Reason: "undeclared"}
@@ -251,8 +261,8 @@ var (
 )
 
 func TestImportsBaselineMakesOldDebtNonBlocking(t *testing.T) {
-	repo := newImportsRepo(t, "", map[string]string{"go.mod": "module x\n"})
-	if code, out, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), "baseline", "--lang", "go"); code != 0 || !strings.Contains(out, "1 finding(s) recorded") {
+	repo := newImportsRepo(t, "", map[string]string{goModFile: modX})
+	if code, out, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), baselineCmd, langFlag, goKind); code != 0 || !strings.Contains(out, "1 finding(s) recorded") {
 		t.Fatalf("baseline: code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(repo.root, importcheck.BaselinePath)); err != nil {
@@ -261,12 +271,12 @@ func TestImportsBaselineMakesOldDebtNonBlocking(t *testing.T) {
 	// The same finding on another line is still the baseline one.
 	moved := oldFinding
 	moved.Line = 40
-	code, out, _ := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{moved}}), "check", "--lang", "go")
+	code, out, _ := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{moved}}), checkCmd, langFlag, goKind)
 	if code != 0 || out != "old.go:40: GO1 foo — undeclared [baseline]\n" {
 		t.Errorf("baseline only: code=%d stdout=%q", code, out)
 	}
 	// A finding the baseline does not hold blocks, and says it is new.
-	code, out, _ = runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding, newFinding}}), "check", "--lang", "go")
+	code, out, _ = runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding, newFinding}}), checkCmd, langFlag, goKind)
 	want := "new.go:1: GO1 bar — undeclared [new]\nold.go:3: GO1 foo — undeclared [baseline]\n"
 	if code != 1 || out != want {
 		t.Errorf("new finding: code=%d stdout=%q want %q", code, out, want)
@@ -274,16 +284,16 @@ func TestImportsBaselineMakesOldDebtNonBlocking(t *testing.T) {
 }
 
 func TestImportsCheckWithoutBaselineLabelsNothing(t *testing.T) {
-	newImportsRepo(t, "", map[string]string{"go.mod": "module x\n"})
-	code, out, _ := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), "check", "--lang", "go")
+	newImportsRepo(t, "", map[string]string{goModFile: modX})
+	code, out, _ := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), checkCmd, langFlag, goKind)
 	if code != 1 || out != "old.go:3: GO1 foo — undeclared\n" {
 		t.Errorf("code=%d stdout=%q", code, out)
 	}
 }
 
 func TestImportsBaselineWritesNothingWhenUnchecked(t *testing.T) {
-	repo := newImportsRepo(t, "", map[string]string{"go.mod": "module x\n"})
-	code, _, errOut := runImports(t, tuneGo(uncheckedChecker{}), "baseline", "--lang", "go")
+	repo := newImportsRepo(t, "", map[string]string{goModFile: modX})
+	code, _, errOut := runImports(t, tuneGo(uncheckedChecker{}), baselineCmd, langFlag, goKind)
 	if code != 3 || !strings.Contains(errOut, "COULD NOT CHECK — no venv") {
 		t.Errorf("code=%d stderr=%q", code, errOut)
 	}
@@ -293,24 +303,24 @@ func TestImportsBaselineWritesNothingWhenUnchecked(t *testing.T) {
 }
 
 func TestImportsCheckBrokenBaselineIsUnchecked(t *testing.T) {
-	newImportsRepo(t, "", map[string]string{"go.mod": "module x\n", importcheck.BaselinePath: "not = [toml"})
-	code, _, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), "check", "--lang", "go")
-	if code != 3 || !strings.Contains(errOut, "COULD NOT CHECK") {
+	newImportsRepo(t, "", map[string]string{goModFile: modX, importcheck.BaselinePath: "not = [toml"})
+	code, _, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), checkCmd, langFlag, goKind)
+	if code != 3 || !strings.Contains(errOut, couldNotCheck) {
 		t.Errorf("code=%d stderr=%q", code, errOut)
 	}
 }
 
 func TestImportsBaselineOfOneLanguageKeepsTheOthers(t *testing.T) {
-	repo := newImportsRepo(t, "", map[string]string{"go.mod": "module x\n", "p/pyproject.toml": "[project]\nname='p'\n"})
+	repo := newImportsRepo(t, "", map[string]string{goModFile: modX, "p/pyproject.toml": "[project]\nname='p'\n"})
 	tune := func(_ *importcheck.Env, cs map[importcheck.Lang]importcheck.Checker) {
-		cs["go"] = namedFinding{[]importcheck.Finding{oldFinding}}
+		cs[goKind] = namedFinding{[]importcheck.Finding{oldFinding}}
 		cs["python"] = namedFinding{[]importcheck.Finding{{File: "p/a.py", Line: 1, ID: "DEP003", Import: "pydantic", Reason: "transitive"}}}
 	}
-	if code, _, errOut := runImports(t, tune, "baseline", "--lang", "go", "--lang", "python"); code != 0 {
+	if code, _, errOut := runImports(t, tune, baselineCmd, langFlag, goKind, langFlag, "python"); code != 0 {
 		t.Fatalf("both: code=%d stderr=%q", code, errOut)
 	}
 	// Recording only go must not drop the python entry.
-	if code, _, errOut := runImports(t, tune, "baseline", "--lang", "go"); code != 0 {
+	if code, _, errOut := runImports(t, tune, baselineCmd, langFlag, goKind); code != 0 {
 		t.Fatalf("go only: code=%d stderr=%q", code, errOut)
 	}
 	data, err := os.ReadFile(filepath.Join(repo.root, importcheck.BaselinePath))
@@ -320,10 +330,10 @@ func TestImportsBaselineOfOneLanguageKeepsTheOthers(t *testing.T) {
 }
 
 func TestImportsBaselineReplacesABrokenBaseline(t *testing.T) {
-	repo := newImportsRepo(t, "", map[string]string{"go.mod": "module x\n", importcheck.BaselinePath: "not = [toml"})
+	repo := newImportsRepo(t, "", map[string]string{goModFile: modX, importcheck.BaselinePath: "not = [toml"})
 	// The file is unreadable, so merging is impossible: the write must say so rather than guess.
-	code, _, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), "baseline", "--lang", "go")
-	if code != 3 || !strings.Contains(errOut, "COULD NOT CHECK") {
+	code, _, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), baselineCmd, langFlag, goKind)
+	if code != 3 || !strings.Contains(errOut, couldNotCheck) {
 		t.Errorf("code=%d stderr=%q", code, errOut)
 	}
 	if data, _ := os.ReadFile(filepath.Join(repo.root, importcheck.BaselinePath)); string(data) != "not = [toml" {
