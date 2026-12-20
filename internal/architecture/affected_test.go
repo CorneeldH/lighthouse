@@ -127,7 +127,7 @@ func writeFile(t *testing.T, root, rel, content string) {
 }
 
 // Classification: git-fixture. Fails when HEAD equal to the merge-base stops being ErrEmptyDiff.
-func TestAffectedEmptyDiffExits2(t *testing.T) {
+func TestAffectedEmptyDiffIsErrEmptyDiff(t *testing.T) {
 	root := fixtureRepo(t, map[string]string{fixtureFile: "1\n"})
 	commitAll(t, root, "base")
 	runGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")

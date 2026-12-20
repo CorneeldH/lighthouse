@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Run on a root or a config that cannot be measured: exit 2 with COULD NOT CHECK on stderr and
+// Run on a root or a config that cannot be measured: exit 3 with COULD NOT CHECK on stderr and
 // nothing on stdout.
 // Class: cli-output. At risk: an unmeasurable repo passing as green.
 func TestRunCouldNotCheck(t *testing.T) {
@@ -17,16 +17,16 @@ func TestRunCouldNotCheck(t *testing.T) {
 		var out, errOut bytes.Buffer
 		code := Run(missing, t.TempDir(), &out, &errOut)
 		want := "check-instructions: COULD NOT CHECK — repository root '" + missing + "' is not a directory\n"
-		if code != 2 || errOut.String() != want || out.Len() != 0 {
-			t.Errorf("code %d stderr %q stdout %q, want 2 %q \"\"", code, errOut.String(), out.String(), want)
+		if code != 3 || errOut.String() != want || out.Len() != 0 {
+			t.Errorf("code %d stderr %q stdout %q, want 3 %q \"\"", code, errOut.String(), out.String(), want)
 		}
 	})
 	t.Run("a broken lighthouse.toml", func(t *testing.T) {
 		// The text after `config: ` is the TOML parser's, not ours: only the prefix is pinned.
 		r := check(t, emptySkillRoots(), runOptions{toml: "[project\n"})
-		if r.code != 2 || r.stdout != "" ||
+		if r.code != 3 || r.stdout != "" ||
 			!strings.HasPrefix(r.stderr, "check-instructions: COULD NOT CHECK — config: ") {
-			t.Errorf("code %d stdout %q stderr %q, want 2 \"\" and the prefix of a config failure", r.code, r.stdout, r.stderr)
+			t.Errorf("code %d stdout %q stderr %q, want 3 \"\" and the prefix of a config failure", r.code, r.stdout, r.stderr)
 		}
 	})
 }

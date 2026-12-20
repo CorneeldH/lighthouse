@@ -24,10 +24,12 @@ func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Option
 	var dir, since string
 	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
-		Use:         name + " [" + strings.Join(metrics, "|") + "]",
-		Short:       "Measure the " + skill + " skill from the Claude Code transcripts",
-		Args:        cobra.ArbitraryArgs,
+		Example: "  lighthouse " + name + "\n  lighthouse " + name + " " + metrics[0] + " --since 2026-12-01",
+		Use:     name + " [" + strings.Join(metrics, "|") + "]",
+		Short:   "Measure the " + skill + " skill from the Claude Code transcripts",
+		Long: "Measure the " + skill + " skill from the Claude Code transcripts, as a JSON table or one row.\n\n" +
+			"Exit: 0 measured | 1 wrong flag | 2 unknown metric, too many arguments, a missing transcript directory or a measuring error.",
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			errOut := cmd.ErrOrStderr()
 			opts := kpi.Options{Dir: dir}

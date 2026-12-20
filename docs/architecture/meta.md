@@ -188,7 +188,7 @@ SHA. A manual merge by a person bypasses it.
   `TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
   missing file or a renamed test is a finding, and `architecture check` never stays silently
-  green (exit 2 when it cannot check),
+  green (exit 3 when it cannot check),
   `internal/architecture/prose_test.go:TestCheckTestRefRenamed` and
   `internal/architecture/repo_test.go:TestLoadGoListFails`.
 - This repo's own `lighthouse.toml` enables the daily report, because a typo in `[report]` stays

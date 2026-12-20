@@ -28,7 +28,7 @@ const (
 )
 
 // CouldNotCheck means the check cannot be done: the command says `COULD NOT CHECK — <Msg>`
-// and exits 2. Library code returns it and never exits, so a push can still report what it did.
+// and exits 3. Library code returns it and never exits, so a push can still report what it did.
 type CouldNotCheck struct{ Msg string }
 
 func (e CouldNotCheck) Error() string { return e.Msg }

@@ -54,9 +54,9 @@ func newTrajectoryCommand(env trajectoryEnv) *cobra.Command {
 	var repoDir, dbPath string
 	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annExample, todoExample),
-		Use:         "trajectory <issue> [--repo-dir <path>] [--db <path>] [--json]",
-		Short:       "Show the questions, answers, takeovers and wait time of one trajectory",
+		Example: "  lighthouse trajectory 123",
+		Use:     "trajectory <issue> [--repo-dir <path>] [--db <path>] [--json]",
+		Short:   "Show the questions, answers, takeovers and wait time of one trajectory",
 		Long: "Show, for the trajectory of an issue, when each question, answer and takeover was and how\n" +
 			"the time of the trajectory divides over its causes: active, human, usage, ci_review,\n" +
 			"pickup and, when present, unexplained. A moment derived from a run instead of stored\n" +

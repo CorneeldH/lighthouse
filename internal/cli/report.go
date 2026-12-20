@@ -43,9 +43,9 @@ func newReportCommand(env reportEnv) *cobra.Command {
 	var date, repoFlag string
 	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annExample, todoExample),
-		Use:         "report day|week|month [--date YYYY-MM-DD] [--repo <path>] [--json]",
-		Short:       "Print or write the report of one day, week or month of a repo",
+		Example: "  lighthouse report week\n  lighthouse report day --date 2026-12-18",
+		Use:     "report day|week|month [--date YYYY-MM-DD] [--repo <path>] [--json]",
+		Short:   "Print or write the report of one day, week or month of a repo",
 		Long: "Print or write the report of one day, week or month: merged PRs, closed issues, open PRs\n" +
 			"with their state, and issues new on the roadmap. --date picks the period that holds that day,\n" +
 			"in local time; without it the current one. The repo is --repo, else the repo root.\n" +

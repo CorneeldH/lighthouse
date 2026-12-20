@@ -39,6 +39,9 @@ type ScanResult struct {
 	// Aborted is the line that ended the scan early (ceiling, COULD NOT CHECK); empty means it
 	// completed. A caller must read it: findings alone are not a complete scan.
 	Aborted string
+	// Failed is true when Aborted is a tool error (gitleaks failed on a batch, the ledger cannot be
+	// written): COULD NOT CHECK, exit 3. A ceiling hit leaves it false: a limit, exit 2.
+	Failed bool
 }
 
 // ScanOptions are the knobs of ScanBlobs.
@@ -381,7 +384,8 @@ func mb(size int) string { return fmt.Sprintf("%.0f", float64(size)/(1<<20)) }
 //
 // The error is only ever a CouldNotCheck, for what is wrong before the first batch (a
 // batch size from the environment that is no number). A caller must treat both an error and a
-// non-empty Aborted as exit 2, never as findings.
+// non-empty Aborted as not complete, never as findings: exit 3 when Failed (a tool error), exit 2
+// otherwise (a limit).
 func ScanBlobs(repo string, blobs map[string]Blob, opts ScanOptions) (ScanResult, error) {
 	batchBytes, err := EnvBytes(BatchBytesEnv, BatchBytes)
 	if err != nil {
@@ -462,6 +466,7 @@ func scanOneBatch(repo string, batch []string, blobs map[string]Blob, opts ScanO
 	label := fmt.Sprintf("batch %d/%d", i, total)
 	run, found, err := scanBatch(repo, batch, opts, i)
 	if err != nil {
+		result.Failed = true
 		return abortScan(stderr, result, scanFailureLine(err, stderr))
 	}
 	if run.CeilingHit {
@@ -469,6 +474,7 @@ func scanOneBatch(repo string, batch []string, blobs map[string]Blob, opts ScanO
 	}
 	if opts.Ledger != "" {
 		if err := AddToLedger(opts.Ledger, cleanOf(batch, found)); err != nil {
+			result.Failed = true
 			return abortScan(stderr, result, ledgerFailureLine(opts.Ledger, err))
 		}
 	}

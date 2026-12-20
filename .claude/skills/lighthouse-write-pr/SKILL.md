@@ -197,7 +197,7 @@ an area through the front matter of the area docs.
 | 0, with lines | the row `Docs` (below) |
 | 0, without lines: no area affected, or `off` on stderr (no `[paths] architecture`) | no `Docs` row, no note |
 | 1 | per `untouched` area, update its area doc with what the branch changes there (packages, main flows, invariants, rejected approaches), in a commit of its own `docs(architecture): …` in the artefact language; push it when the branch is on origin; run again |
-| 2 (`COULD NOT CHECK`) | no row; below the table, as an open criterion: `Docs` — `not measurable`: the reason on stderr |
+| 3 (`COULD NOT CHECK`; 2 with an older binary) | no row; below the table, as an open criterion: `Docs` — `not measurable`: the reason on stderr |
 
 The row: the AC cell starts with `Docs` instead of a number (it is no criterion of the issue),
 in the artefact language, e.g. `Docs updated`. Command `lighthouse architecture affected`,

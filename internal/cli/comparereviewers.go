@@ -23,17 +23,17 @@ import (
 func newCompareReviewersCommand() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annExample, todoExample, annExit, todoExit),
-		Use:         "compare-reviewers",
-		Short:       "Measure what the second reviewer adds to the first (comparison 1 of #573; lighthouse repo only)",
-		Hidden:      true,
+		Use:     "compare-reviewers",
+		Example: "  lighthouse compare-reviewers",
+		Short:   "Measure what the second reviewer adds to the first (comparison 1 of #573; lighthouse repo only)",
+		Hidden:  true,
 		Long: "Reads the paired Codex review records of the data directory and the recovery after merge\n" +
 			"of their trajectories in lighthouse.db, and prints a markdown report: records kept and\n" +
 			"dropped, findings per source, the 90% test with its Wilson interval, and a table per\n" +
 			"feature class. A class with fewer than 10 trajectories per group gets `geen conclusie`.\n" +
 			"Opens the database read-only (no migration, no file is created); it changes no record and no model, skill or harness.\n\n" +
 			"With --json it prints one line of JSON with the same figures instead of the report.\n\n" +
-			"Exit 0 measured | 1 read or database error | 2 wrong usage.",
+			"Exit: 0 measured | 1 read or database error | 2 wrong usage.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 0 {
 				return usageErr(fmt.Errorf("%s: takes no arguments, got %d", cmd.CommandPath(), len(args)))
