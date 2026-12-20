@@ -1,0 +1,265 @@
+package designmetrics
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/designmetrics/designmetricstest"
+	"github.com/CorneeldH/lighthouse/internal/workplace"
+)
+
+const (
+	scoreImportViolations = "design.imports.violations"
+	goModRoot             = "module example.com/m\n\ngo 1.22\n"
+	contractLayers        = "lagen"
+	contractForbidden     = "store kent de forge niet"
+)
+
+var importLayers = Contract{Name: contractLayers, Kind: "layers", Layers: []string{"cli", "dispatch", "store"}}
+
+func goFile(pkg string, imports ...string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "package %s\n\n", pkg)
+	for _, imp := range imports {
+		fmt.Fprintf(&b, "import _ %q\n", imp)
+	}
+	return b.String()
+}
+
+// measureImports commits files and measures the imports axis with contracts over searchDirs.
+func measureImports(t *testing.T, files map[string]string, searchDirs []string, contracts ...Contract) Result {
+	t.Helper()
+	rig := designmetricstest.NewRig(t)
+	rig.Commit(time.Date(2026, time.May, 1, 9, 0, 0, 0, time.UTC), "tree", files)
+	g := NewGit(workplace.ExecRunner(), rig.Dir)
+	tree, err := ResolveTree(context.Background(), g, designmetricstest.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.Contracts = contracts
+	res, err := Imports{}.Measure(context.Background(), Options{Cfg: cfg, SearchDirs: searchDirs, Tree: tree, Git: g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// violations returns the score of contract name.
+func violations(t *testing.T, res Result, name string) float64 {
+	t.Helper()
+	for _, s := range res.Scores {
+		if s.Name == scoreImportViolations && s.Dimension == name && s.Value != nil {
+			return *s.Value
+		}
+	}
+	t.Fatalf("no score for contract %q in %+v", name, res.Scores)
+	return 0
+}
+
+func TestGoLayersViolation(t *testing.T) {
+	// The list runs top to bottom: cli may import store, store may not import cli.
+	res := measureImports(t, map[string]string{
+		"go.mod":         goModRoot,
+		"cli/main.go":    goFile("cli", "example.com/m/store"),
+		"store/db.go":    goFile("store", "example.com/m/cli"),
+		"store/same.go":  goFile("store", "example.com/m/store/sub"),
+		"store/sub/x.go": goFile("sub"),
+	}, nil, importLayers)
+	if res.Axis != importsAxis || res.Status != StatusMeasured {
+		t.Fatalf("axis/status = %q/%q", res.Axis, res.Status)
+	}
+	if got := violations(t, res, contractLayers); got != 1 {
+		t.Errorf("violations = %v, want 1 (store → cli only)", got)
+	}
+	if !slices.Contains(res.Detail, "store/db.go:3 → cli") {
+		t.Errorf("detail = %q, want the line store/db.go:3 → cli", res.Detail)
+	}
+}
+
+func TestGoLayersUsesWholeTreeGoMod(t *testing.T) {
+	// go.mod and the import targets lie outside SearchDirs; they still resolve.
+	res := measureImports(t, map[string]string{
+		"go.mod":               goModRoot,
+		"internal/store/db.go": goFile("store", "example.com/m/internal/cli"),
+		"internal/cli/main.go": goFile("cli"),
+	}, []string{"internal/store"}, Contract{Name: contractLayers, Kind: "layers", Layers: []string{"internal/cli", "internal/store"}})
+	if got := violations(t, res, contractLayers); got != 1 {
+		t.Errorf("violations = %v, want 1", got)
+	}
+}
+
+func TestGoNestedModuleLongestPrefixWins(t *testing.T) {
+	// Through the root module the import would be tooling/cli, which does not exist.
+	res := measureImports(t, map[string]string{
+		"go.mod":            goModRoot,
+		"tools/go.mod":      "module example.com/m/tooling\n",
+		"tools/store/a.go":  goFile("store", "example.com/m/tooling/cli"),
+		"tools/cli/main.go": goFile("cli"),
+	}, nil, Contract{Name: contractLayers, Kind: "layers", Layers: []string{"tools/cli", "tools/store"}})
+	if got := violations(t, res, contractLayers); got != 1 {
+		t.Errorf("violations = %v, want 1", got)
+	}
+}
+
+func TestGoForbiddenViolation(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"go.mod":         goModRoot,
+		"store/db.go":    goFile("store", "example.com/m/forge", "example.com/m/cli"),
+		"cli/main.go":    goFile("cli", "example.com/m/forge"),
+		"forge/gh.go":    goFile("forge", "example.com/m/forge/sub"),
+		"forge/sub/s.go": goFile("sub"),
+	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
+	if got := violations(t, res, contractForbidden); got != 1 {
+		t.Errorf("violations = %v, want 1 (store → forge only; forge → forge is not from store)", got)
+	}
+}
+
+func TestTSForbiddenViolation(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"src/store/db.ts":   "import { gh } from '../forge/gh'\nimport react from 'react'\nimport { u } from './util'\n",
+		"src/store/util.ts": "export const u = 1\n",
+		"src/forge/gh.ts":   "export const gh = 1\n",
+	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"src/store"}, To: []string{"src/forge"}})
+	if got := violations(t, res, contractForbidden); got != 1 {
+		t.Errorf("violations = %v, want 1", got)
+	}
+	if !slices.Contains(res.Detail, "src/store/db.ts:1 → src/forge/gh.ts") {
+		t.Errorf("detail = %q", res.Detail)
+	}
+}
+
+func TestTSLayersViolation(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"web/store/db.tsx":   "import { c } from '../cli'\nimport { m } from '../missing/x'\n",
+		"web/cli/index.ts":   "import { db } from '../store/db'\n",
+		"web/dispatch/q.mjs": "export const q = require('./../cli/index.ts')\n",
+	}, nil, Contract{Name: contractLayers, Kind: "layers", Layers: []string{"web/cli", "web/dispatch", "web/store"}})
+	// store → cli (a directory) and dispatch → cli count; the missing target does not; cli → store is down.
+	if got := violations(t, res, contractLayers); got != 2 {
+		t.Errorf("violations = %v, want 2; detail %q", got, res.Detail)
+	}
+}
+
+func TestPythonForbiddenViolation(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"store/db.py":       "import forge.gh\nimport os\n",
+		"store/rel.py":      "from ..forge import gh\n",
+		"forge/gh.py":       "X = 1\n",
+		"forge/__init__.py": "",
+	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
+	if got := violations(t, res, contractForbidden); got != 2 {
+		t.Errorf("violations = %v, want 2; detail %q", got, res.Detail)
+	}
+}
+
+func TestPythonLayersViolation(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"src/app/store/db.py":   "from app.cli import main\nfrom . import util\nimport numpy\n",
+		"src/app/store/util.py": "X = 1\n",
+		"src/app/cli/main.py":   "from ..store import db\n",
+	}, nil, Contract{Name: contractLayers, Kind: "layers", Layers: []string{"src/app/cli", "src/app/store"}})
+	// app is found under src/; numpy is not in the repo; cli → store goes down.
+	if got := violations(t, res, contractLayers); got != 1 {
+		t.Errorf("violations = %v, want 1; detail %q", got, res.Detail)
+	}
+}
+
+func TestFileInNoLayerIsIgnored(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"go.mod":      goModRoot,
+		"tools/x.go":  goFile("tools", "example.com/m/cli"),
+		"cli/main.go": goFile("cli"),
+		"store/a.go":  goFile("store", "example.com/m/tools"),
+	}, nil, importLayers)
+	if got := violations(t, res, contractLayers); got != 0 {
+		t.Errorf("violations = %v, want 0", got)
+	}
+}
+
+func TestImportOutsideModuleIgnored(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"go.mod":      goModRoot,
+		"store/a.go":  goFile("store", "fmt", "example.com/other/cli", "example.com/m/nothere"),
+		"cli/main.go": goFile("cli"),
+	}, nil, importLayers, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"nothere"}})
+	if got := violations(t, res, contractLayers) + violations(t, res, contractForbidden); got != 0 {
+		t.Errorf("violations = %v, want 0", got)
+	}
+}
+
+func TestUnparsableGoFileIgnored(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"go.mod":      goModRoot,
+		"store/a.go":  "package store\nimport (\"example.com/m/cli\" +\n",
+		"store/b.go":  "not go at all import \"example.com/m/cli\"",
+		"cli/main.go": goFile("cli"),
+	}, nil, importLayers)
+	if res.Status != StatusMeasured {
+		t.Fatalf("status = %q", res.Status)
+	}
+	if got := violations(t, res, contractLayers); got != 0 {
+		t.Errorf("violations = %v, want 0", got)
+	}
+}
+
+func TestNoContractsIsNoRecord(t *testing.T) {
+	res := measureImports(t, map[string]string{"go.mod": goModRoot, "cli/main.go": goFile("cli")}, nil)
+	if res.Axis != importsAxis || res.Status != StatusNoContracts {
+		t.Errorf("axis/status = %q/%q", res.Axis, res.Status)
+	}
+	if res.Head != nil || len(res.Scores) != 0 {
+		t.Errorf("head = %v, scores = %+v; want none", res.Head, res.Scores)
+	}
+}
+
+func TestZeroViolationsWritesZeroPerContract(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"go.mod":      goModRoot,
+		"cli/main.go": goFile("cli", "example.com/m/store"),
+		"store/a.go":  goFile("store"),
+	}, nil, importLayers, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
+	if len(res.Scores) != 2 {
+		t.Fatalf("scores = %+v, want one per contract", res.Scores)
+	}
+	if violations(t, res, contractLayers) != 0 || violations(t, res, contractForbidden) != 0 {
+		t.Errorf("scores = %+v, want zeros", res.Scores)
+	}
+	if res.Head == nil || *res.Head != 0 {
+		t.Errorf("head = %v, want 0", res.Head)
+	}
+	if !slices.Equal(res.Detail, []string{contractLayers + ": 0", contractForbidden + ": 0"}) {
+		t.Errorf("detail = %q", res.Detail)
+	}
+}
+
+func TestDetailListsFirstFiveViolations(t *testing.T) {
+	files := map[string]string{"go.mod": goModRoot, "cli/main.go": goFile("cli")}
+	for i := range 6 {
+		files[fmt.Sprintf("store/f%d.go", i)] = goFile("store", "example.com/m/cli")
+	}
+	res := measureImports(t, files, nil, importLayers)
+	want := []string{contractLayers + ": 6"}
+	for i := range 5 {
+		want = append(want, fmt.Sprintf("store/f%d.go:3 → cli", i))
+	}
+	if !slices.Equal(res.Detail, want) {
+		t.Errorf("detail = %q, want %q", res.Detail, want)
+	}
+}
+
+func TestHeadIsSumOverContracts(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		"go.mod":      goModRoot,
+		"store/a.go":  goFile("store", "example.com/m/cli", "example.com/m/forge"),
+		"cli/main.go": goFile("cli"),
+		"forge/gh.go": goFile("forge"),
+	}, nil, importLayers, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
+	if res.Head == nil || *res.Head != 2 {
+		t.Errorf("head = %v, want 2", res.Head)
+	}
+}

@@ -76,6 +76,7 @@ const (
 	changeAmpAxis   = "change_amp"
 	hotspotsAxis    = "hotspots"
 	duplicationAxis = "duplication"
+	importsAxis     = "imports"
 )
 
 // RoundResult is one round: the tree it read and the result of every axis.
