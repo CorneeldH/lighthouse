@@ -176,7 +176,13 @@ func steerFromCWD(ctx context.Context) (steer.SteerReport, error) {
 		db, closeDB, openNote = openSteerDB(ctx)
 		defer closeDB()
 	}
-	rep, err := buildSteer(ctx, root, repo.Slug, hub, db, time.Now())
+	return steerReport(ctx, root, repo.Slug, hub, hubErr, db, openNote)
+}
+
+// steerReport is buildSteer plus the notes of the machine: openNote (the hub database that did not
+// open) and the refusal of the last send. The route and `lighthouse steer` both give this report.
+func steerReport(ctx context.Context, root, slug string, hub hostconfig.Hub, hubErr error, db *sql.DB, openNote string) (steer.SteerReport, error) {
+	rep, err := buildSteer(ctx, root, slug, hub, db, time.Now())
 	if err != nil {
 		return steer.SteerReport{}, err
 	}

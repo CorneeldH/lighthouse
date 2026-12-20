@@ -233,6 +233,9 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	if err != nil {
 		return err
 	}
+	if lr, ok := levels.(*levelReader); ok {
+		lr.withHub(hub, st.DB)
+	}
 	// The telemetry endpoints read on their own read-only connection; without it they are left out.
 	var telemetryReader server.TelemetryReader
 	ro, err := store.OpenReadOnlyLive(ctx, dbPath)

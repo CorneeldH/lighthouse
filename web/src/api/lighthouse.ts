@@ -608,6 +608,63 @@ export interface ScheduledSeenRequest {
   through: string;
 }
 
+export interface SteerEntry {
+  at: string;
+  component: string;
+  line: string;
+  machine: string;
+}
+
+export interface SteerMachine {
+  /** @nullable */
+  last_sent: string | null;
+  name: string;
+  own: boolean;
+  stale: boolean;
+}
+
+export interface SteerMachineCount {
+  /** @nullable */
+  count: number | null;
+  machine: string;
+}
+
+export interface SteerRow {
+  /** @nullable */
+  catches: number | null;
+  /** @nullable */
+  entries: SteerEntry[] | null;
+  entries_total: number;
+  kind: string;
+  /** @nullable */
+  log: SteerMachineCount[] | null;
+  name: string;
+  prevents: string;
+  stand: string;
+}
+
+export interface SteerReport {
+  hub: string;
+  installed: boolean;
+  level: string;
+  level_source: string;
+  /** @nullable */
+  machines: SteerMachine[] | null;
+  /** @nullable */
+  notes: string[] | null;
+  repo: string;
+  /** @nullable */
+  rows: SteerRow[] | null;
+  scope: string;
+}
+
+export interface SteerOutputBody {
+  available: boolean;
+  reason: string;
+  repo: string;
+  report: SteerReport | null;
+}
+
 export interface Week {
   /** @nullable */
   closed: number | null;
@@ -670,6 +727,11 @@ export type GetLevelLogParams = {
    * @maximum 5000
    */
   limit?: number;
+};
+
+export type GetSteerParams = {
+  /** repository slug owner/name */
+  repo: string;
 };
 
 export type GetTelemetryComponentsParams = {
@@ -1673,6 +1735,63 @@ export const postScheduledSeen = async (scheduledSeenRequest: ScheduledSeenReque
 
   const data: postScheduledSeenResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as postScheduledSeenResponse
+}
+
+
+
+export type getSteerResponse200 = {
+  data: SteerOutputBody
+  status: 200
+}
+
+export type getSteerResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSteerResponseSuccess = (getSteerResponse200) & {
+  headers: Headers;
+};
+export type getSteerResponseError = (getSteerResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSteerResponse = (getSteerResponseSuccess | getSteerResponseError)
+
+export const getGetSteerUrl = (params: GetSteerParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/steer?${stringifiedParams}` : `/api/steer`
+}
+
+/**
+ * @summary Get API steer
+ */
+export const getSteer = async (params: GetSteerParams, options?: RequestInit): Promise<getSteerResponse> => {
+
+  const res = await fetch(getGetSteerUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getSteerResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getSteerResponse
 }
 
 
