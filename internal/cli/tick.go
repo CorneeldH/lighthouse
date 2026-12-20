@@ -172,7 +172,7 @@ func newTickCommand() *cobra.Command {
 			"dispatched or gathered is skipped loudly, as is a failed action or cleanup, and tick exits 1; a\n" +
 			"read that still gets a 502, 503 or 504 after one retry skips its repo loudly and tick exits 0;\n" +
 			"a tick that is still running makes this one exit 0.\n\n" +
-			"Exit: 0 ok, a read skipped after a 502, 503 or 504, or a tick still running | 1 wrong usage, a skip or a failure.",
+			"Exit: 0 ok, a read skipped after a 502, 503 or 504, or a tick still running | 1 a skip or a failure | 2 wrong usage (an unknown flag or argument count).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env := tickEnv{Getenv: os.Getenv, HostToml: hostconfig.Path()}
@@ -181,7 +181,7 @@ func newTickCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&dbPath, "db", "", "path of the SQLite database (default: the lighthouse data directory)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "write the result as one JSON document on stdout")
-	return cmd
+	return usageExit(cmd)
 }
 
 // tickLockPath is $XDG_RUNTIME_DIR/lighthouse/tick.lock, with its directory made.

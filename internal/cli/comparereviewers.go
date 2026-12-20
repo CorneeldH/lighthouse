@@ -53,7 +53,7 @@ func newCompareReviewersCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the figures as one line of JSON")
-	return cmd
+	return usageExit(cmd)
 }
 
 // loadCompareReviewersDoc reads the records and the database and builds the one document that

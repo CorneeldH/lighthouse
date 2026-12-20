@@ -68,7 +68,7 @@ func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 			"With --merge --pr <n> --sha <head> it merges that PR with the workflow token instead, only\n" +
 			"when the SHA it pushed last on the PR's branch is an ancestor of the head and nothing under\n" +
 			".github/workflows/ changed after it. Tick starts it for a green PR the pusher pushed to.\n\n" +
-			"Exit: 0 ok | 1 wrong usage or failure.",
+			"Exit: 0 ok | 1 wrong usage or failure | 2 unknown flag or argument count.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := o.check(); err != nil {
@@ -95,7 +95,7 @@ func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 	f.BoolVar(&o.merge, "merge", false, "merge the PR --pr on head --sha with the workflow token instead of pushing")
 	f.IntVar(&o.pr, "pr", 0, "with --merge: the PR to merge")
 	f.StringVar(&o.sha, "sha", "", "with --merge: the head SHA the PR must still have")
-	return cmd
+	return usageExit(cmd)
 }
 
 // check refuses a missing flag or a relative path: a default would be resolved in the pusher's

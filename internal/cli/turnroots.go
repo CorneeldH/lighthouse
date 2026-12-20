@@ -28,7 +28,7 @@ func newTurnRootsCommand() *cobra.Command {
 			"--match, `touched\\t<root>` or `untouched\\t<root>` per root; with --files after those a\n" +
 			"`file\\t<root>\\t<path>` line per touched path.\n\n" +
 			"Exit: 0 the roots or verdicts | 1 the checkout cannot be determined (the reason on stdout),\n" +
-			"stdin cannot be read, or wrong usage | 2 stdin is a terminal.",
+			"or stdin cannot be read | 2 stdin is a terminal, or wrong usage (cobra).",
 		Example: "  lighthouse turn-roots --match 'internal/**' --files <payload.json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -56,7 +56,7 @@ func newTurnRootsCommand() *cobra.Command {
 	}
 	cmd.Flags().StringArrayVar(&patterns, "match", nil, "judge each root on this pattern")
 	cmd.Flags().BoolVar(&files, "files", false, "with --match: after the verdicts, a `file\\t<root>\\t<path>` line per touched path")
-	return cmd
+	return usageExit(cmd)
 }
 
 // turnRootsLines are the output lines: the roots, or with patterns one verdict per root.

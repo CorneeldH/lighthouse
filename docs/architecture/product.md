@@ -156,7 +156,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/direction_test.go:TestDirectionCheckCommand` and `internal/cli/map_test.go:TestMapBrokenConfig`.
 - `post-artefact fetch` writes only what a trusted author posted,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
-- A command that fails exits with its own code, not a generic one, `internal/cli/root_test.go:TestExecuteExitError`.
+- A command that fails exits with its own code, not a generic one, `internal/cli/root_test.go:TestExecuteExitError`. A usage error cobra finds itself (an unknown flag, a wrong argument count) exits 2 via `usageExit`/`usageSelf`/`usageArgs` in `internal/cli/usageerrors.go`; `execute()` keeps 1 as its default. Only `hook` and `route-mark` keep 1; `TestEveryFlagCommandIsExit2OrKept` in `internal/cli/usageerrors_family_test.go` catches a new command without it.
 - Every command meets the agent checklist of [`docs/cli-inventory.md`](../cli-inventory.md), which the
   cobra tree generates (`-update`): `--json` or a reason, `Example:`, an `Exit:` line (0 ok, 1
   failure, 2 usage, 3 `COULD NOT CHECK`; the deviations are listed with an issue) and `agent.stdin`,

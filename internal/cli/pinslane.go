@@ -83,7 +83,7 @@ func newPinsLaneCommand(setup laneSetup) *cobra.Command {
 			"for a plugin or tool behind its release and for a pin that cannot be measured. It never\n" +
 			"merges. Run it in a checkout of the default branch's head, with a token that may write\n" +
 			"contents, pull requests and issues. The other pins still run when one fails.\n\n" +
-			"Exit: 0 every pin handled | 1 wrong usage (cobra) or a pin failed | 3 COULD NOT CHECK (no token or setup failed).",
+			"Exit: 0 every pin handled | 1 a pin failed | 2 wrong usage (cobra) | 3 COULD NOT CHECK (no token or setup failed).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := os.Getwd()

@@ -21,7 +21,7 @@ func newArchitectureCommand() *cobra.Command {
 		Hidden: true,
 	}
 	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand(), newArchitectureAffectedCommand(), newArchitectureClosesCommand())
-	return cmd
+	return usageSelf(cmd)
 }
 
 // architectureConfig resolves the repo root and config of one subcommand. done is true when the

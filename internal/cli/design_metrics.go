@@ -62,7 +62,7 @@ func newDesignMetricsCommand(env designMetricsEnv) *cobra.Command {
 		Short: "Measure the design axes of a repo and report their trend",
 	}
 	cmd.AddCommand(newDesignMetricsMeasureCommand(env), newDesignMetricsReportCommand(env))
-	return cmd
+	return usageSelf(cmd)
 }
 
 func newDesignMetricsMeasureCommand(env designMetricsEnv) *cobra.Command {

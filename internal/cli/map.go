@@ -17,7 +17,7 @@ func newMapCommand() *cobra.Command {
 		Short: "Check and generate the catalog and its views",
 	}
 	cmd.AddCommand(newMapGenerateCommand(), newMapCheckCommand())
-	return cmd
+	return usageSelf(cmd)
 }
 
 // mapCouldNot prints the COULD NOT CHECK line of one subcommand and gives exit 3.

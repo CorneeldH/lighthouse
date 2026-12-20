@@ -236,8 +236,8 @@ func TestUsageReportCommandHasNoArgs(t *testing.T) {
 	root.SetOut(&bytes.Buffer{})
 	root.SetErr(&bytes.Buffer{})
 	var errOut bytes.Buffer
-	if code := execute(root, &errOut); code != 1 {
-		t.Errorf("exit code = %d, want 1; stderr %q", code, errOut.String())
+	if code := execute(root, &errOut); code != 2 {
+		t.Errorf("exit code = %d, want 2; stderr %q", code, errOut.String())
 	}
 }
 

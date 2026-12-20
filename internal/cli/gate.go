@@ -31,7 +31,7 @@ func newGateCommand() *cobra.Command {
 		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
 		Use:         "gate <name> [args]",
 		Short:       "Run a test-gate selector",
-		Long:        "Exit: 3 COULD NOT CHECK: a gate runs as one of its subcommands, go or node | 1 wrong usage (cobra), an unknown flag.",
+		Long:        "Exit: 3 COULD NOT CHECK: a gate runs as one of its subcommands, go or node | 2 wrong usage (cobra), an unknown flag.",
 		Args:        cobra.ArbitraryArgs,
 		// Without RunE cobra prints the help and returns 0: a silently green gate.
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -81,5 +81,5 @@ func newGateCommand() *cobra.Command {
 			return nil
 		},
 	})
-	return gateCmd
+	return usageExit(gateCmd)
 }

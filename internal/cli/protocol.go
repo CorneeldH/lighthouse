@@ -29,7 +29,7 @@ func newProtocolCommand() *cobra.Command {
 		Use:         "robot",
 		Short:       "Print the robot that opens every protocol comment",
 		Long: "Print the robot that opens every protocol comment, as one fixed line.\n\n" +
-			"Exit: 0 printed | 1 wrong usage.",
+			"Exit: 0 printed | 2 wrong usage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), protocol.Robot)
@@ -41,7 +41,7 @@ func newProtocolCommand() *cobra.Command {
 		Short:       "Read a comment body on stdin; print its kind, fields and session as JSON, or null",
 		Long: "Read a comment body on stdin; print its kind, fields and session as JSON, or null for a\n" +
 			"body without a protocol header.\n\n" +
-			"Exit: 0 printed, also null | 1 stdin cannot be read, or wrong usage | 2 stdin is a terminal.",
+			"Exit: 0 printed, also null | 1 stdin cannot be read | 2 stdin is a terminal, or wrong usage (cobra).",
 		Example: "  lighthouse forge issue view 771 --field body | lighthouse protocol parse-header",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -65,5 +65,5 @@ func newProtocolCommand() *cobra.Command {
 			return enc.Encode(out)
 		},
 	})
-	return cmd
+	return usageExit(cmd)
 }

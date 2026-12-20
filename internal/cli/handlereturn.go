@@ -34,7 +34,7 @@ func newHandleReturnCommand(env handleReturnEnv) *cobra.Command {
 			"Teruggegeven en, met --note, een korte reden. Alleen als de laatste kop van het issue een\n" +
 			"Teruggegeven is en de token-login vertrouwd is ([dispatch] answer_permissions). Raakt label,\n" +
 			"status en de Teruggegeven zelf niet. Schrijft de comment-URL.\n\n" +
-			"Exit: 0 posted | 1 wrong usage or failure (nothing posted).",
+			"Exit: 0 posted | 1 wrong usage or failure (nothing posted) | 2 unknown flag or argument count.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			err := handleReturn(cmd.Context(), env, args[0], note, cmd.OutOrStdout())
@@ -46,7 +46,7 @@ func newHandleReturnCommand(env handleReturnEnv) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&note, "note", "", "een korte reden (één regel); optioneel")
-	return cmd
+	return usageExit(cmd)
 }
 
 // handleReturn posts the Handled for issue nrArg. Every refusal comes before the post.

@@ -20,7 +20,7 @@ func newVersionCommand(inspect func() web.Info) *cobra.Command {
 		Use:         "version",
 		Short:       "Print the version of this binary",
 		Long: "Print the version of this binary and, when the embedded UI has a stamp, its commit.\n\n" +
-			"Exit: 0 printed | 1 wrong usage.",
+			"Exit: 0 printed | 2 wrong usage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
@@ -40,7 +40,7 @@ func newVersionCommand(inspect func() web.Info) *cobra.Command {
 		Use:         "compare <a> <b>",
 		Short:       "Print -1, 0 or 1 when version a is older than, equal to or newer than b",
 		Long: "Print -1, 0 or 1 when version a is older than, equal to or newer than b.\n\n" +
-			"Exit: 0 printed | 1 wrong usage or a tag that is not a version.",
+			"Exit: 0 printed | 1 a tag that is not a version | 2 wrong usage.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := selfupdate.CompareTags(withV(args[0]), withV(args[1]))
@@ -51,7 +51,7 @@ func newVersionCommand(inspect func() web.Info) *cobra.Command {
 			return err
 		},
 	})
-	return cmd
+	return usageExit(cmd)
 }
 
 // withV adds the v prefix CompareTags requires when the caller left it out.

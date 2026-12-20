@@ -6,7 +6,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 
 - `COULD NOT CHECK` exits 3 everywhere, except that `checkpoint-scan` keeps exit 2 for a usage error (printed with a `COULD NOT CHECK` line, because its hook reads 1 as findings) and for limit outcomes, which print no such line: BLOCKED (volume or remote rule), an abort at the memory ceiling and a chunk whose `git push` failed → #993.
 - `pr-body-gate` exits 64 for a usage error, the scan gates exit 0 or 10 and `triage` exits 2 for a panic: each follows the contract of its caller, so it stays.
-- Cobra usage errors (an unknown flag, a wrong number of arguments) exit 1, not 2, in every command that does not catch them itself → #994.
+- Cobra usage errors (an unknown flag, a wrong number of arguments) exit 2 in every command except `hook` (the harness reads 2 as a block) and `route-mark` (own flag parser, where 2 already means a config or token error); `board-start` and `pr-body-gate` have their own parser.
 
 ## Points that cannot be tested
 
