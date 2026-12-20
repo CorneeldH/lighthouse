@@ -102,19 +102,16 @@ type Stop struct {
 
 // GateZero reports the fixed gate 0 stop, the first rule that fits wins: needs_session never
 // stops (it routes on to the shaping gate); blocked_issue without an open blocker stops (the
-// relation lapsed or was never linked); blocked_issue with an open blocker does not stop;
-// blocked_external stops with its open blockers; anything else, an open blocker without a label
-// too, does not stop.
+// relation lapsed or was never linked); blocked_external stops with its open blockers, also next
+// to a blocked_issue that still has an open blocker; blocked_issue with an open blocker does not
+// stop; anything else, an open blocker without a label too, does not stop.
 func GateZero(labels []string, blockers []forge.Blocker, l repoconfig.Labels) (Stop, bool) {
 	has := func(name string) bool { return name != "" && slices.Contains(labels, name) }
 	open := OpenBlockers(blockers)
 	switch {
 	case has(l.NeedsSession):
 		return Stop{}, false
-	case has(l.BlockedIssue):
-		if len(open) > 0 {
-			return Stop{}, false
-		}
+	case has(l.BlockedIssue) && len(open) == 0:
 		return Stop{Label: l.BlockedIssue}, true
 	case has(l.BlockedExternal):
 		return Stop{Label: l.BlockedExternal, Blockers: open}, true

@@ -45,6 +45,7 @@ func TestFixedGate0(t *testing.T) {
 		{"blocked-issue closed blocker", []string{"3-blocked-issue"}, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Gate0{Label: "3-blocked-issue"}, true},
 		{"blocked-issue no relation", []string{"3-blocked-issue"}, nil, Gate0{Label: "3-blocked-issue"}, true},
 		{"external with open blocker", []string{"3-blocked-external"}, open5, Gate0{Blockers: []int{5}, Label: "3-blocked-external"}, true},
+		{"both labels with open blocker", []string{"3-blocked-issue", "3-blocked-external"}, open5, Gate0{Blockers: []int{5}, Label: "3-blocked-external"}, true},
 		{"closed blockers only", nil, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Gate0{}, false},
 		{"nothing", nil, nil, Gate0{}, false},
 	}

@@ -72,7 +72,9 @@ func TestOfIgnoresKeysTheRepoLacks(t *testing.T) {
 // Production change that turns it red: stopping on an open blocker without a label (or on a
 // blocked_issue with an open blocker) turns those rows into a stop; dropping the blocked_external
 // Blockers, or the blocked_issue stop without an open blocker, loses that stop; checking
-// blocked_issue before needs_session stops a needs_session issue.
+// blocked_issue before needs_session stops a needs_session issue; returning no stop for a
+// blocked_issue with an open blocker before looking at blocked_external loses the external stop
+// of an issue that carries both labels.
 func TestGateZero(t *testing.T) {
 	l := repoconfig.Labels{
 		BlockedIssue: "3-blocked-issue", BlockedExternal: "3-blocked-external",
@@ -95,6 +97,7 @@ func TestGateZero(t *testing.T) {
 		{"blocked-issue with open blocker", []string{"3-blocked-issue"}, open5, Stop{}, false},
 		{"blocked-issue closed blocker only (lapsed)", []string{"3-blocked-issue"}, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Stop{Label: "3-blocked-issue"}, true},
 		{"blocked-issue no relation (unlinked)", []string{"3-blocked-issue"}, nil, Stop{Label: "3-blocked-issue"}, true},
+		{"both labels with open blocker: external stays a stop", []string{"3-blocked-issue", "3-blocked-external"}, open5, Stop{Label: "3-blocked-external", Blockers: []int{5}}, true},
 		{"closed blockers only", nil, []forge.Blocker{{Issue: 5, State: "CLOSED"}}, Stop{}, false},
 		{"nothing", nil, nil, Stop{}, false},
 		{"blocked-issue before blocked-external", []string{"3-blocked-external", "3-blocked-issue"}, nil, Stop{Label: "3-blocked-issue"}, true},
