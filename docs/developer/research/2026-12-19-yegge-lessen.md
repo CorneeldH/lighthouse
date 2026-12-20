@@ -9,6 +9,8 @@ Vier conclusies voor lighthouse.
 3. **Overnemen: tempo en aandacht als rem.** "the whole game of managing a software factory is pacing." Lighthouse remt op tokens, niet op de aandacht van de mens die moet beslissen.
 4. **Bewust anders: lighthouse is juist de mechanische laag.** Yegge zegt over merge queue, CI en review: "Claude can build it for you in an afternoon. I don't think you should buy it." Wat telt is volgens hem de maatwerklaag erboven, de "entourage". Lighthouse kiest bewust voor die mechanische laag als product, omdat die laag zijn fabriek elke paar maanden liet ontsporen. De entourage laat lighthouse aan de repo.
 
+Een vijfde punt volgt uit *The Counting House*. Yegge draait zijn softwarekant op doctrine en zijn klantcontact op evals: "there's no guardrails on the SDLC side. It's doctrine. It's policy." De milestones *Beslispunten* en *Scores* samen brengen de meetlat van de Counting House naar de beslispunten van het softwareproces. Dat deed hij in Wheelhouse niet. Smaak en intent blijven van de organisatie; de meetlus is herbruikbaar, en die hoort deels in lighthouse en deels in lighthouse enterprise.
+
 Voor **paia** is *The Counting House* het interessantste stuk. Het patroon gaat over kenniswerk dat binnenkomt: elk contact krijgt een intent, en per intent bestaat een door mensen gescoorde gold set. Een judge is daarop gekalibreerd en scoort ook alles uit het verleden: "you can build an 'Atlas' of everything customers have ever contacted you about". Paia's vault heet al `atlas/`, maar heeft geen van die meetlatten.
 
 ## Bronnen en methode
@@ -26,6 +28,7 @@ Het vak verandert snel. Daarom tellen bronnen vanaf september 2026 zwaar en is a
 - [essays.md](notes/2026-12-19-yegge-lessen/essays.md) bevat de gelezen essays van 2026, met een tijdlijn en een lijst tegenstrijdigheden. *The Counting House* (2026-10-27) is volledig gelezen, de 28 illustraties niet. De strip *Wheelhouse #14* (2026-11-02) laat zien hoe een terloopse opmerking een te brede zelfregel in het agentgeheugen wordt; die past bij *Regels snoeien*.
 - [code.md](notes/2026-12-19-yegge-lessen/code.md) beschrijft de open repo's van `gastownhall`: Beads, Gas Town, Gas City en vier repo's eromheen. Ze zijn gelezen uit blobless clones van `main`, met commits per maand. Wheelhouse zelf is closed source.
 - [lighthouse_paia.md](notes/2026-12-19-yegge-lessen/lighthouse_paia.md) geeft de huidige stand van lighthouse en paia per thema, met paden en issues als bewijs.
+- De CEDA-wiki (`cedanl/ceda-wiki`, een privérepo) is op 2026-12-20 gelezen: de README, `AGENTS.md` en de skills `verwerk-inbox`, `poortbesluit` en `controleer-wiki`. De wikipagina's zelf niet. Dit rapport noemt alleen wat ook in de [openbare handleiding](https://cedanl.github.io/.github/guides/ceda-wiki/) staat.
 
 Een kanttekening vooraf: **zijn cijfers zijn zelfrapportage en ze verschuiven.** Hij noemt eerst $87k per maand API-equivalent, later $122k. Het aantal accounts gaat van 12 naar 21 en naar 22. Het aantal regels code van ~300k naar ~600k. Zijn toon is deels satirisch, en hij adviseert Tessl en het Gas City-bedrijf. Dit rapport neemt zijn bijsturingen serieus en zijn getallen niet.
 
@@ -92,7 +95,7 @@ De uitkomst is een beslisissue om te schrappen. Dat past bij S6: de mens beslist
 
 Het openbare dashboard van Gas City laat zien wat er gebeurt zonder zo'n rem. Op 2026-12-13 stonden er 854 PR's open, waarvan 511 stale, en was 0% van de agent-PR's door een mens gereviewd ([code.md](notes/2026-12-19-yegge-lessen/code.md)). Gas City meet kosten en begrenst het aantal sessies; een rem op verbruik staat niet in de gelezen docs.
 
-De rem van lighthouse kijkt naar het usagevenster, slots en `max_software`. Hoeveel er al op de mens wacht, telt niet mee: open `🤖 Vraag`-comments, PR's die een menselijk besluit vragen, beslisissues van `reflect`. De diagnose in [de strategie](../strategie.md) noemt *aandacht* als grens, al bedoelt die vooral hoofdpunten eerst. En [#852](https://github.com/CorneeldH/lighthouse/issues/852) wil drie klokken per issue meten. Voorstel: een aandachtsbudget als extra reden voor de rem. Dat houdt de starts tegen zodra er meer dan N besluiten op de mens wachten. Dit is een **voorstel voor een nieuw issue**. De 40%-regel neemt lighthouse niet letterlijk over. Wel past de vraag in [#643](https://github.com/CorneeldH/lighthouse/issues/643) en in *Scores*: welk deel van de runs gaat naar kwaliteit, en heeft dat effect? Yegge vond dat het oplossen van P3's "had actually zero impact on whether that file continued to be a hotspot".
+De rem van lighthouse kijkt naar het usagevenster, slots en `max_software`. Hoeveel er al op de mens wacht, telt niet mee: open `🤖 Vraag`-comments, PR's die een menselijk besluit vragen, beslisissues van `reflect`. De diagnose in [de strategie](../strategie.md) noemt *aandacht* als grens, al bedoelt die vooral hoofdpunten eerst. En [#852](https://github.com/CorneeldH/lighthouse/issues/852) wil drie klokken per issue meten. Voorstel: een aandachtsbudget als extra reden voor de rem. Dat houdt de starts tegen zodra er meer dan N besluiten op de mens wachten. De maat bestaat al: de stapels *Doen* (`needs_hands` en open 🤖 Vragen) en *Denken* (`needs_mind`) uit milestone *Serve als werkblad*. Het budget telt die stapels en verzint geen nieuwe meting. Vastgelegde intent en smaak (strategie, uitgangspunten) maken de stapels kleiner, omdat minder vragen bij de mens uitkomen. Dit is een **voorstel voor een nieuw issue**. De 40%-regel neemt lighthouse niet letterlijk over. Wel past de vraag in [#643](https://github.com/CorneeldH/lighthouse/issues/643) en in *Scores*: welk deel van de runs gaat naar kwaliteit, en heeft dat effect? Yegge vond dat het oplossen van P3's "had actually zero impact on whether that file continued to be a hotspot".
 
 ### De mechanische laag: bewust wel kopen
 
@@ -116,6 +119,27 @@ Lighthouse zit voor credentials al in de tweede wereld:
 - triage en het onderzoek van een Teruggegeven zijn read-only.
 
 S5 (bewust niet: "Een eigen sandbox: podman, systemd en Unix-rechten volstaan") is dicht bij "fences, not sandboxes". Wat de milestone *Isolatie* nog moet bewijzen, staat in de pitch daarvan: of een run het `gh`-keyring-token kan lezen, "weet niemand". Yegge's les hier is geen nieuwe richting. Het is een bevestiging dat *Isolatie* het gat sluit tussen wat lighthouse belooft en wat het bewijst.
+
+## Beslispunten en Scores: de Counting House op het softwareproces
+
+Yegge heeft twee regimes. Wheelhouse stuurt hij op doctrine: regels, uitspraken en postmortems. De Counting House stuurt hij op evals: per intent een gold set, een gekalibreerde judge, autonomietreden en een handtekening bij elke promotie. Waar het in Wheelhouse misging (over-fencing, een merge queue "without bound", "Observability is always really hard"), ontbrak precies die meetlat.
+
+De milestones *Beslispunten* en *Scores* liggen dicht bij de Counting House:
+
+| Counting House | Lighthouse | Wat ontbreekt |
+|---|---|---|
+| policy table: per intent welk model met welke autonomie | per beslispunt een instelbare beslisser: regel, agent, classifier of mens ([#417](https://github.com/CorneeldH/lighthouse/issues/417), [#812](https://github.com/CorneeldH/lighthouse/issues/812)); beslisrecht per soort vraag ([#877](https://github.com/CorneeldH/lighthouse/issues/877)); `auto_aanbevolen` per vraagcategorie, standaard uit ([#168](https://github.com/CorneeldH/lighthouse/issues/168)) | de keuze steunt op een instelling; #168 wacht op bewijs uit de telemetrie |
+| autonomietreden `off`, `shadow`, `assist`, `contain`, `transact` | de reviewers van de workflow-pusher kennen `shadow` en `enforce`; hooks hebben de stand `log`; praxis komt er alleen als tellende meting ([#908](https://github.com/CorneeldH/lighthouse/issues/908)) | treden voor elk beslispunt, niet alleen voor de pusher en de hooks |
+| gold set door mensen gescoord | #877 mat eenmalig uit de transcripten: de aanbevolen optie won 71 van de 100 deelvragen. [#829](https://github.com/CorneeldH/lighthouse/issues/829) labelt een steekproef met de hand om Recovered te valideren, als score-records met `annotator_kind=HUMAN` | antwoorden op vragen worden niet doorlopend als score-record bewaard; er is geen onderwerpsoort voor een vraag |
+| judge pas inzetten bij overeenstemming met de mens | de aanbeveling bij een vraag is al een schaduwantwoord van de agent; score-records staan een tweede beoordelaar van hetzelfde onderwerp toe ([#828](https://github.com/CorneeldH/lighthouse/issues/828)); #829 rapporteert kappa | overeenstemming per soort vraag, en een drempel voor promotie |
+| kosten per cel van de confusion matrix | #829 telt fout-positieven en fout-negatieven; bij #168 telt "een fout nooit als ja" | kosten per soort fout als weging in het promotiecriterium |
+| handtekening bij elke promotie | S6: geen automatische promotie | niets: dit klopt al |
+
+Met die meetlat kan lighthouse per beslispunt onderbouwen wie beslist. Het goedkoopste model als dat even vaak goed zit als de mens. Een duurder model als een fout duur is. De mens als het model nog te vaak of te duur fout gaat. Smaak en intent blijven daarbij van de organisatie: strategie en uitgangspunten bepalen welke fout duur is. De meetlus zelf is herbruikbaar.
+
+De onderdelen bestaan dus al, verspreid over *Beslispunten*, *Scores* en *Explore/exploit*. Wat ontbreekt, is de verbinding: #877 meet eenmalig en schrijft geen records, #168 heeft geen drempel, en #812 bewaart het oordeel van een `shadow`-reviewer niet naast het besluit. Eén verschil met de Counting House: daar is het plafond de overeenstemming tussen twee mensen. Met één beslisser bestaat dat plafond niet; de drempel moet dan uit de kosten per soort fout komen.
+
+Een grens: de machine meet en stelt een promotie voor, de mens tekent. "Automatische procesoptimalisatie" botst anders met S6, en Yegge vraagt in de Counting House zelf ook een handtekening per promotie. Dit vraagt geen nieuw issue, maar aanvullingen op #877, #168 en #812 (zie *Vervolg*).
 
 ## Kenniswerk en paia
 
@@ -141,6 +165,39 @@ Paia heeft de stromen en de klerken al, maar niet de meetlatten:
 
 Het mooiste aanknopingspunt is het tweede: een door de mens gescoorde set per route. Zonder die set is elke judge, elke historische herscoring en elke promotie een mening. Dit is een **voorstel voor een paia-issue**. De vijf essays uit dit rapport (*The Counting House*, *Fences, not Sandboxes*, *Shape of Things* 1 en 2, *Welcome to Gas City*) zijn op 2026-12-19 met `/paia-save-article` in de vault gezet, in `atlas/articles/`.
 
+### De CEDA-wiki
+
+De CEDA-wiki is de gedeelde kennisbank van CEDA, ingericht op de metrolijn: zes stations van signaal tot beheer, met tussen twee stations een poort met drie controlevragen. Ruw materiaal komt binnen in een lokale inbox. `verwerk-inbox` maakt er concepten van, de bijdrager kiest wat naar de wiki gaat, en de curator merget. `controleer-wiki` maakt maandelijks een rapport.
+
+De wiki draait daarmee al als een Counting House op de trede **assist**: de agent schrijft, de mens bevestigt en de curator beslist. Wat ontbreekt, zijn dezelfde meetlatten als bij paia:
+
+| Counting House | CEDA-wiki nu | Wat het kan opleveren |
+|---|---|---|
+| intent per contact | het notitietype: signaal, overleg, artefact, poortbesluit; `verwerk-inbox` stelt het voor, de mens bevestigt | per type meten hoe vaak de voorgestelde soort klopt |
+| gold set | elk oordeel van de curator over een merge request | per skill en type meten hoe vaak de curator iets aanpast; daar waar dat bijna nooit gebeurt, kan de controle lichter |
+| judge | `controleer-wiki`: S1–S7 zijn mechanisch, M1–M3 vragen oordeel | M1–M3 kalibreren tegen het oordeel van de curator |
+| Atlas | de signaallijst en het automatische overzicht van de metrolijn | trends in signalen over de tijd, zoals Bezos' top-10 van contactredenen |
+| mens als backstop | poortbesluiten blijven bij de mens | niets: dit klopt al |
+
+## Wat naar lighthouse enterprise gaat
+
+Yegge noemt de mechanische laag iets om zelf te bouwen, en de entourage "not transplantable". Voor de Counting House zegt hij "the Counting House problem is completely solved": het patroon is bekend. Of elke organisatie haar eigen Counting House moet bouwen, zegt hij in de gelezen bronnen niet letterlijk. Het essay leest wel als een bouwtekening voor een organisatie die het zelf doet, met Temporal, eigen gold sets en "a model risk management program". Het artikel "all AI software factories are bespoke" (devops.com) wijst dezelfde kant op, maar is niet gelezen.
+
+De scheiding die lighthouse kiest, ligt anders. Er zijn drie lagen:
+1. **Smaak en intent** blijven van de organisatie: doctrine, strategie, uitgangspunten, de gold set en wat een fout kost.
+2. **Open-source bouwstenen** doen het zware mechanische werk, zoals Temporal voor de orchestrator met write intents.
+3. **Lighthouse en lighthouse enterprise** maken die bouwstenen bruikbaar en meetbaar: de beslispunten, de meetlus en de policylaag. Lighthouse enterprise kan dat als dienst hosten.
+
+Wie geen fabriek in een middag bouwt, heeft de tweede en derde laag nodig zonder ze zelf te onderhouden.
+
+| Onderdeel bij Yegge | Waarom enterprise |
+|---|---|
+| Policy table en autonomietreden per intent, met een handtekening per stakeholder-org | Promotie is een besluit van de organisatie; het hoort bij de policylaag ([#969](https://github.com/CorneeldH/lighthouse/issues/969)) |
+| Gold sets en judges over repo's en kennisbanken heen (lighthouse, CEDA-wiki, paia) | Kennis over repo's heen vraagt een server |
+| Orchestrator met write intents (Saga Pattern op Temporal) | Een tweede database naast `lighthouse.db` past niet in de motor (S3); een gehoste dienst valt buiten de motor en kan voor schaal een durable-workflow-engine gebruiken, zoals Temporal of DBOS Go |
+| Kosten per soort fout, centraal | Kosten centraal staan al op de lijst van enterprise |
+| "Whoever owns the evals decides which models you can switch to" | De modelkeuze van een organisatie volgt haar eigen evals, niet die van een leverancier |
+
 ## Wat lighthouse niet overneemt
 
 - **Rouleren van Max-accounts.** Yegge noemt het zelf "sanctioned cheating" en zegt dat het voor een bedrijf "almost certainly a violation" is. Lighthouse blijft binnen één abonnement en remt daarop.
@@ -158,3 +215,8 @@ Voorstellen, nog niet aangemaakt:
 2. lighthouse: een aandachtsbudget als extra reden voor de rem van de tick (zie *Tempo en aandacht als rem*).
 3. lighthouse, milestone *Scores*: kosten per soort fout (een onterechte blokkade tegenover een gemiste vangst) in plaats van één percentage.
 4. paia: een door de mens gescoorde set per intake-route, met daarop een gekalibreerde judge, historische herscoring van `atlas/` en autonomietreden per route.
+5. lighthouse, geen nieuw issue maar aanvullingen (zie *Beslispunten en Scores*):
+   - #877: elke vraag met aanbeveling en antwoord doorlopend als score-records schrijven, de aanbeveling als `AGENT` en het antwoord als `HUMAN` op hetzelfde onderwerp, met een onderwerpsoort voor een vraag;
+   - #168: een drempel en de kosten per soort fout als criterium om een vraagcategorie te promoveren;
+   - #812: het oordeel van een `shadow`-reviewer als record naast het besluit.
+6. CEDA-wiki: het oordeel van de curator per skill en notitietype bijhouden, als gold set voor `verwerk-inbox` en `controleer-wiki`.
