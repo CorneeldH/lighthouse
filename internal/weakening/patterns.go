@@ -16,7 +16,9 @@ var testDecl = map[string]*regexp.Regexp{
 	".bats": regexp.MustCompile(`@test\s+"([^"]+)"`),
 }
 
-var jsDecl = regexp.MustCompile("\\b(?:it|test)\\(\\s*['\"`]([^'\"`]+)")
+// jsDecl does not match a method call such as `.test(` of a regular expression: the declaration
+// is not preceded by a dot, a word character or a dollar sign.
+var jsDecl = regexp.MustCompile("(?:^|[^.\\w$])(?:it|test)\\(\\s*['\"`]([^'\"`]+)")
 
 // skipMarker finds a skip in a test file by extension.
 var skipMarker = map[string]*regexp.Regexp{

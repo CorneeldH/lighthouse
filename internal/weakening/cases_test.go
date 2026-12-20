@@ -67,6 +67,7 @@ func TestDeletedTestNegatives(t *testing.T) {
 		"deleted/nontest",  // not a test file
 		"deleted/testdata", // under testdata/
 		"deleted/rename",   // see TestRenameOfTestFileIsNoDeletedTest
+		"deleted/jsmethod", // a .test( or .it( method call is no declaration
 	} {
 		t.Run(fixture, func(t *testing.T) { check(t, fixture, nil) })
 	}
