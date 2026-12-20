@@ -65,6 +65,12 @@ type HTTPGetter func(ctx context.Context, url string) (string, error)
 // answer with the pin, with the same semantics as MeasureTool. The answer is JSON with a
 // `version` key (a leading `v` is dropped) or any text with a semantic version in it.
 func MeasureToolHTTP(ctx context.Context, get HTTPGetter, p Pin, timeout time.Duration) Result {
+	return measureHTTPAt(ctx, get, p, p.VersionURL, "lighthouse.toml", timeout)
+}
+
+// measureHTTPAt is MeasureToolHTTP against url, which came from source (host.toml or
+// lighthouse.toml); an error names both.
+func measureHTTPAt(ctx context.Context, get HTTPGetter, p Pin, url, source string, timeout time.Duration) Result {
 	if p.Err != nil {
 		return pluginError("%v", p.Err)
 	}
@@ -74,15 +80,15 @@ func MeasureToolHTTP(ctx context.Context, get HTTPGetter, p Pin, timeout time.Du
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	body, err := get(ctx, p.VersionURL)
+	body, err := get(ctx, url)
 	if err != nil {
-		return pluginError("%s niet bereikbaar: %v", p.VersionURL, err)
+		return pluginError("%s (uit %s) niet bereikbaar: %v", url, source, err)
 	}
 	installed, ok := versionInBody(body)
 	if !ok {
-		return pluginError("geen versie gevonden in het antwoord van %s", p.VersionURL)
+		return pluginError("geen versie gevonden in het antwoord van %s (uit %s)", url, source)
 	}
-	return compareInstalled(installed, pinned, p.VersionURL)
+	return compareInstalled(installed, pinned, url)
 }
 
 func versionInBody(body string) (Version, bool) {
