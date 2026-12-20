@@ -1,0 +1,7 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/docs/testing.md b/docs/testing.md
+index 1111111..2222222 100644
+--- a/docs/testing.md
++++ b/docs/testing.md
+@@ -0,0 +1,1 @@
++use t.Skip("x") and @pytest.mark.skip

@@ -1,0 +1,106 @@
+package weakening
+
+import (
+	"regexp"
+	"strings"
+)
+
+// Finding is one weakening case in one file of a commit.
+type Finding struct {
+	Case, Path string
+	Count      int
+	Names      []string // test names, only for deleted-test
+	Subject    string   // only for fix-without-test
+}
+
+// Analyse returns the weakening findings of a commit: per file, per case in
+// the order deleted-test, added-skip, inline-suppress.
+func Analyse(c Commit) ([]Finding, error) {
+	addedNames := addedTestNames(c.Diff)
+	removed := lineSet(c.Diff, func(f FileDiff) []string { return f.Removed })
+	var out []Finding
+	for _, f := range c.Diff {
+		if f.Binary || Excluded(f.Path, c.Manifest) {
+			continue
+		}
+		if IsTestFile(f.Path) {
+			if fd := deletedTests(f, addedNames); fd != nil {
+				out = append(out, *fd)
+			}
+			out = appendCount(out, "added-skip", f.Path, skipFor(f.Path), f.Added, removed)
+		}
+		if IsCodeFile(f.Path) {
+			out = appendCount(out, "inline-suppress", f.Path, suppressMarker, f.Added, removed)
+		}
+	}
+	return out, nil
+}
+
+// lineSet collects the trimmed lines that pick selects over all files.
+func lineSet(diff []FileDiff, pick func(FileDiff) []string) map[string]bool {
+	set := map[string]bool{}
+	for _, f := range diff {
+		for _, l := range pick(f) {
+			set[strings.TrimSpace(l)] = true
+		}
+	}
+	return set
+}
+
+// addedTestNames collects the test names declared on added lines of any file.
+func addedTestNames(diff []FileDiff) map[string]bool {
+	names := map[string]bool{}
+	for _, f := range diff {
+		for _, n := range declNames(f.Path, f.Added) {
+			names[n] = true
+		}
+	}
+	return names
+}
+
+// declNames returns the test names the lines declare, in order.
+func declNames(p string, lines []string) []string {
+	re := declFor(p)
+	if re == nil {
+		return nil
+	}
+	var names []string
+	for _, l := range lines {
+		if m := re.FindStringSubmatch(l); m != nil {
+			names = append(names, m[1])
+		}
+	}
+	return names
+}
+
+// deletedTests returns the deleted-test finding of a file, or nil.
+func deletedTests(f FileDiff, addedNames map[string]bool) *Finding {
+	var gone []string
+	for _, n := range declNames(f.Path, f.Removed) {
+		if !addedNames[n] {
+			gone = append(gone, n)
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	return &Finding{Case: "deleted-test", Path: f.Path, Count: len(gone), Names: gone}
+}
+
+// appendCount adds a finding for the added lines that match re and do not
+// reappear as a removed line (a moved line).
+func appendCount(out []Finding, name, p string, re *regexp.Regexp, added []string, removed map[string]bool) []Finding {
+	if re == nil {
+		return out
+	}
+	n := 0
+	for _, l := range added {
+		if re.MatchString(l) && !removed[strings.TrimSpace(l)] {
+			n++
+		}
+	}
+	if n == 0 {
+		return out
+	}
+	return append(out, Finding{Case: name, Path: p, Count: n})
+}
