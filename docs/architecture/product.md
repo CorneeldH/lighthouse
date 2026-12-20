@@ -228,6 +228,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `docs/site/test/repo.test.mjs` (test "the map matches the places init writes").
 - Every key of `config.py` is on the config map, and no controller or dispatch option is,
   `docs/site/test/config.test.mjs` (test "every key is on the map").
+- A key that only `init` reads, such as `init.dependabot`, is on the config map with the `init`
+  files as readers, so the map names who consumes it, `docs/site/test/config.test.mjs`.
 - `direction check` stays silent when none of `paths.strategy`, `paths.tenets` and `paths.areas`
   is set; one key set opts the repo in and the unset ones are errors naming the key. It reuses
   `labels.ParseTaxonomy`, with no second parser for the area table,
