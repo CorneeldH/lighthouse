@@ -563,7 +563,7 @@ type VerdictDoc struct {
 	Icon      string   `json:"icon"`
 	Text      string   `json:"text"`
 	Modifiers []string `json:"modifiers"`
-	Safe      bool     `json:"safe"`
+	Safe      bool     `json:"safe"` // safe to remove and not locked: what the paste commands and --only use
 	Label     string   `json:"label"`
 }
 
@@ -599,7 +599,7 @@ func (p judged) doc() RowDoc {
 		PRNumber: r.PRNumber, PRState: r.PRState, Unpushed: r.Unpushed, Dirty: r.Dirty,
 		LastSession: r.LastSession, SessionID: r.SessionID, Live: r.Live,
 		Locked: r.Locked, LockPID: r.LockPID, LockReason: r.LockReason, PortBlock: r.PortBlock,
-		Verdict: VerdictDoc{Rank: v.Rank, Icon: v.Icon, Text: v.Text, Modifiers: mods, Safe: v.Safe(), Label: v.Render()},
+		Verdict: VerdictDoc{Rank: v.Rank, Icon: v.Icon, Text: v.Text, Modifiers: mods, Safe: v.Safe() && !v.locked(), Label: v.Render()},
 	}
 }
 

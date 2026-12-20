@@ -95,3 +95,28 @@ func TestRowDocCarriesTheLock(t *testing.T) {
 		t.Errorf("lock fields = %v %v %v, want true 4242 %q", got.Locked, got.LockPID, got.LockReason, reason)
 	}
 }
+
+// A row with a stale or server lock is judged safe, but the text leaves it out of the cleanup
+// commands and --only refuses it: its doc must not say safe either. An unlocked safe row does.
+func TestRowDocSafeExcludesLockedRows(t *testing.T) {
+	pid, server := 4242, "claude agent bridge-x"
+	zero := 0
+	base := func(name string) Row {
+		r := NewRow(name)
+		r.Local, r.Unpushed, r.UniqueFiles, r.OwnCommits = true, &zero, []string{}, &zero
+		return r
+	}
+	stale, srv, free := base("a-stale"), base("b-server"), base("c-free")
+	stale.Locked, stale.LockPID = true, &pid
+	srv.Locked, srv.LockPID, srv.LockReason = true, &pid, &server
+	dead := false
+	v := View{Policy: Policy{DefaultBranch: "main"}, Alive: func(int) *bool { return &dead }}
+
+	got := v.CleanupRows([]Row{stale, srv, free})
+
+	for i, want := range []bool{false, false, true} {
+		if got[i].Verdict.Safe != want {
+			t.Errorf("%s: safe = %v, want %v (verdict %q)", got[i].Name, got[i].Verdict.Safe, want, got[i].Verdict.Label)
+		}
+	}
+}
