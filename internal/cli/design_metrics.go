@@ -43,7 +43,7 @@ func (e designMetricsEnv) axes() []designmetrics.Axis {
 type designMetricsFlags struct{ axis, repoDir, db string }
 
 func (f *designMetricsFlags) bind(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&f.axis, "axis", "", "only this axis (change_amp, hotspots, duplication); default all")
+	cmd.Flags().StringVar(&f.axis, "axis", "", "only this axis (duplication, imports, change_amp, hotspots); default all")
 	cmd.Flags().StringVar(&f.repoDir, "repo-dir", ".", "the clone of the repo to measure")
 	cmd.Flags().StringVar(&f.db, "db", "", "the database; default the lighthouse.db of the state directory")
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })

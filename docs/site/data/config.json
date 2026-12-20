@@ -58,7 +58,8 @@
               "example": "en",
               "readers": [
                 "internal/codelang/check.go",
-                "pack/core/instructions/AGENTS.md"
+                "pack/core/instructions/AGENTS.md",
+                "pack/core/skills/start-issue"
               ]
             },
             {
@@ -82,7 +83,8 @@
                 "docs/**"
               ],
               "readers": [
-                "internal/codelang/check.go"
+                "internal/codelang/check.go",
+                "pack/core/skills/start-issue"
               ]
             },
             {

@@ -107,22 +107,22 @@ func isBusy(err error) bool {
 // creating its directory (0700) when missing. A second Open on the same
 // path fails with a *LockedError until the first Store is closed.
 func Open(ctx context.Context, path string) (*Store, error) {
-	return open(ctx, path, true)
+	return open(ctx, path, true, FreshFromTemplate)
 }
 
 // OpenShared opens the database at path like Open, without the
 // single-server lock: it creates no <path>.lock and runs next to a serve.
 func OpenShared(ctx context.Context, path string) (*Store, error) {
-	return open(ctx, path, false)
+	return open(ctx, path, false, FreshFromTemplate)
 }
 
-func open(ctx context.Context, path string, lock bool) (*Store, error) {
+func open(ctx context.Context, path string, lock, seed bool) (*Store, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve database path: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, fmt.Errorf("create database directory: %w", err)
+	if err := prepareFile(ctx, path, seed); err != nil {
+		return nil, err
 	}
 	var lockFile *os.File
 	if lock {

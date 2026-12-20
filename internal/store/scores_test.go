@@ -176,6 +176,7 @@ func TestDesignMetricsNamesRegistered(t *testing.T) {
 		{"design.duplication.ratio", "numeric", "none", false, &zero, &one, "cli_run,run", ""},
 		{"design.duplication.lines", "numeric", "none", true, &zero, nil, "cli_run,run", ""},
 		{"design.duplication.clones", "numeric", "none", true, &zero, nil, "cli_run,run", ""},
+		{"design.imports.violations", "numeric", "required", true, &zero, nil, "cli_run,run", ""},
 	}
 	for _, w := range wants {
 		checkDesignConfig(t, db, w)

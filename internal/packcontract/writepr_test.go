@@ -396,6 +396,9 @@ func TestWritePRV5HandsOffToCloseIssue(t *testing.T) {
 				"(the prompt ends in `(issue #<nr>, controller-run)` or `LIGHTHOUSE_CONTROLLER_RUN` is in the environment)",
 				"posts `next: /lighthouse-close-issue <nr>`",
 				"No PR opened: no handoff to close-issue.",
+				"A `cancel` check is no `fail`",
+				"it does not stop the merge",
+				"rerun that run once as `../lighthouse-forge/<kind>.md §ci` says and watch again",
 				"with `No issue:` V5 is skipped")
 			wantOrder(t, body, "## V4.", "## V5.")
 		})

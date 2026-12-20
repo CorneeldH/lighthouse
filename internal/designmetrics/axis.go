@@ -76,6 +76,7 @@ const (
 	changeAmpAxis   = "change_amp"
 	hotspotsAxis    = "hotspots"
 	duplicationAxis = "duplication"
+	importsAxis     = "imports"
 )
 
 // RoundResult is one round: the tree it read and the result of every axis.
@@ -85,7 +86,7 @@ type RoundResult struct {
 }
 
 // DefaultAxes returns the axes of a round, in report order.
-func DefaultAxes() []Axis { return []Axis{ChangeAmp{}, Hotspots{}, Duplication{}} }
+func DefaultAxes() []Axis { return []Axis{Duplication{}, Imports{}, ChangeAmp{}, Hotspots{}} }
 
 // RunRound measures every axis on o.Tree. An axis that fails is not measured, with the error as
 // its reason; the other axes go on, so a round never fails on one axis.

@@ -1278,13 +1278,21 @@ cron = "0 5 1 * *"
 **Zonder agent.** Zoals `measure-recovery` heeft de job geen poort die overslaat en geen agent: de
 controller draait de meting synchroon in zijn eigen proces, zonder werkplek, branch of PR. Een fout in
 één as maakt alleen die as *niet gemeten* in de ronde; de job faalt alleen bij een fout die geen as is
-(db niet schrijfbaar, repo onleesbaar) of bij een mislukte publicatie van het beslisissue.
+(db niet schrijfbaar, repo onleesbaar), bij een configfout in `[design_metrics]` of een contract, of bij een
+mislukte publicatie van het beslisissue.
 
-**Assen.** `change_amp` (per maand), `hotspots` en `duplication`. Duplicatie meet op genormaliseerde
+**Assen.** `duplication`, `imports`, `change_amp` (per maand) en `hotspots`; zo staan ze ook in het rapport. Duplicatie meet op genormaliseerde
 regels: `lines` zijn de regelposities van de eerste plek van elke kloongroep, `ratio` is `lines` gedeeld
 door alle genormaliseerde regels. Een kloon is een groep opeenvolgende vensters van `window` regels
 (standaard 6) met minstens `min_chars` tekens (standaard 40) die op twee of meer plekken voorkomen, in `[design_metrics.duplication]`
 ([install.md](install.md#ontwerpmetingen)).
+
+Importlagen (`imports`) tellen overtredingen van de contracten in `[[design_metrics.contracts]]`
+(`layers`: een laag importeert alleen lagen eronder; `forbidden`: niets onder `from` importeert iets
+onder `to`), per contract als score `design.imports.violations` met de contractnaam als dimensie, voor
+een geplande ronde (`run`) en een handmatige (`cli_run`). Heeft de repo geen contracten, dan is de
+status *geen contracten*: geen record, geen kopwaarde, de as valt nooit op en het rapport toont
+`geen contracten`. De opzet en de leesregels per taal staan in [install.md](install.md#ontwerpmetingen).
 
 **Vergelijken.** Een ronde vergelijkt met de laatste afgehandelde, verse, geplande ronde (een ronde is
 afgehandeld als haar beslisissue gepubliceerd is of niets opviel; de status staat als

@@ -16,9 +16,8 @@ const (
 
 // The findings of the inventory that became issues of milestone 25.
 const (
-	todoCheckJSON    = "→ #988" // --json for the findings of the check commands
-	todoReportJSON   = "→ #989" // --json for design-metrics measure and report, added on main after the issue was written
-	todoDispatchJSON = "→ #990" // --json for tick, run, triage and state show
+	todoCheckJSON  = "→ #988" // --json for the findings of the check commands
+	todoReportJSON = "→ #989" // --json for design-metrics measure and report, added on main after the issue was written
 )
 
 // Reasons that several commands share.

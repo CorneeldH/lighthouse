@@ -1,6 +1,6 @@
 ---
 name: ui-standard
-description: Use when writing or changing anything under `web/src` — components, styles, tokens, tabs of the `lighthouse serve` UI — and when designing or planning UI, before a file is open. Points to `web/DESIGN.md` (rules UI-01 … UI-30) and the pattern for the task, and carries a KPI table whose every row is a command, plus the rule that UI work is not done without screenshots in both themes. NOTE — not for Go under `internal/` (use lighthouse-go-standard instead) and not for what a good test is (use lighthouse-test-standard instead).
+description: Use when writing or changing anything under `web/src` — components, styles, tokens, tabs of the `lighthouse serve` UI — and when designing or planning UI, before a file is open. Points to `web/DESIGN.md` (rules UI-01 … UI-31) and the pattern for the task, and carries a KPI table whose every row is a command, plus the rule that UI work is not done without screenshots in both themes. NOTE — not for Go under `internal/` (use lighthouse-go-standard instead) and not for what a good test is (use lighthouse-test-standard instead).
 metadata:
   origin: own
   source: "#901"
@@ -25,7 +25,7 @@ This file carries the procedure and the measurement. The rules and the token rol
 ## Before the first edit
 
 1. Read `web/DESIGN.md`: the principles, the six meanings, the role pairs and the rule table
-   (UI-01 … UI-30).
+   (UI-01 … UI-31).
 2. Read the pattern for your task in `web/design/patterns/`: `loading`, `empty-and-error`,
    `navigation`, `layout`, `cards-and-lists`, `buttons-and-states`, `color-meaning` or `data`.
    More than one applies more often than not.

@@ -3,8 +3,6 @@ package importcheck
 import (
 	"bytes"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"io/fs"
 	"os"
 	"path"
@@ -13,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/importparse"
 )
 
 // GoChecker checks a Go module with `go mod tidy -diff`.
@@ -66,12 +66,6 @@ func (GoChecker) Check(p Project, env Env) ([]Finding, error) {
 	return locateGo(p, dir, shifted, missing), nil
 }
 
-type goImport struct {
-	file string // slash-separated, relative to the project
-	line int
-	path string
-}
-
 // locateGo finds the places that import a module of the sets; see Check for the fallbacks.
 func locateGo(p Project, dir string, shifted, missing []string) []Finding {
 	kinds := map[string]string{}
@@ -88,14 +82,14 @@ func locateGo(p Project, dir string, shifted, missing []string) []Finding {
 	found := map[string]bool{}
 	var out []Finding
 	for _, imp := range goImports(dir) {
-		mod := owningModule(imp.path, kinds)
+		mod := owningModule(imp.Path, kinds)
 		if mod == "" {
 			continue
 		}
 		found[mod] = true
 		out = append(out, Finding{
-			File: path.Join(p.Dir, imp.file), Line: imp.line,
-			ID: kinds[mod], Import: imp.path, Reason: reasons[kinds[mod]],
+			File: path.Join(p.Dir, imp.File), Line: imp.Line,
+			ID: kinds[mod], Import: imp.Path, Reason: reasons[kinds[mod]],
 		})
 	}
 	for _, mod := range shifted {
@@ -122,9 +116,8 @@ func owningModule(importPath string, kinds map[string]string) string {
 
 // goImports lists the imports of every .go file of the module in dir, build constraints
 // ignored, nested modules, vendor, testdata and hidden directories left out.
-func goImports(dir string) []goImport {
-	var out []goImport
-	fset := token.NewFileSet()
+func goImports(dir string) []importparse.Import {
+	var out []importparse.Import
 	_ = filepath.WalkDir(dir, func(full string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -136,7 +129,7 @@ func goImports(dir string) []goImport {
 			return nil
 		}
 		if strings.HasSuffix(d.Name(), ".go") {
-			out = append(out, fileImports(fset, dir, full)...)
+			out = append(out, fileImports(dir, full)...)
 		}
 		return nil
 	})
@@ -155,22 +148,14 @@ func skipGoDir(dir, full, name string) bool {
 	return statErr == nil
 }
 
-// fileImports lists the imports of one .go file; a file that does not parse has none.
-func fileImports(fset *token.FileSet, dir, full string) []goImport {
-	f, parseErr := parser.ParseFile(fset, full, nil, parser.ImportsOnly)
-	if parseErr != nil || f == nil {
+// fileImports lists the imports of one .go file; a file that cannot be read or parsed has none.
+func fileImports(dir, full string) []importparse.Import {
+	src, err := os.ReadFile(full)
+	if err != nil {
 		return nil
 	}
 	rel, _ := filepath.Rel(dir, full)
-	var out []goImport
-	for _, spec := range f.Imports {
-		p, unquoteErr := strconv.Unquote(spec.Path.Value)
-		if unquoteErr != nil {
-			continue
-		}
-		out = append(out, goImport{file: filepath.ToSlash(rel), line: fset.Position(spec.Path.Pos()).Line, path: p})
-	}
-	return out
+	return importparse.GoFile(filepath.ToSlash(rel), src)
 }
 
 // goModLine is the line of the require of mod in go.mod, 1 when it is not found.
