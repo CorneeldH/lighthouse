@@ -578,6 +578,21 @@ describe('PrioritiesTab', () => {
       expect(stored().milestones).toBeNull()
     })
 
+    it('Select none in the dropdown leaves the choices of a hidden repo alone', async () => {
+      const data = { ...MANY, repos: [...MANY.repos, { slug: 'a/y', issues: [mk(4, B)], milestones: [{ number: 2, title: 'Beta', url: 'u-m2', description: '', done: 0, open: 1 }] }] }
+      stub(() => json(data))
+      renderTab()
+      await screen.findByTestId('view-deps')
+      fireEvent.click(tab())
+      await screen.findByTestId('view-status')
+      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Milestone filter All (7)' }))
+      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Select none' }))
+      expect(stored().milestones).toEqual(['a/y#m2'])
+      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
+      expect(cards()).toEqual(['4'])
+    })
+
     it('a checkbox in the milestone dropdown hides only that milestone', async () => {
       const menu = await openMenu()
       fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'M2' }))
