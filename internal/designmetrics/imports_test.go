@@ -20,6 +20,12 @@ const (
 	fileGoMod             = "go.mod"
 	fileCliMain           = "cli/main.go"
 	fileStoreA            = "store/a.go"
+	fileDispatch          = "dispatch/q.go"
+	fileForgeGH           = "forge/gh.go"
+	fileForgePy           = "forge/gh.py"
+	pyConst               = "X = 1\n"
+	fileStoreRelPy        = "store/rel.py"
+	fileSrcStoreDBPy      = "src/app/store/db.py"
 )
 
 var importLayers = Contract{Name: contractLayers, Kind: "layers", Layers: []string{"cli", "dispatch", "store"}}
@@ -114,7 +120,7 @@ func TestGoForbiddenViolation(t *testing.T) {
 		fileGoMod:        goModRoot,
 		"store/db.go":    goFile("store", "example.com/m/forge", "example.com/m/cli"),
 		fileCliMain:      goFile("cli", "example.com/m/forge"),
-		"forge/gh.go":    goFile("forge", "example.com/m/forge/sub"),
+		fileForgeGH:      goFile("forge", "example.com/m/forge/sub"),
 		"forge/sub/s.go": goFile("sub"),
 	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
 	if got := violations(t, res, contractForbidden); got != 1 {
@@ -151,8 +157,8 @@ func TestTSLayersViolation(t *testing.T) {
 func TestPythonForbiddenViolation(t *testing.T) {
 	res := measureImports(t, map[string]string{
 		"store/db.py":       "import forge.gh\nimport os\n",
-		"store/rel.py":      "from ..forge import gh\n",
-		"forge/gh.py":       "X = 1\n",
+		fileStoreRelPy:      "from ..forge import gh\n",
+		fileForgePy:         "X = 1\n",
 		"forge/__init__.py": "",
 	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
 	if got := violations(t, res, contractForbidden); got != 2 {
@@ -162,7 +168,7 @@ func TestPythonForbiddenViolation(t *testing.T) {
 
 func TestPythonLayersViolation(t *testing.T) {
 	res := measureImports(t, map[string]string{
-		"src/app/store/db.py":   "from app.cli import main\nfrom . import util\nimport numpy\n",
+		fileSrcStoreDBPy:        "from app.cli import main\nfrom . import util\nimport numpy\n",
 		"src/app/store/util.py": "X = 1\n",
 		"src/app/cli/main.py":   "from ..store import db\n",
 	}, nil, Contract{Name: contractLayers, Kind: "layers", Layers: []string{"src/app/cli", "src/app/store"}})
@@ -222,9 +228,11 @@ func TestNoContractsIsNoRecord(t *testing.T) {
 
 func TestZeroViolationsWritesZeroPerContract(t *testing.T) {
 	res := measureImports(t, map[string]string{
-		fileGoMod:   goModRoot,
-		fileCliMain: goFile("cli", "example.com/m/store"),
-		fileStoreA:  goFile("store"),
+		fileGoMod:    goModRoot,
+		fileCliMain:  goFile("cli", "example.com/m/store"),
+		fileStoreA:   goFile("store"),
+		fileDispatch: goFile("dispatch"),
+		fileForgeGH:  goFile("forge"),
 	}, nil, importLayers, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
 	if len(res.Scores) != 2 {
 		t.Fatalf("scores = %+v, want one per contract", res.Scores)
@@ -241,7 +249,7 @@ func TestZeroViolationsWritesZeroPerContract(t *testing.T) {
 }
 
 func TestDetailListsFirstFiveViolations(t *testing.T) {
-	files := map[string]string{fileGoMod: goModRoot, fileCliMain: goFile("cli")}
+	files := map[string]string{fileGoMod: goModRoot, fileCliMain: goFile("cli"), fileDispatch: goFile("dispatch")}
 	for i := range 6 {
 		files[fmt.Sprintf("store/f%d.go", i)] = goFile("store", "example.com/m/cli")
 	}
@@ -257,10 +265,10 @@ func TestDetailListsFirstFiveViolations(t *testing.T) {
 
 func TestHeadIsSumOverContracts(t *testing.T) {
 	res := measureImports(t, map[string]string{
-		fileGoMod:     goModRoot,
-		fileStoreA:    goFile("store", "example.com/m/cli", "example.com/m/forge"),
-		fileCliMain:   goFile("cli"),
-		"forge/gh.go": goFile("forge"),
+		fileGoMod:   goModRoot,
+		fileStoreA:  goFile("store", "example.com/m/cli", "example.com/m/forge"),
+		fileCliMain: goFile("cli"),
+		fileForgeGH: goFile("forge"),
 	}, nil, importLayers, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
 	if res.Head == nil || *res.Head != 2 {
 		t.Errorf("head = %v, want 2", res.Head)
@@ -289,7 +297,7 @@ func TestPythonAbsoluteFallsBackToSrc(t *testing.T) {
 	res := measureImports(t, map[string]string{
 		"app/other.py":        "X = 1\n",
 		"src/app/cli/main.py": "X = 1\n",
-		"src/app/store/db.py": "from app.cli import main\n",
+		fileSrcStoreDBPy:      "from app.cli import main\n",
 	}, nil, Contract{Name: contractLayers, Kind: "layers", Layers: []string{"src/app/cli", "src/app/store"}})
 	if got := violations(t, res, contractLayers); got != 1 {
 		t.Errorf("violations = %v, want 1; detail %q", got, res.Detail)
@@ -298,10 +306,77 @@ func TestPythonAbsoluteFallsBackToSrc(t *testing.T) {
 
 func TestPythonRelativeImportOutsideRepoIgnored(t *testing.T) {
 	res := measureImports(t, map[string]string{
-		"store/rel.py": "from ...forge import gh\n",
-		"forge/gh.py":  "X = 1\n",
+		fileStoreRelPy: "from ...forge import gh\n",
+		fileForgePy:    "X = 1\n",
 	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
 	if got := violations(t, res, contractForbidden); got != 0 {
 		t.Errorf("violations = %v, want 0; detail %q", got, res.Detail)
+	}
+}
+
+func TestMissingContractPathIsInDetail(t *testing.T) {
+	res := measureImports(t, map[string]string{
+		fileGoMod:   goModRoot,
+		fileCliMain: goFile("cli"),
+		fileStoreA:  goFile("store", "example.com/m/cli"),
+	}, nil, importLayers, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store", "cli/main.go"}, To: []string{"forge"}})
+	if res.Status != StatusMeasured || violations(t, res, contractLayers) != 1 || violations(t, res, contractForbidden) != 0 {
+		t.Fatalf("status = %q, scores = %+v; a missing path changes neither", res.Status, res.Scores)
+	}
+	want := []string{
+		contractLayers + ": 1", "store/a.go:3 → cli", contractLayers + ": pad dispatch bestaat niet",
+		contractForbidden + ": 0", contractForbidden + ": pad forge bestaat niet",
+	}
+	if !slices.Equal(res.Detail, want) {
+		t.Errorf("detail = %q, want %q", res.Detail, want)
+	}
+}
+
+func TestTSJSSpecifierFindsTSFile(t *testing.T) {
+	// NodeNext style: './gh.js' names the source gh.ts, './view.jsx' names view.tsx.
+	res := measureImports(t, map[string]string{
+		"web/store/db.ts":    "import { gh } from '../forge/gh.js'\nimport { v } from '../forge/view.jsx'\n",
+		"web/forge/gh.ts":    "export const gh = 1\n",
+		"web/forge/view.tsx": "export const v = 1\n",
+	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"web/store"}, To: []string{"web/forge"}})
+	if got := violations(t, res, contractForbidden); got != 2 {
+		t.Errorf("violations = %v, want 2; detail %q", got, res.Detail)
+	}
+}
+
+func TestPythonFromImportsSubmodule(t *testing.T) {
+	// `from app import cli` imports the package app/cli, not app itself.
+	res := measureImports(t, map[string]string{
+		"src/app/__init__.py":     "",
+		"src/app/cli/__init__.py": "",
+		fileSrcStoreDBPy:          "from app import cli\n",
+	}, nil, Contract{Name: contractLayers, Kind: "layers", Layers: []string{"src/app/cli", "src/app/store"}})
+	if got := violations(t, res, contractLayers); got != 1 {
+		t.Errorf("violations = %v, want 1; detail %q", got, res.Detail)
+	}
+}
+
+func TestPythonRelativeFromImportsSubmodule(t *testing.T) {
+	// `from .. import forge` in store/ imports the package forge at the root.
+	res := measureImports(t, map[string]string{
+		fileStoreRelPy: "from .. import forge\n",
+		fileForgePy:    pyConst,
+	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
+	if got := violations(t, res, contractForbidden); got != 1 {
+		t.Errorf("violations = %v, want 1; detail %q", got, res.Detail)
+	}
+}
+
+func TestPythonFromImportsNameFallsBackToModule(t *testing.T) {
+	// helper is a name in forge/gh.py, not a submodule: the target is forge/gh.py.
+	res := measureImports(t, map[string]string{
+		"store/db.py": "from forge.gh import helper\n",
+		fileForgePy:   pyConst,
+	}, nil, Contract{Name: contractForbidden, Kind: "forbidden", From: []string{"store"}, To: []string{"forge"}})
+	if got := violations(t, res, contractForbidden); got != 1 {
+		t.Errorf("violations = %v, want 1; detail %q", got, res.Detail)
+	}
+	if !slices.Contains(res.Detail, "store/db.py:1 → forge/gh.py") {
+		t.Errorf("detail = %q", res.Detail)
 	}
 }

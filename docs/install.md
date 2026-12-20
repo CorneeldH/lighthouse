@@ -714,12 +714,15 @@ haar staan (later in de lijst). Met bovenstaande lijst is `internal/store` dat `
 importeert een overtreding, `internal/cli` dat `internal/store` importeert niet; binnen dezelfde laag
 mag alles. Een bestand hoort bij de diepste laag of map die een padvoorvoegsel van zijn pad is.
 `forbidden` telt elke import van iets onder `to` door iets onder `from`. Een onbekende sleutel of
-`kind`, een lege lijst of een dubbele `name` laat alleen de meting falen. Zonder contracten is de status
+`kind`, een lege lijst, een dubbele `name`, een pad dat `.`, absoluut of buiten de repo is (`..`) of
+een map die bij `forbidden` zowel in `from` als in `to` staat laat alleen de meting falen. Een pad dat in
+de boom niet bestaat meet altijd 0; het detail meldt het als `<naam>: pad <p> bestaat niet`. Zonder contracten is de status
 *geen contracten*: geen record, geen kopwaarde, nooit opvallend.
 
 Imports worden gelezen voor Go (via het modulepad uit `go.mod`), JS/TS (relatieve specifiers; `.js`,
-`.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`) en Python (`.py`; absolute modules zoeken vanaf de repowortel en
-`src/`). De lexer is eenvoudig: een gemiste dynamische import wordt aanvaard.
+`.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`; een niet-bestaand `./x.js` wordt `./x.ts` of `./x.tsx`) en Python
+(`.py`; absolute modules zoeken vanaf de repowortel en `src/`; `from m import a` telt als import van
+submodule `m/a` als die bestaat, anders van `m`). De lexer is eenvoudig: een gemiste dynamische import wordt aanvaard.
 
 ### Inzet, kosten en tokens
 

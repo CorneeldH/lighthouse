@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -145,14 +146,17 @@ func (r *rawConfig) apply(c Config) Config {
 	return c
 }
 
-// cleanPaths drops the trailing slash of each path; an empty entry stays empty so validation sees it.
+// cleanPaths cleans each path (path.Clean, so no trailing slash); an empty entry stays empty so
+// validation sees it.
 func cleanPaths(in []string) []string {
 	if in == nil {
 		return nil
 	}
 	out := make([]string, len(in))
 	for i, p := range in {
-		out[i] = strings.TrimRight(p, "/")
+		if p != "" {
+			out[i] = path.Clean(p)
+		}
 	}
 	return out
 }
@@ -212,6 +216,7 @@ func validateContracts(contracts []Contract) []error {
 			requirePaths(at, "from", ct.From, true)
 			requirePaths(at, "to", ct.To, true)
 			requirePaths(at, "layers", ct.Layers, false)
+			disjoint(at, ct.From, ct.To)
 		default:
 			at("kind", fmt.Sprintf("must be \"layers\" or \"forbidden\", got %q", ct.Kind))
 		}
@@ -230,5 +235,25 @@ func requirePaths(at func(key, rule string), key string, paths []string, need bo
 	}
 	if slices.Contains(paths, "") {
 		at(key, "must not contain an empty path")
+	}
+	for _, p := range paths {
+		if outsideRepo(p) {
+			at(key, fmt.Sprintf("must be a directory inside the repo, got %q", p))
+		}
+	}
+}
+
+// outsideRepo reports whether the cleaned path p is the repo root itself, absolute, or above the root.
+func outsideRepo(p string) bool {
+	return p == "." || path.IsAbs(p) || p == ".." || strings.HasPrefix(p, "../")
+}
+
+// disjoint reports each directory of to that is also in from: such a contract forbids a directory
+// to import itself.
+func disjoint(at func(key, rule string), from, to []string) {
+	for _, p := range to {
+		if p != "" && slices.Contains(from, p) {
+			at("to", fmt.Sprintf("shares a directory with from: %q", p))
+		}
 	}
 }

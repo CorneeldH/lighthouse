@@ -24,7 +24,8 @@ const (
 )
 
 var (
-	jsExts       = []string{".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
+	jsExts       = []string{".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"} // the JavaScript ones first
+	tsExts       = []string{".ts", ".tsx"}
 	goModuleRe   = regexp.MustCompile(`(?m)^module\s+"?([^\s"]+)"?`)
 	pyRootPrefix = []string{"", "src"} // where an absolute Python module is looked up
 )
@@ -69,7 +70,7 @@ func (Imports) Measure(ctx context.Context, o Options) (Result, error) {
 		return Result{}, err
 	}
 	edges := resolveImports(contents, modules, idx)
-	return importsResult(o.Cfg.Contracts, edges), nil
+	return importsResult(o.Cfg.Contracts, edges, idx), nil
 }
 
 func newTreeIndex(sizes map[string]int) treeIndex {
@@ -150,7 +151,9 @@ func fileImports(file, src string, modules []goModule, idx treeIndex) []importEd
 		}
 	case ".py":
 		for _, imp := range pyImports(src) {
-			out = append(out, importEdge{file, imp.Line, pyTarget(file, imp, idx)})
+			for _, t := range pyTargets(file, imp, idx) {
+				out = append(out, importEdge{file, imp.Line, t})
+			}
 		}
 	default:
 		for _, imp := range jsImports(src) {
@@ -207,7 +210,50 @@ func jsTarget(file, spec string, idx treeIndex) string {
 			return p + ext
 		}
 	}
+	if base, ok := cutJSExt(p); ok {
+		for _, ext := range tsExts {
+			if idx.files[base+ext] {
+				return base + ext
+			}
+		}
+	}
 	return existing(p, idx)
+}
+
+// cutJSExt strips a JavaScript extension from p. A TS source imports its sibling gh.ts as
+// './gh.js' (NodeNext), so a missing .js/.jsx/.mjs/.cjs target is retried with the TS extensions.
+func cutJSExt(p string) (string, bool) {
+	ext := path.Ext(p)
+	if slices.Contains(jsExts[:4], ext) {
+		return strings.TrimSuffix(p, ext), true
+	}
+	return "", false
+}
+
+// pyTargets resolves a Python import. For `from m import a, b` each name is tried as the submodule
+// m.a first (a file a.py or a directory); a name that is no submodule falls back to m itself.
+func pyTargets(file string, imp rawImport, idx treeIndex) []string {
+	if imp.Names == "" {
+		return []string{pyTarget(file, imp, idx)}
+	}
+	var out []string
+	fallback := false
+	for _, name := range strings.Split(imp.Names, ",") {
+		sub := imp
+		sub.Spec = imp.Spec + "." + name
+		if strings.HasSuffix(imp.Spec, ".") {
+			sub.Spec = imp.Spec + name
+		}
+		if t := pyTarget(file, sub, idx); t != "" {
+			out = append(out, t)
+		} else {
+			fallback = true
+		}
+	}
+	if fallback {
+		out = append(out, pyTarget(file, imp, idx))
+	}
+	return out
 }
 
 // pyTarget resolves a module: a relative one against the package of file (one dot is its own
@@ -278,8 +324,20 @@ func breaks(c Contract, e importEdge) bool {
 	return false
 }
 
+// missingPaths is a detail line for each directory of c that is not in the tree: such a contract
+// measures 0 forever, which the detail shows without changing the value.
+func missingPaths(c Contract, idx treeIndex) []string {
+	var out []string
+	for _, p := range slices.Concat(c.Layers, c.From, c.To) {
+		if existing(p, idx) == "" {
+			out = append(out, fmt.Sprintf("%s: pad %s bestaat niet", c.Name, p))
+		}
+	}
+	return out
+}
+
 // importsResult counts per contract, the head being the sum over all contracts.
-func importsResult(contracts []Contract, edges []importEdge) Result {
+func importsResult(contracts []Contract, edges []importEdge, idx treeIndex) Result {
 	slices.SortFunc(edges, func(a, b importEdge) int {
 		if c := strings.Compare(a.file, b.file); c != 0 {
 			return c
@@ -305,6 +363,7 @@ func importsResult(contracts []Contract, edges []importEdge) Result {
 		for _, e := range broken[:min(importsTop, len(broken))] {
 			res.Detail = append(res.Detail, fmt.Sprintf("%s:%d → %s", e.file, e.line, e.target))
 		}
+		res.Detail = append(res.Detail, missingPaths(c, idx)...)
 	}
 	return res
 }

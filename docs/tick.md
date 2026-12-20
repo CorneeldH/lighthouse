@@ -1278,7 +1278,8 @@ cron = "0 5 1 * *"
 **Zonder agent.** Zoals `measure-recovery` heeft de job geen poort die overslaat en geen agent: de
 controller draait de meting synchroon in zijn eigen proces, zonder werkplek, branch of PR. Een fout in
 één as maakt alleen die as *niet gemeten* in de ronde; de job faalt alleen bij een fout die geen as is
-(db niet schrijfbaar, repo onleesbaar) of bij een mislukte publicatie van het beslisissue.
+(db niet schrijfbaar, repo onleesbaar), bij een configfout in `[design_metrics]` of een contract, of bij een
+mislukte publicatie van het beslisissue.
 
 **Assen.** `duplication`, `imports`, `change_amp` (per maand) en `hotspots`; zo staan ze ook in het rapport. Duplicatie meet op genormaliseerde
 regels: `lines` zijn de regelposities van de eerste plek van elke kloongroep, `ratio` is `lines` gedeeld

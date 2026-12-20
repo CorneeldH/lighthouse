@@ -136,3 +136,44 @@ func TestNoContractsIsEmpty(t *testing.T) {
 		t.Fatalf("Contracts = %+v, want none", got.Contracts)
 	}
 }
+
+func TestContractPathsAreCleaned(t *testing.T) {
+	got, err := LoadConfig(writeToml(t, "[[design_metrics.contracts]]\nname = \"a\"\nkind = \"layers\"\nlayers = [\"internal/./cli/\", \"internal//store\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"internal/cli", "internal/store"}; !reflect.DeepEqual(got.Contracts[0].Layers, want) {
+		t.Fatalf("Layers = %q, want %q", got.Contracts[0].Layers, want)
+	}
+}
+
+func TestContractPathOutsideRepoIsError(t *testing.T) {
+	const wantRule = "must be a directory inside the repo"
+	cases := map[string]struct{ list, key string }{
+		"dot":         {"layers = [\".\", \"a\"]", "contracts[0].layers"},
+		"dot slash":   {"layers = [\"./\", \"a\"]", "contracts[0].layers"},
+		"absolute":    {"layers = [\"/etc\", \"a\"]", "contracts[0].layers"},
+		"parent":      {"layers = [\"..\", \"a\"]", "contracts[0].layers"},
+		"escaping":    {"layers = [\"a/../../b\", \"a\"]", "contracts[0].layers"},
+		"from escape": {"from = [\"../x\"]\nto = [\"a\"]", "contracts[0].from"},
+	}
+	for name, c := range cases {
+		kind := "layers"
+		if strings.HasPrefix(c.list, "from") {
+			kind = "forbidden"
+		}
+		body := "[[design_metrics.contracts]]\nname = \"a\"\nkind = \"" + kind + "\"\n" + c.list + "\n"
+		_, err := LoadConfig(writeToml(t, body))
+		if err == nil || !strings.Contains(err.Error(), "design_metrics."+c.key+" "+wantRule) {
+			t.Errorf("%s: err = %v, want design_metrics.%s %s", name, err, c.key, wantRule)
+		}
+	}
+}
+
+func TestForbiddenFromAndToShareDirectoryIsError(t *testing.T) {
+	body := "[[design_metrics.contracts]]\nname = \"a\"\nkind = \"forbidden\"\nfrom = [\"x\", \"y\"]\nto = [\"z\", \"y/\"]\n"
+	_, err := LoadConfig(writeToml(t, body))
+	if err == nil || !strings.Contains(err.Error(), `design_metrics.contracts[0].to shares a directory with from: "y"`) {
+		t.Errorf("err = %v, want design_metrics.contracts[0].to naming the shared directory", err)
+	}
+}

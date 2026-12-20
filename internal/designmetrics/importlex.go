@@ -12,6 +12,7 @@ type rawImport struct {
 	Line     int
 	Spec     string
 	Relative bool
+	Names    string // Python `from … import`: the imported names, comma-joined; "*" is left out
 }
 
 // jsImportRe finds the opening quote of the literal specifier of an import, export … from,
@@ -21,7 +22,7 @@ var jsImportRe = regexp.MustCompile(`\b(?:import\s*(?:[\w$*{}\s,]+?\s*from\s*)?|
 // Python import statements, in source whose comments and strings are masked.
 var (
 	pyImportRe = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([\w. \t,]+)`)
-	pyFromRe   = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import\b`)
+	pyFromRe   = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]*(\([^)]*\)|[\w \t,*]+)`)
 )
 
 // jsImports returns the relative imports of JS/TS source with a literal specifier, in source order.
@@ -57,7 +58,8 @@ func pyImports(src string) []rawImport {
 	}
 	for _, m := range pyFromRe.FindAllStringSubmatchIndex(masked, -1) {
 		spec := masked[m[2]:m[3]]
-		all = append(all, found{m[2], rawImport{Spec: spec, Relative: strings.HasPrefix(spec, ".")}})
+		names := pyNames(masked[m[4]:m[5]])
+		all = append(all, found{m[2], rawImport{Spec: spec, Relative: strings.HasPrefix(spec, "."), Names: names}})
 	}
 	slices.SortStableFunc(all, func(a, b found) int { return a.at - b.at })
 	out := make([]rawImport, 0, len(all))
@@ -66,6 +68,17 @@ func pyImports(src string) []rawImport {
 		out = append(out, f.imp)
 	}
 	return out
+}
+
+// pyNames is the comma-joined names of a `from … import` list, aliases and "*" left out.
+func pyNames(list string) string {
+	var names []string
+	for _, item := range strings.Split(strings.Trim(list, "() \t"), ",") {
+		if f := strings.Fields(item); len(f) > 0 && f[0] != "*" {
+			names = append(names, f[0])
+		}
+	}
+	return strings.Join(names, ",")
 }
 
 // lineAt is the 1-based line of byte offset at.
