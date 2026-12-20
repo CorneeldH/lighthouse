@@ -4,7 +4,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 
 ## Known deviations
 
-- `COULD NOT CHECK` exits 3 in `imports`, `complexity`, `lint`, `roborev-gate` and `evidence`, but exits 2 in `architecture`, `agent-audit`, `check-instructions`, `direction check`, `direction refs`, `checkpoint-scan` and `check-hooks`, and 1 in `pins lane` → #993.
+- `COULD NOT CHECK` exits 3 everywhere, except that `checkpoint-scan` keeps exit 2 for a usage error (printed with a `COULD NOT CHECK` line, because its hook reads 1 as findings) and for limit outcomes, which print no such line: BLOCKED (volume or remote rule), an abort at the memory ceiling and a chunk whose `git push` failed → #993.
 - `pr-body-gate` exits 64 for a usage error, the scan gates exit 0 or 10 and `triage` exits 2 for a panic: each follows the contract of its caller, so it stays.
 - Cobra usage errors (an unknown flag, a wrong number of arguments) exit 1, not 2, in every command that does not catch them itself → #994.
 
@@ -125,7 +125,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `pause` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | → #992 | none |
 | `pins` | no | group | group | group | group |
 | `pins check` | no | flag | yes | yes | none |
-| `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | yes | → #992 | none |
+| `pins lane` | no | it writes issues and draft PRs on the forge; they are the result | yes | yes | none |
 | `plan-review-record` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `plan-review-record accept-open` | no | it rewrites the round file in the attempt directory; the file is the result | yes | the exit codes are in the help of the parent command | none |
 | `plan-review-record pr-open-points` | no | it prints markdown blocks for the PR body | yes | the exit codes are in the help of the parent command | none |

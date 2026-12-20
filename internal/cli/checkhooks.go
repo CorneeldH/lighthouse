@@ -16,7 +16,7 @@ var hooksCheck = func(root string, out, errOut io.Writer) int {
 }
 
 // checkHooksAfterInit runs the hook check on root with all output on errOut. It never changes
-// the exit code of init: a finding (1) or a check that could not run (2) ends as one hint line
+// the exit code of init: a finding (1) or a check that could not run (3) ends as one hint line
 // that says which of the two it was.
 func checkHooksAfterInit(root string, errOut io.Writer) {
 	switch hooksCheck(root, errOut, errOut) {
@@ -38,8 +38,8 @@ func newCheckHooksCommand() *cobra.Command {
 		Long: "Checks the hooks registered in .claude/settings.json: that the interpreter and the\n" +
 			"scripts exist, that line endings are fit for the shell, and that each registered\n" +
 			"hook starts in a smoketest.\n" +
-			"Exit: 0 every hook can run | 1 at least one finding | 2 COULD NOT CHECK (no repo\n" +
-			"root, unreadable settings) or wrong usage.\n" +
+			"Exit: 0 every hook can run | 1 at least one finding | 2 wrong usage | 3 COULD NOT CHECK\n" +
+			"(no repo root, unreadable settings).\n" +
 			"The repo root is LIGHTHOUSE_REPO_ROOT, else git. init runs this check after it wrote,\n" +
 			"on stderr, and it never changes the exit code of init.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
