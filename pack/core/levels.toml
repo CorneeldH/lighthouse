@@ -48,6 +48,7 @@ on = [
 
 [light.components]
 commit-test-gate = "off"
+test-weakening-check = "log"
 secret-scan = "off"
 vuln-scan = "off"
 memory-gate = "log"
@@ -71,6 +72,7 @@ glossary = "off"
 labels = false
 
 [standard.components]
+test-weakening-check = "log"
 "skill:review-spec" = "off"
 "skill:review-plan" = "off"
 
@@ -78,6 +80,7 @@ labels = false
 labels = true
 
 [strict.components]
+test-weakening-check = "log"
 
 [strict.flags]
 labels = true

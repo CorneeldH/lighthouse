@@ -1,6 +1,8 @@
 package hooks
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/hook"
+	"github.com/CorneeldH/lighthouse/internal/levels"
 )
 
 const weakeningFixtures = "testdata/test-weakening-check"
@@ -295,6 +298,41 @@ func TestOnStandGivesSystemMessageNoBlock(t *testing.T) {
 		if !strings.Contains("\n"+got+"\n", "\n"+line+"\n") {
 			t.Errorf("systemMessage %q lacks %q", got, line)
 		}
+	}
+}
+
+// red if hook.Run on stand on blocks, drops the systemMessage line, or the hook is not found by
+// its registered name.
+func TestOnStandThroughHookRunPrintsSystemMessageExitZero(t *testing.T) {
+	r := seeded(t)
+	env := hook.Env{Root: r.dir, Level: levels.Installed{Level: "strict", Components: map[string]levels.Stand{"test-weakening-check": levels.StandOn}}}
+	id := r.nextID()
+	run := func(mode string) (int, string, string) {
+		raw, err := json.Marshal(map[string]any{
+			"session_id": "s1", "tool_use_id": id, "cwd": r.dir,
+			"tool_input": map[string]any{"command": "git commit -m x"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut bytes.Buffer
+		code := hook.Run(context.Background(), "test-weakening-check", mode, bytes.NewReader(raw), &out, &errOut, env)
+		return code, out.String(), errOut.String()
+	}
+	if code, out, errOut := run("pre"); code != 0 || errOut != "" {
+		t.Fatalf("pre: code %d, out %q, err %q", code, out, errOut)
+	}
+	r.commit("skip", "test: skip")
+	code, out, errOut := run("post")
+	if code != 0 || errOut != "" {
+		t.Fatalf("post: code %d, err %q, want exit 0 and no stderr", code, errOut)
+	}
+	var printed map[string]any
+	if err := json.Unmarshal([]byte(out), &printed); err != nil {
+		t.Fatalf("stdout %q is not one JSON object: %v", out, err)
+	}
+	if msg, _ := printed["systemMessage"].(string); !strings.Contains(msg, "added-skip: ") {
+		t.Fatalf("systemMessage %q, want an added-skip line", msg)
 	}
 }
 
