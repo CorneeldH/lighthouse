@@ -110,7 +110,7 @@ func triageScenario(t *testing.T, i int, asJSON bool) runOutcome {
 	opts.JSON = asJSON
 	var out, errOut bytes.Buffer
 	err := triage(context.Background(), fx.env, opts, fx.db, &out, &errOut)
-	r := strings.NewReplacer(fx.dir, "<repo0>", fx.env.HostToml, "<host.toml>")
+	r := strings.NewReplacer(append(jsonPathPairs(fx.dir, "<repo0>"), jsonPathPairs(fx.env.HostToml, "<host.toml>")...)...)
 	clean := func(s string) string { return testHost.ReplaceAllString(r.Replace(s), "http://forge") }
 	return runOutcome{clean(out.String()), clean(errOut.String()), err}
 }

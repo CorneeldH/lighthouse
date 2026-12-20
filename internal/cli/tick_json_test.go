@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -85,6 +86,13 @@ func holdTickLock(t *testing.T, env tickEnv) {
 	t.Cleanup(func() { _ = held.Close() })
 }
 
+// jsonPathPairs returns the replacer pairs for path: the raw form and the form inside a JSON
+// string, which differ when the path holds a backslash (the CI TMPDIR does).
+func jsonPathPairs(path, with string) []string {
+	esc, _ := json.Marshal(path)
+	return []string{path, with, strings.Trim(string(esc), `"`), with}
+}
+
 // tickScenario runs scenario i once, with or without --json, and returns its output with the
 // paths and the forge port replaced.
 func tickScenario(t *testing.T, i int, asJSON bool) runOutcome {
@@ -92,9 +100,9 @@ func tickScenario(t *testing.T, i int, asJSON bool) runOutcome {
 	c := tickScenarios[i].setup(t)
 	var out, errOut bytes.Buffer
 	err := tickWith(context.Background(), c.env, c.db, &out, &errOut, asJSON)
-	pairs := []string{c.env.HostToml, "<host.toml>"}
+	pairs := jsonPathPairs(c.env.HostToml, "<host.toml>")
 	for n, p := range c.paths {
-		pairs = append(pairs, p, fmt.Sprintf("<repo%d>", n))
+		pairs = append(pairs, jsonPathPairs(p, fmt.Sprintf("<repo%d>", n))...)
 	}
 	clean := func(s string) string {
 		return testHost.ReplaceAllString(strings.NewReplacer(pairs...).Replace(s), "http://forge")
