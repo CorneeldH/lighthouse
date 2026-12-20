@@ -257,3 +257,63 @@ func TestFormatTimeline(t *testing.T) {
 		})
 	}
 }
+
+// TestTrajectoryJSON pins the whole line: one line, the window, the moments with their marks
+// (an unanswered question stays recognizable), and the causes in precedence order with their
+// duration in seconds, not nanoseconds.
+func TestTrajectoryJSON(t *testing.T) {
+	r := newTRRig(t, false)
+	code, out, errOut := r.run(append(r.base("7"), "--json")...)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if strings.Count(out, "\n") != 1 || !strings.HasSuffix(out, "\n") {
+		t.Fatalf("want exactly one line, got %q", out)
+	}
+	want := `{"window":{"start":"2026-11-20T09:00:00Z","end":"2026-11-20T12:20:00Z"},` +
+		`"questions":[{"at":"2026-11-20T09:30:00Z","run_id":1,"estimate":false,"unanswered":true}],` +
+		`"answers":[],"takeovers":[],` +
+		`"by_cause":[` +
+		`{"cause":"active","duration":1800,"estimate":false,"running":false,"inclusive_ci_review":false},` +
+		`{"cause":"human","duration":10200,"estimate":false,"running":true,"inclusive_ci_review":false}]}` + "\n"
+	if out != want {
+		t.Errorf("json =\n%s\nwant\n%s", out, want)
+	}
+}
+
+func TestTrajectoryJSONUnknownIssue(t *testing.T) {
+	r := newTRRig(t, true)
+	code, out, errOut := r.run(append(r.base("8"), "--json")...)
+	if code != 1 || !strings.Contains(errOut, "no trajectory for issue 8") || out != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 1, empty stdout and the message", code, out, errOut)
+	}
+}
+
+// A moment of each kind and a cause with each flag, in the fixed cause order.
+func TestTrajectoryDocFlagsAndOrder(t *testing.T) {
+	tl := telemetry.TrajectoryTimeline{
+		Window:    telemetry.Interval{Start: trAt(0), End: trAt(180)},
+		Questions: []telemetry.Moment{{At: trAt(30), RunID: 1, Answered: true}, {At: trAt(150), SessionID: 2, Estimate: true}},
+		Answers:   []telemetry.Moment{{At: trAt(60), RunID: 2, Estimate: true}},
+		Takeovers: []telemetry.Moment{{At: trAt(120), SessionID: 2, Reason: "session"}},
+		ByCause: map[telemetry.Cause]telemetry.CauseTotal{
+			telemetry.CausePickup: {Duration: 5 * time.Minute, Estimate: true},
+			telemetry.CauseActive: {Duration: time.Hour + 30*time.Second, InclusiveCIReview: true},
+		},
+	}
+	var b bytes.Buffer
+	if err := writeJSON(&b, newTrajectoryDoc(tl)); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"window":{"start":"2026-11-20T09:00:00Z","end":"2026-11-20T12:00:00Z"},` +
+		`"questions":[{"at":"2026-11-20T09:30:00Z","run_id":1,"estimate":false,"unanswered":false},` +
+		`{"at":"2026-11-20T11:30:00Z","session_id":2,"estimate":true,"unanswered":true}],` +
+		`"answers":[{"at":"2026-11-20T10:00:00Z","run_id":2,"estimate":true}],` +
+		`"takeovers":[{"at":"2026-11-20T11:00:00Z","session_id":2,"estimate":false,"reason":"session"}],` +
+		`"by_cause":[` +
+		`{"cause":"active","duration":3630,"estimate":false,"running":false,"inclusive_ci_review":true},` +
+		`{"cause":"pickup","duration":300,"estimate":true,"running":false,"inclusive_ci_review":false}]}` + "\n"
+	if b.String() != want {
+		t.Errorf("json =\n%s\nwant\n%s", b.String(), want)
+	}
+}

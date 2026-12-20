@@ -176,7 +176,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `telemetry timeline` | no | default | → #991 | yes | none |
 | `telemetry trajectories` | no | default | → #991 | yes | none |
 | `tick` | no | → #990 | → #991 | → #992 | none |
-| `trajectory` | no | → #989 | → #991 | yes | none |
+| `trajectory` | no | flag | → #991 | yes | none |
 | `triage` | no | → #990 | yes | → #992 | none |
 | `turn-roots` | no | it prints one checkout per line for the Stop hook that reads it | yes | yes | payload |
 | `unblock-dependents` | no | it writes comments and labels and prints a summary that also goes to $GITHUB_STEP_SUMMARY | → #991 | → #992 | none |
