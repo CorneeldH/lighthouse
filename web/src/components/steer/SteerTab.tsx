@@ -150,7 +150,7 @@ function Entries({ row, id }: { row: SteerRow; id: string }): JSX.Element {
 
 function Row({ row, machines, now }: { row: SteerRow; machines: SteerMachine[]; now: number }): JSX.Element {
   const [open, setOpen] = useState(false)
-  const id = `steer-entries-${row.name}`
+  const id = `steer-entries-${row.kind}-${row.name}`
   const hasEntries = row.entries_total > 0
   return (
     <Fragment>
@@ -270,7 +270,7 @@ function RepoBody({ current, steer, loading }: { current: LevelRepo; steer: Stee
   if (loading) return <p>Loading…</p>
   if (steer === undefined) return null
   if (!steer.available) return <p>{steer.reason}</p>
-  if (steer.report === null) return null
+  if (steer.report === null) return <EmptyState what={`No report for ${current.repo}`} next="Reload the page; if it stays empty, run `lighthouse steer --json` in that repo." />
   return <ReportView report={steer.report} repo={current.repo} />
 }
 

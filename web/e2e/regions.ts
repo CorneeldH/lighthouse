@@ -21,7 +21,7 @@ export const REGIONS: Record<TabName, string[]> = {
   ],
   priorities: ['region:Priorities', 'group:View', 'testid:view-deps', 'testid:node-test/repo#21', 'testid:node-test/repo#22'],
   telemetry: ['region:Components', 'region:Timeline', 'region:Trajectories', 'region:Coverage'],
-  steer: ['region:Steer'],
+  steer: ['region:Steer', 'region:Steer table'],
 }
 
 // The Priorities views beyond the default Dependencies one, which the design suite also visits:

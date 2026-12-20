@@ -247,6 +247,25 @@ describe('SteerTab', () => {
     expect(await screen.findByText('no checkout for o/a')).toBeTruthy()
   })
 
+  it('says so when steer is available without a report', async () => {
+    stub({ steer: { available: true, reason: '', repo: 'o/a', report: null } })
+    expect(await screen.findByText('No report for o/a')).toBeTruthy()
+  })
+
+  it('gives a flag and a component of the same name their own entries id', async () => {
+    const entry = { machine: 'beelink', component: 'x', at: '2026-12-02T10:00:00Z', line: 'l' }
+    const rows = [
+      row({ name: 'x', log: [{ machine: 'beelink', count: 1 }], entries: [entry], entries_total: 1 }),
+      row({ name: 'x', kind: 'flag', stand: 'true', log: [{ machine: 'beelink', count: 1 }], entries: [entry], entries_total: 1 }),
+    ]
+    stub({ steer: { available: true, reason: '', repo: 'o/a', report: report({ rows }) } })
+    const buttons = await screen.findAllByRole('button', { name: '▸ show 1 entry' })
+    for (const b of buttons) fireEvent.click(b)
+    const ids = buttons.map((b) => b.getAttribute('aria-controls'))
+    expect(new Set(ids).size).toBe(2)
+    for (const id of ids) expect(document.querySelectorAll(`[id="${id}"]`).length).toBe(1)
+  })
+
   it('shows the reason of an unavailable repo', async () => {
     stub({ repos: { repos: [{ repo: 'o/a', available: false, reason: 'not a checkout' }] } })
     expect(await screen.findByText('not a checkout')).toBeTruthy()

@@ -25,7 +25,7 @@ import (
 )
 
 // hubUnreadableNote starts the note of a hub database that cannot be read.
-const hubUnreadableNote = "hub: hub-database niet leesbaar, alleen de eigen telling: "
+const hubUnreadableNote = "hub: hub database unreadable, own count only: "
 
 // steerNoHubNote tells a machine without [hub] url how to set one.
 const steerNoHubNote = "no hub set: set [hub] url in host.toml to send this log to a hub (docs/install.md#send-to-a-hub)"

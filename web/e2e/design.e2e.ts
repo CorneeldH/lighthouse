@@ -19,6 +19,7 @@ import {
 import type { Scenario } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
 import { expectRegions, openView, type PrioritiesView, TAB_HASH, type TabName } from './regions.ts'
+import { mockSteer, openSteerEntries } from './steer-fixture.ts'
 
 const VIEWPORTS = [
   { width: 1280, height: 800 },
@@ -79,11 +80,13 @@ for (const { tab, view } of SCENARIOS) {
       github.set(SEEDED)
       const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
       await setTheme(page, theme)
+      await mockSteer(page)
       await page.goto(`${url}/${TAB_HASH[tab]}`)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       const pointer = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
       expect(pointer, '[UI-13] the touch project must have a coarse pointer, the mouse project not').toBe(coarse)
       await openView(page, view)
+      if (tab === 'steer') await openSteerEntries(page)
       const ctx = { tab, theme, coarse, view }
 
       expectClean(await atViewports(page, tab, () => clickTargets(page, coarse), view), ctx, '[UI-13] target size')

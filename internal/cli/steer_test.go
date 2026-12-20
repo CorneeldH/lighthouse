@@ -147,7 +147,7 @@ func TestBuildSteerHubDBUnreadable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := steerLogCount(rep, logComponent, defaultHubName); n == nil || *n != 2 || !hasNote(rep, "niet leesbaar") {
+	if n := steerLogCount(rep, logComponent, defaultHubName); n == nil || *n != 2 || !hasNote(rep, "hub database unreadable") {
 		t.Errorf("own count %v, notes %q; want 2 and an unreadable note", n, rep.Notes)
 	}
 }
