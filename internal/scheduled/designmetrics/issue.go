@@ -124,11 +124,11 @@ func stableSpan(axis string, n int) string {
 }
 
 func (r *round) writeFinding(b *strings.Builder, f designmetrics.Finding) {
-	title := f.Axis
+	title, d := f.Axis, findingDecimals(f.Axis)
 	if f.Month != "" {
 		title += " (" + f.Month + ")"
 	}
-	fmt.Fprintf(b, "\n## %s\n\n- Kopwaarde: %s\n- Basis: %s\n- Verschil: %s\n", title, num(f.Current), num(f.Base), signed(f.Current-f.Base))
+	fmt.Fprintf(b, "\n## %s\n\n- Kopwaarde: %s\n- Basis: %s\n- Verschil: %s\n", title, num(f.Current, d), num(f.Base, d), signed(f.Current-f.Base, d))
 	for _, res := range r.rr.Results {
 		if res.Axis == f.Axis {
 			for _, d := range res.Detail {
@@ -139,15 +139,25 @@ func (r *round) writeFinding(b *strings.Builder, f designmetrics.Finding) {
 	b.WriteString("\nWat doen we? onderzoeken / aanvaarden als nieuwe stand / ratel maken.\n")
 }
 
-// num formats v rounded to at most two decimals, with a decimal comma.
-func num(v float64) string {
-	s := strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
+// findingDecimals is the most decimals a finding of axis shows: a ratio below 1 needs three, or
+// 0,041 would read 0,04.
+func findingDecimals(axis string) int {
+	if axis == (designmetrics.Duplication{}).Name() {
+		return 3
+	}
+	return 2
+}
+
+// num formats v rounded to at most decimals decimals, trailing zeros dropped, with a decimal comma.
+func num(v float64, decimals int) string {
+	p := math.Pow(10, float64(decimals))
+	s := strconv.FormatFloat(math.Round(v*p)/p, 'f', -1, 64)
 	return strings.Replace(s, ".", ",", 1)
 }
 
-func signed(v float64) string {
+func signed(v float64, decimals int) string {
 	if v > 0 {
-		return "+" + num(v)
+		return "+" + num(v, decimals)
 	}
-	return num(v)
+	return num(v, decimals)
 }

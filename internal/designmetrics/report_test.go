@@ -131,6 +131,14 @@ func TestDiffTextFromZeroIsAbsolute(t *testing.T) {
 	}
 }
 
+// Classification: formatting. Fails if the absolute difference from a base of 0 ignores the
+// decimals of the axis, so a ratio step 0 -> 0,041 reads +0.
+func TestDiffDecimalsFromZeroKeepsDecimals(t *testing.T) {
+	if got := diffDecimals(0, 0.041, headDecimals(duplicationAxis)); got != "+0,041" {
+		t.Errorf("diff = %q, want +0,041", got)
+	}
+}
+
 func TestFormatReportUnstoredRoundIsCurrent(t *testing.T) {
 	head, pairs := 20000.0, 9.0
 	rr := RoundResult{Tree: Tree{Fresh: false}, Results: []Result{{Axis: hotspotsAxis, Status: StatusMeasured, Head: &head,
