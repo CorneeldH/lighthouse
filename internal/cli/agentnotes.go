@@ -16,11 +16,10 @@ const (
 
 // The findings of the inventory that became issues of milestone 25.
 const (
-	todoForgeWriteJSON = "→ #987" // --json for the forge write commands
-	todoCheckJSON      = "→ #988" // --json for the findings of the check commands
-	todoReportJSON     = "→ #989" // --json for the measurement and report commands
-	todoDispatchJSON   = "→ #990" // --json for tick, run, triage and state show
-	todoExit           = "→ #992" // an Exit: line for every command without one
+	todoCheckJSON    = "→ #988" // --json for the findings of the check commands
+	todoReportJSON   = "→ #989" // --json for the measurement and report commands
+	todoDispatchJSON = "→ #990" // --json for tick, run, triage and state show
+	todoExit         = "→ #992" // an Exit: line for every command without one
 )
 
 // Reasons that several commands share.

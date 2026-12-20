@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -148,6 +149,7 @@ func (ap applier) claimScheduled(ctx context.Context, a Action, session string, 
 // is returned. The release ignores a cancelled ctx: the cancel may be what made Run fail.
 func (ap applier) runDirect(ctx context.Context, a Action, run runs.Run, job scheduled.Direct, jenv scheduled.Env) error {
 	o, reason := runs.Done, ""
+	jenv.RunID = strconv.FormatInt(run.ID, 10)
 	err := job.Run(ctx, ap.env.DB, jenv)
 	if err != nil {
 		err = fmt.Errorf("run: %w", err)
