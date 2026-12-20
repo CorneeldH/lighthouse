@@ -116,12 +116,14 @@ func firstErr(errs ...error) error {
 // Push scans the checkpoints remote misses and pushes the clean refs through the pre-push
 // hook; the dirty ones are held and written to held.txt next to the ledger. out is the
 // overview, errOut gets the progress and `git push`' own output. Exit 0 all pushed, 1 something
-// held, 2 could not check (every error, also a failed push of a chunk).
+// held, 2 blocked, aborted at the memory ceiling or a chunk whose push failed (limits and outcomes of
+// the push, not tool errors), 3 COULD NOT CHECK (every error, a batch gitleaks cannot scan and
+// a ledger that cannot be written included).
 func Push(repo, remote string, opts PushOptions, out, errOut io.Writer) int {
 	code, err := push(repo, remote, opts, out, errOut)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "%s: COULD NOT CHECK — %v\n", Prefix, err)
-		return 2
+		return 3 // COULD NOT CHECK
 	}
 	return code
 }
@@ -312,6 +314,9 @@ func push(repo, remote string, opts PushOptions, out, errOut io.Writer) (int, er
 		// A held.txt of an earlier run no longer says what is held.
 		_ = os.Remove(heldPath)
 		_, _ = fmt.Fprintf(errOut, "%s: nothing pushed; removed %s; a rerun goes on from the ledger and writes it again\n", Prefix, heldPath)
+		if result.Failed {
+			return 3, nil // COULD NOT CHECK
+		}
 		return 2, nil
 	}
 	held := heldBy(result.Findings, blobs)
