@@ -1,4 +1,5 @@
 import type { CSSProperties, JSX } from 'react'
+import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import type { IssueStateName } from '@/lib/priorities/derive'
 
 export type BlockState = IssueStateName
@@ -76,9 +77,7 @@ export function Block({
     label === undefined ? null : (
       <span
         data-underlined={underlined ? 'true' : undefined}
-        className={`relative rounded-sm bg-surface-raised px-0.5 text-on-surface${
-          underlined ? ' underline underline-offset-2 decoration-2' : ''
-        }`}
+        className={`relative rounded-sm bg-surface-raised px-0.5 text-on-surface${underlined ? ` ${HUMAN_TURN_CLASS}` : ''}`}
       >
         {label}
       </span>

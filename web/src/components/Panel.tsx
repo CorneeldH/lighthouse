@@ -48,7 +48,7 @@ export function Panel({
   const hasError = error !== null && error !== undefined
   const role = roleOverride ?? panelRole(id, count)
   return (
-    <Card id={id} role="region" aria-label={title} className="scroll-mt-4 overflow-visible">
+    <Card id={id} role="region" data-panel-role={role} aria-label={title} className="scroll-mt-4 overflow-visible">
       <CardHeader>
         <div className="flex items-center gap-3">
           <span data-role={role} className={`inline-flex size-8 items-center justify-center rounded-md ${roleClass(role)}`}>

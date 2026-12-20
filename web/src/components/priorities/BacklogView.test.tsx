@@ -47,6 +47,13 @@ describe('BacklogView', () => {
     expect(screen.getByText('title-5')).toBeTruthy()
   })
 
+  it('separates a row by surface, not by border', () => {
+    view([repo(A, [iss(5, [])])])
+    const cls = rows()[0].className.split(/\s+/)
+    expect(cls).toContain('bg-surface')
+    expect(cls).not.toContain('border')
+  })
+
   it('links the title of a closed milestone and names it closed; no milestone link without one', () => {
     view([
       repo(A, [
@@ -79,6 +86,17 @@ describe('BacklogView', () => {
     expect(num(5).getAttribute('data-underlined')).toBeNull()
     expect(num(6).getAttribute('data-underlined')).toBe('true')
     expect(num(7).getAttribute('data-underlined')).toBe('true')
+  })
+
+  it('underlines every number as a link and marks a human turn in the act colour', () => {
+    view([repo(A, [iss(5), iss(6, [], undefined, { labels: ['needs_session'] })])])
+    const num = (n: number) => screen.getByRole('link', { name: String(n) })
+    expect(num(5).className).toContain('underline')
+    expect(num(5).className).toContain('text-link')
+    expect(num(5).className).not.toContain('decoration-act-mark')
+    expect(num(6).className).toContain('decoration-act-mark')
+    expect(num(6).className).toContain('decoration-2')
+    expect(num(6).className).not.toContain('decoration-1')
   })
 
   it('names the relation with the related number', () => {

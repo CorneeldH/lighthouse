@@ -32,7 +32,7 @@ export function Summary(): JSX.Element {
         <a
           key={t.id}
           href={`#${t.id}`}
-          className="flex flex-col items-center gap-1 rounded-lg border border-border bg-card px-1 py-2 text-center text-xs"
+          className="flex flex-col items-center gap-1 rounded-lg bg-card px-1 py-2 text-center text-xs"
         >
           <span data-role={panelRole(t.id, t.count)} className={`min-w-8 rounded-md px-2 py-0.5 text-base font-semibold ${roleClass(panelRole(t.id, t.count))}`}>
             {t.count ?? (

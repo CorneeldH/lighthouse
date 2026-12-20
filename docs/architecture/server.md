@@ -103,10 +103,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   container pair, which aliases surface tokens; no other palette); the rules UI-01 to UI-31 are in
   [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
   [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work under
-  `web/src`. A component picks a state colour through a role:
-  [`roleClass`](../../web/src/components/role.ts) is the one place that maps a `Role` to Tailwind classes.
-  Enforcement: vitest on the tokens and on DESIGN.md; the ESLint rule `ui/no-loose-style` at severity
-  error (UI-01, UI-08, UI-09); and the Playwright checks in
+  `web/src`. The page is the warm ground, a panel a lighter sheet on it (`surface-raised`) set off by surface, not border; a link is ink and always underlined, in a panel with a meaning it takes that meaning's `-mark` (not in `error`). A component picks a state colour through a role: [`roleClass`](../../web/src/components/role.ts) is the one place that maps a `Role` to Tailwind classes.
+  Enforcement: vitest on the tokens and on DESIGN.md; the ESLint rule `ui/no-loose-style` at severity error (UI-01, UI-08, UI-09); and the Playwright checks in
   [`web/e2e/design.e2e.ts`](../../web/e2e/design.e2e.ts) (axe contrast, font, target size, clipped
   text per tab, theme and viewport at 1280, 1366, 1440 and 1920 px, no exceptions) and
   [`web/e2e/width.e2e.ts`](../../web/e2e/width.e2e.ts) (all tabs share one content width, `max-w-[1280px]`

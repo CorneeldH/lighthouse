@@ -23,6 +23,10 @@ Read this file and the pattern for your task before you write anything under `we
   empty state may carry an icon, not an illustration.
 - **Depth from surface levels, not shadows.** Shadows only for what floats above the page: popover,
   dialog, menu.
+- **A panel or card separates by its surface, not by a border.** It sits on `surface-raised` (or a
+  container level) against the page; `outline-variant` is for the lines inside it, such as rows and
+  table rules. A card inside a panel takes `surface`, a recess in the raised panel, as the Priorities
+  cards do.
 - **Type.** Geist for all UI text (weights 400, 500 and 600). Fraunces italic is a second voice: part
   of a heading or a quotation: at most once per screen, and then in a heading, weight 400 italic.
 - **Shape.** The existing `--radius` with its derived steps; pill for buttons and tabs. Spacing on a
@@ -61,8 +65,9 @@ missing dark value shows at a glance and UI-07 makes it fail.
 Roles follow Material 3: surfaces in levels (`surface`, `surface-container-low`,
 `surface-container`, `surface-container-high`, `surface-raised` for cards and tables), text *on* a
 surface (`on-surface`, `on-surface-variant`), lines (`outline-variant` to separate, `outline` for an
-input border), action (`primary` / `on-primary`, `link`), `focus-ring`, and `brand-mark` (the dot in
-the logo).
+input border), action (`primary` / `on-primary`, `link`: text ink, always underlined; inside a panel
+with a meaning the `-mark` of that meaning, except `error`), `focus-ring`, and `brand-mark` (the dot
+in the logo).
 
 ### The six meanings
 

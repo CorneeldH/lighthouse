@@ -138,9 +138,9 @@ func newSteerCommand() *cobra.Command {
 		Use:   "steer",
 		Short: "Show per component the stand, the log of every machine and what it prevents",
 		Long: "Show per component the stand, the log of every machine and what it prevents.\n\n" +
-			"Exit: 0 printed | 1 any error: no git repository, an unreadable config or log, or wrong usage.",
+			"Exit: 0 printed | 1 an error: no git repository, an unreadable config or log | 2 wrong usage.",
 		Example: "  lighthouse steer --json",
-		Args:    cobra.NoArgs,
+		Args:    usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rep, err := steerFromCWD(cmd.Context())
 			if err != nil {
@@ -153,6 +153,7 @@ func newSteerCommand() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as one JSON document")
 	return cmd
 }
