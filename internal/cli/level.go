@@ -26,8 +26,8 @@ func newLevelCommand() *cobra.Command {
 		Use:   "level",
 		Short: "Show the setup level, the stand per component and what the log stands counted",
 		Long: "Show the setup level, the stand per component and what the log stands counted.\n\n" +
-			"Exit: 0 printed | 1 any error: a bad --since, no git repository, an unreadable config or log,\n" +
-			"or wrong usage.",
+			"Exit: 0 printed | 1 any error: a bad --since, no git repository, or an unreadable config or log |\n" +
+			"2 wrong usage (cobra).",
 		Example: "  lighthouse level --since 2026-12-01 --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -61,7 +61,7 @@ func newLevelCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as one JSON document")
 	cmd.Flags().StringVar(&since, "since", "", "count the log stands from this moment (RFC3339 or YYYY-MM-DD)")
 	cmd.AddCommand(newLevelLogCommand())
-	return cmd
+	return usageExit(cmd)
 }
 
 // newLevelLogCommand is `lighthouse level log`: the logbook lines of the log stands, filtered.
@@ -74,7 +74,7 @@ func newLevelLogCommand() *cobra.Command {
 		Short: "Show what the components on stand log reported",
 		Long: "Show what the components on stand log reported, newest last.\n\n" +
 			"Exit: 0 printed | 1 any error: a negative --limit, a bad --since or --until, no git\n" +
-			"repository, an unreadable log, or wrong usage.",
+			"repository, or an unreadable log | 2 wrong usage (cobra).",
 		Example: "  lighthouse level log --component main-commit-gate --since 2026-12-01 --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

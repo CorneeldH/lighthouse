@@ -15,6 +15,11 @@ var usageFamilies = map[string][][]string{
 		{"ask"}, {"channel"}, {"gather"}, {"handle-return"}, {"pause"},
 		{"push-workflows"}, {"run"}, {"serve"}, {"tick"}, {"self-update"},
 	},
+	"configuration and state": {
+		{"config"}, {"headings"}, {"init"}, {"uninstall"}, {"labels"}, {"labels", "migrate"},
+		{"level"}, {"level", "log"}, {"memory"}, {"memory", "scan"}, {"state"},
+		{"state", "label"}, {"state", "return"}, {"state", "show"}, {"turn-roots"},
+	},
 }
 
 func findCommand(root *cobra.Command, path []string) *cobra.Command {
@@ -62,5 +67,16 @@ func TestUsageExitFamily(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestHookUsageErrorStaysExit1 pins that a cobra usage error of `hook` stays exit 1: in Claude Code
+// exit 2 from a hook blocks the tool call, and a mistyped flag in the hook command must never block.
+func TestHookUsageErrorStaysExit1(t *testing.T) {
+	var out, errOut strings.Builder
+	root := NewRoot(strings.NewReader(""), &out, &errOut)
+	root.SetArgs([]string{"hook", "--no-such-flag"})
+	if code := execute(root, &errOut); code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
 	}
 }

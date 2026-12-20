@@ -35,7 +35,7 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 		Use:   "state",
 		Short: "Show the state of an issue, set its blocking label, or give it back to To do",
 		Long: "Keys: needs_session, blocked_issue, blocked_external, needs_action (blocked_issue outranks blocked_external; the session and action labels stand apart).\n" +
-			"Exit 1 on a wrong number or key (no forge call) and on a forge error; exit 2 on a config error or a missing token.",
+			"Exit 1 on a wrong issue number or key (no forge call) and on a forge error; exit 2 on wrong usage (an unknown flag, a wrong number of arguments), a config error or a missing token.",
 	}
 	show := &cobra.Command{
 		Annotations: agentNotes(annExit, whyParentExit),
@@ -75,7 +75,7 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 			},
 		},
 	)
-	return cmd
+	return usageExit(cmd)
 }
 
 // dbRunState reads the state of the run of an issue from the database at path ("" is

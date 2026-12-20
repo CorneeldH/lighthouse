@@ -20,7 +20,7 @@ func newMemoryCommand() *cobra.Command {
 		Short: "Tools around Claude Code auto-memory",
 	}
 	cmd.AddCommand(newMemoryScanCommand())
-	return cmd
+	return usageExit(cmd)
 }
 
 // newMemoryScanCommand is `lighthouse memory scan`: it proposes a destination per auto-memory file
@@ -31,7 +31,7 @@ func newMemoryScanCommand() *cobra.Command {
 		Example: "  lighthouse memory scan --format text",
 		Use:     "scan",
 		Short:   "Propose a destination for each auto-memory file of this repository",
-		Long:    "Exit: 0 proposed | 1 wrong usage (cobra) | 2 error (an unknown --format, or the repository or the memory files cannot be read).",
+		Long:    "Exit: 0 proposed | 2 error (wrong usage (cobra), an unknown --format, or the repository or the memory files cannot be read).",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := runMemoryScan(cmd.OutOrStdout(), format, configDir); err != nil {

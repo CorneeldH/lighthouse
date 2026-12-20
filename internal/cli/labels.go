@@ -92,7 +92,7 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 			"old label with --old needs_mind=<name> (repeatable, also needs_hands=<name>). A pair with both names on the\n" +
 			"forge, or with neither, stops the run before any write.\n\n" +
 			"Exit: 0 migrated, or nothing to rename | 1 refused at the question, a running tick or open run,\n" +
-			"a forge or file error, or an unknown flag | 2 a config error, a bad --stage or --old.",
+			"or a forge or file error | 2 an unknown flag, a config error, a bad --stage or --old.",
 		Example: "  lighthouse labels migrate --stage forge    # after lighthouse pause\n" +
 			"  lighthouse labels migrate --stage files --yes",
 		Args: cobra.NoArgs,
@@ -104,7 +104,7 @@ func newLabelsCommandWith(env labelsEnv) *cobra.Command {
 	migrate.Flags().StringArrayVar(&olds, "old", nil, "old label name as key=name, key needs_mind or needs_hands")
 	migrate.Flags().BoolVar(&yes, "yes", false, "skip the confirmation question, not the preview")
 	cmd.AddCommand(migrate)
-	return cmd
+	return usageExit(cmd)
 }
 
 func configErr(err error) error { return &exitError{code: forgeExitUsage, err: err} }

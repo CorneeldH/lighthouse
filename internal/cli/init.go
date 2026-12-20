@@ -64,7 +64,7 @@ func newInitCommand() *cobra.Command {
 			"(see `lighthouse agent-audit`). It changes nothing and never fails init.\n\n" +
 			"A remote on a self-hosted GitLab is recognised with --forge-host <host>.\n\n" +
 			"Exit: 0 written, or nothing to change | 1 refused at the question (also on EOF, as with\n" +
-			"</dev/null), a locally changed unit without --force, any other error, or wrong usage.",
+			"</dev/null), a locally changed unit without --force, or any other error | 2 wrong usage (cobra).",
 		Example: "  lighthouse init --upgrade </dev/null    # preview: shows the diff, writes nothing\n" +
 			"  lighthouse init --upgrade --yes",
 		Args: cobra.NoArgs,
@@ -101,7 +101,7 @@ func newInitCommand() *cobra.Command {
 	cmd.Flags().StringArrayVar(&o.AddPacks, "pack", nil, "add a package (repeatable)")
 	cmd.Flags().StringArrayVar(&o.DropPacks, "no-pack", nil, "leave a package out (repeatable)")
 	cmd.Flags().StringArrayVar(&o.ForgeHosts, "forge-host", nil, "host of a self-hosted GitLab (repeatable)")
-	return cmd
+	return usageExit(cmd)
 }
 
 // probeAgentsView is a variable so the tests never touch the network.
