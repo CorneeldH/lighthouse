@@ -431,7 +431,7 @@ def test_ty_passes_when_the_turn_edited_only_the_clean_checkout(tmp_path):
 def test_skill_uses_the_hook_pin():
     pin = re.search(r'^TY_PACK_VERSION="([^"]+)"', (PACK / "hooks/ty-gate.sh").read_text(), re.M)
     assert pin, "TY_PACK_VERSION not found in ty-gate.sh"
-    form = r"ty@\"\$\(tr -d '\[:space:\]' < \.ty-version 2>/dev/null \|\| echo ([\d.]+)\)\""
+    form = r"ty@\"\$\(tr -d '\[:space:\]' 2>/dev/null < \.ty-version \|\| echo ([\d.]+)\)\""
     for variant in ("claude", "agents"):
         text = (PACK / f"skills/python-standard/{variant}/SKILL.md").read_text()
         found = set(re.findall(form, text))

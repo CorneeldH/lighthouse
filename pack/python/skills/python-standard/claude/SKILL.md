@@ -36,7 +36,7 @@ Every row is a command that runs in this repository.
 | Norm | Command | Target |
 |---|---|---|
 | The blocking ruff rules are at zero | `uvx ruff@"$(cat .ruff-version)" check --select E722,B006,F403,F811,B023,PT012,PGH003,PGH004 $(lighthouse config python.lint_dirs)` | rc 0 |
-| The source directories are type-clean | `uvx ty@"$(tr -d '[:space:]' < .ty-version 2>/dev/null || echo 0.0.72)" check $(lighthouse config python.source_dirs)` | 0 diagnostics, naming the extras |
+| The source directories are type-clean | `uvx ty@"$(tr -d '[:space:]' 2>/dev/null < .ty-version || echo 0.0.72)" check $(lighthouse config python.source_dirs)` | 0 diagnostics, naming the extras |
 | The test suite is green | `bash -c "$(lighthouse config test_gate.command)"` | rc 0 |
 | Diff coverage on your new source lines | `uv run python .lighthouse/scripts/quality/ratchet.py coverage` (optional, when in doubt) | ≥ 90% |
 
