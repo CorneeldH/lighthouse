@@ -345,6 +345,10 @@ path = "pack/python/scripts/quality/repeated_strings.py"
 new = true
 
 [[file]]
+path = "pack/python/scripts/ruff.toml"
+new = true
+
+[[file]]
 path = "pack/shell/hooks/shell-lint-check.sh"
 new = true
 

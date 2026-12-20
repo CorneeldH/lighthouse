@@ -1050,6 +1050,7 @@ func TestInitProposesRealPython(t *testing.T) {
 		".claude/hooks/lighthouse/ruff-format-check.sh",
 		".claude/skills/lighthouse-python-standard/SKILL.md",
 		".lighthouse/scripts/quality/ratchet.py",
+		".lighthouse/scripts/ruff.toml",
 	} {
 		if !exists(root, rel) {
 			t.Fatalf("%s not installed", rel)
