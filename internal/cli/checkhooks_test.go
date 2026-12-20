@@ -55,7 +55,7 @@ func TestCheckHooksFailureKeepsInitExit(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(strconv.Itoa(c.code), func(t *testing.T) {
-			stubHooksCheck(t, func(string, io.Writer, io.Writer) int { return c.code })
+			stubHooksCheck(t, func(string, bool, io.Writer, io.Writer) int { return c.code })
 			code, _, errOut := runInit(t, "--yes")
 			if code != 0 {
 				t.Errorf("exit %d, want 0: a failed hook check must not fail init\n%s", code, errOut)
@@ -67,11 +67,16 @@ func TestCheckHooksFailureKeepsInitExit(t *testing.T) {
 	}
 }
 
+// gotQuiet is the quiet argument the last stubbed hooksCheck received.
+var gotQuiet bool
+
 // runCheckHooksStub runs check-hooks with a stubbed hooksCheck inside a fake repo root.
 func runCheckHooksStub(t *testing.T, code int, marker string) (exit int, stdout, stderr string) {
 	t.Helper()
+	gotQuiet = true
 	t.Setenv("LIGHTHOUSE_REPO_ROOT", t.TempDir())
-	stubHooksCheck(t, func(_ string, out, errOut io.Writer) int {
+	stubHooksCheck(t, func(_ string, quiet bool, out, errOut io.Writer) int {
+		gotQuiet = quiet
 		_, _ = io.WriteString(out, marker)
 		return code
 	})
@@ -98,5 +103,26 @@ func TestCheckHooksExitCodePropagates(t *testing.T) {
 		if exit, _, errOut := runCheckHooksStub(t, want, "x\n"); exit != want {
 			t.Errorf("exit %d, want %d; stderr %q", exit, want, errOut)
 		}
+	}
+}
+
+// Classification: cli-output. Fails when init's hook check is not quiet.
+func TestCheckHooksAfterInitIsQuiet(t *testing.T) {
+	var got *bool
+	stubHooksCheck(t, func(_ string, quiet bool, _, _ io.Writer) int {
+		got = &quiet
+		return 0
+	})
+	checkHooksAfterInit(t.TempDir(), io.Discard)
+	if got == nil || !*got {
+		t.Errorf("quiet = %v, want true", got)
+	}
+}
+
+// Classification: cli-output. Fails when `check-hooks` stops printing the full list.
+func TestCheckHooksCommandIsNotQuiet(t *testing.T) {
+	runCheckHooksStub(t, 0, "x\n")
+	if gotQuiet {
+		t.Error("check-hooks passed quiet=true, want false")
 	}
 }

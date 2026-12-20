@@ -94,7 +94,6 @@ func reconcilePrePush(root string, stand levels.Stand, block string, o Options) 
 	}
 	next := secretscan.Upsert(cur, block)
 	if existed && next == cur && executable(hook) {
-		_, _ = fmt.Fprintln(o.Err, "secret-scan block unchanged")
 		return
 	}
 	if err := writeHookFile(hook, next); err != nil {

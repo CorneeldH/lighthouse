@@ -220,8 +220,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - **UI evidence.** `lighthouse evidence publish` commits a UI row's screenshot to the orphan branch
   `lighthouse-evidence`; `evidence run` checks its provenance ([details](../ui-evidence.md)).
 - **Review findings.** `roborev-gate record --done` writes a roborev record next to its state (`internal/roborev/reviewrecord.go`, `<data>/roborev-review/<chain>/<attempt>/record.json`, one chain per round), and `review-index` (`internal/review/index.go`) puts it in `findings` next to the plan and spec records, as `pr_review` with `reviewer_source = roborev` and no `review_runs` row; the text stays in the records, where the scheduled job `reflect` reads it ([dispatcher](dispatcher.md), [review-index.md](../review-index.md)).
-- **Audits.** `internal/worktreeaudit` judges worktrees and branches (rows as data: `RowDoc`), `internal/checkinstr`
-  checks the instruction layer, `internal/hookcheck` checks every installed hook runs, and
+- **Audits.** `internal/worktreeaudit` judges worktrees and branches (rows as data: `RowDoc`), `internal/checkinstr` checks the
+  instruction layer, `internal/hookcheck` checks every installed hook runs (with `Env.Quiet`, as `init` runs it: only deviations and one summary line), and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
 - **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule;
   `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
