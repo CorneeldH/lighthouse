@@ -10,9 +10,9 @@ import (
 // TriageMarker is the first line of a triage comment (spec "Marker").
 type TriageMarker struct {
 	Gate     string // "0", "1", "2", "4a", "4b", "4c" or "invariant"
-	Blockers []int  // gate 0: the blocked_by numbers
+	Blockers []int  // the open blocked_by numbers: a gate 0 stop, a blocked route (RowBlocked) or a blocked 4c
 	Label    string // the stop label; "" is null. label3 of the older forms lands here
-	Stop     bool   // the marker carries a stop: gate 0, invariant, or a label
+	Stop     bool   // the marker carries a stop: gate 0, invariant, a label, or open blockers
 }
 
 var triageMarkerLine = regexp.MustCompile(`^<!-- (lighthouse|paia): (\{.*\}) -->$`)

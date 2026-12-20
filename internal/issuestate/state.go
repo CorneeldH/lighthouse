@@ -92,33 +92,29 @@ func Of(in Input, l repoconfig.Labels) Result {
 	return Result{State: Ready, Blocked: blocked}
 }
 
-// Stop is the route-issue gate 0 stop.
+// Stop is the route-issue gate 0 stop: a fixed stop, a blocked_external label or a blocked_issue
+// without an open relation. An open blocker alone is no stop; it only keeps the issue off
+// Controller.
 type Stop struct {
-	Label    string // labels.blocked_issue or labels.blocked_external when present
-	Blockers []int  // open blocked_by numbers
+	Label    string // labels.blocked_issue or labels.blocked_external
+	Blockers []int  // open blocked_by numbers (only with blocked_external)
 }
 
-// GateZero reports the gate 0 stop: a blocked_issue label (before blocked_external) stops with
-// that label; else open blockers stop. Blockers is OpenBlockers in both cases. An issue that
-// carries needs_session does not stop, with or without a blocked label or an open blocker: it
-// routes on to the shaping gate.
+// GateZero reports the fixed gate 0 stop, the first rule that fits wins: needs_session never
+// stops (it routes on to the shaping gate); blocked_issue without an open blocker stops (the
+// relation lapsed or was never linked); blocked_external stops with its open blockers, also next
+// to a blocked_issue that still has an open blocker; blocked_issue with an open blocker does not
+// stop; anything else, an open blocker without a label too, does not stop.
 func GateZero(labels []string, blockers []forge.Blocker, l repoconfig.Labels) (Stop, bool) {
 	has := func(name string) bool { return name != "" && slices.Contains(labels, name) }
-	if has(l.NeedsSession) {
-		return Stop{}, false
-	}
-	s := Stop{Blockers: OpenBlockers(blockers)}
+	open := OpenBlockers(blockers)
 	switch {
-	case has(l.BlockedIssue):
-		s.Label = l.BlockedIssue
+	case has(l.NeedsSession):
+		return Stop{}, false
+	case has(l.BlockedIssue) && len(open) == 0:
+		return Stop{Label: l.BlockedIssue}, true
 	case has(l.BlockedExternal):
-		s.Label = l.BlockedExternal
-	}
-	if s.Label != "" {
-		return s, true
-	}
-	if len(s.Blockers) > 0 {
-		return s, true
+		return Stop{Label: l.BlockedExternal, Blockers: open}, true
 	}
 	return Stop{}, false
 }

@@ -20,7 +20,7 @@ import (
 // leaves it, and otherwise swaps in a no-op so no init test starts real smoketests.
 var hooksCheckStubbed bool
 
-func stubHooksCheck(t *testing.T, f func(string, io.Writer, io.Writer) int) {
+func stubHooksCheck(t *testing.T, f func(string, bool, io.Writer, io.Writer) int) {
 	t.Helper()
 	orig := hooksCheck
 	hooksCheck, hooksCheckStubbed = f, true
@@ -42,7 +42,7 @@ func stubLintCheck(t *testing.T, f func(string, []lintcheck.Lang, []string, stri
 func runInit(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	if !hooksCheckStubbed {
-		stubHooksCheck(t, func(string, io.Writer, io.Writer) int { return 0 })
+		stubHooksCheck(t, func(string, bool, io.Writer, io.Writer) int { return 0 })
 	}
 	if !lintCheckStubbed {
 		stubLintCheck(t, func(string, []lintcheck.Lang, []string, string, io.Writer, io.Writer) int { return 0 })

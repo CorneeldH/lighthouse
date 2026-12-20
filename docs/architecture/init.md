@@ -83,7 +83,8 @@ uses (`lighthouse.toml`, `host.toml`).
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
 - **Headings.** `pack/core/headings.toml` carries the heading of each protocol kind in both languages,
-  among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts.
+  among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts,
+  and `triage_blocked_note` for the triage comment of an issue that an open blocker keeps off `Controller`.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
@@ -196,9 +197,9 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/security_init_test.go:TestSecurityInitYesWritesFilesButSetsNoSetting`,
   `internal/initcmd/security_init_test.go:TestSecurityInitOtherFailureGoesOn` and
   `internal/initcmd/security_init_test.go:TestSecurityInitPrivateRemovesInstalledUnit`.
-- The hook check init runs after writing prints to stderr, so stdout stays `No changes.` when
-  nothing changes; the audit reads only and writes nothing, `internal/initcmd/initcmd_test.go:TestCheckHooksRunsOnNoChanges` and
-  `internal/agentaudit/run_test.go:TestRunWritesNothing`.
+- The hook check init runs after writing prints to stderr and is quiet (one summary line), so stdout stays `No changes.`
+  and that is the last line; the audit reads only, `internal/initcmd/initcmd_test.go:TestCheckHooksRunsOnNoChanges`,
+  `internal/agentaudit/run_test.go:TestRunWritesNothing` and [init-report.md](../init-report.md).
 - The word budget of the instruction blocks is a warning: init still writes above the ceiling,
   `internal/initcmd/budget_test.go:TestBudgetWarnsOverCeilingAndStillWrites`.
 - A repo whose `lighthouse.toml` has no `level` behaves as `strict`, and `--upgrade` does not write

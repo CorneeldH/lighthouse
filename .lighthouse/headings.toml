@@ -592,6 +592,10 @@ en = "The issue does not go to the dispatcher."
 nl = "Deze triage vervalt vanzelf zodra de stop weg is."
 en = "This triage lapses by itself as soon as the stop is gone."
 
+[triage_blocked_note]
+nl = "Het issue gaat niet naar de dispatcher zolang een blokkeerder open is; de route hierboven ligt al vast."
+en = "The issue does not go to the dispatcher while a blocker is open; the route above is already settled."
+
 [triage_design_questions]
 nl = "Ontwerpvragen"
 en = "Design questions"

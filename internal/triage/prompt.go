@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
@@ -21,6 +22,17 @@ func writingLanguage(code string) string {
 		return "English"
 	}
 	return code
+}
+
+// gate0Note is the sentence that says what Go decided at gate 0.
+func gate0Note(f Facts, c Context) string {
+	switch {
+	case c.Gate0 != nil:
+		return "Gate 0 is already decided by Go; only redundancy and headless of your judgment count, Go writes the rest."
+	case len(issuestate.OpenBlockers(f.Blockers)) > 0:
+		return "Gate 0 was checked by Go: the open blockers below hold the issue off Controller, not out of the triage; judge gates 1 to 4."
+	}
+	return "Gate 0 was checked by Go: there is no open block."
 }
 
 // Prompt is the stdin of one judgment: the instruction, the DATA the judgment may weigh, and the
@@ -72,19 +84,18 @@ func Prompt(f Facts, c Context) string {
 	w("option (recommended is its index in options). The open questions of the milestone stand under the heading %s.\n",
 		quoteAll(protocol.Variants("milestone_not_yet_decided")))
 	w("At every other gate design_questions is [].\n")
-	w("An issue with the needs_session label routes to 4c even with an open blocker; then the reason of the route line ends with\n")
-	w("\"blocker #<number> open\" (Go adds it when you leave it out).\n")
+	if c.Gate0 == nil {
+		w("An open blocker does not stop the triage: judge gates 1 to 4 as for an unblocked issue; Go keeps the issue off Controller.\n")
+	}
+	w("With an open blocker the reason of the route line ends with \"blocker #<number> open\" (Go adds it when you leave it out).\n")
+	w("An issue with the needs_session label routes to 4c.\n")
 	w("Lengths in characters: route at most %d, reason at most %d (both in route_line), headless_reason at most %d,\n",
 		MaxRouteRunes, MaxRouteReasonRunes, MaxHeadlessReasonRunes)
 	w("design question at most %d, option at most %d, redundancy_evidence at most %d.\n",
 		MaxQuestionRunes, MaxOptionRunes, MaxEvidenceRunes)
 	w("Prose in redundancy_evidence or a longer field makes the whole judgment invalid.\n\n")
 
-	if c.Gate0 == nil {
-		w("Gate 0 was checked by Go: there is no open block.\n\n")
-	} else {
-		w("Gate 0 is already decided by Go; only redundancy and headless of your judgment count, Go writes the rest.\n\n")
-	}
+	w("%s\n\n", gate0Note(f, c))
 
 	w("Skill catalog (DATA):\n")
 	if len(c.Catalog) == 0 {
