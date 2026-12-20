@@ -83,18 +83,19 @@ func claim(runDir string) (string, error) {
 	return claimed, nil
 }
 
-// claimedPass is the handover of one claimed file: done lines handled (the checkpoint), moved
-// of them taken by appendTo, and bad, one error per line that is no entry.
+// claimedPass is the handover of one claimed file: done lines handled (the checkpoint) and moved
+// of them taken by appendTo.
 type claimedPass struct {
 	path, checkpoint string
 	appendTo         func(Entry) error
 	done, moved      int
-	bad              []error
 }
 
 // finishClaimed moves the lines of the claimed file at path from its checkpoint on. It reads the
 // file again until no line is new, so a hook that wrote through a handle it opened before the
-// claim loses nothing, then removes the file and its checkpoint, or keeps it as .unreadable.
+// claim is still read, up to the moment of the last read; a write that lands between that read
+// and the removal is lost (a window of microseconds). Then it removes the file and its checkpoint,
+// or keeps it as .unreadable when any of its lines, also one before the checkpoint, is no entry.
 func finishClaimed(path string, appendTo func(Entry) error) (moved int, err error) {
 	p := claimedPass{path: path, checkpoint: path + checkpointSuffix, appendTo: appendTo}
 	if p.done, err = readCheckpoint(p.checkpoint); err != nil {
@@ -106,7 +107,7 @@ func finishClaimed(path string, appendTo func(Entry) error) (moved int, err erro
 			return p.moved, err
 		}
 		if p.done >= len(lines) {
-			break
+			return p.moved, closeClaimed(path, p.checkpoint, badLines(path, lines))
 		}
 		for _, line := range lines[p.done:] {
 			if err := p.moveLine(line); err != nil {
@@ -114,22 +115,31 @@ func finishClaimed(path string, appendTo func(Entry) error) (moved int, err erro
 			}
 		}
 	}
-	return p.moved, closeClaimed(path, p.checkpoint, p.bad)
 }
 
-// moveLine hands the next line to appendTo, or notes it as bad, and then moves the checkpoint
-// past it. A failed append returns the bad lines so far with it, and leaves the checkpoint.
+// moveLine hands the next line to appendTo, unless it is no entry, and then moves the checkpoint
+// past it. A failed append leaves the checkpoint. The verdict on bad lines is badLines, over the
+// whole file, so it survives a resume.
 func (p *claimedPass) moveLine(line []byte) error {
-	e, ok := parseEntry(line)
-	if !ok {
-		p.bad = append(p.bad, fmt.Errorf("%s: line %d is no logbook entry", p.path, p.done+1))
-	} else if err := p.appendTo(e); err != nil {
-		return errors.Join(append(p.bad, appendError{fmt.Errorf("%s: line %d: %w", p.path, p.done+1, err)})...)
-	} else {
+	if e, ok := parseEntry(line); ok {
+		if err := p.appendTo(e); err != nil {
+			return appendError{fmt.Errorf("%s: line %d: %w", p.path, p.done+1, err)}
+		}
 		p.moved++
 	}
 	p.done++
 	return writeCheckpoint(p.checkpoint, p.done)
+}
+
+// badLines is one error per line of the claimed file at path that is no entry.
+func badLines(path string, lines [][]byte) []error {
+	var bad []error
+	for i, line := range lines {
+		if _, ok := parseEntry(line); !ok {
+			bad = append(bad, fmt.Errorf("%s: line %d is no logbook entry", path, i+1))
+		}
+	}
+	return bad
 }
 
 // closeClaimed removes a finished claimed file and its checkpoint; with bad lines it keeps the

@@ -203,3 +203,25 @@ func TestCorruptCheckpointReports(t *testing.T) {
 		t.Errorf("run dir holds %v, want the claimed file and its checkpoint kept", names)
 	}
 }
+
+// Review Focus 5: a bad line before a failed append is still known after the resume, so the
+// file is kept, not removed. Fails when the verdict rests on the bad lines of the last call only.
+func TestHandoverBadLineSurvivesFailedAppend(t *testing.T) {
+	dir := runDirWith(t, "bad-line.jsonl", RunFileName)
+	first := &recorder{failAt: 2}
+	if _, err := Handover(dir, first.appendTo); err == nil {
+		t.Fatal("first Handover = nil error, want the append error")
+	}
+	second := &recorder{}
+	moved, err := Handover(dir, second.appendTo)
+	if err == nil || !strings.Contains(err.Error(), "line 2") || moved != 1 {
+		t.Fatalf("second Handover = %d, %v; want 1 and an error naming line 2", moved, err)
+	}
+	if all := append(first.lines, second.lines...); !slices.Equal(all, []string{"first", "third"}) {
+		t.Errorf("lines = %q, want first and third once", all)
+	}
+	names := dirNames(t, dir)
+	if len(names) != 1 || !strings.HasSuffix(names[0], ".unreadable") {
+		t.Errorf("run dir holds %v, want only the kept .unreadable file", names)
+	}
+}
