@@ -128,16 +128,18 @@ De milestones *Beslispunten* en *Scores* liggen dicht bij de Counting House:
 
 | Counting House | Lighthouse | Wat ontbreekt |
 |---|---|---|
-| policy table: per intent welk model met welke autonomie | per beslispunt een instelbare beslisser: regel, agent, classifier of mens (*Beslispunten*) | de keuze steunt nu op een instelling, niet op een meting |
-| autonomietreden `off`, `shadow`, `assist`, `contain`, `transact` | de reviewers van de workflow-pusher kennen al `shadow` en `enforce` | treden voor elk beslispunt, niet alleen voor de pusher |
-| gold set door mensen gescoord | elk menselijk antwoord op een 🤖 Vraag en elke afgehandelde Teruggegeven is een gescoorde case | die antwoorden worden niet als gold set bewaard |
-| judge pas inzetten bij overeenstemming met de mens | een agent-beslisser kan in `shadow` naast de mens antwoorden | de overeenstemming wordt niet gemeten |
-| kosten per cel van de confusion matrix | *Scores* wil getallen die meten wat ze beloven | kosten per soort fout: een onterechte merge tegenover een onnodige vraag |
+| policy table: per intent welk model met welke autonomie | per beslispunt een instelbare beslisser: regel, agent, classifier of mens ([#417](https://github.com/CorneeldH/lighthouse/issues/417), [#812](https://github.com/CorneeldH/lighthouse/issues/812)); beslisrecht per soort vraag ([#877](https://github.com/CorneeldH/lighthouse/issues/877)); `auto_aanbevolen` per vraagcategorie, standaard uit ([#168](https://github.com/CorneeldH/lighthouse/issues/168)) | de keuze steunt op een instelling; #168 wacht op bewijs uit de telemetrie |
+| autonomietreden `off`, `shadow`, `assist`, `contain`, `transact` | de reviewers van de workflow-pusher kennen `shadow` en `enforce`; hooks hebben de stand `log`; praxis komt er alleen als tellende meting ([#908](https://github.com/CorneeldH/lighthouse/issues/908)) | treden voor elk beslispunt, niet alleen voor de pusher en de hooks |
+| gold set door mensen gescoord | #877 mat eenmalig uit de transcripten: de aanbevolen optie won 71 van de 100 deelvragen. [#829](https://github.com/CorneeldH/lighthouse/issues/829) labelt een steekproef met de hand om Recovered te valideren, als score-records met `annotator_kind=HUMAN` | antwoorden op vragen worden niet doorlopend als score-record bewaard; er is geen onderwerpsoort voor een vraag |
+| judge pas inzetten bij overeenstemming met de mens | de aanbeveling bij een vraag is al een schaduwantwoord van de agent; score-records staan een tweede beoordelaar van hetzelfde onderwerp toe ([#828](https://github.com/CorneeldH/lighthouse/issues/828)); #829 rapporteert kappa | overeenstemming per soort vraag, en een drempel voor promotie |
+| kosten per cel van de confusion matrix | #829 telt fout-positieven en fout-negatieven; bij #168 telt "een fout nooit als ja" | kosten per soort fout als weging in het promotiecriterium |
 | handtekening bij elke promotie | S6: geen automatische promotie | niets: dit klopt al |
 
 Met die meetlat kan lighthouse per beslispunt onderbouwen wie beslist. Het goedkoopste model als dat even vaak goed zit als de mens. Een duurder model als een fout duur is. De mens als het model nog te vaak of te duur fout gaat. Smaak en intent blijven daarbij van de organisatie: strategie en uitgangspunten bepalen welke fout duur is. De meetlus zelf is herbruikbaar.
 
-Een grens: de machine meet en stelt een promotie voor, de mens tekent. "Automatische procesoptimalisatie" botst anders met S6, en Yegge vraagt in de Counting House zelf ook een handtekening per promotie. Dit is een **voorstel voor een nieuw issue** onder *Beslispunten*.
+De onderdelen bestaan dus al, verspreid over *Beslispunten*, *Scores* en *Explore/exploit*. Wat ontbreekt, is de verbinding: #877 meet eenmalig en schrijft geen records, #168 heeft geen drempel, en #812 bewaart het oordeel van een `shadow`-reviewer niet naast het besluit. Eén verschil met de Counting House: daar is het plafond de overeenstemming tussen twee mensen. Met één beslisser bestaat dat plafond niet; de drempel moet dan uit de kosten per soort fout komen.
+
+Een grens: de machine meet en stelt een promotie voor, de mens tekent. "Automatische procesoptimalisatie" botst anders met S6, en Yegge vraagt in de Counting House zelf ook een handtekening per promotie. Dit vraagt geen nieuw issue, maar aanvullingen op #877, #168 en #812 (zie *Vervolg*).
 
 ## Kenniswerk en paia
 
@@ -192,7 +194,7 @@ Wie geen fabriek in een middag bouwt, heeft de tweede en derde laag nodig zonder
 |---|---|
 | Policy table en autonomietreden per intent, met een handtekening per stakeholder-org | Promotie is een besluit van de organisatie; het hoort bij de policylaag ([#969](https://github.com/CorneeldH/lighthouse/issues/969)) |
 | Gold sets en judges over repo's en kennisbanken heen (lighthouse, CEDA-wiki, paia) | Kennis over repo's heen vraagt een server |
-| Orchestrator met write intents (Saga Pattern op Temporal) | Een tweede database naast `lighthouse.db` past niet in de motor (S3); een gehoste dienst valt buiten de motor |
+| Orchestrator met write intents (Saga Pattern op Temporal) | Een tweede database naast `lighthouse.db` past niet in de motor (S3); een gehoste dienst valt buiten de motor en kan voor schaal een durable-workflow-engine gebruiken, zoals Temporal of DBOS Go |
 | Kosten per soort fout, centraal | Kosten centraal staan al op de lijst van enterprise |
 | "Whoever owns the evals decides which models you can switch to" | De modelkeuze van een organisatie volgt haar eigen evals, niet die van een leverancier |
 
@@ -213,5 +215,8 @@ Voorstellen, nog niet aangemaakt:
 2. lighthouse: een aandachtsbudget als extra reden voor de rem van de tick (zie *Tempo en aandacht als rem*).
 3. lighthouse, milestone *Scores*: kosten per soort fout (een onterechte blokkade tegenover een gemiste vangst) in plaats van één percentage.
 4. paia: een door de mens gescoorde set per intake-route, met daarop een gekalibreerde judge, historische herscoring van `atlas/` en autonomietreden per route.
-5. lighthouse, milestone *Beslispunten*: menselijke antwoorden als gold set bewaren, een agent-beslisser in `shadow` laten meelopen en de overeenstemming meten, als bewijs voor een promotie die de mens tekent (zie *Beslispunten en Scores*).
+5. lighthouse, geen nieuw issue maar aanvullingen (zie *Beslispunten en Scores*):
+   - #877: elke vraag met aanbeveling en antwoord doorlopend als score-records schrijven, de aanbeveling als `AGENT` en het antwoord als `HUMAN` op hetzelfde onderwerp, met een onderwerpsoort voor een vraag;
+   - #168: een drempel en de kosten per soort fout als criterium om een vraagcategorie te promoveren;
+   - #812: het oordeel van een `shadow`-reviewer als record naast het besluit.
 6. CEDA-wiki: het oordeel van de curator per skill en notitietype bijhouden, als gold set voor `verwerk-inbox` en `controleer-wiki`.
