@@ -210,10 +210,17 @@ func nativeRootPaths(text, root string) string {
 // and returns the exit code, stdout with the root replaced by {root}, and stderr.
 func runAuditJSON(t *testing.T, name string) (code int, stdout, stderr string) {
 	t.Helper()
+	return runAuditJSONWith(t, name, func(*scriptcase.Case) {})
+}
+
+// runAuditJSONWith is runAuditJSON with tweak applied to the case first.
+func runAuditJSONWith(t *testing.T, name string, tweak func(*scriptcase.Case)) (code int, stdout, stderr string) {
+	t.Helper()
 	for _, c := range scriptcase.Load(t, worktreeAuditFixtures) {
 		if c.Name != name {
 			continue
 		}
+		tweak(&c)
 		root := prepareWorktreeAuditCase(t, c)
 		c.Argv = append(append([]string(nil), c.Argv...), "--json")
 		code, out, errOut := runWorktreeAuditCase(t, c, root)
@@ -225,19 +232,19 @@ func runAuditJSON(t *testing.T, name string) (code int, stdout, stderr string) {
 
 const (
 	auditRowMain = `{"name":"main","local":true,"remote":false,"worktree":"{root}","orphan_dir":null,"pr_number":null,"pr_state":null,` +
-		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"port_block":null,` +
+		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":null,` +
 		`"verdict":{"rank":1,"icon":"🔒","text":"never touch","modifiers":[],"safe":false,"label":"🔒 never touch"}}`
 	auditRowWorktrees = `{"name":"worktrees","local":false,"remote":false,"worktree":null,"orphan_dir":"{root}/.claude/worktrees/worktrees","pr_number":null,"pr_state":null,` +
-		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"port_block":null,` +
+		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":null,` +
 		`"verdict":{"rank":1,"icon":"🔒","text":"never touch","modifiers":[],"safe":false,"label":"🔒 never touch"}}`
 	auditRowOpen = `{"name":"feat-open","local":true,"remote":false,"worktree":"{root}/.claude/worktrees/feat-open","orphan_dir":null,"pr_number":12,"pr_state":"open",` +
-		`"unpushed":1,"dirty":true,"last_session":null,"session_id":null,"live":false,"port_block":null,` +
+		`"unpushed":1,"dirty":true,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":null,` +
 		`"verdict":{"rank":3,"icon":"⛔","text":"save first","modifiers":[],"safe":false,"label":"⛔ save first"}}`
 	auditRowMerged = `{"name":"issue-9-x","local":true,"remote":false,"worktree":"{root}/.claude/worktrees/issue-9-x","orphan_dir":null,"pr_number":9,"pr_state":"merged",` +
-		`"unpushed":1,"dirty":false,"last_session":null,"session_id":null,"live":false,"port_block":"20009",` +
+		`"unpushed":1,"dirty":false,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":"20009",` +
 		`"verdict":{"rank":6,"icon":"✅","text":"safe to remove","modifiers":["squash-merge"],"safe":true,"label":"✅ safe to remove [squash-merge]"}}`
 	auditRowOrphan = `{"name":"stale-leftover","local":false,"remote":false,"worktree":null,"orphan_dir":"{root}/.claude/worktrees/stale-leftover","pr_number":null,"pr_state":null,` +
-		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"port_block":null,` +
+		`"unpushed":null,"dirty":null,"last_session":null,"session_id":null,"live":false,"locked":false,"lock_pid":null,"lock_reason":null,"port_block":null,` +
 		`"verdict":{"rank":9,"icon":"❓","text":"orphan — manual","modifiers":[],"safe":false,"label":"❓ orphan — manual"}}`
 )
 
@@ -266,7 +273,7 @@ func TestWorktreeAuditJSONViews(t *testing.T) {
 		{"cleanup", "test_cleanup_on_a_real_repo", 0, `{"cleanup":[`},
 		{"sessions empty", "test_missing_sessions_dir_is_no_sessions[command]", 0, `{"sessions":[]}` + "\n"},
 		{"origin empty", "test_origin_and_kpi_on_a_real_repo[origin]", 0, `{"origin":[]}` + "\n"},
-		{"kpi", "test_origin_and_kpi_on_a_real_repo[kpi]", 0, `{"kpi":{"worktrees":`},
+		{"kpi", "test_origin_and_kpi_on_a_real_repo[kpi]", 0, `{"kpi":{"worktrees":1,"safe":1,"remote_branches":0,"warn":0}}` + "\n"},
 		{"only cleanable", "test_main_exitcode[merged pr exits 0]", 0, `{"only":{"branch":"issue-9-x","cleanable":true,"reason":"",`},
 		{"only open pr", "test_main_exitcode[open pr exits 1]", 1, `{"only":{"branch":"issue-9-x","cleanable":false,"reason":"`},
 		{"only unknown", "test_main_exitcode[unknown branch exits 1]", 1, `{"only":{"branch":"gone","cleanable":false,"reason":"branch gone not found","rows":[],"commands":[]}}` + "\n"},

@@ -581,6 +581,9 @@ type RowDoc struct {
 	LastSession *float64   `json:"last_session"`
 	SessionID   *string    `json:"session_id"`
 	Live        bool       `json:"live"`
+	Locked      bool       `json:"locked"`
+	LockPID     *int       `json:"lock_pid"`
+	LockReason  *string    `json:"lock_reason"`
 	PortBlock   *string    `json:"port_block"`
 	Verdict     VerdictDoc `json:"verdict"`
 }
@@ -594,7 +597,8 @@ func (p judged) doc() RowDoc {
 	return RowDoc{
 		Name: r.Name, Local: r.Local, Remote: r.Remote, Worktree: r.Worktree, OrphanDir: r.OrphanDir,
 		PRNumber: r.PRNumber, PRState: r.PRState, Unpushed: r.Unpushed, Dirty: r.Dirty,
-		LastSession: r.LastSession, SessionID: r.SessionID, Live: r.Live, PortBlock: r.PortBlock,
+		LastSession: r.LastSession, SessionID: r.SessionID, Live: r.Live,
+		Locked: r.Locked, LockPID: r.LockPID, LockReason: r.LockReason, PortBlock: r.PortBlock,
 		Verdict: VerdictDoc{Rank: v.Rank, Icon: v.Icon, Text: v.Text, Modifiers: mods, Safe: v.Safe(), Label: v.Render()},
 	}
 }

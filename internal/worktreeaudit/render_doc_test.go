@@ -1,7 +1,9 @@
 package worktreeaudit
 
 import (
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +52,46 @@ func TestDocListsAreNeverNil(t *testing.T) {
 	}
 	if !reflect.DeepEqual(v.OnlyResult(nil, "x", "/").Doc().Commands, []string{}) {
 		t.Error("commands of a refused --only are not []")
+	}
+}
+
+// A branch of the issue without a merged PR is never cleanable, also when its row alone is safe:
+// the downgrade empties the commands, says why, and the JSON shows commands as [].
+func TestIssueWithoutMergedPRIsNotCleanableInTheDoc(t *testing.T) {
+	zero := 0
+	row := NewRow("issue-9-x")
+	row.Local, row.Unpushed, row.UniqueFiles, row.OwnCommits = true, &zero, []string{}, &zero
+	dirty := false
+	row.Dirty = &dirty
+	v := View{Policy: Policy{DefaultBranch: "main"}, Alive: func(int) *bool { return nil }}
+	if !v.OnlyResult([]Row{row}, "issue-9-x", "/elsewhere").Cleanable {
+		t.Fatal("fixture row is not cleanable on its own")
+	}
+
+	res := v.IssueResult([]Row{row}, 9, []string{"issue-9-x"}, true, "/elsewhere")
+
+	raw, err := json.Marshal(res.Doc())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"cleanable":false`, `"reason":"no merged PR"`, `"commands":[]`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("doc %s lacks %s", raw, want)
+		}
+	}
+}
+
+// The lock of a row is in its doc: the text prints the pid of a stale or server lock.
+func TestRowDocCarriesTheLock(t *testing.T) {
+	pid, reason := 4242, "claude agent bridge-x"
+	row := NewRow("issue-4-l")
+	row.Local, row.Locked, row.LockPID, row.LockReason = true, true, &pid, &reason
+	dead := false
+	v := View{Policy: Policy{DefaultBranch: "main"}, Alive: func(int) *bool { return &dead }}
+
+	got := v.CleanupRows([]Row{row})[0]
+
+	if !got.Locked || got.LockPID == nil || *got.LockPID != 4242 || got.LockReason == nil || *got.LockReason != reason {
+		t.Errorf("lock fields = %v %v %v, want true 4242 %q", got.Locked, got.LockPID, got.LockReason, reason)
 	}
 }

@@ -168,13 +168,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - A payload command exits 2 (64 for `pr-body-gate`) with `expects a payload on stdin, not a terminal` on a terminal,
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
-  `internal/cli/jsonout_test.go:TestWriteJSON`; the measure and report commands pin their shape in
-  `internal/cli/measure_test.go:TestMeasureStartIssueJSON`,
-  `internal/cli/measure_test.go:TestMeasureFixPRJSON`,
-  `internal/cli/comparereviewers_test.go:TestCompareReviewersJSON`,
-  `internal/cli/trajectory_test.go:TestTrajectoryJSON`,
-  `internal/cli/worktreeaudit_test.go:TestWorktreeAuditJSON` and
-  `internal/cli/report_test.go:TestReportJSON`.
+  `internal/cli/jsonout_test.go:TestWriteJSON`; shapes: `Test{MeasureStartIssue,MeasureFixPR,CompareReviewers,Trajectory,WorktreeAudit,Report}JSON` in `internal/cli`.
 - `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token
   to the API only (never to the asset and checksum downloads) and replaces the target of a symlink,
   not the link, `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`,
