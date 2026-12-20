@@ -21,7 +21,7 @@ var outcomeLabels = repoconfig.Labels{
 	AreaPrefix: "area:",
 }
 
-var outcomeTarget = Target{Language: "nl", Worktree: "/r", DefaultBranch: "main", WaitForNight: true}
+var outcomeTarget = Target{Language: "nl", Repo: "o/r", Worktree: "/r", DefaultBranch: "main", WaitForNight: true}
 
 func outcomeFacts(labels ...string) Facts {
 	return Facts{Number: 7, AuthorTrusted: true, Labels: append([]string{"area:x"}, labels...)}
@@ -367,8 +367,11 @@ func TestCommentNotProtocol(t *testing.T) {
 
 func TestHandoffForward(t *testing.T) {
 	want := "🤖 Handoff\nissue: #7\nworktree: /r\nbranch: main\nnext: /lighthouse-start-issue 7\nwhen: night"
-	if got := RenderHandoff(7, "/r", "main"); got != want {
+	if got := RenderHandoff(7, "/r", "main", true); got != want {
 		t.Errorf("RenderHandoff = %q, want %q", got, want)
+	}
+	if got, wantNow := RenderHandoff(7, "/r", "main", false), strings.TrimSuffix(want, "\nwhen: night"); got != wantNow {
+		t.Errorf("RenderHandoff without night = %q, want %q", got, wantNow)
 	}
 	rows := allRows()
 	if rows["forward"].Handoff != want {
@@ -562,5 +565,102 @@ func TestChooseBlockedDesign(t *testing.T) {
 	want := protocol.TriageMarker{Gate: "4c", Blockers: []int{5}, Label: "3-needs-session", Stop: true}
 	if o.Row != RowDesign || o.Label != "needs_session" || !reflect.DeepEqual(o.Marker, want) || !strings.Contains(o.Comment, "Hoe nu?") {
 		t.Errorf("Row = %d, Label = %q, Marker = %+v, comment:\n%s\nwant RowDesign, needs_session, %+v, the question", o.Row, o.Label, o.Marker, o.Comment, want)
+	}
+}
+
+// blockedFacts is an issue of priority weight 3 that carries the blocked label and the blockers.
+func blockedFacts(blockers ...forge.Blocker) Facts {
+	f := outcomeFacts("3-blocked-issue")
+	f.PrioWeight = 3
+	f.Blockers = blockers
+	return f
+}
+
+func TestChooseBlockedForward(t *testing.T) {
+	controller := forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "Controller"}
+	todo := forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "To do"}
+	b4 := judged(4, "b", "#7 Poort 4b: x — y")
+	needs := blockedFacts(controller)
+	needs.Labels = append(needs.Labels, "3-needs-action")
+	untrusted := blockedFacts(controller)
+	untrusted.AuthorTrusted = false
+	zero := blockedFacts(controller)
+	zero.PrioWeight = 0
+	interactive := judged(4, "b", "#7 Poort 4b: x — y")
+	interactive.Headless = false
+	done := judged(4, "b", "#7 Poort 4b: x — y")
+	done.Redundancy = "done"
+	withRun := outcomeTarget
+	withRun.OpenRunIssues = map[int]bool{114: true}
+
+	tests := []struct {
+		name string
+		f    Facts
+		j    *Judgment
+		t    Target
+		row  Row
+	}{
+		{"controller blocker, 4b", blockedFacts(controller), b4, outcomeTarget, RowForward},
+		{"controller blocker, gate 2", blockedFacts(controller), judged(2, "", "#7 Poort 2: x — y"), outcomeTarget, RowForward},
+		{"controller blocker, 4a", blockedFacts(controller), judged(4, "a", "#7 Poort 4a: x — y"), outcomeTarget, RowForward},
+		{"open run of the blocker", blockedFacts(todo), b4, withRun, RowForward},
+		{"to do without run", blockedFacts(todo), b4, outcomeTarget, RowBlocked},
+		{"in progress", blockedFacts(forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "In progress"}), b4, outcomeTarget, RowBlocked},
+		{"priority weight 0", zero, b4, outcomeTarget, RowBlocked},
+		{"two open blockers", blockedFacts(controller, forge.Blocker{Repo: "o/r", Issue: 115, State: "OPEN", Status: "Controller"}), b4, outcomeTarget, RowBlocked},
+		{"one open, one closed", blockedFacts(controller, forge.Blocker{Repo: "o/r", Issue: 115, State: "CLOSED"}), b4, outcomeTarget, RowForward},
+		{"needs label", needs, interactive, outcomeTarget, RowBlocked},
+		{"untrusted author", untrusted, interactive, outcomeTarget, RowBlocked},
+		{"headless no", blockedFacts(controller), interactive, outcomeTarget, RowBlocked},
+		{"gate 3", blockedFacts(controller), judged(3, "", "#7 Poort 3: x — y"), outcomeTarget, RowBlocked},
+		{"gate 4c", blockedFacts(controller), judged(4, "c", "#7 Poort 4c: x — y"), outcomeTarget, RowDesign},
+		{"redundant", blockedFacts(controller), done, outcomeTarget, RowRedundant},
+		{"number clash across repos", blockedFacts(forge.Blocker{Repo: "o/other", Issue: 114, State: "OPEN"}), b4, withRun, RowBlocked},
+	}
+	for _, c := range tests {
+		t.Run(c.name, func(t *testing.T) {
+			got := Choose(c.f, nil, nil, c.j, outcomeLabels, c.t)
+			if got.Row != c.row {
+				t.Fatalf("Row = %d, want %d", got.Row, c.row)
+			}
+			if c.row == RowForward {
+				if !strings.Contains(got.Handoff, "next: /lighthouse-start-issue 7") {
+					t.Errorf("Handoff = %q", got.Handoff)
+				}
+				if got.Label != "" {
+					t.Errorf("Label = %q", got.Label)
+				}
+				if !strings.Contains(got.Comment, protocol.Heading("triage_forwarded_blocked", "nl")) {
+					t.Error("comment lacks triage_forwarded_blocked")
+				}
+			} else if c.row == RowBlocked && (got.Handoff != "" || got.Label != "") {
+				t.Errorf("blocked row has Handoff %q, Label %q", got.Handoff, got.Label)
+			}
+		})
+	}
+}
+
+func TestChooseBlockedForwardHandoffNight(t *testing.T) {
+	f := blockedFacts(forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "Controller"})
+	j := judged(4, "b", "#7 Poort 4b: x — y")
+	for _, night := range []bool{true, false} {
+		tg := outcomeTarget
+		tg.WaitForNight = night
+		got := Choose(f, nil, nil, j, outcomeLabels, tg)
+		if got.Row != RowForward || got.Handoff == "" {
+			t.Fatalf("night=%v: Row %d, Handoff %q", night, got.Row, got.Handoff)
+		}
+		if has := strings.Contains(got.Handoff, "when: night"); has != night {
+			t.Errorf("night=%v: handoff has when: night = %v", night, has)
+		}
+		if !strings.Contains(got.Comment, protocol.Heading("triage_fix_forwarded", "nl")) {
+			t.Errorf("night=%v: comment lacks triage_fix_forwarded", night)
+		}
+		if strings.Contains(got.Comment, protocol.Heading("triage_fix_forwarded_now", "nl")) {
+			t.Errorf("night=%v: comment has triage_fix_forwarded_now", night)
+		}
+		if strings.Contains(got.Comment, protocol.Heading("triage_forwarded_night", "nl")) {
+			t.Errorf("night=%v: comment has the night window sentence", night)
+		}
 	}
 }
