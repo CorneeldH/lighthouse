@@ -29,7 +29,7 @@ repo_only:
 | Area | Contents |
 |---|---|
 | [core](core.md) | 46 packages: internal/automemory, internal/bashwrites, internal/boardstart, internal/checkinstr, internal/checkpointscan, internal/codelang, internal/commitgate, internal/datadir, internal/deadline, internal/dirglob, internal/evidence, internal/flock, internal/fnmatch, internal/forge, internal/frontmatter, internal/gitinvocations, internal/gitpath, internal/history, internal/hook, internal/hookcheck, internal/hooks, internal/issuestate, internal/levellog, internal/levelreport, internal/levels, internal/mdlinks, internal/orderedjson, internal/postartefact, internal/prbody, internal/procrun, internal/protocol, internal/pytext, internal/repoidentity, internal/review, internal/roborev, internal/routemark, internal/secretscan, internal/shellcmd, internal/transcripts, internal/turnroots, internal/unblock, internal/vulnscan, internal/wordcount, internal/workflowguard, internal/worktreeaudit, internal/worktreeroot |
-| [dispatcher](dispatcher.md) | 26 packages: internal/brakefaults, internal/cron, internal/dispatch, internal/experiment, internal/meminfo, internal/nodeapi, internal/nodeserve, internal/pusher, internal/repoconfig, internal/review/compare, internal/runs, internal/scheduled (7), internal/telemetry (4), internal/triage, internal/workplace (3) |
+| [dispatcher](dispatcher.md) | 28 packages: internal/brakefaults, internal/cron, internal/designmetrics, internal/dispatch, internal/experiment, internal/meminfo, internal/nodeapi, internal/nodeserve, internal/pusher, internal/repoconfig, internal/review/compare, internal/runs, internal/scheduled (8), internal/telemetry (4), internal/triage, internal/workplace (3) |
 | [init](init.md) | 17 packages: internal/agentaudit, internal/agentsmd, internal/agentsview, internal/config, internal/created, internal/deps, internal/hostconfig, internal/initcmd, internal/labelmigrate, internal/labels, internal/manifest, internal/packs, internal/projectconfig, internal/reconcile, internal/settings, internal/versionskew, pack |
 | [meta](meta.md) | 2 packages: internal/kpi, internal/maps |
 | [packs](packs.md) | 4 packages: internal/complexity, internal/gate, internal/importcheck, internal/lintcheck |
@@ -46,7 +46,7 @@ repo_only:
 | [meta](meta.md) | 6 packages: ci/changelog, ci/domains, ci/loop_roadmap, e2e, internal/repopins, internal/stubbin; 3 workflows |
 | [product](product.md) | 2 packages: tools/check_cla, tools/servedir; 9 workflows |
 | [server](server.md) | 1 packages: internal/telemetry/report/e2efixture |
-| — | internal/**/…test (7) |
+| — | internal/**/…test (8) |
 | — | 6 installed copies of pack workflows |
 
 | Path | Area | Reason |

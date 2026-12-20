@@ -137,6 +137,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newWorktreeAuditCommand(defaultWorktreeAuditEnv()))
 	root.AddCommand(newReportCommand(defaultReportEnv()))
 	root.AddCommand(newMeasureRecoveryCommand(defaultMeasureRecoveryEnv()))
+	root.AddCommand(newDesignMetricsCommand(defaultDesignMetricsEnv()))
 	root.AddCommand(newTelemetryCommand(defaultCollectEnv()))
 	root.AddCommand(newHubCommand(defaultCollectEnv()))
 	root.AddCommand(newTrajectoryCommand(defaultTrajectoryEnv()))
