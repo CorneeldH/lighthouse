@@ -204,11 +204,12 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   its own subdirectory of `commitgate.StateDir`, and reports five cases: `deleted-test`,
   `added-skip`, `loosened-config`, `inline-suppress` and `fix-without-test`. It never blocks; on
   `on` it answers with a `systemMessage` (one line per case) and exit 0, an exception to the
-  `Next:` convention below because nothing is blocked. `levellog.LogLines` writes one log line per
+  `Next:` convention below because nothing is blocked. `hook.Result.LogLines` writes one log line per
   case. A controller run (`LIGHTHOUSE_CONTROLLER_RUN` set to the session id) writes to
   `level-log.jsonl` in its run directory instead of the repo logbook; `lighthouse tick` moves
   those lines to the logbook of the repo (`levellog.Handover`, `handoverRunLogs` in
-  `internal/tick`), so they appear after the next tick, at most once an hour for an open run.
+  `internal/cli/tick_levellog.go`), which runs on every tick before the hourly collect check, so the
+  lines appear after the next tick.
 - **Finding git commands.** `internal/gitinvocations` finds `git commit` and `git push` in an
   arbitrary shell command, also behind `cd` and `git -C`; every git path that comes back from git
   goes through `internal/gitpath` so that Windows output compares the same.
@@ -401,10 +402,12 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 - A run directory with an unknown session or a corrupt checkpoint keeps the tick red until someone
   acts: `handoverRunLogs` keeps the file and adds one report line per tick. A bad line in the
-  claimed file makes the file stay as `level-log.<n>.unreadable`, also after a resume.
+  claimed file makes the file stay as `level-log.<n>.unreadable`, also after a resume. To clear a
+  persistently red tick, fix the cause or delete or move the run directory
+  `<state>/runs/<session>` (for a corrupt checkpoint: fix or delete the `.checkpoint` file).
 - `test-weakening-check` counts commits from the reflog, so two parallel Bash calls in the same
-  repo and session can count each other's commits. It does not see `git commit --amend` (the
-  reflog entry replaces the commit) and a run on another node writes to the run directory of that
+  repo and session can count each other's commits. A `git commit --amend` counts the same
+  content again (the amended commit is a new commit) and a run on another node writes to the run directory of that
   node, which this node's tick does not read.
 - `memory-gate` is not in `pack/core/hooks/blocking` on purpose: with an older binary it falls away
   silently instead of blocking every write; `autoMemoryEnabled: false` from `init` comes first.

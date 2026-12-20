@@ -1000,7 +1000,7 @@
       "how": [
         "It runs in the lighthouse binary, through run.sh.",
         "For a Bash call with a git commit it writes the HEAD in a record of its own in the state directory.",
-        "It never blocks; when it cannot record, it logs COULD NOT CHECK with the reason."
+        "It never blocks and writes no line: when it cannot read a HEAD, it records nothing and post counts nothing for that repo."
       ],
       "when": "Before each Bash call.",
       "without": "Post cannot tell which commits a call made, and counts nothing.",
@@ -1028,7 +1028,7 @@
       "how": [
         "It runs in the lighthouse binary, through run.sh.",
         "Per commit the call made it looks for a deleted test, an added skip, a loosened baseline or lint config, an inline suppress and a fix without a test; a merge commit counts nothing.",
-        "On the stand log it writes one line per case per file per commit to the level log; on the stand on it prints the same as a systemMessage.",
+        "On the stand log it writes one line per case per file per commit to the level log; on the stand on it prints instead a summary per case (\"<case>: <n> in <m> files\") as a systemMessage.",
         "It never blocks, on any stand."
       ],
       "when": "After each Bash call, also one that failed.",
