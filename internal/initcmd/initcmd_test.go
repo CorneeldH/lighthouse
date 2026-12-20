@@ -1611,6 +1611,43 @@ func TestWarnsIgnoredOnUpgradeWithoutChanges(t *testing.T) {
 	}
 }
 
+// A unit that git ignores is missing in a fresh worktree: that is no local change, so the upgrade
+// writes it again instead of refusing (#1056).
+func TestUpgradeRewritesMissingIgnoredUnit(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, ".gitignore", "scripts/\n/.claude/worktrees/\n/.lighthouse/work/\n")
+	if r := run(t, root, "", yes); r.code != 0 {
+		t.Fatalf("init: %q", r.err)
+	}
+	if err := os.Remove(filepath.Join(root, ".lighthouse/scripts/a.py")); err != nil {
+		t.Fatal(err)
+	}
+	up := func(o *Options) { o.Yes = true; o.Upgrade = true }
+	r := run(t, root, "", up)
+	if r.code != 0 || strings.Contains(r.out, "deleted locally") || !exists(root, ".lighthouse/scripts/a.py") {
+		t.Fatalf("rc %d out %q err %q", r.code, r.out, r.err)
+	}
+	r = run(t, root, "", up)
+	if r.code != 0 || !strings.Contains(r.out, "No changes.") {
+		t.Fatalf("second upgrade: rc %d out %q err %q", r.code, r.out, r.err)
+	}
+}
+
+// A missing unit that git does not ignore stays a conflict: it was deleted on purpose.
+func TestUpgradeRefusesMissingTrackedUnit(t *testing.T) {
+	root := newRepo(t)
+	if r := run(t, root, "", yes); r.code != 0 {
+		t.Fatalf("init: %q", r.err)
+	}
+	if err := os.Remove(filepath.Join(root, ".lighthouse/scripts/a.py")); err != nil {
+		t.Fatal(err)
+	}
+	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Upgrade = true })
+	if r.code == 0 || !strings.Contains(r.out, "deleted locally") {
+		t.Fatalf("rc %d out %q err %q", r.code, r.out, r.err)
+	}
+}
+
 func TestNoIgnoreWarningInCleanRepo(t *testing.T) {
 	root := newRepo(t)
 	write(t, root, ".gitignore", "build/\n")
