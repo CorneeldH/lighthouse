@@ -125,7 +125,8 @@ uses (`lighthouse.toml`, `host.toml`).
   documents as one line (`direction: 3 documents present`). `[init] dependabot = false` in
   `lighthouse.toml` declines the dependabot seeding, also when the file exists: init then reports
   `dependabot: skipped by lighthouse.toml` and writes nothing,
-  `internal/initcmd/dependabot_test.go:TestInitDependabotOffSeedsNothing`,
+  `internal/initcmd/dependabot_test.go:TestInitDependabotOffSeedsNothing` and
+  `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
   `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template

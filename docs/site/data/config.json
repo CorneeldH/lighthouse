@@ -1248,13 +1248,13 @@
         {
           "table": "init",
           "title": "Init",
-          "about": "Wat `lighthouse init` zaait naast de bestanden van de pakketten.",
+          "about": "What `lighthouse init` seeds besides the pack files.",
           "keys": [
             {
               "key": "init.dependabot",
               "level": "advanced",
               "required": "no",
-              "about": "Of `init` .github/dependabot.yml zaait. Met false slaat init het zaaien over en meldt het `dependabot: skipped by lighthouse.toml`; een bestaand bestand blijft staan.",
+              "about": "Whether `init` seeds .github/dependabot.yml. With false, init skips it and reports `dependabot: skipped by lighthouse.toml`; an existing file stays.",
               "example": false,
               "options": [
                 true,
