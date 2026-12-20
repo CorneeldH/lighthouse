@@ -33,23 +33,24 @@ func newReviewPairCommand(deps review.PairDeps) *cobra.Command {
 				"`round-1.fallback.json` match the `findings.schema.json` of the skill for `kind`. Draws once\n"+
 				"who is A (`pair.json`, reused afterwards) and writes and prints `round-1.blind.md`: the\n"+
 				"findings of both as `A-f<i>`/`B-f<i>`, without source.", deps),
-			annJSON, "it prints the blind A/B table for the reviewing session to read", annExample, todoExample, annExit, whyParentExit),
+			annJSON, "it prints the blind A/B table for the reviewing session to read", annExit, whyParentExit),
 		annotate(newPairSubcommand("merge", "Unblind: write round-1.json with its decisions and sources sidecars",
 			"Reads `pair.json`, the two raw files and the blind decisions `round-1.blind-decisions.json`\n"+
 				"(`[{\"finding_id\", \"also\"?, \"decision\", \"reason\"}]`), and writes the canonical\n"+
 				"`round-1.json` with `round-1.decisions.json` and `round-1.sources.json`: the sidecars that\n"+
 				"`plan-review-record write` takes along to the record. Prints the unblinded table.", deps),
 			annJSON, "it writes round-1.json with its sidecars and prints the unblinded table for the session to read",
-			annExample, todoExample, annExit, whyParentExit),
+			annExit, whyParentExit),
 	)
 	return cmd
 }
 
 func newPairSubcommand(name, short, long string, deps review.PairDeps) *cobra.Command {
 	return withArgs(scriptCommand(&cobra.Command{
-		Use:   name + " <ATTEMPT_DIR>",
-		Short: short,
-		Long:  long,
+		Use:     name + " <ATTEMPT_DIR>",
+		Short:   short,
+		Long:    long,
+		Example: "  lighthouse review-pair " + name + ` "$ATTEMPT"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			code := review.RunPair(name, args[0], config.RepoRoot, deps, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			return planReviewExit(code)

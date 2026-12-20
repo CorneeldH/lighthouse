@@ -38,8 +38,9 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 	}
 	cmd.AddCommand(
 		&cobra.Command{
-			Annotations: agentNotes(annJSON, todoDispatchJSON, annExample, todoExample, annExit, whyParentExit),
+			Annotations: agentNotes(annJSON, todoDispatchJSON, annExit, whyParentExit),
 			Use:         "show <nr>",
+			Example:     "  lighthouse state show 123",
 			Short:       "Print the state of issue <nr>",
 			Args:        cobra.ExactArgs(1),
 			RunE: func(c *cobra.Command, args []string) error {
@@ -47,8 +48,9 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 			},
 		},
 		&cobra.Command{
-			Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, whyParentExit),
+			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 			Use:         "label <nr> <key>",
+			Example:     "  lighthouse state label 123 needs_session",
 			Short:       "Set label <key> on issue <nr>; blocked_issue also removes blocked_external, the rest stay",
 			Args:        cobra.ExactArgs(2),
 			RunE: func(c *cobra.Command, args []string) error {
@@ -56,8 +58,9 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 			},
 		},
 		&cobra.Command{
-			Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, whyParentExit),
+			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 			Use:         "return <nr> <key>",
+			Example:     "  lighthouse state return 123 blocked_external",
 			Short:       "Give issue <nr> back: blocking label <key> and board status To do; Priority stays",
 			Args:        cobra.ExactArgs(2),
 			RunE: func(c *cobra.Command, args []string) error {

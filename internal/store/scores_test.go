@@ -49,7 +49,7 @@ func TestScoreConfigChecks(t *testing.T) {
 	wantFail(t, db, "dash in name", insertConfig, "a-b", "numeric", 0, nil, nil)
 	wantFail(t, db, "bad dimension",
 		`INSERT INTO score_configs (name, data_type, dimension, description) VALUES ('a.w', 'numeric', 'maybe', 'd')`)
-	mustExec(t, db, insertConfig, "design.change_amp.p90", "numeric", 0, nil, nil)
+	mustExec(t, db, insertConfig, "test.change_amp.p90", "numeric", 0, nil, nil)
 }
 
 func TestScoresRejectsUnknownName(t *testing.T) {
@@ -149,4 +149,75 @@ func registryViolations(t *testing.T, db *sql.DB) []string {
 		WHERE NOT EXISTS (SELECT 1 FROM score_config_subjects s WHERE s.name = c.name) ORDER BY name`,
 		"%s: no subject kind")
 	return out
+}
+
+type designWant struct {
+	name, dataType, dimension string
+	integer                   bool
+	min, max                  *float64
+	subjects, labels          string
+}
+
+func TestDesignMetricsNamesRegistered(t *testing.T) {
+	db := openScoreDB(t)
+	zero, one := 0.0, 1.0
+	wants := []designWant{
+		{"design.change_amp.n", "numeric", "none", true, &zero, nil, "period", ""},
+		{"design.change_amp.mean", "numeric", "none", false, &zero, nil, "period", ""},
+		{"design.change_amp.median", "numeric", "none", false, &zero, nil, "period", ""},
+		{"design.change_amp.p90", "numeric", "none", false, &zero, nil, "period", ""},
+		{"design.change_amp.share_over_5", "numeric", "none", false, &zero, &one, "period", ""},
+		{"design.change_amp.covered", "boolean", "required", false, nil, nil, "run", ""},
+		{"design.hotspots.top10", "numeric", "none", false, &zero, nil, "cli_run,run", ""},
+		{"design.hotspots.pairs", "numeric", "none", true, &zero, nil, "cli_run,run", ""},
+		{"design.axis.status", "categorical", "required", false, nil, nil, "cli_run,run", "geen contracten,gemeten,niet gemeten"},
+		{"design.round.tree", "categorical", "required", false, nil, nil, "cli_run,run", "verouderd,vers"},
+		{"design.round.decision", "categorical", "none", false, nil, nil, "run", "gepubliceerd,niets,open"},
+		{"design.duplication.ratio", "numeric", "none", false, &zero, &one, "cli_run,run", ""},
+		{"design.duplication.lines", "numeric", "none", true, &zero, nil, "cli_run,run", ""},
+		{"design.duplication.clones", "numeric", "none", true, &zero, nil, "cli_run,run", ""},
+	}
+	for _, w := range wants {
+		checkDesignConfig(t, db, w)
+		checkDesignGroup(t, db, w.name, "subject_kind", "score_config_subjects", w.subjects)
+		checkDesignGroup(t, db, w.name, "label", "score_config_labels", w.labels)
+	}
+}
+
+func checkDesignConfig(t *testing.T, db *sql.DB, w designWant) {
+	t.Helper()
+	var dt, dim string
+	var integer int
+	var mn, mx sql.NullFloat64
+	err := db.QueryRow(`SELECT data_type, dimension, integer_only, min_value, max_value FROM score_configs WHERE name = ?`, w.name).
+		Scan(&dt, &dim, &integer, &mn, &mx)
+	if err != nil {
+		t.Errorf("%s: %v", w.name, err)
+		return
+	}
+	if dt != w.dataType || dim != w.dimension || (integer == 1) != w.integer {
+		t.Errorf("%s: got %s/%s/int=%d, want %s/%s/int=%v", w.name, dt, dim, integer, w.dataType, w.dimension, w.integer)
+	}
+	checkBound(t, w.name, "min", mn, w.min)
+	checkBound(t, w.name, "max", mx, w.max)
+}
+
+func checkBound(t *testing.T, name, what string, got sql.NullFloat64, want *float64) {
+	t.Helper()
+	if got.Valid == (want != nil) && (want == nil || got.Float64 == *want) {
+		return
+	}
+	t.Errorf("%s: %s = %v, want %v", name, what, got, want)
+}
+
+func checkDesignGroup(t *testing.T, db *sql.DB, name, col, table, want string) {
+	t.Helper()
+	var got sql.NullString
+	q := `SELECT group_concat(` + col + `, ',') FROM (SELECT ` + col + ` FROM ` + table + ` WHERE name = ? ORDER BY 1)`
+	if err := db.QueryRow(q, name).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.String != want {
+		t.Errorf("%s: %s = %q, want %q", name, col, got.String, want)
+	}
 }

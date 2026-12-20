@@ -26,10 +26,13 @@ var selfupdateRun = selfupdate.Run
 
 func newChannelCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints one word, release or dev, that a script reads as is", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it prints one word, release or dev, that a script reads as is"),
+		Example:     "  lighthouse channel",
 		Use:         "channel",
 		Short:       "Print the stored self-update channel (release or dev)",
-		Args:        cobra.NoArgs,
+		Long: "Print the stored self-update channel, release or dev.\n\n" +
+			"Exit: 0 ok | 1 wrong usage or failure.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path := selfupdate.ChannelPath()
 			if path == "" {
@@ -48,10 +51,13 @@ func newChannelCommand() *cobra.Command {
 func newSelfUpdateCommand() *cobra.Command {
 	var unit, channel string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it replaces the binary and prints one line per step", annExample, todoExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it replaces the binary and prints one line per step"),
+		Example:     "  lighthouse self-update --channel release",
 		Use:         "self-update",
 		Short:       "Replace this binary with the latest release, after verifying its checksum",
-		Args:        cobra.NoArgs,
+		Long: "Replace this binary with the latest release of the channel, after verifying its checksum.\n\n" +
+			"Exit: 0 replaced, or already current | 1 wrong usage or failure (no channel, download, checksum or restart).",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return replaceBinary(cmd, channel, unit)
 		},

@@ -131,8 +131,9 @@ func writeFailures(out io.Writer, list []runs.Failure, asJSON bool) error {
 func newScheduledSeenCommand(env scheduledEnv) *cobra.Command {
 	var repo, through string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 		Use:         "seen <job> [--repo <owner/name>] [--through <ended_at>]",
+		Example:     "  lighthouse scheduled seen architecture-scan\n  lighthouse scheduled seen architecture-scan --repo owner/name --through 2026-12-19T03:00:00Z",
 		Short:       "Mark the failed scheduled runs of a job seen, through the last one or --through",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {

@@ -141,7 +141,7 @@ version_args = ["version"]
 [pins.codex]
 kind = "tool"
 repo = "openai/codex"
-version = "0.177.4"
+version = "0.179.0"
 tag_prefix = "rust-v"
 
 # agentsview (optioneel) heeft geen command op het PATH nodig: de versie komt van de lokale server.
@@ -149,7 +149,7 @@ tag_prefix = "rust-v"
 [pins.agentsview]
 kind = "tool"
 repo = "kenn-io/agentsview"
-version = "0.51.0"
+version = "0.52.0"
 tag_prefix = "v"
 version_url = "http://127.0.0.1:8080/api/v1/version"
 

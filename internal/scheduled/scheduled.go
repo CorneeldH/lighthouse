@@ -70,6 +70,8 @@ type Env struct {
 	// DB is the review database, read only for Gate, Stage, Check and Finish; nil where the tick
 	// opens no database.
 	DB *sql.DB
+	// RunID is the id of the run row of a Direct job in Run; empty elsewhere.
+	RunID string
 }
 
 // Job is one kind of scheduled run. The controller calls Gate, then Launch; in the workplace

@@ -104,6 +104,7 @@ visible.
 |---|---|
 | 0 | measured; without `--strict` also with findings or a source that could not be checked |
 | 1 | `--strict` and a shown conflict or overlap candidate that is not in `ignore` |
-| 2 | the audit as a whole could not measure (no repository root, a broken `lighthouse.toml`), with `agent-audit: COULD NOT CHECK — <reason>` on stderr; `--strict` and a source or hook that could not be checked, `managed` excepted; or wrong usage |
+| 2 | wrong usage |
+| 3 | `COULD NOT CHECK`: the audit as a whole could not measure (no repository root, a broken `lighthouse.toml`), with `agent-audit: COULD NOT CHECK — <reason>` on stderr; or `--strict` and a source or hook that could not be checked, `managed` excepted |
 
 With `--only` and `--strict`, only a finding in a shown part counts for exit 1.

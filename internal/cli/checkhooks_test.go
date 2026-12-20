@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Classification: cli-output. Fails when check-hooks outside a repo stops answering exit 2 with
+// Classification: cli-output. Fails when check-hooks outside a repo stops answering exit 3 with
 // the COULD NOT CHECK line, or when it is not registered on the root command.
 func TestCheckHooksNoRepoRoot(t *testing.T) {
 	dir := t.TempDir()
@@ -20,8 +20,8 @@ func TestCheckHooksNoRepoRoot(t *testing.T) {
 	var out, errOut bytes.Buffer
 	root := NewRoot(strings.NewReader(""), &out, &errOut)
 	root.SetArgs([]string{"check-hooks"})
-	if code := execute(root, &errOut); code != 2 {
-		t.Errorf("exit %d, want 2; stderr %q", code, errOut.String())
+	if code := execute(root, &errOut); code != 3 {
+		t.Errorf("exit %d, want 3; stderr %q", code, errOut.String())
 	}
 	if !strings.Contains(errOut.String(), "check-hooks: COULD NOT CHECK") {
 		t.Errorf("stderr %q lacks check-hooks: COULD NOT CHECK", errOut.String())

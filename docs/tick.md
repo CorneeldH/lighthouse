@@ -793,7 +793,7 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
 ontwerp staat in [architecture/dispatcher.md](architecture/dispatcher.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `design-metrics` ook (zie [Job `design-metrics`](#job-design-metrics)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -1260,6 +1260,43 @@ forge, database, of een GitLab-repo, waar `MergedPRs` nog niet bestaat), dan als
 `run: <oorzaak>` als reden, en de tick meldt de fout. `failed` sluit de beurt af: de volgende poging
 is de volgende beurt van de cron. De regels per PR en de `traits`-regels van de opdracht gaan in een
 tick nergens heen.
+
+## Job `design-metrics`
+
+De job meet per bediende repo de ontwerpassen (zie `lighthouse design-metrics` in
+[install.md](install.md#ontwerpmetingen)) op `origin/<standaardbranch>` en schrijft ze als score-records
+`design.*` ([scores.md](scores.md)) in `lighthouse.db`. Het `[[schedule]]`-blok noemt
+`job = "design-metrics"`; de job heeft geen `params`, de instellingen staan in `[design_metrics]`.
+
+```toml
+[[schedule]]
+name = "design-metrics"
+job  = "design-metrics"
+cron = "0 5 1 * *"
+```
+
+**Zonder agent.** Zoals `measure-recovery` heeft de job geen poort die overslaat en geen agent: de
+controller draait de meting synchroon in zijn eigen proces, zonder werkplek, branch of PR. Een fout in
+één as maakt alleen die as *niet gemeten* in de ronde; de job faalt alleen bij een fout die geen as is
+(db niet schrijfbaar, repo onleesbaar) of bij een mislukte publicatie van het beslisissue.
+
+**Assen.** `change_amp` (per maand), `hotspots` en `duplication`. Duplicatie meet op genormaliseerde
+regels: `lines` zijn de regelposities van de eerste plek van elke kloongroep, `ratio` is `lines` gedeeld
+door alle genormaliseerde regels. Een kloon is een groep opeenvolgende vensters van `window` regels
+(standaard 6) met minstens `min_chars` tekens (standaard 40) die op twee of meer plekken voorkomen, in `[design_metrics.duplication]`
+([install.md](install.md#ontwerpmetingen)).
+
+**Vergelijken.** Een ronde vergelijkt met de laatste afgehandelde, verse, geplande ronde (een ronde is
+afgehandeld als haar beslisissue gepubliceerd is of niets opviel; de status staat als
+`design.round.decision`). Een as valt op als de kopwaarde relatief minstens `threshold` en absoluut
+minstens `min_delta.<as>` verschuift, in beide richtingen. De eerste geplande ronde publiceert nooit.
+
+**Beslisissue.** Alle opvallende assen van een ronde gaan in één issue met het label uit `labels.needs_session`
+(`Ontwerpmetingen: opvallende verschuivingen`); staat er al een open beslisissue, dan wordt dat
+bijgewerkt en gaat de vorige body als comment. Een as die `stable_rounds` rondes binnen de drempel bleef
+(change amplification telt maanden: `stable_rounds` maanden), komt met de vraag of hij een ratel wordt,
+één keer per as (machineregel `ratchet_proposed`). De ratel zelf maakt een mens, de job nooit.
+Zonder forge schrijft de job alleen de records en blijft de ronde open.
 
 ## Job `map-review`
 
