@@ -260,14 +260,11 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Rejected approaches
 
-- A plugin (Claude Code, Codex or OpenCode), for three reasons (direction doc, N1): there are three
-  formats and three install routes and no shared plugin format; a plugin lives per user or host,
-  not in the repo, so a clone, CI or a controller run does not have it; and a plugin writes no repo
-  files (no `AGENTS.md` block, no workflows, no `lighthouse.toml`).
+- A plugin (Claude Code, Codex or OpenCode; direction doc, N1): three formats and install routes, per
+  user or host so a clone, CI or controller run lacks it, and it writes no repo files (`AGENTS.md` block, workflows, `lighthouse.toml`).
 - An automatic upgrade of a repo; `/lighthouse-upgrade` always starts by hand (N2).
 - Changing the defaults of `paths.specs` and `paths.plans` in the config readers: a repo that
-  never upgraded keeps its committed specs working; only `init --upgrade` moves a repo to the work
-  directory.
+  never upgraded keeps its committed specs working; only `init --upgrade` moves it to the work directory.
 - Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks
   fail-closed when the binary is missing and one shell-form registration serves every platform.
 - Uninstall as its own package or as `init --remove`: it is a mode of `internal/initcmd`, so
