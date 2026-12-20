@@ -1,0 +1,33 @@
+package cli
+
+import (
+	"errors"
+
+	"github.com/spf13/cobra"
+)
+
+// usageExit makes cmd and every descendant report cobra's own usage errors as exit 2, as argparse
+// does (cobra's default is 1): a bad flag, and an argument error from a non-nil Args. An error
+// that is already an *exitError keeps its code; a nil Args stays nil. Errors from RunE are not
+// touched. It returns cmd, so a constructor can end in `return usageExit(cmd)`.
+//
+// Call it only on a family without a FlagErrorFunc of its own: an existing one cannot be read, so
+// it is overwritten on every descendant unconditionally. A command that has its own (or whose
+// subtree has) must not call usageExit on itself, nor on a parent of it.
+func usageExit(cmd *cobra.Command) *cobra.Command {
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })
+	if args := cmd.Args; args != nil {
+		cmd.Args = func(c *cobra.Command, a []string) error {
+			err := args(c, a)
+			var ee *exitError
+			if err == nil || errors.As(err, &ee) {
+				return err
+			}
+			return usageErr(err)
+		}
+	}
+	for _, sub := range cmd.Commands() {
+		usageExit(sub)
+	}
+	return cmd
+}
