@@ -25,7 +25,10 @@ wat `init` schreef.
 
 ## Bewust niet
 
-- **N1** Een Claude Code-plugin: `init` kopieert, zodat ook Codex en OpenCode de skills krijgen
+- **N1** Een plugin (Claude Code, Codex of OpenCode): er zijn drie formaten en drie installatieroutes
+  en geen gedeeld pluginformaat; een plugin leeft per gebruiker of host en niet in de repo, dus een
+  clone, de CI of een controller-run heeft hem niet; en een plugin schrijft geen repo-bestanden (geen
+  blok in `AGENTS.md`, geen workflows, geen `lighthouse.toml`)
   ([M0](https://github.com/CorneeldH/lighthouse/issues/1)).
 - **N2** Een automatische upgrade van een repo; `/lighthouse-upgrade` start altijd met de hand
   ([lighthouse-upgrade](https://github.com/CorneeldH/lighthouse/issues/46)).
