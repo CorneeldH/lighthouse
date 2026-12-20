@@ -208,7 +208,7 @@ const levelsDoc = "docs/levels.md"
 // sentence, [prevents] names nothing the pack lacks, and docs/levels.md carries each sentence
 // literally.
 func checkPrevents(rp *repo, r *report) {
-	files, _ := filepath.Glob(rp.root + "/pack/*/levels.toml")
+	files := packLevelsFiles(rp.root)
 	if len(files) == 0 {
 		r.skip("lists: there is no pack/*/levels.toml, so the prevents texts cannot be checked here")
 		return
@@ -234,6 +234,21 @@ func checkPrevents(rp *repo, r *report) {
 			r.ok(fmt.Sprintf("lists: '%s' carries the prevents text of %s", levelsDoc, rel))
 		}
 	}
+}
+
+// packLevelsFiles lists pack/*/levels.toml under root. It reads the directory instead of using
+// filepath.Glob: a root with a backslash in it (a TMPDIR like "lh link\x") is read by Glob as an
+// escape and then matches nothing.
+func packLevelsFiles(root string) []string {
+	entries, _ := os.ReadDir(filepath.Join(root, "pack"))
+	var files []string
+	for _, e := range entries {
+		path := filepath.Join(root, "pack", e.Name(), "levels.toml")
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			files = append(files, path)
+		}
+	}
+	return files
 }
 
 func parseLevels(path string) (levels.File, error) {
