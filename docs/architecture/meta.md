@@ -134,6 +134,10 @@ SHA. A manual merge by a person bypasses it.
   version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`; this is
   how `[pins.agentsview]` follows an agentsview that runs as a container. `init` passes no HTTP
   getter, so it makes no network call and skips that measurement.
+  The URL has an order: `[agentsview] url` in `host.toml` (read through `hostconfig.LoadAgentsView`
+  in `internal/cli/pins.go`, passed as `pins.Env.HostTools`) comes before the `version_url` of
+  `lighthouse.toml`, because where agentsview listens is a property of the machine. `enabled = false`
+  skips the measurement with a non-error line, and an error line names the URL and its source.
 
 ## Invariants
 

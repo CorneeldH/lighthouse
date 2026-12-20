@@ -108,3 +108,30 @@ func TestPinsCheckCommand_jsonAndFlags(t *testing.T) {
 		t.Errorf("--json = %q, want one compact line", out)
 	}
 }
+
+func TestHostPinTools(t *testing.T) {
+	write := func(body string) string {
+		path := filepath.Join(t.TempDir(), "host.toml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if got := hostPinTools(write("[host]\nname = \"x\"\n")); got != nil {
+		t.Errorf("no [agentsview]: got %+v", got)
+	}
+	if got := hostPinTools(filepath.Join(t.TempDir(), "missing.toml")); got != nil {
+		t.Errorf("no file: got %+v", got)
+	}
+	got := hostPinTools(write("[agentsview]\nurl = \"http://100.76.126.126:8080\"\n"))
+	if got["agentsview"].BaseURL != "http://100.76.126.126:8080" || got["agentsview"].Disabled {
+		t.Errorf("url: got %+v", got)
+	}
+	got = hostPinTools(write("[agentsview]\nurl = \"http://100.76.126.126:8080\"\nenabled = false\n"))
+	if !got["agentsview"].Disabled {
+		t.Errorf("enabled = false: got %+v", got)
+	}
+	if got := hostPinTools(write("[agentsview]\nurl = \"nope\"\n")); got != nil {
+		t.Errorf("malformed: got %+v", got)
+	}
+}

@@ -65,6 +65,7 @@ Zonder `--upstream` en `--local` lopen beide.
 - Plugin, `lokaal`: de versie in Claude Codes `installed_plugins.json`, voor deze werkmap.
 - Tool, `lokaal`: de uitvoer van `<command> <version_args>` (met een time-out van 10 seconden).
 - Tool met `version_url` (agentsview): `pins check` leest de versie uit een HTTP-antwoord op die URL (`/api/v1/version`) in plaats van uit een commando; init en de lane meten haar niet.
+  De volgorde: `[agentsview] url` in `host.toml` (met `enabled` niet `false`) gaat vóór de `version_url` in `lighthouse.toml`; `pins check` meet dan op die URL plus het pad van `version_url`. Zonder `[agentsview]` geldt `version_url`. Met `enabled = false` meet `pins check` de pin niet en meldt de regel dat agentsview op deze host uit staat (geen `error`). Een `error`-regel noemt de gebruikte URL en de bron (`host.toml` of `lighthouse.toml`). Waar agentsview luistert is een eigenschap van de machine, daarom staat het adres in `host.toml` en niet in de gecommitte `lighthouse.toml`.
 
 **Statussen.** `current`, `behind` en `error`. Alleen de lokale meting kent ook `ahead`: hier
 is een nieuwere versie geïnstalleerd dan de pin. Een pin die niet te meten is, is altijd `error`,

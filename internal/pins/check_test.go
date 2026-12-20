@@ -252,3 +252,64 @@ func TestMeasureLocalNilHTTPGetSkips(t *testing.T) {
 		t.Error("a skipped measurement must not drift")
 	}
 }
+
+func hostToolEnv(root string, h HostTool, asked *string, getErr error) Env {
+	return Env{Root: root, HostTools: map[string]HostTool{"svc": h},
+		HTTPGet: func(_ context.Context, url string) (string, error) {
+			*asked = url
+			return `{"version":"v0.51.0"}`, getErr
+		}}
+}
+
+func TestMeasureLocalHostURLBeatsVersionURL(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	var asked string
+	env := hostToolEnv(root, HostTool{BaseURL: "http://100.64.0.1:8080/"}, &asked, nil)
+	got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), "svc")
+	if asked != "http://100.64.0.1:8080/v" || got.Local == nil || got.Local.Status != StatusCurrent {
+		t.Fatalf("asked %q, local %+v", asked, got.Local)
+	}
+}
+
+func TestMeasureLocalWithoutHostToolKeepsVersionURL(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	var asked string
+	env := hostToolEnv(root, HostTool{}, &asked, nil)
+	env.HostTools = nil
+	got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), "svc")
+	if asked != "http://127.0.0.1:1/v" || got.Local == nil || got.Local.Status != StatusCurrent {
+		t.Fatalf("asked %q, local %+v", asked, got.Local)
+	}
+}
+
+func TestMeasureLocalHostDisabledIsNoError(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	var asked string
+	env := hostToolEnv(root, HostTool{Disabled: true}, &asked, nil)
+	got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), "svc")
+	if asked != "" || got.Local == nil || got.Local.Status == StatusError || !strings.Contains(got.Local.Detail, "uit") {
+		t.Fatalf("asked %q, local %+v", asked, got.Local)
+	}
+	if got.HasError() {
+		t.Error("a tool that is off on this host must not be an error")
+	}
+}
+
+func TestMeasureLocalErrorNamesURLAndSource(t *testing.T) {
+	root := repoWithToml(t, urlPinToml)
+	for name, tc := range map[string]struct {
+		host        HostTool
+		url, source string
+	}{
+		"host.toml":       {HostTool{BaseURL: "http://100.64.0.1:8080"}, "http://100.64.0.1:8080/v", "host.toml"},
+		"lighthouse.toml": {HostTool{}, "http://127.0.0.1:1/v", "lighthouse.toml"},
+	} {
+		var asked string
+		env := hostToolEnv(root, tc.host, &asked, errors.New("refused"))
+		got := byKey(Check(context.Background(), env, CheckOptions{Local: true}), "svc")
+		if got.Local == nil || got.Local.Status != StatusError ||
+			!strings.Contains(got.Local.Detail, tc.url) || !strings.Contains(got.Local.Detail, tc.source) {
+			t.Errorf("%s: local %+v", name, got.Local)
+		}
+	}
+}
