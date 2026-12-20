@@ -20,14 +20,16 @@ import (
 
 // Repo is the dispatch-relevant view of one lighthouse.toml.
 type Repo struct {
-	Dir                  string
-	Slug                 string // [forge] repo
-	Kind                 string // [forge] kind, default "github"
-	DefaultBranch        string // [forge] default_branch, default "main"
-	Host                 string // [forge] host, "" when absent
-	TokenEnv             string // [forge] token_env, "" when absent
-	Language             string // [project] language, default "en"
-	Board                *Board // nil when [forge.board] is absent
+	Dir           string
+	Slug          string // [forge] repo
+	Kind          string // [forge] kind, default "github"
+	DefaultBranch string // [forge] default_branch, default "main"
+	Host          string // [forge] host, "" when absent
+	TokenEnv      string // [forge] token_env, "" when absent
+	Language      string // [project] language, default "en"
+	Board         *Board // nil when [forge.board] is absent
+	// StatusMode is [forge] status: "board" (default) or "labels".
+	StatusMode           string
 	Controller           *Controller
 	UsageGuardController bool // [usage_guard] controller
 	Labels               Labels
@@ -44,6 +46,8 @@ type Repo struct {
 	ReportErr error
 	// Schedules is [[schedule]], validated by Load; empty when the repo has none.
 	Schedules []Schedule
+	// Maps is [[map]], validated by Load; empty when the repo has none.
+	Maps []Map
 	// Experiments is [[experiment]], validated by Load; empty when the repo has none.
 	Experiments []Experiment
 	// Paths is [paths]: repo-relative paths, "" when a key is not set.
@@ -72,6 +76,61 @@ type Report struct {
 type Labels struct {
 	BlockedIssue, BlockedExternal, NeedsSession, NeedsAction string
 	LocationPrefix, AreaPrefix                               string
+	// StatusToDo, StatusInProgress and StatusController are the status labels of label mode.
+	StatusToDo, StatusInProgress, StatusController string
+}
+
+// LabelStatus reports whether the status of an issue is a label (forge.status = "labels") and not
+// a board column.
+func (r Repo) LabelStatus() bool { return r.StatusMode == config.StatusModeLabels }
+
+// Status returns the three status label names: to do, in progress, controller.
+func (l Labels) Status() []string {
+	return []string{l.StatusToDo, l.StatusInProgress, l.StatusController}
+}
+
+// StatusEdit is the one rule for a status change in label mode. current are the labels the issue
+// has, status is "To do", "In progress", "Controller" or "Done". It returns the labels to add (the
+// status label when it is missing) and to remove (every other status label that is present); Done
+// removes them all and is never a label. Names compare case-insensitively; remove holds the
+// spelling of current. Any other status is an error.
+func (l Labels) StatusEdit(current []string, status string) (add, remove []string, err error) {
+	var want string
+	switch status {
+	case "To do":
+		want = l.StatusToDo
+	case "In progress":
+		want = l.StatusInProgress
+	case "Controller":
+		want = l.StatusController
+	case "Done":
+	default:
+		return nil, nil, fmt.Errorf("status %q has no label: want To do, In progress, Controller or Done", status)
+	}
+	if _, have := FoldIndex(current, want); want != "" && !have {
+		add = append(add, want)
+	}
+	for _, name := range l.Status() {
+		if have, ok := FoldIndex(current, name); ok && !strings.EqualFold(name, want) {
+			remove = append(remove, have)
+		}
+	}
+	return add, remove, nil
+}
+
+// FoldIndex returns the spelling in names of the first one that equals name case-insensitively
+// (GitHub and GitLab resolve a label name that way), and whether there is one. An empty name
+// never matches.
+func FoldIndex(names []string, name string) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+	for _, n := range names {
+		if strings.EqualFold(n, name) {
+			return n, true
+		}
+	}
+	return "", false
 }
 
 // Blocking returns the four blocked_* and needs_* label names, in that order.
@@ -149,18 +208,22 @@ type rawFile struct {
 		DefaultBranch string `toml:"default_branch"`
 		Host          string `toml:"host"`
 		TokenEnv      string `toml:"token_env"`
+		Status        string `toml:"status"`
 		Board         *Board `toml:"board"`
 	} `toml:"forge"`
 	Project struct {
 		Language string `toml:"language"`
 	} `toml:"project"`
 	Labels struct {
-		BlockedIssue    string `toml:"blocked_issue"`
-		BlockedExternal string `toml:"blocked_external"`
-		NeedsSession    string `toml:"needs_session"`
-		NeedsAction     string `toml:"needs_action"`
-		LocationPrefix  string `toml:"location_prefix"`
-		AreaPrefix      string `toml:"area_prefix"`
+		BlockedIssue     string `toml:"blocked_issue"`
+		BlockedExternal  string `toml:"blocked_external"`
+		NeedsSession     string `toml:"needs_session"`
+		NeedsAction      string `toml:"needs_action"`
+		LocationPrefix   string `toml:"location_prefix"`
+		AreaPrefix       string `toml:"area_prefix"`
+		StatusToDo       string `toml:"status_todo"`
+		StatusInProgress string `toml:"status_in_progress"`
+		StatusController string `toml:"status_controller"`
 	} `toml:"labels"`
 	Controller *rawController `toml:"controller"`
 	UsageGuard struct {
@@ -178,6 +241,7 @@ type rawFile struct {
 	Report     toml.Primitive  `toml:"report"`
 	Schedule   []rawSchedule   `toml:"schedule"`
 	Experiment []rawExperiment `toml:"experiment"`
+	Map        []rawMap        `toml:"map"`
 }
 
 // DefaultLabels are the blocking label names of a repo without a repo config: the defaults of
@@ -188,6 +252,10 @@ func DefaultLabels() Labels {
 		BlockedExternal: defaultString("labels.blocked_external"),
 		NeedsSession:    defaultString("labels.needs_session"),
 		NeedsAction:     defaultString("labels.needs_action"),
+
+		StatusToDo:       defaultString("labels.status_todo"),
+		StatusInProgress: defaultString("labels.status_in_progress"),
+		StatusController: defaultString("labels.status_controller"),
 	}
 }
 
@@ -224,7 +292,7 @@ func LenientTokenEnv(dir string) string {
 }
 
 // checkForge refuses a removed key and an unusable [forge] table.
-func checkForge(path string, md toml.MetaData, repo, kind string) error {
+func checkForge(path string, md toml.MetaData, repo, kind, status string, hasBoard bool) error {
 	if k, ok := config.FindRemoved(md); ok {
 		return config.RemovedKeyError(path, k)
 	}
@@ -234,7 +302,7 @@ func checkForge(path string, md toml.MetaData, repo, kind string) error {
 	if k := kind; k != "" && k != "github" && k != "gitlab" {
 		return fmt.Errorf("%s: [forge] kind %q is not github or gitlab (forge.kind)", path, k)
 	}
-	return nil
+	return config.CheckStatusMode(path, status, hasBoard)
 }
 
 // LoadFile reads the lighthouse.toml at path, whatever its file name (LIGHTHOUSE_TOML); Dir is
@@ -246,7 +314,7 @@ func LoadFile(path string) (Repo, error) {
 	if err != nil {
 		return Repo{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	if err := checkForge(path, md, raw.Forge.Repo, raw.Forge.Kind); err != nil {
+	if err := checkForge(path, md, raw.Forge.Repo, raw.Forge.Kind, raw.Forge.Status, raw.Forge.Board != nil); err != nil {
 		return Repo{}, err
 	}
 	r := Repo{
@@ -258,6 +326,7 @@ func LoadFile(path string) (Repo, error) {
 		TokenEnv:             raw.Forge.TokenEnv,
 		Language:             cmp.Or(raw.Project.Language, "en"),
 		Board:                raw.Forge.Board,
+		StatusMode:           cmp.Or(raw.Forge.Status, defaultString("forge.status")),
 		UsageGuardController: raw.UsageGuard.Controller,
 		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy, Glossary: raw.Paths.Glossary},
 		SpecsDir:             cmp.Or(raw.Paths.Specs, defaultString("paths.specs")),
@@ -269,6 +338,10 @@ func LoadFile(path string) (Repo, error) {
 			NeedsAction:     cmp.Or(raw.Labels.NeedsAction, defaultString("labels.needs_action")),
 			LocationPrefix:  raw.Labels.LocationPrefix,
 			AreaPrefix:      raw.Labels.AreaPrefix,
+
+			StatusToDo:       cmp.Or(raw.Labels.StatusToDo, defaultString("labels.status_todo")),
+			StatusInProgress: cmp.Or(raw.Labels.StatusInProgress, defaultString("labels.status_in_progress")),
+			StatusController: cmp.Or(raw.Labels.StatusController, defaultString("labels.status_controller")),
 		},
 	}
 	// [controller.triage] alone makes an implicit [controller] table, of type "" and not "Hash".
@@ -297,6 +370,11 @@ func LoadFile(path string) (Repo, error) {
 		return Repo{}, err
 	}
 	r.Experiments = experiments
+	maps, err := mapsFrom(raw.Map, md)
+	if err != nil {
+		return Repo{}, fmt.Errorf("%s: %w", path, err)
+	}
+	r.Maps = maps
 	return r, nil
 }
 
@@ -422,7 +500,7 @@ func Triageable(r Repo) error {
 	if r.Triage == nil {
 		errs = append(errs, errors.New("missing [controller.triage]"))
 	}
-	if r.Board != nil && r.Board.StatusOptions["To do"] == "" {
+	if !r.LabelStatus() && r.Board != nil && r.Board.StatusOptions["To do"] == "" {
 		errs = append(errs, errors.New("missing forge.board.status_options.To do"))
 	}
 	return errors.Join(errs...)
@@ -442,13 +520,50 @@ func Dispatchable(r Repo) error {
 	if !r.UsageGuardController {
 		add("usage_guard.controller is not true")
 	}
-	b := r.Board
-	if b == nil {
+	switch b := r.Board; {
+	case r.LabelStatus():
+		errs = append(errs, dispatchableLabels(r)...)
+	case b == nil:
 		add("missing [forge.board]")
-	} else {
+	default:
 		errs = append(errs, dispatchableBoard(r, b)...)
 	}
 	return errors.Join(errs...)
+}
+
+// dispatchableLabels lists what is wrong with the status labels of r in label mode: an empty
+// name, a name used twice or a name that is also a blocking label. Each reason names its key.
+func dispatchableLabels(r Repo) []error {
+	var errs []error
+	l := r.Labels
+	named := []struct{ key, name string }{
+		{"labels.status_todo", l.StatusToDo},
+		{"labels.status_in_progress", l.StatusInProgress},
+		{"labels.status_controller", l.StatusController},
+	}
+	blocking := []struct{ key, name string }{
+		{"labels.blocked_issue", l.BlockedIssue},
+		{"labels.blocked_external", l.BlockedExternal},
+		{"labels.needs_session", l.NeedsSession},
+		{"labels.needs_action", l.NeedsAction},
+	}
+	for i, n := range named {
+		if n.name == "" {
+			errs = append(errs, fmt.Errorf("%s is empty", n.key))
+			continue
+		}
+		for _, m := range named[i+1:] {
+			if m.name == n.name {
+				errs = append(errs, fmt.Errorf("%s and %s are both %q", n.key, m.key, n.name))
+			}
+		}
+		for _, b := range blocking {
+			if b.name == n.name {
+				errs = append(errs, fmt.Errorf("%s and %s are both %q", n.key, b.key, n.name))
+			}
+		}
+	}
+	return errs
 }
 
 // dispatchableBoard lists what is wrong with the board b of r, each reason naming its key.

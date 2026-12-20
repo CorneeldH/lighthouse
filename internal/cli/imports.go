@@ -29,9 +29,10 @@ func importsUnchecked(cmd *cobra.Command, err error) error {
 // failure to check, flag errors included, is exit 3, never cobra's 1 (a finding).
 func newImportsCommand() *cobra.Command {
 	imports := &cobra.Command{
-		Use:   "imports check",
-		Short: "Gate on undeclared direct imports",
-		Args:  cobra.ArbitraryArgs,
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Use:         "imports check",
+		Short:       "Gate on undeclared direct imports",
+		Args:        cobra.ArbitraryArgs,
 		// Without RunE cobra prints the help and returns 0: a silently green gate.
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := "(none)"
@@ -43,8 +44,9 @@ func newImportsCommand() *cobra.Command {
 	}
 	var selected, files []string
 	check := &cobra.Command{
-		Use:   "check [--lang python|go|node]... [--files PATH]...",
-		Short: "Check that every direct import is declared in a manifest",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "check [--lang python|go|node]... [--files PATH]...",
+		Short:       "Check that every direct import is declared in a manifest",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return importsUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))

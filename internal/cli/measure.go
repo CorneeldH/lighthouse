@@ -23,9 +23,10 @@ func newMeasureFixPRKPICommand() *cobra.Command {
 func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Options, io.Writer, io.Writer) int) *cobra.Command {
 	var dir, since string
 	cmd := &cobra.Command{
-		Use:   name + " [" + strings.Join(metrics, "|") + "]",
-		Short: "Measure the " + skill + " skill from the Claude Code transcripts",
-		Args:  cobra.ArbitraryArgs,
+		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample, annExit, todoExit),
+		Use:         name + " [" + strings.Join(metrics, "|") + "]",
+		Short:       "Measure the " + skill + " skill from the Claude Code transcripts",
+		Args:        cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			errOut := cmd.ErrOrStderr()
 			opts := kpi.Options{Dir: dir}

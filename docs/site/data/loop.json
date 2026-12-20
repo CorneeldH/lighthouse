@@ -41,6 +41,7 @@
   "chips": [
     {
       "id": "write-issue",
+      "catalog": "skill:write-issue",
       "phase": "issue",
       "row": 0,
       "kind": "lighthouse",
@@ -78,6 +79,7 @@
     },
     {
       "id": "triage",
+      "catalog": "triage",
       "phase": "orient",
       "row": 0,
       "kind": "lighthouse",
@@ -96,6 +98,7 @@
     },
     {
       "id": "auto-answer",
+      "catalog": "auto-answer",
       "phase": "orient",
       "row": 1,
       "kind": "lighthouse",
@@ -116,6 +119,7 @@
     },
     {
       "id": "start-issue",
+      "catalog": "skill:start-issue",
       "phase": "orient",
       "row": 2,
       "kind": "lighthouse",
@@ -135,6 +139,7 @@
     },
     {
       "id": "worktree-check",
+      "catalog": "worktree-check",
       "phase": "orient",
       "row": 3,
       "kind": "hook",
@@ -172,6 +177,7 @@
     },
     {
       "id": "route-issue",
+      "catalog": "skill:route-issue",
       "phase": "orient",
       "row": 5,
       "kind": "lighthouse",
@@ -209,6 +215,7 @@
     },
     {
       "id": "md-link-check",
+      "catalog": "md-link-check",
       "phase": "spec",
       "row": 1,
       "kind": "hook",
@@ -228,6 +235,7 @@
     },
     {
       "id": "review-spec",
+      "catalog": "skill:review-spec",
       "phase": "spec",
       "row": 2,
       "kind": "lighthouse",
@@ -265,6 +273,7 @@
     },
     {
       "id": "review-plan",
+      "catalog": "skill:review-plan",
       "phase": "plan",
       "row": 1,
       "kind": "lighthouse",
@@ -302,6 +311,7 @@
     },
     {
       "id": "go-standard",
+      "catalog": "skill:go-standard",
       "phase": "build",
       "row": 1,
       "kind": "lighthouse",
@@ -357,6 +367,7 @@
     },
     {
       "id": "shell-standard",
+      "catalog": "skill:shell-standard",
       "phase": "build",
       "row": 4,
       "kind": "lighthouse",
@@ -376,6 +387,7 @@
     },
     {
       "id": "refresh-expo-lockfiles",
+      "catalog": "skill:refresh-expo-lockfiles",
       "phase": "build",
       "row": 5,
       "kind": "lighthouse",
@@ -395,6 +407,7 @@
     },
     {
       "id": "python-standard",
+      "catalog": "skill:python-standard",
       "phase": "build",
       "row": 6,
       "kind": "lighthouse",
@@ -414,6 +427,7 @@
     },
     {
       "id": "test-standard",
+      "catalog": "skill:test-standard",
       "phase": "build",
       "row": 7,
       "kind": "lighthouse",
@@ -433,6 +447,7 @@
     },
     {
       "id": "code-language-check",
+      "catalog": "code-language-check",
       "phase": "build",
       "row": 8,
       "kind": "hook",
@@ -453,6 +468,7 @@
     },
     {
       "id": "bash-write-check",
+      "catalog": "bash-write-check",
       "phase": "build",
       "row": 9,
       "kind": "hook",
@@ -472,6 +488,7 @@
     },
     {
       "id": "main-commit-gate",
+      "catalog": "main-commit-gate",
       "phase": "build",
       "row": 10,
       "kind": "hook",
@@ -491,6 +508,7 @@
     },
     {
       "id": "commit-test-gate",
+      "catalog": "commit-test-gate",
       "phase": "build",
       "row": 11,
       "kind": "hook",
@@ -510,6 +528,7 @@
     },
     {
       "id": "write-pr",
+      "catalog": "skill:write-pr",
       "phase": "pr",
       "row": 0,
       "kind": "lighthouse",
@@ -529,6 +548,7 @@
     },
     {
       "id": "roborev",
+      "catalog": "roborev",
       "phase": "pr",
       "row": 1,
       "kind": "lighthouse",
@@ -549,6 +569,7 @@
     },
     {
       "id": "pr-create-gate",
+      "catalog": "pr-create-gate",
       "phase": "pr",
       "row": 2,
       "kind": "hook",
@@ -587,6 +608,7 @@
     },
     {
       "id": "fix-pr",
+      "catalog": "skill:fix-pr",
       "phase": "pr",
       "row": 4,
       "kind": "lighthouse",
@@ -624,6 +646,7 @@
     },
     {
       "id": "push-workflows",
+      "catalog": "push-workflows",
       "phase": "pr",
       "row": 6,
       "kind": "lighthouse",
@@ -646,6 +669,7 @@
     },
     {
       "id": "close-issue",
+      "catalog": "skill:close-issue",
       "phase": "close",
       "row": 0,
       "kind": "lighthouse",
@@ -684,6 +708,7 @@
     },
     {
       "id": "close-followup",
+      "catalog": "skill:close-issue",
       "phase": "close",
       "row": 2,
       "kind": "lighthouse",

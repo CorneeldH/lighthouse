@@ -45,7 +45,8 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    van item en issue, de voorgangers van een On hold-item, de voorgangers van een geparkeerd To do-item, de PR's van een item met een open run, en
    de open runs zelf met de stand van hun forge-sessie (`working`, `waiting` of `done`; een sessie die
    tick niet kan lezen telt als niet meetbaar), de resume-markers met `controller: true` waarvan de
-   laatste run van de sessie in deze repo staat, en het einde van de pauze (zie *De rem*). De markers
+   laatste run van de sessie in deze repo staat, het einde van de pauze (zie *De rem*), en in
+   labelmodus elk gesloten issue dat nog een statuslabel draagt. De markers
    leest tick één keer per tick voor alle repo's; een onleesbare markermap stopt de tick, want dan
    kan noch de rem noch de afloop (regel 5) kijken. Per open run met een werkplek meet tick ook de
    afloop: de laatste gebeurtenis in het transcript (subagents meegeteld, per draad), of de sessie
@@ -138,7 +139,14 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    schrijft `lighthouse: deferred <repo>#<n>: <reden>` naar stderr. Een repo met een mislukte actie
    krijgt `lighthouse: apply <repo>: <fouten>`, en tick eindigt dan met exitcode 1. Wat apply
    onderweg meldt (een claim die een ander proces al had, een onzekere launch) staat ook op stderr,
-   met `lighthouse: ` ervoor.
+   met `lighthouse: ` ervoor. In labelmodus haalt apply het statuslabel weg van een gesloten issue
+   dat er nog een draagt (`status_cleanup`); lukt dat niet, dan meldt tick
+   `lighthouse: <repo>#<n>: status label not removed: <fout>`, eindigt niet met 1, en bewaart geen
+   vingerafdruk, zodat de volgende tick het opnieuw plant; blijft de opruiming mislukken, dan is de
+   repo elke tick aan de beurt. Na een eigen merge haalt apply het label alleen weg als de PR het
+   issue sluit; na een `Refs #N`-merge blijft het open issue op Controller voor zijn close-issue-run.
+   Alleen het venster van gesloten issues telt: een issue dat meer dan 14 dagen voor het aanzetten
+   van labelmodus sloot, houdt zijn statuslabel.
 10. **Opruimen.** Na apply ruimt tick de forge-workspaces op van issues die niet meer op `Controller`
     of `On hold` staan en niet als geparkeerd op `To do` (zie *Blokkades*), zonder open run, zonder levende vreemde sessie, schoon en gepusht. Dat gebeurt
     elke tick, ook voor een repo die niet *due* was, maar alleen voor een repo waarvan de precheck
@@ -785,7 +793,7 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
 ontwerp staat in [architecture/dispatcher.md](architecture/dispatcher.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -1252,6 +1260,57 @@ forge, database, of een GitLab-repo, waar `MergedPRs` nog niet bestaat), dan als
 `run: <oorzaak>` als reden, en de tick meldt de fout. `failed` sluit de beurt af: de volgende poging
 is de volgende beurt van de cron. De regels per PR en de `traits`-regels van de opdracht gaan in een
 tick nergens heen.
+
+## Job `map-review`
+
+De job legt `what` en `why` van de catalogus (`docs/site/data/catalog.json`, zie
+[architecture/meta.md](architecture/meta.md)) tegen de code waar de `ref` van elk item naar wijst, voor
+de items waarvan die code veranderde sinds de vorige review (#867). `map check` houdt de verwijzingen
+recht, deze job de woorden. Het `[[schedule]]`-blok noemt `job = "map-review"`; alle `params` zijn
+optioneel. Een ongeldige waarde of een onbekende sleutel is een configfout:
+`lighthouse: <repo> scheduled:<naam>:<slot>: config: <fout>` bij elke tick, exitcode 1, geen run. De
+instructies staan in de job zelf (geen skill); de sessie krijgt de ID's van de items en draait
+`lighthouse map check`.
+
+| Param | Standaard |
+|---|---|
+| `max_runtime` | `30m` |
+| `max_items` | `20` (1 tot en met 1000 items per run) |
+| `tools` | `Read Edit Glob Grep Bash` (een string of een lijst) |
+
+**De poort.** Na een `git fetch origin <standaardbranch>` leest de poort de catalogus op
+`origin/<standaardbranch>` en meet welke paden veranderden sinds een vertrekpunt: de commit van
+`origin/<standaardbranch>` die de laatste `done`-run van dit schema mat, en zonder die (of als origin
+hem niet meer heeft) de laatste squash-commit van een eigen PR (`chore: geplande run <naam> (…)`). Een
+item is aan de beurt als een `ref`-pad gelijk is aan een gewijzigd pad of een map is die er een
+bevat; zonder vertrekpunt is elk item met een `ref` aan de beurt. Daarbij komt de rest van de laatste
+`done`-run, los van het vertrekpunt. De poort sorteert de ID's, geeft de eerste `max_items` aan de run
+en bewaart de rest voor de volgende. Niets aan de beurt is `skip` (`no ref changed since <sha>`).
+
+Vertrekpunt en rest staan in het runrecord: `scheduled.Verdict` kreeg daarvoor twee optionele velden,
+`Head` (de gemeten commit) en `Rest` (de ID's die wachten, komma-gescheiden), die de rij van de run in
+zijn `Record` bewaart; de poort leest ze met `scheduled.DecodeRecord`, en een rij die niet te
+decoderen is telt niet mee. Zo gaat een rest niet verloren als een run de catalogus wijzigt en zijn
+merge een nieuwe marker-commit zet, en herhaalt een run zonder wijziging (die geen commit en geen PR
+maakt, dus geen marker) zich de week erna niet: de volgende poort meet vanaf de commit die hij zag.
+Een mislukte run verschuift niets; de volgende neemt zijn items opnieuw.
+
+**Insluiting.** De run schrijft alleen `docs/site/data/catalog.json` en het notitiebestand
+`map-review-notes.md` in de root van de werkplek. `Cleanup` maakt een symlink op die paden los,
+nooit gevolgd.
+
+**Volledigheid en afronden.** `Check`: de catalogus is gelijk aan die van de start van de run (`Env.Base`, nooit HEAD: bij een hervatte run is HEAD de uitkomst zelf) als je in elk item
+`what` en `why` weglaat (een ander veld, een nieuw of weggehaald item of een andere volgorde laat de
+run `failed` eindigen), `lighthouse map check` is schoon, en een notitiebestand is een gewoon bestand
+van hoogstens 50000 tekens zonder secret. `Finish` leest het notitiebestand, haalt het altijd weg (het
+wordt nooit gecommit) en opent, als het tekst bevat, een beslisissue met label `needs_session`, of werkt
+het open beslisissue bij zoals `architecture-scan` dat doet (de vorige tekst gaat in een comment). Dit
+wijkt af van de spec, die een regel in de PR-body vroeg: een job zet de PR-body niet, want de
+dispatcher maakt de PR pas na `Finish` met een vaste body. Daarna volgen de secret-scan, de commit, de
+push en de PR zoals bij elke geplande run; is alleen het notitiebestand geschreven, dan volgt geen PR
+(`done` zonder PR). De PR van zo'n run heeft geen changelog-fragment nodig: de CI-job `changelog`
+slaat de controle over voor een branch `scheduled/map-review-*` van deze repo met de titel
+`chore: geplande run map-review (<slot>)`.
 
 ## Job `dependabot-repair`
 

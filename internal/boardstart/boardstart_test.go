@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -421,4 +423,92 @@ func TestBoardStartOnGitHubForge(t *testing.T) {
 			}
 		})
 	}
+}
+
+// labelConfig is the lighthouse.toml of label mode: no board, the status is a label.
+const labelConfig = `
+[forge]
+kind = "github"
+repo = "Owner/repo"
+status = "labels"
+`
+
+// labelForge is the real GitHub client in label mode against a forgetest server whose issue 3 is
+// in state with the labels.
+func labelForge(t *testing.T, state string, labels ...string) (forge.Forge, *forgetest.Server) {
+	t.Helper()
+	srv := forgetest.New(t)
+	srv.Issues = map[int]map[string]any{3: forgetest.RESTIssue(3, state, time.Now().UTC().Format(time.RFC3339), labels...)}
+	f, err := forge.Open(forge.Config{Repo: "Owner/repo", Token: "t", BaseURL: srv.URL(),
+		LabelStatus: &repoconfig.Labels{StatusToDo: "to-do", StatusInProgress: "in-progress", StatusController: "controller"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, srv
+}
+
+func runLabelMode(t *testing.T, f forge.Forge, argv ...string) (int, string) {
+	t.Helper()
+	open := func(context.Context) (forge.Forge, error) { return f, nil }
+	var out bytes.Buffer
+	code := Run(context.Background(), Env{Config: configIn(t, labelConfig), Forge: open}, argv, &out)
+	return code, out.String()
+}
+
+func labelsOf(t *testing.T, f forge.Forge) []string {
+	t.Helper()
+	is, err := f.Issue(context.Background(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return is.Labels
+}
+
+// Classification: io. Fails when label mode is treated as "no board" (skipped) or the label
+// is not replaced.
+func TestPickUpLabelMode(t *testing.T) {
+	f, _ := labelForge(t, "open", "bug", "to-do")
+	code, out := runLabelMode(t, f, "3")
+	if code != 0 || out != "board: #3 To do → In progress\n" {
+		t.Errorf("Run = %d, %q", code, out)
+	}
+	if got := labelsOf(t, f); !slices.Equal(got, []string{"bug", "in-progress"}) {
+		t.Errorf("labels = %v; want in-progress instead of to-do", got)
+	}
+}
+
+// Classification: io. Fails when --reopen demands Done in label mode.
+func TestReopenLabelModeSetsInProgressOnOpenIssue(t *testing.T) {
+	f, _ := labelForge(t, "open", "controller")
+	code, out := runLabelMode(t, f, "--reopen", "3")
+	if code != 0 || out != "board: #3 Controller → In progress\n" {
+		t.Errorf("Run = %d, %q", code, out)
+	}
+	if got := labelsOf(t, f); !slices.Equal(got, []string{"in-progress"}) {
+		t.Errorf("labels = %v; want only in-progress", got)
+	}
+}
+
+func TestReopenLabelModeAlreadyInProgress(t *testing.T) {
+	f, _ := labelForge(t, "open", "in-progress")
+	code, out := runLabelMode(t, f, "--reopen", "3")
+	if code != 0 || out != "board: #3 is already In progress\n" {
+		t.Errorf("Run = %d, %q", code, out)
+	}
+}
+
+func TestReopenLabelModeClosedIssueFails(t *testing.T) {
+	f, _ := labelForge(t, "closed", "controller")
+	code, out := runLabelMode(t, f, "--reopen", "3")
+	if code != 1 || out != "board: ERROR — #3 is closed, not reopened\n" {
+		t.Errorf("Run = %d, %q", code, out)
+	}
+}
+
+// Classification: logic. Fails when a config without [forge.board] and without label mode
+// stops skipping.
+func TestBoardModeStillSkipsWithoutBoard(t *testing.T) {
+	c := boardCase{name: "no board", argv: []string{"3"}, config: "[forge]\nkind = \"github\"\nrepo = \"Owner/repo\"\n",
+		want: skipped + "\n"}
+	c.run(t)
 }

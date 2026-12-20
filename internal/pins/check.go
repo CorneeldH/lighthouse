@@ -2,7 +2,6 @@ package pins
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -211,13 +210,11 @@ func toJSONResult(r *Result) *jsonResult {
 	return &jsonResult{Status: r.Status, Detail: r.Detail}
 }
 
-// RenderJSON writes the results as one JSON array; a measurement that did not run is absent.
-func RenderJSON(w io.Writer, rs []PinResult) error {
+// JSONValue is the machine form of the results, one array; a measurement that did not run is absent.
+func JSONValue(rs []PinResult) any {
 	out := make([]jsonPin, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, jsonPin{Key: r.Key, Kind: r.Kind, Upstream: toJSONResult(r.Upstream), Local: toJSONResult(r.Local)})
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	return out
 }

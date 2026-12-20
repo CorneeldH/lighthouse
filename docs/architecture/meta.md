@@ -8,6 +8,7 @@ packages:
   - e2e
   - internal/architecture
   - internal/kpi
+  - internal/maps
   - internal/pins/...
   - internal/repopins
   - internal/stubbin
@@ -50,6 +51,7 @@ paths:
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
 | [internal/kpi](../../internal/kpi) | Package kpi measures how well the lighthouse-start-issue and lighthouse-fix-pr skills behave, from the Claude Code session transcripts on disk. |
+| [internal/maps](../../internal/maps) | Package maps checks and generates the catalog of a repo and the views that refer to it. |
 | [internal/pins](../../internal/pins) | Package pins holds what the pin checks share about SKILL.md files. |
 | [internal/pins/lane](../../internal/pins/lane) | Package lane renders and recognises the issues and draft pull requests the upstream-pins lane writes. |
 | [internal/repopins](../../internal/repopins) | Package repopins holds tests that pin files of this repository against each other: workflows, instruction files, the pack sources and the docs. |
@@ -67,7 +69,7 @@ paths:
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, area docs and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
-**Depends on:** [core](core.md), [init](init.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md)
 
 **Used by:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md)
 <!-- lighthouse:end architecture -->
@@ -154,8 +156,7 @@ SHA. A manual merge by a person bypasses it.
   every nonzero exit into 1, so a workflow cannot tell 1 from 2,
   `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
-  becomes a skip there and every other failure stays red,
-  `tests/pack/python/test_network.py`.
+  becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
 - The Go tests of `go-test`, `secret-scan` and `go-e2e` run in CI under a hostile `TMPDIR` and
   `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error that shows only
   on macOS or Windows turns red on Linux, on the PR that causes it,

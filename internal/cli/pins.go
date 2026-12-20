@@ -61,9 +61,11 @@ func newPinsCheckCommand(env func(root string) pins.Env) *cobra.Command {
 		Short: "Measure every pin upstream and locally",
 		Long: "Measure every pin: skills and files against their upstream repository, plugins and tools\n" +
 			"against their latest release and against what is installed here. Each measurement has its own\n" +
-			"status (current, behind, ahead, error); they are never merged. Exit 1 when one is an error.\n" +
-			"Without --upstream and --local both run.",
-		Args: cobra.NoArgs,
+			"status (current, behind, ahead, error); they are never merged.\n" +
+			"Without --upstream and --local both run.\n\n" +
+			"Exit: 0 every pin measured | 1 a measurement is an error, no git repository, or wrong usage.",
+		Example: "  lighthouse pins check --upstream --json",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, err := os.Getwd()
 			if err != nil {
@@ -75,7 +77,7 @@ func newPinsCheckCommand(env func(root string) pins.Env) *cobra.Command {
 			}
 			rs := pins.Check(cmd.Context(), env(root), opts)
 			if asJSON {
-				if err := pins.RenderJSON(cmd.OutOrStdout(), rs); err != nil {
+				if err := writeJSON(cmd.OutOrStdout(), pins.JSONValue(rs)); err != nil {
 					return err
 				}
 			} else {

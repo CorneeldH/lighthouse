@@ -133,7 +133,7 @@ func renderDependabot(eco []ecosystem) []byte {
 func dependabotPlan(root string, o Options, load func(string) (*planned, error)) error {
 	// dependabot.yaml is the same config under its other name: never seed next to it.
 	if _, err := os.Stat(filepath.Join(root, ".github", "dependabot.yaml")); err == nil {
-		_, _ = fmt.Fprintf(o.Err, "dependabot: %s exists; left as it is\n", ".github/dependabot.yaml")
+		_, _ = fmt.Fprintf(o.Err, "dependabot: %s present\n", ".github/dependabot.yaml")
 		return warnSelfHosted(root, o)
 	}
 	p, err := load(dependabotPath)
@@ -141,7 +141,7 @@ func dependabotPlan(root string, o Options, load func(string) (*planned, error))
 		return err
 	}
 	if p.existed {
-		_, _ = fmt.Fprintf(o.Err, "dependabot: %s exists; left as it is\n", dependabotPath)
+		_, _ = fmt.Fprintf(o.Err, "dependabot: %s present\n", dependabotPath)
 		return warnSelfHosted(root, o)
 	}
 	eco, err := detectEcosystems(root)

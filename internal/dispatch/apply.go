@@ -140,6 +140,17 @@ type Result struct {
 	// start_failed, its Started stays, and a Returned with the reason follows (a usage resume:
 	// only after its second attempt).
 	NotAccepted []string
+	// Retry is per repo whether an action failed without an action error (a status_cleanup): the
+	// tick keeps no fingerprint for it, so the next tick plans again.
+	Retry map[string]bool
+}
+
+// retry marks repo for Result.Retry.
+func (r *Result) retry(repo string) {
+	if r.Retry == nil {
+		r.Retry = map[string]bool{}
+	}
+	r.Retry[repo] = true
 }
 
 // runnerForge is the runner field of a 🤖 Started that apply posts.
@@ -226,6 +237,9 @@ func (ap applier) applyOther(ctx context.Context, a Action, res *Result) error {
 		return ap.applyClose(ctx, a)
 	case KindNoteDone:
 		ap.noteDone(ctx, a)
+		return nil
+	case KindStatusCleanup:
+		ap.cleanStatus(ctx, a, res)
 		return nil
 	case KindRocket:
 		return ap.env.Forge(a.Repo).Acknowledge(ctx, a.Issue, a.CommentID)
@@ -352,7 +366,9 @@ func (ap applier) applyPark(ctx context.Context, a Action) error {
 	return ap.hold(ctx, a)
 }
 
-// merge squash-merges PR a.PR on head a.HeadSHA, posts the 🤖 Done and ends the run as done.
+// merge squash-merges PR a.PR on head a.HeadSHA, posts the 🤖 Done and ends the run as done; in
+// label mode, for a PR that closes the issue (CleanStatus), it removes the status label of the
+// issue before the run closes (cleanStatus).
 // A head that moved since the measurement is deferred, so the next tick gathers and measures
 // again. A merge GitHub refuses is noted on the open run, so decide plans a fix-pr for that
 // head instead of merging again; the run stays open. Any other failure is an action error.
@@ -379,6 +395,10 @@ func (ap applier) merge(ctx context.Context, a Action, res *Result) error {
 	}
 	if err := ap.release(ctx, a); err != nil {
 		return err
+	}
+	if a.CleanStatus {
+		// Nothing removes the status label when the merge closes the issue (spec decision 3).
+		ap.cleanStatus(ctx, a, res)
 	}
 	return ap.closeRun(ctx, a.RunID, runs.Done, "")
 }

@@ -53,8 +53,9 @@ func (e trajectoryEnv) open(ctx context.Context, repo repoconfig.Repo) (trajecto
 func newTrajectoryCommand(env trajectoryEnv) *cobra.Command {
 	var repoDir, dbPath string
 	cmd := &cobra.Command{
-		Use:   "trajectory <issue> [--repo-dir <path>] [--db <path>]",
-		Short: "Show the questions, answers, takeovers and wait time of one trajectory",
+		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample),
+		Use:         "trajectory <issue> [--repo-dir <path>] [--db <path>]",
+		Short:       "Show the questions, answers, takeovers and wait time of one trajectory",
 		Long: "Show, for the trajectory of an issue, when each question, answer and takeover was and how\n" +
 			"the time of the trajectory divides over its causes: active, human, usage, ci_review,\n" +
 			"pickup and, when present, unexplained. A moment derived from a run instead of stored\n" +

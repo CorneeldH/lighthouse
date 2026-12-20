@@ -24,8 +24,9 @@ import (
 func newRunCommand() *cobra.Command {
 	var dbPath string
 	cmd := &cobra.Command{
-		Use:   "run <owner/name>#<issue>",
-		Short: "Start or resume one issue now",
+		Annotations: agentNotes(annJSON, todoDispatchJSON, annExit, todoExit),
+		Use:         "run <owner/name>#<issue>",
+		Short:       "Start or resume one issue now",
 		Long: "Start or resume one issue now, as the next tick would. The repo must be in host.toml\n" +
 			"[dispatch] repos. run takes no tick.lock and runs no precheck: it gathers the repo, decides,\n" +
 			"and applies only the close, defer, start or resume of that issue. A Returned, a Done, a 🚀\n" +

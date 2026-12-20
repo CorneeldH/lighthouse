@@ -36,8 +36,9 @@ func evidenceExit(code int) error {
 // newEvidenceCommand is `lighthouse evidence check|run|publish`.
 func newEvidenceCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "evidence {check,run,publish}",
-		Short: "Check a Command cell against the Evidence allowlist, run the Evidence rows of a PR body, or publish a screenshot",
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Use:         "evidence {check,run,publish}",
+		Short:       "Check a Command cell against the Evidence allowlist, run the Evidence rows of a PR body, or publish a screenshot",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return usageError(cmd, evidenceUsage, "the following arguments are required: cmd")
@@ -67,8 +68,9 @@ func newEvidenceCommand() *cobra.Command {
 // cannot be read.
 func newEvidenceCheckCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "check <cell>",
-		Short: "Check one Command cell against the allowlist",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "check <cell>",
+		Short:       "Check one Command cell against the allowlist",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:
@@ -90,8 +92,9 @@ func newEvidenceRunCommand() *cobra.Command {
 	var issue, bodyFile, cwd string
 	var beforePR bool
 	cmd := &cobra.Command{
-		Use:   "run --issue N --body-file PATH --cwd DIR [--before-pr]",
-		Short: "Run the Evidence rows of a PR body",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "run --issue N --body-file PATH --cwd DIR [--before-pr]",
+		Short:       "Run the Evidence rows of a PR body",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageError(cmd, evidenceRunUsage, "unrecognized arguments: "+strings.Join(args, " "))
@@ -136,8 +139,9 @@ func missingFlags(cmd *cobra.Command, usage string, names ...string) error {
 func newEvidencePublishCommand() *cobra.Command {
 	var issue, command, cwd string
 	cmd := &cobra.Command{
-		Use:   "publish <png> --issue N --command CELL [--cwd DIR]",
-		Short: "Run the UI test of a Command cell and publish the screenshot it wrote to lighthouse-evidence",
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, todoExit),
+		Use:         "publish <png> --issue N --command CELL [--cwd DIR]",
+		Short:       "Run the UI test of a Command cell and publish the screenshot it wrote to lighthouse-evidence",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:

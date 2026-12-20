@@ -104,4 +104,7 @@ func TestPinsCheckCommand_jsonAndFlags(t *testing.T) {
 	if !strings.Contains(out, `"local"`) || strings.Contains(out, `"upstream"`) {
 		t.Errorf("--local --json = %s, want only the local measurement", out)
 	}
+	if strings.Count(out, "\n") != 1 || !strings.HasSuffix(out, "\n") {
+		t.Errorf("--json = %q, want one compact line", out)
+	}
 }

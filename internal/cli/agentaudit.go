@@ -20,8 +20,9 @@ func newAgentAuditCommand() *cobra.Command {
 	var repoOnly, strict bool
 	var only []string
 	cmd := scriptCommand(&cobra.Command{
-		Use:   "agent-audit [--repo-only] [--only <part>]... [--strict]",
-		Short: "Audit all agentic configuration: sources, conflicts, overlap, surface. Changes nothing.",
+		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Use:         "agent-audit [--repo-only] [--only <part>]... [--strict]",
+		Short:       "Audit all agentic configuration: sources, conflicts, overlap, surface. Changes nothing.",
 		Long: "Audit all agentic configuration of this repository, its user and its enabled plugins.\n" +
 			"Changes nothing.\n\n" +
 			"Sections, in this order: Sources (a status per source), Conflicts, Overlap candidates,\n" +

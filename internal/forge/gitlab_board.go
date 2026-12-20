@@ -201,7 +201,17 @@ func (g *GitLab) board() (*repoconfig.Board, error) {
 	return g.Board, nil
 }
 
-// boardItem translates a work item to a BoardItem of this project. ItemID is the iid.
+// boardMode is the [forge.board] to read items with, nil in label mode, where the status comes
+// from the labels and there is no priority.
+func (g *GitLab) boardMode() (*repoconfig.Board, error) {
+	if g.LabelStatus != nil {
+		return nil, nil
+	}
+	return g.board()
+}
+
+// boardItem translates a work item to a BoardItem of this project. ItemID is the iid. A nil b is
+// label mode: the STATUS widget and priority labels are skipped, the status label is the status.
 func (g *GitLab) boardItem(w gqlWorkItem, b *repoconfig.Board) (BoardItem, error) {
 	iid, err := strconv.Atoi(w.IID)
 	if err != nil {
@@ -214,6 +224,9 @@ func (g *GitLab) boardItem(w gqlWorkItem, b *repoconfig.Board) (BoardItem, error
 			return BoardItem{}, fmt.Errorf("forge: issue %s#%d: %w", g.Repo, iid, err)
 		}
 	}
+	if b == nil {
+		it.Status, it.StatusName = labelStatusOf(g.LabelStatus, w.State, it.Labels)
+	}
 	return it, nil
 }
 
@@ -221,7 +234,7 @@ func (g *GitLab) boardItem(w gqlWorkItem, b *repoconfig.Board) (BoardItem, error
 func (g *GitLab) applyWidget(it *BoardItem, wd gqlWidget, b *repoconfig.Board) error {
 	switch wd.Type {
 	case "STATUS":
-		if wd.Status != nil && wd.Status.Name != "" {
+		if b != nil && wd.Status != nil && wd.Status.Name != "" {
 			it.Status = statusName(b.StatusOptions, wd.Status.Name)
 			it.StatusName = wd.Status.Name
 		}
@@ -245,6 +258,9 @@ func applyLabelsWidget(it *BoardItem, wd gqlWidget, b *repoconfig.Board) error {
 	}
 	for _, l := range wd.Labels.Nodes {
 		it.Labels = append(it.Labels, l.Title)
+		if b == nil {
+			continue
+		}
 		if p := labelPriority(b.PriorityOptions, l.Title); p != "" {
 			it.Priority = p
 		}
@@ -345,7 +361,7 @@ func labelPriority(options map[string]string, label string) string {
 // within closedWindow. That is two paginated queries of 100 work items, a fixed number of pages
 // per tick and no call per issue. A nested list GitLab cut off is an error and gives no items.
 func (g *GitLab) BoardItems(ctx context.Context) ([]BoardItem, error) {
-	b, err := g.board()
+	b, err := g.boardMode()
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +411,7 @@ func (g *GitLab) workItems(ctx context.Context, b *repoconfig.Board, filter map[
 // IssueItem returns the item of issue number. Every issue is on the GitLab board, so ok is
 // true for an issue that exists. One that does not exist is an error wrapping ErrIssueNotFound.
 func (g *GitLab) IssueItem(ctx context.Context, number int) (item BoardItem, ok bool, err error) {
-	b, err := g.board()
+	b, err := g.boardMode()
 	if err != nil {
 		return BoardItem{}, false, err
 	}
@@ -434,6 +450,9 @@ func (g *GitLab) AddToBoard(ctx context.Context, number int) (BoardItem, error) 
 // global work item ID, so it costs one query on the iid first. GitLab refuses a name outside
 // the lifecycle of the top-level group; that error names the status and where to add it.
 func (g *GitLab) SetStatus(ctx context.Context, item BoardItem, status string) error {
+	if g.LabelStatus != nil {
+		return g.labelSetStatus(ctx, item, status)
+	}
 	b, err := g.board()
 	if err != nil {
 		return err

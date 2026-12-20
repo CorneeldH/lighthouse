@@ -201,8 +201,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   goes through `internal/gitpath` so that Windows output compares the same.
 - **The chain on a forge.** The skills talk to the forge through `lighthouse forge`, built on
   `internal/forge` (GitHub over REST, GitLab, contract in `internal/forge/forgesuite`, fakes in
-  `internal/forge/forgetest` and `internal/forge/gitlabtest`). `internal/boardstart` moves the
-  board status, `internal/issuestate` holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
+  `internal/forge/forgetest` and `internal/forge/gitlabtest`). With `[forge] status = "labels"` (see [labelstatus](../woordenlijst.md)) the four board methods of `forge.Forge` read and write one status label per issue instead of a board (`internal/repoconfig` `Labels.StatusEdit` computes the edit, `internal/config` holds `forge.status` and the `labels.status_*` keys), and a `[forge.board]` table beside it is a config error. `internal/boardstart` moves the board status, `internal/issuestate`
+  holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
   posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
@@ -242,6 +242,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A commit on `main` is blocked, also from a linked worktree, `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
   `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
 - `--no-verify` is blocked on every branch, also when main-commit-gate is off, `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.
+- `worktree-check` blocks an `Edit` or `Write` into the main checkout of the session's repo on the default branch from `standard` on and only warns at `light`; the allow-main escape file lets the write through, a path git ignores is told it is never committed and nothing on main cleans it up, and a check that cannot run blocks with `COULD NOT CHECK`, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckBlocksOnTheMainCheckoutAtStandard`, `TestWorktreeCheckWarnsAtLight`, `TestWorktreeCheckAllowMainLetsTheWriteThrough`, `TestWorktreeCheckBlockMessageForAnIgnoredPath` and `TestWorktreeCheckCouldNotCheckBlocksAtStandard`.
+- `worktree-check` leaves a linked worktree, another branch and a path outside any repo free and only warns for the main checkout of another repo, so a controller run notices nothing; a session in a worktree is still blocked at its own main checkout. `bash-write-check` does not carry the check, so a Bash write or a write by a tool's own process (such as the superpowers companion) is not caught, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentInALinkedWorktreeAtStandard`, `TestWorktreeCheckStaysSilentOnAFeatureBranchAtStandard`, `TestWorktreeCheckStaysSilentOutsideAnyRepoAtStandard`, `TestWorktreeCheckOnlyWarnsForAnotherRepoOnMain` and `TestWorktreeCheckBlocksAWorktreeSessionWritingIntoItsOwnMainCheckout`.
 - Every file that reads a git path imports `internal/gitpath`, `internal/gitpath/guard_test.go:TestEveryGitPathReadUsesGitpath`.
 - `ParseArtefactMeta` keeps unknown metadata keys in `Extra` in line order, also past a renamed legacy key, `internal/protocol/artefact_extra_order_test.go:TestParseArtefactMetaKeepsExtraOrder`.
 - The forge clients keep one contract, GitHub and GitLab alike, `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`.
@@ -253,9 +255,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A record keeps a copy of the work file it reviewed, `internal/review/record_test.go:TestWriteCopiesWorkFileIntoRecordDir`.
 - `plan-review-record start` puts the attempt directory under `.lighthouse/work/<kind>-review/` in the repository, never under `TMPDIR`: a round file outside the project asks a controller run for a permission that no rule on one path ever answers again (#997). Its own `.gitignore` keeps the work tree clean for `review-pair`, `internal/cli/planreviewrecord_test.go:TestStartAttemptDirLeavesTheTreeClean`.
 - `review-plan` and `review-spec` name their prompts and schemas with the path from the repo root of the harness copy (`.claude/skills/lighthouse-<name>/...`, `.agents/skills/lighthouse-<name>/...`), never bare: a session that guesses the path asks for one that does not exist (#906, #942), `internal/packs/core_test.go:TestReviewSkillsNameOwnFilesFromRepoRoot`.
-- `architecture affected` exits 1 for an untouched area, and 2 when it cannot measure,
-  `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and
-  `internal/architecture/affected_test.go:TestAffectedEmptyDiffExits2`.
+- `architecture affected` exits 1 for an untouched area, and 2 when it cannot measure, `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and `TestAffectedEmptyDiffExits2`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with
   `lighthouse config worktree.root`, not through an `init` placeholder, because `init --upgrade`
   would rewrite every skill whenever `[worktree] root` changes,

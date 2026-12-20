@@ -105,6 +105,7 @@ type Detail struct {
 	Events     []EventRow          `json:"events"`
 	Questions  QuestionCounts      `json:"questions"`
 	ByCause    map[string]*float64 `json:"by_cause"`
+	Machines   []MachineSeen       `json:"machines"`
 }
 
 // causes are the keys of Detail.ByCause.
@@ -301,7 +302,7 @@ func (l *detailLoader) findings() error {
 	}
 	return l.query("findings", `SELECT f.component, f.finding_key, f.severity, f.decision, f.record_path,
 		(SELECT min(rr.id) FROM review_runs rr WHERE rr.trajectory_id = f.trajectory_id
-			AND rr.component = f.component AND rr.record_path = f.record_path)
+			AND rr.component = f.component AND `+sameRecord+`)
 		FROM findings f WHERE f.trajectory_id = ? ORDER BY f.id`, func(rows *sql.Rows) error {
 		var f FindingRow
 		var decision sql.NullString

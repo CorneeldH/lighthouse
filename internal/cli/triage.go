@@ -366,8 +366,11 @@ func (r *round) prepare(ctx context.Context, path string, repo repoconfig.Repo, 
 }
 
 // boardReady is what --dry-run still demands: a board the candidate filter can read, with the
-// To do option.
+// To do option. Label mode has no board and demands nothing.
 func boardReady(repo repoconfig.Repo) error {
+	if repo.LabelStatus() {
+		return nil
+	}
 	b := repo.Board
 	github := repo.Kind != "gitlab" // a GitLab board has no project or field IDs
 	switch {
@@ -593,8 +596,9 @@ func newTriageCommand(env func() (triageEnv, error)) *cobra.Command {
 		dbPath string
 	)
 	cmd := &cobra.Command{
-		Use:   "triage",
-		Short: "Judge the open issues of the repos with [controller.triage]",
+		Annotations: agentNotes(annJSON, todoDispatchJSON, annExit, todoExit),
+		Use:         "triage",
+		Short:       "Judge the open issues of the repos with [controller.triage]",
 		Long: "Judge the open issues of the repos in host.toml [dispatch] repos that have\n" +
 			"[controller.triage]: per candidate one claude judgment, then the comment, the marker and,\n" +
 			"for a clear recommendation, the move to Controller. The pause flag and the usage window\n" +

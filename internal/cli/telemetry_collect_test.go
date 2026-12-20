@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,6 +32,10 @@ type tcRig struct {
 	state string
 	now   time.Time
 	after func()
+	// hostToml is the host config of the pass; "" is none.
+	hostToml string
+	// hubTimeout caps the send at the end of the pass; 0 is the default.
+	hubTimeout time.Duration
 }
 
 func newTCRig(t *testing.T) *tcRig {
@@ -87,7 +93,9 @@ func (r *tcRig) env() collectEnv {
 			}
 			return ""
 		},
-		Now: func() time.Time { return r.now },
+		HostToml:   r.hostToml,
+		HubTimeout: r.hubTimeout,
+		Now:        func() time.Time { return r.now },
 		AfterMeasure: func() {
 			if r.after != nil {
 				r.after()
@@ -446,5 +454,125 @@ func TestCollectRepricesNullCost(t *testing.T) {
 	}
 	if !strings.Contains(out, "repriced 1 usage row\n") {
 		t.Errorf("output lacks the reprice line:\n%s", out)
+	}
+}
+
+// hubCollectRig is a rig with one transcript of the repo, ready to collect.
+func hubCollectRig(t *testing.T) *tcRig {
+	t.Helper()
+	r := newTCRig(t)
+	r.project("-repo", "s1", r.repo, tcLine("s1", r.repo, 0, ""), tcLine("s1", r.repo, 1, "m1"))
+	return r
+}
+
+// Classification: cli-output across a real hub; the surface is what collect sends at the end and
+// its last line. It fails when collect does not send with [hub] url set, or says nothing about it.
+func TestCollectSendsAfterCollectWhenHubSet(t *testing.T) {
+	r := hubCollectRig(t)
+	srv, hub := realHub(t)
+	r.sendTo(srv.URL)
+	code, out, errOut := r.run(r.base()...)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if n := countRows(t, hub, `SELECT count(*) FROM sessions`); n != 1 {
+		t.Errorf("hub sessions = %d, want 1", n)
+	}
+	if !strings.HasSuffix(out, " items en 0 logregels gestuurd\n") {
+		t.Errorf("output lacks the send line at the end:\n%s", out)
+	}
+}
+
+// Classification: cli-output; the surface is the exit code and output of collect when the hub
+// fails. It fails when a 500 or a refusal turns collect red, or the failure is not one line.
+func TestCollectIgnoresHubFailure(t *testing.T) {
+	for name, tc := range map[string]struct {
+		code int
+		want string
+	}{
+		"500": {http.StatusInternalServerError, "hub: status 500: boom\n"},
+		"403": {http.StatusForbidden, "hub weigert: 403 boom\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := hubCollectRig(t)
+			srv, _ := statusHub(t, tc.code, "boom")
+			r.sendTo(srv.URL)
+			code, out, errOut := r.run(r.base()...)
+			if code != 0 || errOut != "" {
+				t.Fatalf("exit %d, stderr %q; want 0", code, errOut)
+			}
+			if !strings.HasSuffix(out, tc.want) || strings.Count("\n"+out, "\nhub") != 1 {
+				t.Errorf("output does not end in %q:\n%s", tc.want, out)
+			}
+		})
+	}
+}
+
+// Classification: cli-output; the surface is the requests the hub gets during collect --dry-run.
+// It fails when a dry run sends, or prints a send line.
+func TestCollectDryRunDoesNotSend(t *testing.T) {
+	r := hubCollectRig(t)
+	if code, _, errOut := r.run(r.base()...); code != 0 {
+		t.Fatalf("collect exit %d: %s", code, errOut)
+	}
+	srv, calls := statusHub(t, http.StatusOK, "{}")
+	r.sendTo(srv.URL)
+	code, out, _ := r.run(r.base("--dry-run")...)
+	if code != 0 || calls.Load() != 0 || strings.Contains("\n"+out, "\nhub") {
+		t.Errorf("exit %d, %d requests, output:\n%s", code, calls.Load(), out)
+	}
+}
+
+// Classification: cli-output; the surface is the whole output of collect. It fails when a
+// host.toml whose [hub] has no url (the hub itself) changes the output of the same pass.
+func TestCollectWithoutHubUnchanged(t *testing.T) {
+	pass := func(hostBody string) string {
+		r := hubCollectRig(t)
+		if hostBody != "" {
+			r.hostToml = filepath.Join(t.TempDir(), "host.toml")
+			r.write(r.hostToml, hostBody)
+		}
+		code, out, errOut := r.run(r.base()...)
+		if code != 0 {
+			t.Fatalf("exit %d, stderr %q", code, errOut)
+		}
+		return strings.ReplaceAll(out, filepath.Dir(r.repo), "<rig>")
+	}
+	without := pass("")
+	for name, body := range map[string]string{
+		"hub-side [hub]":             "[hub]\nmachine = \"hub\"\n[hub.machines." + laptopName + "]\ntoken_file = \"/run/t\"\n",
+		"host.toml that won't parse": "[dispatch\nrepos = ",
+	} {
+		if with := pass(body); with != without {
+			t.Errorf("output with a %s:\n%s\nwant as without:\n%s", name, with, without)
+		}
+	}
+}
+
+// Classification: cli-output; the surface is collect against a hub that never answers. It fails
+// when the send has no deadline (the pass hangs), turns collect red, or says nothing about it.
+func TestCollectHubTimeout(t *testing.T) {
+	r := hubCollectRig(t)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		select {
+		case <-req.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) }) // runs first: the handler returns before Close waits on it
+	r.sendTo(srv.URL)
+	r.hubTimeout = 50 * time.Millisecond
+	start := time.Now()
+	code, out, errOut := r.run(r.base()...)
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q; want 0", code, errOut)
+	}
+	if want := "hub: time-out na 50ms, de volgende keer gaat alles mee\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("output does not end in %q:\n%s", want, out)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("collect took %s against a hub that hangs", took)
 	}
 }

@@ -74,6 +74,11 @@ type RepoInput struct {
 	// IdleTicks is per issue how many evaluations in a row before this one found it in
 	// Controller without a next step (LoadIdle); a missing issue has none.
 	IdleTicks map[int]int `json:"idle_ticks,omitempty"`
+	// LabelStatus is whether the repo keeps its status in labels (forge.status = "labels"), per
+	// repo: a status_cleanup is planned only there. Closed are its closed issues that still carry
+	// a status label (Pre.Closed).
+	LabelStatus bool         `json:"label_status,omitempty"`
+	Closed      []ClosedItem `json:"closed,omitempty"`
 }
 
 // Kind is what an action does.
@@ -142,6 +147,10 @@ const (
 	// run closes in this tick: apply stores the done event once per run. It closes nothing and
 	// starts nothing, so it is group 0 and passes a paused brake.
 	KindNoteDone Kind = "note_done"
+	// KindStatusCleanup removes every status label of a closed issue in label mode (SetStatus
+	// Done): a reopened issue must not come back in its old status. A failure is logged and planned
+	// again by the next tick; it is no action error.
+	KindStatusCleanup Kind = "status_cleanup"
 )
 
 // Action is one thing apply does. Reason and Skip are heading keys, never posted text; only a
@@ -230,6 +239,10 @@ type Action struct {
 	// path (permissionStop): the resume prompt apply keeps on the closed row (runs.ReleasePermission),
 	// from which the next tick resumes the session (permissionResume).
 	PermissionPrompt string `json:"permission_prompt,omitempty"`
+	// CleanStatus marks a merge in label mode of a PR that closes the issue: apply removes the
+	// status label after the merge. A PR that does not close it (Refs #N) leaves the label, so the
+	// open issue stays in Controller for its close-issue run.
+	CleanStatus bool `json:"clean_status,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -252,6 +265,7 @@ func Decide(in Input) []Action {
 			ps = append(ps, planned{Action: a})
 		}
 		ps = append(ps, decideScheduled(in, repo)...)
+		ps = append(ps, decideStatusCleanup(repo)...)
 	}
 	slices.SortStableFunc(ps, comparePlanned)
 	wanted := fixPRStarts(ps)
@@ -814,11 +828,13 @@ type runCtx struct {
 	pushTimeout time.Duration
 	// workflowPush is RepoInput.WorkflowPush: the pusher, also the merge pusher, is configured.
 	workflowPush bool
+	// labelStatus is RepoInput.LabelStatus: the status of the repo is a label.
+	labelStatus bool
 }
 
 func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) runCtx {
 	c := runCtx{in: in, it: it, row: row, base: base, markers: repo.Markers, unreadable: repo.Unreadable, history: repo.History,
-		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush}
+		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus}
 	for _, o := range repo.Snapshot.OpenRuns {
 		if o.ID == row.ID {
 			c.open = o
@@ -1098,6 +1114,7 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.PR, a.HeadSHA, a.PRURL, a.End =
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
+	a.CleanStatus = c.labelStatus && pr.Closes
 	return a, true, nil
 }
 

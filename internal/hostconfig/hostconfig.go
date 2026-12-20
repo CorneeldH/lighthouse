@@ -2,6 +2,7 @@
 package hostconfig
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -692,6 +694,148 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		t.ProposalsRepo = *p
 	}
 	return t, nil
+}
+
+// Hub is the [hub] table of host.toml: how a work machine sends to the hub, or, on the hub, which
+// machines may send.
+type Hub struct {
+	URL       string // base URL of the hub's lighthouse serve; "" on the hub itself
+	TokenFile string // bearer token file of this machine toward URL
+	Machine   string // name of this machine
+	Machines  map[string]HubMachine
+}
+
+// HubMachine is one [hub.machines.<name>] entry on the hub: a machine that may send.
+type HubMachine struct {
+	TokenFile string
+}
+
+// rawHubMachine is one [hub.machines.<name>] table as decoded.
+type rawHubMachine struct {
+	TokenFile *string `toml:"token_file"`
+}
+
+func (m rawHubMachine) tokenFile() *string { return m.TokenFile }
+
+var hubMachineName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// LoadHub reads the [hub] table of the host.toml at path. A missing file, an empty path or a
+// missing table gives the zero value. An unknown key under hub, an invalid value, a machine
+// entry without token_file, an entry named like this machine (DefaultHubMachine when unset), two
+// entries with one token file, or a work machine (url set) without machine or token_file is an
+// error naming its key. It is a loader of its own, so a
+// broken [hub] never stops LoadDispatch or LoadTelemetry.
+func LoadHub(path string) (Hub, error) {
+	if path == "" {
+		return Hub{}, nil
+	}
+	var raw struct {
+		Hub struct {
+			URL       *string                  `toml:"url"`
+			TokenFile *string                  `toml:"token_file"`
+			Machine   *string                  `toml:"machine"`
+			Machines  map[string]rawHubMachine `toml:"machines"`
+		} `toml:"hub"`
+	}
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return Hub{}, nil
+		}
+		return Hub{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, key := range md.Undecoded() {
+		if key[0] == "hub" {
+			return Hub{}, fmt.Errorf("%s: unknown key in %s", key, path)
+		}
+	}
+	return buildHub(raw.Hub.URL, raw.Hub.TokenFile, raw.Hub.Machine, hubTokenFiles(raw.Hub.Machines))
+}
+
+// hubTokenFiles flattens the decoded [hub.machines] entries to their token_file keys.
+func hubTokenFiles[V interface{ tokenFile() *string }](m map[string]V) map[string]*string {
+	out := make(map[string]*string, len(m))
+	for k, v := range m {
+		out[k] = v.tokenFile()
+	}
+	return out
+}
+
+// buildHub validates the decoded [hub] values.
+func buildHub(url, tokenFile, machine *string, machines map[string]*string) (Hub, error) {
+	var h Hub
+	setString(&h.URL, url)
+	setString(&h.TokenFile, tokenFile)
+	setString(&h.Machine, machine)
+	if err := checkHubSelf(h, machine != nil); err != nil {
+		return Hub{}, err
+	}
+	tokens := map[string]string{}
+	for _, name := range sortedKeys(machines) {
+		hm, err := checkHubMachine(name, cmp.Or(h.Machine, DefaultHubMachine), machines[name])
+		if err != nil {
+			return Hub{}, err
+		}
+		if err := checkSharedToken(tokens, name, hm.TokenFile); err != nil {
+			return Hub{}, err
+		}
+		if h.Machines == nil {
+			h.Machines = map[string]HubMachine{}
+		}
+		h.Machines[name] = hm
+	}
+	return h, nil
+}
+
+// DefaultHubMachine is the name the hub goes by when [hub] machine is unset: it counts its own
+// logbook under it, so no [hub.machines] entry may take it.
+const DefaultHubMachine = "hub"
+
+// checkSharedToken refuses a token file that an earlier entry already has: the hub could not
+// tell the two machines apart. seen maps each cleaned token file to its entry.
+func checkSharedToken(seen map[string]string, name, tokenFile string) error {
+	clean := filepath.Clean(tokenFile)
+	if other, ok := seen[clean]; ok {
+		return fmt.Errorf("hub.machines.%s.token_file: the same file as hub.machines.%s; every machine needs a token of its own", name, other)
+	}
+	seen[clean] = name
+	return nil
+}
+
+// checkHubSelf validates url, machine and token_file of this host; machineSet is true when the
+// machine key is in the file.
+func checkHubSelf(h Hub, machineSet bool) error {
+	if machineSet && !hubMachineName.MatchString(h.Machine) {
+		return fmt.Errorf("hub.machine: %q is not lowercase letters, digits, - or _", h.Machine)
+	}
+	if h.URL == "" {
+		return nil
+	}
+	if err := checkServeURL("hub.url", h.URL); err != nil {
+		return err
+	}
+	if h.Machine == "" {
+		return errors.New("hub.machine: missing; a work machine with hub.url needs a machine name")
+	}
+	if h.TokenFile == "" {
+		return errors.New("hub.token_file: missing; a work machine with hub.url needs a token file")
+	}
+	return nil
+}
+
+// checkHubMachine validates one [hub.machines.<name>] entry.
+func checkHubMachine(name, self string, tokenFile *string) (HubMachine, error) {
+	key := "hub.machines." + name
+	if !hubMachineName.MatchString(name) {
+		return HubMachine{}, fmt.Errorf("%s: the name is not lowercase letters, digits, - or _", key)
+	}
+	if name == self {
+		return HubMachine{}, fmt.Errorf("%s: the name is the machine of this host itself (hub.machine, default %q)", key, DefaultHubMachine)
+	}
+	if tokenFile == nil || *tokenFile == "" {
+		return HubMachine{}, fmt.Errorf("%s.token_file: missing", key)
+	}
+	return HubMachine{TokenFile: *tokenFile}, nil
 }
 
 // AgentsView is the [agentsview] table of host.toml: the optional agentsview integration.
