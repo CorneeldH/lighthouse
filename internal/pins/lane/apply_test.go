@@ -497,3 +497,88 @@ func TestApply_refusesBodyWithoutPinMarker(t *testing.T) {
 		t.Errorf("items = %+v, want the original untouched", got)
 	}
 }
+
+// editForge counts the issue writes Applier.update chooses between.
+type editForge struct {
+	forge.Forge
+	edits, bodies int
+}
+
+func (f *editForge) EditIssue(ctx context.Context, n int, e forge.IssueEdit) (forge.Issue, error) {
+	f.edits++
+	return f.Forge.EditIssue(ctx, n, e)
+}
+
+func (f *editForge) UpdateIssueBody(ctx context.Context, n int, body string) error {
+	f.bodies++
+	return f.Forge.UpdateIssueBody(ctx, n, body)
+}
+
+func TestApply_updateIssueFollowsTitle(t *testing.T) {
+	_, f := newFake(t)
+	ef := &editForge{Forge: f}
+	a := Applier{F: ef}
+	if err := run(t, a, testKey, Outcome{Kind: KindBehind, Target: "1", Measurable: true}, content(testKey, KindBehind, "1")); err != nil {
+		t.Fatal(err)
+	}
+	c := content(testKey, KindBehind, "2")
+	if err := run(t, a, testKey, Outcome{Kind: KindBehind, Target: "2", Measurable: true}, c); err != nil {
+		t.Fatal(err)
+	}
+	got := find(t, a, testKey)
+	if len(got) != 1 || got[0].Title != c.Title || !strings.Contains(got[0].Body, "2") {
+		t.Fatalf("items = %+v, want the new title and body", got)
+	}
+	if ef.edits != 1 || ef.bodies != 0 {
+		t.Errorf("EditIssue %d, UpdateIssueBody %d; want 1 and 0", ef.edits, ef.bodies)
+	}
+}
+
+func TestApply_updateIssueSameTitleOnlyBody(t *testing.T) {
+	_, f := newFake(t)
+	ef := &editForge{Forge: f}
+	a := Applier{F: ef}
+	c := content(testKey, KindBehind, "1")
+	if err := run(t, a, testKey, Outcome{Kind: KindBehind, Target: "1", Measurable: true}, c); err != nil {
+		t.Fatal(err)
+	}
+	item := find(t, a, testKey)[0]
+	if err := a.Apply(context.Background(), testKey, []Action{{Op: Update, Item: item, Kind: KindBehind, Target: "1"}}, c); err != nil {
+		t.Fatal(err)
+	}
+	if ef.edits != 0 || ef.bodies != 1 {
+		t.Errorf("EditIssue %d, UpdateIssueBody %d; want 0 and 1", ef.edits, ef.bodies)
+	}
+}
+
+func TestApplyCreated_returnsItem(t *testing.T) {
+	_, f := newFake(t)
+	a := Applier{F: f}
+	ctx := context.Background()
+	it, err := a.ApplyCreated(ctx, testKey, []Action{{Op: Create, Kind: KindPR, Target: "2"}}, content(testKey, KindPR, "2"))
+	if err != nil || it == nil || it.Number == 0 || !it.IsPR {
+		t.Fatalf("ApplyCreated = %+v, %v; want a PR item", it, err)
+	}
+	it, err = a.ApplyCreated(ctx, testKey, []Action{{Op: Create, Kind: KindBehind, Target: "2"}}, content(testKey, KindBehind, "2"))
+	if err != nil || it == nil || it.IsPR {
+		t.Fatalf("ApplyCreated = %+v, %v; want an issue item", it, err)
+	}
+	it, err = a.ApplyCreated(ctx, testKey, nil, ItemContent{})
+	if err != nil || it != nil {
+		t.Fatalf("ApplyCreated without Create = %+v, %v; want nil", it, err)
+	}
+}
+
+func TestApply_acceptsCheckMarker(t *testing.T) {
+	_, f := newFake(t)
+	a := Applier{F: f}
+	c := ItemContent{Title: "check", Body: CheckMarker(testKey, "1", "2") + "\n\nbody"}
+	it, err := a.ApplyCreated(context.Background(), testKey, []Action{{Op: Create, Kind: KindCheck, Target: "2"}}, c)
+	if err != nil || it == nil || it.IsPR {
+		t.Fatalf("ApplyCreated = %+v, %v; want a check issue", it, err)
+	}
+	bad := ItemContent{Title: "check", Body: CheckMarker("other/key", "1", "2")}
+	if _, err := a.ApplyCreated(context.Background(), testKey, []Action{{Op: Create, Kind: KindCheck, Target: "2"}}, bad); err == nil {
+		t.Error("a check marker of another key was accepted")
+	}
+}
