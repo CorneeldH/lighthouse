@@ -47,6 +47,13 @@ describe('BacklogView', () => {
     expect(screen.getByText('title-5')).toBeTruthy()
   })
 
+  it('separates a row by surface, not by border', () => {
+    view([repo(A, [iss(5, [])])])
+    const cls = rows()[0].className.split(/\s+/)
+    expect(cls).toContain('bg-surface')
+    expect(cls).not.toContain('border')
+  })
+
   it('links the title of a closed milestone and names it closed; no milestone link without one', () => {
     view([
       repo(A, [

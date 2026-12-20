@@ -78,6 +78,13 @@ describe('StatusView', () => {
     expect(within(cardOf(2)).getByTestId('status-stripe').getAttribute('style')).toContain(NO_MILESTONE_COLOR)
   })
 
+  it('separates a card by surface, not by border', () => {
+    view([repo(A, [iss(1)])])
+    const cls = cardOf(1).className.split(/\s+/)
+    expect(cls).toContain('bg-surface')
+    expect(cls).not.toContain('border')
+  })
+
   it('underlines the number only for needs_session and needs_action', () => {
     view([repo(A, [iss(5), iss(6, { labels: ['needs_session'] }), iss(7, { labels: ['needs_action'] })])])
     const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })

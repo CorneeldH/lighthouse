@@ -228,6 +228,14 @@ describe('DepsView', () => {
     expect(node('a/y#9').getAttribute('data-depth')).toBe('0')
   })
 
+  it('gives a non-external card the surface and no border', () => {
+    view([repo(A, [iss(1), iss(2, [[A, 1]])])], [A])
+    const cls = node(`${A}#1`).className.split(/\s+/)
+    expect(cls).toContain('bg-surface')
+    expect(cls).not.toContain('border')
+    expect(cls).not.toContain('border-border')
+  })
+
   it('keeps a card anchor free of the text-link style', () => {
     view([repo(A, [iss(1), iss(3, [], { labels: ['needs_session'] }), iss(6, [[A, 3], [A, 1]])])], [A])
     for (const k of [1, 3]) {
