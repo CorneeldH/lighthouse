@@ -3,6 +3,7 @@ package packs
 import (
 	"io/fs"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -234,8 +235,17 @@ func TestCoreLevelsTable(t *testing.T) {
 	if _, ok := f.Levels["strict"].Components["vuln-scan"]; ok {
 		t.Error("strict names vuln-scan: it must be on")
 	}
-	if len(f.Levels["strict"].Components) != 0 {
-		t.Errorf("strict components = %v, want none", f.Levels["strict"].Components)
+	// Strict names only the log-only hooks that count what happens, never a switched-off component.
+	if got := f.Levels["strict"].Components; len(got) != 1 || got["test-weakening-check"] != levels.StandLog {
+		t.Errorf("strict components = %v, want only test-weakening-check at log", got)
+	}
+	for _, level := range []string{"light", "standard", "strict"} {
+		if got := f.Levels[level].Components["test-weakening-check"]; got != levels.StandLog {
+			t.Errorf("%s test-weakening-check = %q, want log", level, got)
+		}
+	}
+	if slices.Contains(levels.CoreGates, "test-weakening-check") {
+		t.Error("test-weakening-check is a core gate: it never blocks")
 	}
 	for _, c := range []string{"skill:review-spec", "skill:review-plan"} {
 		if f.Levels["standard"].Components[c] != levels.StandOff || f.Levels["strict"].Components[c] == levels.StandOff {

@@ -980,6 +980,61 @@
       "without": "A JavaScript or TypeScript function above the complexity limit is found only later, in CI.",
       "status": "works",
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/node/hooks/node-complexity-gate.sh"
+    },
+    {
+      "id": "test-weakening-check-pre",
+      "phase": "pre-tool",
+      "row": 10,
+      "kind": "hook",
+      "trigger": "tool",
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "command": "run.sh test-weakening-check pre",
+      "effects": [
+        "records"
+      ],
+      "label": "test-weakening-check pre",
+      "what": "Records the HEAD before a commit, so post knows which commits the call made.",
+      "how": [
+        "It runs in the lighthouse binary, through run.sh.",
+        "For a Bash call with a git commit it writes the HEAD in a record of its own in the state directory.",
+        "It never blocks; when it cannot record, it logs COULD NOT CHECK with the reason."
+      ],
+      "when": "Before each Bash call.",
+      "without": "Post cannot tell which commits a call made, and counts nothing.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/testweakeningcheck.go"
+    },
+    {
+      "id": "test-weakening-check-post",
+      "phase": "post-tool",
+      "row": 9,
+      "kind": "hook",
+      "trigger": "tool",
+      "events": [
+        "PostToolUse",
+        "PostToolUseFailure"
+      ],
+      "matcher": "Bash",
+      "command": "run.sh test-weakening-check post",
+      "effects": [
+        "records",
+        "warns"
+      ],
+      "label": "test-weakening-check post",
+      "what": "Counts the tests a commit weakens, per commit, in the level log.",
+      "how": [
+        "It runs in the lighthouse binary, through run.sh.",
+        "Per commit the call made it looks for a deleted test, an added skip, a loosened baseline or lint config, an inline suppress and a fix without a test; a merge commit counts nothing.",
+        "On the stand log it writes one line per case per file per commit to the level log; on the stand on it prints the same as a systemMessage.",
+        "It never blocks, on any stand."
+      ],
+      "when": "After each Bash call, also one that failed.",
+      "without": "Weakened tests go unnoticed in the level log.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/testweakeningcheck.go"
     }
   ],
   "handoffs": [],
@@ -1008,6 +1063,17 @@
       ]
     },
     {
+      "id": "red-tests",
+      "label": "I commit with red tests",
+      "chips": [
+        "commit-test-gate-pre",
+        "test-weakening-check-pre",
+        "test-standard",
+        "commit-test-gate-post",
+        "test-weakening-check-post"
+      ]
+    },
+    {
       "id": "usage-limit",
       "label": "My limit is almost reached",
       "chips": [
@@ -1024,15 +1090,6 @@
         "bash-write-check-pre",
         "md-link-check",
         "bash-write-check-post"
-      ]
-    },
-    {
-      "id": "red-tests",
-      "label": "I commit with red tests",
-      "chips": [
-        "commit-test-gate-pre",
-        "test-standard",
-        "commit-test-gate-post"
       ]
     },
     {
