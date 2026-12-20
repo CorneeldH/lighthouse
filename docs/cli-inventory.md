@@ -140,7 +140,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `questions` | no | flag | yes | yes | none |
 | `red-cause` | no | default | → #991 | → #992 | none |
 | `releases` | no | default | → #991 | → #992 | none |
-| `report` | no | → #989 | → #991 | yes | none |
+| `report` | no | flag | → #991 | yes | none |
 | `returned` | no | flag | yes | yes | none |
 | `review-index` | no | it writes the index into lighthouse.db and prints a one-line summary | → #991 | → #992 | none |
 | `review-pair` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
