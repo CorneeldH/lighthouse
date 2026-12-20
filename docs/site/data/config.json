@@ -1246,6 +1246,28 @@
           ]
         },
         {
+          "table": "init",
+          "title": "Init",
+          "about": "Wat `lighthouse init` zaait naast de bestanden van de pakketten.",
+          "keys": [
+            {
+              "key": "init.dependabot",
+              "level": "advanced",
+              "required": "no",
+              "about": "Of `init` .github/dependabot.yml zaait. Met false slaat init het zaaien over en meldt het `dependabot: skipped by lighthouse.toml`; een bestaand bestand blijft staan.",
+              "example": false,
+              "options": [
+                true,
+                false
+              ],
+              "readers": [
+                "internal/initcmd/initcmd.go",
+                "internal/initcmd/dependabot.go"
+              ]
+            }
+          ]
+        },
+        {
           "table": "worktree_audit",
           "title": "Worktree audit",
           "about": "Worktrees and branches that the worktree audit never proposes to remove.",
