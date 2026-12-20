@@ -29,9 +29,10 @@ func importsUnchecked(cmd *cobra.Command, err error) error {
 // failure to check, flag errors included, is exit 3, never cobra's 1 (a finding).
 func newImportsCommand() *cobra.Command {
 	imports := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample, annExit, todoExit),
+		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
 		Use:         "imports check",
 		Short:       "Gate on undeclared direct imports",
+		Long:        "Exit: 0 every direct import is declared | 1 an undeclared import | 3 COULD NOT CHECK (a usage error, an unknown subcommand and a flag error included).",
 		Args:        cobra.ArbitraryArgs,
 		// Without RunE cobra prints the help and returns 0: a silently green gate.
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -44,9 +45,10 @@ func newImportsCommand() *cobra.Command {
 	}
 	var selected, files []string
 	check := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExit, todoExit),
+		Annotations: agentNotes(annJSON, todoCheckJSON),
 		Use:         "check [--lang python|go|node]... [--files PATH]...",
 		Short:       "Check that every direct import is declared in a manifest",
+		Long:        "Exit: 0 every direct import is declared | 1 an undeclared import | 3 COULD NOT CHECK (a usage error and a flag error included).",
 		Example:     "  lighthouse imports check --lang go\n  lighthouse imports check --files internal/cli/imports.go",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {

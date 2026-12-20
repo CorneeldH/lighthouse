@@ -17,11 +17,15 @@ import (
 func newRedCauseCommand(env *forgeEnv) *cobra.Command {
 	var check string
 	cmd := &cobra.Command{
+		Annotations: agentNotes(annOutput, "json"),
 		Example:     "  lighthouse red-cause 123\n  lighthouse red-cause 123 --check test",
-		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "red-cause <pr> [--check <name>]",
 		Short:       "Tell whether the red checks of a PR come from the environment or from the code",
-		Args:        forgeArgs(1),
+		Long: "For each red check of a PR, the three answers (red on the default branch, the diff touches the\n" +
+			"failed packages, a known environment pattern in the log) and a conclusion, as one JSON array.\n" +
+			"Exit 0 also for the conclusions omgeving and onbekend.\n\n" +
+			"Exit: 0 ok | 1 the forge or the analysis failed | 2 wrong usage, or missing configuration or token.",
+		Args: forgeArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			pr, err := forgeNumber(cmd, args[0])
 			if err != nil {

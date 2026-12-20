@@ -162,17 +162,17 @@ func newTickCommand() *cobra.Command {
 	var dbPath string
 	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annExit, todoExit),
-		Use:         "tick",
-		Example:     "  lighthouse tick",
-		Short:       "Run one dispatcher tick",
+		Use:     "tick",
+		Example: "  lighthouse tick",
+		Short:   "Run one dispatcher tick",
 		Long: "Run one dispatcher tick over the repos in host.toml [dispatch]. Each dispatchable repo gets\n" +
 			"a precheck and, when something changed, a full gather. Decide then runs once over the gathered\n" +
 			"repos, and apply posts, claims and launches what it decided. Every tick then removes the forge\n" +
 			"workspaces of issues that left Controller, when nothing is lost by it. A repo that cannot be\n" +
 			"dispatched or gathered is skipped loudly, as is a failed action or cleanup, and tick exits 1; a\n" +
 			"read that still gets a 502, 503 or 504 after one retry skips its repo loudly and tick exits 0;\n" +
-			"a tick that is still running makes this one exit 0.",
+			"a tick that is still running makes this one exit 0.\n\n" +
+			"Exit: 0 ok, a read skipped after a 502, 503 or 504, or a tick still running | 1 wrong usage, a skip or a failure.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env := tickEnv{Getenv: os.Getenv, HostToml: hostconfig.Path()}

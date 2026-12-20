@@ -53,7 +53,7 @@ func newReviewIndexCommand() *cobra.Command {
 	var issue int
 	var dryRun bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it writes the index into lighthouse.db and prints a one-line summary", annExit, todoExit),
+		Annotations: agentNotes(annJSON, "it writes the index into lighthouse.db and prints a one-line summary"),
 		Use:         "review-index [--ledger <path>]... [--issue <n>] | --dry-run",
 		Example:     "  lighthouse review-index\n  lighthouse review-index --dry-run\n  lighthouse review-index --ledger <ledger-path> --issue 123",
 		Short:       "Index review records and SDD ledgers as findings of their trajectory",
@@ -63,7 +63,8 @@ func newReviewIndexCommand() *cobra.Command {
 			"The issue of a ledger is --issue, else the issue-<n> in the plan path on its first line.\n" +
 			"Run it before the SDD run removes the ledger.\n\n" +
 			"Prints `indexed: new=<n> updated=<n> unchanged=<n> removed=<n> runs=<n>` and one `skipped: <path>: <reason>`\n" +
-			"per item it did not index. Exit 0 ok, also with skipped items | 1 database or read error | 2 wrong usage.",
+			"per item it did not index.\n\n" +
+			"Exit: 0 ok, also with skipped items | 1 database or read error | 2 wrong usage.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 0 {
 				return usageErr(fmt.Errorf("%s: takes no arguments, got %d", cmd.CommandPath(), len(args)))

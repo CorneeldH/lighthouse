@@ -22,7 +22,7 @@ import (
 
 func newCompareReviewersCommand() *cobra.Command {
 	return &cobra.Command{
-		Annotations: agentNotes(annJSON, todoReportJSON, annExit, todoExit),
+		Annotations: agentNotes(annJSON, todoReportJSON),
 		Use:         "compare-reviewers",
 		Example:     "  lighthouse compare-reviewers",
 		Short:       "Measure what the second reviewer adds to the first (comparison 1 of #573; lighthouse repo only)",
@@ -32,7 +32,7 @@ func newCompareReviewersCommand() *cobra.Command {
 			"dropped, findings per source, the 90% test with its Wilson interval, and a table per\n" +
 			"feature class. A class with fewer than 10 trajectories per group gets `geen conclusie`.\n" +
 			"Opens the database read-only (no migration, no file is created); it changes no record and no model, skill or harness.\n\n" +
-			"Exit 0 measured | 1 read or database error | 2 wrong usage.",
+			"Exit: 0 measured | 1 read or database error | 2 wrong usage.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 0 {
 				return usageErr(fmt.Errorf("%s: takes no arguments, got %d", cmd.CommandPath(), len(args)))

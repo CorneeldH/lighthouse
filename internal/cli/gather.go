@@ -18,14 +18,15 @@ import (
 func newGatherCommand() *cobra.Command {
 	var dbPath string
 	cmd := &cobra.Command{
+		Annotations: agentNotes(annOutput, "json"),
 		Example:     "  lighthouse gather .\n  lighthouse gather ../other-repo --db ./lighthouse.db",
-		Annotations: agentNotes(annOutput, "json", annExit, todoExit),
 		Use:         "gather <repo-dir>",
 		Short:       "Print the snapshot of one repo as JSON",
 		Long: "Gather the snapshot of one repo, as tick would, and print it as JSON: the board items in\n" +
 			"Controller or On hold and the To do items the tick parked, with their PRs and trusted\n" +
 			"comments, and the open runs. It reads the same token, host.toml and database as tick, but\n" +
-			"takes no tick.lock, runs no precheck and saves no tick state.",
+			"takes no tick.lock, runs no precheck and saves no tick state.\n\n" +
+			"Exit: 0 ok | 1 wrong usage or failure.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env := tickEnv{Getenv: os.Getenv, HostToml: hostconfig.Path()}
